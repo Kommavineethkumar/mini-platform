@@ -8,7 +8,7 @@ import { watchDpr } from "./dpr";
 import { fontsReady } from "./fonts";
 import { shortcutFor, shortcutLabel, type Shortcut } from "./keys";
 import {
-  MAX_PANES, closePane, cycle, dividers, equalize, goneSince, moveTab, neighbor, newTabKey, pane, panes, readTabs, reconcile, rects, setRatio, split,
+  MAX_PANES, closePane, cycle, dividers, equalize, goneSince, moveTab, neighbor, newTabKey, pane, panes, readTabs, reconcile, rects, replace, restoreTabs, setRatio, split,
   tabOf, type Divider, type SplitDir, type Tab,
 } from "./layout";
 import { LiveSession, copyToClipboard, debounce, type LiveHooks } from "./live";
@@ -105,6 +105,19 @@ export function App() {
   const sessionsRef = useRef<SessionView[]>([]);
   const compact = width < 700 || mini.view.slot === "dock";
   sessionsRef.current = sessions ?? [];
+  // Restored panes whose session the host no longer has (Mini quit, or the shell ended while Terminal was closed). They keep their
+  // place and say "Session ended" until the person starts a new session there or closes the pane; nothing ever attaches to them.
+  const [ended, setEndedState] = useState<ReadonlySet<string>>(() => new Set());
+  const endedRef = useRef<ReadonlySet<string>>(ended);
+  const setEnded = useCallback((next: ReadonlySet<string>) => { endedRef.current = next; setEndedState(next); }, []);
+  const forgetEnded = useCallback((id: string) => {
+    if (!endedRef.current.has(id)) return;
+    const left = new Set(endedRef.current);
+    left.delete(id);
+    setEnded(left);
+  }, [setEnded]);
+  /** The first session list fits the saved tabs with `restoreTabs` (keeping ended panes); later ones with `reconcile`. */
+  const restored = useRef(false);
 
   // ---- persistence of the arrangement (tabs, splits, per-session colours)
   const saveLayout = useRef(debounce(() => {
@@ -185,7 +198,7 @@ export function App() {
     setActiveId(focus);
     // Not before the first session list: restored tabs can name sessions that ended or were closed while this view was away
     // (by another view, or a host restart), and the first refresh drops those before anything connects (boot arranges again then).
-    if (refreshApplied.current > 0) for (const id of where.keys()) attach(id);
+    if (refreshApplied.current > 0) for (const id of where.keys()) if (!endedRef.current.has(id)) attach(id);
     for (const [id, s] of live.current) {
       const r = where.get(id);
       if (!r) { s.hide(); continue; }
@@ -218,7 +231,13 @@ export function App() {
       sessionsRef.current = ordered;
       const ids = ordered.map((s) => s.id);
       for (const [id, s] of live.current) if (!ids.includes(id)) { s.dispose(); live.current.delete(id); }
-      const next = reconcile(tabsRef.current, ids);
+      let next: Tab[];
+      if (!restored.current) {
+        restored.current = true;
+        const r = restoreTabs(tabsRef.current, ids);
+        next = r.tabs;
+        if (r.gone.length) setEnded(new Set(r.gone));
+      } else next = reconcile(tabsRef.current, [...ids, ...endedRef.current]);
       if (JSON.stringify(next) !== JSON.stringify(tabsRef.current)) {
         const stillActive = next.some((t) => t.key === activeTabRef.current);
         const fallback = next.find((t) => panes(t.layout).some((p) => !ordered.find((s) => s.id === p)?.ended)) ?? next[0];
@@ -228,9 +247,10 @@ export function App() {
       setError(null);
       return ordered;
     } catch (e) { setError(explain(e)); setSessions((c) => c ?? []); return null; }
-  }, [setTabs]);
+  }, [setEnded, setTabs]);
 
-  const newSession = useCallback(async (opts: { cwd?: string; profile?: string; split?: SplitDir; name?: string } = {}): Promise<string | null> => {
+  /** `into`: an ended pane the new session takes the place of (same tab, same spot in its splits). */
+  const newSession = useCallback(async (opts: { cwd?: string; profile?: string; split?: SplitDir; name?: string; into?: string } = {}): Promise<string | null> => {
     if (!screen.current) return null;
     const prof = profilesRef.current.find((p) => p.id === opts.profile) ?? DEFAULT_PROFILE;
     setBusy(true);
@@ -247,7 +267,13 @@ export function App() {
       let next = closePane(tabsRef.current, id);
       const cur = next.find((t) => t.key === activeTabRef.current);
       let active = activeTabRef.current;
-      if (opts.split && cur && panes(cur.layout).length < MAX_PANES) {
+      const into = opts.into;
+      const home = into ? tabOf(next, into) : undefined;
+      if (into && home) {
+        next = next.map((t) => (t.key === home.key ? { ...t, layout: replace(t.layout, into, id), focus: id } : t));
+        active = home.key;
+        forgetEnded(into);
+      } else if (opts.split && cur && panes(cur.layout).length < MAX_PANES) {
         next = next.map((t) => (t.key === cur.key ? { ...t, layout: split(t.layout, t.focus, id, opts.split!), focus: id } : t));
       } else {
         if (opts.split) mini.ui.toast(`A tab holds at most ${MAX_PANES} panes: opened a new tab`);
@@ -264,7 +290,7 @@ export function App() {
       setError(explain(e));
       return null;
     } finally { setBusy(false); }
-  }, [newLive, refresh, setTabs]);
+  }, [forgetEnded, newLive, refresh, setTabs]);
 
   const focusPane = useCallback((id: string) => {
     const t = tabOf(tabsRef.current, id);
@@ -275,8 +301,11 @@ export function App() {
   const select = focusPane;
 
   const close = useCallback(async (id: string) => {
-    try { await mini.pty.kill(id); } catch (e) { setError(explain(e)); return false; }
-    closedIds.current.add(id);
+    if (endedRef.current.has(id)) forgetEnded(id); // an ended pane has no host session to kill: only the pane goes
+    else {
+      try { await mini.pty.kill(id); } catch (e) { setError(explain(e)); return false; }
+      closedIds.current.add(id);
+    }
     live.current.get(id)?.dispose(); live.current.delete(id);
     delete schemes.current[id];
     const tabsBefore = tabsRef.current;
@@ -286,7 +315,7 @@ export function App() {
     setTabs(next, gone && tabsBefore[at]!.key === activeTabRef.current ? (next[Math.min(at, next.length - 1)]?.key ?? null) : undefined);
     await refresh();
     return true;
-  }, [refresh, setTabs]);
+  }, [forgetEnded, refresh, setTabs]);
 
   const closeTab = async (key: string) => {
     const t = tabsRef.current.find((x) => x.key === key);
@@ -500,11 +529,11 @@ export function App() {
       if (initializing) return;
       initializing = true;
       try {
-        const saved = tabsRef.current; // before the first refresh drops panes whose session is gone
+        const saved = tabsRef.current; // as loaded, before the first refresh fits them to the host's sessions
         const list = await refresh();
         if (dead || !list) return;
         initialized = true;
-        arrange(); // the restored tabs, now that the list has dropped panes whose session is gone (arrange waited for it)
+        arrange(); // the restored tabs, now that the list is known (arrange waited for it; panes whose session is gone show "Session ended")
         // Sessions do not survive a host restart (docs/PARITY.md § 3.4). Say so once, so a fresh shell is never mistaken for the old one.
         const gone = goneSince(saved, list.map((session) => session.id));
         if (gone) mini.ui.toast(`${gone === 1 ? "A terminal session" : `${gone} terminal sessions`} ended while Terminal was closed. Nothing was restarted.`);
@@ -513,7 +542,8 @@ export function App() {
           requestedSession = undefined;
           return;
         }
-        if (!list.length) await newSession();
+        // An ended pane offers its own "New session"; starting one here would open a tab in front of it.
+        if (!list.length && !endedRef.current.size) await newSession();
       } finally { initializing = false; }
     };
     void (async () => {
@@ -697,7 +727,22 @@ export function App() {
           {histOpen && activeId && <HistoryPicker search={searchHistory} ended={!!active?.ended} onPick={pickHistory} onClose={closeHistory} />}
           {snipOpen && activeId && <SnippetPicker snippets={snippets} ended={!!active?.ended} draft={snipOpen.draft} onPick={pickSnippet} onSave={saveSnippets} onClose={() => { setSnipOpen(null); activeLive()?.focus(); }} />}
           {sessions === null && !error && <div class="overlay"><Spinner size={16} /></div>}
-          {(empty || (sessions !== null && !activeId && !busy)) && (
+          {sessions !== null && tab && [...rects(tab.layout)].filter(([id]) => ended.has(id)).map(([id, r]) => (
+            // Placed like a live pane (live.ts `place`); the card sits on the terminal surface where the shell was.
+            <section key={`ended-${id}`} class="overlay" aria-label="Session ended" data-ended-pane={id}
+              style={{ zIndex: 1, inset: "auto", left: `calc(${r.x * 100}% + ${r.x > 0 ? GAP : 0}px)`, top: `calc(${r.y * 100}% + ${r.y > 0 ? GAP : 0}px)`, width: `calc(${r.w * 100}% - ${r.x > 0 ? GAP : 0}px)`, height: `calc(${r.h * 100}% - ${r.y > 0 ? GAP : 0}px)` }}>
+              <div class="studio-empty">
+                <div class="se-icon" aria-hidden="true"><Icon name="term" size={20} /></div>
+                <h2 class="se-title">Session ended</h2>
+                <p class="se-sub">This shell stopped when Mini quit or while Terminal was closed. Nothing was restarted.</p>
+                <div class="se-actions">
+                  <button type="button" class="se-btn primary" onClick={() => void newSession({ into: id })} disabled={busy}><Icon name="plus" size={14} />New session</button>
+                  <button type="button" class="se-btn" onClick={() => void close(id)} disabled={busy}>Close pane</button>
+                </div>
+              </div>
+            </section>
+          ))}
+          {(empty || (sessions !== null && !activeId && !busy)) && !(tab && panes(tab.layout).some((id) => ended.has(id))) && (
             <div class="overlay" style={{ zIndex: 2 }}>
               <div class="studio-empty">
                 <div class="se-icon" aria-hidden="true"><Icon name="term" size={20} /></div>

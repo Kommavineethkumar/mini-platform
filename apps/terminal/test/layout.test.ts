@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  closePane, cycle, dividers, equalize, goneSince, moveTab, neighbor, pane, panes, readTabs, reconcile, rects, remove, replace, setRatio, split, tabOf, type Tab,
+  closePane, cycle, dividers, equalize, goneSince, moveTab, neighbor, pane, panes, readTabs, reconcile, rects, remove, replace, restoreTabs, setRatio, split, tabOf, type Tab,
 } from "../src/layout";
 
 describe("split panes", () => {
@@ -73,6 +73,20 @@ describe("tabs", () => {
     expect(goneSince(saved, ["a", "new"])).toBe(2);
     expect(goneSince(saved, ["a", "gone", "gone2"])).toBe(0);
     expect(goneSince([], [])).toBe(0);
+  });
+  it("on restore, a pane whose session is gone stays where it was and is named as ended (it is not dropped)", () => {
+    const saved = [t("1", "a", "gone"), t("2", "gone2"), t("3", "gone")];
+    const { tabs, gone } = restoreTabs(saved, ["a", "new"]);
+    expect(gone).toEqual(["gone", "gone2"]);
+    // Tab 1 keeps its split with the ended pane beside the live one; tab 2 keeps its only (ended) pane; "gone" is shown once;
+    // a session the saved tabs never named still gets a tab of its own.
+    expect(tabs.map((x) => panes(x.layout))).toEqual([["a", "gone"], ["gone2"], ["new"]]);
+    expect(tabs.slice(0, 2).map((x) => x.key)).toEqual(["1", "2"]);
+    expect(tabs[0]?.layout).toEqual(saved[0]?.layout);
+    expect(tabs[1]?.focus).toBe("gone2");
+    // Nothing gone: the same as reconcile.
+    expect(restoreTabs(saved, ["a", "gone", "gone2"])).toEqual({ tabs: reconcile(saved, ["a", "gone", "gone2"]), gone: [] });
+    expect(restoreTabs([], [])).toEqual({ tabs: [], gone: [] });
   });
   it("drops malformed stored tabs", () => {
     const ok = t("1", "a", "b");

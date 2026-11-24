@@ -80,6 +80,13 @@ const assert = require('node:assert/strict');
       await settle(page);
       assert.deepEqual(await page.evaluate(() => window.sockets), [], 'no terminal connects before the first session list');
       await page.evaluate(() => { window.mock.hold = false; window.mock.pending.shift()(); });
+      // The gone session's pane stays in its (active) tab and says so, with a new session on offer; nothing connects to it.
+      const ended = page.locator('section[aria-label="Session ended"]');
+      await ended.waitFor();
+      assert.ok(await ended.getByRole('button', { name: 'New session' }).isEnabled(), 'the ended pane offers a new session');
+      await settle(page);
+      assert.deepEqual(await page.evaluate(() => window.sockets), [], 'nothing connects for the ended pane');
+      await page.locator('[role="tab"]').nth(1).click(); // a listed session's tab (added after the restored one)
       await page.waitForFunction(() => window.sockets.length > 0);
       await settle(page);
       const urls = await page.evaluate(() => window.sockets);
