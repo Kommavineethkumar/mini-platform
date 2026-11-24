@@ -1,12 +1,22 @@
 // The Reader's keyboard shortcuts, in one table. App.tsx matches a key event against it and runs the command.
-// Key strings are `[Mod+][Shift+][Alt+]<key>`; `Mod` means Ctrl or ⌘. Shift and Alt are only checked when a key
-// string names them (plain "+" needs Shift on most keyboards, so it is never required).
+// Key strings are `[Mod+][Shift+][Alt+]<key>`; `Mod` means Ctrl or ⌘. A `Mod` chord needs Shift and Alt exactly as it
+// names them, so Ctrl+Shift+I (the browser's developer tools) is not Ctrl+I. A plain key lets Shift through (plain "+"
+// needs Shift on most keyboards) and is blocked by Alt, Ctrl or ⌘.
 
 export type CommandId =
   | "next" | "prev" | "first" | "last" | "gotoPage" | "toggleView" | "cycleMode" | "toggleHdr"
-  | "sizeUp" | "sizeDown" | "zoomReset" | "rotateRight" | "rotateLeft" | "toggleHand" | "lineHeight" | "toggleSidebar" | "find" | "escape";
+  | "sizeUp" | "sizeDown" | "zoomReset" | "rotateRight" | "rotateLeft" | "toggleHand" | "lineHeight" | "toggleSidebar" | "find" | "escape"
+  | "properties" | "saveCopy";
 export type KeyGroup = "Navigate" | "View" | "Find" | "Tools";
-export interface KeyBinding { id: CommandId; keys: string[]; label: string; group: KeyGroup; view?: "page" | "reflow" }
+export interface KeyBinding {
+  id: CommandId;
+  keys: string[];
+  label: string;
+  group: KeyGroup;
+  view?: "page" | "reflow";
+  /** Live on the start screen and while a document opens, not only once one is ready. */
+  noDocument?: true;
+}
 export interface KeyContext { ready: boolean; typing: boolean; view: "page" | "reflow"; presenting: boolean }
 export interface KeyLike { key: string; shiftKey: boolean; altKey: boolean; ctrlKey: boolean; metaKey: boolean }
 
@@ -29,8 +39,10 @@ export const BINDINGS: readonly KeyBinding[] = [
   { id: "toggleHand", keys: ["Shift+H"], label: "Hand tool", group: "View", view: "page" },
   { id: "lineHeight", keys: ["l"], label: "Line spacing", group: "View" },
   { id: "toggleSidebar", keys: ["s"], label: "Contents and search results", group: "Tools" },
-  { id: "find", keys: ["Mod+f"], label: "Find in PDF", group: "Find" },
-  { id: "escape", keys: ["Escape"], label: "Close", group: "Tools" },
+  { id: "find", keys: ["Mod+f"], label: "Find in PDF", group: "Find", noDocument: true },
+  { id: "properties", keys: ["Mod+i"], label: "Properties", group: "Tools" },
+  { id: "saveCopy", keys: [], label: "Save a copy", group: "Tools" },
+  { id: "escape", keys: ["Escape"], label: "Close", group: "Tools", noDocument: true },
 ];
 
 interface Parsed { mod: boolean; shift: boolean; alt: boolean; key: string }
@@ -45,22 +57,19 @@ function parse(spec: string): Parsed {
 
 const PARSED = BINDINGS.map((b) => ({ b, specs: b.keys.map(parse) }));
 
-// Escape and find stay live while typing; Escape also ignores modifiers and the document-ready state.
-const ALWAYS_ON: ReadonlySet<CommandId> = new Set<CommandId>(["escape", "find"]);
-
+// While typing, a `Mod` chord stays live (it types nothing) and a plain key does not; Escape is always live and ignores
+// modifiers. With no document ready, only a binding marked `noDocument` is.
 export function matchKey(e: KeyLike, ctx: KeyContext): CommandId | null {
   const mod = e.metaKey || e.ctrlKey;
   for (const { b, specs } of PARSED) {
     if (b.view && b.view !== ctx.view) continue;
     if (ctx.presenting && b.id !== "escape") continue;
-    if (ctx.typing && !ALWAYS_ON.has(b.id)) continue;
-    if (!ALWAYS_ON.has(b.id) && !ctx.ready) continue;
+    if (!ctx.ready && !b.noDocument) continue;
     for (const s of specs) {
       if (b.id === "escape") { if (e.key === s.key) return b.id; continue; }
       if (s.mod !== mod) continue;
-      if (!s.mod && e.altKey) continue;
-      if (s.shift && !e.shiftKey) continue;
-      if (s.alt && !e.altKey) continue;
+      if (ctx.typing && !s.mod) continue;
+      if (s.mod ? e.shiftKey !== s.shift || e.altKey !== s.alt : e.altKey || (s.shift && !e.shiftKey)) continue;
       if (s.mod ? e.key.toLowerCase() === s.key.toLowerCase() : e.key === s.key) return b.id;
     }
   }

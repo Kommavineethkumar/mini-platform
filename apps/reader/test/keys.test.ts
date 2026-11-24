@@ -67,3 +67,41 @@ describe("key table", () => {
     expect(ariaKeys("sizeUp")).toBe("+ =");
   });
 });
+
+// Every command, named here so a new one cannot be left out of the table: the type check fails until it is listed.
+const EVERY_COMMAND: Record<CommandId, true> = {
+  next: true, prev: true, first: true, last: true, gotoPage: true, toggleView: true, cycleMode: true, toggleHdr: true,
+  sizeUp: true, sizeDown: true, zoomReset: true, rotateRight: true, rotateLeft: true, toggleHand: true, lineHeight: true,
+  toggleSidebar: true, find: true, escape: true, properties: true, saveCopy: true,
+};
+
+describe("key table, every key named (17c)", () => {
+  it("matches each key added since the first table", () => {
+    expect(matchKey(k("R", { shiftKey: true }), ctx)).toBe("rotateRight");
+    expect(matchKey(k("0"), ctx)).toBe("zoomReset");
+    expect(matchKey(k("H", { shiftKey: true }), ctx)).toBe("toggleHand");
+    expect(matchKey(k("r"), ctx)).toBe("toggleView");
+    expect(matchKey(k("h"), ctx)).toBe("toggleHdr");
+    expect(matchKey(k("i", { ctrlKey: true }), ctx)).toBe("properties");
+    expect(matchKey(k("i", { metaKey: true }), ctx)).toBe("properties");
+  });
+  it("holds a chord's Shift and Alt exactly as written (17c-b)", () => {
+    expect(matchKey(k("F", { ctrlKey: true, shiftKey: true }), ctx)).toBeNull();
+    expect(matchKey(k("f", { ctrlKey: true, altKey: true }), ctx)).toBeNull();
+    expect(matchKey(k("i", { metaKey: true, altKey: true }), ctx)).toBeNull();
+    expect(matchKey(k("I", { ctrlKey: true, shiftKey: true }), ctx)).toBeNull();
+  });
+  it("keeps a chord live while typing, and a key without a document only where the table says (17c-c)", () => {
+    expect(matchKey(k("i", { ctrlKey: true }), { ...ctx, typing: true })).toBe("properties");
+    expect(matchKey(k("i", { metaKey: true }), { ...ctx, ready: false })).toBeNull();
+    expect(matchKey(k("f", { ctrlKey: true }), { ...ctx, typing: true })).toBe("find");
+    expect(matchKey(k("f", { ctrlKey: true }), { ...ctx, ready: false })).toBe("find");
+    expect(matchKey(k("Escape"), { ...ctx, typing: true })).toBe("escape");
+    expect(matchKey(k("Escape"), { ...ctx, ready: false })).toBe("escape");
+  });
+  it("lists every command exactly once, each with a label", () => {
+    expect(BINDINGS.map((b) => b.id).sort()).toEqual(Object.keys(EVERY_COMMAND).sort());
+    for (const b of BINDINGS) expect(b.label.trim(), b.id).not.toBe("");
+  });
+  it("ariaKeys writes Properties' chord for both platforms", () => expect(ariaKeys("properties")).toBe("Control+I Meta+I"));
+});

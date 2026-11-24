@@ -219,6 +219,39 @@ run('menus', async ({ page, openDoc, goto, topOf, until, reports, pinPageView, v
     await download.delete();
   }
 
+  // ---- D10. Ctrl+I opens Properties; a chord's Shift and Alt must be as written (Task 17c, ruling 17c-b) ---------------
+  {
+    const FIND = 'input[aria-label="Find in PDF"]';
+    const sheetOpen = () => page.evaluate((s) => !!document.querySelector(s), SHEET);
+    const findBarOpen = () => page.evaluate(() => !!document.querySelector('.findbar'));
+    const closeSheet = async (what) => {
+      await page.keyboard.press('Escape');
+      await until(`${what}: the Properties sheet to close on Escape`, (s) => !document.querySelector(s), SHEET);
+    };
+    await page.evaluate(() => document.activeElement?.blur());
+    await page.keyboard.press('Control+Shift+I');
+    await page.waitForTimeout(300);
+    assert.equal(await sheetOpen(), false, 'D10: Ctrl+Shift+I (the developer tools) opens no sheet');
+    await page.keyboard.press('Control+i');
+    await until('D10: Ctrl+I to open the Properties sheet with focus inside it', (s) => !!document.querySelector(s)?.contains(document.activeElement), SHEET);
+    await closeSheet('D10');
+
+    await page.keyboard.press('Control+Shift+F');
+    await page.waitForTimeout(300);
+    assert.equal(await findBarOpen(), false, 'D10: Ctrl+Shift+F does not open the find bar');
+    await page.keyboard.press('Control+f');
+    await until('D10: Ctrl+F to open the find bar with focus in its box', (f) => document.activeElement?.matches(f), FIND);
+
+    // A chord types nothing, so it works with the focus in the find box; closing the sheet gives the box its focus back.
+    await page.keyboard.press('Control+i');
+    await until('D10: Ctrl+I in the find box to open the Properties sheet', (s) => !!document.querySelector(s)?.contains(document.activeElement), SHEET);
+    await closeSheet('D10, from the find box');
+    assert.equal(await page.evaluate((f) => document.activeElement?.matches(f), FIND), true, 'D10: closing the sheet puts focus back in the find box');
+    assert.equal(await findBarOpen(), true, 'D10: the Escape that closed the sheet leaves the find bar open');
+    await page.keyboard.press('Escape');
+    await until('D10: the find bar to close on Escape', () => !document.querySelector('.findbar'));
+  }
+
   // ---- D8. A 360 px window: every bar control lies inside it and nothing scrolls sideways (ruling 17a-j) ----------------
   const HDR = '[role="toolbar"][aria-label="Reader controls"] button[aria-label="HDR contrast"]';
   const hdrOn = () => page.evaluate(() => document.querySelector('.reader').dataset.hdr === 'on');
