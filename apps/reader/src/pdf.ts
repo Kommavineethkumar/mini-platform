@@ -33,6 +33,9 @@ export interface PdfPage {
   };
   cleanup(): void;
 }
+/** One of a page's annotations as pdf.js gives it (only what links read). `unsafeUrl` is the raw URI, `url` the one pdf.js
+ *  accepted; `action` is a named action (`NextPage`...); `dest` an explicit destination array or a named one. */
+export interface PdfAnnotation { subtype: string; rect: [number, number, number, number]; url?: string; unsafeUrl?: string; dest?: unknown; action?: string }
 export interface PdfOutlineEntry { title: string; dest: string | unknown[] | null; items?: PdfOutlineEntry[] }
 export interface PdfDocument {
   numPages: number;

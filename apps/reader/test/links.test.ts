@@ -1,0 +1,206 @@
+// @vitest-environment happy-dom
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import type { PdfAnnotation } from "../src/pdf";
+import { GO_TO_PAGE, MAX_URL, linksOf, safeUrl, type LinkTarget, type PageLink } from "../src/view/links";
+import { LinkLayer } from "../src/view/LinkLayer";
+
+const BASE = "https://example.com/"; // 20 characters, unchanged by normalising
+
+describe("safeUrl", () => {
+  it.each(["javascript:alert(1)", "JavaScript:alert(1)", "  javascript:alert(1)", "java\tscript:alert(1)", "\u0001javascript:alert(1)",
+    "data:text/html,x", "file:///etc/passwd", "vbscript:x", "blob:https://a/b", "", "not a url", 42, null, "https://" + "a".repeat(3000)])
+    ("rejects %s", (u) => expect(safeUrl(u)).toBeNull());
+
+  it("accepts and normalises http(s)", () => expect(safeUrl("  HTTPS://Example.com/a b ")).toEqual({ kind: "url", url: "https://example.com/a%20b" }));
+  it("accepts plain http", () => expect(safeUrl("http://example.com/")).toEqual({ kind: "url", url: "http://example.com/" }));
+
+  it.each(["https://user@example.com/", "https://user:pw@example.com/", "http://user@example.com/", "http://user:pw@example.com/",
+    "https://:pw@example.com/", "https://bank.com@evil.example/"])
+    ("rejects a URL carrying credentials: %s", (u) => expect(safeUrl(u)).toBeNull());
+
+  it("checks MAX_URL against the normalised string too", () => {
+    const raw = BASE + " x".repeat(700);
+    expect(raw.length).toBeLessThan(MAX_URL);
+    expect(safeUrl(raw)).toBeNull();
+  });
+
+  it("checks MAX_URL against the raw string too", () => {
+    const raw = " ".repeat(MAX_URL) + BASE;
+    expect(safeUrl(raw.trim())).toEqual({ kind: "url", url: BASE });
+    expect(safeUrl(raw)).toBeNull();
+  });
+
+  it("drops control characters inside the URL rather than encoding them", () =>
+    expect(safeUrl("https://example.com/a\u0001b\u007fc")).toEqual({ kind: "url", url: "https://example.com/abc" }));
+
+  it("accepts exactly MAX_URL characters and rejects one more", () => {
+    const exact = BASE + "a".repeat(MAX_URL - BASE.length);
+    expect(exact).toHaveLength(MAX_URL);
+    expect(safeUrl(exact)).toEqual({ kind: "url", url: exact });
+    expect(safeUrl(exact + "a")).toBeNull();
+  });
+
+  it.each(["//example.com/a", "/a", "a/b", "example.com", "?q=1", "#top"])
+    ("rejects a protocol-relative or relative string: %s", (u) => expect(safeUrl(u)).toBeNull());
+
+  it("mailto becomes an address", () => expect(safeUrl("mailto:a@b.co?subject=x")).toEqual({ kind: "mail", address: "a@b.co" }));
+  it("accepts a plain mailto", () => expect(safeUrl("mailto:a@b.co")).toEqual({ kind: "mail", address: "a@b.co" }));
+
+  it.each(["mailto:", "mailto:?to=a@b.co", "mailto:a@b.co,c@d.co", "mailto:a@b.co%2Cc@d.co", "mailto:a@b.co;c@d.co",
+    "mailto:a@b.co%0Abcc:x@y.z", "mailto:a@b.co%0D%0Abcc:x@y.z", "mailto:a%20b@c.co", "mailto:a%ZZ@b.co"])
+    ("rejects a mailto that is not one clean address: %s", (u) => expect(safeUrl(u)).toBeNull());
+
+  it("rejects non-string input of every basic type", () => {
+    for (const v of [undefined, null, 0, 42, NaN, 1n, true, false, Symbol("x"), {}, [], ["https://example.com/"], () => "https://example.com/",
+      { toString: () => "https://example.com/" }]) {
+      expect(safeUrl(v)).toBeNull();
+    }
+  });
+});
+
+const link = (o: Partial<PdfAnnotation> & Record<string, unknown>): PdfAnnotation => ({ subtype: "Link", rect: [10, 10, 60, 30], ...o }) as PdfAnnotation;
+
+describe("linksOf", () => {
+  it("linksOf keeps only usable links", () => {
+    const out = linksOf([
+      { subtype: "Link", rect: [10, 10, 60, 30], unsafeUrl: "https://example.com/a" },
+      { subtype: "Link", rect: [10, 40, 60, 60], dest: [{ num: 5, gen: 0 }, { name: "XYZ" }, 0, 700, null] },
+      { subtype: "Link", rect: [10, 70, 60, 90], action: "NextPage" },
+      { subtype: "Link", rect: [10, 100, 60, 120], unsafeUrl: "javascript:alert(1)" },
+      { subtype: "Link", rect: [5, 5, 5, 5], unsafeUrl: "https://example.com/zero" },
+      { subtype: "Text", rect: [0, 0, 10, 10] }]);
+    expect(out.map((l) => l.target.kind)).toEqual(["url", "dest", "action"]);
+  });
+
+  it("uses url when unsafeUrl is absent, and unsafeUrl when both are present", () => {
+    expect(linksOf([link({ url: "https://example.com/u" })])[0]!.target).toEqual({ kind: "url", url: "https://example.com/u" });
+    expect(linksOf([link({ unsafeUrl: "https://example.com/unsafe", url: "https://example.com/u" })])[0]!.target)
+      .toEqual({ kind: "url", url: "https://example.com/unsafe" });
+    expect(linksOf([link({ unsafeUrl: "javascript:alert(1)", url: "https://example.com/u" })])).toEqual([]);
+  });
+
+  it("takes the URL before the action, and the action before the dest", () => {
+    expect(linksOf([link({ url: "https://example.com/", action: "NextPage", dest: "d" })])[0]!.target.kind).toBe("url");
+    expect(linksOf([link({ action: "PrevPage", dest: "d" })])[0]!.target).toEqual({ kind: "action", action: "prev" });
+  });
+
+  it("drops a rejected URL rather than rerouting it to its dest or action", () => {
+    expect(linksOf([link({ unsafeUrl: "javascript:alert(1)", dest: "chapter", action: "NextPage" })])).toEqual([]);
+    expect(linksOf([link({ url: "data:text/html,x", dest: ["x"] })])).toEqual([]);
+  });
+
+  it("maps the four named actions and drops any other", () => {
+    const out = linksOf(["NextPage", "PrevPage", "FirstPage", "LastPage"].map((action) => link({ action })));
+    expect(out.map((l) => l.target)).toEqual(["next", "prev", "first", "last"].map((action) => ({ kind: "action", action })));
+    for (const action of ["Print", "GoBack", "toString", "constructor", "nextpage", ""]) {
+      expect(linksOf([link({ action, dest: "chapter" })])).toEqual([]);
+    }
+  });
+
+  it("counts a dest only when it is a non-empty string or a non-empty array", () => {
+    expect(linksOf([link({ dest: "chapter-2" })])[0]!.target).toEqual({ kind: "dest", dest: "chapter-2" });
+    for (const dest of ["", [], 5, {}, null, true]) expect(linksOf([link({ dest })])).toEqual([]);
+    expect(linksOf([link({})])).toEqual([]);
+  });
+
+  it("titles a URL by itself, a mail link by its address and the rest as going to a page", () => {
+    const out = linksOf([link({ url: "  HTTPS://Example.com/a b" }), link({ url: "mailto:a@b.co?subject=x" }), link({ dest: "d" }),
+      link({ action: "LastPage" })]);
+    expect(out.map((l) => l.title)).toEqual(["https://example.com/a%20b", "a@b.co", GO_TO_PAGE, GO_TO_PAGE]);
+    expect(GO_TO_PAGE).toBe("Go to page");
+  });
+
+  it("keeps a rect only when its four numbers are finite and it has width and height, with its corners ordered", () => {
+    expect(linksOf([link({ dest: "d", rect: [60, 30, 10, 10] })])[0]!.rect).toEqual([10, 10, 60, 30]);
+    expect(linksOf([link({ dest: "d", rect: [60, 10, 10, 30] })])[0]!.rect).toEqual([10, 10, 60, 30]);
+    for (const rect of [[NaN, 0, 10, 10], [0, 0, Infinity, 10], [0, -Infinity, 10, 10], [0, 0, 0, 10], [0, 0, 10, 0], [0, 0, 10],
+      [0, 0, 10, 10, 5], ["0", "0", "10", "10"], null, undefined, "0 0 10 10", { 0: 0, 1: 0, 2: 10, 3: 10, length: 4 }]) {
+      expect(linksOf([link({ dest: "d", rect: rect as never })])).toEqual([]);
+    }
+  });
+
+  it("gives no links, without throwing, for input that is not an array or entries that are not objects", () => {
+    for (const v of [null, undefined, 42, "Link", {}, { length: 1, 0: link({ dest: "d" }) }]) {
+      expect(linksOf(v as never)).toEqual([]);
+    }
+    expect(linksOf([null, undefined, 1, "Link", true, [], () => 0] as never)).toEqual([]);
+  });
+});
+
+describe("LinkLayer", () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  afterEach(() => { render(null, host); vi.restoreAllMocks(); });
+
+  const links: PageLink[] = [
+    { rect: [10, 10, 60, 30], target: { kind: "url", url: "https://example.com/a" }, title: "https://example.com/a" },
+    { rect: [10, 40, 60, 60], target: { kind: "dest", dest: "chapter" }, title: GO_TO_PAGE },
+  ];
+  /** A stand-in for the page's box function: x and y over 100. */
+  const toBox = (r: [number, number, number, number]) => ({ left: r[0], top: r[1], width: r[2] - r[0], height: r[3] - r[1] });
+  const mount = (ls: PageLink[] = links) => {
+    const onLink = vi.fn<(t: LinkTarget) => void>();
+    render(h(LinkLayer, { links: ls, toBox, onLink }), host);
+    return { onLink, anchors: [...host.querySelectorAll<HTMLAnchorElement>(".linkLayer a")] };
+  };
+  const key = (el: Element, k: string) => {
+    const e = new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true });
+    el.dispatchEvent(e);
+    return e;
+  };
+
+  it("draws one focusable, named anchor per link with no href", () => {
+    const { anchors } = mount();
+    expect(anchors).toHaveLength(2);
+    for (const [i, a] of anchors.entries()) {
+      expect(a.getAttribute("role")).toBe("link");
+      expect(a.getAttribute("tabindex")).toBe("0");
+      expect(a.getAttribute("title")).toBe(links[i]!.title);
+      expect(a.getAttribute("aria-label")).toBe(links[i]!.title);
+      expect(a.hasAttribute("href")).toBe(false);
+      expect(a.textContent).toBe("");
+    }
+  });
+
+  it("places each anchor from toBox, in percent of the layer", () => {
+    const { anchors } = mount();
+    const s = anchors[1]!.style;
+    expect([s.left, s.top, s.width, s.height]).toEqual(["10%", "40%", "50%", "20%"]);
+    const layer = host.querySelector<HTMLElement>(".linkLayer")!.style;
+    expect([layer.left, layer.top, layer.width, layer.height]).toEqual(["0px", "0px", "100%", "100%"]);
+  });
+
+  it("calls onLink once with the link's target on a click", () => {
+    const { anchors, onLink } = mount();
+    anchors[1]!.click();
+    expect(onLink).toHaveBeenCalledTimes(1);
+    expect(onLink).toHaveBeenCalledWith(links[1]!.target);
+  });
+
+  it("calls onLink once on Enter, and Enter goes no further than the anchor", () => {
+    const { anchors, onLink } = mount();
+    const reader = vi.fn();
+    window.addEventListener("keydown", reader);
+    try {
+      const e = key(anchors[0]!, "Enter");
+      expect(onLink).toHaveBeenCalledTimes(1);
+      expect(onLink).toHaveBeenCalledWith(links[0]!.target);
+      expect(e.defaultPrevented).toBe(true);
+      expect(reader).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener("keydown", reader);
+    }
+  });
+
+  it("ignores other keys", () => {
+    const { anchors, onLink } = mount();
+    for (const k of [" ", "Tab", "n", "g", "Escape"]) key(anchors[0]!, k);
+    expect(onLink).not.toHaveBeenCalled();
+  });
+
+  it("renders no anchors for an empty list", () => {
+    const { anchors } = mount([]);
+    expect(anchors).toHaveLength(0);
+  });
+});
