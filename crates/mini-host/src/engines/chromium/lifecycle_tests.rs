@@ -115,7 +115,7 @@ impl Fixture {
             pack:"test-engine".into(), store:Store::Personal, pid:None, cdp, product:"Test".into(), user_data:dir.path().into(),
             started_at:0, downloads_dir:dir.path().into(), cdp_port:port, inspector:Mutex::new(None),
             launch:Launch{pack:"test-engine".into(),version:"1".into(),exe:PathBuf::new(),root:dir.path().into()},
-            last_used:Mutex::new(Instant::now()), kill:Mutex::new(None), done:watch::channel(false).1,
+            last_used:Mutex::new(Instant::now()), stopping:Default::default(), kill:Mutex::new(None), done:watch::channel(false).1,
         });
         cr.browsers.lock().unwrap().insert((browser.pack.clone(),Store::Personal),browser.clone());
         Self {_dir:dir,host,cr,browser,commands,failing,held,gone,gone_ctx,eval_value,title,trees,release,server}
@@ -1580,4 +1580,33 @@ async fn a_pages_newest_frame_is_kept_only_for_its_current_stream_and_while_it_i
     assert_eq!(latest(&mut rx),1);
     f.cr.tabs.lock().unwrap().remove(&id);
     assert_eq!(latest(&mut rx),0,"gone with the page");
+}
+
+/// Task 11a: an idle stop that lands while a page is being opened (its target made and attached, the page not yet
+/// registered) must not leave that page on the stopping browser. Before, `reap_idle` saw no page, asked the browser to
+/// close, and `create` registered the page on it all the same; the page then closed with `engine_stopped` and never
+/// loaded (the intermittent engines.rs gate failures).
+#[tokio::test]
+async fn an_idle_stop_while_a_page_is_opening_refuses_the_page_instead_of_stranding_it() {
+    let f = Fixture::new().await;
+    *f.cr.idle.lock().unwrap() = Some(Duration::ZERO);
+    f.held.lock().unwrap().push("Target.attachToTarget");
+    let (cr, launch) = (f.cr.clone(), f.browser.launch.clone());
+    let create = tokio::spawn(async move {
+        cr.create(&launch, "app", &Context::default(), Store::Personal, "pane-1", "about:blank", (400, 300), 1.0, false, 82).await
+    });
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !f.commands.lock().unwrap().iter().any(|c| c["method"] == "Target.attachToTarget") {
+        assert!(Instant::now() < deadline, "create never reached Target.attachToTarget");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(f.cr.reap_idle().await, 1, "no page is registered yet, so the idle browser is stopped");
+    assert!(f.browser.stopping() && !f.browser.running());
+    f.release("Target.attachToTarget");
+    let r = create.await.unwrap();
+    // The page is refused on the stopping browser; the retry finds no browser it can start in this fixture.
+    assert!(r.is_err(), "the page was registered on a stopping browser: {r:?}");
+    assert!(f.cr.tabs.lock().unwrap().is_empty(), "no page is left on the stopped browser");
+    f.browser.cdp.send("Test.flush", json!({}), None).await.unwrap();
+    assert!(f.commands.lock().unwrap().iter().any(|c| c["method"] == "Target.closeTarget"), "the refused target is closed");
 }

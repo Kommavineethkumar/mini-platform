@@ -242,13 +242,17 @@ impl T {
 }
 
 async fn wait_for(rx: &mut mpsc::UnboundedReceiver<Value>, what: &str, secs: u64, pred: impl Fn(&Value) -> bool) -> Value {
-    let deadline = Instant::now() + Duration::from_secs(secs);
+    let start = Instant::now();
+    let deadline = start + Duration::from_secs(secs);
+    // Every event passed over while waiting, with its arrival time, so a timeout shows what the page did instead.
+    let mut seen = Vec::new();
     loop {
         let left = deadline.saturating_duration_since(Instant::now());
         match tokio::time::timeout(left, rx.recv()).await {
             Ok(Some(v)) if pred(&v) => return v,
-            Ok(Some(_)) => continue,
-            _ => panic!("timed out waiting for {what}"),
+            Ok(Some(v)) => seen.push(format!("+{}ms {v}", start.elapsed().as_millis())),
+            Ok(None) => panic!("events closed while waiting for {what}; seen:\n{}", seen.join("\n")),
+            Err(_) => panic!("timed out waiting for {what}; seen:\n{}", seen.join("\n")),
         }
     }
 }
@@ -375,15 +379,24 @@ async fn wait_loaded(rx: &mut mpsc::UnboundedReceiver<Value>, id: &str, url_part
     .await;
 }
 
-/// Waits until the page is at exactly `url`: the frame navigated there, then loaded. `wait_loaded` is not enough between
-/// history steps: "/" is part of every URL, and each load reports `loaded` more than once, so an extra `loaded` of the page
-/// being left can satisfy it while the step is still committing, and Chrome refuses a step sent then.
+/// Waits until the page is at exactly `url`: the frame navigated there and loaded there. `wait_loaded` is not enough
+/// between history steps: "/" is part of every URL, and each load reports `loaded` more than once, so an extra `loaded` of
+/// the page being left can satisfy it while the step is still committing, and Chrome refuses a step sent then.
+///
+/// The two may arrive in either order: `loaded` is sent as Chrome reports the load, while `navigated` is sent once the
+/// page's history has been read back from Chrome, so on a busy machine the load can be reported first. Waiting for
+/// `navigated` and then for `loaded` skipped that `loaded` and timed out (Task 11a: the engines.rs gate failures).
 async fn wait_arrived(rx: &mut mpsc::UnboundedReceiver<Value>, id: &str, url: &str) {
-    for event in ["navigated", "loaded"] {
-        wait_for(rx, &format!("{event} {url}"), 30, |e| {
-            e["type"] == "webview.event" && e["id"] == id && e["event"] == event && e["url"].as_str() == Some(url)
+    let mut missing = vec!["navigated", "loaded"];
+    while !missing.is_empty() {
+        let e = wait_for(rx, &format!("{} {url}", missing.join(" and ")), 30, |e| {
+            e["type"] == "webview.event"
+                && e["id"] == id
+                && e["url"].as_str() == Some(url)
+                && e["event"].as_str().is_some_and(|k| missing.contains(&k))
         })
         .await;
+        missing.retain(|k| e["event"] != *k);
     }
 }
 
