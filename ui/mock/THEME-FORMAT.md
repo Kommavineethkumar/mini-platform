@@ -196,3 +196,27 @@ A file can say `"extends": "night"` and give only what it changes:
   other surfaces too.
 - `extends` is read only when a file is added (`addUserPack` in `state/themePack.ts`). The packs that ship with Mini
   are written out in full.
+
+### Added: a theme pack as a package
+
+A theme pack can also be an installable package, so it can sit in a catalogue (the bundled one, a portal's, or a file
+someone hosts) and be installed, updated and removed like any other package.
+
+- The package is of kind `pack` with `pack.type: "theme"`. Its manifest carries the same theme block a `theme.json`
+  does, under `pack.theme`. It has no code and no screen of its own.
+- Scaffold one with `node tools/create-app.mjs <name> --kind pack --pack-type theme`, check it with `mini app check`,
+  pack it with `mini app pack`.
+- The shell reads the theme block of every installed, enabled pack of this type (`readInstalledPacks` in
+  `state/themePack.ts`). Each passes the same checks as a file a person adds. One that fails is left out.
+- It is listed in Settings > Appearance > Theme pack after the built-ins, marked "(installed)". The Library labels the
+  package "Theme pack".
+- A pack whose `id` is taken by a built-in, or by an earlier installed pack, is left out. Where a person has added a
+  pack of their own with the same `id`, their own is the one listed.
+- Removing or turning off the package removes the pack from the list. If it was the chosen pack, Mini goes back to its
+  own colours.
+- The installed packs are also kept on the device (`mini.themePacks.installed`), so the chosen one is drawn at start,
+  before the host has answered with the app list.
+- `extends` is not read in a package: the theme block is written out in full.
+
+`apps/theme-dusk` is the worked example (`dev.mini.theme-dusk`, in the bundled catalogue). A package from another
+publisher must use its own id prefix: the host turns off a `dev.mini.*` package that did not come from Mini.

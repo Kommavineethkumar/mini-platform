@@ -477,5 +477,5 @@ html.mini-vibrant.mini-macos[data-sidebar-transparency] .sidebar.sheet {
     width: auto; max-width: none; height: min(calc(72 * var(--dvh)), 560px); animation-name: sb-rise;
   }
 }
-:root[data-motion="reduced"][data-pack-narrow="sheet"] .sidebar.sheet { animation-name: mini-fade; }
+html:root[data-motion="reduced"][data-pack-narrow="sheet"] .sidebar.sheet { animation-name: mini-fade; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"])[data-pack-narrow="sheet"] .sidebar.sheet { animation-name: mini-fade; } }

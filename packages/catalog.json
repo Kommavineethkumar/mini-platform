@@ -13399,6 +13399,65 @@
     }
   },
   {
+    "packageId": "dev.mini.theme-dusk",
+    "version": "0.1.0",
+    "sha256": "48b604f89eaa9d6e4a41d935b2be1cca4e662dc2ab5005b37889f42389167f32",
+    "size": 927,
+    "manifest": {
+      "schema": "mini.app/v1",
+      "id": "dev.mini.theme-dusk",
+      "name": "Dusk",
+      "version": "0.1.0",
+      "publisher": {
+        "id": "mini",
+        "name": "Mini"
+      },
+      "description": "Dusk: a warm theme pack for Mini, plum in the light and amber in the dark, with the sidebar as a rail. Choose it in Settings, Appearance, Theme pack.",
+      "icon": "icon.svg",
+      "category": "other",
+      "kind": "pack",
+      "pack": {
+        "type": "theme",
+        "theme": {
+          "id": "dusk",
+          "name": "Dusk",
+          "material": "solid",
+          "radius": 1.2,
+          "layout": {
+            "sidebar": "rail",
+            "working": "dot",
+            "narrow": "strip"
+          },
+          "tokens": {
+            "light": {
+              "ground": "#f4efe9",
+              "raised": "#fbf8f4",
+              "ink": "#2b2230",
+              "muted": "#554a5c",
+              "faint": "#655a6c",
+              "accent": "#9a3d6a",
+              "on-accent": "#ffffff"
+            },
+            "dark": {
+              "ground": "#15111a",
+              "raised": "#1d1824",
+              "ink": "#ece4ef",
+              "muted": "#b9adc0",
+              "faint": "#9488a0",
+              "accent": "#f2a65a",
+              "on-accent": "#1a1006"
+            }
+          }
+        }
+      },
+      "roles": [
+        "desktop",
+        "server"
+      ],
+      "minHost": "0.1.0"
+    }
+  },
+  {
     "packageId": "dev.mini.vault",
     "version": "1.1.0",
     "sha256": "30f16275bdca5f7ed2f91e7211110c72f8c1cf0ec92ea90d09e986fd5c0b07cf",

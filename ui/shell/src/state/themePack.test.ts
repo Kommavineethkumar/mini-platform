@@ -261,6 +261,10 @@ describe("putting a pack on the page", () => {
 });
 
 describe("packs that came as installed packages", () => {
+  it("reads the Dusk package that ships in the catalogue (apps/theme-dusk)", () => {
+    const manifest = JSON.parse(readFileSync(join(here, "../../../../apps/theme-dusk/manifest.json"), "utf8"));
+    expect(readInstalledPacks([{ id: manifest.id, manifest }]).map((p) => [p.id, p.name, p.layout.sidebar])).toEqual([["dusk", "Dusk", "rail"]]);
+  });
   const themeOf = (id: string, name: string) => changed((f) => { f.theme.id = id; f.theme.name = name; }).theme;
   const pkg = (id: string, theme: unknown, more: Record<string, unknown> = {}) => ({ id, manifest: { pack: { type: "theme", theme } }, ...more });
 
