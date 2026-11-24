@@ -400,7 +400,8 @@ async fn authorize(State(me): State<Weak<Manager>>, request: Request, next: Next
     next.run(request).await
 }
 
-fn local_name() -> &'static str {
+/// What the running host is called next to the remote environments ("This Mac", ...).
+pub fn local_name() -> &'static str {
     if cfg!(target_os = "macos") {
         "This Mac"
     } else if cfg!(target_os = "windows") {

@@ -9,9 +9,14 @@ use serde_json::{json, Value};
 
 pub const MAX_EVAL_RESULT: usize = 1024 * 1024;
 
-/// A JavaScript string literal for `s` (JSON, plus the two line separators older engines reject).
+/// A JavaScript string literal for `s` (JSON, plus the two line separators older engines reject). `<` is
+/// escaped too, so a value (an environment name, say) can never close a `<script>` the text ends up inside.
 pub fn js_string(s: &str) -> String {
-    serde_json::to_string(s).unwrap_or_else(|_| "\"\"".into()).replace('\u{2028}', "\\u2028").replace('\u{2029}', "\\u2029")
+    serde_json::to_string(s)
+        .unwrap_or_else(|_| "\"\"".into())
+        .replace('\u{2028}', "\\u2028")
+        .replace('\u{2029}', "\\u2029")
+        .replace('<', "\\u003c")
 }
 
 /// Wrap an expression so its value comes back as `{"ok":true,"v":…}` or `{"ok":false,"error":"…"}`.
@@ -109,7 +114,21 @@ pub fn parse_fill_reply(raw: &str) -> MiniResult<Value> {
 /// `vibrant`: the window is glass (macOS `NSVisualEffectView` behind a transparent shell); the shell then
 /// keeps its chrome transparent and paints only its cards. Also reported as `window.__MINI__.vibrant`.
 pub fn shell_init_script(token: &str, host_url: &str, platform: &str, dev: bool, ipc_nonce: &str, vibrant: bool) -> String {
-    shell_init_script_for(&WindowInit { window_id: crate::registry::MAIN_WINDOW, pop: false, runtime_id: MAIN_RUNTIME_PLACEHOLDER }, token, host_url, platform, dev, ipc_nonce, vibrant)
+    shell_init_script_for(&WindowInit { window_id: crate::registry::MAIN_WINDOW, pop: false, runtime_id: MAIN_RUNTIME_PLACEHOLDER }, token, host_url, platform, dev, ipc_nonce, vibrant, &EnvInit::local())
+}
+
+/// The environment a window's shell shows: `window.__MINI__.environment` (`kind` is `"local"` or `"remote"`).
+pub struct EnvInit<'a> {
+    pub id: &'a str,
+    pub name: &'a str,
+    pub kind: &'a str,
+}
+
+impl EnvInit<'static> {
+    /// The running host itself.
+    pub fn local() -> EnvInit<'static> {
+        EnvInit { id: crate::ipc::LOCAL_ENVIRONMENT, name: mini_host::environments::local_name(), kind: "local" }
+    }
 }
 
 /// The runtime id [`shell_init_script`] gives the main window when the caller has none (tests and tools; the desktop
@@ -127,15 +146,20 @@ pub struct WindowInit<'a> {
 
 /// [`shell_init_script`] for any window (the main window or a pop-out). Every window gets the token the same
 /// way, with its own IPC nonce, and the same top-frame guard on Windows; the token is never in a URL.
-pub fn shell_init_script_for(win: &WindowInit<'_>, token: &str, host_url: &str, platform: &str, dev: bool, ipc_nonce: &str, vibrant: bool) -> String {
+/// For a remote environment `token` is the endpoint's window token and `host_url` the endpoint's URL.
+#[allow(clippy::too_many_arguments)]
+pub fn shell_init_script_for(win: &WindowInit<'_>, token: &str, host_url: &str, platform: &str, dev: bool, ipc_nonce: &str, vibrant: bool, env: &EnvInit<'_>) -> String {
     let mut s = format!(
-        "window.__MINI__ = Object.freeze({{ token: {}, hostUrl: {}, desktop: true, platform: {}, vibrant: {}, windowId: {}, windows: true, stageResize: true, runtimeId: {} }});",
+        "window.__MINI__ = Object.freeze({{ token: {}, hostUrl: {}, desktop: true, platform: {}, vibrant: {}, windowId: {}, windows: true, stageResize: true, runtimeId: {}, environment: Object.freeze({{ id: {}, name: {}, kind: {} }}) }});",
         js_string(token),
         js_string(host_url),
         js_string(platform),
         vibrant,
         js_string(win.window_id),
-        js_string(win.runtime_id)
+        js_string(win.runtime_id),
+        js_string(env.id),
+        js_string(env.name),
+        js_string(env.kind)
     );
     // Class on <html> before the first paint, so a glass window never flashes an opaque sidebar. At document
     // start the root element may not exist yet (WebView2): then it is added as soon as the parser creates it.
@@ -240,6 +264,12 @@ fn js_json(v: &Value) -> String {
 /// with `{nonce, ok, windowId?, reused?, error?}`.
 pub fn window_result_script(msg: &Value) -> String {
     format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.windowResult && window.__MINI_SHELL__.windowResult({})", js_json(msg))
+}
+
+/// The answer to an `environment.switch`, to the shell that asked: `window.__MINI_SHELL__.environmentResult(msg)`
+/// with `{ok, code?, message?}`.
+pub fn environment_result_script(msg: &Value) -> String {
+    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.environmentResult && window.__MINI_SHELL__.environmentResult({})", js_json(msg))
 }
 
 /// The open pop-outs, to a shell: `window.__MINI_SHELL__.windows([{id, appId, viewId, runtimeId, title}], {mainVisible, primary})`,
@@ -466,7 +496,8 @@ mod tests {
     #[test]
     fn shell_init_script_sets_the_global_and_gates_the_context_menu() {
         let prod = shell_init_script("msh_abc", "http://127.0.0.1:7410", "macos", false, "nonce123", true);
-        assert!(prod.contains("window.__MINI__ = Object.freeze({ token: \"msh_abc\", hostUrl: \"http://127.0.0.1:7410\", desktop: true, platform: \"macos\", vibrant: true, windowId: \"main\", windows: true, stageResize: true, runtimeId: \"rt_main\" });"));
+        assert!(prod.contains("window.__MINI__ = Object.freeze({ token: \"msh_abc\", hostUrl: \"http://127.0.0.1:7410\", desktop: true, platform: \"macos\", vibrant: true, windowId: \"main\", windows: true, stageResize: true, runtimeId: \"rt_main\", environment: Object.freeze({ id: \"local\", "));
+        assert!(prod.contains(", kind: \"local\" }) });"));
         assert!(prod.contains("contextmenu"));
         assert!(prod.contains("mini-vibrant") && prod.contains("\"mini-macos\""));
         let dev = shell_init_script("t", "h", "linux", true, "nonce123", false);
@@ -537,18 +568,47 @@ mod tests {
 
     #[test]
     fn pop_out_windows_get_their_own_id_class_and_nonce() {
-        let pop = shell_init_script_for(&WindowInit { window_id: "win_2", pop: true, runtime_id: "rt_0a1b2c3d4e" }, "msh_abc", "http://127.0.0.1:7410", "linux", false, "nonce-pop", false);
-        assert!(pop.contains("windowId: \"win_2\", windows: true, stageResize: true, runtimeId: \"rt_0a1b2c3d4e\" });"));
+        let pop = shell_init_script_for(&WindowInit { window_id: "win_2", pop: true, runtime_id: "rt_0a1b2c3d4e" }, "msh_abc", "http://127.0.0.1:7410", "linux", false, "nonce-pop", false, &EnvInit::local());
+        assert!(pop.contains("windowId: \"win_2\", windows: true, stageResize: true, runtimeId: \"rt_0a1b2c3d4e\", environment: "));
         assert!(pop.contains("\"mini-desktop\",\"mini-linux\",\"mini-pop\""));
         assert!(pop.contains("\"nonce-pop\"") && pop.contains("msh_abc"));
         let main = shell_init_script("msh_abc", "http://127.0.0.1:7410", "linux", false, "n", false);
         assert!(main.contains("windowId: \"main\"") && !main.contains("mini-pop"));
         // on Windows the pop-out is guarded against app iframes exactly like the main window
-        let win = shell_init_script_for(&WindowInit { window_id: "win_2", pop: true, runtime_id: "rt_0a1b2c3d4e" }, "t", "h", "windows", false, "n", true);
+        let win = shell_init_script_for(&WindowInit { window_id: "win_2", pop: true, runtime_id: "rt_0a1b2c3d4e" }, "t", "h", "windows", false, "n", true, &EnvInit::local());
         assert!(win.starts_with("(function(){if(window.top!==window.self)return;") && win.contains("mini-pop"));
         // a window id is data, not code
-        let odd = shell_init_script_for(&WindowInit { window_id: "x\"});alert(1);({\"", pop: true, runtime_id: "y\"});alert(2);({\"" }, "t", "h", "linux", false, "n", false);
+        let odd = shell_init_script_for(&WindowInit { window_id: "x\"});alert(1);({\"", pop: true, runtime_id: "y\"});alert(2);({\"" }, "t", "h", "linux", false, "n", false, &EnvInit::local());
         assert!(!odd.contains("x\"});alert") && !odd.contains("y\"});alert"));
+    }
+
+    #[test]
+    fn init_script_carries_the_environment_and_the_given_token_and_host_url() {
+        let env = EnvInit { id: "env_0123456789ab", name: "Studio Mini", kind: "remote" };
+        let s = shell_init_script_for(&WindowInit { window_id: "main", pop: false, runtime_id: "rt_1" }, "wtok_remote", "http://127.0.0.1:53111", "macos", false, "n", false, &env);
+        assert!(s.contains("token: \"wtok_remote\""), "{s}");
+        assert!(s.contains("hostUrl: \"http://127.0.0.1:53111\""), "{s}");
+        assert!(s.contains("environment: Object.freeze({ id: \"env_0123456789ab\", name: \"Studio Mini\", kind: \"remote\" })"), "{s}");
+        let local = shell_init_script("msh_abc", "http://127.0.0.1:7410", "linux", false, "n", false);
+        assert!(local.contains("id: \"local\"") && local.contains("kind: \"local\""), "{local}");
+    }
+
+    #[test]
+    fn a_remote_init_script_does_not_contain_the_local_shell_token() {
+        let env = EnvInit { id: "env_0123456789ab", name: "Studio Mini", kind: "remote" };
+        let s = shell_init_script_for(&WindowInit { window_id: "main", pop: false, runtime_id: "rt_1" }, "wtok_remote", "http://127.0.0.1:53111", "linux", false, "n", false, &env);
+        assert!(!s.contains("msh_local_secret"));
+        assert!(!s.contains("127.0.0.1:7410"));
+    }
+
+    #[test]
+    fn environment_names_are_escaped_in_the_init_script() {
+        let env = EnvInit { id: "env_0123456789ab", name: "</script><script>alert(1)//\"", kind: "remote" };
+        let s = shell_init_script_for(&WindowInit { window_id: "main", pop: false, runtime_id: "rt_1" }, "t", "h", "linux", false, "n", false, &env);
+        assert!(!s.contains("</script>"), "{s}");
+        let quote = EnvInit { id: "env_0123456789ab", name: "a\"}),alert(1),({\"", kind: "remote" };
+        let q = shell_init_script_for(&WindowInit { window_id: "main", pop: false, runtime_id: "rt_1" }, "t", "h", "linux", false, "n", false, &quote);
+        assert!(!q.contains("a\"}),alert"), "{q}");
     }
 
     #[test]
@@ -578,6 +638,9 @@ mod tests {
         let r = window_result_script(&json!({"nonce": "w1", "ok": false, "error": "no\u{2028}pe"}));
         assert!(r.starts_with("window.__MINI_SHELL__ && window.__MINI_SHELL__.windowResult && window.__MINI_SHELL__.windowResult({"));
         assert!(r.contains("\"nonce\":\"w1\"") && !r.contains('\u{2028}'));
+        let e = environment_result_script(&json!({"ok": false, "code": "port_in_use", "message": "</script>\u{2028}"}));
+        assert!(e.starts_with("window.__MINI_SHELL__ && window.__MINI_SHELL__.environmentResult && window.__MINI_SHELL__.environmentResult({"));
+        assert!(e.contains("\"code\":\"port_in_use\"") && !e.contains('\u{2028}'));
         let w = windows_script(&json!([{"id": "win_1", "appId": "dev.mini.notes", "viewId": "main", "title": "a\u{2029}b"}]), &json!({"mainVisible": false, "primary": "win_1"}));
         assert!(w.contains("windows([{") && w.contains("\"id\":\"win_1\"") && !w.contains('\u{2029}'));
         // the list stays the first argument (a shell that takes one argument still works); the facts follow

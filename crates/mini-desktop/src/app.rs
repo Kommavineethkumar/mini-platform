@@ -2,6 +2,7 @@
 
 use crate::background::{self, CloseDecision, TrayCommand};
 use crate::bgrun::{self, BgRuntime};
+use crate::binding::{Binding, Environments};
 use crate::cap::{janitor, Core, MainThread, NativeCmd, Timeouts, WebviewCap};
 use crate::events::{EventSink, HostSink};
 use crate::ipc::{self, ShellIpc, WindowOp};
@@ -221,6 +222,8 @@ pub(crate) enum UserEvent {
     OpenRequest,
     /// The main window asked to close: quit, or hide it and keep running (background Mini).
     CloseMain,
+    /// A remote environment that window `.0` asked to switch to finished opening (or failed to).
+    EnvironmentOpened(String, Result<mini_host::environments::Opened, mini_host::environments::BindError>),
     Quit,
 }
 
@@ -480,8 +483,12 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
         MainView {
             window,
             profile: &profile,
-            host_url: host_url.clone(),
-            token: running.shell_token.clone(),
+            environments: Environments {
+                manager: running.environments(),
+                runtime: rt.handle().clone(),
+                local: Binding::local(&host_url, &running.shell_token),
+            },
+            environment: saved.environment,
             dev_tools: opts.dev_tools,
             make_ipc,
             notify,
@@ -815,6 +822,16 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
                     }
                 }
                 ShellIpc::ClipboardClear => native.clear_clipboard(),
+                ShellIpc::EnvironmentSwitch { id } => {
+                    // Opening starts a link and an endpoint: off the main thread, answered by `EnvironmentOpened`.
+                    if let Some((manager, id)) = native.switch_environment(&win, &id) {
+                        let proxy = proxy.clone();
+                        rt_handle.spawn(async move {
+                            let opened = manager.open(&id).await;
+                            let _ = proxy.send_event(UserEvent::EnvironmentOpened(win, opened));
+                        });
+                    }
+                }
                 ShellIpc::AppMenuSync { title, items } => {
                     #[cfg(target_os = "macos")]
                     if let Some(mc) = &menu_target {
@@ -826,6 +843,7 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
                 _ => {}
             },
             Event::UserEvent(UserEvent::Note(note)) => native.note(note),
+            Event::UserEvent(UserEvent::EnvironmentOpened(win, opened)) => native.environment_opened(&win, opened),
             Event::UserEvent(UserEvent::Shortcut(note)) => {
                 use crate::shortcuts::Note;
                 match note {

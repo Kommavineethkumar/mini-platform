@@ -426,6 +426,20 @@ pub enum ShellIpc {
     /// `{type:"glass", op:"sync"|"config", …}`: native Liquid Glass under this window's shell. Only shells send it (apps
     /// report their glass rects to the shell, which merges them). See [`GlassIpc`].
     Glass(GlassIpc),
+    /// `{type:"environment.switch", id}`: show this window's shell from another environment (`"local"` is the running
+    /// host). The answer is `__MINI_SHELL__.environmentResult({ok, code?, message?})`.
+    EnvironmentSwitch { id: String },
+}
+
+/// The environment id of the running host itself.
+pub const LOCAL_ENVIRONMENT: &str = "local";
+/// The longest environment id the desktop accepts (remote ids are `env_<12 hex>`).
+pub const MAX_ENVIRONMENT_ID: usize = 64;
+
+/// Whether `s` has the shape of an environment id: [`LOCAL_ENVIRONMENT`] or a remote id, at most
+/// [`MAX_ENVIRONMENT_ID`] bytes of `[A-Za-z0-9_-]`. Whether it names a known environment is the manager's call.
+pub fn is_environment_id(s: &str) -> bool {
+    !s.is_empty() && s.len() <= MAX_ENVIRONMENT_ID && s.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -676,6 +690,14 @@ pub fn parse(body: &str) -> MiniResult<ShellIpc> {
             let url = v.get("url").and_then(|u| u.as_str()).ok_or_else(|| MiniError::invalid("url is required."))?;
             Ok(ShellIpc::OpenExternal(validate_external_url(url)?))
         }
+        Some("environment.switch") => {
+            let id = v
+                .get("id")
+                .and_then(|x| x.as_str())
+                .filter(|s| is_environment_id(s))
+                .ok_or_else(|| MiniError::invalid("id must be an environment id."))?;
+            Ok(ShellIpc::EnvironmentSwitch { id: id.to_string() })
+        }
         _ => Err(MiniError::invalid("Unknown message type.")),
     }
 }
@@ -802,6 +824,27 @@ mod tests {
             other => panic!("{other:?}"),
         }
         for bad in [r#"{"type":"log","level":"info","text":"x"}"#, r#"{"type":"log","text":"x"}"#, r#"{"type":"log","level":"warn","text":7}"#] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn parses_environment_switch() {
+        assert_eq!(parse(r#"{"type":"environment.switch","id":"env_0123456789ab"}"#).unwrap(), ShellIpc::EnvironmentSwitch { id: "env_0123456789ab".into() });
+        assert_eq!(parse(r#"{"type":"environment.switch","id":"local"}"#).unwrap(), ShellIpc::EnvironmentSwitch { id: LOCAL_ENVIRONMENT.into() });
+    }
+
+    #[test]
+    fn environment_switch_without_an_id_is_rejected() {
+        let long = format!(r#"{{"type":"environment.switch","id":"{}"}}"#, "a".repeat(MAX_ENVIRONMENT_ID + 1));
+        for bad in [
+            r#"{"type":"environment.switch"}"#,
+            r#"{"type":"environment.switch","id":""}"#,
+            r#"{"type":"environment.switch","id":7}"#,
+            r#"{"type":"environment.switch","id":"env/../x"}"#,
+            r#"{"type":"environment.switch","id":"a b"}"#,
+            long.as_str(),
+        ] {
             assert!(parse(bad).is_err(), "{bad}");
         }
     }

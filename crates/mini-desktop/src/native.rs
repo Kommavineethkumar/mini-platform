@@ -20,7 +20,9 @@ use crate::events::{Emitter, EventSink};
 use crate::ipc::{GrowEdge, StageOp, WindowRequest};
 use crate::magnet;
 use crate::registry::{WindowInfo, MAIN_WINDOW};
-use crate::window_state::{full_stage_width, grown_width, place_pop, plan_restore, pop_key, strip_width, MonitorRect, OpenPop, OpenPops, PopStates, POP_WORKSPACE, WindowState, MAX_POP_WINDOWS, MIN_HEIGHT, MIN_WIDTH, POP_MIN_HEIGHT, POP_MIN_WIDTH, STRIP_MIN_WIDTH};
+use crate::binding::{bind_failure, switch_failed, switch_ok, Binding, Environments};
+use mini_host::environments::{BindError, Manager};
+use crate::window_state::{full_stage_width, grown_width, place_pop, plan_restore, pop_key, strip_width, EnvironmentId, MonitorRect, OpenPop, OpenPops, PopStates, POP_WORKSPACE, WindowState, MAX_POP_WINDOWS, MIN_HEIGHT, MIN_WIDTH, POP_MIN_HEIGHT, POP_MIN_WIDTH, STRIP_MIN_WIDTH};
 use crate::geometry::{self, Viewport};
 use crate::occlusion::{Effect, Occlusion, Shot};
 use crate::ops::{allow_child_navigation, allow_shell_navigation, host_of, scheme_of, Bounds, Store};
@@ -246,6 +248,18 @@ struct Layer {
 #[cfg(any(target_os = "macos", windows))]
 type Layer = ();
 
+/// Take a replaced shell's layer out of its window (Linux packs one overlay per shell into the window's box).
+#[cfg(target_os = "linux")]
+fn drop_layer(window: &Window, layer: &Layer) {
+    use gtk::prelude::*;
+    use tao::platform::unix::WindowExtUnix;
+    if let Some(vbox) = window.default_vbox() {
+        vbox.remove(&layer.overlay);
+    }
+}
+#[cfg(any(target_os = "macos", windows))]
+fn drop_layer(_window: &Window, _layer: &Layer) {}
+
 /// Which page is the "current" one in a store; Linux shares one download hook per store, so it
 /// attributes a download to the page that was active last.
 type ActiveMap = Arc<Mutex<HashMap<Store, String>>>;
@@ -441,6 +455,8 @@ struct WinCtx {
     viewport: Viewport,
     /// Stage mode "strip": the full-stage width to return to (and to remember on disk). `None` on the full stage.
     full_width: Option<f64>,
+    /// Where the shell comes from: local or a remote environment's endpoint. Pop-outs opened from here inherit it.
+    binding: Binding,
 }
 
 impl WinCtx {
@@ -631,11 +647,14 @@ pub struct Native {
     /// The workspace the open pop-outs belong to (their key in `open_pops`); [`POP_WORKSPACE`] until the host says.
     pop_workspace: String,
     // What every new window's shell needs.
-    host_url: String,
-    token: String,
     dev_tools: bool,
     vibrant: bool,
     make_ipc: MakeIpc,
+    /// The running host's shell (`environments.local`, also what the auxiliary windows load) and the remote
+    /// environments a window can be switched to.
+    environments: Environments,
+    /// The main window's title on local.
+    local_title: String,
     /// Windows: what is behind the windows (Mica, Acrylic or nothing).
     #[cfg(windows)]
     backdrop: crate::win::Backdrop,
@@ -644,13 +663,15 @@ pub struct Native {
 pub struct MainView<'a> {
     pub window: Rc<Window>,
     pub profile: &'a Path,
-    pub host_url: String,
-    pub token: String,
     pub dev_tools: bool,
     pub make_ipc: MakeIpc,
     pub notify: Notify,
     /// The window is glass: the shell keeps its chrome transparent (macOS vibrancy, Windows Mica or Acrylic).
     pub vibrant: bool,
+    /// The running host's shell and the remote environments.
+    pub environments: Environments,
+    /// The environment the main window was on at the last quit (`None`: local).
+    pub environment: Option<EnvironmentId>,
     #[cfg(windows)]
     pub backdrop: crate::win::Backdrop,
 }
@@ -677,7 +698,7 @@ const PLATFORM: &str = "windows";
 const PLATFORM: &str = "linux";
 
 /// The geometry of a window while it is normal; when it is maximized, full screen or minimized, the last
-/// normal geometry (with the maximized flag).
+/// normal geometry (with the maximized flag). The environment is carried over from `last`: geometry never changes it.
 pub fn capture_state(window: &Window, last: WindowState) -> WindowState {
     let maximized = window.is_maximized();
     if maximized || window.fullscreen().is_some() || window.is_minimized() {
@@ -686,7 +707,7 @@ pub fn capture_state(window: &Window, last: WindowState) -> WindowState {
     let sf = window.scale_factor();
     let size = window.inner_size().to_logical::<f64>(sf);
     let pos = window.outer_position().ok().map(|p| p.to_logical::<f64>(sf));
-    WindowState { width: size.width, height: size.height, x: pos.map(|p| p.x), y: pos.map(|p| p.y), maximized: false }
+    WindowState { width: size.width, height: size.height, x: pos.map(|p| p.x), y: pos.map(|p| p.y), maximized: false, environment: last.environment }
 }
 
 fn monitor_rects(target: &EventLoopWindowTarget<UserEvent>) -> Vec<MonitorRect> {
@@ -745,18 +766,31 @@ pub fn confine_download(downloads: &Path, wanted: &Path) -> PathBuf {
 
 impl Native {
     pub fn new(view: MainView<'_>, registry: Registry, sink: Arc<dyn EventSink>) -> anyhow::Result<Native> {
-        let MainView { window, profile, host_url, token, dev_tools, make_ipc, notify, vibrant, #[cfg(windows)] backdrop } = view;
+        let MainView { window, profile, dev_tools, make_ipc, notify, vibrant, environments, environment, #[cfg(windows)] backdrop } = view;
         #[allow(unused_mut)]
         let mut contexts = Contexts::new(profile);
 
+        // The main window reopens the environment it was on (or local, when that cannot be done).
+        let local_title = window.title();
+        let binding = environments.restore(environment);
+        window.set_title(&binding.main_title(&local_title));
         // Per-window secret the shell's init script (main frame only) adds to every IPC message.
         let ipc_nonce = crate::ipc::new_nonce();
         let main_runtime_id = crate::ipc::new_runtime_id();
         let spec = ShellSpec {
             window_id: MAIN_WINDOW.to_string(),
-            url: host_url.clone(),
-            init_script: scripts::shell_init_script_for(&scripts::WindowInit { window_id: MAIN_WINDOW, pop: false, runtime_id: &main_runtime_id }, &token, &host_url, PLATFORM, dev_tools, &ipc_nonce, vibrant),
-            host_url: host_url.clone(),
+            url: binding.url.clone(),
+            init_script: scripts::shell_init_script_for(
+                &scripts::WindowInit { window_id: MAIN_WINDOW, pop: false, runtime_id: &main_runtime_id },
+                &binding.token,
+                &binding.url,
+                PLATFORM,
+                dev_tools,
+                &ipc_nonce,
+                vibrant,
+                &binding.init(),
+            ),
+            host_url: binding.url.clone(),
             dev_tools,
             vibrant,
             ipc: make_ipc(MAIN_WINDOW, Rc::downgrade(&window)),
@@ -776,7 +810,7 @@ impl Native {
         let mut windows = BTreeMap::new();
         windows.insert(
             MAIN_WINDOW.to_string(),
-            WinCtx { glass: Default::default(), main, layer, window, kind: WinKind::Main, occlusion: Occlusion::new(), viewport: Viewport::default(), full_width: None },
+            WinCtx { glass: Default::default(), main, layer, window, kind: WinKind::Main, occlusion: Occlusion::new(), viewport: Viewport::default(), full_width: None, binding },
         );
 
         let shared = Shared::new(profile, registry.clone(), sink.clone());
@@ -825,11 +859,11 @@ impl Native {
             open_pops: OpenPops::load(profile),
             open_pops_frozen: false,
             pop_workspace: POP_WORKSPACE.to_string(),
-            host_url,
-            token,
             dev_tools,
             vibrant,
             make_ipc,
+            environments,
+            local_title,
             #[cfg(windows)]
             backdrop,
         })
@@ -1132,7 +1166,7 @@ impl Native {
     /// The main window's geometry as it is remembered (see [`capture_state`]); in the strip, its full-stage width.
     pub fn main_state(&self, last: WindowState) -> WindowState {
         let w = &self.windows[MAIN_WINDOW];
-        remembered(capture_state(&w.window, last), w.full_width)
+        WindowState { environment: w.binding.env, ..remembered(capture_state(&w.window, last), w.full_width) }
     }
 
     /// Stage mode: shrink the window to the launcher strip, or bring back its full-stage width. The left edge and the
@@ -1245,14 +1279,17 @@ impl Native {
 
     /// Open `req` in its own window, or bring the one that already shows it to the front. `from` is the window that asked:
     /// the new one is placed beside it (else beside the main window when that is on screen, else where the system likes).
+    /// The new window is on the environment of `from`.
     pub fn open_window(&mut self, target: &EventLoopWindowTarget<UserEvent>, req: &WindowRequest, from: &str) -> Result<Opened, String> {
-        self.open_window_placed(target, req, from, None)
+        let binding = self.win(from).map_or_else(|| self.environments.local.clone(), |w| w.binding.clone());
+        self.open_window_placed(target, req, from, None, binding)
     }
 
-    /// [`Native::open_window`], with the geometry to use when it is a restored window (else the one remembered for the view).
-    fn open_window_placed(&mut self, target: &EventLoopWindowTarget<UserEvent>, req: &WindowRequest, from: &str, placed: Option<WindowState>) -> Result<Opened, String> {
+    /// [`Native::open_window`], with the geometry to use when it is a restored window (else the one remembered for the view)
+    /// and the environment it is on. Only a window on the same environment is reused.
+    fn open_window_placed(&mut self, target: &EventLoopWindowTarget<UserEvent>, req: &WindowRequest, from: &str, placed: Option<WindowState>, binding: Binding) -> Result<Opened, String> {
         let plan = resolve_pop_open(
-            self.windows.iter().filter_map(|(id, w)| match &w.kind {
+            self.windows.iter().filter(|(_, w)| w.binding.env == binding.env).filter_map(|(id, w)| match &w.kind {
                 WinKind::Pop(p) => Some((id.as_str(), p.app_id.as_str(), p.view_id.as_str(), p.params.as_ref(), p.views.as_slice())),
                 _ => None,
             }),
@@ -1334,9 +1371,18 @@ impl Native {
         let runtime_id = crate::ipc::new_runtime_id();
         let spec = ShellSpec {
             window_id: id.clone(),
-            url: crate::ipc::pop_url(&self.host_url, req),
-            init_script: scripts::shell_init_script_for(&scripts::WindowInit { window_id: &id, pop: true, runtime_id: &runtime_id }, &self.token, &self.host_url, PLATFORM, self.dev_tools, &ipc_nonce, self.vibrant),
-            host_url: self.host_url.clone(),
+            url: crate::ipc::pop_url(&binding.url, req),
+            init_script: scripts::shell_init_script_for(
+                &scripts::WindowInit { window_id: &id, pop: true, runtime_id: &runtime_id },
+                &binding.token,
+                &binding.url,
+                PLATFORM,
+                self.dev_tools,
+                &ipc_nonce,
+                self.vibrant,
+                &binding.init(),
+            ),
+            host_url: binding.url.clone(),
             dev_tools: self.dev_tools,
             vibrant: self.vibrant,
             ipc: (self.make_ipc)(&id, Rc::downgrade(&window)),
@@ -1370,7 +1416,7 @@ impl Native {
             state: geometry,
             dirty: false,
         };
-        self.windows.insert(id.clone(), WinCtx { glass: Default::default(), main, layer, window, kind: WinKind::Pop(pop), occlusion: Occlusion::new(), viewport: Viewport::default(), full_width: None });
+        self.windows.insert(id.clone(), WinCtx { glass: Default::default(), main, layer, window, kind: WinKind::Pop(pop), occlusion: Occlusion::new(), viewport: Viewport::default(), full_width: None, binding });
         // A new window opens in front.
         self.focused(&id);
         tracing::debug!(window = %id, app = %req.app_id, view = %req.view_id, "pop-out window opened");
@@ -1823,6 +1869,119 @@ impl Native {
         let _ = self.windows[MAIN_WINDOW].main.reload();
     }
 
+    /// `environment.switch` from window `win`'s shell. Local, the environment it is already on, and anything that
+    /// cannot be opened are answered here; for a remote environment the returned manager must open `id` off the
+    /// main thread, and the outcome comes back to [`Native::environment_opened`].
+    pub fn switch_environment(&mut self, win: &str, id: &str) -> Option<(Arc<Manager>, String)> {
+        let current = self.win(win)?.binding.env;
+        if id == crate::ipc::LOCAL_ENVIRONMENT {
+            self.run_in_shell_of(win, &scripts::environment_result_script(&switch_ok()));
+            if current.is_some() {
+                self.rebind(win, self.environments.local.clone());
+            }
+            return None;
+        }
+        let failed = |code: &str, message: &str| Some(scripts::environment_result_script(&switch_failed(code, message)));
+        let refusal = match (EnvironmentId::remote(id), self.environments.manager.as_ref()) {
+            (None, _) => failed("unknown_environment", "That environment no longer exists."),
+            (Some(_), None) => failed("unavailable", "This Mini cannot open other environments."),
+            (Some(env), Some(_)) if current == Some(env) => Some(scripts::environment_result_script(&switch_ok())),
+            (Some(_), Some(manager)) => return Some((manager.clone(), id.to_owned())),
+        };
+        if let Some(script) = refusal {
+            self.run_in_shell_of(win, &script);
+        }
+        None
+    }
+
+    /// The end of a [`Native::switch_environment`]: answer the shell, then (on success) load the environment in its
+    /// window. A failure keeps the window where it is.
+    pub fn environment_opened(&mut self, win: &str, opened: Result<mini_host::environments::Opened, BindError>) {
+        if self.win(win).is_none() {
+            return;
+        }
+        let binding = match opened {
+            Ok(opened) => Binding::remote(opened),
+            Err(e) => {
+                tracing::info!(window = %win, "environment switch failed: {e}");
+                self.run_in_shell_of(win, &scripts::environment_result_script(&bind_failure(&e)));
+                return;
+            }
+        };
+        let Some(binding) = binding else {
+            self.run_in_shell_of(win, &scripts::environment_result_script(&switch_failed("unknown_environment", "That environment no longer exists.")));
+            return;
+        };
+        self.run_in_shell_of(win, &scripts::environment_result_script(&switch_ok()));
+        self.rebind(win, binding);
+    }
+
+    /// Rebuild window `win`'s shell on `binding`: its pages close (they belong to the shell it leaves), and a fresh
+    /// webview loads the binding's shell with its token, IPC origin and a new nonce. The main window's title names
+    /// a remote environment. If the new shell cannot be built the window keeps the old one.
+    fn rebind(&mut self, win: &str, binding: Binding) {
+        let Some(w) = self.windows.get(win) else { return };
+        let (pop, runtime_id, url) = match &w.kind {
+            WinKind::Main => (false, self.main_runtime_id.clone(), binding.url.clone()),
+            WinKind::Pop(p) => {
+                let req = WindowRequest { app_id: p.app_id.clone(), view_id: p.view_id.clone(), params: p.params.clone(), title: p.title.clone(), nonce: String::new(), new_instance: false, instance: None };
+                (true, p.runtime_id.clone(), crate::ipc::pop_url(&binding.url, &req))
+            }
+        };
+        let window = w.window.clone();
+        let ipc_nonce = crate::ipc::new_nonce();
+        let spec = ShellSpec {
+            window_id: win.to_owned(),
+            url,
+            init_script: scripts::shell_init_script_for(
+                &scripts::WindowInit { window_id: win, pop, runtime_id: &runtime_id },
+                &binding.token,
+                &binding.url,
+                PLATFORM,
+                self.dev_tools,
+                &ipc_nonce,
+                self.vibrant,
+                &binding.init(),
+            ),
+            host_url: binding.url.clone(),
+            dev_tools: self.dev_tools,
+            vibrant: self.vibrant,
+            ipc: (self.make_ipc)(win, Rc::downgrade(&window)),
+            ipc_nonce,
+            notify: self.notify.clone(),
+        };
+        for page in self.registry.ids_in_window(win) {
+            let _ = self.close(&page);
+        }
+        let (main, mut layer) = match build_shell(&mut self.contexts, &window, spec) {
+            Ok(v) => v,
+            Err(e) => {
+                tracing::warn!(window = %win, "could not rebuild the shell for another environment: {e}");
+                self.run_in_shell_of(win, &scripts::environment_result_script(&switch_failed("unavailable", "Mini could not load that environment.")));
+                return;
+            }
+        };
+        window_chrome(&window, &main, pop);
+        set_view_devtools(&main, self.developer_mode);
+        if !pop {
+            window.set_title(&binding.main_title(&self.local_title));
+        }
+        let Some(w) = self.windows.get_mut(win) else { return };
+        // Dropping the old webview removes it from the window; on Linux its overlay goes too.
+        drop(std::mem::replace(&mut w.main, main));
+        std::mem::swap(&mut w.layer, &mut layer);
+        drop_layer(&window, &layer);
+        w.glass = Default::default();
+        w.occlusion = Occlusion::new();
+        w.viewport = Viewport::default();
+        w.binding = binding;
+        let _ = self.windows[win].main.focus();
+        if pop {
+            self.save_open_pops();
+        }
+        tracing::debug!(window = %win, environment = ?self.windows[win].binding.env, "window switched environment");
+    }
+
     /// Run a script in the main window's shell.
     pub fn run_in_shell(&self, script: &str) {
         self.run_in_shell_of(MAIN_WINDOW, script);
@@ -1911,14 +2070,15 @@ impl Native {
             url,
             init_script: scripts::shell_init_script_for(
                 &scripts::WindowInit { window_id: id, pop: false, runtime_id: &runtime_id },
-                &self.token,
-                &self.host_url,
+                &self.environments.local.token,
+                &self.environments.local.url,
                 PLATFORM,
                 self.dev_tools,
                 &ipc_nonce,
                 self.vibrant,
+                &self.environments.local.init(),
             ),
-            host_url: self.host_url.clone(),
+            host_url: self.environments.local.url.clone(),
             dev_tools: self.dev_tools,
             vibrant: self.vibrant,
             ipc: (self.make_ipc)(id, Rc::downgrade(&window)),
@@ -2051,7 +2211,7 @@ impl Native {
             return;
         }
         if self.island.is_none() {
-            let url = crate::ipc::island_url(&self.host_url);
+            let url = crate::ipc::island_url(&self.environments.local.url);
             self.island = self.build_aux(target, ISLAND_WINDOW, url, "Mini Island", crate::island::PILL_W, crate::island::PILL_H, AuxStyle::Island);
         }
         let fullscreen = self.windows.get(MAIN_WINDOW).is_some_and(|w| w.window.fullscreen().is_some());
@@ -2096,7 +2256,7 @@ impl Native {
         }
         self.hide_menubar();
         if self.palette.is_none() {
-            let url = crate::ipc::palette_url(&self.host_url);
+            let url = crate::ipc::palette_url(&self.environments.local.url);
             self.palette = self.build_aux(target, PALETTE_WINDOW, url, "Mini Command Palette", PALETTE_W, PALETTE_H, AuxStyle::Glass(14.0));
         }
         self.refresh_system_apps(false);
@@ -2144,7 +2304,7 @@ impl Native {
         }
         self.hide_palette();
         if self.menubar.is_none() {
-            let url = crate::ipc::menubar_url(&self.host_url);
+            let url = crate::ipc::menubar_url(&self.environments.local.url);
             self.menubar = self.build_aux(target, MENUBAR_WINDOW, url, "Mini", MENUBAR_W, MENUBAR_H, AuxStyle::Glass(12.0));
         }
         let anchor = tray_logical_anchor(target, phys_x, phys_y, phys_w, phys_h);
@@ -2404,11 +2564,19 @@ impl Native {
         if self.open_pops_frozen {
             return;
         }
-        let mut open: Vec<(&String, &Pop)> = self.windows.iter().filter_map(|(id, w)| if let WinKind::Pop(p) = &w.kind { Some((id, p)) } else { None }).collect();
+        let mut open: Vec<(&String, &Pop, Option<EnvironmentId>)> =
+            self.windows.iter().filter_map(|(id, w)| if let WinKind::Pop(p) = &w.kind { Some((id, p, w.binding.env)) } else { None }).collect();
         open.sort_by(|a, b| (a.0.len(), a.0).cmp(&(b.0.len(), b.0)));
         let set: Vec<OpenPop> = open
             .into_iter()
-            .map(|(_, p)| OpenPop { app_id: p.app_id.clone(), view_id: p.view_id.clone(), params: p.params.clone(), title: p.title.clone(), geometry: p.state })
+            .map(|(_, p, environment)| OpenPop {
+                app_id: p.app_id.clone(),
+                view_id: p.view_id.clone(),
+                params: p.params.clone(),
+                title: p.title.clone(),
+                geometry: p.state,
+                environment,
+            })
             .collect();
         if self.open_pops.set(&self.pop_workspace, set) {
             self.open_pops.save(&self.profile);
@@ -2425,8 +2593,10 @@ impl Native {
         self.open_pops_frozen = true;
         let monitors = monitor_rects(target);
         for (n, (pop, geometry)) in plan_restore(&saved, None, &monitors).into_iter().enumerate() {
+            // A pop-out whose environment is gone (or no longer opens) comes back on the running host.
+            let binding = self.environments.restore(pop.environment);
             let req = WindowRequest { app_id: pop.app_id, view_id: pop.view_id, params: pop.params, title: pop.title, nonce: format!("restore_{n}"), new_instance: true, instance: None };
-            if let Err(e) = self.open_window_placed(target, &req, MAIN_WINDOW, Some(geometry)) {
+            if let Err(e) = self.open_window_placed(target, &req, MAIN_WINDOW, Some(geometry), binding) {
                 tracing::debug!(app = %req.app_id, view = %req.view_id, "pop-out not restored: {e}");
             }
         }

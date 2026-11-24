@@ -12,5 +12,5 @@ mod store;
 pub use cache::Cache;
 pub use client::{LinkClient, LinkState};
 pub use endpoint::{BindError, Endpoint, LocalApi, LocalFiles, NoFiles};
-pub use manager::{EnvironmentView, Manager, Opened};
+pub use manager::{local_name, EnvironmentView, Manager, Opened};
 pub use store::{keystore_account, parse_pair_link, AddError, Environment, Store, PORTS};
