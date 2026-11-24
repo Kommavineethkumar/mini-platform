@@ -22,11 +22,12 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
   --stage: #ebe2ce; --page-bg: #f4ecd8; --canvas-filter: sepia(80%) saturate(75%) brightness(95%); --ink-read: #3e2f1e; --ink-soft: #7a6850; --rule: rgba(90,60,30,.22); --code-bg: rgba(90,60,30,.08); --mark: rgba(230,160,0,.4); --mark-current: rgba(210,90,0,.45); --link-read: #8a4b12;
   --lg-tint: rgba(244,236,216,.72); --lg-tint-strong: rgba(238,226,200,.9); --lg-highlight: rgba(255,250,240,.65); --lg-edge: rgba(120,90,60,.22); --lg-shadow: rgba(80,60,40,.24); --lg-ink: #3e2f1e; --lg-hover: rgba(120,90,60,.1); --lg-active: rgba(120,90,60,.16); --lg-on: rgba(120,90,60,.14);
 }
-.reader[data-reading="dark"] .page canvas, .reader[data-reading="sepia"] .page canvas { filter: var(--canvas-filter); }
-.reader[data-hdr="on"] .page canvas { filter: var(--canvas-filter) contrast(1.06) saturate(1.12) brightness(1.04); }
+.reader[data-reading="dark"] .page canvas, .reader[data-reading="sepia"] .page canvas,
+.reader[data-reading="dark"] .thumb canvas, .reader[data-reading="sepia"] .thumb canvas { filter: var(--canvas-filter); }
+.reader[data-hdr="on"] .page canvas, .reader[data-hdr="on"] .thumb canvas { filter: var(--canvas-filter) contrast(1.06) saturate(1.12) brightness(1.04); }
 .reader[data-hdr="on"] .reflow { text-shadow: 0 0 .01px currentColor; filter: contrast(1.05) brightness(1.02); }
 @media (dynamic-range: high) {
-  .reader[data-hdr="on"] .page canvas { filter: var(--canvas-filter) contrast(1.12) saturate(1.25) brightness(1.08); }
+  .reader[data-hdr="on"] .page canvas, .reader[data-hdr="on"] .thumb canvas { filter: var(--canvas-filter) contrast(1.12) saturate(1.25) brightness(1.08); }
   .reader[data-hdr="on"] .reflow { filter: contrast(1.1) brightness(1.04); }
   .reader[data-hdr="on"][data-reading="light"] { --page-bg: color(display-p3 1 1 1); --ink-read: color(display-p3 .06 .06 .07); }
   .reader[data-hdr="on"][data-reading="dark"] { --ink-read: color(display-p3 .95 .95 .96); }
@@ -181,6 +182,22 @@ input[role="switch"]:focus-visible { outline: 2px solid var(--focus-ring); outli
 .results .pg { font-size: 11px; color: var(--progress-ink); font-weight: 600; }
 .results .sn { color: var(--muted); font-size: 12px; }
 .results .more { color: var(--faint); padding: 8px; font-size: 12px; }
+/* The Pages list scrolls itself (its observer's root), so the body around it neither pads nor scrolls. */
+.side-body:has(> .thumbs) { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+.thumbs { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; list-style: none; margin: 0; padding: 8px 6px; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.thumb { display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 8px 10px 6px; border-radius: 8px; cursor: pointer; outline: none; }
+.thumb:hover { background: var(--hover); }
+.thumb.cur { background: var(--sel); }
+.thumb:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.thumb-box { width: 120px; flex: none; display: flex; align-items: center; justify-content: center; border-radius: 2px; background: var(--fill2); box-shadow: inset 0 0 0 1px var(--hair); }
+.thumb.cur .thumb-box { box-shadow: 0 0 0 2px var(--accent); }
+.thumb canvas { display: block; box-shadow: 0 0 0 1px var(--hair); }
+.thumb-label { color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.thumb.cur .thumb-label { color: var(--ink); font-weight: 500; }
+@media (forced-colors: active) {
+  .thumb-box { box-shadow: none; border: 1px solid CanvasText; }
+  .thumb.cur, .thumb.cur:focus-visible { outline: 2px solid Highlight; outline-offset: -2px; }
+}
 @media (min-width: 761px) {
   .reader:has(.side) .stage { margin-left: 280px; }
   /* Beside a panel, pages keep 22 px from each edge of the stage rather than 12 (the 20 px the old 300 px allowance gave). */

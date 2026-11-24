@@ -19,6 +19,7 @@ import { PageScroller, type PageScrollerHandle, type ScrollerFind } from "./view
 import { usePageFind } from "./view/usePageFind";
 import { stepPage } from "./view/layout";
 import { RenderQueue } from "./view/renderQueue";
+import { Thumbnails } from "./view/Thumbnails";
 import { rotated, spreadsAllowed, viewOf } from "./view/viewState";
 
 const session = new ReaderSession();
@@ -77,7 +78,7 @@ export function App() {
   /** The page view's scroller, while it is mounted. */
   const pagesHandle = useRef<PageScrollerHandle | null>(null);
   const setPagesHandle = useCallback((h: PageScrollerHandle | null) => { pagesHandle.current = h; }, []);
-  /** One render queue for the app's lifetime: the page view now, thumbnails and print later. */
+  /** One render queue for the app's lifetime: the page view and the thumbnails now, print later. */
   const [queue] = useState(() => new RenderQueue());
   const findRef = useRef<HTMLInputElement>(null);
   const pageInput = useRef<HTMLInputElement>(null);
@@ -471,9 +472,14 @@ export function App() {
   const chapter = chapterAt(s.outline, s.page);
   const progress = s.extracted < s.pages ? `Reading the text… ${s.extracted} of ${s.pages} pages` : "";
   const narrowClose = () => { if (width < 700) setSidebar(false); };
+  const onSidePage = (n: number) => { go(n); narrowClose(); };
+  // Both views share the Pages panel; it is mounted only while its tab is open. Page labels are not read yet.
+  const pagesPanel = session.doc
+    ? <Thumbnails doc={session.doc} pages={s.pages} current={s.page} labels={null} rotation={s.rotation} queue={queue} gen={s.generation} onPick={onSidePage} />
+    : undefined;
   const side = {
     tab, onTab: setTab, outline: s.outline, chapter, query, textReady: !!model || s.textless, progress: progress || "Reading the text…",
-    onPage: (n: number) => { go(n); narrowClose(); }, onClose: () => setSidebar(false),
+    onPage: onSidePage, onClose: () => setSidebar(false), pagesPanel,
   };
   const barHidden = !chrome && ready && !popover && !sidebar && !findOpen;
 
