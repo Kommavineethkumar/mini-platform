@@ -8,7 +8,7 @@ const { run } = require('./browser-kit.cjs');
 const frac = ([x1, y1, x2, y2]) => ({ x: x1 / 612, y: (792 - y2) / 792, w: (x2 - x1) / 612, h: (y2 - y1) / 792 });
 const HTTPS = frac([72, 640, 260, 660]), TO_PAGE_3 = frac([72, 600, 260, 620]), SCRIPT = frac([72, 560, 260, 580]);
 
-run('links', async ({ page, openDoc, until, viewMenu, rotateMenu, reports }) => {
+run('links', async ({ page, openDoc, until, viewMenu, rotateMenu, reports, K }) => {
   /** Page 1's links as fractions of the page box, in DOM order, plus the box itself (CSS px, viewport). */
   const links = () => page.evaluate(() => {
     const p = window.__v.pageEl(1), b = p.getBoundingClientRect();
@@ -104,12 +104,12 @@ run('links', async ({ page, openDoc, until, viewMenu, rotateMenu, reports }) => 
   assert.equal(await page.evaluate(() => [...document.activeElement.parentElement.children].indexOf(document.activeElement)), 1, 'Tab moves to the page-3 link');
   await page.keyboard.press('Enter');
   await reports('Enter on the page-3 link', 3);
-  // The link's destination is /Fit: page 3 leads the pane, its top at the visible area's top edge less the 12 px
-  // padding a jump keeps above a page (layout.ts PAD, see scrollTopFor), and the page is drawn.
-  await until('page 3 at the pane\'s leading edge and drawn after Enter', () => {
+  // The link's destination is /Fit: page 3 leads the pane, its top PAD below the visible area's top edge (the padding
+  // a jump keeps above a page, read from layout.ts; see jumpOffsets), and the page is drawn.
+  await until(`page 3 at the pane's leading edge, ${K.PAD} px below its top, and drawn after Enter`, (pad) => {
     const v = window.__v.view(), r = window.__v.pageEl(3).getBoundingClientRect(), d = r.top - v.top;
-    return window.__v.lead('y') === 3 && d >= 11 && d <= 13 && window.__v.sharp(3);
-  });
+    return window.__v.lead('y') === 3 && Math.abs(d - pad) <= 1 && window.__v.sharp(3);
+  }, K.PAD);
   assert.deepEqual(await sent(), [], 'Enter on a destination sends nothing');
   await page.evaluate(() => document.activeElement?.blur());
   await home();
