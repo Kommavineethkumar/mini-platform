@@ -1,0 +1,29 @@
+{
+  "kind": "pack",
+  "theme": {
+    "id": "pearl",
+    "name": "Pearl",
+    "material": "solid",
+    "radius": 1.35,
+    "tokens": {
+      "light": {
+        "ground": "#eceef2",
+        "raised": "#ffffff",
+        "ink": "#16171a",
+        "muted": "#4b4e56",
+        "faint": "#646871",
+        "accent": "#16171a",
+        "on-accent": "#ffffff"
+      },
+      "dark": {
+        "ground": "#0b0c0e",
+        "raised": "#1b1c20",
+        "ink": "#f1f2f4",
+        "muted": "#b9bcc4",
+        "faint": "#8e929b",
+        "accent": "#f1f2f4",
+        "on-accent": "#0b0c0e"
+      }
+    }
+  }
+}

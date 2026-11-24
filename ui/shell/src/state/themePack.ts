@@ -12,6 +12,9 @@
 import { signal } from "@preact/signals";
 import { blendOver, contrastRatio, parseColor, relativeLuminance, type Rgb } from "@mini/kit";
 import night from "../themes/night/theme.json";
+import pearl from "../themes/pearl/theme.json";
+import shapes from "../themes/shapes/theme.json";
+import spine from "../themes/spine/theme.json";
 
 export type PackMode = "light" | "dark";
 export type PackMaterial = "solid" | "any";
@@ -193,8 +196,13 @@ function builtin(raw: unknown, file: string): ThemePack {
   if (!r.ok) throw new Error(`${file}: ${r.errors.join("; ")}`);
   return r.pack;
 }
-/** The packs that ship with Mini. */
-export const BUILTIN_PACKS: readonly ThemePack[] = [builtin(night, "themes/night/theme.json")];
+/** The packs that ship with Mini, in the order the picker lists them. A file that fails its checks stops the build's tests. */
+export const BUILTIN_PACKS: readonly ThemePack[] = [
+  builtin(night, "themes/night/theme.json"),
+  builtin(shapes, "themes/shapes/theme.json"),
+  builtin(spine, "themes/spine/theme.json"),
+  builtin(pearl, "themes/pearl/theme.json"),
+];
 
 /** Kept on this device only for now: the host has no core setting for it yet. */
 export const PACK_LS = "mini.themePack";
