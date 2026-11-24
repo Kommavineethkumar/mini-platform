@@ -45,8 +45,10 @@ async function until(what, fn, ms = 20000) {
 }
 
 const host = await startRealHost(binary);
+// Every request to the host gives up after this long, so a hung host fails a check instead of stalling the run (and the finally).
+const REQ_MS = 15000;
 const api = async (method, path, body) => {
-  const r = await fetch(host.url + path, { method, headers: { Authorization: `Bearer ${host.shellToken}`, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+  const r = await fetch(host.url + path, { method, signal: AbortSignal.timeout(REQ_MS), headers: { Authorization: `Bearer ${host.shellToken}`, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
   const text = await r.text(); let json; try { json = JSON.parse(text); } catch { json = text; }
   if (!r.ok) throw new Error(`${method} ${path}: ${r.status} ${text.slice(0, 300)}`);
   return json;
@@ -76,23 +78,18 @@ async function openWindow(label) {
 }
 const shot = (page, name) => page.screenshot({ path: join(out, `reopen-${name}.png`) }).catch(() => {});
 const workspaceButton = (page) => page.getByRole("button", { name: /^Workspace: .*\. Switch workspace$/ }).first();
-// Observed in captured failures (Task 9 fix round 2): under load the workspace menu sometimes closes, or re-renders
-// and detaches, between opening and picking, while the apps of the workspace are still starting. Why it closes is not
-// established (the shell closes menus on blur, Escape, outside press and navigation, ui/kit/src/popup.ts). A person
-// opens it again, and so does this script, at most twice, counting each time in the report (`menuClosedByApp`).
+/** What has the keyboard in the shell, for failure messages. */
+const focusOf = (page) => page.evaluate(() => { const a = document.activeElement; return `${a?.tagName ?? "none"}${a?.getAttribute("title") ? `[title=${a.getAttribute("title")}]` : ""}${a?.getAttribute("aria-label") ? `[aria-label=${a.getAttribute("aria-label")}]` : ""}`; }).catch(() => "unreadable");
+// A person opens the menu once and picks. The menu used to close on its own here while the workspace's apps were
+// starting: an app frame focusing itself blurred the shell's window (Task 9b, ui/kit/src/popup.ts). If it closes now,
+// the run fails and names what had focus; it is never opened a second time.
 async function switchTo(page, name) {
-  const item = page.getByRole("menuitem", { name, exact: true });
-  for (let attempt = 1; ; attempt++) {
-    try {
-      await workspaceButton(page).click();
-      await item.click({ timeout: 10000 });
-      break;
-    } catch (e) {
-      const menuGone = (await page.getByRole("menu").count()) === 0;
-      if (!menuGone || attempt >= 3) throw e;
-      report.menuClosedByApp = (report.menuClosedByApp ?? 0) + 1;
-      log(`  note: the workspace menu closed before "${name}" could be picked (focus went to ${await page.evaluate(() => document.activeElement?.getAttribute("title") ?? document.activeElement?.tagName)}); opening it again`);
-    }
+  await workspaceButton(page).click();
+  try {
+    await page.getByRole("menuitem", { name, exact: true }).click({ timeout: 10000 });
+  } catch (e) {
+    const gone = (await page.getByRole("menu").count()) === 0;
+    throw new Error(`${gone ? "the workspace menu closed on its own" : "the workspace menu stayed but the pick failed"} before "${name}" (focus on ${await focusOf(page)}): ${String(e?.message ?? e).slice(0, 300)}`);
   }
   await until(`the shell shows workspace ${name}`, async () => (await workspaceButton(page).getAttribute("aria-label")) === `Workspace: ${name}. Switch workspace`);
 }
@@ -229,12 +226,12 @@ try {
 
   page = await openWindow("reopen e2e");
   await switchTo(page, A.name);
-  const { termId } = await verify(page, A);
+  const { editorId, termId } = await verify(page, A);
   await shot(page, "4-e2e-after");
   // Terminal's PTY sessions on the host, read with Terminal's own app token (host.pty list is scoped to the calling app).
   const ptySessions = async () => {
     const t = (await api("POST", `/api/v1/apps/${TERMINAL}/token`)).token;
-    const r = await fetch(`${host.url}/api/v1/cap/host.pty/list`, { method: "POST", headers: { Authorization: `Bearer ${t}`, "content-type": "application/json" }, body: "{}" });
+    const r = await fetch(`${host.url}/api/v1/cap/host.pty/list`, { method: "POST", signal: AbortSignal.timeout(REQ_MS), headers: { Authorization: `Bearer ${t}`, "content-type": "application/json" }, body: "{}" });
     if (!r.ok) throw new Error(`host.pty list: ${r.status} ${(await r.text()).slice(0, 300)}`);
     const j = await r.json();
     return Array.isArray(j) ? j : j?.sessions ?? [];
@@ -265,9 +262,56 @@ try {
     must(after.length === 1, `after one "New session" click the host has ${after.length} Terminal sessions, wanted 1`);
     await shot(page, "5-e2e-new-session");
   });
+
+  // ---- the workspace menu and an app frame taking focus (Task 9b), forced rather than waited for. In captured runs the
+  // window blurred with the Editor's or Terminal's iframe active and no press: the app focused itself while it started. Here the
+  // Editor's own input (CodeMirror's `.cm-content`, what `view.focus()` focuses) takes focus with no pointer over any frame and no
+  // key, which makes Chrome blur the shell's window the same way. Own window: system Chrome lives about 30 s (SH-28).
+  page = await openWindow("menu e2e");
+  const menu = page.getByRole("menu");
+  const openMenu = async () => {
+    await workspaceButton(page).click();
+    await menu.waitFor({ timeout: 5000 });
+    const b = await workspaceButton(page).boundingBox();
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); // the pointer over the opener, away from every app frame
+  };
+  const focusInMenuOrOpener = () => page.evaluate(() => {
+    const a = document.activeElement;
+    return !!a && (!!a.closest('[role="menu"]') || /^Workspace: .*\. Switch workspace$/.test(a.getAttribute("aria-label") ?? ""));
+  });
+  await check("menu: an app taking focus on its own does not close the workspace menu, and focus comes back to it", async () => {
+    await until("workspace e2e active", async () => (await workspaceButton(page).getAttribute("aria-label")) === "Workspace: e2e. Switch workspace");
+    const ef = await paneFrame(page, editorId);
+    const input = ef.locator(".cm-content").first();
+    await input.waitFor({ timeout: 20000 });
+    await openMenu();
+    await page.evaluate(() => { window.__e2eBlurs = 0; window.addEventListener("blur", () => { window.__e2eBlurs++; }); });
+    await input.evaluate((el) => el.focus());
+    // Long enough for the manager's focus poll (400 ms) and its focus return to have run; the menu must still be there.
+    await sleep(1000);
+    const blurs = await page.evaluate(() => window.__e2eBlurs);
+    must(blurs >= 1, `the app's focus did not blur the shell's window (${blurs} blur events), so this check proves nothing`);
+    must((await menu.count()) === 1, `the workspace menu closed when the Editor took focus (focus on ${await focusOf(page)})`);
+    must(await focusInMenuOrOpener(), `the menu stayed but focus is on ${await focusOf(page)}, not the menu or its opener`);
+    must((await ef.locator(".cm-editor.cm-focused").count()) === 0, "the Editor still shows a focused cursor while the menu has the keyboard");
+    await page.keyboard.press("Escape");
+    await until("the menu closed on Escape", async () => (await menu.count()) === 0, 5000);
+  });
+  await check("menu: a click inside an app frame closes the workspace menu", async () => {
+    await openMenu();
+    const box = await (await paneFrame(page, editorId)).locator(".cm-content").first().boundingBox();
+    await page.mouse.click(box.x + box.width / 2, box.y + 20);
+    await until("the menu closed on a click inside the Editor", async () => (await menu.count()) === 0, 5000);
+  });
+  await check("menu: Escape closes the workspace menu and focus goes back to its opener", async () => {
+    await openMenu();
+    await page.keyboard.press("Escape");
+    await until("the menu closed on Escape", async () => (await menu.count()) === 0, 5000);
+    must(await focusInMenuOrOpener(), `after Escape focus is on ${await focusOf(page)}, not the opener`);
+  });
 } catch (e) { failed++; log(`FAIL setup: ${String(e?.stack ?? e).slice(0, 900)}`); report.setupError = String(e?.message ?? e); }
 finally {
-  if (failed) {
+  if (failed || pageErrors.length) {
     // What the host holds when something failed: both layouts, the active context, the Editor's remembered tabs
     // for the active workspace (its own kv, read with its own token), the machine load and every frame's console.
     const snap = {};
@@ -276,7 +320,7 @@ finally {
     for (const w of [A, B]) if (w.id) await grab(`layout.${w.name}`, () => layoutOf(w.id));
     await grab("editorKvActive", async () => {
       const t = (await api("POST", `/api/v1/apps/${EDITOR}/token`)).token;
-      const kv = (op, args) => fetch(`${host.url}/api/v1/cap/storage.kv/${op}`, { method: "POST", headers: { Authorization: `Bearer ${t}`, "content-type": "application/json" }, body: JSON.stringify(args) }).then((r) => r.json());
+      const kv = (op, args) => fetch(`${host.url}/api/v1/cap/storage.kv/${op}`, { method: "POST", signal: AbortSignal.timeout(REQ_MS), headers: { Authorization: `Bearer ${t}`, "content-type": "application/json" }, body: JSON.stringify(args) }).then((r) => r.json());
       const keys = (await kv("list", { prefix: "" }))?.keys ?? [];
       return Object.fromEntries(await Promise.all(keys.map(async (k) => [k, (await kv("get", { key: k }))?.value])));
     });

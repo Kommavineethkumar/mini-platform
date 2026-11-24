@@ -92,6 +92,65 @@ describe("popup manager: every way a menu ends", () => {
     expect(a.reasons).toEqual(["blur"]);
   });
 
+  // Task 9b: an app frame that focuses itself while it starts (the Editor, the Terminal) blurs the shell's window with
+  // the frame as the active element. Nobody pressed anything: the menu stays and the keyboard comes back to it.
+  describe("focus moving into an app's frame", () => {
+    class Frame extends Node_ {
+      tagName = "IFRAME";
+      hovered = false;
+      matches(sel: string) { return sel === ":hover" && this.hovered; }
+    }
+    const start = () => {
+      const s = setup();
+      const frame = new Frame("app", s.page);
+      const a = s.open();
+      a.item.focus();
+      s.fire("focusin", {}, a.item);
+      const steal = () => { doc.activeElement = frame; s.fire("blur", {}, s.win); };
+      return { s, frame, a, steal };
+    };
+
+    it("an app taking focus on its own does not close the menu, and focus returns to the menu", () => {
+      const { s, a, steal } = start();
+      steal();
+      s.advance(0);
+      expect(a.reasons).toEqual([]);
+      expect(doc.activeElement).toBe(a.item);
+    });
+
+    it("the frame's focusin (some browsers send it) is not a reason either", () => {
+      const { s, frame, a } = start();
+      doc.activeElement = frame;
+      s.fire("focusin", {}, frame);
+      s.advance(0);
+      expect(a.reasons).toEqual([]);
+      expect(doc.activeElement).toBe(a.item);
+    });
+
+    it("a click into the frame (the pointer is over it) still closes the menu", () => {
+      const { frame, a, steal } = start();
+      frame.hovered = true;
+      steal();
+      expect(a.reasons).toEqual(["blur"]);
+    });
+
+    it("Tab moving focus into the frame still closes the menu", () => {
+      const { s, a, steal } = start();
+      s.fire("keydown", { key: "Tab" }, a.item);
+      steal();
+      expect(a.reasons).toEqual(["blur"]);
+    });
+
+    it("an old Tab is not the cause of a later focus change", () => {
+      const { s, a, steal } = start();
+      s.fire("keydown", { key: "Tab" }, a.item);
+      s.advance(5000);
+      steal();
+      s.advance(0);
+      expect(a.reasons).toEqual([]);
+    });
+  });
+
   it("does not close for the blur of an element inside the page", () => {
     const s = setup();
     const a = s.open();

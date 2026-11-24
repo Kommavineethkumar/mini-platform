@@ -45,6 +45,8 @@ export const SWALLOW_CLICK_MS = 450;
 interface Entry extends PopupSpec { trigger: FocusableLike | null; closedBy?: PopupReason }
 
 const INTERACTIVE = 'button,a[href],[role="button"],[role="menuitem"],input,select,textarea,[tabindex]';
+/** Focus moving into an app's frame this soon after a Tab in the shell is the keyboard's doing. */
+export const TAB_MOVE_MS = 1000;
 
 export function createPopupManager(env: PopupEnv) {
   const entries: Entry[] = [];
@@ -54,10 +56,26 @@ export function createPopupManager(env: PopupEnv) {
   let lastPress: FocusableLike | null = null;
   let swallowUntil = 0;
   let swallowAt = { x: 0, y: 0 };
+  let tabAt = -Infinity;
+  /** Where the keyboard was while a menu is open (the menu's item, or the opener). */
+  let lastFocus: FocusableLike | null = null;
   const closing = new Set<Entry>();
 
   const insideAny = (n: unknown) => entries.some((e) => e.el.contains(n));
   const asNode = (t: unknown) => t;
+
+  // An app's frame. A press inside it never reaches the shell, so focus moving into it is the person's doing only if
+  // the pointer is over it (a click there) or a Tab just moved it. Otherwise the app focused itself while it started
+  // (the Editor, the Terminal): the menu the person is using stays, and the keyboard comes back to it.
+  const isFrame = (n: unknown) => (n as { tagName?: unknown } | null)?.tagName === "IFRAME";
+  const byPerson = (frame: unknown) => {
+    if (env.now() - tabAt <= TAB_MOVE_MS) return true;
+    try { return (frame as { matches?(sel: string): boolean }).matches?.(":hover") === true; } catch { return false; }
+  };
+  const takeFocusBack = () => env.setTimeout(() => {
+    const t = lastFocus;
+    if (entries.length && t && t.isConnected !== false && t.focus) t.focus({ preventScroll: true });
+  }, 0);
 
   function finish(e: Entry, reason: PopupReason) {
     const i = entries.indexOf(e);
@@ -102,11 +120,18 @@ export function createPopupManager(env: PopupEnv) {
   const onFocusIn = (ev: Event) => {
     if (!entries.length) return;
     const t = ev.target;
-    if (!t || t === env.doc || t === env.win || insideAny(asNode(t))) return;
+    if (!t || t === env.doc || t === env.win) return;
+    if (insideAny(asNode(t))) { lastFocus = t as unknown as FocusableLike; return; }
+    if (isFrame(t) && !byPerson(t)) { takeFocusBack(); return; }
     closeAll("focus");
   };
   // The window's own blur (an element's blur is not a reason). `nodeType` tells an element from a window.
-  const onBlur = (ev: Event) => { if (ev.target === env.win || typeof (ev.target as { nodeType?: unknown } | null)?.nodeType !== "number") closeAll("blur"); };
+  const onBlur = (ev: Event) => {
+    if (ev.target !== env.win && typeof (ev.target as { nodeType?: unknown } | null)?.nodeType === "number") return;
+    const a = env.doc.activeElement;
+    if (entries.length && isFrame(a) && !byPerson(a)) { takeFocusBack(); return; }
+    closeAll("blur");
+  };
   const onVisibility = () => { if (env.doc.visibilityState === "hidden") closeAll("hidden"); };
   const onResize = () => closeAll("resize");
   const onNav = () => closeAll("navigation");
@@ -120,6 +145,8 @@ export function createPopupManager(env: PopupEnv) {
     if (attached) return;
     attached = true;
     hadFocus = env.doc.hasFocus ? env.doc.hasFocus() : true;
+    const a = env.doc.activeElement as FocusableLike | null;
+    lastFocus = a && a !== env.doc.body && !isFrame(a) ? a : null;
     env.win.addEventListener("keydown", onKey, true);
     env.win.addEventListener("pointerdown", onDown, true);
     env.win.addEventListener("mousedown", onDown, true);
@@ -148,12 +175,14 @@ export function createPopupManager(env: PopupEnv) {
     env.doc.removeEventListener("visibilitychange", onVisibility);
     if (poll !== null) env.clearInterval(poll);
     poll = null;
+    lastFocus = null;
     // The click listener outlives the menu by one click: it is what swallows the closing press's click.
     env.setTimeout(() => { if (!attached && typeof env.win?.removeEventListener === "function") env.win.removeEventListener("click", onClick, true); }, SWALLOW_CLICK_MS + 50);
   }
 
   // ---- what had focus before (the trigger)
   const track = (ev: Event) => {
+    if ((ev as KeyboardEvent).key === "Tab") tabAt = env.now();
     const t = ev.target as FocusableLike | null;
     if (!t || insideAny(t)) return;
     lastPress = t.closest ? t.closest(INTERACTIVE) : null;
