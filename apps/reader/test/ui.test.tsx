@@ -91,4 +91,31 @@ describe("chrome", () => {
     await act(async () => { (host.querySelector(".results button") as HTMLButtonElement).click(); });
     expect(onHit).toHaveBeenCalledWith(hit);
   });
+
+  it("the results list takes page hits, rows by position, with a lower-bound count", async () => {
+    const onHit = vi.fn();
+    // Two hits alike in every field still make two rows.
+    const hits = [{ page: 3, ordinal: 0, snippet: "…a needle…", label: "3" }, { page: 3, ordinal: 0, snippet: "…a needle…", label: "3" }];
+    await act(async () => { render(<Sidebar tab="results" onTab={noop} outline={[]} chapter={null} hits={hits} totalHits={500} atLeast query="needle" textReady progress="" onPage={noop} onHit={onHit} onClose={noop} />, host); });
+    expect(host.querySelector("[role=tab][aria-selected=true]")?.textContent).toBe("Results (500+)");
+    expect([...host.querySelectorAll(".results .pg")].map((e) => e.textContent)).toEqual(["p. 3", "p. 3"]);
+    expect(host.querySelector(".results .more")?.textContent).toBe("Showing the first 2.");
+    await act(async () => { (host.querySelectorAll(".results button")[1] as HTMLButtonElement).click(); });
+    expect(onHit).toHaveBeenCalledWith(hits[1]);
+    await act(async () => { render(<Sidebar tab="results" onTab={noop} outline={[]} chapter={null} hits={hits} totalHits={2} query="needle" textReady progress="" onPage={noop} onHit={onHit} onClose={noop} />, host); });
+    expect(host.querySelector("[role=tab][aria-selected=true]")?.textContent).toBe("Results (2)");
+    expect(host.querySelector(".results .more")).toBeNull();
+  });
+
+  it("the results list says how far a search still running has got, under the hits so far or alone", async () => {
+    const hits = [{ page: 1, ordinal: 0, snippet: "…a needle…", label: "1" }];
+    const at = (h: typeof hits) => act(async () => {
+      render(<Sidebar tab="results" onTab={noop} outline={[]} chapter={null} hits={h} totalHits={h.length} query="needle" textReady progress="" searching="Searching 2 of 5 pages" onPage={noop} onHit={noop} onClose={noop} />, host);
+    });
+    await at(hits);
+    expect(host.querySelectorAll(".results li button")).toHaveLength(1);
+    expect(host.querySelector(".results .more")?.textContent).toBe("Searching 2 of 5 pages");
+    await at([]);
+    expect(host.querySelector(".side-body")?.textContent).toBe("Searching 2 of 5 pages");
+  });
 });

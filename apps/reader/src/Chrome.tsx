@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { Icon } from "@mini/kit";
 import { FONT_MAX, FONT_MIN, FONT_STEP, LINE_STEPS, ZOOM_MAX, ZOOM_MIN, type Fit, type Prefs, type ReadingMode, type ScrollMode, type SpreadMode } from "./core";
 import { ariaKeys, type CommandId } from "./keys";
-import type { OutlineItem, SearchHit } from "./reading/queries";
+import type { OutlineItem } from "./reading/queries";
 
 // `root` reaches the outer element (Preact keeps `ref` itself from a function component); callers without it render as before.
 export function Glass({ children, hidden, class: cls = "", root, ...rest }: { children: ComponentChildren; hidden?: boolean; class?: string; root?: Ref<HTMLDivElement>; [k: string]: unknown }) {
@@ -236,28 +236,36 @@ export function Appearance({ prefs, view, onChange, onClose }: { prefs: Prefs; v
   );
 }
 
-export interface SidebarProps {
+/** A result row: the page it is on, as the reader names it, and the text around the match. */
+export interface ResultHit { label: string; snippet: string }
+
+/** `H` is whichever search filled the list: the reading model's or the pages'. */
+export interface SidebarProps<H extends ResultHit> {
   tab: "outline" | "results";
   onTab: (t: "outline" | "results") => void;
   outline: OutlineItem[];
   chapter: OutlineItem | null;
-  hits: SearchHit[];
+  hits: H[];
   totalHits: number;
+  /** `totalHits` is a lower bound: the search stopped counting there. */
+  atLeast?: boolean;
   query: string;
   textReady: boolean;
   progress: string;
+  /** While the search is still going, how far it has got: shown under the hits found so far, or alone. */
+  searching?: string;
   onPage: (n: number) => void;
-  onHit: (h: SearchHit) => void;
+  onHit: (h: H) => void;
   onClose: () => void;
 }
 
-export function Sidebar(p: SidebarProps) {
+export function Sidebar<H extends ResultHit>(p: SidebarProps<H>) {
   return (
     <aside class="side" aria-label="Document navigation" data-mini-region="sidebar" data-mini-region-label="Contents sidebar" onKeyDown={(e) => { if (e.key === "Escape") p.onClose(); }}>
       <div class="side-head" data-mini-region="sidebar/header" data-mini-region-label="Sidebar header">
         <div role="tablist" aria-label="Sidebar">
           <button type="button" role="tab" aria-selected={p.tab === "outline"} class={p.tab === "outline" ? "on" : ""} onClick={() => p.onTab("outline")}>Contents</button>
-          <button type="button" role="tab" aria-selected={p.tab === "results"} class={p.tab === "results" ? "on" : ""} onClick={() => p.onTab("results")}>Results{p.query && p.textReady ? ` (${p.totalHits})` : ""}</button>
+          <button type="button" role="tab" aria-selected={p.tab === "results"} class={p.tab === "results" ? "on" : ""} onClick={() => p.onTab("results")}>Results{p.query && p.textReady ? ` (${p.totalHits}${p.atLeast ? "+" : ""})` : ""}</button>
         </div>
         <button type="button" class="tool plain" aria-label="Close sidebar" onClick={p.onClose}><Icon name="x" size={14} /></button>
       </div>
@@ -276,10 +284,12 @@ export function Sidebar(p: SidebarProps) {
           : !p.textReady ? <p class="empty">{p.progress}</p>
           : p.hits.length ? (
             <ul class="results">
-              {p.hits.map((h, i) => <li key={`${h.blockId}-${h.index}-${i}`}><button type="button" onClick={() => p.onHit(h)}><span class="pg">p. {h.label}</span><span class="sn">{h.snippet}</span></button></li>)}
-              {p.totalHits > p.hits.length && <li class="more">Showing the first {p.hits.length} of {p.totalHits}.</li>}
+              {p.hits.map((h, i) => <li key={i}><button type="button" onClick={() => p.onHit(h)}><span class="pg">p. {h.label}</span><span class="sn">{h.snippet}</span></button></li>)}
+              {p.searching ? <li class="more">{p.searching}</li>
+                : p.atLeast ? <li class="more">Showing the first {p.hits.length}.</li>
+                : p.totalHits > p.hits.length && <li class="more">Showing the first {p.hits.length} of {p.totalHits}.</li>}
             </ul>
-          ) : <p class="empty">No matches for “{p.query}”.</p>}
+          ) : <p class="empty">{p.searching || `No matches for “${p.query}”.`}</p>}
       </div>
     </aside>
   );
