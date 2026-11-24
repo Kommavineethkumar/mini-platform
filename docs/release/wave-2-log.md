@@ -282,3 +282,37 @@ Not measured: a project screen (only Home is scripted), and a slow server. Resou
 | `portal-refresh-cost.e2e.mjs`, runs 1 to 3 | 8/8, exit 0 each; one change 4, 4, 4 each; 10 changes 13, 16, 13 / 13, 13, 16 / 16, 13, 13 (before: 13 every run). The bound is 16, so this passes; 16 is three more GETs than before in one of three bursts per run. Cause not known: this script stays on Home, whose code Task 8 did not change, and its burst makes only task changes. A guess, not checked: the 10 changes split into one more flush. Not investigated further. |
 
 **Desktop app.** Not verified. Read from code: `Ready::shell_eval` (`crates/mini-desktop/src/app.rs`) evaluates in the shell document only, and Portal runs in an app iframe sandboxed without `allow-same-origin` (`ui/shell/src/frame/AppFrame.tsx`), so a script cannot read Portal's DOM from the shell; `crates/mini-desktop/src/auto_mac.rs` attaches only to native Browser pages and has never run on a Mac; `tools/desktop-check.sh` is Linux only. No manual walk was done; steps for a person are in `docs/release/open-items.md`.
+
+## Task 9: Prompt 2, reopen restores the workspace, and Terminal says "Session ended" (2026-11-24)
+
+**Setup.** HEAD e93d7306, an empty cargo target (`CARGO_INCREMENTAL=0`), `cargo build --locked -p mini && pnpm build`. The P2 brief is `prompts/mini-platform-handoff.md` lines 20-25 in the main checkout. `audit-a.md` was where the dispatch expected it: `docs/release/prompts/audit-a.md`. `startRealHost` was at `tools/e2e/lib.mjs:24` as the brief said; it is now at line 26.
+
+**P2 acceptance checks (the brief's words), with what Task 9 verified.**
+
+| P2 check | Result |
+|---|---|
+| "Quit and reopen two distinct workspaces." | **Verified**: `reopen.e2e.mjs` arranges two workspaces, stops the host, closes Chrome, restarts the host on the same profile and opens a new window. |
+| "Verify which layout, tabs, editor position and agent state return." | Layout and open apps: **verified** (same mode, apps and pane ids from the host; every pane on screen). Editor: **verified** for the open file and its text; the cursor position is not checked. Terminal tabs and splits: **verified**. Agent state: **not checked**; the script opens no Agent (EVIDENCE AP-03 stays unproven). |
+| "Distinguish saved layout and metadata, reattached live sessions, and processes that actually stopped" / "never restore a stale 'running' state or silently restart a terminal command" | **Verified for Terminal**: sessions do not survive a host restart; each pane whose session is gone keeps its place, says "Session ended" and offers "New session"; nothing starts until the person clicks it, and then a working shell starts in that pane. |
+| "Compare the Home Desk Resume entry and a Focus Stack reopen as concepts" | **Decision recorded** in `docs/PARITY.md` (section 7, item 10): out of scope for the beta; neither exists as code. |
+| "Produce a parity/restore table and the smallest scoped fixes or decision needed" | This table, the PARITY rows and EVIDENCE SH-03, AP-03, AP-42, AP-87. |
+| "Exercise Browser, Editor, Terminal, agent panel, top bar, keyboard focus, and different pane resizing" | Not part of Task 9's five items; Browser, the agent panel and resizing across a restart are not checked. |
+
+**audit-a.md items.**
+1. Restart e2e: `tools/e2e/lib.mjs` gains `stop()` (ends the host, keeps the profile) and `restart()` (starts it again on the same profile and port and refreshes `shellToken`); `close()` and what `startRealHost` returns are unchanged. Three existing scripts on the same binary: `editor.e2e.mjs` 14 ok, `terminal.e2e.mjs` 11 ok, `notes.e2e.mjs` 10 ok, all exit 0. `portal-refresh-cost.e2e.mjs` and `portal-live.e2e.mjs` do not import `lib.mjs` (grep finds no reference), so the change cannot affect them.
+3. Terminal after restart: `restoreTabs` in `apps/terminal/src/layout.ts` (unit tests first, in `apps/terminal/test/layout.test.ts`) keeps a pane whose session is gone and names it; `apps/terminal/src/App.tsx` shows a "Session ended" card in that pane with "New session" (starts a shell into that pane) and "Close pane". Before, the restored layout dropped those panes and showed a toast. `apps/terminal/test/recovery.browser.cjs` was changed to match (it asserted the old dropping).
+6. Window state `plan_restore` test in `crates/mini-desktop/tests/`: not written; it would be a sixth file. **Left for Task 20.**
+7. Home Desk / Focus Stack: decision recorded, see above.
+8. `ac3a8eb2` ("Editor: the manifest test lists the storage.kv capability the session store needs"): already in this branch; `apps/editor` tests pass, 17/17, including the `storage.kv` manifest test.
+
+**Runs on the real binary.**
+
+| Script | Result |
+|---|---|
+| `reopen.e2e.mjs`, runs 1-2 | 10/10 ok, exit 0 each |
+| `reopen.e2e.mjs`, runs 3-4 (after the lint edits to the script) | 10/10 ok, exit 0 each |
+| `apps/terminal`: typecheck, vitest | clean; 147/147 |
+| `apps/terminal/test/recovery.browser.cjs` | passed, exit 0 |
+| `pnpm lint` (lint ratchet) | ok |
+
+`reopen.e2e.mjs` joins `tools/e2e/gate-list.txt`. Files over five (rule 2): the Terminal fix needed its browser test changed (`recovery.browser.cjs`), plus the gate list, EVIDENCE and this log, which every task updates.

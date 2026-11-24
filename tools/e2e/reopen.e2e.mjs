@@ -1,0 +1,238 @@
+#!/usr/bin/env node
+// Quit and reopen Mini restores each workspace (wave 2, Task 9; Prompt 2), on the real binary.
+//
+//   node tools/e2e/reopen.e2e.mjs [--binary target/debug/mini] [--out DIR]
+//
+// `mini serve --dev` on a temporary profile (tools/e2e/lib.mjs `startRealHost`) with Editor, Terminal and Notes installed,
+// and two local workspaces arranged through the shell's own controls in Chrome (playwright-core):
+//   e2e    2 panes: Editor with src/alpha.ts | Terminal split in two
+//   beta   3 panes: Terminal (the shell opens it in an empty workspace) | Notes | Editor with notes/beta.md
+// Then Mini quits (the window closes, the host stops) and starts again on the same profile (`restart()`), and a new window
+// is opened. For each workspace the checks are: the same layout comes back (mode, apps, pane order), every app's frame is
+// on screen, the Editor shows the same file, and each Terminal pane whose session ended with the old host says "Session
+// ended" in its place and offers "New session"; in e2e, "New session" there starts a working shell in that pane.
+// System Chrome is sent SIGTERM about 30 s after launch on this Mac (EVIDENCE.md SH-28), so each phase opens its own
+// Chrome (one window per phase, as a person would). Exit code 0 when every check passed. Results: <out>/reopen-report.json.
+import { mkdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { chromium } from "playwright-core";
+import { startRealHost } from "./lib.mjs";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const root = resolve(here, "../..");
+const val = (name, fallback) => { const i = process.argv.indexOf(name); return i > 0 && process.argv[i + 1] && !process.argv[i + 1].startsWith("--") ? process.argv[i + 1] : fallback; };
+const binary = resolve(val("--binary", process.env.MINI_E2E_BINARY ?? join(root, "target/debug/mini")));
+const out = resolve(val("--out", process.env.MINI_SHOTS ?? join(tmpdir(), "mini-reopen")));
+mkdirSync(out, { recursive: true });
+const CHROME = process.env.CHROME ?? (process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "/usr/bin/google-chrome");
+const EDITOR = "dev.mini.editor", TERMINAL = "dev.mini.terminal", NOTES = "dev.mini.notes";
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const log = (s) => console.log(s);
+let failed = 0;
+const report = { binary, checks: [], before: {}, after: {} };
+async function check(name, fn) {
+  try { await fn(); log(`  ok   ${name}`); report.checks.push({ name, ok: true }); }
+  catch (e) { failed++; const msg = String(e?.message ?? e).slice(0, 700); log(`  FAIL ${name}\n       ${msg}`); report.checks.push({ name, ok: false, error: msg }); }
+}
+const must = (ok, msg) => { if (!ok) throw new Error(msg); };
+async function until(what, fn, ms = 20000) {
+  const end = Date.now() + ms;
+  for (;;) { const v = await fn().catch(() => undefined); if (v) return v; if (Date.now() > end) throw new Error(`timed out: ${what}`); await sleep(150); }
+}
+
+const host = await startRealHost(binary);
+const api = async (method, path, body) => {
+  const r = await fetch(host.url + path, { method, headers: { Authorization: `Bearer ${host.shellToken}`, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+  const text = await r.text(); let json; try { json = JSON.parse(text); } catch { json = text; }
+  if (!r.ok) throw new Error(`${method} ${path}: ${r.status} ${text.slice(0, 300)}`);
+  return json;
+};
+/** What the host keeps for a workspace, reduced to what a person sees: the column count and the apps in order. */
+const layoutOf = async (ws) => api("GET", `/api/v1/layout?workspace=${encodeURIComponent(ws)}`);
+const shape = (l) => ({ mode: String(l.mode), apps: (l.panes ?? []).map((p) => p.appId), ids: (l.panes ?? []).map((p) => p.id) });
+
+const pageErrors = [];
+let browser;
+/** A new Chrome and one Mini window on the host, ready when the sidebar is. */
+async function openWindow(label) {
+  await browser?.close().catch(() => {});
+  browser = await chromium.launch({ executablePath: CHROME, args: ["--no-sandbox", "--disable-features=LocalNetworkAccessChecks,PrivateNetworkAccessSendPreflights,BlockInsecurePrivateNetworkRequests"] });
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  page.on("pageerror", (e) => pageErrors.push(`${label}: ${String(e.message ?? e).slice(0, 300)}`));
+  await page.goto(host.url);
+  await page.getByRole("complementary", { name: "Sidebar" }).waitFor({ timeout: 30000 });
+  return page;
+}
+const shot = (page, name) => page.screenshot({ path: join(out, `reopen-${name}.png`) }).catch(() => {});
+const workspaceButton = (page) => page.getByRole("button", { name: /^Workspace: .*\. Switch workspace$/ }).first();
+async function switchTo(page, name) {
+  await workspaceButton(page).click();
+  await page.getByRole("menuitem", { name, exact: true }).click();
+  await until(`the shell shows workspace ${name}`, async () => (await workspaceButton(page).getAttribute("aria-label")) === `Workspace: ${name}. Switch workspace`);
+}
+async function setPanes(page, n) {
+  await page.getByRole("button", { name: `${n} pane${n > 1 ? "s" : ""}`, exact: true }).click();
+}
+async function openApp(page, name) {
+  await page.getByRole("button", { name: /All apps/ }).first().click();
+  await page.getByRole("dialog").getByRole("button", { name, exact: true }).first().click({ timeout: 15000 });
+}
+/** The live frame of a pane, found by the instance id the shell puts in its URL. */
+async function paneFrame(page, paneId) {
+  return until(`the frame of pane ${paneId}`, async () => page.frames().find((f) => !f.isDetached() && f.url().includes(`instance=${paneId}`)));
+}
+async function waitShape(ws, want) {
+  let seen;
+  try {
+    return await until(`workspace ${ws} saved`, async () => {
+      const s = shape(await layoutOf(ws));
+      seen = s;
+      return s.mode === want.mode && JSON.stringify(s.apps) === JSON.stringify(want.apps) ? s : null;
+    });
+  } catch { throw new Error(`workspace ${ws}: wanted ${JSON.stringify(want)}, the host has ${JSON.stringify(seen)}`); }
+}
+async function openEditorFile(page, paneId, query, file) {
+  const f = await paneFrame(page, paneId);
+  await f.getByRole("button", { name: /Quick open/ }).first().click({ timeout: 20000 });
+  await page.keyboard.type(query);
+  await sleep(300);
+  await page.keyboard.press("Enter");
+  await until(`Editor shows ${file}`, async () => ((await f.locator('.tab[aria-selected="true"]').textContent()) ?? "").includes(file));
+}
+const editorFile = async (page, paneId) => ((await (await paneFrame(page, paneId)).locator('.tab[aria-selected="true"]').textContent()) ?? "").trim();
+const endedPanes = async (page, paneId) => (await paneFrame(page, paneId)).locator('section[aria-label="Session ended"]');
+
+const A = { name: "e2e", id: host.workspaceId, folder: host.workspace, want: { mode: "2", apps: [EDITOR, TERMINAL] }, file: "alpha.ts", ended: 2 };
+const B = { name: "beta", folder: join(dirname(host.workspace), "workspace-beta"), want: { mode: "3", apps: [TERMINAL, NOTES, EDITOR] }, file: "beta.md", ended: 1 };
+
+async function verify(page, W) {
+  const tag = W.name;
+  await check(`${tag}: the host gives back the same layout (mode ${W.want.mode}, ${W.want.apps.join(", ")}, same panes)`, async () => {
+    const s = shape(await layoutOf(W.id));
+    report.after[tag] = s;
+    must(JSON.stringify(s) === JSON.stringify(report.before[tag]), `before ${JSON.stringify(report.before[tag])}, after ${JSON.stringify(s)}`);
+  });
+  await check(`${tag}: the shell shows ${W.want.mode} panes with every app on screen`, async () => {
+    await until(`"${W.want.mode} panes" pressed`, async () => (await page.getByRole("button", { name: `${W.want.mode} panes`, exact: true }).getAttribute("aria-pressed")) === "true");
+    for (const id of report.before[tag].ids) {
+      const f = await paneFrame(page, id);
+      const box = await (await f.frameElement()).boundingBox();
+      must(box && box.width > 200 && box.height > 200, `pane ${id} (${f.url().split("/apps/")[1]?.split("/")[0]}) is not on screen: ${JSON.stringify(box)}`);
+    }
+  });
+  const editorId = report.before[tag].ids[W.want.apps.indexOf(EDITOR)];
+  await check(`${tag}: the Editor reopens ${W.file}`, async () => {
+    const f = await paneFrame(page, editorId);
+    await until(`Editor tab ${W.file}`, async () => (await editorFile(page, editorId)).includes(W.file));
+    await until("the file's text", async () => ((await f.locator(".cm-content").textContent()) ?? "").includes(W.text));
+  });
+  const termId = report.before[tag].ids[W.want.apps.indexOf(TERMINAL)];
+  await check(`${tag}: each Terminal pane whose session is gone says "Session ended" and offers a new session (${W.ended})`, async () => {
+    const ended = await endedPanes(page, termId);
+    await until(`${W.ended} ended pane(s)`, async () => (await ended.count()) === W.ended);
+    for (let i = 0; i < W.ended; i++) {
+      const p = ended.nth(i);
+      must(await p.isVisible(), `ended pane ${i} is not visible`);
+      const said = (await p.textContent()) ?? "";
+      must(/session ended/i.test(said), `ended pane ${i} does not say "Session ended": ${said}`);
+      must(await p.getByRole("button", { name: "New session" }).isEnabled(), `ended pane ${i} has no enabled "New session"`);
+    }
+    const f = await paneFrame(page, termId);
+    must(await f.getByText("No terminal sessions").count() === 0, "the empty \"No terminal sessions\" screen covers the ended panes");
+  });
+  return { editorId, termId };
+}
+
+try {
+  for (const app of [EDITOR, TERMINAL, NOTES]) await host.install(app);
+  mkdirSync(join(A.folder, "src"), { recursive: true });
+  A.text = "export const alpha = \"reopen check\";";
+  writeFileSync(join(A.folder, "src", "alpha.ts"), `${A.text}\n`);
+  mkdirSync(join(B.folder, "notes"), { recursive: true });
+  B.text = "Beta workspace notes for the reopen check.";
+  writeFileSync(join(B.folder, "notes", "beta.md"), `# Beta\n\n${B.text}\n`);
+  B.id = (await api("POST", "/api/v1/local/workspaces", { name: B.name, folder: B.folder })).id;
+
+  // ---- before quitting: arrange both workspaces through the shell
+  let page = await openWindow("arrange e2e");
+  await until("workspace e2e active", async () => (await workspaceButton(page).getAttribute("aria-label")) === "Workspace: e2e. Switch workspace");
+  await setPanes(page, 2);
+  await openApp(page, "Editor");
+  const aEditor = (await waitShape(A.id, { mode: "2", apps: [EDITOR] })).ids[0];
+  await openEditorFile(page, aEditor, "alpha", A.file);
+  await openApp(page, "Terminal");
+  const aTerm = (await waitShape(A.id, A.want)).ids[1];
+  const tf = await paneFrame(page, aTerm);
+  await tf.locator(".xterm").first().waitFor({ timeout: 20000 });
+  await tf.getByRole("button", { name: /^Split right/ }).click({ timeout: 20000 });
+  await until("Terminal split in two", async () => (await tf.locator(".xterm").count()) >= 2);
+  await sleep(2000); // the Editor's session write (500 ms) and Terminal's tab save (300-1200 ms) are debounced
+  report.before.e2e = shape(await layoutOf(A.id));
+  await shot(page, "1-e2e-before");
+
+  page = await openWindow("arrange beta");
+  await switchTo(page, B.name);
+  // A workspace shown with nothing open gets the first app (store.ts, "an empty layout later keeps opening the first app"): Terminal.
+  // The shell saves it with the next change, here the move to three panes.
+  await until("the shell opens Terminal in the empty workspace", async () => page.frames().some((f) => !f.isDetached() && f.url().includes(`/apps/${TERMINAL}/`)));
+  await setPanes(page, 3);
+  const bTerm = (await waitShape(B.id, { mode: "3", apps: [TERMINAL] })).ids[0];
+  await openApp(page, "Notes");
+  await openApp(page, "Editor");
+  const bEditor = (await waitShape(B.id, B.want)).ids[2];
+  await openEditorFile(page, bEditor, "beta", B.file);
+  await (await paneFrame(page, bTerm)).locator(".xterm").first().waitFor({ timeout: 20000 });
+  await sleep(2000);
+  report.before.beta = shape(await layoutOf(B.id));
+  await shot(page, "2-beta-before");
+  log(`before: ${JSON.stringify(report.before)}`);
+
+  // ---- quit Mini: the window closes, then the host stops; then start it again on the same profile
+  await browser.close(); browser = undefined;
+  await host.stop();
+  await host.restart();
+  log("restarted the host on the same profile");
+
+  // ---- after reopening: the last workspace (beta) comes back first, then e2e
+  page = await openWindow("reopen beta");
+  await check("the reopened window shows the last workspace (beta)", async () => {
+    await until("workspace beta active", async () => (await workspaceButton(page).getAttribute("aria-label")) === "Workspace: beta. Switch workspace");
+  });
+  await verify(page, B);
+  await shot(page, "3-beta-after");
+
+  page = await openWindow("reopen e2e");
+  await switchTo(page, A.name);
+  const { termId } = await verify(page, A);
+  await shot(page, "4-e2e-after");
+  await check("e2e: \"New session\" in an ended pane starts a working shell in that pane", async () => {
+    const ended = await endedPanes(page, termId);
+    const f = await paneFrame(page, termId);
+    const where = await ended.first().boundingBox();
+    await ended.first().getByRole("button", { name: "New session" }).click();
+    await until("one ended pane left", async () => (await ended.count()) === A.ended - 1);
+    const xt = f.locator(".xterm").first();
+    await xt.waitFor({ timeout: 20000 });
+    const box = await xt.boundingBox();
+    must(box && where && Math.abs(box.x - where.x) < 40 && Math.abs(box.y - where.y) < 40, `the new shell is not where the ended pane was: ended ${JSON.stringify(where)}, shell ${JSON.stringify(box)}`);
+    const mark = `reopen-${Date.now().toString(36)}`;
+    await xt.click();
+    await page.keyboard.type(`echo ${mark}\n`);
+    // xterm draws on a canvas: read what the shell printed through Terminal's own action (as shell-focus.e2e.mjs does).
+    const printed = async () => String((await api("POST", "/api/v1/actions/invoke", { action: "terminal.output.v1", input: { lines: 200 } })).output?.text ?? "");
+    await until("the shell answers", async () => (await printed()).split(/\r?\n/).some((l) => l.trim() === mark), 30000);
+    await shot(page, "5-e2e-new-session");
+  });
+} catch (e) { failed++; log(`FAIL setup: ${String(e?.stack ?? e).slice(0, 900)}`); report.setupError = String(e?.message ?? e); }
+finally {
+  await browser?.close().catch(() => {});
+  await host.close();
+}
+if (pageErrors.length) { failed++; log(`page errors:\n  ${pageErrors.join("\n  ")}`); }
+report.pageErrors = pageErrors;
+writeFileSync(join(out, "reopen-report.json"), JSON.stringify(report, null, 2));
+log(failed ? `\n${failed} failed` : "\nall passed");
+process.exit(failed ? 1 : 0);

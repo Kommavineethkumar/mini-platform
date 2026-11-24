@@ -55,6 +55,7 @@ project-move.e2e.mjs
 project-search.e2e.mjs
 projecthome.e2e.mjs
 reader.e2e.mjs
+reopen.e2e.mjs
 schedule.e2e.mjs
 share-review.e2e.mjs
 skill-versions.e2e.mjs
