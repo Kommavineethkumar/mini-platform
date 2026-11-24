@@ -53,7 +53,8 @@ export interface CollabEvents<T, A> {
   conflict: { id: string; mine: T; theirs: CollabEntry<T> };
   /**
    * Writes re-sent after a portal restore that the portal refused (someone changed the row since, access was taken away,
-   * the change is too large). They are kept on this device, never re-sent on their own, until the app or the person sends
+   * the change is too large), and writes made on top of my own earlier write of the entry that the portal then refused
+   * (they were never sent: they were built on it). They are kept on this device, never re-sent on their own, until the app or the person sends
    * them again as ordinary writes or calls `discardUnsent`. `writes` is the whole kept list; `message` can be shown as it is.
    */
   /** `stored` is false when the copy on this device could not be written: the writes are then lost if the app closes. */
@@ -240,6 +241,8 @@ export interface CollabDriver {
 const emptyDoc = (room: string): CollabDoc<unknown, unknown> => ({ v: 1, room, head: 0, entries: {}, arrangement: {} });
 const clone = <V>(v: V): V => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
 const liveSeq = (r: { seq: number } | undefined): number => (r && !("tomb" in r) ? r.seq : 0);
+/** The refusal code, on this device only, of a write made on top of my own earlier write that was not stored. */
+const NOT_STORED = "not_stored";
 const num = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
 const validId = (x: unknown): x is string => typeof x === "string" && x.length > 0 && x.length <= 256;
 
@@ -905,12 +908,21 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
   const pending = new Map<string, WireOp>();
   /** Batched sets the portal is to merge against `base`, with the `acks` count when each was prepared. */
   const merging = new WeakMap<WireOp, number>();
-  /**
-   * Per entry key, my last write the portal applied, as I sent it (not as merged), numbered by `acks`. `seq` is the
-   * seq it was stored at, kept only when it was stored as sent (not merged), so what is stored there is exactly `value`.
-   */
-  const acked = new Map<string, { value: unknown; n: number; seq?: number }>();
+  /** Per entry key, my last write the portal applied, as I sent it (not as merged), numbered by `acks`. */
+  const acked = new Map<string, { value: unknown; n: number }>();
   let acks = 0;
+  /** Writes whose `ifSeq` the room reads for the caller (`update` and `patch` without one); a caller's own is kept. */
+  const roomRead = new WeakSet<CollabOp<T, A>>();
+  /**
+   * A write whose `ifSeq` the room read while my own earlier write of the entry was not stored yet: that earlier write.
+   * The `ifSeq` predates it, so `rebase` moves it on once its `fate` is known (AP-15, ruling 24).
+   */
+  const readOver = new WeakMap<WireOp, WireOp>();
+  /**
+   * What became of a write of mine: the seq it was stored at as sent, or the code it was refused or not stored with.
+   * One the portal merged has neither: what is stored is not what the later write was built on.
+   */
+  const fate = new WeakMap<WireOp, { seq?: number; code?: string }>();
   const overlayE = new Map<string, T>(), overlayA = new Map<string, A>();
   const overlayPrefix = `collab/v1/o/${scope.key}/${name}`;
   const subs = new Map<string, Set<(e: any) => void>>();
@@ -1153,6 +1165,7 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
 
   // ---- shared writes
   function rejection(op: WireOp, code: string, theirs: CollabEntry<T>): CollabError {
+    if (code === NOT_STORED) return new CollabError("collab_invalid", "An earlier change to this entry was not stored, so this one, made on top of it, was not stored either.");
     if (/conflict/.test(code)) return new CollabConflictError(theirs);
     if (/forbidden/.test(code)) return permissionError(op.op === "arr" ? "arrange" : "write", scope);
     if (/too_large/.test(code)) return new CollabError("collab_too_large", "The portal refused this change: it is too large.");
@@ -1172,7 +1185,9 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
       if (seq !== undefined) {
         op.seq = seq;
         const accepted = res.applied.find(a => a.i === i);
-        if (op.op === "set") acked.set(k, { value: op.value, n: ++acks, ...(accepted?.value === undefined ? { seq } : {}) });
+        if (op.op === "set") acked.set(k, { value: op.value, n: ++acks });
+        // A removed entry is compared at 0 from then on (`liveSeq`), so a write read over my remove expects 0.
+        fate.set(op, accepted?.value !== undefined ? {} : { seq: op.op === "del" ? 0 : seq });
         if (op.op === "set" && accepted?.value !== undefined) op.value = accepted.value;
         // A later edit of this key made while this one was in flight waits in the queue on this one's base: move it on.
         const next = pending.get(k);
@@ -1184,6 +1199,7 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
       }
       const r = rejected.get(i);
       if (!r) return; // queued: stays pending
+      fate.set(op, { code: r.code });
       if (isMine) { pending.delete(k); stale.push(k); }
       if (op.op === "arr") { errors[i] = rejection(op, r.code, theirsOf("")); return; }
       const cur = r.current;
@@ -1210,19 +1226,44 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
   }
 
   /**
-   * Just before a merging set goes out: an earlier write of the same key that the portal applied after this one was
-   * prepared is now part of what the portal holds, and this one was built on it, so it is the base.
+   * Just before a write goes out, bring it up to date with my own earlier write of the entry, which it was made on top of.
+   * Returns the code to refuse it with, unsent, when that earlier write was refused or not stored.
    */
-  function rebase(op: WireOp) {
+  function rebase(op: WireOp): string | undefined {
+    // An `ifSeq` the room read before my earlier write was stored (0 for a create still in flight, AP-15) would refuse
+    // this write as a conflict with myself. Stored as sent, the earlier write is what this one expects: compare against
+    // its seq, so anyone else's write after it is still caught. Merged by a portal, what is stored is not only mine, so
+    // the old `ifSeq` stays and the portal merges or refuses. Refused or not stored, nothing this write was built on is
+    // there: it is not applied over nothing.
+    const prior = readOver.get(op);
+    const was = prior && fate.get(prior);
+    if (was?.code !== undefined) return was.code;
+    if (op.op === "arr") return undefined;
+    if (was?.seq !== undefined) op.ifSeq = was.seq;
+    // A merging set: an earlier write of the key the portal applied after this one was prepared is part of what the
+    // portal holds, and this one was built on it, so it is the base.
     const since = merging.get(op);
-    if (op.op !== "set" || since === undefined) return;
     const last = acked.get(opKey(op));
-    if (!last || last.n <= since) return;
-    op.base = last.value;
-    // And compare against it. A personal room has no portal to merge on a mismatch: there, the `ifSeq` read before my
-    // own earlier write landed (0 for a create still in flight, AP-15) refused this write as a conflict with myself.
-    // Anyone else's write after mine moves the entry past `last.seq`, so it is still caught (merged by a portal).
-    if (last.seq !== undefined) op.ifSeq = last.seq;
+    if (op.op === "set" && since !== undefined && last && last.n > since) op.base = last.value;
+    return undefined;
+  }
+
+  /** Send a part, except the writes `rebase` refuses: those come back as refused, in their places, and are kept unsent. */
+  async function sendPart(part: WireOp[]): Promise<CollabSendResult> {
+    const refused = new Map<number, string>();
+    part.forEach((op, i) => { const code = rebase(op); if (code !== undefined) refused.set(i, code); });
+    if (!refused.size) return driver.send(part);
+    // Each sent op with its place in `part`, so the receipt's indexes map back.
+    const sent = part.flatMap((op, i) => (refused.has(i) ? [] : [{ op, i }]));
+    const res: CollabSendResult = sent.length ? await driver.send(sent.map((s) => s.op)) : { head: doc.head, applied: [], rejected: [] };
+    const place = (i: number) => sent[i]?.i ?? -1;
+    const mine: CollabSendResult["rejected"] = [...refused].map(([i, code]) => ({ i, code }));
+    keepUnsent(part, { head: res.head, applied: [], rejected: mine });
+    return {
+      ...res,
+      applied: res.applied.map((a) => ({ ...a, i: place(a.i) })),
+      rejected: [...res.rejected.map((r) => ({ ...r, i: place(r.i) })), ...mine],
+    };
   }
 
   /** Show the ops at once, then send them in order behind any earlier write. */
@@ -1237,12 +1278,15 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
         let res: CollabSendResult;
         try {
           if (closed) throw new CollabClosedError(`The room "${name}" was closed before this change was sent.`);
-          for (const op of part) rebase(op);
-          res = await driver.send(part);
+          res = await sendPart(part);
         } catch (e) {
           // Nothing was stored: take the optimistic values back so the view shows what is really there.
           const back: string[] = [];
-          for (const op of wire.slice(at)) { const k = opKey(op); if (pending.get(k) === op) { pending.delete(k); back.push(k); } }
+          for (const op of wire.slice(at)) {
+            fate.set(op, { code: NOT_STORED });
+            const k = opKey(op);
+            if (pending.get(k) === op) { pending.delete(k); back.push(k); }
+          }
           if (!closed) refresh(back, "local");
           throw mapSendError(e, part[0]!);
         }
@@ -1295,9 +1339,16 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
         const chained = prior?.op === "set" && prior.base !== undefined ? prior : undefined;
         const set: WireOp = { op: "set", id: op.id, value: checkValue(op.id, op.value), base: chained ? chained.base : checkValue(op.id, op.base), ifSeq: chained?.ifSeq ?? liveSeq(doc.entries[op.id]) };
         merging.set(set, acks);
+        if (prior) readOver.set(set, prior);
         return set;
       }
-      if (op.op === "set") return { op: "set", id: op.id, value: checkValue(op.id, op.value), ...(op.base !== undefined ? {base:checkValue(op.id,op.base)} : {}), ...(op.ifSeq !== undefined ? { ifSeq: op.ifSeq } : {}) };
+      if (op.op === "set") {
+        const set: WireOp = { op: "set", id: op.id, value: checkValue(op.id, op.value), ...(op.base !== undefined ? {base:checkValue(op.id,op.base)} : {}), ...(op.ifSeq !== undefined ? { ifSeq: op.ifSeq } : {}) };
+        // The room read this `ifSeq` (`update`, `patch`): it predates my own write of the entry still unstored, if any.
+        const prior = roomRead.has(op) ? pending.get(`e:${op.id}`) : undefined;
+        if (prior) readOver.set(set, prior);
+        return set;
+      }
       if (op.op !== "del" || !validId(op.id)) throw new CollabError("collab_invalid", 'Each op is {op: "set" | "del" | "arr", …} with a string id or key.');
       return { op: "del", id: op.id, ...(op.ifSeq !== undefined ? { ifSeq: op.ifSeq } : {}) };
     });
@@ -1318,6 +1369,14 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
     const first = errors.find((e) => e !== null);
     if (first) throw first;
     return wire;
+  }
+  /** One set. Without an `ifSeq` from the caller, the room reads it here, and `rebase` may move it on (`roomRead`). */
+  async function write(id: string, value: T, ifSeq: number | undefined, base: T | undefined): Promise<CollabEntry<T>> {
+    const op: CollabOp<T, A> = { op: "set", id, value, ifSeq: ifSeq ?? liveSeq(doc.entries[id]), ...(base !== undefined ? { base } : {}) };
+    if (ifSeq === undefined) roomRead.add(op);
+    const [w] = await run([op]);
+    const numbered = num(w!.seq);
+    return { id, value: (w as { value: T }).value, seq: numbered ? w!.seq! : doc.head + 0.5, by: me, at: (w as { at?: number }).at ?? Date.now(), ...(numbered ? {} : { pending: true as const }) };
   }
   const asResult = async <V>(p: Promise<V>): Promise<CollabResult<V>> => {
     try { return { ok: true, value: await p }; }
@@ -1359,9 +1418,7 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
     },
 
     async update(id, value, o) {
-      const [w] = await run([{ op: "set", id, value, ifSeq: o?.ifSeq ?? liveSeq(doc.entries[id]), ...(o?.base !== undefined ? {base:o.base} : {}) }]);
-      const numbered = num(w!.seq);
-      return { id, value: (w as { value: T }).value, seq: numbered ? w!.seq! : doc.head + 0.5, by: me, at: (w as { at?: number }).at ?? Date.now(), ...(numbered ? {} : { pending: true as const }) };
+      return write(id, value, o?.ifSeq, o?.base);
     },
     async patch(id, fields, base) {
       const current = entryOf(id);
@@ -1369,7 +1426,8 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
       const mine = { ...base, ...fields };
       const merged = mergeFields(base, mine, current.value);
       if (!merged.ok) { emit("conflict", {id, mine: mine as T, theirs: current}); throw new CollabConflictError(current); }
-      return room.update(id, merged.value as T, {ifSeq:current.seq, base:current.value});
+      // Expect what the room holds: `current.seq` is a placeholder while my own write of the entry is unstored.
+      return write(id, merged.value as T, undefined, current.value);
     },
     async remove(id, o) { await run([{ op: "del", id, ...(o?.ifSeq !== undefined ? { ifSeq: o.ifSeq } : {}) }]); },
     async arrange(patch) {

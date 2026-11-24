@@ -22,6 +22,8 @@ function mergingPortal() {
     up: true, head: 0, entries: {} as Record<string, any>,
     /** Holds writes in flight (a slow round trip) until it resolves. */
     gate: null as Promise<void> | null,
+    /** Refuses the op with the returned code (a 403, 413 or 422 as a receipt), before anything else is checked. */
+    refuse: null as ((op: WireOp) => string | undefined) | null,
     /** Somebody else's change, straight on the server. */
     write(id: string, value: unknown) {
       p.entries[id] = { value: copy(value), seq: ++p.head, by: "usr_other", at: 1 };
@@ -43,6 +45,8 @@ function mergingPortal() {
       if (p.gate) await p.gate;
       const applied: any[] = [], rejected: any[] = [], numbered: WireOp[] = [];
       (body.ops as any[]).forEach((op, i) => {
+        const refused = p.refuse?.(op);
+        if (refused) { rejected.push({ i, code: refused }); return; }
         const cur = p.entries[op.id];
         const live = cur && !cur.tomb ? cur.seq : 0;
         let value = op.value;
@@ -228,6 +232,262 @@ describe("canvas edits", () => {
     expect(xs).toEqual([5, 6]);
     expect(xs).not.toContain(1);
     room.close();
+  });
+});
+
+/**
+ * Task 10b fix round 1 (ruling 24): the same person writes an entry and writes it again at once, through `update`,
+ * `patch` or `remove`, as apps do without awaiting. The second write's expected version is read before the first is
+ * stored; once the first lands as sent, it must not be refused as a conflict with the person's own write.
+ */
+describe("my own writes in a row", () => {
+  type Room = Awaited<ReturnType<typeof createCollabRoom<Shape>>>;
+  const STORED = "collab/v1/p/canvas/e/a:1";
+
+  async function personal() {
+    const kv = fakeKv("ws_1");
+    const h = fakeCollabHost(personalScope("ws_1"), { kv });
+    const room = await createCollabRoom<Shape>(h.host, "canvas");
+    const conflicts: { theirs?: { by?: string } }[] = [];
+    room.subscribe("conflict", (e) => conflicts.push(e as never));
+    /** The person's other window writes the entry just after my next write is stored (on that write's meta write). */
+    const otherWritesAfterMine = (value: Shape) => {
+      const set = kv.set.bind(kv);
+      let armed = true;
+      kv.set = async (key: string, v: unknown, ws?: string) => {
+        await set(key, v, ws);
+        if (armed && key === "collab/v1/p/canvas/meta") {
+          armed = false;
+          const seq = (room.get("a:1")?.seq ?? 0) + 1;
+          h.local("canvas", "p:ws_1", { k: "ops", head: seq, session: "s_other", ops: [{ op: "set", id: "a:1", value, seq, by: "usr_other", at: 2 }] });
+        }
+      };
+    };
+    return { kv, h, room, conflicts, otherWritesAfterMine };
+  }
+
+  /** Asha's room on a portal that holds her first write in flight until `land()`; Ben can write before her second goes out. */
+  async function team() {
+    const portal = mergingPortal();
+    const room = await createCollabRoom<Shape>(portal.host("Asha").host, "canvas", { presenceMs: 0 });
+    const conflicts: unknown[] = [];
+    room.subscribe("conflict", (e) => conflicts.push(e));
+    let release!: () => void, releaseSecond!: () => void;
+    portal.gate = new Promise<void>((r) => { release = r; });
+    /** Let the first write land and hold the second; `between` runs after the first is stored, then the second goes. */
+    const land = async (first: Promise<unknown>, between?: () => void) => {
+      await tick();
+      portal.gate = new Promise<void>((r) => { releaseSecond = r; });
+      release();
+      await first.catch(() => {});
+      between?.();
+      releaseSecond();
+    };
+    return { portal, room, conflicts, land };
+  }
+
+  const create = (room: Room, value = shape()) => room.batch([{ op: "set", id: "a:1", value, ifSeq: 0 }]);
+  const settled = (p: Promise<unknown>) => p.then(() => true, () => false);
+
+  describe("kept, with no conflict", () => {
+    it("(i) personal: a create, then update(key, value) at once", async () => {
+      const { kv, room, conflicts } = await personal();
+      const first = create(room);
+      const second = room.update("a:1", shape({ fill: "pasted" }));
+      await expect(Promise.all([first, second])).resolves.toBeDefined();
+      await tick();
+      expect(conflicts).toEqual([]);
+      expect(room.get("a:1")).toMatchObject({ value: shape({ fill: "pasted" }), seq: 2 });
+      expect(kv.store.get(STORED)).toMatchObject({ value: shape({ fill: "pasted" }) });
+      room.close();
+    });
+
+    it("(ii) personal: a create, then update(key, value, { base }) at once", async () => {
+      const { kv, room, conflicts } = await personal();
+      const first = create(room);
+      const second = room.update("a:1", shape({ fill: "pasted" }), { base: shape() });
+      await expect(Promise.all([first, second])).resolves.toBeDefined();
+      await tick();
+      expect(conflicts).toEqual([]);
+      expect(kv.store.get(STORED)).toMatchObject({ value: shape({ fill: "pasted" }) });
+      room.close();
+    });
+
+    it("(iii) personal: update, then update at once", async () => {
+      const { kv, room, conflicts } = await personal();
+      await create(room);
+      const first = room.update("a:1", shape({ x: 5 }));
+      const second = room.update("a:1", shape({ x: 5, fill: "second" }));
+      await expect(Promise.all([first, second])).resolves.toBeDefined();
+      await tick();
+      expect(conflicts).toEqual([]);
+      expect(room.get("a:1")).toMatchObject({ value: shape({ x: 5, fill: "second" }), seq: 3 });
+      expect(kv.store.get(STORED)).toMatchObject({ value: shape({ x: 5, fill: "second" }) });
+      room.close();
+    });
+
+    it("(iv) personal: a create, then remove at once (a remove carries no expected version unless given one)", async () => {
+      const { kv, room, conflicts } = await personal();
+      const first = create(room);
+      const second = room.remove("a:1");
+      await expect(Promise.all([first, second])).resolves.toBeDefined();
+      await tick();
+      expect(conflicts).toEqual([]);
+      expect(room.get("a:1")).toBeUndefined();
+      expect(kv.store.get(STORED)).toMatchObject({ tomb: true });
+      room.close();
+    });
+
+    it("(v) personal: a create, then patch at once", async () => {
+      const { kv, room, conflicts } = await personal();
+      const first = create(room);
+      const second = room.patch("a:1", { fill: "pasted" }, shape());
+      await expect(Promise.all([first, second])).resolves.toBeDefined();
+      await tick();
+      expect(conflicts).toEqual([]);
+      expect(kv.store.get(STORED)).toMatchObject({ value: shape({ fill: "pasted" }) });
+      room.close();
+    });
+
+    it("(i) team: a create, then update(key, value) at once", async () => {
+      const { portal, room, conflicts, land } = await team();
+      const first = create(room);
+      const second = settled(room.update("a:1", shape({ fill: "pasted" })));
+      await land(first);
+      expect(await second).toBe(true);
+      await tick();
+      expect(conflicts).toEqual([]);
+      expect(portal.entries["a:1"].value).toEqual(shape({ fill: "pasted" }));
+      room.close();
+    });
+
+    it("(iii) team: update, then update at once", async () => {
+      const { portal, room, conflicts, land } = await team();
+      portal.write("a:1", shape());
+      await tick();
+      const first = room.update("a:1", shape({ x: 5 }));
+      const second = settled(room.update("a:1", shape({ x: 5, fill: "second" })));
+      await land(first);
+      expect(await second).toBe(true);
+      await tick();
+      expect(conflicts).toEqual([]);
+      expect(portal.entries["a:1"].value).toEqual(shape({ x: 5, fill: "second" }));
+      room.close();
+    });
+  });
+
+  describe("guards", () => {
+    it.each([
+      ["(i) update", (room: Room) => room.update("a:1", shape({ fill: "pasted" }))],
+      ["(ii) update with base", (room: Room) => room.update("a:1", shape({ fill: "pasted" }), { base: shape() })],
+    ])("personal: another author's write stored between my create and my %s is refused", async (_, second) => {
+      const { room, conflicts, otherWritesAfterMine } = await personal();
+      otherWritesAfterMine(shape({ fill: "other" }));
+      const first = create(room);
+      const mine = settled(second(room));
+      await first;
+      expect(await mine).toBe(false);
+      await tick();
+      expect(conflicts).toMatchObject([{ theirs: { by: "usr_other" } }]);
+      expect(room.get("a:1")?.value).toEqual(shape({ fill: "other" }));
+      room.close();
+    });
+
+    it("personal: another author's write stored between my two updates is refused (iii)", async () => {
+      const { room, conflicts, otherWritesAfterMine } = await personal();
+      await create(room);
+      otherWritesAfterMine(shape({ fill: "other" }));
+      const first = room.update("a:1", shape({ x: 5 }));
+      const mine = settled(room.update("a:1", shape({ x: 5, fill: "second" })));
+      await first;
+      expect(await mine).toBe(false);
+      await tick();
+      expect(conflicts).toMatchObject([{ theirs: { by: "usr_other" } }]);
+      expect(room.get("a:1")?.value).toEqual(shape({ fill: "other" }));
+      room.close();
+    });
+
+    it("team: Ben's write between my create and my update without base is refused (i; nothing to merge on)", async () => {
+      const { portal, room, conflicts, land } = await team();
+      const first = create(room);
+      const mine = settled(room.update("a:1", shape({ fill: "pasted" })));
+      await land(first, () => portal.write("a:1", shape({ w: 99 })));
+      expect(await mine).toBe(false);
+      await tick();
+      expect(conflicts).toHaveLength(1);
+      expect(portal.entries["a:1"].value).toEqual(shape({ w: 99 }));
+      room.close();
+    });
+
+    it("team: Ben's write to another property between my create and my update with base is merged (ii)", async () => {
+      const { portal, room, conflicts, land } = await team();
+      const first = create(room);
+      const mine = settled(room.update("a:1", shape({ fill: "pasted" }), { base: shape() }));
+      await land(first, () => portal.write("a:1", shape({ w: 99 })));
+      expect(await mine).toBe(true);
+      await tick();
+      expect(conflicts).toEqual([]);
+      expect(portal.entries["a:1"].value).toEqual(shape({ w: 99, fill: "pasted" }));
+      room.close();
+    });
+
+    it("team: Ben's write between my two updates is refused (iii)", async () => {
+      const { portal, room, conflicts, land } = await team();
+      portal.write("a:1", shape());
+      await tick();
+      const first = room.update("a:1", shape({ x: 5 }));
+      const mine = settled(room.update("a:1", shape({ x: 5, fill: "second" })));
+      await land(first, () => portal.write("a:1", shape({ w: 99 })));
+      expect(await mine).toBe(false);
+      await tick();
+      expect(conflicts).toHaveLength(1);
+      expect(portal.entries["a:1"].value).toEqual(shape({ w: 99 }));
+      room.close();
+    });
+
+    it("an ifSeq the caller gives is respected as given, never moved on to my own write", async () => {
+      const { kv, room, conflicts } = await personal();
+      const first = create(room);
+      const mine = settled(room.update("a:1", shape({ fill: "pasted" }), { ifSeq: 0 }));
+      await first;
+      expect(await mine).toBe(false);
+      await tick();
+      expect(conflicts).toHaveLength(1);
+      expect(kv.store.get(STORED)).toMatchObject({ value: shape(), seq: 1 });
+      room.close();
+    });
+
+    it.each(["forbidden", "too_large", "invalid"])("team: my create refused (%s) leaves my update unsent, not applied over nothing", async (code) => {
+      const { portal, room, land } = await team();
+      portal.refuse = (op) => (op.op === "set" && op.ifSeq === 0 && op.value && (op.value as Shape).fill === "accent" ? code : undefined);
+      const first = create(room);
+      const mine = settled(room.update("a:1", shape({ fill: "pasted" })));
+      await land(first);
+      expect(await mine).toBe(false);
+      await tick();
+      expect(portal.entries["a:1"]).toBeUndefined();
+      expect(room.get("a:1")).toBeUndefined();
+      expect(room.unsent()).toMatchObject([{ id: "a:1", op: "set", value: shape({ fill: "pasted" }), code }]);
+      room.close();
+    });
+
+    it("personal: my create not stored (the store failed) leaves my update refused, not applied over nothing", async () => {
+      const { kv, room } = await personal();
+      const set = kv.set.bind(kv);
+      let fail = true;
+      kv.set = async (key: string, v: unknown, ws?: string) => {
+        if (fail && key === STORED) { fail = false; throw new Error("disk full"); }
+        await set(key, v, ws);
+      };
+      const first = settled(create(room));
+      const mine = room.update("a:1", shape({ fill: "pasted" })).then(() => null, (e: unknown) => e);
+      expect(await first).toBe(false);
+      expect(await mine).toBeInstanceOf(Error);
+      await tick();
+      expect(kv.store.get(STORED)).toBeUndefined();
+      expect(room.get("a:1")).toBeUndefined();
+      room.close();
+    });
   });
 });
 
