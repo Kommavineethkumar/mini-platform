@@ -7,6 +7,7 @@
     "radius": 1.35,
     "layout": {
       "sidebar": "rail",
+      "working": "dot",
       "switcher": "island",
       "field": "bottom"
     },

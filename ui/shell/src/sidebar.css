@@ -437,3 +437,45 @@ html.mini-vibrant.mini-macos[data-sidebar-transparency] .sidebar.sheet {
   max-width: calc(100% - 24px - var(--safe-left) - var(--safe-right)); padding: 0 12px;
   border-radius: 999px; background: var(--raised); box-shadow: var(--pop-shadow);
 }
+
+/* Where a theme pack shows that an app is working (layout.working, state/themePack.ts). The shell marks the app's button and
+   its pane with data-working while the app reports it; the activity pill in the top band stays for every choice.
+   dot: a pulsing dot on the corner of the app's button. mark: a blinking bar at its leading edge. banner: a line along
+   the top edge of the app's pane. With motion reduced each is drawn steady. */
+:root[data-pack-working="dot"] .app-wrap:has(> .app-btn[data-working])::after {
+  content: ""; position: absolute; top: 3px; right: 3px; width: 7px; height: 7px; border-radius: 50%;
+  background: var(--sb-accent, var(--accent)); box-shadow: 0 0 0 2px var(--sb-bg, var(--ground)); pointer-events: none;
+  animation: pk-pulse 1.4s ease-in-out infinite;
+}
+:root[data-pack-working="mark"] .app-wrap:has(> .app-btn[data-working])::after {
+  content: ""; position: absolute; left: 0; top: 25%; bottom: 25%; width: 2px; border-radius: 1px;
+  background: var(--sb-accent, var(--accent)); pointer-events: none; animation: pk-blink 1.1s steps(2, jump-none) infinite;
+}
+:root[data-pack-working="banner"] .pane[data-working]::after {
+  content: ""; position: absolute; top: 0; left: 0; right: 0; height: 2px; z-index: 3; pointer-events: none;
+  background: linear-gradient(90deg, transparent, var(--accent) 35%, var(--accent) 65%, transparent) 0 0 / 50% 100% no-repeat;
+  animation: pk-banner 1.6s ease-in-out infinite alternate;
+}
+@keyframes pk-pulse { 50% { opacity: .35; transform: scale(.8); } }
+@keyframes pk-blink { 50% { opacity: .15; } }
+@keyframes pk-banner { to { background-position: 100% 0; } }
+:root[data-motion="reduced"][data-pack-working] :is(.app-wrap, .pane)::after { animation: none; }
+:root[data-motion="reduced"][data-pack-working="banner"] .pane[data-working]::after { background: var(--accent); }
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"])[data-pack-working] .app-wrap::after { animation: none; }
+  :root:not([data-motion="full"])[data-pack-working] .pane::after { animation: none; }
+  :root:not([data-motion="full"])[data-pack-working="banner"] .pane[data-working]::after { background: var(--accent); }
+}
+@media (forced-colors: active) { :root[data-pack-working] :is(.app-wrap, .pane)::after { background: Highlight; forced-color-adjust: none; } }
+
+/* A theme pack's rule for a narrow window (layout.narrow). `sheet`: under 800 px the slide-over sidebar comes up from the
+   bottom edge instead of in from the side. It is the same sheet with the same scrim, Escape and focus handling.
+   (`strip` keeps the rail on screen and is decided in state/store.ts; `drawer` is Mini's own and changes nothing.) */
+@media (max-width: 799.98px) {
+  :root[data-pack-narrow="sheet"] .sidebar.sheet {
+    left: calc(8px + var(--safe-left)); right: calc(8px + var(--safe-right)); top: auto; bottom: calc(8px + var(--safe-bottom));
+    width: auto; max-width: none; height: min(calc(72 * var(--dvh)), 560px); animation-name: sb-rise;
+  }
+}
+:root[data-motion="reduced"][data-pack-narrow="sheet"] .sidebar.sheet { animation-name: mini-fade; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"])[data-pack-narrow="sheet"] .sidebar.sheet { animation-name: mini-fade; } }

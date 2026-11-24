@@ -138,8 +138,7 @@ The stylesheet dialect:
 
 The stylesheet lives inside `theme.json` as text, not as a second file, so a person's own pack stays one file.
 
-Not built: the rest of the placeable parts of tier 2 (app switcher as strip or fan; lists as card, shelf or drawer;
-where the working signal sits; narrow-window rule). See the sections added below for what has since
+Not built: two of the placeable parts of tier 2 (app switcher as strip or fan; lists as card, shelf or drawer). See the sections added below for what has since
 been built.
 
 ### Added: `layout.switcher`
@@ -162,6 +161,18 @@ proposal is not built. Pearl sets `field: bottom`, as its design draws the bar u
 leave it out, so each app keeps its own place for the field: their designs draw one bar on top for both the address
 and the message, and `top` would move the Agent's message box above the conversation for all of them. An app that
 does not read the attribute keeps its own layout.
+
+### Added: `layout.working` and `layout.narrow`
+
+| Field | What it does | Applied |
+|---|---|---|
+| `layout.working` | `pill`, `dot`, `banner` or `mark`: where the shell shows that an app is working. | `data-pack-working` on the root (left off for `pill`). `dot` is a pulsing dot on the app's button in the switcher, `mark` a blinking bar at its edge, `banner` a line along the top of the app's pane. |
+| `layout.narrow` | `drawer`, `sheet` or `strip`: what the sidebar becomes under 800 px. | `sheet`: `data-pack-narrow` on the root, and the slide-over sidebar comes up from the bottom edge. `strip`: the rail stays on screen (`narrowHides`, `state/packLayout.ts`). `drawer` is Mini's own rule and changes nothing. |
+
+The activity pill in the top band stays for every `working` value, because it also carries "needs you" and opens the
+activity list; the field adds a second signal and does not move the pill. With motion reduced the signals are drawn
+steady. A person's own "hide the sidebar" wins over `strip`. Night sets `dot` and `strip`, Pearl `dot`, Spine and
+Pencil `mark`, Poster `banner`.
 
 ### Added: the `working` state
 

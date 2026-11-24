@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { applyPackLayout, choosePack, type LayoutSetters } from "./packLayout";
+import { applyPackLayout, choosePack, narrowHides, type LayoutSetters } from "./packLayout";
 import { BUILTIN_PACKS, packFile, parseThemePack, setThemePack, themePackPref } from "./themePack";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -64,5 +64,16 @@ describe("a pack's layout", () => {
     expect(Object.fromEntries(BUILTIN_PACKS.map((p) => [p.id, p.layout.sidebar]))).toEqual({
       night: "rail", shapes: "full", spine: "rail", pearl: "rail", dial: "hidden", pencil: "full", poster: "full",
     });
+  });
+});
+
+describe("a narrow window", () => {
+  it("hides the sidebar under 800 px unless the pack keeps it as a strip", () => {
+    expect(narrowHides(799, null)).toBe(true);
+    expect(narrowHides(799, "drawer")).toBe(true);
+    expect(narrowHides(799, "sheet")).toBe(true);
+    expect(narrowHides(799, "strip")).toBe(false);
+    expect(narrowHides(800, null)).toBe(false);
+    expect(narrowHides(800, "sheet")).toBe(false);
   });
 });

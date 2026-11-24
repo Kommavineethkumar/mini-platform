@@ -6,7 +6,8 @@
     "material": "solid",
     "radius": 0,
     "layout": {
-      "sidebar": "full"
+      "sidebar": "full",
+      "working": "banner"
     },
     "style": "/* Swiss type: heavy, upper case, square. */\n[data-part=\"pane-head\"] { font-weight: 800; text-transform: uppercase; letter-spacing: .02em; }\n[data-part=\"item\"][data-state~=\"current\"] { font-weight: 800; border-bottom: 2px solid var(--ink); }",
     "tokens": {

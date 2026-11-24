@@ -178,6 +178,33 @@ describe("putting a pack on the page", () => {
     expect(attrs.has("data-pack-switcher")).toBe(false);
   });
 
+  it("marks the root with a pack's working signal and narrow rule, and leaves Mini's own values unmarked", () => {
+    const { doc, attrs } = fakeDoc();
+    const withLayout = (layout: Record<string, unknown>) => {
+      const r = parseThemePack(changed((f) => { f.theme.layout = layout; }));
+      if (!r.ok) throw new Error(r.errors.join("; "));
+      return r.pack;
+    };
+    applyThemePack(withLayout({ working: "banner", narrow: "sheet" }), doc);
+    expect(attrs.get("data-pack-working")).toBe("banner");
+    expect(attrs.get("data-pack-narrow")).toBe("sheet");
+    applyThemePack(withLayout({ working: "pill", narrow: "drawer" }), doc);
+    expect(attrs.has("data-pack-working")).toBe(false);
+    expect(attrs.has("data-pack-narrow")).toBe(false);
+    applyThemePack(withLayout({ working: "dot", narrow: "strip" }), doc);
+    applyThemePack(null, doc);
+    expect(attrs.has("data-pack-working")).toBe(false);
+    expect(attrs.has("data-pack-narrow")).toBe(false);
+  });
+
+  it("refuses a working signal or a narrow rule the shell does not have", () => {
+    const bad = parseThemePack(changed((f) => { f.theme.layout = { working: "spinner", narrow: "fan" }; }));
+    expect(bad.ok ? [] : bad.errors).toEqual([
+      "layout.working must be one of pill, dot, banner, mark",
+      "layout.narrow must be one of drawer, sheet, strip",
+    ]);
+  });
+
   it("Pearl places the field at the bottom, and the other packs leave each app its own place for it", () => {
     expect(BUILTIN_PACKS.filter((p) => p.layout.field !== undefined).map((p) => [p.id, p.layout.field])).toEqual([["pearl", "bottom"]]);
   });

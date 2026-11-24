@@ -6,7 +6,9 @@
     "material": "solid",
     "radius": 1,
     "layout": {
-      "sidebar": "rail"
+      "sidebar": "rail",
+      "working": "dot",
+      "narrow": "strip"
     },
     "style": "/* The lamp: one line of light beside whatever is current. */\n[data-part=\"item\"][data-state~=\"current\"], [data-part=\"app\"][data-state~=\"current\"] { box-shadow: inset 2px 0 0 var(--x-lamp); }\n[data-part=\"pane\"][data-state~=\"current\"] { box-shadow: inset 0 2px 0 var(--x-lamp); }\n/* An app at work wears the brighter lamp, in focus or not. */\n[data-part=\"app\"][data-state~=\"working\"] { box-shadow: inset 2px 0 0 var(--x-lamp-hot); }\n[data-part=\"pane\"][data-state~=\"working\"] { box-shadow: inset 0 2px 0 var(--x-lamp-hot); }",
     "tokens": {

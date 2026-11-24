@@ -4,7 +4,12 @@
 // choosing "Mini" does not undo them. A hidden sidebar keeps its hover reveal and its shortcut, so a pack cannot lock
 // anyone out of the app list.
 // Leaf module: the caller passes the setters (the Settings row passes the store's), so this file imports no store.
-import { packById, setThemePack, type PackDensity, type PackLayout, type PackSidebar } from "./themePack";
+import { packById, setThemePack, type PackDensity, type PackLayout, type PackNarrow, type PackSidebar } from "./themePack";
+
+/** Under this width the window is narrow: the sidebar leaves the page's side (state/store.ts `sidebarMode`). */
+export const NARROW_W = 800;
+/** Whether a window this wide hides the sidebar. A pack whose narrow rule is `strip` keeps the rail on screen instead. */
+export const narrowHides = (width: number, rule: PackNarrow | null): boolean => width < NARROW_W && rule !== "strip";
 
 /** The setters a layout is applied through. */
 export interface LayoutSetters { sidebar(mode: PackSidebar): void; density(d: PackDensity): void }

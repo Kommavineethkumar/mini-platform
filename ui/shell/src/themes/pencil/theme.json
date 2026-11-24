@@ -6,7 +6,8 @@
     "material": "solid",
     "radius": 0.35,
     "layout": {
-      "sidebar": "full"
+      "sidebar": "full",
+      "working": "mark"
     },
     "tokens": {
       "light": {

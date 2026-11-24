@@ -33,7 +33,7 @@ export interface PackPalette {
  * Tier 2, first part: where the shell's own pieces sit, said in the choices Settings already offers. A pack names only the
  * ones it cares about. They are applied once, when a person chooses the pack (state/packLayout.ts), and stay theirs to change.
  */
-export interface PackLayout { sidebar?: PackSidebar; density?: PackDensity; switcher?: PackSwitcher; field?: PackField }
+export interface PackLayout { sidebar?: PackSidebar; density?: PackDensity; switcher?: PackSwitcher; field?: PackField; working?: PackWorking; narrow?: PackNarrow }
 export const PACK_SIDEBARS = ["full", "rail", "hidden"] as const;
 export type PackSidebar = (typeof PACK_SIDEBARS)[number];
 /**
@@ -50,6 +50,20 @@ export type PackSwitcher = (typeof PACK_SWITCHERS)[number];
  */
 export const PACK_FIELDS = ["top", "bottom"] as const;
 export type PackField = (typeof PACK_FIELDS)[number];
+/**
+ * Where the shell shows that an app is working, beside the activity pill in the top band (which stays, as it also carries
+ * "needs you" and the way to the activity list). `pill` adds nothing; `dot` and `mark` sit on the app's button in the
+ * switcher; `banner` is a line along the top edge of the app's pane. Drawn by the shell (sidebar.css).
+ */
+export const PACK_WORKINGS = ["pill", "dot", "banner", "mark"] as const;
+export type PackWorking = (typeof PACK_WORKINGS)[number];
+/**
+ * What the sidebar becomes in a window under 800 px. `drawer` is Mini's own rule: it hides and slides over from the side.
+ * `sheet` hides it the same way and brings it up from the bottom edge. `strip` keeps the rail on screen (with a dock or
+ * island switcher that is a bar along the bottom). A person's own "hide the sidebar" still wins over all three.
+ */
+export const PACK_NARROWS = ["drawer", "sheet", "strip"] as const;
+export type PackNarrow = (typeof PACK_NARROWS)[number];
 export const PACK_DENSITIES = ["comfortable", "compact"] as const;
 export type PackDensity = (typeof PACK_DENSITIES)[number];
 export interface ThemePack { id: string; name: string; material: PackMaterial; radius: number; layout: PackLayout; /** The pack’s own stylesheet as written (tier 3), already checked; "" for none. */ style: string; light: PackPalette; dark: PackPalette }
@@ -167,6 +181,8 @@ function readLayout(raw: unknown, errors: string[]): PackLayout {
     if (k === "sidebar") { if ((PACK_SIDEBARS as readonly unknown[]).includes(v)) out.sidebar = v as PackSidebar; else errors.push(`layout.sidebar must be one of ${PACK_SIDEBARS.join(", ")}`); }
     else if (k === "density") { if ((PACK_DENSITIES as readonly unknown[]).includes(v)) out.density = v as PackDensity; else errors.push(`layout.density must be one of ${PACK_DENSITIES.join(", ")}`); }
     else if (k === "switcher") { if ((PACK_SWITCHERS as readonly unknown[]).includes(v)) out.switcher = v as PackSwitcher; else errors.push(`layout.switcher must be one of ${PACK_SWITCHERS.join(", ")}`); }
+    else if (k === "working") { if ((PACK_WORKINGS as readonly unknown[]).includes(v)) out.working = v as PackWorking; else errors.push(`layout.working must be one of ${PACK_WORKINGS.join(", ")}`); }
+    else if (k === "narrow") { if ((PACK_NARROWS as readonly unknown[]).includes(v)) out.narrow = v as PackNarrow; else errors.push(`layout.narrow must be one of ${PACK_NARROWS.join(", ")}`); }
     else if (k === "field") { if ((PACK_FIELDS as readonly unknown[]).includes(v)) out.field = v as PackField; else errors.push(`layout.field must be one of ${PACK_FIELDS.join(", ")}`); }
     else errors.push(`layout.${k} is not a part a pack can place`);
   }
@@ -236,13 +252,18 @@ export function applyThemePack(pack: ThemePack | null, doc: Document | undefined
   const root = doc?.documentElement;
   if (!doc || !root || typeof root.setAttribute !== "function" || typeof doc.getElementById !== "function") return; // a stubbed DOM (node tests, workers): nothing to mark
   let style = doc.getElementById(PACK_STYLE_ID);
-  if (!pack) { style?.remove(); root.removeAttribute("data-theme-pack"); root.removeAttribute("data-pack-switcher"); return; }
+  if (!pack) { style?.remove(); for (const a of ["data-theme-pack", "data-pack-switcher", "data-pack-working", "data-pack-narrow"]) root.removeAttribute(a); return; }
   if (!style) { style = doc.createElement("style"); style.id = PACK_STYLE_ID; doc.head.appendChild(style); }
   style.textContent = themePackCss(pack);
   root.setAttribute("data-theme-pack", pack.id);
   // The placements the shell draws itself (sidebar.css) read this; "side" is how it is drawn with no mark at all.
   if (pack.layout.switcher && pack.layout.switcher !== "side") root.setAttribute("data-pack-switcher", pack.layout.switcher);
   else root.removeAttribute("data-pack-switcher");
+  // Each is left off for the value that is Mini's own drawing ("pill", "drawer"), so the plain shell carries no mark.
+  if (pack.layout.working && pack.layout.working !== "pill") root.setAttribute("data-pack-working", pack.layout.working);
+  else root.removeAttribute("data-pack-working");
+  if (pack.layout.narrow && pack.layout.narrow !== "drawer") root.setAttribute("data-pack-narrow", pack.layout.narrow);
+  else root.removeAttribute("data-pack-narrow");
 }
 
 function builtin(raw: unknown, file: string): ThemePack {
@@ -302,6 +323,11 @@ function readChoice(): string | null {
 }
 /** The chosen pack's id, or null for Mini's own colours. */
 export const themePackPref = signal<string | null>(readChoice());
+/** The chosen pack's rule for a narrow window (`layout.narrow`), or null for Mini's own. */
+export const packNarrowRule = computed<PackNarrow | null>(() => {
+  const id = themePackPref.value;
+  return (id ? allPacks.value.find((p) => p.id === id)?.layout.narrow : undefined) ?? null;
+});
 /** Where the chosen pack places an app's main field (`layout.field`), or null when it leaves each app its own place. */
 export const packFieldPlace = computed<PackField | null>(() => {
   const id = themePackPref.value;
