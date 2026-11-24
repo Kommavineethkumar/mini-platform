@@ -1858,7 +1858,7 @@ mod tests {
         assert_eq!(effects_of(&[ev("package.upload", None, None), ev("template.create", None, None)]).scopes(), vec!["catalog"]);
         assert_eq!(effects_of(&[ev("policy.publish", None, None)]).scopes(), vec!["policy"]);
         // Task 8b: the Portal's member, escalation, decision, share and federation events, and agent requests
-        for action in ["member.update", "member.remove", "invite.accept", "project.members"] {
+        for action in ["member.offboard", "member.remove", "invite.accept", "project.members"] {
             assert!(effects_of(&[ev(action, None, None)]).members, "{action}");
         }
         for action in ["escalation.created", "escalation.acknowledged", "decision.registered", "decision.resolved"] {

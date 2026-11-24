@@ -421,7 +421,8 @@ fn member_and_invite_changes_reach_only_the_readers_of_the_list_they_change() {
     let org = &c.w.org;
     let since = head(&p, org, &c.w.op);
 
-    // bob joins with no workspace (invite.create for admins, invite.accept for the org), then is staffed
+    // bob joins with no workspace (invite.create for admins, invite.accept for the org), then is staffed;
+    // his new title is no event for anyone (ruling 21a): a reload of the people list shows it to those who may see it
     let (bob, bob_id) = p.join(&c.w.op, org, "bob@acme.test", "member", &[]);
     p.ok(p.patch(&format!("/orgs/{org}/members/{}", c.rahul_id), &c.w.op, json!({"role": "developer"})));
     p.ok(p.patch(&format!("/orgs/{org}/members/{bob_id}"), &c.w.op, json!({"title": "Analyst"})));
@@ -436,21 +437,21 @@ fn member_and_invite_changes_reach_only_the_readers_of_the_list_they_change() {
     let admin = seen_after(&p, org, &c.w.op, since);
     assert_eq!(
         kinds_in(&admin, &areas),
-        ["invite.create", "invite.accept", "member.role", "member.update", "invite.create", "invite.revoke", "workspace.members", "project.members", "member.remove"],
+        ["invite.create", "invite.accept", "member.role", "invite.create", "invite.revoke", "workspace.members", "project.members", "member.remove"],
         "an org admin reads every list"
     );
     // olga (member, Support): the org's people and Support's members; no invites, no Engineering project
     assert_eq!(
         kinds_in(&seen_after(&p, org, &c.outsider, since), &areas),
-        ["invite.accept", "member.role", "member.update", "workspace.members", "member.remove"]
+        ["invite.accept", "member.role", "workspace.members", "member.remove"]
     );
     // rahul (Engineering): the org's people and the Engineering project's members; no invites, not Support's members
     assert_eq!(
         kinds_in(&seen_after(&p, org, &c.rahul, since), &areas),
-        ["invite.accept", "member.role", "member.update", "project.members", "member.remove"]
+        ["invite.accept", "member.role", "project.members", "member.remove"]
     );
     // bob, while a member, read what he could; once removed he cannot read the org's events at all
-    assert_eq!(kinds_in(&bob_saw, &areas), ["invite.accept", "member.role", "member.update", "workspace.members", "project.members"]);
+    assert_eq!(kinds_in(&bob_saw, &areas), ["invite.accept", "member.role", "workspace.members", "project.members"]);
     assert_eq!(p.get(&format!("{}?since={since}", events_path(org)), &bob).0, 401, "removal revokes his tokens");
 
     // only the kind and the scope's ids travel: no names, emails, roles or titles
@@ -465,4 +466,143 @@ fn member_and_invite_changes_reach_only_the_readers_of_the_list_they_change() {
     assert_eq!(ws_event["scope"], json!({"kind": "workspace", "workspaceId": c.w.support}));
     let project_event = admin.iter().find(|e| e["type"] == "project.members").unwrap();
     assert_eq!(project_event["scope"], json!({"kind": "project", "projectId": c.w.project, "workspaceId": c.w.eng}));
+}
+
+/// Ruling 21 a, c: every org-wide kind reaches a guest only if a guest's reload of the same list shows the change. A guest
+/// reads the org's people without titles or reporting lines (`people::member_json`), and no audience kind means "who gets
+/// the full people view", so a title or manager change (`member.update`, `member.reports`) is no feed event at all.
+#[test]
+fn a_guest_hears_only_the_org_wide_changes_a_reload_shows_them() {
+    let p = start();
+    let c = crew(&p);
+    let org = &c.w.org;
+    let since = head(&p, org, &c.w.op);
+    // lena is a guest (in Engineering); her open stream starts where the org is now
+    let guest = p.sse(&events_path(org), &c.lena, Some(&since.to_string()));
+    guest.next_event(WAIT).unwrap(); // ready
+    let priya_id = p.ok(p.get("/me", &c.priya))["user"]["id"].as_str().unwrap().to_string();
+
+    // erin joins and dave joins reporting to her (invite.accept twice; the title and reporting lines are member.update)
+    let (_, erin_id) = p.join(&c.w.op, org, "erin@acme.test", "member", &[]);
+    let (_, dave_id) = p.join(&c.w.op, org, "dave@acme.test", "member", &[]);
+    p.ok(p.patch(&format!("/orgs/{org}/members/{}", c.rahul_id), &c.w.op, json!({"title": "Staff engineer", "managerUserId": priya_id})));
+    p.ok(p.patch(&format!("/orgs/{org}/members/{dave_id}"), &c.w.op, json!({"managerUserId": erin_id})));
+    // erin leaves: dave's reporting line moves (member.reports), and she is removed (member.remove)
+    p.ok(p.delete(&format!("/orgs/{org}/members/{erin_id}"), &c.w.op));
+    // a role, a planned offboarding, a domain join, the partner-review pilot and the federation policy
+    p.ok(p.patch(&format!("/orgs/{org}/members/{}", c.rahul_id), &c.w.op, json!({"role": "developer"})));
+    let leaves_at: i64 = 4_102_444_800_000; // in 2100: dave stays, offboarding
+    p.ok(p.post(&format!("/orgs/{org}/members/{dave_id}/offboard"), &c.w.op, json!({"at": leaves_at})));
+    p.ok(p.put(&format!("/orgs/{org}/access"), &c.w.op, json!({"joinMode": "domain_auto_join", "allowedDomains": ["acme.test"]})));
+    let (_, zed) = p.register("zed@acme.test", "Zed", None);
+    let zed_id = zed["user"]["id"].as_str().unwrap().to_string();
+    p.ok(p.put(&format!("/orgs/{org}/partner-shares/pilot"), &c.w.op, json!({"enabled": true})));
+    p.ok(p.put(&format!("/orgs/{org}/federation"), &c.w.op, json!({"enabled": true, "allow": [], "deny": []})));
+    marker(&p, &c, "end");
+
+    // the reports did move, and the audit log has both kinds: the feed leaves them out on purpose
+    let audit = p.ok(p.get(&format!("/orgs/{org}/audit"), &c.w.op)).to_string();
+    assert!(audit.contains("member.reports") && audit.contains("member.update"), "{audit}");
+    let areas = ["member", "invite", "partner_share", "federation"];
+    let expected = ["invite.accept", "invite.accept", "member.remove", "member.role", "member.offboard", "member.auto_join", "partner_share.pilot", "federation.policy"];
+    let live: Vec<String> = types(&guest.collect_until("skill.published", WAIT).unwrap())
+        .into_iter()
+        .filter(|k| areas.iter().any(|a| k.split('.').next() == Some(*a)))
+        .collect();
+    assert_eq!(live, expected, "the guest's open stream");
+    assert_eq!(kinds_in(&seen_after(&p, org, &c.lena, since), &areas), expected, "the guest's poll");
+    // nobody hears of a title or a reporting line, not even an org admin who could read them
+    for reader in [&c.w.op, &c.rahul, &c.outsider, &c.lena] {
+        let kinds = kinds_in(&seen_after(&p, org, reader, since), &["member"]);
+        assert!(!kinds.iter().any(|k| k == "member.update" || k == "member.reports"), "{kinds:?}");
+    }
+
+    // what lena's reload shows for each kind she heard of; and that it never shows titles or reporting lines
+    let people = |q: &str| p.ok(p.get(&format!("/orgs/{org}/members{q}"), &c.lena))["members"].as_array().unwrap().clone();
+    let person = |q: &str, id: &str| people(q).into_iter().find(|m| m["userId"] == id).unwrap_or_else(|| panic!("{id} not in {q}"));
+    for m in people("") {
+        assert!(m.get("title").is_none() && m.get("managerUserId").is_none(), "{m}");
+    }
+    assert_eq!(person("", &c.rahul_id)["role"], "developer", "member.role");
+    assert_eq!(person("?status=removed", &erin_id)["status"], "removed", "member.remove");
+    let dave = person("", &dave_id);
+    assert_eq!((dave["status"].as_str(), dave["offboardAt"].as_i64()), (Some("offboarding"), Some(leaves_at)), "member.offboard");
+    assert_eq!(person("", &zed_id)["role"], "member", "member.auto_join");
+    person("", &dave_id); // invite.accept: dave (and erin, above) are in the list
+    let shares = p.ok(p.get(&format!("/orgs/{org}/partner-shares"), &c.lena));
+    assert_eq!(shares["pilot"]["enabled"], true, "partner_share.pilot");
+    let fed = p.ok(p.get(&format!("/orgs/{org}/federation"), &c.lena));
+    assert_eq!(fed["policy"]["enabled"], true, "federation.policy");
+}
+
+/// Ruling 21 b: the invite list is for org owners and admins only (`ManageMembers`), so a join tells the org that someone
+/// joined (the joiner is the actor) without the invite's id; the admins still get the invite's own events with it.
+#[test]
+fn an_accepted_invite_tells_the_org_who_joined_but_not_which_invite() {
+    let p = start();
+    let c = crew(&p);
+    let org = &c.w.org;
+    let since = head(&p, org, &c.w.op);
+    let (bob, bob_id) = p.join(&c.w.op, org, "bob@acme.test", "member", &[]);
+    let invites = p.ok(p.get(&format!("/orgs/{org}/invites"), &c.w.op)).to_string();
+    let invite_id = seen_after(&p, org, &c.w.op, since)
+        .into_iter()
+        .find(|e| e["type"] == "invite.create")
+        .map(|e| e["target"]["id"].as_str().unwrap().to_string())
+        .unwrap();
+    assert!(invites.contains(&invite_id), "the admins' invite.create names the invite they can list");
+
+    for reader in [&c.w.op, &c.rahul, &c.outsider, &c.lena, &bob] {
+        let seen = seen_after(&p, org, reader, since);
+        let accept = seen.iter().find(|e| e["type"] == "invite.accept").expect("every member hears of the join");
+        assert_eq!((accept["actorId"].as_str(), &accept["target"]), (Some(bob_id.as_str()), &json!({"kind": "invite", "id": ""})));
+        let accept_text = accept.to_string();
+        assert!(!accept_text.contains(&invite_id), "{accept_text}");
+    }
+    for reader in [&c.rahul, &c.outsider, &c.lena, &bob] {
+        let text = serde_json::to_string(&seen_after(&p, org, reader, since)).unwrap();
+        assert!(!text.contains(&invite_id), "a reader who cannot list invites got the invite id: {text}");
+    }
+}
+
+/// Step 5 of the review: an open stream of someone removed from the org delivers nothing more, not even the
+/// events of a workspace they were in (the workspace case is `access_removed_mid_stream_stops_delivery_immediately`).
+#[test]
+fn a_member_removed_from_the_org_gets_nothing_more_on_an_open_stream() {
+    let p = start();
+    let c = crew(&p);
+    let org = &c.w.org;
+    let (bob, bob_id) = p.join(&c.w.op, org, "bob@acme.test", "member", &[&c.w.eng]);
+    let s = p.sse(&events_path(org), &bob, None);
+    s.next_event(WAIT).unwrap(); // ready
+    p.ok(p.post(&format!("/workspaces/{}/tasks", c.w.eng), &c.priya, json!({"title": "before"})));
+    assert_eq!(s.next_event(WAIT).unwrap().event, "task.created");
+    p.ok(p.delete(&format!("/orgs/{org}/members/{bob_id}"), &c.w.op));
+    p.ok(p.post(&format!("/workspaces/{}/tasks", c.w.eng), &c.priya, json!({"title": "after removal"})));
+    marker(&p, &c, "after");
+    let rest: Vec<SseFrame> = s.collect_for(Duration::from_secs(2)).into_iter().filter(|f| f.comment.is_none()).collect();
+    assert_eq!(types(&rest), Vec::<String>::new(), "nothing after the removal");
+    assert!(s.ended(WAIT), "the server ended the removed member's stream");
+}
+
+/// Ruling 21 d: a project's member change names its workspace in its scope whichever path made it (staffing the project,
+/// or a previewed access change).
+#[test]
+fn every_project_member_change_names_its_workspace() {
+    let p = start();
+    let c = crew(&p);
+    let org = &c.w.org;
+    let (_, bob_id) = p.join(&c.w.op, org, "bob@acme.test", "member", &[&c.w.eng]);
+    let (_, carl_id) = p.join(&c.w.op, org, "carl@acme.test", "member", &[&c.w.eng]);
+    let since = head(&p, org, &c.w.op);
+    p.ok(p.post(&format!("/projects/{}/members", c.w.project), &c.w.op, json!({"userId": carl_id, "role": "member"})));
+    let change = json!({"kind": "setProjectRole", "userId": bob_id, "role": "member"});
+    let pv = p.ok(p.post(&format!("/projects/{}/access/preview", c.w.project), &c.w.op, change.clone()));
+    p.ok(p.post(&format!("/projects/{}/access/apply", c.w.project), &c.w.op, json!({"change": change, "fingerprint": pv["fingerprint"]})));
+    let changes: Vec<Value> = seen_after(&p, org, &c.w.op, since).into_iter().filter(|e| e["type"] == "project.members").collect();
+    // one from staffing carl; the access change records itself and the staffing it made
+    assert_eq!(changes.len(), 3, "{changes:?}");
+    for e in &changes {
+        assert_eq!(e["scope"], json!({"kind": "project", "projectId": c.w.project, "workspaceId": c.w.eng}), "{e}");
+    }
 }

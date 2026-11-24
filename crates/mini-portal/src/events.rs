@@ -504,8 +504,9 @@ fn translate(a: &AuditRow) -> Vec<Draft> {
         "member.role" => "member.role",
         "member.remove" => "member.remove",
         "member.offboard" => "member.offboard",
-        "member.update" => "member.update",
-        "member.reports" => "member.reports",
+        // No event for a title or reporting-line change (`member.update`, `member.reports`, ruling 21a): a guest reads the
+        // people list without them (`people::member_json`), and no audience means "who gets the full view", so the kind
+        // and its person would tell a guest what a reload does not. Titles and reporting lines refresh on navigation.
         "member.auto_join" => "member.auto_join",
         "invite.create" => "invite.create",
         "invite.revoke" => "invite.revoke",
@@ -636,11 +637,18 @@ fn translate(a: &AuditRow) -> Vec<Draft> {
         // Membership, invites, blocked decisions and partner shares (ruling 20): each goes to whoever may read the changed
         // list by reloading it, through the same permission its read endpoint checks, and says only what kind of change
         // it was and where (`data` is empty: no names, emails, roles, titles or decision text). A reader refetches.
-        "member.role" | "member.remove" | "member.offboard" | "member.update" | "member.reports" | "member.auto_join"
-        | "invite.accept" => {
-            // the org's people list (`GET /orgs/{org}/members`: `ReadOrg`). A removed member is no longer in it, so the
-            // removal itself does not reach them; their open stream ends at its next re-check.
+        "member.role" | "member.remove" | "member.offboard" | "member.auto_join" => {
+            // the org's people list (`GET /orgs/{org}/members`: `ReadOrg`), which shows a guest too each person's role,
+            // status and leaving date. A removed member is no longer in it, so the removal itself does not reach them;
+            // their open stream ends at its next re-check.
             one(org, kind, Audience::Org, None, None, json!({}))
+        }
+        "invite.accept" => {
+            // the joiner (the actor) is new in the org's people list; the invite itself is in the invite list, which only
+            // `ManageMembers` reads, so its id is left out of an event every member gets (ruling 21b)
+            let mut d = one(org, kind, Audience::Org, None, None, json!({}));
+            d.target_id = String::new();
+            d
         }
         "invite.create" | "invite.revoke" => {
             // the invite list (`GET /orgs/{org}/invites`: `ManageMembers`, which grants exactly the roles `OrgAdmin` names)
@@ -1236,9 +1244,17 @@ mod tests {
             translate(&r).into_iter().map(|d| (d.kind, d.audience, d.workspace_id, d.project_id, d.data)).collect::<Vec<_>>()
         };
         let nothing = json!({});
-        for action in ["member.role", "member.remove", "member.offboard", "member.update", "member.reports", "member.auto_join", "invite.accept"] {
+        for action in ["member.role", "member.remove", "member.offboard", "member.auto_join", "invite.accept"] {
             assert_eq!(routed(action, "usr_2", secret.clone()), [(action, Audience::Org, None, None, nothing.clone())], "{action}");
         }
+        // a title or reporting line is no event (ruling 21a); a join keeps the invite's id to itself (ruling 21b)
+        for action in ["member.update", "member.reports"] {
+            assert_eq!(routed(action, "usr_2", secret.clone()), [], "{action}");
+        }
+        let mut accept = row(Some("o"), "invite.accept", secret.clone());
+        (accept.target_kind, accept.target_id) = ("invite".into(), "inv_1".into());
+        let accept = translate(&accept);
+        assert_eq!(accept.iter().map(|d| (d.target_kind.as_str(), d.target_id.as_str())).collect::<Vec<_>>(), [("invite", "")]);
         for action in ["invite.create", "invite.revoke"] {
             assert_eq!(routed(action, "inv_1", secret.clone()), [(action, Audience::OrgAdmin, None, None, nothing.clone())], "{action}");
         }

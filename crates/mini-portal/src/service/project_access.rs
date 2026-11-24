@@ -606,7 +606,9 @@ pub fn apply(tx: &mut dyn Tx, caller: &User, project_id: &str, input: ApplyIn) -
         return Err(MiniError::internal("The change did not come out as previewed, so nothing was changed.").with_detail(verification));
     }
     let p = &plan.preview;
+    // `workspaceId` as `Staffing::audit` (orgs.rs) records it: both become `project.members` with the same scope (events.rs)
     audit(tx, Some(plan.scope.org_id()), Some(caller), "project.access_change", "project", &plan.scope.project.id, json!({
+        "workspaceId": plan.scope.project.workspace_id,
         "change": input.change, "userId": plan.person.id, "fingerprint": plan.fingerprint, "summary": p["summary"],
         "lost": p["lost"], "kept": p["kept"], "gained": p["gained"], "agents": p["agents"], "workspace": p["workspace"],
         "leadsCleared": p["leadsCleared"], "verified": true,
