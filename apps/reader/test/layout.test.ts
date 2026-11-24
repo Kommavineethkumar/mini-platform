@@ -407,15 +407,15 @@ describe("the reported page through a relayout that regroups rows", () => {
 
   it("spotFor takes the second anchor only when the new layout puts the reported page with other pages", () => {
     const at: Spot = { a: { page: 147, fy: 1 }, d: 0 }, alt: AltSpot = { a: { page: 150, fy: 0 }, d: -12, row: [149, 150] };
-    expect(spotFor(long("two"), at, alt, 150)).toBe(at);
-    expect(spotFor(layoutPages({ ...base, pages: 300, sizes: new Map(), spread: "two", pane: { w: 1300, h: 700 }, zoom: 2 }), at, alt, 150)).toBe(at);
-    expect(spotFor(long("cover"), at, alt, 150)).toBe(alt);
-    expect(spotFor(long("none"), at, alt, 150)).toBe(alt);
-    expect(spotFor(long("none"), at, undefined, 150)).toBe(at);
+    expect(spotFor(long("two"), at, alt, 150)).toEqual({ kind: "at", s: at });
+    expect(spotFor(layoutPages({ ...base, pages: 300, sizes: new Map(), spread: "two", pane: { w: 1300, h: 700 }, zoom: 2 }), at, alt, 150)).toEqual({ kind: "at", s: at });
+    expect(spotFor(long("cover"), at, alt, 150)).toEqual({ kind: "alt", s: alt });
+    expect(spotFor(long("none"), at, alt, 150)).toEqual({ kind: "alt", s: alt });
+    expect(spotFor(long("none"), at, undefined, 150)).toEqual({ kind: "at", s: at });
     // One page mode lays out one row: without the reported page it has nothing to put it with.
     const one = (current: number) => layoutPages({ ...base, pages: 300, sizes: new Map(), spread: "cover", scroll: "page", pane: { w: 1300, h: 700 }, current });
-    expect(spotFor(one(140), at, alt, 150)).toBe(at);
-    expect(spotFor(one(150), at, alt, 150)).toBe(alt);
+    expect(spotFor(one(140), at, alt, 150)).toEqual({ kind: "at", s: at });
+    expect(spotFor(one(150), at, alt, 150)).toEqual({ kind: "alt", s: alt });
   });
 
   it("a second anchor noted for another page than the one reported now is ignored", () => {
@@ -473,12 +473,8 @@ describe("the gap before a row through a zoom or rotation", () => {
     sizes: new Map([[1, { w: 612, h: 792 }], [2, { w: 792, h: 612 }], [3, { w: 792, h: 612 }], [4, { w: 612, h: 792 }]]) };
   const box = (l: Layout, n: number) => l.boxes.find((b) => b.page === n)!;
   const rowOf = (l: Layout, n: number) => l.boxes.filter((b) => b.row === box(l, n).row);
-  /** Where page `n`'s row starts: its tallest box's top along y; along x, the end of the row before it plus `GAP`. */
-  const startOf = (l: Layout, n: number, axis: "x" | "y") => {
-    if (axis === "y") return Math.min(...rowOf(l, n).map((b) => b.y));
-    const prev = l.boxes.filter((b) => b.row === box(l, n).row - 1);
-    return prev.length === 0 ? 12 : Math.max(...prev.map((b) => b.x + b.w)) + 12;
-  };
+  /** Where page `n`'s row starts along y: the top of its tallest box. */
+  const startOf = (l: Layout, n: number, _axis: "y") => Math.min(...rowOf(l, n).map((b) => b.y));
   /** The edge restored on `l2` from a reading noted at `edge` on `l1`, as the scroller does with no regroup. */
   const restored = (l1: Layout, edge: number, l2: Layout, axis: "x" | "y") => restoredEdge(l2, spotAt(l1, edge, axis), undefined, 0, axis).edge;
 
@@ -495,18 +491,45 @@ describe("the gap before a row through a zoom or rotation", () => {
     }
   });
 
-  it("along x, restores the edge the same pixels before the row of a cover page that sits in its row's right slot", () => {
+  it("keeps a page's top where it was when the edge is inside its row, above that shorter first page", () => {
+    const l1 = layoutPages(mixed), edge = box(l1, 3).y - 12;
+    expect(edge).toBeGreaterThan(startOf(l1, 3, "y")); // inside the row: page 4, the taller, starts above the edge
+    expect(anchorAt(l1, edge)).toEqual({ page: 3, fy: 0 });
+    for (const change of [{ zoom: 2 }, { rotation: 90 as const }]) {
+      const l2 = layoutPages({ ...mixed, ...change });
+      expect(Math.abs(box(l2, 3).y - restored(l1, edge, l2, "y") - 12)).toBeLessThan(1);
+    }
+  });
+
+  it("along x, keeps a cover page the same pixels in after a zoom, whatever the empty slot before it", () => {
     const flat: LayoutInput = { ...base, pages: 300, sizes: new Map(), spread: "cover", scroll: "horizontal", pane: { w: 1300, h: 700 } };
-    const l1 = layoutPages(flat);
-    expect(box(l1, 1).x - startOf(l1, 1, "x")).toBeGreaterThan(100); // layout.ts: a lone cover page is placed one slot in
-    const second = startOf(l1, 2, "x");
-    for (const [n, edge] of [[1, 0], [1, 6], [2, second - 6], [2, second]] as const) {
-      expect(anchorAt(l1, edge, "x")).toEqual({ page: n, fy: 0 });
-      const start = startOf(l1, n, "x");
-      for (const change of [{ zoom: 2 }, { rotation: 90 as const }]) {
-        const l2 = layoutPages({ ...flat, ...change });
-        expect(Math.abs(restored(l1, edge, l2, "x") - startOf(l2, n, "x") - (edge - start))).toBeLessThan(1);
+    const l1 = layoutPages(flat), left = box(l1, 1).x;
+    expect(left).toBeGreaterThan(600); // the lone cover page sits in its row's right slot
+    for (const edge of [left - 12, 0, 6]) {
+      expect(anchorAt(l1, edge, "x")).toEqual({ page: 1, fy: 0 });
+      for (const zoom of [2, 0.5]) {
+        const l2 = layoutPages({ ...flat, zoom });
+        expect(Math.abs(box(l2, 1).x - restored(l1, edge, l2, "x") - (left - edge))).toBeLessThan(1);
       }
     }
+  });
+
+  it("along x, keeps page 150 12 px in through each change of spread, noted again after every restore", () => {
+    const flat = (spread: LayoutInput["spread"]) => layoutPages({ ...base, pages: 300, sizes: new Map(), spread, scroll: "horizontal", pane: { w: 1300, h: 700 } });
+    let l = flat("none"), edge = box(l, 150).x - 12;
+    for (const spread of ["two", "cover", "none"] as const) {
+      const next = flat(spread);
+      edge = restored(l, edge, next, "x");
+      l = next;
+      expect(Math.abs(box(l, 150).x - edge - 12)).toBeLessThan(1);
+    }
+  });
+
+  it("restores from the anchor page when the row it was noted in is regrouped", () => {
+    const l1 = layoutPages(mixed), edge = startOf(l1, 3, "y") - 6, below = box(l1, 3).y - edge;
+    expect(below).toBeCloseTo(167.63, 1); // 6 px of gap plus page 3's 161.63 px inside its row
+    const l2 = layoutPages({ ...mixed, spread: "none" });
+    expect(rowOf(l2, 3).map((b) => b.page)).toEqual([3]);
+    expect(Math.abs(box(l2, 3).y - restored(l1, edge, l2, "y") - below)).toBeLessThan(1);
   });
 });
