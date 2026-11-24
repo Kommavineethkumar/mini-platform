@@ -77,6 +77,17 @@ Any of them can be reversed.
   At `4e93b4e9` the portal crate's tests, the Portal app's tests and type check, and the browser check were run again
   and pass. The gate's two failures (`apps/sysmon` manifest test, `apps/vault` widgets test) also fail on the base;
   both tests were fixed on `main` in `a097163e`.
-- **Never checked by hand or by a test:** the token field clearing after Save, fast navigation on a slow link, and the
-  "not available" state of the Repository panel.
+- **Three Portal behaviours were unchecked at the merge and are now in the browser check**
+  (`tools/e2e/knowledge-ui.e2e.mjs`, 15 checks, all passing on `main`). No fault was found in the page.
+  - *The token field after Save.* A refused save keeps the typed token; a good save sends it once and empties the
+    field, and the token is nowhere in the page afterwards. The save is answered by the check's own proxy, because the
+    portal takes a token only with an `https://` address and the check has no such host: the portal storing a token
+    is covered by the crate's tests, not here. With the clearing line removed, this check fails.
+  - *Fast navigation on a slow link.* While a folder is on its way the page shows loading rows and the list that was
+    left cannot be clicked, so two folder reads cannot race from the list. An entry held back six seconds, left with
+    Back, does not replace the entry opened after it. Search with a slow answer is not in the check; it drops late
+    answers the same way as entries (the view is rebuilt for each term).
+  - *The "not available" state.* With the status saying git is missing, the panel shows the server's reason, the
+    fields, the sign-in choice, Save and Sync now are off, the folders already indexed stay readable, and Refresh
+    brings the form back. The status is rewritten by the proxy; no portal was run without git.
 - **`packages/catalog.json` was not repacked on this branch.** It was repacked on `main` in `99890eb8`.

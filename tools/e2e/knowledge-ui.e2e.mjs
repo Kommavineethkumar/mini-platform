@@ -4,7 +4,10 @@
 // Asserts: an owner connects the repository from the page and sees it index; folders, an entry and a search read back;
 // the status poll runs only while a sync is running and stops when a status read fails; coming back to the app reads
 // once; a member browses without a Repository panel, never asks for the status, and never sees a folder closed to them;
-// Disconnect returns the page to "not connected".
+// a folder on its way shows as loading with the old list gone, and a slow answer for an entry that was left never
+// replaces the entry opened after it; a typed token is sent once and
+// gone from the field after a save, and still there after a refused one; a portal without git shows its reason with
+// the form switched off; Disconnect returns the page to "not connected".
 //
 //   pnpm --filter ./apps/portal build && node tools/pack-apps.mjs --apps portal --out /tmp/kn-pkgs
 //   node tools/e2e/knowledge-ui.e2e.mjs --binary target/debug/mini --pkg /tmp/kn-pkgs/dev.mini.portal.minipkg
@@ -40,9 +43,12 @@ const must = (c, m) => { if (!c) throw new Error(m); };
 const until = async (fn, what, ms = 20000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(100)) if (await fn()) return; throw new Error(`timed out: ${what}`); };
 
 /// Every call the hosts make to the portal goes through here, so the check can count the reads of one route and make
-/// the status say what it needs: `fake.syncing` reports a sync as running, `fake.fail` answers the status with a 503.
+/// the status say what it needs: `fake.syncing` reports a sync as running, `fake.fail` answers the status with a 503,
+/// `fake.unavailable` (a reason) reports the feature as not available. `fake.slow` ({ re, ms }) holds back the next read whose
+/// address matches and `slowDone` says when it was answered. `fake.put` ({ status, bodies }) answers a save here instead of
+/// passing it on, since the portal takes a token only with an https address and this check has no such host.
 const seen = [];
-const fake = { syncing: false, fail: false };
+const fake = { syncing: false, fail: false, unavailable: null, slow: null, slowDone: 0, put: null };
 const STATUS = /\/knowledge\/repo(\?|$)/;
 const count = (re, method = "GET", since = 0) => seen.filter((s) => s.at >= since && s.method === method && re.test(s.path)).length;
 function startProxy(port, target) {
@@ -50,20 +56,40 @@ function startProxy(port, target) {
     seen.push({ at: Date.now(), method: req.method, path: req.url });
     const status = req.method === "GET" && STATUS.test(req.url);
     if (status && fake.fail) { req.resume(); res.writeHead(503, { "content-type": "application/json" }); res.end('{"error":{"code":"unavailable","message":"The portal is not answering."}}'); return; }
+    if (fake.put && req.method === "PUT" && /\/knowledge\/repo$/.test(req.url)) {
+      const put = fake.put, parts = [];
+      req.on("data", (d) => parts.push(d));
+      req.on("end", () => {
+        put.bodies.push(Buffer.concat(parts).toString("utf8"));
+        res.writeHead(put.status, { "content-type": "application/json" });
+        res.end(put.status < 300 ? "{}" : '{"error":{"code":"invalid","message":"The check refused this save."}}');
+      });
+      return;
+    }
     const headers = { ...req.headers, host: `127.0.0.1:${target}` };
     if (status) delete headers["accept-encoding"];
-    const up = httpRequest({ host: "127.0.0.1", port: target, method: req.method, path: req.url, headers }, (r) => {
-      if (!(status && fake.syncing && r.statusCode === 200)) { res.writeHead(r.statusCode, r.headers); r.pipe(res); return; }
-      const parts = []; r.on("data", (d) => parts.push(d));
-      r.on("end", () => {
-        let body = Buffer.concat(parts);
-        try { body = Buffer.from(JSON.stringify({ ...JSON.parse(body.toString("utf8")), syncing: true })); } catch {}
-        const h = { ...r.headers, "content-length": String(body.length) }; delete h["transfer-encoding"];
-        res.writeHead(200, h); res.end(body);
+    const forward = (after) => {
+      const up = httpRequest({ host: "127.0.0.1", port: target, method: req.method, path: req.url, headers }, (r) => {
+        r.on("end", () => after?.());
+        const over = { ...(fake.syncing ? { syncing: true } : {}), ...(fake.unavailable ? { available: false, reason: fake.unavailable } : {}) };
+        if (!(status && r.statusCode === 200 && Object.keys(over).length)) { res.writeHead(r.statusCode, r.headers); r.pipe(res); return; }
+        const parts = []; r.on("data", (d) => parts.push(d));
+        r.on("end", () => {
+          let body = Buffer.concat(parts);
+          try { body = Buffer.from(JSON.stringify({ ...JSON.parse(body.toString("utf8")), ...over })); } catch {}
+          const h = { ...r.headers, "content-length": String(body.length) }; delete h["transfer-encoding"];
+          res.writeHead(200, h); res.end(body);
+        });
       });
-    });
-    up.on("error", () => { if (!res.headersSent) res.writeHead(502); res.end(); });
-    req.pipe(up);
+      up.on("error", () => { if (!res.headersSent) res.writeHead(502); res.end(); });
+      req.pipe(up);
+    };
+    if (fake.slow && req.method === "GET" && fake.slow.re.test(req.url)) {
+      const ms = fake.slow.ms; fake.slow = null;
+      setTimeout(() => forward(() => { fake.slowDone = Date.now(); }), ms);
+      return;
+    }
+    forward();
   });
   return new Promise((ok) => server.listen(port, "127.0.0.1", () => ok(server)));
 }
@@ -284,6 +310,88 @@ async function main() {
     await flip("visible");
     await sleep(2000);
     must(count(K, "GET", t0) === 0, `${count(K, "GET", t0)} reads on a second "visible" with no hiding between`);
+  });
+
+  await view(owner, "slow", "owner: a folder on its way shows as loading, and a slow entry that was left does not replace the one opened after it", async ({ page, f }) => {
+    const TREE = /\/knowledge\/tree/, ENTRY = /\/knowledge\/entries\//;
+    await row(f, "Folders", "Workspaces").waitFor({ timeout: 15000 });
+    await sleep(1500);
+    try {
+      let t0 = Date.now();
+      fake.slowDone = 0; fake.slow = { re: TREE, ms: 3000 };
+      await row(f, "Folders", "Workspaces").click();
+      await until(() => count(TREE, "GET", t0) >= 1, "the Workspaces folder is asked for", 8000);
+      await f.getByRole("status", { name: "Loading" }).first().waitFor({ timeout: 2000 });
+      must(await row(f, "Folders", "Organisation").count() === 0, "the folders of the page that was left can still be clicked while the next one loads");
+      must(fake.slowDone === 0, "the folder answered before the loading state was looked at");
+      await row(f, "Folders", "Engineering").waitFor({ timeout: 8000 });
+      must(fake.slowDone > 0, "the Workspaces folder showed before its answer came");
+      must(count(TREE, "GET", t0) === 1, `${count(TREE, "GET", t0)} folder reads for one click`);
+
+      await row(f, "Folders", "Engineering").click();
+      await row(f, "Entries", "How we release").waitFor({ timeout: 8000 });
+      t0 = Date.now();
+      fake.slowDone = 0; fake.slow = { re: ENTRY, ms: 6000 };
+      await row(f, "Entries", "How we release").click();
+      await until(() => count(ENTRY, "GET", t0) >= 1, "the first entry is asked for", 5000);
+      await f.getByRole("button", { name: /Back/ }).first().click();
+      await row(f, "Folders", "private").click({ timeout: 5000 });
+      await row(f, "Entries", "Salaries").click({ timeout: 5000 });
+      await shows(f, "zebracorn", 5000);
+      must(fake.slowDone === 0, "the slow entry answered before the second one opened, so nothing was raced");
+      await until(() => fake.slowDone > 0, "the slow answer for the first entry arrives", 10000);
+      await sleep(1200);
+      must(await f.getByText("zebracorn").count() > 0, "the late answer took the open entry away");
+      must(await f.getByText("release train every Tuesday").count() === 0, "the late answer for the entry that was left is shown");
+      await shot(page, "slow");
+    } finally { fake.slow = null; }
+  });
+
+  await view(owner, "token", "owner: a typed token stays after a refused save, is sent by a good one, and is then gone from the field", async ({ f }) => {
+    const TOKEN = "kn-check-token-0123456789";
+    await row(f, "Folders", "Organisation").waitFor({ timeout: 15000 });
+    const put = { status: 400, bodies: [] };
+    fake.put = put;
+    try {
+      await f.getByRole("tab", { name: "Token", exact: true }).click();
+      const field = f.locator('input[type="password"]');
+      await field.fill(TOKEN);
+      const save = f.getByRole("button", { name: "Save", exact: true });
+      await save.click();
+      await until(() => put.bodies.length === 1, "the first save is sent", 8000);
+      await shows(f, "The check refused this save.");
+      must(await field.inputValue() === TOKEN, "a refused save emptied the token field");
+      put.status = 200;
+      await save.click({ timeout: 8000 });
+      await until(() => put.bodies.length === 2, "the second save is sent", 8000);
+      must(JSON.parse(put.bodies[1]).token === TOKEN, `the save did not carry the typed token: ${put.bodies[1].replace(TOKEN, "<token>").slice(0, 200)}`);
+      await until(async () => (await field.inputValue()) === "", "the token field is emptied after the save", 8000);
+      await sleep(2500);
+      must(await field.inputValue() === "", "the token came back into the field");
+      must(!(await f.locator("body").innerHTML()).includes(TOKEN), "the token is still somewhere in the page");
+      must(put.bodies.length === 2, `${put.bodies.length} saves for two clicks`);
+    } finally { fake.put = null; }
+  });
+
+  await view(owner, "unavailable", "owner: a portal without git shows its reason and switches the form off, and Refresh brings it back", async ({ page, f }) => {
+    const REASON = "The check says git is not installed on the portal.";
+    const address = f.getByPlaceholder("https://example.com/team/knowledge.git");
+    await row(f, "Folders", "Organisation").waitFor({ timeout: 15000 });
+    must(await address.isEnabled(), "the form is off before anything was wrong");
+    fake.unavailable = REASON;
+    try {
+      await f.getByRole("button", { name: "Refresh", exact: true }).click();
+      await shows(f, REASON);
+      must(await address.isDisabled(), "the address can be edited while the repository is not available");
+      must(await f.getByRole("tab", { name: "None", exact: true }).isDisabled(), "the sign-in choice can be changed while the repository is not available");
+      must(await f.getByRole("button", { name: "Save", exact: true }).isDisabled(), "Save is offered while the repository is not available");
+      must(await f.getByRole("button", { name: "Sync now" }).isDisabled(), "Sync now is offered while the repository is not available");
+      must(await row(f, "Folders", "Organisation").count() === 1, "the folders already indexed are hidden");
+      await shot(page, "unavailable");
+    } finally { fake.unavailable = null; }
+    await f.getByRole("button", { name: "Refresh", exact: true }).click();
+    await until(async () => (await f.getByText(REASON).count()) === 0, "the reason goes away", 8000);
+    must(await address.isEnabled(), "the form stayed off after the repository was available again");
   });
 
   let member = null;
