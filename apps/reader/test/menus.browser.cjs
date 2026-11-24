@@ -5,7 +5,7 @@ const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const { run } = require('./browser-kit.cjs');
 
-run('menus', async ({ page, openDoc, goto, topOf, until, reports, pinPageView, viewMenu }) => {
+run('menus', async ({ page, openDoc, goto, topOf, until, reports, pinPageView, viewMenu, K, LETTER }) => {
   const START = 5;
   const VIEW = ['Rotate left', 'Rotate right', 'Vertical', 'Horizontal', 'One page', 'Off', 'Two pages', 'Two pages, cover alone', 'Hand tool'];
   const ZOOM = ['Fit width', 'Fit page', 'Actual size', '50%', '75%', '100%', '125%', '150%', '200%', '300%', '400%'];
@@ -385,6 +385,15 @@ run('menus', async ({ page, openDoc, goto, topOf, until, reports, pinPageView, v
     }
   }
 
+  /** The page view refitted to the window as it is now: page n's box is the fit-width size the pane implies (the
+   *  layout's own sum, `__v.expect`), and the bar's Zoom label is that box's scale as a percent. A resize changes the
+   *  pane at once but the box and the label only a moment later, so neither half holds on a stale value. */
+  const refitted = (what, n = 1) => until(what, ([k, size, p]) => {
+    const w = window.__v.width(p), fit = window.__v.expect('width', 1, k, size) * size.w;
+    const label = document.querySelector('[aria-label^="Zoom "]')?.getAttribute('aria-label');
+    return Math.abs(w - fit) < 0.05 && label === `Zoom ${Math.round((w / size.w / k.CSS_PER_PT) * 100)}%`;
+  }, [K, LETTER, n]);
+
   // ---- D12. One sheet at a time: opening either sheet by mouse closes the other (Task 17c, ruling 17c-l) -----------------
   // The sheets have no scrim. At 1920 × 1080 the open sheet leaves both the More button and its menu clear (measured; at
   // 1600 px and below the sheet covers More), so a mouse can reach the other sheet's menu item while one sheet is open.
@@ -397,16 +406,14 @@ run('menus', async ({ page, openDoc, goto, topOf, until, reports, pinPageView, v
       await page.click(OPENER.More);
       await page.click(`[role="menu"][aria-label="More"] [role="menuitem"]:text-is("${label}")`);
     };
-    // The fitted zoom follows the window ("Zoom 135%" at 1920 px) and refits a moment after a resize. D8 measures the bar
-    // right after its own resize, and a stale wide label overflows the 340 px bar, so D12 leaves only once the zoom settles.
-    const zoomLabel = () => page.evaluate(() => document.querySelector('[aria-label^="Zoom "]')?.getAttribute('aria-label'));
+    // The fitted zoom follows the window ("Zoom 135%" at 1920 px) and refits a moment after a resize, so D12 waits for
+    // the refit at each end: at 1920 px before it opens the sheets, and back at the restored size before D8 measures.
     const size = page.viewportSize();
     await page.setViewportSize({ width: 1920, height: 1080 });
-    let wideZoom;
     try {
       await goto(1);
       await reports('D12: a jump to page 1', 1);
-      wideZoom = await zoomLabel();
+      await refitted('D12: the zoom to refit to the 1920 px window');
       await page.evaluate(() => document.activeElement?.blur());
       await page.keyboard.press('?');
       await toShortcuts('D12, by ?');
@@ -432,13 +439,7 @@ run('menus', async ({ page, openDoc, goto, topOf, until, reports, pinPageView, v
     } finally {
       await page.setViewportSize(size);
     }
-    // Wait for the zoom to refit: off the wide window's value, then unchanged across 400 ms of frames.
-    await until('D12: the zoom to refit to the restored window', (wide) => {
-      const z = document.querySelector('[aria-label^="Zoom "]')?.getAttribute('aria-label');
-      const w = window;
-      if (z === wide || z !== w.__d12z) { w.__d12z = z; w.__d12t = performance.now(); return false; }
-      return performance.now() - w.__d12t >= 400;
-    }, wideZoom);
+    await refitted('D12: the zoom to refit to the restored window');
   }
 
   // ---- D8. A 360 px window: every bar control lies inside it and nothing scrolls sideways (ruling 17a-j) ----------------
@@ -469,6 +470,7 @@ run('menus', async ({ page, openDoc, goto, topOf, until, reports, pinPageView, v
 
   try {
     await page.setViewportSize({ width: 360, height: 760 });
+    await refitted('D8: the zoom to refit to the 360 px window');
     await until('D8: the More button in the 360 px window', () => !!document.querySelector('button[aria-label="More"]')?.offsetParent);
     assert.equal(await page.evaluate(() => document.querySelector('.reader').dataset.view), 'page', 'D8: the 360 px page-view case runs in the page view');
     await barFits('D8, page view, 360 px');
