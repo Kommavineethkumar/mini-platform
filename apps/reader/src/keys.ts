@@ -7,7 +7,7 @@ import { formatShortcut, type PlatformKind } from "@mini/kit";
 export type CommandId =
   | "next" | "prev" | "first" | "last" | "gotoPage" | "toggleView" | "cycleMode" | "toggleHdr"
   | "sizeUp" | "sizeDown" | "zoomReset" | "rotateRight" | "rotateLeft" | "toggleHand" | "lineHeight" | "toggleSidebar" | "find" | "escape"
-  | "properties" | "saveCopy";
+  | "properties" | "saveCopy" | "shortcuts";
 export type KeyGroup = "Navigate" | "View" | "Find" | "Tools";
 export interface KeyBinding {
   id: CommandId;
@@ -43,6 +43,7 @@ export const BINDINGS: readonly KeyBinding[] = [
   { id: "find", keys: ["Mod+f"], label: "Find in PDF", group: "Find", noDocument: true },
   { id: "properties", keys: ["Mod+i"], label: "Properties", group: "Tools" },
   { id: "saveCopy", keys: [], label: "Save a copy", group: "Tools" },
+  { id: "shortcuts", keys: ["?"], label: "Keyboard shortcuts", group: "Tools", noDocument: true },
   { id: "escape", keys: ["Escape"], label: "Close the open menu, find bar or sidebar", group: "Tools", noDocument: true },
 ];
 

@@ -399,8 +399,10 @@ input[role="switch"]:focus-visible { outline: 2px solid var(--focus-ring); outli
   color: var(--muted);
 }
 
-.keys { margin: 10px 0 0; font-size: 11px; color: var(--faint); line-height: 1.8; }
-.keys kbd { font-family: var(--mono); font-size: 10.5px; padding: 1px 5px; border-radius: 4px; background: var(--fill); box-shadow: inset 0 0 0 1px var(--hair); }
+/* The start screen's one quiet way to the shortcuts sheet: a text button with its key beside it. */
+.shortcuts-open { display: inline-flex; align-items: center; gap: 6px; margin: 10px 0 0; padding: 4px 6px; border: 0; border-radius: 6px; background: none; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; }
+.shortcuts-open:hover { color: var(--ink); background: var(--fill); }
+.shortcuts-open:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
 .extract { position: absolute; z-index: 12; bottom: calc(12px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 8px; padding: 5px 10px; border-radius: 7px; background: var(--raised); color: var(--ink); font-size: 12px; box-shadow: var(--pop-shadow); }
 /* The bottom-centre stack of notices: the copy strip above an alert, so both stay visible and reachable. */

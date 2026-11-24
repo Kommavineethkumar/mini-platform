@@ -57,6 +57,31 @@ run('menus', async ({ page, openDoc, goto, topOf, until, reports, pinPageView, v
     await reports(`${where}: after the keys in the ${menu} menu`, START);
   };
 
+  // ---- D0. the start screen's way to the Keyboard shortcuts sheet (Task 17c, ruling 17c-h) ----------------------------
+  const SHORTCUTS = '[role="dialog"][aria-label="Keyboard shortcuts"]';
+  const shortcutsOpen = () => page.evaluate((s) => !!document.querySelector(s), SHORTCUTS);
+  const toShortcuts = async (what) => until(`${what}: the Keyboard shortcuts sheet to open with focus inside it`, (s) => !!document.querySelector(s)?.contains(document.activeElement), SHORTCUTS);
+  const closeShortcuts = async (what) => {
+    await page.keyboard.press('Escape');
+    await until(`${what}: the Keyboard shortcuts sheet to close on Escape`, (s) => !document.querySelector(s), SHORTCUTS);
+  };
+  {
+    const OPEN = '.empty-state button.shortcuts-open';
+    await until('D0: the start screen', () => !!document.querySelector('.empty-state'));
+    assert.equal(await page.evaluate(() => !!document.querySelector('.empty-state .keys') || document.querySelector('.empty-state').textContent.includes('Shortcuts:')), false,
+      'D0: the hand-written "Shortcuts:" line is gone');
+    assert.equal(await page.evaluate((s) => document.querySelector(s)?.textContent.trim(), OPEN), 'Keyboard shortcuts?', 'D0: the button reads "Keyboard shortcuts" with its key, ?');
+    await page.click(OPEN);
+    await toShortcuts('D0, the button');
+    await closeShortcuts('D0, the button');
+    assert.equal(await page.evaluate((s) => document.activeElement?.matches(s), OPEN), true, 'D0: closing the sheet puts focus back on the button');
+    await page.evaluate(() => document.activeElement?.blur());
+    await page.keyboard.press('?');
+    await toShortcuts('D0, ? with no document');
+    await closeShortcuts('D0, ? with no document');
+    assert.equal(await page.evaluate(() => !!document.querySelector('.empty-state')), true, 'D0: the start screen is still there');
+  }
+
   await openDoc('docs/long.pdf', 1);
   await topOf(1);
   await goto(START);
@@ -250,6 +275,114 @@ run('menus', async ({ page, openDoc, goto, topOf, until, reports, pinPageView, v
     assert.equal(await findBarOpen(), true, 'D10: the Escape that closed the sheet leaves the find bar open');
     await page.keyboard.press('Escape');
     await until('D10: the find bar to close on Escape', () => !document.querySelector('.findbar'));
+  }
+
+  // ---- D11. the Keyboard shortcuts sheet with a document open (Task 17c, rulings 17c-c, 17c-g) ---------------------
+  {
+    const FIND = 'input[aria-label="Find in PDF"]';
+    const PAGE_BOX = 'input[aria-label^="Page, of"]';
+    const blur = () => page.evaluate(() => document.activeElement?.blur());
+    await goto(1);
+    await reports('D11: a jump to page 1', 1);
+
+    // ? opens it, and its keys are written as this browser's platform writes them.
+    await blur();
+    await page.keyboard.press('?');
+    await toShortcuts('D11, ?');
+    const findKeys = await page.evaluate((s) => [...document.querySelectorAll(`${s} .shortcuts dl > div`)]
+      .find((row) => row.querySelector('dt')?.textContent.trim() === 'Find in PDF')?.querySelector('dd')?.textContent.trim(), SHORTCUTS);
+    const apple = await page.evaluate(() => /mac|iphone|ipad|ipod|darwin/i.test(navigator.userAgentData?.platform || navigator.platform));
+    assert.equal(findKeys, apple ? '⌘F' : 'Ctrl+F', `D11: the Find in PDF row's key on this platform (${apple ? 'Apple' : 'not Apple'})`);
+
+    // The sheet is modal: the Reader's own keys do nothing under it.
+    await page.keyboard.press('n');
+    await page.keyboard.press('Control+f');
+    await page.waitForTimeout(300);
+    await reports('D11: N with the sheet open does not turn the page', 1);
+    assert.equal(await page.evaluate(() => !!document.querySelector('.findbar')), false, 'D11: Ctrl+F with the sheet open does not open the find bar');
+    assert.equal(await shortcutsOpen(), true, 'D11: the sheet is still open');
+    await closeShortcuts('D11');
+
+    // One Escape closes the sheet and nothing under it. (D10's find at this width may have left the sidebar open; it is
+    // left as it was found.)
+    const sidebarWasOpen = await sidebarOpen();
+    await blur();
+    if (!sidebarWasOpen) {
+      await page.keyboard.press('s');
+      await until('D11: the sidebar to open on S', () => !!document.querySelector('aside.side[aria-label="Document navigation"]'));
+      await blur();
+    }
+    await page.keyboard.press('?');
+    await toShortcuts('D11, ? over the sidebar');
+    await closeShortcuts('D11, over the sidebar');
+    assert.equal(await sidebarOpen(), true, 'D11: the Escape that closed the sheet leaves the sidebar open');
+    if (!sidebarWasOpen) {
+      await blur();
+      await page.keyboard.press('s');
+      await until('D11: the sidebar to close on S', () => !document.querySelector('aside.side[aria-label="Document navigation"]'));
+    }
+
+    // ? typed in a box is typing, not a shortcut.
+    await page.keyboard.press('Control+f');
+    await until('D11: Ctrl+F to open the find bar with focus in its box', (f) => document.activeElement?.matches(f), FIND);
+    await page.keyboard.press('?');
+    await page.waitForTimeout(300);
+    assert.equal(await page.evaluate((f) => document.querySelector(f).value, FIND), '?', 'D11: ? in the find box is typed into it');
+    assert.equal(await shortcutsOpen(), false, 'D11: ? in the find box opens no sheet');
+    await page.fill(FIND, '');
+    await page.keyboard.press('Escape');
+    await until('D11: the find bar to close on Escape', () => !document.querySelector('.findbar'));
+    await page.focus(PAGE_BOX);
+    await page.keyboard.press('?');
+    await page.waitForTimeout(300);
+    assert.equal(await shortcutsOpen(), false, 'D11: ? in the page box opens no sheet');
+    // The page box keeps digits only, so the ? is typed and then dropped; the box keeps its focus.
+    assert.equal(await page.evaluate((b) => document.activeElement?.matches(b), PAGE_BOX), true, 'D11: the page box keeps its focus');
+    await page.keyboard.press('Escape');
+    await reports('D11: after typing in the page box', 1);
+
+    // More → Keyboard shortcuts: the menu closes, and closing the sheet hands focus back to More.
+    await open('More');
+    const items = await stops('More');
+    assert.equal(items[items.indexOf('Save a copy') + 1], 'Keyboard shortcuts', `D11: "Keyboard shortcuts" sits right after "Save a copy" ${JSON.stringify(items)}`);
+    await page.click('[role="menu"][aria-label="More"] [role="menuitem"]:text-is("Keyboard shortcuts")');
+    await toShortcuts('D11, More → Keyboard shortcuts');
+    assert.equal(await isOpen('More'), false, 'D11: opening the sheet closes the More menu');
+    await closeShortcuts('D11, from More');
+    assert.equal(await focused(), 'More', 'D11: closing the sheet puts focus back on the More button');
+
+    // At 360 × 480 the sheet lies inside the window, nothing scrolls sideways, and its last row scrolls into view inside it.
+    try {
+      await page.setViewportSize({ width: 360, height: 480 });
+      await blur();
+      await page.keyboard.press('?');
+      await toShortcuts('D11, 360 × 480');
+      const fit = await page.evaluate(async (s) => {
+        const sheet = document.querySelector(s);
+        // A narrow window slides the sheet up from the bottom (the kit's mini-sheet-up); measure where it comes to rest.
+        await Promise.all(sheet.getAnimations({ subtree: true }).map((a) => a.finished));
+        const rows = sheet.querySelectorAll('.shortcuts dl > div');
+        const last = rows[rows.length - 1];
+        last.scrollIntoView({ block: 'nearest' });
+        const box = sheet.getBoundingClientRect();
+        const lastBox = last.getBoundingClientRect();
+        const pane = (last.closest('.db') ?? sheet).getBoundingClientRect();
+        const reader = document.querySelector('.reader');
+        return {
+          sheet: { left: box.left, top: box.top, right: box.right, bottom: box.bottom }, innerWidth, innerHeight,
+          readerWide: reader.scrollWidth - reader.clientWidth, readerLeft: reader.scrollLeft,
+          last: { label: last.querySelector('dt').textContent.trim(), top: lastBox.top, bottom: lastBox.bottom }, pane: { top: pane.top, bottom: pane.bottom },
+        };
+      }, SHORTCUTS);
+      assert.ok(fit.sheet.left >= 0 && fit.sheet.top >= 0 && fit.sheet.right <= fit.innerWidth + 0.5 && fit.sheet.bottom <= fit.innerHeight + 0.5,
+        `D11: at 360 × 480 the sheet lies inside the window ${JSON.stringify(fit)}`);
+      assert.ok(fit.readerWide <= 0 && fit.readerLeft === 0, `D11: at 360 × 480 .reader does not scroll sideways ${JSON.stringify(fit)}`);
+      assert.ok(fit.last.top >= fit.pane.top - 0.5 && fit.last.bottom <= fit.pane.bottom + 0.5,
+        `D11: at 360 × 480 the last row ("${fit.last.label}") scrolls into view inside the sheet ${JSON.stringify(fit)}`);
+      await closeShortcuts('D11, 360 × 480');
+    } finally {
+      await page.setViewportSize(size);
+    }
   }
 
   // ---- D8. A 360 px window: every bar control lies inside it and nothing scrolls sideways (ruling 17a-j) ----------------

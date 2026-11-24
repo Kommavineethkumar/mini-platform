@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button, Icon, inShell, Spinner, Toggle } from "@mini/kit";
+import { Button, Icon, inShell, Kbd, Spinner, Toggle } from "@mini/kit";
 import { api, explain } from "./api";
 import { Appearance, Bar, Menu, Sidebar } from "./Chrome";
 import { cleanPrefs, DEFAULT_PREFS, effectiveMode, effectiveView, FONT_STEP, nextLineHeight, ZOOM_MAX, ZOOM_MIN, type DocRecord, type Prefs } from "./core";
@@ -8,9 +8,10 @@ import { makeHandlers } from "./handlers";
 import { isPdfPath, openTarget } from "./policy";
 import { chapterAt, citation, searchModel, type SearchHit } from "./reading/queries";
 import { Reflow, reflowPageAt, useReflowScroll } from "./Reflow";
-import { ariaKeys, matchKey, type CommandId } from "./keys";
+import { ariaKeys, matchKey, shownKeys, type CommandId } from "./keys";
 import { ReaderSession } from "./session";
 import { Properties } from "./Properties";
+import { Shortcuts } from "./Shortcuts";
 import { ReviewPanel, type ActiveReview, type ProjectChoice } from "./ReviewPanel";
 import { explainReview, fetchRevision, locate, pageTexts, ReviewClient, reviewTarget, type Note, type ReviewRef, type ReviewView } from "./review";
 import type { PdfDocument } from "./pdf";
@@ -74,6 +75,7 @@ export function App() {
   const [reviewOpen, setReviewOpen] = useState(false);
   /** The document generation the Properties sheet was opened for: another document, or closing the PDF, closes it. */
   const [propertiesFor, setPropertiesFor] = useState<number | null>(null);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   /** What the sheet has read, tagged with the document (and page) it was read for, so an earlier one's never shows. */
   const [readProps, setReadProps] = useState<{ gen: number; value: DocProperties | null } | null>(null);
   const [readSize, setReadSize] = useState<{ gen: number; page: number; value: { w: number; h: number } | null } | null>(null);
@@ -126,6 +128,11 @@ export function App() {
   }, [propertiesOpen, s.generation, s.page]);
   const openProperties = () => { setPopover(""); layers.current.properties = true; setPropertiesFor(session.state.generation); };
   const closeProperties = useCallback(() => { layers.current.properties = false; setPropertiesFor(null); }, []);
+
+  // ---- the Keyboard shortcuts sheet --------------------------------------------------------------------------
+  // Modal as Properties is, and open with or without a document: opening or closing one leaves it open.
+  const openShortcuts = () => { setPopover(""); layers.current.shortcuts = true; setShortcutsOpen(true); };
+  const closeShortcuts = useCallback(() => { layers.current.shortcuts = false; setShortcutsOpen(false); }, []);
 
   // ---- Save a copy ------------------------------------------------------------------------------------------
   const copy = useSaveCopy({
@@ -454,6 +461,7 @@ export function App() {
     find: () => ui.current.focusFind(),
     properties: openProperties,
     saveCopy: saveACopy,
+    shortcuts: openShortcuts,
     escape: () => {
       const L = layers.current;
       if (L.popover) { L.popover = ""; setPopover(""); } else if (L.findOpen) { L.findOpen = false; setFindOpen(false); setFindText(""); } else if (L.sidebar) { L.sidebar = false; setSidebar(false); }
@@ -463,9 +471,9 @@ export function App() {
   keyCommands.current = commands;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      // The Properties sheet is modal: the reader's keys do nothing under it. Its own focus scope takes Escape (and stops it
-      // before it gets here), so one press closes the sheet and nothing under it.
-      if (layers.current.properties) return;
+      // The Properties and Keyboard shortcuts sheets are modal: the reader's keys do nothing under them. A sheet's own focus
+      // scope takes Escape (and stops it before it gets here), so one press closes the sheet and nothing under it.
+      if (layers.current.properties || layers.current.shortcuts) return;
       const id = matchKey(e, { ready: session.state.status === "ready", typing: isTyping(e.target), view: ui.current.view(), presenting: false });
       if (!id) return;
       if (id !== "escape") e.preventDefault();
@@ -510,8 +518,8 @@ export function App() {
 
   // What is open, innermost first (the order Escape closes it in). Mutated as a key opens or closes a layer, so the next
   // key sees it before the render does: two quick Escapes close two layers, and Escape right after S closes the sidebar.
-  const layers = useRef({ popover: "", findOpen: false, sidebar: false, properties: false });
-  layers.current = { popover, findOpen, sidebar, properties: propertiesOpen };
+  const layers = useRef({ popover: "", findOpen: false, sidebar: false, properties: false, shortcuts: false });
+  layers.current = { popover, findOpen, sidebar, properties: propertiesOpen, shortcuts: shortcutsOpen };
   const chapter = chapterAt(s.outline, s.page);
   const progress = s.extracted < s.pages ? `Reading the text… ${s.extracted} of ${s.pages} pages` : "";
   const narrowClose = () => { if (width < 700) setSidebar(false); };
@@ -527,7 +535,7 @@ export function App() {
   const barHidden = !chrome && ready && !popover && !sidebar && !findOpen;
 
   const stageBody = () => {
-    if (s.status === "idle") return <Empty recent={recent} notice={notice} onPick={() => fileInput.current?.click()} onOpen={openByPath} />;
+    if (s.status === "idle") return <Empty recent={recent} notice={notice} onPick={() => fileInput.current?.click()} onOpen={openByPath} onShortcuts={openShortcuts} />;
     if (s.status === "loading") return <div class="center" role="status"><Spinner size={18} /><p>Opening {s.name}…</p></div>;
     if (s.status === "error") return <div class="center err" role="alert"><Icon name="warn" size={22} /><p>{s.error}</p><Button onClick={() => session.close()}>Back</Button></div>;
     if (s.status === "password") return <PasswordForm name={s.name} retry={s.passwordRetry} onSubmit={(pw) => void session.submitPassword(pw)} onCancel={() => session.close()} />;
@@ -585,6 +593,7 @@ export function App() {
           <button type="button" role="menuitem" disabled={!model} onClick={() => void copyCitation()}><Icon name="copy" size={14} />Copy citation</button>
           <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys("properties")} onClick={openProperties}><Icon name="info" size={14} />Properties</button>
           <button type="button" role="menuitem" disabled={copy.preparing !== null} onClick={saveACopy}><Icon name="download" size={14} />{copy.preparing !== null ? "Preparing copy…" : "Save a copy"}</button>
+          <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys("shortcuts")} onClick={openShortcuts}><Icon name="keyboard" size={14} />Keyboard shortcuts</button>
           <button type="button" role="menuitem" onClick={() => { setPopover(""); setReviewOpen(true); }}><Icon name="send" size={14} />{activeReview ? "Review comments" : "Share for review…"}</button>
           <button type="button" role="menuitem" onClick={() => { setPopover(""); setReview(null); session.close(); }}><Icon name="x" size={14} />Close PDF</button>
         </Menu>
@@ -610,6 +619,7 @@ export function App() {
           loaded={readProps?.gen === s.generation && readSize?.gen === s.generation && readSize.page === s.page}
           onClose={closeProperties} />
       )}
+      {shortcutsOpen && <Shortcuts onClose={closeShortcuts} />}
       <main class="stage" data-mini-region="document" data-mini-region-label="Document" ref={scroller as never} tabIndex={0} aria-label={ready ? `${s.title}, ${view === "reflow" ? "reading view" : "pages"}` : "Reader"} onScroll={onScroll}
         onClick={(e) => { if (ready && !(e.target as HTMLElement).closest("a,button,input")) { if (barHidden) reveal(); else if ((e.target as HTMLElement).closest(".reflow, .pages") && width < 700) reveal(); } }}>
         {ready && view === "page" && !s.textless && <button type="button" class="sr skip" onClick={() => change({ view: "reflow" })}>Switch to the reading view, which works with screen readers</button>}
@@ -640,7 +650,7 @@ export function readerTitle(ready: boolean, title: string, page: number, pages: 
 }
 
 /** The open-a-PDF screen. Hosted in Mini's shell, which already shows the Reader's icon and name, it drops that banner. */
-export function Empty({ recent, notice, onPick, onOpen }: { recent: DocRecord[]; notice: string; onPick: () => void; onOpen: (path: string) => void }) {
+export function Empty({ recent, notice, onPick, onOpen, onShortcuts }: { recent: DocRecord[]; notice: string; onPick: () => void; onOpen: (path: string) => void; onShortcuts?: () => void }) {
   const [path, setPath] = useState("");
   const shell = inShell();
   return (
@@ -663,7 +673,7 @@ export function Empty({ recent, notice, onPick, onOpen }: { recent: DocRecord[];
           <ul class="recent">{recent.map((d) => <li key={d.path}><button type="button" onClick={() => onOpen(d.path)}><span class="doc-badge" aria-hidden="true"><Icon name="doc" size={15} /></span><span class="rbody"><span class="rt">{d.title}</span><span class="rm">{d.path} · page {d.page} of {d.pages}</span><span class="bar" aria-hidden="true"><i style={{ width: `${Math.round(d.progress * 100)}%` }} /></span></span><span class="pct" aria-hidden="true">{Math.round(d.progress * 100)}%</span></button></li>)}</ul>
         </section>
       )}
-      <p class="keys">Shortcuts: <kbd>N</kbd> <kbd>P</kbd> pages · <kbd>R</kbd> reading view · <kbd>T</kbd> mode · <kbd>H</kbd> HDR · <kbd>+</kbd> <kbd>−</kbd> size · <kbd>Ctrl F</kbd> find · <kbd>G</kbd> go to page</p>
+      {onShortcuts && <button type="button" class="shortcuts-open" onClick={onShortcuts}>Keyboard shortcuts{shownKeys("shortcuts").map((k) => <Kbd key={k}>{k}</Kbd>)}</button>}
     </div>
   );
 }

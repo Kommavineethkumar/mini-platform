@@ -72,7 +72,7 @@ describe("key table", () => {
 const EVERY_COMMAND: Record<CommandId, true> = {
   next: true, prev: true, first: true, last: true, gotoPage: true, toggleView: true, cycleMode: true, toggleHdr: true,
   sizeUp: true, sizeDown: true, zoomReset: true, rotateRight: true, rotateLeft: true, toggleHand: true, lineHeight: true,
-  toggleSidebar: true, find: true, escape: true, properties: true, saveCopy: true,
+  toggleSidebar: true, find: true, escape: true, properties: true, saveCopy: true, shortcuts: true,
 };
 
 describe("key table, every key named (17c)", () => {
@@ -98,6 +98,15 @@ describe("key table, every key named (17c)", () => {
     expect(matchKey(k("f", { ctrlKey: true }), { ...ctx, ready: false })).toBe("find");
     expect(matchKey(k("Escape"), { ...ctx, typing: true })).toBe("escape");
     expect(matchKey(k("Escape"), { ...ctx, ready: false })).toBe("escape");
+  });
+  it("? (typed with Shift) opens the shortcuts with or without a document, but not while typing (17c-c)", () => {
+    const question = k("?", { shiftKey: true });
+    expect(matchKey(question, ctx)).toBe("shortcuts");
+    expect(matchKey(question, { ...ctx, view: "reflow" })).toBe("shortcuts");
+    expect(matchKey(question, { ...ctx, ready: false })).toBe("shortcuts");
+    expect(matchKey(question, { ...ctx, typing: true })).toBeNull();
+    expect(matchKey(question, { ...ctx, ready: false, typing: true })).toBeNull();
+    expect(ariaKeys("shortcuts")).toBe("?");
   });
   it("lists every command exactly once, each with a label", () => {
     expect(BINDINGS.map((b) => b.id).sort()).toEqual(Object.keys(EVERY_COMMAND).sort());
