@@ -417,6 +417,18 @@ input[role="switch"]:focus-visible { outline: 2px solid var(--focus-ring); outli
 @media (prefers-reduced-motion: reduce) { .reader * { transition-duration: 1ms !important; animation-duration: 1ms !important; } }
 @media print { .lg, .side, .reveal, .extract { display: none !important; } .stage { overflow: visible; } }
 
+/* ---- print engine (Task 19a): images the engine puts in .print-root; nothing here shows on screen or animates ----------- */
+.print-root { display: none; }
+@page { margin: 0; }
+@media print {
+  body[data-printing] { margin: 0; padding: 0; }
+  body[data-printing] > :not(.print-root) { display: none !important; }
+  body[data-printing] > .print-root { display: block; }
+  .print-root .print-page { box-sizing: border-box; display: flex; align-items: center; justify-content: center; width: 100%; height: 100vh; overflow: hidden; break-inside: avoid; page-break-inside: avoid; }
+  .print-root .print-page + .print-page { break-before: page; page-break-before: always; }
+  .print-root .print-page img { display: block; max-width: 100%; max-height: 100%; object-fit: contain; }
+}
+
 /* ---- review panel (Prompt 32) ---------------------------------------------------------------------------------------- */
 .side.review { left: auto; right: 0; width: min(340px, 92%); border-right: 0; border-left: 1px solid var(--hair); }
 .review-title { margin: 0 4px; font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
