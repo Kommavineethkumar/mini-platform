@@ -426,3 +426,9 @@ input[role="switch"]:focus-visible { outline: 2px solid var(--focus-ring); outli
 .fallback-text { margin: 4px 0 0; white-space: pre-wrap; line-height: 1.5; }
 .leaves ul { margin: 4px 0; padding-left: 18px; }
 .note-quote { margin: 0; padding: 4px 8px; border-left: 2px solid var(--hair2); color: var(--muted); }
+
+/* ---- document properties (Task 17a): a label column and a value column; a long value wraps, nothing scrolls sideways - */
+.props { margin: 0; display: flex; flex-direction: column; gap: 8px; font-size: 12.5px; line-height: 1.4; }
+.props > div { display: grid; grid-template-columns: minmax(0, 9em) minmax(0, 1fr); gap: 12px; }
+.props dt { color: var(--muted); overflow-wrap: anywhere; }
+.props dd { margin: 0; min-width: 0; color: var(--ink); overflow-wrap: anywhere; }

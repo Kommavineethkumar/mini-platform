@@ -150,4 +150,76 @@ run('menus', async ({ page, openDoc, goto, topOf, until, reports, pinPageView, v
   } finally {
     await page.setViewportSize(size);
   }
+
+  // ---- D7. More → Properties: a modal sheet about the open document (Task 17a) --------------------------------------
+  const SHEET = '[role="dialog"][aria-label="Properties"]';
+  /** The sheet's rows as { label: value }, once nothing in it is still being read. */
+  const sheetRows = async (what) => {
+    await until(`${what}: the Properties sheet to finish reading`, (s) => { const dl = document.querySelector(`${s} dl`); return !!dl && dl.getAttribute('aria-busy') !== 'true'; }, SHEET);
+    return page.evaluate((s) => Object.fromEntries([...document.querySelectorAll(`${s} dl > div`)].map((r) => [r.querySelector('dt').textContent, r.querySelector('dd').textContent])), SHEET);
+  };
+  const openProperties = async (what) => {
+    await open('More');
+    await page.click('[role="menu"][aria-label="More"] [role="menuitem"]:text-is("Properties")');
+    await until(`${what}: the Properties sheet to open with focus inside it`, (s) => !!document.querySelector(s)?.contains(document.activeElement), SHEET);
+    assert.equal(await isOpen('More'), false, `${what}: picking Properties closes the More menu`);
+  };
+  const sidebarOpen = () => page.evaluate(() => !!document.querySelector('aside.side[aria-label="Document navigation"]'));
+
+  await openDoc('docs/viewer.pdf', 1);
+  await reports('D7: viewer.pdf opened at page 1', 1);
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press('s');
+  await until('D7: the sidebar to open on S', () => !!document.querySelector('aside.side[aria-label="Document navigation"]'));
+  await page.evaluate(() => document.activeElement?.blur());
+  await openProperties('D7');
+  const rows = await sheetRows('D7');
+  assert.equal(await page.evaluate((s) => document.querySelector(s).textContent.includes('viewer.pdf'), SHEET), true, 'D7: the sheet names the file');
+  assert.equal(rows['File name'], 'viewer.pdf', 'D7: the file name row');
+  assert.equal(rows['Pages'], '5', 'D7: the page count row');
+  assert.match(rows['File size'], /^\d+(\.\d)? (bytes|KB|MB)/, `D7: a file size (${rows['File size']})`);
+  assert.equal(rows['Page size (page 1)'], '216 × 279 mm (Letter, portrait)', 'D7: page 1\'s size');
+
+  // Under the sheet the reader's keys do nothing; Escape closes the sheet alone, and focus goes back to the More button.
+  await page.keyboard.press('n');
+  await page.waitForTimeout(300);
+  await reports('D7: N with the Properties sheet open', 1);
+  assert.equal(await page.evaluate((s) => !!document.querySelector(s), SHEET), true, 'D7: N leaves the sheet open');
+  await page.keyboard.press('Escape');
+  await until('D7: the Properties sheet to close on Escape', (s) => !document.querySelector(s), SHEET);
+  assert.equal(await sidebarOpen(), true, 'D7: the same Escape leaves the sidebar open');
+  assert.equal(await focused(), 'More', 'D7: closing the sheet puts focus on the More button');
+
+  // Another page, reopened: the page size row is that page's (page 3 is 612 × 792 with its own /Rotate 90).
+  await goto(3);
+  await reports('D7: a jump to page 3', 3);
+  await openProperties('D7, page 3');
+  const rows3 = await sheetRows('D7, page 3');
+  assert.equal(rows3['Page size (page 3)'], '279 × 216 mm (Letter, landscape)', `D7: page 3's size, its own /Rotate applied (${JSON.stringify(rows3)})`);
+  await page.keyboard.press('Escape');
+  await until('D7: the Properties sheet to close on Escape (page 3)', (s) => !document.querySelector(s), SHEET);
+  await page.keyboard.press('Escape');
+  await until('D7: the sidebar to close on a second Escape', () => !document.querySelector('aside.side[aria-label="Document navigation"]'));
+
+  // A 360 px window: the sheet fits, and nothing scrolls sideways.
+  try {
+    await page.setViewportSize({ width: 360, height: 760 });
+    await until('D7: the More button in the 360 px window', () => !!document.querySelector('button[aria-label="More"]')?.offsetParent);
+    // The toolbar is wider than 360 px before the sheet opens (Chrome.tsx, not this task's), so a click on More can scroll
+    // .reader sideways; note it, then judge the sheet against .reader's own box, not the scrolled view.
+    const before = await page.evaluate(() => { const r = document.querySelector('.reader'); return { readerScrollWidth: r.scrollWidth, clientWidth: r.clientWidth }; });
+    if (before.readerScrollWidth > before.clientWidth) console.log(`note: at 360 px the reader's content is ${before.readerScrollWidth} px wide before the sheet opens`);
+    await openProperties('D7, 360 px');
+    await sheetRows('D7, 360 px');
+    const fit = await page.evaluate((s) => {
+      const e = document.querySelector(s), reader = document.querySelector('.reader');
+      return { scrollWidth: document.documentElement.scrollWidth, innerWidth, left: e.offsetLeft, right: e.offsetLeft + e.offsetWidth, readerWidth: reader.clientWidth, contentFits: e.scrollWidth <= e.clientWidth };
+    }, SHEET);
+    assert.ok(fit.scrollWidth <= fit.innerWidth, `D7: at 360 px nothing scrolls sideways (${JSON.stringify(fit)})`);
+    assert.ok(fit.left >= 0 && fit.right <= fit.readerWidth && fit.contentFits, `D7: at 360 px the sheet and its rows fit the window (${JSON.stringify(fit)})`);
+    await page.keyboard.press('Escape');
+    await until('D7: the Properties sheet to close on Escape (360 px)', (s) => !document.querySelector(s), SHEET);
+  } finally {
+    await page.setViewportSize(size);
+  }
 });

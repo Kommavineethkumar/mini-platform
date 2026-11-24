@@ -10,6 +10,7 @@ import { chapterAt, citation, searchModel, type SearchHit } from "./reading/quer
 import { Reflow, reflowPageAt, useReflowScroll } from "./Reflow";
 import { matchKey, type CommandId } from "./keys";
 import { ReaderSession } from "./session";
+import { Properties } from "./Properties";
 import { ReviewPanel, type ActiveReview, type ProjectChoice } from "./ReviewPanel";
 import { explainReview, fetchRevision, locate, pageTexts, ReviewClient, reviewTarget, type Note, type ReviewRef, type ReviewView } from "./review";
 import type { PdfDocument } from "./pdf";
@@ -17,6 +18,7 @@ import { makeFollower, type Follow, type FollowDeps } from "./view/follow";
 import type { LinkTarget } from "./view/links";
 import { PageScroller, type PageScrollerHandle, type ScrollerFind } from "./view/PageScroller";
 import { usePageFind } from "./view/usePageFind";
+import type { DocProperties } from "./view/docinfo";
 import { stepPage } from "./view/layout";
 import { RenderQueue } from "./view/renderQueue";
 import { Thumbnails } from "./view/Thumbnails";
@@ -69,6 +71,11 @@ export function App() {
   const [announce, setAnnounce] = useState("");
   const [dragging, setDragging] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
+  /** The document generation the Properties sheet was opened for: another document, or closing the PDF, closes it. */
+  const [propertiesFor, setPropertiesFor] = useState<number | null>(null);
+  /** What the sheet has read, tagged with the document (and page) it was read for, so an earlier one's never shows. */
+  const [readProps, setReadProps] = useState<{ gen: number; value: DocProperties | null } | null>(null);
+  const [readSize, setReadSize] = useState<{ gen: number; page: number; value: { w: number; h: number } | null } | null>(null);
   const [review, setReview] = useState<ActiveReview | null>(null);
   const pendingRef = useRef<ReviewRef | null>(null);
   /** The last text the person selected in the document (typing a comment moves focus and drops the live selection). */
@@ -95,6 +102,29 @@ export function App() {
   /** The reading view may show a preview while a long book is still being read; search and the agent wait for the full model. */
   const reflowModel = model ?? s.preview;
   const ready = s.status === "ready";
+
+  // ---- the Properties sheet ------------------------------------------------------------------------------------
+  const propertiesOpen = ready && propertiesFor === s.generation;
+  // Each answer is kept only while this effect still stands for its document (and page); a late one for an earlier document
+  // also rejects with an AbortError, which is dropped. Any other failure shows the rows as absent, not as an error.
+  useEffect(() => {
+    if (!propertiesOpen) return;
+    const gen = s.generation;
+    let live = true;
+    session.properties().then((value) => { if (live) setReadProps({ gen, value }); },
+      (e: unknown) => { if (live && (e as Error | null)?.name !== "AbortError") setReadProps({ gen, value: null }); });
+    return () => { live = false; };
+  }, [propertiesOpen, s.generation]);
+  useEffect(() => {
+    if (!propertiesOpen) return;
+    const gen = s.generation, page = s.page;
+    let live = true;
+    session.pageSize(page).then((value) => { if (live) setReadSize({ gen, page, value }); },
+      (e: unknown) => { if (live && (e as Error | null)?.name !== "AbortError") setReadSize({ gen, page, value: null }); });
+    return () => { live = false; };
+  }, [propertiesOpen, s.generation, s.page]);
+  const openProperties = () => { setPopover(""); layers.current.properties = true; setPropertiesFor(session.state.generation); };
+  const closeProperties = useCallback(() => { layers.current.properties = false; setPropertiesFor(null); }, []);
 
   // ---- preferences ------------------------------------------------------------------------------------------
   /** Changes compose against the latest value (not the last render), so a held key or a fast double press never drops a step. */
@@ -423,6 +453,9 @@ export function App() {
   keyCommands.current = commands;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // The Properties sheet is modal: the reader's keys do nothing under it. Its own focus scope takes Escape (and stops it
+      // before it gets here), so one press closes the sheet and nothing under it.
+      if (layers.current.properties) return;
       const id = matchKey(e, { ready: session.state.status === "ready", typing: isTyping(e.target), view: ui.current.view(), presenting: false });
       if (!id) return;
       if (id !== "escape") e.preventDefault();
@@ -467,8 +500,8 @@ export function App() {
 
   // What is open, innermost first (the order Escape closes it in). Mutated as a key opens or closes a layer, so the next
   // key sees it before the render does: two quick Escapes close two layers, and Escape right after S closes the sidebar.
-  const layers = useRef({ popover: "", findOpen: false, sidebar: false });
-  layers.current = { popover, findOpen, sidebar };
+  const layers = useRef({ popover: "", findOpen: false, sidebar: false, properties: false });
+  layers.current = { popover, findOpen, sidebar, properties: propertiesOpen };
   const chapter = chapterAt(s.outline, s.page);
   const progress = s.extracted < s.pages ? `Reading the text… ${s.extracted} of ${s.pages} pages` : "";
   const narrowClose = () => { if (width < 700) setSidebar(false); };
@@ -540,6 +573,7 @@ export function App() {
           <button type="button" role="menuitem" disabled={!model} onClick={() => void sendToAgent()}><Icon name="agent" size={14} />Ask the Agent about this {selectionText().trim() ? "selection" : "page"}</button>
           <button type="button" role="menuitem" disabled={!model} onClick={() => void sendToNotes()}><Icon name="note" size={14} />Save {selectionText().trim() ? "selection" : "page"} to Notes</button>
           <button type="button" role="menuitem" disabled={!model} onClick={() => void copyCitation()}><Icon name="copy" size={14} />Copy citation</button>
+          <button type="button" role="menuitem" onClick={openProperties}><Icon name="info" size={14} />Properties</button>
           <button type="button" role="menuitem" onClick={() => { setPopover(""); setReviewOpen(true); }}><Icon name="send" size={14} />{activeReview ? "Review comments" : "Share for review…"}</button>
           <button type="button" role="menuitem" onClick={() => { setPopover(""); setReview(null); session.close(); }}><Icon name="x" size={14} />Close PDF</button>
         </Menu>
@@ -557,6 +591,13 @@ export function App() {
           local={ready && !activeReview ? { name: s.name, bytes: session.wholeBytes(), texts: pageTexts(model, s.pages), title: s.title, textReady } : null}
           projects={projectChoices} selection={() => picked} onOpen={(r) => void openReview(r)} onGoto={gotoNote}
           onChanged={(v) => (activeReview ? reviewChanged(v) : sharedNow(v))} onClose={() => setReviewOpen(false)} />
+      )}
+      {propertiesOpen && (
+        <Properties name={s.name} size={session.size()} pages={s.pages} page={s.page}
+          properties={readProps?.gen === s.generation ? readProps.value : null}
+          pageSize={readSize?.gen === s.generation && readSize.page === s.page ? readSize.value : null}
+          loaded={readProps?.gen === s.generation && readSize?.gen === s.generation && readSize.page === s.page}
+          onClose={closeProperties} />
       )}
       <main class="stage" data-mini-region="document" data-mini-region-label="Document" ref={scroller as never} tabIndex={0} aria-label={ready ? `${s.title}, ${view === "reflow" ? "reading view" : "pages"}` : "Reader"} onScroll={onScroll}
         onClick={(e) => { if (ready && !(e.target as HTMLElement).closest("a,button,input")) { if (barHidden) reveal(); else if ((e.target as HTMLElement).closest(".reflow, .pages") && width < 700) reveal(); } }}>
