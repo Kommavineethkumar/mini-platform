@@ -402,4 +402,63 @@ describe("Thumbnails", () => {
     await act(() => { item(3).click(); });
     expect(onPick).toHaveBeenCalledWith(3);
   });
+
+  /** Presses each of the list's keys on item 3 with `init` added and says whether any was handled. */
+  const pressAllWith = async (init: KeyboardEventInit) => {
+    const { doc } = fakeDoc(Array(5).fill(LETTER));
+    await show({ doc, current: 3 });
+    item(3).focus();
+    const prevented: string[] = [];
+    for (const key of ["ArrowDown", "ArrowUp", "Home", "End", "Enter", " "]) {
+      const e = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init });
+      await act(() => { item(3).dispatchEvent(e); });
+      if (e.defaultPrevented) prevented.push(key);
+    }
+    expect(prevented).toEqual([]);
+    expect(onPick).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(item(3));
+  };
+  it("leaves its keys alone with Ctrl held", () => pressAllWith({ ctrlKey: true }));
+  it("leaves its keys alone with Meta held", () => pressAllWith({ metaKey: true }));
+  it("leaves its keys alone with Alt held", () => pressAllWith({ altKey: true }));
+  it("leaves its keys alone while an input method is composing", () => pressAllWith({ isComposing: true }));
+
+  it("without IntersectionObserver draws nothing but still lists, labels and picks every page", async () => {
+    vi.stubGlobal("IntersectionObserver", undefined);
+    try {
+      const { doc } = fakeDoc(Array(4).fill(LETTER));
+      const request = vi.spyOn(queue, "request");
+      await show({ doc, current: 2 });
+      await flush();
+      expect([...host.querySelectorAll("[role=option]")].map((e) => e.getAttribute("aria-label"))).toEqual(["Page 1", "Page 2", "Page 3", "Page 4"]);
+      expect([...host.querySelectorAll(".thumb-label")].map((e) => e.textContent)).toEqual(["1", "2", "3", "4"]);
+      expect(host.querySelectorAll(".thumb-box")).toHaveLength(4);
+      await act(() => { item(3).click(); });
+      expect(onPick).toHaveBeenLastCalledWith(3);
+      item(2).focus();
+      await act(() => { item(2).dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true })); });
+      expect(document.activeElement).toBe(item(3));
+      await act(() => { item(3).dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+      expect(onPick).toHaveBeenLastCalledWith(3);
+      expect(request).not.toHaveBeenCalled();
+      expect(pics()).toEqual([]);
+    } finally {
+      vi.stubGlobal("IntersectionObserver", FakeIO);
+    }
+  });
+
+  it("puts the tab stop back on the current page for a new document, but not for a rotation", async () => {
+    const a = fakeDoc(Array(6).fill(LETTER)), b = fakeDoc(Array(6).fill(LETTER));
+    const stops = () => [...host.querySelectorAll("[role=option][tabindex='0']")].map((e) => (e as HTMLElement).dataset.page);
+    await show({ doc: a.doc, current: 3, gen: 1 });
+    await flush();
+    await act(() => { item(5).focus(); });
+    expect(stops()).toEqual(["5"]);
+    await show({ doc: a.doc, current: 3, gen: 1, rotation: 90 });
+    await flush();
+    expect(stops()).toEqual(["5"]);
+    await show({ doc: b.doc, current: 3, gen: 2, rotation: 90 });
+    await flush();
+    expect(stops()).toEqual(["3"]);
+  });
 });

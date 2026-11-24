@@ -233,8 +233,9 @@ export function Thumbnails(p: ThumbnailsProps) {
   const shelf = useRef<Shelf | null>(null);
   const currentRef = useRef(current);
   currentRef.current = current;
-  /** The item holding the tab stop: the current page, until the keys move the focus. */
+  /** The item holding the tab stop: the current page, until the keys move the focus, and again for a new document. */
   const [stop, setStop] = useState(current);
+  useEffect(() => { setStop(currentRef.current); }, [doc, gen]);
   const tabStop = stop >= 1 && stop <= pages ? stop : current;
   const [cell, setCell] = useState<Cell | null>(null);
   const ready = !!cell && cell.doc === doc && cell.gen === gen && cell.rotation === rotation;
@@ -272,9 +273,10 @@ export function Thumbnails(p: ThumbnailsProps) {
   }, [ready, doc, gen, rotation, cellH, queue, near]);
 
   // One observer on the list's own scroll container, with a margin of one container height, says which items are near.
+  // Without the observer nothing is drawn: the list keeps its numbered boxes and still picks pages.
   useEffect(() => {
     const list = listRef.current;
-    if (!list) return;
+    if (!list || typeof IntersectionObserver !== "function") return;
     const io = new IntersectionObserver((entries) => {
       for (const e of entries) {
         const n = Number((e.target as HTMLElement).dataset.page);
@@ -316,6 +318,8 @@ export function Thumbnails(p: ThumbnailsProps) {
   };
 
   const onKeyDown = (e: KeyboardEvent) => {
+    // Modified keys and input-method composition belong to someone else (Shift alone is not a modifier here).
+    if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
     const at = Number((e.target as HTMLElement).closest?.("[data-page]")?.getAttribute("data-page")) || tabStop;
     const action = thumbKey(e.key, at, pages);
     if (!action) return;
