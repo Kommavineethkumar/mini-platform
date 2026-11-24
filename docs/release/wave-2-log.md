@@ -420,6 +420,25 @@ Fresh cargo target (`CARGO_INCREMENTAL=0`, full build), then `pnpm build`. Rulin
 | `portal-refresh-cost.e2e.mjs` | 8/8 ok; one change 4, 4, 4; ten changes 13, 13, 16 (unchanged) |
 | `bash tools/gate.sh --fast` | all steps passed |
 
+### Task 8b fix round 1: the guest leak (2026-11-25, on 7c226931)
+
+Fresh cargo target (`CARGO_INCREMENTAL=0`). Ruling 21 applies ruling 20. Code commit 5fdf06f9.
+
+**What changed.**
+- (a) `member.update` and `member.reports` are no longer feed events. A guest's people list leaves out titles and managers (`member_json`, `full` flag), and no existing audience kind means "org readers with the full view". The event's kind plus the person it names would have told a guest what a reload does not. This is recorded as a bounded open item: a title or manager change shows on People after a navigation.
+- (b) `invite.accept` still goes to every org reader (the joiner is new in their people list), but with the target id blank. Only `ManageMembers` reads invites. Sending it only to admins would have left org readers without the join, because a join through an invite writes no separate member-added row.
+- (c) Each org-wide kind was checked against what the least privileged reader of the people list sees. A guest sees role, status and leaving date, so `member.role`, `member.remove`, `member.offboard` and `member.auto_join` stay `Org`. New test `a_guest_hears_only_the_org_wide_changes_a_reload_shows_them` uses a guest reader for every org-wide kind. `an_accepted_invite_tells_the_org_who_joined_but_not_which_invite` covers (b).
+- (d) `project.access_change` now records `workspaceId`, the same as `Staffing::audit`, so both `project.members` sources carry the same scope (`every_project_member_change_names_its_workspace`).
+- The Task 8b test `member_and_invite_changes_reach_only_the_readers_of_the_list_they_change` no longer expects `member.update`. The host's `effects_of` test uses `member.offboard` in its place (host mapping unchanged).
+
+**Runs.**
+
+| Script | Result |
+|---|---|
+| `cargo test -p mini-portal -p mini-host --locked` | all pass |
+| `pnpm lint` | ratchet ok |
+| `bash tools/gate.sh --fast` | all steps passed |
+
 ## Task 9b: The workspace menu closes on its own while apps start (2026-11-25, on aad565ba)
 
 Fresh cargo target (`CARGO_INCREMENTAL=0`, full build), then `pnpm build`. Code commit 776e2fc6.
