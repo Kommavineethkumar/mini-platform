@@ -5,6 +5,7 @@
 import { batch } from "@preact/signals";
 import { UpdateButton } from "./UpdateButton";
 import { SidebarStatus } from "./SidebarStatus";
+import { EnvironmentBadge, EnvironmentList } from "./EnvironmentMenu";
 import { AppSurfaceMenu } from "./AppSurfaceMenu";
 import { wireUpdates } from "../state/updates";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
@@ -58,6 +59,7 @@ function ContextMenu({ x, y, onClose }: { x: number; y: number; onClose: () => v
   const go = (c: Parameters<typeof contextFor>[0]) => () => { onClose(); if (c.workspace !== act?.workspace || c.project !== act?.project) void switchContext(contextFor(c)); };
   return (
     <Popover x={x} y={y} width={284} onClose={onClose} label="Switch workspace">
+      <EnvironmentList onClose={onClose} />
       <div class="sb-mh">Local</div>
       {t?.local.map((w) => <WorkspaceMenuItem key={w.id} seed={w.id} check={act?.workspace === w.id} onClick={go({ workspace: w.id })}>{w.name}</WorkspaceMenuItem>)}
       {t?.accounts.map((a) => (
@@ -332,6 +334,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
           </>
         )}
       </div>
+      {!rail && <EnvironmentBadge />}
 
       {rail ? (
         <div class="sb-top" data-mini-region="shell.sidebar.top" data-mini-region-label="Search and apps">

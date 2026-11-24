@@ -9,6 +9,7 @@ import { api, HostError } from "../api/client";
 import { protection, showsLock } from "../state/lock";
 import { openView } from "../state/store";
 import { statusAt, statusKey, createTicker, readStatus, surfaces, wireSurfaces, loadSurfaces, type Placed } from "../state/surfaces";
+import { EnvironmentBadge } from "./EnvironmentMenu";
 import "./sidebarStatus.css";
 
 /** True while the window shows and Mini is not locked: the only time a status line is looked at. */
@@ -63,6 +64,12 @@ export function SidebarStatus({ rail }: { rail?: boolean }) {
   const mounted = useRef(false);
   useEffect(() => { if (!mounted.current) { mounted.current = true; wireSurfaces(); } }, []);
   const lines = statusAt(surfaces.value, "sidebar-footer");
-  if (!lines.length) return null;
-  return <div class="sb-statuses" role="group" aria-label="Status">{lines.map((p) => <StatusLine key={statusKey(p)} p={p} rail={!!rail} />)}</div>;
+  const badge = rail ? <EnvironmentBadge rail /> : null;
+  if (!lines.length) return badge;
+  return (
+    <>
+      {badge}
+      <div class="sb-statuses" role="group" aria-label="Status">{lines.map((p) => <StatusLine key={statusKey(p)} p={p} rail={!!rail} />)}</div>
+    </>
+  );
 }

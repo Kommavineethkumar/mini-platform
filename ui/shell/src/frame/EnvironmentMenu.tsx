@@ -1,0 +1,163 @@
+// The Environment switcher (inside the "Switch workspace" popover) and the badge a window bound to a remote environment
+// shows. Names, addresses and error messages come from another computer: they are only ever rendered as text nodes.
+import { useEffect, useRef, useState } from "preact/hooks";
+import { Button, Field, IconButton, MenuItem, MenuSep, Popover } from "@mini/kit";
+import { api, type EnvironmentView } from "../api/client";
+import {
+  current, currentLink, environments, environmentsAvailable, linkLabel, refreshEnvironments, setEnvironmentMenuOpen, switchEnvironment,
+} from "../state/environments";
+import { askConfirm } from "../state/store";
+
+const NAME_MAX = 40;
+const THIS_MAC: EnvironmentView = { id: "local", name: "This Mac", kind: "local", link: { state: "connected" } };
+
+const messageOf = (e: unknown, fallback: string): string => {
+  const m = e instanceof Error ? e.message : (e as { message?: unknown } | null)?.message;
+  return typeof m === "string" && m ? m : fallback;
+};
+
+function AddForm({ onDone }: { onDone: () => void }) {
+  const [name, setName] = useState("");
+  const [link, setLink] = useState("");
+  const [nameError, setNameError] = useState("");
+  const [linkError, setLinkError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const form = useRef<HTMLFormElement>(null);
+  // `autofocus` is not honoured for an element added later in every webview: put the cursor in Name ourselves.
+  useEffect(() => { form.current?.querySelector("input")?.focus(); }, []);
+
+  const submit = async () => {
+    if (busy) return;
+    const n = name.trim();
+    const l = link.trim();
+    const ne = !n ? "Enter a name." : n.length > NAME_MAX ? `Use at most ${NAME_MAX} characters.` : "";
+    const le = l ? "" : "Enter the pairing link.";
+    setNameError(ne);
+    setLinkError(le);
+    if (ne || le) return;
+    setBusy(true);
+    try {
+      await api.addEnvironment(l, n);
+      await refreshEnvironments();
+      setBusy(false);
+      onDone();
+    } catch (e) {
+      setLinkError(messageOf(e, "Could not add the environment."));
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form ref={form} class="env-form" aria-label="Add environment" onSubmit={(e) => { e.preventDefault(); void submit(); }}
+      onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); e.preventDefault(); onDone(); } }}>
+      <Field label="Name" value={name} autoFocus disabled={busy} error={nameError} onInput={(v) => setName(v.slice(0, NAME_MAX))} onEnter={() => void submit()} />
+      <Field label="Pairing link" value={link} mono disabled={busy} error={linkError} onInput={setLink} onEnter={() => void submit()} />
+      <div class="env-actions">
+        <Button type="submit" kind="primary" size="sm" disabled={busy}>Add</Button>
+        <Button kind="ghost" size="sm" onClick={onDone}>Cancel</Button>
+      </div>
+    </form>
+  );
+}
+
+function EnvRow({ env, error, busy, onChoose, onRemove }: {
+  env: EnvironmentView; error?: string; busy: boolean; onChoose: () => void; onRemove: (x: number, y: number) => void;
+}) {
+  const isCurrent = env.id === current.value.id;
+  return (
+    <div class="env-item">
+      <div class="env-row">
+        <MenuItem check={isCurrent} disabled={busy} sub={busy ? "switching…" : env.kind === "remote" ? linkLabel(env.link) : undefined} onClick={onChoose}>{env.name}</MenuItem>
+        {env.kind === "remote" && (
+          <IconButton icon="more" label={`Actions for ${env.name}`} haspopup="menu" size={14}
+            onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); onRemove(r.left, r.bottom + 4); }} />
+        )}
+      </div>
+      {error && <div class="env-err" role="alert">{error}</div>}
+    </div>
+  );
+}
+
+export function EnvironmentList({ onClose }: { onClose: () => void }) {
+  const available = environmentsAvailable.value;
+  const [adding, setAdding] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [rowMenu, setRowMenu] = useState<{ id: string; x: number; y: number } | null>(null);
+
+  useEffect(() => {
+    if (!available) return;
+    setEnvironmentMenuOpen(true);
+    void refreshEnvironments();
+    return () => setEnvironmentMenuOpen(false);
+  }, [available]);
+
+  if (!available) return null;
+
+  const list = environments.value;
+  const rows = list.some((e) => e.kind === "local") ? list : [THIS_MAC, ...list];
+  const setError = (id: string, message: string) => setErrors((prev) => ({ ...prev, [id]: message }));
+
+  const choose = async (env: EnvironmentView) => {
+    if (busyId) return;
+    setBusyId(env.id);
+    setErrors({});
+    const r = await switchEnvironment(env.id);
+    setBusyId((b) => (b === env.id ? null : b));
+    if (r.ok) { onClose(); return; }
+    if (r.code === "superseded") return;
+    setError(env.id, r.message || "Could not switch.");
+  };
+
+  const askRemove = (env: EnvironmentView) => {
+    setRowMenu(null);
+    askConfirm({
+      title: "Remove environment",
+      body: `Remove ${env.name}? This Mini will need to be paired again to reconnect.`,
+      confirm: "Remove",
+      danger: true,
+      run: async () => {
+        try { await api.removeEnvironment(env.id); } catch (e) { setError(env.id, messageOf(e, "Could not remove the environment.")); }
+        await refreshEnvironments();
+      },
+    });
+  };
+
+  const menuEnv = rowMenu ? rows.find((e) => e.id === rowMenu.id) : undefined;
+
+  return (
+    <>
+      <fieldset aria-label="Environment" class="env-group">
+        <div class="sb-mh">Environment</div>
+        {adding ? <AddForm onDone={() => setAdding(false)} /> : (
+          <>
+            {rows.map((env) => (
+              <EnvRow key={env.id} env={env} error={errors[env.id]} busy={busyId === env.id} onChoose={() => void choose(env)}
+                onRemove={(x, y) => setRowMenu({ id: env.id, x, y })} />
+            ))}
+            <MenuItem onClick={() => setAdding(true)}>+ Add environment…</MenuItem>
+          </>
+        )}
+      </fieldset>
+      <MenuSep />
+      {menuEnv && rowMenu && (
+        <Popover x={rowMenu.x} y={rowMenu.y} width={180} onClose={() => setRowMenu(null)} label="Environment actions">
+          <MenuItem danger disabled={menuEnv.id === current.value.id} onClick={() => askRemove(menuEnv)}>Remove</MenuItem>
+        </Popover>
+      )}
+    </>
+  );
+}
+
+export function EnvironmentBadge({ rail }: { rail?: boolean }) {
+  const now = current.value;
+  if (now.kind === "local") return null;
+  const link = currentLink.value;
+  return (
+    <div class={`sb-env${rail ? " rail" : ""}`} data-state={link.state} role="status" data-testid="environment-badge">
+      <span class="sb-env-line"><span class="sb-env-name">{now.name}</span><span class="sb-env-state">{linkLabel(link)}</span></span>
+      {link.state === "revoked" && <span class="sb-env-note">Pair this Mini again to reconnect.</span>}
+      {link.state === "mismatch" && <span class="sb-env-note">{link.message}</span>}
+    </div>
+  );
+}
