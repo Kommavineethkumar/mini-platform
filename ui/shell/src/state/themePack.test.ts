@@ -167,6 +167,10 @@ describe("putting a pack on the page", () => {
     if (!docked.ok) throw new Error(docked.errors.join("; "));
     applyThemePack(docked.pack, doc);
     expect(attrs.get("data-pack-switcher")).toBe("dock");
+    const island = parseThemePack(changed((f) => { f.theme.layout = { sidebar: "rail", switcher: "island" }; }));
+    if (!island.ok) throw new Error(island.errors.join("; "));
+    applyThemePack(island.pack, doc);
+    expect(attrs.get("data-pack-switcher")).toBe("island");
     applyThemePack(pack(nightFile()), doc);
     expect(attrs.has("data-pack-switcher")).toBe(false);
     applyThemePack(docked.pack, doc);

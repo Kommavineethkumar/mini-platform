@@ -138,14 +138,14 @@ The stylesheet dialect:
 
 The stylesheet lives inside `theme.json` as text, not as a second file, so a person's own pack stays one file.
 
-Not built: the placeable parts of tier 2 (app switcher as strip, dock, fan or island; lists as card, shelf or drawer;
+Not built: the rest of the placeable parts of tier 2 (app switcher as strip or fan; lists as card, shelf or drawer;
 field position; working signal; narrow-window rule), the `working` state, and `extends`.
 
 ### Added: `layout.switcher`
 
 | Field | What it does | Applied |
 |---|---|---|
-| `layout.switcher` | `side` or `dock`. `dock` lays the sidebar's rail along the bottom edge. | For as long as the pack is on, and only while the sidebar is a rail. The full and hidden sidebars are drawn as ever. Liquid Glass keeps its own sidebar. |
+| `layout.switcher` | `side`, `dock` or `island`. `dock` lays the sidebar's rail along the bottom edge; `island` draws that dock as one floating capsule, as wide as what it holds. | For as long as the pack is on, and only while the sidebar is a rail. The full and hidden sidebars are drawn as ever. Liquid Glass keeps its own sidebar. |
 
-Pearl uses it (`sidebar: rail`, `switcher: dock`). It is the same sidebar with the same controls, so the guard that the
+Pearl uses it (`sidebar: rail`, `switcher: island`). It is the same sidebar with the same controls, so the guard that the
 switcher, palette and settings can never be hidden still holds.

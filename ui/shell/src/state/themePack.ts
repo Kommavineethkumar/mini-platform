@@ -41,7 +41,7 @@ export type PackSidebar = (typeof PACK_SIDEBARS)[number];
  * has no setting of its own, so it holds for as long as the pack is on, and only while the sidebar is a rail: the full
  * sidebar and the hidden one are drawn as ever, and the person's own choice of those still wins.
  */
-export const PACK_SWITCHERS = ["side", "dock"] as const;
+export const PACK_SWITCHERS = ["side", "dock", "island"] as const;
 export type PackSwitcher = (typeof PACK_SWITCHERS)[number];
 export const PACK_DENSITIES = ["comfortable", "compact"] as const;
 export type PackDensity = (typeof PACK_DENSITIES)[number];
@@ -233,7 +233,7 @@ export function applyThemePack(pack: ThemePack | null, doc: Document | undefined
   style.textContent = themePackCss(pack);
   root.setAttribute("data-theme-pack", pack.id);
   // The placements the shell draws itself (sidebar.css) read this; "side" is how it is drawn with no mark at all.
-  if (pack.layout.switcher === "dock") root.setAttribute("data-pack-switcher", "dock");
+  if (pack.layout.switcher && pack.layout.switcher !== "side") root.setAttribute("data-pack-switcher", pack.layout.switcher);
   else root.removeAttribute("data-pack-switcher");
 }
 
