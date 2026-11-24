@@ -95,6 +95,20 @@ describe("keys", () => {
   });
 });
 
+describe("focus and Exit", () => {
+  it("takes focus on mounting, so the keys have somewhere to land", async () => {
+    await mount();
+    expect(document.activeElement).toBe(root());
+  });
+
+  it("leaves when the Exit button is clicked, and turns no page", async () => {
+    await mount();
+    fire(exitBtn(), "click", { button: 0 });
+    expect(onExit).toHaveBeenCalledOnce();
+    expect(onGo).not.toHaveBeenCalled();
+  });
+});
+
 describe("click", () => {
   it("goes forward on a primary click", async () => {
     await mount();
