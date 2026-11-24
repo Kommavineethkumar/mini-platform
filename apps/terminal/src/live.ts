@@ -117,6 +117,8 @@ export const RETRY_FIRST_MS = 250;
 export const RETRY_MAX_MS = 4000;
 /** An attempt that has neither opened nor closed by now is given up on and counted as a failure. */
 export const ATTEMPT_TIMEOUT_MS = 10_000;
+/** A reattached link that has delivered no data this long after opening has nothing to replay. */
+export const REPLAY_GRACE_MS = 250;
 
 export interface ReconnectHooks {
   /** A new link to the same session (not yet open). */
@@ -480,7 +482,6 @@ export class LiveSession {
   reattach(link: PtyLink): void {
     const old = this.conn;
     this.wire(link, true);
-    this.offline = false;
     if (old && old !== link) old.close();
   }
 
@@ -489,17 +490,33 @@ export class LiveSession {
     this.connOffs = [];
     this.conn = conn;
     let replay = replaced;
+    // The first message of a new link ends the "Reconnecting…" state once it has been applied (so the person sees the
+    // replayed screen before the notice goes and before keys are sent again). A live session with no scrollback sends
+    // no data frame at all (ws.rs sends only the flow `hello`, which this class cannot see), so after `REPLAY_GRACE_MS`
+    // with nothing received the link counts as settled; an `exit` inside that window is "ended while disconnected".
+    let fresh = replaced; // nothing but possibly a hello has arrived: an exit now is the first message
+    let grace: ReturnType<typeof setTimeout> | null = null;
+    const settle = (): void => {
+      if (grace !== null) { clearTimeout(grace); grace = null; }
+      if (!replaced) return;
+      this.offline = false;
+      this.showNotice(null);
+    };
+    if (replaced) {
+      grace = setTimeout(() => { grace = null; fresh = false; settle(); }, REPLAY_GRACE_MS);
+      this.connOffs.push(() => { if (grace !== null) { clearTimeout(grace); grace = null; } });
+    }
     // xterm queues writes and parses them in time slices; the callback fires once a chunk is parsed, which is when the
     // host may send more (conn.processed → ack). Nothing else runs per chunk.
     this.connOffs.push(conn.onData((bytes) => {
       // Only once the replay really arrives is the old screen dropped, so a person keeps it while disconnected.
       if (replay) { replay = false; this.term.reset(); this.search.clearDecorations(); }
-      this.term.write(bytes, () => conn.processed(bytes.length));
+      fresh = false;
+      this.term.write(bytes, () => { conn.processed(bytes.length); settle(); });
     }));
     this.connOffs.push(conn.onExit((code) => {
-      this.finish(code, replaced ? "This session ended while disconnected." : null);
+      this.finish(code, fresh ? "This session ended while disconnected." : null);
     }));
-    if (replaced) this.showNotice(null);
     conn.ready.then(() => { this.safeFit(); conn.resize(this.term.cols, this.term.rows); }).catch(() => {});
   }
 

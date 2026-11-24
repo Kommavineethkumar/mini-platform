@@ -35,13 +35,15 @@ function setup(opts: { exists?: () => Promise<boolean> } = {}) {
     },
   });
   const written: string[] = [];
+  const parsed: (() => void)[] = [];
+  let deferWrites = false;
   let typed: ((s: string) => void) | null = null;
   const term = {
     cols: 80, rows: 24,
     onData: (f: (s: string) => void) => { typed = f; return { dispose() {} }; },
     onBinary: () => ({ dispose() {} }),
     onResize: () => ({ dispose() {} }),
-    write: (d: string | Uint8Array, cb?: () => void) => { written.push(typeof d === "string" ? d : new TextDecoder().decode(d)); cb?.(); },
+    write: (d: string | Uint8Array, cb?: () => void) => { written.push(typeof d === "string" ? d : new TextDecoder().decode(d)); if (deferWrites) { if (cb) parsed.push(cb); } else cb?.(); },
     reset: () => { written.push("<reset>"); },
     dispose() {},
   };
@@ -58,7 +60,7 @@ function setup(opts: { exists?: () => Promise<boolean> } = {}) {
   session.bind("7", first, { open, exists });
   const live = () => notices.filter((n) => !n.removed);
   const sock = (i: number): FakeWs => { const w = sockets[i]; if (!w) throw new Error(`no socket ${i}`); return w; };
-  return { session, sockets, sock, written, hooks, notices, live, exists, type: (s: string) => typed?.(s) };
+  return { session, sockets, sock, written, deferWrites: (v: boolean) => { deferWrites = v; }, applyWrites: () => { for (const f of parsed.splice(0)) f(); }, hooks, notices, live, exists, type: (s: string) => typed?.(s) };
 }
 
 beforeEach(() => vi.useFakeTimers());
@@ -182,7 +184,7 @@ describe("reattach", () => {
     t.type("ls\r");
     await vi.advanceTimersByTimeAsync(250);
     t.sock(1).open();
-    await flush();
+    await vi.advanceTimersByTimeAsync(250); // nothing to replay: keys come back after the grace period
     t.type("pwd\r");
     const sent = t.sock(1).sent.filter((x) => typeof x !== "string").map((x) => new TextDecoder().decode(x as Uint8Array));
     expect(sent).toEqual(["pwd\r"]);
@@ -206,5 +208,67 @@ describe("reattach", () => {
     t.sock(1).open(); await flush();
     await vi.advanceTimersByTimeAsync(60_000);
     expect(t.sockets).toHaveLength(2);
+  });
+
+  it("an ordinary exit after a reattach shows the normal exit line", async () => {
+    const t = setup();
+    t.sock(0).drop();
+    await vi.advanceTimersByTimeAsync(250);
+    t.sock(1).open();
+    t.sock(1).recv(bytes("replayed"));
+    await flush();
+    t.sock(1).recv('{"type":"exit","code":3}');
+    t.sock(1).drop();
+    await vi.advanceTimersByTimeAsync(60_000);
+    const out = t.written.join("");
+    expect(out).toContain("process exited with code 3");
+    expect(out).not.toContain("ended while disconnected");
+    expect(t.hooks.onExit).toHaveBeenCalledWith(3, "7");
+    expect(t.sockets).toHaveLength(2);
+  });
+
+  it("a reattached socket whose first message is exit shows the ended notice", async () => {
+    const t = setup();
+    t.sock(0).drop();
+    await vi.advanceTimersByTimeAsync(250);
+    t.sock(1).open();
+    t.sock(1).recv('{"type":"exit","code":0}');
+    await flush();
+    expect(t.written.join("")).toContain("This session ended while disconnected.");
+    expect(t.live()).toEqual([]);
+  });
+
+  it("an exit long after an empty replay is an ordinary exit", async () => {
+    const t = setup();
+    t.sock(0).drop();
+    await vi.advanceTimersByTimeAsync(250);
+    t.sock(1).open();
+    t.sock(1).recv('{"type":"hello","flow":{"high":1,"step":1}}'); // a live session with no scrollback sends only the hello
+    await vi.advanceTimersByTimeAsync(250);
+    expect(t.live()).toEqual([]);
+    t.sock(1).recv('{"type":"exit","code":1}');
+    await flush();
+    const out = t.written.join("");
+    expect(out).toContain("process exited with code 1");
+    expect(out).not.toContain("ended while disconnected");
+  });
+
+  it("the notice stays until the replay has been applied", async () => {
+    const t = setup();
+    t.deferWrites(true);
+    t.sock(0).drop();
+    await vi.advanceTimersByTimeAsync(250);
+    t.sock(1).open();
+    await flush();
+    expect(t.live().map((n) => n.text)).toEqual(["Reconnecting…"]); // opened is not enough
+    t.sock(1).recv(bytes("replayed screen"));
+    expect(t.written).toContain("<reset>");
+    expect(t.live().map((n) => n.text)).toEqual(["Reconnecting…"]); // handed to the terminal, not parsed yet
+    t.type("early");
+    expect(t.sock(1).sent.filter((x) => typeof x !== "string")).toEqual([]);
+    t.applyWrites();
+    expect(t.live()).toEqual([]);
+    t.type("x");
+    expect(t.sock(1).sent.filter((x) => typeof x !== "string")).toHaveLength(1);
   });
 });
