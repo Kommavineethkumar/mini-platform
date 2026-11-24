@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from "preact/hooks";
 
 export const APP_NAME = "Focus";
 const WORKSPACE_CHANGED = "Workspace changed; reopen Focus.";
+/** What the person reads for a failed call: the message alone, never the error's class name (`String(e)` gives "MiniApiError: ..."). */
+const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 type Preset = { title: string; minutes: number };
 type Digest = { id: string; title: string; category?: string; completedAt: string; focusedMin: number; summary: string };
 type Status = { status: string; remainingSeconds: number; progress: number; todayCount: number; session?: { title: string; linkedHourId?: string; status: string; durationMin?: number }; lastDigest?: Digest };
@@ -68,7 +70,7 @@ export function App() {
       const at = workspace.current;
       const r = await mini.call<{ digests?: Digest[] }>("focus.digest.list.v1", { sinceDays: 7, limit: 5 });
       if (alive.current && version === generation.current && at === workspace.current && at === mini.context?.workspace) setRecent(Array.isArray(r?.digests) ? r.digests : []);
-    } catch (e) { if (alive.current && version === generation.current) setError(String(e)); }
+    } catch (e) { if (alive.current && version === generation.current) setError(errorText(e)); }
   }
   async function refresh() {
     const version = generation.current;
@@ -88,9 +90,9 @@ export function App() {
         }
         return s;
       });
-    } catch (e) { if (alive.current && version === generation.current) setError(String(e)); }
+    } catch (e) { if (alive.current && version === generation.current) setError(errorText(e)); }
   }
-  async function loadPresets() { const version = generation.current; try { const at = workspace.current; const result = await mini.call<{ presets: Preset[] }>("focus.presets.list.v1", {}); if (alive.current && version === generation.current && at === workspace.current && at === mini.context?.workspace) setPresets(result.presets); } catch (e) { if (alive.current && version === generation.current) setError(String(e)); } }
+  async function loadPresets() { const version = generation.current; try { const at = workspace.current; const result = await mini.call<{ presets: Preset[] }>("focus.presets.list.v1", {}); if (alive.current && version === generation.current && at === workspace.current && at === mini.context?.workspace) setPresets(result.presets); } catch (e) { if (alive.current && version === generation.current) setError(errorText(e)); } }
   async function savePreset() {
     const version = generation.current;
     try {
@@ -100,7 +102,7 @@ export function App() {
       await mini.call("focus.presets.save.v1", { presets: next, expectedWorkspace: workspace.current });
       if (!alive.current || version !== generation.current) return;
       setPresets(next); setChosen(next.length - 1); setPresetTitle(""); setError("");
-    } catch (e) { if (alive.current && version === generation.current) setError(String(e)); }
+    } catch (e) { if (alive.current && version === generation.current) setError(errorText(e)); }
   }
   async function act(name: string, input: object = {}) {
     const version = generation.current;
@@ -114,11 +116,11 @@ export function App() {
       invalidate.current();
     } catch (e) {
       if (!alive.current || version !== generation.current) return;
-      if (/No active focus block/.test(String(e))) {
+      if (/No active focus block/.test(errorText(e))) {
         setError("");
         invalidate.current();
         setAnnouncement("Your focus block already finished.");
-      } else setError(String(e));
+      } else setError(errorText(e));
     }
   }
   useEffect(() => {

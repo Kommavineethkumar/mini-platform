@@ -33,6 +33,40 @@ try {
   await frame.getByRole("button",{name:"Finish early"}).click();
   await frame.getByRole("status").filter({hasText:/^Focused \d+ min on "Quiet work" Take a breath\.$/}).waitFor();
  });
+ await check("a second start is refused with readable text, not a 500",async()=>{
+  // Another view starts a block a moment before this one's Start reaches the host: the worker's designed refusal
+  // ("already active", code conflict) must come back as 409 and read as plain text in the view.
+  const shellToken = (await (await fetch(`${t.host.url}/api/v1/dev/shell-token`)).json()).token;
+  const token = (await (await fetch(`${t.host.url}/api/v1/apps/dev.mini.focus/token`,{method:"POST",headers:{Authorization:`Bearer ${shellToken}`}})).json()).token;
+  const first = () => fetch(`${t.host.url}/api/v1/actions/invoke`,{method:"POST",headers:{Authorization:`Bearer ${token}`,"Content-Type":"application/json"},body:JSON.stringify({action:"focus.session.start.v1",input:{minutes:15,title:"Elsewhere"}})});
+  let refused;
+  await page.route("**/api/v1/actions/invoke",async(route)=>{
+   if (refused || route.request().postDataJSON()?.action !== "focus.session.start.v1") return route.continue();
+   assert.equal((await first()).status,200);
+   const response = await route.fetch();
+   refused = {status:response.status(),body:await response.json()};
+   await route.fulfill({response});
+  });
+  try {
+   await frame.getByRole("button",{name:/^Start \d+m focus$/}).click();
+   const alert = frame.getByRole("alert");
+   await alert.filter({hasText:"A focus block is already active"}).waitFor();
+   assert.equal(refused?.status,409,JSON.stringify(refused));
+   assert.equal(refused.body.error.code,"conflict");
+   const text = (await alert.textContent()).trim();
+   assert.equal(text,"A focus block is already active");
+   assert.doesNotMatch(text,/500|MiniApiError|internal/i);
+   // The browser logs the 409 it was sent; that one line is expected, any other console problem still fails the run.
+   const expected = "[dev.mini.focus] error: Failed to load resource: the server responded with a status of 409 (Conflict)";
+   const at = t.errors.indexOf(expected);
+   assert.ok(at >= 0,`expected the refused start in the console log: ${JSON.stringify(t.errors)}`);
+   t.errors.splice(at,1);
+  } finally { await page.unroute("**/api/v1/actions/invoke"); }
+  // The other view's block shows up here; cancel it so the next check starts idle.
+  await timerHeading("Elsewhere").waitFor();
+  await frame.getByRole("button",{name:"Cancel"}).click();
+  await frame.getByRole("button",{name:/^Start \d+m focus$/}).waitFor();
+ });
  await check("expires a linked timer and hands off to Capital",async()=>{
   const shellToken = (await (await fetch(`${t.host.url}/api/v1/dev/shell-token`)).json()).token;
   const token = (await (await fetch(`${t.host.url}/api/v1/apps/dev.mini.focus/token`,{method:"POST",headers:{Authorization:`Bearer ${shellToken}`}})).json()).token;

@@ -3,13 +3,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 
-const mocks = vi.hoisted(() => ({ setTitle: vi.fn(), status: { status: "idle", remainingSeconds: 0, progress: 0, todayCount: 2 } as Record<string, unknown>, context: { workspace: "local:one" }, listeners: new Map<string, (event: any) => void>(), calls: [] as string[], digests: [] as object[], delayed: undefined as Promise<Record<string, unknown>> | undefined }));
+const mocks = vi.hoisted(() => ({ setTitle: vi.fn(), status: { status: "idle", remainingSeconds: 0, progress: 0, todayCount: 2 } as Record<string, unknown>, context: { workspace: "local:one" }, listeners: new Map<string, (event: any) => void>(), calls: [] as string[], digests: [] as object[], delayed: undefined as Promise<Record<string, unknown>> | undefined, refusals: new Map<string, Error>() }));
 vi.mock("@mini/sdk", () => ({
   mini: {
     context: mocks.context,
     on: (name: string, fn: (event: any) => void) => { mocks.listeners.set(name, fn); return () => mocks.listeners.delete(name); },
     ui: { setTitle: mocks.setTitle, openView: vi.fn() },
-    call: async (name: string) => { mocks.calls.push(name); if (name === "focus.session.status.v1" && mocks.delayed) { const result = mocks.delayed; mocks.delayed = undefined; return result; } return name === "focus.presets.list.v1" ? { presets: [{ title: "Deep work", minutes: 50 }] } : name === "focus.digest.list.v1" ? { digests: mocks.digests } : mocks.status; },
+    call: async (name: string) => { mocks.calls.push(name); const refusal = mocks.refusals.get(name); if (refusal) throw refusal; if (name === "focus.session.status.v1" && mocks.delayed) { const result = mocks.delayed; mocks.delayed = undefined; return result; } return name === "focus.presets.list.v1" ? { presets: [{ title: "Deep work", minutes: 50 }] } : name === "focus.digest.list.v1" ? { digests: mocks.digests } : mocks.status; },
   },
 }));
 import { App, focusTitle } from "../src/App";
@@ -19,7 +19,7 @@ const realParent = Object.getOwnPropertyDescriptor(window, "parent");
 const hostInShell = (on: boolean) => Object.defineProperty(window, "parent", { configurable: true, get: () => (on ? ({} as Window) : window) });
 async function mount() { await act(async () => { render(<App />, host); }); for (let i = 0; i < 3; i++) await act(async () => { await Promise.resolve(); }); }
 
-afterEach(() => { render(null, host); vi.useRealTimers(); mocks.calls = []; mocks.digests = []; mocks.delayed = undefined; mocks.context.workspace = "local:one"; mocks.status = { status: "idle", remainingSeconds: 0, progress: 0, todayCount: 2 }; vi.clearAllMocks(); if (realParent) Object.defineProperty(window, "parent", realParent); else hostInShell(false); });
+afterEach(() => { render(null, host); vi.useRealTimers(); mocks.calls = []; mocks.digests = []; mocks.delayed = undefined; mocks.refusals.clear(); mocks.context.workspace = "local:one"; mocks.status = { status: "idle", remainingSeconds: 0, progress: 0, todayCount: 2 }; vi.clearAllMocks(); if (realParent) Object.defineProperty(window, "parent", realParent); else hostInShell(false); });
 
 describe("Focus chrome", () => {
   it("standalone keeps the Focus masthead", async () => {
@@ -53,6 +53,15 @@ describe("Focus chrome", () => {
   it("names paused and completed sessions", () => {
     expect(focusTitle({ status: "paused", remainingSeconds: 1, progress: 0, todayCount: 0, session: { title: "", status: "paused" } })).toBe("Focus block · Paused");
     expect(focusTitle({ status: "idle", remainingSeconds: 0, progress: 1, todayCount: 1, session: { title: "x", status: "completed" } })).toBe("Block complete");
+  });
+
+  it("shows a designed refusal as its plain message", async () => {
+    hostInShell(false);
+    // The SDK's MiniApiError shape for the host's 409: String(e) would read "MiniApiError: ...".
+    mocks.refusals.set("focus.session.start.v1", Object.assign(new Error("A focus block is already active"), { name: "MiniApiError", code: "conflict", status: 409 }));
+    await mount();
+    await act(async () => { host.querySelector<HTMLButtonElement>(".cta")?.click(); await Promise.resolve(); await Promise.resolve(); });
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe("A focus block is already active");
   });
 });
 
