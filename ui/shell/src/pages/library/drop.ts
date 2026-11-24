@@ -1,7 +1,8 @@
 // Dropping a .minipkg on the install dialog (PL-14). The host installs from a path, so the drop has to yield one:
 // a `file://` URL in `text/uri-list` (WebKit, WebView2 and Finder drags), a native `path` on the File (CEF and desktop
 // hosts that expose it), or a typed path dropped as text. A bare File without a path is read (FileReader) only to check
-// that it is a package, and the person is asked for its location.
+// that it is a package, and the person is asked for its location. In a remote window only the typed path is taken.
+import { current } from "../../state/environments";
 
 /** `file:///Users/me/a%20b.minipkg` → `/Users/me/a b.minipkg`; `file:///C:/x.minipkg` → `C:/x.minipkg`. */
 export function fileUrlToPath(url: string): string | null {
@@ -37,13 +38,23 @@ export function pathFromText(text: string): string | null {
 export type DropResult =
   | { kind: "path"; path: string }
   | { kind: "file"; file: File }
+  | { kind: "remote-unsupported" }
   | { kind: "none" };
 
-interface DataLike { getData(type: string): string; files?: ArrayLike<File> | null; types?: readonly string[] }
+interface DataLike { getData(type: string): string; files?: ArrayLike<File> | null; items?: ArrayLike<{ kind: string }> | null; types?: readonly string[] }
 
-/** What a drop carries, best source first. */
+/** Whether the drop carries something that lives on this computer's disk: a file, or a `file://` URI. */
+function carriesLocalFile(dt: DataLike): boolean {
+  if (dt.files?.length) return true;
+  if (dt.items && Array.from(dt.items).some((i) => i.kind === "file")) return true;
+  if (pathFromUriList(safeGet(dt, "text/uri-list"))) return true;
+  return /^file:\/\//i.test(safeGet(dt, "text/plain").trim().split(/\r?\n/)[0]?.trim() ?? "");
+}
+
+/** What a drop carries, best source first. In a remote window a path is the server's, so nothing from this computer's disk is taken. */
 export function readDrop(dt: DataLike | null | undefined): DropResult {
   if (!dt) return { kind: "none" };
+  if (current.value.kind === "remote" && carriesLocalFile(dt)) return { kind: "remote-unsupported" };
   const file = dt.files && dt.files.length ? dt.files[0] : undefined;
   const native = file && typeof (file as File & { path?: unknown }).path === "string" ? (file as File & { path: string }).path : "";
   if (native) return { kind: "path", path: native };

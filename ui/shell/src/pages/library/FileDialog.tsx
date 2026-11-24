@@ -4,6 +4,7 @@ import { useState } from "preact/hooks";
 import { Button, Dialog, Field, Icon } from "@mini/kit";
 import { validatePackagePath } from "./paths";
 import { readDrop, sniffPackage } from "./drop";
+import { current } from "../../state/environments";
 
 export function FileDialog(props: { onClose: () => void; onInstall: (path: string) => void }) {
   const [path, setPath] = useState("");
@@ -44,8 +45,14 @@ export function FileDialog(props: { onClose: () => void; onInstall: (path: strin
         : `${got.file.name} is not a Mini package (.minipkg).`);
       return;
     }
+    if (got.kind === "remote-unsupported") {
+      setNote("");
+      setErr(`Installing from this computer isn't available in a remote environment. Type a path on ${current.value.name} instead.`);
+      return;
+    }
     setErr("Drop a .minipkg file.");
   };
+  const remote = current.value.kind === "remote";
   return (
     <Dialog title="Install from file" sub="Install a .minipkg you built or received. Mini shows its permissions first." width={500} onClose={props.onClose}
       footer={<><Button onClick={props.onClose}>Cancel</Button><Button kind="primary" onClick={() => go()}>Continue</Button></>}>
@@ -55,7 +62,7 @@ export function FileDialog(props: { onClose: () => void; onInstall: (path: strin
           <span>{over ? "Drop to use this package" : "Drop a .minipkg here"}</span>
         </div>
         <Field label="Package path" value={path} onInput={(v) => { setPath(v); setErr(undefined); setNote(""); }} placeholder="/Users/you/builds/notes-1.0.0.minipkg" mono autoFocus onEnter={() => go()}
-          error={err} hint="The host reads this file from disk. Type its path or drop the file above." />
+          error={err} hint={remote ? `Path on ${current.value.name}` : "The host reads this file from disk. Type its path or drop the file above."} />
         <span class="sr-only" role="status" aria-live="polite">{note}</span>
         {note && !err && <div class="hint" aria-hidden="true">{note}</div>}
       </div>
