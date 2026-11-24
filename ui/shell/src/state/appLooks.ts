@@ -135,11 +135,12 @@ if (typeof window !== "undefined" && typeof window.addEventListener === "functio
 
 // ---------------------------------------------------------------- the bridge to app frames
 /** What a fresh document assumes before the shell says anything: the kit's accent, and the system's contrast. */
-const BASELINE = { accent: JSON.stringify({ accent: null }), contrast: JSON.stringify({ contrast: null }), pack: JSON.stringify({ tokens: null }) };
+const BASELINE = { accent: JSON.stringify({ accent: null }), contrast: JSON.stringify({ contrast: null }), pack: JSON.stringify({ tokens: null, layout: null }) };
 
 /**
  * The `accent`, `contrast` and `pack` messages for one app's frames. With a theme pack on, the frame also hears the pack's
- * tokens, and the pack's accent stands in only where the effective accent is the system's (a chosen accent still wins).
+ * tokens and where it places an app's main field (`layout`, null when it places nothing), and the pack's accent stands in
+ * only where the effective accent is the system's (a chosen accent still wins).
  */
 export function lookMessages(
   appId: string, theme: "light" | "dark", looks: AppLooks = appLooks.peek(), accent: Accent = accentPref.peek(),
@@ -151,7 +152,7 @@ export function lookMessages(
   return {
     accent: own.accent === null && pack ? (packAccent(pack, theme) ?? own) : own,
     contrast: { contrast: more ? ("more" as const) : null },
-    pack: { tokens: pack ? packTokens(pack, theme, { liquid, contrastMore: more }) : null },
+    pack: { tokens: pack ? packTokens(pack, theme, { liquid, contrastMore: more }) : null, layout: pack?.layout.field ? { field: pack.layout.field } : null },
   };
 }
 

@@ -178,6 +178,16 @@ describe("putting a pack on the page", () => {
     expect(attrs.has("data-pack-switcher")).toBe(false);
   });
 
+  it("a pack says where an app's main field goes, top or bottom, and the word survives being saved as a file", () => {
+    const low = parseThemePack(changed((f) => { f.theme.layout = { field: "bottom" }; }));
+    if (!low.ok) throw new Error(low.errors.join("; "));
+    expect(low.pack.layout.field).toBe("bottom");
+    const again = parseThemePack(JSON.parse(JSON.stringify(packFile(low.pack))));
+    expect(again.ok && again.pack.layout.field).toBe("bottom");
+    const bad = parseThemePack(changed((f) => { f.theme.layout = { field: "island" }; }));
+    expect(bad.ok ? [] : bad.errors).toEqual(["layout.field must be one of top, bottom"]);
+  });
+
   it("does nothing without a document", () => {
     expect(() => applyThemePack(pack(nightFile()), undefined)).not.toThrow();
   });

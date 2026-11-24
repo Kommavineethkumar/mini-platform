@@ -58,6 +58,18 @@ const PACK_COLOR = /^(?:ground|raised|raised2|desk|side|wash|field|ink|ink2|mute
 const PACK_RADIUS = /^r-(?:xs|sm|md|lg|xl|2xl)$/;
 export const PACK_TOKENS_MAX = 48;
 
+/** Where a theme pack places an app's main field (the `pack` message's `layout.field`). */
+export const PACK_FIELDS = ["top", "bottom"] as const;
+export type PackField = (typeof PACK_FIELDS)[number];
+/**
+ * The `layout` of the shell's `pack` message (CONTRACT § 5): what the pack places inside an app. Only `field` today. A
+ * missing or null `layout`, or a word that is not on the list, places nothing, so the app keeps its own layout.
+ */
+export function parsePackLayout(v: unknown): { field?: PackField } {
+  if (!isRecord(v)) return {};
+  return (PACK_FIELDS as readonly unknown[]).includes(v.field) ? { field: v.field as PackField } : {};
+}
+
 /**
  * The shell's `pack` message (CONTRACT § 5): `tokens` is `null` (no theme pack: the kit's own colours) or a map from a kit
  * token name to its value. A colour is what `parseAccentColor` takes, or `#rrggbbaa`; a radius is a length in px from 0 to

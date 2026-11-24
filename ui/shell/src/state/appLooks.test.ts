@@ -69,7 +69,7 @@ describe("effectiveLook and lookMessages", () => {
   });
   it("turns into the messages, with no pack tokens while no pack is on", () => {
     const pink = ACCENTS.find((a) => a.id === "pink")!;
-    const none = { pack: { tokens: null } };
+    const none = { pack: { tokens: null, layout: null } };
     expect(lookMessages("dev.a.app", "dark", looks, "system", "system", null, false)).toEqual({ accent: { accent: pink.dark, onAccent: "#ffffff" }, contrast: { contrast: null }, ...none });
     expect(lookMessages("dev.b.app", "light", looks, "system", "more", null, false)).toEqual({ accent: { accent: null }, contrast: { contrast: null }, ...none });
     expect(lookMessages("dev.c.app", "light", looks, "system", "more", null, false)).toEqual({ accent: { accent: null }, contrast: { contrast: "more" }, ...none });
@@ -87,6 +87,12 @@ describe("effectiveLook and lookMessages", () => {
     expect(lookMessages("dev.c.app", "light", looks, "blue", "system", night, false).accent).not.toEqual({ accent: night.light.accent, onAccent: night.light.onAccent });
     // Light and dark differ.
     expect(lookMessages("dev.c.app", "light", looks, "system", "system", night, false).pack.tokens).toMatchObject({ ground: night.light.ground });
+  });
+  it("a theme pack that places the field says where, and one that does not sends no layout", () => {
+    const night = nightPack();
+    expect(lookMessages("dev.c.app", "dark", looks, "system", "system", night, false).pack.layout).toBeNull();
+    const low = { ...night, layout: { ...night.layout, field: "bottom" as const } };
+    expect(lookMessages("dev.c.app", "dark", looks, "system", "system", low, false).pack.layout).toEqual({ field: "bottom" });
   });
   it("Increase contrast keeps the kit's greys, and Liquid Glass keeps its surfaces unless the pack is solid", () => {
     const night = nightPack();

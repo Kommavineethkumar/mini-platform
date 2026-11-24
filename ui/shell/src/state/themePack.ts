@@ -33,7 +33,7 @@ export interface PackPalette {
  * Tier 2, first part: where the shell's own pieces sit, said in the choices Settings already offers. A pack names only the
  * ones it cares about. They are applied once, when a person chooses the pack (state/packLayout.ts), and stay theirs to change.
  */
-export interface PackLayout { sidebar?: PackSidebar; density?: PackDensity; switcher?: PackSwitcher }
+export interface PackLayout { sidebar?: PackSidebar; density?: PackDensity; switcher?: PackSwitcher; field?: PackField }
 export const PACK_SIDEBARS = ["full", "rail", "hidden"] as const;
 export type PackSidebar = (typeof PACK_SIDEBARS)[number];
 /**
@@ -43,6 +43,13 @@ export type PackSidebar = (typeof PACK_SIDEBARS)[number];
  */
 export const PACK_SWITCHERS = ["side", "dock", "island"] as const;
 export type PackSwitcher = (typeof PACK_SWITCHERS)[number];
+/**
+ * Where an app puts its main field (the Browser's address bar, the Agent's message box). The shell draws neither, so it
+ * only passes the word on in the `pack` message (CONTRACT § 5) and each app that has such a field follows it in its own
+ * stylesheet. Left out, every app keeps its own place for it.
+ */
+export const PACK_FIELDS = ["top", "bottom"] as const;
+export type PackField = (typeof PACK_FIELDS)[number];
 export const PACK_DENSITIES = ["comfortable", "compact"] as const;
 export type PackDensity = (typeof PACK_DENSITIES)[number];
 export interface ThemePack { id: string; name: string; material: PackMaterial; radius: number; layout: PackLayout; /** The pack’s own stylesheet as written (tier 3), already checked; "" for none. */ style: string; light: PackPalette; dark: PackPalette }
@@ -160,6 +167,7 @@ function readLayout(raw: unknown, errors: string[]): PackLayout {
     if (k === "sidebar") { if ((PACK_SIDEBARS as readonly unknown[]).includes(v)) out.sidebar = v as PackSidebar; else errors.push(`layout.sidebar must be one of ${PACK_SIDEBARS.join(", ")}`); }
     else if (k === "density") { if ((PACK_DENSITIES as readonly unknown[]).includes(v)) out.density = v as PackDensity; else errors.push(`layout.density must be one of ${PACK_DENSITIES.join(", ")}`); }
     else if (k === "switcher") { if ((PACK_SWITCHERS as readonly unknown[]).includes(v)) out.switcher = v as PackSwitcher; else errors.push(`layout.switcher must be one of ${PACK_SWITCHERS.join(", ")}`); }
+    else if (k === "field") { if ((PACK_FIELDS as readonly unknown[]).includes(v)) out.field = v as PackField; else errors.push(`layout.field must be one of ${PACK_FIELDS.join(", ")}`); }
     else errors.push(`layout.${k} is not a part a pack can place`);
   }
   return out;

@@ -139,7 +139,7 @@ The stylesheet dialect:
 The stylesheet lives inside `theme.json` as text, not as a second file, so a person's own pack stays one file.
 
 Not built: the rest of the placeable parts of tier 2 (app switcher as strip or fan; lists as card, shelf or drawer;
-field position; where the working signal sits; narrow-window rule). See the sections added below for what has since
+where the working signal sits; narrow-window rule). See the sections added below for what has since
 been built.
 
 ### Added: `layout.switcher`
@@ -150,6 +150,16 @@ been built.
 
 Pearl uses it (`sidebar: rail`, `switcher: island`). It is the same sidebar with the same controls, so the guard that the
 switcher, palette and settings can never be hidden still holds.
+
+### Added: `layout.field`
+
+| Field | What it does | Applied |
+|---|---|---|
+| `layout.field` | `top` or `bottom`: where an app's main field goes. | The shell sends it to each app in the `pack` message (CONTRACT § 5), and the SDK writes it on the app's root as `data-pack-field`. An app follows it in its own stylesheet. The Browser does: with `bottom`, its toolbar sits under the page, the tab strip right above it, and the suggestions open upwards. |
+
+Only the drawn order changes. The order of the markup, and so of the Tab key, stays the same. `island` from the
+proposal is not built, and no pack that ships with Mini sets `layout.field` yet. An app that does not read the
+attribute keeps its own layout.
 
 ### Added: the `working` state
 

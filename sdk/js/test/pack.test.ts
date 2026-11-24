@@ -1,7 +1,7 @@
 // The shell's theme pack (CONTRACT § 5 `pack`): the SDK writes the pack's validated tokens as custom properties on the root,
 // replaces them with each message, clears them on null, and leaves out any name or value that is not on its list.
 import { describe, expect, it } from "vitest";
-import { PACK_TOKENS_MAX, createMini, parsePackTokens } from "../src/index";
+import { PACK_TOKENS_MAX, createMini, parsePackLayout, parsePackTokens } from "../src/index";
 import { fakeRoot, makeFetch, makeShell } from "./harness";
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -42,7 +42,31 @@ describe("parsePackTokens", () => {
   });
 });
 
+describe("parsePackLayout", () => {
+  it("takes where the field goes, and places nothing for anything else", () => {
+    expect(parsePackLayout({ field: "bottom" })).toEqual({ field: "bottom" });
+    expect(parsePackLayout({ field: "top", lists: "shelf" })).toEqual({ field: "top" });
+    for (const bad of [null, undefined, "bottom", ["bottom"], {}, { field: "island" }, { field: 3 }, { field: "bottom;x" }]) expect(parsePackLayout(bad), JSON.stringify(bad)).toEqual({});
+  });
+});
+
 describe("the pack message", () => {
+  it("writes where the pack places the field on the root, and removes it when the pack places nothing", async () => {
+    const { shell, root } = await ready();
+    shell.send({ type: "pack", tokens: { ground: "#07080c" }, layout: { field: "bottom" } });
+    await tick();
+    expect(root.dataset.packField).toBe("bottom");
+    shell.send({ type: "pack", tokens: { ground: "#07080c" }, layout: { field: "sideways" } });
+    await tick();
+    expect("packField" in root.dataset).toBe(false);
+    shell.send({ type: "pack", tokens: { ground: "#07080c" }, layout: { field: "top" } });
+    await tick();
+    expect(root.dataset.packField).toBe("top");
+    shell.send({ type: "pack", tokens: null, layout: null });
+    await tick();
+    expect("packField" in root.dataset).toBe(false);
+  });
+
   it("sets the tokens, replaces them with the next message, and clears them on null", async () => {
     const { shell, root } = await ready();
     shell.send({ type: "pack", tokens: { ground: "#07080c", ink: "#e1e5ee", "x-lamp": "#7cc8ff", "r-md": "8px" } });
