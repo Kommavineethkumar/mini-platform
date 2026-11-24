@@ -54,7 +54,7 @@ async function framePointerReady(page, target, what, timeout = 20000) {
     must(box, `${what}: the target has no box`);
     await page.mouse.move(box.x + box.width / 2 + (moves % 2), box.y + box.height / 2);
     if (await target.evaluate((el) => { const t = window.__e2ePointerSeen.last; return t instanceof Node && el.contains(t); })) { log(`pointer ready: ${what} saw the pointer after ${moves} move(s)`); return moves; }
-    must(Date.now() < deadline, `${what}: the app frame never received pointer input at the target in ${timeout} ms (${moves} moves); input is being routed to the shell`);
+    must(Date.now() < deadline, `${what}: the app frame never received pointer input at the target in ${timeout} ms (${moves} moves); either input is being routed to the shell, or something inside the frame covers the target`);
   }
 }
 
