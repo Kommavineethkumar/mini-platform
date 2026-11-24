@@ -571,6 +571,15 @@ describe("ReaderSession.bytes: every byte of the open file", () => {
     expect(await rejection(s.bytes())).toBeInstanceOf(Error);
   });
 
+  it("a file read whole with an already-aborted signal rejects with an AbortError and calls no onProgress", async () => {
+    h.openPdf.mockImplementationOnce(async () => propsDoc());
+    const s = new ReaderSession();
+    await s.openBytes(Uint8Array.from([37, 80, 68, 70]), "held.pdf");
+    const progress = vi.fn();
+    expect(await rejection(s.bytes({ signal: AbortSignal.abort(), onProgress: progress }))).toMatchObject({ name: "AbortError" });
+    expect(progress).not.toHaveBeenCalled();
+  });
+
   it("a ranged file is read one slice at a time, in order, with progress from (0, total) to (total, total)", async () => {
     const f = fakeSource(TOTAL);
     const s = await openRanged(f);

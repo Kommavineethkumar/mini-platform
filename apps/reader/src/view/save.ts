@@ -5,18 +5,32 @@ const FALLBACK = "document";
 /** How long the download's blob URL lives: the browser reads it when the download starts, well within this. */
 const REVOKE_AFTER_MS = 60_000;
 
-/** A safe file name for the copy: the last path segment, ending in ".pdf", at most 200 characters. */
+/** Control characters, the characters a file name cannot hold, and the invisible ones (zero-width, BOM, bidi controls). */
+const DROPPED = /[\u0000-\u001f\u007f-\u009f<>:"|?*​﻿‪-‮⁦-⁩]/g;
+const isEdge = (c: string) => c === "." || /\s/.test(c);
+
+/** `s` without white space and dots at its end (and at its start too unless `endOnly`). Linear, unlike `/[\s.]+$/`. */
+function trimEdges(s: string, endOnly = false): string {
+  let start = 0;
+  let end = s.length;
+  while (end > 0 && isEdge(s[end - 1]!)) end--;
+  if (!endOnly) while (start < end && isEdge(s[start]!)) start++;
+  return s.slice(start, end);
+}
+
+/**
+ * A safe file name for the copy: the last path segment, ending in ".pdf", at most 200 characters. The part before
+ * ".pdf" never starts or ends with white space or a dot, before or after the cut; if nothing is left it is "document".
+ */
 export function copyName(name: string): string {
-  const cleaned = (name.split(/[/\\]/).pop() ?? "")
-    .replace(/[\u0000-\u001f\u007f-\u009f<>:"|?*]/g, "")
-    .trim()
-    .replace(/[\s.]+$/, "");
+  const cleaned = trimEdges((name.split(/[/\\]/).pop() ?? "").replace(DROPPED, ""), true);
   const hasExt = /\.pdf$/i.test(cleaned);
   const ext = hasExt ? cleaned.slice(-4) : ".pdf"; // an existing extension is kept as written
-  let base = hasExt ? cleaned.slice(0, -4) : cleaned;
+  let base = trimEdges(hasExt ? cleaned.slice(0, -4) : cleaned);
   if (base.length > MAX_NAME - ext.length) {
     base = base.slice(0, MAX_NAME - ext.length);
     if (/[\ud800-\udbff]$/.test(base)) base = base.slice(0, -1); // never keep half of a surrogate pair
+    base = trimEdges(base);
   }
   return (base || FALLBACK) + ext;
 }

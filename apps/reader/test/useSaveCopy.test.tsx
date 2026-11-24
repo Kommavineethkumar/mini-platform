@@ -99,6 +99,38 @@ describe("useSaveCopy", () => {
     expect(onStarted).not.toHaveBeenCalled();
   });
 
+  it("a read that throws before returning a promise ends like a failed read, and a second start runs", async () => {
+    read.mockImplementationOnce(() => { throw new Error("No document is open."); });
+    await run(() => out.start());
+    expect(out.preparing).toBeNull();
+    expect(onFailed).toHaveBeenCalledTimes(1);
+    expect(save).not.toHaveBeenCalled();
+    await run(() => out.start());
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(calls).toHaveLength(1);
+    expect(out.preparing).toBe(0);
+    await run(() => calls[0].resolve(BYTES));
+    expect(onStarted).toHaveBeenCalledWith("report.pdf");
+  });
+
+  it("after Cancel and a new start, the first read's late progress and answer change nothing", async () => {
+    await run(() => out.start());
+    await run(() => out.cancel());
+    await run(() => out.start());
+    await run(() => calls[1].opts.onProgress?.(1, 4));
+    expect(out.preparing).toBe(25);
+    await run(() => calls[0].opts.onProgress?.(3, 4));
+    expect(out.preparing).toBe(25);
+    await run(() => calls[0].resolve(new Uint8Array([9])));
+    expect(out.preparing).toBe(25);
+    expect(save).not.toHaveBeenCalled();
+    await run(() => calls[1].resolve(BYTES));
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(save).toHaveBeenCalledWith(BYTES, "report.pdf");
+    expect(onStarted).toHaveBeenCalledTimes(1);
+    expect(onFailed).not.toHaveBeenCalled();
+  });
+
   it("a refused download is reported as a failure, not as started", async () => {
     save.mockImplementation(() => false);
     await run(() => out.start());

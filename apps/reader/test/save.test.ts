@@ -19,8 +19,32 @@ describe("copyName", () => {
 
   it("removes control characters and the characters a file name cannot hold", () => {
     expect(copyName("a\u0007b\nc.pdf")).toBe("abc.pdf");
-    expect(copyName("Q3: <draft> \"final\" | v2? *.pdf")).toBe("Q3 draft final  v2 .pdf");
+    expect(copyName("Q3: <draft> \"final\" | v2? *.pdf")).toBe("Q3 draft final  v2.pdf");
     expect(copyName("  spaced out.  ")).toBe("spaced out.pdf");
+  });
+
+  it("trims white space and dots from both ends of the base, and drops invisible characters anywhere", () => {
+    expect(copyName("...pdf")).toBe("document.pdf");
+    expect(copyName("​.pdf")).toBe("document.pdf");
+    expect(copyName(" a .pdf")).toBe("a.pdf");
+    expect(copyName(".hidden.pdf")).toBe("hidden.pdf");
+    expect(copyName("r‮e⁦p﻿o⁩r‪t.pdf")).toBe("report.pdf");
+    expect(copyName("﻿​⁧")).toBe("document.pdf");
+  });
+
+  it("trims again after the cut, so the name never ends in a space or a dot before .pdf", () => {
+    for (const mark of [" ", "."]) {
+      const name = "x".repeat(195) + mark + "y".repeat(104); // the 196th unit is the mark
+      expect(copyName(name)).toBe("x".repeat(195) + ".pdf");
+    }
+    expect(copyName("x".repeat(194) + ". " + "y".repeat(104))).toBe("x".repeat(194) + ".pdf");
+  });
+
+  it("trims a long run of trailing dots and spaces in linear time", () => {
+    const t0 = performance.now();
+    expect(copyName(". ".repeat(100_000))).toBe("document.pdf");
+    expect(copyName("a" + ". ".repeat(100_000) + ".pdf")).toBe("a.pdf");
+    expect(performance.now() - t0).toBeLessThan(1000);
   });
 
   it("cuts a long name to 200 characters, keeping .pdf", () => {

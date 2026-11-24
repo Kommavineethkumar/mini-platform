@@ -62,7 +62,10 @@ export function useSaveCopy(input: SaveCopyInput): SaveCopy {
     const onProgress = ranged
       ? (done: number, total: number) => { if (live()) setPreparing(total > 0 ? Math.floor((done / total) * 100) : 0); }
       : undefined;
-    read({ signal: ctrl.signal, onProgress }).then(
+    // A read that throws before returning a promise ends the same way as one that rejects.
+    let reading: Promise<Uint8Array>;
+    try { reading = read({ signal: ctrl.signal, onProgress }); } catch (e) { reading = Promise.reject(e); }
+    reading.then(
       (bytes) => {
         if (!live()) return;
         running.current = null;
