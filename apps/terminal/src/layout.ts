@@ -192,12 +192,6 @@ export function restoreTabs(saved: Tab[], sessionIds: string[]): { tabs: Tab[]; 
   return { tabs: reconcile(saved, [...sessionIds, ...gone]), gone };
 }
 
-/** How many sessions the saved tabs name that the host no longer has (they ended while the view was closed, or when Mini quit). */
-export function goneSince(saved: Tab[], sessionIds: string[]): number {
-  const live = new Set(sessionIds);
-  return new Set(saved.flatMap((t) => panes(t.layout)).filter((id) => !live.has(id))).size;
-}
-
 const isLayout = (v: unknown, depth = 0): v is Layout => {
   if (!v || typeof v !== "object" || depth > 12) return false;
   const o = v as Record<string, unknown>;
