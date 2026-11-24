@@ -5,7 +5,7 @@ import type { ComponentChildren, Ref } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Icon } from "@mini/kit";
 import { FONT_MAX, FONT_MIN, FONT_STEP, LINE_STEPS, ZOOM_MAX, ZOOM_MIN, type Fit, type Prefs, type ReadingMode, type ScrollMode, type SpreadMode } from "./core";
-import { ariaKeys, type CommandId } from "./keys";
+import { ariaKeys, shownKeys, type CommandId } from "./keys";
 import type { OutlineItem } from "./reading/queries";
 
 // `root` reaches the outer element (Preact keeps `ref` itself from a function component); callers without it render as before.
@@ -18,11 +18,13 @@ export function Glass({ children, hidden, class: cls = "", root, ...rest }: { ch
   );
 }
 
-// `command` names the shortcut's command in the key table; the hint shown in the tooltip is that command's first key.
+// `command` names the shortcut's command in the key table; the tooltip shows that command's first key as the platform
+// writes it (⌘F on Apple devices, Ctrl+F elsewhere), while aria-keyshortcuts keeps every chord in ARIA's spelling.
 export function Tool({ icon, label, onClick, pressed, disabled, command, text }: { icon?: string; label: string; onClick?: () => void; pressed?: boolean; disabled?: boolean; command?: CommandId; text?: string }) {
   const keys = command ? ariaKeys(command) : "";
+  const hint = command ? shownKeys(command)[0] : undefined;
   return (
-    <button type="button" class={`tool${pressed ? " on" : ""}`} aria-label={label} aria-pressed={pressed === undefined ? undefined : pressed} aria-keyshortcuts={keys || undefined} title={keys ? `${label} (${keys.split(" ")[0]})` : label} onClick={onClick} disabled={disabled}>
+    <button type="button" class={`tool${pressed ? " on" : ""}`} aria-label={label} aria-pressed={pressed === undefined ? undefined : pressed} aria-keyshortcuts={keys || undefined} title={hint ? `${label} (${hint})` : label} onClick={onClick} disabled={disabled}>
       {icon && <Icon name={icon} size={16} />}{text && <span class="tool-text">{text}</span>}
     </button>
   );

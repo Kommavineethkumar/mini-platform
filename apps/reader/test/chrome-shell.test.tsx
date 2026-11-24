@@ -57,10 +57,18 @@ const mountBar = async (over?: Partial<BarProps>) => { await act(async () => { r
 const tool = (label: string) => host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
 const click = async (el: HTMLElement) => { await act(async () => { el.click(); }); };
 
+// The tooltips read the platform from `navigator`, so each run stands in for an Apple or a non-Apple browser.
+const APPLE = { platform: "MacIntel", userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0)", maxTouchPoints: 0 };
+const WINDOWS = { platform: "Win32", userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)", maxTouchPoints: 0 };
+const onPlatform = (nav: object) => vi.stubGlobal("navigator", { ...nav, userAgentData: undefined });
+
 describe("toolbar shortcut hints come from the key table", () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  // Changed by 17c-i: Find in PDF's chord was "(Control+F)" on every platform; it is now written as the platform does.
+  const findTitle = { apple: "Find in PDF (⌘F)", other: "Find in PDF (Ctrl+F)" };
   const cases: [string, CommandId, string][] = [
     ["Contents and search results", "toggleSidebar", "Contents and search results (S)"],
-    ["Find in PDF", "find", "Find in PDF (Control+F)"],
     ["Previous page", "prev", "Previous page (P)"],
     ["Next page", "next", "Next page (N)"],
     ["Smaller zoom", "sizeDown", "Smaller zoom (-)"],
@@ -70,13 +78,17 @@ describe("toolbar shortcut hints come from the key table", () => {
     ["HDR contrast", "toggleHdr", "HDR contrast (H)"],
   ];
 
-  it("sets aria-keyshortcuts to ariaKeys(command) and keeps today's tooltip text", async () => {
-    await mountBar();
-    for (const [label, id, title] of cases) {
-      expect(tool(label).getAttribute("aria-keyshortcuts"), label).toBe(ariaKeys(id));
-      expect(tool(label).title, label).toBe(title);
-    }
-  });
+  for (const [name, nav, find] of [["an Apple", APPLE, findTitle.apple], ["a non-Apple", WINDOWS, findTitle.other]] as const) {
+    it(`sets aria-keyshortcuts to ariaKeys(command) and writes the tooltip's key as ${name} platform does`, async () => {
+      onPlatform(nav);
+      await mountBar();
+      for (const [label, id, title] of [...cases, ["Find in PDF", "find", find] as [string, CommandId, string]]) {
+        expect(tool(label).getAttribute("aria-keyshortcuts"), label).toBe(ariaKeys(id));
+        expect(tool(label).title, label).toBe(title);
+      }
+      expect(tool("Find in PDF").getAttribute("aria-keyshortcuts")).toBe("Control+F Meta+F");
+    });
+  }
 
   it("leaves tools without a shortcut without the attribute", async () => {
     await mountBar();
