@@ -133,7 +133,13 @@ export async function openPdf(input: Uint8Array | RangeSource, password?: string
       : { ...base, rangeChunkSize: RANGE_CHUNK, range: new SourceTransport(input, (e) => { failRead(e); onReadError?.(e); }) };
     const task = pdfjs.getDocument(params);
     try { return await Promise.race([task.promise, readFailed, ...(portFailed ? [portFailed] : [])]); }
-    catch (e) { void task.destroy().catch(() => {}); throw e; }
+    catch (e) {
+      // The next attempt must not start while this worker is still going away; but a destroy that never answers must not hang the open.
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([task.destroy().catch(() => {}), new Promise<void>((r) => { timer = setTimeout(r, 3000); })]);
+      clearTimeout(timer);
+      throw e;
+    }
   };
   try { return await attempt(); }
   catch (e) {

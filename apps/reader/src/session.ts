@@ -37,13 +37,17 @@ export interface DocState {
 /** Most progress updates the view gets while one book is read (a notification re-renders the whole view, page list included). */
 const PROGRESS_STEPS = 50;
 
+/** The longest a new document waits for an old one to close (or an old load to end) before going ahead and saying so. */
+const CLOSE_WAIT_MS = 4000;
 const EMPTY: DocState = { status: "idle", path: "", name: "", title: "", author: "", pages: 0, page: 1, model: null, preview: null, transfer: "whole", extracted: 0, textless: false, outline: [], error: "", passwordRetry: false, generation: 0 };
 
 export class ReaderSession {
   state: DocState = EMPTY;
   doc: PdfDocument | null = null;
   private bytes: Uint8Array | null = null;
+  /** Every document being destroyed, and the load before the current one: pdf.js refuses a new document while a worker is being destroyed. */
   private closing: Promise<void> = Promise.resolve();
+  private lastLoad: Promise<void> = Promise.resolve();
   private source: RangeSource | null = null;
   private listeners = new Set<() => void>();
   private modelWaiters: ((m: ReadingModel | null) => void)[] = [];
@@ -95,9 +99,7 @@ export class ReaderSession {
   }
 
   private begin(path: string, name: string) {
-    // pdf.js refuses a new document while the old one's worker is still being destroyed, so `load` waits for this.
-    const old = this.doc;
-    if (old) this.closing = Promise.all([this.closing, old.destroy().catch(() => undefined)]).then(() => undefined);
+    this.release(this.doc);
     this.doc = null; this.bytes = null; this.source = null; this.pdfOutline = [];
     this.flushModelWaiters(null);
     this.set({ ...EMPTY, status: "loading", path, name, title: name.replace(/\.pdf$/i, ""), generation: this.state.generation + 1 });
@@ -109,19 +111,46 @@ export class ReaderSession {
     return this.state;
   }
 
-  private async load(page?: number, password?: string): Promise<DocState> {
+  /** The one place a document is destroyed: the next open waits for it (`load`), however it ended. */
+  private release(doc: PdfDocument | null | undefined) {
+    if (!doc) return;
+    const done = Promise.resolve().then(() => doc.destroy()).catch(() => undefined);
+    this.closing = Promise.all([this.closing, done]).then(() => undefined);
+  }
+
+  /** Waits for `p`, but never longer than CLOSE_WAIT_MS: a destroy or a read that hangs must not freeze Reader. */
+  private async within(p: Promise<unknown>, what: string) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<true>((r) => { timer = setTimeout(() => r(true), CLOSE_WAIT_MS); });
+    const timedOut = await Promise.race([p.then(() => false), late]);
+    clearTimeout(timer);
+    if (timedOut) console.warn(`Reader: the previous document did not ${what} within ${CLOSE_WAIT_MS / 1000} s; opening the next one anyway.`);
+  }
+
+  /** Loads run one after another, each after the documents before it have closed. */
+  private load(page?: number, password?: string): Promise<DocState> {
+    const before = this.lastLoad;
+    const run = (async () => {
+      await this.within(before, "finish loading");
+      await this.within(this.closing, "close");
+      return this.loadNow(page, password);
+    })();
+    this.lastLoad = run.then(() => undefined, () => undefined);
+    return run;
+  }
+
+  private async loadNow(page?: number, password?: string): Promise<DocState> {
     const generation = this.state.generation;
     const stale = () => this.state.generation !== generation;
-    await this.closing;
     if (stale()) return this.state;
     let doc: PdfDocument;
-    try { doc = await openPdf(this.source ?? this.bytes!, password, (e) => { if (!stale()) { void this.doc?.destroy(); this.fail(e); } }); }
+    try { doc = await openPdf(this.source ?? this.bytes!, password, (e) => { if (!stale()) { this.release(this.doc); this.fail(e); } }); }
     catch (e) {
       if (stale()) return this.state;
       if (e instanceof PdfPasswordError) { this.set({ status: "password", passwordRetry: e.retry }); return this.state; }
       return this.fail(new Error("This file could not be opened as a PDF. It may be damaged or not a PDF."));
     }
-    if (stale()) { void doc.destroy(); return this.state; }
+    if (stale()) { this.release(doc); return this.state; }
     this.doc = doc;
     const info = await loadInfo(doc);
     if (stale()) return this.state;
