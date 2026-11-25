@@ -637,11 +637,6 @@ impl Bridges {
         self.shown.remove(window);
     }
 
-    /// Whether window `id`'s page is another computer's shell. An unknown window counts as one.
-    pub fn is_remote(&self, id: &str) -> bool {
-        self.shown.get(id).is_none_or(Sender::is_remote)
-    }
-
     /// The environment window `id`'s page was built for (`Some(None)`: this computer); `None` for no such window.
     fn environment(&self, id: &str) -> Option<Option<EnvironmentId>> {
         self.shown.get(id).map(|s| s.env)
