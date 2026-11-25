@@ -763,7 +763,10 @@ fn refresh_one(state: &HostState, prev: InstalledApp, bytes: Vec<u8>) -> Option<
     // The same path as an update (Task 13): other writes are held off, the data is copied to the journal, `migrateData` runs,
     // and on any failure the data is put back, the installed copy stays and the update history says why. Startup goes on. The
     // data version is recorded per app id, so when the app is installed in several scopes only the first refresh moves the data;
-    // the others find it already in the new shape.
+    // the others find it already in the new shape. Like an update and a rollback, the move starts under the app's lock, so an
+    // uninstall that removes the data is never between its check and its removal while the data moves.
+    let lock = app_lock(&app.id);
+    let _one_at_a_time = lock.lock().unwrap_or_else(|e| e.into_inner());
     let hold = migrate::raises(state, &app.manifest).unwrap_or(false).then(|| migrate::Hold::new(state, &app.id));
     let migration = match &hold {
         Some(hold) => match migrate::run(state, hold, Some(&prev), &app) {
@@ -1200,6 +1203,11 @@ pub fn uninstall(state: &HostState, id: &str, scope: &Scope, purge: bool) -> Min
     let lock = app_lock(id);
     let _one_at_a_time = lock.lock().unwrap_or_else(|e| e.into_inner());
     let app = state.store.app_get(id, scope)?.ok_or_else(|| MiniError::not_found("That app is not installed there."))?;
+    // Removing the data while a migration moves it is refused before anything is stopped or removed (fix round 2,
+    // item 5). Every migration starts under this app's lock, which is held here, so none can begin after this check.
+    if purge {
+        migrate::app_write(state, id, || Ok(()))?;
+    }
     // Stop first. If stopping fails nothing has been removed: the app stays installed and listed (its worker
     // calls are stopped all the same), and the person can try again. Work is only ended when this is the app's last install, because terminals
     // and worker calls belong to the app id, not to one scope.
@@ -1926,6 +1934,49 @@ mod express_install_tests {
         assert!(history[0]["error"].as_str().unwrap().contains("could not move its data"), "{history:?}");
         assert!(!state.moving.is_held(&app.id));
     }
+
+    /// Fix round 2, item 2: a bundled copy that raises `dataVersion` is held to the same size limit as an update. Data too large to
+    /// keep a copy of is not moved: the installed copy and its data stay, nothing runs, and the history says why.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn refresh_bundled_installs_refuses_to_move_data_over_the_copy_limit() {
+        let (_dir, host, app, ns) = refresh_host(false);
+        let state = &host.state;
+        let mb = "x".repeat(1 << 20);
+        for i in 0..=(migrate::COPY_MAX_BYTES >> 20) {
+            state.store.kv_set(&ns, &format!("big:{i}"), &json!(mb)).unwrap();
+        }
+        let before = state.store.kv_export_namespace_prefix(&migrate::prefix(&app.id)).unwrap();
+        assert_eq!(refresh_one(state, app.clone(), notes_with_data_version(app.manifest.data_version + 1)), None);
+        let after = state.store.app_get(&app.id, &app.scope).unwrap().unwrap();
+        assert_eq!((after.sha256, after.manifest.data_version), (app.sha256.clone(), app.manifest.data_version));
+        assert_eq!(state.store.kv_export_namespace_prefix(&migrate::prefix(&app.id)).unwrap(), before, "no migration ran");
+        assert_eq!(migrate::recorded(state, &app.id).unwrap(), app.manifest.data_version);
+        let history = crate::updates::history(state, &app.id);
+        assert_eq!(history[0]["result"], "failed", "{history:?}");
+        assert!(history[0]["error"].as_str().unwrap().contains("an update can keep a copy of at most 16 MB"), "{history:?}");
+        assert!(state.store.kv_get(migrate::JOURNAL_NS, &app.id).unwrap().is_none());
+    }
+
+    /// Fix round 2, item 5: an uninstall that removes the data while that data is being moved is refused in plain words before
+    /// anything is removed: the app stays installed with its grants and its data, and the same uninstall works once it is done.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_uninstall_that_removes_the_data_waits_for_a_migration_in_progress() {
+        let (_dir, host, app, ns) = refresh_host(false);
+        let state = &host.state;
+        let grants = state.store.grant_list(Some(&app.id)).unwrap().len();
+        {
+            let _hold = migrate::Hold::new(state, &app.id);
+            let err = uninstall(state, &app.id, &app.scope, true).unwrap_err();
+            assert_eq!(err.message, format!("{} is updating; try again in a moment.", app.manifest.name));
+            assert!(state.store.app_get(&app.id, &app.scope).unwrap().is_some(), "still installed");
+            assert_eq!(state.store.grant_list(Some(&app.id)).unwrap().len(), grants, "grants kept");
+            assert_eq!(state.store.kv_get(&ns, "note:1").unwrap(), Some(json!("milk")), "data kept");
+        }
+        uninstall(state, &app.id, &app.scope, true).unwrap();
+        assert!(state.store.app_get(&app.id, &app.scope).unwrap().is_none());
+        assert_eq!(state.store.kv_get(&ns, "note:1").unwrap(), None);
+    }
+
     /// Important (fix round 2): the data is shared by every scope's copy, so it is migrated once. The first copy to raise
     /// `dataVersion` moves it; the second finds it already in the new shape and does not move it again. Until it is updated,
     /// the other scope's older copy does not open (ruling 29).
