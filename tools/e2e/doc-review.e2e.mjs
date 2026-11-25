@@ -314,20 +314,37 @@ try {
     must(del.status === DELETE_REFUSED, `B deleting a revision's snapshot answered ${del.status}, not ${DELETE_REFUSED}`);
     const still = await A.api("GET", `/document-reviews/${reviewId}`);
     must(still.status === 200 && still.json.revisions.length === 2, "the refused delete changed the review");
-    // On screen: what A has is the "Share for review" menu item in Reader's More menu (it is how A uploaded revision 2) and the
-    // "Share as" target that lists the review. B's Reader panel and B's Portal review row must offer B none of them.
-    const shareItems = async (frame) => {
-      await frame.getByRole("button", { name: "More" }).click({ force: true });
-      const n = await frame.getByRole("menuitem", { name: /Share for review/ }).count();
-      await frame.page().keyboard.press("Escape");
-      return n;
+    // On screen. What A has, which is how A uploaded revision 2: with a PDF open and no review on it, Reader's More menu has
+    // "Share for review…" and its panel has a "Share as" list that includes this review. Open the same PDF on B and look at both.
+    const shareControls = async (r) => {
+      await r.frame.locator("input[type=file]").setInputFiles({ name: "vendor-plan.pdf", mimeType: "application/pdf", buffer: PDF2 });
+      await until("version 2 opened for the comparison", has(r.frame, "Launch plan, revised"));
+      await r.frame.getByRole("button", { name: "More" }).click({ force: true });
+      const items = await r.frame.getByRole("menuitem", { name: /Share for review/ }).count();
+      if (items) await r.frame.getByRole("menuitem", { name: /Share for review/ }).click();
+      const targets = items ? await r.frame.locator(`#share-target option[value="${reviewId}"]`).count() : 0;
+      return { items, targets };
     };
-    const aOffers = await shareItems(ra.frame);
-    must(aOffers === 1, `A's Reader does not offer "Share for review" (${aOffers}), so the comparison with B means nothing`);
-    const bOffers = await shareItems(rb.frame);
-    const bTargets = await rb.frame.locator("#share-target").count();
+    const a = await shareControls(ra);
+    must(a.items === 1 && a.targets === 1, `A's Reader does not offer the upload (menu item ${a.items}, "Share as" entry ${a.targets}), so the comparison with B means nothing`);
+    const b = await shareControls(rb);
     const portalControls = await pb.frame.getByRole("button", { name: /upload|new revision|delete|remove/i }).count();
-    must(bOffers === 0 && bTargets === 0 && portalControls === 0, `B's screen offers B a control to upload a revision or delete the review: Reader "Share for review" ${bOffers}, "Share as" ${bTargets}, Portal ${portalControls}`);
+    must(portalControls === 0, `the Portal review row offers B ${portalControls} upload or delete controls`);
+    if (b.items === 0 || b.targets === 0) {
+      console.log("  note: B's Reader offers no way to upload a revision to this review (menu item 0 or no entry for it)");
+    } else {
+      // Reader offers B the upload (it cannot know who may revise): the refusal must then be said on B's screen, and nothing changes.
+      await rb.frame.locator("#share-target").selectOption(reviewId);
+      await rb.frame.getByRole("button", { name: "Share for review" }).click();
+      await until("the refusal on B's screen", async () => /Only the person who shared|cannot add|not allowed|can't/i.test(await text(rb.frame, "aside.review")), 10000);
+      console.log("  note: B's Reader offers the upload; the refusal is said on B's screen");
+      // The browser logs the refused request itself as a console error: it is the one expected here (and only the 403), so it is taken out.
+      const refusedLogs = B.t.errors.filter((e) => /status of 403/.test(e));
+      must(refusedLogs.length >= 1, "the refused upload left no 403 in B's browser console, so the request was not made");
+      for (const e of refusedLogs) B.t.errors.splice(B.t.errors.indexOf(e), 1);
+      const afterB = await A.api("GET", `/document-reviews/${reviewId}`);
+      must(afterB.json.revisions.length === 2, "B's offered upload changed the review");
+    }
   });
   await check("a viewer without access cannot see the review, its notes or its file: Dana (same organisation, other workspace) and a stranger (a member of a second organisation)", async () => {
     const reg = await pcall("POST", "/auth/register", null, { email: `stranger-${run}@else.test`, name: "Stranger", password: randomBytes(12).toString("base64url") });
