@@ -666,8 +666,7 @@ pub(crate) fn on_updated(state: &HostState, prev: &InstalledApp, now_app: &Insta
     let added: Vec<Value> = info.added.iter().map(|a| a["id"].clone()).collect();
     let mut line = json!({ "at": now_ms(), "from": prev.version, "to": now_app.version, "via": info.via, "result": "updated", "added": added });
     if let Some(m) = migration {
-        // Workspaces this Mini no longer has keep their data unmigrated; the line says how many.
-        line["migrated"] = json!({ "from": m.from, "to": m.to, "workspaces": m.workspaces, "skipped": m.skipped });
+        line["migrated"] = json!({ "from": m.from, "to": m.to, "workspaces": m.workspaces });
     }
     history_push(state, &now_app.id, line);
     if prev.dir != now_app.dir && prev.source != "dev" {
@@ -677,6 +676,13 @@ pub(crate) fn on_updated(state: &HostState, prev: &InstalledApp, now_app: &Insta
         }
         let _ = state.store.kv_set(PROBATION_NS, &probation_key(&now_app.id, &now_app.scope), &rec);
     }
+}
+
+/// A refresh of a bundled copy moved the app's data (apps::refresh_bundled_installs): the history says so. There is no probation:
+/// the version is the same, so there is nothing to go back to.
+pub(crate) fn note_migrated(state: &HostState, app: &InstalledApp, from_version: &str, m: &apps::migrate::Migration) {
+    let migrated = json!({ "from": m.from, "to": m.to, "workspaces": m.workspaces });
+    history_push(state, &app.id, json!({ "at": now_ms(), "from": from_version, "to": app.version, "via": "bundled", "result": "updated", "added": [], "migrated": migrated }));
 }
 
 fn probation_records(state: &HostState) -> Vec<(String, Value)> {
@@ -744,6 +750,8 @@ pub fn rollback(state: &HostState, app_id: &str, scope: &Scope, reason: &str) ->
     apps::stop_owned_work(state, app_id, name, apps::Sweep::Fail)?;
     // The update moved the stored data: the earlier version can only have it back unchanged. If the new version has written to it
     // since, putting the old copy back would lose that work, so the rollback is refused and the new version stays.
+    // Putting the data back holds off every other write to it until the earlier version is recorded.
+    let hold = rec.get("migration").filter(|m| !m.is_null()).map(|_| apps::migrate::Hold::new(state, app_id));
     let data_undo = match rec.get("migration").filter(|m| !m.is_null()) {
         None => None,
         Some(m) => {
@@ -768,6 +776,7 @@ pub fn rollback(state: &HostState, app_id: &str, scope: &Scope, reason: &str) ->
         }
         return Err(e);
     }
+    drop(hold);
     state.store.grants_delete_for_app(app_id, Some(scope))?;
     for g in serde_json::from_value::<Vec<Grant>>(rec["grants"].clone()).unwrap_or_default() {
         state.store.grant_insert(&g)?;
