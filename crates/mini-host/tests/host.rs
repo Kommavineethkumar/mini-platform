@@ -1804,3 +1804,83 @@ async fn decide_records_the_surface() {
     assert_eq!(st, 403);
     t.host.stop().await.unwrap();
 }
+
+/// Asks the local host for `path` with browser `headers`; answers status, `Access-Control-Allow-Origin`
+/// and `Referrer-Policy`.
+async fn ask_local(t: &T, path: &str, headers: &[(&str, &str)]) -> (u16, Option<String>, Option<String>) {
+    let mut request = reqwest::Client::new().get(t.url(path));
+    for (name, value) in headers {
+        request = request.header(*name, *value);
+    }
+    let response = request.send().await.unwrap();
+    let header = |name: &str| response.headers().get(name).map(|v| v.to_str().unwrap().to_owned());
+    (response.status().as_u16(), header("access-control-allow-origin"), header("referrer-policy"))
+}
+
+const LOCAL_APP_FILE: &str = "/apps/dev.test.notes/1.0.0/ui/index.html";
+
+async fn with_notes() -> T {
+    let t = start(false).await;
+    let pkg = notes_pkg(&t.pkgs);
+    t.install(&pkg, json!({ "kind": "user" }), &[]).await;
+    t
+}
+
+#[tokio::test]
+async fn a_local_app_file_is_not_readable_from_another_sites_sandboxed_frame() {
+    let t = with_notes().await;
+    for headers in [
+        &[("origin", "null")][..],
+        &[("origin", "null"), ("referer", "https://evil.example/")],
+        &[("origin", "null"), ("referer", "http://127.0.0.1:1/")],
+    ] {
+        let (status, allow, _) = ask_local(&t, LOCAL_APP_FILE, headers).await;
+        assert_eq!(status, 403, "{headers:?}");
+        assert_eq!(allow, None, "{headers:?}");
+    }
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_local_app_file_is_not_included_by_a_cross_site_script() {
+    let t = with_notes().await;
+    let headers = [("sec-fetch-site", "cross-site"), ("referer", "https://evil.example/")];
+    assert_eq!(ask_local(&t, LOCAL_APP_FILE, &headers).await.0, 403);
+    let (status, ..) = ask_local(&t, LOCAL_APP_FILE, &[("sec-fetch-site", "cross-site")]).await;
+    assert_eq!(status, 403);
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_sandboxed_frame_of_the_local_shell_still_loads_its_app_file() {
+    let t = with_notes().await;
+    // The shell page frames the app with `referrerpolicy="no-referrer"`: a same-origin navigation.
+    let (status, _, policy) = ask_local(&t, LOCAL_APP_FILE, &[("sec-fetch-site", "same-origin")]).await;
+    assert_eq!(status, 200);
+    assert_eq!(policy.as_deref(), Some(mini_host::auth::APP_REFERRER_POLICY));
+    // The frame's own requests then name the shell's origin (an opaque frame: `cross-site`).
+    let own = format!("{}/", t.base);
+    let headers = [("origin", "null"), ("referer", own.as_str()), ("sec-fetch-site", "cross-site")];
+    let (status, allow, _) = ask_local(&t, LOCAL_APP_FILE, &headers).await;
+    assert_eq!(status, 200);
+    assert_eq!(allow.as_deref(), Some("null"));
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn the_local_shell_is_served_to_a_navigation_and_its_own_pages_only() {
+    let t = with_notes().await;
+    // A typed navigation or the desktop window's first load.
+    assert_eq!(ask_local(&t, "/", &[]).await.0, 200);
+    assert_eq!(ask_local(&t, "/", &[("sec-fetch-site", "none")]).await.0, 200);
+    let own = format!("{}/", t.base);
+    assert_eq!(ask_local(&t, "/", &[("referer", own.as_str())]).await.0, 200);
+    for headers in [
+        &[("sec-fetch-site", "cross-site")][..],
+        &[("origin", "null")],
+        &[("referer", "https://evil.example/")],
+    ] {
+        assert_eq!(ask_local(&t, "/", headers).await.0, 403, "{headers:?}");
+    }
+    t.host.stop().await.unwrap();
+}

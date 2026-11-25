@@ -397,6 +397,10 @@ impl Host {
                 if path.starts_with("/remote/") || path.starts_with("/api/v1/remote/client/") {
                     return true;
                 }
+                // An app's files need no token: only this server's own pages may read them.
+                if path.starts_with("/apps/") && !auth::from_own_page(&parts.headers) {
+                    return false;
+                }
                 let o = origin.as_bytes();
                 o == b"null" || o.starts_with(b"http://127.0.0.1:") || o.starts_with(b"http://localhost:")
             }))

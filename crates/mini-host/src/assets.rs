@@ -3,7 +3,7 @@
 use crate::state::S;
 use axum::body::Body;
 use axum::extract::{Path, State};
-use axum::http::{StatusCode, Uri};
+use axum::http::{HeaderMap, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use include_dir::{include_dir, Dir};
 use std::path::{Component, PathBuf};
@@ -109,7 +109,10 @@ pub(crate) fn embedded(path: &str) -> Option<Response> {
 }
 
 /// `GET /` and any non-API path: the shell (SPA fallback to index.html).
-pub async fn shell(State(s): State<S>, uri: Uri) -> Response {
+pub async fn shell(State(s): State<S>, uri: Uri, headers: HeaderMap) -> Response {
+    if !crate::auth::from_own_page(&headers) {
+        return not_own_page();
+    }
     let Some(dir) = &s.ui_dir else { return embedded(uri.path()).unwrap_or_else(not_found) };
     let Some(rel_path) = shell_rel(uri.path()) else { return not_found() };
     let rel_str = rel_path.to_string_lossy().replace('\\', "/");
@@ -128,7 +131,14 @@ pub async fn shell(State(s): State<S>, uri: Uri) -> Response {
 }
 
 /// `GET /apps/{id}/{version}/{*path}` from the unpacked package, with the app CSP.
-pub async fn app_asset(State(s): State<S>, Path((id, version, path)): Path<(String, String, String)>) -> Response {
+pub async fn app_asset(
+    State(s): State<S>,
+    Path((id, version, path)): Path<(String, String, String)>,
+    headers: HeaderMap,
+) -> Response {
+    if !crate::auth::from_own_page(&headers) {
+        return not_own_page();
+    }
     let Ok(installs) = s.store.apps_by_id(&id) else { return not_found() };
     let Some(app) = installs.into_iter().find(|a| a.version == version) else { return not_found() };
     let mut rel = path.clone();
@@ -176,14 +186,22 @@ pub async fn app_asset(State(s): State<S>, Path((id, version, path)): Path<(Stri
     // origin: never the host's, so it cannot read the shell's storage or call the API as the shell.
     csp.push_str("; sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads");
     let cache = if app.source == "dev" { "no-cache" } else { "max-age=600" };
-    Response::builder()
+    let mut response = Response::builder()
         .header("content-type", mime(&rel))
         .header("content-security-policy", csp)
         .header("access-control-allow-origin", "*")
         .header("x-content-type-options", "nosniff")
         .header("cache-control", cache)
         .body(Body::from(bytes))
-        .unwrap()
+        .unwrap();
+    crate::auth::send_own_referer(response.headers_mut());
+    response
+}
+
+/// The answer to a token-less file request from a page that is not this server's
+/// ([`crate::auth::from_own_page`]).
+fn not_own_page() -> Response {
+    (StatusCode::FORBIDDEN, crate::auth::NOT_OWN_PAGE).into_response()
 }
 
 #[cfg(test)]
