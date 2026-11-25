@@ -43,6 +43,7 @@ export class ReaderSession {
   state: DocState = EMPTY;
   doc: PdfDocument | null = null;
   private bytes: Uint8Array | null = null;
+  private closing: Promise<void> = Promise.resolve();
   private source: RangeSource | null = null;
   private listeners = new Set<() => void>();
   private modelWaiters: ((m: ReadingModel | null) => void)[] = [];
@@ -94,7 +95,9 @@ export class ReaderSession {
   }
 
   private begin(path: string, name: string) {
-    void this.doc?.destroy();
+    // pdf.js refuses a new document while the old one's worker is still being destroyed, so `load` waits for this.
+    const old = this.doc;
+    if (old) this.closing = Promise.all([this.closing, old.destroy().catch(() => undefined)]).then(() => undefined);
     this.doc = null; this.bytes = null; this.source = null; this.pdfOutline = [];
     this.flushModelWaiters(null);
     this.set({ ...EMPTY, status: "loading", path, name, title: name.replace(/\.pdf$/i, ""), generation: this.state.generation + 1 });
@@ -109,6 +112,8 @@ export class ReaderSession {
   private async load(page?: number, password?: string): Promise<DocState> {
     const generation = this.state.generation;
     const stale = () => this.state.generation !== generation;
+    await this.closing;
+    if (stale()) return this.state;
     let doc: PdfDocument;
     try { doc = await openPdf(this.source ?? this.bytes!, password, (e) => { if (!stale()) { void this.doc?.destroy(); this.fail(e); } }); }
     catch (e) {

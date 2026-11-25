@@ -155,3 +155,21 @@ describe("ReaderSession", () => {
     expect((h.saved as { path: string }[]).filter((x) => x.path === "" || x.path === "local.pdf")).toEqual([]);
   }, 10_000);
 });
+
+describe("ReaderSession: a document opened over one that is still closing", () => {
+  it("waits for the old document to finish closing, so opening a shared revision from the open file works (Task 15)", async () => {
+    // pdf.js refuses a new document while its worker is still being destroyed ("PDFWorker.fromPort - the worker is being destroyed").
+    let closing = 0;
+    h.openPdf.mockImplementation(async () => {
+      if (closing > 0) throw new Error("PDFWorker.fromPort - the worker is being destroyed.");
+      const doc = await openFixture("structured-fixture.pdf");
+      return Object.assign(Object.create(doc), { destroy: async () => { closing++; await new Promise((r) => setTimeout(r, 15)); closing--; } });
+    });
+    const s = new ReaderSession();
+    await s.openBytes(Uint8Array.from(Buffer.from(fixture("structured-fixture.pdf"), "base64")), "mine.pdf");
+    expect(s.state.status).toBe("ready");
+    // What sharing does: the Portal's copy of the same file is opened straight away.
+    await s.openBytes(Uint8Array.from(Buffer.from(fixture("structured-fixture.pdf"), "base64")), "mine.pdf", 1);
+    expect(s.state).toMatchObject({ status: "ready", pages: 1 });
+  });
+});
