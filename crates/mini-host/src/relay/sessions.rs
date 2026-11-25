@@ -265,7 +265,7 @@ impl Sessions {
             return None;
         }
         let package = Package::of_prefix(package)?;
-        Some(self.assets.mint(owner, package, now_ms()))
+        Some(self.assets.mint_for(owner, package, now_ms()))
     }
 
     #[cfg(test)]

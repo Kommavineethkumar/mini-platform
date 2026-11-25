@@ -16,6 +16,8 @@ pub(crate) const GRANT_IDLE_MS: i64 = 8 * 60 * 60 * 1000;
 pub(crate) const GRANT_PREFIX: &str = "/_grant/";
 /// The most grants a table holds; minting past it drops expired grants, then the least recently used.
 pub(crate) const MAX_GRANTS: usize = 1024;
+/// The most grants one owner (a Relay session) holds in a shared table, so it cannot evict another's.
+pub(crate) const MAX_GRANTS_PER_OWNER: usize = 64;
 
 /// Who the browser says made a request, from `Sec-Fetch-Site`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -131,6 +133,32 @@ impl<O> Grants<O> {
         let grant = crate::state::random_token("masset");
         self.entries.insert(grant.clone(), Entry { owner, package, used: now });
         grant
+    }
+
+    /// [`Grants::mint`] in a table several owners share (the Relay sessions): an owner holding
+    /// [`MAX_GRANTS_PER_OWNER`] first drops its own expired grants, then its own least recently
+    /// used one, so it never evicts another owner's grants however many it mints. The table's
+    /// global bound still applies.
+    pub(crate) fn mint_for(&mut self, owner: O, package: Package, now: i64) -> String
+    where
+        O: PartialEq,
+    {
+        let held = |entries: &HashMap<String, Entry<O>>| entries.values().filter(|entry| entry.owner == owner).count();
+        if held(&self.entries) >= MAX_GRANTS_PER_OWNER {
+            self.entries.retain(|_, entry| entry.owner != owner || !expired(entry.used, now));
+        }
+        if held(&self.entries) >= MAX_GRANTS_PER_OWNER {
+            let oldest = self
+                .entries
+                .iter()
+                .filter(|(_, entry)| entry.owner == owner)
+                .min_by_key(|(_, entry)| entry.used)
+                .map(|(grant, _)| grant.clone());
+            if let Some(oldest) = oldest {
+                self.entries.remove(&oldest);
+            }
+        }
+        self.mint(owner, package, now)
     }
 
     /// The owner of `grant` when it is live and covers `path`; opening it renews it. An expired
@@ -293,5 +321,50 @@ mod tests {
         assert_eq!(with(&["Same-Origin"]), Asker::Foreign);
         assert_eq!(with(&["same-origin", "same-origin"]), Asker::Foreign);
         assert_eq!(with(&[]), Asker::Unknown);
+    }
+
+    #[test]
+    fn one_session_filling_its_grants_does_not_evict_anothers() {
+        let file = "/apps/notes/1.0.0/main.js";
+        let mut grants = Grants::<&str>::default();
+        let theirs = grants.mint_for("b", notes(), START);
+        // Far more than a table holds, all from one session, and all live.
+        let mine: Vec<String> = (0..MAX_GRANTS + 10).map(|i| grants.mint_for("a", notes(), START + 1 + i as i64)).collect();
+        let now = START + MAX_GRANTS as i64 + 20;
+        assert_eq!(grants.open(&theirs, file, now), Some(&"b"));
+        assert_eq!(grants.len(), MAX_GRANTS_PER_OWNER + 1);
+        // The session's own least recently used went first; its newest are kept.
+        assert!(grants.open(&mine[0], file, now).is_none());
+        for grant in &mine[mine.len() - MAX_GRANTS_PER_OWNER..] {
+            assert!(grants.open(grant, file, now).is_some());
+        }
+    }
+
+    #[test]
+    fn a_session_at_its_cap_drops_its_own_expired_grants_first() {
+        let file = "/apps/notes/1.0.0/main.js";
+        let mut grants = Grants::<&str>::default();
+        let old = grants.mint_for("a", notes(), START);
+        let later = START + GRANT_IDLE_MS / 2;
+        let live: Vec<String> = (1..MAX_GRANTS_PER_OWNER).map(|i| grants.mint_for("a", notes(), later + i as i64)).collect();
+        // `old` is the least recently used and expires first; the rest stay.
+        let now = START + GRANT_IDLE_MS;
+        let newest = grants.mint_for("a", notes(), now);
+        assert_eq!(grants.len(), MAX_GRANTS_PER_OWNER);
+        assert!(grants.open(&old, file, now).is_none());
+        for grant in live.iter().chain([&newest]) {
+            assert!(grants.open(grant, file, now).is_some());
+        }
+    }
+
+    #[test]
+    fn many_sessions_still_share_the_global_bound() {
+        let mut grants = Grants::<usize>::default();
+        for owner in 0..MAX_GRANTS / MAX_GRANTS_PER_OWNER + 2 {
+            for i in 0..MAX_GRANTS_PER_OWNER {
+                grants.mint_for(owner, notes(), START + (owner * MAX_GRANTS_PER_OWNER + i) as i64);
+            }
+        }
+        assert_eq!(grants.len(), MAX_GRANTS);
     }
 }
