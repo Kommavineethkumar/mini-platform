@@ -432,12 +432,18 @@ pub fn app_menu_command_script(command_id: &str) -> String {
 /// returns false; the command is converted to a string once and that checked string is what is run. Both are
 /// fixed in place (non-writable, non-configurable) so the page cannot put the originals back.
 ///
+/// Reading is what the engine guarantees; writing is blocked by this script as far as it reaches. The limit: on
+/// macOS a remote page may still be able to put text of its choosing on the clipboard during a click the person
+/// makes in that window; it cannot read the clipboard.
+///
 /// WebKit runs no user script in a frame's initial empty document, nor in `about:blank`/`srcdoc` ones: each is a
 /// fresh realm with originals of its own. So the guard also guards every same-origin frame below the top window,
 /// found by indexed access (`w[0]`, `w[1]`, …), which a page can neither hook nor redefine. That walk is done
-/// after every DOM insertion and HTML setter (`document.body` included), after `execCommand` (`insertHTML` in
-/// design mode), on reading `frames`/`length`/`contentWindow`/`contentDocument`/`getSVGDocument` of an iframe,
-/// frame, object or embed, after `window.open`, from a mutation observer for frames the parser inserts, and on
+/// after every DOM insertion, HTML setter (`document.body` included) and attribute path (`setAttribute(NS)`,
+/// `setAttributeNode(NS)`, `toggleAttribute`, `Attr.value`, `setNamedItem(NS)`), after `execCommand` (`insertHTML`
+/// in design mode), on reading `frames`/`length`/`contentWindow`/`contentDocument`/`getSVGDocument` of an iframe,
+/// frame, object or embed, after `window.open`, from a mutation observer for frames the parser inserts and for
+/// `src`/`srcdoc`/`data` changes (a frame layout made after an attribute changed by any path), and on
 /// every frame `load` (a guarded frame that navigates). A frame is marked by its document, so a new document in
 /// the same frame is guarded again. Every function and getter the guard calls was captured before the page ran.
 /// The person's own copy/cut/paste (keys, Edit menu) are native actions and their DOM events are untouched:
@@ -456,7 +462,8 @@ pub const CLIPBOARD_GUARD: &str = r#"(function () {
   var REFUSED = ["copy", "cut", "paste"];
   var INSERTS = [
     ["Node", ["appendChild", "insertBefore", "replaceChild"]],
-    ["Element", ["append", "prepend", "before", "after", "replaceWith", "replaceChildren", "insertAdjacentElement", "insertAdjacentHTML", "setHTMLUnsafe", "setAttribute", "setAttributeNS"]],
+    ["Element", ["append", "prepend", "before", "after", "replaceWith", "replaceChildren", "insertAdjacentElement", "insertAdjacentHTML", "setHTMLUnsafe", "setAttribute", "setAttributeNS", "setAttributeNode", "setAttributeNodeNS", "toggleAttribute"]],
+    ["NamedNodeMap", ["setNamedItem", "setNamedItemNS"]],
     ["CharacterData", ["before", "after", "replaceWith"]],
     ["DocumentType", ["before", "after", "replaceWith"]],
     ["Document", ["append", "prepend", "replaceChildren", "write", "writeln", "open"]],
@@ -469,6 +476,7 @@ pub const CLIPBOARD_GUARD: &str = r#"(function () {
     ["ShadowRoot", ["innerHTML"]],
     ["HTMLElement", ["innerText", "outerText"]],
     ["Document", ["body"]],
+    ["Attr", ["value"]],
     ["HTMLObjectElement", ["data"]],
     ["HTMLEmbedElement", ["src"]]
   ];
@@ -564,8 +572,12 @@ pub const CLIPBOARD_GUARD: &str = r#"(function () {
         return opened;
       }, od.enumerable));
     }
-    // Frames the parser inserts: walked at the next microtask, before the parser runs the next script.
-    if (MO && observe) try { var o = create(null); o.childList = true; o.subtree = true; apply(observe, new MO(sweepAll), [doc, o]); } catch (e) {}
+    // Frames the parser inserts, and frames that appear after a frame attribute changed (by whatever path, once
+    // layout made the frame): walked at the next microtask, before the parser runs the next script.
+    if (MO && observe) try {
+      var o = create(null); o.childList = true; o.subtree = true; o.attributes = true; o.attributeFilter = ["src", "srcdoc", "data"];
+      apply(observe, new MO(sweepAll), [doc, o]);
+    } catch (e) {}
     // A frame that loads a new document (it navigated): walked as soon as it has loaded.
     if (listen) try { apply(listen, w, ["load", sweepAll, true]); } catch (e) {}
   }
@@ -634,6 +646,63 @@ console.log(JSON.stringify({{ changing, upper, n, calls }}));"#,
                 eprintln!("node is not available ({e}): checking the construction only");
                 assert!(CLIPBOARD_GUARD.contains("var name = Str(command);"), "converted once");
                 assert!(CLIPBOARD_GUARD.contains("[name, showUI, arg] : n > 1 ? [name, showUI] : [name]"), "the checked string goes on");
+            }
+        }
+    }
+
+    // The reviewer's attack: an `<object>` given its `data` through an attribute path, so its frame appears
+    // without any hooked call. Each attribute path walks the frames after it ran, and a frame that appears
+    // later (at layout) is walked from the change watcher, which reports `src`/`srcdoc`/`data` changes. Run in
+    // node when node is on PATH (stand-ins for the DOM: each path makes a fresh frame at `window[0]`).
+    #[test]
+    fn an_object_given_its_data_later_is_swept() {
+        let harness = format!(
+            r#"globalThis.window = globalThis; globalThis.document = {{}};
+function realm() {{ function Document() {{}} Document.prototype.execCommand = function () {{ return true; }}; return {{ document: {{}}, Document }}; }}
+function Document() {{}} Document.prototype.execCommand = function () {{ return true; }}; globalThis.Document = Document;
+const frame = () => {{ globalThis[0] = realm(); }};
+function Element() {{}}
+for (const m of ["setAttributeNode", "setAttributeNodeNS", "toggleAttribute"]) Element.prototype[m] = function () {{ frame(); }};
+globalThis.Element = Element;
+function Attr() {{}} Object.defineProperty(Attr.prototype, "value", {{ get() {{ return ""; }}, set(v) {{ frame(); }}, configurable: true, enumerable: true }});
+globalThis.Attr = Attr;
+function NamedNodeMap() {{}} NamedNodeMap.prototype.setNamedItem = function () {{ frame(); }}; NamedNodeMap.prototype.setNamedItemNS = function () {{ frame(); }};
+globalThis.NamedNodeMap = NamedNodeMap;
+const watchers = [];
+function MutationObserver(cb) {{ this.cb = cb; watchers.push(this); }} MutationObserver.prototype.observe = function (t, o) {{ this.options = o; }};
+globalThis.MutationObserver = MutationObserver;
+(0, eval)({guard});
+const copied = () => {{ const f = globalThis[0]; return f.Document.prototype.execCommand.call(f.document, "copy"); }};
+const out = {{}};
+const e = new Element(), a = new Attr(), m = new NamedNodeMap();
+e.setAttributeNode(a); out.setAttributeNode = copied();
+e.setAttributeNodeNS(a); out.setAttributeNodeNS = copied();
+e.toggleAttribute("data"); out.toggleAttribute = copied();
+a.value = "about:blank"; out.attrValue = copied();
+m.setNamedItem(a); out.setNamedItem = copied();
+m.setNamedItemNS(a); out.setNamedItemNS = copied();
+frame(); for (const w of watchers) w.cb([{{ type: "attributes", attributeName: "data" }}]); out.atLayout = copied();
+const o = watchers[0].options;
+out.watched = {{ attributes: o.attributes === true, filter: Array.from(o.attributeFilter || []).sort() }};
+console.log(JSON.stringify(out));"#,
+            guard = serde_json::to_string(CLIPBOARD_GUARD).unwrap()
+        );
+        match std::process::Command::new("node").arg("-e").arg(&harness).output() {
+            Ok(out) => {
+                let stdout = String::from_utf8_lossy(&out.stdout);
+                assert!(out.status.success(), "node failed: {}", String::from_utf8_lossy(&out.stderr));
+                // `false`: the new frame's own `execCommand("copy")` is the guard's, so it was swept.
+                assert_eq!(
+                    stdout.trim(),
+                    r#"{"setAttributeNode":false,"setAttributeNodeNS":false,"toggleAttribute":false,"attrValue":false,"setNamedItem":false,"setNamedItemNS":false,"atLayout":false,"watched":{"attributes":true,"filter":["data","src","srcdoc"]}}"#
+                );
+            }
+            Err(e) => {
+                eprintln!("node is not available ({e}): checking the construction only");
+                for name in ["setAttributeNode", "setAttributeNodeNS", "toggleAttribute", "NamedNodeMap", "setNamedItemNS", "\"Attr\", [\"value\"]"] {
+                    assert!(CLIPBOARD_GUARD.contains(name), "{name}");
+                }
+                assert!(CLIPBOARD_GUARD.contains(r#"["src", "srcdoc", "data"]"#), "the watcher reports frame attributes");
             }
         }
     }

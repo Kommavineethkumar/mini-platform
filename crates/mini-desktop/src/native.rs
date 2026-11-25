@@ -3548,6 +3548,29 @@ impl ShellSetup {
     fn wry_scripts(&self) -> Vec<(&str, bool)> {
         self.scripts.iter().map(|s| (s.source.as_str(), s.main_frame_only)).collect()
     }
+
+    /// The steps [`build_shell`] takes, in order. When the engine's clipboard switches apply (macOS), the webview
+    /// is built with no URL, switched, and only then loads: the switches are on before the page's first request,
+    /// and the init scripts (installed by the build) still run before its first script. Otherwise (a local
+    /// window, or Linux/Windows where the engine layer is a builder setting) wry loads as part of the build.
+    fn build_steps(&self) -> &'static [ShellStep] {
+        if self.engine_clipboard_off && cfg!(target_os = "macos") {
+            &[ShellStep::Build { load: false }, ShellStep::SwitchClipboardOff, ShellStep::Load]
+        } else {
+            &[ShellStep::Build { load: true }]
+        }
+    }
+}
+
+/// One step of building a shell webview (see [`ShellSetup::build_steps`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ShellStep {
+    /// Build the webview with its init scripts installed; with `load`, wry also starts loading the shell's URL.
+    Build { load: bool },
+    /// Switch script clipboard access off in the engine (macOS).
+    SwitchClipboardOff,
+    /// Start loading the shell's URL.
+    Load,
 }
 
 /// The windows that may be sent the person's clipboard history (or anything taken from the clipboard): the main
@@ -3563,9 +3586,7 @@ fn build_shell(contexts: &mut Contexts, window: &Window, spec: ShellSpec) -> any
     let ShellSpec { window_id, env, url, setup, host_url, dev_tools, vibrant, ipc, ipc_nonce, notify } = spec;
     // Another computer's shell: no programmatic clipboard, and only plain web links leave for the system browser.
     let remote = env.is_some();
-    let engine_clipboard_off = setup.engine_clipboard_off;
-    #[cfg(not(target_os = "macos"))]
-    let _ = engine_clipboard_off;
+    let steps = setup.build_steps();
     #[cfg(not(target_os = "macos"))]
     let _ = env;
     let size = window.inner_size().to_logical::<f64>(window.scale_factor());
@@ -3596,8 +3617,7 @@ fn build_shell(contexts: &mut Contexts, window: &Window, spec: ShellSpec) -> any
         .with_profile_name(SHELL_PROFILE)
         .with_browser_accelerator_keys(false);
         b
-    }
-    .with_url(&url);
+    };
     // `with_initialization_script_for_main_only(_, true)` is what `with_initialization_script` does.
     let builder = setup
         .wry_scripts()
@@ -3657,17 +3677,28 @@ fn build_shell(contexts: &mut Contexts, window: &Window, spec: ShellSpec) -> any
         }
         NewWindowResponse::Deny
     });
-    let built = Native::build_main(builder, window)?;
-    // Right after the build, before the run loop turns: the page has not run any script yet.
-    #[cfg(target_os = "macos")]
-    if engine_clipboard_off {
-        let off = crate::macos::switch_off_script_clipboard(&built.0);
-        if !off.all() {
-            static WARNED: std::sync::Once = std::sync::Once::new();
-            WARNED.call_once(|| tracing::warn!(?off, "this WebKit lacks an engine clipboard switch: a remote window is then only script-guarded"));
+    // The steps run back to back, before the run loop turns: an unloaded webview is never shown.
+    let mut builder = Some(builder);
+    let mut built: Option<(WebView, Layer)> = None;
+    for step in steps {
+        match (*step, &built) {
+            (ShellStep::Build { load }, None) => {
+                let Some(b) = builder.take() else { anyhow::bail!("a shell webview is built once") };
+                built = Some(Native::build_main(if load { b.with_url(&url) } else { b }, window)?);
+            }
+            #[cfg(target_os = "macos")]
+            (ShellStep::SwitchClipboardOff, Some((view, _))) => {
+                // Once per window that lacks a switch (no page data), so no such remote window is silent.
+                let off = crate::macos::switch_off_script_clipboard(view);
+                if !off.all() {
+                    tracing::warn!(?off, "this WebKit lacks an engine clipboard switch: a remote window is then only script-guarded");
+                }
+            }
+            (ShellStep::Load, Some((view, _))) => view.load_url(&url)?,
+            (step, _) => anyhow::bail!("shell build step {step:?} out of order"),
         }
     }
-    Ok(built)
+    built.ok_or_else(|| anyhow::anyhow!("the shell webview was not built"))
 }
 
 /// Platform chrome of a freshly built window: macOS autoresizing, no content insets, glass and traffic lights
@@ -4226,7 +4257,8 @@ mod tests {
         assert!(!ShellSetup::new(None, "init".into()).engine_clipboard_off);
         // The private WebKit names the switches use, asked of this machine's WebKit (none is guessed). WebKit's
         // feature list can only be read on the main thread, which a test thread is not; the methods the
-        // switches are sent through can be asked from anywhere.
+        // switches are sent through can be asked from anywhere. So under `cargo test` the main-thread assertion
+        // below never runs: that every feature exists is confirmed by the live check (task-20-report.md).
         #[cfg(target_os = "macos")]
         {
             let methods = crate::macos::engine_clipboard_selectors_present();
@@ -4238,6 +4270,25 @@ mod tests {
                 assert!(found.all(), "{found:?}");
             }
         }
+    }
+
+    // R1: the engine switches are on before a remote page starts loading. `build_shell` takes exactly these
+    // steps, in this order; a remote shell is built with no URL so nothing loads until the switches are on.
+    #[test]
+    fn a_remote_window_is_switched_off_before_its_page_loads() {
+        let remote = setup_for(&remote_binding()).build_steps();
+        #[cfg(target_os = "macos")]
+        {
+            assert_eq!(remote, [ShellStep::Build { load: false }, ShellStep::SwitchClipboardOff, ShellStep::Load]);
+            let switched = remote.iter().position(|s| *s == ShellStep::SwitchClipboardOff);
+            let loaded = remote.iter().position(|s| matches!(s, ShellStep::Load | ShellStep::Build { load: true }));
+            assert!(switched < loaded, "loading before switching: {remote:?}");
+        }
+        // Linux and Windows: the engine layer is a builder setting, so the build loads as it always did.
+        #[cfg(not(target_os = "macos"))]
+        assert_eq!(remote, [ShellStep::Build { load: true }]);
+        // A local window's build is unchanged: one step, which loads.
+        assert_eq!(setup_for(&local_binding()).build_steps(), [ShellStep::Build { load: true }]);
     }
 
     #[test]
