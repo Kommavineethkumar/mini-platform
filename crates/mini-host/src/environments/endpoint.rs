@@ -297,9 +297,24 @@ fn readable_by_sandboxed(headers: &mut HeaderMap) {
 /// The `Origin` a sandboxed frame sends.
 const NULL_ORIGIN: &str = "null";
 
+/// Removes the headers by which a browser names the page that made a request: `Referer` and
+/// the `Sec-Fetch-*` metadata.
+fn strip_page_headers(headers: &mut HeaderMap) {
+    headers.remove(header::REFERER);
+    let metadata: Vec<HeaderName> = headers
+        .keys()
+        .filter(|name| name.as_str().starts_with("sec-fetch-"))
+        .cloned()
+        .collect();
+    for name in metadata {
+        headers.remove(name);
+    }
+}
+
 /// Answers a request from the window (`sandboxed` false) or one of its sandboxed frames.
-async fn answer(inner: Arc<Inner>, request: Request, sandboxed: bool) -> Response {
-    let path = request.uri().path();
+async fn answer(inner: Arc<Inner>, mut request: Request, sandboxed: bool) -> Response {
+    let path = request.uri().path().to_owned();
+    let path = path.as_str();
     if under(path, DEV_PREFIX) {
         return (StatusCode::NOT_FOUND, DEV_REFUSED).into_response();
     }
@@ -321,8 +336,13 @@ async fn answer(inner: Arc<Inner>, request: Request, sandboxed: bool) -> Respons
         && is_file(path)
         && (!sandboxed || under(path, "/apps"));
     if local {
+        // Without a token, a file is the window's own only when the browser says a page of this
+        // endpoint asked for it: another website could otherwise frame or fetch it.
+        if token.is_none() && !crate::auth::from_own_page(request.headers()) {
+            return (StatusCode::FORBIDDEN, crate::auth::NOT_OWN_PAGE).into_response();
+        }
         if let Some(response) = inner.files.get(path).await {
-            return local_file(&inner, response);
+            return local_file(&inner, path, response);
         }
         // The shell's files are kept per server build, which only the server's hello names: a
         // window that loads before the link's first hello (a launch, a switch) waits for it
@@ -334,9 +354,13 @@ async fn answer(inner: Arc<Inner>, request: Request, sandboxed: bool) -> Respons
                 return unreachable(&inner, navigation);
             }
             if let Some(response) = inner.files.get(path).await {
-                return local_file(&inner, response);
+                return local_file(&inner, path, response);
             }
         }
+        // The server holds a token-less file to its own pages, and the window's Referer and fetch
+        // metadata describe this endpoint's page, not the server's: the endpoint has judged the
+        // request above, so it reaches the server as the cache's own fetches do, without them.
+        strip_page_headers(request.headers_mut());
     }
     match token {
         Some(token) => forward(inner, request, token, websocket).await,
@@ -346,7 +370,7 @@ async fn answer(inner: Arc<Inner>, request: Request, sandboxed: bool) -> Respons
 
 /// A local file's response, with its headers made the window's as a forwarded response's are: a
 /// cached file keeps the headers the server sent with it, which name the server's origins.
-fn local_file(inner: &Inner, response: Response) -> Response {
+fn local_file(inner: &Inner, path: &str, response: Response) -> Response {
     let (mut parts, body) = response.into_parts();
     let headers = parts
         .headers
@@ -358,6 +382,9 @@ fn local_file(inner: &Inner, response: Response) -> Response {
     let mut secrets = vec![inner.window_token.clone()];
     secrets.extend(inner.link.session_token());
     parts.headers = response_headers(inner, headers, &secrets);
+    if under(path, "/apps") {
+        crate::auth::send_own_referer(&mut parts.headers);
+    }
     Response::from_parts(parts, body)
 }
 
@@ -1501,6 +1528,19 @@ mod tests {
         assert_eq!(w.get("/", None).await.status(), 401);
         let token = w.endpoint.window_token().to_owned();
         assert_eq!(w.get("/", Some(&token)).await.status(), 200);
+        // Asked for by the window's own page: the Referer names the endpoint, not the server, and
+        // the server, which serves its files to its own pages only, still serves it.
+        let own_page = format!("http://127.0.0.1:{}/", w.port());
+        let response = w
+            .http
+            .get(w.url("/"))
+            .bearer_auth(&token)
+            .header("referer", own_page)
+            .header("sec-fetch-site", "same-origin")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 200);
     }
 
     #[tokio::test]
@@ -2202,9 +2242,18 @@ mod tests {
     /// A sandboxed frame's `Origin`: an app's page, and any `file:` or `data:` page.
     const NULL: &str = "null";
 
-    /// `GET path` from a sandboxed frame, with `token` as a bearer if given.
+    /// The `Referer` an app's page on this endpoint sends from its sandboxed frame.
+    fn app_page(w: &Window) -> String {
+        w.url("/apps/notes/1.0.0/index.html")
+    }
+
+    /// `GET path` from a sandboxed frame of an app's page here, with `token` as a bearer if given.
     async fn get_from_null(w: &Window, path: &str, token: Option<&str>) -> reqwest::Response {
-        let mut request = w.http.get(w.url(path)).header("origin", NULL);
+        let mut request = w
+            .http
+            .get(w.url(path))
+            .header("origin", NULL)
+            .header("referer", app_page(w));
         if let Some(token) = token {
             request = request.bearer_auth(token);
         }
@@ -2233,12 +2282,175 @@ mod tests {
         assert_eq!(response.status(), 200);
         assert_null_may_read(&response);
         assert_eq!(text(response).await, format!("file {path}"));
-        let head = w.http.head(w.url(path)).header("origin", NULL).send();
+        let head = w
+            .http
+            .head(w.url(path))
+            .header("origin", NULL)
+            .header("referer", app_page(&w))
+            .send();
         assert_eq!(bounded("HEAD", head).await.unwrap().status(), 200);
         assert_eq!(*files.asked.lock().unwrap(), [path, path]);
         // The window's own replies gain no cross-origin header.
         let own = w.get(path, None).await;
         assert!(own.headers().get("access-control-allow-origin").is_none());
+    }
+
+    /// An app's script, which an app's page loads without a token.
+    const APP_SCRIPT: &str = "/apps/notes/1.0.0/main.js";
+
+    /// A page of another website.
+    const FOREIGN_PAGE: &str = "https://evil.example/page.html";
+
+    /// `GET path` without a token, sending `headers`.
+    async fn get_sending(w: &Window, path: &str, headers: &[(&str, &str)]) -> reqwest::Response {
+        let mut request = w.http.get(w.url(path));
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
+        bounded("a response", request.send()).await.unwrap()
+    }
+
+    /// Asserts `response` is the refusal of a file to a page that is not the window's.
+    async fn assert_not_own_page(response: reqwest::Response) {
+        assert_eq!(response.status(), 403);
+        assert_eq!(text(response).await, crate::auth::NOT_OWN_PAGE);
+    }
+
+    #[tokio::test]
+    async fn a_null_origin_request_without_a_referer_gets_no_app_file() {
+        let w = window_with(Arc::new(AllFiles::default())).await;
+        let response = get_sending(&w, APP_SCRIPT, &[("origin", NULL)]).await;
+        assert_not_own_page(response).await;
+    }
+
+    #[tokio::test]
+    async fn a_null_origin_request_with_a_foreign_referer_gets_no_app_file() {
+        let w = window_with(Arc::new(AllFiles::default())).await;
+        let headers = [("origin", NULL), ("referer", FOREIGN_PAGE)];
+        assert_not_own_page(get_sending(&w, APP_SCRIPT, &headers).await).await;
+    }
+
+    #[tokio::test]
+    async fn a_sandboxed_frame_of_this_window_still_loads_its_app_file() {
+        let w = window_with(Arc::new(AllFiles::default())).await;
+        let page = app_page(&w);
+        let headers = [
+            ("origin", NULL),
+            ("referer", page.as_str()),
+            ("sec-fetch-site", "cross-site"),
+        ];
+        let response = get_sending(&w, APP_SCRIPT, &headers).await;
+        assert_eq!(response.status(), 200);
+        assert_null_may_read(&response);
+        assert_eq!(text(response).await, format!("file {APP_SCRIPT}"));
+    }
+
+    #[tokio::test]
+    async fn a_cross_site_script_include_gets_no_app_file() {
+        let w = window_with(Arc::new(AllFiles::default())).await;
+        for path in [APP_SCRIPT, "/assets/index-abc.js"] {
+            let headers = [("sec-fetch-site", "cross-site"), ("referer", FOREIGN_PAGE)];
+            assert_not_own_page(get_sending(&w, path, &headers).await).await;
+            // A browser that sends no fetch metadata is judged by the Referer alone.
+            let headers = [("referer", FOREIGN_PAGE)];
+            assert_not_own_page(get_sending(&w, path, &headers).await).await;
+        }
+    }
+
+    /// Requests from pages that are not the window's: a sandboxed frame without a Referer, one
+    /// naming another site, and another site's script include.
+    const FOREIGN_REQUESTS: [&[(&str, &str)]; 3] = [
+        &[("origin", NULL)],
+        &[("origin", NULL), ("referer", FOREIGN_PAGE)],
+        &[("sec-fetch-site", "cross-site"), ("referer", FOREIGN_PAGE)],
+    ];
+
+    #[tokio::test]
+    async fn a_refused_app_file_request_fetches_nothing_from_the_server() {
+        let files = Arc::new(AllFiles::default());
+        let w = window_with(files.clone()).await;
+        for headers in FOREIGN_REQUESTS {
+            assert_not_own_page(get_sending(&w, APP_SCRIPT, headers).await).await;
+        }
+        assert!(files.asked.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_refused_shell_file_request_fetches_nothing_from_the_server() {
+        let files = Arc::new(AllFiles::default());
+        let w = window_with(files.clone()).await;
+        for path in ["/assets/index-abc.js", "/"] {
+            // A sandboxed frame gets none of the shell's files, as before: the token-less 401.
+            for headers in &FOREIGN_REQUESTS[..2] {
+                let response = get_sending(&w, path, headers).await;
+                assert_eq!(response.status(), 401, "{path}");
+                assert_eq!(text(response).await, LOCAL_401, "{path}");
+            }
+            // Another site's page that is not sandboxed is refused as a foreign page.
+            assert_not_own_page(get_sending(&w, path, FOREIGN_REQUESTS[2]).await).await;
+        }
+        assert!(files.asked.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_foreign_page_framing_an_app_page_without_a_referer_gets_nothing() {
+        let files = Arc::new(AllFiles::default());
+        let w = window_with(files.clone()).await;
+        // `<iframe referrerpolicy="no-referrer">` on another site: the frame's navigation carries
+        // no Origin and no Referer, and the browser reports it cross-site.
+        let headers = [("accept", "text/html"), ("sec-fetch-site", "cross-site")];
+        let response = get_sending(&w, "/apps/notes/1.0.0/index.html", &headers).await;
+        assert_not_own_page(response).await;
+        assert!(files.asked.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_windows_first_navigation_still_loads() {
+        let files = Arc::new(AllFiles::default());
+        let w = window_with(files.clone()).await;
+        // The desktop webview's first load sends no Origin and no Referer; a browser typing the
+        // URL also sends `Sec-Fetch-Site: none`.
+        let response = get_sending(&w, "/", &[("accept", "text/html")]).await;
+        assert_eq!(response.status(), 200);
+        let typed = [("accept", "text/html"), ("sec-fetch-site", "none")];
+        assert_eq!(get_sending(&w, "/", &typed).await.status(), 200);
+        // The shell's own scripts then name the shell's page.
+        let shell = w.url("/");
+        let headers = [("referer", shell.as_str()), ("sec-fetch-site", "same-origin")];
+        let script = get_sending(&w, "/assets/index-abc.js", &headers).await;
+        assert_eq!(script.status(), 200);
+        assert_eq!(*files.asked.lock().unwrap(), ["/", "/", "/assets/index-abc.js"]);
+    }
+
+    /// Serves every path as an HTML page that asks for no Referer at all.
+    struct NoReferrerPages;
+
+    impl LocalFiles for NoReferrerPages {
+        fn get<'a>(&'a self, _path: &'a str) -> BoxFuture<'a, Option<Response>> {
+            Box::pin(async {
+                let headers = [
+                    (header::CONTENT_TYPE, "text/html; charset=utf-8"),
+                    (header::REFERRER_POLICY, "no-referrer"),
+                ];
+                Some((headers, "<!doctype html>").into_response())
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn app_html_is_served_with_a_referrer_policy() {
+        let w = window_with(Arc::new(NoReferrerPages)).await;
+        let shell = w.url("/");
+        // The shell frames an app's page: a same-origin navigation naming the shell.
+        let headers = [("referer", shell.as_str()), ("sec-fetch-site", "same-origin")];
+        let page = get_sending(&w, "/apps/notes/1.0.0/index.html", &headers).await;
+        assert_eq!(page.status(), 200);
+        let policy = page.headers().get("referrer-policy").map(|v| v.to_str().unwrap());
+        assert_eq!(policy, Some(crate::auth::APP_REFERRER_POLICY));
+        // The shell's own page is not an app's: its policy is left as served.
+        let own = get_sending(&w, "/", &[("accept", "text/html")]).await;
+        let policy = own.headers().get("referrer-policy").map(|v| v.to_str().unwrap());
+        assert_eq!(policy, Some("no-referrer"));
     }
 
     #[tokio::test]

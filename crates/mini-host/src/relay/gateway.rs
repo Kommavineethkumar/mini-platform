@@ -260,10 +260,18 @@ fn private(mut response: Response) -> Response {
     response
         .headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    response.headers_mut().insert(
-        header::REFERRER_POLICY,
-        HeaderValue::from_static("no-referrer"),
-    );
+    // An app's page keeps the policy the host gave it: its sandboxed frames must name the tunnel
+    // origin in `Referer` to load their own files (`auth::from_own_page`).
+    let app_page = response
+        .headers()
+        .get(header::REFERRER_POLICY)
+        .is_some_and(|v| v.as_bytes() == crate::auth::APP_REFERRER_POLICY.as_bytes());
+    if !app_page {
+        response.headers_mut().insert(
+            header::REFERRER_POLICY,
+            HeaderValue::from_static("no-referrer"),
+        );
+    }
     response
 }
 
@@ -295,6 +303,22 @@ mod cache_tests {
         let response = asset(StatusCode::OK, "application/javascript", "max-age=3600", true);
         assert_eq!(response.headers()[header::CACHE_CONTROL], "private, max-age=3600");
         assert_eq!(response.headers()[header::REFERRER_POLICY], "no-referrer");
+    }
+
+    #[test]
+    fn an_apps_page_keeps_its_referrer_policy_and_anything_else_names_no_page() {
+        let page = Response::builder()
+            .header(header::CONTENT_TYPE, "text/html")
+            .header(header::REFERRER_POLICY, crate::auth::APP_REFERRER_POLICY)
+            .body(axum::body::Body::empty())
+            .unwrap();
+        let response = finish(page, true);
+        assert_eq!(response.headers()[header::REFERRER_POLICY], crate::auth::APP_REFERRER_POLICY);
+        let other = Response::builder()
+            .header(header::REFERRER_POLICY, "unsafe-url")
+            .body(axum::body::Body::empty())
+            .unwrap();
+        assert_eq!(finish(other, false).headers()[header::REFERRER_POLICY], "no-referrer");
     }
 
     #[test]
