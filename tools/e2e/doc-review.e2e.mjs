@@ -120,6 +120,7 @@ const stopAll = async () => {
   for (const p of procs) if (p.proc.exitCode === null) p.proc.kill("SIGTERM");
   await until("the processes to exit", async () => procs.every((p) => p.proc.exitCode !== null), 3000).catch(() => undefined);
   for (const p of procs) if (p.proc.exitCode === null) p.proc.kill("SIGKILL");
+  await until("every process gone after SIGKILL", async () => procs.every((p) => p.proc.exitCode !== null || p.proc.signalCode !== null), 5000).catch(() => undefined);
   rmSync(tmpRoot, { recursive: true, force: true });
 };
 process.on("exit", () => { for (const p of procs) if (p.proc.exitCode === null) p.proc.kill("SIGKILL"); });
@@ -312,7 +313,7 @@ try {
   });
 } finally {
   await stopAll();
-  const leaked = procs.filter((q) => q.proc.exitCode === null).length;
+  const leaked = procs.filter((q) => q.proc.exitCode === null && q.proc.signalCode === null).length;
   console.log(`  leaked hosts and Portals after stopAll: ${leaked}`);
 }
 done([...(A?.t.errors ?? []), ...(B?.t.errors ?? []), ...(dana?.t.errors ?? [])]);
