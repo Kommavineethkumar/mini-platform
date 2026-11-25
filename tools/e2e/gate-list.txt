@@ -43,7 +43,7 @@ partner-review.e2e.mjs
 persistence.e2e.mjs
 # Added in wave 2 Task 11 (new): Browser page -> intent chooser -> Agent -> result opened in the Editor on the real binary
 # (AP-04, AP-05, XA-07). The model is the local OpenAI-compatible mock from change-set.e2e.mjs. Passed twice in a row, then
-# 12 more times; one run in about 15 failed in AP-05 (open-items).
+# see open-items for the AP-05 flake and the loop counts.
 cross-app.e2e.mjs
 # Needs the review_fixture example. `cargo test --workspace` (an earlier gate step) builds it at
 # $CARGO_TARGET_DIR/debug/examples/review_fixture, which is where the script looks; it writes to MINI_SHOTS.

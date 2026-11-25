@@ -576,9 +576,28 @@ Gate results:
 
 ## Task 11 (2026-11-25): Browser page → intent chooser → Agent → Editor, and private state stays out of hand-offs
 
-- `tools/e2e/cross-app.e2e.mjs` (new, in the gate list): on the real binary, in Mini's shell, opens a page in the Browser, picks "Ask the Agent about this page", checks the chooser lists exactly the apps that declare `ask.agent` (only the Agent), and checks the page arrives as a labelled attachment with the prompt filled in. The model is the local OpenAI-compatible mock from `change-set.e2e.mjs` (it stood in for the model); the Agent's write is approved in Requests and the Agent's own "Open in Editor" puts the text in the Editor. Passed twice in a row on the final script, and 14 other runs earlier; one run in about 15 failed in AP-05 (cause not established, in open-items).
+- `tools/e2e/cross-app.e2e.mjs` (new, in the gate list): on the real binary, in Mini's shell, opens a page in the Browser, picks "Ask the Agent about this page", checks the chooser lists exactly the apps that declare `ask.agent` (only the Agent), and checks the page arrives as a labelled attachment with the prompt filled in. The model is the local OpenAI-compatible mock from `change-set.e2e.mjs` (it stood in for the model); the Agent's write is approved in Requests and the Agent's own "Open in Editor" puts the text in the Editor. Loop counts are in the fix round 1 section below (this line's earlier counts were wrong).
 - Private state: `apps/browser/src/integrations.private.test.ts` and `apps/agent/test/launch.test.ts` build the real payloads and fail when a private field is added (shown by adding one). `apps/browser/src/integrations.ts` refuses private pages.
 - Known gap recorded in open-items: "Share page…" still accepts a private tab.
 - `pnpm typecheck` 0, `pnpm lint` 0 (ratchet ok), `bash tools/gate.sh --fast` exit 0 (typecheck 20 s, lint 29 s, test 70 s, cargo-test 244 s).
 
 Task 11 fix round 1 (finish): AP-05's Meta+T fallback is gone; the e2e now opens the second tab from the More menu ("New tab") and passed 2 of 2 full runs plus 3 earlier runs after the fix (before it, AP-05 timed out: its "Tabs" chip click was the old fallback's cause). The private-tab e2e check was removed: a private tab has no engine in the preview shell (pages.ts:115), so the guards stay unit-tested (browser 1093 passed, agent 1780 passed). Typecheck, lint-ratchet, `gate.sh --fast` all passed.
+
+### Task 11 fix round 1: what P3's acceptance checks have (prompts/mini-platform-handoff.md lines 26-31)
+
+Each check, the assertion that covers it, or "not proven" with the reason. The overall P3 row is not marked verified.
+
+| Check | Covered by | State |
+|---|---|---|
+| Intended project | none in this script (the script runs without a project) | not proven: the hand-off carries no project field; the Agent's own project context is not asserted |
+| Provenance (source URL, excerpt, project, originating run) | cross-app.e2e.mjs XA-07: the page URL arrives as a labelled attachment, marked untrusted; apps/agent/test/editor-review.test.ts for the review's provenance | partly: URL and excerpt asserted on the real binary; project and run id only in unit tests |
+| Only what the person selects; page text is data | cross-app.e2e.mjs XA-07 (the model saw the page marked as untrusted data); apps/agent/test/launch.test.ts | proven |
+| No credentials or private state | apps/browser/src/integrations.private.test.ts, apps/browser/src/core/share.test.ts, tabDrag.private.test.ts, apps/agent/test/launch.test.ts (fail when a private field is added) | proven by unit tests; not on the real binary (a private tab cannot be opened in the preview shell, open-items) |
+| Existing permission checks | cross-app.e2e.mjs: the Agent's `editor.write.v1` waits in Requests and is approved by the person | proven |
+| Review explicit before applying | change-set.e2e.mjs (review, approve, reject) | proven there, not repeated in this script |
+| Success | cross-app.e2e.mjs: text arrives in the Editor | proven |
+| Cancel / deny | change-set.e2e.mjs (Reject leaves the repo unchanged) | proven there, not in cross-app.e2e.mjs |
+| Wrong project | apps/agent/test/editor-review.test.ts (unit) | not proven on the real binary |
+| Missing app | apps/agent/test/editor-review.test.ts (no Editor, message NO_EDITOR) | unit only |
+| Duplicate submission | apps/agent/test/editor-review.test.ts ("reports a duplicate") | unit only |
+| Workspace unchanged on failure | change-set.e2e.mjs (reject, repo unchanged) | proven for deny only |
