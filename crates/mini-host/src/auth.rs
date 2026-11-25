@@ -395,7 +395,9 @@ fn authority(url: &str) -> Option<&str> {
 
 /// The `Referrer-Policy` an app's page is served with: its sandboxed frames then name the page's
 /// origin in `Referer` on their own requests, which [`from_own_page`] needs, and only the origin
-/// to other sites.
+/// to other sites (a loopback origin: nothing secret). The Relay gateway replaces it with
+/// `no-referrer`, as the tunnel's name is not to be handed out: there the asset grant in the URL
+/// lets an app's frames load its files instead.
 pub const APP_REFERRER_POLICY: &str = "strict-origin-when-cross-origin";
 
 /// Gives an HTML response for an app's page [`APP_REFERRER_POLICY`], replacing any policy it

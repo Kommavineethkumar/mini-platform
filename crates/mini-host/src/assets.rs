@@ -112,7 +112,7 @@ pub(crate) fn embedded(path: &str) -> Option<Response> {
 
 /// `GET /` and any non-API path: the shell (SPA fallback to index.html).
 pub async fn shell(State(s): State<S>, uri: Uri, headers: HeaderMap, relayed: Option<Extension<Relayed>>) -> Response {
-    if let Some(refused) = refused(&s, &headers, relayed.is_some()) {
+    if let Some(refused) = refused(&s, &headers, relayed.map(|r| r.0)) {
         return refused;
     }
     let Some(dir) = &s.ui_dir else { return embedded(uri.path()).unwrap_or_else(not_found) };
@@ -139,7 +139,7 @@ pub async fn app_asset(
     headers: HeaderMap,
     relayed: Option<Extension<Relayed>>,
 ) -> Response {
-    if let Some(refused) = refused(&s, &headers, relayed.is_some()) {
+    if let Some(refused) = refused(&s, &headers, relayed.map(|r| r.0)) {
         return refused;
     }
     let Ok(installs) = s.store.apps_by_id(&id) else { return not_found() };
@@ -204,11 +204,15 @@ pub async fn app_asset(
 /// The refusal of a token-less file request, if it gets one: it must arrive under one of this
 /// server's own names ([`crate::auth::names_this_server`], or delivered by the Relay gateway,
 /// `relayed`), so a page rebound to 127.0.0.1 is refused, and come from a page of this server
-/// ([`crate::auth::from_own_page`]).
-fn refused(s: &S, headers: &HeaderMap, relayed: bool) -> Option<Response> {
+/// ([`crate::auth::from_own_page`]) unless the gateway checked the Relay session's asset grant
+/// it names, which then is its authority.
+fn refused(s: &S, headers: &HeaderMap, relayed: Option<Relayed>) -> Option<Response> {
     let host = headers.get(axum::http::header::HOST).and_then(|value| value.to_str().ok());
-    if !relayed && !crate::auth::names_this_server(host, s.port()) {
+    if relayed.is_none() && !crate::auth::names_this_server(host, s.port()) {
         return Some((StatusCode::FORBIDDEN, crate::auth::NOT_OWN_NAME).into_response());
+    }
+    if relayed.is_some_and(|relayed| relayed.asset_grant) {
+        return None;
     }
     if !crate::auth::from_own_page(headers) {
         return Some((StatusCode::FORBIDDEN, crate::auth::NOT_OWN_PAGE).into_response());

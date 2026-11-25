@@ -300,35 +300,25 @@ async fn gateway_pairs_serves_ui_and_api_and_blocks_local_bootstrap() {
         .await
         .unwrap();
     assert_eq!(html.status(), 200);
-    assert_eq!(html.headers()["referrer-policy"], crate::auth::APP_REFERRER_POLICY);
+    // Through the tunnel the page names nothing to anyone: the grant in its URL is what lets its
+    // frames load its files.
+    assert_eq!(html.headers()["referrer-policy"], "no-referrer");
     let csp = html.headers()["content-security-policy"].to_str().unwrap();
     assert!(csp.contains("sandbox allow-scripts"));
     assert!(csp.contains("https://test.trycloudflare.com/_relay/assets/"));
-    // Opaque module requests intentionally carry neither cookies nor API tokens.
-    // The frame's own requests name the tunnel's origin in `Referer`, as the page's policy says.
+    // Opaque module requests intentionally carry neither cookies nor API tokens: the session's
+    // asset grant in their URL is their authority, whatever page they name (none, here).
     for name in ["main.js", "chunk.js"] {
         assert_eq!(
             get(&asset_url.replace("index.html", name))
                 .header("Origin", "null")
-                .header("Referer", "https://test.trycloudflare.com/")
+                .header("Sec-Fetch-Site", "cross-site")
                 .send()
                 .await
                 .unwrap()
                 .status(),
             200
         );
-    }
-    // Another website's sandboxed frame or script include gets none of the app's files.
-    for headers in [
-        &[("Origin", "null")][..],
-        &[("Origin", "null"), ("Referer", "https://evil.example/")],
-        &[("Sec-Fetch-Site", "cross-site"), ("Referer", "https://evil.example/")],
-    ] {
-        let mut request = get(&asset_url.replace("index.html", "main.js"));
-        for (name, value) in headers {
-            request = request.header(*name, *value);
-        }
-        assert_eq!(request.send().await.unwrap().status(), 403, "{headers:?}");
     }
     assert_eq!(
         get(&asset_url.replace("dev.test.relay", "dev.test.other"))

@@ -427,32 +427,118 @@ async fn a_forgotten_device_still_gets_401_even_at_the_cap() {
     host.stop().await.unwrap();
 }
 
+/// A host with an app linked, behind the real gateway guard on a local port, and a browser signed
+/// in to it through the tunnel (Host = the public hostname `relay.test`).
+struct Tunnel {
+    _dir: tempfile::TempDir,
+    host: crate::RunningHost,
+    http: reqwest::Client,
+    base: String,
+    /// The relay session's bearer token.
+    token: String,
+    /// The `Cookie` header the browser sends with the session.
+    cookie: String,
+}
+
+impl Tunnel {
+    async fn start() -> Self {
+        let (dir, host) = host().await;
+        let app_dir = dir.path().join("app");
+        std::fs::create_dir(&app_dir).unwrap();
+        let manifest = json!({"schema":"mini.app/v1","id":"dev.test.relay","name":"Relay fixture","version":"1.0.0",
+            "publisher":{"id":"test","name":"Test"},"entry":{"ui":"index.html"},
+            "views":[{"id":"main","title":"Test","slots":["pane"],"default":"pane"}]});
+        std::fs::write(app_dir.join("manifest.json"), manifest.to_string()).unwrap();
+        std::fs::write(app_dir.join("index.html"), "<script type=\"module\" src=\"./main.js\"></script>").unwrap();
+        std::fs::write(app_dir.join("main.js"), "export const ready=true;").unwrap();
+        crate::apps::dev_link(&host.state, &app_dir).unwrap();
+        *host.state.relay.url_override.lock().unwrap() = Some("https://relay.test".into());
+        let app = axum::Router::new()
+            .fallback_service(crate::api::router(host.state.clone(), true))
+            .layer(axum::middleware::from_fn_with_state(host.state.clone(), gateway::guard));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).await.unwrap() });
+        let http = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).build().unwrap();
+        let code = pair(&host, Scope::Full, false);
+        let response = http.post(format!("{base}/_relay/session")).header("host", "relay.test")
+            .json(&json!({"token": code, "deviceName": "Phone"})).send().await.unwrap();
+        assert_eq!(response.status(), 200);
+        let cookie = response.headers()["set-cookie"].to_str().unwrap().split(';').next().unwrap().to_owned();
+        let body: Value = response.json().await.unwrap();
+        let token = body["token"].as_str().unwrap().to_owned();
+        Tunnel { _dir: dir, host, http, base, token, cookie }
+    }
+
+    /// `GET path` through the tunnel, without the session's cookie.
+    fn get(&self, path: &str) -> reqwest::RequestBuilder {
+        self.http.get(format!("{}{path}", self.base)).header("host", "relay.test")
+    }
+
+    /// The app's own URL for `file`, under the asset grant the gateway hands the signed-in browser
+    /// when the shell frames the app's page.
+    async fn granted(&self, file: &str) -> String {
+        let page = self.get("/apps/dev.test.relay/1.0.0/index.html").header("cookie", &self.cookie)
+            .header("sec-fetch-site", "same-origin").send().await.unwrap();
+        assert_eq!(page.status(), 307);
+        let location = page.headers()["location"].to_str().unwrap();
+        assert!(location.starts_with("/_relay/assets/"), "{location}");
+        location.replace("index.html", file)
+    }
+}
+
 /// A request the gateway itself delivered arrives under the tunnel's public name, not a loopback
 /// one: the host's own-name rule for token-less files lets it through, and only it.
 #[tokio::test]
 async fn a_request_through_the_relay_gateway_still_loads() {
-    let (_dir, host) = host().await;
-    *host.state.relay.url_override.lock().unwrap() = Some("https://relay.test".into());
-    let app = axum::Router::new()
-        .fallback_service(crate::api::router(host.state.clone(), true))
-        .layer(axum::middleware::from_fn_with_state(host.state.clone(), gateway::guard));
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let base = format!("http://{}", listener.local_addr().unwrap());
-    tokio::spawn(async move { axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).await.unwrap() });
-    let http = reqwest::Client::new();
-    let code = pair(&host, Scope::Full, false);
-    let response = http.post(format!("{base}/_relay/session")).header("host", "relay.test")
-        .json(&json!({"token": code, "deviceName": "Phone"})).send().await.unwrap();
-    assert_eq!(response.status(), 200);
-    let cookie = response.headers()["set-cookie"].to_str().unwrap().split(';').next().unwrap().to_owned();
+    let t = Tunnel::start().await;
     for path in ["/", "/settings"] {
-        let shell = http.get(format!("{base}{path}")).header("host", "relay.test").header("cookie", &cookie)
-            .header("sec-fetch-site", "same-origin").send().await.unwrap();
+        let shell = t.get(path).header("cookie", &t.cookie).header("sec-fetch-site", "same-origin").send().await.unwrap();
         assert_eq!(shell.status(), 200, "{path}");
         assert!(shell.text().await.unwrap().contains("<html"), "{path}");
     }
+    let page = t.get(&t.granted("index.html").await).header("sec-fetch-site", "same-origin").send().await.unwrap();
+    assert_eq!(page.status(), 200);
     // The same name sent straight to the local host, past the gateway, is not one of its own.
-    let direct = http.get(format!("{}/", host.url())).header("host", "relay.test").send().await.unwrap();
+    let direct = t.http.get(format!("{}/", t.host.url())).header("host", "relay.test").send().await.unwrap();
     assert_eq!(direct.status(), 403);
     assert_eq!(direct.text().await.unwrap(), crate::auth::NOT_OWN_NAME);
+}
+
+/// Every response through the tunnel tells the browser to send no `Referer`: a page there that
+/// contacts another site must not hand it the tunnel's name.
+#[tokio::test]
+async fn a_response_through_the_gateway_never_asks_the_browser_to_send_a_referer() {
+    let t = Tunnel::start().await;
+    let mut responses = vec![
+        t.get("/").header("cookie", &t.cookie).header("sec-fetch-site", "same-origin").send().await.unwrap(),
+        t.get("/").send().await.unwrap(),
+    ];
+    for file in ["index.html", "main.js"] {
+        responses.push(t.get(&t.granted(file).await).header("sec-fetch-site", "same-origin").send().await.unwrap());
+    }
+    for response in responses {
+        assert_eq!(response.status(), 200, "{}", response.url());
+        assert_eq!(response.headers()["referrer-policy"], "no-referrer", "{}", response.url());
+    }
+}
+
+/// An app's page through the tunnel names nothing in `Referer`, so its sandboxed frame's requests
+/// for its own files are authorised by the asset grant in their URL (the Relay session's), which
+/// the gateway checks, not by the page they come from.
+#[tokio::test]
+async fn a_sandboxed_app_file_request_with_the_sessions_credential_loads_through_the_gateway_without_a_referer() {
+    let t = Tunnel::start().await;
+    let script = t.granted("main.js").await;
+    let response = t.get(&script).header("origin", "null").header("sec-fetch-site", "cross-site").send().await.unwrap();
+    assert_eq!(response.status(), 200);
+    assert!(response.headers().contains_key("access-control-allow-origin"));
+    assert_eq!(response.text().await.unwrap(), "export const ready=true;");
+    // Without the grant there is nothing to go on.
+    let bare = t.get("/apps/dev.test.relay/1.0.0/main.js").header("origin", "null").send().await.unwrap();
+    assert_eq!(bare.status(), 401);
+    // The grant is the session's: once that is revoked, so is the grant.
+    revoke_session(&t.host, &t.token);
+    let revoked = t.get(&script).header("origin", "null").header("sec-fetch-site", "cross-site").send().await.unwrap();
+    assert_eq!(revoked.status(), 401);
 }
