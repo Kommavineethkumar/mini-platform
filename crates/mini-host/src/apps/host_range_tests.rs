@@ -149,12 +149,13 @@ fn a_folder_linked_in_developer_mode_is_held_to_the_range_too() {
 #[test]
 fn precedence_ignores_build_metadata_and_puts_prereleases_below_their_release() {
     let m = |min: Option<&str>, max: Option<&str>| {
-        let mut x = Manifest::default();
-        x.name = "Ranged".into();
-        x.id = ID.into();
-        x.min_host = min.map(String::from);
-        x.max_host = max.map(String::from);
-        x
+        Manifest {
+            name: "Ranged".into(),
+            id: ID.into(),
+            min_host: min.map(String::from),
+            max_host: max.map(String::from),
+            ..Manifest::default()
+        }
     };
     assert!(check_host_range(&m(Some("0.1.1"), None), "0.1.1+build.7").is_ok(), "build metadata does not count");
     assert!(check_host_range(&m(None, Some("0.1.1+a")), "0.1.1+b").is_ok(), "equal precedence is inside");
