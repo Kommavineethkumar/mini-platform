@@ -1,5 +1,6 @@
 //! One-use pairing grants and bounded, expiring remote sessions. No credential is persisted.
 use super::devices;
+use crate::grants::{Grants, Package};
 use crate::state::{hash_token, random_token, S};
 use mini_contract::{now_ms, Event};
 use mini_store::TokenKind;
@@ -77,7 +78,8 @@ pub struct Session {
 pub struct Sessions {
     pairs: HashMap<String, (i64, Scope, bool)>,
     sessions: HashMap<String, Session>,
-    assets: HashMap<String, (String, String)>,
+    /// App file grants (`/_relay/assets/{grant}/...`), each owned by a session's token hash.
+    assets: Grants<String>,
 }
 
 impl Sessions {
@@ -184,7 +186,7 @@ impl Sessions {
     fn prune(&mut self, state: &S) {
         // A transient storage error must not orphan a live credential from management.
         self.sessions.retain(|hash, s| s.metadata.expires_at > now_ms() && !matches!(state.store.token_lookup(hash), Ok(None)));
-        self.assets.retain(|_, (owner, _)| self.sessions.contains_key(owner));
+        self.assets.retain(|owner| self.sessions.contains_key(owner));
     }
 
     pub fn get(&mut self, state: &S, token: &str) -> Option<Session> {
@@ -226,7 +228,7 @@ impl Sessions {
         };
         state.store.token_delete(&hash).map_err(|e| anyhow::anyhow!(e.message))?;
         self.sessions.remove(&hash);
-        self.assets.retain(|_, (owner, _)| owner != &hash);
+        self.assets.retain(|owner| owner != &hash);
         state.remote.remove_relay_session(id);
         // No token/hash in the event. Existing socket listeners recheck their own credential.
         state.emit(Event::new("relay.sessions.changed", json!({})));
@@ -262,24 +264,21 @@ impl Sessions {
         if !self.sessions.contains_key(&owner) {
             return None;
         }
-        if let Some((grant, _)) = self.assets.iter().find(|(_, (s, p))| s == &owner && p == package) {
-            return Some(grant.clone());
-        }
-        if self.assets.len() >= 1024 {
-            return None;
-        }
-        let grant = random_token("masset");
-        self.assets.insert(grant.clone(), (owner, package.into()));
-        Some(grant)
+        let package = Package::of_prefix(package)?;
+        Some(self.assets.mint(owner, package, now_ms()))
     }
 
+    #[cfg(test)]
+    pub(crate) fn asset_count(&self) -> usize {
+        self.assets.len()
+    }
+
+    /// Whether `grant` is live, covers `path` (segment-exact, see [`Package::contains`]) and its
+    /// session is still signed in. Each successful use renews the grant.
     pub fn asset_allowed(&mut self, state: &S, grant: &str, path: &str) -> bool {
-        let Some((owner, package)) = self.assets.get(grant) else { return false };
-        if !path.starts_with(package) {
-            return false;
-        }
-        let Some(session) = self.sessions.get_mut(owner) else { return false };
-        if session.metadata.expires_at <= now_ms() || crate::auth::live_token(state, owner).is_err() {
+        let Some(owner) = self.assets.open(grant, path, now_ms()).cloned() else { return false };
+        let Some(session) = self.sessions.get_mut(&owner) else { return false };
+        if session.metadata.expires_at <= now_ms() || crate::auth::live_token(state, &owner).is_err() {
             return false;
         }
         session.metadata.last_seen_at = now_ms();

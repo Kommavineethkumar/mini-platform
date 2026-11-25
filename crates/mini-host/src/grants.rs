@@ -1,0 +1,294 @@
+//! App file grants: an installed app's files reach its frame only under an unguessable path that
+//! covers that one app id and version. The Relay gateway keeps a table of them for its
+//! `/_relay/assets/{grant}/...` paths.
+//!
+//! A `Referer` cannot tell the shell from an app's frame (the frame can strip its path, or move to
+//! another one), so a grant is minted only when the browser says the shell or the person asked
+//! ([`asker`]); an app's frame asking for another app's public name is refused outright.
+
+use axum::http::HeaderMap;
+use std::collections::HashMap;
+
+/// How long a grant keeps working after its last use. Each use renews it.
+pub(crate) const GRANT_IDLE_MS: i64 = 8 * 60 * 60 * 1000;
+/// The most grants a table holds; minting past it drops expired grants, then the least recently used.
+pub(crate) const MAX_GRANTS: usize = 1024;
+
+/// Who the browser says made a request, from `Sec-Fetch-Site`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Asker {
+    /// `same-origin` (the shell framing an app) or `none` (the person, a top-level webview).
+    Own,
+    /// `cross-site` or `same-site` (a sandboxed frame, another site), or a header that is sent twice,
+    /// is not text or says anything else.
+    Foreign,
+    /// No `Sec-Fetch-Site`: a browser without fetch metadata, or a non-browser client.
+    Unknown,
+}
+
+/// What `Sec-Fetch-Site` says about who made the request.
+pub(crate) fn asker(headers: &HeaderMap) -> Asker {
+    let mut values = headers.get_all("sec-fetch-site").iter();
+    let Some(first) = values.next() else {
+        return Asker::Unknown;
+    };
+    if values.next().is_some() {
+        return Asker::Foreign;
+    }
+    match first.to_str() {
+        Ok("same-origin" | "none") => Asker::Own,
+        _ => Asker::Foreign,
+    }
+}
+
+/// One app id and version, as `/apps/{id}/{version}/` names it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Package {
+    id: String,
+    version: String,
+}
+
+impl Package {
+    /// The package a public app path (`/apps/{id}/{version}/{file}`) names, when that path stays in it.
+    pub(crate) fn of_path(path: &str) -> Option<Package> {
+        let rest = path.strip_prefix("/apps/")?;
+        let mut parts = rest.splitn(3, '/');
+        let (id, version, _) = (parts.next()?, parts.next()?, parts.next()?);
+        let package = Package { id: id.into(), version: version.into() };
+        (plain(id) && plain(version) && package.contains(path)).then_some(package)
+    }
+
+    /// The package `prefix` (`/apps/{id}/{version}/`) names.
+    pub(crate) fn of_prefix(prefix: &str) -> Option<Package> {
+        let rest = prefix.strip_prefix("/apps/")?.strip_suffix('/')?;
+        let (id, version) = rest.split_once('/')?;
+        let package = Package { id: id.into(), version: version.into() };
+        (plain(id) && plain(version)).then_some(package)
+    }
+
+    /// The public path every file of this package starts with: `/apps/{id}/{version}/`.
+    pub(crate) fn prefix(&self) -> String {
+        format!("/apps/{}/{}/", self.id, self.version)
+    }
+
+    /// Whether `path` is a file of this package: under its prefix, and no segment after it leaves
+    /// its directory (`.`, `..` or a separator, plain or percent-encoded).
+    pub(crate) fn contains(&self, path: &str) -> bool {
+        path.strip_prefix(&self.prefix()).is_some_and(|rest| rest.split('/').all(inside))
+    }
+}
+
+/// A segment that names one thing: not empty, not `.` or `..`, and no separator, even encoded.
+fn plain(segment: &str) -> bool {
+    !segment.is_empty() && inside(segment)
+}
+
+/// A segment that does not leave its directory: not `.` or `..`, and no separator, even encoded.
+fn inside(segment: &str) -> bool {
+    let decoded = crate::auth::percent_decode(segment);
+    !matches!(decoded.as_str(), "." | "..") && !decoded.contains(['/', '\\'])
+}
+
+struct Entry<O> {
+    owner: O,
+    package: Package,
+    /// When it was minted or last opened (ms).
+    used: i64,
+}
+
+/// A bounded table of grants. `O` is what a grant belongs to besides its package (the Relay
+/// session on the gateway; nothing elsewhere).
+pub(crate) struct Grants<O> {
+    entries: HashMap<String, Entry<O>>,
+}
+
+impl<O> Default for Grants<O> {
+    fn default() -> Self {
+        Grants { entries: HashMap::new() }
+    }
+}
+
+fn expired(used: i64, now: i64) -> bool {
+    now.saturating_sub(used) >= GRANT_IDLE_MS
+}
+
+impl<O> Grants<O> {
+    /// A fresh grant for `package`, owned by `owner`. Every navigation gets its own; a full table
+    /// first drops every expired grant, then the least recently used one.
+    pub(crate) fn mint(&mut self, owner: O, package: Package, now: i64) -> String {
+        if self.entries.len() >= MAX_GRANTS {
+            self.entries.retain(|_, entry| !expired(entry.used, now));
+        }
+        if self.entries.len() >= MAX_GRANTS {
+            let oldest = self.entries.iter().min_by_key(|(_, entry)| entry.used).map(|(grant, _)| grant.clone());
+            if let Some(oldest) = oldest {
+                self.entries.remove(&oldest);
+            }
+        }
+        let grant = crate::state::random_token("masset");
+        self.entries.insert(grant.clone(), Entry { owner, package, used: now });
+        grant
+    }
+
+    /// The owner of `grant` when it is live and covers `path`; opening it renews it. An expired
+    /// grant is removed, so it stays gone however the clock moves afterwards.
+    pub(crate) fn open(&mut self, grant: &str, path: &str, now: i64) -> Option<&O> {
+        if expired(self.entries.get(grant)?.used, now) {
+            self.entries.remove(grant);
+            return None;
+        }
+        let entry = self.entries.get_mut(grant)?;
+        if !entry.package.contains(path) {
+            return None;
+        }
+        entry.used = entry.used.max(now);
+        Some(&entry.owner)
+    }
+
+    /// Keeps only the grants whose owner `keep` accepts.
+    pub(crate) fn retain(&mut self, mut keep: impl FnMut(&O) -> bool) {
+        self.entries.retain(|_, entry| keep(&entry.owner));
+    }
+
+    pub(crate) fn clear(&mut self) {
+        self.entries.clear();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn len(&self) -> usize {
+        self.entries.len()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const HOUR: i64 = 60 * 60 * 1000;
+    const START: i64 = 1_000_000;
+
+    fn notes() -> Package {
+        Package::of_prefix("/apps/notes/1.0.0/").unwrap()
+    }
+
+    fn mint(grants: &mut Grants<()>, package: Package, now: i64) -> String {
+        grants.mint((), package, now)
+    }
+
+    #[test]
+    fn each_navigation_gets_a_fresh_grant() {
+        let mut grants = Grants::default();
+        let first = mint(&mut grants, notes(), START);
+        let second = mint(&mut grants, notes(), START);
+        assert_ne!(first, second);
+        assert_eq!(grants.len(), 2);
+        for grant in [&first, &second] {
+            assert!(grants.open(grant, "/apps/notes/1.0.0/main.js", START).is_some());
+        }
+    }
+
+    #[test]
+    fn a_grant_unused_for_eight_hours_stops_working() {
+        let mut grants = Grants::default();
+        let grant = mint(&mut grants, notes(), START);
+        assert!(grants.open(&grant, "/apps/notes/1.0.0/main.js", START + GRANT_IDLE_MS - 1).is_some());
+        let idle_from = START + GRANT_IDLE_MS - 1;
+        assert!(grants.open(&grant, "/apps/notes/1.0.0/main.js", idle_from + GRANT_IDLE_MS).is_none());
+        // An expired grant is gone: it does not come back however the clock moves.
+        assert!(grants.open(&grant, "/apps/notes/1.0.0/main.js", idle_from).is_none());
+        assert_eq!(grants.len(), 0);
+    }
+
+    #[test]
+    fn a_used_grant_is_renewed() {
+        let mut grants = Grants::default();
+        let grant = mint(&mut grants, notes(), START);
+        let mut now = START;
+        // Used every seven hours for two days: never eight hours idle, so it keeps working.
+        for _ in 0..7 {
+            now += 7 * HOUR;
+            assert!(grants.open(&grant, "/apps/notes/1.0.0/index.html", now).is_some(), "{now}");
+        }
+        assert!(grants.open(&grant, "/apps/notes/1.0.0/index.html", now + GRANT_IDLE_MS).is_none());
+    }
+
+    #[test]
+    fn a_full_table_drops_the_least_recently_used_grant() {
+        let mut grants = Grants::default();
+        let oldest = mint(&mut grants, notes(), START);
+        let rest: Vec<String> = (1..MAX_GRANTS as i64).map(|i| mint(&mut grants, notes(), START + i)).collect();
+        // The oldest grant is used again: the next oldest is now the least recently used.
+        let now = START + MAX_GRANTS as i64;
+        assert!(grants.open(&oldest, "/apps/notes/1.0.0/a.js", now).is_some());
+        let newest = mint(&mut grants, notes(), now + 1);
+        assert_eq!(grants.len(), MAX_GRANTS);
+        assert!(grants.open(&newest, "/apps/notes/1.0.0/a.js", now + 2).is_some());
+        assert!(grants.open(&oldest, "/apps/notes/1.0.0/a.js", now + 2).is_some());
+        assert!(grants.open(&rest[0], "/apps/notes/1.0.0/a.js", now + 2).is_none());
+        assert!(grants.open(&rest[1], "/apps/notes/1.0.0/a.js", now + 2).is_some());
+    }
+
+    #[test]
+    fn a_full_table_drops_every_expired_grant_first() {
+        let mut grants = Grants::default();
+        for i in 0..MAX_GRANTS as i64 - 1 {
+            mint(&mut grants, notes(), START + i);
+        }
+        let live = mint(&mut grants, notes(), START + GRANT_IDLE_MS);
+        let now = START + MAX_GRANTS as i64 + GRANT_IDLE_MS;
+        let newest = mint(&mut grants, notes(), now);
+        // The expired grants are all gone, and both live ones are kept.
+        assert_eq!(grants.len(), 2);
+        assert!(grants.open(&live, "/apps/notes/1.0.0/a.js", now).is_some());
+        assert!(grants.open(&newest, "/apps/notes/1.0.0/a.js", now).is_some());
+    }
+
+    #[test]
+    fn a_grant_for_one_app_does_not_open_another() {
+        let mut grants = Grants::default();
+        let grant = mint(&mut grants, notes(), START);
+        for path in [
+            "/apps/other/1.0.0/main.js",
+            "/apps/notes/1.0.01/main.js",
+            "/apps/notes/1.0.0",
+            "/apps/notes/1.0.0/../../other/1.0.0/main.js",
+            "/apps/notes/1.0.0/%2e%2e/%2E%2E/other/1.0.0/main.js",
+            "/apps/notes/1.0.0/ui/..%2F..%2F..%2Fother/1.0.0/main.js",
+            "/apps/notes/1.0.0/./main.js",
+            "/apps/notes/1.0.0/a\\..\\..\\b",
+            "/_grant/x/apps/notes/1.0.0/main.js",
+        ] {
+            assert!(grants.open(&grant, path, START).is_none(), "{path}");
+        }
+        assert!(grants.open(&grant, "/apps/notes/1.0.0/", START).is_some());
+        assert!(grants.open(&grant, "/apps/notes/1.0.0/ui/index.html", START).is_some());
+        assert!(grants.open("masset_made_up", "/apps/notes/1.0.0/main.js", START).is_none());
+        assert_eq!(Package::of_path("/apps/notes/1.0.01/main.js"), Package::of_prefix("/apps/notes/1.0.01/"));
+        assert_ne!(Package::of_path("/apps/notes/1.0.01/main.js"), Some(notes()));
+        assert_eq!(Package::of_path("/apps/../1.0.0/main.js"), None);
+        assert_eq!(Package::of_path("/apps/notes/1.0.0/../x"), None);
+    }
+
+    #[test]
+    fn only_same_origin_or_none_says_the_shell_or_the_person_asked() {
+        let with = |values: &[&'static str]| {
+            let mut headers = HeaderMap::new();
+            for value in values {
+                headers.append("sec-fetch-site", axum::http::HeaderValue::from_static(value));
+            }
+            asker(&headers)
+        };
+        assert_eq!(with(&["same-origin"]), Asker::Own);
+        assert_eq!(with(&["none"]), Asker::Own);
+        assert_eq!(with(&["cross-site"]), Asker::Foreign);
+        assert_eq!(with(&["same-site"]), Asker::Foreign);
+        assert_eq!(with(&["Same-Origin"]), Asker::Foreign);
+        assert_eq!(with(&["same-origin", "same-origin"]), Asker::Foreign);
+        assert_eq!(with(&[]), Asker::Unknown);
+    }
+}

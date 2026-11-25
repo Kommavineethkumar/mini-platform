@@ -186,19 +186,17 @@ pub async fn guard(State(state): State<S>, mut req: Request, next: Next) -> Resp
         if let Some(session) = &session {
             // The cookie is `SameSite=None`, so another site's `<script src>` carries it too; the
             // grant URL would then serve the app's files to that page. Only this server's own page
-            // (the shell framing the app) gets one.
-            if !crate::auth::says_own_page(req.headers()) {
+            // (the shell framing the app) gets one. A sandboxed app frame says `cross-site` whatever
+            // `Referer` it sends, so it never gets one, not even for its own app's public name: its
+            // files reach it only under the grant the shell's navigation got. A browser without fetch
+            // metadata keeps the `Referer` rule.
+            if !crate::auth::says_own_page(req.headers())
+                || crate::grants::asker(req.headers()) == crate::grants::Asker::Foreign
+            {
                 return (StatusCode::FORBIDDEN, crate::auth::NOT_OWN_PAGE).into_response();
             }
-            let components: Vec<_> = path.splitn(5, '/').collect();
-            if components.len() == 5 {
-                let package = format!("/apps/{}/{}/", components[2], components[3]);
-                let grant = state
-                    .relay
-                    .sessions
-                    .lock()
-                    .unwrap()
-                    .asset_grant(session, &package);
+            if let Some(package) = crate::grants::Package::of_path(&path) {
+                let grant = state.relay.sessions.lock().unwrap().asset_grant(session, &package.prefix());
                 if let Some(grant) = grant {
                     let location = format!("/_relay/assets/{grant}{}", req.uri());
                     return private(axum::response::Redirect::temporary(&location).into_response());

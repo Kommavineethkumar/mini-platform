@@ -33,6 +33,7 @@ pub mod engines;
 pub mod env;
 pub mod environments;
 pub mod error;
+mod grants; // per-app file grants: an app's files reach only its own frame
 pub mod hygiene;
 pub mod intents;
 pub mod listing;

@@ -443,15 +443,19 @@ struct Tunnel {
 impl Tunnel {
     async fn start() -> Self {
         let (dir, host) = host().await;
-        let app_dir = dir.path().join("app");
-        std::fs::create_dir(&app_dir).unwrap();
-        let manifest = json!({"schema":"mini.app/v1","id":"dev.test.relay","name":"Relay fixture","version":"1.0.0",
-            "publisher":{"id":"test","name":"Test"},"entry":{"ui":"index.html"},
-            "views":[{"id":"main","title":"Test","slots":["pane"],"default":"pane"}]});
-        std::fs::write(app_dir.join("manifest.json"), manifest.to_string()).unwrap();
-        std::fs::write(app_dir.join("index.html"), "<script type=\"module\" src=\"./main.js\"></script>").unwrap();
-        std::fs::write(app_dir.join("main.js"), "export const ready=true;").unwrap();
-        crate::apps::dev_link(&host.state, &app_dir).unwrap();
+        // The app the tests frame, and another installed app whose files it must not read.
+        for (folder, id) in [("app", "dev.test.relay"), ("other", "dev.test.other")] {
+            let app_dir = dir.path().join(folder);
+            std::fs::create_dir(&app_dir).unwrap();
+            let manifest = json!({"schema":"mini.app/v1","id":id,"name":"Relay fixture","version":"1.0.0",
+                "publisher":{"id":"test","name":"Test"},"entry":{"ui":"index.html"},
+                "views":[{"id":"main","title":"Test","slots":["pane"],"default":"pane"}]});
+            std::fs::write(app_dir.join("manifest.json"), manifest.to_string()).unwrap();
+            std::fs::write(app_dir.join("index.html"), "<script type=\"module\" src=\"./main.js\"></script>").unwrap();
+            std::fs::write(app_dir.join("main.js"), "export const ready=true;").unwrap();
+            std::fs::write(app_dir.join("secret.js"), "export const secret=1;").unwrap();
+            crate::apps::dev_link(&host.state, &app_dir).unwrap();
+        }
         *host.state.relay.url_override.lock().unwrap() = Some("https://relay.test".into());
         let app = axum::Router::new()
             .fallback_service(crate::api::router(host.state.clone(), true))
@@ -584,15 +588,15 @@ async fn a_request_without_fetch_metadata_or_own_referer_gets_no_grant() {
 }
 
 /// The shell frames an app's page with a same-origin navigation (and the gateway's `no-referrer`
-/// keeps it from naming itself); a typed navigation reports `none`; a page that does name this
-/// tunnel in `Referer` passes whatever the site header says.
+/// keeps it from naming itself); a typed navigation reports `none`. A `cross-site` request is a
+/// sandboxed frame's (Task 19), so naming this tunnel in `Referer` no longer earns it a grant.
 #[tokio::test]
 async fn the_shells_own_app_frame_through_the_tunnel_still_gets_its_grant() {
     let t = Tunnel::start().await;
     let cases = [
         ("same-origin", None),
         ("none", None),
-        ("cross-site", Some("https://relay.test/")),
+        ("same-origin", Some("https://relay.test/")),
     ];
     for (site, referer) in cases {
         let mut request = t.get(APP_PAGE).header("cookie", &t.cookie).header("sec-fetch-site", site);
@@ -603,6 +607,9 @@ async fn the_shells_own_app_frame_through_the_tunnel_still_gets_its_grant() {
         assert_eq!(page.status(), 307, "{site}");
         assert!(page.headers()["location"].to_str().unwrap().starts_with("/_relay/assets/"), "{site}");
     }
+    let frame = t.get(APP_PAGE).header("cookie", &t.cookie).header("sec-fetch-site", "cross-site")
+        .header("referer", "https://relay.test/").send().await.unwrap();
+    assert_no_grant(frame, "cross-site with this tunnel's referer").await;
 }
 
 /// Once granted, the app's frame (sandboxed: `Origin: null`, `cross-site`, no `Referer`) still
@@ -615,4 +622,97 @@ async fn a_granted_app_frame_still_loads_its_own_files() {
         let response = t.get(&url).header("origin", "null").header("sec-fetch-site", "cross-site").send().await.unwrap();
         assert_eq!(response.status(), 200, "{file}");
     }
+}
+
+const OTHER_APP_FILE: &str = "/apps/dev.test.other/1.0.0/secret.js";
+
+/// A sandboxed app frame's own request: `cross-site`, with the session cookie and a `Referer` that
+/// is only this server's origin (what `strict-origin-when-cross-origin` leaves of the grant URL).
+fn from_app_frame(t: &Tunnel, path: &str) -> reqwest::RequestBuilder {
+    t.get(path)
+        .header("cookie", &t.cookie)
+        .header("sec-fetch-site", "cross-site")
+        .header("referer", "https://relay.test/")
+}
+
+fn grants_held(t: &Tunnel) -> usize {
+    t.host.state.relay.sessions.lock().unwrap().asset_count()
+}
+
+/// An app's frame naming another installed app's public file gets no grant to it.
+#[tokio::test]
+async fn an_app_frame_cannot_get_another_apps_file() {
+    let t = Tunnel::start().await;
+    assert_no_grant(from_app_frame(&t, OTHER_APP_FILE).send().await.unwrap(), "another app's file").await;
+}
+
+/// Not even its own app's public name: the frame's files come only under the shell's grant.
+#[tokio::test]
+async fn an_app_frame_cannot_get_a_grant_by_naming_its_own_app() {
+    let t = Tunnel::start().await;
+    assert_no_grant(from_app_frame(&t, APP_SCRIPT).send().await.unwrap(), "own app, origin referer").await;
+    let full = t.get(APP_SCRIPT)
+        .header("cookie", &t.cookie)
+        .header("sec-fetch-site", "cross-site")
+        .header("referer", "https://relay.test/_relay/assets/x/apps/dev.test.relay/1.0.0/index.html")
+        .send()
+        .await
+        .unwrap();
+    assert_no_grant(full, "own app, full referer").await;
+}
+
+/// The shell framing the app gets a grant, a fresh one on every navigation, and the frame loads
+/// its files under either.
+#[tokio::test]
+async fn the_shell_frame_navigation_gets_a_grant_and_the_frame_loads_its_own_files() {
+    let t = Tunnel::start().await;
+    let first = t.granted("main.js").await;
+    let second = t.granted("main.js").await;
+    assert_ne!(first, second);
+    for url in [&first, &second] {
+        let response = t.get(url).header("origin", "null").header("sec-fetch-site", "cross-site").send().await.unwrap();
+        assert_eq!(response.status(), 200, "{url}");
+    }
+}
+
+/// A grant covers exactly its app id and version: not another app, not a version that only starts
+/// the same, and not a path that climbs out of the package.
+#[tokio::test]
+async fn a_grant_for_one_app_does_not_open_another() {
+    let t = Tunnel::start().await;
+    let own = t.granted("main.js").await;
+    let grant = own.strip_suffix("/apps/dev.test.relay/1.0.0/main.js").unwrap();
+    for path in [
+        "/apps/dev.test.other/1.0.0/secret.js",
+        "/apps/dev.test.relay/1.0.01/main.js",
+        "/apps/dev.test.relay/1.0.0/..%2F..%2Fdev.test.other%2F1.0.0%2Fsecret.js",
+        "/apps/dev.test.relay/1.0.0/%2e%2e%2F%2e%2e%2Fdev.test.other/1.0.0/secret.js",
+    ] {
+        let response = t.get(&format!("{grant}{path}")).header("origin", "null")
+            .header("sec-fetch-site", "cross-site").send().await.unwrap();
+        assert_eq!(response.status(), 401, "{path}");
+    }
+}
+
+/// A browser that sends no fetch metadata keeps the `Referer` rule: this server's page gets a
+/// grant, any other page does not.
+#[tokio::test]
+async fn a_browser_without_fetch_metadata_keeps_the_old_rule() {
+    let t = Tunnel::start().await;
+    let own = t.get(APP_PAGE).header("cookie", &t.cookie).header("referer", "https://relay.test/").send().await.unwrap();
+    assert_eq!(own.status(), 307);
+    assert!(own.headers()["location"].to_str().unwrap().starts_with("/_relay/assets/"));
+    let foreign = t.get(APP_PAGE).header("cookie", &t.cookie).header("referer", "https://evil.example/").send().await.unwrap();
+    assert_no_grant(foreign, "foreign referer").await;
+}
+
+/// A refused request leaves the grant table exactly as it was.
+#[tokio::test]
+async fn a_refused_request_mints_nothing() {
+    let t = Tunnel::start().await;
+    t.granted("main.js").await;
+    let before = grants_held(&t);
+    assert_no_grant(from_app_frame(&t, OTHER_APP_FILE).send().await.unwrap(), "refused").await;
+    assert_no_grant(from_app_frame(&t, APP_SCRIPT).send().await.unwrap(), "refused").await;
+    assert_eq!(grants_held(&t), before);
 }
