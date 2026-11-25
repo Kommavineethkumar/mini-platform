@@ -208,8 +208,8 @@ describe("ReaderSession: closing documents never overlaps the next open", () => 
     const e = strictEngine(15);
     const s = new ReaderSession();
     let release!: () => void;
-    const slow = h.openPdf.getMockImplementation()!;
-    h.openPdf.mockImplementationOnce(async (...a: unknown[]) => { const doc = await slow(...a); await new Promise<void>((r) => { release = r; }); return doc; }); // made, then held back
+    const slow = h.openPdf.getMockImplementation() as typeof h.openPdf;
+    h.openPdf.mockImplementationOnce(async (...a: Parameters<typeof h.openPdf>) => { const doc = await slow(...a); await new Promise<void>((r) => { release = r; }); return doc; }); // made, then held back
     const first = s.openBytes(bytes(), "slow.pdf");
     await tick();
     const second = s.openBytes(bytes(), "second.pdf"); // the first load is now stale and still being read
