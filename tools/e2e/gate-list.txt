@@ -47,7 +47,7 @@ persistence.e2e.mjs
 # see open-items for the AP-05 flake and the loop counts.
 cross-app.e2e.mjs
 # Added in wave 2 Task 14 (new): a person joins a team from an invite and onboards (SH-04, SH-05, PO-02). A scratch Portal
-# and a fresh profile; 13 checks passed, 0 failed, twice in a row (fix round 2; see the Task 14 report for the measured runs).
+# and a fresh profile; 13 checks passed, 0 failed, twice in a row at 4a103524 (fix round 3; task-14-fix3-e2e-run1.log and run2.log, see the Task 14 report).
 first-run.e2e.mjs
 # Needs the review_fixture example. `cargo test --workspace` (an earlier gate step) builds it at
 # $CARGO_TARGET_DIR/debug/examples/review_fixture, which is where the script looks; it writes to MINI_SHOTS.
