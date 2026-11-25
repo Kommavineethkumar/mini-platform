@@ -261,7 +261,7 @@ ul.plain { margin: 0; padding-left: 18px; font-size: 13px; display: flex; flex-d
   .tv-c-assignee, .tv-c-field, .tv-c-ms { display: none; }
   .tv-c-title { width: auto; }
   .tv-sub { display: block; }
-  .tv-c-due { display: none; }
+  .tv:not(.pf-table) .tv-c-due { display: none; }
 }
 
 /* ---------------------------------------------------------------- shortcuts, share, blockers */

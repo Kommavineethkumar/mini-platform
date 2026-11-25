@@ -60,7 +60,7 @@ export function Dock(p: DockProps) {
     const report = () => {
       raf = 0;
       const r = el.getBoundingClientRect();
-      const sz = empty ? { w: 0, h: 0 } : dockSize(r.width, r.height);
+      const sz = empty ? { w: 0, h: 0 } : dockSize(open ? Math.max(r.width, DOCK.cardW) : r.width, r.height);
       const key = `${sz.w}x${sz.h}`;
       if (key !== last) { last = key; mini.island.dock(sz.w, sz.h); }
     };

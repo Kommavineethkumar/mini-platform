@@ -70,6 +70,13 @@ try {
   assert.equal(await focused(), first, 'ArrowUp returns to the first row');
   await L.page.keyboard.press('Enter');
   assert.equal(await L.frame.locator('.pf-mark[aria-pressed="true"]').count() + await L.frame.locator('tr[aria-selected="true"], tr.sel').count() > 0, true, 'Enter on a row selects it on the timeline and in the table');
+  await L.page.setViewportSize({ width: 375, height: 700 });
+  const dueAlignment = await L.frame.locator('.pf-table').evaluate((table) => {
+    const header = [...table.querySelectorAll('th')].find((th) => th.textContent.trim() === 'Due').getBoundingClientRect();
+    const cell = table.querySelector('tbody .tv-c-due').getBoundingClientRect();
+    return { visible: cell.width > 0, aligned: Math.abs(cell.left - header.left) < 1 && Math.abs(cell.right - header.right) < 1 };
+  });
+  assert.deepEqual(dueAlignment, { visible: true, aligned: true }, 'portfolio due dates remain under the Due heading at narrow widths');
   assert.deepEqual(L.errors, []);
 
   // ---- a limited viewer

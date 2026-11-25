@@ -1,0 +1,114 @@
+import assert from 'node:assert/strict';
+import { chromium } from 'playwright-core';
+
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true });
+try {
+  for (const width of [390, 1200]) {
+    const page = await browser.newPage({ viewport: { width, height: 600 } });
+    await page.routeWebSocket('**/*', (ws) => ws.close());
+    await page.route('**/*', (route) => {
+      const url = new URL(route.request().url());
+      if (url.origin !== process.env.TEST_BASE_URL) return route.abort();
+      if (url.pathname.startsWith('/api/')) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(url.pathname === '/api/v1/relay' ? { status: { state: 'stopped', sessions: 0 } } : url.pathname === '/api/v1/settings' ? { 'appearance.look': 'liquid' } : []) });
+      return route.continue();
+    });
+    await page.goto(`${process.env.TEST_BASE_URL}/lab/band/index.html`);
+    await page.waitForFunction(() => window.__lab);
+    await page.evaluate(async () => {
+      await (await import('/src/api/client.ts')).bootstrap();
+      const glass = await import('/src/state/glass.ts'); glass.setGlassSupported(true); glass.lookPref.value = 'liquid';
+      window.__lab.store.navigate('settings');
+    });
+    await page.getByRole('heading', { name: 'General', exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Appearance', exact: true }).click();
+    await page.getByRole('heading', { name: 'Appearance', exact: true }).waitFor();
+    const layout = await page.locator('.set-layout').evaluate((el) => {
+      const nav = el.querySelector('nav').getBoundingClientRect();
+      const body = el.querySelector('nav').nextElementSibling.getBoundingClientRect();
+      return { direction: getComputedStyle(el).flexDirection, nav: { top: nav.top, bottom: nav.bottom, width: nav.width }, body: { top: body.top, width: body.width } };
+    });
+    if (width === 390) {
+      assert.equal(layout.direction, 'column', 'narrow settings stacks navigation above content');
+      assert.ok(layout.body.top >= layout.nav.bottom - 1 && layout.body.width > 300, JSON.stringify(layout));
+      const overlaps = await page.locator('.set-row').evaluateAll((rows) => rows.some((row) => {
+        const [text, control] = [...row.children]; if (!text || !control) return false;
+        const a = text.getBoundingClientRect(), b = control.getBoundingClientRect();
+        return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+      }));
+      assert.equal(overlaps, false, 'setting labels must not overlap controls');
+      const search = page.getByRole('combobox', { name: 'Search settings' });
+      await search.fill('a');
+      for (let i = 0; i < 6; i++) await search.press('ArrowDown');
+      const visibility = await page.locator('.set-search').evaluate((search) => {
+        const nav = search.closest('nav').getBoundingClientRect();
+        const list = search.querySelector('[role=listbox]').getBoundingClientRect();
+        const selected = search.querySelector('[role=option][aria-selected=true]').getBoundingClientRect();
+        const input = search.querySelector('input').getBoundingClientRect();
+        return { selected: selected.top >= Math.max(nav.top, list.top) && selected.bottom <= Math.min(nav.bottom, list.bottom), input: input.top >= nav.top && input.bottom <= nav.bottom };
+      });
+      assert.deepEqual(visibility, { selected: true, input: true }, 'keyboard result and search field remain visible');
+      await page.setViewportSize({ width: 390, height: 250 });
+      await page.waitForFunction(() => {
+        const list = document.querySelector('.set-hits').getBoundingClientRect();
+        const selected = document.querySelector('.set-hits [aria-selected=true]').getBoundingClientRect();
+        return selected.top >= list.top && selected.bottom <= list.bottom;
+      }, null, { timeout: 2000 });
+      await search.fill('');
+      await page.setViewportSize({ width: 390, height: 300 });
+      const bodyHeight = await page.locator('.set-layout > nav + div').evaluate((body) => body.getBoundingClientRect().height);
+      assert.ok(bodyHeight >= 80, `short panes retain usable settings content, got ${bodyHeight}px`);
+      await search.fill('a');
+      for (let i = 0; i < 6; i++) await search.press('ArrowDown');
+      for (const height of [300, 250]) {
+        await page.setViewportSize({ width: 390, height });
+        await page.waitForFunction(() => {
+          const search = document.querySelector('.set-search');
+          const list = search.querySelector('[role=listbox]').getBoundingClientRect();
+          const selected = search.querySelector('[role=option][aria-selected=true]').getBoundingClientRect();
+          return selected.top >= list.top && selected.bottom <= list.bottom;
+        }, null, { timeout: 2000 });
+        const shortVisibility = await page.locator('.set-search').evaluate((search) => {
+          const nav = search.closest('nav').getBoundingClientRect();
+          const list = search.querySelector('[role=listbox]').getBoundingClientRect();
+          const selected = search.querySelector('[role=option][aria-selected=true]').getBoundingClientRect();
+          const input = search.querySelector('input').getBoundingClientRect();
+          return { selected: selected.top >= Math.max(nav.top, list.top) && selected.bottom <= Math.min(nav.bottom, list.bottom), input: input.top >= nav.top && input.bottom <= nav.bottom };
+        });
+        assert.deepEqual(shortVisibility, { selected: true, input: true }, `${height}px panes show keyboard result and search field`);
+      }
+      await search.press('Escape');
+      const inputVisible = await search.evaluate((input) => {
+        const i = input.getBoundingClientRect(), n = input.closest('nav').getBoundingClientRect();
+        return i.top >= n.top && i.bottom <= n.bottom;
+      });
+      assert.ok(inputVisible, 'clearing search in a short pane keeps the search input visible');
+    } else {
+      assert.equal(layout.direction, 'row', 'desktop keeps sidebar navigation');
+      const search = page.getByRole('combobox', { name: 'Search settings' });
+      await search.fill('a');
+      for (let i = 0; i < 16; i++) await search.press('ArrowDown');
+      const visible = await page.locator('.set-search').evaluate((search) => {
+        const nav = search.closest('nav').getBoundingClientRect();
+        const list = search.querySelector('[role=listbox]').getBoundingClientRect();
+        const selected = search.querySelector('[role=option][aria-selected=true]').getBoundingClientRect();
+        return selected.top >= Math.max(nav.top, list.top) && selected.bottom <= Math.min(nav.bottom, list.bottom);
+      });
+      assert.ok(visible, 'desktop keyboard result remains visible');
+      await search.fill('');
+      await page.locator('.set-responsive').evaluate((el) => { el.style.flex = '0 0 180px'; });
+      await search.fill('a');
+      for (let i = 0; i < 12; i++) await search.press('ArrowDown');
+      const shortDesktop = await page.locator('.set-search').evaluate((search) => {
+        const nav = search.closest('nav').getBoundingClientRect();
+        const selected = search.querySelector('[role=option][aria-selected=true]').getBoundingClientRect();
+        return selected.top >= nav.top && selected.bottom <= nav.bottom;
+      });
+      assert.ok(shortDesktop, 'wide short panes keep the selected search result visible');
+      await search.fill('');
+      await page.locator('.set-responsive').evaluate((el) => { el.style.flex = ''; el.style.width = '390px'; });
+      assert.equal(await page.locator('.set-layout').evaluate((el) => getComputedStyle(el).flexDirection), 'column', 'a narrow pane responds independently of window width');
+    }
+    await page.close();
+  }
+  console.log('Settings responsive layout checks passed');
+} finally { await browser.close(); }

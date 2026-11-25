@@ -30,6 +30,24 @@ describe("reflow article", async () => {
     expect(host.querySelector("blockquote")).toBeTruthy();
   });
 
+  it("shows a matching first heading only once visually while preserving its level, block and highlights", async () => {
+    await act(async () => { render(<Reflow model={model!} title=" Structured   Reflow Fixture " query="Reflow" fontPx={19} lineHeight={1.7} />, host); });
+    const heading = host.querySelector("h3.rh")!;
+    expect(host.querySelector("h1.sr")).toBeTruthy();
+    expect(heading.textContent).toBe("Structured Reflow Fixture");
+    expect(heading.getAttribute("data-block-id")).toBe(model!.pages[0]!.blocks[0]!.id);
+    expect(heading.querySelector("mark")?.textContent).toBe("Reflow");
+  });
+
+  it("keeps the title visible while page one is pending, then removes the visual duplicate", async () => {
+    const pending = { ...model!, pages: model!.pages.map((page, i) => i ? page : { ...page, blocks: [], pending: true as const }) };
+    await act(async () => { render(<Reflow model={pending} title="Structured Reflow Fixture" query="" fontPx={19} lineHeight={1.7} />, host); });
+    expect(host.querySelector("h1.rtitle")).toBeTruthy();
+    await act(async () => { render(<Reflow model={model!} title="Structured Reflow Fixture" query="" fontPx={19} lineHeight={1.7} />, host); });
+    expect(host.querySelector("h1.sr")).toBeTruthy();
+    expect(host.querySelector("h3.rh")?.textContent).toBe("Structured Reflow Fixture");
+  });
+
   it("highlights matches across styled spans without ever treating text as markup", async () => {
     await act(async () => { render(<p><Spans spans={[{ t: "a <b>nope</b> caf" }, { t: "é", b: true }, { t: " end" }]} query="CAFE" /></p>, host); });
     expect(host.querySelector("p")!.textContent).toBe("a <b>nope</b> café end");

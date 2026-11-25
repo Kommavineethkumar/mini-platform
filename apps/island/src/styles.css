@@ -85,6 +85,7 @@ body { background: transparent; }
 .surface[hidden], .docked[hidden] { display: none; }
 .docked { position: absolute; inset: 0; overflow: hidden; color: var(--ink); font-family: var(--font, system-ui, sans-serif); font-size: 13px; line-height: 1.38; font-kerning: normal; font-feature-settings: var(--font-features); text-rendering: optimizeLegibility; -webkit-font-smoothing: antialiased; user-select: none; -webkit-user-select: none; }
 .dock-in { display: inline-flex; flex-direction: column; align-items: stretch; width: max-content; max-width: 560px; min-width: 140px; }
+.dock[data-open] .dock-in { max-width: min(560px, 100vw); min-width: min(140px, 100vw); }
 .pill-wrap {
   display: flex;
   align-items: center;
