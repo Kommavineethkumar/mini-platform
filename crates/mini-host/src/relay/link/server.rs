@@ -31,7 +31,7 @@ use std::{
     time::Duration,
 };
 use tokio::{
-    sync::{mpsc, oneshot},
+    sync::{mpsc, oneshot, watch},
     task::JoinSet,
 };
 use tokio_tungstenite::tungstenite::{self, client::IntoClientRequest};
@@ -67,9 +67,19 @@ const CONNECTION_HEADERS: [&str; 10] = [
     "upgrade",
 ];
 
+/// The fixed answer to a stream request whose credential is not the link's own session or one minted under it.
+pub(crate) const NOT_THE_LINKS_SESSION: &str = "This request's credential is not this link's session.";
+
 /// What every stream on one link carries, fixed at upgrade: the public request metadata of the socket.
 struct Ctx {
     inner: Router,
+    state: S,
+    /// The link's relay session: every credential a stream carries must belong to it.
+    session: String,
+    /// The link's session is read-only: so is every request over it, whichever of its credentials it carries.
+    read_only: bool,
+    /// Set once the link's session is revoked: requests already dispatched over the link stop.
+    ended: watch::Sender<bool>,
     host: HeaderValue,
     origin: Option<HeaderValue>,
     user_agent: Option<HeaderValue>,
@@ -144,11 +154,15 @@ pub(in crate::relay) async fn upgrade(
         Ok(socket) => socket,
         Err(status) => return status.into_response(),
     };
-    if socket.caller.relay_session.is_none() {
+    let Some(session) = socket.caller.relay_session.clone() else {
         return StatusCode::FORBIDDEN.into_response();
-    }
+    };
     let ctx = Arc::new(Ctx {
         inner: rpc.inner,
+        state: rpc.state.clone(),
+        session,
+        read_only: socket.caller.read_only,
+        ended: watch::Sender::new(false),
         host: socket.host,
         origin: socket.origin,
         user_agent: socket.user_agent,
@@ -194,6 +208,7 @@ async fn serve(mut socket: WebSocket, state: S, hash: String, ctx: Arc<Ctx>) {
         tokio::select! {
             biased;
             _ = &mut revoked => {
+                ctx.ended.send_replace(true);
                 if let Some(close) = close_tx.take() {
                     let _ = close.send((CLOSE_SESSION_ENDED, "Relay session ended."));
                 }
@@ -209,7 +224,8 @@ async fn serve(mut socket: WebSocket, state: S, hash: String, ctx: Arc<Ctx>) {
             Some(_) = streams.join_next(), if !streams.is_empty() => {}
         }
     }
-    // Requests already dispatched run on (see `serve_http`); only the stream tasks relaying them stop.
+    // A closed link stops the stream tasks; requests already dispatched run on unless the session was revoked
+    // (see `serve_http`).
     streams.abort_all();
     handle.close();
     drop((handle, incoming));
@@ -292,11 +308,80 @@ async fn carry(
     }
 }
 
-async fn serve_stream(ctx: Arc<Ctx>, head: ReqHead, stream: LinkStream) {
+async fn serve_stream(ctx: Arc<Ctx>, head: ReqHead, mut stream: LinkStream) {
+    if let Err(refusal) = admit(&ctx, &head) {
+        return refuse(&mut stream, refusal).await;
+    }
     if head.ws {
         serve_socket(&ctx, head, stream).await;
     } else {
         serve_http(&ctx, head, stream).await;
+    }
+}
+
+/// Why a stream request is answered `403` without being dispatched.
+#[derive(Debug, PartialEq)]
+enum Refusal {
+    /// It carries a live credential that is not the link's session or one minted under it.
+    NotTheLinks,
+    /// The link's session is read-only and the request is not.
+    ReadOnly,
+}
+
+/// Holds a stream request to the link's own session. Every live credential it carries (a bearer, a `?token=`, the
+/// relay cookie) must be the link's session itself or a token minted under it. A request with none, or with one that
+/// is no live credential at all (the host and the gateway both treat it as absent, and the server answers `401`),
+/// goes on as it is, for the host's routes to decide. Over a read-only link, every request is held to read-only.
+fn admit(ctx: &Ctx, head: &ReqHead) -> Result<(), Refusal> {
+    let foreign = |token: &str| {
+        crate::auth::resolve(&ctx.state, token).is_ok_and(|caller| caller.relay_session.as_deref() != Some(ctx.session.as_str()))
+    };
+    if credentials(head).iter().any(|token| foreign(token)) {
+        return Err(Refusal::NotTheLinks);
+    }
+    let path = head.path.split(['?', '#']).next().unwrap_or_default();
+    let method = Method::from_bytes(head.method.as_bytes()).unwrap_or(Method::POST);
+    if ctx.read_only && (path.starts_with("/api/") || path == "/mcp") && !crate::auth::read_only_route_allowed(&method, path) {
+        return Err(Refusal::ReadOnly);
+    }
+    Ok(())
+}
+
+/// Every credential a stream request carries, wherever the host or the gateway would read one: each
+/// `Authorization` value (its bearer token, or the whole value for any other scheme), each `token` query parameter,
+/// and each relay cookie. Query names and values are percent-decoded, as the gateway reads them.
+fn credentials(head: &ReqHead) -> Vec<String> {
+    let mut found = Vec::new();
+    for (name, value) in &head.headers {
+        if name.eq_ignore_ascii_case(header::AUTHORIZATION.as_str()) {
+            let value = value.trim();
+            let bearer = value.get(..7).filter(|scheme| scheme.eq_ignore_ascii_case("bearer ")).map(|_| value[7..].trim());
+            found.push(bearer.unwrap_or(value).to_owned());
+        } else if name.eq_ignore_ascii_case(header::COOKIE.as_str()) {
+            found.extend(value.split(';').filter_map(|pair| pair.trim().strip_prefix("__Host-mini-relay=")).map(str::to_owned));
+        }
+    }
+    let query = head.path.split_once('?').map(|(_, query)| query.split('#').next().unwrap_or_default());
+    for pair in query.into_iter().flat_map(|query| query.split('&')) {
+        let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
+        if crate::auth::percent_decode(key).eq_ignore_ascii_case("token") {
+            found.push(crate::auth::percent_decode(value));
+        }
+    }
+    found
+}
+
+/// Answers a refused stream request with `403` and its fixed body.
+async fn refuse(stream: &mut LinkStream, refusal: Refusal) {
+    let body = match refusal {
+        Refusal::NotTheLinks => NOT_THE_LINKS_SESSION,
+        Refusal::ReadOnly => "This remote session is read-only.",
+    };
+    let headers = vec![("content-type".to_owned(), "text/plain; charset=utf-8".to_owned())];
+    if stream.respond(ResHead { status: StatusCode::FORBIDDEN.as_u16(), headers }).await.is_ok()
+        && stream.send(Bytes::from_static(body.as_bytes())).await.is_ok()
+    {
+        stream.end();
     }
 }
 
@@ -337,10 +422,20 @@ async fn serve_http(ctx: &Ctx, head: ReqHead, mut stream: LinkStream) {
         return answer(&mut stream, StatusCode::BAD_REQUEST).await;
     };
     let inner = ctx.inner.clone();
-    // As with an RPC call, a dispatched request is never cancelled by its stream going away: it runs to completion.
+    let mut ended = ctx.ended.subscribe();
+    // As with an RPC call, a dispatched request is never cancelled by its stream or link going away: it runs to
+    // completion. Only the revocation of the link's session stops it.
     let mut response = tokio::spawn(async move {
-        let Ok(response) = inner.oneshot(request).await;
-        response
+        let revoked = async {
+            if ended.wait_for(|ended| *ended).await.is_err() {
+                std::future::pending::<()>().await;
+            }
+        };
+        tokio::select! {
+            biased;
+            () = revoked => None,
+            Ok(response) = inner.oneshot(request) => Some(response),
+        }
     });
     let mut body_tx = Some(body_tx);
     let response = loop {
@@ -369,8 +464,11 @@ async fn serve_http(ctx: &Ctx, head: ReqHead, mut stream: LinkStream) {
             }
         }
     };
-    let Ok(response) = response else {
-        return answer(&mut stream, StatusCode::INTERNAL_SERVER_ERROR).await;
+    let response = match response {
+        Ok(Some(response)) => response,
+        // The session was revoked: the link is closing, and nobody may have the answer.
+        Ok(None) => return stream.reset("the link's session ended"),
+        Err(_) => return answer(&mut stream, StatusCode::INTERNAL_SERVER_ERROR).await,
     };
     let (parts, body) = response.into_parts();
     let head = ResHead { status: parts.status.as_u16(), headers: head_headers(&parts.headers) };
@@ -941,15 +1039,16 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_upload_cut_off_by_revocation_fails_the_request() {
+    async fn an_upload_cut_off_by_revocation_stops_the_request() {
         let (f, progress, mut reads) = cut_fixture().await;
         let session = paired(&f, Scope::Full);
         let link = link(&f, &session.token).await;
-        let (_stream, sent) = start_cut_upload(&link, &session.token, &progress).await;
+        let (_stream, _) = start_cut_upload(&link, &session.token, &progress).await;
         assert!(f.host.state.relay.sessions.lock().unwrap().revoke(&f.host.state, &session.metadata.id).unwrap());
-        let read = finished_read(&mut reads).await;
-        assert!(!read.clean, "a body cut off by revocation must fail, got {read:?}");
-        assert!(read.bytes <= sent, "{read:?}");
+        // The handler is stopped where it is: it never takes the body, whole or failed.
+        tokio::time::pause();
+        let read = tokio::time::timeout(Duration::from_secs(10), reads.recv()).await;
+        assert!(read.is_err(), "a request over a revoked session ran on: {read:?}");
     }
 
     #[tokio::test]
@@ -1007,5 +1106,141 @@ mod tests {
         assert_eq!(budget.held.load(Ordering::Acquire), FRAME_MAX);
         drop(second);
         assert_eq!(budget.held.load(Ordering::Acquire), 0);
+    }
+
+    /// A link request carrying `credential` where `place` names: a bearer header, a socket's `?token=`, or the
+    /// relay cookie.
+    fn carrying(method: &str, path: &str, credential: &str, place: &str) -> ReqHead {
+        match place {
+            "bearer" => head(method, path, Some(credential), false),
+            "query" => head(method, &format!("{path}?token={credential}"), None, false),
+            "cookie" => ReqHead {
+                method: method.into(),
+                path: path.into(),
+                headers: vec![("cookie".into(), format!("__Host-mini-relay={credential}"))],
+                ws: false,
+            },
+            _ => unreachable!("{place}"),
+        }
+    }
+
+    /// Asserts a link request was refused as not the link's own, and that the host never ran it.
+    async fn assert_refused(f: &Fixture, link: &Link, head: ReqHead) {
+        let label = format!("{} {} {:?}", head.method, head.path, head.headers);
+        let (status, body) = request(link, head, b"").await;
+        assert_eq!(status, 403, "{label}");
+        assert_eq!(body, NOT_THE_LINKS_SESSION.as_bytes(), "{label}");
+        assert_eq!(f.hits.load(std::sync::atomic::Ordering::SeqCst), 0, "{label}");
+    }
+
+    /// An app token minted under `session`, as the host mints one for a view the session opens.
+    fn app_token_of(f: &Fixture, session: &crate::relay::sessions::Session) -> String {
+        let parent = serde_json::json!({ "parentToken": crate::state::hash_token(&session.token) });
+        f.host.state.mint_token(mini_store::TokenKind::App, Some("dev.test.link"), None, parent, Some(60_000)).unwrap().0
+    }
+
+    #[tokio::test]
+    async fn a_link_request_with_another_sessions_token_is_refused() {
+        let f = fixture().await;
+        let session = paired(&f, Scope::ReadOnly);
+        let other = paired(&f, Scope::Full);
+        let link = link(&f, &session.token).await;
+        let others_app = app_token_of(&f, &other);
+        for credential in [other.token.as_str(), others_app.as_str()] {
+            for place in ["bearer", "query", "cookie"] {
+                assert_refused(&f, &link, carrying("POST", "/api/v1/dev/test-count", credential, place)).await;
+            }
+        }
+        // Next to the link's own token, another credential is still another session's.
+        let mut both = head("POST", "/api/v1/dev/test-count", Some(&session.token), false);
+        both.headers.push(("cookie".into(), format!("__Host-mini-relay={}", other.token)));
+        assert_refused(&f, &link, both).await;
+    }
+
+    #[tokio::test]
+    async fn a_link_request_with_a_local_shell_token_is_refused() {
+        let f = fixture().await;
+        let session = paired(&f, Scope::Full);
+        let link = link(&f, &session.token).await;
+        let shell = f.host.shell_token.clone();
+        assert_refused(&f, &link, head("POST", "/api/v1/dev/test-count", Some(&shell), false)).await;
+        assert_refused(&f, &link, head("GET", "/api/v1/status", Some(&shell), false)).await;
+    }
+
+    #[tokio::test]
+    async fn a_read_only_link_cannot_write_with_an_app_token_of_its_own_session() {
+        let f = fixture().await;
+        let session = paired(&f, Scope::ReadOnly);
+        let link = link(&f, &session.token).await;
+        let app = app_token_of(&f, &session);
+        let (status, _) = request(&link, head("POST", "/api/v1/dev/test-count", Some(&app), false), b"{}").await;
+        assert_eq!(status, 403);
+        assert_eq!(f.hits.load(std::sync::atomic::Ordering::SeqCst), 0);
+        let (status, _) = request(&link, head("GET", "/api/v1/status", Some(&app), false), b"").await;
+        assert_eq!(status, 200);
+    }
+
+    #[tokio::test]
+    async fn a_link_request_with_the_links_own_token_is_served() {
+        let f = fixture().await;
+        let session = paired(&f, Scope::Full);
+        let link = link(&f, &session.token).await;
+        let (status, _) = request(&link, head("POST", "/api/v1/dev/test-count", Some(&session.token), false), b"").await;
+        assert_eq!(status, 200);
+        assert_eq!(f.hits.load(std::sync::atomic::Ordering::SeqCst), 1);
+        // The session's cookie authorizes resources, as over plain HTTP.
+        let (status, _) = request(&link, carrying("GET", "/", &session.token, "cookie"), b"").await;
+        assert_eq!(status, 200);
+    }
+
+    #[tokio::test]
+    async fn an_app_token_minted_under_the_links_session_is_served() {
+        let f = fixture().await;
+        let session = paired(&f, Scope::Full);
+        let link = link(&f, &session.token).await;
+        let app = app_token_of(&f, &session);
+        let (status, _) = request(&link, head("POST", "/api/v1/dev/test-count", Some(&app), false), b"").await;
+        assert_eq!(status, 200);
+        assert_eq!(f.hits.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn a_request_in_flight_is_stopped_when_the_links_session_is_revoked() {
+        use std::sync::atomic::Ordering::SeqCst;
+        let f = fixture().await;
+        let session = paired(&f, Scope::Full);
+        let link = link(&f, &session.token).await;
+        // A route that takes two seconds; it counts when it starts and when it finishes.
+        let mut stream = link.handle.open(head("PUT", "/api/v1/test-slow", Some(&session.token), false)).await.unwrap();
+        stream.end();
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while f.hits.load(SeqCst) == 0 {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("the route started");
+        assert!(f.host.state.relay.sessions.lock().unwrap().revoke(&f.host.state, &session.metadata.id).unwrap());
+        // Paused time runs every timer due, the route's own included, without waiting for it.
+        tokio::time::pause();
+        tokio::time::sleep(Duration::from_secs(10)).await;
+        assert_eq!(f.finished.load(SeqCst), 0, "the request ran on after revocation");
+    }
+
+    #[test]
+    fn every_credential_a_stream_carries_is_found() {
+        let carried = ReqHead {
+            method: "GET".into(),
+            path: "/api/v1/events?a=1&%74oKen=q%5F1&token=q2#token=not".into(),
+            headers: vec![
+                ("Authorization".into(), "bEaReR  b1 ".into()),
+                ("authorization".into(), "Basic b2".into()),
+                ("Cookie".into(), "x=1; __Host-mini-relay=c1;__Host-mini-relay=c2".into()),
+                ("x-token".into(), "ignored".into()),
+            ],
+            ws: false,
+        };
+        assert_eq!(credentials(&carried), ["b1", "Basic b2", "c1", "c2", "q_1", "q2"]);
+        assert!(credentials(&head("GET", "/api/v1/status", None, false)).is_empty());
     }
 }

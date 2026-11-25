@@ -412,8 +412,8 @@ pub(super) mod tests {
         _dir: tempfile::TempDir,
         pub(in crate::relay) host: crate::RunningHost,
         pub(in crate::relay) addr: SocketAddr,
-        hits: Arc<AtomicUsize>,
-        finished: Arc<AtomicUsize>,
+        pub(in crate::relay) hits: Arc<AtomicUsize>,
+        pub(in crate::relay) finished: Arc<AtomicUsize>,
     }
 
     pub(in crate::relay) async fn fixture() -> Fixture {
