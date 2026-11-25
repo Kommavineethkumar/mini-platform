@@ -195,7 +195,7 @@ try {
     await ra.frame.getByRole("button", { name: "Add comment" }).click();
     await until("A's note listed", has(ra.frame, "Please check the budget figure", "aside.review"));
   });
-  await check("B comments on page 2 of version 1, and A sees it without doing anything", async () => {
+  await check("B comments on page 2 of version 1 (it reaches A's screen with A's next write, below)", async () => {
     const pageBox = rb.frame.locator('input[inputmode="numeric"]').first();
     await pageBox.fill("2");
     await pageBox.press("Enter");
