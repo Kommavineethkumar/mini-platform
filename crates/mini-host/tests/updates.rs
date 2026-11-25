@@ -49,8 +49,9 @@ fn package(version: &str, caps: Value, worker: &str, extra: &[(&str, Vec<u8>)]) 
 
 /// A package of `version` whose stored data has shape `data_version` (Task 13). The fake worker reads `worker` to decide what its
 /// `migrateData` does.
+/// It also asks for `net.fetch`, which the install grants: the migration must not be able to use it all the same.
 fn data_package(version: &str, data_version: u32, worker: &str) -> Pkg {
-    let mut m = manifest(version, json!([{"id": "storage.kv"}]));
+    let mut m = manifest(version, fetch_caps());
     m["dataVersion"] = json!(data_version);
     package_of(m, worker, &[])
 }
@@ -180,10 +181,17 @@ impl T {
     }
     /// `migrating`: with the real `storage.kv` capability and the fake worker that runs `migrateData` (Task 13).
     async fn start_with(migrating: bool) -> T {
+        T::start_migrating(migrating, None).await
+    }
+    /// As [`T::start_with`], with `limit` as the time limit of one workspace's migration.
+    async fn start_migrating(migrating: bool, limit: Option<Duration>) -> T {
         let dir = tempfile::tempdir().unwrap();
         let mut b = HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).ui_dir(None);
         if migrating {
             b = b.capability(Arc::new(mini_caps::kv::KvCap)).worker(Arc::new(Migrator));
+        }
+        if let Some(limit) = limit {
+            b = b.migration_timeout(limit);
         }
         let host = b.build().unwrap().serve().await.unwrap();
         let state = Arc::new(PortalState::default());
@@ -530,12 +538,34 @@ async fn the_bundled_catalogue_lists_kind_and_screenshots_with_no_network() {
 /// A worker whose `migrateData` does what its `worker.js` says, through the host's `storage.kv` like a real worker:
 /// `migrate:wrap` turns every stored value `v` into `{"v2": v}`, `migrate:fail` writes one value and then fails.
 struct Migrator;
+
+/// What the fake migrations saw, keyed by the worker script (each test uses its own): the input of every call and the outcome of
+/// every reach outside the app's own data.
+static SEEN: std::sync::Mutex<Vec<(String, Value)>> = std::sync::Mutex::new(Vec::new());
+
+fn seen(script: &str) -> Vec<Value> {
+    SEEN.lock().unwrap().iter().filter(|(s, _)| s == script).map(|(_, v)| v.clone()).collect()
+}
+
+fn note(script: &str, v: Value) {
+    SEEN.lock().unwrap().push((script.to_string(), v));
+}
+
+/// The outcome of a call as `"ok"` or its error message.
+fn outcome<T>(r: Result<T, mini_contract::MiniError>) -> String {
+    r.map(|_| "ok".to_string()).unwrap_or_else(|e| e.message)
+}
+
+/// The fake worker's `migrateData` wraps every value of the workspace as `{ "v2": old }`, through the `storage.kv` capability it
+/// is given. Markers in `worker.js` change what it does: `migrate:fail` fails after the first write; `migrate:reach` first tries
+/// `net.fetch`, another app's data and the vault; `migrate:slow` waits 0.8 s first; `migrate:late` leaves a task that writes after
+/// 0.4 s and itself never ends.
 impl mini_contract::WorkerExecutor for Migrator {
     fn run(
         &self,
         app: mini_contract::InstalledApp,
         action: String,
-        _input: Value,
+        input: Value,
         actor: mini_contract::Actor,
         ctx: mini_contract::Context,
         _task: Option<String>,
@@ -546,6 +576,7 @@ impl mini_contract::WorkerExecutor for Migrator {
                 return Ok(Value::Null);
             }
             let script = std::fs::read_to_string(app.dir.join("worker.js")).unwrap_or_default();
+            note(&script, json!({ "input": input, "workspace": ctx.workspace }));
             let kv = |op: &str, args: Value| {
                 let call = env.cap(actor.clone(), app.id.clone(), ctx.clone(), "storage.kv".into(), op.into(), args);
                 async move {
@@ -555,6 +586,23 @@ impl mini_contract::WorkerExecutor for Migrator {
                     }
                 }
             };
+            if script.contains("migrate:reach") {
+                let fetch = env.cap(actor.clone(), app.id.clone(), ctx.clone(), "net.fetch".into(), "request".into(), json!({ "url": "https://acme.test/" })).await;
+                let other = env.kv_set(&format!("app:other.app:{}", ctx.workspace), "k", &json!(1));
+                let vault = env.vault_secret("item", "password");
+                note(&script, json!({ "fetch": outcome(fetch), "other": outcome(other), "vault": outcome(vault) }));
+            }
+            if script.contains("migrate:slow") {
+                tokio::time::sleep(Duration::from_millis(800)).await;
+            }
+            if script.contains("migrate:late") {
+                let (env, ns, script) = (env.clone(), format!("app:{}:{}", app.id, ctx.workspace), script.clone());
+                tokio::spawn(async move {
+                    tokio::time::sleep(Duration::from_millis(400)).await;
+                    note(&script, json!({ "late": outcome(env.kv_set(&ns, "late", &json!("written after the limit"))) }));
+                });
+                std::future::pending::<()>().await;
+            }
             let keys = kv("list", json!({})).await?["keys"].clone();
             for k in keys.as_array().cloned().unwrap_or_default() {
                 let old = kv("get", json!({ "key": k })).await?["value"].clone();
@@ -579,10 +627,17 @@ impl T {
         env.kv_set(&self.ns(), "note:2", &json!({ "text": "eggs", "done": true })).unwrap();
     }
     fn data(&self) -> Vec<(String, Value)> {
+        self.data_in(&self.ns())
+    }
+    fn data_in(&self, ns: &str) -> Vec<(String, Value)> {
         let env = self.host.env();
-        let mut keys = env.kv_list(&self.ns(), "").unwrap();
+        let mut keys = env.kv_list(ns, "").unwrap();
         keys.sort();
-        keys.into_iter().map(|k| (k.clone(), env.kv_get(&self.ns(), &k).unwrap().unwrap())).collect()
+        keys.into_iter().map(|k| (k.clone(), env.kv_get(ns, &k).unwrap().unwrap())).collect()
+    }
+    /// The namespace of a workspace this Mini is no longer in (its account was removed); its data is still stored.
+    fn gone_ns(&self) -> String {
+        format!("app:{ID}:acct_gone/ws_old")
     }
     async fn update(&self) -> (u16, Value) {
         self.sh("POST", &format!("/api/v1/apps/{ID}/update"), Some(json!({}))).await
@@ -598,6 +653,7 @@ async fn an_update_to_a_new_data_version_migrates_before_it_opens_and_a_rollback
     t.publish(data_package("2.0.0", 1, "export default {};"));
     t.install("2.0.0").await;
     t.seed();
+    t.host.env().kv_set(&t.gone_ns(), "note:9", &json!("old list")).unwrap();
     let before = t.data();
 
     t.publish(data_package("2.1.0", 2, "// migrate:wrap"));
@@ -605,13 +661,119 @@ async fn an_update_to_a_new_data_version_migrates_before_it_opens_and_a_rollback
     assert_eq!((st, r["status"].as_str()), (200, Some("updated")), "{r}");
     assert_eq!(t.version().await, "2.1.0");
     assert_eq!(t.data(), vec![("note:1".into(), json!({ "v2": "milk" })), ("note:2".into(), json!({ "v2": { "text": "eggs", "done": true } }))], "the data has the new shape before the new version opens");
-    assert_eq!(t.app().await["updateHistory"][0]["migrated"], json!({ "from": 1, "to": 2, "workspaces": 1, "skipped": 0 }), "the history says the data moved");
+    assert_eq!(t.data_in(&t.gone_ns()), vec![("note:9".into(), json!({ "v2": "old list" }))], "a workspace this Mini is no longer in is migrated too");
+    assert_eq!(t.app().await["updateHistory"][0]["migrated"], json!({ "from": 1, "to": 2, "workspaces": 2 }), "the history says the data moved");
 
     // The new version fails while on probation: the old version comes back, and so does its data, exactly.
     let (st, r) = t.failed_to_start().await;
     assert_eq!((st, r["rolledBack"].as_bool()), (200, Some(true)), "{r}");
     assert_eq!(t.version().await, "2.0.0");
     assert_eq!(t.data(), before, "the rollback restores the data the old version wrote");
+    assert_eq!(t.data_in(&t.gone_ns()), vec![("note:9".into(), json!("old list"))], "in every workspace");
+}
+
+/// C1: the migration call reaches the app's own `storage.kv` and nothing else, though the app was granted `net.fetch`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_migration_can_use_only_the_apps_own_storage() {
+    let t = T::start_with(true).await;
+    t.publish(data_package("2.0.0", 1, "export default {};"));
+    t.install("2.0.0").await;
+    assert_eq!(T::grant(&t.app().await, "net.fetch").as_deref(), Some("allow"), "the app may fetch outside a migration");
+    t.seed();
+    let script = "// migrate:reach c1";
+    t.publish(data_package("2.1.0", 2, script));
+    let (st, r) = t.update().await;
+    assert_eq!((st, r["status"].as_str()), (200, Some("updated")), "{r}");
+    let reach = seen(script).into_iter().find(|v| v.get("fetch").is_some()).expect("the migration tried to reach out");
+    for what in ["fetch", "other", "vault"] {
+        assert!(reach[what].as_str().unwrap().contains("a data migration can use only the app's own storage.kv"), "{what}: {reach}");
+    }
+    assert_eq!(t.data()[0], ("note:1".into(), json!({ "v2": "milk" })), "its own storage.kv works");
+    assert!(t.data_in(&format!("app:other.app:{}", t.host.current_workspace().unwrap())).is_empty(), "nothing was written to another app's data");
+}
+
+/// C2: a migration that runs past its limit is refused, and what it writes after the limit never lands.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_migration_past_its_limit_is_refused_and_cannot_write_after_it() {
+    let t = T::start_migrating(true, Some(Duration::from_millis(150))).await;
+    t.publish(data_package("2.0.0", 1, "export default {};"));
+    t.install("2.0.0").await;
+    t.seed();
+    let before = t.data();
+    let script = "// migrate:late c2";
+    t.publish(data_package("2.1.0", 2, script));
+    let (st, r) = t.update().await;
+    assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (409, Some("migration_failed")), "{r}");
+    assert!(r["error"]["message"].as_str().unwrap().contains("took longer than"), "{r}");
+    assert_eq!(t.version().await, "2.0.0");
+    tokio::time::sleep(Duration::from_millis(900)).await; // the late write was due at 0.4 s
+    let late = seen(script).into_iter().find_map(|v| v.get("late").cloned()).expect("the late write was tried");
+    assert!(late.as_str().unwrap().contains("data migration has ended"), "{late}");
+    assert_eq!(t.data(), before, "the old version's data is exactly as it was, after the late write too");
+    t.host.env().kv_set(&t.ns(), "note:3", &json!("bread")).unwrap();
+}
+
+/// I1: while the data is being moved, other writes to it are refused in plain words; reads go on; afterwards writes work again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn writes_to_the_data_wait_out_the_migration() {
+    let t = Arc::new(T::start_with(true).await);
+    t.publish(data_package("2.0.0", 1, "export default {};"));
+    t.install("2.0.0").await;
+    t.seed();
+    t.publish(data_package("2.1.0", 2, "// migrate:slow i1"));
+    let tt = t.clone();
+    let update = tokio::spawn(async move { tt.update().await });
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let env = t.host.env();
+    let err = env.kv_set(&t.ns(), "note:3", &json!("bread")).unwrap_err();
+    assert_eq!(err.message, "Board is updating; try again in a moment.");
+    assert!(env.kv_delete(&t.ns(), "note:1").is_err() && env.kv_compare_exchange(&t.ns(), "note:1", None, Some(&json!(1))).is_err());
+    assert_eq!(env.kv_get(&t.ns(), "note:1").unwrap(), Some(json!("milk")), "reads go on");
+    let (st, r) = update.await.unwrap();
+    assert_eq!((st, r["status"].as_str()), (200, Some("updated")), "{r}");
+    env.kv_set(&t.ns(), "note:3", &json!("bread")).unwrap();
+    assert_eq!(t.data().len(), 3, "the refused write never landed, the later one did");
+}
+
+/// I6: a jump over several data versions is one call per workspace with the installed and the new number.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_jump_of_several_data_versions_is_one_call_from_the_old_to_the_new() {
+    let t = T::start_with(true).await;
+    t.publish(data_package("2.0.0", 1, "export default {};"));
+    t.install("2.0.0").await;
+    t.seed();
+    let script = "// i6 jump";
+    t.publish(data_package("3.0.0", 3, script));
+    let (st, r) = t.update().await;
+    assert_eq!((st, r["status"].as_str()), (200, Some("updated")), "{r}");
+    let calls: Vec<Value> = seen(script).into_iter().map(|v| v["input"].clone()).collect();
+    assert_eq!(calls, vec![json!({ "from": 1, "to": 3 })]);
+}
+
+/// I4: data larger than an update can keep a copy of is refused before anything changes.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn data_too_large_to_copy_is_refused_before_anything_changes() {
+    let t = T::start_with(true).await;
+    t.publish(data_package("2.0.0", 1, "export default {};"));
+    t.install("2.0.0").await;
+    let env = t.host.env();
+    let big = json!("x".repeat(1_000_000));
+    for i in 0..17 {
+        env.kv_set(&t.ns(), &format!("blob:{i}"), &big).unwrap();
+    }
+    let digest = |rows: Vec<(String, Value)>| rows.into_iter().map(|(k, v)| format!("{k}={}", v.to_string().len())).collect::<Vec<_>>();
+    let before = digest(t.data());
+    t.publish(data_package("2.1.0", 2, "// i4"));
+    let (st, r) = t.update().await;
+    assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (409, Some("data_too_large")), "{r}");
+    // The size is what the data takes in the store (sealed, so larger than the 17 MB written), the same as its copy would.
+    let msg = r["error"]["message"].as_str().unwrap();
+    let mb: u64 = msg.strip_prefix("Board 2.1.0 needs to move ").and_then(|m| m.split(' ').next()).and_then(|n| n.parse().ok()).expect(msg);
+    assert!(mb > 16, "{msg}");
+    assert_eq!(msg, format!("Board 2.1.0 needs to move {mb} MB of stored data, but an update can keep a copy of at most 16 MB, so 2.0.0 stays."));
+    assert_eq!(t.version().await, "2.0.0");
+    assert_eq!(digest(t.data()), before);
+    assert!(seen("// i4").is_empty(), "no migration ran");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

@@ -702,58 +702,96 @@ pub fn refresh_bundled_installs(state: &HostState) -> Vec<String> {
             continue;
         }
         let Ok(bytes) = local_package_bytes(&prev.id) else { continue };
-        let bundled_sha = sha256_hex(&bytes);
-        let marker_ok = std::fs::read_to_string(prev.dir.join(".sha256"))
-            .map(|s| s.trim().eq_ignore_ascii_case(&bundled_sha))
-            .unwrap_or(false);
-        if prev.sha256.eq_ignore_ascii_case(&bundled_sha) && marker_ok {
-            continue;
-        }
-        let pkg = match parse_package(bytes).and_then(|p| check_host_range(&p.manifest, env!("CARGO_PKG_VERSION")).map(|()| p)) {
-            Ok(pkg) => pkg,
-            Err(e) => {
-                tracing::warn!(app = %prev.id, error = %e.message, "the bundled copy was not refreshed");
-                continue;
-            }
-        };
-        if pkg.manifest.version != prev.version || pkg.manifest.publisher.id != prev.manifest.publisher.id {
-            continue;
-        }
-        // A refresh never runs a data migration (Task 13): a copy that reads another shape of data waits for a real update.
-        if pkg.manifest.data_version != prev.manifest.data_version {
-            tracing::warn!(app = %prev.id, "the bundled copy was not refreshed: it reads another data version");
-            continue;
-        }
-        if !crate::updates::added_for(&prev, &serde_json::to_value(&pkg.manifest).unwrap_or(Value::Null)).is_empty() {
-            continue;
-        }
-        if check_action_ids(state, &pkg.manifest).is_err() {
-            continue;
-        }
-        let Ok(dir) = unpack(state, &pkg) else { continue };
-        let app = InstalledApp {
-            id: prev.id.clone(),
-            version: pkg.manifest.version.clone(),
-            manifest: pkg.manifest,
-            scope: prev.scope.clone(),
-            enabled: prev.enabled,
-            required: prev.required,
-            source: prev.source.clone(),
-            sha256: pkg.sha256,
-            installed_at: prev.installed_at,
-            dir,
-        };
-        if crate::updates::start_check(&app).is_err() {
-            continue;
-        }
-        if state.store.app_upsert(&app).is_ok() {
-            if prev.dir != app.dir {
-                remove_dir_if_unused(state, &prev.dir);
-            }
-            refreshed.push(app.id);
+        if let Some(id) = refresh_one(state, prev, bytes) {
+            refreshed.push(id);
         }
     }
     refreshed
+}
+
+/// Refresh one installed first-party app from the bundled `bytes`; `Some(id)` when it was refreshed. Never fails: a copy that
+/// cannot be used is left out and the installed one stays.
+fn refresh_one(state: &HostState, prev: InstalledApp, bytes: Vec<u8>) -> Option<String> {
+    let bundled_sha = sha256_hex(&bytes);
+    let marker_ok = std::fs::read_to_string(prev.dir.join(".sha256"))
+        .map(|s| s.trim().eq_ignore_ascii_case(&bundled_sha))
+        .unwrap_or(false);
+    if prev.sha256.eq_ignore_ascii_case(&bundled_sha) && marker_ok {
+        return None;
+    }
+    let pkg = match parse_package(bytes).and_then(|p| check_host_range(&p.manifest, env!("CARGO_PKG_VERSION")).map(|()| p)) {
+        Ok(pkg) => pkg,
+        Err(e) => {
+            tracing::warn!(app = %prev.id, error = %e.message, "the bundled copy was not refreshed");
+            return None;
+        }
+    };
+    if pkg.manifest.version != prev.version || pkg.manifest.publisher.id != prev.manifest.publisher.id {
+        return None;
+    }
+    // A copy that reads an older shape of data than the installed one wrote cannot open it (Task 13); one that reads a newer
+    // shape moves the data below, exactly as an update does.
+    if pkg.manifest.data_version < prev.manifest.data_version {
+        tracing::warn!(app = %prev.id, "the bundled copy was not refreshed: it reads an older data version");
+        return None;
+    }
+    if !crate::updates::added_for(&prev, &serde_json::to_value(&pkg.manifest).unwrap_or(Value::Null)).is_empty() {
+        return None;
+    }
+    if check_action_ids(state, &pkg.manifest).is_err() {
+        return None;
+    }
+    let Ok(dir) = unpack(state, &pkg) else { return None };
+    let app = InstalledApp {
+        id: prev.id.clone(),
+        version: pkg.manifest.version.clone(),
+        manifest: pkg.manifest,
+        scope: prev.scope.clone(),
+        enabled: prev.enabled,
+        required: prev.required,
+        source: prev.source.clone(),
+        sha256: pkg.sha256,
+        installed_at: prev.installed_at,
+        dir,
+    };
+    if crate::updates::start_check(&app).is_err() {
+        return None;
+    }
+    // The same path as an update (Task 13): other writes are held off, the data is copied to the journal, `migrateData` runs,
+    // and on any failure the data is put back, the installed copy stays and the update history says why. Startup goes on.
+    let hold = migrate::raises(&prev, &app.manifest).then(|| migrate::Hold::new(state, &app.id));
+    let migration = match &hold {
+        Some(hold) => match migrate::run(state, hold, &prev, &app) {
+            Ok(m) => m,
+            Err(why) => {
+                if prev.dir != app.dir {
+                    remove_dir_if_unused(state, &app.dir);
+                }
+                let msg = format!("The bundled copy of {} {} could not move its data to the new version ({why}), so the installed copy stays.", app.manifest.name, app.version);
+                crate::updates::record_failure(state, &app.id, &app.version, &msg, &prev.version);
+                return None;
+            }
+        },
+        None => None,
+    };
+    if let Err(e) = state.store.app_upsert(&app) {
+        if let Some(m) = &migration {
+            if let Err(why) = migrate::restore(state, &app.id, &m.before) {
+                tracing::warn!(app = %app.id, error = %why, "the data of a failed refresh could not be put back");
+            }
+        }
+        tracing::warn!(app = %app.id, error = %e.message, "the bundled copy was not refreshed");
+        return None;
+    }
+    if let Some(m) = &migration {
+        migrate::finish(state, &app.id);
+        crate::updates::note_migrated(state, &app, &prev.version, m);
+    }
+    drop(hold);
+    if prev.dir != app.dir {
+        remove_dir_if_unused(state, &prev.dir);
+    }
+    Some(app.id)
 }
 
 /// A catalogue entry of a portal (or any other non-first-party source) may not claim Mini's namespace: it is left out of the
@@ -965,8 +1003,9 @@ fn finish_install_with(
     let lock = app_lock(&pkg.manifest.id);
     let _one_at_a_time = lock.lock().unwrap_or_else(|e| e.into_inner());
     let previous = state.store.app_get(&pkg.manifest.id, &scope)?;
-    // A version that reads an older shape of data than the installed one wrote cannot open it: refused before anything changes.
-    migrate::check_not_older(previous.as_ref(), &pkg.manifest)?;
+    // A version that reads an older shape of data than the installed one wrote cannot open it, and data too large to keep a copy
+    // of cannot be moved: both are refused before anything changes.
+    migrate::check_before(state, previous.as_ref(), &pkg.manifest)?;
     let dir = unpack(state, &pkg)?;
     let old_grants: Vec<Grant> = state.store.grant_list(Some(&pkg.manifest.id))?.into_iter().filter(|g| g.scope == scope).collect();
     let app = InstalledApp {
@@ -1058,9 +1097,11 @@ fn finish_install_with(
         }
     }
     // The old version's work has stopped and the new one is not yet recorded: move the stored data to the shape the new version
-    // reads. If that fails the data is put back, and the old version stays with it exactly as it was.
-    let migration = match &previous {
-        Some(prev) => match migrate::run(state, prev, &app) {
+    // reads. From here until the new record is written, other writes to the app's data are refused (the hold). If the migration
+    // fails the data is put back, and the old version stays with it exactly as it was.
+    let hold = previous.as_ref().filter(|p| migrate::raises(p, &app.manifest)).map(|_| migrate::Hold::new(state, &app.id));
+    let migration = match (&previous, &hold) {
+        (Some(prev), Some(hold)) => match migrate::run(state, hold, prev, &app) {
             Ok(m) => m,
             Err(why) => {
                 undo(prev)?;
@@ -1071,15 +1112,21 @@ fn finish_install_with(
                 return Err(MiniError::new(ErrorCode::Conflict, msg).with_detail(json!({ "reason": "migration_failed", "version": app.version, "kept": prev.version })));
             }
         },
-        None => None,
+        _ => None,
     };
     if let Err(e) = state.store.app_upsert(&app) {
         // The old record is still the installed one: its data must be too.
         if let Some(m) = &migration {
-            let _ = state.store.kv_restore_namespace_prefix(&migrate::prefix(&app.id), &m.before);
+            if let Err(why) = migrate::restore(state, &app.id, &m.before) {
+                tracing::warn!(app = %app.id, error = %why, "the data of a failed update could not be put back");
+            }
         }
         return Err(e);
     }
+    if migration.is_some() {
+        migrate::finish(state, &app.id);
+    }
+    drop(hold);
     match (previous, &update) {
         // An update keeps the old files, grants and (if it moved them) the data from before, for the rollback (updates.rs).
         (Some(prev), Some(info)) => crate::updates::on_updated(state, &prev, &app, old_grants, info, migration.as_ref()),
@@ -1710,5 +1757,116 @@ mod express_install_tests {
         assert!(refresh_bundled_installs(state).is_empty());
         let after = state.store.app_get("dev.mini.notes", &scope).unwrap().unwrap();
         assert_eq!((after.sha256, after.manifest.data_version), (app.sha256, app.manifest.data_version));
+    }
+
+    /// The bundled notes package with `dataVersion` raised to `data_version` (same app version, so a refresh picks it up).
+    fn notes_with_data_version(data_version: u32) -> Vec<u8> {
+        let bytes = local_package_bytes("dev.mini.notes").unwrap();
+        let mut zip = zip::ZipArchive::new(Cursor::new(&bytes)).unwrap();
+        let mut out = Vec::new();
+        {
+            let mut w = zip::ZipWriter::new(Cursor::new(&mut out));
+            for i in 0..zip.len() {
+                let mut f = zip.by_index(i).unwrap();
+                let name = f.name().unwrap().to_string();
+                let mut body = Vec::new();
+                std::io::Read::read_to_end(&mut f, &mut body).unwrap();
+                if name == "manifest.json" {
+                    let mut m: Value = serde_json::from_slice(&body).unwrap();
+                    m["dataVersion"] = json!(data_version);
+                    body = m.to_string().into_bytes();
+                }
+                w.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+                w.write_all(&body).unwrap();
+            }
+            w.finish().unwrap();
+        }
+        out
+    }
+
+    /// Wraps every stored value as `{ "v2": old }` through the `storage.kv` capability it is given, unless the worker is told to fail.
+    struct Wrap {
+        fail: bool,
+    }
+    impl mini_contract::WorkerExecutor for Wrap {
+        fn run(
+            &self,
+            app: InstalledApp,
+            action: String,
+            _input: Value,
+            actor: mini_contract::Actor,
+            ctx: mini_contract::Context,
+            _task: Option<String>,
+            env: std::sync::Arc<dyn mini_contract::HostEnv>,
+        ) -> mini_contract::BoxFuture<'static, MiniResult<Value>> {
+            let fail = self.fail;
+            Box::pin(async move {
+                if action != "migrateData" {
+                    return Ok(Value::Null);
+                }
+                if fail {
+                    return Err(MiniError::internal("cannot convert"));
+                }
+                let kv = |op: &str, args: Value| env.cap(actor.clone(), app.id.clone(), ctx.clone(), "storage.kv".into(), op.into(), args);
+                let mini_contract::CapOutput::Json(list) = kv("list", json!({})).await? else { return Ok(Value::Null) };
+                for k in list["keys"].as_array().cloned().unwrap_or_default() {
+                    let mini_contract::CapOutput::Json(old) = kv("get", json!({ "key": k })).await? else { continue };
+                    kv("set", json!({ "key": k, "value": { "v2": old["value"] } })).await?;
+                }
+                Ok(json!({ "ok": true }))
+            })
+        }
+    }
+
+    fn refresh_host(fail: bool) -> (tempfile::TempDir, crate::Host, InstalledApp, String) {
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path())
+            .memory_keystore()
+            .port(0)
+            .ui_dir(None)
+            .capability(std::sync::Arc::new(mini_caps::kv::KvCap))
+            .worker(std::sync::Arc::new(Wrap { fail }))
+            .build()
+            .unwrap();
+        let scope = Scope { kind: ScopeKind::User, id: None };
+        let InstallOutcome::Installed(app) = begin_install(&host.state, local_package_bytes("dev.mini.notes").unwrap(), scope, "local", false, true).unwrap() else {
+            panic!("install")
+        };
+        let ns = format!("{}ws_a", migrate::prefix(&app.id));
+        host.state.store.kv_set(&ns, "note:1", &json!("milk")).unwrap();
+        (dir, host, *app, ns)
+    }
+
+    /// Q1: a bundled copy that raises `dataVersion` takes the update's path: the data is migrated before the copy is recorded.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn refresh_bundled_installs_migrates_the_data_of_a_copy_that_raises_the_data_version() {
+        let (_dir, host, app, ns) = refresh_host(false);
+        let state = &host.state;
+        let to = app.manifest.data_version + 1;
+        assert_eq!(refresh_one(state, app.clone(), notes_with_data_version(to)), Some(app.id.clone()));
+        let after = state.store.app_get(&app.id, &app.scope).unwrap().unwrap();
+        assert_eq!(after.manifest.data_version, to);
+        assert_eq!(state.store.kv_get(&ns, "note:1").unwrap(), Some(json!({ "v2": "milk" })));
+        let history = crate::updates::history(state, &app.id);
+        assert_eq!(history[0]["migrated"], json!({ "from": app.manifest.data_version, "to": to, "workspaces": 1 }), "{history:?}");
+        assert!(state.store.kv_get(migrate::JOURNAL_NS, &app.id).unwrap().is_none());
+    }
+
+    /// Q1: when that migration fails the installed copy and its data stay exactly as they were, the history says why, and startup
+    /// goes on (no panic, no error).
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn refresh_bundled_installs_keeps_the_installed_copy_when_the_migration_fails() {
+        let (_dir, host, app, ns) = refresh_host(true);
+        let state = &host.state;
+        let before = state.store.kv_export_namespace_prefix(&migrate::prefix(&app.id)).unwrap();
+        assert_eq!(refresh_one(state, app.clone(), notes_with_data_version(app.manifest.data_version + 1)), None);
+        let after = state.store.app_get(&app.id, &app.scope).unwrap().unwrap();
+        assert_eq!((after.sha256, after.manifest.data_version), (app.sha256.clone(), app.manifest.data_version));
+        assert_eq!(state.store.kv_export_namespace_prefix(&migrate::prefix(&app.id)).unwrap(), before);
+        assert_eq!(state.store.kv_get(&ns, "note:1").unwrap(), Some(json!("milk")));
+        let history = crate::updates::history(state, &app.id);
+        assert_eq!(history[0]["result"], "failed", "{history:?}");
+        assert!(history[0]["error"].as_str().unwrap().contains("could not move its data"), "{history:?}");
+        assert!(!state.moving.is_held(&app.id));
     }
 }
