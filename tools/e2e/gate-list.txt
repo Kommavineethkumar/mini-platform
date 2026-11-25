@@ -5,9 +5,9 @@
 # without a recorded reason (move it to "Not in the gate yet" below with the failure text).
 #
 # Source: docs/release/baseline-2026-11-23.md. Each entry passed there with every check passing, except
-# app-release: it exits 0 with 84/84 checks passing and 1 known gap it prints as GAP (the host-run data
-# migration; see docs/release/open-items.md). Measured at d009de05, twice in a row. The maxHost gap was fixed
-# in Task 12 (before it: 58/58 checks and 2 known gaps).
+# app-release: it exits 0 with 96/96 checks passing and no known gap. Measured at 9b298c0c, twice in a row.
+# The maxHost gap was fixed in Task 12 (before it: 58/58 checks and 2 known gaps); the host-run data migration
+# gap in Task 13 (before it: 84/84 checks and 1 known gap, measured at d009de05).
 # Environment the gate run honours: MINI_E2E_BINARY (set by --binary), CHROME (system Chrome path),
 # MINI_SHOTS (screenshot and output directory; set it to keep output out of /tmp).
 
