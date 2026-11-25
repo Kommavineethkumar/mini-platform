@@ -11,6 +11,9 @@ use std::collections::HashMap;
 
 /// How long a grant keeps working after its last use. Each use renews it.
 pub(crate) const GRANT_IDLE_MS: i64 = 8 * 60 * 60 * 1000;
+/// Where the local host serves an app's files under a grant: `/_grant/{grant}/apps/{id}/{version}/{file}`.
+/// The Relay gateway has its own, `/_relay/assets/{grant}/...`.
+pub(crate) const GRANT_PREFIX: &str = "/_grant/";
 /// The most grants a table holds; minting past it drops expired grants, then the least recently used.
 pub(crate) const MAX_GRANTS: usize = 1024;
 

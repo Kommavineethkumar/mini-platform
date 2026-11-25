@@ -1486,6 +1486,11 @@ mod tests {
         let w = window_with(files.clone()).await;
         let mut served = vec![];
         for path in api_get_routes() {
+            // The local host's grant path: a window's endpoint has its own grants (the client
+            // endpoint's commit), so this route is not part of what it mirrors.
+            if path.starts_with(crate::grants::GRANT_PREFIX) {
+                continue;
+            }
             let response = w.get(&path, None).await;
             if path.starts_with("/apps/") {
                 assert_eq!(response.status(), 200, "{path}");

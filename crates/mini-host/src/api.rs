@@ -164,6 +164,7 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         root = root.route("/mcp", any(mcp_missing));
     }
     root.route("/apps/{id}/{version}/{*path}", get(assets::app_asset))
+        .route("/_grant/{grant}/apps/{id}/{version}/{*path}", get(assets::granted_app_asset))
         .fallback(assets::shell)
         .with_state(state)
 }

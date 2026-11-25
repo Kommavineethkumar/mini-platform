@@ -1901,6 +1901,138 @@ async fn a_made_up_token_does_not_open_a_local_app_file_to_another_site() {
     t.host.stop().await.unwrap();
 }
 
+/// Asks the local host for `path` with browser `headers`, following no redirect: status, `Location`,
+/// `Content-Security-Policy`.
+async fn ask_local_once(t: &T, path: &str, headers: &[(&str, &str)]) -> (u16, Option<String>, Option<String>) {
+    let client = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).build().unwrap();
+    let mut request = client.get(t.url(path));
+    for (name, value) in headers {
+        request = request.header(*name, *value);
+    }
+    let response = request.send().await.unwrap();
+    let header = |name: &str| response.headers().get(name).map(|v| v.to_str().unwrap().to_owned());
+    (response.status().as_u16(), header("location"), header("content-security-policy"))
+}
+
+/// Sends `target` exactly as written (an HTTP client would normalise `..` and `%2e%2e`); the status.
+async fn raw_status(t: &T, target: &str) -> u16 {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let addr = t.base.trim_start_matches("http://");
+    let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
+    let request = format!("GET {target} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n");
+    stream.write_all(request.as_bytes()).await.unwrap();
+    let mut reply = String::new();
+    stream.read_to_string(&mut reply).await.unwrap();
+    reply.split(' ').nth(1).unwrap().parse().unwrap()
+}
+
+/// The grant path the shell's navigation to the notes app's page gets.
+async fn notes_grant_path(t: &T) -> String {
+    let (status, location, _) = ask_local_once(t, LOCAL_APP_FILE, &[("sec-fetch-site", "same-origin")]).await;
+    assert_eq!(status, 307);
+    location.unwrap()
+}
+
+#[tokio::test]
+async fn an_app_frame_cannot_get_another_apps_file() {
+    let t = with_notes().await;
+    // A sandboxed app frame says `cross-site`, with a Referer that is the origin only.
+    let own = format!("{}/", t.base);
+    let headers = [("origin", "null"), ("referer", own.as_str()), ("sec-fetch-site", "cross-site")];
+    let (status, location, csp) = ask_local_once(&t, "/apps/dev.test.other/1.0.0/main.js", &headers).await;
+    assert_eq!(status, 403);
+    assert_eq!((location, csp), (None, None));
+    let headers = [("origin", "null"), ("referer", own.as_str()), ("sec-fetch-site", "same-site")];
+    assert_eq!(ask_local_once(&t, "/apps/dev.test.other/1.0.0/main.js", &headers).await.0, 403);
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn an_app_frame_cannot_get_a_grant_by_naming_its_own_app() {
+    let t = with_notes().await;
+    let page = format!("{}{LOCAL_APP_FILE}", t.base);
+    for referer in [format!("{}/", t.base), page] {
+        let headers = [("origin", "null"), ("referer", referer.as_str()), ("sec-fetch-site", "cross-site")];
+        let (status, location, _) = ask_local_once(&t, LOCAL_APP_FILE, &headers).await;
+        assert_eq!(status, 403, "{referer}");
+        assert_eq!(location, None, "{referer}");
+    }
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn the_shell_frame_navigation_gets_a_grant_and_the_frame_loads_its_own_files() {
+    let t = with_notes().await;
+    for site in ["same-origin", "none"] {
+        let (status, location, _) = ask_local_once(&t, LOCAL_APP_FILE, &[("sec-fetch-site", site)]).await;
+        assert_eq!(status, 307, "{site}");
+        assert!(location.unwrap().starts_with("/_grant/"), "{site}");
+    }
+    // Every navigation gets a fresh grant.
+    assert_ne!(notes_grant_path(&t).await, notes_grant_path(&t).await);
+    // The opaque frame then asks under the grant path with nothing to say who it is.
+    let grant = notes_grant_path(&t).await;
+    let headers = [("origin", "null"), ("sec-fetch-site", "cross-site")];
+    let (status, _, csp) = ask_local_once(&t, &grant, &headers).await;
+    assert_eq!(status, 200);
+    let csp = csp.unwrap();
+    let own = grant.strip_suffix("ui/index.html").unwrap();
+    let port = local_port(&t);
+    assert!(csp.contains(&format!("img-src 'self' data: blob: http://127.0.0.1:{port}{own}")), "{csp}");
+    assert!(csp.contains(&format!("http://127.0.0.1:{port}{own}")), "{csp}");
+    // Images: the own path and the icon endpoint, not the host.
+    let (img, _) = csp.split_once("; connect-src").unwrap();
+    assert!(img.contains(&format!("http://127.0.0.1:{port}/api/v1/apps/")), "{csp}");
+    assert!(!img.contains(&format!("http://127.0.0.1:{port} ")), "{csp}");
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_grant_for_one_app_does_not_open_another() {
+    let t = with_notes().await;
+    let grant = notes_grant_path(&t).await;
+    let own = grant.strip_suffix("ui/index.html").unwrap().to_owned();
+    assert_eq!(raw_status(&t, &format!("{own}ui/index.html")).await, 200);
+    let (base, _) = own.split_once("/apps/").unwrap();
+    for target in [
+        format!("{base}/apps/dev.test.notes/1.0.01/ui/index.html"),
+        format!("{base}/apps/dev.test.notes/1.0/ui/index.html"),
+        format!("{base}/apps/dev.test.other/1.0.0/main.js"),
+        format!("{own}../../other/1.0.0/main.js"),
+        format!("{own}%2e%2e/%2e%2e/other/1.0.0/main.js"),
+        format!("{own}%2E%2E%2fother/1.0.0/main.js"),
+        format!("{own}ui/..%2f..%2f..%2fother/1.0.0/main.js"),
+        format!("{base}/apps/dev.test.notes/%2e%2e/dev.test.other/1.0.0/main.js"),
+        format!("{base}x/apps/dev.test.notes/1.0.0/ui/index.html"),
+        "/_grant/not-a-grant/apps/dev.test.notes/1.0.0/ui/index.html".to_owned(),
+    ] {
+        assert_eq!(raw_status(&t, &target).await, 403, "{target}");
+    }
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_browser_without_fetch_metadata_keeps_the_old_rule() {
+    let t = with_notes().await;
+    let own = format!("{}/", t.base);
+    // The old rule: no headers (typed, or the first load) and an own Referer pass.
+    for headers in [&[][..], &[("referer", own.as_str())], &[("origin", "null"), ("referer", own.as_str())]] {
+        let (status, location, _) = ask_local_once(&t, LOCAL_APP_FILE, headers).await;
+        assert_eq!(status, 307, "{headers:?}");
+        assert!(location.unwrap().starts_with("/_grant/"), "{headers:?}");
+    }
+    // And what it refused stays refused, whatever the browser sends.
+    for headers in [
+        &[("origin", "null")][..],
+        &[("referer", "https://evil.example/")],
+        &[("origin", "null"), ("referer", "https://evil.example/")],
+    ] {
+        let (status, location, _) = ask_local_once(&t, LOCAL_APP_FILE, headers).await;
+        assert_eq!((status, location), (403, None), "{headers:?}");
+    }
+    t.host.stop().await.unwrap();
+}
+
 /// Asks the local host for `path` as if the browser had reached it under `host` (`Host` and, as a
 /// page there would, `Referer`); answers status and body.
 async fn ask_local_as(t: &T, path: &str, host: &str) -> (u16, String) {

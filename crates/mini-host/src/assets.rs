@@ -132,19 +132,72 @@ pub async fn shell(State(s): State<S>, uri: Uri, headers: HeaderMap, relayed: Op
     shell_file(bytes, &name)
 }
 
-/// `GET /apps/{id}/{version}/{*path}` from the unpacked package, with the app CSP.
+/// The local host's grants for app files (`/_grant/{grant}/apps/...`). One table for the process: a
+/// grant is an unguessable path, so hosts sharing it can neither guess nor use each other's.
+fn grants() -> std::sync::MutexGuard<'static, crate::grants::Grants<()>> {
+    static GRANTS: std::sync::OnceLock<std::sync::Mutex<crate::grants::Grants<()>>> = std::sync::OnceLock::new();
+    GRANTS.get_or_init(Default::default).lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// `GET /apps/{id}/{version}/{*path}`, the public name of an app's file. The shell's navigation (or the
+/// person) gets a redirect to a fresh grant path; an app's own frame (`Sec-Fetch-Site` `cross-site` or
+/// `same-site`) is refused, so it cannot read another app's files by name, nor get a grant for its
+/// own. A request the Relay gateway delivered is already decided, and is served here.
 pub async fn app_asset(
     State(s): State<S>,
+    uri: Uri,
     Path((id, version, path)): Path<(String, String, String)>,
     headers: HeaderMap,
     relayed: Option<Extension<Relayed>>,
 ) -> Response {
-    if let Some(refused) = refused(&s, &headers, relayed.map(|r| r.0)) {
+    let relayed = relayed.map(|r| r.0);
+    if let Some(refused) = refused(&s, &headers, relayed) {
         return refused;
     }
-    let Ok(installs) = s.store.apps_by_id(&id) else { return not_found() };
+    if relayed.is_none() {
+        if crate::grants::asker(&headers) == crate::grants::Asker::Foreign {
+            return (StatusCode::FORBIDDEN, crate::auth::NOT_OWN_PAGE).into_response();
+        }
+        let Some(package) = crate::grants::Package::of_path(uri.path()) else { return not_found() };
+        let grant = grants().mint((), package, mini_contract::now_ms());
+        let location = format!("{}{grant}{}", crate::grants::GRANT_PREFIX, uri.path_and_query().map_or(uri.path(), |p| p.as_str()));
+        let mut response = axum::response::Redirect::temporary(&location).into_response();
+        response.headers_mut().insert("cache-control", axum::http::HeaderValue::from_static("no-store"));
+        return response;
+    }
+    serve_app_file(&s, &id, &version, &path, None).await
+}
+
+/// `GET /_grant/{grant}/apps/{id}/{version}/{*path}`: an app's file under a live grant that covers
+/// exactly that app and version. The grant is the authority, so no `Referer` or fetch metadata is
+/// asked of the opaque frame; the request must still arrive under one of this server's own names.
+pub async fn granted_app_asset(
+    State(s): State<S>,
+    uri: Uri,
+    Path((grant, id, version, path)): Path<(String, String, String, String)>,
+    headers: HeaderMap,
+) -> Response {
+    let host = headers.get(axum::http::header::HOST).and_then(|value| value.to_str().ok());
+    if !crate::auth::names_this_server(host, s.port()) {
+        return (StatusCode::FORBIDDEN, crate::auth::NOT_OWN_NAME).into_response();
+    }
+    let public = uri
+        .path()
+        .strip_prefix(crate::grants::GRANT_PREFIX)
+        .and_then(|rest| rest.split_once('/'))
+        .map(|(_, public)| format!("/{public}"));
+    let live = public.is_some_and(|public| grants().open(&grant, &public, mini_contract::now_ms()).is_some());
+    if !live {
+        return (StatusCode::FORBIDDEN, crate::auth::NOT_OWN_PAGE).into_response();
+    }
+    serve_app_file(&s, &id, &version, &path, Some(&grant)).await
+}
+
+/// An installed app's file with the app CSP. `grant` is the grant path it is served under, if any.
+async fn serve_app_file(s: &S, id: &str, version: &str, path: &str, grant: Option<&str>) -> Response {
+    let Ok(installs) = s.store.apps_by_id(id) else { return not_found() };
     let Some(app) = installs.into_iter().find(|a| a.version == version) else { return not_found() };
-    let mut rel = path.clone();
+    let mut rel = path.to_owned();
     if rel.is_empty() || rel.ends_with('/') {
         rel.push_str("index.html");
     }
@@ -175,11 +228,15 @@ pub async fn app_asset(
     // `'self'` alone is not enough: the content runs in a sandboxed (opaque-origin) document, and
     // WebKit (WKWebView, WebKitGTK) matches `'self'` against that opaque origin, so it would block
     // the app's own scripts and styles. Name the app's own package path explicitly (path-scoped, so
-    // an app cannot load another app's code); images may come from anywhere on the host (app icons).
-    let own = format!("/apps/{}/{}/", app.id, app.version);
+    // an app cannot load another app's code), which under a grant is the grant path. Images may come
+    // from the own path and from the icon endpoint, not from other apps' files.
+    let own = match grant {
+        Some(grant) => format!("{}{grant}/apps/{}/{}/", crate::grants::GRANT_PREFIX, app.id, app.version),
+        None => format!("/apps/{}/{}/", app.id, app.version),
+    };
     let mut csp = format!(
         "default-src 'self' 'unsafe-inline' data: blob: http://127.0.0.1:{port}{own} http://localhost:{port}{own}; \
-         img-src 'self' data: blob: http://127.0.0.1:{port} http://localhost:{port}; connect-src {connect}"
+         img-src 'self' data: blob: http://127.0.0.1:{port}{own} http://localhost:{port}{own} http://127.0.0.1:{port}/api/v1/apps/ http://localhost:{port}/api/v1/apps/; connect-src {connect}"
     );
     // The Browser's iframe fallback (mini serve) frames arbitrary sites.
     if app.manifest.declares("host.webview").is_some() {
