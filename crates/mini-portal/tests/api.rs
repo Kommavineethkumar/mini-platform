@@ -1284,7 +1284,7 @@ fn a_removed_member_cannot_replay_their_invite() {
     assert_eq!(st, 400, "removed member must not get back in: {v}");
     assert_eq!(v["error"]["message"], "This invite is accepted.", "{v}");
     let (_, orgs) = p.get("/orgs", &again);
-    assert!(orgs.as_array().map_or(true, |a| a.iter().all(|o| o["id"] != w.org.as_str())), "still not in the org: {orgs}");
+    assert!(!orgs.as_array().is_some_and(|a| a.iter().any(|o| o["id"] == w.org.as_str())), "still not in the org: {orgs}");
 }
 
 /// The catalog entry (version and rollout note) a caller sees for one package, if any.
