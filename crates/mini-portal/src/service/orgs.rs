@@ -643,6 +643,15 @@ pub fn preview_invite(tx: &mut dyn Tx, token: &str) -> MiniResult<Value> {
     }))
 }
 
+/// Why an invite that is not pending cannot be used. An expired one says who to ask; it names no team or person,
+/// so the refusal tells the holder nothing the link did not already.
+pub fn unusable_invite(state: &str) -> MiniError {
+    match state {
+        "expired" => MiniError::invalid("This invite has expired. Ask the person who invited you to send a new one."),
+        s => MiniError::invalid(format!("This invite is {s}.")),
+    }
+}
+
 pub fn accept_invite(tx: &mut dyn Tx, user: &User, token: &str) -> MiniResult<Value> {
     let mut inv = tx
         .invite_by_token_hash(&hash_token(token))?
@@ -657,7 +666,7 @@ pub fn accept_invite(tx: &mut dyn Tx, user: &User, token: &str) -> MiniResult<Va
     match inv.state(now) {
         "pending" => {}
         _ if replay => {}
-        s => return Err(MiniError::invalid(format!("This invite is {s}."))),
+        s => return Err(unusable_invite(s)),
     }
     if inv.email != user.email {
         return Err(MiniError::forbidden(format!(

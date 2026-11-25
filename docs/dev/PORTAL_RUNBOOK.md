@@ -27,7 +27,7 @@ Evidence: every step below was run against a disposable portal on port 7434 with
 | Case | Result |
 |---|---|
 | Unknown invite token | 404 "This invite link is not valid." |
-| Expired invite | 400 "This invite is expired." |
+| Expired invite | 400 "This invite has expired. Ask the person who invited you to send a new one." (`tests/api.rs` `an_expired_invite_is_refused_in_plain_words`; it names no team or person) |
 | Revoked invite | 400 "This invite is revoked." |
 | Invite used by a different email | 403 "sent to a different email address" |
 | Same person replays an accepted link | **200, same answer** (fixed in this branch; nothing is re-granted, no second audit row) |

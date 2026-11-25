@@ -301,10 +301,7 @@ pub fn register_with_setup(
             .invite_by_token_hash(&hash_token(t))?
             .ok_or_else(|| MiniError::not_found("This invite link is not valid."))?;
         if inv.state(now_ms()) != "pending" {
-            return Err(MiniError::invalid(format!(
-                "This invite is {}.",
-                inv.state(now_ms())
-            )));
+            return Err(orgs::unusable_invite(inv.state(now_ms())));
         }
         if inv.email != email {
             return Err(MiniError::forbidden(
