@@ -664,7 +664,12 @@ fn probation_key(app_id: &str, scope: &Scope) -> String {
 pub(crate) fn on_updated(state: &HostState, prev: &InstalledApp, now_app: &InstalledApp, old_grants: Vec<Grant>, info: &UpdateInfo, migration: Option<&apps::migrate::Migration>) {
     let _ = state.store.kv_delete(ERROR_NS, &now_app.id);
     let added: Vec<Value> = info.added.iter().map(|a| a["id"].clone()).collect();
-    history_push(state, &now_app.id, json!({ "at": now_ms(), "from": prev.version, "to": now_app.version, "via": info.via, "result": "updated", "added": added }));
+    let mut line = json!({ "at": now_ms(), "from": prev.version, "to": now_app.version, "via": info.via, "result": "updated", "added": added });
+    if let Some(m) = migration {
+        // Workspaces this Mini no longer has keep their data unmigrated; the line says how many.
+        line["migrated"] = json!({ "from": m.from, "to": m.to, "workspaces": m.workspaces, "skipped": m.skipped });
+    }
+    history_push(state, &now_app.id, line);
     if prev.dir != now_app.dir && prev.source != "dev" {
         let mut rec = json!({ "appId": now_app.id, "scope": now_app.scope, "previous": prev, "grants": old_grants, "at": now_ms(), "to": now_app.version, "via": info.via });
         if let Some(m) = migration {

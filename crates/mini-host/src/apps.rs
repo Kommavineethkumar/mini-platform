@@ -719,6 +719,11 @@ pub fn refresh_bundled_installs(state: &HostState) -> Vec<String> {
         if pkg.manifest.version != prev.version || pkg.manifest.publisher.id != prev.manifest.publisher.id {
             continue;
         }
+        // A refresh never runs a data migration (Task 13): a copy that reads another shape of data waits for a real update.
+        if pkg.manifest.data_version != prev.manifest.data_version {
+            tracing::warn!(app = %prev.id, "the bundled copy was not refreshed: it reads another data version");
+            continue;
+        }
         if !crate::updates::added_for(&prev, &serde_json::to_value(&pkg.manifest).unwrap_or(Value::Null)).is_empty() {
             continue;
         }
@@ -1683,5 +1688,27 @@ mod express_install_tests {
         assert_eq!(after.installed_at, app.installed_at);
         assert_eq!(std::fs::read_to_string(after.dir.join("icon.svg")).unwrap(), real_icon);
         assert!(refresh_bundled_installs(state).is_empty());
+    }
+
+    /// A refresh never runs a data migration (Task 13): a same-version copy that reads another data version is left alone.
+    #[test]
+    fn refresh_bundled_installs_skips_a_copy_with_another_data_version() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path()).memory_keystore().port(0).ui_dir(None).build().unwrap();
+        let state = &host.state;
+        let scope = Scope { kind: ScopeKind::User, id: None };
+        let InstallOutcome::Installed(mut app) =
+            begin_install(state, local_package_bytes("dev.mini.notes").unwrap(), scope.clone(), "local", false, true).unwrap()
+        else {
+            panic!("install")
+        };
+        std::fs::write(app.dir.join(".sha256"), "0".repeat(64)).unwrap();
+        app.sha256 = "0".repeat(64);
+        app.manifest.data_version += 1;
+        state.store.app_upsert(&app).unwrap();
+
+        assert!(refresh_bundled_installs(state).is_empty());
+        let after = state.store.app_get("dev.mini.notes", &scope).unwrap().unwrap();
+        assert_eq!((after.sha256, after.manifest.data_version), (app.sha256, app.manifest.data_version));
     }
 }

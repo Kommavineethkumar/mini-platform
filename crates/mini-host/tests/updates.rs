@@ -605,6 +605,7 @@ async fn an_update_to_a_new_data_version_migrates_before_it_opens_and_a_rollback
     assert_eq!((st, r["status"].as_str()), (200, Some("updated")), "{r}");
     assert_eq!(t.version().await, "2.1.0");
     assert_eq!(t.data(), vec![("note:1".into(), json!({ "v2": "milk" })), ("note:2".into(), json!({ "v2": { "text": "eggs", "done": true } }))], "the data has the new shape before the new version opens");
+    assert_eq!(t.app().await["updateHistory"][0]["migrated"], json!({ "from": 1, "to": 2, "workspaces": 1, "skipped": 0 }), "the history says the data moved");
 
     // The new version fails while on probation: the old version comes back, and so does its data, exactly.
     let (st, r) = t.failed_to_start().await;
