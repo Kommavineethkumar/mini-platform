@@ -453,6 +453,7 @@ pub enum UpdateOutcome {
 /// `auto`: the host is updating on its own (`auto-safe`): an update that needs the review is never installed.
 pub fn begin_update(state: &HostState, bytes: Vec<u8>, scope: Scope, source: &str, auto: bool) -> MiniResult<UpdateOutcome> {
     let pkg = apps::parse_package(bytes)?;
+    apps::check_host_range(&pkg.manifest, env!("CARGO_PKG_VERSION"))?;
     // Mini's namespace only updates from a first-party source, whatever the package says about its publisher.
     apps::check_namespace(&pkg.manifest, source, true)?;
     let prev = state

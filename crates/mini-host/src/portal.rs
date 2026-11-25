@@ -742,6 +742,11 @@ pub async fn apply_templates(state: &S, ctx: &Context) -> MiniResult<Value> {
             };
             match fetched {
                 Ok((bytes, source)) => match apps::parse_package(bytes) {
+                    // Outside this Mini's range: not suggested and not installed; the log says why.
+                    Ok(pkg) if apps::check_host_range(&pkg.manifest, env!("CARGO_PKG_VERSION")).is_err() => {
+                        let why = apps::check_host_range(&pkg.manifest, env!("CARGO_PKG_VERSION")).err().map(|e| e.message).unwrap_or_default();
+                        tracing::warn!(package = pid, error = %why, "required app is outside this Mini's version range");
+                    }
                     Ok(pkg) if pkg.manifest.audience.as_deref() == Some("person") => {
                         let mut suggestion = it.clone();
                         suggestion["required"] = Value::Bool(false);

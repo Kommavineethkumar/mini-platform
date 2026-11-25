@@ -68,6 +68,7 @@ fn an_app_whose_maxhost_is_below_this_mini_is_refused_with_a_message_and_nothing
     }
     assert!(state.store.app_get(ID, &user()).unwrap().is_none(), "no registry row");
     assert!(!state.packages_dir().join(ID).exists(), "nothing unpacked");
+    assert!(state.store.grant_list(Some(ID)).unwrap().is_empty(), "no grants recorded for the refused app");
 }
 
 #[test]
@@ -113,7 +114,10 @@ fn an_update_outside_the_range_is_refused_and_the_installed_version_keeps_workin
     let now = state.store.app_get(ID, &user()).unwrap().expect("still installed");
     assert_eq!(now.version, "1.0.0");
     assert!(now.enabled, "still enabled");
-    assert!(v1.dir.join("manifest.json").exists() || v1.dir.exists(), "its files are still there");
+    assert_eq!(now.dir, v1.dir, "the registry row still points at the installed version's directory");
+    assert!(v1.dir.join("manifest.json").is_file(), "the installed version's files are still there");
+    assert!(v1.dir.ends_with("1.0.0"), "{:?}", v1.dir);
+    assert!(state.store.grant_list(Some(ID)).unwrap().is_empty(), "no grants appeared");
     assert!(!state.packages_dir().join(ID).join("2.0.0").exists(), "the new version was not unpacked");
 }
 

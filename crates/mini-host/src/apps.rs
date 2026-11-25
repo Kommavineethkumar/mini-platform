@@ -104,13 +104,16 @@ pub fn parse_package(bytes: Vec<u8>) -> MiniResult<ParsedPackage> {
             return Err(bad(format!("entry.worker {w} is missing from the package")));
         }
     }
-    check_host_range(&manifest, env!("CARGO_PKG_VERSION"))?;
+    // The syntax of `minHost` and `maxHost` only. Whether this Mini is inside the range is `check_host_range`, called by the install,
+    // update and link entries: publishing and `mini app check` must work for an app aimed at another Mini.
+    manifest.host_range()?;
     let sha256 = sha256_hex(&bytes);
     Ok(ParsedPackage { manifest, sha256, bytes })
 }
 
 /// The one check of the Mini versions an app declares (`minHost` and `maxHost`, both inclusive, by semver precedence: build
-/// metadata is ignored and a prerelease sorts below its release). Every install, update and developer-mode link goes through it.
+/// metadata is ignored and a prerelease sorts below its release). Every install, update, bundled-copy refresh and developer-mode link
+/// calls it (not `parse_package`, so publishing and `mini app check` work for an app aimed at another Mini).
 /// The message names the app, the range it declares and this Mini, and nothing has been written when it fires.
 pub fn check_host_range(manifest: &Manifest, host: &str) -> MiniResult<()> {
     let (min, max) = manifest.host_range()?;
@@ -127,7 +130,7 @@ pub fn check_host_range(manifest: &Manifest, host: &str) -> MiniResult<()> {
     };
     let who = format!("{} ({})", manifest.name, manifest.id);
     if let Some(min) = min.filter(|m| mini_contract::host_precedence(m) > me) {
-        return Err(bad(format!("{who} needs Mini {min} or newer (it declares {declared}), and this is Mini {host}. Update Mini to install it."))
+        return Err(bad(format!("{who} needs Mini {min} or newer (it declares {declared}), and this is Mini {host}. Update Mini first, then install or update this app."))
             .with_detail(json!({ "reason": "host_too_old", "appId": manifest.id, "minHost": manifest.min_host, "maxHost": manifest.max_host, "host": host })));
     }
     if let Some(max) = max.filter(|m| mini_contract::host_precedence(m) < me) {
@@ -704,7 +707,7 @@ pub fn refresh_bundled_installs(state: &HostState) -> Vec<String> {
         if prev.sha256.eq_ignore_ascii_case(&bundled_sha) && marker_ok {
             continue;
         }
-        let pkg = match parse_package(bytes) {
+        let pkg = match parse_package(bytes).and_then(|p| check_host_range(&p.manifest, env!("CARGO_PKG_VERSION")).map(|()| p)) {
             Ok(pkg) => pkg,
             Err(e) => {
                 tracing::warn!(app = %prev.id, error = %e.message, "the bundled copy was not refreshed");
@@ -826,6 +829,7 @@ pub fn begin_install_with_options(
     options: InstallOptions,
 ) -> MiniResult<InstallOutcome> {
     let pkg = parse_package(bytes)?;
+    check_host_range(&pkg.manifest, env!("CARGO_PKG_VERSION"))?;
     let trusted_bundle = options.trust_first_party && source == "local" && is_bundled_package(&pkg.sha256);
     let source = &resolve_source(state, &pkg, source);
     check_namespace_in(state, &pkg.manifest, source, false)?;
