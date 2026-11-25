@@ -1858,12 +1858,15 @@ async fn a_sandboxed_frame_of_the_local_shell_still_loads_its_app_file() {
     let (status, _, policy) = ask_local(&t, LOCAL_APP_FILE, &[("sec-fetch-site", "same-origin")]).await;
     assert_eq!(status, 200);
     assert_eq!(policy.as_deref(), Some(mini_host::auth::APP_REFERRER_POLICY));
-    // The frame's own requests then name the shell's origin (an opaque frame: `cross-site`).
+    // The frame's own requests (an opaque frame: `cross-site`) load under the grant its page got
+    // (Task 19: the public path no longer serves a `cross-site` request, whatever its Referer).
     let own = format!("{}/", t.base);
     let headers = [("origin", "null"), ("referer", own.as_str()), ("sec-fetch-site", "cross-site")];
-    let (status, allow, _) = ask_local(&t, LOCAL_APP_FILE, &headers).await;
+    let grant = notes_grant_path(&t).await;
+    let (status, allow, _) = ask_local(&t, &grant, &headers).await;
     assert_eq!(status, 200);
     assert_eq!(allow.as_deref(), Some("null"));
+    assert_eq!(ask_local(&t, LOCAL_APP_FILE, &headers).await.0, 403);
     t.host.stop().await.unwrap();
 }
 
