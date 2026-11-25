@@ -31,7 +31,7 @@ import { promptSkills, skillsBlock } from "./skills";
 import { noteSkill, skillFromReadOutput } from "./skillUse";
 import { parseGraph, saveGraph } from "./task-graph";
 import { SNAPSHOT_SINKS, SnapshotRecorder, contentOf, deleteRefs, snapshotRefs, titleOf } from "./snapshots";
-import { AgentStore, ConversationIndexError, ConversationWriteUncertainError, K, MemoryKv, adoptListFields, titleFrom, type BotClaim, type ClaimSealReason } from "./store";
+import { AgentStore, ConversationIndexError, ConversationWriteUncertainError, K, MemoryKv, adoptListFields, sameExecutionOwner, titleFrom, type BotClaim, type ClaimSealReason } from "./store";
 import { BudgetPool, MAX_FANOUT_CONCURRENCY, MAX_REPORT_CHARS, Mutex, childProgressLine, fenceReport, reportSummary, runChildTurn, touchesBrowser, type ChildRunHost, type SubAgentSpec } from "./subagents";
 import { teamTurn } from "./team-turn";
 import { ModelStreamError, TurnAssembler, addUsage, agentPlanReport, agentToolReport, type ToolUse } from "./stream";
@@ -134,6 +134,13 @@ export interface TurnInput {
   contextReview?: ContextReview;
   options: RunOptions;
   signal?: AbortSignal;
+  /** A worker firing's stable identity and checks under the bot claim or at the initial chat swap. */
+  admission?: {
+    runId: string;
+    checkAdmission: (conversation: Conversation) => Promise<void>;
+    /** Called once the chat and initial run record are saved. */
+    onAdmitted: () => Promise<void>;
+  };
   /** Called once the run exists (before the first model call). */
   onRun?: (run: Run, conversation: Conversation) => void;
   /** Called once the chat is saved with this turn's message, before its run is saved (`onRun`): from here on the
@@ -186,6 +193,16 @@ function withKeptClaim(e: unknown, claim: BotClaimThrown): Error {
 export function keptClaimOf(e: unknown): BotClaimThrown | undefined {
   const c = e && typeof e === "object" ? (e as { botClaimKept?: unknown }).botClaimKept : undefined;
   return c && typeof c === "object" && typeof (c as BotClaimThrown).runId === "string" ? (c as BotClaimThrown) : undefined;
+}
+
+export class InitialAdmissionError extends Error {
+  readonly code = "conflict";
+  readonly detail: { reason: "initial_admission_unconfirmed"; runId: string };
+
+  constructor(runId: string, cause: unknown) {
+    super("This firing's start could not be confirmed. Check the chat and recover the bot in Bot Studio.", { cause });
+    this.detail = { reason: "initial_admission_unconfirmed", runId };
+  }
 }
 
 const RESEARCH_MIN_STEPS = 50;
@@ -466,7 +483,10 @@ async function dispatchTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
   const bot = existing?.bot;
   const team = !input.resume && input.text.startsWith("team:");
   // A sandbox run (Bot Playground, Test Bench) never writes the real chat, so it takes no claim on it either.
-  if (!bot || input.options.ephemeral === true) return team ? teamTurn(p, await teamInput(p, input, existing), ordinaryTurn) : ordinaryTurn(p, input);
+  if (!bot || input.options.ephemeral === true) {
+    if (existing) await input.admission?.checkAdmission(existing);
+    return team ? teamTurn(p, await teamInput(p, input, existing), ordinaryTurn) : ordinaryTurn(p, input);
+  }
   const cas = p.store.compareExchange?.bind(p.store);
   if (!cas) throw new Error("This host cannot safely run bots: atomic storage is unavailable.");
   const key = K.lock(input.conversationId!);
@@ -474,7 +494,7 @@ async function dispatchTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
   // the claim's release counts it (`AgentStore.recoverBotLock`).
   // What admitted the run (a keyed firing, a dead-letter retry) is written with it too, so whoever finds the claim can
   // tell which admission it belongs to.
-  const ownerId = input.resume?.id ?? `run_${globalThis.crypto.randomUUID()}`;
+  const ownerId = input.resume?.id ?? input.admission?.runId ?? `run_${globalThis.crypto.randomUUID()}`;
   const owner: BotClaim = {
     id: ownerId,
     at: Date.now(),
@@ -508,20 +528,24 @@ async function dispatchTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
   let current: BotClaim = owner;
   let claimWrites: Promise<unknown> = Promise.resolve();
   const unpersisted = new Set<string>();
-  const writeRequests = (change: (list: string[]) => string[]): Promise<void> => {
+  const writeClaim = (change: (claim: BotClaim) => BotClaim): Promise<void> => {
     const write = claimWrites.then(async () => {
-      const before = current.unresolvedRequests ?? [];
-      const list = change(before);
-      if (list.length === before.length && list.every((r, i) => r === before[i])) return;
-      if (list.length > MAX_CLAIM_REQUESTS) throw new Error("Too many approval requests are pending for this run.");
-      const { unresolvedRequests: _r, ...rest } = current;
-      const next: BotClaim = { ...rest, ...(list.length ? { unresolvedRequests: list } : {}) };
+      const next = change(current);
+      if (next === current) return;
       if (!await cas(key, current, next)) throw new Error("The bot's claim changed while this run held it.");
       current = next;
     });
     claimWrites = write.catch(() => undefined);
     return write;
   };
+  const writeRequests = (change: (list: string[]) => string[]) => writeClaim((claim) => {
+    const before = claim.unresolvedRequests ?? [];
+    const list = change(before);
+    if (list.length === before.length && list.every((r, i) => r === before[i])) return claim;
+    if (list.length > MAX_CLAIM_REQUESTS) throw new Error("Too many approval requests are pending for this run.");
+    const { unresolvedRequests: _r, ...rest } = claim;
+    return { ...rest, ...(list.length ? { unresolvedRequests: list } : {}) };
+  });
   // Placeholders (`unnamed:<action>:<id>`) written on the claim before a side-effect action is invoked, standing for the
   // approval request the host may leave pending before its id is known. Each is replaced by its request's id in one
   // write, or taken off once the invocation proves no request is pending. One still on the claim (the id could not be
@@ -680,6 +704,7 @@ async function dispatchTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     }
     // Last, under the claim: fence the admission (idempotency key, retry attempt) to this run. One revoked meanwhile
     // stops the turn here, before anything has run.
+    await input.admission?.checkAdmission(claimed);
     if (o.admission) await o.admission.admit(owner.id);
     // Admission is durable before anything runs, under the claim every cancel takes too: a cancel in any view or
     // instance then sees it was admitted (its outcome unknown to it), never reports it cancelled. Nothing has run yet,
@@ -701,9 +726,15 @@ async function dispatchTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
   // a side-effect approval request the run stopped waiting on, unless the host confirms it withdrawn.
   const seal = (reason: ClaimSealReason) => new AgentStore(p.store).sealRunClaim(input.conversationId!, owner.id, reason).catch(() => false);
   const settleRequests = () => settlePendingRequests().catch(() => { uncertain = true; });
+  const stageInitialRun = (initialRun: Run | undefined) => writeClaim((claim) => {
+    const { initialRun: _saved, ...rest } = claim;
+    return initialRun ? { ...rest, initialRun } : rest;
+  });
+  const turnUnderClaim = (platform: AgentPlatform, turn: TurnInput) =>
+    ordinaryTurn(platform, turn, turn.admission?.runId === owner.id && !turn.resume ? stageInitialRun : undefined);
   let result: TurnResult;
   try {
-    result = await (team ? teamTurn(platform, await teamInput(platform, { ...input, runId: owner.id }, claimed), ordinaryTurn) : ordinaryTurn(platform, { ...input, runId: owner.id }));
+    result = await (team ? teamTurn(platform, await teamInput(platform, { ...input, runId: owner.id }, claimed), turnUnderClaim) : turnUnderClaim(platform, { ...input, runId: owner.id }));
     await settleRequests();
   } catch (e) {
     await settleRequests();
@@ -772,7 +803,7 @@ async function settleJournal(store: KvStore, cas: Cas, convId: string, journalId
   }
 }
 
-async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnResult> {
+async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?: (run: Run | undefined) => Promise<void>): Promise<TurnResult> {
   const now = () => (p.now ? p.now() : Date.now());
   const newId = (x: string) => (p.newId ? p.newId(x) : defaultId(x));
   const store = new AgentStore(p.store);
@@ -790,13 +821,15 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     const t = now();
     conv = { id: !isSub && input.conversationId ? input.conversationId : newId(isSub ? "sub" : "conv"), title: titleFrom(input.text), createdAt: t, updatedAt: t, items: [], history: [] };
   }
+  const chatAdmission = !conv.bot && !input.resume ? input.admission : undefined;
+  const before = { runId: conv.lastRunId, status: conv.lastStatus, owner: conv.executionOwner, itemId: conv.items.at(-1)?.id };
   // A work run: mail, a team task, or anything run in a task's or a mail thread's chat (a personal board's task too). Its work is
   // someone else's words or the owner's board: whatever the bot's mode, every action asks the owner first, the loop's own tools
   // included. One predicate for every decision that depends on it.
   const workRun = !!(opts.mail || opts.work || conv.workOf || conv.mailOf);
   if (workRun) opts.mode = stricterMode(opts.mode, "ask");
   const quietHistorySnapshot = conv.bot ? structuredCopy(conv.history) : undefined;
-  const runId = input.resume?.id ?? input.runId ?? newId("run");
+  const runId = input.resume?.id ?? input.admission?.runId ?? input.runId ?? newId("run");
   const sessionStartedAt = now();
   const startedAt = input.resume?.startedAt ?? sessionStartedAt;
   if (input.resume?.resume) conv.history = conv.history.slice(0, input.resume.resume.historyLength);
@@ -928,12 +961,11 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
   // Every top-level turn that may change something gets a checkpoint to roll back to: the thread and history as they
   // were, and (filled in as the run writes) the files it replaced. A dry run or a sandbox changes nothing.
   const checkpointId = input.resume?.checkpointId ?? (!isSub && !dryRun && !ephemeral ? `ckpt_${runId}` : undefined);
+  const earlierCheckpoints = conv.checkpoints ?? [];
   if (input.resume && checkpointId) recorder.resume(conv.checkpoints?.find((checkpoint) => checkpoint.id === checkpointId)?.files ?? []);
   if (checkpointId && !input.resume) {
-    const earlier = conv.checkpoints ?? [];
-    conv.checkpoints = boundCheckpoints([...earlier, { id: checkpointId, runId, label: `Before “${run.title}”`, itemCount: startCounts.items, historyLength: startCounts.history, createdAt: startedAt, files: [] }]);
+    conv.checkpoints = boundCheckpoints([...earlierCheckpoints, { id: checkpointId, runId, label: `Before “${run.title}”`, itemCount: startCounts.items, historyLength: startCounts.history, createdAt: startedAt, files: [] }]);
     run.checkpointId = checkpointId;
-    void dropUnusedSnapshotRefs(p.store, earlier, conv.checkpoints);
   }
   /** Copy the run's snapshots so far into its checkpoint (saved with the chat's next save). */
   function syncCheckpoint(): void {
@@ -971,14 +1003,14 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     }
   };
   let execution: ExecutionCheckpoint | undefined;
-  const saveConv = async () => {
+  const saveConv = async (admit?: (current: Conversation) => Promise<void>) => {
     if (isSub) return; // a sub-agent's conversation is only its own memory of the sub-task
     if (ephemeral) return; // a sandbox's chat is an in-memory copy: the real chat never sees its prompts
     await execution?.assertOwned();
     // Storage trims its own copy, never `conv`: the model keeps seeing this turn's images. List edits made meanwhile come back.
     try {
       const expectedExecution = execution && run.resume ? { runId, ownerId: run.resume.ownerId, generation: run.resume.generation } : undefined;
-      adoptListFields(conv!, await store.saveConversation(conv!, { expectedExecution }));
+      adoptListFields(conv!, await store.saveConversation(conv!, { expectedExecution, admit }));
     } catch (e) {
       if (!(e instanceof ConversationIndexError)) throw e;
       // The chat's record holds this save; only its list entry is missing (repaired later). It is shown as saved, and the
@@ -992,28 +1024,44 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
   if (!isSub && !ephemeral && !run.resume && await supportsExecutionCheckpoint(store)) run.resume = ExecutionCheckpoint.initial(run, conv, opts);
   if (run.resume) conv.executionOwner = { runId, ownerId: run.resume.ownerId, generation: run.resume.generation };
   if (input.resume && run.resume) execution = new ExecutionCheckpoint(run, conv, guard, store, saveRun);
+  try { await stageInitialRun?.(structuredCopy(run)); }
+  catch (e) { throw new InitialAdmissionError(runId, e); }
   try {
-    await saveConv();
+    await saveConv(chatAdmission && (async (current) => {
+      await chatAdmission.checkAdmission(current);
+      // A different turn may have finished while this one prepared its prompt. Its transcript must stay.
+      if (current.lastRunId !== before.runId || current.lastStatus !== before.status ||
+          !sameExecutionOwner(current.executionOwner, before.owner) || current.items.at(-1)?.id !== before.itemId) {
+        throw Object.assign(new Error("That chat changed while the scheduled run was starting. Try again."), { code: "conflict", detail: { reason: "chat_busy", conversation: current.id } });
+      }
+    }));
   } catch (e) {
     // The record was written with this turn's message: the message is in the chat, whatever happens to the run. Reported
     // as saved (`onSaved`) before the failure, so its sender never hands it back as unsent (sending it twice).
     if (e instanceof ConversationIndexError && !isSub) input.onSaved?.(conv);
     // Not known whether the record holds it: never reported as failed-and-unsent (that invites sending it twice).
     if (e instanceof ConversationWriteUncertainError && !isSub) input.onUncertain?.(conv);
+    if (stageInitialRun && e instanceof ConversationIndexError) throw new InitialAdmissionError(runId, e);
     throw e;
   }
+  if (checkpointId && !input.resume && conv.checkpoints) void dropUnusedSnapshotRefs(p.store, earlierCheckpoints, conv.checkpoints);
   if (!isSub) input.onSaved?.(conv);
   if (!execution && run.resume) execution = new ExecutionCheckpoint(run, conv, guard, store, saveRun);
-  try { await saveRun(); }
-  catch (error) {
+  try {
+    await saveRun();
+    // A claim with a staged run proves the holder could not yet reach the model.
+    await stageInitialRun?.(undefined);
+  } catch (error) {
+    if (stageInitialRun) throw new InitialAdmissionError(runId, error);
     if (!input.resume && !isSub && !ephemeral) await store.modifyConversation(conv.id, (current) => {
-      if (current.lastRunId !== runId) return false;
+      if (current.lastRunId !== runId || !sameExecutionOwner(current.executionOwner, conv.executionOwner)) return false;
       current.lastStatus = "error";
       delete current.executionOwner;
     }).catch(() => undefined);
     throw error;
   }
   execution?.start();
+  await input.admission?.onAdmitted();
   input.onRun?.(run, conv);
 
   // The mode can only get stricter while the run goes: a page that talks to the agent drops Full to Ask (H7).

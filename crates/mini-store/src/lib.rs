@@ -13,14 +13,22 @@ pub use sealed::{HistoryActor, HistoryEntry, HistoryQuery, SealColumn, SealSourc
 
 use mini_contract::{
     now_ms, Actor, ActivityEvent, ApprovalRequest, Context, ErrorCode, Grant, InstalledApp, Manifest, MiniError,
-    MiniResult, RequestStatus, Rule, RuleDecision, Scope, ScopeKind,
+    MiniResult, RequestKind, RequestStatus, Rule, RuleDecision, Scope, ScopeKind,
 };
-use rusqlite::{params, Connection, OptionalExtension, Row};
+use rusqlite::{params, Connection, OpenFlags, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::ops::Deref;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Condvar, Mutex, MutexGuard};
+
+/// The destination and decision authority of a dispatched action.
+pub struct ActionApprovalScope<'a> {
+    pub context: &'a Context,
+    pub app_id: &'a str,
+    pub routed_to: &'a str,
+}
 
 fn db_err(e: rusqlite::Error) -> MiniError {
     MiniError::new(ErrorCode::Internal, format!("storage error: {e}"))
@@ -269,14 +277,125 @@ fn from_json<T: serde::de::DeserializeOwned>(s: &str) -> MiniResult<T> {
     serde_json::from_str(s).map_err(json_err)
 }
 
+/// Exclusive upper bound for UTF-8 prefix range scans (`col >= prefix AND col < upper`), enabling SQLite
+/// B-tree primary-key / index seeks instead of full scans with `substr(col, 1, length(?)) = ?`.
+pub(crate) fn next_prefix(prefix: &str) -> Option<String> {
+    if prefix.is_empty() {
+        return None;
+    }
+    let mut chars: Vec<char> = prefix.chars().collect();
+    while let Some(c) = chars.pop() {
+        let code = c as u32;
+        if let Some(next_char) = (code + 1..=0x10FFFF).find_map(char::from_u32) {
+            chars.push(next_char);
+            return Some(chars.into_iter().collect());
+        }
+    }
+    None
+}
+
 // ---------------------------------------------------------------- store
+
+const READER_POOL_SIZE: usize = 4;
+
+struct ReaderPool {
+    conns: Mutex<Vec<Connection>>,
+    cv: Condvar,
+    total: usize,
+}
+
+struct PooledConn<'a> {
+    pool: &'a ReaderPool,
+    conn: Option<Connection>,
+}
+
+impl Deref for PooledConn<'_> {
+    type Target = Connection;
+    fn deref(&self) -> &Connection {
+        self.conn.as_ref().expect("pooled connection present")
+    }
+}
+
+impl Drop for PooledConn<'_> {
+    fn drop(&mut self) {
+        if let Some(conn) = self.conn.take() {
+            let mut guard = self.pool.conns.lock().unwrap_or_else(|p| p.into_inner());
+            guard.push(conn);
+            self.pool.cv.notify_all();
+        }
+    }
+}
+
+pub(crate) enum ConnRef<'a> {
+    Writer(MutexGuard<'a, Connection>),
+    Reader(PooledConn<'a>),
+}
+
+impl Deref for ConnRef<'_> {
+    type Target = Connection;
+    fn deref(&self) -> &Connection {
+        match self {
+            ConnRef::Writer(g) => g,
+            ConnRef::Reader(p) => p,
+        }
+    }
+}
+
+impl ReaderPool {
+    fn open(path: &Path, count: usize) -> MiniResult<Self> {
+        let mut conns = Vec::with_capacity(count);
+        let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+        for _ in 0..count {
+            let c = Connection::open_with_flags(path, flags).map_err(db_err)?;
+            c.busy_timeout(std::time::Duration::from_secs(5)).map_err(db_err)?;
+            let _ = c.pragma_update(None, "query_only", "ON");
+            let _ = c.pragma_update(None, "cache_size", -16_000i64);
+            let _ = c.pragma_update(None, "temp_store", "MEMORY");
+            let _ = c.pragma_update(None, "mmap_size", 134_217_728i64);
+            c.set_prepared_statement_cache_capacity(128);
+            conns.push(c);
+        }
+        Ok(Self {
+            conns: Mutex::new(conns),
+            cv: Condvar::new(),
+            total: count,
+        })
+    }
+
+    fn checkout(&self) -> PooledConn<'_> {
+        let mut guard = self.conns.lock().unwrap_or_else(|p| p.into_inner());
+        while guard.is_empty() {
+            guard = self.cv.wait(guard).unwrap_or_else(|p| p.into_inner());
+        }
+        let conn = guard.pop().expect("non-empty reader pool");
+        PooledConn {
+            pool: self,
+            conn: Some(conn),
+        }
+    }
+
+    /// Block new checkouts and wait until every reader connection is returned (for WAL checkpoint / VACUUM).
+    pub(crate) fn drain(&self) -> MutexGuard<'_, Vec<Connection>> {
+        let mut guard = self.conns.lock().unwrap_or_else(|p| p.into_inner());
+        while guard.len() < self.total {
+            guard = self.cv.wait(guard).unwrap_or_else(|p| p.into_inner());
+        }
+        guard
+    }
+}
 
 pub struct Store {
     conn: Mutex<Connection>,
+    readers: Option<ReaderPool>,
     path: Option<PathBuf>,
     protection: Protection,
-    /// Bumped after every token deletion; see [`Store::token_revision`].
+    /// Bumped after every token deletion or external agent status change; see [`Store::token_revision`].
     token_revision: AtomicU64,
+    app_revision: AtomicU64,
+    settings_revision: AtomicU64,
+    rules_revision: AtomicU64,
+    grants_revision: AtomicU64,
+    active_revision: AtomicU64,
 }
 
 impl Store {
@@ -286,12 +405,30 @@ impl Store {
             std::fs::create_dir_all(parent).map_err(|e| MiniError::internal(format!("cannot create {parent:?}: {e}")))?;
         }
         let conn = Connection::open(path).map_err(db_err)?;
+        // Set busy_timeout first so concurrent multi-process opens wait cleanly on WAL/migration locks.
+        conn.busy_timeout(std::time::Duration::from_secs(5)).map_err(db_err)?;
         conn.pragma_update(None, "journal_mode", "WAL").map_err(db_err)?;
         conn.pragma_update(None, "synchronous", "NORMAL").map_err(db_err)?;
         conn.pragma_update(None, "foreign_keys", "ON").map_err(db_err)?;
-        conn.busy_timeout(std::time::Duration::from_secs(5)).map_err(db_err)?;
-        let store = Store { conn: Mutex::new(conn), path: Some(path.to_path_buf()), protection: Protection::off(), token_revision: AtomicU64::new(0) };
+        let _ = conn.pragma_update(None, "cache_size", -32_000i64);
+        let _ = conn.pragma_update(None, "temp_store", "MEMORY");
+        let _ = conn.pragma_update(None, "mmap_size", 134_217_728i64);
+        let _ = conn.pragma_update(None, "journal_size_limit", 67_108_864i64);
+        conn.set_prepared_statement_cache_capacity(128);
+        let mut store = Store {
+            conn: Mutex::new(conn),
+            readers: None,
+            path: Some(path.to_path_buf()),
+            protection: Protection::off(),
+            token_revision: AtomicU64::new(0),
+            app_revision: AtomicU64::new(0),
+            settings_revision: AtomicU64::new(0),
+            rules_revision: AtomicU64::new(0),
+            grants_revision: AtomicU64::new(0),
+            active_revision: AtomicU64::new(0),
+        };
         store.migrate()?;
+        store.readers = Some(ReaderPool::open(path, READER_POOL_SIZE)?);
         Ok(store)
     }
 
@@ -310,9 +447,37 @@ impl Store {
 
     pub fn open_in_memory() -> MiniResult<Store> {
         let conn = Connection::open_in_memory().map_err(db_err)?;
-        let store = Store { conn: Mutex::new(conn), path: None, protection: Protection::off(), token_revision: AtomicU64::new(0) };
+        conn.set_prepared_statement_cache_capacity(128);
+        let store = Store {
+            conn: Mutex::new(conn),
+            readers: None,
+            path: None,
+            protection: Protection::off(),
+            token_revision: AtomicU64::new(0),
+            app_revision: AtomicU64::new(0),
+            settings_revision: AtomicU64::new(0),
+            rules_revision: AtomicU64::new(0),
+            grants_revision: AtomicU64::new(0),
+            active_revision: AtomicU64::new(0),
+        };
         store.migrate()?;
         Ok(store)
+    }
+
+    pub fn app_revision(&self) -> u64 {
+        self.app_revision.load(Ordering::SeqCst)
+    }
+    pub fn settings_revision(&self) -> u64 {
+        self.settings_revision.load(Ordering::SeqCst)
+    }
+    pub fn rules_revision(&self) -> u64 {
+        self.rules_revision.load(Ordering::SeqCst)
+    }
+    pub fn grants_revision(&self) -> u64 {
+        self.grants_revision.load(Ordering::SeqCst)
+    }
+    pub fn active_revision(&self) -> u64 {
+        self.active_revision.load(Ordering::SeqCst)
     }
 
     pub fn path(&self) -> Option<&Path> {
@@ -321,6 +486,14 @@ impl Store {
 
     fn conn(&self) -> MutexGuard<'_, Connection> {
         self.conn.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// Checkout a concurrent read-only WAL connection when file-backed (falls back to the writer for in-memory stores).
+    pub(crate) fn reader(&self) -> ConnRef<'_> {
+        match &self.readers {
+            Some(pool) => ConnRef::Reader(pool.checkout()),
+            None => ConnRef::Writer(self.conn()),
+        }
     }
 
     fn migrate(&self) -> MiniResult<()> {
@@ -345,44 +518,54 @@ impl Store {
     }
 
     pub fn schema_version(&self) -> MiniResult<i64> {
-        self.conn().query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(db_err)
+        self.reader().query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(db_err)
     }
 
     // ------------------------------------------------------------ settings
 
     pub fn setting_get(&self, key: &str) -> MiniResult<Option<Value>> {
-        let s: Option<String> = self
-            .conn()
-            .query_row("SELECT value FROM settings WHERE key = ?1", [key], |r| r.get(0))
-            .optional()
-            .map_err(db_err)?;
+        let s: Option<String> = {
+            let conn = self.reader();
+            let mut st = conn.prepare_cached("SELECT value FROM settings WHERE key = ?1").map_err(db_err)?;
+            st.query_row([key], |r| r.get(0)).optional().map_err(db_err)?
+        };
         s.map(|s| from_json(&s)).transpose()
     }
 
     pub fn setting_set(&self, key: &str, value: &Value) -> MiniResult<()> {
-        self.conn()
-            .execute(
-                "INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                params![key, to_json(value)?],
-            )
-            .map_err(db_err)?;
+        let val = to_json(value)?;
+        {
+            let conn = self.conn();
+            let mut st = conn
+                .prepare_cached("INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+                .map_err(db_err)?;
+            st.execute(params![key, val]).map_err(db_err)?;
+        }
+        self.settings_revision.fetch_add(1, Ordering::SeqCst);
         Ok(())
     }
 
     pub fn setting_delete(&self, key: &str) -> MiniResult<()> {
-        self.conn().execute("DELETE FROM settings WHERE key = ?1", [key]).map_err(db_err)?;
+        {
+            let conn = self.conn();
+            let mut st = conn.prepare_cached("DELETE FROM settings WHERE key = ?1").map_err(db_err)?;
+            st.execute([key]).map_err(db_err)?;
+        }
+        self.settings_revision.fetch_add(1, Ordering::SeqCst);
         Ok(())
     }
 
     pub fn settings_all(&self) -> MiniResult<serde_json::Map<String, Value>> {
-        let conn = self.conn();
-        let mut st = conn.prepare("SELECT key, value FROM settings ORDER BY key").map_err(db_err)?;
-        let rows = st
-            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
-            .map_err(db_err)?;
-        let mut out = serde_json::Map::new();
-        for row in rows {
-            let (k, v) = row.map_err(db_err)?;
+        let raw: Vec<(String, String)> = {
+            let conn = self.reader();
+            let mut st = conn.prepare_cached("SELECT key, value FROM settings ORDER BY key").map_err(db_err)?;
+            let rows = st
+                .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+                .map_err(db_err)?;
+            rows.collect::<Result<_, _>>().map_err(db_err)?
+        };
+        let mut out = serde_json::Map::with_capacity(raw.len());
+        for (k, v) in raw {
             out.insert(k, from_json(&v)?);
         }
         Ok(out)
@@ -401,7 +584,7 @@ impl Store {
     }
 
     pub fn workspace_list(&self) -> MiniResult<Vec<LocalWorkspace>> {
-        let conn = self.conn();
+        let conn = self.reader();
         let mut st = conn
             .prepare("SELECT id, name, folder, created_at FROM local_workspaces ORDER BY created_at, id")
             .map_err(db_err)?;
@@ -412,7 +595,7 @@ impl Store {
     }
 
     pub fn workspace_get(&self, id: &str) -> MiniResult<Option<LocalWorkspace>> {
-        self.conn()
+        self.reader()
             .query_row("SELECT id, name, folder, created_at FROM local_workspaces WHERE id = ?1", [id], |r| {
                 Ok(LocalWorkspace { id: r.get(0)?, name: r.get(1)?, folder: r.get(2)?, created_at: r.get(3)? })
             })
@@ -469,8 +652,6 @@ impl Store {
         Ok(a)
     }
 
-    const ACCOUNT_COLS: &'static str = "id, portal_url, user_json, me_json, status, token_item, created_at, updated_at";
-
     pub fn account_upsert(&self, a: &AccountRow) -> MiniResult<()> {
         self.conn()
             .execute(
@@ -486,21 +667,25 @@ impl Store {
     }
 
     pub fn account_list(&self) -> MiniResult<Vec<AccountRow>> {
-        let conn = self.conn();
-        let mut st = conn
-            .prepare(&format!("SELECT {} FROM accounts ORDER BY created_at, id", Self::ACCOUNT_COLS))
-            .map_err(db_err)?;
-        let rows = st.query_map([], Self::account_from_row).map_err(db_err)?;
-        let raw = rows.collect::<Result<Vec<_>, _>>().map_err(db_err)?;
+        let raw = {
+            let conn = self.reader();
+            let mut st = conn
+                .prepare_cached("SELECT id, portal_url, user_json, me_json, status, token_item, created_at, updated_at FROM accounts ORDER BY created_at, id")
+                .map_err(db_err)?;
+            let rows = st.query_map([], Self::account_from_row).map_err(db_err)?;
+            rows.collect::<Result<Vec<_>, _>>().map_err(db_err)?
+        };
         raw.into_iter().map(Self::finish_account).collect()
     }
 
     pub fn account_get(&self, id: &str) -> MiniResult<Option<AccountRow>> {
-        let raw = self
-            .conn()
-            .query_row(&format!("SELECT {} FROM accounts WHERE id = ?1", Self::ACCOUNT_COLS), [id], Self::account_from_row)
-            .optional()
-            .map_err(db_err)?;
+        let raw = {
+            let conn = self.reader();
+            let mut st = conn
+                .prepare_cached("SELECT id, portal_url, user_json, me_json, status, token_item, created_at, updated_at FROM accounts WHERE id = ?1")
+                .map_err(db_err)?;
+            st.query_row([id], Self::account_from_row).optional().map_err(db_err)?
+        };
         raw.map(Self::finish_account).transpose()
     }
 
@@ -512,13 +697,30 @@ impl Store {
     }
 
     pub fn account_set_me(&self, id: &str, me: &Value) -> MiniResult<()> {
-        self.conn()
-            .execute(
-                "UPDATE accounts SET me_json = ?2, status = 'online', updated_at = ?3 WHERE id = ?1",
-                params![id, to_json(me)?, now_ms()],
-            )
-            .map_err(db_err)?;
-        Ok(())
+        self.account_set_me_with_active(id, me, None).map(|_| ())
+    }
+
+    /// Save the tree and, if selection is still the one inspected by the caller, its replacement.
+    pub fn account_set_me_with_active(&self, id: &str, me: &Value, active: Option<(&Context, &Context)>) -> MiniResult<bool> {
+        let mut conn = self.conn();
+        let tx = conn.transaction().map_err(db_err)?;
+        let updated = tx.execute(
+            "UPDATE accounts SET me_json = ?2, status = 'online', updated_at = ?3 WHERE id = ?1",
+            params![id, to_json(me)?, now_ms()],
+        ).map_err(db_err)?;
+        let mut switched = false;
+        if let Some((previous, next)) = active.filter(|_| updated != 0) {
+            let current: Option<String> = tx.query_row("SELECT json FROM active_context WHERE id = 1", [], |r| r.get(0)).optional().map_err(db_err)?;
+            if current.map(|raw| from_json::<Context>(&raw)).transpose()?.as_ref() == Some(previous) {
+                tx.execute("UPDATE active_context SET json = ?1 WHERE id = 1", [to_json(next)?]).map_err(db_err)?;
+                switched = true;
+            }
+        }
+        tx.commit().map_err(db_err)?;
+        if switched {
+            self.active_revision.fetch_add(1, Ordering::SeqCst);
+        }
+        Ok(switched)
     }
 
     pub fn account_delete(&self, id: &str) -> MiniResult<bool> {
@@ -529,28 +731,28 @@ impl Store {
     // ------------------------------------------------------------ active context
 
     pub fn active_get(&self) -> MiniResult<Option<Context>> {
-        let s: Option<String> = self
-            .conn()
-            .query_row("SELECT json FROM active_context WHERE id = 1", [], |r| r.get(0))
-            .optional()
-            .map_err(db_err)?;
+        let s: Option<String> = {
+            let conn = self.reader();
+            let mut st = conn.prepare_cached("SELECT json FROM active_context WHERE id = 1").map_err(db_err)?;
+            st.query_row([], |r| r.get(0)).optional().map_err(db_err)?
+        };
         s.map(|s| from_json(&s)).transpose()
     }
 
     pub fn active_set(&self, ctx: &Context) -> MiniResult<()> {
-        self.conn()
-            .execute(
-                "INSERT INTO active_context (id, json) VALUES (1, ?1) ON CONFLICT(id) DO UPDATE SET json = excluded.json",
-                [to_json(ctx)?],
-            )
-            .map_err(db_err)?;
+        let json = to_json(ctx)?;
+        {
+            let conn = self.conn();
+            let mut st = conn
+                .prepare_cached("INSERT INTO active_context (id, json) VALUES (1, ?1) ON CONFLICT(id) DO UPDATE SET json = excluded.json")
+                .map_err(db_err)?;
+            st.execute([json]).map_err(db_err)?;
+        }
+        self.active_revision.fetch_add(1, Ordering::SeqCst);
         Ok(())
     }
 
     // ------------------------------------------------------------ apps
-
-    const APP_COLS: &'static str =
-        "id, scope_kind, scope_id, version, manifest_json, enabled, required, source, sha256, dir, installed_at";
 
     fn app_from_row(r: &Row<'_>) -> rusqlite::Result<[String; 9]> {
         // Collected as strings first so JSON/scope parsing errors become MiniErrors.
@@ -587,83 +789,214 @@ impl Store {
     }
 
     pub fn app_upsert(&self, app: &InstalledApp) -> MiniResult<()> {
-        self.conn()
-            .execute(
-                "INSERT INTO apps (id, scope_kind, scope_id, version, manifest_json, enabled, required, source, sha256, dir, installed_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
-                 ON CONFLICT(id, scope_kind, scope_id) DO UPDATE SET version = excluded.version,
-                   manifest_json = excluded.manifest_json, enabled = excluded.enabled, required = excluded.required,
-                   source = excluded.source, sha256 = excluded.sha256, dir = excluded.dir, installed_at = excluded.installed_at",
-                params![
-                    app.id,
-                    scope_kind_str(app.scope.kind),
-                    app.scope.id.clone().unwrap_or_default(),
-                    app.version,
-                    to_json(&app.manifest)?,
-                    app.enabled as i64,
-                    app.required as i64,
-                    app.source,
-                    app.sha256,
-                    app.dir.to_string_lossy(),
-                    app.installed_at
-                ],
-            )
-            .map_err(db_err)?;
+        Self::app_upsert_on(&self.conn(), app)?;
+        self.app_revision.fetch_add(1, Ordering::SeqCst);
         Ok(())
     }
 
-    pub fn app_list(&self) -> MiniResult<Vec<InstalledApp>> {
-        let conn = self.conn();
-        let mut st = conn
-            .prepare(&format!("SELECT {} FROM apps ORDER BY installed_at, id", Self::APP_COLS))
+    fn app_upsert_on(conn: &Connection, app: &InstalledApp) -> MiniResult<()> {
+        let manifest_json = to_json(&app.manifest)?;
+        {
+            let mut st = conn
+                .prepare_cached(
+                    "INSERT INTO apps (id, scope_kind, scope_id, version, manifest_json, enabled, required, source, sha256, dir, installed_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+                     ON CONFLICT(id, scope_kind, scope_id) DO UPDATE SET version = excluded.version,
+                       manifest_json = excluded.manifest_json, enabled = excluded.enabled, required = excluded.required,
+                       source = excluded.source, sha256 = excluded.sha256, dir = excluded.dir, installed_at = excluded.installed_at",
+                )
+                .map_err(db_err)?;
+            st.execute(params![
+                app.id,
+                scope_kind_str(app.scope.kind),
+                app.scope.id.as_deref().unwrap_or(""),
+                app.version,
+                manifest_json,
+                app.enabled as i64,
+                app.required as i64,
+                app.source,
+                app.sha256,
+                app.dir.to_string_lossy(),
+                app.installed_at
+            ])
             .map_err(db_err)?;
-        let rows = st.query_map([], Self::app_from_row).map_err(db_err)?;
-        let raw = rows.collect::<Result<Vec<_>, _>>().map_err(db_err)?;
+        }
+        Ok(())
+    }
+
+    /// Publish an install with its scoped grants and, for an update, its rollback record.
+    pub fn app_install(&self, app: &InstalledApp, grants: &[Grant], rollback: Option<(&str, &str, &Value)>) -> MiniResult<()> {
+        let mut conn = self.conn();
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(db_err)?;
+        Self::app_upsert_on(&tx, app)?;
+        tx.execute("DELETE FROM grants WHERE app_id = ?1 AND scope_kind = ?2 AND scope_id = ?3",
+            params![app.id, scope_kind_str(app.scope.kind), app.scope.id.as_deref().unwrap_or("")],
+        ).map_err(db_err)?;
+        for grant in grants {
+            Self::grant_insert_on(&tx, grant)?;
+        }
+        if let Some((namespace, key, record)) = rollback {
+            let stored = self.kv_seal(namespace, key, &to_json(record)?)?;
+            tx.execute(
+                "INSERT INTO kv (namespace, key, value, updated_at) VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT(namespace, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+                params![namespace, key, stored, now_ms()],
+            ).map_err(db_err)?;
+        }
+        tx.commit().map_err(db_err)?;
+        self.app_revision.fetch_add(1, Ordering::SeqCst);
+        self.grants_revision.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    }
+
+    /// Restore the scoped app and grants only while both the failed candidate and its rollback record still match.
+    pub fn app_restore_previous(&self, failed: &InstalledApp, previous: &InstalledApp, grants: &[Grant], record: (&str, &str, &Value)) -> MiniResult<Option<InstalledApp>> {
+        let (namespace, key, expected) = record;
+        let mut conn = self.conn();
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(db_err)?;
+        let scope_kind = scope_kind_str(failed.scope.kind);
+        let scope_id = failed.scope.id.as_deref().unwrap_or("");
+        let current: Option<(String, i64, bool)> = tx.query_row(
+            "SELECT sha256, installed_at, enabled FROM apps WHERE id = ?1 AND scope_kind = ?2 AND scope_id = ?3",
+            params![failed.id, scope_kind, scope_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        ).optional().map_err(db_err)?;
+        let Some((sha, at, enabled)) = current else { return Ok(None) };
+        if sha != failed.sha256 || at != failed.installed_at {
+            return Ok(None);
+        }
+        let stored: Option<String> = tx.query_row("SELECT value FROM kv WHERE namespace = ?1 AND key = ?2", [namespace, key], |r| r.get(0)).optional().map_err(db_err)?;
+        let current: Option<Value> = stored.map(|s| from_json(&self.kv_open(namespace, key, &s)?)).transpose()?;
+        if current.as_ref() != Some(expected) {
+            return Ok(None);
+        }
+        let restored = InstalledApp { enabled, ..previous.clone() };
+        Self::app_upsert_on(&tx, &restored)?;
+        let candidate_grants: Option<Vec<(String, String)>> = from_json(&expected["candidateGrants"].to_string())?;
+        if let Some(candidate_grants) = candidate_grants {
+            // Only reverse the candidate's own grant writes. A missing or additional ID means a later edit.
+            let mut live = tx.prepare_cached("SELECT id, capability FROM grants WHERE app_id = ?1 AND scope_kind = ?2 AND scope_id = ?3").map_err(db_err)?;
+            let ids: Vec<(String, String)> = live.query_map(params![failed.id, scope_kind, scope_id], |r| Ok((r.get(0)?, r.get(1)?)))
+                .map_err(db_err)?.collect::<Result<_, _>>().map_err(db_err)?;
+            for grant in grants {
+                let unchanged = ids.iter().all(|row| row.1 != grant.capability || candidate_grants.contains(row))
+                    && candidate_grants.iter().all(|row| row.1 != grant.capability || ids.contains(row));
+                if unchanged {
+                    Self::grant_insert_on(&tx, grant)?;
+                }
+            }
+            for (id, _) in &candidate_grants {
+                tx.execute("DELETE FROM grants WHERE id = ?1 AND app_id = ?2 AND scope_kind = ?3 AND scope_id = ?4",
+                    params![id, failed.id, scope_kind, scope_id]).map_err(db_err)?;
+            }
+        } else {
+            // Old probation rows have no baseline. Keep live decisions for capabilities still used by the restored app.
+            for cap in &failed.manifest.capabilities {
+                if previous.manifest.declares(&cap.id).is_none() {
+                    tx.execute("DELETE FROM grants WHERE app_id = ?1 AND scope_kind = ?2 AND scope_id = ?3 AND capability = ?4",
+                        params![failed.id, scope_kind, scope_id, cap.id]).map_err(db_err)?;
+                }
+            }
+        }
+        tx.execute("DELETE FROM kv WHERE namespace = ?1 AND key = ?2", [namespace, key]).map_err(db_err)?;
+        tx.commit().map_err(db_err)?;
+        self.app_revision.fetch_add(1, Ordering::SeqCst);
+        self.grants_revision.fetch_add(1, Ordering::SeqCst);
+        Ok(Some(restored))
+    }
+
+    /// Read installed and rollback references in one SQLite snapshot before pruning a package.
+    pub fn app_dir_referenced(&self, dir: &Path, rollback_namespace: &str) -> MiniResult<bool> {
+        let conn = self.reader();
+        let mut st = conn.prepare_cached(
+            "SELECT NULL, NULL FROM apps WHERE dir = ?1
+             UNION ALL SELECT key, value FROM kv WHERE namespace = ?2",
+        ).map_err(db_err)?;
+        let mut rows = st.query(params![dir.to_string_lossy(), rollback_namespace]).map_err(db_err)?;
+        while let Some(row) = rows.next().map_err(db_err)? {
+            let Some(key) = row.get::<_, Option<String>>(0).map_err(db_err)? else { return Ok(true) };
+            let stored: String = row.get(1).map_err(db_err)?;
+            let record: Value = from_json(&self.kv_open(rollback_namespace, &key, &stored)?)?;
+            let previous = record["previous"]["dir"].as_str().ok_or_else(|| MiniError::internal("Rollback package path is missing."))?;
+            if Path::new(previous) == dir {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    pub fn app_list(&self) -> MiniResult<Vec<InstalledApp>> {
+        let raw = {
+            let conn = self.reader();
+            let mut st = conn
+                .prepare_cached(
+                    "SELECT id, scope_kind, scope_id, version, manifest_json, enabled, required, source, sha256, dir, installed_at FROM apps ORDER BY installed_at, id",
+                )
+                .map_err(db_err)?;
+            let rows = st.query_map([], Self::app_from_row).map_err(db_err)?;
+            rows.collect::<Result<Vec<_>, _>>().map_err(db_err)?
+        };
         raw.into_iter().map(Self::finish_app).collect()
     }
 
     pub fn apps_by_id(&self, id: &str) -> MiniResult<Vec<InstalledApp>> {
-        let conn = self.conn();
-        let mut st = conn
-            .prepare(&format!("SELECT {} FROM apps WHERE id = ?1 ORDER BY installed_at", Self::APP_COLS))
-            .map_err(db_err)?;
-        let rows = st.query_map([id], Self::app_from_row).map_err(db_err)?;
-        let raw = rows.collect::<Result<Vec<_>, _>>().map_err(db_err)?;
+        let raw = {
+            let conn = self.reader();
+            let mut st = conn
+                .prepare_cached(
+                    "SELECT id, scope_kind, scope_id, version, manifest_json, enabled, required, source, sha256, dir, installed_at FROM apps WHERE id = ?1 ORDER BY installed_at",
+                )
+                .map_err(db_err)?;
+            let rows = st.query_map([id], Self::app_from_row).map_err(db_err)?;
+            rows.collect::<Result<Vec<_>, _>>().map_err(db_err)?
+        };
         raw.into_iter().map(Self::finish_app).collect()
     }
 
     pub fn app_get(&self, id: &str, scope: &Scope) -> MiniResult<Option<InstalledApp>> {
-        let raw = self
-            .conn()
-            .query_row(
-                &format!("SELECT {} FROM apps WHERE id = ?1 AND scope_kind = ?2 AND scope_id = ?3", Self::APP_COLS),
-                params![id, scope_kind_str(scope.kind), scope.id.clone().unwrap_or_default()],
+        let raw = {
+            let conn = self.reader();
+            let mut st = conn
+                .prepare_cached(
+                    "SELECT id, scope_kind, scope_id, version, manifest_json, enabled, required, source, sha256, dir, installed_at FROM apps WHERE id = ?1 AND scope_kind = ?2 AND scope_id = ?3",
+                )
+                .map_err(db_err)?;
+            st.query_row(
+                params![id, scope_kind_str(scope.kind), scope.id.as_deref().unwrap_or("")],
                 Self::app_from_row,
             )
             .optional()
-            .map_err(db_err)?;
+            .map_err(db_err)?
+        };
         raw.map(Self::finish_app).transpose()
     }
 
     pub fn app_set_enabled(&self, id: &str, scope: &Scope, enabled: bool) -> MiniResult<bool> {
-        let n = self
-            .conn()
-            .execute(
-                "UPDATE apps SET enabled = ?4 WHERE id = ?1 AND scope_kind = ?2 AND scope_id = ?3",
-                params![id, scope_kind_str(scope.kind), scope.id.clone().unwrap_or_default(), enabled as i64],
-            )
-            .map_err(db_err)?;
+        let n = {
+            let conn = self.conn();
+            let mut st = conn
+                .prepare_cached("UPDATE apps SET enabled = ?4 WHERE id = ?1 AND scope_kind = ?2 AND scope_id = ?3")
+                .map_err(db_err)?;
+            st.execute(params![id, scope_kind_str(scope.kind), scope.id.as_deref().unwrap_or(""), enabled as i64])
+                .map_err(db_err)?
+        };
+        if n > 0 {
+            self.app_revision.fetch_add(1, Ordering::SeqCst);
+        }
         Ok(n > 0)
     }
 
     pub fn app_delete(&self, id: &str, scope: &Scope) -> MiniResult<bool> {
-        let n = self
-            .conn()
-            .execute(
-                "DELETE FROM apps WHERE id = ?1 AND scope_kind = ?2 AND scope_id = ?3",
-                params![id, scope_kind_str(scope.kind), scope.id.clone().unwrap_or_default()],
-            )
-            .map_err(db_err)?;
+        let n = {
+            let conn = self.conn();
+            let mut st = conn
+                .prepare_cached("DELETE FROM apps WHERE id = ?1 AND scope_kind = ?2 AND scope_id = ?3")
+                .map_err(db_err)?;
+            st.execute(params![id, scope_kind_str(scope.kind), scope.id.as_deref().unwrap_or("")])
+                .map_err(db_err)?
+        };
+        if n > 0 {
+            self.app_revision.fetch_add(1, Ordering::SeqCst);
+        }
         Ok(n > 0)
     }
 
@@ -673,55 +1006,70 @@ impl Store {
             .conn()
             .execute("DELETE FROM apps WHERE scope_id <> '' AND substr(scope_id, 1, length(?1)) = ?1", [scope_id_prefix])
             .map_err(db_err)?;
+        if n > 0 {
+            self.app_revision.fetch_add(1, Ordering::SeqCst);
+        }
         Ok(n)
     }
 
     // ------------------------------------------------------------ grants
 
     pub fn grant_insert(&self, g: &Grant) -> MiniResult<()> {
-        self.conn()
-            .execute(
-                "INSERT INTO grants (id, app_id, capability, constraints_json, scope_kind, scope_id, decision, granted_by, created_at, expires_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
-                params![
-                    g.id,
-                    g.app_id,
-                    g.capability,
-                    to_json(&g.constraints)?,
-                    scope_kind_str(g.scope.kind),
-                    g.scope.id.clone().unwrap_or_default(),
-                    decision_str(g.decision),
-                    g.granted_by,
-                    g.created_at,
-                    g.expires_at
-                ],
-            )
+        Self::grant_insert_on(&self.conn(), g)?;
+        self.grants_revision.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    }
+
+    fn grant_insert_on(conn: &Connection, g: &Grant) -> MiniResult<()> {
+        let cons = to_json(&g.constraints)?;
+        {
+            let mut st = conn
+                .prepare_cached(
+                    "INSERT INTO grants (id, app_id, capability, constraints_json, scope_kind, scope_id, decision, granted_by, created_at, expires_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                )
+                .map_err(db_err)?;
+            st.execute(params![
+                g.id,
+                g.app_id,
+                g.capability,
+                cons,
+                scope_kind_str(g.scope.kind),
+                g.scope.id.as_deref().unwrap_or(""),
+                decision_str(g.decision),
+                g.granted_by,
+                g.created_at,
+                g.expires_at
+            ])
             .map_err(db_err)?;
+        }
         Ok(())
     }
 
     fn grants_query(&self, sql: &str, p: &[&dyn rusqlite::ToSql]) -> MiniResult<Vec<Grant>> {
-        let conn = self.conn();
-        let mut st = conn.prepare(sql).map_err(db_err)?;
-        let rows = st
-            .query_map(p, |r| {
-                Ok((
-                    r.get::<_, String>(0)?,
-                    r.get::<_, String>(1)?,
-                    r.get::<_, String>(2)?,
-                    r.get::<_, String>(3)?,
-                    r.get::<_, String>(4)?,
-                    r.get::<_, String>(5)?,
-                    r.get::<_, String>(6)?,
-                    r.get::<_, String>(7)?,
-                    r.get::<_, i64>(8)?,
-                    r.get::<_, Option<i64>>(9)?,
-                ))
-            })
-            .map_err(db_err)?;
-        let mut out = Vec::new();
-        for row in rows {
-            let (id, app_id, capability, cons, sk, sid, dec, by, at, exp) = row.map_err(db_err)?;
+        let raw: Vec<_> = {
+            let conn = self.reader();
+            let mut st = conn.prepare_cached(sql).map_err(db_err)?;
+            let rows = st
+                .query_map(p, |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, String>(2)?,
+                        r.get::<_, String>(3)?,
+                        r.get::<_, String>(4)?,
+                        r.get::<_, String>(5)?,
+                        r.get::<_, String>(6)?,
+                        r.get::<_, String>(7)?,
+                        r.get::<_, i64>(8)?,
+                        r.get::<_, Option<i64>>(9)?,
+                    ))
+                })
+                .map_err(db_err)?;
+            rows.collect::<Result<Vec<_>, _>>().map_err(db_err)?
+        };
+        let mut out = Vec::with_capacity(raw.len());
+        for (id, app_id, capability, cons, sk, sid, dec, by, at, exp) in raw {
             out.push(Grant {
                 id,
                 app_id,
@@ -737,16 +1085,16 @@ impl Store {
         Ok(out)
     }
 
-    const GRANT_COLS: &'static str =
-        "id, app_id, capability, constraints_json, scope_kind, scope_id, decision, granted_by, created_at, expires_at";
-
     pub fn grant_list(&self, app_id: Option<&str>) -> MiniResult<Vec<Grant>> {
         match app_id {
             Some(a) => self.grants_query(
-                &format!("SELECT {} FROM grants WHERE app_id = ?1 ORDER BY created_at", Self::GRANT_COLS),
+                "SELECT id, app_id, capability, constraints_json, scope_kind, scope_id, decision, granted_by, created_at, expires_at FROM grants WHERE app_id = ?1 ORDER BY created_at",
                 &[&a],
             ),
-            None => self.grants_query(&format!("SELECT {} FROM grants ORDER BY created_at", Self::GRANT_COLS), &[]),
+            None => self.grants_query(
+                "SELECT id, app_id, capability, constraints_json, scope_kind, scope_id, decision, granted_by, created_at, expires_at FROM grants ORDER BY created_at",
+                &[],
+            ),
         }
     }
 
@@ -754,102 +1102,124 @@ impl Store {
     pub fn grants_for(&self, app_id: &str, capability: &str) -> MiniResult<Vec<Grant>> {
         let now = now_ms();
         self.grants_query(
-            &format!(
-                "SELECT {} FROM grants WHERE app_id = ?1 AND capability = ?2 AND (expires_at IS NULL OR expires_at > ?3)
-                 ORDER BY created_at DESC",
-                Self::GRANT_COLS
-            ),
+            "SELECT id, app_id, capability, constraints_json, scope_kind, scope_id, decision, granted_by, created_at, expires_at FROM grants WHERE app_id = ?1 AND capability = ?2 AND (expires_at IS NULL OR expires_at > ?3) ORDER BY created_at DESC",
             &[&app_id, &capability, &now],
         )
     }
 
     pub fn grant_get(&self, id: &str) -> MiniResult<Option<Grant>> {
         Ok(self
-            .grants_query(&format!("SELECT {} FROM grants WHERE id = ?1", Self::GRANT_COLS), &[&id])?
+            .grants_query(
+                "SELECT id, app_id, capability, constraints_json, scope_kind, scope_id, decision, granted_by, created_at, expires_at FROM grants WHERE id = ?1",
+                &[&id],
+            )?
             .into_iter()
             .next())
     }
 
     pub fn grant_delete(&self, id: &str) -> MiniResult<bool> {
         let n = self.conn().execute("DELETE FROM grants WHERE id = ?1", [id]).map_err(db_err)?;
+        if n > 0 {
+            self.grants_revision.fetch_add(1, Ordering::SeqCst);
+        }
         Ok(n > 0)
     }
 
     pub fn grants_delete_for_app(&self, app_id: &str, scope: Option<&Scope>) -> MiniResult<usize> {
-        let conn = self.conn();
-        let n = match scope {
-            Some(s) => conn.execute(
-                "DELETE FROM grants WHERE app_id = ?1 AND scope_kind = ?2 AND scope_id = ?3",
-                params![app_id, scope_kind_str(s.kind), s.id.clone().unwrap_or_default()],
-            ),
-            None => conn.execute("DELETE FROM grants WHERE app_id = ?1", [app_id]),
+        let n = {
+            let conn = self.conn();
+            match scope {
+                Some(s) => conn.execute(
+                    "DELETE FROM grants WHERE app_id = ?1 AND scope_kind = ?2 AND scope_id = ?3",
+                    params![app_id, scope_kind_str(s.kind), s.id.as_deref().unwrap_or("")],
+                ),
+                None => conn.execute("DELETE FROM grants WHERE app_id = ?1", [app_id]),
+            }
+            .map_err(db_err)?
+        };
+        if n > 0 {
+            self.grants_revision.fetch_add(1, Ordering::SeqCst);
         }
-        .map_err(db_err)?;
         Ok(n)
     }
 
     // ------------------------------------------------------------ rules
 
     pub fn rule_insert(&self, r: &Rule) -> MiniResult<()> {
-        self.conn()
-            .execute(
-                "INSERT INTO rules (id, actor_kind, action_pattern, where_, decision, scope_json, source, created_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-                params![
-                    r.id,
-                    r.actor_kind,
-                    r.action_pattern,
-                    r.r#where,
-                    decision_str(r.decision),
-                    r.scope.as_ref().map(to_json).transpose()?,
-                    r.source,
-                    r.created_at
-                ],
-            )
+        let scope_json = r.scope.as_ref().map(to_json).transpose()?;
+        {
+            let conn = self.conn();
+            let mut st = conn
+                .prepare_cached(
+                    "INSERT INTO rules (id, actor_kind, action_pattern, where_, decision, scope_json, source, created_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                )
+                .map_err(db_err)?;
+            st.execute(params![
+                r.id,
+                r.actor_kind,
+                r.action_pattern,
+                r.r#where,
+                decision_str(r.decision),
+                scope_json,
+                r.source,
+                r.created_at
+            ])
             .map_err(db_err)?;
+        }
+        self.rules_revision.fetch_add(1, Ordering::SeqCst);
         Ok(())
     }
 
     pub fn rule_update(&self, r: &Rule) -> MiniResult<bool> {
-        let n = self
-            .conn()
-            .execute(
-                "UPDATE rules SET actor_kind = ?2, action_pattern = ?3, where_ = ?4, decision = ?5, scope_json = ?6, source = ?7
-                 WHERE id = ?1",
-                params![
-                    r.id,
-                    r.actor_kind,
-                    r.action_pattern,
-                    r.r#where,
-                    decision_str(r.decision),
-                    r.scope.as_ref().map(to_json).transpose()?,
-                    r.source
-                ],
-            )
-            .map_err(db_err)?;
+        let scope_json = r.scope.as_ref().map(to_json).transpose()?;
+        let n = {
+            let conn = self.conn();
+            let mut st = conn
+                .prepare_cached(
+                    "UPDATE rules SET actor_kind = ?2, action_pattern = ?3, where_ = ?4, decision = ?5, scope_json = ?6, source = ?7
+                     WHERE id = ?1",
+                )
+                .map_err(db_err)?;
+            st.execute(params![
+                r.id,
+                r.actor_kind,
+                r.action_pattern,
+                r.r#where,
+                decision_str(r.decision),
+                scope_json,
+                r.source
+            ])
+            .map_err(db_err)?
+        };
+        if n > 0 {
+            self.rules_revision.fetch_add(1, Ordering::SeqCst);
+        }
         Ok(n > 0)
     }
 
     fn rules_query(&self, sql: &str, p: &[&dyn rusqlite::ToSql]) -> MiniResult<Vec<Rule>> {
-        let conn = self.conn();
-        let mut st = conn.prepare(sql).map_err(db_err)?;
-        let rows = st
-            .query_map(p, |r| {
-                Ok((
-                    r.get::<_, String>(0)?,
-                    r.get::<_, String>(1)?,
-                    r.get::<_, String>(2)?,
-                    r.get::<_, String>(3)?,
-                    r.get::<_, String>(4)?,
-                    r.get::<_, Option<String>>(5)?,
-                    r.get::<_, String>(6)?,
-                    r.get::<_, i64>(7)?,
-                ))
-            })
-            .map_err(db_err)?;
-        let mut out = Vec::new();
-        for row in rows {
-            let (id, actor_kind, action_pattern, w, dec, scope, source, at) = row.map_err(db_err)?;
+        let raw: Vec<_> = {
+            let conn = self.reader();
+            let mut st = conn.prepare_cached(sql).map_err(db_err)?;
+            let rows = st
+                .query_map(p, |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, String>(2)?,
+                        r.get::<_, String>(3)?,
+                        r.get::<_, String>(4)?,
+                        r.get::<_, Option<String>>(5)?,
+                        r.get::<_, String>(6)?,
+                        r.get::<_, i64>(7)?,
+                    ))
+                })
+                .map_err(db_err)?;
+            rows.collect::<Result<Vec<_>, _>>().map_err(db_err)?
+        };
+        let mut out = Vec::with_capacity(raw.len());
+        for (id, actor_kind, action_pattern, w, dec, scope, source, at) in raw {
             out.push(Rule {
                 id,
                 actor_kind,
@@ -883,15 +1253,42 @@ impl Store {
 
     pub fn rule_delete(&self, id: &str) -> MiniResult<bool> {
         let n = self.conn().execute("DELETE FROM rules WHERE id = ?1", [id]).map_err(db_err)?;
+        if n > 0 {
+            self.rules_revision.fetch_add(1, Ordering::SeqCst);
+        }
         Ok(n > 0)
     }
 
     /// Replace all rules from one source (e.g. `org:<id>` after a policy sync).
     pub fn rules_replace_source(&self, source: &str, rules: &[Rule]) -> MiniResult<()> {
-        self.conn().execute("DELETE FROM rules WHERE source = ?1", [source]).map_err(db_err)?;
-        for r in rules {
-            self.rule_insert(r)?;
+        let mut conn = self.conn();
+        let tx = conn.transaction().map_err(db_err)?;
+        tx.execute("DELETE FROM rules WHERE source = ?1", [source]).map_err(db_err)?;
+        {
+            let mut st = tx
+                .prepare_cached(
+                    "INSERT INTO rules (id, actor_kind, action_pattern, where_, decision, scope_json, source, created_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                )
+                .map_err(db_err)?;
+            for r in rules {
+                let scope_json = r.scope.as_ref().map(to_json).transpose()?;
+                st.execute(params![
+                    r.id,
+                    r.actor_kind,
+                    r.action_pattern,
+                    r.r#where,
+                    decision_str(r.decision),
+                    scope_json,
+                    r.source,
+                    r.created_at
+                ])
+                .map_err(db_err)?;
+            }
         }
+        tx.commit().map_err(db_err)?;
+        drop(conn);
+        self.rules_revision.fetch_add(1, Ordering::SeqCst);
         Ok(())
     }
 
@@ -927,13 +1324,27 @@ impl Store {
         Ok(())
     }
 
+    /// Update request metadata while the status observed by the caller is still current.
     pub fn request_update(&self, r: &ApprovalRequest) -> MiniResult<bool> {
+        self.request_write(r, r.status)
+    }
+
+    /// Finish a pending request. Only the winner may publish the decision or apply its side effects.
+    pub fn request_finish(&self, r: &ApprovalRequest) -> MiniResult<bool> {
+        if r.status == RequestStatus::Pending {
+            return Ok(false);
+        }
+        self.request_write(r, RequestStatus::Pending)
+    }
+
+    fn request_write(&self, r: &ApprovalRequest, expected: RequestStatus) -> MiniResult<bool> {
         let sealed = self.protection.seal("requests", &req_aad(&r.id), &to_json(r)?)?;
         let n = self
             .conn()
             .execute(
-                "UPDATE requests SET status = ?2, expires_at = ?3, json = ?4 WHERE id = ?1",
-                params![r.id, status_str(r.status), r.expires_at, sealed],
+                "UPDATE requests SET status = ?2, expires_at = ?3, json = ?4
+                 WHERE id = ?1 AND status = ?5 AND (?2 = ?5 OR ?2 = 'expired' OR expires_at > ?6)",
+                params![r.id, status_str(r.status), r.expires_at, sealed, status_str(expected), now_ms()],
             )
             .map_err(db_err)?;
         Ok(n > 0)
@@ -941,7 +1352,7 @@ impl Store {
 
     pub fn request_get(&self, id: &str) -> MiniResult<Option<ApprovalRequest>> {
         let s: Option<String> = self
-            .conn()
+            .reader()
             .query_row("SELECT json FROM requests WHERE id = ?1", [id], |r| r.get(0))
             .optional()
             .map_err(db_err)?;
@@ -949,7 +1360,7 @@ impl Store {
     }
 
     pub fn request_list(&self, status: Option<RequestStatus>, limit: usize) -> MiniResult<Vec<ApprovalRequest>> {
-        let conn = self.conn();
+        let conn = self.reader();
         let limit = limit.clamp(1, 1000) as i64;
         let rows: Vec<(String, String)> = match status {
             Some(s) => {
@@ -971,20 +1382,27 @@ impl Store {
 
     /// Mark pending requests whose expiry passed as expired; returns their ids.
     pub fn requests_expire(&self, now: i64) -> MiniResult<Vec<String>> {
-        let due: Vec<ApprovalRequest> = {
-            let conn = self.conn();
+        let raw: Vec<(String, String)> = {
+            let conn = self.reader();
             let mut st = conn
-                .prepare("SELECT id, json FROM requests WHERE status = 'pending' AND expires_at <= ?1")
+                .prepare_cached("SELECT id, json FROM requests WHERE status = 'pending' AND expires_at <= ?1")
                 .map_err(db_err)?;
             let r = st.query_map([now], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))).map_err(db_err)?;
-            let raw: Vec<(String, String)> = r.collect::<Result<_, _>>().map_err(db_err)?;
-            raw.iter().map(|(id, s)| from_json(&self.protection.open("requests", &req_aad(id), s)?)).collect::<MiniResult<_>>()?
+            r.collect::<Result<_, _>>().map_err(db_err)?
         };
-        let mut ids = Vec::new();
+        if raw.is_empty() {
+            return Ok(Vec::new());
+        }
+        let due: Vec<ApprovalRequest> = raw
+            .iter()
+            .map(|(id, s)| from_json(&self.protection.open("requests", &req_aad(id), s)?))
+            .collect::<MiniResult<_>>()?;
+        let mut ids = Vec::with_capacity(due.len());
         for mut r in due {
             r.status = RequestStatus::Expired;
-            self.request_update(&r)?;
-            ids.push(r.id);
+            if self.request_finish(&r)? {
+                ids.push(r.id);
+            }
         }
         Ok(ids)
     }
@@ -1001,11 +1419,12 @@ impl Store {
         task: Option<&str>,
         input_hash: Option<&str>,
     ) -> MiniResult<Option<ApprovalRequest>> {
-        self.request_take_allowance_at(actor, action, task, input_hash, None)
+        self.request_take_allowance_at(actor, action, task, input_hash, None, None)
     }
 
     /// Like [`Self::request_take_allowance`], and `site` (the call's lower-case host, when its "where" is a
     /// site) also lets an `allow_task_site` request of the same task and host cover the call (H6b).
+    /// Dispatched actions supply their destination and approval route. Filter on both before consuming a request.
     pub fn request_take_allowance_at(
         &self,
         actor: &Actor,
@@ -1013,11 +1432,12 @@ impl Store {
         task: Option<&str>,
         input_hash: Option<&str>,
         site: Option<&str>,
+        action_scope: Option<ActionApprovalScope<'_>>,
     ) -> MiniResult<Option<ApprovalRequest>> {
         let actor_json = to_json(actor)?;
         let now = now_ms();
         let candidates: Vec<(String, String, i64, Option<String>)> = {
-            let conn = self.conn();
+            let conn = self.reader();
             let mut st = conn
                 .prepare(
                     "SELECT id, json, consumed, input_hash FROM requests WHERE status = 'allowed' AND action = ?1
@@ -1031,6 +1451,17 @@ impl Store {
         };
         for (rid, json, consumed, hash) in candidates {
             let req: ApprovalRequest = from_json(&self.protection.open("requests", &req_aad(&rid), &json)?)?;
+            if let Some(scope) = &action_scope {
+                if req.kind != RequestKind::Action
+                    || req.app_id.as_deref() != Some(scope.app_id)
+                    || req.task.as_deref() != task
+                    || req.routed_to != scope.routed_to
+                    || req.decided_by.as_deref() != Some(scope.routed_to)
+                    || serde_json::from_value::<Context>(req.detail["context"].clone()).ok().as_ref() != Some(scope.context)
+                {
+                    continue;
+                }
+            }
             match req.decision {
                 Some(mini_contract::Decision::AllowTask) => {
                     let within = match (req.limits.get("expiresInMs").and_then(|v| v.as_i64()), req.decided_at) {
@@ -1076,12 +1507,32 @@ impl Store {
 
     /// Expire the pending `question` requests of a task (its run ended, or its app was stopped); returns their ids.
     pub fn questions_expire_for(&self, task: Option<&str>, app_id: Option<&str>) -> MiniResult<Vec<String>> {
-        let pending = self.request_list(Some(RequestStatus::Pending), 1000)?;
-        let mut ids = Vec::new();
-        for mut r in pending {
-            if r.kind != mini_contract::RequestKind::Question {
-                continue;
+        let raw: Vec<(String, String)> = {
+            let conn = self.reader();
+            match task {
+                Some(t) => {
+                    let mut st = conn
+                        .prepare_cached("SELECT id, json FROM requests WHERE status = 'pending' AND kind = 'question' AND task = ?1")
+                        .map_err(db_err)?;
+                    let r = st.query_map([t], |r| Ok((r.get(0)?, r.get(1)?))).map_err(db_err)?;
+                    r.collect::<Result<_, _>>().map_err(db_err)?
+                }
+                None if app_id.is_some() => {
+                    let mut st = conn
+                        .prepare_cached("SELECT id, json FROM requests WHERE status = 'pending' AND kind = 'question'")
+                        .map_err(db_err)?;
+                    let r = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).map_err(db_err)?;
+                    r.collect::<Result<_, _>>().map_err(db_err)?
+                }
+                None => return Ok(Vec::new()),
             }
+        };
+        if raw.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut ids = Vec::new();
+        for (id, json) in raw {
+            let mut r: ApprovalRequest = from_json(&self.protection.open("requests", &req_aad(&id), &json)?)?;
             let hit = match (task, app_id) {
                 (Some(t), _) => r.task.as_deref() == Some(t),
                 (None, Some(a)) => r.app_id.as_deref() == Some(a),
@@ -1089,8 +1540,9 @@ impl Store {
             };
             if hit {
                 r.status = RequestStatus::Expired;
-                self.request_update(&r)?;
-                ids.push(r.id);
+                if self.request_finish(&r)? {
+                    ids.push(r.id);
+                }
             }
         }
         Ok(ids)
@@ -1105,7 +1557,7 @@ impl Store {
 
     /// The input hash a request was created with.
     pub fn request_input_hash(&self, id: &str) -> MiniResult<Option<String>> {
-        self.conn()
+        self.reader()
             .query_row("SELECT input_hash FROM requests WHERE id = ?1", [id], |r| r.get::<_, Option<String>>(0))
             .optional()
             .map_err(db_err)
@@ -1116,18 +1568,25 @@ impl Store {
 
     pub fn activity_insert(&self, e: &ActivityEvent) -> MiniResult<()> {
         let (summary, body) = self.activity_columns(e)?;
-        self.conn()
-            .execute(
+        let conn = self.conn();
+        let mut st = conn
+            .prepare_cached(
                 "INSERT INTO activity (id, at, actor_kind, app_id, kind, action, result, task, summary, json)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
-                params![e.id, e.at, e.actor.kind_str(), e.app_id, e.kind, e.action, e.result, e.task, summary, body],
             )
+            .map_err(db_err)?;
+        st.execute(params![e.id, e.at, e.actor.kind_str(), e.app_id, e.kind, e.action, e.result, e.task, summary, body])
             .map_err(db_err)?;
         Ok(())
     }
 
     pub fn activity_query(&self, q: &ActivityQuery) -> MiniResult<Vec<ActivityEvent>> {
-        let mut sql = String::from("SELECT id, json FROM activity WHERE 1 = 1");
+        self.activity_query_page(q, None)
+    }
+
+    /// Continue the descending `(at, id)` order after the last row of a previous page.
+    pub fn activity_query_page(&self, q: &ActivityQuery, before_row: Option<(i64, &str)>) -> MiniResult<Vec<ActivityEvent>> {
+        let mut sql = String::from("SELECT id, at, kind, action, summary, json FROM activity WHERE 1 = 1");
         let mut p: Vec<Box<dyn rusqlite::ToSql>> = Vec::new();
         if let Some(a) = &q.actor_kind {
             p.push(Box::new(a.clone()));
@@ -1146,49 +1605,67 @@ impl Store {
             sql.push_str(&format!(" AND at < ?{}", p.len()));
         }
         let limit = if q.limit == 0 { 100 } else { q.limit.min(1000) };
-        // The summary is sealed, so text search happens after unsealing; page through the rows until enough match.
         let needle = q.q.as_ref().filter(|t| !t.is_empty()).map(|t| t.to_lowercase());
         let page = if needle.is_some() { 500usize } else { limit };
-        let mut out: Vec<ActivityEvent> = Vec::new();
-        let mut offset = 0usize;
+        let mut out: Vec<ActivityEvent> = Vec::with_capacity(limit.min(128));
+        let mut cursor = before_row.map(|(at, id)| (at, id.to_owned()));
+        let mut scanned = 0usize;
         loop {
             let mut pp: Vec<&dyn rusqlite::ToSql> = p.iter().map(|b| b.as_ref()).collect();
-            let (l, o) = (page as i64, offset as i64);
-            pp.push(&l);
-            pp.push(&o);
-            let full = format!("{sql} ORDER BY at DESC, id DESC LIMIT ?{} OFFSET ?{}", p.len() + 1, p.len() + 2);
-            let raw: Vec<(String, String)> = {
-                let conn = self.conn();
-                let mut st = conn.prepare(&full).map_err(db_err)?;
-                let rows = st.query_map(pp.as_slice(), |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))).map_err(db_err)?;
+            let l = page as i64;
+            let full = if let Some((c_at, c_id)) = &cursor {
+                let p_at = p.len() + 1;
+                let p_id = p.len() + 2;
+                let p_lim = p.len() + 3;
+                pp.push(c_at);
+                pp.push(c_id);
+                pp.push(&l);
+                format!("{sql} AND (at < ?{p_at} OR (at = ?{p_at} AND id < ?{p_id})) ORDER BY at DESC, id DESC LIMIT ?{p_lim}")
+            } else {
+                pp.push(&l);
+                format!("{sql} ORDER BY at DESC, id DESC LIMIT ?{}", p.len() + 1)
+            };
+            #[allow(clippy::type_complexity)]
+            let raw: Vec<(String, i64, String, Option<String>, String, String)> = {
+                let conn = self.reader();
+                let mut st = conn.prepare_cached(&full).map_err(db_err)?;
+                let rows = st
+                    .query_map(pp.as_slice(), |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))
+                    .map_err(db_err)?;
                 rows.collect::<Result<_, _>>().map_err(db_err)?
             };
             let n = raw.len();
-            for (id, js) in raw {
-                let ev: ActivityEvent = from_json(&self.protection.open("activity", &activity_aad(&id, "json"), &js)?)?;
+            if let Some((last_id, last_at, _, _, _, _)) = raw.last() {
+                cursor = Some((*last_at, last_id.clone()));
+            }
+            for (id, _at, kind, action, summary, js) in raw {
                 if let Some(t) = &needle {
-                    let hit = ev.summary.to_lowercase().contains(t)
-                        || ev.action.as_deref().unwrap_or("").to_lowercase().contains(t)
-                        || ev.kind.to_lowercase().contains(t);
-                    if !hit {
-                        continue;
+                    let meta_hit = kind.to_lowercase().contains(t)
+                        || action.as_deref().unwrap_or("").to_lowercase().contains(t);
+                    if !meta_hit {
+                        // Check smaller `summary` column before unsealing + parsing the full `json` blob.
+                        let sum = self.protection.open("activity", &activity_aad(&id, "summary"), &summary)?;
+                        if !sum.to_lowercase().contains(t) {
+                            continue;
+                        }
                     }
                 }
+                let ev: ActivityEvent = from_json(&self.protection.open("activity", &activity_aad(&id, "json"), &js)?)?;
                 out.push(ev);
                 if out.len() >= limit {
                     return Ok(out);
                 }
             }
-            if needle.is_none() || n < page || offset > 50_000 {
+            scanned += n;
+            if needle.is_none() || n < page || scanned > 50_000 {
                 return Ok(out);
             }
-            offset += page;
         }
     }
 
     /// `(day_start_ms_utc, actor_kind, count)` for activity since `since`.
     pub fn activity_day_counts(&self, since: i64) -> MiniResult<Vec<(i64, String, i64)>> {
-        let conn = self.conn();
+        let conn = self.reader();
         let mut st = conn
             .prepare(
                 "SELECT (at / 86400000) * 86400000 AS day, actor_kind, COUNT(*) FROM activity WHERE at >= ?1
@@ -1202,7 +1679,7 @@ impl Store {
     /// `(actions, allowed, denied, runs)` since `since`: action invocations, allow decisions,
     /// denied rows (rules, mode or people), distinct agent tasks.
     pub fn activity_totals(&self, since: i64) -> MiniResult<(i64, i64, i64, i64)> {
-        self.conn()
+        self.reader()
             .query_row(
                 "SELECT
                    COALESCE(SUM(kind = 'action.invoke'), 0),
@@ -1219,23 +1696,29 @@ impl Store {
     // ------------------------------------------------------------ kv
 
     pub fn kv_get(&self, namespace: &str, key: &str) -> MiniResult<Option<Value>> {
-        let s: Option<String> = self
-            .conn()
-            .query_row("SELECT value FROM kv WHERE namespace = ?1 AND key = ?2", [namespace, key], |r| r.get(0))
-            .optional()
-            .map_err(db_err)?;
+        let s: Option<String> = {
+            let conn = self.reader();
+            let mut st = conn.prepare_cached("SELECT value FROM kv WHERE namespace = ?1 AND key = ?2").map_err(db_err)?;
+            st.query_row([namespace, key], |r| r.get(0)).optional().map_err(db_err)?
+        };
         s.map(|s| from_json(&self.kv_open(namespace, key, &s)?)).transpose()
     }
 
     pub fn kv_set(&self, namespace: &str, key: &str, value: &Value) -> MiniResult<()> {
         let stored = self.kv_seal(namespace, key, &to_json(value)?)?;
-        self.conn()
-            .execute(
-                "INSERT INTO kv (namespace, key, value, updated_at) VALUES (?1, ?2, ?3, ?4)
-                 ON CONFLICT(namespace, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
-                params![namespace, key, stored, now_ms()],
-            )
-            .map_err(db_err)?;
+        {
+            let conn = self.conn();
+            let mut st = conn
+                .prepare_cached(
+                    "INSERT INTO kv (namespace, key, value, updated_at) VALUES (?1, ?2, ?3, ?4)
+                     ON CONFLICT(namespace, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+                )
+                .map_err(db_err)?;
+            st.execute(params![namespace, key, stored, now_ms()]).map_err(db_err)?;
+        }
+        if namespace == "core:rule-expiry" {
+            self.rules_revision.fetch_add(1, Ordering::SeqCst);
+        }
         Ok(())
     }
 
@@ -1255,21 +1738,43 @@ impl Store {
             tx.execute("DELETE FROM kv WHERE namespace = ?1 AND key = ?2", [namespace, key]).map_err(db_err)?;
         }
         tx.commit().map_err(db_err)?;
+        drop(conn);
+        if namespace == "core:rule-expiry" {
+            self.rules_revision.fetch_add(1, Ordering::SeqCst);
+        }
         Ok(true)
     }
 
     pub fn kv_delete(&self, namespace: &str, key: &str) -> MiniResult<bool> {
-        let n = self
-            .conn()
-            .execute("DELETE FROM kv WHERE namespace = ?1 AND key = ?2", [namespace, key])
-            .map_err(db_err)?;
+        let n = {
+            let conn = self.conn();
+            let mut st = conn.prepare_cached("DELETE FROM kv WHERE namespace = ?1 AND key = ?2").map_err(db_err)?;
+            st.execute([namespace, key]).map_err(db_err)?
+        };
+        if n > 0 && namespace == "core:rule-expiry" {
+            self.rules_revision.fetch_add(1, Ordering::SeqCst);
+        }
         Ok(n > 0)
     }
 
     pub fn kv_list(&self, namespace: &str, prefix: &str) -> MiniResult<Vec<String>> {
-        let conn = self.conn();
+        let conn = self.reader();
+        if prefix.is_empty() {
+            let mut st = conn
+                .prepare_cached("SELECT key FROM kv WHERE namespace = ?1 ORDER BY key")
+                .map_err(db_err)?;
+            let rows = st.query_map([namespace], |r| r.get(0)).map_err(db_err)?;
+            return rows.collect::<Result<_, _>>().map_err(db_err);
+        }
+        if let Some(upper) = next_prefix(prefix) {
+            let mut st = conn
+                .prepare_cached("SELECT key FROM kv WHERE namespace = ?1 AND key >= ?2 AND key < ?3 ORDER BY key")
+                .map_err(db_err)?;
+            let rows = st.query_map(params![namespace, prefix, upper], |r| r.get(0)).map_err(db_err)?;
+            return rows.collect::<Result<_, _>>().map_err(db_err);
+        }
         let mut st = conn
-            .prepare("SELECT key FROM kv WHERE namespace = ?1 AND substr(key, 1, length(?2)) = ?2 ORDER BY key")
+            .prepare_cached("SELECT key FROM kv WHERE namespace = ?1 AND key >= ?2 ORDER BY key")
             .map_err(db_err)?;
         let rows = st.query_map([namespace, prefix], |r| r.get(0)).map_err(db_err)?;
         rows.collect::<Result<_, _>>().map_err(db_err)
@@ -1277,29 +1782,51 @@ impl Store {
 
     /// `(keys, bytes)` stored in namespaces starting with `prefix`.
     pub fn kv_usage(&self, namespace_prefix: &str) -> MiniResult<(i64, i64)> {
-        self.conn()
-            .query_row(
-                "SELECT COUNT(*), COALESCE(SUM(length(key) + length(value)), 0) FROM kv
-                 WHERE substr(namespace, 1, length(?1)) = ?1",
-                [namespace_prefix],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .map_err(db_err)
+        let conn = self.reader();
+        if namespace_prefix.is_empty() {
+            let mut st = conn
+                .prepare_cached("SELECT COUNT(*), COALESCE(SUM(length(key) + length(value)), 0) FROM kv")
+                .map_err(db_err)?;
+            return st.query_row([], |r| Ok((r.get(0)?, r.get(1)?))).map_err(db_err);
+        }
+        if let Some(upper) = next_prefix(namespace_prefix) {
+            let mut st = conn
+                .prepare_cached("SELECT COUNT(*), COALESCE(SUM(length(key) + length(value)), 0) FROM kv WHERE namespace >= ?1 AND namespace < ?2")
+                .map_err(db_err)?;
+            return st.query_row(params![namespace_prefix, upper], |r| Ok((r.get(0)?, r.get(1)?))).map_err(db_err);
+        }
+        let mut st = conn
+            .prepare_cached("SELECT COUNT(*), COALESCE(SUM(length(key) + length(value)), 0) FROM kv WHERE namespace >= ?1")
+            .map_err(db_err)?;
+        st.query_row([namespace_prefix], |r| Ok((r.get(0)?, r.get(1)?))).map_err(db_err)
     }
 
     pub fn kv_delete_namespace_prefix(&self, namespace_prefix: &str) -> MiniResult<usize> {
-        let n = self
-            .conn()
-            .execute("DELETE FROM kv WHERE substr(namespace, 1, length(?1)) = ?1", [namespace_prefix])
-            .map_err(db_err)?;
+        let n = {
+            let conn = self.conn();
+            if namespace_prefix.is_empty() {
+                conn.execute("DELETE FROM kv", [])
+            } else if let Some(upper) = next_prefix(namespace_prefix) {
+                conn.execute("DELETE FROM kv WHERE namespace >= ?1 AND namespace < ?2", params![namespace_prefix, upper])
+            } else {
+                conn.execute("DELETE FROM kv WHERE namespace >= ?1", [namespace_prefix])
+            }
+            .map_err(db_err)?
+        };
+        if n > 0 && "core:rule-expiry".starts_with(namespace_prefix) {
+            self.rules_revision.fetch_add(1, Ordering::SeqCst);
+        }
         Ok(n)
     }
 
     // ------------------------------------------------------------ layouts
 
     pub fn layout_get(&self, workspace: &str) -> MiniResult<Option<Value>> {
-        let s: Option<String> = self
-            .conn()
+        Self::layout_get_on(&self.reader(), workspace)
+    }
+
+    fn layout_get_on(conn: &Connection, workspace: &str) -> MiniResult<Option<Value>> {
+        let s: Option<String> = conn
             .query_row("SELECT json FROM layouts WHERE workspace = ?1", [workspace], |r| r.get(0))
             .optional()
             .map_err(db_err)?;
@@ -1307,14 +1834,33 @@ impl Store {
     }
 
     pub fn layout_set(&self, workspace: &str, layout: &Value) -> MiniResult<()> {
-        self.conn()
-            .execute(
-                "INSERT INTO layouts (workspace, json, updated_at) VALUES (?1, ?2, ?3)
-                 ON CONFLICT(workspace) DO UPDATE SET json = excluded.json, updated_at = excluded.updated_at",
-                params![workspace, to_json(layout)?, now_ms()],
-            )
-            .map_err(db_err)?;
+        Self::layout_set_on(&self.conn(), workspace, layout)
+    }
+
+    fn layout_set_on(conn: &Connection, workspace: &str, layout: &Value) -> MiniResult<()> {
+        conn.execute(
+            "INSERT INTO layouts (workspace, json, updated_at) VALUES (?1, ?2, ?3)
+             ON CONFLICT(workspace) DO UPDATE SET json = excluded.json, updated_at = excluded.updated_at",
+            params![workspace, to_json(layout)?, now_ms()],
+        ).map_err(db_err)?;
         Ok(())
+    }
+
+    pub fn layout_compare_exchange(&self, workspace: &str, expected: Option<&Value>, next: &Value) -> MiniResult<bool> {
+        let mut conn = self.conn();
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(db_err)?;
+        if workspace.starts_with("local:") {
+            let exists: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM local_workspaces WHERE id = ?1)", [workspace], |r| r.get(0)).map_err(db_err)?;
+            if !exists {
+                return Err(MiniError::not_found("The destination workspace no longer exists."));
+            }
+        }
+        if Self::layout_get_on(&tx, workspace)?.as_ref() != expected {
+            return Ok(false);
+        }
+        Self::layout_set_on(&tx, workspace, next)?;
+        tx.commit().map_err(db_err)?;
+        Ok(true)
     }
 
     pub fn layout_delete(&self, workspace: &str) -> MiniResult<()> {
@@ -1337,25 +1883,25 @@ impl Store {
 
     /// Look up a live token by hash (expired ones are deleted and not returned).
     pub fn token_lookup(&self, hash: &str) -> MiniResult<Option<TokenRow>> {
-        let row = self
-            .conn()
-            .query_row(
-                "SELECT hash, kind, app_id, agent_id, meta_json, created_at, expires_at FROM tokens WHERE hash = ?1",
-                [hash],
-                |r| {
-                    Ok((
-                        r.get::<_, String>(0)?,
-                        r.get::<_, String>(1)?,
-                        r.get::<_, Option<String>>(2)?,
-                        r.get::<_, Option<String>>(3)?,
-                        r.get::<_, String>(4)?,
-                        r.get::<_, i64>(5)?,
-                        r.get::<_, Option<i64>>(6)?,
-                    ))
-                },
-            )
+        let row = {
+            let conn = self.reader();
+            let mut st = conn
+                .prepare_cached("SELECT hash, kind, app_id, agent_id, meta_json, created_at, expires_at FROM tokens WHERE hash = ?1")
+                .map_err(db_err)?;
+            st.query_row([hash], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, Option<String>>(2)?,
+                    r.get::<_, Option<String>>(3)?,
+                    r.get::<_, String>(4)?,
+                    r.get::<_, i64>(5)?,
+                    r.get::<_, Option<i64>>(6)?,
+                ))
+            })
             .optional()
-            .map_err(db_err)?;
+            .map_err(db_err)?
+        };
         let Some((hash, kind, app_id, agent_id, meta, created_at, expires_at)) = row else { return Ok(None) };
         if expires_at.map(|e| e <= now_ms()).unwrap_or(false) {
             self.token_delete(&hash)?;
@@ -1425,7 +1971,7 @@ impl Store {
     }
 
     pub fn agent_list(&self) -> MiniResult<Vec<ExternalAgent>> {
-        let conn = self.conn();
+        let conn = self.reader();
         let mut st = conn
             .prepare("SELECT id, name, kind, status, created_at, last_seen_at FROM external_agents ORDER BY created_at")
             .map_err(db_err)?;
@@ -1434,14 +1980,11 @@ impl Store {
     }
 
     pub fn agent_get(&self, id: &str) -> MiniResult<Option<ExternalAgent>> {
-        self.conn()
-            .query_row(
-                "SELECT id, name, kind, status, created_at, last_seen_at FROM external_agents WHERE id = ?1",
-                [id],
-                Self::agent_row,
-            )
-            .optional()
-            .map_err(db_err)
+        let conn = self.reader();
+        let mut st = conn
+            .prepare_cached("SELECT id, name, kind, status, created_at, last_seen_at FROM external_agents WHERE id = ?1")
+            .map_err(db_err)?;
+        st.query_row([id], Self::agent_row).optional().map_err(db_err)
     }
 
     pub fn agent_set_status(&self, id: &str, status: &str) -> MiniResult<bool> {
@@ -1449,18 +1992,26 @@ impl Store {
             .conn()
             .execute("UPDATE external_agents SET status = ?2 WHERE id = ?1", [id, status])
             .map_err(db_err)?;
+        if n > 0 {
+            self.token_revision.fetch_add(1, Ordering::SeqCst);
+        }
         Ok(n > 0)
     }
 
     pub fn agent_touch(&self, id: &str) -> MiniResult<()> {
-        self.conn()
-            .execute("UPDATE external_agents SET last_seen_at = ?2 WHERE id = ?1", params![id, now_ms()])
+        let conn = self.conn();
+        let mut st = conn
+            .prepare_cached("UPDATE external_agents SET last_seen_at = ?2 WHERE id = ?1")
             .map_err(db_err)?;
+        st.execute(params![id, now_ms()]).map_err(db_err)?;
         Ok(())
     }
 
     pub fn agent_delete(&self, id: &str) -> MiniResult<bool> {
         let n = self.conn().execute("DELETE FROM external_agents WHERE id = ?1", [id]).map_err(db_err)?;
+        if n > 0 {
+            self.token_revision.fetch_add(1, Ordering::SeqCst);
+        }
         Ok(n > 0)
     }
 }
@@ -1640,6 +2191,70 @@ mod tests {
     }
 
     #[test]
+    fn app_rollback_is_atomic_and_previous_packages_can_be_shared() {
+        let (_dir, s) = store();
+        let previous = InstalledApp {
+            id: "dev.test.notes".into(), version: "1.0.0".into(), manifest: manifest(),
+            scope: Scope { kind: ScopeKind::User, id: None }, enabled: true, required: false,
+            source: "file".into(), sha256: "old".into(), installed_at: 1, dir: "/old".into(),
+        };
+        let failed = InstalledApp { sha256: "new".into(), installed_at: 2, dir: "/new".into(), ..previous.clone() };
+        let namespace = "core:update-probation";
+        let rec = json!({"previous": previous, "candidateGrants": []});
+        s.app_install(&failed, &[], Some((namespace, "one", &rec))).unwrap();
+        s.kv_set(namespace, "two", &rec).unwrap();
+        assert!(s.app_dir_referenced(&previous.dir, namespace).unwrap());
+        assert!(s.kv_compare_exchange(namespace, "two", Some(&rec), None).unwrap());
+        assert!(s.app_dir_referenced(&previous.dir, namespace).unwrap());
+
+        let grant = Grant {
+            id: new_id("gr"), app_id: previous.id.clone(), capability: "host.fs".into(),
+            constraints: json!({}), scope: previous.scope.clone(), decision: RuleDecision::Allow,
+            granted_by: "user".into(), created_at: 1, expires_at: None,
+        };
+        let mut outside_scope = grant.clone();
+        outside_scope.scope = Scope { kind: ScopeKind::Workspace, id: Some("local:ws_other".into()) };
+        s.grant_insert(&outside_scope).unwrap();
+        assert!(s.app_restore_previous(&failed, &previous, &[grant], (namespace, "one", &rec)).is_err());
+        assert_eq!(s.app_get(&failed.id, &failed.scope).unwrap().unwrap().sha256, "new");
+        assert_eq!(s.kv_get(namespace, "one").unwrap(), Some(rec.clone()));
+        assert!(s.app_restore_previous(&failed, &previous, &[], (namespace, "one", &rec)).unwrap().is_some());
+        assert_eq!(s.app_get(&failed.id, &failed.scope).unwrap().unwrap().sha256, "old");
+        assert!(s.app_dir_referenced(&previous.dir, namespace).unwrap());
+        assert!(s.kv_get(namespace, "one").unwrap().is_none());
+    }
+
+    #[test]
+    fn app_rollback_preserves_edits_made_during_probation() {
+        let (_dir, s) = store();
+        let previous = InstalledApp {
+            id: "dev.test.notes".into(), version: "1.0.0".into(), manifest: manifest(),
+            scope: Scope { kind: ScopeKind::User, id: None }, enabled: true, required: false,
+            source: "file".into(), sha256: "old".into(), installed_at: 1, dir: "/old".into(),
+        };
+        let failed = InstalledApp { sha256: "new".into(), installed_at: 2, dir: "/new".into(), ..previous.clone() };
+        let grant = |id: &str, cap: &str| Grant {
+            id: id.into(), app_id: previous.id.clone(), capability: cap.into(), constraints: json!({}),
+            scope: previous.scope.clone(), decision: RuleDecision::Allow, granted_by: "user".into(), created_at: 1, expires_at: None,
+        };
+        let old = [grant("old-fs", "host.fs"), grant("old-net", "net.fetch")];
+        let candidate = [grant("new-fs", "host.fs"), grant("new-net", "net.fetch"), grant("new-net-2", "net.fetch"), grant("new-pty", "host.pty")];
+        let ids = candidate.iter().map(|g| (&g.id, &g.capability)).collect::<Vec<_>>();
+        let record = json!({"candidateGrants": ids});
+        let key = ("core:update-probation", "fixture", &record);
+        s.app_install(&previous, &old, None).unwrap();
+        s.app_install(&failed, &candidate, Some(key)).unwrap();
+        assert!(s.grant_delete("new-fs").unwrap());
+        assert!(s.app_set_enabled(&failed.id, &failed.scope, false).unwrap());
+
+        let restored = s.app_restore_previous(&failed, &previous, &old, key).unwrap().unwrap();
+        assert_eq!(restored.sha256, "old");
+        assert!(!restored.enabled);
+        let grants = s.grant_list(Some(&failed.id)).unwrap();
+        assert_eq!(grants.iter().map(|g| g.id.as_str()).collect::<Vec<_>>(), ["old-net"]);
+    }
+
+    #[test]
     fn grants_rules() {
         let (_d, s) = store();
         let g = Grant {
@@ -1709,15 +2324,20 @@ mod tests {
         s.request_insert(&r).unwrap();
         assert_eq!(s.request_list(Some(RequestStatus::Pending), 10).unwrap().len(), 1);
         assert!(s.request_take_allowance(&actor, "notes.create.v1", Some("run_1"), None).unwrap().is_none());
+        let mut stale = r.clone();
         r.status = RequestStatus::Allowed;
         r.decision = Some(Decision::AllowOnce);
         r.decided_at = Some(now_ms());
-        s.request_update(&r).unwrap();
+        assert!(s.request_finish(&r).unwrap());
+        assert!(!s.request_update(&stale).unwrap());
+        stale.status = RequestStatus::Expired;
+        assert!(!s.request_finish(&stale).unwrap());
         assert!(s.request_take_allowance(&actor, "notes.create.v1", Some("run_1"), None).unwrap().is_some());
         // consumed
         assert!(s.request_take_allowance(&actor, "notes.create.v1", Some("run_1"), None).unwrap().is_none());
+        r.id = new_id("req");
         r.decision = Some(Decision::AllowTask);
-        s.request_update(&r).unwrap();
+        s.request_insert(&r).unwrap();
         assert!(s.request_take_allowance(&actor, "notes.create.v1", Some("run_1"), None).unwrap().is_some());
         assert!(s.request_take_allowance(&actor, "notes.create.v1", Some("run_1"), None).unwrap().is_some());
         assert!(s.request_take_allowance(&actor, "notes.create.v1", Some("run_2"), None).unwrap().is_none());
@@ -1727,6 +2347,9 @@ mod tests {
         p.status = RequestStatus::Pending;
         p.expires_at = 1;
         s.request_insert(&p).unwrap();
+        let mut late = p.clone();
+        late.status = RequestStatus::Allowed;
+        assert!(!s.request_finish(&late).unwrap());
         assert_eq!(s.requests_expire(now_ms()).unwrap(), vec![p.id.clone()]);
         assert_eq!(s.request_get(&p.id).unwrap().unwrap().status, RequestStatus::Expired);
     }
@@ -1736,6 +2359,7 @@ mod tests {
         let (_d, s) = store();
         let s = std::sync::Arc::new(s);
         let actor = Actor::External { agent_id: "ag_1".into(), name: "X".into() };
+        let context = Context { workspace: "local:ws_original".into(), ..Default::default() };
         let r = ApprovalRequest {
             id: new_id("req"),
             kind: RequestKind::Action,
@@ -1744,7 +2368,7 @@ mod tests {
             action: Some("notes.purge.v1".into()),
             capability: None,
             summary: "Purge".into(),
-            detail: json!({}),
+            detail: json!({ "context": context }),
             risk: Risk::High,
             status: RequestStatus::Allowed,
             decision: Some(Decision::AllowOnce),
@@ -1763,12 +2387,25 @@ mod tests {
         // Another input (or none) does not match the approval.
         assert!(s.request_take_allowance(&actor, "notes.purge.v1", None, Some("hash-other")).unwrap().is_none());
         assert!(s.request_take_allowance(&actor, "notes.purge.v1", None, None).unwrap().is_none());
+        let other = Context { workspace: "local:ws_other".into(), ..Default::default() };
+        for (context, app_id, routed_to) in [
+            (&other, "dev.test.notes", "user"),
+            (&context, "dev.test.other", "user"),
+            (&context, "dev.test.notes", "org:org_1"),
+        ] {
+            let scope = ActionApprovalScope { context, app_id, routed_to };
+            assert!(s.request_take_allowance_at(&actor, "notes.purge.v1", None, Some("hash-seen"), None, Some(scope)).unwrap().is_none());
+        }
         // Many concurrent callers with the right input: exactly one wins.
         let wins: usize = (0..8)
             .map(|_| {
                 let s = s.clone();
                 let a = actor.clone();
-                std::thread::spawn(move || s.request_take_allowance(&a, "notes.purge.v1", None, Some("hash-seen")).unwrap().is_some() as usize)
+                let context = context.clone();
+                std::thread::spawn(move || {
+                    let scope = ActionApprovalScope { context: &context, app_id: "dev.test.notes", routed_to: "user" };
+                    s.request_take_allowance_at(&a, "notes.purge.v1", None, Some("hash-seen"), None, Some(scope)).unwrap().is_some() as usize
+                })
             })
             .collect::<Vec<_>>()
             .into_iter()
@@ -1871,9 +2508,38 @@ mod tests {
         let got = s.account_list().unwrap();
         assert_eq!(got[0].me["orgs"][0]["id"], "o");
         assert_eq!(got[0].status, "online");
+
+        let previous = Context { account: Some(a.id.clone()), workspace: "acct_1/ws_old".into(), ..Default::default() };
+        let selected = Context { workspace: "local:chosen".into(), ..Default::default() };
+        let fallback = Context { workspace: "local:default".into(), ..Default::default() };
+        s.active_set(&selected).unwrap();
+        let revision = s.active_revision();
+        assert!(!s.account_set_me_with_active(&a.id, &a.me, Some((&previous, &fallback))).unwrap());
+        assert_eq!(s.active_get().unwrap(), Some(selected));
+        assert_eq!(s.active_revision(), revision);
+        assert_eq!(s.account_get(&a.id).unwrap().unwrap().me, a.me);
         assert!(s.account_delete("acct_1").unwrap());
 
         s.layout_set("local:ws_1", &json!({"mode": "2"})).unwrap();
         assert_eq!(s.layout_get("local:ws_1").unwrap().unwrap()["mode"], "2");
+    }
+
+    #[test]
+    fn layout_compare_exchange_rolls_back_failed_writes_and_preserves_unreadable_rows() {
+        let (_d, s) = store();
+        let workspace = "local:destination";
+        s.workspace_insert(&LocalWorkspace { id: workspace.into(), name: "Destination".into(), folder: None, created_at: 1 }).unwrap();
+        let original = json!({"mode": "1", "panes": []});
+        let next = json!({"mode": "2", "panes": []});
+        s.layout_set(workspace, &original).unwrap();
+        s.conn().execute_batch("CREATE TRIGGER fail_layout AFTER UPDATE ON layouts BEGIN SELECT RAISE(ABORT, 'fixture write failed'); END;").unwrap();
+        assert!(s.layout_compare_exchange(workspace, Some(&original), &next).is_err());
+        assert_eq!(s.layout_get(workspace).unwrap(), Some(original));
+
+        s.conn().execute_batch("DROP TRIGGER fail_layout; UPDATE layouts SET json = '{';").unwrap();
+        assert!(s.layout_get(workspace).is_err());
+        assert!(s.layout_compare_exchange(workspace, None, &next).is_err());
+        let stored: String = s.conn().query_row("SELECT json FROM layouts WHERE workspace = ?1", [workspace], |row| row.get(0)).unwrap();
+        assert_eq!(stored, "{");
     }
 }

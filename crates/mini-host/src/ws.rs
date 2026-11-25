@@ -217,34 +217,25 @@ pub async fn pty(State(s): State<S>, caller: Caller, Path(id): Path<String>, ws:
                 if !scrollback.is_empty() && socket.send(Message::Binary(scrollback.into())).await.is_err() {
                     return;
                 }
-                // A session that already ended: the history is all there is. Say how it ended instead of waiting for output.
-                if let Some(code) = pty.exit_status(&id) {
-                    let _ = socket.send(Message::Text(pty_exit_frame(code).into())).await;
-                    let _ = socket.send(Message::Close(None)).await;
-                    return;
-                }
                 let mut live = crate::auth::LiveCheck::new(&s, &caller.token_hash);
                 loop {
                     if !live.is_live() { break; }
                     tokio::select! {
                         out = output.recv() => match out {
-                            // An empty message is the end-of-stream marker the session sends once the shell has exited and its output is flushed.
-                            Ok(bytes) if bytes.is_empty() => {
+                            Ok(bytes) if !bytes.is_empty() => {
+                                if socket.send(Message::Binary(bytes.into())).await.is_err() { break; }
+                            }
+                            // Live receivers get an end marker. An attach after the final snapshot sees a closed receiver.
+                            Ok(_) | Err(RecvError::Closed) => {
                                 let code = pty.exit_status(&id).flatten();
                                 let _ = socket.send(Message::Text(pty_exit_frame(code).into())).await;
                                 break;
                             }
-                            Ok(bytes) => {
-                                if socket.send(Message::Binary(bytes.into())).await.is_err() { break; }
-                            }
                             Err(RecvError::Lagged(_)) => continue,
-                            Err(RecvError::Closed) => {
-                                let _ = socket.send(Message::Text(r#"{"type":"exit"}"#.into())).await;
-                                break;
-                            }
                         },
                         msg = socket.recv() => match msg {
-                            Some(Ok(Message::Binary(b))) => { if input.send(PtyInput::Data(b.to_vec())).is_err() { break; } }
+                            // The writer can close before the output stream has drained.
+                            Some(Ok(Message::Binary(b))) => { let _ = input.send(PtyInput::Data(b.to_vec())); }
                             Some(Ok(Message::Text(t))) => {
                                 let ev = match pty_ctl(t.as_str()) {
                                     PtyCtl::Resize { cols, rows } => PtyInput::Resize { cols, rows },
@@ -252,7 +243,7 @@ pub async fn pty(State(s): State<S>, caller: Caller, Path(id): Path<String>, ws:
                                     PtyCtl::Ack(n) => { if let Some(f) = &flow { f.enable(); f.ack(n); } continue; }
                                     PtyCtl::Text => PtyInput::Data(t.as_bytes().to_vec()),
                                 };
-                                if input.send(ev).is_err() { break; }
+                                let _ = input.send(ev);
                             }
                             Some(Ok(Message::Ping(p))) => { let _ = socket.send(Message::Pong(p)).await; }
                             Some(Ok(_)) => {}
@@ -266,6 +257,9 @@ pub async fn pty(State(s): State<S>, caller: Caller, Path(id): Path<String>, ws:
     }))
 }
 
+#[cfg(all(test, unix, feature = "caps"))]
+mod pty_attach_tests;
+
 #[cfg(test)]
 mod pty_tests {
     use super::*;
@@ -273,7 +267,7 @@ mod pty_tests {
     #[test]
     fn engine_lifecycle_is_visible_to_apps_and_agents_but_not_unrelated_private_events() {
         for actor in [Actor::App {app_id:"browser".into()},Actor::Agent {app_id:"browser".into(),run_id:"run".into()}] {
-            let caller=Caller {actor,kind:TokenKind::App,app_id:Some("browser".into()),token_hash:String::new(),surface:None,read_only:false,relay_session:None,instance:None};
+            let caller=Caller {actor,kind:TokenKind::App,app_id:Some("browser".into()),token_hash:String::new(),surface:None,read_only:false,relay_session:None,instance:None,view_authority:None};
             for kind in ["engine.changed","engine.progress"] {assert!(visible(&caller,&Event::new(kind,serde_json::json!({}))));}
             assert!(!visible(&caller,&Event::new("webview.frame",serde_json::json!({})).for_app("other")));
         }

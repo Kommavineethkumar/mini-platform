@@ -53,14 +53,15 @@ fn a_store_made_by_main_upgrades_to_the_merged_schema_and_keeps_its_rows() {
     Connection::open(&path).unwrap().execute_batch(FIXTURE).unwrap();
     let before = names(&path);
     assert!(before.contains(&"knowledge_index".to_string()), "the fixture has main's last migration");
-    assert!(!before.contains(&"bot_identity".to_string()), "the fixture predates this branch's migration");
 
     let store = open(&path);
 
-    // Exactly one migration was applied, and the store now has the names and the schema of a fresh one.
+    // The fixture gains both migrations and ends with the same schema as a fresh store.
     let after = names(&path);
-    let added: Vec<&String> = after.iter().filter(|n| !before.contains(n)).collect();
-    assert_eq!(added, [&"bot_identity".to_string()]);
+    for name in ["bot_identity", "federation_reply_parents"] {
+        assert!(!before.iter().any(|n| n == name), "the fixture predates {name}");
+        assert!(after.iter().any(|n| n == name), "the upgrade applied {name}");
+    }
     let fresh = dir.path().join("fresh.db");
     drop(open(&fresh));
     assert_eq!(after, names(&fresh));

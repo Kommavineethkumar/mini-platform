@@ -928,6 +928,16 @@ pub struct GatewayRequestFilter {
     pub limit: i64,
 }
 
+/// All the decision counts and settled usage for one member of a reconciled run.
+pub struct GatewayRunMemberTotals {
+    pub user_id: String,
+    pub usage: UsageTotals,
+    pub waiting: i64,
+    pub declined: i64,
+    pub failed: i64,
+    pub estimated: i64,
+}
+
 /// A shared team bot blueprint an org (or one workspace) publishes for its members' agents.
 #[derive(Debug, Clone)]
 pub struct BotRow {

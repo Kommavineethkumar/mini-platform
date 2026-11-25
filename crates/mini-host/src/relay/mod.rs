@@ -404,12 +404,19 @@ pub(crate) fn spawn(state: S, mut stop: tokio::sync::watch::Receiver<bool>) {
         }
     });
     tokio::spawn(async move {
-        let mut tick = tokio::time::interval(std::time::Duration::from_millis(250));
         loop {
+            let active = state.relay.starting.load(Ordering::Relaxed)
+                || state.relay.runtime.lock().unwrap().is_some();
+            let delay = if active { std::time::Duration::from_millis(250) } else { std::time::Duration::from_secs(1) };
             tokio::select! {
                 biased;
                 _ = stop.changed() => break,
-                _ = tick.tick() => { state.relay.sync_awake(&state); state.relay.sync_registry(&state); },
+                _ = tokio::time::sleep(delay) => {
+                    if active || state.relay.starting.load(Ordering::Relaxed) || state.relay.runtime.lock().unwrap().is_some() {
+                        state.relay.sync_awake(&state);
+                        state.relay.sync_registry(&state);
+                    }
+                }
             }
         }
         state.relay.awake.lock().unwrap().take();

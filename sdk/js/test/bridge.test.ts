@@ -316,6 +316,7 @@ describe("mini.ready and the shell messages", () => {
     expect(Object.isFrozen(seen[2].policy)).toBe(true);
     // the policy is fetched only for handlers that declare the ctx parameter
     expect(calls.filter((c) => c.url.includes("/api/v1/policy")).length).toBe(3);
+    expect(calls.some((c) => new URL(c.url).searchParams.get("workspace") === "w2")).toBe(true);
     expect(s.fromApp.filter((m) => m.type === "commandResult").map((m) => m.output).sort()).toEqual([1, 1, 1, 2]);
   });
 

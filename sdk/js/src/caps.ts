@@ -19,12 +19,24 @@ export interface Kv {
   delete(key: string, expectedWorkspace?: string): Promise<void>;
   /** Keys starting with `prefix` (all keys when omitted). */
   list(prefix?: string, expectedWorkspace?: string): Promise<string[]>;
+  /** Atomically replace the expected value. Undefined denotes an absent key or an unsupported result. */
+  compareExchange?(key: string, expected: unknown, replacement: unknown, expectedWorkspace?: string): Promise<boolean | undefined>;
 }
 export const makeKv = (c: CapCaller): Kv => ({
   async get(key, expectedWorkspace) { const r = await c.cap<{ value?: unknown }>("storage.kv", expectedWorkspace === undefined ? "get" : "getGuarded", { key, expectedWorkspace }); return (r?.value ?? undefined) as any; },
   async set(key, value, expectedWorkspace) { await c.cap("storage.kv", expectedWorkspace === undefined ? "set" : "setGuarded", { key, value, expectedWorkspace }); },
   async delete(key, expectedWorkspace) { await c.cap("storage.kv", expectedWorkspace === undefined ? "delete" : "deleteGuarded", { key, expectedWorkspace }); },
   async list(prefix = "", expectedWorkspace) { const r = await c.cap<{ keys?: string[] }>("storage.kv", expectedWorkspace === undefined ? "list" : "listGuarded", { prefix, expectedWorkspace }); return r?.keys ?? []; },
+  async compareExchange(key, expected, replacement, expectedWorkspace) {
+    const wrap = (value: unknown) => value === undefined ? { present: false } : { present: true, value };
+    try {
+      const r = await c.cap<{ swapped?: boolean }>("storage.kv", "compareExchange", { key, expected: wrap(expected), replacement: wrap(replacement), expectedWorkspace });
+      return r?.swapped;
+    } catch (e) {
+      if (e instanceof MiniApiError && /has no operation.*compareExchange|unknown capability op storage\.kv\/compareExchange/i.test(e.message)) return undefined;
+      throw e;
+    }
+  },
 });
 
 // ------------------------------------------------------------------ host.fs

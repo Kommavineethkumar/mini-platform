@@ -43,7 +43,7 @@ FROM ${BIN_SOURCE} AS bin
 # ---- 3. Runtime.
 FROM ${RUNTIME_BASE} AS runtime
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates tini \
+ && apt-get install -y --no-install-recommends ca-certificates git openssh-client tini \
  && rm -rf /var/lib/apt/lists/* \
  && useradd --system --uid 10001 --home-dir /data --shell /usr/sbin/nologin mini \
  && mkdir -p /data && chown mini:mini /data

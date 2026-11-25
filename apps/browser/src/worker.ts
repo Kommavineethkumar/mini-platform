@@ -3,7 +3,8 @@
 import { addBookmark, addFolder, emptyBookmarks } from "./core/bookmarks";
 import { searchHistory } from "./core/history";
 import { wakeEntries, type SidebarEntry } from "./core/sidebar";
-import { tabsReducer } from "./core/tabs";
+import { TAB_WRITE_ATTEMPTS, tabWriter } from "./core/tabStore";
+import { emptyTabs, tabsReducer } from "./core/tabs";
 import { KV, type BookmarksState, type HistoryEntry, type TabsState } from "./core/types";
 import { hostOf, normalizeWebUrl } from "./core/url";
 import { recentPagesWidget, tabsWidget } from "./widgets";
@@ -13,6 +14,17 @@ interface Ctx { cap(capability: string, op: string, args?: Record<string, unknow
 
 const get = async <T>(ctx: Ctx, key: string): Promise<T | undefined> => (await ctx.cap("storage.kv", "get", { key }))?.value ?? undefined;
 const set = (ctx: Ctx, key: string, value: unknown) => ctx.cap("storage.kv", "set", { key, value });
+
+async function updateSharedTabs<T>(ctx: Ctx, plan: (current: TabsState) => { state: TabsState; result: T }) {
+  const write = tabWriter((cap, op, args) => ctx.cap(cap, op, args), (key, value) => set(ctx, key, value));
+  for (let attempt = 0; attempt < TAB_WRITE_ATTEMPTS; attempt++) {
+    const stored = await get<TabsState>(ctx, KV.tabs);
+    const current = stored ?? emptyTabs();
+    const update = plan(current);
+    if (update.state === current || await write(KV.tabs, stored, update.state)) return update;
+  }
+  throw new Error("The tab list kept changing while saving.");
+}
 
 class InvalidInput extends Error { code = "invalid_input"; }
 
@@ -46,42 +58,44 @@ export default {
       if (!Array.isArray(g.tabIds) || g.tabIds.length === 0 || g.tabIds.length > 60 || g.tabIds.some((x) => typeof x !== "string")) throw new InvalidInput(`Group "${name}" needs 1 to 60 tab ids from this list.`);
     }
     if (input?.ungroup !== undefined && (!Array.isArray(input.ungroup) || input.ungroup.length > 100 || input.ungroup.some((x) => typeof x !== "string"))) throw new InvalidInput("ungroup must list up to 100 tab ids.");
-    let state = (await get<TabsState>(ctx, KV.tabs)) ?? { tabs: [], groups: [], activeId: null, rev: 0 };
-    const skipped: { id: string; reason: string }[] = [];
-    let grouped = 0, ungrouped = 0;
-    const live = (tid: string) => state.tabs.find((t) => t.id === tid && !t.private);
-    for (const g of wanted) {
-      const name = g.name!.trim();
-      let grp = state.groups.find((x) => x.name.toLowerCase() === name.toLowerCase());
-      const usable = g.tabIds!.filter((tid) => {
-        const t = live(tid);
-        const why = !t ? "not_found" : t.pinned ? "pinned" : t.snoozedUntil ? "snoozed" : null;
-        if (why) skipped.push({ id: tid, reason: why });
-        return !why;
-      });
-      if (!usable.length) continue;
-      if (!grp) {
-        const color = typeof g.color === "string" && /^#[0-9a-f]{6}$/i.test(g.color) ? g.color : GROUP_COLORS[state.groups.length % GROUP_COLORS.length];
-        state = tabsReducer(state, { type: "createGroup", id: id("g"), name, color });
-        grp = state.groups[state.groups.length - 1]!;
+    const { state, result: applied } = await updateSharedTabs(ctx, (current) => {
+      let state = current;
+      const skipped: { id: string; reason: string }[] = [];
+      let grouped = 0, ungrouped = 0;
+      const live = (tid: string) => state.tabs.find((t) => t.id === tid && !t.private);
+      for (const g of wanted) {
+        const name = g.name!.trim();
+        let grp = state.groups.find((x) => x.name.toLowerCase() === name.toLowerCase());
+        const usable = g.tabIds!.filter((tid) => {
+          const t = live(tid);
+          const why = !t ? "not_found" : t.pinned ? "pinned" : t.snoozedUntil ? "snoozed" : null;
+          if (why) skipped.push({ id: tid, reason: why });
+          return !why;
+        });
+        if (!usable.length) continue;
+        if (!grp) {
+          const color = typeof g.color === "string" && /^#[0-9a-f]{6}$/i.test(g.color) ? g.color : GROUP_COLORS[state.groups.length % GROUP_COLORS.length];
+          state = tabsReducer(state, { type: "createGroup", id: id("g"), name, color });
+          grp = state.groups[state.groups.length - 1]!;
+        }
+        for (const tid of usable) { state = tabsReducer(state, { type: "setGroup", id: tid, group: grp.id }); grouped++; }
       }
-      for (const tid of usable) { state = tabsReducer(state, { type: "setGroup", id: tid, group: grp.id }); grouped++; }
-    }
-    for (const tid of input?.ungroup ?? []) {
-      const t = live(tid);
-      if (!t) { skipped.push({ id: tid, reason: "not_found" }); continue; }
-      if (t.group) { state = tabsReducer(state, { type: "setGroup", id: tid, group: null }); ungrouped++; }
-    }
-    if (grouped || ungrouped) {
-      // A group nobody is in any more is not worth keeping.
-      for (const grp of state.groups.filter((x) => !state.tabs.some((t) => t.group === x.id))) state = tabsReducer(state, { type: "removeGroup", id: grp.id });
-      await set(ctx, KV.tabs, state);
-    }
+      for (const tid of input?.ungroup ?? []) {
+        const t = live(tid);
+        if (!t) { skipped.push({ id: tid, reason: "not_found" }); continue; }
+        if (t.group) { state = tabsReducer(state, { type: "setGroup", id: tid, group: null }); ungrouped++; }
+      }
+      if (grouped || ungrouped) {
+        // A group nobody is in any more is not worth keeping.
+        for (const grp of state.groups.filter((x) => !state.tabs.some((t) => t.group === x.id))) state = tabsReducer(state, { type: "removeGroup", id: grp.id });
+      }
+      return { state, result: { grouped, ungrouped, skipped } };
+    });
     const names = new Map(state.groups.map((x) => [x.id, x.name]));
     const tabs = state.tabs.filter((t) => !t.private && !t.snoozedUntil).map((t) => ({
       id: t.id, title: (t.title || hostOf(t.url)).slice(0, 120), host: hostOf(t.url), group: t.group ? names.get(t.group) ?? null : null, pinned: t.pinned, agent: t.agent,
     }));
-    return { tabs, groups: state.groups.map((x) => ({ name: x.name, count: state.tabs.filter((t) => t.group === x.id).length })), applied: { grouped, ungrouped, skipped } };
+    return { tabs, groups: state.groups.map((x) => ({ name: x.name, count: state.tabs.filter((t) => t.group === x.id).length })), applied };
   },
 
   /**
@@ -90,11 +104,11 @@ export default {
    */
   async "browser.snooze.wake.v1"(_input: unknown, ctx: Ctx) {
     const now = Date.now();
-    const s = await get<TabsState>(ctx, KV.tabs);
-    const due = (s?.tabs ?? []).filter((t) => !t.private && t.snoozedUntil && t.snoozedUntil <= now);
-    if (s && due.length) {
-      const next = tabsReducer(s, { type: "wakeDue", now });
-      await set(ctx, KV.tabs, next);
+    const { state: next, result: due } = await updateSharedTabs(ctx, (current) => {
+      const due = current.tabs.filter((t) => !t.private && t.snoozedUntil && t.snoozedUntil <= now);
+      return { state: due.length ? tabsReducer(current, { type: "wakeDue", now }) : current, result: due };
+    });
+    if (due.length) {
       try {
         const held = ((await ctx.cap("shell.sidebar", "list"))?.entries ?? []) as SidebarEntry[];
         const entries = wakeEntries(next, held, due.map((t) => t.id), now);
@@ -103,7 +117,7 @@ export default {
       const names = due.map((t) => (t.title || t.url).slice(0, 40));
       await ctx.cap("notify", "toast", { text: names.length === 1 ? `${names[0]} is back` : `${names.length} snoozed tabs are back` }).catch(() => {});
     }
-    const left = (s?.tabs ?? []).some((t) => !t.private && t.snoozedUntil && t.snoozedUntil > now);
+    const left = next.tabs.some((t) => !t.private && t.snoozedUntil && t.snoozedUntil > now);
     if (!left) { try { await ctx.cap("schedule", "remove", { id: "snooze.wake" }); } catch { /* none */ } }
     return { woken: due.length };
   },

@@ -126,6 +126,9 @@ function tag(g: CanvasRenderingContext2D, x: number, y: number, text: string, co
 /** Draw a frame. Returns how many shapes were drawn (what culling let through). */
 export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, size: { w: number; h: number; dpr: number }, pal: Palette): number {
   const { layout, moved } = scene, { doc, tree } = layout, zoom = vp.zoom;
+  // Liquid Glass uses a transparent ground, so filling alone leaves the previous frame visible.
+  g.resetTransform();
+  g.clearRect(0, 0, g.canvas.width, g.canvas.height);
   g.setTransform(size.dpr, 0, 0, size.dpr, 0, 0);
   g.fillStyle = pal.ground;
   g.fillRect(0, 0, size.w, size.h);

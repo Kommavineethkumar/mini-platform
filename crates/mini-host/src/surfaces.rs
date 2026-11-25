@@ -292,14 +292,21 @@ pub fn current_claim() -> Option<Claim> {
 
 /// The claim of a surface token, from the installed manifest (never from what the token holder says).
 pub fn claim_of(state: &HostState, caller: &Caller) -> MiniResult<Option<Claim>> {
+    Ok(claim_with_install(state, caller)?.map(|(claim, _)| claim))
+}
+
+fn claim_with_install(state: &HostState, caller: &Caller) -> MiniResult<Option<(Claim, InstalledApp)>> {
     let Some(surface) = caller.surface.as_deref() else { return Ok(None) };
     let app_id = caller.app_id.as_deref().ok_or_else(|| MiniError::forbidden("A surface token belongs to an app."))?;
-    let app = enabled_app(state, app_id)?;
+    let app = match caller.view_authority.as_ref() {
+        Some(view) => view.app(state, app_id)?,
+        None => enabled_app(state, app_id)?,
+    };
     let def = surface_of(&app, surface)?;
     if !is_on(def, choices(state, &app.id).get(&def.id)) {
         return Err(off_error(&app, def));
     }
-    Ok(Some(Claim::new(&app, def)))
+    Ok(Some((Claim::new(&app, def), app)))
 }
 
 /// `POST /cap/{capability}/{op}` with a surface token: the surface must list what the call uses.
@@ -313,9 +320,8 @@ pub fn check_call(state: &HostState, caller: &Caller, capability: &str, op: &str
 /// `POST /actions/invoke` with a surface token: an action of the app itself, or of another app only when the surface lists
 /// `actions.invoke`. Returns the claim to run the action under, so its worker calls are narrowed too.
 pub fn claim_for_invoke(state: &HostState, caller: &Caller, action: &str) -> MiniResult<Option<Claim>> {
-    let Some(claim) = claim_of(state, caller)? else { return Ok(None) };
-    let own = apps::find_app(state, &claim.app_id)?.is_some_and(|a| a.manifest.action(action).is_some());
-    if !own {
+    let Some((claim, app)) = claim_with_install(state, caller)? else { return Ok(None) };
+    if app.manifest.action(action).is_none() {
         claim.check("actions.invoke", "invoke", &Value::Null)?;
     }
     Ok(Some(claim))

@@ -151,7 +151,17 @@ export function makeGlass(deps: GlassDeps): MiniGlass {
       if (performance.now() < followUntil) schedule();
     };
     function schedule() { if (!stopped && !raf) raf = win!.requestAnimationFrame(run); }
-    const follow = () => { followUntil = Math.max(followUntil, performance.now() + FOLLOW_MS); schedule(); };
+    const IGNORED_PROPS = new Set(["color", "background-color", "border-color", "fill", "stroke", "box-shadow", "outline-color", "text-decoration-color", "opacity"]);
+    const follow = (e: Event) => {
+      if ("propertyName" in e && IGNORED_PROPS.has((e as TransitionEvent).propertyName)) return;
+      const t = e.target;
+      if (t instanceof Element) {
+        if (t.classList.contains("mini-spin") || t.classList.contains("mini-skel")) return;
+        if (!t.closest("[data-glass]") && !t.querySelector("[data-glass]")) return;
+      }
+      followUntil = Math.max(followUntil, performance.now() + FOLLOW_MS);
+      schedule();
+    };
 
     // Elements coming and going, glass attributes changing, and the shell switching the Look (`data-material`).
     const mo = typeof win.MutationObserver === "function" ? new win.MutationObserver(() => schedule()) : null;

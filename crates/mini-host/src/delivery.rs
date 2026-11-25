@@ -1029,9 +1029,13 @@ impl Delivery {
                         Err(broadcast::error::RecvError::Closed) => break,
                     },
                     _ = tick.tick() => {
-                        let d2 = d.clone();
-                        // The probe may run a process (Linux): off the runtime's threads.
-                        let _ = tokio::task::spawn_blocking(move || d2.tick()).await;
+                        // Avoid spawning blocking tasks twice a second when nothing is waiting or no sink is attached.
+                        let active = d.core.out.receiver_count() > 0 && !d.inner().waiting.is_empty();
+                        if active {
+                            let d2 = d.clone();
+                            // The probe may run a process (Linux): off the runtime's threads.
+                            let _ = tokio::task::spawn_blocking(move || d2.tick()).await;
+                        }
                     }
                     _ = stop.changed() => break,
                 }

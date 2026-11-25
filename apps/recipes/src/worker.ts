@@ -110,12 +110,12 @@ interface HostEntry { id: string; enabled: boolean; nextAt: number | null; lastA
 
 /**
  * The routine as the host's scheduler keeps it. The host fires `recipes.routine.fire.v1` and counts failures. A schedule
- * with a real IANA `timeZone` is registered as its next date-exact firing (the host only knows a fixed offset), and
+ * with a real IANA `timeZone` is registered with upcoming date-exact firings, and
  * re-registered after every firing (`afterScheduledFire`) and whenever the routines are listed (`reconciledRoutines`).
  * The slot the host was given is kept on the routine as `nextSlot`.
  */
-async function hostSet(ctx: WorkerCtx, r: Routine): Promise<HostEntry> {
-  const plan = hostSchedule(r.schedule, r.tzOffsetMinutes, Date.now());
+async function hostSet(ctx: WorkerCtx, r: Routine, previousSlot?: number): Promise<HostEntry> {
+  const plan = hostSchedule(r.schedule, r.tzOffsetMinutes, Math.max(Date.now(), previousSlot ?? 0));
   const catchUp = r.catchUp ?? defaultCatchUp(r.schedule);
   const res = await ctx.cap<{ schedule: HostEntry }>("schedule", "set", {
     id: r.id,
@@ -443,7 +443,7 @@ async function fireRoutine(ctx: WorkerCtx, id: string, manualAsked: boolean, eve
   if (manual) out = { ...out, via: "manual" };
   await remember(ctx, KEY.history + id, out);
   if (!held) await notify(ctx, routine.notify, out, routine.label);
-  if (!manual) selfPaused = (await afterScheduledFire(ctx, id, out, { reregister: !deferredRetry, held })) || selfPaused;
+  if (!manual) selfPaused = (await afterScheduledFire(ctx, id, out, { reregister: !deferredRetry, held, slot })) || selfPaused;
   if (!manual && !selfPaused && !held && out.status !== "skipped" && runFailed(out)) {
     throw Object.assign(new Error(out.summary), { code: "upstream_error", detail: { runId: out.id, routine: id } });
   }
@@ -456,7 +456,7 @@ async function fireRoutine(ctx: WorkerCtx, id: string, manualAsked: boolean, eve
  * routines and pauses them after `PAUSE_AFTER_FAILURES` in a row. Any other routine just remembers the host's next slot.
  * Returns true if the routine was paused.
  */
-async function afterScheduledFire(ctx: WorkerCtx, id: string, rec: RunRecord, o: { reregister: boolean; held: boolean }): Promise<boolean> {
+async function afterScheduledFire(ctx: WorkerCtx, id: string, rec: RunRecord, o: { reregister: boolean; held: boolean; slot?: number }): Promise<boolean> {
   try {
     const cur = await kv.get<Routine>(ctx, KEY.routine + id);
     if (!cur) return false;
@@ -471,7 +471,7 @@ async function afterScheduledFire(ctx: WorkerCtx, id: string, rec: RunRecord, o:
       }
     }
     if (zoned && o.reregister && next.enabled) {
-      await hostSet(ctx, next);
+      await hostSet(ctx, next, o.slot);
     } else {
       const at = (await hostEntries(ctx)).get(id)?.nextAt ?? undefined;
       if (at !== next.nextSlot && at !== undefined) next = { ...next, nextSlot: at };
@@ -498,11 +498,12 @@ async function reconciledRoutines(ctx: WorkerCtx): Promise<(Routine & { history:
     let entry = h;
     // A time-zone routine's host entry is a one-off date: bring it back if DST moved it, or it ran out (never while a run is due).
     if (h && cur.enabled && isZoned(cur.schedule) && !(typeof h.nextAt === "number" && h.nextAt <= Date.now() + 1000)) {
-      const want = nextRuns(cur.schedule, cur.tzOffsetMinutes, Date.now(), 1)[0];
+      const from = Date.now() + 1000;
+      const want = nextRuns(cur.schedule, cur.tzOffsetMinutes, from, 1)[0];
       if (want !== undefined && h.nextAt !== want) {
         try {
           const { history: _h2, ...plain } = cur;
-          entry = await hostSet(ctx, plain as Routine);
+          entry = await hostSet(ctx, plain as Routine, from);
         } catch {
           // keep the listing working
         }
@@ -775,6 +776,13 @@ export default defineWorker<RecipesActions>({
     // the window comes only from the host's schedule (it fires as Recipes): a firing delivered again is the same one
     const host = ctx.actor.kind === "app" && ctx.actor.appId === RECIPES_ID;
     const window = host && typeof input?.scheduledFor === "number" && Number.isFinite(input.scheduledFor) ? Math.floor(input.scheduledFor) : undefined;
+    if (host && window !== undefined && input.calendarRefresh === true) {
+      const id = String(input.routineId ?? "");
+      const routine = await kv.get<Routine>(ctx, KEY.routine + id);
+      if (routine?.enabled && isZoned(routine.schedule)) await hostSet(ctx, routine);
+      return { id: newId("run"), recipeId: routine?.recipeId ?? "", routineId: id, at: Date.now(), durationMs: 0,
+        via: "schedule", status: "skipped", summary: "Calendar schedule refreshed.", steps: [] };
+    }
     return fireRoutine(ctx, String(input?.routineId ?? ""), input?.manual === true, undefined, host && input?.deferred === true, window, callerOf(ctx));
   },
 

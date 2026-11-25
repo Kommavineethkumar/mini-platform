@@ -13,7 +13,7 @@
 
 use super::inbox::{self, RefusedTo};
 use super::policy::Peer;
-use super::wire::{ConversationRef, Delivery, FedId, WireMessage, VERSION};
+use super::wire::{strip_host, ConversationRef, Delivery, FedId, Receipt, WireMessage, VERSION};
 use super::{OutboxRow, OutboxState};
 use crate::events::MessageDraft;
 use crate::http::PortalState;
@@ -415,7 +415,7 @@ pub fn record(tx: &mut dyn Tx, row: &OutboxRow, outcome: Outcome, now: i64, base
     let (state, next_at, error, bounce): (OutboxState, i64, Option<String>, Vec<(Address, &'static str)>) = match outcome {
         // Only those it was sent to: a receiver cannot name anyone else in the sender's conversation.
         Outcome::Delivered(refused) => {
-            let bounce = refused.into_iter().filter(|r| sent.contains(&r.to)).map(|r| (r.to, known_code(r.code))).collect();
+            let bounce = refused.into_iter().filter(|r| sent.contains(&r.to)).map(|r| (r.to, known_code(&r.code))).collect();
             (OutboxState::Delivered, now, None, bounce)
         }
         Outcome::Refused(code, why) => (OutboxState::Refused, now, Some(format!("{why} ({code})")), all(known_code(&code))),
@@ -484,7 +484,8 @@ fn post(state: &PortalState, host: &Host, d: Delivery, now: i64) -> Outcome {
         Ok(p) => p,
         Err(e) => return Outcome::Retry(format!("{host}: {e}"), None),
     };
-    let body = match serde_json::to_vec(&d.globalize(&me.host)) {
+    let d = d.globalize(&me.host);
+    let body = match serde_json::to_vec(&d) {
         Ok(b) => b,
         Err(e) => return Outcome::Refused("bad_delivery".into(), e.to_string()),
     };
@@ -507,23 +508,18 @@ fn post(state: &PortalState, host: &Host, d: Delivery, now: i64) -> Outcome {
     };
     let status = res.status().as_u16();
     let retry_after = retry_after_ms(res.headers().get("retry-after").and_then(|v| v.to_str().ok()));
-    let answer: Value = res.into_body().with_config().limit(super::net::MAX_ANSWER_BYTES).read_json().unwrap_or(Value::Null);
+    let body = res.into_body().into_with_config().limit(super::net::MAX_ANSWER_BYTES);
+    if status == 200 {
+        let Some(refused) = body.read_json().ok().and_then(|r| Receipt::refusals_for(r, &d.to)) else {
+            return Outcome::Retry(format!("{host} returned an invalid delivery receipt"), retry_after);
+        };
+        let refused = refused.into_iter().map(|r| RefusedTo { to: strip_host(r.to, Some(&me.host)), ..r }).collect();
+        return Outcome::Delivered(refused);
+    }
+    let answer: Value = body.read_json().unwrap_or(Value::Null);
     let code = answer["error"]["detail"]["code"].as_str().or(answer["error"]["code"].as_str()).unwrap_or("error").to_string();
     let why = answer["error"]["message"].as_str().unwrap_or("refused").chars().take(300).collect::<String>();
     match status {
-        200 => {
-            let refused = answer["refused"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|r| {
-                    let to = super::wire::strip_host(Address::parse(r["to"].as_str()?)?, Some(&me.host));
-                    // The receiver's words stay out: its code, as this portal knows codes.
-                    Some(RefusedTo { to, code: known_code(r["code"].as_str()?), message: String::new() })
-                })
-                .collect();
-            Outcome::Delivered(refused)
-        }
         429 => Outcome::Retry(format!("{host} is rate limiting"), retry_after),
         // Their copy of our keys may be stale, or the clocks disagree: worth another try.
         401 => Outcome::Retry(format!("{host} refused the signature ({code})"), None),

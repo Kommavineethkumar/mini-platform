@@ -13,6 +13,7 @@ import { closeSync, createReadStream, mkdirSync, mkdtempSync, openSync, readFile
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../..");
@@ -109,6 +110,24 @@ export async function startDevHost({ noWorkspace = false, port = Number(arg("por
     switch (`${capability}/${op}`) {
       case "storage.kv/get": { const m = kv.get(app.manifest.id); return { value: m.has(a.key) ? m.get(a.key) : null }; }
       case "storage.kv/set": kv.get(app.manifest.id).set(a.key, JSON.parse(JSON.stringify(a.value))); return {};
+      case "storage.kv/compareExchange": {
+        const { key, expected, replacement } = a;
+        for (const [name, wrapper] of [["expected", expected], ["replacement", replacement]]) {
+          if (!wrapper || typeof wrapper.present !== "boolean" || Object.hasOwn(wrapper, "value") !== wrapper.present) {
+            throw new CapError(400, "invalid_input", `invalid ${name} wrapper`);
+          }
+          if (wrapper.present && Buffer.byteLength(JSON.stringify(wrapper.value)) > 1024 * 1024) {
+            throw new CapError(400, "invalid_input", "value is larger than 1 MB");
+          }
+        }
+        const m = kv.get(app.manifest.id);
+        if (m.has(key) !== expected.present || (expected.present && !isDeepStrictEqual(m.get(key), expected.value))) {
+          return { swapped: false };
+        }
+        if (replacement.present) m.set(key, structuredClone(replacement.value));
+        else m.delete(key);
+        return { swapped: true };
+      }
       case "storage.kv/delete": kv.get(app.manifest.id).delete(a.key); return {};
       case "storage.kv/list": return { keys: [...kv.get(app.manifest.id).keys()].filter((k) => k.startsWith(a.prefix ?? "")).sort() };
       case "host.fs/read": {
@@ -199,13 +218,20 @@ export async function startDevHost({ noWorkspace = false, port = Number(arg("por
       if (p === "/favicon.ico") { res.writeHead(204, cors); return res.end(); }
       if (p === "/shell") { res.writeHead(200, { "content-type": "text/html; charset=utf-8" }); return res.end(readFileSync(join(here, "shell.html"))); }
       let m;
+      if ((m = p.match(/^\/shared\/v1\/fonts\/(GoogleSans(?:Code)?-Variable-Latin\.woff2)$/))) {
+        const fontFile = join(root, "ui/kit/src/fonts", m[1]);
+        if (!existsSync(fontFile)) { res.writeHead(404, cors); return res.end("not found"); }
+        res.writeHead(200, { "content-type": "font/woff2", "cache-control": "public, max-age=31536000, immutable", ...cors });
+        return res.end(readFileSync(fontFile));
+      }
       if ((m = p.match(/^\/apps\/([^/]+)\/([^/]+)\/(.+)$/))) {
         const app = apps.get(m[1]);
         const file = app && resolve(app.dir, decodeURIComponent(m[3]));
         if (!app || app.manifest.version !== m[2] || !file.startsWith(app.dir + sep) || !existsSync(file) || !statSync(file).isFile()) { res.writeHead(404, cors); return res.end("not found"); }
         const ext = file.slice(file.lastIndexOf("."));
         const hosts = (app.manifest.capabilities.find((c) => c.id === "net.fetch")?.hosts ?? []).map((h) => `https://${h}`).join(" ");
-        res.writeHead(200, { "content-type": MIME[ext] ?? "application/octet-stream", "content-security-policy": `default-src 'self' 'unsafe-inline' data: blob:; connect-src http://127.0.0.1:${server.address().port} ws://127.0.0.1:${server.address().port} ${hosts}`, ...cors });
+        const pnum = server.address().port;
+        res.writeHead(200, { "content-type": MIME[ext] ?? "application/octet-stream", "content-security-policy": `default-src 'self' 'unsafe-inline' data: blob:; font-src 'self' data: blob: http://127.0.0.1:${pnum}/shared/v1/fonts/ http://localhost:${pnum}/shared/v1/fonts/; connect-src http://127.0.0.1:${pnum} ws://127.0.0.1:${pnum} ${hosts}`, ...cors });
         return res.end(readFileSync(file));
       }
       if (p === "/api/v1/dev/shell-token") return json(res, 200, { token: shellToken });

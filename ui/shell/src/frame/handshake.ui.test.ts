@@ -151,6 +151,9 @@ describe("delayed frame work", () => {
 
   it("owns one load fallback timer and cancels it on replacement and unmount", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    vi.mocked(m.api.appToken).mockResolvedValue({
+      token: "app-token", expiresAt: Date.now() + 86_400_000, context: { workspace: "local:personal" },
+    });
     const el = mount(frame());
     await act(async () => { await Promise.resolve(); });
     const timers = vi.getTimerCount();

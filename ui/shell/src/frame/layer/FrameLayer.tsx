@@ -148,13 +148,28 @@ function startLayer(layerEl: HTMLDivElement): () => void {
   const place = () => {
     if (disposed) return;
     raf = 0;
+    // Phase 1: Batch all DOM reads (getBoundingClientRect / getComputedStyle / offset*) before any style write
+    // so multi-pane frames never trigger N× forced synchronous layouts per animation frame.
     const layer = layerEl.getBoundingClientRect();
     const drag = dragging.peek();
+    const isOccluded = occluded.peek();
     const vis = new Set<string>();
     let main: { x: number; y: number; w: number; h: number } | null | undefined;
+    const plan: {
+      id: string;
+      host: Host;
+      geom: Host["geom"];
+      radius: string | undefined;
+      visible: boolean;
+      covered: boolean;
+      lifted: boolean;
+      fallback: { x: number; y: number; w: number; h: number } | null;
+    }[] = [];
+
     for (const [id, host] of hosts) {
       const s = pickSlot(id);
       let geom: Host["geom"];
+      let radius: string | undefined;
       let covered = false, lifted = false;
       if (s) {
         const at0 = placeIn(s.box, layer);
@@ -173,36 +188,54 @@ function startLayer(layerEl: HTMLDivElement): () => void {
           lifted = stack === "lifted";
           // Inside the sidebar the frame sits above the sidebar's own stacking context, so step aside for the
           // sidebar's menus and, while something is dragged, for its drop zone.
-          if (side) covered = (stack === "sidebar" && drag !== null && drag !== id) || (occluded.peek() && menuOver(side, at, layer));
-          const r = radiusOf(s.el);
-          if (r !== host.radius) { host.radius = r; host.div.style.borderRadius = r; }
+          if (side) covered = (stack === "sidebar" && drag !== null && drag !== id) || (isOccluded && menuOver(side, at, layer));
+          radius = radiusOf(s.el);
         }
       }
       const visible = !!geom;
       if (visible) vis.add(id);
+      let fallback: { x: number; y: number; w: number; h: number } | null = null;
+      if (!geom && !host.geom) {
+        // Never shown (a hidden one-off frame, or parked before it was placed): lay it out once at a plausible size.
+        if (main === undefined) { const el = document.querySelector(".main"); main = el ? placeIn(el.getBoundingClientRect(), layer) : null; }
+        fallback = fallbackSize(main);
+      }
+      plan.push({ id, host, geom, radius, visible, covered, lifted, fallback });
+    }
+
+    // Phase 2: Batch all DOM writes cleanly.
+    const toNotify: string[] = [];
+    for (const p of plan) {
+      const { id, host, geom, radius, visible, covered, lifted, fallback } = p;
+      let moved = false;
+      if (radius !== undefined && radius !== host.radius) {
+        host.radius = radius;
+        host.div.style.borderRadius = radius;
+      }
       if (geom && !sameGeom(host.geom, geom)) {
         host.geom = geom;
         const st = host.div.style;
         st.transform = geom.t; st.transformOrigin = geom.o;
         st.width = `${geom.r.w}px`; st.height = `${geom.r.h}px`; st.zIndex = String(geom.z);
-        notifyPlaced(id);
-      } else if (!geom && !host.geom) {
-        // Never shown (a hidden one-off frame, or parked before it was placed): lay it out once at a plausible size.
-        if (main === undefined) { const el = document.querySelector(".main"); main = el ? placeIn(el.getBoundingClientRect(), layer) : null; }
-        const f = fallbackSize(main);
-        host.geom = { r: f, t: `translate(${f.x}px, ${f.y}px)`, o: "0px 0px", z: 0 };
-        Object.assign(host.div.style, { transform: host.geom.t, width: `${f.w}px`, height: `${f.h}px`, zIndex: "0" });
+        moved = true;
+      } else if (fallback) {
+        host.geom = { r: fallback, t: `translate(${fallback.x}px, ${fallback.y}px)`, o: "0px 0px", z: 0 };
+        Object.assign(host.div.style, { transform: host.geom.t, width: `${fallback.w}px`, height: `${fallback.h}px`, zIndex: "0" });
       }
       if (visible !== host.visible) {
         host.visible = visible;
         if (visible) delete host.div.dataset.hidden; else host.div.dataset.hidden = "1";
         host.div.inert = !visible;
         markShown(id);
-        if (visible) notifyPlaced(id);
+        if (visible) moved = true;
       }
       if (covered !== host.covered) { host.covered = covered; host.div.classList.toggle("fl-covered", covered); }
       if (lifted !== host.lifted) { host.lifted = lifted; host.div.classList.toggle("fl-lift", lifted); }
+      if (moved) toNotify.push(id);
     }
+
+    // Phase 3: Notify listeners and update reactive visibility after all DOM writes settle.
+    for (const id of toNotify) notifyPlaced(id);
     const prev = visibleFrames.peek();
     if (prev.size !== vis.size || [...vis].some((id) => !prev.has(id))) visibleFrames.value = vis;
     const busy = drag !== null || !!document.querySelector(".shell.is-resizing, .shell.is-dragging");

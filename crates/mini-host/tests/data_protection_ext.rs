@@ -108,6 +108,7 @@ async fn call(method: &str, url: String, token: &str, body: Option<Value>) -> (u
                 "GET" => a.get(&url).header("Authorization", &token).call(),
                 "DELETE" => a.delete(&url).header("Authorization", &token).call(),
                 "PUT" => a.put(&url).header("Authorization", &token).header("Content-Type", "application/json").send(body_bytes.clone()),
+                "PATCH" => a.patch(&url).header("Authorization", &token).header("Content-Type", "application/json").send(body_bytes.clone()),
                 _ => a.post(&url).header("Authorization", &token).header("Content-Type", "application/json").send(body_bytes.clone()),
             };
             match res {
@@ -297,9 +298,18 @@ async fn the_vault_follows_the_keyring_and_leaves_no_plaintext() {
 
 #[tokio::test]
 async fn a_backup_restores_on_another_machine_and_only_with_its_secret() {
+    use mini_seal::backup::{self, BackupSecret};
+
     let mut a = T::start().await;
     let env = a.host().env();
     write_things(&env);
+    let source_folder = a.dir.path().join("source-only");
+    std::fs::create_dir(&source_folder).unwrap();
+    let (status, workspace) = a.post("/api/v1/local/workspaces", json!({ "name": "Writing", "folder": source_folder })).await;
+    assert_eq!(status, 200, "{workspace}");
+    let workspace_id = workspace["id"].as_str().unwrap();
+    let notes_ns = format!("app:dev.mini.notes:{workspace_id}");
+    env.kv_set(&notes_ns, "draft", &json!(CANARY)).unwrap();
     let vid = vault_save(&a).await;
     let (s, _) = a.post("/api/v1/history", json!({ "url": "https://agent-visit.example/", "title": "Found", "actor": { "kind": "agent", "run": "run_9", "app": "dev.mini.agent", "runName": "Find a flight" } })).await;
     assert_eq!(s, 200);
@@ -320,6 +330,11 @@ async fn a_backup_restores_on_another_machine_and_only_with_its_secret() {
     let file = unb64(r["file"].as_str().unwrap());
     assert!(r["counts"]["kv"].as_i64().unwrap() >= 2, "{r}");
     assert_eq!(r["counts"]["vault"], 1, "{r}");
+    let contents = backup::open(&file, &BackupSecret::Passphrase(PASSPHRASE)).unwrap();
+    assert!(!contains(&contents, source_folder.to_str().unwrap()));
+    let doc: Value = serde_json::from_slice(&contents).unwrap();
+    let archived_workspace = doc["workspaces"].as_array().unwrap().iter().find(|w| w["id"] == workspace_id).unwrap();
+    assert_eq!(*archived_workspace, json!({ "id": workspace_id, "name": "Writing", "createdAt": workspace["createdAt"] }));
     for needle in [CANARY, VAULT_PW, "bank.example", "agent-visit.example", "Find a flight"] {
         assert!(!contains(&file, needle), "{needle} is readable in the backup file");
     }
@@ -336,6 +351,9 @@ async fn a_backup_restores_on_another_machine_and_only_with_its_secret() {
     // A new machine: fresh profile, fresh keychain.
     let mut b = T::start().await;
     assert_eq!(b.status().await["state"], "ready");
+    let (s, existing) = b.post("/api/v1/local/workspaces", json!({ "name": "Writing" })).await;
+    assert_eq!(s, 200, "{existing}");
+    assert_ne!(existing["id"], workspace_id);
     let (s, r) = b.post("/api/v1/data/restore", json!({ "file": b64(&file), "passphrase": "not the phrase at all" })).await;
     assert!(s == 400 || s == 401 || s == 403, "wrong passphrase must not restore: {s} {r}");
     assert!(!r.to_string().contains(PASSPHRASE));
@@ -358,6 +376,15 @@ async fn a_backup_restores_on_another_machine_and_only_with_its_secret() {
     let env_b = b.host().env();
     assert_eq!(env_b.kv_get(AGENT_NS, "conv:a").unwrap().unwrap()["text"], format!("{CANARY} chat"));
     assert_eq!(env_b.kv_get("app:dev.mini.notes:local:ws_1", "note:1").unwrap().unwrap()["text"], format!("{CANARY} note"));
+    let (s, contexts) = b.get("/api/v1/contexts").await;
+    assert_eq!(s, 200, "{contexts}");
+    assert!(contexts["local"].as_array().unwrap().contains(archived_workspace));
+    assert!(contexts["local"].as_array().unwrap().contains(&existing));
+    let (s, active) = b.put("/api/v1/contexts/active", json!({ "workspace": workspace_id })).await;
+    assert_eq!(s, 200, "{active}");
+    assert_eq!(active["active"]["workspace"], workspace_id);
+    let active_notes_ns = format!("app:dev.mini.notes:{}", b.host().current_workspace().unwrap());
+    assert_eq!(env_b.kv_get(&active_notes_ns, "draft").unwrap(), Some(json!(CANARY)));
     // The vault item came along and opens with machine B's own keys.
     let (s, r) = vault_reveal(&b, &vid).await;
     assert_eq!((s, r["secret"].as_str()), (200, Some(VAULT_PW)), "{r}");
@@ -367,9 +394,15 @@ async fn a_backup_restores_on_another_machine_and_only_with_its_secret() {
     assert_eq!(h["entries"][0]["actor"]["runName"], "Find a flight", "{h}");
     // Restoring again adds nothing and overwrites nothing.
     env_b.kv_set(AGENT_NS, "conv:a", &json!({ "title": "newer", "text": "newer" })).unwrap();
+    let (s, renamed) = call("PATCH", format!("{}/api/v1/local/workspaces/{workspace_id}", b.host().url()), &b.shell,
+        Some(json!({ "name": "Renamed", "folder": b.dir.path() }))).await;
+    assert_eq!(s, 200, "{renamed}");
     let (s, r) = b.post("/api/v1/data/restore", json!({ "file": b64(&file), "passphrase": PASSPHRASE })).await;
     assert_eq!(s, 200, "{r}");
     assert_eq!(r["restored"]["kv"]["restored"], 0, "{r}");
+    assert_eq!(r["restored"]["workspaces"]["restored"], 0, "{r}");
+    let (_, contexts) = b.get("/api/v1/contexts").await;
+    assert!(contexts["local"].as_array().unwrap().contains(&renamed));
     assert_eq!(env_b.kv_get(AGENT_NS, "conv:a").unwrap().unwrap()["title"], "newer", "a restore never overwrites newer data");
     let (_, h) = b.get("/api/v1/history?actor=agent").await;
     assert_eq!(h["entries"].as_array().unwrap().len(), 1, "no duplicate history: {h}");
@@ -383,6 +416,102 @@ async fn a_backup_restores_on_another_machine_and_only_with_its_secret() {
             assert!(!contains(&disk, needle), "{needle} on disk");
         }
     }
+    logs_are_clean();
+}
+
+#[tokio::test]
+async fn backup_keeps_all_history_and_activity_at_a_tied_page_boundary() {
+    use mini_seal::backup::{self, BackupSecret};
+    use mini_store::{HistoryActor, HistoryEntry, Store};
+
+    let mut t = T::new_with_keys(MemoryKeyStore::new());
+    let at = mini_contract::now_ms();
+    let ids: Vec<_> = (0..1001).map(|n| format!("tied-{n:04}")).collect();
+    {
+        let store = Store::open_protected(&t.profile().join("mini.db")).unwrap();
+        let _protection = mini_host::protect::DataProtection::start(&store, &t.profile(), Box::new(t.keys.clone()));
+        for (n, id) in ids.iter().enumerate() {
+            store.history_insert(&HistoryEntry {
+                id: id.clone(),
+                url: "https://history.example/".into(),
+                title: if n == 0 { "Sentinel visit" } else { "Tied visit" }.into(),
+                visited_at: at,
+                actor: HistoryActor { kind: "person".into(), run: None, app: None, profile: None },
+            }).unwrap();
+            store.activity_insert(&mini_contract::ActivityEvent {
+                id: id.clone(),
+                at,
+                actor: Actor::User,
+                app_id: None,
+                kind: "test.tied".into(),
+                action: None,
+                summary: format!("Event {n}"),
+                result: "ok".into(),
+                detail: json!({}),
+                task: None,
+                context: None,
+            }).unwrap();
+        }
+    }
+    t.boot().await;
+    secret(PASSPHRASE);
+    let (status, response) = t.post("/api/v1/data/backup", json!({ "passphrase": PASSPHRASE, "includeVault": false })).await;
+    assert_eq!(status, 200);
+    let file = unb64(response["file"].as_str().unwrap());
+    let contents = backup::open(&file, &BackupSecret::Passphrase(PASSPHRASE)).unwrap();
+    let doc: Value = serde_json::from_slice(&contents).unwrap();
+    let expected_ids: Vec<_> = ids.iter().rev().map(String::as_str).collect();
+    for section in ["history", "activity"] {
+        let rows = doc[section].as_array().unwrap();
+        assert_eq!(response["counts"][section], rows.len());
+        let actual_ids: Vec<_> = rows.iter()
+            .map(|e| e["id"].as_str().unwrap())
+            .filter(|id| id.starts_with("tied-"))
+            .collect();
+        assert_eq!(actual_ids, expected_ids, "{section}");
+    }
+
+    let (status, before) = t.get(&format!("/api/v1/history?before={at}")).await;
+    assert_eq!(status, 200);
+    assert_eq!(before["entries"], json!([]));
+    let (status, matching) = t.get(&format!("/api/v1/history?since={at}&q=sentinel&actor=person&profile=personal")).await;
+    assert_eq!(status, 200);
+    assert_eq!(matching["entries"].as_array().unwrap().len(), 1);
+    assert_eq!(matching["entries"][0]["id"], ids[0]);
+    t.stop().await;
+    logs_are_clean();
+}
+
+#[tokio::test]
+async fn a_v1_backup_restores_unnamed_local_workspace_data_under_its_original_id() {
+    use mini_seal::backup::{self, BackupSecret, SealOptions};
+    use sha2::{Digest, Sha256};
+
+    let kv = json!([
+        { "namespace": AGENT_NS, "key": "conv:a", "value": "chat", "updatedAt": 1 },
+        { "namespace": "app:dev.mini.notes:local:ws_1", "key": "note:1", "value": "note", "updatedAt": 1 },
+        { "namespace": "app:dev.mini.notes:ws_remote", "key": "note:2", "value": "remote", "updatedAt": 1 },
+    ]);
+    let doc = json!({
+        "format": "mini-backup-data", "version": 1, "kv": kv,
+        "counts": { "kv": 3 },
+        "digests": { "kv": hex::encode(Sha256::digest(serde_json::to_vec(&kv).unwrap())) },
+    });
+    secret(PASSPHRASE);
+    let file = backup::seal(&serde_json::to_vec(&doc).unwrap(), &BackupSecret::Passphrase(PASSPHRASE), &SealOptions::new("v1 fixture")).unwrap();
+    let mut t = T::start().await;
+    let (s, report) = t.post("/api/v1/data/restore", json!({ "file": b64(&file), "passphrase": PASSPHRASE })).await;
+    assert_eq!(s, 200, "{report}");
+    assert_eq!(report["restored"]["workspaces"]["restored"], 1, "{report}");
+    let (_, contexts) = t.get("/api/v1/contexts").await;
+    let recovered = contexts["local"].as_array().unwrap().iter().find(|w| w["id"] == "local:ws_1").unwrap();
+    assert_eq!(recovered["name"], "Recovered workspace (ws_1)");
+    assert!(recovered.get("folder").is_none());
+    assert_eq!(t.put("/api/v1/contexts/active", json!({ "workspace": "local:ws_1" })).await.0, 200);
+    let env = t.host().env();
+    assert_eq!(env.kv_get(AGENT_NS, "conv:a").unwrap(), Some(json!("chat")));
+    assert_eq!(env.kv_get("app:dev.mini.notes:local:ws_1", "note:1").unwrap(), Some(json!("note")));
+    t.stop().await;
     logs_are_clean();
 }
 

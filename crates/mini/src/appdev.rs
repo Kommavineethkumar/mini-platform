@@ -13,8 +13,7 @@ use sha2::{Digest, Sha256};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-/// `tools/templates/`: `kinds.json` plus one folder per kind. (`include_dir!` does not make cargo watch the files: touch this
-/// file after editing a template.)
+/// `tools/templates/`: `kinds.json` plus one folder per kind, tracked by the build script.
 static TEMPLATES: Dir<'static> = include_dir!("$CARGO_MANIFEST_DIR/../../tools/templates");
 const MAX_PACKAGE: usize = 50 * 1024 * 1024;
 

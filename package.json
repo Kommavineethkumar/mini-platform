@@ -4,9 +4,9 @@
   "license": "Apache-2.0",
   "packageManager": "pnpm@10.28.0",
   "scripts": {
-    "build": "node tools/check-case.mjs && pnpm -r --filter \"./sdk/**\" --filter \"./ui/**\" build && pnpm -r --filter \"./apps/**\" build && node tools/pack-apps.mjs",
+    "build": "node tools/build-js.mjs",
     "build:ui": "pnpm --filter @mini/shell build",
-    "build:apps": "pnpm -r --filter \"./apps/**\" build && node tools/pack-apps.mjs",
+    "build:apps": "pnpm -r --filter \"./apps/**\" --filter \"@mini/sdk...\" build && node tools/pack-apps.mjs",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",
     "check:case": "node tools/check-case.mjs",

@@ -200,6 +200,15 @@ impl PoolTx for SqliteTx<'_> {
     fn jobs_in_state(&mut self, pool_id: &str, state: &str) -> MiniResult<Vec<JobRow>> {
         self.many(&format!("SELECT {JOB_COLS} FROM compute_jobs WHERE pool_id = ?1 AND state = ?2 ORDER BY seq"), params![pool_id, state], job_row)
     }
+    fn queued_count(&mut self, pool_id: &str) -> MiniResult<i64> {
+        Ok(self.one("SELECT COUNT(*) FROM compute_jobs WHERE pool_id = ?1 AND state = 'queued'", [pool_id], |r| r.get(0))?.unwrap_or(0))
+    }
+    fn queued_before(&mut self, pool_id: &str, team_org_id: &str, seq: i64) -> MiniResult<i64> {
+        Ok(self.one(
+            "SELECT COUNT(*) FROM compute_jobs WHERE pool_id = ?1 AND state = 'queued' AND team_org_id = ?2 AND seq < ?3",
+            params![pool_id, team_org_id, seq], |r| r.get(0),
+        )?.unwrap_or(0))
+    }
     fn job_count(&mut self, pool_id: &str, team_org_id: &str, state: &str) -> MiniResult<i64> {
         Ok(self
             .one("SELECT COUNT(*) FROM compute_jobs WHERE pool_id = ?1 AND team_org_id = ?2 AND state = ?3", params![pool_id, team_org_id, state], |r| r.get(0))?

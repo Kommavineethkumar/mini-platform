@@ -20,7 +20,7 @@ use serde_json::{json, Map, Value};
 pub const POLICY_NS: &str = "core:update-policy";
 const SEEN_NS: &str = "core:update-seen";
 const HISTORY_NS: &str = "core:update-history";
-const PROBATION_NS: &str = "core:update-probation";
+pub(crate) const PROBATION_NS: &str = "core:update-probation";
 const ERROR_NS: &str = "core:update-error";
 
 /// An update must have been on offer this long before `auto-safe` installs it (the delay VS Code uses).
@@ -658,14 +658,24 @@ fn probation_key(app_id: &str, scope: &Scope) -> String {
 
 /// Called when a new version of an installed app replaced the old one (after its files are in place): keep the old install and
 /// its grants for the rollback, and write the history line.
-pub(crate) fn on_updated(state: &HostState, prev: &InstalledApp, now_app: &InstalledApp, old_grants: Vec<Grant>, info: &UpdateInfo) {
+pub(crate) fn on_updated(state: &HostState, prev: &InstalledApp, now_app: &InstalledApp, old_grants: &[Grant], grants: &[Grant], info: &UpdateInfo) -> MiniResult<()> {
+    if prev.dir != now_app.dir && prev.source != "dev" {
+        let key = probation_key(&now_app.id, &now_app.scope);
+        let older = state.store.kv_get(PROBATION_NS, &key)?;
+        let candidate = grants.iter().map(|g| (&g.id, &g.capability)).collect::<Vec<_>>();
+        let rec = json!({ "appId": now_app.id, "scope": now_app.scope, "previous": prev, "grants": old_grants, "at": now_ms(),
+            "to": now_app.version, "sha256": now_app.sha256, "installedAt": now_app.installed_at, "via": info.via, "candidateGrants": candidate });
+        state.store.app_install(now_app, grants, Some((PROBATION_NS, &key, &rec)))?;
+        if let Some(dir) = older.as_ref().and_then(|rec| rec["previous"]["dir"].as_str()) {
+            apps::remove_unused_dir(state, std::path::Path::new(dir));
+        }
+    } else {
+        state.store.app_install(now_app, grants, None)?;
+    }
     let _ = state.store.kv_delete(ERROR_NS, &now_app.id);
     let added: Vec<Value> = info.added.iter().map(|a| a["id"].clone()).collect();
     history_push(state, &now_app.id, json!({ "at": now_ms(), "from": prev.version, "to": now_app.version, "via": info.via, "result": "updated", "added": added }));
-    if prev.dir != now_app.dir && prev.source != "dev" {
-        let rec = json!({ "appId": now_app.id, "scope": now_app.scope, "previous": prev, "grants": old_grants, "at": now_ms(), "to": now_app.version, "via": info.via });
-        let _ = state.store.kv_set(PROBATION_NS, &probation_key(&now_app.id, &now_app.scope), &rec);
-    }
+    Ok(())
 }
 
 fn probation_records(state: &HostState) -> Vec<(String, Value)> {
@@ -684,9 +694,10 @@ fn probation_list(state: &HostState) -> Vec<Value> {
 
 /// The new version is fine (or its day is over): forget the old one and delete its files.
 fn finalise(state: &HostState, key: &str, rec: &Value) {
-    let _ = state.store.kv_delete(PROBATION_NS, key);
-    if let Ok(prev) = serde_json::from_value::<InstalledApp>(rec["previous"].clone()) {
-        apps::remove_unused_dir(state, &prev.dir);
+    if matches!(state.store.kv_compare_exchange(PROBATION_NS, key, Some(rec), None), Ok(true)) {
+        if let Some(dir) = rec["previous"]["dir"].as_str() {
+            apps::remove_unused_dir(state, std::path::Path::new(dir));
+        }
     }
 }
 
@@ -713,26 +724,20 @@ pub fn start_check(app: &InstalledApp) -> Result<(), String> {
 }
 
 /// Put the previous version back (files, record and grants). Used when the new version fails to start.
-pub fn rollback(state: &HostState, app_id: &str, scope: &Scope, reason: &str) -> MiniResult<InstalledApp> {
-    let key = probation_key(app_id, scope);
-    let rec = state.store.kv_get(PROBATION_NS, &key)?.ok_or_else(|| MiniError::new(ErrorCode::Conflict, "There is no earlier version to go back to.").with_detail(json!({ "reason": "no_probation" })))?;
+fn rollback(state: &HostState, failed: &InstalledApp, key: &str, rec: &Value, reason: &str) -> MiniResult<InstalledApp> {
+    let app_id = &failed.id;
     let prev: InstalledApp = serde_json::from_value(rec["previous"].clone()).map_err(|e| MiniError::internal(format!("The earlier version could not be read: {e}")))?;
-    if !prev.dir.is_dir() {
-        let _ = state.store.kv_delete(PROBATION_NS, &key);
-        return Err(MiniError::new(ErrorCode::Conflict, "The earlier version is no longer on this computer.").with_detail(json!({ "reason": "previous_gone" })));
+    if !prev.dir.is_dir() || apps::legacy_package_mismatch(state, &prev) {
+        let _ = state.store.kv_compare_exchange(PROBATION_NS, key, Some(rec), None);
+        return Err(MiniError::new(ErrorCode::Conflict, "The earlier package is missing or damaged.").with_detail(json!({ "reason": "previous_gone" })));
     }
-    let failed = state.store.app_get(app_id, scope)?;
     let to = rec["to"].as_str().unwrap_or_default().to_string();
-    state.store.app_upsert(&prev)?;
-    state.store.grants_delete_for_app(app_id, Some(scope))?;
-    for g in serde_json::from_value::<Vec<Grant>>(rec["grants"].clone()).unwrap_or_default() {
-        state.store.grant_insert(&g)?;
-    }
-    let _ = state.store.kv_delete(PROBATION_NS, &key);
-    if let Some(f) = failed {
-        if f.dir != prev.dir {
-            apps::remove_unused_dir(state, &f.dir);
-        }
+    let grants: Vec<Grant> = serde_json::from_value(rec["grants"].clone()).map_err(|_| MiniError::internal("The previous grants could not be read."))?;
+    let Some(prev) = state.store.app_restore_previous(failed, &prev, &grants, (PROBATION_NS, key, rec))? else {
+        return Err(MiniError::new(ErrorCode::Conflict, "This installation changed before it could be rolled back."));
+    };
+    if failed.dir != prev.dir {
+        apps::remove_unused_dir(state, &failed.dir);
     }
     let msg = format!("{} {to} could not start ({reason}), so {} is back.", prev.manifest.name, prev.version);
     history_push(state, app_id, json!({ "at": now_ms(), "from": to, "to": prev.version, "via": rec["via"], "result": "rolled-back", "added": [], "error": reason }));
@@ -742,17 +747,21 @@ pub fn rollback(state: &HostState, app_id: &str, scope: &Scope, reason: &str) ->
     Ok(prev)
 }
 
-/// `POST /api/v1/apps/{id}/started`: the shell saw the new version start (`ok`) or fail. A failure while it is on probation
-/// restores the old version.
-pub fn report_started(state: &HostState, app_id: &str, scope: Option<&Scope>, ok: bool, error: Option<&str>) -> MiniResult<Value> {
-    let recs: Vec<(String, Value)> = probation_records(state).into_iter().filter(|(_, r)| r["appId"] == json!(app_id) && scope.map(|s| r["scope"] == json!(s)).unwrap_or(true)).collect();
-    let Some((key, rec)) = recs.into_iter().next() else { return Ok(json!({ "probation": false })) };
-    if ok {
-        finalise(state, &key, &rec);
-        return Ok(json!({ "probation": false, "kept": rec["to"] }));
+/// Accept a startup report for the exact installation the shell opened.
+pub fn report_started(state: &HostState, app_id: &str, scope: &Scope, sha256: &str, installed_at: i64, ok: bool, error: Option<&str>) -> MiniResult<Value> {
+    let key = probation_key(app_id, scope);
+    let Some(rec) = state.store.kv_get(PROBATION_NS, &key)? else { return Ok(json!({ "probation": false })) };
+    let Some(failed) = state.store.app_get(app_id, scope)?.filter(|app| app.sha256 == sha256 && app.installed_at == installed_at) else {
+        return Ok(json!({ "probation": false }));
+    };
+    if rec["sha256"].as_str() != Some(sha256) || rec["installedAt"].as_i64() != Some(installed_at) {
+        return Ok(json!({ "probation": false }));
     }
-    let scope: Scope = serde_json::from_value(rec["scope"].clone()).map_err(|e| MiniError::internal(e.to_string()))?;
-    let prev = rollback(state, app_id, &scope, error.unwrap_or("it did not start"))?;
+    if ok {
+        // An iframe handshake does not exercise the app's UI or worker, so keep the rollback window.
+        return Ok(json!({ "probation": true, "kept": rec["to"] }));
+    }
+    let prev = rollback(state, &failed, &key, &rec, error.unwrap_or("it did not start"))?;
     Ok(json!({ "probation": false, "rolledBack": true, "version": prev.version }))
 }
 

@@ -3,11 +3,20 @@
 // (PL-20), schedule / background / restore events reach the pages that show them (PL-19), shortcuts are written the
 // platform's way, and the frame CSS knows about safe areas, fingers and the macOS-only traffic lights.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { h, render } from "preact";
+import { Fragment, h, render } from "preact";
 import { act } from "preact/test-utils";
 import { readFileSync } from "node:fs";
 import { formatShortcut, isApplePlatform } from "@mini/kit";
+import type { Context, ContextsTree, InstalledApp, Layout } from "@mini/types";
 import { api } from "../../api/client";
+import * as client from "../../api/client";
+import * as events from "../../state/events";
+import * as shell from "../../state/store";
+import { mountedFrames, parked, startFrameLifecycle } from "../../state/frames";
+import { toLayout } from "../../state/layout";
+import { openApp } from "../../state/launcher";
+import { AppFrame, frameSrc } from "../../frame/AppFrame";
+import { frameById } from "../../frame/bridge";
 import { activityTick, catalogVersion, handleEvent, mcpTick, modelsTick, motionPref, rulesTick, runningTick, scheduleTick, vaultTick } from "../../state/store";
 import { Appearance } from "../settings/Appearance";
 import { ShortcutsSheet } from "../../frame/Overlays";
@@ -50,13 +59,229 @@ describe("host events the shell used to drop (PL-19)", () => {
     expect([scheduleTick.value - s0, runningTick.value - r0]).toEqual([2, 2]);
   });
   it.each(["data.restored", "events.lagged"])("%s refreshes the window and tells every live page to reload", async (type) => {
-    const spies = [vi.spyOn(api, "apps").mockResolvedValue([]), vi.spyOn(api, "requests").mockResolvedValue([]), vi.spyOn(api, "contexts").mockResolvedValue({ local: [], accounts: [], active: { workspace: "w" } } as never), vi.spyOn(api, "sessions").mockResolvedValue([]), vi.spyOn(api, "coreSettings").mockResolvedValue({})];
+    const fetchApps = stubAppLists(() => []);
+    const spies = [vi.spyOn(api, "requests").mockResolvedValue([]), vi.spyOn(api, "contexts").mockResolvedValue(workspaceTree(personal)), vi.spyOn(api, "sessions").mockResolvedValue([]), vi.spyOn(api, "coreSettings").mockResolvedValue({})];
     const ticks = [modelsTick, rulesTick, mcpTick, vaultTick, activityTick, catalogVersion, scheduleTick, runningTick];
     const before = ticks.map((t) => t.value);
     handleEvent(ev(type));
     await settle(60);
     for (const s of spies) expect(s).toHaveBeenCalled();
+    expect(fetchApps).toHaveBeenCalledExactlyOnceWith(new URLSearchParams({ workspace: personal.workspace }));
     expect(ticks.map((t, i) => t.value - before[i]!)).toEqual(ticks.map(() => 1));
+  });
+});
+
+const personal = { workspace: "local:personal" };
+const project = { workspace: "acct/team", account: "acct", org: "org", project: "p1" };
+const workspaceTree = (active: Context): ContextsTree => ({
+  active,
+  local: [{ id: personal.workspace, name: "Personal" }],
+  accounts: [{ id: "acct", portalUrl: "https://portal.example", user: { id: "user", email: "user@example.com", name: "User" }, orgs: [{
+    id: "org", name: "Org", role: "editor", workspaces: [{
+      id: project.workspace, name: "Team", role: "editor", projects: [{ id: project.project, name: "Project One", role: "editor" }],
+    }],
+  }] }],
+});
+
+function installed(id: string): InstalledApp {
+  return {
+    id, version: "1.0.0", scope: { kind: "user" }, sha256: "a".repeat(64), installedAt: 1,
+    enabled: true, required: false, source: "local", dir: "",
+    manifest: {
+      schema: "mini.app/v1", id, version: "1.0.0", name: id, publisher: { id: "test", name: "Test" },
+      entry: { ui: "ui/index.html" }, actions: [], capabilities: [], views: [{ id: "main", title: id, slots: ["pane"] }],
+    },
+  };
+}
+function stubAppLists(list: (query: URLSearchParams) => InstalledApp[] | Promise<InstalledApp[]>) {
+  const read = vi.fn(list);
+  vi.stubGlobal("fetch", async (input: string) => {
+    const url = new URL(input, "http://localhost");
+    const payload = url.pathname === "/api/v1/apps" ? await read(url.searchParams) : {};
+    return { ok: true, status: 200, statusText: "OK", text: async () => JSON.stringify(payload) };
+  });
+  return read;
+}
+
+describe("workspace identity", () => {
+  const app = installed("dev.test.shared");
+  const home = { id: "home", appId: "core", viewId: "settings", slot: "pane" } as const;
+  const homeLayout: Layout = { mode: "1", panes: [home], dock: null };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.stubGlobal("BroadcastChannel", undefined);
+    vi.spyOn(api, "coreSettings").mockResolvedValue({});
+    vi.spyOn(api, "requests").mockResolvedValue([]);
+    vi.spyOn(api, "sessions").mockResolvedValue([]);
+    vi.spyOn(api, "saveLayout").mockResolvedValue({});
+  });
+  afterEach(() => {
+    act(() => render(null, root));
+    shell.flushSave();
+    shell.contexts.value = null;
+    shell.apps.value = [];
+    shell.layout.value = { mode: 1, items: [] };
+    parked.value = [];
+    vi.useRealTimers();
+  });
+
+  it("parks by canonical context and install generation and keeps every token and collab scope bound", async () => {
+    let current = app;
+    stubAppLists(() => [current]);
+    const contextRead = vi.spyOn(api, "contexts").mockResolvedValue(workspaceTree({ workspace: project.workspace, project: project.project }));
+    vi.spyOn(api, "layout").mockResolvedValue(homeLayout);
+    vi.spyOn(api, "settings").mockResolvedValue({});
+    vi.spyOn(client, "hostUrl").mockReturnValue("http://localhost");
+    vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+    const post = vi.fn();
+    const frameWindows = new WeakMap<HTMLIFrameElement, Window>();
+    vi.spyOn(HTMLIFrameElement.prototype, "contentWindow", "get").mockImplementation(function (this: HTMLIFrameElement) {
+      let win = frameWindows.get(this);
+      if (!win) {
+        const created: Window = Object.create(null, { postMessage: { value: (...args: unknown[]) => post(this.dataset.item, ...args) } });
+        frameWindows.set(this, created);
+        win = created;
+      }
+      return win;
+    });
+    let tokenCount = 0;
+    const mint = vi.spyOn(api, "appToken").mockImplementation(async (_id, view) => {
+      const requestNo = ++tokenCount;
+      return { token: `token-${requestNo}`, context: view?.context, expiresAt: requestNo === 1 ? Date.now() + 3_660_000 : undefined };
+    });
+    const openAs = vi.spyOn(api, "openViewAs").mockResolvedValue(undefined);
+    const Frames = () => h(Fragment, {}, [...mountedFrames.value.values()].map(({ item, kind }) => {
+      const appNow = shell.appById.value.get(item.appId);
+      return appNow && h(AppFrame, { key: item.id, app: appNow, item, layered: true, hidden: kind === "parked" });
+    }));
+    const iframe = (id: string) => root.querySelector(`iframe[data-item="${id}"]`);
+    const focusedFrameId = () => {
+      const id = shell.focusedId.value;
+      if (!id) throw new Error("Expected a focused frame");
+      return id;
+    };
+    const hello = async (id: string, doc: string) => { await act(async () => { await frameById(id)?.handler({ type: "hello", doc }); }); };
+
+    startFrameLifecycle();
+    await shell.refreshContexts();
+    openApp(app);
+    const firstId = focusedFrameId();
+    await act(async () => render(h(Frames, {}), root));
+    const firstFrame = iframe(firstId);
+    await hello(firstId, "original");
+
+    contextRead.mockResolvedValue(workspaceTree(personal));
+    await act(async () => { await shell.refreshContexts(); openApp(app); });
+    const secondId = focusedFrameId();
+    expect(secondId).not.toBe(firstId);
+    expect(iframe(firstId)).toBe(firstFrame);
+    await hello(secondId, "personal");
+    expect(firstFrame?.getAttribute("src")).toContain(`/${app.version}~${app.sha256}/ui/index.html`);
+    expect(mint).toHaveBeenCalledWith(app.id, expect.objectContaining({ instance: firstId, context: project }));
+    expect(post).toHaveBeenCalledWith(firstId, expect.objectContaining({
+      type: "init", token: "token-1", context: project,
+      collab: expect.objectContaining({ kind: "project", projectId: project.project }),
+    }), "*");
+    expect(post).toHaveBeenCalledWith(secondId, expect.objectContaining({
+      type: "init", token: "token-2", context: personal,
+      collab: expect.objectContaining({ kind: "personal", workspaceId: personal.workspace }),
+    }), "*");
+    expect(post).not.toHaveBeenCalledWith(firstId, expect.objectContaining({ type: "context", context: personal }), "*");
+    await frameById(firstId)?.handler({ type: "collab.scope.get", id: "scope" });
+    expect(post).toHaveBeenCalledWith(firstId, expect.objectContaining({
+      type: "collab.scope", re: "scope", scope: expect.objectContaining({ projectId: project.project }),
+    }), "*");
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(mint).toHaveBeenLastCalledWith(app.id, expect.objectContaining({ instance: firstId, context: project }));
+    await hello(firstId, "reload");
+    expect(post).toHaveBeenCalledWith(firstId, expect.objectContaining({ type: "init", token: "token-3", context: project }), "*");
+    await frameById(firstId)?.handler({ type: "openView", app: "dev.test.other", view: "main" });
+    expect(openAs).toHaveBeenCalledWith("token-3", expect.objectContaining({ appId: "dev.test.other" }));
+
+    contextRead.mockResolvedValue(workspaceTree(project));
+    await act(async () => { await shell.refreshContexts(); openApp(app); });
+    expect(shell.focusedId.value).toBe(firstId);
+    expect(iframe(firstId)).toBe(firstFrame);
+    expect(mint).toHaveBeenCalledTimes(3);
+
+    current = { ...app, sha256: "b".repeat(64), installedAt: 2 };
+    await act(async () => {
+      shell.openView({ appId: "core", viewId: "settings" });
+      await shell.refreshApps();
+      openApp(app);
+    });
+    expect(shell.focusedId.value).not.toBe(firstId);
+    expect(iframe(focusedFrameId())?.getAttribute("src")).toContain(`/${current.version}~${current.sha256}/ui/index.html`);
+    for (const legacy of [{ ...app, source: "dev" }, { ...app, sha256: "" }]) {
+      expect(frameSrc(legacy, "main", "instance")).toContain(`/${app.version}/ui/index.html`);
+    }
+
+    const reusedId = focusedFrameId();
+    const priorFrame = iframe(reusedId);
+    vi.mocked(api.layout).mockResolvedValue(toLayout(shell.layout.value));
+    contextRead.mockResolvedValue(workspaceTree(personal));
+    await act(async () => { await shell.refreshContexts(); });
+    expect(shell.focusedId.value).toBe(reusedId);
+    expect(iframe(reusedId)).not.toBe(priorFrame);
+    expect(mint).toHaveBeenLastCalledWith(app.id, expect.objectContaining({ instance: reusedId, context: personal }));
+  });
+
+  it("reconnect reads the host context before apps and discards stale app lists without saving a pruned old layout", async () => {
+    vi.spyOn(client, "bootstrap").mockResolvedValue({ hostUrl: "http://localhost", token: "shell" });
+    vi.spyOn(api, "status").mockResolvedValue({ version: "1", role: "desktop", profile: "default", uptimeMs: 0, portals: [] });
+    const contextRead = vi.spyOn(api, "contexts").mockResolvedValue(workspaceTree(personal));
+    const eventClient = vi.spyOn(events, "createEventClient").mockReturnValue({ close() {} });
+    const nextApp = installed("dev.test.project");
+    const pane = { ...home, id: "previous-pane", appId: app.id, viewId: "main" };
+    const nextPane = { ...pane, id: "next-pane", appId: nextApp.id };
+    vi.spyOn(api, "layout").mockImplementation(async (ws) => ({ ...homeLayout, panes: [ws === personal.workspace ? pane : nextPane] }));
+    let hostActive: Context = personal;
+    const list = stubAppLists((query) => (query.get("workspace") ?? hostActive.workspace) === personal.workspace ? [app] : [nextApp]);
+    await shell.init();
+    const onStatus = eventClient.mock.calls[0]?.[0].onStatus;
+    expect(onStatus).toBeTypeOf("function");
+    expect(shell.layout.value.items).toMatchObject([pane]);
+
+    let finishApps = (_apps: InstalledApp[]) => {};
+    list.mockImplementationOnce(() => new Promise((resolve) => { finishApps = resolve; }));
+    const stale = shell.refreshApps();
+    await vi.advanceTimersByTimeAsync(0);
+    let finishContext = (_tree: ContextsTree) => {};
+    contextRead.mockImplementationOnce(() => new Promise((resolve) => { finishContext = resolve; }));
+    hostActive = project;
+    onStatus?.(true, true);
+    expect(list).toHaveBeenCalledTimes(2);
+    finishApps([]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(shell.layout.value.items).toMatchObject([pane]);
+    finishContext(workspaceTree(project));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(list).toHaveBeenLastCalledWith(new URLSearchParams(project));
+    expect(shell.layout.value.items).toMatchObject([nextPane]);
+    await stale;
+    await vi.advanceTimersByTimeAsync(700);
+    expect(shell.layout.value.items).toMatchObject([nextPane]);
+    expect(shell.apps.value).toEqual([nextApp]);
+    expect(api.saveLayout).not.toHaveBeenCalled();
+
+    // Reading workspace metadata must leave a same-context app refresh eligible to commit.
+    contextRead.mockResolvedValue(workspaceTree(project));
+    list.mockImplementationOnce(() => new Promise((resolve) => { finishApps = resolve; }));
+    const sameContextRefresh = shell.refreshApps();
+    await shell.refreshContexts();
+    const updated = { ...nextApp, installedAt: 2 };
+    finishApps([updated]);
+    await sameContextRefresh;
+    expect(shell.apps.value).toEqual([updated]);
+
+    // A reconnect in the same workspace must still pick up an uninstall and persist the resulting layout.
+    list.mockResolvedValueOnce([]);
+    onStatus?.(true, true);
+    await vi.advanceTimersByTimeAsync(700);
+    expect(shell.layout.value.items).toEqual([]);
+    expect(api.saveLayout).toHaveBeenCalledExactlyOnceWith(project.workspace, expect.objectContaining({ panes: [] }));
   });
 });
 

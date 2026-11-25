@@ -24,6 +24,7 @@ pub struct Caller {
     /// `host.webview` accepts for view-scoped ops (api.rs `webview_caller_view`); request headers and bodies cannot
     /// replace it.
     pub instance: Option<String>,
+    pub(crate) view_authority: Option<crate::caps::ViewAuthority>,
 }
 
 /// A view instance id as tokens carry it and requests name it: 1 to 128 printable characters.
@@ -107,9 +108,46 @@ fn percent_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
+const TOKEN_CACHE_TTL: std::time::Duration = std::time::Duration::from_millis(1500);
+const AGENT_TOUCH_DEBOUNCE: std::time::Duration = std::time::Duration::from_secs(30);
+
+fn maybe_touch_agent(state: &S, agent_id: &str) {
+    let now = std::time::Instant::now();
+    let should = {
+        let mut map = state.caches.agent_touch.lock().unwrap_or_else(|p| p.into_inner());
+        match map.get(agent_id) {
+            Some(last) if now.duration_since(*last) < AGENT_TOUCH_DEBOUNCE => false,
+            _ => {
+                if map.len() > 256 {
+                    map.clear();
+                }
+                map.insert(agent_id.to_string(), now);
+                true
+            }
+        }
+    };
+    if should {
+        let _ = state.store.agent_touch(agent_id);
+    }
+}
+
 pub fn resolve(state: &S, token: &str) -> Result<Caller, ApiError> {
     let hash = hash_token(token);
+    let stamp = (state.store.token_revision(), state.relay.session_epoch());
+    if let Ok(cache) = state.caches.tokens.read() {
+        if cache.0 == stamp.0 && cache.1 == stamp.1 {
+            if let Some((caller, expires_at, cached_at)) = cache.2.get(&hash) {
+                if cached_at.elapsed() < TOKEN_CACHE_TTL && expires_at.is_none_or(|e| mini_contract::now_ms() < e) {
+                    if let Actor::External { agent_id, .. } = &caller.actor {
+                        maybe_touch_agent(state, agent_id);
+                    }
+                    return Ok(caller.clone());
+                }
+            }
+        }
+    }
     let row = live_token(state, &hash)?;
+    let expires_at = row.expires_at;
     let actor = match row.kind {
         TokenKind::Shell | TokenKind::Cli => Actor::User,
         TokenKind::App => Actor::App { app_id: row.app_id.clone().ok_or_else(unauthenticated)? },
@@ -123,7 +161,7 @@ pub fn resolve(state: &S, token: &str) -> Result<Caller, ApiError> {
             if agent.status != "active" {
                 return Err(unauthenticated());
             }
-            let _ = state.store.agent_touch(&agent_id);
+            maybe_touch_agent(state, &agent_id);
             Actor::External { agent_id, name: agent.name }
         }
     };
@@ -135,7 +173,17 @@ pub fn resolve(state: &S, token: &str) -> Result<Caller, ApiError> {
     let instance = (row.kind == TokenKind::App)
         .then(|| row.meta.get("instance").and_then(|v| v.as_str()).filter(|v| valid_instance(v)).map(String::from))
         .flatten();
-    Ok(Caller { actor, kind: row.kind, app_id: row.app_id, token_hash: hash, surface, read_only, relay_session, instance })
+    let view_authority = instance.as_ref().and_then(|_| serde_json::from_value(row.meta["viewAuthority"].clone()).ok());
+    let caller = Caller { actor, kind: row.kind, app_id: row.app_id, token_hash: hash.clone(), surface, read_only, relay_session, instance, view_authority };
+    if let Ok(mut cache) = state.caches.tokens.write() {
+        if cache.0 != stamp.0 || cache.1 != stamp.1 || cache.2.len() > 512 {
+            cache.0 = stamp.0;
+            cache.1 = stamp.1;
+            cache.2.clear();
+        }
+        cache.2.insert(hash, (caller.clone(), expires_at, std::time::Instant::now()));
+    }
+    Ok(caller)
 }
 
 fn restricted(row: &mini_store::TokenRow) -> bool {
@@ -224,20 +272,23 @@ impl<'a> LiveCheck<'a> {
     }
 }
 
-/// Subscribe before checking validity so revocation cannot fall between check and subscription.
-/// The timer re-reads the database, a fallback for credential changes the store's revision cannot see.
+/// Wait until `hash` is revoked or expired. Wakes immediately on token/session/app/agent lifecycle events
+/// via `state.token_changed` (without subscribing to or cloning every event on the global bus), and re-checks
+/// the database periodically as a fallback for external connection deletions the store's revision cannot see.
 pub(crate) async fn wait_until_invalid(state: &S, hash: &str) {
-    let mut events = state.events.subscribe();
-    let mut expiry = tokio::time::interval(std::time::Duration::from_secs(1));
     let mut check = LiveCheck::new(state, hash);
+    let mut tick = tokio::time::interval(std::time::Duration::from_millis(1200));
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    tick.tick().await; // consume immediate first tick
     loop {
+        // Register interest before checking validity so a revocation cannot fall between check and wait.
+        let notified = state.token_changed.notified();
         if !check.is_live() {
             return;
         }
         tokio::select! {
-            // Look in the database whatever the cache says.
-            _ = expiry.tick() => check.live = None,
-            _ = events.recv() => {},
+            _ = notified => {},
+            _ = tick.tick() => { check.live = None; }
         }
     }
 }
@@ -246,8 +297,12 @@ impl FromRequestParts<S> for Caller {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
-        let token = token_from_parts(parts).ok_or_else(unauthenticated)?;
-        let mut caller = resolve(state, &token)?;
+        let mut caller = if let Some(cached) = parts.extensions.get::<Caller>() {
+            cached.clone()
+        } else {
+            let token = token_from_parts(parts).ok_or_else(unauthenticated)?;
+            resolve(state, &token)?
+        };
         if caller.read_only {
             let path = parts.extensions.get::<axum::extract::OriginalUri>().map(|uri| uri.0.path()).unwrap_or(parts.uri.path());
             if !read_only_route_allowed(&parts.method, path) {

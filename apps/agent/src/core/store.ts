@@ -101,6 +101,8 @@ export interface BotClaim {
    * recovers the claim, or a key or retry it left unsettled, can tell which admission it belongs to.
    */
   admission?: BotRunAdmission;
+  /** Initial record for a deterministic firing, staged before its prompt save and cleared before model dispatch. */
+  initialRun?: Run;
   /** Set by its holder after its last write for this bot. `trigger` is kept for claims sealed by an older version. */
   sealed?: { at: number; reason: ClaimSealReason; trigger?: ClaimTriggerAccount };
   /** Follow-up writes this run's holder could not finish (see `ClaimReconcile`). */
@@ -815,6 +817,19 @@ function upsert<T extends { id: string }>(list: T[], item: T, sortKey: (x: T) =>
   return next.slice(0, MAX_INDEX);
 }
 
+type ExecutionOwner = Conversation["executionOwner"];
+
+export function sameExecutionOwner(a: ExecutionOwner, b: ExecutionOwner): boolean {
+  return a?.runId === b?.runId && a?.ownerId === b?.ownerId && a?.generation === b?.generation;
+}
+
+interface ConversationSaveOptions {
+  raw?: boolean;
+  expectedExecution?: ExecutionOwner;
+  /** Check scheduled admission against the exact chat version the initial prompt save will replace. */
+  admit?: (current: Conversation) => Promise<void>;
+}
+
 /**
  * A chat's record was written, but the chat list (its index) could not be updated after it. The chat holds what was
  * saved (`committed`, as `saveConversation` would have returned it), so a caller must treat that save as done, never as
@@ -1089,6 +1104,9 @@ export class AgentStore {
     const mine: BotClaim = { id: `recover_${globalThis.crypto.randomUUID()}`, at: Date.now(), recovering: observed };
     if (!await cas(K.lock(id), observed, mine)) return false;
     try {
+      if (runId && original.initialRun?.id === runId && original.initialRun.conversationId === id) {
+        await this.repairInitialRun(original.initialRun, cas);
+      }
       // Nothing else writes the chat while the recovery holds the claim. An unended run is not counted: how it ended is unknown.
       const run = runId ? await this.getRun(runId) : undefined;
       if (run && TERMINAL.has(run.status) && typeof run.endedAt === "number") {
@@ -1113,6 +1131,29 @@ export class AgentStore {
     }
     if (!await cas(K.lock(id), mine, undefined)) throw new Error("The recovery's claim on this bot changed before release; check the bot.");
     return true;
+  }
+
+  /** Complete storage only. A recovered checkpoint goes through the normal interruption and manual Resume flow. */
+  private async repairInitialRun(initial: Run, cas: NonNullable<KvStore["compareExchange"]>): Promise<void> {
+    const { id: runId, conversationId } = initial;
+    const chat = await this.getConversation(conversationId);
+    if (!chat?.bot || chat.lastRunId !== runId ||
+        !chat.items.some((item) => item.kind === "run" && item.runId === runId && item.at === initial.startedAt)) return;
+
+    let saved = await this.getRun(runId);
+    if (!saved) {
+      const owner = initial.resume && { runId, ownerId: initial.resume.ownerId, generation: initial.resume.generation };
+      if (!sameExecutionOwner(chat.executionOwner, owner)) return;
+      await this.registerRun(conversationId, runId);
+      await this.refuseRunOfDeleted(initial, conversationId);
+      // A delayed initial write and recovery can only fill the same empty slot. An existing record or tombstone wins.
+      saved = await cas(K.run(runId), undefined, initial) ? initial : await this.getRun(runId);
+    }
+    if (saved?.id !== runId || saved.conversationId !== conversationId) {
+      throw new Error("The saved prompt's run record could not be confirmed.");
+    }
+    await this.refreshRunIndex(runId);
+    await this.refuseRunOfDeleted(saved, conversationId);
   }
 
   /** The chat has a tombstone (`deleteConversation`), finished or not. */
@@ -1383,7 +1424,7 @@ export class AgentStore {
    * `ConversationIndexError` when the record holds the save but the list may not, and `ConversationWriteUncertainError`
    * when it is not known whether the record holds it.
    */
-  saveConversation(c: Conversation, o: { raw?: boolean; expectedExecution?: Conversation["executionOwner"] } = {}): Promise<Conversation> {
+  saveConversation(c: Conversation, o: ConversationSaveOptions = {}): Promise<Conversation> {
     return this.serial(K.conv(c.id), () => this.writeConversation(c, o));
   }
 
@@ -1391,7 +1432,7 @@ export class AgentStore {
    * Compare-and-swap like every other chat write (`casConversation`), so a list-field edit (pin, archive, name, project,
    * seen) another view or worker lands between the read and the write is merged on the retry instead of written over.
    */
-  private async writeConversation(c: Conversation, o: { raw?: boolean; expectedExecution?: Conversation["executionOwner"] }): Promise<Conversation> {
+  private async writeConversation(c: Conversation, o: ConversationSaveOptions): Promise<Conversation> {
     const id = c.id;
     // Every save is marked before it commits (`IndexMark`) and stamps its token into the stored chat: if it commits and its
     // index entry then fails, or the process dies between the two, the next list brings it in. A mark that fails saves nothing.
@@ -1501,20 +1542,24 @@ export class AgentStore {
    * write identity (`WRITE_ID`), so a storage call that fails ambiguously is resolved by reading back: this write landed,
    * or the value is fenced against it ever landing (a definitive failure, its error thrown), or it stays uncertain.
    */
-  private async commitRecord(c: Conversation, o: { raw?: boolean; expectedExecution?: Conversation["executionOwner"] }, attempt: string, v: string): Promise<Conversation> {
+  private async commitRecord(c: Conversation, o: ConversationSaveOptions, attempt: string, v: string): Promise<Conversation> {
     const key = K.conv(c.id);
     const cas = this.kv.compareExchange?.bind(this.kv);
+    if (o.admit && !cas) throw atomicUnavailable(key);
     let atomic = !!cas;
     for (let tries = 0; tries < 20; tries++) {
       const observed = await this.rawRecord(c.id);
       if (fencesOf(observed).includes(attempt)) throw new ConversationFencedError(c.id);
       if (await this.isDeleted(c.id)) throw new ConversationDeletedError(c.id);
       const current = bareRecord(observed);
-      // Field by field: the host hands JSON back with its keys sorted, so a whole-object string compare never matches.
+      if (o.admit) {
+        if (!current) throw new ConversationDeletedError(c.id);
+        await o.admit(current);
+      }
       const owner = current?.executionOwner;
-      if (o.expectedExecution && (current?.lastRunId !== o.expectedExecution.runId || owner?.runId !== o.expectedExecution.runId || owner.ownerId !== o.expectedExecution.ownerId || owner.generation !== o.expectedExecution.generation)) throw new ConversationFencedError(c.id);
-      if (!o.expectedExecution && c.executionOwner && current?.executionOwner && (current.lastStatus === "running" || current.lastStatus === "waiting") && current.executionOwner.runId !== c.executionOwner.runId) throw new Error("This chat already has a running task.");
-      const next = o.raw ? c : withStoredListFields(c, bareRecord(observed));
+      if (o.expectedExecution && (current?.lastRunId !== o.expectedExecution.runId || !sameExecutionOwner(owner, o.expectedExecution))) throw new ConversationFencedError(c.id);
+      if (!o.expectedExecution && c.executionOwner && owner && (current.lastStatus === "running" || current.lastStatus === "waiting") && !sameExecutionOwner(owner, c.executionOwner)) throw new Error("This chat already has a running task.");
+      const next = o.raw ? c : withStoredListFields(c, current);
       const writeId = `${attempt}:${tries}`;
       const fences = fencesOf(observed);
       const stored = { ...stamped(next, observed, v), [WRITE_ID]: writeId, ...(fences.length ? { [FENCE]: fences } : {}) };
@@ -1523,7 +1568,12 @@ export class AgentStore {
         if (await cas!(key, observed, stored)) return next;
         continue;
       } catch (e) {
-        if (atomic && unsupportedAtomic(e)) { atomic = false; tries--; continue; }
+        if (atomic && unsupportedAtomic(e)) {
+          if (o.admit) throw atomicUnavailable(key);
+          atomic = false;
+          tries--;
+          continue;
+        }
         const r = await this.settleAmbiguous(key, observed, writeId, atomic).catch(() => "uncertain" as const);
         if (r === "landed") return next;
         // Fenced: it can never land, so it definitively failed (not retried: storage just failed it).

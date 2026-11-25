@@ -104,6 +104,8 @@ pub trait PoolTx {
     fn jobs_for_team(&mut self, team_org_id: &str, pool_id: Option<&str>, limit: i64) -> MiniResult<Vec<JobRow>>;
     /// Every job of a pool in `state`, oldest admission first.
     fn jobs_in_state(&mut self, pool_id: &str, state: &str) -> MiniResult<Vec<JobRow>>;
+    fn queued_count(&mut self, pool_id: &str) -> MiniResult<i64>;
+    fn queued_before(&mut self, pool_id: &str, team_org_id: &str, seq: i64) -> MiniResult<i64>;
     /// Jobs of a team in a pool in `state`: how many.
     fn job_count(&mut self, pool_id: &str, team_org_id: &str, state: &str) -> MiniResult<i64>;
     /// Leased jobs whose lease ran out before `now`, across every pool.

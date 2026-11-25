@@ -12,7 +12,7 @@ use crate::tasks::{self, TaskRow};
 use mini_contract::{new_id, now_ms, MiniError, MiniResult};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -62,7 +62,10 @@ fn milestone_manager_perm(m: &Milestone) -> Perm {
 
 use tasks::clean_due as clean_date;
 
-fn task_last_columns(tx: &mut dyn Tx, rows: &[TaskRow]) -> MiniResult<HashMap<String, String>> {
+fn task_last_columns<'a>(
+    tx: &mut dyn Tx,
+    rows: impl IntoIterator<Item = &'a TaskRow>,
+) -> MiniResult<HashMap<String, String>> {
     let mut last = HashMap::new();
     for task in rows {
         if last.contains_key(&task.board_id) {
@@ -495,7 +498,7 @@ pub fn delete_project_update(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResu
     Ok(json!({"ok": true}))
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 struct RollupData {
     tasks_by_project: HashMap<String, Vec<TaskRow>>,
     done_by_task: HashMap<String, bool>,
@@ -505,68 +508,77 @@ struct RollupData {
     latest_update_by_project: HashMap<String, ProjectUpdate>,
 }
 
-fn rollup_data(tx: &mut dyn Tx, workspace: &Workspace) -> MiniResult<RollupData> {
-    let tasks = tx.tasks_for_org(&workspace.org_id, None)?;
-    let last_column = task_last_columns(tx, &tasks)?;
-    let mut tasks_by_project: HashMap<String, Vec<TaskRow>> = HashMap::new();
-    let mut task_projects = HashMap::new();
-    let mut done_by_task = HashMap::new();
+fn rollup_tasks(
+    tx: &mut dyn Tx,
+    workspace_id: &str,
+    project_id: Option<&str>,
+) -> MiniResult<RollupData> {
+    let tasks = match project_id {
+        Some(id) => tx.tasks_for_project(id)?,
+        None => tx.tasks_for_workspace(workspace_id)?,
+    };
+    let edges = tx.project_summary_dependency_edges(workspace_id, project_id)?;
+    let mut loaded_ids: HashSet<_> = tasks.iter().map(|task| task.id.as_str()).collect();
+    let mut external_blockers = Vec::new();
+    for (_, blocker_id) in &edges {
+        if loaded_ids.insert(blocker_id.as_str()) {
+            external_blockers.extend(tx.task_by_id(blocker_id)?);
+        }
+    }
+
+    let all_tasks = tasks.iter().chain(&external_blockers);
+    let last_column = task_last_columns(tx, all_tasks.clone())?;
+    let mut data = RollupData::default();
+    for task in all_tasks {
+        let done = last_column.get(&task.board_id) == Some(&task.column_id);
+        data.done_by_task.insert(task.id.clone(), done);
+    }
+    let blocked_tasks: HashSet<_> = edges
+        .into_iter()
+        .filter(|(_, blocker_id)| data.done_by_task.get(blocker_id) == Some(&false))
+        .map(|(task_id, _)| task_id)
+        .collect();
     for task in tasks {
-        let done = last_column
-            .get(&task.board_id)
-            .is_some_and(|column| column == &task.column_id);
-        done_by_task.insert(task.id.clone(), done);
         if let Some(project_id) = &task.project_id {
-            task_projects.insert(task.id.clone(), project_id.clone());
-            tasks_by_project
+            if blocked_tasks.contains(&task.id) {
+                *data
+                    .blocked_by_project
+                    .entry(project_id.clone())
+                    .or_default() += 1;
+            }
+            data.tasks_by_project
                 .entry(project_id.clone())
                 .or_default()
                 .push(task);
         }
     }
-    let mut blocked_tasks = std::collections::HashSet::new();
-    for (task_id, blocker_id) in tx.task_dependency_edges(&workspace.org_id)? {
-        if task_projects.contains_key(&task_id) && done_by_task.get(&blocker_id) == Some(&false) {
-            blocked_tasks.insert(task_id);
-        }
-    }
-    let mut blocked_by_project = HashMap::new();
-    for task_id in blocked_tasks {
-        if let Some(project_id) = task_projects.get(&task_id) {
-            *blocked_by_project.entry(project_id.clone()).or_insert(0) += 1;
-        }
-    }
-    let member_counts = tx
+    Ok(data)
+}
+
+fn rollup_data(tx: &mut dyn Tx, workspace: &Workspace) -> MiniResult<RollupData> {
+    let mut data = rollup_tasks(tx, &workspace.id, None)?;
+    data.member_counts = tx
         .project_member_counts_for_workspace(&workspace.id)?
         .into_iter()
         .collect();
-    let mut milestones_by_project: HashMap<String, Vec<Milestone>> = HashMap::new();
     for milestone in tx.milestones_for_workspace(&workspace.id)? {
         if let Some(project_id) = &milestone.project_id {
-            milestones_by_project
+            data.milestones_by_project
                 .entry(project_id.clone())
                 .or_default()
                 .push(milestone);
         }
     }
-    let mut latest_update_by_project = HashMap::new();
     for update in tx.project_updates_for_workspace(&workspace.id)? {
         // A recurring check's digest (Prompt 34) is a report, not a person's check-in: it never sets the health.
         if tx.is_check_digest(&update.id)? {
             continue;
         }
-        latest_update_by_project
+        data.latest_update_by_project
             .entry(update.project_id.clone())
             .or_insert(update);
     }
-    Ok(RollupData {
-        tasks_by_project,
-        done_by_task,
-        blocked_by_project,
-        member_counts,
-        milestones_by_project,
-        latest_update_by_project,
-    })
+    Ok(data)
 }
 
 fn project_summary(
@@ -676,6 +688,24 @@ pub fn workspace_project_summaries(
     Ok(json!({"projects": summaries}))
 }
 
+fn rollup_data_for_project(tx: &mut dyn Tx, project: &Project) -> MiniResult<RollupData> {
+    let mut data = rollup_tasks(tx, &project.workspace_id, Some(&project.id))?;
+    data.member_counts = tx
+        .project_member_counts_for_workspace(&project.workspace_id)?
+        .into_iter()
+        .collect();
+    data.milestones_by_project
+        .insert(project.id.clone(), tx.milestones_for_project(&project.id)?);
+    for update in tx.project_updates(&project.id, 50)? {
+        if tx.is_check_digest(&update.id)? {
+            continue;
+        }
+        data.latest_update_by_project.insert(project.id.clone(), update);
+        break;
+    }
+    Ok(data)
+}
+
 pub fn project_summary_by_id(tx: &mut dyn Tx, user: &User, project_id: &str) -> MiniResult<Value> {
     let project = find_project(tx, project_id)?;
     perm::require(
@@ -684,8 +714,7 @@ pub fn project_summary_by_id(tx: &mut dyn Tx, user: &User, project_id: &str) -> 
         Perm::ViewProject,
         &Target::Project(project.id.clone()),
     )?;
-    let workspace = find_workspace(tx, &project.workspace_id)?;
-    let data = rollup_data(tx, &workspace)?;
+    let data = rollup_data_for_project(tx, &project)?;
     let today = tasks::date_after(now_ms(), 0);
     Ok(json!({"summary": project_summary(tx, user, &project, &data, &today)?}))
 }

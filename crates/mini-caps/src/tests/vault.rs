@@ -95,7 +95,7 @@ fn create_list_secret_reveal_update_delete() {
         "hunter2-ZZ",
         "JBSWY3DP",
         "sk-ant-1234",
-        "4711",
+        "the code is 4711",
         "tok_abc",
         "pw-2",
     ] {

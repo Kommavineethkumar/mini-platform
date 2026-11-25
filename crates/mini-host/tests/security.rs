@@ -567,23 +567,23 @@ async fn callers_cannot_pick_a_context_and_org_rules_follow_the_workspace() {
     let (_, ctx) = t.get("/api/v1/contexts", &t.shell).await;
     let local = ctx["active"]["workspace"].as_str().unwrap().to_string();
 
-    // A made-up context is ignored: the call runs in the active one.
-    let (st, r) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "tools.list.v1", "context": { "workspace": "local:ws_nope" } })).await;
+    // An explicit context must resolve. With no context, the call uses the active one.
+    let (st, r) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "tools.list.v1" })).await;
     assert_eq!(st, 200, "{r}");
     assert_eq!(r["output"]["context"]["workspace"], local);
-    // So is a real local workspace with an org pinned on.
+    let (st, r) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "tools.list.v1", "context": { "workspace": "local:ws_nope" } })).await;
+    assert_eq!((st, r["error"]["code"].as_str()), (403, Some("forbidden")), "{r}");
+    // A local workspace cannot claim an org.
     let (st, r) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "tools.list.v1", "context": { "workspace": local, "org": "org9" } })).await;
-    assert_eq!(st, 200, "{r}");
-    assert!(r["output"]["context"]["org"].is_null(), "{r}");
+    assert_eq!((st, r["error"]["code"].as_str()), (403, Some("forbidden")), "{r}");
 
     // The org's workspace, named without its org: the org rule still applies.
     let (st, r) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "tools.list.v1", "context": { "workspace": "acct1/w1" } })).await;
     assert_eq!(st, 403, "org rules apply in the org's workspaces: {r}");
     assert_eq!(r["error"]["code"], "denied_by_rule");
-    // Claiming another org for that workspace does not escape it either (the context is ignored).
+    // A mismatched org cannot resolve to that workspace.
     let (st, r) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "tools.list.v1", "context": { "workspace": "acct1/w1", "org": "org2", "account": "acct1" } })).await;
-    assert_eq!(st, 200, "{r}");
-    assert_eq!(r["output"]["context"]["workspace"], local, "unknown → active context");
+    assert_eq!((st, r["error"]["code"].as_str()), (403, Some("forbidden")), "{r}");
     // The person's own calls keep what they pass.
     let (st, _) = t.post("/api/v1/actions/invoke", &t.shell, json!({ "action": "tools.list.v1", "context": { "workspace": "acct1/w1" } })).await;
     assert_eq!(st, 200, "user-actor calls are only stopped by user rules");

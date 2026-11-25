@@ -236,45 +236,48 @@ fn tool_error(e: &MiniError) -> Value {
     })
 }
 
-fn core_tools() -> Vec<Value> {
-    let ro = json!({ "readOnlyHint": true, "openWorldHint": false });
-    vec![
-        json!({
-            "name": "mini_list_apps",
-            "title": "List Mini apps",
-            "description": "Lists the apps installed in Mini for the current context, with their actions.",
-            "inputSchema": { "type": "object", "properties": {} },
-            "annotations": ro,
-        }),
-        json!({
-            "name": "mini_list_actions",
-            "title": "List Mini actions",
-            "description": "Lists every action you can call in Mini, with its tool name, app, side effect and whether the person may be asked first. Optionally filter by app id.",
-            "inputSchema": { "type": "object", "properties": { "app": { "type": "string", "description": "App id, e.g. dev.mini.notes" } } },
-            "annotations": ro,
-        }),
-        json!({
-            "name": "mini_recent_activity",
-            "title": "Recent Mini activity",
-            "description": "Shows recent activity in Mini that you are allowed to see (actions, approvals).",
-            "inputSchema": { "type": "object", "properties": { "limit": { "type": "integer", "minimum": 1, "maximum": 200, "default": 20 } } },
-            "annotations": ro,
-        }),
-        json!({
-            "name": "mini_wait_request",
-            "title": "Wait for the person's decision",
-            "description": "When a tool result says the person has not decided yet, call this with the request id to keep waiting. Returns the action's result once they allow it, or an error if they deny it.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "requestId": { "type": "string" },
-                    "timeoutMs": { "type": "integer", "minimum": 0, "maximum": MAX_WAIT_MS, "default": DEFAULT_WAIT_MS }
+fn core_tools() -> &'static [Value] {
+    static CORE: std::sync::OnceLock<Vec<Value>> = std::sync::OnceLock::new();
+    CORE.get_or_init(|| {
+        let ro = json!({ "readOnlyHint": true, "openWorldHint": false });
+        vec![
+            json!({
+                "name": "mini_list_apps",
+                "title": "List Mini apps",
+                "description": "Lists the apps installed in Mini for the current context, with their actions.",
+                "inputSchema": { "type": "object", "properties": {} },
+                "annotations": ro,
+            }),
+            json!({
+                "name": "mini_list_actions",
+                "title": "List Mini actions",
+                "description": "Lists every action you can call in Mini, with its tool name, app, side effect and whether the person may be asked first. Optionally filter by app id.",
+                "inputSchema": { "type": "object", "properties": { "app": { "type": "string", "description": "App id, e.g. dev.mini.notes" } } },
+                "annotations": ro,
+            }),
+            json!({
+                "name": "mini_recent_activity",
+                "title": "Recent Mini activity",
+                "description": "Shows recent activity in Mini that you are allowed to see (actions, approvals).",
+                "inputSchema": { "type": "object", "properties": { "limit": { "type": "integer", "minimum": 1, "maximum": 200, "default": 20 } } },
+                "annotations": ro,
+            }),
+            json!({
+                "name": "mini_wait_request",
+                "title": "Wait for the person's decision",
+                "description": "When a tool result says the person has not decided yet, call this with the request id to keep waiting. Returns the action's result once they allow it, or an error if they deny it.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "requestId": { "type": "string" },
+                        "timeoutMs": { "type": "integer", "minimum": 0, "maximum": MAX_WAIT_MS, "default": DEFAULT_WAIT_MS }
+                    },
+                    "required": ["requestId"]
                 },
-                "required": ["requestId"]
-            },
-            "annotations": { "readOnlyHint": true, "openWorldHint": false },
-        }),
-    ]
+                "annotations": { "readOnlyHint": true, "openWorldHint": false },
+            }),
+        ]
+    })
 }
 
 impl McpServer {
@@ -455,12 +458,21 @@ impl McpServer {
     }
 
     async fn tools_list(&self, actor: &Actor) -> Result<Value, RpcError> {
-        let actions = self.actions(actor).await?;
-        let mut tools = core_tools();
+        let actions = self.gateway.list_actions(actor.clone()).await.map_err(|e| {
+            let mut r = RpcError::new(INTERNAL_ERROR, format!("Could not list Mini actions: {}", e.message));
+            r.data = Some(json!({ "code": e.code }));
+            r
+        })?;
+        let core = core_tools();
+        let mut tools = Vec::with_capacity(core.len() + actions.len());
+        tools.extend_from_slice(core);
+        let mut map = HashMap::with_capacity(actions.len());
         for a in &actions {
-            let (schema, _) = input_schema(&a.def.input);
+            let name = tool_name(&a.def.id);
+            let (schema, wrapped) = input_schema(&a.def.input);
+            map.insert(name.clone(), ToolTarget { action: a.def.id.clone(), wrapped });
             tools.push(json!({
-                "name": tool_name(&a.def.id),
+                "name": name,
                 "title": format!("{}: {}", a.app_name, a.def.title),
                 "description": describe(a),
                 "inputSchema": schema,
@@ -472,6 +484,9 @@ impl McpServer {
                     "openWorldHint": a.def.side_effect == SideEffect::External,
                 },
             }));
+        }
+        if let Ok(mut t) = self.tools.lock() {
+            *t = map;
         }
         Ok(json!({ "tools": tools }))
     }

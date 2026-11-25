@@ -106,7 +106,19 @@ fn init_logging(kind: mini_host::logfile::Kind) {
 }
 
 fn runtime() -> Result<tokio::runtime::Runtime> {
-    Ok(tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build()?)
+    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(4, 8);
+    Ok(tokio::runtime::Builder::new_multi_thread().worker_threads(threads).enable_all().build()?)
+}
+
+fn portal_runtime() -> Result<tokio::runtime::Runtime> {
+    let threads = std::env::var("MINI_PORTAL_WORKER_THREADS")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+        .filter(|&n| n >= 2)
+        .unwrap_or_else(|| {
+            std::thread::available_parallelism().map(|n| n.get()).unwrap_or(8).clamp(4, 64)
+        });
+    Ok(tokio::runtime::Builder::new_multi_thread().worker_threads(threads).enable_all().build()?)
 }
 
 fn run() -> Result<()> {
@@ -364,7 +376,7 @@ fn portal(mut p: lexopt::Parser) -> Result<()> {
     } else {
         Vec::new()
     };
-    runtime()?.block_on(async move {
+    portal_runtime()?.block_on(async move {
         let running = mini_portal::serve(mini_portal::PortalConfig {
             data_dir: data.clone(),
             listen,

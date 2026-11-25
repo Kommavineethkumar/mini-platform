@@ -29,6 +29,25 @@ export interface MiniAppOptions {
   vite?: UserConfig;
   /** No UI: build only the worker and copy the manifest, icon and `static/`. For services, plugins, packs and extensions. */
   headless?: boolean;
+  /** Rewrite @mini/kit woff2 fonts to host-shared `/shared/v1/fonts/*` at build time (default true). */
+  sharedFonts?: boolean;
+}
+
+const SHARED_FONT_RE = /(?:\.\/)?fonts\/(GoogleSans(?:Code)?-Variable-Latin\.woff2)/g;
+
+/** Rewrites kit `@font-face` font URLs to the host's shared `/shared/v1/fonts/*` endpoint so apps do not duplicate 71 KB of woff2 per bundle. */
+function miniSharedFonts(): Plugin {
+  return {
+    name: "mini-shared-fonts",
+    apply: "build",
+    enforce: "pre",
+    transform(code, id) {
+      const cleanId = id.split("?", 1)[0];
+      if (!cleanId.endsWith(".css") || !code.includes("GoogleSans")) return null;
+      const rewritten = code.replace(SHARED_FONT_RE, "/shared/v1/fonts/$1");
+      return rewritten === code ? null : { code: rewritten, map: null };
+    },
+  };
 }
 
 const SEMVER = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
@@ -91,14 +110,16 @@ function rootDir(root: string): string {
   return root.startsWith("file:") ? dirname(fileURLToPath(root)) : resolve(root);
 }
 
-function miniPackage(root: string, workerOpt?: string, headless = false): Plugin {
+function miniPackage(root: string, workerOpt?: string): Plugin {
   let outDir = resolve(root, "dist");
   return {
     name: "mini-app-package",
     apply: "build",
+    buildStart() {
+      rmSync(outDir, { recursive: true, force: true });
+    },
     async closeBundle() {
       const dist = outDir;
-      if (headless) rmSync(dist, { recursive: true, force: true }); // nothing else writes here, so start clean
       mkdirSync(dist, { recursive: true });
       const manifestPath = join(root, "manifest.json");
       if (!existsSync(manifestPath)) throw new Error(`[mini] ${manifestPath} not found`);
@@ -128,7 +149,7 @@ function miniPackage(root: string, workerOpt?: string, headless = false): Plugin
         configFile: false, root, logLevel: "warn", publicDir: false,
         define: { "process.env.NODE_ENV": '"production"' },
         build: {
-          outDir: dist, emptyOutDir: false, copyPublicDir: false, minify: false, target: "es2020", sourcemap: false,
+          outDir: dist, emptyOutDir: false, copyPublicDir: false, minify: "esbuild", target: "es2020", sourcemap: false,
           lib: { entry, formats: ["es"], fileName: () => "worker.js" },
           rollupOptions: { output: { inlineDynamicImports: true } },
         },
@@ -153,7 +174,7 @@ export function defineMiniApp(opts: MiniAppOptions): UserConfig {
     const EMPTY = "\0mini-headless-empty";
     const empty: Plugin = { name: "mini-headless-empty", resolveId: (id) => (id === "mini-headless:empty" ? EMPTY : null), load: (id) => (id === EMPTY ? "export {};" : null) };
     const headless: UserConfig = {
-      root, base: "./", plugins: [empty, miniPackage(root, opts.worker, true)],
+      root, base: "./", plugins: [empty, miniPackage(root, opts.worker)],
       build: { outDir: resolve(root, "dist/.headless"), emptyOutDir: false, write: false, rollupOptions: { input: "mini-headless:empty" } },
     };
     return opts.vite ? mergeConfig(headless, opts.vite) : headless;
@@ -161,7 +182,7 @@ export function defineMiniApp(opts: MiniAppOptions): UserConfig {
   const base: UserConfig = {
     root,
     base: "./",
-    plugins: [preact(), miniPackage(root, opts.worker)],
+    plugins: [...(opts.sharedFonts !== false ? [miniSharedFonts()] : []), preact(), miniPackage(root, opts.worker)],
     resolve: { dedupe: ["preact", "preact/hooks", "@preact/signals"] },
     build: { outDir: resolve(root, "dist/ui"), emptyOutDir: true, target: "es2022", sourcemap: false, chunkSizeWarningLimit: 1600, assetsInlineLimit: 8192 },
     server: { host: "127.0.0.1" },

@@ -47,8 +47,21 @@ let base = "";
 let token = "";
 let relay: RelayRpc | undefined;
 
+const CORE_SETTINGS_TTL_MS = 10_000;
+let coreSettingsGen = 0;
+let coreSettingsCache: { key: string; value: Record<string, unknown>; at: number } | null = null;
+let coreSettingsInFlight: { key: string; gen: number; promise: Promise<Record<string, unknown>> } | null = null;
+
+/** Drop the cached `GET /api/v1/settings` snapshot (called on `settings.changed`, saves, reconnects, and bootstrap). */
+export function invalidateCoreSettingsCache(): void {
+  coreSettingsGen++;
+  coreSettingsCache = null;
+  coreSettingsInFlight = null;
+}
+
 /** Resolve host URL + shell token: desktop injects window.__MINI__; `mini serve --dev` exposes /api/v1/dev/shell-token. */
 export async function bootstrap(): Promise<{ hostUrl: string; token: string }> {
+  invalidateCoreSettingsCache();
   const injected = (window as any).__MINI__ as { token: string; hostUrl: string } | undefined;
   if (injected?.token) {
     base = injected.hostUrl ?? location.origin; token = injected.token;
@@ -424,7 +437,10 @@ export const api = {
   },
   updatePolicy: (id: string) => req<UpdatePolicy>("GET", `/api/v1/apps/${encodeURIComponent(id)}/update-policy`),
   setUpdatePolicy: (id: string, value: UpdatePolicyValue) => req<UpdatePolicy>("PUT", `/api/v1/apps/${encodeURIComponent(id)}/update-policy`, { value }),
-  started: (id: string, ok: boolean, error?: string) => req<{ probation: boolean; rolledBack?: boolean; kept?: string; version?: string }>("POST", `/api/v1/apps/${encodeURIComponent(id)}/started`, { ok, ...(error ? { error } : {}) }),
+  started: (app: Pick<InstalledApp, "id" | "scope" | "sha256" | "installedAt">, ok: boolean, error?: string) =>
+    req<{ probation: boolean; rolledBack?: boolean; kept?: string; version?: string }>("POST", `/api/v1/apps/${encodeURIComponent(app.id)}/started`, {
+      scope: app.scope, sha256: app.sha256, installedAt: app.installedAt, ok, error,
+    }),
   uninstall: (id: string, scope?: string, purge = false) => req("DELETE", `/api/v1/apps/${id}${q({ scope, purge: purge ? 1 : undefined })}`),
   /** End the app's running worker calls, terminals and tokens without turning it off (CR F5). */
   stopApp: (id: string) => req<{ id: string; stopped: { workerCalls: number; terminals: number; uiInvocations: number; tokens: number } }>("POST", `/api/v1/apps/${id}/stop`),
@@ -434,7 +450,10 @@ export const api = {
   settings: (id: string) => req<Record<string, unknown>>("GET", `/api/v1/apps/${id}/settings`),
   saveSettings: (id: string, s: Record<string, unknown>) => req("PUT", `/api/v1/apps/${id}/settings`, s),
   /** Token an app iframe uses to call the host as that app (handed over in the bridge `init` message). */
-  appToken: (id: string, view?: { id: string; instance: string; surface?: string }) => req<{ token: string; expiresAt?: number }>("POST", `/api/v1/apps/${id}/token`, view ? { view: view.id, instance: view.instance, ...(view.surface ? { surface: view.surface } : {}) } : {}),
+  appToken: (id: string, view?: { id: string; instance: string; surface?: string; context?: Context; install?: Pick<InstalledApp, "scope" | "sha256" | "installedAt"> }) =>
+    req<{ token: string; expiresAt?: number; context?: Context }>("POST", `/api/v1/apps/${id}/token`, view ? {
+      view: view.id, instance: view.instance, surface: view.surface, context: view.context, install: view.install,
+    } : {}),
   /** Surfaces (CONTRACT § 3.14): every enabled app's surfaces with the person's choice applied. */
   surfaces: () => req<AppSurfaces[]>("GET", "/api/v1/surfaces"),
   /** The person's switch and placement for one surface of one app. */
@@ -482,8 +501,31 @@ export const api = {
   // settings, models, vault, agents
   /** An app's organisation settings for the active context (cached by the host for offline use): `{values, sources, level, stale}`. */
   orgConfig: (appId: string) => req<{ values?: Record<string, unknown>; sources?: Record<string, string>; level?: string | null; stale?: boolean }>("GET", `/api/v1/apps/${encodeURIComponent(appId)}/org-config?context=current`),
-  coreSettings: () => req<Record<string, unknown>>("GET", "/api/v1/settings"),
-  saveCoreSettings: (s: Record<string, unknown>) => req("PUT", "/api/v1/settings", s),
+  coreSettings: (): Promise<Record<string, unknown>> => {
+    const key = `${base}\0${token}`;
+    // Only retain a post-settlement TTL cache once bootstrapped with a real token (keeps isolated unit tests stateless).
+    if (token && coreSettingsCache && coreSettingsCache.key === key && Date.now() - coreSettingsCache.at < CORE_SETTINGS_TTL_MS) {
+      return Promise.resolve(coreSettingsCache.value);
+    }
+    if (coreSettingsInFlight && coreSettingsInFlight.key === key) {
+      return coreSettingsInFlight.promise;
+    }
+    const gen = coreSettingsGen;
+    const promise = req<Record<string, unknown>>("GET", "/api/v1/settings").then((value) => {
+      if (token && coreSettingsGen === gen) {
+        coreSettingsCache = { key, value, at: Date.now() };
+      }
+      return value;
+    }).finally(() => {
+      if (coreSettingsInFlight?.promise === promise) coreSettingsInFlight = null;
+    });
+    coreSettingsInFlight = { key, gen, promise };
+    return promise;
+  },
+  saveCoreSettings: (s: Record<string, unknown>) => {
+    invalidateCoreSettingsCache();
+    return req("PUT", "/api/v1/settings", s).finally(() => invalidateCoreSettingsCache());
+  },
   background: () => req<unknown>("GET", "/api/v1/background"),
   backgroundResume: () => req("POST", "/api/v1/background/resume"),
   notifications: () => req<unknown>("GET", "/api/v1/notifications"),

@@ -195,7 +195,7 @@ export function TopBand() {
     visibility();
     return () => document.removeEventListener("visibilitychange", visibility);
   }, []);
-  const relay = useRelayStatus(lockedNow.value || !windowVisible || covered || voiceUp);
+  const relay = useRelayStatus(lockedNow.value || !windowVisible || covered || voiceUp, { idlePollMs: 30_000 });
   // Idle Relay moves into Controls; the chip and menu share the band's single status request.
   const relayIdle = !lockedNow.value && !relay.unavailable && !relay.error
     && relay.data?.status.state === "running" && !(relay.data.status.sessions && relay.data.status.sessions > 0);

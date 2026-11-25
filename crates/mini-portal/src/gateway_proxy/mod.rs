@@ -18,16 +18,81 @@ use axum::http::{header, HeaderMap, HeaderName, HeaderValue, StatusCode};
 use axum::response::Response;
 use mini_contract::{ErrorCode, MiniError, MiniResult};
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::io::Read;
-use std::sync::OnceLock;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, OwnedSemaphorePermit, Semaphore};
 use usage::{StreamScanner, Usage};
 
 const ANTHROPIC_VERSION: &str = "2023-06-01";
 /// Upper bound for one non-streaming reply held in memory.
 const MAX_REPLY: u64 = 64 * 1024 * 1024;
 const MAX_ERROR_BODY: u64 = 64 * 1024;
+const MAX_PREFLIGHT: usize = 4;
+const MAX_ACTIVE: usize = 32;
+const MAX_ACTIVE_PER_ORG: usize = 8;
+const DELIVERY_TIMEOUT: Duration = Duration::from_secs(15);
+
+#[derive(Default)]
+struct Active {
+    total: usize,
+    by_org: HashMap<String, usize>,
+}
+
+/// Shared by both proxy routes on one Portal.
+#[derive(Clone)]
+pub(crate) struct Admission {
+    preflight: Arc<Semaphore>,
+    active: Arc<Mutex<Active>>,
+}
+
+impl Default for Admission {
+    fn default() -> Self {
+        Self { preflight: Arc::new(Semaphore::new(MAX_PREFLIGHT)), active: Default::default() }
+    }
+}
+
+fn busy() -> MiniError {
+    MiniError::rate_limited("The model gateway is busy. Try again shortly.", 1_000)
+}
+
+impl Admission {
+    pub(crate) fn acquire_preflight(&self) -> MiniResult<OwnedSemaphorePermit> {
+        self.preflight.clone().try_acquire_owned().map_err(|_| busy())
+    }
+
+    fn acquire(&self, org: &str) -> MiniResult<Permit> {
+        let mut active = self.active.lock().unwrap_or_else(|e| e.into_inner());
+        if active.total >= MAX_ACTIVE || active.by_org.get(org).copied().unwrap_or(0) >= MAX_ACTIVE_PER_ORG {
+            return Err(busy());
+        }
+        active.total += 1;
+        *active.by_org.entry(org.into()).or_default() += 1;
+        Ok(Permit { active: self.active.clone(), org: org.into() })
+    }
+}
+
+pub(crate) struct GatewayJson(pub Value, pub OwnedSemaphorePermit);
+
+/// An admitted call holds its upstream slot through response accounting.
+struct Permit {
+    active: Arc<Mutex<Active>>,
+    org: String,
+}
+
+impl Drop for Permit {
+    fn drop(&mut self) {
+        let mut active = self.active.lock().unwrap_or_else(|e| e.into_inner());
+        active.total -= 1;
+        if let std::collections::hash_map::Entry::Occupied(mut org) = active.by_org.entry(self.org.clone()) {
+            *org.get_mut() -= 1;
+            if *org.get() == 0 {
+                org.remove();
+            }
+        }
+    }
+}
 
 /// Where and how a request is sent upstream. Holds the provider key; deliberately not `Debug`.
 struct Upstream {
@@ -156,8 +221,12 @@ fn refused_key_error() -> MiniError {
     MiniError::new(ErrorCode::UpstreamError, "The organization's model provider rejected its key. Ask an organization admin to update it in Portal > Models.")
 }
 
-/// An upstream error reply, passed through so clients keep the provider's own error shape (and retry on 429 / 5xx).
-fn error_response(status: u16, content_type: Option<String>, retry_after: Option<String>, body: Vec<u8>, request_id: &str, secret: &str) -> Response {
+/// Records a failed provider call and preserves its error shape where safe.
+fn failed_reply(store: &Store, status: u16, content_type: Option<String>, retry_after: Option<String>, body: Vec<u8>, request_id: &str, secret: &str) -> MiniResult<Response> {
+    if let Some(e) = refused(status, &body) {
+        return Err(record_provider_error(store, request_id, e));
+    }
+    mark_failed(store, request_id, &format!("provider_status_{status}"));
     let body = scrub_secret(body, secret);
     let mut r = Response::new(Body::from(body));
     *r.status_mut() = StatusCode::from_u16(status).unwrap_or(StatusCode::BAD_GATEWAY);
@@ -167,7 +236,7 @@ fn error_response(status: u16, content_type: Option<String>, retry_after: Option
         h.insert(header::RETRY_AFTER, v);
     }
     set_id(h, request_id);
-    r
+    Ok(r)
 }
 
 /// Third-party proxies sometimes echo the request's key in an error body; the caller may be a plain member, so blank it out.
@@ -228,30 +297,35 @@ fn priced(model: &str, mut u: Usage, sent: usize, received: usize) -> (Usage, i6
     (u, pricing::cost_micros(model, &u), estimated)
 }
 
-/// Books a reply in the ledger and settles its decision-log row, in one transaction.
-fn book(tx: &mut dyn crate::store::Tx, route: &ProxyRoute, request_id: &str, u: Usage, cost: i64, estimated: bool) -> MiniResult<()> {
-    let (input, output) = (u.input as i64, u.output as i64);
-    proxy_settle(tx, route, input, output, cost)?;
-    gateway_log::settled(tx, request_id, input, output, cost, estimated)
-}
-
 /// Ends a request's decision-log row as failed (a no-op once it was settled).
-async fn mark_failed(store: &Store, request_id: &str, reason: String) {
-    let id = request_id.to_string();
-    if let Err(e) = store.write(move |tx| gateway_log::failed(tx, &id, &reason)).await {
+fn mark_failed(store: &Store, request_id: &str, reason: &str) {
+    if let Err(e) = store.write_blocking(|tx| gateway_log::failed(tx, request_id, reason)) {
         tracing::error!(error = %e.message, "gateway decision could not be recorded");
     }
 }
 
-async fn settle(store: &Store, route: &ProxyRoute, request_id: &str, u: Usage, cost: i64, estimated: bool) {
-    let (r, id) = (route.clone(), request_id.to_string());
-    if let Err(e) = store.write(move |tx| book(tx, &r, &id, u, cost, estimated)).await {
-        tracing::error!(error = %e.message, org = %route.org_id, "gateway usage could not be booked");
-    }
+fn record_provider_error(store: &Store, request_id: &str, error: MiniError) -> MiniError {
+    let code = json!(error.code);
+    mark_failed(store, request_id, &format!("provider_{}", code.as_str().unwrap_or("error")));
+    error
+}
+
+/// Books usage and settles the decision log in one transaction.
+fn settle(store: &Store, route: &ProxyRoute, request_id: &str, u: Usage, cost: i64, estimated: bool) -> MiniResult<()> {
+    // The upstream permit bounds these writes even when the ordinary write queue is full.
+    let (input, output) = (u.input as i64, u.output as i64);
+    store
+        .write_blocking(|tx| {
+            proxy_settle(tx, route, input, output, cost)?;
+            gateway_log::settled(tx, request_id, input, output, cost, estimated)
+        })
+        .inspect_err(|e| {
+            tracing::error!(error = %e.message, org = %route.org_id, request_id, "gateway usage could not be booked");
+        })
 }
 
 /// Serves one proxied request.
-pub async fn handle(store: Store, user: User, org: String, wire: Wire, headers: HeaderMap, body: Value) -> MiniResult<Response> {
+pub(crate) async fn handle(store: Store, admission: Admission, user: User, org: String, wire: Wire, headers: HeaderMap, GatewayJson(body, preflight): GatewayJson) -> MiniResult<Response> {
     let workspace = headers.get("x-mini-workspace").and_then(|v| v.to_str().ok()).map(String::from);
     if !body.is_object() {
         return Err(MiniError::invalid("Send a JSON object."));
@@ -275,13 +349,14 @@ pub async fn handle(store: Store, user: User, org: String, wire: Wire, headers: 
             .write(move |tx| {
                 let route = proxy_preflight(tx, &user, &ask.org_key, ask.workspace.as_deref(), wire, ask.model.as_deref(), kind_hint.as_deref())?;
                 gateway_log::check_duplicate(tx, &route, ask.client_request_id.as_deref())?;
+                let permit = admission.acquire(&route.org_id)?;
                 let held = admission_estimate(&route.model, sent_bytes, max_output);
                 gateway_log::admitted(tx, &id, &route, &ask, held)?;
-                Ok(route)
+                Ok((route, permit))
             })
             .await
     };
-    let route = match admitted {
+    let (route, permit) = match admitted {
         Ok(r) => r,
         Err(e) => {
             let (id, e2) = (request_id.clone(), e.clone());
@@ -291,58 +366,57 @@ pub async fn handle(store: Store, user: User, org: String, wire: Wire, headers: 
             return Err(gateway_log::explain(e, &request_id));
         }
     };
+    // The canonical upstream permit now covers the parsed body and its forwarding work.
+    drop(preflight);
     // Once admitted, the call runs to its end in its own task: if the client hangs up (an Agent cancelled mid-call), the
     // provider may still answer and charge for it, so the reply is still read, booked and the log row settled. Only the
     // handler's wait for the result is dropped, never the upstream call.
-    tokio::spawn(forward(store, route, wire, headers, body, request_id))
+    tokio::spawn(forward(store, route, wire, headers, body, request_id, permit))
         .await
         .unwrap_or_else(|e| Err(MiniError::internal(format!("the gateway call stopped: {e}"))))
 }
 
 /// Sends an admitted call upstream and settles its decision-log row (booked, or failed with the reason).
-async fn forward(store: Store, route: ProxyRoute, wire: Wire, headers: HeaderMap, body: Value, request_id: String) -> MiniResult<Response> {
+async fn forward(store: Store, route: ProxyRoute, wire: Wire, headers: HeaderMap, body: Value, request_id: String, permit: Permit) -> MiniResult<Response> {
     let streaming = body.get("stream").and_then(Value::as_bool).unwrap_or(false);
     let up = match upstream_for(&route, wire, &headers, body, streaming) {
         Ok(u) => u,
         Err(e) => {
-            mark_failed(&store, &request_id, "request_invalid".into()).await;
+            let _ = tokio::task::spawn_blocking(move || {
+                let _permit = permit;
+                mark_failed(&store, &request_id, "request_invalid");
+            })
+            .await;
             return Err(e);
         }
     };
-    let result = if streaming { stream(store.clone(), route, wire, up, request_id.clone()).await } else { once(store.clone(), route, wire, up, request_id.clone()).await };
-    // Read the outcome before awaiting: a `Response` is not `Sync`, so no borrow of it may live across an `.await`.
-    let failure = match &result {
-        Err(e) => Some(format!("provider_{}", json!(e.code).as_str().unwrap_or("error"))),
-        Ok(r) if r.status().as_u16() >= 400 => Some(format!("provider_status_{}", r.status().as_u16())),
-        Ok(_) => None,
-    };
-    if let Some(reason) = failure {
-        mark_failed(&store, &request_id, reason).await;
+    if streaming {
+        stream(store, route, wire, up, request_id, permit).await
+    } else {
+        tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            once(store, route, wire, up, request_id)
+        })
+        .await
+        .map_err(|e| MiniError::internal(format!("worker failed: {e}")))?
     }
-    result
 }
 
-async fn once(store: Store, route: ProxyRoute, wire: Wire, up: Upstream, request_id: String) -> MiniResult<Response> {
+fn once(store: Store, route: ProxyRoute, wire: Wire, up: Upstream, request_id: String) -> MiniResult<Response> {
     let sent = up.payload.len();
-    let joined = tokio::task::spawn_blocking(move || -> MiniResult<_> {
-        let mut resp = send(&up)?;
+    let reply = send(&up).and_then(|mut resp| {
         let status = resp.status().as_u16();
         let limit = if status >= 400 { MAX_ERROR_BODY } else { MAX_REPLY };
         let bytes = resp.body_mut().with_config().limit(limit).read_to_vec().map_err(|_| MiniError::new(ErrorCode::UpstreamError, "The model provider's reply could not be read."))?;
         Ok((status, header_of(&resp, "content-type"), header_of(&resp, "retry-after"), bytes))
-    })
-    .await
-    .map_err(|e| MiniError::internal(format!("worker failed: {e}")))?;
-    observe(&store, joined.as_ref().ok().map(|r| (r.0, r.3.as_slice())));
-    let (status, ctype, retry_after, bytes) = joined?;
-    if let Some(e) = refused(status, &bytes) {
-        return Err(e);
-    }
+    });
+    observe(&store, reply.as_ref().ok().map(|r| (r.0, r.3.as_slice())));
+    let (status, ctype, retry_after, bytes) = reply.map_err(|e| record_provider_error(&store, &request_id, e))?;
     if status >= 400 {
-        return Ok(error_response(status, ctype, retry_after, bytes, &request_id, &route.secret));
+        return failed_reply(&store, status, ctype, retry_after, bytes, &request_id, &route.secret);
     }
     let (u, cost, estimated) = priced(&route.model, usage::from_body(wire, &bytes), sent, bytes.len());
-    settle(&store, &route, &request_id, u, cost, estimated).await;
+    settle(&store, &route, &request_id, u, cost, estimated)?;
     let mut r = Response::new(Body::from(bytes));
     let h = r.headers_mut();
     h.insert(header::CONTENT_TYPE, ctype.and_then(|c| HeaderValue::from_str(&c).ok()).unwrap_or(HeaderValue::from_static("application/json")));
@@ -354,20 +428,26 @@ async fn once(store: Store, route: ProxyRoute, wire: Wire, up: Upstream, request
 /// The first thing a streaming worker learns: the reply's status line, or why there is none.
 enum Head {
     Stream { content_type: Option<String> },
-    Error { status: u16, content_type: Option<String>, retry_after: Option<String>, body: Vec<u8> },
+    Error(Response),
 }
 
-async fn stream(store: Store, route: ProxyRoute, wire: Wire, up: Upstream, request_id: String) -> MiniResult<Response> {
+async fn deliver_chunk(tx: &mpsc::Sender<Bytes>, chunk: Bytes, timeout: Duration) -> bool {
+    matches!(tokio::time::timeout(timeout, tx.send(chunk)).await, Ok(Ok(())))
+}
+
+async fn stream(store: Store, route: ProxyRoute, wire: Wire, up: Upstream, request_id: String, permit: Permit) -> MiniResult<Response> {
     let (head_tx, head_rx) = oneshot::channel::<MiniResult<Head>>();
     let (tx, rx) = mpsc::channel::<Bytes>(32);
     let (w_store, w_route, w_id) = (store, route.clone(), request_id.clone());
+    let runtime = tokio::runtime::Handle::current();
     tokio::task::spawn_blocking(move || {
+        let _permit = permit;
         let sent = up.payload.len();
         let mut resp = match send(&up) {
             Ok(r) => r,
             Err(e) => {
                 observe(&w_store, None);
-                let _ = head_tx.send(Err(e));
+                let _ = head_tx.send(Err(record_provider_error(&w_store, &w_id, e)));
                 return;
             }
         };
@@ -375,8 +455,8 @@ async fn stream(store: Store, route: ProxyRoute, wire: Wire, up: Upstream, reque
         if status >= 400 {
             let body = resp.body_mut().with_config().limit(MAX_ERROR_BODY).read_to_vec().unwrap_or_default();
             observe(&w_store, Some((status, &body)));
-            let head = Head::Error { status, content_type: header_of(&resp, "content-type"), retry_after: header_of(&resp, "retry-after"), body };
-            let _ = head_tx.send(Ok(head));
+            let reply = failed_reply(&w_store, status, header_of(&resp, "content-type"), header_of(&resp, "retry-after"), body, &w_id, &w_route.secret);
+            let _ = head_tx.send(reply.map(Head::Error));
             return;
         }
         observe(&w_store, Some((status, &[])));
@@ -391,29 +471,22 @@ async fn stream(store: Store, route: ProxyRoute, wire: Wire, up: Upstream, reque
             };
             received += n;
             scanner.push(&buf[..n]);
-            // The caller left: stop reading so the upstream connection closes, and book what was delivered.
-            if tx.blocking_send(Bytes::copy_from_slice(&buf[..n])).is_err() {
+            // Release the worker when a disconnected or stalled client stops consuming the bounded channel.
+            if !runtime.block_on(deliver_chunk(&tx, Bytes::copy_from_slice(&buf[..n]), DELIVERY_TIMEOUT)) {
                 break;
             }
         }
         drop(tx);
         if received == 0 {
-            if let Err(e) = w_store.write_blocking(|tx| gateway_log::failed(tx, &w_id, "provider_sent_nothing")) {
-                tracing::error!(error = %e.message, "gateway decision could not be recorded");
-            }
+            mark_failed(&w_store, &w_id, "provider_sent_nothing");
             return;
         }
         let (u, cost, estimated) = priced(&w_route.model, scanner.finish(), sent, received);
-        if let Err(e) = w_store.write_blocking(|tx| book(tx, &w_route, &w_id, u, cost, estimated)) {
-            tracing::error!(error = %e.message, org = %w_route.org_id, "gateway usage could not be booked");
-        }
+        let _ = settle(&w_store, &w_route, &w_id, u, cost, estimated);
     });
     let head = head_rx.await.map_err(|_| MiniError::internal("the gateway worker stopped"))??;
     match head {
-        Head::Error { status, content_type, retry_after, body } => match refused(status, &body) {
-            Some(e) => Err(e),
-            None => Ok(error_response(status, content_type, retry_after, body, &request_id, &route.secret)),
-        },
+        Head::Error(reply) => Ok(reply),
         Head::Stream { content_type } => {
             let chunks = futures_util::stream::unfold(rx, |mut rx| async move { rx.recv().await.map(|b| (Ok::<_, std::io::Error>(b), rx)) });
             let mut r = Response::new(Body::from_stream(chunks));
@@ -430,6 +503,32 @@ async fn stream(store: Store, route: ProxyRoute, wire: Wire, up: Upstream, reque
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn admission_caps_each_organization_and_the_portal() {
+        let admission = Admission::default();
+        let mut active = Vec::new();
+        for i in 0..MAX_ACTIVE {
+            active.push(admission.acquire(&format!("org-{}", i / MAX_ACTIVE_PER_ORG)).unwrap());
+            if i + 1 == MAX_ACTIVE_PER_ORG {
+                assert!(matches!(admission.acquire("org-0"), Err(e) if e.code == ErrorCode::RateLimited));
+            }
+        }
+        assert!(matches!(admission.acquire("another-org"), Err(e) if e.code == ErrorCode::RateLimited));
+        drop(active.pop());
+        assert!(admission.acquire("another-org").is_ok());
+        drop(active);
+        assert!(admission.active.lock().unwrap().by_org.is_empty());
+    }
+
+    #[tokio::test]
+    async fn full_client_channel_stops_delivery_at_the_deadline() {
+        let (tx, mut rx) = mpsc::channel(1);
+        tx.send(Bytes::from_static(b"first")).await.unwrap();
+        assert!(!deliver_chunk(&tx, Bytes::from_static(b"second"), Duration::from_millis(5)).await);
+        assert_eq!(rx.recv().await.unwrap(), "first");
+        assert!(rx.try_recv().is_err());
+    }
 
     #[test]
     fn chat_urls_follow_the_base() {

@@ -134,9 +134,10 @@
       if (input === undefined) return "";
       let bytes;
       if (input instanceof ArrayBuffer) bytes = new Uint8Array(input);
+      else if (input instanceof Uint8Array) bytes = input;
       else if (ArrayBuffer.isView(input)) bytes = new Uint8Array(input.buffer, input.byteOffset, input.byteLength);
       else throw new TypeError("decode needs an ArrayBuffer or a typed array");
-      return bridge.utf8(Array.from(bytes));
+      return bridge.utf8(bytes);
     }
   }
   g.TextEncoder = TextEncoder;

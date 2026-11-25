@@ -16,6 +16,7 @@
 use super::policy::Peer;
 use crate::model::{Address, ConversationKind, Host};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 
 pub const VERSION: u32 = 1;
 
@@ -118,6 +119,39 @@ pub struct Delivery {
     pub to: Vec<Address>,
     pub conversation: ConversationRef,
     pub message: WireMessage,
+}
+
+/// A successful inbox response accounts for each recipient with an acceptance or a refusal.
+#[derive(Debug, Serialize, Deserialize)]
+pub(super) struct Receipt {
+    pub(super) accepted: Vec<Address>,
+    pub(super) refused: Vec<RefusedTo>,
+}
+
+/// A recipient the delivery could not reach, and why (`code` as in an API error's `detail.code`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RefusedTo {
+    pub to: Address,
+    pub code: String,
+    pub message: String,
+}
+
+impl Receipt {
+    /// Validate the wire shape and match outcomes to the intended recipients.
+    pub(super) fn refusals_for(raw: serde_json::Value, to: &[Address]) -> Option<Vec<RefusedTo>> {
+        if !raw.is_object() || !raw.get("refused")?.as_array()?.iter().all(serde_json::Value::is_object) {
+            return None;
+        }
+        let Self { accepted, mut refused } = serde_json::from_value(raw).ok()?;
+        let intended: BTreeSet<_> = to.iter().collect();
+        let mut remaining = intended.clone();
+        refused.retain(|r| intended.contains(&r.to));
+        let mut reported = accepted.iter().filter(|a| intended.contains(*a)).chain(refused.iter().map(|r| &r.to));
+        if reported.any(|a| !remaining.remove(a)) || !remaining.is_empty() || refused.iter().any(|r| r.code.trim().is_empty()) {
+            return None;
+        }
+        Some(refused)
+    }
 }
 
 /// `a` as another portal must see it: with `me` when it is on this portal.

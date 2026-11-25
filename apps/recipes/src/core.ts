@@ -749,16 +749,24 @@ export function prevRun(f: ScheduleForm, tz: number, at: number): number | undef
 
 /**
  * What to register with the host for a form. The host only knows a fixed UTC offset, so for a schedule with a real
- * `timeZone` the next firing is worked out here and given to the host as a one-off date (`m h d mo *`) at the zone's
- * offset on that day; the worker registers the next one after each firing. Everything else is the plain form.
+ * `timeZone` several future occurrences are worked out here. Older hosts use the first occurrence's cron on registration.
+ * The recurring cron lets a downgraded host continue from the saved entry at that fixed offset.
  */
 export function hostSchedule(f: ScheduleForm, tzOffsetMinutes: number, from: number): { args: Record<string, unknown>; tzOffsetMinutes: number; zoned: boolean } {
-  if (zonedKind(f) && !validateSchedule(f)) {
-    const t = nextRuns(f, tzOffsetMinutes, from, 1)[0];
+  if (zonedKind(f) && f.at && !validateSchedule(f)) {
+    const calendarSlots = nextRuns(f, tzOffsetMinutes, from, 16);
+    const t = calendarSlots[0];
     if (t !== undefined) {
       const off = zoneOffsetAt(effectiveZone(f)!, t);
       const p = localParts(t, off);
-      return { args: { cron: `${p.min} ${p.h} ${p.d} ${p.m} *` }, tzOffsetMinutes: off, zoned: true };
+      const [hour, minute] = f.at.split(":").map(Number);
+      const days = scheduleDays(f).filter(Number.isInteger);
+      const calendarFallbackCron = `${minute} ${hour} * * ${days.join(",") || "*"}`;
+      return {
+        args: { cron: `${p.min} ${p.h} ${p.d} ${p.m} *`, calendarSlots, calendarFallbackCron },
+        tzOffsetMinutes: off,
+        zoned: true,
+      };
     }
   }
   return { args: scheduleArgs(f), tzOffsetMinutes, zoned: false };
@@ -944,7 +952,7 @@ export type RecipesActions = {
   "recipes.delete.v1": { input: { id: string }; output: { deleted: boolean; reset?: boolean } };
   "recipes.run.v1": { input: RunInput; output: RunOutput };
   "recipes.trigger.event.v1": { input: { event: string; payload?: Record<string, unknown>; conversationId?: string }; output: { records: RunRecord[] } };
-  "recipes.routine.fire.v1": { input: { routineId: string; manual?: boolean; deferred?: boolean; scheduledFor?: number }; output: RunRecord };
+  "recipes.routine.fire.v1": { input: { routineId: string; manual?: boolean; deferred?: boolean; scheduledFor?: number; calendarRefresh?: boolean }; output: RunRecord };
   "recipes.routines.list.v1": { input: Record<string, never>; output: { routines: (Routine & { history: RunRecord[] })[] } };
   "recipes.routine.list.v1": { input: Record<string, never>; output: { routines: (Routine & { history: RunRecord[] })[] } };
   "recipes.routine.create.v1": { input: RoutineCreateInput; output: { routine: Routine; schedule?: unknown; timeZone: { offsetMinutes: number; source: TzSource; zone?: string }; note?: string } };

@@ -5,23 +5,41 @@
 use super::*;
 
 impl Store {
-    /// Put a kv value back with its original time. A row that exists and is at least as new is kept. Returns
-    /// whether the row was written. Plain (unsealed) namespaces are not part of a backup and are refused.
-    pub fn kv_import(&self, namespace: &str, key: &str, value: &Value, updated_at: i64) -> MiniResult<bool> {
-        if !protect::kv_sealed(namespace) {
-            return Ok(false);
-        }
-        let stored = self.kv_seal(namespace, key, &to_json(value)?)?;
-        let n = self
-            .conn()
-            .execute(
+    /// Import local identities and their KV in one transaction. Destination workspace metadata and newer KV win.
+    /// Returns the number of workspaces and KV rows written, in that order.
+    pub fn workspace_data_import<'a>(
+        &self,
+        workspaces: impl IntoIterator<Item = LocalWorkspace>,
+        kv: impl IntoIterator<Item = (&'a str, &'a str, &'a Value, i64)>,
+    ) -> MiniResult<(usize, usize)> {
+        let mut conn = self.conn();
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(db_err)?;
+        let mut workspace_count = 0;
+        let mut kv_count = 0;
+        {
+            let mut insert_workspace = tx.prepare_cached(
+                "INSERT INTO local_workspaces (id, name, folder, created_at) VALUES (?1, ?2, NULL, ?3)
+                 ON CONFLICT(id) DO NOTHING",
+            ).map_err(db_err)?;
+            for workspace in workspaces {
+                workspace_count += insert_workspace.execute(params![workspace.id, workspace.name, workspace.created_at]).map_err(db_err)?;
+            }
+
+            let mut upsert_kv = tx.prepare_cached(
                 "INSERT INTO kv (namespace, key, value, updated_at) VALUES (?1, ?2, ?3, ?4)
                  ON CONFLICT(namespace, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
                  WHERE excluded.updated_at > kv.updated_at",
-                params![namespace, key, stored, updated_at],
-            )
-            .map_err(db_err)?;
-        Ok(n > 0)
+            ).map_err(db_err)?;
+            for (namespace, key, value, updated_at) in kv {
+                if !protect::kv_sealed(namespace) {
+                    continue;
+                }
+                let stored = self.kv_seal(namespace, key, &to_json(value)?)?;
+                kv_count += upsert_kv.execute(params![namespace, key, stored, updated_at]).map_err(db_err)?;
+            }
+        }
+        tx.commit().map_err(db_err)?;
+        Ok((workspace_count, kv_count))
     }
 
     /// An audit row from a backup; an id that exists is left alone.
@@ -77,5 +95,36 @@ impl Store {
         let mut st = conn.prepare("SELECT DISTINCT run_id FROM history WHERE run_id IS NOT NULL").map_err(db_err)?;
         let rows = st.query_map([], |r| r.get(0)).map_err(db_err)?;
         rows.collect::<Result<_, _>>().map_err(db_err)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn workspace_restore_rolls_back_identity_and_kv_on_write_failure() {
+        let store = Store::open_in_memory().unwrap();
+        store.conn().execute_batch(
+            "CREATE TEMP TRIGGER fail_restore BEFORE INSERT ON kv WHEN NEW.key = 'second'
+             BEGIN SELECT RAISE(ABORT, 'restore write failed'); END;",
+        ).unwrap();
+        let workspace = LocalWorkspace {
+            id: "local:ws_restore".into(),
+            name: "Writing".into(),
+            folder: None,
+            created_at: 1,
+        };
+        let namespace = "app:dev.mini.notes:local:ws_restore";
+        let value = json!("restored");
+        let kv = [(namespace, "first", &value, 1), (namespace, "second", &value, 1)];
+
+        assert!(store.workspace_data_import([workspace.clone()], kv).is_err());
+        assert!(store.workspace_get(&workspace.id).unwrap().is_none());
+        assert!(store.kv_get(namespace, "first").unwrap().is_none());
+
+        store.conn().execute_batch("DROP TRIGGER fail_restore").unwrap();
+        assert_eq!(store.workspace_data_import([workspace], kv).unwrap(), (1, 2));
     }
 }

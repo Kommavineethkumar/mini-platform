@@ -10,6 +10,12 @@ function ctx(initial: Record<string, unknown> = {}) {
       expect(capability).toBe("storage.kv");
       if (op === "get") return { value: kv.get(args.key) ?? null };
       if (op === "set") { kv.set(args.key, JSON.parse(JSON.stringify(args.value))); return {}; }
+      if (op === "compareExchange") {
+        const expected = args.expected.present ? args.expected.value : undefined;
+        if (JSON.stringify(kv.get(args.key)) !== JSON.stringify(expected)) return { swapped: false };
+        kv.set(args.key, structuredClone(args.replacement.value));
+        return { swapped: true };
+      }
       throw new Error("unexpected op " + op);
     },
   };
@@ -71,13 +77,13 @@ describe("bookmarks", () => {
 
 describe("browser.snooze.wake.v1", () => {
   function wctx(initial: Record<string, unknown>, held: unknown[] = []) {
-    const kv = new Map<string, unknown>(Object.entries(initial));
+    const storage = ctx(initial);
     const calls: { cap: string; op: string; args: any }[] = [];
     return {
-      kv, calls,
+      kv: storage.kv, calls,
       cap: async (cap: string, op: string, args: any) => {
         calls.push({ cap, op, args });
-        if (cap === "storage.kv") { if (op === "get") return { value: kv.get(args.key) ?? null }; if (op === "set") { kv.set(args.key, JSON.parse(JSON.stringify(args.value))); return {}; } }
+        if (cap === "storage.kv") return storage.cap(cap, op, args);
         if (cap === "shell.sidebar" && op === "list") return { entries: held };
         return {};
       },
@@ -104,6 +110,23 @@ describe("browser.snooze.wake.v1", () => {
     expect(up.args.entries[0].snoozedUntil).toBeUndefined();
     expect(c.calls.find((x) => x.cap === "notify")!.args.text).toBe("Slow read is back");
     expect(c.calls.some((x) => x.cap === "schedule" && x.op === "remove")).toBe(false); // another tab is still snoozed
+  });
+
+  it("does not restore or announce a snoozed tab a view closed during the wake", async () => {
+    const initial = base(Date.now() - 1000);
+    const c = wctx({ [KV.tabs]: initial });
+    const cap = c.cap;
+    let closed = false;
+    c.cap = async (capability, op, args) => {
+      if (!closed && capability === "storage.kv" && args.key === KV.tabs && op !== "get") {
+        c.kv.set(KV.tabs, { ...initial, rev: initial.rev + 1, tabs: initial.tabs.filter((t) => t.id !== "s") });
+        closed = true;
+      }
+      return cap(capability, op, args);
+    };
+    expect(await worker["browser.snooze.wake.v1"]({}, c)).toEqual({ woken: 0 });
+    expect((c.kv.get(KV.tabs) as TabsState).tabs.map((t) => t.id)).toEqual(["a", "t"]);
+    expect(c.calls.filter((x) => x.cap === "shell.sidebar" || x.cap === "notify")).toEqual([]);
   });
 
   it("removes its own schedule once nothing is snoozed; does nothing when nothing is due", async () => {

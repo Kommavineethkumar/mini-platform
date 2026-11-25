@@ -514,6 +514,12 @@ fn a_retry_of_a_call_still_waiting_or_already_answered_is_not_sent_twice() {
     assert_eq!(d["reason"], "already_answered", "{d}");
     let step = d["nextStep"].as_str().unwrap_or_default();
     assert!(step.contains("charged") && step.contains("new attempt"), "{step}");
+    // Refusals share the key and can fill the old 20-row history page.
+    for _ in 0..20 {
+        let retry = run_call(&p, &c, &c.rahul, "run_b:1", &claude_request(false));
+        assert_eq!(retry.status, 409, "{}", retry.text);
+        assert_eq!(detail(&retry)["reason"], "already_answered");
+    }
     assert_eq!(up.seen().len(), 1);
     assert_eq!(usage(&p, &c)["requests"], 1, "booked once");
     // a different member using the same key is a different request
@@ -544,6 +550,33 @@ fn a_failed_call_is_logged_as_failed_and_may_be_retried() {
     let rec = reconcile(&p, &c, &c.rahul, json!({"runId": "run_c", "inputTokens": 1000, "outputTokens": 500, "requests": 1}));
     assert_eq!(rec["verdict"], "match", "{rec}");
     assert_eq!((rec["portal"]["failed"].as_i64(), rec["portal"]["requests"].as_i64()), (Some(1), Some(1)), "{rec}");
+}
+
+#[test]
+fn reconciliation_keeps_totals_beyond_the_details_page() {
+    use mini_portal::model::{GatewayRequestRow, UsageTotals};
+    let p = start();
+    let c = crew(&p);
+    let me = p.ok(p.get("/me", &c.rahul));
+    let member = me["user"]["id"].as_str().unwrap();
+    let store = &p.portal.as_ref().unwrap().state().store;
+    store.write_blocking(|tx| {
+        for i in 0..1001 {
+            tx.gateway_request_insert(&GatewayRequestRow {
+                id: format!("reconcile-fixture-{i}"), org_id: c.w.org.clone(), workspace_id: c.w.eng.clone(),
+                user_id: member.into(), at: i, updated_at: i, run_id: Some("fixture-long-run".into()),
+                state: "allowed".into(), usage: UsageTotals { input_tokens: 1, requests: 1, ..Default::default() },
+                ..Default::default()
+            })?;
+        }
+        Ok(())
+    }).unwrap();
+
+    let result = reconcile(&p, &c, &c.rahul, json!({ "runId": "fixture-long-run", "inputTokens": 1001, "requests": 1001 }));
+    assert_eq!(result["verdict"], "match", "{}", result["portal"]);
+    assert_eq!(result["portal"]["requests"], 1001);
+    assert_eq!(result["requests"].as_array().unwrap().len(), 1000);
+    assert_eq!(result["requestDetailsTruncated"], true);
 }
 
 #[test]
@@ -778,4 +811,124 @@ fn a_run_id_shared_by_two_members_is_not_summed_into_one_runs_booking() {
     // a member cannot ask for someone else's share
     let r = p.post(&format!("/orgs/{}/gateway/reconcile", c.w.org), &c.priya, one);
     assert_eq!(r.0, 403, "{:?}", r.1);
+}
+
+#[test]
+fn both_gateway_routes_share_a_limit_on_unfinished_json_bodies() {
+    let p = start();
+    let c = crew(&p);
+    let up = upstream(|_| json_reply(anthropic_ok()));
+    setup(&p, &c, json!([{"kind": "anthropic", "secret": ANTHROPIC_KEY, "baseUrl": up.base}]), json!({}));
+    let (host, prefix) = p.base.strip_prefix("http://").unwrap().split_once('/').unwrap();
+    let mut sockets: Vec<_> = (0..5).map(|i| {
+        let endpoint = if i % 2 == 0 { "messages" } else { "chat/completions" };
+        let mut s = std::net::TcpStream::connect(host).unwrap();
+        write!(s, "POST /{prefix}/orgs/{}/gateway/v1/{endpoint} HTTP/1.1\r\nHost: {host}\r\nAuthorization: Bearer {}\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{", c.w.org, c.rahul).unwrap();
+        s.set_nonblocking(true).unwrap();
+        s
+    }).collect();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let rejected = loop {
+        if let Some(i) = sockets.iter().position(|s| s.peek(&mut [0]).is_ok_and(|n| n > 0)) {
+            break i;
+        }
+        assert!(Instant::now() < deadline, "one route should reject before reading the full body");
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    for (i, s) in sockets.iter_mut().enumerate() {
+        s.set_nonblocking(false).unwrap();
+        s.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+        if i != rejected {
+            s.write_all(b"x").unwrap();
+        }
+        let mut response = String::new();
+        s.read_to_string(&mut response).unwrap();
+        if i == rejected {
+            assert!(response.starts_with("HTTP/1.1 429 "), "{response}");
+            assert!(response.contains("retry-after: 1"), "{response}");
+        } else {
+            assert!(response.starts_with("HTTP/1.1 400 "), "{response}");
+        }
+    }
+    assert!(up.seen().is_empty());
+    assert_eq!(messages(&p, &c, &c.rahul, None, &claude_request(false)).status, 200);
+}
+
+#[test]
+fn buffered_reply_is_booked_even_when_the_ordinary_write_queue_is_full() {
+    use std::future::Future;
+    use std::sync::mpsc;
+    use std::task::Poll;
+
+    let p = start();
+    let c = crew(&p);
+    let (arrived, upstream_arrived) = mpsc::channel();
+    let (reply, allow_reply) = mpsc::channel();
+    let allow_reply = Mutex::new(allow_reply);
+    let up = upstream(move |_| {
+        arrived.send(()).unwrap();
+        allow_reply.lock().unwrap().recv_timeout(Duration::from_secs(5)).unwrap();
+        json_reply(anthropic_ok())
+    });
+    setup(&p, &c, json!([{"kind": "anthropic", "secret": ANTHROPIC_KEY, "baseUrl": up.base}]), json!({}));
+
+    let response = std::thread::scope(|scope| {
+        let (returned, receive_response) = mpsc::channel();
+        let (release_writer, hold_writer) = mpsc::channel();
+        let (entered, writer_entered) = mpsc::channel();
+        let (p, c) = (&p, &c);
+        scope.spawn(move || {
+            returned.send(run_call(p, c, &c.rahul, "queue:1", &claude_request(false))).unwrap();
+        });
+        upstream_arrived.recv_timeout(Duration::from_secs(5)).unwrap();
+        let store = p.portal.as_ref().unwrap().state().store.clone();
+        let writer_store = store.clone();
+        let writer = p.rt.spawn(async move {
+            writer_store.write(move |_| {
+                entered.send(()).unwrap();
+                hold_writer.recv_timeout(Duration::from_secs(5)).unwrap();
+                Ok(())
+            }).await
+        });
+        writer_entered.recv_timeout(Duration::from_secs(5)).unwrap();
+        p.rt.block_on(std::future::poll_fn(|cx| {
+            // A queued write runs even when its caller drops the future.
+            for _ in 0..64 {
+                assert!(std::pin::pin!(store.write(|_| Ok(()))).poll(cx).is_pending());
+            }
+            Poll::Ready(())
+        }));
+        let busy = p.rt.block_on(store.write(|_| Ok(()))).unwrap_err();
+        assert_eq!(busy.detail.unwrap()["code"], "database_busy");
+        reply.send(()).unwrap();
+        let early = receive_response.recv_timeout(Duration::from_millis(500));
+        release_writer.send(()).unwrap();
+        p.rt.block_on(writer).unwrap().unwrap();
+        assert!(matches!(early, Err(mpsc::RecvTimeoutError::Timeout)), "provider success escaped before accounting could commit");
+        receive_response.recv_timeout(Duration::from_secs(5)).unwrap()
+    });
+    assert_eq!(response.status, 200, "{}", response.text);
+    assert_eq!(usage(&p, &c)["spentMicros"], 10_500);
+    let (_, log) = requests_of(&p, &c, &c.rahul, "?run=queue");
+    assert_eq!(log["requests"][0]["state"], "allowed", "{log}");
+}
+
+#[test]
+fn buffered_reply_propagates_a_db_error_and_rolls_back_the_ledger() {
+    let p = start();
+    let c = crew(&p);
+    let up = upstream(|_| json_reply(anthropic_ok()));
+    setup(&p, &c, json!([{"kind": "anthropic", "secret": ANTHROPIC_KEY, "baseUrl": up.base}]), json!({}));
+    let db = rusqlite::Connection::open(p._dir.as_ref().unwrap().path().join("portal.db")).unwrap();
+    db.execute_batch("CREATE TRIGGER break_settlement BEFORE UPDATE OF state ON org_gateway_requests
+                      WHEN NEW.state = 'allowed' BEGIN SELECT abs(-9223372036854775808); END;").unwrap();
+
+    let r = run_call(&p, &c, &c.rahul, "booking:1", &claude_request(false));
+    assert_eq!(r.status, 500, "{}", r.text);
+    assert_eq!(usage(&p, &c)["requests"], 0);
+    let (_, log) = requests_of(&p, &c, &c.rahul, "?run=booking");
+    assert_eq!(log["requests"][0]["state"], "waiting", "{log}");
+    let retry = run_call(&p, &c, &c.rahul, "booking:1", &claude_request(false));
+    assert_eq!(retry.status, 409, "{}", retry.text);
+    assert_eq!(up.seen().len(), 1);
 }

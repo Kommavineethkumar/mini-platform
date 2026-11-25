@@ -20,6 +20,10 @@ pub(crate) fn b64(b: &[u8]) -> String {
     base64::engine::general_purpose::STANDARD.encode(b)
 }
 
+pub(crate) fn b64_append(b: &[u8], out: &mut String) {
+    base64::engine::general_purpose::STANDARD.encode_string(b, out);
+}
+
 pub(crate) fn unb64(s: &str) -> Option<Vec<u8>> {
     base64::engine::general_purpose::STANDARD.decode(s).ok()
 }

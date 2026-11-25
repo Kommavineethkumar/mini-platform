@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::Notify;
 
-type Invocations = Arc<Mutex<Vec<(String, String, Value)>>>;
+type Invocations = Arc<Mutex<Vec<Context>>>;
 
 struct StubWorker {
     invocations: Invocations,
@@ -21,17 +21,17 @@ struct StubWorker {
 impl WorkerExecutor for StubWorker {
     fn run(
         &self,
-        app: InstalledApp,
+        _app: InstalledApp,
         action: String,
         input: Value,
         _actor: Actor,
-        _context: Context,
+        context: Context,
         _task: Option<String>,
         _env: Arc<dyn HostEnv>,
     ) -> BoxFuture<'static, MiniResult<Value>> {
         let inv = self.invocations.clone();
         Box::pin(async move {
-            inv.lock().unwrap().push((app.id, action.clone(), input.clone()));
+            inv.lock().unwrap().push(context);
             Ok(json!({ "ran": action, "echo": input }))
         })
     }
@@ -162,6 +162,41 @@ async fn req(
     })
     .await
     .unwrap()
+}
+
+#[tokio::test]
+async fn remote_action_rejects_a_stale_or_missing_context_before_dispatch() {
+    let h = start_host().await;
+    let get_snapshot = || req("GET", format!("{}/api/v1/remote/state", h.base), Some(&h.shell), vec![], None);
+    let send_action = |command| req("POST", format!("{}/api/v1/remote/act", h.base), Some(&h.shell), vec![], Some(command));
+    let (status, first) = get_snapshot().await;
+    assert_eq!(status, 200, "{first}");
+    assert_eq!(first["contextBoundActions"], true);
+    let command = json!({"op": "invoke_action", "action": "notes.create.v1", "input": {"text": "Remote fixture"}});
+    let (status, second) = req("POST", format!("{}/api/v1/local/workspaces", h.base), Some(&h.shell), vec![], Some(json!({"name": "Second"}))).await;
+    assert_eq!(status, 200, "{second}");
+    let (status, switched) = req("PUT", format!("{}/api/v1/contexts/active", h.base), Some(&h.shell), vec![], Some(json!({"workspace": second["id"]}))).await;
+    assert_eq!(status, 200, "{switched}");
+
+    let (status, legacy) = send_action(command.clone()).await;
+    assert_eq!(status, 409, "{legacy}");
+    assert!(legacy["error"]["message"].as_str().unwrap().contains("update Remote"));
+
+    let mut bound = command;
+    bound["context"] = first["context"].clone();
+    let (status, stale) = send_action(bound.clone()).await;
+    assert_eq!(status, 409, "{stale}");
+    assert!(stale["error"]["message"].as_str().unwrap().contains("workspace or project changed"));
+    assert!(h.invocations.lock().unwrap().is_empty());
+
+    let (status, current) = get_snapshot().await;
+    assert_eq!(status, 200, "{current}");
+    assert_eq!(current["context"]["workspace"], second["id"]);
+    bound["context"] = current["context"].clone();
+    let (status, out) = send_action(bound).await;
+    assert_eq!(status, 200, "{out}");
+    assert_eq!(out["output"]["ran"], "notes.create.v1");
+    assert_eq!(*h.invocations.lock().unwrap(), vec![serde_json::from_value::<Context>(current["context"].clone()).unwrap()]);
 }
 
 #[tokio::test]
@@ -315,6 +350,7 @@ async fn shell_mirror_state_remote_actions_approvals_and_direct_mobile_pairing()
         Some(json!({
             "op": "invoke_action",
             "action": "notes.create.v1",
+            "context": paired["snapshot"]["context"],
             "input": { "text": "Created from paired phone" }
         })),
     )

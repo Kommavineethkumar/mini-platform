@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { draftOf } from "../src/core/blueprints";
 import { patchCapability, setFile, toggleCapability, toggleSurface } from "../src/core/edit";
 import { buildPreviewDoc, previewConfig, previewTabs } from "../src/core/preview";
 import { previewRuntime, type PreviewConfig } from "../src/core/previewRuntime";
 import type { Draft } from "../src/core/types";
+import { connectPreview } from "../src/ui/usePreview";
 
 /** Run a draft's worker in the pretend SDK, with no iframe: everything it posts is collected. */
 function boot(d: Draft, over: Partial<PreviewConfig> = {}) {
@@ -87,6 +88,8 @@ describe("the preview document", () => {
     expect(html).toContain("--ground:");
     expect(html).toContain(".focus {");
     expect(html).toContain("storage.kv");
+    expect(html).toContain("default-src 'none'; script-src 'unsafe-inline'");
+    expect(html).not.toContain("new Function(");
     expect(html).toContain('id="cfg"');
     const cfg = JSON.parse(/<script type="application\/json" id="cfg">([\s\S]*?)<\/script>/.exec(html)![1]!);
     expect(cfg).toMatchObject({ app: { id: "com.acme.focus" }, caps: ["storage.kv", "notify"], theme: "dark", fsMode: "r" });
@@ -99,7 +102,7 @@ describe("the preview document", () => {
     const html = buildPreviewDoc(d, { theme: "light", endpointUp: true });
     const doc = new DOMParser().parseFromString(html, "text/html");
     expect(doc.querySelectorAll("style").length).toBe(2); // the person's CSS cannot close its style element early
-    expect(doc.querySelectorAll("script").length).toBe(5); // cfg, preact, hooks, the error bridge, the runtime: nothing from the code
+    expect(doc.querySelectorAll("script").length).toBe(4); // cfg, preact, hooks and the runtime
     expect(doc.querySelectorAll("style")[1]!.textContent).toContain("alert(2)"); // it stayed text, inside the style
     const cfg = JSON.parse(doc.getElementById("cfg")!.textContent!);
     expect(cfg.viewCode).toBe('const x = "</script><script>alert(1)</script>";');
@@ -113,5 +116,54 @@ describe("the preview document", () => {
     expect(previewTabs(draftOf("watch"))).toEqual(["view", "alert"]);
     expect(previewTabs(draftOf("triage"))).toEqual(["view", "skill"]);
     expect(previewTabs(toggleSurface(draftOf("triage"), "main", false))).toEqual(["skill"]);
+  });
+});
+
+describe("the fixture iframe connection", () => {
+  function attach() {
+    const frame = document.createElement("iframe");
+    const channel = "fixture";
+    const post = vi.fn();
+    const source = { postMessage: post };
+    // Happy DOM does not load sandboxed frames. Supply a distinct WindowProxy for the message tests.
+    Object.defineProperty(frame, "contentWindow", { value: source });
+    const connection = connectPreview(frame, channel);
+    const message = (data: object, from: MessageEventSource | null = frame.contentWindow, origin = "null", fromChannel = channel) =>
+      window.dispatchEvent(new MessageEvent("message", { source: from, origin, data: { miniPreview: 1, channel: fromChannel, payload: JSON.stringify(data) } }));
+    return { ...connection, post, message };
+  }
+
+  it("runs only after ready from the fixture and accepts replies only from that frame", async () => {
+    const fixture = attach();
+    try {
+      const result = fixture.run("fixture.read.v1");
+      fixture.message({ type: "ready" }, window);
+      fixture.message({ type: "ready" }, undefined, "https://example.com");
+      fixture.message({ type: "ready" }, undefined, "null", "before-reload");
+      expect(fixture.post).not.toHaveBeenCalled();
+      fixture.message({ type: "ready" });
+      fixture.message({ type: "ready" });
+      expect(fixture.post).toHaveBeenCalledExactlyOnceWith({ mini_preview_cmd: 1, channel: "fixture", type: "run", id: 1, action: "fixture.read.v1", input: {} }, "*");
+      fixture.message({ type: "reply", id: 1, ok: true, output: "wrong frame" }, window);
+      fixture.message({ type: "reply", id: 1, ok: "true", output: "malformed reply" });
+      fixture.message({ type: "reply", id: 1, ok: true, output: "fixture data" });
+      await expect(result).resolves.toEqual({ ok: true, output: "fixture data" });
+    } finally { fixture.dispose(); }
+  });
+
+  it("times out before ready and settles pending work on teardown", async () => {
+    vi.useFakeTimers();
+    const fixture = attach();
+    try {
+      const queued = fixture.run("fixture.read.v1");
+      await vi.advanceTimersByTimeAsync(5000);
+      await expect(queued).resolves.toMatchObject({ error: { code: "timeout" } });
+      fixture.message({ type: "ready" });
+      expect(fixture.post).not.toHaveBeenCalled();
+      const pending = fixture.run("fixture.read.v1");
+      fixture.dispose();
+      await expect(pending).resolves.toMatchObject({ error: { code: "closed" } });
+      expect(vi.getTimerCount()).toBe(0);
+    } finally { fixture.dispose(); vi.useRealTimers(); }
   });
 });

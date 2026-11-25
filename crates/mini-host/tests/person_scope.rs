@@ -116,6 +116,9 @@ async fn the_store_follows_the_person_across_workspaces_but_storage_kv_does_not(
     assert_eq!(st, 200, "{r}");
 
     t.switch(&w2).await;
+    let (_, old_view) = t.kv(&tok, "get", json!({ "key": "mem/a" })).await;
+    assert_eq!(old_view["value"], "workspace one only");
+    let tok = t.token("dev.test.mem").await;
     let (st, r) = t.person(&tok, "get", json!({ "key": "mem/a" })).await;
     assert_eq!((st, &r["value"]["text"]), (200, &json!("prefers short answers")), "{r}");
     let (_, r) = t.kv(&tok, "get", json!({ "key": "mem/a" })).await;

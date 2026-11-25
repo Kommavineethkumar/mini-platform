@@ -5,7 +5,8 @@
 //   export const PAGES: Record<string, ComponentType<PageProps> | PageSpec>
 //   export const PAGES: (PageSpec & { id: string })[]
 // where PageSpec = { title?, icon?, keywords?, group?, palette?, component | Component | render }.
-import type { ComponentType } from "preact";
+import { h, type ComponentType } from "preact";
+import { useEffect, useState } from "preact/hooks";
 import { humanize } from "./schema";
 
 export interface PageProps {
@@ -21,7 +22,19 @@ export interface PageProps {
 export interface PageSpec { title?: string; icon?: string; keywords?: string[]; group?: string; palette?: boolean; component?: ComponentType<PageProps>; Component?: ComponentType<PageProps>; render?: ComponentType<PageProps>; page?: ComponentType<PageProps> }
 export interface PageDef { id: string; title: string; icon: string; keywords: string[]; group: string; palette: boolean; component: ComponentType<PageProps> | null }
 
-import { LayoutLab } from "../pages/LayoutLab";
+let loadedLab: ComponentType<PageProps> | null = null;
+let loadingLab: Promise<ComponentType<PageProps>> | null = null;
+function LazyLayoutLab(props: PageProps) {
+  const [Comp, setComp] = useState<ComponentType<PageProps> | null>(() => loadedLab);
+  useEffect(() => {
+    if (loadedLab) { if (Comp !== loadedLab) setComp(() => loadedLab); return; }
+    let live = true;
+    loadingLab ??= import("../pages/LayoutLab").then((m) => (loadedLab = m.LayoutLab as ComponentType<PageProps>));
+    void loadingLab.then((c) => { if (live) setComp(() => c); });
+    return () => { live = false; };
+  }, []);
+  return Comp ? h(Comp, props) : null;
+}
 
 const mods = import.meta.glob("../pages/index.ts", { eager: true }) as Record<string, { PAGES?: unknown }>;
 
@@ -49,7 +62,7 @@ export function getPages(): PageDef[] {
   }
   // The layout lab is registered here rather than in pages/index.ts (magnetic-layout-and-runtimes.md § 3.5).
   if (!out.some((p) => p.id === "layout-lab")) {
-    const lab = normalise("layout-lab", { component: LayoutLab, title: "Layout & Runtime Lab", icon: "columns", keywords: ["layout", "lab", "tour", "magnet", "detent", "runtime", "windows", "tear off", "merge"] });
+    const lab = normalise("layout-lab", { component: LazyLayoutLab, title: "Layout & Runtime Lab", icon: "columns", keywords: ["layout", "lab", "tour", "magnet", "detent", "runtime", "windows", "tear off", "merge"] });
     if (lab) out.push(lab);
   }
   return (cache = out);

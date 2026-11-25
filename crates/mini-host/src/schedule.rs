@@ -32,6 +32,8 @@
 //! (Resume, or its time running out). Runs of one entry never overlap: a window that comes while one runs waits behind it,
 //! and the list never holds more than the policy keeps (one for `skip` and `once`, `missedCap` for `each`) besides the run going
 //! on. Setting an entry again with the same times keeps its `nextAt` and what it has queued, so an app may re-register freely.
+//! Durable calendars also keep one maintenance wake to renew the slot list. It waits behind real occurrences and has its own
+//! persisted timestamp, independent of their admission and missed-run policy.
 //!
 //! Times: `daily` and `cron` are evaluated in local time given as `tzOffsetMinutes` (minutes east of
 //! UTC, e.g. 330 for India); the UI sends its current offset on every `set`. Daylight-saving changes
@@ -45,7 +47,7 @@ use mini_contract::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use tokio::task::JoinHandle;
 use std::time::Duration;
@@ -62,6 +64,7 @@ const MAX_EVERY_MINUTES: i64 = 7 * 24 * 60;
 /// How long a run waits for a person to decide on a request its action raised.
 const FIRE_WAIT_MS: u64 = 10 * 60_000;
 const MINUTE: i64 = 60_000;
+const HOUR: i64 = 60 * MINUTE;
 /// A due time older than this is a missed window (Mini was closed or the Mac slept), not minute-boundary jitter.
 const MISSED_AFTER_MS: i64 = 2 * MINUTE;
 /// The oldest missed window that is still worth running once on wake or start-up.
@@ -83,6 +86,37 @@ pub enum Spec {
     Daily { at: String, #[serde(default)] days: Vec<u8> },
     /// Cron-lite: `minute hour day-of-month month day-of-week` with `*`, lists, ranges and `/step`.
     Cron { expr: String },
+    /// App-calculated UTC occurrences, with a maintenance wake when the list is exhausted.
+    Calendar {
+        slots: Vec<i64>,
+        // Kept in the persisted cron spec. Calendar-only records predate that fallback.
+        #[serde(skip)]
+        fallback_cron: Option<String>,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Wake {
+    Occurrence(i64),
+    CalendarRefresh(i64),
+}
+
+impl Wake {
+    /// Only the unqueued cursor is interpreted against the calendar that produced it.
+    fn from_cursor(spec: &Spec, at: i64) -> Self {
+        match spec {
+            Spec::Calendar { slots, .. } if !slots.contains(&at) => Self::CalendarRefresh(at),
+            _ => Self::Occurrence(at),
+        }
+    }
+}
+
+/// Calendar entries persist one coalesced maintenance wake alongside the numeric occurrence queue.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CalendarQueue {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    refresh_at: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -132,10 +166,11 @@ pub struct Entry {
     /// How many missed windows `missed: each` keeps (default [`DEFAULT_MISSED_CAP`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub missed_cap: Option<u32>,
-    /// A durable entry's windows that came due and have not finished running (unix ms, oldest first; the first is the one
-    /// running, if one is).
+    /// Real occurrences that came due and have not finished running (unix ms, oldest first).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub queued: Vec<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    calendar_queue: Option<CalendarQueue>,
 }
 
 /// What a durable schedule keeps of the windows it missed (Mini closed, the Mac asleep, background work paused).
@@ -186,16 +221,24 @@ impl Entry {
     /// hour or more do, and shorter intervals do not (they are back on schedule within minutes anyway).
     pub fn effective_catch_up(&self) -> bool {
         self.catch_up.unwrap_or(match &self.spec {
-            Spec::Daily { .. } | Spec::Cron { .. } => true,
+            Spec::Daily { .. } | Spec::Cron { .. } | Spec::Calendar { .. } => true,
             Spec::Every { minutes } => *minutes >= 60,
         })
     }
     fn key(&self) -> String {
         entry_key(&self.app_id, &self.context.workspace, &self.id)
     }
+    fn queued_wake(&self) -> Option<Wake> {
+        self.queued.first().copied().map(Wake::Occurrence).or_else(|| {
+            self.calendar_queue.as_ref()?.refresh_at.map(Wake::CalendarRefresh)
+        })
+    }
     /// The JSON apps see: the entry plus a plain-words `describe`.
     pub fn view(&self) -> Value {
         let mut v = serde_json::to_value(self).unwrap_or(Value::Null);
+        if let Some(fields) = v.as_object_mut() {
+            fields.remove("calendarQueue");
+        }
         v["describe"] = Value::String(describe(&self.spec));
         v["workspace"] = Value::String(self.context.workspace.clone());
         v
@@ -219,6 +262,7 @@ fn same_entry(a: &Entry, b: &Entry) -> bool {
         && a.missed == b.missed
         && a.missed_cap == b.missed_cap
         && a.queued == b.queued
+        && a.calendar_queue == b.calendar_queue
 }
 
 fn entry_key(app: &str, workspace: &str, id: &str) -> String {
@@ -248,6 +292,7 @@ pub fn describe(spec: &Spec) -> String {
             }
         }
         Spec::Cron { expr } => format!("Cron {expr}"),
+        Spec::Calendar { .. } => "Calendar schedule".into(),
     }
 }
 
@@ -261,7 +306,8 @@ fn plural(n: i64, unit: &str) -> String {
 
 // ---------------------------------------------------------------- runs in flight
 
-type Running = Arc<Mutex<HashSet<String>>>;
+// A claimed entry protects the exact real occurrence in flight, if it has one.
+type Running = Arc<Mutex<HashMap<String, Option<i64>>>>;
 
 /// Entries whose run is going, per host. The minute tick and `run` share it so a run never overlaps itself, and the
 /// scheduler and the capability (which are built apart) find the same set through the state they both hold.
@@ -272,7 +318,7 @@ fn running_for(state: &S) -> Running {
     if let Some((_, r)) = reg.iter().find(|(w, _)| w.upgrade().is_some_and(|x| Arc::ptr_eq(&x, state))) {
         return r.clone();
     }
-    let r: Running = Arc::new(Mutex::new(HashSet::new()));
+    let r: Running = Arc::new(Mutex::new(HashMap::new()));
     reg.push((Arc::downgrade(state), r.clone()));
     r
 }
@@ -351,6 +397,26 @@ pub fn parse_spec(args: &Value) -> MiniResult<Spec> {
     let expr = cron.and_then(|c| c.as_str()).ok_or_else(|| MiniError::invalid("cron must be a string"))?;
     let expr = expr.split_whitespace().collect::<Vec<_>>().join(" ");
     Cron::parse(&expr)?;
+    if let Some(raw) = args.get("calendarSlots") {
+        let invalid = || MiniError::invalid("calendarSlots needs 1 to 32 increasing UTC timestamps on minute boundaries.");
+        let slots = raw.as_array().filter(|list| (1..=32).contains(&list.len())).ok_or_else(invalid)?;
+        let slots: Vec<i64> = slots.iter().map(|slot| {
+            slot.as_i64().filter(|ms| *ms > 0 && *ms < 253_402_300_800_000 && ms % MINUTE == 0).ok_or_else(invalid)
+        }).collect::<MiniResult<_>>()?;
+        if slots.windows(2).any(|pair| pair[0] >= pair[1]) {
+            return Err(invalid());
+        }
+        let fallback_cron = match args.get("calendarFallbackCron") {
+            Some(raw) => {
+                let expr = raw.as_str().ok_or_else(|| MiniError::invalid("calendarFallbackCron must be a string"))?
+                    .split_whitespace().collect::<Vec<_>>().join(" ");
+                Cron::parse(&expr)?;
+                expr
+            }
+            None => expr,
+        };
+        return Ok(Spec::Calendar { slots, fallback_cron: Some(fallback_cron) });
+    }
     Ok(Spec::Cron { expr })
 }
 
@@ -478,6 +544,13 @@ pub fn next_after(spec: &Spec, tz_offset_minutes: i32, from: i64) -> Option<i64>
         Spec::Every { minutes } => Some(from.div_euclid(MINUTE) * MINUTE + minutes * MINUTE),
         Spec::Daily { at, days } => next_cron(&Cron::from_daily(at, days).ok()?, tz_offset_minutes, from),
         Spec::Cron { expr } => next_cron(&Cron::parse(expr).ok()?, tz_offset_minutes, from),
+        Spec::Calendar { slots, .. } => {
+            let last = *slots.last()?;
+            slots.iter().copied().find(|slot| *slot > from).or_else(|| {
+                // Keep waking the owner if Mini was asleep beyond its last precomputed date.
+                Some(last + (from.saturating_sub(last) / HOUR + 1) * HOUR)
+            })
+        }
     }
 }
 
@@ -488,12 +561,65 @@ fn next_cron(c: &Cron, off: i32, from: i64) -> Option<i64> {
 
 // ---------------------------------------------------------------- storage
 
+/// Older Hosts read the cron spec and its next real run. The calendar cursor can also point
+/// at a maintenance wake, so it has its own field in the optional metadata.
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StoredCalendar {
+    slots: Vec<i64>,
+    next_at: Option<i64>,
+}
+
 fn load(state: &HostState, key: &str) -> MiniResult<Option<Entry>> {
-    Ok(state.store.kv_get(NAMESPACE, key)?.and_then(|v| serde_json::from_value(v).ok()))
+    Ok(state.store.kv_get(NAMESPACE, key)?.and_then(decode_entry))
+}
+
+fn decode_entry(mut raw: Value) -> Option<Entry> {
+    let calendar = raw.as_object_mut()?.remove("calendar");
+    let mut e: Entry = serde_json::from_value(raw).ok()?;
+    if let (Some(calendar), Spec::Cron { expr }) = (calendar, &e.spec) {
+        if let Ok(StoredCalendar { slots, next_at }) = serde_json::from_value(calendar) {
+            e.spec = Spec::Calendar { slots, fallback_cron: Some(expr.clone()) };
+            e.next_at = next_at;
+        }
+    }
+    if let (Spec::Calendar { slots, .. }, None, Some(_)) = (&e.spec, &e.calendar_queue, e.missed) {
+        let mut queue = CalendarQueue::default();
+        // Old rows had no kind. Recover wakes on the saved horizon's hourly cadence and keep
+        // other timestamps as occurrences, including slots already rotated out by the app.
+        if let Some(&last) = slots.last() {
+            e.queued.retain(|&at| {
+                if at > last && (at - last) % HOUR == 0 {
+                    queue.refresh_at = queue.refresh_at.max(Some(at));
+                    false
+                } else {
+                    true
+                }
+            });
+        }
+        e.calendar_queue = Some(queue);
+    }
+    Some(e)
+}
+
+fn encode_entry(e: &Entry) -> MiniResult<Value> {
+    let mut raw = serde_json::to_value(e).map_err(|err| MiniError::internal(err.to_string()))?;
+    if let Spec::Calendar { slots, fallback_cron: Some(expr) } = &e.spec {
+        raw["spec"] = json!({ "kind": "cron", "expr": expr });
+        raw["calendar"] = json!({ "slots": slots, "nextAt": e.next_at });
+        if e.next_at.is_some_and(|at| matches!(Wake::from_cursor(&e.spec, at), Wake::CalendarRefresh(_))) {
+            // The horizon was consumed. Start the fallback after the last real slot, never at
+            // the synthetic cursor with its maintenance marker stripped by an older Host.
+            raw["nextAt"] = json!(slots.last().and_then(|&last| {
+                next_cron(&Cron::parse(expr).ok()?, e.tz_offset_minutes, last)
+            }));
+        }
+    }
+    Ok(raw)
 }
 
 fn save(state: &HostState, e: &Entry) -> MiniResult<()> {
-    state.store.kv_set(NAMESPACE, &e.key(), &serde_json::to_value(e).map_err(|x| MiniError::internal(x.to_string()))?)
+    state.store.kv_set(NAMESPACE, &e.key(), &encode_entry(e)?)
 }
 
 /// Read-modify-write one entry atomically (compare-and-swap on the stored value, retried): a concurrent `set` or tick that wrote a
@@ -501,9 +627,9 @@ fn save(state: &HostState, e: &Entry) -> MiniResult<()> {
 fn update<R>(state: &HostState, key: &str, mut f: impl FnMut(&mut Entry) -> R) -> MiniResult<Option<R>> {
     for _ in 0..16 {
         let Some(raw) = state.store.kv_get(NAMESPACE, key)? else { return Ok(None) };
-        let Ok(mut e) = serde_json::from_value::<Entry>(raw.clone()) else { return Ok(None) };
+        let Some(mut e) = decode_entry(raw.clone()) else { return Ok(None) };
         let out = f(&mut e);
-        let new = serde_json::to_value(&e).map_err(|x| MiniError::internal(x.to_string()))?;
+        let new = encode_entry(&e)?;
         if state.store.kv_compare_exchange(NAMESPACE, key, Some(&raw), Some(&new))? {
             return Ok(Some(out));
         }
@@ -526,7 +652,7 @@ fn reindex(state: &HostState) -> MiniResult<Option<i64>> {
                 if let Some(n) = e.next_at {
                     min = Some(min.map_or(n, |m| m.min(n)));
                 }
-                queued |= !e.queued.is_empty();
+                queued |= e.queued_wake().is_some();
             }
         }
     }
@@ -601,16 +727,15 @@ fn handle_inner(state: &HostState, me: Option<&S>, actor: &Actor, app_id: &str, 
             };
             let e = load(state, &entry_key(app_id, &ctx.workspace, id))?.ok_or_else(|| MiniError::not_found(format!("There is no schedule {id}.")))?;
             let key = e.key();
-            let running = running_for(me);
-            if !running.lock().unwrap().insert(key.clone()) {
+            let Some(busy) = Busy::claim(&running_for(me), key) else {
                 state.log(actor, Some(app_id), "schedule.run", Some(&e.action), format!("Skipped running {} now: the previous run is still going", title_of(&e)), "error", json!({ "schedule": e.id, "skipped": true, "manual": true }), None, Some(ctx));
                 return Ok((json!({ "started": false, "skipped": true, "reason": "already_running", "schedule": e.view() }), None));
-            }
+            };
             let view = e.view();
             let st = me.clone();
             let handle = tokio::spawn(async move {
-                let _busy = Busy(running, key);
-                fire(&st, e, now_ms(), true).await;
+                let _busy = busy;
+                fire(&st, e, Wake::Occurrence(now_ms()), true).await;
             });
             Ok((json!({ "started": true, "schedule": view }), Some(handle)))
         }
@@ -635,6 +760,9 @@ fn handle_inner(state: &HostState, me: Option<&S>, actor: &Actor, app_id: &str, 
                 return Err(MiniError::invalid("input is larger than 64 KB"));
             }
             let spec = parse_spec(args)?;
+            if matches!(spec, Spec::Calendar { .. }) && def.input["properties"]["calendarRefresh"]["type"] != "boolean" {
+                return Err(MiniError::invalid("A calendar action must declare the calendarRefresh boolean input."));
+            }
             let tz = match args.get("tzOffsetMinutes") {
                 None | Some(Value::Null) => 0,
                 Some(v) => v.as_i64().filter(|x| (-840..=840).contains(x)).ok_or_else(|| MiniError::invalid("tzOffsetMinutes is -840 to 840"))? as i32,
@@ -646,80 +774,94 @@ fn handle_inner(state: &HostState, me: Option<&S>, actor: &Actor, app_id: &str, 
             .filter(|s| !s.is_empty());
             let enabled = args.get("enabled").and_then(|v| v.as_bool()).unwrap_or(true);
             let key = entry_key(app_id, &ctx.workspace, id);
-            let existing = load(state, &key)?;
-            // `catchUp`: absent keeps what the entry had (none = the default for its kind of schedule).
-            let catch_up = match args.get("catchUp") {
-                None => existing.as_ref().and_then(|x| x.catch_up),
-                Some(Value::Null) => None,
-                Some(Value::Bool(b)) => Some(*b),
-                Some(_) => return Err(MiniError::invalid("catchUp must be true, false or null")),
-            };
-            // `pauseAfterFailures`: N consecutive failed runs switch the entry off. Absent keeps what it had; null or 0 turns it off.
-            let pause_after_failures = match args.get("pauseAfterFailures") {
-                None => existing.as_ref().and_then(|x| x.pause_after_failures),
-                Some(Value::Null) => None,
-                Some(v) => match v.as_u64() {
-                    Some(0) => None,
-                    Some(n) if n <= MAX_PAUSE_AFTER => Some(n as u32),
-                    _ => return Err(MiniError::invalid(format!("pauseAfterFailures is a number from 1 to {MAX_PAUSE_AFTER} (0 turns it off)"))),
-                },
-            };
-            // `missed` (skip, once, each) makes the entry durable; absent keeps what it had, null makes it a plain one again.
-            let missed = match args.get("missed") {
-                None => existing.as_ref().and_then(|x| x.missed),
-                Some(Value::Null) => None,
-                Some(v) => Some(v.as_str().and_then(Missed::parse).ok_or_else(|| MiniError::invalid("missed is skip, once or each"))?),
-            };
-            let missed_cap = match args.get("missedCap") {
-                None => existing.as_ref().and_then(|x| x.missed_cap),
-                Some(Value::Null) => None,
-                Some(v) => Some(v.as_u64().filter(|n| (1..=MAX_MISSED_CAP).contains(n)).ok_or_else(|| MiniError::invalid(format!("missedCap is a number from 1 to {MAX_MISSED_CAP}")))? as u32),
-            };
-            if existing.is_none() && all_keys(state, &scope_prefix(app_id, &ctx.workspace))?.len() >= MAX_PER_APP {
-                return Err(MiniError::invalid(format!("An app can keep at most {MAX_PER_APP} schedules per workspace.")));
+            // Re-registering a calendar can race a tick admitting its last occurrence.
+            let mut saved = None;
+            for _ in 0..16 {
+                let raw = state.store.kv_get(NAMESPACE, &key)?;
+                let existing = raw.clone().and_then(decode_entry);
+                // `catchUp`: absent keeps what the entry had (none = the default for its kind of schedule).
+                let catch_up = match args.get("catchUp") {
+                    None => existing.as_ref().and_then(|x| x.catch_up),
+                    Some(Value::Null) => None,
+                    Some(Value::Bool(b)) => Some(*b),
+                    Some(_) => return Err(MiniError::invalid("catchUp must be true, false or null")),
+                };
+                // `pauseAfterFailures`: N consecutive failed runs switch the entry off. Absent keeps what it had; null or 0 turns it off.
+                let pause_after_failures = match args.get("pauseAfterFailures") {
+                    None => existing.as_ref().and_then(|x| x.pause_after_failures),
+                    Some(Value::Null) => None,
+                    Some(v) => match v.as_u64() {
+                        Some(0) => None,
+                        Some(n) if n <= MAX_PAUSE_AFTER => Some(n as u32),
+                        _ => return Err(MiniError::invalid(format!("pauseAfterFailures is a number from 1 to {MAX_PAUSE_AFTER} (0 turns it off)"))),
+                    },
+                };
+                // `missed` (skip, once, each) makes the entry durable; absent keeps what it had, null makes it a plain one again.
+                let missed = match args.get("missed") {
+                    None => existing.as_ref().and_then(|x| x.missed),
+                    Some(Value::Null) => None,
+                    Some(v) => Some(v.as_str().and_then(Missed::parse).ok_or_else(|| MiniError::invalid("missed is skip, once or each"))?),
+                };
+                let missed_cap = match args.get("missedCap") {
+                    None => existing.as_ref().and_then(|x| x.missed_cap),
+                    Some(Value::Null) => None,
+                    Some(v) => Some(v.as_u64().filter(|n| (1..=MAX_MISSED_CAP).contains(n)).ok_or_else(|| MiniError::invalid(format!("missedCap is a number from 1 to {MAX_MISSED_CAP}")))? as u32),
+                };
+                if existing.is_none() && all_keys(state, &scope_prefix(app_id, &ctx.workspace))?.len() >= MAX_PER_APP {
+                    return Err(MiniError::invalid(format!("An app can keep at most {MAX_PER_APP} schedules per workspace.")));
+                }
+                let now = now_ms();
+                let next_at = if enabled { kept_next(existing.as_ref(), &spec, tz, missed.is_some(), now).or_else(|| next_after(&spec, tz, now)) } else { None };
+                if enabled && next_at.is_none() {
+                    return Err(MiniError::invalid("That schedule never runs."));
+                }
+                let queued = match (existing.as_ref(), missed.is_some() && enabled) {
+                    (Some(x), true) => x.queued.clone(),
+                    _ => Vec::new(),
+                };
+                let calendar_queue = (missed.is_some() && matches!(spec, Spec::Calendar { .. })).then(|| {
+                    existing.as_ref().filter(|_| enabled).and_then(|x| x.calendar_queue.clone()).unwrap_or_default()
+                });
+                let e = Entry {
+                    id: id.into(),
+                    app_id: app_id.into(),
+                    context: ctx.clone(),
+                    label: label.clone(),
+                    spec: spec.clone(),
+                    tz_offset_minutes: tz,
+                    catch_up,
+                    action: action.into(),
+                    input: input.clone(),
+                    enabled,
+                    created_at: existing.as_ref().map_or(now, |x| x.created_at),
+                    updated_at: now,
+                    next_at,
+                    last_at: existing.as_ref().and_then(|x| x.last_at),
+                    last_status: existing.as_ref().and_then(|x| x.last_status.clone()),
+                    last_error: existing.as_ref().and_then(|x| x.last_error.clone()),
+                    last_invocation: existing.as_ref().and_then(|x| x.last_invocation.clone()),
+                    runs: existing.as_ref().map_or(0, |x| x.runs),
+                    // Setting a schedule starts a fresh count and clears the reason it was switched off.
+                    pause_after_failures,
+                    consecutive_failures: 0,
+                    paused_reason: None,
+                    missed,
+                    missed_cap,
+                    queued,
+                    calendar_queue,
+                };
+                // A durable entry set again unchanged: nothing is written, so an app that registers its schedules again and again
+                // leaves no trail.
+                if e.missed.is_some() && existing.as_ref().is_some_and(|x| same_entry(x, &e)) {
+                    return Ok((json!({ "schedule": existing.map(|x| x.view()).unwrap_or(Value::Null), "unchanged": true }), None));
+                }
+                let value = encode_entry(&e)?;
+                if state.store.kv_compare_exchange(NAMESPACE, &key, raw.as_ref(), Some(&value))? {
+                    saved = Some(e);
+                    break;
+                }
             }
-            let now = now_ms();
-            let next_at = if enabled { kept_next(existing.as_ref(), &spec, tz, missed.is_some(), now).or_else(|| next_after(&spec, tz, now)) } else { None };
-            if enabled && next_at.is_none() {
-                return Err(MiniError::invalid("That schedule never runs."));
-            }
-            let queued = match (existing.as_ref(), missed.is_some() && enabled) {
-                (Some(x), true) => x.queued.clone(),
-                _ => Vec::new(),
-            };
-            let e = Entry {
-                id: id.into(),
-                app_id: app_id.into(),
-                context: ctx.clone(),
-                label,
-                spec,
-                tz_offset_minutes: tz,
-                catch_up,
-                action: action.into(),
-                input,
-                enabled,
-                created_at: existing.as_ref().map_or(now, |x| x.created_at),
-                updated_at: now,
-                next_at,
-                last_at: existing.as_ref().and_then(|x| x.last_at),
-                last_status: existing.as_ref().and_then(|x| x.last_status.clone()),
-                last_error: existing.as_ref().and_then(|x| x.last_error.clone()),
-                last_invocation: existing.as_ref().and_then(|x| x.last_invocation.clone()),
-                runs: existing.as_ref().map_or(0, |x| x.runs),
-                // Setting a schedule starts a fresh count and clears the reason it was switched off.
-                pause_after_failures,
-                consecutive_failures: 0,
-                paused_reason: None,
-                missed,
-                missed_cap,
-                queued,
-            };
-            // A durable entry set again unchanged: nothing is written, so an app that registers its schedules again and again
-            // leaves no trail.
-            if e.missed.is_some() && existing.as_ref().is_some_and(|x| same_entry(x, &e)) {
-                return Ok((json!({ "schedule": existing.map(|x| x.view()).unwrap_or(Value::Null), "unchanged": true }), None));
-            }
-            save(state, &e)?;
+            let e = saved.ok_or_else(|| MiniError::internal("The schedule kept changing while it was being set."))?;
             reindex(state)?;
             state.log(
                 actor,
@@ -728,7 +870,7 @@ fn handle_inner(state: &HostState, me: Option<&S>, actor: &Actor, app_id: &str, 
                 Some(action),
                 format!("{} scheduled {} ({})", app.manifest.name, e.label.as_deref().unwrap_or(&def.title), describe(&e.spec)),
                 "ok",
-                json!({ "schedule": id, "enabled": enabled, "nextAt": next_at, "by": actor.kind_str() }),
+                json!({ "schedule": id, "enabled": enabled, "nextAt": e.next_at, "by": actor.kind_str() }),
                 None,
                 Some(ctx),
             );
@@ -742,7 +884,12 @@ fn handle_inner(state: &HostState, me: Option<&S>, actor: &Actor, app_id: &str, 
 /// setting it again never pushes a run out or drops one. A plain entry whose time already passed starts afresh, as it always
 /// has, and so does one due later than its first time after now (a clock that jumped ahead and was put right).
 fn kept_next(existing: Option<&Entry>, spec: &Spec, tz: i32, durable: bool, now: i64) -> Option<i64> {
-    let same_times = existing.filter(|x| x.enabled && x.spec == *spec && x.tz_offset_minutes == tz);
+    let same_times = existing.filter(|x| {
+        x.enabled && x.tz_offset_minutes == tz && match (&x.spec, spec) {
+            (Spec::Calendar { slots: a, .. }, Spec::Calendar { slots: b, .. }) => a == b,
+            (a, b) => a == b,
+        }
+    });
     let first = next_after(spec, tz, now + 1_000);
     same_times.and_then(|x| x.next_at).filter(|n| (*n > now || durable) && first.is_some_and(|f| *n <= f))
 }
@@ -922,6 +1069,7 @@ impl Scheduler {
                 continue;
             }
             let Some(due) = e.next_at.filter(|n| e.enabled && *n <= now + 1_000) else { continue };
+            let wake = Wake::from_cursor(&e.spec, due);
             // A window that passed while Mini was closed or the Mac slept: run it once if the entry catches up and it is not
             // stale; otherwise skip it. Either way the entry moves strictly past `now`, so it can never fire twice for it.
             if now - due > MISSED_AFTER_MS && (!e.effective_catch_up() || now - due > MAX_CATCH_UP_AGE_MS) {
@@ -938,15 +1086,14 @@ impl Scheduler {
             if paused {
                 continue;
             }
-            if !self.running.lock().unwrap().insert(k.clone()) {
+            let Some(busy) = Busy::claim(&self.running, k) else {
                 self.state.log(&Actor::App { app_id: e.app_id.clone() }, Some(&e.app_id), "schedule.run", Some(&e.action), format!("Skipped {}: the previous run is still going", title_of(&e)), "error", json!({ "schedule": e.id, "skipped": true, "scheduledFor": due }), None, Some(&e.context));
                 continue;
-            }
+            };
             let state = self.state.clone();
-            let busy = Busy(self.running.clone(), k);
             handles.push(tokio::spawn(async move {
                 let _busy = busy;
-                fire(&state, e, due, false).await;
+                fire(&state, e, wake, false).await;
             }));
         }
         reindex(&self.state)?;
@@ -962,9 +1109,11 @@ impl Scheduler {
             return Ok(None);
         }
         if e.next_at.is_some_and(|n| n <= now + 1_000) {
-            let running = self.running.lock().unwrap().contains(key);
-            let mut news = Recorded::default();
-            update(&self.state, key, |cur| news = record_due(cur, now, paused, running))?;
+            let news = {
+                let running = self.running.lock().unwrap();
+                let occurrence = running.get(key).copied().flatten();
+                update(&self.state, key, |cur| record_due(cur, now, paused, occurrence))?.unwrap_or_default()
+            };
             let ctx = &e.context;
             let actor = Actor::App { app_id: e.app_id.clone() };
             if news.dropped > 0 || news.stale {
@@ -982,7 +1131,7 @@ impl Scheduler {
         if paused {
             return Ok(None);
         }
-        let waits = load(&self.state, key)?.is_some_and(|x| x.enabled && !x.queued.is_empty());
+        let waits = load(&self.state, key)?.is_some_and(|x| x.enabled && x.queued_wake().is_some());
         Ok(if waits { self.drain(key.to_string()) } else { None })
     }
 
@@ -991,38 +1140,43 @@ impl Scheduler {
     /// with the same `scheduledFor`, if the entry's policy keeps it (it was missed while Mini was closed) and it is not older
     /// than 18 hours ([`prune_queued`], before each run).
     fn drain(&self, key: String) -> Option<JoinHandle<()>> {
-        if !self.running.lock().unwrap().insert(key.clone()) {
-            return None;
-        }
+        let busy = Busy::claim(&self.running, key.clone())?;
         let state = self.state.clone();
-        let busy = Busy(self.running.clone(), key.clone());
         let started = self.started;
         Some(tokio::spawn(async move {
-            let _busy = busy;
             loop {
                 if crate::background::paused(&state) {
                     break;
                 }
-                let mut pruned = Recorded::default();
-                if update(&state, &key, |cur| pruned = prune_queued(cur, now_ms(), started)).is_err() {
-                    break;
-                }
-                let Ok(Some(e)) = load(&state, &key) else { break };
+                let (e, pruned, wake) = {
+                    let mut running = busy.0.lock().unwrap();
+                    let Ok(Some(pruned)) = update(&state, &key, |cur| prune_queued(cur, now_ms(), started)) else { break };
+                    let Ok(Some(e)) = load(&state, &key) else { break };
+                    let wake = e.queued_wake();
+                    *running.get_mut(&key).unwrap() = match wake {
+                        Some(Wake::Occurrence(at)) => Some(at),
+                        _ => None,
+                    };
+                    (e, pruned, wake)
+                };
                 if pruned.dropped > 0 {
                     let why = if pruned.stale { "missed runs older than 18 hours are not made up" } else { "this schedule's policy keeps no more of the runs missed while Mini was closed" };
                     state.log(&Actor::App { app_id: e.app_id.clone() }, Some(&e.app_id), "schedule.missed", Some(&e.action), format!("Skipped {} waiting run{} of {}: {why}", pruned.dropped, if pruned.dropped > 1 { "s" } else { "" }, title_of(&e)), "ok", json!({ "schedule": e.id, "skipped": pruned.dropped, "stale": pruned.stale, "reason": why }), None, Some(&e.context));
                 }
-                let Some(&due) = e.queued.first() else { break };
+                let Some(wake) = wake else { break };
                 // Off, or its app turned off: what waits is kept for when it is on again (an app that is gone is dropped by `fire`).
                 if !e.enabled || app_off(&state, &e) {
                     break;
                 }
-                let mut run = e.clone();
-                if let Value::Object(m) = &mut run.input {
-                    m.insert("scheduledFor".into(), json!(due));
-                }
-                fire(&state, run, due, false).await;
-                if update(&state, &key, |cur| cur.queued.retain(|x| *x != due)).is_err() {
+                fire(&state, e, wake, false).await;
+                if update(&state, &key, |cur| match wake {
+                    Wake::Occurrence(at) => cur.queued.retain(|x| *x != at),
+                    Wake::CalendarRefresh(at) => {
+                        if let Some(queue) = cur.calendar_queue.as_mut().filter(|q| q.refresh_at == Some(at)) {
+                            queue.refresh_at = None;
+                        }
+                    }
+                }).is_err() {
                     break;
                 }
             }
@@ -1080,13 +1234,13 @@ struct Recorded {
 /// the missed ones (late by more than [`MISSED_AFTER_MS`], or due while paused), none older than [`MAX_CATCH_UP_AGE_MS`]. The
 /// list keeps at most [`Entry::queue_bound`] windows waiting, the newest, besides the one `running`. Safe to repeat: a window
 /// already listed is listed once.
-fn record_due(e: &mut Entry, now: i64, paused: bool, running: bool) -> Recorded {
+fn record_due(e: &mut Entry, now: i64, paused: bool, running: Option<i64>) -> Recorded {
     let mut out = Recorded::default();
-    let Some(first) = e.next_at.filter(|n| e.enabled && *n <= now + 1_000) else { return out };
+    let Some(first) = e.next_at.filter(|n| e.enabled && e.missed.is_some() && *n <= now + 1_000) else { return out };
     let oldest = now - MAX_CATCH_UP_AGE_MS;
     // windows older than the bound are not looked at one by one (a minute schedule closed for a month is 43 200 of them)
     let mut w = if first < oldest {
-        out.stale = true;
+        out.stale = matches!(Wake::from_cursor(&e.spec, first), Wake::Occurrence(_));
         next_after(&e.spec, e.tz_offset_minutes, oldest - 1)
     } else {
         Some(first)
@@ -1100,7 +1254,10 @@ fn record_due(e: &mut Entry, now: i64, paused: bool, running: bool) -> Recorded 
         if looked > 5_000 {
             break;
         }
-        if paused || now - x > MISSED_AFTER_MS {
+        if let Wake::CalendarRefresh(at) = Wake::from_cursor(&e.spec, x) {
+            let queue = e.calendar_queue.get_or_insert_with(CalendarQueue::default);
+            queue.refresh_at = queue.refresh_at.max(Some(at));
+        } else if paused || now - x > MISSED_AFTER_MS {
             missed.push_back(x);
             if missed.len() > keep {
                 missed.pop_front();
@@ -1119,13 +1276,22 @@ fn record_due(e: &mut Entry, now: i64, paused: bool, running: bool) -> Recorded 
     let mut queued: Vec<i64> = e.queued.iter().copied().chain(missed).chain(fresh).collect();
     queued.sort_unstable();
     queued.dedup();
-    // the run going on is never dropped; of the rest, the newest are kept
-    let protected = usize::from(running && !queued.is_empty());
-    let over = queued.len().saturating_sub(protected + e.queue_bound());
-    if over > 0 {
-        queued.drain(protected..protected + over);
-        out.dropped += over;
-    }
+    // The in-flight real occurrence is protected. Keep the newest real rows waiting behind it.
+    let mut remaining = e.queue_bound();
+    queued.reverse();
+    let before = queued.len();
+    queued.retain(|at| {
+        if Some(*at) == running {
+            true
+        } else if remaining > 0 {
+            remaining -= 1;
+            true
+        } else {
+            false
+        }
+    });
+    queued.reverse();
+    out.dropped += before - queued.len();
     e.queued = queued;
     out
 }
@@ -1139,6 +1305,9 @@ fn prune_queued(e: &mut Entry, now: i64, started: i64) -> Recorded {
     let mut out = Recorded::default();
     let before = e.queued.len();
     e.queued.retain(|w| now - *w <= MAX_CATCH_UP_AGE_MS);
+    if let Some(queue) = e.calendar_queue.as_mut() {
+        queue.refresh_at = queue.refresh_at.filter(|at| now - *at <= MAX_CATCH_UP_AGE_MS);
+    }
     out.stale = e.queued.len() < before;
     let left_over: Vec<i64> = e.queued.iter().copied().filter(|w| *w < started && now - *w > MISSED_AFTER_MS).collect();
     let keep = e.missed_keep();
@@ -1166,6 +1335,15 @@ fn pause_changed(e: &Event) -> bool {
 /// Marks an entry as running until dropped, so a failed or cancelled run never leaves it stuck.
 struct Busy(Running, String);
 
+impl Busy {
+    fn claim(running: &Running, key: String) -> Option<Self> {
+        let mut entries = running.lock().unwrap();
+        let std::collections::hash_map::Entry::Vacant(slot) = entries.entry(key.clone()) else { return None };
+        slot.insert(None);
+        Some(Self(running.clone(), key))
+    }
+}
+
 impl Drop for Busy {
     fn drop(&mut self) {
         if let Ok(mut set) = self.0.lock() {
@@ -1179,7 +1357,11 @@ fn title_of(e: &Entry) -> String {
 }
 
 /// Run an entry once. `manual` is a `run` (not the minute tick): it does not move `nextAt`, and failures do not switch off an entry that is already off.
-async fn fire(state: &S, e: Entry, due: i64, manual: bool) {
+async fn fire(state: &S, e: Entry, wake: Wake, manual: bool) {
+    let (due, refresh) = match wake {
+        Wake::Occurrence(at) => (at, false),
+        Wake::CalendarRefresh(at) => (at, true),
+    };
     let actor = Actor::App { app_id: e.app_id.clone() };
     let key = e.key();
     // The app or the workspace may be gone: drop the schedule instead of running it elsewhere.
@@ -1197,7 +1379,24 @@ async fn fire(state: &S, e: Entry, due: i64, manual: bool) {
         return;
     }
     let started = now_ms();
-    let req = InvokeRequest { action: e.action.clone(), input: e.input.clone(), context: Some(e.context.clone()), task: None, wait_ms: FIRE_WAIT_MS };
+    let mut input = e.input.clone();
+    if refresh && !apps::visible_app(state, &e.context, &e.app_id).ok().flatten()
+        .is_some_and(|app| app.manifest.action(&e.action).is_some_and(|def| def.input["properties"]["calendarRefresh"]["type"] == "boolean"))
+    {
+        return; // A downgraded app must not treat a maintenance wake as a routine run.
+    }
+    let calendar = matches!(e.spec, Spec::Calendar { .. });
+    if !manual && (e.missed.is_some() || calendar || refresh) {
+        if let Some(args) = input.as_object_mut() {
+            args.insert("scheduledFor".into(), json!(due));
+            if refresh {
+                args.insert("calendarRefresh".into(), json!(true));
+            } else if calendar {
+                args.remove("calendarRefresh");
+            }
+        }
+    }
+    let req = InvokeRequest { action: e.action.clone(), input, context: Some(e.context.clone()), task: None, wait_ms: FIRE_WAIT_MS };
     let res = dispatch::invoke(state, actor.clone(), req).await;
     let (status, invocation, error, request) = match &res {
         Ok(InvokeResponse::Ok { invocation, .. }) => ("ok", Some(invocation.clone()), None, None),
@@ -1225,6 +1424,9 @@ async fn fire(state: &S, e: Entry, due: i64, manual: bool) {
         Some(&e.context),
     );
     state.emit(Event::new("schedule.fired", json!({ "id": e.id, "status": status, "at": due })).for_app(&e.app_id));
+    if refresh {
+        return; // Maintenance cannot reset the routine's health or pause a waiting occurrence.
+    }
     // Re-read: the app may have changed or removed it while it ran. Only the run's own fields change, atomically, so a newer
     // `nextAt` or edit written while the run was going is kept.
     let failed = matches!(status, "error" | "denied");
@@ -1247,6 +1449,7 @@ async fn fire(state: &S, e: Entry, due: i64, manual: bool) {
                 cur.enabled = false;
                 cur.next_at = None;
                 cur.queued.clear();
+                cur.calendar_queue = None;
                 cur.paused_reason = Some(why.clone());
                 paused = Some((why, n));
             }
@@ -1280,7 +1483,7 @@ mod tests {
             id: "x".into(), app_id: "a".into(), context: Context::default(), label: None, spec, tz_offset_minutes: 0, catch_up, action: "a.b.v1".into(),
             input: json!({}), enabled: true, created_at: 0, updated_at: 0, next_at: None, last_at: None, last_status: None, last_error: None,
             last_invocation: None, runs: 0, pause_after_failures: None, consecutive_failures: 0, paused_reason: None,
-            missed: None, missed_cap: None, queued: Vec::new(),
+            missed: None, missed_cap: None, queued: Vec::new(), calendar_queue: None,
         };
         let daily = Spec::Daily { at: "08:30".into(), days: vec![1, 2, 3, 4, 5] };
         let cron = Spec::Cron { expr: "*/5 * * * *".into() };
@@ -1297,7 +1500,7 @@ mod tests {
             id: "x".into(), app_id: "a".into(), context: Context::default(), label: None, spec: Spec::Every { minutes: 60 }, tz_offset_minutes: 0, catch_up: None,
             action: "a.b.v1".into(), input: json!({}), enabled: true, created_at: 0, updated_at: 0, next_at: Some(next_at), last_at: None, last_status: None,
             last_error: None, last_invocation: None, runs: 0, pause_after_failures: None, consecutive_failures: 0, paused_reason: None,
-            missed: Some(missed), missed_cap: cap, queued: Vec::new(),
+            missed: Some(missed), missed_cap: cap, queued: Vec::new(), calendar_queue: None,
         }
     }
 
@@ -1308,12 +1511,12 @@ mod tests {
         let now = MON + 2 * H + 30 * MINUTE;
         for (policy, cap, want) in [(Missed::Skip, None, vec![]), (Missed::Once, None, vec![MON + 2 * H]), (Missed::Each, Some(2), vec![MON + H, MON + 2 * H]), (Missed::Each, None, vec![MON, MON + H, MON + 2 * H])] {
             let mut e = durable(policy, cap, MON);
-            let r = record_due(&mut e, now, false, false);
+            let r = record_due(&mut e, now, false, None);
             assert_eq!(e.queued, want, "{policy:?} {cap:?}");
             assert_eq!(r.dropped, 3 - want.len());
             assert_eq!(e.next_at, Some(MON + 3 * H), "moved past now");
             // a second look in the same minute records nothing more
-            let again = record_due(&mut e, now + 1_000, false, false);
+            let again = record_due(&mut e, now + 1_000, false, None);
             assert_eq!((e.queued.clone(), again.dropped), (want, 0));
         }
     }
@@ -1321,20 +1524,20 @@ mod tests {
     #[test]
     fn a_window_due_on_time_is_queued_and_one_while_paused_is_held_by_the_policy() {
         let mut e = durable(Missed::Once, None, MON);
-        record_due(&mut e, MON + 500, false, false);
+        record_due(&mut e, MON + 500, false, None);
         assert_eq!(e.queued, vec![MON], "on time");
         // paused through the next two windows: one is kept (the newest) besides the run going on
-        record_due(&mut e, MON + 60 * MINUTE + 500, true, true);
-        let r = record_due(&mut e, MON + 120 * MINUTE + 500, true, true);
+        record_due(&mut e, MON + 60 * MINUTE + 500, true, Some(MON));
+        let r = record_due(&mut e, MON + 120 * MINUTE + 500, true, Some(MON));
         assert_eq!(e.queued, vec![MON, MON + 120 * MINUTE]);
         assert_eq!((r.held, r.dropped), (1, 1));
         // skip keeps nothing missed or paused, and only one on-time window behind a run
         let mut s = durable(Missed::Skip, None, MON);
-        record_due(&mut s, MON + 500, true, false);
+        record_due(&mut s, MON + 500, true, None);
         assert!(s.queued.is_empty());
         // a window older than 18 hours is never made up
         let mut old = durable(Missed::Each, Some(50), MON);
-        let r = record_due(&mut old, MON + 40 * 60 * MINUTE, false, false);
+        let r = record_due(&mut old, MON + 40 * 60 * MINUTE, false, None);
         assert!(r.stale);
         assert!(old.queued.iter().all(|w| *w >= MON + 22 * 60 * MINUTE), "{:?}", old.queued);
         assert_eq!(old.queued.len(), 18);
@@ -1346,7 +1549,7 @@ mod tests {
         const YEAR: i64 = 365 * 24 * H;
         // an hourly entry; the clock jumps a year ahead and the host looks there, so the entry moves on to a time a year out
         let mut e = durable(Missed::Once, None, MON + H);
-        record_due(&mut e, MON + YEAR + 30 * MINUTE, false, false);
+        record_due(&mut e, MON + YEAR + 30 * MINUTE, false, None);
         assert!(e.next_at.unwrap() > MON + YEAR);
         // the clock is put right: set again with the same times, it is due at its first time after now, not a year out
         let back = MON + 10 * MINUTE;
@@ -1357,7 +1560,7 @@ mod tests {
         assert!(!realign(&mut e, back + 1_000));
         // an entry on its own time is left alone, also in the last second of a minute (the tick looks a second ahead)
         let mut on_time = durable(Missed::Once, None, MON + H);
-        record_due(&mut on_time, MON + H - 500, false, false);
+        record_due(&mut on_time, MON + H - 500, false, None);
         assert_eq!(on_time.next_at, Some(MON + 2 * H));
         assert_eq!(kept_next(Some(&on_time), &on_time.spec, 0, true, MON + H - 500), Some(MON + 2 * H));
         assert!(!realign(&mut on_time, MON + H - 500));
@@ -1434,6 +1637,129 @@ mod tests {
         // From Friday 04:00 UTC, the next one is Monday.
         let fri = MON + 4 * 86_400_000 + 4 * 60 * MINUTE;
         assert_eq!(next_after(&s, 330, fri), Some(MON + 7 * 86_400_000 + 3 * 60 * MINUTE));
+    }
+
+    #[test]
+    fn calendar_keeps_future_slots_without_worker_completion() {
+        let first = 1_766_560_200_000;
+        let second = first + 25 * 60 * MINUTE;
+        let spec = parse_spec(&json!({"cron": "0 9 1 7 *", "calendarSlots": [first, second]})).unwrap();
+        assert_eq!(next_after(&spec, 0, first - 1), Some(first));
+        assert_eq!(next_after(&spec, 0, first + 1_000), Some(second));
+        assert_eq!(next_after(&spec, 0, second), Some(second + 60 * MINUTE));
+        assert_eq!(spec, Spec::Calendar { slots: vec![first, second], fallback_cron: Some("0 9 1 7 *".into()) });
+        assert!(parse_spec(&json!({"cron": "0 9 1 7 *", "calendarSlots": [second, first]})).is_err());
+        assert!(parse_spec(&json!({"cron": "0 9 1 7 *", "calendarSlots": [first], "calendarFallbackCron": "bad"})).is_err());
+    }
+
+    #[test]
+    fn persisted_calendar_has_a_baseline_readable_cron_and_occurrence_cursor() {
+        #[derive(Deserialize)]
+        #[serde(tag = "kind", rename_all = "camelCase")]
+        enum BaselineSpec {
+            Cron { expr: String },
+        }
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct BaselineEntry {
+            spec: BaselineSpec,
+            next_at: Option<i64>,
+            queued: Vec<i64>,
+        }
+
+        let last = MON + 9 * HOUR;
+        let refresh = last + HOUR;
+        let mut e = durable(Missed::Once, None, last);
+        e.spec = parse_spec(&json!({
+            "cron": "0 9 2 11 *", "calendarSlots": [last], "calendarFallbackCron": "0 9 * * 1-5",
+        })).unwrap();
+        e.queued = vec![last - 24 * HOUR];
+        e.calendar_queue = Some(CalendarQueue::default());
+        let baseline: BaselineEntry = serde_json::from_value(encode_entry(&e).unwrap()).unwrap();
+        assert_eq!(baseline.next_at, Some(last));
+
+        e.next_at = Some(refresh);
+        e.calendar_queue.as_mut().unwrap().refresh_at = Some(refresh);
+        let raw = encode_entry(&e).unwrap();
+        let baseline: BaselineEntry = serde_json::from_value(raw.clone()).unwrap();
+        let BaselineSpec::Cron { expr } = baseline.spec;
+        assert_eq!(expr, "0 9 * * 1-5");
+        assert_eq!(baseline.next_at, Some(last + 24 * HOUR));
+        assert_eq!(baseline.queued, e.queued);
+        assert_eq!(e.view()["spec"], json!({ "kind": "calendar", "slots": [last] }));
+        assert!(same_entry(&decode_entry(raw.clone()).unwrap(), &e));
+
+        // An old Host that writes the row back drops the optional fields. The new Host
+        // still reads the remaining cron and real queue when the profile returns.
+        let mut rewritten = raw;
+        let fields = rewritten.as_object_mut().unwrap();
+        fields.remove("calendar");
+        fields.remove("calendarQueue");
+        let restored = decode_entry(rewritten).unwrap();
+        assert_eq!(restored.spec, Spec::Cron { expr });
+        assert_eq!(restored.next_at, Some(last + 24 * HOUR));
+        assert_eq!(restored.queued, e.queued);
+
+        e.enabled = false;
+        e.next_at = None;
+        let baseline: BaselineEntry = serde_json::from_value(encode_entry(&e).unwrap()).unwrap();
+        assert_eq!(baseline.next_at, None);
+    }
+
+    #[test]
+    fn calendar_only_rows_gain_a_fallback_when_registered_again() {
+        let mut legacy = durable(Missed::Once, None, MON);
+        legacy.spec = Spec::Calendar { slots: vec![MON], fallback_cron: None };
+        let raw = encode_entry(&legacy).unwrap();
+        assert_eq!(raw["spec"], json!({ "kind": "calendar", "slots": [MON] }));
+        assert!(raw.get("calendar").is_none());
+
+        let mut e = decode_entry(raw).unwrap();
+        let spec = parse_spec(&json!({
+            "cron": "0 0 2 11 *", "calendarSlots": [MON], "calendarFallbackCron": "0 0 * * *",
+        })).unwrap();
+        assert_ne!(e.spec, spec);
+        assert_eq!(kept_next(Some(&e), &spec, 0, true, MON + MINUTE), Some(MON));
+        e.spec = spec;
+        let raw = encode_entry(&e).unwrap();
+        assert_eq!(raw["spec"], json!({ "kind": "cron", "expr": "0 0 * * *" }));
+        assert_eq!(raw["nextAt"], MON);
+        assert!(same_entry(&decode_entry(raw).unwrap(), &e));
+    }
+
+    #[test]
+    fn calendar_catch_up_keeps_real_occurrences_under_each_missed_policy() {
+        let last = MON + MINUTE;
+        let refresh = last + 3 * HOUR;
+        let now = refresh + 5 * MINUTE;
+        for (policy, want) in [
+            (Missed::Skip, vec![]),
+            (Missed::Once, vec![last]),
+            (Missed::Each, vec![MON, last]),
+        ] {
+            let mut e = durable(policy, Some(2), MON);
+            e.spec = Spec::Calendar { slots: vec![MON, last], fallback_cron: None };
+            let recorded = record_due(&mut e, now, false, None);
+            assert_eq!(recorded.dropped, 2 - want.len());
+            assert_eq!(e.queued, want);
+            assert_eq!(e.next_at, Some(refresh + HOUR));
+            assert_eq!(prune_queued(&mut e, now, now).dropped, 0);
+            assert_eq!(e.calendar_queue.unwrap().refresh_at, Some(refresh));
+        }
+    }
+
+    #[test]
+    fn legacy_calendar_queue_recovers_hourly_refresh_without_losing_rotated_out_slots() {
+        let mut legacy = durable(Missed::Once, None, MON + 2 * HOUR);
+        legacy.spec = Spec::Calendar { slots: vec![MON], fallback_cron: None };
+        legacy.queued = vec![MON - MINUTE, MON + HOUR];
+        let mut e = decode_entry(serde_json::to_value(legacy).unwrap()).unwrap();
+        assert_eq!(e.queued, vec![MON - MINUTE]);
+        assert_eq!(e.queued_wake(), Some(Wake::Occurrence(MON - MINUTE)));
+        assert_eq!(e.view()["queued"], json!([MON - MINUTE]));
+        assert!(e.view().get("calendarQueue").is_none());
+        e.queued.clear();
+        assert_eq!(e.queued_wake(), Some(Wake::CalendarRefresh(MON + HOUR)));
     }
 
     #[test]

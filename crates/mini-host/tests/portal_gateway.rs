@@ -196,14 +196,15 @@ impl Rig {
             let (st, r) = call("POST", format!("{base}/api/v1/apps/install/confirm"), &shell, Some(json!({"reviewId": r["review"]["id"], "grants": ["model"]}))).await;
             assert_eq!(st, 200, "{r}");
         }
-        let (_, tok) = call("POST", format!("{base}/api/v1/apps/dev.test.chat/token"), &shell, Some(json!({"instance": "i1"}))).await;
-        let app = tok["token"].as_str().unwrap().to_string();
         let (st, acct) = call("POST", format!("{base}/api/v1/accounts"), &shell, Some(json!({"portalUrl": url, "email": "ada@acme.test", "password": "x"}))).await;
         assert_eq!(st, 200, "{acct}");
         let account = acct["id"].as_str().unwrap().to_string();
         let ctx = Context { account: Some(account.clone()), org: Some("org_1".into()), workspace: format!("{account}/ws_e"), project: None };
         let (st, r) = call("PUT", format!("{base}/api/v1/contexts/active"), &shell, Some(json!({"account": account, "org": "org_1", "workspace": ctx.workspace}))).await;
         assert_eq!(st, 200, "{r}");
+        let (st, tok) = call("POST", format!("{base}/api/v1/apps/dev.test.chat/token"), &shell, Some(json!({"instance": "i1"}))).await;
+        assert_eq!(st, 200, "{tok}");
+        let app = tok["token"].as_str().unwrap().to_string();
         Rig { host, mock, app, account, ctx, stop_portal: Some(stop), _dir: dir }
     }
 

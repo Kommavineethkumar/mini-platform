@@ -21,7 +21,8 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, VecDeque};
 use std::convert::Infallible;
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 use tokio::sync::{broadcast, oneshot, Notify};
 
@@ -37,7 +38,16 @@ mod pages;
 pub use pages::landing;
 use pages::status_page;
 
-pub const MAX_SESSIONS: usize = 64;
+pub const MAX_SESSIONS: usize = 1024;
+const SWEEP_INTERVAL_MS: i64 = 30_000;
+
+fn max_sessions() -> usize {
+    std::env::var("MINI_PORTAL_MAX_RELAY_SESSIONS")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+        .filter(|&n| n >= 1)
+        .unwrap_or(MAX_SESSIONS)
+}
 pub const MAX_SESSION_ASSET_BYTES: usize = 4 * 1024 * 1024;
 pub const DEFAULT_SESSION_TTL_MS: i64 = 4 * 3600 * 1000;
 pub const MAX_SESSION_TTL_MS: i64 = 24 * 3600 * 1000;
@@ -61,7 +71,7 @@ pub fn sha256_hex(input: &[u8]) -> String {
 #[derive(Debug, Clone)]
 pub struct AssetFile {
     pub content_type: String,
-    pub bytes: Vec<u8>,
+    pub bytes: axum::body::Bytes,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -110,7 +120,7 @@ struct SessionInner {
     pair_expires_at: i64,
     failed_pairs: u32,
     expires_at: i64,
-    assets: HashMap<String, AssetFile>,
+    assets: HashMap<String, Arc<AssetFile>>,
     snapshot: Value,
     devices: Vec<DeviceEntry>,
     queued: VecDeque<QueuedCommand>,
@@ -133,9 +143,32 @@ struct RelaySession {
 #[derive(Clone, Default)]
 pub struct RelayHub {
     sessions: Arc<Mutex<HashMap<String, Arc<RelaySession>>>>,
+    asset_intern: Arc<Mutex<HashMap<String, Weak<AssetFile>>>>,
+    last_sweep: Arc<AtomicI64>,
 }
 
 impl RelayHub {
+    fn intern_asset(&self, content_type: String, bytes: Vec<u8>) -> Arc<AssetFile> {
+        let mut h = Sha256::new();
+        h.update(content_type.as_bytes());
+        h.update(b"\0");
+        h.update(&bytes);
+        let key = hex::encode(h.finalize());
+        let mut intern = self.asset_intern.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(existing) = intern.get(&key).and_then(Weak::upgrade) {
+            return existing;
+        }
+        if intern.len() >= 256 {
+            intern.retain(|_, w| w.strong_count() > 0);
+        }
+        let arc = Arc::new(AssetFile {
+            content_type,
+            bytes: axum::body::Bytes::from(bytes),
+        });
+        intern.insert(key, Arc::downgrade(&arc));
+        arc
+    }
+
     fn sweep_locked(map: &mut HashMap<String, Arc<RelaySession>>, now: i64) {
         map.retain(|_, s| {
             let mut inner = s.inner.lock().unwrap_or_else(|e| e.into_inner());
@@ -151,13 +184,46 @@ impl RelayHub {
         });
     }
 
+    fn maybe_sweep_locked(&self, map: &mut HashMap<String, Arc<RelaySession>>, now: i64) {
+        let prev = self.last_sweep.load(Ordering::Relaxed);
+        if now.saturating_sub(prev) >= SWEEP_INTERVAL_MS
+            && self
+                .last_sweep
+                .compare_exchange(prev, now, Ordering::Relaxed, Ordering::Relaxed)
+                .is_ok()
+        {
+            Self::sweep_locked(map, now);
+        }
+    }
+
     fn get_session(&self, id: &str) -> Result<Arc<RelaySession>, ApiError> {
         let now = now_ms();
         let mut map = self.sessions.lock().unwrap_or_else(|e| e.into_inner());
-        Self::sweep_locked(&mut map, now);
-        map.get(id)
-            .cloned()
-            .ok_or_else(|| ApiError(MiniError::not_found("This remote session has ended or does not exist.")))
+        self.maybe_sweep_locked(&mut map, now);
+        let Some(session) = map.get(id).cloned() else {
+            return Err(ApiError(MiniError::not_found(
+                "This remote session has ended or does not exist.",
+            )));
+        };
+        let expired = {
+            let mut inner = session.inner.lock().unwrap_or_else(|e| e.into_inner());
+            if inner.closed || inner.expires_at <= now {
+                inner.closed = true;
+                inner.waiters.clear();
+                true
+            } else {
+                false
+            }
+        };
+        if expired {
+            map.remove(id);
+            let _ = session.updates.send("__close__".into());
+            session.host_notify.notify_waiters();
+            return Err(ApiError(MiniError::not_found(
+                "This remote session has ended or does not exist.",
+            )));
+        }
+        Ok(session)
     }
 }
 
@@ -310,10 +376,7 @@ async fn create_session(
         }
         assets.insert(
             path,
-            AssetFile {
-                content_type: file.content_type,
-                bytes,
-            },
+            state.inner.relay.intern_asset(file.content_type, bytes),
         );
     }
 
@@ -354,7 +417,8 @@ async fn create_session(
     {
         let mut map = state.inner.relay.sessions.lock().unwrap_or_else(|e| e.into_inner());
         RelayHub::sweep_locked(&mut map, now);
-        if map.len() >= MAX_SESSIONS {
+        state.inner.relay.last_sweep.store(now, Ordering::Relaxed);
+        if map.len() >= max_sessions() {
             return Err(ApiError(MiniError::new(
                 ErrorCode::Conflict,
                 "Too many active relay sessions on this portal.",
@@ -811,10 +875,10 @@ fn serve_session_asset(session: &RelaySession, rel_path: &str) -> Response {
     }
     Response::builder()
         .status(StatusCode::OK)
-        .header(header::CONTENT_TYPE, asset.content_type)
+        .header(header::CONTENT_TYPE, asset.content_type.as_str())
         .header(header::CACHE_CONTROL, "private, max-age=300")
         .header("x-content-type-options", "nosniff")
-        .body(Body::from(asset.bytes))
+        .body(Body::from(asset.bytes.clone()))
         .unwrap()
 }
 

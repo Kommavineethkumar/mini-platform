@@ -47,6 +47,14 @@ pub const UNAVAILABLE_EVIDENCE: &str = "unavailable";
 /// Shown in every import receipt that names a source lead.
 pub const LEAD_RULE: &str =
     "A mapped lead is given the lead role only if they can already see the destination workspace.";
+/// Largest project export bundle (compact JSON of `manifest` + `payload`) accepted for export and import.
+/// Holds multi-artifact projects (each snapshot is up to 512 KiB) while keeping memory and single-transaction
+/// imports bounded.
+pub const MAX_BUNDLE_BYTES: usize = 16 * 1024 * 1024;
+/// HTTP body limit for `POST /workspaces/{ws}/project-imports`: leaves room around [`MAX_BUNDLE_BYTES`]
+/// for the `{bundle, identityMap, name}` envelope and JSON whitespace.
+pub const MAX_IMPORT_BODY_BYTES: usize = MAX_BUNDLE_BYTES + 2 * 1024 * 1024;
+const TOO_LARGE: &str = "project_transfer_too_large";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -222,6 +230,48 @@ pub struct ImportIn {
 
 fn invalid(code: &str, msg: impl Into<String>) -> MiniError {
     MiniError::invalid(msg.into()).with_detail(json!({"code": code}))
+}
+
+pub fn is_too_large(e: &MiniError) -> bool {
+    e.detail.as_ref().and_then(|d| d["code"].as_str()) == Some(TOO_LARGE)
+}
+
+/// Compact JSON byte length of `v` without allocating a serialized buffer.
+fn json_bytes(v: &Value) -> MiniResult<usize> {
+    struct Counter(usize);
+    impl std::io::Write for Counter {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0 += buf.len();
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let mut counter = Counter(0);
+    serde_json::to_writer(&mut counter, v).map_err(|e| MiniError::internal(e.to_string()))?;
+    Ok(counter.0)
+}
+
+/// Over the aggregate bundle size limit: the route answers `413 too_large`, like collab rooms and messages.
+fn check_bundle_size(bundle: &Value, exporting: bool) -> MiniResult<()> {
+    let bytes = json_bytes(bundle)?;
+    if bytes <= MAX_BUNDLE_BYTES {
+        return Ok(());
+    }
+    let mb = MAX_BUNDLE_BYTES / (1024 * 1024);
+    let msg = if exporting {
+        format!(
+            "This project export is too large ({bytes} bytes; the limit is {mb} MB). Select fewer shared artifacts and try again."
+        )
+    } else {
+        format!("This project bundle is too large ({bytes} bytes; the limit is {mb} MB).")
+    };
+    Err(MiniError::invalid(msg).with_detail(json!({
+        "code": TOO_LARGE,
+        "bytes": bytes,
+        "maxBytes": MAX_BUNDLE_BYTES,
+    })))
 }
 
 fn from_json<T: DeserializeOwned>(v: Value) -> MiniResult<T> {
@@ -639,6 +689,8 @@ pub fn export(
         excluded: c.excluded,
         unavailable_links: c.unavailable_links,
     };
+    let bundle = json!({"manifest": &manifest, "payload": &c.payload});
+    check_bundle_size(&bundle, true)?;
     audit(
         tx,
         Some(&p.org_id),
@@ -648,11 +700,12 @@ pub fn export(
         &p.id,
         json!({"exportId": manifest.export_id, "counts": manifest.counts, "artifactIds": input.artifact_ids}),
     )?;
-    Ok(json!({"manifest": manifest, "payload": c.payload}))
+    Ok(bundle)
 }
 
-/// Checks the manifest's format, version and the payload's integrity, in that order.
+/// Checks the bundle's aggregate size, manifest format/version, and payload integrity, in that order.
 pub fn verify(bundle: &Value) -> MiniResult<(Manifest, Payload)> {
+    check_bundle_size(bundle, false)?;
     let m = &bundle["manifest"];
     if m["format"] != FORMAT {
         return Err(invalid(
@@ -1275,5 +1328,22 @@ mod tests {
             "integrity",
             "unknown payload fields are refused"
         );
+    }
+
+    #[test]
+    fn verify_rejects_oversized_bundle_with_too_large() {
+        const { assert!(MAX_IMPORT_BODY_BYTES > MAX_BUNDLE_BYTES) };
+        let mut b = bundle();
+        b["payload"]["artifacts"] = json!([{
+            "id": "snap_huge",
+            "title": "Huge",
+            "kind": "report",
+            "content": "a".repeat(MAX_BUNDLE_BYTES + 1),
+        }]);
+        let err = verify(&b).expect_err("oversized bundle must be rejected");
+        assert!(is_too_large(&err), "unexpected error: {err:?}");
+        let detail = err.detail.as_ref().unwrap();
+        assert_eq!(detail["maxBytes"], MAX_BUNDLE_BYTES);
+        assert!(detail["bytes"].as_u64().unwrap() as usize > MAX_BUNDLE_BYTES);
     }
 }

@@ -4,7 +4,9 @@
 
 mod common;
 use common::*;
-use mini_portal::service::project_transfer::{payload_sha256, Payload, LEAD_RULE, UNAVAILABLE};
+use mini_portal::service::project_transfer::{
+    payload_sha256, Payload, LEAD_RULE, MAX_BUNDLE_BYTES, MAX_IMPORT_BODY_BYTES, UNAVAILABLE,
+};
 use serde_json::{json, Value};
 
 /// Markers seeded into everything the default exclusion list keeps on the source Portal.
@@ -714,4 +716,113 @@ fn a_project_moves_to_another_portal_with_exclusions_mapping_links_and_retries()
         .unwrap()
         .iter()
         .any(|n| n["as"] == "lead"));
+}
+
+#[test]
+fn multi_artifact_export_over_2mib_round_trips_over_http() {
+    let src = start();
+    let c = crew(&src);
+    let mut ids = Vec::new();
+    let mut bodies = Vec::new();
+    for i in 0..4 {
+        let body = format!("artifact-{i}:{}", "x".repeat(512 * 1024 - 64));
+        let s = snap(&src, &c, "report", &format!("Artifact {i}"), &body);
+        ids.push(s.id);
+        bodies.push(body);
+    }
+
+    let bundle = src.ok(src.post(
+        &format!("/projects/{}/export", c.w.project),
+        &c.w.op,
+        json!({"artifactIds": ids}),
+    ));
+    let req_body = json!({"bundle": bundle, "identityMap": {}});
+    let req_bytes = serde_json::to_vec(&req_body).unwrap().len();
+    assert!(
+        req_bytes > 2 * 1024 * 1024,
+        "expected import body above default 2 MiB limit, got {req_bytes}"
+    );
+
+    let dst = start();
+    let d = dest(&dst);
+    let receipt = dst.ok(dst.post(
+        &format!("/workspaces/{}/project-imports", d.ws),
+        &d.owner,
+        req_body,
+    ));
+    assert_eq!(receipt["moved"]["artifacts"], 4);
+    assert_eq!(snapshot_count(&dst, &d.owner, &d.org), 4);
+    let imported = receipt["artifacts"].as_array().unwrap();
+    for (src_id, expected_body) in ids.iter().zip(bodies.iter()) {
+        let dest_id = imported
+            .iter()
+            .find(|a| a["sourceId"] == src_id.as_str())
+            .expect("artifact in receipt")["id"]
+            .as_str()
+            .unwrap();
+        let opened = dst.ok(dst.get(&format!("/snapshots/{dest_id}"), &d.owner));
+        assert_eq!(opened["content"].as_str(), Some(expected_body.as_str()));
+    }
+}
+
+#[test]
+fn oversized_project_transfer_is_refused_explicitly_with_413_on_export_and_import() {
+    let src = start();
+    let c = crew(&src);
+    // 33 artifacts × ~512 KiB > 16 MiB MAX_BUNDLE_BYTES: export must refuse before auditing.
+    let chunk = "y".repeat(512 * 1024 - 32);
+    let mut ids = Vec::new();
+    for i in 0..33 {
+        ids.push(snap(&src, &c, "report", &format!("Big {i}"), &chunk).id);
+    }
+    let exp = src.post(
+        &format!("/projects/{}/export", c.w.project),
+        &c.w.op,
+        json!({"artifactIds": ids}),
+    );
+    assert_eq!(exp.0, 413, "{}", exp.1);
+    assert_eq!(exp.1["error"]["code"], "too_large");
+    assert_eq!(detail_code(&exp), "project_transfer_too_large");
+    assert_eq!(exp.1["error"]["detail"]["maxBytes"], MAX_BUNDLE_BYTES);
+    let audit_rows = src.ok(src.get(&format!("/orgs/{}/audit?action=project.export", c.w.org), &c.w.op));
+    assert!(
+        audit_rows["audit"].as_array().unwrap().is_empty(),
+        "refused export must not write an audit row"
+    );
+
+    // Import side: a bundle between MAX_BUNDLE_BYTES and MAX_IMPORT_BODY_BYTES hits the service bundle cap.
+    let dst = start();
+    let d = dest(&dst);
+    let imports = format!("/workspaces/{}/project-imports", d.ws);
+    let mut small = src.ok(src.post(
+        &format!("/projects/{}/export", c.w.project),
+        &c.w.op,
+        json!({"artifactIds": []}),
+    ));
+    small["payload"]["artifacts"] = json!([{
+        "id": "snap_over_bundle_cap",
+        "title": "Over bundle cap",
+        "kind": "report",
+        "content": "z".repeat(MAX_BUNDLE_BYTES + 1024),
+    }]);
+    let over_bundle = dst.post(
+        &imports,
+        &d.owner,
+        json!({"bundle": small, "identityMap": {}}),
+    );
+    assert_eq!(over_bundle.0, 413, "{}", over_bundle.1);
+    assert_eq!(over_bundle.1["error"]["code"], "too_large");
+    assert_eq!(detail_code(&over_bundle), "project_transfer_too_large");
+    assert_eq!(projects_in(&dst, &d.owner, &d.ws), 0);
+
+    // HTTP body limit: a request larger than MAX_IMPORT_BODY_BYTES is refused with 413 before JSON parsing.
+    let over_http = dst.post(
+        &imports,
+        &d.owner,
+        json!({"bundle": {"padding": "p".repeat(MAX_IMPORT_BODY_BYTES + 1024)}, "identityMap": {}}),
+    );
+    assert_eq!(over_http.0, 413, "{}", over_http.1);
+    assert_eq!(over_http.1["error"]["code"], "too_large");
+    assert_eq!(detail_code(&over_http), "body_too_large");
+    assert_eq!(projects_in(&dst, &d.owner, &d.ws), 0);
 }

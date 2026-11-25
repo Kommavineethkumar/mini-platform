@@ -66,9 +66,10 @@ def call(base, m, p, body=None, tok=None):
 procs = []
 
 
-def portal(binary, data, log):
+def portal(binary, data, log, *flags):
     f = open(log, "w")
-    p = subprocess.Popen([binary, "portal", "--data", data, "--listen", f"127.0.0.1:{PORT}", "--closed"], stdout=f, stderr=subprocess.STDOUT)
+    p = subprocess.Popen([binary, "portal", "--data", data, "--listen", f"127.0.0.1:{PORT}", "--closed", *flags],
+                         stdout=f, stderr=subprocess.STDOUT)
     procs.append(p)
     for _ in range(100):
         if call(P, "GET", "/health")[0] == 200:

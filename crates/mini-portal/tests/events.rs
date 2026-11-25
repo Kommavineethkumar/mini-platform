@@ -32,8 +32,8 @@ fn live_stream_carries_board_task_policy_and_skill_changes_in_order() {
     assert_eq!(s.status, 200);
     assert!(s.content_type.starts_with("text/event-stream"), "{}", s.content_type);
     let ready = s.next_event(WAIT).expect("ready");
+    let head = ready.json()["head"].as_u64().unwrap();
     assert_eq!(ready.event, "ready");
-    assert_eq!(ready.json()["head"], 0);
     assert_eq!(ready.json()["orgId"], org.as_str());
 
     let t = p.ok(p.post(&format!("{ws}/tasks"), &c.rahul, json!({"title": "Ship it"})));
@@ -57,9 +57,9 @@ fn live_stream_carries_board_task_policy_and_skill_changes_in_order() {
     );
     // ids are the per-org sequence: 1, 2, 3, …
     let seqs: Vec<u64> = got.iter().map(|f| f.id.as_ref().unwrap().parse().unwrap()).collect();
-    assert_eq!(seqs, (1..=9).collect::<Vec<u64>>());
+    assert_eq!(seqs, (head + 1..=head + 9).collect::<Vec<u64>>());
     let created = got[0].json();
-    assert_eq!(created["seq"], 1);
+    assert_eq!(created["seq"], head + 1);
     assert_eq!(created["type"], "task.created");
     assert_eq!(created["orgId"], org.as_str());
     assert_eq!(created["target"], json!({"kind": "task", "id": id}));
@@ -79,48 +79,50 @@ fn poll_and_resume_cursors_replay_exactly_the_missed_events() {
     let ws = format!("/workspaces/{}", c.w.eng);
     // no cursor: nothing to replay, the response says where "now" is
     let now = p.ok(p.get(&events_path(org), &c.rahul));
-    assert_eq!((now["events"].as_array().unwrap().len(), now["cursor"].as_u64()), (0, Some(0)));
+    let head = now["cursor"].as_u64().unwrap();
+    assert!(now["events"].as_array().unwrap().is_empty());
 
     for n in 1..=4 {
         p.ok(p.post(&format!("{ws}/tasks"), &c.rahul, json!({"title": format!("task {n}")})));
     }
     marker(&p, &c, "skill-a");
-    let all = p.ok(p.get(&format!("{}?since=0", events_path(org)), &c.rahul));
+    let all = p.ok(p.get(&format!("{}?since={head}", events_path(org)), &c.rahul));
     assert_eq!(poll_types(&all), ["task.created", "task.created", "task.created", "task.created", "skill.published"]);
-    assert_eq!((all["cursor"].as_u64(), all["head"].as_u64(), all["hasMore"].as_bool()), (Some(5), Some(5), Some(false)));
+    assert_eq!((all["cursor"].as_u64(), all["head"].as_u64(), all["hasMore"].as_bool()), (Some(head + 5), Some(head + 5), Some(false)));
     assert_eq!(all["resync"], false);
     assert!(all["epoch"].as_i64().unwrap() > 0);
 
     // paging: limit 2 moves the cursor by two and says there is more
-    let page1 = p.ok(p.get(&format!("{}?since=0&limit=2", events_path(org)), &c.rahul));
+    let page1 = p.ok(p.get(&format!("{}?since={head}&limit=2", events_path(org)), &c.rahul));
     assert_eq!(page1["events"].as_array().unwrap().len(), 2);
-    assert_eq!((page1["cursor"].as_u64(), page1["hasMore"].as_bool()), (Some(2), Some(true)));
+    assert_eq!((page1["cursor"].as_u64(), page1["hasMore"].as_bool()), (Some(head + 2), Some(true)));
     let page2 = p.ok(p.get(&format!("{}?since={}&limit=10", events_path(org), page1["cursor"]), &c.rahul));
-    assert_eq!(page2["events"][0]["seq"], 3);
+    assert_eq!(page2["events"][0]["seq"], head + 3);
     assert_eq!(page2["events"].as_array().unwrap().len(), 3);
     assert_eq!(page2["hasMore"], false);
     // caught up: an empty page, cursor unchanged
-    let idle = p.ok(p.get(&format!("{}?since=5", events_path(org)), &c.rahul));
-    assert_eq!((idle["events"].as_array().unwrap().len(), idle["cursor"].as_u64()), (0, Some(5)));
+    let idle = p.ok(p.get(&format!("{}?since={}", events_path(org), head + 5), &c.rahul));
+    assert_eq!((idle["events"].as_array().unwrap().len(), idle["cursor"].as_u64()), (0, Some(head + 5)));
 
     // a cursor from before a restart (ahead of the head) asks for a resync and returns nothing
     let stale = p.ok(p.get(&format!("{}?since=9999", events_path(org)), &c.rahul));
-    assert_eq!((stale["resync"].as_bool(), stale["events"].as_array().unwrap().len(), stale["cursor"].as_u64()), (Some(true), 0, Some(5)));
+    assert_eq!((stale["resync"].as_bool(), stale["events"].as_array().unwrap().len(), stale["cursor"].as_u64()), (Some(true), 0, Some(head + 5)));
 
     // SSE resumes from Last-Event-ID: only 4 and 5 are replayed, then live events follow
-    let s = p.sse(&events_path(org), &c.rahul, Some("3"));
+    let s = p.sse(&events_path(org), &c.rahul, Some(&(head + 3).to_string()));
     let ready = s.next_event(WAIT).unwrap();
-    assert_eq!((ready.event.as_str(), ready.json()["head"].as_u64(), ready.json()["resync"].as_bool()), ("ready", Some(5), Some(false)));
+    assert_eq!((ready.event.as_str(), ready.json()["head"].as_u64(), ready.json()["resync"].as_bool()), ("ready", Some(head + 5), Some(false)));
     let replay = [s.next_event(WAIT).unwrap(), s.next_event(WAIT).unwrap()];
-    assert_eq!(replay.iter().map(|f| f.id.clone().unwrap()).collect::<Vec<_>>(), ["4", "5"]);
+    assert_eq!(replay.iter().map(|f| f.id.as_deref().unwrap().parse::<u64>().unwrap()).collect::<Vec<_>>(), [head + 4, head + 5]);
     marker(&p, &c, "skill-b");
     let live = s.next_event(WAIT).unwrap();
-    assert_eq!((live.event.as_str(), live.id.as_deref()), ("skill.published", Some("6")));
+    assert_eq!(live.event, "skill.published");
+    assert_eq!(live.json()["seq"], head + 6);
     // `?since=` works for SSE too, and a cursor ahead of the head is a resync
     let s2 = p.sse(&format!("{}?since=100", events_path(org)), &c.rahul, None);
     let frames = [s2.next_event(WAIT).unwrap(), s2.next_event(WAIT).unwrap()];
     assert_eq!(types(&frames), ["ready", "resync"]);
-    assert_eq!(frames[1].json()["head"], 6);
+    assert_eq!(frames[1].json()["head"], head + 6);
 }
 
 #[test]
@@ -131,6 +133,7 @@ fn people_outside_a_workspace_or_project_never_get_its_task_events() {
     // bob is in the org and in the Mini 1.4 project only (not in the Engineering workspace)
     let (bob, bob_id) = p.join(&c.w.op, org, "bob@acme.test", "member", &[]);
     p.ok(p.put(&format!("/projects/{}/members", c.w.project), &c.w.op, json!({"members": [{"userId": bob_id, "role": "member"}]})));
+    let head = p.ok(p.get(&events_path(org), &c.rahul))["cursor"].as_u64().unwrap();
 
     let outsider = p.sse(&events_path(org), &c.outsider, None); // Support only
     let project_member = p.sse(&events_path(org), &bob, None);
@@ -175,7 +178,7 @@ fn people_outside_a_workspace_or_project_never_get_its_task_events() {
     assert_eq!(seen(&guest).len(), 7, "a guest of the workspace reads its board");
 
     // the poll fallback applies the same rules
-    let polled = |t: &str| poll_types(&p.ok(p.get(&format!("{}?since=0", events_path(org)), t)));
+    let polled = |t: &str| poll_types(&p.ok(p.get(&format!("{}?since={head}", events_path(org)), t)));
     assert_eq!(polled(&c.outsider), ["task.created", "skill.published"]);
     assert_eq!(polled(&bob), ["task.created", "task.commented", "appconfig.updated", "board.updated", "skill.published"]);
     assert_eq!(polled(&c.rahul).len(), 7);
@@ -199,7 +202,54 @@ fn access_removed_mid_stream_stops_delivery_immediately() {
     p.ok(p.post(&format!("/workspaces/{}/tasks", c.w.eng), &c.priya, json!({"title": "after removal"})));
     marker(&p, &c, "after");
     let got = s.collect_until("skill.published", WAIT).unwrap();
-    assert_eq!(types(&got), ["skill.published"], "no task event after the removal: {got:?}");
+    assert_eq!(types(&got), ["org.tree_changed", "skill.published"], "no task event after the removal: {got:?}");
+    let change = got[0].json();
+    assert_eq!(change["scope"], json!({"kind": "org"}));
+    assert_eq!(change["target"], json!({"kind": "org", "id": org}));
+    assert_eq!(change["data"], json!({}));
+    assert!(change["actorId"].is_null());
+}
+
+#[test]
+fn workspace_and_project_lifecycle_poll_respects_visibility() {
+    let p = start();
+    let c = crew(&p);
+    let path = events_path(&c.w.org);
+    let head = p.ok(p.get(&path, &c.w.op))["cursor"].as_u64().unwrap();
+    let poll = |token: &str, since: u64| p.ok(p.get(&format!("{path}?since={since}"), token));
+    let private = p.ok(p.post(&format!("/orgs/{}/workspaces", c.w.org), &c.w.op, json!({"name": "Planning"})));
+    let private_id = private["workspace"]["id"].as_str().unwrap();
+    p.ok(p.patch(&format!("/workspaces/{private_id}"), &c.w.op, json!({"name": "Planning renamed"})));
+    let project = p.ok(p.post(&format!("/workspaces/{}/projects", c.w.eng), &c.w.op, json!({"name": "Review"})));
+    let project_id = project["project"]["id"].as_str().unwrap();
+    let bundle = p.ok(p.post(&format!("/projects/{project_id}/export"), &c.w.op, json!({"artifactIds": []})));
+    let imported = p.ok(p.post(&format!("/workspaces/{}/project-imports", c.w.eng), &c.w.op,
+        json!({"bundle": bundle, "identityMap": {}, "name": "Imported Review"})));
+    let imported_id = imported["project"]["id"].as_str().unwrap();
+
+    let owner = poll(&c.w.op, head);
+    assert_eq!(poll_types(&owner), ["workspace.created", "workspace.updated", "project.created", "project.created", "project.imported"]);
+    assert_eq!(owner["events"][0]["scope"]["workspaceId"], private_id);
+    let engineer = poll(&c.rahul, head);
+    assert_eq!(poll_types(&engineer), ["project.created", "project.created", "project.imported"]);
+    assert_eq!(engineer["events"][1]["scope"], json!({"kind": "project", "workspaceId": c.w.eng, "projectId": imported_id}));
+    assert_eq!(engineer["events"][2]["scope"], json!({"kind": "project", "workspaceId": null, "projectId": imported_id}));
+    assert_eq!(engineer["events"][2]["data"], json!({}));
+    assert!(poll_types(&poll(&c.outsider, head)).is_empty());
+
+    let head = owner["cursor"].as_u64().unwrap();
+    p.ok(p.delete(&format!("/projects/{imported_id}"), &c.w.op));
+    p.ok(p.delete(&format!("/workspaces/{private_id}"), &c.w.op));
+    for token in [&c.rahul, &c.outsider] {
+        let page = poll(token, head);
+        assert_eq!(poll_types(&page), ["org.tree_changed", "org.tree_changed"]);
+        for event in page["events"].as_array().unwrap() {
+            assert_eq!(event["scope"], json!({"kind": "org"}));
+            assert_eq!(event["target"], json!({"kind": "org", "id": c.w.org}));
+            assert!(event["actorId"].is_null());
+            assert_eq!(event["data"], json!({}));
+        }
+    }
 }
 
 /// Assigning a task announces `task.assigned` to the task's scope, which always holds the assignee, and leaves a
@@ -273,6 +323,7 @@ fn admin_only_and_routed_events_reach_only_the_people_who_may_see_them() {
     for s in [&admin, &approver, &member] {
         assert_eq!(s.next_event(WAIT).unwrap().event, "ready");
     }
+    let head = p.ok(p.get(&events_path(org), &c.w.op))["cursor"].as_u64().unwrap();
 
     // a device that has to wait for approval
     p.ok(p.put(&format!("/orgs/{org}/policies/devices"), &c.w.op, json!({"approval": "manual"})));
@@ -314,7 +365,7 @@ fn admin_only_and_routed_events_reach_only_the_people_who_may_see_them() {
     assert_eq!(decided["data"]["requestId"], id_approver.as_str());
     // a plain member who is not the requester sees none of it
     let (other, _) = p.join(&c.w.op, org, "nina@acme.test", "member", &[&c.w.eng]);
-    let polled = p.ok(p.get(&format!("{}?since=0", events_path(org)), &other));
+    let polled = p.ok(p.get(&format!("{}?since={head}", events_path(org)), &other));
     assert_eq!(poll_types(&polled), ["policy.published", "skill.published"]);
     let device_event = p.ok(p.get(&format!("{}?since=0", events_path(org)), &c.w.op));
     let pending = device_event["events"].as_array().unwrap().iter().find(|e| e["type"] == "device.pending").unwrap();
@@ -381,4 +432,66 @@ fn shutdown_ends_open_streams_instead_of_hanging() {
     p.rt.block_on(portal.shutdown());
     assert!(started.elapsed() < Duration::from_secs(5), "graceful shutdown finished despite an open stream");
     assert!(s.ended(WAIT), "the stream was closed by the server");
+}
+
+#[test]
+fn concurrent_publishes_deliver_in_order_over_live_and_resumed_sse_streams() {
+    let p = start();
+    let c = crew(&p);
+    let org = c.w.org.clone();
+    let ws = c.w.eng.clone();
+    let rahul_id = c.rahul_id.clone();
+
+    let live = p.sse(&events_path(&org), &c.rahul, None);
+    let ready = live.next_event(WAIT).unwrap();
+    assert_eq!(ready.event, "ready");
+    let head = ready.json()["head"].as_u64().unwrap();
+
+    let hub = p.portal.as_ref().unwrap().state().events().clone();
+    const THREADS: usize = 4;
+    const PER_THREAD: usize = 60;
+    const TOTAL: u64 = (THREADS * PER_THREAD) as u64;
+    let barrier = std::sync::Arc::new(std::sync::Barrier::new(THREADS + 1));
+    let mut handles = Vec::with_capacity(THREADS);
+    for t in 0..THREADS {
+        let hub = hub.clone();
+        let org = org.clone();
+        let ws = ws.clone();
+        let actor = rahul_id.clone();
+        let barrier = barrier.clone();
+        handles.push(std::thread::spawn(move || {
+            barrier.wait();
+            for n in 0..PER_THREAD {
+                hub.publish_collab_ops(mini_portal::events::CollabDraft {
+                    org_id: org.clone(),
+                    actor_id: actor.clone(),
+                    workspace_id: ws.clone(),
+                    project_id: None,
+                    target_id: "dev.mini.teamboard/concurrent".into(),
+                    data: json!({"t": t, "n": n}),
+                });
+            }
+        }));
+    }
+
+    barrier.wait();
+    // Subscribe mid-flight from before the concurrent writes to exercise the live + replay boundary.
+    let resumed = p.sse(&events_path(&org), &c.rahul, Some(&head.to_string()));
+    assert_eq!(resumed.next_event(WAIT).unwrap().event, "ready");
+
+    for h in handles {
+        h.join().unwrap();
+    }
+
+    let expected: Vec<u64> = (head + 1..=head + TOTAL).collect();
+    for (name, client) in [("live", &live), ("resumed", &resumed)] {
+        let mut seqs = Vec::with_capacity(TOTAL as usize);
+        for _ in 0..TOTAL {
+            let f = client
+                .next_event(WAIT)
+                .unwrap_or_else(|| panic!("{name} stream stopped after {} of {TOTAL} events", seqs.len()));
+            seqs.push(f.id.as_deref().unwrap().parse::<u64>().unwrap());
+        }
+        assert_eq!(seqs, expected, "{name} SSE stream saw drop, duplicate, or inversion");
+    }
 }

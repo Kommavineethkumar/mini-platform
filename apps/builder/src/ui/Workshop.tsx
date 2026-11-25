@@ -1,13 +1,13 @@
 // The private Workshop (Prompt 46): author a team app from a template, run it on fixture data, submit a frozen draft;
 // maintainers review and decide; everyone on the project can see the catalog. The gate lives in core/workshop.ts
 // and core/workshopStore.ts; this screen only asks and shows the answer in plain words.
-import { useCallback, useEffect, useMemo, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { ErrorNote, Icon } from "@mini/kit";
 import { patchCapability, toggleCapability } from "../core/edit";
-import type { PreviewApi } from "../core/previewRuntime";
-import { runOnFixture, freezeDraft, type Fixture, type FixtureRun, type FrozenDraft, type ReviewView } from "../core/workshop";
+import { fixturePreviewConfig, freezeDraft, type FixtureRun, type FrozenDraft, type ReviewView } from "../core/workshop";
 import { explain, type CatalogItem, type InstallResult, type SubmissionRow, type WorkshopStore } from "../core/workshopStore";
 import { WORKSHOP_TEMPLATES, draftFromWorkshopTemplate, templateById } from "../core/workshopTemplates";
+import { runFixtureInFrame } from "./usePreview";
 
 const ROLE_WORDS = { maintainer: "Maintainer", member: "Member", viewer: "Viewer" } as const;
 const short = (sha: string) => sha.slice(0, 12);
@@ -30,13 +30,19 @@ function Status({ row }: { row: SubmissionRow }) {
   return <span class={`ws-chip ws-${row.status}`}>{row.status}</span>;
 }
 
-async function stepsOn(api: PreviewApi, fixture: Fixture | undefined): Promise<FixtureRun> {
-  const steps: FixtureRun["steps"] = [];
-  for (const s of fixture?.steps ?? []) {
-    try { steps.push({ action: s.action, ok: true, output: await api.run(s.action, s.input) }); }
-    catch (e) { steps.push({ action: s.action, ok: false, error: (e as Error).message }); }
-  }
-  return { fixture: fixture?.name ?? "no fixture", passed: steps.length > 0 && steps.every((s) => s.ok), steps };
+function useFixtureSession(store: WorkshopStore) {
+  const active = useRef<AbortController | null>(null);
+  const cancel = useCallback(() => { active.current?.abort(); active.current = null; }, []);
+  useLayoutEffect(() => cancel, [cancel, store]);
+  return {
+    cancel,
+    start() {
+      cancel();
+      const controller = new AbortController();
+      active.current = controller;
+      return controller.signal;
+    },
+  };
 }
 
 export function Workshop({ store, onInstall }: { store: WorkshopStore; onInstall?: (m: InstallResult["message"]) => void }) {
@@ -51,6 +57,7 @@ export function Workshop({ store, onInstall }: { store: WorkshopStore; onInstall
   const [loaded, setLoaded] = useState(false);
   const [reviewing, setReviewing] = useState<SubmissionRow | null>(null);
   const [tried, setTried] = useState<{ id: string; run: FixtureRun } | null>(null);
+  const fixtureSession = useFixtureSession(store);
 
   const refresh = useCallback(async () => {
     try {
@@ -61,9 +68,26 @@ export function Workshop({ store, onInstall }: { store: WorkshopStore; onInstall
   }, [store]);
   useEffect(() => { void refresh(); }, [refresh]);
 
-  const run = async (fn: () => Promise<void>) => {
+  const run = async (fn: () => Promise<void>, signal?: AbortSignal) => {
     setBusy(true); setError(null); setNotice(null);
-    try { await fn(); await refresh(); } catch (e) { setError(explain(e)); } finally { setBusy(false); }
+    try {
+      await fn();
+      if (!signal?.aborted) await refresh();
+    } catch (e) {
+      if (!signal?.aborted) setError(explain(e));
+    } finally {
+      if (!signal?.aborted) setBusy(false);
+    }
+  };
+  const tryOut = (row: SubmissionRow) => {
+    const signal = fixtureSession.start();
+    setTried(null);
+    const fixture = templateById(row.appId)?.fixture ?? { name: "no fixture", steps: [] };
+    return run(async () => {
+      const config = await store.tryOutConfig(row.id, fixture);
+      const result = await runFixtureInFrame(config, fixture, signal);
+      if (!signal.aborted) setTried({ id: row.id, run: result });
+    }, signal);
   };
 
   const teammates = pending.filter((r) => r.author !== me.id);
@@ -114,9 +138,7 @@ export function Workshop({ store, onInstall }: { store: WorkshopStore; onInstall
             {teammates.map((r) => (
               <li key={r.id}>
                 <span><strong>{r.name}</strong> <span class="mono">{r.version}</span> by {r.authorName}</span>
-                <button class="btn sm" disabled={busy} aria-label={`Try out ${r.name} ${r.version}`} onClick={() => run(async () => {
-                  setTried({ id: r.id, run: await stepsOn(await store.tryOut(r.id, templateById(r.appId)?.fixture), templateById(r.appId)?.fixture) });
-                })}>Try it out</button>
+                <button type="button" class="btn sm" disabled={busy} aria-label={`Try out ${r.name} ${r.version}`} onClick={() => tryOut(r)}>Try it out</button>
                 {tried?.id === r.id && <Steps run={tried.run} label={`Try-out of ${r.name}`} />}
               </li>
             ))}
@@ -185,6 +207,7 @@ function Author({ store, busy, onSubmit }: { store: WorkshopStore; busy: boolean
   const [frozen, setFrozen] = useState<FrozenDraft | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [working, setWorking] = useState(false);
+  const fixtureSession = useFixtureSession(store);
   const template = WORKSHOP_TEMPLATES.find((t) => t.appId === templateId)!;
 
   const draft = useMemo(() => {
@@ -192,15 +215,22 @@ function Author({ store, busy, onSubmit }: { store: WorkshopStore; busy: boolean
     if (site) d = patchCapability(toggleCapability(d, "net.fetch", true), "net.fetch", { hosts: [host.trim()], reason: `Read this week's tickets from ${host.trim()}` });
     return d;
   }, [template, version, site, host]);
-  const reset = () => { setRun(null); setFrozen(null); setError(null); };
+  const reset = () => { fixtureSession.cancel(); setWorking(false); setRun(null); setFrozen(null); setError(null); };
 
   const go = async () => {
     reset(); setWorking(true);
+    const signal = fixtureSession.start();
     try {
-      const r = await runOnFixture(draft, template.fixture);
+      const r = await runFixtureInFrame(fixturePreviewConfig(draft, template.fixture), template.fixture, signal);
+      if (signal.aborted) return;
       setRun(r);
-      setFrozen(await freezeDraft(draft, me.id, r));
-    } catch (e) { setError(explain(e)); } finally { setWorking(false); }
+      const candidate = await freezeDraft(draft, me.id, r);
+      if (!signal.aborted) setFrozen(candidate);
+    } catch (e) {
+      if (!signal.aborted) setError(explain(e));
+    } finally {
+      if (!signal.aborted) setWorking(false);
+    }
   };
 
   return (
@@ -219,7 +249,7 @@ function Author({ store, busy, onSubmit }: { store: WorkshopStore; busy: boolean
         {site && <input class="inp mono" aria-label="Site it may reach" value={host} onInput={(e) => { setHost((e.target as HTMLInputElement).value); reset(); }} />}
       </div>
       <div class="row-gap">
-        <button class="btn" disabled={working || busy} onClick={go}>Run on fixture data</button>
+        <button type="button" class="btn" disabled={working || busy} onClick={go}>Run on fixture data</button>
         <button class="btn primary" disabled={!frozen || busy || working} onClick={() => frozen && onSubmit(frozen)}>Submit for review</button>
       </div>
       <ErrorNote error={error} />
@@ -243,10 +273,12 @@ function ReviewPanel({ store, row, own, onError, onDecided }: {
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
-    let live = true;
-    store.reviewView(row.id).then((v) => live && setView(v), (e) => live && onError(explain(e)));
-    return () => { live = false; };
+  useLayoutEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    store.reviewView(row.id, (config, fixture) => runFixtureInFrame(config, fixture, signal))
+      .then((v) => { if (!signal.aborted) setView(v); }, (e) => { if (!signal.aborted) onError(explain(e)); });
+    return () => controller.abort();
   }, [store, row.id]);
 
   if (!view) return <p class="muted" role="status">Loading the review…</p>;

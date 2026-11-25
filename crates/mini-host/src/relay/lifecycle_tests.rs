@@ -97,6 +97,7 @@ fn named_token_survives_restart_is_profile_scoped_and_can_be_cleared() {
         .credentials
         .save(&second.state.store, "replacement")
         .unwrap();
+    drop(second);
     let third = make();
     assert_eq!(
         third.state.relay.token.lock().unwrap().as_str(),
@@ -149,6 +150,7 @@ fn named_token_survives_restart_is_profile_scoped_and_can_be_cleared() {
         .credentials
         .save(&third.state.store, "")
         .unwrap();
+    drop(third);
     assert!(make().state.relay.token.lock().unwrap().is_empty());
 }
 

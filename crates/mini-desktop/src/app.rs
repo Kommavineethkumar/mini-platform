@@ -42,7 +42,6 @@ const MAX_PENDING_SENDS: usize = 32;
 struct PendingSend {
     from: String,
     to: String,
-    close_source: bool,
     /// How many views were sent.
     views: usize,
     at: Instant,
@@ -55,8 +54,6 @@ struct SendOutcome {
     to: String,
     /// Indexes of the views the target took (each below the number sent, ascending).
     accepted: Vec<usize>,
-    /// The source asked to close, and every view was taken.
-    close_source: bool,
 }
 
 /// The transfers in flight, by nonce. Pure bookkeeping, so it is tested without an event loop.
@@ -65,11 +62,11 @@ struct PendingSends(HashMap<String, PendingSend>);
 
 impl PendingSends {
     /// Remember a send. `false` when the nonce is already in use or too many are waiting (nothing is recorded).
-    fn add(&mut self, nonce: &str, from: &str, to: &str, close_source: bool, views: usize, now: Instant) -> bool {
+    fn add(&mut self, nonce: &str, from: &str, to: &str, views: usize, now: Instant) -> bool {
         if self.0.contains_key(nonce) || self.0.len() >= MAX_PENDING_SENDS {
             return false;
         }
-        self.0.insert(nonce.to_string(), PendingSend { from: from.to_string(), to: to.to_string(), close_source, views, at: now });
+        self.0.insert(nonce.to_string(), PendingSend { from: from.to_string(), to: to.to_string(), views, at: now });
         true
     }
 
@@ -88,8 +85,7 @@ impl PendingSends {
         let mut accepted: Vec<usize> = accepted.iter().copied().filter(|i| *i < p.views).collect();
         accepted.sort_unstable();
         accepted.dedup();
-        let close_source = p.close_source && accepted.len() == p.views;
-        Some(SendOutcome { from: p.from, to: p.to, accepted, close_source })
+        Some(SendOutcome { from: p.from, to: p.to, accepted })
     }
 
     /// Sends nobody answered in time: `(nonce, source window)`. The source is told nothing was taken; nothing closes.
@@ -342,7 +338,8 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
     let core = Core::new(registry.clone(), Arc::new(LoopExecutor { proxy: Mutex::new(proxy.clone()) }), Timeouts::default());
     let cap = Arc::new(WebviewCap::new(core.clone()));
     let builder = builder.role("desktop").capability(cap.clone());
-    let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).thread_name("mini-host").enable_all().build().context("starting the runtime")?;
+    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(4, 8);
+    let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(threads).thread_name("mini-host").enable_all().build().context("starting the runtime")?;
     let running = rt
         .block_on(async {
             let host = builder.build()?;
@@ -635,7 +632,7 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
                         send_failed(&native, &win, &send.nonce, "Those views are already in this window.");
                     } else if !native.has_window(&send.to) {
                         send_failed(&native, &win, &send.nonce, "That window was closed.");
-                    } else if !pending_sends.add(&send.nonce, &win, &send.to, send.close_source, send.views.len(), Instant::now()) {
+                    } else if !pending_sends.add(&send.nonce, &win, &send.to, send.views.len(), Instant::now()) {
                         send_failed(&native, &win, &send.nonce, "Mini is still moving other views. Try again in a moment.");
                     } else {
                         // A hidden main window is shown before it is asked to take anything.
@@ -655,12 +652,8 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
                         if let Some(reason) = reason {
                             msg["reason"] = json!(reason);
                         }
+                        // The source applies these indexes to its current layout and closes itself if the merge emptied it.
                         native.run_in_shell_of(&done.from, &scripts::runtime_sent_script(&msg));
-                        // A merge: the source closes once everything arrived. The target is on screen, so this never quits.
-                        if done.close_source && native.close_pop(&done.from).is_some() {
-                            window_gone(&native, &mut magnet_state, &mut pending_sends, &done.from);
-                            native.push_windows(None);
-                        }
                         if !done.accepted.is_empty() {
                             native.focus_window(&done.to);
                             if done.to == MAIN_WINDOW {
@@ -1193,41 +1186,25 @@ mod tests {
     fn pending_send_resolves_for_the_right_nonce_and_window() {
         let mut p = PendingSends::default();
         let t0 = Instant::now();
-        assert!(p.add("s-1", "win_2", "main", false, 3, t0));
-        assert!(!p.add("s-1", "win_3", "main", false, 1, t0), "a nonce in use is refused");
+        assert!(p.add("s-1", "win_2", "main", 3, t0));
+        assert!(!p.add("s-1", "win_3", "main", 1, t0), "a nonce in use is refused");
         // an unknown nonce, and an answer from a window the views did not go to (even the source itself), are ignored
         assert_eq!(p.answer("s-9", "main", &[0], t0 + ms(10)), None);
         assert_eq!(p.answer("s-1", "win_3", &[0, 1, 2], t0 + ms(10)), None);
         assert_eq!(p.answer("s-1", "win_2", &[0, 1, 2], t0 + ms(10)), None);
         // the target's answer resolves it, once; indexes beyond what was sent are dropped
         let done = p.answer("s-1", "main", &[2, 0, 7, 2], t0 + ms(20)).unwrap();
-        assert_eq!(done, SendOutcome { from: "win_2".into(), to: "main".into(), accepted: vec![0, 2], close_source: false });
+        assert_eq!(done, SendOutcome { from: "win_2".into(), to: "main".into(), accepted: vec![0, 2] });
         assert_eq!(p.answer("s-1", "main", &[0], t0 + ms(30)), None);
         assert_eq!(p.next_deadline(), None);
-    }
-
-    #[test]
-    fn pending_send_closes_the_source_only_when_every_view_was_accepted() {
-        let mut p = PendingSends::default();
-        let t0 = Instant::now();
-        let mut outcome = |nonce: &str, close: bool, accepted: &[usize]| {
-            assert!(p.add(nonce, "win_2", "win_3", close, 2, t0));
-            p.answer(nonce, "win_3", accepted, t0).unwrap().close_source
-        };
-        assert!(outcome("a", true, &[0, 1]));
-        assert!(outcome("b", true, &[1, 0, 1]), "order and repeats do not matter");
-        assert!(!outcome("c", true, &[0]), "one view stayed behind: the window stays");
-        assert!(!outcome("d", true, &[]));
-        assert!(!outcome("e", true, &[0, 5]), "an index that was never sent is not a view");
-        assert!(!outcome("f", false, &[0, 1]), "not asked to close");
     }
 
     #[test]
     fn pending_send_expires_after_answer_ms() {
         let mut p = PendingSends::default();
         let t0 = Instant::now();
-        assert!(p.add("s-1", "win_2", "main", true, 1, t0));
-        assert!(p.add("s-2", "win_3", "main", true, 1, t0 + ms(500)));
+        assert!(p.add("s-1", "win_2", "main", 1, t0));
+        assert!(p.add("s-2", "win_3", "main", 1, t0 + ms(500)));
         assert_eq!(p.next_deadline(), Some(t0 + ms(ANSWER_MS)));
         assert!(p.expire(t0 + ms(ANSWER_MS - 1)).is_empty());
         // an answer that comes too late moves nothing and closes nothing; the source hears from the expiry
@@ -1235,23 +1212,23 @@ mod tests {
         assert_eq!(p.expire(t0 + ms(ANSWER_MS)), vec![("s-1".to_string(), "win_2".to_string())]);
         assert!(p.expire(t0 + ms(ANSWER_MS)).is_empty(), "told once");
         // the other is still in time
-        assert!(p.answer("s-2", "main", &[0], t0 + ms(ANSWER_MS)).unwrap().close_source);
+        assert_eq!(p.answer("s-2", "main", &[0], t0 + ms(ANSWER_MS)).unwrap().accepted, vec![0]);
     }
 
     #[test]
     fn pending_send_fails_when_a_window_closes_and_stays_bounded() {
         let mut p = PendingSends::default();
         let t0 = Instant::now();
-        assert!(p.add("a", "win_2", "win_3", true, 1, t0));
-        assert!(p.add("b", "win_3", "main", true, 1, t0));
-        assert!(p.add("c", "main", "win_4", false, 1, t0));
+        assert!(p.add("a", "win_2", "win_3", 1, t0));
+        assert!(p.add("b", "win_3", "main", 1, t0));
+        assert!(p.add("c", "main", "win_4", 1, t0));
         // win_3 closes: what was on its way there failed (the source is told); what it sent is forgotten
         assert_eq!(p.window_closed("win_3"), vec![("a".to_string(), "win_2".to_string())]);
         assert_eq!(p.answer("b", "main", &[0], t0), None);
         assert!(p.answer("c", "win_4", &[0], t0).is_some());
         for i in 0..MAX_PENDING_SENDS {
-            assert!(p.add(&format!("n{i}"), "win_2", "main", false, 1, t0));
+            assert!(p.add(&format!("n{i}"), "win_2", "main", 1, t0));
         }
-        assert!(!p.add("one-too-many", "win_2", "main", false, 1, t0));
+        assert!(!p.add("one-too-many", "win_2", "main", 1, t0));
     }
 }

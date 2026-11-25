@@ -1,6 +1,6 @@
 import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
-import { BOOKMARK_KEY, CHECKPOINT_PREFIX, MAX_CHECKPOINTS, MAX_CHECKPOINT_BYTES, MAX_CHECKPOINT_TOTAL, MAX_PREVIEW_BYTES, RECENT_KEY, SNAPSHOT_PREFIX, type Checkpoint, type FileEntry, formatBytes, isPdf, previewOf, contentHash, unifiedDiff } from "./core";
+import { BOOKMARK_KEY, CHECKPOINT_PREFIX, MAX_CHECKPOINTS, MAX_CHECKPOINT_TOTAL, MAX_FILE_BYTES, MAX_PREVIEW_BYTES, RECENT_KEY, SNAPSHOT_PREFIX, type Checkpoint, type FileEntry, formatBytes, isPdf, previewOf, contentHash, unifiedDiff } from "./core";
 import { pathSafety, requireSafePath, WORKSPACE } from "./policy";
 
 export type FilesActions = {
@@ -20,7 +20,11 @@ export type FilesActions = {
 };
 
 type EntryWire = { name: string; kind: string; size: number; mtime?: number | null };
+type StoredCheckpoint = Checkpoint & { pending?: true };
 const MAX_SEARCH_DEPTH = 8, MAX_SEARCH_FILES = 2000, MAX_FILE_SCAN = 100_000;
+const MAX_KV_VALUE_BYTES = 1024 * 1024;
+const CHECKPOINT_SIZE_ERROR = "This file is too large to checkpoint. The 1 MiB storage limit includes JSON quotes and escapes.";
+const ABANDONED_CHECKPOINT_MS = 60 * 60 * 1000;
 
 const kv = {
   get: async <T>(ctx: WorkerCtx, key: string): Promise<T | null> => (await ctx.cap<{ value?: T | null }>("storage.kv", "get", { key }))?.value ?? null,
@@ -33,48 +37,95 @@ const stat = (ctx: WorkerCtx, path: string) => ctx.cap<{ exists?: boolean; kind?
 const listWire = async (ctx: WorkerCtx, path: string) => (await ctx.cap<{ entries?: EntryWire[] }>("host.fs", "list", { path: hostPath(path) })).entries ?? [];
 const readWire = async (ctx: WorkerCtx, path: string) => ctx.cap<{ content: string; size?: number }>("host.fs", "read", { path: hostPath(path) });
 
-async function allCheckpoints(ctx: WorkerCtx): Promise<Checkpoint[]> {
+async function checkpointRows(ctx: WorkerCtx): Promise<StoredCheckpoint[]> {
   const keys = await kv.keys(ctx, CHECKPOINT_PREFIX);
-  const records = await Promise.all(keys.map((key) => kv.get<Checkpoint>(ctx, key)));
-  return records.filter((value): value is Checkpoint => !!value).sort((a, b) => b.createdAt - a.createdAt);
+  const records = await Promise.all(keys.map((key) => kv.get<StoredCheckpoint>(ctx, key)));
+  return records.filter((value): value is StoredCheckpoint => value !== null);
 }
 
-async function makeCheckpoint(ctx: WorkerCtx, path: string, label = "Before edit") {
+function committedCheckpoints(records: StoredCheckpoint[]): Checkpoint[] {
+  return records.filter((record) => !record.pending).sort((a, b) => b.createdAt - a.createdAt);
+}
+
+async function allCheckpoints(ctx: WorkerCtx): Promise<Checkpoint[]> {
+  return committedCheckpoints(await checkpointRows(ctx));
+}
+
+async function getCheckpoint(ctx: WorkerCtx, id: string): Promise<Checkpoint> {
+  const checkpoint = await kv.get<StoredCheckpoint>(ctx, CHECKPOINT_PREFIX + id);
+  if (!checkpoint || checkpoint.pending) throw new Error("That checkpoint has expired or was removed.");
+  return checkpoint;
+}
+
+async function exchangePendingCheckpoint(ctx: WorkerCtx, pending: StoredCheckpoint, replacement: Checkpoint | null) {
+  const result = await ctx.cap<{ swapped: boolean }>("storage.kv", "compareExchange", {
+    key: CHECKPOINT_PREFIX + pending.id,
+    expected: { present: true, value: pending },
+    replacement: replacement === null ? { present: false } : { present: true, value: replacement },
+  });
+  return result.swapped;
+}
+
+async function makeCheckpoint(ctx: WorkerCtx, path: string, label: string) {
   const r = await stat(ctx, path);
   if (!r.exists || r.kind !== "file") throw new Error(`${path} is not an existing file to checkpoint.`);
-  if ((r.size ?? 0) > MAX_CHECKPOINT_BYTES) throw new Error(`This file is ${formatBytes(r.size ?? 0)}; checkpoints are limited to ${formatBytes(MAX_CHECKPOINT_BYTES)}.`);
+  if ((r.size ?? 0) > MAX_KV_VALUE_BYTES) throw new Error(CHECKPOINT_SIZE_ERROR);
   const { content } = await readWire(ctx, path);
-  const size = new TextEncoder().encode(content).byteLength;
-  if (size > MAX_CHECKPOINT_BYTES) throw new Error(`This file is too large to checkpoint (limit ${formatBytes(MAX_CHECKPOINT_BYTES)}).`);
+  const encoder = new TextEncoder();
+  if (encoder.encode(JSON.stringify(content)).byteLength > MAX_KV_VALUE_BYTES) throw new Error(CHECKPOINT_SIZE_ERROR);
   const hash = contentHash(content);
   const records = await allCheckpoints(ctx);
-  const contentKey = SNAPSHOT_PREFIX + hash;
   const existing = records.find((c) => c.path === path && c.hash === hash);
-  const stored = await kv.get<string>(ctx, contentKey);
-  if (stored !== null && stored !== content) throw new Error("A checkpoint hash collision was detected; the file was not snapshotted.");
-  if (existing && stored === content) return { checkpoint: existing, deduplicated: true };
-  if (stored === null) await kv.set(ctx, contentKey, content);
+  if (existing) {
+    const stored = await kv.get<string>(ctx, existing.contentKey);
+    if (stored !== null && stored !== content) throw new Error("A checkpoint hash collision was detected; the file was not snapshotted.");
+    if (stored === content && await kv.get<Checkpoint>(ctx, CHECKPOINT_PREFIX + existing.id)) {
+      return { checkpoint: existing, deduplicated: true };
+    }
+  }
+
+  // Reserve the blob's only reference before writing it. Publication and abandonment compete on this row.
+  const id = `cp_${crypto.randomUUID()}`;
+  const pending = {
+    id, path, hash, contentKey: SNAPSHOT_PREFIX + id, size: encoder.encode(content).byteLength,
+    createdAt: Date.now(), label: label.trim().slice(0, 100) || "Checkpoint", pending: true,
+  } satisfies StoredCheckpoint;
+  await kv.set(ctx, CHECKPOINT_PREFIX + id, pending);
+  await kv.set(ctx, pending.contentKey, content);
   const now = Math.max(Date.now(), (records[0]?.createdAt ?? 0) + 1);
-  const checkpoint: Checkpoint = { id: `cp_${now.toString(36)}_${Math.floor(Math.random() * 0xffffff).toString(36)}`, path, hash, contentKey, size, createdAt: now, label: label.trim().slice(0, 100) || "Checkpoint" };
-  await kv.set(ctx, CHECKPOINT_PREFIX + checkpoint.id, checkpoint);
+  const { pending: _pending, ...metadata } = pending;
+  const checkpoint: Checkpoint = { ...metadata, createdAt: now };
+  if (!await exchangePendingCheckpoint(ctx, pending, checkpoint)) {
+    throw new Error("The checkpoint expired before it could be saved. Try again.");
+  }
   await prune(ctx);
-  return { checkpoint, deduplicated: false };
+  return { checkpoint: await getCheckpoint(ctx, id), deduplicated: false };
 }
 
 async function prune(ctx: WorkerCtx) {
-  const records = await allCheckpoints(ctx);
-  let bytes = records.reduce((n, c) => n + c.size, 0);
-  const removed: Checkpoint[] = [];
-  while (records.length - removed.length > MAX_CHECKPOINTS || bytes > MAX_CHECKPOINT_TOTAL) {
-    const oldest = records[records.length - removed.length - 1];
-    if (!oldest) break;
-    removed.push(oldest);
+  // Enumerate blobs first so every candidate's reservation predates the row scan.
+  // Historical blobs may have multiple references. New checkpoints never add references to those blobs.
+  const snapshots = await kv.keys(ctx, SNAPSHOT_PREFIX);
+  const rows = await checkpointRows(ctx);
+  const records = committedCheckpoints(rows);
+  let count = records.length;
+  let bytes = records.reduce((total, record) => total + record.size, 0);
+  const removed = new Set<string>();
+  for (const oldest of records.reverse()) {
+    if (count <= MAX_CHECKPOINTS && bytes <= MAX_CHECKPOINT_TOTAL) break;
+    await kv.remove(ctx, CHECKPOINT_PREFIX + oldest.id);
+    removed.add(oldest.id);
+    count--;
     bytes -= oldest.size;
   }
-  for (const c of removed) await kv.remove(ctx, CHECKPOINT_PREFIX + c.id);
-  const remaining = records.filter((c) => !removed.some((r) => r.id === c.id));
-  const used = new Set(remaining.map((c) => c.contentKey));
-  for (const key of await kv.keys(ctx, SNAPSHOT_PREFIX)) if (!used.has(key)) await kv.remove(ctx, key);
+  const cutoff = Date.now() - ABANDONED_CHECKPOINT_MS;
+  for (const row of rows) {
+    if (row.pending && row.createdAt < cutoff && await exchangePendingCheckpoint(ctx, row, null)) {
+      removed.add(row.id);
+    }
+  }
+  const used = new Set(rows.filter((row) => !removed.has(row.id)).map((row) => row.contentKey));
+  for (const key of snapshots) if (!used.has(key)) await kv.remove(ctx, key);
 }
 
 async function noteRecent(ctx: WorkerCtx, path: string, size: number, mtime = Date.now()) {
@@ -142,7 +193,7 @@ export default defineWorker<FilesActions>({
 
   async "files.read.v1"(input, ctx) {
     const path = requireSafePath(input?.path);
-    const maxBytes = limitNumber(input.maxBytes, MAX_PREVIEW_BYTES, MAX_CHECKPOINT_BYTES);
+    const maxBytes = limitNumber(input.maxBytes, MAX_PREVIEW_BYTES, MAX_FILE_BYTES);
     const meta = await stat(ctx, path);
     if (!meta.exists) throw new Error(`${path} no longer exists.`);
     if (meta.kind !== "file") throw new Error(`${path} is not a regular file.`);
@@ -161,13 +212,13 @@ export default defineWorker<FilesActions>({
   async "files.write.v1"(input, ctx) {
     const path = requireSafePath(input?.path);
     if (typeof input?.content !== "string") throw new Error('"content" must be text.');
-    if (new TextEncoder().encode(input.content).byteLength > MAX_CHECKPOINT_BYTES) throw new Error(`Writes are limited to ${formatBytes(MAX_CHECKPOINT_BYTES)}.`);
+    const bytes = new TextEncoder().encode(input.content).byteLength;
+    if (bytes > MAX_FILE_BYTES) throw new Error(`Writes are limited to ${formatBytes(MAX_FILE_BYTES)}.`);
     const before = await stat(ctx, path);
     if (before.exists && before.kind !== "file") throw new Error(`${path} is not a regular file and cannot be written here.`);
     let checkpointId: string | undefined;
     if (input.checkpoint !== false && before.exists && before.kind === "file") checkpointId = (await makeCheckpoint(ctx, path, "Before write")).checkpoint.id;
     await ctx.cap("host.fs", "write", { path: hostPath(path), content: input.content, ...(input.createDirs ? { createDirs: true } : {}) });
-    const bytes = new TextEncoder().encode(input.content).byteLength;
     await noteRecent(ctx, path, bytes);
     return { path, bytes, ...(checkpointId ? { checkpointId } : {}) };
   },
@@ -184,8 +235,7 @@ export default defineWorker<FilesActions>({
   },
 
   async "files.checkpoint.diff.v1"(input, ctx) {
-    const checkpoint = await kv.get<Checkpoint>(ctx, CHECKPOINT_PREFIX + input.id);
-    if (!checkpoint) throw new Error("That checkpoint has expired or was removed.");
+    const checkpoint = await getCheckpoint(ctx, input.id);
     const path = requireSafePath(checkpoint.path);
     const original = await kv.get<string>(ctx, checkpoint.contentKey);
     if (original === null) throw new Error("The checkpoint content is no longer available.");
@@ -197,8 +247,7 @@ export default defineWorker<FilesActions>({
   },
 
   async "files.checkpoint.restore.v1"(input, ctx) {
-    const checkpoint = await kv.get<Checkpoint>(ctx, CHECKPOINT_PREFIX + input.id);
-    if (!checkpoint) throw new Error("That checkpoint has expired or was removed.");
+    const checkpoint = await getCheckpoint(ctx, input.id);
     const path = requireSafePath(checkpoint.path);
     const content = await kv.get<string>(ctx, checkpoint.contentKey);
     if (content === null) throw new Error("The checkpoint content is no longer available.");

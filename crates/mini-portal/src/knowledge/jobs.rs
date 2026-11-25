@@ -11,6 +11,7 @@ use super::{CHUNK_BYTES, CHUNK_ENTRIES, FETCH_INTERVAL_SECS, MAX_ACCESS_BYTES, M
 use crate::service::{audit, knowledge as svc};
 use crate::store::knowledge::{KnEntry, KnEntryHead, KnFolder, KnRepo};
 use crate::store::{Store, Tx};
+use futures_util::future::try_join_all;
 use mini_contract::{now_ms, MiniResult};
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -466,10 +467,7 @@ impl Jobs {
         // 5. Write. A run that fits one transaction reads every body first and writes it all at once.
         let total: usize = work.iter().map(Work::bytes).sum();
         if work.len() <= CHUNK_ENTRIES && total <= CHUNK_BYTES {
-            let mut ops = Vec::with_capacity(work.len());
-            for w in work {
-                ops.push(self.read(&org_id, clone, commit, w).await?);
-            }
+            let ops = self.read_batch(&org_id, clone, commit, work).await?;
             let (stamp, commit) = (stamp.clone(), commit.to_string());
             return Ok(store
                 .write(move |tx| {
@@ -504,10 +502,7 @@ impl Jobs {
         }
         // Then chunk by chunk: the bodies of one chunk are read outside any transaction, written, and dropped.
         for group in chunks(work, Work::bytes) {
-            let mut ops = Vec::with_capacity(group.len());
-            for w in group {
-                ops.push(self.read(&org_id, clone, commit, w).await?);
-            }
+            let ops = self.read_batch(&org_id, clone, commit, group).await?;
             let (id, st) = (org_id.clone(), stamp.clone());
             let wrote = store
                 .write(move |tx| {
@@ -553,6 +548,26 @@ impl Jobs {
         let mut paths: Vec<String> = tree.iter().map(|t| t.path.clone()).collect();
         paths.extend(gone);
         Ok(paths)
+    }
+
+    async fn read_batch<'a>(
+        &self,
+        org_id: &str,
+        clone: &Path,
+        commit: &str,
+        items: Vec<Work<'a>>,
+    ) -> Result<Vec<Op>, GitError> {
+        let mut ops = Vec::with_capacity(items.len());
+        let mut iter = items.into_iter();
+        loop {
+            let batch: Vec<Work<'a>> = iter.by_ref().take(8).collect();
+            if batch.is_empty() {
+                break;
+            }
+            let futs = batch.into_iter().map(|w| self.read(org_id, clone, commit, w));
+            ops.extend(try_join_all(futs).await?);
+        }
+        Ok(ops)
     }
 
     /// What one path of the work list comes to; only an entry's body is read. An error names the file it happened on.

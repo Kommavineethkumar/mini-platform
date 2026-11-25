@@ -1,5 +1,4 @@
-// The code that runs INSIDE the preview iframe. It is a plain function with no outside references, so `.toString()` of it is the
-// script in the iframe (preview.ts) and the tests call it directly with a stand-in environment.
+// createPreviewRuntime is self-contained so preview.ts can embed it in the sandboxed iframe.
 //
 // It gives the person's code a pretend `@mini/sdk` (kv, fs, net, notify, schedule, theme, context) that answers offline, and it
 // enforces the manifest the same way the host would: a capability that is not asked for is refused, a read-only folder cannot be
@@ -37,16 +36,27 @@ export interface PreviewApi {
   state: { kv: Map<string, unknown>; fs: Map<string, string>; schedules: Map<string, Record<string, unknown>> };
 }
 
+type Execute = (body: string, scope: Record<string, unknown>) => unknown;
+
+/** In-process entry point for Node fixtures. Browser previews supply their own script loader. */
 export function previewRuntime(cfg: PreviewConfig, env: PreviewEnv): PreviewApi {
+  return createPreviewRuntime(cfg, env, (body, scope) => new Function(...Object.keys(scope), body)(...Object.values(scope)));
+}
+
+export function createPreviewRuntime(cfg: PreviewConfig, env: PreviewEnv, execute: Execute): PreviewApi {
   const post = env.post;
   const kvStore = new Map<string, unknown>(Object.entries(cfg.kv || {}));
   const fsStore = new Map<string, string>();
   const schedules = new Map<string, Record<string, unknown>>();
   const uiHandlers = new Map<string, (input: unknown, ctx: unknown) => unknown>();
   const listeners = new Map<string, Array<(v: unknown) => void>>();
-  let workerTable: Record<string, (input: unknown, ctx: unknown) => unknown> | null = null;
+  let workerTable: Record<string, unknown> | null = null;
 
   const mkErr = (code: string, message: string) => Object.assign(new Error(message), { code });
+  const errorInfo = (e: { code?: unknown; message?: unknown } | null | undefined) => ({
+    code: typeof e?.code === "string" && e.code ? e.code : "worker_error",
+    message: String(e?.message || e),
+  });
   const note = (kind: string, what: string, detail?: unknown) => post({ type: "call", kind, what, detail });
 
   const hostOk = (url: string) => {
@@ -113,8 +123,8 @@ export function previewRuntime(cfg: PreviewConfig, env: PreviewEnv): PreviewApi 
         if (!h) throw mkErr("not_found", "The view does not handle " + action + " yet. Open the main view first.");
         out = await h(input, { actor: { kind: "user" }, context: cfg.context, policy: {} });
       } else {
-        const fn = workerTable && workerTable[action];
-        if (!fn) throw mkErr("not_found", "The worker has no handler for " + action + ".");
+        const fn = workerTable?.[action];
+        if (typeof fn !== "function") throw mkErr("not_found", "The worker has no handler for " + action + ".");
         const ctx = {
           actor: { kind: "user" }, context: cfg.context, settings: {}, cap,
           invoke: (a: string, i: unknown) => run(a, i, "worker"),
@@ -126,12 +136,12 @@ export function previewRuntime(cfg: PreviewConfig, env: PreviewEnv): PreviewApi 
       post({ type: "result", action, ok: true, output: out === undefined ? null : out });
       return out;
     } catch (e: any) {
-      post({ type: "result", action, ok: false, error: { code: e?.code || "worker_error", message: String(e?.message || e) } });
+      post({ type: "result", action, ok: false, error: errorInfo(e) });
       throw e;
     }
   }
 
-  const emit = (name: string, v: unknown) => (listeners.get(name) || []).forEach((f) => f(v));
+  const emit = (name: string, v: unknown) => listeners.get(name)?.forEach((f) => { f(v); });
   const mini: Record<string, any> = {
     ready: () => Promise.resolve({}),
     app: cfg.app,
@@ -187,24 +197,26 @@ export function previewRuntime(cfg: PreviewConfig, env: PreviewEnv): PreviewApi 
       .replace(/^[ \t]*import\s*["'][^"']+["'];?/gm, "")
       .replace(/\bexport\s+default\s+/, "const __default = ")
       .replace(/^[ \t]*export\s+/gm, "");
-  const exec = (code: string, ret: string) => {
-    const names = Object.keys(scope);
-    return new Function(...names, strip(code) + "\n;return " + ret + ";")(...names.map((n) => scope[n]));
-  };
+  const exec = (code: string, ret: string) => execute(strip(code) + "\n;return " + ret + ";", scope);
   const explain = (where: string, e: any) => {
     const m = String((e && e.message) || e);
     const hint = e instanceof SyntaxError ? " The preview runs plain JavaScript: take type annotations out of the preview copy, or check it in your build." : "";
     post({ type: "error", where, message: m + hint });
   };
 
-  try { workerTable = exec(cfg.workerCode, "typeof __default === 'undefined' ? null : __default"); } catch (e) { explain("worker", e); }
-  if (workerTable === null && !cfg.workerCode.trim()) workerTable = {};
+  try {
+    const table = exec(cfg.workerCode, "typeof __default === 'undefined' ? null : __default");
+    if (table && (typeof table === "object" || typeof table === "function")) workerTable = table as Record<string, unknown>;
+  } catch (e) { explain("worker", e); }
   if (env.document) {
     try { exec(cfg.viewCode, "0"); } catch (e) { explain("view", e); }
   }
   env.onMessage((d) => {
-    if (d && d.mini_preview_cmd === 1 && d.type === "run") {
-      run(d.action, d.input).then((out) => post({ type: "reply", id: d.id, ok: true, output: out }), (e: any) => post({ type: "reply", id: d.id, ok: false, error: { code: e?.code || "worker_error", message: String(e?.message || e) } }));
+    if (d && d.mini_preview_cmd === 1 && d.type === "run" && typeof d.action === "string" && Number.isSafeInteger(d.id)) {
+      run(d.action, d.input).then(
+        (out) => post({ type: "reply", id: d.id, ok: true, output: out }),
+        (e) => post({ type: "reply", id: d.id, ok: false, error: errorInfo(e) }),
+      );
     }
     if (d && d.mini_preview_cmd === 1 && d.type === "theme") emit("theme", d.theme);
   });

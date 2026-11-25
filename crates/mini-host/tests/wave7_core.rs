@@ -355,7 +355,6 @@ async fn org_policy_is_cached_enforced_in_the_org_and_team_skills_are_listed() {
     });
     *state.skills.lock().unwrap() = json!([{"name": "release-notes", "description": "How we write release notes", "version": 3, "bytes": 12, "body": "# Notes\nBe brief.", "publishedBy": {"id": "u0", "name": "Admin"}, "publishedAt": 1}]);
     let (portal_url, stop_portal) = fake_portal(state.clone()).await;
-    let agent = t.agent().await;
     t.shop().await;
 
     // local workspace first: no org, no policy
@@ -369,6 +368,7 @@ async fn org_policy_is_cached_enforced_in_the_org_and_team_skills_are_listed() {
     let ws = format!("{acct_id}/ws_e");
     let (st, r) = t.sh("PUT", "/api/v1/contexts/active", Some(json!({"account": acct_id, "org": "org_1", "workspace": ws}))).await;
     assert_eq!(st, 200, "{r}");
+    let agent = t.agent().await;
 
     let (st, p) = t.sh("GET", "/api/v1/policy?context=current", None).await;
     assert_eq!(st, 200, "{p}");
@@ -541,11 +541,11 @@ async fn agent_in_org(role: &str, policy: Value) -> (T, String, tokio::sync::one
     *state.policy.lock().unwrap() = policy;
     *state.role.lock().unwrap() = role.to_string();
     let (portal_url, stop_portal) = fake_portal(state).await;
-    let agent = t.agent().await;
     t.shop().await;
     let (_, acct) = t.sh("POST", "/api/v1/accounts", Some(json!({"portalUrl": portal_url, "email": "ada@acme.test", "password": "right"}))).await;
     let acct_id = acct["id"].as_str().unwrap().to_string();
     t.sh("PUT", "/api/v1/contexts/active", Some(json!({"account": acct_id, "org": "org_1", "workspace": format!("{acct_id}/ws_e")}))).await;
+    let agent = t.agent().await;
     t.sh("PUT", "/api/v1/settings", Some(json!({"agent.mode": "full"}))).await;
     (t, agent, stop_portal)
 }

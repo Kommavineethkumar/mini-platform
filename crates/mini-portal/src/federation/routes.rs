@@ -6,7 +6,7 @@
 
 use super::policy;
 use super::sign::{self, Refusal};
-use super::wire::Delivery;
+use super::wire::{with_host, Delivery, Receipt};
 use super::{coded, inbox, Cache, PolicyRow, INBOX, WELL_KNOWN};
 use crate::http::{ApiError, Auth, JsonIn, PortalState};
 use crate::model::*;
@@ -114,7 +114,7 @@ pub(super) async fn verified(s: &PortalState, req: Request, target: &str, max: u
 }
 
 #[allow(clippy::result_large_err)]
-async fn inbox_inner(s: &PortalState, req: Request) -> Result<Value, Response> {
+async fn inbox_inner(s: &PortalState, req: Request) -> Result<Receipt, Response> {
     let api = |e: ApiError| e.into_response();
     let fed = s.federation();
     let (Some(target), true) = (fed.inbox_url(), fed.config().enabled) else {
@@ -140,25 +140,30 @@ async fn inbox_inner(s: &PortalState, req: Request) -> Result<Value, Response> {
     // The nonce and the delivery are stored together: one refused for its org's or recipient's limits leaves no nonce.
     let got = s
         .store
-        .write(move |tx| {
-            if tx.fed_nonce_seen(&h, &nonce, now)? {
-                return Ok(None);
-            }
-            inbox::receive(tx, &d, &sender, &inbox::Budget::of(&state.inner.limiter), now).map(Some)
-        })
+        .write_after_commit(
+            move |tx| {
+                if tx.fed_nonce_seen(&h, &nonce, now)? {
+                    return Ok(None);
+                }
+                inbox::receive(tx, &d, &sender, &inbox::Budget::of(&state.inner.limiter), now).map(Some)
+            },
+            |hub, got| got.map(|mut out| {
+                for draft in out.drafts.drain(..) {
+                    hub.publish_message_created(draft);
+                }
+                out
+            }),
+        )
         .await
         .map_err(|e| api(e.into()))?;
     let Some(got) = got else {
         return Err(api(refused(Refusal::Replay)));
     };
-    for draft in got.drafts {
-        s.events().publish_message_created(draft);
-    }
     // The sender names these with this portal's host, as it addressed them.
     let me = fed.identity().map(|i| i.host).ok_or_else(|| api(off()))?;
-    let accepted: Vec<_> = got.accepted.into_iter().map(|a| super::wire::with_host(a, &me)).collect();
-    let refused: Vec<_> = got.refused.into_iter().map(|r| inbox::RefusedTo { to: super::wire::with_host(r.to, &me), ..r }.to_json()).collect();
-    Ok(json!({"accepted": accepted, "refused": refused}))
+    let accepted = got.accepted.into_iter().map(|a| with_host(a, &me)).collect();
+    let refused = got.refused.into_iter().map(|r| inbox::RefusedTo { to: with_host(r.to, &me), ..r }).collect();
+    Ok(Receipt { accepted, refused })
 }
 
 /// Fetches `host`'s keys for a request nobody has verified yet, so only within bounds: for a portal some enabled org here

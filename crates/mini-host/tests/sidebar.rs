@@ -157,7 +157,8 @@ async fn set_upsert_remove_list_and_shell_view() {
     assert_eq!(all.len(), 4);
     let s1 = all.iter().find(|e| e["id"] == "s1").unwrap();
     assert_eq!(s1["appId"], B);
-    assert_eq!(s1["iconUrl"], format!("/apps/{B}/1.0.0/icon.svg"));
+    let (_, app) = t.get(&format!("/api/v1/apps/{B}"), &t.shell).await;
+    assert_eq!(s1["iconUrl"], format!("/apps/{B}/1.0.0~{}/icon.svg", app["sha256"].as_str().unwrap()));
     assert!(all.iter().filter(|e| e["appId"] == A).count() == 3);
 
     // Apps cannot read the shell endpoint.
@@ -249,6 +250,9 @@ async fn undeclared_per_workspace_and_purge() {
     let (st, _) = call("PUT", format!("{}/api/v1/contexts/active", t.host.url()), &t.shell, Some(json!({ "workspace": w["id"] }))).await;
     assert_eq!(st, 200);
     assert_eq!(t.shell_entries().await.len(), 0);
+    let (_, l) = t.sb(&ta, "list", json!({})).await;
+    assert_eq!(l["entries"][0]["id"], "w1");
+    let ta = t.app_token(A).await;
     let (_, l) = t.sb(&ta, "list", json!({})).await;
     assert_eq!(l["entries"].as_array().unwrap().len(), 0);
     t.sb(&ta, "set", json!({ "entries": [{ "id": "w2", "kind": "item", "title": "second workspace" }] })).await;

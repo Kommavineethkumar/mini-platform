@@ -1685,13 +1685,19 @@ impl Native {
 
     /// A window's shell holds (`on`, also its heartbeat) or releases occlusion. Only that window's pages are swapped.
     pub fn occlude(&mut self, win: &str, on: bool) {
-        let visible: Vec<String> = {
-            let mut v: Vec<String> = self.children.iter().filter(|(id, c)| c.window == win && self.registry.get(id).is_some_and(|e| e.visible)).map(|(id, _)| id.clone()).collect();
-            v.sort();
-            v
+        if !self.windows.contains_key(win) { return; }
+        let fx = if on {
+            let mut visible: Vec<String> = self
+                .children
+                .iter()
+                .filter(|(id, c)| c.window == win && self.registry.get(id).is_some_and(|e| e.visible))
+                .map(|(id, _)| id.clone())
+                .collect();
+            visible.sort();
+            self.windows.get_mut(win).unwrap().occlusion.on(visible, Instant::now())
+        } else {
+            self.windows.get_mut(win).unwrap().occlusion.off()
         };
-        let Some(w) = self.windows.get_mut(win) else { return };
-        let fx = if on { w.occlusion.on(visible, Instant::now()) } else { w.occlusion.off() };
         self.apply(win, fx);
     }
 
@@ -1766,7 +1772,15 @@ impl Native {
         let now = Instant::now();
         // Prompts nobody answered get their safe answer (CONTRACT § 3.1.1).
         self.shared.expire(now);
-        let ids: Vec<String> = self.windows.keys().cloned().collect();
+        if !self.windows.values().any(|w| w.occlusion.next_deadline().is_some_and(|d| d <= now)) {
+            return;
+        }
+        let ids: Vec<String> = self
+            .windows
+            .iter()
+            .filter(|(_, w)| w.occlusion.next_deadline().is_some_and(|d| d <= now))
+            .map(|(id, _)| id.clone())
+            .collect();
         for id in ids {
             let Some(w) = self.windows.get_mut(&id) else { continue };
             let fx = w.occlusion.tick(now);

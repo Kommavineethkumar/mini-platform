@@ -46,27 +46,64 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
   const [file, setFile] = useState<FileKey>("view");
   const [theme, setTheme] = useState<"light" | "dark">(host.theme());
   const [fsState, setFsState] = useState<FsState>("probing");
+  const [storage, setStorage] = useState(() => ({
+    durable: host.store.durable,
+    error: host.store.persistenceError,
+  }));
   const history = useRef(new History(initial));
   const edited = useRef(false);
   const currentDraft = useRef<Draft | null>(initial);
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const switchSeq = useRef(0);
 
   useEffect(() => { host.onTheme(setTheme); host.fsState.then(setFsState); }, []);
+  useEffect(() => {
+    const sync = () =>
+      setStorage((prev) =>
+        prev.durable === host.store.durable && prev.error === host.store.persistenceError
+          ? prev
+          : { durable: host.store.durable, error: host.store.persistenceError },
+      );
+    sync();
+    return host.store.subscribe(sync);
+  }, [host.store]);
+
+  const cancelPendingSave = useCallback(() => {
+    if (saveTimer.current !== null) {
+      clearTimeout(saveTimer.current);
+      saveTimer.current = null;
+    }
+  }, []);
 
   // Keep the draft: after a pause in typing, never on every keystroke.
   useEffect(() => {
     if (!edited.current) return;
-    const t = setTimeout(() => { void host.store.save(draft); }, 400);
-    return () => clearTimeout(t);
-  }, [draft]);
+    cancelPendingSave();
+    saveTimer.current = setTimeout(() => {
+      saveTimer.current = null;
+      void host.store.save(draft);
+    }, 400);
+    return cancelPendingSave;
+  }, [draft, host.store, cancelPendingSave]);
 
-  const update = useCallback((d: Draft) => { if(currentDraft.current?.projectId!==d.projectId)history.current.reset(d);else history.current.push(d);currentDraft.current = d; edited.current = true; setDraft(d); }, []);
+  const update = useCallback((d: Draft) => {
+    switchSeq.current += 1;
+    if (currentDraft.current?.projectId !== d.projectId) history.current.reset(d);
+    else history.current.push(d);
+    currentDraft.current = d;
+    edited.current = true;
+    setDraft(d);
+  }, []);
   const issues = useMemo(() => validateDraft(draft), [draft]);
   const ready = useMemo(() => readiness(draft), [draft]);
   const onFix = (f: Fix) => update(applyFix(draft, f));
   // A drafted project opens as its blueprint's draft. What was open is saved first, under its own blueprint.
   const applyDrafted = async (next: Draft, base: Draft): Promise<boolean> => {
     if (currentDraft.current !== base) return false;
-    if (next.blueprint !== base.blueprint) await host.store.save(base);
+    if (next.blueprint !== base.blueprint) {
+      cancelPendingSave();
+      await host.store.save(base);
+    }
     if (currentDraft.current !== base) return false;
     update(next);
     setFile(next.surfaces.includes("main") ? "view" : "worker");
@@ -74,9 +111,14 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
   };
   const pick = async (id: string) => {
     if (id === draft.blueprint) return;
+    const seq = ++switchSeq.current;
+    const leaving = currentDraft.current;
     currentDraft.current = null;
-    await host.store.save(draft);
-    update(await host.store.load(id));
+    cancelPendingSave();
+    if (leaving) await host.store.save(leaving);
+    const next = await host.store.load(id);
+    if (switchSeq.current !== seq) return;
+    update(next);
     setFile("view");
   };
   const b = blueprint(draft.blueprint);
@@ -98,10 +140,16 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
           ]} />
         </nav>
       </header>
-      <div class="row-gap" style={{padding:"8px 16px"}}><button class="btn" disabled={!history.current.canUndo} onClick={() => { const d=history.current.undo();currentDraft.current=d;edited.current=true;setDraft(d); }}>Undo</button><button class="btn" disabled={!history.current.canRedo} onClick={() => { const d=history.current.redo();currentDraft.current=d;edited.current=true;setDraft(d); }}>Redo</button><button class="btn" onClick={() => setPane(pane==="code"?"visual":"code")}>Code / Advanced</button></div>
+      <div class="row-gap" style={{padding:"8px 16px"}}><button class="btn" disabled={!history.current.canUndo} onClick={() => { switchSeq.current += 1; const d=history.current.undo();currentDraft.current=d;edited.current=true;setDraft(d); }}>Undo</button><button class="btn" disabled={!history.current.canRedo} onClick={() => { switchSeq.current += 1; const d=history.current.redo();currentDraft.current=d;edited.current=true;setDraft(d); }}>Redo</button><button class="btn" onClick={() => setPane(pane==="code"?"visual":"code")}>Code / Advanced</button></div>
       {pane === "visual" && <VisualStudio draft={draft} set={update} store={host.store} actions={host.actions} onPreview={() => setPane("preview")} />}
       <DraftBar draft={draft} ask={host.ask ?? null} onApply={applyDrafted} />
-      {!host.store.durable && <p class="strip" role="status">Drafts are kept for this session only: storage is not available here.</p>}
+      {!storage.durable && (
+        <p class="strip" role="status">
+          {storage.error
+            ? `Could not save to storage (${storage.error}). Drafts are kept for this session only until a save succeeds.`
+            : "Drafts are kept for this session only: storage is not available here."}
+        </p>
+      )}
 
       {pane === "workshop" && host.workshop && <Workshop store={host.workshop} />}
 

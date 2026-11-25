@@ -440,7 +440,7 @@ pub fn for_context(state: &HostState, ctx: &Context) -> MiniResult<Value> {
         for mut e in entries {
             e["appId"] = json!(app.id);
             if let Some(icon) = e["icon"].as_str().filter(|i| !i.starts_with("data:")) {
-                e["iconUrl"] = json!(format!("/apps/{}/{}/{}", app.id, app.version, icon));
+                e["iconUrl"] = json!(format!("/apps/{}/{}/{}", app.id, crate::assets::app_asset_selector(&app), icon));
             }
             out.push(e);
         }
