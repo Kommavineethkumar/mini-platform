@@ -10,7 +10,9 @@ use std::collections::HashMap;
 
 const PAIR_TTL: i64 = 5 * 60 * 1000;
 const SESSION_TTL: i64 = 12 * 60 * 60 * 1000;
-const MAX_SESSIONS: usize = 32;
+pub(crate) const MAX_SESSIONS: usize = 32;
+// Every session's full share of asset grants fits the shared table, so none evicts another's.
+const _: () = assert!(MAX_SESSIONS * crate::grants::MAX_GRANTS_PER_OWNER <= crate::grants::MAX_GRANTS);
 const FULL: &str = "Too many remote sessions. Revoke a device before pairing another.";
 const UNAVAILABLE: &str = "Your computer could not reach its storage. Try again in a moment.";
 

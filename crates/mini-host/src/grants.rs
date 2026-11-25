@@ -16,8 +16,9 @@ pub(crate) const GRANT_IDLE_MS: i64 = 8 * 60 * 60 * 1000;
 pub(crate) const GRANT_PREFIX: &str = "/_grant/";
 /// The most grants a table holds; minting past it drops expired grants, then the least recently used.
 pub(crate) const MAX_GRANTS: usize = 1024;
-/// The most grants one owner (a Relay session) holds in a shared table, so it cannot evict another's.
-pub(crate) const MAX_GRANTS_PER_OWNER: usize = 64;
+/// The most grants one owner (a Relay session) holds in a shared table, so it cannot evict another's:
+/// the table holds every session's full share (`relay::sessions` checks this at compile time).
+pub(crate) const MAX_GRANTS_PER_OWNER: usize = 32;
 
 /// Who the browser says made a request, from `Sec-Fetch-Site`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -136,18 +137,21 @@ impl<O> Grants<O> {
     }
 
     /// [`Grants::mint`] in a table several owners share (the Relay sessions): an owner holding
-    /// [`MAX_GRANTS_PER_OWNER`] first drops its own expired grants, then its own least recently
-    /// used one, so it never evicts another owner's grants however many it mints. The table's
-    /// global bound still applies.
+    /// [`MAX_GRANTS_PER_OWNER`], or minting into a full table, first drops its own expired
+    /// grants, then its own least recently used one, so it never evicts another owner's grants
+    /// however many it mints. Only an owner holding none falls back to the table's own eviction.
     pub(crate) fn mint_for(&mut self, owner: O, package: Package, now: i64) -> String
     where
         O: PartialEq,
     {
         let held = |entries: &HashMap<String, Entry<O>>| entries.values().filter(|entry| entry.owner == owner).count();
-        if held(&self.entries) >= MAX_GRANTS_PER_OWNER {
+        let crowded = |entries: &HashMap<String, Entry<O>>| {
+            held(entries) >= MAX_GRANTS_PER_OWNER || entries.len() >= MAX_GRANTS
+        };
+        if crowded(&self.entries) {
             self.entries.retain(|_, entry| entry.owner != owner || !expired(entry.used, now));
         }
-        if held(&self.entries) >= MAX_GRANTS_PER_OWNER {
+        if crowded(&self.entries) {
             let oldest = self
                 .entries
                 .iter()
@@ -337,6 +341,51 @@ mod tests {
         assert!(grants.open(&mine[0], file, now).is_none());
         for grant in &mine[mine.len() - MAX_GRANTS_PER_OWNER..] {
             assert!(grants.open(grant, file, now).is_some());
+        }
+    }
+
+    /// The F4 case with every Relay session slot taken: each session mints far past its cap
+    /// and the table's bound is never what decides, so every session keeps its newest grants.
+    #[test]
+    fn many_sessions_filling_their_grants_do_not_evict_each_other() {
+        let file = "/apps/notes/1.0.0/main.js";
+        let sessions = crate::relay::sessions::MAX_SESSIONS;
+        let mut grants = Grants::<usize>::default();
+        let mut newest: Vec<Vec<String>> = vec![Vec::new(); sessions];
+        let mut now = START;
+        for round in 0..MAX_GRANTS_PER_OWNER + 10 {
+            for (owner, held) in newest.iter_mut().enumerate() {
+                now += 1;
+                held.push(grants.mint_for(owner, notes(), now));
+                if round >= MAX_GRANTS_PER_OWNER {
+                    held.remove(0);
+                }
+            }
+        }
+        assert_eq!(grants.len(), sessions * MAX_GRANTS_PER_OWNER);
+        for (owner, held) in newest.iter().enumerate() {
+            for grant in held {
+                assert_eq!(grants.open(grant, file, now), Some(&owner), "session {owner}");
+            }
+        }
+    }
+
+    /// A full table makes room from the minting owner's own grants before anyone else's.
+    #[test]
+    fn a_full_table_evicts_from_the_minting_session_first() {
+        let file = "/apps/notes/1.0.0/main.js";
+        let mut grants = Grants::<&str>::default();
+        let mine = grants.mint_for("a", notes(), START);
+        let theirs: Vec<String> = (1..MAX_GRANTS as i64).map(|i| grants.mint("b", notes(), START + i)).collect();
+        assert_eq!(grants.len(), MAX_GRANTS);
+        // `theirs[0]` is the least recently used after `mine`; `mine` is the one to go.
+        let now = START + MAX_GRANTS as i64;
+        grants.open(&mine, file, now);
+        grants.mint_for("a", notes(), now + 1);
+        assert_eq!(grants.len(), MAX_GRANTS);
+        assert!(grants.open(&mine, file, now + 2).is_none());
+        for grant in &theirs {
+            assert!(grants.open(grant, file, now + 2).is_some());
         }
     }
 
