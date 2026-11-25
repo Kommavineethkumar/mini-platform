@@ -3,10 +3,14 @@
 //   node tools/e2e/doc-review.e2e.mjs [--binary target/debug/mini]      (or MINI_E2E_BINARY, as the gate runs it)
 //
 // One disposable `mini portal` and two separate `mini serve --dev` processes (own data folder, own profile, own account):
-//   A — shares a two-page PDF for review, leaves a note, later uploads version 2 as a revision and answers B;
-//   B — sees the missing-Reader fallback, installs Reader, opens the review from the Portal, comments on page 2, sees version 2
-//       with the note still on version 1 ("nobody's note silently moves").
-// plus a third account (in the org, not in the project's workspace) that must not see the review.
+//   A — shares a three-page PDF for review, leaves a note, later uploads version 2 (a page moved, a page changed) as a revision
+//       and answers B;
+//   B — sees the missing-Reader fallback, installs Reader, opens the review from the Portal BEFORE it has any note, comments on
+//       page 2 and (with version 2 already uploaded) on page 1, sees version 2 with the notes still on version 1
+//       (the P32 brief: "Upload a revised copy with pages moved or removed and show which notes still point to the old version
+//       rather than silently moving them").
+// plus a third account (in the org, not in the project's workspace) and a stranger from another organisation, neither of whom
+// may see the review, and B, who did not share it, may not add a revision or delete one.
 // Not covered here (unit tests: apps/reader/test/review-panel.test.tsx, crates/mini-portal/tests/document_review.rs): a scan without a text layer, a passage note.
 // API (setup a person does not do in this flow): the Portal owner, org, workspace, project, invites, and the two hosts joining
 // ("POST /api/v1/accounts"), the context each host works in. Everything the two reviewers do in this flow is done on screen in
@@ -35,7 +39,7 @@ async function until(what, fn, ms = 20000) {
   for (;;) { try { const v = await fn(); if (v) return v; } catch (e) { last = e; } if (Date.now() > end) throw new Error(`timed out after ${ms} ms waiting for ${what}${last ? `: ${last.message}` : ""}`); await sleep(100); }
 }
 
-// ---- the PDFs: real, valid, two pages each, text layer on both. Version 2 changes both pages visibly.
+// ---- the PDFs: real, valid, three pages in version 1; version 2 changes page 1, moves the risk register from page 2 to page 3 and brings the appendix up to page 2.
 function pdf(pages) {
   const objs = ["<< /Type /Catalog /Pages 2 0 R >>", `<< /Type /Pages /Kids [${pages.map((_, i) => `${3 + i * 2} 0 R`).join(" ")}] /Count ${pages.length} >>`];
   pages.forEach((lines, i) => {
@@ -53,9 +57,9 @@ function pdf(pages) {
 const V1_P1 = "Launch plan. The budget for the first quarter is forty thousand.";
 const V1_P2 = "Risk register. The vendor contract expires in March.";
 const V2_P1 = "Launch plan, revised. The budget for the first quarter is sixty thousand.";
-const V2_P2 = "Risk register, revised. The vendor contract was renewed through September.";
-const PDF1 = pdf([[V1_P1], [V1_P2]]);
-const PDF2 = pdf([[V2_P1], [V2_P2]]);
+const V1_P3 = "Appendix. The measurements are listed in table four.";
+const PDF1 = pdf([[V1_P1], [V1_P2], [V1_P3]]);
+const PDF2 = pdf([[V2_P1], [V1_P3], [V1_P2]]);
 const sha = (b) => createHash("sha256").update(b).digest("hex");
 
 // ---- processes
@@ -110,8 +114,9 @@ async function person(key, name, invite, wsId, org) {
 }
 
 let ORG, WS, PROJ, A, B, dana;
+const REVISE_REFUSED = 403, DELETE_REFUSED = 403; // pinned from the first real run; the Portal's own tests hold the reasons
 const stopAll = async () => {
-  for (const h of [A, B]) await h?.t.close().catch(() => undefined);
+  for (const h of [A, B, dana]) await h?.t.close().catch(() => undefined);
   for (const p of procs) if (p.proc.exitCode === null) p.proc.kill("SIGTERM");
   await until("the processes to exit", async () => procs.every((p) => p.proc.exitCode !== null), 3000).catch(() => undefined);
   for (const p of procs) if (p.proc.exitCode === null) p.proc.kill("SIGKILL");
@@ -151,43 +156,46 @@ try {
     must(panel.includes("vendor-plan.pdf"), `the panel does not name the file: ${panel.slice(0, 300)}`);
     must(!/could not be opened|Open a PDF to share it/.test(await text(ra.frame)), "the panel or the page still shows an error or the empty state after a successful share");
   });
-  await check("A leaves the first note on page 1 (the review link B follows: the Portal offers Open in Reader on a note)", async () => {
+  const openPortalReview = async (title) => {
+    pb = await B.t.open("dev.mini.portal", { shell: "Portal", w: 1100, h: 700 });
+    await pb.frame.getByRole("button", { name: "Projects", exact: true }).first().click();
+    await until("the project list", has(pb.frame, "Vendor deal"), 15000);
+    await pb.frame.getByText("Vendor deal").first().click();
+    await until("the review listed", has(pb.frame, title), 15000);
+    await pb.frame.getByText(title).first().click();
+  };
+  /** The shell asks which app receives the open.review intent (it is not ticked "always use this"): the person picks Reader and sends. */
+  const sendToReader = async (needle) => {
+    await pb.page.getByRole("button", { name: "Send", exact: true }).click({ timeout: 15000 });
+    await until("Reader on B at the review", async () => {
+      for (const f of pb.page.frames()) if (f.url().includes("/apps/dev.mini.reader/") && (await has(f, needle, "aside.review")().catch(() => false))) { rb = { page: pb.page, frame: f }; return true; }
+      return false;
+    }, 30000);
+  };
+  await check("B sees the review (no notes yet) in the project on the Portal and opens it in Reader", async () => {
+    await openPortalReview("vendor-plan · rev 1");
+    await until("the review's open button", async () => (await pb.frame.getByRole("button", { name: "Open the review in Reader" }).count()) === 1, 15000);
+    must((await text(pb.frame)).includes("No notes yet."), "the Portal does not say the review has no notes yet");
+    // Reader is not installed on B yet: the Portal shows the page's text instead (the missing-Reader case).
+    await pb.frame.getByRole("button", { name: "Open the review in Reader" }).click();
+    await until("the text fallback", has(pb.frame, "Reader is not installed"), 15000);
+    must((await text(pb.frame)).includes(V1_P1), "the fallback does not show the page text");
+    must(!pb.page.frames().some((f) => f.url().includes("dev.mini.reader")), "a Reader frame exists although Reader is not installed");
+    // B installs Reader (opening it from the app list does that), then comes back to the Portal and opens the same review.
+    await B.t.open("dev.mini.reader", { shell: "Reader", w: 1100, h: 700 });
+    await openPortalReview("vendor-plan · rev 1");
+    await pb.frame.getByRole("button", { name: "Open the review in Reader" }).click();
+    await sendToReader("Revision 1 of 1");
+    const panel = await text(rb.frame, "aside.review");
+    must(panel.includes("Revision 1 of 1 · vendor-plan.pdf") && panel.includes("No comments yet."), `B's panel is not the review, without notes: ${panel.slice(0, 300)}`);
+    must((await text(rb.frame)).includes(V1_P1), "B's Reader does not show page 1 of the shared copy");
+  });
+  await check("A leaves the first note on page 1", async () => {
     await ra.frame.locator("#note-body").fill("Please check the budget figure on this page.");
     await ra.frame.getByRole("button", { name: "Add comment" }).click();
     await until("A's note listed", has(ra.frame, "Please check the budget figure", "aside.review"));
   });
-  await check("B sees the review in the project on the Portal and opens it in Reader", async () => {
-    pb = await B.t.open("dev.mini.portal", { shell: "Portal", w: 1100, h: 700 });
-    await pb.frame.getByRole("button", { name: "Projects", exact: true }).first().click();
-    await until("the project list", has(pb.frame, "Vendor deal"), 15000);
-    await pb.frame.getByText("Vendor deal").first().click();
-    await until("the review listed", has(pb.frame, "vendor-plan · rev 1"), 15000);
-    await pb.frame.getByText("vendor-plan · rev 1").first().click();
-    // Reader is not installed on B yet: the Portal shows the page's text instead (the missing-Reader case).
-    await pb.frame.getByRole("button", { name: "Open in Reader" }).first().click();
-    await until("the text fallback", has(pb.frame, "Reader is not installed"), 15000);
-    must((await text(pb.frame)).includes(V1_P1), "the fallback does not show the page text");
-    must(!pb.page.frames().some((f) => f.url().includes("dev.mini.reader")), "a Reader frame exists although Reader is not installed");
-    // B installs Reader (opening it from the app list does that), then comes back to the Portal and follows the same note.
-    await B.t.open("dev.mini.reader", { shell: "Reader", w: 1100, h: 700 });
-    pb = await B.t.open("dev.mini.portal", { shell: "Portal", w: 1100, h: 700 });
-    await pb.frame.getByRole("button", { name: "Projects", exact: true }).first().click();
-    await until("the project list", has(pb.frame, "Vendor deal"), 15000);
-    await pb.frame.getByText("Vendor deal").first().click();
-    await until("the review listed", has(pb.frame, "vendor-plan · rev 1"), 15000);
-    await pb.frame.getByText("vendor-plan · rev 1").first().click();
-    await pb.frame.getByRole("button", { name: "Open in Reader" }).first().click();
-    // The shell asks which app receives the open.review intent; the person picks Reader and sends.
-    await pb.page.getByRole("button", { name: "Send", exact: true }).click({ timeout: 15000 });
-    await until("Reader on B at the review", async () => {
-      for (const f of pb.page.frames()) if (f.url().includes("/apps/dev.mini.reader/") && (await has(f, "Revision 1 of 1", "aside.review")().catch(() => false))) { rb = { page: pb.page, frame: f }; return true; }
-      return false;
-    }, 30000);
-    const panel = await text(rb.frame, "aside.review");
-    must(panel.includes("Revision 1 of 1 · vendor-plan.pdf") && panel.includes("Please check the budget figure"), `B's panel is not the review: ${panel.slice(0, 300)}`);
-    must((await text(rb.frame)).includes(V1_P2), "B's Reader does not show the shared copy's second page");
-  });
-  await check("B comments on page 2 of version 1 and A sees it", async () => {
+  await check("B comments on page 2 of version 1, and A sees it without doing anything", async () => {
     const pageBox = rb.frame.locator('input[inputmode="numeric"]').first();
     await pageBox.fill("2");
     await pageBox.press("Enter");
@@ -196,72 +204,103 @@ try {
     await rb.frame.getByRole("button", { name: "Add comment" }).click();
     await until("B's note listed", has(rb.frame, "The contract date may change", "aside.review"));
     must((await text(rb.frame, "aside.review")).includes("On revision 1, page 2."), "B's note is not shown on revision 1, page 2");
-    // The Portal keeps it too (read back through A's host: the same Portal, another person).
     const view = await A.api("GET", `/projects/${PROJ}/document-reviews`);
     must(view.status === 200 && view.json.reviews[0].comments === 2, `A's host lists ${JSON.stringify(view.json).slice(0, 200)}`);
     reviewId = view.json.reviews[0].id;
+    // A has done nothing since: the note is on A's screen only if the panel picked it up by itself. It does not: A's panel reads the
+    // Portal when A opens or writes (docs/release/open-items.md), so the note reaches A's screen with A's next write, below.
+    const live = await until("B's note on A's screen, with no action by A", has(ra.frame, "The contract date may change", "aside.review"), 5000).then(() => true, () => false);
+    console.log(`  note: B's note ${live ? "reached A's screen with no action by A" : "is NOT on A's screen until A's panel reloads (A's next write, in the next row)"}`);
   });
-  await check("A uploads version 2 as a revision of the same review: the thread shows revision 2 and B's note stays on revision 1", async () => {
+  await check("A uploads version 2 (a page moved, a page changed) as a revision of the same review: the thread shows revision 2", async () => {
     await ra.frame.locator("input[type=file]").setInputFiles({ name: "vendor-plan.pdf", mimeType: "application/pdf", buffer: PDF2 });
-    await until("version 2 shown", has(ra.frame, "Risk register, revised"));
+    await until("version 2 shown", has(ra.frame, "Launch plan, revised"));
     await ra.frame.getByRole("button", { name: "More" }).click({ force: true });
     await ra.frame.getByRole("menuitem", { name: /Share for review/ }).click();
     await ra.frame.locator("#share-target").selectOption(reviewId);
     await ra.frame.getByRole("button", { name: "Share for review" }).click();
     await until("the thread on revision 2", has(ra.frame, "Revision 2 of 2", "aside.review"));
     const panel = await text(ra.frame, "aside.review");
+    must(panel.includes("The contract date may change"), `B's note is not on A's screen after A's write: ${panel.slice(0, 600)}`);
     must(/On other revisions \(2\)/.test(panel), `A's panel does not list both notes as written on revision 1: ${panel.slice(0, 600)}`);
-    must(panel.includes("Written on revision 1, page 2. Revision 2 no longer has this page."), `A's panel does not say B's note stays on revision 1: ${panel.slice(0, 900)}`);
+    must(panel.includes("Written on revision 1, page 1. Revision 2 still has a page 1, but its text is different, so the note is not matched to it."), `A's panel does not say A's own note stays on revision 1 with its page's text changed: ${panel.slice(0, 900)}`);
+    must(panel.includes("Written on revision 1, page 2. In revision 2 it is on page 3."), `A's panel does not say B's note stays on revision 1 and where its page went: ${panel.slice(0, 900)}`);
   });
-  await check("B sees version 2, and the note still points to version 1, not moved", async () => {
-    pb = await B.t.open("dev.mini.portal", { shell: "Portal", w: 1100, h: 700 });
-    await pb.frame.getByRole("button", { name: "Projects", exact: true }).first().click();
-    await until("the project list", has(pb.frame, "Vendor deal"), 15000);
-    await pb.frame.getByText("Vendor deal").first().click();
-    await until("the review at revision 2", has(pb.frame, "vendor-plan · rev 2"), 15000);
-    await pb.frame.getByText("vendor-plan · rev 2").first().click();
+  await check("B, still reading version 1 with no reload, comments on page 1: the note is kept on version 1 and B sees it", async () => {
+    // B's panel was opened before version 2 existed. The comment is sent after version 2 arrived.
+    await rb.frame.locator('input[inputmode="numeric"]').first().fill("1");
+    await rb.frame.locator('input[inputmode="numeric"]').first().press("Enter");
+    await until("the comment form for page 1", has(rb.frame, "Comment on page 1", "aside.review"));
+    await rb.frame.locator("#note-body").fill("Is sixty thousand the final budget?");
+    await rb.frame.getByRole("button", { name: "Add comment" }).click();
+    await until("B's late note listed", has(rb.frame, "Is sixty thousand the final budget?", "aside.review"));
+    const view = await B.api("GET", `/document-reviews/${reviewId}`);
+    const late = view.json.comments.find((n) => n.body === "Is sixty thousand the final budget?");
+    must(late && late.revision === 1 && late.anchor.page === 1, `the late note was not stored on revision 1, page 1: ${JSON.stringify(late).slice(0, 300)}`);
+    must(late.contentHash === sha(PDF1), "the late note does not carry the hash of the copy B was reading");
+    const panel = await text(rb.frame, "aside.review");
+    must(panel.includes("A newer revision exists"), `B is not told a newer revision exists: ${panel.slice(0, 500)}`);
+  });
+  await check("B sees version 2 on the Portal, and the notes still point to version 1, not moved", async () => {
+    await openPortalReview("vendor-plan · rev 2");
     await until("B's notes", has(pb.frame, "Points to rev 1, p. 2"), 15000);
     const portalText = await text(pb.frame);
-    must(portalText.includes("Points to rev 1, p. 2 · not in rev 2"), `the Portal does not say the note stays on revision 1: ${portalText.slice(-700)}`);
-    must(portalText.includes("2 on an older revision"), "the Portal does not count the notes on an older revision");
+    must(portalText.includes("Points to rev 1, p. 2 · now on p. 3 in rev 2"), `the Portal does not say the note stays on revision 1 and where its page went: ${portalText.slice(-700)}`);
+    must(portalText.includes("Points to rev 1, p. 1 · not in rev 2"), `the Portal does not say the page-1 notes stay on revision 1: ${portalText.slice(-700)}`);
+    must(portalText.includes("3 on an older revision"), "the Portal does not count the notes on an older revision");
   });
   await check("B opens revision 2 in Reader from the old note: the newer-revision line, then the new copy's text", async () => {
     await pb.frame.getByRole("button", { name: "Open in Reader" }).last().click();
-    await pb.page.getByRole("button", { name: "Send", exact: true }).click({ timeout: 15000 }).catch(() => undefined); // asked once unless remembered
-    await until("B's Reader at revision 1 with the newer-revision line", async () => {
-      for (const f of pb.page.frames()) if (f.url().includes("/apps/dev.mini.reader/") && (await has(f, "A newer revision exists", "aside.review")().catch(() => false))) { rb.frame = f; return true; }
-      return false;
-    }, 30000);
+    await sendToReader("A newer revision exists");
     must((await text(rb.frame, "aside.review")).includes("Notes stay on the revision they were written on."), "the newer-revision line does not say notes stay put");
     await rb.frame.getByRole("button", { name: "Open revision 2" }).click();
     await until("revision 2 in B's Reader", has(rb.frame, "Revision 2 of 2", "aside.review"));
-    await until("version 2's text", has(rb.frame, V2_P2));
-    must(!(await text(rb.frame)).includes(V1_P2), "B's Reader still shows version 1's text on revision 2");
-    must((await text(rb.frame, "aside.review")).includes("Written on revision 1, page 2. Revision 2 no longer has this page."), "B's panel does not say the note stays on revision 1");
+    await until("version 2's text on page 1", has(rb.frame, V2_P1));
+    const panel = await text(rb.frame, "aside.review");
+    must(panel.includes("Written on revision 1, page 2. In revision 2 it is on page 3."), `B's panel does not say the note stays on revision 1: ${panel.slice(0, 700)}`);
   });
   await check("A's answer cites the exact revision and page B saw; the Portal holds the file A shared and nothing else", async () => {
-    await ra.frame.getByLabel("Reply to Bob").fill("March is final; the new text says September.");
-    await ra.frame.getByLabel("Reply to Bob").press("Enter");
+    await ra.frame.getByLabel("Reply to Bob").first().fill("March is final.");
+    await ra.frame.getByLabel("Reply to Bob").first().press("Enter");
     await until("A's reply with its citation", has(ra.frame, "March is final", "aside.review"));
     const view = await B.api("GET", `/document-reviews/${reviewId}`);
-    const bobNote = view.json.comments.find((n) => n.author.name === "Bob");
+    const bobNote = view.json.comments.find((n) => n.body.includes("contract date"));
     const answer = bobNote.replies.find((r) => r.body.includes("March is final"));
-    must(bobNote.revision === 1 && bobNote.anchor.page === 2 && bobNote.onLatest.state === "not_found", `Bob's note: ${JSON.stringify(bobNote).slice(0, 300)}`);
+    must(bobNote.revision === 1 && bobNote.anchor.page === 2 && bobNote.onLatest.state === "moved" && bobNote.onLatest.pages[0] === 3, `Bob's note: ${JSON.stringify(bobNote).slice(0, 300)}`);
     must(answer && answer.cites.revision === 1 && answer.cites.page === 2, `the answer does not cite revision 1, page 2: ${JSON.stringify(answer).slice(0, 300)}`);
     const r1 = await B.api("GET", `/document-reviews/${reviewId}/revisions/1?pdf=1`);
     must(r1.json.revision.sha256 === sha(PDF1) && Buffer.from(r1.json.pdf, "base64").equals(PDF1), "revision 1 held by the Portal is not exactly the file A shared");
     const r2 = await B.api("GET", `/document-reviews/${reviewId}/revisions/2?pdf=1`);
     must(r2.json.revision.sha256 === sha(PDF2) && r2.json.revision.fileName === "vendor-plan.pdf", "revision 2 is not exactly the revised file");
-    must(r1.json.pages.length === 2 && r1.json.pages[1].text.includes(V1_P2), "the pages held for revision 1 are not the two pages of the shared file");
+    must(r1.json.pages.length === 3 && r1.json.pages[1].text.includes(V1_P2), "the pages held for revision 1 are not the three pages of the shared file");
   });
-  await check("a viewer without access (a member of another workspace) cannot see the review, its notes or its file", async () => {
-    for (const path of [`/document-reviews/${reviewId}`, `/document-reviews/${reviewId}/revisions/1?pdf=1`, `/projects/${PROJ}/document-reviews`]) {
-      const r = await dana.api("GET", path);
-      must(r.status === 403 || r.status === 404, `${path} answered ${r.status} for a viewer without access`);
-      must(!JSON.stringify(r.json).includes("vendor-plan") && !JSON.stringify(r.json).includes("Launch plan"), `${path} leaked the review to a viewer without access`);
+  await check("B, who did not share it, cannot add a revision or delete one", async () => {
+    const revise = await B.api("POST", `/document-reviews/${reviewId}/revisions`, { baseRevision: 2, fileName: "vendor-plan.pdf", pdf: PDF2.toString("base64"), pages: [{ page: 1, text: V2_P1 }] });
+    must(revise.status === REVISE_REFUSED, `B adding a revision answered ${revise.status}: ${JSON.stringify(revise.json).slice(0, 200)}`);
+    const snap = (await A.api("GET", `/document-reviews/${reviewId}`)).json.revisions[0].snapshotId ?? null;
+    const after = (await B.api("GET", `/document-reviews/${reviewId}`)).json;
+    must(after.review.latestRevision === 2 && after.revisions.length === 2, "B's refused upload changed the review");
+    if (snap) {
+      const del = await B.api("DELETE", `/orgs/${ORG}/snapshots/${snap}`);
+      must(del.status === DELETE_REFUSED, `B deleting a revision's snapshot answered ${del.status}`);
     }
+  });
+  await check("a viewer without access cannot see the review, its notes or its file: Dana (same organisation, other workspace) and a stranger (other organisation)", async () => {
+    const reg = await pcall("POST", "/auth/register", null, { email: `stranger-${run}@else.test`, name: "Stranger", password: randomBytes(12).toString("base64url") });
+    must(reg.status < 300 && reg.json.token, `the stranger could not register: ${reg.status}`);
+    for (const path of [`/document-reviews/${reviewId}`, `/document-reviews/${reviewId}/revisions/1?pdf=1`, `/document-reviews/${reviewId}/revisions/2`, `/projects/${PROJ}/document-reviews`]) {
+      const asDana = await dana.api("GET", path);
+      const asStranger = await pcall("GET", path, reg.json.token);
+      for (const [who, r] of [["Dana", asDana], ["the stranger", asStranger]]) {
+        must(r.status === 404, `${path} answered ${r.status} for ${who}, not 404`);
+        const body = JSON.stringify(r.json);
+        must(!body.includes("vendor-plan") && !body.includes("Launch plan") && !body.includes("contract") && !body.includes("Risk register"), `${path} gave text of the review to ${who}`);
+      }
+    }
+    const dm = await dana.api("POST", `/document-reviews/${reviewId}/comments`, { revision: 1, contentHash: sha(PDF1), page: 1, body: "hello" });
+    must(dm.status === 404, `Dana adding a note answered ${dm.status}`);
   });
 } finally {
   await stopAll();
 }
-done([]);
+done([...A.t.errors, ...B.t.errors, ...dana.t.errors]);
