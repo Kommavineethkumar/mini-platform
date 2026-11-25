@@ -10,6 +10,8 @@ use serde_json::{json, Value};
 use std::io::{Cursor, Read};
 use std::path::{Path, PathBuf};
 
+pub mod migrate;
+
 pub const MAX_PACKAGE_BYTES: usize = 50 * 1024 * 1024;
 const MAX_UNPACKED_BYTES: u64 = 200 * 1024 * 1024;
 const MAX_ENTRIES: usize = 10_000;
@@ -957,8 +959,10 @@ fn finish_install_with(
     check_namespace_in(state, &pkg.manifest, source, update.is_some())?;
     let lock = app_lock(&pkg.manifest.id);
     let _one_at_a_time = lock.lock().unwrap_or_else(|e| e.into_inner());
-    let dir = unpack(state, &pkg)?;
     let previous = state.store.app_get(&pkg.manifest.id, &scope)?;
+    // A version that reads an older shape of data than the installed one wrote cannot open it: refused before anything changes.
+    migrate::check_not_older(previous.as_ref(), &pkg.manifest)?;
+    let dir = unpack(state, &pkg)?;
     let old_grants: Vec<Grant> = state.store.grant_list(Some(&pkg.manifest.id))?.into_iter().filter(|g| g.scope == scope).collect();
     let app = InstalledApp {
         id: pkg.manifest.id.clone(),
@@ -1048,10 +1052,32 @@ fn finish_install_with(
             return Err(e);
         }
     }
-    state.store.app_upsert(&app)?;
+    // The old version's work has stopped and the new one is not yet recorded: move the stored data to the shape the new version
+    // reads. If that fails the data is put back, and the old version stays with it exactly as it was.
+    let migration = match &previous {
+        Some(prev) => match migrate::run(state, prev, &app) {
+            Ok(m) => m,
+            Err(why) => {
+                undo(prev)?;
+                let msg = format!("{} {} could not move its data to the new version ({why}), so {} stays.", app.manifest.name, app.version, prev.version);
+                if update.is_some() {
+                    crate::updates::record_failure(state, &app.id, &app.version, &msg, &prev.version);
+                }
+                return Err(MiniError::new(ErrorCode::Conflict, msg).with_detail(json!({ "reason": "migration_failed", "version": app.version, "kept": prev.version })));
+            }
+        },
+        None => None,
+    };
+    if let Err(e) = state.store.app_upsert(&app) {
+        // The old record is still the installed one: its data must be too.
+        if let Some(m) = &migration {
+            let _ = state.store.kv_restore_namespace_prefix(&migrate::prefix(&app.id), &m.before);
+        }
+        return Err(e);
+    }
     match (previous, &update) {
-        // An update keeps the old files and grants for the rollback (updates.rs).
-        (Some(prev), Some(info)) => crate::updates::on_updated(state, &prev, &app, old_grants, info),
+        // An update keeps the old files, grants and (if it moved them) the data from before, for the rollback (updates.rs).
+        (Some(prev), Some(info)) => crate::updates::on_updated(state, &prev, &app, old_grants, info, migration.as_ref()),
         (Some(prev), None) if prev.dir != app.dir => remove_dir_if_unused(state, &prev.dir),
         _ => {}
     }

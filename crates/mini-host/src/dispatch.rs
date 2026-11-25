@@ -194,6 +194,7 @@ pub(crate) fn blank_manifest() -> mini_contract::Manifest {
         roles: vec![],
         min_host: None,
         max_host: None,
+        data_version: 0,
         engine: None,
         widgets: vec![],
         intents: vec![],

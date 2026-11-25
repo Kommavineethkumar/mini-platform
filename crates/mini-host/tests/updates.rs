@@ -44,7 +44,19 @@ fn manifest(version: &str, caps: Value) -> Value {
 
 /// A package with a working worker, or (`worker` empty) one that cannot start. `extra` adds files (listing material).
 fn package(version: &str, caps: Value, worker: &str, extra: &[(&str, Vec<u8>)]) -> Pkg {
-    let m = manifest(version, caps);
+    package_of(manifest(version, caps), worker, extra)
+}
+
+/// A package of `version` whose stored data has shape `data_version` (Task 13). The fake worker reads `worker` to decide what its
+/// `migrateData` does.
+fn data_package(version: &str, data_version: u32, worker: &str) -> Pkg {
+    let mut m = manifest(version, json!([{"id": "storage.kv"}]));
+    m["dataVersion"] = json!(data_version);
+    package_of(m, worker, &[])
+}
+
+fn package_of(m: Value, worker: &str, extra: &[(&str, Vec<u8>)]) -> Pkg {
+    let version = m["version"].as_str().unwrap().to_string();
     let mut buf = Vec::new();
     {
         let mut zip = zip::ZipWriter::new(std::io::Cursor::new(&mut buf));
@@ -62,7 +74,7 @@ fn package(version: &str, caps: Value, worker: &str, extra: &[(&str, Vec<u8>)]) 
         }
         zip.finish().unwrap();
     }
-    Pkg { version: version.into(), manifest: m, bytes: buf }
+    Pkg { version, manifest: m, bytes: buf }
 }
 
 fn fetch_caps() -> Value {
@@ -164,8 +176,16 @@ struct T {
 impl T {
     /// A host connected to a fake portal, in the org workspace, with `1.0.0` of the board in the portal's catalogue.
     async fn start() -> T {
+        T::start_with(false).await
+    }
+    /// `migrating`: with the real `storage.kv` capability and the fake worker that runs `migrateData` (Task 13).
+    async fn start_with(migrating: bool) -> T {
         let dir = tempfile::tempdir().unwrap();
-        let host = HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).ui_dir(None).build().unwrap().serve().await.unwrap();
+        let mut b = HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).ui_dir(None);
+        if migrating {
+            b = b.capability(Arc::new(mini_caps::kv::KvCap)).worker(Arc::new(Migrator));
+        }
+        let host = b.build().unwrap().serve().await.unwrap();
         let state = Arc::new(PortalState::default());
         *state.policy.lock().unwrap() = json!({});
         state.packages.lock().unwrap().push(package("1.0.0", fetch_caps(), "export default {};", &[]));
@@ -503,4 +523,143 @@ async fn the_bundled_catalogue_lists_kind_and_screenshots_with_no_network() {
         assert_eq!((st, ct.as_str()), (200, "image/png"), "{}", e["packageId"]);
         assert!(body.starts_with(&[0x89, b'P', b'N', b'G']));
     }
+}
+
+// ---------------------------------------------------------------- Task 13: the data migration of an update (P4 item 4.5)
+
+/// A worker whose `migrateData` does what its `worker.js` says, through the host's `storage.kv` like a real worker:
+/// `migrate:wrap` turns every stored value `v` into `{"v2": v}`, `migrate:fail` writes one value and then fails.
+struct Migrator;
+impl mini_contract::WorkerExecutor for Migrator {
+    fn run(
+        &self,
+        app: mini_contract::InstalledApp,
+        action: String,
+        _input: Value,
+        actor: mini_contract::Actor,
+        ctx: mini_contract::Context,
+        _task: Option<String>,
+        env: Arc<dyn mini_contract::HostEnv>,
+    ) -> mini_contract::BoxFuture<'static, mini_contract::MiniResult<Value>> {
+        Box::pin(async move {
+            if action != "migrateData" {
+                return Ok(Value::Null);
+            }
+            let script = std::fs::read_to_string(app.dir.join("worker.js")).unwrap_or_default();
+            let kv = |op: &str, args: Value| {
+                let call = env.cap(actor.clone(), app.id.clone(), ctx.clone(), "storage.kv".into(), op.into(), args);
+                async move {
+                    match call.await? {
+                        mini_contract::CapOutput::Json(v) => Ok::<Value, mini_contract::MiniError>(v),
+                        mini_contract::CapOutput::Stream(_) => Ok(Value::Null),
+                    }
+                }
+            };
+            let keys = kv("list", json!({})).await?["keys"].clone();
+            for k in keys.as_array().cloned().unwrap_or_default() {
+                let old = kv("get", json!({ "key": k })).await?["value"].clone();
+                kv("set", json!({ "key": k, "value": { "v2": old } })).await?;
+                if script.contains("migrate:fail") {
+                    return Err(mini_contract::MiniError::internal("the notes could not be converted"));
+                }
+            }
+            Ok(json!({ "ok": true }))
+        })
+    }
+}
+
+impl T {
+    /// The namespace and data of the board's `storage.kv` in the current workspace.
+    fn ns(&self) -> String {
+        format!("app:{ID}:{}", self.host.current_workspace().unwrap())
+    }
+    fn seed(&self) {
+        let env = self.host.env();
+        env.kv_set(&self.ns(), "note:1", &json!("milk")).unwrap();
+        env.kv_set(&self.ns(), "note:2", &json!({ "text": "eggs", "done": true })).unwrap();
+    }
+    fn data(&self) -> Vec<(String, Value)> {
+        let env = self.host.env();
+        let mut keys = env.kv_list(&self.ns(), "").unwrap();
+        keys.sort();
+        keys.into_iter().map(|k| (k.clone(), env.kv_get(&self.ns(), &k).unwrap().unwrap())).collect()
+    }
+    async fn update(&self) -> (u16, Value) {
+        self.sh("POST", &format!("/api/v1/apps/{ID}/update"), Some(json!({}))).await
+    }
+    async fn failed_to_start(&self) -> (u16, Value) {
+        self.sh("POST", &format!("/api/v1/apps/{ID}/started"), Some(json!({ "ok": false, "error": "The screen stayed blank" }))).await
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_update_to_a_new_data_version_migrates_before_it_opens_and_a_rollback_puts_the_data_back() {
+    let t = T::start_with(true).await;
+    t.publish(data_package("2.0.0", 1, "export default {};"));
+    t.install("2.0.0").await;
+    t.seed();
+    let before = t.data();
+
+    t.publish(data_package("2.1.0", 2, "// migrate:wrap"));
+    let (st, r) = t.update().await;
+    assert_eq!((st, r["status"].as_str()), (200, Some("updated")), "{r}");
+    assert_eq!(t.version().await, "2.1.0");
+    assert_eq!(t.data(), vec![("note:1".into(), json!({ "v2": "milk" })), ("note:2".into(), json!({ "v2": { "text": "eggs", "done": true } }))], "the data has the new shape before the new version opens");
+
+    // The new version fails while on probation: the old version comes back, and so does its data, exactly.
+    let (st, r) = t.failed_to_start().await;
+    assert_eq!((st, r["rolledBack"].as_bool()), (200, Some(true)), "{r}");
+    assert_eq!(t.version().await, "2.0.0");
+    assert_eq!(t.data(), before, "the rollback restores the data the old version wrote");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_failed_migration_leaves_the_old_version_and_its_data_exactly_as_they_were() {
+    let t = T::start_with(true).await;
+    t.publish(data_package("2.0.0", 1, "export default {};"));
+    t.install("2.0.0").await;
+    t.seed();
+    let before = t.data();
+    let pkgs = t.dir.path().join("profile/packages").join(ID);
+
+    t.publish(data_package("2.1.0", 2, "// migrate:fail"));
+    let (st, r) = t.update().await;
+    assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (409, Some("migration_failed")), "{r}");
+    assert!(r["error"]["message"].as_str().unwrap().contains("the notes could not be converted"), "{r}");
+    let app = t.app().await;
+    assert_eq!(app["version"], "2.0.0", "the old version stays");
+    assert_eq!(app["updateHistory"][0]["result"], "failed");
+    assert_eq!(t.data(), before, "the half-written migration is undone");
+    assert!(!pkgs.join("2.1.0").exists(), "the files of the refused version are removed");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_rollback_after_the_new_version_changed_its_data_is_refused_and_the_new_version_stays() {
+    let t = T::start_with(true).await;
+    t.publish(data_package("2.0.0", 1, "export default {};"));
+    t.install("2.0.0").await;
+    t.seed();
+    t.publish(data_package("2.1.0", 2, "// migrate:wrap"));
+    assert_eq!(t.update().await.0, 200);
+    t.host.env().kv_set(&t.ns(), "note:3", &json!({ "v2": "bread" })).unwrap();
+    let written = t.data();
+
+    let (st, r) = t.failed_to_start().await;
+    assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (409, Some("data_changed")), "{r}");
+    assert_eq!(t.version().await, "2.1.0");
+    assert_eq!(t.data(), written, "nothing the new version wrote is lost");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_version_that_reads_an_older_data_version_is_refused() {
+    let t = T::start_with(true).await;
+    t.publish(data_package("2.0.0", 2, "export default {};"));
+    t.install("2.0.0").await;
+    t.seed();
+    let before = t.data();
+    t.publish(data_package("2.1.0", 1, "export default {};"));
+    let (st, r) = t.update().await;
+    assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (409, Some("data_too_new")), "{r}");
+    assert_eq!(t.version().await, "2.0.0");
+    assert_eq!(t.data(), before);
 }

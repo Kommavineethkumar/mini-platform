@@ -175,6 +175,11 @@ pub struct Manifest {
     /// The newest Mini this app works with (inclusive, plain semver); see `min_host`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_host: Option<String>,
+    /// The shape of the stored `storage.kv` data this version reads and writes (Task 13): a whole number, 0 when absent. When an
+    /// update raises it, the host calls the new version's worker export `migrateData` (`{ from, to }`) once per workspace before the
+    /// new version opens; a failure keeps the old version and puts its data back. A version with a lower number is refused.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub data_version: u32,
     /// Engine packs only: the `engine` block (CONTRACT § 3.6, BROWSER_ENGINES § 4.1). Kept as raw
     /// JSON here; the host parses and checks it (`mini-host/src/engines`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -471,6 +476,10 @@ pub struct ActionDef {
     pub reads: Option<String>,
 }
 
+fn is_zero(n: &u32) -> bool {
+    *n == 0
+}
+
 fn empty_object_schema() -> Value {
     serde_json::json!({ "type": "object" })
 }
@@ -572,6 +581,9 @@ impl Manifest {
             return Err(MiniError::invalid("version must be semver"));
         }
         self.host_range()?;
+        if self.data_version > 0 && self.entry.worker.is_none() {
+            return Err(MiniError::invalid("dataVersion needs entry.worker: the data migration (`migrateData`) runs in the worker"));
+        }
         if self.audience.as_deref().is_some_and(|a| !matches!(a, "any" | "person")) {
             return Err(MiniError::invalid("audience must be \"any\" or \"person\""));
         }

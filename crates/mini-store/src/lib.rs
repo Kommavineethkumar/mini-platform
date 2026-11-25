@@ -105,6 +105,16 @@ const MIGRATIONS: &[&str] = &[
 
 // ---------------------------------------------------------------- row types
 
+/// One `kv` row exactly as stored: `value` is the stored text (sealed when the profile seals), so putting it back is byte-exact.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct KvRow {
+    pub namespace: String,
+    pub key: String,
+    pub value: String,
+    pub updated_at: i64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct LocalWorkspace {
@@ -1293,6 +1303,37 @@ impl Store {
             .execute("DELETE FROM kv WHERE substr(namespace, 1, length(?1)) = ?1", [namespace_prefix])
             .map_err(db_err)?;
         Ok(n)
+    }
+
+    /// Every stored `kv` row whose namespace starts with `namespace_prefix`, exactly as stored (sealed values stay sealed), in a
+    /// fixed order. With `kv_restore_namespace_prefix` it is the copy an app's data migration is undone from (Task 13).
+    pub fn kv_export_namespace_prefix(&self, namespace_prefix: &str) -> MiniResult<Vec<KvRow>> {
+        let conn = self.conn();
+        let mut st = conn
+            .prepare("SELECT namespace, key, value, updated_at FROM kv WHERE substr(namespace, 1, length(?1)) = ?1 ORDER BY namespace, key")
+            .map_err(db_err)?;
+        let rows = st
+            .query_map([namespace_prefix], |r| Ok(KvRow { namespace: r.get(0)?, key: r.get(1)?, value: r.get(2)?, updated_at: r.get(3)? }))
+            .map_err(db_err)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(db_err)?;
+        Ok(rows)
+    }
+
+    /// Replace every `kv` row under `namespace_prefix` with `rows` in one transaction: either all of the old data is back or
+    /// nothing changed. Rows outside the prefix are refused.
+    pub fn kv_restore_namespace_prefix(&self, namespace_prefix: &str, rows: &[KvRow]) -> MiniResult<()> {
+        if let Some(r) = rows.iter().find(|r| !r.namespace.starts_with(namespace_prefix)) {
+            return Err(MiniError::invalid(format!("kv row {} is outside {namespace_prefix}", r.namespace)));
+        }
+        let mut conn = self.conn();
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(db_err)?;
+        tx.execute("DELETE FROM kv WHERE substr(namespace, 1, length(?1)) = ?1", [namespace_prefix]).map_err(db_err)?;
+        for r in rows {
+            tx.execute("INSERT INTO kv (namespace, key, value, updated_at) VALUES (?1, ?2, ?3, ?4)", params![r.namespace, r.key, r.value, r.updated_at])
+                .map_err(db_err)?;
+        }
+        tx.commit().map_err(db_err)
     }
 
     // ------------------------------------------------------------ layouts

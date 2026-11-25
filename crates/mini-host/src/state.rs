@@ -49,6 +49,9 @@ pub struct Frame {
 }
 
 pub struct HostState {
+    /// This state's own `Arc`, for code reached through `&HostState` that must hand an owned `S` on (the data migration of an
+    /// update gives the worker a `HostEnv`, Task 13). Set once at construction; upgrading fails only while the host shuts down.
+    pub me: std::sync::Weak<HostState>,
     pub store: Arc<Store>,
     /// Keyring, lock state and the migration of sealed data (protect.rs).
     pub protection: Arc<crate::protect::DataProtection>,
@@ -117,6 +120,11 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
 }
 
 impl HostState {
+    /// This state as an owned `S`; `None` only while the host is being dropped.
+    pub fn arc(&self) -> Option<S> {
+        self.me.upgrade()
+    }
+
     pub fn port(&self) -> u16 {
         self.port.load(Ordering::Relaxed)
     }

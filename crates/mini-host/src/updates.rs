@@ -659,12 +659,17 @@ fn probation_key(app_id: &str, scope: &Scope) -> String {
 
 /// Called when a new version of an installed app replaced the old one (after its files are in place): keep the old install and
 /// its grants for the rollback, and write the history line.
-pub(crate) fn on_updated(state: &HostState, prev: &InstalledApp, now_app: &InstalledApp, old_grants: Vec<Grant>, info: &UpdateInfo) {
+/// When the update moved the app's stored data (`migration`), the record also keeps the data from before and a digest of the data
+/// right after, so a rollback can put the old data back as long as nothing has changed it since (Task 13).
+pub(crate) fn on_updated(state: &HostState, prev: &InstalledApp, now_app: &InstalledApp, old_grants: Vec<Grant>, info: &UpdateInfo, migration: Option<&apps::migrate::Migration>) {
     let _ = state.store.kv_delete(ERROR_NS, &now_app.id);
     let added: Vec<Value> = info.added.iter().map(|a| a["id"].clone()).collect();
     history_push(state, &now_app.id, json!({ "at": now_ms(), "from": prev.version, "to": now_app.version, "via": info.via, "result": "updated", "added": added }));
     if prev.dir != now_app.dir && prev.source != "dev" {
-        let rec = json!({ "appId": now_app.id, "scope": now_app.scope, "previous": prev, "grants": old_grants, "at": now_ms(), "to": now_app.version, "via": info.via });
+        let mut rec = json!({ "appId": now_app.id, "scope": now_app.scope, "previous": prev, "grants": old_grants, "at": now_ms(), "to": now_app.version, "via": info.via });
+        if let Some(m) = migration {
+            rec["migration"] = m.to_record();
+        }
         let _ = state.store.kv_set(PROBATION_NS, &probation_key(&now_app.id, &now_app.scope), &rec);
     }
 }
@@ -732,7 +737,32 @@ pub fn rollback(state: &HostState, app_id: &str, scope: &Scope, reason: &str) ->
     // its worker calls have been stopped and its terminals asked to close all the same.
     let name = failed.as_ref().map(|f| f.manifest.name.as_str()).unwrap_or(prev.manifest.name.as_str());
     apps::stop_owned_work(state, app_id, name, apps::Sweep::Fail)?;
-    state.store.app_upsert(&prev)?;
+    // The update moved the stored data: the earlier version can only have it back unchanged. If the new version has written to it
+    // since, putting the old copy back would lose that work, so the rollback is refused and the new version stays.
+    let data_undo = match rec.get("migration").filter(|m| !m.is_null()) {
+        None => None,
+        Some(m) => {
+            let pre = apps::migrate::prefix(app_id);
+            let now_rows = state.store.kv_export_namespace_prefix(&pre)?;
+            if Some(apps::migrate::digest(&now_rows).as_str()) != m["afterDigest"].as_str() {
+                return Err(MiniError::new(
+                    ErrorCode::Conflict,
+                    format!("{} {to} has changed its data since it moved it, so going back to {} would lose that; {to} stays.", prev.manifest.name, prev.version),
+                )
+                .with_detail(json!({ "reason": "data_changed", "version": to, "kept": to })));
+            }
+            let before: Vec<mini_store::KvRow> = serde_json::from_value(m["before"].clone()).map_err(|e| MiniError::internal(format!("The earlier data could not be read: {e}")))?;
+            state.store.kv_restore_namespace_prefix(&pre, &before)?;
+            Some((pre, now_rows))
+        }
+    };
+    if let Err(e) = state.store.app_upsert(&prev) {
+        // The failed version is still the installed one: give it back the data it moved.
+        if let Some((pre, rows)) = &data_undo {
+            let _ = state.store.kv_restore_namespace_prefix(pre, rows);
+        }
+        return Err(e);
+    }
     state.store.grants_delete_for_app(app_id, Some(scope))?;
     for g in serde_json::from_value::<Vec<Grant>>(rec["grants"].clone()).unwrap_or_default() {
         state.store.grant_insert(&g)?;

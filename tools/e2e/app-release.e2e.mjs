@@ -7,13 +7,15 @@
 //   * placement (the saved layout), settings and data survive upgrade, rollback and a failed upgrade;
 //   * a LIVE neighbour: a Terminal PTY session keeps the same id and process through the whole lifecycle;
 //   * package-owned work: a PTY the pilot app spawned is killed by Stop, and by uninstall.
+//   * data migration (Task 13): a higher `dataVersion` runs the app's `migrateData` before the version opens; a failed migration
+//     leaves the old version and its data as they were; a rollback puts the data from before back; an older `dataVersion` is refused.
 // No UI is opened; every step goes through the host API or the `mini` CLI. Nothing is published outside the scratch portal.
 //
 //   node tools/e2e/app-release.e2e.mjs --binary target/debug/mini [--scratch DIR] [--evidence FILE]
 //
 // Needs apps/notes/dist (pnpm --dir apps/notes build) and a `mini` built with dev.mini.terminal in its local catalog.
-// Exit 1 when a required check fails. Known gaps are printed as GAP lines and recorded in the evidence file; they do not fail
-// the run, but a GAP whose behaviour changes is printed as CHANGED so the evidence is updated.
+// Exit 1 when a required check fails. It has no known gaps since Task 13 turned the data-migration gap into checks; the summary
+// line and the evidence file keep their `gaps` count (0) so the gate list reads them the same way.
 import { spawn, spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
@@ -44,12 +46,6 @@ const check = (area, name, ok, detail = "") => {
   console.log(`${ok ? "  ok  " : "  FAIL"} [${area}] ${name}${detail ? "  — " + detail : ""}`);
   if (!ok) failed++;
   return !!ok;
-};
-/** A known gap: record what the host does today. `expectedToday` is the behaviour the evidence doc describes. */
-const gap = (area, name, observed, expectedToday, detail = "") => {
-  const same = observed === expectedToday;
-  results.push({ area, name, kind: "gap", observed, expectedToday, changed: !same, detail: String(detail ?? "") });
-  console.log(`  ${same ? "GAP " : "CHANGED"} [${area}] ${name}: ${observed}${detail ? "  — " + detail : ""}`);
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
@@ -301,6 +297,53 @@ async function main() {
   const rv2 = await host("POST", "/apps/install", src("1.0.0", v100.sha));
   if (rv2.body.status === "review") await host("POST", "/apps/install/confirm", { reviewId: rv2.body.review.id, grants: [] });
   check("uninstall", "reinstalling 1.0.0 finds the kept notes", noteCount() === notes1, `count ${noteCount()}`);
+
+  // ---------------------------------------------------------------- data migration (Task 13)
+  // A version with a higher `dataVersion` exports `migrateData`; the host runs it before the version opens. This one appends
+  // " [v2]" to every note's text through storage.kv, as a real data migration would; `fail` makes it throw after the first note.
+  const migrating = (tag, version, dataVersion, fail) => stage(tag, version, (m, d) => {
+    m.dataVersion = dataVersion;
+    const w = join(d, "worker.js");
+    writeFileSync(w, `${readFileSync(w, "utf8")}
+export async function migrateData(input, ctx) {
+  const r = await ctx.cap("storage.kv", "list", { prefix: "note:" });
+  for (const key of r?.keys ?? []) {
+    const n = (await ctx.cap("storage.kv", "get", { key }))?.value;
+    if (!n) continue;
+    await ctx.cap("storage.kv", "set", { key, value: { ...n, text: n.text + " [v2]" } });
+    ${fail ? 'throw new Error("pilot: the notes could not be converted");' : ""}
+  }
+  return { from: input.from, to: input.to };
+}
+`);
+  });
+  const texts = () => [...mini(["call", "notes.list.v1", "{}"]).stdout.matchAll(/"text": "((?:[^"\\]|\\.)*)"/g)].map((x) => x[1]);
+  const moved = () => texts().filter((t) => t.endsWith(" [v2]")).length;
+  const textsV1 = texts();
+  check("migration", "the notes to migrate are there (dataVersion 0)", textsV1.length === notes1 && notes1 > 0 && moved() === 0, `texts ${textsV1.length}, notes ${notes1}`);
+
+  const v150 = migrating("v150-migrate-fails", "1.5.0", 2, true);
+  check("migration", "publish 1.5.0 (dataVersion 2, its migrateData fails after one note)", (await publish(v150)).status === 200, v150.packErr);
+  const mf = await host("POST", `/apps/${APP}/update`, { version: "1.5.0" });
+  check("migration", "a failed migration refuses the update (migration_failed) and names the app's error", mf.status === 409 && mf.body?.error?.detail?.reason === "migration_failed" && /could not be converted/.test(mf.body?.error?.message ?? ""), JSON.stringify(mf.body).slice(0, 200));
+  check("migration", "after a failed migration 1.0.0 stays and its data is exactly as it was", (await appRow(APP))?.version === "1.0.0" && JSON.stringify(texts()) === JSON.stringify(textsV1), `moved ${moved()}`);
+
+  const v160 = migrating("v160-migrate", "1.6.0", 2, false);
+  check("migration", "publish 1.6.0 (dataVersion 2 with a working migrateData)", (await publish(v160)).status === 200, v160.packErr);
+  const mu = await host("POST", `/apps/${APP}/update`, { version: "1.6.0" });
+  check("migration", "the update runs the migration before 1.6.0 opens", mu.status === 200 && mu.body?.status === "updated" && (await appRow(APP))?.version === "1.6.0", JSON.stringify(mu.body).slice(0, 200));
+  check("migration", "every note has the new shape when 1.6.0 first reads it", moved() === notes1 && texts().length === notes1, `moved ${moved()} of ${notes1}`);
+  const mr = await host("POST", `/apps/${APP}/started`, { ok: false, error: "pilot: screen blank" });
+  check("migration", "a failed start on probation rolls back to 1.0.0", mr.body?.rolledBack === true && mr.body?.version === "1.0.0", JSON.stringify(mr.body).slice(0, 200));
+  check("migration", "the rollback puts the data from before the migration back, exactly", JSON.stringify(texts()) === JSON.stringify(textsV1), `moved ${moved()}`);
+
+  const mu2 = await host("POST", `/apps/${APP}/update`, { version: "1.6.0" });
+  const ok2 = await host("POST", `/apps/${APP}/started`, { ok: true });
+  check("migration", "1.6.0 again: migrated and kept once it starts", mu2.status === 200 && ok2.status === 200 && moved() === notes1 && (await appRow(APP))?.version === "1.6.0", `moved ${moved()}`);
+  const v170 = migrating("v170-older-data", "1.7.0", 1, false);
+  check("migration", "publish 1.7.0 (dataVersion 1, older than the installed data)", (await publish(v170)).status === 200, v170.packErr);
+  const mo = await host("POST", `/apps/${APP}/update`, { version: "1.7.0" });
+  check("migration", "a version that reads older data is refused (data_too_new) and 1.6.0 keeps its data", mo.status === 409 && mo.body?.error?.detail?.reason === "data_too_new" && (await appRow(APP))?.version === "1.6.0" && moved() === notes1, JSON.stringify(mo.body).slice(0, 200));
   const pu = await host("DELETE", `/apps/${APP}?purge=1`);
   check("uninstall", "uninstall with purge", pu.status === 200 && pu.body.purged === true);
 
@@ -311,9 +354,6 @@ async function main() {
   check("neighbour", "the same Terminal session id and process are still running", alive(nbPid) && JSON.stringify(sess).includes(nbId));
   check("host", "host process never restarted (no rebuild, same pid)", hp.exitCode === null && hp.pid === hostPid);
 
-  // State migrations: the manifest has no migration hook and no down-migration, so a rollback relies on the older version
-  // reading what the newer one wrote. Proven above only for a version pair with the same storage shape.
-  gap("migration", "host-run data migration on upgrade/rollback", "none (app-owned, forward only)", "none (app-owned, forward only)");
   return matrix;
 }
 

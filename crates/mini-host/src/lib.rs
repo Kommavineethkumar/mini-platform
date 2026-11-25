@@ -294,7 +294,8 @@ impl HostBuilder {
         };
         let shell_token = session_token(TokenKind::Shell, "msh")?;
         let cli_token = session_token(TokenKind::Cli, "mcli")?;
-        let state = Arc::new(HostState {
+        let state = Arc::new_cyclic(|me| HostState {
+            me: me.clone(),
             store,
             protection,
             profile: self.profile_dir.clone(),
