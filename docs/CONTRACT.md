@@ -55,7 +55,7 @@ README.md            optional
     { "key": "sort", "type": "enum", "title": "Sort by", "options": ["recent", "title"], "default": "recent" }
   ],
   "roles": ["desktop", "server"],        // where it can run; browser-only apps: ["desktop"]
-  "minHost": "0.1.0",
+  "minHost": "0.1.0",                    // optional, with "maxHost": the Mini versions it works with (inclusive); refused outside them
   "skills": "skills/",                   // optional folder of SKILL.md skills for the Agent, see § 3.9
   "provides": [ { "id": "voice.session", "version": "1.0.0", "features": ["level-signal"] } ],   // optional, see "Links" below
   "consumes": [ { "id": "voice.session", "range": "^1.0.0", "optional": true } ],               // optional

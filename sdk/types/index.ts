@@ -79,7 +79,11 @@ export interface Manifest {
   description?: string; icon?: string; category?: string; audience?: "any" | "person";
   entry: { ui?: string; worker?: string };
   views: ViewDef[]; actions: ActionDef[]; capabilities: CapabilityRequest[]; settings?: SettingDef[];
-  roles?: string[]; minHost?: string;
+  roles?: string[];
+  /** The oldest Mini this app works with (semver, inclusive). An older Mini refuses the install. */
+  minHost?: string;
+  /** The newest Mini this app works with (semver, inclusive). A newer Mini refuses the install. */
+  maxHost?: string;
   /** Settings org admins configure for the app (org → workspace → project); see PORTAL_API § App configuration. */
   orgSettings?: OrgSettingDef[];
   /** Widgets for the Dashboard (CONTRACT § 3.7). */

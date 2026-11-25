@@ -109,7 +109,8 @@ The Vite preset (`defineMiniApp`) validates the manifest at build time (id, vers
 | `capabilities` | `CapabilityRequest[]` | What the app needs, each with a reason. |
 | `settings?` | `SettingDef[]` | Per-person options. |
 | `roles?` | `string[]` | `desktop`, `server`. Recorded; not enforced yet. |
-| `minHost?` | `string` | Minimum Mini version. |
+| `minHost?` | `string` | The oldest Mini this app works with (semver, inclusive). An older Mini refuses the install. |
+| `maxHost?` | `string` | The newest Mini this app works with (semver, inclusive). A newer Mini refuses the install. |
 | `orgSettings?` | `OrgSettingDef[]` | Settings org admins configure for the app (org → workspace → project); see PORTAL_API § App configuration. |
 | `widgets?` | `WidgetDef[]` | Widgets for the Dashboard (CONTRACT § 3.7). |
 | `intents?` | `IntentDef[]` | Intents this app handles (CONTRACT § 3.8). |
@@ -140,7 +141,8 @@ The Vite preset (`defineMiniApp`) validates the manifest at build time (id, vers
 | `category` | no | `browser`, `agent`, `developer`, `productivity`, `communication`, `data`, `admin` or `other` (default `other`) |
 | `entry` | apps, services, plugins | `{ui?, worker?}`: package paths such as `ui/index.html` and `worker.js`. Views need `entry.ui`; worker actions need `entry.worker`. Packs and extensions leave it out (a pack must not have a worker) |
 | `roles` | no | Where the app can run: `desktop`, `server`. Default `["desktop"]`. Recorded today; the host does not refuse on it yet |
-| `minHost` | no | Minimum Mini version (semver). An older Mini refuses the install with "This app needs Mini X or newer." |
+| `minHost` | no | The oldest Mini this app works with (semver, inclusive). An older Mini refuses the install and the update: "Name (id) needs Mini X or newer…". |
+| `maxHost` | no | The newest Mini this app works with (semver, inclusive). A newer Mini refuses the install and the update: "Name (id) works with Mini X or older…". Plain versions, not ranges; a value that is not a version, or a `minHost` above the `maxHost`, is a manifest error. Pre-release versions sort below their release and build metadata is ignored. |
 
 Package limits: 50 MB, relative paths only, no `..`, no symlinks.
 
@@ -412,5 +414,5 @@ Browser engine packs carry an engine block (protocol `mini.webview/1`, per-platf
 | An unknown capability id | Install |
 | A kind problem: a plugin with a view, nothing contributed, a declared `kind` that disagrees, a pack with a worker, a bad `pack` or `extends` | Build, `mini app check` and install |
 | A `skills` path that leaves the package (`..`, absolute, drive or backslash) | Install |
-| `minHost` newer than this Mini | Install |
+| `minHost` newer than this Mini, or `maxHost` older than it | Install, update and developer-mode link |
 | An `entry.ui`, `entry.worker` or `icon` file missing from the package | Pack and install |
