@@ -18,9 +18,11 @@ import { join, resolve } from "node:path";
 import { chromium } from "playwright-core";
 import { check, done, snap } from "./lib.mjs";
 
+// The binary comes from --binary, or from MINI_E2E_BINARY, which is how the gate runs this script (no arguments).
 const bi = process.argv.indexOf("--binary");
-if (bi < 0 || !process.argv[bi + 1]) { console.error("usage: node tools/e2e/first-run.e2e.mjs --binary <path to mini>"); process.exit(2); }
-const BIN = resolve(process.argv[bi + 1]);
+const binArg = bi >= 0 ? process.argv[bi + 1] : process.env.MINI_E2E_BINARY;
+if (!binArg) { console.error("usage: node tools/e2e/first-run.e2e.mjs --binary <path to mini> (or set MINI_E2E_BINARY)"); process.exit(2); }
+const BIN = resolve(binArg);
 const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const PKG = resolve("packages/dev.mini.notes.minipkg");
 if (!existsSync(BIN)) { console.error(`no mini binary at ${BIN}`); process.exit(2); }
@@ -48,21 +50,27 @@ const portal = async (method, path, body, token, form) => {
   return { status: r.status, body: json };
 };
 const owner = { email: "owner@acme.test", password: "owner-pass-1234" };
-await portal("POST", "/auth/register", { ...owner, name: "Owner", setupCode: code });
-const ownerToken = (await portal("POST", "/auth/login", owner)).body.token;
-const org = (await portal("POST", "/orgs", { name: "Acme", slug: "acme" }, ownerToken)).body.org.id;
-const wsId = (await portal("POST", `/orgs/${org}/workspaces`, { name: "Engineering" }, ownerToken)).body.workspace.id;
+// Setup calls must work or the run is meaningless: fail at the call, naming the route and the status.
+const must = (what, r) => { if (r.status !== 200) throw new Error(`setup: ${what} answered ${r.status}: ${JSON.stringify(r.body).slice(0, 200)}`); return r.body; };
+must("register the owner", await portal("POST", "/auth/register", { ...owner, name: "Owner", setupCode: code }));
+const ownerToken = must("owner login", await portal("POST", "/auth/login", owner)).token;
+const org = must("create the org", await portal("POST", "/orgs", { name: "Acme", slug: "acme" }, ownerToken)).org.id;
+const wsId = must("create the workspace", await portal("POST", `/orgs/${org}/workspaces`, { name: "Engineering" }, ownerToken)).workspace.id;
 const form = new FormData();
 form.set("file", new Blob([readFileSync(PKG)]), "dev.mini.notes.minipkg"); form.set("scopeKind", "org"); form.set("scopeId", org);
 const published = await portal("POST", "/packages", null, ownerToken, form);
-await portal("POST", `/orgs/${org}/templates`, { scopeKind: "org", name: "Starter", items: [{ packageId: "dev.mini.notes", required: true }] }, ownerToken);
-await portal("PUT", `/orgs/${org}/policies/apps`, { autoUpdate: "off" }, ownerToken);
+must("publish Notes", published);
+must("create the required-app template", await portal("POST", `/orgs/${org}/templates`, { scopeKind: "org", name: "Starter", items: [{ packageId: "dev.mini.notes", required: true }] }, ownerToken));
+must("draft the apps policy", await portal("PUT", `/orgs/${org}/policies/apps`, { autoUpdate: "off" }, ownerToken));
 const policyPublished = await portal("POST", `/orgs/${org}/policies/apps/publish`, {}, ownerToken);
-const invite = async (email) => (await portal("POST", `/orgs/${org}/invites`, { email, role: "member", workspaceIds: [wsId] }, ownerToken)).body;
+must("publish the apps policy", policyPublished);
+const invite = async (email) => must(`invite ${email}`, await portal("POST", `/orgs/${org}/invites`, { email, role: "member", workspaceIds: [wsId] }, ownerToken));
 const stale = await invite("late@acme.test");
 const fresh = await invite("newhire@acme.test");
 // "late" is invited, and a day passes: age that one invite in the Portal's own database.
-const aged = spawnSync("sqlite3", [join(dir, "portal", "portal.db"), `UPDATE invites SET expires_at = ${Date.now() - 1000} WHERE id = '${stale.invite.id}'`]);
+// This is set-up, not a product step: it bypasses the Portal's own checks on purpose, and the expiry comparison that
+// refuses the invite still runs in the real Portal. The values go in as sqlite3 parameters, not into the SQL text.
+const aged = spawnSync("sqlite3", [join(dir, "portal", "portal.db")], { input: `.parameter set @id '${String(stale.invite.id).replace(/[^\w-]/g, "")}'\n.parameter set @at ${Date.now() - 1000}\nUPDATE invites SET expires_at = @at WHERE id = @id;\nSELECT changes();\n`, encoding: "utf8" });
 
 // ---- a fresh Mini profile with no account
 const home = join(dir, "profile");
@@ -95,7 +103,7 @@ console.log("Task 14: joining a team, from an invite to a first run");
 await check("the Portal's owner set the team up (Notes, a required-app template, a workspace, a published policy, two invites)", async () => {
   if (published.status !== 200 || policyPublished.status !== 200) throw new Error(`publish ${published.status}, policy ${policyPublished.status}`);
   if (!stale.token || !fresh.token) throw new Error("no invite tokens");
-  if (aged.status !== 0) throw new Error(`sqlite3: ${aged.stderr}`);
+  if (aged.status !== 0 || aged.stdout.trim() !== "1") throw new Error(`ageing the invite: exit ${aged.status}, changed ${aged.stdout.trim()}: ${aged.stderr}`);
 });
 
 await check("a fresh Mini has no account and onboarding is waiting", async () => {
@@ -163,7 +171,9 @@ await check("the last step shows the recovery key with Copy, Download and Print"
 
 await check("Open Dashboard finishes onboarding", async () => {
   await button("Open Dashboard").click();
-  await page.getByText("12 installed").first().waitFor({ state: "detached" }).catch(() => {});
+  // Onboarding is over when the button is gone and the Dashboard's own control is there; no wait is allowed to fail quietly.
+  await button("Open Dashboard").waitFor({ state: "detached" });
+  await button("All apps").waitFor();
   await snap(page, "first-run-done");
 });
 
@@ -195,11 +205,24 @@ await check("the used invite cannot be used again, by anyone", async () => {
   if (again.status < 400) throw new Error(`replaying a spent invite: ${again.status}`);
 });
 
-await check("the Dashboard shows the team's workspace and Notes is in All apps", async () => {
+await check("the Dashboard shows the team's workspace, and Notes opens from All apps with its own editor", async () => {
   const t = await text();
   if (!t.includes("Engineering")) throw new Error("the workspace menu does not show Engineering");
   await button("All apps").click();
-  await page.getByText("Notes", { exact: true }).first().waitFor();
+  await page.getByText("Notes", { exact: true }).first().click();
+  // Only the Notes app itself shows "Capture a thought" and "New note", so a team panel or a menu entry cannot satisfy this.
+  const notesFrame = () => page.frames().find((f) => f.url().includes("/apps/dev.mini.notes/"));
+  await waitFor(async () => { const f = notesFrame(); return f && /Capture a thought/.test(await f.locator("body").textContent()) && await f.getByRole("button", { name: /New note/ }).first().isVisible(); }, "the Notes editor in its own frame");
+});
+
+await check("the team's policy shows on the person's screen: Notes' settings say the organisation requires it and decides its updates", async () => {
+  await button("Library").click();
+  await page.getByText(/^Installed/).first().click();
+  await page.getByText("Notes", { exact: true }).last().click();
+  for (const want of ["Required by your organisation", "Your organisation sets this.", "Your organisation decides this."]) {
+    await waitFor(async () => (await text()).includes(want), `the settings page says "${want}"`);
+  }
+  await snap(page, "first-run-policy");
 });
 
 await browser.close().catch(() => {});
