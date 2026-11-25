@@ -352,6 +352,12 @@ export async function migrateData(input, ctx) {
   check("migration", "publish 1.7.0 (dataVersion 1, older than the installed data)", (await publish(v170)).status === 200, v170.packErr);
   const mo = await host("POST", `/apps/${APP}/update`, { version: "1.7.0" });
   check("migration", "a version that reads older data is refused (data_too_new) and 1.6.0 keeps its data", mo.status === 409 && mo.body?.error?.detail?.reason === "data_too_new" && (await appRow(APP))?.version === "1.6.0" && moved() === notes1, JSON.stringify(mo.body).slice(0, 200));
+  // The data under app:<id>: is shared by every scope, so its version is recorded per app: a copy of 1.0.0 (dataVersion 0) in the
+  // workspace scope would read data 1.6.0 already moved to version 2, and is refused there too (fix round 2, item 1).
+  const ws = await host("POST", "/apps/install", { ...src("1.0.0", v100.sha), scope: { kind: "workspace" } });
+  const wsDone = ws.body?.status === "review" ? await host("POST", "/apps/install/confirm", { reviewId: ws.body.review?.id, grants: ["host.pty"] }) : ws;
+  const wsRows = ((await host("GET", `/apps/${APP}`)).body?.installs ?? []).filter((i) => i.scope?.kind === "workspace");
+  check("migration", "an older copy in a second scope is refused (data_too_new); the data is not moved again", wsDone.status === 409 && wsDone.body?.error?.detail?.reason === "data_too_new" && wsRows.length === 0 && (await appRow(APP))?.version === "1.6.0" && moved() === notes1 && texts().every((t) => !/\[v2 .*\[v2 /.test(t)), JSON.stringify(wsDone.body).slice(0, 200));
   const pu = await host("DELETE", `/apps/${APP}?purge=1`);
   check("uninstall", "uninstall with purge", pu.status === 200 && pu.body.purged === true);
 
