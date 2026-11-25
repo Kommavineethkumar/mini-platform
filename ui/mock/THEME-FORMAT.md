@@ -154,10 +154,10 @@ switcher, palette and settings can never be hidden still holds.
 
 | Field | What it does | Applied |
 |---|---|---|
-| `layout.field` | `top` or `bottom`: where an app's main field goes. | The shell sends it to each app in the `pack` message (CONTRACT § 5), and the SDK writes it on the app's root as `data-pack-field`. An app follows it in its own stylesheet. With `bottom` the shell's top band also stops carrying an app's toolbar, so the app draws its own bar. The Browser follows `bottom`: its toolbar sits under the page, the tab strip right above it, and the suggestions open upwards. The Agent follows `top`: its message box sits under the header and its menus open downwards (a new chat keeps its centred box). |
+| `layout.field` | `top`, `bottom` or `island`: where an app's main field goes. | The shell sends it to each app in the `pack` message (CONTRACT § 5), and the SDK writes it on the app's root as `data-pack-field`. An app follows it in its own stylesheet. With `bottom` or `island` the shell's top band also stops carrying an app's toolbar, so the app draws its own bar. The Browser follows `bottom`: its toolbar sits under the page, the tab strip right above it, and the suggestions open upwards. With `island` the Browser draws that same toolbar as a floating capsule, at most 760 px wide and centred, in a row of its own under the page (not over it, because a page shown by a native engine is drawn above the app). The Agent's message box is already at the bottom, so `bottom` and `island` change nothing there. The Agent follows `top`: its message box sits under the header and its menus open downwards (a new chat keeps its centred box). |
 
-Only the drawn order changes. The order of the markup, and so of the Tab key, stays the same. `island` from the
-proposal is not built. Pearl sets `field: bottom`, as its design draws the bar under the page. The other six packs
+Only the drawn order changes. The order of the markup, and so of the Tab key, stays the same. Pearl sets
+`field: island`, as its design draws the bar as a capsule under the page. The other six packs
 leave it out, so each app keeps its own place for the field: their designs draw one bar on top for both the address
 and the message, and `top` would move the Agent's message box above the conversation for all of them. An app that
 does not read the attribute keeps its own layout.

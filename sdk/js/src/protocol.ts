@@ -58,8 +58,11 @@ const PACK_COLOR = /^(?:ground|raised|raised2|desk|side|wash|field|ink|ink2|mute
 const PACK_RADIUS = /^r-(?:xs|sm|md|lg|xl|2xl)$/;
 export const PACK_TOKENS_MAX = 48;
 
-/** Where a theme pack places an app's main field (the `pack` message's `layout.field`). */
-export const PACK_FIELDS = ["top", "bottom"] as const;
+/**
+ * Where a theme pack places an app's main field (the `pack` message's `layout.field`): above the content, under it, or
+ * under it as a floating capsule (`island`).
+ */
+export const PACK_FIELDS = ["top", "bottom", "island"] as const;
 export type PackField = (typeof PACK_FIELDS)[number];
 /**
  * The `layout` of the shell's `pack` message (CONTRACT § 5): what the pack places inside an app. Only `field` today. A

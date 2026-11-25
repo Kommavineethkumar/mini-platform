@@ -225,27 +225,29 @@ describe("putting a pack on the page", () => {
     ]);
   });
 
-  it("Pearl places the field at the bottom, and the other packs leave each app its own place for it", () => {
+  it("Pearl places the field at the bottom as an island, and the other packs leave each app its own place for it", () => {
     expect(BUILTIN_PACKS.filter((p) => p.layout.lists !== undefined).map((p) => [p.id, p.layout.switcher, p.layout.lists])).toEqual([["pearl", "island", "shelf"], ["dial", "fan", "card"]]);
-    expect(BUILTIN_PACKS.filter((p) => p.layout.field !== undefined).map((p) => [p.id, p.layout.field])).toEqual([["pearl", "bottom"]]);
+    expect(BUILTIN_PACKS.filter((p) => p.layout.field !== undefined).map((p) => [p.id, p.layout.field])).toEqual([["pearl", "island"]]);
   });
   it("the chosen pack's place for the field is known to the shell, and is nothing with no pack or a pack that does not say", () => {
     expect(packFieldPlace.value).toBeNull();
     setThemePack("pearl");
-    expect(packFieldPlace.value).toBe("bottom");
+    expect(packFieldPlace.value).toBe("island");
     setThemePack("night");
     expect(packFieldPlace.value).toBeNull();
     setThemePack(null);
     expect(packFieldPlace.value).toBeNull();
   });
-  it("a pack says where an app's main field goes, top or bottom, and the word survives being saved as a file", () => {
+  it("a pack says where an app's main field goes (top, bottom or island), and the word survives being saved as a file", () => {
     const low = parseThemePack(changed((f) => { f.theme.layout = { field: "bottom" }; }));
     if (!low.ok) throw new Error(low.errors.join("; "));
     expect(low.pack.layout.field).toBe("bottom");
     const again = parseThemePack(JSON.parse(JSON.stringify(packFile(low.pack))));
     expect(again.ok && again.pack.layout.field).toBe("bottom");
-    const bad = parseThemePack(changed((f) => { f.theme.layout = { field: "island" }; }));
-    expect(bad.ok ? [] : bad.errors).toEqual(["layout.field must be one of top, bottom"]);
+    const isle = parseThemePack(changed((f) => { f.theme.layout = { field: "island" }; }));
+    expect(isle.ok && isle.pack.layout.field).toBe("island");
+    const bad = parseThemePack(changed((f) => { f.theme.layout = { field: "middle" }; }));
+    expect(bad.ok ? [] : bad.errors).toEqual(["layout.field must be one of top, bottom, island"]);
   });
 
   it("does nothing without a document", () => {

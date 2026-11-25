@@ -9,7 +9,7 @@
       "sidebar": "rail",
       "working": "dot",
       "switcher": "island",
-      "field": "bottom",
+      "field": "island",
       "lists": "shelf"
     },
     "tokens": {

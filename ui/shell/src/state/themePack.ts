@@ -46,9 +46,9 @@ export type PackSwitcher = (typeof PACK_SWITCHERS)[number];
 /**
  * Where an app puts its main field (the Browser's address bar, the Agent's message box). The shell draws neither, so it
  * only passes the word on in the `pack` message (CONTRACT § 5) and each app that has such a field follows it in its own
- * stylesheet. Left out, every app keeps its own place for it.
+ * stylesheet. Left out, every app keeps its own place for it. `island` is `bottom` drawn as a floating capsule.
  */
-export const PACK_FIELDS = ["top", "bottom"] as const;
+export const PACK_FIELDS = ["top", "bottom", "island"] as const;
 export type PackField = (typeof PACK_FIELDS)[number];
 /**
  * Where the shell shows that an app is working, beside the activity pill in the top band (which stays, as it also carries

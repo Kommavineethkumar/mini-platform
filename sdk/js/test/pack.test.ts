@@ -46,7 +46,8 @@ describe("parsePackLayout", () => {
   it("takes where the field goes, and places nothing for anything else", () => {
     expect(parsePackLayout({ field: "bottom" })).toEqual({ field: "bottom" });
     expect(parsePackLayout({ field: "top", lists: "shelf" })).toEqual({ field: "top" });
-    for (const bad of [null, undefined, "bottom", ["bottom"], {}, { field: "island" }, { field: 3 }, { field: "bottom;x" }]) expect(parsePackLayout(bad), JSON.stringify(bad)).toEqual({});
+    expect(parsePackLayout({ field: "island" })).toEqual({ field: "island" });
+    for (const bad of [null, undefined, "bottom", ["bottom"], {}, { field: "middle" }, { field: 3 }, { field: "bottom;x" }]) expect(parsePackLayout(bad), JSON.stringify(bad)).toEqual({});
   });
 });
 

@@ -316,3 +316,8 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 :root[data-pack-field="bottom"] .br-strip { order: 2; border-bottom: 0; border-top: 1px solid var(--hair); }
 :root[data-pack-field="bottom"] .br-bar { order: 3; border-bottom: 0; border-top: 1px solid var(--hair); }
 :root[data-pack-field="bottom"] .sug { top: auto; bottom: 32px; }
+/* `island`: the same place, with the toolbar drawn as one floating capsule under the page. It keeps its own row and
+   does not lie over the page, because a page shown by a native engine is drawn above this document. */
+:root[data-pack-field="island"] .br-strip { order: 2; border-bottom: 0; border-top: 1px solid var(--hair); }
+:root[data-pack-field="island"] .br-bar { order: 3; width: min(760px, calc(100% - 24px)); height: 40px; margin: 8px auto calc(10px + env(safe-area-inset-bottom, 0px)); padding: 0 10px; border: 1px solid var(--hair2); border-radius: 999px; background: var(--raised); box-shadow: var(--pop-shadow); }
+:root[data-pack-field="island"] .sug { top: auto; bottom: 32px; }

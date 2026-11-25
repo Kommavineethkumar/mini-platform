@@ -37,11 +37,12 @@ export interface BandView {
 
 /**
  * The toolbar the band carries now, or null (nothing published, locked, too narrow, a runtime window, several panes with the setting off,
- * or a theme pack that places the field at the bottom: the app then draws its own bar under its page, and the band does not take it).
+ * or a theme pack that places the field at the bottom, as a bar or as an island: the app then draws its own bar under its page, and the band
+ * does not take it).
  */
 export const bandView = computed<BandView | null>(() => {
   if (isRuntimeWindow || lockedNow.value) return null;
-  if (packFieldPlace.value === "bottom") return null;
+  if (packFieldPlace.value === "bottom" || packFieldPlace.value === "island") return null;
   const tier = chromeTier(winW.value, coarsePointer());
   if (tier === "off") return null;
   const l = layout.value;
