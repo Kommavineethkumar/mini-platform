@@ -25,7 +25,7 @@ use mini_host::environments::BindError;
 use crate::window_state::{full_stage_width, grown_width, place_pop, plan_restore, pop_key, strip_width, EnvironmentId, MonitorRect, OpenPop, OpenPops, PopStates, POP_WORKSPACE, WindowState, MAX_POP_WINDOWS, MIN_HEIGHT, MIN_WIDTH, POP_MIN_HEIGHT, POP_MIN_WIDTH, STRIP_MIN_WIDTH};
 use crate::geometry::{self, Viewport};
 use crate::occlusion::{Effect, Occlusion, Shot};
-use crate::ops::{allow_child_navigation, allow_shell_navigation, host_of, scheme_of, Bounds, Store};
+use crate::ops::{allow_child_navigation, scheme_of, Bounds, Store};
 use crate::registry::Registry;
 use crate::scripts;
 use mini_contract::{ErrorCode, MiniError, MiniResult};
@@ -474,9 +474,6 @@ struct WinCtx {
     remembered: Remembered,
     /// The window's latest environment request: only its outcome applies (see [`Generation`]).
     generation: Generation,
-    /// An open of a remote environment in flight for this window, under that generation. While it is the latest
-    /// request the window is mid-rebind onto a remote environment, and its bridge is already the reduced one.
-    opening_remote: Option<Generation>,
     /// The kinds of message refused to this window's shell, so each is logged once.
     refused: HashSet<&'static str>,
 }
@@ -522,7 +519,7 @@ fn monitor_of(window: &Window) -> Option<MonitorRect> {
 
 /// Builds the IPC handler of a window: `(window id, the window)`. The handler holds the window weakly (the
 /// webview owns the handler, and a strong reference would keep a closed window alive).
-pub type MakeIpc = Rc<dyn Fn(&str, Weak<Window>) -> Box<dyn Fn(String) + 'static>>;
+pub type MakeIpc = Rc<dyn Fn(crate::ipc::Sender, Weak<Window>) -> Box<dyn Fn(String) + 'static>>;
 
 /// What [`Native::open_window`] did.
 #[derive(Debug, Clone, PartialEq)]
@@ -672,6 +669,8 @@ pub struct Native {
     dev_tools: bool,
     vibrant: bool,
     make_ipc: MakeIpc,
+    /// The page each window shows now: every shell message is judged by the page that sent it (see [`crate::ipc::admit`]).
+    bridges: crate::ipc::Bridges,
     /// The running host's shell (`environments.local`, also what the auxiliary windows load) and the remote
     /// environments a window can be switched to.
     environments: Environments,
@@ -801,6 +800,8 @@ impl Native {
         // Per-window secret the shell's init script (main frame only) adds to every IPC message.
         let ipc_nonce = crate::ipc::new_nonce();
         let main_runtime_id = crate::ipc::new_runtime_id();
+        let mut bridges = crate::ipc::Bridges::default();
+        let main_sender = bridges.issue(MAIN_WINDOW, binding.env);
         let spec = ShellSpec {
             window_id: MAIN_WINDOW.to_string(),
             env: binding.env,
@@ -815,7 +816,7 @@ impl Native {
             host_url: binding.url.clone(),
             dev_tools,
             vibrant,
-            ipc: make_ipc(MAIN_WINDOW, Rc::downgrade(&window)),
+            ipc: make_ipc(main_sender.clone(), Rc::downgrade(&window)),
             ipc_nonce,
             notify: notify.clone(),
         };
@@ -826,13 +827,14 @@ impl Native {
             contexts.env = Some(main.environment());
         }
         window_chrome(&window, &main, false);
+        bridges.install(&main_sender);
 
         let mut by_tao = HashMap::new();
         by_tao.insert(window.id(), MAIN_WINDOW.to_string());
         let mut windows = BTreeMap::new();
         windows.insert(
             MAIN_WINDOW.to_string(),
-            WinCtx { glass: Default::default(), main, layer, window, kind: WinKind::Main, occlusion: Occlusion::new(), viewport: Viewport::default(), full_width: None, binding, remembered: Remembered::new(environment), generation: Generation::default(), opening_remote: None, refused: HashSet::new() },
+            WinCtx { glass: Default::default(), main, layer, window, kind: WinKind::Main, occlusion: Occlusion::new(), viewport: Viewport::default(), full_width: None, binding, remembered: Remembered::new(environment), generation: Generation::default(), refused: HashSet::new() },
         );
 
         let shared = Shared::new(profile, registry.clone(), sink.clone());
@@ -884,6 +886,7 @@ impl Native {
             dev_tools,
             vibrant,
             make_ipc,
+            bridges,
             environments,
             local_title,
             #[cfg(windows)]
@@ -1411,6 +1414,7 @@ impl Native {
         self.next_window += 1;
         let ipc_nonce = crate::ipc::new_nonce();
         let runtime_id = crate::ipc::new_runtime_id();
+        let sender = self.bridges.issue(&id, binding.env);
         let spec = ShellSpec {
             window_id: id.clone(),
             env: binding.env,
@@ -1425,7 +1429,7 @@ impl Native {
             host_url: binding.url.clone(),
             dev_tools: self.dev_tools,
             vibrant: self.vibrant,
-            ipc: (self.make_ipc)(&id, Rc::downgrade(&window)),
+            ipc: (self.make_ipc)(sender.clone(), Rc::downgrade(&window)),
             ipc_nonce,
             notify: self.notify.clone(),
         };
@@ -1437,6 +1441,7 @@ impl Native {
             }
         };
         window_chrome(&window, &main, true);
+        self.bridges.install(&sender);
         set_view_devtools(&main, self.developer_mode);
         focus_os_window(&window);
         let _ = main.focus();
@@ -1456,7 +1461,7 @@ impl Native {
             state: geometry,
             dirty: false,
         };
-        self.windows.insert(id.clone(), WinCtx { glass: Default::default(), main, layer, window, kind: WinKind::Pop(pop), occlusion: Occlusion::new(), viewport: Viewport::default(), full_width: None, binding, remembered, generation: Generation::default(), opening_remote: None, refused: HashSet::new() });
+        self.windows.insert(id.clone(), WinCtx { glass: Default::default(), main, layer, window, kind: WinKind::Pop(pop), occlusion: Occlusion::new(), viewport: Viewport::default(), full_width: None, binding, remembered, generation: Generation::default(), refused: HashSet::new() });
         // A new window opens in front.
         self.focused(&id);
         tracing::debug!(window = %id, app = %req.app_id, view = %req.view_id, "pop-out window opened");
@@ -1480,6 +1485,7 @@ impl Native {
             let _ = self.close(&page);
         }
         let mut ctx = self.windows.remove(id)?;
+        self.bridges.forget(id);
         self.by_tao.remove(&ctx.window.id());
         self.edge.forget(id);
         self.registry.remove_window(id);
@@ -1563,12 +1569,8 @@ impl Native {
     /// bound to a remote environment, only that environment's own windows (never the titles or ids of this
     /// computer's windows or another environment's).
     fn windows_script_for(&self, recipient: &str) -> String {
-        if self.is_remote_window(recipient) {
-            let visible = |id: &str| self.same_environment(recipient, id);
-            scripts::windows_script(&self.pop_list(visible), &self.windows_meta(visible))
-        } else {
-            scripts::windows_script(&self.pop_list(|_| true), &self.windows_meta(|_| true))
-        }
+        let visible = |id: &str| self.bridges.listed_to(recipient, id);
+        scripts::windows_script(&self.pop_list(visible), &self.windows_meta(visible))
     }
 
     /// Tell every window's shell which pop-outs exist (`only`: just that window).
@@ -1946,10 +1948,7 @@ impl Native {
                     self.remember(win, Some(env));
                     SwitchReply::Ok
                 }
-                Some(env) if self.environments.start_open(win, env, Ticket { why: OpenFor::Switch, generation }) => {
-                    self.note_opening_remote(win, generation);
-                    return;
-                }
+                Some(env) if self.environments.start_open(win, env, Ticket { why: OpenFor::Switch, generation }) => return,
                 // Not an environment id, or this Mini cannot open environments.
                 _ => SwitchReply::Unknown,
             }
@@ -1976,26 +1975,14 @@ impl Native {
             return;
         }
         let generation = w.generation.advance();
-        if self.environments.start_open(win, id, Ticket { why: OpenFor::Restore(id), generation }) {
-            self.note_opening_remote(win, generation);
-        } else {
+        if !self.environments.start_open(win, id, Ticket { why: OpenFor::Restore(id), generation }) {
             tracing::info!(window = %win, environment = %id.as_str(), "this Mini cannot open environments; the window stays on local and keeps what it remembers");
         }
     }
 
-    /// Record that `win` is opening a remote environment under `generation`: until a newer request supersedes it,
-    /// the window is mid-rebind onto a remote environment and its bridge is the reduced one.
-    fn note_opening_remote(&mut self, win: &str, generation: Generation) {
-        if let Some(w) = self.windows.get_mut(win) {
-            w.opening_remote = Some(generation);
-        }
-    }
-
-    /// Whether window `win`'s shell is another computer's: bound to a remote environment, or mid-rebind onto one
-    /// (an open still in flight as its latest request). A window that is gone counts as remote, so nothing it
-    /// sent late gets the whole bridge.
-    pub fn is_remote_window(&self, win: &str) -> bool {
-        self.win(win).is_none_or(|w| counts_as_remote(w.binding.env, w.opening_remote, w.generation))
+    /// The page each window shows now, which every shell message is checked against (see [`crate::ipc::admit`]).
+    pub fn bridges(&self) -> &crate::ipc::Bridges {
+        &self.bridges
     }
 
     /// Refuse `kind` to window `win`'s shell, logging it once per window and kind (the kind only, never a payload).
@@ -2003,12 +1990,6 @@ impl Native {
         if self.windows.get_mut(win).is_some_and(|w| w.refused.insert(kind)) {
             tracing::debug!(window = %win, kind, "refused a message from a window bound to a remote environment");
         }
-    }
-
-    /// Whether a window bound to a remote environment may act on window `target` (focus it, list it): only a
-    /// window of the same environment, never this computer's own or another environment's.
-    pub fn same_environment(&self, win: &str, target: &str) -> bool {
-        matches!((self.win(win), self.win(target)), (Some(a), Some(b)) if on_same_remote(a.binding.env, b.binding.env))
     }
 
     /// Restore the main window's remembered environment, once the event loop runs.
@@ -2024,10 +2005,6 @@ impl Native {
         if settle(latest, ticket) == Settle::Drop {
             tracing::debug!(window = %win, why = ?ticket.why, "a superseded environment open was dropped");
             return;
-        }
-        // The open is over: from here the window's binding alone says whether it is remote.
-        if let Some(w) = self.windows.get_mut(win) {
-            w.opening_remote = None;
         }
         match ticket.why {
             OpenFor::Switch => self.finish_switch(win, opened),
@@ -2153,6 +2130,8 @@ impl Native {
         };
         let window = w.window.clone();
         let ipc_nonce = crate::ipc::new_nonce();
+        // The new page speaks for the window only once installed: until then the old one keeps its own bridge.
+        let sender = self.bridges.issue(win, binding.env);
         let spec = ShellSpec {
             window_id: win.to_owned(),
             env: binding.env,
@@ -2167,7 +2146,7 @@ impl Native {
             host_url: binding.url.clone(),
             dev_tools: self.dev_tools,
             vibrant: self.vibrant,
-            ipc: (self.make_ipc)(win, Rc::downgrade(&window)),
+            ipc: (self.make_ipc)(sender.clone(), Rc::downgrade(&window)),
             ipc_nonce,
             notify: self.notify.clone(),
         };
@@ -2191,6 +2170,8 @@ impl Native {
                 RebindStep::ReplaceShell => {
                     let Some((main, layer)) = built.take() else { continue };
                     self.replace_shell(win, &window, pop, main, layer, &binding);
+                    // From here the old page's queued messages are dropped, whatever they ask.
+                    self.bridges.install(&sender);
                 }
             }
         }
@@ -2308,6 +2289,8 @@ impl Native {
 
         let ipc_nonce = crate::ipc::new_nonce();
         let runtime_id = crate::ipc::new_runtime_id();
+        // This computer's own palette, menu bar or island: known by id, with the full bridge.
+        let sender = self.bridges.issue(id, None);
         let spec = ShellSpec {
             window_id: id.to_string(),
             // Auxiliary windows always show the running host.
@@ -2326,7 +2309,7 @@ impl Native {
             host_url: self.environments.local.url.clone(),
             dev_tools: self.dev_tools,
             vibrant: self.vibrant,
-            ipc: (self.make_ipc)(id, Rc::downgrade(&window)),
+            ipc: (self.make_ipc)(sender.clone(), Rc::downgrade(&window)),
             ipc_nonce,
             notify: self.notify.clone(),
         };
@@ -2346,6 +2329,7 @@ impl Native {
             crate::macos::no_content_insets(&wk);
         }
         set_view_devtools(&view, self.developer_mode);
+        self.bridges.install(&sender);
         self.by_tao.insert(window.id(), id.to_string());
         Some(AuxWin { view, layer, window, shown: false })
     }
@@ -3582,12 +3566,21 @@ fn build_shell(contexts: &mut Contexts, window: &Window, spec: ShellSpec) -> any
             }
         }
     })
-    .with_navigation_handler(move |url| {
-        let ok = allow_shell_navigation(&nav_host, &url);
-        if !ok {
-            tracing::debug!(host = ?host_of(&url), "blocked a navigation of the shell");
+    // Off its origin a shell navigation is cancelled; another computer's shell has a plain web link opened in the
+    // system browser instead (the same rule as its links), so it can never show anything but its endpoint.
+    .with_navigation_handler(move |url| match crate::ipc::shell_navigation(&nav_host, &url, remote) {
+        crate::ipc::Navigation::Allow => true,
+        crate::ipc::Navigation::OpenOutside => {
+            if let Err(e) = crate::ipc::open_external(&url) {
+                tracing::debug!("not opening a link from the shell: {}", e.message);
+            }
+            false
         }
-        ok
+        crate::ipc::Navigation::Cancel => {
+            // The URL comes from the page: only whether it was another computer's shell is logged.
+            tracing::debug!(remote, "blocked a navigation of the shell");
+            false
+        }
     })
     .with_new_window_req_handler(move |url, _features| {
         // `target="_blank"` links in the shell open in the system browser.
@@ -3595,7 +3588,7 @@ fn build_shell(contexts: &mut Contexts, window: &Window, spec: ShellSpec) -> any
             return NewWindowResponse::Deny;
         }
         if remote && !crate::ipc::remote_link_allowed(&url) {
-            tracing::debug!(host = ?host_of(&url), "a remote environment's shell asked to open a link it may not");
+            tracing::debug!("a remote environment's shell asked to open a link it may not");
             return NewWindowResponse::Deny;
         }
         if let Err(e) = crate::ipc::open_external(&url) {
@@ -3604,19 +3597,6 @@ fn build_shell(contexts: &mut Contexts, window: &Window, spec: ShellSpec) -> any
         NewWindowResponse::Deny
     });
     Native::build_main(builder, window)
-}
-
-/// Whether a window bound to `env`, with a remote open under `opening` in flight and `latest` its newest request,
-/// shows another computer's shell: bound to a remote environment, or mid-rebind onto one. Either end of a rebind
-/// being remote is enough: a window leaving a remote environment keeps the reduced bridge until it is on local.
-fn counts_as_remote(env: Option<EnvironmentId>, opening: Option<Generation>, latest: Generation) -> bool {
-    env.is_some() || opening == Some(latest)
-}
-
-/// Whether a window bound to `sender` (a remote environment) may act on or learn about a window bound to `other`:
-/// only when both are on the same remote environment.
-fn on_same_remote(sender: Option<EnvironmentId>, other: Option<EnvironmentId>) -> bool {
-    sender.is_some() && sender == other
 }
 
 /// Platform chrome of a freshly built window: macOS autoresizing, no content insets, glass and traffic lights
@@ -4311,32 +4291,5 @@ mod tests {
         for url in ["http://127.0.0.1:43212/json/list", "http://127.0.0.1:43211.evil.test/", "http://127.0.0.1:43211@evil.test/", "https://127.0.0.1:43211/", "http://localhost:43211/", "file:///tmp/devtools.html"] {
             assert!(!inspector_navigation_allowed(url, 43211), "{url}");
         }
-    }
-
-    #[test]
-    fn a_window_rebinding_onto_or_off_a_remote_is_still_treated_as_remote() {
-        let env = EnvironmentId::new("env_0123456789ab");
-        assert!(env.is_some());
-        let mut g = Generation::default();
-        let opening = g.advance();
-        // Local and nothing in flight: this computer's own window, full bridge.
-        assert!(!counts_as_remote(None, None, g));
-        // Mid-rebind onto a remote: the remote's page may already be loading.
-        assert!(counts_as_remote(None, Some(opening), opening));
-        // Bound to a remote, including while switching back to local (the remote page is still showing).
-        assert!(counts_as_remote(env, None, opening));
-        assert!(counts_as_remote(env, Some(opening), opening));
-        // A remote open superseded by a later request (e.g. back to local) no longer counts.
-        let later = g.advance();
-        assert!(!counts_as_remote(None, Some(opening), later));
-    }
-
-    #[test]
-    fn a_remote_window_reaches_only_its_own_environments_windows() {
-        let (a, b) = (EnvironmentId::new("env_0123456789ab"), EnvironmentId::new("env_ba9876543210"));
-        assert!(on_same_remote(a, a));
-        assert!(!on_same_remote(a, b));
-        assert!(!on_same_remote(a, None), "never this computer's windows");
-        assert!(!on_same_remote(None, None), "a local window is not a remote one");
     }
 }
