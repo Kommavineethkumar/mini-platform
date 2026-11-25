@@ -84,6 +84,10 @@ export interface Manifest {
   minHost?: string;
   /** The newest Mini this app works with (semver, inclusive). A newer Mini refuses the install. */
   maxHost?: string;
+  /** The shape of the app's `storage.kv` data this version reads, a whole number (default 0). Raising it makes the host call the
+   * worker's `migrateData` export with `{ from, to }` once per workspace before the new version opens; needs `entry.worker`. A
+   * version with a lower number than the installed one is refused. See developer/manifest.md § Moving your data to a new shape. */
+  dataVersion?: number;
   /** Settings org admins configure for the app (org → workspace → project); see PORTAL_API § App configuration. */
   orgSettings?: OrgSettingDef[];
   /** Widgets for the Dashboard (CONTRACT § 3.7). */

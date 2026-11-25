@@ -56,6 +56,7 @@ README.md            optional
   ],
   "roles": ["desktop", "server"],        // where it can run; browser-only apps: ["desktop"]
   "minHost": "0.1.0",                    // optional, with "maxHost": the Mini versions it works with (inclusive); refused outside them
+  "dataVersion": 2,                      // optional, default 0: shape of the storage.kv data; raising it runs the worker's migrateData({from, to}) once per workspace before the update opens (developer/manifest.md)
   "skills": "skills/",                   // optional folder of SKILL.md skills for the Agent, see § 3.9
   "provides": [ { "id": "voice.session", "version": "1.0.0", "features": ["level-signal"] } ],   // optional, see "Links" below
   "consumes": [ { "id": "voice.session", "range": "^1.0.0", "optional": true } ],               // optional

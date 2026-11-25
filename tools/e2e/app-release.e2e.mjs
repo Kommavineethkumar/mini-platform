@@ -300,17 +300,19 @@ async function main() {
 
   // ---------------------------------------------------------------- data migration (Task 13)
   // A version with a higher `dataVersion` exports `migrateData`; the host runs it before the version opens. This one appends
-  // " [v2]" to every note's text through storage.kv, as a real data migration would; `fail` makes it throw after the first note.
-  const migrating = (tag, version, dataVersion, fail) => stage(tag, version, (m, d) => {
+  // " [v2 <from>><to>]" to every note's text through storage.kv, as a real data migration would; `fail` makes it throw after the
+  // first note; `reach` first calls another capability the app is granted (shell.views), which a migration may not use.
+  const migrating = (tag, version, dataVersion, fail, reach = false) => stage(tag, version, (m, d) => {
     m.dataVersion = dataVersion;
     const w = join(d, "worker.js");
     writeFileSync(w, `${readFileSync(w, "utf8")}
 export async function migrateData(input, ctx) {
+  ${reach ? 'await ctx.cap("shell.views", "open", { app: "dev.mini.notes" });' : ""}
   const r = await ctx.cap("storage.kv", "list", { prefix: "note:" });
   for (const key of r?.keys ?? []) {
     const n = (await ctx.cap("storage.kv", "get", { key }))?.value;
     if (!n) continue;
-    await ctx.cap("storage.kv", "set", { key, value: { ...n, text: n.text + " [v2]" } });
+    await ctx.cap("storage.kv", "set", { key, value: { ...n, text: n.text + " [v2 " + input.from + ">" + input.to + "]" } });
     ${fail ? 'throw new Error("pilot: the notes could not be converted");' : ""}
   }
   return { from: input.from, to: input.to };
@@ -318,7 +320,7 @@ export async function migrateData(input, ctx) {
 `);
   });
   const texts = () => [...mini(["call", "notes.list.v1", "{}"]).stdout.matchAll(/"text": "((?:[^"\\]|\\.)*)"/g)].map((x) => x[1]);
-  const moved = () => texts().filter((t) => t.endsWith(" [v2]")).length;
+  const moved = () => texts().filter((t) => /\[v2 \d+>\d+\]$/.test(t)).length;
   const textsV1 = texts();
   check("migration", "the notes to migrate are there (dataVersion 0)", textsV1.length === notes1 && notes1 > 0 && moved() === 0, `texts ${textsV1.length}, notes ${notes1}`);
 
@@ -327,12 +329,18 @@ export async function migrateData(input, ctx) {
   const mf = await host("POST", `/apps/${APP}/update`, { version: "1.5.0" });
   check("migration", "a failed migration refuses the update (migration_failed) and names the app's error", mf.status === 409 && mf.body?.error?.detail?.reason === "migration_failed" && /could not be converted/.test(mf.body?.error?.message ?? ""), JSON.stringify(mf.body).slice(0, 200));
   check("migration", "after a failed migration 1.0.0 stays and its data is exactly as it was", (await appRow(APP))?.version === "1.0.0" && JSON.stringify(texts()) === JSON.stringify(textsV1), `moved ${moved()}`);
+  const v151 = migrating("v151-migrate-reaches", "1.5.1", 2, false, true);
+  check("migration", "publish 1.5.1 (dataVersion 2, its migrateData calls shell.views, which the app is granted)", (await publish(v151)).status === 200, v151.packErr);
+  const mreach = await host("POST", `/apps/${APP}/update`, { version: "1.5.1" });
+  check("migration", "a migration that reaches past its own storage.kv is refused (migration_failed) and says so", mreach.status === 409 && mreach.body?.error?.detail?.reason === "migration_failed" && /data migration can use only the app's own storage\.kv/.test(mreach.body?.error?.message ?? ""), JSON.stringify(mreach.body).slice(0, 240));
+  check("migration", "after that refusal 1.0.0 stays and its data is exactly as it was", (await appRow(APP))?.version === "1.0.0" && JSON.stringify(texts()) === JSON.stringify(textsV1), `moved ${moved()}`);
 
   const v160 = migrating("v160-migrate", "1.6.0", 2, false);
   check("migration", "publish 1.6.0 (dataVersion 2 with a working migrateData)", (await publish(v160)).status === 200, v160.packErr);
   const mu = await host("POST", `/apps/${APP}/update`, { version: "1.6.0" });
   check("migration", "the update runs the migration before 1.6.0 opens", mu.status === 200 && mu.body?.status === "updated" && (await appRow(APP))?.version === "1.6.0", JSON.stringify(mu.body).slice(0, 200));
   check("migration", "every note has the new shape when 1.6.0 first reads it", moved() === notes1 && texts().length === notes1, `moved ${moved()} of ${notes1}`);
+  check("migration", "the jump from data version 0 to 2 is one call with { from: 0, to: 2 }", texts().filter((t) => t.endsWith(" [v2 0>2]")).length === notes1 && texts().every((t) => !/\[v2 .*\[v2 /.test(t)), JSON.stringify(texts()).slice(0, 200));
   const mr = await host("POST", `/apps/${APP}/started`, { ok: false, error: "pilot: screen blank" });
   check("migration", "a failed start on probation rolls back to 1.0.0", mr.body?.rolledBack === true && mr.body?.version === "1.0.0", JSON.stringify(mr.body).slice(0, 200));
   check("migration", "the rollback puts the data from before the migration back, exactly", JSON.stringify(texts()) === JSON.stringify(textsV1), `moved ${moved()}`);
