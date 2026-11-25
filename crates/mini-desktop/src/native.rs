@@ -703,7 +703,8 @@ struct ShellSpec {
     /// The environment the shell shows: `None` for the running host. A remote one gets its own data store.
     env: Option<EnvironmentId>,
     url: String,
-    init_script: String,
+    /// The init scripts and engine switches: from `env`'s binding ([`ShellSetup::for_binding`]).
+    setup: ShellSetup,
     host_url: String,
     dev_tools: bool,
     vibrant: bool,
@@ -806,9 +807,9 @@ impl Native {
             window_id: MAIN_WINDOW.to_string(),
             env: binding.env,
             url: binding.url.clone(),
-            init_script: binding.init_script(
+            setup: ShellSetup::for_binding(
+                &binding,
                 &scripts::WindowInit { window_id: MAIN_WINDOW, pop: false, runtime_id: &main_runtime_id },
-                PLATFORM,
                 dev_tools,
                 &ipc_nonce,
                 vibrant,
@@ -1419,9 +1420,9 @@ impl Native {
             window_id: id.clone(),
             env: binding.env,
             url: crate::ipc::pop_url(&binding.url, req),
-            init_script: binding.init_script(
+            setup: ShellSetup::for_binding(
+                &binding,
                 &scripts::WindowInit { window_id: &id, pop: true, runtime_id: &runtime_id },
-                PLATFORM,
                 self.dev_tools,
                 &ipc_nonce,
                 self.vibrant,
@@ -2136,9 +2137,9 @@ impl Native {
             window_id: win.to_owned(),
             env: binding.env,
             url,
-            init_script: binding.init_script(
+            setup: ShellSetup::for_binding(
+                &binding,
                 &scripts::WindowInit { window_id: win, pop, runtime_id: &runtime_id },
-                PLATFORM,
                 self.dev_tools,
                 &ipc_nonce,
                 self.vibrant,
@@ -2296,15 +2297,12 @@ impl Native {
             // Auxiliary windows always show the running host.
             env: None,
             url,
-            init_script: scripts::shell_init_script_for(
+            setup: ShellSetup::for_binding(
+                &self.environments.local,
                 &scripts::WindowInit { window_id: id, pop: false, runtime_id: &runtime_id },
-                &self.environments.local.token,
-                &self.environments.local.url,
-                PLATFORM,
                 self.dev_tools,
                 &ipc_nonce,
                 self.vibrant,
-                &self.environments.local.init(),
             ),
             host_url: self.environments.local.url.clone(),
             dev_tools: self.dev_tools,
@@ -2352,9 +2350,20 @@ impl Native {
             let _ = p.view.evaluate_script(&cb_script);
             let _ = p.view.evaluate_script(&apps_script);
         }
+        self.send_clipboard_history(&cb_script);
         if let Some(w) = self.windows.get(MAIN_WINDOW) {
-            let _ = w.main.evaluate_script(&cb_script);
             let _ = w.main.evaluate_script(&apps_script);
+        }
+    }
+
+    /// Run a clipboard-history script in every window allowed to see the person's clipboard
+    /// ([`clipboard_history_windows`]): never in one bound to another computer.
+    fn send_clipboard_history(&self, script: &str) {
+        let ids = clipboard_history_windows(self.windows.iter().map(|(id, w)| (id.as_str(), w.binding.env.as_ref())));
+        for id in ids {
+            if let Some(w) = self.windows.get(id) {
+                let _ = w.main.evaluate_script(script);
+            }
         }
     }
 
@@ -2610,9 +2619,7 @@ impl Native {
                 let _ = p.view.evaluate_script(&scripts::palette_shown_script(p.shown, true));
                 let _ = p.view.evaluate_script(&empty_cb);
             }
-            if let Some(w) = self.windows.get(MAIN_WINDOW) {
-                let _ = w.main.evaluate_script(&empty_cb);
-            }
+            self.send_clipboard_history(&empty_cb);
         } else if let Some(p) = &self.palette {
             if p.shown {
                 let _ = p.view.evaluate_script(&scripts::palette_shown_script(true, false));
@@ -2631,9 +2638,7 @@ impl Native {
         if let Some(p) = &self.palette {
             let _ = p.view.evaluate_script(&empty_cb);
         }
-        if let Some(w) = self.windows.get(MAIN_WINDOW) {
-            let _ = w.main.evaluate_script(&empty_cb);
-        }
+        self.send_clipboard_history(&empty_cb);
     }
 
     fn poll_clipboard(&mut self) {
@@ -3510,23 +3515,57 @@ struct InitScript {
     main_frame_only: bool,
 }
 
-/// The initialization scripts of a shell bound to `env` (`None`: this computer), in the order they run. Another
-/// computer's shell first gets the clipboard guard in every frame, so no page script (nor a frame it makes) runs
-/// with a working clipboard; then, like every shell, its own init script in the main frame. A local shell gets
-/// only the latter: exactly what `with_initialization_script` gave it. A rebind builds a new webview from the new
-/// binding, so the guard comes and goes with the environment.
-fn shell_init_scripts(env: Option<&EnvironmentId>, init_script: String) -> Vec<InitScript> {
-    let guard = env.map(|_| InitScript { source: scripts::CLIPBOARD_GUARD.to_owned(), main_frame_only: false });
-    guard.into_iter().chain([InitScript { source: init_script, main_frame_only: true }]).collect()
+/// How a shell webview is set up for the environment it shows, beyond its page. Startup, a pop-out and a rebind
+/// all get it from [`ShellSetup::for_binding`], and [`build_shell`] applies exactly this, so the clipboard rules
+/// come and go with the binding: a rebind builds a new webview (new preferences) from the new binding.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ShellSetup {
+    /// The initialization scripts, in the order they run.
+    scripts: Vec<InitScript>,
+    /// Switch script clipboard access off in the engine itself (macOS; Linux and Windows have `with_clipboard`).
+    engine_clipboard_off: bool,
+}
+
+impl ShellSetup {
+    /// A shell bound to `env` (`None`: this computer). Another computer's shell first gets the clipboard guard in
+    /// every frame, so no page script (nor a frame it makes) runs with a working clipboard, and the engine's own
+    /// clipboard switches off; then, like every shell, its own init script in the main frame. A local shell gets
+    /// only the latter: exactly what `with_initialization_script` gave it, with the engine's defaults.
+    fn new(env: Option<&EnvironmentId>, init_script: String) -> Self {
+        let remote = env.is_some();
+        let guard = remote.then(|| InitScript { source: scripts::CLIPBOARD_GUARD.to_owned(), main_frame_only: false });
+        let scripts = guard.into_iter().chain([InitScript { source: init_script, main_frame_only: true }]).collect();
+        ShellSetup { scripts, engine_clipboard_off: remote }
+    }
+
+    /// The setup of a shell window bound to `binding`.
+    fn for_binding(binding: &Binding, window: &scripts::WindowInit<'_>, dev_tools: bool, ipc_nonce: &str, vibrant: bool) -> Self {
+        Self::new(binding.env.as_ref(), binding.init_script(window, PLATFORM, dev_tools, ipc_nonce, vibrant))
+    }
+
+    /// Each script with the `for_main_only` wry is given for it, in order: what `build_shell` passes to
+    /// `with_initialization_script_for_main_only`.
+    fn wry_scripts(&self) -> Vec<(&str, bool)> {
+        self.scripts.iter().map(|s| (s.source.as_str(), s.main_frame_only)).collect()
+    }
+}
+
+/// The windows that may be sent the person's clipboard history (or anything taken from the clipboard): the main
+/// window, and only while it shows this computer. A window bound to another computer never gets it, and a
+/// pop-out never did. The floating palette, always this computer's page, is not a window here.
+fn clipboard_history_windows<'a>(windows: impl IntoIterator<Item = (&'a str, Option<&'a EnvironmentId>)>) -> Vec<&'a str> {
+    windows.into_iter().filter(|(id, env)| *id == MAIN_WINDOW && env.is_none()).map(|(id, _)| id).collect()
 }
 
 /// The shell webview of a window (the main one, or a pop-out's): token injection, the IPC nonce, navigation
 /// limited to the host's origin, links out to the system browser. Linux also gets the overlay for pages.
 fn build_shell(contexts: &mut Contexts, window: &Window, spec: ShellSpec) -> anyhow::Result<(WebView, Layer)> {
-    let ShellSpec { window_id, env, url, init_script, host_url, dev_tools, vibrant, ipc, ipc_nonce, notify } = spec;
+    let ShellSpec { window_id, env, url, setup, host_url, dev_tools, vibrant, ipc, ipc_nonce, notify } = spec;
     // Another computer's shell: no programmatic clipboard, and only plain web links leave for the system browser.
     let remote = env.is_some();
-    let init_scripts = shell_init_scripts(env.as_ref(), init_script);
+    let engine_clipboard_off = setup.engine_clipboard_off;
+    #[cfg(not(target_os = "macos"))]
+    let _ = engine_clipboard_off;
     #[cfg(not(target_os = "macos"))]
     let _ = env;
     let size = window.inner_size().to_logical::<f64>(window.scale_factor());
@@ -3560,9 +3599,10 @@ fn build_shell(contexts: &mut Contexts, window: &Window, spec: ShellSpec) -> any
     }
     .with_url(&url);
     // `with_initialization_script_for_main_only(_, true)` is what `with_initialization_script` does.
-    let builder = init_scripts
+    let builder = setup
+        .wry_scripts()
         .into_iter()
-        .fold(builder, |b, s| b.with_initialization_script_for_main_only(s.source, s.main_frame_only))
+        .fold(builder, |b, (source, main_only)| b.with_initialization_script_for_main_only(source, main_only))
     .with_devtools(dev_tools)
     // macOS and Windows with a backdrop: the window is glass; the shell paints only its cards.
     .with_transparent(vibrant)
@@ -3617,7 +3657,17 @@ fn build_shell(contexts: &mut Contexts, window: &Window, spec: ShellSpec) -> any
         }
         NewWindowResponse::Deny
     });
-    Native::build_main(builder, window)
+    let built = Native::build_main(builder, window)?;
+    // Right after the build, before the run loop turns: the page has not run any script yet.
+    #[cfg(target_os = "macos")]
+    if engine_clipboard_off {
+        let off = crate::macos::switch_off_script_clipboard(&built.0);
+        if !off.all() {
+            static WARNED: std::sync::Once = std::sync::Once::new();
+            WARNED.call_once(|| tracing::warn!(?off, "this WebKit lacks an engine clipboard switch: a remote window is then only script-guarded"));
+        }
+    }
+    Ok(built)
 }
 
 /// Platform chrome of a freshly built window: macOS autoresizing, no content insets, glass and traffic lights
@@ -4114,45 +4164,88 @@ mod tests {
         Binding { env: Some(env), name: "Studio".into(), url: "http://127.0.0.1:53111".into(), token: "wtok_remote".into() }
     }
 
-    fn has_guard(scripts: &[InitScript]) -> bool {
-        scripts.iter().any(|s| s.source == scripts::CLIPBOARD_GUARD)
+    fn local_binding() -> Binding {
+        Binding::local("http://127.0.0.1:7410", "wsh_local")
+    }
+
+    /// What a shell on `binding` is built with: the very call startup, a pop-out and a rebind make.
+    fn setup_for(binding: &Binding) -> ShellSetup {
+        ShellSetup::for_binding(binding, &scripts::WindowInit { window_id: MAIN_WINDOW, pop: false, runtime_id: "rt_1" }, false, "nonce_1", false)
+    }
+
+    fn has_guard(setup: &ShellSetup) -> bool {
+        setup.wry_scripts().iter().any(|(source, _)| *source == scripts::CLIPBOARD_GUARD)
     }
 
     #[test]
     fn a_remote_window_gets_the_clipboard_guard_and_a_local_one_does_not() {
-        let remote = shell_init_scripts(remote_binding().env.as_ref(), "init".into());
+        let binding = remote_binding();
+        let init = binding.init_script(&scripts::WindowInit { window_id: MAIN_WINDOW, pop: false, runtime_id: "rt_1" }, PLATFORM, false, "nonce_1", false);
+        let setup = setup_for(&binding);
+        let remote = setup.wry_scripts();
         // The guard comes first, so nothing else in the page (the shell's own init script included) runs before it.
-        assert_eq!(remote[0].source, scripts::CLIPBOARD_GUARD);
-        assert_eq!(remote.last(), Some(&InitScript { source: "init".into(), main_frame_only: true }));
+        assert_eq!(remote[0].0, scripts::CLIPBOARD_GUARD);
+        assert_eq!(remote.last(), Some(&(init.as_str(), true)));
         // A local window gets exactly what it had before: only its init script, in the main frame.
-        let local = Binding::local("http://127.0.0.1:7410", "wsh_local");
-        assert_eq!(shell_init_scripts(local.env.as_ref(), "init".into()), vec![InitScript { source: "init".into(), main_frame_only: true }]);
+        let local = local_binding();
+        let init = local.init_script(&scripts::WindowInit { window_id: MAIN_WINDOW, pop: false, runtime_id: "rt_1" }, PLATFORM, false, "nonce_1", false);
+        assert_eq!(setup_for(&local).wry_scripts(), vec![(init.as_str(), true)]);
     }
 
     #[test]
     fn the_clipboard_guard_is_injected_into_every_frame() {
-        let scripts = shell_init_scripts(remote_binding().env.as_ref(), "init".into());
-        let guard: Vec<_> = scripts.iter().filter(|s| s.source == scripts::CLIPBOARD_GUARD).collect();
-        assert_eq!(guard.len(), 1);
-        // `with_initialization_script_for_main_only(guard, false)`: every frame, sub-frames included.
-        assert!(!guard[0].main_frame_only);
+        // `wry_scripts` is what `build_shell` hands to `with_initialization_script_for_main_only(source, main_only)`.
+        let setup = setup_for(&remote_binding());
+        let guard: Vec<_> = setup.wry_scripts().into_iter().filter(|(source, _)| *source == scripts::CLIPBOARD_GUARD).collect();
+        assert_eq!(guard, vec![(scripts::CLIPBOARD_GUARD, false)], "the guard must reach sub-frames, not the main frame only");
     }
 
-    // A rebind builds a new shell from the new binding's environment: the remote webview and its scripts go.
+    // A rebind builds a new shell from the new binding through `ShellSetup::for_binding`: scripts and engine
+    // switches both follow the new binding, and the old webview (with its preferences) is dropped.
     #[test]
     fn a_rebind_to_local_drops_the_clipboard_guard() {
-        let before = shell_init_scripts(remote_binding().env.as_ref(), "remote".into());
-        let after = shell_init_scripts(Binding::local("http://127.0.0.1:7410", "wsh_local").env.as_ref(), "local".into());
-        assert!(has_guard(&before));
-        assert!(!has_guard(&after) && after.iter().all(|s| s.source != "remote"));
+        let (before, after) = (setup_for(&remote_binding()), setup_for(&local_binding()));
+        assert!(has_guard(&before) && before.engine_clipboard_off);
+        assert!(!has_guard(&after) && !after.engine_clipboard_off);
+        assert!(after.wry_scripts().iter().all(|(source, _)| !source.contains("wtok_remote")));
     }
 
     #[test]
     fn a_rebind_to_remote_adds_it() {
-        let before = shell_init_scripts(Binding::local("http://127.0.0.1:7410", "wsh_local").env.as_ref(), "local".into());
-        let after = shell_init_scripts(remote_binding().env.as_ref(), "remote".into());
-        assert!(!has_guard(&before));
-        assert!(has_guard(&after) && after.iter().any(|s| s.source == "remote"));
+        let (before, after) = (setup_for(&local_binding()), setup_for(&remote_binding()));
+        assert!(!has_guard(&before) && !before.engine_clipboard_off);
+        assert!(has_guard(&after) && after.engine_clipboard_off);
+        assert!(after.wry_scripts().iter().any(|(source, _)| source.contains("wtok_remote")));
+    }
+
+    #[test]
+    fn a_remote_window_gets_the_engine_clipboard_switches_and_a_local_one_does_not() {
+        assert!(setup_for(&remote_binding()).engine_clipboard_off);
+        assert!(!setup_for(&local_binding()).engine_clipboard_off);
+        // Auxiliary windows always show the running host.
+        assert!(!ShellSetup::new(None, "init".into()).engine_clipboard_off);
+        // The private WebKit names the switches use, asked of this machine's WebKit (none is guessed). WebKit's
+        // feature list can only be read on the main thread, which a test thread is not; the methods the
+        // switches are sent through can be asked from anywhere.
+        #[cfg(target_os = "macos")]
+        {
+            let methods = crate::macos::engine_clipboard_selectors_present();
+            eprintln!("WebKit clipboard switch methods (toggles, script clipboard, DOM paste): {methods:?}");
+            assert_eq!(methods, (true, true, true));
+            if let Some(mtm) = objc2_foundation::MainThreadMarker::new() {
+                let found = crate::macos::engine_clipboard_switches_present(mtm);
+                eprintln!("WebKit engine clipboard switches on this machine: {found:?}");
+                assert!(found.all(), "{found:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn clipboard_history_is_never_pushed_to_a_remote_window() {
+        let remote = remote_binding().env;
+        // A main window bound to another computer gets none, and neither does any pop-out.
+        assert!(clipboard_history_windows([(MAIN_WINDOW, remote.as_ref()), ("pop_1", None)]).is_empty());
+        assert_eq!(clipboard_history_windows([(MAIN_WINDOW, None), ("pop_1", remote.as_ref()), ("pop_2", None)]), vec![MAIN_WINDOW]);
     }
 
     #[test]
