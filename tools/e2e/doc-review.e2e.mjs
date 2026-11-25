@@ -17,7 +17,7 @@
 // Reader and the Portal app in Mini's own shell, except: the PDF is put into Reader through its own (hidden) file input
 // with Playwright's setInputFiles, because a native file dialog cannot be driven; that is the same change handler the dialog calls.
 // Read-backs of what the Portal stored use the reviewer's own host (`/api/v1/portal/{account}/…`) and are not "on screen".
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
@@ -90,9 +90,15 @@ async function pcall(method, path, token, body) {
 }
 const pok = async (...a) => { const r = await pcall(...a); must(r.status < 300, `portal ${a[0]} ${a[1]}: ${r.status} ${JSON.stringify(r.json).slice(0, 300)}`); return r.json; };
 
+/** Every host `setup()` returned, in the order made: stopAll closes this list, not just the people who finished joining. */
+const hosts = [];
+/** Whether a `mini serve` for this host's port is still a running process (counted by the system, not by our own bookkeeping). */
+const hostRunning = (t) => spawnSync("pgrep", ["-f", `serve --dev --port ${new URL(t.host.url).port} `]).status === 0;
+
 /** One person: their own `mini serve --dev` (own folder and profile), Chrome on Mini's shell, and a call into the Portal as them. */
 async function person(key, name, invite, wsId, org) {
   const t = await setup();
+  hosts.push(t); // kept the moment setup() returns, so a throw anywhere below still gets this host closed by stopAll
   const email = `${key}-${run}@doc-review-e2e.test`, password = randomBytes(12).toString("base64url");
   const h = { key, name, email, t, host: t.host, acct: null, userId: null };
   const call = async (method, path, body) => {
@@ -116,7 +122,7 @@ async function person(key, name, invite, wsId, org) {
 let ORG, WS, PROJ, A, B, dana;
 const REVISE_REFUSED = 403, DELETE_REFUSED = 403; // pinned from the first real run; the Portal's own tests hold the reasons
 const stopAll = async () => {
-  for (const h of [A, B, dana]) await h?.t.close().catch(() => undefined);
+  for (const t of hosts) await t.close().catch(() => undefined);
   for (const p of procs) if (p.proc.exitCode === null) p.proc.kill("SIGTERM");
   await until("the processes to exit", async () => procs.every((p) => p.proc.exitCode !== null), 3000).catch(() => undefined);
   for (const p of procs) if (p.proc.exitCode === null) p.proc.kill("SIGKILL");
@@ -153,6 +159,10 @@ try {
     await ra.frame.getByRole("menuitem", { name: /Share for review/ }).click();
     await ra.frame.getByRole("button", { name: "Share for review" }).click();
     await until("the thread after sharing", has(ra.frame, "Revision 1 of 1", "aside.review"));
+    // The id of the review the share made: the one review in the project, read back by id (nothing was shared before this).
+    const listed = await A.api("GET", `/projects/${PROJ}/document-reviews`);
+    must(listed.status === 200 && listed.json.reviews.length === 1, `after the share the project lists ${JSON.stringify(listed.json).slice(0, 200)}, not one review`);
+    reviewId = listed.json.reviews[0].id;
     const panel = await text(ra.frame, "aside.review");
     must(panel.includes("vendor-plan.pdf"), `the panel does not name the file: ${panel.slice(0, 300)}`);
     must(!/could not be opened|Open a PDF to share it/.test(await text(ra.frame)), "the panel or the page still shows an error or the empty state after a successful share");
@@ -175,17 +185,17 @@ try {
   };
   await check("B sees the review (no notes yet) in the project on the Portal and opens it in Reader", async () => {
     await openPortalReview("vendor-plan · rev 1");
-    await until("the review's open button", async () => (await pb.frame.getByRole("button", { name: "Open the review in Reader" }).count()) === 1, 15000);
+    await until("the review's open button", async () => (await pb.frame.getByRole("button", { name: "Open in Reader" }).first().count()) === 1, 15000);
     must((await text(pb.frame)).includes("No notes yet."), "the Portal does not say the review has no notes yet");
     // Reader is not installed on B yet: the Portal shows the page's text instead (the missing-Reader case).
-    await pb.frame.getByRole("button", { name: "Open the review in Reader" }).click();
+    await pb.frame.getByRole("button", { name: "Open in Reader" }).first().click();
     await until("the text fallback", has(pb.frame, "Reader is not installed"), 15000);
     must((await text(pb.frame)).includes(V1_P1), "the fallback does not show the page text");
     must(!pb.page.frames().some((f) => f.url().includes("dev.mini.reader")), "a Reader frame exists although Reader is not installed");
     // B installs Reader (opening it from the app list does that), then comes back to the Portal and opens the same review.
     await B.t.open("dev.mini.reader", { shell: "Reader", w: 1100, h: 700 });
     await openPortalReview("vendor-plan · rev 1");
-    await pb.frame.getByRole("button", { name: "Open the review in Reader" }).click();
+    await pb.frame.getByRole("button", { name: "Open in Reader" }).first().click();
     await sendToReader("Revision 1 of 1");
     const panel = await text(rb.frame, "aside.review");
     must(panel.includes("Revision 1 of 1 · vendor-plan.pdf") && panel.includes("No comments yet."), `B's panel is not the review, without notes: ${panel.slice(0, 300)}`);
@@ -207,13 +217,20 @@ try {
     must((await text(rb.frame, "aside.review")).includes("On revision 1, page 2."), "B's note is not shown on revision 1, page 2");
     const view = await A.api("GET", `/projects/${PROJ}/document-reviews`);
     must(view.status === 200, `listing the project's reviews on A's host answered ${view.status}`);
-    const mine = view.json.reviews.find((x) => x.title.includes("vendor-plan"));
-    must(mine && mine.comments === 2, `A's host lists ${JSON.stringify(view.json).slice(0, 200)}`);
-    reviewId = mine.id;
-    // A has done nothing since: the note is on A's screen only if the panel picked it up by itself. It does not: A's panel reads the
-    // Portal when A opens or writes (docs/release/open-items.md), so the note reaches A's screen with A's next write, below.
-    const live = await until("B's note on A's screen, with no action by A", has(ra.frame, "The contract date may change", "aside.review"), 5000).then(() => true, () => false);
-    console.log(`  note: B's note ${live ? "reached A's screen with no action by A" : "is NOT on A's screen until A's panel reloads (A's next write, in the next row)"}`);
+    const mine = view.json.reviews.find((x) => x.id === reviewId);
+    must(mine && mine.comments === 2, `A's host lists ${JSON.stringify(view.json).slice(0, 200)} for review ${reviewId}`);
+    // The note has not arrived live. A's panel reads the Portal when A opens or writes (docs/release/open-items.md), so within a short
+    // bounded wait B's note must NOT be on A's screen. This is asserted as a negative on purpose: the day notes start arriving live
+    // this check fails, and the open-items entry is revisited instead of staying quietly wrong. It is on A's screen after A's next write, below.
+    const arrivedLive = await until("B's note on A's screen, with no action by A", has(ra.frame, "The contract date may change", "aside.review"), 3000).then(() => true, () => false);
+    must(!arrivedLive, "B's note reached A's screen with no action by A: notes now arrive live, so revisit the open-items entry and this check");
+  });
+  await check("B starts a note on page 1 of version 1 and leaves it unsent, before A uploads version 2", async () => {
+    await rb.frame.locator('input[inputmode="numeric"]').first().fill("1");
+    await rb.frame.locator('input[inputmode="numeric"]').first().press("Enter");
+    await until("the comment form for page 1", has(rb.frame, "Comment on page 1", "aside.review"));
+    await rb.frame.locator("#note-body").fill("Is sixty thousand the final budget?");
+    must((await rb.frame.locator("#note-body").inputValue()) === "Is sixty thousand the final budget?", "B's typed note text is not in the field");
   });
   await check("A uploads version 2 (a page moved, a page changed) as a revision of the same review: the thread shows revision 2", async () => {
     await ra.frame.locator("input[type=file]").setInputFiles({ name: "vendor-plan.pdf", mimeType: "application/pdf", buffer: PDF2 });
@@ -230,11 +247,12 @@ try {
     must(panel.includes("Written on revision 1, page 2. In revision 2 it is on page 3."), `A's panel does not say B's note stays on revision 1 and where its page went: ${panel.slice(0, 900)}`);
   });
   await check("B, still reading version 1 with no reload, comments on page 1: the note is kept on version 1 and B sees it", async () => {
-    // B's panel was opened before version 2 existed. The comment is sent after version 2 arrived.
-    await rb.frame.locator('input[inputmode="numeric"]').first().fill("1");
-    await rb.frame.locator('input[inputmode="numeric"]').first().press("Enter");
-    await until("the comment form for page 1", has(rb.frame, "Comment on page 1", "aside.review"));
-    await rb.frame.locator("#note-body").fill("Is sixty thousand the final budget?");
+    // B typed the text before version 2 existed and has not sent it. What does B's screen say now, with version 2 in place?
+    const beforeSend = await text(rb.frame, "aside.review");
+    const toldBeforeSend = beforeSend.includes("A newer revision exists");
+    console.log(`  note: before B sends, B's panel ${toldBeforeSend ? "already says" : "does not say"} that a newer revision exists`);
+    must((await rb.frame.locator("#note-body").inputValue()) === "Is sixty thousand the final budget?", "B's unsent text was lost when version 2 arrived");
+    must(toldBeforeSend === false, `B's panel changed before B sent (it now tells B about the newer revision): revisit open-items and this check: ${beforeSend.slice(0, 400)}`);
     await rb.frame.getByRole("button", { name: "Add comment" }).click();
     await until("B's late note listed", has(rb.frame, "Is sixty thousand the final budget?", "aside.review"));
     const view = await B.api("GET", `/document-reviews/${reviewId}`);
@@ -291,18 +309,38 @@ try {
     must(bView.status === 200, `B reading the review (after the refused upload) answered ${bView.status}`);
     const after = bView.json;
     must(after.review.latestRevision === 2 && after.revisions.length === 2, "B's refused upload changed the review");
-    if (snap) {
-      const del = await B.api("DELETE", `/orgs/${ORG}/snapshots/${snap}`);
-      must(del.status === DELETE_REFUSED, `B deleting a revision's snapshot answered ${del.status}`);
-    }
+    must(snap, `A's review has no snapshot id to delete with: ${JSON.stringify(aView.json.revisions[0]).slice(0, 200)}`);
+    const del = await B.api("DELETE", `/orgs/${ORG}/snapshots/${snap}`);
+    must(del.status === DELETE_REFUSED, `B deleting a revision's snapshot answered ${del.status}, not ${DELETE_REFUSED}`);
+    const still = await A.api("GET", `/document-reviews/${reviewId}`);
+    must(still.status === 200 && still.json.revisions.length === 2, "the refused delete changed the review");
+    // On screen: what A has is the "Share for review" menu item in Reader's More menu (it is how A uploaded revision 2) and the
+    // "Share as" target that lists the review. B's Reader panel and B's Portal review row must offer B none of them.
+    const shareItems = async (frame) => {
+      await frame.getByRole("button", { name: "More" }).click({ force: true });
+      const n = await frame.getByRole("menuitem", { name: /Share for review/ }).count();
+      await frame.page().keyboard.press("Escape");
+      return n;
+    };
+    const aOffers = await shareItems(ra.frame);
+    must(aOffers === 1, `A's Reader does not offer "Share for review" (${aOffers}), so the comparison with B means nothing`);
+    const bOffers = await shareItems(rb.frame);
+    const bTargets = await rb.frame.locator("#share-target").count();
+    const portalControls = await pb.frame.getByRole("button", { name: /upload|new revision|delete|remove/i }).count();
+    must(bOffers === 0 && bTargets === 0 && portalControls === 0, `B's screen offers B a control to upload a revision or delete the review: Reader "Share for review" ${bOffers}, "Share as" ${bTargets}, Portal ${portalControls}`);
   });
-  await check("a viewer without access cannot see the review, its notes or its file: Dana (same organisation, other workspace) and a stranger (other organisation)", async () => {
+  await check("a viewer without access cannot see the review, its notes or its file: Dana (same organisation, other workspace) and a stranger (a member of a second organisation)", async () => {
     const reg = await pcall("POST", "/auth/register", null, { email: `stranger-${run}@else.test`, name: "Stranger", password: randomBytes(12).toString("base64url") });
     must(reg.status < 300 && reg.json.token, `the stranger could not register: ${reg.status}`);
+    // The stranger is a real member of a second organisation with its own workspace and project (setup through the Portal API).
+    const sOrg = (await pok("POST", "/orgs", reg.json.token, { name: "Other Org", slug: `otherorg-${run}` })).org.id;
+    const sWs = (await pok("POST", `/orgs/${sOrg}/workspaces`, reg.json.token, { name: "Theirs" })).workspace.id;
+    await pok("POST", `/workspaces/${sWs}/projects`, reg.json.token, { name: "Their deal", slug: "their-deal" });
+    must(sOrg !== ORG, "the stranger's organisation is the review's organisation");
     for (const path of [`/document-reviews/${reviewId}`, `/document-reviews/${reviewId}/revisions/1?pdf=1`, `/document-reviews/${reviewId}/revisions/2`, `/projects/${PROJ}/document-reviews`]) {
       const asDana = await dana.api("GET", path);
       const asStranger = await pcall("GET", path, reg.json.token);
-      for (const [who, r] of [["Dana", asDana], ["the stranger", asStranger]]) {
+      for (const [who, r] of [["Dana (same organisation, other workspace)", asDana], ["the stranger (other organisation)", asStranger]]) {
         must(r.status === 404, `${path} answered ${r.status} for ${who}, not 404`);
         const body = JSON.stringify(r.json);
         must(!body.includes("vendor-plan") && !body.includes("Launch plan") && !body.includes("contract") && !body.includes("Risk register"), `${path} gave text of the review to ${who}`);
@@ -310,10 +348,12 @@ try {
     }
     const dm = await dana.api("POST", `/document-reviews/${reviewId}/comments`, { revision: 1, contentHash: sha(PDF1), page: 1, body: "hello" });
     must(dm.status === 404, `Dana adding a note answered ${dm.status}`);
+    const sm = await pcall("POST", `/document-reviews/${reviewId}/comments`, reg.json.token, { revision: 1, contentHash: sha(PDF1), page: 1, body: "hello" });
+    must(sm.status === 404, `the stranger adding a note answered ${sm.status}`);
   });
 } finally {
   await stopAll();
-  const leaked = procs.filter((q) => q.proc.exitCode === null && q.proc.signalCode === null).length;
-  console.log(`  leaked hosts and Portals after stopAll: ${leaked}`);
+  const leaked = hosts.filter(hostRunning).length + procs.filter((q) => q.proc.exitCode === null && q.proc.signalCode === null).length;
+  console.log(`  leaked hosts and Portals after stopAll: ${leaked} (of ${hosts.length} hosts and ${procs.length} Portal processes)`);
 }
-done([...(A?.t.errors ?? []), ...(B?.t.errors ?? []), ...(dana?.t.errors ?? [])]);
+done(hosts.flatMap((t) => t.errors));
