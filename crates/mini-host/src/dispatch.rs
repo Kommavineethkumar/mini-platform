@@ -318,7 +318,14 @@ pub fn evaluate_with_mode(
         },
         Actor::Agent { .. } | Actor::External { .. } => {
             let kind = actor.kind_str();
-            if let Some(r) = matching_rule(&rules, &[kind, "any"], id, target, ctx) {
+            // A person's own "allow" rule cannot lift the organisation's ceiling: with Full switched off the action falls
+            // through to the mode check below (ask, or deny in Read). The organisation's own rules still decide.
+            let capped = ctx.org.is_some()
+                && side != SideEffect::None
+                && crate::policy::limit_mode(&crate::policy::effective(state, ctx), "full") != "full";
+            let rule = matching_rule(&rules, &[kind, "any"], id, target, ctx)
+                .filter(|r| !(capped && r.decision == RuleDecision::Allow && !r.source.starts_with("org:")));
+            if let Some(r) = rule {
                 return Ok(match r.decision {
                     RuleDecision::Allow => Verdict::Allow,
                     RuleDecision::Ask => Verdict::Ask,

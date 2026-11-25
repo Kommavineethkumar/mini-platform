@@ -196,13 +196,31 @@ await check("the team's policy is in force: the host reads it and Notes' updates
   if (p.body.policy?.apps?.autoUpdate !== "off") throw new Error(`apps.autoUpdate in force is ${JSON.stringify(p.body.policy?.apps)}`);
   const u = (await host("GET", "/apps/dev.mini.notes/update-policy")).body;
   if (u.value !== "off" || u.locked !== true) throw new Error(`update policy ${JSON.stringify(u)}`);
-  const put = await host("PUT", "/apps/dev.mini.notes/update-policy", { value: "auto-update" });
-  if (put.status < 400) throw new Error("the person could change an update policy their organisation locked");
+  // A valid value: only the organisation's lock can refuse it (an invalid value would be refused whatever the lock does).
+  const put = await host("PUT", "/apps/dev.mini.notes/update-policy", { value: "click" });
+  const refusal = put.body?.error;
+  if (put.status !== 403 || refusal?.code !== "denied_by_rule" || refusal?.message !== "Your organisation decides how apps update, so this cannot be changed here.") {
+    throw new Error(`the lock's refusal was ${put.status} ${JSON.stringify(put.body).slice(0, 300)}`);
+  }
+  const after = (await host("GET", "/apps/dev.mini.notes/update-policy")).body;
+  if (after.value !== "off") throw new Error(`the refused change altered the policy: ${JSON.stringify(after)}`);
 });
 
 await check("the used invite cannot be used again, by anyone", async () => {
-  const again = await portal("POST", "/invites/accept", { token: fresh.token });
-  if (again.status < 400) throw new Error(`replaying a spent invite: ${again.status}`);
+  const members = async () => (await portal("GET", `/orgs/${org}/members`, null, ownerToken)).body?.members?.length;
+  const before = await members();
+  if (!(before >= 2)) throw new Error(`members before the replays: ${before}`);
+  // the joiner's own replay (a retry) gets the same answer as the first time and changes nothing
+  const joinerToken = must("the joiner signs in", await portal("POST", "/auth/login", { email: "newhire@acme.test", password: "hire-pass-1234" })).token;
+  const own = await portal("POST", "/invites/accept", { token: fresh.token }, joinerToken);
+  if (own.status !== 200) throw new Error(`the joiner's own replay: ${own.status} ${JSON.stringify(own.body).slice(0, 200)}`);
+  // another signed-in account holding the spent link is refused
+  const other = await portal("POST", "/invites/accept", { token: fresh.token }, ownerToken);
+  if (other.status !== 400 || other.body?.error?.message !== "This invite is accepted.") {
+    throw new Error(`another account's replay: ${other.status} ${JSON.stringify(other.body).slice(0, 200)}`);
+  }
+  const after = await members();
+  if (after !== before) throw new Error(`members changed by replays: ${before} -> ${after}`);
 });
 
 await check("the Dashboard shows the team's workspace, and Notes opens from All apps with its own editor", async () => {

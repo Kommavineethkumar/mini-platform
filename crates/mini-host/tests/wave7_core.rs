@@ -573,6 +573,17 @@ async fn modes_the_org_switched_off_step_down_to_the_next_one() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_persons_always_allow_rule_does_not_lift_the_orgs_full_ceiling() {
+    // Full is off for the org: a rule the person made ("always allow") must not run the agent's action without asking
+    let (t, agent, stop) = agent_in_org("member", json!({"agent": pol(json!({"allowFull": false}))})).await;
+    let (st, _) = t.sh("POST", "/api/v1/rules", Some(json!({"actorKind": "agent", "actionPattern": "shop.note.v1", "where": "*", "decision": "allow"}))).await;
+    assert_eq!(st, 200);
+    assert!(pending(&visit_as_agent(&t, &agent).await), "the org's ceiling still asks");
+    let _ = stop.send(());
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn full_mode_for_guests_false_takes_full_away_from_guests_only() {
     let policy = json!({"agent": pol(json!({"fullModeForGuests": false}))});
     let (guest, g_agent, s1) = agent_in_org("guest", policy.clone()).await;

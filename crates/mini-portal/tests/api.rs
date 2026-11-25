@@ -1243,6 +1243,26 @@ fn a_used_revoked_or_misaddressed_invite_is_refused_with_its_reason() {
     assert_eq!(p.ok(p.get("/me", &second))["orgs"].as_array().unwrap().len(), 0);
 }
 
+/// A misaddressed attempt leaves the invite pending and the right person can still accept afterwards; registering
+/// with the wrong email on an invite makes no account, and the same email can register afterwards.
+#[test]
+fn a_misaddressed_attempt_leaves_the_invite_for_the_right_person() {
+    let p = start();
+    let w = world(&p);
+    let inv = p.ok(p.post(&format!("/orgs/{}/invites", w.org), &w.op, json!({"email": "right@acme.test", "role": "member"})));
+    let token = inv["token"].as_str().unwrap().to_string();
+    let (wrong, _) = p.register("wrong@acme.test", "Wrong", None);
+    assert_eq!(p.post("/invites/accept", &wrong, json!({"token": token})).0, 403);
+    assert_eq!(p.ok(p.get(&format!("/invites/{token}/preview"), &wrong))["status"], "pending");
+    // registering on the invite with the wrong address: refused, and no account is made
+    let (st, _) = p.call("POST", "/auth/register", None, Some(json!({"email": "typo@acme.test", "name": "T", "password": "correct horse", "inviteToken": token, "setupCode": p.setup_code})));
+    assert!(st >= 400, "{st}");
+    assert_eq!(p.call("POST", "/auth/login", None, Some(json!({"email": "typo@acme.test", "password": "correct horse"}))).0, 401);
+    // the right person registers and is in
+    let (right, _) = p.register("right@acme.test", "Right", Some(&token));
+    assert_eq!(p.ok(p.get("/me", &right))["orgs"].as_array().unwrap().len(), 1);
+}
+
 /// A spent invite link replays only for the person who used it and only while they are still a member: a removed
 /// member cannot walk back in with an old link.
 #[test]
