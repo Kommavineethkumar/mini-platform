@@ -48,6 +48,9 @@ persistence.e2e.mjs
 cross-app.e2e.mjs
 # Needs the review_fixture example. `cargo test --workspace` (an earlier gate step) builds it at
 # $CARGO_TARGET_DIR/debug/examples/review_fixture, which is where the script looks; it writes to MINI_SHOTS.
+first-run.e2e.mjs
+# Added in wave 2 Task 14 (new): a person joins a team from an invite and onboards (SH-04, SH-05, PO-02). A scratch Portal
+# and a fresh profile; 12 checks passed, 0 failed, twice in a row at da579b16 (load average about 3).
 phone-review.e2e.mjs
 # Added in wave 2 Task 7: counts the Portal Home screen's GETs per live-refresh flush and fails above 4 for one change
 # or 16 for 10 changes in 2 s (after-fix counts 4/4/4 and 13/16/13, docs/release/wave-2-log.md). 8 of 8 and exit 0 on

@@ -765,3 +765,21 @@ Re-review: one Important problem plus smaller items. Commits 55db5160 (host), 33
 - **storage.person.** developer/manifest.md says `migrateData` is called for `~person` like a workspace.
 
 **Proof.** `cargo test -p mini-contract -p mini-store -p mini-runtime -p mini-host -p mini --locked`: 851 passed, 0 failed. `tests/updates.rs` 16/16 three runs in a row. Failing first: each new test was run before its fix and failed (the uninstall-purge test failed on the plain message: the app was removed first). e2e at 2d74e207: 101/101, 0 gaps, twice (`.superpowers/sdd/2026-11-24-release-hardening-wave-2/task-13-fix2-e2e-run{1,2}.log`), including "an older copy in a second scope is refused (data_too_new) and the shared data is not moved again". pnpm typecheck 0, pnpm lint 0, lint ratchet ok (clippy 98, no rule loosened), `bash tools/gate.sh --fast` all steps passed.
+
+## Task 14 (2026-11-25): Prompt 5, joining a team from an invite to a first run
+
+**Commits.** `da579b16` (Portal fix, the Rust tests, the runbook line); the e2e script, gate list, EVIDENCE rows and these records follow in the next commit.
+
+**Cause found (Step 2).** An expired invite was refused with "This invite has expired", which does not say what to do. It now reads "This invite has expired. Ask the person who invited you to send a new one." (`crates/mini-portal/src/service/orgs.rs`); it names no team or person. Tests (`crates/mini-portal/tests/api.rs`): expired, used (replayed by the same account or another), revoked, and sent to a different email are each refused; `company.rs`: a joiner gets the team's published policies and nothing from another team, asserting the policy values returned for the joiner, not a panel.
+
+**Question settled: should `agent: { allowFull: false }` show under Settings > Accounts > Agent rules?** No. That line counts `api.rules()` (`ui/shell/src/pages/settings/Accounts.tsx:20`, `:36`), which is the host's list of approval rules (`list_rules`, `crates/mini-host/src/api.rs:1372`, from `store.rule_list()`), not the organisation's policy keys. A policy key reaches the joiner's host through `GET /api/v1/policy` (`api.rs:1196`, `policy::response`, `crates/mini-host/src/policy.rs:380`) and is applied by the host (`agent.allowFull` is enforced by the host, `policy.rs:26`). So the panel is correct, and the script uses a policy with a visible effect: apps `autoUpdate: "off"`.
+
+**e2e: `tools/e2e/first-run.e2e.mjs`** (new, 12 checks). A scratch Portal (`mini portal` on its own data folder) with Notes published, a template requiring it, the workspace Engineering, the apps policy published and two invites (one aged in the Portal's database). A fresh profile with no account; a browser does what the page asks: Get started, Join my organisation, the expired invite (refused in the page's words, nothing joined), the real invite, every step, the recovery key (Copy, Download, Print; the key equals the host's pending key; Done), Open Dashboard. Then: Acme and Engineering in the contexts, Notes installed and required, `GET /policy` carries autoUpdate off, Notes' update policy is locked Off (a change is refused), a spent invite cannot be accepted again, the Dashboard shows Engineering and Notes. It passed 12/12 twice in a row (load average about 3 from other sessions). It is in the gate list.
+
+**Runbook.** `docs/dev/PORTAL_RUNBOOK.md` failure table: the expired-invite row now quotes the new message and the test.
+
+**PO-26 (hosting with the shipped CLI): not proven; needs Phase 7.** `tools/portal-drill/solo.py` runs a Portal on 127.0.0.1 with a temporary profile. That is not a deployment (own address, TLS, closed server, shared hosting). Row stays `unproven`, note updated.
+
+**Rows.** SH-04, SH-05, PO-02: `unproven` to `verified` (caveats in each row). P5 items: expired-invite test done; joiner receives the team's policies done; first-run.e2e.mjs done; runbook line corrected; hosting with the shipped CLI, `solo.py` and `drill.py` in CI, and a walk by an unfamiliar tester left to Phase 7.
+
+**Gates.** `cargo test -p mini-portal`: all test binaries passed, 0 failed. `node tools/lint-ratchet.mjs`: ok (the script first raised two rules; fixed). `cargo fmt --check` reports a difference in `crates/mini/build.rs`, a file this task did not touch.
