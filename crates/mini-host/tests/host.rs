@@ -1939,14 +1939,22 @@ async fn notes_grant_path(t: &T) -> String {
 #[tokio::test]
 async fn an_app_frame_cannot_get_another_apps_file() {
     let t = with_notes().await;
-    // A sandboxed app frame says `cross-site`, with a Referer that is the origin only.
+    // A second installed app, whose real file the shell itself can open.
+    let other = simple_pkg(&t.pkgs, "dev.test.other", json!([]));
+    t.install(&other, json!({ "kind": "user" }), &[]).await;
+    const OTHER_APP_FILE: &str = "/apps/dev.test.other/0.1.0/ui/index.html";
+    let (status, location, _) = ask_local_once(&t, OTHER_APP_FILE, &[("sec-fetch-site", "same-origin")]).await;
+    assert_eq!(status, 307);
+    let opened = ask_local_once(&t, &location.unwrap(), &[("origin", "null"), ("sec-fetch-site", "cross-site")]).await;
+    assert_eq!(opened.0, 200, "the file exists and the shell's grant opens it");
+    // A sandboxed app frame says `cross-site` or `same-site`, with a Referer that is the origin only.
     let own = format!("{}/", t.base);
-    let headers = [("origin", "null"), ("referer", own.as_str()), ("sec-fetch-site", "cross-site")];
-    let (status, location, csp) = ask_local_once(&t, "/apps/dev.test.other/1.0.0/main.js", &headers).await;
-    assert_eq!(status, 403);
-    assert_eq!((location, csp), (None, None));
-    let headers = [("origin", "null"), ("referer", own.as_str()), ("sec-fetch-site", "same-site")];
-    assert_eq!(ask_local_once(&t, "/apps/dev.test.other/1.0.0/main.js", &headers).await.0, 403);
+    for site in ["cross-site", "same-site"] {
+        let headers = [("origin", "null"), ("referer", own.as_str()), ("sec-fetch-site", site)];
+        let (status, location, csp) = ask_local_once(&t, OTHER_APP_FILE, &headers).await;
+        assert_eq!(status, 403, "{site}");
+        assert_eq!((location, csp), (None, None), "{site}");
+    }
     t.host.stop().await.unwrap();
 }
 

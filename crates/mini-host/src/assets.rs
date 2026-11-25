@@ -332,4 +332,46 @@ mod tests {
             assert!(notice_file(bad).is_none(), "{bad}");
         }
     }
+
+    /// The local host's table: every refusal of the public path (another name, another page, a
+    /// foreign asker, a relayed request without a grant) comes before the mint and adds nothing; the
+    /// shell's own navigation adds one. The only test in this binary that touches the table.
+    #[tokio::test]
+    async fn a_refused_request_mints_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = crate::HostBuilder::new(dir.path()).memory_keystore().build().unwrap().state;
+        s.set_port(7410);
+        let path = "/apps/dev.test.notes/1.0.0/main.js";
+        let ask = |pairs: &[(&'static str, &'static str)], relayed: Option<Relayed>| {
+            let mut headers = HeaderMap::new();
+            for (name, value) in pairs {
+                headers.append(*name, axum::http::HeaderValue::from_static(value));
+            }
+            let parts = ("dev.test.notes".to_owned(), "1.0.0".to_owned(), "main.js".to_owned());
+            app_asset(State(s.clone()), Uri::from_static(path), Path(parts), headers, relayed.map(Extension))
+        };
+        const OWN_PAGE: (&str, &str) = ("referer", "http://127.0.0.1:7410/");
+        let before = grants().len();
+        /// Request headers, whether the gateway relayed it, and the refusal's body.
+        type Refusal = (&'static [(&'static str, &'static str)], Option<Relayed>, &'static str);
+        let refusals: [Refusal; 6] = [
+            (&[("host", "evil.example:7410"), OWN_PAGE], None, crate::auth::NOT_OWN_NAME),
+            (&[("host", "127.0.0.1:7410"), ("referer", "https://evil.example/")], None, crate::auth::NOT_OWN_PAGE),
+            (&[("host", "127.0.0.1:7410"), ("sec-fetch-site", "same-origin"), ("referer", "https://evil.example/")], None, crate::auth::NOT_OWN_PAGE),
+            (&[("host", "127.0.0.1:7410"), OWN_PAGE, ("sec-fetch-site", "cross-site")], None, crate::auth::NOT_OWN_PAGE),
+            (&[("host", "127.0.0.1:7410"), OWN_PAGE, ("sec-fetch-site", "same-site")], None, crate::auth::NOT_OWN_PAGE),
+            (&[("host", "relay.test"), ("sec-fetch-site", "same-origin")], Some(Relayed { asset_grant: false }), crate::auth::NOT_OWN_PAGE),
+        ];
+        for (headers, relayed, body) in refusals {
+            let response = ask(headers, relayed).await;
+            assert_eq!(response.status(), StatusCode::FORBIDDEN, "{headers:?}");
+            assert!(response.headers().get("location").is_none(), "{headers:?}");
+            let bytes = axum::body::to_bytes(response.into_body(), 1024).await.unwrap();
+            assert_eq!(bytes, body.as_bytes(), "{headers:?}");
+        }
+        assert_eq!(grants().len(), before);
+        let response = ask(&[("host", "127.0.0.1:7410"), ("sec-fetch-site", "same-origin")], None).await;
+        assert_eq!(response.status(), StatusCode::TEMPORARY_REDIRECT);
+        assert_eq!(grants().len(), before + 1);
+    }
 }
