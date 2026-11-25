@@ -253,15 +253,56 @@ fn restore(s: &S, bytes: &[u8], secret: &Secret) -> MiniResult<Value> {
     let mut report = json!({});
     let arr = |k: &str| doc[k].as_array().cloned().unwrap_or_default();
 
+    // App data is kept in the shape of a data version (Task 13, ruling 29). An app whose data in the backup is in another shape than
+    // its data here is left out (mixing the two would leave rows no version can read), and the report names it; so is an app whose
+    // data is being moved to a new version right now. The data-version and migration-journal rows describe this computer's data
+    // and are never taken from a backup.
+    use crate::apps::migrate::{DATA_VERSION_NS, JOURNAL_NS};
+    let kv = arr("kv");
+    let backup_version = |id: &str| {
+        kv.iter()
+            .find(|e| e["namespace"].as_str() == Some(DATA_VERSION_NS) && e["key"].as_str() == Some(id))
+            .and_then(|e| e["value"].as_u64())
+            .map_or(0, |v| v as u32)
+    };
+    let mut left_out: std::collections::BTreeMap<String, String> = Default::default();
     let (mut done, mut skipped) = (0, 0);
-    for e in arr("kv") {
+    for e in &kv {
         let (Some(ns), Some(k)) = (e["namespace"].as_str(), e["key"].as_str()) else { skipped += 1; continue };
-        match s.store.kv_import(ns, k, &e["value"], e["updatedAt"].as_i64().unwrap_or(0))? {
+        if ns == DATA_VERSION_NS || ns == JOURNAL_NS {
+            skipped += 1;
+            continue;
+        }
+        let import = || s.store.kv_import(ns, k, &e["value"], e["updatedAt"].as_i64().unwrap_or(0));
+        let imported = match ns.strip_prefix("app:").and_then(|r| r.split(':').next()) {
+            None => import(),
+            Some(app_id) if left_out.contains_key(app_id) => Ok(false),
+            Some(app_id) => {
+                let (theirs, ours) = (backup_version(app_id), crate::apps::migrate::recorded(s, app_id)?);
+                if theirs != ours {
+                    left_out.insert(
+                        app_id.to_string(),
+                        format!("its data in the backup is data version {theirs} and here it is data version {ours}, so the backup's copy was left out"),
+                    );
+                    Ok(false)
+                } else {
+                    match crate::apps::migrate::app_write(s, app_id, import) {
+                        Err(e) if crate::apps::migrate::is_updating(&e) => {
+                            left_out.insert(app_id.to_string(), format!("{} Restore the backup again afterwards to bring its data back.", e.message));
+                            Ok(false)
+                        }
+                        other => other,
+                    }
+                }
+            }
+        };
+        match imported? {
             true => done += 1,
             false => skipped += 1,
         }
     }
-    report["kv"] = json!({ "restored": done, "skipped": skipped });
+    let left_out: Vec<Value> = left_out.into_iter().map(|(app, why)| json!({ "appId": app, "why": why })).collect();
+    report["kv"] = json!({ "restored": done, "skipped": skipped, "appsLeftOut": left_out });
 
     let (mut done, mut skipped) = (0, 0);
     for e in arr("activity") {
