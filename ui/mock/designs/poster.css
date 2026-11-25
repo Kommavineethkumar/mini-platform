@@ -1,0 +1,183 @@
+/* Mini mock — Poster.
+   Flat colour, Swiss type, a strict grid. Each app owns one colour and an ink that reads on it (every pair is
+   above 4.5 to 1, in light and in dark). The field on the left and each side's top band take the colour of
+   their app. No gradients, no shadows, no rounded corners, and no lines but heavy rules. */
+
+:root {
+  --m-font: "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --m-bg: #fff; --m-ink: #0a0a0a; --m-ink2: #3d3d42; --m-ink3: #5f5f66;
+  --m-fill: #f1f1ee; --m-line: #d9d9d4;
+  --m-accent: #0a0a0a; --m-on-accent: #fff;
+  --m-pop: #fff; --m-pop-shadow: 0 0 0 3px #0a0a0a;
+  --m-find: #ffd60a; --m-on-find: #0a0a0a;
+  --m-r: 0; --m-top: 32px; --m-bottom: 56px;
+  --field: clamp(240px, 21vw, 340px);
+  --band: 72px;
+}
+[data-theme="dark"] {
+  --m-bg: #0a0a0a; --m-ink: #f4f4f0; --m-ink2: #c4c4c0; --m-ink3: #a0a09c;
+  --m-fill: #171717; --m-line: #2e2e2e;
+  --m-accent: #f4f4f0; --m-on-accent: #0a0a0a;
+  --m-pop: #0a0a0a; --m-pop-shadow: 0 0 0 3px #f4f4f0;
+}
+
+/* Six colours, one per app, with the ink that reads on each. */
+[data-app="browser"]  { --c: #1f3dff; --k: #fff; }
+[data-app="agent"]    { --c: #ff4a2b; --k: #0a0a0a; }
+[data-app="notes"]    { --c: #ffd60a; --k: #0a0a0a; }
+[data-app="files"]    { --c: #12c46f; --k: #0a0a0a; }
+[data-app="terminal"] { --c: #7b2dff; --k: #fff; }
+[data-app="editor"]   { --c: #ff6bb8; --k: #0a0a0a; }
+[data-theme="dark"] [data-app="browser"]  { --c: #1a2fb8; --k: #fff; }
+[data-theme="dark"] [data-app="agent"]    { --c: #b8230c; --k: #fff; }
+[data-theme="dark"] [data-app="notes"]    { --c: #7a6200; --k: #fff; }
+[data-theme="dark"] [data-app="files"]    { --c: #00753f; --k: #fff; }
+[data-theme="dark"] [data-app="terminal"] { --c: #5a1fc4; --k: #fff; }
+[data-theme="dark"] [data-app="editor"]   { --c: #a8236c; --k: #fff; }
+
+body { transition: background-color .3s; }
+#app { height: 100%; }
+button { font-family: inherit; }
+.shell { display: grid; grid-template-columns: var(--field) minmax(0, 1fr); height: 100%; }
+@keyframes po-slide { to { transform: translateX(300%); } }
+@keyframes po-sweep { from { transform: translateX(-100%); } to { transform: translateX(360%); } }
+@keyframes po-blink { 50% { opacity: 0; } }
+
+/* ───────────── the field: a tall block of the current app's colour ───────────── */
+.field { position: relative; display: flex; flex-direction: column; min-height: 0; padding: 20px 20px 0; container-type: inline-size; background: var(--c); color: var(--k); transition: background-color .35s, color .35s; }
+.field::before { content: attr(data-n); font-size: 15cqi; font-weight: 800; line-height: 1; letter-spacing: -.06em; }
+.head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin-top: 12px; }
+.name { margin: 0; min-width: 0; font-size: 21cqi; font-weight: 800; line-height: .86; letter-spacing: -.065em; overflow-wrap: anywhere; }
+.lbtn { display: none; }
+.fbody { display: flex; flex-direction: column; flex: 1; min-height: 0; margin-top: 24px; }
+.lists { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; }
+.grp { margin-bottom: 20px; }
+.grp h2 { margin: 0; padding: 6px 0 4px; border-top: 4px solid var(--k); font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.grp ul { margin: 0; padding: 0; list-style: none; }
+
+/* a numbered row, strictly left-aligned on one grid */
+.row { display: flex; align-items: center; min-height: 32px; }
+.pick { flex: 1; display: grid; grid-template-columns: 3ch minmax(0, 1fr); align-items: center; gap: 8px; min-width: 0; height: 32px; padding: 0 4px; text-align: left; font-size: 13px; font-weight: 500; color: inherit; }
+.pick b { font-weight: 800; font-variant-numeric: tabular-nums; }
+.pick span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pick:hover span { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
+.pick[aria-current="true"] { background: var(--k); color: var(--c); }
+.row[data-st="working"] .pick span::after, .row[data-st="new"] .pick span::after { content: ""; display: inline-block; width: 8px; height: 8px; margin-left: 8px; background: currentColor; animation: po-blink 1s steps(1) infinite; }
+.x { display: grid; place-items: center; flex: none; width: 32px; height: 32px; color: inherit; opacity: 0; }
+.row:hover .x, .row:focus-within .x { opacity: 1; }
+.x:hover { background: var(--k); color: var(--c); }
+@media (hover: none) { .x { opacity: 1; } }
+.x svg { width: 14px; height: 14px; stroke-width: 2.4; }
+
+/* the Agent working: a bold block slides along a bar, and the bar opens the Agent */
+.work { display: none; position: relative; align-items: center; flex: none; height: 44px; margin-bottom: 12px; padding: 0 12px; overflow: hidden; background: var(--k); color: var(--c); font-size: 13px; font-weight: 800; letter-spacing: .02em; text-transform: uppercase; }
+html[data-working]:not([data-app="agent"]) .work { display: flex; }
+.work i { position: absolute; inset: 0 auto 0 0; width: 28%; background: var(--c); animation: po-sweep 1.1s steps(14) infinite; }
+.work span { position: relative; mix-blend-mode: normal; }
+.work:hover span { text-decoration: underline; text-underline-offset: 3px; }
+
+/* the six apps as six solid blocks, each its own colour */
+.dock { order: 3; display: grid; grid-template-columns: 1fr 1fr; margin: 0 -20px; }
+.blk { position: relative; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; height: 64px; padding: 8px 14px; text-align: left; background: var(--c); color: var(--k); border-bottom: 0 solid var(--k); transition: background-color .35s, color .35s; }
+.blk b { font-size: 12px; font-weight: 800; }
+.blk span { font-size: 15px; font-weight: 800; letter-spacing: -.02em; }
+.blk:hover span { text-decoration: underline; text-underline-offset: 3px; }
+.blk[aria-current="true"] { border-bottom-width: 10px; }
+.blk[data-st="open"]::after { content: ""; position: absolute; top: 8px; right: 8px; width: 10px; height: 10px; background: var(--k); }
+.foot { display: grid; grid-template-columns: 1fr; gap: 0; padding: 12px 0; border-top: 4px solid var(--k); }
+.me, .key { display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 4px; text-align: left; font-size: 13px; font-weight: 700; color: inherit; }
+.me b { display: grid; place-items: center; width: 28px; height: 28px; background: var(--k); color: var(--c); font-size: 13px; }
+.me small { display: block; font-size: 11px; font-weight: 500; }
+.me span { line-height: 1.2; }
+.me:hover span, .key:hover { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
+.field :focus-visible, .band :focus-visible { outline: 3px solid var(--k); outline-offset: 2px; }
+.field .blk:focus-visible { outline-offset: -5px; }
+
+/* ───────────── the sides ───────────── */
+.stage { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; min-height: 0; }
+[data-split] .stage { grid-template-columns: minmax(0, calc(var(--m-split) * 100%)) minmax(0, 1fr); }
+.pane { display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; min-height: 0; }
+.seam { display: none; position: absolute; top: 0; bottom: 0; left: calc(var(--m-split) * 100%); z-index: 3; width: 10px; margin-left: -5px; background: var(--m-ink); }
+[data-split] .seam { display: block; }
+.seam:focus-visible { outline: 3px solid var(--m-accent); outline-offset: 3px; }
+
+/* a thin band in the side's own colour; the side in focus has a heavy rule under it when two are open */
+.band { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: end; gap: 0 12px; min-height: var(--band); padding: 0 12px 0 16px; background: var(--c); color: var(--k); border-bottom: 8px solid transparent; transition: background-color .35s, color .35s; }
+[data-split] .pane[data-focus] .band { border-bottom-color: var(--m-ink); }
+.nav { display: flex; align-items: center; align-self: center; gap: 2px; }
+.tag { min-width: 5.2em; margin-right: 8px; font-size: 13px; font-weight: 800; letter-spacing: -.01em; text-transform: uppercase; }
+.line { display: flex; align-items: flex-end; align-self: end; gap: 2px; min-width: 0; padding-bottom: 8px; }
+.tools { display: flex; align-items: center; align-self: center; gap: 2px; }
+.ib { display: grid; place-items: center; flex: none; width: 40px; height: 40px; color: inherit; transition: background-color .15s, color .15s; }
+.ib svg { width: 20px; height: 20px; stroke-width: 2.2; }
+.ib:hover:not(:disabled) { background: var(--k); color: var(--c); }
+.ib:disabled { opacity: .5; }
+.ib[aria-pressed="true"] { background: var(--k); color: var(--c); }
+.model { flex: none; height: 40px; padding: 0 10px; font-size: 13px; font-weight: 800; color: inherit; text-transform: uppercase; }
+.model:hover { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
+.band [data-field] { flex: 1; min-width: 0; height: 40px; padding: 0 4px; border: 0; border-bottom: 4px solid var(--k); background: transparent; color: inherit; font: 700 18px/1 var(--m-font); letter-spacing: -.02em; outline: none; }
+.band [data-field]::placeholder { color: var(--k); opacity: .78; }
+.band [data-field]:focus-visible { border-bottom-width: 8px; padding-bottom: 0; outline: none; }
+.pane:not([data-app="browser"]) :is(.nav .ib, .star) { display: none; }
+.pane:not([data-app="agent"]) :is(.clip, .model, .go) { display: none; }
+/* the two icons are bare drawings: the arrow first, the square second */
+.go svg + svg { display: none; }
+.pane[data-busy]:not([data-typed]) .go svg:first-child { display: none; }
+.pane[data-busy]:not([data-typed]) .go svg + svg { display: block; }
+.pane[data-busy] .band::after { content: ""; position: absolute; left: 0; bottom: 0; width: 24%; height: 8px; background: var(--k); animation: po-slide 1s steps(16) infinite; }
+
+/* ───────────── what the page shows: big numerals, plenty of white ───────────── */
+.po-start { width: min(100% - 48px, 880px); margin: 0 auto; padding: 48px 0 var(--m-bottom); }
+.po-start h1 { margin: 0 0 12px; font-size: clamp(44px, 14cqi, 128px); font-weight: 800; line-height: .88; letter-spacing: -.06em; text-wrap: balance; }
+.po-date { margin: 0 0 40px; max-width: 52ch; font-size: 15px; color: var(--m-ink2); }
+.po-sites { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); border-top: 8px solid var(--m-ink); }
+.site, .lnk { display: grid; align-items: center; gap: 10px; text-align: left; color: var(--m-ink); }
+.site { grid-template-columns: 3ch 14px minmax(0, 1fr); height: 56px; padding-right: 8px; font-size: 18px; font-weight: 800; letter-spacing: -.02em; }
+.site b, .lnk b { font-size: 12px; font-weight: 800; color: var(--m-ink3); font-variant-numeric: tabular-nums; }
+.sw { display: block; width: 14px; height: 14px; background: var(--m-ink); }
+.po-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 0 40px; margin-top: 48px; }
+.po-cols h2 { margin: 0; padding: 8px 0 6px; border-top: 8px solid var(--m-ink); font-size: 13px; font-weight: 800; text-transform: uppercase; letter-spacing: .04em; }
+.lnk { grid-template-columns: 3ch 14px minmax(0, 1fr) auto; min-height: 44px; font-size: 15px; font-weight: 600; }
+.lnk em { max-width: 16ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-style: normal; color: var(--m-ink3); }
+.lnk span, .site span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lnk:hover span, .site:hover span { text-decoration: underline; text-decoration-thickness: 3px; text-underline-offset: 4px; }
+.po-chips { border-top: 8px solid var(--m-ink); }
+.po-chips .lnk { grid-template-columns: 3ch minmax(0, 1fr); min-height: 56px; font-size: 18px; font-weight: 700; letter-spacing: -.02em; }
+.po-chips .lnk span { white-space: normal; }
+.m-toast { left: calc(var(--field) + (100vw - var(--field)) / 2); bottom: 32px; border-radius: 0; }
+
+/* ───────────── a narrow window: the field becomes a short band above the page ───────────── */
+@media (max-width: 720px) {
+  :root { --band: 56px; }
+  .shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .field { padding: 12px 16px 0; z-index: 10; }
+  .field::before { display: none; }
+  .head { margin-top: 0; align-items: center; }
+  .name { font-size: clamp(40px, 14vw, 64px); }
+  .lbtn { display: block; flex: none; height: 40px; padding: 0 14px; background: var(--k); color: var(--c); font-size: 14px; font-weight: 800; text-transform: uppercase; }
+  .lbtn:focus-visible { outline: 3px solid var(--k); outline-offset: 3px; }
+  .dock { order: 0; grid-template-columns: repeat(6, 1fr); margin: 12px -16px 0; }
+  .blk { height: 40px; padding: 6px 0 4px 8px; }
+  .blk span { display: none; }
+  .blk[aria-current="true"] { border-bottom-width: 6px; }
+  /* the lists are folded away here, so the Agent's own block says that it is working */
+  html[data-working]:not([data-app="agent"]) .blk[data-app="agent"]::after { content: ""; position: absolute; top: 8px; right: 8px; width: 10px; height: 10px; background: var(--k); animation: po-blink 1s steps(1) infinite; }
+  .fbody { display: none; position: absolute; top: 100%; left: 0; right: 0; max-height: 62dvh; margin: 0; padding: 16px 16px 0; overflow-y: auto; background: var(--c); color: var(--k); border-bottom: 8px solid var(--k); }
+  .field[data-open] .fbody { display: flex; }
+  .band { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "nav tools" "line line"; padding: 0 8px 0 12px; }
+  .nav { grid-area: nav; min-height: 44px; }
+  .tools { grid-area: tools; min-height: 44px; }
+  .line { grid-area: line; }
+  .tag { min-width: 0; }
+  [data-split] .stage { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
+  [data-split] .seam { display: none; }
+  .po-start { width: min(100% - 32px, 880px); padding-top: 32px; }
+  .m-toast { left: 50%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .work i, .pane[data-busy] .band::after, .row[data-st] .pick span::after, .blk::after { animation: none !important; }
+  .work i { width: 100%; opacity: .35; }
+  .pane[data-busy] .band::after { width: 100%; }
+  .field, .band, .blk, body { transition: none; }
+}

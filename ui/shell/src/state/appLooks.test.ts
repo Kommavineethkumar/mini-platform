@@ -3,6 +3,7 @@
 // value, writing, the cap, and syncing from the core settings and other windows.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { APP_LOOKS_KEY, APP_LOOKS_LS, APP_LOOKS_MAX, appLooks, appLooksFromSettings, effectiveLook, isAppId, lookMessages, parseAppLooks, resetAllAppLooks, resetAppLook, setAppLook } from "./appLooks";
+import { packById } from "./themePack";
 import { ACCENTS, APPEARANCE_GRACE_MS, setAppearanceDepsForTests, syncAppearance } from "./appearance";
 
 let saved: [string, unknown][] = [];
@@ -57,6 +58,8 @@ describe("appLooksFromSettings", () => {
   });
 });
 
+const nightPack = () => { const p = packById("night"); if (!p) throw new Error("the Night pack is missing"); return p; };
+
 describe("effectiveLook and lookMessages", () => {
   const looks = { "dev.a.app": { accent: "pink" as const }, "dev.b.app": { contrast: "system" as const } };
   it("an override wins per field; everything else is the global choice", () => {
@@ -64,12 +67,48 @@ describe("effectiveLook and lookMessages", () => {
     expect(effectiveLook("dev.b.app", looks, "blue", "more")).toEqual({ accent: "blue", contrast: "system" });
     expect(effectiveLook("dev.other.app", looks, "blue", "more")).toEqual({ accent: "blue", contrast: "more" });
   });
-  it("turns into the two messages", () => {
+  it("turns into the messages, with no pack tokens while no pack is on", () => {
     const pink = ACCENTS.find((a) => a.id === "pink")!;
-    expect(lookMessages("dev.a.app", "dark", looks, "system", "system")).toEqual({ accent: { accent: pink.dark, onAccent: "#ffffff" }, contrast: { contrast: null } });
-    expect(lookMessages("dev.b.app", "light", looks, "system", "more")).toEqual({ accent: { accent: null }, contrast: { contrast: null } });
-    expect(lookMessages("dev.c.app", "light", looks, "system", "more")).toEqual({ accent: { accent: null }, contrast: { contrast: "more" } });
+    const none = { pack: { tokens: null, layout: null } };
+    expect(lookMessages("dev.a.app", "dark", looks, "system", "system", null, false)).toEqual({ accent: { accent: pink.dark, onAccent: "#ffffff" }, contrast: { contrast: null }, ...none });
+    expect(lookMessages("dev.b.app", "light", looks, "system", "more", null, false)).toEqual({ accent: { accent: null }, contrast: { contrast: null }, ...none });
+    expect(lookMessages("dev.c.app", "light", looks, "system", "more", null, false)).toEqual({ accent: { accent: null }, contrast: { contrast: "more" }, ...none });
   });
+  it("a theme pack sends its tokens, and its accent only where the accent is the system's", () => {
+    const night = nightPack();
+    const pink = ACCENTS.find((a) => a.id === "pink") ?? ACCENTS[0];
+    const c = lookMessages("dev.c.app", "dark", looks, "system", "system", night, false);
+    expect(c.accent).toEqual({ accent: night.dark.accent, onAccent: night.dark.onAccent });
+    expect(c.pack.tokens).toMatchObject({ ground: night.dark.ground, ink: night.dark.ink, muted: night.dark.muted, "x-lamp": night.dark.x["x-lamp"], "r-md": expect.stringMatching(/px$/) });
+    expect(c.pack.tokens).not.toHaveProperty("accent");
+    // An app with its own accent keeps it over the pack.
+    expect(lookMessages("dev.a.app", "dark", looks, "system", "system", night, false).accent).toEqual({ accent: pink.dark, onAccent: "#ffffff" });
+    // So does a global choice.
+    expect(lookMessages("dev.c.app", "light", looks, "blue", "system", night, false).accent).not.toEqual({ accent: night.light.accent, onAccent: night.light.onAccent });
+    // Light and dark differ.
+    expect(lookMessages("dev.c.app", "light", looks, "system", "system", night, false).pack.tokens).toMatchObject({ ground: night.light.ground });
+  });
+  it("a theme pack that places the field says where, and one that does not sends no layout", () => {
+    const night = nightPack();
+    expect(lookMessages("dev.c.app", "dark", looks, "system", "system", night, false).pack.layout).toBeNull();
+    const low = { ...night, layout: { ...night.layout, field: "bottom" as const } };
+    expect(lookMessages("dev.c.app", "dark", looks, "system", "system", low, false).pack.layout).toEqual({ field: "bottom" });
+  });
+  it("Increase contrast keeps the kit's greys, and Liquid Glass keeps its surfaces unless the pack is solid", () => {
+    const night = nightPack();
+    const more = lookMessages("dev.c.app", "dark", looks, "system", "more", night, false).pack.tokens ?? {};
+    expect(more).not.toHaveProperty("muted");
+    expect(more).not.toHaveProperty("faint");
+    expect(more).toHaveProperty("ink");
+    expect(lookMessages("dev.c.app", "dark", looks, "system", "system", night, true).pack.tokens).toHaveProperty("ground"); // Night is solid
+    const any = { ...night, material: "any" as const };
+    const glass = lookMessages("dev.c.app", "dark", looks, "system", "system", any, true).pack.tokens ?? {};
+    expect(glass).not.toHaveProperty("ground");
+    expect(glass).not.toHaveProperty("side");
+    expect(glass).toHaveProperty("ink");
+    expect(lookMessages("dev.c.app", "dark", looks, "system", "system", any, false).pack.tokens).toHaveProperty("ground");
+  });
+
 });
 
 describe("setAppLook, resetAppLook, resetAllAppLooks", () => {

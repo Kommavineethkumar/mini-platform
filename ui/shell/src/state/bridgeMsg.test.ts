@@ -30,6 +30,7 @@ describe("bridge message validation", () => {
     expect(ok({ mini: 1, type: "theme", theme: "dark" })).toBeNull();
     expect(ok({ mini: 1, type: "accent", accent: "#ff0000" })).toBeNull(); // shell → app only: an app cannot set the shell's accent
     expect(ok({ mini: 1, type: "contrast", contrast: "more" })).toBeNull(); // nor its contrast
+    expect(ok({ mini: 1, type: "pack", tokens: { ground: "#000000" } })).toBeNull(); // nor its theme pack
   });
   it("setTitle", () => {
     expect(ok({ mini: 1, type: "setTitle", title: "Docs", subtitle: "Browser" })).toEqual({ type: "setTitle", title: "Docs", subtitle: "Browser" });

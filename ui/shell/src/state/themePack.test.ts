@@ -1,0 +1,370 @@
+// Theme packs, tier 1 (state/themePack.ts): Night's file is read as written and matches the mock's colours, the derived
+// surfaces follow the rule in ui/mock/TOKEN-MAP.md, a pack that is hard to read or carries anything but hex colours is
+// refused with the reason, and the stylesheet leaves the accent, Increase contrast and Liquid Glass to the person.
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it, vi } from "vitest";
+import { contrastRatio } from "@mini/kit";
+import { BUILTIN_PACKS, PACK_RADIUS_MAX, PACK_STYLE_ID, addUserPack, allPacks, applyThemePack, dropUserPack, installedPacks, isUserPack, packById, readInstalledPacks, reloadThemePacksForTests, setInstalledPacks, packFile, parseThemePack, setThemePack, packFieldPlace, themePackCss, themePackPref, userPacks, type ThemePack } from "./themePack";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const nightFile = (): { kind: string; theme: Record<string, unknown> & { tokens: Record<"light" | "dark", Record<string, string>> & Record<string, Record<string, string>> } } =>
+  JSON.parse(readFileSync(join(here, "../themes/night/theme.json"), "utf8"));
+const pack = (raw: unknown): ThemePack => { const r = parseThemePack(raw); if (!r.ok) throw new Error(r.errors.join("; ")); return r.pack; };
+const errors = (raw: unknown): string[] => { const r = parseThemePack(raw); return r.ok ? [] : r.errors; };
+/** Night's file with one change made to it. */
+const changed = (edit: (f: ReturnType<typeof nightFile>) => void) => { const f = nightFile(); edit(f); return f; };
+
+describe("reading Night", () => {
+  it("is a built-in, with the mock's colours", () => {
+    const n = pack(nightFile());
+    expect(BUILTIN_PACKS.map((p) => p.id)).toEqual(["night", "shapes", "spine", "pearl", "dial", "pencil", "poster"]);
+    expect(packById("night")).toEqual(n);
+    expect(n).toMatchObject({ id: "night", name: "Night", material: "solid", radius: 1 });
+    expect(n.dark).toMatchObject({ ground: "#07080c", raised: "#0e1017", ink: "#e1e5ee", muted: "#a7aebf", faint: "#838b9e", accent: "#7cc8ff", onAccent: "#04101a" });
+    expect(n.light).toMatchObject({ ground: "#eaeff5", raised: "#f6f9fc", ink: "#212b3d", accent: "#1d4ed8", onAccent: "#ffffff" });
+    expect(n.dark.x).toEqual({ "x-dim": "#7a8399", "x-lamp": "#7cc8ff", "x-lamp-hot": "#e0f4ff" });
+  });
+
+  it("derives the surfaces a pack leaves out, and keeps the ones it gives", () => {
+    const n = pack(nightFile());
+    expect(n.dark.field).toBe(n.dark.raised);
+    expect(n.dark.side).toBe(n.dark.wash);
+    // Each derived surface sits between the ground and the ink, the desk further along than the side.
+    const step = (c: string) => contrastRatio(c, n.dark.ground);
+    expect(step(n.dark.side)).toBeGreaterThan(1);
+    expect(step(n.dark.desk)).toBeGreaterThan(step(n.dark.side));
+    expect(contrastRatio(n.dark.raised2, n.dark.raised)).toBeGreaterThan(1);
+    expect(pack(changed((f) => { f.theme.tokens.dark.side = "#101218"; })).dark.side).toBe("#101218");
+  });
+
+  it("reads every pair a person has to read", () => {
+    const n = pack(nightFile());
+    for (const p of [n.light, n.dark]) {
+      for (const bg of [p.ground, p.raised, p.raised2, p.desk, p.side, p.wash, p.field]) {
+        expect(contrastRatio(p.ink, bg)).toBeGreaterThanOrEqual(4.5);
+        expect(contrastRatio(p.muted, bg)).toBeGreaterThanOrEqual(4.5);
+        expect(contrastRatio(p.faint, bg)).toBeGreaterThanOrEqual(3);
+      }
+      expect(contrastRatio(p.onAccent ?? "", p.accent ?? "")).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it("defaults the material to solid and the radius to 1", () => {
+    const n = pack(changed((f) => { delete f.theme.material; delete f.theme.radius; }));
+    expect([n.material, n.radius]).toEqual(["solid", 1]);
+  });
+});
+
+describe("refusing a pack", () => {
+  it("names the pair that is hard to read", () => {
+    const e = errors(changed((f) => { f.theme.tokens.dark.muted = "#30333c"; }));
+    expect(e.some((m) => /^dark: muted #30333c on ground #07080c is \d\.\d\d:1, and it needs 4\.5:1$/.test(m))).toBe(true);
+  });
+
+  it("wants a dark ground in dark and a light one in light", () => {
+    const e = errors(changed((f) => { const t = f.theme.tokens; [t.dark, t.light] = [t.light, t.dark]; }));
+    expect(e).toContain("dark: the ground must be darker than the ink");
+    expect(e).toContain("light: the ground must be lighter than the ink");
+  });
+
+  it("takes hex colours only, so nothing else reaches the stylesheet", () => {
+    for (const bad of ["red", "rgb(0,0,0)", "var(--ink)", "url(x)", "#07080c80", "#07080c;} body{display:none", 7, null]) {
+      expect(errors(changed((f) => { (f.theme.tokens.dark as Record<string, unknown>).ground = bad; })).join(" ")).toContain("tokens.dark.ground must be a hex colour");
+    }
+    // A pack's own token may be translucent, and nothing else.
+    expect(pack(changed((f) => { f.theme.tokens.dark["x-glow"] = "#7cc8ff40"; })).dark.x["x-glow"]).toBe("#7cc8ff40");
+    expect(errors(changed((f) => { f.theme.tokens.dark["x-glow"] = "url(//x)"; }))).toHaveLength(1);
+  });
+
+  it("refuses names it does not know rather than ignoring them", () => {
+    expect(errors(changed((f) => { f.theme.tokens.dark.hair = "#222222"; }))).toEqual(["tokens.dark.hair is not a token a pack can set"]);
+    expect(errors(changed((f) => { f.theme.tokens.dark["x-Lamp"] = "#222222"; }))).toHaveLength(1);
+    expect(errors(changed((f) => { f.theme.script = "night.js"; }))).toEqual(["theme.script is not part of a theme file"]);
+    expect(errors(changed((f) => { f.theme.tokens.sepia = {}; }))).toEqual(["tokens.sepia is not a mode; give light and dark"]);
+  });
+
+  it("checks the id, the name, the material, the radius and the shape", () => {
+    expect(errors(changed((f) => { f.theme.id = 'night"]{}'; }))).toHaveLength(1);
+    expect(errors(changed((f) => { f.theme.name = " "; }))).toHaveLength(1);
+    expect(errors(changed((f) => { f.theme.material = "glass"; }))).toHaveLength(1);
+    for (const r of [-0.1, PACK_RADIUS_MAX + 0.1, NaN, "1"]) expect(errors(changed((f) => { f.theme.radius = r; }))).toHaveLength(1);
+    expect(errors(changed((f) => { Reflect.deleteProperty(f.theme.tokens, "light"); }))).toEqual(["tokens.light is missing"]);
+    expect(errors(changed((f) => { delete f.theme.tokens.dark.ink; }))).toEqual(["tokens.dark.ink is missing"]);
+    expect(errors(changed((f) => { delete f.theme.tokens.dark["on-accent"]; }))).toEqual(["tokens.dark must give accent and on-accent together"]);
+    for (const bad of [null, [], "night", { kind: "look", theme: {} }, { kind: "pack" }]) expect(errors(bad)).toHaveLength(1);
+  });
+});
+
+describe("the stylesheet", () => {
+  const css = themePackCss(pack(nightFile()));
+  const rule = (selector: string) => css.split("\n").find((l) => l.startsWith(`${selector}{`)) ?? "";
+
+  it("does nothing until the pack is on, and splits light from dark", () => {
+    for (const line of css.split("\n")) expect(line).toContain('[data-theme-pack="night"]');
+    expect(rule(':root.dark[data-theme-pack="night"]')).toContain("--ground:#07080c");
+    expect(rule(':root:not(.dark)[data-theme-pack="night"]')).toContain("--ground:#eaeff5");
+    expect(css).toContain(':root.dark[data-theme-pack="night"]{--ink:#e1e5ee;'); // a second rule on the same selector: the surfaces have their own
+    expect(css).toContain("--x-lamp-hot:#e0f4ff");
+  });
+
+  it("gives the accent only while the person's accent is on System", () => {
+    const r = rule(':root.dark[data-theme-pack="night"]:not([data-accent])');
+    expect(r).toContain("--sys-accent:#7cc8ff");
+    expect(r).toContain("--on-accent:#04101a");
+    expect(css.match(/--sys-accent/g)).toHaveLength(2);
+    expect(themePackCss(pack(changed((f) => { for (const m of ["light", "dark"] as const) { delete f.theme.tokens[m].accent; delete f.theme.tokens[m]["on-accent"]; } })))).not.toContain("--sys-accent");
+  });
+
+  it("leaves the greys to Increase contrast", () => {
+    expect(rule(':root.dark[data-theme-pack="night"]:not([data-contrast="more"])')).toBe(':root.dark[data-theme-pack="night"]:not([data-contrast="more"]){--muted:#a7aebf;--faint:#838b9e}');
+    expect(css.match(/--muted/g)).toHaveLength(2);
+  });
+
+  it("keeps its surfaces out of the glass only when the pack allows any material", () => {
+    expect(css).not.toContain("data-material");
+    const any = themePackCss(pack(changed((f) => { f.theme.material = "any"; })));
+    expect(any).toContain(':root.dark[data-theme-pack="night"]:not([data-material="liquid"]){--ground:#07080c');
+    expect(any.match(/--ground:/g)).toHaveLength(2);
+  });
+
+  it("scales the kit's six radii by the one number", () => {
+    expect(css.split("\n")[0]).toBe(':root[data-theme-pack="night"]{--r-xs:4px;--r-sm:6px;--r-md:8px;--r-lg:10px;--r-xl:12px;--r-2xl:14px}');
+    expect(themePackCss(pack(changed((f) => { f.theme.radius = 0; }))).split("\n")[0]).toContain("--r-xs:0px;--r-sm:0px");
+    expect(themePackCss(pack(changed((f) => { f.theme.radius = 0.35; }))).split("\n")[0]).toContain("--r-md:2.8px");
+  });
+});
+
+describe("putting a pack on the page", () => {
+  /** The few parts of a document the module touches. */
+  function fakeDoc() {
+    const attrs = new Map<string, string>();
+    const head: { id: string; textContent: string; remove(): void }[] = [];
+    const doc = {
+      documentElement: { setAttribute: (k: string, v: string) => void attrs.set(k, v), removeAttribute: (k: string) => void attrs.delete(k) },
+      head: { appendChild: (el: (typeof head)[number]) => void head.push(el) },
+      getElementById: (id: string) => head.find((e) => e.id === id) ?? null,
+      createElement: () => { const el = { id: "", textContent: "", remove: () => void head.splice(head.indexOf(el), 1) }; return el; },
+    };
+    return { doc: doc as unknown as Document, attrs, head };
+  }
+
+  it("adds one stylesheet, replaces it, and takes it off again", () => {
+    const { doc, attrs, head } = fakeDoc();
+    const n = pack(nightFile());
+    applyThemePack(n, doc); applyThemePack(n, doc);
+    expect(head).toHaveLength(1);
+    expect(head[0]).toMatchObject({ id: PACK_STYLE_ID, textContent: themePackCss(n) });
+    expect(attrs.get("data-theme-pack")).toBe("night");
+    applyThemePack(null, doc);
+    expect([head.length, attrs.has("data-theme-pack")]).toEqual([0, false]);
+  });
+
+  it("marks the root for a pack that docks the rail, and clears the mark with the pack or with a pack that does not", () => {
+    const { doc, attrs } = fakeDoc();
+    const docked = parseThemePack(changed((f) => { f.theme.layout = { sidebar: "rail", switcher: "dock" }; }));
+    if (!docked.ok) throw new Error(docked.errors.join("; "));
+    applyThemePack(docked.pack, doc);
+    expect(attrs.get("data-pack-switcher")).toBe("dock");
+    const island = parseThemePack(changed((f) => { f.theme.layout = { sidebar: "rail", switcher: "island" }; }));
+    if (!island.ok) throw new Error(island.errors.join("; "));
+    applyThemePack(island.pack, doc);
+    expect(attrs.get("data-pack-switcher")).toBe("island");
+    applyThemePack(pack(nightFile()), doc);
+    expect(attrs.has("data-pack-switcher")).toBe(false);
+    applyThemePack(docked.pack, doc);
+    applyThemePack(null, doc);
+    expect(attrs.has("data-pack-switcher")).toBe(false);
+  });
+
+  it("marks the root for a strip or fan switcher and for lists as a card or shelf, and refuses other words", () => {
+    const { doc, attrs } = fakeDoc();
+    const withLayout = (layout: Record<string, unknown>) => {
+      const r = parseThemePack(changed((f) => { f.theme.layout = layout; }));
+      if (!r.ok) throw new Error(r.errors.join("; "));
+      return r.pack;
+    };
+    applyThemePack(withLayout({ sidebar: "rail", switcher: "strip", lists: "shelf" }), doc);
+    expect([attrs.get("data-pack-switcher"), attrs.get("data-pack-lists")]).toEqual(["strip", "shelf"]);
+    applyThemePack(withLayout({ sidebar: "rail", switcher: "fan", lists: "card" }), doc);
+    expect([attrs.get("data-pack-switcher"), attrs.get("data-pack-lists")]).toEqual(["fan", "card"]);
+    applyThemePack(withLayout({ sidebar: "rail", lists: "drawer" }), doc);
+    expect([attrs.has("data-pack-switcher"), attrs.has("data-pack-lists")]).toEqual([false, false]);
+    applyThemePack(withLayout({ lists: "card" }), doc);
+    applyThemePack(null, doc);
+    expect(attrs.has("data-pack-lists")).toBe(false);
+    const bad = parseThemePack(changed((f) => { f.theme.layout = { switcher: "wheel", lists: "sidebar" }; }));
+    expect(bad.ok ? [] : bad.errors).toEqual(["layout.switcher must be one of side, dock, island, strip, fan", "layout.lists must be one of drawer, card, shelf"]);
+  });
+
+  it("marks the root with a pack's working signal and narrow rule, and leaves Mini's own values unmarked", () => {
+    const { doc, attrs } = fakeDoc();
+    const withLayout = (layout: Record<string, unknown>) => {
+      const r = parseThemePack(changed((f) => { f.theme.layout = layout; }));
+      if (!r.ok) throw new Error(r.errors.join("; "));
+      return r.pack;
+    };
+    applyThemePack(withLayout({ working: "banner", narrow: "sheet" }), doc);
+    expect(attrs.get("data-pack-working")).toBe("banner");
+    expect(attrs.get("data-pack-narrow")).toBe("sheet");
+    applyThemePack(withLayout({ working: "pill", narrow: "drawer" }), doc);
+    expect(attrs.has("data-pack-working")).toBe(false);
+    expect(attrs.has("data-pack-narrow")).toBe(false);
+    applyThemePack(withLayout({ working: "dot", narrow: "strip" }), doc);
+    applyThemePack(null, doc);
+    expect(attrs.has("data-pack-working")).toBe(false);
+    expect(attrs.has("data-pack-narrow")).toBe(false);
+  });
+
+  it("refuses a working signal or a narrow rule the shell does not have", () => {
+    const bad = parseThemePack(changed((f) => { f.theme.layout = { working: "spinner", narrow: "fan" }; }));
+    expect(bad.ok ? [] : bad.errors).toEqual([
+      "layout.working must be one of pill, dot, banner, mark",
+      "layout.narrow must be one of drawer, sheet, strip",
+    ]);
+  });
+
+  it("Pearl places the field at the bottom as an island, and the other packs leave each app its own place for it", () => {
+    expect(BUILTIN_PACKS.filter((p) => p.layout.lists !== undefined).map((p) => [p.id, p.layout.switcher, p.layout.lists])).toEqual([["pearl", "island", "shelf"], ["dial", "fan", "card"]]);
+    expect(BUILTIN_PACKS.filter((p) => p.layout.field !== undefined).map((p) => [p.id, p.layout.field])).toEqual([["pearl", "island"]]);
+  });
+  it("the chosen pack's place for the field is known to the shell, and is nothing with no pack or a pack that does not say", () => {
+    expect(packFieldPlace.value).toBeNull();
+    setThemePack("pearl");
+    expect(packFieldPlace.value).toBe("island");
+    setThemePack("night");
+    expect(packFieldPlace.value).toBeNull();
+    setThemePack(null);
+    expect(packFieldPlace.value).toBeNull();
+  });
+  it("a pack says where an app's main field goes (top, bottom or island), and the word survives being saved as a file", () => {
+    const low = parseThemePack(changed((f) => { f.theme.layout = { field: "bottom" }; }));
+    if (!low.ok) throw new Error(low.errors.join("; "));
+    expect(low.pack.layout.field).toBe("bottom");
+    const again = parseThemePack(JSON.parse(JSON.stringify(packFile(low.pack))));
+    expect(again.ok && again.pack.layout.field).toBe("bottom");
+    const isle = parseThemePack(changed((f) => { f.theme.layout = { field: "island" }; }));
+    expect(isle.ok && isle.pack.layout.field).toBe("island");
+    const bad = parseThemePack(changed((f) => { f.theme.layout = { field: "middle" }; }));
+    expect(bad.ok ? [] : bad.errors).toEqual(["layout.field must be one of top, bottom, island"]);
+  });
+
+  it("does nothing without a document", () => {
+    expect(() => applyThemePack(pack(nightFile()), undefined)).not.toThrow();
+  });
+
+  it("writes a pack back as a file that reads as the same pack", () => {
+    for (const p of BUILTIN_PACKS) expect(pack(packFile(p))).toEqual(p);
+  });
+
+  it("keeps a person's own pack, refuses a built-in's id, and falls back when the pack in use is taken out", () => {
+    const mine = changed((f) => { f.theme.id = "dusk"; f.theme.name = "Dusk"; });
+    expect(addUserPack(nightFile())).toMatchObject({ ok: false });
+    expect(addUserPack(changed((f) => { f.theme.id = "dusk"; f.theme.tokens.dark.ink = "#0a0a0a"; }))).toMatchObject({ ok: false });
+    expect(userPacks.value).toHaveLength(0);
+    expect(addUserPack(mine)).toMatchObject({ ok: true });
+    expect(addUserPack(changed((f) => { f.theme.id = "dusk"; f.theme.name = "Dusk two"; }))).toMatchObject({ ok: true });
+    expect(userPacks.value.map((p) => p.name)).toEqual(["Dusk two"]);
+    expect([isUserPack("dusk"), isUserPack("night")]).toEqual([true, false]);
+    expect(setThemePack("dusk")).toBe(true);
+    expect(dropUserPack("night")).toBe(false);
+    expect(dropUserPack("dusk")).toBe(true);
+    expect([themePackPref.value, userPacks.value.length, packById("dusk")]).toEqual([null, 0, null]);
+  });
+
+  it("chooses only a pack that exists", () => {
+    expect(setThemePack("sepia")).toBe(false);
+    expect(themePackPref.value).toBeNull();
+    expect(setThemePack("night")).toBe(true);
+    expect(themePackPref.value).toBe("night");
+    expect(setThemePack(null)).toBe(true);
+    expect(themePackPref.value).toBeNull();
+  });
+});
+
+describe("packs that came as installed packages", () => {
+  it("reads the Dusk package that ships in the catalogue (apps/theme-dusk)", () => {
+    const manifest = JSON.parse(readFileSync(join(here, "../../../../apps/theme-dusk/manifest.json"), "utf8"));
+    expect(readInstalledPacks([{ id: manifest.id, manifest }]).map((p) => [p.id, p.name, p.layout.sidebar])).toEqual([["dusk", "Dusk", "rail"]]);
+  });
+  const themeOf = (id: string, name: string) => changed((f) => { f.theme.id = id; f.theme.name = name; }).theme;
+  const pkg = (id: string, theme: unknown, more: Record<string, unknown> = {}) => ({ id, manifest: { pack: { type: "theme", theme } }, ...more });
+
+  it("reads the theme block of each theme pack, with the same checks as a file", () => {
+    const got = readInstalledPacks([
+      pkg("com.example.dusk", themeOf("dusk", "Dusk")),
+      { id: "dev.mini.notes", manifest: {} },
+      { id: "com.example.engine", manifest: { pack: { type: "engine" } } },
+      pkg("com.example.old", { accent: "#3b82f6", radius: "8px" }),
+      pkg("com.example.off", themeOf("off", "Off"), { enabled: false }),
+      pkg("com.example.night", themeOf("night", "Not Night")),
+      pkg("com.example.dusk2", themeOf("dusk", "Dusk again")),
+    ]);
+    expect(got.map((p) => [p.id, p.name])).toEqual([["dusk", "Dusk"]]);
+  });
+
+  it("lists them after the built-ins, can be chosen, and are gone when the package is", () => {
+    setInstalledPacks([pkg("com.example.dusk", themeOf("dusk", "Dusk"))]);
+    expect(allPacks.value.map((p) => p.id)).toEqual([...BUILTIN_PACKS.map((p) => p.id), "dusk"]);
+    expect(setThemePack("dusk")).toBe(true);
+    expect(packById(themePackPref.value)?.name).toBe("Dusk");
+    setInstalledPacks([]);
+    expect(packById(themePackPref.value)).toBeNull();
+    setThemePack(null);
+  });
+
+  it("keeps them on the device, so the pack is there at the next start before the host answers", () => {
+    const mem = new Map<string, string>();
+    vi.stubGlobal("localStorage", { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v), removeItem: (k: string) => void mem.delete(k) });
+    setInstalledPacks([pkg("com.example.dusk", themeOf("dusk", "Dusk"))]);
+    installedPacks.value = [];
+    reloadThemePacksForTests();
+    expect(installedPacks.value.map((p) => p.id)).toEqual(["dusk"]);
+    setInstalledPacks([]);
+    reloadThemePacksForTests();
+    expect(installedPacks.value).toEqual([]);
+    vi.unstubAllGlobals();
+    reloadThemePacksForTests();
+  });
+});
+
+describe("a mod of another pack", () => {
+  const mod = (theme: Record<string, unknown>): unknown => ({ kind: "pack", theme });
+
+  it("gives only what it changes and keeps the rest", () => {
+    const r = addUserPack(mod({ extends: "night", id: "night-amber", name: "Night, amber", tokens: { dark: { "x-lamp": "#ffb454" } } }));
+    if (!r.ok) throw new Error(r.errors.join("; "));
+    const night = packById("night");
+    expect(r.pack.dark.x["x-lamp"]).toBe("#ffb454");
+    expect(r.pack.dark.ground).toBe(night?.dark.ground);
+    expect(r.pack.light).toEqual(night?.light);
+    expect(r.pack.layout).toEqual(night?.layout);
+    expect(r.pack.style).toBe(night?.style);
+    // What is kept is a whole theme file: `extends` is gone, so the mod no longer depends on Night.
+    expect(packFile(r.pack).theme).not.toHaveProperty("extends");
+    expect(dropUserPack("night-amber")).toBe(true);
+  });
+  it("lays layout over name by name", () => {
+    const r = addUserPack(mod({ extends: "pearl", id: "pearl-dock", name: "Pearl, docked", layout: { switcher: "dock" } }));
+    if (!r.ok) throw new Error(r.errors.join("; "));
+    expect(r.pack.layout).toEqual({ ...packById("pearl")?.layout, switcher: "dock" });
+    expect(dropUserPack("pearl-dock")).toBe(true);
+  });
+  it("still passes every check", () => {
+    const r = addUserPack(mod({ extends: "night", id: "night-dim", name: "Night, dim", tokens: { dark: { ink: "#0a0a0a" } } }));
+    expect(r.ok).toBe(false);
+  });
+  it("must name a pack that exists, and take its own id", () => {
+    const none = addUserPack(mod({ extends: "sepia", id: "mine", name: "Mine" }));
+    expect(none.ok ? [] : none.errors).toEqual([expect.stringContaining("theme.extends must name a pack you have: night")]);
+    const same = addUserPack(mod({ extends: "night", name: "Night again" }));
+    expect(same.ok).toBe(false);
+    const own = addUserPack(mod({ extends: "night", id: "night", name: "Night again" }));
+    expect(own.ok ? [] : own.errors).toEqual(['theme.id must differ from the pack it extends ("night")']);
+  });
+  it("is not part of a file read on its own", () => {
+    const r = parseThemePack(mod({ ...(packFile(BUILTIN_PACKS[0] as ThemePack).theme), extends: "night" }));
+    expect(r.ok ? [] : r.errors).toEqual(["theme.extends is not part of a theme file"]);
+  });
+});

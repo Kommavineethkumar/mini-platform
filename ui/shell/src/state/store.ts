@@ -27,6 +27,8 @@ import { viewParamsCommand } from "./viewParams";
 import { PopHandoff, reloadedNavigation, sessionHandoffStore, urlPopParams, type FrameHandoff } from "./popHandoff";
 import { createMotionSync } from "./motion";
 import { syncAppearance } from "./appearance";
+import { applyThemePack, packById, packNarrowRule, setInstalledPacks, themePackPref } from "./themePack";
+import { narrowHides } from "./packLayout";
 import { startAppLookBridge } from "./appLooks";
 import { CLAIM_GRACE_MS, ReviewTracker, type PendingReview } from "./installReviews";
 import { startTarget } from "./startPage";
@@ -160,7 +162,7 @@ export const confirmDlg = signal<{ title: string; body: string; confirm: string;
 
 export type SidebarMode = "full" | "rail" | "hidden";
 /** A single-surface `layout.mode` (X8) tucks the sidebar away like a narrow window does: ⌘\ still opens it as a sheet. */
-export const sidebarMode = computed<SidebarMode>(() => (layoutMode.value !== "shell" || winW.value < 800 || sidebarHidden.value ? "hidden" : winW.value < 1100 ? "rail" : sidebarCollapsed.value ? "rail" : "full"));
+export const sidebarMode = computed<SidebarMode>(() => (layoutMode.value !== "shell" || narrowHides(winW.value, packNarrowRule.value) || sidebarHidden.value ? "hidden" : winW.value < 1100 ? "rail" : sidebarCollapsed.value ? "rail" : "full"));
 /** Is the sidebar's list on screen: full width, or opened as a sheet in a narrow window (not the icon rail). Apps hear it as `sidebar {visible}` (CONTRACT § 5). */
 export const sidebarShown = computed(() => sidebarMode.value === "full" || sidebarSheet.value);
 export const maxPanes = computed(() => maxPanesFor(winW.value));
@@ -1081,6 +1083,7 @@ export async function refreshApps() {
   if (request !== appsSeq || (context !== active && !sameContext(context, active))) return;
   batch(() => {
     applyApps(list);
+    setInstalledPacks(list);
     const pruned = prune(layout.value, available);
     if (pruned !== layout.value) commit(pruned);
   });
@@ -1564,6 +1567,8 @@ effect(() => {
   if (material.material) document.documentElement.dataset.material = material.material; else delete document.documentElement.dataset.material;
   broadcast({ type: "theme", theme: resolvedTheme.value, ...material });
 });
+// A theme pack (state/themePack.ts) recolours the shell's own tokens. App frames do not hear it yet: they keep Mini's colours.
+effect(() => { applyThemePack(packById(themePackPref.value)); });
 // The accent and Increase contrast reach app frames too (CONTRACT § 5 `accent`, `contrast`): each frame hears its app's
 // effective value (a per-app look, else the global choice) for the resolved theme, on every change, and right after `init` when
 // it is not the default. Only registered app frames get them; native pages (host.webview, any website) never do.

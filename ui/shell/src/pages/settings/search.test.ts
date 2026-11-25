@@ -29,6 +29,8 @@ describe("searchSettings", () => {
     expect(searchSettings(SECTIONS, "theme")[0]).toMatchObject({ row: "theme" });
     expect(searchSettings(SECTIONS, "dark mode")[0]).toMatchObject({ value: "appearance", row: "theme" });
     expect(searchSettings(SECTIONS, "accent color")[0]).toMatchObject({ value: "appearance", row: "accent" });
+    expect(searchSettings(SECTIONS, "theme pack")[0]).toMatchObject({ value: "appearance", row: "theme-pack" });
+    expect(searchSettings(SECTIONS, "colour theme")[0]).toMatchObject({ value: "appearance", row: "theme-pack" });
     expect(searchSettings(SECTIONS, "density")[0]).toMatchObject({ value: "appearance", row: "density" });
     expect(searchSettings(SECTIONS, "reduce transparency")[0]).toMatchObject({ value: "appearance", row: "transparency" });
     expect(searchSettings(SECTIONS, "increase contrast")[0]).toMatchObject({ value: "appearance", row: "contrast" });
@@ -63,7 +65,7 @@ describe("searchSettings", () => {
 // Every section's rows are indexed: each literal row id in a section's files is reachable from search, and every id search names
 // exists in those files. Rows whose ids are built from data (`release-${key}`) are listed by hand.
 const FILES: Record<string, string[]> = {
-  appearance: ["Appearance", "../../frame/AutoLookSettings", "AppLooks", "LiquidGlass"], general: ["General", "Background"], notifications: ["Notifications", "TopbarAlerts"], voice: ["Voice"],
+  appearance: ["Appearance", "../../frame/AutoLookSettings", "AppLooks", "LiquidGlass", "ThemePacks"], general: ["General", "Background"], notifications: ["Notifications", "TopbarAlerts"], voice: ["Voice"],
   workspaces: ["Workspaces"], engine: ["engine"], diagnostics: ["Diagnostics"], running: ["Running"], about: ["About"], agent: ["AgentAccess"],
   models: ["Models"], agents: ["Agents"], "mcp-servers": ["McpServers"], vault: ["Vault"], accounts: ["Accounts"], developer: ["Developer"],
   privacy: ["Privacy", "PrivacyLock", "PrivacyWidgets", "PrivacyBackup"],

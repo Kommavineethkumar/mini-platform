@@ -55,6 +55,51 @@ export function parseContrast(v: unknown): "more" | null | undefined {
   return v === "more" ? "more" : v === null ? null : undefined;
 }
 
+/** The kit's tokens a theme pack may set in an app: surfaces and text (colours), the six radii (lengths), and a pack's own `x-` colours. */
+const PACK_COLOR = /^(?:ground|raised|raised2|desk|side|wash|field|ink|ink2|muted|faint|x-[a-z][a-z0-9-]{0,30})$/;
+const PACK_RADIUS = /^r-(?:xs|sm|md|lg|xl|2xl)$/;
+export const PACK_TOKENS_MAX = 48;
+
+/**
+ * Where a theme pack places an app's main field (the `pack` message's `layout.field`): above the content, under it, or
+ * under it as a floating capsule (`island`).
+ */
+export const PACK_FIELDS = ["top", "bottom", "island"] as const;
+export type PackField = (typeof PACK_FIELDS)[number];
+/**
+ * The `layout` of the shell's `pack` message (CONTRACT § 5): what the pack places inside an app. Only `field` today. A
+ * missing or null `layout`, or a word that is not on the list, places nothing, so the app keeps its own layout.
+ */
+export function parsePackLayout(v: unknown): { field?: PackField } {
+  if (!isRecord(v)) return {};
+  return (PACK_FIELDS as readonly unknown[]).includes(v.field) ? { field: v.field as PackField } : {};
+}
+
+/**
+ * The shell's `pack` message (CONTRACT § 5): `tokens` is `null` (no theme pack: the kit's own colours) or a map from a kit
+ * token name to its value. A colour is what `parseAccentColor` takes, or `#rrggbbaa`; a radius is a length in px from 0 to
+ * 99.99. A name that is not on the list or a value that is not of its kind is left out, so nothing arbitrary reaches a
+ * stylesheet. Anything that is not null or a map is undefined: the message is ignored and the root keeps what it has.
+ */
+export function parsePackTokens(v: unknown): Record<string, string> | null | undefined {
+  if (v === null) return null;
+  if (typeof v !== "object" || Array.isArray(v)) return undefined;
+  const out: Record<string, string> = {};
+  let n = 0;
+  for (const [k, raw] of Object.entries(v as Record<string, unknown>)) {
+    if (n >= PACK_TOKENS_MAX) break;
+    if (typeof raw !== "string" || raw.length > 32) continue;
+    const s = raw.trim().toLowerCase();
+    const value = PACK_RADIUS.test(k) ? (/^\d{1,2}(?:\.\d{1,2})?px$/.test(s) ? s : null)
+      : PACK_COLOR.test(k) ? (/^#[0-9a-f]{8}$/.test(s) ? s : parseAccentColor(s))
+      : null;
+    if (value === null) continue;
+    out[k] = value;
+    n++;
+  }
+  return out;
+}
+
 export const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
 
 /** True for a well-formed bridge envelope. Everything else on the message channel is ignored. */

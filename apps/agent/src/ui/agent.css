@@ -1099,6 +1099,15 @@ button.todo-strip:hover { background: var(--hover); }
   .ag-mail-subject { grid-column: 1 / -1; grid-row: 2; }
 }
 
+/* ---------------------------------------------------------------- a theme pack's field position
+   A pack that places the field at the top (the shell's `pack` message, written by the SDK as `data-pack-field` on
+   the root): the message box sits under the header, above everything else in the pane, and its menus open downwards.
+   A new chat keeps its centred box, and `bottom` is where the box already is. Only the drawn order changes; the
+   order of the markup, and so of the Tab key, is the same. */
+:root[data-pack-field="top"] .ag-main > .ag-head { order: -2; }
+:root[data-pack-field="top"] .ag-main > .composer-wrap:not(.hero) { order: -1; padding-top: 12px; padding-bottom: 0; }
+:root[data-pack-field="top"] .composer-wrap:not(.hero) :is(.effort-pop, .slash) { bottom: auto; top: calc(100% + 6px); }
+
 /* A bot's past chats: the list on its profile (a title over one quiet line, then Read and Delete) and the read-only
    thread a filed chat opens as. */
 .bot-past-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }

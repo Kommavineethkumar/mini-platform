@@ -8,6 +8,7 @@ import { api, explain } from "../api/client";
 import { callFrame, frameById, tapFrameMessages } from "../frame/bridge";
 import { columns } from "./layout";
 import { lockedNow } from "./audience";
+import { packFieldPlace } from "./themePack";
 import { appById, eventTaps, focusedId, isRuntimeWindow, layout, maxPanes, sidebarMode, toast, winW } from "./store";
 
 /** What each view's app published, by view (item) id. */
@@ -34,9 +35,14 @@ export interface BandView {
   tabChip: boolean;
 }
 
-/** The toolbar the band carries now, or null (nothing published, locked, too narrow, a runtime window, or several panes with the setting off). */
+/**
+ * The toolbar the band carries now, or null (nothing published, locked, too narrow, a runtime window, several panes with the setting off,
+ * or a theme pack that places the field at the bottom, as a bar or as an island: the app then draws its own bar under its page, and the band
+ * does not take it).
+ */
 export const bandView = computed<BandView | null>(() => {
   if (isRuntimeWindow || lockedNow.value) return null;
+  if (packFieldPlace.value === "bottom" || packFieldPlace.value === "island") return null;
   const tier = chromeTier(winW.value, coarsePointer());
   if (tier === "off") return null;
   const l = layout.value;
