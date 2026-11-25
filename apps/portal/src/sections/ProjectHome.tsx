@@ -7,7 +7,7 @@ import { useMemo, useState } from "preact/hooks";
 import { Button, Pill, Section, Select, Tile, ago } from "@mini/kit";
 import * as api from "../portal";
 import { Async, Note, run, useBusy, useResource } from "../kitx";
-import { useLive, useSession } from "../session";
+import { useSession } from "../session";
 import { bare } from "../util";
 import { dueText, type ProjectRow } from "../projects";
 import { snapshotIcon, snapshotLabel } from "../collab";
@@ -22,8 +22,7 @@ export function ProjectHome({ row, tasks, today }: { row: ProjectRow; tasks: Org
   const org = bare(s.org.id);
   const pid = row.projectId ? bare(row.projectId) : "";
   // `null` when this portal has no snapshots route at all, so an older deployment explains itself.
-  const shared = useResource(() => api.orMissing(api.snapshots(org, { project: pid, limit: 100 })), [org, pid], !pid);
-  useLive(["snapshots"], () => shared.reload());
+  const shared = useResource(() => api.orMissing(api.snapshots(org, { project: pid, limit: 100 })), [org, pid], !pid, ["snapshots"]);
   // The portfolios this person may read that include the project. Only these are read: a project member who is
   // neither lead nor listed viewer gets an empty list, so the section stays out of their way. A portal without
   // portfolios answers "not found" and the section is simply absent.

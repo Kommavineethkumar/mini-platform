@@ -109,7 +109,9 @@ The Vite preset (`defineMiniApp`) validates the manifest at build time (id, vers
 | `capabilities` | `CapabilityRequest[]` | What the app needs, each with a reason. |
 | `settings?` | `SettingDef[]` | Per-person options. |
 | `roles?` | `string[]` | `desktop`, `server`. Recorded; not enforced yet. |
-| `minHost?` | `string` | Minimum Mini version. |
+| `minHost?` | `string` | The oldest Mini this app works with (semver, inclusive). An older Mini refuses the install. |
+| `maxHost?` | `string` | The newest Mini this app works with (semver, inclusive). A newer Mini refuses the install. |
+| `dataVersion?` | `number` | The shape of the stored data this version reads (whole number, default 0). See [Moving your data to a new shape](#moving-your-data-to-a-new-shape). |
 | `orgSettings?` | `OrgSettingDef[]` | Settings org admins configure for the app (org → workspace → project); see PORTAL_API § App configuration. |
 | `widgets?` | `WidgetDef[]` | Widgets for the Dashboard (CONTRACT § 3.7). |
 | `intents?` | `IntentDef[]` | Intents this app handles (CONTRACT § 3.8). |
@@ -140,9 +142,74 @@ The Vite preset (`defineMiniApp`) validates the manifest at build time (id, vers
 | `category` | no | `browser`, `agent`, `developer`, `productivity`, `communication`, `data`, `admin` or `other` (default `other`) |
 | `entry` | apps, services, plugins | `{ui?, worker?}`: package paths such as `ui/index.html` and `worker.js`. Views need `entry.ui`; worker actions need `entry.worker`. Packs and extensions leave it out (a pack must not have a worker) |
 | `roles` | no | Where the app can run: `desktop`, `server`. Default `["desktop"]`. Recorded today; the host does not refuse on it yet |
-| `minHost` | no | Minimum Mini version (semver). An older Mini refuses the install with "This app needs Mini X or newer." |
+| `minHost` | no | The oldest Mini this app works with (semver, inclusive). An older Mini refuses the install and the update: "Name (id) needs Mini X or newer…". |
+| `maxHost` | no | The newest Mini this app works with (semver, inclusive). A newer Mini refuses the install and the update: "Name (id) works with Mini X or older…". Plain versions, not ranges; a value that is not a version, or a `minHost` above the `maxHost`, is a manifest error. Pre-release versions sort below their release and build metadata is ignored. |
+
+A pre-release is below its release: Mini `0.1.1-beta.1` is older than `0.1.1`, so `"minHost": "0.1.1"` refuses it. An app that should also run on pre-releases of that version declares the pre-release itself, for example `"minHost": "0.1.1-beta.1"` (this accepts `0.1.1-beta.1`, `0.1.1-beta.2` and `0.1.1`). The range is checked at install, update, developer-mode link and bundled-copy refresh only. An app that is already installed keeps running when Mini is upgraded past its `maxHost`; it is not checked again until its next update.
 
 Package limits: 50 MB, relative paths only, no `..`, no symlinks.
+
+## Moving your data to a new shape
+
+`dataVersion` is a whole number (default 0) that names the shape of your app's `storage.kv` data. Leave it alone while new
+versions can read the old data. When a version stores data in a new shape, raise it and export `migrateData` from `worker.js`
+(the manifest is refused with a `dataVersion` above 0 and no `entry.worker`):
+
+```js
+// worker.js — version 3.0.0, "dataVersion": 3. Notes used to be plain strings; now they are { text, done }.
+export async function migrateData({ from, to }, ctx) {
+  for (const key of (await ctx.cap("storage.kv", "list", { prefix: "note:" })).keys) {
+    const { value } = await ctx.cap("storage.kv", "get", { key });
+    if (from < 2 && typeof value === "string") {
+      await ctx.cap("storage.kv", "set", { key, value: { text: value, done: false } });   // shape 1 → 2
+    }
+    // shape 2 → 3: nothing to change for notes, so a jump from 1 straight to 3 needs only the step above
+  }
+}
+```
+
+What the host does:
+
+- **Once per update, not step by step.** When the installed version has `dataVersion` 1 and the new one has 3, `migrateData` is
+  called with `{ from: 1, to: 3 }`: write it so any older number can jump straight to yours. It runs once for every workspace
+  that has data for your app, including workspaces of accounts this Mini has since been signed out of, and the person's own
+  `storage.person` data (it runs with the workspace `~person`; the same `storage.kv` calls reach it).
+- **Once per app, not per install.** Your stored data is shared by every place the app is installed (for the person, in a
+  workspace, in a project), so Mini remembers which `dataVersion` the data is in, for the app. The first install or update
+  that raises it moves the data; the others find it already moved and do not call `migrateData` again.
+- **Before the new version opens.** It runs after the old version's worker and terminals have stopped and before the new
+  version is recorded. Until it ends, other writes to your data (the old UI, widgets, the Agent) are refused with "Name is
+  updating; try again in a moment."; reads go on.
+- **Only `storage.kv`.** Inside `migrateData` the worker can use its own `storage.kv` and nothing else: `net.fetch`, the vault,
+  files, other apps and asking the person are refused, whatever your app was granted. The new version's permissions are given
+  only after the migration has succeeded. Make the migration work from the stored data alone.
+- **Limits.** Each workspace gets 60 seconds. All the stored data together may be at most 16 MB (as stored), because the host
+  keeps a copy of it while the migration runs and for a day after.
+- **Safe to run again.** If anything fails (an error, the time limit, Mini quitting part-way), the host puts the copy back,
+  so the data is exactly what the old version wrote, and runs the migration again from that copy on the next try. A
+  migration that is interrupted never leaves half-moved data behind.
+
+What the person sees:
+
+- **On failure:** the update is refused, the old version stays installed with its data, and the update history and the Library
+  say "Name 3.0.0 could not move its data to the new version (…), so 2.4.0 stays." The error your migration threw is in
+  the brackets, so write messages a person can read.
+- **After success:** the history line says how many workspaces were migrated.
+- **Rollback:** for a day after the update the person (or a failed start) can go back to the old version. If the new version
+  has not written anything yet, the data from before the migration is put back with it. Once it has, the rollback is refused
+  ("…has changed its data since it moved it, so going back to 2.4.0 would lose that"), because the old version cannot read
+  the new shape.
+- **Older shape:** a version whose `dataVersion` is lower than the shape the data is in is refused at install and update ("…reads
+  data version 1, but its data has already been moved to version 3, so 2.4.0 stays"). Publish a new version instead. An install
+  elsewhere that is still on an older version does not open ("…cannot open its data: a newer copy … has moved the data") until
+  it is updated there too. A rollback is refused while such a newer install elsewhere reads the moved data.
+- **Too much data:** over 16 MB the update is refused before anything changes ("…needs to move 17 MB of stored data, but an
+  update can keep a copy of at most 16 MB, so 2.4.0 stays"). The person can remove some of the app's data and try again.
+- **Backups:** restoring a backup leaves out an app's data when the backup's copy is in another shape than the data here; the
+  restore report names the app and why. The retention sweep skips an app while its data is being moved.
+
+A bundled app that Mini refreshes at startup with a higher `dataVersion` goes through the same steps; if its migration fails,
+the installed copy stays and the history says why.
 
 ## views
 
@@ -412,5 +479,7 @@ Browser engine packs carry an engine block (protocol `mini.webview/1`, per-platf
 | An unknown capability id | Install |
 | A kind problem: a plugin with a view, nothing contributed, a declared `kind` that disagrees, a pack with a worker, a bad `pack` or `extends` | Build, `mini app check` and install |
 | A `skills` path that leaves the package (`..`, absolute, drive or backslash) | Install |
-| `minHost` newer than this Mini | Install |
+| `minHost` newer than this Mini, or `maxHost` older than it | Install, update and developer-mode link |
+| `dataVersion` above 0 without `entry.worker`; a `dataVersion` lower than the installed version's | Install and update |
+| `migrateData` failed, timed out, or the stored data is over 16 MB | Update (the old version stays) |
 | An `entry.ui`, `entry.worker` or `icon` file missing from the package | Pack and install |

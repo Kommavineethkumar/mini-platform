@@ -49,15 +49,15 @@ impl HostEnv for HostEnvImpl {
     }
 
     fn kv_set(&self, namespace: &str, key: &str, value: &Value) -> MiniResult<()> {
-        self.state.store.kv_set(namespace, key, value)
+        crate::apps::migrate::outside_write(&self.state, namespace, || self.state.store.kv_set(namespace, key, value))
     }
 
     fn kv_compare_exchange(&self, namespace: &str, key: &str, expected: Option<&Value>, value: Option<&Value>) -> MiniResult<bool> {
-        self.state.store.kv_compare_exchange(namespace, key, expected, value)
+        crate::apps::migrate::outside_write(&self.state, namespace, || self.state.store.kv_compare_exchange(namespace, key, expected, value))
     }
 
     fn kv_delete(&self, namespace: &str, key: &str) -> MiniResult<()> {
-        self.state.store.kv_delete(namespace, key).map(|_| ())
+        crate::apps::migrate::outside_write(&self.state, namespace, || self.state.store.kv_delete(namespace, key).map(|_| ()))
     }
 
     fn kv_list(&self, namespace: &str, prefix: &str) -> MiniResult<Vec<String>> {

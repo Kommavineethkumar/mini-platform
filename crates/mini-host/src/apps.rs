@@ -10,6 +10,8 @@ use serde_json::{json, Value};
 use std::io::{Cursor, Read};
 use std::path::{Path, PathBuf};
 
+pub mod migrate;
+
 pub const MAX_PACKAGE_BYTES: usize = 50 * 1024 * 1024;
 const MAX_UNPACKED_BYTES: u64 = 200 * 1024 * 1024;
 const MAX_ENTRIES: usize = 10_000;
@@ -104,15 +106,40 @@ pub fn parse_package(bytes: Vec<u8>) -> MiniResult<ParsedPackage> {
             return Err(bad(format!("entry.worker {w} is missing from the package")));
         }
     }
-    if let Some(min) = &manifest.min_host {
-        if let (Ok(min), Ok(me)) = (semver::Version::parse(min), semver::Version::parse(env!("CARGO_PKG_VERSION"))) {
-            if min > me {
-                return Err(bad(format!("This app needs Mini {min} or newer.")));
-            }
-        }
-    }
+    // The syntax of `minHost` and `maxHost` only. Whether this Mini is inside the range is `check_host_range`, called by the install,
+    // update and link entries: publishing and `mini app check` must work for an app aimed at another Mini.
+    manifest.host_range()?;
     let sha256 = sha256_hex(&bytes);
     Ok(ParsedPackage { manifest, sha256, bytes })
+}
+
+/// The one check of the Mini versions an app declares (`minHost` and `maxHost`, both inclusive, by semver precedence: build
+/// metadata is ignored and a prerelease sorts below its release). Every install, update, bundled-copy refresh and developer-mode link
+/// calls it (not `parse_package`, so publishing and `mini app check` work for an app aimed at another Mini).
+/// The message names the app, the range it declares and this Mini, and nothing has been written when it fires.
+pub fn check_host_range(manifest: &Manifest, host: &str) -> MiniResult<()> {
+    let (min, max) = manifest.host_range()?;
+    if min.is_none() && max.is_none() {
+        return Ok(());
+    }
+    let Ok(me) = semver::Version::parse(host) else { return Ok(()) };
+    let me = mini_contract::host_precedence(&me);
+    let declared = match (&manifest.min_host, &manifest.max_host) {
+        (Some(lo), Some(hi)) => format!("Mini {lo} to {hi}"),
+        (Some(lo), None) => format!("Mini {lo} or newer"),
+        (None, Some(hi)) => format!("Mini {hi} or older"),
+        (None, None) => return Ok(()),
+    };
+    let who = format!("{} ({})", manifest.name, manifest.id);
+    if let Some(min) = min.filter(|m| mini_contract::host_precedence(m) > me) {
+        return Err(bad(format!("{who} needs Mini {min} or newer (it declares {declared}), and this is Mini {host}. Update Mini first, then install or update this app."))
+            .with_detail(json!({ "reason": "host_too_old", "appId": manifest.id, "minHost": manifest.min_host, "maxHost": manifest.max_host, "host": host })));
+    }
+    if let Some(max) = max.filter(|m| mini_contract::host_precedence(m) < me) {
+        return Err(bad(format!("{who} works with Mini {max} or older (it declares {declared}), and this is Mini {host}. Install a version of the app made for this Mini, or use an older Mini."))
+            .with_detail(json!({ "reason": "host_too_new", "appId": manifest.id, "minHost": manifest.min_host, "maxHost": manifest.max_host, "host": host })));
+    }
+    Ok(())
 }
 
 fn check_entry_name(name: &str) -> MiniResult<()> {
@@ -720,47 +747,104 @@ pub fn refresh_bundled_installs(state: &HostState) -> Vec<String> {
             continue;
         }
         let Ok(bytes) = local_package_bytes(&prev.id) else { continue };
-        let bundled_sha = sha256_hex(&bytes);
-        let marker_ok = std::fs::read_to_string(prev.dir.join(".sha256"))
-            .map(|s| s.trim().eq_ignore_ascii_case(&bundled_sha))
-            .unwrap_or(false);
-        if prev.sha256.eq_ignore_ascii_case(&bundled_sha) && marker_ok {
-            continue;
-        }
-        let Ok(pkg) = parse_package(bytes) else { continue };
-        if pkg.manifest.version != prev.version || pkg.manifest.publisher.id != prev.manifest.publisher.id {
-            continue;
-        }
-        if !crate::updates::added_for(&prev, &serde_json::to_value(&pkg.manifest).unwrap_or(Value::Null)).is_empty() {
-            continue;
-        }
-        if check_action_ids(state, &pkg.manifest).is_err() {
-            continue;
-        }
-        let Ok(dir) = unpack(state, &pkg) else { continue };
-        let app = InstalledApp {
-            id: prev.id.clone(),
-            version: pkg.manifest.version.clone(),
-            manifest: pkg.manifest,
-            scope: prev.scope.clone(),
-            enabled: prev.enabled,
-            required: prev.required,
-            source: prev.source.clone(),
-            sha256: pkg.sha256,
-            installed_at: prev.installed_at,
-            dir,
-        };
-        if crate::updates::start_check(&app).is_err() {
-            continue;
-        }
-        if state.store.app_upsert(&app).is_ok() {
-            if prev.dir != app.dir {
-                remove_dir_if_unused(state, &prev.dir);
-            }
-            refreshed.push(app.id);
+        if let Some(id) = refresh_one(state, prev, bytes) {
+            refreshed.push(id);
         }
     }
     refreshed
+}
+
+/// Refresh one installed first-party app from the bundled `bytes`; `Some(id)` when it was refreshed. Never fails: a copy that
+/// cannot be used is left out and the installed one stays.
+fn refresh_one(state: &HostState, prev: InstalledApp, bytes: Vec<u8>) -> Option<String> {
+    let bundled_sha = sha256_hex(&bytes);
+    let marker_ok = std::fs::read_to_string(prev.dir.join(".sha256"))
+        .map(|s| s.trim().eq_ignore_ascii_case(&bundled_sha))
+        .unwrap_or(false);
+    if prev.sha256.eq_ignore_ascii_case(&bundled_sha) && marker_ok {
+        return None;
+    }
+    let pkg = match parse_package(bytes).and_then(|p| check_host_range(&p.manifest, env!("CARGO_PKG_VERSION")).map(|()| p)) {
+        Ok(pkg) => pkg,
+        Err(e) => {
+            tracing::warn!(app = %prev.id, error = %e.message, "the bundled copy was not refreshed");
+            return None;
+        }
+    };
+    if pkg.manifest.version != prev.version || pkg.manifest.publisher.id != prev.manifest.publisher.id {
+        return None;
+    }
+    // The same checks as an update (Task 13): a copy that reads an older shape of data than the data is in cannot open it, and data
+    // too large to keep a copy of cannot be moved. The installed copy and its data stay as they are, and startup goes on.
+    if let Err(e) = migrate::check_before(state, Some(&prev), &pkg.manifest) {
+        tracing::warn!(app = %prev.id, error = %e.message, "the bundled copy was not refreshed");
+        if e.detail.as_ref().and_then(|d| d["reason"].as_str()) == Some("data_too_large") {
+            crate::updates::record_failure(state, &prev.id, &pkg.manifest.version, &e.message, &prev.version);
+        }
+        return None;
+    }
+    if !crate::updates::added_for(&prev, &serde_json::to_value(&pkg.manifest).unwrap_or(Value::Null)).is_empty() {
+        return None;
+    }
+    if check_action_ids(state, &pkg.manifest).is_err() {
+        return None;
+    }
+    let Ok(dir) = unpack(state, &pkg) else { return None };
+    let app = InstalledApp {
+        id: prev.id.clone(),
+        version: pkg.manifest.version.clone(),
+        manifest: pkg.manifest,
+        scope: prev.scope.clone(),
+        enabled: prev.enabled,
+        required: prev.required,
+        source: prev.source.clone(),
+        sha256: pkg.sha256,
+        installed_at: prev.installed_at,
+        dir,
+    };
+    if crate::updates::start_check(&app).is_err() {
+        return None;
+    }
+    // The same path as an update (Task 13): other writes are held off, the data is copied to the journal, `migrateData` runs,
+    // and on any failure the data is put back, the installed copy stays and the update history says why. Startup goes on. The
+    // data version is recorded per app id, so when the app is installed in several scopes only the first refresh moves the data;
+    // the others find it already in the new shape. Like an update and a rollback, the move starts under the app's lock, so an
+    // uninstall that removes the data is never between its check and its removal while the data moves.
+    let lock = app_lock(&app.id);
+    let _one_at_a_time = lock.lock().unwrap_or_else(|e| e.into_inner());
+    let hold = migrate::raises(state, &app.manifest).unwrap_or(false).then(|| migrate::Hold::new(state, &app.id));
+    let migration = match &hold {
+        Some(hold) => match migrate::run(state, hold, Some(&prev), &app) {
+            Ok(m) => m,
+            Err(why) => {
+                if prev.dir != app.dir {
+                    remove_dir_if_unused(state, &app.dir);
+                }
+                let msg = format!("The bundled copy of {} {} could not move its data to the new version ({why}), so the installed copy stays.", app.manifest.name, app.version);
+                crate::updates::record_failure(state, &app.id, &app.version, &msg, &prev.version);
+                return None;
+            }
+        },
+        None => None,
+    };
+    if let Err(e) = state.store.app_upsert(&app) {
+        if let Some(m) = &migration {
+            if let Err(why) = migrate::restore(state, &app.id, &m.before, m.from) {
+                tracing::warn!(app = %app.id, error = %why, "the data of a failed refresh could not be put back");
+            }
+        }
+        tracing::warn!(app = %app.id, error = %e.message, "the bundled copy was not refreshed");
+        return None;
+    }
+    if let Some(m) = &migration {
+        migrate::finish(state, &app.id, m.to);
+        crate::updates::note_migrated(state, &app, &prev.version, m);
+    }
+    drop(hold);
+    if prev.dir != app.dir {
+        remove_dir_if_unused(state, &prev.dir);
+    }
+    Some(app.id)
 }
 
 /// A catalogue entry of a portal (or any other non-first-party source) may not claim Mini's namespace: it is left out of the
@@ -843,6 +927,7 @@ pub fn begin_install_with_options(
     options: InstallOptions,
 ) -> MiniResult<InstallOutcome> {
     let pkg = parse_package(bytes)?;
+    check_host_range(&pkg.manifest, env!("CARGO_PKG_VERSION"))?;
     let trusted_bundle = options.trust_first_party && source == "local" && is_bundled_package(&pkg.sha256);
     let source = &resolve_source(state, &pkg, source);
     check_namespace_in(state, &pkg.manifest, source, false)?;
@@ -968,8 +1053,13 @@ fn finish_install_with(
 ) -> MiniResult<InstalledApp> {
     // The one door every install, confirmed review and update goes through: the namespace rule holds here whatever the caller did.
     check_namespace_in(state, &pkg.manifest, source, update.is_some())?;
-    let dir = unpack(state, &pkg)?;
+    let lock = app_lock(&pkg.manifest.id);
+    let _one_at_a_time = lock.lock().unwrap_or_else(|e| e.into_inner());
     let previous = state.store.app_get(&pkg.manifest.id, &scope)?;
+    // A version that reads an older shape of data than the installed one wrote cannot open it, and data too large to keep a copy
+    // of cannot be moved: both are refused before anything changes.
+    migrate::check_before(state, previous.as_ref(), &pkg.manifest)?;
+    let dir = unpack(state, &pkg)?;
     let old_grants: Vec<Grant> = state.store.grant_list(Some(&pkg.manifest.id))?.into_iter().filter(|g| g.scope == scope).collect();
     let app = InstalledApp {
         id: pkg.manifest.id.clone(),
@@ -983,6 +1073,7 @@ fn finish_install_with(
         installed_at: now_ms(),
         dir,
     };
+    // This install's grant decisions, made in memory; they are written with the record in one transaction below.
     let mut candidate_grants = Vec::new();
     for c in &app.manifest.capabilities {
         if AUTO_GRANTED.contains(&c.id.as_str()) {
@@ -1028,25 +1119,82 @@ fn finish_install_with(
             });
         }
     }
+    // On a refusal below, drop the unpacked files of the new version (unless the installed copy uses the same folder).
+    let drop_files = |prev: Option<&InstalledApp>| {
+        if prev.is_none_or(|p| p.dir != app.dir) {
+            remove_dir_if_unused(state, &app.dir);
+        }
+    };
     // A start check before the new version goes live: if it cannot start, the old one stays exactly as it was.
     if let (Some(prev), Some(_)) = (&previous, &update) {
         if let Err(why) = crate::updates::start_check(&app) {
-            if prev.dir != app.dir {
-                remove_dir_if_unused(state, &app.dir);
-            }
+            drop_files(Some(prev));
             let msg = format!("{} {} could not start ({why}), so {} stays.", app.manifest.name, app.version, prev.version);
             crate::updates::record_failure(state, &app.id, &app.version, &msg, &prev.version);
             return Err(MiniError::new(ErrorCode::Conflict, msg).with_detail(json!({ "reason": "update_failed", "version": app.version, "kept": prev.version })));
         }
     }
-    match (previous, &update) {
-        // An update keeps the old files and grants for the rollback (updates.rs).
-        (Some(prev), Some(info)) => crate::updates::on_updated(state, &prev, &app, &old_grants, &candidate_grants, info)?,
-        (previous, _) => {
-            state.store.app_install(&app, &candidate_grants, None)?;
-            if let Some(prev) = previous.filter(|prev| prev.dir != app.dir) {
-                remove_dir_if_unused(state, &prev.dir);
+    // The installed code is about to be replaced: end the work the old code started (its terminals, worker
+    // calls and waiting UI calls) so none of it keeps running under the new version. If a terminal will not
+    // close, the old version stays installed (its record, its grants put back, the new files dropped), but
+    // its worker calls have already been stopped and its terminals asked to close; that work is not restarted.
+    if let Some(prev) = &previous {
+        if let Err(e) = stop_owned_work(state, &app.id, &prev.manifest.name, Sweep::Fail) {
+            drop_files(Some(prev));
+            return Err(e);
+        }
+    }
+    // The old version's work has stopped and the new one is not yet recorded: move the stored data to the shape the new version
+    // reads. From here until the new record is written, other writes to the app's data are refused (the hold). If the migration
+    // fails the data is put back, and the old version stays with it exactly as it was.
+    let hold = migrate::raises(state, &app.manifest)?.then(|| migrate::Hold::new(state, &app.id));
+    let migration = match &hold {
+        Some(hold) => match migrate::run(state, hold, previous.as_ref(), &app) {
+            Ok(m) => m,
+            Err(why) => {
+                drop_files(previous.as_ref());
+                let kept = previous.as_ref().map(|p| p.version.clone());
+                let msg = match &kept {
+                    Some(kept) => format!("{} {} could not move its data to the new version ({why}), so {kept} stays.", app.manifest.name, app.version),
+                    None => format!("{} {} could not move its data to the new version ({why}), so it was not installed.", app.manifest.name, app.version),
+                };
+                if let (Some(kept), Some(_)) = (&kept, &update) {
+                    crate::updates::record_failure(state, &app.id, &app.version, &msg, kept);
+                }
+                return Err(MiniError::new(ErrorCode::Conflict, msg).with_detail(json!({ "reason": "migration_failed", "version": app.version, "kept": kept })));
             }
+        },
+        None => None,
+    };
+    // On a refusal from here on the data must be what the installed copy reads again.
+    let put_data_back = |migration: &Option<migrate::Migration>| {
+        if let Some(m) = migration {
+            if let Err(why) = migrate::restore(state, &app.id, &m.before, m.from) {
+                tracing::warn!(app = %app.id, error = %why, "the data of a failed update could not be put back");
+            }
+        }
+    };
+    // Ruling 28: the migration ran before, and under none of, the new version's grants. Only now are this scope's grants replaced
+    // by this install's decisions, in the same transaction as the new record (an update also writes its probation record there);
+    // until it commits, the old copy's work has been stopped and every write to the app's data is still refused by the hold. If it
+    // fails nothing of it was written: the old record and grants stay, and so must the data and files they read.
+    let installed = match (&previous, &update) {
+        // An update keeps the old files, grants and (if it moved them) the data from before, for the rollback (updates.rs).
+        (Some(prev), Some(info)) => crate::updates::on_updated(state, prev, &app, &old_grants, &candidate_grants, info, migration.as_ref()),
+        _ => state.store.app_install(&app, &candidate_grants, None),
+    };
+    if let Err(e) = installed {
+        put_data_back(&migration);
+        drop_files(previous.as_ref());
+        return Err(e);
+    }
+    if let Some(m) = &migration {
+        migrate::finish(state, &app.id, m.to);
+    }
+    drop(hold);
+    if let (Some(prev), None) = (&previous, &update) {
+        if prev.dir != app.dir {
+            remove_dir_if_unused(state, &prev.dir);
         }
     }
     state.log(
@@ -1078,28 +1226,54 @@ fn remove_dir_if_unused(state: &HostState, dir: &Path) {
     }
 }
 
-pub fn uninstall(state: &HostState, id: &str, scope: &Scope, purge: bool) -> MiniResult<()> {
+/// Returns how many of the app's terminals were still running after the final sweep (0 normally).
+/// Blocks while it waits for the app's terminals to exit: call it off the async runtime.
+pub fn uninstall(state: &HostState, id: &str, scope: &Scope, purge: bool) -> MiniResult<usize> {
+    // A second uninstall of the same app waits here, then finds it gone.
+    let lock = app_lock(id);
+    let _one_at_a_time = lock.lock().unwrap_or_else(|e| e.into_inner());
     let app = state.store.app_get(id, scope)?.ok_or_else(|| MiniError::not_found("That app is not installed there."))?;
+    // Removing the data while a migration moves it is refused before anything is stopped or removed (fix round 2,
+    // item 5). Every migration starts under this app's lock, which is held here, so none can begin after this check.
+    if purge {
+        migrate::app_write(state, id, || Ok(()))?;
+    }
+    // Runtime resources (worker calls, terminals, UI invocations, tokens, sessions) are keyed by app id, not scope.
+    // They are ended when the removed install is the active effective install in the current context, or when no
+    // other enabled install of this app stays; they are left running when a distinct enabled install remains.
+    // Stop first. If stopping fails nothing has been removed: the app stays installed and listed (its worker
+    // calls are stopped all the same), and the person can try again.
+    let others: Vec<InstalledApp> = state.store.apps_by_id(id)?.into_iter().filter(|a| &a.scope != scope).collect();
+    let last_install = others.is_empty();
+    let has_other_enabled = others.iter().any(|a| a.enabled && !violates_namespace(a));
     let ctx = state.current_context()?;
-    let effective_before = visible_app(state, &ctx, id)?;
-    let removed_was_effective = effective_before.as_ref().is_some_and(|a| a.enabled && a.scope == *scope);
+    let removed_was_effective = visible_app(state, &ctx, id)?.is_some_and(|a| a.enabled && a.scope == *scope);
+    let mut stopped = None;
+    if removed_was_effective || !has_other_enabled {
+        stopped = Some(stop_owned_work(state, id, &app.manifest.name, Sweep::Fail)?);
+    }
+    let mut still_running = 0;
     state.store.app_delete(id, scope)?;
     state.store.grants_delete_for_app(id, Some(scope))?;
-    let remaining = state.store.apps_by_id(id)?;
-    let has_other_enabled = remaining.iter().any(|a| a.enabled && !violates_namespace(a));
-    // Runtime resources (worker calls, PTYs, UI invocations, tokens, sessions) are keyed by app id, not scope.
-    // Tear them down when the removed install was the active effective install in the current context, or when
-    // no enabled install of this app remains anywhere; leave them intact when a distinct effective install stays active.
-    let stopped = if removed_was_effective || !has_other_enabled {
-        Some(stop_runtime(state, id, &app.manifest.name, "uninstalled")?)
-    } else {
-        None
-    };
-    if remaining.is_empty() {
+    if last_install {
         state.store.grants_delete_for_app(id, None)?;
+        // A request that was already authenticated when the first stop ran can still open a terminal or a
+        // call before the rows went. Sweep once more now they are gone, before any file is removed.
+        // The rows are already gone, so this sweep must not abort: a survivor is reported, not an error.
+        // (Closing that window for good needs a check in the creation paths, which are in dispatch.rs.)
+        let swept = stop_owned_work(state, id, &app.manifest.name, Sweep::Report)?;
+        still_running = swept["stillRunning"].as_u64().unwrap_or(0) as usize;
+        if still_running > 0 {
+            tracing::warn!(app = id, still_running, "uninstall finished with terminals still running after the final sweep");
+        }
     }
     if purge {
-        state.store.kv_delete_namespace_prefix(&format!("app:{id}:"))?;
+        migrate::app_write(state, id, || {
+            state.store.kv_delete_namespace_prefix(&format!("app:{id}:"))?;
+            // The data is gone, so it is in no shape but the one the remaining copies (if any) would write (ruling 29).
+            let left = state.store.apps_by_id(id)?.iter().map(|a| a.manifest.data_version).max().unwrap_or(0);
+            migrate::set_recorded(state, id, left)
+        })?;
         state.store.kv_delete("core:app-settings", id)?;
         crate::sidebar::purge_app(state, id)?;
     }
@@ -1108,7 +1282,7 @@ pub fn uninstall(state: &HostState, id: &str, scope: &Scope, purge: bool) -> Min
     }
     let mut detail = json!({ "purge": purge, "scope": scope });
     if let Some(s) = stopped {
-        detail["stopped"] = s.to_json();
+        detail["stopped"] = s["stopped"].clone();
     }
     state.log(
         &Actor::User,
@@ -1122,10 +1296,13 @@ pub fn uninstall(state: &HostState, id: &str, scope: &Scope, purge: bool) -> Min
         None,
     );
     state.emit(Event::new("apps.changed", json!({ "appId": id, "change": "uninstalled" })));
-    Ok(())
+    Ok(still_running)
 }
 
+/// Turning an app off ends its work first, which can wait for its terminals to exit: call it off the async runtime.
 pub fn set_enabled(state: &HostState, id: &str, scope: Option<&Scope>, enabled: bool) -> MiniResult<()> {
+    let lock = app_lock(id);
+    let _one_at_a_time = lock.lock().unwrap_or_else(|e| e.into_inner());
     let targets: Vec<InstalledApp> = match scope {
         Some(s) => state.store.app_get(id, s)?.into_iter().collect(),
         None => find_app(state, id)?.into_iter().collect(),
@@ -1138,53 +1315,21 @@ pub fn set_enabled(state: &HostState, id: &str, scope: Option<&Scope>, enabled: 
     if enabled && legacy_package_mismatch(state, &app) {
         return Err(MiniError::new(ErrorCode::Conflict, "This installation's package no longer matches. Reinstall the app to turn it on."));
     }
-    state.store.app_set_enabled(id, &app.scope, enabled)?;
+    // Off: its terminals, worker calls, waiting UI calls, tokens and sessions end before the switch. If a
+    // terminal will not close, the app stays on (its worker calls are stopped all the same). Work belongs to the app id, not to one scope, so it is only
+    // ended when no other install of the app stays on (as uninstall does for the last install).
     if !enabled {
-        state.store.tokens_delete_for_app(id)?;
-        forget_sessions(state, id);
-    }
-    state.emit(Event::new("apps.changed", json!({ "appId": id, "change": if enabled { "enabled" } else { "disabled" } })));
-    Ok(())
-}
-
-struct StoppedRuntime {
-    worker_calls: usize,
-    terminals: usize,
-    ui_invocations: usize,
-    tokens: usize,
-}
-
-impl StoppedRuntime {
-    fn to_json(&self) -> Value {
-        json!({
-            "workerCalls": self.worker_calls,
-            "terminals": self.terminals,
-            "uiInvocations": self.ui_invocations,
-            "tokens": self.tokens,
-        })
-    }
-}
-
-fn stop_runtime(state: &HostState, id: &str, app_name: &str, reason: &str) -> MiniResult<StoppedRuntime> {
-    let worker_calls = state.worker.as_ref().map(|w| w.stop(id)).unwrap_or(0);
-    let terminals = state.pty.as_ref().map(|p| p.kill_owned(id)).unwrap_or(0);
-    let mut ui_invocations = 0;
-    {
-        let mut pending = state.ui_pending.lock().unwrap();
-        let ids: Vec<String> = pending.iter().filter(|(_, p)| p.app_id == id).map(|(k, _)| k.clone()).collect();
-        for k in ids {
-            if let Some(p) = pending.remove(&k) {
-                let _ = p.tx.send(Err(MiniError::new(ErrorCode::Conflict, format!("{app_name} was {reason}."))));
-                ui_invocations += 1;
-            }
+        if state.store.apps_by_id(id)?.iter().all(|a| a.scope == app.scope || !a.enabled) {
+            stop_owned_work(state, id, &app.manifest.name, Sweep::Fail)?;
+        } else {
+            // As before: open views fetch new tokens, and the app's sessions are forgotten.
+            state.store.tokens_delete_for_app(id)?;
+            forget_sessions(state, id);
         }
     }
-    let tokens = state.store.tokens_delete_for_app(id)?;
-    forget_sessions(state, id);
-    // Questions its runs asked can no longer be answered into a run that is gone.
-    crate::dispatch::expire_questions(state, None, Some(id));
-    state.emit(Event::new("island", json!({ "appId": id, "state": "rest", "text": "", "progress": null })).for_app(id));
-    Ok(StoppedRuntime { worker_calls, terminals, ui_invocations, tokens })
+    state.store.app_set_enabled(id, &app.scope, enabled)?;
+    state.emit(Event::new("apps.changed", json!({ "appId": id, "change": if enabled { "enabled" } else { "disabled" } })));
+    Ok(())
 }
 
 /// End everything an app is doing now without disabling it (`POST /api/v1/apps/{id}/stop`, CR F5):
@@ -1192,20 +1337,113 @@ fn stop_runtime(state: &HostState, id: &str, app_name: &str, reason: &str) -> Mi
 /// and agent-run tokens (open views must fetch new ones), and its island.
 pub fn stop_app(state: &HostState, id: &str) -> MiniResult<Value> {
     let app = find_app(state, id)?.ok_or_else(|| MiniError::not_found("That app is not installed."))?;
-    let stopped = stop_runtime(state, id, &app.manifest.name, "stopped")?.to_json();
+    stop_owned_work(state, id, &app.manifest.name, Sweep::Fail)
+}
+
+/// What to do when a terminal outlives the wait: the first stop fails (nothing has been removed yet);
+/// the sweep after the rows are deleted reports it and lets the removal finish.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) enum Sweep {
+    Fail,
+    Report,
+}
+
+/// A hang-up is only a request: a shell that ignores SIGHUP is killed about 1.5 s later. Poll `alive` until it
+/// reaches 0 or `bound` passes; then fail or report the survivors, as `mode` says. Returns the survivors.
+fn settle_terminals(mut alive: impl FnMut() -> usize, bound: std::time::Duration, mode: Sweep, name: &str) -> MiniResult<usize> {
+    let deadline = std::time::Instant::now() + bound;
+    loop {
+        let n = alive();
+        if n == 0 {
+            return Ok(0);
+        }
+        if std::time::Instant::now() >= deadline {
+            return match mode {
+                Sweep::Fail => Err(MiniError::new(
+                    ErrorCode::Conflict,
+                    format!("A terminal of {name} did not close, so the change was not made. Its worker calls were stopped and its terminals were asked to close; try again."),
+                )),
+                Sweep::Report => Ok(n),
+            };
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
+/// A store step of a sweep. The first stop returns its error (nothing has been removed yet, though the worker calls
+/// were stopped and the terminals asked to close); the sweep after
+/// the rows are deleted logs it and counts 0, so the removal still finishes.
+fn sweep_step(result: MiniResult<usize>, mode: Sweep, id: &str, what: &str) -> MiniResult<usize> {
+    match (result, mode) {
+        (Ok(n), _) => Ok(n),
+        (Err(e), Sweep::Fail) => Err(e),
+        (Err(e), Sweep::Report) => {
+            tracing::warn!(app = id, error = %e.message, "the final sweep could not {what}");
+            Ok(0)
+        }
+    }
+}
+
+fn owned_terminals_alive(id: &str) -> usize {
+    let pty = mini_caps::pty::PtyManager::global();
+    pty.list_with_owner()
+        .iter()
+        .filter(|(owner, _)| owner.as_deref() == Some(id))
+        .filter_map(|(_, info)| info["id"].as_str().map(str::to_string))
+        .filter(|sid| pty.exit_status(sid).is_none())
+        .count()
+}
+
+/// The work an app started, ended: worker calls, terminals, waiting UI calls, tokens, sessions, questions, island.
+/// Shared by Stop, Uninstall (the last install), Disable, and Upgrade and Rollback (before the code is replaced),
+/// so an app whose code is removed, replaced or switched off cannot leave a shell or a call running.
+/// With [`Sweep::Fail`], a terminal that will not close refuses the caller's change after the worker calls have
+/// been stopped and the terminals asked to close; waiting UI calls, tokens and sessions are left as they were.
+pub(crate) fn stop_owned_work(state: &HostState, id: &str, name: &str, mode: Sweep) -> MiniResult<Value> {
+    let worker_calls = state.worker.as_ref().map(|w| w.stop(id)).unwrap_or(0);
+    let terminals = state.pty.as_ref().map(|p| p.kill_owned(id)).unwrap_or(0);
+    let still_running = if terminals > 0 {
+        settle_terminals(|| owned_terminals_alive(id), std::time::Duration::from_millis(2500), mode, name)?
+    } else {
+        0
+    };
+    let mut ui_invocations = 0;
+    {
+        let mut pending = state.ui_pending.lock().unwrap();
+        let ids: Vec<String> = pending.iter().filter(|(_, p)| p.app_id == id).map(|(k, _)| k.clone()).collect();
+        for k in ids {
+            if let Some(p) = pending.remove(&k) {
+                let _ = p.tx.send(Err(MiniError::new(ErrorCode::Conflict, format!("{} was stopped.", name))));
+                ui_invocations += 1;
+            }
+        }
+    }
+    let tokens = sweep_step(state.store.tokens_delete_for_app(id), mode, id, "delete the app's tokens")?;
+    forget_sessions(state, id);
+    // Questions its runs asked can no longer be answered into a run that is gone.
+    crate::dispatch::expire_questions(state, None, Some(id));
+    state.emit(Event::new("island", json!({ "appId": id, "state": "rest", "text": "", "progress": null })).for_app(id));
     state.emit(Event::new("apps.changed", json!({ "appId": id, "change": "stopped" })));
     state.log(
         &Actor::User,
         Some(id),
         "app.stopped",
         None,
-        format!("Stopped {}", app.manifest.name),
+        format!("Stopped {}", name),
         "ok",
-        stopped.clone(),
+        json!({ "workerCalls": worker_calls, "terminals": terminals, "uiInvocations": ui_invocations, "tokens": tokens }),
         None,
         None,
     );
-    Ok(json!({ "id": id, "stopped": stopped }))
+    Ok(json!({ "id": id, "stillRunning": still_running, "stopped": { "workerCalls": worker_calls, "terminals": terminals, "uiInvocations": ui_invocations, "tokens": tokens } }))
+}
+
+/// One lock per app id: uninstall, upgrade, rollback and disable of one app run one after the other, so two
+/// uninstalls cannot both remove it. Held while the app's work is being stopped, so take it off the async runtime.
+pub(crate) fn app_lock(id: &str) -> std::sync::Arc<std::sync::Mutex<()>> {
+    static LOCKS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<std::sync::Mutex<()>>>>> = std::sync::OnceLock::new();
+    let mut locks = LOCKS.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
+    locks.entry(id.to_string()).or_default().clone()
 }
 
 /// An app that stopped or is gone has no sessions any more.
@@ -1263,6 +1501,7 @@ pub fn dev_link(state: &HostState, folder: &Path) -> MiniResult<InstalledApp> {
         ))
         .with_detail(json!({ "reason": "reserved_namespace", "appId": manifest.id, "source": DEV_SOURCE })));
     }
+    check_host_range(&manifest, env!("CARGO_PKG_VERSION"))?;
     check_action_ids(state, &manifest)?;
     let scope = Scope { kind: ScopeKind::User, id: None };
     state.store.grants_delete_for_app(&manifest.id, Some(&scope))?;
@@ -1474,6 +1713,30 @@ pub fn semver_gt(a: &str, b: &str) -> bool {
 }
 
 #[cfg(test)]
+mod sweep_tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn first_stop_fails_on_a_survivor_and_the_second_sweep_reports_it() {
+        let first = settle_terminals(|| 1, Duration::from_millis(60), Sweep::Fail, "T");
+        assert_eq!(first.unwrap_err().code, ErrorCode::Conflict);
+        // The second sweep must not abort the uninstall: it returns the count instead.
+        assert_eq!(settle_terminals(|| 2, Duration::from_millis(60), Sweep::Report, "T").unwrap(), 2);
+        assert_eq!(settle_terminals(|| 0, Duration::from_millis(60), Sweep::Report, "T").unwrap(), 0);
+    }
+
+    #[test]
+    fn a_store_error_fails_the_first_stop_and_is_only_logged_by_the_second_sweep() {
+        let broken = || Err(MiniError::new(ErrorCode::Internal, "disk I/O error"));
+        assert_eq!(sweep_step(broken(), Sweep::Fail, "a", "x").unwrap_err().code, ErrorCode::Internal);
+        assert_eq!(sweep_step(broken(), Sweep::Report, "a", "x").unwrap(), 0);
+        assert_eq!(sweep_step(Ok(3), Sweep::Report, "a", "x").unwrap(), 3);
+    }
+}
+#[cfg(test)]
+mod host_range_tests;
+#[cfg(test)]
 mod namespace_tests;
 #[cfg(test)]
 mod review_tests;
@@ -1586,5 +1849,309 @@ mod express_install_tests {
         assert_eq!(after.installed_at, app.installed_at);
         assert_eq!(std::fs::read_to_string(after.dir.join("icon.svg")).unwrap(), real_icon);
         assert!(refresh_bundled_installs(state).is_empty());
+    }
+
+    /// A refresh never runs a data migration (Task 13): a same-version copy that reads another data version is left alone.
+    #[test]
+    fn refresh_bundled_installs_skips_a_copy_with_another_data_version() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path()).memory_keystore().port(0).ui_dir(None).build().unwrap();
+        let state = &host.state;
+        let scope = Scope { kind: ScopeKind::User, id: None };
+        let InstallOutcome::Installed(mut app) =
+            begin_install(state, local_package_bytes("dev.mini.notes").unwrap(), scope.clone(), "local", false, true).unwrap()
+        else {
+            panic!("install")
+        };
+        std::fs::write(app.dir.join(".sha256"), "0".repeat(64)).unwrap();
+        app.sha256 = "0".repeat(64);
+        app.manifest.data_version += 1;
+        state.store.app_upsert(&app).unwrap();
+        migrate::set_recorded(state, &app.id, app.manifest.data_version).unwrap();
+
+        assert!(refresh_bundled_installs(state).is_empty());
+        let after = state.store.app_get("dev.mini.notes", &scope).unwrap().unwrap();
+        assert_eq!((after.sha256, after.manifest.data_version), (app.sha256, app.manifest.data_version));
+    }
+
+    /// The bundled notes package with `dataVersion` raised to `data_version` (same app version, so a refresh picks it up).
+    fn notes_with_data_version(data_version: u32) -> Vec<u8> {
+        notes_with(|m| m["dataVersion"] = json!(data_version))
+    }
+
+    /// The bundled notes package with its manifest changed by `edit`.
+    fn notes_with(edit: impl Fn(&mut Value)) -> Vec<u8> {
+        let bytes = local_package_bytes("dev.mini.notes").unwrap();
+        let mut zip = zip::ZipArchive::new(Cursor::new(&bytes)).unwrap();
+        let mut out = Vec::new();
+        {
+            let mut w = zip::ZipWriter::new(Cursor::new(&mut out));
+            for i in 0..zip.len() {
+                let mut f = zip.by_index(i).unwrap();
+                let name = f.name().unwrap().to_string();
+                let mut body = Vec::new();
+                std::io::Read::read_to_end(&mut f, &mut body).unwrap();
+                if name == "manifest.json" {
+                    let mut m: Value = serde_json::from_slice(&body).unwrap();
+                    edit(&mut m);
+                    body = m.to_string().into_bytes();
+                }
+                w.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+                w.write_all(&body).unwrap();
+            }
+            w.finish().unwrap();
+        }
+        out
+    }
+
+    /// The host the migration call looks into, and the capabilities it found granted while it ran.
+    type Probe = std::sync::Arc<std::sync::Mutex<(Option<std::sync::Weak<HostState>>, Vec<String>)>>;
+
+    /// Wraps every stored value as `{ "v2": old }` through the `storage.kv` capability it is given, unless the worker is told to fail.
+    struct Wrap {
+        fail: bool,
+        /// When set, the migration call notes here which capabilities the app had grants for while it ran (ruling 28).
+        probe: Option<Probe>,
+    }
+    impl mini_contract::WorkerExecutor for Wrap {
+        fn run(
+            &self,
+            app: InstalledApp,
+            action: String,
+            _input: Value,
+            actor: mini_contract::Actor,
+            ctx: mini_contract::Context,
+            _task: Option<String>,
+            env: std::sync::Arc<dyn mini_contract::HostEnv>,
+        ) -> mini_contract::BoxFuture<'static, MiniResult<Value>> {
+            let fail = self.fail;
+            let probe = self.probe.clone();
+            Box::pin(async move {
+                if action != "migrateData" {
+                    return Ok(Value::Null);
+                }
+                if let Some(probe) = probe {
+                    let mut p = probe.lock().unwrap();
+                    let state = p.0.as_ref().and_then(std::sync::Weak::upgrade).expect("probe state");
+                    p.1 = state.store.grant_list(Some(&app.id)).unwrap().into_iter().map(|g| g.capability).collect();
+                }
+                if fail {
+                    return Err(MiniError::internal("cannot convert"));
+                }
+                let kv = |op: &str, args: Value| env.cap(actor.clone(), app.id.clone(), ctx.clone(), "storage.kv".into(), op.into(), args);
+                let mini_contract::CapOutput::Json(list) = kv("list", json!({})).await? else { return Ok(Value::Null) };
+                for k in list["keys"].as_array().cloned().unwrap_or_default() {
+                    let mini_contract::CapOutput::Json(old) = kv("get", json!({ "key": k })).await? else { continue };
+                    kv("set", json!({ "key": k, "value": { "v2": old["value"] } })).await?;
+                }
+                Ok(json!({ "ok": true }))
+            })
+        }
+    }
+
+    fn refresh_host(fail: bool) -> (tempfile::TempDir, crate::Host, InstalledApp, String) {
+        refresh_host_with(Wrap { fail, probe: None })
+    }
+
+    fn refresh_host_with(worker: Wrap) -> (tempfile::TempDir, crate::Host, InstalledApp, String) {
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path())
+            .memory_keystore()
+            .port(0)
+            .ui_dir(None)
+            .capability(std::sync::Arc::new(mini_caps::kv::KvCap))
+            .worker(std::sync::Arc::new(worker))
+            .build()
+            .unwrap();
+        let scope = Scope { kind: ScopeKind::User, id: None };
+        let InstallOutcome::Installed(app) = begin_install(&host.state, local_package_bytes("dev.mini.notes").unwrap(), scope, "local", false, true).unwrap() else {
+            panic!("install")
+        };
+        let ns = format!("{}ws_a", migrate::prefix(&app.id));
+        host.state.store.kv_set(&ns, "note:1", &json!("milk")).unwrap();
+        (dir, host, *app, ns)
+    }
+
+    /// Q1: a bundled copy that raises `dataVersion` takes the update's path: the data is migrated before the copy is recorded.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn refresh_bundled_installs_migrates_the_data_of_a_copy_that_raises_the_data_version() {
+        let (_dir, host, app, ns) = refresh_host(false);
+        let state = &host.state;
+        let to = app.manifest.data_version + 1;
+        assert_eq!(refresh_one(state, app.clone(), notes_with_data_version(to)), Some(app.id.clone()));
+        let after = state.store.app_get(&app.id, &app.scope).unwrap().unwrap();
+        assert_eq!(after.manifest.data_version, to);
+        assert_eq!(state.store.kv_get(&ns, "note:1").unwrap(), Some(json!({ "v2": "milk" })));
+        let history = crate::updates::history(state, &app.id);
+        assert_eq!(history[0]["migrated"], json!({ "from": app.manifest.data_version, "to": to, "workspaces": 1 }), "{history:?}");
+        assert!(state.store.kv_get(migrate::JOURNAL_NS, &app.id).unwrap().is_none());
+    }
+
+    /// Q1: when that migration fails the installed copy and its data stay exactly as they were, the history says why, and startup
+    /// goes on (no panic, no error).
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn refresh_bundled_installs_keeps_the_installed_copy_when_the_migration_fails() {
+        let (_dir, host, app, ns) = refresh_host(true);
+        let state = &host.state;
+        let before = state.store.kv_export_namespace_prefix(&migrate::prefix(&app.id)).unwrap();
+        assert_eq!(refresh_one(state, app.clone(), notes_with_data_version(app.manifest.data_version + 1)), None);
+        let after = state.store.app_get(&app.id, &app.scope).unwrap().unwrap();
+        assert_eq!((after.sha256, after.manifest.data_version), (app.sha256.clone(), app.manifest.data_version));
+        assert_eq!(state.store.kv_export_namespace_prefix(&migrate::prefix(&app.id)).unwrap(), before);
+        assert_eq!(state.store.kv_get(&ns, "note:1").unwrap(), Some(json!("milk")));
+        let history = crate::updates::history(state, &app.id);
+        assert_eq!(history[0]["result"], "failed", "{history:?}");
+        assert!(history[0]["error"].as_str().unwrap().contains("could not move its data"), "{history:?}");
+        assert!(!state.moving.is_held(&app.id));
+    }
+
+    /// Fix round 2, item 2: a bundled copy that raises `dataVersion` is held to the same size limit as an update. Data too large to
+    /// keep a copy of is not moved: the installed copy and its data stay, nothing runs, and the history says why.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn refresh_bundled_installs_refuses_to_move_data_over_the_copy_limit() {
+        let (_dir, host, app, ns) = refresh_host(false);
+        let state = &host.state;
+        let mb = "x".repeat(1 << 20);
+        for i in 0..=(migrate::COPY_MAX_BYTES >> 20) {
+            state.store.kv_set(&ns, &format!("big:{i}"), &json!(mb)).unwrap();
+        }
+        let before = state.store.kv_export_namespace_prefix(&migrate::prefix(&app.id)).unwrap();
+        assert_eq!(refresh_one(state, app.clone(), notes_with_data_version(app.manifest.data_version + 1)), None);
+        let after = state.store.app_get(&app.id, &app.scope).unwrap().unwrap();
+        assert_eq!((after.sha256, after.manifest.data_version), (app.sha256.clone(), app.manifest.data_version));
+        assert_eq!(state.store.kv_export_namespace_prefix(&migrate::prefix(&app.id)).unwrap(), before, "no migration ran");
+        assert_eq!(migrate::recorded(state, &app.id).unwrap(), app.manifest.data_version);
+        let history = crate::updates::history(state, &app.id);
+        assert_eq!(history[0]["result"], "failed", "{history:?}");
+        assert!(history[0]["error"].as_str().unwrap().contains("an update can keep a copy of at most 16 MB"), "{history:?}");
+        assert!(state.store.kv_get(migrate::JOURNAL_NS, &app.id).unwrap().is_none());
+    }
+
+    /// Fix round 2, item 5: an uninstall that removes the data while that data is being moved is refused in plain words before
+    /// anything is removed: the app stays installed with its grants and its data, and the same uninstall works once it is done.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_uninstall_that_removes_the_data_waits_for_a_migration_in_progress() {
+        let (_dir, host, app, ns) = refresh_host(false);
+        let state = &host.state;
+        let grants = state.store.grant_list(Some(&app.id)).unwrap().len();
+        {
+            let _hold = migrate::Hold::new(state, &app.id);
+            let err = uninstall(state, &app.id, &app.scope, true).unwrap_err();
+            assert_eq!(err.message, format!("{} is updating; try again in a moment.", app.manifest.name));
+            assert!(state.store.app_get(&app.id, &app.scope).unwrap().is_some(), "still installed");
+            assert_eq!(state.store.grant_list(Some(&app.id)).unwrap().len(), grants, "grants kept");
+            assert_eq!(state.store.kv_get(&ns, "note:1").unwrap(), Some(json!("milk")), "data kept");
+        }
+        uninstall(state, &app.id, &app.scope, true).unwrap();
+        assert!(state.store.app_get(&app.id, &app.scope).unwrap().is_none());
+        assert_eq!(state.store.kv_get(&ns, "note:1").unwrap(), None);
+    }
+
+    /// Important (fix round 2): the data is shared by every scope's copy, so it is migrated once. The first copy to raise
+    /// `dataVersion` moves it; the second finds it already in the new shape and does not move it again. Until it is updated,
+    /// the other scope's older copy does not open (ruling 29).
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_data_shared_by_two_scopes_is_migrated_once() {
+        let (_dir, host, app, ns) = refresh_host(false);
+        let state = &host.state;
+        let ws = Scope { kind: ScopeKind::Workspace, id: Some("ws_a".into()) };
+        let InstallOutcome::Installed(other) = begin_install(state, local_package_bytes("dev.mini.notes").unwrap(), ws.clone(), "local", false, true).unwrap() else {
+            panic!("install in a workspace")
+        };
+        let to = app.manifest.data_version + 1;
+        assert_eq!(refresh_one(state, app.clone(), notes_with_data_version(to)), Some(app.id.clone()));
+        assert_eq!(state.store.kv_get(&ns, "note:1").unwrap(), Some(json!({ "v2": "milk" })));
+        assert_eq!(migrate::recorded(state, &app.id).unwrap(), to);
+        let e = migrate::check_open(state, &other).unwrap_err();
+        assert!(e.message.contains("in workspace ws_a cannot open its data"), "{}", e.message);
+
+        assert_eq!(refresh_one(state, *other, notes_with_data_version(to)), Some(app.id.clone()));
+        assert_eq!(state.store.kv_get(&ns, "note:1").unwrap(), Some(json!({ "v2": "milk" })), "not wrapped a second time");
+        let after = state.store.app_get(&app.id, &ws).unwrap().unwrap();
+        assert_eq!(after.manifest.data_version, to);
+        migrate::check_open(state, &after).unwrap();
+        let migrated = crate::updates::history(state, &app.id).iter().filter(|h| !h["migrated"].is_null()).count();
+        assert_eq!(migrated, 1, "the history records one migration");
+    }
+
+    /// Ruling 28: the migration runs before the new version's grants are written, so it runs under none of them; they exist once
+    /// the new version is recorded.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_new_versions_grants_are_written_after_the_migration() {
+        let probe = std::sync::Arc::new(std::sync::Mutex::new((None, Vec::new())));
+        let (_dir, host, app, _ns) = refresh_host_with(Wrap { fail: false, probe: Some(probe.clone()) });
+        let state = &host.state;
+        probe.lock().unwrap().0 = Some(std::sync::Arc::downgrade(&host.state));
+        let to = app.manifest.data_version + 1;
+        let bytes = notes_with(|m| {
+            m["dataVersion"] = json!(to);
+            m["capabilities"].as_array_mut().unwrap().push(json!({ "id": "net.fetch", "reason": "Sync", "constraints": { "hosts": ["example.test"] } }));
+        });
+        let pkg = parse_package(bytes).unwrap();
+        let accepted = ["net.fetch".to_string()];
+        finish_install_with(state, pkg, app.scope.clone(), "local", false, Accepted::Ids(&accepted), None).unwrap();
+        let during = probe.lock().unwrap().1.clone();
+        assert!(!during.iter().any(|c| c == "net.fetch"), "no new grant during the migration: {during:?}");
+        let after: Vec<String> = state.store.grant_list(Some(&app.id)).unwrap().into_iter().map(|g| g.capability).collect();
+        assert!(after.iter().any(|c| c == "net.fetch"), "the grant exists once the version is recorded: {after:?}");
+    }
+
+    /// Removing the data on uninstall leaves it in no shape but the remaining copies' (none: version 0), so a fresh install of an
+    /// older version is not refused afterwards.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_uninstall_that_removes_the_data_resets_its_data_version() {
+        let (_dir, host, app, _ns) = refresh_host(false);
+        let state = &host.state;
+        assert_eq!(refresh_one(state, app.clone(), notes_with_data_version(app.manifest.data_version + 2)), Some(app.id.clone()));
+        uninstall(state, &app.id, &app.scope, true).unwrap();
+        assert_eq!(migrate::recorded(state, &app.id).unwrap(), 0);
+        let InstallOutcome::Installed(_) = begin_install(state, local_package_bytes("dev.mini.notes").unwrap(), app.scope.clone(), "local", false, true).unwrap() else {
+            panic!("reinstall")
+        };
+    }
+    /// Ruling 29: a rollback that would put the data back to an older shape is refused while another scope's copy already reads
+    /// the moved shape; the new version and the data stay. With no such copy the rollback records the earlier data version.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_rollback_is_refused_while_another_scope_reads_the_moved_data() {
+        let (_dir, host, app, ns) = refresh_host(false);
+        let state = &host.state;
+        let ws = Scope { kind: ScopeKind::Workspace, id: Some("ws_a".into()) };
+        let InstallOutcome::Installed(other) = begin_install(state, local_package_bytes("dev.mini.notes").unwrap(), ws.clone(), "local", false, true).unwrap() else {
+            panic!("install in a workspace")
+        };
+        let to = app.manifest.data_version + 1;
+        let newer = notes_with(|m| {
+            m["version"] = json!("9.9.9");
+            m["dataVersion"] = json!(to);
+        });
+        let info = crate::updates::UpdateInfo { from: app.version.clone(), added: vec![], via: "click".into() };
+        finish_install_with(state, parse_package(newer).unwrap(), app.scope.clone(), "local", false, Accepted::Keep, Some(info)).unwrap();
+        assert_eq!(refresh_one(state, *other, notes_with_data_version(to)), Some(app.id.clone()), "the workspace copy now reads the moved data");
+
+        let e = crate::updates::rollback(state, &app.id, &app.scope, "screen blank").unwrap_err();
+        assert_eq!(e.detail.as_ref().unwrap()["reason"], "data_in_use", "{}", e.message);
+        assert!(e.message.contains("in workspace:ws_a already reads the data 9.9.9 moved"), "{}", e.message);
+        assert_eq!(state.store.app_get(&app.id, &app.scope).unwrap().unwrap().version, "9.9.9");
+        assert_eq!(state.store.kv_get(&ns, "note:1").unwrap(), Some(json!({ "v2": "milk" })));
+        assert_eq!(migrate::recorded(state, &app.id).unwrap(), to);
+    }
+
+    /// With no other copy reading the moved data, the rollback puts it back and records the earlier data version.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_rollback_records_the_earlier_data_version() {
+        let (_dir, host, app, ns) = refresh_host(false);
+        let state = &host.state;
+        let to = app.manifest.data_version + 1;
+        let newer = notes_with(|m| {
+            m["version"] = json!("9.9.9");
+            m["dataVersion"] = json!(to);
+        });
+        let info = crate::updates::UpdateInfo { from: app.version.clone(), added: vec![], via: "click".into() };
+        finish_install_with(state, parse_package(newer).unwrap(), app.scope.clone(), "local", false, Accepted::Keep, Some(info)).unwrap();
+        assert_eq!(migrate::recorded(state, &app.id).unwrap(), to);
+        crate::updates::rollback(state, &app.id, &app.scope, "screen blank").unwrap();
+        assert_eq!(state.store.kv_get(&ns, "note:1").unwrap(), Some(json!("milk")));
+        assert_eq!(migrate::recorded(state, &app.id).unwrap(), app.manifest.data_version);
+        assert!(state.store.kv_get(migrate::JOURNAL_NS, &app.id).unwrap().is_none(), "the rollback's journal is cleared");
     }
 }

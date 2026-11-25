@@ -120,12 +120,26 @@ Checks decision records (docs/PORTAL_API.md § Decision records) against a real,
 
 ```sh
 tools/gate.sh --fast               # check-case, typecheck, lint (Biome + clippy ratchet), JS tests, cargo test
-tools/gate.sh                      # --fast plus pnpm build, cargo build, cargo deny check bans licenses sources
+tools/gate.sh                      # --fast plus browser suites, pnpm build, cargo build, cargo deny check bans licenses sources
 tools/gate.sh --e2e --binary PATH  # also run tools/e2e/gate-list.txt (binary exported as MINI_E2E_BINARY; required)
 bash tools/gate.test.sh            # tests for the gate itself
 ```
 
 Every step runs even after a failure. One line per step (`PASS|FAIL|MISSING <step> <seconds>s`), then a summary naming every failed and missing step. A step whose tool, script or list file is absent is `MISSING` and fails the gate. Step logs go to the directory printed first (`GATE_LOG_DIR` to choose it); the last 20 lines of a failed step are shown. Paths the run itself changed in the tree are listed under `DIRTIED`. `CARGO_TARGET_DIR` is respected, never set.
+
+| Step | Command | In |
+|------|---------|----|
+| `check-case` | `node tools/check-case.mjs` | `--fast` and default |
+| `typecheck` | `pnpm typecheck` | `--fast` and default |
+| `lint` | `pnpm lint` | `--fast` and default |
+| `test` | `pnpm -r --no-bail test` | `--fast` and default |
+| `browser-test` | `pnpm test:browser`: every app's browser suites against a mock host, one app at a time, stopping at the first failing app; served from source by Vite, so no build first; about a minute or a little over (58 to 61 s on an M-series Mac), so not in `--fast` | default |
+| `cargo-test` | `cargo test --workspace --locked` | `--fast` and default |
+| `build` | `pnpm build` | default |
+| `cargo-build` | `cargo build --workspace --locked` | default |
+| `cargo-deny` | `cargo deny check bans licenses sources` | default |
+
+`browser-test` launches the Chrome at `CHROME_PATH`, or at `CHROME` (the variable the e2e scripts read), or at `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`. If none of these is an executable file the step is `MISSING` (reason: `Chrome not found at <path>`) and fails the gate; it is never reported as a pass.
 
 Each step has a time limit, 1200 seconds unless `GATE_STEP_TIMEOUT` (whole seconds) says otherwise. A step that runs past it is stopped with its child processes (TERM, then KILL after 3 seconds) and reported as `FAIL <step> <seconds>s (timed out after <limit>s)`; the summary lists it under `timed out:`.
 

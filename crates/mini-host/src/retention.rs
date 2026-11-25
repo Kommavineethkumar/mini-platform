@@ -164,6 +164,14 @@ pub fn answer_preview(state: &HostState, choice: &str, now: i64) -> MiniResult<V
     Ok(preview(state, now))
 }
 
+/// A write the sweep makes to an app's data is skipped (0 rows) while that app's data is being moved to a new version (Task 13).
+fn skip_moving(r: MiniResult<usize>) -> MiniResult<usize> {
+    match r {
+        Err(e) if crate::apps::migrate::is_updating(&e) => Ok(0),
+        other => other,
+    }
+}
+
 /// Run the sweep. `now` is injected so tests control the clock. Writes one `retention.sweep` activity row
 /// with counts only.
 pub fn sweep(state: &HostState, now: i64) -> MiniResult<Value> {
@@ -195,7 +203,8 @@ pub fn sweep(state: &HostState, now: i64) -> MiniResult<Value> {
                     // Only rows older than the limit that were also written after the answer can expire.
                     cutoff = cutoff.min(doc["keepBefore"].as_i64().unwrap_or(cutoff));
                 }
-                n += state.store.kv_delete_older(&d.app, &d.prefix, cutoff)?;
+                // An app whose data is being moved to a new version is skipped this time; the next sweep catches up.
+                n += skip_moving(crate::apps::migrate::app_write(state, &d.app, || state.store.kv_delete_older(&d.app, &d.prefix, cutoff)))?;
             }
             report["transcripts"] = json!(n);
             doc["sweptOnce"] = json!(true);
@@ -207,7 +216,7 @@ pub fn sweep(state: &HostState, now: i64) -> MiniResult<Value> {
     for d in decls.iter().filter(|d| d.class == "history") {
         let days = declared_days(&eff["history"], d.days);
         if days > 0 {
-            app_history += state.store.kv_delete_older(&d.app, &d.prefix, now - days * DAY_MS)?;
+            app_history += skip_moving(crate::apps::migrate::app_write(state, &d.app, || state.store.kv_delete_older(&d.app, &d.prefix, now - days * DAY_MS)))?;
         }
     }
     let a_days = eff["audit"]["days"].as_i64().unwrap_or(0);
@@ -249,7 +258,7 @@ fn prune_browser_kv(state: &HostState, drop: impl Fn(i64) -> bool) -> MiniResult
         let keep: Vec<Value> = list.iter().filter(|e| !e["visitedAt"].as_i64().is_some_and(&drop)).cloned().collect();
         if keep.len() != list.len() {
             removed += list.len() - keep.len();
-            state.store.kv_set(&ns, BROWSER_HISTORY_KEY, &Value::Array(keep))?;
+            skip_moving(crate::apps::migrate::app_write(state, BROWSER_APP, || state.store.kv_set(&ns, BROWSER_HISTORY_KEY, &Value::Array(keep))).map(|()| 0))?;
         }
     }
     Ok(removed)
@@ -285,7 +294,7 @@ pub fn clear_history(state: &HostState, since: Option<i64>, agent_only: bool, ru
             .collect();
         if keep.len() != list.len() {
             app += list.len() - keep.len();
-            state.store.kv_set(&ns, BROWSER_HISTORY_KEY, &Value::Array(keep))?;
+            skip_moving(crate::apps::migrate::app_write(state, BROWSER_APP, || state.store.kv_set(&ns, BROWSER_HISTORY_KEY, &Value::Array(keep))).map(|()| 0))?;
         }
     }
     forget_run_names(state);

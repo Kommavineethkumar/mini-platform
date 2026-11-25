@@ -2,17 +2,20 @@
 // Extends tools/app-release-pilot.mjs (install, upgrade, rollback, refusals) with what that pilot leaves out:
 //   * an upgrade whose verification fails (empty background code) is refused and the installed version stays;
 //   * an upgrade that adds a permission installs nothing until the review is confirmed, and grants carry across versions;
-//   * the minHost range at its edges (older, equal, the final release of this prerelease, far newer) and an unknown range key;
+//   * the minHost and maxHost range at its edges (older, equal, the final release of this prerelease, far newer), a range that is not
+//     versions, and an update outside the range (refused, the installed version keeps running);
 //   * placement (the saved layout), settings and data survive upgrade, rollback and a failed upgrade;
 //   * a LIVE neighbour: a Terminal PTY session keeps the same id and process through the whole lifecycle;
-//   * package-owned work: a PTY the pilot app spawned is killed by Stop, and what uninstall does to one.
+//   * package-owned work: a PTY the pilot app spawned is killed by Stop, and by uninstall.
+//   * data migration (Task 13): a higher `dataVersion` runs the app's `migrateData` before the version opens; a failed migration
+//     leaves the old version and its data as they were; a rollback puts the data from before back; an older `dataVersion` is refused.
 // No UI is opened; every step goes through the host API or the `mini` CLI. Nothing is published outside the scratch portal.
 //
 //   node tools/e2e/app-release.e2e.mjs --binary target/debug/mini [--scratch DIR] [--evidence FILE]
 //
 // Needs apps/notes/dist (pnpm --dir apps/notes build) and a `mini` built with dev.mini.terminal in its local catalog.
-// Exit 1 when a required check fails. Known gaps are printed as GAP lines and recorded in the evidence file; they do not fail
-// the run, but a GAP whose behaviour changes is printed as CHANGED so the evidence is updated.
+// Exit 1 when a required check fails. It has no known gaps since Task 13 turned the data-migration gap into checks; the summary
+// line and the evidence file keep their `gaps` count (0) so the gate list reads them the same way.
 import { spawn, spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
@@ -43,12 +46,6 @@ const check = (area, name, ok, detail = "") => {
   console.log(`${ok ? "  ok  " : "  FAIL"} [${area}] ${name}${detail ? "  — " + detail : ""}`);
   if (!ok) failed++;
   return !!ok;
-};
-/** A known gap: record what the host does today. `expectedToday` is the behaviour the evidence doc describes. */
-const gap = (area, name, observed, expectedToday, detail = "") => {
-  const same = observed === expectedToday;
-  results.push({ area, name, kind: "gap", observed, expectedToday, changed: !same, detail: String(detail ?? "") });
-  console.log(`  ${same ? "GAP " : "CHANGED"} [${area}] ${name}: ${observed}${detail ? "  — " + detail : ""}`);
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
@@ -229,13 +226,49 @@ async function main() {
     const got = r.status === 0;
     matrix.push({ minHost: minHost ?? "(none)", host: HOST_VERSION, installed: got, message: (r.stderr || "").trim() });
     check("compat", `minHost ${label} → ${accept ? "installs" : "refused"}`, got === accept, (r.stderr || "").trim());
+    if (!accept) check("compat", `minHost ${label}: the refusal reads "needs Mini ${minHost} or newer ... Update Mini first, then install or update this app."`, (r.stderr || "").includes(`needs Mini ${minHost} or newer (it declares Mini ${minHost} or newer), and this is Mini ${HOST_VERSION}. Update Mini first, then install or update this app.`), (r.stderr || "").trim().slice(0, 300));
     if (got) await host("DELETE", `/apps/${id}?purge=1`);
   }
-  // An upper bound / API range is not part of the manifest today: a package cannot say "not on Mini 2".
-  const mx = stageMinimal("maxhost", "com.pilot.maxhost", { maxHost: "0.1.0" });
-  const mxr = mx.sha ? mini(["app", "install", mx.file, "--yes"]) : { status: 1, stderr: mx.packErr };
-  gap("compat", "manifest has no maxHost/API range; a maxHost key is", mxr.status === 0 ? "ignored (installed)" : "refused as unknown", "ignored (installed)", (mxr.stderr || "").trim().slice(0, 140));
-  if (mxr.status === 0) await host("DELETE", `/apps/com.pilot.maxhost?purge=1`);
+  // maxHost is the inclusive upper bound; minHost and maxHost together make the range an app declares.
+  const ranges = [
+    ["maxHost 0.1.0 (below this host)", { maxHost: "0.1.0" }, false, /0\.1\.0/],
+    ["maxHost 0.0.1 (far below)", { maxHost: "0.0.1" }, false, /0\.0\.1/],
+    [`maxHost equal ${HOST_VERSION}`, { maxHost: HOST_VERSION }, true],
+    ["maxHost 99.0.0 (above this host)", { maxHost: "99.0.0" }, true],
+    ["minHost 0.1.0 + maxHost 99.0.0 (inside)", { minHost: "0.1.0", maxHost: "99.0.0" }, true],
+    ["minHost 0.0.1 + maxHost 0.0.9 (below)", { minHost: "0.0.1", maxHost: "0.0.9" }, false, /0\.0\.1 to 0\.0\.9/],
+    ["minHost 2.0.0 + maxHost 1.0.0 (backwards)", { minHost: "2.0.0", maxHost: "1.0.0" }, false, /minHost/],
+    ["maxHost banana (not a version)", { maxHost: "banana" }, false, /maxHost/],
+  ];
+  const noUnknown = [];
+  for (const [label, extra, accept, message] of ranges) {
+    const id = `com.pilot.range${matrix.length}`;
+    const p = stageMinimal(`range${matrix.length}`, id, extra);
+    const r = p.sha ? mini(["app", "install", p.file, "--yes"]) : { status: 1, stderr: p.packErr };
+    const got = r.status === 0;
+    const err = (r.stderr || "").trim();
+    matrix.push({ ...extra, host: HOST_VERSION, installed: got, message: err });
+    check("compat", `${label} → ${accept ? "installs" : "refused"}`, got === accept, err);
+    if (message) check("compat", `${label}: the refusal names the range and this host`, message.test(err) && (extra.maxHost === "banana" || extra.minHost === "2.0.0" || err.includes(HOST_VERSION)), err);
+    if (!got) check("compat", `${label}: nothing registered`, !(await appRow(id)));
+    if (got) await host("DELETE", `/apps/${id}?purge=1`);
+    noUnknown.push(/unknown/i.test(err));
+  }
+  check("compat", "maxHost is a known manifest field (no unknown-field warning)", !noUnknown.some(Boolean));
+
+  // An update outside the declared range is refused and the installed version keeps working.
+  const v140 = stage("v140-range", "1.4.0", (m) => { m.maxHost = "0.1.0"; });
+  check("compat-update", "publish 1.4.0 (declares maxHost 0.1.0)", (await publish(v140)).status === 200);
+  const before = await appRow(APP);
+  const notesBefore = noteCount();
+  const refused = await host("POST", `/apps/${APP}/update`, { version: "1.4.0" });
+  const badMsg = JSON.stringify(refused.body);
+  check("compat-update", "an update outside the range is refused with the range and this host", refused.status >= 400 && /0\.1\.0/.test(badMsg) && badMsg.includes(HOST_VERSION), badMsg.slice(0, 200));
+  const refusedText = String(refused.body?.error?.message ?? "");
+  check("compat-update", "the refusal text is exactly the host_too_new wording", refusedText.endsWith(`(it declares Mini 0.1.0 to 0.1.0), and this is Mini ${HOST_VERSION}. Install a version of the app made for this Mini, or use an older Mini.`) && refused.body?.error?.detail?.reason === "host_too_new", refusedText.slice(0, 300));
+  const after = await appRow(APP);
+  check("compat-update", "the installed version stays in place and enabled", after?.version === before?.version && after?.enabled === before?.enabled, `${before?.version} -> ${after?.version}`);
+  check("compat-update", "it still runs: a call reaches it and its data is all there", mini(["call", "notes.list.v1", "{}"]).status === 0 && noteCount() === notesBefore && notesBefore > 0, `count ${noteCount()} (was ${notesBefore})`);
 
   // ---------------------------------------------------------------- package-owned work
   let ptok2 = await appToken(APP);
@@ -253,9 +286,9 @@ async function main() {
   check("owned-work", "pilot app spawns a second PTY process", w2.body?.pid && alive(w2.body.pid));
   const un = await host("DELETE", `/apps/${APP}`);
   check("uninstall", "uninstall (keep data)", un.status === 200 && un.body.purged === false);
-  await sleep(500);
-  gap("owned-work", "PTY the pilot spawned, after uninstall", w2.body?.pid && alive(w2.body.pid) ? "still running" : "ended", "still running",
-    "apps::uninstall drops tokens and sessions but does not call stop_app (worker.stop / pty.kill_owned)");
+  // No sleep: uninstall returns only once the terminal has exited (a shell that ignores hang-up is killed first).
+  check("owned-work", "uninstall ends the PTY the pilot spawned", w2.body?.pid && !alive(w2.body.pid), "uninstall runs the same stop as Stop before removing anything");
+  check("neighbour", "uninstall of the pilot did not touch the Terminal session", alive(nbPid));
   const gone = mini(["call", "notes.list.v1", "{}", "--no-wait"]);
   check("uninstall", "its actions are gone after uninstall", gone.status !== 0 || /not_found|No installed app/.test(gone.stdout + gone.stderr));
   check("uninstall", "its app token no longer works", (await host("POST", "/cap/host.pty/list", {}, ptok2)).status >= 400);
@@ -264,6 +297,67 @@ async function main() {
   const rv2 = await host("POST", "/apps/install", src("1.0.0", v100.sha));
   if (rv2.body.status === "review") await host("POST", "/apps/install/confirm", { reviewId: rv2.body.review.id, grants: [] });
   check("uninstall", "reinstalling 1.0.0 finds the kept notes", noteCount() === notes1, `count ${noteCount()}`);
+
+  // ---------------------------------------------------------------- data migration (Task 13)
+  // A version with a higher `dataVersion` exports `migrateData`; the host runs it before the version opens. This one appends
+  // " [v2 <from>><to>]" to every note's text through storage.kv, as a real data migration would; `fail` makes it throw after the
+  // first note; `reach` first calls another capability the app is granted (shell.views), which a migration may not use.
+  const migrating = (tag, version, dataVersion, fail, reach = false) => stage(tag, version, (m, d) => {
+    m.dataVersion = dataVersion;
+    const w = join(d, "worker.js");
+    writeFileSync(w, `${readFileSync(w, "utf8")}
+export async function migrateData(input, ctx) {
+  ${reach ? 'await ctx.cap("shell.views", "open", { app: "dev.mini.notes" });' : ""}
+  const r = await ctx.cap("storage.kv", "list", { prefix: "note:" });
+  for (const key of r?.keys ?? []) {
+    const n = (await ctx.cap("storage.kv", "get", { key }))?.value;
+    if (!n) continue;
+    await ctx.cap("storage.kv", "set", { key, value: { ...n, text: n.text + " [v2 " + input.from + ">" + input.to + "]" } });
+    ${fail ? 'throw new Error("pilot: the notes could not be converted");' : ""}
+  }
+  return { from: input.from, to: input.to };
+}
+`);
+  });
+  const texts = () => [...mini(["call", "notes.list.v1", "{}"]).stdout.matchAll(/"text": "((?:[^"\\]|\\.)*)"/g)].map((x) => x[1]);
+  const moved = () => texts().filter((t) => /\[v2 \d+>\d+\]$/.test(t)).length;
+  const textsV1 = texts();
+  check("migration", "the notes to migrate are there (dataVersion 0)", textsV1.length === notes1 && notes1 > 0 && moved() === 0, `texts ${textsV1.length}, notes ${notes1}`);
+
+  const v150 = migrating("v150-migrate-fails", "1.5.0", 2, true);
+  check("migration", "publish 1.5.0 (dataVersion 2, its migrateData fails after one note)", (await publish(v150)).status === 200, v150.packErr);
+  const mf = await host("POST", `/apps/${APP}/update`, { version: "1.5.0" });
+  check("migration", "a failed migration refuses the update (migration_failed) and names the app's error", mf.status === 409 && mf.body?.error?.detail?.reason === "migration_failed" && /could not be converted/.test(mf.body?.error?.message ?? ""), JSON.stringify(mf.body).slice(0, 200));
+  check("migration", "after a failed migration 1.0.0 stays and its data is exactly as it was", (await appRow(APP))?.version === "1.0.0" && JSON.stringify(texts()) === JSON.stringify(textsV1), `moved ${moved()}`);
+  const v151 = migrating("v151-migrate-reaches", "1.5.1", 2, false, true);
+  check("migration", "publish 1.5.1 (dataVersion 2, its migrateData calls shell.views, which the app is granted)", (await publish(v151)).status === 200, v151.packErr);
+  const mreach = await host("POST", `/apps/${APP}/update`, { version: "1.5.1" });
+  check("migration", "a migration that reaches past its own storage.kv is refused (migration_failed) and says so", mreach.status === 409 && mreach.body?.error?.detail?.reason === "migration_failed" && /data migration can use only the app's own storage\.kv/.test(mreach.body?.error?.message ?? ""), JSON.stringify(mreach.body).slice(0, 240));
+  check("migration", "after that refusal 1.0.0 stays and its data is exactly as it was", (await appRow(APP))?.version === "1.0.0" && JSON.stringify(texts()) === JSON.stringify(textsV1), `moved ${moved()}`);
+
+  const v160 = migrating("v160-migrate", "1.6.0", 2, false);
+  check("migration", "publish 1.6.0 (dataVersion 2 with a working migrateData)", (await publish(v160)).status === 200, v160.packErr);
+  const mu = await host("POST", `/apps/${APP}/update`, { version: "1.6.0" });
+  check("migration", "the update runs the migration before 1.6.0 opens", mu.status === 200 && mu.body?.status === "updated" && (await appRow(APP))?.version === "1.6.0", JSON.stringify(mu.body).slice(0, 200));
+  check("migration", "every note has the new shape when 1.6.0 first reads it", moved() === notes1 && texts().length === notes1, `moved ${moved()} of ${notes1}`);
+  check("migration", "the jump from data version 0 to 2 is one call with { from: 0, to: 2 }", texts().filter((t) => t.endsWith(" [v2 0>2]")).length === notes1 && texts().every((t) => !/\[v2 .*\[v2 /.test(t)), JSON.stringify(texts()).slice(0, 200));
+  const mr = await host("POST", `/apps/${APP}/started`, { ok: false, error: "pilot: screen blank" });
+  check("migration", "a failed start on probation rolls back to 1.0.0", mr.body?.rolledBack === true && mr.body?.version === "1.0.0", JSON.stringify(mr.body).slice(0, 200));
+  check("migration", "the rollback puts the data from before the migration back, exactly", JSON.stringify(texts()) === JSON.stringify(textsV1), `moved ${moved()}`);
+
+  const mu2 = await host("POST", `/apps/${APP}/update`, { version: "1.6.0" });
+  const ok2 = await host("POST", `/apps/${APP}/started`, { ok: true });
+  check("migration", "1.6.0 again: migrated and kept once it starts", mu2.status === 200 && ok2.status === 200 && moved() === notes1 && (await appRow(APP))?.version === "1.6.0", `moved ${moved()}`);
+  const v170 = migrating("v170-older-data", "1.7.0", 1, false);
+  check("migration", "publish 1.7.0 (dataVersion 1, older than the installed data)", (await publish(v170)).status === 200, v170.packErr);
+  const mo = await host("POST", `/apps/${APP}/update`, { version: "1.7.0" });
+  check("migration", "a version that reads older data is refused (data_too_new) and 1.6.0 keeps its data", mo.status === 409 && mo.body?.error?.detail?.reason === "data_too_new" && (await appRow(APP))?.version === "1.6.0" && moved() === notes1, JSON.stringify(mo.body).slice(0, 200));
+  // The data under app:<id>: is shared by every scope, so its version is recorded per app: a copy of 1.0.0 (dataVersion 0) in the
+  // workspace scope would read data 1.6.0 already moved to version 2, and is refused there too (fix round 2, item 1).
+  const ws = await host("POST", "/apps/install", { ...src("1.0.0", v100.sha), scope: { kind: "workspace" } });
+  const wsDone = ws.body?.status === "review" ? await host("POST", "/apps/install/confirm", { reviewId: ws.body.review?.id, grants: ["host.pty"] }) : ws;
+  const wsRows = ((await host("GET", `/apps/${APP}`)).body?.installs ?? []).filter((i) => i.scope?.kind === "workspace");
+  check("migration", "an older copy in a second scope is refused (data_too_new); the data is not moved again", wsDone.status === 409 && wsDone.body?.error?.detail?.reason === "data_too_new" && wsRows.length === 0 && (await appRow(APP))?.version === "1.6.0" && moved() === notes1 && texts().every((t) => !/\[v2 .*\[v2 /.test(t)), JSON.stringify(wsDone.body).slice(0, 200));
   const pu = await host("DELETE", `/apps/${APP}?purge=1`);
   check("uninstall", "uninstall with purge", pu.status === 200 && pu.body.purged === true);
 
@@ -274,9 +368,6 @@ async function main() {
   check("neighbour", "the same Terminal session id and process are still running", alive(nbPid) && JSON.stringify(sess).includes(nbId));
   check("host", "host process never restarted (no rebuild, same pid)", hp.exitCode === null && hp.pid === hostPid);
 
-  // State migrations: the manifest has no migration hook and no down-migration, so a rollback relies on the older version
-  // reading what the newer one wrote. Proven above only for a version pair with the same storage shape.
-  gap("migration", "host-run data migration on upgrade/rollback", "none (app-owned, forward only)", "none (app-owned, forward only)");
   return matrix;
 }
 

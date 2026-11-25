@@ -66,6 +66,9 @@ pub struct HostCaches {
 }
 
 pub struct HostState {
+    /// This state's own `Arc`, for code reached through `&HostState` that must hand an owned `S` on (the data migration of an
+    /// update gives the worker a `HostEnv`, Task 13). Set once at construction; upgrading fails only while the host shuts down.
+    pub me: std::sync::Weak<HostState>,
     pub store: Arc<Store>,
     /// Keyring, lock state and the migration of sealed data (protect.rs).
     pub protection: Arc<crate::protect::DataProtection>,
@@ -93,6 +96,8 @@ pub struct HostState {
     pub ui_pending: Mutex<HashMap<String, PendingUi>>,
     pub reviews: Mutex<HashMap<String, PendingReview>>,
     pub ended_tasks: Mutex<HashSet<String>>,
+    /// Apps whose stored data is being moved to a new version or put back (Task 13): other writes to it are refused meanwhile.
+    pub moving: crate::apps::migrate::Moving,
     /// Sessions apps publish with `notify/sessions` (chats, runs, anything with a view to reopen): app id → rows. In memory only: a
     /// session is a thing that is happening now, and an app republishes when it starts.
     pub app_sessions: Mutex<HashMap<String, Vec<Value>>>,
@@ -138,6 +143,11 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
 }
 
 impl HostState {
+    /// This state as an owned `S`; `None` only while the host is being dropped.
+    pub fn arc(&self) -> Option<S> {
+        self.me.upgrade()
+    }
+
     pub fn port(&self) -> u16 {
         self.port.load(Ordering::Relaxed)
     }

@@ -273,11 +273,14 @@ fn ops_and_presence_reach_the_org_feed_for_people_who_can_see_the_scope() {
     let c = crew(&p);
     let org = &c.w.org;
     let events = format!("/orgs/{org}/events");
+    // the crew's joins are events too (ruling 20): the room's first op comes right after them
+    let base = p.ok(p.get(&events, &c.priya))["cursor"].as_u64().unwrap();
     let inside = p.sse(&events, &c.priya, None);
     let outside = p.sse(&events, &c.outsider, None);
     let ready = inside.next_event(WAIT).unwrap();
     assert_eq!(ready.event, "ready");
     let feed_head = ready.json()["head"].as_u64().unwrap();
+    assert_eq!(feed_head, base, "the live head is the polled cursor");
     assert_eq!(outside.next_event(WAIT).unwrap().event, "ready");
     let audit_before = p.ok(p.get(&format!("/orgs/{org}/audit?limit=500"), &c.w.op))["audit"].as_array().unwrap().len();
 

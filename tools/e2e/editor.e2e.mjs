@@ -21,8 +21,46 @@ writeFileSync(join(ws, "logo.bin"), Buffer.from([0, 1, 2, 0, 255, 0, 9]));
 const api = async (action, input) => (await fetch(`${t.host.url}/api/v1/actions/invoke`, { method: "POST", headers: { Authorization: `Bearer ${t.host.shellToken}`, "content-type": "application/json" }, body: JSON.stringify({ action, input }) })).json();
 const text = (frame) => frame.locator(".cm-content").innerText();
 
+// The console lines this script allows: the browser's "Failed to load resource ... 400" for the Editor's text read of
+// logo.bin, which the host refuses by design (not UTF-8); the Editor cannot know a file is binary without asking.
+// Exactly two, one per view, each inside its own check: the main view's read when the binary-file check opens logo.bin,
+// and the narrow view's read when it reopens the tabs the main view left in the session (logo.bin among them; App.tsx
+// restoreTabs, session.ts). A view opened fresh knows nothing about the file, so that second read is the product working.
+// The read is a POST to the shared host.fs/read route, so the console message's location names only the route; the
+// file is named by the body of the request that got the 400. Any other 400, a third one, one in another view or check,
+// any other console error or warning, or a pageerror still fails the run.
+const EXPECTED_400 = "[dev.mini.editor] error: Failed to load resource: the server responded with a status of 400 (Bad Request)";
+const EXPECTED_400_READS = [{ view: "main", during: "binary" }, { view: "narrow", during: "narrow" }];
+let during = null; // which check is running: "binary", "narrow" or null
+const seen400 = { console: [], responses: [] };
+const watch400 = (view) => (page) => {
+  page.on("console", (m) => { if (m.type() === "error" && m.text().includes("status of 400")) seen400.console.push({ view, url: m.location().url, during }); });
+  page.on("response", (r) => { if (r.status() === 400) seen400.responses.push({ view, url: r.url(), body: r.request().postData() ?? "", during }); });
+};
+const readPath = (body) => { try { return JSON.parse(body).path ?? ""; } catch { return ""; } };
+const isLogoRead = (r) => /\/api\/v1\/cap\/host\.fs\/read$/.test(r.url) && readPath(r.body).endsWith("/logo.bin");
+const isExpected400 = () => {
+  if (seen400.console.length !== EXPECTED_400_READS.length || seen400.responses.length !== EXPECTED_400_READS.length) return false;
+  return EXPECTED_400_READS.every(({ view, during: d }) => {
+    const c = seen400.console.filter((x) => x.view === view && x.during === d);
+    const r = seen400.responses.filter((x) => x.view === view && x.during === d);
+    return c.length === 1 && r.length === 1 && isLogoRead(r[0]) && c[0].url === r[0].url;
+  });
+};
+// The open tabs a session write the host accepted carries (session.ts: storage.kv setGuarded under mini.editor.open.v1:,
+// sent 500 ms after the last change), or null for any other response.
+const savedTabs = (r) => {
+  if (!r.ok() || !/\/api\/v1\/cap\/storage\.kv\/setGuarded$/.test(r.url())) return null;
+  try { const b = JSON.parse(r.request().postData() ?? ""); return b.key.startsWith("mini.editor.open.v1:") ? b.value?.paths ?? [] : null; } catch { return null; }
+};
+let mainTabs = []; // the main view's open tabs as the host last stored them
+const watchMain = (page) => {
+  watch400("main")(page);
+  page.on("response", (r) => { const s = savedTabs(r); if (s) mainTabs = s; });
+};
+
 try {
-  const { page, frame } = await t.open("dev.mini.editor", { w: 1100, h: 620 });
+  const { page, frame } = await t.open("dev.mini.editor", { w: 1100, h: 620, onPage: watchMain });
   await check("tree lists the workspace (hides .git, shows node_modules lazily)", async () => {
     await frame.waitForSelector('.trow:has-text("src")');
     const names = await frame.locator(".trow .t").allTextContents();
@@ -44,18 +82,18 @@ try {
 
   await check("editing marks the tab dirty; ⌘S/Ctrl+S saves to disk", async () => {
     await frame.click(".cm-content");
-    await page.keyboard.press("Control+End");
+    await page.keyboard.press("ControlOrMeta+End");
     await page.keyboard.type("\n// edited by test");
     await frame.waitForSelector('.tab[aria-selected="true"] .dirty');
     await frame.waitForSelector("text=Unsaved");
-    await page.keyboard.press("Control+s");
+    await page.keyboard.press("ControlOrMeta+s");
     await frame.waitForSelector('text="Saved"');
     assert.equal(await frame.locator('.tab[aria-selected="true"] .dirty').count(), 0);
     assert.match(readFileSync(join(ws, "src/lib.rs"), "utf8"), /\/\/ edited by test$/);
   });
 
   await check("quick open (Ctrl+P) finds files by fuzzy name", async () => {
-    await page.keyboard.press("Control+p");
+    await page.keyboard.press("ControlOrMeta+p");
     await frame.waitForSelector(".qo input");
     await frame.fill(".qo input", "manif");
     await frame.waitForFunction(() => document.querySelectorAll(".qo .res").length === 2);
@@ -73,7 +111,7 @@ try {
   await check("go to line (Ctrl+G)", async () => {
     await frame.click('.tab button.name:has-text("lib.rs")');
     await frame.click(".cm-content");
-    await page.keyboard.press("Control+g");
+    await page.keyboard.press("ControlOrMeta+g");
     await frame.waitForSelector(".cm-gotoLine input, .cm-panel input");
     await page.keyboard.type("7");
     await page.keyboard.press("Enter");
@@ -82,7 +120,7 @@ try {
 
   await check("find in file (Ctrl+F) opens the search panel and highlights matches", async () => {
     await frame.click(".cm-content");
-    await page.keyboard.press("Control+f");
+    await page.keyboard.press("ControlOrMeta+f");
     await frame.waitForSelector(".cm-search");
     await page.keyboard.type("Slot");
     await frame.waitForFunction(() => document.querySelectorAll(".cm-searchMatch").length >= 3);
@@ -140,8 +178,13 @@ try {
 
   await check("binary files show a message instead of garbage; creating a file works", async () => {
     await frame.click('button[aria-label="Refresh files"]');
-    await frame.click('.trow:has-text("logo.bin")');
-    await frame.waitForSelector("text=binary file");
+    during = "binary";
+    try {
+      await frame.click('.trow:has-text("logo.bin")');
+      await frame.waitForSelector("text=binary file");
+    } finally {
+      during = null;
+    }
     await frame.click('button[aria-label="New file"]');
     await frame.fill('[role="dialog"] input', "fresh.md");
     await frame.click('[role="dialog"] button:has-text("Create")');
@@ -156,13 +199,27 @@ try {
     await snap(page, "editor-dark");
   });
 
-  await check("narrow pane hides the tree behind a toggle", async () => {
-    const n = await t.open("dev.mini.editor", { slot: "pane", w: 520, h: 520, params: { path: "src/main.rs" } });
-    await n.frame.waitForSelector(".cm-content");
-    assert.equal(await n.frame.locator(".tree-col").count(), 0);
-    await n.frame.click('button[aria-label="Show files"]');
-    await n.frame.waitForSelector(".tree-col");
-    await snap(n.page, "editor-compact");
+  await check("narrow pane hides the tree behind a toggle; it reopens the session's tabs, the binary one as a note", async () => {
+    // The narrow view reopens what the main view left open. Wait until the host holds a session with logo.bin and
+    // fresh.md in it, so the view restores a known set rather than racing the 500 ms debounced write.
+    const left = ["logo.bin", "src/fresh.md"];
+    if (!left.every((p) => mainTabs.includes(p))) await page.waitForResponse((r) => left.every((p) => savedTabs(r)?.includes(p)));
+    during = "narrow";
+    try {
+      const n = await t.open("dev.mini.editor", { slot: "pane", w: 520, h: 520, params: { path: "src/main.rs" }, onPage: watch400("narrow") });
+      await n.frame.waitForSelector(".cm-content");
+      assert.equal(await n.frame.locator(".tree-col").count(), 0);
+      await n.frame.click('button[aria-label="Show files"]');
+      await n.frame.waitForSelector(".tree-col");
+      await snap(n.page, "editor-compact");
+      await n.frame.click('button[aria-label="Hide files"]'); // the tree covers the tab strip in a narrow pane
+      await n.frame.waitForSelector(".tree-col", { state: "detached" });
+      await n.frame.click('.tab button.name:has-text("logo.bin")');
+      await n.frame.waitForSelector('.center:has-text("logo.bin"):has-text("binary file")');
+      assert.equal(await n.frame.locator(".cm-content").isVisible(), false); // the note, not the bytes as text
+    } finally {
+      during = null;
+    }
   });
 
   await check("no workspace folder → explains where to set one", async () => {
@@ -180,5 +237,15 @@ try {
   });
 } finally {
   await t.close();
+}
+if (isExpected400()) {
+  for (const { view, during: d } of EXPECTED_400_READS) {
+    const i = t.errors.indexOf(EXPECTED_400);
+    if (i < 0) break;
+    t.errors.splice(i, 1);
+    console.log(`  allowed expected console line (${view} view, ${d} check: host refuses a UTF-8 read of logo.bin, POST ${seen400.responses[0].url}): ${EXPECTED_400}`);
+  }
+} else if (seen400.responses.length || seen400.console.length) {
+  console.log(`  400s seen, not the ${EXPECTED_400_READS.length} expected logo.bin reads: ${JSON.stringify(seen400)}`);
 }
 done(t.errors);

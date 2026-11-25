@@ -364,6 +364,32 @@ async fn exceptions_map_to_worker_error() {
     assert_eq!(run(&exec, &d, "x.y.v1", json!({}), env).await.unwrap(), json!("undefined"));
 }
 
+/// A designed refusal is an Error with a Mini `code` (`Object.assign(new Error(msg), { code: "conflict" })`): it keeps its
+/// code and message, so the host answers 409 and the person reads the message. Anything else stays a `WorkerError` (500).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn typed_refusals_keep_their_code_and_crashes_stay_worker_errors() {
+    let a = app(
+        r#"export default {
+            async "calc.busy.v1"() { throw Object.assign(new Error("A block is already active"), { code: "conflict", detail: { reason: "busy" } }); },
+            async "calc.odd.v1"() { throw Object.assign(new Error("odd code"), { code: "no_such_code" }); },
+            async "calc.crash.v1"() { null.x; },
+        };"#,
+        json!([action("calc.busy.v1"), action("calc.odd.v1"), action("calc.crash.v1")]),
+    );
+    let exec = QuickJsExecutor::default();
+    let env = Arc::new(FakeEnv::default());
+    let e = run(&exec, &a, "calc.busy.v1", json!({}), env.clone()).await.unwrap_err();
+    assert_eq!((e.code, e.message.as_str()), (ErrorCode::Conflict, "A block is already active"), "{e:?}");
+    assert_eq!(e.code.http_status(), 409);
+    assert_eq!(e.detail.unwrap()["detail"]["reason"], "busy");
+    // An unknown code is not trusted: it stays a crash.
+    let e = run(&exec, &a, "calc.odd.v1", json!({}), env.clone()).await.unwrap_err();
+    assert_eq!(e.code, ErrorCode::WorkerError, "{e:?}");
+    let e = run(&exec, &a, "calc.crash.v1", json!({}), env).await.unwrap_err();
+    assert_eq!(e.code, ErrorCode::WorkerError, "{e:?}");
+    assert_eq!(e.code.http_status(), 500);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn timeout_on_infinite_loop() {
     let _serial = serial();

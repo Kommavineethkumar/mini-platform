@@ -113,6 +113,8 @@ pub struct HostBuilder {
     pub role: String,
     pub capabilities: Vec<Arc<dyn Capability>>,
     pub worker: Option<Arc<dyn WorkerExecutor>>,
+    /// The time limit of one workspace's data migration (Task 13); `None`: `apps::migrate::TIMEOUT`.
+    pub migration_timeout: Option<std::time::Duration>,
     pub vault: Option<Arc<dyn VaultApi>>,
     pub pty: Option<Arc<dyn PtyApi>>,
     /// Extra routes merged into the router (e.g. `POST /mcp` from mini-mcp). Must not overlap.
@@ -150,6 +152,7 @@ impl HostBuilder {
             role: "server".into(),
             capabilities: Vec::new(),
             worker: None,
+            migration_timeout: None,
             vault: None,
             pty: None,
             extra_routes: None,
@@ -188,6 +191,11 @@ impl HostBuilder {
     }
     pub fn worker(mut self, worker: Arc<dyn WorkerExecutor>) -> Self {
         self.worker = Some(worker);
+        self
+    }
+    /// Change how long one workspace's data migration may take (tests use a short limit).
+    pub fn migration_timeout(mut self, limit: std::time::Duration) -> Self {
+        self.migration_timeout = Some(limit);
         self
     }
     pub fn vault(mut self, vault: Arc<dyn VaultApi>) -> Self {
@@ -298,7 +306,8 @@ impl HostBuilder {
         };
         let shell_token = session_token(TokenKind::Shell, "msh")?;
         let cli_token = session_token(TokenKind::Cli, "mcli")?;
-        let state = Arc::new(HostState {
+        let state = Arc::new_cyclic(|me| HostState {
+            me: me.clone(),
             store,
             protection,
             profile: self.profile_dir.clone(),
@@ -321,6 +330,7 @@ impl HostBuilder {
             ui_pending: Mutex::new(HashMap::new()),
             reviews: Mutex::new(HashMap::new()),
             ended_tasks: Mutex::new(Default::default()),
+            moving: Default::default(),
             app_sessions: Mutex::new(Default::default()),
             task_owners: Mutex::new(Default::default()),
             acp_sessions: Default::default(),
@@ -346,6 +356,17 @@ impl HostBuilder {
         engines.bind(&state);
         sidebar_cap.bind(&state);
         metrics_cap.bind(&state);
+        if let Some(limit) = self.migration_timeout {
+            state.moving.set_timeout(limit);
+        }
+        let filled = apps::migrate::backfill(&state);
+        if !filled.is_empty() {
+            tracing::info!(apps = ?filled, "recorded the data version of apps installed before it was recorded per app");
+        }
+        let recovered = apps::migrate::recover(&state);
+        if !recovered.is_empty() {
+            tracing::warn!(apps = ?recovered, "put back the data of updates that were moving it when Mini stopped");
+        }
         let refreshed = apps::refresh_bundled_installs(&state);
         if !refreshed.is_empty() {
             tracing::info!(apps = ?refreshed, "refreshed bundled first-party app packages");

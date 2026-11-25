@@ -256,8 +256,53 @@ fn restore(s: &S, bytes: &[u8], secret: &Secret) -> MiniResult<Value> {
     let plain = backup::open(bytes, &as_backup_secret(secret)).map_err(map)?;
     let doc: Value = serde_json::from_slice(&plain).map_err(|_| MiniError::new(ErrorCode::InvalidInput, "This backup opened but its contents are not readable. It may be damaged.").with_detail(json!({ "reason": "bad_backup" })))?;
     check_doc(&doc)?;
-    let mut report = restore_workspace_data(s, &doc)?;
     let arr = |k: &str| doc[k].as_array().cloned().unwrap_or_default();
+
+    // App data is kept in the shape of a data version (Task 13, ruling 29). An app whose data in the backup is in another shape than
+    // its data here is left out (mixing the two would leave rows no version can read), and the report names it; so is an app whose
+    // data is being moved to a new version right now. The data-version and migration-journal rows describe this computer's data
+    // and are never taken from a backup.
+    use crate::apps::migrate::{DATA_VERSION_NS, JOURNAL_NS};
+    let kv = arr("kv");
+    let backup_version = |id: &str| {
+        kv.iter()
+            .find(|e| e["namespace"].as_str() == Some(DATA_VERSION_NS) && e["key"].as_str() == Some(id))
+            .and_then(|e| e["value"].as_u64())
+            .map_or(0, |v| v as u32)
+    };
+    let mut left_out: BTreeMap<String, String> = Default::default();
+    let mut kept: Vec<&Value> = Vec::with_capacity(kv.len());
+    for e in &kv {
+        let Some(ns) = e["namespace"].as_str() else { continue };
+        if ns == DATA_VERSION_NS || ns == JOURNAL_NS {
+            continue;
+        }
+        let Some(app_id) = ns.strip_prefix("app:").and_then(|r| r.split(':').next()) else {
+            kept.push(e);
+            continue;
+        };
+        if left_out.contains_key(app_id) {
+            continue;
+        }
+        let (theirs, ours) = (backup_version(app_id), crate::apps::migrate::recorded(s, app_id)?);
+        if theirs != ours {
+            left_out.insert(app_id.to_string(), format!("its data in the backup is data version {theirs} and here it is data version {ours}, so the backup's copy was left out"));
+            continue;
+        }
+        match crate::apps::migrate::app_write(s, app_id, || Ok(())) {
+            Err(e) if crate::apps::migrate::is_updating(&e) => {
+                left_out.insert(app_id.to_string(), format!("{} Restore the backup again afterwards to bring its data back.", e.message));
+            }
+            Err(e) => return Err(e),
+            Ok(()) => kept.push(e),
+        }
+    }
+    // The workspaces and the kept rows go in one transaction. It runs under the migration registry's read lock (`app_write` of an
+    // id no app has), so no app's data can start moving while it writes. The registry lock is not re-entrant, so the per-app
+    // check above runs before it: a move that starts between that check and this line is not caught (see the merge report).
+    let mut report = crate::apps::migrate::app_write(s, "", || restore_workspace_data(s, &doc, &kept, kv.len()))?;
+    let left_out: Vec<Value> = left_out.into_iter().map(|(app, why)| json!({ "appId": app, "why": why })).collect();
+    report["kv"]["appsLeftOut"] = Value::Array(left_out);
 
     let (mut done, mut skipped) = (0, 0);
     for e in arr("activity") {
@@ -303,7 +348,8 @@ fn restore(s: &S, bytes: &[u8], secret: &Secret) -> MiniResult<Value> {
     Ok(report)
 }
 
-fn restore_workspace_data(s: &S, doc: &Value) -> MiniResult<Value> {
+/// `rows` are the backup's KV rows that may be written (out of `total`); the rest count as skipped.
+fn restore_workspace_data(s: &S, doc: &Value, rows: &[&Value], total: usize) -> MiniResult<Value> {
     let mut workspaces = BTreeMap::new();
     if let Some(section) = doc.get("workspaces") {
         let named: Vec<LocalWorkspace> = serde::Deserialize::deserialize(section).map_err(|_| bad_backup("the local workspaces could not be read"))?;
@@ -317,9 +363,8 @@ fn restore_workspace_data(s: &S, doc: &Value) -> MiniResult<Value> {
         }
     }
 
-    let rows = doc["kv"].as_array().map(Vec::as_slice).unwrap_or_default();
     let mut kv = Vec::with_capacity(rows.len());
-    for e in rows {
+    for e in rows.iter().copied() {
         let (Some(ns), Some(key)) = (e["namespace"].as_str(), e["key"].as_str()) else { continue };
         if let Some((_, id)) = ns.strip_prefix("app:").and_then(|ns| ns.split_once(':')).filter(|(app, id)| !app.is_empty() && id.starts_with("local:")) {
             let suffix = workspace_suffix(id).ok_or_else(|| bad_backup("an app refers to an invalid local workspace id"))?;
@@ -340,7 +385,7 @@ fn restore_workspace_data(s: &S, doc: &Value) -> MiniResult<Value> {
     }
     Ok(json!({
         "workspaces": { "restored": workspaces, "skipped": workspace_total - workspaces },
-        "kv": { "restored": kv, "skipped": rows.len() - kv },
+        "kv": { "restored": kv, "skipped": total - kv },
     }))
 }
 

@@ -4,7 +4,9 @@
 #   tools/gate.sh [--fast] [--e2e --binary <path>]
 #
 #   --fast           check-case, typecheck, lint (Biome + clippy ratchet), JS tests, cargo test
-#   (default)        --fast plus pnpm build, cargo build, cargo deny check bans licenses sources
+#   (default)        --fast plus the apps' browser suites (`pnpm test:browser`: needs Chrome at
+#                    CHROME_PATH or CHROME, MISSING without it), pnpm build, cargo build,
+#                    cargo deny check bans licenses sources
 #   --e2e            also run each line of tools/e2e/gate-list.txt as
 #                    `node tools/e2e/<line>` (blank lines and # comments skipped)
 #   --binary <path>  the mini binary, exported to e2e scripts as MINI_E2E_BINARY. Required with
@@ -105,6 +107,10 @@ if [ -n "${GATE_STEPS_OVERRIDE:-}" ]; then
   echo "gate: TEST OVERRIDE GATE_STEPS_OVERRIDE=$n steps"; override=1
 fi
 
+# The apps' browser suites (`pnpm test:browser`) launch the Chrome at CHROME_PATH; the e2e scripts read CHROME.
+# Either one names the browser for both; without them, the macOS install path.
+export CHROME_PATH="${CHROME_PATH:-${CHROME:-/Applications/Google Chrome.app/Contents/MacOS/Google Chrome}}"
+
 steps=""
 add() { steps="${steps}$1${tab}$2${nl}"; }
 
@@ -118,6 +124,8 @@ else
   add test "pnpm -r --no-bail test"
   add cargo-test "cargo test --workspace --locked"
   if [ "$fast" -eq 0 ]; then
+    # Served from source (no build needed), but about a minute or more, so not in --fast.
+    add browser-test "pnpm test:browser"
     add build "pnpm build"
     add cargo-build "cargo build --workspace --locked"
     add cargo-deny "cargo deny check bans licenses sources"
@@ -149,6 +157,12 @@ missing_reason() {
     if ! node -e 'process.exit(((require("./package.json").scripts||{}).lint)?0:1)' >/dev/null 2>&1; then
       echo "no lint script in package.json"; return
     fi
+  fi
+  if [ "$cmd" = "pnpm test:browser" ]; then
+    if ! node -e 'process.exit(((require("./package.json").scripts||{})["test:browser"])?0:1)' >/dev/null 2>&1; then
+      echo "no test:browser script in package.json"; return
+    fi
+    if [ ! -x "$CHROME_PATH" ]; then echo "Chrome not found at $CHROME_PATH (set CHROME_PATH or CHROME)"; return; fi
   fi
 }
 

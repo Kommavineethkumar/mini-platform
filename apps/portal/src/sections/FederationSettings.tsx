@@ -84,7 +84,7 @@ function ReadOnly({ v }: { v: OrgFederation }) {
 /** Where the signed-in person's mail from outside their organisations arrives, and their address for other portals. */
 export function OutsideMail() {
   const s = useSession();
-  const res = useResource(() => api.myFederation(), [s.me.orgs.length]);
+  const res = useResource(() => api.myFederation(), [s.me.orgs.length], false, ["tree"]);
   return <Async res={res} rows={1}>{(v) => (v && v.portal.enabled ? <OutsideMailForm v={v} onSaved={(n) => res.set(n)} /> : null)}</Async>;
 }
 

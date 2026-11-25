@@ -292,6 +292,7 @@ pub async fn connect(state: &S, body: &Value) -> MiniResult<Value> {
         created_at: existing.as_ref().map(|a| a.created_at).unwrap_or(now),
         updated_at: now,
     };
+    let _signing_in = SigningIn::enter(&acct.id);
     state.store.account_upsert(&acct)?;
     if let Ok(me) = refresh_me(state, &acct.id).await {
         acct.me = me;
@@ -301,6 +302,7 @@ pub async fn connect(state: &S, body: &Value) -> MiniResult<Value> {
     acct.status = status.clone();
     state.emit(Event::new("portal.status", json!({ "account": acct.id, "portalUrl": acct.portal_url, "status": status })));
     state.log(&mini_contract::Actor::User, None, "account.connected", None, format!("Connected to {}", acct.portal_url), "ok", json!({ "account": acct.id }), None, None);
+    record_signin_epochs(state, &acct).await;
     spawn_event_sync(state);
     Ok(account_json(&acct))
 }
@@ -441,21 +443,35 @@ pub fn raw_workspace(ctx: &Context) -> Option<String> {
 
 pub async fn disconnect(state: &S, id: &str) -> MiniResult<()> {
     let acct = account(state, id)?;
-    if let Ok(tok) = token(state, &acct) {
-        let _ = request("POST", api(&acct.portal_url, "auth/logout"), Some(tok), json_body(&json!({}))).await;
-    }
-    if let (Some(item), Some(v)) = (&acct.token_item, state.vault.as_ref()) {
-        let _ = v.delete(item);
-    }
-    // Remove org-scoped installs from this account.
+    // Remove org-scoped installs from this account first: if one cannot be removed, the account stays signed in.
     let removed: Vec<_> = state
         .store
         .app_list()?
         .into_iter()
         .filter(|a| a.source == format!("portal:{id}") || a.scope.id.as_deref().map(|s| s.starts_with(&format!("{id}/"))).unwrap_or(false))
         .collect();
-    for app in removed {
-        let _ = apps::uninstall(state, &app.id, &app.scope, false);
+    // Off the async runtime: each uninstall can wait seconds for the app's terminals to exit. An app that could
+    // not be removed keeps the account, so the person can try again (a second try skips what already went).
+    let s2 = state.clone();
+    let failed: Vec<(String, MiniError)> = tokio::task::spawn_blocking(move || {
+        removed.into_iter().filter_map(|app| apps::uninstall(&s2, &app.id, &app.scope, false).err().map(|e| (app.id, e))).collect()
+    })
+    .await
+    .map_err(|e| MiniError::internal(e.to_string()))?;
+    if !failed.is_empty() {
+        for (app, e) in &failed {
+            tracing::warn!(account = id, app = %app, error = %e.message, "disconnect could not remove an app of the account");
+        }
+        let which = failed.iter().map(|(app, e)| format!("{app} ({})", e.message)).collect::<Vec<_>>().join("; ");
+        return Err(MiniError::new(ErrorCode::Conflict, format!("Some apps from this account could not be removed: {which}. The account was not removed; try again."))
+            .with_detail(json!({ "reason": "apps_not_removed", "apps": failed.iter().map(|(app, _)| app.as_str()).collect::<Vec<_>>() })));
+    }
+    // Every app is gone: sign out at the Portal and delete the token.
+    if let Ok(tok) = token(state, &acct) {
+        let _ = request("POST", api(&acct.portal_url, "auth/logout"), Some(tok), json_body(&json!({}))).await;
+    }
+    if let (Some(item), Some(v)) = (&acct.token_item, state.vault.as_ref()) {
+        let _ = v.delete(item);
     }
     state.store.account_delete(id)?;
     crate::orgdata::forget_account(state, id);
@@ -769,6 +785,11 @@ pub async fn apply_templates(state: &S, ctx: &Context) -> MiniResult<Value> {
             };
             match fetched {
                 Ok((bytes, source)) => match apps::parse_package(bytes) {
+                    // Outside this Mini's range: not suggested and not installed; the log says why.
+                    Ok(pkg) if apps::check_host_range(&pkg.manifest, env!("CARGO_PKG_VERSION")).is_err() => {
+                        let why = apps::check_host_range(&pkg.manifest, env!("CARGO_PKG_VERSION")).err().map(|e| e.message).unwrap_or_default();
+                        tracing::warn!(package = pid, error = %why, "required app is outside this Mini's version range");
+                    }
                     Ok(pkg) if pkg.manifest.audience.as_deref() == Some("person") => {
                         let mut suggestion = it.clone();
                         suggestion["required"] = Value::Bool(false);
@@ -1117,7 +1138,8 @@ pub fn effects_of(events: &[OrgEvent]) -> Effects {
     for e in events {
         let (area, rest) = e.action.split_once('.').unwrap_or((e.action.as_str(), ""));
         match area {
-            "task" | "board" => fx.tasks = true,
+            // milestones and project updates are read beside tasks (Roadmap, project sheet), so they share its scope
+            "task" | "board" | "milestone" | "project_update" => fx.tasks = true,
             "snapshot" => fx.snapshots = true,
             "member" => {
                 fx.members = true;
@@ -1135,8 +1157,14 @@ pub fn effects_of(events: &[OrgEvent]) -> Effects {
                 fx.tree = true;
                 fx.members |= rest == "tree_changed";
             }
+            // blocked decisions are read beside tasks (BlockedEscalation declares `tasks`)
+            "escalation" | "decision" => fx.tasks = true,
+            // a partner share is a record of a project snapshot
+            "partner_share" => fx.snapshots = true,
+            // the Approvals badge and the island count pending agent requests and re-read on `members`
+            "agent_request" => fx.members = true,
             "package" | "listing" | "template" | "appconfig" => fx.catalog = true,
-            "skill" | "policy" => fx.org_data = true,
+            "skill" | "policy" | "federation" => fx.org_data = true,
             "gateway" => fx.gateway = true,
             _ => continue,
         }
@@ -1161,6 +1189,11 @@ pub fn event_cursor(state: &S, account: &str, org: &str) -> Option<u64> {
     state.store.kv_get(CURSOR_NS, &cursor_key(account, org)).ok().flatten().and_then(|v| v["since"].as_u64())
 }
 
+/// The portal epoch this host last saw for `(account, org)`, handed to rooms with each read (`collab_forward` in api.rs).
+pub fn restore_epoch(state: &S, account: &str, org: &str) -> Option<i64> {
+    event_epoch(state, account, org)
+}
+
 fn event_epoch(state: &S, account: &str, org: &str) -> Option<i64> {
     state.store.kv_get(CURSOR_NS, &cursor_key(account, org)).ok().flatten().and_then(|v| v["epoch"].as_i64())
 }
@@ -1178,6 +1211,32 @@ fn set_event_cursor(state: &S, account: &str, org: &str, since: u64) {
 fn set_event_epoch(state: &S, account: &str, org: &str, epoch: i64, cursor: u64) {
     if let Err(e) = state.store.kv_set(CURSOR_NS, &cursor_key(account, org), &json!({ "since": cursor, "epoch": epoch, "at": now_ms() })) {
         tracing::warn!(account, org, error = %e.message, "could not save the portal event epoch");
+    }
+}
+
+/// Save each org's portal epoch at sign-in, so the first poll can tell a restore from a first sign-in (`epoch_changed`).
+/// It asks the ordinary feed with `since` omitted ("start from now", docs/PORTAL_API.md § Org events): no wire change.
+/// Only the epoch is saved, not a cursor, so the first poll still starts from the head as a baseline. A sign-in whose
+/// feed read fails saves nothing, and that host's first poll still counts as a restore: the safe side, a re-send.
+async fn record_signin_epochs(state: &S, acct: &AccountRow) {
+    let orgs: Vec<String> = acct.me["orgs"].as_array().into_iter().flatten().filter_map(|o| o["id"].as_str().map(String::from)).collect();
+    for org in orgs {
+        if event_epoch(state, &acct.id, &org).is_some() {
+            continue;
+        }
+        let epoch = match call(state, acct, "GET", &format!("orgs/{}/events?limit=1", enc(&org)), None).await {
+            Ok(r) if r.status < 300 => r.into_result().ok().and_then(|b| b["epoch"].as_i64()),
+            _ => None,
+        };
+        let Some(epoch) = epoch else { continue };
+        // A cursor saved by an older host (no epoch) keeps its `since`, so the feed still resumes where it stopped.
+        let key = cursor_key(&acct.id, &org);
+        let mut value = state.store.kv_get(CURSOR_NS, &key).ok().flatten().filter(Value::is_object).unwrap_or_else(|| json!({}));
+        value["epoch"] = json!(epoch);
+        value["at"] = json!(now_ms());
+        if let Err(e) = state.store.kv_set(CURSOR_NS, &key, &value) {
+            tracing::warn!(account = %acct.id, org, error = %e.message, "could not save the portal epoch at sign-in");
+        }
     }
 }
 
@@ -1207,6 +1266,29 @@ type Key = (String, String);
 fn rt() -> &'static Mutex<HashMap<Key, Timing>> {
     static RT: OnceLock<Mutex<HashMap<Key, Timing>>> = OnceLock::new();
     RT.get_or_init(Default::default)
+}
+
+/// Accounts whose sign-in has not saved their portal epochs yet; the event sync leaves them alone until it has, or the
+/// first poll would meet an unsaved epoch and signal a restore that is only a sign-in.
+fn signing_in() -> &'static Mutex<BTreeSet<String>> {
+    static SIGNING_IN: OnceLock<Mutex<BTreeSet<String>>> = OnceLock::new();
+    SIGNING_IN.get_or_init(Default::default)
+}
+
+/// Holds an account in [`signing_in`] until dropped, so a failed sign-in never leaves it out of the event sync.
+struct SigningIn(String);
+
+impl SigningIn {
+    fn enter(account: &str) -> Self {
+        signing_in().lock().unwrap().insert(account.to_string());
+        SigningIn(account.to_string())
+    }
+}
+
+impl Drop for SigningIn {
+    fn drop(&mut self) {
+        signing_in().lock().unwrap().remove(&self.0);
+    }
 }
 
 fn with_timing<R>(key: &Key, f: impl FnOnce(&mut Timing) -> R) -> R {
@@ -1280,9 +1362,15 @@ async fn open_event_stream(state: &S, acct: &AccountRow, org: &str, cursor: Opti
 }
 
 /// Whether the portal's event epoch differs from the one this host saved: the portal lost its feed, which after a cold
-/// restore means it may also lack writes it once acknowledged. Unknown on either side is not a change.
+/// restore means it may also lack writes it once acknowledged. A portal that sends no epoch (older portals) is never a change.
+/// Writes are acknowledged by the portal's ops call, not by the event feed, so a host whose feed was in back-off for the
+/// whole life of the pre-restore portal had writes acknowledged by an epoch its feed never saw. Sign-in saves the epoch
+/// (`record_signin_epochs`), so that host still finds the change, while a first sign-in and a re-added account to a
+/// portal whose epoch has not changed emit `restored: false`. An epoch this host has never saved (the sign-in read
+/// failed, or a cursor saved before epochs) still counts as a change: from this host's state a restore cannot be told
+/// apart there, and the safe side is a compare-and-set re-send (sdk/js/src/collab.ts `recover`), never a lost write.
 fn epoch_changed(state: &S, account: &str, org: &str, epoch: Option<i64>) -> bool {
-    matches!((event_epoch(state, account, org), epoch), (Some(old), Some(new)) if old != new)
+    epoch.is_some_and(|new| event_epoch(state, account, org) != Some(new))
 }
 
 /// The `portal.resync` payload. `restored: true` tells the apps' room drivers to re-send their own acknowledged writes the
@@ -1327,9 +1415,7 @@ async fn handle_sse_frame(state: &S, acct: &AccountRow, org: &str, frame: SseFra
             let epoch = ready["epoch"].as_i64();
             if ready["resync"].as_bool() == Some(true) { *ready_epoch = epoch; return Ok(()) }
             let head = ready["head"].as_u64().unwrap_or(cursor);
-            if let (Some(old), Some(current)) = (event_epoch(state, &acct.id, org), epoch) {
-                if old != current { resync_org(state, &live, &acct.id, org, head, Some(current)).await?; return Ok(()); }
-            }
+            if epoch_changed(state, &acct.id, org, epoch) { resync_org(state, &live, &acct.id, org, head, epoch).await?; return Ok(()); }
             if let Some(epoch) = epoch { set_event_epoch(state, &acct.id, org, epoch, cursor); }
         }
         "resync" => {
@@ -1722,6 +1808,7 @@ pub fn spawn_event_sync(state: &S) -> bool {
                 has_accounts = !accounts.is_empty();
                 for acct in accounts {
                     if matches!(acct.status.as_str(), "signed_out" | STATUS_PENDING) || acct.token_item.is_none() { continue; }
+                    if signing_in().lock().unwrap().contains(&acct.id) { continue; }
                     for org in acct.me["orgs"].as_array().into_iter().flatten().filter_map(|o| o["id"].as_str()) {
                         let key = (acct.id.clone(), org.to_string());
                         if !s.watching_orgs.lock().unwrap().insert(key.clone()) { continue; }
@@ -1929,6 +2016,9 @@ mod tests {
     fn actions_map_to_the_caches_they_stale() {
         let fx = effects_of(&[ev("task.move", Some("ws_1"), Some("prj_1")), ev("task.comment", Some("ws_1"), None)]);
         assert_eq!((fx.scopes(), fx.workspaces.len(), fx.projects.len()), (vec!["tasks"], 1, 1));
+        for action in ["milestone.created", "milestone.deleted", "project_update.created", "project_update.deleted"] {
+            assert_eq!(effects_of(&[ev(action, Some("ws_1"), Some("prj_1"))]).scopes(), vec!["tasks"], "{action}");
+        }
         assert_eq!(effects_of(&[ev("snapshot.delete", None, None)]).scopes(), vec!["snapshots"]);
         assert_eq!(effects_of(&[ev("member.role", None, None)]).scopes(), vec!["members", "tree"]);
         assert_eq!(effects_of(&[ev("workspace.members", Some("ws_1"), None)]).scopes(), vec!["members", "tree"]);
@@ -1936,6 +2026,21 @@ mod tests {
         assert_eq!(effects_of(&[ev("invite.create", None, None)]).scopes(), vec!["members"]);
         assert_eq!(effects_of(&[ev("package.upload", None, None), ev("template.create", None, None)]).scopes(), vec!["catalog"]);
         assert_eq!(effects_of(&[ev("policy.publish", None, None)]).scopes(), vec!["policy"]);
+        // Task 8b: the Portal's member, escalation, decision, share and federation events, and agent requests
+        for action in ["member.offboard", "member.remove", "invite.accept", "project.members"] {
+            assert!(effects_of(&[ev(action, None, None)]).members, "{action}");
+        }
+        for action in ["escalation.created", "escalation.acknowledged", "decision.registered", "decision.resolved"] {
+            let fx = effects_of(&[ev(action, Some("ws_1"), None)]);
+            assert_eq!((fx.scopes(), fx.workspaces.len()), (vec!["tasks"], 1), "{action}");
+        }
+        for action in ["partner_share.created", "partner_share.opened", "partner_share.revoked"] {
+            assert_eq!(effects_of(&[ev(action, None, Some("prj_1"))]).scopes(), vec!["snapshots"], "{action}");
+        }
+        assert_eq!(effects_of(&[ev("federation.policy", None, None)]).scopes(), vec!["policy"]);
+        for action in ["agent_request.created", "agent_request.decided"] {
+            assert_eq!(effects_of(&[ev(action, None, None)]).scopes(), vec!["members"], "{action}");
+        }
         // the org gateway changing refreshes the host's cached summary, not a screen
         for action in ["gateway.updated", "gateway.update"] {
             let fx = effects_of(&[ev(action, None, None)]);

@@ -109,12 +109,21 @@ describe("ReaderSession", () => {
     h.stat = 28 * MIB;
     h.cap.mockImplementation(async (_c: string, _op: string, a: { length: number }) => ({ content: Buffer.alloc(a.length, 1).toString("base64") }));
     let report: ((e: unknown) => void) | undefined;
-    h.openPdf.mockImplementation((_src: unknown, _pw: unknown, onErr: (e: unknown) => void) => { report = onErr; return openFixture("structured-fixture.pdf"); });
+    let destroys = 0;
+    h.openPdf.mockImplementation(async (_src: unknown, _pw: unknown, onErr: (e: unknown) => void) => {
+      report = onErr; const doc = await openFixture("structured-fixture.pdf");
+      return Object.assign(Object.create(doc), { destroy: async () => { destroys++; } });
+    });
     const s = new ReaderSession();
     await s.openPath("books/grokking.pdf");
     report!(Object.assign(new Error("no such file"), { code: "not_found" }));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(destroys).toBe(1); // released once when the read failed
     expect(s.state).toMatchObject({ status: "error" });
     expect(s.state.error).toMatch(/not in the workspace any more/);
+    await s.openPath("books/grokking.pdf"); // would destroy the failed document a second time if it were still held
+    await new Promise((r) => setTimeout(r, 0));
+    expect(destroys).toBe(1);
   });
 
   it("asks for a password, accepts a retry, and reports a wrong one as a retry", async () => {
@@ -665,5 +674,107 @@ describe("ReaderSession.bytes: every byte of the open file", () => {
     f.auto = true;
     f.short = 1;
     expect(await rejection(s.bytes())).toBeInstanceOf(Error);
+  });
+});
+
+describe("ReaderSession: a document opened over one that is still closing", () => {
+  it("waits for the old document to finish closing, so opening a shared revision from the open file works (Task 15)", async () => {
+    // pdf.js refuses a new document while its worker is still being destroyed ("PDFWorker.fromPort - the worker is being destroyed").
+    let closing = 0;
+    h.openPdf.mockImplementation(async () => {
+      if (closing > 0) throw new Error("PDFWorker.fromPort - the worker is being destroyed.");
+      const doc = await openFixture("structured-fixture.pdf");
+      return Object.assign(Object.create(doc), { destroy: async () => { closing++; await new Promise((r) => setTimeout(r, 15)); closing--; } });
+    });
+    const s = new ReaderSession();
+    await s.openBytes(Uint8Array.from(Buffer.from(fixture("structured-fixture.pdf"), "base64")), "mine.pdf");
+    expect(s.state.status).toBe("ready");
+    // What sharing does: the Portal's copy of the same file is opened straight away.
+    await s.openBytes(Uint8Array.from(Buffer.from(fixture("structured-fixture.pdf"), "base64")), "mine.pdf", 1);
+    expect(s.state).toMatchObject({ status: "ready", pages: 1 });
+  });
+});
+
+describe("ReaderSession: closing documents never overlaps the next open", () => {
+  const bytes = () => Uint8Array.from(Buffer.from(fixture("structured-fixture.pdf"), "base64"));
+  /** pdf.js refuses to open a document while a worker is still being destroyed. */
+  function strictEngine(destroyMs: number, opts: { hang?: boolean; hangFirstOnly?: boolean } = {}) {
+    const state = { closing: 0, opens: 0, refused: 0, destroyed: 0 };
+    h.openPdf.mockImplementation(async () => {
+      state.opens++;
+      if (state.closing > 0) { state.refused++; throw new Error("PDFWorker.fromPort - the worker is being destroyed."); }
+      const doc = await openFixture("structured-fixture.pdf");
+      if (state.closing > 0) { state.refused++; throw new Error("PDFWorker.fromPort - the worker is being destroyed."); } // a worker destroyed while this one was being made
+      return Object.assign(Object.create(doc), { destroy: async () => {
+        state.destroyed++;
+        if (opts.hang && (!opts.hangFirstOnly || state.destroyed === 1)) return new Promise<void>(() => {}); // never answers
+        state.closing++;
+        await new Promise((r) => setTimeout(r, destroyMs)); state.closing--;
+      } });
+    });
+    return state;
+  }
+
+  it("three opens in a row: only the last is opened, and nothing is refused", async () => {
+    const e = strictEngine(15);
+    const s = new ReaderSession();
+    await s.openBytes(bytes(), "first.pdf");
+    const [a, b, c] = [s.openBytes(bytes(), "a.pdf"), s.openBytes(bytes(), "b.pdf"), s.openBytes(bytes(), "c.pdf")];
+    await Promise.all([a, b, c]);
+    expect(e.refused).toBe(0);
+    expect(s.state).toMatchObject({ status: "ready", name: "c.pdf" });
+  });
+
+  it("an open while a stale load is being discarded waits for that discard", async () => {
+    const e = strictEngine(15);
+    const s = new ReaderSession();
+    let release!: () => void;
+    const slow = h.openPdf.getMockImplementation() as typeof h.openPdf;
+    h.openPdf.mockImplementationOnce(async (...a: Parameters<typeof h.openPdf>) => { const doc = await slow(...a); await new Promise<void>((r) => { release = r; }); return doc; }); // made, then held back
+    const first = s.openBytes(bytes(), "slow.pdf");
+    await tick();
+    const second = s.openBytes(bytes(), "second.pdf"); // the first load is now stale and still being read
+    release();
+    await Promise.all([first, second]);
+    expect(e.refused).toBe(0);
+    expect(e.destroyed).toBeGreaterThanOrEqual(1); // the stale document was destroyed
+    expect(s.state).toMatchObject({ status: "ready", name: "second.pdf" });
+  });
+
+  it("a destroy that never finishes holds the next open for a few seconds, then it goes ahead and says so", async () => {
+    vi.useFakeTimers();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      strictEngine(0, { hang: true });
+      const s = new ReaderSession();
+      await s.openBytes(bytes(), "first.pdf");
+      const next = s.openBytes(bytes(), "next.pdf");
+      await vi.advanceTimersByTimeAsync(100);
+      expect(s.state.status).toBe("loading"); // still waiting for the old document
+      await vi.advanceTimersByTimeAsync(6000);
+      await next;
+      expect(warn).toHaveBeenCalledWith(expect.stringMatching(/did not close/));
+    } finally { warn.mockRestore(); vi.useRealTimers(); }
+  });
+
+  it("after a destroy that never finishes, later opens do not wait for it again", async () => {
+    vi.useFakeTimers();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      strictEngine(0, { hang: true, hangFirstOnly: true }); // only the first document's destroy hangs
+      const s = new ReaderSession();
+      await s.openBytes(bytes(), "first.pdf");
+      const second = s.openBytes(bytes(), "second.pdf");
+      await vi.advanceTimersByTimeAsync(6000); // gives up on the hung destroy once
+      await second;
+      const third = s.openBytes(bytes(), "third.pdf");
+      await vi.advanceTimersByTimeAsync(50);
+      await third;
+      expect(s.state).toMatchObject({ status: "ready", name: "third.pdf" }); // no second 4 s wait
+      const fourth = s.openBytes(bytes(), "fourth.pdf");
+      await vi.advanceTimersByTimeAsync(50);
+      await fourth;
+      expect(s.state).toMatchObject({ status: "ready", name: "fourth.pdf" });
+    } finally { warn.mockRestore(); vi.useRealTimers(); }
   });
 });

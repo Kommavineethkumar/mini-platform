@@ -20,7 +20,7 @@ use tokio::sync::{broadcast, mpsc};
 
 pub const SCROLLBACK_BYTES: usize = 256 * 1024;
 pub const MAX_FINISHED: usize = 8;
-const MAX_RUNNING: usize = 32;
+pub(crate) const MAX_RUNNING: usize = 32;
 const MAX_WRITE: usize = 1024 * 1024;
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(3);
 
@@ -486,6 +486,30 @@ impl PtyManager {
         }
         let _ = lock(&s.killer).kill();
         Ok(())
+    }
+
+    /// The app-facing `host.pty` `kill`. A running session is hung up (see [`Self::kill`]) and stays listed until its
+    /// process has exited, so it still counts against `MAX_RUNNING` and for an uninstall's sweep of an app's live
+    /// terminals, and its exit status can be read afterwards. A session that has already ended is removed at once:
+    /// `kill` alone is a no-op then, and the Terminal's close button would leave it listed, coming straight back as a
+    /// row and a tab (the Terminal closes a session it hung up again once it has ended).
+    pub fn close(&self, id: &str) -> MiniResult<()> {
+        let s = self.get(id)?;
+        if s.exited.load(Ordering::SeqCst) {
+            lock(&self.reg).sessions.remove(id);
+            return Ok(());
+        }
+        self.kill(id)
+    }
+
+    /// Kill every running session across all profiles. Test cleanup only: a Host shuts down its own terminals with
+    /// [`Self::shutdown_profile`], never another profile's.
+    #[cfg(test)]
+    pub fn kill_all(&self) {
+        let ids: Vec<String> = lock(&self.reg).sessions.keys().cloned().collect();
+        for id in ids {
+            let _ = self.kill(&id);
+        }
     }
 
     /// Shut down one Host's terminals after its server has stopped accepting requests.
@@ -1035,7 +1059,7 @@ impl Capability for PtyCap {
                 "kill" => {
                     let id = id_arg(&call.args)?;
                     check_owner(mgr, &call, id)?;
-                    mgr.kill(id)?;
+                    mgr.close(id)?;
                     json(json!({ "ok": true }))
                 }
                 "list" => {

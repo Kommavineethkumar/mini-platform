@@ -1,5 +1,5 @@
 // Time zones, Focus-aware routines and Bot triggers.
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { BOT_TRIGGER, botResult, cleanBotRef, dedupeKey, describeBotResult, hostSchedule, nextRuns, prevRun, validZone, wallToInstant, zoneOffsetAt, KEY } from "../src/core";
 import worker from "../src/worker";
 import { fakeCtx } from "./fake-ctx";
@@ -126,7 +126,12 @@ describe("Focus-aware routines", () => {
     const c: any = await worker["recipes.routine.create.v1"]({ conversationId: "c", prompt: "p", daily: "08:00", respectFocus: true, ...extra } as any, f.ctx);
     return { ...f, asks, id: c.routine.id as string };
   };
+  afterEach(() => { vi.useRealTimers(); });
   it("holds a run during a Focus session and registers one retry", async () => {
+    // noon UTC: the 10-minute session ends well before the next 08:00 slot. Run on the real clock in the 11 minutes before
+    // 08:00 UTC, the session outlasts the slot, so (rightly) no retry is registered and the slot takes over.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.UTC(2026, 10, 23, 12, 0, 0));
     const { ctx, asks, id, sched, store } = await setup(() => ({ status: "active", remainingSeconds: 600 }));
     const rec: any = await worker["recipes.routine.fire.v1"]({ routineId: id }, ctx);
     expect(rec.status).toBe("skipped");

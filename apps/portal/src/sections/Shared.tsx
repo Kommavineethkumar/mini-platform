@@ -60,9 +60,10 @@ function Snapshots() {
     project: where.startsWith("p:") ? where.slice(2) : undefined,
     mine,
   }), [kind, where, mine]);
-  const res = useResource(() => api.snapshots(org, { ...filter, limit: PAGE }), [org, filter]);
+  const res = useResource(() => api.snapshots(org, { ...filter, limit: PAGE }), [org, filter], false, ["snapshots"]);
   useEffect(() => { setOlder([]); setEnd(false); }, [org, filter]);
-  useLive(["snapshots"], async () => { setOlder([]); setEnd(false); await res.reload(); });
+  // the first page reloads itself on a snapshots flush (its `live`); older pages are dropped so the list restarts from it
+  useLive(["snapshots"], () => { setOlder([]); setEnd(false); });
 
   const items = [...(res.data ?? []), ...older];
   const whereOptions = [{ value: "", label: "Anywhere" }, ...s.org.workspaces.flatMap((w) => [

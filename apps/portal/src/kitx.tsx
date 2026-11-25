@@ -3,6 +3,7 @@ import { ComponentChildren } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { Badge, Button, Dialog, Empty, ErrorNote, Icon, PageHead as KitPageHead, Pill, Skeleton, Toast, inShell } from "@mini/kit";
 import { PortalError, toPortalError } from "./host";
+import type { LiveScope } from "./live";
 
 // ---------------------------------------------------------------- toasts
 
@@ -62,12 +63,30 @@ export function ConfirmHost() {
 
 export interface Resource<T> { data: T | undefined; error: PortalError | null; loading: boolean; reload: () => Promise<void>; set: (v: T) => void }
 
-/** Load data when `deps` change; keeps the previous value while reloading. `skip` pauses loading. */
-export function useResource<T>(fn: () => Promise<T>, deps: unknown[], skip = false): Resource<T> {
+/**
+ * Whether a `mini:portal.invalidate` flush (its `detail`) should reload a resource that declared `live`. Without a
+ * declaration every flush reloads it; `[]` means no flush does; otherwise only a flush naming one of its scopes. A flush
+ * that names no scopes at all is treated as "everything changed".
+ */
+export function flushReloads(detail: unknown, live: readonly LiveScope[] | undefined): boolean {
+  if (!live) return true;
+  const scopes = (detail as { scopes?: unknown } | null | undefined)?.scopes;
+  if (!Array.isArray(scopes)) return true;
+  return live.some((s) => scopes.includes(s));
+}
+
+/**
+ * Load data when `deps` change; keeps the previous value while reloading. `skip` pauses loading. `live` names the
+ * scopes whose changes the data shows (see `flushReloads`); a resource on a screen that live refresh reaches should
+ * declare it, so that a change to tasks does not refetch the catalog.
+ */
+export function useResource<T>(fn: () => Promise<T>, deps: unknown[], skip = false, live?: readonly LiveScope[]): Resource<T> {
   const [state, setState] = useState<{ data?: T; error: PortalError | null; loading: boolean }>({ error: null, loading: !skip });
   const seq = useRef(0);
   const fnRef = useRef(fn);
   fnRef.current = fn;
+  const liveRef = useRef(live);
+  liveRef.current = live;
   const load = useCallback(async () => {
     const mine = ++seq.current;
     setState((s) => ({ ...s, loading: true, error: null }));
@@ -80,7 +99,7 @@ export function useResource<T>(fn: () => Promise<T>, deps: unknown[], skip = fal
   }, []);
   useEffect(() => {
     if (!skip) void load(); else setState((s) => ({ ...s, loading: false }));
-    const onPortalChange = () => { if (!skip) void load(); };
+    const onPortalChange = (e: Event) => { if (!skip && flushReloads((e as CustomEvent).detail, liveRef.current)) void load(); };
     window.addEventListener("mini:portal.invalidate", onPortalChange);
     return () => { window.removeEventListener("mini:portal.invalidate", onPortalChange); seq.current++; };
   }, [...deps, skip]);

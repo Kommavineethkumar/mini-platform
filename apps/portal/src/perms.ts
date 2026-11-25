@@ -31,7 +31,15 @@ export type SectionId =
 
 export interface SectionDef { id: SectionId; label: string; icon: string; group: "org" | "admin" | "operator" }
 
-export const SECTIONS: SectionDef[] = [
+/**
+ * Release readiness (P60) is hidden for the public beta: its UI is unproven (docs/release/EVIDENCE.md AH-54).
+ * Off, it is left out of SECTIONS, so the nav (`sectionsFor`) never lists it and its route (`isSectionId`,
+ * `canOpenSection`, used by deep links, `portal.open.v1` and the shell) refuses it. Set true to bring it back.
+ * The section's code and the server's release decision routes are unchanged.
+ */
+export const RELEASE_READINESS_ENABLED = false;
+
+const ALL_SECTIONS: SectionDef[] = [
   { id: "home", label: "Home", icon: "org", group: "org" },
   { id: "messages", label: "Messages", icon: "mail", group: "org" },
   { id: "projects", label: "Projects", icon: "kanban", group: "org" },
@@ -60,6 +68,9 @@ export const SECTIONS: SectionDef[] = [
   { id: "organisation", label: "Organisation", icon: "gear", group: "admin" },
   { id: "server", label: "Server", icon: "server", group: "operator" },
 ];
+
+/** Every section a user can reach, in nav order. Hidden sections are not in it, so nothing can route to them. */
+export const SECTIONS: SectionDef[] = ALL_SECTIONS.filter((s) => s.id !== "releases" || RELEASE_READINESS_ENABLED);
 
 /** Admin sections an approver may open: they decide requests and read the audit log, nothing else. */
 const APPROVER_SECTIONS: SectionId[] = ["overview", "catalog", "approvals", "audit"];

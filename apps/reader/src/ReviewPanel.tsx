@@ -107,7 +107,7 @@ function NoteList(p: ReviewPanelProps & { notes: Note[]; busy: boolean; replies:
       {p.notes.map((n) => (
         <li key={n.id} class={n.outdated ? "note old" : "note"}>
           <button type="button" class="note-go" onClick={() => p.onGoto(n)} aria-label={`Go to ${n.cites.text}`}>{n.cites.text}</button>
-          <p class="note-status">{noteStatus(n)}</p>
+          <p class="note-status">{noteStatus(n, p.active?.view.revisions.find((r) => r.revision === n.onLatest.revision)?.pages)}</p>
           <p class="note-body"><b>{n.author.name}:</b> {n.body}</p>
           {n.replies.map((r) => <p key={r.id} class="note-reply"><b>{r.author.name}:</b> {r.body} <span class="cites">{r.cites.text}</span></p>)}
           <form onSubmit={(e) => { e.preventDefault(); if ((p.replies[n.id] ?? "").trim()) p.reply(n); }}>

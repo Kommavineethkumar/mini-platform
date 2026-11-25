@@ -48,7 +48,7 @@ import { inspectShortcut } from "../engines/input";
 import { allowTabDrop, dropTab } from "../tabDrag";
 import { OffscreenPages } from "./Offscreen";
 import { downloadStatus, inProgress } from "../core/downloads";
-import { openUrlOf, shareData } from "../core/share";
+import { askParams, openUrlOf, shareData } from "../core/share";
 import { suggest } from "../core/suggest";
 import { enterPick, resolveCommit } from "../core/omnibox";
 import { popupAt, suggestionRows, toolbarState, type ToolbarInput } from "../core/toolbar";
@@ -373,14 +373,18 @@ export function Main() {
     const t = activeTab.value;
     const r = readers.value[t?.id ?? ""];
     const data = shareData(t, r && r.state === "ready" ? r.article.text?.slice(0, 2000) : undefined);
-    if (!data) return;
+    if (!data) { if (t?.private) quietToast("Private pages are not shared with other apps."); return; }
     try {
       const res = await mini.intents.send({ intent: "share.url", data });
       if (!res.ok && res.status === "error" && res.error) quietToast(res.error.message);
     } catch (e) { quietToast((e as Error).message); }
   }
   const beside = (url: string) => mini.ui.openView({ view: "main", slot: "pane", params: { url } });
-  const ask = (q: string, article?: Article & { url: string }) => mini.ui.openView({ app: "dev.mini.agent", view: "panel", slot: "pane", params: article ? { prompt: q, page: { url: article.url, title: article.title, text: article.text } } : { prompt: q } });
+  const ask = (q: string, article?: Article & { url: string }) => {
+    const params = askParams(q, article, activeTab.value);
+    if (!params) { quietToast("Private pages are not shared with other apps."); return; }
+    mini.ui.openView({ app: "dev.mini.agent", view: "panel", slot: "pane", params });
+  };
 
   const zoomed = tab?.zoom ?? 1;
   const agentDriving = !!tab?.agent && tab.control !== "person";

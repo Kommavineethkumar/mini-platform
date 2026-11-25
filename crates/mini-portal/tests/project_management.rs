@@ -456,6 +456,7 @@ fn project_updates_redact_secrets_and_stream_only_to_project_members() {
     let c = crew(&p);
     let project = format!("/projects/{}", c.w.project);
 
+    // the crew's joins are events too (ruling 20); the outsider's check below reads what comes after them (the live head)
     let feed = format!("/orgs/{}/events", c.w.org);
     let stream = p.sse(&feed, &c.rahul, None);
     assert_eq!(stream.status, 200);

@@ -397,6 +397,8 @@ mod tests {
             let r = roles(TargetKind::Org, Some(*role), None, None);
             let admin = matches!(role, OrgRole::Owner | OrgRole::Admin);
             assert_eq!(allowed(&r, Perm::ManageMembers), admin, "{role}");
+            // `events::Audience::OrgAdmin` (checked as `ManageDevices`) also routes the invite list's events
+            assert_eq!(allowed(&r, Perm::ManageDevices), allowed(&r, Perm::ManageMembers), "{role}");
             assert_eq!(allowed(&r, Perm::CreateWorkspace), admin, "{role}");
             assert_eq!(allowed(&r, Perm::EditTemplates), admin, "{role}");
             assert_eq!(allowed(&r, Perm::EditPolicies), admin, "{role}");

@@ -195,7 +195,12 @@ async fn set_list_fire_and_record_activity() {
     assert_eq!(next % 60_000, 0, "runs on minute boundaries");
     assert!(next > mini_contract::now_ms() && next <= mini_contract::now_ms() + 60_000);
 
-    let (st, r) = t.sched(&tok, "set", json!({ "id": "r2", "daily": "08:30", "weekdays": true, "tzOffsetMinutes": 330, "action": TICK })).await;
+    // `r2` must not be due at `next`. With a fixed zone (it was +05:30), in the minute before 08:30 there on a weekday both
+    // were due at `next` and `run_schedules(next)` ran two (seen once, open-items: schedule.rs:207 `left: 2`). The zone is
+    // picked so that it is about 20:30 there now: 08:30 is about 12 hours away whatever the real clock says.
+    let utc_minute = (mini_contract::now_ms() / 60_000).rem_euclid(1440);
+    let tz = (20 * 60 + 30 - utc_minute + 720).rem_euclid(1440) - 720;
+    let (st, r) = t.sched(&tok, "set", json!({ "id": "r2", "daily": "08:30", "weekdays": true, "tzOffsetMinutes": tz, "action": TICK })).await;
     assert_eq!(st, 200, "{r}");
     assert_eq!(r["schedule"]["describe"], "Weekdays at 08:30");
     let (_, l) = t.sched(&tok, "list", json!({})).await;

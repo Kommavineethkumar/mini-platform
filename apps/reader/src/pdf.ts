@@ -180,7 +180,16 @@ export async function openPdf(input: Uint8Array | RangeSource, password?: string
       : { ...base, rangeChunkSize: RANGE_CHUNK, range: new SourceTransport(input, (e) => { failRead(e); onReadError?.(e); }) };
     const task = pdfjs.getDocument(params);
     try { return await Promise.race([task.promise, readFailed, ...(portFailed ? [portFailed] : [])]); }
-    catch (e) { void task.destroy().catch(() => {}); throw e; }
+    catch (e) {
+      // The next attempt must not start while this worker is still going away; but a destroy that never answers must not hang the open.
+      // This is a loading task, not a document: the session's one release() function only holds finished documents, and this
+      // task never reached the session. So it keeps its own bounded wait, and says so when the limit runs out.
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const expired = await Promise.race([task.destroy().then(() => false, () => false), new Promise<true>((r) => { timer = setTimeout(() => r(true), 3000); })]);
+      clearTimeout(timer);
+      if (expired) console.warn("Reader: the loading task did not close within 3 s; trying the next attempt anyway.");
+      throw e;
+    }
   };
   try { return await attempt(); }
   catch (e) {

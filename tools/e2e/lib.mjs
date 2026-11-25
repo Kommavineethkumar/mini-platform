@@ -21,24 +21,44 @@ const freePort = () => new Promise((ok, no) => { const s = createServer(); s.onc
  * The real Rust host: `mini serve --dev` on a temporary profile and workspace folder (both removed on close). Same shape as
  * startDevHost ({ url, shellToken, workspace, workspaceId, close, install }), so a check runs unchanged against either.
  * Packages from packages/*.minipkg are installed on first use, with every non-automatic capability granted.
+ * `stop()` sends SIGTERM, keeps the profile and resolves only once the process has exited (it throws if the host is still
+ * running after STOP_WAIT_MS; the host handles SIGTERM in crates/mini/src/main.rs). `restart()` refuses while the old process
+ * is alive, otherwise starts the host again on the same profile and port (as quitting and reopening Mini does) and updates
+ * `shellToken` on this object. `close()` ends whichever run is current (no wait if it has already exited) and removes both folders.
  */
+const STOP_WAIT_MS = 15000;
 export async function startRealHost(binary) {
   const dir = mkdtempSync(join(tmpdir(), "mini-real-"));
   const workspace = join(dir, "workspace"), profile = join(dir, "profile");
   mkdirSync(workspace, { recursive: true }); mkdirSync(profile, { recursive: true });
   const port = await freePort();
-  const proc = spawn(binary, ["serve", "--dev", "--port", String(port), "--profile", profile], { stdio: ["ignore", "pipe", "pipe"] });
-  let out = ""; proc.stdout.on("data", (d) => { out += d; }); proc.stderr.on("data", (d) => { out += d; });
   const url = `http://127.0.0.1:${port}`;
-  const deadline = Date.now() + 20000;
-  for (;;) {
-    if (/Mini host running/.test(out)) break;
-    if (proc.exitCode !== null || Date.now() > deadline) { proc.kill(); throw new Error(`mini serve did not start:\n${out}`); }
-    await new Promise((r) => setTimeout(r, 100));
-  }
-  const shellToken = (await (await fetch(`${url}/api/v1/dev/shell-token`)).json()).token;
+  let proc, out = "";
+  const launch = async () => {
+    const at = out.length;
+    proc = spawn(binary, ["serve", "--dev", "--port", String(port), "--profile", profile], { stdio: ["ignore", "pipe", "pipe"] });
+    proc.stdout.on("data", (d) => { out += d; }); proc.stderr.on("data", (d) => { out += d; });
+    const deadline = Date.now() + 20000;
+    for (;;) {
+      if (/Mini host running/.test(out.slice(at))) break;
+      if (proc.exitCode !== null || Date.now() > deadline) { proc.kill(); throw new Error(`mini serve did not start:\n${out.slice(at)}`); }
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    return (await (await fetch(`${url}/api/v1/dev/shell-token`)).json()).token;
+  };
+  const exited = () => proc.exitCode !== null || proc.signalCode !== null;
+  // SIGTERM, then wait for the process to be gone. A host that does not quit cleanly is a finding, so this throws rather than
+  // escalating to SIGKILL; the caller's close() still sends SIGTERM again and removes the folders.
+  const end = async () => {
+    if (exited()) return;
+    const gone = new Promise((r) => proc.once("exit", r));
+    proc.kill("SIGTERM");
+    await Promise.race([gone, new Promise((r) => setTimeout(r, STOP_WAIT_MS))]);
+    if (!exited()) throw new Error(`mini serve (pid ${proc.pid}) still running ${STOP_WAIT_MS} ms after SIGTERM; it did not quit cleanly:\n${out.slice(-2000)}`);
+  };
+  let token = await launch();
   const call = async (method, path, body) => {
-    const r = await fetch(url + path, { method, headers: { Authorization: `Bearer ${shellToken}`, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+    const r = await fetch(url + path, { method, headers: { Authorization: `Bearer ${token}`, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
     const text = await r.text(); let json; try { json = JSON.parse(text); } catch { json = text; }
     if (!r.ok) throw new Error(`${method} ${path}: ${r.status} ${text.slice(0, 300)}`);
     return json;
@@ -51,17 +71,56 @@ export async function startRealHost(binary) {
     const r = await call("POST", "/api/v1/apps/install", { source: { kind: "file", path: resolve(here, "../../packages", `${appId}.minipkg`) } });
     if (r.status === "review") await call("POST", "/api/v1/apps/install/confirm", { reviewId: r.review.id, grants: r.review.capabilities.filter((c) => !c.autoGranted).map((c) => c.id) });
   };
-  return {
-    url, shellToken, workspace, workspaceId: ws.id, install, binary, log: () => out,
-    close: async () => { proc.kill("SIGTERM"); await new Promise((r) => { proc.once("exit", r); setTimeout(r, 3000); }); rmSync(dir, { recursive: true, force: true }); },
+  const host = {
+    url, shellToken: token, workspace, workspaceId: ws.id, install, binary, log: () => out,
+    close: async () => {
+      if (!exited()) { proc.kill("SIGTERM"); await new Promise((r) => { proc.once("exit", r); setTimeout(r, 3000); }); }
+      rmSync(dir, { recursive: true, force: true });
+    },
+    stop: end,
+    restart: async () => {
+      await end();
+      if (!exited()) throw new Error(`restart refused: the previous mini serve (pid ${proc.pid}) is still running`);
+      token = await launch(); host.shellToken = token; return host;
+    },
   };
+  return host;
 }
 
-/** The dev host's shell page, pointed at the real workspace, or given a whole `context` (account, org, workspace) when one is passed. */
-function shellPage(context, workspaceId) {
-  const html = readFileSync(join(here, "../dev-host/shell.html"), "utf8");
-  if (context) return html.replace('context: { workspace: "local:dev" }', `context: ${JSON.stringify(context)}`);
-  return html.replace('workspace: "local:dev"', `workspace: ${JSON.stringify(workspaceId)}`);
+/** The dev host's shell page, pointed at the real workspace, or given a whole `context` (account, org, workspace) when one is passed.
+ *  `settings`: the app's saved settings the shell hands the app in `init`, as Mini's shell does (the fake shell otherwise sends `{}`). */
+function shellPage(context, workspaceId, settings) {
+  let html = readFileSync(join(here, "../dev-host/shell.html"), "utf8");
+  // Each swap must find its marker exactly once: a shell.html edit that moves one must fail here, not run the app unpointed.
+  const swap = (marker, value) => {
+    const n = html.split(marker).length - 1;
+    if (n !== 1) throw new Error(`tools/dev-host/shell.html: expected the marker ${JSON.stringify(marker)} once, found it ${n} times`);
+    html = html.replace(marker, value);
+  };
+  if (settings) swap("settings: {} })", `settings: ${JSON.stringify(settings)} })`);
+  if (context) swap('context: { workspace: "local:dev" }', `context: ${JSON.stringify(context)}`);
+  else swap('workspace: "local:dev"', `workspace: ${JSON.stringify(workspaceId)}`);
+  return html;
+}
+
+/** Mini's own shell at `url`: click the app's button (`name`) in the sidebar, or in All apps when it is not pinned, and return
+ *  the frame of its `view` (not the hidden session view the shell may also mount for it). */
+async function openInShell(page, url, app, name, view) {
+  await page.goto(url);
+  await page.getByRole("complementary", { name: "Sidebar" }).waitFor({ timeout: 30000 });
+  const pinned = page.getByRole("toolbar", { name: "Favourites and apps" }).getByRole("button", { name, exact: true });
+  if (await pinned.count()) await pinned.first().click({ timeout: 15000 });
+  else {
+    await page.getByRole("button", { name: /All apps/ }).first().click();
+    await page.getByRole("dialog").getByRole("button", { name, exact: true }).first().click({ timeout: 15000 });
+  }
+  const deadline = Date.now() + 30000;
+  for (;;) {
+    const frame = page.frames().find((f) => !f.isDetached() && f.url().includes(`/apps/${app}/`) && new URL(f.url()).searchParams.get("view") === view);
+    if (frame) { await frame.waitForSelector("#app > *", { timeout: 15000 }); return frame; }
+    if (Date.now() > deadline) throw new Error(`${app}: no ${view} view 30 s after clicking "${name}" in the shell; frames: ${page.frames().map((f) => f.url()).join(", ")}`);
+    await new Promise((r) => setTimeout(r, 100));
+  }
 }
 
 export async function setup() {
@@ -78,7 +137,11 @@ export async function setup() {
   /** Open app view `app` in the fake shell. Returns { page, frame }. */
   /** `context`: the whole context the app is handed ({ account, org, workspace }) instead of just the real workspace; real host only. */
   /** `fresh`: give the view its own browser, for long scripts where one shared headless Chrome may not outlive the run. */
-  async function open(app, { theme = "light", slot = "pane", w = 900, h = 580, params, view = "main", onPage, fresh = false, context } = {}) {
+  /** `settings`: the app's saved settings, handed to it in `init` the way Mini's shell does. */
+  /** `shell`: the name of the app's button; opens the view in Mini's own shell (the host's page) the way a person does, so
+   *  what that shell mounts around it (the island, Voice's session view) is there too. Real host only. */
+  async function open(app, { theme = "light", slot = "pane", w = 900, h = 580, params, view = "main", onPage, fresh = false, context, settings, shell } = {}) {
+    if (shell && !host.install) throw new Error(`open(${app}, { shell }) needs the real host: pass --binary`);
     if (host.install) await host.install(app);
     const owner = fresh ? await launch() : browser;
     if (fresh) extra.push(owner);
@@ -87,8 +150,10 @@ export async function setup() {
     onPage?.(page); // before the first request, so a check can watch everything the view asks the host for
     page.on("console", (m) => { if (m.type() === "error" || m.type() === "warning") errors.push(`[${app}] ${m.type()}: ${m.text()}`); });
     page.on("pageerror", (e) => errors.push(`[${app}] pageerror: ${e.message}`));
+    if (shell) return { page, frame: await openInShell(page, host.url, app, shell, view) };
     // The real host serves no fake shell: borrow the dev host's page (same bridge handshake) for it, pointed at the real workspace.
-    if (host.install) await page.route(`${host.url}/shell*`, (route) => route.fulfill({ contentType: "text/html", body: shellPage(context, host.workspaceId) }));
+    // With `settings`, the dev host's own page is served the same way so the app gets them in `init` there too.
+    if (host.install || settings) await page.route(`${host.url}/shell*`, (route) => route.fulfill({ contentType: "text/html", body: shellPage(context, host.workspaceId, settings) }));
     const q = new URLSearchParams({ app, theme, slot, w, h, view, ...(params ? { params: JSON.stringify(params) } : {}) });
     await page.goto(`${host.url}/shell?${q}`);
     const handle = await page.waitForSelector("#frame");

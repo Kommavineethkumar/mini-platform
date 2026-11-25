@@ -1,6 +1,7 @@
 // Run from the app directory with pnpm test:browser (set CHROME_PATH if needed).
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
+import { capRoute, fakeKv, fulfillJson } from "./fake-host.mjs";
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", headless: true });
 try {
@@ -16,17 +17,16 @@ try {
   page.on("pageerror", (e) => errors.push(e.message));
   const files = { "a.txt": "hello", "b.txt": "world" };
   let failWrite = true, failList = true, oldHost = false;
-  const session = new Map();
+  const kv = fakeKv("test");
   const unexpectedStorageOps = [];
   await page.route("http://127.0.0.1:9999/**", async (route) => {
-    const op = route.request().url().split("/").pop();
-    if (route.request().url().includes('/cap/storage.kv/')) {
-      const { key, value } = route.request().postDataJSON();
-      if (op === "setGuarded") session.set(key, value);
-      else if (op === "deleteGuarded") session.delete(key);
-      else if (op !== "getGuarded") unexpectedStorageOps.push(op);
-      await route.fulfill({ status: unexpectedStorageOps.includes(op) ? 400 : 200, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify({ value: session.get(key) ?? null }) }); return;
+    const { capability, op } = capRoute(route.request().url());
+    if (capability === "storage.kv") {
+      // the editor keeps its session through the guarded ops only; any other storage.kv op is a regression
+      if (!["getGuarded", "setGuarded", "deleteGuarded"].includes(op)) { unexpectedStorageOps.push(op); return fulfillJson(route, { status: 400, body: { error: { code: "invalid_input", message: `unexpected storage op ${op}` } } }); }
+      return fulfillJson(route, kv.call(op, route.request().postDataJSON()));
     }
+    if (capability !== "host.fs" || !["list", "stat", "read", "create", "write"].includes(op)) throw new Error(`fake host: no route for ${capability}/${op}`);
     const { path: raw, content } = route.request().postDataJSON();
     const path = raw.replace("${workspace}", "").replace(/^\//, "");
     let status = 200, body = {};

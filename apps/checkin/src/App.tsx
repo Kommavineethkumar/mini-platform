@@ -34,13 +34,20 @@ export function App() {
   const client = useMemo(() => clientFor(ctx.account), [ctx.account]);
   const reload = useCallback(async () => {
     const seq = ++generation.current;
-    try {
-      const [u, m, b] = await Promise.all([updates(client, ctx), milestones(client, ctx), board(client, ctx)]);
-      if (generation.current !== seq) return;
-      setFeed(u); setList(m);
+    // Each source loads on its own: the board comes from another app (Team board in a personal workspace), and a
+    // board that cannot be read must not hide the check-ins this app saved itself (Task 10, ruling 23).
+    const [fu, fm, fb] = await Promise.allSettled([updates(client, ctx), milestones(client, ctx), board(client, ctx)]);
+    if (generation.current !== seq) return;
+    if (fu.status === "fulfilled") {
+      const u = fu.value;
+      setFeed(u);
       // Opening the project's updates here counts as seeing them (Prompt 34); the portal ignores the author's own.
-      if (!personal(ctx) && ctx.project) for (const x of u) if (!seenSent.current.has(x.id)) { seenSent.current.add(x.id); void client.request("POST", `project-updates/${encodeURIComponent(x.id)}/seen`, {}).catch(() => seenSent.current.delete(x.id)); } setTasks(b.tasks); setDoneColumn(b.doneColumn); setSelected(s => m.some(x => x.id === s) ? s : m[0]?.id ?? ""); setError(null);
-    } catch (e) { if (generation.current === seq) setError(explain(e)); }
+      if (!personal(ctx) && ctx.project) for (const x of u) if (!seenSent.current.has(x.id)) { seenSent.current.add(x.id); void client.request("POST", `project-updates/${encodeURIComponent(x.id)}/seen`, {}).catch(() => seenSent.current.delete(x.id)); }
+    }
+    if (fm.status === "fulfilled") { const m = fm.value; setList(m); setSelected(s => m.some(x => x.id === s) ? s : m[0]?.id ?? ""); }
+    if (fb.status === "fulfilled") { setTasks(fb.value.tasks); setDoneColumn(fb.value.doneColumn); }
+    const failed = [fu, fm, fb].find((r): r is PromiseRejectedResult => r.status === "rejected");
+    setError(failed ? explain(failed.reason) : null);
   }, [client, ctx.org, ctx.workspace, ctx.project]);
   useEffect(() => { void reload(); return () => { generation.current++; }; }, [reload]);
   useEffect(() => {

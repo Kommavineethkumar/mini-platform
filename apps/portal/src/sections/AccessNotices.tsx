@@ -22,7 +22,7 @@ function NoticeCard({ n }: { n: AccessNotice }) {
 
 /** Projects and workspaces this person lost and cannot see now. Nothing is shown when there are none, or on a portal without them. */
 export function AccessNotices() {
-  const res = useResource(() => api.accessNotices().catch(() => [] as AccessNotice[]), []);
+  const res = useResource(() => api.accessNotices().catch(() => [] as AccessNotice[]), [], false, ["members", "tree"]);
   const list = res.data ?? [];
   if (!list.length) return null;
   return (

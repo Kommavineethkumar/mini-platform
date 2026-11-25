@@ -51,7 +51,9 @@ it("applies hand-offs queued before the listener existed after the init params, 
 
   // Main's one-time wiring: one listener applies the init params (handed over as it subscribes) and every hand-off.
   mini.onViewParams((p, h) => handleViewParams(p, { resume: h.resume, id: h.id, redelivered: h.redelivered }));
-  await tick(40);
+  // Wait for the last answer, not for a fixed time: each hand-off is a chain of timers, KV round trips and a message back
+  // through the channel, and a flat 40 ms ran out under the gate's load with `h1` applied but its answer still in flight.
+  await vi.waitFor(() => expect(shell.fromApp.filter((m) => m.type === "commandResult")).toHaveLength(2), { timeout: 5000, interval: 5 });
 
   expect(log).toEqual(["a", "b", "c"]);
   // Answered only once applied (explicit completion), in order.

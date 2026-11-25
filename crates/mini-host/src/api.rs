@@ -346,12 +346,18 @@ async fn delete_workspace(State(s): State<S>, c: Caller, Path(id): Path<String>)
     if list.len() <= 1 && s.store.account_list()?.is_empty() {
         return Err(err(ErrorCode::Conflict, "You need at least one workspace."));
     }
-    // Workspace-scoped installs go with it (package data is kept).
-    for app in s.store.app_list()? {
-        if app.scope.kind == ScopeKind::Workspace && app.scope.id.as_deref() == Some(id.as_str()) {
-            apps::uninstall(&s, &app.id, &app.scope, false)?;
+    // Workspace-scoped installs go with it (package data is kept). Off the async runtime: each uninstall can
+    // wait seconds for the app's terminals to exit.
+    let (s2, id2) = (s.clone(), id.clone());
+    blocking(move || {
+        for app in s2.store.app_list()? {
+            if app.scope.kind == ScopeKind::Workspace && app.scope.id.as_deref() == Some(id2.as_str()) {
+                apps::uninstall(&s2, &app.id, &app.scope, false)?;
+            }
         }
-    }
+        Ok(())
+    })
+    .await?;
     s.store.workspace_delete(&id)?;
     s.store.layout_delete(&id)?;
     let active = s.current_context()?;
@@ -502,8 +508,24 @@ async fn collab_forward(
         .await
         .map_err(|_| err(ErrorCode::InvalidInput, "Request body too large."))?;
     let body = if body.is_empty() { None } else { Some((body.to_vec(), "application/json".to_string())) };
-    let r = portal::call(s, &acct, method.as_str(), &path, body).await?;
+    let mut r = portal::call(s, &acct, method.as_str(), &path, body).await?;
+    if method == Method::GET && action.is_none() && r.status == 200 {
+        add_restore_epoch(&mut r, portal::restore_epoch(s, &acct.id, &org));
+    }
     Ok(passthrough(r))
+}
+
+/// A room read carries `restoreEpoch`: the portal epoch this host last saw for the org. A room remembers the one it last
+/// synced under and re-checks its kept writes on open only when it changed, so an ordinary open never re-sends (and a room
+/// deleted on purpose is not brought back), while a restore that happened with the room closed still is (sdk/js/src/collab.ts,
+/// docs/PORTAL_API.md "Restore and resend"). The portal's own answer is otherwise passed on unchanged.
+fn add_restore_epoch(r: &mut portal::PortalResponse, epoch: Option<i64>) {
+    let Some(epoch) = epoch else { return };
+    let Ok(Value::Object(mut body)) = serde_json::from_slice::<Value>(&r.body) else { return };
+    body.insert("restoreEpoch".into(), json!(epoch));
+    if let Ok(bytes) = serde_json::to_vec(&Value::Object(body)) {
+        r.body = bytes;
+    }
 }
 
 // ---------------------------------------------------------------- messages
@@ -817,27 +839,34 @@ async fn uninstall(State(s): State<S>, c: Caller, Path(id): Path<String>, Query(
     let scope = install_scope_param(&s, &id, &q)?.ok_or_else(|| err(ErrorCode::NotFound, "That app is not installed."))?;
     let purge = matches!(q.get("purge").map(String::as_str), Some("1" | "true"))
         || matches!(q.get("keepData").map(String::as_str), Some("0" | "false"));
-    apps::uninstall(&s, &id, &scope, purge)?;
-    ok(json!({ "removed": id, "scope": scope, "purged": purge }))
+    // Off the async runtime: uninstall can wait seconds for the app's terminals to exit.
+    let (s2, id2, scope2) = (s.clone(), id.clone(), scope.clone());
+    let still_running = blocking(move || apps::uninstall(&s2, &id2, &scope2, purge)).await?;
+    ok(json!({ "removed": id, "scope": scope, "purged": purge, "stillRunning": still_running }))
 }
 
 async fn enable_app(State(s): State<S>, c: Caller, Path(id): Path<String>, Query(q): Q) -> ApiResult<Json<Value>> {
     c.need_shell()?;
     let scope = install_scope_param(&s, &id, &q)?;
-    apps::set_enabled(&s, &id, scope.as_ref(), true)?;
+    // Off the async runtime: it waits for the app's lock, which an uninstall or a disable can hold for seconds.
+    let (s2, id2) = (s.clone(), id.clone());
+    blocking(move || apps::set_enabled(&s2, &id2, scope.as_ref(), true)).await?;
     ok(json!({ "id": id, "enabled": true }))
 }
 
 async fn disable_app(State(s): State<S>, c: Caller, Path(id): Path<String>, Query(q): Q) -> ApiResult<Json<Value>> {
     c.need_shell()?;
     let scope = install_scope_param(&s, &id, &q)?;
-    apps::set_enabled(&s, &id, scope.as_ref(), false)?;
+    // Off the async runtime: turning an app off can wait seconds for its terminals to exit.
+    let (s2, id2) = (s.clone(), id.clone());
+    blocking(move || apps::set_enabled(&s2, &id2, scope.as_ref(), false)).await?;
     ok(json!({ "id": id, "enabled": false }))
 }
 
 async fn stop_app(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
     c.need_shell()?;
-    ok(apps::stop_app(&s, &id)?)
+    // Off the async runtime: stopping can wait seconds for the app's terminals to exit.
+    ok(blocking(move || apps::stop_app(&s, &id)).await?)
 }
 
 fn settings_target(s: &S, c: &Caller, id: &str) -> Result<mini_contract::InstalledApp, ApiError> {
@@ -931,6 +960,8 @@ async fn app_token(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBo
     if !app.enabled {
         return Err(forbidden(format!("{} is turned off.", app.manifest.name)));
     }
+    // A copy that reads an older shape of data than another scope's newer copy moved it to does not open (Task 13, ruling 29).
+    apps::migrate::check_open(&s, &app)?;
     let surface = crate::surfaces::token_claim(&s, &app, &b)?;
     let parent = crate::auth::live_token(&s, &c.token_hash)?;
     let ttl = parent.expires_at.map(|expires| (expires - now_ms()).max(0)).unwrap_or(24 * 3600 * 1000).min(24 * 3600 * 1000);
@@ -1054,7 +1085,9 @@ async fn app_started(State(s): State<S>, c: Caller, Path(id): Path<String>, Json
     };
     let scope = scope_of(&s, Some(scope))?;
     let msg = b.error.as_deref().map(|e| e.chars().take(200).collect::<String>());
-    ok(updates::report_started(&s, &id, &scope, &sha256, installed_at, b.ok, msg.as_deref())?)
+    // Off the async runtime: a rollback can wait seconds for the failed version's terminals to exit.
+    let s2 = s.clone();
+    ok(blocking(move || updates::report_started(&s2, &id, &scope, &sha256, installed_at, b.ok, msg.as_deref())).await?)
 }
 
 async fn publish(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
@@ -2588,11 +2621,17 @@ mod tests {
         // it cannot name another app
         let (_, v) = call("GET", "/collab/workspace/ws_1/main?app_id=dev.other.app&appId=dev.other.app".into(), app.clone(), None).await;
         assert_eq!(v["path"], "/portal/v1/orgs/org_1/collab/workspace/ws_1/dev.acme.board/main");
+        // a room read carries the portal epoch the host last saw (none before it saw one); other calls do not
+        assert!(v.get("restoreEpoch").is_none(), "{v}");
+        host.state.store.kv_set("core:portalevents", &format!("{account}/org_1"), &json!({"since": 3, "epoch": 77})).unwrap();
+        let (_, v) = call("GET", "/collab/workspace/ws_1/main".into(), app.clone(), None).await;
+        assert_eq!(v["restoreEpoch"], 77, "{v}");
         // ops and presence, in a project, with the body as sent
         let ops = json!({"session": "s_1", "ops": [{"op": "set", "id": "a", "value": 1}]});
         let (status, v) = call("POST", "/collab/project/prj_1/main/ops".into(), app.clone(), Some(ops.clone())).await;
         assert_eq!((status, v["method"].as_str(), v["path"].as_str()), (200, Some("POST"), Some("/portal/v1/orgs/org_1/collab/project/prj_1/dev.acme.board/main/ops")));
         assert_eq!(v["body"], ops);
+        assert!(v.get("restoreEpoch").is_none(), "{v}");
         let (_, v) = call("POST", "/collab/project/prj_1/main/presence".into(), app.clone(), Some(json!({"session": "s_1"}))).await;
         assert_eq!(v["path"], "/portal/v1/orgs/org_1/collab/project/prj_1/dev.acme.board/main/presence");
         let (_, v) = call("DELETE", "/collab/workspace/ws_1/main".into(), app.clone(), None).await;
