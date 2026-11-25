@@ -24,7 +24,12 @@ use axum::{
 };
 use futures_util::{future::BoxFuture, Sink, SinkExt, Stream, StreamExt};
 use rand::RngCore;
-use std::{fmt, io, net::Ipv4Addr, sync::Arc, time::Duration};
+use std::{
+    fmt, io,
+    net::Ipv4Addr,
+    sync::{Arc, Mutex, PoisonError},
+    time::Duration,
+};
 use tokio::{
     net::TcpListener,
     sync::watch,
@@ -116,6 +121,9 @@ struct Inner {
     stop: watch::Receiver<bool>,
     /// The bound on a request's wait for a live link: [`OPEN_WAIT`] outside tests.
     open_wait: Duration,
+    /// The grants this endpoint has given the window's app frames, each for one package's files.
+    /// Never held across an `.await`.
+    grants: Mutex<crate::grants::Grants<()>>,
 }
 
 impl Endpoint {
@@ -164,6 +172,7 @@ impl Endpoint {
             budget: Reassembly::default(),
             stop: stopping.clone(),
             open_wait,
+            grants: Mutex::default(),
         });
         let app = Router::new().fallback(handle).with_state(inner.clone());
         // Graceful shutdown drops the listener as soon as `stop` fires, then waits for the
@@ -230,6 +239,16 @@ async fn route(inner: Arc<Inner>, request: Request) -> Response {
         )
             .into_response();
     };
+    if request
+        .uri()
+        .path()
+        .starts_with(crate::grants::GRANT_PREFIX)
+    {
+        return granted(inner, request, origin).await;
+    }
+    if let Some(response) = grant_for_navigation(&inner, &request) {
+        return response;
+    }
     if refused_file(&request, origin) {
         return not_own_page();
     }
@@ -243,6 +262,132 @@ async fn route(inner: Arc<Inner>, request: Request) -> Response {
             readable_by_sandboxed(response.headers_mut());
             response
         }
+    }
+}
+
+/// What an app's public file path (`/apps/{id}/{version}/...`) answers by who the browser says is
+/// asking ([`crate::grants::asker`]): a foreign asker (a sandboxed app frame, another site) is
+/// refused with nothing minted; the window's own navigation gets a fresh grant and a redirect to the
+/// grant path; a browser that sends no fetch metadata is left to the `Referer` rule
+/// ([`refused_file`]).
+fn grant_for_navigation(inner: &Inner, request: &Request) -> Option<Response> {
+    use crate::grants::{asker, Asker, Package, GRANT_PREFIX};
+    let path = request.uri().path();
+    if !file_request(request) || !path.starts_with("/apps/") {
+        return None;
+    }
+    match asker(request.headers()) {
+        Asker::Unknown => None,
+        Asker::Foreign => Some(not_own_page()),
+        Asker::Own => {
+            let package = Package::of_path(path)?;
+            let grant = inner
+                .grants
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .mint((), package, mini_contract::now_ms());
+            let target = request
+                .uri()
+                .path_and_query()
+                .map_or(path, |target| target.as_str());
+            let location = format!("{GRANT_PREFIX}{grant}{target}");
+            let response = Response::builder()
+                .status(StatusCode::TEMPORARY_REDIRECT)
+                .header(header::LOCATION, location)
+                .header(header::CACHE_CONTROL, "no-store")
+                .body(Body::empty())
+                .ok()?;
+            Some(response)
+        }
+    }
+}
+
+/// `/_grant/{grant}/apps/{id}/{version}/{file}`: an app's file under a live grant that covers
+/// exactly that package. The grant is checked before the cache or the server is asked, and is the
+/// only authority, so no `Referer` or fetch metadata is asked of the opaque frame.
+async fn granted(inner: Arc<Inner>, mut request: Request, origin: RequestOrigin) -> Response {
+    let Some((grant, public)) = request
+        .uri()
+        .path()
+        .strip_prefix(crate::grants::GRANT_PREFIX)
+        .and_then(|rest| rest.split_once('/'))
+        .map(|(grant, public)| (grant.to_owned(), format!("/{public}")))
+    else {
+        return not_own_page();
+    };
+    let live = under(&public, "/apps")
+        && is_file(&public)
+        && inner
+            .grants
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .open(&grant, &public, mini_contract::now_ms())
+            .is_some();
+    if !live {
+        return not_own_page();
+    }
+    let sandboxed = origin == RequestOrigin::Sandboxed;
+    if sandboxed && request.method() == Method::OPTIONS {
+        return sandboxed_preflight();
+    }
+    let target = match request.uri().query() {
+        Some(query) => format!("{public}?{query}"),
+        None => public.clone(),
+    };
+    let Ok(uri) = target.parse::<Uri>() else {
+        return not_own_page();
+    };
+    *request.uri_mut() = uri;
+    if !file_request(&request) {
+        return not_own_page();
+    }
+    let mut response = answer(inner, request, sandboxed).await;
+    name_grant_in_csp(response.headers_mut(), &grant, &public);
+    if sandboxed {
+        readable_by_sandboxed(response.headers_mut());
+    }
+    response
+}
+
+/// Points the app CSP's package path (`/apps/{id}/{version}/`) at the grant path, replacing any
+/// grant the server's own CSP named, as the local host's CSP names the grant path alone.
+fn name_grant_in_csp(headers: &mut HeaderMap, grant: &str, public: &str) {
+    let mut parts = public
+        .strip_prefix("/apps/")
+        .unwrap_or_default()
+        .splitn(3, '/');
+    let (Some(id), Some(version)) = (parts.next(), parts.next()) else {
+        return;
+    };
+    let own = format!("/apps/{id}/{version}/");
+    let granted = format!("{}{grant}{own}", crate::grants::GRANT_PREFIX);
+    let Some(value) = headers
+        .get(header::CONTENT_SECURITY_POLICY)
+        .and_then(|value| value.to_str().ok())
+    else {
+        return;
+    };
+    let mut out = String::with_capacity(value.len() + granted.len());
+    let mut rest = value;
+    while let Some(at) = rest.find(&own) {
+        let mut before = &rest[..at];
+        if before.ends_with("/api/v1") {
+            out.push_str(&rest[..at + own.len()]);
+            rest = &rest[at + own.len()..];
+            continue;
+        }
+        if let Some(cut) = before.rfind(crate::grants::GRANT_PREFIX.trim_end_matches('/')) {
+            if !before[cut + crate::grants::GRANT_PREFIX.len()..].contains(['/', ' ']) {
+                before = &before[..cut];
+            }
+        }
+        out.push_str(before);
+        out.push_str(&granted);
+        rest = &rest[at + own.len()..];
+    }
+    out.push_str(rest);
+    if let Ok(value) = HeaderValue::from_str(&out) {
+        headers.insert(header::CONTENT_SECURITY_POLICY, value);
     }
 }
 
@@ -2362,19 +2507,92 @@ mod tests {
         assert_not_own_page(get_sending(&w, APP_SCRIPT, &headers).await).await;
     }
 
+    /// The grant path an app's public path is redirected to (a `307` with no-store), for a request
+    /// that carries `headers`.
+    async fn grant_path(w: &Window, path: &str, headers: &[(&str, &str)]) -> String {
+        let response = get_sending(w, path, headers).await;
+        assert_eq!(response.status(), 307);
+        assert_eq!(response.headers()["cache-control"], "no-store");
+        let location = response.headers()["location"].to_str().unwrap().to_owned();
+        assert!(
+            location.starts_with(crate::grants::GRANT_PREFIX),
+            "{location}"
+        );
+        assert!(location.ends_with(path), "{location}");
+        location
+    }
+
     #[tokio::test]
-    async fn a_sandboxed_frame_of_this_window_still_loads_its_app_file() {
-        let w = window_with(Arc::new(AllFiles::default())).await;
+    async fn a_sandboxed_frame_of_this_window_loads_its_app_file_under_the_grant_its_page_got() {
+        let files = Arc::new(AllFiles::default());
+        let w = window_with(files.clone()).await;
         let page = app_page(&w);
+        // The shell frames the page: it is handed a fresh grant path.
+        let own = [("sec-fetch-site", "same-origin")];
+        let granted = grant_path(&w, "/apps/notes/1.0.0/index.html", &own).await;
+        let again = grant_path(&w, "/apps/notes/1.0.0/index.html", &own).await;
+        assert_ne!(granted, again);
+        // Its opaque frame loads a script under the grant, naming no Referer or fetch metadata.
+        let script = granted.replace("index.html", "main.js");
+        let response = get_from_null(&w, &script, None).await;
+        assert_eq!(response.status(), 200);
+        assert_null_may_read(&response);
+        assert_eq!(text(response).await, format!("file {APP_SCRIPT}"));
+        assert_eq!(*files.asked.lock().unwrap(), [APP_SCRIPT]);
+        // The frame itself, by its public path, gets no grant.
         let headers = [
             ("origin", NULL),
             ("referer", page.as_str()),
             ("sec-fetch-site", "cross-site"),
         ];
-        let response = get_sending(&w, APP_SCRIPT, &headers).await;
+        assert_not_own_page(get_sending(&w, APP_SCRIPT, &headers).await).await;
+        assert_eq!(files.asked.lock().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_grant_is_for_one_package_and_a_made_up_one_asks_nothing() {
+        let files = Arc::new(AllFiles::default());
+        let w = window_with(files.clone()).await;
+        let own = [("sec-fetch-site", "same-origin")];
+        let granted = grant_path(&w, "/apps/notes/1.0.0/index.html", &own).await;
+        let other = granted.replace("/apps/notes/1.0.0/index.html", "/apps/other/1.0.0/main.js");
+        assert_not_own_page(get_from_null(&w, &other, None).await).await;
+        let other = granted.replace("1.0.0/index.html", "2.0.0/main.js");
+        assert_not_own_page(get_from_null(&w, &other, None).await).await;
+        let made_up = "/_grant/masset_nope/apps/notes/1.0.0/main.js";
+        assert_not_own_page(get_from_null(&w, made_up, None).await).await;
+        assert_not_own_page(w.get(made_up, None).await).await;
+        assert!(files.asked.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_grant_path_names_itself_alone_in_the_app_csp() {
+        let files = Arc::new(CachedFile::default());
+        let w = window_with(files.clone()).await;
+        let (_, public) = *w.s.signals.ports.get().unwrap();
+        files
+            .csp
+            .set(format!(
+                "default-src 'self' https://127.0.0.1:{public}/apps/notes/1.0.0/; \
+                 img-src https://127.0.0.1:{public}/apps/notes/1.0.0/"
+            ))
+            .unwrap();
+        let own = [("sec-fetch-site", "same-origin")];
+        let granted = grant_path(&w, "/apps/notes/1.0.0/index.html", &own).await;
+        let script = granted.replace("index.html", "app.js");
+        let response = get_from_null(&w, &script, None).await;
         assert_eq!(response.status(), 200);
-        assert_null_may_read(&response);
-        assert_eq!(text(response).await, format!("file {APP_SCRIPT}"));
+        let csp = response.headers()["content-security-policy"]
+            .to_str()
+            .unwrap()
+            .to_owned();
+        let grant = granted.trim_end_matches("/apps/notes/1.0.0/index.html");
+        let port = w.port();
+        assert!(
+            csp.contains(&format!("http://127.0.0.1:{port}{grant}/apps/notes/1.0.0/")),
+            "{csp}"
+        );
+        assert!(!csp.contains(&format!("{port}/apps/notes")), "{csp}");
     }
 
     #[tokio::test]
@@ -2428,7 +2646,10 @@ mod tests {
     /// was asked of the cache (which fetches a miss from the server) or forwarded to the server:
     /// the endpoint's own fixed 403, with nothing that lets the page read it.
     async fn assert_refused_before_the_server(response: reqwest::Response, files: &AllFiles) {
-        assert!(response.headers().get("access-control-allow-origin").is_none());
+        assert!(response
+            .headers()
+            .get("access-control-allow-origin")
+            .is_none());
         assert_not_own_page(response).await;
         assert!(files.asked.lock().unwrap().is_empty());
     }
@@ -2473,11 +2694,16 @@ mod tests {
         };
         for headers in &FOREIGN_REQUESTS[..2] {
             let response = preflight(headers).await.unwrap();
-            assert!(response.headers().get("access-control-allow-origin").is_none());
+            assert!(response
+                .headers()
+                .get("access-control-allow-origin")
+                .is_none());
             assert_not_own_page(response).await;
         }
         let page = app_page(&w);
-        let response = preflight(&[("origin", NULL), ("referer", page.as_str())]).await.unwrap();
+        let response = preflight(&[("origin", NULL), ("referer", page.as_str())])
+            .await
+            .unwrap();
         assert_eq!(response.status(), 204);
         assert_null_may_read(&response);
     }
@@ -2506,10 +2732,16 @@ mod tests {
         assert_eq!(get_sending(&w, "/", &typed).await.status(), 200);
         // The shell's own scripts then name the shell's page.
         let shell = w.url("/");
-        let headers = [("referer", shell.as_str()), ("sec-fetch-site", "same-origin")];
+        let headers = [
+            ("referer", shell.as_str()),
+            ("sec-fetch-site", "same-origin"),
+        ];
         let script = get_sending(&w, "/assets/index-abc.js", &headers).await;
         assert_eq!(script.status(), 200);
-        assert_eq!(*files.asked.lock().unwrap(), ["/", "/", "/assets/index-abc.js"]);
+        assert_eq!(
+            *files.asked.lock().unwrap(),
+            ["/", "/", "/assets/index-abc.js"]
+        );
     }
 
     /// Serves every path as an HTML page that asks for no Referer at all.
@@ -2532,14 +2764,24 @@ mod tests {
         let w = window_with(Arc::new(NoReferrerPages)).await;
         let shell = w.url("/");
         // The shell frames an app's page: a same-origin navigation naming the shell.
-        let headers = [("referer", shell.as_str()), ("sec-fetch-site", "same-origin")];
-        let page = get_sending(&w, "/apps/notes/1.0.0/index.html", &headers).await;
+        let headers = [
+            ("referer", shell.as_str()),
+            ("sec-fetch-site", "same-origin"),
+        ];
+        let granted = grant_path(&w, "/apps/notes/1.0.0/index.html", &headers).await;
+        let page = get_sending(&w, &granted, &headers).await;
         assert_eq!(page.status(), 200);
-        let policy = page.headers().get("referrer-policy").map(|v| v.to_str().unwrap());
+        let policy = page
+            .headers()
+            .get("referrer-policy")
+            .map(|v| v.to_str().unwrap());
         assert_eq!(policy, Some(crate::auth::APP_REFERRER_POLICY));
         // The shell's own page is not an app's: its policy is left as served.
         let own = get_sending(&w, "/", &[("accept", "text/html")]).await;
-        let policy = own.headers().get("referrer-policy").map(|v| v.to_str().unwrap());
+        let policy = own
+            .headers()
+            .get("referrer-policy")
+            .map(|v| v.to_str().unwrap());
         assert_eq!(policy, Some("no-referrer"));
     }
 
