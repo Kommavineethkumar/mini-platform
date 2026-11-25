@@ -125,6 +125,7 @@ export class ReaderSession {
     const timedOut = await Promise.race([p.then(() => false), late]);
     clearTimeout(timer);
     if (timedOut) console.warn(`Reader: the previous document did not ${what} within ${CLOSE_WAIT_MS / 1000} s; opening the next one anyway.`);
+    return timedOut;
   }
 
   /** Loads run one after another, each after the documents before it have closed. */
@@ -132,7 +133,8 @@ export class ReaderSession {
     const before = this.lastLoad;
     const run = (async () => {
       await this.within(before, "finish loading");
-      await this.within(this.closing, "close");
+      // A destroy that never answers is given up on once: later opens must not wait for it again.
+      if (await this.within(this.closing, "close")) this.closing = Promise.resolve();
       return this.loadNow(page, password);
     })();
     this.lastLoad = run.then(() => undefined, () => undefined);
@@ -144,7 +146,7 @@ export class ReaderSession {
     const stale = () => this.state.generation !== generation;
     if (stale()) return this.state;
     let doc: PdfDocument;
-    try { doc = await openPdf(this.source ?? this.bytes!, password, (e) => { if (!stale()) { this.release(this.doc); this.fail(e); } }); }
+    try { doc = await openPdf(this.source ?? this.bytes!, password, (e) => { if (!stale()) { this.release(this.doc); this.doc = null; this.fail(e); } }); }
     catch (e) {
       if (stale()) return this.state;
       if (e instanceof PdfPasswordError) { this.set({ status: "password", passwordRetry: e.retry }); return this.state; }

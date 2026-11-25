@@ -50,7 +50,7 @@ function ReviewNotes({ id }: { id: string }) {
       {(d) => (
         <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: "6px 0" }}>
           {/* A review with no notes yet is still openable: the latest revision, page 1 (ruling 30). */}
-          <Button size="sm" kind="ghost" label="Open the review in Reader" onClick={() => void openRef({ reviewId: d.review.id, revision: d.review.latestRevision, page: 1 }, d.review.latestRevision)}>Open in Reader</Button>
+          <Button size="sm" kind="ghost" onClick={() => void openRef({ reviewId: d.review.id, revision: d.review.latestRevision, page: 1 }, d.review.latestRevision)}>Open in Reader</Button>
           {d.comments.length === 0 && <div class="muted">No notes yet.</div>}
           {d.comments.map((n) => (
             <div key={n.id} style={{ fontSize: 12.5 }}>

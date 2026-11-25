@@ -26,10 +26,12 @@ async function open() {
   const { DocumentReviews } = await import("./sections/DocumentReviews");
   await act(async () => { render(h(DocumentReviews, { projectId: "p1" }), root); });
   await vi.waitFor(() => expect(root.textContent).toContain("Vendor plan"));
-  console.log("HTML", root.innerHTML.slice(0, 800));
   await act(async () => { (root.querySelector("button.portal-rowbtn") as HTMLButtonElement).click(); });
   await vi.waitFor(() => expect(root.innerHTML).toContain("Open in Reader"), { timeout: 800 }).catch((e) => { throw new Error(root.innerHTML.slice(0, 1500) + e.message); });
-  return root.querySelector('button[aria-label="Open the review in Reader"]') as HTMLButtonElement;
+  // The review-level button comes first; its accessible name is its visible text (no aria-label that hides it).
+  const button = [...root.querySelectorAll("button")].find((b) => b.textContent === "Open in Reader") as HTMLButtonElement;
+  expect(button.hasAttribute("aria-label")).toBe(false);
+  return button;
 }
 
 describe("a review with no notes yet", () => {
