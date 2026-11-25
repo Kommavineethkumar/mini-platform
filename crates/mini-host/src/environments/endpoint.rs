@@ -2522,16 +2522,22 @@ mod tests {
         location
     }
 
+    /// How many grants the endpoint holds for the window's app frames.
+    fn grants_held(w: &Window) -> usize {
+        w.endpoint.inner.grants.lock().unwrap().len()
+    }
+
     #[tokio::test]
-    async fn a_sandboxed_frame_of_this_window_loads_its_app_file_under_the_grant_its_page_got() {
+    async fn the_shell_frame_navigation_gets_a_grant_and_the_frame_loads_its_own_files() {
         let files = Arc::new(AllFiles::default());
         let w = window_with(files.clone()).await;
         let page = app_page(&w);
-        // The shell frames the page: it is handed a fresh grant path.
+        // The shell frames the page: each navigation is handed a fresh grant path.
         let own = [("sec-fetch-site", "same-origin")];
         let granted = grant_path(&w, "/apps/notes/1.0.0/index.html", &own).await;
         let again = grant_path(&w, "/apps/notes/1.0.0/index.html", &own).await;
         assert_ne!(granted, again);
+        assert_eq!(grants_held(&w), 2);
         // Its opaque frame loads a script under the grant, naming no Referer or fetch metadata.
         let script = granted.replace("index.html", "main.js");
         let response = get_from_null(&w, &script, None).await;
@@ -2550,19 +2556,154 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_grant_is_for_one_package_and_a_made_up_one_asks_nothing() {
+    async fn a_grant_for_one_app_does_not_open_another() {
         let files = Arc::new(AllFiles::default());
         let w = window_with(files.clone()).await;
         let own = [("sec-fetch-site", "same-origin")];
         let granted = grant_path(&w, "/apps/notes/1.0.0/index.html", &own).await;
-        let other = granted.replace("/apps/notes/1.0.0/index.html", "/apps/other/1.0.0/main.js");
-        assert_not_own_page(get_from_null(&w, &other, None).await).await;
-        let other = granted.replace("1.0.0/index.html", "2.0.0/main.js");
-        assert_not_own_page(get_from_null(&w, &other, None).await).await;
+        // Another app, another version, a version that only starts with this one, and paths that
+        // climb out of the package: none is under the grant.
+        for public in [
+            "/apps/other/1.0.0/main.js",
+            "/apps/notes/2.0.0/main.js",
+            "/apps/notes/1.0.01/main.js",
+            "/apps/notes/1.0.0/..%2F..%2Fother/1.0.0/main.js",
+            "/apps/notes/1.0.0/%2e%2e/%2e%2e/other/1.0.0/main.js",
+            "/apps/notes/1.0.0/../../other/1.0.0/main.js",
+        ] {
+            let other = granted.replace("/apps/notes/1.0.0/index.html", public);
+            let response = get_from_null(&w, &other, None).await;
+            assert_eq!(response.status(), 403, "{public}");
+            assert_eq!(text(response).await, crate::auth::NOT_OWN_PAGE, "{public}");
+        }
+        assert!(files.asked.lock().unwrap().is_empty());
+        // A made-up grant opens nothing either, with or without fetch metadata.
         let made_up = "/_grant/masset_nope/apps/notes/1.0.0/main.js";
         assert_not_own_page(get_from_null(&w, made_up, None).await).await;
         assert_not_own_page(w.get(made_up, None).await).await;
         assert!(files.asked.lock().unwrap().is_empty());
+    }
+
+    /// A cache that holds nothing, so every file it is asked for goes on to the server; it
+    /// remembers what it was asked.
+    #[derive(Default)]
+    struct EmptyCache {
+        asked: Mutex<Vec<String>>,
+    }
+
+    impl LocalFiles for EmptyCache {
+        fn get<'a>(&'a self, path: &'a str) -> BoxFuture<'a, Option<Response>> {
+            Box::pin(async move {
+                self.asked.lock().unwrap().push(path.to_owned());
+                None
+            })
+        }
+    }
+
+    /// The headers of a request from the notes app's sandboxed frame, as a browser with fetch
+    /// metadata sends them.
+    fn from_app_frame(w: &Window) -> [(&'static str, String); 3] {
+        [
+            ("origin", NULL.to_owned()),
+            ("referer", app_page(w)),
+            ("sec-fetch-site", "cross-site".to_owned()),
+        ]
+    }
+
+    /// `GET path` from the notes app's sandboxed frame, with `token` as a bearer if given.
+    async fn get_from_app_frame(w: &Window, path: &str, token: Option<&str>) -> reqwest::Response {
+        let mut request = w.http.get(w.url(path));
+        for (name, value) in from_app_frame(w) {
+            request = request.header(name, value);
+        }
+        if let Some(token) = token {
+            request = request.bearer_auth(token);
+        }
+        bounded("a response", request.send()).await.unwrap()
+    }
+
+    /// Asserts `response` is the endpoint's own refusal, with no redirect to a grant path.
+    async fn assert_no_grant(response: reqwest::Response) {
+        assert!(response.headers().get("location").is_none());
+        assert!(response
+            .headers()
+            .get("access-control-allow-origin")
+            .is_none());
+        assert_not_own_page(response).await;
+    }
+
+    #[tokio::test]
+    async fn an_app_frame_cannot_get_another_apps_file() {
+        // A cached file: refused before the cache is consulted.
+        let files = Arc::new(AllFiles::default());
+        let w = window_with(files.clone()).await;
+        for path in ["/apps/other/1.0.0/main.js", "/apps/other/1.0.0/index.html"] {
+            assert_no_grant(get_from_app_frame(&w, path, None).await).await;
+        }
+        assert!(files.asked.lock().unwrap().is_empty());
+        assert_eq!(grants_held(&w), 0);
+        // A file the cache does not hold, which would be fetched from the paired server with the
+        // window's credential: refused before the cache or the server is asked.
+        let files = Arc::new(EmptyCache::default());
+        let w = window_with(files.clone()).await;
+        let token = w.endpoint.window_token().to_owned();
+        let response = get_from_app_frame(&w, "/apps/other/1.0.0/main.js", Some(&token)).await;
+        assert_no_grant(response).await;
+        assert!(files.asked.lock().unwrap().is_empty());
+        assert_eq!(grants_held(&w), 0);
+    }
+
+    #[tokio::test]
+    async fn an_app_frame_cannot_get_a_grant_by_naming_its_own_app() {
+        let files = Arc::new(AllFiles::default());
+        let w = window_with(files.clone()).await;
+        // Its own page and its own script, by their public paths: no grant, no file.
+        for path in ["/apps/notes/1.0.0/index.html", APP_SCRIPT] {
+            assert_no_grant(get_from_app_frame(&w, path, None).await).await;
+            // A same-site frame (another port of this machine) is no more the window.
+            let headers = [("origin", NULL), ("sec-fetch-site", "same-site")];
+            assert_no_grant(get_sending(&w, path, &headers).await).await;
+        }
+        assert!(files.asked.lock().unwrap().is_empty());
+        assert_eq!(grants_held(&w), 0);
+        // Not with the window's credential either, when the file would come from the server.
+        let files = Arc::new(EmptyCache::default());
+        let w = window_with(files.clone()).await;
+        let token = w.endpoint.window_token().to_owned();
+        assert_no_grant(get_from_app_frame(&w, APP_SCRIPT, Some(&token)).await).await;
+        assert!(files.asked.lock().unwrap().is_empty());
+        assert_eq!(grants_held(&w), 0);
+    }
+
+    #[tokio::test]
+    async fn a_browser_without_fetch_metadata_keeps_the_old_rule() {
+        let files = Arc::new(AllFiles::default());
+        let w = window_with(files.clone()).await;
+        // No `Sec-Fetch-Site`: the Referer decides, as before this task, and nothing is minted.
+        let response = get_from_null(&w, APP_SCRIPT, None).await;
+        assert_eq!(response.status(), 200);
+        assert!(response.headers().get("location").is_none());
+        assert_null_may_read(&response);
+        assert_eq!(text(response).await, format!("file {APP_SCRIPT}"));
+        let headers = [("origin", NULL), ("referer", FOREIGN_PAGE)];
+        assert_no_grant(get_sending(&w, APP_SCRIPT, &headers).await).await;
+        assert_no_grant(get_sending(&w, APP_SCRIPT, &[("origin", NULL)]).await).await;
+        assert_eq!(*files.asked.lock().unwrap(), [APP_SCRIPT]);
+        assert_eq!(grants_held(&w), 0);
+    }
+
+    #[tokio::test]
+    async fn a_refused_request_mints_nothing() {
+        let w = window_with(Arc::new(AllFiles::default())).await;
+        let own = [("sec-fetch-site", "same-origin")];
+        grant_path(&w, "/apps/notes/1.0.0/index.html", &own).await;
+        assert_eq!(grants_held(&w), 1);
+        let foreign = [("sec-fetch-site", "cross-site"), ("referer", FOREIGN_PAGE)];
+        for headers in [&foreign[..], &[("sec-fetch-site", "same-site")]] {
+            assert_no_grant(get_sending(&w, "/apps/notes/1.0.0/index.html", headers).await).await;
+        }
+        assert_no_grant(get_from_app_frame(&w, APP_SCRIPT, None).await).await;
+        assert_eq!(grants_held(&w), 1);
     }
 
     #[tokio::test]
