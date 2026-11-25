@@ -424,9 +424,194 @@ pub fn app_menu_command_script(command_id: &str) -> String {
     format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.appMenuCommand && window.__MINI_SHELL__.appMenuCommand({})", js_string(command_id))
 }
 
+/// Injected at document start into every frame of a window bound to another computer's shell: page script gets
+/// no clipboard. `Clipboard.prototype` read/readText/write/writeText reject with `NotAllowedError` (as a denied
+/// permission would) and `document.execCommand("copy"|"cut"|"paste")` returns false; both are fixed in place
+/// (non-writable, non-configurable) so the page cannot put the originals back. WebKit runs no user script in
+/// `about:blank`/`srcdoc`/`blob:` frames, each a fresh realm with clipboard originals of its own, so the guard
+/// also guards every same-origin frame it can reach before the page gets it: through `contentWindow`/
+/// `contentDocument`/`frames`/`length`, after DOM insertion, after `window.open`, and from a mutation observer
+/// for frames the parser inserts. The person's own copy/cut/paste (keys, Edit menu) are native actions and their
+/// DOM events are untouched: nothing here listens to, cancels or swallows them.
+pub const CLIPBOARD_GUARD: &str = r#"(function () {
+  "use strict";
+  var O = Object, define = O.defineProperty, describe = O.getOwnPropertyDescriptor, create = O.create;
+  var keys = O.keys, apply = Reflect.apply, Str = String, lower = Str.prototype.toLowerCase;
+  var PromiseC = Promise, reject = Promise.reject, DOMEx = DOMException;
+  var seen = new WeakSet(), seenAdd = WeakSet.prototype.add, seenHas = WeakSet.prototype.has;
+  var CLIPBOARD = ["read", "readText", "write", "writeText"];
+  var REFUSED = ["copy", "cut", "paste"];
+  var INSERTS = {
+    "Node": ["appendChild", "insertBefore", "replaceChild"],
+    "Element": ["append", "prepend", "before", "after", "replaceWith", "replaceChildren", "insertAdjacentElement", "insertAdjacentHTML", "setHTMLUnsafe"],
+    "CharacterData": ["before", "after", "replaceWith"],
+    "DocumentType": ["before", "after", "replaceWith"],
+    "Document": ["append", "prepend", "replaceChildren", "write", "writeln"],
+    "DocumentFragment": ["append", "prepend", "replaceChildren"],
+    "ShadowRoot": ["setHTMLUnsafe"],
+    "Range": ["insertNode", "surroundContents"]
+  };
+  var HTML_SETTERS = { "Element": ["innerHTML", "outerHTML"], "ShadowRoot": ["innerHTML"], "HTMLElement": ["innerText", "outerText"] };
+  var FRAMES = ["HTMLIFrameElement", "HTMLFrameElement", "HTMLObjectElement"];
+
+  // A descriptor with no prototype: nothing the page puts on `Object.prototype` (a `get`, a `writable`) changes it.
+  function descriptor(fields) {
+    var d = create(null), names = keys(fields);
+    for (var i = 0; i < names.length; i++) d[names[i]] = fields[names[i]];
+    return d;
+  }
+  function fixValue(target, name, value) {
+    try { define(target, name, descriptor({ value: value, writable: false, enumerable: false, configurable: false })); } catch (e) {}
+  }
+  function fixAccessor(target, name, get, set) {
+    try { define(target, name, descriptor({ get: get, set: set, enumerable: true, configurable: false })); } catch (e) {}
+  }
+  function refuse() {
+    return apply(reject, PromiseC, [new DOMEx("Clipboard access is not available in a remote window", "NotAllowedError")]);
+  }
+
+  // Every same-origin child frame of `w`, at any depth. A cross-origin one throws and is skipped: it is a
+  // document of its own that WebKit gives the guard to as a user script. A sweep reads `length`, whose getter
+  // sweeps: `busy` keeps that from recursing.
+  var busy = false;
+  function sweepAll(w) {
+    if (busy) return;
+    busy = true;
+    try { sweep(w, 0); } finally { busy = false; }
+  }
+  function sweep(w, depth) {
+    if (depth > 32) return;
+    var n = 0;
+    try { n = w.length; } catch (e) { return; }
+    for (var i = 0; i < n; i++) {
+      try { guard(w[i]); sweep(w[i], depth + 1); } catch (e) {}
+    }
+  }
+  function sweepFrom(node) {
+    try {
+      var d = node && (node.ownerDocument || node), w = d && d.defaultView;
+      if (w) sweepAll(w);
+    } catch (e) {}
+  }
+
+  function wrapInsert(proto, name) {
+    var d = describe(proto, name);
+    if (!d || typeof d.value !== "function") return;
+    var original = d.value;
+    fixValue(proto, name, function () {
+      try { return apply(original, this, arguments); } finally { sweepFrom(this); }
+    });
+  }
+  function wrapSetter(proto, name) {
+    var d = describe(proto, name);
+    if (!d || typeof d.set !== "function") return;
+    var get = d.get, set = d.set;
+    fixAccessor(proto, name, get, function (v) {
+      try { return apply(set, this, [v]); } finally { sweepFrom(this); }
+    });
+  }
+  function wrapFrameGetter(proto, name) {
+    var d = describe(proto, name);
+    if (!d || typeof d.get !== "function") return;
+    var get = d.get;
+    fixAccessor(proto, name, function () {
+      var v = apply(get, this, []);
+      try { if (v) guard(name === "contentDocument" ? v.defaultView : v); } catch (e) {}
+      return v;
+    }, d.set);
+  }
+  function wrapWindowGetter(w, name) {
+    var d = describe(w, name) || (w.Window && describe(w.Window.prototype, name));
+    if (!d || typeof d.get !== "function") return;
+    var get = d.get;
+    fixAccessor(w, name, function () { sweepAll(w); return apply(get, this, []); }, d.set);
+  }
+
+  function guard(w) {
+    if (!w || apply(seenHas, seen, [w])) return;
+    apply(seenAdd, seen, [w]);
+    try {
+      var C = w["Clipboard"];
+      if (C && C.prototype) {
+        for (var i = 0; i < CLIPBOARD.length; i++) {
+          if (describe(C.prototype, CLIPBOARD[i])) fixValue(C.prototype, CLIPBOARD[i], function () { return refuse(); });
+        }
+      }
+      var D = w.Document;
+      var exec = D && describe(D.prototype, "execCommand");
+      if (exec && typeof exec.value === "function") {
+        var original = exec.value;
+        fixValue(D.prototype, "execCommand", function execCommand(command) {
+          var c = apply(lower, Str(command), []);
+          for (var j = 0; j < REFUSED.length; j++) if (c === REFUSED[j]) return false;
+          return apply(original, this, arguments);
+        });
+      }
+      for (var k = 0; k < FRAMES.length; k++) {
+        var F = w[FRAMES[k]];
+        if (!F || !F.prototype) continue;
+        wrapFrameGetter(F.prototype, "contentWindow");
+        wrapFrameGetter(F.prototype, "contentDocument");
+      }
+      var types = keys(INSERTS);
+      for (var t = 0; t < types.length; t++) {
+        var T = w[types[t]];
+        if (!T || !T.prototype) continue;
+        for (var m = 0; m < INSERTS[types[t]].length; m++) wrapInsert(T.prototype, INSERTS[types[t]][m]);
+      }
+      var setters = keys(HTML_SETTERS);
+      for (var s = 0; s < setters.length; s++) {
+        var S = w[setters[s]];
+        if (!S || !S.prototype) continue;
+        for (var p = 0; p < HTML_SETTERS[setters[s]].length; p++) wrapSetter(S.prototype, HTML_SETTERS[setters[s]][p]);
+      }
+      wrapWindowGetter(w, "frames");
+      wrapWindowGetter(w, "length");
+      var open = describe(w, "open") || (w.Window && describe(w.Window.prototype, "open"));
+      if (open && typeof open.value === "function") {
+        var openWindow = open.value;
+        fixValue(w, "open", function () {
+          var opened = apply(openWindow, this, arguments);
+          try { guard(opened); } catch (e) {}
+          return opened;
+        });
+      }
+      // Frames the parser inserts: guarded at the next microtask, and on any earlier reach above.
+      var MO = w.MutationObserver;
+      if (MO && w.document) new MO(function () { sweepAll(w); }).observe(w.document, { childList: true, subtree: true });
+    } catch (e) {}
+    sweepAll(w);
+  }
+
+  guard(window);
+})();
+"#;
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // The guard is not executed here (the crate has no JavaScript engine): this checks that it covers every API
+    // of the rule, the way it installs itself, and that it leaves the person's own copy/paste events alone.
+    #[test]
+    fn the_clipboard_guard_names_every_api_in_the_rule() {
+        let g = CLIPBOARD_GUARD;
+        for api in ["read", "readText", "write", "writeText", "Clipboard", "execCommand", "copy", "cut", "paste"] {
+            assert!(g.contains(&format!("\"{api}\"")), "{api}");
+        }
+        // Prototypes, not instances; fixed in place; refused like a denied permission.
+        assert!(g.contains("prototype") && g.contains("Document"), "patches the prototypes");
+        assert!(g.contains("writable: false") && g.contains("configurable: false"), "cannot be put back");
+        assert!(g.contains("NotAllowedError"), "rejects like a denied permission");
+        // Descriptors have no prototype, so a page that patches `Object.prototype` cannot turn them into others.
+        assert!(g.contains("create(null)"), "{g}");
+        // Child frames are guarded as soon as they can be reached.
+        assert!(g.contains("contentWindow") && g.contains("frames"), "guards child frames");
+        // The person's own copy/cut/paste events are never cancelled or swallowed.
+        assert!(!g.contains("preventDefault") && !g.contains("stopPropagation") && !g.contains("addEventListener"), "{g}");
+        // Runs once per realm, and every guarded call goes through functions captured before the page runs.
+        assert!(g.starts_with("(function () {") && g.trim_end().ends_with("})();"), "{g}");
+    }
 
     #[test]
     fn menu_hooks_are_guarded_calls_of_the_shells_hooks() {
