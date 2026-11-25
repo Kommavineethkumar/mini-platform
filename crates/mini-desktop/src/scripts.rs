@@ -434,13 +434,20 @@ pub fn app_menu_command_script(command_id: &str) -> String {
 ///
 /// Reading is what the engine guarantees; writing is blocked by this script as far as it reaches. The limit: on
 /// macOS a remote page may still be able to put text of its choosing on the clipboard during a click the person
-/// makes in that window; it cannot read the clipboard.
+/// makes in that window; it cannot read the clipboard. Two known write-only routes the script does not close:
+/// a `srcdoc` frame's own inline script can run with its realm's original `execCommand` before the load-time
+/// walk reaches it; and `iframe.src = "about:blank"` gives the frame a new document that is unguarded until its
+/// `load` event (the `src`/`srcdoc` setters walk at once, but the new document may not exist yet).
+///
+/// Every hooked method and accessor is read-only in a remote window: shell code must not patch them there.
 ///
 /// WebKit runs no user script in a frame's initial empty document, nor in `about:blank`/`srcdoc` ones: each is a
 /// fresh realm with originals of its own. So the guard also guards every same-origin frame below the top window,
 /// found by indexed access (`w[0]`, `w[1]`, …), which a page can neither hook nor redefine. That walk is done
-/// after every DOM insertion, HTML setter (`document.body` included) and attribute path (`setAttribute(NS)`,
-/// `setAttributeNode(NS)`, `toggleAttribute`, `Attr.value`, `setNamedItem(NS)`), after `execCommand` (`insertHTML`
+/// after every DOM insertion, HTML setter (`document.body` included), iframe/frame `src`/`srcdoc` property, and
+/// attribute write that can make a frame (`setAttribute(NS)`, `setAttributeNode(NS)`, `toggleAttribute`,
+/// `Attr.value`, `setNamedItem(NS)` on an iframe/frame/object/embed, or of `src`/`srcdoc`/`data` in any case;
+/// other attribute writes do not walk), after `execCommand` (`insertHTML`
 /// in design mode), on reading `frames`/`length`/`contentWindow`/`contentDocument`/`getSVGDocument` of an iframe,
 /// frame, object or embed, after `window.open`, from a mutation observer for frames the parser inserts and for
 /// `src`/`srcdoc`/`data` changes (a frame layout made after an attribute changed by any path), and on
@@ -452,7 +459,7 @@ pub const CLIPBOARD_GUARD: &str = r#"(function () {
   "use strict";
   var O = Object, define = O.defineProperty, describe = O.getOwnPropertyDescriptor, create = O.create;
   var hasOwn = O.prototype.hasOwnProperty, apply = Reflect.apply;
-  var Str = String, lower = Str.prototype.toLowerCase;
+  var Str = String, lower = Str.prototype.toLowerCase, indexOf = Str.prototype.indexOf, slice = Str.prototype.slice;
   var PromiseC = Promise, reject = PromiseC.reject, DOMEX = DOMException;
   var WS = WeakSet, seen = new WS(), seenAdd = WS.prototype.add, seenHas = WS.prototype.has;
   var MO = window.MutationObserver, observe = MO && MO.prototype.observe;
@@ -462,8 +469,7 @@ pub const CLIPBOARD_GUARD: &str = r#"(function () {
   var REFUSED = ["copy", "cut", "paste"];
   var INSERTS = [
     ["Node", ["appendChild", "insertBefore", "replaceChild"]],
-    ["Element", ["append", "prepend", "before", "after", "replaceWith", "replaceChildren", "insertAdjacentElement", "insertAdjacentHTML", "setHTMLUnsafe", "setAttribute", "setAttributeNS", "setAttributeNode", "setAttributeNodeNS", "toggleAttribute"]],
-    ["NamedNodeMap", ["setNamedItem", "setNamedItemNS"]],
+    ["Element", ["append", "prepend", "before", "after", "replaceWith", "replaceChildren", "insertAdjacentElement", "insertAdjacentHTML", "setHTMLUnsafe"]],
     ["CharacterData", ["before", "after", "replaceWith"]],
     ["DocumentType", ["before", "after", "replaceWith"]],
     ["Document", ["append", "prepend", "replaceChildren", "write", "writeln", "open"]],
@@ -476,10 +482,22 @@ pub const CLIPBOARD_GUARD: &str = r#"(function () {
     ["ShadowRoot", ["innerHTML"]],
     ["HTMLElement", ["innerText", "outerText"]],
     ["Document", ["body"]],
-    ["Attr", ["value"]],
+    ["HTMLIFrameElement", ["src", "srcdoc"]],
+    ["HTMLFrameElement", ["src"]],
     ["HTMLObjectElement", ["data"]],
     ["HTMLEmbedElement", ["src"]]
   ];
+  // Attribute writes walk the frames only when they can make one: on a frame-like element, or to one of the
+  // frame attributes (any case, any prefix). Where the name is read from: an argument's index, the Attr given
+  // (-1, on `this` element), or the Attr given whose owner is known after the call (-2, a NamedNodeMap).
+  var ATTR_CALLS = [
+    ["Element", "setAttribute", 0], ["Element", "setAttributeNS", 1], ["Element", "toggleAttribute", 0],
+    ["Element", "setAttributeNode", -1], ["Element", "setAttributeNodeNS", -1],
+    ["NamedNodeMap", "setNamedItem", -2], ["NamedNodeMap", "setNamedItemNS", -2]
+  ];
+  var FRAME_TAGS = ["iframe", "frame", "object", "embed"];
+  var FRAME_ATTRS = ["src", "srcdoc", "data"];
+  var UNKNOWN = create(null);
   var FRAMES = ["HTMLIFrameElement", "HTMLFrameElement", "HTMLObjectElement", "HTMLEmbedElement"];
   var FRAME_GETTERS = ["contentWindow", "contentDocument"];
   var WINDOW_GETTERS = ["frames", "length"];
@@ -514,11 +532,35 @@ pub const CLIPBOARD_GUARD: &str = r#"(function () {
     var f = d.value;
     put(target, name, fixed(function () { try { return apply(f, this, arguments); } finally { sweepAll(); } }, d.enumerable));
   }
-  function afterSet(target, name) {
+  function afterSet(target, name, when) {
     var d = slot(target, name);
     if (!own(d, "set") || typeof d.set !== "function") return;
     var set = d.set;
-    put(target, name, accessor(d.get, function (v) { try { apply(set, this, [v]); } finally { sweepAll(); } }, d.enumerable));
+    put(target, name, accessor(d.get, function (v) { try { apply(set, this, [v]); } finally { if (!when || when(this)) sweepAll(); } }, d.enumerable));
+  }
+  // The captured getters `G` of one realm: a value the page cannot fake. Anything not known reads as UNKNOWN.
+  function getterOf(target, name) { var d = slot(target, name); return own(d, "get") ? d.get : void 0; }
+  function read(get, o) { if (typeof get !== "function") return UNKNOWN; try { return apply(get, o, []); } catch (e) { return UNKNOWN; } }
+  function among(list, v) { var k = apply(lower, v, []); for (var i = 0; i < list.length; i++) if (k === list[i]) return true; return false; }
+  // Whether writing attribute `name` on element `el` can make a frame. A name that is not a string is never
+  // converted here (its conversion could change between us and the original): it walks, as does an unknown element.
+  function frameWrite(G, el, name) {
+    if (typeof name !== "string") return true;
+    var colon = apply(indexOf, name, [":"]);
+    if (among(FRAME_ATTRS, colon < 0 ? name : apply(slice, name, [colon + 1]))) return true;
+    if (el === null) return false;
+    var tag = read(G.localName, el);
+    return typeof tag !== "string" || among(FRAME_TAGS, tag);
+  }
+  function afterAttr(G, target, name, from) {
+    var d = slot(target, name);
+    if (!own(d, "value") || typeof d.value !== "function") return;
+    var f = d.value;
+    put(target, name, fixed(function () {
+      var attr = arguments[0], key = from >= 0 ? arguments[from] : read(G.name, attr);
+      var walk = from !== -2 && frameWrite(G, this, key);
+      try { return apply(f, this, arguments); } finally { if (walk || (from === -2 && frameWrite(G, read(G.owner, attr), key))) sweepAll(); }
+    }, d.enumerable));
   }
   // Walk before the original runs (a read that hands out a frame): what it returns is guarded already.
   function beforeGet(target, name) {
@@ -547,6 +589,7 @@ pub const CLIPBOARD_GUARD: &str = r#"(function () {
       var exec = ed.value;
       put(D, "execCommand", fixed(function execCommand(command, showUI, arg) {
         var n = arguments.length;
+        if (n === 0) return apply(exec, this, []);
         var name = Str(command);
         var key = apply(lower, name, []);
         for (var k = 0; k < REFUSED.length; k++) if (key === REFUSED[k]) return false;
@@ -555,6 +598,12 @@ pub const CLIPBOARD_GUARD: &str = r#"(function () {
     }
     for (i = 0; i < INSERTS.length; i++) for (j = 0; j < INSERTS[i][1].length; j++) after(proto(w, INSERTS[i][0]), INSERTS[i][1][j]);
     for (i = 0; i < SETTERS.length; i++) for (j = 0; j < SETTERS[i][1].length; j++) afterSet(proto(w, SETTERS[i][0]), SETTERS[i][1][j]);
+    var A = proto(w, "Attr"), G = create(null);
+    G.localName = getterOf(proto(w, "Element"), "localName");
+    G.name = getterOf(A, "name");
+    G.owner = getterOf(A, "ownerElement");
+    for (i = 0; i < ATTR_CALLS.length; i++) afterAttr(G, proto(w, ATTR_CALLS[i][0]), ATTR_CALLS[i][1], ATTR_CALLS[i][2]);
+    afterSet(A, "value", function (attr) { return frameWrite(G, read(G.owner, attr), read(G.name, attr)); });
     for (i = 0; i < FRAMES.length; i++) {
       var F = proto(w, FRAMES[i]);
       for (j = 0; j < FRAME_GETTERS.length; j++) beforeGet(F, FRAME_GETTERS[j]);
@@ -635,15 +684,10 @@ const upper = Document.prototype.execCommand.call(document, "COPY");
 console.log(JSON.stringify({{ changing, upper, n, calls }}));"#,
             guard = serde_json::to_string(CLIPBOARD_GUARD).unwrap()
         );
-        match std::process::Command::new("node").arg("-e").arg(&harness).output() {
-            Ok(out) => {
-                let stdout = String::from_utf8_lossy(&out.stdout);
-                assert!(out.status.success(), "node failed: {}", String::from_utf8_lossy(&out.stderr));
-                // Converted once ("bold"), and the original received that string, never the object.
-                assert_eq!(stdout.trim(), r#"{"changing":true,"upper":false,"n":1,"calls":[["string","bold"]]}"#);
-            }
-            Err(e) => {
-                eprintln!("node is not available ({e}): checking the construction only");
+        match run_in_node("a_command_that_changes_its_name_is_still_refused", &harness) {
+            // Converted once ("bold"), and the original received that string, never the object.
+            Some(out) => assert_eq!(out, r#"{"changing":true,"upper":false,"n":1,"calls":[["string","bold"]]}"#),
+            None => {
                 assert!(CLIPBOARD_GUARD.contains("var name = Str(command);"), "converted once");
                 assert!(CLIPBOARD_GUARD.contains("[name, showUI, arg] : n > 1 ? [name, showUI] : [name]"), "the checked string goes on");
             }
@@ -664,7 +708,8 @@ const frame = () => {{ globalThis[0] = realm(); }};
 function Element() {{}}
 for (const m of ["setAttributeNode", "setAttributeNodeNS", "toggleAttribute"]) Element.prototype[m] = function () {{ frame(); }};
 globalThis.Element = Element;
-function Attr() {{}} Object.defineProperty(Attr.prototype, "value", {{ get() {{ return ""; }}, set(v) {{ frame(); }}, configurable: true, enumerable: true }});
+function Attr() {{}} Object.defineProperty(Attr.prototype, "name", {{ get() {{ return "data"; }}, configurable: true }});
+Object.defineProperty(Attr.prototype, "value", {{ get() {{ return ""; }}, set(v) {{ frame(); }}, configurable: true, enumerable: true }});
 globalThis.Attr = Attr;
 function NamedNodeMap() {{}} NamedNodeMap.prototype.setNamedItem = function () {{ frame(); }}; NamedNodeMap.prototype.setNamedItemNS = function () {{ frame(); }};
 globalThis.NamedNodeMap = NamedNodeMap;
@@ -687,23 +732,123 @@ out.watched = {{ attributes: o.attributes === true, filter: Array.from(o.attribu
 console.log(JSON.stringify(out));"#,
             guard = serde_json::to_string(CLIPBOARD_GUARD).unwrap()
         );
-        match std::process::Command::new("node").arg("-e").arg(&harness).output() {
-            Ok(out) => {
-                let stdout = String::from_utf8_lossy(&out.stdout);
-                assert!(out.status.success(), "node failed: {}", String::from_utf8_lossy(&out.stderr));
-                // `false`: the new frame's own `execCommand("copy")` is the guard's, so it was swept.
-                assert_eq!(
-                    stdout.trim(),
-                    r#"{"setAttributeNode":false,"setAttributeNodeNS":false,"toggleAttribute":false,"attrValue":false,"setNamedItem":false,"setNamedItemNS":false,"atLayout":false,"watched":{"attributes":true,"filter":["data","src","srcdoc"]}}"#
-                );
-            }
-            Err(e) => {
-                eprintln!("node is not available ({e}): checking the construction only");
-                for name in ["setAttributeNode", "setAttributeNodeNS", "toggleAttribute", "NamedNodeMap", "setNamedItemNS", "\"Attr\", [\"value\"]"] {
+        match run_in_node("an_object_given_its_data_later_is_swept", &harness) {
+            // `false`: the new frame's own `execCommand("copy")` is the guard's, so it was swept.
+            Some(out) => assert_eq!(
+                out,
+                r#"{"setAttributeNode":false,"setAttributeNodeNS":false,"toggleAttribute":false,"attrValue":false,"setNamedItem":false,"setNamedItemNS":false,"atLayout":false,"watched":{"attributes":true,"filter":["data","src","srcdoc"]}}"#
+            ),
+            None => {
+                for name in ["\"setAttributeNode\", -1", "\"setAttributeNodeNS\", -1", "\"toggleAttribute\", 0", "\"setNamedItemNS\", -2", "afterSet(A, \"value\""] {
                     assert!(CLIPBOARD_GUARD.contains(name), "{name}");
                 }
                 assert!(CLIPBOARD_GUARD.contains(r#"["src", "srcdoc", "data"]"#), "the watcher reports frame attributes");
             }
+        }
+    }
+
+    /// Runs `script` in node and returns its stdout. Without node on PATH it writes a skip line naming the test
+    /// straight to stderr (past the test harness's output capture, so it shows even when the test passes) and
+    /// returns `None`; the caller then checks the guard's construction only.
+    fn run_in_node(test: &str, script: &str) -> Option<String> {
+        use std::io::Write as _;
+        match std::process::Command::new("node").arg("-e").arg(script).output() {
+            Ok(out) => {
+                assert!(out.status.success(), "node failed: {}", String::from_utf8_lossy(&out.stderr));
+                Some(String::from_utf8_lossy(&out.stdout).trim().to_owned())
+            }
+            Err(e) => {
+                // One write, so the line is not split by the harness's own lines.
+                let line = format!("\nSKIPPED {test}: node is not on PATH ({e}); only the guard's construction is checked\n");
+                let _ = std::io::stderr().lock().write_all(line.as_bytes());
+                None
+            }
+        }
+    }
+
+    /// A stand-in DOM for the guard in node: elements with a local name, attributes with a name and an owner,
+    /// an iframe with `src`/`srcdoc` properties, and `window[0]` counting reads (a sweep reads it).
+    const STAND_IN_DOM: &str = r#"globalThis.window = globalThis; globalThis.document = {};
+const execArgs = [];
+function Document() {} Document.prototype.execCommand = function () { execArgs.push(arguments.length); return "original"; };
+globalThis.Document = Document;
+let reads = 0;
+Object.defineProperty(globalThis, 0, { get() { reads++; return undefined; }, configurable: true });
+function Element(tag) { this.tag = tag; }
+Object.defineProperty(Element.prototype, "localName", { get() { return this.tag; }, configurable: true });
+for (const m of ["setAttribute", "setAttributeNS", "toggleAttribute", "setAttributeNode", "setAttributeNodeNS"]) Element.prototype[m] = function () {};
+globalThis.Element = Element;
+function Attr(name, owner) { this.n = name; this.o = owner; }
+Object.defineProperty(Attr.prototype, "name", { get() { return this.n; }, configurable: true });
+Object.defineProperty(Attr.prototype, "ownerElement", { get() { return this.o; }, configurable: true });
+Object.defineProperty(Attr.prototype, "value", { get() { return ""; }, set(v) {}, configurable: true });
+globalThis.Attr = Attr;
+function NamedNodeMap() {} NamedNodeMap.prototype.setNamedItem = function () {}; NamedNodeMap.prototype.setNamedItemNS = function () {};
+globalThis.NamedNodeMap = NamedNodeMap;
+function HTMLIFrameElement() { this.tag = "iframe"; } HTMLIFrameElement.prototype = Object.create(Element.prototype);
+for (const p of ["src", "srcdoc"]) Object.defineProperty(HTMLIFrameElement.prototype, p, { get() { return ""; }, set(v) {}, configurable: true, enumerable: true });
+globalThis.HTMLIFrameElement = HTMLIFrameElement;
+const swept = (f) => { reads = 0; f(); return reads > 0; };
+"#;
+
+    fn with_guard(body: &str) -> String {
+        [STAND_IN_DOM, "(0, eval)(", &serde_json::to_string(CLIPBOARD_GUARD).unwrap(), ");\n", body].concat()
+    }
+
+    // An attribute write walks the frames only when it can make one: on a frame-like element, or to
+    // `src`/`srcdoc`/`data` in any case. A name that is not a string is not converted to decide: it walks.
+    #[test]
+    fn an_ordinary_attribute_write_does_not_sweep() {
+        let script = with_guard(
+            r#"const div = new Element("div"), frame = new Element("IFRAME");
+console.log(JSON.stringify({
+  divClass: swept(() => div.setAttribute("class", "x")),
+  divToggle: swept(() => div.toggleAttribute("hidden")),
+  divNS: swept(() => div.setAttributeNS(null, "title", "x")),
+  divNode: swept(() => div.setAttributeNode(new Attr("title", div))),
+  divValue: swept(() => { new Attr("title", div).value = "x"; }),
+  divNamed: swept(() => new NamedNodeMap().setNamedItem(new Attr("title", div))),
+  divSrc: swept(() => div.setAttribute("SRC", "x")),
+  divNSData: swept(() => div.setAttributeNS(null, "x:data", "x")),
+  divNodeSrcdoc: swept(() => div.setAttributeNode(new Attr("srcdoc", div))),
+  frameClass: swept(() => frame.setAttribute("class", "x")),
+  frameValue: swept(() => { new Attr("title", frame).value = "x"; }),
+  frameNamed: swept(() => new NamedNodeMap().setNamedItem(new Attr("title", frame))),
+  oddName: swept(() => div.setAttribute({ toString() { return "class"; } }, "x")),
+}));"#,
+        );
+        match run_in_node("an_ordinary_attribute_write_does_not_sweep", &script) {
+            Some(out) => assert_eq!(
+                out,
+                r#"{"divClass":false,"divToggle":false,"divNS":false,"divNode":false,"divValue":false,"divNamed":false,"divSrc":true,"divNSData":true,"divNodeSrcdoc":true,"frameClass":true,"frameValue":true,"frameNamed":true,"oddName":true}"#
+            ),
+            None => {
+                assert!(CLIPBOARD_GUARD.contains(r#"var FRAME_TAGS = ["iframe", "frame", "object", "embed"];"#));
+                assert!(CLIPBOARD_GUARD.contains(r#"var FRAME_ATTRS = ["src", "srcdoc", "data"];"#));
+            }
+        }
+    }
+
+    // A frame's `src`/`srcdoc` set through the property walks the frames after it, like the attribute does.
+    #[test]
+    fn a_frame_src_set_through_the_property_is_swept() {
+        let script = with_guard(
+            r#"const f = new HTMLIFrameElement();
+console.log(JSON.stringify({ src: swept(() => { f.src = "about:blank"; }), srcdoc: swept(() => { f.srcdoc = "<p>"; }) }));"#,
+        );
+        match run_in_node("a_frame_src_set_through_the_property_is_swept", &script) {
+            Some(out) => assert_eq!(out, r#"{"src":true,"srcdoc":true}"#),
+            None => assert!(CLIPBOARD_GUARD.contains(r#"["HTMLIFrameElement", ["src", "srcdoc"]]"#)),
+        }
+    }
+
+    // `execCommand()` with no arguments is passed through as it came: the original sees no arguments.
+    #[test]
+    fn exec_command_with_no_arguments_is_the_original() {
+        let script = with_guard(r#"console.log(JSON.stringify([Document.prototype.execCommand.call(document), execArgs]));"#);
+        match run_in_node("exec_command_with_no_arguments_is_the_original", &script) {
+            Some(out) => assert_eq!(out, r#"["original",[0]]"#),
+            None => assert!(CLIPBOARD_GUARD.contains("if (n === 0) return apply(exec, this, []);")),
         }
     }
 
