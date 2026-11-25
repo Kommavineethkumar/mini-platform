@@ -12,7 +12,8 @@
 //! test. [`Delivery`] is the runtime around it: it turns events into candidates, waits a moment (so a thing the person is about
 //! to see is not announced), re-checks that it still matters, asks the engine and sends the result to the sink.
 //!
-//! What is delivered (a candidate), and only when the person turned notifications on (`notifications.enabled`, default off):
+//! What is delivered (a candidate), and only when the person turned notifications on (`notifications.enabled`, default off on a
+//! desktop, on for a headless host's remote readers):
 //!
 //! | Source | When | Priority |
 //! | --- | --- | --- |
@@ -833,8 +834,12 @@ pub fn prefs(state: &HostState) -> Prefs {
 
 fn prefs_with(state: &HostState, org_details: bool) -> Prefs {
     let flag = |k: &str, d: bool| setting(state, k).and_then(|v| v.as_bool()).unwrap_or(d);
+    // Not set: off on a desktop (the person turns it on in its settings page); on for a headless host, which has no
+    // settings page and no native notifier, so its only decision is the one announced to remote readers. An explicit
+    // `false` turns it off everywhere.
+    let enabled_default = state.role != "desktop";
     Prefs {
-        enabled: flag(ENABLED_SETTING, false),
+        enabled: flag(ENABLED_SETTING, enabled_default),
         details: flag(DETAILS_SETTING, false),
         dnd_mirror: flag(DND_MIRROR_SETTING, true),
         org_details,

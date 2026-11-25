@@ -454,9 +454,16 @@ async fn a_shown_notification_is_announced_with_its_route_and_raises_nothing_mor
 /// A delivery on a built (not served) host of `role` with notifications on: no runtime runs it, so a test feeds it
 /// events and passes the settle time to `tick_at`.
 fn delivery_on(role: &str) -> (tempfile::TempDir, Delivery) {
+    delivery_with(role, Some(true))
+}
+
+/// A delivery on a built host of `role` with `notifications.enabled` stored as `enabled` (`None`: never set).
+fn delivery_with(role: &str, enabled: Option<bool>) -> (tempfile::TempDir, Delivery) {
     let dir = tempfile::tempdir().unwrap();
     let host = crate::HostBuilder::new(dir.path()).memory_keystore().port(0).ui_dir(None).role(role).build().unwrap();
-    host.state.store.setting_set(ENABLED_SETTING, &json!(true)).unwrap();
+    if let Some(on) = enabled {
+        host.state.store.setting_set(ENABLED_SETTING, &json!(on)).unwrap();
+    }
     let d = Delivery::new(host.state.clone(), Background::new(host.state.clone(), host.services.clone()));
     (dir, d)
 }
@@ -536,4 +543,49 @@ fn a_desktop_host_with_a_remote_reader_shows_a_notification_once() {
         assert_eq!(shows, 1, "one native notice (reader: {with_reader})");
         assert_eq!(announced(&mut events).len(), 1, "one announcement (reader: {with_reader})");
     }
+}
+
+// ---------------------------------------------------------------- the not-set default follows the role
+
+#[test]
+fn a_headless_host_with_no_setting_announces_to_a_remote_reader() {
+    let (_dir, d) = delivery_with("server", None);
+    let mut events = d.events();
+    let _reader = d.remote_reader();
+    toast_settles(&d);
+    assert_eq!(announced(&mut events).len(), 1, "not set counts as on for a headless host's remote readers");
+    assert_eq!(d.status()["supported"], json!(false), "still no local notifier");
+    assert_eq!(d.status()["enabled"], json!(true), "the effective remote default");
+}
+
+#[test]
+fn a_headless_host_with_notifications_set_off_announces_nothing() {
+    let (_dir, d) = delivery_with("server", Some(false));
+    let mut events = d.events();
+    let _reader = d.remote_reader();
+    toast_settles(&d);
+    assert!(announced(&mut events).is_empty(), "an explicit false turns it off");
+    assert_eq!(d.status()["enabled"], json!(false));
+}
+
+#[test]
+fn a_desktop_host_with_no_setting_shows_nothing() {
+    let (_dir, d) = delivery_with("desktop", None);
+    let mut sink = d.subscribe();
+    let mut events = d.events();
+    let _reader = d.remote_reader();
+    toast_settles(&d);
+    assert_eq!(std::iter::from_fn(|| sink.try_recv().ok()).filter(|o| matches!(o, Outgoing::Show(_))).count(), 0);
+    assert!(announced(&mut events).is_empty(), "a desktop stays off until the person turns it on");
+    assert_eq!(d.status()["enabled"], json!(false));
+}
+
+#[test]
+fn a_headless_host_with_no_reader_does_nothing() {
+    let (_dir, d) = delivery_with("server", None);
+    let mut events = d.events();
+    d.handle_event(&delivered_toast());
+    assert!(d.inner().waiting.is_empty(), "nothing waits");
+    d.tick_at(now_ms() + SETTLE_MS);
+    assert!(announced(&mut events).is_empty());
 }
