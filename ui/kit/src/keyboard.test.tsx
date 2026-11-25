@@ -148,3 +148,15 @@ describe("Scrim", () => {
     expect(close).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("Dialog", () => {
+  it("is a dialog, and an alert dialog when it asks before something that cannot be undone", () => {
+    act(() => { render(<Dialog title="Rename" onClose={() => {}}>b</Dialog>, root); });
+    expect(root.querySelector(".mini-dialog")!.getAttribute("role")).toBe("dialog");
+    act(() => { render(<Dialog alert title="Delete Scout?" label="Delete Scout" onClose={() => {}}>b</Dialog>, root); });
+    const dialog = root.querySelector(".mini-dialog")!;
+    expect(dialog.getAttribute("role")).toBe("alertdialog");
+    expect(dialog.getAttribute("aria-modal")).toBe("true");
+    expect(dialog.getAttribute("aria-label")).toBe("Delete Scout");
+  });
+});

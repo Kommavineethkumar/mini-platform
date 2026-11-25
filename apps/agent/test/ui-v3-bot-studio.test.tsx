@@ -83,6 +83,7 @@ const click = async (label: string, within: ParentNode = root, ms = 60) => {
   if (!b) throw new Error(`no button: ${label}`);
   await act(async () => { b.click(); await new Promise((r) => setTimeout(r, ms)); });
 };
+const labelled = (text: string, within: ParentNode = root) => [...within.querySelectorAll("label")].find((l) => l.textContent?.startsWith(text))?.querySelector("input") as HTMLInputElement;
 const byLabel = <T extends Element = HTMLInputElement>(label: string, within: ParentNode = root) => within.querySelector<T>(`[aria-label="${label}"]`)!;
 const type = async (el: HTMLInputElement | HTMLTextAreaElement, v: string) => { await act(() => { el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); }); };
 const field = <T extends HTMLElement = HTMLSelectElement>(label: string) => {
@@ -121,11 +122,16 @@ describe("Bot Studio 2.0: Fleet Home", () => {
     expect(c.state.studioBotId).toBe(id);
   });
 
-  it("adds a ready-made bot in one click, with its triggers, test cases and starter memory", async () => {
+  it("adds a ready-made bot through the create flow, with its triggers, test cases and starter memory", async () => {
     const { c, data } = await setup();
     await open(c, undefined);
     const a = BOT_ARCHETYPES[0]!;
-    await click(`Add ${a.title}`, root, 120);
+    await click(`Add ${a.title}`, root, 60);
+    // Add opens the flow on that ready-made bot; nothing exists until Create
+    expect(root.querySelector('[role="radio"][aria-checked="true"]')?.getAttribute("data-template")).toBe(`archetype:${a.slug}`);
+    expect(c.state.studioBotId).toBeFalsy();
+    await act(() => { [...root.querySelectorAll<HTMLButtonElement>('[role="tablist"][aria-label="Steps"] [role="tab"]')].find((b) => b.textContent?.trim() === "Identity")!.click(); });
+    await click("Create bot", root, 120);
     const botId = c.state.studioBotId!;
     expect(botId).toBeTruthy();
     const conv = stored(data, botId);
@@ -176,6 +182,31 @@ describe("Bot Studio 2.0: packs", () => {
     expect(mem(data, owl.id).keys.cursor.value).toBe(3);
     expect(root.querySelector(".bsx-pack-import .bs-ok")!.textContent).toContain("1 new, 1 updated");
   });
+
+  it("imports a pack whole or not at all: a busy bot is named, no new bot stays, and the same pack goes in once it is idle", async () => {
+    const { c, data, id } = await setup();
+    await open(c, undefined);
+    const pack = { schema: "mini.bot-pack/v2", exportedAt: 1, bots: [
+      { slug: "night-owl", title: "Night Owl", role: "Watcher", mode: "read" },
+      { slug: "scout", title: "Scout", role: "Lead researcher", mode: "ask" },
+    ] };
+    const bots = c.state.convs.filter((x) => x.bot).length;
+    await type(byLabel<HTMLTextAreaElement>("Pack to import"), JSON.stringify(pack));
+    await click("Preview import");
+    // Scout starts a run after the preview: its claim is held
+    data.set(`conv-lock:${id}`, { id: "run_live", at: 1 });
+    await click("Apply import (2)", root, 120);
+    expect(root.querySelector(".bsx-pack-import .bs-error")?.textContent).toBe("Scout is busy right now, so nothing was imported. Import again when it is idle.");
+    expect(stored(data, id).botRole).toBe("Researcher");
+    expect(c.state.convs.filter((x) => x.bot)).toHaveLength(bots);
+    expect([...data.keys()].filter((k) => k.startsWith("conv:") && (data.get(k) as { title?: string }).title === "Night Owl")).toEqual([]);
+    // the plan is still on screen, and applying it again works once Scout is idle
+    data.delete(`conv-lock:${id}`);
+    await click("Apply import (2)", root, 120);
+    expect(root.querySelector(".bsx-pack-import .bs-ok")?.textContent).toContain("1 new, 1 updated");
+    expect(stored(data, id).botRole).toBe("Lead researcher");
+    expect(c.state.convs.filter((x) => x.title === "Night Owl")).toHaveLength(1);
+  });
 });
 
 describe("Bot Studio 2.0: sandbox Test Bench", () => {
@@ -196,14 +227,14 @@ describe("Bot Studio 2.0: sandbox Test Bench", () => {
     const { c, data, caps, id } = await prepare(round());
     const bench = root.querySelector<HTMLElement>(".bsx-bench")!;
     await choose("Fire as", "t_pr");
-    await type(byLabel<HTMLTextAreaElement>("Test payload"), '{ "action": "closed" }');
+    await type(byLabel<HTMLTextAreaElement>("Test sample data"), '{ "action": "closed" }');
     await click("Run sandbox test", bench, 150);
     const verdict = () => bench.querySelector<HTMLElement>(".bsx-verdict")!;
     expect(verdict().dataset.matched).toBe("false");
     expect(verdict().textContent).toContain("filtered");
 
     const before = JSON.stringify(mem(data, id));
-    await type(byLabel<HTMLTextAreaElement>("Test payload"), '{ "action": "opened", "n": 7 }');
+    await type(byLabel<HTMLTextAreaElement>("Test sample data"), '{ "action": "opened", "n": 7 }');
     await click("Run sandbox test", bench, 250);
     expect(bench.querySelector(".bs-error")).toBeNull();
     expect(verdict().dataset.matched).toBe("true");
@@ -225,9 +256,9 @@ describe("Bot Studio 2.0: sandbox Test Bench", () => {
     const { data, id } = await prepare(round());
     const bench = root.querySelector<HTMLElement>(".bsx-bench")!;
     await choose("Fire as", "t_pr");
-    await type(byLabel<HTMLTextAreaElement>("Test payload"), '{ "action": "opened", "n": 7 }');
-    await type(byLabel("Test case name"), "Opened PR");
-    await type(byLabel("Expect answer contains"), "urgent");
+    await type(byLabel<HTMLTextAreaElement>("Test sample data"), '{ "action": "opened", "n": 7 }');
+    await type(labelled("Name", bench), "Opened PR");
+    await type(labelled("Answer must contain", bench), "urgent");
     await tick("Must not write or send anything", bench);
     await click("Save test case", bench, 120);
     expect(stored(data, id).botTestCases).toEqual([expect.objectContaining({ label: "Opened PR", triggerId: "t_pr", payload: { action: "opened", n: 7 }, expect: { contains: ["urgent"], noMutations: true } })]);
@@ -241,6 +272,7 @@ describe("Bot Studio 2.0: sandbox Test Bench", () => {
     expect(asserts.querySelectorAll("li.bad").length).toBeGreaterThan(0);
     expect(root.querySelector(".bsx-case .bs-badge.danger")!.textContent).toBe("Failed");
     await click("Delete test case: Opened PR", root, 120);
+    await click("Delete test", document.body, 120);
     expect(stored(data, id).botTestCases).toBeUndefined();
   });
 });
@@ -250,7 +282,7 @@ describe("Bot Studio 2.0: working memory inspector", () => {
     const { c, data, id } = await setup();
     await open(c, id, "overview");
     const box = () => root.querySelector<HTMLElement>(".bsx-memory")!;
-    await type(byLabel("Memory key", box()), "seenPrs");
+    await type(labelled("Key", box()), "seenPrs");
     await type(byLabel<HTMLTextAreaElement>("Memory value", box()), '["pr-7"]');
     await click("Add key", box());
     expect(mem(data, id).keys.seenPrs.value).toEqual(["pr-7"]);
@@ -260,6 +292,7 @@ describe("Bot Studio 2.0: working memory inspector", () => {
     await click("Save value", box());
     expect(mem(data, id).keys.seenPrs.value).toBe("plain words");
     await click("Delete memory key: seenPrs", box());
+    await click("Delete key", document.body);
     expect(mem(data, id)?.keys?.seenPrs).toBeUndefined();
     expect(box().querySelector('[data-key="seenPrs"]')).toBeNull();
     // Refused while the bot runs.
@@ -303,6 +336,8 @@ describe("Bot Studio 2.0: workflow", () => {
     await type(byLabel("Handoff result JSON matches"), "verdict=REQUEST_CHANGES");
     await type(byLabel<HTMLTextAreaElement>("Handoff prompt template"), "Look at {{output}} from {{bot.title}}");
     await click("Add handoff", root, 120);
+    expect(stored(data, id).botHandoffs).toBeUndefined();
+    await click("Save automation", root, 120);
     expect(stored(data, id).botHandoffs).toEqual([expect.objectContaining({ targetBotId: relay, on: "always", whenContains: ["needs-review", "failing"], whenJson: { verdict: "REQUEST_CHANGES" }, template: "Look at {{output}} from {{bot.title}}" })]);
     await settle();
     const row = root.querySelector(".bs-handoff-row")!.textContent!;
@@ -346,7 +381,7 @@ describe("Bot Studio 2.0: workflow", () => {
     await click("Load into Test Bench", root.querySelector<HTMLElement>('.bsx-ledger-row[data-run="run_1"]')!, 120);
     expect(c.state.studioTab).toBe("playground");
     expect(panel("playground").hidden).toBe(false);
-    expect(JSON.parse(byLabel<HTMLTextAreaElement>("Test payload").value)).toEqual({ action: "opened", n: 7 });
+    expect(JSON.parse(byLabel<HTMLTextAreaElement>("Test sample data").value)).toEqual({ action: "opened", n: 7 });
     expect(field("Fire as").value).toBe("t_pr");
   });
 });

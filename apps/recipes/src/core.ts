@@ -3,6 +3,7 @@
 // A recipe is a reusable task: typed inputs, optional deterministic steps (app actions with templated input),
 // and an optional prompt for Mini's agent. A routine is a recipe with saved inputs on a schedule; the host's
 // `schedule` capability fires `recipes.routine.fire.v1`, which runs the steps headless and keeps a history.
+import { type BotLookInfo, botLookOf } from "@mini/types";
 
 export type InputType = "text" | "url" | "choice" | "path";
 export type Mode = "ask" | "full" | "read";
@@ -1056,7 +1057,7 @@ export function runFailed(rec: Pick<RunRecord, "status" | "steps" | "error">): b
 
 // ---------------------------------------------------------------- Bots (agent.bots.list.v1, agent.bot.trigger.v1)
 
-export interface BotInfo { id: string; title: string; role: string; mode: string; enabled: boolean; paused: boolean; circuitState: string }
+export interface BotInfo { id: string; title: string; role: string; mode: string; enabled: boolean; paused: boolean; circuitState: string; tagline?: string; look: BotLookInfo }
 
 /** Why a Bot cannot be triggered right now, or null. */
 export function botUnavailable(b: Pick<BotInfo, "enabled" | "paused" | "circuitState">): string | null {
@@ -1072,7 +1073,7 @@ export function botsFromList(raw: unknown): BotInfo[] {
   const out: BotInfo[] = [];
   for (const r of rows) {
     if (!isRecord(r) || typeof r.id !== "string" || !r.id) continue;
-    out.push({ id: r.id, title: typeof r.title === "string" && r.title ? r.title : r.id, role: typeof r.role === "string" ? r.role : "", mode: typeof r.mode === "string" ? r.mode : "ask", enabled: r.enabled !== false, paused: r.paused === true, circuitState: typeof r.circuitState === "string" ? r.circuitState : "closed" });
+    out.push({ id: r.id, title: typeof r.title === "string" && r.title ? r.title : r.id, role: typeof r.role === "string" ? r.role : "", mode: typeof r.mode === "string" ? r.mode : "ask", enabled: r.enabled !== false, paused: r.paused === true, circuitState: typeof r.circuitState === "string" ? r.circuitState : "closed", ...(typeof r.tagline === "string" && r.tagline ? { tagline: r.tagline } : {}), look: botLookOf(r.look, r.id) });
   }
   return out;
 }

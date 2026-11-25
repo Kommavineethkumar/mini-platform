@@ -1,5 +1,6 @@
 // WidgetData arrives from other apps' actions: treat it as untrusted. `normalizeWidgetData` clamps sizes, drops unknown
 // fields and wrong types, and turns anything undrawable into an "empty" widget, so the renderers can trust their input.
+import { BOT_HUES, BOT_IDENTITY_LIMITS, firstGrapheme } from "@mini/types";
 import type { ActionRef, Kind, OpenTarget, Tint, WidgetData, WidgetItem } from "./types";
 import { KINDS, TINTS } from "./types";
 
@@ -24,6 +25,17 @@ function action(v: unknown): ActionRef | undefined {
   return v.input === undefined ? { id, label } : { id, label, input: v.input };
 }
 
+/** A row's avatar, read defensively. No usable seed means no avatar (the row stays); a picture is never kept, a row cannot carry the bytes. */
+function avatar(v: unknown): WidgetItem["avatar"] {
+  if (!isObj(v) || typeof v.seed !== "string" || !v.seed || [...v.seed].length > BOT_IDENTITY_LIMITS.lookSeed) return undefined;
+  const out: NonNullable<WidgetItem["avatar"]> = { seed: v.seed };
+  // Any finite angle is a hue: 400 is 40 degrees, -30 is 330.
+  if (typeof v.hue === "number" && Number.isFinite(v.hue)) out.hue = ((Math.floor(v.hue) % BOT_HUES) + BOT_HUES) % BOT_HUES;
+  const glyph = typeof v.glyph === "string" ? firstGrapheme(v.glyph.trim()) : "";
+  if (glyph) out.glyph = glyph;
+  return out;
+}
+
 function item(v: unknown): WidgetItem | null {
   if (!isObj(v)) return null;
   const title = str(v.title, 300);
@@ -32,6 +44,7 @@ function item(v: unknown): WidgetItem | null {
   const id = str(v.id, 200); if (id) it.id = id;
   const subtitle = str(v.subtitle, 400); if (subtitle) it.subtitle = subtitle;
   const icon = str(v.icon, 40); if (icon) it.icon = icon;
+  const face = avatar(v.avatar); if (face) it.avatar = face;
   const badge = str(v.badge, 40); if (badge) it.badge = badge;
   const time = fin(v.time); if (time !== undefined) it.time = time;
   if (typeof v.tint === "string" && (TINTS as string[]).includes(v.tint)) it.tint = v.tint as Tint;

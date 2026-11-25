@@ -3,7 +3,7 @@
 // Portal or Recipes shows up without reopening Voice.
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import type { BotTarget } from "../src/core/handoff";
 import { TargetSelector } from "../src/ui/Main";
 import { useBots } from "../src/ui/useBots";
@@ -20,12 +20,13 @@ it("refreshes the bots and the pinned target on focus, on visibility and when th
   }
   const root = document.createElement("div"); document.body.append(root);
   const tick = () => act(async () => { for (let i = 0; i < 4; i++) await Promise.resolve(); });
-  const options = () => [...root.querySelectorAll("option")].map((o) => o.textContent);
-  const selected = () => root.querySelector<HTMLSelectElement>('select[aria-label="Voice target"]')!.value;
+  const field = () => { const b = root.querySelector<HTMLButtonElement>("button.mini-listbox"); if (!b) throw new Error("no field"); return b; };
+  const options = () => { act(() => { field().click(); }); const names = [...document.querySelectorAll('[role="option"]')].map((o) => o.textContent); act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); }); return names; };
+  const selected = () => field().textContent;
   await act(() => render(<Picker />, root));
   await tick();
   expect(options()).toEqual(["Default Agent", "Scout"]);
-  expect(selected()).toBe("scout");
+  expect(selected()).toContain("Scout");
   // A bot made in the Portal while Voice was in the background.
   rows = [...rows, { id: "release", title: "Release bot" }];
   await act(() => { window.dispatchEvent(new Event("focus")); });
@@ -37,14 +38,51 @@ it("refreshes the bots and the pinned target on focus, on visibility and when th
   await act(() => { document.dispatchEvent(new Event("visibilitychange")); });
   await tick();
   expect(options()).toEqual(["Default Agent", "Scout 2", "Release bot"]);
-  expect(selected()).toBe("release");
+  expect(selected()).toContain("Release bot");
   // Deleted elsewhere: the pin falls back to the default Agent.
   rows = [{ id: "scout", title: "Scout 2" }];
   await act(() => { shown?.(); });
   await tick();
   expect(options()).toEqual(["Default Agent", "Scout 2"]);
-  expect(selected()).toBe("");
+  expect(selected()).toContain("Default Agent");
   await act(() => render(null, root));
   expect(offShown).toBe(1);
+  root.remove();
+});
+
+it("shows the list at once and the pictures after, passing the ones already read back and never failing on them", async () => {
+  const PNG = "data:image/png;base64,iVBORw0KGgo=";
+  const rows: BotTarget[] = [{ id: "scout", title: "Scout", look: { seed: "s1", picture: true } }];
+  let release: (v: Record<string, string>) => void = () => {};
+  const botPictures = vi.fn().mockImplementationOnce(() => new Promise<Record<string, string>>((r) => { release = r; }));
+  const platform = { bots: async () => rows, target: async () => "scout", botPictures };
+  function Picker() {
+    const { bots, target, setTarget, pictures } = useBots(platform);
+    return <TargetSelector bots={bots} target={target} onTarget={setTarget} pictures={pictures} />;
+  }
+  const root = document.createElement("div"); document.body.append(root);
+  const tick = () => act(async () => { for (let i = 0; i < 4; i++) await Promise.resolve(); });
+  const field = () => { const b = root.querySelector<HTMLButtonElement>("button.mini-listbox"); if (!b) throw new Error("no field"); return b; };
+  const options = () => { act(() => { field().click(); }); const names = [...document.querySelectorAll('[role="option"]')].map((o) => o.textContent); act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); }); return names; };
+  await act(() => render(<Picker />, root));
+  await tick();
+  // The picture read is still pending, and the list is already there.
+  expect(options()).toEqual(["Default Agent", "Scout"]);
+  expect(root.querySelector("img.mini-bot-pic")).toBeNull();
+  release({ scout: PNG });
+  await tick();
+  expect(root.querySelector("img.mini-bot-pic")?.getAttribute("src")).toBe(PNG);
+  // A refresh hands the read pictures back.
+  botPictures.mockImplementationOnce(async (_b: BotTarget[], have: Record<string, string>) => have);
+  await act(() => { window.dispatchEvent(new Event("focus")); });
+  await tick();
+  expect(botPictures).toHaveBeenLastCalledWith(rows, { scout: PNG });
+  expect(root.querySelector("img.mini-bot-pic")?.getAttribute("src")).toBe(PNG);
+  // A read that fails leaves the list and the faces alone.
+  botPictures.mockRejectedValueOnce(new Error("down"));
+  await act(() => { window.dispatchEvent(new Event("focus")); });
+  await tick();
+  expect(options()).toEqual(["Default Agent", "Scout"]);
+  await act(() => render(null, root));
   root.remove();
 });

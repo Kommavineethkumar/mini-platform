@@ -35,10 +35,11 @@ import {
   updateBotHealthAfterRun,
 } from "./core/bot-engine";
 import { appendBotRunLedger, findBotRunEntry, ledgerEntryFromRun, listBotRunLedger, readBotRunPayload, rollupBotHealth } from "./core/bot-ledger";
-import { BOT_PACK_FIELDS, exportBotPack, importBotPack } from "./core/bot-pack";
+import { writeBotImport } from "./core/bot-import";
+import { exportBotPack, importBotPack } from "./core/bot-pack";
 import { botMemoryKey, deleteBotMemoryEntry, flattenBotMemory, markBotSeenIds, patchBotMemoryObject, readBotMemoryDoc, setBotMemoryEntry, writeBotMemoryDoc } from "./core/bot-state";
 import { runBotSandboxTest } from "./core/bot-test";
-import { BOT_LIMITS, checkBotBound, isBotPersona, isBotScope, isBotTriggerKind, markTriggerMaker, parseBotHandoffs, parseBotSkills, parseBotTriggers } from "./core/bot-limits";
+import { BOT_LIMITS, checkBotBound, isBotPersona, isBotScope, isBotTriggerKind, markTriggerMaker, parseBotHandoffs, parseBotIdentity, parseBotSkills, parseBotTriggers, portableBotIdentity } from "./core/bot-limits";
 import { HeadlessControl, remoteSteers, withRemoteSteer, withoutRemoteSteers, type RemoteCommand } from "./core/control";
 import { RunGuard, stricterMode } from "./core/guard";
 import { botStateKey, clearBotState, errMessage, keptClaimOf, readBotState, runTurn, type BotClaimThrown, type TurnResult } from "./core/loop";
@@ -80,8 +81,8 @@ import { AgentStore, DEFAULT_SEARCH_LIMIT, K, MAX_SEARCH_LIMIT, searchWords, upd
 import { asModels, parseModelKey, windowFor } from "./platform/common";
 import { isolatedChildPlatform } from "./core/child-worktree";
 import { createWorkerPlatform } from "./platform/worker";
-import { botsWidget, needsYouWidget, runsWidget } from "./core/widgets";
-import { botAddress, type Address, type BotAddress } from "@mini/types";
+import { avatarOfLook, botsWidget, needsYouWidget, runsWidget, type AvatarLookup } from "./core/widgets";
+import { botAddress, botPictureSrc, type Address, type BotAddress, type WidgetAvatar } from "@mini/types";
 import { mailThreadChat, mailThreadId, syncThreadSettings, updateBotMail } from "./core/mail";
 import { claimScheduledWindow, claimWindowMark, declinedRuns, dropQueuedFiring, heartbeatMarkKey, markWindowDone, queuedFiring, queueScheduledRun, recordDeclinedRun, scheduledRuns, takeScheduledRun, type ScheduledRun } from "./core/schedule-queue";
 import { botScheduleId, syncBotSchedules, type ScheduleCap } from "./core/bot-schedules";
@@ -1671,7 +1672,7 @@ export default {
     title?: string; role?: string; instructions?: string; mode?: Mode; model?: string; allowedActions?: string[]; triageModel?: string; scheduleHint?: string;
     botRole?: string; botInstructions?: string; botMode?: Mode; botModel?: string; botAllowedActions?: string[];
     persona?: BotPersonaPreset; fallbackModel?: string; thinking?: Thinking; maxSteps?: number; tokenBudget?: number; maxRunsPerHour?: number; circuitThreshold?: number;
-    skills?: string[]; triggers?: unknown[]; handoffs?: unknown[]; mayAssign?: boolean;
+    skills?: string[]; triggers?: unknown[]; handoffs?: unknown[]; mayAssign?: boolean; identity?: unknown;
   }, ctx: WorkerCtx) {
     const title = typeof input?.title === "string" ? input.title.trim().slice(0, 120) : "";
     if (input?.mayAssign !== undefined && typeof input.mayAssign !== "boolean") throw invalid("mayAssign must be true or false");
@@ -1705,6 +1706,10 @@ export default {
     if (triggers && !triggers.ok) throw invalid(triggers.error);
     const handoffs = input.handoffs === undefined ? undefined : parseBotHandoffs(input.handoffs, newId);
     if (handoffs && !handoffs.ok) throw invalid(handoffs.error);
+    const parsedIdentity = parseBotIdentity(input.identity);
+    if (!parsedIdentity.ok) throw invalid(parsedIdentity.error);
+    // An action carries no picture, so the new bot never says it has one stored.
+    const identity = portableBotIdentity(parsedIdentity.value);
     const platform = createWorkerPlatform(ctx);
     const now = Date.now();
     const fallbackModel = trimmed(input.fallbackModel, BOT_LIMITS.model);
@@ -1733,6 +1738,7 @@ export default {
       ...(triggers?.ok && triggers.value.length ? { botTriggers: markTriggerMaker(triggers.value, notOwner(ctx)) } : {}),
       ...(handoffs?.ok && handoffs.value.length ? { botHandoffs: handoffs.value } : {}),
       ...(input.mayAssign ? { botMayAssign: true } : {}),
+      ...(identity ? { botIdentity: identity } : {}),
     };
     // The bot is saved once. An index entry that fails after the save is reported here, not retried as a second save:
     // the chat was marked before its save, so the next list brings it in (`AgentStore.reconcileIndex`).
@@ -2166,22 +2172,12 @@ export default {
       throw Object.assign(new Error("Only you can change a bot that is already here: import this pack in Bot Studio, or import it as new bots."), { code: "forbidden", detail: { reason: "owner_only", bots: updates.map((p) => p.botId) } });
     }
     if (by) for (const conv of result.conversations) if (conv.botTriggers?.length) conv.botTriggers = markTriggerMaker(conv.botTriggers, by);
-    for (const [i, conv] of result.conversations.entries()) {
-      const entry = result.plan[i]!;
-      if (entry.action === "create") await store.saveConversation(conv);
-      else {
-        await updateBotRecord(store, conv.id, (c) => {
-          const target = c as unknown as Record<string, unknown>;
-          const source = conv as unknown as Record<string, unknown>;
-          for (const k of BOT_PACK_FIELDS) {
-            if (source[k] === undefined) delete target[k];
-            else target[k] = source[k];
-          }
-          c.title = conv.title;
-          c.updatedAt = Date.now();
-        });
-      }
-    }
+    // every bot of the pack or none (`BotImportError`, a conflict, names the bot that stopped it)
+    await writeBotImport({
+      create: (conv) => store.saveConversation(conv),
+      update: (id, fn) => updateBotRecord(store, id, (c) => (fn(c) ? undefined : false)),
+      remove: (id) => store.deleteConversation(id),
+    }, result);
     const seeded: string[] = [];
     for (const [botId, state] of Object.entries(result.starterStates)) {
       // Starter memory only goes into a bot that has none: an import never overwrites what a bot learned.
@@ -2373,14 +2369,15 @@ export default {
 
   async "agent.widget.runs.v1"(input: { limit?: number }, ctx: WorkerCtx) {
     const store = new AgentStore(createWorkerPlatform(ctx).store);
-    return runsWidget(await store.listRuns(), input);
+    const [runs, faces] = await Promise.all([store.listRuns(), botAvatars(createWorkerPlatform(ctx).store)]);
+    return runsWidget(runs, input, Date.now(), faces);
   },
 
   async "agent.widget.needs.v1"(input: { limit?: number }, ctx: WorkerCtx) {
     const store = new AgentStore(createWorkerPlatform(ctx).store);
     const waiting = (await store.listRuns()).filter((r) => r.status === "waiting").slice(0, 20);
     const runs = (await Promise.all(waiting.map((r) => store.getRun(r.id)))).filter((r): r is NonNullable<typeof r> => !!r);
-    return needsYouWidget(runs, input);
+    return needsYouWidget(runs, input, Date.now(), await botAvatars(createWorkerPlatform(ctx).store));
   },
 
   /** The Bot fleet widget: every bot, archived ones last, those that need attention first. */
@@ -2410,10 +2407,37 @@ export default {
     const words = searchWords(searchQuery(input));
     if (input?.includeDisabled !== undefined && typeof input.includeDisabled !== "boolean") throw invalid("includeDisabled must be true or false");
     const bots = await readBotRuntime(createWorkerPlatform(ctx).store, { includeDisabled: input?.includeDisabled === true });
-    const matching = words.length ? bots.filter((b) => words.every((w) => `${b.title}\n${b.role}`.toLowerCase().includes(w))) : bots;
+    const matching = words.length ? bots.filter((b) => words.every((w) => `${b.title}\n${b.role}\n${b.tagline ?? ""}`.toLowerCase().includes(w))) : bots;
     return { bots: matching.slice(0, clampInt(input?.limit, 1, 200, 50)) };
   },
+
+  /**
+   * One bot's own picture, for another app to draw in place of the generated face (the list only says a bot has one).
+   * A bot without a picture answers with none, and so does one whose stored picture is damaged or heavier than a picture
+   * may be: the app that asked then draws the bot from its seed. The picture is checked here and again by whoever draws it.
+   */
+  async "agent.bot.picture.v1"(input: { botId?: string; conversationId?: string }, ctx: WorkerCtx): Promise<{ picture?: string }> {
+    const botId = trimmed(input?.botId ?? input?.conversationId, 200);
+    if (!botId) throw invalid("botId is required");
+    const kv = createWorkerPlatform(ctx).store;
+    const conv = await new AgentStore(kv).getConversation(botId);
+    if (!conv?.bot) throw notFound("That bot does not exist.", { conversation: botId });
+    // The look says whether there is a picture; a value left under the key by a picture since removed is not one.
+    if (!conv.botIdentity?.look?.picture) return {};
+    const picture = botPictureSrc(await kv.get<unknown>(K.botPicture(botId)));
+    return picture ? { picture } : {};
+  },
 };
+
+/** Chat id to the bot's avatar, from one read of the bots (archived ones too: their runs keep their face). */
+async function botAvatars(kv: KvStore): Promise<AvatarLookup> {
+  const faces = new Map<string, WidgetAvatar>();
+  for (const b of await readBotRuntime(kv, { includeDisabled: true })) {
+    const face = avatarOfLook(b.look, b.id);
+    if (face) faces.set(b.id, face);
+  }
+  return (id) => faces.get(id);
+}
 
 /** The search text of a `q` / `query` input (`q` wins); empty when neither is given. */
 function searchQuery(input: { q?: unknown; query?: unknown } | undefined): string {

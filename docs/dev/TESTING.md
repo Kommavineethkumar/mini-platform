@@ -117,7 +117,7 @@ Neither is part of CI yet. Run them before a change to the frame, the sidebar, p
 
 ## Browser checks: ground rules
 
-* Set `CHROME` if Chrome is not at `/usr/bin/google-chrome`. Containers need `--no-sandbox`, which the helpers already pass.
+* `tools/chrome-path.mjs` picks the browser: `CHROME` when set; on macOS a Chrome for Testing already on the disk, then the installed Chrome; `/usr/bin/google-chrome` elsewhere. `node tools/chrome-path.mjs` prints the pick. Containers need `--no-sandbox`, which the helpers already pass. If headless Chrome closes itself about 30 seconds after launch, see "Headless Chrome closes itself" in `SETUP.md`.
 * Wait for state, not time: `waitForSelector`, `waitForFunction`. Use `waitForTimeout` only to let an animation finish before a screenshot.
 * A screenshot taken in the middle of an animation of a `backdrop-filter` overlay can make headless Chrome drop later mouse input; wait for the animation first (the helpers do).
 * Do not use `deviceScaleFactor` above 1 in checks that click: higher values made headless Chrome drop input in our runs (`MINI_DSF`).

@@ -2,6 +2,8 @@
 // `validate_data` and `validate_payload`), but it reports everything it finds, in words, instead of stopping at the first.
 // Pure: the simulator calls it on every refresh.
 
+import { BOT_HUES, BOT_IDENTITY_LIMITS, isOneGrapheme } from "@mini/types";
+
 export const WIDGET_KINDS = ["metric", "list", "chart", "table", "markdown", "progress", "timeline", "empty"] as const;
 export type WidgetKind = (typeof WIDGET_KINDS)[number];
 export const WIDGET_TINTS = ["accent", "agent", "ok", "warn", "danger"] as const;
@@ -20,7 +22,7 @@ export interface WidgetDiagnostic {
   message: string;
 }
 
-export interface WidgetItem { id?: string; title: string; subtitle?: string; badge?: string; icon?: string; tint?: string; action?: { id: string; label: string } }
+export interface WidgetItem { id?: string; title: string; subtitle?: string; badge?: string; icon?: string; avatar?: { seed: string; hue?: number; glyph?: string }; tint?: string; action?: { id: string; label: string } }
 export interface WidgetData {
   kind: WidgetKind;
   title?: string; subtitle?: string; caption?: string; unit?: string;
@@ -67,12 +69,23 @@ export function checkWidgetData(v: unknown): WidgetDiagnostic[] {
     else if (v.items.length > MAX_ITEMS) err("items", `items holds ${v.items.length} rows. The most is ${MAX_ITEMS}.`);
     else items = v.items;
   }
+  // A row's avatar: the host refuses the whole widget for a bad one. A glyph of several characters is only drawn as its first.
+  const avatar = (a: unknown, at: string) => {
+    if (!isObj(a)) { err(at, `${at} must be an object with a seed.`); return; }
+    const { seed, hue, glyph } = a;
+    if (typeof seed !== "string" || !seed || [...seed].length > BOT_IDENTITY_LIMITS.lookSeed) err(`${at}.seed`, `${at}.seed is required: text of 1 to ${BOT_IDENTITY_LIMITS.lookSeed} characters.`);
+    if (!absent(hue) && !(typeof hue === "number" && Number.isInteger(hue) && hue >= 0 && hue < BOT_HUES)) err(`${at}.hue`, `${at}.hue must be a whole number from 0 to ${BOT_HUES - 1}.`);
+    if (absent(glyph)) return;
+    if (typeof glyph !== "string" || [...glyph].length > 16) err(`${at}.glyph`, `${at}.glyph must be text of at most 16 characters.`);
+    else if (!isOneGrapheme(glyph)) warn(`${at}.glyph`, `${at}.glyph is more than one character, so only its first character is drawn.`);
+  };
   (items ?? []).forEach((it, i) => {
     const at = `items[${i}]`;
     if (!isObj(it)) { err(at, `${at} must be an object with a title.`); return; }
     if (typeof it.title !== "string" || !it.title) err(`${at}.title`, `${at}.title is required: it is the line the row shows.`);
     for (const k of ["subtitle", "icon", "badge", "id"]) if (!absent(it[k]) && (typeof it[k] !== "string" || [...(it[k] as string)].length > 300)) err(`${at}.${k}`, `${at}.${k} must be text of at most 300 characters.`);
     if (!absent(it.tint) && !(WIDGET_TINTS as readonly string[]).includes(it.tint as string)) err(`${at}.tint`, `${at}.tint must be one of ${WIDGET_TINTS.join(", ")}.`);
+    if (!absent(it.avatar)) avatar(it.avatar, `${at}.avatar`);
     if (!absent(it.time) && typeof it.time !== "number") err(`${at}.time`, `${at}.time must be a time in milliseconds.`);
     open(it.open, at);
     action(it.action, at);

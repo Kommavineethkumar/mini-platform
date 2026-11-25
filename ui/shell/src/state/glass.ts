@@ -29,8 +29,9 @@ export const REFLECTION_PRESETS = {
 } as const satisfies Record<string, GlassReflection>;
 export type ReflectionPreset = keyof typeof REFLECTION_PRESETS;
 
+/** `clarity` 100 is the clearest glass that still keeps every text readable (glassBridge.ts `TINT_FLOOR`); lower only frosts it. */
 export const GLASS_DEFAULTS: GlassPrefs = {
-  look: "classic", wallpaper: null, style: "regular", tint: "none", tintStrength: 50, clarity: 50, motion: "full", reflection: { ...REFLECTION_PRESETS.off },
+  look: "classic", wallpaper: null, style: "regular", tint: "none", tintStrength: 50, clarity: 100, motion: "full", reflection: { ...REFLECTION_PRESETS.off },
 };
 
 const KEYS = {

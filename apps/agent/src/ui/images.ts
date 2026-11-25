@@ -1,5 +1,6 @@
 // Images the person attaches to a message (paste, drop, the file picker, a Browser screenshot): checked, made small enough
 // to send and to keep with the chat, and turned into `image` attachments (raw base64 and its media type).
+import { BOT_PICTURE_MAX_BYTES, botPictureSrc as sharedBotPictureSrc } from "@mini/types";
 import type { ContextAttachment } from "../core/types";
 
 export const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"] as const;
@@ -17,6 +18,13 @@ export const MAX_IMAGE_SIDE = 1568;
 export const COMPACT_IMAGE_BYTES = 300 * 1024;
 /** Images on one message. */
 export const MAX_IMAGES = 6;
+/** A bot's picture is a square this many pixels a side: its largest avatar (96 px) on a screen with two pixels to the point. */
+export const BOT_PICTURE_SIDE = 192;
+/**
+ * The most a bot's picture may weigh. It is one storage value of its own, read whenever the bot is listed. The number is
+ * the platform's (`@mini/types`), so what is stored here is what every other app is willing to draw.
+ */
+export const MAX_BOT_PICTURE_BYTES = BOT_PICTURE_MAX_BYTES;
 
 const B64_RE = /^[A-Za-z0-9+/]*={0,2}$/;
 const DATA_URL_RE = /^data:(image\/(?:png|jpe?g|webp|gif));base64,/i;
@@ -195,6 +203,9 @@ export const IMAGE_ERRORS = {
   gifTooBig: "GIFs over 4 MB can't be sent. Use a smaller GIF or a still screenshot.",
   unreadable: "This image could not be read.",
   tooMany: `A message can carry up to ${MAX_IMAGES} images.`,
+  pictureType: "A bot's picture must be a PNG, JPEG, WebP or GIF image.",
+  pictureTooBig: "A bot's picture can be a file of up to 4 MB. Pick a smaller one.",
+  pictureHeavy: "This picture could not be made small enough for an avatar. Pick another one.",
 } as const;
 
 /**
@@ -226,6 +237,58 @@ export async function readImage(file: Blob & { name?: string }): Promise<ImageDa
   } finally {
     bmp.close?.();
   }
+}
+
+/** How a bot's picture is encoded, tried in order until it is light enough: WebP (keeps transparency), then JPEG, then smaller. */
+const PICTURE_LADDER: { side: number; as: ImageType; quality: number }[] = [
+  { side: BOT_PICTURE_SIDE, as: "image/webp", quality: 0.86 },
+  { side: BOT_PICTURE_SIDE, as: "image/jpeg", quality: 0.82 },
+  { side: 128, as: "image/jpeg", quality: 0.78 },
+  { side: 96, as: "image/jpeg", quality: 0.7 },
+];
+
+/**
+ * A file the person picked as a bot's picture, as a data URL ready to store and show: the square in its middle, scaled
+ * down to `BOT_PICTURE_SIDE` (never up) and no heavier than `MAX_BOT_PICTURE_BYTES`. An animated GIF becomes its first
+ * frame. Rejects with plain words when the file cannot be used; a browser that cannot draw it cannot make it small,
+ * so nothing is stored as it came.
+ */
+export async function readBotPicture(file: Blob): Promise<string> {
+  if (!isImageType(normType(file.type || ""))) throw new Error(IMAGE_ERRORS.pictureType);
+  if (file.size > MAX_IMAGE_BYTES) throw new Error(IMAGE_ERRORS.pictureTooBig);
+  const bmp = await decode(file);
+  if (!bmp) throw new Error(IMAGE_ERRORS.unreadable);
+  try {
+    const from = Math.max(1, Math.min(bmp.width, bmp.height));
+    const left = Math.floor((bmp.width - from) / 2);
+    const top = Math.floor((bmp.height - from) / 2);
+    for (const step of PICTURE_LADDER) {
+      const side = Math.min(step.side, from);
+      const s = surface(side, side);
+      if (!s) throw new Error(IMAGE_ERRORS.unreadable);
+      if (step.as === "image/jpeg") {
+        s.ctx.fillStyle = "#fff"; // JPEG has no transparency: a cut-out picture must not turn black
+        s.ctx.fillRect(0, 0, side, side);
+      }
+      s.ctx.drawImage(bmp, left, top, from, from, 0, 0, side, side);
+      const blob = await s.toBlob(step.as, step.quality).catch(() => null);
+      if (!blob || blob.size === 0 || blob.size > MAX_BOT_PICTURE_BYTES) continue;
+      // A browser that cannot write the type asked for writes PNG instead and says so on the blob.
+      const type = isImageType(blob.type) ? blob.type : step.as;
+      return `data:${type};base64,${await blobBase64(blob)}`;
+    }
+    throw new Error(IMAGE_ERRORS.pictureHeavy);
+  } finally {
+    bmp.close?.();
+  }
+}
+
+/**
+ * A stored bot picture as something safe to show: an image data URL no heavier than a picture may be. Anything else
+ * under the key (written by another version, or damaged) is not shown.
+ */
+export function botPictureSrc(stored: unknown): string | undefined {
+  return sharedBotPictureSrc(stored);
 }
 
 /** The label a file gets: its name, or "Pasted image" for the anonymous ones a clipboard makes. */

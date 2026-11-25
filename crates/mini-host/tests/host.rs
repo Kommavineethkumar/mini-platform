@@ -1254,6 +1254,509 @@ done
     t.host.stop().await.unwrap();
 }
 
+/// An ACP agent is kept between the turns of a conversation: the next turn goes to the same process and
+/// sends it only what the person added. A conversation that was changed since, a turn that names no
+/// conversation and an account that was turned off each get a new agent and the whole conversation.
+#[cfg(unix)]
+#[tokio::test]
+async fn registered_runtime_is_kept_for_the_next_turn_of_its_conversation() {
+    use mini_host::caps_crate::model::ModelCap;
+    let t = start(false).await;
+    let dir = tempfile::tempdir().unwrap();
+    let seen = dir.path().join("seen");
+    // The agent numbers its replies, and writes down every prompt it is sent with its process id.
+    let script = r#"
+n=0
+while IFS= read -r frame; do
+  case "$frame" in
+    *'"method":"initialize"'*) printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}' ;;
+    *'"method":"session/new"'*) printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s","models":{"currentModelId":"shared","availableModels":[{"modelId":"shared"}]}}}' ;;
+    *'"method":"session/prompt"'*)
+      n=$((n+1))
+      printf '%s %s\n' "$$" "$frame" >> "$1"
+      id=$(printf '%s' "$frame" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
+      printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Reply %s"}}}}\n' "$n"
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"end_turn"}}\n' "$id" ;;
+  esac
+done
+"#;
+    let (status, row) = t.post("/api/v1/models/acp", &t.shell, json!({
+        "name":"Agent","command":"/bin/sh","args":["-c",script,"test",seen],"allowTurns":true,
+    })).await;
+    assert_eq!(status, 200, "{row}");
+    let id = row["id"].as_str().unwrap().to_owned();
+    let (status, catalog) = t.post(&format!("/api/v1/models/acp/{id}/check"), &t.shell, json!({})).await;
+    assert_eq!(status, 200, "{catalog}");
+    let allow = |on: bool| call("PATCH", t.url(&format!("/api/v1/models/acp/{id}")), Some(t.shell.clone()), Some(json!({"allowTurns":on})));
+    assert_eq!(allow(true).await.0, 200);
+
+    let cap = ModelCap::default();
+    let ask = |conversation: Option<&str>, messages: Value| {
+        let mut args = json!({"provider":id,"model":"shared","messages":messages,"stream":false});
+        if let Some(name) = conversation {
+            args["promptCacheKey"] = json!(name);
+        }
+        cap.call(CapCall {
+            actor: Actor::User,
+            app_id: None,
+            context: Context { workspace:"local:test".into(), account: None, org: None, project: None },
+            op:"complete".into(), args, constraints: Value::Null, env: t.host.env(),
+        })
+    };
+    let text = |output: CapOutput| {
+        let CapOutput::Json(reply) = output else { panic!("expected a completed reply") };
+        reply["text"].as_str().unwrap().to_owned()
+    };
+    // Every prompt the agent was sent so far: the process it reached, its request id and its text.
+    let prompts = || -> Vec<(String, Value, String)> {
+        std::fs::read_to_string(&seen).unwrap().lines().map(|line| {
+            let (process, frame) = line.split_once(' ').unwrap();
+            let frame: Value = serde_json::from_str(frame).unwrap();
+            (process.to_owned(), frame["id"].clone(), frame["params"]["prompt"][0]["text"].as_str().unwrap().to_owned())
+        }).collect()
+    };
+    let user = |text: &str| json!({"role":"user","content":text});
+    let agent = |text: &str| json!({"role":"assistant","content":text});
+
+    assert_eq!(text(ask(Some("conv-1"), json!([user("First")])).await.unwrap()), "Reply 1");
+    let second = json!([user("First"), agent("Reply 1"), user("Second")]);
+    assert_eq!(text(ask(Some("conv-1"), second).await.unwrap()), "Reply 2", "the agent kept from the first turn answers the second");
+    let sent = prompts();
+    assert_eq!(sent.len(), 2);
+    assert_eq!(sent[0].0, sent[1].0);
+    assert!(sent[0].2.contains("First"), "{}", sent[0].2);
+    assert_eq!(sent[1].2, "Second", "a kept agent is sent only what is new");
+    assert_eq!((&sent[0].1, &sent[1].1), (&json!(4), &json!(5)));
+
+    // An earlier message was edited, so the kept agent remembers a conversation that is no longer this one.
+    let edited = json!([user("First, edited"), agent("Reply 1"), user("Second"), agent("Reply 2"), user("Third")]);
+    assert_eq!(text(ask(Some("conv-1"), edited.clone()).await.unwrap()), "Reply 1");
+    let whole = &prompts()[2].2;
+    assert!(whole.contains("First, edited") && whole.contains("Third"), "{whole}");
+
+    // A turn that names no conversation has no agent to find and leaves none behind.
+    assert_eq!(text(ask(None, json!([user("Alone")])).await.unwrap()), "Reply 1");
+
+    // The agent kept since the edit would answer "Reply 2". Turning the account off ended it.
+    assert_eq!(allow(false).await.0, 200);
+    assert_eq!(allow(true).await.0, 200);
+    let mut carried = edited;
+    carried.as_array_mut().unwrap().extend([agent("Reply 1"), user("Fourth")]);
+    assert_eq!(text(ask(Some("conv-1"), carried).await.unwrap()), "Reply 1");
+    let whole = &prompts()[4].2;
+    assert!(whole.contains("First, edited") && whole.contains("Fourth"), "{whole}");
+    t.host.stop().await.unwrap();
+}
+
+/// Claude Code, Codex and Pi speak their own protocols, and each is kept between turns the way an ACP agent
+/// is: the next turn reaches the same process and carries only the new message.
+#[cfg(unix)]
+#[tokio::test]
+async fn registered_runtimes_with_their_own_protocols_are_kept_too() {
+    use mini_host::caps_crate::model::ModelCap;
+    use std::os::unix::fs::PermissionsExt;
+    let t = start(false).await;
+    let dir = tempfile::tempdir().unwrap();
+    // Each stand-in numbers its replies, and writes down every prompt it is sent with its process id.
+    let claude = r#"#!/bin/sh
+n=0
+while IFS= read -r frame; do
+  case "$frame" in
+    *'"subtype":"initialize"'*) printf '%s\n' '{"type":"control_response","response":{"subtype":"success","request_id":"initialize","response":{"models":[{"value":"shared"}]}}}' ;;
+    *'"subtype":"get_usage"'*) printf '%s\n' '{"type":"control_response","response":{"subtype":"error","request_id":"get_usage","error":"none"}}' ;;
+    *'"type":"user"'*)
+      n=$((n+1))
+      printf '%s %s\n' "$$" "$frame" >> "$0.seen"
+      printf '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"Reply %s"}}}\n' "$n"
+      printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"result":"","usage":{"input_tokens":3,"output_tokens":2}}' ;;
+  esac
+done
+"#;
+    // Codex counts tokens for the whole thread, so its total grows with every turn.
+    let codex = r#"#!/bin/sh
+n=0
+while IFS= read -r frame; do
+  id=$(printf '%s' "$frame" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
+  case "$frame" in
+    *'"method":"model/list"'*) printf '{"id":%s,"result":{"data":[{"id":"shared"}],"nextCursor":null}}\n' "$id" ;;
+    *'"method":"thread/start"'*) printf '{"id":%s,"result":{"thread":{"id":"t"}}}\n' "$id" ;;
+    *'"method":"turn/start"'*)
+      n=$((n+1))
+      printf '%s %s\n' "$$" "$frame" >> "$0.seen"
+      printf '{"id":%s,"result":{}}\n' "$id"
+      printf '{"method":"item/agentMessage/delta","params":{"delta":"Reply %s"}}\n' "$n"
+      printf '{"method":"thread/tokenUsage/updated","params":{"tokenUsage":{"total":{"inputTokens":%s,"outputTokens":%s}}}}\n' "$((n*10))" "$((n*2))"
+      printf '%s\n' '{"method":"turn/completed","params":{"turn":{"status":"completed"}}}' ;;
+    *) if [ -n "$id" ]; then printf '{"id":%s,"result":{}}\n' "$id"; fi ;;
+  esac
+done
+"#;
+    let pi = r#"#!/bin/sh
+n=0
+while IFS= read -r frame; do
+  case "$frame" in
+    *'"type":"get_available_models"'*)
+      # With the person's extensions loaded it would list models a turn, which runs without them, cannot reach.
+      case " $* " in
+        *' --no-extensions '*) printf '%s\n' '{"type":"response","command":"get_available_models","success":true,"data":{"models":[{"provider":"p","id":"shared"}]}}' ;;
+        *) printf '%s\n' '{"type":"response","command":"get_available_models","success":false}' ;;
+      esac ;;
+    *'"type":"set_model"'*) printf '%s\n' '{"type":"response","command":"set_model","success":true,"data":{}}' ;;
+    *'"type":"prompt"'*)
+      n=$((n+1))
+      printf '%s %s\n' "$$" "$frame" >> "$0.seen"
+      printf '%s\n' '{"type":"response","command":"prompt","success":true}'
+      printf '{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"Reply %s"}}\n' "$n"
+      printf '%s\n' '{"type":"message_end","message":{"role":"assistant","stopReason":"stop","usage":{"input":3,"output":2}}}'
+      printf '%s\n' '{"type":"agent_end"}' ;;
+  esac
+done
+"#;
+    let cap = ModelCap::default();
+    let user = |text: &str| json!({"role":"user","content":text});
+    let agent = |text: &str| json!({"role":"assistant","content":text});
+    // Each runtime's name and arguments are what tell Mini which protocol it speaks.
+    for (name, args, model, script, text_at) in [
+        ("claude", json!([]), "shared", claude, "/message/content/0/text"),
+        ("codex", json!(["app-server"]), "shared", codex, "/params/input/0/text"),
+        ("pi", json!(["--mode", "rpc"]), "p/shared", pi, "/message"),
+    ] {
+        let home = dir.path().join(format!("{name}-home"));
+        std::fs::create_dir(&home).unwrap();
+        let command = home.join(name);
+        std::fs::write(&command, script).unwrap();
+        std::fs::set_permissions(&command, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let (status, row) = t.post("/api/v1/models/acp", &t.shell, json!({
+            "name":name,"command":command,"args":args,"allowTurns":true,
+        })).await;
+        assert_eq!(status, 200, "{name}: {row}");
+        let id = row["id"].as_str().unwrap().to_owned();
+        let (status, catalog) = t.post(&format!("/api/v1/models/acp/{id}/check"), &t.shell, json!({})).await;
+        assert_eq!(status, 200, "{name}: {catalog}");
+        assert_eq!(catalog["models"], json!([model]), "{name}");
+        let (status, row) = call("PATCH", t.url(&format!("/api/v1/models/acp/{id}")), Some(t.shell.clone()), Some(json!({"allowTurns":true}))).await;
+        assert_eq!(status, 200, "{name}: {row}");
+
+        let ask = |messages: Value| {
+            cap.call(CapCall {
+                actor: Actor::User,
+                app_id: None,
+                context: Context { workspace:"local:test".into(), account: None, org: None, project: None },
+                op:"complete".into(),
+                args: json!({"provider":id,"model":model,"messages":messages,"stream":false,"promptCacheKey":"conv-1"}),
+                constraints: Value::Null, env: t.host.env(),
+            })
+        };
+        let reply = |output: CapOutput| {
+            let CapOutput::Json(reply) = output else { panic!("expected a completed reply") };
+            reply
+        };
+        let first = reply(ask(json!([user("First")])).await.unwrap_or_else(|error| panic!("{name}: {error:?}")));
+        assert_eq!(first["text"], "Reply 1", "{name}");
+        let second = reply(ask(json!([user("First"), agent("Reply 1"), user("Second")])).await.unwrap_or_else(|error| panic!("{name}: {error:?}")));
+        assert_eq!(second["text"], "Reply 2", "{name}: the process kept from the first turn answers the second");
+
+        let seen = std::fs::read_to_string(home.join(format!("{name}.seen"))).unwrap();
+        let sent: Vec<(&str, String)> = seen.lines().map(|line| {
+            let (process, frame) = line.split_once(' ').unwrap();
+            let frame: Value = serde_json::from_str(frame).unwrap();
+            (process, frame.pointer(text_at).and_then(Value::as_str).unwrap_or_else(|| panic!("{name}: {frame}")).to_owned())
+        }).collect();
+        assert_eq!(sent.len(), 2, "{name}: {sent:?}");
+        assert_eq!(sent[0].0, sent[1].0, "{name}: one process for both turns");
+        assert!(sent[0].1.contains("First"), "{name}: {}", sent[0].1);
+        assert_eq!(sent[1].1, "Second", "{name}: a kept runtime is sent only what is new");
+        if name == "codex" {
+            // The thread's total was 20 and 4 by then. The turn is charged what it added.
+            assert_eq!(second["usage"]["inputTokens"], 10, "{second}");
+            assert_eq!(second["usage"]["outputTokens"], 2, "{second}");
+        }
+    }
+    t.host.stop().await.unwrap();
+}
+
+/// The same, against the agent CLIs installed on this machine and the accounts they are signed in to.
+/// `MINI_LIVE_RUNTIMES` lists what to run as `command[ arg…]=model`, separated by commas, for example
+/// `claude=haiku,codex app-server=gpt-5.4-mini`. The second turn sends only its own question, so only an
+/// agent that still has the first turn can answer it.
+#[cfg(unix)]
+#[tokio::test]
+#[ignore = "spends the person's own agent accounts: set MINI_LIVE_RUNTIMES and pass --ignored"]
+async fn live_registered_runtimes_remember_the_turn_before() {
+    use mini_host::caps_crate::model::ModelCap;
+    let listed = std::env::var("MINI_LIVE_RUNTIMES").expect("MINI_LIVE_RUNTIMES names the runtimes to run");
+    let t = start(false).await;
+    let cap = ModelCap::default();
+    let user = |text: &str| json!({"role":"user","content":text});
+    for (index, entry) in listed.split(',').enumerate() {
+        let (started, model) = entry.trim().split_once('=').expect("command[ arg…]=model");
+        let mut words = started.split_whitespace();
+        let command = words.next().expect("a command");
+        let args: Vec<&str> = words.collect();
+        let (status, row) = t.post("/api/v1/models/acp", &t.shell, json!({
+            "name":format!("Live {index}"),"command":command,"args":args,"allowTurns":true,
+        })).await;
+        assert_eq!(status, 200, "{started}: {row}");
+        let id = row["id"].as_str().unwrap().to_owned();
+        let (status, catalog) = t.post(&format!("/api/v1/models/acp/{id}/check"), &t.shell, json!({})).await;
+        assert_eq!(status, 200, "{started}: {catalog}");
+        println!("{started}: offers {}", catalog["models"]);
+        let (status, row) = call("PATCH", t.url(&format!("/api/v1/models/acp/{id}")), Some(t.shell.clone()), Some(json!({"allowTurns":true}))).await;
+        assert_eq!(status, 200, "{started}: {row}");
+
+        let ask = |messages: Value| {
+            let turn = cap.call(CapCall {
+                actor: Actor::User,
+                app_id: None,
+                context: Context { workspace:"local:test".into(), account: None, org: None, project: None },
+                op:"complete".into(),
+                args: json!({"provider":id,"model":model,"messages":messages,"stream":false,"promptCacheKey":"live"}),
+                constraints: Value::Null, env: t.host.env(),
+            });
+            async move {
+                let began = std::time::Instant::now();
+                let output = turn.await.unwrap_or_else(|error| panic!("{started}: {error:?}"));
+                let CapOutput::Json(reply) = output else { panic!("expected a completed reply") };
+                println!("{started} ({model}): {:?} in {:.1}s, usage {}", reply["text"], began.elapsed().as_secs_f32(), reply["usage"]);
+                reply["text"].as_str().unwrap().to_owned()
+            }
+        };
+        let first_ask = "Reply with the single word: marigold";
+        let first = ask(json!([user(first_ask)])).await;
+        assert!(first.to_lowercase().contains("marigold"), "{started}: {first}");
+        let second = ask(json!([
+            user(first_ask), json!({"role":"assistant","content":first}),
+            user("What single word did you just reply with? Reply with only that word."),
+        ])).await;
+        assert!(second.to_lowercase().contains("marigold"), "{started}: {second}");
+    }
+    t.host.stop().await.unwrap();
+}
+
+/// An ACP agent's own tool calls and plan reach the caller as chunks to show, in the order the agent sent them:
+/// cut to what a run displays, without another session's updates, and with the agent's stop reason unchanged.
+#[cfg(unix)]
+#[tokio::test]
+async fn registered_runtime_reports_its_own_tool_calls_and_plan() {
+    use mini_host::caps_crate::model::ModelCap;
+    let t = start(false).await;
+    let script = r#"
+update() { printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"%s","update":%s}}\n' "$1" "$2"; }
+while IFS= read -r frame; do
+  case "$frame" in
+    *'"method":"initialize"'*) printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}' ;;
+    *'"method":"session/new"'*) printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s","models":{"currentModelId":"shared","availableModels":[{"modelId":"shared"}]}}}' ;;
+    *'"method":"session/prompt"'*)
+      update s '{"sessionUpdate":"plan","entries":[{"content":"Read the notes","priority":"high","status":"in_progress"},{"content":"","priority":"low","status":"pending"},{"content":"Answer","priority":"low","status":"pending"}]}'
+      update s '{"sessionUpdate":"tool_call","toolCallId":"c1","title":"Read notes.txt","kind":"read","status":"pending"}'
+      update other '{"sessionUpdate":"tool_call","toolCallId":"c9","title":"Another session","kind":"execute","status":"pending"}'
+      update s '{"sessionUpdate":"tool_call_update","toolCallId":"c1","status":"completed","content":[{"type":"content","content":{"type":"text","text":"two lines"}},{"type":"diff","path":"notes.txt","oldText":"a","newText":"b"},{"type":"terminal","terminalId":"t1"}]}'
+      update s '{"sessionUpdate":"tool_call_update","status":"failed"}'
+      update s '{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Done."}}'
+      printf '%s\n' '{"jsonrpc":"2.0","id":4,"result":{"stopReason":"max_turn_requests"}}' ;;
+  esac
+done
+"#;
+    let (status, row) = t.post("/api/v1/models/acp", &t.shell, json!({
+        "name":"Agent","command":"/bin/sh","args":["-c",script,"test"],"allowTurns":true,
+    })).await;
+    assert_eq!(status, 200, "{row}");
+    let id = row["id"].as_str().unwrap().to_owned();
+    let (status, catalog) = t.post(&format!("/api/v1/models/acp/{id}/check"), &t.shell, json!({})).await;
+    assert_eq!(status, 200, "{catalog}");
+    let (status, row) = call("PATCH", t.url(&format!("/api/v1/models/acp/{id}")), Some(t.shell.clone()), Some(json!({"allowTurns":true}))).await;
+    assert_eq!(status, 200, "{row}");
+
+    let request = CapCall {
+        actor: Actor::User,
+        app_id: None,
+        context: Context { workspace:"local:test".into(), account: None, org: None, project: None },
+        op:"complete".into(),
+        args: json!({"provider":id,"model":"shared","messages":[{"role":"user","content":"What do my notes say?"}]}),
+        constraints: Value::Null, env: t.host.env(),
+    };
+    let CapOutput::Stream(stream) = ModelCap::default().call(request).await.unwrap() else { panic!("expected a stream") };
+    let chunks: Vec<Value> = stream.collect().await;
+    assert_eq!(chunks[..chunks.len() - 1], [
+        json!({"type":"agent_plan","entries":[{"text":"Read the notes","status":"in_progress"},{"text":"Answer","status":"pending"}]}),
+        json!({"type":"agent_tool","id":"c1","title":"Read notes.txt","kind":"read","status":"pending"}),
+        json!({"type":"agent_tool","id":"c1","status":"completed","text":"two lines\nChanged notes.txt"}),
+        json!({"type":"text","text":"Done."}),
+    ], "{chunks:?}");
+    let last = chunks.last().unwrap();
+    assert_eq!((&last["type"], &last["stopReason"]), (&json!("done"), &json!("max_turn_requests")));
+    t.host.stop().await.unwrap();
+}
+
+/// An ACP agent that asks before one of its own tool calls gets the person's answer, not a blanket
+/// `cancelled`: the question shows up as a Mini request, the agent is sent the option that matches the
+/// decision, "always allow" leaves no Mini rule behind, and a turn that is dropped withdraws its question.
+#[cfg(unix)]
+#[tokio::test]
+async fn registered_runtime_asks_the_person_before_its_own_tool_call() {
+    use mini_host::caps_crate::model::ModelCap;
+    let t = start(false).await;
+    // The agent names the tool call first, asks about it by id only, then says which answer it was sent.
+    let script = r#"
+update() { printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":%s}}\n' "$1"; }
+say() { update "{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"$1\"}}"; printf '%s\n' '{"jsonrpc":"2.0","id":4,"result":{"stopReason":"end_turn"}}'; }
+while IFS= read -r frame; do
+  case "$frame" in
+    *'"method":"initialize"'*) printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}' ;;
+    *'"method":"session/new"'*) printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s","models":{"currentModelId":"shared","availableModels":[{"modelId":"shared"}]}}}' ;;
+    *'"method":"session/prompt"'*)
+      update '{"sessionUpdate":"tool_call","toolCallId":"c1","title":"Delete notes.txt","kind":"delete","status":"pending"}'
+      printf '%s\n' '{"jsonrpc":"2.0","id":9,"method":"session/request_permission","params":{"sessionId":"s","toolCall":{"toolCallId":"c1"},"options":[{"optionId":"always","name":"Always","kind":"allow_always"},{"optionId":"once","name":"Yes","kind":"allow_once"},{"optionId":"no","name":"No","kind":"reject_once"}]}}' ;;
+    *'"optionId":"once"'*) say once ;;
+    *'"optionId":"always"'*) say always ;;
+    *'"optionId":"no"'*) say no ;;
+    *'"outcome":"cancelled"'*) say cancelled ;;
+  esac
+done
+"#;
+    let (status, row) = t.post("/api/v1/models/acp", &t.shell, json!({
+        "name":"Agent","command":"/bin/sh","args":["-c",script,"test"],"allowTurns":true,
+    })).await;
+    assert_eq!(status, 200, "{row}");
+    let id = row["id"].as_str().unwrap().to_owned();
+    let (status, catalog) = t.post(&format!("/api/v1/models/acp/{id}/check"), &t.shell, json!({})).await;
+    assert_eq!(status, 200, "{catalog}");
+    let (status, row) = call("PATCH", t.url(&format!("/api/v1/models/acp/{id}")), Some(t.shell.clone()), Some(json!({"allowTurns":true}))).await;
+    assert_eq!(status, 200, "{row}");
+
+    let turn = || async {
+        let request = CapCall {
+            actor: Actor::Agent { run_id: "run1".into(), app_id: "dev.mini.agent".into() },
+            app_id: Some("dev.mini.agent".into()),
+            context: Context { workspace:"local:test".into(), account: None, org: None, project: None },
+            op:"complete".into(),
+            args: json!({"provider":id,"model":"shared","messages":[{"role":"user","content":"Tidy my notes"}]}),
+            constraints: Value::Null, env: t.host.env(),
+        };
+        let CapOutput::Stream(stream) = ModelCap::default().call(request).await.unwrap() else { panic!("expected a stream") };
+        stream
+    };
+    let asked = || async {
+        for _ in 0..400 {
+            let (_, inbox) = t.get("/api/v1/requests?status=pending", &t.shell).await;
+            if let Some(request) = inbox.as_array().and_then(|all| all.first()) {
+                return request.clone();
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        panic!("the agent's question never reached the person");
+    };
+
+    for (decision, sent) in [("allow_once", "once"), ("allow_task", "always"), ("allow_always", "always"), ("deny", "no")] {
+        let stream = turn().await;
+        let request = asked().await;
+        assert_eq!(request["summary"], "Agent wants to use its own tool: Delete notes.txt", "{request}");
+        assert_eq!((&request["kind"], &request["risk"], &request["task"]), (&json!("action"), &json!("high"), &json!("run1")), "{request}");
+        assert_eq!(request["detail"]["agentOffers"], json!(["Always", "Yes", "No"]));
+        assert!(request.get("action").is_none() && request.get("capability").is_none(), "nothing of Mini's to allow: {request}");
+        let (status, decided) = t.post(&format!("/api/v1/requests/{}/decide", request["id"].as_str().unwrap()), &t.shell, json!({ "decision": decision })).await;
+        assert_eq!(status, 200, "{decided}");
+        let chunks: Vec<Value> = stream.collect().await;
+        assert!(chunks.contains(&json!({"type":"text","text":sent})), "{decision} should reach the agent as `{sent}`: {chunks:?}");
+        assert_eq!(chunks.last().unwrap()["stopReason"], "end_turn", "{chunks:?}");
+    }
+    let (status, rules) = t.get("/api/v1/rules", &t.shell).await;
+    assert_eq!((status, rules.as_array().map(Vec::len)), (200, Some(0)), "always allow is the agent's to keep, not a Mini rule: {rules}");
+
+    // A turn that goes away takes its question with it.
+    let stream = turn().await;
+    let request = asked().await;
+    drop(stream);
+    let mut status = json!("pending");
+    for _ in 0..400 {
+        if status != "pending" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+        status = t.get(&format!("/api/v1/requests/{}", request["id"].as_str().unwrap()), &t.shell).await.1["status"].clone();
+    }
+    assert_eq!(status, "expired", "a question nobody waits on leaves the inbox");
+    t.host.stop().await.unwrap();
+}
+
+/// A stopped turn is not just a killed process: the agent is told with `session/cancel`, a question it
+/// was still waiting on is answered `cancelled` first, and it gets a moment to act on both.
+#[cfg(unix)]
+#[tokio::test]
+async fn registered_runtime_is_told_when_its_turn_is_stopped() {
+    use mini_host::caps_crate::model::ModelCap;
+    let t = start(false).await;
+    let dir = tempfile::tempdir().unwrap();
+    // The agent starts work (asking first when `$2` is `ask`) and writes down every frame it is sent after that.
+    let script = r#"
+SEEN="$1"
+while IFS= read -r frame; do
+  case "$frame" in
+    *'"method":"initialize"'*) printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}' ;;
+    *'"method":"session/new"'*) printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s","models":{"currentModelId":"shared","availableModels":[{"modelId":"shared"}]}}}' ;;
+    *'"method":"session/prompt"'*)
+      printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Working"}}}}'
+      if [ "$2" = ask ]; then printf '%s\n' '{"jsonrpc":"2.0","id":9,"method":"session/request_permission","params":{"sessionId":"s","toolCall":{"toolCallId":"c1","title":"Delete notes.txt","kind":"delete"},"options":[{"optionId":"once","name":"Yes","kind":"allow_once"}]}}'; fi ;;
+    *)
+      printf '%s\n' "$frame" >> "$SEEN"
+      case "$frame" in *'"method":"session/cancel"'*) printf '%s\n' '{"jsonrpc":"2.0","id":4,"result":{"stopReason":"cancelled"}}' ;; esac ;;
+  esac
+done
+"#;
+    for mode in ["work", "ask"] {
+        let seen = dir.path().join(mode);
+        let (status, row) = t.post("/api/v1/models/acp", &t.shell, json!({
+            "name": format!("Agent {mode}"), "command":"/bin/sh", "args":["-c", script, "test", seen, mode], "allowTurns":true,
+        })).await;
+        assert_eq!(status, 200, "{row}");
+        let id = row["id"].as_str().unwrap().to_owned();
+        let (status, catalog) = t.post(&format!("/api/v1/models/acp/{id}/check"), &t.shell, json!({})).await;
+        assert_eq!(status, 200, "{catalog}");
+        let (status, row) = call("PATCH", t.url(&format!("/api/v1/models/acp/{id}")), Some(t.shell.clone()), Some(json!({"allowTurns":true}))).await;
+        assert_eq!(status, 200, "{row}");
+
+        let request = CapCall {
+            actor: Actor::Agent { run_id: format!("run-{mode}"), app_id: "dev.mini.agent".into() },
+            app_id: Some("dev.mini.agent".into()),
+            context: Context { workspace:"local:test".into(), account: None, org: None, project: None },
+            op:"complete".into(),
+            args: json!({"provider":id,"model":"shared","messages":[{"role":"user","content":"Tidy my notes"}]}),
+            constraints: Value::Null, env: t.host.env(),
+        };
+        let CapOutput::Stream(mut stream) = ModelCap::default().call(request).await.unwrap() else { panic!("expected a stream") };
+        assert_eq!(stream.next().await, Some(json!({"type":"text","text":"Working"})), "{mode}");
+        if mode == "ask" {
+            let mut pending = 0;
+            for _ in 0..400 {
+                pending = t.get("/api/v1/requests?status=pending", &t.shell).await.1.as_array().map_or(0, Vec::len);
+                if pending > 0 { break; }
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+            assert_eq!(pending, 1, "the agent's question never reached the person");
+        }
+        drop(stream);
+
+        let mut frames: Vec<Value> = Vec::new();
+        for _ in 0..200 {
+            let text = std::fs::read_to_string(&seen).unwrap_or_default();
+            frames = text.lines().filter_map(|line| serde_json::from_str(line).ok()).collect();
+            if frames.iter().any(|frame| frame["method"] == "session/cancel") { break; }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        let cancel = frames.last().filter(|frame| frame["method"] == "session/cancel")
+            .unwrap_or_else(|| panic!("{mode}: the agent was never told the turn was stopped: {frames:?}"));
+        assert_eq!(cancel["params"]["sessionId"], "s", "{mode}");
+        assert!(cancel.get("id").is_none(), "{mode}: a cancel is a notice, not a request");
+        if mode == "ask" {
+            assert_eq!(frames.len(), 2, "{frames:?}");
+            assert_eq!(frames[0], json!({"jsonrpc":"2.0","id":9,"result":{"outcome":{"outcome":"cancelled"}}}));
+        } else {
+            assert_eq!(frames.len(), 1, "{frames:?}");
+        }
+    }
+    t.host.stop().await.unwrap();
+}
+
 /// A decision made from the menu bar or the notch island is recorded with the request; an unknown surface is refused
 /// before anything is decided.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

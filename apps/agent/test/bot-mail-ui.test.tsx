@@ -110,7 +110,7 @@ describe("a bot's address in Bot Studio", () => {
   it("shows bot:<owner>/<bot> in a team workspace, to copy and share", async () => {
     const { messages } = fakeMessages();
     const { c, id } = await setup({ messages });
-    await act(() => { c.openBotStudio(id, "overview"); });
+    await act(() => { c.openBotStudio(id, "triggers"); });
     await act(() => render(<Studio c={c} />, root));
     await settle();
     const card = root.querySelector('[aria-label="Mail address"]')!;
@@ -121,7 +121,7 @@ describe("a bot's address in Bot Studio", () => {
   it("saves who else the bot accepts mail from, and refuses what is not an address", async () => {
     const { messages } = fakeMessages();
     const { c, id } = await setup({ messages });
-    await act(() => { c.openBotStudio(id, "overview"); });
+    await act(() => { c.openBotStudio(id, "triggers"); });
     await act(() => render(<Studio c={c} />, root));
     await settle();
     const card = root.querySelector('[aria-label="Mail address"]')!;
@@ -141,7 +141,7 @@ describe("a bot's address in Bot Studio", () => {
   it("says why there is none in a personal workspace", async () => {
     const { messages } = fakeMessages();
     const { c, id } = await setup({ messages, scope: PERSONAL });
-    await act(() => { c.openBotStudio(id, "overview"); });
+    await act(() => { c.openBotStudio(id, "triggers"); });
     await act(() => render(<Studio c={c} />, root));
     await settle();
     const card = root.querySelector('[aria-label="Mail address"]')!;

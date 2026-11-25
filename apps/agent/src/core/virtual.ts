@@ -148,12 +148,12 @@ export function virtualSpecs(o: VirtualSpecOptions): ToolSpec[] {
   if (o.goal) {
     specs.push(
       { name: GOAL_GET, description: "Read the persistent thread goal, criteria, evidence and limits.", inputSchema: { type: "object", properties: {} } },
-      { name: GOAL_UPDATE, description: "Refine the objective or criteria, record evidence for a met criterion, or mark the goal blocked with a reason. Add criteria without ids; update or remove them by id.", inputSchema: { type: "object", properties: {
+      { name: GOAL_UPDATE, description: "Refine the objective or criteria, mark a criterion met, or mark the goal blocked with a reason. Add criteria without ids; update or remove them by id. To mark a criterion met, set action to the name of the tool you ran whose result shows it (it must have run successfully in this run). Set answer: true only on a criterion that a written reply alone can show, and give evidence.", inputSchema: { type: "object", properties: {
         objective: { type: "string" },
-        criteria: { type: "array", maxItems: 30, items: { type: "object", properties: { id: { type: "string" }, text: { type: "string" }, met: { type: "boolean" }, evidence: { type: "string" }, remove: { type: "boolean" } } } },
+        criteria: { type: "array", maxItems: 30, items: { type: "object", properties: { id: { type: "string" }, text: { type: "string" }, met: { type: "boolean" }, action: { type: "string" }, answer: { type: "boolean" }, evidence: { type: "string" }, remove: { type: "boolean" } } } },
         status: { type: "string", enum: ["blocked"] }, blockedReason: { type: "string" },
       } } },
-      { name: GOAL_COMPLETE, description: "Complete the goal after every success criterion has been met with evidence.", inputSchema: { type: "object", properties: {} } },
+      { name: GOAL_COMPLETE, description: "Complete the goal after every success criterion has been met, each tied to a tool result or declared an answer.", inputSchema: { type: "object", properties: {} } },
     );
   }
   if (o.todoUpdate) {

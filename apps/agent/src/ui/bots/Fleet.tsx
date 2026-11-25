@@ -6,10 +6,41 @@ import type { BotPackV2 } from "../../core/types";
 import { scopeLabel } from "../bot";
 import type { Controller, UiState } from "../controller";
 import { copyText } from "../copy";
-import { MAX_PACK_BYTES, applyBotImport, createBotFromArchetype, downloadPack, errText, exportBots, loadFleet, packFileName, previewBotImport, type BotImportResult, type BotRuntimeState } from "./actions";
+import { BotImportError, MAX_PACK_BYTES, applyBotImport, downloadPack, errText, exportBots, loadFleet, packFileName, previewBotImport, type BotImportResult, type BotRuntimeState } from "./actions";
+import { archetypeTemplate } from "./draft";
+import { LoadFailed } from "./LoadFailed";
 
-const CIRCUIT: Record<string, { tone: string; label: string }> = { open: { tone: "danger", label: "Circuit open" }, half_open: { tone: "warn", label: "Recovering" }, closed: { tone: "ok", label: "Healthy" } };
-const fleetTone = (b: BotRuntimeState) => (b.circuitState === "open" ? CIRCUIT.open! : b.deadLetterCount ? { tone: "danger", label: "Needs attention" } : b.circuitState === "half_open" ? CIRCUIT.half_open! : b.paused && b.triggerCount === 0 ? { tone: "", label: "On demand" } : CIRCUIT.closed!);
+/** A bot's one-word state in the fleet, and the colour it is said in. */
+export interface FleetTone { tone: string; label: string }
+
+/**
+ * What is wrong comes first (an open circuit, dead letters, failures it is recovering from); then whether it runs by
+ * itself at all: every trigger it has switched off is Paused, no trigger is On demand, and only then Healthy.
+ */
+export function fleetTone(b: BotRuntimeState): FleetTone {
+  if (b.circuitState === "open") return { tone: "danger", label: "Circuit open" };
+  if (b.deadLetterCount) return { tone: "danger", label: "Needs attention" };
+  if (b.circuitState === "half_open") return { tone: "warn", label: "Recovering" };
+  if (b.paused) return { tone: "warn", label: "Paused" };
+  if (b.triggerCount === 0) return { tone: "", label: "On demand" };
+  return { tone: "ok", label: "Healthy" };
+}
+
+/** The fleet's counts, each with the colour it is shown in when it is not zero. A bot is in one of the first three. */
+export function fleetStats(list: readonly BotRuntimeState[]): [label: string, count: number, tone?: string][] {
+  const count = (f: (b: BotRuntimeState) => boolean) => list.filter(f).length;
+  const paused = count((b) => b.paused);
+  const open = count((b) => b.circuitState === "open");
+  const dead = list.reduce((n, b) => n + b.deadLetterCount, 0);
+  return [
+    ["Bots", list.length],
+    ["Running by themselves", count((b) => !b.paused && b.triggerCount > 0)],
+    ["On demand", count((b) => !b.paused && b.triggerCount === 0)],
+    ["Paused", paused, paused ? "warn" : undefined],
+    ["Circuits open", open, open ? "danger" : undefined],
+    ["Dead letters", dead, dead ? "danger" : undefined],
+  ];
+}
 
 /** Bots out as a pack: copy it, or save it as a file. */
 export function PackExport({ c, ids, label = "Export pack" }: { c: Controller; ids: readonly string[]; label?: string }) {
@@ -69,7 +100,13 @@ export function PackImport({ c, onImported }: { c: Controller; onImported?: (ids
   const pick = async (f: File | undefined) => {
     if (!f) return;
     if (f.size > MAX_PACK_BYTES) { setResult({ ok: false, errors: [`The pack must be at most ${MAX_PACK_BYTES / 1024} KB.`] }); return; }
-    const raw = await f.text();
+    let raw: string;
+    try {
+      raw = await f.text();
+    } catch (e) {
+      setNote({ ok: false, text: errText(e) });
+      return;
+    }
     setText(raw);
     await preview(raw);
   };
@@ -84,7 +121,11 @@ export function PackImport({ c, onImported }: { c: Controller; onImported?: (ids
       onImported?.([...done.created, ...done.updated]);
     } catch (e) {
       const m = errText(e);
-      setNote({ ok: false, text: /active or interrupted run/i.test(m) ? "One of these bots is busy right now. Import again when it is idle." : m });
+      // a busy bot, and everything before it put back: say which bot, in fewer words than the storage error
+      if (e instanceof BotImportError && !e.left.length && /active or interrupted run/i.test(m)) setNote({ ok: false, text: `${e.failed} is busy right now, so nothing was imported. Import again when it is idle.` });
+      else setNote({ ok: false, text: m });
+      // a plan is good for one try: a bot the undo removed keeps its id retired, and the bots here may have changed
+      setResult(await previewBotImport(c, text).catch(() => undefined));
     } finally {
       setBusy(false);
     }
@@ -120,48 +161,29 @@ export function PackImport({ c, onImported }: { c: Controller; onImported?: (ids
   );
 }
 
-export function FleetHome({ c, s, onSelect }: { c: Controller; s: UiState; onSelect: (id: string) => void }) {
+/** The fleet at a glance. `onStart` opens the create flow on a template: a ready-made bot is made there, not on a click here. */
+export function FleetHome({ c, s, onSelect, onStart }: { c: Controller; s: UiState; onSelect: (id: string) => void; onStart: (template: string) => void }) {
   const [fleet, setFleet] = useState<BotRuntimeState[] | undefined>();
-  const [busy, setBusy] = useState("");
-  const [note, setNote] = useState<{ ok: boolean; text: string } | undefined>();
+  const [failed, setFailed] = useState<string | undefined>();
   const [rev, setRev] = useState(0);
   const stampOf = s.convs.filter((x) => x.bot).map((x) => `${x.id}:${x.updatedAt}`).join(",");
   useEffect(() => {
     let on = true;
-    void loadFleet(c).then((f) => { if (on) setFleet(f); }, () => { if (on) setFleet([]); });
+    void loadFleet(c).then((f) => { if (on) { setFailed(undefined); setFleet(f); } }, (e) => { if (on) setFailed(errText(e)); });
     return () => { on = false; };
   }, [stampOf, rev, s.deadLetters.length]);
-  const create = async (slug: string, title: string) => {
-    setBusy(slug);
-    setNote(undefined);
-    try {
-      const made = await createBotFromArchetype(c, slug);
-      setNote({ ok: true, text: made.action === "create" ? `${title} is ready, with its triggers, test cases and starter memory.` : `${title} already existed, so it took the archetype's settings.` });
-      setRev((n) => n + 1);
-      onSelect(made.id);
-    } catch (e) {
-      setNote({ ok: false, text: errText(e) });
-    } finally {
-      setBusy("");
-    }
-  };
   const list = fleet ?? [];
-  const count = (f: (b: BotRuntimeState) => boolean) => list.filter(f).length;
-  const stats: [string, number, string?][] = [
-    ["Bots", list.length],
-    ["Running by themselves", count((b) => !b.paused)],
-    ["Paused", count((b) => b.paused), count((b) => b.paused) ? "warn" : undefined],
-    ["Circuits open", count((b) => b.circuitState === "open"), count((b) => b.circuitState === "open") ? "danger" : undefined],
-    ["Dead letters", list.reduce((n, b) => n + b.deadLetterCount, 0), list.some((b) => b.deadLetterCount) ? "danger" : undefined],
-  ];
+  const stats = fleetStats(list);
   return (
     <div class="bsx-fleet">
       <section class="bs-card" aria-label="Fleet health">
         <div class="bs-card-title">Fleet home<Button size="sm" kind="ghost" icon="refresh" label="Refresh fleet" onClick={() => setRev((n) => n + 1)}>Refresh</Button></div>
-        <dl class="bsx-fleet-strip">
-          {stats.map(([k, v, t]) => <div class={`bs-stat${t ? ` ${t}` : ""}`} key={k} data-stat={k}><dt>{k}</dt><dd>{v}</dd></div>)}
-        </dl>
-        {!fleet ? <div class="muted" role="status"><Spinner size={10} /> Loading the fleet…</div> : list.length ? (
+        {failed === undefined && (
+          <dl class="bsx-fleet-strip">
+            {stats.map(([k, v, t]) => <div class={`bs-stat${t ? ` ${t}` : ""}`} key={k} data-stat={k}><dt>{k}</dt><dd>{v}</dd></div>)}
+          </dl>
+        )}
+        {failed !== undefined ? <LoadFailed what="your bots" reason={failed} onRetry={() => setRev((n) => n + 1)} /> : !fleet ? <div class="muted" role="status"><Spinner size={10} /> Loading the fleet…</div> : list.length ? (
           <ul class="bsx-list bsx-fleet-list">
             {list.map((b) => {
               const t = fleetTone(b);
@@ -179,7 +201,7 @@ export function FleetHome({ c, s, onSelect }: { c: Controller; s: UiState; onSel
         ) : <div class="muted">No bots yet. Start with a ready-made one below.</div>}
       </section>
       <section class="bs-card" aria-label="Ready-made bots">
-        <div class="bs-card-title">Ready-made bots<span class="muted">One click: triggers, test cases and starter memory included</span></div>
+        <div class="bs-card-title">Ready-made bots<span class="muted">Triggers, test cases and starter memory included</span></div>
         <ul class="bsx-archetypes">
           {BOT_ARCHETYPES.map((a) => (
             <li class="bsx-archetype" key={a.slug} data-archetype={a.slug}>
@@ -187,11 +209,10 @@ export function FleetHome({ c, s, onSelect }: { c: Controller; s: UiState; onSel
                 <span class="bd-t">{a.title}</span>
                 <span class="bd-s">{[a.role, `${a.triggers?.length ?? 0} trigger${a.triggers?.length === 1 ? "" : "s"}`, `${a.testCases?.length ?? 0} test${a.testCases?.length === 1 ? "" : "s"}`, a.mode === "full" ? "full access" : a.mode === "ask" ? "asks before acting" : "read only"].filter(Boolean).join(" · ")}</span>
               </div>
-              <Button size="sm" icon="plus" label={`Add ${a.title}`} disabled={!!busy} onClick={() => void create(a.slug, a.title)}>{busy === a.slug ? "Adding…" : "Add"}</Button>
+              <Button size="sm" icon="plus" label={`Add ${a.title}`} onClick={() => onStart(archetypeTemplate(a.slug))}>Add</Button>
             </li>
           ))}
         </ul>
-        {note && <div class={note.ok ? "bs-ok" : "bs-error"} role={note.ok ? "status" : "alert"}>{note.text}</div>}
       </section>
       <section class="bs-card" aria-label="Bot packs">
         <div class="bs-card-title">Bot packs<span class="muted">Portable .bot.json</span></div>

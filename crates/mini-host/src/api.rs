@@ -2019,6 +2019,10 @@ async fn set_acp_turns(
 ) -> ApiResult<Json<Value>> {
     c.need_shell()?;
     let row = update_acp(&s, &id, |row| row["allowTurns"] = json!(preference.allow_turns))?;
+    if !preference.allow_turns {
+        // An agent kept for a conversation's next turn has no next turn to wait for.
+        s.acp_sessions.end_account(&id);
+    }
     s.emit(Event::new("models.changed", json!({"provider":id})));
     ok(acp_public(&id, &row))
 }
@@ -2068,6 +2072,7 @@ async fn remove_acp_registration(State(s): State<S>, c: Caller, Path(id): Path<S
     if !s.store.kv_delete(ACP_NS, &id)? {
         return Err(err(ErrorCode::NotFound, "No such ACP registration."));
     }
+    s.acp_sessions.end_account(&id);
     s.emit(Event::new("models.changed", json!({ "provider": id, "deleted": true })));
     ok(json!({}))
 }

@@ -33,6 +33,8 @@ pub mod project_transfer;
 pub mod project_search;
 pub mod projects;
 pub mod kits;
+pub mod knowledge;
+pub mod knowledge_read;
 pub mod release_decision;
 pub mod rollouts;
 pub mod skills;

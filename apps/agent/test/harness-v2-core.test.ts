@@ -270,9 +270,9 @@ describe("resilience", () => {
     for (let i = 0; i < 3; i++) e.noteToolCall("a", { n: 1 }, true);
     e.noteToolCall("a", { n: 2 }, true);
     expect(e.stuck).toBe(false);
-    const r = new NoProgressDetector({ maxRepeatedReplies: 2 });
-    expect(r.noteReply("I will look into it.", false)).toBe(false);
-    expect(r.noteReply("I will  look into it. ", false)).toBe(true);
+    const r = new NoProgressDetector({ maxRepeatedFailures: 2 });
+    expect(r.noteToolCall("a", { n: 1 }, true)).toBe(false);
+    expect(r.noteToolCall("a", { n: 1 }, true)).toBe(true);
     r.reset();
     expect(r.stuck).toBe(false);
   });

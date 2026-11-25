@@ -2,6 +2,7 @@
 // WorkRulesEditor), and the Work page listing each bot's tasks on the team's boards with where their work is, and Start, Post
 // or Turn down for what waits for the owner.
 import { Button, Empty, Icon, Pill, Skeleton, ago } from "@mini/kit";
+import { BotFaceOf } from "./BotFace";
 import { useEffect, useState } from "preact/hooks";
 import { ACCEPTS_FROM, REMOTE_SOURCES, RESULTS_RULES, START_RULES, WORK_SOURCES, appIdOf, resolveRules, type AcceptsFrom, type ResolvedRules, type ResultsRule, type StartRule, type WorkRule, type WorkSourceId, type WorkTask } from "../core/work";
 import { MAX_REPORT, workLine } from "../core/work-run";
@@ -120,6 +121,7 @@ export function BotWorkSettings({ c, conv }: { c: Controller; conv: Conversation
   const [accepts, setAccepts] = useState<AcceptsFrom>(conv.botAcceptsFrom ?? "owner");
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
+  const [assignError, setAssignError] = useState("");
   useEffect(() => { setAccepts(conv.botAcceptsFrom ?? "owner"); }, [conv.botAcceptsFrom]);
   const save = async (on: boolean, from: AcceptsFrom) => {
     setBusy(true);
@@ -129,6 +131,16 @@ export function BotWorkSettings({ c, conv }: { c: Controller; conv: Conversation
       setNote(on ? "Registered: tasks can be assigned to it on the team's boards." : "Off: nobody can give it new tasks.");
     } catch (e) {
       setNote(`Not saved: ${e instanceof Error ? e.message : String(e)}`);
+    } finally { setBusy(false); }
+  };
+  // The switch shows what is saved: a failed save is said next to it and the box goes back to the saved state.
+  const assign = async (want: boolean) => {
+    setBusy(true);
+    setAssignError("");
+    try {
+      await c.setBotMayAssign(conv.id, want);
+    } catch (e) {
+      setAssignError(`Not saved: ${e instanceof Error ? e.message : String(e)}`);
     } finally { setBusy(false); }
   };
   const on = !!conv.botTakesWork;
@@ -148,10 +160,11 @@ export function BotWorkSettings({ c, conv }: { c: Controller; conv: Conversation
             {ACCEPTS_FROM.map((a) => <option value={a} key={a}>{ACCEPTS_TEXT[a]}</option>)}
           </select>
           <label class="bs-row">
-            <input type="checkbox" checked={!!conv.botMayAssign} disabled={busy} onChange={(e) => void c.setBotMayAssign(conv.id, (e.target as HTMLInputElement).checked)} />
+            <input type="checkbox" checked={!!conv.botMayAssign} disabled={busy} onChange={(e) => void assign((e.target as HTMLInputElement).checked)} />
             <span>May assign work</span>
           </label>
           <div class="hint">A lead bot: it may split a task it is given into subtasks for your other bots that take work, at most three levels deep.</div>
+          {assignError && <div class="bs-error" role="alert">{assignError}</div>}
           {note && <div class="muted" role="status">{note}</div>}
         </>
       )}
@@ -218,12 +231,18 @@ function TaskActions({ c, t, held }: { c: Controller; t: WorkTask; held?: string
 export function ScheduledRunsList({ c, bots }: { c: Controller; bots: number }) {
   const [runs, setRuns] = useState<ScheduledRun[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
+  const [failure, setFailure] = useState<{ id: string; text: string } | undefined>();
   const load = () => c.scheduledRuns().then(setRuns, () => setRuns([]));
   useEffect(() => { void load(); }, [bots]);
   if (!runs.length) return null;
   const act = async (r: ScheduledRun, start: boolean) => {
     setBusy(r.id);
-    try { await (start ? c.startScheduledRun(r.botId, r.id) : c.dismissScheduledRun(r.botId, r.id)); } finally { setBusy(null); void load(); }
+    setFailure(undefined);
+    try {
+      await (start ? c.startScheduledRun(r.botId, r.id) : c.dismissScheduledRun(r.botId, r.id));
+    } catch (e) {
+      setFailure({ id: r.id, text: `${start ? "Could not start" : "Could not dismiss"} “${r.label}”: ${e instanceof Error ? e.message : String(e)}` });
+    } finally { setBusy(null); void load(); }
   };
   return (
     <section class="ag-mail-bot" aria-label="Scheduled runs waiting for you">
@@ -237,6 +256,7 @@ export function ScheduledRunsList({ c, bots }: { c: Controller; bots: number }) 
             <span class="muted">due {ago(r.scheduledAt)}</span>
             <Button size="sm" kind="primary" disabled={busy === r.id} onClick={() => void act(r, true)}>Start</Button>
             <Button size="sm" kind="ghost" disabled={busy === r.id} onClick={() => void act(r, false)}>Dismiss</Button>
+            {failure?.id === r.id && <span class="bs-error" role="alert">{failure.text}</span>}
           </li>
         ))}
       </ul>
@@ -244,13 +264,16 @@ export function ScheduledRunsList({ c, bots }: { c: Controller; bots: number }) 
   );
 }
 
-export function WorkView({ c, s }: { c: Controller; s: UiState }) {
+export function WorkView({ c, s, onNewBot }: { c: Controller; s: UiState; onNewBot?: () => void }) {
   useEffect(() => { void c.loadWork().catch(() => undefined); }, [s.convs.filter((x) => x.bot).length]);
   const work = s.work;
   const scheduled = <ScheduledRunsList c={c} bots={s.convs.filter((x) => x.bot).length} />;
+  // Making a bot is offered wherever the page is empty for want of one.
+  const make = onNewBot && <Button kind="primary" icon="plus" haspopup="dialog" onClick={onNewBot}>New bot</Button>;
+  const noBots = !s.convs.some((x) => x.bot);
   if (!work || (work.loading && !work.bots.length)) return <div class="ag-scroll"><div class="ag-thread"><Skeleton width="60%" /><Skeleton width="80%" /></div></div>;
-  if (!work.team) return <div class="ag-scroll"><div class="ag-mail">{scheduled}</div><Empty icon="kanban" title="Team work only" sub="Bots take tasks on team boards in a team workspace. On a personal board, assign a task to a bot from Team board." /></div>;
-  if (!work.bots.length) return <div class="ag-scroll"><div class="ag-mail">{scheduled}</div><Empty icon="kanban" title="No bots yet" sub="Make a bot in Bot Studio and turn on Can take work." /></div>;
+  if (!work.team) return <div class="ag-scroll"><div class="ag-mail">{scheduled}</div><Empty icon="kanban" title="Team work only" sub="Bots take tasks on team boards in a team workspace. On a personal board, assign a task to a bot from Team board." action={noBots ? make : undefined} /></div>;
+  if (!work.bots.length) return <div class="ag-scroll"><div class="ag-mail">{scheduled}</div><Empty icon="kanban" title="No bots yet" sub="This is where the tasks bots took from team boards show. Make a bot and turn on Can take work." action={make} /></div>;
   return (
     <div class="ag-scroll">
       <div class="ag-mail">
@@ -265,7 +288,7 @@ export function WorkView({ c, s }: { c: Controller; s: UiState }) {
           return (
             <section class="ag-mail-bot" key={b.id} aria-label={`${b.title}: work`}>
               <header>
-                <h3><Icon name="kanban" size={14} /> {b.title}</h3>
+                <h3><BotFaceOf s={s} id={b.id} size="sm" otherwise={<Icon name="kanban" size={14} />} /> {b.title}</h3>
                 {b.registered ? <Pill kind="ok">Takes work</Pill> : <Pill kind="neutral">Does not take work</Pill>}
                 {waiting > 0 && <Pill kind="agent">{waiting} waiting for you</Pill>}
               </header>

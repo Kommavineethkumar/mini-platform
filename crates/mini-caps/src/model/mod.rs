@@ -6,7 +6,7 @@
 //! inside this process and never leave it.
 //!
 //! `complete` (CONTRACT § 3) takes `{provider?, model?, task?, system?, messages, tools?, maxTokens?, temperature?,
-//! stream?, thinking?, cache?, promptCacheKey?}` and streams chunks `text`, `tool_use`, `thinking`,
+//! stream?, thinking?, cache?, promptCacheKey?, tail?}` and streams chunks `text`, `tool_use`, `thinking`,
 //! `thinking_block`, `redacted_thinking`, `done` (with `usage.cachedInputTokens` when the provider reports a cache
 //! read) and `error`.
 //!
@@ -21,6 +21,9 @@
 //!   the last block of the conversation (`cache: false` turns it off); `promptCacheKey` becomes OpenAI's
 //!   `prompt_cache_key`. Cache reads are reported as `usage.cachedInputTokens`, cache writes as
 //!   `usage.cacheWriteInputTokens`; `usage.inputTokens` is the whole prompt either way.
+//! * `tail?: string`: text that changes every turn (goal state, a correction). It is sent after the whole
+//!   conversation and after the cache breakpoint (a text block at the end of the last user message, or a user
+//!   message of its own), so it never changes the system prompt or the cached prefix.
 //! * Retries (PAR8): a request that gets 408, 429, 5xx (529 `overloaded` included), a dropped connection or an
 //!   `overloaded` / rate-limit error before any output is tried again after 2, 6 and 15 s, or the provider's
 //!   `Retry-After` when longer (not beyond 60 s). The wait ends at once when the caller goes away.
@@ -119,7 +122,17 @@ pub struct Provider {
 impl Provider {
     /// Tokens of context `model` takes: what the provider list says, else the built-in table.
     pub fn window_of(&self, model: &str) -> Option<u64> {
-        self.context_windows.get(model).copied().or(self.context_window).or_else(|| context::known_window(model))
+        self.configured_window(model)
+            .or_else(|| context::known_window(model))
+    }
+
+    /// The window the provider list itself gives for `model`, without the built-in table: what a local runtime is
+    /// asked to load the model with, so a guess from a model's name never sizes someone's memory.
+    pub fn configured_window(&self, model: &str) -> Option<u64> {
+        self.context_windows
+            .get(model)
+            .copied()
+            .or(self.context_window)
     }
 }
 
@@ -365,7 +378,7 @@ fn plan_for(p: &Provider, model: &str, req: &Request, env: &dyn HostEnv) -> Mini
                     p.base_url.as_deref().unwrap_or("http://127.0.0.1:11434")
                 ),
                 {
-                    let body = ollama_body(req, model);
+                    let body = ollama_body(req, model, p.configured_window(model));
                     if body.get("think").is_some() {
                         let mut b = body.clone();
                         if let Some(o) = b.as_object_mut() {
@@ -676,21 +689,40 @@ pub fn collect(chunks: Vec<Value>) -> MiniResult<Value> {
     Ok(out)
 }
 
-fn local_agent_prompt(request: &Request) -> MiniResult<String> {
-    let mut messages = Vec::new();
+/// The request as a turn for a local agent: the whole conversation as one prompt, and the same
+/// conversation message by message under the request's cache key, which names the conversation.
+fn local_agent_turn(request: &Request) -> MiniResult<LocalTurn> {
+    let mut prompt = Vec::new();
     if let Some(system) = &request.system {
-        messages.push(json!({"role": "system", "content": system}));
+        prompt.push(json!({"role": "system", "content": system}));
     }
+    let mut messages = Vec::new();
     for message in &request.messages {
+        let mut said = Vec::new();
         for block in &message.blocks {
             match block {
-                Block::Text(text) => messages.push(json!({"role":message.role,"content":text})),
+                Block::Text(text) => {
+                    prompt.push(json!({"role":message.role,"content":text}));
+                    said.push(text.as_str());
+                }
                 Block::Thinking { .. } | Block::RedactedThinking { .. } => {}
                 _ => return Err(MiniError::invalid("Local agent models require a text-only conversation.")),
             }
         }
+        messages.push((message.role.clone(), said.join("\n\n")));
     }
-    Ok(format!("Respond to the final message in this conversation. Return the answer as text.\n{}", json!(messages)))
+    if let Some(tail) = &request.tail {
+        prompt.push(json!({"role": "user", "content": tail}));
+        messages.push(("user".to_string(), tail.clone()));
+    }
+    Ok(LocalTurn {
+        prompt: format!(
+            "Respond to the final message in this conversation. Return the answer as text.\n{}",
+            json!(prompt)
+        ),
+        conversation: request.prompt_cache_key.clone(),
+        messages,
+    })
 }
 
 impl Capability for ModelCap {
@@ -796,8 +828,16 @@ impl Capability for ModelCap {
                         if !provider.models.contains(&model) {
                             return Err(MiniError::invalid("Refresh this account's catalog and select one of its models."));
                         }
-                        let prompt = local_agent_prompt(&req)?;
-                        let result = call.env.local_model_complete(provider.id.clone(), model, prompt).await?;
+                        let turn = local_agent_turn(&req)?;
+                        let result = call
+                            .env
+                            .local_model_complete(
+                                provider.id.clone(),
+                                model,
+                                turn,
+                                call.actor.clone(),
+                            )
+                            .await?;
                         if streaming {
                             return Ok(result);
                         }
@@ -843,5 +883,59 @@ impl Capability for ModelCap {
                 other => Err(unknown_op("model", other)),
             }
         })
+    }
+}
+
+#[cfg(test)]
+mod local_agent_tests {
+    use super::*;
+
+    fn turn(args: Value) -> MiniResult<LocalTurn> {
+        local_agent_turn(&Request::parse(&args).unwrap())
+    }
+
+    #[test]
+    fn a_local_turn_names_its_conversation_and_lists_each_message_once() {
+        let turn = turn(json!({
+            "system": "Be brief.",
+            "promptCacheKey": "conv-1",
+            "messages": [
+                { "role": "user", "content": "First" },
+                { "role": "assistant", "content": "Reply" },
+                { "role": "user", "content": [{ "type": "text", "text": "Second" }, { "type": "text", "text": "Checklist" }] }
+            ]
+        }))
+        .unwrap();
+        assert_eq!(turn.conversation.as_deref(), Some("conv-1"));
+        let pair = |role: &str, text: &str| (role.to_string(), text.to_string());
+        // A message's text blocks stay one message, so a count of messages is a count of turns taken.
+        assert_eq!(
+            turn.messages,
+            [
+                pair("user", "First"),
+                pair("assistant", "Reply"),
+                pair("user", "Second\n\nChecklist")
+            ]
+        );
+        // The system text is part of the whole prompt and is not a message of the conversation.
+        for said in ["Be brief.", "First", "Reply", "Second", "Checklist"] {
+            assert!(
+                turn.prompt.contains(said),
+                "{said} is missing from {}",
+                turn.prompt
+            );
+        }
+    }
+
+    #[test]
+    fn a_local_turn_without_a_cache_key_names_no_conversation() {
+        let turn = turn(json!({ "messages": [{ "role": "user", "content": "Hello" }] })).unwrap();
+        assert_eq!(turn.conversation, None);
+    }
+
+    #[test]
+    fn a_local_turn_refuses_what_is_not_text() {
+        let image = json!([{ "type": "image", "mediaType": "image/png", "data": "aW1hZ2U=" }]);
+        assert!(turn(json!({ "messages": [{ "role": "user", "content": image }] })).is_err());
     }
 }

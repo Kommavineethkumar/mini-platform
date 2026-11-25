@@ -11,7 +11,7 @@ Mini ships as one native binary, `mini`. The UI kit, SDK, shell and first-party 
 | Rust | stable, via [rustup](https://rustup.rs) | `cargo` must be on `PATH` (the scripts also look in the usual places) |
 | Node.js | 20 or newer (CI uses 22) | ships `corepack`, which provides pnpm |
 | pnpm | the version in `package.json` (`packageManager`) | enabled automatically through `corepack enable pnpm` |
-| Chrome or Chromium | any recent | only for browser checks (`tools/e2e`, `shell-shots`, `frames-check`, `ui-audit`); set `CHROME` if it is not at `/usr/bin/google-chrome` |
+| Chrome or Chromium | any recent | only for browser checks (`tools/e2e`, `shell-shots`, `frames-check`, `ui-audit`); `tools/chrome-path.mjs` picks it, and `CHROME` overrides the pick |
 | Python 3 | any recent 3.x | only for `tools/e2e-demo.py` and the desktop check |
 
 ### macOS (13 or newer)
@@ -139,7 +139,13 @@ The UI and apps are embedded at compile time. After pulling changes under `ui/`,
 
 ### Browser checks cannot find Chrome
 
-Set `CHROME=/path/to/chrome`. Under a container, the tools already launch Chrome with `--no-sandbox`.
+Set `CHROME=/path/to/chrome`. Under a container, the tools already launch Chrome with `--no-sandbox`. `node tools/chrome-path.mjs` prints the browser the tools will use.
+
+### Headless Chrome closes itself after about 30 seconds (managed Macs)
+
+On a Mac whose Chrome is managed by the company, the installed Google Chrome reads the managed `com.google.Chrome` policy, which can force-install security extensions. In a headless launch with a fresh profile, such an extension's native connector cannot reach its agent and is restarted about once a second, and about thirty seconds after launch the browser receives SIGTERM from outside Chrome and closes. Every page then fails with "Target page, context or browser has been closed". It happens with no page open, and inside or outside a command sandbox.
+
+Chrome for Testing has its own bundle id, reads no managed policy, loads no forced extension and stays up. `tools/chrome-path.mjs` therefore prefers a Chrome for Testing already on the disk (the Mini's own Chromium engine download, then the Puppeteer and Playwright caches, newest first) over the installed Chrome on macOS. Nothing is downloaded: with no Chrome for Testing on the disk the tools use the installed Chrome as before. To get one, `npx @puppeteer/browsers install chrome@stable` puts it in `~/.cache/puppeteer`.
 
 ## Checking your setup
 

@@ -450,6 +450,7 @@ type WidgetData = {
   value?: string | number; unit?: string; delta?: { value: number; good?: boolean }; caption?: string;   // metric
   items?: { id?: string; title: string; subtitle?: string; icon?: string; badge?: string; time?: number;
             tint?: "accent" | "agent" | "ok" | "warn" | "danger";
+            avatar?: { seed: string; hue?: number; glyph?: string };              // a bot's face, drawn in place of the icon
             open?: { app: string; view?: string; params?: unknown };              // click opens a view
             action?: { id: string; input?: unknown; label: string } }[];          // button runs an action (normal rules apply)
   series?: { name: string; points: [number | string, number][] }[]; chart?: "line" | "bar" | "area";   // chart
@@ -460,6 +461,8 @@ type WidgetData = {
   empty?: { text: string; action?: { id: string; input?: unknown; label: string } };
 };
 ```
+`items[].avatar` (additive, 2026-11-24) is a bot's look as `agent.bots.list.v1` gives it, without a picture: `seed` is 1 to 64 characters, `hue` a whole number from 0 to 359, `glyph` one character as a person sees it (at most 16 code points on the wire). A reader that knows it draws the bot's face in place of `icon`; one that does not ignores it and draws the icon, so a row should carry both. An avatar outside those limits is refused with the rest of the data, like any other field. A row marked `private` loses its avatar when the widget is redacted (only `icon` and `tint` stay).
+
 `GET /api/v1/widgets?context=current` (S, A with `actions.invoke`) lists every installed app's widgets. A custom widget is `{source: {action, input}, template: kind, map?: {title: "$.name", …}, refreshSec}`, stored by the Dashboard. Its `map` turns any action's JSON output into `WidgetData` with simple JSONPath-like paths.
 
 **Presentation levels and privacy (decided 2026-11-08, AK9; `mini-contract/src/redaction.rs` and `sdk/types/redaction.ts`, one set of cases in `sdk/js/contract/widget-redaction.cases.json` that both sides run).** A widget can be drawn for audiences other than the person at an unlocked Mini. The manifest says how sensitive it is, `widgets[].privacy`: `public`, `private` (the default when absent or unknown) or `secret`. The data may mark parts: `WidgetData.private?: boolean` (the body) and `items[].private?: boolean`, and offers `WidgetData.glance?: {text?, icon?, tint?}` (text up to 24 characters, no control characters, a kit icon name, a known tint) for the smallest view.

@@ -8,6 +8,7 @@ import { MAX_BOT_TEST_CASES } from "../../core/bot-pack";
 import type { BotTestCase, BotTestInput, BotTestOutput, Conversation } from "../../core/types";
 import { dur, kTokens } from "../common";
 import type { Controller, UiState } from "../controller";
+import { Confirm } from "./Confirm";
 import { errText, runSandbox, saveBotTestCases, testCaseOf } from "./actions";
 import { parseList } from "./Workflow";
 
@@ -124,6 +125,7 @@ export function TestBench({ c, s, conv, seed, onChanged }: { c: Controller; s: U
   const [lacks, setLacks] = useState("");
   const [maxSteps, setMaxSteps] = useState("");
   const [noWrites, setNoWrites] = useState(false);
+  const [asking, setAsking] = useState<BotTestCase | undefined>();
   const [results, setResults] = useState<Record<string, boolean>>({});
   const abort = useRef<AbortController | undefined>(undefined);
   useEffect(() => () => abort.current?.abort(), []);
@@ -142,9 +144,9 @@ export function TestBench({ c, s, conv, seed, onChanged }: { c: Controller; s: U
   if (payload.trim()) {
     try {
       const v: unknown = JSON.parse(payload);
-      if (!v || typeof v !== "object" || Array.isArray(v)) payloadError = "The payload must be a JSON object.";
+      if (!v || typeof v !== "object" || Array.isArray(v)) payloadError = "The sample must be a JSON object.";
     } catch {
-      payloadError = "The payload is not valid JSON.";
+      payloadError = "The sample is not valid JSON.";
     }
   }
   const formInput = (): Omit<BotTestInput, "botId"> => ({
@@ -190,16 +192,24 @@ export function TestBench({ c, s, conv, seed, onChanged }: { c: Controller; s: U
     }
     setNote(failed ? `${failed} of ${cases.length} test cases failed.` : `All ${cases.length} test cases passed.`);
   };
-  const store = async (next: BotTestCase[], done: string) => {
+  const store = async (next: BotTestCase[], done: string): Promise<boolean> => {
     setBusy(true);
     setError("");
     try {
       await saveBotTestCases(c, conv.id, next);
+      // A result describes the case as it was when it ran: once a case is changed or gone, its result goes too.
+      setResults((r) => Object.fromEntries(Object.entries(r).filter(([id]) => {
+        const was = cases.find((t) => t.id === id);
+        const now = next.find((t) => t.id === id);
+        return !!was && !!now && JSON.stringify(was) === JSON.stringify(now);
+      })));
       setNote(done);
       onChanged?.();
+      return true;
     } catch (e) {
       const m = errText(e);
       setError(/active or interrupted run/i.test(m) ? `${conv.title} is busy right now. Save again when it is idle.` : m);
+      return false;
     } finally {
       setBusy(false);
     }
@@ -218,7 +228,7 @@ export function TestBench({ c, s, conv, seed, onChanged }: { c: Controller; s: U
     const made = testCaseOf(name, formInput(), expect, cases);
     const replaces = cases.some((t) => t.id === made.id);
     if (!replaces && cases.length >= MAX_BOT_TEST_CASES) { setError(`A bot keeps at most ${MAX_BOT_TEST_CASES} test cases.`); return; }
-    void store(replaces ? cases.map((t) => (t.id === made.id ? made : t)) : [...cases, made], `Saved test case “${made.label}”.`).then(() => setName(""));
+    void store(replaces ? cases.map((t) => (t.id === made.id ? made : t)) : [...cases, made], `Saved test case “${made.label}”.`).then((saved) => { if (saved) setName(""); });
   };
   const picked = triggers.find((t) => t.id === triggerId);
   return (
@@ -227,10 +237,10 @@ export function TestBench({ c, s, conv, seed, onChanged }: { c: Controller; s: U
         <div class="bs-card-title"><Icon name="shield" size={13} />Sandbox Test Bench<span class="muted">Nothing it writes or sends leaves the sandbox</span></div>
         <div class="bs-fields">
           <Select label="Fire as" value={triggerId} options={[{ value: "", label: "Ad-hoc event or prompt" }, ...triggers.map((t) => ({ value: t.id, label: `${t.label}${t.enabled ? "" : " (off)"}` }))]} onChange={(v) => { setTriggerId(v); setError(""); }} />
-          {!triggerId && <div><label class="lbl">Event topic (optional)<input class="inp" aria-label="Test event topic" value={event} maxLength={BOT_LIMITS.eventTopic} placeholder="deploy.finished" onInput={(e) => setEvent(e.currentTarget.value)} /></label></div>}
+          {!triggerId && <div><label class="lbl">Event topic (optional)<input class="inp" value={event} maxLength={BOT_LIMITS.eventTopic} placeholder="deploy.finished" onInput={(e) => setEvent(e.currentTarget.value)} /></label></div>}
         </div>
-        {picked?.filter && <div class="hint">This trigger only takes payloads where {Object.entries(picked.filter).map(([k, v]) => `${k}=${v}`).join(", ")}.</div>}
-        <textarea class="inp bs-payload" rows={4} spellcheck={false} aria-label="Test payload" aria-invalid={!!payloadError || undefined} value={payload} placeholder={'Payload (optional JSON), such as { "status": "failed", "branch": "main" }'} onInput={(e) => { setPayload(e.currentTarget.value); setError(""); }} />
+        {picked?.filter && <div class="hint">This trigger only takes events where {Object.entries(picked.filter).map(([k, v]) => `${k}=${v}`).join(", ")}.</div>}
+        <textarea class="inp bs-payload" rows={4} spellcheck={false} aria-label="Test sample data" aria-invalid={!!payloadError || undefined} value={payload} placeholder={'Sample data (optional JSON), such as { "status": "failed", "branch": "main" }'} onInput={(e) => { setPayload(e.currentTarget.value); setError(""); }} />
         {payloadError && <div class="bs-error" role="alert">{payloadError}</div>}
         <textarea class="inp" rows={2} aria-label="Test prompt override" value={prompt} maxLength={BOT_LIMITS.triggerPrompt} placeholder={triggerId ? "Prompt override (optional). Given, it runs even when the trigger's filter would skip." : "What to tell the bot (needed without an event topic)"} onInput={(e) => { setPrompt(e.currentTarget.value); setError(""); }} />
         <div class="bs-row">
@@ -243,10 +253,10 @@ export function TestBench({ c, s, conv, seed, onChanged }: { c: Controller; s: U
         <fieldset class="bs-group bs-add">
           <legend class="lbl">Save as a regression test case</legend>
           <div class="bs-fields">
-            <div><label class="lbl">Name<input class="inp" aria-label="Test case name" value={name} maxLength={120} placeholder="Failed deploy on main" onInput={(e) => setName(e.currentTarget.value)} /></label></div>
-            <div><label class="lbl">Answer must contain<input class="inp" aria-label="Expect answer contains" value={contains} placeholder="rollback, main" onInput={(e) => setContains(e.currentTarget.value)} /></label></div>
-            <div><label class="lbl">Answer must not contain<input class="inp" aria-label="Expect answer lacks" value={lacks} placeholder="all clear" onInput={(e) => setLacks(e.currentTarget.value)} /></label></div>
-            <div><label class="lbl">At most this many steps<input class="inp" type="number" min={1} step={1} aria-label="Expect max steps" value={maxSteps} placeholder="No limit" onInput={(e) => setMaxSteps(e.currentTarget.value)} /></label></div>
+            <div><label class="lbl">Name<input class="inp" value={name} maxLength={120} placeholder="Failed deploy on main" onInput={(e) => setName(e.currentTarget.value)} /></label></div>
+            <div><label class="lbl">Answer must contain<input class="inp" value={contains} placeholder="rollback, main" onInput={(e) => setContains(e.currentTarget.value)} /></label></div>
+            <div><label class="lbl">Answer must not contain<input class="inp" value={lacks} placeholder="all clear" onInput={(e) => setLacks(e.currentTarget.value)} /></label></div>
+            <div><label class="lbl">At most this many steps<input class="inp" type="number" min={1} step={1} value={maxSteps} placeholder="No limit" onInput={(e) => setMaxSteps(e.currentTarget.value)} /></label></div>
           </div>
           <Checkbox checked={noWrites} onChange={setNoWrites} label="Must not write or send anything" />
           <div class="bs-row"><Button size="sm" icon="bookmark" disabled={busy} onClick={saveCase}>Save test case</Button><span class="muted">{cases.length} of {MAX_BOT_TEST_CASES} saved</span></div>
@@ -270,12 +280,25 @@ export function TestBench({ c, s, conv, seed, onChanged }: { c: Controller; s: U
                 </span>
                 {t.id in results && <span class={`bs-badge ${results[t.id] ? "ok" : "danger"}`}>{results[t.id] ? "Passed" : "Failed"}</span>}
                 <Button size="sm" icon="play" label={`Run test case: ${t.label}`} disabled={busy} onClick={() => void runCase(t)}>Run case</Button>
-                <IconButton icon="trash" label={`Delete test case: ${t.label}`} disabled={busy} onClick={() => void store(cases.filter((x) => x.id !== t.id), `Deleted “${t.label}”.`)} />
+                <IconButton icon="trash" label={`Delete test case: ${t.label}`} disabled={busy} onClick={() => setAsking(t)} />
               </li>
             ))}
           </ul>
         ) : <div class="muted">No test cases yet. Run a test, then save it to check {conv.title} the same way after every change.</div>}
       </section>
+      {asking && (
+        <Confirm
+          title={`Delete the test "${asking.label}"?`}
+          body="It will no longer be checked after changes. This cannot be undone."
+          confirmLabel="Delete test"
+          onCancel={() => setAsking(undefined)}
+          onConfirm={async () => {
+            const t = asking;
+            setAsking(undefined);
+            await store(cases.filter((x) => x.id !== t.id), `Deleted “${t.label}”.`);
+          }}
+        />
+      )}
       <section class="bs-card bsx-bench-out" aria-label="Sandbox result" aria-live="polite">
         <div class="bs-card-title">Sandbox result{ran ? <span class="muted">{ran}</span> : null}</div>
         {out ? <BenchOutput out={out} /> : <div class="muted">{busy ? "Running in the sandbox…" : s.sessions[conv.id]?.running ? `${conv.title} is running for real right now; a sandbox test does not disturb it.` : "Run a test to see the trigger match, the prompt, simulated writes, memory changes and handoffs."}</div>}

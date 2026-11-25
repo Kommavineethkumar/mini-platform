@@ -836,8 +836,12 @@ A **lead bot** creates subtasks as itself: `POST …/tasks` with `as: <its addre
 
 Reusable bot blueprints published across an organisation or scoped to one workspace, which members can install locally via `agent.bot.create.v1`.
 
-* `GET /orgs/{o}/bots` → `{bots, canPublish}`: org-wide bots plus workspace-scoped bots visible to the caller, each carrying `canEdit`.
+* `GET /orgs/{o}/bots` → `{bots, canPublish}`: org-wide bots plus workspace-scoped bots visible to the caller, each carrying `canEdit`, `tagline` (always; `""` when none) and `look` (only when the bot has one).
 * `POST /orgs/{o}/bots` `{name, role, instructions, defaultMode?: "read"|"ask", recommendedModel?, scheduleHint?, allowedActions?, workspaceId?}` → `{bot}` (org owner, admin, or developer).
+* **Identity (additive).** A team bot has a `tagline` and a `look`, the same two things a bot has in the Agent app; a client that ignores them keeps working. `POST` and `PATCH` take both as optional.
+  * `tagline`: text, at most 80 characters after trimming, one line (no control characters). Always in the bot JSON, `""` when there is none. `""` or `null` on `PATCH` clears it.
+  * `look`: `{seed, hue?, glyph?}`, in the bot JSON only when the bot has one. `seed` 1 to 64 characters; `hue` a whole number 0 to 359; `glyph` exactly one character (an emoji made of several parts counts as one). A picture is not part of it. No `look` means draw the avatar from the bot's `id`, which is what every bot made before this has. `"look": null` on `PATCH` clears it; leaving `look` or `tagline` out of a `PATCH` leaves it as it is.
+  * A value outside these limits is refused with `400` and a plain message, and nothing is cut to fit: `The tagline is at most 80 characters.`, `The tagline must be one line.`, `The tagline must be text.`, `The look must be an object with a seed.`, `The look needs a seed of 1 to 64 characters.`, `The look's hue must be a whole number from 0 to 359.`, `The look's glyph must be one character or emoji.` The limits are those of `apps/agent/src/core/bot-limits.ts`. `PATCH` lists `tagline` and `look` in the audit entry's `changed`.
 * `PATCH /orgs/{o}/bots/{id}` / `DELETE /orgs/{o}/bots/{id}` → `{bot}` / `{ok: true}` (bot creator or org owner/admin).
 * Audit `bot.publish|update|delete`; org events `bot.published|updated|deleted` (workspace-scoped bot events are delivered only to members who can read that workspace).
 
@@ -970,3 +974,87 @@ A supervisor pauses *new dispatch* for one work order (a root task and its subta
 - `POST /tasks/{id}/control/resume {revision, reviewed}`: `reviewed` must be true (`400` otherwise); the caller's permissions are checked at resume, not at pause.
 
 While paused, a claim (including taking a stale claim back) and a lead bot's subtask split return `409 dispatch_paused`. A host that already holds a run may still report on it. Pausing never undoes, stops or rolls back anything already claimed, running or finished; a run whose host stopped confirming is `unknown`, not failed. Pause and resume are audited as `task.dispatch_paused` and `task.dispatch_resumed`.
+
+
+## Organisation knowledge (repository)
+
+An organisation can connect one git repository of Markdown files. The portal clones it, indexes it into `portal.db`, and serves a status, a folder tree, single entries and a search. Who may read a folder is set by the `ACCESS` files in the repository; see `docs/superpowers/specs/2026-11-23-org-knowledge-repo-design.md`. Phase 1 is read-only: there is no proposing, approving or capture yet. Code: `http/knowledge.rs`, `service/knowledge.rs`, `service/knowledge_read.rs`, `knowledge/`; tests: `crates/mini-portal/tests/knowledge.rs`.
+
+| Route | What |
+| --- | --- |
+| `GET /orgs/{org}/knowledge/repo` | the status. `ManageKnowledge` |
+| `PUT /orgs/{org}/knowledge/repo` `{url, branch?, username?, token?, sshKey?}` | connect, or change the connection, then start a sync. `ManageKnowledge`. → `{connected: true, repo}`. Audited `knowledge.repo.connect` (the address, the branch and how it signs in, never the token) |
+| `DELETE /orgs/{org}/knowledge/repo` | remove the connection, the index and the clone. `ManageKnowledge`. → `{connected: false}`; harmless when nothing is connected. Audited `knowledge.repo.disconnect` |
+| `POST /orgs/{org}/knowledge/repo/sync` | start a sync unless one is running. `ManageKnowledge`. → the status, so `syncing` is `true`. `400` when no repository is connected |
+| `GET /orgs/{org}/knowledge/tree?path=` | the folders below `path` and the entries in it that the caller may see. `ReadKnowledge` |
+| `GET /orgs/{org}/knowledge/entries/{path}` | one entry with its text. `ReadKnowledge` |
+| `GET /orgs/{org}/knowledge/search?q=&limit=` | full-text search over the folders the caller may read. `ReadKnowledge` |
+
+`{org}` is the organisation's id or slug. The two capabilities are `ReadKnowledge` (any active member of the organisation) and `ManageKnowledge` (org owners and admins, and portal operators). What a caller who lacks the capability is told:
+
+* **Manage routes** (status, connect, disconnect, sync): an active member who is not an owner or admin gets `403`. Anyone who is not an active member of the organisation, including a removed or offboarding member, gets `404 "Not found."`.
+* **Read routes** (tree, entry, search): they need only active membership, so an active member never gets `403` from them. Anyone else gets `404 "Not found."`.
+* A portal operator who is not a member of the organisation is the one exception to both: an operator passes both capabilities, so neither check refuses them. An unknown organisation or an entry that does not exist is still `404` for an operator.
+* **A closed entry** (the caller may not read its folder) gets `404 "Entry not found."`, the same answer as an entry that does not exist. This is on purpose: a client cannot tell the two apart.
+
+An unknown organisation is `404`.
+
+### Connecting
+
+`url` is required and is one of `https://host/path`, `ssh://user@host/path` (a port is allowed), `user@host:path` or `local:<name>`. The short form `user@host:path` is stored as `ssh://user@host/path`, so its path starts at the root of the host, not in the home folder. Anything else is `400`.
+
+Every text field is trimmed first. `url` must be a string. `branch`, `username`, `token` and `sshKey` must each be a string or `null`, and anything else is `400`. `null` for `branch` or `username` means the default; for `sshKey` it means none; for `token` it removes the stored one.
+
+| Field | Rule |
+| --- | --- |
+| `url` | required. 1 to 2048 characters, with no whitespace, control character or backslash. `https://host[:port]/path` takes no user or password. `ssh://[user@]host[:port]/path`; a user is at most 64 characters (letters, digits, `.`, `_`, `-`, starting with a letter, digit or `_`). A host is at most 253 characters (letters, digits, `.`, `-`, starting with a letter or digit, no `..`); a port is 1 to 65535. The path has something after the slash, no `?`, `#` or `..` step. The short form `user@host:path` needs the user, takes no port, and its path may start with `/`. The portal does not follow redirects, so the address must be the repository's final one |
+| `branch` | absent or `null` is `main`. 1 to 200 characters, with no whitespace, control character, backslash or any of `: ~ ^ ? * [`; not starting with `-` or `/`, not ending with `/` or `.`, and no `..`, `//` or `@{` |
+| `username` | absent or `null` is `x-access-token`. 1 to 100 characters, with no whitespace, control character, backslash or colon. Used with a token |
+| `token` | 8 to 512 characters, with no whitespace or control character; only with an `https://` address. A whitespace-only token is `400`, not a removal |
+| `sshKey` | the name of a file in `<data>/knowledge/keys/<org id>/`, never a path: at most 128 characters (letters, digits, `.`, `_`, `-`, starting with a letter or digit, no `..`). An `ssh://` or short ssh address needs one. With an `https://` or `local:` address a non-empty `sshKey` is `400`, and so is a non-empty `sshKey` together with a new `token`. An empty string or `null` means none. A whitespace-only `sshKey` is `400`, not none |
+
+* `local:<name>` is the folder `<data>/knowledge/local/<org id>/<name>` on the portal machine. `<name>` is lower-case letters, digits, dots, dashes and underscores, at most 64 characters. Each organisation has its own folder, so one organisation cannot connect a repository placed for another. `sshKey` and `local:<name>` are names, never paths.
+* An `ssh://` address always signs in with the named key file, never with the keys of the user the portal runs as. A name that is not a file in the organisation's key folder is `400`.
+* A token and an SSH key together are refused.
+* The token is never sent back. The status carries only `tokenSet` and `tokenHint` (`…` and the last four characters).
+* Leaving `token` out of a `PUT` keeps the stored one. `null` or an empty string (`""`) removes it. A kept token is refused when the address moves to another host: send the token again, or remove it. Leaving `sshKey` out keeps the stored key.
+* A new `url` or `branch` removes the index of the old one; the same address and branch keep it.
+* `400` when `git` 2.31 or newer is not on the portal machine (`PUT` and `POST /sync`).
+
+### Status
+
+`GET /repo` answers, with nothing connected, `{available, reason?, connected: false}`. `available` is `false` when `git` is missing or too old, and `reason` then says so. With a repository connected:
+
+```json
+{"available": true, "connected": true, "syncing": false,
+ "repo": {"url": "https://git.acme.test/acme/knowledge.git", "branch": "main", "username": "x-access-token",
+          "auth": "token", "tokenSet": true, "tokenHint": "…1234", "sshKey": null},
+ "indexedCommit": "…", "lastSyncAt": 1700000000000,
+ "lastError": {"at": 1700000000000, "message": "…"}, "unreachableSince": null,
+ "counts": {"entries": 12, "folders": 5},
+ "skipped": [{"path": "…", "reason": "…"}], "skippedTotal": 0,
+ "faults": [{"folder": "…", "message": "…"}], "unattached": ["workspaces/eng"]}
+```
+
+* `auth` is `token`, `ssh` or `none`. `lastError` and `unreachableSince` are `null` when the last sync worked; times are milliseconds. `indexedCommit` and `lastSyncAt` are `null` until the first sync succeeds. `indexedCommit` is also `null` again after a `url` or `branch` change, and while a large re-index is in progress.
+* `lastError.message` is the last line of git's own error output that is not one of git's closing hints, with any `Authorization:` value removed, at most 300 characters.
+* `skipped` lists at most 200 files that were not indexed, each with a reason; `skippedTotal` counts them all. `reason` is one of: `outside_layout` (not under `org/` or `workspaces/`), `not_markdown` (not a `.md` file), `too_large` (an entry over 256 KiB, or an `ACCESS` file over 16 KiB), `not_text` (not UTF-8, or holds a NUL) and `bad_path` (not a safe path).
+* An `ACCESS` file counts at the root, at `workspaces/` and `workspaces/<w>/projects/`, and in `org/`, any workspace or project folder and any folder below them; anywhere else it is skipped as `outside_layout`. One at `workspaces/` or `workspaces/<w>/projects/` is read as the root's is, with no workspace of its own, so a project name in it needs its workspace (`project:<w>/<p>`).
+* `faults` lists each folder with a broken `ACCESS` file once. An `ACCESS` file over 16 KiB, or one that cannot be parsed, is a fault on its folder, which is closed to everyone but organisation owners and portal operators. A broken or oversized `mini-knowledge.json` is a fault on the root (`folder: ""`), and no workspace or project folder is matched while it is broken.
+* `unattached` lists the workspace and project folders that matched no workspace or project of the organisation.
+
+The portal fetches every connected repository every five minutes (a git run is killed after 120 seconds). `POST /sync` does it now. A run that is already going is not started twice.
+
+### Reading
+
+All three answers carry `stamp` = `{commit, syncedAt}`, the commit the answer was read from.
+
+* **Tree.** `GET /tree?path=` (default the root) answers `{path, folders, entries, stamp}`. A folder is `{path, label, scope, canPropose, canApprove, fault}`; `scope` is `{kind: "org"|"workspace"|"project", id, name}` or `null`, and `fault` is a boolean. `canPropose` and `canApprove` are worked out from the rules and returned, but phase 1 has no route that acts on them. A folder shows only when the caller may read it or something under it. `entries` are the entry heads of `path` itself, empty when the caller may not read it. A path that is not there, not a safe path, or holds nothing the caller may see answers with empty lists. With no repository connected the answer is exactly `{"connected": false}`, with no `path`, `folders`, `entries` or `stamp`.
+* **Entry.** `GET /entries/{path}` answers `{entry, stamp}`; with no repository connected it is `404 "Entry not found."`. The entry is the head plus `text` and `commit`. An entry the caller may not read and an entry that does not exist both give `404 "Entry not found."`; so does a path that cannot be an entry (`..`, an absolute path, an `ACCESS` file, the manifest). Reading an entry whose `share` is `portal` writes an audit row `knowledge.entry.read` with the path (never the text). If that row cannot be written the request fails and no text is returned.
+* **Search.** `GET /search?q=&limit=` answers `{query, results, stamp}`; each result is an entry head plus `snippet`. The text is trimmed, at most 200 characters (`400` above that, and `400` when it is empty). This is checked before the no-repository answer, so a bad `q` is `400` even when nothing is connected. Only the first eight words count. They match as plain words, and the last one as a prefix; no search syntax is read. `limit` defaults to 20 and is held between 1 and 50. Only folders the caller may read are searched. With no repository connected the answer is exactly `{"connected": false}`.
+
+An entry head is `{path, title, kind, share, state, pin, url, author, updatedAt}`. `kind` is `note`, `link`, `runbook`, `decision` or `handover`; a value that is not one of these becomes `note`. `share` is `portal` or `client`: the entry's own, else its folder's, and always `portal` under `_captured`. `pin` is `"onboarding"` or `null`. `state` is `reviewed`, or `captured` for a file under `_captured`. In phase 1 the only thing `share` changes is the audit row for reading a `portal` entry (see Entry above).
+
+### Event
+
+`knowledge.updated` goes to every member of the organisation and carries only `{"commit": …}`, never a path. The portal sends it when a sync indexes a new commit or changes the folders. It is not a live push to the Portal app in phase 1: the app reads again when it becomes visible, after a sync it was watching, and on its Refresh button.

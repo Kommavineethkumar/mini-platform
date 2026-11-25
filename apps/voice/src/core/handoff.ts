@@ -1,3 +1,5 @@
+import type { BotLookInfo } from "@mini/types";
+
 // What Voice Island sends to the Agent, and how it reads the Agent's progress back.
 // The params follow apps/agent/src/core/launch.ts: `prompt` fills the composer, `send: true` sends it, `source` is bounded to 32 chars.
 
@@ -39,7 +41,8 @@ export const SAY = {
   unconfirmed: "I sent it, but the agent has not started yet.",
 };
 
-export interface BotTarget { id: string; title: string }
+/** `look` comes from `agent.bots.list.v1`; a bot without it (an older Agent) is drawn from its id. `picture: true` says it has its own picture. */
+export interface BotTarget { id: string; title: string; look?: BotLookInfo }
 
 /** Extract an explicit bot address, preferring the longest matching name. */
 export function matchBotTarget(utterance: string, bots: BotTarget[]): { bot: BotTarget; prompt: string } | undefined {

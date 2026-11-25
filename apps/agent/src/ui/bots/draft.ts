@@ -1,0 +1,290 @@
+// The create flow's draft: one form state that a template, the person's typing and a drafted description all write
+// to. Pure: what the draft shows as a bot before it exists, and what it turns into when "Create" is chosen.
+import { BOT_ARCHETYPES } from "../../core/bot-pack";
+import { BOT_LIMITS, BOT_NAME_MAX, firstGrapheme } from "../../core/bot-limits";
+import type { BotIdentity, BotLook, BotPackBotSpec, BotPersonaPreset, Conversation, Mode } from "../../core/types";
+import { ALL_BLUEPRINTS, type BotExtrasInput } from "../bot";
+
+export const BLANK_TEMPLATE = "custom";
+/** The id the draft is shown under before it has one of its own (a picture chosen for it is kept under this id). */
+export const DRAFT_BOT_ID = "draft:new-bot";
+const ARCHETYPE = "archetype:";
+/** The template a ready-made bot is offered as. */
+export const archetypeTemplate = (slug: string) => `${ARCHETYPE}${slug}`;
+const MAX_NAME = BOT_NAME_MAX;
+
+/** What a template sets. Every one of them can be typed over. */
+interface TemplateValues {
+  name: string;
+  tagline: string;
+  role: string;
+  instructions: string;
+  persona: BotPersonaPreset | "";
+  mode: Mode;
+  scopes: string[];
+  greeting: string;
+  starters: string[];
+}
+
+export interface BotTemplate {
+  id: string;
+  kind: "blank" | "blueprint" | "archetype";
+  title: string;
+  /** The line shown under the title. */
+  tagline: string;
+  /** What a ready-to-run template brings besides its settings ("2 triggers, 3 test cases and starter memory"). */
+  brings?: string;
+  values: TemplateValues;
+  /** A first responsibility to suggest once the bot exists. */
+  checkIn?: { when: string; prompt: string };
+}
+
+const cut = (text: string, max: number) => text.trim().slice(0, max).trim();
+const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+const listed = (parts: string[]) => (parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}` : parts[0]);
+
+function values(from: { name: string; role?: string; instructions?: string; persona?: BotPersonaPreset; mode?: Mode; scopes?: readonly string[]; identity?: BotIdentity }): TemplateValues {
+  return {
+    name: from.name,
+    tagline: from.identity?.tagline ?? "",
+    role: from.role ?? "Assistant",
+    instructions: from.instructions ?? "",
+    persona: from.persona ?? "",
+    mode: from.mode ?? "ask",
+    scopes: [...(from.scopes ?? [])],
+    greeting: from.identity?.greeting ?? "",
+    starters: [...(from.identity?.starters ?? [])],
+  };
+}
+
+function brings(a: BotPackBotSpec): string | undefined {
+  const parts = [
+    ...(a.triggers?.length ? [count(a.triggers.length, "trigger")] : []),
+    ...(a.testCases?.length ? [count(a.testCases.length, "test case")] : []),
+    ...(a.starterState && Object.keys(a.starterState).length ? ["starter memory"] : []),
+  ];
+  return listed(parts);
+}
+
+/** Blank, then the blueprints (settings to start from), then the archetypes (ready to run, with triggers and tests). */
+export const BOT_TEMPLATES: readonly BotTemplate[] = [
+  ...ALL_BLUEPRINTS.filter((b) => b.id === BLANK_TEMPLATE).map((b): BotTemplate => ({ id: b.id, kind: "blank", title: "Blank", tagline: "Start from nothing", values: values(b) })),
+  ...ALL_BLUEPRINTS.filter((b) => b.id !== BLANK_TEMPLATE).map((b): BotTemplate => ({
+    id: b.id, kind: "blueprint", title: b.title, tagline: cut(b.identity?.tagline || b.blurb, BOT_LIMITS.tagline), values: values(b), ...(b.checkIn ? { checkIn: b.checkIn } : {}),
+  })),
+  ...BOT_ARCHETYPES.map((a): BotTemplate => {
+    const extra = brings(a);
+    return {
+      id: archetypeTemplate(a.slug), kind: "archetype", title: a.title, tagline: cut(a.identity?.tagline || a.role || "Ready to run", BOT_LIMITS.tagline),
+      values: values({ ...a, name: a.title, scopes: a.allowedActions ?? [] }), ...(extra ? { brings: extra } : {}),
+    };
+  }),
+];
+
+const BLANK = BOT_TEMPLATES[0] as BotTemplate;
+
+export const templateById = (id: string): BotTemplate => BOT_TEMPLATES.find((t) => t.id === id) ?? BLANK;
+
+/** What an avatar shown for a template is drawn from: its own, the same every time. */
+export const templateSeed = (id: string): string => `tpl:${id}`;
+
+export interface BotDraft extends TemplateValues {
+  template: string;
+  /** A short paragraph for its profile. No template writes one. */
+  about: string;
+  /** What the avatar is drawn from; "Shuffle" writes a new one. */
+  seed: string;
+  hue?: number;
+  glyph: string;
+  /** A picture was chosen (it is kept beside the draft, and written once the bot exists). */
+  picture: boolean;
+  model: string;
+  triageModel: string;
+  fallbackModel: string;
+  /** The template fields the person typed themselves, in the order they first did. A template change leaves them alone. */
+  edited: readonly DraftField[];
+}
+
+export type DraftField = keyof TemplateValues;
+export type DraftPatch = Partial<Omit<BotDraft, "template" | "edited" | "hue">> & { hue?: number | undefined };
+
+/**
+ * The part of a bot a person meets: its name, its lines, its first words and its face. A new bot's draft has one, and
+ * an existing bot's profile is one while it is being edited.
+ */
+export type IdentityDraft = Pick<BotDraft, "name" | "tagline" | "about" | "greeting" | "starters" | "seed" | "hue" | "glyph" | "picture">;
+export type IdentityPatch = Partial<Omit<IdentityDraft, "hue">> & { hue?: number | undefined };
+
+const TEMPLATE_FIELDS = ["name", "tagline", "role", "instructions", "persona", "mode", "scopes", "greeting", "starters"] as const satisfies readonly DraftField[];
+const same = (a: unknown, b: unknown) => (Array.isArray(a) && Array.isArray(b) ? a.length === b.length && a.every((x, i) => x === b[i]) : a === b);
+const copy = <T,>(v: T): T => (Array.isArray(v) ? ([...v] as T) : v);
+const put = <K extends DraftField>(to: BotDraft, key: K, value: BotDraft[K]) => { to[key] = copy(value); };
+
+export function newDraft(seed: string): BotDraft {
+  return { template: BLANK.id, about: "", seed, glyph: "", picture: false, model: "", triageModel: "", fallbackModel: "", edited: [], ...BLANK.values, scopes: [...BLANK.values.scopes], starters: [...BLANK.values.starters] };
+}
+
+/** Start from another template: what the person typed stays, the rest follows the template. */
+export function pickTemplate(d: BotDraft, id: string): BotDraft {
+  const t = templateById(id);
+  const next: BotDraft = { ...d, template: t.id };
+  for (const k of TEMPLATE_FIELDS) if (!d.edited.includes(k)) put(next, k, t.values[k]);
+  return next;
+}
+
+/** The person's own change. A template field set to something new is theirs from then on. */
+export function editDraft(d: BotDraft, patch: DraftPatch): BotDraft {
+  const next: BotDraft = { ...d, ...(patch as Partial<BotDraft>) };
+  if (patch.hue === undefined && "hue" in patch) delete next.hue;
+  const edited = [...d.edited];
+  for (const k of TEMPLATE_FIELDS) if (k in patch && !same(patch[k], d[k]) && !edited.includes(k)) edited.push(k);
+  next.edited = edited;
+  return next;
+}
+
+/**
+ * A drafted description's values: they fill what the person has not typed and leave the rest (`kept` names what was
+ * left). `over` fills those too, and they stop counting as typed.
+ */
+export function fillDraft(d: BotDraft, patch: Partial<TemplateValues>, over = false): { draft: BotDraft; kept: DraftField[] } {
+  const next: BotDraft = { ...d };
+  const kept: DraftField[] = [];
+  for (const k of TEMPLATE_FIELDS) {
+    const v = patch[k];
+    if (v === undefined) continue;
+    if (d.edited.includes(k) && !over) { kept.push(k); continue; }
+    put(next, k, v as BotDraft[typeof k]);
+  }
+  if (over) next.edited = d.edited.filter((k) => patch[k] === undefined);
+  return { draft: next, kept };
+}
+
+const tooLong = (what: string, max: number) => `${what} can be up to ${max.toLocaleString()} characters.`;
+
+/** Why an identity cannot be saved, in words; undefined when it can. Only the name is required. */
+export function identityProblem(d: IdentityDraft): string | undefined {
+  const name = d.name.trim();
+  if (!name) return "Give your bot a name.";
+  if (name.length > MAX_NAME) return tooLong("The name", MAX_NAME);
+  if (d.tagline.trim().length > BOT_LIMITS.tagline) return tooLong("The tagline", BOT_LIMITS.tagline);
+  if (d.about.trim().length > BOT_LIMITS.about) return tooLong("The about text", BOT_LIMITS.about);
+  if (d.greeting.trim().length > BOT_LIMITS.greeting) return tooLong("The greeting", BOT_LIMITS.greeting);
+  const starters = d.starters.map((t) => t.trim()).filter(Boolean);
+  if (starters.length > BOT_LIMITS.starters) return `A bot can have up to ${BOT_LIMITS.starters} starters.`;
+  if (starters.some((t) => t.length > BOT_LIMITS.starter)) return tooLong("A starter", BOT_LIMITS.starter);
+  const glyph = d.glyph.trim();
+  if (glyph && firstGrapheme(glyph) !== glyph) return "The avatar's mark is one character or emoji.";
+  return undefined;
+}
+
+/** Why the draft cannot be created yet, in words; undefined when it can. Only the name is required. */
+export function draftProblem(d: BotDraft): string | undefined {
+  const name = d.name.trim();
+  if (!name || name.length > MAX_NAME) return identityProblem(d);
+  if (d.role.length > BOT_LIMITS.role) return tooLong("The role", BOT_LIMITS.role);
+  if (d.instructions.length > BOT_LIMITS.instructions) return tooLong("The instructions", BOT_LIMITS.instructions);
+  return identityProblem(d);
+}
+
+/** The identity as a bot's record holds it: trimmed, nothing empty kept. `picture` says whether to carry the picture's mark. */
+function identityOf(d: IdentityDraft, picture: boolean): BotIdentity {
+  const starters = d.starters.map((t) => t.trim()).filter(Boolean);
+  const look: BotLook = { seed: d.seed, ...(d.hue !== undefined ? { hue: d.hue } : {}), ...(d.glyph.trim() ? { glyph: d.glyph.trim() } : {}), ...(picture && d.picture ? { picture: true } : {}) };
+  return {
+    ...(d.tagline.trim() ? { tagline: d.tagline.trim() } : {}),
+    ...(d.about.trim() ? { about: d.about.trim() } : {}),
+    ...(d.greeting.trim() ? { greeting: d.greeting.trim() } : {}),
+    ...(starters.length ? { starters } : {}),
+    look,
+  };
+}
+
+/** A person's change to an identity. A colour set to nothing goes back to the seed's own. */
+export function editIdentity(d: IdentityDraft, patch: IdentityPatch): IdentityDraft {
+  const next: IdentityDraft = { ...d, ...(patch as Partial<IdentityDraft>) };
+  if (patch.hue === undefined && "hue" in patch) delete next.hue;
+  return next;
+}
+
+/** A bot's identity as its profile edits it. A bot that was given no look is drawn from its id, as its avatar is. */
+export function profileDraft(bot: Pick<Conversation, "id" | "title" | "botIdentity">): IdentityDraft {
+  const identity = bot.botIdentity ?? {};
+  const look = identity.look ?? {};
+  return {
+    name: bot.title, tagline: identity.tagline ?? "", about: identity.about ?? "", greeting: identity.greeting ?? "", starters: [...(identity.starters ?? [])],
+    seed: look.seed || bot.id, ...(look.hue !== undefined ? { hue: look.hue } : {}), glyph: look.glyph ?? "", picture: !!look.picture,
+  };
+}
+
+/** Whether two identities would read and look the same once saved. */
+export function sameIdentity(a: IdentityDraft, b: IdentityDraft): boolean {
+  return a.name.trim() === b.name.trim() && JSON.stringify(identityOf(a, true)) === JSON.stringify(identityOf(b, true));
+}
+
+/** The bot as it would be with an edited profile, before that is saved. */
+export function profileBot(bot: Conversation, d: IdentityDraft): Conversation {
+  return { ...bot, title: d.name.trim(), botIdentity: identityOf(d, true) };
+}
+
+/** What saving a profile writes. The picture has its own action, so its mark is not set here. */
+export function profileSave(d: IdentityDraft): { name: string; identity: BotIdentity } {
+  return { name: d.name.trim(), identity: identityOf(d, false) };
+}
+
+/** The draft as the bot its chat will show, before it exists. */
+export function draftBot(d: BotDraft): Conversation {
+  return {
+    id: DRAFT_BOT_ID, bot: true, title: d.name.trim(), titleSet: true, createdAt: 0, updatedAt: 0, items: [], history: [],
+    botRole: d.role.trim() || "Assistant", botInstructions: d.instructions, botMode: d.mode, botIdentity: identityOf(d, true),
+  };
+}
+
+/** What a new bot is made from. The picture is not claimed here: it is written once the bot exists. */
+export function draftCreate(d: BotDraft): { name: string; role: string; instructions: string; extras: BotExtrasInput & { identity?: BotIdentity; suggest?: { when: string; prompt: string } } } {
+  const t = templateById(d.template);
+  return {
+    name: d.name.trim(),
+    role: d.role.trim() || "Assistant",
+    instructions: d.instructions,
+    extras: {
+      mode: d.mode, model: d.model, triageModel: d.triageModel, scopes: [...d.scopes],
+      ...(d.persona ? { persona: d.persona } : {}),
+      ...(d.fallbackModel.trim() ? { fallbackModel: d.fallbackModel } : {}),
+      identity: identityOf(d, false),
+      ...(t.checkIn ? { suggest: t.checkIn } : {}),
+    },
+  };
+}
+
+/** For a draft started from an archetype: the archetype with the draft laid over it (its triggers, tests and memory kept). */
+export function archetypeSpec(d: BotDraft): BotPackBotSpec | undefined {
+  if (!d.template.startsWith(ARCHETYPE)) return undefined;
+  const base = BOT_ARCHETYPES.find((a) => a.slug === d.template.slice(ARCHETYPE.length));
+  if (!base) return undefined;
+  const { persona: _persona, model: _model, triageModel: _triage, fallbackModel: _fallback, ...rest } = structuredClone(base) as BotPackBotSpec;
+  return {
+    ...rest,
+    title: d.name.trim(),
+    role: d.role.trim() || "Assistant",
+    instructions: d.instructions,
+    mode: d.mode,
+    allowedActions: [...d.scopes],
+    ...(d.persona ? { persona: d.persona } : {}),
+    ...(d.model.trim() ? { model: d.model.trim() } : {}),
+    ...(d.triageModel.trim() ? { triageModel: d.triageModel.trim() } : {}),
+    ...(d.fallbackModel.trim() ? { fallbackModel: d.fallbackModel.trim() } : {}),
+    identity: identityOf(d, false),
+  };
+}
+
+/** `title`, or the first of "title 2", "title 3" … that no listed bot already has (case does not tell names apart). */
+export function freeTitle(title: string, taken: readonly string[]): string {
+  const used = new Set(taken.map((t) => t.trim().toLowerCase()));
+  const base = title.trim();
+  if (!used.has(base.toLowerCase())) return base;
+  for (let n = 2; ; n++) {
+    const tail = ` ${n}`;
+    const name = `${base.slice(0, MAX_NAME - tail.length).trimEnd()}${tail}`;
+    if (!used.has(name.toLowerCase())) return name;
+  }
+}

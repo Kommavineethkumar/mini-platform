@@ -6,9 +6,11 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { botLook } from "@mini/kit";
 import type { DeadLetterEntry } from "../src/core/types";
 import { ALL_BLUEPRINTS } from "../src/ui/bot";
-import { BotHeader, BotStudioModal, botHealthTone } from "../src/ui/BotStudio";
+import { BotStudioModal, botHealthTone } from "../src/ui/BotStudio";
+import { BotHeader } from "../src/ui/bots/Header";
 import { Chat } from "../src/ui/Chat";
 import { useCtl } from "../src/ui/common";
 import { Controller } from "../src/ui/controller";
@@ -74,6 +76,12 @@ const settle = async (ms = 30) => { await act(async () => { await new Promise((r
 const sheet = () => root.querySelector<HTMLElement>('.mini-sheet[aria-label="Bot Studio"]')!;
 const btn = (text: string, within: ParentNode = root) => [...within.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
 const byLabel = <T extends Element = HTMLElement>(label: string) => root.querySelector<T>(`[aria-label="${label}"]`);
+/** Save on the Automation tab: what was added, removed or switched there is written only now. */
+const saveAutomation = async () => {
+  const save = btn("Save automation");
+  if (!save) throw new Error("No Save button on the Automation tab");
+  await act(async () => { save.click(); await new Promise((r) => setTimeout(r, 30)); });
+};
 const type = async (el: HTMLInputElement | HTMLTextAreaElement, v: string) => { await act(() => { el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); }); };
 /** The control a visible `<label class="lbl" for>` names. */
 const field = <T extends HTMLElement = HTMLInputElement>(label: string) => {
@@ -97,16 +105,18 @@ describe("Bot Studio v2: master-detail shell", () => {
     expect(root.querySelectorAll(".bs-bot .bs-dot.ok")).toHaveLength(2);
     expect([...root.querySelectorAll(".bs-tpl")].map((b) => b.getAttribute("data-tpl"))).toEqual(ALL_BLUEPRINTS.map((b) => b.id));
     expect([...root.querySelectorAll(".bs-tpl")].map((b) => b.textContent)).toEqual(["Morning Briefing", "Board Triage", "Repo & Build Watcher", "Research Digest", "Code Reviewer", "PR & Test Watchdog", "Docs Maintainer", "Custom Bot"]);
-    expect(tabs().map((t) => t.textContent)).toEqual(["Overview", "Builder", "Triggers & Handoffs", "Playground", "Runs & Health"]);
+    expect(tabs().map((t) => t.textContent)).toEqual(["Profile", "Behaviour", "Automation", "Test", "Activity"]);
     expect(tabs()[0]!.getAttribute("aria-selected")).toBe("true");
     expect(panel("overview").hidden).toBe(false);
-    expect(panel("overview").querySelector(".bs-health-strip")!.textContent).toContain("Total runs");
+    // Profile is who the bot is; its numbers are under Activity.
+    expect(panel("overview").querySelector(".bs-health-strip")).toBeNull();
     for (const [i, t] of (["builder", "triggers", "playground", "runs"] as const).entries()) {
       await act(() => { tabs()[i + 1]!.click(); });
       expect(c.state.studioTab).toBe(t);
       expect(panel(t).hidden).toBe(false);
       expect(panel("overview").hidden).toBe(true);
     }
+    expect(panel("runs").querySelector(".bs-health-strip")!.textContent).toContain("Total runs");
     await act(() => { btn("Close", sheet())!.click(); });
     expect(c.state.studioOpen).toBe(false);
     expect(root.querySelector(".mini-sheet")).toBeNull();
@@ -117,26 +127,39 @@ describe("Bot Studio v2: master-detail shell", () => {
     await act(() => { c.openBotStudio(); });
     await show(c);
     await act(() => { root.querySelector<HTMLButtonElement>('.bs-tpl[data-tpl="reviewer"]')!.click(); });
+    const step = async (name: string) => { await act(() => { [...root.querySelectorAll<HTMLButtonElement>('[role="tablist"][aria-label="Steps"] [role="tab"]')].find((b) => b.textContent?.trim() === name)!.click(); }); };
+    expect(root.querySelector('[role="radio"][aria-checked="true"]')?.getAttribute("data-template")).toBe("reviewer");
+    await step("Behaviour");
+    expect(field("Role").value).toBe("Code reviewer");
+    await step("Identity");
     expect(byLabel<HTMLInputElement>("Bot name")!.value).toBe("Code Reviewer");
-    expect(byLabel<HTMLInputElement>("Bot role")!.value).toBe("Code reviewer");
+    const previewHue = root.querySelector<HTMLElement>('[aria-label="Preview"] .mini-bot')?.style.getPropertyValue("--bot-h");
     await act(async () => { btn("Create bot")!.click(); await new Promise((r) => setTimeout(r, 30)); });
     expect(c.state.studioBotId).toBe(c.state.conv!.id);
     expect(stored(data, c.state.conv!.id)).toMatchObject({ bot: true, title: "Code Reviewer", botMode: "read", botPersona: "skeptical", botAllowedActions: ["files.*", "editor.*"] });
+    // the template's tagline, first words and starters are the new bot's own
+    const identity = ALL_BLUEPRINTS.find((b) => b.id === "reviewer")?.identity;
+    expect(identity?.greeting).toBeTruthy();
+    const made = stored(data, c.state.conv?.id ?? "").botIdentity;
+    expect(made).toEqual({ ...identity, look: { seed: expect.any(String) } });
+    // the face in the preview is the one the bot is saved with
+    expect(previewHue).toBe(String(botLook(made?.look?.seed ?? "").hue));
     expect(tabs()).toHaveLength(5);
   });
 
-  it("BotHeader has Open Bot Studio; Bot settings opens the same Studio on the Builder", async () => {
+  it("The bot's header opens Bot Studio from its menu; Edit profile opens the same Studio on the Builder", async () => {
     const { c, id } = await setup();
-    const Head = () => { const s = useCtl(c); return <BotHeader c={c} s={s} conv={s.conv!} onTasks={() => {}} onSettings={() => {}} />; };
+    const Head = () => { const s = useCtl(c); return s.conv ? <BotHeader c={c} s={s} conv={s.conv} onEdit={() => {}} /> : null; };
     await act(() => render(<Head />, root));
-    expect(root.querySelector('button[aria-label="Bot settings"]')).not.toBeNull();
-    await act(() => { btn("Open Bot Studio")!.click(); });
+    await act(() => { document.querySelector<HTMLButtonElement>('.bot-presence button[aria-haspopup="menu"]')?.click(); });
+    await act(() => { [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.trim() === "Open Bot Studio")?.click(); });
     expect(c.state).toMatchObject({ studioOpen: true, studioBotId: id, studioTab: "overview" });
     expect(sheet().querySelector(".bs-studio")).not.toBeNull();
     await act(() => render(null, root));
     await act(() => { c.closeBotStudio(); });
     await act(() => render(<Chat c={c} />, root));
-    await act(() => { byLabel<HTMLButtonElement>("Bot settings")!.click(); });
+    await act(() => { document.querySelector<HTMLButtonElement>('.bot-presence button[aria-haspopup="menu"]')?.click(); });
+    await act(() => { [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.trim() === "Edit profile")?.click(); });
     const settings = root.querySelector<HTMLElement>('.mini-sheet[aria-label="Bot settings"]')!;
     expect(settings.querySelector(".bs-studio")).not.toBeNull();
     expect(panel("builder").hidden).toBe(false);
@@ -160,17 +183,17 @@ describe("Bot Studio v2: Builder", () => {
     await show(c);
     const b = panel("builder");
     expect(b.querySelector(".bs-count")!.textContent).toBe("10 / 500");
-    const persona = b.querySelector<HTMLElement>('[role="tablist"][aria-label="Persona preset"]')!;
+    const persona = b.querySelector<HTMLElement>('[role="tablist"][aria-label="Tone preset"]')!;
     expect([...persona.querySelectorAll("button")].map((x) => x.textContent)).toEqual(["Concise", "Thorough", "Friendly", "Skeptical", "Custom"]);
     await act(() => { btn("Skeptical", persona)!.click(); });
-    await act(() => { btn("Insert persona snippet", b)!.click(); });
+    await act(() => { btn("Insert tone snippet", b)!.click(); });
     expect(byLabel<HTMLTextAreaElement>("Edit bot instructions")!.value).toContain("Tone: skeptical.");
     await choose("Fallback model (optional)", "test::deep");
     await choose("Thinking", "hard");
     await type(field("Max steps"), "12");
-    await type(field("Token budget per run"), "50000");
+    await type(field("Usage limit per run (tokens)"), "50000");
     await type(field("Max runs per hour"), "4");
-    await type(field("Circuit threshold"), "5");
+    await type(field("Failures in a row before it stops"), "5");
     const skill = [...b.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].find((x) => x.closest("label")!.textContent!.includes("/review"))!;
     await act(() => { skill.click(); });
     const full = [...b.querySelectorAll<HTMLInputElement>('input[type="radio"]')].find((r) => r.closest("label")!.textContent!.includes("Full access"))!;
@@ -230,28 +253,37 @@ describe("Bot Studio v2: Triggers & Handoffs", () => {
     await choose("Trigger kind", "webhook");
     await type(byLabel<HTMLInputElement>("Trigger label")!, "Deploys");
     await type(byLabel<HTMLInputElement>("Event topic")!, "deploy.finished");
-    await type(byLabel<HTMLInputElement>("Payload filter")!, "status=failed, branch=main");
+    await type(byLabel<HTMLInputElement>("Only when it contains")!, "status=failed, branch=main");
     await type(byLabel<HTMLInputElement>("Stop condition")!, "the deploy is green again");
     await choose("If a firing was missed", "run_once");
     await choose("If over the run limit", "skip");
     await act(async () => { btn("Add trigger")!.click(); await new Promise((r) => setTimeout(r, 30)); });
+    // nothing is written until Save
+    expect(stored(data, id).botTriggers).toBeUndefined();
+    await saveAutomation();
     expect(stored(data, id).botTriggers).toEqual([expect.objectContaining({ kind: "webhook", label: "Deploys", enabled: true, eventTopic: "deploy.finished", filter: { status: "failed", branch: "main" }, stopCondition: "the deploy is green again", missedPolicy: "run_once", limitPolicy: "skip" })]);
     // an event trigger needs its topic, and a filter must be key=value
     await choose("Trigger kind", "event");
     await act(async () => { btn("Add trigger")!.click(); await new Promise((r) => setTimeout(r, 10)); });
     expect(panel("triggers").querySelector('[role="alert"]')!.textContent).toContain("event topic");
     await type(byLabel<HTMLInputElement>("Event topic")!, "teamboard.card.created");
-    await type(byLabel<HTMLInputElement>("Payload filter")!, "nonsense");
+    await type(byLabel<HTMLInputElement>("Only when it contains")!, "nonsense");
     await act(async () => { btn("Add trigger")!.click(); await new Promise((r) => setTimeout(r, 10)); });
     expect(panel("triggers").querySelector('[role="alert"]')!.textContent).toContain("not key=value");
-    await type(byLabel<HTMLInputElement>("Payload filter")!, "");
+    await type(byLabel<HTMLInputElement>("Only when it contains")!, "");
     await act(async () => { btn("Add trigger")!.click(); await new Promise((r) => setTimeout(r, 30)); });
-    expect(stored(data, id).botTriggers.map((t: any) => t.kind)).toEqual(["webhook", "event"]);
+    expect(stored(data, id).botTriggers).toHaveLength(1);
+    await saveAutomation();
+    expect(stored(data, id).botTriggers.map((t: { kind: string }) => t.kind)).toEqual(["webhook", "event"]);
     expect(root.querySelectorAll(".bs-trigger-card")).toHaveLength(2);
     await act(async () => { byLabel<HTMLButtonElement>("Disable trigger: Deploys")!.click(); await new Promise((r) => setTimeout(r, 30)); });
+    expect(stored(data, id).botTriggers[0].enabled).toBe(true);
+    await saveAutomation();
     expect(stored(data, id).botTriggers[0].enabled).toBe(false);
     await act(async () => { byLabel<HTMLButtonElement>("Delete trigger: Deploys")!.click(); await new Promise((r) => setTimeout(r, 30)); });
-    expect(stored(data, id).botTriggers.map((t: any) => t.kind)).toEqual(["event"]);
+    expect(stored(data, id).botTriggers.map((t: { kind: string }) => t.kind)).toEqual(["webhook", "event"]);
+    await saveAutomation();
+    expect(stored(data, id).botTriggers.map((t: { kind: string }) => t.kind)).toEqual(["event"]);
   });
 
   it("adds a bot-to-bot handoff with a keyword, an instruction and a hop limit", async () => {
@@ -267,9 +299,13 @@ describe("Bot Studio v2: Triggers & Handoffs", () => {
     await choose("Loop guard", "2");
     expect([...field<HTMLSelectElement>("Loop guard").options].map((o) => o.value)).toEqual(["1", "2", "3"]);
     await act(async () => { btn("Add handoff")!.click(); await new Promise((r) => setTimeout(r, 30)); });
+    expect(spy).not.toHaveBeenCalled();
+    await saveAutomation();
     expect(stored(data, id).botHandoffs).toEqual([expect.objectContaining({ targetBotId: relay, targetBotTitle: "Relay", on: "keyword", keyword: "needs-review", instruction: "Review what Scout found", maxHops: 2 })]);
     expect(root.querySelector(".bs-handoff-row")!.textContent).toContain("On keyword “needs-review” → hand off to Relay");
     await act(async () => { byLabel<HTMLButtonElement>("Delete handoff to Relay")!.click(); await new Promise((r) => setTimeout(r, 30)); });
+    expect(stored(data, id).botHandoffs).toHaveLength(1);
+    await saveAutomation();
     expect(stored(data, id).botHandoffs).toBeUndefined();
   });
 });
@@ -286,10 +322,10 @@ describe("Bot Studio v2: Playground", () => {
     expect(btn("Run test")!.disabled).toBe(true);
     expect(btn("Stop")!.disabled).toBe(true);
     await type(field<HTMLTextAreaElement>("Test prompt"), "Check the build");
-    await type(field<HTMLTextAreaElement>("Sample event or webhook payload (optional JSON)"), "{ nope");
+    await type(field<HTMLTextAreaElement>("Sample event or webhook data (optional JSON)"), "{ nope");
     expect(p.querySelector('[role="alert"]')!.textContent).toContain("not valid JSON");
     expect(btn("Run test")!.disabled).toBe(true);
-    await type(field<HTMLTextAreaElement>("Sample event or webhook payload (optional JSON)"), '{"status":"failed"}');
+    await type(field<HTMLTextAreaElement>("Sample event or webhook data (optional JSON)"), '{"status":"failed"}');
     const spy = vi.spyOn(c, "runBotPlayground");
     await act(async () => { btn("Run test")!.click(); await new Promise((r) => setTimeout(r, 80)); });
     expect(spy).toHaveBeenCalledWith(id, "Check the build", { payloadJson: '{"status":"failed"}', dryRun: true });
@@ -323,15 +359,15 @@ describe("Bot Studio v2: health, runs and dead letters", () => {
     const { c, data, id } = await setup();
     const botHealth = { consecutiveFailures: 3, circuitOpen: true, circuitOpenedAt: Date.now(), circuitReason: "3 failures in a row.", totalRuns: 4, successRuns: 1, failedRuns: 3, totalTokens: 12_000 };
     data.set(`conv:${id}`, { ...stored(data, id), botHealth });
-    await act(() => { c.set({ conv: { ...c.state.conv!, botHealth }, convs: c.state.convs.map((x) => (x.id === id ? { ...x, botHealth } : x)) }); c.openBotStudio(id); });
+    await act(() => { c.set({ conv: { ...c.state.conv!, botHealth }, convs: c.state.convs.map((x) => (x.id === id ? { ...x, botHealth } : x)) }); c.openBotStudio(id, "runs"); });
     await show(c);
-    const o = panel("overview");
+    const o = panel("runs");
     expect(o.querySelector(".bs-health-strip")!.textContent).toContain("Success rate25%");
     expect(o.querySelector(".bs-health-strip")!.textContent).toContain("Consecutive failures3");
     expect(o.querySelector('.bs-circuit[role="alert"]')!.textContent).toContain("3 failures in a row.");
     expect(root.querySelector('.bs-bot[aria-current="true"] .bs-dot.danger')).not.toBeNull();
     const spy = vi.spyOn(c, "resetBotCircuitBreaker");
-    await act(async () => { btn("Reset circuit breaker")!.click(); await new Promise((r) => setTimeout(r, 30)); });
+    await act(async () => { btn("Let it run again")!.click(); await new Promise((r) => setTimeout(r, 30)); });
     expect(spy).toHaveBeenCalledWith(id);
     expect(o.querySelector(".bs-circuit")).toBeNull();
     expect(stored(data, id).botHealth).toMatchObject({ consecutiveFailures: 0, totalRuns: 4 });
@@ -353,6 +389,9 @@ describe("Bot Studio v2: health, runs and dead letters", () => {
     expect(rows()[0]!.textContent).toContain("2 attempts");
     const discard = vi.spyOn(c, "discardDeadLetter");
     await act(async () => { btn("Discard", rows()[1]!)!.click(); await new Promise((r) => setTimeout(r, 30)); });
+    // It asks first: nothing is discarded until the dialog's own button is pressed.
+    expect(discard).not.toHaveBeenCalled();
+    await act(async () => { btn("Discard run")?.click(); await new Promise((r) => setTimeout(r, 30)); });
     expect(discard).toHaveBeenCalledWith("dlq_beta");
     expect(rows().map((r) => r.querySelector(".bd-t")!.textContent)).toEqual(["Check alpha"]);
     expect((data.get("bot-dlq:v2") as DeadLetterEntry[]).find((e) => e.id === "dlq_beta")!.status).toBe("discarded");
@@ -386,7 +425,7 @@ describe("Bot Studio v2: health, runs and dead letters", () => {
     expect(c.state.deadLetters).toHaveLength(200);
     expect(c.state.deadLetters.some((d) => d.legacy)).toBe(false);
     expect(c.state.legacyDeadLetters).toBe(1);
-    const legacy = () => byLabel("Import older dead letters");
+    const legacy = () => byLabel("Import older undelivered runs");
     expect(legacy()?.textContent).toContain("Failed runs kept by an older version: 1");
 
     // Another bot's older entry is offered too: the import is workspace-wide, whatever bot is open.
@@ -397,7 +436,7 @@ describe("Bot Studio v2: health, runs and dead letters", () => {
     expect(legacy()).not.toBeNull();
 
     await act(() => { legacy()!.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click(); });
-    await act(async () => { btn("Import older dead letters", legacy()!)!.click(); await new Promise((r) => setTimeout(r, 30)); });
+    await act(async () => { btn("Import older undelivered runs", legacy()!)!.click(); await new Promise((r) => setTimeout(r, 30)); });
     expect((data.get("bot-dlq:v2") as DeadLetterEntry[]).map((e) => e.id)).toEqual(["dlq_relay_old"]);
     expect(c.state.legacyDeadLetters).toBe(0);
     expect(legacy()).toBeNull();

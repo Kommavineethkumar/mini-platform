@@ -150,6 +150,7 @@ const SECTION_VIEWS: Record<SectionId, () => Promise<ComponentType>> = {
   messages: () => import("./sections/Messages").then((m) => m.Messages),
   projects: () => import("./sections/Projects").then((m) => m.Projects),
   shared: () => import("./sections/Shared").then((m) => m.Shared),
+  knowledge: () => import("./sections/Knowledge").then((m) => m.Knowledge),
   releases: () => import("./sections/Releases").then((m) => m.Releases),
   people: () => import("./sections/People").then((m) => m.People),
   workspaces: () => import("./sections/Workspaces").then((m) => () => <m.Workspaces manage={false} />),

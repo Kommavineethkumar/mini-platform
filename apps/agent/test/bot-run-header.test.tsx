@@ -1,0 +1,193 @@
+// @vitest-environment happy-dom
+// The run page says who started the run (the person, another app, a trigger of the bot by name, the bot that handed
+// the work over) and whose run it is; its activity list never shows another run's events (audit P10); and the mail
+// address's Copy button goes back to rest and says when copying failed (audit P9).
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { BotTrigger, Run } from "../src/core/types";
+import { Controller } from "../src/ui/controller";
+import { BotMailAddress } from "../src/ui/MailView";
+import { RunView } from "../src/ui/RunView";
+
+function stub() {
+  const data = new Map<string, unknown>();
+  const toasts: string[] = [];
+  const mini = {
+    context: { workspace: "test" }, settings: {}, on: () => () => {},
+    kv: { get: async (k: string) => data.get(k), set: async (k: string, v: unknown) => void data.set(k, structuredClone(v)), delete: async (k: string) => void data.delete(k) },
+    model: { models: async () => [{ id: "fake", provider: "test", default: true }] },
+    cap: async (cap: string, op: string, arg: { key: string; expected: { present: boolean; value?: unknown }; replacement: { present: boolean; value?: unknown } }) => {
+      if (cap === "storage.kv" && op === "compareExchange") {
+        const expected = arg.expected.present ? arg.expected.value : undefined;
+        if (JSON.stringify(data.get(arg.key)) !== JSON.stringify(expected)) return { swapped: false };
+        if (arg.replacement.present) data.set(arg.key, structuredClone(arg.replacement.value)); else data.delete(arg.key);
+        return { swapped: true };
+      }
+      return { actions: [] };
+    },
+    capStream: async function* () { yield { type: "text", text: "On it." }; yield { type: "done", stopReason: "end_turn", usage: { inputTokens: 1, outputTokens: 1 } }; },
+    actions: { list: async () => [] },
+    activity: { list: async (_q: { actor?: string }): Promise<unknown[]> => [] },
+    ui: { setTitle() {}, island() {}, toast(t: string) { toasts.push(t); }, openView() {} },
+    invoke: async () => ({ status: "ok", output: {} }),
+  };
+  return { mini, data, toasts };
+}
+
+const init = { settings: {}, token: "fake", hostUrl: "http://invalid", app: { id: "dev.mini.agent", version: "1" }, view: { id: "main", instance: "i", slot: "pane" }, context: { workspace: "test" }, theme: "light" } as never;
+
+let root: HTMLElement;
+const controllers: Controller[] = [];
+beforeEach(() => { root = document.createElement("div"); document.body.append(root); });
+afterEach(async () => {
+  await act(() => render(null, root));
+  root.remove();
+  for (const c of controllers.splice(0)) c.dispose();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+const settle = async (ms = 20) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
+
+const TRIGGER: BotTrigger = { id: "trg_1", kind: "schedule", label: "Daily digest", enabled: true, scheduleHint: "every day at 9" };
+
+/** A controller with two bots: Relay, then Scout (the open chat, with one schedule). */
+async function setup() {
+  const s = stub();
+  const c = new Controller(s.mini as never, init);
+  controllers.push(c);
+  await c.load();
+  await act(async () => { await c.createBot("Relay", "Escalations"); });
+  const relay = c.state.conv?.id ?? "";
+  await act(async () => { await c.createBot("Scout", "Researcher", "Be brief", { mode: "ask" }); });
+  const id = c.state.conv?.id ?? "";
+  await c.store.updateConversation(id, { botTriggers: [TRIGGER] });
+  return { c, ...s, id, relay };
+}
+
+const run = (id: string, conversationId: string, o: Partial<Run> = {}): Run => ({
+  id, conversationId, title: "Tidy my notes", prompt: "Tidy my notes", status: "done", startedAt: 1, endedAt: 2, mode: "ask", research: false, maxSteps: 25,
+  steps: [], segments: [{ type: "text", text: `Reply of ${id}.` }], tokens: { inputTokens: 1, outputTokens: 1 }, grantsUsed: [], sources: [], origin: "ui", ...o,
+});
+
+/** Save a run and open its page; the line under its title that says who started it. */
+async function started(c: Controller, r: Run): Promise<string> {
+  await c.store.saveRun(r);
+  await act(() => render(<RunView c={c} runId={r.id} />, root));
+  await settle(); // the run is read
+  await settle(); // then what it names (its bot's triggers)
+  return root.querySelector(".run-started")?.textContent ?? "";
+}
+
+describe("the run page says who started the run", () => {
+  it("is the person for a run they asked for in this app", async () => {
+    const { c, id } = await setup();
+    expect(await started(c, run("run_1", id))).toBe("Asked by you");
+  });
+
+  it("is another app for a run that came through agent.ask", async () => {
+    const { c, id } = await setup();
+    expect(await started(c, run("run_1", id, { origin: "worker" }))).toBe("Asked by another app");
+  });
+
+  it("names the bot's trigger, read from the bot the run belongs to", async () => {
+    const { c, id } = await setup();
+    expect(await started(c, run("run_1", id, { origin: "worker", triggerSource: "trigger:trg_1" }))).toBe("Started by its schedule “Daily digest”");
+    expect(root.textContent).not.toContain("trigger:trg_1");
+    expect(root.textContent).not.toContain("Asked by you");
+  });
+
+  it("names the bot that handed the work over", async () => {
+    const { c, id, relay } = await setup();
+    expect(await started(c, run("run_1", id, { origin: "worker", triggerSource: `handoff:${relay}` }))).toBe("Handed over by Relay");
+  });
+
+  it("shows a source it does not know as it is, never as the person's", async () => {
+    const { c, id } = await setup();
+    expect(await started(c, run("run_1", id, { origin: "worker", triggerSource: "something-new:1" }))).toBe("Started by something-new:1");
+  });
+
+  it("shows whose run it is: the bot's avatar and name, and nothing for a plain chat's run", async () => {
+    const { c, id } = await setup();
+    await started(c, run("run_1", id));
+    expect(root.querySelector(".run-main .mini-bot")).not.toBeNull();
+    expect(root.querySelector(".run-bot")?.textContent).toBe("Scout");
+    await started(c, run("run_2", "conv_plain"));
+    expect(root.querySelector(".run-main .mini-bot")).toBeNull();
+    expect(root.querySelector(".run-bot")).toBeNull();
+  });
+});
+
+describe("the run page's activity (audit P10)", () => {
+  const event = (summary: string) => ({ id: summary, at: 5, summary, result: "ok" });
+
+  it("never shows an earlier run's events when their answer arrives after the page moved on", async () => {
+    const { c, id } = await setup();
+    let late: (evs: unknown[]) => void = () => {};
+    const slow = new Promise<unknown[]>((r) => { late = r; });
+    vi.spyOn(c.mini.activity, "list").mockImplementation(((q: { actor?: string }) => (q.actor === "agent:run_1" ? slow : Promise.resolve([event("New event")]))) as never);
+    await c.store.saveRun(run("run_1", id));
+    await c.store.saveRun(run("run_2", id));
+    await act(() => render(<RunView c={c} runId="run_1" />, root));
+    await settle();
+    await act(() => render(<RunView c={c} runId="run_2" />, root));
+    await settle();
+    expect(root.textContent).toContain("New event");
+    await act(async () => { late([event("Old event")]); });
+    await settle();
+    expect(root.textContent).not.toContain("Old event");
+    expect(root.textContent).toContain("New event");
+  });
+
+  it("does not leave one run's events under the next run while that run's are still on their way", async () => {
+    const { c, id } = await setup();
+    const never = new Promise<unknown[]>(() => {});
+    vi.spyOn(c.mini.activity, "list").mockImplementation(((q: { actor?: string }) => (q.actor === "agent:run_1" ? Promise.resolve([event("First run's event")]) : never)) as never);
+    await c.store.saveRun(run("run_1", id));
+    await c.store.saveRun(run("run_2", id));
+    await act(() => render(<RunView c={c} runId="run_1" />, root));
+    await settle();
+    expect(root.textContent).toContain("First run's event");
+    await act(() => render(<RunView c={c} runId="run_2" />, root));
+    await settle();
+    expect(root.textContent).not.toContain("First run's event");
+  });
+});
+
+describe("a bot's mail address: Copy (audit P9)", () => {
+  const clipboard = (writeText: (t: string) => Promise<void>) => Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+  const button = () => root.querySelector<HTMLButtonElement>(".ag-mail-addr button");
+
+  async function address() {
+    const { c, id, toasts } = await setup();
+    vi.spyOn(c, "mailStatus").mockReturnValue({ address: "scout@test.mini" } as never);
+    await act(() => render(<BotMailAddress c={c} botId={id} title="Scout" />, root));
+    return { c, toasts };
+  }
+
+  it("says Copied, then goes back to rest", async () => {
+    const copied: string[] = [];
+    clipboard(async (t) => void copied.push(t));
+    await address();
+    expect(button()?.getAttribute("aria-label")).toBe("Copy address");
+    expect(button()?.textContent).toContain("Copy");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await act(async () => { button()?.click(); await Promise.resolve(); await Promise.resolve(); });
+    expect(copied).toEqual(["scout@test.mini"]);
+    expect(button()?.getAttribute("aria-label")).toBe("Copied");
+    expect(button()?.getAttribute("data-state")).toBe("active");
+    await act(async () => { vi.advanceTimersByTime(2000); });
+    expect(button()?.getAttribute("aria-label")).toBe("Copy address");
+    expect(button()?.getAttribute("data-state")).toBe("idle");
+  });
+
+  it("says so when the address could not be copied, and does not claim it was", async () => {
+    clipboard(async () => { throw new Error("blocked"); });
+    const { toasts } = await address();
+    await act(async () => { button()?.click(); });
+    await settle();
+    expect(button()?.getAttribute("data-state")).toBe("idle");
+    expect(toasts.at(-1)).toBe("Could not copy the address. Select it and copy it yourself.");
+  });
+});

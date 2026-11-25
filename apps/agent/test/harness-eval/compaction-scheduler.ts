@@ -20,7 +20,7 @@ export const scenarios: Scenario[] = [
     const { AgentStore } = await import("../../src/core/store"); await new AgentStore(p.store).saveConversation(chat);
     const r = await e.run(p, { autoCompact: false }, chat.id);
     expect(r.conversation.todo).toHaveLength(25); expect(r.conversation.activePlan?.steps).toHaveLength(35);
-    expect(p.requests[1].system).toContain("Verify the release");
+    expect(p.requests[1].tail).toContain("Verify the release");
   } },
   { name: "scheduler / one catch up and no overlapping runs", run: async e => {
     vi.useFakeTimers(); vi.setSystemTime(new Date("2026-11-17T00:00:00Z"));

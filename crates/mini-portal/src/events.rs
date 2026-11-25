@@ -500,6 +500,7 @@ fn translate(a: &AuditRow) -> Vec<Draft> {
         "snapshot.create" => "snapshot.created",
         "snapshot.revoke" => "snapshot.revoked",
         "snapshot.pin" | "snapshot.unpin" => "snapshot.pinned",
+        "knowledge.update" => "knowledge.updated",
         _ => return Vec::new(),
     };
     let draft = match kind {
@@ -553,6 +554,8 @@ fn translate(a: &AuditRow) -> Vec<Draft> {
             };
             one(org, kind, audience, ws, project, json!({"pinned": a.action == "snapshot.pin", "title": detail["title"], "kind": detail["kind"]}))
         }
+        // members hear that the repository moved, and to which commit; what changed they read from the index
+        "knowledge.updated" => one(org, kind, Audience::Org, None, None, json!({"commit": detail["commit"]})),
         "device.decided" => one(
             org,
             kind,
@@ -1143,5 +1146,18 @@ mod tests {
             json!({"status": "approved", "orgIds": []})
         ))
         .is_empty());
+    }
+
+    #[test]
+    fn knowledge_update_goes_to_the_whole_org_with_only_the_commit() {
+        let drafts = translate(&row(
+            Some("o"),
+            "knowledge.update",
+            json!({"commit": "abc123", "changed": 4, "path": "org/a.md", "paths": ["org/a.md"]}),
+        ));
+        assert_eq!(drafts.len(), 1);
+        let d = &drafts[0];
+        assert_eq!((d.kind, &d.audience), ("knowledge.updated", &Audience::Org));
+        assert_eq!(d.data, json!({"commit": "abc123"}));
     }
 }

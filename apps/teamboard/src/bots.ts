@@ -2,12 +2,13 @@
 // of a personal board's task. An organisation board offers the bots registered at the portal instead (`BoardApi.botMembers`),
 // and assigning one there only queues its work. Reads agent.bots.list.v1, falling back to agent.conversations.list.v1.
 import { mini } from "@mini/sdk";
-import { addressParts, botAddress, type BotAddress } from "@mini/types";
+import { addressParts, botAddress, botLookOf, readBotPictures, BOT_PICTURE_ACTION, type BotAddress, type BotLookInfo } from "@mini/types";
 import type { Task } from "./core";
 import { notifyBotRun } from "./parts";
 import type { PersonalRun } from "./personal";
 
-export interface BotInfo { id: string; title: string; role: string; mode: string; enabled: boolean; paused: boolean; circuitState: string }
+/** `look` and `tagline` come from `agent.bots.list.v1`; an older Agent sends neither, and then the bot's id is the seed. */
+export interface BotInfo { id: string; title: string; role: string; mode: string; enabled: boolean; paused: boolean; circuitState: string; tagline?: string; look?: Partial<BotLookInfo> }
 
 export function botsFromConversations(list: unknown): BotInfo[] {
   if (!Array.isArray(list)) return [];
@@ -19,13 +20,18 @@ export function botsFromConversations(list: unknown): BotInfo[] {
 export async function loadBots(): Promise<BotInfo[]> {
   try {
     const r = (await mini.call("agent.bots.list.v1", { limit: 100 })) as { bots?: BotInfo[] };
-    if (Array.isArray(r?.bots)) return r.bots.filter((b) => b && typeof b.id === "string");
+    // A listed look is read once here (picture: true kept), so nothing downstream reads the raw one again.
+    if (Array.isArray(r?.bots)) return r.bots.filter((b) => b && typeof b.id === "string").map((b) => (b.look === undefined ? b : { ...b, look: botLookOf(b.look, b.id) }));
   } catch { /* older agent worker: fall back below */ }
   try {
     const r = (await mini.call("agent.conversations.list.v1", { limit: 100 })) as { conversations?: unknown };
     return botsFromConversations(r?.conversations);
   } catch { return []; }
 }
+
+/** The listed bots' own pictures, by bot id. Never rejects: a bot whose picture cannot be read is drawn from its seed. */
+export const loadBotPictures = (bots: readonly BotInfo[], have?: Readonly<Record<string, string>>): Promise<Record<string, string>> =>
+  readBotPictures(bots, (id) => mini.call(BOT_PICTURE_ACTION, { botId: id }), have ? { have } : {});
 
 /** Why a bot cannot be handed work right now, or null when it can. Open circuit counts as unavailable. */
 export function botUnavailable(b: BotInfo): string | null {

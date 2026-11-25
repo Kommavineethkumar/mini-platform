@@ -23,6 +23,10 @@ pub const PREVIEW_MAX_BYTES: usize = 8 * 1024;
 pub const KINDS: &[&str] = &["metric", "list", "chart", "table", "markdown", "progress", "timeline", "empty"];
 pub const TINTS: &[&str] = &["accent", "agent", "ok", "warn", "danger"];
 pub const MAX_ITEMS: usize = 100;
+/// Row avatar limits. The seed length and the hue count are `BOT_IDENTITY_LIMITS.lookSeed` and `BOT_HUES` in `sdk/types/bot.ts`.
+pub const AVATAR_SEED_MAX: usize = 64;
+pub const AVATAR_GLYPH_MAX: usize = 16;
+pub const AVATAR_HUES: u64 = 360;
 
 /// Budgets of the lightweight widget runtime (docs/design/app-kinds.md § 7.6). The host enforces them; the numbers are here so
 /// the shell, the docs and the tests read one set.
@@ -326,6 +330,28 @@ pub fn catalog_widgets(manifest: &Value) -> Vec<Value> {
 
 // ---------------------------------------------------------------- WidgetData
 
+/// A row's `avatar`: `seed` 1..=64 characters, optional whole `hue` 0..=359, optional `glyph` of at most 16 characters.
+/// Unknown keys are ignored.
+fn check_avatar(v: &Value, at: &str) -> Result<(), MiniError> {
+    let a = v.as_object().ok_or_else(|| inv(format!("{at}.avatar must be an object")))?;
+    let seed_ok = a.get("seed").and_then(Value::as_str).is_some_and(|s| (1..=AVATAR_SEED_MAX).contains(&s.chars().count()));
+    if !seed_ok {
+        return Err(inv(format!("{at}.avatar.seed must be 1 to {AVATAR_SEED_MAX} characters")));
+    }
+    if let Some(h) = a.get("hue").filter(|h| !h.is_null()) {
+        let whole = h.as_u64().or_else(|| h.as_f64().filter(|f| f.fract() == 0.0 && *f >= 0.0 && *f < AVATAR_HUES as f64).map(|f| f as u64));
+        if !whole.is_some_and(|n| n < AVATAR_HUES) {
+            return Err(inv(format!("{at}.avatar.hue must be a whole number from 0 to {}", AVATAR_HUES - 1)));
+        }
+    }
+    if let Some(g) = a.get("glyph").filter(|g| !g.is_null()) {
+        if !g.as_str().is_some_and(|s| s.chars().count() <= AVATAR_GLYPH_MAX) {
+            return Err(inv(format!("{at}.avatar.glyph must be at most {AVATAR_GLYPH_MAX} characters")));
+        }
+    }
+    Ok(())
+}
+
 fn inv(msg: impl Into<String>) -> MiniError {
     MiniError::invalid(msg.into())
 }
@@ -397,6 +423,9 @@ pub fn validate_data(v: &Value) -> MiniResult<()> {
             }
             check_open(io.get("open"), &at)?;
             check_action(io.get("action"), &at)?;
+            if let Some(a) = io.get("avatar").filter(|a| !a.is_null()) {
+                check_avatar(a, &at)?;
+            }
         }
     }
     match kind {
@@ -625,5 +654,52 @@ mod tests {
         assert!(validate_data(&json!({"kind": "markdown", "markdown": "**hi**", "footer": {"text": "All", "open": {"app": "x"}}})).is_ok());
         assert!(validate_data(&json!({"kind": "pie"})).is_err());
         assert!(validate_data(&json!([])).is_err());
+    }
+
+    fn row_with_avatar(avatar: Value) -> Value {
+        json!({"kind": "list", "items": [{"title": "A", "avatar": avatar}]})
+    }
+
+    #[test]
+    fn row_avatar_accepts_valid_shapes() {
+        assert!(validate_data(&row_with_avatar(json!({"seed": "ada", "hue": 200, "glyph": "A"}))).is_ok());
+        assert!(validate_data(&row_with_avatar(json!({"seed": "ada"}))).is_ok());
+        assert!(validate_data(&row_with_avatar(json!({"seed": "ada", "hue": null, "glyph": null}))).is_ok());
+        assert!(validate_data(&row_with_avatar(Value::Null)).is_ok());
+        assert!(validate_data(&row_with_avatar(json!({"seed": "ada", "hue": 200.0}))).is_ok());
+        assert!(validate_data(&row_with_avatar(json!({"seed": "ada", "hue": 0}))).is_ok());
+        assert!(validate_data(&row_with_avatar(json!({"seed": "ada", "hue": 359}))).is_ok());
+        assert!(validate_data(&row_with_avatar(json!({"seed": "ada", "extra": [1]}))).is_ok());
+        assert!(validate_data(&json!({"kind": "list", "items": [{"title": "A"}]})).is_ok());
+    }
+
+    #[test]
+    fn row_avatar_refusals_name_the_row() {
+        let cases = [
+            (json!("ada"), "items[0].avatar must be an object"),
+            (json!([]), "items[0].avatar must be an object"),
+            (json!({}), "items[0].avatar.seed must be 1 to 64 characters"),
+            (json!({"seed": 5}), "items[0].avatar.seed must be 1 to 64 characters"),
+            (json!({"seed": ""}), "items[0].avatar.seed must be 1 to 64 characters"),
+            (json!({"seed": "a".repeat(65)}), "items[0].avatar.seed must be 1 to 64 characters"),
+            (json!({"seed": "a", "hue": 200.5}), "items[0].avatar.hue must be a whole number from 0 to 359"),
+            (json!({"seed": "a", "hue": -1}), "items[0].avatar.hue must be a whole number from 0 to 359"),
+            (json!({"seed": "a", "hue": 360}), "items[0].avatar.hue must be a whole number from 0 to 359"),
+            (json!({"seed": "a", "hue": "200"}), "items[0].avatar.hue must be a whole number from 0 to 359"),
+            (json!({"seed": "a", "glyph": 7}), "items[0].avatar.glyph must be at most 16 characters"),
+            (json!({"seed": "a", "glyph": "g".repeat(17)}), "items[0].avatar.glyph must be at most 16 characters"),
+        ];
+        for (avatar, want) in cases {
+            let err = validate_data(&row_with_avatar(avatar.clone())).expect_err(&format!("{avatar} should be refused"));
+            assert!(err.message.contains(want), "{avatar}: got {:?}, wanted {want}", err.message);
+        }
+    }
+
+    #[test]
+    fn row_avatar_seed_counts_characters_not_bytes() {
+        assert!(validate_data(&row_with_avatar(json!({"seed": "a".repeat(64)}))).is_ok());
+        assert!(validate_data(&row_with_avatar(json!({"seed": "é".repeat(64)}))).is_ok());
+        assert!(validate_data(&row_with_avatar(json!({"seed": "é".repeat(65)}))).is_err());
+        assert!(validate_data(&row_with_avatar(json!({"seed": "a", "glyph": "é".repeat(16)}))).is_ok());
     }
 }

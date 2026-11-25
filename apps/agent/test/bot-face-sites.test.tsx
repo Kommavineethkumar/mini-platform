@@ -1,0 +1,153 @@
+// @vitest-environment happy-dom
+// Every place the Agent app names a bot beyond its own chat draws that bot's avatar, in its state: the command
+// palette, the @ mention menu, Mail, Work, the card of a hand-off and the Inspector's Bot tab. A chat that is not a
+// bot keeps its icon.
+import { botLook } from "@mini/kit";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { Step } from "../src/core/types";
+import { CommandPalette, paletteCommands } from "../src/ui/CommandPalette";
+import { MentionMenu, mentionItems } from "../src/ui/Composer";
+import { Controller } from "../src/ui/controller";
+import { Inspector } from "../src/ui/Inspector";
+import { MailView } from "../src/ui/MailView";
+import { SubagentCard } from "../src/ui/parts";
+import { WorkView } from "../src/ui/WorkView";
+
+type Listener = (v: unknown) => void;
+type CasArg = { key: string; expected: { present: boolean; value?: unknown }; replacement: { present: boolean; value?: unknown } };
+
+function stub() {
+  const kv = new Map<string, unknown>();
+  const listeners = new Map<string, Set<Listener>>();
+  const mini = {
+    context: { workspace: "local:w" },
+    settings: {},
+    on(ev: string, cb: Listener) {
+      const set = listeners.get(ev) ?? new Set<Listener>();
+      listeners.set(ev, set);
+      set.add(cb);
+      return () => set.delete(cb);
+    },
+    kv: {
+      get: async (k: string) => kv.get(k),
+      set: async (k: string, v: unknown) => void kv.set(k, structuredClone(v)),
+      delete: async (k: string) => void kv.delete(k),
+    },
+    model: { models: async () => [{ id: "m1", provider: "p", default: true }] },
+    cap: async (c: string, op: string, arg: CasArg) => {
+      if (c === "storage.kv" && op === "compareExchange") {
+        const old = kv.get(arg.key);
+        const expected = arg.expected.present ? arg.expected.value : undefined;
+        if (JSON.stringify(old) !== JSON.stringify(expected)) return { swapped: false };
+        if (arg.replacement.present) kv.set(arg.key, structuredClone(arg.replacement.value)); else kv.delete(arg.key);
+        return { swapped: true };
+      }
+      return c === "actions.invoke" && op === "list" ? { actions: [] } : {};
+    },
+    capStream: async function* () {
+      yield { type: "text", text: "Sure." };
+      yield { type: "done", stopReason: "end_turn", usage: { inputTokens: 1, outputTokens: 1 } };
+    },
+    actions: { list: async () => [] },
+    ui: { setTitle() {}, island() {}, openView() {} },
+    invoke: async () => ({ status: "ok", output: {} }),
+  };
+  return { mini, kv };
+}
+
+const INIT = { settings: {}, token: "t", hostUrl: "http://h", app: { id: "dev.mini.agent", version: "1" }, view: { id: "main", instance: "i", slot: "pane" }, context: { workspace: "local:w" }, theme: "light" } as never;
+
+async function controller(s = stub()) {
+  const c = new Controller(s.mini as never, INIT);
+  await c.load({ openLast: false });
+  return { c, s };
+}
+
+
+let root: HTMLElement;
+beforeEach(() => { root = document.createElement("div"); document.body.append(root); });
+afterEach(() => { render(null, root); root.remove(); });
+
+/** A workspace with the bot Scout, a plain chat, and a new chat open (so neither is the one being looked at). */
+async function workspace() {
+  const { c } = await controller();
+  await c.createBot("Scout", "Reviewer", "Review code.");
+  const scout = c.state.conv?.id ?? "";
+  c.newChat();
+  return { c, scout };
+}
+
+const hue = (id: string) => String(botLook(id).hue);
+const drawnHue = (el: Element | null | undefined) => el?.querySelector<HTMLElement>(".mini-bot")?.style.getPropertyValue("--bot-h");
+
+describe("a bot's avatar where the app names it", () => {
+  it("is in the command palette's row for the bot, and a command keeps its icon", async () => {
+    const { c, scout } = await workspace();
+    const cmds = paletteCommands(c, c.state);
+    expect(cmds.find((x) => x.id === `open.${scout}`)?.botId).toBe(scout);
+    expect(cmds.find((x) => x.id === "chat.new")?.botId).toBeUndefined();
+    await act(() => c.togglePalette(true));
+    await act(() => render(<CommandPalette c={c} s={c.state} />, root));
+    const rows = [...root.querySelectorAll(".ag-palette-item")];
+    const row = rows.find((r) => r.textContent?.includes("Scout"));
+    expect(drawnHue(row)).toBe(hue(scout));
+    expect(row?.querySelector(".mini-bot")?.getAttribute("data-state")).toBe("idle");
+    expect(rows.find((r) => r.textContent?.includes("New chat"))?.querySelector(".mini-bot")).toBeNull();
+  });
+
+  it("is in the @ mention menu beside the bot, and a skill keeps its icon", async () => {
+    const { c, scout } = await workspace();
+    const s = { ...c.state, skills: [{ id: "profile:bug-hunt", name: "bug-hunt", description: "Find a bug", source: "profile" }] };
+    const items = mentionItems(s, "@", { kind: "bot", query: "", start: 0, end: 1 } as never);
+    expect(items.map((x) => x.kind)).toContain("bot");
+    await act(() => render(<MentionMenu s={s} items={items} active={0} onPick={() => undefined} />, root));
+    const rows = [...root.querySelectorAll(".mrow")];
+    expect(drawnHue(rows.find((r) => r.textContent?.includes("Scout")))).toBe(hue(scout));
+    const others = rows.filter((x) => !x.textContent?.includes("Scout"));
+    expect(others.length).toBeGreaterThan(0);
+    for (const r of others) expect(r.querySelector(".mini-bot")).toBeNull();
+  });
+
+  it("heads the bot's mail", async () => {
+    const { c, scout } = await workspace();
+    const s = { ...c.state, mail: { loading: false, bots: [{ id: scout, title: "Scout", records: [], unread: 0 }] } };
+    await act(() => render(<MailView c={c} s={s} />, root));
+    expect(drawnHue(root.querySelector(".ag-mail-bot header"))).toBe(hue(scout));
+  });
+
+  it("heads the bot's work", async () => {
+    const { c, scout } = await workspace();
+    const s = { ...c.state, work: { loading: false, team: true, bots: [{ id: scout, title: "Scout", tasks: [] }] } };
+    await act(() => render(<WorkView c={c} s={s} />, root));
+    expect(drawnHue(root.querySelector(".ag-mail-bot header"))).toBe(hue(scout));
+  });
+
+  it("is on the card of a hand-off to the bot, and a sub-task keeps its icon", async () => {
+    const { c, scout } = await workspace();
+    const step = { id: "st", kind: "tool", title: "Hand off", status: "ok", startedAt: 1, virtual: "handoff", subBotId: scout, subBotTitle: "Scout" } as unknown as Step;
+    await act(() => render(<SubagentCard step={step} c={c} />, root));
+    expect(drawnHue(root.querySelector(".sub-card"))).toBe(hue(scout));
+    await act(() => render(<SubagentCard step={{ ...step, virtual: "delegate", subBotId: undefined, subBotTitle: undefined } as unknown as Step} c={c} />, root));
+    expect(root.querySelector(".sub-card .mini-bot")).toBeNull();
+  });
+
+  it("heads the Inspector's Bot tab, beside the bot's name", async () => {
+    const { c, scout } = await workspace();
+    await act(async () => { await c.open(scout); c.toggleInspector(true, "bot"); });
+    await act(() => render(<Inspector c={c} s={c.state} />, root));
+    const body = root.querySelector(".ag-inspector-body");
+    expect(body?.textContent).toContain("Scout");
+    expect(drawnHue(body)).toBe(hue(scout));
+    expect(body?.querySelector(".mini-bot")?.getAttribute("data-state")).toBe("idle");
+  });
+
+  it("falls back to the icon for a bot this view does not know", async () => {
+    const { c } = await workspace();
+    const s = { ...c.state, mail: { loading: false, bots: [{ id: "gone", title: "Gone", records: [], unread: 0 }] } };
+    await act(() => render(<MailView c={c} s={s} />, root));
+    expect(root.querySelector(".ag-mail-bot header .mini-bot")).toBeNull();
+    expect(root.querySelector(".ag-mail-bot header svg")).not.toBeNull();
+  });
+});

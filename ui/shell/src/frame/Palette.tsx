@@ -4,7 +4,7 @@
 // Supports both in-window modal (`Palette`) and standalone floating native window (`<Palette standalone />`).
 // WAI-ARIA combobox + listbox (Z1).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Icon, Kbd, Pill, Segmented, Tile, formatShortcut, useFocusScope, textPx } from "@mini/kit";
+import { BotAvatar, Button, Icon, Kbd, Pill, Segmented, Tile, formatShortcut, useFocusScope, textPx } from "@mini/kit";
 import type { ActionInfo } from "@mini/types";
 import { loadUsage, recordAction, usageInfo } from "../state/usage";
 import { api, explain } from "../api/client";
@@ -19,6 +19,7 @@ import { paletteCommands, runCommand } from "./commands";
 import { focusFrontView, focusOrigin, returnFocus } from "./focusReturn";
 import { calculate, type CalcResult } from "../state/calc";
 import { matchQuicklinks, parseQuicklinks, QUICKLINKS_KEY, type Quicklink, type QuicklinkMatch } from "../state/quicklinks";
+import { botPictures, clearBotPictures, loadBotPictures } from "../state/botPictures";
 import { CROSS_MIN_CHARS, botTriggerInput, checkHit, currentHits, failureNotice, hitTarget, matches, searchWorkspace, type CrossHit, type CrossKind, type CrossResult } from "../state/crossSearch";
 import { openUrl } from "../state/openUrl";
 import { readSetting } from "../state/store";
@@ -185,6 +186,15 @@ function FieldInput({ f, value, error, onChange, onEnter, inputRef }: { f: Field
   );
 }
 
+/** What stands beside a result: a bot's own avatar in the state it is in, the kind's tile for everything else. */
+function ItemMark({ it, size, radius = 8 }: { it: PaletteItem; size: number; radius?: number }) {
+  const hit = it.kind === "bot" ? (it.data as CrossHit | undefined) : undefined;
+  // The name is on the row beside it, so the avatar carries no label of its own.
+  // The picture is read after the rows are up (`loadBotPictures`); until it comes, and when it cannot be read, the face is drawn from the look.
+  if (hit?.look) return <BotAvatar seed={hit.look.seed} hue={hit.look.hue} glyph={hit.look.glyph} src={hit.ref ? botPictures.value[hit.ref] : undefined} state={hit.state} size={size} />;
+  return <Tile icon={it.icon ?? (it.kind === "app" ? "box" : "doc")} size={size} radius={radius} />;
+}
+
 function TilePreview({ op }: { op: TileOp }) {
   const style =
     op === "left" ? { gridColumn: "1 / 2", gridRow: "1 / 3" }
@@ -276,6 +286,13 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     const t = setTimeout(() => { void searchWorkspace(query, actions, api.invoke, contexts.value?.active).then((r) => { if (live && r.workspace === activeWorkspaceId.value) setCross({ ...r, q: query }); }); }, 180);
     return () => { live = false; clearTimeout(t); };
   }, [q, scope, actions, locked, ws]);
+  // Bots' own pictures, once their rows are shown. They are kept while the palette is open (a picture is asked for once, not
+  // per keystroke) and forgotten when it closes or the workspace changes.
+  useEffect(() => {
+    if (cross.workspace !== ws) return;
+    void loadBotPictures(cross.hits, actions, api.invoke, contexts.value?.active);
+  }, [cross, actions, ws]);
+  useEffect(() => { clearBotPictures(); return clearBotPictures; }, [ws]);
   const notice = !locked && scope === "all" && cross.q === q.trim() && cross.workspace === ws ? failureNotice(cross.failed) : null;
 
   // Focus before the first paint so keys typed right after ⌘K / ⇧⌘K are not lost. What had focus first gets it back when
@@ -572,7 +589,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const detail = cur && (
     <div class="pal-detail">
       <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
-        <Tile icon={cur.icon ?? (cur.kind === "app" ? "box" : "doc")} size={34} radius={10} />
+        <ItemMark it={cur} size={34} radius={10} />
         <div style={{ minWidth: 0 }}>
           <div style={{ fontWeight: 600, fontSize: textPx(13.5) }}>{cur.title}</div>
           <div class="mono muted" style={{ fontSize: textPx(11.5), overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{cur.sub}</div>
@@ -730,7 +747,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
                     <button type="button" key={it.id} id={optionId(it.id)} class={`pal-item${it.kind === "calc" ? " calc" : ""}`} role="option" aria-selected={selected} aria-setsize={flat.length} aria-posinset={flat.indexOf(it) + 1} tabIndex={-1}
                       onMouseMove={() => { const i = flat.indexOf(it); if (i !== sel) setSel(i); }}
                       onClick={() => { const i = flat.indexOf(it); setSel(i); if (it.kind === "action") { const fs = schemaToFields((it.data as ActionInfo).input); if (fs.length) { setTimeout(() => firstField.current?.focus(), 0); return; } } run(it); }}>
-                      <Tile icon={it.icon ?? (it.kind === "app" ? "box" : "doc")} size={28} />
+                      <ItemMark it={it} size={28} />
                       <span class="tl"><span class="a">{it.title}</span>{it.sub && <span class="b">{it.sub}</span>}</span>
                       {selected && <Kbd>↵</Kbd>}
                     </button>

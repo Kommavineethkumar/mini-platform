@@ -1,5 +1,6 @@
 // Glue between the controller's Platform and the real thing: the Mini SDK, the browser's audio and speech APIs.
 import type { Mini } from "@mini/sdk";
+import { BOT_PICTURE_ACTION, botLookOf, readBotPictures } from "@mini/types";
 import type { Platform } from "../controller";
 import type { BotTarget, RunInfo } from "../core/handoff";
 import { speechProviders, type ModelEntry } from "../core/providers";
@@ -57,11 +58,23 @@ export function createHost(mini: Mini, getSettings: () => VoiceSettings): Host {
       // No Agent installed: the host would answer 404 (and the browser logs it), so ask the action list instead of the Agent.
       if (agent !== true) await refreshAgent();
       if (agent === false) throw new Error("The Agent app is not installed.");
+      const listed = await mini.invoke("agent.bots.list.v1", { limit: 100 }).catch(() => undefined);
+      const rows = listed?.status === "ok" ? (listed.output as { bots?: unknown }).bots : undefined;
+      if (Array.isArray(rows)) {
+        return rows.flatMap((b: { id?: unknown; title?: unknown; look?: unknown }) => {
+          if (typeof b?.id !== "string" || typeof b.title !== "string") return [];
+          // An Agent from before looks sends none: that bot stays without one.
+          return [{ id: b.id, title: b.title, ...(typeof b.look === "object" && b.look !== null ? { look: botLookOf(b.look, b.id) } : {}) }];
+        });
+      }
+      // An Agent from before the bot list: its chats that are bots, drawn from their ids.
       const response = await mini.invoke("agent.conversations.list.v1", { limit: 100 });
       if (response.status !== "ok") throw new Error("The Agent bot list is unavailable.");
       const result = response.output as { conversations?: (BotTarget & { bot?: boolean; archived?: boolean })[] };
       return (result.conversations ?? []).filter((c) => c.bot === true && !c.archived).map(({ id, title }) => ({ id, title }));
     },
+    // After the list is on screen: a bot with its own picture is drawn with it. Never rejects, a failure leaves that bot's face as it was.
+    botPictures: (bots, have) => readBotPictures(bots, (id) => mini.invoke(BOT_PICTURE_ACTION, { botId: id }).then((r) => (r.status === "ok" ? r.output : undefined)), { have }),
     async target() { return (await mini.kv.get<string>("voice.target")) ?? ""; },
     async ask(prompt, conversationId, mustExist) {
       void mini.kv.set("voice.lastConversation", conversationId).catch(() => {});
