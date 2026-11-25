@@ -718,3 +718,37 @@ Not covered (recorded as open items): data of a workspace this Mini no longer ha
 **Processes.** After the runs, `pgrep -fl "mini serve|mini-portal|vite"` showed only a `rustc` building `mini_portal` into `/tmp/mini-neon-cold-build-bench`. That is not from this task and was left alone.
 
 **Left for Task 13a (controller).** `sdk/types/index.ts` (`dataVersion?: number` on the manifest type), `developer/manifest.md` (the field, the `migrateData` export with its `{ from, to }` input and 60 s limit, the refusals, the `storage.kv`-only limit), `docs/CONTRACT.md` (the same contract).
+
+### Task 13 fix round 1 (2026-11-25)
+
+Review: spec FAIL, quality Needs changes. Commits d6d0cee9 (host), 23e195b4 (refresh path and tests), 23ec8cd2 (SDK, docs, e2e).
+
+**Order of effects during an update that raises `dataVersion`** (`apps::finish_install_with`, `apps::migrate`):
+1. Refuse before anything changes: a lower `dataVersion` (`data_too_new`); stored data over 16 MB (`data_too_large`).
+2. Take the app's hold: other writes to `app:<id>:*` are refused ("Name is updating; try again in a moment."); reads go on.
+3. Stop the old version's worker calls and terminals.
+4. Write the journal (`core:migration-journal`, key = app id): the copy of every `app:<id>:*` row, the kept and new versions.
+5. Call `migrateData({from, to})` once per workspace with data, 60 s each, through an env that offers only the app's own `storage.kv`. When the call ends or its time runs out, its lease ends and later writes from it are refused.
+6. On failure: put the copy back in one transaction, clear the journal, record the failure; the old version stays.
+7. On success: record the new version, then clear the journal; the probation record keeps the copy and a digest of the data after the migration for a day.
+8. Release the hold (also on panic or early return: `Hold` releases on drop).
+If Mini stops between 4 and 7, the next start finds the journal: if the new version was recorded it only clears it, otherwise it puts the copy back and records "Mini stopped while X was moving its data…".
+
+**Where an app's data can live, and whether the migration covers it**
+
+| Store | Covered | Why |
+| --- | --- | --- |
+| `storage.kv` (`app:<id>:<workspace>`) | yes: copied, migrated, put back, digested | the migration's only capability |
+| `storage.person` (`app:<id>:~person`) | yes, the same way | it lives under `app:<id>:`, so the copy takes it; `migrateData` is called for it like a workspace |
+| Settings (`core:app-settings`) and org settings (portal) | no | owned by the person or the org admin and shaped by the manifest's `settings`, not by app code |
+| Vault items | no | sealed, never readable by a migration; the app reads them by id |
+| Portal-synced org data (`core:org-cache`) | no | a cache of the portal; refetched |
+| Files under `host.fs`, git working trees | no | the person's files, not the app's store |
+| Widget state, layouts | no | host-owned (`core:layouts`, widget pushes are recomputed) |
+| Browser-side storage in the app's frame (localStorage, IndexedDB) | no | lives in the webview profile; the host cannot read it |
+
+Copy and probation retention: the journal exists only while the migration runs (cleared on success, failure or recovery); the probation copy is deleted when probation ends (a day), when the version is confirmed, on rollback, and on uninstall.
+
+**Proof.** Rust: `cargo test -p mini-contract -p mini-store -p mini-runtime -p mini-host -p mini --locked`: 841 passed, 0 failed. `tests/updates.rs` 16/16 three runs in a row. Failing first (each fix switched off, the named test run, then the file restored byte for byte): scope (C1) `a_migration_can_use_only_the_apps_own_storage` failed; time limit (C2) `a_migration_past_its_limit_is_refused_and_cannot_write_after_it` failed; hold (I1) `writes_to_the_data_wait_out_the_migration` failed; refresh (Q1) `refresh_bundled_installs_migrates_the_data_of_a_copy_that_raises_the_data_version` failed. e2e: `app-release.e2e.mjs` two runs, 100/100, 0 gaps (logs `.superpowers/sdd/2026-11-24-release-hardening-wave-2/task-13-fix1-e2e-run{1,2}.log`); new checks: a migration calling `shell.views` (granted) is refused and 1.0.0 keeps its data; the 0→2 jump arrives as one call `{from: 0, to: 2}`. `pnpm typecheck` 0, `pnpm lint` ratchet ok (clippy 98, unchanged), `tools/gate.sh --fast` all steps passed.
+
+**Changed during the round.** `data_too_large_to_copy_is_refused_before_anything_changes` expected "17 MB"; the size counted is the stored (sealed) size, which is what the copy costs, so the test now checks the message's shape and that the figure is over 16.
