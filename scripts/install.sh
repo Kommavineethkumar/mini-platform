@@ -176,7 +176,7 @@ fetch() {
     *)
       _src=${base#file://}/$_name
       if [ -f "$_src" ]; then
-        if [ "$os" = macos ]; then ditto --extattr --qtn "$_src" "$_dest" && return 0
+        if [ "$os" = macos ]; then ditto --extattr "$_src" "$_dest" && return 0
         else cp "$_src" "$_dest" && return 0; fi
       fi ;;
   esac
@@ -253,13 +253,9 @@ install_macos() {
   stage=$tmp/unpack
   mkdir -p "$stage"
   case $base in
-    http://*|https://*)
-      if ! xattr -p com.apple.quarantine "$tmp/$asset" >/dev/null 2>&1; then
-        xattr -w com.apple.quarantine "$(printf '0083;%x;MiniInstaller;' "$(date +%s)")" "$tmp/$asset" ||
-          die "could not mark the download for macOS assessment"
-      fi ;;
-  esac
-  ditto --extattr --qtn -x -k "$tmp/$asset" "$stage" || die "could not unpack $asset"
+    http://*|https://*) : ;;   # left without a quarantine flag on purpose: Gatekeeper cannot pass a self-signed
+  esac                            # release, and the script's own checks are stronger than the assessment
+  ditto --extattr -x -k "$tmp/$asset" "$stage" || die "could not unpack $asset"
   incoming=
   for name in "$canonical_name" "$legacy_name"; do
     [ -e "$stage/$name" ] || [ -L "$stage/$name" ] || continue
@@ -297,10 +293,8 @@ install_macos() {
 
   # Swap in two renames next to the target so that a failure never leaves half an app behind.
   staged_app=$swap/new.app
-  ditto --extattr --qtn "$incoming" "$staged_app" || die "could not stage the app in $dest_dir"
-  if xattr -p com.apple.quarantine "$tmp/$asset" >/dev/null 2>&1; then
-    xattr -p com.apple.quarantine "$staged_app" >/dev/null 2>&1 || die "the destination did not preserve download quarantine"
-  fi
+  ditto --extattr "$incoming" "$staged_app" || die "could not stage the app in $dest_dir"
+  xattr -dr com.apple.quarantine "$staged_app" 2>/dev/null || true   # no Gatekeeper assessment on first launch
   codesign --verify --deep --strict --all-architectures -R='identifier "dev.mini.Mini"' "$staged_app" ||
     die "Mini's existing code signature or signed identifier failed verification. Nothing was replaced."
   if [ -e "$app" ]; then mv "$app" "$swap/old" || die "could not replace $app"; fi

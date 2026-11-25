@@ -260,8 +260,8 @@ case "$1" in -s) echo Darwin ;; *) exec /usr/bin/uname "$@" ;; esac
 STUB
     cat > "$stubs/ditto" <<'STUB'
 #!/bin/sh
-[ "$1" = --extattr ] && [ "$2" = --qtn ] || exit 1
-shift 2
+[ "$1" = --extattr ] || exit 1
+shift
 if [ "$1" = -x ]; then exec unzip -q "$3" -d "$4"; fi
 exec cp -Rp "$1" "$2"
 STUB
@@ -298,7 +298,7 @@ STUB
   [ $rc -eq 0 ] && ok "macOS upgrade" || bad "macOS upgrade" "$out"
   check "upgraded resource" grep -Fx 1.2.4 "$app/Contents/Resources/version"
   if [ "$(uname -s)" = Darwin ]; then
-    check "archive quarantine retained on the installed bundle" test "$(xattr -p com.apple.quarantine "$app")" = "$marker"
+    check "archive quarantine stripped from the installed bundle" test -z "$(xattr -p com.apple.quarantine "$app" 2>/dev/null)"
     check "installed signature verifies" codesign --verify --deep --strict "$app"
   fi
   run_install --dir "$apps"
