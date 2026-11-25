@@ -205,8 +205,10 @@ try {
     await until("B's note listed", has(rb.frame, "The contract date may change", "aside.review"));
     must((await text(rb.frame, "aside.review")).includes("On revision 1, page 2."), "B's note is not shown on revision 1, page 2");
     const view = await A.api("GET", `/projects/${PROJ}/document-reviews`);
-    must(view.status === 200 && view.json.reviews[0].comments === 2, `A's host lists ${JSON.stringify(view.json).slice(0, 200)}`);
-    reviewId = view.json.reviews[0].id;
+    must(view.status === 200, `listing the project's reviews on A's host answered ${view.status}`);
+    const mine = view.json.reviews.find((x) => x.title.includes("vendor-plan"));
+    must(mine && mine.comments === 2, `A's host lists ${JSON.stringify(view.json).slice(0, 200)}`);
+    reviewId = mine.id;
     // A has done nothing since: the note is on A's screen only if the panel picked it up by itself. It does not: A's panel reads the
     // Portal when A opens or writes (docs/release/open-items.md), so the note reaches A's screen with A's next write, below.
     const live = await until("B's note on A's screen, with no action by A", has(ra.frame, "The contract date may change", "aside.review"), 5000).then(() => true, () => false);
@@ -235,6 +237,7 @@ try {
     await rb.frame.getByRole("button", { name: "Add comment" }).click();
     await until("B's late note listed", has(rb.frame, "Is sixty thousand the final budget?", "aside.review"));
     const view = await B.api("GET", `/document-reviews/${reviewId}`);
+    must(view.status === 200, `B reading the review (late note) answered ${view.status}`);
     const late = view.json.comments.find((n) => n.body === "Is sixty thousand the final budget?");
     must(late && late.revision === 1 && late.anchor.page === 1, `the late note was not stored on revision 1, page 1: ${JSON.stringify(late).slice(0, 300)}`);
     must(late.contentHash === sha(PDF1), "the late note does not carry the hash of the copy B was reading");
@@ -264,21 +267,28 @@ try {
     await ra.frame.getByLabel("Reply to Bob").first().press("Enter");
     await until("A's reply with its citation", has(ra.frame, "March is final", "aside.review"));
     const view = await B.api("GET", `/document-reviews/${reviewId}`);
+    must(view.status === 200, `B reading the review (what A answered) answered ${view.status}`);
     const bobNote = view.json.comments.find((n) => n.body.includes("contract date"));
     const answer = bobNote.replies.find((r) => r.body.includes("March is final"));
     must(bobNote.revision === 1 && bobNote.anchor.page === 2 && bobNote.onLatest.state === "moved" && bobNote.onLatest.pages[0] === 3, `Bob's note: ${JSON.stringify(bobNote).slice(0, 300)}`);
     must(answer && answer.cites.revision === 1 && answer.cites.page === 2, `the answer does not cite revision 1, page 2: ${JSON.stringify(answer).slice(0, 300)}`);
     const r1 = await B.api("GET", `/document-reviews/${reviewId}/revisions/1?pdf=1`);
+    must(r1.status === 200, `B reading revision 1 with its file answered ${r1.status}`);
     must(r1.json.revision.sha256 === sha(PDF1) && Buffer.from(r1.json.pdf, "base64").equals(PDF1), "revision 1 held by the Portal is not exactly the file A shared");
     const r2 = await B.api("GET", `/document-reviews/${reviewId}/revisions/2?pdf=1`);
+    must(r2.status === 200, `B reading revision 2 with its file answered ${r2.status}`);
     must(r2.json.revision.sha256 === sha(PDF2) && r2.json.revision.fileName === "vendor-plan.pdf", "revision 2 is not exactly the revised file");
     must(r1.json.pages.length === 3 && r1.json.pages[1].text.includes(V1_P2), "the pages held for revision 1 are not the three pages of the shared file");
   });
   await check("B, who did not share it, cannot add a revision or delete one", async () => {
     const revise = await B.api("POST", `/document-reviews/${reviewId}/revisions`, { baseRevision: 2, fileName: "vendor-plan.pdf", pdf: PDF2.toString("base64"), pages: [{ page: 1, text: V2_P1 }] });
     must(revise.status === REVISE_REFUSED, `B adding a revision answered ${revise.status}: ${JSON.stringify(revise.json).slice(0, 200)}`);
-    const snap = (await A.api("GET", `/document-reviews/${reviewId}`)).json.revisions[0].snapshotId ?? null;
-    const after = (await B.api("GET", `/document-reviews/${reviewId}`)).json;
+    const aView = await A.api("GET", `/document-reviews/${reviewId}`);
+    must(aView.status === 200, `A reading the review (snapshot id) answered ${aView.status}`);
+    const snap = aView.json.revisions[0].snapshotId ?? null;
+    const bView = await B.api("GET", `/document-reviews/${reviewId}`);
+    must(bView.status === 200, `B reading the review (after the refused upload) answered ${bView.status}`);
+    const after = bView.json;
     must(after.review.latestRevision === 2 && after.revisions.length === 2, "B's refused upload changed the review");
     if (snap) {
       const del = await B.api("DELETE", `/orgs/${ORG}/snapshots/${snap}`);
@@ -302,5 +312,7 @@ try {
   });
 } finally {
   await stopAll();
+  const leaked = procs.filter((q) => q.proc.exitCode === null).length;
+  console.log(`  leaked hosts and Portals after stopAll: ${leaked}`);
 }
-done([...A.t.errors, ...B.t.errors, ...dana.t.errors]);
+done([...(A?.t.errors ?? []), ...(B?.t.errors ?? []), ...(dana?.t.errors ?? [])]);

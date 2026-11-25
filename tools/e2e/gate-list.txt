@@ -19,12 +19,13 @@ capital.e2e.mjs
 change-set.e2e.mjs
 creative.e2e.mjs
 decisions.e2e.mjs
+# Added in Phase 3 Task 15 (P32): a versioned PDF reviewed in Reader by two hosts on one Portal.
+doc-review.e2e.mjs
 # Added in Phase 3 Task 5 (not from the baseline): 14 of 14 on two real-binary runs. It allows exactly two console
 # lines, each a 400 for the host's designed refusal of a UTF-8 read of logo.bin: one from the main view's binary-file
 # check and one from the narrow view reopening the session's tabs. It prints when it allows them. Task 5 allowed one and
 # passed, by inference, because the narrow view won a race with the 500 ms session write; it failed every gate run in Task 10.
 # Corrected in Task 10b (1dbbb616): 10 of 10 alone (docs/release/open-items.md).
-doc-review.e2e.mjs
 editor.e2e.mjs
 evidence.e2e.mjs
 # Added in Phase 3 Task 8 (baseline: 2 of 3 failed, the first on getByText('Add a custom preset')). The feature worked;
