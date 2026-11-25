@@ -43,7 +43,7 @@ Not failures, also outside the gate: canvas-perf.mjs (a benchmark: exit 0, write
 | Item | What was observed | Where seen | Provisional class | Phase 3 must |
 |---|---|---|---|---|
 | `pnpm build` rewrites `packages/catalog.json` | the tracked file is modified after every build | baseline "Dirtied by the build"; every gate run with the `build` step | not classified | decide whether the file is generated (untrack it) or must be stable (make the build deterministic) |
-| app-release.e2e.mjs passes with 2 known gaps (was 3) | exits 0, 58/58 checks pass, and prints 2 GAP lines: `[compat]` manifest has no maxHost/API range (a maxHost key is ignored); ~~`[owned-work]` a PTY the pilot spawned is still running after uninstall~~ **FIXED (Task 4, commit 46cc79c2; two runs, 58/58, 2 gaps)**; `[migration]` no host-run data migration on upgrade or rollback | baseline run (logs/e2e/app-release.log); it is in the gate as an exception to "every check passing" | not classified | decide for each gap: fix before release, or accept and document |
+| app-release.e2e.mjs passes with 1 known gap (was 3) | exits 0, 81/81 checks pass, and prints 1 GAP line: ~~`[compat]` manifest has no maxHost/API range (a maxHost key is ignored)~~ **FIXED (Task 12, commit ca8e5fa3; checks in 0c1f9c83; two runs at 76f36a4f, 81/81, 1 gap)**; ~~`[owned-work]` a PTY the pilot spawned is still running after uninstall~~ **FIXED (Task 4, commit 46cc79c2; two runs, 58/58, 2 gaps)**; `[migration]` no host-run data migration on upgrade or rollback | baseline run (logs/e2e/app-release.log); it is in the gate as an exception to "every check passing" | not classified | decide for each gap: fix before release, or accept and document |
 
 ## Found during Phase 3
 
