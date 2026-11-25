@@ -2,7 +2,8 @@
 // Extends tools/app-release-pilot.mjs (install, upgrade, rollback, refusals) with what that pilot leaves out:
 //   * an upgrade whose verification fails (empty background code) is refused and the installed version stays;
 //   * an upgrade that adds a permission installs nothing until the review is confirmed, and grants carry across versions;
-//   * the minHost range at its edges (older, equal, the final release of this prerelease, far newer) and an unknown range key;
+//   * the minHost and maxHost range at its edges (older, equal, the final release of this prerelease, far newer), a range that is not
+//     versions, and an update outside the range (refused, the installed version keeps running);
 //   * placement (the saved layout), settings and data survive upgrade, rollback and a failed upgrade;
 //   * a LIVE neighbour: a Terminal PTY session keeps the same id and process through the whole lifecycle;
 //   * package-owned work: a PTY the pilot app spawned is killed by Stop, and by uninstall.
@@ -231,11 +232,44 @@ async function main() {
     check("compat", `minHost ${label} → ${accept ? "installs" : "refused"}`, got === accept, (r.stderr || "").trim());
     if (got) await host("DELETE", `/apps/${id}?purge=1`);
   }
-  // An upper bound / API range is not part of the manifest today: a package cannot say "not on Mini 2".
-  const mx = stageMinimal("maxhost", "com.pilot.maxhost", { maxHost: "0.1.0" });
-  const mxr = mx.sha ? mini(["app", "install", mx.file, "--yes"]) : { status: 1, stderr: mx.packErr };
-  gap("compat", "manifest has no maxHost/API range; a maxHost key is", mxr.status === 0 ? "ignored (installed)" : "refused as unknown", "ignored (installed)", (mxr.stderr || "").trim().slice(0, 140));
-  if (mxr.status === 0) await host("DELETE", `/apps/com.pilot.maxhost?purge=1`);
+  // maxHost is the inclusive upper bound; minHost and maxHost together make the range an app declares.
+  const ranges = [
+    ["maxHost 0.1.0 (below this host)", { maxHost: "0.1.0" }, false, /0\.1\.0/],
+    ["maxHost 0.0.1 (far below)", { maxHost: "0.0.1" }, false, /0\.0\.1/],
+    [`maxHost equal ${HOST_VERSION}`, { maxHost: HOST_VERSION }, true],
+    ["maxHost 99.0.0 (above this host)", { maxHost: "99.0.0" }, true],
+    ["minHost 0.1.0 + maxHost 99.0.0 (inside)", { minHost: "0.1.0", maxHost: "99.0.0" }, true],
+    ["minHost 0.0.1 + maxHost 0.0.9 (below)", { minHost: "0.0.1", maxHost: "0.0.9" }, false, /0\.0\.1 to 0\.0\.9/],
+    ["minHost 2.0.0 + maxHost 1.0.0 (backwards)", { minHost: "2.0.0", maxHost: "1.0.0" }, false, /minHost/],
+    ["maxHost banana (not a version)", { maxHost: "banana" }, false, /maxHost/],
+  ];
+  const noUnknown = [];
+  for (const [label, extra, accept, message] of ranges) {
+    const id = `com.pilot.range${matrix.length}`;
+    const p = stageMinimal(`range${matrix.length}`, id, extra);
+    const r = p.sha ? mini(["app", "install", p.file, "--yes"]) : { status: 1, stderr: p.packErr };
+    const got = r.status === 0;
+    const err = (r.stderr || "").trim();
+    matrix.push({ ...extra, host: HOST_VERSION, installed: got, message: err });
+    check("compat", `${label} → ${accept ? "installs" : "refused"}`, got === accept, err);
+    if (message) check("compat", `${label}: the refusal names the range and this host`, message.test(err) && (extra.maxHost === "banana" || extra.minHost === "2.0.0" || err.includes(HOST_VERSION)), err);
+    if (!got) check("compat", `${label}: nothing registered`, !(await appRow(id)));
+    if (got) await host("DELETE", `/apps/${id}?purge=1`);
+    noUnknown.push(/unknown/i.test(err));
+  }
+  check("compat", "maxHost is a known manifest field (no unknown-field warning)", !noUnknown.some(Boolean));
+
+  // An update outside the declared range is refused and the installed version keeps working.
+  const v140 = stage("v140-range", "1.4.0", (m) => { m.maxHost = "0.1.0"; });
+  check("compat-update", "publish 1.4.0 (declares maxHost 0.1.0)", (await publish(v140)).status === 200);
+  const before = await appRow(APP);
+  const notesBefore = noteCount();
+  const refused = await host("POST", `/apps/${APP}/update`, { version: "1.4.0" });
+  const badMsg = JSON.stringify(refused.body);
+  check("compat-update", "an update outside the range is refused with the range and this host", refused.status >= 400 && /0\.1\.0/.test(badMsg) && badMsg.includes(HOST_VERSION), badMsg.slice(0, 200));
+  const after = await appRow(APP);
+  check("compat-update", "the installed version stays in place and enabled", after?.version === before?.version && after?.enabled === before?.enabled, `${before?.version} -> ${after?.version}`);
+  check("compat-update", "it still runs: a call reaches it and its data is all there", mini(["call", "notes.list.v1", "{}"]).status === 0 && noteCount() === notesBefore && notesBefore > 0, `count ${noteCount()} (was ${notesBefore})`);
 
   // ---------------------------------------------------------------- package-owned work
   let ptok2 = await appToken(APP);

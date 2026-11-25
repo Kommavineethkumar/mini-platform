@@ -5,7 +5,7 @@
 # without a recorded reason (move it to "Not in the gate yet" below with the failure text).
 #
 # Source: docs/release/baseline-2026-11-23.md. Each entry passed there with every check passing, except
-# app-release: it exits 0 with 58/58 checks passing and 2 known gaps it prints as GAP (see
+# app-release: it exits 0 with 81/81 checks passing and 1 known gap it prints as GAP (see
 # docs/release/open-items.md).
 # Environment the gate run honours: MINI_E2E_BINARY (set by --binary), CHROME (system Chrome path),
 # MINI_SHOTS (screenshot and output directory; set it to keep output out of /tmp).
