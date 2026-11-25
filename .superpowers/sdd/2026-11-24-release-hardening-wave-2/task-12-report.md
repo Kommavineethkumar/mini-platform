@@ -49,7 +49,7 @@ See the wave-log section below (publish refuses outside-range packages; ui/shell
 | 7 | `mini app check` | appdev.rs:561 → apps.rs:107 | yes, same message |
 | 8 | Rollback of a failed start: `rollback` | updates.rs:717 | no, by design: it restores the version that was installed before, which was accepted when installed |
 
-Also: the Portal's suggestion list (portal.rs:744) and `publish` (portal.rs:771) call `parse_package`, so a package outside this Mini's range is refused at publish and is not suggested (see concerns). So 7 of 8 paths use the one check; rollback does not.
+Corrected in fix round 1: publish, `mini app check` and `parse_package` check the syntax only; see the Fix round 1 section.
 
 **P4 acceptance checks (handoff lines 32-37, audit-a.md P4 table).** Only the range check is new; P4 as a whole is not verified.
 
@@ -79,4 +79,13 @@ Also: the Portal's suggestion list (portal.rs:744) and `publish` (portal.rs:771)
 
 **`crates/mini-host/src/dispatch.rs` (1 line).** `blank_manifest()` builds a `Manifest` field by field; adding `max_host` to `Manifest` made it a compile error, so it gets `max_host: None`. A merge risk under ruling 8, with `crates/mini-contract` and `crates/mini-host/src/apps.rs` (the main checkout has an uncommitted change in apps.rs).
 
-**Concerns.** (1) Publish from a Mini outside a package's own range is refused, because publish parses the package with the same check; a team on a newer Mini cannot publish an app whose `maxHost` is below it. Left as is. (2) The P4 research document still shows the GAP. (3) The e2e wall time of about 2 s per run is what the shell measured; not independently explained. (4) Run 2's ui/shell failures are load timeouts, not reproduced alone.
+**Concerns.** (1) [Superseded by fix round 1: publish does not check the range.] (2) The P4 research document still shows the GAP. (3) The e2e wall time of about 2 s per run is what the shell measured; not independently explained. (4) Run 2's ui/shell failures are load timeouts, not reproduced alone.
+
+## Fix round 1 (final)
+Code commit d009de05 (after 57b2e832). Details are in docs/release/wave-2-log.md, "Fix round 1".
+- `parse_package` callers: apps.rs:828 install (check yes), updates.rs:455 update (yes), apps.rs:710 bundled refresh (yes), apps.rs:1338 dev link (yes, direct), portal.rs:746 suggestion list (yes), portal.rs:771 publish (no), appdev.rs:561 `mini app check` (no; prints a note).
+- Failing-first shown for each site; wording asserted exactly; pre-release example documented and tested; open-items entry for installed apps after a host upgrade and for rollback; UI shows the host's message (InstallFlow.tsx:43, ErrorNote :66/:93).
+- e2e at d009de05: run 1 exit 0, 84/84, 1 GAP ([migration]), load 12.31; run 2 exit 0, 84/84, 1 GAP, load 12.31.
+- Gates: cargo test -p mini-contract -p mini-host -p mini exit 0; cargo clippy workspace no new warnings (ratchet passes); typecheck 0, lint 0, `gate.sh --fast` 0 (check-case, typecheck, lint, test, cargo-test all PASS).
+- Concerns: the e2e cannot publish out of range through the host (no HTTP publish route); cargo fmt --check reports diffs in files I did not touch (build.rs, other lines of appdev.rs).
+
