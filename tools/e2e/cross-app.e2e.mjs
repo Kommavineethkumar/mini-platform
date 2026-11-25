@@ -157,7 +157,7 @@ try {
   });
   // A private tab cannot be driven here: in this preview shell it has no engine (apps/browser/src/pages.ts:115, iframeIsolationError),
   // so the page never loads and the address pill stays on the previous tab. The guards are covered by unit tests
-  // (apps/browser/src/core/share.test.ts, tabDrag.private.test.ts, ui/Main private-check tests); see docs/release/open-items.md.
+  // (apps/browser/src/core/share.test.ts, tabDrag.private.test.ts, integrations.private.test.ts). The Main.tsx wiring (the toast and the disabled menu item) is not unit tested; see docs/release/open-items.md.
   await check("XA-07: the chooser for ask.agent lists exactly the apps that declare it (only the Agent)", async () => {
     await page.getByRole("button", { name: "More", exact: false }).first().click();
     await page.getByRole("menuitem", { name: /Ask Agent about Page/ }).click();

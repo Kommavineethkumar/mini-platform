@@ -578,7 +578,7 @@ Gate results:
 
 - `tools/e2e/cross-app.e2e.mjs` (new, in the gate list): on the real binary, in Mini's shell, opens a page in the Browser, picks "Ask the Agent about this page", checks the chooser lists exactly the apps that declare `ask.agent` (only the Agent), and checks the page arrives as a labelled attachment with the prompt filled in. The model is the local OpenAI-compatible mock from `change-set.e2e.mjs` (it stood in for the model); the Agent's write is approved in Requests and the Agent's own "Open in Editor" puts the text in the Editor. Loop counts are in the fix round 1 section below (this line's earlier counts were wrong).
 - Private state: `apps/browser/src/integrations.private.test.ts` and `apps/agent/test/launch.test.ts` build the real payloads and fail when a private field is added (shown by adding one). `apps/browser/src/integrations.ts` refuses private pages.
-- Known gap recorded in open-items: "Share page…" still accepts a private tab.
+- (Superseded: "Share page…" accepted a private tab at first; fixed in fix round 1, a01ba044, and the row is kept struck through in open-items.)
 - `pnpm typecheck` 0, `pnpm lint` 0 (ratchet ok), `bash tools/gate.sh --fast` exit 0 (typecheck 20 s, lint 29 s, test 70 s, cargo-test 244 s).
 
 Task 11 fix round 1 (finish): AP-05's Meta+T fallback is gone; the e2e now opens the second tab from the More menu ("New tab") and passed 2 of 2 full runs plus 3 earlier runs after the fix (before it, AP-05 timed out: its "Tabs" chip click was the old fallback's cause). The private-tab e2e check was removed: a private tab has no engine in the preview shell (pages.ts:115), so the guards stay unit-tested (browser 1093 passed, agent 1780 passed). Typecheck, lint-ratchet, `gate.sh --fast` all passed.
@@ -604,3 +604,7 @@ Each check, the assertion that covers it, or "not proven" with the reason. The o
 
 ### Task 11 fix round 1: AP-05 loop and final gate (2026-11-25)
 Fresh build (CARGO_INCREMENTAL=0, empty target). Loop of 40 runs of cross-app.e2e.mjs: 40 of 40 "all passed" (10 alone, 30 beside a `pnpm --filter ./apps/browser test` loop; load 7 to 21; 6-9 s each). An earlier, lost loop had failed 6 of 32 at load 20-37 in the address pill click; cause not established (open-items). Two final consecutive full runs: all passed, all passed. `pnpm typecheck` exit 0, `pnpm lint` exit 0, `bash tools/gate.sh --fast` exit 0 (all steps passed).
+
+### Task 11 fix round 2 (2026-11-25)
+- A private tab's drag payload no longer carries its address or title (`apps/browser/src/tabDrag.ts`); exits table added to docs/design/cross-app-flow.md; doc and open-items corrections.
+- Rule 16 build from empty; cross-app.e2e.mjs two consecutive passes: all passed, all passed. `pnpm typecheck` exit 0, `pnpm lint` exit 0, `bash tools/gate.sh --fast` exit 0 on the second run (the first run's ui/shell tests failed 29 under load average ~33, and passed alone; recorded, not retried silently).

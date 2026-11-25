@@ -8,7 +8,8 @@ import type { Tab } from "./core/types";
 export const TAB_MIME = "application/x-mini-browser-tab";
 export function startTabDrag(event: DragEvent, tab: Tab) {
   if (!event.dataTransfer) return;
-  const payload: DragTab = { appId: mini.app.id, tabId: tab.id, url: tab.url, title: pageTitle(tab), sourceInstance: instanceId() };
+  // A private tab's address and title stay out of the payload too: any app can read the drag data, and the shell only needs the ids to move the tab.
+  const payload: DragTab = { appId: mini.app.id, tabId: tab.id, url: tab.private ? "" : tab.url, title: tab.private ? "" : pageTitle(tab), sourceInstance: instanceId() };
   event.dataTransfer.effectAllowed = "move";
   event.dataTransfer.setData(TAB_MIME, JSON.stringify(payload));
   // A private tab's address stays out of the drag data other apps can read.
