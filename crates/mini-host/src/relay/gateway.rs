@@ -182,27 +182,8 @@ pub async fn guard(State(state): State<S>, mut req: Request, next: Next) -> Resp
             _ => StatusCode::UNAUTHORIZED.into_response(),
         };
     }
-    if asset_prefix.is_none() && method == Method::GET && path.starts_with("/apps/") {
-        if let Some(session) = &session {
-            // The cookie is `SameSite=None`, so another site's `<script src>` carries it too; the
-            // grant URL would then serve the app's files to that page. Only this server's own page
-            // (the shell framing the app) gets one. A sandboxed app frame says `cross-site` whatever
-            // `Referer` it sends, so it never gets one, not even for its own app's public name: its
-            // files reach it only under the grant the shell's navigation got. A browser without fetch
-            // metadata keeps the `Referer` rule.
-            if !crate::auth::says_own_page(req.headers())
-                || crate::grants::asker(req.headers()) == crate::grants::Asker::Foreign
-            {
-                return (StatusCode::FORBIDDEN, crate::auth::NOT_OWN_PAGE).into_response();
-            }
-            if let Some(package) = crate::grants::Package::of_path(&path) {
-                let grant = state.relay.sessions.lock().unwrap().asset_grant(session, &package.prefix());
-                if let Some(grant) = grant {
-                    let location = format!("/_relay/assets/{grant}{}", req.uri());
-                    return private(axum::response::Redirect::temporary(&location).into_response());
-                }
-            }
-        }
+    if asset_prefix.is_none() && path.starts_with("/apps/") {
+        return app_file_answer(&state, &req, session.as_ref());
     }
     if session.is_none() && caller.is_none() && asset_prefix.is_none() {
         // The pairing page's own typeface. Public, immutable, and the only other thing served before pairing.
@@ -256,6 +237,36 @@ pub async fn guard(State(state): State<S>, mut req: Request, next: Next) -> Resp
     let static_asset = matches!(method, Method::GET | Method::HEAD)
         && (path.starts_with("/assets/") || asset_prefix.is_some());
     finish(response, static_asset)
+}
+
+/// The tunnel's whole answer to a request for an app file's public path (`/apps/...`): app files are
+/// served through the tunnel only under a grant path (`/_relay/assets/{grant}/apps/...`). The rule is
+/// the same whatever the request carries (the session cookie, a bearer, a `?token=`, or nothing) and
+/// whatever its method: the one exception is a `GET` from the signed-in browser's own page (the shell
+/// framing the app), which gets a fresh grant and a redirect to it. Everything else is refused with
+/// the fixed answer, so a token never excuses the rule and nothing reaches the host's router.
+///
+/// The cookie is `SameSite=None`, so another site's `<script src>` carries it too; the grant URL would
+/// then serve the app's files to that page, hence the own-page rule. A sandboxed app frame says
+/// `cross-site` whatever `Referer` it sends, so it never gets one, not even for its own app's public
+/// name: its files reach it only under the grant the shell's navigation got. A browser without fetch
+/// metadata keeps the `Referer` rule.
+fn app_file_answer(state: &S, req: &Request, session: Option<&super::sessions::Session>) -> Response {
+    let refused = || (StatusCode::FORBIDDEN, crate::auth::NOT_OWN_PAGE).into_response();
+    let Some(session) = session else { return refused() };
+    let headers = req.headers();
+    if req.method() != Method::GET
+        || !crate::auth::says_own_page(headers)
+        || crate::grants::asker(headers) == crate::grants::Asker::Foreign
+    {
+        return refused();
+    }
+    let Some(package) = crate::grants::Package::of_path(req.uri().path()) else { return refused() };
+    let Some(grant) = state.relay.sessions.lock().unwrap().asset_grant(session, &package.prefix()) else {
+        return refused();
+    };
+    let location = format!("/_relay/assets/{grant}{}", req.uri());
+    private(axum::response::Redirect::temporary(&location).into_response())
 }
 
 fn finish(response: Response, static_asset: bool) -> Response {

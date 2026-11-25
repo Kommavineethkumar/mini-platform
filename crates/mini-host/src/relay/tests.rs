@@ -330,6 +330,7 @@ async fn gateway_pairs_serves_ui_and_api_and_blocks_local_bootstrap() {
             .status(),
         401
     );
+    // The public path is refused through the tunnel whatever the request carries (Task 19 fix 1).
     assert_eq!(
         get("/apps/dev.test.relay/1.0.0/main.js")
             .header("Origin", "null")
@@ -337,7 +338,7 @@ async fn gateway_pairs_serves_ui_and_api_and_blocks_local_bootstrap() {
             .await
             .unwrap()
             .status(),
-        401
+        403
     );
     let invite = state.relay.sessions.lock().unwrap().pair("https://test.trycloudflare.com", sessions::Scope::ReadOnly);
     let readonly: Value = client.post(format!("{base}/_relay/session"))

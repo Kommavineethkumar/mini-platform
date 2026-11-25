@@ -538,9 +538,9 @@ async fn a_sandboxed_app_file_request_with_the_sessions_credential_loads_through
     assert_eq!(response.status(), 200);
     assert!(response.headers().contains_key("access-control-allow-origin"));
     assert_eq!(response.text().await.unwrap(), "export const ready=true;");
-    // Without the grant there is nothing to go on.
+    // Without the grant there is nothing to go on: the public path is refused with the fixed answer.
     let bare = t.get("/apps/dev.test.relay/1.0.0/main.js").header("origin", "null").send().await.unwrap();
-    assert_eq!(bare.status(), 401);
+    assert_no_grant(bare, "no grant, no credential").await;
     // The grant is the session's: once that is revoked, so is the grant.
     revoke_session(&t.host, &t.token);
     let revoked = t.get(&script).header("origin", "null").header("sec-fetch-site", "cross-site").send().await.unwrap();
@@ -715,4 +715,134 @@ async fn a_refused_request_mints_nothing() {
     assert_no_grant(from_app_frame(&t, OTHER_APP_FILE).send().await.unwrap(), "refused").await;
     assert_no_grant(from_app_frame(&t, APP_SCRIPT).send().await.unwrap(), "refused").await;
     assert_eq!(grants_held(&t), before);
+}
+
+/// An app token for the framed app (`dev.test.relay`), as the shell hands its frame for API calls.
+fn app_token(t: &Tunnel) -> String {
+    t.host.state.mint_token(mini_store::TokenKind::App, Some("dev.test.relay"), None, json!({}), None).unwrap().0
+}
+
+/// App A's frame, with its own token and no cookie (`credentials: 'omit'`, `referrerPolicy:
+/// 'origin'`), naming app B's public file: a token does not excuse the rule.
+#[tokio::test]
+async fn an_app_frame_with_its_own_token_cannot_load_another_apps_file() {
+    let t = Tunnel::start().await;
+    let token = app_token(&t);
+    for path in [OTHER_APP_FILE, APP_SCRIPT] {
+        let response = t.get(path)
+            .header("authorization", format!("Bearer {token}"))
+            .header("origin", "null")
+            .header("sec-fetch-site", "cross-site")
+            .header("referer", "https://relay.test/")
+            .send().await.unwrap();
+        assert_no_grant(response, path).await;
+    }
+    assert_eq!(grants_held(&t), 0);
+}
+
+/// An app token, even with the shell's own fetch metadata, gets no grant: only the signed-in
+/// browser's session mints one.
+#[tokio::test]
+async fn an_app_token_does_not_mint_a_grant() {
+    let t = Tunnel::start().await;
+    let token = app_token(&t);
+    for bearer in [token.as_str(), t.token.as_str()] {
+        let response = t.get(APP_PAGE)
+            .header("authorization", format!("Bearer {bearer}"))
+            .header("sec-fetch-site", "same-origin")
+            .header("referer", "https://relay.test/")
+            .send().await.unwrap();
+        assert_no_grant(response, "bearer, own page").await;
+    }
+    assert_eq!(grants_held(&t), 0);
+}
+
+/// A `?token=` (read for socket upgrades) excuses nothing either.
+#[tokio::test]
+async fn a_query_token_does_not_excuse_an_app_file_request() {
+    let t = Tunnel::start().await;
+    let token = app_token(&t);
+    for bearer in [token.as_str(), t.token.as_str()] {
+        for upgrade in [false, true] {
+            let mut request = t.get(&format!("{OTHER_APP_FILE}?token={bearer}"))
+                .header("origin", "null")
+                .header("sec-fetch-site", "cross-site")
+                .header("referer", "https://relay.test/");
+            if upgrade {
+                request = request.header("upgrade", "websocket").header("connection", "upgrade");
+            }
+            assert_no_grant(request.send().await.unwrap(), "query token").await;
+        }
+    }
+    assert_eq!(grants_held(&t), 0);
+}
+
+/// `HEAD` gets the same rule as `GET`, and any other method on an app file is refused.
+#[tokio::test]
+async fn a_head_request_for_another_apps_file_is_refused_through_the_tunnel() {
+    let t = Tunnel::start().await;
+    for path in [OTHER_APP_FILE, APP_SCRIPT] {
+        let head = t.http.head(format!("{}{path}", t.base)).header("host", "relay.test")
+            .header("cookie", &t.cookie)
+            .header("sec-fetch-site", "cross-site")
+            .header("referer", "https://relay.test/")
+            .send().await.unwrap();
+        assert_eq!(head.status(), 403, "HEAD {path}");
+        assert!(!head.headers().contains_key("location"), "HEAD {path}");
+        for method in [reqwest::Method::POST, reqwest::Method::PUT, reqwest::Method::DELETE] {
+            let response = t.http.request(method.clone(), format!("{}{path}", t.base)).header("host", "relay.test")
+                .header("cookie", &t.cookie)
+                .header("sec-fetch-site", "same-origin")
+                .send().await.unwrap();
+            assert_eq!(response.status(), 403, "{method} {path}");
+        }
+    }
+    assert_eq!(grants_held(&t), 0);
+}
+
+/// `GET target` through the tunnel sent as raw bytes, so no client normalises it: the status and body.
+async fn raw_get(t: &Tunnel, target: &str) -> (u16, String) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let mut stream = tokio::net::TcpStream::connect(t.base.trim_start_matches("http://")).await.unwrap();
+    let request = format!("GET {target} HTTP/1.1\r\nhost: relay.test\r\norigin: null\r\nsec-fetch-site: cross-site\r\nconnection: close\r\n\r\n");
+    stream.write_all(request.as_bytes()).await.unwrap();
+    let mut reply = Vec::new();
+    stream.read_to_end(&mut reply).await.unwrap();
+    let reply = String::from_utf8_lossy(&reply).into_owned();
+    let status = reply.split(' ').nth(1).and_then(|s| s.parse().ok()).expect("a status line");
+    (status, reply)
+}
+
+/// A plain `..` under a grant, as the browser never sends it but a raw client can, opens nothing
+/// outside the package.
+#[tokio::test]
+async fn a_raw_dot_dot_under_a_grant_does_not_climb_out_of_the_package() {
+    let t = Tunnel::start().await;
+    let own = t.granted("main.js").await;
+    let (status, _) = raw_get(&t, &own).await;
+    assert_eq!(status, 200, "the grant itself works over a raw request");
+    let grant = own.strip_suffix("/apps/dev.test.relay/1.0.0/main.js").unwrap();
+    for path in [
+        "/apps/dev.test.relay/1.0.0/../../dev.test.other/1.0.0/secret.js",
+        "/apps/dev.test.relay/1.0.0/../../../apps/dev.test.other/1.0.0/secret.js",
+        "/apps/dev.test.relay/1.0.0/./../1.0.0/../../dev.test.other/1.0.0/secret.js",
+    ] {
+        let (status, reply) = raw_get(&t, &format!("{grant}{path}")).await;
+        assert_ne!(status, 200, "{path}");
+        assert!(!reply.contains("secret=1"), "{path}");
+    }
+    let (status, reply) = raw_get(&t, "/apps/dev.test.relay/1.0.0/../../dev.test.other/1.0.0/secret.js").await;
+    assert_eq!(status, 403, "a public path with `..`");
+    assert!(!reply.contains("secret=1"));
+}
+
+/// A path under `/apps/` that names no package (nothing after the version) is refused through the
+/// tunnel too, even from the shell's own page, not passed to the host.
+#[tokio::test]
+async fn a_malformed_package_path_is_refused_through_the_tunnel() {
+    let t = Tunnel::start().await;
+    for path in ["/apps/dev.test.other/1.0.0", "/apps/dev.test.other", "/apps/", "/apps//1.0.0/main.js"] {
+        let response = t.get(path).header("cookie", &t.cookie).header("sec-fetch-site", "same-origin").send().await.unwrap();
+        assert_eq!(response.status(), 403, "{path}");
+    }
 }

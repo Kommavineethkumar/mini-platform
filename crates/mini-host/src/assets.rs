@@ -142,7 +142,9 @@ fn grants() -> std::sync::MutexGuard<'static, crate::grants::Grants<()>> {
 /// `GET /apps/{id}/{version}/{*path}`, the public name of an app's file. The shell's navigation (or the
 /// person) gets a redirect to a fresh grant path; an app's own frame (`Sec-Fetch-Site` `cross-site` or
 /// `same-site`) is refused, so it cannot read another app's files by name, nor get a grant for its
-/// own. A request the Relay gateway delivered is already decided, and is served here.
+/// own. Through the Relay tunnel an app file is served only under the gateway's grant path: a
+/// relayed request for the public path did not come through a grant and is refused here too, so the
+/// gateway is not the only guard.
 pub async fn app_asset(
     State(s): State<S>,
     uri: Uri,
@@ -151,6 +153,9 @@ pub async fn app_asset(
     relayed: Option<Extension<Relayed>>,
 ) -> Response {
     let relayed = relayed.map(|r| r.0);
+    if relayed.is_some_and(|relayed| !relayed.asset_grant) {
+        return (StatusCode::FORBIDDEN, crate::auth::NOT_OWN_PAGE).into_response();
+    }
     if let Some(refused) = refused(&s, &headers, relayed) {
         return refused;
     }
