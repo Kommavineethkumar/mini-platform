@@ -2,6 +2,13 @@
 export type ReadingMode = "auto" | "light" | "dark" | "sepia";
 export type ViewMode = "auto" | "page" | "reflow";
 
+export type Fit = "width" | "page" | "actual";
+export type ScrollMode = "vertical" | "horizontal" | "page";
+/** `cover` shows page 1 alone, then 2–3, 4–5. */
+export type SpreadMode = "none" | "two" | "cover";
+export type Tool = "select" | "hand";
+export type Rotation = 0 | 90 | 180 | 270;
+
 export interface Prefs {
   /** `auto` follows Mini's light/dark theme; the others are the reading modes of the viewer (light is the PDF untouched). */
   mode: ReadingMode;
@@ -15,12 +22,17 @@ export interface Prefs {
   lineHeight: number;
   /** Zoom factor on top of fit-to-width in page view. */
   zoom: number;
+  /** How a page is sized to the pane. */
+  fit: Fit;
+  scroll: ScrollMode;
+  spread: SpreadMode;
+  tool: Tool;
 }
 
 export const FONT_MIN = 14, FONT_MAX = 40, FONT_STEP = 2;
 export const LINE_STEPS = [1.45, 1.7, 2.0] as const;
-export const ZOOM_MIN = 0.5, ZOOM_MAX = 3;
-export const DEFAULT_PREFS: Prefs = { mode: "auto", hdr: false, view: "auto", fontPx: 19, lineHeight: 1.7, zoom: 1 };
+export const ZOOM_MIN = 0.25, ZOOM_MAX = 4;
+export const DEFAULT_PREFS: Prefs = { mode: "auto", hdr: false, view: "auto", fontPx: 19, lineHeight: 1.7, zoom: 1, fit: "width", scroll: "vertical", spread: "none", tool: "select" };
 
 const pick = <T extends string>(v: unknown, allowed: readonly T[], fallback: T): T => (allowed.includes(v as T) ? (v as T) : fallback);
 const num = (v: unknown, min: number, max: number, fallback: number) => (typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback);
@@ -35,7 +47,16 @@ export function cleanPrefs(raw: unknown, base: Prefs = DEFAULT_PREFS): Prefs {
     fontPx: Math.round(num(r.fontPx, FONT_MIN, FONT_MAX, base.fontPx)),
     lineHeight: num(r.lineHeight, 1.2, 2.4, base.lineHeight),
     zoom: Math.round(num(r.zoom, ZOOM_MIN, ZOOM_MAX, base.zoom) * 100) / 100,
+    fit: pick(r.fit, ["width", "page", "actual"] as const, base.fit),
+    scroll: pick(r.scroll, ["vertical", "horizontal", "page"] as const, base.scroll),
+    spread: pick(r.spread, ["none", "two", "cover"] as const, base.spread),
+    tool: pick(r.tool, ["select", "hand"] as const, base.tool),
   };
+}
+
+/** A stored rotation in degrees; anything but a quarter turn is upright. */
+export function cleanRotation(v: unknown): Rotation {
+  return v === 90 || v === 180 || v === 270 ? v : 0;
 }
 
 /** The reading mode actually drawn: `auto` follows Mini. */
@@ -56,6 +77,8 @@ export interface DocRecord {
   /** 0..1 */
   progress: number;
   updatedAt: number;
+  /** Page rotation in degrees; absent means upright. */
+  rotation?: Rotation;
 }
 
 export const PREFS_KEY = "reader:prefs";

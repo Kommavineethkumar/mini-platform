@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildModel, type PageInput, type TextRun } from "../src/reading/model";
-import { buildOutline, chapterAt, citation, fold, guessTitle, readingMinutes, searchModel, textSlice, usableTitle } from "../src/reading/queries";
+import { buildOutline, chapterAt, citation, fold, guessTitle, isAccentMark, readingMinutes, searchModel, stripAccents, textSlice, usableTitle } from "../src/reading/queries";
 
 const run = (str: string, x: number, y: number, h = 12): TextRun => ({ str, transform: [h, 0, 0, h, x, y], width: str.length * h * 0.5, fontName: "Times-Roman" });
 /** n pages, each: a heading on page 1 and 3, then a few lines of prose. */
@@ -87,6 +87,22 @@ describe("search", () => {
   it("fold keeps one char per char so offsets stay valid", () => {
     expect(fold("Crème Brûlée").length).toBe("Crème Brûlée".length);
     expect(fold("Crème")).toBe("creme");
+  });
+  it("stripAccents keeps letter case", () => expect(stripAccents("Crème BRÛLÉE")).toBe("Creme BRULEE"));
+  it("isAccentMark covers exactly U+0300 to U+036F", () => {
+    expect(isAccentMark(0x2ff)).toBe(false);
+    expect(isAccentMark(0x300)).toBe(true);
+    expect(isAccentMark(0x36f)).toBe(true);
+    expect(isAccentMark(0x370)).toBe(false);
+  });
+  it("stripAccents keeps the character after the accent range", () =>
+    expect(stripAccents("e\u0370")).toBe("e\u0370"));
+  it("stripAccents strips precomposed accents and leaves a lone combining mark", () =>
+    expect(stripAccents("café café")).toBe("cafe café"));
+  it("stripAccents keeps every character's length", () => {
+    const sample = "İßﬁ\u{1d400}́é";
+    expect(stripAccents(sample)).toBe("Ißﬁ\u{1d400}́e");
+    for (const ch of sample) expect(stripAccents(ch).length).toBe(ch.length);
   });
 });
 

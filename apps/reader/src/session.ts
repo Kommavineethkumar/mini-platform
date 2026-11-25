@@ -2,12 +2,15 @@
 // view subscribes to it and the agent's action handlers (handlers.ts) read the same state without going through the UI tree.
 import { mini } from "@mini/sdk";
 import { api, explain } from "./api";
-import { openPdf, PdfPasswordError, type PdfDocument } from "./pdf";
-import { openWorkspaceBytes, type RangeSource } from "./ranged";
+import { cleanRotation, type Rotation } from "./core";
+import { openPdf, PdfPasswordError, type PageItems, type PdfDocument } from "./pdf";
+import { openWorkspaceBytes, SLICE_BYTES, type RangeSource } from "./ranged";
 import { extractModel, loadInfo, loadOutline } from "./reading/extract";
 import type { ReadingModel } from "./reading/model";
 import { buildOutline, guessTitle, usableTitle, type OutlineItem, type PdfOutlineNode } from "./reading/queries";
 import { basename, hostPath, requirePdfPath } from "./policy";
+import { docProperties, type DocProperties } from "./view/docinfo";
+import { findInItems, type FindOptions } from "./view/find";
 
 export type Status = "idle" | "loading" | "password" | "ready" | "error";
 export interface DocState {
@@ -19,6 +22,8 @@ export interface DocState {
   author: string;
   pages: number;
   page: number;
+  /** Page rotation in degrees, remembered per document. */
+  rotation: Rotation;
   /** Reading model: null while it is being built, or when there is no selectable text (`textless`). */
   model: ReadingModel | null;
   /** While a long book is still being read: the pages near the reader, for the reading view only (`model.partial`). */
@@ -37,17 +42,36 @@ export interface DocState {
 /** Most progress updates the view gets while one book is read (a notification re-renders the whole view, page list included). */
 const PROGRESS_STEPS = 50;
 
-const EMPTY: DocState = { status: "idle", path: "", name: "", title: "", author: "", pages: 0, page: 1, model: null, preview: null, transfer: "whole", extracted: 0, textless: false, outline: [], error: "", passwordRetry: false, generation: 0 };
+/** One find match in the document: its page, its place among that page's matches, and a line to list it by. */
+export interface PageHit { page: number; ordinal: number; snippet: string }
+/** Most hits `findInPages` returns; beyond it the answer only says it was cut short. */
+export const MAX_PAGE_HITS = 500;
+
+/** How `bytes()` reports how far it got, and how it is stopped. */
+export interface ReadAllOptions { onProgress?: (done: number, total: number) => void; signal?: AbortSignal }
+
+/** A scanned page's part of a find: how many matches it has, and those of them that could still be returned. */
+interface PageScan { count: number; hits: PageHit[] }
+const NO_MATCHES: PageScan = { count: 0, hits: [] };
+/** What earlier calls with the same question already know, so a page is scanned once per document, query and options. */
+interface FindMemo { generation: number; query: string; matchCase: boolean; wholeWord: boolean; pages: Map<number, PageScan> }
+
+const EMPTY: DocState = { status: "idle", path: "", name: "", title: "", author: "", pages: 0, page: 1, rotation: 0, model: null, preview: null, transfer: "whole", extracted: 0, textless: false, outline: [], error: "", passwordRetry: false, generation: 0 };
 
 export class ReaderSession {
   state: DocState = EMPTY;
   doc: PdfDocument | null = null;
-  private bytes: Uint8Array | null = null;
+  private whole: Uint8Array | null = null;
   private source: RangeSource | null = null;
   private listeners = new Set<() => void>();
   private modelWaiters: ((m: ReadingModel | null) => void)[] = [];
   private saveTimer: ReturnType<typeof setTimeout> | undefined;
   private pdfOutline: PdfOutlineNode[] = [];
+  /** True once this document's saved rotation was read, or the person set one: only then does a save carry `rotation`. */
+  private rotationKnown = false;
+  /** The open document's text items per page, recorded as extraction reads them (in reading order, not 1..n). */
+  private pageItems = new Map<number, PageItems>();
+  private findMemo: FindMemo | null = null;
 
   subscribe = (fn: () => void) => { this.listeners.add(fn); return () => { this.listeners.delete(fn); }; };
   private set(patch: Partial<DocState>) { this.state = { ...this.state, ...patch }; for (const fn of this.listeners) fn(); }
@@ -62,7 +86,7 @@ export class ReaderSession {
       const size = (await mini.fs.stat(hostPath(path))).size;
       const opened = await openWorkspaceBytes(hostPath(path), size);
       if (this.state.generation !== generation) return this.state; // another document was opened while this one was being read
-      if (opened.kind === "whole") this.bytes = opened.bytes; else { this.source = opened.source; this.set({ transfer: "ranged" }); }
+      if (opened.kind === "whole") this.whole = opened.bytes; else { this.source = opened.source; this.set({ transfer: "ranged" }); }
     } catch (e) { return this.fail(e); }
     return this.load(page);
   }
@@ -70,7 +94,7 @@ export class ReaderSession {
   /** Open a PDF the person picked from their computer (no size limit but memory). It has no path, so no saved position. */
   async openFile(file: File): Promise<DocState> {
     this.begin("", file.name);
-    try { this.bytes = new Uint8Array(await file.arrayBuffer()); } catch (e) { return this.fail(e); }
+    try { this.whole = new Uint8Array(await file.arrayBuffer()); } catch (e) { return this.fail(e); }
     return this.load();
   }
 
@@ -80,22 +104,90 @@ export class ReaderSession {
    */
   async openBytes(bytes: Uint8Array, name: string, page?: number): Promise<DocState> {
     this.begin("", name);
-    this.bytes = bytes;
+    this.whole = bytes;
     return this.load(page);
   }
 
   /** The open document's bytes when it was read whole (what sharing for review sends); null for a big file read in slices. */
-  wholeBytes(): Uint8Array | null { return this.bytes; }
+  wholeBytes(): Uint8Array | null { return this.whole; }
+
+  /** The open file's size in bytes, or null when no document is open. */
+  size(): number | null {
+    return this.doc ? (this.source?.length ?? this.whole?.length ?? null) : null;
+  }
+
+  /**
+   * Every byte of the open file. Rejects when no document is open, with an AbortError when `signal` aborts or the document
+   * changes, and with the read's error when a slice cannot be read. The result must not be changed.
+   * A file read whole answers with the bytes it holds; one read in slices is read again through its range source, one slice
+   * at a time and in order, so progress can be shown and a stop takes effect after the slice in hand.
+   */
+  async bytes(opts: ReadAllOptions = {}): Promise<Uint8Array> {
+    const { onProgress, signal } = opts;
+    if (!this.doc) throw new Error("No document is open.");
+    const ask = this.askedOf();
+    const check = () => {
+      if (signal?.aborted) throw Object.assign(new Error("The copy was cancelled."), { name: "AbortError" });
+      ask.check();
+    };
+    check();
+    const whole = this.whole, source = this.source;
+    if (whole) { onProgress?.(whole.length, whole.length); return whole; }
+    if (!source) throw new Error("No document is open.");
+    const total = source.length;
+    const out = new Uint8Array(total);
+    let done = 0;
+    onProgress?.(0, total);
+    while (done < total) {
+      const end = Math.min(total, done + SLICE_BYTES);
+      const part = await source.read(done, end);
+      check();
+      if (part.length !== end - done) throw new Error(`The file could not be read in full: ${done + part.length} of ${total} bytes.`);
+      out.set(part, done);
+      done = end;
+      onProgress?.(done, total);
+    }
+    return out;
+  }
+
+  /** The open document's properties; all-empty when the file has none or they cannot be read. Rejects when no document is open. */
+  async properties(): Promise<DocProperties> {
+    const doc = this.doc;
+    if (!doc) throw new Error("No document is open.");
+    const ask = this.askedOf();
+    let info: unknown = null;
+    try { info = (await doc.getMetadata()).info; } catch { /* unreadable metadata: all-empty, not an error */ }
+    ask.check();
+    return docProperties(info);
+  }
+
+  /** Page `n`'s size in points as the PDF defines it (its own /Rotate applied, the reader's turn not). Null when the page cannot be read. */
+  async pageSize(n: number): Promise<{ w: number; h: number } | null> {
+    const doc = this.doc;
+    if (!doc) return null;
+    const ask = this.askedOf();
+    let size: { w: number; h: number } | null = null;
+    try { const v = (await doc.getPage(n)).getViewport({ scale: 1 }); size = { w: v.width, h: v.height }; } catch { /* an unreadable page has no size */ }
+    ask.check();
+    return size;
+  }
+
+  /** Ties an answer to the document open when it was asked for: `check` throws an AbortError once another one opened or the PDF closed. */
+  private askedOf() {
+    const generation = this.state.generation;
+    return { check: () => { if (this.state.generation !== generation) throw Object.assign(new Error("Another document was opened."), { name: "AbortError" }); } };
+  }
 
   async submitPassword(password: string): Promise<DocState> {
-    if (!this.bytes && !this.source) return this.state;
+    if (!this.whole && !this.source) return this.state;
     this.set({ status: "loading", error: "" });
     return this.load(this.state.page, password);
   }
 
   private begin(path: string, name: string) {
     void this.doc?.destroy();
-    this.doc = null; this.bytes = null; this.source = null; this.pdfOutline = [];
+    this.doc = null; this.whole = null; this.source = null; this.pdfOutline = [];
+    this.pageItems = new Map(); this.findMemo = null;
     this.flushModelWaiters(null);
     this.set({ ...EMPTY, status: "loading", path, name, title: name.replace(/\.pdf$/i, ""), generation: this.state.generation + 1 });
   }
@@ -110,7 +202,7 @@ export class ReaderSession {
     const generation = this.state.generation;
     const stale = () => this.state.generation !== generation;
     let doc: PdfDocument;
-    try { doc = await openPdf(this.source ?? this.bytes!, password, (e) => { if (!stale()) { void this.doc?.destroy(); this.fail(e); } }); }
+    try { doc = await openPdf(this.source ?? this.whole!, password, (e) => { if (!stale()) { void this.doc?.destroy(); this.fail(e); } }); }
     catch (e) {
       if (stale()) return this.state;
       if (e instanceof PdfPasswordError) { this.set({ status: "password", passwordRetry: e.retry }); return this.state; }
@@ -122,10 +214,17 @@ export class ReaderSession {
     if (stale()) return this.state;
     // Resume where the person stopped, unless the caller asked for a page.
     let start = page && page >= 1 ? page : 1;
-    if (!page && this.state.path) {
-      try { const rec = (await api.library(30)).documents.find((d) => d.path === this.state.path); if (rec && rec.pages === doc.numPages) start = rec.page; } catch { /* no library: start at 1 */ }
+    let rotation: Rotation = 0;
+    this.rotationKnown = false;
+    if (this.state.path) {
+      try {
+        const rec = (await api.library(30)).documents.find((d) => d.path === this.state.path);
+        if (stale()) return this.state;
+        this.rotationKnown = true;
+        if (rec && rec.pages === doc.numPages) { if (!page) start = rec.page; rotation = cleanRotation(rec.rotation); }
+      } catch { /* no library: start at 1, and leave any stored rotation alone */ }
     }
-    this.set({ status: "ready", pages: doc.numPages, page: Math.min(Math.max(1, start), doc.numPages), title: usableTitle(info.title) || this.state.title, author: info.author, passwordRetry: false });
+    this.set({ status: "ready", pages: doc.numPages, page: Math.min(Math.max(1, start), doc.numPages), rotation, title: usableTitle(info.title) || this.state.title, author: info.author, passwordRetry: false });
     if (this.state.path) this.scheduleSave(0);
     void this.extract(doc, generation, this.state.page);
     return this.state;
@@ -144,7 +243,7 @@ export class ReaderSession {
     };
     try {
       this.pdfOutline = await loadOutline(doc);
-      const model = await extractModel(doc, { isCancelled: stale, startPage, onPreview: (preview) => { if (!stale()) this.set({ preview }); }, onProgress });
+      const model = await extractModel(doc, { isCancelled: stale, startPage, onPreview: (preview) => { if (!stale()) this.set({ preview }); }, onItems: (page, items) => { if (!stale()) this.pageItems.set(page, items); }, onProgress });
       if (stale() || !model) return;
       const textless = model.textLength < 20;
       // Metadata gave no usable title (it is still the file name): use the first heading.
@@ -163,6 +262,51 @@ export class ReaderSession {
     if (this.state.status !== "ready" || this.state.textless) return Promise.resolve(null);
     return new Promise((resolve) => this.modelWaiters.push(resolve));
   }
+  /**
+   * Find `query` in the pages read so far. `hits` are in page order, then in each page's order, at most
+   * `MAX_PAGE_HITS`; `truncated` is true exactly when the recorded pages hold more matches than that. `searched` is how
+   * many pages have their text recorded and `total` how many the document has (0 with none open). The query is the
+   * reader's typing and the pages come from the PDF: this never throws.
+   *
+   * Asked again with the same query and options (as find is while pages keep arriving), a page already scanned is not
+   * scanned again; only newly recorded pages are, and their hits take their place in page order. The scan stops once
+   * `MAX_PAGE_HITS + 1` matches are known, and what is kept between calls stops there too, each page holding no more
+   * hits than could ever be returned from it.
+   */
+  findInPages(query: string, opts: FindOptions): { hits: PageHit[]; searched: number; total: number; truncated: boolean } {
+    const out = { hits: [] as PageHit[], searched: this.pageItems.size, total: this.state.pages, truncated: false };
+    try {
+      if (typeof query !== "string" || !query.trim()) return out;
+      const matchCase = opts?.matchCase === true, wholeWord = opts?.wholeWord === true;
+      const generation = this.state.generation;
+      let memo = this.findMemo;
+      if (!memo || memo.generation !== generation || memo.query !== query || memo.matchCase !== matchCase || memo.wholeWord !== wholeWord) {
+        memo = this.findMemo = { generation, query, matchCase, wholeWord, pages: new Map() };
+      }
+      const kept = new Map<number, PageScan>();
+      let count = 0;
+      for (const page of [...this.pageItems.keys()].sort((a, b) => a - b)) {
+        const room = MAX_PAGE_HITS - count;
+        let scan = memo.pages.get(page);
+        if (!scan) {
+          const matches = findInItems(this.pageItems.get(page)!, query, { matchCase, wholeWord });
+          scan = matches.length ? { count: matches.length, hits: matches.slice(0, room).map((m) => ({ page, ordinal: m.ordinal, snippet: m.snippet })) } : NO_MATCHES;
+        } else if (scan.hits.length > room) {
+          scan = { count: scan.count, hits: scan.hits.slice(0, room) }; // pages before it gained matches: it can return fewer now
+        }
+        kept.set(page, scan);
+        out.hits.push(...scan.hits);
+        count += scan.count;
+        if (count > MAX_PAGE_HITS) { out.truncated = true; break; }
+      }
+      memo.pages = kept;
+      return out;
+    } catch {
+      this.findMemo = null;
+      return { ...out, hits: [], truncated: false };
+    }
+  }
+
   private flushModelWaiters(m: ReadingModel | null) { const w = this.modelWaiters; this.modelWaiters = []; for (const fn of w) fn(m); }
 
   goto(page: number) {
@@ -170,6 +314,14 @@ export class ReaderSession {
     if (p === this.state.page) { this.bumpGoto(); return; }
     this.set({ page: p });
     this.bumpGoto();
+    if (this.state.path) this.scheduleSave();
+  }
+  /** Turn the pages; saved with the position, so it comes back with the document. */
+  setRotation(r: Rotation) {
+    const rotation = cleanRotation(r);
+    if (rotation === this.state.rotation) return;
+    this.rotationKnown = true;
+    this.set({ rotation });
     if (this.state.path) this.scheduleSave();
   }
   /** Where the view is scrolled to now (does not ask the view to scroll). */
@@ -186,7 +338,7 @@ export class ReaderSession {
     clearTimeout(this.saveTimer);
     this.saveTimer = setTimeout(() => {
       const s = this.state;
-      if (s.status === "ready" && s.path) void api.saveProgress(s.path, s.page, s.pages, s.title).catch(() => {});
+      if (s.status === "ready" && s.path) void api.saveProgress(s.path, s.page, s.pages, s.title, this.rotationKnown ? s.rotation : undefined).catch(() => {});
     }, wait);
   }
 

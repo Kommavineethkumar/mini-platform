@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { render } from "preact";
+import { render, type ComponentChildren } from "preact";
 import { act } from "preact/test-utils";
 import { Appearance, Bar, Sidebar } from "../src/Chrome";
 import { Reflow, Spans } from "../src/Reflow";
 import { DEFAULT_PREFS } from "../src/core";
+import { stepPage } from "../src/view/layout";
 import { fixtureModel } from "./pdf-node";
 
 const host = document.createElement("div");
@@ -60,7 +61,7 @@ describe("reflow article", async () => {
 
 describe("chrome", () => {
   const noop = () => {};
-  const bar = { hidden: false, page: 3, pages: 10, view: "reflow" as const, prefs: DEFAULT_PREFS, effective: "light" as const, sidebar: false, findOpen: false, appearanceOpen: false, moreOpen: false, canReflow: true, onPage: noop, onSidebar: noop, onFind: noop, onAppearance: noop, onMore: noop, onView: noop, onSizeStep: noop, onHdr: noop, onOpen: noop, pageInput: { current: null } };
+  const bar = { hidden: false, page: 3, pages: 10, view: "reflow" as const, prefs: DEFAULT_PREFS, effective: "light" as const, sidebar: false, findOpen: false, appearanceOpen: false, moreOpen: false, canReflow: true, onPage: noop, onSidebar: noop, onFind: noop, onAppearance: noop, onMore: noop, onView: noop, onSizeStep: noop, onHdr: noop, onOpen: noop, pageInput: { current: null }, stepTo: (d: 1 | -1) => stepPage(3, d, 10, "vertical", "none") };
 
   it("the toolbar is a labelled toolbar of labelled buttons with the three glass layers", async () => {
     await act(async () => { render(<Bar {...bar} />, host); });
@@ -75,7 +76,7 @@ describe("chrome", () => {
 
   it("page controls go to the neighbours and the first/last page disables them", async () => {
     const onPage = vi.fn();
-    await act(async () => { render(<Bar {...bar} page={1} onPage={onPage} />, host); });
+    await act(async () => { render(<Bar {...bar} page={1} stepTo={(d) => stepPage(1, d, 10, "vertical", "none")} onPage={onPage} />, host); });
     expect((host.querySelector("[aria-label='Previous page']") as HTMLButtonElement).disabled).toBe(true);
     await act(async () => { (host.querySelector("[aria-label='Next page']") as HTMLButtonElement).click(); });
     expect(onPage).toHaveBeenCalledWith(2);
@@ -107,5 +108,56 @@ describe("chrome", () => {
     expect(host.querySelector(".results .more")?.textContent).toContain("first 1 of 5");
     await act(async () => { (host.querySelector(".results button") as HTMLButtonElement).click(); });
     expect(onHit).toHaveBeenCalledWith(hit);
+  });
+
+  it("the results list takes page hits, rows by position, with a lower-bound count", async () => {
+    const onHit = vi.fn();
+    // Two hits alike in every field still make two rows.
+    const hits = [{ page: 3, ordinal: 0, snippet: "…a needle…", label: "3" }, { page: 3, ordinal: 0, snippet: "…a needle…", label: "3" }];
+    await act(async () => { render(<Sidebar tab="results" onTab={noop} outline={[]} chapter={null} hits={hits} totalHits={500} atLeast query="needle" textReady progress="" onPage={noop} onHit={onHit} onClose={noop} />, host); });
+    expect(host.querySelector("[role=tab][aria-selected=true]")?.textContent).toBe("Results (500+)");
+    expect([...host.querySelectorAll(".results .pg")].map((e) => e.textContent)).toEqual(["p. 3", "p. 3"]);
+    expect(host.querySelector(".results .more")?.textContent).toBe("Showing the first 2.");
+    await act(async () => { (host.querySelectorAll(".results button")[1] as HTMLButtonElement).click(); });
+    expect(onHit).toHaveBeenCalledWith(hits[1]);
+    await act(async () => { render(<Sidebar tab="results" onTab={noop} outline={[]} chapter={null} hits={hits} totalHits={2} query="needle" textReady progress="" onPage={noop} onHit={onHit} onClose={noop} />, host); });
+    expect(host.querySelector("[role=tab][aria-selected=true]")?.textContent).toBe("Results (2)");
+    expect(host.querySelector(".results .more")).toBeNull();
+  });
+
+  it("the results list says how far a search still running has got, under the hits so far or alone", async () => {
+    const hits = [{ page: 1, ordinal: 0, snippet: "…a needle…", label: "1" }];
+    const at = (h: typeof hits) => act(async () => {
+      render(<Sidebar tab="results" onTab={noop} outline={[]} chapter={null} hits={h} totalHits={h.length} query="needle" textReady progress="" searching="Searching 2 of 5 pages" onPage={noop} onHit={noop} onClose={noop} />, host);
+    });
+    await at(hits);
+    expect(host.querySelectorAll(".results li button")).toHaveLength(1);
+    expect(host.querySelector(".results .more")?.textContent).toBe("Searching 2 of 5 pages");
+    await at([]);
+    expect(host.querySelector(".side-body")?.textContent).toBe("Searching 2 of 5 pages");
+  });
+
+  it("the Pages tab appears only with its panel, between Contents and Results, and shows that panel", async () => {
+    const onTab = vi.fn();
+    const outline = [{ title: "One", page: 1, level: 1, source: "pdf" as const }];
+    const at = (tab: "outline" | "pages" | "results", panel?: ComponentChildren) => act(async () => {
+      render(<Sidebar tab={tab} onTab={onTab} outline={outline} chapter={null} hits={[]} totalHits={0} query="" textReady progress="" onPage={noop} onHit={noop} onClose={noop} pagesPanel={panel} />, host);
+    });
+    const tabs = () => [...host.querySelectorAll("[role=tab]")].map((t) => t.textContent);
+    await at("outline");
+    expect(tabs()).toEqual(["Contents", "Results"]);
+    // Without its panel the tab cannot show, so "pages" shows Contents.
+    await at("pages");
+    expect(host.querySelector(".outline")?.textContent).toContain("One");
+    const panel = <div class="pages-slot">thumbnails</div>;
+    await at("outline", panel);
+    expect(tabs()).toEqual(["Contents", "Pages", "Results"]);
+    expect(host.querySelector(".pages-slot")).toBeNull();
+    await act(async () => { (host.querySelectorAll("[role=tab]")[1] as HTMLButtonElement).click(); });
+    expect(onTab).toHaveBeenCalledWith("pages");
+    await at("pages", panel);
+    expect(host.querySelector("[role=tab][aria-selected=true]")?.textContent).toBe("Pages");
+    expect(host.querySelector(".side-body .pages-slot")?.textContent).toBe("thumbnails");
+    expect(host.querySelector(".outline")).toBeNull();
   });
 });

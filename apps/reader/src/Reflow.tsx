@@ -79,8 +79,8 @@ export function Reflow({ model, title, query, fontPx, lineHeight }: ReflowProps)
   return (
     <article class="reflow" aria-label={`${title}, reading view`} style={{ fontSize: `${fontPx}px`, lineHeight }}>
       <h1 class={titleBlock ? "sr" : "rtitle"}>{title}</h1>
-      {model.pages.map((page) => (
-        <section class="rpage" data-page={page.pageNumber} aria-label={`Page ${page.label}`} key={page.pageNumber}>
+      {model.pages.map((page, i) => (
+        <section class="rpage" data-page={page.pageNumber} aria-label={`Page ${page.label}`} key={page.pageNumber} style={i === model.pages.length - 1 ? LAST_PAGE : undefined}>
           <div class="pagemark" aria-hidden="true">Page {page.label}</div>
           {page.pending ? <p class="small pending">Reading this page…</p> : page.blocks.map((b) => <BlockView key={b.id} block={b} query={query} />)}
         </section>
@@ -89,11 +89,30 @@ export function Reflow({ model, title, query, fontPx, lineHeight }: ReflowProps)
   );
 }
 
-/** Scroll position -> page number for a scroller that holds `.rpage[data-page]` sections. */
+/** The reading line, this many px below the top of the pane: a jump places its target (a page, or a block in it) here,
+ *  and the page reported is the section holding it, so a placed target is the page reported in a pane of any height
+ *  (from 200 px up nothing depends on the height). It clears the floating toolbar (10 px down, its foot at 48 px) with
+ *  room for the eye; the find bar under it ends at 90 px, so a placed search hit's first few px sit under that bar. */
+export const READING_LINE = 84;
+/** How far below the line a section's top may be and still hold it. `scrollTop` rounds the position a jump writes by up
+ *  to half a pixel either way, so a target placed on the line can land 0.5 px under it; 1 px covers that and fractional
+ *  layout positions, and is far less than any block, so the section after a placed block never takes the line. */
+const LINE_SLACK = 1;
+/** The reading line of `pane` in client coordinates, slack included: a section whose top is at or above it holds it. */
+export function readingLine(pane: HTMLElement): number {
+  return pane.getBoundingClientRect().top + READING_LINE + LINE_SLACK;
+}
+/** The last page is at least the pane (`cqh` of the reading pane, a size container) less the reading line and the
+ *  article's bottom padding (`--reflow-end`, styles.css) tall, so the very end of the scroll leaves its top exactly on
+ *  the line: a jump can bring it there, its label clears the toolbar, and no more space follows its text than that. */
+const LAST_PAGE = { minHeight: `calc(100cqh - ${READING_LINE}px - var(--reflow-end))` };
+
+/** Scroll position -> page number for a scroller that holds `.rpage[data-page]` sections: the section holding the
+ *  reading line. */
 export function reflowPageAt(scroller: HTMLElement): number {
   const sections = scroller.querySelectorAll<HTMLElement>(".rpage");
   if (!sections.length) return 1;
-  const line = scroller.getBoundingClientRect().top + Math.min(120, scroller.clientHeight * 0.25);
+  const line = readingLine(scroller);
   let page = Number(sections[0]!.dataset.page) || 1;
   for (const s of sections) {
     if (s.getBoundingClientRect().top > line) break;
@@ -102,26 +121,73 @@ export function reflowPageAt(scroller: HTMLElement): number {
   return page;
 }
 
-/** Scroll `el` so `target` sits `offset` px below its top. Never `scrollIntoView`: it also scrolls the document root (even
+/** Scroll `el` so `target`'s top sits on the reading line. Never `scrollIntoView`: it also scrolls the document root (even
  *  with overflow hidden), which shifts the whole app inside its Mini frame. */
-export function scrollWithin(el: HTMLElement, target: HTMLElement, offset = 84) {
-  el.scrollTop = target.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop - offset;
+export function scrollWithin(el: HTMLElement, target: HTMLElement) {
+  el.scrollTop = target.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop - READING_LINE;
 }
 
-/** Keep a block or page in view; layout shifts as `content-visibility` sections render, so settle in two passes. */
+/** Frames without a size change of the reading view after which a jump's layout counts as settled (about 170 ms at
+ *  60 Hz). Counted in frames, not time: a busy main thread delays frames and layout alike, so a shrink still pending
+ *  cannot be outlasted by the count, while a timer could fire before the frame that shrinks. */
+const QUIET_FRAMES = 10;
+/** Frames from the jump after which the hold ends whatever the quiet count, so a view that keeps resizing cannot hold
+ *  the pane (and pull back a reader using an input not listened for) for ever. */
+const HOLD_MAX_FRAMES = 60;
+/** Keys that scroll the reading pane themselves; a key that jumps starts a new `seq` instead. */
+const SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "]);
+
+/** Hold a jump's block (or else its page) on the reading line while the layout settles. Sections not yet
+ *  drawn stand in at their `contain-intrinsic-size` and shrink or grow when Chrome first lays them out, which can be
+ *  frames after the jump, so the placement is re-applied on every size change of the reading view (a `ResizeObserver`
+ *  delivers it after layout, before paint). The hold ends for good when the person scrolls (input on the pane, a key
+ *  that scrolls it, or focus moving into the article), a new jump starts, the view goes away, the size has been quiet
+ *  for `QUIET_FRAMES` frames, or `HOLD_MAX_FRAMES` frames have passed since the jump.
+ *
+ *  `blockRef` names the block a jump should land on. Each jump reads it once and empties it at once, so a block is
+ *  never carried to a later jump; the hold keeps its own copy. A block counts only if it sits in the section of the
+ *  jump's page: a block left from a jump the hook did not see (made while disabled) cannot pull a jump elsewhere. */
 export function useReflowScroll(scroller: { current: HTMLElement | null }, enabled: boolean, seq: number, page: number, blockRef: { current: string | null }) {
   const last = useRef(-1);
+  // `page` is read when the jump starts, not tracked: the pane reports pages while it is held, and a re-run would end
+  // the hold. Only a new jump or the view going away does.
+  const pageRef = useRef(page);
+  pageRef.current = page;
   useEffect(() => {
     if (!enabled || seq === last.current) return;
     last.current = seq;
+    const block = blockRef.current, target = pageRef.current;
+    blockRef.current = null;
     const el = scroller.current;
     if (!el) return;
-    const go = () => {
-      const block = blockRef.current;
-      const target = (block && el.querySelector<HTMLElement>(`[data-block-id="${CSS.escape(block)}"]`)) || el.querySelector<HTMLElement>(`.rpage[data-page="${page}"]`);
-      if (target) scrollWithin(el, target);
-    };
+    const section = `.rpage[data-page="${target}"]`;
+    // Looked up on every write: the block may be rendered only once the reading model arrives, during the hold.
+    const onPage = (b: HTMLElement | null) => (b?.closest(".rpage[data-page]")?.matches(section) ? b : null);
+    const find = () => (block && onPage(el.querySelector<HTMLElement>(`[data-block-id="${CSS.escape(block)}"]`))) || el.querySelector<HTMLElement>(section);
+    let held = true, quiet = 0, age = 0, raf = 0;
+    const go = () => { const t = find(); if (held && t) scrollWithin(el, t); };
+    const observer = new ResizeObserver(() => { quiet = 0; go(); });
+    const tick = () => { if (++quiet >= QUIET_FRAMES || ++age >= HOLD_MAX_FRAMES) release(); else raf = requestAnimationFrame(tick); };
+    const onKey = (e: KeyboardEvent) => { if (SCROLL_KEYS.has(e.key)) release(); };
+    // Focus moving into the article (Tab, a screen reader) scrolls the pane to it. Focus on the pane itself does not.
+    const onFocus = (e: FocusEvent) => { if (e.target instanceof Element && e.target !== el && e.target.closest(".reflow")) release(); };
+    const inputs = ["wheel", "touchstart", "pointerdown"] as const;
+    // Ends the hold, once: a new jump, the view switching away or unmounting, or any of the reasons above.
+    function release() {
+      if (!held) return;
+      held = false;
+      observer.disconnect();
+      cancelAnimationFrame(raf);
+      for (const t of inputs) el!.removeEventListener(t, release);
+      el!.removeEventListener("focusin", onFocus);
+      window.removeEventListener("keydown", onKey, true);
+    }
+    for (const t of inputs) el.addEventListener(t, release, { passive: true });
+    el.addEventListener("focusin", onFocus);
+    window.addEventListener("keydown", onKey, true);
     go();
-    requestAnimationFrame(() => { go(); blockRef.current = null; });
-  }, [enabled, seq, page]);
+    observer.observe(el.querySelector(".reflow") ?? el);
+    raf = requestAnimationFrame(tick);
+    return release;
+  }, [enabled, seq]);
 }

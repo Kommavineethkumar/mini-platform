@@ -3,12 +3,12 @@
 // the view. The agent-facing text/outline/search actions are `handler: "ui"` actions answered by the Reader view.
 import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
-import { cleanPrefs, DEFAULT_PREFS, DOC_PREFIX, MAX_RECENT, PREFS_KEY, RECENT_KEY, type DocRecord, type Prefs } from "./core";
+import { cleanPrefs, cleanRotation, DEFAULT_PREFS, DOC_PREFIX, MAX_RECENT, PREFS_KEY, RECENT_KEY, type DocRecord, type Prefs, type Rotation } from "./core";
 import { basename, requirePdfPath } from "./policy";
 
 export type ReaderActions = {
   "reader.library.list.v1": { input: { limit?: number } | undefined; output: { documents: DocRecord[] } };
-  "reader.progress.save.v1": { input: { path: string; title?: string; page: number; pages: number }; output: { saved: DocRecord } };
+  "reader.progress.save.v1": { input: { path: string; title?: string; page: number; pages: number; rotation?: Rotation }; output: { saved: DocRecord } };
   "reader.forget.v1": { input: { path: string }; output: { forgotten: boolean } };
   "reader.prefs.get.v1": { input: undefined; output: { prefs: Prefs } };
   "reader.prefs.save.v1": { input: Partial<Prefs>; output: { prefs: Prefs } };
@@ -48,7 +48,9 @@ export default defineWorker<ReaderActions>({
     const page = Math.min(pages, Math.max(1, Math.floor(Number(input.page)) || 1));
     const previous = await kv.get<DocRecord>(ctx, docKey(path));
     const title = (typeof input.title === "string" && input.title.trim() ? input.title.trim() : previous?.title || basename(path)).slice(0, 160);
-    const saved: DocRecord = { path, title, page, pages, progress: progressOf(page, pages), updatedAt: Date.now() };
+    // A save that does not carry a rotation (every page turn) leaves the stored one as it is.
+    const rotation = input.rotation === undefined ? previous?.rotation : cleanRotation(input.rotation);
+    const saved: DocRecord = { path, title, page, pages, progress: progressOf(page, pages), updatedAt: Date.now(), ...(rotation === undefined ? {} : { rotation }) };
     await kv.set(ctx, docKey(path), saved);
     const recent = (await kv.get<string[]>(ctx, RECENT_KEY)) ?? [];
     const next = [path, ...recent.filter((p) => p !== path)];
