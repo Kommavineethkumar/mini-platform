@@ -569,6 +569,20 @@ fn a_headless_host_with_notifications_set_off_announces_nothing() {
 }
 
 #[test]
+fn a_headless_host_with_a_non_boolean_setting_announces_nothing() {
+    // The settings API stores any JSON value for this key; only a stored `true` turns it on.
+    for stored in [json!("true"), json!(1), json!({})] {
+        let (_dir, d) = delivery_with("server", None);
+        d.core.state.store.setting_set(ENABLED_SETTING, &stored).unwrap();
+        let mut events = d.events();
+        let _reader = d.remote_reader();
+        toast_settles(&d);
+        assert!(announced(&mut events).is_empty(), "{stored} counts as off");
+        assert_eq!(d.status()["enabled"], json!(false), "{stored} counts as off");
+    }
+}
+
+#[test]
 fn a_desktop_host_with_no_setting_shows_nothing() {
     let (_dir, d) = delivery_with("desktop", None);
     let mut sink = d.subscribe();

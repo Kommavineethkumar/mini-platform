@@ -836,10 +836,14 @@ fn prefs_with(state: &HostState, org_details: bool) -> Prefs {
     let flag = |k: &str, d: bool| setting(state, k).and_then(|v| v.as_bool()).unwrap_or(d);
     // Not set: off on a desktop (the person turns it on in its settings page); on for a headless host, which has no
     // settings page and no native notifier, so its only decision is the one announced to remote readers. An explicit
-    // `false` turns it off everywhere.
-    let enabled_default = state.role != "desktop";
+    // `false` turns it off everywhere, and so does any stored value that is not a boolean (the settings API does not
+    // check this key's type).
+    let enabled = match setting(state, ENABLED_SETTING) {
+        None => state.role != "desktop",
+        Some(value) => value.as_bool() == Some(true),
+    };
     Prefs {
-        enabled: flag(ENABLED_SETTING, enabled_default),
+        enabled,
         details: flag(DETAILS_SETTING, false),
         dnd_mirror: flag(DND_MIRROR_SETTING, true),
         org_details,

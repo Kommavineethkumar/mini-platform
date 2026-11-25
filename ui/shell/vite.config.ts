@@ -1,6 +1,7 @@
 /// <reference types="vitest/importMeta" />
 import { defineConfig, type ProxyOptions } from "vite";
 import preact from "@preact/preset-vite";
+import { configDefaults } from "vitest/config";
 
 // The host embeds ui/shell/dist. For `pnpm --filter @mini/shell dev` the API and app assets are proxied to a host
 // started with `mini serve --dev` (default port 7410).
@@ -47,9 +48,12 @@ export default defineConfig({
   test: {
     environment: "node",
     include: ["src/**/*.test.ts"],
-    // `ownReferer`'s tests live in this file; the default exclude names every `vite.config.*`.
+    // `ownReferer`'s tests live in this file. Vitest's default exclude names every tool's config file, this one
+    // included; keep the defaults and let only `vite.config.*` through.
     includeSource: ["vite.config.ts"],
-    exclude: ["**/node_modules/**", "**/dist/**"],
+    exclude: configDefaults.exclude.map((pattern) =>
+      pattern.includes("vite,") ? pattern.replace("vite,", "") : pattern,
+    ),
   },
 } as any);
 
