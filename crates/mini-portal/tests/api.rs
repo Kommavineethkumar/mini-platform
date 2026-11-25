@@ -1275,8 +1275,16 @@ fn a_removed_member_cannot_replay_their_invite() {
     let uid = v["user"]["id"].as_str().unwrap().to_string();
     assert_eq!(p.post("/invites/accept", &ray, json!({"token": token})).0, 200, "replay while a member");
     assert_eq!(p.call("DELETE", &format!("/orgs/{}/members/{uid}", w.org), Some(&w.op), None).0, 200);
-    let (st, v) = p.post("/invites/accept", &ray, json!({"token": token}));
-    assert!(st == 400 || st == 401, "removed member must not get back in: {st} {v}");
+    // sign the removed person in again (their account still exists; only the membership is gone): the spent link is refused
+    // with the plain answer for a spent link, not a session error
+    let (st, login) = p.call("POST", "/auth/login", None, Some(json!({"email": "ray@acme.test", "password": "correct horse"})));
+    assert_eq!(st, 200, "{login}");
+    let again = login["token"].as_str().unwrap().to_string();
+    let (st, v) = p.post("/invites/accept", &again, json!({"token": token}));
+    assert_eq!(st, 400, "removed member must not get back in: {v}");
+    assert_eq!(v["error"]["message"], "This invite is accepted.", "{v}");
+    let (_, orgs) = p.get("/orgs", &again);
+    assert!(orgs.as_array().map_or(true, |a| a.iter().all(|o| o["id"] != w.org.as_str())), "still not in the org: {orgs}");
 }
 
 /// The catalog entry (version and rollout note) a caller sees for one package, if any.

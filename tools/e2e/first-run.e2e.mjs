@@ -210,6 +210,10 @@ await check("the used invite cannot be used again, by anyone", async () => {
   const members = async () => (await portal("GET", `/orgs/${org}/members`, null, ownerToken)).body?.members?.length;
   const before = await members();
   if (!(before >= 2)) throw new Error(`members before the replays: ${before}`);
+  // The invite must really be spent before any replay means anything: the preview route says "accepted" only for a spent invite,
+  // so a still-pending invite (which the joiner's call below would accept) fails here.
+  const preview = await portal("GET", `/invites/${fresh.token}/preview`);
+  if (preview.status !== 200 || preview.body?.status !== "accepted") throw new Error(`the used invite is not shown as accepted: ${preview.status} ${JSON.stringify(preview.body).slice(0, 200)}`);
   // the joiner's own replay (a retry) gets the same answer as the first time and changes nothing
   const joinerToken = must("the joiner signs in", await portal("POST", "/auth/login", { email: "newhire@acme.test", password: "hire-pass-1234" })).token;
   const own = await portal("POST", "/invites/accept", { token: fresh.token }, joinerToken);

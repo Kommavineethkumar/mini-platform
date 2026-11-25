@@ -221,8 +221,20 @@ fn decision_rank(d: RuleDecision) -> u8 {
 /// Pick the rule that decides: org rules beat local rules; then the most specific pattern;
 /// then the stricter decision.
 pub fn matching_rule<'a>(rules: &'a [Rule], actor_kinds: &[&str], id: &str, target: Option<&str>, ctx: &Context) -> Option<&'a Rule> {
+    matching_rule_among(rules, actor_kinds, id, target, ctx, |_| true)
+}
+
+/// Under the organisation's ceiling a person's own "allow" rule is set aside; the organisation's own rules still count.
+fn set_aside_by_ceiling(capped: bool, r: &Rule) -> bool {
+    capped && r.decision == RuleDecision::Allow && !r.source.starts_with("org:")
+}
+
+/// `matching_rule` over only the rules `keep` accepts. A rule that is left out here never beats the others, so the next
+/// best rule decides (not nothing).
+fn matching_rule_among<'a>(rules: &'a [Rule], actor_kinds: &[&str], id: &str, target: Option<&str>, ctx: &Context, keep: impl Fn(&Rule) -> bool) -> Option<&'a Rule> {
     rules
         .iter()
+        .filter(|r| keep(r))
         .filter(|r| actor_kinds.contains(&r.actor_kind.as_str()))
         .filter(|r| glob_match(&r.action_pattern, id))
         .filter(|r| where_matches(&r.r#where, target))
@@ -323,8 +335,7 @@ pub fn evaluate_with_mode(
             let capped = ctx.org.is_some()
                 && side != SideEffect::None
                 && crate::policy::limit_mode(&crate::policy::effective(state, ctx), "full") != "full";
-            let rule = matching_rule(&rules, &[kind, "any"], id, target, ctx)
-                .filter(|r| !(capped && r.decision == RuleDecision::Allow && !r.source.starts_with("org:")));
+            let rule = matching_rule_among(&rules, &[kind, "any"], id, target, ctx, |r| !set_aside_by_ceiling(capped, r));
             if let Some(r) = rule {
                 return Ok(match r.decision {
                     RuleDecision::Allow => Verdict::Allow,
@@ -1408,5 +1419,31 @@ mod tests {
         assert_eq!(matching_rule(&rules, &["agent"], "notes.create.v1", None, &ctx).unwrap().decision, RuleDecision::Deny);
         let local = Context { workspace: "w".into(), ..Default::default() };
         assert_eq!(matching_rule(&rules, &["agent"], "notes.create.v1", None, &local).unwrap().decision, RuleDecision::Allow);
+    }
+
+    #[test]
+    fn a_capped_allow_leaves_the_broader_deny_it_beat_to_decide() {
+        let mk = |src: &str, pat: &str, d| Rule {
+            id: new_id("r"),
+            actor_kind: "agent".into(),
+            action_pattern: pat.into(),
+            r#where: "*".into(),
+            decision: d,
+            scope: None,
+            source: src.into(),
+            created_at: 0,
+        };
+        let rules = vec![mk("local", "notes.create.v1", RuleDecision::Allow), mk("local", "notes.*", RuleDecision::Deny)];
+        let ctx = Context { workspace: "w".into(), ..Default::default() };
+        // uncapped, the specific Allow beats the broader Deny
+        assert_eq!(matching_rule(&rules, &["agent"], "notes.create.v1", None, &ctx).unwrap().decision, RuleDecision::Allow);
+        // with the Allow set aside (the ceiling), the Deny decides
+        let r = matching_rule_among(&rules, &["agent"], "notes.create.v1", None, &ctx, |r| !set_aside_by_ceiling(true, r));
+        assert_eq!(r.unwrap().decision, RuleDecision::Deny);
+        // the organisation's own Allow rule is not set aside by the ceiling, and nothing is set aside without one
+        let org_allow = mk("org:o1", "notes.create.v1", RuleDecision::Allow);
+        assert!(!set_aside_by_ceiling(true, &org_allow));
+        assert!(!set_aside_by_ceiling(false, &rules[0]));
+        assert!(set_aside_by_ceiling(true, &rules[0]));
     }
 }
