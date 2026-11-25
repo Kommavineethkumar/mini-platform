@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 /// Top-level manifest fields this version of Mini knows. `mini app check` warns about any other.
 pub const KNOWN_FIELDS: &[&str] = &[
     "$schema", "schema", "id", "name", "version", "publisher", "description", "icon", "category", "entry", "views", "actions", "capabilities",
-    "settings", "orgSettings", "roles", "minHost", "engine", "widgets", "surfaces", "intents", "skills", "provides", "consumes", "retention", "kind", "audience",
+    "settings", "orgSettings", "roles", "minHost", "maxHost", "engine", "widgets", "surfaces", "intents", "skills", "provides", "consumes", "retention", "kind", "audience",
     "extends", "contributes", "webExtension", "pack", "background", "topbar",
 ];
 
@@ -97,7 +97,8 @@ pub fn manifest_json_schema() -> Value {
             } },
             "orgSettings": { "type": "array", "description": "Settings organisation admins configure for the app." },
             "roles": { "type": "array", "items": { "enum": ["desktop", "server"] } },
-            "minHost": { "type": "string", "pattern": SEMVER },
+            "minHost": { "type": "string", "pattern": SEMVER, "description": "The oldest Mini this app works with (inclusive)." },
+            "maxHost": { "type": "string", "pattern": SEMVER, "description": "The newest Mini this app works with (inclusive)." },
             "widgets": { "type": "array", "items": {
                 "type": "object", "required": ["id", "title"],
                 "anyOf": [ { "required": ["action"] }, { "required": ["source"] } ],
@@ -227,7 +228,7 @@ mod tests {
         // Adding a field to `Manifest` breaks this destructuring on purpose: add it to the schema and KNOWN_FIELDS too.
         let Manifest {
             schema: _, id: _, name: _, version: _, publisher: _, description: _, icon: _, category: _, entry: _, views: _, actions: _,
-            capabilities: _, settings: _, org_settings: _, roles: _, min_host: _, engine: _, widgets: _, intents: _, skills: _,
+            capabilities: _, settings: _, org_settings: _, roles: _, min_host: _, max_host: _, engine: _, widgets: _, intents: _, skills: _,
             provides: _, consumes: _, retention: _, kind: _, extends: _, contributes: _, web_extension: _, pack: _, background: _, surfaces: _, topbar: _, audience: _,
         } = Manifest::default();
         let schema = manifest_json_schema();

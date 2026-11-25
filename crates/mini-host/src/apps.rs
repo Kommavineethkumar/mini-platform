@@ -104,15 +104,37 @@ pub fn parse_package(bytes: Vec<u8>) -> MiniResult<ParsedPackage> {
             return Err(bad(format!("entry.worker {w} is missing from the package")));
         }
     }
-    if let Some(min) = &manifest.min_host {
-        if let (Ok(min), Ok(me)) = (semver::Version::parse(min), semver::Version::parse(env!("CARGO_PKG_VERSION"))) {
-            if min > me {
-                return Err(bad(format!("This app needs Mini {min} or newer.")));
-            }
-        }
-    }
+    check_host_range(&manifest, env!("CARGO_PKG_VERSION"))?;
     let sha256 = sha256_hex(&bytes);
     Ok(ParsedPackage { manifest, sha256, bytes })
+}
+
+/// The one check of the Mini versions an app declares (`minHost` and `maxHost`, both inclusive, by semver precedence: build
+/// metadata is ignored and a prerelease sorts below its release). Every install, update and developer-mode link goes through it.
+/// The message names the app, the range it declares and this Mini, and nothing has been written when it fires.
+pub fn check_host_range(manifest: &Manifest, host: &str) -> MiniResult<()> {
+    let (min, max) = manifest.host_range()?;
+    if min.is_none() && max.is_none() {
+        return Ok(());
+    }
+    let Ok(me) = semver::Version::parse(host) else { return Ok(()) };
+    let me = mini_contract::host_precedence(&me);
+    let declared = match (&manifest.min_host, &manifest.max_host) {
+        (Some(lo), Some(hi)) => format!("Mini {lo} to {hi}"),
+        (Some(lo), None) => format!("Mini {lo} or newer"),
+        (None, Some(hi)) => format!("Mini {hi} or older"),
+        (None, None) => return Ok(()),
+    };
+    let who = format!("{} ({})", manifest.name, manifest.id);
+    if let Some(min) = min.filter(|m| mini_contract::host_precedence(m) > me) {
+        return Err(bad(format!("{who} needs Mini {min} or newer (it declares {declared}), and this is Mini {host}. Update Mini to install it."))
+            .with_detail(json!({ "reason": "host_too_old", "appId": manifest.id, "minHost": manifest.min_host, "maxHost": manifest.max_host, "host": host })));
+    }
+    if let Some(max) = max.filter(|m| mini_contract::host_precedence(m) < me) {
+        return Err(bad(format!("{who} works with Mini {max} or older (it declares {declared}), and this is Mini {host}. Install a version of the app made for this Mini, or use an older Mini."))
+            .with_detail(json!({ "reason": "host_too_new", "appId": manifest.id, "minHost": manifest.min_host, "maxHost": manifest.max_host, "host": host })));
+    }
+    Ok(())
 }
 
 fn check_entry_name(name: &str) -> MiniResult<()> {
@@ -682,7 +704,13 @@ pub fn refresh_bundled_installs(state: &HostState) -> Vec<String> {
         if prev.sha256.eq_ignore_ascii_case(&bundled_sha) && marker_ok {
             continue;
         }
-        let Ok(pkg) = parse_package(bytes) else { continue };
+        let pkg = match parse_package(bytes) {
+            Ok(pkg) => pkg,
+            Err(e) => {
+                tracing::warn!(app = %prev.id, error = %e.message, "the bundled copy was not refreshed");
+                continue;
+            }
+        };
         if pkg.manifest.version != prev.version || pkg.manifest.publisher.id != prev.manifest.publisher.id {
             continue;
         }
@@ -1303,6 +1331,7 @@ pub fn dev_link(state: &HostState, folder: &Path) -> MiniResult<InstalledApp> {
         ))
         .with_detail(json!({ "reason": "reserved_namespace", "appId": manifest.id, "source": DEV_SOURCE })));
     }
+    check_host_range(&manifest, env!("CARGO_PKG_VERSION"))?;
     check_action_ids(state, &manifest)?;
     let scope = Scope { kind: ScopeKind::User, id: None };
     state.store.grants_delete_for_app(&manifest.id, Some(&scope))?;
@@ -1515,6 +1544,8 @@ mod sweep_tests {
         assert_eq!(sweep_step(Ok(3), Sweep::Report, "a", "x").unwrap(), 3);
     }
 }
+#[cfg(test)]
+mod host_range_tests;
 #[cfg(test)]
 mod namespace_tests;
 #[cfg(test)]

@@ -172,6 +172,9 @@ pub struct Manifest {
     pub roles: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_host: Option<String>,
+    /// The newest Mini this app works with (inclusive, plain semver); see `min_host`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_host: Option<String>,
     /// Engine packs only: the `engine` block (CONTRACT § 3.6, BROWSER_ENGINES § 4.1). Kept as raw
     /// JSON here; the host parses and checks it (`mini-host/src/engines`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -530,7 +533,30 @@ pub const CAPABILITIES: &[&str] = &[
 /// its own views, but declaring it asks the person to let the app open other apps and hand them work.)
 pub const AUTO_GRANTED: &[&str] = &["storage.kv", "notify", "shell.sidebar"];
 
+/// A version with its build metadata removed: semver precedence ignores it, but `semver::Version`'s own ordering does not.
+pub fn host_precedence(v: &semver::Version) -> semver::Version {
+    semver::Version { build: semver::BuildMetadata::EMPTY, ..v.clone() }
+}
+
 impl Manifest {
+    /// The Mini versions this app declares it works with (`minHost`, `maxHost`: plain semver, both inclusive). A value that is not a
+    /// version, or a `minHost` above the `maxHost`, is an error that names the field.
+    pub fn host_range(&self) -> MiniResult<(Option<semver::Version>, Option<semver::Version>)> {
+        let one = |field: &str, v: &Option<String>| match v {
+            None => Ok(None),
+            Some(v) => semver::Version::parse(v)
+                .map(Some)
+                .map_err(|_| MiniError::invalid(format!("{field} must be a version like 1.2.3, not {v:?}"))),
+        };
+        let (min, max) = (one("minHost", &self.min_host)?, one("maxHost", &self.max_host)?);
+        if let (Some(lo), Some(hi)) = (&min, &max) {
+            if host_precedence(lo) > host_precedence(hi) {
+                return Err(MiniError::invalid(format!("minHost {lo} is above maxHost {hi}")));
+            }
+        }
+        Ok((min, max))
+    }
+
     /// Structural validation shared by host install and portal scan.
     pub fn validate(&self) -> MiniResult<()> {
         if self.schema != MANIFEST_SCHEMA {
@@ -545,6 +571,7 @@ impl Manifest {
         if semver::Version::parse(&self.version).is_err() {
             return Err(MiniError::invalid("version must be semver"));
         }
+        self.host_range()?;
         if self.audience.as_deref().is_some_and(|a| !matches!(a, "any" | "person")) {
             return Err(MiniError::invalid("audience must be \"any\" or \"person\""));
         }
