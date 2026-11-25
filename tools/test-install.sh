@@ -5,8 +5,8 @@
 #   tools/test-install.sh              run everything (bash, then dash if it is installed)
 #   tools/test-install.sh --keep       keep the temporary folder and print where it is
 #
-# Covered: Linux install, install again (idempotent), upgrade, checksum mismatch is refused and leaves the old
-# install alone, missing build, uninstall (data stays), http download from a local server, the GitHub URLs the
+# Covered: Linux install, install again (idempotent), upgrade, and checksum or executable checks that keep the old
+# install on failure, missing build, uninstall (data stays), http download from a local server, the GitHub URLs the
 # script builds (with a stand-in curl), the unreplaced-placeholder error, the signature check (with a stand-in
 # minisign), and macOS signature rejection and upgrades (native tools on Darwin, stand-ins elsewhere).
 # Then packaging/render.sh (the Homebrew, Scoop and winget templates are syntax-checked),
@@ -40,13 +40,18 @@ case "$(uname -m)" in aarch64|arm64) cpu=arm64 ;; *) cpu=x64 ;; esac
 sha() { sha256sum "$1" | awk '{print $1}'; }
 
 # ------------------------------------------------------------------ the fake release
-# make_release DIR VERSION: Linux tarball for this CPU, macOS zip, SHA256SUMS
+# make_release DIR VERSION [LINUX_SCRIPT]: Linux tarball for this CPU, macOS zip, SHA256SUMS
 make_release() {
   local dir=$1 v=$2 t="$work/build-$2" top
   mkdir -p "$dir"
   top=mini-$v-linux-$cpu
   rm -rf "$t"; mkdir -p "$t/$top/bin" "$t/$top/share/applications" "$t/$top/share/metainfo" "$t/Mini.app/Contents/MacOS"
-  printf '#!/bin/sh\necho "mini %s"\n' "$v" > "$t/$top/bin/mini"; chmod 755 "$t/$top/bin/mini"
+  if [ $# -eq 3 ]; then
+    printf '%s\n' "$3" > "$t/$top/bin/mini"
+  else
+    printf '#!/bin/sh\necho "mini %s"\n' "$v" > "$t/$top/bin/mini"
+  fi
+  chmod 755 "$t/$top/bin/mini"
   cp "$root/packaging/linux/mini.desktop" "$t/$top/share/applications/mini.desktop"
   cp "$root/packaging/linux/dev.mini.Mini.metainfo.xml" "$t/$top/share/metainfo/"
   for s in 16x16 256x256; do
@@ -78,6 +83,9 @@ PLIST
 rel1=$work/rel-1.2.3; rel2=$work/rel-1.2.4
 make_release "$rel1" 1.2.3
 make_release "$rel2" 1.2.4
+rel_unlaunchable=$work/rel-unlaunchable; rel_wrong_version=$work/rel-wrong-version
+make_release "$rel_unlaunchable" 1.2.5 '#!/nonexistent-mini-runtime'
+make_release "$rel_wrong_version" 1.2.6 $'#!/bin/sh\necho "mini 1.2.1"'
 
 # run_install: sets $out and $rc. Uses $home as HOME and MINI_RELEASE_BASE=$base unless the caller set others.
 run_install() {
@@ -131,6 +139,21 @@ linux_suite() {
   [ $rc -ne 0 ] && ok "checksum mismatch exits non-zero" || bad "checksum mismatch exits non-zero" "$out"
   check "mismatch message says nothing was installed" grep -q 'does not match' <<<"$out"
   check "old version still installed after a refused install" test "$("$home/.local/bin/mini" --version)" = "mini 1.2.4"
+
+  # ---- checksum-valid archives can still contain an unusable executable
+  before=$(find "$home/.local" -type f -exec sha256sum {} + | sort)
+  for base in "$rel_unlaunchable" "$rel_wrong_version"; do
+    case $base in
+      "$rel_unlaunchable") expected='--version failed' ;;
+      "$rel_wrong_version") expected="expected 'mini 1.2.6'" ;;
+    esac
+    run_install
+    [ $rc -ne 0 ] && ok "${base##*/} exits non-zero" || bad "${base##*/} exits non-zero" "$out"
+    check "${base##*/} passes checksum verification" grep -q 'SHA-256 ok' <<<"$out"
+    check "${base##*/} explains the executable check failure" grep -Fq -- "$expected" <<<"$out"
+    after=$(find "$home/.local" -type f -exec sha256sum {} + | sort)
+    check "${base##*/} leaves all installed files intact and removes staged files" test "$before" = "$after"
+  done
 
   # ---- no build for this platform
   none_rel=$work/rel-none-$shell; rm -rf "$none_rel"; mkdir -p "$none_rel"

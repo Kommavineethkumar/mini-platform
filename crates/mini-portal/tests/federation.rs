@@ -299,6 +299,98 @@ fn two_portals_exchange_signed_mail_and_direct_messages_once() {
     assert_eq!(again, dm_a);
 }
 
+#[test]
+fn a_signed_reply_links_when_its_parent_retries() {
+    reply_before_parent(false);
+}
+
+#[test]
+fn a_loopback_reply_links_when_its_parent_retries() {
+    reply_before_parent(true);
+}
+
+fn reply_before_parent(loopback: bool) {
+    let p1 = start_federated(!loopback, None);
+    let remote = (!loopback).then(|| start_federated(true, None));
+    let p2 = remote.as_ref().unwrap_or(&p1);
+    let fed = state(&p1).federation();
+    fed.set_config(mini_portal::federation::Config { retry_base_ms: outbox::FIRST_RETRY_MS, ..fed.config() });
+    let a = new_org(&p1, "alice@acme.test", "acme");
+    let b = new_org(p2, "bob@beta.test", "beta");
+    let (from, to, bob) = if loopback {
+        ("local/acme".into(), "local/beta".into(), format!("user:{}", b.user))
+    } else {
+        let h2 = host(p2);
+        (host(&p1), h2.clone(), format!("user:{}@{h2}", b.user))
+    };
+    allow(&p1, &a, &[&to], &[]);
+    allow(p2, &b, &[&from], &[]);
+    let conv = open_mail(&p1, &a, std::slice::from_ref(&bob));
+    let db = rusqlite::Connection::open(p2._dir.as_ref().unwrap().path().join("portal.db")).unwrap();
+    // Fail the first receiving transaction and let the real outbox schedule the retry.
+    db.execute_batch(&format!(
+        "CREATE TRIGGER fail_parent BEFORE INSERT ON messages
+         WHEN NEW.body = 'parent' AND NEW.conversation_id <> '{conv}'
+         BEGIN SELECT abs(-9223372036854775808); END;"
+    )).unwrap();
+    let parent = send(&p1, &a, &conv, json!({"body": "parent"}));
+    let parent_id = parent["id"].as_str().unwrap();
+    deliver(&p1);
+    let queued = outbox_rows(&p1, parent_id).remove(0);
+    assert_eq!((queued.state, queued.attempts), (OutboxState::Pending, 1));
+    assert!(queued.next_at >= queued.created_at + outbox::FIRST_RETRY_MS);
+    assert!(mailbox(p2, &b).is_empty());
+
+    let reply = send(&p1, &a, &conv, json!({"body": "reply", "replyTo": parent_id}));
+    let reply_id = reply["id"].as_str().unwrap();
+    deliver(&p1);
+    assert_eq!(outbox_rows(&p1, reply_id)[0].state, OutboxState::Delivered);
+    let copy = mailbox(p2, &b)[0]["id"].as_str().unwrap().to_string();
+    let got = history(p2, &b, &copy);
+    assert_eq!(got.len(), 1);
+    assert_eq!(got[0]["body"], "reply");
+    assert!(got[0].get("replyTo").is_none());
+    redeliver(&p1, reply_id);
+    deliver(&p1);
+    assert_eq!(history(p2, &b, &copy), got);
+
+    db.execute_batch("DROP TRIGGER fail_parent").unwrap();
+    if !loopback {
+        // The same verified message key in another conversation cannot satisfy this reply.
+        let delivery: mini_portal::federation::wire::Delivery = serde_json::from_str(&queued.payload).unwrap();
+        let mut decoy = serde_json::to_value(delivery.globalize(&mini_portal::model::Host::parse(&from).unwrap())).unwrap();
+        decoy["conversation"]["id"] = json!(format!("{from}/cnv_decoy"));
+        let (status, _, receipt) = signed_by(&p1, p2, &decoy, "decoy-parent");
+        assert_eq!(status, 200, "{receipt}");
+        assert_eq!(receipt["accepted"], json!([bob]));
+        assert_eq!(history(p2, &b, &copy), got);
+    }
+
+    // A failure resolving the link must roll back the parent and leave the pending reply intact.
+    db.execute_batch(
+        "CREATE TRIGGER fail_link BEFORE UPDATE OF reply_to ON messages
+         BEGIN SELECT abs(-9223372036854775808); END;",
+    ).unwrap();
+    deliver_at(&p1, queued.next_at);
+    let retry = outbox_rows(&p1, parent_id).remove(0);
+    assert_eq!((retry.state, retry.attempts), (OutboxState::Pending, 2));
+    assert_eq!(history(p2, &b, &copy), got);
+    db.execute_batch("DROP TRIGGER fail_link").unwrap();
+
+    deliver_at(&p1, retry.next_at);
+    let linked = history(p2, &b, &copy);
+    assert_eq!(linked.len(), 2);
+    assert_eq!(linked[0]["id"], got[0]["id"]);
+    assert_eq!(linked[1]["body"], "parent");
+    assert_eq!(linked[0]["replyTo"], linked[1]["id"]);
+    for id in [parent_id, reply_id] {
+        assert_eq!(outbox_rows(&p1, id)[0].state, OutboxState::Delivered);
+        redeliver(&p1, id);
+    }
+    deliver(&p1);
+    assert_eq!(history(p2, &b, &copy), linked);
+}
+
 /// A delivery to `to` on `p2` as `p1` (`host1`) would send it.
 fn delivery(host1: &str, from: &str, to: &str, n: u32) -> Value {
     json!({
@@ -490,6 +582,32 @@ fn messages_of(p: &TestPortal, o: &Org, conv: &str, token: &str) -> Resp {
     p.get(&format!("{}/{conv}/messages", convs(o)), token)
 }
 
+#[test]
+fn a_pending_parent_link_cannot_close_a_reply_cycle() {
+    let p1 = start_federated(true, None);
+    let p2 = start_federated(true, None);
+    let h1 = host(&p1);
+    let b = new_org(&p2, "bob@beta.test", "beta");
+    let bob = format!("user:{}@{}", b.user, host(&p2));
+    allow(&p2, &b, &[&h1], &[]);
+    let mut d = delivery(&h1, &format!("user:alice@{h1}"), &bob, 1);
+    d["message"]["replyTo"] = json!(format!("{h1}/msg_t2"));
+    let (status, _, receipt) = signed_by(&p1, &p2, &d, "cycle-first");
+    assert_eq!(status, 200, "{receipt}");
+    assert_eq!(receipt["accepted"], json!([bob]));
+
+    d["message"]["replyTo"] = d["message"]["id"].clone();
+    d["message"]["id"] = json!(format!("{h1}/msg_t2"));
+    let (status, _, receipt) = signed_by(&p1, &p2, &d, "cycle-second");
+    assert_eq!(status, 200, "{receipt}");
+    assert_eq!(receipt["accepted"], json!([bob]));
+    let mailbox = mailbox(&p2, &b);
+    let got = history(&p2, &b, mailbox[0]["id"].as_str().unwrap());
+    assert_eq!(got.len(), 2);
+    assert!(got[0].get("replyTo").is_none());
+    assert_eq!(got[1]["replyTo"], got[0]["id"]);
+}
+
 /// Review finding 1: a member on another portal names one of the owner's colleagues as a recipient. The conversation
 /// started here, so only this side decides who is in it: Bob gets the message, Carol is refused and reads nothing.
 #[test]
@@ -591,7 +709,7 @@ fn an_org_copied_on_mail_cannot_write_into_another_orgs_copy() {
     let gamma = c.id.clone();
     let got = p.rt.block_on(state(&p).store.write(move |tx| inbox::receive(tx, &d, &inbox::Sender::Local(gamma), &inbox::Budget::unlimited(), 0))).unwrap();
     assert!(got.accepted.is_empty() && got.drafts.is_empty(), "{got:?}");
-    assert_eq!(got.refused.iter().map(|r| r.code).collect::<Vec<_>>(), ["not_a_member", "not_a_member"]);
+    assert_eq!(got.refused.iter().map(|r| r.code.as_str()).collect::<Vec<_>>(), ["not_a_member", "not_a_member"]);
     assert_eq!(history(&p, &b, &b_copy).len(), 2);
 }
 
@@ -608,17 +726,36 @@ fn the_origin_adds_people_who_read_only_what_comes_after() {
     allow(&p2, &b, &[&h1], &[]);
     let (carol_token, carol) = p2.join(&b.token, &b.id, "carol@beta.test", "member", &[]);
     let carol_org = Org { id: b.id.clone(), token: carol_token.clone(), user: carol.clone() };
-    let conv = open_mail(&p1, &a, &[format!("user:{}@{h2}", b.user)]);
-    send(&p1, &a, &conv, json!({"body": "one"}));
+    let bob = format!("user:{}@{h2}", b.user);
+    let carol_address = format!("user:{carol}@{h2}");
+    let conv = open_mail(&p1, &a, std::slice::from_ref(&bob));
+    let first = send(&p1, &a, &conv, json!({"body": "one"}));
     deliver(&p1);
-    p1.ok(p1.post(&format!("{}/{conv}/members", convs(&a)), &a.token, json!({"add": [format!("user:{carol}@{h2}")]})));
-    send(&p1, &a, &conv, json!({"body": "two"}));
+
+    // Reusing the stored message id cannot acknowledge it for a recipient who never got it.
+    let row = outbox_rows(&p1, first["id"].as_str().unwrap()).remove(0);
+    let d: mini_portal::federation::wire::Delivery = serde_json::from_str(&row.payload).unwrap();
+    let mut retry = serde_json::to_value(d.globalize(&mini_portal::model::Host::parse(&h1).unwrap())).unwrap();
+    retry["to"] = json!([bob, carol_address]);
+    let check_receipt = |nonce| {
+        let (status, _, receipt) = signed_by(&p1, &p2, &retry, nonce);
+        assert_eq!(status, 200, "{receipt}");
+        assert_eq!(receipt["accepted"], json!([bob]));
+        assert_eq!(receipt["refused"].as_array().unwrap().len(), 1);
+        assert_eq!(receipt["refused"][0]["to"], carol_address);
+        assert_eq!(receipt["refused"][0]["code"], "not_a_member");
+    };
+    check_receipt("nonce-before-carol");
+    p1.ok(p1.post(&format!("{}/{conv}/members", convs(&a)), &a.token, json!({"add": [carol_address]})));
+    send(&p1, &a, &conv, json!({"body": "two", "replyTo": first["id"]}));
     deliver(&p1);
+    check_receipt("nonce-after-carol");
     let copy = mailbox(&p2, &b)[0]["id"].as_str().unwrap().to_string();
     let bodies = |v: &[Value]| v.iter().map(|m| m["body"].as_str().unwrap().to_string()).collect::<Vec<_>>();
     assert_eq!(bodies(&history(&p2, &b, &copy)), ["one", "two"]);
     let seen = p2.ok(messages_of(&p2, &b, &copy, &carol_token));
     assert_eq!((bodies(seen["messages"].as_array().unwrap()), seen["more"].as_bool()), (vec!["two".to_string()], Some(false)));
+    assert!(seen["messages"][0].get("replyTo").is_none());
     let since = p2.ok(p2.get(&format!("{}/{copy}/messages?since=0", convs(&b)), &carol_token));
     assert_eq!(bodies(since["messages"].as_array().unwrap()), ["two"]);
     let item = mailbox(&p2, &carol_org).remove(0);
@@ -1016,8 +1153,7 @@ fn a_portal_that_rotates_senders_is_limited_by_who_and_where_it_writes() {
     assert_eq!(one(151, 9002), 200);
 }
 
-/// A portal on this machine that publishes keys and answers every delivery with `answer` (status, body), and the
-/// request bodies it got.
+/// A portal on this machine that publishes keys and answers every delivery with `answer` (status, body).
 fn answering_peer(answer: (u16, Value)) -> String {
     answering_peer_at(move |_| answer.clone())
 }
@@ -1028,6 +1164,14 @@ fn answering_peer_with(answer: impl Fn(&str) -> Value + Send + 'static) -> Strin
 }
 
 fn answering_peer_at(answer: impl Fn(&str) -> (u16, Value) + Send + 'static) -> String {
+    answering_peer_raw(move |host, _| {
+        let (status, value) = answer(host);
+        let body = value.to_string();
+        (status, body.len(), body)
+    })
+}
+
+fn answering_peer_raw(mut answer: impl FnMut(&str, &[u8]) -> (u16, usize, String) + Send + 'static) -> String {
     use base64::Engine;
     use std::io::Write;
     let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -1038,16 +1182,73 @@ fn answering_peer_at(answer: impl Fn(&str) -> (u16, Value) + Send + 'static) -> 
             let Ok(mut s) = s else { continue };
             let req = read_request(&mut s);
             let key = base64::engine::general_purpose::STANDARD.encode(ed25519_dalek::SigningKey::from_bytes(&[7; 32]).verifying_key().to_bytes());
-            let (status, body) = if req.starts_with(b"GET /.well-known/mini-portal") {
-                (200, json!({"host": h, "inbox": format!("http://{h}/fed/v1/inbox"), "keys": [{"id": "k1", "alg": "ed25519", "pub": key}]}).to_string())
+            let (status, len, body) = if req.starts_with(b"GET /.well-known/mini-portal") {
+                let body = json!({"host": h, "inbox": format!("http://{h}/fed/v1/inbox"), "keys": [{"id": "k1", "alg": "ed25519", "pub": key}]}).to_string();
+                (200, body.len(), body)
             } else {
-                let (status, v) = answer(&h);
-                (status, v.to_string())
+                let end = req.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
+                answer(&h, &req[end + 4..])
             };
-            let _ = write!(s, "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len());
+            let _ = write!(s, "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {len}\r\nconnection: close\r\n\r\n{body}");
         }
     });
     host
+}
+
+#[test]
+fn a_bad_receipt_retries_the_same_delivery_until_every_recipient_is_accounted_for() {
+    use std::sync::{atomic::{AtomicI64, Ordering}, Arc};
+
+    let p = start_federated(true, None);
+    let a = new_org(&p, "alice@acme.test", "acme");
+    allow(&p, &a, &["*"], &[]);
+    let mut delivery = None;
+    let scenario = Arc::new(AtomicI64::new(1));
+    let response_case = scenario.clone();
+    let peer = answering_peer_raw(move |peer, payload| {
+        assert_eq!(delivery.get_or_insert_with(|| payload.to_vec()).as_slice(), payload);
+        let x = format!("user:x@{peer}");
+        let y = format!("user:y@{peer}");
+        let refusal = json!({"to": y, "code": "future_policy", "message": "peer text"});
+        let complete = json!({"accepted": [x], "refused": [refusal]});
+        let body = match response_case.load(Ordering::SeqCst) {
+            1 => String::new(),
+            2 => r#"{"accepted":["#.to_string(),
+            3 => {
+                let body = complete.to_string();
+                return (200, body.len() + 8, body);
+            }
+            4 => json!({"accepted": [x, y]}).to_string(),
+            5 => json!({"accepted": [x], "refused": []}).to_string(),
+            6 => json!({"accepted": [x], "refused": [{"to": y, "message": "missing code"}]}).to_string(),
+            7 => json!({"accepted": [x, y], "refused": [refusal]}).to_string(),
+            8 => json!({"accepted": [x, x], "refused": [refusal]}).to_string(),
+            9 => json!([[x], [refusal]]).to_string(),
+            10 => json!({"accepted": [x], "refused": [[y, "future_policy", "peer text"]]}).to_string(),
+            _ => complete.to_string(),
+        };
+        (200, body.len(), body)
+    });
+    let y = format!("user:y@{peer}");
+    let conv = open_mail(&p, &a, &[format!("user:x@{peer}"), y.clone()]);
+    let message = send(&p, &a, &conv, json!({"body": "hello"}));
+    let id = message["id"].as_str().unwrap();
+    deliver(&p);
+    let mut row = outbox_rows(&p, id).remove(0);
+    let row_id = row.id.clone();
+    for attempt in 1..=10 {
+        assert_eq!((row.id.as_str(), row.attempts, row.state), (row_id.as_str(), attempt, OutboxState::Pending), "receipt scenario {attempt}");
+        assert!(row.last_error.as_deref().unwrap().contains("invalid delivery receipt"));
+        assert_eq!(history(&p, &a, &conv).len(), 1);
+        scenario.store(attempt + 1, Ordering::SeqCst);
+        deliver_at(&p, row.next_at);
+        row = outbox_rows(&p, id).remove(0);
+    }
+    assert_eq!((row.id, row.attempts, row.state), (row_id, 11, OutboxState::Delivered));
+    let history = history(&p, &a, &conv);
+    assert_eq!(history.len(), 2);
+    assert_eq!(history[1]["notice"]["reasons"], json!([{"to": y, "code": "refused"}]));
+    assert!(!history[1]["body"].as_str().unwrap().contains("peer text"));
 }
 
 /// Review finding 6: a "not delivered" notice used to carry the receiving portal's own words, written as the sender. It
@@ -1126,9 +1327,9 @@ fn a_backlog_for_a_portal_that_is_back_drains_at_once() {
     fed.set_config(mini_portal::federation::Config { retry_base_ms: 100, ..fed.config() });
     let up = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let is_up = up.clone();
-    let peer = answering_peer_at(move |_| {
+    let peer = answering_peer_at(move |peer| {
         if is_up.load(std::sync::atomic::Ordering::SeqCst) {
-            (200, json!({"accepted": [], "refused": []}))
+            (200, json!({"accepted": [format!("user:y@{peer}")], "refused": []}))
         } else {
             (503, json!({}))
         }

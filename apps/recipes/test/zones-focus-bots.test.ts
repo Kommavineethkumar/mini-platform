@@ -38,10 +38,14 @@ describe("time zones", () => {
     expect(prevRun(f, 0, Date.UTC(2026, 0, 5, 3, 0))).toBe(Date.UTC(2026, 0, 4, 3, 30));
     expect(prevRun({ kind: "minutes", every: 5 }, 0, 1000)).toBeUndefined();
   });
-  it("hostSchedule gives a zone schedule as a one-off date at the zone's offset; others stay plain", () => {
+  it("hostSchedule keeps legacy registration and supplies a recurring fallback for storage", () => {
     const from = Date.UTC(2026, 6, 1, 0, 0);
     const z = hostSchedule({ kind: "daily", at: "09:00", timeZone: LA }, 0, from);
-    expect(z).toEqual({ args: { cron: "0 9 1 7 *" }, tzOffsetMinutes: -420, zoned: true });
+    expect(z).toMatchObject({ args: { cron: "0 9 1 7 *", calendarFallbackCron: "0 9 * * *" }, tzOffsetMinutes: -420, zoned: true });
+    expect(z.args.calendarSlots).toHaveLength(16);
+    expect((z.args.calendarSlots as number[]).slice(0, 2)).toEqual([Date.UTC(2026, 6, 1, 16), Date.UTC(2026, 6, 2, 16)]);
+    expect(hostSchedule({ kind: "weekdays", at: "09:00", timeZone: LA }, 0, from).args.calendarFallbackCron).toBe("0 9 * * 1,2,3,4,5");
+    expect(hostSchedule({ kind: "days", days: [4, 0], at: "09:30", timeZone: LA }, 0, from).args.calendarFallbackCron).toBe("30 9 * * 0,4");
     const plain = hostSchedule({ kind: "daily", at: "09:00" }, 330, from);
     expect(plain).toEqual({ args: { daily: "09:00" }, tzOffsetMinutes: 330, zoned: false });
     expect(hostSchedule({ kind: "minutes", every: 5, timeZone: LA }, 0, from).zoned).toBe(false);
@@ -54,6 +58,14 @@ describe("time zones", () => {
     const e = sched.get(out.routine.id);
     expect(e.cron).toMatch(/^0 9 \d+ \d+ \*$/);
     expect([-420, -480]).toContain(e.tzOffsetMinutes);
+  });
+  it("renews an exhausted calendar without running the routine", async () => {
+    const { ctx, sched, invoked } = fakeCtx();
+    const { routine } = await worker["recipes.routine.create.v1"]({ conversationId: "c", prompt: "p", daily: "09:00", timeZone: LA }, ctx);
+    const reloaded = await worker["recipes.routine.fire.v1"]({ routineId: routine.id, scheduledFor: Date.now(), calendarRefresh: true }, ctx);
+    expect(reloaded).toMatchObject({ status: "skipped", summary: "Calendar schedule refreshed." });
+    expect(sched.get(routine.id)?.calendarSlots).toHaveLength(16);
+    expect(invoked).toEqual([]);
   });
 });
 

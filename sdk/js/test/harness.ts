@@ -104,6 +104,13 @@ export function fakeKv(workspace = "local:ws_1") {
     async set(key: string, value: unknown, ws?: string) { self.guard("set", key, ws); store.set(key, copy(value)); },
     async delete(key: string, ws?: string) { self.guard("delete", key, ws); store.delete(key); },
     async list(prefix = "", ws?: string) { self.guard("list", prefix, ws); return [...store.keys()].filter((k) => k.startsWith(prefix)); },
+    async compareExchange(key: string, expected: unknown, replacement: unknown, ws?: string) {
+      self.guard("compareExchange", key, ws);
+      if (JSON.stringify(store.get(key)) !== JSON.stringify(expected)) return false;
+      if (replacement === undefined) store.delete(key);
+      else store.set(key, copy(replacement));
+      return true;
+    },
     keys: (prefix = "") => [...store.keys()].filter((k) => k.startsWith(prefix)).sort(),
   };
   return self as typeof self & Kv;

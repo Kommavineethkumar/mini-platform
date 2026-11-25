@@ -731,6 +731,9 @@ pub fn spawn(state: S, mut stop: tokio::sync::watch::Receiver<bool>) {
             }
             let due: Vec<String> = {
                 let inner = state.widgets.lock();
+                if inner.entries.is_empty() || inner.holders.is_empty() {
+                    continue;
+                }
                 let now = state.widgets.now();
                 inner.entries.iter().filter(|(k, e)| Hub::visible(&inner, k) && e.paused.is_none() && !e.in_flight && (e.data.is_none() || now >= e.next_due)).map(|(k, _)| k.clone()).collect()
             };

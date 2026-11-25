@@ -1,7 +1,7 @@
 // AppFrame: the sandboxed iframe host for one app view + its side of the bridge (CONTRACT § 5).
 import { effect, signal } from "@preact/signals";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import type { InstalledApp, Slot } from "@mini/types";
+import type { Context, InstalledApp, Slot } from "@mini/types";
 import { AppIcon, Button, Icon, Spinner, getMotion } from "@mini/kit";
 import { api, explain, hostUrl } from "../api/client";
 import type { AppMessage, MenuSpec } from "../state/bridgeMsg";
@@ -9,7 +9,7 @@ import { materialField } from "../state/glass";
 import { registerGlassFrame, scheduleGlass } from "../state/glassBridge";
 import { applyIsland } from "../state/island";
 import type { ViewItem } from "../state/layout";
-import { contexts, dragging, finishTabDrag, focusView, islands, openView, resolvedTheme, sidebarMode, sidebarShown, sidebarSheet, sidebarWidth, layout, titles, toast } from "../state/store";
+import { activeContext, connection, contexts, dragging, finishTabDrag, focusView, islands, openView, resolvedTheme, sidebarMode, sidebarShown, sidebarSheet, sidebarWidth, layout, titles, toast } from "../state/store";
 import { engineAction } from "../state/engineActions";
 import { setTabDrag, tabDrag } from "../state/tabDrag";
 import { isDesktop, occlude } from "../state/occlusion";
@@ -22,12 +22,14 @@ import { renewIn, slotFor, slotUpdate } from "../state/slotMsg";
 import { frameById, markReady, post, registerFrame, type FrameCtx } from "./bridge";
 import { micBridge, micFrameOf } from "./micRuntime";
 import { onPlaced } from "./layer/placed";
-import { rememberTitle } from "../state/frames";
+import { mountedFrames, rememberTitle } from "../state/frames";
+import { frameIdentities, frameIdentity } from "../state/frameLru";
+import { sameContext } from "../state/contextSwitch";
 import { showAppMenu } from "../state/appMenu";
 import type { FrameHandoff, HandoffInit } from "../state/popHandoff";
 import { announce, announceFromFrame, forgetFrameAnnouncer } from "../state/announce";
 import { readSettings } from "./settingsPush";
-import { forgetCollabStatus, inTeamContext, recordCollabStatus, relayCollabLocal, resolveCollabScope, setAppCollabMode, wireCollabRelay } from "../state/collabScope";
+import { appCollabMode, forgetCollabStatus, recordCollabStatus, relayCollabLocal, scopeFor, setAppCollabMode, wireCollabRelay } from "../state/collabScope";
 
 /** `lifecycle {state}` (CONTRACT § 5, "Frame lifecycle"); "discarding" is sent by state/frames.ts. */
 const lifecycleOf = (hidden: boolean | undefined) => (hidden ? "hidden" : "active");
@@ -35,20 +37,14 @@ const lifecycleOf = (hidden: boolean | undefined) => (hidden ? "hidden" : "activ
 /** App-requested context menu, rendered by <AppContextMenu/> at shell level (state/appMenu.ts). */
 export { appMenu } from "../state/appMenu";
 
-/** Tell the host an app's UI started (or not). A version installed by an update stays on probation until then; elsewhere it is a no-op. */
-const startedSent = new Set<string>();
-function reportStarted(appId: string, ok: boolean, error?: string, version = "") {
-  if (ok) { const k = `${appId}@${version}`; if (startedSent.has(k)) return; startedSent.add(k); }
-  void api.started(appId, ok, error).catch(() => { /* an older host has no such route */ });
-}
-
 const SAFE_PATH = /^[A-Za-z0-9._\-/]+$/;
 const enc = encodeURIComponent;
 
 export function frameSrc(app: InstalledApp, viewId: string, instance: string): string | null {
   const entry = app.manifest.entry?.ui;
   if (!entry || !SAFE_PATH.test(entry) || entry.includes("..") || entry.startsWith("/")) return null;
-  return `${hostUrl()}/apps/${enc(app.id)}/${enc(app.version)}/${entry}?view=${enc(viewId)}&instance=${enc(instance)}`;
+  const version = app.source !== "dev" && app.sha256 ? `${app.version}~${app.sha256}` : app.version;
+  return `${hostUrl()}/apps/${enc(app.id)}/${enc(version)}/${entry}?view=${enc(viewId)}&instance=${enc(instance)}`;
 }
 
 /**
@@ -56,7 +52,24 @@ export function frameSrc(app: InstalledApp, viewId: string, instance: string): s
  * tells it when it moved; `hidden` then flips without remounting anything (the iframe keeps running). `handoff`: a pop-out
  * window's view (state/popHandoff.ts) takes its init params from there and gets its queued `view.params` after init.
  */
-export function AppFrame({ item, app, hidden, slotOverride, layered, surface, handoff }: { item: ViewItem; app: InstalledApp; hidden?: boolean; slotOverride?: Slot; layered?: boolean; surface?: string; handoff?: FrameHandoff }) {
+interface AppFrameProps {
+  item: ViewItem; app: InstalledApp; hidden?: boolean; slotOverride?: Slot; layered?: boolean; surface?: string; handoff?: FrameHandoff;
+}
+
+export function AppFrame(props: AppFrameProps) {
+  const { app, item, layered, surface } = props;
+  const binding = useRef<{ app: InstalledApp; context: Context | undefined }>();
+  // LayerFrame supplies the current workspace's install even for parked items. Keep the parked document's binding.
+  if (!layered || mountedFrames.value.get(item.id)?.kind !== "parked") {
+    binding.current = { app, context: activeContext.value };
+  }
+  if (!binding.current) return null;
+  const bound = binding.current;
+  const key = JSON.stringify([item.id, item.viewId, surface, frameIdentity(bound.context, bound.app)]);
+  return <BoundAppFrame key={key} {...props} {...bound} />;
+}
+
+function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surface, handoff }: AppFrameProps & { context: Context | undefined }) {
   const ref = useRef<HTMLIFrameElement>(null);
   const [phase, setPhase] = useState<"loading" | "ready" | "error">("loading");
   const [err, setErr] = useState("");
@@ -117,22 +130,39 @@ export function AppFrame({ item, app, hidden, slotOverride, layered, surface, ha
       loadTimer = setTimeout(() => setLoaded(true), 1500);
     };
     iframe.addEventListener("load", onLoad);
-    const tokenR = api.appToken(app.id, { id: view.id, instance: item.id, surface });
-    const tokenP = tokenR.then((r) => r.token);
-    tokenP.catch((e) => { if (!gone) { setErr(explain(e)); setPhase("error"); } });
+    const tokenView = { id: view.id, instance: item.id, surface, install: { scope: app.scope, sha256: app.sha256, installedAt: app.installedAt } };
+    const issueToken = async (boundContext: Context | undefined) => {
+      const issued = await api.appToken(app.id, { ...tokenView, context: boundContext });
+      if (boundContext && issued.context && !sameContext(boundContext, issued.context)) {
+        throw new Error("The app token was issued for a different workspace or project.");
+      }
+      return issued;
+    };
+    let renewedToken: string | undefined;
+    // Prefetch app settings in parallel with iframe loading and token minting so `hello` answers immediately.
+    let initialSettingsP: ReturnType<typeof readSettings> | null = readSettings(app.id).catch(() => ({}));
     // Tokens last 24 h: push a fresh one before the app's expires (`token` message, CONTRACT § 5).
     let renewTimer: ReturnType<typeof setTimeout> | undefined;
     const scheduleRenew = (expiresAt?: number) => {
       renewTimer = setTimeout(async () => {
         try {
-          const r = await api.appToken(app.id, { id: view.id, instance: item.id, surface });
+          const r = await issueToken(reg.ctx.context);
           if (gone) return;
-          post(reg.ctx, { type: "token", token: r.token });
+          renewedToken = r.token;
+          if (reg.ctx.ready) post(reg.ctx, { type: "token", token: r.token });
           scheduleRenew(r.expiresAt);
         } catch { if (!gone) scheduleRenew(Date.now() + 5 * 60_000 + 3600_000); }
       }, renewIn(expiresAt, Date.now()));
     };
-    tokenR.then((r) => { if (!gone) scheduleRenew(r.expiresAt); }).catch(() => {});
+    const tokenR = issueToken(context).then((issued) => {
+      if (!gone) {
+        reg.ctx.context = issued.context ?? context;
+        frameIdentities.set(reg.ctx, frameIdentity(reg.ctx.context, app));
+        if (reg.ctx.context) scheduleRenew(issued.expiresAt);
+      }
+      return issued;
+    });
+    tokenR.catch((e) => { if (!gone) { setErr(explain(e)); setPhase("error"); } });
 
     // Liquid Glass: the app's `glass.panels`, offset by this iframe and clipped to it; nothing while hidden.
     const glass = registerGlassFrame(iframe, () => !live.current.hidden);
@@ -158,6 +188,12 @@ export function AppFrame({ item, app, hidden, slotOverride, layered, surface, ha
     let handoffDoc: { doc?: string; start?: HandoffInit; settings?: ReturnType<typeof readSettings> } | undefined;
     /** The scope this frame was last told (serialised), so an unchanged one is not sent twice. */
     let scopeSent = "";
+    const collabScope = () => {
+      const tree = contexts.value;
+      const mode = appCollabMode.value[app.id];
+      const boundContext = reg.ctx.context;
+      return tree && boundContext ? scopeFor({ ...tree, active: boundContext }, mode) : null;
+    };
     const handler = async (msg: AppMessage) => {
       const { item: it, app: a, hidden: hid } = live.current;
       switch (msg.type) {
@@ -186,25 +222,30 @@ export function AppFrame({ item, app, hidden, slotOverride, layered, surface, ha
           if (!repeat) handoffDoc = { doc: msg.doc };
           const thisDoc = handoffDoc!;
           // Until this document has its init, the old document's `ready` no longer holds.
-          if (!repeat) reg.ctx.ready = false;
+          if (!repeat) { reg.ctx.ready = false; reg.ctx.eventSubs.clear(); }
           try {
-            const [token, settings] = await Promise.all([tokenP, thisDoc.settings ??= readSettings(a.id).catch(() => ({}))]);
+            const prefetchedSettings = initialSettingsP;
+            initialSettingsP = null;
+            const [issued, settings] = await Promise.all([
+              tokenR,
+              thisDoc.settings ??= (prefetchedSettings ?? readSettings(a.id).catch(() => ({}))),
+            ]);
             if (gone || thisDoc !== handoffDoc) break;
             const ho = live.current.handoff;
             // `handoff: 1` with a `doc` token: the SDK completes handoffs explicitly and tells its repeats apart.
             const start = ho ? (thisDoc.start ??= ho.begin(msg.handoff === 1 && msg.doc !== undefined)) : { params: live.current.item.params };
-            const collab = resolveCollabScope(a.id);
+            const collab = collabScope();
             scopeSent = collab ? JSON.stringify(collab) : "";
             post(reg.ctx, {
-              type: "init", hostUrl: hostUrl(), token, app: { id: a.id, version: a.version }, desktop: isDesktop(),
+              type: "init", hostUrl: hostUrl(), token: renewedToken ?? issued.token, app: { id: a.id, version: a.version }, desktop: isDesktop(), eventMux: true,
               view: { id: view.id, instance: it.id, slot: (slotSent.current = slotFor(it.slot, slotOverride)), params: start.params, ...("resume" in start ? { resume: start.resume } : {}), ...("handoff" in start && start.handoff ? { handoff: start.handoff } : {}) },
-              context: contexts.value?.active ?? { workspace: "" }, theme: resolvedTheme.value, ...materialField(), settings, ...(collab ? { collab } : {}), ...(msg.id ? { re: msg.id } : {}),
+              context: reg.ctx.context ?? { workspace: "" }, theme: resolvedTheme.value, ...materialField(), settings, ...(collab ? { collab } : {}), ...(msg.id ? { re: msg.id } : {}),
             });
             markReady(reg.ctx);
+            post(reg.ctx, { type: "events.status", connected: connection.value === "online" });
             ho?.ready(reg.ctx);
             setPhase("ready");
             clearTimeout(loadTimer);
-            reportStarted(a.id, true, undefined, a.version); // AK6: a new version on probation is kept once it says hello
             console.debug(`[mini] frame ready ${it.id} (${a.id})`);
             // A new document always hears where it stands, whatever the last one was told.
             const hiddenNow = live.current.hidden;
@@ -217,7 +258,9 @@ export function AppFrame({ item, app, hidden, slotOverride, layered, surface, ha
             if (a.id === DASHBOARD_APP) { postToDashboard(); void postLibraryToDashboard(); }
           } catch (e) {
             if (gone || thisDoc !== handoffDoc) break;
-            setErr(explain(e)); setPhase("error"); reportStarted(a.id, false, explain(e));
+            const message = explain(e);
+            setErr(message); setPhase("error");
+            void api.started(app, false, message).catch(() => {});
           }
           break;
         }
@@ -235,7 +278,12 @@ export function AppFrame({ item, app, hidden, slotOverride, layered, surface, ha
           // Mini's own pages (Settings, Library, Requests …) need no grant: the person sees exactly what opened.
           else if (msg.app === "core") openView({ appId: "core", viewId: msg.view, params: msg.params, ...routing });
           // Another app's view: the host checks the `shell.views` grant and that the app is in the target workspace.
-          else tokenP.then((t) => api.openViewAs(t, { appId: msg.app!, viewId: msg.view, params: msg.params, ...routing })).catch((e) => toast(explain(e), { icon: "warn" }));
+          else {
+            const appId = msg.app;
+            void tokenR.then((initial) => {
+              if (!gone) return api.openViewAs(renewedToken ?? initial.token, { appId, viewId: msg.view, params: msg.params, ...routing });
+            }).catch((e) => toast(explain(e), { icon: "warn" }));
+          }
           break;
         }
         case "toast":
@@ -243,6 +291,9 @@ export function AppFrame({ item, app, hidden, slotOverride, layered, surface, ha
           break;
         case "focus":
           if (!hid) focusView(it.id);
+          break;
+        case "events.sub":
+          reg.ctx.eventSubs = new Set(msg.types);
           break;
         case "handoff.mode":
           // Only a document that got its init can change what it is judged by.
@@ -292,7 +343,7 @@ export function AppFrame({ item, app, hidden, slotOverride, layered, surface, ha
           break;
         // Collaborative rooms (docs/design/collaborative-sdk-and-accessibility.md § 4.5).
         case "collab.scope.get": {
-          const scope = resolveCollabScope(a.id);
+          const scope = collabScope();
           // No workspace yet: no answer, and the SDK keeps its fail-closed (read-only) fallback.
           if (scope) { scopeSent = JSON.stringify(scope); post(reg.ctx, { type: "collab.scope", re: msg.id, scope }); }
           break;
@@ -304,7 +355,7 @@ export function AppFrame({ item, app, hidden, slotOverride, layered, surface, ha
           // The override is per app: every frame of the app hears the new scope from its own `pushScope` effect.
           const changed = setAppCollabMode(a.id, msg.mode);
           if (!changed) pushScope(true); // the asker always gets an answer
-          else if (inTeamContext.value) announce(msg.mode === "personal" ? `${a.manifest.name}: working in your personal copy.` : `${a.manifest.name}: back to the team workspace.`, { key: `collab-mode:${a.id}` });
+          else if (reg.ctx.context?.account) announce(msg.mode === "personal" ? `${a.manifest.name}: working in your personal copy.` : `${a.manifest.name}: back to the team workspace.`, { key: `collab-mode:${a.id}` });
           break;
         }
         case "collab.status":
@@ -322,11 +373,11 @@ export function AppFrame({ item, app, hidden, slotOverride, layered, surface, ha
       }
     };
 
-    const reg = registerFrame({ itemId: item.id, appId: app.id, win, hostOrigin: new URL(hostUrl()).origin, handler });
-    // `collab.scope`: pushed when the context, the person's role or this app's personal-copy mode changes what the app may do.
+    const reg = registerFrame({ itemId: item.id, appId: app.id, win, hostOrigin: new URL(hostUrl()).origin, context, handler });
+    // Follow role and personal-copy changes within the context the token was issued for.
     wireCollabRelay();
     function pushScope(force = false) {
-      const scope = resolveCollabScope(app.id);
+      const scope = collabScope();
       if (!scope || !reg.ctx.ready) return;
       const wire = JSON.stringify(scope);
       if (!force && wire === scopeSent) return;
@@ -377,9 +428,9 @@ export function AppFrame({ item, app, hidden, slotOverride, layered, surface, ha
       document.removeEventListener("visibilitychange", onVis);
       reg.unregister();
     };
-    // A new instance id / app version / retry remounts the iframe (key on the element below).
+    // The parent keys the view and its binding. A retry replaces this iframe.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [item.id, app.id, app.version, view?.id, attempt]);
+  }, [src, attempt]);
 
   if (!view || !src) {
     return <div class="frame-note"><Icon name="warn" size={20} /><div>{app.manifest.name} has no view called "{item.viewId}".</div></div>;
@@ -387,7 +438,7 @@ export function AppFrame({ item, app, hidden, slotOverride, layered, surface, ha
   return (
     <>
       <iframe
-        key={`${item.id}:${app.version}:${attempt}`} ref={ref} src={src} data-item={item.id}
+        key={`${src}:${attempt}`} ref={ref} src={src} data-item={item.id}
         data-native={app.manifest.capabilities?.some((c) => c.id === "host.webview") ? "1" : undefined}
         title={`${app.manifest.name}${view.title && view.title !== app.manifest.name ? ` · ${view.title}` : ""}`}
         sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads" allow="clipboard-read; clipboard-write; microphone" referrerpolicy="no-referrer"

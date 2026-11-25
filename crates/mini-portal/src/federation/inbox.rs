@@ -5,7 +5,9 @@
 //! receive outside mail in. That org's policy must admit the sender's portal and org. Its copy of the conversation is found
 //! by where the conversation started (or, for a direct message, by its two members) and made when there is none; its
 //! members are the local recipients and the remote senders. Each message is stored once per copy, keyed
-//! `<origin>/<message id>`, so a delivery retried after a lost answer changes nothing.
+//! `<origin>/<message id>`, so a retry can acknowledge the stored message without writing it again. Receipts are
+//! computed using current routing, policy and membership. Replaying the original acceptances and refusals across
+//! changes to those rules would require storing the per-delivery receipt alongside the message transaction.
 //!
 //! Who is in a conversation is decided where it started. Only a delivery from that side (the portal in the conversation's
 //! id, or for `local/…` the org it started in) adds members to a copy, and never to a direct message; any other sender must
@@ -14,6 +16,7 @@
 //! added with on, not what came before.
 
 use super::policy::Peer;
+pub use super::wire::RefusedTo;
 use super::wire::{Delivery, VERSION};
 use super::{coded, org_policy, recipient_org};
 use crate::events::MessageDraft;
@@ -22,22 +25,8 @@ use crate::model::*;
 use crate::service::messages::{self, MAX_HOPS, MAX_MEMBERS};
 use crate::store::Tx;
 use mini_contract::{new_id, MiniError, MiniResult};
-use serde_json::{json, Value};
+use serde_json::json;
 use std::collections::BTreeMap;
-
-/// A recipient the delivery could not reach, and why (`code` as in an API error's `detail.code`).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RefusedTo {
-    pub to: Address,
-    pub code: &'static str,
-    pub message: String,
-}
-
-impl RefusedTo {
-    pub fn to_json(&self) -> Value {
-        json!({"to": self.to, "code": self.code, "message": self.message})
-    }
-}
 
 #[derive(Debug, Default)]
 pub struct Received {
@@ -172,8 +161,8 @@ fn from_origin(tx: &mut dyn Tx, d: &Delivery, sender: &Sender) -> MiniResult<boo
     })
 }
 
-fn refuse(out: &mut Received, to: &[Address], code: &'static str, message: &str) {
-    out.refused.extend(to.iter().map(|a| RefusedTo { to: a.clone(), code, message: message.to_string() }));
+fn refuse(out: &mut Received, to: &[Address], code: &str, message: &str) {
+    out.refused.extend(to.iter().map(|a| RefusedTo { to: a.clone(), code: code.to_string(), message: message.to_string() }));
 }
 
 /// Stores `d` (already localized: this portal's addresses bare) for its recipients, as handed over by `sender`, within
@@ -317,8 +306,18 @@ fn into_org(
     }
     let to = &to[..];
     let key = m.id.to_string();
-    if tx.fed_message_by_key(&conv.id, &key)?.is_some() {
-        out.accepted.extend(to.iter().cloned());
+    if let Some(id) = tx.fed_message_by_key(&conv.id, &key)? {
+        let stored = tx.message_by_id(&id)?.ok_or_else(|| MiniError::internal("a federated message key points at a missing message"))?;
+        if stored.from != m.from {
+            return Err(invalid("This message id was already used by a different sender."));
+        }
+        for a in to {
+            if current.iter().any(|c| c.address == *a && c.from_seq < stored.seq) {
+                out.accepted.push(a.clone());
+            } else {
+                refuse(out, std::slice::from_ref(a), "not_a_member", "That address did not receive the original message.");
+            }
+        }
         return Ok(());
     }
     // This portal counts for itself and believes a higher count.
@@ -333,16 +332,23 @@ fn into_org(
         return Ok(());
     }
     // They read from this message on.
-    for a in joining {
+    for a in &joining {
         tx.conversation_add_member(&conv.id, a, now, conv.head)?;
     }
     if m.from.is_local() && !super::active(tx, org_id, &m.from.owner())? {
         // Someone of another org here: answers reach them through the loopback.
         tx.fed_outside_add(&conv.id, &m.from)?;
     }
-    let reply_to = match &m.reply_to {
-        Some(r) => local_message(tx, &conv.id, r)?,
-        None => None,
+    let (reply_to, pending_parent) = match &m.reply_to {
+        Some(r) if r != &m.id => match local_message(tx, &conv.id, r)? {
+            // This link is shared with the whole copy, including readers joining with the reply.
+            Some(parent) if joining.is_empty() && current.iter().all(|member| member.from_seq < parent.seq) => {
+                (Some(parent.id), None)
+            }
+            Some(_) => (None, None),
+            None => (None, Some(r.to_string())),
+        },
+        _ => (None, None),
     };
     let row = MessageRow {
         id: new_id("msg"),
@@ -360,7 +366,7 @@ fn into_org(
         at: now,
     };
     tx.message_insert(&row)?;
-    tx.fed_message_insert(&conv.id, &key, &row.id)?;
+    tx.fed_message_insert(&conv.id, &key, &row.id, pending_parent.as_deref())?;
     let mut message = messages::message_json(&row);
     message["origin"] = json!(d.origin);
     out.drafts.push(messages::draft(&conv, &row.from.owner(), message));
@@ -368,12 +374,15 @@ fn into_org(
     Ok(())
 }
 
-/// The id in conversation `conv` of the message `r` names, when it is there.
-fn local_message(tx: &mut dyn Tx, conv: &str, r: &super::wire::FedId) -> MiniResult<Option<String>> {
+/// The message `r` names, when it is in this conversation copy.
+fn local_message(tx: &mut dyn Tx, conv: &str, r: &super::wire::FedId) -> MiniResult<Option<MessageRow>> {
     if r.portal == Peer::Local {
         if let Some(m) = tx.message_by_id(&r.id)?.filter(|m| m.conversation_id == conv) {
-            return Ok(Some(m.id));
+            return Ok(Some(m));
         }
     }
-    tx.fed_message_by_key(conv, &r.to_string())
+    let Some(id) = tx.fed_message_by_key(conv, &r.to_string())? else {
+        return Ok(None);
+    };
+    Ok(tx.message_by_id(&id)?.filter(|m| m.conversation_id == conv))
 }

@@ -56,6 +56,7 @@ pub enum Poll {
 #[derive(Debug)]
 pub struct Coalescer {
     pending: Vec<u8>,
+    head: usize,
     last_flush: Option<Instant>,
     window: Duration,
     max: usize,
@@ -63,26 +64,31 @@ pub struct Coalescer {
 
 impl Coalescer {
     pub fn new(window: Duration, max: usize) -> Self {
-        Self { pending: Vec::new(), last_flush: None, window, max: max.max(1) }
+        Self { pending: Vec::new(), head: 0, last_flush: None, window, max: max.max(1) }
     }
 
     pub fn push(&mut self, data: &[u8]) {
+        if self.head > 0 && self.head == self.pending.len() {
+            self.pending.clear();
+            self.head = 0;
+        }
         self.pending.extend_from_slice(data);
     }
 
     pub fn len(&self) -> usize {
-        self.pending.len()
+        self.pending.len() - self.head
     }
 
     pub fn is_empty(&self) -> bool {
-        self.pending.is_empty()
+        self.head == self.pending.len()
     }
 
     pub fn poll(&self, now: Instant) -> Poll {
-        if self.pending.is_empty() {
+        let len = self.len();
+        if len == 0 {
             return Poll::Idle;
         }
-        if self.pending.len() >= self.max {
+        if len >= self.max {
             return Poll::Flush;
         }
         match self.last_flush {
@@ -101,11 +107,27 @@ impl Coalescer {
     /// Take the next message (at most `max` bytes). Call when [`Coalescer::poll`] said `Flush`, or to drain at close.
     pub fn take(&mut self, now: Instant) -> Vec<u8> {
         self.last_flush = Some(now);
-        if self.pending.len() <= self.max {
-            return std::mem::take(&mut self.pending);
+        let avail = self.len();
+        if avail <= self.max {
+            if self.head == 0 {
+                return std::mem::take(&mut self.pending);
+            }
+            let out = self.pending[self.head..].to_vec();
+            self.pending.clear();
+            self.head = 0;
+            return out;
         }
-        let rest = self.pending.split_off(self.max);
-        std::mem::replace(&mut self.pending, rest)
+        let end = self.head + self.max;
+        let out = self.pending[self.head..end].to_vec();
+        self.head = end;
+        // Amortize compaction to O(1) per byte instead of O(N^2) split_off copying.
+        if self.head >= self.pending.len() / 2 {
+            let rem = self.pending.len() - self.head;
+            self.pending.copy_within(self.head.., 0);
+            self.pending.truncate(rem);
+            self.head = 0;
+        }
+        out
     }
 }
 

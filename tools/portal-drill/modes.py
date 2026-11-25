@@ -5,8 +5,12 @@ SCRATCH/drill and passes its result through `x.check`, like the upgrade mode in 
                the data written across the skew still reads after the portal is upgraded to `--new`.
   downgrade    the portal `--new` seeds and upgrades the data, then `--old` is started on it: refused (the downgrade
                guard) or run. `--expect-refuse` makes "ran" a failure.
-  live-backup  `sqlite3 portal.db ".backup"` while the portal takes writes, then a restore from that copy."""
+  live-backup  `backup.py --online` while the portal takes writes, then a restore from that copy."""
+from contextlib import closing
 import json, os, re, shutil, sqlite3, subprocess, threading, time
+from pathlib import Path
+
+from backup import backup
 
 PW = "correct horse 12"
 
@@ -66,10 +70,10 @@ class Seed:
     """An operator (ad), org Acme, workspace Engineering, a teammate (cy) who joined from the host `host_bin`, and a task
     the operator made on the workspace board. `t` is the operator's portal token; `pr` calls the portal through cy's host."""
 
-    def __init__(self, x, portal_bin, host_bin, d, tag):
+    def __init__(self, x, portal_bin, host_bin, d, tag, *portal_flags):
         self.x, self.d = x, d
         self.data = d + "/data"
-        self.p = x.portal(portal_bin, self.data, d + f"/portal-{tag}.log")
+        self.p = x.portal(portal_bin, self.data, d + f"/portal-{tag}.log", *portal_flags)
         m = re.search(r"Setup code:\s*(\S+)", open(d + f"/portal-{tag}.log").read())
         s, r = x.call(x.P, "POST", "/auth/register", {"email": "ad@acme.test", "name": "Ad", "password": PW,
                                                       "setupCode": m.group(1) if m else None})
@@ -188,10 +192,66 @@ def downgrade(x, d, expect_refuse):
 # ---------------------------------------------------------------- live backup
 
 
+def fixture_git(repo, *args):
+    env = {"PATH": os.environ.get("PATH", os.defpath), "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull}
+    subprocess.run(["git", "-C", repo, "-c", "core.hooksPath=" + os.devnull,
+                    "-c", "user.name=Drill", "-c", "user.email=drill@example.test", *args],
+                   env=env, check=True, timeout=10)
+
+
+def indexed_commit(z, route, previous=None):
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        status, body = z.op("GET", route)
+        if status == 200 and not body.get("syncing") and not body.get("lastError"):
+            commit = body.get("indexedCommit")
+            if commit and commit != previous:
+                return commit
+        time.sleep(.1)
+    return None
+
+
 def live_backup(x, d):
     c = x.check
-    z = Seed(x, x.NEW, x.NEW, d, "live")
+    flags = ("--federation", "--federation-insecure-local")
+    z = Seed(x, x.NEW, x.NEW, d, "live", *flags)
     c("live: seeded", z.ok)
+    if not z.ok:
+        return
+    well_known = "/.well-known/mini-portal"
+    origin = f"http://127.0.0.1:{x.PORT}"
+    s, identity = x.call(origin, "GET", well_known)
+    c("live: federation publishes its fixture key", s == 200 and identity.get("keys"), s)
+
+    local_path = Path("knowledge/local") / z.O / "notes"
+    local_repo = Path(z.data) / local_path
+    note = Path("org/recovery.md")
+    (local_repo / note).parent.mkdir(parents=True)
+    (local_repo / note).write_text("# Recovery fixture\n", encoding="utf-8")
+    fixture_git(local_repo, "init", "-q", "--template=", "-b", "main")
+    fixture_git(local_repo, "add", note)
+    fixture_git(local_repo, "commit", "-qm", "Seed Knowledge")
+    local_route = f"orgs/{z.O}/knowledge/repo"
+    s, _ = z.op("PUT", local_route, {"url": "local:notes"})
+    local_commit = indexed_commit(z, local_route) if s == 200 else None
+    c("live: local Knowledge fixture is indexed", local_commit, s)
+
+    s, ssh_org = z.op("POST", "orgs", {"name": "SSH fixture"})
+    ssh_org_id = find_id(ssh_org)
+    if s != 200 or not ssh_org_id:
+        c("live: SSH Knowledge fixture is configured", False, s)
+        return
+    ssh_key = Path("knowledge/keys") / ssh_org_id / "fixture_key"
+    known_hosts = Path("knowledge/known_hosts")
+    (Path(z.data) / ssh_key).parent.mkdir(parents=True)
+    (Path(z.data) / ssh_key).write_bytes(b"fixture only, no private key\n")
+    (Path(z.data) / ssh_key).chmod(0o644)
+    (Path(z.data) / known_hosts).write_bytes(b"# fixture known_hosts\n")
+    ssh_route = f"orgs/{ssh_org_id}/knowledge/repo"
+    ssh_config = {"url": "ssh://git@127.0.0.1:1/recovery-fixture.git", "sshKey": ssh_key.name}
+    s, _ = z.op("PUT", ssh_route, ssh_config)
+    c("live: SSH Knowledge fixture is configured", s == 200, s)
+
     acked, errors, stop = [], [], threading.Event()
 
     def writer():
@@ -204,42 +264,68 @@ def live_backup(x, d):
 
     th = threading.Thread(target=writer, daemon=True)
     th.start()
-    time.sleep(1)
-    db, copy = z.data + "/portal.db", d + "/live-backup.db"
-    n_before = len(acked)
-    r = subprocess.run(["sqlite3", db, f".backup '{copy}'"], capture_output=True, text=True, timeout=60)
-    n_after = len(acked)
-    time.sleep(1)
-    stop.set()
-    th.join(10)
-    c("live: sqlite3 .backup succeeds while the portal writes", r.returncode == 0 and os.path.exists(copy), (r.returncode, r.stderr[-200:]))
-    c("live: the portal kept taking writes during the backup (no errors)", not errors and len(acked) > n_after, (len(acked), errors[:3]))
-    k = sqlite3.connect(copy)
-    integ = k.execute("PRAGMA integrity_check").fetchone()[0]
-    fk = k.execute("PRAGMA foreign_key_check").fetchall()
-    k.close()
+    copy = Path(d) / "live-backup"
+    comment_route = f"tasks/{z.TID}/comments"
+    post_backup = "Comment created after the backup finished"
+    try:
+        time.sleep(1)
+        n_before = len(acked)
+        report = Path(backup(z.data, copy, online=True))
+        n_after = len(acked)
+        s, _ = z.op("POST", comment_route, {"body": post_backup})
+        time.sleep(1)
+    finally:
+        stop.set()
+        th.join(30)
+    snapshot = copy / "portal.db"
+    c("live: online backup produced a standalone snapshot and recorded backup health", snapshot.is_file() and
+      not list(copy.glob("portal.db-*")) and json.loads(report.read_text())["takenAt"] > 0)
+    c("live: the portal kept taking writes around the backup (no errors)",
+      not errors and n_before > 0 and len(acked) > n_after and s == 200, (len(acked), errors[:3], s))
+    with closing(sqlite3.connect(snapshot.as_uri() + "?mode=ro&immutable=1", uri=True)) as k:
+        integ = k.execute("PRAGMA integrity_check").fetchone()[0]
+        fk = k.execute("PRAGMA foreign_key_check").fetchall()
     c("live: integrity_check is ok on the copy", integ == "ok", integ)
     c("live: foreign_key_check is clean on the copy", not fk, fk[:3])
     x.stop(z.p)
     x.stop(z.hp)
-    time.sleep(.5)
-    # restore: a fresh dir holding the copy as portal.db and the blobs (blobs are content-addressed, copied after)
-    rd = d + "/restored"
-    os.makedirs(rd)
-    shutil.copy(copy, rd + "/portal.db")
-    shutil.copytree(z.data + "/blobs", rd + "/blobs")
-    p = x.portal(x.NEW, rd, d + "/portal-restored.log")
+    rd = Path(d) / "restored"
+    shutil.copytree(copy, rd, symlinks=True)
+    private_files = (rd / "federation-keys.json", rd / ssh_key)
+    c("live-restore: backup is private and the source SSH key mode is unchanged",
+      rd.stat().st_mode & 0o777 == 0o700 and all(path.is_file() and path.stat().st_mode & 0o777 == 0o600 for path in private_files)
+      and (Path(z.data) / ssh_key).stat().st_mode & 0o777 == 0o644)
+    c("live-restore: SSH key and known_hosts contents survive",
+      all((rd / path).is_file() and (rd / path).read_bytes() == (Path(z.data) / path).read_bytes()
+          for path in (ssh_key, known_hosts)))
+    c("live-restore: derived Knowledge clones are omitted", not (rd / "knowledge/clones").exists())
+    p = x.portal(x.NEW, rd, d + "/portal-restored.log", *flags)
+    s, published = x.call(origin, "GET", well_known)
+    c("live-restore: federation publishes the same identity and public keys", s == 200 and identity == published, s)
     s, r = x.call(x.P, "POST", "/auth/login", {"email": "ad@acme.test", "password": PW})
     z.t = r.get("token") if isinstance(r, dict) else None
     c("live-restore: operator signs in", s == 200 and z.t, s)
-    s, cm = z.op("GET", f"/tasks/{z.TID}/comments")
+    s, cm = z.op("GET", comment_route)
     bodies = set(re.findall(r"write (\d+)", json.dumps(cm)))
     got = len(bodies)
     pre = {str(i) for i, _ in acked[:n_before]}
-    c("live-restore: every write acknowledged before the backup started is in the copy", pre <= bodies, (n_before, got))
-    c("live-restore: the copy is a point in time (no write acknowledged after it finished is required)", got <= len(acked), (got, len(acked)))
+    c("live-restore: every write acknowledged before the backup started is in the copy", s == 200 and pre <= bodies, (n_before, got))
+    c("live-restore: the comment created after backup is absent", s == 200 and post_backup not in json.dumps(cm), s)
     s, mb = z.op("GET", f"/orgs/{z.O}/members")
     c("live-restore: members intact", s == 200 and "cy@acme.test" in json.dumps(mb), s)
     s, au = z.op("GET", f"/orgs/{z.O}/audit")
     c("live-restore: audit reads", s == 200 and z.TID in json.dumps(au), s)
+    s, ssh_status = z.op("GET", ssh_route)
+    c("live-restore: SSH Knowledge config still names the restored key", s == 200 and
+      all(ssh_status.get("repo", {}).get(k) == v for k, v in ssh_config.items()), s)
+    restored_repo = rd / local_path
+    restored_commit = None
+    if local_commit and (restored_repo / note).is_file():
+        (restored_repo / note).write_text("# Recovery fixture updated after restore\n", encoding="utf-8")
+        fixture_git(restored_repo, "commit", "-qam", "Verify recovery")
+        s, _ = z.op("POST", local_route + "/sync")
+        if s == 200:
+            restored_commit = indexed_commit(z, local_route, local_commit)
+    c("live-restore: local Knowledge indexes a new commit from the restored repository",
+      restored_commit)
     x.stop(p)

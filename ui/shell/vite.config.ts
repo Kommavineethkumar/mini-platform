@@ -1,5 +1,5 @@
 /// <reference types="vitest/importMeta" />
-import { defineConfig, type ProxyOptions } from "vite";
+import { defineConfig, type Plugin, type ProxyOptions } from "vite";
 import preact from "@preact/preset-vite";
 import { configDefaults } from "vitest/config";
 
@@ -41,11 +41,26 @@ const PROXY: Record<string, ProxyOptions> = {
   // The shell's frame navigation to an app page is redirected (relatively) to a grant path, whose files the app's
   // sandboxed frame then loads with no Referer: the grant in the path is their only authority.
   "/_grant/": { target: HOST, changeOrigin: true },
+  // Shared assets (fonts) are token-less too, so they get the same Referer treatment as app files.
+  "/shared": { target: HOST, changeOrigin: true, configure: forwardOwnReferer },
+};
+
+const SHARED_FONT_RE = /(?:\.\/)?fonts\/(GoogleSans(?:Code)?-Variable-Latin\.woff2)/g;
+const sharedFonts: Plugin = {
+  name: "mini-shell-shared-fonts",
+  apply: "build",
+  enforce: "pre",
+  transform(code, id) {
+    const cleanId = id.split("?", 1)[0];
+    if (!cleanId.endsWith(".css") || !code.includes("GoogleSans")) return null;
+    const rewritten = code.replace(SHARED_FONT_RE, "/shared/v1/fonts/$1");
+    return rewritten === code ? null : { code: rewritten, map: null };
+  },
 };
 
 export default defineConfig({
   base: "/",
-  plugins: [preact()],
+  plugins: [sharedFonts, preact()],
   build: { outDir: "dist", emptyOutDir: true, target: "es2022", sourcemap: false, chunkSizeWarningLimit: 400 },
   server: { proxy: PROXY },
   test: {

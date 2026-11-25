@@ -4,7 +4,10 @@ import { render, h } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Workshop } from "../src/ui/Workshop";
+import { bootFixtureConfig, fixturePreviewConfig } from "../src/core/workshop";
 import { LocalWorkshopStore, type KvLike, type WorkshopMe, type WorkshopStore } from "../src/core/workshopStore";
+import { TRIAGE_FIXTURE, WORKSHOP_TEMPLATES, draftFromWorkshopTemplate } from "../src/core/workshopTemplates";
+import { runFixtureInFrame } from "../src/ui/usePreview";
 
 const ASHA: WorkshopMe = { id: "u-asha", name: "Asha", role: "member" };
 const BEN: WorkshopMe = { id: "u-ben", name: "Ben", role: "maintainer" };
@@ -13,8 +16,43 @@ const ROSTER = { [ASHA.id]: ASHA.role, [BEN.id]: BEN.role, [DEE.id]: DEE.role };
 const NAMES = { [ASHA.id]: "Asha", [BEN.id]: "Ben", [DEE.id]: "Dee" };
 
 let root: HTMLElement;
-beforeEach(() => { root = document.createElement("div"); document.body.append(root); });
-afterEach(() => { render(null, root); root.remove(); vi.restoreAllMocks(); });
+let stallFixture: boolean;
+const fixtureFrame = () => document.querySelector('iframe[title="Workshop fixture"]');
+
+// Happy DOM lacks srcdoc execution. Simulate only the fixture frame side of the protocol.
+function respondFromFixture(frame: HTMLIFrameElement) {
+  expect(frame.getAttribute("sandbox")).toBe("allow-scripts");
+  const doc = new DOMParser().parseFromString(frame.srcdoc, "text/html");
+  const cfg = doc.getElementById("cfg")?.textContent;
+  const channel = /"(\d+(?:-\d+){3})"\);<\/script>/.exec(frame.srcdoc)?.[1];
+  if (!cfg || !channel) throw new Error("Fixture configuration missing");
+  const api = bootFixtureConfig(JSON.parse(cfg));
+  const reply = (data: object) => window.dispatchEvent(new MessageEvent("message", {
+    source: frame.contentWindow, origin: "null", data: { miniPreview: 1, channel, payload: JSON.stringify(data) },
+  }));
+  Object.defineProperty(frame, "contentWindow", { value: {
+    async postMessage(cmd: { action: string; input: unknown; id: number; channel: string }) {
+      expect(cmd.channel).toBe(channel);
+      try { reply({ type: "reply", id: cmd.id, ok: true, output: await api.run(cmd.action, cmd.input) }); }
+      catch (e) { reply({ type: "reply", id: cmd.id, ok: false, error: { code: "worker_error", message: String(e) } }); }
+    },
+  } });
+  queueMicrotask(() => reply({ type: "ready" }));
+}
+
+beforeEach(() => {
+  stallFixture = false;
+  root = document.createElement("div");
+  document.body.append(root);
+  const append = document.body.append.bind(document.body);
+  vi.spyOn(document.body, "append").mockImplementation((...nodes) => {
+    append(...nodes);
+    for (const node of nodes) {
+      if (node instanceof HTMLIFrameElement && node.title === "Workshop fixture" && !stallFixture) respondFromFixture(node);
+    }
+  });
+});
+afterEach(() => { render(null, root); root.remove(); vi.restoreAllMocks(); vi.useRealTimers(); });
 
 const settle = async () => { for (let i = 0; i < 6; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
 const memoryKv = (): KvLike => { const m = new Map<string, unknown>(); return { get: async (k) => m.get(k), set: async (k, v) => { m.set(k, v); } }; };
@@ -93,11 +131,64 @@ describe("member: template → fixture → submit", () => {
     const ben = await open(kv, BEN);
     await submitAs(ben); // a maintainer's submission is a teammate's draft to Asha
     render(null, root);
-    await show(await open(kv, ASHA));
+    const member = await open(kv, ASHA);
+    const oldTryOut = vi.spyOn(member, "tryOut");
+    await show(member);
     expect(byLabel("Teammates' drafts")!.textContent).toContain("Support triage");
     await click("Try out Support triage 1.0.0");
-    expect(byLabel("Try-out of Support triage")!.textContent).toContain("passed");
+    expect(byLabel("Try-out of Support triage")!.querySelectorAll("li.ok")).toHaveLength(2);
+    expect(oldTryOut).not.toHaveBeenCalled();
+    expect(fixtureFrame()).toBeNull();
     expect(byLabel("Team catalog")!.textContent).toContain("No approved apps yet.");
+  });
+
+  it("removes a stalled fixture immediately when leaving Workshop", async () => {
+    stallFixture = true;
+    await show(await open(memoryKv(), ASHA));
+    await click("Run on fixture data");
+    expect(fixtureFrame()).not.toBeNull();
+    await act(async () => { render(null, root); });
+    expect(fixtureFrame()).toBeNull();
+  });
+
+  it("does not start a frame when a package arrives after leaving Workshop", async () => {
+    const kv = memoryKv();
+    await submitAs(await open(kv, BEN));
+    render(null, root);
+    const member = await open(kv, ASHA);
+    const load = member.tryOutConfig.bind(member);
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const delayed = vi.spyOn(member, "tryOutConfig").mockImplementation(async (...args) => {
+      await gate;
+      return load(...args);
+    });
+    await show(member);
+    await click("Try out Support triage 1.0.0");
+    expect(delayed).toHaveBeenCalledOnce();
+    const append = vi.mocked(document.body.append);
+    append.mockClear();
+    await act(async () => { render(null, root); });
+    release();
+    await settle();
+    expect(append.mock.calls.flat().some((node) => node instanceof HTMLIFrameElement)).toBe(false);
+  });
+
+  it("closes an unresponsive frame and clears both timers", async () => {
+    stallFixture = true;
+    vi.useFakeTimers();
+    const [template] = WORKSHOP_TEMPLATES;
+    if (!template) throw new Error("Workshop fixture template missing");
+    const config = fixturePreviewConfig(draftFromWorkshopTemplate(template), TRIAGE_FIXTURE);
+    const pending = runFixtureInFrame(config, TRIAGE_FIXTURE, new AbortController().signal);
+    expect(fixtureFrame()).not.toBeNull();
+    await vi.advanceTimersByTimeAsync(5000);
+    await expect(pending).resolves.toMatchObject({ passed: false, steps: [
+      { ok: false, error: "The fixture did not finish in time." },
+      { ok: false, error: "The fixture did not finish in time." },
+    ] });
+    expect(fixtureFrame()).toBeNull();
+    expect(vi.getTimerCount()).toBe(0);
   });
 });
 

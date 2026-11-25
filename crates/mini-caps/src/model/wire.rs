@@ -31,13 +31,15 @@ impl SseDecoder {
     pub fn push(&mut self, bytes: &[u8]) -> Vec<SseEvent> {
         self.buf.extend_from_slice(bytes);
         let mut out = Vec::new();
-        while let Some(nl) = self.buf.iter().position(|b| *b == b'\n') {
-            let mut line: Vec<u8> = self.buf.drain(..=nl).collect();
-            line.pop();
-            if line.last() == Some(&b'\r') {
-                line.pop();
+        let mut start = 0usize;
+        while let Some(rel) = self.buf[start..].iter().position(|b| *b == b'\n') {
+            let mut end = start + rel;
+            let next = end + 1;
+            if end > start && self.buf[end - 1] == b'\r' {
+                end -= 1;
             }
-            let line = String::from_utf8_lossy(&line).into_owned();
+            let line = String::from_utf8_lossy(&self.buf[start..end]);
+            start = next;
             if line.is_empty() {
                 if !self.data.is_empty() || self.event.is_some() {
                     out.push(SseEvent {
@@ -53,13 +55,16 @@ impl SseDecoder {
             }
             let (field, value) = match line.split_once(':') {
                 Some((f, v)) => (f, v.strip_prefix(' ').unwrap_or(v)),
-                None => (line.as_str(), ""),
+                None => (line.as_ref(), ""),
             };
             match field {
                 "event" => self.event = Some(value.to_string()),
                 "data" => self.data.push(value.to_string()),
                 _ => {}
             }
+        }
+        if start > 0 {
+            self.buf.drain(..start);
         }
         out
     }
@@ -82,16 +87,22 @@ impl LineDecoder {
     pub fn push(&mut self, bytes: &[u8]) -> Vec<String> {
         self.buf.extend_from_slice(bytes);
         let mut out = Vec::new();
-        while let Some(nl) = self.buf.iter().position(|b| *b == b'\n') {
-            let mut line: Vec<u8> = self.buf.drain(..=nl).collect();
-            line.pop();
-            if line.last() == Some(&b'\r') {
-                line.pop();
+        let mut start = 0usize;
+        while let Some(rel) = self.buf[start..].iter().position(|b| *b == b'\n') {
+            let mut end = start + rel;
+            let next = end + 1;
+            if end > start && self.buf[end - 1] == b'\r' {
+                end -= 1;
             }
-            let s = String::from_utf8_lossy(&line).trim().to_string();
-            if !s.is_empty() {
-                out.push(s);
+            let s = String::from_utf8_lossy(&self.buf[start..end]);
+            let trimmed = s.trim();
+            if !trimmed.is_empty() {
+                out.push(trimmed.to_string());
             }
+            start = next;
+        }
+        if start > 0 {
+            self.buf.drain(..start);
         }
         out
     }

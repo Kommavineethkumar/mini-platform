@@ -228,10 +228,11 @@ impl HostBuilder {
         self
     }
 
-    /// Open the profile (database, tokens) without binding a port yet.
+    /// Claim and open the profile without binding a port yet.
     pub fn build(mut self) -> anyhow::Result<Host> {
         std::fs::create_dir_all(&self.profile_dir)?;
         restrict_dir(&self.profile_dir);
+        let profile_lock = ProfileLock::acquire(&self.profile_dir)?;
         let store = Arc::new(Store::open_protected(&self.profile_dir.join("mini.db")).map_err(|e| anyhow::anyhow!(e.message))?);
         let keystore = self.os_keystore.take().unwrap_or_else(|| protect::keystore_from_env(&self.profile_dir.join("keys")));
         let keystore: Arc<dyn mini_seal::OsKeyStore> = Arc::from(keystore);
@@ -339,6 +340,8 @@ impl HostBuilder {
             remote: remote::Hub::default(),
             event_sync_started: std::sync::atomic::AtomicBool::new(false),
             watching_orgs: Mutex::new(Default::default()),
+            token_changed: tokio::sync::Notify::new(),
+            caches: Default::default(),
         });
         state.current_context().map_err(|e| anyhow::anyhow!(e.message))?;
         schedule_cap.bind(&state);
@@ -354,7 +357,29 @@ impl HostBuilder {
         if let Some(environments) = &environments {
             environments.attach(state.clone());
         }
-        Ok(Host { state, port: self.port, extra: self.extra_routes, routes_with: self.routes_with.take(), write_runtime: self.write_runtime_file, services, engines, environments })
+        Ok(Host { state, profile_lock, port: self.port, extra: self.extra_routes, routes_with: self.routes_with.take(), write_runtime: self.write_runtime_file, services, engines, environments })
+    }
+}
+
+struct ProfileLock(std::fs::File);
+
+impl ProfileLock {
+    fn acquire(profile: &std::path::Path) -> anyhow::Result<Self> {
+        // Keep the file in place. Unlinking it could let two Hosts lock different inodes.
+        let file = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(false)
+            .open(profile.join(".host.lock"))?;
+        match file.try_lock() {
+            Ok(()) => Ok(Self(file)),
+            Err(std::fs::TryLockError::WouldBlock) => anyhow::bail!("This Mini profile is already in use by another Host: {}", profile.display()),
+            Err(std::fs::TryLockError::Error(err)) => Err(err.into()),
+        }
+    }
+}
+
+impl Drop for ProfileLock {
+    fn drop(&mut self) {
+        // A concurrently forked child can briefly retain the descriptor until exec.
+        let _ = self.0.unlock();
     }
 }
 
@@ -362,6 +387,7 @@ pub struct Host {
     state: S,
     /// Desktop role only.
     environments: Option<Arc<environments::Manager>>,
+    profile_lock: ProfileLock,
     port: u16,
     extra: Option<axum::Router>,
     routes_with: Option<RoutesWith>,
@@ -471,6 +497,8 @@ impl Host {
                 portal::refresh_all(&s).await;
                 let mut tick = tokio::time::interval(Duration::from_secs(5));
                 let mut n: u64 = 0;
+                // Spread periodic 10-minute portal refreshes across a 100s window per host to avoid fleet bursts.
+                let refresh_every: u64 = 110 + (rand::random::<u64>() % 21);
                 loop {
                     tokio::select! {
                         _ = tick.tick() => {}
@@ -485,7 +513,7 @@ impl Host {
                             let _ = s.decided.send(id);
                         }
                     }
-                    if n.is_multiple_of(120) {
+                    if n.is_multiple_of(refresh_every) {
                         let _ = s.store.tokens_delete_expired();
                         portal::refresh_all(&s).await;
                     }
@@ -557,11 +585,17 @@ impl Host {
         });
         let rf = runtime_file.clone();
         let write_runtime = self.write_runtime;
+        let profile = state.profile.clone();
+        let profile_lock = self.profile_lock;
         let join = tokio::spawn(async move {
+            let _profile_lock = profile_lock;
             let r = server.await;
             services.kill_all_now();
             engines.kill_all_now();
             mcp_hub.kill_all_now();
+            if !mini_caps::pty::PtyManager::global().shutdown_profile(&profile).await {
+                tracing::warn!("timed out waiting for terminal sessions to shut down");
+            }
             if write_runtime {
                 let _ = std::fs::remove_file(&rf);
             }

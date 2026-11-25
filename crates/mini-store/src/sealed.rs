@@ -44,7 +44,7 @@ impl Store {
     /// Whether any value in a sealed column carries the `mini-seal:` prefix. With no keyring on disk this
     /// means the key was lost, and a new one must not be created over the data.
     pub fn has_sealed_values(&self) -> MiniResult<bool> {
-        let conn = self.conn();
+        let conn = self.reader();
         for sql in [
             "SELECT 1 FROM kv WHERE value LIKE 'mini-seal:%' LIMIT 1",
             "SELECT 1 FROM activity WHERE json LIKE 'mini-seal:%' LIMIT 1",
@@ -61,7 +61,7 @@ impl Store {
 
     /// Number of values per column that are not sealed yet (kv counts only namespaces that are sealed).
     pub fn count_unsealed(&self) -> MiniResult<Vec<(SealColumn, i64)>> {
-        let conn = self.conn();
+        let conn = self.reader();
         let plain_list = protect::PLAIN_NAMESPACES.iter().map(|n| format!("'{n}'")).collect::<Vec<_>>().join(",");
         let mut out = Vec::new();
         for c in SealColumn::ALL {
@@ -77,18 +77,22 @@ impl Store {
 
     /// Row counts per column (the migration's progress denominator).
     pub fn count_rows(&self, c: SealColumn) -> MiniResult<i64> {
-        self.conn().query_row(&format!("SELECT COUNT(*) FROM {}", c.table()), [], |r| r.get(0)).map_err(db_err)
+        self.reader().query_row(&format!("SELECT COUNT(*) FROM {}", c.table()), [], |r| r.get(0)).map_err(db_err)
     }
 
     // ------------------------------------------------------------ maintenance
 
     /// Checkpoint and truncate the WAL so no old page images stay in the `-wal` file.
     pub fn checkpoint(&self) -> MiniResult<()> {
-        self.conn().query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(())).map_err(db_err)
+        let conn = self.conn();
+        let _readers = self.readers.as_ref().map(|r| r.drain());
+        conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(())).map_err(db_err)
     }
 
     pub fn vacuum(&self) -> MiniResult<()> {
-        self.conn().execute_batch("VACUUM").map_err(db_err)
+        let conn = self.conn();
+        let _readers = self.readers.as_ref().map(|r| r.drain());
+        conn.execute_batch("VACUUM").map_err(db_err)
     }
 
     // ------------------------------------------------------------ retention deletes
@@ -96,18 +100,29 @@ impl Store {
     /// Delete kv rows of `app:<app_id>:*` whose key starts with `key_prefix` and were last written before `cutoff`.
     pub fn kv_delete_older(&self, app_id: &str, key_prefix: &str, cutoff: i64) -> MiniResult<usize> {
         let ns = format!("app:{app_id}:");
-        self.conn()
-            .execute(
+        let ns_upper = next_prefix(&ns);
+        let conn = self.conn();
+        match (ns_upper, next_prefix(key_prefix)) {
+            (Some(nu), Some(ku)) => conn.execute(
+                "DELETE FROM kv WHERE namespace >= ?1 AND namespace < ?2 AND key >= ?3 AND key < ?4 AND updated_at < ?5",
+                params![ns, nu, key_prefix, ku, cutoff],
+            ),
+            (Some(nu), None) if key_prefix.is_empty() => conn.execute(
+                "DELETE FROM kv WHERE namespace >= ?1 AND namespace < ?2 AND updated_at < ?3",
+                params![ns, nu, cutoff],
+            ),
+            _ => conn.execute(
                 "DELETE FROM kv WHERE substr(namespace, 1, length(?1)) = ?1 AND substr(key, 1, length(?2)) = ?2 AND updated_at < ?3",
                 params![ns, key_prefix, cutoff],
-            )
-            .map_err(db_err)
+            ),
+        }
+        .map_err(db_err)
     }
 
     /// Every sealed kv row of the app namespaces, unsealed: `(namespace, key, value, updated_at)`. For export.
     pub fn kv_dump(&self) -> MiniResult<Vec<(String, String, Value, i64)>> {
         let raw: Vec<(String, String, String, i64)> = {
-            let conn = self.conn();
+            let conn = self.reader();
             let mut st = conn.prepare("SELECT namespace, key, value, updated_at FROM kv ORDER BY namespace, key").map_err(db_err)?;
             let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).map_err(db_err)?;
             rows.collect::<Result<_, _>>().map_err(db_err)?
@@ -125,9 +140,16 @@ impl Store {
     /// Namespaces of apps whose name starts with `app:<app_id>:` that hold `key`.
     pub fn kv_namespaces_with_key(&self, app_id: &str, key: &str) -> MiniResult<Vec<String>> {
         let ns = format!("app:{app_id}:");
-        let conn = self.conn();
+        let conn = self.reader();
+        if let Some(nu) = next_prefix(&ns) {
+            let mut st = conn
+                .prepare_cached("SELECT namespace FROM kv WHERE namespace >= ?1 AND namespace < ?2 AND key = ?3")
+                .map_err(db_err)?;
+            let rows = st.query_map(params![ns, nu, key], |r| r.get(0)).map_err(db_err)?;
+            return rows.collect::<Result<_, _>>().map_err(db_err);
+        }
         let mut st = conn
-            .prepare("SELECT namespace FROM kv WHERE substr(namespace, 1, length(?1)) = ?1 AND key = ?2")
+            .prepare_cached("SELECT namespace FROM kv WHERE substr(namespace, 1, length(?1)) = ?1 AND key = ?2")
             .map_err(db_err)?;
         let rows = st.query_map(params![ns, key], |r| r.get(0)).map_err(db_err)?;
         rows.collect::<Result<_, _>>().map_err(db_err)
@@ -136,13 +158,25 @@ impl Store {
     /// Number of kv rows of `app:<app_id>:*` with the key prefix last written before `cutoff`.
     pub fn kv_count_older(&self, app_id: &str, key_prefix: &str, cutoff: i64) -> MiniResult<i64> {
         let ns = format!("app:{app_id}:");
-        self.conn()
-            .query_row(
+        let conn = self.reader();
+        match (next_prefix(&ns), next_prefix(key_prefix)) {
+            (Some(nu), Some(ku)) => conn.query_row(
+                "SELECT COUNT(*) FROM kv WHERE namespace >= ?1 AND namespace < ?2 AND key >= ?3 AND key < ?4 AND updated_at < ?5",
+                params![ns, nu, key_prefix, ku, cutoff],
+                |r| r.get(0),
+            ),
+            (Some(nu), None) if key_prefix.is_empty() => conn.query_row(
+                "SELECT COUNT(*) FROM kv WHERE namespace >= ?1 AND namespace < ?2 AND updated_at < ?3",
+                params![ns, nu, cutoff],
+                |r| r.get(0),
+            ),
+            _ => conn.query_row(
                 "SELECT COUNT(*) FROM kv WHERE substr(namespace, 1, length(?1)) = ?1 AND substr(key, 1, length(?2)) = ?2 AND updated_at < ?3",
                 params![ns, key_prefix, cutoff],
                 |r| r.get(0),
-            )
-            .map_err(db_err)
+            ),
+        }
+        .map_err(db_err)
     }
 
     /// The "Erase sealed data" choice of the Locked screen: remove every sealed value (and the rows around
@@ -189,6 +223,11 @@ impl Store {
     }
 
     pub fn history_query(&self, q: &HistoryQuery) -> MiniResult<Vec<HistoryEntry>> {
+        self.history_query_page(q, None)
+    }
+
+    /// Continue the descending `(visited_at, id)` order after the last row of a previous page.
+    pub fn history_query_page(&self, q: &HistoryQuery, before_row: Option<(i64, &str)>) -> MiniResult<Vec<HistoryEntry>> {
         let mut sql = String::from("SELECT id, visited_at, actor_kind, run_id, app_id, url, title, profile FROM history WHERE 1 = 1");
         let mut p: Vec<Box<dyn rusqlite::ToSql>> = Vec::new();
         for (v, col) in [(&q.actor_kind, "actor_kind"), (&q.run, "run_id")] {
@@ -213,6 +252,12 @@ impl Store {
             p.push(Box::new(b));
             sql.push_str(&format!(" AND visited_at < ?{}", p.len()));
         }
+        if let Some((at, id)) = before_row {
+            let at_param = p.len() + 1;
+            p.push(Box::new(at));
+            p.push(Box::new(id.to_owned()));
+            sql.push_str(&format!(" AND (visited_at, id) < (?{at_param}, ?{})", p.len()));
+        }
         let limit = if q.limit == 0 { 50 } else { q.limit.min(1000) };
         let tokens: Vec<String> = q.q.as_deref().unwrap_or("").to_lowercase().split_whitespace().map(String::from).collect();
         let page = if tokens.is_empty() { limit } else { 500 };
@@ -226,7 +271,7 @@ impl Store {
             let full = format!("{sql} ORDER BY visited_at DESC, id DESC LIMIT ?{} OFFSET ?{}", p.len() + 1, p.len() + 2);
             #[allow(clippy::type_complexity)]
             let raw: Vec<(String, i64, String, Option<String>, Option<String>, String, String, Option<String>)> = {
-                let conn = self.conn();
+                let conn = self.reader();
                 let mut st = conn.prepare(&full).map_err(db_err)?;
                 let rows = st
                     .query_map(pp.as_slice(), |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?)))
@@ -256,7 +301,7 @@ impl Store {
     }
 
     pub fn history_count(&self) -> MiniResult<i64> {
-        self.conn().query_row("SELECT COUNT(*) FROM history", [], |r| r.get(0)).map_err(db_err)
+        self.reader().query_row("SELECT COUNT(*) FROM history", [], |r| r.get(0)).map_err(db_err)
     }
 
     /// `where_sql` is one of the fixed clauses below; values are bound.

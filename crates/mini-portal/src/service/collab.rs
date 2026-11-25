@@ -261,23 +261,25 @@ pub fn send(tx: &mut dyn Tx, user: &User, p: &RoomPath, input: OpsIn) -> MiniRes
             }
         };
         let original_value = value.clone();
-        if let Some(expected) = if_seq {
-            // Compare-and-set against the live entry: 0 means "there is none" (never written, or deleted).
-            let current = tx.collab_entry(&room.key, ns, &key)?;
-            let live = current.as_ref().filter(|c| !c.tomb).map(|c| c.seq).unwrap_or(0);
-            if expected.as_i64() != Some(live) {
-                let merged = base.as_ref().and_then(|base| current.as_ref().filter(|c| !c.tomb).and_then(|c| collab_merge::merge(base, &value, &c.value)));
-                if let Some(merged) = merged {
-                    if merged.to_string().len() > MAX_ENTRY_BYTES { return Err(too_large("Merged entry is too large.", json!({"i":i}))); }
-                    value = merged;
-                } else {
+        let previous = tx.collab_entry(&room.key, ns, &key)?;
+        let live = previous.as_ref().filter(|row| !row.tomb);
+        // An edit's base can predate its ifSeq. Check the value the edit actually started from too.
+        let seq_changed = if_seq.is_some_and(|expected| expected.as_i64() != Some(live.map_or(0, |row| row.seq)));
+        let base_changed = base.as_ref().is_some_and(|base| live.map(|row| &row.value) != Some(base));
+        if seq_changed || base_changed {
+            let merged = base.as_ref().zip(live).and_then(|(base, row)| collab_merge::merge(base, &value, &row.value));
+            if let Some(merged) = merged {
+                if merged.to_string().len() > MAX_ENTRY_BYTES {
+                    return Err(too_large("Merged entry is too large.", json!({"i": i})));
+                }
+                value = merged;
+            } else {
                 let mut r = json!({"i": i, "code": "conflict"});
-                if let Some(c) = &current {
-                    r["current"] = entry_json(c);
+                if let Some(row) = &previous {
+                    r["current"] = entry_json(row);
                 }
                 rejected.push(r);
                 continue;
-                }
             }
         }
         let seq = match head {
@@ -288,7 +290,6 @@ pub fn send(tx: &mut dyn Tx, user: &User, p: &RoomPath, input: OpsIn) -> MiniRes
             }
         };
         head = Some(seq);
-        let previous=tx.collab_entry(&room.key,ns,&key)?;
         let field_versions=collab_merge::versions(previous.as_ref(),&value,seq);
         let row = CollabEntryRow { ns: ns.into(), key, value, seq, by_user: user.id.clone(), at: now, tomb, field_versions };
         tx.collab_put_entry(&room.key, &row)?;

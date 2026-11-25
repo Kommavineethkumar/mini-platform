@@ -78,6 +78,7 @@ export const wv = {
   create: (a: { url: string; bounds: Bounds; private?: boolean; agent?: boolean; project?: string; engine?: string; scale?: number; thirdPartyCookies?: "allow" | "block" }) =>
     call<{ id: string; engine?: string; kind?: string; offscreen?: boolean; navigationError?: string; loading?: boolean; canGoBack?: boolean; canGoForward?: boolean; loadVersion?: number }>("create", {
       url: a.url, bounds: toBounds(a.bounds), private: !!a.private, agent: !!a.agent, viewInstance: viewInstance(),
+      ...(a.project ? { project: a.project } : {}),
       ...(a.engine ? { engine: a.engine } : {}), ...(a.scale ? { scale: a.scale } : {}), ...(a.thirdPartyCookies ? { thirdPartyCookies: a.thirdPartyCookies } : {}),
     }),
   navigate: (id: string, url: string) => call<NavigationResult>("navigate", { id, url }),

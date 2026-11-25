@@ -94,7 +94,7 @@ docker run -d --name mini-portal --restart unless-stopped \
 docker logs -f mini-portal
 ```
 
-The image is a slim Debian with the headless `mini` binary, running as an unprivileged user, with `/data` as its volume, `tini` as PID 1 and a health check on `/portal/v1/health`. Extra arguments go to `mini portal` (`docker run … mini-portal --seed-demo` starts a demo portal and prints the demo passwords once). To skip the long in-container build when you already have a Linux headless binary, see the header of the Dockerfile (`--target runtime --build-arg BIN_SOURCE=prebuilt`).
+The image is a slim Debian with the headless `mini` binary, Git and SSH for Knowledge repositories, and `tini` as PID 1. It runs as an unprivileged user and stores its data on `/data`. The container checks liveness on `/portal/v1/health`. Load balancers can check database readiness on `/portal/v1/ready`. Extra arguments go to `mini portal` (`docker run … mini-portal --seed-demo` starts a demo portal and prints the demo passwords once). To skip the long in-container build when you already have a Linux headless binary, see the header of the Dockerfile (`--target runtime --build-arg BIN_SOURCE=prebuilt`).
 
 Environment: `MINI_PORTAL_PUBLIC_URL`, `MINI_PORTAL_CLOSED=1`. Everything else is a `mini portal` flag (`--data`, `--listen`, `--public-url`, `--seed-demo`).
 

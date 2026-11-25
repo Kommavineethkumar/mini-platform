@@ -107,7 +107,8 @@ impl Envelope {
         )
     }
 
-    pub fn from_text(s: &str) -> Result<Self> {
+    /// Parse the `mini-seal:<version>:<kid>:<b64>` header without base64-decoding the payload.
+    pub(crate) fn parse_text_header(s: &str) -> Result<(u8, KeyId, &str)> {
         let rest = s.strip_prefix(TEXT_PREFIX).ok_or(SealError::NotSealed)?;
         let mut it = rest.splitn(3, ':');
         let (v, k, p) = match (it.next(), it.next(), it.next()) {
@@ -124,6 +125,11 @@ impl Envelope {
             k.parse()
                 .map_err(|_| SealError::BadEnvelope("bad key id"))?,
         );
+        Ok((version, kid, p))
+    }
+
+    pub fn from_text(s: &str) -> Result<Self> {
+        let (version, kid, p) = Self::parse_text_header(s)?;
         let payload = unb64(p).ok_or(SealError::BadEnvelope("bad encoding"))?;
         if payload.len() < NONCE_LEN + TAG_LEN {
             return Err(SealError::BadEnvelope("too short"));

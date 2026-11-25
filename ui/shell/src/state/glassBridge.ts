@@ -422,8 +422,17 @@ export function installGlassBridge(opts: { dark: () => boolean }): void {
   });
 
   // Anything that can move, add or restyle a glass element schedules a collection; only while glass is shown.
+  const IGNORED_PROPS = new Set(["color", "background-color", "border-color", "fill", "stroke", "box-shadow", "outline-color", "text-decoration-color", "opacity"]);
   const onScroll = () => scheduleGlass();
-  const onAnim = () => follow();
+  const onAnim = (e: Event) => {
+    if ("propertyName" in e && IGNORED_PROPS.has((e as TransitionEvent).propertyName)) return;
+    const t = e.target;
+    if (t instanceof Element) {
+      if (t.classList.contains("mini-spin") || t.classList.contains("mini-skel")) return;
+      if (!t.closest("[data-glass]") && !t.querySelector("[data-glass]")) return;
+    }
+    follow();
+  };
   const mo = typeof MutationObserver === "undefined" ? null : new MutationObserver(() => scheduleGlass());
   let pointerRaf = 0;
   let pointer: { x: number; y: number } | null = null;

@@ -393,7 +393,6 @@ pub fn meter(tx: &mut dyn Tx, user: &User, org_key: &str, body: Value) -> MiniRe
     }
     let (month, day) = month_and_day(now_ms());
     let month_filter = UsageFilter { month_ym: month.clone(), ..Default::default() };
-    let org_spent = tx.gateway_usage_sum(&org.id, &month_filter)?.cost_micros;
     let over = |scope: &str, limit: i64, spent: i64| {
         denied(
             "budget_exceeded",
@@ -401,6 +400,7 @@ pub fn meter(tx: &mut dyn Tx, user: &User, org_key: &str, body: Value) -> MiniRe
             json!({"scope": scope, "period": month, "limitMicros": limit, "spentMicros": spent, "requestMicros": cost}),
         )
     };
+    let org_spent = tx.gateway_usage_sum(&org.id, &month_filter)?.cost_micros;
     if cfg.monthly_budget_micros > 0 && org_spent + cost > cfg.monthly_budget_micros {
         return Err(over("org", cfg.monthly_budget_micros, org_spent));
     }
@@ -505,17 +505,20 @@ pub fn proxy_preflight(tx: &mut dyn Tx, user: &User, org_key: &str, workspace: O
     let secret = provider.secret.clone().ok_or_else(|| MiniError::invalid("The organization's provider has no key set."))?;
     let (month, day) = month_and_day(now_ms());
     let month_filter = UsageFilter { month_ym: month.clone(), ..Default::default() };
-    let org_spent = tx.gateway_usage_sum(&org.id, &month_filter)?.cost_micros;
     // Calls already admitted but not yet booked count at their admission estimate (a stale `waiting` row no longer does),
     // so concurrent calls cannot all pass while the ledger still shows room.
     let since = now_ms() - super::gateway_log::STALE_WAITING_MS;
-    let org_used = org_spent + tx.gateway_inflight_micros(&org.id, None, None, since)?;
     let over = |scope: &str, limit: i64, spent: i64| {
         denied("budget_exceeded", format!("The {scope} budget is used up."), json!({"scope": scope, "period": month, "limitMicros": limit, "spentMicros": spent}))
     };
-    if cfg.monthly_budget_micros > 0 && org_used >= cfg.monthly_budget_micros {
-        return Err(over("org", cfg.monthly_budget_micros, org_used));
-    }
+    let org_used = if cfg.monthly_budget_micros > 0 {
+        let spent = tx.gateway_usage_sum(&org.id, &month_filter)?.cost_micros
+            + tx.gateway_inflight_micros(&org.id, None, None, since)?;
+        if spent >= cfg.monthly_budget_micros {
+            return Err(over("org", cfg.monthly_budget_micros, spent));
+        }
+        spent
+    } else { 0 };
     let ws_budget = cfg.workspace_budgets.get(&ws_id).and_then(Value::as_i64).unwrap_or(0);
     if ws_budget > 0 && !ws_id.is_empty() {
         let spent = tx.gateway_usage_sum(&org.id, &UsageFilter { workspace_id: Some(ws_id.clone()), ..month_filter.clone() })?.cost_micros
@@ -524,10 +527,12 @@ pub fn proxy_preflight(tx: &mut dyn Tx, user: &User, org_key: &str, workspace: O
             return Err(over("workspace", ws_budget, spent));
         }
     }
-    let mine_today = tx.gateway_usage_sum(&org.id, &UsageFilter { day_ymd: Some(day), user_id: Some(user.id.clone()), ..month_filter })?.cost_micros
-        + tx.gateway_inflight_micros(&org.id, None, Some(&user.id), since)?;
-    if cfg.per_member_daily_micros > 0 && mine_today >= cfg.per_member_daily_micros {
-        return Err(over("member", cfg.per_member_daily_micros, mine_today));
+    if cfg.per_member_daily_micros > 0 {
+        let spent = tx.gateway_usage_sum(&org.id, &UsageFilter { day_ymd: Some(day), user_id: Some(user.id.clone()), ..month_filter })?.cost_micros
+            + tx.gateway_inflight_micros(&org.id, None, Some(&user.id), since)?;
+        if spent >= cfg.per_member_daily_micros {
+            return Err(over("member", cfg.per_member_daily_micros, spent));
+        }
     }
     Ok(ProxyRoute {
         org_id: org.id,

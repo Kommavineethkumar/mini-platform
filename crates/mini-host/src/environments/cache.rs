@@ -156,14 +156,17 @@ impl Cache {
         self.serve(path, rel, entry, current).await
     }
 
-    /// `/apps/{id}/{version}/{rest}`, `rest` being what follows `/apps/`.
+    /// `/apps/{id}/{selector}/{rest}`, `rest` being what follows `/apps/`. The selector is the version or
+    /// `version~sha256` (`assets::app_asset_selector`); a digest that is not the record's package names no file here.
     async fn app_file(&self, dir: &Path, path: &str, rest: &str) -> Option<Response> {
         let mut parts = rest.splitn(3, '/');
-        let (id, version, file) = (parts.next()?, parts.next()?, parts.next()?);
+        let (id, selector, file) = (parts.next()?, parts.next()?, parts.next()?);
+        let (version, digest) = selector.split_once('~').map_or((selector, None), |(version, digest)| (version, Some(digest)));
         if !segment(id) || !segment(version) || !safe(file) {
             return None;
         }
         let (sha256, generation) = self.package_hash(id, version).await;
+        let sha256 = sha256.filter(|sha256| digest.is_none_or(|digest| digest == sha256));
         let entry = sha256.map(|sha256| dir.join("apps").join(id).join(version).join(sha256));
         // A new connection since the record was fetched may have another package behind it.
         let current = || self.records().generation == generation;
@@ -684,6 +687,9 @@ mod tests {
                         .to_string(),
                 ),
                 APP_FILE => (200, "max-age=600", format!("main of {sha256}{label}")),
+                hashed if hashed.starts_with("/apps/notes/1.0.0~") && hashed.ends_with("/main.js") => {
+                    (200, "max-age=600", format!("main of {sha256}{label}"))
+                }
                 "/" | "/index.html" | "/settings" => (200, "no-cache", format!("index of {build}")),
                 "/assets/missing.js" => (404, "no-store", "Not found".into()),
                 "/assets/other.js" => (200, "max-age=60", format!("{path} of {build}")),
@@ -955,6 +961,23 @@ mod tests {
         assert_eq!(std::fs::read_to_string(s.app_file(SHA_A)).unwrap(), want.1);
         assert_eq!(s.get(APP_FILE).await, want);
         assert_eq!(s.fake.requests(), ["/api/v1/apps/notes", APP_FILE]);
+    }
+
+    /// The path the shell emits, `/apps/{id}/{version}~{sha256}/...`: cached under the record's version and sha256
+    /// when the digest is the record's, never cached (nor written under the record's sha256) when it is another.
+    #[tokio::test]
+    async fn an_app_file_under_a_version_and_sha256_selector_is_cached_only_for_the_records_sha256() {
+        let s = Setup::new(BUILD_1).await;
+        let current = format!("/apps/notes/1.0.0~{SHA_A}/main.js");
+        let want = (200, format!("main of {SHA_A}"));
+        assert_eq!(s.get(&current).await, want);
+        assert_eq!(std::fs::read_to_string(s.app_file(SHA_A)).unwrap(), want.1);
+        assert_eq!(s.get(&current).await, want);
+        let other = format!("/apps/notes/1.0.0~{SHA_B}/main.js");
+        assert_eq!(s.get(&other).await, want);
+        assert_eq!(s.get(&other).await, want);
+        assert!(!s.app_file(SHA_B).exists());
+        assert_eq!(s.fake.requests(), ["/api/v1/apps/notes", current.as_str(), other.as_str(), other.as_str()]);
     }
 
     #[tokio::test]

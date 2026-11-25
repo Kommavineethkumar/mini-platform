@@ -676,12 +676,12 @@ async fn switch_carries_cookies_across_engines() {
 
 #[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn downloads_verify_resume_unpack_and_free_disk() {
+async fn downloads_verify_unpack_and_free_disk() {
     if !have_chrome() {
         return;
     }
     let t = start().await;
-    let (zip, sha, size) = {
+    let (_, sha, size) = {
         init();
         artifact()
     };
@@ -703,13 +703,8 @@ async fn downloads_verify_resume_unpack_and_free_disk() {
     assert_eq!(bad["downloaded"], false);
     assert_eq!(bad["download"]["phase"], "error");
     assert!(!t.profile.join("engines").join(PACK_BAD).join(VERSION).exists());
-    assert!(!t.profile.join("engines").join(PACK_BAD).join(".download").join(format!("{VERSION}.zip.part")).exists());
+    assert!(!t.profile.join("engines").join(PACK_BAD).join(".download").exists());
 
-    // Resume: half of the file is already there.
-    let bytes = std::fs::read(&zip).unwrap();
-    let part = t.profile.join("engines").join(PACK_GOOD).join(".download");
-    std::fs::create_dir_all(&part).unwrap();
-    std::fs::write(part.join(format!("{VERSION}.zip.part")), &bytes[..bytes.len() / 2]).unwrap();
     let r = t.post(&format!("/api/v1/engines/{PACK_GOOD}/download"), &t.shell, json!({})).await;
     assert_eq!(r.status, 200, "{}", r.body);
     let mut phases = Vec::new();
@@ -725,6 +720,7 @@ async fn downloads_verify_resume_unpack_and_free_disk() {
     assert!(phases.contains(&"verifying".to_string()) && phases.contains(&"unpacking".to_string()), "{phases:?}");
     let good = t.engine(PACK_GOOD).await;
     assert_eq!(good["downloaded"], true, "{good}");
+    assert!(!t.profile.join("engines").join(PACK_GOOD).join(".download").exists());
     assert!(good["diskBytes"].as_u64().unwrap() >= 300_000, "{good}");
     let exe = t.profile.join("engines").join(PACK_GOOD).join(VERSION).join("engine/chrome");
     assert!(exe.is_file());

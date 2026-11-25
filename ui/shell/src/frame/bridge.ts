@@ -1,5 +1,6 @@
 // Runtime side of the app bridge (CONTRACT § 5): a registry of live app iframes and one global `message` listener.
 // Validation lives in state/bridgeMsg.ts (pure, tested); this file only routes validated messages.
+import type { Context, MiniEvent } from "@mini/types";
 import { parseAppMessage, type AppMessage, type RawEvent } from "../state/bridgeMsg";
 
 export interface FrameCtx {
@@ -7,11 +8,14 @@ export interface FrameCtx {
   appId: string;
   win: Window;
   hostOrigin: string;
+  context?: Context;
   /** True once the app said `hello` and got `init`. */
   ready: boolean;
   /** Called for every validated message except `commandResult` (handled here). */
   handler: (msg: AppMessage) => void;
   readyWaiters: (() => void)[];
+  /** Host event types this frame subscribed to via `events.sub` (multiplexed over the shell's single WS). */
+  eventSubs: Set<string>;
 }
 
 /** `localStorage["mini.debug.bridge"] = "1"` (then reload) logs every shell → app message with console.debug: what a window focus change sends to the frames. */
@@ -77,8 +81,8 @@ function handle(ctx: FrameCtx, ev: RawEvent) {
 
 if (typeof window !== "undefined") window.addEventListener("message", onMessage);
 
-export function registerFrame(ctx: Omit<FrameCtx, "ready" | "readyWaiters">): { ctx: FrameCtx; unregister: () => void } {
-  const full: FrameCtx = { ...ctx, ready: false, readyWaiters: [] };
+export function registerFrame(ctx: Omit<FrameCtx, "ready" | "readyWaiters" | "eventSubs">): { ctx: FrameCtx; unregister: () => void } {
+  const full: FrameCtx = { ...ctx, ready: false, readyWaiters: [], eventSubs: new Set() };
   frames.set(ctx.win, full);
   // The frame spoke first: answer it now that someone listens (after the caller has the registration in hand).
   const l = late.get(ctx.win);
@@ -132,6 +136,52 @@ export function waitReady(ctx: FrameCtx, ms: number): Promise<boolean> {
 
 export function broadcast(msg: { type: string; [k: string]: unknown }, only?: (c: FrameCtx) => boolean) {
   for (const c of frames.values()) if (c.ready && (!only || only(c))) post(c, msg);
+}
+
+/** Host app-event visibility, including connection-level notices sent outside the Host's app filter. */
+function eventVisibleToApp(appId: string, ev: MiniEvent): boolean {
+  if (ev.appId === appId) return true;
+  switch (ev.type) {
+    case "events.lagged":
+    case "context.changed":
+    case "engine.changed":
+    case "engine.progress":
+      return true;
+    case "models.changed":
+      return appId === "dev.mini.agent";
+    case "request.created":
+    case "request.decided": {
+      const actor = (ev.request as { actor?: { kind?: unknown; appId?: unknown } } | undefined)?.actor;
+      return !!actor && (actor.kind === "app" || actor.kind === "agent") && actor.appId === appId;
+    }
+    default:
+      return false;
+  }
+}
+
+/** Exact port of `crates/mini-host/src/ws.rs` redaction for non-user `engine.changed` / `engine.progress`. */
+function redactForApp(ev: MiniEvent): MiniEvent {
+  if (ev.type !== "engine.changed" && ev.type !== "engine.progress") return ev;
+  const keys = ev.type === "engine.changed" ? ["from", "to"] : ["id", "phase", "received", "total"];
+  const out: MiniEvent = { type: ev.type, at: ev.at, ...(ev.appId ? { appId: ev.appId } : {}) };
+  for (const k of keys) if (ev[k] !== undefined) out[k] = ev[k];
+  if (ev.error !== undefined && ev.error !== null) out.error = "Engine operation failed.";
+  return out;
+}
+
+/** Forward a host event from the shell's single WebSocket to every subscribed, authorised app frame. */
+export function forwardHostEvent(ev: MiniEvent) {
+  let redacted: MiniEvent | null = null;
+  for (const c of frames.values()) {
+    if (!c.ready || (!c.eventSubs.has(ev.type) && !c.eventSubs.has("*"))) continue;
+    if (!eventVisibleToApp(c.appId, ev)) continue;
+    redacted ??= redactForApp(ev);
+    post(c, { type: "host.event", event: redacted });
+  }
+}
+
+export function broadcastEventsStatus(connected: boolean) {
+  broadcast({ type: "events.status", connected });
 }
 
 /** Every registered frame of this window. */

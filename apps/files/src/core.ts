@@ -1,7 +1,7 @@
 import { pathSafety } from "./policy";
 
 export const MAX_PREVIEW_BYTES = 1_000_000;
-export const MAX_CHECKPOINT_BYTES = 2_000_000;
+export const MAX_FILE_BYTES = 2_000_000;
 export const MAX_CHECKPOINT_TOTAL = 20_000_000;
 export const MAX_CHECKPOINTS = 100;
 export const CHECKPOINT_PREFIX = "files:checkpoint:";

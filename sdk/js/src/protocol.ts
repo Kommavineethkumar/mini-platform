@@ -30,6 +30,8 @@ export interface InitInfo {
   desktop?: boolean;
   /** Collab scope and the person's role in it. Absent from shells that predate `mini.collab`. */
   collab?: CollabScope;
+  /** True when the shell multiplexes host events over the postMessage bridge (`events.sub` / `host.event`). */
+  eventMux?: boolean;
 }
 
 /**
@@ -96,6 +98,7 @@ export function parseInit(m: Envelope): { ok: true; init: InitInfo } | { ok: fal
       settings,
       ...(m.desktop !== undefined ? { desktop: m.desktop } : {}),
       ...(collab ? { collab } : {}),
+      ...(m.eventMux === true ? { eventMux: true } : {}),
     },
   };
 }

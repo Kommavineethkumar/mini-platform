@@ -430,6 +430,13 @@ CREATE TABLE IF NOT EXISTS fed_outside(
   PRIMARY KEY(conversation_id, address));
 CREATE TABLE IF NOT EXISTS fed_nonces(host TEXT NOT NULL, nonce TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(host, nonce));
 "# },
+    Migration { name: "federation_reply_parents", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS fed_pending_replies(
+  message_id TEXT PRIMARY KEY NOT NULL REFERENCES fed_messages(message_id) ON DELETE CASCADE,
+  conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+  parent_key TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS fed_pending_replies_parent ON fed_pending_replies(conversation_id, parent_key);
+"# },
     // A member reads a conversation from the seq it joined at: someone added to mail later, here or by the portal the
     // conversation started on, does not read what was said before (docs/design/company-and-federation.md § 3).
     Migration { name: "conversation_member_from_seq", hooks: &[member_from_seq], sql: "SELECT 1;" },
@@ -1089,28 +1096,35 @@ fn migrate_device_policies(c: &Connection) -> MiniResult<()> {
 }
 
 pub struct SqliteBackend {
-    pool: Mutex<Vec<Connection>>,
+    /// Dedicated serialized writer connection: eliminates SQLite C-level busy_timeout spin contention
+    /// among concurrent writers and prevents writers from starving the reader pool.
+    writer: Mutex<Connection>,
+    /// Pool of concurrent WAL reader connections.
+    readers: Mutex<Vec<Connection>>,
     available: Condvar,
 }
 
 impl SqliteBackend {
-    /// Opens (and migrates) `path`, keeping `size` connections.
+    /// Opens (and migrates) `path`, keeping 1 dedicated writer + `size` concurrent WAL readers.
     pub fn open(path: &Path, size: usize) -> MiniResult<Self> {
-        let first = open_conn(path)?;
-        migrate(&first)?;
-        let mut conns = vec![first];
-        for _ in 1..size.max(1) {
-            conns.push(open_conn(path)?);
+        let writer = open_conn(path)?;
+        migrate(&writer)?;
+        ensure_perf_indexes(&writer)?;
+        let reader_count = size.max(1);
+        let mut readers = Vec::with_capacity(reader_count);
+        for _ in 0..reader_count {
+            readers.push(open_reader_conn(path)?);
         }
         Ok(Self {
-            pool: Mutex::new(conns),
+            writer: Mutex::new(writer),
+            readers: Mutex::new(readers),
             available: Condvar::new(),
         })
     }
 
-    fn checkout(&self) -> MiniResult<Connection> {
+    fn checkout_reader(&self) -> MiniResult<Connection> {
         let mut pool = self
-            .pool
+            .readers
             .lock()
             .map_err(|_| MiniError::internal("pool poisoned"))?;
         loop {
@@ -1124,12 +1138,50 @@ impl SqliteBackend {
         }
     }
 
-    fn checkin(&self, c: Connection) {
-        if let Ok(mut pool) = self.pool.lock() {
+    fn checkin_reader(&self, c: Connection) {
+        if let Ok(mut pool) = self.readers.lock() {
             pool.push(c);
             self.available.notify_one();
         }
     }
+}
+
+fn ensure_perf_indexes(c: &Connection) -> MiniResult<()> {
+    // Additive idempotent indexes for hot query paths (never alters schema_migrations or tables).
+    c.execute_batch(
+        "CREATE INDEX IF NOT EXISTS tasks_workspace ON tasks(workspace_id);
+         CREATE INDEX IF NOT EXISTS tasks_project ON tasks(project_id);
+         CREATE INDEX IF NOT EXISTS tokens_expires ON tokens(expires_at);
+         CREATE INDEX IF NOT EXISTS project_updates_workspace ON project_updates(workspace_id, created_at DESC);
+         CREATE INDEX IF NOT EXISTS milestones_project ON milestones(project_id);
+         CREATE INDEX IF NOT EXISTS webhook_deliveries_org_pending ON webhook_deliveries(org_id, status, created_at);
+         CREATE INDEX IF NOT EXISTS fed_nonces_at ON fed_nonces(at);
+         CREATE INDEX IF NOT EXISTS oidc_states_expires ON oidc_states(expires_at);
+         CREATE INDEX IF NOT EXISTS portfolios_org ON portfolios(org_id);
+         CREATE INDEX IF NOT EXISTS portfolio_viewers_user ON portfolio_viewers(user_id);
+         CREATE INDEX IF NOT EXISTS portfolio_dependencies_portfolio ON portfolio_dependencies(portfolio_id);
+         CREATE INDEX IF NOT EXISTS org_gateway_requests_waiting ON org_gateway_requests(org_id, at) WHERE state = 'waiting';
+         CREATE INDEX IF NOT EXISTS org_gateway_requests_idempotency ON org_gateway_requests(org_id, user_id, client_request_id, at)
+             WHERE client_request_id IS NOT NULL AND state IN ('waiting', 'allowed');
+         CREATE INDEX IF NOT EXISTS compute_jobs_runner ON compute_jobs(runner_id);
+         CREATE INDEX IF NOT EXISTS snapshots_org_project ON snapshots(org_id, project_id);",
+    )
+    .map_err(db_err)
+}
+
+fn open_reader_conn(path: &Path) -> MiniResult<Connection> {
+    let c = Connection::open_with_flags(
+        path,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .map_err(db_err)?;
+    c.busy_timeout(Duration::from_secs(10)).map_err(db_err)?;
+    let _ = c.pragma_update(None, "query_only", "ON");
+    let _ = c.pragma_update(None, "cache_size", -16_000i64);
+    let _ = c.pragma_update(None, "temp_store", "MEMORY");
+    let _ = c.pragma_update(None, "mmap_size", 268_435_456i64);
+    c.set_prepared_statement_cache_capacity(256);
+    Ok(c)
 }
 
 fn open_conn(path: &Path) -> MiniResult<Connection> {
@@ -1141,6 +1193,11 @@ fn open_conn(path: &Path) -> MiniResult<Connection> {
         .map_err(db_err)?;
     c.pragma_update(None, "synchronous", "NORMAL")
         .map_err(db_err)?;
+    let _ = c.pragma_update(None, "cache_size", -64_000i64);
+    let _ = c.pragma_update(None, "temp_store", "MEMORY");
+    let _ = c.pragma_update(None, "mmap_size", 268_435_456i64);
+    let _ = c.pragma_update(None, "journal_size_limit", 67_108_864i64);
+    c.set_prepared_statement_cache_capacity(256);
     Ok(c)
 }
 
@@ -1215,22 +1272,38 @@ fn migrate_list(c: &Connection, list: &[Migration], until: Option<&str>) -> Mini
 
 impl Backend for SqliteBackend {
     fn run(&self, write: bool, f: &mut dyn FnMut(&mut dyn Tx) -> MiniResult<()>) -> MiniResult<()> {
-        let mut conn = self.checkout()?;
-        let result = (|| {
-            let behavior = if write {
-                TransactionBehavior::Immediate
-            } else {
-                TransactionBehavior::Deferred
-            };
-            let tx = conn.transaction_with_behavior(behavior).map_err(db_err)?;
+        if write {
+            let mut conn = self
+                .writer
+                .lock()
+                .map_err(|_| MiniError::internal("writer poisoned"))?;
+            let tx = conn
+                .transaction_with_behavior(TransactionBehavior::Immediate)
+                .map_err(db_err)?;
             let mut stx = SqliteTx {
                 tx: &tx,
                 audit_log: Vec::new(),
+                auth_dirty: std::cell::Cell::new(false),
+                perm_dirty: std::cell::Cell::new(false),
+            };
+            f(&mut stx)?;
+            return tx.commit().map_err(db_err);
+        }
+        let mut conn = self.checkout_reader()?;
+        let result = (|| {
+            let tx = conn
+                .transaction_with_behavior(TransactionBehavior::Deferred)
+                .map_err(db_err)?;
+            let mut stx = SqliteTx {
+                tx: &tx,
+                audit_log: Vec::new(),
+                auth_dirty: std::cell::Cell::new(false),
+                perm_dirty: std::cell::Cell::new(false),
             };
             f(&mut stx)?;
             tx.commit().map_err(db_err)
         })();
-        self.checkin(conn);
+        self.checkin_reader(conn);
         result
     }
 }
@@ -1248,6 +1321,8 @@ pub(crate) struct SqliteTx<'a> {
     tx: &'a Transaction<'a>,
     /// Audit rows inserted in this transaction (see [`Tx::take_audit_log`]).
     audit_log: Vec<AuditRow>,
+    auth_dirty: std::cell::Cell<bool>,
+    perm_dirty: std::cell::Cell<bool>,
 }
 
 // ---------------------------------------------------------------- row mapping
@@ -2059,7 +2134,30 @@ impl SqliteTx<'_> {
     }
     pub(crate) fn exec(&self, sql: &str, p: impl rusqlite::Params) -> MiniResult<u64> {
         let mut st = self.tx.prepare_cached(sql).map_err(db_err)?;
-        st.execute(p).map(|n| n as u64).map_err(db_err)
+        let n = st.execute(p).map(|n| n as u64).map_err(db_err)?;
+        if n > 0 {
+            // Sliding timestamp touches never alter auth or authorization validity.
+            if !sql.starts_with("UPDATE tokens SET last_used_at")
+                && !sql.starts_with("UPDATE devices SET last_seen_at")
+            {
+                if sql.contains("tokens") || sql.contains("devices") || sql.contains("users") {
+                    self.auth_dirty.set(true);
+                    self.perm_dirty.set(true);
+                } else if sql.contains("org_members")
+                    || sql.contains("workspace_members")
+                    || sql.contains("project_members")
+                    || sql.contains("conversation_members")
+                    || sql.contains("policies")
+                    || sql.contains("orgs")
+                    || sql.contains("workspaces")
+                    || sql.contains("projects")
+                    || sql.contains("conversations")
+                {
+                    self.perm_dirty.set(true);
+                }
+            }
+        }
+        Ok(n)
     }
     fn count(&self, sql: &str) -> MiniResult<i64> {
         self.tx.query_row(sql, [], |r| r.get(0)).map_err(db_err)
@@ -2142,6 +2240,13 @@ impl Tx for SqliteTx<'_> {
         self.exec(
             "UPDATE tokens SET last_used_at = ?2, expires_at = ?3 WHERE id = ?1",
             params![id, now, expires_at],
+        )?;
+        Ok(())
+    }
+    fn touch_device(&mut self, id: &str, now: i64) -> MiniResult<()> {
+        self.exec(
+            "UPDATE devices SET last_seen_at = ?2 WHERE id = ?1",
+            params![id, now],
         )?;
         Ok(())
     }
@@ -2399,6 +2504,27 @@ impl Tx for SqliteTx<'_> {
         workspace_id: &str,
     ) -> MiniResult<Vec<ProjectUpdate>> {
         self.many(&format!("SELECT {PROJECT_UPDATE_COLS} FROM project_updates WHERE workspace_id = ?1 ORDER BY created_at DESC, id DESC"), [workspace_id], project_update_row)
+    }
+    fn project_summary_dependency_edges(
+        &mut self,
+        workspace_id: &str,
+        project_id: Option<&str>,
+    ) -> MiniResult<Vec<(String, String)>> {
+        let (scope_column, scope_id) = match project_id {
+            Some(id) => ("project_id", id),
+            None => ("workspace_id", workspace_id),
+        };
+        self.many(
+            &format!(
+                "SELECT d.task_id, d.depends_on_task_id
+                 FROM tasks a
+                 JOIN task_dependencies d ON d.task_id = a.id
+                 JOIN tasks b ON b.id = d.depends_on_task_id AND b.org_id = a.org_id
+                 WHERE a.{scope_column} = ?1 AND a.project_id IS NOT NULL"
+            ),
+            [scope_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
     }
     fn update_project(&mut self, p: &Project) -> MiniResult<()> {
         self.exec("UPDATE projects SET slug = ?2, name = ?3, description = ?4, status = ?5, target_date = ?6, lead_user_id = ?7, health = ?8 WHERE id = ?1", params![p.id, p.slug, p.name, p.description, p.status.as_str(), p.target_date, p.lead_user_id, p.health.map(ProjectHealth::as_str)])?;
@@ -2724,6 +2850,19 @@ impl Tx for SqliteTx<'_> {
             &format!("SELECT role FROM {table} WHERE {col} = ?1 AND user_id = ?2"),
             [id, user_id],
             |r| r.get(0),
+        )
+    }
+    fn scope_roles_for_user(&mut self, user_id: &str) -> MiniResult<Vec<(MemberScope, String, String)>> {
+        self.many(
+            "SELECT 'workspace', workspace_id, role FROM workspace_members WHERE user_id = ?1 \
+             UNION ALL \
+             SELECT 'project', project_id, role FROM project_members WHERE user_id = ?1",
+            [user_id],
+            |r| {
+                let kind: String = r.get(0)?;
+                let scope = if kind == "workspace" { MemberScope::Workspace } else { MemberScope::Project };
+                Ok((scope, r.get(1)?, r.get(2)?))
+            },
         )
     }
     fn set_scope_member(
@@ -3175,25 +3314,47 @@ impl Tx for SqliteTx<'_> {
         )?;
         if let Some(org_id) = a.org_id.as_deref().filter(|_| a.action != "webhook.test") {
             let event_name = webhook_event_name(&a.action);
-            for webhook in self.webhooks_for_org(org_id)?.into_iter().filter(|w| w.enabled && (w.events.iter().any(|event| event == "*" || event == &a.action || event == event_name))) {
+            let webhooks = self.many(
+                "SELECT id,org_id,url,description,secret,events_json,enabled,created_by,created_at \
+                 FROM org_webhooks WHERE org_id=?1 AND enabled=1 ORDER BY created_at,id",
+                [org_id],
+                webhook_row,
+            )?;
+            let matching: Vec<_> = webhooks
+                .into_iter()
+                .filter(|w| w.events.iter().any(|event| event == "*" || event == &a.action || event == event_name))
+                .collect();
+            if !matching.is_empty() {
                 let payload = serde_json::to_value(a).map_err(|e| MiniError::internal(e.to_string()))?;
                 let body = serde_json::to_vec(&payload).map_err(|e| MiniError::internal(e.to_string()))?;
-                let signature = format!("sha256={}", crate::crypto::hmac_sha256(webhook.secret.as_bytes(), &body));
-                self.insert_webhook_delivery(&WebhookDeliveryRow {
-                    id: mini_contract::new_id("whd"), webhook_id: webhook.id, org_id: org_id.into(),
-                    event_action: event_name.into(), payload, signature, status: "pending".into(),
-                    attempts: 0, last_error: None, created_at: a.at, delivered_at: None,
-                })?;
+                for webhook in matching {
+                    let signature = format!("sha256={}", crate::crypto::hmac_sha256(webhook.secret.as_bytes(), &body));
+                    self.insert_webhook_delivery(&WebhookDeliveryRow {
+                        id: mini_contract::new_id("whd"), webhook_id: webhook.id, org_id: org_id.into(),
+                        event_action: event_name.into(), payload: payload.clone(), signature, status: "pending".into(),
+                        attempts: 0, last_error: None, created_at: a.at, delivered_at: None,
+                    })?;
+                }
             }
         }
         self.audit_log.push(a.clone());
         Ok(())
+    }
+    fn audit_day_counts(&mut self, org_id: &str, since: i64) -> MiniResult<Vec<(i64, i64)>> {
+        self.many(
+            "SELECT (at / 86400000) AS day_bucket, COUNT(*) FROM audit WHERE org_id = ?1 AND at >= ?2 GROUP BY day_bucket ORDER BY day_bucket",
+            params![org_id, since],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
     }
     fn pool(&mut self) -> &mut dyn crate::compute_pool::store::PoolTx {
         self
     }
     fn take_audit_log(&mut self) -> Vec<AuditRow> {
         std::mem::take(&mut self.audit_log)
+    }
+    fn dirty_flags(&mut self) -> (bool, bool) {
+        (self.auth_dirty.get(), self.perm_dirty.get())
     }
     fn audit(&mut self, q: &AuditQuery) -> MiniResult<Vec<AuditRow>> {
         self.many(
@@ -3731,6 +3892,15 @@ impl Tx for SqliteTx<'_> {
         )?;
         Ok(n > 0)
     }
+    fn gateway_idempotency_candidates(&mut self, org_id: &str, user_id: &str, key: &str) -> MiniResult<Vec<(String, String, i64)>> {
+        self.many(
+            "SELECT id, state, at FROM org_gateway_requests \
+             WHERE org_id = ?1 AND user_id = ?2 AND client_request_id = ?3 AND state IN ('waiting', 'allowed') \
+             ORDER BY at DESC, rowid DESC",
+            params![org_id, user_id, key],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+    }
     fn gateway_inflight_micros(&mut self, org_id: &str, workspace_id: Option<&str>, user_id: Option<&str>, since: i64) -> MiniResult<i64> {
         let v: Option<i64> = self.one(
             "SELECT COALESCE(SUM(cost_micros), 0) FROM org_gateway_requests WHERE org_id = ?1 AND state = 'waiting' AND at >= ?2 \
@@ -3742,11 +3912,12 @@ impl Tx for SqliteTx<'_> {
     }
     fn gateway_requests(&mut self, org_id: &str, f: &GatewayRequestFilter) -> MiniResult<Vec<GatewayRequestRow>> {
         let limit = if f.limit > 0 { f.limit.min(1000) } else { 200 };
+        let run = if f.run_id.is_some() { "AND run_id = ?5" } else { "" };
         self.many(
-            "SELECT id, org_id, workspace_id, user_id, at, client_request_id, run_id, model, provider_kind, state, reason, scope, \
+            &format!("SELECT id, org_id, workspace_id, user_id, at, client_request_id, run_id, model, provider_kind, state, reason, scope, \
              input_tokens, output_tokens, cost_micros, updated_at FROM org_gateway_requests \
              WHERE org_id = ?1 AND at >= ?2 AND (?3 IS NULL OR user_id = ?3) AND (?4 IS NULL OR workspace_id = ?4) \
-             AND (?5 IS NULL OR run_id = ?5) AND (?6 IS NULL OR client_request_id = ?6) ORDER BY at DESC, rowid DESC LIMIT ?7",
+             {run} AND (?6 IS NULL OR client_request_id = ?6) ORDER BY at DESC, rowid DESC LIMIT ?7"),
             params![org_id, f.since_ms, f.user_id, f.workspace_id, f.run_id, f.client_request_id, limit],
             |r| {
                 Ok(GatewayRequestRow {
@@ -3766,6 +3937,25 @@ impl Tx for SqliteTx<'_> {
                     updated_at: r.get(15)?,
                 })
             },
+        )
+    }
+    fn gateway_run_totals(&mut self, org_id: &str, run_id: &str, user_id: Option<&str>) -> MiniResult<Vec<GatewayRunMemberTotals>> {
+        self.many(
+            "SELECT user_id,
+                COALESCE(SUM(input_tokens) FILTER (WHERE state = 'allowed'), 0),
+                COALESCE(SUM(output_tokens) FILTER (WHERE state = 'allowed'), 0),
+                COALESCE(SUM(cost_micros) FILTER (WHERE state = 'allowed'), 0),
+                COUNT(*) FILTER (WHERE state = 'allowed'), COUNT(*) FILTER (WHERE state = 'waiting'),
+                COUNT(*) FILTER (WHERE state = 'declined'), COUNT(*) FILTER (WHERE state NOT IN ('allowed', 'waiting', 'declined')),
+                COUNT(*) FILTER (WHERE state = 'allowed' AND reason = 'usage_estimated')
+             FROM org_gateway_requests WHERE org_id = ?1 AND run_id = ?2 AND at >= 0 AND (?3 IS NULL OR user_id = ?3)
+             GROUP BY user_id ORDER BY user_id",
+            params![org_id, run_id, user_id],
+            |r| Ok(GatewayRunMemberTotals {
+                user_id: r.get(0)?,
+                usage: UsageTotals { input_tokens: r.get(1)?, output_tokens: r.get(2)?, cost_micros: r.get(3)?, requests: r.get(4)? },
+                waiting: r.get(5)?, declined: r.get(6)?, failed: r.get(7)?, estimated: r.get(8)?,
+            }),
         )
     }
 
@@ -3840,6 +4030,16 @@ impl Tx for SqliteTx<'_> {
     }
     fn snapshots_for_org(&mut self, org_id: &str) -> MiniResult<Vec<SnapshotRow>> {
         self.many(&format!("SELECT {SNAP_COLS} FROM snapshots WHERE org_id = ?1 ORDER BY created_at DESC, id DESC"), [org_id], snap_row)
+    }
+    fn snapshots_for_project_search(&mut self, org_id: &str, project_id: &str) -> MiniResult<Vec<SnapshotRow>> {
+        self.many(
+            &format!(
+                "SELECT {SNAP_COLS} FROM snapshots WHERE org_id = ?1 AND project_id = ?2 AND visibility = 'org' \
+                 AND kind IN ('note', 'report') AND revoked_at IS NULL ORDER BY created_at DESC, id DESC"
+            ),
+            [org_id, project_id],
+            snap_row,
+        )
     }
     fn revoke_snapshot(&mut self, id: &str, at: i64, by: &str) -> MiniResult<bool> {
         Ok(self.exec("UPDATE snapshots SET revoked_at = ?2, revoked_by = ?3 WHERE id = ?1 AND revoked_at IS NULL", params![id, at, by])? > 0)
@@ -4573,8 +4773,31 @@ impl Tx for SqliteTx<'_> {
     fn fed_copy_origin(&mut self, conversation_id: &str) -> MiniResult<Option<String>> {
         self.one("SELECT origin FROM fed_conversations WHERE conversation_id = ?1", params![conversation_id], |r| r.get(0))
     }
-    fn fed_message_insert(&mut self, conversation_id: &str, key: &str, message_id: &str) -> MiniResult<()> {
+    fn fed_message_insert(&mut self, conversation_id: &str, key: &str, message_id: &str, pending_parent: Option<&str>) -> MiniResult<()> {
         self.exec("INSERT INTO fed_messages(conversation_id, key, message_id) VALUES (?1,?2,?3)", params![conversation_id, key, message_id])?;
+        if let Some(parent) = pending_parent {
+            self.exec(
+                "INSERT INTO fed_pending_replies(message_id, conversation_id, parent_key) VALUES (?1,?2,?3)",
+                params![message_id, conversation_id, parent],
+            )?;
+        }
+        // The new parent's sequence is after the waiting replies, so their readers can also see it.
+        // Exclude its ancestors to avoid closing a cycle through a peer-supplied reply reference.
+        self.exec(
+            "WITH RECURSIVE ancestors(id) AS (
+                 SELECT reply_to FROM messages WHERE id = ?3 AND conversation_id = ?1 AND reply_to IS NOT NULL
+                 UNION
+                 SELECT m.reply_to FROM messages m JOIN ancestors a ON a.id = m.id
+                 WHERE m.conversation_id = ?1 AND m.reply_to IS NOT NULL
+             )
+             UPDATE messages SET reply_to = ?3
+             WHERE conversation_id = ?1 AND reply_to IS NULL
+               AND seq < (SELECT seq FROM messages WHERE id = ?3 AND conversation_id = ?1)
+               AND id IN (SELECT message_id FROM fed_pending_replies WHERE conversation_id = ?1 AND parent_key = ?2)
+               AND id NOT IN (SELECT id FROM ancestors)",
+            params![conversation_id, key, message_id],
+        )?;
+        self.exec("DELETE FROM fed_pending_replies WHERE conversation_id = ?1 AND parent_key = ?2", params![conversation_id, key])?;
         Ok(())
     }
     fn fed_message_by_key(&mut self, conversation_id: &str, key: &str) -> MiniResult<Option<String>> {
@@ -4718,6 +4941,53 @@ mod tests {
 
     const fn step(name: &'static str, sql: &'static str) -> Migration {
         Migration { name, sql, hooks: &[] }
+    }
+
+    #[test]
+    fn federation_reply_parent_migration_preserves_history_and_cascades() {
+        let c = Connection::open_in_memory().unwrap();
+        c.pragma_update(None, "foreign_keys", "ON").unwrap();
+        migrate_before(&c, "federation_reply_parents");
+        c.execute_batch(
+            "INSERT INTO users(id,email,name,password_hash,is_operator,created_at) VALUES('u','a@b.c','A','x',1,1);
+             INSERT INTO orgs(id,slug,name,created_at,created_by) VALUES('o','acme','Acme',1,'u');
+             INSERT INTO conversations(id,org_id,kind,scope_kind,scope_id,created_by,created_at,last_at,head)
+               VALUES('c','o','mail','org','o','u',1,2,2);
+             INSERT INTO messages(id,conversation_id,seq,from_address,sender_id,body,at,reply_to) VALUES
+               ('parent','c',1,'user:u','u','parent',1,NULL),('reply','c',2,'user:u','u','reply',2,'parent');
+             INSERT INTO fed_messages(conversation_id,key,message_id) VALUES
+               ('c','peer.test/m1','parent'),('c','peer.test/m2','reply');
+             CREATE TRIGGER fail_migration BEFORE INSERT ON schema_migrations WHEN NEW.name = 'federation_reply_parents'
+             BEGIN SELECT RAISE(ABORT, 'failed migration'); END;",
+        ).unwrap();
+        let count = |sql: &str| -> i64 { c.query_row(sql, [], |r| r.get(0)).unwrap() };
+        let before = count("PRAGMA user_version");
+        assert!(migrate(&c).is_err());
+        assert!(c.is_autocommit());
+        assert_eq!(count("PRAGMA user_version"), before);
+        assert_eq!(count("SELECT COUNT(*) FROM sqlite_schema WHERE name LIKE 'fed_pending_replies%'"), 0);
+        assert!(!names(&c).iter().any(|name| name == "federation_reply_parents"));
+
+        c.execute_batch("DROP TRIGGER fail_migration").unwrap();
+        migrate(&c).unwrap();
+        assert_eq!(count("PRAGMA user_version"), SCHEMA_VERSION);
+        assert_eq!(count("SELECT COUNT(*) FROM messages WHERE id = 'reply' AND reply_to = 'parent'"), 1);
+        assert_eq!(count("SELECT COUNT(*) FROM fed_messages"), 2);
+        assert_eq!(count("SELECT COUNT(*) FROM fed_pending_replies"), 0);
+
+        c.execute_batch(
+            "INSERT INTO fed_pending_replies VALUES('parent','c','peer.test/m3');
+             INSERT INTO fed_pending_replies VALUES('reply','c','peer.test/m4');
+             DELETE FROM schema_migrations WHERE name = 'federation_reply_parents';",
+        ).unwrap();
+        migrate(&c).unwrap();
+        assert_eq!(count("SELECT COUNT(*) FROM fed_pending_replies"), 2);
+        c.execute_batch("DELETE FROM messages WHERE id = 'reply'").unwrap();
+        assert_eq!(count("SELECT COUNT(*) FROM fed_pending_replies"), 1);
+        c.execute_batch("DELETE FROM conversations WHERE id = 'c'").unwrap();
+        assert_eq!(count("SELECT COUNT(*) FROM fed_pending_replies"), 0);
+        assert_eq!(count("SELECT COUNT(*) FROM fed_messages"), 0);
+        assert_eq!(count("SELECT COUNT(*) FROM pragma_foreign_key_check"), 0);
     }
 
     /// Two branches append a migration each; after the merge, a database from either branch gets the other's, wherever the
@@ -5270,7 +5540,7 @@ mod tests {
         assert_eq!(rows(&c), before, "existing task rows are untouched");
 
         let tx = c.transaction().unwrap();
-        let mut stx = SqliteTx { tx: &tx, audit_log: Vec::new() };
+        let mut stx = SqliteTx { tx: &tx, audit_log: Vec::new(), auth_dirty: std::cell::Cell::new(false), perm_dirty: std::cell::Cell::new(false) };
         assert!(stx.decision_versions("d").unwrap().is_empty());
         assert!(stx.decision_refs_for_work(DecisionLinkKind::Task, "t").unwrap().is_empty());
         let v = DecisionVersion {

@@ -5,8 +5,9 @@
 // firing's id (a schedule's trigger and due time; an app's idempotency key), bounded, and kept across restarts. The Work page
 // lists them; Start runs the firing through the gate again as the owner's (its results rule applies), Dismiss drops it. A
 // firing the rules never take is not queued: it is recorded (`declinedRuns`) so the owner can see it did not run.
-import { updateKvAtomic } from "./store";
-import type { KvStore } from "./types";
+import { deadLetterLanded } from "./bot-engine";
+import { K, sha256Hex, updateKvAtomic } from "./store";
+import type { Conversation, KvStore } from "./types";
 
 /** Where a waiting run came from: the bot's own schedule, an app or an agent firing one of its triggers, a Recipes heartbeat. */
 export type QueuedSource = "schedule" | "app" | "heartbeat";
@@ -27,6 +28,8 @@ export interface ScheduledRun {
   /** When the schedule was due, or when the app fired it (unix ms), not when it was looked at. */
   scheduledAt: number;
   queuedAt: number;
+  /** Start was requested. Keep the row through queue eviction until it is admitted or dismissed. */
+  startRequested?: true;
   /** The app that fired it, as the host verified it (`ctx.actor`); none for an agent. */
   app?: string;
   /** Who it came from in the gate's words (`app:<id>`, `agent`): its words are quoted as theirs when it runs. */
@@ -64,10 +67,14 @@ const valid = (x: unknown): x is ScheduledRun => !!x && typeof x === "object" &&
 const listOf = (cur: unknown): ScheduledRun[] => (Array.isArray(cur) ? cur.filter(valid) : []);
 const sourceOf = (r: Pick<ScheduledRun, "source">): QueuedSource => r.source ?? "schedule";
 
-/** Keep within the bounds: the bot's own schedule runs and everyone else's firings each keep their newest. */
+/** Keep requested starts and the newest waiting firings within each source's bound. */
 function bounded(list: ScheduledRun[]): ScheduledRun[] {
-  const own = list.filter((x) => sourceOf(x) === "schedule").slice(-MAX_SCHEDULED_RUNS);
-  const others = list.filter((x) => sourceOf(x) !== "schedule").slice(-MAX_APP_RUNS);
+  const keep = (rows: ScheduledRun[], cap: number) => {
+    const requested = rows.filter((row) => row.startRequested);
+    return [...requested, ...rows.filter((row) => !row.startRequested).slice(Math.max(0, rows.length - cap))];
+  };
+  const own = keep(list.filter((x) => sourceOf(x) === "schedule"), MAX_SCHEDULED_RUNS);
+  const others = keep(list.filter((x) => sourceOf(x) !== "schedule"), MAX_APP_RUNS);
   return [...own, ...others].sort((a, b) => a.scheduledAt - b.scheduledAt || a.queuedAt - b.queuedAt);
 }
 
@@ -86,9 +93,11 @@ export async function queueScheduledRun(kv: KvStore, r: Omit<ScheduledRun, "id" 
   await updateKvAtomic<unknown[]>(kv, scheduleQueueKey(r.botId), (cur) => {
     const list = listOf(cur);
     if (list.some((x) => x.id === id)) return undefined;
-    added = true;
     const item: ScheduledRun = { ...r, id, scheduledAt: Math.floor(r.scheduledAt), label: r.label.slice(0, 120), queuedAt: now };
-    return bounded([...list, item]);
+    const next = bounded([...list, item]);
+    if (!next.includes(item)) throw Object.assign(new Error("The Work queue is full of runs with Start requested."), { code: "queue_full" });
+    added = true;
+    return next;
   });
   return added;
 }
@@ -98,26 +107,32 @@ export async function scheduledRuns(kv: KvStore, botId: string): Promise<Schedul
   return listOf(await kv.get(scheduleQueueKey(botId)));
 }
 
+/** Claim the waiting row in place before reading its payload. A later Start can pick the same row back up. */
+export async function requestQueuedStart(kv: KvStore, botId: string, id: string): Promise<ScheduledRun | undefined> {
+  const updated = await updateKvAtomic<unknown[]>(kv, scheduleQueueKey(botId), (cur) => {
+    const rows = listOf(cur);
+    const row = rows.find((item) => item.id === id);
+    if (!row || row.startRequested) return undefined;
+    return rows.map((item): ScheduledRun => item === row ? { ...row, startRequested: true } : item);
+  });
+  return listOf(updated).find((item) => item.id === id);
+}
+
 /** What an app's or a heartbeat's waiting firing asked (none for a schedule's, which runs its trigger as configured). */
 export async function queuedFiring(kv: KvStore, botId: string, id: string): Promise<QueuedFiring | undefined> {
   const v = await kv.get<QueuedFiring>(queuedFiringKey(botId, id));
   return v && typeof v === "object" ? v : undefined;
 }
 
-/** Take one run off the list (Start or Dismiss): the run, or undefined when another view took it first. */
-export async function takeScheduledRun(kv: KvStore, botId: string, id: string): Promise<ScheduledRun | undefined> {
+/** Take one run off the list after admission or dismissal. */
+export async function takeScheduledRun(kv: KvStore, botId: string, id: string, queuedAt?: number): Promise<ScheduledRun | undefined> {
   let taken: ScheduledRun | undefined;
   await updateKvAtomic<unknown[]>(kv, scheduleQueueKey(botId), (cur) => {
     const list = listOf(cur);
-    taken = list.find((x) => x.id === id);
+    taken = list.find((x) => x.id === id && (queuedAt === undefined || x.queuedAt === queuedAt));
     return taken ? list.filter((x) => x.id !== id) : undefined;
   });
   return taken;
-}
-
-/** Forget what a taken firing asked (after its run, or a Dismiss). */
-export async function dropQueuedFiring(kv: KvStore, botId: string, id: string): Promise<void> {
-  if (kv.delete) await kv.delete(queuedFiringKey(botId, id)).catch(() => undefined);
 }
 
 /** A firing the rules never take: recorded, never run. */
@@ -144,43 +159,78 @@ export async function declinedRuns(kv: KvStore, botId: string): Promise<Declined
 export const scheduleMarkKey = (botId: string, triggerId: string) => `bot-sched-mark:${botId}:${triggerId}`.slice(0, 400);
 
 /** How far ahead of this device's clock a window may be and still be a real one (the host fires a window up to a second early). */
-export const MARK_AHEAD_MS = 5_000;
+const MARK_AHEAD_MS = 5_000;
 
-/**
- * Claim a schedule's window before its run starts: false when this window (or a later one) was claimed already, so a window
- * the host delivers again (it ran, and the host stopped before writing that down) does not run twice. One small value per
- * trigger, whatever the schedule's rate (a bot's idempotency keys are for callers, and bounded). A mark later than `now` is
- * no window that came due: it was claimed while the clock ran ahead, and once the clock is put right it stops nothing.
- */
-export async function claimScheduledWindow(kv: KvStore, botId: string, triggerId: string, at: number, now = Date.now()): Promise<boolean> {
-  return claimWindowMark(kv, scheduleMarkKey(botId, triggerId), at, now);
+const coversWindow = (mark: unknown, at: number, now: number) => typeof mark === "number" && mark >= at && mark <= now + MARK_AHEAD_MS;
+
+/** A mark stranded in the future after a clock correction does not cover real windows. */
+async function windowMarked(kv: KvStore, key: string, at: number): Promise<boolean> {
+  return coversWindow(await kv.get(key), at, Date.now());
 }
 
-/** {@link claimScheduledWindow} on any mark: one schedule's windows, delivered in order. */
-export async function claimWindowMark(kv: KvStore, markKey: string, at: number, now = Date.now()): Promise<boolean> {
-  let claimed = false;
-  await updateKvAtomic<number>(kv, markKey, (cur) => {
-    if (typeof cur === "number" && cur >= Math.floor(at) && cur <= now + MARK_AHEAD_MS) return undefined;
-    claimed = true;
-    return Math.floor(at);
-  });
-  return claimed;
+/** Advance the watermark only after the window is durably queued, admitted, or dismissed. */
+export async function markWindow(kv: KvStore, key: string, at: number): Promise<void> {
+  await updateKvAtomic<number>(kv, key, (cur) => coversWindow(cur, at, Math.max(Date.now(), at)) ? undefined : at);
 }
 
-/** The last window of a Recipes heartbeat into a bot that this device started or queued (kept apart from trigger ids). */
+/** Watermark for a Recipes heartbeat into a chat, separate from trigger ids. */
 export const heartbeatMarkKey = (botId: string, routine: string) => `bot-hb-mark:${botId}:${routine}`.slice(0, 400);
 
 /** The mark of the schedule a waiting run's window belongs to (a bot's own schedule's, a heartbeat's routine), if it has one. */
-export function windowMarkOf(r: Pick<ScheduledRun, "botId" | "source" | "triggerId" | "routine">): string | undefined {
+function windowMarkOf(r: ScheduledRun): string | undefined {
   if (sourceOf(r) === "schedule" && r.triggerId) return scheduleMarkKey(r.botId, r.triggerId);
   return sourceOf(r) === "heartbeat" && r.routine ? heartbeatMarkKey(r.botId, r.routine) : undefined;
 }
 
-/**
- * The owner started or dismissed a waiting run: its window is done, so the host delivering it again (it stopped before it
- * wrote down that it had) brings nothing back. It was marked when it was queued; a run queued before that is marked here.
- */
-export async function markWindowDone(kv: KvStore, r: ScheduledRun): Promise<void> {
+/** Remove a queued firing only after admission or an explicit refusal/dismissal. */
+export async function finishQueuedRun(kv: KvStore, r: ScheduledRun): Promise<boolean> {
   const mark = windowMarkOf(r);
-  if (mark) await claimWindowMark(kv, mark, r.scheduledAt, Math.max(Date.now(), r.scheduledAt)).catch(() => undefined);
+  if (mark) await markWindow(kv, mark, r.scheduledAt);
+  const removed = await takeScheduledRun(kv, r.botId, r.id, r.queuedAt);
+  if (removed) await kv.delete?.(queuedFiringKey(r.botId, r.id)).catch(() => undefined);
+  return !!removed;
+}
+
+/** A run has the same id on delivery, replay and Start, including across a crash before the watermark write. */
+export function scheduledAdmission(kv: KvStore, r: ScheduledRun | (Pick<ScheduledRun, "botId" | "id" | "source" | "scheduledAt"> & { mark: string })) {
+  const queued = "queuedAt" in r ? r : undefined;
+  const mark = "mark" in r ? r.mark : windowMarkOf(r);
+  const source = sourceOf(r);
+  const digest = sha256Hex(JSON.stringify([r.botId, source, r.id, mark ? undefined : queued?.queuedAt]));
+  const runId = `run_${digest}`;
+  const deadLetterId = `dlq_${digest}`;
+  const hasRun = async () => (await kv.get<{ conversationId?: string }>(K.run(runId)))?.conversationId === r.botId;
+  const hasDurableAdmission = async () => await hasRun() || (source !== "heartbeat" && await deadLetterLanded(kv, deadLetterId));
+  // Initial persistence saves the chat first. The transcript can show admission even before the run record exists.
+  const hasSavedPrompt = (conv: Conversation) => conv.lastRunId === runId || conv.items.some((item) => item.kind === "run" && item.runId === runId);
+  const checkPartialStart = (conv: Conversation) => {
+    if (queued && hasSavedPrompt(conv)) {
+      throw Object.assign(new Error("The waiting prompt is already saved in the chat. Check the chat before starting it again."), { code: "conflict", detail: { reason: "partially_admitted", id: queued.id } });
+    }
+  };
+  const queuedRun = async () => (await scheduledRuns(kv, r.botId)).find((row) => row.id === r.id);
+  const deliveryState = async (conv: Conversation) => {
+    if (hasSavedPrompt(conv) || await hasDurableAdmission()) return "duplicate";
+    if (conv.bot && await queuedRun()) return "queued";
+    return mark && await windowMarked(kv, mark, r.scheduledAt) ? "duplicate" : "new";
+  };
+  return {
+    runId,
+    deadLetterId,
+    hasDurableAdmission,
+    checkPartialStart,
+    hasRun,
+    deliveryState,
+    async checkAdmission(conv: Conversation) {
+      if (queued && (await queuedRun())?.queuedAt !== queued.queuedAt) throw Object.assign(new Error("This waiting run was removed."), { code: "queue_gone" });
+      if (queued ? await hasDurableAdmission() : await deliveryState(conv) !== "new") {
+        throw Object.assign(new Error("This firing was already admitted."), { code: "window_duplicate" });
+      }
+      checkPartialStart(conv);
+    },
+    async onAdmitted() {
+      if (queued) await finishQueuedRun(kv, queued);
+      else if (mark) await markWindow(kv, mark, r.scheduledAt);
+    },
+  };
 }

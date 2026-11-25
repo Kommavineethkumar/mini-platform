@@ -70,3 +70,103 @@ export function unzipStored(bytes: Uint8Array): Record<string, string> {
   }
   return out;
 }
+
+// Match the host's .minipkg limits.
+const MAX_PACKAGE_BYTES = 50 * 1024 * 1024;
+const MAX_UNPACKED_BYTES = 200 * 1024 * 1024;
+const MAX_ENTRIES = 10_000;
+
+interface ZipEntry {
+  size: number;
+  text(): Promise<string>;
+}
+
+async function inflate(compressed: Uint8Array, size: number, name: string): Promise<Uint8Array> {
+  let offset = 0;
+  const input = new ReadableStream<BufferSource>({
+    pull(controller) {
+      if (offset === compressed.length) {
+        controller.close();
+        return;
+      }
+      // Bound the output the native inflater can queue in a single write.
+      const end = Math.min(offset + 4096, compressed.length);
+      controller.enqueue(new Uint8Array(compressed.subarray(offset, end)));
+      offset = end;
+    },
+  });
+  const reader = input.pipeThrough(new DecompressionStream("deflate-raw")).getReader();
+  const data = new Uint8Array(size);
+  let written = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (written + value.length > size) {
+        await reader.cancel();
+        throw new Error(`${name} exceeds its declared size`);
+      }
+      data.set(value, written);
+      written += value.length;
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  if (written !== size) throw new Error(`${name} does not match its declared size`);
+  return data;
+}
+
+/** Index a Mini package. Inflate only the entries whose text the caller needs. */
+export function indexZip(bytes: Uint8Array): Map<string, ZipEntry> {
+  if (bytes.length > MAX_PACKAGE_BYTES) throw new Error("Package is larger than 50 MB");
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const u16 = (offset: number) => view.getUint16(offset, true);
+  const u32 = (offset: number) => view.getUint32(offset, true);
+  const invalid = () => new Error("Invalid .minipkg ZIP directory");
+  let end = bytes.length - 22;
+  const firstEnd = Math.max(0, end - 0xffff);
+  while (end >= firstEnd && (u32(end) !== 0x06054b50 || end + 22 + u16(end + 20) !== bytes.length)) end--;
+  if (end < firstEnd || u32(end + 4) !== 0 || u16(end + 8) !== u16(end + 10)) throw invalid();
+  const dir = u32(end + 16), count = u16(end + 10);
+  if (dir + u32(end + 12) !== end || count > MAX_ENTRIES) throw invalid();
+
+  const decoder = new TextDecoder();
+  const entries = new Map<string, ZipEntry>();
+  let total = 0, cursor = dir;
+  for (let i = 0; i < count; i++) {
+    if (cursor + 46 > end || u32(cursor) !== 0x02014b50 || u16(cursor + 34) !== 0) throw invalid();
+    const nameLength = u16(cursor + 28);
+    const next = cursor + 46 + nameLength + u16(cursor + 30) + u16(cursor + 32);
+    if (next > end || !nameLength) throw invalid();
+    const rawName = bytes.subarray(cursor + 46, cursor + 46 + nameLength);
+    const name = decoder.decode(rawName);
+    const flags = u16(cursor + 8), method = u16(cursor + 10);
+    const crc = u32(cursor + 16), compressedSize = u32(cursor + 20), size = u32(cursor + 24);
+    const local = u32(cursor + 42);
+    cursor = next;
+    total += size;
+    if (total > MAX_UNPACKED_BYTES) throw new Error("Package unpacks to more than 200 MB");
+    if (flags & 1 || (method !== 0 && method !== 8)) throw new Error(`${name} uses unsupported ZIP compression or encryption`);
+    if (entries.has(name) || local + 30 > dir || u32(local) !== 0x04034b50 ||
+        u16(local + 6) !== flags || u16(local + 8) !== method || u16(local + 26) !== nameLength) throw invalid();
+    const start = local + 30 + nameLength + u16(local + 28);
+    // When bit 3 is set, the local CRC and sizes may be zero. The directory supplies them.
+    const matches = (offset: number, expected: number) => u32(local + offset) === expected ||
+      ((flags & 8) !== 0 && u32(local + offset) === 0);
+    if (start + compressedSize > dir || !matches(14, crc) || !matches(18, compressedSize) || !matches(22, size) ||
+        (method === 0 && compressedSize !== size) ||
+        !rawName.every((byte, index) => bytes[local + 30 + index] === byte)) throw invalid();
+
+    entries.set(name, {
+      size,
+      async text() {
+        const compressed = bytes.subarray(start, start + compressedSize);
+        const data = method === 0 ? compressed : await inflate(compressed, size, name);
+        if (crc32(data) !== crc) throw new Error(`${name} fails its checksum`);
+        return decoder.decode(data);
+      },
+    });
+  }
+  if (cursor !== end) throw invalid();
+  return entries;
+}

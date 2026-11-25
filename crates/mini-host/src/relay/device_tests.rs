@@ -547,6 +547,23 @@ async fn a_sandboxed_app_file_request_with_the_sessions_credential_loads_through
     assert_eq!(revoked.status(), 401);
 }
 
+/// An app frame through the tunnel is sandboxed, so its font request carries no cookie. The shared fonts are the same
+/// public bytes on every Mini: they are served without a session, and nothing else under that path is.
+#[tokio::test]
+async fn a_sandboxed_frame_loads_the_shared_fonts_through_the_gateway_without_a_session() {
+    let t = Tunnel::start().await;
+    let font = t.get("/shared/v1/fonts/GoogleSans-Variable-Latin.woff2")
+        .header("origin", "null").header("sec-fetch-site", "cross-site").send().await.unwrap();
+    assert_eq!(font.status(), 200);
+    assert_eq!(font.headers()["content-type"], "font/woff2");
+    assert_eq!(font.headers()["access-control-allow-origin"], "*");
+    assert_eq!(font.bytes().await.unwrap().as_ref(), crate::assets::FONT_SANS);
+    for path in ["/shared/v1/fonts/other.woff2", "/shared/v1/fonts/", "/shared/v1/fonts/../../api/v1/status"] {
+        let other = t.get(path).header("origin", "null").send().await.unwrap();
+        assert_eq!(other.status(), 401, "{path}");
+    }
+}
+
 /// Asserts `response` is the gateway's refusal to grant: 403 with the fixed body, no redirect.
 async fn assert_no_grant(response: reqwest::Response, case: &str) {
     assert_eq!(response.status(), 403, "{case}");

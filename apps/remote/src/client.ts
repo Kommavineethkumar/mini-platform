@@ -2,11 +2,11 @@
 //
 //  A. Inside Mini (dock, pane, full page, sidebar panel, window): the host's Remote Control Plane
 //     (`/api/v1/remote/*`) through `mini.request`, live through the `remote.state` host event. On a host without it,
-//     a snapshot is put together from the ordinary APIs (apps, actions, requests, sessions, activity) and commands go
-//     through `mini.invoke` / `mini.ui.openView`, so Remote works on any host version.
+//     a snapshot is put together from the ordinary APIs (apps, actions, requests, sessions, activity).
 //  B. Standalone on a phone, opened from a pairing link (`/remote/{sessionId}#pair=CODE`): the pairing channel
 //     (`{apiBase}/pair`, `/state`, `/events`, `/command`) with a client token, live over Server-Sent Events.
 import type { Mini } from "@mini/sdk";
+import type { Context } from "@mini/types";
 import {
   REMOTE_APP_ID,
   REMOTE_BOOTSTRAP_META,
@@ -23,6 +23,23 @@ import { deviceName, emptySnapshot, isObj, normalizeSnapshot, pairCodeFrom, stri
 
 export type Via = "mini" | "relay" | "direct";
 export type ConnState = "connecting" | "live" | "reconnecting" | "offline" | "unpaired";
+
+export function displayedActionContext(snapshot: RemoteSnapshot): Readonly<Context> | null {
+  if (!("contextBoundActions" in snapshot) || snapshot.contextBoundActions !== true) return null;
+  const { workspace, account, org, project } = snapshot.context;
+  if (typeof workspace !== "string" || !workspace) return null;
+  return { workspace, account: account ?? undefined, org: org ?? undefined, project: project ?? undefined };
+}
+
+const unboundAction = (): RemoteCommandResult => ({
+  ok: false,
+  error: { code: "unsupported", message: "Update Mini and refresh Remote to run actions in the workspace and project shown." },
+});
+
+function commandBody(cmd: RemoteCommand, context: Readonly<Context> | null | undefined) {
+  if (cmd.op !== "invoke_action") return cmd;
+  return context ? { ...cmd, context } : null;
+}
 
 export interface SourceListener {
   snapshot(s: RemoteSnapshot): void;
@@ -45,7 +62,7 @@ export interface PairingApi {
 export interface RemoteSource {
   via: Via;
   start(l: SourceListener): () => void;
-  send(cmd: RemoteCommand): Promise<RemoteCommandResult>;
+  send(cmd: RemoteCommand, actionContext?: Readonly<Context> | null): Promise<RemoteCommandResult>;
   refresh(): Promise<void>;
   pairing?: PairingApi;
   /** Cancel this source's most recently submitted relay command before it starts. */
@@ -108,7 +125,7 @@ export async function synthesizeSnapshot(mini: MiniApi, prev?: RemoteSnapshot | 
   }
   const snap = normalizeSnapshot({
     ...(prev ?? emptySnapshot()),
-    version: 1, at: Date.now(),
+    version: 1, at: Date.now(), contextBoundActions: false,
     context: { ...(prev?.context ?? {}), workspace: (() => { try { return mini.context.workspace; } catch { return ""; } })() },
     apps: descriptors,
     requests: list(requests, "requests").filter((r) => isObj(r) && (r.status === undefined || r.status === "pending")).map((r: any) => ({
@@ -129,12 +146,7 @@ export async function synthesizeSnapshot(mini: MiniApi, prev?: RemoteSnapshot | 
 export async function fallbackCommand(mini: MiniApi, cmd: RemoteCommand, snap: RemoteSnapshot | null): Promise<RemoteCommandResult> {
   try {
     switch (cmd.op) {
-      case "invoke_action": {
-        const r = await mini.invoke(cmd.action, cmd.input ?? {});
-        if (r.status === "ok") return { ok: true, status: "ok", output: r.output };
-        if (r.status === "pending") return { ok: true, status: "pending", request: r.request };
-        return { ok: false, status: "denied", error: { code: r.error.code, message: r.error.message } };
-      }
+      case "invoke_action": return unboundAction();
       case "decide_request": {
         const body: Record<string, unknown> = { decision: cmd.decision };
         if (cmd.answer) body.answer = cmd.answer;
@@ -179,13 +191,15 @@ export function createMiniSource(mini: MiniApi, opts: MiniSourceOptions = {}): R
   let pairingMissing = false;
   let last: RemoteSnapshot | null = null;
   let listener: SourceListener | null = null;
+  let snapshotVersion = 0;
+  let pairingVersion = 0;
 
   async function snapshot(): Promise<RemoteSnapshot> {
     if (!fallback) {
-      try { return (last = normalizeSnapshot(await mini.request("GET", "/api/v1/remote/state"))); }
+      try { return normalizeSnapshot(await mini.request("GET", "/api/v1/remote/state")); }
       catch (e) { if (!isMissing(e)) throw e; fallback = true; }
     }
-    return (last = await synthesizeSnapshot(mini, last));
+    return synthesizeSnapshot(mini, last);
   }
 
   async function pairingStatus(): Promise<PairingStatus | null> {
@@ -194,25 +208,31 @@ export function createMiniSource(mini: MiniApi, opts: MiniSourceOptions = {}): R
     catch (e) { if (isMissing(e)) { pairingMissing = true; return null; } throw e; }
   }
 
+  async function publishPairing<T extends PairingStatus | null>(request: () => Promise<T>): Promise<T> {
+    const l = listener;
+    const version = ++pairingVersion;
+    const pairing = await request();
+    if (listener === l && version === pairingVersion) l?.pairing?.(pairing);
+    return pairing;
+  }
+
   async function refresh() {
     const l = listener;
     if (!l) return;
-    try {
-      const [s, p] = await Promise.all([snapshot(), pairingStatus().catch(() => null)]);
-      if (listener !== l) return;
+    const version = ++snapshotVersion;
+    const update = snapshot().then((s) => {
+      if (listener !== l || version !== snapshotVersion) return;
+      last = s;
       l.snapshot(s);
-      l.pairing?.(p);
       l.state("live");
-    } catch (e) {
-      if (listener === l) l.state("offline", errMessage(e));
-    }
+    }, (error: unknown) => {
+      if (listener === l && version === snapshotVersion) l.state("offline", errMessage(error));
+    });
+    await Promise.all([update, publishPairing(() => pairingStatus().catch(() => null))]);
   }
 
-  const pairCall = async (method: string, path: string, body?: unknown) => {
-    const p = await mini.request<PairingStatus>(method, path, body);
-    listener?.pairing?.(p);
-    return p;
-  };
+  const pairCall = (method: string, path: string, body?: unknown) =>
+    publishPairing(() => mini.request<PairingStatus>(method, path, body));
 
   return {
     via: "mini",
@@ -227,14 +247,23 @@ export function createMiniSource(mini: MiniApi, opts: MiniSourceOptions = {}): R
         if (debounce !== undefined) clearTimeout(debounce);
         debounce = setTimeout(() => { debounce = undefined; void refresh(); }, debounceMs);
       };
-      const startPoll = () => { if (fallback && visible && poll === undefined) poll = setInterval(() => void refresh(), pollMs); };
+      const startPoll = () => { if (listener === l && fallback && visible && poll === undefined) poll = setInterval(() => void refresh(), pollMs); };
       const stopPoll = () => { if (poll !== undefined) { clearInterval(poll); poll = undefined; } };
       const offs: (() => void)[] = [];
       const sub = (event: string, cb: (v: any) => void) => { try { offs.push(mini.on(event as never, cb as never)); } catch { /* not ready (tests) */ } };
-      sub("remote.state", (e: any) => {
-        if (isObj(e) && isObj(e.snapshot)) { last = normalizeSnapshot(e.snapshot); l.snapshot(last); l.state("live"); }
-        else schedule();
-        if (isObj(e) && isObj(e.pairing)) l.pairing?.(e.pairing as unknown as PairingStatus);
+      sub("remote.state", (e: unknown) => {
+        if (listener !== l) return;
+        if (!isObj(e)) { schedule(); return; }
+        if (isObj(e.snapshot)) {
+          snapshotVersion++;
+          last = normalizeSnapshot(e.snapshot);
+          l.snapshot(last);
+          l.state("live");
+        } else schedule();
+        if (isObj(e.pairing)) {
+          pairingVersion++;
+          l.pairing?.(e.pairing as unknown as PairingStatus);
+        }
       });
       sub("requests.changed", schedule);
       sub("sessions.changed", schedule);
@@ -249,23 +278,25 @@ export function createMiniSource(mini: MiniApi, opts: MiniSourceOptions = {}): R
       });
       void refresh().then(startPoll);
       return () => {
-        listener = null;
+        if (listener === l) listener = null;
         if (debounce !== undefined) clearTimeout(debounce);
         stopPoll();
         offs.forEach((off) => off());
       };
     },
-    async send(cmd) {
+    async send(cmd, actionContext) {
+      const body = commandBody(cmd, actionContext);
+      if (!body) return unboundAction();
       if (!fallback && !actMissing) {
-        try { return await mini.request<RemoteCommandResult>("POST", "/api/v1/remote/act", cmd); }
-        catch (e) { if (!isMissing(e)) return failure(e); actMissing = true; }
+        try { return await mini.request<RemoteCommandResult>("POST", "/api/v1/remote/act", body); }
+        catch (e) { if (cmd.op === "invoke_action" || !isMissing(e)) return failure(e); actMissing = true; }
       }
       const r = await fallbackCommand(mini, cmd, last);
       setTimeout(() => void refresh(), debounceMs);
       return r;
     },
     pairing: {
-      status: async () => { const p = await pairingStatus(); listener?.pairing?.(p); return p; },
+      status: () => publishPairing(pairingStatus),
       start: (req) => pairCall("POST", "/api/v1/remote/pairing/start", req),
       rotate: () => pairCall("POST", "/api/v1/remote/pairing/rotate", {}),
       revoke: (id) => pairCall("DELETE", `/api/v1/remote/pairing/devices/${encodeURIComponent(id)}`),
@@ -602,11 +633,13 @@ export function createLinkSource(boot: RemoteBootstrapMeta, env: LinkEnv = defau
       if(!id)return {ok:false,error:{code:"not_found",message:"No command is waiting."}};
       try {return await authed("DELETE",`/command/${encodeURIComponent(id)}`) as RemoteCommandResult;}catch(e){return failure(e);}
     },
-    async send(cmd) {
+    async send(cmd, actionContext) {
+      const body = commandBody(cmd, actionContext);
+      if (!body) return unboundAction();
       const commandId=globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
       activeCommands.add(commandId);
       try {
-        const r = (await authed("POST", "/command", { ...cmd, commandId, deadline: Date.now() + 30_000 })) as RemoteCommandResult | null;
+        const r = (await authed("POST", "/command", { ...body, commandId, deadline: Date.now() + 30_000 })) as RemoteCommandResult | null;
         if (!es) void resync(); // no live stream: pick up the result
         return isObj(r) && typeof r.ok === "boolean" ? r : { ok: true, output: r };
       } catch (e) {

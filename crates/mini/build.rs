@@ -3,7 +3,7 @@
 //! The decision is made on the *target* (`CARGO_CFG_TARGET_OS`), not the host, so a cross build from Linux or macOS
 //! (`--target x86_64-pc-windows-gnu`) gets the same resources as a native MSVC build. For that reason `embed-resource`
 //! is a plain build-dependency: `[target.'cfg(windows)'.build-dependencies]` is evaluated for the host and would
-//! leave a cross build without it. On every other target this script does nothing.
+//! leave a cross build without it. Template change tracking applies to every target.
 //!
 //! The icon is `assets/brand/mini.ico` (see assets/brand/build_icons.py). The version comes from Cargo, so
 //! `mini --version`, the Windows "Details" tab and the installer all show the same number.
@@ -13,6 +13,7 @@ use std::path::PathBuf;
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=../../assets/brand/mini.ico");
+    println!("cargo:rerun-if-changed=../../tools/templates");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }

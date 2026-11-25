@@ -229,6 +229,7 @@ impl Sessions {
             return Ok(false);
         };
         state.store.token_delete(&hash).map_err(|e| anyhow::anyhow!(e.message))?;
+        state.token_changed.notify_waiters();
         self.sessions.remove(&hash);
         self.assets.retain(|owner| owner != &hash);
         state.remote.remove_relay_session(id);
@@ -295,6 +296,7 @@ impl Sessions {
                 tracing::warn!("could not delete an invalidated relay session row");
             }
         }
+        state.token_changed.notify_waiters();
         self.sessions.clear();
         self.pairs.clear();
         self.assets.clear();

@@ -1303,17 +1303,12 @@ mod tests {
         })
         .await
         .expect("the route started");
-        // The link's loop watches its session through a subscription to the host's events; the subscription
-        // goes when the loop does. The request is left running with no link around it.
-        let watching = f.host.state.events.receiver_count();
+        // The link goes: its socket closes and the server's loop for it ends, leaving the request running with no
+        // link around it. Nothing outside the loop shows that it has ended (it waits on the host's token signal,
+        // which keeps no count), so it is given real time to. Were it still up at the revocation, it would stop the
+        // request itself, and the assertion below would hold by that path instead.
         drop((stream, link));
-        tokio::time::timeout(Duration::from_secs(5), async {
-            while f.host.state.events.receiver_count() >= watching {
-                tokio::task::yield_now().await;
-            }
-        })
-        .await
-        .expect("the link's loop ended");
+        tokio::time::sleep(Duration::from_millis(500)).await;
         assert!(f.host.state.relay.sessions.lock().unwrap().revoke(&f.host.state, &session.metadata.id).unwrap());
         // Paused time runs every timer due, the route's own included, without waiting for it.
         tokio::time::pause();

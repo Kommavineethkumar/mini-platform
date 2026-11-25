@@ -90,7 +90,13 @@ async function arrowTo(text: string) {
 beforeEach(async () => {
   // Not a first run: a true first run now offers a choice instead of opening the first app (state/resumeModel.ts).
   localStorage.setItem("mini.firstRunSeen", "true");
-  vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
+  vi.stubGlobal("fetch", vi.fn((input: string) => {
+    const url = new URL(input, location.origin);
+    if (url.pathname !== "/api/v1/apps") return new Promise<Response>(() => {});
+    return Promise.resolve(url.searchParams.get("workspace") === active
+      ? Response.json(apps.peek())
+      : Response.json({ error: { code: "invalid_input", message: "Expected the active workspace." } }, { status: 400 }));
+  }));
   active = "ws-a"; failSwitch = false; created.length = 0;
   apps.value = [app("dev.mini.browser", "Browser"), app("dev.mini.editor", "Editor"), app("dev.mini.agent", "Agent")];
   contexts.value = tree("ws-a") as never;

@@ -130,13 +130,14 @@ fn check_entry_name(name: &str) -> MiniResult<()> {
     }
 }
 
-/// Unpack to `<profile>/packages/<id>/<version>/` (atomic rename). Reuses an identical existing unpack.
+/// Unpack to `<profile>/packages/<id>/<sha256>/`. A published generation is never overwritten.
 pub fn unpack(state: &HostState, pkg: &ParsedPackage) -> MiniResult<PathBuf> {
     let base = state.packages_dir().join(&pkg.manifest.id);
-    let dest = base.join(&pkg.manifest.version);
+    let dest = base.join(&pkg.sha256);
     let marker = dest.join(".sha256");
-    if dest.is_dir() && std::fs::read_to_string(&marker).map(|s| s.trim() == pkg.sha256).unwrap_or(false) {
-        return Ok(dest);
+    let matches = || std::fs::read_to_string(&marker).is_ok_and(|s| s.trim() == pkg.sha256);
+    if dest.exists() {
+        return if matches() { Ok(dest) } else { Err(MiniError::internal("The installed package generation is damaged.")) };
     }
     let io = |e: std::io::Error| MiniError::internal(format!("Could not unpack the package: {e}"));
     std::fs::create_dir_all(&base).map_err(io)?;
@@ -183,11 +184,21 @@ pub fn unpack(state: &HostState, pkg: &ParsedPackage) -> MiniResult<PathBuf> {
         let _ = std::fs::remove_dir_all(&tmp);
         return Err(e);
     }
-    if dest.exists() {
-        let _ = std::fs::remove_dir_all(&dest);
+    if let Err(err) = std::fs::rename(&tmp, &dest) {
+        let _ = std::fs::remove_dir_all(&tmp);
+        if !matches() {
+            return Err(io(err));
+        }
     }
-    std::fs::rename(&tmp, &dest).map_err(io)?;
     Ok(dest)
+}
+
+/// Legacy installs used the version as the directory name and could share different bytes.
+pub(crate) fn legacy_package_mismatch(state: &HostState, app: &InstalledApp) -> bool {
+    app.source != "dev"
+        && app.dir.starts_with(state.packages_dir())
+        && app.dir.file_name().is_some_and(|name| name == app.version.as_str())
+        && !std::fs::read_to_string(app.dir.join(".sha256")).is_ok_and(|s| s.trim() == app.sha256)
 }
 
 pub fn scope_label(s: &Scope) -> String {
@@ -264,11 +275,13 @@ fn guarded(mut a: InstalledApp) -> InstalledApp {
 /// Apps visible in a context = user ∪ workspace ∪ project ∪ org(required). One entry per app id: the enabled install of the
 /// most specific scope wins. Includes disabled apps (callers filter).
 pub fn visible_apps(state: &HostState, ctx: &Context) -> MiniResult<Vec<InstalledApp>> {
-    let mut out: Vec<InstalledApp> = Vec::new();
-    for app in state.store.app_list()?.into_iter().map(guarded) {
-        if !in_context(&app, ctx) {
+    let all = state.cached_apps()?;
+    let mut out: Vec<InstalledApp> = Vec::with_capacity(all.len());
+    for raw in all.iter() {
+        if !in_context(raw, ctx) {
             continue;
         }
+        let app = guarded(raw.clone());
         if let Some(existing) = out.iter_mut().find(|a| a.id == app.id) {
             if runs_before(&app, existing) {
                 *existing = app;
@@ -283,11 +296,13 @@ pub fn visible_apps(state: &HostState, ctx: &Context) -> MiniResult<Vec<Installe
 /// Every install of the apps visible in `ctx`, grouped by app id (the order of `visible_apps`), most specific scope first.
 /// The first install of each group is the one that runs here (see `visible_apps`).
 pub fn visible_installs(state: &HostState, ctx: &Context) -> MiniResult<Vec<(String, Vec<InstalledApp>)>> {
-    let mut groups: Vec<(String, Vec<InstalledApp>)> = Vec::new();
-    for app in state.store.app_list()?.into_iter().map(guarded) {
-        if !in_context(&app, ctx) {
+    let all = state.cached_apps()?;
+    let mut groups: Vec<(String, Vec<InstalledApp>)> = Vec::with_capacity(all.len());
+    for raw in all.iter() {
+        if !in_context(raw, ctx) {
             continue;
         }
+        let app = guarded(raw.clone());
         match groups.iter_mut().find(|(id, _)| *id == app.id) {
             Some((_, v)) => v.push(app),
             None => groups.push((app.id.clone(), vec![app])),
@@ -329,16 +344,46 @@ pub fn list_json(state: &HostState, ctx: &Context) -> MiniResult<Vec<Value>> {
 }
 
 pub fn visible_app(state: &HostState, ctx: &Context, id: &str) -> MiniResult<Option<InstalledApp>> {
-    Ok(visible_apps(state, ctx)?.into_iter().find(|a| a.id == id))
+    let all = state.cached_apps()?;
+    let mut best: Option<InstalledApp> = None;
+    for raw in all.iter() {
+        if raw.id != id || !in_context(raw, ctx) {
+            continue;
+        }
+        let app = guarded(raw.clone());
+        match &mut best {
+            Some(existing) if runs_before(&app, existing) => *existing = app,
+            None => best = Some(app),
+            _ => {}
+        }
+    }
+    Ok(best)
 }
 
 /// The install of `id` most relevant now: visible in the current context, else any install.
 pub fn find_app(state: &HostState, id: &str) -> MiniResult<Option<InstalledApp>> {
     let ctx = state.current_context()?;
-    if let Some(a) = visible_app(state, &ctx, id)? {
-        return Ok(Some(a));
+    let all = state.cached_apps()?;
+    let mut best: Option<InstalledApp> = None;
+    let mut fallback: Option<&InstalledApp> = None;
+    for raw in all.iter() {
+        if raw.id != id {
+            continue;
+        }
+        if fallback.is_none() {
+            fallback = Some(raw);
+        }
+        if !in_context(raw, &ctx) {
+            continue;
+        }
+        let app = guarded(raw.clone());
+        match &mut best {
+            Some(existing) if runs_before(&app, existing) => *existing = app,
+            None => best = Some(app),
+            _ => {}
+        }
     }
-    Ok(state.store.apps_by_id(id)?.into_iter().next())
+    Ok(best.or_else(|| fallback.cloned()))
 }
 
 pub fn app_json(app: &InstalledApp) -> Value {
@@ -938,8 +983,7 @@ fn finish_install_with(
         installed_at: now_ms(),
         dir,
     };
-    // Grants for this scope are replaced by this install's decisions.
-    state.store.grants_delete_for_app(&app.id, Some(&scope))?;
+    let mut candidate_grants = Vec::new();
     for c in &app.manifest.capabilities {
         if AUTO_GRANTED.contains(&c.id.as_str()) {
             continue;
@@ -951,7 +995,7 @@ fn finish_install_with(
                 None => (RuleDecision::Deny, "user".to_string(), None),
             },
         };
-        state.store.grant_insert(&Grant {
+        candidate_grants.push(Grant {
             id: new_id("gr"),
             app_id: app.id.clone(),
             capability: c.id.clone(),
@@ -961,7 +1005,7 @@ fn finish_install_with(
             granted_by,
             created_at: now_ms(),
             expires_at,
-        })?;
+        });
     }
     // AK18: the person's answer to the "alerts in the top bar" line, kept like a capability grant (`proactive.rs` reads it).
     if mini_contract::topbar_activities::has_triggers(&app.manifest) && !is_first_party_source(source) {
@@ -971,7 +1015,7 @@ fn finish_install_with(
             Accepted::Keep => old_grants.iter().find(|g| g.capability == id).map(|g| g.decision),
         };
         if let Some(decision) = decision {
-            state.store.grant_insert(&Grant {
+            candidate_grants.push(Grant {
                 id: new_id("gr"),
                 app_id: app.id.clone(),
                 capability: id.into(),
@@ -981,17 +1025,12 @@ fn finish_install_with(
                 granted_by: "user".into(),
                 created_at: now_ms(),
                 expires_at: None,
-            })?;
+            });
         }
     }
     // A start check before the new version goes live: if it cannot start, the old one stays exactly as it was.
     if let (Some(prev), Some(_)) = (&previous, &update) {
         if let Err(why) = crate::updates::start_check(&app) {
-            // Grants were replaced above; put them back and drop the unpacked files of the new version.
-            state.store.grants_delete_for_app(&app.id, Some(&scope))?;
-            for g in &old_grants {
-                state.store.grant_insert(g)?;
-            }
             if prev.dir != app.dir {
                 remove_dir_if_unused(state, &app.dir);
             }
@@ -1000,12 +1039,15 @@ fn finish_install_with(
             return Err(MiniError::new(ErrorCode::Conflict, msg).with_detail(json!({ "reason": "update_failed", "version": app.version, "kept": prev.version })));
         }
     }
-    state.store.app_upsert(&app)?;
     match (previous, &update) {
         // An update keeps the old files and grants for the rollback (updates.rs).
-        (Some(prev), Some(info)) => crate::updates::on_updated(state, &prev, &app, old_grants, info),
-        (Some(prev), None) if prev.dir != app.dir => remove_dir_if_unused(state, &prev.dir),
-        _ => {}
+        (Some(prev), Some(info)) => crate::updates::on_updated(state, &prev, &app, &old_grants, &candidate_grants, info)?,
+        (previous, _) => {
+            state.store.app_install(&app, &candidate_grants, None)?;
+            if let Some(prev) = previous.filter(|prev| prev.dir != app.dir) {
+                remove_dir_if_unused(state, &prev.dir);
+            }
+        }
     }
     state.log(
         &Actor::User,
@@ -1027,7 +1069,7 @@ pub(crate) fn remove_unused_dir(state: &HostState, dir: &Path) {
 }
 
 fn remove_dir_if_unused(state: &HostState, dir: &Path) {
-    let in_use = state.store.app_list().map(|l| l.iter().any(|a| a.dir == dir)).unwrap_or(true);
+    let in_use = state.store.app_dir_referenced(dir, crate::updates::PROBATION_NS).unwrap_or(true);
     if !in_use && dir.starts_with(state.packages_dir()) {
         let _ = std::fs::remove_dir_all(dir);
         if let Some(parent) = dir.parent() {
@@ -1038,12 +1080,22 @@ fn remove_dir_if_unused(state: &HostState, dir: &Path) {
 
 pub fn uninstall(state: &HostState, id: &str, scope: &Scope, purge: bool) -> MiniResult<()> {
     let app = state.store.app_get(id, scope)?.ok_or_else(|| MiniError::not_found("That app is not installed there."))?;
+    let ctx = state.current_context()?;
+    let effective_before = visible_app(state, &ctx, id)?;
+    let removed_was_effective = effective_before.as_ref().is_some_and(|a| a.enabled && a.scope == *scope);
     state.store.app_delete(id, scope)?;
     state.store.grants_delete_for_app(id, Some(scope))?;
     let remaining = state.store.apps_by_id(id)?;
+    let has_other_enabled = remaining.iter().any(|a| a.enabled && !violates_namespace(a));
+    // Runtime resources (worker calls, PTYs, UI invocations, tokens, sessions) are keyed by app id, not scope.
+    // Tear them down when the removed install was the active effective install in the current context, or when
+    // no enabled install of this app remains anywhere; leave them intact when a distinct effective install stays active.
+    let stopped = if removed_was_effective || !has_other_enabled {
+        Some(stop_runtime(state, id, &app.manifest.name, "uninstalled")?)
+    } else {
+        None
+    };
     if remaining.is_empty() {
-        forget_sessions(state, id);
-        state.store.tokens_delete_for_app(id)?;
         state.store.grants_delete_for_app(id, None)?;
     }
     if purge {
@@ -1054,6 +1106,10 @@ pub fn uninstall(state: &HostState, id: &str, scope: &Scope, purge: bool) -> Min
     if app.source != "dev" {
         remove_dir_if_unused(state, &app.dir);
     }
+    let mut detail = json!({ "purge": purge, "scope": scope });
+    if let Some(s) = stopped {
+        detail["stopped"] = s.to_json();
+    }
     state.log(
         &Actor::User,
         Some(id),
@@ -1061,7 +1117,7 @@ pub fn uninstall(state: &HostState, id: &str, scope: &Scope, purge: bool) -> Min
         None,
         format!("Removed {} ({})", app.manifest.name, scope_label(scope)),
         "ok",
-        json!({ "purge": purge }),
+        detail,
         None,
         None,
     );
@@ -1079,6 +1135,9 @@ pub fn set_enabled(state: &HostState, id: &str, scope: Option<&Scope>, enabled: 
         return Err(MiniError::forbidden(format!("{} cannot be turned on: it uses a name reserved for apps that come with Mini. Remove it instead.", app.manifest.name))
             .with_detail(json!({ "reason": "reserved_namespace", "appId": app.id, "source": app.source })));
     }
+    if enabled && legacy_package_mismatch(state, &app) {
+        return Err(MiniError::new(ErrorCode::Conflict, "This installation's package no longer matches. Reinstall the app to turn it on."));
+    }
     state.store.app_set_enabled(id, &app.scope, enabled)?;
     if !enabled {
         state.store.tokens_delete_for_app(id)?;
@@ -1088,11 +1147,25 @@ pub fn set_enabled(state: &HostState, id: &str, scope: Option<&Scope>, enabled: 
     Ok(())
 }
 
-/// End everything an app is doing now without disabling it (`POST /api/v1/apps/{id}/stop`, CR F5):
-/// running worker calls, the terminals it owns, UI-handled invocations waiting on its views, its app
-/// and agent-run tokens (open views must fetch new ones), and its island.
-pub fn stop_app(state: &HostState, id: &str) -> MiniResult<Value> {
-    let app = find_app(state, id)?.ok_or_else(|| MiniError::not_found("That app is not installed."))?;
+struct StoppedRuntime {
+    worker_calls: usize,
+    terminals: usize,
+    ui_invocations: usize,
+    tokens: usize,
+}
+
+impl StoppedRuntime {
+    fn to_json(&self) -> Value {
+        json!({
+            "workerCalls": self.worker_calls,
+            "terminals": self.terminals,
+            "uiInvocations": self.ui_invocations,
+            "tokens": self.tokens,
+        })
+    }
+}
+
+fn stop_runtime(state: &HostState, id: &str, app_name: &str, reason: &str) -> MiniResult<StoppedRuntime> {
     let worker_calls = state.worker.as_ref().map(|w| w.stop(id)).unwrap_or(0);
     let terminals = state.pty.as_ref().map(|p| p.kill_owned(id)).unwrap_or(0);
     let mut ui_invocations = 0;
@@ -1101,7 +1174,7 @@ pub fn stop_app(state: &HostState, id: &str) -> MiniResult<Value> {
         let ids: Vec<String> = pending.iter().filter(|(_, p)| p.app_id == id).map(|(k, _)| k.clone()).collect();
         for k in ids {
             if let Some(p) = pending.remove(&k) {
-                let _ = p.tx.send(Err(MiniError::new(ErrorCode::Conflict, format!("{} was stopped.", app.manifest.name))));
+                let _ = p.tx.send(Err(MiniError::new(ErrorCode::Conflict, format!("{app_name} was {reason}."))));
                 ui_invocations += 1;
             }
         }
@@ -1111,6 +1184,15 @@ pub fn stop_app(state: &HostState, id: &str) -> MiniResult<Value> {
     // Questions its runs asked can no longer be answered into a run that is gone.
     crate::dispatch::expire_questions(state, None, Some(id));
     state.emit(Event::new("island", json!({ "appId": id, "state": "rest", "text": "", "progress": null })).for_app(id));
+    Ok(StoppedRuntime { worker_calls, terminals, ui_invocations, tokens })
+}
+
+/// End everything an app is doing now without disabling it (`POST /api/v1/apps/{id}/stop`, CR F5):
+/// running worker calls, the terminals it owns, UI-handled invocations waiting on its views, its app
+/// and agent-run tokens (open views must fetch new ones), and its island.
+pub fn stop_app(state: &HostState, id: &str) -> MiniResult<Value> {
+    let app = find_app(state, id)?.ok_or_else(|| MiniError::not_found("That app is not installed."))?;
+    let stopped = stop_runtime(state, id, &app.manifest.name, "stopped")?.to_json();
     state.emit(Event::new("apps.changed", json!({ "appId": id, "change": "stopped" })));
     state.log(
         &Actor::User,
@@ -1119,11 +1201,11 @@ pub fn stop_app(state: &HostState, id: &str) -> MiniResult<Value> {
         None,
         format!("Stopped {}", app.manifest.name),
         "ok",
-        json!({ "workerCalls": worker_calls, "terminals": terminals, "uiInvocations": ui_invocations, "tokens": tokens }),
+        stopped.clone(),
         None,
         None,
     );
-    Ok(json!({ "id": id, "stopped": { "workerCalls": worker_calls, "terminals": terminals, "uiInvocations": ui_invocations, "tokens": tokens } }))
+    Ok(json!({ "id": id, "stopped": stopped }))
 }
 
 /// An app that stopped or is gone has no sessions any more.
@@ -1303,28 +1385,33 @@ pub struct LocalListing {
 }
 
 pub fn local_catalog() -> Vec<LocalListing> {
-    // packages/catalog.json, as build.rs embeds it (in this crate's tests, with the checksums of the packages embedded).
-    const CATALOG: &[u8] = include_bytes!(env!("MINI_LOCAL_CATALOG"));
-    if CATALOG.is_empty() {
-        return Vec::new();
-    }
-    let Ok(items) = serde_json::from_slice::<Vec<Value>>(CATALOG) else {
-        tracing::warn!("packages/catalog.json is not valid; local catalog is empty");
-        return Vec::new();
-    };
-    items
-        .into_iter()
-        .filter_map(|it| {
-            let manifest: Manifest = serde_json::from_value(it.get("manifest")?.clone()).ok()?;
-            Some(LocalListing {
-                package_id: it.get("packageId").and_then(|v| v.as_str()).unwrap_or(&manifest.id).to_string(),
-                version: it.get("version").and_then(|v| v.as_str()).unwrap_or(&manifest.version).to_string(),
-                sha256: it.get("sha256").and_then(|v| v.as_str()).map(Into::into),
-                manifest,
-                listing: it.get("listing").filter(|v| v.is_object()).cloned(),
-            })
+    static CACHED: std::sync::OnceLock<Vec<LocalListing>> = std::sync::OnceLock::new();
+    CACHED
+        .get_or_init(|| {
+            // packages/catalog.json, as build.rs embeds it (in this crate's tests, with the checksums of the packages embedded).
+            const CATALOG: &[u8] = include_bytes!(env!("MINI_LOCAL_CATALOG"));
+            if CATALOG.is_empty() {
+                return Vec::new();
+            }
+            let Ok(items) = serde_json::from_slice::<Vec<Value>>(CATALOG) else {
+                tracing::warn!("packages/catalog.json is not valid; local catalog is empty");
+                return Vec::new();
+            };
+            items
+                .into_iter()
+                .filter_map(|it| {
+                    let manifest: Manifest = serde_json::from_value(it.get("manifest")?.clone()).ok()?;
+                    Some(LocalListing {
+                        package_id: it.get("packageId").and_then(|v| v.as_str()).unwrap_or(&manifest.id).to_string(),
+                        version: it.get("version").and_then(|v| v.as_str()).unwrap_or(&manifest.version).to_string(),
+                        sha256: it.get("sha256").and_then(|v| v.as_str()).map(Into::into),
+                        manifest,
+                        listing: it.get("listing").filter(|v| v.is_object()).cloned(),
+                    })
+                })
+                .collect()
         })
-        .collect()
+        .clone()
 }
 
 pub fn local_package_bytes(package_id: &str) -> MiniResult<Vec<u8>> {
@@ -1351,17 +1438,32 @@ pub fn local_listing_file(package_id: &str, file: &str) -> Option<Vec<u8>> {
 }
 
 pub fn local_icon(package_id: &str) -> Option<String> {
-    let bytes = local_package_bytes(package_id).ok()?;
-    let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).ok()?;
-    let name = {
-        let m = zip.by_name("manifest.json").ok()?;
-        let manifest: Manifest = serde_json::from_reader(m).ok()?;
-        manifest.icon.unwrap_or_else(|| "icon.svg".into())
-    };
-    let mut f = zip.by_name(&name).ok()?;
-    let mut s = String::new();
-    f.read_to_string(&mut s).ok()?;
-    Some(s)
+    static ICONS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, Option<String>>>> = std::sync::OnceLock::new();
+    let map = ICONS.get_or_init(Default::default);
+    if let Ok(g) = map.lock() {
+        if let Some(hit) = g.get(package_id) {
+            return hit.clone();
+        }
+    }
+    let svg = (|| {
+        let bytes = local_package_bytes(package_id).ok()?;
+        let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).ok()?;
+        let name = {
+            let m = zip.by_name("manifest.json").ok()?;
+            let manifest: Manifest = serde_json::from_reader(m).ok()?;
+            manifest.icon.unwrap_or_else(|| "icon.svg".into())
+        };
+        let mut f = zip.by_name(&name).ok()?;
+        let mut s = String::new();
+        f.read_to_string(&mut s).ok()?;
+        Some(s)
+    })();
+    if let Ok(mut g) = map.lock() {
+        if g.len() < 128 {
+            g.insert(package_id.to_string(), svg.clone());
+        }
+    }
+    svg
 }
 
 pub fn semver_gt(a: &str, b: &str) -> bool {
@@ -1465,9 +1567,15 @@ mod express_install_tests {
         let real_sha = app.sha256.clone();
         let real_icon = std::fs::read_to_string(app.dir.join("icon.svg")).unwrap();
 
-        // Simulate an older same-semver unpack sitting in the profile from a previous Mini build.
+        // Simulate an older same-semver unpack living in a version-named directory.
+        let legacy_dir = app.dir.with_file_name(&app.version);
+        std::fs::rename(&app.dir, &legacy_dir).unwrap();
+        app.dir = legacy_dir;
         std::fs::write(app.dir.join("icon.svg"), "<svg stroke=\"currentColor\"/>").unwrap();
         std::fs::write(app.dir.join(".sha256"), "0".repeat(64)).unwrap();
+        state.store.app_upsert(&app).unwrap();
+        assert!(!find_app(state, &app.id).unwrap().unwrap().enabled);
+        assert!(set_enabled(state, &app.id, Some(&scope), true).is_err());
         app.sha256 = "0".repeat(64);
         state.store.app_upsert(&app).unwrap();
 

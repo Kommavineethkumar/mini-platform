@@ -117,9 +117,8 @@ function useIndicator(ref: RefObject<HTMLElement>, sel: string, dep: unknown) {
     const el = ref.current?.querySelector<HTMLElement>(sel);
     const next = el ? { x: el.offsetLeft, w: el.offsetWidth } : null;
     if (next?.x !== box?.x || next?.w !== box?.w) setBox(next);
-  });
+  }, [sel, dep]);
   useEffect(() => { if (box && !ready) { const r = requestAnimationFrame(() => setReady(true)); return () => cancelAnimationFrame(r); } }, [box, ready]);
-  void dep;
   return { box, ready };
 }
 
@@ -360,8 +359,12 @@ export function Bars({ values, width = 200, height = 60, highlight }: { values: 
 export function Card({ children, style, onClick, selected }: { children?: ComponentChildren; style?: JSX.CSSProperties; onClick?: () => void; selected?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const [inner, setInner] = useState(false);
-  // After every render (before paint): does the content have a control of its own?
-  useLayoutEffect(() => { setInner(!!ref.current?.querySelector(FOCUSABLE)); });
+  // Only inspect focusable descendants when the card itself is clickable (avoids DOM query on static cards).
+  useLayoutEffect(() => {
+    if (!onClick) return;
+    const hasInner = !!ref.current?.querySelector(FOCUSABLE);
+    if (hasInner !== inner) setInner(hasInner);
+  });
   const button = !!onClick && !inner;
   const press = (e: KeyboardEvent) => {
     if (e.target !== e.currentTarget || e.defaultPrevented || (e.key !== "Enter" && e.key !== " ")) return;
@@ -561,14 +564,23 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
   }, []);
 }
 
+const APP_ICON_CACHE = new Map<string, boolean>();
+
 /** Icon from a package's icon.svg, drawn as an <img> so rich fills/gradients render faithfully while scripts can never run. */
 export function AppIcon({ src, size = 16, fallback = "box" }: { src: string; size?: number; fallback?: IconName | string }) {
-  const [ok, setOk] = useState<boolean | null>(null);
+  const cached = APP_ICON_CACHE.get(src);
+  const [ok, setOk] = useState<boolean | null>(() => cached ?? null);
   useEffect(() => {
+    const hit = APP_ICON_CACHE.get(src);
+    if (hit !== undefined) {
+      setOk(hit);
+      return;
+    }
+    setOk(null);
     let live = true;
     const img = new Image();
-    img.onload = () => live && setOk(true);
-    img.onerror = () => live && setOk(false);
+    img.onload = () => { APP_ICON_CACHE.set(src, true); if (live) setOk(true); };
+    img.onerror = () => { APP_ICON_CACHE.set(src, false); if (live) setOk(false); };
     img.src = src;
     return () => { live = false; };
   }, [src]);

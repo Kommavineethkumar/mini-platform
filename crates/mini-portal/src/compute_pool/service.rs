@@ -168,7 +168,7 @@ pub fn list_pools(tx: &mut dyn Tx, user: &User, org_key: &str, now: i64) -> Mini
             let mut v = pool_json(&pool);
             v["teams"] = json!(teams);
             v["runners"] = json!(runners);
-            v["queued"] = json!(tx.pool().jobs_in_state(&pool.id, "queued")?.len());
+            v["queued"] = json!(tx.pool().queued_count(&pool.id)?);
             owned.push(v);
         }
     }
@@ -184,7 +184,7 @@ pub fn list_pools(tx: &mut dyn Tx, user: &User, org_key: &str, now: i64) -> Mini
         let owner = tx.org_by_id(&pool.owner_org_id)?.map(|o| o.name).unwrap_or_default();
         let mut v = pool_json(&pool);
         v["owner"] = json!(owner);
-        v["queueDepth"] = json!(tx.pool().jobs_in_state(&pool.id, "queued")?.len());
+        v["queueDepth"] = json!(tx.pool().queued_count(&pool.id)?);
         v["share"] = json!({"maxConcurrent": g.max_concurrent, "maxQueued": g.max_queued, "counts": counts(tx, &pool.id, &org.id)?});
         v["runners"] = json!(runners);
         granted.push(v);
@@ -283,7 +283,7 @@ pub fn submit(tx: &mut dyn Tx, user: &User, org_key: &str, pool_id: &str, input:
     }
     validate_input(&input.kind, &input.input)?;
     let mine = tx.pool().job_count(&pool.id, &org.id, "queued")?;
-    let total = tx.pool().jobs_in_state(&pool.id, "queued")?.len() as i64;
+    let total = tx.pool().queued_count(&pool.id)?;
     if mine >= grant.max_queued || total >= pool.max_queue {
         return Err(MiniError::new(ErrorCode::RateLimited, "Your team's share of this pool's queue is full. Try again when one of your jobs has started.")
             .with_detail(json!({"retryAfterMs": 2000, "queued": mine, "maxQueued": grant.max_queued})));
@@ -302,7 +302,7 @@ pub fn submit(tx: &mut dyn Tx, user: &User, org_key: &str, pool_id: &str, input:
 fn team_job_view(tx: &mut dyn Tx, j: &JobRow, _now: i64) -> MiniResult<Value> {
     let (mut ahead, mut waiting) = (0, None);
     if j.state == "queued" {
-        ahead = tx.pool().jobs_in_state(&j.pool_id, "queued")?.iter().filter(|q| q.team_org_id == j.team_org_id && q.seq < j.seq).count() as i64;
+        ahead = tx.pool().queued_before(&j.pool_id, &j.team_org_id, j.seq)?;
         let eligible = tx.pool().runners_for_pool(&j.pool_id)?.iter().any(|r| r.status == "ready" && r.kinds.contains(&j.kind));
         if !eligible {
             waiting = Some("no_eligible_runner");

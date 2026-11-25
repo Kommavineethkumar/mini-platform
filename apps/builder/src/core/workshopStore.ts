@@ -2,19 +2,22 @@
 //  * LocalWorkshopStore  - the in-memory PrivateCatalog, kept in storage.kv so drafts survive a reload in this profile.
 //  * PortalWorkshopStore - the project's own Portal listing, so teammates on other profiles see the same queue and catalog.
 // Both run the same gate (workshop.ts) BEFORE anything is written: the Portal only sees what already passed it.
+import type { Manifest } from "@mini/types";
 import { base64 } from "./package";
-import { previewRuntime, type PreviewApi, type PreviewConfig } from "./previewRuntime";
+import type { PreviewApi, PreviewConfig } from "./previewRuntime";
 import type { CapDraft } from "./types";
-import { unzipStored } from "./zip";
+import { indexZip } from "./zip";
 import {
   PrivateCatalog,
   WorkshopError,
+  bootFixtureConfig,
   compareVersions,
   diffCapabilities,
+  runFixtureSteps,
   sha256Hex,
   type ApproveInput,
   type Fixture,
-  type FixtureRun,
+  type FixtureReplay,
   type FrozenDraft,
   type RejectInput,
   type ReviewView,
@@ -63,10 +66,12 @@ export interface WorkshopStore {
   pending(): Promise<SubmissionRow[]>;
   /** This person's own submissions, every status. */
   mine(): Promise<SubmissionRow[]>;
-  reviewView(id: string): Promise<ReviewView>;
+  reviewView(id: string, replay?: FixtureReplay): Promise<ReviewView>;
   decide(id: string, input: ApproveInput | RejectInput): Promise<SubmissionRow>;
   catalog(): Promise<CatalogItem[]>;
-  /** Run a teammate's draft in the sandboxed preview with fixture data. Installs nothing. */
+  /** Read a teammate's draft as fixture configuration for the browser sandbox. */
+  tryOutConfig(id: string, fixture?: Pick<Fixture, "kv">): Promise<PreviewConfig>;
+  /** In-process fixture entry point for Node callers. */
   tryOut(id: string, fixture?: Pick<Fixture, "kv">): Promise<PreviewApi>;
   install(appId: string): Promise<InstallResult>;
 }
@@ -195,11 +200,6 @@ export class LocalWorkshopStore implements WorkshopStore {
       ...(s.decision ? { decidedBy: this.core.names[s.decision.by] ?? s.decision.by } : {}),
     };
   }
-  private find(id: string) {
-    const s = this.core.catalog.snapshot().submissions.find((x) => x.id === id);
-    return s ?? fail("not_found", "No such submission.");
-  }
-
   async submit(frozen: FrozenDraft): Promise<SubmissionRow> {
     const s = this.core.catalog.submit(frozen);
     await this.core.save();
@@ -226,8 +226,10 @@ export class LocalWorkshopStore implements WorkshopStore {
     }));
   }
   async tryOut(id: string, fixture: Pick<Fixture, "kv"> = {}): Promise<PreviewApi> {
-    this.find(id);
-    return this.core.catalog.tryOut(id, this.who.id, fixture);
+    return bootFixtureConfig(await this.tryOutConfig(id, fixture));
+  }
+  async tryOutConfig(id: string, fixture: Pick<Fixture, "kv"> = {}): Promise<PreviewConfig> {
+    return this.core.catalog.tryOutConfig(id, this.who.id, fixture);
   }
   async install(appId: string): Promise<InstallResult> { return this.core.catalog.install(appId, this.who.id); }
 }
@@ -390,36 +392,29 @@ export class PortalWorkshopStore implements WorkshopStore {
     return (await this.listings()).filter((l) => personId(l.requestedBy) === this.who.id).map((l) => this.row(l));
   }
 
-  async reviewView(id: string): Promise<ReviewView> {
+  async reviewView(
+    id: string,
+    replay: FixtureReplay = (config, fixture) => runFixtureSteps(fixture, bootFixtureConfig(config).run),
+  ): Promise<ReviewView> {
     if (this.who.role !== "maintainer") fail("forbidden", `${this.who.name} is a ${this.who.role}; only a maintainer can review.`);
     const l = await this.findListing(id);
     const bytes = await this.verified(l.packageId, l.version, l.sha256, "downloaded package");
-    const files = unzipStored(bytes);
-    const manifest = JSON.parse(files["manifest.json"] ?? "{}") as { capabilities?: unknown };
+    const pkg = await readPackage(bytes);
+    const { files, manifest } = pkg;
     const approved = (await this.approvedItems()).find((i) => i.packageId === l.packageId);
     const { lines, removed } = diffCapabilities(capsOf(manifest.capabilities), approved ? capsOf(approved.manifest?.capabilities) : null);
     const fixture = this.opts.fixtures?.(l.packageId);
-    const fixtureRun: FixtureRun = fixture
-      ? await this.runFixture(bytes, fixture)
+    const fixtureRun = fixture
+      ? await replay(await packagePreviewConfig(pkg, fixture), fixture)
       : { fixture: "not available for this app", passed: false, steps: [] };
     return {
       submissionId: l.id, appId: l.packageId, name: l.name ?? l.packageId, version: l.version, approvedVersion: approved?.version ?? null,
       author: personName(l.requestedBy), sha256: l.sha256 ?? "",
-      contents: Object.entries(files).map(([path, text]) => ({ path, bytes: new TextEncoder().encode(text).length })).sort((a, b) => a.path.localeCompare(b.path)),
+      contents: Array.from(files, ([path, entry]) => ({ path, bytes: entry.size })).sort((a, b) => a.path.localeCompare(b.path)),
       totalBytes: bytes.length, capabilities: lines, removed,
       mustAcknowledge: lines.filter((c) => c.change !== "unchanged").map((c) => c.id), fixtureRun,
       readiness: fixtureRun.passed ? { score: 100, label: "Fixture passed" } : { score: 0, label: "Not re-run here" },
     };
-  }
-
-  private async runFixture(bytes: Uint8Array, fixture: Fixture): Promise<FixtureRun> {
-    const api = previewFromPackage(bytes, fixture);
-    const steps: FixtureRun["steps"] = [];
-    for (const s of fixture.steps) {
-      try { steps.push({ action: s.action, ok: true, output: await api.run(s.action, s.input) }); }
-      catch (e) { steps.push({ action: s.action, ok: false, error: (e as Error).message }); }
-    }
-    return { fixture: fixture.name, passed: steps.length > 0 && steps.every((s) => s.ok), steps };
   }
 
   async decide(id: string, input: ApproveInput | RejectInput): Promise<SubmissionRow> {
@@ -435,7 +430,7 @@ export class PortalWorkshopStore implements WorkshopStore {
     const bytes = await this.verified(l.packageId, l.version, l.sha256, "package");
     const approved = (await this.approvedItems()).find((i) => i.packageId === l.packageId);
     if (approved && compareVersions(l.version, approved.version) <= 0) fail("version_not_newer", `Version ${l.version} is not newer than the approved ${approved.version}.`);
-    const manifest = JSON.parse(unzipStored(bytes)["manifest.json"] ?? "{}") as { capabilities?: unknown };
+    const { manifest } = await readPackage(bytes);
     const { lines } = diffCapabilities(capsOf(manifest.capabilities), approved ? capsOf(approved.manifest?.capabilities) : null);
     const missing = lines.filter((c) => c.change !== "unchanged" && !input.acknowledged.includes(c.id)).map((c) => c.id);
     if (missing.length) fail("acknowledge_required", `Review the new permissions before approving: ${missing.join(", ")}.`);
@@ -455,12 +450,17 @@ export class PortalWorkshopStore implements WorkshopStore {
   }
 
   async tryOut(id: string, fixture: Pick<Fixture, "kv"> = {}): Promise<PreviewApi> {
+    return bootFixtureConfig(await this.tryOutConfig(id, fixture));
+  }
+
+  async tryOutConfig(id: string, fixture: Pick<Fixture, "kv"> = {}): Promise<PreviewConfig> {
     const l = await this.findListing(id).catch(async () => {
       const c = (await this.approvedItems()).find((i) => i.listingId === id);
       return c ? ({ id, packageId: c.packageId, version: c.version, status: "approved", sha256: c.sha256 } as PortalListing) : fail("not_found", "No such submission.");
     });
     if (this.who.role === "viewer") fail("forbidden", "Viewers can look but not run apps.");
-    return previewFromPackage(await this.verified(l.packageId, l.version, l.sha256, "downloaded package"), fixture);
+    const bytes = await this.verified(l.packageId, l.version, l.sha256, "downloaded package");
+    return packagePreviewConfig(await readPackage(bytes), fixture);
   }
 
   async install(appId: string): Promise<InstallResult> {
@@ -471,13 +471,31 @@ export class PortalWorkshopStore implements WorkshopStore {
   }
 }
 
-/** Boot a package's worker in the sandboxed preview runtime, on fixture data. Nothing is installed. */
-export function previewFromPackage(bytes: Uint8Array, fixture: Pick<Fixture, "kv">): PreviewApi {
-  const files = unzipStored(bytes);
-  const manifest = JSON.parse(files["manifest.json"] ?? "{}") as { id?: string; version?: string; capabilities?: unknown; actions?: { id: string; handler: "worker" | "ui" }[] };
+async function readPackage(bytes: Uint8Array) {
+  const files = indexZip(bytes);
+  const entry = files.get("manifest.json") ?? fail("invalid", "The package has no manifest.json at its root.");
+  if (entry.size > 1024 * 1024) fail("invalid", "The package manifest.json is too large.");
+  const manifest: Partial<Pick<Manifest, "id" | "version" | "entry" | "actions" | "capabilities">> = JSON.parse(await entry.text());
+  return { files, manifest };
+}
+
+/** In-process package preview for Node callers. */
+export async function previewFromPackage(bytes: Uint8Array, fixture: Pick<Fixture, "kv">): Promise<PreviewApi> {
+  return bootFixtureConfig(await packagePreviewConfig(await readPackage(bytes), fixture));
+}
+
+async function packagePreviewConfig(
+  { files, manifest }: Awaited<ReturnType<typeof readPackage>>,
+  fixture: Pick<Fixture, "kv">,
+): Promise<PreviewConfig> {
+  const worker = files.get(manifest.entry?.worker ?? "worker.js");
+  if (manifest.entry?.worker && !worker) fail("invalid", `The package is missing its worker, ${manifest.entry.worker}.`);
+  const source = worker ? await worker.text() : "";
+  // Vite library builds emit an export list for the worker's default action table.
+  const workerCode = source.replace(/(?:^|\n)export\s*\{\s*([\w$]+)\s+as\s+default\s*\};?\s*$/, "\nexport default $1;");
   const caps = capsOf(manifest.capabilities);
   const fs = caps.find((c) => c.id === "host.fs");
-  const cfg: PreviewConfig = {
+  return {
     app: { id: manifest.id ?? "unknown", version: manifest.version ?? "0.0.0" },
     theme: "light",
     context: { workspace: "local:preview" },
@@ -488,9 +506,8 @@ export function previewFromPackage(bytes: Uint8Array, fixture: Pick<Fixture, "kv
     endpointUp: false,
     handlers: Object.fromEntries((manifest.actions ?? []).map((a) => [a.id, a.handler])),
     viewCode: "",
-    workerCode: files["worker.js"] ?? "",
+    workerCode,
   };
-  return previewRuntime(cfg, { post: () => {}, globals: {}, onMessage: () => {} });
 }
 
 // ---------------------------------------------------------------- choosing a home

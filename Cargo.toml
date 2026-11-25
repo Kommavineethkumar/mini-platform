@@ -34,7 +34,7 @@ serde_json = "1"
 thiserror = "2"
 anyhow = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "fs", "io-util", "net", "signal", "process"] }
-axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio", "ws", "multipart", "macros"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "http2", "json", "query", "tokio", "ws", "multipart", "macros"] }
 tower-http = { version = "0.7", default-features = false, features = ["cors", "set-header"] }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 rusqlite = { version = "0.41", features = ["bundled"] }
@@ -68,6 +68,17 @@ lto = true
 codegen-units = 1
 strip = "symbols"
 panic = "abort"
+
+# Parallelize codegen for the three largest workspace crates while keeping fat LTO + codegen-units = 1
+# on the final `mini` binary and all third-party dependencies so binary size stays under the 25 MB budget.
+[profile.release.package.mini-portal]
+codegen-units = 8
+
+[profile.release.package.mini-host]
+codegen-units = 8
+
+[profile.release.package.mini-desktop]
+codegen-units = 8
 
 [profile.dev]
 debug = 1

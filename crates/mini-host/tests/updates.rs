@@ -386,33 +386,46 @@ async fn a_version_that_cannot_start_is_not_installed_and_one_that_fails_later_i
     assert_eq!(T::grant(&app, "net.fetch").as_deref(), Some("allow"));
     assert_eq!(app["updateHistory"][0]["result"], "failed");
     assert!(t.updates().await["updates"][0]["error"]["message"].as_str().unwrap().contains("could not start"), "the error shows with the update");
-    assert!(!pkgs.join("1.0.1").exists(), "the files of the refused version are removed");
+    let old_dir = pkgs.join(app["sha256"].as_str().unwrap());
+    assert_eq!(std::fs::read_dir(&pkgs).unwrap().count(), 1, "the files of the refused version are removed");
 
     // A version that starts, then fails when the shell opens it: the shell reports, the old version comes back.
     t.publish(package("1.0.2", fetch_caps(), "export default {};", &[]));
     let (st, r) = t.sh("POST", &format!("/api/v1/apps/{ID}/update"), Some(json!({}))).await;
     assert_eq!((st, r["status"].as_str()), (200, Some("updated")), "{r}");
     assert_eq!(t.version().await, "1.0.2");
-    assert!(pkgs.join("1.0.0").exists(), "the old version is kept while the new one is on probation");
+    assert!(old_dir.is_dir(), "the old version is kept while the new one is on probation");
     let (_, u) = t.sh("GET", "/api/v1/updates?context=current", None).await;
     assert_eq!(u["probation"][0]["version"], "1.0.2");
-    let (st, r) = t.sh("POST", &format!("/api/v1/apps/{ID}/started"), Some(json!({"ok": false, "error": "The screen stayed blank"}))).await;
+    let installed = t.app().await;
+    let report = json!({"scope": installed["scope"], "sha256": installed["sha256"], "installedAt": installed["installedAt"],
+        "ok": false, "error": "The screen stayed blank"});
+    let mut stale = report.clone();
+    stale["installedAt"] = json!(0);
+    let (_, ignored) = t.sh("POST", &format!("/api/v1/apps/{ID}/started"), Some(stale)).await;
+    assert_eq!(ignored["probation"], false);
+    assert_eq!(t.version().await, "1.0.2");
+    let (st, r) = t.sh("POST", &format!("/api/v1/apps/{ID}/started"), Some(report)).await;
     assert_eq!((st, r["rolledBack"].clone(), r["version"].clone()), (200, json!(true), json!("1.0.0")), "{r}");
     let app = t.app().await;
     assert_eq!(app["version"], "1.0.0");
     assert_eq!(T::grant(&app, "net.fetch").as_deref(), Some("allow"), "the grants come back with it");
     assert_eq!(app["updateHistory"][0]["result"], "rolled-back");
     assert!(app["updateError"]["message"].as_str().unwrap().contains("1.0.0 is back"), "{app}");
-    assert!(!pkgs.join("1.0.2").exists());
+    assert!(!pkgs.join(installed["sha256"].as_str().unwrap()).exists());
 
-    // A version that starts well: the shell says so and the old files go.
+    // An iframe handshake keeps the rollback window open.
     t.publish(package("1.0.3", fetch_caps(), "export default {};", &[]));
     t.sh("POST", &format!("/api/v1/apps/{ID}/update"), Some(json!({}))).await;
     assert_eq!(t.version().await, "1.0.3");
-    let (st, r) = t.sh("POST", &format!("/api/v1/apps/{ID}/started"), Some(json!({"ok": true}))).await;
+    let installed = t.app().await;
+    let (st, r) = t.sh("POST", &format!("/api/v1/apps/{ID}/started"), Some(json!({
+        "scope": installed["scope"], "sha256": installed["sha256"], "installedAt": installed["installedAt"], "ok": true
+    }))).await;
     assert_eq!((st, r["kept"].as_str()), (200, Some("1.0.3")), "{r}");
-    assert!(!pkgs.join("1.0.0").exists() && pkgs.join("1.0.3").exists());
-    // Without a probation a failure report changes nothing.
+    assert_eq!(r["probation"], true);
+    assert!(old_dir.is_dir() && pkgs.join(installed["sha256"].as_str().unwrap()).is_dir());
+    // A legacy report without an installation identity changes nothing.
     let (_, r) = t.sh("POST", &format!("/api/v1/apps/{ID}/started"), Some(json!({"ok": false}))).await;
     assert_eq!(r["probation"], false);
     assert_eq!(t.version().await, "1.0.3");

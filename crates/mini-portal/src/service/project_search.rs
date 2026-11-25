@@ -10,7 +10,7 @@
 //!   base title form a chain: the newest (the highest packet revision) is current and the others are marked
 //!   `historical` with `supersededBy` naming the current one.
 use super::orgs::find_project;
-use super::snapshots::{live as is_live, meta as snapshot_meta};
+use super::snapshots::live as is_live;
 use crate::model::*;
 use crate::perm::{self, Perm, Target};
 use crate::store::Tx;
@@ -116,7 +116,7 @@ pub fn search(
 fn snapshot_hits(tx: &mut dyn Tx, project: &Project, needle: &str) -> MiniResult<Vec<Hit>> {
     let now = now_ms();
     let shared: Vec<SnapshotRow> = tx
-        .snapshots_for_org(&project.org_id)?
+        .snapshots_for_project_search(&project.org_id, &project.id)?
         .into_iter()
         .filter(|s| {
             s.project_id.as_deref() == Some(project.id.as_str())
@@ -147,19 +147,29 @@ fn snapshot_hits(tx: &mut dyn Tx, project: &Project, needle: &str) -> MiniResult
         }
     }
     let mut out = Vec::new();
+    let mut authors: HashMap<String, Value> = HashMap::new();
     for (i, (s, p)) in shared.iter().zip(&parsed).enumerate() {
         if !p.haystack.iter().any(|h| contains(h, needle)) {
             continue;
         }
         let head = current[&(p.source.to_string(), p.base.to_lowercase())];
-        let meta = snapshot_meta(tx, s)?;
+        let created_by = if let Some(by) = authors.get(&s.created_by) {
+            by.clone()
+        } else {
+            let by = match tx.user_by_id(&s.created_by)? {
+                Some(u) => json!({"id": u.id, "name": u.name}),
+                None => json!({"id": s.created_by, "name": "Unknown"}),
+            };
+            authors.insert(s.created_by.clone(), by.clone());
+            by
+        };
         out.push(Hit {
             source: p.source,
             id: s.id.clone(),
             title: s.title.clone(),
             snippet: snippet(&p.text, needle),
             at: s.created_at,
-            by: Some(meta["createdBy"].clone()),
+            by: Some(created_by),
             revision: (p.source == "packet").then_some(p.revision),
             superseded_by: (head != i).then(|| shared[head].id.clone()),
         });

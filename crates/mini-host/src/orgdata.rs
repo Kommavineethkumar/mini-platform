@@ -11,6 +11,7 @@ use mini_contract::{now_ms, MiniResult};
 use mini_store::AccountRow;
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
 
 pub const NS: &str = "core:org-cache";
 /// Workspaces plus projects whose skills one sync fetches per org.
@@ -72,7 +73,7 @@ impl OrgEntry {
 
 #[derive(Default)]
 pub struct OrgCache {
-    map: HashMap<String, OrgEntry>,
+    map: HashMap<String, Arc<OrgEntry>>,
 }
 
 fn key(acct: &str, org: &str) -> String {
@@ -80,13 +81,13 @@ fn key(acct: &str, org: &str) -> String {
 }
 
 /// The cached entry for an org of an account (memory first, then the database).
-pub fn get(state: &HostState, acct: &str, org: &str) -> Option<OrgEntry> {
+pub fn get(state: &HostState, acct: &str, org: &str) -> Option<Arc<OrgEntry>> {
     let k = key(acct, org);
     if let Some(e) = state.org_cache.lock().unwrap().map.get(&k) {
         return Some(e.clone());
     }
     let v = state.store.kv_get(NS, &k).ok().flatten()?;
-    let e = OrgEntry::from_json(&v);
+    let e = Arc::new(OrgEntry::from_json(&v));
     state.org_cache.lock().unwrap().map.insert(k, e.clone());
     Some(e)
 }
@@ -94,7 +95,7 @@ pub fn get(state: &HostState, acct: &str, org: &str) -> Option<OrgEntry> {
 pub fn put(state: &HostState, acct: &str, org: &str, entry: OrgEntry) {
     let k = key(acct, org);
     let _ = state.store.kv_set(NS, &k, &entry.to_json());
-    state.org_cache.lock().unwrap().map.insert(k, entry);
+    state.org_cache.lock().unwrap().map.insert(k, Arc::new(entry));
 }
 
 /// Forget everything cached for an account (sign out).
@@ -112,7 +113,7 @@ pub fn forget_account(state: &HostState, acct: &str) {
 pub async fn sync(state: &S, acct: &AccountRow, me: &Value) {
     for org in me["orgs"].as_array().into_iter().flatten() {
         let Some(org_id) = org["id"].as_str() else { continue };
-        let mut entry = get(state, &acct.id, org_id).unwrap_or_default();
+        let mut entry = get(state, &acct.id, org_id).map(|a| (*a).clone()).unwrap_or_default();
         let mut changed = false;
         match portal::call(state, acct, "GET", &format!("orgs/{}/policy", portal::enc(org_id)), None).await {
             Ok(r) if r.ok() => {

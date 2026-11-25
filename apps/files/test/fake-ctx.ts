@@ -2,7 +2,7 @@ import type { WorkerCtx } from "@mini/sdk/worker";
 
 type FileRec = { content: string; kind: string; mtime: number };
 const ROOT = "${workspace}";
-export function fakeCtx(initial: Record<string, string> = {}) {
+export function fakeCtx(initial: Record<string, string> = {}, afterKvSet?: (key: string, value: unknown) => Promise<void>) {
   const store = new Map<string, unknown>();
   const files = new Map<string, FileRec>(Object.entries(initial).map(([path, content]) => [path, { content, kind: "file", mtime: 100 }]));
   const calls: { capability: string; op: string; args: any }[] = [];
@@ -15,7 +15,23 @@ export function fakeCtx(initial: Record<string, string> = {}) {
       if (capability === "storage.kv") {
         switch (op) {
           case "get": return { value: store.has(args.key) ? structuredClone(store.get(args.key)) : null } as any;
-          case "set": store.set(args.key, structuredClone(args.value)); return {} as any;
+          case "set": {
+            const bytes = new TextEncoder().encode(JSON.stringify(args.value)).byteLength;
+            if (bytes > 1024 * 1024) throw new Error("value is larger than 1 MB");
+            store.set(args.key, structuredClone(args.value));
+            if (afterKvSet) await afterKvSet(args.key, args.value);
+            return {} as any;
+          }
+          case "compareExchange": {
+            const swapped = args.expected.present
+              ? store.has(args.key) && JSON.stringify(store.get(args.key)) === JSON.stringify(args.expected.value)
+              : !store.has(args.key);
+            if (swapped) {
+              if (args.replacement.present) store.set(args.key, structuredClone(args.replacement.value));
+              else store.delete(args.key);
+            }
+            return { swapped } as any;
+          }
           case "delete": store.delete(args.key); return {} as any;
           case "list": return { keys: [...store.keys()].filter((k) => k.startsWith(args.prefix ?? "")).sort() } as any;
         }

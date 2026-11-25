@@ -958,7 +958,7 @@ export async function fenceDeadLetter(store: KvStore, id: string, now: number): 
 }
 
 /** Whether a dead letter id landed (it is kept, or it landed and was settled and dropped since) as far as can be read now. */
-async function deadLetterLanded(store: KvStore, id: string): Promise<boolean> {
+export async function deadLetterLanded(store: KvStore, id: string): Promise<boolean> {
   const cur = await store.get<unknown>(K.botDlq);
   if (entries(cur).some((e) => e.id === id)) return true;
   const fence = fencesOf(cur).find((f) => f.fenced === id) ?? (await readTombstone(store, id));

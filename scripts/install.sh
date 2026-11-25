@@ -9,7 +9,7 @@
 #   3. macOS: verifies the app's existing code signature and bundle identifier, then installs Mini Platform.app
 #      (or updates a legacy Mini.app in place). For a Finder install, download the release DMG in a browser,
 #      open it and drag Mini Platform.app to Applications. macOS may block this beta at first launch.
-#      Linux: installs ~/.local/bin/mini, a launcher entry (.desktop) and the icons
+#      Linux: checks the staged binary's version, then installs ~/.local/bin/mini, a launcher entry (.desktop) and icons
 #   Running it again updates in place. Nothing outside Mini's own files is touched, and nothing system-wide is
 #   switched off. Mini's data (macOS: ~/Library/Application Support/Mini, Linux: ~/.local/share/mini) is never removed.
 #
@@ -331,11 +331,17 @@ install_linux() {
   [ -n "$tree" ] && [ -f "$tree/bin/mini" ] || die "$asset does not contain bin/mini"
 
   mkdir -p "$p/bin" "$p/share/applications" || die "could not create folders under $p"
-  # Replace the binary by renaming, so a running Mini keeps working and the swap is atomic.
-  newbin=$p/bin/.mini.new.$$
-  cp "$tree/bin/mini" "$newbin" || die "could not write $p/bin/mini"
-  chmod 755 "$newbin"
-  mv -f "$newbin" "$p/bin/mini" || { rm -f "$newbin"; die "could not write $p/bin/mini"; }
+  # Stage next to the installed binary so the verified executable can replace it atomically.
+  newbin=$(mktemp "$p/bin/.mini.new.XXXXXX") || die "could not stage the binary in $p/bin"
+  trap 'rm -f "$newbin"; cleanup' EXIT
+  cp "$tree/bin/mini" "$newbin" || die "could not copy the staged binary"
+  chmod 755 "$newbin" || die "could not make the staged binary executable"
+  bin_version=$("$newbin" --version 2>/dev/null) ||
+    die "Mini $rel_version could not run (--version failed). Check for glibc 2.39+, GTK 3 and WebKitGTK 4.1. Nothing was installed."
+  [ "$bin_version" = "mini $rel_version" ] ||
+    die "The staged executable reports '$bin_version', expected 'mini $rel_version'. Nothing was installed."
+  mv -f "$newbin" "$p/bin/mini" || die "could not write $p/bin/mini"
+  trap cleanup EXIT
 
   # Launcher entry. GUI launchers often do not have ~/.local/bin on their PATH, so the entry names the binary in full.
   if [ -f "$tree/share/applications/mini.desktop" ]; then
@@ -355,13 +361,8 @@ install_linux() {
   fi
   refresh_linux_caches "$p"
 
-  if bin_version=$("$p/bin/mini" --version 2>/dev/null); then :; else
-    warn "$p/bin/mini did not run (--version failed). Mini needs glibc 2.39+ and, for its window, WebKitGTK 4.1 (see below)."
-    bin_version=
-  fi
-
   say ""
-  say "Mini ${bin_version:-$rel_version} is installed: $p/bin/mini"
+  say "Mini $rel_version is installed: $p/bin/mini"
   say ""
   say "Next:"
   case ":$PATH:" in

@@ -66,6 +66,8 @@ export type AppMessage =
   // keyboard route into the band's address field (⌘L pressed where only the app hears it).
   | { type: "toolbar.state"; state: ToolbarState | null }
   | { type: "toolbar.omnibox"; op: "focus" }
+  /** Host event subscriptions multiplexed over the shell's single WebSocket. */
+  | { type: "events.sub"; types: string[] }
   | MicMessage
   // The layout editor's in-app runtime (docs/design/layout-editor/DESIGN.md; `parseLayoutEditMessage` below).
   | LayoutEditFromApp
@@ -320,6 +322,15 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       return parseLinkMessage(d);
     case "collab.scope.get": // a request: the answer is `collab.scope {re}`
       return id ? { type: "collab.scope.get", id } : null;
+    case "events.sub": {
+      if (!Array.isArray(d.types) || d.types.length > 64) return null;
+      const types: string[] = [];
+      for (const t of d.types) {
+        if (typeof t !== "string" || !t || t.length > 80) return null;
+        types.push(t);
+      }
+      return { type: "events.sub", types };
+    }
     case "collab.local": {
       const room = str(d.room, 64), scopeKey = str(d.scopeKey, LIMITS.id * 4);
       if (!room || !scopeKey || !isObj(d.payload)) return null;

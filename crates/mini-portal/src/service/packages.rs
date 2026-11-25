@@ -374,12 +374,20 @@ pub fn catalog_items(
         ScopeKind::Public => 4,
     };
     let mut best: HashMap<String, Listing> = HashMap::new();
+    let mut versions_cache: HashMap<(String, String), Option<PackageVersion>> = HashMap::new();
     for l in listings {
+        let key = (l.package_id.clone(), l.version.clone());
+        let ver = if let Some(v) = versions_cache.get(&key) {
+            v
+        } else {
+            let loaded = tx.version(&l.package_id, &l.version)?;
+            versions_cache.entry(key.clone()).or_insert(loaded)
+        };
         // versions the portal operator blocked everywhere are not offered at all
-        if tx.version(&l.package_id, &l.version)?.map(|v| v.blocked_at.is_some()).unwrap_or(true) {
+        if ver.as_ref().map(|v| v.blocked_at.is_some()).unwrap_or(true) {
             continue;
         }
-        if gate.held.contains(&(l.package_id.clone(), l.version.clone())) {
+        if gate.held.contains(&key) {
             continue;
         }
         let replace = match best.get(&l.package_id) {
@@ -400,6 +408,7 @@ pub fn catalog_items(
     let mut out = Vec::new();
     let mut ls: Vec<Listing> = best.into_values().collect();
     ls.sort_by(|a, b| a.package_id.cmp(&b.package_id));
+    let mut publishers: HashMap<String, Option<String>> = HashMap::new();
     for l in ls {
         let Some(p) = tx.package_by_id(&l.package_id)? else { continue };
         if let Some(q) = &q {
@@ -408,13 +417,20 @@ pub fn catalog_items(
                 continue;
             }
         }
-        let Some(v) = tx.version(&l.package_id, &l.version)? else { continue };
-        let publisher = tx.user_by_id(&p.publisher_user_id)?;
+        let key = (l.package_id.clone(), l.version.clone());
+        let Some(v) = versions_cache.remove(&key).flatten() else { continue };
+        let publisher_name = if let Some(name) = publishers.get(&p.publisher_user_id) {
+            name.clone()
+        } else {
+            let name = tx.user_by_id(&p.publisher_user_id)?.map(|u| u.name);
+            publishers.insert(p.publisher_user_id.clone(), name.clone());
+            name
+        };
         let mut item = json!({
             "listingId": l.id, "packageId": p.id, "version": l.version, "name": p.name,
             "description": p.description, "category": p.category, "icon": p.icon_svg,
             "publisher": {
-                "id": p.publisher_user_id, "name": publisher.map(|u| u.name),
+                "id": p.publisher_user_id, "name": publisher_name,
                 "manifest": v.manifest.get("publisher").cloned(),
             },
             "scope": {"kind": l.scope_kind, "id": l.scope_id}, "scopeKind": l.scope_kind, "scopeId": l.scope_id,

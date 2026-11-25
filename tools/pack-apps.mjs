@@ -4,8 +4,7 @@
 //   node tools/pack-apps.mjs [--apps notes,terminal] [--out packages] [--quiet]
 //
 // Deterministic: entries sorted, fixed timestamps and attributes, level-9 deflate, so the same dist/ always gives the same
-// bytes (and sha256). The catalog is rebuilt from the .minipkg files present in the output folder, so running this for a subset
-// of apps (or other agents packing theirs) never drops entries.
+// bytes (and sha256). Full builds reconcile the output with the current app set. Explicit subset packs merge into it.
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -14,6 +13,7 @@ import { fileURLToPath } from "node:url";
 import { checkListing, describe as describeListing } from "./listing.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const workspaceApps = join(root, "apps");
 // fflate is a devDependency of @mini/sdk (so no root change is needed): resolve it from there.
 const { zipSync, unzipSync } = createRequire(join(root, "sdk/js/package.json"))("fflate");
 
@@ -65,14 +65,20 @@ export function validateDist(dist, files, manifest) {
  * under `listing/` unless dist already carries one. The listing rules (screenshots, sizes, alt text) are checked here
  * (tools/listing.mjs, shared with the host's install check).
  */
+const PRECOMPRESSED = /\.(?:woff2|png|jpe?g|webp|avif|gz|br|mp3|ogg|mp4|webm)$/i;
+const zipLevel = (name) => (PRECOMPRESSED.test(name) ? 0 : 9);
+
 export function packDir(dist, listingDir) {
   const files = listFiles(dist);
   const manifest = JSON.parse(readFileSync(join(dist, "manifest.json"), "utf8"));
   validateDist(dist, files, manifest);
   const entries = {};
-  for (const f of files) entries[f] = [new Uint8Array(readFileSync(join(dist, f))), { level: 9, mtime: FIXED_TIME }];
+  for (const f of files) entries[f] = [new Uint8Array(readFileSync(join(dist, f))), { level: zipLevel(f), mtime: FIXED_TIME }];
   if (listingDir && existsSync(listingDir) && !files.some((f) => f.startsWith("listing/"))) {
-    for (const f of listFiles(listingDir)) entries[`listing/${f}`] = [new Uint8Array(readFileSync(join(listingDir, f))), { level: 9, mtime: FIXED_TIME }];
+    for (const f of listFiles(listingDir)) {
+      const name = `listing/${f}`;
+      entries[name] = [new Uint8Array(readFileSync(join(listingDir, f))), { level: zipLevel(name), mtime: FIXED_TIME }];
+    }
   }
   const found = Object.entries(entries).filter(([name]) => name.startsWith("listing/")).map(([name, [b]]) => describeListing(name, b));
   try { checkListing(found); } catch (e) { throw new Error(`listing: ${e.message}`); }
@@ -84,8 +90,14 @@ export function packDir(dist, listingDir) {
 const sha256 = (b) => createHash("sha256").update(b).digest("hex");
 
 function writeAtomic(file, data) {
+  const bytes = typeof data === "string" ? Buffer.from(data) : data;
+  try {
+    if (readFileSync(file).equals(bytes)) return;
+  } catch (e) {
+    if (e?.code !== "ENOENT") throw e;
+  }
   const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, data);
+  writeFileSync(tmp, bytes);
   renameSync(tmp, file);
 }
 
@@ -110,11 +122,12 @@ export function buildCatalog(outDir) {
   return entries;
 }
 
-export function packAll({ appsDir = join(root, "apps"), outDir = join(root, "packages"), only, quiet = false } = {}) {
+// An incremental full build supplies all active IDs while packing only the changed apps.
+export function packAll({ appsDir = workspaceApps, outDir = join(root, "packages"), only, activeIds, quiet = false } = {}) {
   mkdirSync(outDir, { recursive: true });
   const log = (...a) => { if (!quiet) console.log(...a); };
   const names = readdirSync(appsDir).filter((n) => !n.startsWith(".") && !n.startsWith("_") && lstatSync(join(appsDir, n)).isDirectory()).filter((n) => !(n in RETIRED))
-    .filter((n) => !only || only.includes(n));
+    .filter((n) => only ? only.includes(n) : appsDir !== workspaceApps || existsSync(join(appsDir, n, "manifest.json")));
   const packed = [];
   const problems = [];
   for (const [folder, id] of Object.entries(RETIRED)) {
@@ -132,6 +145,14 @@ export function packAll({ appsDir = join(root, "apps"), outDir = join(root, "pac
     } catch (e) { problems.push(`${name}: ${e.message}`); console.error(`x ${name}: ${e.message}`); }
   }
   if (only) for (const o of only) if (!names.includes(o)) { problems.push(`${o}: no such app folder`); console.error(`x ${o}: no such app folder`); }
+  const keep = activeIds ?? (only ? undefined : new Set(packed.map((p) => p.id)));
+  if (keep && !problems.length) {
+    for (const f of readdirSync(outDir)) {
+      if (!f.endsWith(".minipkg") || keep.has(f.slice(0, -".minipkg".length))) continue;
+      unlinkSync(join(outDir, f));
+      log(`- removed stale package ${f}`);
+    }
+  }
   const catalog = buildCatalog(outDir);
   log(`catalog.json: ${catalog.length} package${catalog.length === 1 ? "" : "s"}`);
   return { packed, catalog, problems };

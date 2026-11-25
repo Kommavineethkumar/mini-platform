@@ -9,12 +9,13 @@
 //! * Keys are zeroized on drop (`DataKey`, and the cipher through the `zeroize` feature of the dependency).
 
 use crate::aad::Aad;
-use crate::envelope::{Envelope, KeyId, NONCE_LEN, VERSION};
+use crate::envelope::{Envelope, KeyId, NONCE_LEN, TAG_LEN, TEXT_PREFIX, VERSION};
 use crate::error::{Result, SealError};
-use crate::util::random;
+use crate::util::{b64_append, random, unb64};
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{XChaCha20Poly1305, XNonce};
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
 
@@ -72,9 +73,9 @@ pub trait Sealer: Send + Sync {
     /// Open the text form back to a string.
     fn open_text(&self, sealed: &str, aad: &Aad) -> Result<Zeroizing<String>> {
         let bin = Envelope::from_text(sealed)?.to_bytes();
-        let plain = self.open_bytes(&bin, aad)?;
+        let mut plain = self.open_bytes(&bin, aad)?;
         // Move the bytes without copying them out of a Zeroizing buffer.
-        let s = String::from_utf8(plain.to_vec()).map_err(|_| SealError::OpenFailed)?;
+        let s = String::from_utf8(std::mem::take(&mut *plain)).map_err(|_| SealError::OpenFailed)?;
         Ok(Zeroizing::new(s))
     }
 }
@@ -166,6 +167,57 @@ impl Sealer for XChaChaSealer {
             )
             .map(Zeroizing::new)
             .map_err(|_| SealError::OpenFailed)
+    }
+
+    fn seal_text(&self, plaintext: &str, aad: &Aad) -> Result<String> {
+        let cipher = self
+            .keys
+            .get(&self.active)
+            .ok_or(SealError::UnknownKey { kid: self.active.0 })?;
+        let nonce = random::<NONCE_LEN>()?;
+        let body = cipher
+            .encrypt(
+                &XNonce::from(*nonce),
+                Payload {
+                    msg: plaintext.as_bytes(),
+                    aad: &aad.encode(VERSION, self.active),
+                },
+            )
+            .map_err(|_| SealError::Crypto("could not encrypt"))?;
+        let mut payload = Vec::with_capacity(NONCE_LEN + body.len());
+        payload.extend_from_slice(&*nonce);
+        payload.extend_from_slice(&body);
+        let b64_len = payload.len().div_ceil(3) * 4;
+        let mut out = String::with_capacity(TEXT_PREFIX.len() + 16 + b64_len);
+        let _ = write!(out, "{TEXT_PREFIX}{VERSION}:{}:", self.active.0);
+        b64_append(&payload, &mut out);
+        Ok(out)
+    }
+
+    fn open_text(&self, sealed: &str, aad: &Aad) -> Result<Zeroizing<String>> {
+        let (version, kid, p) = Envelope::parse_text_header(sealed)?;
+        let payload = unb64(p).ok_or(SealError::BadEnvelope("bad encoding"))?;
+        if payload.len() < NONCE_LEN + TAG_LEN {
+            return Err(SealError::BadEnvelope("too short"));
+        }
+        let cipher = self
+            .keys
+            .get(&kid)
+            .ok_or(SealError::UnknownKey { kid: kid.0 })?;
+        let mut nonce = [0u8; NONCE_LEN];
+        nonce.copy_from_slice(&payload[..NONCE_LEN]);
+        let mut plain = cipher
+            .decrypt(
+                &XNonce::from(nonce),
+                Payload {
+                    msg: &payload[NONCE_LEN..],
+                    aad: &aad.encode(version, kid),
+                },
+            )
+            .map(Zeroizing::new)
+            .map_err(|_| SealError::OpenFailed)?;
+        let s = String::from_utf8(std::mem::take(&mut *plain)).map_err(|_| SealError::OpenFailed)?;
+        Ok(Zeroizing::new(s))
     }
 }
 

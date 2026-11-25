@@ -502,6 +502,13 @@ async fn answer(inner: Arc<Inner>, mut request: Request, sandboxed: bool) -> Res
     if under(path, DEV_PREFIX) {
         return (StatusCode::NOT_FOUND, DEV_REFUSED).into_response();
     }
+    // An app's sandboxed frame has no token for the shared fonts. They are the same public bytes in every Mini, so
+    // they are answered from this computer's copy; the window's own request for them goes on to the server.
+    if sandboxed && *request.method() == Method::GET {
+        if let Some(font) = crate::assets::shared_font_at(path) {
+            return font;
+        }
+    }
     let websocket = is_websocket(&request);
     let token = bearer(request.headers())
         .or_else(|| websocket.then(|| query_token(request.uri())).flatten());
@@ -1651,6 +1658,11 @@ mod tests {
                 // Served only under a fresh grant, as on the local host.
                 let response = follow_grant(&w, response, &path).await;
                 assert_eq!(response.status(), 200, "{path}");
+                served.push(path);
+            } else if path.starts_with("/shared/v1/fonts/") {
+                // The shell's shared fonts: a file of the window's, like the shell's own.
+                assert_eq!(response.status(), 200, "{path}");
+                assert_eq!(text(response).await, format!("file {path}"));
                 served.push(path);
             } else if under(&path, DEV_PREFIX) {
                 // Refused before any token or file is looked at.
@@ -2954,6 +2966,23 @@ mod tests {
             let response = get_sending(&w, APP_SCRIPT, &headers).await;
             assert_refused_before_the_server(response, &files).await;
         }
+    }
+
+    /// An app frame's font request has no token. The shared fonts are the same public bytes in every Mini, so the
+    /// endpoint answers from its own copy and asks the server and the cache nothing.
+    #[tokio::test]
+    async fn a_sandboxed_frame_loads_the_shared_fonts_from_this_computer() {
+        let files = Arc::new(AllFiles::default());
+        let w = window_with(files.clone()).await;
+        let path = "/shared/v1/fonts/GoogleSansCode-Variable-Latin.woff2";
+        let response = get_sending(&w, path, FOREIGN_REQUESTS[0]).await;
+        assert_eq!(response.status(), 200);
+        assert_eq!(response.headers()["content-type"], "font/woff2");
+        assert!(response.headers().contains_key("access-control-allow-origin"));
+        assert_eq!(response.bytes().await.unwrap().as_ref(), crate::assets::FONT_MONO);
+        assert!(files.asked.lock().unwrap().is_empty());
+        let other = get_sending(&w, "/shared/v1/fonts/other.woff2", FOREIGN_REQUESTS[0]).await;
+        assert_ne!(other.status(), 200);
     }
 
     #[tokio::test]

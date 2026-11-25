@@ -4,10 +4,10 @@
 // results rule; a personal board's run stops when its driver lost the claim. A fake host keeps the `schedule` capability.
 import { describe, expect, it } from "vitest";
 import { botScheduleId, desiredSchedules, sameSchedule, scheduleTriggerOf, syncBotSchedules, type HostEntry } from "../src/core/bot-schedules";
-import { hostScheduleOf } from "../src/core/bot-engine";
-import { declinedRuns, scheduledRuns } from "../src/core/schedule-queue";
+import { hostScheduleOf, listDeadLetters } from "../src/core/bot-engine";
+import { declinedRuns, heartbeatMarkKey, MAX_APP_RUNS, queuedFiringKey, queueScheduledRun, scheduleMarkKey, scheduleQueueKey, scheduledRuns } from "../src/core/schedule-queue";
 import { createWorkerPlatform } from "../src/platform/worker";
-import { AgentStore } from "../src/core/store";
+import { AgentStore, K } from "../src/core/store";
 import type { Conversation } from "../src/core/types";
 import worker from "../src/worker";
 import { botExtras } from "../src/ui/bot";
@@ -80,6 +80,18 @@ async function setRules(ctx: Record<string, any>, botId: string, rules: unknown)
 
 const fire = (ctx: Record<string, any>, botId: string, input: Record<string, unknown>, actor: unknown = AGENT) => worker["agent.bot.trigger.v1"]({ conversationId: botId, ...input } as never, { ...ctx, actor } as never);
 const work = (ctx: Record<string, any>, input: Record<string, unknown>, actor: unknown = { kind: "user" }) => worker["agent.bot.work.v1"](input as never, { ...ctx, actor } as never) as Promise<any>;
+const beat = (ctx: ReturnType<typeof fakeCtx>["ctx"], conversationId: string, scheduledFor: number, by = "you") => worker["agent.ask.v1"]({ prompt: "Check in.", conversationId, mustExist: true, heartbeat: { routineId: "r", scheduledFor, by } }, { ...ctx, actor: RECIPES } as never);
+
+function failStorageOnce(ctx: ReturnType<typeof fakeCtx>["ctx"], op: string, key: string) {
+  const cap = ctx.cap;
+  ctx.cap = async (capability: string, operation: string, args?: { key?: string }) => {
+    if (capability === "storage.kv" && operation === op && args?.key === key) {
+      ctx.cap = cap;
+      throw new Error("injected storage failure");
+    }
+    return cap(capability, operation, args);
+  };
+}
 
 describe("bot schedules are host schedules the Agent registers", () => {
   it("names each (bot, trigger) once, within the host's id limit, and reads hints as the host's every or cron", () => {
@@ -177,6 +189,109 @@ describe("bot schedules are host schedules the Agent registers", () => {
 });
 
 describe("one gate for every fire", () => {
+  it.each(["schedule", "heartbeat"])("leaves a %s replayable when the waiting row cannot be saved", async (source) => {
+    const f = fakeCtx();
+    const id = await makeBot(f.ctx, { triggers: [sched("t", "every 1 hour")] });
+    await setRules(f.ctx, id, { rows: { schedule: { start: "ask", results: "post" } } });
+    const at = hoursAgo(1);
+    const deliver = source === "schedule" ? () => fire(f.ctx, id, { triggerId: "t", scheduledFor: at }) : () => beat(f.ctx, id, at);
+    const mark = source === "schedule" ? scheduleMarkKey(id, "t") : heartbeatMarkKey(id, "r");
+    failStorageOnce(f.ctx, "compareExchange", scheduleQueueKey(id));
+    await expect(deliver()).rejects.toThrow("injected storage failure");
+    expect(f.kv.has(mark)).toBe(false);
+    expect(await scheduledRuns(f.store, id)).toEqual([]);
+    await expect(deliver()).resolves.toMatchObject({ queued: true });
+    expect(await scheduledRuns(f.store, id)).toHaveLength(1);
+    expect(f.kv.get(mark)).toBe(at);
+  });
+
+  it("leaves an immediate heartbeat replayable when the bot claim fails before admission", async () => {
+    const f = fakeCtx();
+    const id = await makeBot(f.ctx);
+    const at = hoursAgo(1);
+    failStorageOnce(f.ctx, "compareExchange", K.lock(id));
+    await expect(beat(f.ctx, id, at)).rejects.toThrow("injected storage failure");
+    expect(f.kv.has(heartbeatMarkKey(id, "r"))).toBe(false);
+    expect(f.models()).toHaveLength(0);
+    await expect(beat(f.ctx, id, at)).resolves.toMatchObject({ text: "ok" });
+  });
+
+  it("recognizes a scheduled trigger's dead letter when the watermark write fails", async () => {
+    const f = fakeCtx();
+    const id = await makeBot(f.ctx, { triggers: [sched("t", "every 1 hour")] });
+    const input = { triggerId: "t", scheduledFor: hoursAgo(1) };
+    const mark = scheduleMarkKey(id, "t");
+    failStorageOnce(f.ctx, "compareExchange", mark);
+    failStorageOnce(f.ctx, "compareExchange", K.lock(id));
+    const held = await fire(f.ctx, id, input);
+    expect(held).toMatchObject({ fired: false, deadLetterId: expect.any(String) });
+    expect(f.kv.has(mark)).toBe(false);
+    await expect(fire(f.ctx, id, input)).resolves.toMatchObject({ duplicate: true });
+    expect((await listDeadLetters(f.store)).map((dead) => dead.id)).toEqual([held.deadLetterId]);
+    expect(f.models()).toHaveLength(0);
+  });
+
+  it("keeps a rate-limited Start queued until its dead letter is saved", async () => {
+    const f = fakeCtx();
+    const botId = await makeBot(f.ctx, { maxRunsPerHour: 1, triggers: [sched("t", "every 1 hour", { limitPolicy: "wait" })] });
+    await setRules(f.ctx, botId, { rows: { schedule: { start: "ask", results: "post" } } });
+    const at = hoursAgo(1);
+    await fire(f.ctx, botId, { triggerId: "t", scheduledFor: at });
+    f.kv.set(K.botRate(botId), [Date.now() - 1000]);
+    const start = () => work(f.ctx, { op: "queue_start", botId, id: `t@${at}` });
+    failStorageOnce(f.ctx, "compareExchange", K.botDlq);
+    await expect(start()).rejects.toMatchObject({ code: "hold_unconfirmed" });
+    expect(await scheduledRuns(f.store, botId)).toMatchObject([{ id: `t@${at}`, startRequested: true }]);
+    const held = await start();
+    expect(held).toMatchObject({ started: false, reason: "rate_limited", deadLetterId: expect.any(String) });
+    expect((await listDeadLetters(f.store)).map((dead) => dead.id)).toEqual([held.deadLetterId]);
+    expect(await scheduledRuns(f.store, botId)).toEqual([]);
+    expect(f.models()).toHaveLength(0);
+  });
+
+  it("keeps a waiting heartbeat through a payload read failure and reconciles a failed dequeue", async () => {
+    const f = fakeCtx();
+    const botId = await makeBot(f.ctx);
+    const { queuedId } = await beat(f.ctx, botId, hoursAgo(1), "agent");
+    if (!queuedId) throw new Error("Expected the heartbeat to wait for Start");
+    const start = () => work(f.ctx, { op: "queue_start", botId, id: queuedId });
+    const payload = queuedFiringKey(botId, queuedId);
+    failStorageOnce(f.ctx, "get", payload);
+    await expect(start()).rejects.toThrow("injected storage failure");
+    const requested = { id: queuedId, startRequested: true };
+    expect(await scheduledRuns(f.store, botId)).toMatchObject([requested]);
+    expect(f.kv.get(payload)).toMatchObject({ prompt: "Check in." });
+    for (let i = 0; i < MAX_APP_RUNS; i++) {
+      await queueScheduledRun(f.store, { id: `app-${i}`, botId, source: "app", triggerId: "", label: "New", scheduledAt: Date.now() });
+    }
+    expect(await scheduledRuns(f.store, botId)).toHaveLength(MAX_APP_RUNS);
+    expect(await scheduledRuns(f.store, botId)).toContainEqual(expect.objectContaining(requested));
+
+    failStorageOnce(f.ctx, "compareExchange", scheduleQueueKey(botId));
+    const admitted = await start();
+    expect(admitted).toMatchObject({ started: true });
+    expect(f.kv.get(K.run(admitted.runId))).toMatchObject({ conversationId: botId });
+    expect(await scheduledRuns(f.store, botId)).toContainEqual(expect.objectContaining(requested));
+    await expect(start()).resolves.toMatchObject({ started: false, reason: "gone" });
+    expect(await scheduledRuns(f.store, botId)).not.toContainEqual(expect.objectContaining(requested));
+    expect(f.models()).toHaveLength(1);
+  });
+
+  it("deduplicates a normal-chat heartbeat even if its watermark write fails", async () => {
+    const f = fakeCtx();
+    const store = new AgentStore(f.store);
+    const id = "chat";
+    await store.saveConversation({ id, title: "Chat", createdAt: 1, updatedAt: 1, items: [], history: [] });
+    const at = hoursAgo(1);
+    const mark = heartbeatMarkKey(id, "r");
+    failStorageOnce(f.ctx, "compareExchange", mark);
+    await expect(beat(f.ctx, id, at)).resolves.toMatchObject({ text: "ok" });
+    expect(f.kv.has(mark)).toBe(false);
+    await expect(beat(f.ctx, id, at)).resolves.toMatchObject({ duplicate: true });
+    expect(f.models()).toHaveLength(1);
+    expect((await store.getConversation(id))?.items.filter((item) => item.kind === "user")).toHaveLength(1);
+  });
+
   it("runs each window the host fires once, however often the host delivers it", async () => {
     const f = fakeCtx();
     const id = await makeBot(f.ctx, { triggers: [sched("t", "every 1 hour")] });

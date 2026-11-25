@@ -488,12 +488,12 @@ jobs:
           minisign -S -s "$keyfile" -m dist/SHA256SUMS -x dist/SHA256SUMS.minisig -t "Mini ${RELEASE_TAG}"
           minisign -V -P "$MINISIGN_PUBKEY" -m dist/SHA256SUMS -x dist/SHA256SUMS.minisig
 
-      # What a Linux user does, against the real release files: the checksum and (if present) the signature are
-      # checked, the files land in a throw-away HOME, and uninstall removes them again. The binary is not started:
-      # this runner has no WebKitGTK.
+      # Exercise checksum, signature (when present) and staged --version checks against the real release files.
       - name: Try scripts/install.sh on the Linux build
         run: |
           set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-0 libgtk-3-0t64
           home=$(mktemp -d)
           HOME="$home" MINI_RELEASE_BASE="$PWD/dist" sh dist/install.sh
           test -x "$home/.local/bin/mini"

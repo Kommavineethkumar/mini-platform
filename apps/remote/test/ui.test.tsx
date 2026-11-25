@@ -5,7 +5,9 @@ import { act } from "preact/test-utils";
 import type { PairingStatus, RemoteCommand, RemoteSnapshot } from "../src/protocol";
 import { REMOTE_BOOTSTRAP_META } from "../src/protocol";
 import { PINS_KEY, PREFS_KEY } from "../src/model";
-import { snapshot } from "./fixtures";
+import { snapshot as fixtureSnapshot } from "./fixtures";
+
+const snapshot = (...args: Parameters<typeof fixtureSnapshot>) => ({ ...fixtureSnapshot(...args), contextBoundActions: true });
 
 // ---------------------------------------------------------------- a fake Mini
 
@@ -222,7 +224,7 @@ describe("desktop Touch Bar and Control Deck", () => {
   it("runs a one-tap quick action with feedback, and a parameterized one through the input sheet", async () => {
     await mountDesktop();
     await click(btn("Sync notes"));
-    expect(acts("invoke_action")).toEqual([{ op: "invoke_action", action: "notes.sync.v1", input: {} }]);
+    expect(acts("invoke_action")).toEqual([{ op: "invoke_action", action: "notes.sync.v1", input: {}, context: { workspace: "local:one" } }]);
     expect(host.querySelector(".fb-ok")).toBeTruthy();
 
     await click(btn("Search notes…"));
@@ -232,7 +234,25 @@ describe("desktop Touch Bar and Control Deck", () => {
     await type(sheet.querySelector<HTMLInputElement>("#f-query")!, "milk");
     await type(sheet.querySelector<HTMLInputElement>("#f-limit")!, "5");
     await submit(sheet);
-    expect(acts("invoke_action").at(-1)).toEqual({ op: "invoke_action", action: "notes.search.v1", input: { query: "milk", limit: 5 } });
+    expect(acts("invoke_action").at(-1)).toEqual({ op: "invoke_action", action: "notes.search.v1", input: { query: "milk", limit: 5 }, context: { workspace: "local:one" } });
+  });
+
+  it("invalidates an open action sheet when the desktop changes project", async () => {
+    const context = { account: "account", org: "org", workspace: "account/team", project: "first" };
+    m.state.snap = snapshot({ context });
+    await mountDesktop();
+    await click(btn("Search notes…"));
+    expect(byLabel("Action: Search notes")).toBeTruthy();
+
+    const next = snapshot({ context: { ...context, project: "second" } });
+    await act(async () => { m.emit("remote.state", { type: "remote.state", snapshot: next }); });
+    await flush();
+    expect(host.querySelector('[aria-label="Action: Search notes"]')).toBeNull();
+    expect(host.textContent).toContain("The desktop workspace or project changed");
+    expect(acts("invoke_action")).toEqual([]);
+
+    await click(btn("Sync notes"));
+    expect(acts("invoke_action").at(-1)).toMatchObject({ context: next.context });
   });
 
   it("asks before a destructive action and pins actions to the strip", async () => {
@@ -243,7 +263,7 @@ describe("desktop Touch Bar and Control Deck", () => {
     expect(sheet.textContent).toContain("can't be undone");
     expect(acts("invoke_action")).toEqual([]);
     await click(btn("Yes, run it"));
-    expect(acts("invoke_action")).toEqual([{ op: "invoke_action", action: "notes.purge.v1", input: {} }]);
+    expect(acts("invoke_action")).toEqual([{ op: "invoke_action", action: "notes.purge.v1", input: {}, context: { workspace: "local:one" } }]);
 
     await click(byLabel("Pin Sync notes"));
     await flush();
@@ -276,7 +296,7 @@ describe("desktop Touch Bar and Control Deck", () => {
     await mountDesktop();
     expect(byLabel("Agent actions").textContent).toContain("Step 3");
     await click(byLabel("Agent actions").querySelector<HTMLButtonElement>(".live button:nth-of-type(2)")!);
-    expect(acts("invoke_action")).toEqual([{ op: "invoke_action", action: "agent.run.pause.v1", input: { task: "run1" } }]);
+    expect(acts("invoke_action")).toEqual([{ op: "invoke_action", action: "agent.run.pause.v1", input: { task: "run1" }, context: { workspace: "local:one" } }]);
     await type(byLabel<HTMLInputElement>("Ask the Agent"), "Summarize my day");
     await submit(byLabel<HTMLFormElement>("Quick Ask Agent"));
     expect(acts("focus_app").at(-1)).toMatchObject({ op: "focus_app", appId: "dev.mini.agent", params: { prompt: "Summarize my day", send: true } });
@@ -292,6 +312,29 @@ describe("desktop Touch Bar and Control Deck", () => {
     await click(byLabel("Top bar: 1 live"));
     await click(byLabel("Top bar").querySelector<HTMLButtonElement>('[aria-pressed="false"]')!);
     expect(acts("set_dnd")).toEqual([{ op: "set_dnd", enabled: true }]);
+  });
+
+  it.each(["pairing", "snapshot"])("keeps newer live state while %s is delayed", async (delayed) => {
+    let release = () => {};
+    const pending = new Promise<void>((resolve) => { release = resolve; });
+    m.mini.request.mockImplementationOnce(async () => {
+      if (delayed === "snapshot") await pending;
+      return m.state.snap;
+    }).mockImplementationOnce(async () => {
+      if (delayed === "pairing") await pending;
+      return basePairing();
+    });
+    try {
+      await mountDesktop();
+      if (delayed === "pairing") expect(host.querySelector(".app-pill")?.textContent).toContain("Notes");
+      const next = snapshot({}, { activeAppId: "dev.mini.terminal" });
+      await act(async () => { m.emit("remote.state", { snapshot: next }); });
+      release();
+      await flush();
+      expect(host.querySelector(".app-pill")?.textContent).toContain("Terminal");
+    } finally {
+      release();
+    }
   });
 
   async function openPairing() {
@@ -404,16 +447,20 @@ describe("desktop Touch Bar and Control Deck", () => {
     expect(host.querySelector(".tb.sub form.sheet.compact")).toBeTruthy();
   });
 
-  it("falls back to the ordinary host APIs on a Mini without the Remote Control Plane", async () => {
-    m.state.missingRemote = true;
-    m.state.snap = snapshot();
+  it.each([true, false])("requires context support for actions on an older Host (missing route: %s)", async (missingRemote) => {
+    m.state.missingRemote = missingRemote;
+    m.state.snap = fixtureSnapshot();
     await mountDesktop();
     expect(host.querySelector(".app-pill")?.textContent).toContain("Notes");
-    expect(host.textContent).toContain("Delete 3 notes");
     await click(btn("Sync notes"));
-    expect(m.mini.invoke).toHaveBeenCalledWith("notes.sync.v1", {});
-    await click(btn("Deny"));
-    expect(m.state.calls.some((c) => c.method === "POST" && c.path === "/api/v1/requests/rq9/decide" && (c.body as any).decision === "deny")).toBe(true);
+    expect(host.textContent).toContain("Update Mini and refresh Remote");
+    expect(m.mini.invoke).not.toHaveBeenCalled();
+    expect(acts("invoke_action")).toEqual([]);
+    if (missingRemote) {
+      expect(host.textContent).toContain("Delete 3 notes");
+      await click(btn("Deny"));
+      expect(m.state.calls.some((c) => c.method === "POST" && c.path === "/api/v1/requests/rq9/decide" && (c.body as any).decision === "deny")).toBe(true);
+    }
     expect(byLabel("Pair a phone")).toBeTruthy();
   });
 
@@ -477,7 +524,7 @@ function linkEnv(hash: string) {
   const loc = { pathname: "/remote/rs_8f2b", search: "", hash };
   const store = new Map<string, string>();
   const requests: { url: string; method: string; headers: Record<string, string>; body?: any }[] = [];
-  let phoneSnap = snapshot();
+  let phoneSnap: RemoteSnapshot = snapshot();
   const env = {
     location: loc,
     history: { replaceState: vi.fn((_d: unknown, _u: string, url?: string) => { const [p, h = ""] = (url ?? "").split("#"); loc.pathname = p!; loc.hash = h ? `#${h}` : ""; }) },
@@ -547,6 +594,7 @@ describe("phone remote over a relay pairing link", () => {
     const cmd = requests.find((r) => r.url.endsWith("/command") && r.body.op === "invoke_action")!;
     expect(cmd.headers.Authorization).toBe("Bearer tok_1");
     expect(cmd.body).toMatchObject({ op: "invoke_action", action: "terminal.start.v1", input: {} });
+    expect(cmd.body.context).toEqual({ workspace: next.context.workspace });
     expect(cmd.body.commandId).toBeTypeOf("string");
     expect(cmd.body.deadline).toBeGreaterThan(Date.now());
 

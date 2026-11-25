@@ -314,14 +314,57 @@ fn hostname() -> String {
 }
 
 pub async fn refresh_me(state: &S, id: &str) -> MiniResult<Value> {
+    refresh_me_for(state, id, None).await
+}
+
+async fn refresh_me_for(state: &S, id: &str, event_org: Option<&str>) -> MiniResult<Value> {
     let acct = account(state, id)?;
     let me = call(state, &acct, "GET", "me", None).await?.into_result()?;
-    state.store.account_set_me(id, &me)?;
+    // A partial success response cannot establish that a saved workspace or project disappeared.
+    fn valid_children(value: &Value, key: &str, check: impl Fn(&Value) -> bool) -> bool {
+        value[key].as_array().is_some_and(|children| children.iter().all(|child| {
+            child["id"].as_str().is_some_and(|id| !id.is_empty()) && check(child)
+        }))
+    }
+    if !valid_children(&me, "orgs", |org| {
+        valid_children(org, "workspaces", |ws| valid_children(ws, "projects", |_| true))
+    }) {
+        return Err(MiniError::new(ErrorCode::UpstreamError, "Portal did not return an account tree."));
+    }
+    let mut acct = account(state, id)?;
+    let tree_changed = acct.me["orgs"] != me["orgs"];
+    acct.me = me;
+    let active = if tree_changed { reconcile_active(state, &acct)? } else { None };
+    let switched = state.store.account_set_me_with_active(id, &acct.me, active.as_ref().map(|(previous, next)| (previous, next)))?;
+    if let Some((_, context)) = active.filter(|_| switched) {
+        state.emit(Event::new("context.changed", json!({ "context": context })));
+    }
+    if let Some(org) = event_org {
+        state.emit(Event::new("contexts.changed", json!({ "account": id, "orgId": org })));
+    } else if tree_changed {
+        state.emit(Event::new("contexts.changed", json!({ "account": id })));
+    }
     // The published policy and team skills of each org (cached; a failed fetch keeps the old copy).
-    crate::orgdata::sync(state, &acct, &me).await;
+    crate::orgdata::sync(state, &acct, &acct.me).await;
     // The org model gateways (public summary only), for `ModelCap`.
-    crate::portal_gateway::sync(state, &acct, &me).await;
-    Ok(me)
+    crate::portal_gateway::sync(state, &acct, &acct.me).await;
+    Ok(acct.me)
+}
+
+fn reconcile_active(state: &S, acct: &AccountRow) -> MiniResult<Option<(Context, Context)>> {
+    let Some(active) = state.store.active_get()?.filter(|ctx| ctx.account.as_deref() == Some(acct.id.as_str())) else { return Ok(None) };
+    if context_known(acct, &active) {
+        return Ok(None);
+    }
+    let mut next = Context { project: None, ..active.clone() };
+    if !context_known(acct, &next) {
+        let local = match state.store.workspace_list()?.into_iter().next() {
+            Some(ws) => ws,
+            None => state.create_local_workspace("Personal", None)?,
+        };
+        next = Context { workspace: local.id, ..Default::default() };
+    }
+    Ok(Some((active, next)))
 }
 
 pub async fn refresh_all(state: &S) {
@@ -1078,7 +1121,7 @@ pub fn effects_of(events: &[OrgEvent]) -> Effects {
             "snapshot" => fx.snapshots = true,
             "member" => {
                 fx.members = true;
-                fx.tree = matches!(rest, "role" | "remove" | "offboard");
+                fx.tree |= matches!(rest, "role" | "remove" | "offboard");
             }
             "invite" => {
                 fx.members = true;
@@ -1088,7 +1131,10 @@ pub fn effects_of(events: &[OrgEvent]) -> Effects {
                 fx.members |= rest == "members";
                 fx.tree = true;
             }
-            "org" => fx.tree = true,
+            "org" => {
+                fx.tree = true;
+                fx.members |= rest == "tree_changed";
+            }
             "package" | "listing" | "template" | "appconfig" => fx.catalog = true,
             "skill" | "policy" => fx.org_data = true,
             "gateway" => fx.gateway = true,
@@ -1255,6 +1301,20 @@ async fn resync_org(state: &S, live: &[String], account: &str, org: &str, cursor
     Ok(())
 }
 
+fn portal_is_loopback(url: &str) -> bool {
+    let rest = url
+        .strip_prefix("http://")
+        .or_else(|| url.strip_prefix("https://"))
+        .unwrap_or(url);
+    let host = rest.split('/').next().unwrap_or("");
+    let host = if host.starts_with('[') {
+        host.split(']').next().unwrap_or("").trim_start_matches('[')
+    } else {
+        host.split(':').next().unwrap_or("")
+    };
+    host.eq_ignore_ascii_case("localhost") || host == "127.0.0.1" || host == "::1"
+}
+
 /// `ready_epoch` carries a `ready` frame's epoch over to the `resync` frame it announced, which older portals send
 /// without one: otherwise a restore that also lost the cursor would look like the same epoch.
 async fn handle_sse_frame(state: &S, acct: &AccountRow, org: &str, frame: SseFrame, ready_epoch: &mut Option<i64>) -> MiniResult<()> {
@@ -1299,9 +1359,13 @@ async fn handle_sse_frame(state: &S, acct: &AccountRow, org: &str, frame: SseFra
             let fx = effects_of(std::slice::from_ref(&event));
             if !fx.none() {
                 if fx.tree || fx.org_data {
-                    match refresh_me(state, &acct.id).await {
-                        Ok(_) => state.emit(Event::new("contexts.changed", json!({ "account": acct.id, "orgId": org }))),
-                        Err(e) => tracing::info!(account = %acct.id, error = %e.message, "account tree not refreshed after portal events"),
+                    // Desynchronize fleet-wide policy/org refreshes across remote portals so 100k Minis do not stampede.
+                    if !portal_is_loopback(&acct.portal_url) {
+                        let spread_ms = rand::random::<u64>() % 3_000;
+                        tokio::time::sleep(Duration::from_millis(spread_ms)).await;
+                    }
+                    if let Err(e) = refresh_me_for(state, &acct.id, Some(org)).await {
+                        tracing::info!(account = %acct.id, error = %e.message, "account tree not refreshed after portal events");
                     }
                 }
                 emit_invalidate(state, &live, &acct.id, org, &fx, event.seq);
@@ -1326,9 +1390,11 @@ fn active_account(state: &S, account: &str, org: &str) -> Option<AccountRow> {
 
 async fn watch_org(weak: std::sync::Weak<crate::state::HostState>, key: Key) {
     let mut failures = 0u32;
+    let mut last_portal_url = String::new();
     loop {
         let Some(state) = weak.upgrade() else { return };
         let Some(acct) = active_account(&state, &key.0, &key.1) else { return };
+        last_portal_url.clone_from(&acct.portal_url);
         if event_cursor(&state, &key.0, &key.1).is_none() {
             if let Err(e) = poll_org_events(&state, &acct, &key.1).await { tracing::debug!(account=%key.0, org=%key.1, error=%e.message, "portal event baseline failed"); }
         }
@@ -1392,8 +1458,14 @@ async fn watch_org(weak: std::sync::Weak<crate::state::HostState>, key: Key) {
             }
         }
         let base = (poll_interval_ms() << failures.saturating_sub(1).min(10)).min(FAILURE_BACKOFF_MAX_MS).max(100);
-        let jitter = rand::random::<u64>() % (base as u64 / 4 + 1);
-        tokio::time::sleep(Duration::from_millis(base as u64 + jitter)).await;
+        // Full jitter on non-loopback portals prevents 100k-Mini thundering herds after a portal restart.
+        let wait_ms = if portal_is_loopback(&last_portal_url) {
+            base as u64 + (rand::random::<u64>() % (base as u64 / 4 + 1))
+        } else {
+            let floor = (base as u64 / 2).max(100);
+            floor + (rand::random::<u64>() % (base as u64).max(1))
+        };
+        tokio::time::sleep(Duration::from_millis(wait_ms)).await;
     }
 }
 
@@ -1530,9 +1602,8 @@ pub async fn poll_org_events(state: &S, acct: &AccountRow, org_id: &str) -> Mini
                 if fx.tree || fx.org_data {
                     // Soft: the events are delivered either way, and the periodic refresh heals a failure here.
                     // (This re-reads the org gateway summary too.)
-                    match refresh_me(state, &acct.id).await {
-                        Ok(_) => state.emit(Event::new("contexts.changed", json!({ "account": acct.id, "orgId": org_id }))),
-                        Err(e) => tracing::info!(account = %acct.id, error = %e.message, "account tree not refreshed after portal events"),
+                    if let Err(e) = refresh_me_for(state, &acct.id, Some(org_id)).await {
+                        tracing::info!(account = %acct.id, error = %e.message, "account tree not refreshed after portal events");
                     }
                 }
                 emit_invalidate(state, &live, &acct.id, org_id, &fx, top);
@@ -1642,10 +1713,13 @@ pub fn spawn_event_sync(state: &S) -> bool {
         return false;
     }
     let weak = Arc::downgrade(state);
+    let mut events = state.events.subscribe();
     tokio::spawn(async move {
         loop {
             let Some(s) = weak.upgrade() else { break };
+            let mut has_accounts = false;
             if let Ok(accounts) = s.store.account_list() {
+                has_accounts = !accounts.is_empty();
                 for acct in accounts {
                     if matches!(acct.status.as_str(), "signed_out" | STATUS_PENDING) || acct.token_item.is_none() { continue; }
                     for org in acct.me["orgs"].as_array().into_iter().flatten().filter_map(|o| o["id"].as_str()) {
@@ -1662,8 +1736,20 @@ pub fn spawn_event_sync(state: &S) -> bool {
                     }
                 }
             }
-            let tick = poll_interval_ms().clamp(50, 1_000) as u64;
-            tokio::time::sleep(Duration::from_millis(tick)).await;
+            drop(s);
+            let tick = if has_accounts {
+                poll_interval_ms().clamp(50, 1_000) as u64
+            } else {
+                5_000
+            };
+            tokio::select! {
+                _ = tokio::time::sleep(Duration::from_millis(tick)) => {}
+                res = events.recv() => {
+                    if matches!(res, Err(tokio::sync::broadcast::error::RecvError::Closed)) {
+                        break;
+                    }
+                }
+            }
         }
     });
     true
@@ -1675,6 +1761,84 @@ mod tests {
 
     fn resp(status: u16, body: Value) -> PortalResponse {
         PortalResponse { status, content_type: "application/json".into(), body: serde_json::to_vec(&body).unwrap(), retry_after_ms: None }
+    }
+
+    #[tokio::test]
+    async fn lifecycle_poll_reconciles_active_only_after_an_authoritative_tree_change() {
+        use axum::{http::StatusCode, routing::get, Json, Router};
+
+        let tree = |workspaces: Value| json!({"orgs": [{"id": "org_1", "workspaces": workspaces}]});
+        let workspace = |projects: Value| json!([{"id": "ws_1", "projects": projects}]);
+        let initial = tree(workspace(json!([{"id": "prj_active"}])));
+        let me = Arc::new(Mutex::new((StatusCode::OK, initial.clone())));
+        let feed = Arc::new(Mutex::new(json!({"events": [], "head": 0, "cursor": 0})));
+        let me_reply = me.clone();
+        let feed_reply = feed.clone();
+        let router = Router::new()
+            .route("/portal/v1/me", get(move || {
+                let (status, body) = me_reply.lock().unwrap().clone();
+                async move { (status, Json(body)) }
+            }))
+            .route("/portal/v1/orgs/org_1/events", get(move || {
+                let body = feed_reply.lock().unwrap().clone();
+                async move { Json(body) }
+            }));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let portal_url = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap(); });
+
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).ui_dir(None).build().unwrap();
+        let state = &host.state;
+        let local = state.current_context().unwrap();
+        let item = state.vault().unwrap().create(portal_token_item("Lifecycle fixture", &portal_url, "fixture-token")).unwrap();
+        let acct = AccountRow {
+            id: "acct_1".into(), portal_url, user: json!({"id": "u1"}), me: initial,
+            status: "online".into(), token_item: item["id"].as_str().map(String::from), created_at: 0, updated_at: 0,
+        };
+        state.store.account_upsert(&acct).unwrap();
+        let workspace_context = Context { account: Some(acct.id.clone()), org: Some("org_1".into()), workspace: "acct_1/ws_1".into(), project: None };
+        let project_context = Context { project: Some("prj_active".into()), ..workspace_context.clone() };
+        state.store.active_set(&project_context).unwrap();
+        assert!(poll_org_events(state, &acct, "org_1").await.unwrap().baseline);
+        let mut events = state.events.subscribe();
+
+        let with_new_project = tree(workspace(json!([{"id": "prj_active"}, {"id": "prj_new"}])));
+        let without_active_project = tree(workspace(json!([{"id": "prj_new"}])));
+        let without_workspace = tree(json!([]));
+        let steps = [
+            ("project.created", StatusCode::OK, with_new_project.clone(), &project_context, true),
+            ("org.tree_changed", StatusCode::SERVICE_UNAVAILABLE, json!({}), &project_context, false),
+            ("org.tree_changed", StatusCode::OK, tree(json!([{"id": "ws_1"}])), &project_context, false),
+            ("org.tree_changed", StatusCode::OK, with_new_project, &project_context, true),
+            ("org.tree_changed", StatusCode::OK, without_active_project, &workspace_context, true),
+            ("org.tree_changed", StatusCode::OK, without_workspace, &local, true),
+        ];
+        let mut persisted = acct.me.clone();
+        let mut previous = &project_context;
+        for (i, (action, status, body, expected, accepted)) in steps.into_iter().enumerate() {
+            if accepted { persisted = body.clone(); }
+            *me.lock().unwrap() = (status, body);
+            let seq = i as u64 + 1;
+            *feed.lock().unwrap() = json!({"events": [{"seq": seq, "type": action}], "head": seq, "cursor": seq});
+            let outcome = poll_org_events(state, &acct, "org_1").await.unwrap();
+            assert_eq!(outcome.cursor, seq);
+            assert_eq!(&state.current_context().unwrap(), expected);
+            assert_eq!(state.store.account_get(&acct.id).unwrap().unwrap().me, persisted);
+
+            let delivered: Vec<_> = std::iter::from_fn(|| events.try_recv().ok()).collect();
+            let notifications: Vec<_> = delivered.iter().filter(|event| event.kind == "contexts.changed").collect();
+            assert_eq!(notifications.len(), usize::from(accepted));
+            if let Some(event) = notifications.first() {
+                assert_eq!(event.payload["account"], acct.id);
+                assert_eq!(event.payload["orgId"], "org_1");
+            }
+            let selection: Vec<_> = delivered.iter().filter(|event| event.kind == "context.changed").collect();
+            assert_eq!(selection.len(), usize::from(previous != expected));
+            if let Some(event) = selection.first() { assert_eq!(event.payload["context"], json!(expected)); }
+            previous = expected;
+        }
+        server.abort();
     }
 
     /// PS1 / PL-26: the portal's `detail` survives, so "waiting for approval" is not a generic refusal.

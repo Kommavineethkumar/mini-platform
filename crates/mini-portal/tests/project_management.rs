@@ -353,14 +353,115 @@ fn milestones_dependencies_and_project_rollups_stay_consistent() {
 }
 
 #[test]
+fn summaries_scope_dependency_reads_and_follow_cross_workspace_blockers() {
+    let p = start();
+    let w = world(&p);
+    let create_project = |workspace, name| {
+        p.ok(p.post(
+            &format!("/workspaces/{workspace}/projects"),
+            &w.op,
+            json!({"name": name}),
+        ))["project"]["id"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let sibling = create_project(&w.eng, "Sibling");
+    let support = create_project(&w.support, "Support project");
+    p.ok(p.put(
+        &format!("/projects/{support}/board"),
+        &w.op,
+        json!({"columns": [{"id": "todo", "name": "To do"}, {"id": "doing", "name": "Resolved"}]}),
+    ));
+    let create_task = |project, title| {
+        p.ok(p.post(
+            &format!("/projects/{project}/tasks"),
+            &w.op,
+            json!({"title": title}),
+        ))["task"]["id"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let waiting = create_task(&w.project, "Waiting");
+    let sibling_task = create_task(&sibling, "Sibling work");
+    let blocker = create_task(&support, "External blocker");
+    let unrelated = create_task(&support, "Unrelated dependent");
+
+    let store = &p.portal.as_ref().unwrap().state().store;
+    let project_edges = vec![
+        (waiting.clone(), blocker.clone()),
+        (waiting, sibling_task.clone()),
+    ];
+    let mut workspace_edges = project_edges.clone();
+    workspace_edges.push((sibling_task.clone(), blocker.clone()));
+    let mut all_edges = workspace_edges.clone();
+    all_edges.push((unrelated, blocker.clone()));
+    // The public dependency endpoint accepts only same-board edges.
+    p.rt.block_on(store.write(move |tx| {
+        let author = tx.task_by_id(&all_edges[0].0)?.unwrap().created_by;
+        for (dependent, blocker) in &all_edges {
+            tx.insert_task_dependency(dependent, blocker, &author, mini_contract::now_ms())?;
+        }
+        Ok(())
+    }))
+    .unwrap();
+
+    for (project_id, mut expected) in [
+        (Some(w.project.clone()), project_edges),
+        (None, workspace_edges),
+    ] {
+        let workspace_id = w.eng.clone();
+        let mut actual =
+            p.rt.block_on(store.read(move |tx| {
+                tx.project_summary_dependency_edges(&workspace_id, project_id.as_deref())
+            }))
+            .unwrap();
+        actual.sort_unstable();
+        expected.sort_unstable();
+        assert_eq!(actual, expected);
+    }
+
+    let assert_summary = |blocked| {
+        let project = p.ok(p.get(&format!("/projects/{}/summary", w.project), &w.op));
+        let workspace = p.ok(p.get(&format!("/workspaces/{}/projects/summary", w.eng), &w.op));
+        let in_workspace = workspace["projects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|summary| summary["project"]["id"] == w.project)
+            .unwrap();
+        assert_eq!(in_workspace["tasks"], project["summary"]["tasks"]);
+        assert_eq!(in_workspace["tasks"]["total"], 1);
+        assert_eq!(in_workspace["tasks"]["blocked"], blocked);
+    };
+    assert_summary(1);
+    p.ok(p.post(
+        &format!("/tasks/{sibling_task}/move"),
+        &w.op,
+        json!({"column": "done", "force": true}),
+    ));
+    assert_summary(1);
+    p.ok(p.post(
+        &format!("/tasks/{blocker}/move"),
+        &w.op,
+        json!({"column": "doing"}),
+    ));
+    assert_summary(0);
+}
+
+#[test]
 fn project_updates_redact_secrets_and_stream_only_to_project_members() {
     let p = start();
     let c = crew(&p);
     let project = format!("/projects/{}", c.w.project);
 
-    let stream = p.sse(&format!("/orgs/{}/events", c.w.org), &c.rahul, None);
+    let feed = format!("/orgs/{}/events", c.w.org);
+    let stream = p.sse(&feed, &c.rahul, None);
     assert_eq!(stream.status, 200);
-    assert_eq!(stream.next_event(WAIT).unwrap().event, "ready");
+    let ready = stream.next_event(WAIT).unwrap();
+    assert_eq!(ready.event, "ready");
+    let feed_head = ready.json()["head"].as_u64().unwrap();
     let secret = p.post(&format!("{project}/updates"), &c.rahul, json!({"health": "at_risk", "title": "Release", "body": "sk-proj-AbCd1234EfGh5678IjKl9012"}));
     assert_eq!(secret.0, 400);
     assert_eq!(secret.1["error"]["detail"]["code"], "secret_detected");
@@ -374,7 +475,7 @@ fn project_updates_redact_secrets_and_stream_only_to_project_members() {
         .unwrap();
     assert_eq!(event[0].json()["scope"]["projectId"], c.w.project);
 
-    let outsider_events = p.ok(p.get(&format!("/orgs/{}/events?since=0", c.w.org), &c.outsider));
+    let outsider_events = p.ok(p.get(&format!("{feed}?since={feed_head}"), &c.outsider));
     assert!(outsider_events["events"].as_array().unwrap().is_empty());
     let list = p.ok(p.get(&format!("{project}/updates?limit=1"), &c.rahul));
     assert_eq!(list["updates"].as_array().unwrap().len(), 1);

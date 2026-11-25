@@ -2,7 +2,7 @@
 // A frame's `hello` can arrive before the shell registered the frame (a new native window, a busy shell): the
 // browser does not queue a message nobody listens for, so the bridge remembers it and answers on registration.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { LATE_HELLO_TTL_MS, frameById, registerFrame } from "./bridge";
+import { LATE_HELLO_TTL_MS, forwardHostEvent, frameById, markReady, registerFrame } from "./bridge";
 
 const HOST = "http://127.0.0.1:7410";
 /** A stand-in for an iframe's WindowProxy. */
@@ -18,6 +18,20 @@ const register = (win: Window, handler = vi.fn(), itemId = "i1") => {
   return { ...r, handler };
 };
 afterEach(() => { regs.splice(0).forEach((r) => r.unregister()); vi.useRealTimers(); vi.restoreAllMocks(); });
+
+it("forwards an untagged lag notice to ready subscribed frames", () => {
+  const subscribed = fakeWin();
+  const other = fakeWin();
+  const one = register(subscribed, vi.fn(), "subscribed");
+  const two = register(other, vi.fn(), "other");
+  markReady(one.ctx);
+  markReady(two.ctx);
+  one.ctx.eventSubs.add("events.lagged");
+  const event = { type: "events.lagged", at: 1, missed: 4 };
+  forwardHostEvent(event);
+  expect(subscribed.postMessage).toHaveBeenCalledWith({ mini: 1, type: "host.event", event }, "*");
+  expect(other.postMessage).not.toHaveBeenCalled();
+});
 
 describe("hello before registration", () => {
   it("answers a hello that came first, once the frame is registered", async () => {

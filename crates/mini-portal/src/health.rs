@@ -7,6 +7,7 @@
 //! no org, person, prompt, key or provider address.
 
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 /// A live observation older than this reads `stale`, never `healthy`.
@@ -48,16 +49,15 @@ pub struct Seen {
 
 #[derive(Default)]
 struct EventsLive {
-    open: usize,
-    ever: bool,
-    last_activity: i64,
-    last_closed: i64,
-    last_lag: i64,
+    open: AtomicUsize,
+    ever: AtomicBool,
+    last_activity: AtomicI64,
+    last_closed: AtomicI64,
+    last_lag: AtomicI64,
 }
 
 #[derive(Default)]
 struct BoardState {
-    events: EventsLive,
     /// (when, did the provider answer usefully), newest last.
     provider: VecDeque<(i64, bool)>,
     /// (when the last backup was taken, when someone recorded it)
@@ -67,6 +67,7 @@ struct BoardState {
 
 #[derive(Default)]
 pub struct HealthBoard {
+    events: EventsLive,
     inner: Mutex<BoardState>,
 }
 
@@ -76,31 +77,33 @@ impl HealthBoard {
         f(&mut g)
     }
 
-    // ---- collaboration events: reported by every event stream
+    // ---- collaboration events: lock-free atomics so 100k+ concurrent SSE streams never contend
 
     pub fn stream_opened(&self, at: i64) {
-        self.with(|b| {
-            b.events.open += 1;
-            b.events.ever = true;
-            b.events.last_activity = at;
-        });
+        self.events.open.fetch_add(1, Ordering::Relaxed);
+        self.events.ever.store(true, Ordering::Release);
+        self.events.last_activity.fetch_max(at, Ordering::Relaxed);
     }
 
     /// A stream sent a heartbeat or delivered an event.
     pub fn stream_alive(&self, at: i64) {
-        self.with(|b| b.events.last_activity = b.events.last_activity.max(at));
+        let prev = self.events.last_activity.load(Ordering::Relaxed);
+        if at > prev {
+            self.events.last_activity.fetch_max(at, Ordering::Relaxed);
+        }
     }
 
     /// A stream fell behind the hub and had to be caught up from the replay buffer.
     pub fn stream_lagged(&self, at: i64) {
-        self.with(|b| b.events.last_lag = at);
+        self.events.last_lag.fetch_max(at, Ordering::Relaxed);
     }
 
     pub fn stream_closed(&self, at: i64) {
-        self.with(|b| {
-            b.events.open = b.events.open.saturating_sub(1);
-            b.events.last_closed = at;
-        });
+        let _ = self
+            .events
+            .open
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| Some(n.saturating_sub(1)));
+        self.events.last_closed.fetch_max(at, Ordering::Relaxed);
     }
 
     /// `None` until a stream has ever opened. With no stream open the answer is `Stale`, never `Down`: a client leaving and a
@@ -108,18 +111,19 @@ impl HealthBoard {
     /// reserved for the hub being shut down (the caller checks that). Telling the two apart would need the stream to record
     /// *why* it ended (an error path in `events.rs` versus the client closing).
     pub fn events_seen(&self, now: i64) -> Option<Seen> {
-        self.with(|b| {
-            let e = &b.events;
-            if !e.ever {
-                return None;
-            }
-            Some(if e.open == 0 {
-                Seen { signal: Signal::Stale, observed_at: e.last_closed, detail: "No client is subscribed to collaboration events, so delivery is not currently observed (the last stream closed). Normal when nobody is online; a client leaving cannot be told apart from a stream failing.".into() }
-            } else if e.last_lag > 0 && now - e.last_lag <= HEALTH_FRESH_MS {
-                Seen { signal: Signal::Degraded, observed_at: e.last_activity, detail: format!("{} stream(s) open; one fell behind and had to resync.", e.open) }
-            } else {
-                Seen { signal: Signal::Healthy, observed_at: e.last_activity, detail: format!("{} stream(s) open and delivering.", e.open) }
-            })
+        if !self.events.ever.load(Ordering::Acquire) {
+            return None;
+        }
+        let open = self.events.open.load(Ordering::Relaxed);
+        let last_activity = self.events.last_activity.load(Ordering::Relaxed);
+        let last_closed = self.events.last_closed.load(Ordering::Relaxed);
+        let last_lag = self.events.last_lag.load(Ordering::Relaxed);
+        Some(if open == 0 {
+            Seen { signal: Signal::Stale, observed_at: last_closed, detail: "No client is subscribed to collaboration events, so delivery is not currently observed (the last stream closed). Normal when nobody is online; a client leaving cannot be told apart from a stream failing.".into() }
+        } else if last_lag > 0 && now - last_lag <= HEALTH_FRESH_MS {
+            Seen { signal: Signal::Degraded, observed_at: last_activity, detail: format!("{open} stream(s) open; one fell behind and had to resync.") }
+        } else {
+            Seen { signal: Signal::Healthy, observed_at: last_activity, detail: format!("{open} stream(s) open and delivering.") }
         })
     }
 

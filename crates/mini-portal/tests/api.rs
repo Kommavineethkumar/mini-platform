@@ -438,6 +438,30 @@ fn user_scope_publish_is_private_and_downloads_are_gated() {
 }
 
 #[test]
+fn upload_checks_an_existing_blob_before_recording_the_version() {
+    let p = start();
+    let (dev, _) = p.register("dev@x.test", "Dev", None);
+    let pkg = package("dev.x.retry", "1.0.0", &[]);
+    let digest = mini_portal::scan::sha256_hex(&pkg);
+    let blobs = p._dir.as_ref().unwrap().path().join("blobs");
+    let path = blobs.join(&digest);
+    let corrupt = vec![0; pkg.len()];
+    std::fs::write(&path, &corrupt).unwrap();
+
+    let user_scope = [("scopeKind", "user")];
+    assert_eq!(p.upload(&dev, &pkg, &user_scope).0, 500);
+    assert_eq!(p.get("/packages/dev.x.retry", &dev).0, 404);
+    assert_eq!(std::fs::read(&path).unwrap(), corrupt);
+
+    // A matching orphan can be reused on a later attempt.
+    std::fs::write(&path, &pkg).unwrap();
+    p.ok(p.upload(&dev, &pkg, &user_scope));
+    let (status, bytes, sha) = p.download(&dev, "dev.x.retry", "1.0.0");
+    assert_eq!((status, bytes, sha), (200, pkg, Some(digest)));
+    assert_eq!(blobs.read_dir().unwrap().count(), 1);
+}
+
+#[test]
 fn project_listing_needs_manager_approval_and_stays_in_project() {
     let p = start();
     let w = world(&p);

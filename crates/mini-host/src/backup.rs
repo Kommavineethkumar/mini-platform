@@ -4,8 +4,8 @@
 //! opens the file with the same secret and writes everything back, sealed again under *this* computer's keys,
 //! so a backup restores onto a new machine that has none of the old keys.
 //!
-//! What is in it: sealed app data (`storage.kv`), activity, decided requests, browsing history and, unless left
-//! out, the vault (passwords, API keys, TOTP secrets). What is not: settings, installed apps, permissions and
+//! What is in it: sealed app data (`storage.kv`), local workspace identities without folder paths, activity,
+//! decided requests, browsing history and, unless left out, the vault. What is not: settings, installed apps, permissions and
 //! rules (they are not private content and are set up again on a new computer), Notes (plain files the person
 //! already has), website data of the web engine.
 //!
@@ -23,18 +23,19 @@ use base64::Engine;
 use mini_contract::{now_ms, ActivityEvent, ApprovalRequest, ErrorCode, Event, MiniError, MiniResult};
 use mini_seal::backup::{self, BackupSecret, SealOptions};
 use mini_seal::recovery::RecoveryKey;
-use mini_store::{HistoryEntry, HistoryQuery};
+use mini_store::{ActivityQuery, HistoryEntry, HistoryQuery, LocalWorkspace};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
 use zeroize::Zeroizing;
 
 use crate::auth::Caller;
 
 pub const DOC_FORMAT: &str = "mini-backup-data";
-pub const DOC_VERSION: u32 = 1;
+pub const DOC_VERSION: u64 = 2;
 /// Largest backup the restore route accepts (base64 in JSON).
 const MAX_UPLOAD: usize = 768 * 1024 * 1024;
-const SECTIONS: [&str; 5] = ["kv", "activity", "requests", "history", "vault"];
+const SECTIONS: [&str; 6] = ["workspaces", "kv", "activity", "requests", "history", "vault"];
 
 pub fn router(state: S) -> Router {
     Router::new()
@@ -130,6 +131,10 @@ fn section_digest(v: &Value) -> String {
 /// Everything that goes into a backup, with counts and a digest per section for the integrity check on restore.
 fn collect(s: &S, include_vault: bool) -> MiniResult<Value> {
     let kv: Vec<Value> = s.store.kv_dump()?.into_iter().map(|(ns, k, v, at)| json!({ "namespace": ns, "key": k, "value": v, "updatedAt": at })).collect();
+    let mut workspaces = s.store.workspace_list()?;
+    for workspace in &mut workspaces {
+        workspace.folder = None;
+    }
     let activity = page_activity(s)?;
     let requests: Vec<Value> = s
         .store
@@ -144,9 +149,9 @@ fn collect(s: &S, include_vault: bool) -> MiniResult<Value> {
         "version": DOC_VERSION,
         "createdAt": now_ms(),
         "app": format!("mini {}", env!("CARGO_PKG_VERSION")),
-        "kv": kv, "activity": activity, "requests": requests, "history": history,
+        "workspaces": workspaces, "kv": kv, "activity": activity, "requests": requests, "history": history,
     });
-    let mut counts = json!({ "kv": kv_len(&doc["kv"]), "activity": kv_len(&doc["activity"]), "requests": kv_len(&doc["requests"]), "history": kv_len(&doc["history"]) });
+    let mut counts = serde_json::Map::new();
     if include_vault {
         let vault = match s.vault.as_ref() {
             Some(v) => v.export_all().map_err(|e| {
@@ -158,16 +163,16 @@ fn collect(s: &S, include_vault: bool) -> MiniResult<Value> {
             })?,
             None => vec![],
         };
-        counts["vault"] = json!(vault.len());
         doc["vault"] = Value::Array(vault);
     }
     let mut digests = serde_json::Map::new();
     for sec in SECTIONS {
         if let Some(v) = doc.get(sec) {
+            counts.insert(sec.into(), json!(kv_len(v)));
             digests.insert(sec.into(), json!(section_digest(v)));
         }
     }
-    doc["counts"] = counts;
+    doc["counts"] = Value::Object(counts);
     doc["digests"] = Value::Object(digests);
     Ok(doc)
 }
@@ -177,34 +182,35 @@ fn kv_len(v: &Value) -> usize {
 }
 
 fn page_activity(s: &S) -> MiniResult<Vec<Value>> {
+    let query = ActivityQuery { limit: 1000, ..Default::default() };
     let mut out = Vec::new();
-    let mut before: Option<i64> = None;
+    let mut cursor: Option<(i64, String)> = None;
     while out.len() < 20_000 {
-        let page = s.store.activity_query(&mini_store::ActivityQuery { limit: 1000, before, ..Default::default() })?;
-        let Some(last) = page.last().map(|e| e.at) else { break };
+        let page = s.store.activity_query_page(&query, cursor.as_ref().map(|(at, id)| (*at, id.as_str())))?;
+        let Some(last) = page.last() else { break };
+        cursor = Some((last.at, last.id.clone()));
         let n = page.len();
         out.extend(page.iter().map(|e| serde_json::to_value(e).unwrap_or(Value::Null)));
-        // Same-millisecond rows at the page edge could be skipped by `before`; the import ignores duplicates, so step back one ms only when the page was full and made no progress.
-        if n < 1000 || before == Some(last) {
+        if n < query.limit {
             break;
         }
-        before = Some(last);
     }
     Ok(out)
 }
 
 fn page_history(s: &S) -> MiniResult<Vec<Value>> {
+    let query = HistoryQuery { limit: 1000, ..Default::default() };
     let mut out = Vec::new();
-    let mut before: Option<i64> = None;
+    let mut cursor: Option<(i64, String)> = None;
     while out.len() < 50_000 {
-        let page = s.store.history_query(&HistoryQuery { limit: 1000, before, ..Default::default() })?;
-        let Some(last) = page.last().map(|e| e.visited_at) else { break };
+        let page = s.store.history_query_page(&query, cursor.as_ref().map(|(at, id)| (*at, id.as_str())))?;
+        let Some(last) = page.last() else { break };
+        cursor = Some((last.visited_at, last.id.clone()));
         let n = page.len();
         out.extend(page.iter().map(|e| serde_json::to_value(e).unwrap_or(Value::Null)));
-        if n < 1000 || before == Some(last) {
+        if n < query.limit {
             break;
         }
-        before = Some(last);
     }
     Ok(out)
 }
@@ -250,18 +256,8 @@ fn restore(s: &S, bytes: &[u8], secret: &Secret) -> MiniResult<Value> {
     let plain = backup::open(bytes, &as_backup_secret(secret)).map_err(map)?;
     let doc: Value = serde_json::from_slice(&plain).map_err(|_| MiniError::new(ErrorCode::InvalidInput, "This backup opened but its contents are not readable. It may be damaged.").with_detail(json!({ "reason": "bad_backup" })))?;
     check_doc(&doc)?;
-    let mut report = json!({});
+    let mut report = restore_workspace_data(s, &doc)?;
     let arr = |k: &str| doc[k].as_array().cloned().unwrap_or_default();
-
-    let (mut done, mut skipped) = (0, 0);
-    for e in arr("kv") {
-        let (Some(ns), Some(k)) = (e["namespace"].as_str(), e["key"].as_str()) else { skipped += 1; continue };
-        match s.store.kv_import(ns, k, &e["value"], e["updatedAt"].as_i64().unwrap_or(0))? {
-            true => done += 1,
-            false => skipped += 1,
-        }
-    }
-    report["kv"] = json!({ "restored": done, "skipped": skipped });
 
     let (mut done, mut skipped) = (0, 0);
     for e in arr("activity") {
@@ -307,29 +303,80 @@ fn restore(s: &S, bytes: &[u8], secret: &Secret) -> MiniResult<Value> {
     Ok(report)
 }
 
+fn restore_workspace_data(s: &S, doc: &Value) -> MiniResult<Value> {
+    let mut workspaces = BTreeMap::new();
+    if let Some(section) = doc.get("workspaces") {
+        let named: Vec<LocalWorkspace> = serde::Deserialize::deserialize(section).map_err(|_| bad_backup("the local workspaces could not be read"))?;
+        for ws in named {
+            if workspace_suffix(&ws.id).is_none() || ws.name.trim().is_empty() || ws.name.chars().count() > 80 {
+                return Err(bad_backup("a local workspace has an invalid id or name"));
+            }
+            if workspaces.insert(ws.id.clone(), ws).is_some() {
+                return Err(bad_backup("a local workspace appears twice"));
+            }
+        }
+    }
+
+    let rows = doc["kv"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let mut kv = Vec::with_capacity(rows.len());
+    for e in rows {
+        let (Some(ns), Some(key)) = (e["namespace"].as_str(), e["key"].as_str()) else { continue };
+        if let Some((_, id)) = ns.strip_prefix("app:").and_then(|ns| ns.split_once(':')).filter(|(app, id)| !app.is_empty() && id.starts_with("local:")) {
+            let suffix = workspace_suffix(id).ok_or_else(|| bad_backup("an app refers to an invalid local workspace id"))?;
+            // Version 1 did not store workspaces. Kept KV for a deleted workspace also has no metadata.
+            workspaces.entry(id.to_owned()).or_insert_with(|| LocalWorkspace {
+                id: id.to_owned(),
+                name: format!("Recovered workspace ({})", &suffix[suffix.len().saturating_sub(8)..]),
+                folder: None,
+                created_at: now_ms(),
+            });
+        }
+        kv.push((ns, key, &e["value"], e["updatedAt"].as_i64().unwrap_or(0)));
+    }
+    let workspace_total = workspaces.len();
+    let (workspaces, kv) = s.store.workspace_data_import(workspaces.into_values(), kv)?;
+    if workspaces > 0 {
+        s.emit(Event::new("contexts.changed", json!({ "restored": workspaces })));
+    }
+    Ok(json!({
+        "workspaces": { "restored": workspaces, "skipped": workspace_total - workspaces },
+        "kv": { "restored": kv, "skipped": rows.len() - kv },
+    }))
+}
+
+fn workspace_suffix(id: &str) -> Option<&str> {
+    id.strip_prefix("local:").filter(|suffix| {
+        (1..=64).contains(&suffix.len()) && suffix.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+    })
+}
+
+fn bad_backup(why: &str) -> MiniError {
+    MiniError::new(ErrorCode::InvalidInput, format!("This backup is damaged: {why}.")).with_detail(json!({ "reason": "bad_backup" }))
+}
+
 /// Format, version, and that counts and digests match what was written: a backup that opens but disagrees with itself is refused.
 fn check_doc(doc: &Value) -> MiniResult<()> {
-    let bad = |why: &str| MiniError::new(ErrorCode::InvalidInput, format!("This backup is damaged: {why}.")).with_detail(json!({ "reason": "bad_backup" }));
     if doc["format"] != DOC_FORMAT {
-        return Err(bad("it does not hold Mini data"));
+        return Err(bad_backup("it does not hold Mini data"));
     }
     match doc["version"].as_u64() {
-        Some(v) if v as u32 <= DOC_VERSION => {}
-        Some(_) => return Err(MiniError::new(ErrorCode::InvalidInput, "This backup was made by a newer version of Mini. Update Mini to restore it.").with_detail(json!({ "reason": "backup_too_new" }))),
-        None => return Err(bad("no version")),
+        Some(v) if v > DOC_VERSION => return Err(MiniError::new(ErrorCode::InvalidInput, "This backup was made by a newer version of Mini. Update Mini to restore it.").with_detail(json!({ "reason": "backup_too_new" }))),
+        Some(2) if !doc["workspaces"].is_array() => return Err(bad_backup("the local workspaces section is missing or is not a list")),
+        Some(1..=DOC_VERSION) => {}
+        _ => return Err(bad_backup("no supported document version")),
     }
     for sec in SECTIONS {
         match (doc.get(sec), doc["digests"].get(sec)) {
             (Some(v), Some(d)) => {
                 if d.as_str() != Some(section_digest(v).as_str()) {
-                    return Err(bad(&format!("the {sec} section does not match its check")));
+                    return Err(bad_backup(&format!("the {sec} section does not match its check")));
                 }
                 if doc["counts"][sec].as_u64() != Some(kv_len(v) as u64) {
-                    return Err(bad(&format!("the {sec} count is wrong")));
+                    return Err(bad_backup(&format!("the {sec} count is wrong")));
                 }
             }
             (None, None) => {}
-            _ => return Err(bad(&format!("the {sec} section and its check disagree"))),
+            _ => return Err(bad_backup(&format!("the {sec} section and its check disagree"))),
         }
     }
     Ok(())

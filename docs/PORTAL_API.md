@@ -36,6 +36,7 @@ Single objects are wrapped under their name and lists under the plural name; the
 
 | Endpoint | Response |
 | --- | --- |
+| `GET /health` · `GET /ready` | Unauthenticated process liveness and database write readiness. `/ready` returns `{ok: true}` on success or `503` with `{ok: false}` if the write probe cannot complete within one second. A full database queue returns `429 rate_limited` with `detail.code: "database_busy"` and `Retry-After`. |
 | `POST /auth/register` | `{token, user, invite}` (`invite` = the accepted invite result, or null) |
 | `POST /auth/login` | `{token, user, device}` |
 | `POST /auth/logout`, `DELETE` on workspaces/projects/templates | `{ok: true}` |

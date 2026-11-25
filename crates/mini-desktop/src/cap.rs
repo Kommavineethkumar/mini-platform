@@ -385,7 +385,19 @@ impl Core {
                 self.send(NativeCmd::PickFiles { window, multiple, accept }, Duration::from_secs(600)).await
             }
             Op::CookiesExport { store } => self.send(NativeCmd::CookiesExport { store }, script).await,
-            Op::ClearStore { store } => self.send(NativeCmd::ClearStore { store }, script).await,
+            Op::ClearStore { store, check_only } => {
+                #[cfg(target_os = "macos")]
+                let supported = crate::macos::separate_stores();
+                #[cfg(not(target_os = "macos"))]
+                let supported = false;
+                if !supported {
+                    return Err(MiniError::new(ErrorCode::UnsupportedRole, "Clearing a project profile is unavailable on this system."));
+                }
+                if check_only {
+                    return Ok(json!({"supported": true}));
+                }
+                self.send(NativeCmd::ClearStore { store }, script).await
+            }
             Op::CookiesImport { store, cookies } => {
                 // Expired and malformed cookies are counted, not sent.
                 let (ok, skipped_here) = crate::cookies::partition_importable(cookies, crate::cookies::now_ms());
@@ -858,8 +870,18 @@ mod tests {
             assert_eq!(run(&cap, c).await.unwrap_err().code, ErrorCode::Forbidden);
         }
         assert_eq!(mock.seen().len(), n);
-        run(&cap, call(Actor::App { app_id: "dev.mini.browser".into() }, Some("dev.mini.browser"), "clearStore", args.clone())).await.unwrap();
-        assert_eq!(&mock.seen()[n..], ["clearStore project-acme"]);
+        let browser = Actor::App { app_id: "dev.mini.browser".into() };
+        let check = run(&cap, call(browser.clone(), Some("dev.mini.browser"), "clearStore.check", args.clone())).await;
+        assert_eq!(mock.seen().len(), n, "checking never queues native deletion");
+        let clear = run(&cap, call(browser, Some("dev.mini.browser"), "clearStore", args)).await;
+        if let Err(e) = check {
+            assert_eq!(e.code, ErrorCode::UnsupportedRole);
+            assert_eq!(clear.unwrap_err().code, ErrorCode::UnsupportedRole);
+            assert_eq!(mock.seen().len(), n);
+        } else {
+            clear.unwrap();
+            assert_eq!(&mock.seen()[n..], ["clearStore project-acme"]);
+        }
         assert_eq!(cap.op_side_effect("clearStore"), SideEffect::Local);
     }
 

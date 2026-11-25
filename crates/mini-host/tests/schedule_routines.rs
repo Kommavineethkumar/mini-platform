@@ -60,6 +60,17 @@ impl WorkerExecutor for StubWorker {
             match name.as_str() {
                 "job" if k.fail.load(Ordering::SeqCst) => Err(MiniError::internal("the job broke")),
                 "job" => Ok(json!({ "ok": true })),
+                "calendar" => {
+                    let mut calls = env.kv_get("test:calendar", "calls")?
+                        .and_then(|v| v.as_array().cloned())
+                        .unwrap_or_default();
+                    calls.push(input.clone());
+                    env.kv_set("test:calendar", "calls", &json!(calls))?;
+                    if input["calendarRefresh"] == true {
+                        return Err(MiniError::internal("calendar registration failed"));
+                    }
+                    Ok(json!({ "ok": true }))
+                }
                 "slow" => {
                     k.started.notify_one();
                     let _p = k.gate.acquire().await.unwrap();
@@ -190,7 +201,11 @@ fn pkg(dir: &Path, id: &str) -> PathBuf {
         "publisher": {"id": "test", "name": "Test"}, "icon": "icon.svg",
         "entry": {"ui": "ui/index.html", "worker": "worker.js"},
         "views": [{"id": "main", "title": "Main", "slots": ["pane"]}],
-        "actions": [act("job", "local"), act("slow", "local"), act("arm", "local")],
+        "actions": [
+            act("job", "local"), act("slow", "local"), act("arm", "local"),
+            { "id": format!("{p}.calendar.v1"), "title": "Calendar", "sideEffect": "local", "handler": "worker",
+              "input": { "type": "object", "properties": { "scheduledFor": { "type": "number" }, "calendarRefresh": { "type": "boolean" } } } }
+        ],
         "capabilities": [{"id": "storage.kv", "reason": "Count runs"}, {"id": "schedule", "reason": "Run on time"}]
     });
     let out = dir.join(format!("{id}.minipkg"));
@@ -216,6 +231,64 @@ const ARM: &str = "devtestalpha.arm.v1";
 
 fn n(v: &Value, k: &str) -> u64 {
     v[k].as_u64().unwrap_or(0)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn calendar_refresh_and_occurrence_keep_their_kinds_across_reregistration() {
+    const MINUTE: i64 = 60_000;
+    const HOUR: i64 = 60 * MINUTE;
+    const DAY: i64 = 24 * HOUR;
+    let t = start().await;
+    t.install(A).await;
+    let tok = t.app_token(A).await;
+    let last = (mini_contract::now_ms() / MINUTE + 10) * MINUTE;
+    let refresh = last + 2 * HOUR;
+    let set = |slots: Vec<i64>| json!({
+        "id": "calendar", "action": "devtestalpha.calendar.v1", "input": {}, "missed": "once",
+        "cron": "0 9 1 7 *", "calendarSlots": slots, "calendarFallbackCron": "0 0 * * *", "pauseAfterFailures": 1,
+    });
+    let (st, entry) = t.sched(&tok, "set", set(vec![last])).await;
+    assert_eq!(st, 200, "{entry}");
+    assert_eq!(entry["schedule"]["nextAt"], last);
+
+    t.host.background().pause(60).await;
+    assert_eq!(t.host.run_schedules(last).await, 0);
+    assert_eq!(t.host.run_schedules(refresh).await, 0);
+    assert_eq!(t.entry(&tok, "calendar").await["queued"], json!([last]));
+    let env = t.host.env();
+    let key = format!("e\u{1f}{A}\u{1f}{}\u{1f}calendar", entry["schedule"]["workspace"].as_str().unwrap());
+    let stored = env.kv_get("core:schedule", &key).unwrap().unwrap();
+    assert_eq!(stored["spec"], json!({ "kind": "cron", "expr": "0 0 * * *" }));
+    assert_eq!(stored["nextAt"], (last / DAY + 1) * DAY);
+    assert_eq!(stored["calendar"]["nextAt"], refresh + HOUR);
+    assert_eq!(stored["queued"], json!([last]));
+
+    // Drop the held occurrence from the new horizon and give its maintenance wake a real slot.
+    let (st, entry) = t.sched(&tok, "set", set(vec![refresh, refresh + HOUR])).await;
+    assert_eq!(st, 200, "{entry}");
+    assert_eq!(entry["schedule"]["queued"], json!([last]));
+    assert!(entry["schedule"].get("calendarQueue").is_none());
+
+    t.host.background().resume();
+    t.host.run_schedules(mini_contract::now_ms()).await;
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let stored = env.kv_get("core:schedule", &key).unwrap().unwrap();
+            if stored.get("queued").is_none() && stored["calendarQueue"].get("refreshAt").is_none() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }).await.expect("the held occurrence and refresh drained");
+
+    let calls = env.kv_get("test:calendar", "calls").unwrap().unwrap();
+    assert_eq!(calls, json!([
+        { "scheduledFor": last },
+        { "scheduledFor": refresh, "calendarRefresh": true },
+    ]));
+    let after = t.entry(&tok, "calendar").await;
+    assert_eq!((after["enabled"].clone(), n(&after, "runs"), after["lastStatus"].clone()), (json!(true), 1, json!("ok")));
+    t.host.stop().await.unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

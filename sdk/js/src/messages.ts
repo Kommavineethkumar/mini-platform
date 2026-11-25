@@ -359,13 +359,22 @@ export function makeMessages(host: MessagesHost): MiniMessages {
     return flush();
   }
 
+  function catchUpOpenChats() {
+    void reconnect();
+    for (const h of handles) {
+      if (h.last || h.loaded) void catchUp(h, h.last);
+    }
+  }
+
   let offs: (() => void)[] | null = null;
   function listen() {
     if (offs || !host.hostEvent) return;
     try {
       offs = [
         host.hostEvent("portal.message.created", onCreated),
-        host.hostEvent("portal.resync", () => { void reconnect(); handles.forEach((h) => { if (h.last || h.loaded) void catchUp(h, h.last); }); }),
+        host.hostEvent("portal.resync", catchUpOpenChats),
+        host.hostEvent("hello", catchUpOpenChats),
+        host.hostEvent("events.lagged", catchUpOpenChats),
       ];
     } catch { offs = null; /* the event socket is not open yet: the next call tries again */ }
   }

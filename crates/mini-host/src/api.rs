@@ -92,6 +92,7 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/dev/link", post(dev_link))
         .route("/dev/shell-token", get(dev_shell_token))
         .route("/layout", get(get_layout).put(put_layout))
+        .route("/layout/versioned", get(get_versioned_layout).put(put_versioned_layout))
         .route("/views/open", post(views_open))
         .route("/sessions", get(list_sessions))
         .route("/sidebar", get(list_sidebar))
@@ -163,7 +164,8 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
     if mcp_stub {
         root = root.route("/mcp", any(mcp_missing));
     }
-    root.route("/apps/{id}/{version}/{*path}", get(assets::app_asset))
+    root.route("/shared/v1/fonts/{name}", get(assets::shared_font))
+        .route("/apps/{id}/{version}/{*path}", get(assets::app_asset))
         .route("/_grant/{grant}/apps/{id}/{version}/{*path}", get(assets::granted_app_asset))
         .fallback(assets::shell)
         .with_state(state)
@@ -869,7 +871,7 @@ async fn put_settings(State(s): State<S>, c: Caller, Path(id): Path<String>, Jso
 
 const DEFAULT_ICON: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none"><rect x="4" y="4" width="56" height="56" rx="14" fill="#232329" stroke="#3c3c46" stroke-width="2"/><rect x="19" y="19" width="26" height="26" rx="7" stroke="#d4d4dc" stroke-width="3"/></svg>"##;
 
-async fn app_icon(State(s): State<S>, Path(id): Path<String>) -> Response {
+async fn app_icon(State(s): State<S>, Path(id): Path<String>, headers: axum::http::HeaderMap) -> Response {
     let svg = (|| {
         let app = apps::find_app(&s, &id).ok()??;
         if apps::is_first_party(&app) {
@@ -886,6 +888,20 @@ async fn app_icon(State(s): State<S>, Path(id): Path<String>) -> Response {
     .or_else(|| apps::local_icon(&id))
     .unwrap_or_else(|| DEFAULT_ICON.to_string());
     let etag = format!("\"{}\"", &crate::state::sha256_hex(svg.as_bytes())[..16]);
+    if headers
+        .get(axum::http::header::IF_NONE_MATCH)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.split(',').any(|t| t.trim() == etag || t.trim() == "*"))
+    {
+        return (
+            axum::http::StatusCode::NOT_MODIFIED,
+            [
+                ("cache-control", "no-cache"),
+                ("etag", etag.as_str()),
+            ],
+        )
+            .into_response();
+    }
     (
         [
             ("content-type", "image/svg+xml"),
@@ -900,10 +916,6 @@ async fn app_icon(State(s): State<S>, Path(id): Path<String>) -> Response {
 
 async fn app_token(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
     c.need_shell()?;
-    let app = apps::find_app(&s, &id)?.ok_or_else(|| err(ErrorCode::NotFound, "That app is not installed."))?;
-    if !app.enabled {
-        return Err(forbidden(format!("{} is turned off.", app.manifest.name)));
-    }
     // The view instance is an authenticated claim (`Caller::instance`): `host.webview` binds pages to it and checks
     // every view-scoped op against it, so it is refused when malformed rather than truncated into another identity.
     let instance = match b.get("instance") {
@@ -911,11 +923,31 @@ async fn app_token(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBo
         Some(Value::String(v)) if crate::auth::valid_instance(v) => Some(v.clone()),
         Some(_) => return Err(err(ErrorCode::InvalidInput, "instance must be 1 to 128 printable characters.")),
     };
+    let (app, authority) = if instance.is_some() {
+        let requested = match b.get("context").filter(|v| !v.is_null()) {
+            Some(v) => serde_json::from_value(v.clone()).map_err(|_| err(ErrorCode::InvalidInput, "Invalid view context."))?,
+            None => s.current_context()?,
+        };
+        let context = dispatch::known_context(&s, &requested)?.ok_or_else(|| forbidden("This view's workspace or project is no longer available."))?;
+        let app = apps::visible_app(&s, &context, &id)?.ok_or_else(|| err(ErrorCode::NotFound, "That app is not installed in this context."))?;
+        if let Some(expected) = b.get("install") {
+            if expected["scope"] != json!(app.scope) || expected["sha256"] != json!(app.sha256) || expected["installedAt"] != json!(app.installed_at) {
+                return Err(err(ErrorCode::Conflict, "This view's installation changed. Reopen the view to continue."));
+            }
+        }
+        let authority = caps::ViewAuthority { context, scope: app.scope.clone(), sha256: app.sha256.clone(), installed_at: app.installed_at };
+        (app, Some(authority))
+    } else {
+        (apps::find_app(&s, &id)?.ok_or_else(|| err(ErrorCode::NotFound, "That app is not installed."))?, None)
+    };
+    if !app.enabled {
+        return Err(forbidden(format!("{} is turned off.", app.manifest.name)));
+    }
     let surface = crate::surfaces::token_claim(&s, &app, &b)?;
     let parent = crate::auth::live_token(&s, &c.token_hash)?;
     let ttl = parent.expires_at.map(|expires| (expires - now_ms()).max(0)).unwrap_or(24 * 3600 * 1000).min(24 * 3600 * 1000);
-    let (token, expires_at) = s.mint_token(TokenKind::App, Some(&id), None, json!({ "instance": instance, "surface": surface, "parentToken": c.token_hash }), Some(ttl))?;
-    ok(json!({ "token": token, "expiresAt": expires_at }))
+    let (token, expires_at) = s.mint_token(TokenKind::App, Some(&id), None, json!({ "instance": instance, "surface": surface, "parentToken": c.token_hash, "viewAuthority": authority }), Some(ttl))?;
+    ok(json!({ "token": token, "expiresAt": expires_at, "context": authority.map(|binding| binding.context) }))
 }
 
 async fn catalog(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
@@ -1016,22 +1048,25 @@ async fn put_update_policy(State(s): State<S>, c: Caller, Path(id): Path<String>
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct StartedBody {
     ok: bool,
     error: Option<String>,
     scope: Option<ScopeBody>,
+    sha256: Option<String>,
+    installed_at: Option<i64>,
 }
 
 /// `POST /api/v1/apps/{id}/started` (shell only): the new version of an app started (`ok`) or did not. While it is on probation, a
 /// failure puts the previous version back.
 async fn app_started(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBody(b): JsonBody<StartedBody>) -> ApiResult<Json<Value>> {
     c.need_shell()?;
-    let scope = match b.scope {
-        Some(sc) => Some(scope_of(&s, Some(sc))?),
-        None => None,
+    let (Some(scope), Some(sha256), Some(installed_at)) = (b.scope, b.sha256, b.installed_at) else {
+        return ok(json!({ "probation": false }));
     };
+    let scope = scope_of(&s, Some(scope))?;
     let msg = b.error.as_deref().map(|e| e.chars().take(200).collect::<String>());
-    ok(updates::report_started(&s, &id, scope.as_ref(), b.ok, msg.as_deref())?)
+    ok(updates::report_started(&s, &id, &scope, &sha256, installed_at, b.ok, msg.as_deref())?)
 }
 
 async fn publish(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
@@ -1117,6 +1152,12 @@ async fn put_layout(State(s): State<S>, c: Caller, Query(q): Q, JsonBody(b): Jso
         Some(w) if !w.is_empty() => w.clone(),
         _ => s.current_context()?.workspace,
     };
+    validate_layout(&b)?;
+    s.store.layout_set(&ws, &b)?;
+    ok(b)
+}
+
+fn validate_layout(b: &Value) -> Result<(), ApiError> {
     if !b.is_object() || !b.get("panes").map(|p| p.is_array()).unwrap_or(true) {
         return Err(err(ErrorCode::InvalidInput, "Layout must be an object with a panes array."));
     }
@@ -1125,11 +1166,49 @@ async fn put_layout(State(s): State<S>, c: Caller, Query(q): Q, JsonBody(b): Jso
             return Err(err(ErrorCode::InvalidInput, "mode must be 1, 2 or 3."));
         }
     }
-    if serde_json::to_vec(&b).map(|v| v.len()).unwrap_or(0) > 256 * 1024 {
+    if serde_json::to_vec(b).map(|v| v.len()).unwrap_or(0) > 256 * 1024 {
         return Err(err(ErrorCode::InvalidInput, "Layout is too large."));
     }
-    s.store.layout_set(&ws, &b)?;
-    ok(b)
+    Ok(())
+}
+
+fn layout_destination(s: &S, q: &HashMap<String, String>) -> Result<Context, ApiError> {
+    let workspace = q.get("workspace").filter(|w| !w.is_empty()).ok_or_else(|| {
+        err(ErrorCode::InvalidInput, "A destination workspace is required.")
+    })?;
+    let target = Context { workspace: workspace.clone(), ..Default::default() };
+    dispatch::known_context(s, &target)?.ok_or_else(|| err(ErrorCode::NotFound, "The destination workspace no longer exists."))
+}
+
+fn layout_revision(layout: Option<&Value>) -> String {
+    layout.map_or_else(|| "missing".into(), |value| crate::state::sha256_hex(value.to_string().as_bytes()))
+}
+
+async fn get_versioned_layout(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let target = layout_destination(&s, &q)?;
+    let layout = s.store.layout_get(&target.workspace)?;
+    if let Some(layout) = &layout {
+        validate_layout(layout)?;
+    }
+    ok(json!({ "revision": layout_revision(layout.as_ref()), "layout": layout }))
+}
+
+#[derive(Deserialize)]
+struct LayoutUpdate {
+    revision: String,
+    layout: Value,
+}
+
+async fn put_versioned_layout(State(s): State<S>, c: Caller, Query(q): Q, JsonBody(b): JsonBody<LayoutUpdate>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let target = layout_destination(&s, &q)?;
+    validate_layout(&b.layout)?;
+    let current = s.store.layout_get(&target.workspace)?;
+    if b.revision != layout_revision(current.as_ref()) || !s.store.layout_compare_exchange(&target.workspace, current.as_ref(), &b.layout)? {
+        return Err(err(ErrorCode::Conflict, "The destination layout changed. Try the move again."));
+    }
+    ok(json!({ "revision": layout_revision(Some(&b.layout)) }))
 }
 
 /// Running sessions in a context (CR F4). `context=current` (the default) or `?workspace=…` like the other lists.
@@ -1173,8 +1252,19 @@ async fn list_widgets(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<J
 /// The effective org policy for a context (CONTRACT § 4 "Org policy"). Any authenticated caller: apps read it
 /// to enforce `browser.*` and `dashboard.*`.
 async fn get_policy(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
-    let supplied = ctx_from_query(&s, &q)?;
-    let ctx = dispatch::effective_context(&s, &c.actor, Some(&supplied))?;
+    let ctx = if let Some(view) = view_authority(&c)? {
+        let context = dispatch::known_context(&s, &view.context)?.ok_or_else(|| forbidden("This view's workspace or project is no longer available."))?;
+        if q.contains_key("workspace") {
+            let supplied = ctx_from_query(&s, &q)?;
+            if dispatch::known_context(&s, &supplied)?.as_ref() != Some(&context) {
+                return Err(forbidden("That policy belongs to a different workspace or project."));
+            }
+        }
+        context
+    } else {
+        let supplied = ctx_from_query(&s, &q)?;
+        dispatch::effective_context(&s, &c.actor, Some(&supplied))?
+    };
     ok(crate::policy::response(&s, &ctx))
 }
 
@@ -1276,7 +1366,8 @@ async fn views_open(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>)
     if let Some(own) = &c.app_id {
         if own != &app_id {
             let app = apps::find_app(&s, own)?.ok_or_else(|| forbidden("App not installed."))?;
-            let out = caps::call_in(&s, c.actor.clone(), app.id, Some(ctx), "shell.views", "open", b, c.relay_session.as_deref()).await?;
+            let authority = view_authority(&c)?;
+            let out = caps::call_in(&s, c.actor.clone(), app.id, Some(ctx), "shell.views", "open", b, c.relay_session.as_deref(), authority).await?;
             return match out {
                 CapOutput::Json(v) => ok(v),
                 CapOutput::Stream(_) => Err(err(ErrorCode::Internal, "unexpected stream")),
@@ -1295,7 +1386,15 @@ async fn list_actions(State(s): State<S>, _c: Caller, Query(q): Q) -> ApiResult<
 
 async fn invoke(State(s): State<S>, c: Caller, JsonBody(body): JsonBody<Value>) -> ApiResult<Response> {
     let mode = body.get("mode").and_then(|m| m.as_str()).map(String::from);
-    let req: InvokeRequest = serde_json::from_value(body).map_err(|e| err(ErrorCode::InvalidInput, format!("Request body is not valid: {e}")))?;
+    let mut req: InvokeRequest = serde_json::from_value(body).map_err(|e| err(ErrorCode::InvalidInput, format!("Request body is not valid: {e}")))?;
+    let pinned = match view_authority(&c)? {
+        Some(view) => {
+            req.context.get_or_insert_with(|| view.context.clone());
+            let id = c.app_id.as_deref().ok_or_else(|| forbidden("A view token belongs to an app."))?;
+            Some(view.app(&s, id)?)
+        }
+        None => None,
+    };
     // Data protection (D7): the channel comes from the token, so a caller cannot claim to be the shell.
     let via = match c.kind {
         TokenKind::Cli => Some("cli"),
@@ -1303,9 +1402,15 @@ async fn invoke(State(s): State<S>, c: Caller, JsonBody(body): JsonBody<Value>) 
         _ => None,
     };
     let claim = crate::surfaces::claim_for_invoke(&s, &c, &req.action)?; // a surface token's worker calls are narrowed too (AK7)
+    let invoke = async {
+        match pinned.as_ref() {
+            Some(app) => dispatch::invoke_from_app(&s, c.actor.clone(), req, mode, app).await,
+            None => dispatch::invoke_via(&s, c.actor.clone(), req, mode, via).await,
+        }
+    };
     let resp = match claim {
-        Some(claim) => crate::surfaces::with_claim(claim, dispatch::invoke_via(&s, c.actor.clone(), req, mode, via)).await?,
-        None => dispatch::invoke_via(&s, c.actor.clone(), req, mode, via).await?,
+        Some(claim) => crate::surfaces::with_claim(claim, invoke).await?,
+        None => invoke.await?,
     };
     let code = match &resp {
         InvokeResponse::Ok { .. } => StatusCode::OK,
@@ -1676,6 +1781,13 @@ fn bind_webview_view(c: &Caller, headers: &HeaderMap, op: &str, app_id: &str, ar
     Ok(())
 }
 
+fn view_authority(c: &Caller) -> Result<Option<&caps::ViewAuthority>, ApiError> {
+    if c.instance.is_none() {
+        return Ok(None);
+    }
+    c.view_authority.as_ref().map(Some).ok_or_else(|| forbidden("This view's token has no installation binding. Reopen the view to continue."))
+}
+
 async fn cap_call(State(s): State<S>, c: Caller, Path((capability, op)): Path<(String, String)>, headers: HeaderMap, JsonBody(mut args): JsonBody<Value>) -> ApiResult<Response> {
     let app_id = c.app_id.clone().ok_or_else(|| forbidden("Capabilities are called with an app token."))?;
     if capability == "host.webview" {
@@ -1686,7 +1798,8 @@ async fn cap_call(State(s): State<S>, c: Caller, Path((capability, op)): Path<(S
         return Ok(Json(crate::schedule::app_call(&s, &c.actor, &op, &args)?).into_response());
     }
     crate::surfaces::check_call(&s, &c, &capability, &op, &args)?; // a surface token gets only what its surface lists (AK7)
-    let out = caps::call_in(&s, c.actor.clone(), app_id, None, &capability, &op, args, c.relay_session.as_deref()).await?;
+    let authority = view_authority(&c)?;
+    let out = caps::call_in(&s, c.actor.clone(), app_id, None, &capability, &op, args, c.relay_session.as_deref(), authority).await?;
     Ok(match out {
         CapOutput::Json(v) => Json(v).into_response(),
         CapOutput::Stream(stream) => {
@@ -1705,7 +1818,7 @@ async fn cap_call(State(s): State<S>, c: Caller, Path((capability, op)): Path<(S
 
 async fn get_core_settings(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
     c.need_sc()?;
-    let mut all = s.store.settings_all()?;
+    let mut all = (*s.cached_settings()?).clone();
     all.retain(|key, _| !key.starts_with("relay."));
     all.entry("agent.mode").or_insert(json!("ask"));
     all.entry("theme").or_insert(json!("system"));
@@ -2407,6 +2520,7 @@ async fn revoke_agent(State(s): State<S>, c: Caller, Path(id): Path<String>) -> 
     let agent = s.store.agent_get(&id)?.ok_or_else(|| err(ErrorCode::NotFound, "No such agent."))?;
     s.store.tokens_delete_for_agent(&id)?;
     s.store.agent_set_status(&id, "revoked")?;
+    s.token_changed.notify_waiters();
     s.log(&Actor::User, None, "agent.revoked", None, format!("Disconnected {}", agent.name), "ok", json!({ "agentId": id }), None, None);
     ok(json!({}))
 }

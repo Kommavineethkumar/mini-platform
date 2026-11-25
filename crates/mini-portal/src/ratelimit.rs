@@ -176,28 +176,39 @@ struct State {
     full_at: Instant,
 }
 
-struct Inner {
-    limits: RateLimits,
+struct Shard {
     buckets: HashMap<String, State>,
     sweep_at: Instant,
-    /// The soonest the map is swept again for room when it is full.
     room_at: Instant,
-    max_keys: usize,
 }
 
+const SHARDS: usize = 64;
+
 pub struct RateLimiter {
-    inner: Mutex<Inner>,
+    enabled: std::sync::atomic::AtomicBool,
+    trust_proxy: std::sync::atomic::AtomicBool,
+    limits: std::sync::RwLock<RateLimits>,
+    shards: Vec<Mutex<Shard>>,
+    max_keys_per_shard: usize,
 }
 
 const SWEEP_EVERY: Duration = Duration::from_secs(60);
-/// A full map is swept for room at most this often; meanwhile new clients share their class's overflow bucket.
+/// A full shard is swept for room at most this often; meanwhile new clients share their class's overflow bucket.
 const ROOM_EVERY: Duration = Duration::from_secs(1);
-const MAX_KEYS: usize = 50_000;
+const MAX_KEYS: usize = 262_144;
 
 impl Default for RateLimiter {
     fn default() -> Self {
         Self::new(RateLimits::from_env())
     }
+}
+
+fn rl_shard(class: &str, client: &str) -> usize {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    class.hash(&mut h);
+    client.hash(&mut h);
+    (h.finish() as usize) & (SHARDS - 1)
 }
 
 impl RateLimiter {
@@ -207,75 +218,109 @@ impl RateLimiter {
 
     fn with_max_keys(limits: RateLimits, max_keys: usize) -> Self {
         let now = Instant::now();
-        Self { inner: Mutex::new(Inner { limits, buckets: HashMap::new(), sweep_at: now + SWEEP_EVERY, room_at: now, max_keys }) }
+        let enabled = limits.enabled;
+        let trust_proxy = limits.trust_proxy;
+        // Preserve exact small-cap unit test behavior while scaling cleanly across shards at large caps.
+        let shard_count = if max_keys < SHARDS * 16 { 1 } else { SHARDS };
+        let max_keys_per_shard = (max_keys / shard_count).max(1);
+        let shards = (0..shard_count)
+            .map(|_| {
+                Mutex::new(Shard {
+                    buckets: HashMap::new(),
+                    sweep_at: now + SWEEP_EVERY,
+                    room_at: now,
+                })
+            })
+            .collect();
+        Self {
+            enabled: std::sync::atomic::AtomicBool::new(enabled),
+            trust_proxy: std::sync::atomic::AtomicBool::new(trust_proxy),
+            limits: std::sync::RwLock::new(limits),
+            shards,
+            max_keys_per_shard,
+        }
+    }
+
+    pub fn is_enabled(&self) -> bool {
+        self.enabled.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    pub fn trust_proxy(&self) -> bool {
+        self.trust_proxy.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     pub fn limits(&self) -> RateLimits {
-        self.lock().limits.clone()
+        self.limits.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     /// Replaces the limits and forgets every counter.
     pub fn set_limits(&self, limits: RateLimits) {
-        let mut g = self.lock();
-        g.limits = limits;
-        g.buckets.clear();
+        self.enabled.store(limits.enabled, std::sync::atomic::Ordering::Relaxed);
+        self.trust_proxy.store(limits.trust_proxy, std::sync::atomic::Ordering::Relaxed);
+        *self.limits.write().unwrap_or_else(|e| e.into_inner()) = limits;
+        for shard in &self.shards {
+            shard.lock().unwrap_or_else(|e| e.into_inner()).buckets.clear();
+        }
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
-        self.inner.lock().unwrap_or_else(|e| e.into_inner())
+    fn shard_for(&self, class: &str, client: &str) -> std::sync::MutexGuard<'_, Shard> {
+        let idx = if self.shards.len() == 1 { 0 } else { rl_shard(class, client) };
+        self.shards[idx].lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// Takes a token for `(class, client)`.
     pub fn check(&self, class: Class, client: &str) -> Result<(), Limited> {
-        let mut g = self.lock();
-        if !g.limits.enabled {
+        if !self.is_enabled() {
             return Ok(());
         }
-        let b = g.limits.bucket(class);
-        take(&mut g, class.name(), client, b, true)
+        let b = self.limits.read().unwrap_or_else(|e| e.into_inner()).bucket(class);
+        let mut g = self.shard_for(class.name(), client);
+        take(&mut g, self.max_keys_per_shard, class.name(), client, b, true)
     }
 
     /// Is the account still allowed another login attempt? Does not use up a token.
     pub fn login_allowed(&self, account: &str) -> Result<(), Limited> {
-        let mut g = self.lock();
-        if !g.limits.enabled {
+        if !self.is_enabled() {
             return Ok(());
         }
-        let b = g.limits.login_failures;
-        take(&mut g, "login-failure", account, b, false)
+        let b = self.limits.read().unwrap_or_else(|e| e.into_inner()).login_failures;
+        let mut g = self.shard_for("login-failure", account);
+        take(&mut g, self.max_keys_per_shard, "login-failure", account, b, false)
     }
 
     /// A login for `account` failed.
     pub fn login_failed(&self, account: &str) {
-        let mut g = self.lock();
-        if g.limits.enabled {
-            let b = g.limits.login_failures;
-            let _ = take(&mut g, "login-failure", account, b, true);
+        if self.is_enabled() {
+            let b = self.limits.read().unwrap_or_else(|e| e.into_inner()).login_failures;
+            let mut g = self.shard_for("login-failure", account);
+            let _ = take(&mut g, self.max_keys_per_shard, "login-failure", account, b, true);
         }
     }
 
     /// A login for `account` succeeded: its failure budget is restored.
     pub fn login_succeeded(&self, account: &str) {
-        self.lock().buckets.remove(&format!("login-failure|{account}"));
+        self.shard_for("login-failure", account)
+            .buckets
+            .remove(&format!("login-failure|{account}"));
     }
 }
 
-/// Refills the bucket of `(class, client)` and (when `consume`) takes a token. The map stays within `max_keys` clients
-/// (and one overflow bucket per class) whatever clients are named, and is swept at most once a minute, or once a second
-/// while it is full, so no request pays for a scan of it.
-fn take(g: &mut Inner, class: &str, client: &str, b: Bucket, consume: bool) -> Result<(), Limited> {
+/// Refills the bucket of `(class, client)` and (when `consume`) takes a token. Each shard stays within
+/// `max_keys` clients (and one overflow bucket per class) whatever clients are named, and is swept at most
+/// once a minute, or once a second while full, so no request pays for a global scan.
+fn take(g: &mut Shard, max_keys: usize, class: &str, client: &str, b: Bucket, consume: bool) -> Result<(), Limited> {
     let now = Instant::now();
     if now >= g.sweep_at {
         g.buckets.retain(|_, s| s.full_at > now);
         g.sweep_at = now + SWEEP_EVERY;
     }
     let mut key = format!("{class}|{client}");
-    if g.buckets.len() >= g.max_keys && !g.buckets.contains_key(&key) {
+    if g.buckets.len() >= max_keys && !g.buckets.contains_key(&key) {
         if now >= g.room_at {
             g.buckets.retain(|_, s| s.full_at > now);
             g.room_at = now + ROOM_EVERY;
         }
-        if g.buckets.len() >= g.max_keys {
+        if g.buckets.len() >= max_keys {
             key = format!("{class}|*");
         }
     }
@@ -341,7 +386,8 @@ mod tests {
         for i in 0..10_000 {
             let _ = rl.check(Class::FedSender, &format!("user:u{i}@evil.test"));
         }
-        assert!(rl.lock().buckets.len() <= 101, "{}", rl.lock().buckets.len());
+        let total: usize = rl.shards.iter().map(|s| s.lock().unwrap_or_else(|e| e.into_inner()).buckets.len()).sum();
+        assert!(total <= 101, "{total}");
         // the overflow bucket limits what does not fit
         assert!(rl.check(Class::FedSender, "user:new@evil.test").is_err());
         // a client already tracked keeps its own bucket

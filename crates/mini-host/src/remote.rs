@@ -591,9 +591,12 @@ pub fn build_snapshot(state: &S) -> Result<Value, ApiError> {
 }
 
 pub fn build_snapshot_for(state: &S, caller_relay_session: Option<&str>) -> Result<Value, ApiError> {
+    build_snapshot_in(state, caller_relay_session, &state.current_context()?)
+}
+
+fn build_snapshot_in(state: &S, caller_relay_session: Option<&str>, ctx: &Context) -> Result<Value, ApiError> {
     let now = now_ms();
-    let ctx = state.current_context()?;
-    let visible = apps::visible_apps(state, &ctx)?;
+    let visible = apps::visible_apps(state, ctx)?;
 
     let mirror = state.remote.shell.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let relay_entry: Option<(String, RelayShellEntry)> = match caller_relay_session {
@@ -700,7 +703,7 @@ pub fn build_snapshot_for(state: &S, caller_relay_session: Option<&str>) -> Resu
         })
         .collect();
 
-    let sessions: Vec<Value> = apps::list_sessions(state, &ctx)?
+    let sessions: Vec<Value> = apps::list_sessions(state, ctx)?
         .as_array()
         .cloned()
         .unwrap_or_default()
@@ -720,8 +723,8 @@ pub fn build_snapshot_for(state: &S, caller_relay_session: Option<&str>) -> Resu
         })
         .collect();
 
-    let agent_runs = build_agent_runs(state, &ctx);
-    let routines = build_routines(state, &ctx, &visible);
+    let agent_runs = build_agent_runs(state, ctx);
+    let routines = build_routines(state, ctx, &visible);
 
     let activity_rows: Vec<Value> = state
         .store
@@ -751,6 +754,7 @@ pub fn build_snapshot_for(state: &S, caller_relay_session: Option<&str>) -> Resu
 
     Ok(json!({
         "version": 1,
+        "contextBoundActions": true,
         "at": now,
         "viewer": {
             "scope": if caller_relay_session.is_some() { "relay" } else { "host" },
@@ -765,7 +769,7 @@ pub fn build_snapshot_for(state: &S, caller_relay_session: Option<&str>) -> Resu
             "account": ctx.account,
             "org": ctx.org,
             "workspace": ctx.workspace,
-            "workspaceName": workspace_name_of(state, &ctx),
+            "workspaceName": workspace_name_of(state, ctx),
             "project": ctx.project,
         },
         "shell": {
@@ -820,6 +824,18 @@ pub async fn execute_remote_command(
     execute_remote_command_for(state, cmd, via_paired, None).await
 }
 
+fn require_action_context(state: &S, active: &Context, cmd: &Value) -> Result<(), ApiError> {
+    let context = cmd.get("context").filter(|v| !v.is_null()).ok_or_else(|| {
+        err(ErrorCode::Conflict, "Reopen or update Remote before running an action so it can name the workspace and project.")
+    })?;
+    let target: Context = serde_json::from_value(context.clone())
+        .map_err(|_| err(ErrorCode::InvalidInput, "The Remote action context is invalid."))?;
+    if &target != active || dispatch::known_context(state, &target)?.is_none() {
+        return Err(err(ErrorCode::Conflict, "The desktop workspace or project changed. Refresh Remote and try again."));
+    }
+    Ok(())
+}
+
 pub async fn execute_remote_command_for(
     state: &S,
     cmd: Value,
@@ -830,17 +846,20 @@ pub async fn execute_remote_command_for(
         .get("op")
         .and_then(Value::as_str)
         .ok_or_else(|| err(ErrorCode::InvalidInput, "Command op is required."))?;
-    if via_paired {
-        let policy = state.remote.pairing.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|p| (p.scope.clone(), p.selected_apps.clone()));
-        let (scope, apps) = policy.ok_or_else(|| forbidden("This pairing session has ended."))?;
-        if !remote_access::allows(&scope, &apps, &build_snapshot(state)?, &cmd) {
-            return Err(forbidden("This command is outside your paired access scope."));
-        }
-    }
     if cmd.get("deadline").and_then(Value::as_i64).is_some_and(|d| d <= now_ms()) {
         return Err(err(ErrorCode::RequestExpired, "Command deadline elapsed."));
     }
     let ctx = state.current_context()?;
+    if op == "invoke_action" {
+        require_action_context(state, &ctx, &cmd)?;
+    }
+    if via_paired {
+        let policy = state.remote.pairing.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|p| (p.scope.clone(), p.selected_apps.clone()));
+        let (scope, apps) = policy.ok_or_else(|| forbidden("This pairing session has ended."))?;
+        if !remote_access::allows(&scope, &apps, &build_snapshot_in(state, None, &ctx)?, &cmd) {
+            return Err(forbidden("This command is outside your paired access scope."));
+        }
+    }
 
     match op {
         "invoke_action" => {
@@ -855,7 +874,7 @@ pub async fn execute_remote_command_for(
             let req = InvokeRequest {
                 action,
                 input,
-                context: None,
+                context: Some(ctx),
                 task: None,
                 wait_ms: 15_000,
             };
@@ -1562,13 +1581,7 @@ fn spawn_relay_pump(
             );
             let secret = sec_push.clone();
             let res = tokio::task::spawn_blocking(move || {
-                let agent: ureq::Agent = ureq::Agent::config_builder()
-                    .http_status_as_error(false)
-                    .proxy(None)
-                    .timeout_global(Some(Duration::from_secs(8)))
-                    .build()
-                    .into();
-                agent
+                relay_short_agent()
                     .put(&target)
                     .header("x-relay-host-secret", &secret)
                     .send_json(json!({ "snapshot": snapshot }))
@@ -1627,13 +1640,7 @@ fn spawn_relay_pump(
             );
             let secret = relay_host_secret.clone();
             let poll_task = tokio::task::spawn_blocking(move || {
-                let agent: ureq::Agent = ureq::Agent::config_builder()
-                    .http_status_as_error(false)
-                    .proxy(None)
-                    .timeout_global(Some(Duration::from_secs(18)))
-                    .build()
-                    .into();
-                agent
+                relay_poll_agent()
                     .get(&poll_url)
                     .header("x-relay-host-secret", &secret)
                     .call()
@@ -1710,13 +1717,7 @@ fn spawn_relay_pump(
                     );
                     let secret2 = relay_host_secret.clone();
                     let _ = tokio::task::spawn_blocking(move || {
-                        let agent: ureq::Agent = ureq::Agent::config_builder()
-                            .http_status_as_error(false)
-                            .proxy(None)
-                            .timeout_global(Some(Duration::from_secs(8)))
-                            .build()
-                            .into();
-                        let _ = agent
+                        let _ = relay_short_agent()
                             .post(&res_url)
                             .header("x-relay-host-secret", &secret2)
                             .send_json(json!({
@@ -1730,6 +1731,30 @@ fn spawn_relay_pump(
             }
         }
     });
+}
+
+fn relay_short_agent() -> &'static ureq::Agent {
+    static AGENT: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
+    AGENT.get_or_init(|| {
+        ureq::Agent::config_builder()
+            .http_status_as_error(false)
+            .proxy(None)
+            .timeout_global(Some(Duration::from_secs(8)))
+            .build()
+            .into()
+    })
+}
+
+fn relay_poll_agent() -> &'static ureq::Agent {
+    static AGENT: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
+    AGENT.get_or_init(|| {
+        ureq::Agent::config_builder()
+            .http_status_as_error(false)
+            .proxy(None)
+            .timeout_global(Some(Duration::from_secs(18)))
+            .build()
+            .into()
+    })
 }
 
 // ------------------------------------------------------------------ HTTP Handlers
@@ -2800,12 +2825,14 @@ mod tests {
             .await
             .unwrap();
         let mut events_rx = host.state.events.subscribe();
+        let context = host.state.current_context().unwrap();
         // The agent app is not installed here: the turn fails, but the open Agent views still hear start and done.
         let _ = execute_remote_command(
             &host.state,
             json!({
                 "op": "invoke_action",
                 "action": "agent.ask.v1",
+                "context": context,
                 "input": { "prompt": "hi", "conversationId": "conv_1" },
                 "follow": false
             }),
@@ -2824,7 +2851,7 @@ mod tests {
         }
         assert_eq!(phases, vec!["start", "done"]);
         // Other actions say nothing to the Agent app.
-        let _ = execute_remote_command(&host.state, json!({ "op": "invoke_action", "action": "notes.create.v1", "input": {} }), false).await;
+        let _ = execute_remote_command(&host.state, json!({ "op": "invoke_action", "action": "notes.create.v1", "context": context, "input": {} }), false).await;
         while let Ok(ev) = events_rx.try_recv() {
             assert!(!(ev.kind == "app.event" && ev.payload["name"] == json!(AGENT_REMOTE_PROMPT_EVENT)));
         }

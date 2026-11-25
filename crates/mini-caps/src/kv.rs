@@ -6,6 +6,23 @@ use serde_json::{json, Value};
 pub const MAX_VALUE_BYTES: usize = 1024 * 1024;
 const MAX_KEY_BYTES: usize = 512;
 
+/// Counts serialized JSON byte length without allocating a buffer.
+struct LenWriter(usize);
+impl std::io::Write for LenWriter {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0 += buf.len();
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+fn json_byte_len(v: &Value) -> usize {
+    let mut w = LenWriter(0);
+    if serde_json::to_writer(&mut w, v).is_ok() { w.0 } else { usize::MAX }
+}
+
 pub struct KvCap;
 
 fn app_id(call: &CapCall) -> MiniResult<&str> {
@@ -71,37 +88,35 @@ impl Capability for KvCap {
                 }
                 "set" | "setGuarded" => {
                     let key = key_of(&call.args)?;
-                    let value = call.args.get("value").cloned().unwrap_or(Value::Null);
-                    let size = serde_json::to_vec(&value)
-                        .map(|v| v.len())
-                        .unwrap_or(usize::MAX);
+                    let value = call.args.get("value").unwrap_or(&Value::Null);
+                    let size = json_byte_len(value);
                     if size > MAX_VALUE_BYTES {
                         return Err(MiniError::invalid("value is larger than 1 MB")
                             .with_detail(json!({ "size": size })));
                     }
-                    env.kv_set(&ns, key, &value)?;
+                    env.kv_set(&ns, key, value)?;
                     changed(key);
                     json(json!({ "ok": true }))
                 }
                 "compareExchange" => {
                     // Wrappers distinguish a missing key from a stored JSON null.
-                    let parse = |name: &str| -> MiniResult<Option<Value>> {
+                    let parse = |name: &str| -> MiniResult<Option<&Value>> {
                         let wrapper = call.args.get(name).and_then(Value::as_object).ok_or_else(|| MiniError::invalid(format!("{name} must be an object")))?;
                         match wrapper.get("present").and_then(Value::as_bool) {
                             Some(false) if !wrapper.contains_key("value") => Ok(None),
-                            Some(true) if wrapper.contains_key("value") => Ok(wrapper.get("value").cloned()),
+                            Some(true) if wrapper.contains_key("value") => Ok(wrapper.get("value")),
                             _ => Err(MiniError::invalid(format!("invalid {name} wrapper"))),
                         }
                     };
                     let expected = parse("expected")?;
                     let value = parse("replacement")?;
-                    for v in [expected.as_ref(), value.as_ref()].into_iter().flatten() {
-                        if serde_json::to_vec(v).map(|b| b.len()).unwrap_or(usize::MAX) > MAX_VALUE_BYTES {
+                    for v in [expected, value].into_iter().flatten() {
+                        if json_byte_len(v) > MAX_VALUE_BYTES {
                             return Err(MiniError::invalid("value is larger than 1 MB"));
                         }
                     }
                     let key = key_of(&call.args)?;
-                    let swapped = env.kv_compare_exchange(&ns, key, expected.as_ref(), value.as_ref())?;
+                    let swapped = env.kv_compare_exchange(&ns, key, expected, value)?;
                     if swapped { changed(key); }
                     json(json!({ "swapped": swapped }))
                 }
@@ -114,7 +129,9 @@ impl Capability for KvCap {
                 "list" | "listGuarded" => {
                     let prefix = opt_str(&call.args, "prefix").unwrap_or("");
                     let mut keys = env.kv_list(&ns, prefix)?;
-                    keys.sort();
+                    if !keys.windows(2).all(|w| w[0] <= w[1]) {
+                        keys.sort();
+                    }
                     json(json!({ "keys": keys }))
                 }
                 other => Err(unknown_op("storage.kv", other)),

@@ -198,6 +198,10 @@ pub async fn guard(State(state): State<S>, mut req: Request, next: Next) -> Resp
             if let Some(font) = font_for(&path) {
                 return ([(header::CONTENT_TYPE, "font/woff2"), (header::CACHE_CONTROL, "public, max-age=31536000, immutable")], font).into_response();
             }
+            // An app's sandboxed frame asks for the shared fonts with no cookie: public bytes, by exact name only.
+            if let Some(font) = crate::assets::shared_font_at(&path) {
+                return font;
+            }
         }
         return if method == Method::GET && path == "/" {
             private(Html(PAIR_PAGE.replace("__PAGE__", super::registry::PAGE).replace("__COMPUTER__", &sysinfo::System::host_name().unwrap_or_else(|_| "Your Mini computer".into()).replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;"))).into_response())
@@ -205,7 +209,7 @@ pub async fn guard(State(state): State<S>, mut req: Request, next: Next) -> Resp
             StatusCode::UNAUTHORIZED.into_response()
         };
     }
-    if let Some(caller) = &caller {
+    if let Some(caller) = caller {
         if caller.read_only && (path.starts_with("/api/") || path == "/mcp")
             && !crate::auth::read_only_route_allowed(&method, &path)
         {
@@ -214,6 +218,8 @@ pub async fn guard(State(state): State<S>, mut req: Request, next: Next) -> Resp
         if let Some(id) = &caller.relay_session {
             state.relay.sessions.lock().unwrap().touch(id);
         }
+        // Pass the already-verified Caller to inner Axum handlers so they do not re-authenticate.
+        req.extensions_mut().insert(caller);
     }
     // Cookies authorize resources and bootstrap only; API authorization remains the host's bearer check.
     req.extensions_mut().insert(Relayed { asset_grant: asset_prefix.is_some(), link_read });
@@ -303,14 +309,11 @@ fn private(mut response: Response) -> Response {
 }
 
 const PAIR_PAGE: &str = include_str!("pair.html");
-// Same files as @mini/kit ships, so the pairing page and the app share one face. woff2 is compressed already.
-static FONT_SANS: &[u8] = include_bytes!("../../../../ui/kit/src/fonts/GoogleSans-Variable-Latin.woff2");
-static FONT_MONO: &[u8] = include_bytes!("../../../../ui/kit/src/fonts/GoogleSansCode-Variable-Latin.woff2");
 
 pub(super) fn font_for(path: &str) -> Option<&'static [u8]> {
     match path {
-        "/_relay/font/sans.woff2" => Some(FONT_SANS),
-        "/_relay/font/mono.woff2" => Some(FONT_MONO),
+        "/_relay/font/sans.woff2" => Some(crate::assets::FONT_SANS),
+        "/_relay/font/mono.woff2" => Some(crate::assets::FONT_MONO),
         _ => None,
     }
 }

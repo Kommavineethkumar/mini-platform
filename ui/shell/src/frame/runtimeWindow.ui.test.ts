@@ -97,7 +97,7 @@ it("the window menu shows main, merges into it, attaches and closes", async () =
   act(() => el.querySelector<HTMLElement>('[aria-label="Window options"]')!.click());
   expect(isOff(menuItem("Move all to main window")!)).toBe(false);
   await act(async () => { menuItem("Move all to main window")!.click(); });
-  expect(posted.find((p) => p.type === "runtime.send")).toMatchObject({ to: "main", edge: "auto", closeSource: true, views: [{ appId: "dev.test.app", viewId: "main" }] });
+  expect(posted.find((p) => p.type === "runtime.send")).toMatchObject({ to: "main", edge: "auto", views: [{ appId: "dev.test.app", viewId: "main" }] });
 
   act(() => el.querySelector<HTMLElement>('[aria-label="Window options"]')!.click());
   act(() => menuItem("Attach to window")!.click());
@@ -108,6 +108,45 @@ it("the Windows button opens the switcher inside this window", async () => {
   const el = await show([item("dev.test.app", "a1")]);
   await act(async () => { el.querySelector<HTMLElement>('.pop-bar [aria-label="Windows"]')!.click(); });
   expect(document.querySelector('[role="dialog"][aria-label="Windows"]')).not.toBeNull();
+});
+
+it("Move all keeps a pane opened in flight and closes only after an acknowledged move empties the source", async () => {
+  const el = await show([item("dev.test.app", "a1"), item("dev.test.two", "b1")]);
+  const { receiveRuntimeSent } = await import("../state/runtimeBus");
+  const { loadRuntimeLayout } = await import("../state/runtimeStore");
+  const runtimeId = m.store.runtime.peek().id;
+  await act(async () => { m.store.peerWindows.value = [{ windowId: "main", title: "Main", views: [], focusedAt: 0, main: true }]; });
+
+  const moveAll = () => {
+    posted.length = 0;
+    act(() => el.querySelector<HTMLElement>('[aria-label="Window options"]')?.click());
+    act(() => menuItem("Move all to main window")?.click());
+    return posted.find((p) => p.type === "runtime.send");
+  };
+  const close = { type: "window", op: "close" };
+  const partial = moveAll();
+  expect(partial?.views).toHaveLength(2);
+  await act(async () => { expect(receiveRuntimeSent({ nonce: partial?.nonce, accepted: [1] })).toBe(true); });
+  expect(m.store.layout.value.items.map((i) => i.id)).toEqual(["v_a1"]);
+  expect(posted).not.toContainEqual(close);
+
+  const first = moveAll();
+  expect(first).toMatchObject({ to: "main", closeSource: false, views: [{ appId: "dev.test.app", viewId: "main" }] });
+  await act(async () => { expect(m.store.openView({ appId: "dev.test.two", slot: "pane", placement: "beside" })).toBeTruthy(); });
+  await act(async () => { expect(receiveRuntimeSent({ nonce: first?.nonce, accepted: [0] })).toBe(true); });
+  expect(m.store.layout.value.items.map((i) => i.appId)).toEqual(["dev.test.two"]);
+  expect(posted).not.toContainEqual(close);
+  m.store.flushSave();
+  expect(loadRuntimeLayout(runtimeId)?.items.map((i) => i.appId)).toEqual(["dev.test.two"]);
+
+  const last = moveAll();
+  expect(last).toMatchObject({ views: [{ appId: "dev.test.two", viewId: "main" }] });
+  expect(posted).not.toContainEqual(close);
+  await act(async () => { expect(receiveRuntimeSent({ nonce: last?.nonce, accepted: [0] })).toBe(true); });
+  expect(m.store.layout.value.items).toEqual([]);
+  expect(posted).toContainEqual(close);
+  expect(loadRuntimeLayout(runtimeId)).toBeNull();
+  expect(m.store.openView({ appId: "dev.test.app" })).toBeNull();
 });
 
 it("Ctrl/Cmd+W closes the focused view, and the last one takes the window with it", async () => {

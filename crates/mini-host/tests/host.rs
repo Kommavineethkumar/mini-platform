@@ -37,7 +37,7 @@ impl Capability for StubKv {
             let key = call.args["key"].as_str().unwrap_or_default().to_string();
             let env = call.env.clone();
             Ok(CapOutput::Json(match call.op.as_str() {
-                "get" => json!({ "value": env.kv_get(&ns, &key)? }),
+                "get" => json!({ "value": env.kv_get(&ns, &key)?, "workspace": call.context.workspace }),
                 "set" => {
                     env.kv_set(&ns, &key, &call.args["value"])?;
                     json!({})
@@ -463,7 +463,7 @@ async fn install_review_contexts_settings_kv_uninstall() {
     assert_eq!(st, 401);
     let (_, cur) = t.get("/api/v1/apps", &t.shell).await;
     assert_eq!(cur.as_array().unwrap().len(), 1);
-    assert!(!t._dir.path().join("profile/packages/dev.test.notes/1.0.0").exists());
+    assert!(!t._dir.path().join("profile/packages/dev.test.notes").exists());
     let (st, _) = t.delete("/api/v1/apps/dev.test.notes?scope=user", &t.shell).await;
     assert_eq!(st, 404);
 
@@ -482,6 +482,92 @@ impl T {
     async fn patch_ws(&self, id: &str, body: Value) -> (u16, Value) {
         call("PATCH", self.url(&format!("/api/v1/local/workspaces/{id}")), Some(self.shell.clone()), Some(body)).await
     }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn versioned_layout_rejects_a_concurrent_overwrite_and_accepts_the_merged_retry() {
+    let t = start(false).await;
+    let (status, workspace) = t.post("/api/v1/local/workspaces", &t.shell, json!({"name": "Destination"})).await;
+    assert_eq!(status, 200, "{workspace}");
+    let workspace = workspace["id"].as_str().unwrap();
+    let path = format!("/api/v1/layout/versioned?workspace={workspace}");
+    let legacy = format!("/api/v1/layout?workspace={workspace}");
+    let pane = |id: &str| json!({"id": id, "appId": "dev.test.notes", "viewId": "main", "slot": "pane", "params": {"note": id}});
+    let original = json!({"mode": "1", "panes": [pane("existing")]});
+    assert_eq!(t.put(&legacy, &t.shell, original.clone()).await.0, 200);
+    let ((left_status, left), (right_status, right)) = tokio::join!(t.get(&path, &t.shell), t.get(&path, &t.shell));
+    assert_eq!((left_status, right_status), (200, 200));
+    assert_eq!(left, right);
+    assert_eq!(left["layout"], original);
+
+    let update = |snapshot: &Value, id: &str| {
+        let mut next = snapshot["layout"].clone();
+        let panes = next["panes"].as_array_mut().unwrap();
+        panes.push(pane(id));
+        next["mode"] = json!(panes.len().to_string());
+        json!({"revision": snapshot["revision"], "layout": next})
+    };
+    let (left_write, right_write) = tokio::join!(t.put(&path, &t.shell, update(&left, "left")), t.put(&path, &t.shell, update(&right, "right")));
+    let retry = match (left_write.0, right_write.0) {
+        (200, 409) => "right",
+        (409, 200) => "left",
+        _ => panic!("expected one compare-and-set winner: {left_write:?}, {right_write:?}"),
+    };
+    let (status, current) = t.get(&path, &t.shell).await;
+    assert_eq!(status, 200, "{current}");
+    assert_ne!(current["revision"], left["revision"]);
+    let invalid = json!({"revision": current["revision"], "layout": {"mode": "9", "panes": []}});
+    assert_eq!(t.put(&path, &t.shell, invalid).await.0, 400);
+    assert_eq!(t.get(&path, &t.shell).await, (200, current.clone()));
+    assert_eq!(t.put(&path, &t.shell, update(&current, retry)).await.0, 200);
+    let (status, saved) = t.get(&legacy, &t.shell).await;
+    assert_eq!(status, 200, "{saved}");
+    let mut ids: Vec<_> = saved["panes"].as_array().unwrap().iter().map(|p| p["id"].as_str().unwrap()).collect();
+    ids.sort_unstable();
+    assert_eq!(ids, ["existing", "left", "right"]);
+    assert_eq!(t.get("/api/v1/layout/versioned?workspace=local:removed", &t.shell).await.0, 404);
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn action_approval_stays_in_its_workspace_and_has_one_decision() {
+    let t = start(true).await;
+    t.install(&notes_pkg(&t.pkgs), json!({ "kind": "user" }), &[]).await;
+    let agent = t.external_token("Test agent").await;
+    let (_, contexts) = t.get("/api/v1/contexts", &t.shell).await;
+    let original = contexts["active"]["workspace"].as_str().unwrap();
+    let (st, other) = t.post("/api/v1/local/workspaces", &t.shell, json!({ "name": "Work" })).await;
+    assert_eq!(st, 200, "{other}");
+
+    let invoke = "/api/v1/actions/invoke";
+    let mut action = json!({ "action": "notes.create.v1", "input": { "text": "Draft" } });
+    let (st, pending) = t.post(invoke, &agent, action.clone()).await;
+    assert_eq!(st, 202, "{pending}");
+    let request = pending["request"].as_str().unwrap();
+    let (st, decision) = t.post(&format!("/api/v1/requests/{request}/decide"), &t.shell, json!({ "decision": "allow_once" })).await;
+    assert_eq!(st, 200, "{decision}");
+    assert_eq!(decision["detail"]["context"]["workspace"], original);
+
+    let (st, active) = t.put("/api/v1/contexts/active", &t.shell, json!({ "workspace": other["id"] })).await;
+    assert_eq!(st, 200, "{active}");
+    let (st, pending) = t.post(invoke, &agent, action.clone()).await;
+    assert_eq!(st, 202, "the second workspace needs its own approval: {pending}");
+
+    action["context"] = decision["detail"]["context"].clone();
+    let (st, run) = t.post(invoke, &agent, action).await;
+    assert_eq!(st, 200, "the original workspace can still use its approval: {run}");
+
+    let request = pending["request"].as_str().unwrap();
+    let url = format!("/api/v1/requests/{request}/decide");
+    let (allow, deny) = tokio::join!(
+        t.post(&url, &t.shell, json!({ "decision": "allow_once" })),
+        t.post(&url, &t.shell, json!({ "decision": "deny" })),
+    );
+    assert!(matches!((allow.0, deny.0), (200, 409) | (409, 200)), "{allow:?} {deny:?}");
+    let (_, final_request) = t.get(&format!("/api/v1/requests/{request}"), &t.shell).await;
+    let winner = if allow.0 == 200 { allow.1 } else { deny.1 };
+    assert_eq!(final_request["decision"], winner["decision"]);
+    t.host.stop().await.unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -921,14 +1007,26 @@ async fn dev_mode_shell_token_and_port_fallback() {
 // ---------------------------------------------------------------- host follow-ups
 
 /// Worker stub whose `*.hang.v1` actions park until `stop` is called for the app.
-#[derive(Default)]
 struct HangState {
+    app_id: &'static str,
     notify: tokio::sync::Notify,
     running: std::sync::atomic::AtomicUsize,
 }
 
+impl Default for HangState {
+    fn default() -> Self {
+        Self { app_id: "dev.test.term", notify: tokio::sync::Notify::new(), running: std::sync::atomic::AtomicUsize::new(0) }
+    }
+}
+
 #[derive(Clone, Default)]
 struct HangWorker(Arc<HangState>);
+
+impl HangWorker {
+    fn for_app(app_id: &'static str) -> Self {
+        Self(Arc::new(HangState { app_id, ..Default::default() }))
+    }
+}
 
 impl WorkerExecutor for HangWorker {
     fn run(&self, _app: InstalledApp, _action: String, _input: Value, _actor: Actor, _context: Context, _task: Option<String>, _env: Arc<dyn HostEnv>) -> BoxFuture<'static, MiniResult<Value>> {
@@ -946,7 +1044,7 @@ impl WorkerExecutor for HangWorker {
     }
     fn stop(&self, app_id: &str) -> usize {
         let n = self.0.running.load(std::sync::atomic::Ordering::SeqCst);
-        if app_id == "dev.test.term" {
+        if app_id == self.0.app_id {
             self.0.notify.notify_waiters();
             n
         } else {
@@ -1146,6 +1244,93 @@ async fn actions_invoke_wait_lets_a_worker_wait_for_its_own_request() {
     t.host.stop().await.unwrap();
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn view_tokens_keep_the_original_workspace_and_installation() {
+    let t = start(false).await;
+    let ws1 = t.get("/api/v1/contexts", &t.shell).await.1["active"]["workspace"].as_str().unwrap().to_string();
+    let (st, ws2) = t.post("/api/v1/local/workspaces", &t.shell, json!({ "name": "Side" })).await;
+    assert_eq!(st, 200);
+    let ws2 = ws2["id"].as_str().unwrap();
+    let pkg = notes_pkg(&t.pkgs);
+    let app = t.install(&pkg, json!({"kind":"user"}), &[]).await;
+    let token = t.app_token("dev.test.notes").await;
+
+    t.install(&pkg, json!({"kind":"workspace","id":ws2}), &[]).await;
+    assert_eq!(t.put("/api/v1/contexts/active", &t.shell, json!({"workspace":ws2})).await.0, 200);
+    let (st, old_view) = t.post("/api/v1/cap/storage.kv/get", &token, json!({"key":"check"})).await;
+    assert_eq!(st, 200, "{old_view}");
+    assert_eq!(old_view["workspace"], ws1);
+    let fresh = t.app_token("dev.test.notes").await;
+    assert_eq!(t.post("/api/v1/cap/storage.kv/get", &fresh, json!({"key":"check"})).await.1["workspace"], ws2);
+
+    t.install(&pkg, json!({"kind":"workspace","id":ws1}), &[]).await;
+    assert_eq!(t.post("/api/v1/cap/storage.kv/get", &token, json!({"key":"check"})).await.0, 403);
+    let (st, _) = t.post("/api/v1/apps/dev.test.notes/token", &t.shell, json!({
+        "instance":"i1", "context":{"workspace":ws1}, "install":{"scope":app["scope"],"sha256":app["sha256"],"installedAt":app["installedAt"]}
+    })).await;
+    assert_eq!(st, 409, "renewal must not bind a stale frame to the replacement installation");
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn view_action_dispatch_uses_the_bound_caller_install() {
+    let t = start(true).await;
+    let (_, contexts) = t.get("/api/v1/contexts", &t.shell).await;
+    let ws1 = contexts["active"]["workspace"].as_str().unwrap();
+    let (status, other) = t.post("/api/v1/local/workspaces", &t.shell, json!({ "name": "Other" })).await;
+    assert_eq!(status, 200);
+    let ws2 = other["id"].as_str().unwrap();
+    t.install(&notes_pkg(&t.pkgs), json!({ "kind": "workspace", "id": ws1 }), &[]).await;
+
+    let caller = "dev.test.actioncaller";
+    let package = simple_pkg(&t.pkgs, caller, json!([{ "id": "actions.invoke" }]));
+    t.install(&package, json!({ "kind": "user" }), &["actions.invoke"]).await;
+    let token = t.app_token(caller).await;
+    t.install(&package, json!({ "kind": "workspace", "id": ws2 }), &[]).await;
+    assert_eq!(t.put("/api/v1/contexts/active", &t.shell, json!({ "workspace": ws2 })).await.0, 200);
+
+    let body = json!({ "action": "notes.list.v1" });
+    for route in ["/api/v1/actions/invoke", "/api/v1/cap/actions.invoke/invoke"] {
+        let (status, result) = t.post(route, &token, body.clone()).await;
+        assert_eq!(status, 200, "{route}: {result}");
+    }
+    let (_, grants) = t.get(&format!("/api/v1/grants?app={caller}"), &t.shell).await;
+    let scoped = grants.as_array().unwrap().iter().find(|g| g["scope"]["id"] == ws2).unwrap();
+    assert_eq!(t.delete(&format!("/api/v1/grants/{}", scoped["id"].as_str().unwrap()), &t.shell).await.0, 200);
+    let local_token = t.app_token(caller).await;
+    let explicit = json!({"action":"notes.list.v1", "context":{"workspace":ws1}});
+    assert_eq!(t.post("/api/v1/actions/invoke", &local_token, explicit).await.0, 403);
+
+    t.install(&package, json!({ "kind": "workspace", "id": ws1 }), &[]).await;
+    assert_eq!(t.post("/api/v1/actions/invoke", &token, body).await.0, 403);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn same_version_installations_serve_their_own_assets() {
+    let t = start(false).await;
+    let (status, ws) = t.post("/api/v1/local/workspaces", &t.shell, json!({ "name": "Other" })).await;
+    assert_eq!(status, 200);
+    let manifest = json!({
+        "schema": "mini.app/v1", "id": "dev.test.generation", "name": "Generation", "version": "1.0.0",
+        "publisher": {"id": "test", "name": "Test"}, "entry": {"ui": "ui/index.html"},
+        "views": [{"id": "main", "title": "Main", "slots": ["pane"]}],
+    });
+    let package = |marker: &str| build_pkg(&t.pkgs, marker, &[("manifest.json", manifest.to_string()), ("ui/index.html", marker.into())]);
+    let a = t.install(&package("personal marker"), json!({ "kind": "user" }), &[]).await;
+    let b = t.install(&package("workspace marker"), json!({ "kind": "workspace", "id": ws["id"] }), &[]).await;
+    assert_ne!(a["sha256"], b["sha256"]);
+    for (install, expected) in [(&a, "personal marker"), (&b, "workspace marker")] {
+        let sha = install["sha256"].as_str().unwrap();
+        let url = t.url(&format!("/apps/dev.test.generation/1.0.0~{sha}/ui/index.html"));
+        assert_eq!(call("GET", url.clone(), None, None).await, (200, json!(expected)));
+        let (_, csp) = response_header(url, "content-security-policy").await;
+        assert!(csp.unwrap().contains(&format!("/apps/dev.test.generation/1.0.0~{sha}/")));
+    }
+    let alias = t.url("/apps/dev.test.generation/1.0.0/ui/index.html");
+    assert_eq!(call("GET", alias.clone(), None, None).await, (200, json!("personal marker")));
+    assert_eq!(response_header(alias, "cache-control").await, (200, Some("no-cache".into())));
+}
+
 /// The same app installed for the person and for a workspace is ONE row in the list with both installs under it;
 /// the more specific scope runs; removing one scope leaves the other.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -1157,7 +1342,7 @@ async fn one_row_per_app_with_every_install_scope() {
     let ws2 = ws2["id"].as_str().unwrap().to_string();
 
     let pkg = simple_pkg(&t.pkgs, "dev.test.dup", json!([]));
-    t.install(&pkg, json!({ "kind": "user" }), &[]).await;
+    let personal = t.install(&pkg, json!({ "kind": "user" }), &[]).await;
     t.install(&pkg, json!({ "kind": "workspace", "id": ws2 }), &[]).await;
 
     // Where only the personal copy applies: one row, one install.
@@ -1193,7 +1378,7 @@ async fn one_row_per_app_with_every_install_scope() {
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0]["scope"]["kind"], "user");
     assert_eq!(rows[0]["installs"].as_array().unwrap().len(), 1);
-    assert!(t._dir.path().join("profile/packages/dev.test.dup/0.1.0").exists());
+    assert!(t._dir.path().join("profile/packages/dev.test.dup").join(personal["sha256"].as_str().unwrap()).is_dir());
     t.host.stop().await.unwrap();
 }
 
@@ -1936,6 +2121,63 @@ async fn notes_grant_path(t: &T) -> String {
     location.unwrap()
 }
 
+/// The path the shell really navigates to names the package by `version~sha256` (`app_asset_selector`): its
+/// redirect is `no-store`, the grant covers exactly that selector (not the bare version, not another digest), the
+/// CSP names the grant path with it, and an ETag revalidation is answered `304` only under the live grant, never
+/// to a request the same-server rules refuse.
+#[tokio::test]
+async fn a_version_and_sha256_selector_is_served_under_a_grant_for_exactly_that_selector() {
+    async fn ask(t: &T, path: &str, headers: &[(&str, &str)]) -> reqwest::Response {
+        let client = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).build().unwrap();
+        let mut request = client.get(t.url(path));
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
+        request.send().await.unwrap()
+    }
+    fn header(response: &reqwest::Response, name: &str) -> Option<String> {
+        response.headers().get(name).map(|v| v.to_str().unwrap().to_owned())
+    }
+    let t = start(false).await;
+    let installed = t.install(&notes_pkg(&t.pkgs), json!({ "kind": "user" }), &[]).await;
+    let sha = installed["sha256"].as_str().unwrap().to_owned();
+    let public = format!("/apps/dev.test.notes/1.0.0~{sha}/ui/index.html");
+
+    let redirect = ask(&t, &public, &[("sec-fetch-site", "same-origin")]).await;
+    assert_eq!(redirect.status(), 307);
+    assert_eq!(header(&redirect, "cache-control").as_deref(), Some("no-store"));
+    let granted = header(&redirect, "location").unwrap();
+    assert!(granted.starts_with("/_grant/") && granted.ends_with(&public), "{granted}");
+
+    let served = ask(&t, &granted, &[]).await;
+    assert_eq!(served.status(), 200);
+    let csp = header(&served, "content-security-policy").unwrap();
+    let own = granted.strip_suffix("ui/index.html").unwrap();
+    assert!(csp.contains(&format!("{}{own}", t.base)), "{csp}");
+    assert!(!csp.contains(&format!("{}/apps/", t.base)), "{csp}");
+    let etag = header(&served, "etag").unwrap();
+    assert_eq!(ask(&t, &granted, &[("if-none-match", &etag)]).await.status(), 304);
+
+    let other_digest = "0".repeat(64);
+    for selector in ["1.0.0".to_owned(), format!("1.0.0~{other_digest}")] {
+        let elsewhere = granted.replace(&format!("1.0.0~{sha}"), &selector);
+        let response = ask(&t, &elsewhere, &[("if-none-match", "*")]).await;
+        assert_eq!(response.status(), 403, "{elsewhere}");
+        assert!(header(&response, "etag").is_none(), "{elsewhere}");
+    }
+    let refusals: [&[(&str, &str)]; 3] = [
+        &[("sec-fetch-site", "cross-site"), ("if-none-match", &etag)],
+        &[("origin", "null"), ("if-none-match", &etag)],
+        &[("referer", "https://evil.example/"), ("if-none-match", "*")],
+    ];
+    for headers in refusals {
+        let response = ask(&t, &public, headers).await;
+        assert_eq!(response.status(), 403, "{headers:?}");
+        assert!(header(&response, "etag").is_none(), "{headers:?}");
+    }
+    t.host.stop().await.unwrap();
+}
+
 #[tokio::test]
 async fn an_app_frame_cannot_get_another_apps_file() {
     let t = with_notes().await;
@@ -2100,5 +2342,174 @@ async fn the_loopback_host_still_loads_the_shell_and_its_app_files() {
         assert_eq!(ask_local_as(&t, "/", &host).await.0, 200, "{host}");
         assert_eq!(ask_local_as(&t, LOCAL_APP_FILE, &host).await.0, 200, "{host}");
     }
+    t.host.stop().await.unwrap();
+}
+
+#[cfg(unix)]
+fn pid_alive(pid: u32) -> bool {
+    std::process::Command::new("kill")
+        .args(["-0", &pid.to_string()])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
+}
+
+#[cfg(unix)]
+async fn wait_pty_ended(t: &T, pty_id: &str, pid: u32) {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        let (_, list) = t.get("/api/v1/sessions", &t.shell).await;
+        let listed = list.as_array().unwrap().iter().any(|s| s["id"] == pty_id);
+        if !listed && !pid_alive(pid) {
+            return;
+        }
+        assert!(tokio::time::Instant::now() < deadline, "PTY {pty_id} (pid {pid}) still alive/listed");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn uninstall_teardown_is_scope_aware() {
+    const APP: &str = "dev.test.uninst";
+    let dir = tempfile::tempdir().unwrap();
+    let worker = HangWorker::for_app(APP);
+    let host = HostBuilder::new(dir.path().join("profile"))
+        .memory_keystore()
+        .port(0)
+        .capabilities(mini_host::default_capabilities())
+        .worker(Arc::new(worker))
+        .ui_dir(None)
+        .build()
+        .unwrap()
+        .serve()
+        .await
+        .unwrap();
+    let (base, shell) = (host.url(), host.shell_token.clone());
+    let pkgs = dir.path().join("pkgs");
+    std::fs::create_dir_all(&pkgs).unwrap();
+    let t = T { _dir: dir, host, base, shell, pkgs };
+
+    let manifest = json!({
+        "schema": "mini.app/v1", "id": APP, "name": "Uninst", "version": "0.1.0",
+        "publisher": {"id": "test", "name": "Test"},
+        "entry": {"ui": "ui/index.html", "worker": "worker.js"},
+        "views": [{"id": "main", "title": "Uninst", "slots": ["pane"]}],
+        "actions": [
+            {"id": "uninst.hang.v1", "title": "Hang", "sideEffect": "none", "handler": "worker"},
+            {"id": "uninst.ui.v1", "title": "UI", "sideEffect": "none", "handler": "ui"}
+        ],
+        "capabilities": [{"id": "storage.kv"}, {"id": "host.pty", "reason": "Shell"}],
+        "settings": [{"key": "mode", "type": "string", "title": "Mode", "default": "a"}]
+    });
+    let pkg = build_pkg(&t.pkgs, "uninst", &[("manifest.json", manifest.to_string()), ("ui/index.html", "<p>u</p>".into()), ("worker.js", "export default {}".into())]);
+
+    // 1. Single-scope normal uninstall ends PTY child, worker call, UI invocation, and token.
+    t.install(&pkg, json!({ "kind": "user" }), &["host.pty"]).await;
+    let tk1 = t.app_token(APP).await;
+    let mut ws = t.ws(&t.shell).await;
+    let (st, p1) = t.post("/api/v1/cap/host.pty/spawn", &tk1, json!({ "shell": "/bin/sleep", "args": ["60"], "cols": 80, "rows": 24 })).await;
+    assert_eq!(st, 200, "{p1}");
+    let pty1_id = p1["id"].as_str().unwrap().to_string();
+    let pty1_pid = p1["pid"].as_u64().unwrap() as u32;
+    assert!(pid_alive(pty1_pid));
+
+    let hang = {
+        let (url, shell) = (t.url("/api/v1/actions/invoke"), t.shell.clone());
+        tokio::spawn(async move { call("POST", url, Some(shell), Some(json!({ "action": "uninst.hang.v1", "input": {} }))).await })
+    };
+    let ui = {
+        let (url, shell) = (t.url("/api/v1/actions/invoke"), t.shell.clone());
+        tokio::spawn(async move { call("POST", url, Some(shell), Some(json!({ "action": "uninst.ui.v1", "input": {} }))).await })
+    };
+    next_event(&mut ws, |e| e["type"] == "action.ui_invoke").await;
+    tokio::time::sleep(Duration::from_millis(150)).await;
+
+    let (st, r) = t.delete(&format!("/api/v1/apps/{APP}"), &t.shell).await;
+    assert_eq!(st, 200, "{r}");
+    for j in [hang, ui] {
+        let (st, r) = j.await.unwrap();
+        assert_eq!(st, 409, "{r}");
+        assert_eq!(r["error"]["code"], "conflict");
+    }
+    wait_pty_ended(&t, &pty1_id, pty1_pid).await;
+    assert_eq!(t.get(&format!("/api/v1/apps/{APP}/settings"), &tk1).await.0, 401);
+
+    // 2. Multi-scope: removing an unrelated or shadowed scope keeps the active effective install intact.
+    let (_, ctx) = t.get("/api/v1/contexts", &t.shell).await;
+    let ws1 = ctx["active"]["workspace"].as_str().unwrap().to_string();
+    let (st, ws2_res) = t.post("/api/v1/local/workspaces", &t.shell, json!({ "name": "Other" })).await;
+    assert_eq!(st, 200, "{ws2_res}");
+    let ws2 = ws2_res["id"].as_str().unwrap().to_string();
+
+    t.install(&pkg, json!({ "kind": "user" }), &["host.pty"]).await;
+    t.install(&pkg, json!({ "kind": "workspace", "id": ws1 }), &["host.pty"]).await;
+    t.install(&pkg, json!({ "kind": "workspace", "id": ws2 }), &["host.pty"]).await;
+
+    let tk_ws1 = t.app_token(APP).await;
+    let (st, p2) = t.post("/api/v1/cap/host.pty/spawn", &tk_ws1, json!({ "shell": "/bin/sleep", "args": ["60"], "cols": 80, "rows": 24 })).await;
+    assert_eq!(st, 200, "{p2}");
+    let pty2_id = p2["id"].as_str().unwrap().to_string();
+    let pty2_pid = p2["pid"].as_u64().unwrap() as u32;
+    assert!(pid_alive(pty2_pid));
+
+    // Uninstalling another workspace's copy leaves ws1's active PTY and token alive.
+    let (st, r) = t.delete(&format!("/api/v1/apps/{APP}?scope=workspace:{ws2}"), &t.shell).await;
+    assert_eq!(st, 200, "{r}");
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(pid_alive(pty2_pid), "unrelated workspace uninstall must not kill active ws1 PTY");
+    assert_eq!(t.get(&format!("/api/v1/apps/{APP}/settings"), &tk_ws1).await.0, 200);
+
+    // Uninstalling the shadowed user copy leaves overriding ws1's active PTY and token alive.
+    let (st, r) = t.delete(&format!("/api/v1/apps/{APP}?scope=user"), &t.shell).await;
+    assert_eq!(st, 200, "{r}");
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(pid_alive(pty2_pid), "shadowed user uninstall must not kill overriding ws1 PTY");
+    assert_eq!(t.get(&format!("/api/v1/apps/{APP}/settings"), &tk_ws1).await.0, 200);
+
+    // 3. Removing the active overriding scope tears down its runtime while keeping the fallback healthy.
+    t.install(&pkg, json!({ "kind": "user" }), &["host.pty"]).await;
+    let (st, r) = t.delete(&format!("/api/v1/apps/{APP}"), &t.shell).await;
+    assert_eq!(st, 200, "{r}");
+    assert_eq!(r["scope"]["kind"], "workspace");
+    wait_pty_ended(&t, &pty2_id, pty2_pid).await;
+    assert_eq!(t.get(&format!("/api/v1/apps/{APP}/settings"), &tk_ws1).await.0, 401);
+
+    let (_, apps) = t.get("/api/v1/apps?context=current", &t.shell).await;
+    let fallback = apps.as_array().unwrap().iter().find(|a| a["id"] == APP).expect("user fallback visible");
+    assert_eq!(fallback["scope"]["kind"], "user");
+    let tk_user = t.app_token(APP).await;
+    assert_eq!(t.get(&format!("/api/v1/apps/{APP}/settings"), &tk_user).await.0, 200);
+    let (st, p3) = t.post("/api/v1/cap/host.pty/spawn", &tk_user, json!({ "shell": "/bin/sleep", "args": ["60"], "cols": 80, "rows": 24 })).await;
+    assert_eq!(st, 200, "{p3}");
+    let pty3_id = p3["id"].as_str().unwrap().to_string();
+    let pty3_pid = p3["pid"].as_u64().unwrap() as u32;
+    assert!(pid_alive(pty3_pid));
+
+    // Clean up fallback user install and verify last non-active workspace install cleans up on removal.
+    let (st, _) = t.delete(&format!("/api/v1/apps/{APP}?scope=user"), &t.shell).await;
+    assert_eq!(st, 200);
+    wait_pty_ended(&t, &pty3_id, pty3_pid).await;
+
+    let (st, _) = t.put("/api/v1/contexts/active", &t.shell, json!({ "workspace": ws2 })).await;
+    assert_eq!(st, 200);
+    t.install(&pkg, json!({ "kind": "workspace", "id": ws2 }), &["host.pty"]).await;
+    let tk_ws2 = t.app_token(APP).await;
+    let (st, p4) = t.post("/api/v1/cap/host.pty/spawn", &tk_ws2, json!({ "shell": "/bin/sleep", "args": ["60"], "cols": 80, "rows": 24 })).await;
+    assert_eq!(st, 200, "{p4}");
+    let pty4_id = p4["id"].as_str().unwrap().to_string();
+    let pty4_pid = p4["pid"].as_u64().unwrap() as u32;
+    assert!(pid_alive(pty4_pid));
+
+    // Switch away to ws1 (no install visible), then remove the last remaining install in ws2.
+    let (st, _) = t.put("/api/v1/contexts/active", &t.shell, json!({ "workspace": ws1 })).await;
+    assert_eq!(st, 200);
+    let (st, r) = t.delete(&format!("/api/v1/apps/{APP}?scope=workspace:{ws2}"), &t.shell).await;
+    assert_eq!(st, 200, "{r}");
+    wait_pty_ended(&t, &pty4_id, pty4_pid).await;
+    assert_eq!(t.get(&format!("/api/v1/apps/{APP}/settings"), &tk_ws2).await.0, 401);
+
     t.host.stop().await.unwrap();
 }
