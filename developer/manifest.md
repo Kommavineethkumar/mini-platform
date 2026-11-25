@@ -172,13 +172,17 @@ What the host does:
 
 - **Once per update, not step by step.** When the installed version has `dataVersion` 1 and the new one has 3, `migrateData` is
   called with `{ from: 1, to: 3 }`: write it so any older number can jump straight to yours. It runs once for every workspace
-  that has data for your app, including workspaces of accounts this Mini has since been signed out of.
+  that has data for your app, including workspaces of accounts this Mini has since been signed out of, and the person's own
+  `storage.person` data (it runs with the workspace `~person`; the same `storage.kv` calls reach it).
+- **Once per app, not per install.** Your stored data is shared by every place the app is installed (for the person, in a
+  workspace, in a project), so Mini remembers which `dataVersion` the data is in, for the app. The first install or update
+  that raises it moves the data; the others find it already moved and do not call `migrateData` again.
 - **Before the new version opens.** It runs after the old version's worker and terminals have stopped and before the new
   version is recorded. Until it ends, other writes to your data (the old UI, widgets, the Agent) are refused with "Name is
   updating; try again in a moment."; reads go on.
 - **Only `storage.kv`.** Inside `migrateData` the worker can use its own `storage.kv` and nothing else: `net.fetch`, the vault,
-  files, other apps and asking the person are refused, whatever your app was granted. Make the migration work from the stored
-  data alone.
+  files, other apps and asking the person are refused, whatever your app was granted. The new version's permissions are given
+  only after the migration has succeeded. Make the migration work from the stored data alone.
 - **Limits.** Each workspace gets 60 seconds. All the stored data together may be at most 16 MB (as stored), because the host
   keeps a copy of it while the migration runs and for a day after.
 - **Safe to run again.** If anything fails (an error, the time limit, Mini quitting part-way), the host puts the copy back,
@@ -195,8 +199,14 @@ What the person sees:
   has not written anything yet, the data from before the migration is put back with it. Once it has, the rollback is refused
   ("…has changed its data since it moved it, so going back to 2.4.0 would lose that"), because the old version cannot read
   the new shape.
-- **Older shape:** a version whose `dataVersion` is lower than the installed one is refused at install and update ("…reads data
-  version 1, but the installed 3.0.0 has already moved its data to version 3"). Publish a new version instead.
+- **Older shape:** a version whose `dataVersion` is lower than the shape the data is in is refused at install and update ("…reads
+  data version 1, but its data has already been moved to version 3, so 2.4.0 stays"). Publish a new version instead. An install
+  elsewhere that is still on an older version does not open ("…cannot open its data: a newer copy … has moved the data") until
+  it is updated there too. A rollback is refused while such a newer install elsewhere reads the moved data.
+- **Too much data:** over 16 MB the update is refused before anything changes ("…needs to move 17 MB of stored data, but an
+  update can keep a copy of at most 16 MB, so 2.4.0 stays"). The person can remove some of the app's data and try again.
+- **Backups:** restoring a backup leaves out an app's data when the backup's copy is in another shape than the data here; the
+  restore report names the app and why. The retention sweep skips an app while its data is being moved.
 
 A bundled app that Mini refreshes at startup with a higher `dataVersion` goes through the same steps; if its migration fails,
 the installed copy stays and the history says why.
