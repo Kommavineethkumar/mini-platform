@@ -6,6 +6,7 @@
 // Every run that comes through here is held to Ask, in a chat of its own with memory off (the callers' job; see `workChat`).
 import { MESSAGE_LIMITS, addressOwner, defangUntrusted, isBotAddress, isLocalAddress, isSystemAddress, parseAddress, type Address, type BotAddress, type Message, type PersonMessage, type SystemAddress } from "@mini/types";
 import { scanText } from "./guard";
+import { BOT_TASK_FIELDS } from "./bot-fields";
 import type { Conversation } from "./types";
 
 // ---------------------------------------------------------------- who is the owner
@@ -474,10 +475,7 @@ export function ownBotId(assignee: Address | null | undefined, owner: string): s
 // ---------------------------------------------------------------- the chat a task runs in
 
 /** What a work chat takes from its bot before each run: who it is and what it may do, never what makes it run on its own. */
-const WORK_SETTINGS = [
-  "botRole", "botInstructions", "botMode", "botModel", "botTriageModel", "botAllowedActions", "botPersona", "botFallbackModel",
-  "botThinking", "botMaxSteps", "botTokenBudget", "botCircuitThreshold", "botSkills", "permissionRules", "botMayAssign",
-] as const satisfies readonly (keyof Conversation)[];
+const WORK_SETTINGS = [...BOT_TASK_FIELDS, "permissionRules"] as const satisfies readonly (keyof Conversation)[];
 
 export const workChatId = (botId: string, taskId: string) => `work_${botId}_${taskId}`.replace(/[^\w.-]/g, "_").slice(0, 200);
 

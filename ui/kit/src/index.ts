@@ -5,6 +5,7 @@ export * from "./icons";
 export * from "./contrast";
 export * from "./components";
 export * from "./presence";
+export * from "./botAvatar";
 export * from "./toasts";
 export * from "./overlay";
 export * from "./motion";

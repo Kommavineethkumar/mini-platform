@@ -3,8 +3,9 @@
 // controller's public store, SDK handle and init info, so the controller itself stays as it is.
 import { readBotRuntime, type BotRuntimeState } from "../../core/bot-engine";
 import { findBotRunEntry, listBotRunLedger, readBotRunPayload, rollupBotHealth } from "../../core/bot-ledger";
+import { BotImportError, writeBotImport } from "../../core/bot-import";
 import { BOT_LIMITS } from "../../core/bot-limits";
-import { BOT_PACK_FIELDS, MAX_BOT_TEST_CASES, archetypePack, exportBotPack, importBotPack, type BotImportPlanEntry, type BotImportResult } from "../../core/bot-pack";
+import { BOT_IMPORT_FIELDS, BOT_PACK_SCHEMA, MAX_BOT_TEST_CASES, duplicateBotPack, exportBotPack, importBotPack, slugifyBotTitle, type BotImportPlanEntry, type BotImportResult } from "../../core/bot-pack";
 import { deleteBotMemoryEntry, patchBotMemoryObject, readBotMemoryDoc, setBotMemoryEntry } from "../../core/bot-state";
 import { runBotSandboxTest } from "../../core/bot-test";
 import { stricterMode } from "../../core/guard";
@@ -14,8 +15,10 @@ import type { AgentPlatform, BotHealth, BotMemoryDoc, BotMemoryEntry, BotPackV2,
 import { windowFor } from "../../platform/common";
 import { createUiPlatform } from "../../platform/ui";
 import type { Controller } from "../controller";
+import { type BotDraft, archetypeSpec, draftCreate, freeTitle } from "./draft";
 
 export type { BotImportPlanEntry, BotImportResult, BotRuntimeState };
+export { BotImportError };
 
 /** The largest pack the Studio reads, and the largest value one memory key holds (the worker's own limits). */
 export const MAX_PACK_BYTES = 512 * 1024;
@@ -24,6 +27,11 @@ export const MAX_MEMORY_VALUE_BYTES = 16 * 1024;
 export const BOT_TEST_LIMIT_MS = 110_000;
 
 export const errText = (e: unknown) => (e instanceof Error ? e.message : String(e)).replace(/^Error:\s*/, "");
+/** Why a Studio save failed, in words. A bot whose record a run is holding says so, and where the hold is released. */
+export const saveErrorText = (e: unknown, name: string) => {
+  const m = errText(e);
+  return /active or interrupted run/i.test(m) ? `${name} is busy right now. Save again when it is idle (or release its hold under Activity).` : m;
+};
 const bytes = (v: unknown) => new TextEncoder().encode(typeof v === "string" ? v : JSON.stringify(v) ?? "").byteLength;
 const newId = (prefix: string) => `${prefix}_${globalThis.crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
 const packId = (prefix: string) => (prefix === "bot" ? `bot_${globalThis.crypto.randomUUID()}` : newId(prefix));
@@ -53,7 +61,8 @@ function patchOpen(c: Controller, id: string, patch: Partial<Conversation>): voi
   if (c.state.conv?.id === id) c.set({ conv: { ...c.state.conv, ...patch } });
 }
 
-const allBots = async (c: Controller): Promise<Conversation[]> => {
+/** Every bot's stored record (a bot's mail and task chats included: they are bots' chats too). */
+export const loadBots = async (c: Controller): Promise<Conversation[]> => {
   const list = (await c.store.listConversations()).filter((x) => x.bot);
   return (await Promise.all(list.map((x) => c.store.getConversation(x.id).catch(() => undefined)))).filter((x): x is Conversation => !!x?.bot);
 };
@@ -71,7 +80,7 @@ export function loadFleet(c: Controller): Promise<BotRuntimeState[]> {
 export async function previewBotImport(c: Controller, pack: unknown): Promise<BotImportResult> {
   if (pack === undefined || pack === null || (typeof pack === "string" && !pack.trim())) return { ok: false, errors: ["Paste a .bot.json pack, or choose a file."] };
   if (bytes(pack) > MAX_PACK_BYTES) return { ok: false, errors: [`The pack must be at most ${MAX_PACK_BYTES / 1024} KB.`] };
-  return importBotPack(pack, { existing: await allBots(c), newId: packId });
+  return importBotPack(pack, { existing: await loadBots(c), newId: packId });
 }
 
 export interface AppliedImport { imported: number; created: string[]; updated: string[]; seeded: string[]; warnings: string[] }
@@ -83,30 +92,23 @@ export interface AppliedImport { imported: number; created: string[]; updated: s
 export async function applyBotImport(c: Controller, result: Extract<BotImportResult, { ok: true }>): Promise<AppliedImport> {
   const kv = c.store.kv;
   const out: AppliedImport = { imported: 0, created: [], updated: [], seeded: [], warnings: [...result.warnings] };
-  for (const [i, conv] of result.conversations.entries()) {
-    const entry = result.plan[i]!;
-    if (entry.action === "create") {
-      await c.store.saveConversation(conv);
-      out.created.push(conv.id);
-    } else {
-      await c.store.withBotLock(conv.id, () => c.store.modifyConversation(conv.id, (cur) => {
-        if (!cur.bot) return false;
-        const target = cur as unknown as Record<string, unknown>;
-        const source = conv as unknown as Record<string, unknown>;
-        for (const k of BOT_PACK_FIELDS) {
-          if (source[k] === undefined) delete target[k];
-          else target[k] = source[k];
-        }
-        cur.title = conv.title;
-        cur.updatedAt = Date.now();
-      }), true);
-      out.updated.push(conv.id);
-      if (c.state.conv?.id === conv.id) {
-        const stored = await c.store.getConversation(conv.id).catch(() => undefined);
-        if (stored) c.set({ conv: { ...c.state.conv, ...Object.fromEntries(BOT_PACK_FIELDS.map((k) => [k, (stored as unknown as Record<string, unknown>)[k]])), title: stored.title } as Conversation });
-      }
-    }
-    out.imported++;
+  // every bot of the pack or none: a bot that cannot be written (it is running, storage refused) undoes the ones before it
+  const written = await writeBotImport({
+    create: (conv) => c.store.saveConversation(conv),
+    update: (id, fn) => c.store.withBotLock(id, () => c.store.modifyConversation(id, (cur) => (fn(cur) ? undefined : false)), true),
+    remove: (id) => c.store.deleteConversation(id),
+  }, result).catch(async (e: unknown) => {
+    // bots the undo could not put back are in storage: the list shows them
+    if (e instanceof BotImportError && e.left.length) await refreshList(c).catch(() => undefined);
+    throw e;
+  });
+  out.created = written.created;
+  out.updated = written.updated;
+  out.imported = written.created.length + written.updated.length;
+  const open = c.state.conv;
+  if (open && written.updated.includes(open.id)) {
+    const stored = await c.store.getConversation(open.id).catch(() => undefined);
+    if (stored && c.state.conv?.id === open.id) c.set({ conv: { ...c.state.conv, ...Object.fromEntries(BOT_IMPORT_FIELDS.map((k) => [k, stored[k]])), title: stored.title } as Conversation });
   }
   for (const [botId, state] of Object.entries(result.starterStates)) {
     const doc = await readBotMemoryDoc(kv, botId);
@@ -117,15 +119,61 @@ export async function applyBotImport(c: Controller, result: Extract<BotImportRes
   return out;
 }
 
-/** One click: a ready-to-run bot from an archetype, with its triggers, test cases and starter memory. Returns its id. */
-export async function createBotFromArchetype(c: Controller, slug: string): Promise<{ id: string; action: "create" | "update" }> {
-  const pack = archetypePack(slug);
-  if (!pack) throw new Error("That archetype does not exist.");
-  const result = await previewBotImport(c, pack);
+/** A ready-made bot could not be made because a bot already has its name; the person chooses what happens next. */
+export class BotNameTaken extends Error {
+  constructor(readonly title: string, readonly botId: string) {
+    super(`A bot named "${title}" already exists.`);
+    this.name = "BotNameTaken";
+  }
+}
+
+/**
+ * Make the bot a create-flow draft describes, open its chat and return its id. A draft from a ready-made bot goes in
+ * as a one-bot pack, so its triggers, test cases and starter memory come with it; it is matched by the name the
+ * person sees, never by the template it started from. When another bot has that name nothing is changed and
+ * `BotNameTaken` is thrown, unless `taken` says what to do: "replace" gives that bot the draft's settings, "both"
+ * makes a new bot under the first free name.
+ */
+export async function createBotFromDraft(c: Controller, d: BotDraft, taken?: "replace" | "both"): Promise<string> {
+  const spec = archetypeSpec(d);
+  if (!spec) {
+    const x = draftCreate(d);
+    return c.createBot(x.name, x.role, x.instructions, x.extras);
+  }
+  const plan = async (title: string) => {
+    const result = await previewBotImport(c, { schema: BOT_PACK_SCHEMA, exportedAt: Date.now(), bots: [{ ...spec, title, slug: slugifyBotTitle(title) }] });
+    if (!result.ok) throw new Error(result.errors.join(" "));
+    const entry = result.plan[0];
+    if (!entry) throw new Error("That template could not be read.");
+    return { result, entry };
+  };
+  let next = await plan(spec.title);
+  if (next.entry.action === "update" && taken !== "replace") {
+    const bots = await loadBots(c);
+    if (taken !== "both") throw new BotNameTaken(bots.find((b) => b.id === next.entry.botId)?.title ?? spec.title, next.entry.botId);
+    next = await plan(freeTitle(spec.title, bots.map((b) => b.title)));
+    if (next.entry.action !== "create") throw new Error("Could not find a free name. Rename the bot and try again.");
+  }
+  await applyBotImport(c, next.result);
+  await c.open(next.entry.botId);
+  return next.entry.botId;
+}
+
+/**
+ * A second bot like this one, under a name of its own: the same settings, test cases and face (its picture too), an
+ * empty chat and no memory. Its triggers come switched off, so nothing fires twice. Returns the new bot's id.
+ */
+export async function duplicateBot(c: Controller, id: string): Promise<string> {
+  const conv = await c.store.getConversation(id).catch(() => undefined);
+  if (!conv?.bot) throw new Error("Only a bot can be duplicated.");
+  const result = await previewBotImport(c, duplicateBotPack(conv, (await loadBots(c)).map((b) => b.title), packId));
   if (!result.ok) throw new Error(result.errors.join(" "));
+  const entry = result.plan[0];
+  if (entry?.action !== "create") throw new Error("Could not name the copy. Rename the bot and try again.");
   await applyBotImport(c, result);
-  const entry = result.plan[0]!;
-  return { id: entry.botId, action: entry.action };
+  // The copy is made; a picture that cannot be copied leaves it with the same artwork instead.
+  if (conv.botIdentity?.look?.picture) await c.copyBotPicture(id, entry.botId).catch(() => false);
+  return entry.botId;
 }
 
 /** Bots as a portable `mini.bot-pack/v2` pack. `includeState` adds each bot's working memory as its starter state. */

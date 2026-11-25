@@ -33,6 +33,8 @@ export * from "./messages";
 export * from "./tasks";
 // Quoting someone else's words inside a prompt (bot work, Team board's hand-off).
 export * from "./untrusted";
+// What every app that shows a bot agrees on: a listed look, a bot's picture (docs/CHANGE_REQUESTS.md, the bot experience).
+export * from "./bot";
 import type { CollabRole, CollabScope, WireLocal } from "./collab";
 import type { LayoutEditFromApp, LayoutEditToApp, SiteLayoutFromBrowser, SiteLayoutToBrowser } from "./layoutEdit";
 export * as layoutEdit from "./layoutEdit"; // the layout editor's model (docs/design/layout-editor/DESIGN.md); a namespace because the names are generic
@@ -157,8 +159,18 @@ export interface WidgetInfo extends Required<Pick<WidgetDef, "id" | "title" | "s
 export type WidgetTint = "accent" | "agent" | "ok" | "warn" | "danger";
 export interface WidgetOpen { app: string; view?: string; params?: unknown }
 export interface WidgetAction { id: string; input?: unknown; label: string }
+/**
+ * A bot's face on a row: the look `agent.bots.list.v1` gives a bot, without a picture (a row cannot carry one). `seed` is
+ * 1 to 64 characters, `hue` a whole number from 0 to 359, `glyph` one character as a person sees it.
+ */
+export interface WidgetAvatar { seed: string; hue?: number; glyph?: string }
 export interface WidgetItem {
   id?: string; title: string; subtitle?: string; icon?: string; badge?: string; time?: number; tint?: WidgetTint;
+  /**
+   * Drawn in place of `icon` when present. A reader that does not know it draws the icon, so send both. A row marked
+   * `private` loses it when the widget is redacted.
+   */
+  avatar?: WidgetAvatar;
   /** Click opens a view. */
   open?: WidgetOpen;
   /** Button runs an action (normal rules apply). */

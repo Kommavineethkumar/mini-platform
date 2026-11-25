@@ -1,6 +1,7 @@
 // The command palette (⌘K), the keyboard shortcuts sheet (⌘/) and the workspace's global shortcuts.
 import { chatMarkdown, copyMarkdown, downloadMarkdown, exportFileName } from "./export";
 import { Icon, IconButton, Kbd, useFocusScope } from "@mini/kit";
+import { BotFaceOf } from "./BotFace";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { BUILTIN_TEMPLATES } from "../core/templates";
 import { INTERACTION_MODES, type Mode } from "../core/types";
@@ -17,6 +18,8 @@ export interface PaletteCommand {
   keys?: string;
   /** Extra words the filter matches. */
   words?: string;
+  /** The bot this command opens: its row shows that bot's avatar in place of the icon. */
+  botId?: string;
   run: () => unknown;
 }
 
@@ -116,7 +119,7 @@ export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => 
     out.push({ id: `tpl.${t.name}`, label: `Template: /${t.name}`, group: "Templates", icon: "doc", sub: t.description, run: () => c.set({ prefill: { text: `/${t.name} `, n: (c.state.prefill?.n ?? 0) + 1 } }) });
   }
   for (const x of s.convs.filter((x) => !x.archived && x.id !== conv?.id).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 30)) {
-    out.push({ id: `open.${x.id}`, label: x.title, group: x.bot ? "Bots" : "Chats", icon: x.bot ? "agent" : "note", sub: x.bot ? x.botRole || "Bot" : "Open chat", words: "open go to", run: () => c.open(x.id) });
+    out.push({ id: `open.${x.id}`, label: x.title, group: x.bot ? "Bots" : "Chats", icon: x.bot ? "agent" : "note", sub: x.bot ? x.botRole || "Bot" : "Open chat", words: "open go to", ...(x.bot ? { botId: x.id } : {}), run: () => c.open(x.id) });
   }
   return out.map((cmd) => ({ ...cmd, run: () => { try { const r = cmd.run(); if (r instanceof Promise) r.catch(fail); } catch (e) { fail(e); } } }));
 }
@@ -169,7 +172,7 @@ function PaletteDialog({ c, s, onTasks }: { c: Controller; s: UiState; onTasks?:
               <>
                 {head && <div class="menu-head" aria-hidden="true">{head}</div>}
                 <button key={cmd.id} id={`ag-pal-${i}`} type="button" role="option" aria-selected={i === active} tabIndex={-1} class="ag-palette-item" onMouseMove={() => i !== active && setSel(i)} onClick={() => run(cmd)}>
-                  <Icon name={cmd.icon} size={13} />
+                  <BotFaceOf s={s} id={cmd.botId} otherwise={<Icon name={cmd.icon} size={13} />} />
                   <span class="t" style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", textAlign: "left" }}>{cmd.label}</span>
                   {cmd.sub && <span class="muted" style={{ fontSize: "var(--fs-meta)", maxWidth: "40%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{cmd.sub}</span>}
                   {cmd.keys && <Kbd>{keyLabel(cmd.keys)}</Kbd>}

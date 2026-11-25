@@ -1,0 +1,203 @@
+// @vitest-environment happy-dom
+// A bot's version history where a person meets it: every save of who the bot is or how it behaves keeps a version,
+// the Profile tab lists the last ones with what changed in plain words, and Restore puts one back as a new version
+// (so a restore can itself be undone). Schedules, triggers, handoffs and the picture are not versioned.
+import { act } from "preact/test-utils";
+import { describe, expect, it } from "vitest";
+import type { BotVersion } from "../src/core/bot-history";
+import { K, convKeys } from "../src/core/store";
+import { studioHarness } from "./studioHarness";
+
+const h = studioHarness();
+
+const profile = () => h.panel("overview");
+const history = () => {
+  const el = h.section("overview", "History");
+  if (!el) throw new Error("No History section");
+  return el;
+};
+const rows = () => [...history().querySelectorAll<HTMLElement>(".bs-history > li")];
+/** What each row says changed, newest first. */
+const lines = () => rows().map((r) => r.querySelector(".bs-history-what")?.textContent?.trim() ?? "");
+const restoreIn = (row: HTMLElement | undefined) => (row ? h.button("Restore", row) : undefined);
+const kept = (data: Map<string, unknown>, id: string) => (data.get(K.botHistory(id)) ?? []) as BotVersion[];
+const named = <T extends HTMLElement = HTMLInputElement>(label: string) => h.field<T>(label, profile());
+const saveProfile = async () => { await h.click(h.button("Save profile", profile())); };
+
+describe("what keeps a version", () => {
+  it("saving the profile: history starts with the bot as it was, then the save", async () => {
+    const { c, data, scout } = await h.setup();
+    await h.open(c, scout);
+    await h.type(named("Tagline"), "Finds things out");
+    await saveProfile();
+    const list = kept(data, scout);
+    expect(list).toHaveLength(2);
+    expect(list[0]?.settings.botIdentity?.tagline).toBe("Finds things out");
+    expect(list[1]?.settings.botIdentity?.tagline).toBeUndefined();
+    expect(list[1]?.title).toBe("Scout");
+  });
+
+  it("saving how it behaves", async () => {
+    const { c, data, scout } = await h.setup();
+    await act(async () => { await c.configureBot(scout, "Editor", "Be brief"); });
+    expect(kept(data, scout).map((v) => v.settings.botRole)).toEqual(["Editor", "Researcher"]);
+  });
+
+  it("not a save that changed nothing", async () => {
+    const { c, data, scout } = await h.setup();
+    await act(async () => { await c.configureBot(scout, "Researcher", "Be brief"); });
+    expect(kept(data, scout)).toHaveLength(1);
+  });
+
+  it("not its triggers: they are not part of a version", async () => {
+    const { c, data, scout } = await h.setup();
+    await act(async () => { await c.saveBotTriggers(scout, [{ id: "t1", kind: "event", label: "Deploys", enabled: true, eventTopic: "deploy.finished" }]); });
+    expect(kept(data, scout)).toHaveLength(0);
+  });
+
+  it("the save stands when history cannot be read or written, and nothing is said to have failed", async () => {
+    let broken = "";
+    const { c, data, scout } = await h.setup({ kvGet: (key, stored) => { if (key === broken) throw new Error("storage is away"); return stored; } });
+    broken = K.botHistory(scout);
+    await h.open(c, scout);
+    await h.type(named("Tagline"), "Finds things out");
+    await saveProfile();
+    expect((h.stored(data, scout)?.botIdentity as { tagline?: string } | undefined)?.tagline).toBe("Finds things out");
+    expect([...profile().querySelectorAll(".bs-savebar [role='alert']")]).toHaveLength(0);
+  });
+
+  it("is deleted with the bot", () => {
+    expect(convKeys("b1")).toContain(K.botHistory("b1"));
+  });
+});
+
+describe("the Profile tab's history", () => {
+  it("sits between the preview and the export, and says there is none yet for a bot never saved", async () => {
+    const { c, scout } = await h.setup();
+    await h.open(c, scout);
+    expect(h.sections("overview")).toEqual(["Identity", "First words", "Preview", "History", "Export this bot"]);
+    expect(rows()).toHaveLength(0);
+    expect(history().textContent).toContain("No earlier versions yet");
+  });
+
+  it("lists the saves newest first, each with what changed, and marks the one the bot is on", async () => {
+    const { c, scout } = await h.setup();
+    await h.open(c, scout);
+    await h.type(named("Tagline"), "Finds things out");
+    await saveProfile();
+    await h.type(named("Name"), "Hawk");
+    await h.type(named<HTMLTextAreaElement>("About"), "Reads the release notes.");
+    await saveProfile();
+    expect(lines()).toEqual(["Changed the name and about text", "Changed the tagline", "The earliest version kept"]);
+    expect(rows()[0]?.textContent).toContain("Current");
+    expect(restoreIn(rows()[0])).toBeUndefined();
+    expect(restoreIn(rows()[1])).toBeTruthy();
+    expect(restoreIn(rows()[2])).toBeTruthy();
+  });
+
+  it("ties each Restore to the version it puts back", async () => {
+    const { c, scout } = await h.setup();
+    await h.open(c, scout);
+    await h.type(named("Tagline"), "Finds things out");
+    await saveProfile();
+    const b = restoreIn(rows()[1]);
+    const described = b?.getAttribute("aria-describedby");
+    expect(described).toBeTruthy();
+    expect(document.getElementById(described ?? "")?.textContent).toContain("The earliest version kept");
+  });
+
+  it("marks none as current when the bot was changed some other way since", async () => {
+    const { c, data, scout } = await h.setup();
+    await h.open(c, scout);
+    await h.type(named("Tagline"), "Finds things out");
+    await saveProfile();
+    await h.patchBot(c, data, scout, { botRole: "Imported" });
+    await h.settle();
+    expect(history().textContent).not.toContain("Current");
+    expect(rows().every((r) => !!restoreIn(r))).toBe(true);
+  });
+
+  it("says it could not load, with a Retry, when the read fails; never that there is none", async () => {
+    let broken = "";
+    const { c, data, scout } = await h.setup({ kvGet: (key, stored) => { if (key === broken) throw new Error("storage is away"); return stored; } });
+    await act(async () => { await c.configureBot(scout, "Editor", "Be brief"); });
+    broken = K.botHistory(scout);
+    await h.open(c, scout);
+    expect(history().querySelector("[role='alert']")?.textContent).toContain("Could not load its history");
+    expect(history().textContent).not.toContain("No earlier versions yet");
+    broken = "";
+    await h.click(h.button("Retry", history()));
+    expect(lines()).toEqual(["Changed the role", "The earliest version kept"]);
+    expect(kept(data, scout)).toHaveLength(2);
+  });
+});
+
+describe("restoring a version", () => {
+  it("puts the bot back, shows it in the fields, and is itself a new version that names the one restored", async () => {
+    const { c, data, scout } = await h.setup();
+    await h.open(c, scout);
+    await h.type(named("Name"), "Hawk");
+    await h.type(named("Tagline"), "Finds things out");
+    await saveProfile();
+    await h.click(restoreIn(rows()[1]));
+    expect(h.stored(data, scout)?.title).toBe("Scout");
+    expect((h.stored(data, scout)?.botIdentity as { tagline?: string } | undefined)?.tagline).toBeUndefined();
+    expect(named("Name").value).toBe("Scout");
+    expect(named("Tagline").value).toBe("");
+    expect(rows()).toHaveLength(3);
+    expect(lines()[0]).toMatch(/^Restored the version from /);
+    expect(rows()[0]?.textContent).toContain("Current");
+    expect([...history().querySelectorAll("[role='status']")].map((x) => x.textContent?.trim())).toContain("Restored.");
+  });
+
+  it("can be undone by restoring the version before it", async () => {
+    const { c, data, scout } = await h.setup();
+    await h.open(c, scout);
+    await h.type(named("Tagline"), "Finds things out");
+    await saveProfile();
+    await h.click(restoreIn(rows()[1]));
+    await h.click(restoreIn(rows()[1]));
+    expect((h.stored(data, scout)?.botIdentity as { tagline?: string } | undefined)?.tagline).toBe("Finds things out");
+    expect(rows()).toHaveLength(4);
+  });
+
+  it("clears a setting the bot did not have then", async () => {
+    const { c, data, scout } = await h.setup();
+    await act(async () => { await c.configureBot(scout, "Researcher", "Be brief", { persona: "friendly", maxSteps: 7 }); });
+    expect(h.stored(data, scout)?.botPersona).toBe("friendly");
+    await h.open(c, scout);
+    await h.click(restoreIn(rows()[1]));
+    expect(h.stored(data, scout)?.botPersona).toBeUndefined();
+    expect(h.stored(data, scout)?.botMaxSteps).toBeUndefined();
+  });
+
+  it("leaves its triggers as they are now", async () => {
+    const { c, data, scout } = await h.setup();
+    await act(async () => { await c.configureBot(scout, "Editor", "Be brief"); });
+    await act(async () => { await c.saveBotTriggers(scout, [{ id: "t1", kind: "event", label: "Deploys", enabled: true, eventTopic: "deploy.finished" }]); });
+    await h.open(c, scout);
+    await h.click(restoreIn(rows()[1]));
+    expect(h.stored(data, scout)?.botRole).toBe("Researcher");
+    expect((h.stored(data, scout)?.botTriggers as unknown[] | undefined) ?? []).toHaveLength(1);
+  });
+
+  it("waits for a run to finish, and says so beside the buttons", async () => {
+    const { c, scout } = await h.setup();
+    await act(async () => { await c.configureBot(scout, "Editor", "Be brief"); });
+    await h.open(c, scout);
+    await act(async () => { c.set({ sessions: { ...c.state.sessions, [scout]: { ...c.state.sessions[scout], running: true } as never } }); });
+    const b = restoreIn(rows()[1]);
+    expect(b?.disabled).toBe(true);
+    expect(history().textContent).toContain("Wait for the current run to finish");
+  });
+
+  it("says why, and changes nothing, when the version is no longer kept", async () => {
+    const { c, data, scout } = await h.setup();
+    await act(async () => { await c.configureBot(scout, "Editor", "Be brief"); });
+    await h.open(c, scout);
+    data.set(K.botHistory(scout), kept(data, scout).slice(0, 1));
+    await h.click(restoreIn(rows()[1]));
+    expect(history().querySelector("[role='alert']")?.textContent).toContain("no longer kept");
+    expect(h.stored(data, scout)?.botRole).toBe("Editor");
+  });
+});

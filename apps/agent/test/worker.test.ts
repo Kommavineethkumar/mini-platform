@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { BOT_PICTURE_ACTION, BOT_PICTURE_MAX_BYTES } from "@mini/types";
 import worker from "../src/worker";
 import { accessFor } from "../src/core/access";
 import { notOwn, action } from "./fake";
-import { AgentStore, convSummary } from "../src/core/store";
+import { AgentStore, K, convSummary } from "../src/core/store";
 import { createWorkerPlatform } from "../src/platform/worker";
 import { ChildJobs } from "../src/core/child-jobs";
 import type { Conversation, DeadLetterEntry, Run, ContentBlock } from "../src/core/types";
@@ -500,6 +502,124 @@ describe("agent.conversations.search.v1", () => {
   });
 });
 
+describe("a bot's identity through the worker's actions", () => {
+  const identity = { tagline: "Reads your pull requests", about: "Careful and blunt.", greeting: "Paste a diff.", starters: ["Review my last commit"], look: { seed: "s1", hue: 210, glyph: "R" } };
+
+  it("agent.bot.create.v1 saves a tagline, an about, first words, starters and a look", async () => {
+    const { ctx, kv } = fakeCtx([]);
+    const made = await worker["agent.bot.create.v1"]({ title: "Reviewer", role: "Code reviewer", identity }, ctx as never);
+    expect(kv.get(`conv:${made.conversationId}`)).toMatchObject({ bot: true, botIdentity: identity });
+    const plain = await worker["agent.bot.create.v1"]({ title: "Plain" }, ctx as never);
+    expect("botIdentity" in (kv.get(`conv:${plain.conversationId}`) as object)).toBe(false);
+    const empty = await worker["agent.bot.create.v1"]({ title: "Empty", identity: { tagline: "  ", starters: [] } }, ctx as never);
+    expect("botIdentity" in (kv.get(`conv:${empty.conversationId}`) as object)).toBe(false);
+  });
+
+  it("agent.bot.create.v1 never says a picture is stored: an action cannot store one", async () => {
+    const { ctx, kv } = fakeCtx([]);
+    const made = await worker["agent.bot.create.v1"]({ title: "Pictured", identity: { tagline: "Has a face", look: { hue: 12, picture: true } } }, ctx as never);
+    expect((kv.get(`conv:${made.conversationId}`) as Conversation).botIdentity).toEqual({ tagline: "Has a face", look: { hue: 12 } });
+  });
+
+  it("agent.bot.create.v1 refuses an identity over its limits or of the wrong shape, and makes no bot", async () => {
+    const { ctx, kv } = fakeCtx([]);
+    for (const bad of [{ tagline: "x".repeat(81) }, { starters: ["a", "b", "c", "d", "e"] }, { look: { hue: 360 } }, "a tagline", ["a"]]) {
+      await expect(worker["agent.bot.create.v1"]({ title: "Bad", identity: bad } as never, ctx as never)).rejects.toMatchObject({ code: "invalid_input" });
+    }
+    expect([...kv.keys()].filter((k) => k.startsWith("conv:"))).toEqual([]);
+  });
+
+  it("agent.bots.list.v1 gives each bot's tagline and finds a bot by it", async () => {
+    const { ctx, kv } = fakeCtx([]);
+    seedChats(kv, [
+      chat("b_rev", "Reviewer", 300, [], { bot: true, botRole: "Code reviewer", botIdentity: identity }),
+      chat("b_plain", "Helper", 200, [], { bot: true, botRole: "Helps" }),
+    ]);
+    const { bots } = await worker["agent.bots.list.v1"]({}, ctx as never);
+    expect(bots.map((b) => [b.id, b.tagline])).toEqual([["b_rev", "Reads your pull requests"], ["b_plain", undefined]]);
+    expect("tagline" in (bots[1] ?? {})).toBe(false);
+    expect((await worker["agent.bots.list.v1"]({ q: "pull requests" }, ctx as never)).bots.map((b) => b.id)).toEqual(["b_rev"]);
+    // the first words and the starters are not searched: they say what to ask, not what the bot is
+    expect((await worker["agent.bots.list.v1"]({ q: "diff" }, ctx as never)).bots).toEqual([]);
+  });
+
+  it("agent.bots.list.v1 gives each bot a look to draw: its own, or one from its id, and never the picture", async () => {
+    const { ctx, kv } = fakeCtx([]);
+    seedChats(kv, [
+      chat("b_rev", "Reviewer", 300, [], { bot: true, botIdentity: identity }),
+      chat("b_plain", "Helper", 200, [], { bot: true }),
+      chat("b_pic", "Painter", 100, [], { bot: true, botIdentity: { tagline: "Has a face", look: { hue: 40, picture: true } } }),
+    ]);
+    kv.set("bot-picture:b_pic", "data:image/png;base64,SECRETBYTES");
+    const { bots } = await worker["agent.bots.list.v1"]({}, ctx as never);
+    expect(bots.map((b) => [b.id, b.look])).toEqual([
+      ["b_rev", { seed: "s1", hue: 210, glyph: "R" }],
+      ["b_plain", { seed: "b_plain" }],
+      ["b_pic", { seed: "b_pic", hue: 40, picture: true }],
+    ]);
+    expect(JSON.stringify(bots)).not.toContain("SECRETBYTES");
+    expect(JSON.stringify(bots)).not.toContain("data:image");
+  });
+});
+
+describe("agent.bot.picture.v1", () => {
+  const PNG = `data:image/png;base64,${Buffer.alloc(300, 5).toString("base64")}`;
+  const painter = () => chat("b_pic", "Painter", 100, [], { bot: true, botIdentity: { look: { hue: 40, picture: true } } });
+
+  it("gives the picture of a bot that has one, for another app to draw", async () => {
+    const { ctx, kv } = fakeCtx([]);
+    seedChats(kv, [painter()]);
+    kv.set(K.botPicture("b_pic"), PNG);
+    expect(await worker["agent.bot.picture.v1"]({ botId: "b_pic" }, ctx as never)).toEqual({ picture: PNG });
+    expect(await worker["agent.bot.picture.v1"]({ conversationId: "b_pic" }, ctx as never)).toEqual({ picture: PNG });
+  });
+
+  it("answers with no picture for a bot that has none, without reading what is under its picture key", async () => {
+    const { ctx, kv, calls } = fakeCtx([]);
+    seedChats(kv, [chat("b_plain", "Helper", 200, [], { bot: true }), chat("b_glyph", "Mark", 100, [], { bot: true, botIdentity: { look: { glyph: "M" } } })]);
+    // Left behind by a picture that was since removed from the look: not shown.
+    kv.set(K.botPicture("b_glyph"), PNG);
+    expect(await worker["agent.bot.picture.v1"]({ botId: "b_plain" }, ctx as never)).toEqual({});
+    expect(await worker["agent.bot.picture.v1"]({ botId: "b_glyph" }, ctx as never)).toEqual({});
+    expect(calls.some((c) => c.cap === "storage.kv" && c.args?.key === K.botPicture("b_glyph"))).toBe(false);
+  });
+
+  it("answers with no picture when what is stored is not a picture, or is heavier than one may be", async () => {
+    const { ctx, kv } = fakeCtx([]);
+    seedChats(kv, [painter()]);
+    for (const stored of [
+      undefined, 7, { src: PNG }, "https://example.com/face.png", "data:image/svg+xml;base64,PHN2Zy8+",
+      `data:image/png;base64,${Buffer.alloc(64 * 1024 + 1, 5).toString("base64")}`,
+    ]) {
+      if (stored === undefined) kv.delete(K.botPicture("b_pic")); else kv.set(K.botPicture("b_pic"), stored);
+      expect(await worker["agent.bot.picture.v1"]({ botId: "b_pic" }, ctx as never), String(stored).slice(0, 30)).toEqual({});
+    }
+  });
+
+  it("refuses a chat that is not a bot, a bot that does not exist, and a missing id", async () => {
+    const { ctx, kv } = fakeCtx([]);
+    seedChats(kv, [chat("c_1", "Just a chat", 100, ["hello"])]);
+    kv.set(K.botPicture("c_1"), PNG);
+    await expect(worker["agent.bot.picture.v1"]({ botId: "c_1" }, ctx as never)).rejects.toMatchObject({ code: "not_found" });
+    await expect(worker["agent.bot.picture.v1"]({ botId: "nope" }, ctx as never)).rejects.toMatchObject({ code: "not_found" });
+    await expect(worker["agent.bot.picture.v1"]({}, ctx as never)).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(worker["agent.bot.picture.v1"]({ botId: 4 } as never, ctx as never)).rejects.toMatchObject({ code: "invalid_input" });
+  });
+
+  it("is declared in the manifest as a read with no side effect, and answers what the manifest says", async () => {
+    const manifest = JSON.parse(readFileSync(new URL("../manifest.json", import.meta.url), "utf8")) as { actions: { id: string; sideEffect: string; handler: string; input: { required?: string[]; properties: Record<string, unknown> }; output: { properties: Record<string, { maxLength?: number }> } }[] };
+    const declared = manifest.actions.find((a) => a.id === BOT_PICTURE_ACTION);
+    expect(declared).toMatchObject({ sideEffect: "none", handler: "worker" });
+    expect(Object.keys(declared?.input.properties ?? {}).sort()).toEqual(["botId", "conversationId"]);
+    expect(Object.keys(declared?.output.properties ?? {})).toEqual(["picture"]);
+    // Room for the heaviest picture as base64 with its prefix, and nothing much larger.
+    const longest = `data:image/jpeg;base64,${Buffer.alloc(BOT_PICTURE_MAX_BYTES, 5).toString("base64")}`.length;
+    const room = declared?.output.properties.picture?.maxLength ?? 0;
+    expect(room).toBeGreaterThanOrEqual(longest);
+    expect(room).toBeLessThan(longest + 64);
+  });
+});
+
 describe("agent.bots.list.v1", () => {
   const dead = (id: string, conversationId: string, status: DeadLetterEntry["status"]): DeadLetterEntry => ({ id, conversationId, source: "webhook", prompt: "p", error: "e", failedAt: 1, attempts: 1, status });
   const seed = (kv: Map<string, unknown>) => {
@@ -524,7 +644,7 @@ describe("agent.bots.list.v1", () => {
     expect(bots.map((b) => b.id)).toEqual(["b_triage", "b_flaky", "b_brief"]);
     expect(bots[0]).toEqual({
       id: "b_triage", title: "Inbox triage", role: "Sorts incoming mail", mode: "ask", enabled: true, paused: true,
-      circuitState: "open", consecutiveFailures: 3, deadLetterCount: 2, triggerCount: 1, lastStatus: "error", updatedAt: 300,
+      circuitState: "open", consecutiveFailures: 3, deadLetterCount: 2, triggerCount: 1, lastStatus: "error", updatedAt: 300, look: { seed: "b_triage" },
     });
     expect(bots[1]).toMatchObject({ id: "b_flaky", mode: "full", circuitState: "half_open", consecutiveFailures: 1, paused: true, triggerCount: 0, deadLetterCount: 0 });
     expect(bots[2]).toMatchObject({ id: "b_brief", role: "Researcher", mode: "read", circuitState: "closed", paused: false, enabled: true, triggerCount: 1, deadLetterCount: 0, lastStatus: "done" });

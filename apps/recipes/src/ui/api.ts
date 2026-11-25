@@ -1,6 +1,7 @@
 // The views talk to the same actions an agent would (src/worker.ts), plus the host's `schedule` capability for
 // routines (workers cannot reach it until the contract lists it; see docs/CHANGE_REQUESTS.md).
 import { mini } from "@mini/sdk";
+import { BOT_PICTURE_ACTION, readBotPictures } from "@mini/types";
 import {
   BOTS_LIST,
   type BotInfo,
@@ -86,6 +87,10 @@ export const api = {
       return botsFromConversations(await mini.call("agent.conversations.list.v1", { limit: 200 }));
     }
   },
+
+  /** The pictures of the listed bots that have one, by bot id. Never rejects: a bot whose picture cannot be read keeps its seed face. */
+  botPictures: (bots: BotInfo[], have?: Record<string, string>): Promise<Record<string, string>> =>
+    readBotPictures(bots, (id) => mini.call(BOT_PICTURE_ACTION, { botId: id }), have ? { have } : {}),
 
   removeRoutine: async (id: string) => {
     await mini.cap("schedule", "remove", { id });

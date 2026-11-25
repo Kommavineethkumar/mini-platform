@@ -1,7 +1,7 @@
 import type { BundleStatus } from "./catalogbundle";
 // One place that knows the portal API. Every endpoint the app uses is a function here;
 // every failure is a PortalError with words for people (see host.ts).
-import { parseAddress, type OrgNotification } from "@mini/types";
+import { botLookOf, parseAddress, type OrgNotification } from "@mini/types";
 import { mini, toPortalError, type PortalError } from "./host";
 import type { IdpMapping, IdpPlan } from "./governance";
 import type { AccessApplied, AccessChange, AccessNotice, AccessPreview, AccessReview, AccessReviewItem, AgentRequest, AppConfig, BotInput, EffectivePolicy, GatewayReconcile, GatewayRequest, GatewayRequestLog, GatewayView, Milestone, OrgAccess, OrgTask, Person, ProjectPatch, ProjectSummary, ProjectUpdate, ReviewDecision, Skill, SkillScope, SkillVersion, Snapshot, SnapshotMeta, SsoConfig, TeamBot, AppWithSettings, AuditRow, BoardTemplate, ConfigLevel, CatalogItem, Device, EffectiveItem, Invite, InviteCreated, Listing, Me, Member, Org, Overview, PackageInfo, PackageVersion, PolicyRowDto, Project, ProjectAccess, ScopeMember, Template, TemplateItem, Webhook, WebhookCreated, Workspace } from "./types";
@@ -16,6 +16,7 @@ import { activityDays, bare } from "./util";
 import { impactApi } from "./policyImpact";
 import type { LinkData, LinkListing } from "./portfolioLinks";
 import { cleanQuery, normSearch, type ProjectSearch } from "./projectsearch";
+import { entryUrlPath, normEntry, normHits, normStamp, normStatus, normTree, type Entry, type RepoStatus, type SearchHit, type Stamp, type Tree } from "./knowledge";
 
 let account = "";
 export const setAccount = (id: string) => { account = id; };
@@ -587,7 +588,7 @@ export async function reconcileRun(o: string, body: { runId: string; userId?: st
 }
 
 export function normBot(r: any): TeamBot {
-  return { ...r, workspaceId: r?.workspaceId ?? null, recommendedModel: r?.recommendedModel ?? null, scheduleHint: r?.scheduleHint ?? null, allowedActions: Array.isArray(r?.allowedActions) ? r.allowedActions : [], defaultMode: r?.defaultMode === "read" ? "read" : "ask" };
+  return { ...r, tagline: typeof r?.tagline === "string" ? r.tagline : "", ...(r?.look && typeof r.look === "object" ? { look: botLookOf(r.look, String(r?.id ?? "")) } : {}), workspaceId: r?.workspaceId ?? null, recommendedModel: r?.recommendedModel ?? null, scheduleHint: r?.scheduleHint ?? null, allowedActions: Array.isArray(r?.allowedActions) ? r.allowedActions : [], defaultMode: r?.defaultMode === "read" ? "read" : "ask" };
 }
 export async function teamBots(o: string): Promise<{ bots: TeamBot[]; canPublish: boolean }> {
   const r: any = await req("GET", `/orgs/${enc(o)}/bots`);
@@ -689,6 +690,20 @@ export const idpMappings = async (o: string): Promise<IdpMapping[] | null> => { 
 export const putIdpMappings = (o: string, mappings: IdpMapping[]) => req<any>("PUT", `/orgs/${enc(o)}/idp/mappings`, { mappings }).then((r) => (Array.isArray(r?.mappings) ? r.mappings as IdpMapping[] : []));
 export const idpPreview = (o: string, groups: Record<string, string[]>) => req<IdpPlan>("POST", `/orgs/${enc(o)}/idp/preview`, { groups });
 export const idpApply = (o: string, eventId: string, groups: Record<string, string[]>) => req<IdpPlan>("POST", `/orgs/${enc(o)}/idp/apply`, { eventId, groups });
+
+// ---- knowledge repository ---------------------------------------------------------------------------------------
+export const knowledgeRepo = async (org: string): Promise<RepoStatus> => normStatus(await req("GET", `/orgs/${enc(org)}/knowledge/repo`));
+/** The answer (`{connected, repo}`) is not a status; callers re-read the status after saving. */
+export const saveKnowledgeRepo = async (org: string, body: Record<string, unknown>): Promise<void> => { await req("PUT", `/orgs/${enc(org)}/knowledge/repo`, body); };
+export const disconnectKnowledge = (org: string) => req<void>("DELETE", `/orgs/${enc(org)}/knowledge/repo`);
+export const syncKnowledge = async (org: string): Promise<RepoStatus> => normStatus(await req("POST", `/orgs/${enc(org)}/knowledge/repo/sync`));
+export const knowledgeTree = async (org: string, path: string): Promise<Tree> => normTree(await req("GET", `/orgs/${enc(org)}/knowledge/tree${qs({ path })}`));
+/** Each segment of the entry path is encoded on its own, so `/` stays a separator. */
+export const knowledgeEntry = async (org: string, path: string): Promise<{ entry: Entry | null; stamp: Stamp }> => {
+  const raw = await req("GET", `/orgs/${enc(org)}/knowledge/entries/${entryUrlPath(path)}`);
+  return { entry: normEntry(raw), stamp: normStamp((raw as { stamp?: unknown } | null)?.stamp) };
+};
+export const knowledgeSearch = async (org: string, q: string): Promise<{ query: string; results: SearchHit[]; stamp: Stamp }> => normHits(await req("GET", `/orgs/${enc(org)}/knowledge/search${qs({ q })}`));
 
 // ---- document reviews (Prompt 32) ---------------------------------------------------------------------------------
 export const documentReviews = async (projectId: string) => asList<import("./docReview").ReviewListing>(await req("GET", `/projects/${enc(projectId)}/document-reviews`), "reviews");

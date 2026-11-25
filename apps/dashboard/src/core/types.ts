@@ -12,6 +12,8 @@ export interface OpenTarget { app: string; view?: string; params?: unknown }
 export interface ActionRef { id: string; input?: unknown; label: string }
 export interface WidgetItem {
   id?: string; title: string; subtitle?: string; icon?: string; badge?: string; time?: number; tint?: Tint;
+  /** A bot's face drawn in place of the icon. No picture: a row cannot carry the bytes. */
+  avatar?: { seed: string; hue?: number; glyph?: string };
   open?: OpenTarget; action?: ActionRef;
   /** AK9: this item is private (a bar in Presenting mode and on the lock screen). */
   private?: boolean;

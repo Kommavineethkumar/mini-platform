@@ -58,7 +58,7 @@
     {
       "id": "agent.bot.create.v1",
       "title": "Create an agent bot",
-      "description": "Creates a persistent bot conversation with optional role instructions, mode, models, allowed action patterns, a schedule hint, a persona, run limits, skills, triggers and handoffs to other bots.",
+      "description": "Creates a persistent bot conversation with optional role instructions, mode, models, allowed action patterns, a schedule hint, a persona, run limits, skills, triggers, handoffs to other bots, and an identity (tagline, about, greeting, starters and a look).",
       "input": {
         "type": "object",
         "properties": {
@@ -121,6 +121,25 @@
                 "maxHops": { "type": "integer", "minimum": 1, "maximum": 3, "description": "Most handoffs in a row this rule may extend a chain to (at most 3)." }
               },
               "required": ["targetBotId"]
+            }
+          },
+          "identity": {
+            "type": "object",
+            "description": "Who the bot is to the person meeting it. Shown to people only; it is not part of what the model is told.",
+            "properties": {
+              "tagline": { "type": "string", "maxLength": 80, "description": "One line under the bot's name." },
+              "about": { "type": "string", "maxLength": 400, "description": "A short paragraph for the bot's profile." },
+              "greeting": { "type": "string", "maxLength": 600, "description": "The bot's first words in an empty chat." },
+              "starters": { "type": "array", "maxItems": 4, "items": { "type": "string", "minLength": 1, "maxLength": 120 }, "description": "Suggested first messages." },
+              "look": {
+                "type": "object",
+                "description": "How the bot's generated avatar is drawn. A picture cannot be set through this action.",
+                "properties": {
+                  "seed": { "type": "string", "maxLength": 64, "description": "What the artwork is drawn from. Defaults to the bot's id." },
+                  "hue": { "type": "integer", "minimum": 0, "maximum": 359 },
+                  "glyph": { "type": "string", "description": "One character or emoji drawn in place of the artwork." }
+                }
+              }
             }
           }
         },
@@ -1680,6 +1699,10 @@
                   "items": {
                     "type": "string"
                   }
+                },
+                "identity": {
+                  "type": "boolean",
+                  "description": "Present and true when the pack carries an identity for this bot (tagline, about, greeting, starters, look). It replaces the one an existing bot has; a picture the bot has stays."
                 }
               },
               "required": [
@@ -2182,7 +2205,7 @@
           "q": {
             "type": "string",
             "maxLength": 500,
-            "description": "Words that must all appear in the bot's name or role."
+            "description": "Words that must all appear in the bot's name, role or tagline."
           },
           "query": {
             "type": "string",
@@ -2218,6 +2241,34 @@
                 },
                 "role": {
                   "type": "string"
+                },
+                "tagline": {
+                  "type": "string",
+                  "description": "The one line under the bot's name, when it has one."
+                },
+                "look": {
+                  "type": "object",
+                  "description": "What to draw the bot's avatar from. Always has a seed (the bot's id when it has none of its own); a picture is only marked, never sent.",
+                  "properties": {
+                    "seed": {
+                      "type": "string"
+                    },
+                    "hue": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 359
+                    },
+                    "glyph": {
+                      "type": "string"
+                    },
+                    "picture": {
+                      "type": "boolean",
+                      "description": "True when the bot has a picture of its own; the bytes stay in the Agent."
+                    }
+                  },
+                  "required": [
+                    "seed"
+                  ]
                 },
                 "mode": {
                   "type": "string",
@@ -2283,6 +2334,40 @@
         "required": [
           "bots"
         ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "agent.bot.picture.v1",
+      "title": "Bot picture",
+      "description": "One bot's own picture, for an app that lists bots to draw in place of the generated face. The bot list marks which bots have one (look.picture). A bot without a picture answers with none.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "botId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "The bot's id, as the bot list gives it."
+          },
+          "conversationId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "Alias for botId."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "picture": {
+            "type": "string",
+            "maxLength": 87407,
+            "description": "A PNG, JPEG, WebP or GIF data URL of at most 64 KiB decoded. Absent when the bot has no picture."
+          }
+        }
       },
       "sideEffect": "none",
       "handler": "worker"

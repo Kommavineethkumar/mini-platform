@@ -12,6 +12,7 @@
 import "./widgets.css";
 import type { ComponentChildren, JSX } from "preact";
 import { useState } from "preact/hooks";
+import { BotAvatar } from "./botAvatar";
 import { Icon } from "./components";
 import { ICONS } from "./icons";
 
@@ -20,7 +21,7 @@ export type WgMode = "auto" | "light" | "dark";
 export type WgTint = "accent" | "agent" | "ok" | "warn" | "danger";
 export interface WgOpen { app: string; view?: string; params?: unknown }
 export interface WgAction { id: string; label: string; input?: unknown }
-export interface WgItem { id?: string; title: string; subtitle?: string; icon?: string; badge?: string; time?: number; tint?: string; open?: WgOpen; action?: WgAction; private?: boolean }
+export interface WgItem { id?: string; title: string; subtitle?: string; icon?: string; avatar?: { seed: string; hue?: number; glyph?: string }; badge?: string; time?: number; tint?: string; open?: WgOpen; action?: WgAction; private?: boolean }
 export interface WgData {
   kind: string; title?: string; subtitle?: string; updatedAt?: number;
   value?: string | number; unit?: string; delta?: { value: number; good?: boolean }; caption?: string;
@@ -178,7 +179,17 @@ export function Ring({ value, max, label, size = 56, stroke = 6, center = true }
   );
 }
 
+/** A bot's face for a row, or nothing when the row has none (or no seed to draw it from). It takes the icon's box, so the row does not move. */
+const hasFace = (it: WgItem): boolean => typeof it.avatar?.seed === "string" && it.avatar.seed !== "";
+function RowAvatar({ it }: { it: WgItem }) {
+  const a = it.avatar;
+  if (!a || !hasFace(it)) return null;
+  // xs is 16px against the icon's 15px: the row's height and the text's left edge stay put. The row's title already names the bot, so the face is decoration.
+  return <span class="wv-ic"><BotAvatar seed={a.seed} hue={a.hue} glyph={a.glyph} size="xs" /></span>;
+}
+
 function Bullet({ it }: { it: WgItem }) {
+  if (hasFace(it)) return <RowAvatar it={it} />;
   const ic = knownIcon(it.icon);
   if (ic) return <span class="wv-ic" style={it.tint ? { color: tintVar(it.tint) } : undefined}><Icon name={ic} size={15} /></span>;
   return <span class="wv-bullet" data-tint={it.tint} aria-hidden="true">{it.tint === "ok" && <Icon name="check" size={10} stroke={2} />}</span>;
@@ -187,7 +198,7 @@ function Bullet({ it }: { it: WgItem }) {
 function Row({ it, act, now, timeline, isNow }: { it: WgItem; act?: WgActions; now: number; timeline?: boolean; isNow?: boolean }) {
   const body = (
     <>
-      {timeline ? <span class="wv-ic" style={it.tint ? { color: tintVar(it.tint) } : undefined}><Icon name={knownIcon(it.icon) ?? "cal"} size={15} /></span> : <Bullet it={it} />}
+      {timeline ? (hasFace(it) ? <RowAvatar it={it} /> : <span class="wv-ic" style={it.tint ? { color: tintVar(it.tint) } : undefined}><Icon name={knownIcon(it.icon) ?? "cal"} size={15} /></span>) : <Bullet it={it} />}
       <span class="wv-t">
         <span class="wv-title">{it.title}</span>
         {timeline && typeof it.time === "number"

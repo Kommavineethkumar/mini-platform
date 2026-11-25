@@ -7,10 +7,15 @@
 # Source: docs/release/baseline-2026-11-23.md. Each entry passed there with every check passing, except
 # app-release: it exits 0 with 56/56 checks passing and 3 known gaps it prints as GAP (see
 # docs/release/open-items.md).
-# Environment the gate run honours: MINI_E2E_BINARY (set by --binary), CHROME (system Chrome path),
+# Environment the gate run honours: MINI_E2E_BINARY (set by --binary), CHROME (the browser; unset, the gate
+# fills it from tools/chrome-path.mjs),
 # MINI_SHOTS (screenshot and output directory; set it to keep output out of /tmp).
 
 app-release.e2e.mjs
+# Added 2026-11-24 with the bot experience: the Agent's own script (apps/agent/test/e2e/bot.e2e.mjs), run from here.
+# Passed three runs in a row on the real host with a scripted model. Needs the built Agent, Recipes and Notes
+# (`pnpm build`, an earlier gate step).
+bot.e2e.mjs
 change-set.e2e.mjs
 creative.e2e.mjs
 decisions.e2e.mjs
@@ -18,6 +23,8 @@ evidence.e2e.mjs
 health-ui.e2e.mjs
 health.e2e.mjs
 idp-onboarding.e2e.mjs
+# Needs git on PATH and the packed Portal app (packages/dev.mini.portal.minipkg, which `pnpm build` writes).
+knowledge-ui.e2e.mjs
 # Added 2026-11-23 with the Instinct-style memory: 10 of 10 checks pass on the real host with a scripted model.
 memory.e2e.mjs
 moldable.e2e.mjs

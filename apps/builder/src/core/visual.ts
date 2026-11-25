@@ -138,10 +138,17 @@ export function applyVisual(draft: Draft, visual: VisualProject): Draft {
   }\ndescription: ${draft.description.replace(/[\r\n]/g, " ")}\n---\n\n# Inputs\n${visual.inputs}\n\n# Instructions\n${visual.instructions}\n\n# Examples\n${visual.examples}\n`;
   const bot = JSON.stringify(
     {
+      schema: "mini.bot-pack/v1",
       bots: [
         {
           id: "my-bot",
           title: draft.name,
+          identity: {
+            tagline: draft.description.replace(/\s+/g, " ").trim().slice(0, 80),
+            greeting: `Hi, I'm ${draft.name}. How can I help?`.slice(0, 600),
+            starters: ["What can you help with?"],
+            look: { seed: draft.name.trim().slice(0, 64) || "my-bot" },
+          },
           persona: { preset: "custom", instructions: visual.persona },
           skills: visual.tools
             .split(",")

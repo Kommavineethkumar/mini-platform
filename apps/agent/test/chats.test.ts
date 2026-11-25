@@ -264,6 +264,30 @@ describe("Controller: chat list", () => {
     c.dispose();
   });
 
+  it("leaves no waiting entry behind when the write that published it lands after the run has ended", async () => {
+    // Every run waits for a slot for a moment and is published as waiting. Two writes of the list that overlap must not
+    // land out of order: the older one would put the entry back with nothing left to take it away.
+    const { c, kv, mini } = await make();
+    const get = mini.kv.get;
+    let held = false;
+    let release = () => {};
+    mini.kv.get = async (k: string) => {
+      if (k === K.queued && !held) {
+        held = true;
+        await new Promise<void>((r) => { release = r; });
+      }
+      return get(k);
+    };
+    await c.send("a task");
+    await c.session.idle();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(held).toBe(true);
+    release();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(kv.get(K.queued) ?? []).toEqual([]);
+    c.dispose();
+  });
+
   it("lists tasks: runs, the runs waiting for a slot from this view, and 7-day usage", async () => {
     const { c, kv } = await make();
     await c.send("a task");

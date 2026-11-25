@@ -25,3 +25,14 @@ test("counts headless shell RSS without inventing a renderer breakdown", () => {
 5 1 8192 /tmp/browser/chrome-headless-shell`;
   assert.deepEqual(macTreeRss(ps, 2), { totalMB: 5, rendererMB: null, renderers: null });
 });
+
+test("counts Chrome for Testing, whose processes carry its own name", () => {
+  const app = "/cache/chrome-mac-arm64/Google Chrome for Testing.app/Contents";
+  const helpers = `${app}/Frameworks/Google Chrome for Testing Framework.framework/Versions/150.0.7871.24/Helpers`;
+  const ps = `2 1 100 /usr/bin/node
+3 2 2048 ${app}/MacOS/Google Chrome for Testing
+4 3 3072 ${helpers}/Google Chrome for Testing Helper (Renderer).app/Contents/MacOS/Google Chrome for Testing Helper (Renderer)
+5 3 1024 ${helpers}/Google Chrome for Testing Helper.app/Contents/MacOS/Google Chrome for Testing Helper
+6 3 512 ${helpers}/chrome_crashpad_handler`;
+  assert.deepEqual(macTreeRss(ps, 2), { totalMB: 6, rendererMB: 3, renderers: 1 });
+});

@@ -36,6 +36,7 @@ pub mod federation;
 pub mod gateway_proxy;
 pub mod http;
 pub mod joint_run;
+pub mod knowledge;
 pub mod mentions;
 pub mod model;
 pub mod perm;
@@ -184,6 +185,15 @@ pub async fn serve(cfg: PortalConfig) -> anyhow::Result<RunningPortal> {
         tracing::info!("no operator yet: a setup code was printed to the console");
     }
     let (stop, mut stop_rx) = watch::channel(false);
+
+    // Knowledge repositories: re-read every connected one each few minutes. A portal with none starts no timer; the
+    // first `PUT .../knowledge/repo` starts it, through the stop signal handed over here.
+    let jobs = state.inner.knowledge.clone();
+    jobs.set_stop(stop.subscribe());
+    let connected = state.store.read(|tx| tx.kn_connected_orgs()).await.map_err(|e| anyhow::anyhow!("knowledge repositories: {}", e.message))?;
+    if !connected.is_empty() {
+        jobs.ensure_timer(state.store.clone(), stop.subscribe(), Duration::from_secs(knowledge::FETCH_INTERVAL_SECS));
+    }
 
     // offboarding sweeper
     let sweep_state = state.clone();

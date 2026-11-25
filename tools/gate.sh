@@ -10,6 +10,9 @@
 #   --binary <path>  the mini binary, exported to e2e scripts as MINI_E2E_BINARY. Required with
 #                    --e2e (exit 2 without it, or if the path is not an executable file): several
 #                    scripts otherwise fall back to a dev host or target/debug/mini.
+#                    The e2e scripts also get CHROME, the browser they drive: yours if set,
+#                    otherwise what tools/chrome-path.mjs picks (it says why the installed
+#                    Chrome is not always the one).
 #
 # cargo-deny skips advisories on purpose, so the gate gives the same answer for the same commit;
 # a newly published advisory is reported by CI's separate, non-blocking advisories check.
@@ -67,6 +70,11 @@ if [ -n "$binary" ]; then
     exit 2
   fi
   export MINI_E2E_BINARY="$binary"
+fi
+# One browser for every e2e script: most read CHROME themselves, each with its own fallback.
+if [ "$e2e" -eq 1 ] && [ -z "${CHROME:-}" ] && [ -f "$root/tools/chrome-path.mjs" ] && command -v node >/dev/null 2>&1; then
+  picked="$(node "$root/tools/chrome-path.mjs" 2>/dev/null)"
+  if [ -n "$picked" ]; then export CHROME="$picked"; fi
 fi
 
 step_timeout="${GATE_STEP_TIMEOUT:-1200}"

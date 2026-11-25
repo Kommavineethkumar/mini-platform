@@ -1,10 +1,11 @@
 // The docked detail panel of the People network: one bot (score card, who it works with, what it works on, recent
 // work, badges) or one person (who they report to, their reports and bots). Read-only; the actions hand back to People.
 import type { ComponentChildren, JSX } from "preact";
-import { Button, Icon, IconButton, Pill, textPx } from "@mini/kit";
+import { BotAvatar, Button, Icon, IconButton, Pill, textPx } from "@mini/kit";
 import { ROLE_LABEL } from "../perms";
 import { fmtDate, plural } from "../util";
-import { TIER_LABEL, orbGradient, relTime, tierColorVar } from "../network";
+import { botSeed } from "../bots";
+import { TIER_LABEL, isWorking, orbGradient, relTime, tierColorVar } from "../network";
 import type { NetBot, NetPerson, NetScore, NetTier, NetworkData, Selection } from "../network";
 
 const S = {
@@ -76,8 +77,8 @@ export function worksWith(data: NetworkData, address: string): { bot: NetBot; ha
     .sort((a, b) => b.handoffs - a.handoffs || a.bot.name.localeCompare(b.bot.name));
 }
 
-function Orb({ id, bot, size }: { id: string; bot?: boolean; size: number }) {
-  return <span aria-hidden="true" style={{ width: size, height: size, flex: "none", borderRadius: bot ? Math.round(size / 4) : "50%", background: orbGradient(id) }} />;
+function Orb({ id, size }: { id: string; size: number }) {
+  return <span aria-hidden="true" style={{ width: size, height: size, flex: "none", borderRadius: "50%", background: orbGradient(id) }} />;
 }
 
 function TierPill({ tier }: { tier: NetTier }) {
@@ -115,7 +116,7 @@ function PersonRow({ p, onSelect, meta }: { p: NetPerson; onSelect: (s: Selectio
 function BotRow({ b, onSelect, meta }: { b: NetBot; onSelect: (s: Selection) => void; meta?: ComponentChildren }) {
   return (
     <Pick label={`Open ${b.name}`} onClick={() => onSelect({ kind: "bot", id: b.address })}>
-      <Orb id={b.address} bot size={24} />
+      <BotAvatar seed={botSeed(b)} state={isWorking(b) ? "working" : "idle"} size={24} />
       <span style={S.grow}>{b.name}{b.role && <span style={{ color: "var(--muted)" }}> · {b.role}</span>}</span>
       {meta}
     </Pick>
@@ -206,7 +207,7 @@ function BotDetail({ data, bot, onSelect, onOpenTask, onAssign, onBotSettings }:
   return (
     <>
       <div style={S.hero}>
-        <Orb id={bot.address} bot size={40} />
+        <BotAvatar seed={botSeed(bot)} state={isWorking(bot) ? "working" : "idle"} size="lg" />
         <div style={S.name}>{bot.name}</div>
         <div style={S.meta}>{[bot.role, bot.workspaceName].filter(Boolean).join(" · ") || "Bot"}</div>
         <div style={S.row}>

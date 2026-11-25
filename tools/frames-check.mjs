@@ -1,7 +1,7 @@
 // Frame lifecycle check: switching between mini apps must never reload their iframes.
 //
 //   node tools/frames-check.mjs [path/to/mini] [--ui DIR] [--rounds N] [--measure-only]
-//   env: CHROME=/usr/bin/google-chrome  OUT=/tmp/frames-check.json
+//   env: OUT=/tmp/frames-check.json  CHROME=<path> (default: see tools/chrome-path.mjs)
 //
 // Starts `mini serve --dev` on a fresh profile, installs Notes, Terminal, Editor, Browser and Agent through the
 // host API, then drives the real shell in headless Chrome like a person would: clicking app icons, splitting into
@@ -17,6 +17,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
+import { chromePath } from "./chrome-path.mjs";
 import { treeRss } from "./frames-rss.mjs";
 import { correlateFocusPolicy, instrumentFocusForTest, parseFocusDiagnostic } from "./focus-policy.mjs";
 
@@ -29,7 +30,7 @@ const PACKAGES = opt("--packages-dir", "");
 const ROUNDS = Number(opt("--rounds", "4"));
 const MEASURE_ONLY = flag("--measure-only");
 const BIN = resolve(argv[0] ?? join(root, "target/debug/mini"));
-const CHROME = process.env.CHROME ?? "/usr/bin/google-chrome";
+const CHROME = chromePath();
 const OUT = process.env.OUT ?? "/tmp/frames-check.json";
 
 const freePort = () => new Promise((ok) => { const s = createServer(); s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => ok(p)); }); });
@@ -271,8 +272,11 @@ try {
   const walk = (tree) => [tree.frame, ...(tree.childFrames ?? []).flatMap(walk)];
   const terminalId = walk(frameTree).find((f) => f.url.includes("/apps/dev.mini.terminal/"))?.id;
   const contextId = [...contexts.values()].find((c) => c.auxData?.isDefault && c.auxData?.frameId === terminalId)?.id;
-  if (!contextId) throw Error("Terminal execution context missing");
-  const inspectTerminal = async () => (await cdp.send("Runtime.evaluate", { contextId, userGesture: false, returnByValue: true,
+  // A browser that gives the sandboxed frame a process of its own keeps it out of the page's session (no frame
+  // in the tree, no context); the frame then has a session of its own, whose default context is the Terminal's.
+  const terminalCdp = contextId ? cdp : await page.context().newCDPSession(term).catch(() => null);
+  if (!terminalCdp) throw Error("Terminal execution context missing");
+  const inspectTerminal = async () => (await terminalCdp.send("Runtime.evaluate", { ...(contextId ? { contextId } : {}), userGesture: false, returnByValue: true,
     expression: "({active:navigator.userActivation.isActive,focused:document.hasFocus(),textarea:document.activeElement?.classList.contains('xterm-helper-textarea'),find:document.activeElement?.classList.contains('findq')})" })).result.value;
   const waitTerminalFocus = async (field) => {
     for (let i = 0; i < 200; i++) { if ((await inspectTerminal())[field]) return true; await sleep(10); }

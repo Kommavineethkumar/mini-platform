@@ -2,8 +2,9 @@
 // handoffs between them, starter working memory and test cases, plus the curated starter archetypes. Import also takes
 // the Builder's v1 packs (`mini.bot-pack/v1`) and single-bot v1 objects. Runtime state (health, dead letters, trigger
 // counters, chats) is never exported and never imported. Pure.
-import { BOT_LIMITS, checkBotBound, isBotPersona, isBotScope, keepTriggerMakers, parseBotHandoffs, parseBotSkills, parseBotTriggers } from "./bot-limits";
-import type { BotHandoffRule, BotPackBotSpec, BotPackV2, BotTestCase, BotTrigger, Conversation, Mode, Thinking } from "./types";
+import { BOT_PACK_FIELDS } from "./bot-fields";
+import { BOT_LIMITS, checkBotBound, clampBotIdentity, isBotPersona, isBotScope, keepTriggerMakers, parseBotHandoffs, parseBotIdentity, parseBotSkills, parseBotTriggers, portableBotIdentity } from "./bot-limits";
+import type { BotHandoffRule, BotIdentity, BotPackBotSpec, BotPackV2, BotTestCase, BotTrigger, Conversation, Mode, Thinking } from "./types";
 
 export const BOT_PACK_SCHEMA = "mini.bot-pack/v2" as const;
 export const BOT_PACK_V1_SCHEMA = "mini.bot-pack/v1" as const;
@@ -18,11 +19,7 @@ const MODES: readonly Mode[] = ["read", "ask", "full"];
 const THINKING: readonly Thinking[] = ["off", "on", "hard"];
 
 /** The bot settings a pack carries (and an import may change on an existing bot). Never runtime fields. */
-export const BOT_PACK_FIELDS = [
-  "botRole", "botInstructions", "botMode", "botModel", "botTriageModel", "botFallbackModel", "botThinking", "botPersona",
-  "botMaxSteps", "botTokenBudget", "botMaxRunsPerHour", "botCircuitThreshold", "botAllowedActions", "botSkills",
-  "botScheduleHint", "botTriggers", "botHandoffs", "botOutputSchema", "botTestCases",
-] as const satisfies readonly (keyof Conversation)[];
+export { BOT_PACK_FIELDS };
 
 // ---------------------------------------------------------------- archetypes
 
@@ -34,6 +31,11 @@ export const BOT_ARCHETYPES: readonly BotPackBotSpec[] = [
     slug: "morning-briefing",
     title: "Morning Briefing",
     role: "Morning briefer",
+    identity: {
+      tagline: "What is due, what changed and what needs a decision",
+      greeting: "I write one short morning briefing: what is due today, what changed overnight and what needs a decision. Ask me for one at any time.",
+      starters: ["Write this morning's briefing", "What needs a decision today?", "What changed overnight?"],
+    },
     persona: "concise",
     mode: "read",
     instructions: [
@@ -56,6 +58,11 @@ export const BOT_ARCHETYPES: readonly BotPackBotSpec[] = [
     slug: "pr-diff-reviewer",
     title: "PR & Diff Reviewer",
     role: "Code reviewer",
+    identity: {
+      tagline: "Reviews a pull request or a diff and gives a verdict",
+      greeting: "Paste a diff or send me a pull request and I review it: correctness first, then security, then clarity. Each finding has the file and line, why it matters and a fix. I do not rewrite your change.",
+      starters: ["Review this diff", "What is the most serious problem here?", "Is this safe to merge?"],
+    },
     persona: "skeptical",
     mode: "read",
     thinking: "on",
@@ -83,6 +90,11 @@ export const BOT_ARCHETYPES: readonly BotPackBotSpec[] = [
     slug: "board-inbox-triage",
     title: "Board & Inbox Triage",
     role: "Triager",
+    identity: {
+      tagline: "Labels, ranks and routes new board items and mail",
+      greeting: "I triage new board items and inbox threads: a label, a priority from P0 to P3 with a reason, a likely owner and likely duplicates. I change the board only through the actions you allow, and propose the rest.",
+      starters: ["Triage what is new", "Which items are P0 or P1?", "Find likely duplicates"],
+    },
     persona: "thorough",
     mode: "ask",
     instructions: [
@@ -105,6 +117,11 @@ export const BOT_ARCHETYPES: readonly BotPackBotSpec[] = [
     slug: "ci-build-watchdog",
     title: "CI & Build Watchdog",
     role: "Build watchdog",
+    identity: {
+      tagline: "Finds the failing step and the likely cause of a broken build",
+      greeting: "When a build fails I find the failing step and the most likely cause in the logs, and suggest an owner and a fix. When everything passes I stay quiet.",
+      starters: ["Why did the last build fail?", "Explain this build log", "Who should look at this failure?"],
+    },
     persona: "skeptical",
     mode: "read",
     instructions: [
@@ -128,6 +145,11 @@ export const BOT_ARCHETYPES: readonly BotPackBotSpec[] = [
     slug: "research-scout",
     title: "Research Scout",
     role: "Research scout",
+    identity: {
+      tagline: "Finds what is new on the topics you follow",
+      greeting: "I search for new, credible developments on your topics and report only what is new since my last scan: a headline, the source and why it matters. Tell me which topics to follow.",
+      starters: ["Scan my topics now", "Follow a new topic", "Which topics are you following?"],
+    },
     persona: "thorough",
     mode: "read",
     thinking: "on",
@@ -148,6 +170,11 @@ export const BOT_ARCHETYPES: readonly BotPackBotSpec[] = [
     slug: "release-notes-drafter",
     title: "Release Notes Drafter",
     role: "Release notes writer",
+    identity: {
+      tagline: "Drafts release notes from what was merged",
+      greeting: "I draft release notes from the changes merged since the last tag, grouped into New, Improved, Fixed and Breaking, in plain words. I save the draft as a note and ask before publishing anything.",
+      starters: ["Draft the notes for the next release", "What changed since the last tag?", "Are there breaking changes?"],
+    },
     persona: "friendly",
     mode: "ask",
     instructions: [
@@ -170,6 +197,11 @@ export const BOT_ARCHETYPES: readonly BotPackBotSpec[] = [
     slug: "incident-responder",
     title: "Incident Responder",
     role: "Incident commander's aide",
+    identity: {
+      tagline: "Sizes up an alert and proposes the next three actions",
+      greeting: "Hand me an alert and I decide its severity, say who and what is affected, name the likely cause and propose the next three actions with owners. I propose rollbacks; I never perform them.",
+      starters: ["Assess this alert", "What should we tell users?", "Show the timeline so far"],
+    },
     persona: "skeptical",
     mode: "ask",
     thinking: "hard",
@@ -193,6 +225,11 @@ export const BOT_ARCHETYPES: readonly BotPackBotSpec[] = [
     slug: "standup-checkin-prep",
     title: "Standup & Check-in Prep",
     role: "Standup prep",
+    identity: {
+      tagline: "Prepares your standup from your tasks, commits and notes",
+      greeting: "I prepare your standup in three short sections: yesterday, today and blockers, from your tasks, commits, calendar and notes. Anything overdue goes under blockers.",
+      starters: ["Prepare my standup", "What is blocking me?", "Draft my check-in answers"],
+    },
     persona: "concise",
     mode: "read",
     instructions: [
@@ -228,7 +265,7 @@ const jsonBytes = (v: unknown) => {
 const clone = <T>(v: T): T => (v === undefined ? v : (JSON.parse(JSON.stringify(v)) as T));
 
 function triggerSpec(t: BotTrigger): NonNullable<BotPackBotSpec["triggers"]>[number] {
-  const { lastFiredAt: _a, lastStatus: _b, fireCount: _c, ...rest } = t;
+  const { lastFiredAt: _a, lastStatus: _b, fireCount: _c, lastFireId: _d, ...rest } = t;
   return clone(rest);
 }
 
@@ -258,9 +295,12 @@ export function exportBotPack(convs: Conversation[], opts: { states?: Record<str
         ...(c.botCircuitThreshold !== undefined ? { circuitThreshold: c.botCircuitThreshold } : {}),
       };
       const state = opts.states?.[c.id];
+      // Cut to its limits on the way out, so a pack this app wrote is always one it will take back.
+      const identity = portableBotIdentity(clampBotIdentity(c.botIdentity));
       return {
         slug: slugs.get(c.id)!,
         title: c.title,
+        ...(identity ? { identity } : {}),
         ...(c.botRole ? { role: c.botRole } : {}),
         ...(c.botPersona ? { persona: c.botPersona } : {}),
         ...(c.botInstructions ? { instructions: c.botInstructions } : {}),
@@ -291,6 +331,44 @@ export function exportBotPack(convs: Conversation[], opts: { states?: Record<str
   };
 }
 
+/** The longest name a bot is given when it is made (the create form's limit). */
+const MAX_COPY_TITLE = 80;
+
+/** A name for a copy of `title` that no bot in `taken` has: "X copy", then "X copy 2", "X copy 3". */
+function copyTitle(title: string, taken: readonly string[]): string {
+  const used = new Set(taken.map((t) => t.trim().toLowerCase()));
+  for (let n = 1; ; n++) {
+    const tail = n === 1 ? " copy" : ` copy ${n}`;
+    const name = `${title.trim().slice(0, MAX_COPY_TITLE - tail.length).trimEnd()}${tail}`;
+    if (!used.has(name.toLowerCase())) return name;
+  }
+}
+
+/**
+ * A pack that makes a second bot like `conv`: its settings, test cases and face under a name no bot in `taken` has.
+ * Its triggers are switched off under ids of their own (`newId`), so nothing fires twice until someone turns them
+ * on. A bot that never chose a face is drawn from its id, so the copy is given that id as its seed and looks the
+ * same. No chat, memory, health or picture: a pack has none of them.
+ */
+export function duplicateBotPack(conv: Conversation, taken: readonly string[], newId: (prefix: string) => string, now = Date.now()): BotPackV2 {
+  if (!conv.bot) throw new Error("Only a bot can be duplicated.");
+  const [spec] = exportBotPack([conv], { now }).bots;
+  if (!spec) throw new Error("Only a bot can be duplicated.");
+  const title = copyTitle(conv.title, taken);
+  const identity: BotIdentity = { ...spec.identity, look: { ...spec.identity?.look, seed: spec.identity?.look?.seed || conv.id } };
+  return {
+    schema: BOT_PACK_SCHEMA,
+    exportedAt: now,
+    bots: [{
+      ...spec,
+      slug: slugifyBotTitle(title),
+      title,
+      identity,
+      ...(spec.triggers ? { triggers: spec.triggers.map((t) => ({ ...t, id: newId("trg"), enabled: false })) } : {}),
+    }],
+  };
+}
+
 // ---------------------------------------------------------------- import
 
 export interface BotImportPlanEntry {
@@ -300,6 +378,8 @@ export interface BotImportPlanEntry {
   title: string;
   /** Action patterns the bot gains: all of them for a new bot, those it did not have for an existing one. */
   addedScopes: string[];
+  /** The pack carries an identity for this bot, which replaces the one an existing bot has (its picture stays). */
+  identity?: true;
 }
 
 export type BotImportResult =
@@ -398,6 +478,8 @@ interface ValidatedBot {
   fields: Partial<Pick<Conversation, (typeof BOT_PACK_FIELDS)[number]>>;
   rawHandoffs: RawHandoff[];
   starterState?: Record<string, unknown>;
+  /** Absent when the pack carries none (or an empty one), which leaves an existing bot's identity as it is. */
+  identity?: BotIdentity;
 }
 
 function validateBot(raw: Record<string, unknown>, at: string, newId: (p: string) => string, errors: string[], warnings: string[]): ValidatedBot | undefined {
@@ -480,8 +562,12 @@ function validateBot(raw: Record<string, unknown>, at: string, newId: (p: string
   }
   for (const stale of ["health", "botHealth", "deadLetters", "dlq", "items", "history"]) if (raw[stale] !== undefined) warnings.push(`${at}.${stale} is runtime state and was not imported.`);
   const rawHandoffs = raw.handoffs === undefined ? [] : Array.isArray(raw.handoffs) ? raw.handoffs.filter(isObj) as RawHandoff[] : (fail("handoffs must be a list"), []);
+  // A pack never says a picture is stored: the picture is not in it.
+  const parsedIdentity = parseBotIdentity(raw.identity);
+  if (!parsedIdentity.ok) fail(parsedIdentity.error);
+  const identity = parsedIdentity.ok ? portableBotIdentity(parsedIdentity.value) : undefined;
   if (errors.length > before) return undefined;
-  return { slug, title, fields, rawHandoffs, ...(starterState ? { starterState } : {}) };
+  return { slug, title, fields, rawHandoffs, ...(starterState ? { starterState } : {}), ...(identity ? { identity } : {}) };
 }
 
 /**
@@ -520,7 +606,7 @@ export function importBotPack(raw: unknown, opts: { existing: Conversation[]; ne
     idBySlug.set(b.slug, botId);
     const scopes = b.fields.botAllowedActions ?? [];
     const had = new Set(match?.botAllowedActions ?? []);
-    plan.push({ slug: b.slug, action: match ? "update" : "create", botId, title: b.title, addedScopes: match ? scopes.filter((s) => !had.has(s)) : [...scopes] });
+    plan.push({ slug: b.slug, action: match ? "update" : "create", botId, title: b.title, addedScopes: match ? scopes.filter((s) => !had.has(s)) : [...scopes], ...(b.identity ? { identity: true as const } : {}) });
     if (match && !match.botAllowedActions?.length && scopes.length) warnings.push(`${b.title}: the existing bot had no action limits; the pack limits it to ${scopes.length} pattern${scopes.length === 1 ? "" : "s"}.`);
   }
 
@@ -569,17 +655,44 @@ export function importBotPack(raw: unknown, opts: { existing: Conversation[]; ne
           return old ? { ...t, ...(old.lastFiredAt ? { lastFiredAt: old.lastFiredAt } : {}), ...(old.lastStatus ? { lastStatus: old.lastStatus } : {}), ...(old.fireCount ? { fireCount: old.fireCount } : {}) } : t;
         });
       }
+      // The pack's identity replaces the bot's whole, except the picture, which is the bot's own and is not in a pack.
+      if (b.identity) next.botIdentity = portableBotIdentity(b.identity, prior.botIdentity?.look?.picture === true);
       next.title = b.title;
       next.updatedAt = now;
       conversations.push(next);
     } else {
-      conversations.push({ id: entry.botId, title: b.title, createdAt: now, updatedAt: now, items: [], history: [], bot: true, titleSet: true, ...clone(fields) });
+      conversations.push({ id: entry.botId, title: b.title, createdAt: now, updatedAt: now, items: [], history: [], bot: true, titleSet: true, ...clone(fields), ...(b.identity ? { botIdentity: b.identity } : {}) });
     }
     if (b.starterState) starterStates[entry.botId] = b.starterState;
   }
   if (errors.length) return { ok: false, errors };
   if (v1) warnings.push("Imported from a Builder v1 pack: check each bot's triggers before turning them on.");
   return { ok: true, plan, conversations, starterStates, warnings };
+}
+
+/** What an import may change on a bot that is already here: the settings a pack carries, and the bot's identity. */
+export const BOT_IMPORT_FIELDS = [...BOT_PACK_FIELDS, "botIdentity"] as const satisfies readonly (keyof Conversation)[];
+
+/**
+ * Writes one planned update onto the bot's record as it is stored now, which may be newer than the copy the import was
+ * planned against. Every setting a pack carries is replaced, or removed when the pack has none. The identity is replaced
+ * only when the pack carried one, and a picture the bot has now stays its own. The chat, health and counters are not
+ * touched.
+ */
+export function applyImportedBot(cur: Conversation, planned: Conversation, entry: BotImportPlanEntry, now = Date.now()): void {
+  const target = cur as unknown as Record<string, unknown>;
+  const source = planned as unknown as Record<string, unknown>;
+  for (const k of BOT_PACK_FIELDS) {
+    if (source[k] === undefined) delete target[k];
+    else target[k] = source[k];
+  }
+  if (entry.identity) {
+    const identity = portableBotIdentity(planned.botIdentity, cur.botIdentity?.look?.picture === true);
+    if (identity) cur.botIdentity = identity;
+    else delete cur.botIdentity;
+  }
+  cur.title = planned.title;
+  cur.updatedAt = now;
 }
 
 /** An archetype as a one-bot v2 pack (Bot Studio's "start from an archetype"). */

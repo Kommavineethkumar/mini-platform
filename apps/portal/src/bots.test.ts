@@ -6,7 +6,7 @@ import type { TeamBot } from "./types";
 const bot: TeamBot = {
   id: "bot_1", orgId: "o", workspaceId: null, name: "Release bot", role: "Release manager", instructions: "Check the board every morning.",
   defaultMode: "read", recommendedModel: "claude-sonnet-5-5", scheduleHint: "Every weekday at 9:00", allowedActions: ["notes.*", "teamboard.*"],
-  createdBy: "u", createdAt: 1, updatedAt: 1,
+  createdBy: "u", createdAt: 1, updatedAt: 1, tagline: "",
 };
 
 describe("bot sharing", () => {

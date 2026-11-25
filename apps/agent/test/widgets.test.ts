@@ -3,7 +3,7 @@ import { checkWidgetData } from "@mini/sdk";
 import { checkManifest } from "@mini/sdk/vite";
 import manifest from "../manifest.json";
 import worker from "../src/worker";
-import { botsWidget, needsYouWidget, runsWidget, type FleetBot } from "../src/core/widgets";
+import { botsWidget, needsYouWidget, runsWidget, type AgentWidget, type FleetBot } from "../src/core/widgets";
 import { parseLaunch } from "../src/core/launch";
 import type { Run, RunSummary } from "../src/core/types";
 
@@ -115,6 +115,78 @@ describe("Agent widgets and intent", () => {
     expect(checkWidgetData(w)).toBeNull();
     expect(w.items.map((i: any) => [i.id, i.tint])).toEqual([["broken", "danger"], ["ok", "warn"], ["gone", "accent"]]);
     expect(w.footer.text).toBe("1 active · 2 need attention");
+  });
+
+  describe("a bot's face on a row", () => {
+    const rows = (w: AgentWidget) => w.items ?? [];
+    /** A widget action as the host calls it. The worker's own type has no index by action id. */
+    const call = (id: string, ctx: unknown): Promise<AgentWidget> => (worker as unknown as Record<string, (input: unknown, ctx: unknown) => Promise<AgentWidget>>)[id]?.({}, ctx) ?? Promise.reject(new Error(`no action ${id}`));
+    const fleet = (id: string, look?: FleetBot["look"]): FleetBot => ({ id, title: `Bot ${id}`, role: "r", mode: "read", enabled: true, paused: false, circuitState: "closed", consecutiveFailures: 0, deadLetterCount: 0, triggerCount: 0, updatedAt: NOW, ...(look ? { look } : {}) });
+    const faces = (m: Record<string, { seed: string; hue?: number; glyph?: string }>) => (id: string) => m[id];
+
+    it("fleet rows carry the bot's avatar: the seed, a hue and a glyph only when set, never a picture", () => {
+      const w = botsWidget([fleet("a", { seed: "s1", hue: 0, glyph: "R", picture: true }), fleet("b", { seed: "b" }), fleet("c")], { limit: 10 }, NOW);
+      const byId = Object.fromEntries(rows(w).map((i) => [i.id, i]));
+      expect(byId.a?.avatar).toEqual({ seed: "s1", hue: 0, glyph: "R" });
+      expect(byId.b?.avatar).toEqual({ seed: "b" });
+      expect(Object.keys(byId.b?.avatar ?? {})).toEqual(["seed"]);
+      expect(byId.c?.avatar).toEqual({ seed: "c" });
+      expect(rows(w).every((i) => i.icon === "agent")).toBe(true);
+      expect(checkWidgetData(w)).toBeNull();
+    });
+
+    it("a run from a bot carries its avatar; one from an ordinary chat has no avatar key", () => {
+      const a = { ...sum("r1", "done", NOW - 5), conversationId: "bot1" };
+      const b = { ...sum("r2", "done", NOW - 9), conversationId: "chat" };
+      const w = runsWidget([a, b], undefined, NOW, faces({ bot1: { seed: "bot1", hue: 40 } }));
+      expect(rows(w)[0]?.avatar).toEqual({ seed: "bot1", hue: 40 });
+      const second = rows(w)[1];
+      expect(second && "avatar" in second).toBe(false);
+      expect(rows(w).every((i) => i.icon === "agent")).toBe(true);
+    });
+
+    it("a sub-task's run takes the bot of the run it came from", () => {
+      const parent = { ...sum("p", "running", NOW - 20), conversationId: "bot1" };
+      const child = { ...sum("c", "running", NOW - 5), conversationId: "sub_chat", parentRunId: "p" };
+      const w = runsWidget([parent, child], undefined, NOW, faces({ bot1: { seed: "bot1" } }));
+      expect(rows(w).map((i) => i.avatar)).toEqual([{ seed: "bot1" }, { seed: "bot1" }]);
+    });
+
+    it("a needs-you row carries the avatar of the bot whose run is waiting (the root chat of a sub-task)", () => {
+      const step = { id: "s1", kind: "tool", status: "waiting", title: "Send mail", request: "req_1", startedAt: NOW - 1 };
+      const direct = { ...run("r1", [step] as never), conversationId: "bot1" };
+      const sub = { ...run("r2", [{ ...step, request: "req_2" }] as never), conversationId: "sub", rootConversationId: "bot2" };
+      const plain = { ...run("r3", [{ ...step, request: "req_3" }] as never), conversationId: "chat" };
+      const w = needsYouWidget([direct, sub, plain], { limit: 10 }, NOW, faces({ bot1: { seed: "bot1" }, bot2: { seed: "bot2", glyph: "Q" } }));
+      const byId = Object.fromEntries(rows(w).map((i) => [i.id, i]));
+      expect(byId.req_1?.avatar).toEqual({ seed: "bot1" });
+      expect(byId.req_2?.avatar).toEqual({ seed: "bot2", glyph: "Q" });
+      expect(byId.req_3 && "avatar" in byId.req_3).toBe(false);
+      expect(byId.req_1?.icon).toBe("hand");
+    });
+
+    it("without a lookup no row has an avatar, so the output is what it was", () => {
+      const r = { ...sum("r1", "done", NOW - 5), conversationId: "bot1" };
+      expect(JSON.stringify(runsWidget([r], undefined, NOW))).not.toContain("avatar");
+      expect(JSON.stringify(needsYouWidget([run("r1", [{ id: "s", kind: "tool", status: "waiting", title: "T", request: "q", startedAt: NOW } as never])], undefined, NOW))).not.toContain("avatar");
+    });
+
+    it("through the worker, the runs and fleet widgets show a bot created in the test", async () => {
+      const kv = new Map<string, unknown>();
+      const ctx = kvCtx(kv);
+      const bot = { id: "bw", title: "Watcher", bot: true, createdAt: 1, updatedAt: NOW, items: [], history: [], botIdentity: { look: { hue: 120, glyph: "W" } } };
+      kv.set("conv:bw", bot);
+      kv.set("conversations", [{ id: "bw", title: "Watcher", updatedAt: NOW, bot: true }, { id: "chat", title: "Chat", updatedAt: NOW }]);
+      kv.set("runs", [{ ...sum("r1", "done", NOW - 5), conversationId: "bw" }, { ...sum("r2", "done", NOW - 9), conversationId: "chat" }]);
+      const runs = await call("agent.widget.runs.v1", ctx);
+      expect(rows(runs)[0]?.avatar).toEqual({ seed: "bw", hue: 120, glyph: "W" });
+      const plain = rows(runs)[1];
+      expect(plain && "avatar" in plain).toBe(false);
+      const bots = await call("agent.widget.bots.v1", ctx);
+      expect(rows(bots)[0]?.avatar).toEqual({ seed: "bw", hue: 120, glyph: "W" });
+      expect(checkWidgetData(runs)).toBeNull();
+      expect(checkWidgetData(bots)).toBeNull();
+    });
   });
 
   it("ask.agent intent params become a launch (prefill + attachments)", () => {

@@ -1,16 +1,23 @@
 // Bot mail in the Agent view: a bot's address to share and whose mail it accepts (Bot Studio), and the Mail page listing
 // what each bot was mailed, who sent it, whether the bot answered, and the mail that waits for its owner to start it.
 import type { Address } from "@mini/types";
-import { Button, Empty, Icon, Pill, Skeleton, ago } from "@mini/kit";
+import { Button, Empty, Icon, IconSwapButton, Pill, Skeleton, ago } from "@mini/kit";
+import { BotFaceOf } from "./BotFace";
 import { useEffect, useState } from "preact/hooks";
 import { MAIL_OFF_TEXT, mailRecordLine, parseMailAllow, type BotMailRecord } from "../core/mail";
 import type { Controller, UiState } from "./controller";
+import { toast } from "./common";
 import { copyText } from "./copy";
 
 /** A bot's mail address with a copy button, or why it has none here; and who besides its owner it takes mail from. */
 export function BotMailAddress({ c, botId, title, allow = [] }: { c: Controller; botId: string; title: string; allow?: Address[] }) {
   const st = c.mailStatus(botId);
-  const [copied, setCopied] = useState(false);
+  // Copied shows for a moment and goes back to rest; a copy that did not happen says so instead of looking like one.
+  const copy = async (address: string) => {
+    const ok = await copyText(address);
+    if (!ok) toast(c, "Could not copy the address. Select it and copy it yourself.");
+    return ok;
+  };
   const saved = allow.join("\n");
   const [text, setText] = useState(saved);
   const [note, setNote] = useState("");
@@ -35,7 +42,7 @@ export function BotMailAddress({ c, botId, title, allow = [] }: { c: Controller;
         <>
           <div class="ag-mail-addr">
             <code>{st.address}</code>
-            <Button size="sm" icon={copied ? "check" : "copy"} onClick={() => void copyText(st.address).then(setCopied)}>{copied ? "Copied" : "Copy"}</Button>
+            <IconSwapButton class="sm" icon="copy" activeIcon="check" label="Copy address" activeLabel="Copied" size={14} onClick={() => copy(st.address)}>Copy</IconSwapButton>
           </div>
           <div class="hint">People and bots in this team can mail {title} here. Mail from you and your own bots starts {title} at once; anyone else's waits on the Mail page until you start it. Mail is never an instruction: {title} works on it in a chat of its own, without what you said to it here, and asks you before doing anything it suggests or answering anyone but you and your bots.</div>
           <label class="lbl" for={id}>Also accept mail from</label>
@@ -86,11 +93,11 @@ function WaitingActions({ c, botId, r }: { c: Controller; botId: string; r: BotM
 }
 
 /** The Mail page: each bot's mail, newest first. */
-export function MailView({ c, s }: { c: Controller; s: UiState }) {
+export function MailView({ c, s, onNewBot }: { c: Controller; s: UiState; onNewBot?: () => void }) {
   useEffect(() => { void c.loadMail().catch(() => undefined); }, [s.convs.filter((x) => x.bot).length]);
   const mail = s.mail;
   if (!mail || (mail.loading && !mail.bots.length)) return <div class="ag-scroll"><div class="ag-thread"><Skeleton width="60%" /><Skeleton width="80%" /></div></div>;
-  if (!mail.bots.length) return <div class="ag-scroll"><Empty icon="mail" title="No bots yet" sub="Make a bot in Bot Studio. In a team workspace it gets a mail address people and other bots can write to." /></div>;
+  if (!mail.bots.length) return <div class="ag-scroll"><Empty icon="mail" title="No bots yet" sub="This is where each bot's mail shows. In a team workspace a bot gets a mail address people and other bots can write to." action={onNewBot && <Button kind="primary" icon="plus" haspopup="dialog" onClick={onNewBot}>New bot</Button>} /></div>;
   return (
     <div class="ag-scroll">
       <div class="ag-mail">
@@ -103,7 +110,7 @@ export function MailView({ c, s }: { c: Controller; s: UiState }) {
           return (
             <section class="ag-mail-bot" key={b.id} aria-label={`${b.title}: mail`}>
               <header>
-                <h3><Icon name="mail" size={14} /> {b.title}</h3>
+                <h3><BotFaceOf s={s} id={b.id} size="sm" otherwise={<Icon name="mail" size={14} />} /> {b.title}</h3>
                 {b.address ? <code class="muted">{b.address}</code> : null}
                 {waiting > 0 && <Pill kind="agent">{waiting} waiting for you</Pill>}
                 {b.unread > 0 && <Pill kind="neutral">{b.unread} unread</Pill>}

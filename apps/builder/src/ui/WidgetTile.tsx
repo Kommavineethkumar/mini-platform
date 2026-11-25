@@ -1,10 +1,22 @@
 import { useEffect, useState } from "preact/hooks";
-import { Icon, IconButton, Segmented } from "@mini/kit";
-import { checkWidgetData, checkWidgetDef, sparkPath, tileModel, widgetDataOk, type TileSize, type WidgetData, type WidgetDef, type WidgetDiagnostic } from "../core/widget";
+import { BotAvatar, Icon, IconButton, Segmented } from "@mini/kit";
+import { firstGrapheme } from "@mini/types";
+import { checkWidgetData, checkWidgetDef, sparkPath, tileModel, widgetDataOk, type TileSize, type WidgetData, type WidgetDef, type WidgetDiagnostic, type WidgetItem } from "../core/widget";
 import type { RunResult } from "./usePreview";
 
 type Source = "live" | "sample";
 const SIZE_NAME: Record<TileSize, string> = { s: "small", m: "medium" };
+
+/** A row's face: drawn in place of an icon, at the size the Dashboard draws it, so the row keeps its height. A row without a usable seed draws as before. */
+function rowFace(a: WidgetItem["avatar"]) {
+  if (!a || typeof a !== "object" || typeof a.seed !== "string" || !a.seed) return null;
+  const glyph = typeof a.glyph === "string" ? firstGrapheme(a.glyph) : "";
+  return <BotAvatar seed={a.seed} hue={typeof a.hue === "number" ? a.hue : undefined} glyph={glyph || undefined} size="xs" />;
+}
+
+function rowText(it: WidgetItem, detail: boolean) {
+  return <span class="wl-t"><span class="ell">{it.title}</span>{detail && it.subtitle && <span class="muted small ell">{it.subtitle}</span>}</span>;
+}
 
 /** One Dashboard tile, drawn the way the shell draws widget data: text only, cut to the rows that fit the size. */
 export function WidgetTile({ title, data, size }: { title: string; data: unknown; size: TileSize }) {
@@ -20,12 +32,12 @@ export function WidgetTile({ title, data, size }: { title: string; data: unknown
         )}
         {(m.kind === "list" || m.kind === "timeline") && (m.items.length ? (
           <ul class="wl">
-            {m.items.map((it, k) => (
+            {m.items.map((it, k) => { const face = rowFace(it.avatar); return (
               <li key={it.id ?? k}>
-                <span class="wl-t"><span class="ell">{it.title}</span>{m.detail && it.subtitle && <span class="muted small ell">{it.subtitle}</span>}</span>
+                {face ? <span class="wl-l">{face}{rowText(it, m.detail)}</span> : rowText(it, m.detail)}
                 {it.badge && <span class={`num small tint-${it.tint ?? "none"}`}>{it.badge}</span>}
               </li>
-            ))}
+            ); })}
           </ul>
         ) : <p class="muted">{m.emptyText}</p>)}
         {m.kind === "chart" && (sparkPath(d.series?.[0]?.points)

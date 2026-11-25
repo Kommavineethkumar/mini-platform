@@ -136,3 +136,43 @@ describe("bodies", () => {
     expect(root.textContent).toContain("hidden while presenting");
   });
 });
+
+describe("a bot's face on a row", () => {
+  const draw = (d: WgData) => { render(<WidgetBody data={d} size="m" now={0} />, root); };
+  const faced = (avatar: { seed: string; hue?: number; glyph?: string }): WgData => ({ kind: "list", items: [{ title: "Ada", icon: "cal", avatar }] });
+
+  it("draws the avatar in place of the icon on a list row", () => {
+    draw(faced({ seed: "ada", hue: 120 }));
+    expect(root.querySelectorAll(".mini-bot")).toHaveLength(1);
+    expect(root.querySelector(".wv-ic svg:not(.mini-bot-ring)")).toBeNull();
+    expect(root.querySelector(".wv-bullet")).toBeNull();
+  });
+
+  it("draws a row without an avatar as before", () => {
+    draw(list);
+    expect(root.querySelector(".mini-bot")).toBeNull();
+    expect(root.querySelectorAll(".wv-bullet").length).toBeGreaterThan(0);
+  });
+
+  it("draws the avatar on a timeline row", () => {
+    draw({ kind: "timeline", items: [{ title: "Ada", time: 0, avatar: { seed: "ada" } }] });
+    expect(root.querySelectorAll(".mini-bot").length).toBeGreaterThan(0);
+  });
+
+  it("draws the avatar on the first row of a small split card", () => {
+    render(<WidgetBody data={faced({ seed: "ada" })} size="s" now={0} />, root);
+    expect(root.querySelectorAll(".mini-bot")).toHaveLength(1);
+  });
+
+  it("falls back to the icon when the seed is empty", () => {
+    draw(faced({ seed: "" }));
+    expect(root.querySelector(".mini-bot")).toBeNull();
+    expect(root.querySelector(".wv-ic svg")).not.toBeNull();
+  });
+
+  it("hides the avatar from assistive technology", () => {
+    draw(faced({ seed: "ada" }));
+    expect(root.querySelector(".mini-bot")?.getAttribute("aria-hidden")).toBe("true");
+    expect(root.querySelector(".mini-bot")?.getAttribute("aria-label")).toBeNull();
+  });
+});

@@ -527,10 +527,15 @@ export interface Conversation {
   botTriggers?: BotTrigger[];
   botHandoffs?: BotHandoffRule[];
   botHealth?: BotHealth;
+  /** When the bot's chat was last started fresh (`AgentStore.startBotFresh`). The chat open now may hold no run, but the
+   * bot has had one before it, filed under Past chats. */
+  freshAt?: number;
   /** Optional JSON Schema describing structured output expected from this bot. */
   botOutputSchema?: Record<string, unknown>;
   /** Saved Test Bench cases & assertions for regression-testing this bot in Bot Studio. */
   botTestCases?: BotTestCase[];
+  /** Tagline, about, greeting, starters and look (absent: the look comes from the bot's id). */
+  botIdentity?: BotIdentity;
 }
 
 export interface ConversationSummary {
@@ -564,7 +569,13 @@ export interface ConversationSummary {
   worktree?: WorktreeInfo;
   botPersona?: BotPersonaPreset;
   botHealth?: BotHealth;
+  /** The bot's chat was started fresh at this time: it has run before, whatever its open chat holds. */
+  freshAt?: number;
   botTriggersCount?: number;
+  /** The bot has triggers and every one is turned off, so nothing starts it by itself: it is drawn as switched off. */
+  botTriggersOff?: boolean;
+  /** What a row draws of the bot's identity. The about, greeting and starters stay with the bot, out of the list. */
+  botIdentity?: Pick<BotIdentity, "tagline" | "look">;
 }
 
 export interface RunSummary {
@@ -796,6 +807,34 @@ export interface BranchInfo {
 
 export type BotPersonaPreset = "concise" | "thorough" | "friendly" | "skeptical" | "custom";
 export type BotTriggerKind = "schedule" | "event" | "webhook" | "heartbeat" | "mention";
+
+/** How a bot's avatar is drawn. Every part is optional: a bot with none gets its look from its id. */
+export interface BotLook {
+  /** What the generated artwork is drawn from; the bot's id when absent. "Shuffle" writes a new one. */
+  seed?: string;
+  /** 0-359; taken from the seed when absent. */
+  hue?: number;
+  /** One character or emoji drawn in place of the generated artwork. */
+  glyph?: string;
+  /** A picture is stored under the bot's picture key (never inline, and never in a pack). */
+  picture?: boolean;
+}
+
+/**
+ * Who a bot is to the person meeting it: replaced whole on save (core/bot-limits.ts `parseBotIdentity`). Display only:
+ * none of it is shown to the model.
+ */
+export interface BotIdentity {
+  /** One line under the name; the bot's role stands in when absent. */
+  tagline?: string;
+  /** A short paragraph for the profile. */
+  about?: string;
+  /** The bot's first words in an empty chat. */
+  greeting?: string;
+  /** Suggested first messages. */
+  starters?: string[];
+  look?: BotLook;
+}
 
 export interface BotTrigger {
   id: string;
@@ -1480,6 +1519,8 @@ export interface BotPackBotSpec {
   starterState?: Record<string, unknown>;
   samplePayload?: Record<string, unknown>;
   testCases?: BotTestCase[];
+  /** Absent in packs made before bots had one. The picture never travels: `look.picture` is not exported or imported. */
+  identity?: BotIdentity;
 }
 
 export interface BotPackV2 {
@@ -1695,3 +1736,35 @@ export interface Run { consumedContext?: import("./context-review").ConsumedCont
 
 /** Changes a finished run tried and that did not happen (`Send mail (denied)`), so its reply cannot pass them off as done. */
 export interface Run { unresolved?: string[] }
+
+/**
+ * A bot's earlier chat, filed by "Start fresh" (`AgentStore.startBotFresh`): what its list shows. A filed chat is
+ * read-only, is stored under the bot's id beside its record (never in it), and is deleted with the bot.
+ */
+export interface BotPastChatSummary {
+  id: string;
+  /** The first thing the person wrote, cut short; empty when the chat had no message of theirs. */
+  title: string;
+  filedAt: number;
+  /** When its first and last items were written. */
+  startedAt: number;
+  endedAt: number;
+  /** The person's messages and the bot's turns on the thread that was open. */
+  messages: number;
+  runs: number;
+}
+
+/** A filed chat in full: the thread, its kept branches (their items only), and the checkpoints whose file copies it now holds. */
+export interface BotPastChat extends BotPastChatSummary {
+  items: ConvItem[];
+  branches?: { id: string; label: string; items: ConvItem[] }[];
+  checkpoints?: RunCheckpoint[];
+}
+
+/**
+ * Why a bot was not started fresh: it has a run that is going, waiting or interrupted (`running`), messages saved to send
+ * (`unsent`), work queued for it (`queued`), a deletion begun (`deleting`), as many past chats as it may keep (`full`),
+ * or nothing in its chat (`empty`).
+ */
+export type StartFreshRefusal = "not_found" | "not_a_bot" | "empty" | "running" | "unsent" | "queued" | "deleting" | "full";
+export type StartFreshResult = { ok: true; past: BotPastChatSummary; conversation: Conversation } | { ok: false; reason: StartFreshRefusal };

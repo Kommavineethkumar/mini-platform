@@ -1,7 +1,7 @@
 // Screenshots of the real shell served by the real binary, with a seeded portal behind it.
 //
 //   node tools/shell-shots.mjs [path/to/mini]      (default target/debug/mini)
-//   env: SHOTS=/tmp/mini-shell-shots  CHROME=/usr/bin/google-chrome  THEME=light|dark  LOOK=classic|liquid
+//   env: SHOTS=/tmp/mini-shell-shots  THEME=light|dark  LOOK=classic|liquid  CHROME=<path> (default: see tools/chrome-path.mjs)
 //
 // Everything is set up through the public host API (connect account, install, switch context);
 // the browser only renders and is clicked like a person would. Fails on console errors.
@@ -13,13 +13,14 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { chromium } from "playwright-core";
+import { chromePath } from "./chrome-path.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 // fflate is a devDependency of @mini/sdk: resolve it from there (as tools/pack-apps.mjs does).
 const { zipSync, unzipSync } = createRequire(join(root, "sdk/js/package.json"))("fflate");
 const BIN = resolve(process.argv[2] ?? join(root, "target/debug/mini"));
 const SHOTS = process.env.SHOTS ?? "/tmp/mini-shell-shots";
-const CHROME = process.env.CHROME ?? "/usr/bin/google-chrome";
+const CHROME = chromePath();
 mkdirSync(SHOTS, { recursive: true });
 
 const freePort = () => new Promise((ok) => { const s = createServer(); s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => ok(p)); }); });

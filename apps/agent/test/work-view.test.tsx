@@ -29,8 +29,11 @@ function page(t: WorkTask, held?: string, scheduled: ScheduledRun[] = []) {
   const startScheduledRun = vi.fn(async (_bot: string, id: string) => { waiting = waiting.filter((r) => r.id !== id); return true; });
   const dismissScheduledRun = vi.fn(async (_bot: string, id: string) => { waiting = waiting.filter((r) => r.id !== id); return true; });
   const c = { loadWork: async () => {}, workAct, scheduledRuns: async () => waiting, startScheduledRun, dismissScheduledRun, state: { convs: [{ id: "b1", title: "Triage", bot: true }] } } as unknown as Controller;
+  // The page draws each bot's avatar in its state, which it reads from the view's sessions and runs.
   const s = {
     convs: [{ id: "b1", title: "Triage", bot: true }],
+    sessions: {},
+    runs: {},
     work: { loading: false, team: true, bots: [{ id: "b1", title: "Triage", address: BOT, registered: true, tasks: [t], ...(held !== undefined ? { held: { [t.id]: held } } : {}) }] },
   } as unknown as UiState;
   act(() => render(<WorkView c={c} s={s} />, root));

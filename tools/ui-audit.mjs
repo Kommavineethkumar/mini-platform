@@ -1,7 +1,7 @@
 // UI audit: measures alignment and usability problems in the rendered shell (not in app iframes).
 //
 //   node tools/ui-audit.mjs [path/to/mini]          audits the core pages of a fresh host at 4 sizes x 2 themes
-//   env: CHROME=/usr/bin/google-chrome  STRICT=1 (exit 1 on any finding)  JSON=out.json
+//   env: STRICT=1 (exit 1 on any finding)  JSON=out.json  CHROME=<path> (default: see tools/chrome-path.mjs)
 //
 // As a module: `import { audit, summarize } from "./ui-audit.mjs"`, then `await audit(page)` on any Playwright
 // page, which returns findings `{kind, el, detail}` for what is on screen now. Kinds:
@@ -236,7 +236,7 @@ if (isMain) {
   const { chromium } = await import("playwright-core");
   const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
   const BIN = resolve(process.argv[2] ?? join(root, "target/debug/mini"));
-  const CHROME = process.env.CHROME ?? "/usr/bin/google-chrome";
+  const CHROME = (await import("./chrome-path.mjs")).chromePath();
   const freePort = () => new Promise((ok) => { const s = createServer(); s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => ok(p)); }); });
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const tmp = mkdtempSync(join(tmpdir(), "mini-audit-"));
