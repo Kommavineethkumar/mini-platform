@@ -1900,3 +1900,62 @@ async fn a_made_up_token_does_not_open_a_local_app_file_to_another_site() {
     }
     t.host.stop().await.unwrap();
 }
+
+/// Asks the local host for `path` as if the browser had reached it under `host` (`Host` and, as a
+/// page there would, `Referer`); answers status and body.
+async fn ask_local_as(t: &T, path: &str, host: &str) -> (u16, String) {
+    let response = reqwest::Client::new()
+        .get(t.url(path))
+        .header("host", host)
+        .header("referer", format!("http://{host}/"))
+        .header("sec-fetch-site", "same-origin")
+        .send()
+        .await
+        .unwrap();
+    (response.status().as_u16(), response.text().await.unwrap())
+}
+
+/// The local host's port.
+fn local_port(t: &T) -> &str {
+    t.base.rsplit_once(':').unwrap().1
+}
+
+/// `Host` values a page rebound to 127.0.0.1 (or reaching it some other way) sends: any name but
+/// this server's own.
+fn rebound_names(t: &T) -> Vec<String> {
+    let port = local_port(t);
+    vec![format!("evil.example:{port}"), "evil.example".into(), "127.0.0.1:1".into(), format!("relay.test:{port}")]
+}
+
+#[tokio::test]
+async fn a_rebound_host_name_gets_no_local_app_file() {
+    let t = with_notes().await;
+    for host in rebound_names(&t) {
+        let (status, body) = ask_local_as(&t, LOCAL_APP_FILE, &host).await;
+        assert_eq!((status, body.as_str()), (403, mini_host::auth::NOT_OWN_NAME), "{host}");
+    }
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_rebound_host_name_gets_no_shell_file() {
+    let t = with_notes().await;
+    for host in rebound_names(&t) {
+        for path in ["/", "/assets/index.js", "/settings"] {
+            let (status, body) = ask_local_as(&t, path, &host).await;
+            assert_eq!((status, body.as_str()), (403, mini_host::auth::NOT_OWN_NAME), "{host} {path}");
+        }
+    }
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn the_loopback_host_still_loads_the_shell_and_its_app_files() {
+    let t = with_notes().await;
+    let port = local_port(&t);
+    for host in [format!("127.0.0.1:{port}"), format!("localhost:{port}"), format!("[::1]:{port}")] {
+        assert_eq!(ask_local_as(&t, "/", &host).await.0, 200, "{host}");
+        assert_eq!(ask_local_as(&t, LOCAL_APP_FILE, &host).await.0, 200, "{host}");
+    }
+    t.host.stop().await.unwrap();
+}

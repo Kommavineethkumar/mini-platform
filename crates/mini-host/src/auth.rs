@@ -321,6 +321,10 @@ pub fn require_same_origin(headers: &axum::http::HeaderMap, port: u16) -> Result
 /// The fixed answer to a token-less file request refused by [`from_own_page`].
 pub const NOT_OWN_PAGE: &str = "This file is served to this server's own pages only.";
 
+/// The fixed answer to a token-less file request under a name that is not this server's
+/// ([`names_this_server`]).
+pub const NOT_OWN_NAME: &str = "This file is served under this server's own names only.";
+
 /// Whether a request for a file served WITHOUT a token comes from a page of this same server, as
 /// the browser tells it. Any website can frame `<iframe sandbox="allow-scripts">` and fetch from it
 /// (`Origin: null`), or include a file with `<script src>` (no `Origin`); only the `Referer` and
@@ -335,8 +339,10 @@ pub const NOT_OWN_PAGE: &str = "This file is served to this server's own pages o
 ///   header is a navigation typed by the person, the desktop window's first load or a local process.
 /// - Any of these headers sent twice, or not text, refuses.
 ///
-/// The rules in front of it (exact `Host`, one `Origin`, a foreign `Origin` refused, DNS rebinding,
-/// API paths need their token) stay where they are; this decides only token-less files.
+/// It decides only what the browser says about the page. A page at another name rebound to
+/// 127.0.0.1 names itself in both `Host` and `Referer` and passes it: the name the request came
+/// under is [`names_this_server`]'s, which every caller checks as well (the client endpoint has
+/// its own exact-`Host` rule).
 pub fn from_own_page(headers: &axum::http::HeaderMap) -> bool {
     use axum::http::header;
     let (Ok(host), Ok(referer), Ok(origin), Ok(site)) = (
@@ -354,6 +360,19 @@ pub fn from_own_page(headers: &axum::http::HeaderMap) -> bool {
             site.is_none_or(|site| matches!(site, "same-origin" | "none")) && origin.is_none_or(|origin| origin != "null" && names_host(origin))
         }
     }
+}
+
+/// Whether `host` (a request's `Host` header) is one of this server's own names: a loopback literal
+/// with the port it listens on. The host listens on 127.0.0.1 only, so these are all the names a
+/// browser reaches it under directly; a request the Relay gateway delivered carries the tunnel's
+/// name instead, which the gateway has already checked (it marks such a request, see
+/// `relay::gateway::Relayed`). Any other name is a page rebound to 127.0.0.1 (DNS rebinding).
+pub fn names_this_server(host: Option<&str>, port: u16) -> bool {
+    host.is_some_and(|host| {
+        ["127.0.0.1", "localhost", "[::1]"]
+            .iter()
+            .any(|name| host.eq_ignore_ascii_case(&format!("{name}:{port}")))
+    })
 }
 
 /// The one value of header `name`: `Ok(None)` when absent, `Err` when sent more than once or not text.

@@ -426,3 +426,33 @@ async fn a_forgotten_device_still_gets_401_even_at_the_cap() {
     assert!(body["error"]["message"].as_str().unwrap().contains("no longer remembered"));
     host.stop().await.unwrap();
 }
+
+/// A request the gateway itself delivered arrives under the tunnel's public name, not a loopback
+/// one: the host's own-name rule for token-less files lets it through, and only it.
+#[tokio::test]
+async fn a_request_through_the_relay_gateway_still_loads() {
+    let (_dir, host) = host().await;
+    *host.state.relay.url_override.lock().unwrap() = Some("https://relay.test".into());
+    let app = axum::Router::new()
+        .fallback_service(crate::api::router(host.state.clone(), true))
+        .layer(axum::middleware::from_fn_with_state(host.state.clone(), gateway::guard));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).await.unwrap() });
+    let http = reqwest::Client::new();
+    let code = pair(&host, Scope::Full, false);
+    let response = http.post(format!("{base}/_relay/session")).header("host", "relay.test")
+        .json(&json!({"token": code, "deviceName": "Phone"})).send().await.unwrap();
+    assert_eq!(response.status(), 200);
+    let cookie = response.headers()["set-cookie"].to_str().unwrap().split(';').next().unwrap().to_owned();
+    for path in ["/", "/settings"] {
+        let shell = http.get(format!("{base}{path}")).header("host", "relay.test").header("cookie", &cookie)
+            .header("sec-fetch-site", "same-origin").send().await.unwrap();
+        assert_eq!(shell.status(), 200, "{path}");
+        assert!(shell.text().await.unwrap().contains("<html"), "{path}");
+    }
+    // The same name sent straight to the local host, past the gateway, is not one of its own.
+    let direct = http.get(format!("{}/", host.url())).header("host", "relay.test").send().await.unwrap();
+    assert_eq!(direct.status(), 403);
+    assert_eq!(direct.text().await.unwrap(), crate::auth::NOT_OWN_NAME);
+}

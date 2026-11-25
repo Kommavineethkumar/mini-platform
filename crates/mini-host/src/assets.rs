@@ -2,7 +2,9 @@
 
 use crate::state::S;
 use axum::body::Body;
+use crate::relay::gateway::Relayed;
 use axum::extract::{Path, State};
+use axum::Extension;
 use axum::http::{HeaderMap, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use include_dir::{include_dir, Dir};
@@ -109,9 +111,9 @@ pub(crate) fn embedded(path: &str) -> Option<Response> {
 }
 
 /// `GET /` and any non-API path: the shell (SPA fallback to index.html).
-pub async fn shell(State(s): State<S>, uri: Uri, headers: HeaderMap) -> Response {
-    if !crate::auth::from_own_page(&headers) {
-        return not_own_page();
+pub async fn shell(State(s): State<S>, uri: Uri, headers: HeaderMap, relayed: Option<Extension<Relayed>>) -> Response {
+    if let Some(refused) = refused(&s, &headers, relayed.is_some()) {
+        return refused;
     }
     let Some(dir) = &s.ui_dir else { return embedded(uri.path()).unwrap_or_else(not_found) };
     let Some(rel_path) = shell_rel(uri.path()) else { return not_found() };
@@ -135,9 +137,10 @@ pub async fn app_asset(
     State(s): State<S>,
     Path((id, version, path)): Path<(String, String, String)>,
     headers: HeaderMap,
+    relayed: Option<Extension<Relayed>>,
 ) -> Response {
-    if !crate::auth::from_own_page(&headers) {
-        return not_own_page();
+    if let Some(refused) = refused(&s, &headers, relayed.is_some()) {
+        return refused;
     }
     let Ok(installs) = s.store.apps_by_id(&id) else { return not_found() };
     let Some(app) = installs.into_iter().find(|a| a.version == version) else { return not_found() };
@@ -198,10 +201,19 @@ pub async fn app_asset(
     response
 }
 
-/// The answer to a token-less file request from a page that is not this server's
+/// The refusal of a token-less file request, if it gets one: it must arrive under one of this
+/// server's own names ([`crate::auth::names_this_server`], or delivered by the Relay gateway,
+/// `relayed`), so a page rebound to 127.0.0.1 is refused, and come from a page of this server
 /// ([`crate::auth::from_own_page`]).
-fn not_own_page() -> Response {
-    (StatusCode::FORBIDDEN, crate::auth::NOT_OWN_PAGE).into_response()
+fn refused(s: &S, headers: &HeaderMap, relayed: bool) -> Option<Response> {
+    let host = headers.get(axum::http::header::HOST).and_then(|value| value.to_str().ok());
+    if !relayed && !crate::auth::names_this_server(host, s.port()) {
+        return Some((StatusCode::FORBIDDEN, crate::auth::NOT_OWN_NAME).into_response());
+    }
+    if !crate::auth::from_own_page(headers) {
+        return Some((StatusCode::FORBIDDEN, crate::auth::NOT_OWN_PAGE).into_response());
+    }
+    None
 }
 
 #[cfg(test)]

@@ -11,6 +11,11 @@ use axum::{
 use mini_store::TokenKind;
 use serde_json::json;
 
+/// Marks a request the gateway delivered to the host's router, under the tunnel's public name
+/// (checked here). Only the gateway inserts it: nothing a client sends can.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Relayed;
+
 pub async fn guard(State(state): State<S>, mut req: Request, next: Next) -> Response {
     let Some(origin) = state.relay.public_url().await else {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
@@ -214,6 +219,7 @@ pub async fn guard(State(state): State<S>, mut req: Request, next: Next) -> Resp
         }
     }
     // Cookies authorize resources and bootstrap only; API authorization remains the host's bearer check.
+    req.extensions_mut().insert(Relayed);
     let mut response = next.run(req).await;
     if let Some(csp) = response
         .headers()
