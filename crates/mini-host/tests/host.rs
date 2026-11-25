@@ -1884,3 +1884,19 @@ async fn the_local_shell_is_served_to_a_navigation_and_its_own_pages_only() {
     }
     t.host.stop().await.unwrap();
 }
+
+#[tokio::test]
+async fn a_made_up_token_does_not_open_a_local_app_file_to_another_site() {
+    let t = with_notes().await;
+    for page in [&[("origin", "null")][..], &[("origin", "null"), ("referer", "https://evil.example/")]] {
+        for path in [LOCAL_APP_FILE, "/"] {
+            let headers = [page, &[("authorization", "Bearer x")]].concat();
+            let (status, allow, _) = ask_local(&t, path, &headers).await;
+            assert_eq!(status, 403, "{path} {headers:?}");
+            if path == LOCAL_APP_FILE {
+                assert_eq!(allow, None, "{headers:?}");
+            }
+        }
+    }
+    t.host.stop().await.unwrap();
+}

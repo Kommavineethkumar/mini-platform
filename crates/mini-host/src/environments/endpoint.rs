@@ -230,6 +230,9 @@ async fn route(inner: Arc<Inner>, request: Request) -> Response {
         )
             .into_response();
     };
+    if refused_file(&request, origin) {
+        return not_own_page();
+    }
     match origin {
         RequestOrigin::Own => answer(inner, request, false).await,
         // A sandboxed frame of the window (an app's page) gets what its token entitles it to,
@@ -241,6 +244,32 @@ async fn route(inner: Arc<Inner>, request: Request) -> Response {
             response
         }
     }
+}
+
+/// Whether `request` is for a file the window could be answered from the cache (or the server)
+/// and the browser does not say a page of this endpoint asked for it ([`crate::auth::from_own_page`]):
+/// another website could otherwise frame or fetch it. It is decided before anything else answers,
+/// and a token does not excuse it, as anyone can send one (a made-up one would still be answered
+/// from the cache, which fetches a miss with this device's credential). A preflight is answered no
+/// more generously than the request it clears, so one for a file is held to the same rule. A
+/// sandboxed frame's token-less request for a shell file keeps its 401 (it is never served).
+fn refused_file(request: &Request, origin: RequestOrigin) -> bool {
+    let path = request.uri().path();
+    let held = match origin {
+        RequestOrigin::Sandboxed if request.method() == Method::OPTIONS => is_file(path),
+        RequestOrigin::Sandboxed => {
+            file_request(request) && (under(path, "/apps") || bearer(request.headers()).is_some())
+        }
+        RequestOrigin::Own => file_request(request),
+    };
+    held && !crate::auth::from_own_page(request.headers())
+}
+
+/// Whether `request` reads a file: a `GET` or `HEAD` of a file path that is not a WebSocket.
+fn file_request(request: &Request) -> bool {
+    !is_websocket(request)
+        && matches!(*request.method(), Method::GET | Method::HEAD)
+        && is_file(request.uri().path())
 }
 
 /// Where a request the endpoint accepts comes from.
@@ -331,16 +360,9 @@ async fn answer(inner: Arc<Inner>, mut request: Request, sandboxed: bool) -> Res
         };
     }
     // A sandboxed frame loads an app's files and nothing of the shell's: those are the window's.
-    let local = !websocket
-        && matches!(*request.method(), Method::GET | Method::HEAD)
-        && is_file(path)
-        && (!sandboxed || under(path, "/apps"));
+    // [`refused_file`] has already held any file request to the window's own pages.
+    let local = file_request(&request) && (!sandboxed || under(path, "/apps"));
     if local {
-        // Without a token, a file is the window's own only when the browser says a page of this
-        // endpoint asked for it: another website could otherwise frame or fetch it.
-        if token.is_none() && !crate::auth::from_own_page(request.headers()) {
-            return (StatusCode::FORBIDDEN, crate::auth::NOT_OWN_PAGE).into_response();
-        }
         if let Some(response) = inner.files.get(path).await {
             return local_file(&inner, path, response);
         }
@@ -366,6 +388,11 @@ async fn answer(inner: Arc<Inner>, mut request: Request, sandboxed: bool) -> Res
         Some(token) => forward(inner, request, token, websocket).await,
         None => unauthorized(),
     }
+}
+
+/// The fixed refusal of a file to a page that is not the window's ([`crate::auth::from_own_page`]).
+fn not_own_page() -> Response {
+    (StatusCode::FORBIDDEN, crate::auth::NOT_OWN_PAGE).into_response()
 }
 
 /// A local file's response, with its headers made the window's as a forwarded response's are: a
@@ -2390,6 +2417,64 @@ mod tests {
             assert_not_own_page(get_sending(&w, path, FOREIGN_REQUESTS[2]).await).await;
         }
         assert!(files.asked.lock().unwrap().is_empty());
+    }
+
+    /// Asserts a file request from a page that is not the window's was refused before anything
+    /// was asked of the cache (which fetches a miss from the server) or forwarded to the server:
+    /// the endpoint's own fixed 403, with nothing that lets the page read it.
+    async fn assert_refused_before_the_server(response: reqwest::Response, files: &AllFiles) {
+        assert!(response.headers().get("access-control-allow-origin").is_none());
+        assert_not_own_page(response).await;
+        assert!(files.asked.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_sandboxed_request_with_a_made_up_token_gets_no_app_file() {
+        let files = Arc::new(AllFiles::default());
+        let w = window_with(files.clone()).await;
+        for headers in &FOREIGN_REQUESTS[..2] {
+            let headers = [*headers, &[("authorization", "Bearer x")]].concat();
+            let response = get_sending(&w, APP_SCRIPT, &headers).await;
+            assert_refused_before_the_server(response, &files).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn a_sandboxed_request_with_a_made_up_token_gets_no_shell_file() {
+        let files = Arc::new(AllFiles::default());
+        let w = window_with(files.clone()).await;
+        for path in ["/assets/index-abc.js", "/"] {
+            for headers in &FOREIGN_REQUESTS[..2] {
+                let headers = [*headers, &[("authorization", "Bearer x")]].concat();
+                let response = get_sending(&w, path, &headers).await;
+                assert_refused_before_the_server(response, &files).await;
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_sandboxed_preflight_for_a_file_is_answered_only_to_the_windows_pages() {
+        let w = window_with(Arc::new(AllFiles::default())).await;
+        let preflight = |headers: &[(&str, &str)]| {
+            let mut request = w
+                .http
+                .request(Method::OPTIONS, w.url(APP_SCRIPT))
+                .header("access-control-request-method", "GET")
+                .header("access-control-request-headers", "authorization");
+            for (name, value) in headers {
+                request = request.header(*name, *value);
+            }
+            bounded("a preflight", request.send())
+        };
+        for headers in &FOREIGN_REQUESTS[..2] {
+            let response = preflight(headers).await.unwrap();
+            assert!(response.headers().get("access-control-allow-origin").is_none());
+            assert_not_own_page(response).await;
+        }
+        let page = app_page(&w);
+        let response = preflight(&[("origin", NULL), ("referer", page.as_str())]).await.unwrap();
+        assert_eq!(response.status(), 204);
+        assert_null_may_read(&response);
     }
 
     #[tokio::test]
