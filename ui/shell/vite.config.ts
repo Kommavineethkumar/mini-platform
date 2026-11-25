@@ -34,17 +34,20 @@ const forwardOwnReferer: NonNullable<ProxyOptions["configure"]> = (proxy) => {
   });
 };
 
+const PROXY: Record<string, ProxyOptions> = {
+  "/api": { target: HOST, ws: true, changeOrigin: true },
+  // App files are token-less: the host serves them only to a page that names it in the Referer.
+  "/apps": { target: HOST, changeOrigin: true, configure: forwardOwnReferer },
+  // The shell's frame navigation to an app page is redirected (relatively) to a grant path, whose files the app's
+  // sandboxed frame then loads with no Referer: the grant in the path is their only authority.
+  "/_grant/": { target: HOST, changeOrigin: true },
+};
+
 export default defineConfig({
   base: "/",
   plugins: [preact()],
   build: { outDir: "dist", emptyOutDir: true, target: "es2022", sourcemap: false, chunkSizeWarningLimit: 400 },
-  server: {
-    proxy: {
-      "/api": { target: HOST, ws: true, changeOrigin: true },
-      // App files are token-less: the host serves them only to a page that names it in the Referer.
-      "/apps": { target: HOST, changeOrigin: true, configure: forwardOwnReferer },
-    },
-  },
+  server: { proxy: PROXY },
   test: {
     environment: "node",
     include: ["src/**/*.test.ts"],
@@ -84,6 +87,18 @@ if (import.meta.vitest) {
     });
     it("rewrites nothing without the request's own host", () => {
       expect(ownReferer("http://localhost:5173/x", undefined, target)).toBe("http://localhost:5173/x");
+    });
+  });
+  describe("proxy", () => {
+    // Vite proxies a request whose path starts with one of the keys.
+    const proxied = (path: string) => Object.keys(PROXY).some((prefix) => path.startsWith(prefix));
+    it("sends an app page and the grant path it is redirected to on to the host", () => {
+      // The host answers the shell's frame navigation with a relative redirect to the grant path, which the
+      // browser then asks of this dev server.
+      for (const path of ["/apps/notes/1.0.0/index.html", "/_grant/masset0123/apps/notes/1.0.0/main.js"]) {
+        expect(proxied(path)).toBe(true);
+      }
+      expect(proxied("/src/main.tsx")).toBe(false);
     });
   });
 }
