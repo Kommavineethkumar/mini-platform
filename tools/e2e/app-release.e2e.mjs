@@ -230,6 +230,7 @@ async function main() {
     const got = r.status === 0;
     matrix.push({ minHost: minHost ?? "(none)", host: HOST_VERSION, installed: got, message: (r.stderr || "").trim() });
     check("compat", `minHost ${label} → ${accept ? "installs" : "refused"}`, got === accept, (r.stderr || "").trim());
+    if (!accept) check("compat", `minHost ${label}: the refusal reads "needs Mini ${minHost} or newer ... Update Mini first, then install or update this app."`, (r.stderr || "").includes(`needs Mini ${minHost} or newer (it declares Mini ${minHost} or newer), and this is Mini ${HOST_VERSION}. Update Mini first, then install or update this app.`), (r.stderr || "").trim().slice(0, 300));
     if (got) await host("DELETE", `/apps/${id}?purge=1`);
   }
   // maxHost is the inclusive upper bound; minHost and maxHost together make the range an app declares.
@@ -267,6 +268,8 @@ async function main() {
   const refused = await host("POST", `/apps/${APP}/update`, { version: "1.4.0" });
   const badMsg = JSON.stringify(refused.body);
   check("compat-update", "an update outside the range is refused with the range and this host", refused.status >= 400 && /0\.1\.0/.test(badMsg) && badMsg.includes(HOST_VERSION), badMsg.slice(0, 200));
+  const refusedText = String(refused.body?.error?.message ?? "");
+  check("compat-update", "the refusal text is exactly the host_too_new wording", refusedText.endsWith(`(it declares Mini 0.1.0 to 0.1.0), and this is Mini ${HOST_VERSION}. Install a version of the app made for this Mini, or use an older Mini.`) && refused.body?.error?.detail?.reason === "host_too_new", refusedText.slice(0, 300));
   const after = await appRow(APP);
   check("compat-update", "the installed version stays in place and enabled", after?.version === before?.version && after?.enabled === before?.enabled, `${before?.version} -> ${after?.version}`);
   check("compat-update", "it still runs: a call reaches it and its data is all there", mini(["call", "notes.list.v1", "{}"]).status === 0 && noteCount() === notesBefore && notesBefore > 0, `count ${noteCount()} (was ${notesBefore})`);

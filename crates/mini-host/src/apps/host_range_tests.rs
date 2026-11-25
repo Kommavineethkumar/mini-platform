@@ -66,6 +66,10 @@ fn an_app_whose_maxhost_is_below_this_mini_is_refused_with_a_message_and_nothing
     for must in ["Ranged", ID, "0.0.1", HOST] {
         assert!(e.message.contains(must), "the refusal names {must}: {}", e.message);
     }
+    assert_eq!(
+        e.message,
+        format!("Ranged ({ID}) works with Mini 0.0.1 or older (it declares Mini 0.0.1 or older), and this is Mini {HOST}. Install a version of the app made for this Mini, or use an older Mini.")
+    );
     assert!(state.store.app_get(ID, &user()).unwrap().is_none(), "no registry row");
     assert!(!state.packages_dir().join(ID).exists(), "nothing unpacked");
     assert!(state.store.grant_list(Some(ID)).unwrap().is_empty(), "no grants recorded for the refused app");
@@ -79,6 +83,10 @@ fn an_app_whose_minhost_is_above_this_mini_is_refused_naming_the_range() {
         Ok(_) => panic!("minHost 99.0.0 must be refused"),
     };
     assert!(e.message.contains("99.0.0") && e.message.contains(HOST) && e.message.contains("Ranged"), "{}", e.message);
+    assert_eq!(
+        e.message,
+        format!("Ranged ({ID}) needs Mini 99.0.0 or newer (it declares Mini 99.0.0 or newer), and this is Mini {HOST}. Update Mini first, then install or update this app.")
+    );
 }
 
 #[test]
@@ -166,4 +174,10 @@ fn precedence_ignores_build_metadata_and_puts_prereleases_below_their_release() 
     assert!(check_host_range(&m(Some("0.1.1"), None), "0.1.1-beta.1").is_err(), "a prerelease is below its release");
     assert!(check_host_range(&m(None, Some("0.1.1")), "0.1.1-beta.1").is_ok());
     assert!(check_host_range(&m(None, Some("0.1.1-beta.1")), "0.1.1").is_err(), "the release is above its prerelease");
+    // The example in developer/manifest.md: declaring the pre-release lets an app run on it, on later pre-releases and on the release.
+    for host in ["0.1.1-beta.1", "0.1.1-beta.2", "0.1.1"] {
+        assert!(check_host_range(&m(Some("0.1.1-beta.1"), None), host).is_ok(), "minHost 0.1.1-beta.1 accepts {host}");
+    }
+    assert!(check_host_range(&m(Some("0.1.1-beta.1"), None), "0.1.0").is_err());
+    assert!(m(Some("0.1.1-beta.1"), None).host_range().is_ok(), "the parser accepts the example");
 }

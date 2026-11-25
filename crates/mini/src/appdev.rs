@@ -594,6 +594,17 @@ pub fn check(path: &Path) -> Result<CheckReport> {
                     report.warnings.push(format!("background.triggers: the event \"{t}\" is reserved and does not fire yet."));
                 }
             }
+            // The host range is not an error here (a package can be published for another Mini), but say it plainly.
+            let host = env!("CARGO_PKG_VERSION");
+            if mini_host::apps::check_host_range(&p.manifest, host).is_err() {
+                let declared = match (&p.manifest.min_host, &p.manifest.max_host) {
+                    (Some(lo), Some(hi)) => format!("Mini {lo} to {hi}"),
+                    (Some(lo), None) => format!("Mini {lo} or newer"),
+                    (None, Some(hi)) => format!("Mini {hi} or older"),
+                    (None, None) => String::new(),
+                };
+                report.notes.push(format!("This Mini ({host}) is outside the range this app declares ({declared}), so it could not be installed here."));
+            }
             report.notes.push("Not checked offline: action ids another installed app already uses, and the permission review the person sees.".into());
         }
         Err(e) => {
@@ -750,6 +761,28 @@ mod tests {
             let install = mini_host::apps::parse_package(zip_files(&dir, &files).unwrap()).err().expect("must not install");
             assert_eq!(r.errors, vec![("invalid_input".to_string(), install.message)], "{name}");
             assert!(!r.ok());
+        }
+        // an app aimed at another Mini passes the check (publishing works for it) and says why it could not be installed here
+        for (label, extra, say) in [
+            ("far-newer", json!({"minHost": "99.0.0"}), "Mini 99.0.0 or newer"),
+            ("far-older", json!({"maxHost": "0.0.1"}), "Mini 0.0.1 or older"),
+            ("inside", json!({"minHost": "0.0.1"}), ""),
+        ] {
+            let mut m = json!({"schema": "mini.app/v1", "id": "dev.t.ranged", "name": "Ranged", "version": "1.0.0", "publisher": {"id": "t", "name": "T"}, "entry": {"ui": "ui/index.html"}, "views": [{"id": "m", "title": "M", "slots": ["pane"]}]});
+            m.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            let dir = tmp.path().join(label);
+            std::fs::create_dir_all(dir.join("ui")).unwrap();
+            std::fs::write(dir.join("manifest.json"), serde_json::to_vec(&m).unwrap()).unwrap();
+            std::fs::write(dir.join("ui/index.html"), "x").unwrap();
+            let r = check(&dir).unwrap();
+            assert!(r.ok(), "{label}: {:?}", r.errors);
+            let lines: Vec<&String> = r.notes.iter().filter(|n| n.contains("outside the range this app declares")).collect();
+            if say.is_empty() {
+                assert!(lines.is_empty(), "{label}: {lines:?}");
+            } else {
+                assert_eq!(lines.len(), 1, "{label}: {:?}", r.notes);
+                assert!(lines[0].contains(env!("CARGO_PKG_VERSION")) && lines[0].contains(say) && lines[0].contains("could not be installed here"), "{label}: {}", lines[0]);
+            }
         }
         // a broken manifest.json and a folder with none
         let d = tmp.path().join("broken");

@@ -144,6 +144,8 @@ The Vite preset (`defineMiniApp`) validates the manifest at build time (id, vers
 | `minHost` | no | The oldest Mini this app works with (semver, inclusive). An older Mini refuses the install and the update: "Name (id) needs Mini X or newer…". |
 | `maxHost` | no | The newest Mini this app works with (semver, inclusive). A newer Mini refuses the install and the update: "Name (id) works with Mini X or older…". Plain versions, not ranges; a value that is not a version, or a `minHost` above the `maxHost`, is a manifest error. Pre-release versions sort below their release and build metadata is ignored. |
 
+A pre-release is below its release: Mini `0.1.1-beta.1` is older than `0.1.1`, so `"minHost": "0.1.1"` refuses it. An app that should also run on pre-releases of that version declares the pre-release itself, for example `"minHost": "0.1.1-beta.1"` (this accepts `0.1.1-beta.1`, `0.1.1-beta.2` and `0.1.1`). The range is checked at install, update, developer-mode link and bundled-copy refresh only. An app that is already installed keeps running when Mini is upgraded past its `maxHost`; it is not checked again until its next update.
+
 Package limits: 50 MB, relative paths only, no `..`, no symlinks.
 
 ## views
