@@ -601,3 +601,6 @@ Each check, the assertion that covers it, or "not proven" with the reason. The o
 | Missing app | apps/agent/test/editor-review.test.ts (no Editor, message NO_EDITOR) | unit only |
 | Duplicate submission | apps/agent/test/editor-review.test.ts ("reports a duplicate") | unit only |
 | Workspace unchanged on failure | change-set.e2e.mjs (reject, repo unchanged) | proven for deny only |
+
+### Task 11 fix round 1: AP-05 loop and final gate (2026-11-25)
+Fresh build (CARGO_INCREMENTAL=0, empty target). Loop of 40 runs of cross-app.e2e.mjs: 40 of 40 "all passed" (10 alone, 30 beside a `pnpm --filter ./apps/browser test` loop; load 7 to 21; 6-9 s each). An earlier, lost loop had failed 6 of 32 at load 20-37 in the address pill click; cause not established (open-items). Two final consecutive full runs: all passed, all passed. `pnpm typecheck` exit 0, `pnpm lint` exit 0, `bash tools/gate.sh --fast` exit 0 (all steps passed).

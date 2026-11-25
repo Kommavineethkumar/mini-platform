@@ -118,7 +118,15 @@ try {
   await snap(page, "xa-browser-open");
   const goTo = async (url) => {
     const addr = page.getByRole("combobox", { name: /address/i }).first();
-    if (!(await addr.isVisible().catch(() => false))) await page.getByRole("button", { name: /^Address:/ }).first().click();
+    if (!(await addr.isVisible().catch(() => false))) {
+      try { await page.getByRole("button", { name: /^Address:/ }).first().click({ timeout: 8000 }); }
+      catch (e) {
+        // Diagnostic only (rethrown): what the page shows when the address pill cannot be clicked.
+        await snap(page, "xa-address-click-failed");
+        console.log(`  address click failed; buttons: ${JSON.stringify(await page.getByRole("button").evaluateAll((els) => els.map((x) => x.getAttribute("aria-label") || x.textContent).slice(0, 40)).catch(() => null))}; dialogs: ${await page.getByRole("dialog").count()}; pill box: ${JSON.stringify(await page.getByRole("button", { name: /^Address:/ }).first().boundingBox().catch(() => null))}; viewport: ${JSON.stringify(page.viewportSize())}`);
+        throw e;
+      }
+    }
     await addr.fill(url); await addr.press("Enter");
     await frame.waitForSelector(`iframe[src="${url}"]`, { timeout: 15000 });
   };
@@ -164,6 +172,8 @@ try {
   const agentFrame = await waitFor("the Agent panel", () => page.frames().find((f) => f.url().includes(`/apps/${AGENT}/`)));
   await check("XA-07: the page arrives in the Agent as a labelled attachment with the prompt filled in", async () => {
     await agentFrame.getByRole("textbox").first().waitFor({ timeout: 10000 });
+    // The composer fills the hand-off's words after it has read the saved draft (Composer.tsx, draftOf(...).then), so the box exists empty for a moment: wait for the words, then assert on them.
+    await waitFor("the hand-off's words in the composer", async () => /Help me understand/.test(await agentFrame.getByRole("textbox").first().inputValue()));
     const box = await agentFrame.getByRole("textbox").first().inputValue();
     assert(/Help me understand/.test(box), `the Agent's composer was not pre-filled: ${box}`);
     const body = await agentFrame.locator("body").textContent();
