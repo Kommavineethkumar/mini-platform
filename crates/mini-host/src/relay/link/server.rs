@@ -31,7 +31,7 @@ use std::{
     time::Duration,
 };
 use tokio::{
-    sync::{mpsc, oneshot, watch},
+    sync::{mpsc, oneshot},
     task::JoinSet,
 };
 use tokio_tungstenite::tungstenite::{self, client::IntoClientRequest};
@@ -78,8 +78,9 @@ struct Ctx {
     session: String,
     /// The link's session is read-only: so is every request over it, whichever of its credentials it carries.
     read_only: bool,
-    /// Set once the link's session is revoked: requests already dispatched over the link stop.
-    ended: watch::Sender<bool>,
+    /// The hash of the credential the link was opened with. A request dispatched over the link stops once it is no
+    /// longer valid, whether or not the link is still there.
+    hash: String,
     host: HeaderValue,
     origin: Option<HeaderValue>,
     user_agent: Option<HeaderValue>,
@@ -162,7 +163,7 @@ pub(in crate::relay) async fn upgrade(
         state: rpc.state.clone(),
         session,
         read_only: socket.caller.read_only,
-        ended: watch::Sender::new(false),
+        hash: socket.caller.token_hash.clone(),
         host: socket.host,
         origin: socket.origin,
         user_agent: socket.user_agent,
@@ -208,7 +209,6 @@ async fn serve(mut socket: WebSocket, state: S, hash: String, ctx: Arc<Ctx>) {
         tokio::select! {
             biased;
             _ = &mut revoked => {
-                ctx.ended.send_replace(true);
                 if let Some(close) = close_tx.take() {
                     let _ = close.send((CLOSE_SESSION_ENDED, "Relay session ended."));
                 }
@@ -224,8 +224,8 @@ async fn serve(mut socket: WebSocket, state: S, hash: String, ctx: Arc<Ctx>) {
             Some(_) = streams.join_next(), if !streams.is_empty() => {}
         }
     }
-    // A closed link stops the stream tasks; requests already dispatched run on unless the session was revoked
-    // (see `serve_http`).
+    // A closed link stops the stream tasks; requests already dispatched run on until they finish or the session is
+    // revoked, each watching the session itself (see `serve_http`).
     streams.abort_all();
     handle.close();
     drop((handle, incoming));
@@ -341,10 +341,17 @@ fn admit(ctx: &Ctx, head: &ReqHead) -> Result<(), Refusal> {
     }
     let path = head.path.split(['?', '#']).next().unwrap_or_default();
     let method = Method::from_bytes(head.method.as_bytes()).unwrap_or(Method::POST);
-    if ctx.read_only && (path.starts_with("/api/") || path == "/mcp") && !crate::auth::read_only_route_allowed(&method, path) {
-        return Err(Refusal::ReadOnly);
+    if !ctx.read_only {
+        return Ok(());
     }
-    Ok(())
+    // Inside the API the read-only route list decides. Outside it a read-only link only reads, so a route added
+    // there later cannot become a way to write.
+    let allowed = if path.starts_with("/api/") || path == "/mcp" {
+        crate::auth::read_only_route_allowed(&method, path)
+    } else {
+        matches!(method, Method::GET | Method::HEAD | Method::OPTIONS)
+    };
+    if allowed { Ok(()) } else { Err(Refusal::ReadOnly) }
 }
 
 /// Every credential a stream request carries, wherever the host or the gateway would read one: each
@@ -355,7 +362,10 @@ fn credentials(head: &ReqHead) -> Vec<String> {
     for (name, value) in &head.headers {
         if name.eq_ignore_ascii_case(header::AUTHORIZATION.as_str()) {
             let value = value.trim();
-            let bearer = value.get(..7).filter(|scheme| scheme.eq_ignore_ascii_case("bearer ")).map(|_| value[7..].trim());
+            let bearer = value
+                .split_at_checked(7)
+                .filter(|(scheme, _)| scheme.eq_ignore_ascii_case("bearer "))
+                .map(|(_, token)| token.trim());
             found.push(bearer.unwrap_or(value).to_owned());
         } else if name.eq_ignore_ascii_case(header::COOKIE.as_str()) {
             found.extend(value.split(';').filter_map(|pair| pair.trim().strip_prefix("__Host-mini-relay=")).map(str::to_owned));
@@ -422,15 +432,12 @@ async fn serve_http(ctx: &Ctx, head: ReqHead, mut stream: LinkStream) {
         return answer(&mut stream, StatusCode::BAD_REQUEST).await;
     };
     let inner = ctx.inner.clone();
-    let mut ended = ctx.ended.subscribe();
+    let (state, hash) = (ctx.state.clone(), ctx.hash.clone());
     // As with an RPC call, a dispatched request is never cancelled by its stream or link going away: it runs to
-    // completion. Only the revocation of the link's session stops it.
+    // completion. Only the revocation of the link's session stops it, which the request watches for itself, so it
+    // is stopped even when the link has already gone.
     let mut response = tokio::spawn(async move {
-        let revoked = async {
-            if ended.wait_for(|ended| *ended).await.is_err() {
-                std::future::pending::<()>().await;
-            }
-        };
+        let revoked = crate::auth::wait_until_invalid(&state, &hash);
         tokio::select! {
             biased;
             () = revoked => None,
@@ -818,6 +825,34 @@ mod tests {
         let (status, _) = request(&link, write, body.as_bytes()).await;
         assert_eq!(status, 403);
         assert_eq!(status, over_http(&f, "PUT", "/api/v1/layout", &session.token, body).await);
+    }
+
+    #[tokio::test]
+    async fn a_read_only_link_cannot_write_outside_the_api() {
+        use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+        // No host route outside `/api/` and `/mcp` writes today; a route added there later is still held.
+        let writes = Arc::new(AtomicUsize::new(0));
+        let route = {
+            let writes = writes.clone();
+            axum::routing::post(move || async move {
+                writes.fetch_add(1, SeqCst);
+                "written"
+            })
+        };
+        let f = fixture_with(|builder| builder.extra_routes(Router::new().route("/hook", route))).await;
+        let read_only = paired(&f, Scope::ReadOnly);
+        let link_ro = link(&f, &read_only.token).await;
+        let (status, body) = request(&link_ro, head("POST", "/hook", Some(&read_only.token), false), b"").await;
+        assert_eq!((status, body.as_slice()), (403, "This remote session is read-only.".as_bytes()));
+        assert_eq!(writes.load(SeqCst), 0);
+        // Reading outside the API is still allowed, and a full link may write.
+        let (status, _) = request(&link_ro, head("GET", "/", Some(&read_only.token), false), b"").await;
+        assert_ne!(status, 403);
+        let full = paired(&f, Scope::Full);
+        let link_full = link(&f, &full.token).await;
+        let (status, _) = request(&link_full, head("POST", "/hook", Some(&full.token), false), b"").await;
+        assert_eq!(status, 200);
+        assert_eq!(writes.load(SeqCst), 1);
     }
 
     #[tokio::test]
@@ -1225,6 +1260,40 @@ mod tests {
         tokio::time::pause();
         tokio::time::sleep(Duration::from_secs(10)).await;
         assert_eq!(f.finished.load(SeqCst), 0, "the request ran on after revocation");
+    }
+
+    #[tokio::test]
+    async fn a_request_outliving_its_link_is_stopped_when_the_session_is_revoked() {
+        use std::sync::atomic::Ordering::SeqCst;
+        let f = fixture().await;
+        let session = paired(&f, Scope::Full);
+        let link = link(&f, &session.token).await;
+        // A route that takes two seconds; it counts when it starts and when it finishes.
+        let mut stream = link.handle.open(head("PUT", "/api/v1/test-slow", Some(&session.token), false)).await.unwrap();
+        stream.end();
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while f.hits.load(SeqCst) == 0 {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("the route started");
+        // The link's loop watches its session through a subscription to the host's events; the subscription
+        // goes when the loop does. The request is left running with no link around it.
+        let watching = f.host.state.events.receiver_count();
+        drop((stream, link));
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while f.host.state.events.receiver_count() >= watching {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("the link's loop ended");
+        assert!(f.host.state.relay.sessions.lock().unwrap().revoke(&f.host.state, &session.metadata.id).unwrap());
+        // Paused time runs every timer due, the route's own included, without waiting for it.
+        tokio::time::pause();
+        tokio::time::sleep(Duration::from_secs(10)).await;
+        assert_eq!(f.finished.load(SeqCst), 0, "the request ran on after its link was gone and its session revoked");
     }
 
     #[test]
