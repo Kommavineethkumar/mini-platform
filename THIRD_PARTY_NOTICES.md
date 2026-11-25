@@ -3,7 +3,7 @@
 
 Mini includes software written by other people. This file lists it and reproduces the licences that require it. Mini itself is licensed under the Apache License 2.0 (see the LICENSE and NOTICE files); this file is about everything else.
 
-It covers 430 components that ship in Mini's downloads: 387 Rust crates linked into the `mini` program (for Linux x86-64, macOS arm64 and Windows x64), 39 JavaScript packages (and vendored libraries) built into the interface and the mini apps, and 2 bundled native libraries that have no package manifest of their own, and 2 bundled fonts.
+It covers 431 components that ship in Mini's downloads: 388 Rust crates linked into the `mini` program (for Linux x86-64, macOS arm64 and Windows x64), 39 JavaScript packages (and vendored libraries) built into the interface and the mini apps, and 2 bundled native libraries that have no package manifest of their own, and 2 bundled fonts.
 
 Where a component offers a choice of licences (for example "MIT OR Apache-2.0"), Mini relies on the one named in the "relied on" column of the summary and reproduces that text. The machine-readable version of this list is `third-party-licenses.json`.
 
@@ -17,6 +17,7 @@ Where a component offers a choice of licences (for example "MIT OR Apache-2.0"),
 | BSD-3-Clause | 3 | 0 | 1 | 4 |
 | Unlicense | 3 | 0 | 0 | 3 |
 | BSD-3-Clause AND MIT | 2 | 0 | 0 | 2 |
+| CDLA-Permissive-2.0 | 2 | 0 | 0 | 2 |
 | ISC | 2 | 0 | 0 | 2 |
 | MIT AND Unicode-3.0 | 2 | 0 | 0 | 2 |
 | OFL-1.1 | 0 | 0 | 2 | 2 |
@@ -27,10 +28,9 @@ Where a component offers a choice of licences (for example "MIT OR Apache-2.0"),
 | BSD-2-Clause | 1 | 0 | 0 | 1 |
 | BSL-1.0 | 1 | 0 | 0 | 1 |
 | CC0-1.0 | 1 | 0 | 0 | 1 |
-| CDLA-Permissive-2.0 | 1 | 0 | 0 | 1 |
 | LicenseRef-PublicDomain-SQLite | 0 | 0 | 1 | 1 |
 | MPL-2.0 | 1 | 0 | 0 | 1 |
-| **Total** | 387 | 39 | 4 | 430 |
+| **Total** | 388 | 39 | 4 | 431 |
 
 ## Components under file-level copyleft
 
@@ -151,7 +151,7 @@ Applies to:
 * concurrent-queue 2.5.0 (linux only)
 * const-oid 0.9.6 - Copyright (c) 2020-2022 The RustCrypto Project Developers
 * const-oid 0.10.2 - Copyright (c) 2020-2026 The RustCrypto Project Developers
-* cookie 0.18.2 - Copyright (c) 2017 Sergio Benitez; Copyright (c) 2014 Alex Crichton
+* cookie 0.18.3 - Copyright (c) 2017 Sergio Benitez; Copyright (c) 2014 Alex Crichton
 * cookie_store 0.22.1 - Copyright (c) 2017
 * core-foundation 0.10.1 (macos only) - Copyright (c) 2012-2013 Mozilla Foundation
 * core-foundation-sys 0.8.7 (macos only) - Copyright (c) 2012-2013 Mozilla Foundation
@@ -200,7 +200,7 @@ Applies to:
 * fnv 1.0.7 - Copyright (c) 2017 Contributors
 * foreign-types 0.5.0 (macos only) - Copyright (c) 2017 The foreign-types Developers
 * foreign-types-shared 0.3.1 (macos only) - Copyright (c) 2017 The foreign-types Developers
-* form_urlencoded 1.2.2 - Copyright (c) 2013-2016 The rust-url developers
+* form_urlencoded 1.2.3 - Copyright (c) 2013-2016 The rust-url developers
 * futures 0.3.34 - Copyright (c) 2016 Alex Crichton; Copyright (c) 2017 The Tokio Authors
 * futures-channel 0.3.34 - Copyright (c) 2016 Alex Crichton; Copyright (c) 2017 The Tokio Authors
 * futures-core 0.3.34 - Copyright (c) 2016 Alex Crichton; Copyright (c) 2017 The Tokio Authors
@@ -416,7 +416,7 @@ Applies to:
 * uqr 0.1.3 - Copyright (c) Project Nayuki; Copyright (c) 2023 Anthony Fu <https://github.com/antfu>
 * ureq 3.5.1 - Copyright (c) 2019 Martin Algesten
 * ureq-proto 0.7.1 - Copyright 2022 Martin Algesten
-* url 2.5.8 - Copyright (c) 2013-2025 The rust-url developers
+* url 2.5.9 - Copyright (c) 2013-2025 The rust-url developers
 * utf8-zero 0.8.1
 * utf8_iter 1.1.0 [LICENSE-MIT] - Copyright Mozilla Foundation
 * utf_types 1.0.0 [LICENSE-MIT] - Copyright Mozilla Foundation
@@ -1935,7 +1935,7 @@ Applies to:
 
 ### CDLA-Permissive-2.0
 
-1 component.
+2 components.
 
 ```text
 # Community Data License Agreement - Permissive - Version 2.0
@@ -2003,6 +2003,7 @@ insights.
 
 Applies to:
 
+* webpki-roots 0.26.11
 * webpki-roots 1.0.11
 
 ### OFL-1.1
@@ -2843,7 +2844,7 @@ Every component, with the licence it declares. Packages are listed by name and v
 | concurrent-queue | 2.5.0 | Rust crate | Apache-2.0 OR MIT | MIT | linux |
 | const-oid | 0.9.6 | Rust crate | Apache-2.0 OR MIT | MIT | all |
 | const-oid | 0.10.2 | Rust crate | Apache-2.0 OR MIT | MIT | all |
-| cookie | 0.18.2 | Rust crate | MIT OR Apache-2.0 | MIT | all |
+| cookie | 0.18.3 | Rust crate | MIT OR Apache-2.0 | MIT | all |
 | cookie_store | 0.22.1 | Rust crate | MIT OR Apache-2.0 | MIT | all |
 | core-foundation | 0.10.1 | Rust crate | MIT OR Apache-2.0 | MIT | macos |
 | core-foundation-sys | 0.8.7 | Rust crate | MIT OR Apache-2.0 | MIT | macos |
@@ -2897,7 +2898,7 @@ Every component, with the licence it declares. Packages are listed by name and v
 | foldhash | 0.2.0 | Rust crate | Zlib | Zlib | all |
 | foreign-types | 0.5.0 | Rust crate | MIT/Apache-2.0 | MIT | macos |
 | foreign-types-shared | 0.3.1 | Rust crate | MIT/Apache-2.0 | MIT | macos |
-| form_urlencoded | 1.2.2 | Rust crate | MIT OR Apache-2.0 | MIT | all |
+| form_urlencoded | 1.2.3 | Rust crate | MIT OR Apache-2.0 | MIT | all |
 | futures | 0.3.34 | Rust crate | MIT OR Apache-2.0 | MIT | all |
 | futures-channel | 0.3.34 | Rust crate | MIT OR Apache-2.0 | MIT | all |
 | futures-core | 0.3.34 | Rust crate | MIT OR Apache-2.0 | MIT | all |
@@ -3132,7 +3133,7 @@ Every component, with the licence it declares. Packages are listed by name and v
 | untrusted | 0.9.0 | Rust crate | ISC | ISC | all |
 | ureq | 3.5.1 | Rust crate | MIT OR Apache-2.0 | MIT | all |
 | ureq-proto | 0.7.1 | Rust crate | MIT OR Apache-2.0 | MIT | all |
-| url | 2.5.8 | Rust crate | MIT OR Apache-2.0 | MIT | all |
+| url | 2.5.9 | Rust crate | MIT OR Apache-2.0 | MIT | all |
 | utf8-zero | 0.8.1 | Rust crate | MIT OR Apache-2.0 | MIT | all |
 | utf8_iter | 1.1.0 | Rust crate | Apache-2.0 OR MIT | MIT | all |
 | utf_types | 1.0.0 | Rust crate | Apache-2.0 OR MIT | MIT | all |
@@ -3140,6 +3141,7 @@ Every component, with the licence it declares. Packages are listed by name and v
 | want | 0.3.2 | Rust crate | MIT | MIT | all |
 | webkit2gtk | 2.0.2 | Rust crate | MIT | MIT | linux |
 | webkit2gtk-sys | 2.0.2 | Rust crate | MIT | MIT | linux |
+| webpki-roots | 0.26.11 | Rust crate | CDLA-Permissive-2.0 | CDLA-Permissive-2.0 | all |
 | webpki-roots | 1.0.11 | Rust crate | CDLA-Permissive-2.0 | CDLA-Permissive-2.0 | all |
 | webview2-com | 0.39.1 | Rust crate | MIT | MIT | windows |
 | webview2-com-sys | 0.39.1 | Rust crate | MIT | MIT | windows |

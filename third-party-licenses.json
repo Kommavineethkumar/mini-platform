@@ -32,9 +32,9 @@
     ]
   },
   "summary": {
-    "components": 430,
+    "components": 431,
     "byEcosystem": {
-      "rust": 387,
+      "rust": 388,
       "js": 39,
       "native": 4
     },
@@ -48,7 +48,7 @@
       "BSD-3-Clause AND MIT": 2,
       "BSL-1.0": 1,
       "CC0-1.0": 1,
-      "CDLA-Permissive-2.0": 1,
+      "CDLA-Permissive-2.0": 2,
       "ISC": 2,
       "LicenseRef-PublicDomain-SQLite": 1,
       "MIT": 384,
@@ -76,7 +76,7 @@
       "BSD-2-Clause OR Apache-2.0 OR MIT": 1,
       "BSD-3-Clause": 4,
       "CC0-1.0 OR MIT-0 OR Apache-2.0": 1,
-      "CDLA-Permissive-2.0": 1,
+      "CDLA-Permissive-2.0": 2,
       "ISC": 2,
       "LicenseRef-PublicDomain-SQLite": 1,
       "MIT": 130,
@@ -1071,7 +1071,7 @@
     {
       "kind": "rust",
       "name": "cookie",
-      "version": "0.18.2",
+      "version": "0.18.3",
       "declaredLicense": "MIT OR Apache-2.0",
       "licenseRelied": [
         "MIT"
@@ -2237,7 +2237,7 @@
     {
       "kind": "rust",
       "name": "form_urlencoded",
-      "version": "1.2.2",
+      "version": "1.2.3",
       "declaredLicense": "MIT OR Apache-2.0",
       "licenseRelied": [
         "MIT"
@@ -7340,7 +7340,7 @@
     {
       "kind": "rust",
       "name": "url",
-      "version": "2.5.8",
+      "version": "2.5.9",
       "declaredLicense": "MIT OR Apache-2.0",
       "licenseRelied": [
         "MIT"
@@ -7512,6 +7512,27 @@
       ],
       "texts": [
         "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
+      "name": "webpki-roots",
+      "version": "0.26.11",
+      "declaredLicense": "CDLA-Permissive-2.0",
+      "licenseRelied": [
+        "CDLA-Permissive-2.0"
+      ],
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/rustls/webpki-roots",
+      "homepage": "https://github.com/rustls/webpki-roots",
+      "copyright": [],
+      "texts": [
+        "3b68c51aac02"
       ]
     },
     {
