@@ -352,6 +352,10 @@ impl HostBuilder {
         if let Some(limit) = self.migration_timeout {
             state.moving.set_timeout(limit);
         }
+        let filled = apps::migrate::backfill(&state);
+        if !filled.is_empty() {
+            tracing::info!(apps = ?filled, "recorded the data version of apps installed before it was recorded per app");
+        }
         let recovered = apps::migrate::recover(&state);
         if !recovered.is_empty() {
             tracing::warn!(apps = ?recovered, "put back the data of updates that were moving it when Mini stopped");

@@ -749,32 +749,80 @@ pub fn rollback(state: &HostState, app_id: &str, scope: &Scope, reason: &str) ->
     let name = failed.as_ref().map(|f| f.manifest.name.as_str()).unwrap_or(prev.manifest.name.as_str());
     apps::stop_owned_work(state, app_id, name, apps::Sweep::Fail)?;
     // The update moved the stored data: the earlier version can only have it back unchanged. If the new version has written to it
-    // since, putting the old copy back would lose that work, so the rollback is refused and the new version stays.
-    // Putting the data back holds off every other write to it until the earlier version is recorded.
-    let hold = rec.get("migration").filter(|m| !m.is_null()).map(|_| apps::migrate::Hold::new(state, app_id));
-    let data_undo = match rec.get("migration").filter(|m| !m.is_null()) {
+    // since, putting the old copy back would lose that work, so the rollback is refused and the new version stays. The data is
+    // shared by every scope's copy (ruling 29): if a copy in another scope already reads the moved shape, going back would leave
+    // that copy unable to open its data, so that is refused too.
+    // Putting the data back holds off every other write to it until the earlier version is recorded, and it goes through the
+    // migration journal: if Mini stops before the earlier version is recorded, the next start puts the moved data back and the
+    // failed version stays; if it stops after, the next start records the earlier data version.
+    let migration = rec.get("migration").filter(|m| !m.is_null()).cloned();
+    let hold = migration.as_ref().map(|_| apps::migrate::Hold::new(state, app_id));
+    let data_undo = match &migration {
         None => None,
         Some(m) => {
+            let num = |k: &str| m[k].as_u64().unwrap_or(0) as u32;
+            let (moved_from, moved_to) = (num("from"), num("to"));
             let pre = apps::migrate::prefix(app_id);
             let now_rows = state.store.kv_export_namespace_prefix(&pre)?;
             if Some(apps::migrate::digest(&now_rows).as_str()) != m["afterDigest"].as_str() {
                 return Err(MiniError::new(
                     ErrorCode::Conflict,
-                    format!("{} {to} has changed its data since it moved it, so going back to {} would lose that; {to} stays.", prev.manifest.name, prev.version),
+                    format!(
+                        "{} {to} has changed its data since it moved it, so going back to {} would lose that; {to} stays. Use {to}, or ask its developer for a fixed version.",
+                        prev.manifest.name, prev.version
+                    ),
                 )
                 .with_detail(json!({ "reason": "data_changed", "version": to, "kept": to })));
             }
+            let other = state.store.app_list()?.into_iter().find(|a| a.id == app_id && &a.scope != scope && a.manifest.data_version > moved_from);
+            if let Some(other) = other {
+                return Err(MiniError::new(
+                    ErrorCode::Conflict,
+                    format!(
+                        "{} {} in {} already reads the data {to} moved, so going back to {} would leave it unable to open the data; {to} stays.",
+                        other.manifest.name,
+                        other.version,
+                        apps::scope_label(&other.scope),
+                        prev.version
+                    ),
+                )
+                .with_detail(json!({ "reason": "data_in_use", "version": to, "kept": to, "scope": other.scope })));
+            }
             let before: Vec<mini_store::KvRow> = serde_json::from_value(m["before"].clone()).map_err(|e| MiniError::internal(format!("The earlier data could not be read: {e}")))?;
-            state.store.kv_restore_namespace_prefix(&pre, &before)?;
-            Some((pre, now_rows))
+            apps::migrate::journal_write(
+                state,
+                &apps::migrate::JournalEntry {
+                    kind: "rollback",
+                    app_id,
+                    scope,
+                    version: &prev.version,
+                    kept: Some(&to),
+                    from: moved_to,
+                    to: moved_from,
+                    before: &now_rows,
+                },
+            )?;
+            if let Err(e) = state.store.kv_restore_namespace_prefix(&pre, &before) {
+                if let Err(why) = apps::migrate::restore(state, app_id, &now_rows, moved_to) {
+                    return Err(MiniError::internal(format!("{}; {why}", e.message)));
+                }
+                return Err(e);
+            }
+            Some((now_rows, moved_from, moved_to))
         }
     };
     if let Err(e) = state.store.app_upsert(&prev) {
-        // The failed version is still the installed one: give it back the data it moved.
-        if let Some((pre, rows)) = &data_undo {
-            let _ = state.store.kv_restore_namespace_prefix(pre, rows);
+        // The failed version is still the installed one: give it back the data it moved. If that also fails the journal stays
+        // and the next start puts it back; the error says so.
+        if let Some((rows, _, moved_to)) = &data_undo {
+            if let Err(why) = apps::migrate::restore(state, app_id, rows, *moved_to) {
+                return Err(MiniError::internal(format!("{}; {why}", e.message)));
+            }
         }
         return Err(e);
+    }
+    if let Some((_, moved_from, _)) = &data_undo {
+        apps::migrate::finish(state, app_id, *moved_from);
     }
     drop(hold);
     state.store.grants_delete_for_app(app_id, Some(scope))?;

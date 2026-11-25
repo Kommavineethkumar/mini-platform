@@ -770,7 +770,7 @@ async fn data_too_large_to_copy_is_refused_before_anything_changes() {
     let msg = r["error"]["message"].as_str().unwrap();
     let mb: u64 = msg.strip_prefix("Board 2.1.0 needs to move ").and_then(|m| m.split(' ').next()).and_then(|n| n.parse().ok()).expect(msg);
     assert!(mb > 16, "{msg}");
-    assert_eq!(msg, format!("Board 2.1.0 needs to move {mb} MB of stored data, but an update can keep a copy of at most 16 MB, so 2.0.0 stays."));
+    assert_eq!(msg, format!("Board 2.1.0 needs to move {mb} MB of stored data, but an update can keep a copy of at most 16 MB, so 2.0.0 stays. Remove some of the app's stored data, or ask its developer for a version that does not change the data's shape."));
     assert_eq!(t.version().await, "2.0.0");
     assert_eq!(digest(t.data()), before);
     assert!(seen("// i4").is_empty(), "no migration ran");

@@ -1,11 +1,16 @@
 //! Moving an app's stored data to the shape a new version reads (Task 13, P4 item 4.5).
 //!
-//! A manifest's `dataVersion` names the shape of the app's `storage.kv` data. When an installed app is replaced by a version with a
-//! higher number, the one install door (`finish_install_with`) calls [`run`] after the old version's work has stopped and before the
-//! new record is written. The order of effects:
+//! A manifest's `dataVersion` names the shape of the app's `storage.kv` data. The data is shared by every installed copy of the app
+//! (every scope uses the same `app:<id>:<workspace>` namespaces), so the shape it is in is recorded once per app id, for the data
+//! ([`DATA_VERSION_NS`], ruling 29), not per installed copy. When a copy with a higher `dataVersion` than the recorded one is
+//! installed (an update, a bundled refresh at startup, or a fresh install over data kept from an earlier uninstall), the one install
+//! door (`finish_install_with`, or `refresh_one` for the bundled refresh) calls [`run`] after the old version's work has stopped and
+//! before the new record is written, so the data is migrated exactly once whichever scope's copy gets there first. A copy whose
+//! `dataVersion` is lower than the recorded one cannot read the data: it is not installed ([`check_before`]) and an installed one
+//! does not open or run ([`check_open`]) until it is updated in its own scope. The order of effects:
 //!
-//! 1. [`check_before`] (before anything changes): a lower `dataVersion` is refused (`data_too_new`), and so is data larger than
-//!    [`COPY_MAX_BYTES`] (`data_too_large`), because the update must keep a copy of it.
+//! 1. [`check_before`] (before anything changes): a `dataVersion` lower than the recorded one is refused (`data_too_new`), and so is
+//!    data whose stored size is larger than [`COPY_MAX_BYTES`] (`data_too_large`), because the update must keep a copy of it.
 //! 2. A [`Hold`] is taken: from here until the new record is written (or the data is back), writes to the app's data from anyone
 //!    but the live migration call are refused ("is updating; try again in a moment"); reads go on.
 //! 3. Every row under `app:<id>:` is copied, and the copy is written to the journal ([`JOURNAL_NS`]) before the first migration write.
@@ -13,9 +18,12 @@
 //!    several versions), through a [`MigrationEnv`] that offers the app's own `storage.kv` and nothing else, whatever is granted.
 //! 5. When the calls end (finished, failed or timed out) the migration call's writes are switched off and waited for, so a call that
 //!    is still running can no longer write. On a failure the copy is put back in one transaction and the journal cleared.
-//! 6. The install door writes the new record and then clears the journal ([`finish`]); the copy moves to the probation record.
+//! 6. Only now are the new version's grants written (ruling 28: the migration ran under none of them). The install door writes the
+//!    new record, then [`finish`] records the data version and clears the journal; the copy moves to the probation record.
 //!
-//! If Mini stops between 3 and 6, [`recover`] (run at start) puts the copy back unless the new version's record was already written.
+//! If Mini stops between 3 and 6, [`recover`] (run at start) puts the copy back unless the new version's record was already written,
+//! in which case it records the data version and clears the journal. A rollback that puts migrated data back (updates.rs) uses the
+//! same journal, so a stop in the middle of it is finished or undone the same way.
 
 use crate::state::HostState;
 use mini_contract::{
@@ -40,6 +48,8 @@ pub const TIMEOUT: Duration = Duration::from_secs(60);
 pub const COPY_MAX_BYTES: i64 = 16 * 1024 * 1024;
 /// Where an update that is moving data keeps the copy until the new version is recorded (one row per app).
 pub const JOURNAL_NS: &str = "core:migration-journal";
+/// The data version the app's stored data is in, one row per app id (ruling 29). No row is version 0.
+pub const DATA_VERSION_NS: &str = "core:data-version";
 
 /// What a migration that finished leaves for the rollback: the data before it, and a digest of the data right after it.
 #[derive(Debug, Clone)]
@@ -81,45 +91,121 @@ pub fn data_digest(state: &HostState, app_id: &str) -> MiniResult<String> {
     Ok(digest(&state.store.kv_export_namespace_prefix(&prefix(app_id))?))
 }
 
-/// Whether replacing `prev` with `next` moves the stored data.
-pub fn raises(prev: &InstalledApp, next: &Manifest) -> bool {
-    next.data_version > prev.manifest.data_version
+/// The data version `app_id`'s stored data is in (0 when none was recorded).
+pub fn recorded(state: &HostState, app_id: &str) -> MiniResult<u32> {
+    Ok(state.store.kv_get(DATA_VERSION_NS, app_id)?.and_then(|v| v.as_u64()).map_or(0, |v| v as u32))
 }
 
-/// Checks made before an install changes anything: a version that reads an older shape of data than the installed one wrote cannot
-/// open it, and data too large to keep a copy of cannot be moved.
-pub fn check_before(state: &HostState, installed: Option<&InstalledApp>, next: &Manifest) -> MiniResult<()> {
-    let Some(prev) = installed else { return Ok(()) };
-    if next.data_version < prev.manifest.data_version {
-        return Err(MiniError::new(
-            ErrorCode::Conflict,
-            format!(
-                "{} {} reads data version {}, but the installed {} has already moved its data to version {}, so {} stays.",
-                next.name, next.version, next.data_version, prev.version, prev.manifest.data_version, prev.version
-            ),
-        )
-        .with_detail(json!({ "reason": "data_too_new", "version": next.version, "kept": prev.version, "dataVersion": prev.manifest.data_version })));
+/// Record the data version of `app_id`'s stored data (0 removes the row).
+pub fn set_recorded(state: &HostState, app_id: &str, version: u32) -> MiniResult<()> {
+    if version == 0 {
+        state.store.kv_delete(DATA_VERSION_NS, app_id).map(|_| ())
+    } else {
+        state.store.kv_set(DATA_VERSION_NS, app_id, &json!(version))
     }
-    if !raises(prev, next) {
+}
+
+/// At start, before anything opens: an app installed before the data version was recorded per app id gets a row with the highest
+/// `dataVersion` among its installed copies (the data cannot be in an older shape than a copy that opened it wrote). Returns the
+/// app ids that got one.
+pub fn backfill(state: &HostState) -> Vec<String> {
+    let Ok(installed) = state.store.app_list() else { return Vec::new() };
+    let mut highest: std::collections::BTreeMap<String, u32> = Default::default();
+    for app in installed {
+        let v = highest.entry(app.id).or_default();
+        *v = (*v).max(app.manifest.data_version);
+    }
+    let mut filled = Vec::new();
+    for (id, v) in highest {
+        if v > 0 && matches!(state.store.kv_get(DATA_VERSION_NS, &id), Ok(None)) && set_recorded(state, &id, v).is_ok() {
+            filled.push(id);
+        }
+    }
+    filled
+}
+
+/// Whether installing `next` moves the stored data: its `dataVersion` is higher than the one the data is recorded in.
+pub fn raises(state: &HostState, next: &Manifest) -> MiniResult<bool> {
+    Ok(next.data_version > recorded(state, &next.id)?)
+}
+
+fn too_new(next: &Manifest, have: u32, installed: Option<&InstalledApp>) -> MiniError {
+    let (msg, kept) = match installed {
+        Some(prev) => (
+            format!(
+                "{} {} reads data version {}, but its data has already been moved to version {}, so {} stays.",
+                next.name, next.version, next.data_version, have, prev.version
+            ),
+            Value::from(prev.version.as_str()),
+        ),
+        None => (
+            format!(
+                "{} {} reads data version {}, but its data has already been moved to version {} by a newer copy, so it was not installed. Install the newest version instead.",
+                next.name, next.version, next.data_version, have
+            ),
+            Value::Null,
+        ),
+    };
+    MiniError::new(ErrorCode::Conflict, msg).with_detail(json!({ "reason": "data_too_new", "version": next.version, "kept": kept, "dataVersion": have }))
+}
+
+/// Checks made before an install changes anything: a version that reads an older shape of data than the data is in cannot open it,
+/// and data too large to keep a copy of cannot be moved. The size is what `storage.kv` keeps for the app in every workspace: the
+/// length of each key plus the length of each stored value as stored (sealed), as `MiniStore::kv_usage` counts it.
+pub fn check_before(state: &HostState, installed: Option<&InstalledApp>, next: &Manifest) -> MiniResult<()> {
+    let have = recorded(state, &next.id)?;
+    if next.data_version < have {
+        return Err(too_new(next, have, installed));
+    }
+    if next.data_version == have {
         return Ok(());
     }
     let (_, bytes) = state.store.kv_usage(&prefix(&next.id))?;
     if bytes > COPY_MAX_BYTES {
         let mb = |b: i64| (b + (1 << 20) - 1) >> 20;
+        let kept = installed.map(|p| p.version.clone());
+        let stays = match &kept {
+            Some(v) => format!("so {v} stays"),
+            None => "so it was not installed".to_string(),
+        };
         return Err(MiniError::new(
             ErrorCode::Conflict,
             format!(
-                "{} {} needs to move {} MB of stored data, but an update can keep a copy of at most {} MB, so {} stays.",
+                "{} {} needs to move {} MB of stored data, but an update can keep a copy of at most {} MB, {stays}. Remove some of the app's stored data, or ask its developer for a version that does not change the data's shape.",
                 next.name,
                 next.version,
                 mb(bytes),
                 COPY_MAX_BYTES >> 20,
-                prev.version
             ),
         )
-        .with_detail(json!({ "reason": "data_too_large", "version": next.version, "kept": prev.version, "bytes": bytes, "limit": COPY_MAX_BYTES })));
+        .with_detail(json!({ "reason": "data_too_large", "version": next.version, "kept": kept, "bytes": bytes, "limit": COPY_MAX_BYTES })));
     }
     Ok(())
+}
+
+/// An installed copy whose `dataVersion` is lower than the one its data is in does not open or run (ruling 29): another scope's
+/// newer copy has moved the data, and this copy would read a shape it does not know. It opens again once updated in its own scope.
+pub fn check_open(state: &HostState, app: &InstalledApp) -> MiniResult<()> {
+    let have = recorded(state, &app.id)?;
+    if app.manifest.data_version >= have {
+        return Ok(());
+    }
+    let id = app.scope.id.as_deref().unwrap_or_default();
+    let place = match app.scope.kind {
+        mini_contract::ScopeKind::User => "for you".to_string(),
+        mini_contract::ScopeKind::Workspace => format!("in workspace {id}"),
+        mini_contract::ScopeKind::Project => format!("in project {id}"),
+        mini_contract::ScopeKind::Org => format!("for organization {id}"),
+        mini_contract::ScopeKind::Public => "for everyone".to_string(),
+    };
+    Err(MiniError::new(
+        ErrorCode::Conflict,
+        format!(
+            "{} {} {place} cannot open its data: a newer copy of {} has moved the data to a new shape (data version {have}, this copy reads {}). Update {} {place} to open it.",
+            app.manifest.name, app.version, app.manifest.name, app.manifest.data_version, app.manifest.name
+        ),
+    )
+    .with_detail(json!({ "reason": "data_moved_on", "version": app.version, "dataVersion": have, "reads": app.manifest.data_version })))
 }
 
 // ---------------------------------------------------------------- the hold on an app's data
@@ -200,14 +286,28 @@ fn app_of(namespace: &str) -> Option<&str> {
 /// Every `storage.kv` write outside the migration call goes through here (`HostEnvImpl`); reads are not checked. The registry's
 /// read lock is held across the write, so a [`Hold`] (which takes the write lock to start) never begins under a write in flight.
 pub fn outside_write<T>(state: &HostState, namespace: &str, f: impl FnOnce() -> MiniResult<T>) -> MiniResult<T> {
-    let moving = state.moving.held.read().unwrap_or_else(|e| e.into_inner());
     match app_of(namespace) {
-        Some(app_id) if moving.contains_key(app_id) => {
-            let name = state.store.apps_by_id(app_id).ok().and_then(|a| a.into_iter().next()).map(|a| a.manifest.name).unwrap_or_else(|| app_id.to_string());
-            Err(MiniError::new(ErrorCode::Conflict, format!("{name} is updating; try again in a moment.")).with_detail(json!({ "reason": "app_updating" })))
-        }
-        _ => f(),
+        Some(app_id) => app_write(state, app_id, f),
+        None => f(),
     }
+}
+
+/// Make a host write to `app_id`'s data (every workspace of it) unless the data is being moved or put back; then it is refused with
+/// a plain error ("<app> is updating; try again in a moment."). For host code that writes app data directly rather than through
+/// `HostEnvImpl`: the retention sweep, a backup restore, an uninstall that removes the data. The registry's read lock is held across
+/// the write, as in [`outside_write`].
+pub fn app_write<T>(state: &HostState, app_id: &str, f: impl FnOnce() -> MiniResult<T>) -> MiniResult<T> {
+    let moving = state.moving.held.read().unwrap_or_else(|e| e.into_inner());
+    if moving.contains_key(app_id) {
+        let name = state.store.apps_by_id(app_id).ok().and_then(|a| a.into_iter().next()).map(|a| a.manifest.name).unwrap_or_else(|| app_id.to_string());
+        return Err(MiniError::new(ErrorCode::Conflict, format!("{name} is updating; try again in a moment.")).with_detail(json!({ "reason": "app_updating" })));
+    }
+    f()
+}
+
+/// Whether `e` is the refusal of [`app_write`].
+pub fn is_updating(e: &MiniError) -> bool {
+    e.detail.as_ref().and_then(|d| d["reason"].as_str()) == Some("app_updating")
 }
 
 fn refused(what: &str) -> MiniError {
@@ -217,57 +317,89 @@ fn refused(what: &str) -> MiniError {
 
 // ---------------------------------------------------------------- the journal
 
-fn journal_write(state: &HostState, prev: &InstalledApp, next: &InstalledApp, before: &[KvRow]) -> MiniResult<()> {
-    let entry = json!({
-        "appId": next.id, "scope": next.scope, "kept": prev.version, "version": next.version,
-        "from": prev.manifest.data_version, "to": next.manifest.data_version, "before": before,
-    });
-    state.store.kv_set(JOURNAL_NS, &next.id, &entry)
+/// One journal row: what to do with `app_id`'s data if Mini stops before the change is complete. The change is complete once the
+/// copy in `scope` is `version`; then the data is recorded as version `to`. Otherwise the data is put back to `before` (version
+/// `from`) and `kept` (if any) stays the installed copy.
+pub struct JournalEntry<'a> {
+    /// `update` (moving data for a new version) or `rollback` (putting the moved data back for the earlier version).
+    pub kind: &'a str,
+    pub app_id: &'a str,
+    pub scope: &'a Scope,
+    pub version: &'a str,
+    pub kept: Option<&'a str>,
+    pub from: u32,
+    pub to: u32,
+    pub before: &'a [KvRow],
 }
 
-/// The new version is recorded with the moved data: the journal is no longer needed.
-pub fn finish(state: &HostState, app_id: &str) {
+/// Write the journal row; nothing may change the data before this has succeeded.
+pub fn journal_write(state: &HostState, e: &JournalEntry<'_>) -> MiniResult<()> {
+    let entry = json!({
+        "kind": e.kind, "appId": e.app_id, "scope": e.scope, "version": e.version, "kept": e.kept,
+        "from": e.from, "to": e.to, "before": e.before,
+    });
+    state.store.kv_set(JOURNAL_NS, e.app_id, &entry)
+}
+
+/// The change is complete: record the data version `to`, then clear the journal. If the version cannot be recorded the journal stays,
+/// so the next start records it.
+pub fn finish(state: &HostState, app_id: &str, to: u32) {
+    if let Err(e) = set_recorded(state, app_id, to) {
+        tracing::warn!(app = app_id, error = %e.message, "the data version could not be recorded; Mini records it when it next starts");
+        return;
+    }
     if let Err(e) = state.store.kv_delete(JOURNAL_NS, app_id) {
         tracing::warn!(app = app_id, error = %e.message, "the data migration journal could not be cleared");
     }
 }
 
-/// Put the copy back after a failure, then clear the journal. If the copy cannot be put back the journal stays, so the next start
-/// tries again; the error says so.
-pub fn restore(state: &HostState, app_id: &str, before: &[KvRow]) -> Result<(), String> {
-    match state.store.kv_restore_namespace_prefix(&prefix(app_id), before) {
+/// Put the copy back (data version `from`) after a failure, then clear the journal. If the copy cannot be put back the journal stays,
+/// so the next start tries again; the error says so.
+pub fn restore(state: &HostState, app_id: &str, before: &[KvRow], from: u32) -> Result<(), String> {
+    let put_back = state.store.kv_restore_namespace_prefix(&prefix(app_id), before).and_then(|()| set_recorded(state, app_id, from));
+    match put_back {
         Ok(()) => {
-            finish(state, app_id);
+            if let Err(e) = state.store.kv_delete(JOURNAL_NS, app_id) {
+                tracing::warn!(app = app_id, error = %e.message, "the data migration journal could not be cleared");
+            }
             Ok(())
         }
         Err(e) => Err(format!("putting the data from before it back also failed ({}); Mini will try again when it next starts", e.message)),
     }
 }
 
-/// At start: an update that was moving data when Mini stopped. If the new version's record was written, the data is the new
-/// version's and only the journal goes; otherwise the old version is still the installed one, so its data is put back.
+/// At start, before anything opens: a change to an app's data that was under way when Mini stopped. If the copy the change was
+/// for was already recorded, only the data version is recorded and the journal goes; otherwise the data is put back and the copy
+/// that was installed stays, and the update history says so.
 pub fn recover(state: &HostState) -> Vec<String> {
     let Ok(ids) = state.store.kv_list(JOURNAL_NS, "") else { return Vec::new() };
     let mut restored = Vec::new();
     for id in ids {
         let Ok(Some(entry)) = state.store.kv_get(JOURNAL_NS, &id) else { continue };
         let scope: Option<Scope> = serde_json::from_value(entry["scope"].clone()).ok();
-        let to = entry["to"].as_u64().unwrap_or(0) as u32;
+        let num = |k: &str| entry[k].as_u64().unwrap_or(0) as u32;
+        let (from, to) = (num("from"), num("to"));
         let version = entry["version"].as_str().unwrap_or_default();
         let installed = scope.and_then(|s| state.store.app_get(&id, &s).ok().flatten());
-        if installed.is_some_and(|a| a.version == version && a.manifest.data_version == to) {
-            finish(state, &id);
+        if installed.is_some_and(|a| a.version == version) {
+            finish(state, &id, to);
             continue;
         }
         let Ok(before) = serde_json::from_value::<Vec<KvRow>>(entry["before"].clone()) else {
             tracing::warn!(app = %id, "the data migration journal could not be read; it is kept");
             continue;
         };
-        let kept = entry["kept"].as_str().unwrap_or_default().to_string();
-        match restore(state, &id, &before) {
+        let kept = entry["kept"].as_str().map(str::to_string);
+        match restore(state, &id, &before, from) {
             Ok(()) => {
-                let msg = format!("Mini stopped while {version} was moving its data; the data from before it was put back and {kept} stays.");
-                crate::updates::record_failure(state, &id, version, &msg, &kept);
+                let msg = match (entry["kind"].as_str(), &kept) {
+                    (Some("rollback"), Some(kept)) => format!(
+                        "Mini stopped while {kept} was going back to {version}; the data of {kept} was kept and {kept} stays. You can ask for the rollback again."
+                    ),
+                    (_, Some(kept)) => format!("Mini stopped while {version} was moving its data; the data from before it was put back and {kept} stays."),
+                    (_, None) => format!("Mini stopped while {version} was moving its data; the data from before it was put back and {version} was not installed."),
+                };
+                crate::updates::record_failure(state, &id, version, &msg, kept.as_deref().unwrap_or_default());
                 restored.push(id);
             }
             Err(why) => tracing::warn!(app = %id, error = %why, "an interrupted data migration could not be undone"),
@@ -278,11 +410,12 @@ pub fn recover(state: &HostState) -> Vec<String> {
 
 // ---------------------------------------------------------------- running the migration
 
-/// Migrate `prev`'s data for `next` while `hold` keeps every other writer out. `Ok(None)` when `next` does not raise the data
-/// version. `Err(why)` when the migration failed; the data is then back as it was, or `why` says it could not be put back (the
-/// journal then stays for the next start).
-pub fn run(state: &HostState, hold: &Hold<'_>, prev: &InstalledApp, next: &InstalledApp) -> Result<Option<Migration>, String> {
-    let (from, to) = (prev.manifest.data_version, next.manifest.data_version);
+/// Migrate the data to `next`'s shape while `hold` keeps every other writer out. `prev` is the copy installed in `next`'s scope, if
+/// any (it stays if the migration fails). `Ok(None)` when `next` does not raise the data version. `Err(why)` when the migration
+/// failed: the data is then back as it was, or `why` says it could not be put back (the journal then stays for the next start).
+pub fn run(state: &HostState, hold: &Hold<'_>, prev: Option<&InstalledApp>, next: &InstalledApp) -> Result<Option<Migration>, String> {
+    let from = recorded(state, &next.id).map_err(|e| format!("its data version could not be read: {}", e.message))?;
+    let to = next.manifest.data_version;
     if to <= from {
         return Ok(None);
     }
@@ -291,14 +424,24 @@ pub fn run(state: &HostState, hold: &Hold<'_>, prev: &InstalledApp, next: &Insta
     // Every workspace with data is migrated, including one this Mini is no longer in: the call only reads and writes the data.
     let mut workspaces: Vec<String> = before.iter().filter_map(|r| r.namespace.strip_prefix(&pre).map(str::to_string)).collect();
     workspaces.dedup(); // rows come ordered by namespace
-    journal_write(state, prev, next, &before).map_err(|e| format!("its data could not be copied: {}", e.message))?;
+    let entry = JournalEntry {
+        kind: "update",
+        app_id: &next.id,
+        scope: &next.scope,
+        version: &next.version,
+        kept: prev.map(|p| p.version.as_str()),
+        from,
+        to,
+        before: &before,
+    };
+    journal_write(state, &entry).map_err(|e| format!("its data could not be copied: {}", e.message))?;
     let outcome = call_all(state, hold, next, from, to, &workspaces);
     // Whatever happened, the call can no longer write (this waits for a write in flight).
     hold.lease.end();
     let after = outcome.and_then(|()| state.store.kv_export_namespace_prefix(&pre).map_err(|e| format!("its data could not be read: {}", e.message)));
     match after {
         Ok(after) => Ok(Some(Migration { from, to, before, after_digest: digest(&after), workspaces: workspaces.len() })),
-        Err(why) => match restore(state, &next.id, &before) {
+        Err(why) => match restore(state, &next.id, &before, from) {
             Ok(()) => Err(why),
             Err(also) => Err(format!("{why}; {also}")),
         },
@@ -463,6 +606,20 @@ mod tests {
         (dir, host, *app)
     }
 
+    fn journal_update(state: &HostState, prev: &InstalledApp, next: &InstalledApp, before: &[KvRow]) {
+        let entry = JournalEntry {
+            kind: "update",
+            app_id: &next.id,
+            scope: &next.scope,
+            version: &next.version,
+            kept: Some(&prev.version),
+            from: prev.manifest.data_version,
+            to: next.manifest.data_version,
+            before,
+        };
+        journal_write(state, &entry).unwrap();
+    }
+
     /// I2: Mini stopped part-way through a migration (journal written, data half moved, new version not recorded). The next start
     /// puts the data back, keeps the old version and says so in the update history.
     #[test]
@@ -476,7 +633,7 @@ mod tests {
         let mut next = app.clone();
         next.version = "9.0.0".into();
         next.manifest.data_version = app.manifest.data_version + 1;
-        journal_write(state, &app, &next, &before).unwrap();
+        journal_update(state, &app, &next, &before);
         state.store.kv_set(&ns, "note:1", &json!({ "v2": "milk" })).unwrap(); // half moved
         state.store.kv_set(&ns, "note:3", &json!({ "v2": "new" })).unwrap();
 
@@ -499,13 +656,77 @@ mod tests {
         let before = state.store.kv_export_namespace_prefix(&prefix(&app.id)).unwrap();
         let mut next = app.clone();
         next.manifest.data_version = app.manifest.data_version + 1;
-        journal_write(state, &app, &next, &before).unwrap();
+        journal_update(state, &app, &next, &before);
         state.store.kv_set(&ns, "note:1", &json!({ "v2": "milk" })).unwrap();
         state.store.app_upsert(&next).unwrap();
 
         assert!(recover(state).is_empty());
         assert_eq!(state.store.kv_get(&ns, "note:1").unwrap(), Some(json!({ "v2": "milk" })));
         assert!(state.store.kv_get(JOURNAL_NS, &app.id).unwrap().is_none());
+        assert_eq!(recorded(state, &app.id).unwrap(), next.manifest.data_version, "the data version is recorded at the next start");
+    }
+
+    /// I3: Mini stopped while a rollback was putting migrated data back (journal written, data half back, earlier version not yet
+    /// recorded). The next start gives the failed version back the data it moved, and it stays.
+    #[test]
+    fn a_start_after_a_stop_mid_rollback_gives_the_moved_data_back() {
+        let (_dir, host, app) = host_with_notes();
+        let state = &host.state;
+        let ns = format!("{}ws_a", prefix(&app.id));
+        let mut newer = app.clone();
+        newer.version = "9.0.0".into();
+        newer.manifest.data_version = app.manifest.data_version + 1;
+        state.store.app_upsert(&newer).unwrap();
+        set_recorded(state, &app.id, newer.manifest.data_version).unwrap();
+        state.store.kv_set(&ns, "note:1", &json!({ "v2": "milk" })).unwrap();
+        let moved = state.store.kv_export_namespace_prefix(&prefix(&app.id)).unwrap();
+        let entry = JournalEntry {
+            kind: "rollback",
+            app_id: &app.id,
+            scope: &app.scope,
+            version: &app.version,
+            kept: Some(&newer.version),
+            from: newer.manifest.data_version,
+            to: app.manifest.data_version,
+            before: &moved,
+        };
+        journal_write(state, &entry).unwrap();
+        state.store.kv_set(&ns, "note:1", &json!("milk")).unwrap(); // half back
+
+        assert_eq!(recover(state), vec![app.id.clone()]);
+        assert_eq!(state.store.kv_export_namespace_prefix(&prefix(&app.id)).unwrap(), moved, "the moved data is back");
+        assert_eq!(recorded(state, &app.id).unwrap(), newer.manifest.data_version);
+        assert_eq!(state.store.app_get(&app.id, &app.scope).unwrap().unwrap().version, "9.0.0", "the failed version stays");
+        let history = crate::updates::history(state, &app.id);
+        assert!(history[0]["error"].as_str().unwrap().contains("Mini stopped while 9.0.0 was going back to"), "{history:?}");
+        assert!(recover(state).is_empty(), "a second start changes nothing");
+    }
+
+    /// Ruling 29: an installed copy whose `dataVersion` is lower than the version the data is in does not open, and says why.
+    #[test]
+    fn a_copy_older_than_its_data_does_not_open() {
+        let (_dir, host, app) = host_with_notes();
+        let state = &host.state;
+        check_open(state, &app).unwrap();
+        set_recorded(state, &app.id, app.manifest.data_version + 1).unwrap();
+        let e = check_open(state, &app).unwrap_err();
+        assert_eq!(e.detail.as_ref().unwrap()["reason"], "data_moved_on");
+        assert!(e.message.contains("for you cannot open its data") && e.message.contains("Update"), "{}", e.message);
+    }
+
+    /// An app installed before the data version was recorded per app id gets the highest `dataVersion` of its copies at start.
+    #[test]
+    fn backfill_records_the_highest_data_version_of_the_installed_copies() {
+        let (_dir, host, app) = host_with_notes();
+        let state = &host.state;
+        let mut ws = app.clone();
+        ws.scope = Scope { kind: ScopeKind::Workspace, id: Some("ws_a".into()) };
+        ws.manifest.data_version = 3;
+        state.store.app_upsert(&ws).unwrap();
+        state.store.kv_delete(DATA_VERSION_NS, &app.id).unwrap();
+        assert_eq!(backfill(state), vec![app.id.clone()]);
+        assert_eq!(recorded(state, &app.id).unwrap(), 3);
+        assert!(backfill(state).is_empty(), "a recorded version is never changed by the backfill");
     }
 
     /// I1: while a `Hold` lives, writes from outside the migration are refused in plain words, reads are not; dropping it (also on

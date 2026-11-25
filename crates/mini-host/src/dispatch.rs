@@ -1276,6 +1276,8 @@ async fn execute(
     if app.id == crate::mcp_client::APP_ID {
         return state.mcp.call(state, &def.id, input).await;
     }
+    // A copy that reads an older shape of data than another scope's newer copy moved it to does not run (Task 13, ruling 29).
+    crate::apps::migrate::check_open(state, app)?;
     match def.handler {
         Handler::Worker => {
             let worker = state.worker.clone().ok_or_else(|| {

@@ -83,6 +83,8 @@ pub async fn call_in(
     if !app.enabled {
         return Err(MiniError::forbidden(format!("{} is turned off.", app.manifest.name)));
     }
+    // A copy that reads an older shape of data than the data is in does not run (Task 13, ruling 29).
+    apps::migrate::check_open(state, &app)?;
     // `host.git` runs this computer's git in the app's granted folders: like the terminals, it only exists where Mini
     // runs on a computer (a phone has no work trees to inspect).
     if cap == "host.git" && state.role == "mobile" {
@@ -516,6 +518,7 @@ pub fn open_view_in(
     if !app.enabled {
         return Err(MiniError::forbidden(format!("{} is turned off.", app.manifest.name)));
     }
+    apps::migrate::check_open(state, &app)?;
     let view_id = args
         .get("viewId")
         .or_else(|| args.get("view"))

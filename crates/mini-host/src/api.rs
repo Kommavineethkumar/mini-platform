@@ -921,6 +921,8 @@ async fn app_token(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBo
     if !app.enabled {
         return Err(forbidden(format!("{} is turned off.", app.manifest.name)));
     }
+    // A copy that reads an older shape of data than another scope's newer copy moved it to does not open (Task 13, ruling 29).
+    apps::migrate::check_open(&s, &app)?;
     // The view instance is an authenticated claim (`Caller::instance`): `host.webview` binds pages to it and checks
     // every view-scoped op against it, so it is refused when malformed rather than truncated into another identity.
     let instance = match b.get("instance") {
