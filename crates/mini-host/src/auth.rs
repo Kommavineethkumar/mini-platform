@@ -362,6 +362,15 @@ pub fn from_own_page(headers: &axum::http::HeaderMap) -> bool {
     }
 }
 
+/// [`from_own_page`], but the browser must positively say so: a matching `Referer`, or a
+/// `Sec-Fetch-Site` of `same-origin` / `none`. A request with neither (a browser without fetch
+/// metadata, or a non-browser client) is refused. For what hands out a bearer capability, such as
+/// the Relay gateway's asset grant.
+pub fn says_own_page(headers: &axum::http::HeaderMap) -> bool {
+    use axum::http::header;
+    from_own_page(headers) && (headers.contains_key(header::REFERER) || headers.contains_key("sec-fetch-site"))
+}
+
 /// Whether `host` (a request's `Host` header) is one of this server's own names: a loopback literal
 /// with the port it listens on. The host listens on 127.0.0.1 only, so these are all the names a
 /// browser reaches it under directly; a request the Relay gateway delivered carries the tunnel's

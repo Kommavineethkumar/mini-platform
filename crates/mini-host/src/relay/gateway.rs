@@ -184,6 +184,12 @@ pub async fn guard(State(state): State<S>, mut req: Request, next: Next) -> Resp
     }
     if asset_prefix.is_none() && method == Method::GET && path.starts_with("/apps/") {
         if let Some(session) = &session {
+            // The cookie is `SameSite=None`, so another site's `<script src>` carries it too; the
+            // grant URL would then serve the app's files to that page. Only this server's own page
+            // (the shell framing the app) gets one.
+            if !crate::auth::says_own_page(req.headers()) {
+                return (StatusCode::FORBIDDEN, crate::auth::NOT_OWN_PAGE).into_response();
+            }
             let components: Vec<_> = path.splitn(5, '/').collect();
             if components.len() == 5 {
                 let package = format!("/apps/{}/{}/", components[2], components[3]);

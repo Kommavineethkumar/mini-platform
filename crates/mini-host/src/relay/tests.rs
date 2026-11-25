@@ -285,8 +285,10 @@ async fn gateway_pairs_serves_ui_and_api_and_blocks_local_bootstrap() {
         .unwrap();
     assert!(std::str::from_utf8(&chunk).unwrap().contains("data: ready"));
     drop(stream);
+    // The shell's frame navigation is same-origin; only that gets an asset grant.
     let asset = get("/apps/dev.test.relay/1.0.0/index.html")
         .header("Cookie", &cookie)
+        .header("Sec-Fetch-Site", "same-origin")
         .send()
         .await
         .unwrap();

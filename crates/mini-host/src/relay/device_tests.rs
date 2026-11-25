@@ -542,3 +542,77 @@ async fn a_sandboxed_app_file_request_with_the_sessions_credential_loads_through
     let revoked = t.get(&script).header("origin", "null").header("sec-fetch-site", "cross-site").send().await.unwrap();
     assert_eq!(revoked.status(), 401);
 }
+
+/// Asserts `response` is the gateway's refusal to grant: 403 with the fixed body, no redirect.
+async fn assert_no_grant(response: reqwest::Response, case: &str) {
+    assert_eq!(response.status(), 403, "{case}");
+    assert!(!response.headers().contains_key("location"), "{case}");
+    assert_eq!(response.text().await.unwrap(), crate::auth::NOT_OWN_PAGE, "{case}");
+}
+
+const APP_PAGE: &str = "/apps/dev.test.relay/1.0.0/index.html";
+const APP_SCRIPT: &str = "/apps/dev.test.relay/1.0.0/main.js";
+
+/// Another site's page that includes an app's file with `<script src>` carries the session cookie
+/// (`SameSite=None`), but the browser reports it `cross-site`: no grant, so the file does not load.
+#[tokio::test]
+async fn a_foreign_pages_script_include_through_the_tunnel_gets_no_grant() {
+    let t = Tunnel::start().await;
+    for path in [APP_PAGE, APP_SCRIPT] {
+        for site in ["cross-site", "same-site"] {
+            let plain = t.get(path).header("cookie", &t.cookie).header("sec-fetch-site", site).send().await.unwrap();
+            assert_no_grant(plain, &format!("{path} {site}")).await;
+            let foreign = t.get(path).header("cookie", &t.cookie).header("sec-fetch-site", site)
+                .header("referer", "https://evil.example/").send().await.unwrap();
+            assert_no_grant(foreign, &format!("{path} {site} foreign referer")).await;
+        }
+    }
+}
+
+/// A browser that sends neither fetch metadata nor this server's page as `Referer` gives nothing to
+/// tell a foreign page from the shell: it gets no grant (fail closed).
+#[tokio::test]
+async fn a_request_without_fetch_metadata_or_own_referer_gets_no_grant() {
+    let t = Tunnel::start().await;
+    let bare = t.get(APP_PAGE).header("cookie", &t.cookie).send().await.unwrap();
+    assert_no_grant(bare, "no metadata").await;
+    let foreign = t.get(APP_PAGE).header("cookie", &t.cookie).header("referer", "https://evil.example/").send().await.unwrap();
+    assert_no_grant(foreign, "foreign referer").await;
+    let twice = t.get(APP_PAGE).header("cookie", &t.cookie).header("sec-fetch-site", "same-origin")
+        .header("sec-fetch-site", "same-origin").send().await.unwrap();
+    assert_no_grant(twice, "header sent twice").await;
+}
+
+/// The shell frames an app's page with a same-origin navigation (and the gateway's `no-referrer`
+/// keeps it from naming itself); a typed navigation reports `none`; a page that does name this
+/// tunnel in `Referer` passes whatever the site header says.
+#[tokio::test]
+async fn the_shells_own_app_frame_through_the_tunnel_still_gets_its_grant() {
+    let t = Tunnel::start().await;
+    let cases = [
+        ("same-origin", None),
+        ("none", None),
+        ("cross-site", Some("https://relay.test/")),
+    ];
+    for (site, referer) in cases {
+        let mut request = t.get(APP_PAGE).header("cookie", &t.cookie).header("sec-fetch-site", site);
+        if let Some(referer) = referer {
+            request = request.header("referer", referer);
+        }
+        let page = request.send().await.unwrap();
+        assert_eq!(page.status(), 307, "{site}");
+        assert!(page.headers()["location"].to_str().unwrap().starts_with("/_relay/assets/"), "{site}");
+    }
+}
+
+/// Once granted, the app's frame (sandboxed: `Origin: null`, `cross-site`, no `Referer`) still
+/// loads its page's files under the grant.
+#[tokio::test]
+async fn a_granted_app_frame_still_loads_its_own_files() {
+    let t = Tunnel::start().await;
+    for file in ["index.html", "main.js"] {
+        let url = t.granted(file).await;
+        let response = t.get(&url).header("origin", "null").header("sec-fetch-site", "cross-site").send().await.unwrap();
+        assert_eq!(response.status(), 200, "{file}");
+    }
+}
