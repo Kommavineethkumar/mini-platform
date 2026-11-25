@@ -143,7 +143,9 @@ impl Drop for Held<'_> {
 }
 
 /// `GET /_relay/link`. The guard has already checked the upgrade; this repeats the socket checks `/_relay/rpc` makes
-/// and only accepts a relay session's credential.
+/// and only accepts a relay session's own token (not one minted under it, such as an app's), dialled by a remote
+/// Mini rather than from a browser page: with no fetch metadata, or with this server's own page's (`same-origin` /
+/// `none`). A link reads every app's files, so no app frame or other site may open one.
 pub(in crate::relay) async fn upgrade(
     State(rpc): State<Rpc>,
     ws: WebSocketUpgrade,
@@ -158,6 +160,12 @@ pub(in crate::relay) async fn upgrade(
     let Some(session) = socket.caller.relay_session.clone() else {
         return StatusCode::FORBIDDEN.into_response();
     };
+    let own_session = rpc::socket_token(&uri, &headers).is_some_and(|token| {
+        rpc.state.relay.sessions.lock().unwrap().get(&rpc.state, token).is_some_and(|s| s.metadata.id == session)
+    });
+    if !own_session || crate::grants::asker(&headers) == crate::grants::Asker::Foreign {
+        return StatusCode::FORBIDDEN.into_response();
+    }
     let ctx = Arc::new(Ctx {
         inner: rpc.inner,
         state: rpc.state.clone(),
@@ -515,7 +523,24 @@ fn build_request(ctx: &Ctx, head: &ReqHead, body: Body) -> Option<Request> {
     if let Some(connect) = ctx.connect {
         request.extensions_mut().insert(connect);
     }
+    if own_read(ctx, head) {
+        request.extensions_mut().insert(LinkRead(()));
+    }
     Some(request)
+}
+
+/// Marks a stream request that reads (`GET` / `HEAD`) with the link's own session token and nothing else. Only this
+/// module can make one, and it travels as a request extension, never a header: no client can send it. The gateway
+/// and the host serve a package file to such a request on its public path, with no grant and no redirect, because
+/// the session (a paired Mini showing this server's shell) is the authority, as it is for an asset grant.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct LinkRead(());
+
+fn own_read(ctx: &Ctx, head: &ReqHead) -> bool {
+    let carried = credentials(head);
+    matches!(head.method.as_str(), "GET" | "HEAD")
+        && !carried.is_empty()
+        && carried.iter().all(|token| crate::state::hash_token(token) == ctx.hash)
 }
 
 /// What a stream hands its request body.
@@ -1311,5 +1336,187 @@ mod tests {
         };
         assert_eq!(credentials(&carried), ["b1", "Basic b2", "c1", "c2", "q_1", "q2"]);
         assert!(credentials(&head("GET", "/api/v1/status", None, false)).is_empty());
+    }
+
+    /// An app file the link reads, and another installed app's file.
+    const LINK_FILE: &str = "/apps/dev.test.link/1.0.0/main.js";
+    const OTHER_FILE: &str = "/apps/dev.test.other/1.0.0/main.js";
+
+    /// Installs `dev.test.link` and `dev.test.other` on the fixture's host. Each one's `main.js` names its app.
+    /// The returned folder holds the installed files.
+    fn install_apps(f: &Fixture) -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        for id in ["dev.test.link", "dev.test.other"] {
+            let app_dir = dir.path().join(id);
+            std::fs::create_dir(&app_dir).unwrap();
+            let manifest = serde_json::json!({"schema":"mini.app/v1","id":id,"name":"Link fixture","version":"1.0.0",
+                "publisher":{"id":"test","name":"Test"},"entry":{"ui":"index.html"},
+                "views":[{"id":"main","title":"Test","slots":["pane"],"default":"pane"}]});
+            std::fs::write(app_dir.join("manifest.json"), manifest.to_string()).unwrap();
+            std::fs::write(app_dir.join("index.html"), "<script type=\"module\" src=\"./main.js\"></script>").unwrap();
+            std::fs::write(app_dir.join("main.js"), main_js(id)).unwrap();
+            crate::apps::dev_link(&f.host.state, &app_dir).unwrap();
+        }
+        dir
+    }
+
+    fn main_js(id: &str) -> String {
+        format!("export const app = \"{id}\";")
+    }
+
+    fn grants_held(f: &Fixture) -> usize {
+        f.host.state.relay.sessions.lock().unwrap().asset_count()
+    }
+
+    #[tokio::test]
+    async fn a_paired_client_loads_an_app_file_over_the_link() {
+        let f = fixture().await;
+        let _apps = install_apps(&f);
+        let session = paired(&f, Scope::Full);
+        let link = link(&f, &session.token).await;
+        for (path, id) in [(LINK_FILE, "dev.test.link"), (OTHER_FILE, "dev.test.other")] {
+            let (status, body) = request(&link, head("GET", path, Some(&session.token), false), b"").await;
+            assert_eq!(status, 200, "{path}: {}", String::from_utf8_lossy(&body));
+            assert_eq!(body, main_js(id).as_bytes());
+            let (status, _) = request(&link, head("HEAD", path, Some(&session.token), false), b"").await;
+            assert_eq!(status, 200, "HEAD {path}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_link_file_read_mints_no_grant_and_gets_no_redirect() {
+        let f = fixture().await;
+        let _apps = install_apps(&f);
+        let session = paired(&f, Scope::Full);
+        let link = link(&f, &session.token).await;
+        // Even with the headers of the shell's own navigation, which over HTTP would get a grant and a redirect.
+        let mut navigation = head("GET", LINK_FILE, Some(&session.token), false);
+        navigation.headers.push(("sec-fetch-site".into(), "same-origin".into()));
+        navigation.headers.push(("referer".into(), format!("{ORIGIN}/")));
+        for request_head in [head("GET", LINK_FILE, Some(&session.token), false), navigation] {
+            let mut stream = link.handle.open(request_head).await.unwrap();
+            stream.end();
+            let response = stream.response().await.unwrap();
+            assert_eq!(response.status, 200);
+            assert!(!response.headers.iter().any(|(name, _)| name.eq_ignore_ascii_case("location")), "{:?}", response.headers);
+        }
+        assert_eq!(grants_held(&f), 0);
+        // A file read only: any other method on a package file is refused, and nothing is minted.
+        for method in ["POST", "PUT", "DELETE"] {
+            let (status, _) = request(&link, head(method, LINK_FILE, Some(&session.token), false), b"x").await;
+            assert_eq!(status, 403, "{method}");
+        }
+        assert_eq!(grants_held(&f), 0);
+    }
+
+    #[tokio::test]
+    async fn a_link_request_with_another_token_cannot_read_an_app_file() {
+        let f = fixture().await;
+        let _apps = install_apps(&f);
+        let session = paired(&f, Scope::Full);
+        let other = paired(&f, Scope::Full);
+        let link = link(&f, &session.token).await;
+        // A child (app) token of the link's own session is not the session itself: it gets no file.
+        let own_app = app_token_of(&f, &session);
+        let (status, body) = request(&link, head("GET", OTHER_FILE, Some(&own_app), false), b"").await;
+        assert_eq!((status, body.as_slice()), (403, crate::auth::NOT_OWN_PAGE.as_bytes()));
+        // Another session's token, or its app's, is refused before dispatch.
+        for credential in [other.token.clone(), app_token_of(&f, &other)] {
+            let (status, body) = request(&link, head("GET", OTHER_FILE, Some(&credential), false), b"").await;
+            assert_eq!((status, body.as_slice()), (403, NOT_THE_LINKS_SESSION.as_bytes()));
+        }
+        // No credential at all is no link read either.
+        let (status, _) = request(&link, head("GET", OTHER_FILE, None, false), b"").await;
+        assert_eq!(status, 403);
+        // The link's token next to a child token is not the session's alone.
+        let mut both = head("GET", OTHER_FILE, Some(&session.token), false);
+        both.path = format!("{OTHER_FILE}?token={own_app}");
+        let (status, _) = request(&link, both, b"").await;
+        assert_eq!(status, 403);
+        assert_eq!(grants_held(&f), 0);
+    }
+
+    #[tokio::test]
+    async fn a_plain_request_cannot_claim_to_be_a_link_read() {
+        let f = fixture().await;
+        let _apps = install_apps(&f);
+        let session = paired(&f, Scope::Full);
+        let guesses = [
+            ("x-mini-link", "1"),
+            ("x-mini-link-read", "true"),
+            ("x-relay-link", "1"),
+            ("x-link-file-read", "1"),
+            ("via", "mini-link"),
+            ("x-forwarded-for", "127.0.0.1"),
+        ];
+        for (name, value) in guesses {
+            let response = reqwest::Client::new()
+                .get(format!("http://{}{OTHER_FILE}", f.addr))
+                .header("host", "relay.test")
+                .header(name, value)
+                .bearer_auth(&session.token)
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(response.status(), 403, "HTTP with {name}");
+            assert!(response.headers().get("location").is_none());
+        }
+        let mut socket = crate::relay::rpc::tests::connect(&f, &session.token).await;
+        // An RPC frame has no room for a marker (extra keys are invalid), and a plain one is no link read.
+        let marked = serde_json::json!({"id":"1","method":"GET","path":OTHER_FILE,"link":true,"headers":{"x-mini-link":"1"}});
+        let plain = serde_json::json!({"id":"2","method":"GET","path":OTHER_FILE});
+        for frame in [marked, plain] {
+            let reply = crate::relay::rpc::tests::call(&mut socket, frame).await;
+            assert!(matches!(reply["status"].as_u64(), Some(400 | 403 | 404)), "RPC: {reply}");
+            assert!(!reply.to_string().contains("dev.test.other\\\""), "RPC served the file: {reply}");
+        }
+        assert_eq!(grants_held(&f), 0);
+    }
+
+    #[tokio::test]
+    async fn a_read_only_link_reads_app_files_and_cannot_post_to_them() {
+        let f = fixture().await;
+        let _apps = install_apps(&f);
+        let session = paired(&f, Scope::ReadOnly);
+        let link = link(&f, &session.token).await;
+        let (status, body) = request(&link, head("GET", LINK_FILE, Some(&session.token), false), b"").await;
+        assert_eq!((status, body), (200, main_js("dev.test.link").into_bytes()));
+        let (status, _) = request(&link, head("HEAD", LINK_FILE, Some(&session.token), false), b"").await;
+        assert_eq!(status, 200);
+        let (status, _) = request(&link, head("POST", LINK_FILE, Some(&session.token), false), b"x").await;
+        assert_eq!(status, 403);
+    }
+
+    /// Opens `/_relay/link` with `token` and `headers` (in place of the remote Mini's own `Origin`).
+    async fn dial_as(f: &Fixture, token: &str, headers: &[(&'static str, &str)]) -> Result<Socket, tungstenite::Error> {
+        let mut request = format!("ws://{}{PATH}?token={token}", f.addr).into_client_request().unwrap();
+        request.headers_mut().insert("host", HeaderValue::from_static("relay.test"));
+        for (name, value) in headers {
+            request.headers_mut().insert(*name, HeaderValue::from_str(value).unwrap());
+        }
+        tokio_tungstenite::connect_async(request).await.map(|(socket, _)| socket)
+    }
+
+    #[tokio::test]
+    async fn a_browser_page_cannot_open_a_link() {
+        let f = fixture().await;
+        let session = paired(&f, Scope::Full);
+        let app = app_token_of(&f, &session);
+        /// Who is asking, with which token, and the page headers its browser adds.
+        type Page<'a> = (&'a str, &'a str, Vec<(&'static str, &'a str)>);
+        let pages: [Page; 6] = [
+            ("a foreign site", &session.token, vec![("origin", "https://evil.example")]),
+            ("a sandboxed frame with the session", &session.token, vec![("origin", "null")]),
+            ("a cross-site page", &session.token, vec![("origin", ORIGIN), ("sec-fetch-site", "cross-site")]),
+            ("a same-site page", &session.token, vec![("sec-fetch-site", "same-site")]),
+            ("an app frame with its app token", &app, vec![("origin", "null"), ("sec-fetch-site", "cross-site")]),
+            ("an app token without a page", &app, vec![]),
+        ];
+        for (label, token, headers) in pages {
+            assert!(dial_as(&f, token, &headers).await.is_err(), "{label} opened a link");
+        }
+        // The remote Mini's own dial (no `Origin`), and this server's own page, still open one.
+        assert!(dial_as(&f, &session.token, &[]).await.is_ok());
+        assert!(dial_as(&f, &session.token, &[("origin", ORIGIN), ("sec-fetch-site", "same-origin")]).await.is_ok());
     }
 }

@@ -144,7 +144,8 @@ fn grants() -> std::sync::MutexGuard<'static, crate::grants::Grants<()>> {
 /// `same-site`) is refused, so it cannot read another app's files by name, nor get a grant for its
 /// own. Through the Relay tunnel an app file is served only under the gateway's grant path: a
 /// relayed request for the public path did not come through a grant and is refused here too, so the
-/// gateway is not the only guard.
+/// gateway is not the only guard. The one exception is a paired Mini's link reading with its own
+/// session token, which the gateway marks (`link_read`): the session is its authority.
 pub async fn app_asset(
     State(s): State<S>,
     uri: Uri,
@@ -153,7 +154,7 @@ pub async fn app_asset(
     relayed: Option<Extension<Relayed>>,
 ) -> Response {
     let relayed = relayed.map(|r| r.0);
-    if relayed.is_some_and(|relayed| !relayed.asset_grant) {
+    if relayed.is_some_and(|relayed| !session_authorized(relayed)) {
         return (StatusCode::FORBIDDEN, crate::auth::NOT_OWN_PAGE).into_response();
     }
     if let Some(refused) = refused(&s, &headers, relayed) {
@@ -267,19 +268,25 @@ async fn serve_app_file(s: &S, id: &str, version: &str, path: &str, grant: Optio
 /// server's own names ([`crate::auth::names_this_server`], or delivered by the Relay gateway,
 /// `relayed`), so a page rebound to 127.0.0.1 is refused, and come from a page of this server
 /// ([`crate::auth::from_own_page`]) unless the gateway checked the Relay session's asset grant
-/// it names, which then is its authority.
+/// it names, or a link's own session read the file, which then is its authority.
 fn refused(s: &S, headers: &HeaderMap, relayed: Option<Relayed>) -> Option<Response> {
     let host = headers.get(axum::http::header::HOST).and_then(|value| value.to_str().ok());
     if relayed.is_none() && !crate::auth::names_this_server(host, s.port()) {
         return Some((StatusCode::FORBIDDEN, crate::auth::NOT_OWN_NAME).into_response());
     }
-    if relayed.is_some_and(|relayed| relayed.asset_grant) {
+    if relayed.is_some_and(session_authorized) {
         return None;
     }
     if !crate::auth::from_own_page(headers) {
         return Some((StatusCode::FORBIDDEN, crate::auth::NOT_OWN_PAGE).into_response());
     }
     None
+}
+
+/// Whether the gateway let a relayed file request through on a Relay session's authority: an asset
+/// grant it checked, or a link's own session reading a package file.
+fn session_authorized(relayed: Relayed) -> bool {
+    relayed.asset_grant || relayed.link_read
 }
 
 #[cfg(test)]
@@ -360,7 +367,7 @@ mod tests {
             (&[("host", "127.0.0.1:7410"), ("sec-fetch-site", "same-origin"), ("referer", "https://evil.example/")], None, crate::auth::NOT_OWN_PAGE),
             (&[("host", "127.0.0.1:7410"), OWN_PAGE, ("sec-fetch-site", "cross-site")], None, crate::auth::NOT_OWN_PAGE),
             (&[("host", "127.0.0.1:7410"), OWN_PAGE, ("sec-fetch-site", "same-site")], None, crate::auth::NOT_OWN_PAGE),
-            (&[("host", "relay.test"), ("sec-fetch-site", "same-origin")], Some(Relayed { asset_grant: false }), crate::auth::NOT_OWN_PAGE),
+            (&[("host", "relay.test"), ("sec-fetch-site", "same-origin")], Some(Relayed { asset_grant: false, link_read: false }), crate::auth::NOT_OWN_PAGE),
         ];
         for (headers, relayed, body) in refusals {
             let response = ask(headers, relayed).await;

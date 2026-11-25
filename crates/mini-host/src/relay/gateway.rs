@@ -19,6 +19,9 @@ pub(crate) struct Relayed {
     /// a live Relay session: the session, not the page it came from, is its authority. Every
     /// response here asks for no `Referer`, so an app page's frames name no page.
     pub(crate) asset_grant: bool,
+    /// A link's own session read a package file on its public path (see [`super::link::server::LinkRead`]): the
+    /// session is its authority, as for an asset grant, with no grant minted and no redirect.
+    pub(crate) link_read: bool,
 }
 
 pub async fn guard(State(state): State<S>, mut req: Request, next: Next) -> Response {
@@ -182,7 +185,11 @@ pub async fn guard(State(state): State<S>, mut req: Request, next: Next) -> Resp
             _ => StatusCode::UNAUTHORIZED.into_response(),
         };
     }
-    if asset_prefix.is_none() && path.starts_with("/apps/") {
+    let link_read = asset_prefix.is_none()
+        && matches!(method, Method::GET | Method::HEAD)
+        && crate::grants::Package::of_path(&path).is_some()
+        && req.extensions().get::<super::link::server::LinkRead>().is_some();
+    if asset_prefix.is_none() && path.starts_with("/apps/") && !link_read {
         return app_file_answer(&state, &req, session.as_ref());
     }
     if session.is_none() && caller.is_none() && asset_prefix.is_none() {
@@ -209,7 +216,7 @@ pub async fn guard(State(state): State<S>, mut req: Request, next: Next) -> Resp
         }
     }
     // Cookies authorize resources and bootstrap only; API authorization remains the host's bearer check.
-    req.extensions_mut().insert(Relayed { asset_grant: asset_prefix.is_some() });
+    req.extensions_mut().insert(Relayed { asset_grant: asset_prefix.is_some(), link_read });
     let mut response = next.run(req).await;
     if let Some(csp) = response
         .headers()

@@ -72,7 +72,7 @@ fn token_ok(t: &str) -> bool {
 
 /// A socket upgrade's credential. Browsers cannot set headers on a WebSocket: it is the bearer header or `?token=`
 /// alone, never both.
-fn socket_token<'a>(uri: &'a Uri, headers: &'a HeaderMap) -> Option<&'a str> {
+pub(super) fn socket_token<'a>(uri: &'a Uri, headers: &'a HeaderMap) -> Option<&'a str> {
     let bearer = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer "));
     let query = uri.query().map(|q| q.strip_prefix("token=").filter(|t| token_ok(t)));
     match (bearer, query) {
@@ -482,11 +482,11 @@ pub(super) mod tests {
         Ok(socket)
     }
 
-    async fn connect(f: &Fixture, token: &str) -> Socket {
+    pub(in crate::relay) async fn connect(f: &Fixture, token: &str) -> Socket {
         try_connect(f, token, ORIGIN).await.unwrap()
     }
 
-    async fn call(socket: &mut Socket, frame: Value) -> Value {
+    pub(in crate::relay) async fn call(socket: &mut Socket, frame: Value) -> Value {
         socket.send(M::Text(frame.to_string().into())).await.unwrap();
         let reply = tokio::time::timeout(Duration::from_secs(3), socket.next()).await.unwrap().unwrap().unwrap();
         serde_json::from_str(reply.to_text().unwrap()).unwrap()

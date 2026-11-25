@@ -1139,6 +1139,35 @@ mod tests {
         assert_eq!(s.fake.requests(), ["/assets/app.js", "/assets/other.js"]);
     }
 
+    /// The cache's real fetch, through a real link, the real gateway and guard and the real
+    /// host (no fake): the paired server's app file reaches the window, uncached or cached.
+    #[tokio::test]
+    async fn the_cache_fetches_an_app_file_from_a_real_paired_server() {
+        let server = crate::environments::client::tests::server().await;
+        let apps = tempfile::tempdir().unwrap();
+        let app_dir = apps.path().join("dev.test.real");
+        fs::create_dir(&app_dir).unwrap();
+        let manifest = serde_json::json!({"schema":"mini.app/v1","id":"dev.test.real","name":"Real fixture",
+            "version":"1.0.0","publisher":{"id":"test","name":"Test"},"entry":{"ui":"index.html"},
+            "views":[{"id":"main","title":"Test","slots":["pane"],"default":"pane"}]});
+        fs::write(app_dir.join("manifest.json"), manifest.to_string()).unwrap();
+        fs::write(
+            app_dir.join("index.html"),
+            "<script type=\"module\" src=\"./main.js\"></script>",
+        )
+        .unwrap();
+        fs::write(app_dir.join("main.js"), "export const real = true;").unwrap();
+        crate::apps::dev_link(&server.host().state, &app_dir).unwrap();
+        let client = server.client();
+        reach(&client, LinkState::Connected).await;
+        let profile = tempfile::tempdir().unwrap();
+        let cache = Cache::new(profile.path(), "env_0123456789ab", client);
+        for _ in 0..2 {
+            let (status, body) = answer(&cache, "/apps/dev.test.real/1.0.0/main.js").await;
+            assert_eq!((status, body.as_str()), (200, "export const real = true;"));
+        }
+    }
+
     #[tokio::test]
     async fn two_environments_never_share_an_app_file() {
         let s = Setup::new(BUILD_1).await;
