@@ -328,6 +328,8 @@ async fn real_host_and_real_portal_relay_end_to_end() {
         Some(json!({
             "op": "invoke_action",
             "action": "notes.create.v1",
+            // An action names the workspace and project it was chosen in, as Remote's state reported them.
+            "context": rem_state["context"].clone(),
             "input": { "text": "Ship Mini Remote\nWorks over relay!" }
         })),
     )

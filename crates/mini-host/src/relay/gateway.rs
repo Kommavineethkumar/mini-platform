@@ -11,6 +11,19 @@ use axum::{
 use mini_store::TokenKind;
 use serde_json::json;
 
+/// Marks a request the gateway delivered to the host's router, under the tunnel's public name
+/// (checked here). Only the gateway inserts it: nothing a client sends can.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Relayed {
+    /// The request named an asset grant (`/_relay/assets/{grant}/...`) the gateway checked against
+    /// a live Relay session: the session, not the page it came from, is its authority. Every
+    /// response here asks for no `Referer`, so an app page's frames name no page.
+    pub(crate) asset_grant: bool,
+    /// A link's own session read a package file on its public path (see [`super::link::server::LinkRead`]): the
+    /// session is its authority, as for an asset grant, with no grant minted and no redirect.
+    pub(crate) link_read: bool,
+}
+
 pub async fn guard(State(state): State<S>, mut req: Request, next: Next) -> Response {
     let Some(origin) = state.relay.public_url().await else {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
@@ -104,6 +117,10 @@ pub async fn guard(State(state): State<S>, mut req: Request, next: Next) -> Resp
     if path.starts_with("/api/v1/relay") {
         return StatusCode::FORBIDDEN.into_response();
     }
+    // This computer's own environments: managed here only, never by a remote session or a link stream.
+    if path == "/api/v1/environments" || path.starts_with("/api/v1/environments/") {
+        return StatusCode::FORBIDDEN.into_response();
+    }
     if path == "/_relay/session" {
         if method != Method::POST {
             return StatusCode::METHOD_NOT_ALLOWED.into_response();
@@ -139,11 +156,16 @@ pub async fn guard(State(state): State<S>, mut req: Request, next: Next) -> Resp
                 response.headers_mut().insert(header::SET_COOKIE, HeaderValue::from_str(&format!("__Host-mini-relay={}; Path=/; Secure; HttpOnly; SameSite=None; Max-Age=43200",s.token)).unwrap());
                 private(response)
             }
-            Err(error) => (
-                StatusCode::UNAUTHORIZED,
-                Json(json!({"error":{"message":error.to_string()}})),
-            )
-                .into_response(),
+            Err(error) => {
+                // Only a credential that is no good is a 401: a client forgets its credential over that, never over a
+                // full session table or a storage error.
+                let status = match &error {
+                    super::sessions::ExchangeError::Denied(_) => StatusCode::UNAUTHORIZED,
+                    super::sessions::ExchangeError::Full => StatusCode::TOO_MANY_REQUESTS,
+                    super::sessions::ExchangeError::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
+                };
+                (status, Json(json!({"error":{"message":error.to_string()}}))).into_response()
+            }
         };
     }
     let cookie = req
@@ -163,29 +185,22 @@ pub async fn guard(State(state): State<S>, mut req: Request, next: Next) -> Resp
             _ => StatusCode::UNAUTHORIZED.into_response(),
         };
     }
-    if asset_prefix.is_none() && method == Method::GET && path.starts_with("/apps/") {
-        if let Some(session) = &session {
-            let components: Vec<_> = path.splitn(5, '/').collect();
-            if components.len() == 5 {
-                let package = format!("/apps/{}/{}/", components[2], components[3]);
-                let grant = state
-                    .relay
-                    .sessions
-                    .lock()
-                    .unwrap()
-                    .asset_grant(session, &package);
-                if let Some(grant) = grant {
-                    let location = format!("/_relay/assets/{grant}{}", req.uri());
-                    return private(axum::response::Redirect::temporary(&location).into_response());
-                }
-            }
-        }
+    let link_read = asset_prefix.is_none()
+        && matches!(method, Method::GET | Method::HEAD)
+        && crate::grants::Package::of_path(&path).is_some()
+        && req.extensions().get::<super::link::server::LinkRead>().is_some();
+    if asset_prefix.is_none() && path.starts_with("/apps/") && !link_read {
+        return app_file_answer(&state, &req, session.as_ref());
     }
     if session.is_none() && caller.is_none() && asset_prefix.is_none() {
         // The pairing page's own typeface. Public, immutable, and the only other thing served before pairing.
         if method == Method::GET {
             if let Some(font) = font_for(&path) {
                 return ([(header::CONTENT_TYPE, "font/woff2"), (header::CACHE_CONTROL, "public, max-age=31536000, immutable")], font).into_response();
+            }
+            // An app's sandboxed frame asks for the shared fonts with no cookie: public bytes, by exact name only.
+            if let Some(font) = crate::assets::shared_font_at(&path) {
+                return font;
             }
         }
         return if method == Method::GET && path == "/" {
@@ -207,6 +222,7 @@ pub async fn guard(State(state): State<S>, mut req: Request, next: Next) -> Resp
         req.extensions_mut().insert(caller);
     }
     // Cookies authorize resources and bootstrap only; API authorization remains the host's bearer check.
+    req.extensions_mut().insert(Relayed { asset_grant: asset_prefix.is_some(), link_read });
     let mut response = next.run(req).await;
     if let Some(csp) = response
         .headers()
@@ -236,6 +252,36 @@ pub async fn guard(State(state): State<S>, mut req: Request, next: Next) -> Resp
     finish(response, static_asset)
 }
 
+/// The tunnel's whole answer to a request for an app file's public path (`/apps/...`): app files are
+/// served through the tunnel only under a grant path (`/_relay/assets/{grant}/apps/...`). The rule is
+/// the same whatever the request carries (the session cookie, a bearer, a `?token=`, or nothing) and
+/// whatever its method: the one exception is a `GET` from the signed-in browser's own page (the shell
+/// framing the app), which gets a fresh grant and a redirect to it. Everything else is refused with
+/// the fixed answer, so a token never excuses the rule and nothing reaches the host's router.
+///
+/// The cookie is `SameSite=None`, so another site's `<script src>` carries it too; the grant URL would
+/// then serve the app's files to that page, hence the own-page rule. A sandboxed app frame says
+/// `cross-site` whatever `Referer` it sends, so it never gets one, not even for its own app's public
+/// name: its files reach it only under the grant the shell's navigation got. A browser without fetch
+/// metadata keeps the `Referer` rule.
+fn app_file_answer(state: &S, req: &Request, session: Option<&super::sessions::Session>) -> Response {
+    let refused = || (StatusCode::FORBIDDEN, crate::auth::NOT_OWN_PAGE).into_response();
+    let Some(session) = session else { return refused() };
+    let headers = req.headers();
+    if req.method() != Method::GET
+        || !crate::auth::says_own_page(headers)
+        || crate::grants::asker(headers) == crate::grants::Asker::Foreign
+    {
+        return refused();
+    }
+    let Some(package) = crate::grants::Package::of_path(req.uri().path()) else { return refused() };
+    let Some(grant) = state.relay.sessions.lock().unwrap().asset_grant(session, &package.prefix()) else {
+        return refused();
+    };
+    let location = format!("/_relay/assets/{grant}{}", req.uri());
+    private(axum::response::Redirect::temporary(&location).into_response())
+}
+
 fn finish(response: Response, static_asset: bool) -> Response {
     let cache = if static_asset && response.status() == StatusCode::OK {
         let html = response.headers().get(header::CONTENT_TYPE)
@@ -253,6 +299,8 @@ fn private(mut response: Response) -> Response {
     response
         .headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    // No page here names the tunnel to another site, an app's page included: its frames load
+    // their own files under the session's asset grant (`Relayed::asset_grant`), not by `Referer`.
     response.headers_mut().insert(
         header::REFERRER_POLICY,
         HeaderValue::from_static("no-referrer"),
@@ -285,6 +333,18 @@ mod cache_tests {
         let response = asset(StatusCode::OK, "application/javascript", "max-age=3600", true);
         assert_eq!(response.headers()[header::CACHE_CONTROL], "private, max-age=3600");
         assert_eq!(response.headers()[header::REFERRER_POLICY], "no-referrer");
+    }
+
+    #[test]
+    fn every_response_names_no_page_an_apps_page_included() {
+        for (policy, is_static) in [(crate::auth::APP_REFERRER_POLICY, true), ("unsafe-url", false)] {
+            let page = Response::builder()
+                .header(header::CONTENT_TYPE, "text/html")
+                .header(header::REFERRER_POLICY, policy)
+                .body(axum::body::Body::empty())
+                .unwrap();
+            assert_eq!(finish(page, is_static).headers()[header::REFERRER_POLICY], "no-referrer", "{policy}");
+        }
     }
 
     #[test]

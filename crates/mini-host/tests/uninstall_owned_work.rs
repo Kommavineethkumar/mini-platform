@@ -223,9 +223,15 @@ async fn install(base: &str, shell: &str, dir: &Path, id: &str, scope: Value) {
     }
 }
 
-async fn spawn_in(base: &str, shell: &str, id: &str, args: Option<Vec<&str>>) -> String {
-    let (_, r) = call("POST", format!("{base}/api/v1/apps/{id}/token"), shell.into(), json!({ "instance": "i1" })).await;
-    let tk = r["token"].as_str().unwrap().to_string();
+/// `context` names the view the app is opened in. An app installed for one workspace is only found there, so its
+/// token request has to say so; without one the host uses the current view.
+async fn spawn_in(base: &str, shell: &str, id: &str, args: Option<Vec<&str>>, context: Option<&Value>) -> String {
+    let mut ask = json!({ "instance": "i1" });
+    if let Some(c) = context {
+        ask["context"] = c.clone();
+    }
+    let (_, r) = call("POST", format!("{base}/api/v1/apps/{id}/token"), shell.into(), ask).await;
+    let tk = r["token"].as_str().unwrap_or_else(|| panic!("no token for {id}: {r}")).to_string();
     let mut body = json!({ "shell": "/bin/sh", "cols": 80, "rows": 24 });
     if let Some(a) = args {
         body["args"] = json!(a);
@@ -261,8 +267,12 @@ async fn read_when_written(path: &Path, what: &str) -> String {
 /// Starts a terminal for `id` whose shell runs `prelude`, writes its pid to `pidfile` and waits. Returns the
 /// session id and the pid, so a test can ask the OS (not only the sessions listing) whether it is running.
 async fn spawn_with_pid(base: &str, shell: &str, id: &str, pidfile: &Path, prelude: &str) -> (String, String) {
+    spawn_with_pid_in(base, shell, id, pidfile, prelude, None).await
+}
+
+async fn spawn_with_pid_in(base: &str, shell: &str, id: &str, pidfile: &Path, prelude: &str, context: Option<&Value>) -> (String, String) {
     let script = format!("{prelude}echo $$ > {}; while :; do sleep 1; done", pidfile.display());
-    let sid = spawn_in(base, shell, id, Some(vec!["-c", &script])).await;
+    let sid = spawn_in(base, shell, id, Some(vec!["-c", &script]), context).await;
     let pid = read_when_written(pidfile, "the shell's pid").await;
     assert!(alive(&pid), "the shell of {id} is not running");
     (sid, pid)
@@ -614,7 +624,7 @@ async fn rollback_stops_the_failed_versions_work() {
     let (st, r) = call("POST", format!("{}/api/v1/apps/{}/update", t.base, t.a), t.shell.clone(), json!({})).await;
     assert_eq!((st, r["status"].as_str()), (200, Some("updated")), "{r}");
     let (a, b) = (t.start_work(t.a).await, t.start_work(t.b).await);
-    let (st, r) = call("POST", format!("{}/api/v1/apps/{}/started", t.base, t.a), t.shell.clone(), json!({"ok": false, "error": "The screen stayed blank"})).await;
+    let (st, r) = call("POST", format!("{}/api/v1/apps/{}/started", t.base, t.a), t.shell.clone(), t.failed_to_start().await).await;
     assert_eq!((st, r["rolledBack"].clone(), r["version"].clone()), (200, json!(true), json!("1.0.0")), "{r}");
     t.assert_only_a_stopped(a, &b, "rollback").await;
     t.finish(b).await;
@@ -651,10 +661,10 @@ async fn disconnecting_the_account_stops_its_apps_work() {
 /// Starts a terminal for `id` whose shell notes the hang-up and keeps running until it is killed about 1.5 s
 /// later, runs `op` and checks that another request is answered while the shell is still alive (`op` waits for
 /// the shell off the async runtime), and that the shell is gone when `op` returns.
-async fn assert_wait_is_off_the_runtime(t: &Lifecycle, id: &str, method: &'static str, path: String, what: &str) {
+async fn assert_wait_is_off_the_runtime(t: &Lifecycle, id: &str, context: Option<&Value>, method: &'static str, path: String, what: &str) {
     let hupfile = t.dir.path().join(format!("{id}.hup"));
     let trap = format!("trap 'echo hup > {}' HUP; ", hupfile.display());
-    let (_sid, pid) = spawn_with_pid(&t.base, &t.shell, id, &t.dir.path().join(format!("{id}.pid")), &trap).await;
+    let (_sid, pid) = spawn_with_pid_in(&t.base, &t.shell, id, &t.dir.path().join(format!("{id}.pid")), &trap, context).await;
     let op = tokio::spawn(call(method, format!("{}{path}", t.base), t.shell.clone(), json!({})));
     read_when_written(&hupfile, &format!("{what}: the hang-up")).await;
     let (st, r) = call("GET", format!("{}/api/v1/sessions", t.base), t.shell.clone(), json!({})).await;
@@ -674,18 +684,18 @@ async fn disable_disconnect_and_workspace_delete_wait_off_the_runtime() {
     let t = Lifecycle::start("dev.test.wait", "dev.test.waitoff").await;
     let pkgs = t.dir.path().join("pkgs");
     let b = t.b;
-    assert_wait_is_off_the_runtime(&t, b, "POST", format!("/api/v1/apps/{b}/disable"), "disable").await;
+    assert_wait_is_off_the_runtime(&t, b, None, "POST", format!("/api/v1/apps/{b}/disable"), "disable").await;
 
     let (st, ws) = call("POST", format!("{}/api/v1/local/workspaces", t.base), t.shell.clone(), json!({"name": "Scratch"})).await;
     assert_eq!(st, 200, "{ws}");
     let ws = ws["id"].as_str().unwrap().to_string();
     install(&t.base, &t.shell, &pkgs, "dev.test.waitws", json!({"kind": "workspace", "id": ws})).await;
-    assert_wait_is_off_the_runtime(&t, "dev.test.waitws", "DELETE", format!("/api/v1/local/workspaces/{ws}"), "workspace delete").await;
+    assert_wait_is_off_the_runtime(&t, "dev.test.waitws", Some(&json!({ "workspace": ws })), "DELETE", format!("/api/v1/local/workspaces/{ws}"), "workspace delete").await;
 
     t.publish("1.0.0");
     t.install_from_portal("1.0.0").await;
     let a = t.a;
-    assert_wait_is_off_the_runtime(&t, a, "DELETE", format!("/api/v1/accounts/{}", t.acct), "disconnect").await;
+    assert_wait_is_off_the_runtime(&t, a, None, "DELETE", format!("/api/v1/accounts/{}", t.acct), "disconnect").await;
     t.host.stop().await.unwrap();
 }
 
@@ -726,8 +736,25 @@ impl Lifecycle {
         r
     }
 
-    fn version_dir(&self, version: &str) -> PathBuf {
-        self.dir.path().join("profile").join("packages").join(self.a).join(version)
+    /// The versions of `a` that are unpacked, in order. A version's folder is named by its package hash, so the
+    /// version is read from the manifest inside it.
+    fn unpacked_versions(&self) -> Vec<String> {
+        let packages = self.dir.path().join("profile").join("packages").join(self.a);
+        let mut versions: Vec<String> = std::fs::read_dir(packages)
+            .unwrap()
+            .filter_map(|entry| std::fs::read(entry.unwrap().path().join("manifest.json")).ok())
+            .map(|bytes| serde_json::from_slice::<Value>(&bytes).unwrap()["version"].as_str().unwrap().to_string())
+            .collect();
+        versions.sort();
+        versions
+    }
+
+    /// The shell's report that the installed version of `a` did not start. It counts only when it names the exact
+    /// installation the shell opened.
+    async fn failed_to_start(&self) -> Value {
+        let installed = self.app().await;
+        json!({ "scope": installed["scope"], "sha256": installed["sha256"], "installedAt": installed["installedAt"],
+            "ok": false, "error": "The screen stayed blank" })
     }
 
     /// The operation was refused because `a`'s terminal did not close, and the message says what did happen:
@@ -773,8 +800,7 @@ async fn a_refused_upgrade_keeps_the_old_version_grants_and_files() {
     let after = t.app().await;
     assert_eq!(after["version"], "1.0.0", "{after}");
     assert_eq!(grant_ids(&after), grant_ids(&before), "the old grants were not put back: {after}");
-    assert!(t.version_dir("1.0.0").is_dir(), "the old version's files are gone");
-    assert!(!t.version_dir("1.0.1").exists(), "the new version's files were left behind");
+    assert_eq!(t.unpacked_versions(), ["1.0.0"], "the old version's files must stay and the new version's must not");
     assert!(alive(&b.pid) && t.worker.running(t.b) == 1, "the other app's work must stay");
     t.pty.stick(t.a, false);
     let (st, r) = call("POST", format!("{}/api/v1/apps/{}/update", t.base, t.a), t.shell.clone(), json!({})).await;
@@ -814,7 +840,7 @@ async fn a_refused_rollback_keeps_the_probation() {
     assert_eq!((st, r["status"].as_str()), (200, Some("updated")), "{r}");
     let (mut a, b) = (t.start_work(t.a).await, t.start_work(t.b).await);
     t.pty.stick(t.a, true);
-    let failed = json!({"ok": false, "error": "The screen stayed blank"});
+    let failed = t.failed_to_start().await;
     let (st, r) = call("POST", format!("{}/api/v1/apps/{}/started", t.base, t.a), t.shell.clone(), failed.clone()).await;
     t.assert_refused(st, &r, &mut a, "rollback").await;
     assert_eq!(t.app().await["version"], "1.0.1");
@@ -822,7 +848,7 @@ async fn a_refused_rollback_keeps_the_probation() {
     assert_eq!(st, 200, "{u}");
     let on_probation = u["probation"].as_array().unwrap().iter().any(|p| p["appId"] == t.a && p["version"] == "1.0.1");
     assert!(on_probation, "the probation record is gone: {u}");
-    assert!(t.version_dir("1.0.0").is_dir() && t.version_dir("1.0.1").is_dir(), "both versions' files must stay");
+    assert_eq!(t.unpacked_versions(), ["1.0.0", "1.0.1"], "both versions' files must stay");
     assert!(alive(&b.pid) && t.worker.running(t.b) == 1, "the other app's work must stay");
     t.pty.stick(t.a, false);
     let (st, r) = call("POST", format!("{}/api/v1/apps/{}/started", t.base, t.a), t.shell.clone(), failed).await;

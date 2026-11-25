@@ -924,7 +924,9 @@ async fn execute(
         Code::Source(_) => None,
     };
     let prelude_bc = PRELUDE_BYTECODE.get().cloned();
-    let rt = match rt_pool.borrow_mut().pop() {
+    // Taken in its own statement: the pool's borrow must end before the `await` below.
+    let pooled = rt_pool.borrow_mut().pop();
+    let rt = match pooled {
         Some((rt, _)) => rt,
         None => {
             let rt = AsyncRuntime::new().map_err(|e| MiniError::internal(format!("cannot start worker runtime: {e}")))?;

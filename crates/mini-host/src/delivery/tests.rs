@@ -381,3 +381,225 @@ fn only_pending_requests_are_candidates() {
     assert_eq!((c.key.as_str(), c.absolute_count, c.route.clone()), ("req:r1", Some(3), Route::Requests));
     assert!(t.request(&mk("approved"), 1, &names).is_none());
 }
+
+#[test]
+fn a_remote_notice_is_gated_by_this_computers_switch_and_do_not_disturb_and_hidden_while_presenting() {
+    let env = away(T0);
+    assert_eq!(remote_level(&on(), &env, false), Some(Level::Full), "on, nothing in the way: as the server wrote it");
+    assert_eq!(remote_level(&Prefs::default(), &env, true), None, "notifications off here: never, even urgent");
+    let mini_dnd = Env { mini_dnd: true, ..away(T0) };
+    assert_eq!(remote_level(&on(), &mini_dnd, false), None, "Mini's Do Not Disturb");
+    assert_eq!(remote_level(&on(), &mini_dnd, true), Some(Level::Full), "urgent goes through Do Not Disturb, as locally");
+    assert_eq!(remote_level(&Prefs { dnd_mirror: false, ..on() }, &mini_dnd, false), Some(Level::Full), "not mirrored");
+    let os_dnd = Env { os_dnd: Some(true), ..away(T0) };
+    assert_eq!(remote_level(&on(), &os_dnd, false), None, "the system's Do Not Disturb");
+    for env in [Env { presenting: true, ..away(T0) }, Env { locked: true, ..away(T0) }] {
+        assert_eq!(remote_level(&on(), &env, false), Some(Level::Hidden), "{env:?}");
+    }
+    assert_eq!(render(Level::Hidden, &toast("dev.t.mail", "k", "secret"), 1), (HIDDEN_TITLE.to_string(), HIDDEN_BODY.to_string()));
+}
+
+/// A served host: a notification its delivery shows is announced once as `notification.shown` with the route to open,
+/// and the announcement on the bus is not itself something to notify about.
+#[tokio::test]
+async fn a_shown_notification_is_announced_with_its_route_and_raises_nothing_more() {
+    use std::time::Duration;
+    let dir = tempfile::tempdir().unwrap();
+    let host = crate::HostBuilder::new(dir.path()).memory_keystore().port(0).build().unwrap().serve().await.unwrap();
+    host.state.store.setting_set(ENABLED_SETTING, &json!(true)).unwrap();
+    let d = host.delivery();
+    let mut sink = d.subscribe();
+    let mut events = host.state.events.subscribe();
+    let view = json!({"appId": "dev.mini.agent", "viewId": "runs", "params": {"run": 9}});
+    host.state.emit(Event::new("toast", json!({"appId": "dev.mini.agent", "text": "Saved", "deliver": true, "view": view})).for_app("dev.mini.agent"));
+    let shown = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            if let Outgoing::Show(n) = sink.recv().await.unwrap() {
+                return n;
+            }
+        }
+    })
+    .await
+    .expect("the toast is shown");
+    let announced = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let ev = events.recv().await.unwrap();
+            if ev.kind == SHOWN_EVENT {
+                return ev;
+            }
+        }
+    })
+    .await
+    .expect("it is announced");
+    assert_eq!(announced.app_id, None, "not addressed to an app (ws::visible keeps it to user callers)");
+    let p = Value::Object(announced.payload);
+    assert_eq!(p["id"], json!(shown.id));
+    assert_eq!((p["title"].clone(), p["body"].clone()), (json!(shown.title), json!(shown.body)));
+    assert_eq!((p["urgent"].clone(), p["count"].clone(), p["group"].clone()), (json!(false), json!(1), json!(shown.group)));
+    assert_eq!(p["open"], view);
+    // Longer than the settle wait and a few ticks: the announcement raised no second banner.
+    let more = tokio::time::timeout(Duration::from_millis(SETTLE_MS as u64 + 1_500), async {
+        loop {
+            if let Outgoing::Show(n) = sink.recv().await.unwrap() {
+                return n;
+            }
+        }
+    })
+    .await;
+    assert!(more.is_err(), "nothing more was shown: {more:?}");
+}
+
+// ---------------------------------------------------------------- who the decision runs for
+
+/// A delivery on a built (not served) host of `role` with notifications on: no runtime runs it, so a test feeds it
+/// events and passes the settle time to `tick_at`.
+fn delivery_on(role: &str) -> (tempfile::TempDir, Delivery) {
+    delivery_with(role, Some(true))
+}
+
+/// A delivery on a built host of `role` with `notifications.enabled` stored as `enabled` (`None`: never set).
+fn delivery_with(role: &str, enabled: Option<bool>) -> (tempfile::TempDir, Delivery) {
+    let dir = tempfile::tempdir().unwrap();
+    let host = crate::HostBuilder::new(dir.path()).memory_keystore().port(0).ui_dir(None).role(role).build().unwrap();
+    if let Some(on) = enabled {
+        host.state.store.setting_set(ENABLED_SETTING, &json!(on)).unwrap();
+    }
+    let d = Delivery::new(host.state.clone(), Background::new(host.state.clone(), host.services.clone()));
+    (dir, d)
+}
+
+fn delivered_toast() -> Event {
+    let view = json!({"appId": "dev.mini.agent", "viewId": "runs"});
+    Event::new("toast", json!({"appId": "dev.mini.agent", "text": "Build failed", "deliver": true, "view": view})).for_app("dev.mini.agent")
+}
+
+/// The `notification.shown` events on `events` so far.
+fn announced(events: &mut broadcast::Receiver<Event>) -> Vec<Event> {
+    std::iter::from_fn(|| events.try_recv().ok()).filter(|e| e.kind == SHOWN_EVENT).collect()
+}
+
+/// The toast fed in, and the settle time passed.
+fn toast_settles(d: &Delivery) {
+    d.handle_event(&delivered_toast());
+    d.tick_at(now_ms() + SETTLE_MS);
+}
+
+#[test]
+fn a_headless_host_with_a_remote_reader_announces_a_notification() {
+    let (_dir, d) = delivery_on("server");
+    assert_eq!(d.core.out.receiver_count(), 0, "no notifier of its own");
+    let mut events = d.events();
+    let _reader = d.remote_reader();
+    toast_settles(&d);
+    let shown = announced(&mut events);
+    assert_eq!(shown.len(), 1, "{shown:?}");
+    let p = Value::Object(shown[0].payload.clone());
+    let keys: HashSet<&str> = p.as_object().unwrap().keys().map(String::as_str).collect();
+    assert_eq!(keys, HashSet::from(["id", "title", "body", "urgent", "count", "group", "open"]), "the Task 11 payload");
+    assert_eq!((p["urgent"].clone(), p["count"].clone()), (json!(false), json!(1)));
+    assert_eq!(p["open"], json!({"appId": "dev.mini.agent", "viewId": "runs"}));
+    assert_eq!(shown[0].app_id, None, "addressed to user callers, not to the app");
+}
+
+#[test]
+fn a_headless_host_with_no_reader_tracks_nothing() {
+    let (_dir, d) = delivery_on("server");
+    let mut events = d.events();
+    d.handle_event(&delivered_toast());
+    assert!(d.inner().waiting.is_empty(), "nothing waits");
+    d.tick_at(now_ms() + SETTLE_MS);
+    assert!(announced(&mut events).is_empty());
+}
+
+#[test]
+fn a_remote_reader_leaving_stops_the_decision() {
+    let (_dir, d) = delivery_on("server");
+    let mut events = d.events();
+    let reader = d.remote_reader();
+    let second = d.remote_reader();
+    assert_eq!(d.remote_readers(), 2);
+    drop(second);
+    d.handle_event(&delivered_toast());
+    assert_eq!(d.inner().waiting.len(), 1, "one reader left is still a reader");
+    d.tick_at(now_ms() + SETTLE_MS);
+    assert_eq!(announced(&mut events).len(), 1);
+    drop(reader);
+    assert_eq!(d.remote_readers(), 0);
+    d.handle_event(&ev("toast", now_ms(), json!({"appId": "dev.mini.agent", "text": "Another", "deliver": true})));
+    assert!(d.inner().waiting.is_empty(), "back to the early return");
+    d.tick_at(now_ms() + SETTLE_MS);
+    assert!(announced(&mut events).is_empty());
+}
+
+#[test]
+fn a_desktop_host_with_a_remote_reader_shows_a_notification_once() {
+    for with_reader in [false, true] {
+        let (_dir, d) = delivery_on("desktop");
+        let mut sink = d.subscribe();
+        let mut events = d.events();
+        let _reader = with_reader.then(|| d.remote_reader());
+        toast_settles(&d);
+        let shows = std::iter::from_fn(|| sink.try_recv().ok()).filter(|o| matches!(o, Outgoing::Show(_))).count();
+        assert_eq!(shows, 1, "one native notice (reader: {with_reader})");
+        assert_eq!(announced(&mut events).len(), 1, "one announcement (reader: {with_reader})");
+    }
+}
+
+// ---------------------------------------------------------------- the not-set default follows the role
+
+#[test]
+fn a_headless_host_with_no_setting_announces_to_a_remote_reader() {
+    let (_dir, d) = delivery_with("server", None);
+    let mut events = d.events();
+    let _reader = d.remote_reader();
+    toast_settles(&d);
+    assert_eq!(announced(&mut events).len(), 1, "not set counts as on for a headless host's remote readers");
+    assert_eq!(d.status()["supported"], json!(false), "still no local notifier");
+    assert_eq!(d.status()["enabled"], json!(true), "the effective remote default");
+}
+
+#[test]
+fn a_headless_host_with_notifications_set_off_announces_nothing() {
+    let (_dir, d) = delivery_with("server", Some(false));
+    let mut events = d.events();
+    let _reader = d.remote_reader();
+    toast_settles(&d);
+    assert!(announced(&mut events).is_empty(), "an explicit false turns it off");
+    assert_eq!(d.status()["enabled"], json!(false));
+}
+
+#[test]
+fn a_headless_host_with_a_non_boolean_setting_announces_nothing() {
+    // The settings API stores any JSON value for this key; only a stored `true` turns it on.
+    for stored in [json!("true"), json!(1), json!({})] {
+        let (_dir, d) = delivery_with("server", None);
+        d.core.state.store.setting_set(ENABLED_SETTING, &stored).unwrap();
+        let mut events = d.events();
+        let _reader = d.remote_reader();
+        toast_settles(&d);
+        assert!(announced(&mut events).is_empty(), "{stored} counts as off");
+        assert_eq!(d.status()["enabled"], json!(false), "{stored} counts as off");
+    }
+}
+
+#[test]
+fn a_desktop_host_with_no_setting_shows_nothing() {
+    let (_dir, d) = delivery_with("desktop", None);
+    let mut sink = d.subscribe();
+    let mut events = d.events();
+    let _reader = d.remote_reader();
+    toast_settles(&d);
+    assert_eq!(std::iter::from_fn(|| sink.try_recv().ok()).filter(|o| matches!(o, Outgoing::Show(_))).count(), 0);
+    assert!(announced(&mut events).is_empty(), "a desktop stays off until the person turns it on");
+    assert_eq!(d.status()["enabled"], json!(false));
+}
+
+#[test]
+fn a_headless_host_with_no_reader_does_nothing() {
+    let (_dir, d) = delivery_with("server", None);
+    let mut events = d.events();
+    d.handle_event(&delivered_toast());
+    assert!(d.inner().waiting.is_empty(), "nothing waits");
+    d.tick_at(now_ms() + SETTLE_MS);
+    assert!(announced(&mut events).is_empty());
+}

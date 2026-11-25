@@ -3,6 +3,7 @@ import { useState } from "preact/hooks";
 import { Button, Dialog, Empty, ErrorNote, Field, Icon, Pill, textPx } from "@mini/kit";
 import { api } from "../../api/client";
 import { refreshContexts, switchContext } from "../../state";
+import { current } from "../../state/environments";
 import { useContexts } from "../common/data";
 import { useAction } from "../common/hooks";
 import { ConfirmDialog, Loading } from "../common/ui";
@@ -74,7 +75,7 @@ function WorkspaceDialog({ ws, names, onClose, onSaved }: { ws?: Local; names: s
     <Dialog title={ws ? "Edit workspace" : "New workspace"} width={480} onClose={onClose}
       footer={<><Button onClick={onClose} disabled={act.busy}>Cancel</Button><Button kind="primary" onClick={save} disabled={act.busy}>{act.busy ? "Saving..." : ws ? "Save" : "Create"}</Button></>}>
       <Field label="Name" value={f.name} onInput={(v) => setF({ ...f, name: v })} error={errs.name} autoFocus onEnter={save} placeholder="Mini planning" />
-      <Field label="Folder (optional)" value={f.folder} onInput={(v) => setF({ ...f, folder: v })} mono error={errs.folder} placeholder="~/projects/mini" hint="Apps that work with files start in this folder." />
+      <Field label="Folder (optional)" value={f.folder} onInput={(v) => setF({ ...f, folder: v })} mono error={errs.folder} placeholder="~/projects/mini" hint={current.value.kind === "remote" ? `Path on ${current.value.name}` : "Apps that work with files start in this folder."} />
       <ErrorNote error={act.error} />
     </Dialog>
   );

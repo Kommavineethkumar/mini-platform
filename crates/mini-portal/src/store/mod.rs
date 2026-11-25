@@ -820,13 +820,12 @@ impl Drop for DbPool {
     }
 }
 
+/// One shard of the visibility cache: who asked, about what, for which audience, to the revision and the answer.
+type VisShard = std::collections::HashMap<(String, String, crate::events::Audience), (u64, bool)>;
+
 struct StoreCaches {
     auth: Vec<std::sync::RwLock<std::collections::HashMap<String, CachedAuth>>>,
-    vis: Vec<
-        std::sync::RwLock<
-            std::collections::HashMap<(String, String, crate::events::Audience), (u64, bool)>,
-        >,
-    >,
+    vis: Vec<std::sync::RwLock<VisShard>>,
     touches: Vec<std::sync::Mutex<std::collections::HashMap<String, TouchEntry>>>,
     touch_flushing: std::sync::atomic::AtomicBool,
 }

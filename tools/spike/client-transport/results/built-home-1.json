@@ -1,0 +1,150 @@
+{
+  "meta": {
+    "transport": "built",
+    "link": "home",
+    "linkShape": {
+      "rttMs": 40,
+      "mbit": 20,
+      "lossPct": 0
+    },
+    "idleMs": 20000,
+    "startedAt": "2026-11-24T21:21:53.294Z",
+    "node": "v24.16.0",
+    "path": "client endpoint -> link -> Cloudflare quick tunnel -> simulated link -> Relay gateway"
+  },
+  "pairing": {
+    "upBytes": 1190,
+    "downBytes": 2300,
+    "newConns": 1
+  },
+  "phases": {
+    "coldShell": {
+      "ms": 497,
+      "upBytes": 1257,
+      "downBytes": 20845,
+      "newConns": 0
+    },
+    "open:dev.mini.notes": {
+      "ms": 432,
+      "upBytes": 1977,
+      "downBytes": 365654,
+      "newConns": 0
+    },
+    "open:dev.mini.files": {
+      "ms": 307,
+      "upBytes": 1332,
+      "downBytes": 356537,
+      "newConns": 0
+    },
+    "open:dev.mini.terminal": {
+      "ms": 1630,
+      "upBytes": 4945,
+      "downBytes": 503161,
+      "newConns": 0
+    },
+    "open:dev.mini.agent": {
+      "ms": 107,
+      "upBytes": 564,
+      "downBytes": 652,
+      "newConns": 0
+    },
+    "terminalKeys": {
+      "ms": 6065,
+      "upBytes": 6404,
+      "downBytes": 31332,
+      "newConns": 0,
+      "echoMs": {
+        "n": 25,
+        "min": 80,
+        "median": 86,
+        "p95": 121,
+        "max": 128
+      }
+    },
+    "terminalBurst": {
+      "ms": 185,
+      "upBytes": 641,
+      "downBytes": 25407,
+      "newConns": 0
+    },
+    "agentReply": {
+      "ms": 7606,
+      "upBytes": 29024,
+      "downBytes": 44095,
+      "newConns": 0,
+      "firstTextMs": 5649,
+      "lastTextMs": 7509
+    },
+    "settle": {
+      "ms": 5001,
+      "upBytes": 17604,
+      "downBytes": 11257,
+      "newConns": 0
+    },
+    "idle": {
+      "ms": 20002,
+      "upBytes": 4357,
+      "downBytes": 2742,
+      "newConns": 0,
+      "idleMs": 20000
+    },
+    "dropRestore": {
+      "ms": 7730,
+      "upBytes": 2944,
+      "downBytes": 59747,
+      "newConns": 1,
+      "cutMs": 5000,
+      "reachableMs": 5,
+      "terminalSelfRecovered": true,
+      "terminalBackMs": 2669
+    },
+    "warmShell": {
+      "ms": 308,
+      "upBytes": 495,
+      "downBytes": 19865,
+      "newConns": 0
+    }
+  },
+  "errors": [],
+  "total": {
+    "upBytes": 73951,
+    "downBytes": 1444630,
+    "conns": 4,
+    "peakOpen": 2
+  },
+  "model": [
+    {
+      "firstChunkAfterMs": 0,
+      "doneAfterMs": 1883
+    }
+  ],
+  "problems": [
+    "navigated to / at +89 ms",
+    "ws open /api/v1/events at +480 ms",
+    "http 403 GET /api/v1/relay at +644 ms",
+    "ws open /api/v1/events at +1418 ms",
+    "http 403 POST /api/v1/actions/invoke at +1484 ms",
+    "ws open /api/v1/ws/pty/pty_01a20f6fff9b72ddba8d6fffaceb0e82 at +2475 ms",
+    "http 403 POST /api/v1/actions/invoke at +5861 ms",
+    "http 403 POST /api/v1/actions/invoke at +10171 ms",
+    "http 403 POST /api/v1/cap/actions.invoke/invoke at +13105 ms",
+    "http 403 POST /api/v1/cap/actions.invoke/invoke at +13195 ms",
+    "http 403 POST /api/v1/cap/actions.invoke/invoke at +13274 ms",
+    "ws close /api/v1/events at +46914 ms",
+    "http 502 POST /api/v1/cap/host.pty/list at +46914 ms",
+    "ws close /api/v1/events at +46914 ms",
+    "ws close /api/v1/ws/pty/pty_01a20f6fff9b72ddba8d6fffaceb0e82 at +46914 ms",
+    "http 502 POST /api/v1/cap/host.pty/list at +46914 ms",
+    "http 502 POST /api/v1/usage/record at +46915 ms",
+    "http 502 GET /api/v1/data-protection/status at +46916 ms",
+    "http 502 GET /api/v1/updates at +46916 ms",
+    "http 502 PUT /api/v1/remote/shell-state at +46916 ms",
+    "ws open /api/v1/ws/pty/pty_01a20f6fff9b72ddba8d6fffaceb0e82 at +47166 ms",
+    "ws open /api/v1/events at +47316 ms",
+    "ws open /api/v1/events at +47450 ms",
+    "navigated to / at +49575 ms",
+    "ws open /api/v1/events at +49856 ms"
+  ],
+  "iconRefusals": 11,
+  "clientLog": []
+}

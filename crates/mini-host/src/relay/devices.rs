@@ -15,6 +15,7 @@ use super::sessions::Scope;
 const SETTING: &str = "relay.devices";
 pub(super) const TTL: i64 = 30 * 24 * 60 * 60 * 1000;
 const MAX: usize = 8;
+pub(super) const FULL: &str = "Too many remembered devices. Forget one in Mini → Relay before remembering another.";
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -67,10 +68,7 @@ pub fn has_room(state: &S) -> anyhow::Result<bool> {
 /// Remember a device. The secret is returned once and never stored.
 pub fn issue(state: &S, label: &str, scope: Scope) -> anyhow::Result<Issued> {
     let mut devices = load(state)?;
-    anyhow::ensure!(
-        devices.len() < MAX,
-        "Too many remembered devices. Forget one in Mini → Relay before remembering another."
-    );
+    anyhow::ensure!(devices.len() < MAX, FULL);
     let now = now_ms();
     let secret = random_token("mdev");
     let device = Device {

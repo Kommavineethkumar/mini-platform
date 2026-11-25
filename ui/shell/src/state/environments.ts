@@ -1,0 +1,118 @@
+import { computed, effect, signal, type ReadonlySignal, type Signal } from "@preact/signals";
+import { api, type EnvironmentView, type LinkState } from "../api/client";
+import { mini, type MiniEnvironment } from "./mini";
+import { isDesktop, postDesktop } from "./popWindows";
+
+const LOCAL: MiniEnvironment = { id: "local", name: "This Mac", kind: "local" };
+/** Poll period while a remote exists or the menu is open, and while the current environment is not connected. */
+const POLL_MS = 5000;
+const POLL_FAST_MS = 2000;
+
+export type SwitchResult = { ok: true } | { ok: false; code: string; message: string };
+
+/** The host's list: `local` first, then each paired remote. */
+export const environments: Signal<EnvironmentView[]> = signal([]);
+/** The environment this window shows (what the desktop injected), `local` when it injected none. */
+export const current: ReadonlySignal<MiniEnvironment> = computed(() => mini()?.environment ?? LOCAL);
+/** The current environment's link: `connected` for local, `connecting` until a remote shows up in the list. */
+export const currentLink: ReadonlySignal<LinkState> = computed(() => {
+  const now = current.value;
+  if (now.kind === "local") return { state: "connected" };
+  return environments.value.find((e) => e.id === now.id)?.link ?? { state: "connecting" };
+});
+/** Environments exist only on the desktop; a browser over Relay has none to manage. */
+export const environmentsAvailable: ReadonlySignal<boolean> = computed(() => isDesktop());
+
+const menuOpen = signal(false);
+/** The menu tells us when it is open: while it is, the list is kept fresh. */
+export function setEnvironmentMenuOpen(open: boolean): void {
+  menuOpen.value = open;
+}
+
+let inflight: Promise<void> | undefined;
+/** Reload the list. A failure keeps the last list. Overlapping calls share one request. */
+export function refreshEnvironments(): Promise<void> {
+  inflight ??= api.environments()
+    .then((r) => { environments.value = r.environments; })
+    .catch(() => { /* keep the last list */ })
+    .finally(() => { inflight = undefined; });
+  return inflight;
+}
+
+const pollMs = computed<number | null>(() => {
+  if (!environmentsAvailable.value) return null;
+  if (current.value.kind === "remote" && currentLink.value.state !== "connected") return POLL_FAST_MS;
+  const hasRemote = current.value.kind === "remote" || environments.value.some((e) => e.kind === "remote");
+  return hasRemote || menuOpen.value ? POLL_MS : null;
+});
+
+let polling = false;
+/** Start the poll loop (once). It follows `pollMs`: it stops when nothing needs fresh data and never runs off the desktop. */
+function startPolling(): void {
+  if (polling || typeof window === "undefined") return;
+  polling = true;
+  effect(() => {
+    const ms = pollMs.value;
+    if (ms === null) return;
+    void refreshEnvironments();
+    const timer = setInterval(() => void refreshEnvironments(), ms);
+    return () => clearInterval(timer);
+  });
+}
+startPolling();
+
+let pending: ((r: SwitchResult) => void) | undefined;
+
+/**
+ * Ask the desktop to show another environment. At most one switch is pending: starting a newer one settles the older
+ * as `superseded` at once (the desktop sends no reply for it). On success the page is usually replaced, so the promise
+ * may never settle.
+ */
+export function switchEnvironment(id: string): Promise<SwitchResult> {
+  if (!isDesktop()) {
+    if (id === current.value.id) return Promise.resolve({ ok: true });
+    return Promise.resolve({ ok: false, code: "failed", message: "Switching needs the Mini desktop app." });
+  }
+  // Posted even for the environment this page shows: the desktop may be restoring this window to another one (or
+  // failed to), and only the desktop knows; it answers a switch to what the window already shows at once.
+  pending?.({ ok: false, code: "superseded", message: "" });
+  return new Promise<SwitchResult>((resolve) => {
+    pending = resolve;
+    postDesktop({ type: "environment.switch", id });
+  });
+}
+
+/** Exposed as `window.__MINI_SHELL__.environmentResult`: the desktop's reply `{ok:true}` or `{ok:false, code, message}`. */
+function receiveEnvironmentResult(raw: unknown): boolean {
+  const settle = pending;
+  if (!settle || typeof raw !== "object" || raw === null) return false;
+  pending = undefined;
+  const r = raw as { ok?: unknown; code?: unknown; message?: unknown };
+  settle(r.ok === true ? { ok: true } : {
+    ok: false,
+    code: typeof r.code === "string" ? r.code : "failed",
+    message: typeof r.message === "string" ? r.message : "",
+  });
+  return true;
+}
+
+if (typeof window !== "undefined") {
+  const w = window as Window & { __MINI_SHELL__?: Record<string, unknown> };
+  const hook = () => { w.__MINI_SHELL__ = Object.assign(w.__MINI_SHELL__ ?? {}, { environmentResult: receiveEnvironmentResult }); };
+  hook();
+  // main.tsx replaces `__MINI_SHELL__` after the imports ran (as occlusion.ts does): add ours again once it did.
+  queueMicrotask(hook);
+  setTimeout(hook, 0);
+}
+
+const LABELS: Record<LinkState["state"], string> = {
+  connected: "connected",
+  connecting: "connecting…",
+  offline: "offline",
+  revoked: "pair again",
+  mismatch: "update needed",
+  "port-in-use": "port in use",
+};
+export function linkLabel(link: LinkState): string {
+  return LABELS[link.state];
+}

@@ -3,9 +3,12 @@
 use crate::glass::{GlassIpc, GlassPanel, Reflection, MAX_COORD, MAX_PANELS};
 use crate::ops::validate_external_url;
 use crate::registry::{WindowInfo, MAIN_WINDOW};
+use crate::window_state::EnvironmentId;
 use mini_contract::{MiniError, MiniResult};
 use serde::Deserialize;
 use serde_json::{Map, Value};
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
 
 const MAX_BODY: usize = 8 * 1024;
 /// The largest view transfer (one view, as JSON text) a `runtime.send` may carry, and how many views at once
@@ -426,6 +429,331 @@ pub enum ShellIpc {
     /// `{type:"glass", op:"sync"|"config", …}`: native Liquid Glass under this window's shell. Only shells send it (apps
     /// report their glass rects to the shell, which merges them). See [`GlassIpc`].
     Glass(GlassIpc),
+    /// `{type:"environment.switch", id}`: show this window's shell from another environment (`"local"` is the running
+    /// host). The answer is `__MINI_SHELL__.environmentResult({ok, code?, message?})`.
+    EnvironmentSwitch { id: String },
+}
+
+/// The environment id of the running host itself.
+pub const LOCAL_ENVIRONMENT: &str = "local";
+/// The longest environment id the desktop accepts (remote ids are `env_<12 hex>`).
+pub const MAX_ENVIRONMENT_ID: usize = 64;
+
+/// Whether `s` has the shape of an environment id: [`LOCAL_ENVIRONMENT`] or a remote id, at most
+/// [`MAX_ENVIRONMENT_ID`] bytes of `[A-Za-z0-9_-]`. Whether it names a known environment is the manager's call.
+pub fn is_environment_id(s: &str) -> bool {
+    !s.is_empty() && s.len() <= MAX_ENVIRONMENT_ID && s.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
+}
+
+/// The longest link a window bound to a remote environment may open in the system browser.
+pub const MAX_REMOTE_LINK: usize = 2048;
+
+/// Whether a message may run for a window bound to a remote environment: another computer's shell. Such a window
+/// gets a reduced bridge: what acts only on that window, what its environment's own windows and views need, and the
+/// way back to this computer. Nothing that runs an application here, captures a system-wide key, touches the
+/// clipboard, or drives this computer's palette, menu bar, island or tiling. A window bound to this computer is
+/// never asked: its bridge is the whole one.
+///
+/// This is the one place the rule lives, and it has no wildcard arm: a new message does not compile until it is
+/// classified here. What depends on the window's binding as well as the message (the window a focus or a
+/// `showMain` reaches, which windows a list names, which links open) is checked by the caller at the same point.
+pub fn allowed_in_remote(msg: &ShellIpc) -> bool {
+    match msg {
+        // Its own window, its environment's windows and views (same environment only, `check_move`), its own
+        // shell's drawing, and the way back to this computer.
+        ShellIpc::Window(_)
+        | ShellIpc::OpenWindow(_)
+        | ShellIpc::RuntimeViews(_)
+        | ShellIpc::RuntimeSend(_)
+        | ShellIpc::RuntimeAbsorbed { .. }
+        | ShellIpc::RuntimeFocus { .. }
+        | ShellIpc::RuntimePull { .. }
+        | ShellIpc::ViewClosed { .. }
+        | ShellIpc::AppStopped { .. }
+        | ShellIpc::Windows
+        | ShellIpc::OpenExternal(_)
+        | ShellIpc::Occlude { .. }
+        | ShellIpc::OcclusionPainted { .. }
+        | ShellIpc::Viewport { .. }
+        | ShellIpc::Glass(_)
+        | ShellIpc::AppMenuSync { .. }
+        | ShellIpc::Log { .. }
+        | ShellIpc::EnvironmentSwitch { .. } => true,
+        // This computer's applications, keyboard, clipboard, palette, menu bar, island and tiling.
+        ShellIpc::Shortcut(_)
+        | ShellIpc::LaunchSystemApp { .. }
+        | ShellIpc::ClipboardClear
+        | ShellIpc::PaletteClose
+        | ShellIpc::PaletteReady
+        | ShellIpc::PaletteDispatch { .. }
+        | ShellIpc::MenubarClose
+        | ShellIpc::MenubarReady
+        | ShellIpc::MenubarAction { .. }
+        | ShellIpc::IslandReady
+        | ShellIpc::IslandExpand { .. }
+        | ShellIpc::Glance { .. }
+        | ShellIpc::GlanceAct { .. }
+        | ShellIpc::GlanceResult { .. }
+        | ShellIpc::WindowTile { .. } => false,
+    }
+}
+
+/// Whether a window bound to a remote environment may have `msg` run: [`allowed_in_remote`], and for a message
+/// that reaches another window or leaves for the system browser, the checks that need more than the message.
+/// `focused` says whether the sender is the window with the keyboard; `same_environment(id)` whether window `id` is
+/// on the sender's own environment.
+pub fn remote_admits(msg: &ShellIpc, focused: bool, same_environment: impl Fn(&str) -> bool) -> bool {
+    allowed_in_remote(msg)
+        && match msg {
+            // The menu bar's app menu is the focused window's: a window in the background cannot relabel it.
+            ShellIpc::AppMenuSync { .. } => focused,
+            // These reach the main window: only when it is on the same environment.
+            ShellIpc::Window(WindowOp::ShowMain | WindowOp::MoveBack) => same_environment(MAIN_WINDOW),
+            ShellIpc::RuntimeFocus { window_id } => same_environment(window_id),
+            ShellIpc::OpenExternal(url) => remote_link_allowed(url),
+            _ => true,
+        }
+}
+
+/// The message's kind, for the log line of a refusal (never its payload).
+pub fn kind_of(msg: &ShellIpc) -> &'static str {
+    match msg {
+        ShellIpc::Window(_) => "window",
+        ShellIpc::OpenWindow(_) => "window.open",
+        ShellIpc::RuntimeViews(_) => "runtime.views",
+        ShellIpc::RuntimeSend(_) => "runtime.send",
+        ShellIpc::RuntimeAbsorbed { .. } => "runtime.absorbed",
+        ShellIpc::RuntimeFocus { .. } => "runtime.focus",
+        ShellIpc::RuntimePull { .. } => "runtime.pull",
+        ShellIpc::ViewClosed { .. } => "view.closed",
+        ShellIpc::AppStopped { .. } => "app.stopped",
+        ShellIpc::Windows => "windows",
+        ShellIpc::OpenExternal(_) => "openExternal",
+        ShellIpc::Occlude { .. } => "occlude",
+        ShellIpc::OcclusionPainted { .. } => "occlusionPainted",
+        ShellIpc::Viewport { .. } => "viewport",
+        ShellIpc::Shortcut(_) => "shortcut",
+        ShellIpc::PaletteClose => "palette.close",
+        ShellIpc::PaletteReady => "palette.ready",
+        ShellIpc::PaletteDispatch { .. } => "palette.dispatch",
+        ShellIpc::MenubarClose => "menubar.close",
+        ShellIpc::IslandReady => "island.ready",
+        ShellIpc::IslandExpand { .. } => "island.expand",
+        ShellIpc::MenubarReady => "menubar.ready",
+        ShellIpc::MenubarAction { .. } => "menubar.action",
+        ShellIpc::Glance { .. } => "glance",
+        ShellIpc::GlanceAct { .. } => "glance.act",
+        ShellIpc::GlanceResult { .. } => "glance.result",
+        ShellIpc::WindowTile { .. } => "window.tile",
+        ShellIpc::LaunchSystemApp { .. } => "launch.app",
+        ShellIpc::ClipboardClear => "clipboard.clear",
+        ShellIpc::AppMenuSync { .. } => "menu.app",
+        ShellIpc::Log { .. } => "log",
+        ShellIpc::Glass(_) => "glass",
+        ShellIpc::EnvironmentSwitch { .. } => "environment.switch",
+    }
+}
+
+/// Whether a window bound to a remote environment may open `url` in the system browser: an `http:` or `https:`
+/// link with a host, at most [`MAX_REMOTE_LINK`] bytes (never `file:`, `javascript:`, a custom scheme or a path).
+/// Nor a link carrying credentials (`user:pass@host`, the browser would send them), nor one padded with spaces (the
+/// link opened must be exactly the one checked).
+pub fn remote_link_allowed(url: &str) -> bool {
+    url.len() <= MAX_REMOTE_LINK && url.trim() == url && validate_external_url(url).is_ok() && !has_userinfo(url)
+}
+
+/// Whether the authority of `url` (`scheme://authority/…`) names a user.
+fn has_userinfo(url: &str) -> bool {
+    url.split_once("://").and_then(|(_, rest)| rest.split(['/', '?', '#']).next()).is_some_and(|authority| authority.contains('@'))
+}
+
+/// What becomes of a navigation of a shell webview served from `host_url`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Navigation {
+    Allow,
+    Cancel,
+    /// Cancelled here, and the link handed to the system browser.
+    OpenOutside,
+}
+
+/// The navigation rule of a shell webview: its own origin and the inert schemes stay ([`allow_shell_navigation`]);
+/// anything else is cancelled, and for another computer's shell (`remote`) a plain web link
+/// ([`remote_link_allowed`]) opens in the system browser instead. wry does not say which frame navigates, so the
+/// rule is the same for the main frame and the sandboxed app frames.
+pub fn shell_navigation(host_url: &str, url: &str, remote: bool) -> Navigation {
+    if crate::ops::allow_shell_navigation(host_url, url) {
+        Navigation::Allow
+    } else if remote && remote_link_allowed(url) {
+        Navigation::OpenOutside
+    } else {
+        Navigation::Cancel
+    }
+}
+
+/// Who sent a shell message: the window, the environment its shell was built for (`None`: this computer) and the
+/// serial of that webview. Fixed when the webview is built and carried by its IPC handler, so a message is judged by
+/// the page that sent it, never by what the window shows by the time it is handled. Only [`Bridges::issue`] makes one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Sender {
+    window: String,
+    env: Option<EnvironmentId>,
+    webview: u64,
+}
+
+impl Sender {
+    pub fn window(&self) -> &str {
+        &self.window
+    }
+
+    /// Whether the page is another computer's shell.
+    pub fn is_remote(&self) -> bool {
+        self.env.is_some()
+    }
+}
+
+/// The webview each window shows now (main, pop-outs, and this computer's palette, menu bar and island), by window
+/// id: the table every shell message is checked against.
+#[derive(Default)]
+pub struct Bridges {
+    shown: HashMap<String, Sender>,
+    next: u64,
+}
+
+impl Bridges {
+    /// The identity of a webview about to be built for `window` on `env`. It speaks for the window only once
+    /// [`Bridges::install`]ed: until then (and if its build fails) the window's current page keeps its bridge.
+    pub fn issue(&mut self, window: &str, env: Option<EnvironmentId>) -> Sender {
+        self.next += 1;
+        Sender { window: window.to_string(), env, webview: self.next }
+    }
+
+    /// `sender`'s webview is now the one its window shows; the previous page's messages are dropped from here on.
+    pub fn install(&mut self, sender: &Sender) {
+        self.shown.insert(sender.window.clone(), sender.clone());
+    }
+
+    /// The window closed: nothing speaks for it any more.
+    pub fn forget(&mut self, window: &str) {
+        self.shown.remove(window);
+    }
+
+    /// The environment window `id`'s page was built for (`Some(None)`: this computer); `None` for no such window.
+    fn environment(&self, id: &str) -> Option<Option<EnvironmentId>> {
+        self.shown.get(id).map(|s| s.env)
+    }
+
+    /// Whether window `id` is listed to (and reachable by) `recipient`'s page: every window for this computer's
+    /// shell, only windows on the same environment for another computer's, nothing for an unknown window.
+    pub fn listed_to(&self, recipient: &str, id: &str) -> bool {
+        match self.environment(recipient) {
+            Some(None) => true,
+            Some(Some(env)) => self.environment(id) == Some(Some(env)),
+            None => false,
+        }
+    }
+}
+
+/// What the event loop does with a shell message.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Verdict {
+    /// Run this (for another computer's shell, with anything naming a local resource removed).
+    Run(ShellIpc),
+    /// The sender is not the page its window shows (replaced, never shown, or the window is gone): dropped.
+    Stale,
+    /// Refused to another computer's shell; the kind is logged once per window.
+    Refused(&'static str),
+}
+
+/// The dispatch rule, run by the event loop on every shell message before anything handles it: the message must
+/// come from the page its window shows now, and a remote page gets the reduced bridge ([`remote_admits`]) judged
+/// with the environment it was built for. `primary` is the window with the keyboard.
+pub fn admit(sender: &Sender, msg: ShellIpc, bridges: &Bridges, primary: Option<&str>) -> Verdict {
+    if bridges.shown.get(&sender.window) != Some(sender) {
+        return Verdict::Stale;
+    }
+    if !sender.is_remote() {
+        return Verdict::Run(msg);
+    }
+    if remote_admits(&msg, primary == Some(sender.window.as_str()), |id| bridges.listed_to(&sender.window, id)) {
+        Verdict::Run(without_local_resources(msg))
+    } else {
+        Verdict::Refused(kind_of(&msg))
+    }
+}
+
+/// `msg` from another computer's shell, minus what names a resource of this computer: a glass wallpaper is a local
+/// image path, so it is dropped (no wallpaper; the desktop shows through). Nothing else a remote page may send
+/// names a path or local resource (`Appearance` is light/dark/system; panels and reflection are numbers).
+fn without_local_resources(msg: ShellIpc) -> ShellIpc {
+    match msg {
+        ShellIpc::Glass(GlassIpc::Config { enabled, reflection, .. }) => ShellIpc::Glass(GlassIpc::Config { enabled, wallpaper: None, reflection }),
+        other => other,
+    }
+}
+
+/// What a page's IPC handler does inside the webview callback; everything else goes to the event loop.
+#[derive(Debug, Clone, PartialEq)]
+pub enum InCallback {
+    Minimize,
+    Zoom,
+    StartDrag,
+    Log { error: bool, text: String },
+    /// This computer's main window asked to close: quit, or hide when background Mini is on.
+    CloseMain,
+    /// To the event loop, through [`admit`].
+    Forward(ShellIpc),
+}
+
+/// The callback half of the dispatch rule, with the same classifier: what a remote page may not have is never handled
+/// here (it is forwarded, and refused and logged by [`admit`]). A remote page closing the main window does not quit or
+/// hide Mini: the window goes back to this computer, as [`ShellIpc::EnvironmentSwitch`] to local would.
+pub fn in_callback(sender: &Sender, msg: ShellIpc) -> InCallback {
+    if sender.is_remote() && !allowed_in_remote(&msg) {
+        return InCallback::Forward(msg);
+    }
+    match msg {
+        ShellIpc::Window(WindowOp::Minimize) => InCallback::Minimize,
+        ShellIpc::Window(WindowOp::Zoom) => InCallback::Zoom,
+        ShellIpc::Window(WindowOp::StartDrag) => InCallback::StartDrag,
+        ShellIpc::Window(WindowOp::Close) if sender.window == MAIN_WINDOW => {
+            if sender.is_remote() {
+                InCallback::Forward(ShellIpc::EnvironmentSwitch { id: LOCAL_ENVIRONMENT.into() })
+            } else {
+                InCallback::CloseMain
+            }
+        }
+        ShellIpc::Log { error, text } => InCallback::Log { error, text },
+        other => InCallback::Forward(other),
+    }
+}
+
+/// Console lines a remote page may write to the log per [`LOG_WINDOW`].
+pub const LOG_LINES: u32 = 20;
+pub const LOG_WINDOW: Duration = Duration::from_secs(10);
+
+/// A remote page's share of the log: [`LOG_LINES`] lines per [`LOG_WINDOW`], the rest dropped and counted.
+#[derive(Debug, Default)]
+pub struct LogBudget {
+    since: Option<Instant>,
+    written: u32,
+    dropped: u32,
+}
+
+impl LogBudget {
+    /// `Some(dropped)` when a line may be written at `now`, with the number of lines dropped since the last one
+    /// written (to report with it); `None` when this line is dropped.
+    pub fn take(&mut self, now: Instant) -> Option<u32> {
+        if self.since.is_none_or(|since| now.saturating_duration_since(since) >= LOG_WINDOW) {
+            self.since = Some(now);
+            self.written = 0;
+        }
+        if self.written >= LOG_LINES {
+            self.dropped = self.dropped.saturating_add(1);
+            return None;
+        }
+        self.written += 1;
+        Some(std::mem::take(&mut self.dropped))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -676,6 +1004,12 @@ pub fn parse(body: &str) -> MiniResult<ShellIpc> {
             let url = v.get("url").and_then(|u| u.as_str()).ok_or_else(|| MiniError::invalid("url is required."))?;
             Ok(ShellIpc::OpenExternal(validate_external_url(url)?))
         }
+        Some("environment.switch") => {
+            // Any string: an id of the wrong shape is answered `unknown` like any other id that names nothing (see
+            // `Native::switch_environment`), rather than dropped here unanswered. The body is already size-capped.
+            let id = v.get("id").and_then(|x| x.as_str()).ok_or_else(|| MiniError::invalid("id is required."))?;
+            Ok(ShellIpc::EnvironmentSwitch { id: id.to_string() })
+        }
         _ => Err(MiniError::invalid("Unknown message type.")),
     }
 }
@@ -803,6 +1137,26 @@ mod tests {
         }
         for bad in [r#"{"type":"log","level":"info","text":"x"}"#, r#"{"type":"log","text":"x"}"#, r#"{"type":"log","level":"warn","text":7}"#] {
             assert!(parse(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn parses_environment_switch() {
+        assert_eq!(parse(r#"{"type":"environment.switch","id":"env_0123456789ab"}"#).unwrap(), ShellIpc::EnvironmentSwitch { id: "env_0123456789ab".into() });
+        assert_eq!(parse(r#"{"type":"environment.switch","id":"local"}"#).unwrap(), ShellIpc::EnvironmentSwitch { id: LOCAL_ENVIRONMENT.into() });
+    }
+
+    #[test]
+    fn environment_switch_without_an_id_is_rejected() {
+        for bad in [r#"{"type":"environment.switch"}"#, r#"{"type":"environment.switch","id":7}"#, r#"{"type":"environment.switch","id":null}"#] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
+        // An id of the wrong shape still reaches the desktop, which answers it `unknown`.
+        let long = "a".repeat(MAX_ENVIRONMENT_ID + 1);
+        for id in ["", "env/../x", "a b", long.as_str()] {
+            let body = serde_json::json!({ "type": "environment.switch", "id": id }).to_string();
+            assert_eq!(parse(&body).unwrap(), ShellIpc::EnvironmentSwitch { id: id.into() }, "{id}");
+            assert!(!is_environment_id(id), "{id}");
         }
     }
 
@@ -1271,5 +1625,388 @@ mod tests {
             .collect::<Vec<_>>()
             .join(",");
         assert!(parse(&format!(r#"{{"type":"glass","op":"sync","panels":[{many}]}}"#)).is_err());
+    }
+
+    /// What a window bound to a remote environment may have run, `focused` or not, with `same` the windows on
+    /// its own environment.
+    fn remote_ok(msg: &ShellIpc) -> bool {
+        remote_admits(msg, true, |id| id == "pop_win_7")
+    }
+
+    #[test]
+    fn a_remote_window_cannot_launch_an_application() {
+        let msg = ShellIpc::LaunchSystemApp { path: "/Applications/Calculator.app".into() };
+        assert!(!allowed_in_remote(&msg));
+        assert!(!remote_ok(&msg));
+    }
+
+    #[test]
+    fn a_remote_window_cannot_register_a_global_shortcut() {
+        for msg in [
+            ShellIpc::Shortcut(ShortcutIpc::Register { name: "voice".into(), accelerator: "Alt+Space".into() }),
+            ShellIpc::Shortcut(ShortcutIpc::Unregister { name: "voice".into() }),
+        ] {
+            assert!(!remote_ok(&msg), "{msg:?}");
+        }
+    }
+
+    #[test]
+    fn a_remote_window_cannot_clear_the_clipboard() {
+        assert!(!remote_ok(&parse(r#"{"type":"clipboard.clear"}"#).unwrap()));
+    }
+
+    #[test]
+    fn a_remote_window_can_always_switch_environment() {
+        for id in [LOCAL_ENVIRONMENT, "env_0123456789ab"] {
+            let msg = ShellIpc::EnvironmentSwitch { id: id.into() };
+            // Back to this computer is always reachable: unfocused, and with no other window on its environment.
+            assert!(remote_admits(&msg, false, |_| false), "{id}");
+        }
+    }
+
+    #[test]
+    fn a_remote_window_opens_only_http_and_https_links() {
+        for url in ["https://example.com/a", "http://example.com/b?c=d#e"] {
+            assert!(remote_ok(&ShellIpc::OpenExternal(url.into())), "{url}");
+        }
+        let long = format!("https://example.com/{}", "a".repeat(MAX_REMOTE_LINK));
+        for url in ["file:///etc/passwd", "javascript:alert(1)", "mini://settings", "ssh://host", "/Applications/Calculator.app", "https://", " https://example.com/", &long] {
+            assert!(!remote_ok(&ShellIpc::OpenExternal(url.to_string())), "{url}");
+        }
+    }
+
+    #[test]
+    fn a_remote_window_reaches_only_windows_of_its_own_environment() {
+        assert!(remote_ok(&ShellIpc::RuntimeFocus { window_id: "pop_win_7".into() }));
+        for other in ["pop_win_8", MAIN_WINDOW] {
+            assert!(!remote_ok(&ShellIpc::RuntimeFocus { window_id: other.into() }), "{other}");
+        }
+        // The main window is this computer's unless it is on the same environment.
+        assert!(!remote_ok(&ShellIpc::Window(WindowOp::ShowMain)));
+        assert!(!remote_ok(&ShellIpc::Window(WindowOp::MoveBack)));
+        assert!(remote_admits(&ShellIpc::Window(WindowOp::ShowMain), true, |id| id == MAIN_WINDOW));
+    }
+
+    #[test]
+    fn a_remote_window_cannot_drive_the_palette_menubar_or_island() {
+        for msg in [
+            ShellIpc::PaletteClose,
+            ShellIpc::PaletteReady,
+            ShellIpc::PaletteDispatch { payload: Value::Null },
+            ShellIpc::MenubarClose,
+            ShellIpc::MenubarReady,
+            ShellIpc::MenubarAction { op: "open".into(), params: None },
+            ShellIpc::IslandReady,
+            ShellIpc::IslandExpand { expanded: true },
+            ShellIpc::Glance { model: Value::Null },
+            ShellIpc::GlanceAct { id: "g".into(), act: Value::Null },
+            ShellIpc::GlanceResult { to: "main".into(), id: "g".into(), ok: true, message: None },
+            ShellIpc::WindowTile { op: crate::window_state::TileOp::Left },
+        ] {
+            assert!(!remote_ok(&msg), "{msg:?}");
+        }
+    }
+
+    #[test]
+    fn a_remote_window_sets_the_app_menu_only_while_focused() {
+        let msg = ShellIpc::AppMenuSync { title: "Notes".into(), items: Vec::new() };
+        assert!(remote_admits(&msg, true, |_| false));
+        assert!(!remote_admits(&msg, false, |_| false));
+    }
+
+    #[test]
+    fn a_remote_window_keeps_what_acts_on_its_own_window() {
+        for msg in [
+            ShellIpc::Window(WindowOp::Minimize),
+            ShellIpc::Window(WindowOp::Close),
+            ShellIpc::Window(WindowOp::Title("t".into())),
+            ShellIpc::Windows,
+            ShellIpc::Occlude { on: true },
+            ShellIpc::Viewport { w: 10.0, h: 10.0 },
+            ShellIpc::Log { error: false, text: "x".into() },
+            ShellIpc::ViewClosed { view_instance: "v_1".into() },
+        ] {
+            assert!(remote_ok(&msg), "{msg:?}");
+        }
+    }
+
+    #[test]
+    fn every_message_kind_has_a_name() {
+        for kind in [kind_of(&ShellIpc::Windows), kind_of(&ShellIpc::ClipboardClear), kind_of(&ShellIpc::PaletteReady)] {
+            assert!(!kind.is_empty());
+        }
+    }
+
+    // The dispatch itself: `admit` is what the event loop runs on every `UserEvent::Shell`, against the real
+    // [`Bridges`] table the window code fills, and `in_callback` what a page's IPC handler runs first.
+
+    const ENV_A: &str = "env_0123456789ab";
+    const ENV_B: &str = "env_ba9876543210";
+
+    fn remote(s: &str) -> Option<EnvironmentId> {
+        Some(EnvironmentId::remote(s).expect("a remote id"))
+    }
+
+    /// A sender issued for `window` on `env` and installed as that window's current webview.
+    fn shown(bridges: &mut Bridges, window: &str, env: Option<EnvironmentId>) -> Sender {
+        let sender = bridges.issue(window, env);
+        bridges.install(&sender);
+        sender
+    }
+
+    fn runs(verdict: Verdict) -> bool {
+        matches!(verdict, Verdict::Run(_))
+    }
+
+    /// One message of every variant (and every `WindowOp`), as a page could send it.
+    fn every_variant() -> Vec<ShellIpc> {
+        let mut all: Vec<ShellIpc> = [
+            WindowOp::Minimize,
+            WindowOp::Zoom,
+            WindowOp::Close,
+            WindowOp::StartDrag,
+            WindowOp::MoveBack,
+            WindowOp::Title("t".into()),
+            WindowOp::Appearance(Appearance::Dark),
+            WindowOp::ShowMain,
+            WindowOp::Stage(StageOp::Full),
+            WindowOp::Grow { edge: GrowEdge::Right, by: 10.0 },
+        ]
+        .into_iter()
+        .map(ShellIpc::Window)
+        .collect();
+        all.extend([
+            ShellIpc::OpenWindow(WindowRequest {
+                app_id: "notes".into(),
+                view_id: "main".into(),
+                params: None,
+                title: "Notes".into(),
+                nonce: "n".into(),
+                new_instance: false,
+                instance: None,
+            }),
+            ShellIpc::RuntimeViews(Vec::new()),
+            ShellIpc::RuntimeSend(RuntimeSend { to: "pop_win_7".into(), edge: AbsorbEdge::Auto, nonce: "n".into(), views: Vec::new(), close_source: false }),
+            ShellIpc::RuntimeAbsorbed { nonce: "n".into(), accepted: Vec::new(), reason: None },
+            ShellIpc::RuntimeFocus { window_id: MAIN_WINDOW.into() },
+            ShellIpc::RuntimePull { window_id: MAIN_WINDOW.into(), edge: AbsorbEdge::Left },
+            ShellIpc::ViewClosed { view_instance: "v_1".into() },
+            ShellIpc::AppStopped { app_id: "notes".into() },
+            ShellIpc::Windows,
+            ShellIpc::OpenExternal("https://example.com/".into()),
+            ShellIpc::Occlude { on: true },
+            ShellIpc::OcclusionPainted { seq: 1 },
+            ShellIpc::Viewport { w: 10.0, h: 10.0 },
+            ShellIpc::Shortcut(ShortcutIpc::Register { name: "voice".into(), accelerator: "Alt+Space".into() }),
+            ShellIpc::Shortcut(ShortcutIpc::Unregister { name: "voice".into() }),
+            ShellIpc::PaletteClose,
+            ShellIpc::PaletteReady,
+            ShellIpc::PaletteDispatch { payload: Value::Null },
+            ShellIpc::MenubarClose,
+            ShellIpc::IslandReady,
+            ShellIpc::IslandExpand { expanded: true },
+            ShellIpc::MenubarReady,
+            ShellIpc::MenubarAction { op: "open".into(), params: None },
+            ShellIpc::Glance { model: Value::Null },
+            ShellIpc::GlanceAct { id: "g".into(), act: Value::Null },
+            ShellIpc::GlanceResult { to: MAIN_WINDOW.into(), id: "g".into(), ok: true, message: None },
+            ShellIpc::WindowTile { op: crate::window_state::TileOp::Left },
+            ShellIpc::LaunchSystemApp { path: "/Applications/Calculator.app".into() },
+            ShellIpc::ClipboardClear,
+            ShellIpc::AppMenuSync { title: "Notes".into(), items: Vec::new() },
+            ShellIpc::Log { error: false, text: "x".into() },
+            ShellIpc::Glass(GlassIpc::Pointer { x: 1.0, y: 1.0 }),
+            ShellIpc::Glass(GlassIpc::Config { enabled: true, wallpaper: Some("/Users/me/Pictures/a.png".into()), reflection: Reflection::default() }),
+            ShellIpc::EnvironmentSwitch { id: ENV_A.into() },
+        ]);
+        all
+    }
+
+    #[test]
+    fn a_local_window_keeps_every_message() {
+        let mut bridges = Bridges::default();
+        let main = shown(&mut bridges, MAIN_WINDOW, None);
+        shown(&mut bridges, "pop_win_7", None);
+        for msg in every_variant() {
+            match admit(&main, msg.clone(), &bridges, Some(MAIN_WINDOW)) {
+                Verdict::Run(ran) => assert_eq!(ran, msg, "a local message runs unchanged"),
+                other => panic!("{msg:?} was {other:?} for a local window"),
+            }
+        }
+    }
+
+    #[test]
+    fn the_palette_menubar_and_island_keep_their_messages() {
+        let mut bridges = Bridges::default();
+        shown(&mut bridges, MAIN_WINDOW, remote(ENV_A));
+        for (aux, msg) in [
+            (crate::native::PALETTE_WINDOW, ShellIpc::PaletteReady),
+            (crate::native::PALETTE_WINDOW, ShellIpc::PaletteDispatch { payload: Value::Null }),
+            (crate::native::PALETTE_WINDOW, ShellIpc::PaletteClose),
+            (crate::native::MENUBAR_WINDOW, ShellIpc::MenubarReady),
+            (crate::native::MENUBAR_WINDOW, ShellIpc::MenubarAction { op: "open".into(), params: None }),
+            (crate::native::MENUBAR_WINDOW, ShellIpc::MenubarClose),
+            (crate::native::ISLAND_WINDOW, ShellIpc::IslandReady),
+            (crate::native::ISLAND_WINDOW, ShellIpc::IslandExpand { expanded: true }),
+            (crate::native::ISLAND_WINDOW, ShellIpc::GlanceAct { id: "g".into(), act: Value::Null }),
+        ] {
+            // The auxiliary windows are this computer's own shell, never in the window table proper.
+            let sender = shown(&mut bridges, aux, None);
+            assert!(runs(admit(&sender, msg.clone(), &bridges, Some(MAIN_WINDOW))), "{aux}: {msg:?}");
+        }
+    }
+
+    #[test]
+    fn a_message_from_an_unknown_window_is_refused() {
+        let mut bridges = Bridges::default();
+        shown(&mut bridges, MAIN_WINDOW, None);
+        // Issued (a build under way, or one that failed) but never shown: no webview of that window speaks for it.
+        let unshown = bridges.issue("pop_win_9", None);
+        assert_eq!(admit(&unshown, ShellIpc::ClipboardClear, &bridges, None), Verdict::Stale);
+        let gone = shown(&mut bridges, "pop_win_8", None);
+        bridges.forget("pop_win_8");
+        assert_eq!(admit(&gone, ShellIpc::ClipboardClear, &bridges, None), Verdict::Stale);
+    }
+
+    #[test]
+    fn a_remote_pages_messages_after_it_switches_to_local_are_dropped() {
+        let mut bridges = Bridges::default();
+        let old = shown(&mut bridges, MAIN_WINDOW, remote(ENV_A));
+        // The switch to local lands (its webview is shown) before the remote page's queued messages are handled.
+        shown(&mut bridges, MAIN_WINDOW, None);
+        for msg in [
+            ShellIpc::LaunchSystemApp { path: "/Applications/Calculator.app".into() },
+            ShellIpc::Shortcut(ShortcutIpc::Register { name: "voice".into(), accelerator: "Alt+Space".into() }),
+            ShellIpc::ClipboardClear,
+        ] {
+            assert_eq!(admit(&old, msg.clone(), &bridges, Some(MAIN_WINDOW)), Verdict::Stale, "{msg:?}");
+        }
+    }
+
+    #[test]
+    fn a_window_being_rebound_from_remote_is_still_treated_as_remote() {
+        let mut bridges = Bridges::default();
+        let old = shown(&mut bridges, MAIN_WINDOW, remote(ENV_A));
+        // Mid-rebind onto local: the new webview is issued but not shown yet, so the remote page is still the one
+        // speaking for the window, with the reduced bridge.
+        let new = bridges.issue(MAIN_WINDOW, None);
+        assert_eq!(admit(&old, ShellIpc::ClipboardClear, &bridges, Some(MAIN_WINDOW)), Verdict::Refused("clipboard.clear"));
+        assert_eq!(admit(&new, ShellIpc::ClipboardClear, &bridges, Some(MAIN_WINDOW)), Verdict::Stale);
+        // Once shown, the old page is dropped entirely and the local one has every message.
+        bridges.install(&new);
+        assert_eq!(admit(&old, ShellIpc::Windows, &bridges, Some(MAIN_WINDOW)), Verdict::Stale);
+        assert!(runs(admit(&new, ShellIpc::ClipboardClear, &bridges, Some(MAIN_WINDOW))));
+    }
+
+    #[test]
+    fn a_message_from_environment_a_is_not_judged_as_environment_b() {
+        let mut bridges = Bridges::default();
+        let from_a = shown(&mut bridges, MAIN_WINDOW, remote(ENV_A));
+        let pop_b = shown(&mut bridges, "pop_win_7", remote(ENV_B));
+        let pop_a = shown(&mut bridges, "pop_win_8", remote(ENV_A));
+        let focus = |id: &str| ShellIpc::RuntimeFocus { window_id: id.into() };
+        assert!(runs(admit(&from_a, focus("pop_win_8"), &bridges, None)));
+        assert_eq!(admit(&from_a, focus("pop_win_7"), &bridges, None), Verdict::Refused("runtime.focus"));
+        assert_eq!(admit(&pop_b, focus(MAIN_WINDOW), &bridges, None), Verdict::Refused("runtime.focus"));
+        // The main window moves to B: A's queued messages no longer speak for it, and B's pop-out now reaches it.
+        shown(&mut bridges, MAIN_WINDOW, remote(ENV_B));
+        assert_eq!(admit(&from_a, focus("pop_win_8"), &bridges, None), Verdict::Stale);
+        assert!(runs(admit(&pop_b, focus(MAIN_WINDOW), &bridges, None)));
+        assert_eq!(admit(&pop_a, focus(MAIN_WINDOW), &bridges, None), Verdict::Refused("runtime.focus"));
+    }
+
+    #[test]
+    fn a_remote_window_lists_only_windows_of_its_own_environment() {
+        let mut bridges = Bridges::default();
+        shown(&mut bridges, MAIN_WINDOW, None);
+        shown(&mut bridges, "pop_win_7", remote(ENV_A));
+        shown(&mut bridges, "pop_win_8", remote(ENV_B));
+        shown(&mut bridges, "pop_win_9", remote(ENV_A));
+        let all = [MAIN_WINDOW, "pop_win_7", "pop_win_8", "pop_win_9"];
+        let listed = |recipient: &str| all.into_iter().filter(|id| bridges.listed_to(recipient, id)).collect::<Vec<_>>();
+        assert_eq!(listed("pop_win_7"), ["pop_win_7", "pop_win_9"]);
+        assert_eq!(listed("pop_win_8"), ["pop_win_8"]);
+        assert_eq!(listed(MAIN_WINDOW), all, "this computer's shell sees every window");
+        assert!(listed("pop_win_unknown").is_empty(), "a window with no shown webview learns nothing");
+    }
+
+    #[test]
+    fn a_remote_main_window_close_returns_to_this_computer_and_does_not_quit() {
+        let mut bridges = Bridges::default();
+        let remote_main = shown(&mut bridges, MAIN_WINDOW, remote(ENV_A));
+        let back = InCallback::Forward(ShellIpc::EnvironmentSwitch { id: LOCAL_ENVIRONMENT.into() });
+        assert_eq!(in_callback(&remote_main, ShellIpc::Window(WindowOp::Close)), back);
+        // The switch it becomes is admitted for that page.
+        let InCallback::Forward(switch) = back else { unreachable!() };
+        assert!(runs(admit(&remote_main, switch, &bridges, Some(MAIN_WINDOW))));
+        // This computer's main window still closes (quit or hide, decided in the event loop).
+        let local_main = shown(&mut bridges, MAIN_WINDOW, None);
+        assert_eq!(in_callback(&local_main, ShellIpc::Window(WindowOp::Close)), InCallback::CloseMain);
+        // A remote pop-out still just closes.
+        let pop = shown(&mut bridges, "pop_win_7", remote(ENV_A));
+        assert_eq!(in_callback(&pop, ShellIpc::Window(WindowOp::Close)), InCallback::Forward(ShellIpc::Window(WindowOp::Close)));
+    }
+
+    #[test]
+    fn a_remote_glass_config_carries_no_wallpaper_path() {
+        let mut bridges = Bridges::default();
+        let config = |wallpaper: Option<&str>| ShellIpc::Glass(GlassIpc::Config { enabled: true, wallpaper: wallpaper.map(Into::into), reflection: Reflection::default() });
+        let msg = config(Some("/Users/me/Pictures/a.png"));
+        let remote_main = shown(&mut bridges, MAIN_WINDOW, remote(ENV_A));
+        assert_eq!(admit(&remote_main, msg.clone(), &bridges, Some(MAIN_WINDOW)), Verdict::Run(config(None)));
+        let local_main = shown(&mut bridges, MAIN_WINDOW, None);
+        assert_eq!(admit(&local_main, msg.clone(), &bridges, Some(MAIN_WINDOW)), Verdict::Run(msg));
+    }
+
+    #[test]
+    fn callback_handled_messages_are_classified_too() {
+        let mut bridges = Bridges::default();
+        let remote_main = shown(&mut bridges, MAIN_WINDOW, remote(ENV_A));
+        let local_main = shown(&mut bridges, "pop_win_7", None);
+        // Acting on its own window: handled right there for either kind of page.
+        for sender in [&remote_main, &local_main] {
+            assert_eq!(in_callback(sender, ShellIpc::Window(WindowOp::Minimize)), InCallback::Minimize);
+            assert_eq!(in_callback(sender, ShellIpc::Window(WindowOp::Zoom)), InCallback::Zoom);
+            assert_eq!(in_callback(sender, ShellIpc::Window(WindowOp::StartDrag)), InCallback::StartDrag);
+        }
+        // Everything a remote page may not have is never handled in the callback: it goes to the event loop,
+        // which refuses it (and logs it once).
+        for msg in every_variant().into_iter().filter(|m| !allowed_in_remote(m)) {
+            assert_eq!(in_callback(&remote_main, msg.clone()), InCallback::Forward(msg));
+        }
+    }
+
+    #[test]
+    fn a_remote_pages_console_lines_are_rate_limited() {
+        let start = Instant::now();
+        let mut budget = LogBudget::default();
+        for _ in 0..LOG_LINES {
+            assert_eq!(budget.take(start), Some(0));
+        }
+        assert_eq!(budget.take(start), None);
+        assert_eq!(budget.take(start + Duration::from_secs(1)), None);
+        // The next window writes again, and its first line reports what was dropped.
+        assert_eq!(budget.take(start + LOG_WINDOW), Some(2));
+        assert_eq!(budget.take(start + LOG_WINDOW), Some(0));
+    }
+
+    #[test]
+    fn a_remote_window_cannot_navigate_off_its_endpoint() {
+        let host = "http://127.0.0.1:43211";
+        assert_eq!(shell_navigation(host, "http://127.0.0.1:43211/apps/a/", true), Navigation::Allow);
+        assert_eq!(shell_navigation(host, "https://example.com/a", true), Navigation::OpenOutside);
+        assert_eq!(shell_navigation(host, "http://127.0.0.1:43212/", true), Navigation::OpenOutside, "the same rule as a link");
+        for url in ["file:///etc/passwd", "javascript:alert(1)", "mini://settings", "https://user:pass@example.com/"] {
+            assert_eq!(shell_navigation(host, url, true), Navigation::Cancel, "{url}");
+        }
+        // This computer's own shell keeps its rule: off-origin is cancelled, never handed out.
+        assert_eq!(shell_navigation(host, "https://example.com/a", false), Navigation::Cancel);
+    }
+
+    #[test]
+    fn a_remote_link_with_credentials_is_refused() {
+        assert!(!remote_link_allowed("https://user:pass@example.com/"));
+        assert!(!remote_link_allowed("https://user@example.com/"));
+        assert!(remote_link_allowed("https://example.com/a@b"));
     }
 }

@@ -48,13 +48,18 @@ pub struct Frame {
     pub text: axum::extract::ws::Utf8Bytes,
 }
 
+/// The settings cache: the store revision it was read at, and the settings.
+type CachedSettings = Option<(u64, Arc<serde_json::Map<String, Value>>)>;
+/// The rules cache: the store revision it was read at, the rules, and when the earliest one expires.
+type CachedRules = Option<(u64, Arc<Vec<Rule>>, Option<i64>)>;
+
 /// Versioned in-memory read-through caches on `HostState`, automatically invalidated by `Store`'s atomic revision counters.
 #[derive(Default)]
 pub struct HostCaches {
     pub apps: RwLock<Option<(u64, Arc<Vec<InstalledApp>>)>>,
-    pub settings: RwLock<Option<(u64, Arc<serde_json::Map<String, Value>>)>>,
+    pub settings: RwLock<CachedSettings>,
     pub active: RwLock<Option<(u64, Context)>>,
-    pub rules: RwLock<Option<(u64, Arc<Vec<Rule>>, Option<i64>)>>,
+    pub rules: RwLock<CachedRules>,
     #[allow(clippy::type_complexity)]
     pub grants: RwLock<(u64, HashMap<(String, String), (Arc<Vec<Grant>>, Option<i64>)>)>,
     #[allow(clippy::type_complexity)]

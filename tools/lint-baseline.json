@@ -81,7 +81,7 @@
     "parse": 27
   },
   "clippy": {
-    "clippy::await_holding_lock": 8,
+    "clippy::await_holding_lock": 7,
     "clippy::bind_instead_of_map": 2,
     "clippy::bool_assert_comparison": 4,
     "clippy::chunks_exact_to_as_chunks": 3,
@@ -119,7 +119,6 @@
     "clippy::unnecessary_sort_by": 2,
     "clippy::useless_borrows_in_formatting": 1,
     "clippy::useless_conversion": 1,
-    "clippy::useless_vec": 1,
-    "dead_code": 1
+    "clippy::useless_vec": 1
   }
 }

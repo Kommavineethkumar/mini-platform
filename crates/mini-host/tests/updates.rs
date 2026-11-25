@@ -656,7 +656,11 @@ impl T {
         self.sh("POST", &format!("/api/v1/apps/{ID}/update"), Some(json!({}))).await
     }
     async fn failed_to_start(&self) -> (u16, Value) {
-        self.sh("POST", &format!("/api/v1/apps/{ID}/started"), Some(json!({ "ok": false, "error": "The screen stayed blank" }))).await
+        // A startup report counts only when it names the exact installation the shell opened.
+        let installed = self.app().await;
+        let report = json!({ "scope": installed["scope"], "sha256": installed["sha256"], "installedAt": installed["installedAt"],
+            "ok": false, "error": "The screen stayed blank" });
+        self.sh("POST", &format!("/api/v1/apps/{ID}/started"), Some(report)).await
     }
 }
 

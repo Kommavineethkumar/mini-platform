@@ -1,0 +1,309 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ATTEMPT_TIMEOUT_MS, LiveSession } from "./live";
+import { PtyLink, type LinkSocket } from "./ptylink";
+
+// A fake WebSocket and fake timers: nothing here waits or opens a real socket.
+class FakeWs implements LinkSocket {
+  binaryType = "blob"; readyState = 0;
+  onopen: LinkSocket["onopen"] = null; onclose: LinkSocket["onclose"] = null; onerror: LinkSocket["onerror"] = null; onmessage: LinkSocket["onmessage"] = null;
+  sent: unknown[] = [];
+  closed = false;
+  constructor(readonly url: string) {}
+  send(d: unknown) { this.sent.push(d); }
+  close() { this.closed = true; this.readyState = 3; }
+  open() { this.readyState = 1; this.onopen?.(); }
+  drop() { this.readyState = 3; this.onclose?.(); }
+  recv(data: unknown) { this.onmessage?.({ data }); }
+}
+
+const URL_OF = (id: string) => `ws://host/api/v1/ws/pty/${id}`;
+const bytes = (s: string) => new TextEncoder().encode(s).buffer;
+const flush = () => vi.advanceTimersByTimeAsync(0);
+
+interface Notice { text: string; removed: boolean }
+
+function setup(opts: { exists?: () => Promise<boolean> } = {}) {
+  const sockets: FakeWs[] = [];
+  const open = () => new PtyLink(URL_OF("7"), (u) => { const w = new FakeWs(u); sockets.push(w); return w; });
+  const notices: Notice[] = [];
+  vi.stubGlobal("document", {
+    createElement: () => {
+      const n: Notice & { style: object; setAttribute(): void; remove(): void } = { text: "", removed: false, style: {}, setAttribute() {}, remove() { n.removed = true; } };
+      Object.defineProperty(n, "textContent", { get: () => n.text, set: (v: string) => { n.text = v; } });
+      notices.push(n);
+      return n;
+    },
+  });
+  const written: string[] = [];
+  const parsed: (() => void)[] = [];
+  let deferWrites = false;
+  let typed: ((s: string) => void) | null = null;
+  const term = {
+    cols: 80, rows: 24,
+    onData: (f: (s: string) => void) => { typed = f; return { dispose() {} }; },
+    onBinary: () => ({ dispose() {} }),
+    onResize: () => ({ dispose() {} }),
+    write: (d: string | Uint8Array, cb?: () => void) => { written.push(typeof d === "string" ? d : new TextDecoder().decode(d)); if (deferWrites) { if (cb) parsed.push(cb); } else cb?.(); },
+    reset: () => { written.push("<reset>"); },
+    dispose() {},
+  };
+  const hooks = { onExit: vi.fn() };
+  const session = Object.create(LiveSession.prototype) as LiveSession & Record<string, unknown>;
+  Object.assign(session, {
+    term, el: { appendChild() {}, removeEventListener() {}, remove() {} },
+    search: { clearDecorations() {} }, renderer: { dispose() {} }, scheduleFit: { cancel() {} },
+    o: { hooks }, offs: [], connOffs: [], reconnector: null, offline: false, notice: null, visible: false,
+    track() {}, id: "", ended: false, exitCode: null,
+  });
+  const exists = opts.exists ?? (() => Promise.resolve(true));
+  const first = open();
+  session.bind("7", first, { open, exists });
+  const live = () => notices.filter((n) => !n.removed);
+  const sock = (i: number): FakeWs => { const w = sockets[i]; if (!w) throw new Error(`no socket ${i}`); return w; };
+  return { session, sockets, sock, written, deferWrites: (v: boolean) => { deferWrites = v; }, applyWrites: () => { for (const f of parsed.splice(0)) f(); }, hooks, notices, live, exists, type: (s: string) => typed?.(s) };
+}
+
+beforeEach(() => vi.useFakeTimers());
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+
+describe("reattach", () => {
+  it("a lost socket opens a new one to the same session id after 250 ms", async () => {
+    const t = setup();
+    t.sock(0).open();
+    t.sock(0).drop();
+    expect(t.live().map((n) => n.text)).toEqual(["Reconnecting…"]);
+    await vi.advanceTimersByTimeAsync(249);
+    expect(t.sockets).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(t.sockets).toHaveLength(2);
+    expect(t.sock(1).url).toBe(URL_OF("7"));
+  });
+
+  it("retries back off 250, 500, 1000, 2000, 4000, 4000 ms", async () => {
+    const t = setup();
+    t.sock(0).drop();
+    for (const [i, d] of [250, 500, 1000, 2000, 4000, 4000].entries()) {
+      await vi.advanceTimersByTimeAsync(d - 1);
+      expect(t.sockets).toHaveLength(i + 1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(t.sockets).toHaveLength(i + 2);
+      t.sock(i + 1).drop(); // never opened: a failure, the host still lists the session
+      await flush();
+    }
+  });
+
+  it("the backoff restarts at 250 ms only after a socket has received a message", async () => {
+    const t = setup();
+    t.sock(0).drop();
+    await vi.advanceTimersByTimeAsync(250);
+    t.sock(1).drop(); await flush(); // failure: next wait is 500
+    await vi.advanceTimersByTimeAsync(500);
+    expect(t.sockets).toHaveLength(3);
+    t.sock(2).open(); await flush();
+    t.sock(2).drop(); // opened but silent: the backoff continues (1000)
+    await vi.advanceTimersByTimeAsync(999);
+    expect(t.sockets).toHaveLength(3);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(t.sockets).toHaveLength(4);
+    t.sock(3).open(); await flush();
+    t.sock(3).recv('{"type":"hello"}');
+    t.sock(3).drop(); // carried traffic: starts over
+    await vi.advanceTimersByTimeAsync(250);
+    expect(t.sockets).toHaveLength(5);
+  });
+
+  it("the replay replaces the screen instead of appending to it", async () => {
+    const t = setup();
+    t.sock(0).open();
+    t.sock(0).recv(bytes("old screen"));
+    t.sock(0).drop();
+    await vi.advanceTimersByTimeAsync(250);
+    expect(t.written).toEqual(["old screen"]); // the last screen stays while disconnected
+    t.sock(1).open();
+    t.sock(1).recv(bytes("replayed screen"));
+    await flush();
+    expect(t.written).toEqual(["old screen", "<reset>", "replayed screen"]);
+    expect(t.live()).toEqual([]); // the notice is gone
+  });
+
+  it("an exit message does not trigger a reattach", async () => {
+    const t = setup();
+    t.sock(0).open();
+    t.sock(0).recv('{"type":"exit","code":0}');
+    t.sock(0).drop();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(t.sockets).toHaveLength(1);
+    expect(t.hooks.onExit).toHaveBeenCalledWith(0, "7");
+  });
+
+  it("a 404 on reattach shows the ended notice and stops retrying", async () => {
+    const exists = vi.fn(() => Promise.resolve(false));
+    const t = setup({ exists });
+    t.sock(0).drop();
+    await vi.advanceTimersByTimeAsync(250);
+    t.sock(1).drop(); // the upgrade was refused: the socket closes without ever opening
+    await flush();
+    expect(exists).toHaveBeenCalledTimes(1);
+    expect(t.written.join("")).toContain("This session ended while disconnected.");
+    expect(t.hooks.onExit).toHaveBeenCalledWith(null, "7");
+    expect(t.live()).toEqual([]);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(t.sockets).toHaveLength(2);
+  });
+
+  it("an unreachable host keeps retrying instead of ending the session", async () => {
+    const t = setup({ exists: () => Promise.reject(new Error("offline")) });
+    t.sock(0).drop();
+    await vi.advanceTimersByTimeAsync(250);
+    t.sock(1).drop(); await flush();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(t.sockets).toHaveLength(3);
+    expect(t.hooks.onExit).not.toHaveBeenCalled();
+    expect(t.live().map((n) => n.text)).toEqual(["Reconnecting…"]);
+  });
+
+  it("an attempt that never opens or closes is abandoned after 10 s and counted as a failure", async () => {
+    const t = setup();
+    t.sock(0).drop();
+    await vi.advanceTimersByTimeAsync(250);
+    await vi.advanceTimersByTimeAsync(ATTEMPT_TIMEOUT_MS - 1);
+    expect(t.sock(1).closed).toBe(false);
+    expect(t.sockets).toHaveLength(2); // only one attempt in flight
+    await vi.advanceTimersByTimeAsync(1);
+    expect(t.sock(1).closed).toBe(true);
+    await vi.advanceTimersByTimeAsync(499);
+    expect(t.sockets).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(1); // the backoff continued: 500 ms
+    expect(t.sockets).toHaveLength(3);
+  });
+
+  it("keys typed while disconnected are not sent after reattach", async () => {
+    const t = setup();
+    t.sock(0).open();
+    t.sock(0).drop();
+    t.type("ls\r");
+    await vi.advanceTimersByTimeAsync(250);
+    t.sock(1).open();
+    await vi.advanceTimersByTimeAsync(250); // nothing to replay: keys come back after the grace period
+    t.type("pwd\r");
+    const sent = t.sock(1).sent.filter((x) => typeof x !== "string").map((x) => new TextDecoder().decode(x as Uint8Array));
+    expect(sent).toEqual(["pwd\r"]);
+    expect(t.sock(0).sent).toEqual([]);
+  });
+
+  it("closing the tab cancels the pending retry", async () => {
+    const t = setup();
+    t.sock(0).drop();
+    t.session.dispose();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(t.sockets).toHaveLength(1);
+  });
+
+  it("closing the tab closes an attempt that is still opening", async () => {
+    const t = setup();
+    t.sock(0).drop();
+    await vi.advanceTimersByTimeAsync(250);
+    t.session.dispose();
+    expect(t.sock(1).closed).toBe(true);
+    t.sock(1).open(); await flush();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(t.sockets).toHaveLength(2);
+  });
+
+  it("an ordinary exit after a reattach shows the normal exit line", async () => {
+    const t = setup();
+    t.sock(0).drop();
+    await vi.advanceTimersByTimeAsync(250);
+    t.sock(1).open();
+    t.sock(1).recv(bytes("replayed"));
+    await flush();
+    t.sock(1).recv('{"type":"exit","code":3}');
+    t.sock(1).drop();
+    await vi.advanceTimersByTimeAsync(60_000);
+    const out = t.written.join("");
+    expect(out).toContain("process exited with code 3");
+    expect(out).not.toContain("ended while disconnected");
+    expect(t.hooks.onExit).toHaveBeenCalledWith(3, "7");
+    expect(t.sockets).toHaveLength(2);
+  });
+
+  it("a reattached socket whose first message is exit shows the ended notice", async () => {
+    const t = setup();
+    t.sock(0).drop();
+    await vi.advanceTimersByTimeAsync(250);
+    t.sock(1).open();
+    t.sock(1).recv('{"type":"exit","code":0}');
+    await flush();
+    expect(t.written.join("")).toContain("This session ended while disconnected.");
+    expect(t.live()).toEqual([]);
+  });
+
+  it("an exit long after an empty replay is an ordinary exit", async () => {
+    const t = setup();
+    t.sock(0).drop();
+    await vi.advanceTimersByTimeAsync(250);
+    t.sock(1).open();
+    t.sock(1).recv('{"type":"hello","flow":{"high":1,"step":1}}'); // a live session with no scrollback sends only the hello
+    await vi.advanceTimersByTimeAsync(250);
+    expect(t.live()).toEqual([]);
+    t.sock(1).recv('{"type":"exit","code":1}');
+    await flush();
+    const out = t.written.join("");
+    expect(out).toContain("process exited with code 1");
+    expect(out).not.toContain("ended while disconnected");
+  });
+
+  it("the notice stays until the replay has been applied", async () => {
+    const t = setup();
+    t.deferWrites(true);
+    t.sock(0).drop();
+    await vi.advanceTimersByTimeAsync(250);
+    t.sock(1).open();
+    await flush();
+    expect(t.live().map((n) => n.text)).toEqual(["Reconnecting…"]); // opened is not enough
+    t.sock(1).recv(bytes("replayed screen"));
+    expect(t.written).toContain("<reset>");
+    expect(t.live().map((n) => n.text)).toEqual(["Reconnecting…"]); // handed to the terminal, not parsed yet
+    t.type("early");
+    expect(t.sock(1).sent.filter((x) => typeof x !== "string")).toEqual([]);
+    t.applyWrites();
+    expect(t.live()).toEqual([]);
+    t.type("x");
+    expect(t.sock(1).sent.filter((x) => typeof x !== "string")).toHaveLength(1);
+  });
+
+  it("a link lost during the replay grace keeps the Reconnecting notice", async () => {
+    const t = setup();
+    t.sock(0).drop();
+    await vi.advanceTimersByTimeAsync(250);
+    t.sock(1).open();
+    await vi.advanceTimersByTimeAsync(100);
+    t.sock(1).drop();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(t.live().map((n) => n.text)).toEqual(["Reconnecting…"]);
+    t.type("x");
+    expect(t.sockets.flatMap((w) => w.sent).filter((x) => typeof x !== "string")).toEqual([]);
+    await vi.advanceTimersByTimeAsync(300);
+    t.sock(2).open();
+    t.sock(2).recv(bytes("replayed"));
+    await flush();
+    expect(t.live()).toEqual([]);
+    t.type("y");
+    expect(t.sock(2).sent.filter((x) => typeof x !== "string")).toHaveLength(1);
+  });
+
+  it("the grace period does not end the notice while a replay is being applied", async () => {
+    const t = setup();
+    t.deferWrites(true);
+    t.sock(0).drop();
+    await vi.advanceTimersByTimeAsync(250);
+    t.sock(1).open();
+    t.sock(1).recv(bytes("big replay"));
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(t.live().map((n) => n.text)).toEqual(["Reconnecting…"]);
+    t.type("x");
+    expect(t.sock(1).sent.filter((x) => typeof x !== "string")).toEqual([]);
+    t.applyWrites();
+    expect(t.live()).toEqual([]);
+  });
+});

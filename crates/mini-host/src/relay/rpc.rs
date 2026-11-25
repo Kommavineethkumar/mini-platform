@@ -36,19 +36,21 @@ const PING_EVERY: Duration = Duration::from_secs(15);
 const IDLE_LIMIT: Duration = Duration::from_secs(45);
 const SEND_LIMIT: Duration = Duration::from_secs(10);
 
+/// The socket endpoints' state: the host state and the guarded host router their calls and streams go into.
 #[derive(Clone)]
-struct Rpc {
-    state: S,
-    inner: Router,
+pub(super) struct Rpc {
+    pub(super) state: S,
+    pub(super) inner: Router,
 }
 
-/// The relay listener's app. `/_relay/rpc` sits behind the same guard as everything else, and its calls go into the
-/// guarded host router, never into this one, so a call can never reach the socket endpoint itself.
+/// The relay listener's app. `/_relay/rpc` and `/_relay/link` sit behind the same guard as everything else, and their
+/// calls go into the guarded host router, never into this one, so a call can never reach a socket endpoint itself.
 pub(super) fn router(state: S, host: Router) -> Router {
     let guard = axum::middleware::from_fn_with_state(state.clone(), gateway::guard);
     let inner = Router::new().fallback_service(host).layer(guard.clone());
     Router::new()
         .route(PATH, get(upgrade))
+        .route(super::link::PATH, get(super::link::server::upgrade))
         .route_layer(guard)
         .with_state(Rpc { state, inner: inner.clone() })
         .fallback_service(inner)
@@ -68,6 +70,43 @@ fn token_ok(t: &str) -> bool {
     !t.is_empty() && t.len() <= 512 && t.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
+/// A socket upgrade's credential. Browsers cannot set headers on a WebSocket: it is the bearer header or `?token=`
+/// alone, never both.
+pub(super) fn socket_token<'a>(uri: &'a Uri, headers: &'a HeaderMap) -> Option<&'a str> {
+    let bearer = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer "));
+    let query = uri.query().map(|q| q.strip_prefix("token=").filter(|t| token_ok(t)));
+    match (bearer, query) {
+        (Some(t), None) if token_ok(t) => Some(t),
+        (None, Some(Some(t))) => Some(t),
+        _ => None,
+    }
+}
+
+/// Who opened a socket, and the request metadata its calls and streams carry, fixed at upgrade.
+pub(super) struct SocketCaller {
+    pub(super) caller: crate::auth::Caller,
+    /// The socket's own credential as an `Authorization` value.
+    pub(super) bearer: HeaderValue,
+    pub(super) host: HeaderValue,
+    pub(super) origin: Option<HeaderValue>,
+    pub(super) user_agent: Option<HeaderValue>,
+}
+
+/// The checks every socket upgrade makes before it is accepted.
+pub(super) fn socket_caller(state: &S, uri: &Uri, headers: &HeaderMap) -> Result<SocketCaller, StatusCode> {
+    let token = socket_token(uri, headers).ok_or(StatusCode::UNAUTHORIZED)?;
+    let caller = crate::auth::resolve(state, token).map_err(|_| StatusCode::UNAUTHORIZED)?;
+    let origin = headers.get(header::ORIGIN).cloned();
+    // An opaque origin is a sandboxed app: only its own app token may open a socket there (as the guard does for HTTP).
+    if origin.as_ref().is_some_and(|o| o == "null") && !matches!(caller.kind, TokenKind::App | TokenKind::AgentRun) {
+        return Err(StatusCode::FORBIDDEN);
+    }
+    let (Some(host), Ok(bearer)) = (headers.get(header::HOST).cloned(), HeaderValue::from_str(&format!("Bearer {token}"))) else {
+        return Err(StatusCode::BAD_REQUEST);
+    };
+    Ok(SocketCaller { caller, bearer, host, origin, user_agent: headers.get(header::USER_AGENT).cloned() })
+}
+
 async fn upgrade(
     State(rpc): State<Rpc>,
     ws: WebSocketUpgrade,
@@ -75,34 +114,19 @@ async fn upgrade(
     headers: HeaderMap,
     connect: Option<Extension<ConnectInfo<SocketAddr>>>,
 ) -> Response {
-    // Browsers cannot set headers on a WebSocket: the credential is the bearer header or `?token=` alone, never both.
-    let bearer = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer "));
-    let query = uri.query().map(|q| q.strip_prefix("token=").filter(|t| token_ok(t)));
-    let token = match (bearer, query) {
-        (Some(t), None) if token_ok(t) => t,
-        (None, Some(Some(t))) => t,
-        _ => return StatusCode::UNAUTHORIZED.into_response(),
-    };
-    let Ok(caller) = crate::auth::resolve(&rpc.state, token) else {
-        return StatusCode::UNAUTHORIZED.into_response();
-    };
-    let origin = headers.get(header::ORIGIN).cloned();
-    // An opaque origin is a sandboxed app: only its own app token may open a socket there (as the guard does for HTTP).
-    if origin.as_ref().is_some_and(|o| o == "null") && !matches!(caller.kind, TokenKind::App | TokenKind::AgentRun) {
-        return StatusCode::FORBIDDEN.into_response();
-    }
-    let (Some(host), Ok(bearer)) = (headers.get(header::HOST).cloned(), HeaderValue::from_str(&format!("Bearer {token}"))) else {
-        return StatusCode::BAD_REQUEST.into_response();
+    let socket = match socket_caller(&rpc.state, &uri, &headers) {
+        Ok(socket) => socket,
+        Err(status) => return status.into_response(),
     };
     let ctx = Arc::new(Ctx {
         inner: rpc.inner,
-        bearer,
-        host,
-        origin,
-        user_agent: headers.get(header::USER_AGENT).cloned(),
+        bearer: socket.bearer,
+        host: socket.host,
+        origin: socket.origin,
+        user_agent: socket.user_agent,
         connect: connect.map(|c| c.0),
     });
-    let (state, hash) = (rpc.state, caller.token_hash);
+    let (state, hash) = (rpc.state, socket.caller.token_hash);
     ws.max_message_size(MAX_FRAME).max_frame_size(MAX_FRAME).on_upgrade(move |socket| serve(socket, state, hash, ctx))
 }
 
@@ -159,7 +183,7 @@ async fn serve(mut socket: WebSocket, state: S, hash: String, ctx: Arc<Ctx>) {
     calls.abort_all();
 }
 
-async fn send_message(socket: &mut WebSocket, message: Message) -> Result<(), ()> {
+pub(super) async fn send_message(socket: &mut WebSocket, message: Message) -> Result<(), ()> {
     tokio::time::timeout(SEND_LIMIT, socket.send(message)).await.map_err(|_| ())?.map_err(|_| ())
 }
 
@@ -167,7 +191,7 @@ async fn send(socket: &mut WebSocket, value: &Value) -> Result<(), ()> {
     send_message(socket, Message::Text(value.to_string().into())).await
 }
 
-async fn close(socket: &mut WebSocket, code: u16, reason: &'static str) {
+pub(super) async fn close(socket: &mut WebSocket, code: u16, reason: &'static str) {
     let _ = send_message(socket, Message::Close(Some(CloseFrame { code, reason: reason.into() }))).await;
 }
 
@@ -366,7 +390,7 @@ async fn collect(id: &str, response: Response) -> Value {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::super::sessions::{Scope, Session};
     use super::*;
     use axum::routing::{get, post, put};
@@ -374,20 +398,32 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use tokio_tungstenite::tungstenite::{client::IntoClientRequest, Message as M};
 
-    type Socket = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
-    const ORIGIN: &str = "https://relay.test";
+    pub(in crate::relay) type Socket =
+        tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+    pub(in crate::relay) const ORIGIN: &str = "https://relay.test";
+    /// A test route that answers with the SHA-256 (hex) of the body it received, for uploads up to `UPLOAD_MAX`.
+    pub(in crate::relay) const UPLOAD_PATH: &str = "/api/v1/test-upload";
+    pub(in crate::relay) const UPLOAD_MAX: usize = 8 * 1024 * 1024;
+    /// A test route that streams one event and then stays open.
+    pub(in crate::relay) const EVENTS_PATH: &str = "/api/v1/test-events";
+    pub(in crate::relay) const FIRST_EVENT: &str = "event: ready\ndata: {}\n\n";
 
-    struct Fixture {
+    pub(in crate::relay) struct Fixture {
         _dir: tempfile::TempDir,
-        host: crate::RunningHost,
-        addr: SocketAddr,
-        hits: Arc<AtomicUsize>,
-        finished: Arc<AtomicUsize>,
+        pub(in crate::relay) host: crate::RunningHost,
+        pub(in crate::relay) addr: SocketAddr,
+        pub(in crate::relay) hits: Arc<AtomicUsize>,
+        pub(in crate::relay) finished: Arc<AtomicUsize>,
     }
 
-    async fn fixture() -> Fixture {
+    pub(in crate::relay) async fn fixture() -> Fixture {
+        fixture_with(|builder| builder).await
+    }
+
+    /// The fixture, with `configure` applied to the host before it is built.
+    pub(in crate::relay) async fn fixture_with(configure: impl FnOnce(crate::HostBuilder) -> crate::HostBuilder) -> Fixture {
         let dir = tempfile::tempdir().unwrap();
-        let host = crate::HostBuilder::new(dir.path()).memory_keystore().port(0).build().unwrap().serve().await.unwrap();
+        let host = configure(crate::HostBuilder::new(dir.path()).memory_keystore().port(0)).build().unwrap().serve().await.unwrap();
         *host.state.relay.url_override.lock().unwrap() = Some(ORIGIN.into());
         let hits = Arc::new(AtomicUsize::new(0));
         let finished = Arc::new(AtomicUsize::new(0));
@@ -408,16 +444,29 @@ mod tests {
             .route("/api/v1/test-stream", get(|| async {
                 ([(header::CONTENT_TYPE, "text/event-stream")], Body::from_stream(futures_util::stream::pending::<Result<Bytes, std::io::Error>>()))
             }))
+            .route(EVENTS_PATH, get(|| async {
+                let first = futures_util::stream::iter([Ok::<_, std::io::Error>(Bytes::from_static(FIRST_EVENT.as_bytes()))]);
+                ([(header::CONTENT_TYPE, "text/event-stream")], Body::from_stream(first.chain(futures_util::stream::pending())))
+            }))
+            .route(
+                UPLOAD_PATH,
+                post(|body: Bytes| async move {
+                    use sha2::Digest;
+                    hex::encode(sha2::Sha256::digest(&body))
+                })
+                .layer(axum::extract::DefaultBodyLimit::max(UPLOAD_MAX)),
+            )
             .with_state(host.state.clone());
         let full = host.state.relay.router.lock().unwrap().clone().unwrap().merge(extra);
         let app = router(host.state.clone(), full);
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
+        *host.state.relay.gateway_port_override.lock().unwrap() = Some(addr.port());
         tokio::spawn(async move { axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).await.unwrap() });
         Fixture { _dir: dir, host, addr, hits, finished }
     }
 
-    fn paired(f: &Fixture, scope: Scope) -> Session {
+    pub(in crate::relay) fn paired(f: &Fixture, scope: Scope) -> Session {
         let mut sessions = f.host.state.relay.sessions.lock().unwrap();
         let invite = sessions.pair(ORIGIN, scope);
         sessions.exchange(&f.host.state, invite["token"].as_str().unwrap(), None, None).unwrap()
@@ -433,11 +482,11 @@ mod tests {
         Ok(socket)
     }
 
-    async fn connect(f: &Fixture, token: &str) -> Socket {
+    pub(in crate::relay) async fn connect(f: &Fixture, token: &str) -> Socket {
         try_connect(f, token, ORIGIN).await.unwrap()
     }
 
-    async fn call(socket: &mut Socket, frame: Value) -> Value {
+    pub(in crate::relay) async fn call(socket: &mut Socket, frame: Value) -> Value {
         socket.send(M::Text(frame.to_string().into())).await.unwrap();
         let reply = tokio::time::timeout(Duration::from_secs(3), socket.next()).await.unwrap().unwrap().unwrap();
         serde_json::from_str(reply.to_text().unwrap()).unwrap()

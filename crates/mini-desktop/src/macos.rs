@@ -919,3 +919,116 @@ pub fn import_cookies(identifier: Option<[u8; 16]>, list: Vec<Cookie>, done: Imp
         unsafe { store.setCookie_completionHandler(cookie, Some(&handler)) };
     }
 }
+
+/// WebKit's engine-level clipboard switches for one webview. Each `true` is a switch this WebKit has (in
+/// [`engine_clipboard_switches_present`]) or one now off on that webview (in [`switch_off_script_clipboard`]).
+/// The names are private WebKit ones, probed on macOS 27.2.1 / WebKit 22625.2.8.11.9 and asked for before every use.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct EngineClipboard {
+    /// The `AsyncClipboardAPIEnabled` feature: off, `navigator.clipboard` and `Clipboard` exist in no realm of the
+    /// page, child frames' initial empty documents included.
+    pub async_clipboard_api: bool,
+    /// `_setJavaScriptCanAccessClipboard:` NO: script cannot `execCommand("copy"|"cut")` without a click.
+    pub javascript_clipboard: bool,
+    /// `_setDOMPasteAllowed:` NO: script cannot `execCommand("paste")`.
+    pub dom_paste: bool,
+    /// The `DOMPasteAccessRequestsEnabled` feature: off, a page's paste never asks the person with a "Paste" button.
+    pub paste_requests: bool,
+}
+
+impl EngineClipboard {
+    pub fn all(&self) -> bool {
+        self.async_clipboard_api && self.javascript_clipboard && self.dom_paste && self.paste_requests
+    }
+}
+
+const ASYNC_CLIPBOARD_API_FEATURE: &str = "AsyncClipboardAPIEnabled";
+const PASTE_REQUESTS_FEATURE: &str = "DOMPasteAccessRequestsEnabled";
+
+/// The `+[WKPreferences _features]` entry whose key is `key`, where this WebKit lists one. `_features` starts
+/// WebKit itself, which WebKit only allows on the main thread (elsewhere it kills the process), hence the marker.
+fn webkit_feature(_mtm: MainThreadMarker, prefs_class: &objc2::runtime::AnyClass, key: &str) -> Option<Retained<AnyObject>> {
+    // SAFETY: `_features` is sent only where the class answers to it and returns an `NSArray` of `_WKFeature`
+    // objects; `key` is sent only to entries that answer to it and returns an `NSString`.
+    unsafe {
+        let listed: bool = msg_send![prefs_class, respondsToSelector: sel!(_features)];
+        if !listed {
+            return None;
+        }
+        let list: Option<Retained<AnyObject>> = msg_send![prefs_class, _features];
+        let list = list?;
+        let count: usize = msg_send![&*list, count];
+        (0..count).find_map(|i| {
+            let entry: Retained<AnyObject> = msg_send![&*list, objectAtIndex: i];
+            let keyed: bool = msg_send![&*entry, respondsToSelector: sel!(key)];
+            let name: Option<Retained<NSString>> = if keyed { msg_send![&*entry, key] } else { None };
+            name.is_some_and(|n| n.to_string() == key).then_some(entry)
+        })
+    }
+}
+
+/// The private `WKPreferences` methods the switches are sent through, as (feature toggles, script clipboard,
+/// DOM paste). Asks the class only; it does not start WebKit, so any thread may ask.
+pub fn engine_clipboard_selectors_present() -> (bool, bool, bool) {
+    let Some(prefs_class) = objc2::runtime::AnyClass::get(c"WKPreferences") else { return (false, false, false) };
+    // SAFETY: `instancesRespondToSelector:` is an NSObject class method; it only asks.
+    let has = |s: Sel| -> bool { unsafe { msg_send![prefs_class, instancesRespondToSelector: s] } };
+    (
+        has(sel!(_setEnabled:forFeature:)) && has(sel!(_isEnabledForFeature:)),
+        has(sel!(_setJavaScriptCanAccessClipboard:)) && has(sel!(_javaScriptCanAccessClipboard)),
+        has(sel!(_setDOMPasteAllowed:)) && has(sel!(_domPasteAllowed)),
+    )
+}
+
+/// Which engine clipboard switches this machine's WebKit has. Asks the classes only (no webview).
+pub fn engine_clipboard_switches_present(mtm: MainThreadMarker) -> EngineClipboard {
+    let Some(prefs_class) = objc2::runtime::AnyClass::get(c"WKPreferences") else { return EngineClipboard::default() };
+    let (toggles, javascript_clipboard, dom_paste) = engine_clipboard_selectors_present();
+    EngineClipboard {
+        async_clipboard_api: toggles && webkit_feature(mtm, prefs_class, ASYNC_CLIPBOARD_API_FEATURE).is_some(),
+        javascript_clipboard,
+        dom_paste,
+        paste_requests: toggles && webkit_feature(mtm, prefs_class, PASTE_REQUESTS_FEATURE).is_some(),
+    }
+}
+
+/// Switch script clipboard access off in WebKit itself for one webview (a window bound to another computer):
+/// called right after the webview is built, before the run loop turns, so before any of its page script runs.
+/// The preferences changed are that webview's own: wry gives every webview a new `WKWebViewConfiguration`
+/// (Mini never passes one), so other windows, and the webview a rebind to local builds, keep WebKit's defaults.
+/// What could not be switched off comes back `false`; nothing is sent that this WebKit does not answer to.
+pub fn switch_off_script_clipboard(view: &wry::WebView) -> EngineClipboard {
+    use wry::WebViewExtMacOS as _;
+    // Webviews are built on the main thread; anywhere else nothing is sent.
+    let Some(mtm) = MainThreadMarker::new() else { return EngineClipboard::default() };
+    let present = engine_clipboard_switches_present(mtm);
+    let Some(prefs_class) = objc2::runtime::AnyClass::get(c"WKPreferences") else { return EngineClipboard::default() };
+    let wk: Retained<objc2_web_kit::WKWebView> = view.webview().into_super();
+    let mut off = EngineClipboard::default();
+    // SAFETY: plain message sends on live objects on the main thread (the webview was just built there); every
+    // private selector was found by `engine_clipboard_switches_present` first, and each feature object comes from
+    // WebKit's own list. `configuration` returns a copy that shares the webview's live `preferences`.
+    unsafe {
+        let cfg: Retained<AnyObject> = msg_send![&*wk, configuration];
+        let prefs: Retained<AnyObject> = msg_send![&*cfg, preferences];
+        let feature_off = |key: &str| -> bool {
+            let Some(feature) = webkit_feature(mtm, prefs_class, key) else { return false };
+            let () = msg_send![&*prefs, _setEnabled: false, forFeature: &*feature];
+            let on: bool = msg_send![&*prefs, _isEnabledForFeature: &*feature];
+            !on
+        };
+        off.async_clipboard_api = present.async_clipboard_api && feature_off(ASYNC_CLIPBOARD_API_FEATURE);
+        off.paste_requests = present.paste_requests && feature_off(PASTE_REQUESTS_FEATURE);
+        if present.javascript_clipboard {
+            let () = msg_send![&*prefs, _setJavaScriptCanAccessClipboard: false];
+            let on: bool = msg_send![&*prefs, _javaScriptCanAccessClipboard];
+            off.javascript_clipboard = !on;
+        }
+        if present.dom_paste {
+            let () = msg_send![&*prefs, _setDOMPasteAllowed: false];
+            let on: bool = msg_send![&*prefs, _domPasteAllowed];
+            off.dom_paste = !on;
+        }
+    }
+    off
+}

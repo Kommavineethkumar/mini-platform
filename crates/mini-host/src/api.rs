@@ -166,8 +166,18 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
     }
     root.route("/shared/v1/fonts/{name}", get(assets::shared_font))
         .route("/apps/{id}/{version}/{*path}", get(assets::app_asset))
+        .route("/_grant/{grant}/apps/{id}/{version}/{*path}", get(assets::granted_app_asset))
         .fallback(assets::shell)
         .with_state(state)
+}
+
+/// Adds `/api/v1/environments` on a desktop host. The routes authenticate themselves (`Manager::routes`), the same
+/// way here as on every environment's endpoint.
+pub fn environments(app: Router, manager: Option<&std::sync::Arc<crate::environments::Manager>>) -> Router {
+    match manager {
+        Some(manager) => app.merge(manager.routes()),
+        None => app,
+    }
 }
 
 async fn api_not_found() -> ApiError {
@@ -203,6 +213,7 @@ async fn status(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
     ok(json!({
         "version": env!("CARGO_PKG_VERSION"),
         "api": mini_contract::HOST_API_VERSION,
+        "shellBuild": crate::assets::shell_build_id(),
         "role": s.role,
         "profile": s.profile,
         "uptimeMs": s.started.elapsed().as_millis() as u64,
@@ -214,6 +225,7 @@ async fn status(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
         "portals": portals,
         "vaultUnlocked": s.vault.as_ref().and_then(|v| v.status().ok()).and_then(|v| v["locked"].as_bool()).map(|locked| !locked).unwrap_or(false),
         "relaySession": c.relay_session,
+        "relayScope": c.relay_session.as_ref().map(|_| if c.read_only { "read-only" } else { "full" }),
     }))
 }
 

@@ -295,6 +295,10 @@ async fn install_review_contexts_settings_kv_uninstall() {
     let (st, body) = t.get("/api/v1/status", &t.shell).await;
     assert_eq!(st, 200);
     assert_eq!(body["version"], env!("CARGO_PKG_VERSION"));
+    // `assets` is private to the crate; the value itself is pinned against the embedded shell by assets::tests.
+    let build = body["shellBuild"].as_str().expect("status reports shellBuild");
+    assert_eq!(build.len(), 64);
+    assert!(build.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')));
     let (st, body) = t.get("/api/v1/status", "nope").await;
     assert_eq!(st, 401);
     assert_eq!(body["error"]["code"], "unauthenticated");
@@ -1983,6 +1987,361 @@ async fn decide_records_the_surface() {
     let last = r["request"].as_str().unwrap().to_string();
     let (st, _) = t.post(&format!("/api/v1/requests/{last}/decide"), &ext, json!({ "decision": "allow_once", "via": "menubar" })).await;
     assert_eq!(st, 403);
+    t.host.stop().await.unwrap();
+}
+
+/// Asks the local host for `path` with browser `headers`; answers status, `Access-Control-Allow-Origin`
+/// and `Referrer-Policy`.
+async fn ask_local(t: &T, path: &str, headers: &[(&str, &str)]) -> (u16, Option<String>, Option<String>) {
+    let mut request = reqwest::Client::new().get(t.url(path));
+    for (name, value) in headers {
+        request = request.header(*name, *value);
+    }
+    let response = request.send().await.unwrap();
+    let header = |name: &str| response.headers().get(name).map(|v| v.to_str().unwrap().to_owned());
+    (response.status().as_u16(), header("access-control-allow-origin"), header("referrer-policy"))
+}
+
+const LOCAL_APP_FILE: &str = "/apps/dev.test.notes/1.0.0/ui/index.html";
+
+async fn with_notes() -> T {
+    let t = start(false).await;
+    let pkg = notes_pkg(&t.pkgs);
+    t.install(&pkg, json!({ "kind": "user" }), &[]).await;
+    t
+}
+
+#[tokio::test]
+async fn a_local_app_file_is_not_readable_from_another_sites_sandboxed_frame() {
+    let t = with_notes().await;
+    for headers in [
+        &[("origin", "null")][..],
+        &[("origin", "null"), ("referer", "https://evil.example/")],
+        &[("origin", "null"), ("referer", "http://127.0.0.1:1/")],
+    ] {
+        let (status, allow, _) = ask_local(&t, LOCAL_APP_FILE, headers).await;
+        assert_eq!(status, 403, "{headers:?}");
+        assert_eq!(allow, None, "{headers:?}");
+    }
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_local_app_file_is_not_included_by_a_cross_site_script() {
+    let t = with_notes().await;
+    let headers = [("sec-fetch-site", "cross-site"), ("referer", "https://evil.example/")];
+    assert_eq!(ask_local(&t, LOCAL_APP_FILE, &headers).await.0, 403);
+    let (status, ..) = ask_local(&t, LOCAL_APP_FILE, &[("sec-fetch-site", "cross-site")]).await;
+    assert_eq!(status, 403);
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_sandboxed_frame_of_the_local_shell_still_loads_its_app_file() {
+    let t = with_notes().await;
+    // The shell page frames the app with `referrerpolicy="no-referrer"`: a same-origin navigation.
+    let (status, _, policy) = ask_local(&t, LOCAL_APP_FILE, &[("sec-fetch-site", "same-origin")]).await;
+    assert_eq!(status, 200);
+    assert_eq!(policy.as_deref(), Some(mini_host::auth::APP_REFERRER_POLICY));
+    // The frame's own requests (an opaque frame: `cross-site`) load under the grant its page got
+    // (Task 19: the public path no longer serves a `cross-site` request, whatever its Referer).
+    let own = format!("{}/", t.base);
+    let headers = [("origin", "null"), ("referer", own.as_str()), ("sec-fetch-site", "cross-site")];
+    let grant = notes_grant_path(&t).await;
+    let (status, allow, _) = ask_local(&t, &grant, &headers).await;
+    assert_eq!(status, 200);
+    assert_eq!(allow.as_deref(), Some("null"));
+    assert_eq!(ask_local(&t, LOCAL_APP_FILE, &headers).await.0, 403);
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn the_local_shell_is_served_to_a_navigation_and_its_own_pages_only() {
+    let t = with_notes().await;
+    // A typed navigation or the desktop window's first load.
+    assert_eq!(ask_local(&t, "/", &[]).await.0, 200);
+    assert_eq!(ask_local(&t, "/", &[("sec-fetch-site", "none")]).await.0, 200);
+    let own = format!("{}/", t.base);
+    assert_eq!(ask_local(&t, "/", &[("referer", own.as_str())]).await.0, 200);
+    for headers in [
+        &[("sec-fetch-site", "cross-site")][..],
+        &[("origin", "null")],
+        &[("referer", "https://evil.example/")],
+    ] {
+        assert_eq!(ask_local(&t, "/", headers).await.0, 403, "{headers:?}");
+    }
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_made_up_token_does_not_open_a_local_app_file_to_another_site() {
+    let t = with_notes().await;
+    for page in [&[("origin", "null")][..], &[("origin", "null"), ("referer", "https://evil.example/")]] {
+        for path in [LOCAL_APP_FILE, "/"] {
+            let headers = [page, &[("authorization", "Bearer x")]].concat();
+            let (status, allow, _) = ask_local(&t, path, &headers).await;
+            assert_eq!(status, 403, "{path} {headers:?}");
+            if path == LOCAL_APP_FILE {
+                assert_eq!(allow, None, "{headers:?}");
+            }
+        }
+    }
+    t.host.stop().await.unwrap();
+}
+
+/// Asks the local host for `path` with browser `headers`, following no redirect: status, `Location`,
+/// `Content-Security-Policy`.
+async fn ask_local_once(t: &T, path: &str, headers: &[(&str, &str)]) -> (u16, Option<String>, Option<String>) {
+    let client = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).build().unwrap();
+    let mut request = client.get(t.url(path));
+    for (name, value) in headers {
+        request = request.header(*name, *value);
+    }
+    let response = request.send().await.unwrap();
+    let header = |name: &str| response.headers().get(name).map(|v| v.to_str().unwrap().to_owned());
+    (response.status().as_u16(), header("location"), header("content-security-policy"))
+}
+
+/// Sends `target` exactly as written (an HTTP client would normalise `..` and `%2e%2e`); the status.
+async fn raw_status(t: &T, target: &str) -> u16 {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let addr = t.base.trim_start_matches("http://");
+    let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
+    let request = format!("GET {target} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n");
+    stream.write_all(request.as_bytes()).await.unwrap();
+    let mut reply = String::new();
+    stream.read_to_string(&mut reply).await.unwrap();
+    reply.split(' ').nth(1).unwrap().parse().unwrap()
+}
+
+/// The grant path the shell's navigation to the notes app's page gets.
+async fn notes_grant_path(t: &T) -> String {
+    let (status, location, _) = ask_local_once(t, LOCAL_APP_FILE, &[("sec-fetch-site", "same-origin")]).await;
+    assert_eq!(status, 307);
+    location.unwrap()
+}
+
+/// The path the shell really navigates to names the package by `version~sha256` (`app_asset_selector`): its
+/// redirect is `no-store`, the grant covers exactly that selector (not the bare version, not another digest), the
+/// CSP names the grant path with it, and an ETag revalidation is answered `304` only under the live grant, never
+/// to a request the same-server rules refuse.
+#[tokio::test]
+async fn a_version_and_sha256_selector_is_served_under_a_grant_for_exactly_that_selector() {
+    async fn ask(t: &T, path: &str, headers: &[(&str, &str)]) -> reqwest::Response {
+        let client = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).build().unwrap();
+        let mut request = client.get(t.url(path));
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
+        request.send().await.unwrap()
+    }
+    fn header(response: &reqwest::Response, name: &str) -> Option<String> {
+        response.headers().get(name).map(|v| v.to_str().unwrap().to_owned())
+    }
+    let t = start(false).await;
+    let installed = t.install(&notes_pkg(&t.pkgs), json!({ "kind": "user" }), &[]).await;
+    let sha = installed["sha256"].as_str().unwrap().to_owned();
+    let public = format!("/apps/dev.test.notes/1.0.0~{sha}/ui/index.html");
+
+    let redirect = ask(&t, &public, &[("sec-fetch-site", "same-origin")]).await;
+    assert_eq!(redirect.status(), 307);
+    assert_eq!(header(&redirect, "cache-control").as_deref(), Some("no-store"));
+    let granted = header(&redirect, "location").unwrap();
+    assert!(granted.starts_with("/_grant/") && granted.ends_with(&public), "{granted}");
+
+    let served = ask(&t, &granted, &[]).await;
+    assert_eq!(served.status(), 200);
+    let csp = header(&served, "content-security-policy").unwrap();
+    let own = granted.strip_suffix("ui/index.html").unwrap();
+    assert!(csp.contains(&format!("{}{own}", t.base)), "{csp}");
+    assert!(!csp.contains(&format!("{}/apps/", t.base)), "{csp}");
+    let etag = header(&served, "etag").unwrap();
+    assert_eq!(ask(&t, &granted, &[("if-none-match", &etag)]).await.status(), 304);
+
+    let other_digest = "0".repeat(64);
+    for selector in ["1.0.0".to_owned(), format!("1.0.0~{other_digest}")] {
+        let elsewhere = granted.replace(&format!("1.0.0~{sha}"), &selector);
+        let response = ask(&t, &elsewhere, &[("if-none-match", "*")]).await;
+        assert_eq!(response.status(), 403, "{elsewhere}");
+        assert!(header(&response, "etag").is_none(), "{elsewhere}");
+    }
+    let refusals: [&[(&str, &str)]; 3] = [
+        &[("sec-fetch-site", "cross-site"), ("if-none-match", &etag)],
+        &[("origin", "null"), ("if-none-match", &etag)],
+        &[("referer", "https://evil.example/"), ("if-none-match", "*")],
+    ];
+    for headers in refusals {
+        let response = ask(&t, &public, headers).await;
+        assert_eq!(response.status(), 403, "{headers:?}");
+        assert!(header(&response, "etag").is_none(), "{headers:?}");
+    }
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn an_app_frame_cannot_get_another_apps_file() {
+    let t = with_notes().await;
+    // A second installed app, whose real file the shell itself can open.
+    let other = simple_pkg(&t.pkgs, "dev.test.other", json!([]));
+    t.install(&other, json!({ "kind": "user" }), &[]).await;
+    const OTHER_APP_FILE: &str = "/apps/dev.test.other/0.1.0/ui/index.html";
+    let (status, location, _) = ask_local_once(&t, OTHER_APP_FILE, &[("sec-fetch-site", "same-origin")]).await;
+    assert_eq!(status, 307);
+    let opened = ask_local_once(&t, &location.unwrap(), &[("origin", "null"), ("sec-fetch-site", "cross-site")]).await;
+    assert_eq!(opened.0, 200, "the file exists and the shell's grant opens it");
+    // A sandboxed app frame says `cross-site` or `same-site`, with a Referer that is the origin only.
+    let own = format!("{}/", t.base);
+    for site in ["cross-site", "same-site"] {
+        let headers = [("origin", "null"), ("referer", own.as_str()), ("sec-fetch-site", site)];
+        let (status, location, csp) = ask_local_once(&t, OTHER_APP_FILE, &headers).await;
+        assert_eq!(status, 403, "{site}");
+        assert_eq!((location, csp), (None, None), "{site}");
+    }
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn an_app_frame_cannot_get_a_grant_by_naming_its_own_app() {
+    let t = with_notes().await;
+    let page = format!("{}{LOCAL_APP_FILE}", t.base);
+    for referer in [format!("{}/", t.base), page] {
+        let headers = [("origin", "null"), ("referer", referer.as_str()), ("sec-fetch-site", "cross-site")];
+        let (status, location, _) = ask_local_once(&t, LOCAL_APP_FILE, &headers).await;
+        assert_eq!(status, 403, "{referer}");
+        assert_eq!(location, None, "{referer}");
+    }
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn the_shell_frame_navigation_gets_a_grant_and_the_frame_loads_its_own_files() {
+    let t = with_notes().await;
+    for site in ["same-origin", "none"] {
+        let (status, location, _) = ask_local_once(&t, LOCAL_APP_FILE, &[("sec-fetch-site", site)]).await;
+        assert_eq!(status, 307, "{site}");
+        assert!(location.unwrap().starts_with("/_grant/"), "{site}");
+    }
+    // Every navigation gets a fresh grant.
+    assert_ne!(notes_grant_path(&t).await, notes_grant_path(&t).await);
+    // The opaque frame then asks under the grant path with nothing to say who it is.
+    let grant = notes_grant_path(&t).await;
+    let headers = [("origin", "null"), ("sec-fetch-site", "cross-site")];
+    let (status, _, csp) = ask_local_once(&t, &grant, &headers).await;
+    assert_eq!(status, 200);
+    let csp = csp.unwrap();
+    let own = grant.strip_suffix("ui/index.html").unwrap();
+    let port = local_port(&t);
+    assert!(csp.contains(&format!("img-src 'self' data: blob: http://127.0.0.1:{port}{own}")), "{csp}");
+    assert!(csp.contains(&format!("http://127.0.0.1:{port}{own}")), "{csp}");
+    // Images: the own path and the icon endpoint, not the host.
+    let (img, _) = csp.split_once("; connect-src").unwrap();
+    assert!(img.contains(&format!("http://127.0.0.1:{port}/api/v1/apps/")), "{csp}");
+    assert!(!img.contains(&format!("http://127.0.0.1:{port} ")), "{csp}");
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_grant_for_one_app_does_not_open_another() {
+    let t = with_notes().await;
+    let grant = notes_grant_path(&t).await;
+    let own = grant.strip_suffix("ui/index.html").unwrap().to_owned();
+    assert_eq!(raw_status(&t, &format!("{own}ui/index.html")).await, 200);
+    let (base, _) = own.split_once("/apps/").unwrap();
+    for target in [
+        format!("{base}/apps/dev.test.notes/1.0.01/ui/index.html"),
+        format!("{base}/apps/dev.test.notes/1.0/ui/index.html"),
+        format!("{base}/apps/dev.test.other/1.0.0/main.js"),
+        format!("{own}../../other/1.0.0/main.js"),
+        format!("{own}%2e%2e/%2e%2e/other/1.0.0/main.js"),
+        format!("{own}%2E%2E%2fother/1.0.0/main.js"),
+        format!("{own}ui/..%2f..%2f..%2fother/1.0.0/main.js"),
+        format!("{base}/apps/dev.test.notes/%2e%2e/dev.test.other/1.0.0/main.js"),
+        format!("{base}x/apps/dev.test.notes/1.0.0/ui/index.html"),
+        "/_grant/not-a-grant/apps/dev.test.notes/1.0.0/ui/index.html".to_owned(),
+    ] {
+        assert_eq!(raw_status(&t, &target).await, 403, "{target}");
+    }
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_browser_without_fetch_metadata_keeps_the_old_rule() {
+    let t = with_notes().await;
+    let own = format!("{}/", t.base);
+    // The old rule: no headers (typed, or the first load) and an own Referer pass.
+    for headers in [&[][..], &[("referer", own.as_str())], &[("origin", "null"), ("referer", own.as_str())]] {
+        let (status, location, _) = ask_local_once(&t, LOCAL_APP_FILE, headers).await;
+        assert_eq!(status, 307, "{headers:?}");
+        assert!(location.unwrap().starts_with("/_grant/"), "{headers:?}");
+    }
+    // And what it refused stays refused, whatever the browser sends.
+    for headers in [
+        &[("origin", "null")][..],
+        &[("referer", "https://evil.example/")],
+        &[("origin", "null"), ("referer", "https://evil.example/")],
+    ] {
+        let (status, location, _) = ask_local_once(&t, LOCAL_APP_FILE, headers).await;
+        assert_eq!((status, location), (403, None), "{headers:?}");
+    }
+    t.host.stop().await.unwrap();
+}
+
+/// Asks the local host for `path` as if the browser had reached it under `host` (`Host` and, as a
+/// page there would, `Referer`); answers status and body.
+async fn ask_local_as(t: &T, path: &str, host: &str) -> (u16, String) {
+    let response = reqwest::Client::new()
+        .get(t.url(path))
+        .header("host", host)
+        .header("referer", format!("http://{host}/"))
+        .header("sec-fetch-site", "same-origin")
+        .send()
+        .await
+        .unwrap();
+    (response.status().as_u16(), response.text().await.unwrap())
+}
+
+/// The local host's port.
+fn local_port(t: &T) -> &str {
+    t.base.rsplit_once(':').unwrap().1
+}
+
+/// `Host` values a page rebound to 127.0.0.1 (or reaching it some other way) sends: any name but
+/// this server's own.
+fn rebound_names(t: &T) -> Vec<String> {
+    let port = local_port(t);
+    vec![format!("evil.example:{port}"), "evil.example".into(), "127.0.0.1:1".into(), format!("relay.test:{port}")]
+}
+
+#[tokio::test]
+async fn a_rebound_host_name_gets_no_local_app_file() {
+    let t = with_notes().await;
+    for host in rebound_names(&t) {
+        let (status, body) = ask_local_as(&t, LOCAL_APP_FILE, &host).await;
+        assert_eq!((status, body.as_str()), (403, mini_host::auth::NOT_OWN_NAME), "{host}");
+    }
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_rebound_host_name_gets_no_shell_file() {
+    let t = with_notes().await;
+    for host in rebound_names(&t) {
+        for path in ["/", "/assets/index.js", "/settings"] {
+            let (status, body) = ask_local_as(&t, path, &host).await;
+            assert_eq!((status, body.as_str()), (403, mini_host::auth::NOT_OWN_NAME), "{host} {path}");
+        }
+    }
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn the_loopback_host_still_loads_the_shell_and_its_app_files() {
+    let t = with_notes().await;
+    let port = local_port(&t);
+    for host in [format!("127.0.0.1:{port}"), format!("localhost:{port}"), format!("[::1]:{port}")] {
+        assert_eq!(ask_local_as(&t, "/", &host).await.0, 200, "{host}");
+        assert_eq!(ask_local_as(&t, LOCAL_APP_FILE, &host).await.0, 200, "{host}");
+    }
     t.host.stop().await.unwrap();
 }
 

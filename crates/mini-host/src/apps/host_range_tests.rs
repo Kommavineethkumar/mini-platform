@@ -124,9 +124,11 @@ fn an_update_outside_the_range_is_refused_and_the_installed_version_keeps_workin
     assert!(now.enabled, "still enabled");
     assert_eq!(now.dir, v1.dir, "the registry row still points at the installed version's directory");
     assert!(v1.dir.join("manifest.json").is_file(), "the installed version's files are still there");
-    assert!(v1.dir.ends_with("1.0.0"), "{:?}", v1.dir);
     assert!(state.store.grant_list(Some(ID)).unwrap().is_empty(), "no grants appeared");
-    assert!(!state.packages_dir().join(ID).join("2.0.0").exists(), "the new version was not unpacked");
+    // A package unpacks to a folder named by its hash, so the refused version shows as a second folder.
+    let unpacked: Vec<std::path::PathBuf> =
+        std::fs::read_dir(state.packages_dir().join(ID)).unwrap().map(|entry| entry.unwrap().path()).collect();
+    assert_eq!(unpacked, vec![v1.dir.clone()], "the new version was not unpacked");
 }
 
 #[test]

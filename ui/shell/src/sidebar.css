@@ -516,3 +516,20 @@ html:root[data-motion="reduced"][data-pack-lists] .sidebar.sheet { animation-nam
 }
 html:root[data-motion="reduced"][data-pack-narrow="sheet"] .sidebar.sheet { animation-name: mini-fade; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"])[data-pack-narrow="sheet"] .sidebar.sheet { animation-name: mini-fade; } }
+
+/* Environment switcher (frame/EnvironmentMenu.tsx) and the badge in a window bound to a remote environment */
+.env-item { display: flex; flex-direction: column; }
+.env-row { display: flex; align-items: center; gap: 2px; }
+.env-row > .mi { flex: 1; min-width: 0; }
+.env-err { padding: 0 8px 4px 30px; font-size: calc(11px * var(--text-scale, 1)); color: var(--danger-ink); overflow-wrap: anywhere; }
+.env-form { display: flex; flex-direction: column; gap: 8px; padding: 4px 8px 6px; }
+.env-actions { display: flex; gap: 6px; justify-content: flex-end; }
+.sb-env { display: flex; flex-direction: column; gap: 1px; padding: 0 14px 6px; min-width: 0; font-size: calc(11px * var(--text-scale, 1)); color: var(--sb-label3); }
+.sb-env.rail { padding: 4px 2px; align-items: center; text-align: center; }
+.sb-env-line { display: flex; gap: 6px; min-width: 0; }
+.sb-env.rail .sb-env-line { flex-direction: column; gap: 0; }
+.sb-env-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.sb-env-state { flex: none; }
+.sb-env[data-state="revoked"] .sb-env-state, .sb-env[data-state="mismatch"] .sb-env-state, .sb-env[data-state="port-in-use"] .sb-env-state { color: var(--warn-ink); }
+.sb-env-note { overflow-wrap: anywhere; }
+.env-group { border: 0; margin: 0; padding: 0; min-width: 0; }

@@ -3,13 +3,14 @@ mod config;
 pub(crate) mod credentials;
 mod devices;
 pub mod dns;
-mod gateway;
+pub mod link;
+pub(crate) mod gateway;
 mod power;
 pub mod provisioning;
 mod registry;
 mod rpc;
 mod sandbox;
-mod sessions;
+pub mod sessions;
 pub mod tunnel;
 pub mod warp;
 
@@ -55,7 +56,10 @@ pub struct Relay {
     registry_mode: Mutex<String>,
     /// Tests only: pretend a tunnel is running at this origin so the real gateway guard can be driven over HTTP.
     #[cfg(test)]
-    url_override: Mutex<Option<String>>,
+    pub(crate) url_override: Mutex<Option<String>>,
+    /// Tests only: the port a test serves the gateway on, standing in for the running gateway's.
+    #[cfg(test)]
+    gateway_port_override: Mutex<Option<u16>>,
 }
 
 impl Relay {
@@ -86,6 +90,8 @@ impl Relay {
             session_epoch: AtomicU64::new(0),
             #[cfg(test)]
             url_override: Default::default(),
+            #[cfg(test)]
+            gateway_port_override: Default::default(),
         })
     }
 }
@@ -141,6 +147,16 @@ impl Relay {
             let (phase, url) = r.tunnel.status();
             phase.is_up().then_some(url).flatten()
         })
+    }
+
+    /// The loopback port the gateway listens on while the relay runs: the link dials it for WebSocket streams, so
+    /// they pass the same guard as a socket opened through the tunnel.
+    pub(crate) fn gateway_port(&self) -> Option<u16> {
+        #[cfg(test)]
+        if let Some(port) = *self.gateway_port_override.lock().unwrap() {
+            return Some(port);
+        }
+        self.runtime.lock().unwrap().as_ref().map(|r| r.port)
     }
 
     fn snapshot(&self, state: &S) -> anyhow::Result<Value> {
@@ -604,7 +620,9 @@ async fn list_devices(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
 
 async fn forget_device(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
     c.need_sc()?;
-    if !devices::revoke(&s, &id).map_err(failure)? {
+    // Also signs out the sessions it opened, so a link it is holding open closes now rather than at its next redeem.
+    let forgotten = s.relay.sessions.lock().unwrap().forget_device(&s, &id).map_err(failure)?;
+    if !forgotten {
         return Err(err(ErrorCode::NotFound, "Remembered device not found."));
     }
     Ok(Json(json!({"forgotten": true})))
@@ -638,7 +656,7 @@ async fn test_warp(c: Caller) -> ApiResult<Json<warp::WarpTestResult>> {
 }
 
 #[cfg(test)]
-mod device_tests;
+pub(crate) mod device_tests;
 #[cfg(test)]
 mod lifecycle_tests;
 #[cfg(test)]

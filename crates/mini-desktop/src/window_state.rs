@@ -39,12 +39,73 @@ pub struct WindowState {
     pub y: Option<f64>,
     #[serde(default)]
     pub maximized: bool,
+    /// The environment the window showed (`None`: the running host). Files written before environments existed
+    /// have no such field and load as local; an id of the wrong shape loads as local too.
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "lenient_environment")]
+    pub environment: Option<EnvironmentId>,
 }
 
 impl Default for WindowState {
     fn default() -> Self {
-        WindowState { width: DEFAULT_WIDTH, height: DEFAULT_HEIGHT, x: None, y: None, maximized: false }
+        WindowState { width: DEFAULT_WIDTH, height: DEFAULT_HEIGHT, x: None, y: None, maximized: false, environment: None }
     }
+}
+
+/// A remembered environment id (see [`crate::ipc::is_environment_id`]). Stored inline, not on the heap, so a
+/// [`WindowState`] stays `Copy`; on disk it is a plain string.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct EnvironmentId {
+    len: u8,
+    bytes: [u8; crate::ipc::MAX_ENVIRONMENT_ID],
+}
+
+impl EnvironmentId {
+    /// `None` unless `s` has the shape of an environment id. [`crate::ipc::LOCAL_ENVIRONMENT`] is a valid id, but
+    /// callers store local as `None`: see [`EnvironmentId::remote`].
+    pub fn new(s: &str) -> Option<EnvironmentId> {
+        if !crate::ipc::is_environment_id(s) {
+            return None;
+        }
+        let mut bytes = [0u8; crate::ipc::MAX_ENVIRONMENT_ID];
+        bytes[..s.len()].copy_from_slice(s.as_bytes());
+        Some(EnvironmentId { len: s.len() as u8, bytes })
+    }
+
+    /// The id to remember for `s`: `None` for the running host (or an id of the wrong shape).
+    pub fn remote(s: &str) -> Option<EnvironmentId> {
+        if s == crate::ipc::LOCAL_ENVIRONMENT { None } else { Self::new(s) }
+    }
+
+    pub fn as_str(&self) -> &str {
+        // Only built from a validated ASCII `&str` in `new`.
+        std::str::from_utf8(&self.bytes[..self.len as usize]).unwrap_or_default()
+    }
+}
+
+impl std::fmt::Debug for EnvironmentId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("EnvironmentId").field(&self.as_str()).finish()
+    }
+}
+
+impl Serialize for EnvironmentId {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for EnvironmentId {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let s = String::deserialize(d)?;
+        EnvironmentId::new(&s).ok_or_else(|| serde::de::Error::custom("not an environment id"))
+    }
+}
+
+/// A stored environment that is missing, not a string, local or malformed is the running host: never a reason to
+/// lose the rest of the file.
+fn lenient_environment<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<EnvironmentId>, D::Error> {
+    let v = Option::<serde_json::Value>::deserialize(d)?;
+    Ok(v.as_ref().and_then(|v| v.as_str()).and_then(EnvironmentId::remote))
 }
 
 /// A monitor's logical rectangle `(x, y, w, h)`.
@@ -197,8 +258,10 @@ pub fn changed_workspace(payload: &serde_json::Map<String, serde_json::Value>) -
     (!ws.is_empty()).then(|| ws.to_string())
 }
 
-/// One pop-out that was open: what it showed and where it sat.
+/// One pop-out that was open: what it showed and where it sat. The environment it showed is its geometry's
+/// (`geometry.environment`, `None`: the running host), as for the main window.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(from = "OpenPopFile")]
 pub struct OpenPop {
     pub app_id: String,
     pub view_id: String,
@@ -207,6 +270,28 @@ pub struct OpenPop {
     #[serde(default)]
     pub title: String,
     pub geometry: WindowState,
+}
+
+/// [`OpenPop`] as read. The first build that remembered environments (commit 0c8b3224) wrote a pop-out's
+/// environment beside its geometry rather than in it; such a file still loads, read as leniently as the geometry's.
+#[derive(Deserialize)]
+struct OpenPopFile {
+    app_id: String,
+    view_id: String,
+    #[serde(default)]
+    params: Option<serde_json::Value>,
+    #[serde(default)]
+    title: String,
+    geometry: WindowState,
+    #[serde(default, deserialize_with = "lenient_environment")]
+    environment: Option<EnvironmentId>,
+}
+
+impl From<OpenPopFile> for OpenPop {
+    fn from(f: OpenPopFile) -> OpenPop {
+        let geometry = WindowState { environment: f.geometry.environment.or(f.environment), ..f.geometry };
+        OpenPop { app_id: f.app_id, view_id: f.view_id, params: f.params, title: f.title, geometry }
+    }
 }
 
 /// The pop-outs that are open, per workspace (`<profile>/windows-open.json`). Written whenever one opens, closes
@@ -296,7 +381,7 @@ pub fn place_pop(saved: Option<WindowState>, anchor: Option<(f64, f64)>, open: u
     let min = (POP_MIN_WIDTH, POP_MIN_HEIGHT);
     let default = (POP_DEFAULT_WIDTH, POP_DEFAULT_HEIGHT);
     let remembered_pos = saved.is_some_and(|s| s.x.is_some() && s.y.is_some());
-    let base = saved.unwrap_or(WindowState { width: default.0, height: default.1, x: None, y: None, maximized: false });
+    let base = saved.unwrap_or(WindowState { width: default.0, height: default.1, x: None, y: None, maximized: false, environment: None });
     let mut s = base.sanitized_with(monitors, min, default);
     if monitors.is_empty() {
         return s;
@@ -389,8 +474,48 @@ mod tests {
             view_id: "main".into(),
             params: Some(serde_json::json!({ "note": "n_1" })),
             title: "Notes".into(),
-            geometry: WindowState { width: 700.0, height: 500.0, x, y, maximized: false },
+            geometry: WindowState { width: 700.0, height: 500.0, x, y, maximized: false, environment: None },
         }
+    }
+
+    #[test]
+    fn the_environment_round_trips_and_old_files_load_as_local() {
+        let dir = tempfile::tempdir().unwrap();
+        let env = EnvironmentId::new("env_0123456789ab");
+        let mut o = OpenPops::default();
+        let pop = open_pop("notes", Some(10.0), Some(20.0));
+        o.set(POP_WORKSPACE, vec![OpenPop { geometry: WindowState { environment: env, ..pop.geometry }, ..pop }]);
+        o.save(dir.path());
+        assert_eq!(OpenPops::load(dir.path()).get(POP_WORKSPACE)[0].geometry.environment.map(|e| e.as_str().to_string()).as_deref(), Some("env_0123456789ab"));
+        let written = std::fs::read_to_string(OpenPops::path(dir.path())).unwrap();
+        assert_eq!(written.matches("env_0123456789ab").count(), 1, "{written}");
+
+        // a windows-open.json written by commit 0c8b3224 (the environment beside the geometry) still loads
+        let first = r#"{"version":1,"by_workspace":{"":[{"app_id":"notes","view_id":"main","title":"Notes","geometry":{"width":700.0,"height":500.0},"environment":"env_0123456789ab"},{"app_id":"notes","view_id":"main","title":"Notes","geometry":{"width":700.0,"height":500.0},"environment":"a/b"}]}}"#;
+        std::fs::write(OpenPops::path(dir.path()), first).unwrap();
+        let pops = OpenPops::load(dir.path());
+        assert_eq!(pops.get(POP_WORKSPACE).iter().map(|p| p.geometry.environment).collect::<Vec<_>>(), vec![env, None]);
+
+        let main = WindowState { environment: env, ..WindowState::default() };
+        main.save(dir.path());
+        assert_eq!(WindowState::load(dir.path()).environment, env);
+        assert_eq!(WindowState::load(dir.path()).sanitized(&[SCREEN]).environment, env);
+
+        // a windows-open.json written before environments existed: every pop-out is local
+        let old = r#"{"version":1,"by_workspace":{"":[{"app_id":"notes","view_id":"main","title":"Notes","geometry":{"width":700.0,"height":500.0}}]}}"#;
+        std::fs::write(OpenPops::path(dir.path()), old).unwrap();
+        let pops = OpenPops::load(dir.path());
+        assert_eq!(pops.get(POP_WORKSPACE).len(), 1);
+        assert_eq!(pops.get(POP_WORKSPACE)[0].geometry.environment, None);
+        // and a window.json without the field, or with a local or malformed id, is local
+        for body in [r#"{"width":1200.0,"height":800.0}"#, r#"{"width":1200.0,"height":800.0,"environment":"local"}"#, r#"{"width":1200.0,"height":800.0,"environment":"a/b"}"#, r#"{"width":1200.0,"height":800.0,"environment":7}"#] {
+            std::fs::write(WindowState::path(dir.path()), body).unwrap();
+            let s = WindowState::load(dir.path());
+            assert_eq!((s.width, s.environment), (1200.0, None), "{body}");
+        }
+        assert_eq!(serde_json::to_value(WindowState::default()).unwrap().get("environment"), None);
+        assert_eq!(EnvironmentId::remote("local"), None);
+        assert_eq!(EnvironmentId::new(&"a".repeat(crate::ipc::MAX_ENVIRONMENT_ID + 1)), None);
     }
 
     #[test]
@@ -520,7 +645,7 @@ mod tests {
     #[test]
     fn round_trips_through_the_profile_dir() {
         let dir = tempfile::tempdir().unwrap();
-        let s = WindowState { width: 1400.0, height: 900.0, x: Some(40.0), y: Some(30.0), maximized: true };
+        let s = WindowState { width: 1400.0, height: 900.0, x: Some(40.0), y: Some(30.0), maximized: true, environment: None };
         s.save(dir.path());
         assert_eq!(WindowState::load(dir.path()), s);
         assert!(dir.path().join("window.json").exists());
@@ -540,15 +665,15 @@ mod tests {
 
     #[test]
     fn sizes_respect_the_minimum() {
-        let s = WindowState { width: 300.0, height: 100.0, x: None, y: None, maximized: false }.sanitized(&[SCREEN]);
+        let s = WindowState { width: 300.0, height: 100.0, x: None, y: None, maximized: false, environment: None }.sanitized(&[SCREEN]);
         assert_eq!((s.width, s.height), (MIN_WIDTH, MIN_HEIGHT));
-        let s = WindowState { width: f64::NAN, height: 1e9, x: None, y: None, maximized: false }.sanitized(&[SCREEN]);
+        let s = WindowState { width: f64::NAN, height: 1e9, x: None, y: None, maximized: false, environment: None }.sanitized(&[SCREEN]);
         assert_eq!((s.width, s.height), (DEFAULT_WIDTH, 16_000.0));
     }
 
     #[test]
     fn saved_positions_clamp_to_current_monitors() {
-        let on = WindowState { width: 1200.0, height: 800.0, x: Some(100.0), y: Some(50.0), maximized: false };
+        let on = WindowState { width: 1200.0, height: 800.0, x: Some(100.0), y: Some(50.0), maximized: false, environment: None };
         assert_eq!(on.sanitized(&[SCREEN]).x, Some(100.0));
         // the monitor it was on is gone
         let off = WindowState { x: Some(4000.0), ..on };
@@ -567,7 +692,7 @@ mod tests {
 
     #[test]
     fn degenerate_monitors_and_oversized_windows_are_sanitized() {
-        let saved = WindowState { width: 8_000.0, height: 5_000.0, x: Some(900.0), y: Some(700.0), maximized: false };
+        let saved = WindowState { width: 8_000.0, height: 5_000.0, x: Some(900.0), y: Some(700.0), maximized: false, environment: None };
         let s = saved.sanitized(&[(f64::NAN, 0.0, 100.0, 100.0), (0.0, 0.0, 800.0, 600.0)]);
         assert_eq!((s.width, s.height, s.x, s.y), (800.0, 600.0, Some(0.0), Some(0.0)));
         let no_screens = saved.sanitized(&[(0.0, 0.0, 0.0, 100.0)]);
@@ -609,7 +734,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         assert!(PopStates::load(dir.path()).is_empty());
         let mut p = PopStates::default();
-        let s = WindowState { width: 700.0, height: 500.0, x: Some(10.0), y: Some(20.0), maximized: false };
+        let s = WindowState { width: 700.0, height: 500.0, x: Some(10.0), y: Some(20.0), maximized: false, environment: None };
         p.set(&pop_key("dev.mini.notes", "main"), s);
         p.save(dir.path());
         assert_eq!(PopStates::load(dir.path()).get("dev.mini.notes/main"), Some(s));
@@ -647,7 +772,7 @@ mod tests {
 
     #[test]
     fn a_remembered_pop_out_comes_back_where_it_was_unless_that_is_gone() {
-        let saved = WindowState { width: 640.0, height: 480.0, x: Some(300.0), y: Some(200.0), maximized: false };
+        let saved = WindowState { width: 640.0, height: 480.0, x: Some(300.0), y: Some(200.0), maximized: false, environment: None };
         let w = place_pop(Some(saved), Some((0.0, 0.0)), 3, &[SCREEN]);
         assert_eq!((w.width, w.height, w.x, w.y), (640.0, 480.0, Some(300.0), Some(200.0)));
         // its monitor was unplugged: keep the window on the remaining display

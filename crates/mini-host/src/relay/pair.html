@@ -76,7 +76,7 @@ const store=v=>{try{v?localStorage.setItem(KEY,v):localStorage.removeItem(KEY)}c
 async function post(body){
   const r=await fetch('/_relay/session',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,deviceName:navigator.platform||'Remote device'})});
   let d={};try{d=await r.json()}catch{}
-  if(!r.ok)throw Object.assign(Error(d.error?.message||''),{api:true});
+  if(!r.ok)throw Object.assign(Error(d.error?.message||''),{api:true,status:r.status});
   return d;
 }
 function explain(e){
@@ -96,7 +96,7 @@ function done(d){
 async function connect(body){
   if(busy)return;busy=true;button.disabled=true;button.textContent='Connecting…';status.textContent=body.device?'Reconnecting to your computer…':'Checking your pairing code and reaching your computer…';
   try{const d=await post(body);if(body.device&&!d.device){location.replace('/');return}done(d)}
-  catch(e){if(body.device&&e.api)store(''); // a rejected key is dead; a network error is not
+  catch(e){if(body.device&&e.status===401)store(''); // a rejected key is dead; a full or failing computer, or a network error, is not
     status.textContent=explain(e);button.textContent='Try connecting again'}
   finally{busy=false;button.disabled=false}
 }
