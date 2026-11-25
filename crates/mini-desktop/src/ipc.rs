@@ -442,6 +442,121 @@ pub fn is_environment_id(s: &str) -> bool {
     !s.is_empty() && s.len() <= MAX_ENVIRONMENT_ID && s.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
 }
 
+/// The longest link a window bound to a remote environment may open in the system browser.
+pub const MAX_REMOTE_LINK: usize = 2048;
+
+/// Whether a message may run for a window bound to a remote environment: another computer's shell. Such a window
+/// gets a reduced bridge: what acts only on that window, what its environment's own windows and views need, and the
+/// way back to this computer. Nothing that runs an application here, captures a system-wide key, touches the
+/// clipboard, or drives this computer's palette, menu bar, island or tiling. A window bound to this computer is
+/// never asked: its bridge is the whole one.
+///
+/// This is the one place the rule lives, and it has no wildcard arm: a new message does not compile until it is
+/// classified here. What depends on the window's binding as well as the message (the window a focus or a
+/// `showMain` reaches, which windows a list names, which links open) is checked by the caller at the same point.
+pub fn allowed_in_remote(msg: &ShellIpc) -> bool {
+    match msg {
+        // Its own window, its environment's windows and views (same environment only, `check_move`), its own
+        // shell's drawing, and the way back to this computer.
+        ShellIpc::Window(_)
+        | ShellIpc::OpenWindow(_)
+        | ShellIpc::RuntimeViews(_)
+        | ShellIpc::RuntimeSend(_)
+        | ShellIpc::RuntimeAbsorbed { .. }
+        | ShellIpc::RuntimeFocus { .. }
+        | ShellIpc::RuntimePull { .. }
+        | ShellIpc::ViewClosed { .. }
+        | ShellIpc::AppStopped { .. }
+        | ShellIpc::Windows
+        | ShellIpc::OpenExternal(_)
+        | ShellIpc::Occlude { .. }
+        | ShellIpc::OcclusionPainted { .. }
+        | ShellIpc::Viewport { .. }
+        | ShellIpc::Glass(_)
+        | ShellIpc::AppMenuSync { .. }
+        | ShellIpc::Log { .. }
+        | ShellIpc::EnvironmentSwitch { .. } => true,
+        // This computer's applications, keyboard, clipboard, palette, menu bar, island and tiling.
+        ShellIpc::Shortcut(_)
+        | ShellIpc::LaunchSystemApp { .. }
+        | ShellIpc::ClipboardClear
+        | ShellIpc::PaletteClose
+        | ShellIpc::PaletteReady
+        | ShellIpc::PaletteDispatch { .. }
+        | ShellIpc::MenubarClose
+        | ShellIpc::MenubarReady
+        | ShellIpc::MenubarAction { .. }
+        | ShellIpc::IslandReady
+        | ShellIpc::IslandExpand { .. }
+        | ShellIpc::Glance { .. }
+        | ShellIpc::GlanceAct { .. }
+        | ShellIpc::GlanceResult { .. }
+        | ShellIpc::WindowTile { .. } => false,
+    }
+}
+
+/// Whether a window bound to a remote environment may have `msg` run: [`allowed_in_remote`], and for a message
+/// that reaches another window or leaves for the system browser, the checks that need more than the message.
+/// `focused` says whether the sender is the window with the keyboard; `same_environment(id)` whether window `id` is
+/// on the sender's own environment.
+pub fn remote_admits(msg: &ShellIpc, focused: bool, same_environment: impl Fn(&str) -> bool) -> bool {
+    allowed_in_remote(msg)
+        && match msg {
+            // The menu bar's app menu is the focused window's: a window in the background cannot relabel it.
+            ShellIpc::AppMenuSync { .. } => focused,
+            // These reach the main window: only when it is on the same environment.
+            ShellIpc::Window(WindowOp::ShowMain | WindowOp::MoveBack) => same_environment(MAIN_WINDOW),
+            ShellIpc::RuntimeFocus { window_id } => same_environment(window_id),
+            ShellIpc::OpenExternal(url) => remote_link_allowed(url),
+            _ => true,
+        }
+}
+
+/// The message's kind, for the log line of a refusal (never its payload).
+pub fn kind_of(msg: &ShellIpc) -> &'static str {
+    match msg {
+        ShellIpc::Window(_) => "window",
+        ShellIpc::OpenWindow(_) => "window.open",
+        ShellIpc::RuntimeViews(_) => "runtime.views",
+        ShellIpc::RuntimeSend(_) => "runtime.send",
+        ShellIpc::RuntimeAbsorbed { .. } => "runtime.absorbed",
+        ShellIpc::RuntimeFocus { .. } => "runtime.focus",
+        ShellIpc::RuntimePull { .. } => "runtime.pull",
+        ShellIpc::ViewClosed { .. } => "view.closed",
+        ShellIpc::AppStopped { .. } => "app.stopped",
+        ShellIpc::Windows => "windows",
+        ShellIpc::OpenExternal(_) => "openExternal",
+        ShellIpc::Occlude { .. } => "occlude",
+        ShellIpc::OcclusionPainted { .. } => "occlusionPainted",
+        ShellIpc::Viewport { .. } => "viewport",
+        ShellIpc::Shortcut(_) => "shortcut",
+        ShellIpc::PaletteClose => "palette.close",
+        ShellIpc::PaletteReady => "palette.ready",
+        ShellIpc::PaletteDispatch { .. } => "palette.dispatch",
+        ShellIpc::MenubarClose => "menubar.close",
+        ShellIpc::IslandReady => "island.ready",
+        ShellIpc::IslandExpand { .. } => "island.expand",
+        ShellIpc::MenubarReady => "menubar.ready",
+        ShellIpc::MenubarAction { .. } => "menubar.action",
+        ShellIpc::Glance { .. } => "glance",
+        ShellIpc::GlanceAct { .. } => "glance.act",
+        ShellIpc::GlanceResult { .. } => "glance.result",
+        ShellIpc::WindowTile { .. } => "window.tile",
+        ShellIpc::LaunchSystemApp { .. } => "launch.app",
+        ShellIpc::ClipboardClear => "clipboard.clear",
+        ShellIpc::AppMenuSync { .. } => "menu.app",
+        ShellIpc::Log { .. } => "log",
+        ShellIpc::Glass(_) => "glass",
+        ShellIpc::EnvironmentSwitch { .. } => "environment.switch",
+    }
+}
+
+/// Whether a window bound to a remote environment may open `url` in the system browser: an `http:` or `https:`
+/// link with a host, at most [`MAX_REMOTE_LINK`] bytes (never `file:`, `javascript:`, a custom scheme or a path).
+pub fn remote_link_allowed(url: &str) -> bool {
+    url.len() <= MAX_REMOTE_LINK && validate_external_url(url).is_ok_and(|u| u == url)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ShortcutIpc {
     Register { name: String, accelerator: String },
@@ -1311,5 +1426,115 @@ mod tests {
             .collect::<Vec<_>>()
             .join(",");
         assert!(parse(&format!(r#"{{"type":"glass","op":"sync","panels":[{many}]}}"#)).is_err());
+    }
+
+    /// What a window bound to a remote environment may have run, `focused` or not, with `same` the windows on
+    /// its own environment.
+    fn remote_ok(msg: &ShellIpc) -> bool {
+        remote_admits(msg, true, |id| id == "pop_win_7")
+    }
+
+    #[test]
+    fn a_remote_window_cannot_launch_an_application() {
+        let msg = ShellIpc::LaunchSystemApp { path: "/Applications/Calculator.app".into() };
+        assert!(!allowed_in_remote(&msg));
+        assert!(!remote_ok(&msg));
+    }
+
+    #[test]
+    fn a_remote_window_cannot_register_a_global_shortcut() {
+        for msg in [
+            ShellIpc::Shortcut(ShortcutIpc::Register { name: "voice".into(), accelerator: "Alt+Space".into() }),
+            ShellIpc::Shortcut(ShortcutIpc::Unregister { name: "voice".into() }),
+        ] {
+            assert!(!remote_ok(&msg), "{msg:?}");
+        }
+    }
+
+    #[test]
+    fn a_remote_window_cannot_clear_the_clipboard() {
+        assert!(!remote_ok(&parse(r#"{"type":"clipboard.clear"}"#).unwrap()));
+    }
+
+    #[test]
+    fn a_remote_window_can_always_switch_environment() {
+        for id in [LOCAL_ENVIRONMENT, "env_0123456789ab"] {
+            let msg = ShellIpc::EnvironmentSwitch { id: id.into() };
+            // Back to this computer is always reachable: unfocused, and with no other window on its environment.
+            assert!(remote_admits(&msg, false, |_| false), "{id}");
+        }
+    }
+
+    #[test]
+    fn a_remote_window_opens_only_http_and_https_links() {
+        for url in ["https://example.com/a", "http://example.com/b?c=d#e"] {
+            assert!(remote_ok(&ShellIpc::OpenExternal(url.into())), "{url}");
+        }
+        let long = format!("https://example.com/{}", "a".repeat(MAX_REMOTE_LINK));
+        for url in ["file:///etc/passwd", "javascript:alert(1)", "mini://settings", "ssh://host", "/Applications/Calculator.app", "https://", " https://example.com/", &long] {
+            assert!(!remote_ok(&ShellIpc::OpenExternal(url.to_string())), "{url}");
+        }
+    }
+
+    #[test]
+    fn a_remote_window_reaches_only_windows_of_its_own_environment() {
+        assert!(remote_ok(&ShellIpc::RuntimeFocus { window_id: "pop_win_7".into() }));
+        for other in ["pop_win_8", MAIN_WINDOW] {
+            assert!(!remote_ok(&ShellIpc::RuntimeFocus { window_id: other.into() }), "{other}");
+        }
+        // The main window is this computer's unless it is on the same environment.
+        assert!(!remote_ok(&ShellIpc::Window(WindowOp::ShowMain)));
+        assert!(!remote_ok(&ShellIpc::Window(WindowOp::MoveBack)));
+        assert!(remote_admits(&ShellIpc::Window(WindowOp::ShowMain), true, |id| id == MAIN_WINDOW));
+    }
+
+    #[test]
+    fn a_remote_window_cannot_drive_the_palette_menubar_or_island() {
+        for msg in [
+            ShellIpc::PaletteClose,
+            ShellIpc::PaletteReady,
+            ShellIpc::PaletteDispatch { payload: Value::Null },
+            ShellIpc::MenubarClose,
+            ShellIpc::MenubarReady,
+            ShellIpc::MenubarAction { op: "open".into(), params: None },
+            ShellIpc::IslandReady,
+            ShellIpc::IslandExpand { expanded: true },
+            ShellIpc::Glance { model: Value::Null },
+            ShellIpc::GlanceAct { id: "g".into(), act: Value::Null },
+            ShellIpc::GlanceResult { to: "main".into(), id: "g".into(), ok: true, message: None },
+            ShellIpc::WindowTile { op: crate::window_state::TileOp::Left },
+        ] {
+            assert!(!remote_ok(&msg), "{msg:?}");
+        }
+    }
+
+    #[test]
+    fn a_remote_window_sets_the_app_menu_only_while_focused() {
+        let msg = ShellIpc::AppMenuSync { title: "Notes".into(), items: Vec::new() };
+        assert!(remote_admits(&msg, true, |_| false));
+        assert!(!remote_admits(&msg, false, |_| false));
+    }
+
+    #[test]
+    fn a_remote_window_keeps_what_acts_on_its_own_window() {
+        for msg in [
+            ShellIpc::Window(WindowOp::Minimize),
+            ShellIpc::Window(WindowOp::Close),
+            ShellIpc::Window(WindowOp::Title("t".into())),
+            ShellIpc::Windows,
+            ShellIpc::Occlude { on: true },
+            ShellIpc::Viewport { w: 10.0, h: 10.0 },
+            ShellIpc::Log { error: false, text: "x".into() },
+            ShellIpc::ViewClosed { view_instance: "v_1".into() },
+        ] {
+            assert!(remote_ok(&msg), "{msg:?}");
+        }
+    }
+
+    #[test]
+    fn every_message_kind_has_a_name() {
+        for kind in [kind_of(&ShellIpc::Windows), kind_of(&ShellIpc::ClipboardClear), kind_of(&ShellIpc::PaletteReady)] {
+            assert!(!kind.is_empty());
+        }
     }
 }

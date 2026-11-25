@@ -480,12 +480,9 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
                 Ok(ShellIpc::Log { error, text }) => {
                     tracing::warn!(target: "mini_desktop::shell", window = %win_id, level = if error { "error" } else { "warn" }, "shell console: {text}")
                 }
-                Ok(ShellIpc::OpenExternal(url)) => {
-                    if let Err(e) = ipc::open_external(&url) {
-                        tracing::debug!("could not open a link: {}", e.message);
-                    }
-                }
-                // These need the pages or the window table: handled in the event loop (we are inside a webview callback here).
+                // Everything else needs the pages or the window table, or the window's binding (a remote window's
+                // reduced bridge is decided in the event loop): handled there (we are inside a webview callback
+                // here). What is handled above acts only on this window, which every bridge allows.
                 Ok(msg) => {
                     let _ = proxy.send_event(UserEvent::Shell(win_id.clone(), msg));
                 }
@@ -629,7 +626,20 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
                 let _ = reply.send(native.open_inspector(target, &url, &title, page_id, origin_window));
             }
             Event::UserEvent(UserEvent::Native(cmd, reply)) => native.exec(cmd, reply),
+            // A window bound to a remote environment (or mid-rebind onto one) shows another computer's shell: it gets
+            // the reduced bridge, decided here per message from the window's binding (`ipc::remote_admits`). A
+            // refused message does nothing and is logged once per window and kind.
+            Event::UserEvent(UserEvent::Shell(win, msg))
+                if native.is_remote_window(&win) && !ipc::remote_admits(&msg, native.primary() == Some(win.as_str()), |id| native.same_environment(&win, id)) =>
+            {
+                native.refuse_remote(&win, ipc::kind_of(&msg));
+            }
             Event::UserEvent(UserEvent::Shell(win, msg)) => match msg {
+                ShellIpc::OpenExternal(url) => {
+                    if let Err(e) = ipc::open_external(&url) {
+                        tracing::debug!("could not open a link: {}", e.message);
+                    }
+                }
                 ShellIpc::Occlude { on } => native.occlude(&win, on),
                 ShellIpc::OcclusionPainted { seq } => native.occlusion_painted(&win, seq),
                 ShellIpc::Viewport { w, h } => native.set_viewport(&win, w, h),
