@@ -8,7 +8,7 @@ import { Badge, Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Segme
 import type { ConversationHandle, MiniMessages } from "@mini/sdk";
 import { addressParts, noticeText, type Address, type ChatMessage, type Conversation, type ConversationKind, type MailItem, type Message } from "@mini/types";
 import * as api from "../portal";
-import { mini, toPortalError } from "../host";
+import { mini, plainText, toPortalError } from "../host";
 import { confirmDialog, toast, useWidth } from "../kitx";
 import { useSession, type Session } from "../session";
 import { bare } from "../util";
@@ -271,7 +271,7 @@ function Thread({ id, summary, msgs, me, names, learn, directory, focus, onFocus
     setStatus("loading"); setError(""); setItems([]);
     const offs = [
       h.subscribe("message", (m) => setItems((l) => upsert(l, m))),
-      h.subscribe("error", (f) => setFailed((x) => ({ ...x, [f.clientId]: f.error.message }))),
+      h.subscribe("error", (f) => setFailed((x) => ({ ...x, [f.clientId]: plainText(f.error.message) }))),
     ];
     void (async () => {
       try {

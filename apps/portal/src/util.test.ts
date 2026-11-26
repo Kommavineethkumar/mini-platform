@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activityDays, bare, firstName, hostOf, hourlyBuckets, isLocalContext, parseEmails, slugify } from "./util";
+import { activityDays, bare, firstName, hostOf, hourlyBuckets, inviteWhen, isLocalContext, parseEmails, slugify } from "./util";
 
 describe("ids and context", () => {
   it("strips the account prefix", () => {
@@ -103,4 +103,26 @@ describe("logoProblem", () => {
     expect(logoProblem("hello")).toMatch(/full SVG/);
     expect(logoProblem("<svg>" + "a".repeat(30_000) + "</svg>")).toMatch(/too large/);
   });
+});
+
+describe("inviteWhen", () => {
+  const at = Date.UTC(2026, 11, 3, 12);
+  const day = new Date(at).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+  it("says when a pending invitation expires", () => {
+    expect(inviteWhen({ state: "pending", expiresAt: at })).toBe(`Expires ${day}`);
+    expect(inviteWhen({ expiresAt: at })).toBe(`Expires ${day}`);
+  });
+  it("uses the past tense for an expired one and drops a missing or zero date", () => {
+    expect(inviteWhen({ state: "expired", expiresAt: at })).toBe(`Expired ${day}`);
+    expect(inviteWhen({ state: "expired", expiresAt: 0 })).toBe("");
+    expect(inviteWhen({ state: "expired" })).toBe("");
+    expect(inviteWhen({ state: "pending", expiresAt: null })).toBe("");
+  });
+  it("shows no expiry for accepted or revoked, only their own date when there is one", () => {
+    expect(inviteWhen({ state: "accepted", expiresAt: at })).toBe("");
+    expect(inviteWhen({ state: "revoked", expiresAt: at })).toBe("");
+    expect(inviteWhen({ state: "accepted", expiresAt: at, acceptedAt: at })).toBe(`Accepted ${day}`);
+    expect(inviteWhen({ state: "revoked", expiresAt: at, revokedAt: at })).toBe(`Revoked ${day}`);
+  });
+  it("says nothing for an unknown state", () => { expect(inviteWhen({ state: "paused", expiresAt: at })).toBe(""); });
 });

@@ -35,6 +35,20 @@ export class PortalError extends Error {
   }
 }
 
+/** Transport failures arrive worded for developers ("io: Connection refused (os error 61)"). */
+const TRANSPORT_FAILURE = /could not reach|connection (refused|reset|closed|aborted)|os error|timed? ?out|econn(refused|reset)|failed to fetch|dns error/i;
+export const NOT_REACHED = "Mini cannot reach the portal right now. Check your connection and try again.";
+
+/** A message fit to show a person: transport noise becomes a next step, anything else is kept. */
+export function plainText(message: string): string {
+  const m = (message ?? "").trim();
+  if (TRANSPORT_FAILURE.test(m)) return NOT_REACHED;
+  return m || "Something went wrong. Try again.";
+}
+
+/** The same for a caught value of unknown shape. */
+export const plainError = (e: unknown): string => toPortalError(e).message;
+
 export function toPortalError(e: unknown): PortalError {
   if (e instanceof PortalError) return e;
   const code = (e as any)?.code ?? "internal";
@@ -46,6 +60,7 @@ export function toPortalError(e: unknown): PortalError {
 /** Plain-words reason for an error code. Server messages are kept when they say something useful. */
 export function explain(code: string, message: string): string {
   const m = message.trim();
+  if (TRANSPORT_FAILURE.test(m)) return NOT_REACHED;
   const generic = !m || /^(forbidden|unauthenticated|not found|bad request|internal server error|http \d+)$/i.test(m);
   switch (code) {
     case "forbidden":

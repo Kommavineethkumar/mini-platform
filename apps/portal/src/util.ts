@@ -143,3 +143,15 @@ export function logoProblem(svg: string): string {
   return "";
 }
 
+
+/** The date line under an invitation, worded for its state. Empty when there is nothing true to say (no date, or a state with no date). */
+export function inviteWhen(i: { state?: string; expiresAt?: number | null; acceptedAt?: number | null; revokedAt?: number | null }): string {
+  const say = (word: string, at: number | null | undefined) => { const d = fmtDate(at); return d ? `${word} ${d}` : ""; };
+  switch (i.state ?? "pending") {
+    case "pending": return say("Expires", i.expiresAt);
+    case "expired": return say("Expired", i.expiresAt);
+    case "accepted": return say("Accepted", i.acceptedAt);
+    case "revoked": return say("Revoked", i.revokedAt);
+    default: return "";
+  }
+}

@@ -48,3 +48,13 @@ describe("standalone dev mode", () => {
     expect(calls.at(-1)!.url).toBe("http://127.0.0.1:7410/api/v1/portal/acme/orgs/o_1/members");
   });
 });
+
+describe("plain wording of transport failures", () => {
+  it("turns developer-worded failures into a next step", async () => {
+    const { plainText, toPortalError, NOT_REACHED } = await import("./host");
+    expect(plainText("io: Connection refused (os error 61)")).toBe(NOT_REACHED);
+    expect(toPortalError(new Error("Could not reach Mini: connection refused")).message).toBe(NOT_REACHED);
+    expect(plainText("That person is already a member.")).toBe("That person is already a member.");
+    expect(plainText("  ")).toBe("Something went wrong. Try again.");
+  });
+});

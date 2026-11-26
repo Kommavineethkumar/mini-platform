@@ -4,7 +4,7 @@
 import { useMemo, useState } from "preact/hooks";
 import { Button, Pill, Segmented, Select, SegBar, Stat } from "@mini/kit";
 import * as api from "../portal";
-import { mini } from "../host";
+import { mini, plainError } from "../host";
 import { ImportProjectDialog } from "./ProjectMove";
 import { EmptyState, LoadingRows, Note, Page, SearchBox, toast, useResource, PageHead } from "../kitx";
 import { useSession, type Session } from "../session";
@@ -83,7 +83,7 @@ export function Projects() {
         <StatCard n={sum.attention} label="Need attention" loading={loadingCounts} tone={sum.attention > 0 ? "warn" : undefined} />
       </div>
 
-      {tasks.error && <Note icon="warn">Task counts are not available right now: {tasks.error.message} <Button size="sm" onClick={() => tasks.reload()}>Try again</Button></Note>}
+      {tasks.error && <Note icon="warn">Task counts are not available right now: {plainError(tasks.error)} <Button size="sm" onClick={() => tasks.reload()}>Try again</Button></Note>}
 
       <div class="portal-toolbar" role="search">
         <Segmented<View> label="View" items={[{ value: "cards", label: "Cards" }, { value: "roadmap", label: "Roadmap" }]} value={view} onChange={setView} />

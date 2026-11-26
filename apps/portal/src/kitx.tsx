@@ -2,7 +2,7 @@
 import { ComponentChildren } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { Badge, Button, Dialog, Empty, ErrorNote, Icon, PageHead as KitPageHead, Pill, Skeleton, Toast, inShell } from "@mini/kit";
-import { PortalError, toPortalError } from "./host";
+import { PortalError, plainText, toPortalError } from "./host";
 import type { LiveScope } from "./live";
 
 // ---------------------------------------------------------------- toasts
@@ -15,7 +15,7 @@ const emitToasts = () => toastSubs.forEach((f) => f());
 
 export function toast(text: string, kind: "ok" | "error" = "ok") {
   const id = ++toastSeq;
-  toasts = [...toasts.slice(-3), { id, text, icon: kind === "ok" ? "check" : "warn" }];
+  toasts = [...toasts.slice(-3), { id, text: kind === "error" ? plainText(text) : text, icon: kind === "ok" ? "check" : "warn" }];
   emitToasts();
   setTimeout(() => { toasts = toasts.filter((t) => t.id !== id); emitToasts(); }, kind === "ok" ? 4000 : 7000);
 }
@@ -130,7 +130,7 @@ export function ErrorState({ error, onRetry }: { error: PortalError | string; on
   const e = typeof error === "string" ? { message: error, code: "" } : error;
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-      <div style={{ flex: 1 }}><ErrorNote error={e.message} /></div>
+      <div style={{ flex: 1 }}><ErrorNote error={plainText(e.message)} /></div>
       {onRetry && <Button size="sm" onClick={() => onRetry()}>Try again</Button>}
     </div>
   );

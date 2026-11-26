@@ -1,6 +1,6 @@
 import { render } from "preact";
 import "@mini/kit";
-import { boot } from "./host";
+import { boot, plainError } from "./host";
 import { Empty } from "@mini/kit";
 
 const root = document.getElementById("app")!;
@@ -20,7 +20,7 @@ async function start() {
     const { App } = await import("./app");
     render(<App initialSection={params.section} />, root);
   } catch (e) {
-    render(<div style={{ height: "100%", display: "grid", placeItems: "center" }}><Empty icon="warn" title="Portal could not start" sub={(e as Error).message} /></div>, root);
+    render(<div style={{ height: "100%", display: "grid", placeItems: "center" }}><Empty icon="warn" title="Portal could not start" sub={plainError(e)} /></div>, root);
   }
 }
 void start();
