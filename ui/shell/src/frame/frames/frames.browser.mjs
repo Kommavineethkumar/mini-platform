@@ -1606,6 +1606,9 @@ CASES.sheet = async (page, width) => {
     await twoFrames(page);
     const pinned = await page.evaluate(() => document.querySelector('.mt-pin').getAttribute('aria-pressed'));
     if (pinned !== 'true') problems.push(`pressing the pin key left aria-pressed at ${pinned}`);
+    // A toggle keeps one name; aria-pressed carries the state, so the name must not flip with it.
+    const pinName = await page.evaluate(() => document.querySelector('.mt-pin').getAttribute('aria-label'));
+    if (pinName !== 'Keep the list open') problems.push(`the pressed pin key is named "${pinName}", not "Keep the list open"`);
     if (!near(await sheetLeft(page), SHEET.strip + SHEET.pull, 2)) problems.push(`pinned, the sheet's left is ${Math.round(await sheetLeft(page))}, not ${SHEET.strip + SHEET.pull}`);
     await pin.click();
     await twoFrames(page);

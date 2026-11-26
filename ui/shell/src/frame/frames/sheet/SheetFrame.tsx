@@ -25,7 +25,8 @@ import { useIndicator } from "../indicator";
 import { focusedRows, frameApps, frameLists, frameUserName, rowState, viewTitle, type ChromeApp, type ChromeList } from "../model";
 import type { FrameDef, PaneHeadProps } from "../registry";
 import { useOptimisticCurrent } from "../useCurrent";
-import { dockAfterDrag, dockOption, otherDock, type Dock } from "./dock";
+import { reduceMotion } from "../../../state/glassBridge";
+import { DOCK_SLOP, dockAfterDrag, dockOption, otherDock, type Dock } from "./dock";
 import { canPin, NARROW_MAX, PEEK_DELAY, pinTitle, sheetPull, UNPEEK_DELAY } from "./pull";
 
 const AGENT = "dev.mini.agent";
@@ -41,6 +42,12 @@ const RESTING = "(hover: hover) and (pointer: fine)";
 const NARROW = `(max-width: ${NARROW_MAX}px)`;
 /** How long the bar glides into its new dock, ms (the mock's .55s spring, and the time its transition style is left on). */
 const GLIDE_MS = 600;
+/** Motion set to reduced, or left to the OS and the OS reduces it (as sheet.css reads it): the bar moves without a glide. Its glide is
+ * an inline transition, which the stylesheet's `transition: none` can't override. */
+const stillMotion = (): boolean => {
+  const m = document.documentElement.dataset.motion;
+  return m === "reduced" || (m !== "full" && reduceMotion.value);
+};
 
 // ───────────── the bar's dock: a drag of the tray, never written back to the pack ─────────────
 
@@ -280,13 +287,23 @@ function Sheet() {
     const el = bar.current;
     if (!d || d.id !== e.pointerId || !el) return;
     const dy = e.clientY - d.y;
-    if (Math.abs(dy) >= 4) d.moved = true;
+    if (Math.abs(dy) >= DOCK_SLOP) d.moved = true;
     el.style.transition = "none";
     el.style.translate = `0 ${dy}px`;
   };
   const dockTo = (next: Dock, from: number | null) => {
     flip.current = from;
     setDock(next);
+  };
+  // The bar goes back to its place: a glide, or at once under reduced motion. An earlier glide's timer is dropped first, or it
+  // would clear this glide's transition partway through.
+  const settleBar = (el: HTMLElement) => {
+    if (flipTimer.current !== null) clearTimeout(flipTimer.current);
+    flipTimer.current = null;
+    if (stillMotion()) { el.style.transition = ""; el.style.translate = ""; return; }
+    el.style.transition = `translate ${GLIDE_MS - 50}ms var(--mt-spring)`;
+    el.style.translate = "0 0";
+    flipTimer.current = setTimeout(() => { el.style.transition = ""; el.style.translate = ""; }, GLIDE_MS);
   };
   const up = (e: PointerEvent) => {
     const d = drag.current;
@@ -298,14 +315,16 @@ function Sheet() {
     const barTop = el.getBoundingClientRect().top;
     const s = sh.getBoundingClientRect();
     const next = dockAfterDrag(dock, dy, barTop, s.top, s.height);
-    if (next === dock) {
-      // A press, or a drag that ended where it began: the bar goes back to its place.
-      el.style.transition = `translate ${GLIDE_MS - 50}ms var(--mt-spring)`;
-      el.style.translate = "0 0";
-      flipTimer.current = setTimeout(() => { el.style.transition = ""; el.style.translate = ""; }, GLIDE_MS);
-      return;
-    }
-    dockTo(next, barTop);
+    // A press, or a drag that ended where it began: the bar goes back to its place.
+    if (next === dock) settleBar(el);
+    else dockTo(next, barTop);
+  };
+  // A drag the browser or the system cancels (a touch scroll, a gesture, lost capture) never docks: the bar goes back.
+  const cancel = (e: PointerEvent) => {
+    const d = drag.current;
+    const el = bar.current;
+    drag.current = null;
+    if (d && d.id === e.pointerId && el) settleBar(el);
   };
   // FLIP: after the dock changes, the bar starts where the drag left it and glides to its new place.
   useLayoutEffect(() => {
@@ -313,6 +332,9 @@ function Sheet() {
     const from = flip.current;
     flip.current = null;
     if (!el || from === null) return;
+    if (flipTimer.current !== null) clearTimeout(flipTimer.current);
+    flipTimer.current = null;
+    if (stillMotion()) { el.style.transition = ""; el.style.translate = ""; return; }
     el.style.transition = "none";
     el.style.translate = "0 0";
     const to = el.getBoundingClientRect().top;
@@ -320,13 +342,13 @@ function Sheet() {
     void el.offsetHeight;
     el.style.transition = `translate ${GLIDE_MS - 50}ms var(--mt-spring)`;
     el.style.translate = "0 0";
-    if (flipTimer.current !== null) clearTimeout(flipTimer.current);
     flipTimer.current = setTimeout(() => { el.style.transition = ""; el.style.translate = ""; }, GLIDE_MS);
   }, [dock]);
   const trayClick = (e: MouseEvent) => {
     // A keyboard press arrives as a click with no pointer (detail 0); a mouse press is the drag's business.
     if (e.detail !== 0) return;
-    dockTo(otherDock(dock), null);
+    // From where the bar sits now, so a key press glides it to the other edge as a drag does.
+    dockTo(otherDock(dock), bar.current?.getBoundingClientRect().top ?? null);
   };
 
   // Split and more, then the dashed divider before the address, as the mock draws them.
@@ -353,7 +375,7 @@ function Sheet() {
         onPointerEnter={enterUnder} onPointerLeave={leaveUnder}>
         <div class="mt-strip" onPointerEnter={rest}>
           <button ref={pinKey} type="button" class="mt-key mt-pin" aria-pressed={pinned && !narrow} aria-controls={listId} disabled={!canPin(narrow)}
-            aria-label={pinTitle(pinned, narrow)} title={pinTitle(pinned, narrow)} onClick={() => { stopPeekTimer(); setPinned(!pinned); }}>
+            aria-label="Keep the list open" title={pinTitle(pinned, narrow)} onClick={() => { stopPeekTimer(); setPinned(!pinned); }}>
             <Icon name="sidebar" size={22} />
           </button>
           <div ref={appsBox} class="mt-apps">
@@ -379,7 +401,7 @@ function Sheet() {
       <div ref={sheet} class="mt-sheet" data-pull={pull ? "" : undefined} data-dock={dock} data-app={kind}>
         <div ref={bar} class="mt-bar" data-dock={dock} data-busy={loading ? "" : undefined}>
           <button type="button" class="mt-tray" title="Drag to move the bar" aria-label={`Move the bar to the ${dock === "top" ? "bottom" : "top"}`}
-            onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onClick={trayClick}>
+            onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={cancel} onClick={trayClick}>
             <i class="mt-dots" aria-hidden="true" />
           </button>
           <div class="mt-body">
