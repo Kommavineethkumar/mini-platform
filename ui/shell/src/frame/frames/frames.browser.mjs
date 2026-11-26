@@ -1061,7 +1061,7 @@ CASES.island = async (page, width) => {
   await twoFrames(page);
   if (!forced.length) problems.push('the overlap check found nothing with --frame-bottom forced to 0, so it cannot fail');
 
-  // The well: the Browser's field when the Browser is focused (one in the chrome, none in a pane), the title for the Agent.
+  // The well: the Browser's field (one in the chrome, none in a pane), kept there when the Agent takes focus.
   const well = () => page.evaluate(() => {
     const fields = [...document.querySelectorAll('[data-testid="frame-field"]')].filter((el) => el.getClientRects().length > 0);
     return { all: fields.length, inWell: fields.filter((f) => f.closest('.is-well')).length, inPane: fields.filter((f) => f.closest('.pane')).length, title: document.querySelector('.is-well .is-ttl')?.textContent?.trim() ?? '' };
@@ -1071,9 +1071,40 @@ CASES.island = async (page, width) => {
   await page.evaluate(() => { window.__lab.store.focusedId.value = 'a1'; });
   await twoFrames(page);
   const a = await well();
-  if (a.inWell !== 0 || !a.title) problems.push(`with the Agent focused the well holds ${a.inWell} fields and the title "${a.title}"`);
+  if (a.all !== 1 || a.inWell !== 1 || a.title) problems.push(`with the Agent focused the well holds ${a.inWell} of ${a.all} fields and the title "${a.title}" (want the Browser's field, no title)`);
   await page.evaluate(() => { window.__lab.store.focusedId.value = 'b1'; });
   await twoFrames(page);
+  // The well's fill holds the address and the star; back, forward and reload sit left of it, outside the fill, and the fill runs
+  // from just after reload to just before the tools.
+  const geo = await page.evaluate(() => {
+    const box = (el) => { const r = el?.getBoundingClientRect(); return r ? { l: r.left, r: r.right, t: r.top, b: r.bottom } : null; };
+    const fill = document.querySelector('.is-field');
+    const nav = [...document.querySelectorAll('.is-nav button')].map((b) => ({ label: b.getAttribute('aria-label'), ...box(b) }));
+    return {
+      fill: box(fill), bg: fill ? getComputedStyle(fill).backgroundColor : '', h: fill?.getBoundingClientRect().height ?? 0,
+      input: box(fill?.querySelector('[data-testid="band-pill"]')), star: box(fill?.querySelector('[aria-label*="Bookmark" i], .bb-right button')),
+      nav, tools: box(document.querySelector('.is-tools')), orb: box(document.querySelector('.is-orb')), chip: !!document.querySelector('.is-isle [data-testid="band-tabs"]'),
+    };
+  });
+  const inside = (o, f) => o && f && o.l >= f.l - 0.5 && o.r <= f.r + 0.5 && o.t >= f.t - 0.5 && o.b <= f.b + 0.5;
+  if (!geo.fill || Math.round(geo.h) !== 44 || /rgba\(0, 0, 0, 0\)|transparent/.test(geo.bg)) problems.push(`the well is not one 44px filled pill (${Math.round(geo.h)}px, ${geo.bg})`);
+  else {
+    if (!inside(geo.input, geo.fill)) problems.push('the address is not inside the well\'s fill');
+    if (!inside(geo.star, geo.fill)) problems.push('the star is not inside the well\'s fill');
+    const labels = geo.nav.map((n) => n.label).join(', ');
+    if (labels !== 'Back, Forward, Reload') problems.push(`the navigation beside the well is "${labels}" (want Back, Forward, Reload)`);
+    // Wide: one row, the navigation left of the fill. Narrow (the well alone on top): the navigation on the row under it, after the pearl.
+    const below = geo.nav.length > 0 && geo.nav.every((n) => n.t >= geo.fill.b - 0.5);
+    if (below) {
+      if (geo.orb && geo.nav.some((n) => n.l < geo.orb.r - 0.5)) problems.push('at a narrow width the navigation is not after the pearl');
+    } else {
+      if (geo.nav.some((n) => n.r > geo.fill.l + 0.5)) problems.push('a navigation button is inside or right of the well\'s fill');
+      const last = geo.nav.at(-1);
+      if (last && geo.fill.l - last.r > 8) problems.push(`the well starts ${Math.round(geo.fill.l - last.r)}px after reload (want within 8px)`);
+      if (geo.tools && geo.tools.l - geo.fill.r > 8) problems.push(`the well ends ${Math.round(geo.tools.l - geo.fill.r)}px before the tools (want within 8px)`);
+    }
+  }
+  if (geo.chip) problems.push('the island carries the band\'s tab chip; the shelf lists the tabs');
 
   // The tag: 28px, centred, 12px below each pane's top with two panes.
   const tags = await page.evaluate(() => [...document.querySelectorAll('.is-tag')].filter((el) => el.getClientRects().length > 0).map((el) => {

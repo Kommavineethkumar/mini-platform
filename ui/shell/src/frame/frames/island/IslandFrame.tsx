@@ -10,7 +10,8 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useReducer, useRef } from "preact/hooks";
 import { Icon, formatShortcut } from "@mini/kit";
 import { keyOf, type SbEntry } from "../../../state/sidebarModel";
-import { focused, focusView, itemTitle } from "../../../state/store";
+import { findItem } from "../../../state/layout";
+import { focused, focusView, itemTitle, layout } from "../../../state/store";
 import { hostedBands } from "../../../state/toolbar";
 import { UpdateButton } from "../../UpdateButton";
 import { WindowCaption } from "../../WindowCaption";
@@ -39,7 +40,7 @@ function Pill({ e, current, onPick }: { e: SbEntry; current: boolean; onPick: (e
   const hint = e.subtitle ? `${e.title}, ${e.subtitle}` : e.title;
   return (
     <li class="is-pl" data-on={current ? "" : undefined} data-st={rowState(e)}>
-      <button type="button" class="is-hit" data-pick="" aria-label={hint} title={hint} aria-current={current ? "true" : undefined} onClick={() => onPick(e)}>
+      <button type="button" class="is-hit" data-pick="" title={hint} aria-current={current ? "true" : undefined} onClick={() => onPick(e)}>
         <i class="is-pd" aria-hidden="true" />
         <span>{e.title}</span>
       </button>
@@ -121,10 +122,10 @@ function Island() {
   }
   // Busy means kind "working", as the sidebar's `data-working` does; "done" fades, "needs"/"listening" are not busy.
   const working = apps.some((a) => a.working);
-  // The well hosts the focused pane's field when it publishes one (the Browser); else it shows the focused view's title. The
-  // "focused" field keeps the last pane with a bar when the focused one has none (Leaf, Ruler); the mock's well does not.
-  const band = f ? hostedBands.value.get(f.id) : undefined;
-  const hosted = band ? f : null;
+  // The well hosts the pane whose field is hosted (the Browser), focused or not: under "focused" that is the last pane with a bar
+  // (at most one), so another pane taking focus leaves the Browser's address in place. With none hosted it shows the focused title.
+  const [band] = hostedBands.value.values();
+  const hosted = band ? findItem(layout.value, band.itemId) ?? null : null;
   const loading = !!band?.state.loading;
   const kind = appId === BROWSER ? "browser" : appId === AGENT ? "agent" : "app";
   const name = frameUserName.value;
@@ -203,7 +204,7 @@ function Island() {
     if (!el) return;
     el.addEventListener("click", shelfClick);
     return () => el.removeEventListener("click", shelfClick);
-  });
+  }, []);
   const toggle = () => { stopTimer(); send({ type: "toggle" }); };
 
   const pick = (e: SbEntry) => void activate(e);
@@ -247,7 +248,7 @@ function Island() {
         </button>
         <div class="is-well" data-hosted={hosted ? "" : undefined}>
           {hosted
-            ? <FrameField item={hosted} class="is-field" />
+            ? <FrameField item={hosted} class="is-field" variant="bare" nav="is-nav" tabChip={false} />
             : <span class="is-ttl" title={f ? viewTitle(f) || itemTitle(f).app : undefined}>{f ? viewTitle(f) || itemTitle(f).app : ""}</span>}
         </div>
         <div class="is-tools">
