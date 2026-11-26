@@ -16,7 +16,8 @@ import { occluded } from "../../state/occlusion";
 import { registerStageFocus } from "../../state/stageMode";
 import { appById, dragging, focused, isRuntimeWindow, layout, maxPanes, popFrameHandoff, sidebarMode, sidebarSheet, sidebarWidth, soloPane, winW } from "../../state/store";
 import { AppFrame } from "../AppFrame";
-import { fallbackSize, frameRadius, hasArea, hostTransform, overlaps, placeIn, sameGeom, zFor, type Lift, type Stack } from "./geometry";
+import type { Rect } from "../rect";
+import { clipTo, fallbackSize, frameRadius, hasArea, hostTransform, onSheet, overlaps, placeIn, sameGeom, zFor, type Lift, type Stack } from "./geometry";
 import { notifyPlaced } from "./placed";
 import "./layer.css";
 
@@ -75,20 +76,45 @@ function LayerFrame({ id }: { id: string }) {
   return <AppFrame item={m.item} app={app} hidden={hidden} layered handoff={handoff} />;
 }
 
-interface Host { div: HTMLDivElement; geom?: { r: { x: number; y: number; w: number; h: number }; t: string; o: string; z: number }; visible: boolean; radius?: string; covered: boolean; lifted: boolean }
+interface Host { div: HTMLDivElement; geom?: { r: { x: number; y: number; w: number; h: number }; t: string; o: string; z: number }; visible: boolean; radius?: string; clip?: string; covered: boolean; lifted: boolean }
 
 /**
  * The frame's corners: its box's four live computed corners, read on every placement (never cached) so they follow a
  * pane becoming bare or solo, moving between first / mid / last, a skin, or a narrow window's smaller radius.
  */
-function radiusOf(slotEl: HTMLElement): string {
+function radiusOf(slotEl: HTMLElement, sheet?: { at: Rect; box: Rect; radius: string }, cut?: { top: boolean; bottom: boolean }): string {
   const box = slotEl.closest<HTMLElement>(".pane, .sb-panel, .pop");
   if (!box) return "0";
   const cs = getComputedStyle(box);
   const head = box.querySelector<HTMLElement>(":scope > .phead");
-  const bare = box.hasAttribute("data-bare") || !head || getComputedStyle(head).display === "none";
-  const bl = cs.borderBottomLeftRadius || "0px";
-  return frameRadius({ radius: bl, bare, tl: cs.borderTopLeftRadius || "0px", tr: cs.borderTopRightRadius || "0px", br: cs.borderBottomRightRadius || "0px", bl });
+  // A slot cut at the top by the stage's edge has its header scrolled away: its top corners are the cut's, square.
+  const bare = !!cut?.top || box.hasAttribute("data-bare") || !head || getComputedStyle(head).display === "none";
+  const bl = cut?.bottom ? "0px" : cs.borderBottomLeftRadius || "0px";
+  const own = {
+    radius: bl, bare, bl,
+    tl: cut?.top ? "0px" : cs.borderTopLeftRadius || "0px", tr: cut?.top ? "0px" : cs.borderTopRightRadius || "0px",
+    br: cut?.bottom ? "0px" : cs.borderBottomRightRadius || "0px",
+  };
+  return frameRadius(sheet ? onSheet(own, sheet.at, sheet.box, sheet.radius) : own);
+}
+
+/** The stage (`.main`) in layer coordinates: the box a pane's frame is cut to when stacked panes scroll. */
+function stageBox(layer: DOMRect): Rect | null {
+  const el = document.querySelector<HTMLElement>(".main");
+  return el ? placeIn(el.getBoundingClientRect(), layer) : null;
+}
+
+/**
+ * A theme frame's rounded stage (`.main` under `:root[data-frame]` other than classic), in layer coordinates, or null.
+ * Classic and no frame read nothing here, so the default path is untouched.
+ */
+function frameSheet(layer: DOMRect): { box: Rect; radius: string } | null {
+  const f = document.documentElement.dataset.frame;
+  if (!f || f === "classic") return null;
+  const el = document.querySelector<HTMLElement>(".main");
+  if (!el) return null;
+  const radius = getComputedStyle(el).borderBottomLeftRadius;
+  return radius && radius !== "0px" ? { box: placeIn(el.getBoundingClientRect(), layer), radius } : null;
 }
 
 /** The untransformed boxes of a transformed pane and of the slot inside it (layer coordinates). */
@@ -155,11 +181,13 @@ function startLayer(layerEl: HTMLDivElement): () => void {
     const isOccluded = occluded.peek();
     const vis = new Set<string>();
     let main: { x: number; y: number; w: number; h: number } | null | undefined;
+    const sheet = frameSheet(layer);
     const plan: {
       id: string;
       host: Host;
       geom: Host["geom"];
       radius: string | undefined;
+      clip: string;
       visible: boolean;
       covered: boolean;
       lifted: boolean;
@@ -170,6 +198,7 @@ function startLayer(layerEl: HTMLDivElement): () => void {
       const s = pickSlot(id);
       let geom: Host["geom"];
       let radius: string | undefined;
+      let clip = "";
       let covered = false, lifted = false;
       if (s) {
         const at0 = placeIn(s.box, layer);
@@ -189,7 +218,16 @@ function startLayer(layerEl: HTMLDivElement): () => void {
           // Inside the sidebar the frame sits above the sidebar's own stacking context, so step aside for the
           // sidebar's menus and, while something is dragged, for its drop zone.
           if (side) covered = (stack === "sidebar" && drag !== null && drag !== id) || (isOccluded && menuOver(side, at, layer));
-          radius = radiusOf(s.el);
+          // A pane's frame is cut to the stage, which scrolls stacked panes on a narrow window; its corners are read
+          // on the part that shows, so a cut edge on the sheet's rounded corner takes the sheet's radius.
+          if (stack === "pane" && !lift) {
+            if (main === undefined) main = stageBox(layer);
+            const c = clipTo(at, main);
+            const shown = c?.box ?? at;
+            const cut = c ? { top: shown.y > at.y + 0.5, bottom: shown.y + shown.h < at.y + at.h - 0.5 } : undefined;
+            radius = radiusOf(s.el, sheet ? { at: shown, box: sheet.box, radius: sheet.radius } : undefined, cut);
+            if (c) clip = `inset(${c.inset} round ${radius})`;
+          } else radius = radiusOf(s.el);
         }
       }
       const visible = !!geom;
@@ -197,20 +235,24 @@ function startLayer(layerEl: HTMLDivElement): () => void {
       let fallback: { x: number; y: number; w: number; h: number } | null = null;
       if (!geom && !host.geom) {
         // Never shown (a hidden one-off frame, or parked before it was placed): lay it out once at a plausible size.
-        if (main === undefined) { const el = document.querySelector(".main"); main = el ? placeIn(el.getBoundingClientRect(), layer) : null; }
+        if (main === undefined) main = stageBox(layer);
         fallback = fallbackSize(main);
       }
-      plan.push({ id, host, geom, radius, visible, covered, lifted, fallback });
+      plan.push({ id, host, geom, radius, clip, visible, covered, lifted, fallback });
     }
 
     // Phase 2: Batch all DOM writes cleanly.
     const toNotify: string[] = [];
     for (const p of plan) {
-      const { id, host, geom, radius, visible, covered, lifted, fallback } = p;
+      const { id, host, geom, radius, clip, visible, covered, lifted, fallback } = p;
       let moved = false;
       if (radius !== undefined && radius !== host.radius) {
         host.radius = radius;
         host.div.style.borderRadius = radius;
+      }
+      if (geom && clip !== (host.clip ?? "")) {
+        host.clip = clip;
+        host.div.style.clipPath = clip;
       }
       if (geom && !sameGeom(host.geom, geom)) {
         host.geom = geom;

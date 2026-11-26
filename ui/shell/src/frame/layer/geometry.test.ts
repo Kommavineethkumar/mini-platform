@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import * as geometry from "./geometry";
-import { fallbackSize, hasArea, hostTransform, overlaps, placeIn, sameGeom, zFor } from "./geometry";
+import { clipTo, fallbackSize, hasArea, hostTransform, overlaps, placeIn, sameGeom, zFor } from "./geometry";
 
 const box = (left: number, top: number, w: number, h: number) => ({ left, top, right: left + w, bottom: top + h });
 
@@ -107,6 +107,28 @@ describe("frameRadius", () => {
   });
 });
 
+describe("onSheet", () => {
+  const sheet = { x: 100, y: 50, w: 800, h: 600 };
+  const square = { radius: "0px", bare: false, tl: "0px", tr: "0px", br: "0px", bl: "0px" };
+  it("rounds only the slot corners that lie on the sheet's corners", () => {
+    const { onSheet, frameRadius } = geometry;
+    // A left column under its head: its bottom-left is the sheet's, its right edge is a seam.
+    const left = onSheet(square, { x: 100, y: 110, w: 400, h: 540 }, sheet, "28px");
+    expect(frameRadius(left)).toBe("0 0 0 28px");
+    // A lone pane, one pixel off by rounding: both bottom corners.
+    expect(frameRadius(onSheet(square, { x: 101, y: 110, w: 799, h: 539 }, sheet, "28px"))).toBe("0 0 28px 28px");
+    // A bare pane filling the sheet: all four.
+    expect(frameRadius(onSheet({ ...square, bare: true }, sheet, sheet, "28px"))).toBe("28px");
+  });
+  it("leaves the pane's corners alone off the sheet's corners, with no sheet, or on a square sheet", () => {
+    const { onSheet } = geometry;
+    const own = { radius: "10px", bare: false, br: "10px", bl: "10px" };
+    expect(onSheet(own, { x: 100, y: 110, w: 400, h: 300 }, sheet, "28px")).toEqual({ ...own, tl: "10px", tr: "10px" });
+    expect(onSheet(own, sheet, null, "28px")).toBe(own);
+    expect(onSheet(own, sheet, sheet, "0px")).toBe(own);
+  });
+});
+
 describe("placeIn keeps neighbours flush", () => {
   it("never leaves a sub-pixel gap or overlap between adjacent boxes on a 1 px seam", () => {
     const layer = box(0.3, 0, 1440, 900);
@@ -117,5 +139,20 @@ describe("placeIn keeps neighbours flush", () => {
       expect(a.x + a.w).toBe(seam.x);
       expect(seam.x + seam.w).toBe(b.x);
     }
+  });
+});
+
+describe("clipTo cuts a pane's frame to the stage", () => {
+  const stage = { x: 64, y: 10, w: 316, h: 780 };
+  it("leaves a slot inside the stage alone", () => {
+    expect(clipTo({ x: 64, y: 10, w: 316, h: 400 }, stage)).toBeNull();
+    expect(clipTo({ x: 64.3, y: 10, w: 316, h: 780.4 }, stage)).toBeNull();
+    expect(clipTo({ x: 64, y: 694, w: 316, h: 444 }, null)).toBeNull();
+  });
+  it("cuts a stacked pane that runs past the stage's bottom (390: the paper reached the window's bottom)", () => {
+    expect(clipTo({ x: 64, y: 694, w: 316, h: 444 }, stage)).toEqual({ box: { x: 64, y: 694, w: 316, h: 96 }, inset: "0px 0px 348px 0px" });
+  });
+  it("cuts a pane scrolled above the stage's top", () => {
+    expect(clipTo({ x: 64, y: -90, w: 316, h: 300 }, stage)).toEqual({ box: { x: 64, y: 10, w: 316, h: 200 }, inset: "100px 0px 0px 0px" });
   });
 });

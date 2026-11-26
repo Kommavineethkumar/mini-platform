@@ -43,6 +43,39 @@ export function frameRadius(c: FrameCorners | null, solo = false): string {
   return corners("0", "0", br, bl);
 }
 
+/**
+ * A frame on a rounded sheet (a theme frame's stage, `.main` with `--frame-radius`). The iframe lives in the layer, not
+ * inside the sheet, so the sheet's clip never reaches it: each of the slot's corners that lies on the sheet's corner
+ * (within a pixel) takes the sheet's radius, the others keep the pane's own. `sheet` null or a zero radius: unchanged.
+ */
+export function onSheet(c: FrameCorners, slot: Rect, sheet: Rect | null, radius: string): FrameCorners {
+  if (!sheet || corner(radius) === "0") return c;
+  const near = (a: number, b: number) => Math.abs(a - b) <= 1;
+  const l = near(slot.x, sheet.x), r = near(slot.x + slot.w, sheet.x + sheet.w);
+  const t = near(slot.y, sheet.y), b = near(slot.y + slot.h, sheet.y + sheet.h);
+  const tl = c.tl ?? c.radius, tr = c.tr ?? c.radius, br = c.br ?? c.radius, bl = c.bl ?? c.radius;
+  return {
+    ...c,
+    tl: t && l ? radius : tl, tr: t && r ? radius : tr,
+    br: b && r ? radius : br, bl: b && l ? radius : bl,
+  };
+}
+
+/**
+ * The part of a pane's slot inside the stage (`.main`), which scrolls its panes when they stack on a narrow window. The
+ * iframe lives in the layer, outside the stage's overflow, so without this a stacked pane paints past the stage's edge.
+ * Returns the visible box and the `inset()` that cuts the slot to it, or null when the slot lies within the stage (half a
+ * pixel of slack) or there is no stage.
+ */
+export function clipTo(slot: Rect, port: Rect | null): { box: Rect; inset: string } | null {
+  if (!port) return null;
+  const t = Math.max(0, port.y - slot.y), l = Math.max(0, port.x - slot.x);
+  const b = Math.max(0, slot.y + slot.h - (port.y + port.h)), r = Math.max(0, slot.x + slot.w - (port.x + port.w));
+  if (t <= 0.5 && l <= 0.5 && b <= 0.5 && r <= 0.5) return null;
+  const box = { x: slot.x + l, y: slot.y + t, w: Math.max(0, slot.w - l - r), h: Math.max(0, slot.h - t - b) };
+  return { box, inset: `${t}px ${r}px ${b}px ${l}px` };
+}
+
 /** A placeholder with no area shows nothing: its frame is hidden. */
 export const hasArea = (r: Rect) => r.w >= 2 && r.h >= 2;
 
