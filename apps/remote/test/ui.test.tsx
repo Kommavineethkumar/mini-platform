@@ -381,13 +381,13 @@ describe("desktop Touch Bar and Control Deck", () => {
     expect(qr.querySelector("path")?.getAttribute("d")).toMatch(/^M4 4h7v1h-7z/);
     expect(byLabel<HTMLInputElement>("Pairing link").value).toBe("https://relay.mini.dev/remote/rs_8f2b#pair=K7QX29MF");
     expect(modal.textContent).toContain("K7QX29MF");
-    expect(modal.textContent).toContain("Relay connected");
+    expect(modal.textContent).toContain("Works from anywhere");
     expect(modal.textContent).toContain("Mobile Safari");
     expect(btn("Rotate Code")).toBeTruthy();
     expect(m.mini.status.set).toHaveBeenCalledWith(expect.objectContaining({ icon: "qr", text: "1" }));
     await click(byLabel("Revoke Mobile Safari"));
     expect(m.state.calls.some((c) => c.method === "DELETE" && c.path === "/api/v1/remote/pairing/devices/d1")).toBe(true);
-    expect(modal.textContent).toContain("No phones paired yet.");
+    expect(modal.textContent).toContain("No phone has connected yet.");
   });
 
   it("rejects malformed and local-only custom portals before starting a relay", async () => {
@@ -539,7 +539,7 @@ function linkEnv(hash: string) {
       requests.push({ url, method: init.method ?? "GET", headers, body });
       const json = (v: unknown, status = 200) => new Response(JSON.stringify(v), { status, headers: { "Content-Type": "application/json" } });
       const base = "/portal/v1/relay/sessions/rs_8f2b";
-      if (url === `${base}/pair`) return body.code === "K7QX29MF" ? json({ clientToken: "tok_1", deviceId: "dev_1", sessionId: "rs_8f2b", expiresAt: Date.now() + 1e9, snapshot: phoneSnap }) : json({ error: { code: "invalid_code", message: "That code is not valid." } }, 400);
+      if (url === `${base}/pair`) return body.code === "K7QX29MF" || body.code === "K7QX-29MF" ? json({ clientToken: "tok_1", deviceId: "dev_1", sessionId: "rs_8f2b", expiresAt: Date.now() + 1e9, snapshot: phoneSnap }) : json({ error: { code: "invalid_code", message: "That code is not valid." } }, 400);
       if (headers.Authorization !== "Bearer tok_1") return json({ error: { code: "unauthorized", message: "Not paired" } }, 401);
       if (url === `${base}/state`) return json(phoneSnap);
       if (url === `${base}/command`) return json({ ok: true, status: "ok" });
@@ -575,7 +575,8 @@ describe("phone remote over a relay pairing link", () => {
     const es = FakeES.all.at(-1)!;
     expect(es.url).toBe("/portal/v1/relay/sessions/rs_8f2b/events?token=tok_1");
     await act(async () => { es.open(); });
-    expect(host.querySelector(".conn")?.textContent).toBe("Relay · Live");
+    expect(host.querySelector(".conn-pill")?.textContent).toContain("Live");
+    expect(host.querySelector(".conn-via")?.textContent).toBe("Relay");
     expect(host.querySelector(".m-desk")?.textContent).toContain("Notes");
 
     // A live snapshot moves the desktop to Terminal and brings a request.
@@ -601,14 +602,15 @@ describe("phone remote over a relay pairing link", () => {
     // Dropped stream: reconnecting, resync /state, then a new stream.
     setSnap(snapshot({}, { activeAppId: "dev.mini.agent" }));
     await act(async () => { es.fail(); });
-    expect(host.querySelector(".conn")?.textContent).toBe("Reconnecting…");
+    expect(host.querySelector(".conn-pill")?.getAttribute("data-state")).toBe("reconnecting");
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
     await flush();
     expect(es.closed).toBe(true);
     expect(FakeES.all.length).toBe(2);
     expect(host.querySelector(".m-desk")?.textContent).toContain("Agent");
     await act(async () => { FakeES.all[1]!.open(); });
-    expect(host.querySelector(".conn")?.textContent).toBe("Relay · Live");
+    expect(host.querySelector(".conn-pill")?.textContent).toContain("Live");
+    expect(host.querySelector(".conn-via")?.textContent).toBe("Relay");
   });
 
   it("reuses a saved token, and shows the Pair Remote card when there is none or it was revoked", async () => {
@@ -621,7 +623,8 @@ describe("phone remote over a relay pairing link", () => {
     expect(host.querySelector(".mobile")).toBeTruthy();
     await act(async () => { FakeES.all.at(-1)!.emit("revoked", {}); });
     await flush();
-    expect(host.textContent).toContain("Pair Remote");
+    expect(byLabel("Pair Remote")).toBeTruthy();
+    expect(host.textContent).toContain("This phone was disconnected from Mini. Enter a new code");
     expect(saved.store.has("mini.remote.client.rs_8f2b")).toBe(false);
     await act(async () => { render(null, host); });
 
@@ -629,13 +632,77 @@ describe("phone remote over a relay pairing link", () => {
     await act(async () => { await mount(host, { linkEnv: fresh.env as never }); });
     await flush();
     const card = byLabel<HTMLFormElement>("Pair Remote");
-    await type(byLabel<HTMLInputElement>("Pairing code"), "nope");
-    await submit(card);
+    const cell = () => byLabel<HTMLInputElement>("Character 1 of 8");
+    expect(card.querySelector(".conn-pill")).toBeNull();
+    expect(card.textContent).toContain("Not connected yet");
+    expect((card.querySelector("button[type=submit]") as HTMLButtonElement).disabled).toBe(true);
+    await type(cell(), "zzzz-zzzz");
+    await flush();
     expect(card.textContent).toContain("That code is not valid.");
-    await type(byLabel<HTMLInputElement>("Pairing code"), "k7qx29mf");
-    await submit(byLabel<HTMLFormElement>("Pair Remote"));
-    expect(fresh.requests.filter((r) => r.url.endsWith("/pair")).at(-1)?.body.code).toBe("K7QX29MF");
+    // Mini answered, so the phone is not "Offline"; the boxes are red until the first character of the next attempt, the message stays.
+    expect(card.querySelector(".conn-pill")).toBeNull();
+    expect(card.textContent).toContain("Not connected yet");
+    expect(cell().getAttribute("aria-invalid")).toBe("true");
+    expect(fresh.requests.filter((r) => r.url.endsWith("/pair")).at(-1)?.body.code).toBe("ZZZZ-ZZZZ");
+    expect(cell().value).toBe("");
+    expect(document.activeElement).toBe(cell());
+    await type(cell(), "k");
+    expect(cell().getAttribute("aria-invalid")).toBeNull();
+    expect(card.textContent).toContain("That code is not valid.");
+    await type(cell(), "k7qx 29mf");
+    await flush();
+    expect(fresh.requests.filter((r) => r.url.endsWith("/pair")).at(-1)?.body.code).toBe("K7QX-29MF");
     expect(host.querySelector(".mobile")).toBeTruthy();
     expect(host.textContent).not.toContain("Pair Remote");
+  });
+
+  it("shows an explaining banner with Retry whenever the link is not live, and none once it is", async () => {
+    const env = linkEnv("#pair=K7QX29MF");
+    await act(async () => { await mount(host, { linkEnv: env.env as never }); });
+    await flush();
+    const es = FakeES.all.at(-1) as FakeES;
+    await act(async () => { es.open(); });
+    expect(host.querySelector(".conn-banner")).toBeNull();
+    expect(host.querySelector(".conn-pill")?.getAttribute("data-state")).toBe("live");
+    await act(async () => { es.fail(); });
+    const banner = host.querySelector(".conn-banner");
+    expect(banner?.textContent).toMatch(/Reconnecting to your computer\./);
+    expect(banner?.getAttribute("role")).toBe("status");
+  });
+
+  it("shows Offline on the code screen only when Mini could not be reached or the browser is offline", async () => {
+    const fresh = linkEnv("");
+    const answer = fresh.env.fetch;
+    let reachable = false;
+    fresh.env.fetch = (async (url: string, init?: RequestInit) => {
+      if (!reachable && url.endsWith("/pair")) throw new TypeError("Failed to fetch");
+      return answer(url, init);
+    }) as never;
+    await act(async () => { await mount(host, { linkEnv: fresh.env as never }); });
+    await flush();
+    const card = byLabel<HTMLFormElement>("Pair Remote");
+    expect(card.querySelector(".conn-pill")).toBeNull();
+    await type(byLabel<HTMLInputElement>("Character 1 of 8"), "zzzzzzzz");
+    await flush();
+    expect(card.querySelector(".conn-pill")?.textContent).toContain("Offline");
+    expect(card.textContent).toContain("Can't reach your computer.");
+    expect(card.textContent).not.toContain("Not connected yet");
+    reachable = true;
+    await type(byLabel<HTMLInputElement>("Character 1 of 8"), "zzzzzzzz");
+    await flush();
+    expect(card.querySelector(".conn-pill")).toBeNull();
+    expect(card.textContent).toContain("That code is not valid.");
+  });
+
+  it("shows Offline on the code screen while the browser itself is offline", async () => {
+    const fresh = linkEnv("");
+    const online = vi.spyOn(globalThis.navigator, "onLine", "get").mockReturnValue(false);
+    await act(async () => { await mount(host, { linkEnv: fresh.env as never }); });
+    await flush();
+    expect(byLabel("Pair Remote").querySelector(".conn-pill")?.textContent).toContain("Offline");
+    online.mockReturnValue(true);
+    await act(async () => { globalThis.dispatchEvent(new Event("online")); });
+    expect(byLabel("Pair Remote").querySelector(".conn-pill")).toBeNull();
+    online.mockRestore();
   });
 });

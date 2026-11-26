@@ -3,7 +3,7 @@ import { LiveOutput } from "./LiveOutput";
 import { useState } from "preact/hooks";
 import { Icon } from "@mini/kit";
 import type { LinkSource } from "../client";
-import { AppGlyph, ConnPill } from "./bits";
+import { AppGlyph, ConnBanner, ConnPill } from "./bits";
 import { ActionsList, AppOptions, AppRail, FocusedApp } from "./Deck";
 import { NeedsList } from "./Requests";
 import type { RemoteCtl } from "./state";
@@ -43,6 +43,7 @@ export function Mobile({ ctl, onPair }: { ctl: RemoteCtl; onPair?: () => void })
         <button type="button" class={`tb-btn icon${s.shell.presenting ? " on" : ""}`} aria-pressed={s.shell.presenting} aria-label="Presenting" onClick={() => sys("set_presenting")}><Icon name="eyeoff" size={15} /></button>
         {onPair && <button type="button" class="tb-btn icon" aria-label="Pair a phone" onClick={onPair}><Icon name="qr" size={15} /></button>}
       </header>
+      {ctl.conn !== "live" && ctl.conn !== "unpaired" && <ConnBanner conn={ctl.conn} detail={ctl.connError} onRetry={() => void ctl.source.refresh()} />}
 
       <main class="m-body" role="tabpanel" aria-label={tabs.find((t) => t.id === tab)!.label}>
         {tab === "controls" && (

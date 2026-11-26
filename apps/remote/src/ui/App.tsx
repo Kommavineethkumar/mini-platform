@@ -7,6 +7,7 @@ import { createLinkSource, createMiniSource, defaultLinkEnv, isLinkPage, resolve
 import { layoutFor, resolveTarget } from "../model";
 import type { RemoteSnapshot } from "../protocol";
 import { ActionSheet } from "./ActionSheet";
+import { ConnBanner } from "./bits";
 import { Deck } from "./Deck";
 import { Mobile } from "./Mobile";
 import { PairEntry } from "./PairEntry";
@@ -108,8 +109,7 @@ export function RemoteApp({ source, store, mini, slot, settings }: RemoteAppProp
           {layout === "deck" && <Deck ctl={ctl} />}
         </>
       )}
-      {!ctl.loaded && ctl.conn !== "unpaired" && <div class="loading-line" role="status">{ctl.conn === "offline" ? ctl.connError ?? "Remote could not reach Mini." : "Connecting…"}</div>}
-      {ctl.loaded && ctl.conn !== "live" && ctl.connError && <p class="loading-line" role="status">{ctl.connError}</p>}
+      {layout !== "mobile" && ctl.conn !== "live" && ctl.conn !== "unpaired" && <ConnBanner conn={ctl.conn} detail={ctl.connError} onRetry={() => void source.refresh()} />}
       {sheetModal}
       {pairOpen && <PairingModal ctl={ctl} onClose={() => setPairOpen(false)} />}
       <div class={`notice${ctl.notice ? ` show ${ctl.notice.kind}` : ""}`} role="status" aria-live="polite">{ctl.notice?.text}</div>

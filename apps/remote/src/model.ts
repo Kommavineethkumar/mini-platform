@@ -631,3 +631,57 @@ export function deviceName(ua: string, platform = ""): string {
   if (/Win/i.test(platform) || /Windows/i.test(ua)) return browser ? `Windows ${browser}` : "Mobile Remote";
   return "Mobile Remote";
 }
+
+/**
+ * Whether the desktop lists an installed app that provides `action`. A snapshot that lists no actions at all (not loaded yet, or an
+ * older host) says nothing, so the action is tried; once actions are listed, one nobody provides is refused here, before any request,
+ * rather than answered with a 404 the host logs as an error.
+ */
+export function actionProvided(snapshot: Pick<RemoteSnapshot, "apps">, action: string): boolean {
+  const listed = snapshot.apps.flatMap((a) => a.actions ?? []);
+  return listed.length === 0 || listed.some((a) => a.id === action);
+}
+
+/**
+ * Plain words for a failure that reached the person. A raw network error ("Failed to fetch", "Load failed", a status line) says
+ * nothing about what to do, so it becomes one sentence naming the cause and the next step; a message the host wrote is kept.
+ */
+export function friendlyError(e: unknown): string {
+  const raw = e instanceof Error ? e.message : typeof e === "string" ? e : "";
+  const status = (e as { status?: number } | null)?.status;
+  if (status === 429) return "Too many tries. Wait a minute, then try again.";
+  if (typeof status === "number" && status >= 500) return "Mini hit a problem on your computer. Try again in a moment.";
+  const network = e instanceof TypeError || /failed to fetch|load failed|networkerror|network request failed|timed? ?out|aborted|econn|socket/i.test(raw);
+  if (network || !raw.trim()) return "Can't reach your computer. Check that Mini is open and awake, and that this phone is online, then try again.";
+  if (/^Request failed \(\d+\)$/.test(raw)) return "Mini couldn't finish that. Try again in a moment.";
+  return raw;
+}
+
+/** Whether a failure means the host could not be reached at all (as opposed to the host answering, even to refuse). */
+export function isUnreachable(e: unknown): boolean {
+  const status = (e as { status?: number } | null)?.status;
+  if (typeof status === "number") return false;
+  const raw = e instanceof Error ? e.message : typeof e === "string" ? e : "";
+  return e instanceof TypeError || !raw.trim() || /failed to fetch|load failed|networkerror|network request failed|timed? ?out|aborted|econn|socket/i.test(raw);
+}
+
+/** What a phone is told when its link ends: the host says why (`expired`, `stopped`, `revoked`); an unknown reason gets the general words. */
+export function disconnectedMessage(reason?: unknown): string {
+  if (reason === "expired") return "This phone's access has ended, because it timed out or sharing was reset on your computer. Ask for a new code there to connect again.";
+  if (reason === "stopped") return "Sharing was stopped on your computer. Start it again there, then enter the new code.";
+  if (reason === "revoked") return "This phone was disconnected from Mini on your computer. Enter a new code to connect again.";
+  return "This phone was disconnected from Mini. Enter a new code to connect again.";
+}
+
+/** The kit's three connection states, from the app's five. Not paired reads as offline: nothing is connected. */
+export function pillState(conn: "connecting" | "live" | "reconnecting" | "offline" | "unpaired"): "live" | "reconnecting" | "offline" {
+  return conn === "live" ? "live" : conn === "connecting" || conn === "reconnecting" ? "reconnecting" : "offline";
+}
+
+/** One line under the connection pill when the link is not live: what is happening and what to do. */
+export function connExplain(conn: "connecting" | "live" | "reconnecting" | "offline" | "unpaired", detail?: string): { title: string; message: string } | null {
+  if (conn === "live" || conn === "unpaired") return null;
+  if (conn === "connecting") return { title: "Connecting to your computer", message: "This takes a few seconds." };
+  if (conn === "reconnecting") return { title: "Reconnecting to your computer", message: "Mini is trying again on its own. What you send waits until the link is back." };
+  return { title: "Can't reach your computer", message: detail?.trim() ? detail : "Check that Mini is open and your computer is awake and online." };
+}

@@ -30,7 +30,6 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 
 .remote { position: relative; display: flex; flex-direction: column; height: 100%; min-height: 0; background-color: var(--bg); background-image: var(--ns-stage-glow); }
 .remote.layout-strip { background: transparent; background-image: none; justify-content: center; padding: 4px 6px; }
-.loading-line { padding: 6px 12px; color: var(--muted); font-size: var(--fs-sm); }
 
 /* ---------------------------------------------------------------- Touch Bar */
 .tb-wrap { position: relative; flex: none; }
@@ -160,11 +159,13 @@ textarea { resize: vertical; min-height: 64px; }
 .dev-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: var(--r-lg); background: var(--wash); }
 .dev-text { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 
-.conn { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-sm); font-weight: 500; padding: 4px 9px; border-radius: 999px; background: var(--fill2); color: var(--muted); white-space: nowrap; }
-.conn-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
-.conn-live { background: var(--ok-wash); color: var(--ok-ink); }
-.conn-reconnecting, .conn-connecting { background: var(--warn-wash); color: var(--warn-ink); }
-.conn-offline, .conn-unpaired { background: var(--danger-wash); color: var(--danger-ink); }
+.conn-wrap { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.conn-via { font-size: var(--fs-sm); white-space: nowrap; }
+.conn-banner { display: flex; align-items: center; gap: 8px 10px; flex-wrap: wrap; padding: 8px 12px; font-size: var(--fs-sm); background: var(--wash); border-bottom: 1px solid var(--hair); color: var(--ink); }
+.conn-banner[data-conn="offline"] { background: var(--danger-wash); }
+.conn-banner[data-conn="reconnecting"], .conn-banner[data-conn="connecting"] { background: var(--warn-wash); }
+.conn-banner-text { flex: 1 1 180px; min-width: 0; }
+.conn-banner .tb-btn { min-height: 44px; }
 
 /* ---------------------------------------------------------------- deck */
 .deck { flex: 1; overflow: auto; padding: 6px 10px 16px; display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 10px; align-content: start; }
@@ -298,8 +299,11 @@ textarea { resize: vertical; min-height: 64px; }
 .pair-card { width: min(380px, 100%); display: flex; flex-direction: column; gap: 12px; align-items: stretch; text-align: center; padding: 24px; border-radius: 20px; background: var(--raised); box-shadow: var(--card-shadow); }
 .pair-card h1 { margin: 0; font: 600 var(--fs-head) / 1.2 var(--font-display); letter-spacing: var(--track-head); }
 .pair-card p { margin: 0; }
+.pair-card .conn-pill { align-self: center; }
+.pair-status { align-self: center; font-size: var(--fs-sm); }
+.pair-err { display: flex; align-items: flex-start; justify-content: center; gap: 6px; text-align: left; }
+.pair-err > :first-child { flex: none; margin-top: 2px; }
 .pair-logo { align-self: center; width: 48px; height: 48px; border-radius: 14px; display: inline-flex; align-items: center; justify-content: center; background: var(--accent); color: var(--on-accent); }
-.code-input { text-align: center; font: 600 22px / 1 var(--mono); letter-spacing: .16em; min-height: 52px; }
 .big-btn { min-height: 48px; border: 0; border-radius: 12px; background: var(--accent); color: var(--on-accent); font-weight: 600; font-size: 16px; }
 .big-btn:disabled { opacity: .5; }
 
@@ -312,3 +316,4 @@ textarea { resize: vertical; min-height: 64px; }
   .layout-strip .remote, .remote.layout-strip { padding: 2px 4px; }
   .layout-strip .tb { min-height: 36px; padding: 3px 4px; --touch: 28px; }
 }
+.pair-conn { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: var(--fs-sm); }

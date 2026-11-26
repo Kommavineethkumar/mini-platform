@@ -1,9 +1,9 @@
 import type { ComponentChildren, JSX } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
-import { AppIcon, Icon, Spinner } from "@mini/kit";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { AppIcon, ConnectionPill, Icon, Spinner } from "@mini/kit";
 import type { ConnState, Via } from "../client";
 import type { RemoteAppDescriptor } from "../protocol";
-import { iconDataUrl } from "../model";
+import { connExplain, iconDataUrl, pillState } from "../model";
 import type { Feedback } from "./state";
 
 /** An app's icon: its inline SVG as an image (never as markup), else its icon URL inside Mini, else a kit icon. */
@@ -23,21 +23,28 @@ export function FeedbackIcon({ state, icon, size = 14 }: { state?: Feedback; ico
   return icon ? <Icon name={icon} size={size} /> : null;
 }
 
-export function connLabel(via: Via, conn: ConnState): string {
-  const where = via === "relay" ? "Relay" : via === "direct" ? "Direct" : "Mini";
-  if (conn === "live") return `${where} · Live`;
-  if (conn === "reconnecting") return "Reconnecting…";
-  if (conn === "connecting") return "Connecting…";
-  if (conn === "unpaired") return "Not paired";
-  return "Offline";
-}
+const whereLabel = (via: Via) => (via === "relay" ? "Relay" : via === "direct" ? "Direct" : "Mini");
 
+/** The connection, always one glyph, one word and one colour (the kit's pill); on a live link the way it is connected is named beside it. */
 export function ConnPill({ via, conn }: { via: Via; conn: ConnState }) {
   return (
-    <span class={`conn conn-${conn}`} role="status" aria-live="polite">
-      <span class="conn-dot" aria-hidden="true" />
-      {connLabel(via, conn)}
+    <span class="conn-wrap">
+      <ConnectionPill state={pillState(conn)} label={whereLabel(via)} />
+      {conn === "live" && <span class="conn-via muted" aria-hidden="true">{whereLabel(via)}</span>}
     </span>
+  );
+}
+
+/** Under the bar while the link is not live: what is happening, what to do, and a Retry once it has failed. */
+export function ConnBanner({ conn, detail, onRetry }: { conn: ConnState; detail?: string; onRetry: () => void }) {
+  const say = connExplain(conn, detail);
+  if (!say) return null;
+  return (
+    <div class="conn-banner" data-conn={conn} role="status">
+      <ConnectionPill state={pillState(conn)} />
+      <span class="conn-banner-text"><strong>{say.title}.</strong> {say.message}</span>
+      {conn === "offline" && <button type="button" class="tb-btn sm" onClick={onRetry}><Icon name="refresh" size={13} />Retry</button>}
+    </div>
   );
 }
 
@@ -56,7 +63,8 @@ export function useNow(on: boolean, ms = 1000): number {
 /** A panel anchored under (or, in the strip, replacing) the bar. Escape and an outside press close it. */
 export function Panel({ label, onClose, children, class: cls = "" }: { label: string; onClose: () => void; children?: ComponentChildren; class?: string }) {
   const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
+  // A layout effect: the keys are handled from the moment the panel is on screen (a passive effect runs a frame later, and a quick Escape would be lost).
+  useLayoutEffect(() => {
     const key = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } };
     const down = (e: MouseEvent) => {
       const el = ref.current;

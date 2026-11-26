@@ -6,7 +6,7 @@ import type { WorkerCtx } from "@mini/sdk/worker";
 import manifest from "../manifest.json";
 import worker from "../src/worker";
 import {
-  applyFocusInput, categorizeActions, coerceForm, deviceName, iconDataUrl, initialValues, layoutFor, liveStatus, needsConfirm, normalizePref,
+  applyFocusInput, categorizeActions, connExplain, disconnectedMessage, friendlyError, isUnreachable, pillState, coerceForm, deviceName, iconDataUrl, initialValues, layoutFor, liveStatus, needsConfirm, normalizePref,
   normalizeSnapshot, pairCodeFrom, resolveTarget, schemaFields, shortcutsWidget, statusLine, stripPairCode, summarize, togglePin,
   PINS_KEY, SUMMARY_KEY, STATUS_MAX_CHARS,
 } from "../src/model";
@@ -282,5 +282,36 @@ describe("worker", () => {
     const many: Record<string, string[]> = {};
     for (let a = 0; a < 10; a++) many[`app${a}`] = Array.from({ length: 12 }, (_, i) => `x${i}.v1`);
     expect(checkWidgetData(shortcutsWidget(many, null))).toBeNull();
+  });
+});
+
+describe("connection wording", () => {
+  it("turns raw network failures into a cause and a next step, and keeps host-written messages", () => {
+    for (const raw of [new TypeError("Failed to fetch"), new Error("Load failed"), new Error("NetworkError when attempting to fetch resource."), new Error("")]) {
+      expect(friendlyError(raw)).toMatch(/^Can't reach your computer\./);
+    }
+    expect(friendlyError(Object.assign(new Error("Request failed (429)"), { status: 429 }))).toMatch(/^Too many tries/);
+    expect(friendlyError(Object.assign(new Error("boom"), { status: 502 }))).toMatch(/^Mini hit a problem/);
+    expect(friendlyError(new Error("Request failed (404)"))).toMatch(/^Mini couldn't finish that/);
+    expect(friendlyError(new Error("That code is not valid."))).toBe("That code is not valid.");
+  });
+  it("says why a phone was disconnected and what to do", () => {
+    expect(disconnectedMessage("expired")).toMatch(/access has ended/);
+    expect(disconnectedMessage("stopped")).toMatch(/stopped on your computer/);
+    expect(disconnectedMessage("revoked")).toMatch(/disconnected from Mini on your computer/);
+    for (const r of ["expired", "stopped", "revoked", undefined, "other"]) expect(disconnectedMessage(r)).not.toMatch(/[!]/);
+  });
+  it("maps the five connection states onto the kit's three and explains every one that is not live", () => {
+    expect(["live", "connecting", "reconnecting", "offline", "unpaired"].map((c) => pillState(c as never))).toEqual(["live", "reconnecting", "reconnecting", "offline", "offline"]);
+    expect(connExplain("live")).toBeNull();
+    expect(connExplain("unpaired")).toBeNull();
+    expect(connExplain("connecting")?.title).toMatch(/Connecting/);
+    expect(connExplain("reconnecting")?.message).toMatch(/waits until the link is back/);
+    expect(connExplain("offline")?.message).toMatch(/Check that Mini is open/);
+    expect(connExplain("offline", "Mini couldn't finish that.")?.message).toBe("Mini couldn't finish that.");
+  });
+  it("tells a host that could not be reached from a host that answered, even to refuse", () => {
+    for (const e of [new TypeError("Failed to fetch"), new Error("Load failed"), new Error("")]) expect(isUnreachable(e)).toBe(true);
+    for (const e of [Object.assign(new Error("That code is not valid."), { status: 400 }), Object.assign(new Error("Too many tries"), { status: 429 }), new Error("That code is not valid.")]) expect(isUnreachable(e)).toBe(false);
   });
 });

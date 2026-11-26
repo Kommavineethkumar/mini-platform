@@ -6,7 +6,7 @@ import { displayedActionContext, type ConnState, type RemoteSource } from "../cl
 import type { PairingStatus, RemoteActionSchema, RemoteCommand, RemoteCommandResult, RemoteSnapshot } from "../protocol";
 import { REMOTE_APP_ID } from "../protocol";
 import {
-  PINS_KEY, PREFS_KEY, RELAY_PREFS_KEY, SUMMARY_KEY, applyFocusInput, categorizeActions, emptySnapshot, normalizePins, normalizePref, resolveTarget,
+  actionProvided, PINS_KEY, PREFS_KEY, RELAY_PREFS_KEY, SUMMARY_KEY, applyFocusInput, categorizeActions, emptySnapshot, normalizePins, normalizePref, resolveTarget,
   summarize, togglePin as togglePinModel,
   type ActionLayout, type FocusPref, type FollowSource, type Pins, type RemoteSummary, type Target,
 } from "../model";
@@ -231,7 +231,9 @@ export function useRemote({ source, store, slot: initialSlot = null, settings: i
   const send = useCallback(async (cmd: RemoteCommand, key?: string) => {
     setCommandLifecycle("sending");
     mark(key, "run");
-    const r = await source.send(cmd, actionContext);
+    const r: RemoteCommandResult = cmd.op === "invoke_action" && !actionProvided(snapshot, cmd.action)
+      ? { ok: false, error: { code: "not_found", message: `No installed app provides ${cmd.action} here.` } }
+      : await source.send(cmd, actionContext);
     setCommandLifecycle(r.ok ? "completed" : "failed");
     if (r.ok) {
       mark(key, "ok");
@@ -242,7 +244,7 @@ export function useRemote({ source, store, slot: initialSlot = null, settings: i
       if (cmd.op === "invoke_action" && r.error?.code === "conflict") void source.refresh();
     }
     return r;
-  }, [source, mark, say, actionContext]);
+  }, [source, mark, say, actionContext, snapshot]);
 
   const run = useCallback((_appId: string, actionId: string, input?: unknown, key?: string) => {
     haptic();

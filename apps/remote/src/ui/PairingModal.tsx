@@ -1,9 +1,9 @@
 // Pair a phone through a connected or custom portal, or a direct link, then show
 // the QR code, link and code, rotate or stop sharing, and revoke paired phones.
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Icon, Spinner, ago } from "@mini/kit";
+import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { Button, ConnectionPill, Icon, Spinner, ago } from "@mini/kit";
 import type { PairingStatus, StartPairingRequest } from "../protocol";
-import { fmtCountdown } from "../model";
+import { fmtCountdown, friendlyError } from "../model";
 import { encodeQr, qrPath } from "../qr";
 import { useNow } from "./bits";
 import type { RemoteCtl } from "./state";
@@ -20,8 +20,6 @@ export function QrCodeSvg({ text, size = 200 }: { text: string; size?: number })
     </svg>
   );
 }
-
-const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 function isPhoneUrl(value: string): boolean {
   // Require an explicit authority. URL alone repairs inputs such as https:///portal.
@@ -59,7 +57,8 @@ export function PairingModal({ ctl, onClose }: { ctl: RemoteCtl; onClose: () => 
   const ref = useRef<HTMLDivElement>(null);
   const now = useNow(!!p?.pairExpiresAt, 1000);
 
-  useEffect(() => {
+  // A layout effect, so Escape works from the moment the dialog is on screen (a passive effect runs a frame later).
+  useLayoutEffect(() => {
     const key = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
     document.addEventListener("keydown", key);
     ref.current?.querySelector<HTMLElement>("button, select, input")?.focus({ preventScroll: true });
@@ -73,7 +72,7 @@ export function PairingModal({ ctl, onClose }: { ctl: RemoteCtl; onClose: () => 
 
   async function act(label: string, fn: () => Promise<PairingStatus>) {
     setBusy(label); setError(null);
-    try { await fn(); } catch (e) { setError(errText(e)); } finally { setBusy(null); }
+    try { await fn(); } catch (e) { setError(friendlyError(e)); } finally { setBusy(null); }
   }
   const start = (req: StartPairingRequest, label: string) => act(label, () => api!.start({ ttlMinutes: 10, scope, deviceTtlMinutes:duration, selectedApps, ...req }));
 
@@ -103,9 +102,9 @@ export function PairingModal({ ctl, onClose }: { ctl: RemoteCtl; onClose: () => 
             <div class="pair-live">
               {link && <div class="qr-box"><QrCodeSvg text={link} /></div>}
               <div class="pair-info">
-                <span class={`conn ${p.mode === "relay" ? (p.relayConnected ? "conn-live" : "conn-reconnecting") : "conn-live"}`}>
-                  <span class="conn-dot" aria-hidden="true" />
-                  {p.mode === "relay" ? (p.relayConnected ? "Relay connected" : p.relayError ? `Relay: ${p.relayError}` : "Connecting to relay…") : "Direct link"}
+                <span class="pair-conn">
+                  <ConnectionPill state={p.mode === "relay" ? (p.relayConnected ? "live" : p.relayError ? "offline" : "reconnecting") : "live"} label={p.mode === "relay" ? "Relay" : "Direct link"} />
+                  <span class="muted">{p.mode === "relay" ? (p.relayConnected ? "Works from anywhere" : p.relayError ? friendlyError(p.relayError) : "Connecting to the relay") : "Works on the same Wi-Fi or network as this computer"}</span>
                 </span>
                 {link ? <label class="field">
                   <span class="field-label">Pairing link</span>
@@ -118,7 +117,7 @@ export function PairingModal({ ctl, onClose }: { ctl: RemoteCtl; onClose: () => 
                   <div class="pair-code" aria-label="Pairing code">
                     <span class="field-label">Code</span>
                     <span class="code num">{p.pairCode}</span>
-                    {left !== null && <span class={`muted${left < 60_000 ? " soon" : ""}`}>{left > 0 ? `Expires in ${fmtCountdown(left)}` : "Expired — rotate for a new code"}</span>}
+                    {left !== null && <span class={`muted${left < 60_000 ? " soon" : ""}`}>{left > 0 ? `Expires in ${fmtCountdown(left)}` : "This code has expired. Choose Rotate Code for a new one."}</span>}
                   </div>
                 )}
                 <div class="row-btns">
@@ -171,7 +170,7 @@ export function PairingModal({ ctl, onClose }: { ctl: RemoteCtl; onClose: () => 
                     </li>
                   ))}
                 </ul>
-              ) : <p class="muted">No phones paired yet.</p>}
+              ) : <p class="muted">No phone has connected yet. Scan the code or open the link on your phone.</p>}
             </section>
           )}
         </div>

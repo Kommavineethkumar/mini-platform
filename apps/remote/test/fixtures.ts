@@ -33,6 +33,7 @@ export const AGENT = app({
   topbarActions: [{ id: "chat", title: "New chat", icon: "plus", action: "agent.chat.new.v1" }],
   actions: [
     { id: "agent.chat.new.v1", title: "New chat", sideEffect: "local", handler: "ui", input: { type: "object", properties: {} } },
+    { id: "agent.ask.v1", title: "Ask the Agent", sideEffect: "external", handler: "worker", input: { type: "object", properties: { prompt: { type: "string" }, conversationId: { type: "string" } } } },
     { id: "agent.run.pause.v1", title: "Pause a run", sideEffect: "local", handler: "worker", input: { type: "object", properties: { task: { type: "string" }, resume: { type: "boolean" } } } },
     { id: "agent.run.cancel.v1", title: "Cancel a run", sideEffect: "local", handler: "worker", input: { type: "object", properties: { task: { type: "string" } } } },
   ],

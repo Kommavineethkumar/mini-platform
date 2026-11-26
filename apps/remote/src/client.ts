@@ -19,7 +19,7 @@ import {
   type RemoteSnapshot,
   type StartPairingRequest,
 } from "./protocol";
-import { deviceName, emptySnapshot, isObj, normalizeSnapshot, pairCodeFrom, stripPairCode } from "./model";
+import { deviceName, disconnectedMessage, emptySnapshot, friendlyError, isObj, normalizeSnapshot, pairCodeFrom, stripPairCode } from "./model";
 
 export type Via = "mini" | "relay" | "direct";
 export type ConnState = "connecting" | "live" | "reconnecting" | "offline" | "unpaired";
@@ -226,7 +226,7 @@ export function createMiniSource(mini: MiniApi, opts: MiniSourceOptions = {}): R
       l.snapshot(s);
       l.state("live");
     }, (error: unknown) => {
-      if (listener === l && version === snapshotVersion) l.state("offline", errMessage(error));
+      if (listener === l && version === snapshotVersion) l.state("offline", friendlyError(error));
     });
     await Promise.all([update, publishPairing(() => pairingStatus().catch(() => null))]);
   }
@@ -488,7 +488,7 @@ export function createLinkSource(boot: RemoteBootstrapMeta, env: LinkEnv = defau
     let v: unknown;
     try { v = JSON.parse(raw); } catch { return; }
     if (!isObj(v)) return;
-    if (v.type === "revoked" || v.type === "unpaired") { unpaired("This phone was disconnected from Mini."); return; }
+    if (v.type === "revoked" || v.type === "unpaired") { unpaired(disconnectedMessage(v.reason)); return; }
     const snap = isObj(v.snapshot) ? v.snapshot : v.version === 1 && isObj(v.shell) ? v : null;
     if (snap) { publish(snap); backoff = minBackoff; }
   };
@@ -530,7 +530,7 @@ export function createLinkSource(boot: RemoteBootstrapMeta, env: LinkEnv = defau
       if (e instanceof HttpError && (e.status === 401 || e.status === 403 || e.status === 404 || e.status === 410)) { unpaired(e.message); return false; }
       if (version === dataVersion) {
         if (es) streamError(es);
-        listener?.state("reconnecting", errMessage(e));
+        listener?.state("reconnecting", friendlyError(e));
       }
       return true;
     }
@@ -548,7 +548,12 @@ export function createLinkSource(boot: RemoteBootstrapMeta, env: LinkEnv = defau
     src.onopen = () => { if (es !== src) return; backoff = minBackoff; restartPoll(); void resync(); };
     src.addEventListener("snapshot", (e) => { if (es === src) onData(e.data); });
     src.addEventListener("command", e=>{if(es!==src)return;try{const value:unknown=JSON.parse(e.data);if(isObj(value)&&typeof value.lifecycle==="string")listener?.command?.(value.lifecycle);}catch{/* Ignore malformed events. */}});
-    src.addEventListener("revoked", () => { if (es === src) unpaired("This phone was disconnected from Mini."); });
+    src.addEventListener("revoked", (e) => {
+      if (es !== src) return;
+      let reason: unknown;
+      try { const v: unknown = JSON.parse(e.data); reason = isObj(v) ? v.reason : undefined; } catch { /* no reason given */ }
+      unpaired(disconnectedMessage(reason));
+    });
     src.onmessage = (e) => { if (es === src) onData(e.data); };
     src.onerror = () => streamError(src);
   }
@@ -572,7 +577,7 @@ export function createLinkSource(boot: RemoteBootstrapMeta, env: LinkEnv = defau
     if (!l) return;
     const code = pairCodeFrom(env.location);
     if (code) {
-      try { await exchange(code); } catch (e) { if (listener === l) l.state("unpaired", errMessage(e)); }
+      try { await exchange(code); } catch (e) { if (listener === l) l.state("unpaired", friendlyError(e)); }
       return;
     }
     if (!saved) { l.state("unpaired"); return; }
@@ -622,7 +627,7 @@ export function createLinkSource(boot: RemoteBootstrapMeta, env: LinkEnv = defau
       void begin();
       return () => { stopped = true; dataVersion++; listener = null; env.document?.removeEventListener("visibilitychange", onVisibilityChange); closeStream(); };
     },
-    async refresh() { if (saved) await resync(); },
+    async refresh() { if (saved && (await resync()) && !es) connect(); },
     async pair(code) {
       if (!code.trim()) throw new Error("Enter the pairing code shown in Mini.");
       await exchange(code);

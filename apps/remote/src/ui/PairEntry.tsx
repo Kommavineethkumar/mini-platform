@@ -1,29 +1,53 @@
 // A phone that is not paired (no token, no code in the link, or revoked): type the code shown in Mini.
-import { useState } from "preact/hooks";
-import { Icon } from "@mini/kit";
+import { useEffect, useState } from "preact/hooks";
+import { CodeInput, ConnectionPill, Icon, normalizeCode } from "@mini/kit";
 import type { LinkSource } from "../client";
+import { friendlyError, isUnreachable } from "../model";
+
+/** Mini shows its code as XXXX-XXXX; the host compares the text, so the dash goes back in. */
+export const CODE_LENGTH = 8;
+export const formatCode = (value: string) => (value.length > 4 ? `${value.slice(0, 4)}-${value.slice(4)}` : value);
 
 export function PairEntry({ source, error }: { source: LinkSource; error?: string }) {
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const submit = async (e: Event) => {
-    e.preventDefault();
-    setBusy(true); setErr(null);
-    try { await source.pair(code); } catch (x) { setErr(x instanceof Error ? x.message : String(x)); } finally { setBusy(false); }
+  // A refused code empties the boxes (a new key remounts them) and puts the cursor back in the first, so the next code starts clean.
+  const [attempt, setAttempt] = useState(0);
+  // The boxes stay red only until the first character of the next attempt; the message stays until that attempt is sent.
+  const [typing, setTyping] = useState(false);
+  // "Offline" is for a phone that cannot reach Mini (the browser is offline or the request never got an answer); a refused code is Mini answering.
+  const [unreachable, setUnreachable] = useState(false);
+  const [browserOffline, setBrowserOffline] = useState(() => globalThis.navigator?.onLine === false);
+  useEffect(() => {
+    const on = () => setBrowserOffline(false);
+    const off = () => setBrowserOffline(true);
+    globalThis.addEventListener("online", on);
+    globalThis.addEventListener("offline", off);
+    return () => { globalThis.removeEventListener("online", on); globalThis.removeEventListener("offline", off); };
+  }, []);
+  const message = err ?? error ?? null;
+  const ready = code.length === CODE_LENGTH;
+  const submit = async (value: string) => {
+    if (busy) return;
+    setBusy(true); setErr(null); setTyping(false);
+    try { await source.pair(formatCode(value)); setUnreachable(false); } catch (x) { setErr(friendlyError(x)); setUnreachable(isUnreachable(x)); setCode(""); setAttempt((n) => n + 1); } finally { setBusy(false); }
   };
+  const change = (value: string) => { const next = normalizeCode(value, "alphanumeric", CODE_LENGTH); setCode(next); if (next) setTyping(true); };
   return (
     <main class="pair-entry">
-      <form class="pair-card" onSubmit={(e) => void submit(e)} aria-label="Pair Remote">
+      <form class="pair-card" onSubmit={(e) => { e.preventDefault(); if (ready) void submit(code); }} aria-label="Pair Remote">
         <span class="pair-logo"><Icon name="qr" size={22} /></span>
-        <span class="muted">MINI / REMOTE CONTROL · Pair Remote</span>
-        <h1>Your Mini, wherever you are.</h1>
-        <p class="muted">In Mini, open Remote and choose <strong>Pair a phone</strong>. Scan the code, or type it here.</p>
-        {(err || error) && <p class="field-err" role="alert">{err ?? error}</p>}
-        <input class="code-input" type="text" inputMode="text" autoComplete="one-time-code" autoCapitalize="characters" spellcheck={false}
-          aria-label="Pairing code" placeholder="XXXX · XXXX" maxLength={128} required value={code} onInput={(e) => setCode(e.currentTarget.value.toUpperCase())} />
-        <button type="submit" class="big-btn" disabled={busy || !code.trim()}>{busy ? "Connecting securely…" : "Connect to your computer"}</button>
-        <p class="muted">Keep Mini open and your computer awake. If your code has expired, create a new one on your desktop.</p>
+        {browserOffline || unreachable
+          ? <ConnectionPill state="offline" label="This phone" />
+          : <span class="pair-status muted">Not connected yet</span>}
+        <h1>Connect to your Mini</h1>
+        <p class="muted">On your computer, open Remote and choose <strong>Pair a phone</strong>. Scan the code with this phone, or type it here.</p>
+        <CodeInput key={attempt} label="Pairing code" length={CODE_LENGTH} alphabet="alphanumeric" value={code} onChange={change} onComplete={(v) => void submit(v)}
+          error={message && !typing ? true : undefined} autoFocus />
+        {message && <p class="field-err pair-err" role="alert"><Icon name="warn" size={14} />{message}</p>}
+        <button type="submit" class="big-btn" disabled={busy || !ready}>{busy ? "Connecting…" : "Connect"}</button>
+        <p class="muted">Keep Mini open and your computer awake. A code works for a few minutes. If it has run out, choose Rotate Code on your computer.</p>
       </form>
     </main>
   );
