@@ -39,16 +39,18 @@ export interface PackPalette {
  * Tier 2, first part: where the shell's own pieces sit, said in the choices Settings already offers. A pack names only the
  * ones it cares about. They are applied once, when a person chooses the pack (state/packLayout.ts), and stay theirs to change.
  */
-export interface PackLayout { sidebar?: PackSidebar; density?: PackDensity; switcher?: PackSwitcher; field?: PackField; working?: PackWorking; narrow?: PackNarrow; lists?: PackLists }
+export interface PackLayout { sidebar?: PackSidebar; density?: PackDensity; field?: PackField; working?: PackWorking; narrow?: PackNarrow }
+/**
+ * Placements the classic shell once drew and frames now draw themselves. A saved pack may still name them, so the key and its
+ * words are still checked (a refused pack would be dropped from the person's list), but neither is kept: the pack reads without
+ * it and `packFile` writes it back without it.
+ */
+const RETIRED_LAYOUT: ReadonlyMap<string, readonly string[]> = new Map([
+  ["switcher", ["side", "dock", "island", "strip", "fan"]],
+  ["lists", ["drawer", "card", "shelf"]],
+]);
 export const PACK_SIDEBARS = ["full", "rail", "hidden"] as const;
 export type PackSidebar = (typeof PACK_SIDEBARS)[number];
-/**
- * Where the sidebar's rail is drawn: down the side, or as a dock along the bottom edge. Unlike `sidebar` and `density` this
- * has no setting of its own, so it holds for as long as the pack is on, and only while the sidebar is a rail: the full
- * sidebar and the hidden one are drawn as ever, and the person's own choice of those still wins.
- */
-export const PACK_SWITCHERS = ["side", "dock", "island", "strip", "fan"] as const;
-export type PackSwitcher = (typeof PACK_SWITCHERS)[number];
 /**
  * Where an app puts its main field (the Browser's address bar, the Agent's message box). The shell draws neither, so it
  * only passes the word on in the `pack` message (CONTRACT § 5) and each app that has such a field follows it in its own
@@ -68,13 +70,6 @@ export type PackWorking = (typeof PACK_WORKINGS)[number];
  * `sheet` hides it the same way and brings it up from the bottom edge. `strip` keeps the rail on screen (with a dock or
  * island switcher that is a bar along the bottom). A person's own "hide the sidebar" still wins over all three.
  */
-/** How the lists (tabs, chats, bookmarks, everything in the sidebar) open over the page from a rail, dock, island,
- *  strip or fan. `drawer` is Mini's own: the full sidebar slides in from the side. `card` is a floating card in the
- *  bottom corner, `shelf` a wide low panel along the bottom edge. It is the same sheet with the same scrim, Escape
- *  and focus handling, drawn in sidebar.css. */
-export const PACK_LISTS = ["drawer", "card", "shelf"] as const;
-export type PackLists = (typeof PACK_LISTS)[number];
-
 export const PACK_NARROWS = ["drawer", "sheet", "strip"] as const;
 export type PackNarrow = (typeof PACK_NARROWS)[number];
 export const PACK_DENSITIES = ["comfortable", "compact"] as const;
@@ -205,10 +200,9 @@ function readLayout(raw: unknown, errors: string[]): PackLayout {
   for (const [k, v] of Object.entries(raw)) {
     if (k === "sidebar") { if ((PACK_SIDEBARS as readonly unknown[]).includes(v)) out.sidebar = v as PackSidebar; else errors.push(`layout.sidebar must be one of ${PACK_SIDEBARS.join(", ")}`); }
     else if (k === "density") { if ((PACK_DENSITIES as readonly unknown[]).includes(v)) out.density = v as PackDensity; else errors.push(`layout.density must be one of ${PACK_DENSITIES.join(", ")}`); }
-    else if (k === "switcher") { if ((PACK_SWITCHERS as readonly unknown[]).includes(v)) out.switcher = v as PackSwitcher; else errors.push(`layout.switcher must be one of ${PACK_SWITCHERS.join(", ")}`); }
     else if (k === "working") { if ((PACK_WORKINGS as readonly unknown[]).includes(v)) out.working = v as PackWorking; else errors.push(`layout.working must be one of ${PACK_WORKINGS.join(", ")}`); }
     else if (k === "narrow") { if ((PACK_NARROWS as readonly unknown[]).includes(v)) out.narrow = v as PackNarrow; else errors.push(`layout.narrow must be one of ${PACK_NARROWS.join(", ")}`); }
-    else if (k === "lists") { if ((PACK_LISTS as readonly unknown[]).includes(v)) out.lists = v as PackLists; else errors.push(`layout.lists must be one of ${PACK_LISTS.join(", ")}`); }
+    else if (RETIRED_LAYOUT.has(k)) { const words = RETIRED_LAYOUT.get(k) ?? []; if (!(words as readonly unknown[]).includes(v)) errors.push(`layout.${k} must be one of ${words.join(", ")}`); }
     else if (k === "field") { if ((PACK_FIELDS as readonly unknown[]).includes(v)) out.field = v as PackField; else errors.push(`layout.field must be one of ${PACK_FIELDS.join(", ")}`); }
     else errors.push(`layout.${k} is not a part a pack can place`);
   }
@@ -298,17 +292,15 @@ export function paintPack(pack: ThemePack, root: HTMLElement, style: HTMLElement
   style.textContent = themePackCss(pack);
   root.setAttribute("data-theme-pack", pack.id);
   // The placements the classic shell draws itself (sidebar.css) read these marks. Each is left off for the value that is Mini's
-  // own drawing ("side", "pill", "drawer"), so the plain shell carries no mark; and all are left off under any other frame, which
-  // draws its own chrome and stage: sidebar.css's switcher rules would otherwise outrank the frame's stage rule (frames.css).
+  // own drawing ("pill", "drawer"), so the plain shell carries no mark; and both are left off under any other frame, which
+  // draws its own chrome and stage.
   const classic = pack.frame === "classic";
   const mark = (attr: string, value: string | undefined, plain: string) => {
     if (classic && value && value !== plain) root.setAttribute(attr, value);
     else root.removeAttribute(attr);
   };
-  mark("data-pack-switcher", pack.layout.switcher, "side");
   mark("data-pack-working", pack.layout.working, "pill");
   mark("data-pack-narrow", pack.layout.narrow, "drawer");
-  mark("data-pack-lists", pack.layout.lists, "drawer");
   root.setAttribute("data-frame", pack.frame);
   const marks = frameOptionAttrs(pack.options, FRAME_OPTIONS[pack.frame]);
   for (const a of wrote) if (!(a in marks)) root.removeAttribute(a);

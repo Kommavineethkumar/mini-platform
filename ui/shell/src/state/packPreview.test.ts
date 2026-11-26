@@ -80,7 +80,7 @@ describe("the preview of no pack", () => {
     const root = document.createElement("html");
     applyPreview(night, "light", root);
     applyPreview(null, "dark", root);
-    for (const a of ["data-theme-pack", "data-frame", "data-pack-switcher", "data-pack-working", "data-pack-narrow", "data-pack-lists"]) expect(root.hasAttribute(a), a).toBe(false);
+    for (const a of ["data-theme-pack", "data-frame", "data-pack-working", "data-pack-narrow"]) expect(root.hasAttribute(a), a).toBe(false);
     expect(root.getAttributeNames().filter((a) => a.startsWith("data-fo-"))).toEqual([]);
     expect(document.getElementById(PREVIEW_STYLE_ID)?.textContent ?? "").toBe("");
     expect(root.classList.contains("dark")).toBe(true);

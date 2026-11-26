@@ -37,7 +37,7 @@ export function applyPreview(pack: ThemePack | null, mode: PreviewMode, root: HT
   if (pack) wrote.set(root, paintPack(pack, root, style, wrote.get(root) ?? []));
   else {
     style.textContent = "";
-    for (const a of ["data-theme-pack", "data-pack-switcher", "data-pack-working", "data-pack-narrow", "data-pack-lists", "data-frame", ...(wrote.get(root) ?? [])]) root.removeAttribute(a);
+    for (const a of ["data-theme-pack", "data-pack-working", "data-pack-narrow", "data-frame", ...(wrote.get(root) ?? [])]) root.removeAttribute(a);
     wrote.set(root, []);
   }
   root.classList.toggle("dark", mode === "dark");

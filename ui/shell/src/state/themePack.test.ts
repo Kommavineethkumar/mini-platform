@@ -309,39 +309,29 @@ describe("putting a pack on the page", () => {
     expect([head.length, attrs.has("data-theme-pack")]).toEqual([0, false]);
   });
 
-  it("marks the root for a pack that docks the rail, and clears the mark with the pack or with a pack that does not", () => {
-    const { doc, attrs } = fakeDoc();
-    const docked = parseThemePack(classicWith({ sidebar: "rail", switcher: "dock" }));
-    if (!docked.ok) throw new Error(docked.errors.join("; "));
-    applyThemePack(docked.pack, doc);
-    expect(attrs.get("data-pack-switcher")).toBe("dock");
-    const island = parseThemePack(classicWith({ sidebar: "rail", switcher: "island" }));
-    if (!island.ok) throw new Error(island.errors.join("; "));
-    applyThemePack(island.pack, doc);
-    expect(attrs.get("data-pack-switcher")).toBe("island");
-    applyThemePack(pack(nightFile()), doc);
-    expect(attrs.has("data-pack-switcher")).toBe(false);
-    applyThemePack(docked.pack, doc);
-    applyThemePack(null, doc);
-    expect(attrs.has("data-pack-switcher")).toBe(false);
-  });
-
-  it("marks the root for a strip or fan switcher and for lists as a card or shelf, and refuses other words", () => {
+  it("never marks the root for the retired switcher and lists placements, even on a classic pack that names them", () => {
     const { doc, attrs } = fakeDoc();
     const withLayout = (layout: Record<string, unknown>) => {
       const r = parseThemePack(classicWith(layout));
       if (!r.ok) throw new Error(r.errors.join("; "));
       return r.pack;
     };
-    applyThemePack(withLayout({ sidebar: "rail", switcher: "strip", lists: "shelf" }), doc);
-    expect([attrs.get("data-pack-switcher"), attrs.get("data-pack-lists")]).toEqual(["strip", "shelf"]);
-    applyThemePack(withLayout({ sidebar: "rail", switcher: "fan", lists: "card" }), doc);
-    expect([attrs.get("data-pack-switcher"), attrs.get("data-pack-lists")]).toEqual(["fan", "card"]);
-    applyThemePack(withLayout({ sidebar: "rail", lists: "drawer" }), doc);
-    expect([attrs.has("data-pack-switcher"), attrs.has("data-pack-lists")]).toEqual([false, false]);
-    applyThemePack(withLayout({ lists: "card" }), doc);
+    for (const layout of [{ sidebar: "rail", switcher: "dock" }, { sidebar: "rail", switcher: "island", lists: "card" }, { switcher: "strip", lists: "shelf" }, { switcher: "fan", lists: "drawer" }]) {
+      applyThemePack(withLayout(layout), doc);
+      expect([attrs.has("data-pack-switcher"), attrs.has("data-pack-lists")], JSON.stringify(layout)).toEqual([false, false]);
+    }
     applyThemePack(null, doc);
-    expect(attrs.has("data-pack-lists")).toBe(false);
+    expect([attrs.has("data-pack-switcher"), attrs.has("data-pack-lists")]).toEqual([false, false]);
+  });
+
+  it("still takes the retired marks off a page that was marked before, and still checks the words, but keeps neither key", () => {
+    const { doc, attrs } = fakeDoc();
+    attrs.set("data-pack-switcher", "dock");
+    attrs.set("data-pack-lists", "card");
+    applyThemePack(null, doc);
+    expect([attrs.has("data-pack-switcher"), attrs.has("data-pack-lists")]).toEqual([false, false]);
+    const kept = parseThemePack(classicWith({ sidebar: "rail", switcher: "dock", lists: "card" }));
+    expect(kept.ok ? kept.pack.layout : null).toEqual({ sidebar: "rail" });
     const bad = parseThemePack(classicWith({ switcher: "wheel", lists: "sidebar" }));
     expect(bad.ok ? [] : bad.errors).toEqual(["layout.switcher must be one of side, dock, island, strip, fan", "layout.lists must be one of drawer, card, shelf"]);
   });
@@ -367,10 +357,10 @@ describe("putting a pack on the page", () => {
 
   it("leaves the layout marks off under a frame of its own, which draws its own chrome, and takes them off when the frame changes", () => {
     const { doc, attrs } = fakeDoc();
-    const LAYOUT = { sidebar: "rail", switcher: "island", lists: "card", working: "banner", narrow: "sheet" };
-    const MARKS = ["data-pack-switcher", "data-pack-lists", "data-pack-working", "data-pack-narrow"];
+    const LAYOUT = { sidebar: "rail", working: "banner", narrow: "sheet" };
+    const MARKS = ["data-pack-working", "data-pack-narrow"];
     applyThemePack(pack(classicWith(LAYOUT)), doc);
-    expect(MARKS.map((m) => attrs.get(m))).toEqual(["island", "card", "banner", "sheet"]);
+    expect(MARKS.map((m) => attrs.get(m))).toEqual(["banner", "sheet"]);
     applyThemePack(pack(changed((f) => { f.theme.frame = "wall"; delete f.theme.frameOptions; f.theme.layout = LAYOUT; })), doc);
     expect(attrs.get("data-frame")).toBe("wall");
     expect(MARKS.filter((m) => attrs.has(m))).toEqual([]);
@@ -384,9 +374,9 @@ describe("putting a pack on the page", () => {
     ]);
   });
 
-  it("Dial's and Pearl's frames draw their own switcher, lists and field, so no built-in pack places them", () => {
-    expect(BUILTIN_PACKS.filter((p) => p.layout.lists !== undefined || p.layout.switcher !== undefined).map((p) => p.id)).toEqual([]);
-    expect(BUILTIN_PACKS.filter((p) => p.layout.field !== undefined).map((p) => [p.id, p.layout.field])).toEqual([]);
+  it("Dial's and Pearl's frames draw their own switcher, lists and field, so no built-in pack's layout carries them", () => {
+    const retired = ["switcher", "lists", "field"];
+    expect(BUILTIN_PACKS.filter((p) => Object.keys(p.layout).some((k) => retired.includes(k))).map((p) => p.id)).toEqual([]);
   });
   it("the chosen pack's place for the field is known to the shell, and is nothing with no pack or a pack that does not say", () => {
     expect(packFieldPlace.value).toBeNull();
@@ -508,9 +498,9 @@ describe("a mod of another pack", () => {
     expect(dropUserPack("night-amber")).toBe(true);
   });
   it("lays layout over name by name", () => {
-    const r = addUserPack(mod({ extends: "pearl", id: "pearl-dock", name: "Pearl, docked", layout: { switcher: "dock" } }));
+    const r = addUserPack(mod({ extends: "pearl", id: "pearl-dock", name: "Pearl, docked", layout: { working: "dot" } }));
     if (!r.ok) throw new Error(r.errors.join("; "));
-    expect(r.pack.layout).toEqual({ ...packById("pearl")?.layout, switcher: "dock" });
+    expect(r.pack.layout).toEqual({ ...packById("pearl")?.layout, working: "dot" });
     expect(dropUserPack("pearl-dock")).toBe(true);
   });
   it("still passes every check", () => {
@@ -632,6 +622,31 @@ describe("a pack's frame, options and extra tokens", () => {
     expect(file.theme).toMatchObject({ frame: "lamp", frameOptions: { gap: 5, edge: "bottom" } });
     expect(pack(JSON.parse(JSON.stringify(file)))).toEqual(p);
     expect(packFile(pack(noFrame())).theme).not.toHaveProperty("frame");
+  });
+
+  it("loads a saved pack that names a retired placement, keeps its id and its choice, and writes it back without the key", () => {
+    const mem = new Map<string, string>();
+    vi.stubGlobal("localStorage", { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v), removeItem: (k: string) => void mem.delete(k) });
+    try {
+      const saved = classicWith({ sidebar: "rail", working: "dot", switcher: "dock", lists: "card" });
+      saved.theme.id = "kept";
+      saved.theme.name = "Kept";
+      mem.set(USER_PACKS_LS, JSON.stringify([saved]));
+      mem.set(PACK_LS, JSON.stringify("kept"));
+      reloadThemePacksForTests();
+      expect(packById("kept")?.layout).toEqual({ sidebar: "rail", working: "dot" });
+      expect(themePackPref.value).toBe("kept");
+      const kept = packById("kept");
+      expect(kept && packFile(kept).theme.layout).toEqual({ sidebar: "rail", working: "dot" });
+      // Written again (here: another pack is added), the saved list no longer carries either key.
+      expect(addUserPack(changed((f) => { f.theme.id = "other"; f.theme.name = "Other"; })).ok).toBe(true);
+      const stored: unknown = JSON.parse(mem.get(USER_PACKS_LS) ?? "[]");
+      expect(JSON.stringify(stored)).not.toMatch(/switcher|lists/);
+      expect(Array.isArray(stored) ? stored.map((s: { theme: { id: string } }) => s.theme.id) : []).toEqual(["kept", "other"]);
+    } finally {
+      vi.unstubAllGlobals();
+      reloadThemePacksForTests();
+    }
   });
 
   it("is classic with no pack, with the chosen pack's frame, and with a saved choice whose pack is refused for its frame", () => {
