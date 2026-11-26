@@ -1,6 +1,27 @@
 import { boardCandidates, runCandidates, focusCandidates, noteCandidates, type Candidate, type SourceId, bare, draft, markdown, personal, scopeKey, type Context, type Draft, type Health, type Milestone, type Signoff, type Task, type Update } from "./core";
 export interface Client { get<T>(key: string): Promise<T | null>; set(key: string, value: unknown): Promise<void>; request<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<T>; invoke<T>(action: string, input: unknown): Promise<T> }
 const enc = encodeURIComponent;
+/**
+ * Another app's action, called only when an installed app provides it. Calling one nobody provides is a failed request (a 404 the
+ * host logs as an error), so the installed actions are asked first (kept for a few seconds) and a missing one is refused up front
+ * with the same words the host would use.
+ */
+export function guardedInvoke(
+  listActions: () => Promise<{ actions?: { id?: string }[] } | null | undefined>,
+  invoke: <T>(action: string, input: unknown) => Promise<T>,
+  now: () => number = Date.now,
+): Client["invoke"] {
+  let known: { ids: Set<string>; at: number } | null = null;
+  return async <T,>(action: string, input: unknown): Promise<T> => {
+    if (!known || now() - known.at > 5000) {
+      const r = await Promise.resolve().then(listActions).catch(() => null);
+      known = r && Array.isArray(r.actions) ? { ids: new Set(r.actions.map((a) => String(a.id))), at: now() } : null;
+    }
+    // An unreadable list says nothing: try the call, as before.
+    if (known && !known.ids.has(action)) throw new Error(`No installed app provides ${action} here.`);
+    return invoke<T>(action, input);
+  };
+}
 export const key = (c: Context, name: string) => `checkin:${scopeKey(c)}:${name}`;
 const base = (c: Context) => c.project ? `projects/${enc(bare(c.project))}` : `workspaces/${enc(bare(c.workspace))}`;
 export async function board(client: Client, c: Context, mine = false): Promise<{ tasks: Task[]; doneColumn: string }> {

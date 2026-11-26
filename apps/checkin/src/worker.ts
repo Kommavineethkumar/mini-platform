@@ -1,6 +1,6 @@
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { type Context, type Draft, type Health, healthLabel, personal, readiness } from "./core";
-import { board, makeDraft, milestones, post, signs, updates, type Client } from "./service";
+import { board, guardedInvoke, makeDraft, milestones, post, signs, updates, type Client } from "./service";
 import { approveRun, listChecks, previewCheck, removeCheck, runCheck, saveCheckFromPreview, setPaused, type CheckEnv } from "./projectcheck-service";
 import type { CheckFilters } from "./projectcheck";
 export function clientFor(ctx: WorkerCtx): Client {
@@ -11,7 +11,7 @@ export function clientFor(ctx: WorkerCtx): Client {
       const r = await ctx.cap<{ status: number; body: any }>("portal.api", "request", { account: ctx.context.account, method, path, body });
       if (r.status < 200 || r.status >= 300) { const e = r.body?.error; throw Object.assign(new Error(e?.message ?? `The portal answered ${r.status}.`), { status: r.status, code: e?.code, detail: e?.detail }); }
       return r.body as T;
-    }, invoke: (action, input) => ctx.invoke(action, input),
+    }, invoke: guardedInvoke(() => ctx.cap("actions.invoke", "list", {}), <T,>(action: string, input: unknown) => ctx.invoke<T>(action, input)),
   };
 }
 /** The recurring project check's surroundings in a worker: the app's storage and the portal as the signed-in person, the host's schedule. */

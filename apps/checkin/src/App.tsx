@@ -3,14 +3,14 @@ import { mini } from "@mini/sdk";
 import { Button, Checkbox, ErrorNote, Field, inShell, Pill, Segmented, Select, TextArea } from "@mini/kit";
 import { bare, composeDraft, mergeDraft, selectedByDefault, type Bucket, explain, sourceLabel, type Candidate, type SourceId, healthLabel, markdown, personal, readiness, type Context, type Draft, type Health, type Milestone, type Signoff, type Task, type Update } from "./core";
 import { CheckPanel } from "./CheckPanel";
-import { board, gather, key, makeDraft, type Gathered, milestones, post, signs, snapshot, updates, type Client } from "./service";
+import { board, gather, guardedInvoke, key, makeDraft, type Gathered, milestones, post, signs, snapshot, updates, type Client } from "./service";
 
 function clientFor(account?: string): Client {
   return {
     get: async <T,>(key: string) => (await mini.cap<{ value?: T }>("storage.kv", "get", { key })).value ?? null,
     set: async (key, value) => { await mini.cap("storage.kv", "set", { key, value }); },
     request: (method, path, body) => mini.portal.request(account ?? "", method, path, body) as Promise<any>,
-    invoke: (action, input) => mini.call(action, input) as Promise<any>,
+    invoke: guardedInvoke(() => mini.cap("actions.invoke", "list", {}), (action, input) => mini.call(action, input) as Promise<any>),
   };
 }
 const empty: Draft = { done: "", next: "", blockers: "", suggestedHealth: "on_track" };
