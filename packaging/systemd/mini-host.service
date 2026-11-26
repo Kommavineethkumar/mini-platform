@@ -23,12 +23,12 @@ Type=simple
 User=mini
 Group=mini
 Environment=MINI_HOME=/var/lib/mini-host
-# A Mini that protects its data with a passphrase starts locked and, headless, has nobody to type it: a locked Mini
-# cannot sign anyone in from the browser. This file holds the passphrase (one line). Make it readable by the service
-# only, for example:  sudo install -d -m 750 -o root -g mini /etc/mini
-#                     sudo install -m 640 -o root -g mini /dev/stdin /etc/mini/passphrase
-# Remove the "#" to use it.
-#Environment=MINI_PASSPHRASE_FILE=/etc/mini/passphrase
+# A server has no OS keystore, so this file is required: without it Mini starts locked ("needs setup"), has nobody to
+# type a passphrase, and cannot sign anyone in from the browser. The file holds the passphrase (one line) and must exist
+# before the first start. Make it readable by the service only, for example:
+#   sudo install -d -m 750 -o root -g mini /etc/mini
+#   sudo install -m 640 -o root -g mini /dev/stdin /etc/mini/passphrase      (type the passphrase, then Ctrl-D)
+Environment=MINI_PASSPHRASE_FILE=/etc/mini/passphrase
 ExecStart=/usr/local/bin/mini serve
 Restart=on-failure
 RestartSec=3
@@ -36,6 +36,8 @@ RestartSec=3
 # An unprivileged user, a private state directory, no access to anything else.
 StateDirectory=mini-host
 StateDirectoryMode=0700
+# RestrictNamespaces and NoNewPrivileges block the Chromium engine's own sandbox and agent tools that sandbox with
+# bubblewrap. A server that needs the engine sets MINI_ENGINE_NO_SANDBOX=1 in this unit.
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
