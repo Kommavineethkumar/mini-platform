@@ -348,4 +348,34 @@ describe("choice steps: focus and keyboard", () => {
     expect(document.querySelector('[role="radio"]')).toBeNull();
     expect(text()).not.toContain("Working with a team");
   });
+
+  const withWidth = (wide: boolean) =>
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("min-width: 721px") ? wide : false, media: q, addEventListener() {}, removeEventListener() {} }));
+
+  it("shows the steps as a left rail at 721 px and wider", async () => {
+    withWidth(true);
+    mockHost();
+    await openTeam();
+    expect(document.querySelector(".onb-card")?.classList.contains("has-rail")).toBe(true);
+    expect(document.querySelector('.stepper[data-orientation="vertical"]')).not.toBeNull();
+  });
+
+  it("keeps the horizontal steps at 720 px and below", async () => {
+    withWidth(false);
+    mockHost();
+    await openTeam();
+    expect(document.querySelector(".onb-card")?.classList.contains("has-rail")).toBe(false);
+    expect(document.querySelector('.stepper[data-orientation="vertical"]')).toBeNull();
+  });
+
+  it("marks only the selected choice card with a check mark", async () => {
+    mockHost();
+    await openTeam();
+    const cards = [...document.querySelectorAll(".onb-mode-card")];
+    expect(cards.length).toBeGreaterThan(1);
+    const on = cards.filter((c) => c.getAttribute("data-on") === "true" || c.classList.contains("on"));
+    expect(on.length).toBe(1);
+    expect(on[0]?.querySelector(".onb-pick")).not.toBeNull();
+    expect(on[0]?.querySelector('[role="radio"]')?.getAttribute("aria-checked")).toBe("true");
+  });
 });

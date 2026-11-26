@@ -148,6 +148,7 @@ export function OnboardingPage(props: PageProps) {
   // from a field that is showing an error. The heading is announced through a polite live region, since focus on a field
   // or a choice no longer reads it.
   const firstPaint = useRef(true);
+  const wide = useWide();
   const [announce, setAnnounce] = useState("");
   useEffect(() => {
     const root = stepRef.current;
@@ -185,8 +186,8 @@ export function OnboardingPage(props: PageProps) {
   return (
     <Page>
       <div class="onb-wrap">
-        <div class="card onb-card">
-          <OnboardingStepper start={start} step={step} express={express} />
+        <div class={`card onb-card${wide && stepsOf(start, step, express) ? " has-rail" : ""}`}>
+          <OnboardingStepper start={start} step={step} express={express} wide={wide} />
           <div key={step} ref={stepRef} tabIndex={-1} class={`onb-step ${dir.current > 0 ? "fwd" : "back"}`} aria-label={label}>
             {step === "welcome" && <Welcome {...ctx} next={begin} onQuick={quickStart} note={quickNote} />}
             {step === "workspace" && <Workspace {...ctx} name={name} onName={setName} />}
@@ -216,13 +217,34 @@ const STEP_NAMES: Record<Start, Partial<Record<Step, string>>> = {
 };
 
 /** The named steps of the chosen path, after Welcome (none for Quick start). Progress is still `mini.onboarding.progress`. */
-function OnboardingStepper({ start, step, express }: { start: Start; step: Step; express: boolean }) {
+function stepsOf(start: Start, step: Step, express: boolean): Step[] | undefined {
   const flow = flowOf(start, express).slice(1);
-  if (step === "welcome" || !flow.length) return <div class="onb-dots" aria-hidden="true" />;
+  return step === "welcome" || !flow.length ? undefined : flow;
+}
+
+/** Wide enough for the card to keep its steps in a column beside the content (the card collapses to one column at 720 px). */
+const WIDE = "(min-width: 721px)";
+function useWide(): boolean {
+  const read = () => typeof matchMedia === "function" && matchMedia(WIDE).matches;
+  const [wide, setWide] = useState(read);
+  useEffect(() => {
+    if (typeof matchMedia !== "function") return;
+    const mq = matchMedia(WIDE);
+    const on = () => setWide(mq.matches);
+    on();
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
+  return wide;
+}
+
+function OnboardingStepper({ start, step, express, wide }: { start: Start; step: Step; express: boolean; wide: boolean }) {
+  const flow = stepsOf(start, step, express);
+  if (!flow) return <div class="onb-dots" aria-hidden="true" />;
   const at = step === "done" ? flow.length : flow.indexOf(step);
   return (
-    <div class="onb-dots">
-      <Stepper label="Setup progress" current={at} steps={flow.map((s) => ({ id: s, label: STEP_NAMES[start][s] ?? s }))} />
+    <div class={wide ? "onb-dots onb-rail" : "onb-dots"}>
+      <Stepper label="Setup progress" current={at} orientation={wide ? "vertical" : "horizontal"} steps={flow.map((s) => ({ id: s, label: STEP_NAMES[start][s] ?? s }))} />
     </div>
   );
 }
@@ -301,7 +323,7 @@ function Team(c: Ctx & { value: Start; onChange: (s: Start) => void }) {
                 onClick={() => c.onChange(m.v)} onKeyDown={(e) => onKey(e as unknown as KeyboardEvent, i)}>
                 <span class="onb-tile" aria-hidden="true"><Icon name={m.icon} size={16} /></span>
                 <span class="onb-mode-tx"><b>{m.title}</b><span class="muted onb-desc">{m.sub}</span></span>
-                <span class="onb-radio" aria-hidden="true" />
+                <span class="onb-pick" aria-hidden="true"><Icon name="check" size={12} stroke={2} /></span>
               </button>
             </div>
           );
@@ -452,7 +474,7 @@ export function BrowserEngine(c: Ctx) {
         : list.loading && !list.data ? <Loading rows={3} />
         : cards.length === 0 ? <Empty icon="globe" title="Built-in only" sub="This version of Mini offers one engine, the one built into your system." />
         : (
-          <div role="radiogroup" aria-label="Browser engine" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          <div class="onb-choices" role="radiogroup" aria-label="Browser engine">
             {cards.map((card) => <EngineChoice key={card.engine.id} card={card} selected={chosen?.engine.id === card.engine.id} onPick={() => setPicked(card.engine.id)} />)}
           </div>
         )}

@@ -160,3 +160,25 @@ describe("Dialog", () => {
     expect(dialog.getAttribute("aria-label")).toBe("Delete Scout");
   });
 });
+
+describe("toast anatomy", () => {
+  it("has an icon, a title, an optional one-line detail, an optional action and a close button", () => {
+    const ran: string[] = [];
+    const gone: (string | number)[] = [];
+    act(() => {
+      render(<ToastStack items={[{ id: 7, kind: "danger", text: "Could not save", sub: "The disk is full", actions: [{ label: "Retry", run: () => { ran.push("retry"); } }] }]} onDismiss={(id) => gone.push(id)} />, root);
+    });
+    const card = root.querySelector<HTMLElement>(".mini-toast")!;
+    expect(card.querySelector(".ti svg")).not.toBeNull();
+    expect(card.querySelector(".tt")?.firstChild?.textContent).toBe("Could not save");
+    expect(card.querySelector(".tt .ts")?.textContent).toBe("The disk is full");
+    act(() => { card.querySelector<HTMLButtonElement>(".ta button")!.click(); });
+    expect(ran).toEqual(["retry"]);
+    expect(card.querySelector<HTMLButtonElement>("button.tx")?.getAttribute("aria-label")).toBe("Dismiss");
+  });
+  it("shows no detail or action rows when none are given", () => {
+    act(() => { render(<ToastStack items={[{ id: 8, text: "Saved" }]} onDismiss={() => {}} />, root); });
+    expect(root.querySelector(".mini-toast .ts")).toBeNull();
+    expect(root.querySelector(".mini-toast .ta")).toBeNull();
+  });
+});

@@ -4,7 +4,7 @@
 // last empty cell is filled. Colour is not the only error signal: the message is written and the cells are aria-invalid.
 // CSS in flow.css (.code-*).
 import { useEffect, useId, useRef, useState } from "preact/hooks";
-import type { JSX } from "preact";
+import type { ComponentChildren, JSX } from "preact";
 import { Icon } from "./components";
 import "./flow.css";
 
@@ -40,11 +40,15 @@ export interface CodeInputProps {
   onComplete?: (value: string) => void;
   /** A message (shown and read out) or `true` for the invalid look alone. */
   error?: string | boolean;
+  /** Every cell is filled and the code is accepted: a green outline and a written confirmation. Ignored while `error` is set. */
+  valid?: string | boolean;
+  /** A helper line under the cells, e.g. a "Get a new code" button; it is the caller's own element. */
+  help?: ComponentChildren;
   disabled?: boolean;
   autoFocus?: boolean;
 }
 
-export function CodeInput({ label, length = 6, alphabet = "digits", value, onChange, onComplete, error, disabled, autoFocus }: CodeInputProps) {
+export function CodeInput({ label, length = 6, alphabet = "digits", value, onChange, onComplete, error, valid, help, disabled, autoFocus }: CodeInputProps) {
   const [cells, setCells] = useState(() => toCells(value ?? "", alphabet, length));
   const refs = useRef<(HTMLInputElement | null)[]>([]);
   const errId = useId();
@@ -142,8 +146,10 @@ export function CodeInput({ label, length = 6, alphabet = "digits", value, onCha
 
   const message = typeof error === "string" ? error : "";
   const invalid = Boolean(error);
+  const ok = !invalid && Boolean(valid);
+  const okText = typeof valid === "string" ? valid : "";
   return (
-    <div class="code-input" data-shake={shake && invalid ? "" : undefined}>
+    <div class="code-input" data-valid={ok ? "" : undefined} data-shake={shake && invalid ? "" : undefined}>
       <fieldset class="code-cells" dir="ltr" aria-describedby={message ? errId : undefined}>
         <legend class="sr-only">{label}</legend>
         {cells.map((ch, i) => (
@@ -161,6 +167,7 @@ export function CodeInput({ label, length = 6, alphabet = "digits", value, onCha
             spellcheck={false}
             aria-label={`Character ${i + 1} of ${length}`}
             aria-invalid={invalid ? "true" : undefined}
+            data-valid={ok ? "" : undefined}
             disabled={disabled}
             onInput={(e) => onInput(i, e)}
             onPaste={(e) => onPaste(i, e)}
@@ -175,6 +182,13 @@ export function CodeInput({ label, length = 6, alphabet = "digits", value, onCha
           <span>{message}</span>
         </div>
       )}
+      {ok && okText && (
+        <div class="code-ok" role="status">
+          <Icon name="check" size={14} />
+          <span>{okText}</span>
+        </div>
+      )}
+      {help && <div class="code-help">{help}</div>}
     </div>
   );
 }
