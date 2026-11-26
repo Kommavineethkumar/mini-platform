@@ -9130,7 +9130,6 @@
         "apps/terminal",
         "apps/vault",
         "apps/voice",
-        "apps/voice-island",
         "ui/kit",
         "ui/shell"
       ],
@@ -9183,7 +9182,6 @@
         "apps/terminal",
         "apps/vault",
         "apps/voice",
-        "apps/voice-island",
         "ui/kit",
         "ui/shell"
       ],
@@ -9466,7 +9464,6 @@
         "apps/terminal",
         "apps/vault",
         "apps/voice",
-        "apps/voice-island",
         "ui/kit",
         "ui/shell"
       ],

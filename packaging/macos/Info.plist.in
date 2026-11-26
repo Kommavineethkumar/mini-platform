@@ -20,7 +20,7 @@
   <key>NSSupportsAutomaticGraphicsSwitching</key><true/>
   <key>NSHumanReadableCopyright</key><string>Copyright © @YEAR@ @PUBLISHER@</string>
 
-  <!-- Voice and Voice Island record through the shell page (CHANGE_REQUESTS V2, V5). Without this key macOS
+  <!-- Voice records through the shell page (CHANGE_REQUESTS V2, V5). Without this key macOS
        ends the process the first time the microphone is touched. -->
   <key>NSMicrophoneUsageDescription</key>
   <string>Mini uses the microphone while you talk to Voice, and when a website you open in the Browser asks for it.</string>

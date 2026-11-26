@@ -1003,7 +1003,7 @@ The shell also reports its viewport to the desktop, `{type:"viewport", w, h}` (C
 - **Frames stay put.** App iframes are never re-parented: moving an iframe in the DOM reloads it. They live in one frame layer and are positioned over their slot's placeholder. Switching apps, panes, slots or layouts only moves and shows or hides them.
 - **Hidden frames stay alive,** up to `core.frames.keepAlive` (default 6) app frames beyond the visible ones. The least recently used hidden frame is discarded after the app has been sent `lifecycle {state: "discarding"}` and been given 300 ms to save.
 - **States:** apps get `lifecycle {state: "active"|"hidden"|"discarding"}` (in addition to `visibility`).
-- **Opting out:** a view can set `"keepAlive": true` in its manifest ViewDef (Terminal, Voice Island, a running Agent) so it is never discarded.
+- **Opting out:** a view can set `"keepAlive": true` in its manifest ViewDef (Terminal, Voice, a running Agent) so it is never discarded.
 - **Hidden frames stay quiet:** they should stop timers and animations. The shell also throttles them by marking the iframe `inert`.
 
 **Windows.** `openView({…, slot: "window"})` or the pane menu's "Open in new window" opens the view in its own native window. The desktop gets IPC `{type: "window.open", appId, viewId, params, title, nonce}` and opens a window whose shell runs as a runtime window (`/?pop=<appId>%2F<viewId>`, token injected like the main window).
@@ -1130,7 +1130,7 @@ Desktop (system-wide shortcut, VI4):
 
 The shell passes the outcome to Voice as `command voice.shortcutStatus {accelerator, supported, reason?}`, and Voice publishes it, with whether the shortcut is registered, in the `voice.session` state (`shortcut: {accelerator, supported, registered, reason?}`) so its views can say "works only in this window".
 
-**Migration from Voice Island.** `dev.mini.voice-island` is deprecated (version 1.0.1; it still builds and runs as before). The shell plans the migration once at startup (`ui/shell/src/state/islandMigration.ts`):
+**Migration from Voice Island.** `dev.mini.voice-island` is retired and its source is removed from the repository; a copy installed earlier still runs as before until it is migrated. The shell plans the migration once at startup (`ui/shell/src/state/islandMigration.ts`):
 
 * Voice (with its `session` view) and Island (with `bar`) are both installed and enabled: the settings are carried over and Voice Island is removed.
 * One or both are missing but in the catalog: one toast offers "Switch". Switching installs what is missing (an update if an old copy is there) accepting **only the capabilities Voice Island already held** (a package that asks for more is not installed and the person is told to use the Library), copies the settings, and removes Voice Island only after every step succeeded. Any failure leaves Voice Island in place and working.

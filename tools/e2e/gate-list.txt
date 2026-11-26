@@ -130,4 +130,3 @@ teamboard.e2e.mjs
 theme-dusk.e2e.mjs
 vault.e2e.mjs
 voice.e2e.mjs
-voice-island.e2e.mjs

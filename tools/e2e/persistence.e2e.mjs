@@ -583,7 +583,7 @@ const CASES = {
       await until(`Voice talks to ${id} again`, async () => (await shownRow(picker)) === id, 10000);
     },
   },
-  "dev.mini.voice-island": hidden("AP-96", "dev.mini.voice-island", "Voice Island is retired: not in packages/catalog.json (tools/pack-apps.mjs RETIRED)"),
+  "dev.mini.voice-island": hidden("AP-96", "dev.mini.voice-island", "Voice Island is retired: not in packages/catalog.json (source folder removed; tools/pack-apps.mjs RETIRED_PACKAGE_IDS)"),
   "dev.mini.engine.chromium": noData("AP-09", ["shell.views"], "apps/browser-chromium/manifest.json:76, shell.views only"),
   "dev.mini.island": noData("AP-52", [], "apps/island/manifest.json:57 `\"capabilities\": []`"),
   "dev.mini.sysmon": noData("AP-80", ["host.metrics"], "apps/sysmon/manifest.json:82, host.metrics only"),
