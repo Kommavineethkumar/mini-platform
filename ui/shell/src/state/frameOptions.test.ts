@@ -15,7 +15,7 @@ const errorsOf = (raw: unknown): string[] => { const r = parseFrameOptions("lamp
 describe("the frames", () => {
   it("are ten, each with a table of options that starts empty until its frame's task fills it", () => {
     expect(PACK_FRAMES).toEqual(["classic", "lamp", "ruler", "leaf", "wall", "poster", "island", "dial", "sheet", "tint"]);
-    const built = new Set(["lamp", "ruler", "leaf", "wall"]);
+    const built = new Set(["lamp", "ruler", "leaf", "wall", "island"]);
     for (const f of PACK_FRAMES) if (!built.has(f)) expect(FRAME_OPTIONS[f]).toEqual({});
   });
   it("give the ruler its closed and open widths, held to the mock's ranges", () => {
@@ -43,6 +43,12 @@ describe("the frames", () => {
     expect(parseFrameOptions("lamp", undefined)).toEqual({ ok: true, options: { glow: true } });
     expect(parseFrameOptions("lamp", { glow: false })).toEqual({ ok: true, options: { glow: false } });
     expect(errorsOf({ glow: "yes" })).toEqual(["frameOptions.glow must be true or false"]);
+  });
+  it("give the island one option, glass, on unless a pack turns it off, marked on the root for its stylesheet", () => {
+    expect(FRAME_OPTIONS.island).toEqual({ glass: { kind: "bool", def: true } });
+    expect(parseFrameOptions("island", undefined)).toEqual({ ok: true, options: { glass: true } });
+    expect(parseFrameOptions("island", { glass: false })).toEqual({ ok: true, options: { glass: false } });
+    expect(frameOptionAttrs({ glass: false }, FRAME_OPTIONS.island)).toEqual({ "data-fo-glass": "false" });
   });
   it("say which field of the page each one reads", () => {
     expect(FRAME_FIELD).toEqual({ classic: "none", lamp: "pane", ruler: "pane", leaf: "pane", wall: "pane", poster: "pane", island: "focused", dial: "pane", sheet: "focused", tint: "pane" });

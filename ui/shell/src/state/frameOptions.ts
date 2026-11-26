@@ -29,7 +29,10 @@ export const FRAME_OPTIONS: Record<PackFrame, Readonly<Record<string, OptionSpec
   leaf: { width: { kind: "px", min: 200, max: 280, def: 236 } },
   // The wall's width; the paper starts where it ends. The narrow rail keeps the mock's own width.
   wall: { width: { kind: "px", min: 240, max: 300, def: 272 } },
-  poster: {}, island: {}, dial: {}, sheet: {}, tint: {},
+  poster: {},
+  // The island's and the tag's glass (the mock's translucent fill and blur); off draws them on --raised with a hairline.
+  island: { glass: { kind: "bool", def: true } },
+  dial: {}, sheet: {}, tint: {},
 };
 
 type Parsed = { ok: true; options: FrameOptions } | { ok: false; errors: string[] };
