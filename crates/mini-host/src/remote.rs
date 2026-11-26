@@ -2425,11 +2425,22 @@ async fn http_direct_events(
             tokio::select! {
                 _ = tx.closed() => break,
                 _ = keepalive.tick() => {
-                    let valid = s2.remote.pairing.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|p| {
-                        p.session_id == sid2 && p.direct_devices.iter().any(|d| d.expires_at > now_ms() && ct_eq(d.token_hash.as_bytes(), token_hash.as_bytes()))
-                    });
-                    if !valid {
-                        let _ = tx.send(axum::body::Bytes::from_static(b"event: revoked\ndata: {\"type\":\"revoked\",\"reason\":\"expired\"}\n\n")).await;
+                    // Why the phone lost access, in the phone's terms: sharing ended on the
+                    // computer ("stopped"), this phone was removed ("revoked"), or its own
+                    // access timed out ("expired"). `None` means it is still paired.
+                    let ended: Option<&'static [u8]> = {
+                        let guard = s2.remote.pairing.lock().unwrap_or_else(|e| e.into_inner());
+                        match guard.as_ref().filter(|p| p.session_id == sid2) {
+                            None => Some(b"event: revoked\ndata: {\"type\":\"revoked\",\"reason\":\"stopped\"}\n\n"),
+                            Some(p) => match p.direct_devices.iter().find(|d| ct_eq(d.token_hash.as_bytes(), token_hash.as_bytes())) {
+                                None => Some(b"event: revoked\ndata: {\"type\":\"revoked\",\"reason\":\"revoked\"}\n\n"),
+                                Some(d) if d.expires_at <= now_ms() => Some(b"event: revoked\ndata: {\"type\":\"revoked\",\"reason\":\"expired\"}\n\n"),
+                                Some(_) => None,
+                            },
+                        }
+                    };
+                    if let Some(event) = ended {
+                        let _ = tx.send(axum::body::Bytes::from_static(event)).await;
                         break;
                     }
                     if tx.send(axum::body::Bytes::from_static(b": keepalive\n\n")).await.is_err() {
