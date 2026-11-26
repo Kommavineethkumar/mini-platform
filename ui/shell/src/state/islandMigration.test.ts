@@ -51,14 +51,21 @@ function env(over: Partial<MigrationEnv> = {}): MigrationEnv & { saved: unknown[
 }
 
 describe("running the switch", () => {
-  it("installs with the old grants, saves merged settings (the new app's own values win), then removes the old app", async () => {
+  it("installs with the old grants, saves the old settings (a Voice installed now has only defaults), then removes the old app", async () => {
     const e = env();
     const plan = planMigration([old], cat("dev.mini.voice", "dev.mini.island"));
     expect(await runMigration(e, plan)).toEqual({ ok: true });
     expect(e.install).toHaveBeenCalledTimes(2);
     expect((e.install as any).mock.calls[0][1]).toEqual(["device.microphone", "model"]);
-    expect(e.saved).toEqual([{ wake: "tap", shortcut: "F9", rate: 1.5 }]);
+    expect(e.saved).toEqual([{ wake: "tap", shortcut: "F9" }]);
     expect(e.removed).toEqual(["dev.mini.voice-island"]);
+  });
+  it("when Voice was already installed, what the person set on it wins over the carried values (quiet retire)", async () => {
+    const e = env();
+    const voice: InstalledLite = { ...app("dev.mini.voice", ["main", "session"]) };
+    const island = app("dev.mini.island", ["bar"]);
+    expect(await runMigration(e, planMigration([old, voice, island], cat("dev.mini.voice", "dev.mini.island")))).toEqual({ ok: true });
+    expect(e.saved).toEqual([{ wake: "tap", shortcut: "F9", rate: 1.5 }]);
   });
   it("removes nothing when an install needs more permissions or fails", async () => {
     const e1 = env({ install: vi.fn(async () => "needs_more" as const) });
@@ -67,6 +74,47 @@ describe("running the switch", () => {
     const e2 = env({ install: vi.fn(async () => { throw new Error("offline"); }) });
     expect(await runMigration(e2, planMigration([old], cat("dev.mini.voice", "dev.mini.island")))).toEqual({ ok: false, reason: "offline" });
     expect(e2.removed).toEqual([]);
+  });
+  it("removes Voice Island before it installs Voice (the host refuses the same action ids twice), Island first", async () => {
+    const log: string[] = [];
+    const e = env({
+      install: vi.fn(async (step) => { log.push(`install ${step.packageId}`); return "installed" as const; }),
+      uninstall: vi.fn(async (id: string) => { log.push(`uninstall ${id}`); }),
+    });
+    expect(await runMigration(e, planMigration([old], cat("dev.mini.voice", "dev.mini.island")))).toEqual({ ok: true });
+    expect(log).toEqual(["install dev.mini.island", "uninstall dev.mini.voice-island", "install dev.mini.voice"]);
+  });
+  it("refuses early, touching nothing, when a package asks for more than Voice Island held", async () => {
+    const e = env();
+    const c = [...cat("dev.mini.voice", "dev.mini.island")];
+    c[0] = { ...c[0], capabilities: ["model", "fs.read"] };
+    expect(await runMigration(e, planMigration([old], c))).toMatchObject({ ok: false });
+    expect(e.install).not.toHaveBeenCalled();
+    expect(e.removed).toEqual([]);
+  });
+  it("puts Voice Island back when Voice will not install after the removal", async () => {
+    const log: string[] = [];
+    const e = env({
+      install: vi.fn(async (step) => { log.push(`install ${step.packageId}`); if (step.packageId === "dev.mini.voice") throw new Error("offline"); return "installed" as const; }),
+    });
+    const r = await runMigration(e, planMigration([old], cat("dev.mini.voice", "dev.mini.island", "dev.mini.voice-island")));
+    expect(r).toMatchObject({ ok: false });
+    expect(log).toEqual(["install dev.mini.island", "install dev.mini.voice", "install dev.mini.voice-island"]);
+    expect(e.saved).toEqual([]);
+  });
+  it("keeps the old settings in the message path when Voice cannot be installed and Voice Island is not listed", async () => {
+    const e = env({ install: vi.fn(async (step) => { if (step.packageId === "dev.mini.voice") throw new Error("offline"); return "installed" as const; }) });
+    const r = await runMigration(e, planMigration([old], cat("dev.mini.voice", "dev.mini.island")));
+    expect(r).toMatchObject({ ok: false, reason: expect.stringContaining("Install Voice from the Library") });
+  });
+  it("offers nothing when Voice would have to be downloaded: it cannot be undone after Voice Island is removed", () => {
+    const c = cat("dev.mini.voice", "dev.mini.island").map((e) => (e.packageId === "dev.mini.voice" ? { ...e, source: "portal:acme" } : e));
+    expect(planMigration([old], c)).toMatchObject({ kind: "none", reason: expect.stringContaining("downloaded") });
+  });
+  it("a Voice installed by the switch gets the old settings even though the host reads defaults back from it", async () => {
+    const e = env({ getSettings: vi.fn(async (id: string) => (id === "dev.mini.voice-island" ? { wake: "tap" } : { wake: "listen" })) });
+    expect(await runMigration(e, planMigration([old], cat("dev.mini.voice", "dev.mini.island")))).toEqual({ ok: true });
+    expect(e.saved[0]).toMatchObject({ wake: "tap" });
   });
   it("the quiet retire path installs nothing", async () => {
     const e = env();

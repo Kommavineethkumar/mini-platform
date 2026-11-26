@@ -21,7 +21,9 @@ body { background: transparent; }
 .vi-orb:focus-visible { clip-path: none; }
 
 /* ---- the bar */
-.vi-bar { position: absolute; left: 0; right: 0; top: 0; height: 48px; display: flex; align-items: center; color: #f2f3f7; }
+.vi-bar { position: absolute; left: 0; right: 0; top: 0; height: 48px; display: flex; align-items: center; color: #f2f3f7; pointer-events: none; }
+/* The bar is drawn after the orb and spans the band, so it would catch every click meant for the orb under it: only its buttons take clicks. */
+.vi-bar button { pointer-events: auto; }
 .vi-cap { position: absolute; left: var(--cap-l); right: calc(var(--chip-r) + 12px); top: 0; height: 48px; display: flex; align-items: center; gap: 10px; min-width: 0; overflow: hidden; white-space: nowrap; }
 .vi-status { flex: none; font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none; color: rgba(242, 243, 247, .64); }
 .vi-text { min-width: 0; overflow: hidden; font-size: 14px; font-weight: 500; letter-spacing: -.005em; color: #f2f3f7; }

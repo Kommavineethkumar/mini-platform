@@ -38,7 +38,7 @@ export async function checkMigration(): Promise<void> {
   }
   if (offered) return;
   const catalog = await api.catalog().catch(() => []);
-  const plan = planMigration(lite(), catalog.map((c) => ({ packageId: c.packageId, version: c.version, source: c.source })));
+  const plan = planMigration(lite(), catalog.map((c) => ({ packageId: c.packageId, version: c.version, source: c.source, capabilities: (c.capabilities ?? (c as { manifest?: { capabilities?: { id: string }[] } }).manifest?.capabilities)?.map((k) => k.id) })));
   if (plan.kind !== "offer") return;
   offered = true;
   toast("Voice Island is now two apps: Voice and Island.", {
