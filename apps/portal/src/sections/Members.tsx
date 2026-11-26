@@ -1,7 +1,7 @@
 import { useEffect, useState } from "preact/hooks";
-import { Button, Checkbox, Dialog, IconButton, Segmented, Select, Table, TextArea, Who, ago } from "@mini/kit";
+import { Button, Checkbox, Dialog, IconButton, Segmented, Select, Table, TextArea, ago } from "@mini/kit";
 import * as api from "../portal";
-import { Async, CopyButton, EmptyState, Note, Page, SearchBox, StatusPill, confirmDialog, run, toast, useBusy, useDebounced, useResource, useWidth, PageHead } from "../kitx";
+import { Async, CopyButton, EmptyState, Note, Page, SearchBox, StatusPill, Who, confirmDialog, run, toast, useBusy, useDebounced, useResource, useWidth, PageHead } from "../kitx";
 import { ORG_ROLES, ROLE_BLURB, ROLE_LABEL, can, type OrgRole } from "../perms";
 import { useSession } from "../session";
 import { bare, fmtDate, inviteWhen, parseEmails, plural, restoreRefusal } from "../util";
@@ -32,6 +32,7 @@ export function Members() {
   const pickTab = (next: Tab) => { setTab(next); s.go("members", next === "active" ? {} : { tab: next }); };
   const [q, setQ] = useState("");
   const [role, setRole] = useState("");
+  const [roleHelp, setRoleHelp] = useState(false);
   const dq = useDebounced(q);
   const [inviting, setInviting] = useState(s.nav.params.invite === "1");
   const [offboard, setOffboard] = useState<Member | null>(null);
@@ -87,8 +88,14 @@ export function Members() {
         {tab === "active" && <>
           <SearchBox value={q} onInput={setQ} placeholder="Search by name or email" />
           <Select label="" width={160} value={role} options={[{ value: "", label: "All roles" }, ...ORG_ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r] }))]} onChange={setRole} />
+          <IconButton icon="info" label="What each role can do" pressed={roleHelp} expanded={roleHelp} onClick={() => setRoleHelp(!roleHelp)} />
         </>}
       </div>
+      {tab === "active" && roleHelp && (
+        <dl class="portal-rolehelp" aria-label="What each role can do">
+          {ORG_ROLES.map((r) => <div key={r}><dt>{ROLE_LABEL[r]}</dt><dd>{ROLE_BLURB[r]}</dd></div>)}
+        </dl>
+      )}
 
       <div ref={boxRef} class={narrow ? "portal-stacked" : undefined} style={{ minWidth: 0 }}>
       {tab === "reviews" && manage ? <AccessReviews org={org} /> : tab === "active" ? (
@@ -259,7 +266,7 @@ function InviteDialog({ onClose, onSent }: { onClose: () => void; onSent: () => 
       <div>
         <label class="lbl" for="invite-emails">People</label>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 6, padding: 6, borderRadius: 8, background: "var(--field)", boxShadow: bad.length ? "0 0 0 1.5px var(--danger)" : "var(--pill-shadow)" }}>
-          {emails.map((e) => <span key={e} class="chip">{e}<button type="button" aria-label={`Remove ${e}`} onClick={() => setEmails(emails.filter((x) => x !== e))} style={{ all: "unset", cursor: "pointer", marginLeft: 2, color: "var(--muted)" }}>×</button></span>)}
+          {emails.map((e) => <span key={e} class="chip">{e}<button type="button" aria-label={`Remove ${e}`} class="portal-chip-x" onClick={() => setEmails(emails.filter((x) => x !== e))}>×</button></span>)}
           <input id="invite-emails" style={{ flex: 1, minWidth: 180, border: 0, background: "transparent", outline: "none", fontSize: 13, height: 24 }} placeholder={emails.length ? "" : "Add email or paste a list"} value={draft}
             onInput={(e) => { const v = (e.target as HTMLInputElement).value; if (/[\s,;]$/.test(v) || v.includes("\n")) commit(v); else setDraft(v); }}
             onPaste={(e) => { const t = e.clipboardData?.getData("text") ?? ""; if (/[\s,;]/.test(t.trim())) { e.preventDefault(); commit(draft + " " + t); } }}
@@ -269,8 +276,18 @@ function InviteDialog({ onClose, onSent }: { onClose: () => void; onSent: () => 
         {sendError && <div class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>No invitation was created. {sendError}</div>}
         {bad.length > 0 && <div class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>{bad.join(", ")} {bad.length === 1 ? "is not a valid email address" : "are not valid email addresses"}.</div>}
       </div>
+      <fieldset style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}>
+        <legend class="lbl" style={{ padding: 0 }}>Role</legend>
+        <div class="portal-rolecards">
+          {INVITE_ROLES.map((r) => (
+            <button key={r} type="button" class="portal-cardbtn" aria-pressed={role === r} onClick={() => setRole(r)}>
+              <b>{ROLE_LABEL[r]}</b>
+              <span class="muted">{ROLE_BLURB[r]}</span>
+            </button>
+          ))}
+        </div>
+      </fieldset>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
-        <Select label="Role" value={role} options={INVITE_ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r] }))} onChange={(r) => setRole(r as OrgRole)} hint={ROLE_BLURB[role]} />
         <Select label="Invite expires" value={days} options={EXPIRY} onChange={setDays} />
       </div>
       <div>

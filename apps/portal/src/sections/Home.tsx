@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from "preact/hooks";
-import { Button, Card, Pill, Section, Select, Stat, Tile, Who } from "@mini/kit";
+import { Button, Card, Pill, Section, Select, Stat, Tile } from "@mini/kit";
 import * as api from "../portal";
 import { isForbidden } from "../host";
-import { Async, EmptyState, Page, useResource } from "../kitx";
+import { Async, EmptyState, Page, Who, useResource } from "../kitx";
 import { useSession } from "../session";
 import { ROLE_LABEL, canOpenSection } from "../perms";
 import { bare, firstName, greeting } from "../util";

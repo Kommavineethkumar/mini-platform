@@ -2,9 +2,9 @@
 // role, remove one person. Each is its own request (`POST`/`DELETE …/members`); a portal without them gets the old
 // replace-all `PUT` with the list as it stands.
 import { useState } from "preact/hooks";
-import { Avatar, Button, IconButton, Pill, Select, Table } from "@mini/kit";
+import { Button, IconButton, Pill, Select, Table } from "@mini/kit";
 import * as api from "../portal";
-import { Async, EmptyState, confirmDialog, run, useBusy, useResource } from "../kitx";
+import { Async, Avatar, EmptyState, confirmDialog, run, useBusy, useResource } from "../kitx";
 import { PROJECT_ROLES, WS_ROLES } from "../perms";
 import { useSession } from "../session";
 import { ROLE_OPTIONS } from "./common";

@@ -1,9 +1,10 @@
 // Shared UI plumbing on top of @mini/kit: async data, toasts, confirm dialogs, small widgets.
 import { ComponentChildren } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
-import { Badge, Button, Dialog, Empty, ErrorNote, Icon, PageHead as KitPageHead, Pill, Skeleton, Toast, inShell } from "@mini/kit";
+import { Badge, Button, Dialog, Empty, ErrorNote, Icon, PageHead as KitPageHead, Pill, Skeleton, Toast, inShell, textPx } from "@mini/kit";
 import { PortalError, plainText, toPortalError } from "./host";
 import type { LiveScope } from "./live";
+import { avatarLook, initialsOf } from "./avatar";
 
 // ---------------------------------------------------------------- toasts
 
@@ -187,6 +188,16 @@ export function CopyButton({ text, label = "Copy" }: { text: string; label?: str
     toast(ok ? "Copied" : "Could not copy. Select the text and copy it by hand.", ok ? "ok" : "error");
   };
   return <Button size="sm" icon="copy" onClick={onClick}>{label}</Button>;
+}
+
+/** A person's initials on a colour whose text clears 4.5:1 (the kit's own avatar does not; see ./avatar). */
+export function Avatar({ name, size = 24 }: { name: string; size?: number }) {
+  const { bg, fg } = avatarLook(name);
+  return <span aria-hidden="true" style={{ width: size, height: size, flex: "none", borderRadius: "50%", background: bg, color: fg, fontSize: Math.round(size * 0.42), fontWeight: 600, display: "inline-flex", alignItems: "center", justifyContent: "center" }}>{initialsOf(name)}</span>;
+}
+
+export function Who({ name, sub, size = 24 }: { name: string; sub?: ComponentChildren; size?: number }) {
+  return <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}><Avatar name={name} size={size} /><span style={{ lineHeight: 1.25 }}>{name}{sub && <span class="muted" style={{ fontSize: textPx(11.5), display: "block", lineHeight: 1.2 }}>{sub}</span>}</span></span>;
 }
 
 export function StatusPill({ status }: { status: string }) {
