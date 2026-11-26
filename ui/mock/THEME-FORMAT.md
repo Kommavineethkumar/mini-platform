@@ -115,7 +115,7 @@ theme be a small difference from another one.
 
 This section records the format as the shell reads it today. Where it differs from the proposal above, this section is right.
 
-One file, `theme.json`: `{ "kind": "pack", "theme": { id, name, material, radius, layout, style, tokens } }`.
+One file, `theme.json`: `{ "kind": "pack", "theme": { id, name, material, radius, layout, frame, frameOptions, style, tokens } }`.
 Anything else in the file is an error, and every error is listed.
 
 | Field | Tier | What it does | Code |
@@ -138,52 +138,30 @@ The stylesheet dialect:
 
 The stylesheet lives inside `theme.json` as text, not as a second file, so a person's own pack stays one file.
 
-Every placeable part of tier 2 is now built. The sections added below say how each one is drawn and where it differs
-from the proposal above.
+Frames replaced the placeable parts of tier 2. A frame is a named way the shell draws around its pages (the app
+switcher, the lists, the field and the working signal); a pack names one and may tune it. The sections below say how.
 
-### Added: `layout.switcher`
+### Added: `frame` and `frameOptions`
 
-| Field | What it does | Applied |
+| Field | What it does | Code |
 |---|---|---|
-| `layout.switcher` | `side`, `dock` or `island` (`strip` and `fan` are described below). `dock` lays the sidebar's rail along the bottom edge; `island` draws that dock as one floating capsule, as wide as what it holds. | For as long as the pack is on, and only while the sidebar is a rail. The full and hidden sidebars are drawn as ever. Liquid Glass keeps its own sidebar. |
+| `frame` | One of `classic`, `lamp`, `ruler`, `leaf`, `wall`, `poster`, `island`, `dial`, `sheet` or `tint`. `classic` is Mini's own drawing and is what a pack with no `frame` gets. Any other word is an error. | `state/frameOptions.ts`, `state/themePack.ts` |
+| `frameOptions` | Numbers, choices and switches from the chosen frame's own table (`FRAME_OPTIONS`), each checked by type and range, with defaults filled in. Written as `--fo-*` values and `data-fo-*` marks. Nothing in it is CSS or script. | `state/frameOptions.ts` |
 
-Pearl uses it (`sidebar: rail`, `switcher: island`). It is the same sidebar with the same controls, so the guard that the
-switcher, palette and settings can never be hidden still holds.
+The shell writes `data-frame` on the root for the frame in use. The frame draws the switcher, the lists and the field
+itself, so a pack no longer places them. The app's main field is placed by the frame as well; the `pack` message no longer carries `layout.field`.
 
-### Added: `layout.field`
+### Retired: `layout.switcher`, `layout.lists` and `layout.field`
 
-| Field | What it does | Applied |
-|---|---|---|
-| `layout.field` | `top`, `bottom` or `island`: where an app's main field goes. | The shell sends it to each app in the `pack` message (CONTRACT § 5), and the SDK writes it on the app's root as `data-pack-field`. An app follows it in its own stylesheet. With `bottom` or `island` the shell's top band also stops carrying an app's toolbar, so the app draws its own bar. The Browser follows `bottom`: its toolbar sits under the page, the tab strip right above it, and the suggestions open upwards. With `island` the Browser draws that same toolbar as a floating capsule, at most 760 px wide and centred, in a row of its own under the page (not over it, because a page shown by a native engine is drawn above the app). The Agent's message box is already at the bottom, so `bottom` and `island` change nothing there. The Agent follows `top`: its message box sits under the header and its menus open downwards (a new chat keeps its centred box). |
+These three keys were read by the classic shell before frames existed. They are retired: a file that names them is still
+accepted, the keys are ignored, and the shell draws nothing for them. They are not an error and not refused, so a person's
+saved pack keeps its id and its choice, and it is written back without them the next time the saved list is written
+(`packFile` and `addUserPack`). Their old values were `side`, `dock`, `island`, `strip` or `fan` for `switcher`, `drawer`,
+`card` or `shelf` for `lists`, and `top`, `bottom` or `island` for `field`. A theme file that sets `frame` gets the same
+places from its frame instead.
 
-Only the drawn order changes. The order of the markup, and so of the Tab key, stays the same. Pearl sets
-`field: island`, as its design draws the bar as a capsule under the page. The other six packs
-leave it out, so each app keeps its own place for the field: their designs draw one bar on top for both the address
-and the message, and `top` would move the Agent's message box above the conversation for all of them. An app that
-does not read the attribute keeps its own layout.
-
-### Added: the `strip` and `fan` switchers, and `layout.lists`
-
-| Field | What it does | Applied |
-|---|---|---|
-| `layout.switcher: "strip"` | The rail laid in one row under the top band. | As `dock`: only while the sidebar is a rail, never with Liquid Glass. |
-| `layout.switcher: "fan"` | One round control in the bottom-left corner, over the page. At rest it shows Search. Under the pointer, or with keyboard focus inside it, it opens upwards into the whole rail. | As `dock`. The page keeps the full window. |
-| `layout.lists` | `drawer`, `card` or `shelf`: how the lists (the full sidebar) open over the page from "Show sidebar" or the hover reveal. `drawer` is Mini's own slide-over. `card` is a floating card in the bottom-left corner. `shelf` is a wide low panel along the bottom edge. | `data-pack-lists` on the root, from 800 px wide. Narrower than that, `layout.narrow` decides. |
-
-Dial sets `sidebar: rail`, `switcher: fan` and `lists: card` (it used to hide the sidebar). Pearl adds `lists: shelf` to
-its island. No built-in pack uses `strip`.
-
-Where these differ from the proposal:
-
-- The fan opens as a straight column, not on Dial's quarter-circle arc, and its controls read bottom to top while the Tab
-  key still walks them in markup order.
-- The fan sits over the bottom-left corner of the page with no scrim, as in the Dial design.
-- On a touch screen the fan does not open by hover: its one control opens Search, and "Show sidebar" is reached from
-  the top band.
-- `lists` has three values, not five. The proposal's `sidebar` is `layout.sidebar: "full"`, and its `strip` is the
-  Browser's own tab strip, which the shell does not place.
-- The lists are the whole sidebar in a different frame. They are not filtered to the focused app (`shows:
-  "focused-app"` in the example above is not read).
+The `pack` message (CONTRACT § 5) no longer sends `layout`; the SDK's `parsePackLayout` and `data-pack-field` stay for
+older shells, and an app that follows `data-pack-field` keeps working unchanged.
 
 ### Added: `layout.working` and `layout.narrow`
 
