@@ -1582,7 +1582,7 @@ effect(() => {
   if (material.material) document.documentElement.dataset.material = material.material; else delete document.documentElement.dataset.material;
   broadcast({ type: "theme", theme: resolvedTheme.value, ...material });
 });
-// A theme pack (state/themePack.ts) recolours the shell's own tokens. App frames do not hear it yet: they keep Mini's colours.
+// A theme pack (state/themePack.ts) recolours the shell's own tokens.
 effect(() => { applyThemePack(packById(themePackPref.value)); });
 // The accent and Increase contrast reach app frames too (CONTRACT § 5 `accent`, `contrast`): each frame hears its app's
 // effective value (a per-app look, else the global choice) for the resolved theme, on every change, and right after `init` when

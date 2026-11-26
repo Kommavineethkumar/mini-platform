@@ -11,7 +11,7 @@ export { RelayRpc } from "./relayRpc";
 export type { SSEEvent } from "./sse";
 export { Bridge, windowEnv } from "./bridge";
 export type { BridgeEnv } from "./bridge";
-export { PACK_FIELDS, PACK_TOKENS_MAX, PROTOCOL, isEnvelope, parseAccentColor, parseContrast, parseInit, parsePackLayout, parsePackTokens } from "./protocol";
+export { PACK_FIELDS, PACK_TOKENS_MAX, PROTOCOL, isEnvelope, parseAccentColor, parseContrast, parseInit, parsePackFrame, parsePackLayout, parsePackTokens } from "./protocol";
 export type { PackField } from "./protocol";
 export type { Envelope, InitInfo, Theme } from "./protocol";
 export type { Kv, Fs, FsEntry, FsStat, NetInit, NetResponse, ModelChunk, ModelRequest, ModelMessage, VaultItemMeta, ActivityQuery, Notify, ToastOptions } from "./caps";

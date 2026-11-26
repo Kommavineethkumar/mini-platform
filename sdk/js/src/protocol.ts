@@ -76,6 +76,14 @@ export function parsePackLayout(v: unknown): { field?: PackField } {
 }
 
 /**
+ * The frame a theme pack draws the shell in (the `pack` message's `frame`): a lowercase word, and only that, so nothing
+ * arbitrary reaches an attribute. Null for no frame, for `"classic"` (the plain one) and for anything that is not a word.
+ */
+export function parsePackFrame(v: unknown): string | null {
+  return typeof v === "string" && v !== "classic" && /^[a-z][a-z0-9-]{0,30}$/.test(v) ? v : null;
+}
+
+/**
  * The shell's `pack` message (CONTRACT § 5): `tokens` is `null` (no theme pack: the kit's own colours) or a map from a kit
  * token name to its value. A colour is what `parseAccentColor` takes, or `#rrggbbaa`; a radius is a length in px from 0 to
  * 99.99. A name that is not on the list or a value that is not of its kind is left out, so nothing arbitrary reaches a

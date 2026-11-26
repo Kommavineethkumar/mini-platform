@@ -69,7 +69,7 @@ describe("effectiveLook and lookMessages", () => {
   });
   it("turns into the messages, with no pack tokens while no pack is on", () => {
     const pink = ACCENTS.find((a) => a.id === "pink")!;
-    const none = { pack: { tokens: null, layout: null } };
+    const none = { pack: { tokens: null, layout: null, frame: null } };
     expect(lookMessages("dev.a.app", "dark", looks, "system", "system", null, false)).toEqual({ accent: { accent: pink.dark, onAccent: "#ffffff" }, contrast: { contrast: null }, ...none });
     expect(lookMessages("dev.b.app", "light", looks, "system", "more", null, false)).toEqual({ accent: { accent: null }, contrast: { contrast: null }, ...none });
     expect(lookMessages("dev.c.app", "light", looks, "system", "more", null, false)).toEqual({ accent: { accent: null }, contrast: { contrast: "more" }, ...none });
@@ -93,6 +93,12 @@ describe("effectiveLook and lookMessages", () => {
     expect(lookMessages("dev.c.app", "dark", looks, "system", "system", night, false).pack.layout).toBeNull();
     const low = { ...night, layout: { ...night.layout, field: "bottom" as const } };
     expect(lookMessages("dev.c.app", "dark", looks, "system", "system", low, false).pack.layout).toEqual({ field: "bottom" });
+  });
+  it("tells the app which frame is on: the pack's frame, or null with no pack", () => {
+    const lamp = { ...nightPack(), frame: "lamp" as const };
+    expect(lookMessages("dev.c.app", "dark", looks, "system", "system", lamp, false).pack.frame).toBe("lamp");
+    expect(lookMessages("dev.c.app", "dark", looks, "system", "system", { ...lamp, frame: "classic" as const }, false).pack.frame).toBe("classic");
+    expect(lookMessages("dev.c.app", "dark", looks, "system", "system", null, false).pack.frame).toBeNull();
   });
   it("Increase contrast keeps the kit's greys, and Liquid Glass keeps its surfaces unless the pack is solid", () => {
     const night = nightPack();
