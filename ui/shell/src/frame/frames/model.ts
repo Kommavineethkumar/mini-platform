@@ -1,11 +1,12 @@
 // Shared, pure selectors every theme frame reads, so a frame draws chrome without re-deriving what is open, current or busy.
 import { computed, type ReadonlySignal } from "@preact/signals";
 import type { InstalledApp } from "@mini/types";
+import type { StripModel, TopbarAction } from "@mini/types/topbar";
 import type { IslandMap } from "../../state/island";
-import type { ShellLayout, ViewItem } from "../../state/layout";
+import type { Mode, ShellLayout, ViewItem } from "../../state/layout";
 import { entries } from "../../state/sidebar";
 import type { SbEntry } from "../../state/sidebarModel";
-import { appById, apps, badges, contexts, focused, islands, layout } from "../../state/store";
+import { appById, apps, badges, contexts, focused, islands, itemTitle, layout, titles } from "../../state/store";
 
 export interface ChromeApp { app: InstalledApp; open: boolean; current: boolean; working: boolean; badge: number }
 export interface ChromeList { kind: SbEntry["kind"]; title: string; entries: readonly SbEntry[] }
@@ -31,6 +32,42 @@ export function chromeLists(entries: readonly SbEntry[], focusedAppId: string | 
     if (mine.length) out.push({ kind, title: kind === "item" ? appName : TITLES[kind], entries: mine });
   }
   return out;
+}
+
+/** The focused app's rows: its first non-empty list (its tabs, else its chats, else its own kinds), never another app's. */
+export function focusedRows(lists: readonly ChromeList[], appId: string | null): SbEntry[] {
+  if (!appId) return [];
+  for (const l of lists) {
+    const mine = l.entries.filter((e) => e.appId === appId);
+    if (mine.length) return mine;
+  }
+  return [];
+}
+
+/** A row's state for its small mark: working while it loads or an agent runs, else new while it holds something unread. */
+export function rowState(e: SbEntry): "working" | "new" | undefined {
+  if (e.state?.loading || e.state?.agent) return "working";
+  return e.state?.unread ? "new" : undefined;
+}
+
+/** A view's title: the one its app published for it, else the view's own (which may be empty). */
+export function viewTitle(item: ViewItem, live: Readonly<Record<string, { title: string } | undefined>> = titles.value, base: { title: string } = itemTitle(item)): string {
+  return live[item.id]?.title || base.title;
+}
+
+/**
+ * The focused app's "new" action, the one a frame's `+` presses: the first action of the app's top-band strip (shown or behind
+ * More) drawn with a plus, as Browser's "New tab" and Agent's "New chat" are. Null when the strip is another app's or has none.
+ */
+export function newAction(strip: { appId: string; model: Pick<StripModel, "visible" | "more"> } | null, appId: string | null): TopbarAction | null {
+  if (!strip || !appId || strip.appId !== appId) return null;
+  return [...strip.model.visible, ...strip.model.more].find((a) => a.icon === "plus") ?? null;
+}
+
+/** The layout a frame's split button asks for: one pane splits into two, a split goes back to one; null when only one fits. */
+export function splitMode(mode: number, max: number): Mode | null {
+  if (mode > 1) return 1;
+  return max >= 2 ? 2 : null;
 }
 
 export const frameApps: ReadonlySignal<ChromeApp[]> = computed(() => chromeApps(apps.value, layout.value, focused.value, islands.value, badges.value));

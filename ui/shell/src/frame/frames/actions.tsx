@@ -1,0 +1,66 @@
+// The actions a frame's controls press, the same ones the default chrome presses, so a frame changes how the window looks and
+// never what it does: an app button (open, drag to a pane, context menu), closing a row, the palette, the account menu, the
+// focused app's "new" action, the split toggle, and the strip of empty band that drags the window. None of this may import
+// Frame.tsx, Panes.tsx or `commands` (see registry.ts).
+import type { ComponentChildren, JSX } from "preact";
+import { useEffect, useState } from "preact/hooks";
+import type { SbEntry } from "../../state/sidebarModel";
+import { layout, maxPanes, paletteOpen, setMode } from "../../state/store";
+import { pressTopbarAction, strip, wireTopbarActions } from "../../state/topbarActions";
+import { AccountMenu } from "../sidebar/AccountMenu";
+import { sidebarCommand } from "../sidebar/commands";
+import { windowDrag } from "../windowDrag";
+import { newAction, splitMode } from "./model";
+
+export { attention, useAppButton, type AppButtonHandlers } from "../sidebar/appButton";
+
+/** Closes a row (a tab), as the sidebar's close button does. */
+export function closeEntry(e: SbEntry): Promise<unknown> {
+  return sidebarCommand(e, "close");
+}
+
+/** Opens the palette ("Search everything"). */
+export function openPalette(): void {
+  paletteOpen.value = true;
+}
+
+/** The focused app's "new" action and how to press it, or null when the app offers none (see model.ts `newAction`). */
+export function useNewAction(appId: string | null): { label: string; press: () => void } | null {
+  useEffect(() => { wireTopbarActions(); }, []);
+  const a = newAction(strip.value, appId);
+  if (!a || !appId) return null;
+  return { label: a.title, press: () => void pressTopbarAction(appId, a) };
+}
+
+/** The split toggle: one pane to two and back, as the top band's layout buttons do; null when only one pane fits. */
+export function useSplit(): { on: boolean; label: string; press: () => void } | null {
+  // The mode on screen, as the top band reads it: the layout's, capped by how many panes fit.
+  const mode = Math.min(layout.value.mode, maxPanes.value);
+  const next = splitMode(mode, maxPanes.value);
+  if (next === null) return null;
+  return { on: mode > 1, label: mode > 1 ? "One pane" : "Split into two panes", press: () => setMode(next) };
+}
+
+/** The account control: opens the shared account menu (personal or an organisation, settings, sign out) beside it. */
+export function AccountMenuButton({ class: cls, label, title, children }: { class: string; label: string; title?: string; children: ComponentChildren }) {
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  const open = (e: JSX.TargetedMouseEvent<HTMLButtonElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    setAt({ x: Math.max(8, Math.min(r.left, window.innerWidth - 298)), y: r.top - 6 });
+  };
+  return (
+    <>
+      <button type="button" class={cls} aria-haspopup="menu" aria-expanded={!!at} aria-label={label} title={title} onClick={open}>{children}</button>
+      {at && <AccountMenu x={at.x} y={at.y} onClose={() => setAt(null)} />}
+    </>
+  );
+}
+
+/**
+ * A piece of chrome whose empty part drags the window (and a double press zooms it), as the default top band does. Rendered as
+ * a labelled `header` (a banner landmark) by default; controls inside it keep their own presses (windowDrag skips them).
+ */
+export function DragRegion({ as = "header", label, class: cls, children, ...rest }: { as?: "header" | "div"; label: string; class: string; children: ComponentChildren } & Record<`data-${string}`, string | undefined>) {
+  const Tag = as;
+  return <Tag class={cls} aria-label={label} onMouseDown={windowDrag} {...rest}>{children}</Tag>;
+}

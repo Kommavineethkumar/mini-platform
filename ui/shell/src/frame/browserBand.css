@@ -22,6 +22,10 @@
 .bb-tag.agent { color: var(--agent-ink, var(--agent)); background: color-mix(in srgb, var(--agent) 14%, transparent); }
 .bb-pill:focus-within { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .bb-pill button:focus-visible { outline: none; }
+/* variant "bare" (BandLeft, set by a theme frame's FrameField): the pill loses its box in every state, and the host draws the
+   line under it and lights it on focus (a frame's field ::after). The band's own pill never carries .bare. */
+.bb-pill.bare, .bb-pill.bare:hover, .bb-pill.bare.open, .bb-pill.bare.private, .bb-pill.bare.agent { border-radius: 0; background: none; box-shadow: none; }
+.bb-pill.bare:focus-within { outline: none; }
 
 /* The address field: floats over the middle of the band (over the island), with suggestions hanging below it. */
 .bb-addr { position: absolute; top: 6px; z-index: 30; }

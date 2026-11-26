@@ -1,7 +1,59 @@
-/* Styles every theme frame shares, loaded once before the per-frame files (frames/<name>/<name>.css).
+/* Styles every theme frame shares, loaded once before the per-frame files (frames/<name>/<name>.css). Every rule here is under
+   `:root[data-frame]:not([data-frame="classic"])` (written F below) or a class only a frame renders, so Mini's own look, with
+   no pack or a pack without a frame, never meets them.
 
-   The hosted field (FrameField.tsx, class .frame-field): Browser's band drawn inside a frame's pane head. Its buttons keep the
-   shell's floor for a target, 24px for a mouse and 44px for a finger, which the band's own compact chips (the 22px tab count)
-   fall under at a narrow width. Classic hosts the band in its top band and never renders .frame-field, so this does not reach it. */
+   What a frame sets (on :root[data-frame="<name>"]):
+     --frame-left, --frame-top   the chrome's width on the left and height on top; the stage is inset by them.
+     --frame-seam, --frame-seam-held, --frame-seam-inset
+                                 the seam between two panes: its colour, its colour while hovered, focused or held, and how far
+                                 it stays off the ends of the pair (Panes' .grip, which a frame does not restyle itself).
+   What a frame reads:
+     --frame-traffic-left, --frame-traffic-top
+                                 under macOS's window buttons (.shell.traffic): the room they need from the window's left edge
+                                 (76px) and the frame's top, so the chrome can keep clear of them; 0px everywhere else. */
+
+/* ───────────── the stage: inset by the frame's chrome, flat panes on one ground ───────────── */
+:root[data-frame]:not([data-frame="classic"]) .shell { --frame-traffic-left: 0px; --frame-traffic-top: 0px; }
+:root[data-frame]:not([data-frame="classic"]) .shell.traffic { --frame-traffic-left: 76px; --frame-traffic-top: var(--frame-top, 0px); }
+/* The resume strip pushes the stage down by its own height. */
+:root[data-frame]:not([data-frame="classic"]) .shell .main.has-resume { --frame-resume: var(--resume-h, 36px); }
+/* Liquid Glass keeps its look under Classic only. Under a frame its stage rule (liquid.css, `:root[data-material="liquid"]
+   .shell:not([data-stage="full-skin"]) .main`, 0,5,0) would offset the stage by the sidebar's width plus a gap and round it, and
+   its pane rules (up to `… .panes[data-cols="1"] > .pane:not([data-dock])`, 0,7,0) would round and clear the panes; so would
+   native.css's vibrancy (`html.mini-vibrant… .shell .pane:not([data-bare])`, up to 0,6,1). The second selector of each rule
+   below outranks those whatever the load order: the stage (0,6,1), the panes (0,8,0), vibrancy (0,7,0). */
+:root[data-frame]:not([data-frame="classic"]) .shell .main,
+:root[data-frame]:not([data-frame="classic"])[data-material] body .shell .main {
+  top: calc(var(--frame-top, 0px) + var(--safe-top, 0px) + var(--frame-resume, 0px)); left: calc(var(--frame-left, 0px) + var(--safe-left, 0px));
+  right: var(--safe-right, 0px); bottom: var(--safe-bottom, 0px);
+  border-radius: 0; box-shadow: none; background: var(--ground);
+}
+:root[data-frame]:not([data-frame="classic"]) .shell .panes > .pane,
+:root[data-frame]:not([data-frame="classic"])[data-material] .shell .panes[data-cols] > .pane,
+:root[data-frame]:not([data-frame="classic"]).mini-vibrant .shell .panes[data-cols] > .pane { background: var(--ground); border-radius: 0; box-shadow: none; }
+
+/* ───────────── the seam between two panes ───────────── */
+:root[data-frame]:not([data-frame="classic"]) .grip::before { background: var(--frame-seam, var(--line)); border-radius: 0; transition: background .2s; }
+:root[data-frame]:not([data-frame="classic"]) .grip.v::before { top: var(--frame-seam-inset, 0px); bottom: var(--frame-seam-inset, 0px); }
+:root[data-frame]:not([data-frame="classic"]) .grip.h::before { left: var(--frame-seam-inset, 0px); right: var(--frame-seam-inset, 0px); }
+:root[data-frame]:not([data-frame="classic"]) .grip:is(:hover, :focus-visible, .on)::before { background: var(--frame-seam-held, var(--frame-seam, var(--line))); transform: none; }
+@media (forced-colors: active) {
+  :root[data-frame]:not([data-frame="classic"]) .grip::before { background: CanvasText; }
+}
+
+/* ───────────── a hit box and its drawn shape ─────────────
+   A pressable control the mock draws smaller than the shell's floor for a target (24px under a mouse, 44px under a finger) is
+   a box of --hit with a shape of --draw centred in it: the element is the hit box (`.frame-hit`), its ::after the shape, kept
+   under the content by `isolation`. A frame sizes it per control (`--hit`, `--draw`) and paints the ::after. */
+.frame-hit {
+  position: relative; isolation: isolate; display: grid; place-items: center; flex: none;
+  width: var(--hit); height: var(--hit); padding: 0; border: 0; background: none; font: inherit; cursor: pointer;
+}
+.frame-hit::after { content: ""; position: absolute; z-index: -1; inset: calc((var(--hit) - var(--draw, var(--hit))) / 2); }
+
+/* ───────────── the hosted field ─────────────
+   (FrameField.tsx, class .frame-field): Browser's band drawn inside a frame's pane head. Its buttons keep the shell's floor for
+   a target, 24px for a mouse and 44px for a finger, which the band's own compact chips (the 22px tab count) fall under at a
+   narrow width. Classic hosts the band in its top band and never renders .frame-field, so this does not reach it. */
 .frame-field button { min-width: 24px; min-height: 24px; }
 :root[data-pointer="coarse"] .frame-field button { min-width: 44px; min-height: 44px; }

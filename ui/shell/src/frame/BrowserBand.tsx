@@ -86,7 +86,10 @@ function secIcon(s: BandView["state"]): string {
   return s.security === "secure" ? "lock" : s.security === "insecure" ? "warn" : !s.url || s.url === "mini://newtab" ? "search" : "globe";
 }
 
-export function BandLeft({ view, fit, hidden }: { view: BandView; fit: Fit | null; hidden: boolean }) {
+/** How the address pill is drawn: "filled" (the band's own rounded box) or "bare" (no box: a host such as a theme frame draws the line under it). */
+export type BandVariant = "filled" | "bare";
+
+export function BandLeft({ view, fit, hidden, variant = "filled" }: { view: BandView; fit: Fit | null; hidden: boolean; variant?: BandVariant }) {
   const s = view.state;
   const [open, setOpen] = useState(false);
   const pillRef = useRef<HTMLDivElement>(null);
@@ -109,7 +112,7 @@ export function BandLeft({ view, fit, hidden }: { view: BandView; fit: Fit | nul
         <IconButton icon="left" label="Back" onClick={() => press(view, "back")} disabled={!s.web || !s.canBack} />
         {forward && <IconButton icon="right" label="Forward" onClick={() => press(view, "forward")} disabled={!s.web || !s.canForward} />}
         <IconButton icon={s.loading ? "x" : "refresh"} label={s.loading ? "Stop loading" : "Reload"} onClick={() => press(view, s.loading ? "stop" : "reload")} disabled={!s.web} />
-        <div ref={pillRef} class={`bb-pill${s.private ? " private" : ""}${s.agent ? " agent" : ""}${open ? " open" : ""}`} style={{ width: iconOnly ? undefined : pillW }} data-testid="band-pill">
+        <div ref={pillRef} class={`bb-pill${s.private ? " private" : ""}${s.agent ? " agent" : ""}${open ? " open" : ""}${variant === "bare" ? " bare" : ""}`} style={{ width: iconOnly ? undefined : pillW }} data-testid="band-pill">
           {showLock
             ? <button type="button" class={`bb-lock sec-${s.security}`} aria-label={s.security === "secure" ? "Connection is secure. Site information" : s.security === "insecure" ? "Connection is not secure. Site information" : "Site information"} title="Site information" onClick={(e) => press(view, "site", e.currentTarget as Element)}>
                 <Icon name={secIcon(s)} size={13} />
