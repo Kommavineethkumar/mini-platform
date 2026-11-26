@@ -278,11 +278,11 @@ function Side() {
         onPointerEnter={hover("card-enter")} onPointerLeave={hover("card-leave")} onPointerCancel={hover("cancel")}>
         <div class="tint-top">
           {mode === "docked" && <SideButton mode={mode} cls="tint-ib tint-sbtn" />}
-          <AccountMenuButton class="tint-item tint-ws" label={`${context || "Workspace"}. Account and organisation`} title={context || name}>
-            <Icon name="layers" size={16} stroke={1.6} />
-            <span class="tint-lb">{context || name}</span>
-          </AccountMenuButton>
         </div>
+        <AccountMenuButton class="tint-item tint-ws" label={`${context || "Workspace"}. Account and organisation`} title={context || name}>
+          <Icon name="layers" size={16} stroke={1.6} />
+          <span class="tint-lb">{context || name}</span>
+        </AccountMenuButton>
         <button ref={search} type="button" class="tint-item tint-search" aria-label="Search everything" title={`Search everything (${palette})`} onClick={openPalette}>
           <Icon name="search" size={16} stroke={1.6} />
           <span class="tint-lb">Search, open or ask</span>
@@ -352,8 +352,10 @@ export function TintPaneHead({ item, focusedPane, multi, pos, onPointerDown }: P
   const aside = multi && !focusedPane;
   return (
     <div class="tint-strip" data-app={kind} data-lead-btn={lead ? "" : undefined} data-aside={aside ? "" : undefined} data-mini-region="shell.pane-header" data-mini-region-label="Pane header">
-      {lead && <SideButton mode={mode} cls="tint-ib tint-sbtn" />}
-      <Lead item={item} title={name} aside={aside} onPointerDown={onPointerDown} />
+      <div class="tint-start">
+        {lead && <SideButton mode={mode} cls="tint-ib tint-sbtn" />}
+        <Lead item={item} title={name} aside={aside} onPointerDown={onPointerDown} />
+      </div>
       <FrameField item={item} class="tint-field" nav="tint-nav" fallback={title && title !== name ? <span class="tint-ttl" title={title}>{title}</span> : null} />
       <div class="tint-tools">
         {split && (

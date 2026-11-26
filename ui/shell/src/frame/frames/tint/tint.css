@@ -110,10 +110,10 @@
   box-sizing: border-box; width: var(--tint-sbw); min-height: 0; display: flex; flex-direction: column; gap: 6px;
   padding: var(--tint-bar) 8px 10px 10px;
 }
-/* the top row: the workspace and the sidebar button beside the window buttons */
+/* the top row: beside the window buttons, holding only the sidebar button, at its right end; the workspace is the column's first row below */
 :root[data-frame="tint"] .tint-top {
   position: absolute; top: 0; left: var(--frame-traffic-left, 76px); right: 6px; height: var(--tint-bar);
-  display: flex; align-items: center; gap: 2px;
+  display: flex; align-items: center; justify-content: flex-end; gap: 2px;
 }
 :root[data-frame="tint"] .tint-run { flex: 1 1 0; min-height: 0; overflow: auto; scrollbar-width: none; display: flex; flex-direction: column; gap: 2px; }
 :root[data-frame="tint"] .tint-run::-webkit-scrollbar { display: none; }
@@ -189,6 +189,13 @@
 :root[data-frame="tint"] .tint-strip[data-aside] .tint-lead .tint-glyph { background: var(--tint-press); color: var(--ink2); box-shadow: none; }
 /* the pane is the container the field's widths are measured in (cqi), as in the mock */
 :root[data-frame="tint"] .pane { container: tint-pane / inline-size; }
+/* the strip's two flexible side groups (lead and tools) are equal, so the field between them is centred in the strip, as in the mock */
+:root[data-frame="tint"] .tint-start { flex: none; display: flex; align-items: center; gap: 4px; }
+/* the nav (back, forward, reload) is the field's sibling, not inside the lead's group: it keeps a fixed width, and the tools group is padded by
+   that width and the strip's gap, so the left side (lead + nav) and the right side stay equal */
+:root[data-frame="tint"] { --tint-nav-w: 84px; }
+:root[data-frame="tint"][data-pointer="coarse"] { --tint-nav-w: 132px; }
+:root[data-frame="tint"] .tint-nav { flex: none; display: flex; align-items: center; }
 /* one field: Browser's address, or the view's title */
 :root[data-frame="tint"] .tint-field {
   flex: 0 1 auto; min-width: 96px; width: clamp(200px, 40cqi, 460px); display: flex; align-items: center; justify-content: center;
@@ -200,11 +207,17 @@
 :root[data-frame="tint"] .tint-field .bb-pill:hover { background: var(--tint-strip-on); }
 :root[data-frame="tint"] .tint-field .bb-pill:focus-within { background: var(--raised); box-shadow: 0 0 0 1.5px var(--sys-accent), 0 0 0 4px var(--tint-sel); }
 :root[data-frame="tint"] .tint-ttl { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; color: var(--ink2); font-size: calc(12.5px * var(--text-scale, 1)); font-weight: 500; }
-:root[data-frame="tint"] .tint-tools { flex: none; display: flex; align-items: center; gap: 2px; margin-left: auto; }
+:root[data-frame="tint"] .tint-tools { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 2px; margin-left: auto; }
+/* in a pane wide enough for it the two side groups share the room equally; narrower, the groups keep their own width */
+@container tint-pane (min-width: 480px) {
+  :root[data-frame="tint"] .tint-start { flex: 1 1 0; min-width: 0; }
+  :root[data-frame="tint"] .tint-nav { box-sizing: border-box; min-width: var(--tint-nav-w); }
+  :root[data-frame="tint"] .tint-tools { flex: 1 1 0; min-width: 0; padding-left: calc(var(--tint-nav-w) + 4px); }
+}
 :root[data-frame="tint"] .tint-tools .tint-ib { transition: color .14s, opacity .22s; }
 /* state and per-area overrides sit after the base rules they refine (specificity ascends down the file) */
-:root[data-frame="tint"] .tint-top .tint-item { flex: 1 1 auto; width: auto; height: 30px; padding: 0 8px; gap: 7px; font-weight: 600; color: var(--ink); }
-:root[data-frame="tint"] .tint-top .tint-ic { color: var(--sys-accent); }
+:root[data-frame="tint"] .tint-ws { flex: none; font-weight: 600; color: var(--ink); }
+:root[data-frame="tint"] .tint-ws .tint-ic { color: var(--sys-accent); }
 :root[data-frame="tint"] .tint-row:has(.tint-hit[aria-current="true"]) { background: var(--tint-strip-on); color: var(--ink); box-shadow: inset 0 0 0 1px var(--tint-strip-edge), 0 1px 2px rgba(44, 34, 100, .07); }
 :root[data-frame="tint"] .tint-hit[aria-current="true"] { color: var(--ink); }
 :root[data-frame="tint"] .tint-hit[aria-current="true"] .tint-ic { color: var(--sys-accent); }
@@ -219,7 +232,6 @@
   box-shadow: var(--tint-pop); transform: translateX(calc(-100% - 28px)); transition: transform .34s var(--tint-ease);
 }
 :root[data-frame="tint"][data-tint-side="hidden"] .tint-side[data-open] { transform: none; }
-:root[data-frame="tint"][data-tint-side="hidden"] .tint-top { top: -6px; left: 70px; }
 :root[data-frame="tint"][data-tint-side="hidden"] .tint-hit[aria-current="true"],
 :root[data-frame="tint"][data-tint-side="hidden"] .tint-row:has(.tint-hit[aria-current="true"]) { background: var(--tint-sel); box-shadow: none; }
 @media (prefers-reduced-motion: reduce) { :root[data-frame="tint"][data-tint-side="hidden"] .tint-side { transition: none; } }

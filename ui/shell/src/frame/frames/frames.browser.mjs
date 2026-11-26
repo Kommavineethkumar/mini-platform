@@ -1798,6 +1798,26 @@ CASES.tint = async (page, width) => {
     await page.evaluate(() => document.querySelector('.shell').classList.remove('traffic'));
     if (clear === null || clear < TINT.topLeft - 1) problems.push(`the top row starts at x ${clear === null ? 'none' : Math.round(clear)} under the window buttons (wanted ${TINT.topLeft} or more)`);
     if (r.top === null) problems.push('no top row');
+    // The top row holds only the sidebar button, at the row's right end; the workspace row is the column's first row, below the 44 px top row.
+    const rows = await page.evaluate(() => {
+      const side = document.querySelector('.shell .tint-side');
+      const btn = document.querySelector('.shell .tint-top [data-tint-side-btn]');
+      const ws = document.querySelector('.shell .tint-ws');
+      return { side: side ? side.getBoundingClientRect().right : null, btn: btn ? btn.getBoundingClientRect().right : null, ws: ws ? ws.getBoundingClientRect().top : null, inTop: !!document.querySelector('.shell .tint-top .tint-ws') };
+    });
+    if (rows.btn === null || rows.side === null) problems.push('no sidebar button in the top row');
+    else if (rows.side - rows.btn > 8) problems.push(`the sidebar button's right edge is ${Math.round(rows.side - rows.btn)} from the sidebar's right edge, wanted 8 or less`);
+    if (rows.ws === null) problems.push('no workspace row');
+    else if (rows.inTop || rows.ws < TINT.strip) problems.push(`the workspace row's top is ${Math.round(rows.ws)}${rows.inTop ? ' inside the top row' : ''}, wanted ${TINT.strip} or more and in the column`);
+    // The strip's field is centred in the strip, as the mock's two flexible side groups centre it.
+    const fields = await page.evaluate(() => [...document.querySelectorAll('.shell .tint-strip')].filter((el) => el.getClientRects().length > 0).map((s) => {
+      const f = s.querySelector('.tint-field');
+      if (!f) return null;
+      const a = s.getBoundingClientRect(); const b = f.getBoundingClientRect();
+      return { off: (b.left + b.right) / 2 - (a.left + a.right) / 2, w: b.width, strip: Math.round(a.width) };
+    }).filter(Boolean));
+    if (!fields.length) problems.push('no strip has a field');
+    for (const f of fields) if (Math.abs(f.off) > 2) problems.push(`a strip's field is ${Math.round(f.off)} px off the strip's centre (field ${Math.round(f.w)} wide, strip ${f.strip})`);
     if (!r.tiles.length) problems.push('no tiles');
     else if (r.tiles.some(([w, h]) => w !== TINT.tile || h !== TINT.tile)) problems.push(`tiles are not ${TINT.tile}x${TINT.tile}: ${JSON.stringify(r.tiles.slice(0, 4))}`);
     const on = await tintPaint(page, '--tint-strip-on');
