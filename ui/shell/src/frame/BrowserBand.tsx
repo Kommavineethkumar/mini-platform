@@ -77,7 +77,7 @@ function anchorFor(el: Element | null | undefined, itemId: string) {
   const ox = fr?.left ?? 0, oy = fr?.top ?? 0;
   return { left: r.left - ox, top: r.top - oy, right: r.right - ox, bottom: r.bottom - oy };
 }
-const press = (view: BandView, id: string, el?: Element | null) => void toolbarCall("toolbar.item", { id, anchor: anchorFor(el, view.itemId) });
+const press = (view: BandView, id: string, el?: Element | null) => void toolbarCall(view.itemId, "toolbar.item", { id, anchor: anchorFor(el, view.itemId) });
 
 // ---------------------------------------------------------------- the left: navigation and the address pill
 
@@ -92,7 +92,11 @@ export function BandLeft({ view, fit, hidden }: { view: BandView; fit: Fit | nul
   const pillRef = useRef<HTMLDivElement>(null);
   const seen = useRef(addressRequest.peek());
   const req = addressRequest.value;
-  useEffect(() => { if (req !== seen.current) { seen.current = req; setOpen(true); } }, [req]);
+  useEffect(() => {
+    if (req === seen.current) return;
+    seen.current = req;
+    if (req.itemId === null || req.itemId === view.itemId) setOpen(true);
+  }, [req]);
   const forward = fit?.forward ?? true;
   const pillW = fit?.pill ?? 260;
   const iconOnly = pillW <= PILL_ICON_ONLY + 6;
@@ -120,7 +124,7 @@ export function BandLeft({ view, fit, hidden }: { view: BandView; fit: Fit | nul
           </button>
         </div>
       </div>
-      {open && <AddressPanel view={view} pill={pillRef} onClose={(focusPage) => { setOpen(false); if (focusPage) void toolbarCall("toolbar.item", { id: "focusPage" }); }} />}
+      {open && <AddressPanel view={view} pill={pillRef} onClose={(focusPage) => { setOpen(false); if (focusPage) void toolbarCall(view.itemId, "toolbar.item", { id: "focusPage" }); }} />}
     </>
   );
 }
@@ -158,7 +162,7 @@ function AddressPanel({ view, pill, onClose }: { view: BandView; pill: RefObject
     if (!edited || !text.trim()) { seq.current++; setRows([]); return; }
     const n = ++seq.current;
     const t = setTimeout(async () => {
-      const out = await toolbarCall("toolbar.suggest", { text });
+      const out = await toolbarCall(view.itemId, "toolbar.suggest", { text });
       if (n === seq.current) { setRows(parseSuggestions(out)); setSel(0); moved.current = false; }
     }, 50);
     return () => clearTimeout(t);
@@ -171,7 +175,7 @@ function AddressPanel({ view, pill, onClose }: { view: BandView; pill: RefObject
 
   const commit = (row: ToolbarSuggestion | null, mods: { alt?: boolean; meta?: boolean }) => {
     onClose(false);
-    void toolbarCall("toolbar.commit", { text, row, alt: !!mods.alt, meta: !!mods.meta });
+    void toolbarCall(view.itemId, "toolbar.commit", { text, row, alt: !!mods.alt, meta: !!mods.meta });
   };
   const onKey = (e: KeyboardEvent) => {
     if (e.key === "ArrowDown") { e.preventDefault(); moved.current = true; setSel((i) => (rows.length ? (i + 1) % rows.length : 0)); }

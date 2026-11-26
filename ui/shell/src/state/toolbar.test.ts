@@ -16,8 +16,7 @@ vi.mock("./themePack", async () => {
   return { packFrame: signal("classic"), packFieldPlace: signal("top") };
 });
 
-const { hostedIds } = await import("./toolbar");
-const { bandOwner } = await import("@mini/types/toolbar");
+const { frameTier, hostedIds } = await import("./toolbar");
 
 const col = (id: string, hasState: boolean) => ({ id, hasState });
 
@@ -43,17 +42,22 @@ describe("hostedIds", () => {
   it("none hosts nothing", () => {
     expect(hostedIds("none", [col("a", true)], "a", "a")).toEqual([]);
   });
-  it("classic is bandOwner", () => {
-    const cases: [ReturnType<typeof col>[], string | null, string | null, boolean][] = [
-      [[col("a", true)], null, null, true],
-      [[col("a", true), col("b", true)], "b", null, true],
-      [[col("a", true), col("b", true)], null, "b", true],
-      [[col("a", true), col("b", true)], "a", null, false],
-      [[col("a", false), col("b", false)], null, null, true],
-    ];
-    for (const [cols, f, p, m] of cases) {
-      const o = bandOwner(cols, f, p, m);
-      expect(hostedIds("classic", cols, f, p, m)).toEqual(o ? [o] : []);
-    }
+  it("classic: one pane with a toolbar owns the band", () => {
+    expect(hostedIds("classic", [col("a", true)], null, null, true)).toEqual(["a"]);
+  });
+  it("classic: two panes with multipane off own nothing", () => {
+    expect(hostedIds("classic", [col("a", true), col("b", true)], "a", null, false)).toEqual([]);
+  });
+  it("classic: two panes with multipane on, the focused one with a toolbar owns the band", () => {
+    expect(hostedIds("classic", [col("a", true), col("b", true)], "b", null, true)).toEqual(["b"]);
+  });
+});
+
+describe("frameTier", () => {
+  it("turns off into the smallest tier and leaves the others alone", () => {
+    expect(frameTier("off")).toBe("tight");
+    expect(frameTier("tight")).toBe("tight");
+    expect(frameTier("compact")).toBe("compact");
+    expect(frameTier("full")).toBe("full");
   });
 });
