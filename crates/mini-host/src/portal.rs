@@ -197,6 +197,13 @@ pub fn token(state: &S, acct: &AccountRow) -> MiniResult<String> {
     state.vault()?.secret(item, "token")
 }
 
+/// Ask the account's portal whether `password` is the account's password. Creates no device or token there. A refusal
+/// of the request itself (rate limit, bad token, pending device) is an error, not `false`.
+pub async fn verify_password(state: &S, acct: &AccountRow, password: &str) -> MiniResult<bool> {
+    let answer = call(state, acct, "POST", "auth/verify-password", json_body(&json!({ "password": password }))).await?.into_result()?;
+    answer["valid"].as_bool().ok_or_else(|| MiniError::new(ErrorCode::UpstreamError, "The portal gave an unexpected answer."))
+}
+
 fn set_status(state: &S, acct: &AccountRow, status: &str) {
     // Compare with what is stored now, not with the row the caller loaded: one refresh makes several calls.
     let current = state.store.account_get(&acct.id).ok().flatten().map(|a| a.status).unwrap_or_else(|| acct.status.clone());

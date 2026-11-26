@@ -275,3 +275,36 @@ async fn named_restart_keeps_sessions_through_failure_but_stop_and_quick_restart
     assert!(state.relay.start(&state).await.is_err());
     assert!(crate::auth::resolve(&state, &quick.token).is_err());
 }
+
+#[test]
+fn open_signed_in_is_full_scope_and_respects_max_sessions() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = crate::HostBuilder::new(dir.path()).memory_keystore().build().unwrap().state;
+    let mut sessions = state.relay.sessions.lock().unwrap();
+    let (first, issued) = sessions.open_signed_in(&state, Some("Laptop"), None, false).unwrap();
+    assert_eq!(first.metadata.scope, sessions::Scope::Full);
+    assert!(issued.is_none() && !first.metadata.remembered && first.device.is_none());
+    for _ in 1..sessions::MAX_SESSIONS {
+        sessions.open_signed_in(&state, None, None, false).unwrap();
+    }
+    assert!(matches!(sessions.open_signed_in(&state, None, None, false), Err(sessions::ExchangeError::Full)));
+    assert_eq!(sessions.count(), sessions::MAX_SESSIONS);
+}
+
+#[test]
+fn open_signed_in_remember_issues_a_device() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = crate::HostBuilder::new(dir.path()).memory_keystore().build().unwrap().state;
+    let (session, issued) = state.relay.sessions.lock().unwrap().open_signed_in(&state, Some("Phone"), None, true).unwrap();
+    let issued = issued.expect("a remembered device");
+    assert!(session.metadata.remembered && session.device.as_deref() == Some(issued.id.as_str()));
+    assert_eq!(devices::list(&state).unwrap().len(), 1);
+    // The same device cap as pairing: a ninth remembered device is refused and leaves no half-signed-in session.
+    for _ in 1..8 {
+        state.relay.sessions.lock().unwrap().open_signed_in(&state, None, None, true).unwrap();
+    }
+    let before = state.relay.sessions.lock().unwrap().count();
+    let error = state.relay.sessions.lock().unwrap().open_signed_in(&state, None, None, true).err().expect("must fail");
+    assert!(error.to_string().contains("Too many remembered devices"), "{error}");
+    assert_eq!(state.relay.sessions.lock().unwrap().count(), before);
+}

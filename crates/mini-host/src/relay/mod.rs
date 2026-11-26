@@ -4,6 +4,8 @@ pub(crate) mod credentials;
 mod devices;
 pub mod dns;
 pub mod link;
+#[allow(dead_code)] // The sign-in route that calls it comes next.
+mod login;
 pub(crate) mod gateway;
 mod power;
 pub mod provisioning;
@@ -46,6 +48,9 @@ pub struct Relay {
     error: Mutex<Option<String>>,
     starting: AtomicBool,
     sessions: Mutex<sessions::Sessions>,
+    /// Wrong sign-in answers, counted for the whole host.
+    #[allow(dead_code)] // Read by the sign-in route that comes next.
+    login_throttle: login::Throttle,
     cancel: tokio::sync::watch::Sender<()>,
     credentials: Arc<credentials::Credentials>,
     awake: Mutex<Option<power::KeepAwake>>,
@@ -81,6 +86,7 @@ impl Relay {
             error: Mutex::new(error),
             starting: AtomicBool::new(false),
             sessions: Default::default(),
+            login_throttle: Default::default(),
             cancel: tokio::sync::watch::channel(()).0,
             registry: Arc::new(registry::Registry::new(credentials.clone(), store)),
             registry_mode: Mutex::new("quick".into()),
