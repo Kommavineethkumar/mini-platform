@@ -193,8 +193,10 @@
 :root[data-frame="tint"] .tint-start { flex: none; display: flex; align-items: center; gap: 4px; }
 /* the nav (back, forward, reload) is the field's sibling, not inside the lead's group: it keeps a fixed width, and the tools group is padded by
    that width and the strip's gap, so the left side (lead + nav) and the right side stay equal. The width is the band's own: three buttons of
-   --icon-hit, two 2 px gaps between them and the 2 px the band's left box starts in (browserBand.css .bb-left) */
-:root[data-frame="tint"] { --tint-nav-w: calc(3 * var(--icon-hit, 26px) + 3 * 2px); }
+   --tint-btn (--icon-hit, 44px at least under a finger), two 2 px gaps between them and the 2 px the band's left box starts in (browserBand.css .bb-left) */
+:root[data-frame="tint"] { --tint-btn: var(--icon-hit, 26px); --tint-nav-w: calc(3 * var(--tint-btn) + 3 * 2px); }
+/* a finger: the strip's buttons are 44px at least, and the nav's width follows them from the same variable */
+:root[data-frame="tint"][data-pointer="coarse"] { --tint-btn: max(var(--icon-hit, 26px), 44px); }
 :root[data-frame="tint"] .tint-nav { flex: none; display: flex; align-items: center; }
 /* one field: Browser's address, or the view's title */
 :root[data-frame="tint"] .tint-field {
@@ -241,7 +243,7 @@
 :root[data-frame="tint"][data-pointer="coarse"] .tint-item, :root[data-frame="tint"][data-pointer="coarse"] .tint-hit { height: 44px; }
 :root[data-frame="tint"][data-pointer="coarse"] .tint-search { height: 44px; }
 :root[data-frame="tint"][data-pointer="coarse"] .tint-lead { height: 44px; min-width: 44px; justify-content: center; }
-:root[data-frame="tint"][data-pointer="coarse"] .tint-strip .ib { min-width: 44px; min-height: 44px; }
+:root[data-frame="tint"][data-pointer="coarse"] .tint-strip .ib { min-width: var(--tint-btn); min-height: 44px; }
 :root[data-frame="tint"][data-pointer="coarse"] .tint-field .bb-pill { height: 44px; }
 :root[data-frame="tint"] .tint-strip[data-aside]:not(:hover):not(:focus-within) .tint-field .bb-pill { background: transparent; box-shadow: inset 0 0 0 1px var(--tint-strip-edge); }
 

@@ -1723,6 +1723,30 @@ const tintPaneProblems = (p, i, ground) => {
   return problems;
 };
 
+/** The pill's centre against the strip's, one entry per drawn strip. */
+const tintPillsOff = (page) => page.evaluate(() => [...document.querySelectorAll('.shell .tint-strip')].filter((el) => el.getClientRects().length > 0).map((s) => {
+  const f = s.querySelector('.tint-field .bb-pill');
+  if (!f) return null;
+  const a = s.getBoundingClientRect(); const b = f.getBoundingClientRect();
+  return { off: (b.left + b.right) / 2 - (a.left + a.right) / 2, w: b.width, strip: Math.round(a.width) };
+}).filter(Boolean));
+const tintPillProblems = (pills, where) => {
+  if (!pills.length) return [`no strip has an address pill (${where})`];
+  return pills.filter((f) => Math.abs(f.off) > 2).map((f) => `a strip's address pill is ${Math.round(f.off)} px off the strip's centre (${where}; pill ${Math.round(f.w)} wide, strip ${f.strip})`);
+};
+/** The nav's width is its buttons' own (three, with their gaps and the band's 2 px margin), so the padding that balances the right group is exact:
+ *  measured from the first button's left to the last one's right, because the band's own box shrinks to the nav and would hide a spill. */
+const tintNavProblems = async (page) => {
+  const nav = await page.evaluate(() => {
+    const n = document.querySelector('.shell .tint-nav');
+    const bs = n ? [...n.querySelectorAll('button')] : [];
+    if (!n || bs.length < 2) return null;
+    return { box: n.getBoundingClientRect().width, own: bs[bs.length - 1].getBoundingClientRect().right - bs[0].getBoundingClientRect().left + parseFloat(getComputedStyle(n.firstElementChild).marginLeft) };
+  });
+  if (!nav) return ['no nav box in the strip'];
+  return Math.abs(nav.box - nav.own) > 1 ? [`the nav box is ${nav.box.toFixed(1)} wide, its buttons take ${nav.own.toFixed(1)}`] : [];
+};
+
 CASES.tint = async (page, width) => {
   const problems = [];
   const narrow = width <= 760;
@@ -1811,17 +1835,7 @@ CASES.tint = async (page, width) => {
     else if (rows.inTop || rows.ws < TINT.strip) problems.push(`the workspace row's top is ${Math.round(rows.ws)}${rows.inTop ? ' inside the top row' : ''}, wanted ${TINT.strip} or more and in the column`);
     // The address pill is centred in the strip, as the mock's two flexible side groups centre it. The field's box also holds the page items
     // (the star, the more mark) unless the frame draws them apart, so the pill itself is measured: here with the lab's two panes, and again with one.
-    const pillsOff = () => page.evaluate(() => [...document.querySelectorAll('.shell .tint-strip')].filter((el) => el.getClientRects().length > 0).map((s) => {
-      const f = s.querySelector('.tint-field .bb-pill');
-      if (!f) return null;
-      const a = s.getBoundingClientRect(); const b = f.getBoundingClientRect();
-      return { off: (b.left + b.right) / 2 - (a.left + a.right) / 2, w: b.width, strip: Math.round(a.width) };
-    }).filter(Boolean));
-    const pillProblems = (pills, where) => {
-      if (!pills.length) return [`no strip has an address pill (${where})`];
-      return pills.filter((f) => Math.abs(f.off) > 2).map((f) => `a strip's address pill is ${Math.round(f.off)} px off the strip's centre (${where}; pill ${Math.round(f.w)} wide, strip ${f.strip})`);
-    };
-    problems.push(...pillProblems(await pillsOff(), 'two panes'));
+    problems.push(...tintPillProblems(await tintPillsOff(page), 'two panes'));
     if (!r.tiles.length) problems.push('no tiles');
     else if (r.tiles.some(([w, h]) => w !== TINT.tile || h !== TINT.tile)) problems.push(`tiles are not ${TINT.tile}x${TINT.tile}: ${JSON.stringify(r.tiles.slice(0, 4))}`);
     const on = await tintPaint(page, '--tint-strip-on');
@@ -1897,11 +1911,9 @@ CASES.tint = async (page, width) => {
     await reopen(page, { panes: 1 });
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await twoFrames(page);
-    problems.push(...pillProblems(await pillsOff(), 'one pane'));
+    problems.push(...tintPillProblems(await tintPillsOff(page), 'one pane'));
     // The nav's width is its buttons' own (three, with their gaps and the band's 2 px margin), so the padding that balances the right group is exact.
-    const nav = await page.evaluate(() => { const n = document.querySelector('.shell .tint-nav'); const b = n?.firstElementChild; return n && b ? { box: n.getBoundingClientRect().width, own: b.getBoundingClientRect().width + parseFloat(getComputedStyle(b).marginLeft) } : null; });
-    if (!nav) problems.push('no nav box in the strip');
-    else if (Math.abs(nav.box - nav.own) > 1) problems.push(`the nav box is ${nav.box.toFixed(1)} wide, its buttons take ${nav.own.toFixed(1)}`);
+    problems.push(...(await tintNavProblems(page)));
     const field = () => page.evaluate(() => {
       const pane = [...document.querySelectorAll('.shell .pane')].find((p) => p.getClientRects().length > 0);
       const f = pane?.querySelector('.tint-field');
@@ -2402,6 +2414,18 @@ async function visitPack(browser, { pack, frame }) {
     await check('targets big enough', async (p, w) => (await coarsePointer()).length ? ['skipped: the pointer is not coarse'] : targetsBigEnough(p, w));
     if (CASES[frame]) await check(`${frame} case`, CASES[frame]);
   });
+  // Tint's strip under a finger at the wide width: its buttons grow to 44px, and the nav box and the pill's balance must grow with them.
+  if (frame === 'tint') {
+    const wide = `${pack} 1280 coarse`;
+    await visit(wide, browser, { width: 1280, coarse: true }, async (touch) => {
+      await openLab(touch, { pack });
+      const check = checksOn(wide, touch, { pack }, 1280);
+      await check('pointer is coarse', async () => (await isCoarse(touch)) ? [] : ['touch emulation did not make the pointer coarse']);
+      await touch.emulateMedia({ reducedMotion: 'reduce' });
+      await check('strip, two panes', async (p) => { await twoFrames(p); return [...tintPillProblems(await tintPillsOff(p), 'two panes, coarse'), ...(await tintNavProblems(p))]; });
+      await check('strip, one pane', async (p) => { await reopen(p, { panes: 1 }); await p.emulateMedia({ reducedMotion: 'reduce' }); await twoFrames(p); return [...tintPillProblems(await tintPillsOff(p), 'one pane, coarse'), ...(await tintNavProblems(p))]; });
+    });
+  }
 }
 
 const selftest = process.env.FRAME_SELFTEST === '1' && process.env.FRAME_SKIP_SELFTEST !== '1';
