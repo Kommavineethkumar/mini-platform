@@ -143,7 +143,7 @@ async fn gateway_pairs_serves_ui_and_api_and_blocks_local_bootstrap() {
         axum::serve(listener, app).await.unwrap();
     });
     *state.relay.runtime.lock().unwrap() = Some(Runtime {
-        tunnel,
+        transport: Transport::Tunnel(tunnel),
         gateway,
         _provisioning: None,
         port,
@@ -385,4 +385,137 @@ async fn gateway_pairs_serves_ui_and_api_and_blocks_local_bootstrap() {
     assert!(crate::auth::resolve(&state, readonly_token).is_err());
     assert!(crate::auth::resolve(&state, token).is_err());
     assert!(crate::auth::resolve(&state, app_token).is_err());
+}
+
+async fn direct_host(public_url: &str) -> (tempfile::TempDir, crate::RunningHost, u16) {
+    let dir = tempfile::tempdir().unwrap();
+    let running = HostBuilder::new(dir.path())
+        .memory_keystore()
+        .port(0)
+        .build()
+        .unwrap()
+        .serve()
+        .await
+        .unwrap();
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    running
+        .state
+        .store
+        .setting_set(
+            "relay.config",
+            &json!({"mode":"direct","publicUrl":public_url,"originPort":port}),
+        )
+        .unwrap();
+    (dir, running, port)
+}
+
+#[tokio::test]
+async fn direct_start_spawns_no_tunnel_and_reports_the_url() {
+    let (_dir, running, port) = direct_host("https://Mini.Example:8443/").await;
+    let state = &running.state;
+    // No cloudflared exists in this profile: starting at all proves no tunnel, DNS or sandbox was needed.
+    state.relay.start(state).await.unwrap();
+    assert!(matches!(
+        state.relay.runtime.lock().unwrap().as_ref().unwrap().transport,
+        Transport::Direct(_)
+    ));
+    assert_eq!(state.relay.public_url().await.as_deref(), Some("https://mini.example:8443"));
+    assert_eq!(state.relay.gateway_port(), Some(port));
+    let client = reqwest::Client::new();
+    let url = format!("{}/api/v1/relay", running.url());
+    let data: Value = client.get(&url).bearer_auth(&running.shell_token).send().await.unwrap().json().await.unwrap();
+    assert_eq!(data["status"]["state"], "running");
+    assert_eq!(data["status"]["url"], "https://mini.example:8443");
+    assert_eq!(data["status"]["originPort"], port);
+    assert_eq!(data["config"]["mode"], "direct");
+    assert_eq!(data["config"]["publicUrl"], "https://Mini.Example:8443/");
+    state.relay.stop(state).await;
+    assert!(state.relay.public_url().await.is_none());
+    assert!(state.relay.runtime.lock().unwrap().is_none());
+    // The gateway listener is gone with it.
+    assert!(tokio::net::TcpStream::connect(("127.0.0.1", port)).await.is_err());
+    running.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn direct_config_round_trips_through_the_management_api() {
+    let (_dir, running, _port) = direct_host("https://mini.example").await;
+    let client = reqwest::Client::new();
+    let url = format!("{}/api/v1/relay", running.url());
+    let put = client.put(&url).bearer_auth(&running.shell_token).json(&json!({
+        "mode":"direct","publicUrl":"https://mini.example:8443","signInAccount":"me@example.com","originPort":18555
+    })).send().await.unwrap();
+    assert_eq!(put.status(), 200);
+    let data: Value = client.get(&url).bearer_auth(&running.shell_token).send().await.unwrap().json().await.unwrap();
+    assert_eq!(data["config"]["mode"], "direct");
+    assert_eq!(data["config"]["publicUrl"], "https://mini.example:8443");
+    assert_eq!(data["config"]["signInAccount"], "me@example.com");
+    let bad = client.put(&url).bearer_auth(&running.shell_token)
+        .json(&json!({"mode":"direct","publicUrl":"http://mini.example"})).send().await.unwrap();
+    assert_eq!(bad.status(), 400);
+    running.stop().await.unwrap();
+}
+
+async fn direct_status(client: &reqwest::Client, port: u16, host: &str, origin: Option<&str>) -> u16 {
+    let mut request = client.get(format!("http://127.0.0.1:{port}/")).header("Host", host);
+    if let Some(origin) = origin {
+        request = request.header("Origin", origin);
+    }
+    request.send().await.unwrap().status().as_u16()
+}
+
+#[tokio::test]
+async fn direct_gateway_refuses_wrong_host_and_wrong_port() {
+    let (_dir, running, port) = direct_host("https://mini.example:8443").await;
+    running.state.relay.start(&running.state).await.unwrap();
+    let client = reqwest::Client::new();
+    assert_eq!(direct_status(&client, port, "mini.example:8443", None).await, 200);
+    for host in ["mini.example", "mini.example:9443", "mini.example:443", "other.example:8443", "other.example"] {
+        assert_eq!(direct_status(&client, port, host, None).await, 403, "{host}");
+    }
+    assert_eq!(client.get(format!("http://127.0.0.1:{port}/")).send().await.unwrap().status(), 403);
+    running.stop().await.unwrap();
+
+    // The default port is never part of the Host a browser sends.
+    let (_dir, running, port) = direct_host("https://mini.example:443").await;
+    running.state.relay.start(&running.state).await.unwrap();
+    assert_eq!(direct_status(&client, port, "mini.example", None).await, 200);
+    assert_eq!(direct_status(&client, port, "mini.example:8443", None).await, 403);
+    running.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn direct_gateway_refuses_foreign_origin() {
+    let (_dir, running, port) = direct_host("https://mini.example:8443").await;
+    running.state.relay.start(&running.state).await.unwrap();
+    let client = reqwest::Client::new();
+    let host = "mini.example:8443";
+    assert_eq!(direct_status(&client, port, host, Some("https://mini.example:8443")).await, 200);
+    for origin in ["https://evil.example", "https://mini.example", "http://mini.example:8443", "https://mini.example:8443.evil.example"] {
+        assert_eq!(direct_status(&client, port, host, Some(origin)).await, 403, "{origin}");
+    }
+    running.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn stopped_direct_relay_answers_503() {
+    let (_dir, running, port) = direct_host("https://mini.example").await;
+    let state = &running.state;
+    state.relay.start(state).await.unwrap();
+    let client = reqwest::Client::new();
+    assert_eq!(direct_status(&client, port, "mini.example", None).await, 200);
+    // Stopped Relay: with the gateway's guard in front of a router and no public URL, nothing is served.
+    let app = Router::new()
+        .fallback(|| async { "hi" })
+        .layer(axum::middleware::from_fn_with_state(state.clone(), gateway::guard));
+    state.relay.stop(state).await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let guarded = listener.local_addr().unwrap().port();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    assert_eq!(direct_status(&client, guarded, "mini.example", None).await, 503);
+    running.stop().await.unwrap();
 }

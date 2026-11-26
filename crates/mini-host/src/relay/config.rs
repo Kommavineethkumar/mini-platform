@@ -12,6 +12,10 @@ pub struct Config {
     pub origin_port: u16,
     pub auto_start: bool,
     pub prevent_sleep: bool,
+    /// Direct mode: the https address the deployer's own reverse proxy serves the gateway at.
+    pub public_url: String,
+    /// The account whose password signs in to the browser page; stored here, read by sign-in.
+    pub sign_in_account: String,
 }
 
 impl Default for Config {
@@ -26,6 +30,8 @@ impl Default for Config {
             origin_port: 17411,
             auto_start: false,
             prevent_sleep: false,
+            public_url: String::new(),
+            sign_in_account: String::new(),
         }
     }
 }
@@ -39,6 +45,7 @@ impl Config {
             || self.dns_ipv6 != other.dns_ipv6
             || self.tunnel_protocol != other.tunnel_protocol
             || self.origin_port != other.origin_port
+            || self.public_url != other.public_url
     }
 
     pub fn validate(&self) -> anyhow::Result<()> {
@@ -47,8 +54,8 @@ impl Config {
             "Keep awake is available on macOS only."
         );
         anyhow::ensure!(
-            matches!(self.mode.as_str(), "quick" | "named"),
-            "Choose a quick or named tunnel."
+            matches!(self.mode.as_str(), "quick" | "named" | "direct"),
+            "Choose a quick tunnel, a named tunnel or direct."
         );
         anyhow::ensure!(
             matches!(
@@ -82,7 +89,43 @@ impl Config {
                 "Enter a public hostname without a scheme, port or path."
             );
         }
+        if self.mode == "direct" {
+            direct_origin(&self.public_url)?;
+        }
         Ok(())
+    }
+}
+
+/// The origin (`https://host[:port]`, lowercase host, default port dropped) the gateway's Host and Origin checks
+/// compare against in direct mode. Only `https://` with a host, an optional port and no userinfo, path, query or
+/// fragment is accepted (a single trailing `/` is the empty path).
+pub fn direct_origin(public_url: &str) -> anyhow::Result<String> {
+    const INVALID: &str =
+        "Enter the public address as https://host or https://host:port, with no path, query, fragment or login.";
+    anyhow::ensure!(
+        !public_url.contains(['@', '#', '?']) && !public_url.contains(char::is_whitespace),
+        INVALID
+    );
+    let uri: axum::http::Uri = public_url.parse().map_err(|_| anyhow::anyhow!(INVALID))?;
+    anyhow::ensure!(
+        uri.scheme_str() == Some("https") && uri.path() == "/",
+        INVALID
+    );
+    let authority = uri.authority().ok_or_else(|| anyhow::anyhow!(INVALID))?;
+    let host = authority.host();
+    let port = authority.as_str().strip_prefix(host).and_then(|rest| match rest {
+        "" => Some(None),
+        _ => rest
+            .strip_prefix(':')
+            .and_then(|p| p.parse::<u16>().ok())
+            .filter(|p| *p != 0)
+            .map(Some),
+    });
+    anyhow::ensure!(!host.is_empty(), INVALID);
+    let host = host.to_ascii_lowercase();
+    match port.ok_or_else(|| anyhow::anyhow!(INVALID))? {
+        Some(port) if port != 443 => Ok(format!("https://{host}:{port}")),
+        _ => Ok(format!("https://{host}")),
     }
 }
 
@@ -109,5 +152,76 @@ mod tests {
         assert!(c.validate().is_ok());
         c.dns_protocol = "warp".into();
         assert!(c.validate().is_err());
+    }
+
+    #[test]
+    fn direct_origin_accepts_https_host_port_and_ip() {
+        for (given, origin) in [
+            ("https://mini.example", "https://mini.example"),
+            ("https://mini.example/", "https://mini.example"),
+            ("https://Mini.Example:8443", "https://mini.example:8443"),
+            ("https://mini.example:443", "https://mini.example"),
+            ("https://127.0.0.1:8443/", "https://127.0.0.1:8443"),
+            ("https://[::1]:8443", "https://[::1]:8443"),
+            ("https://localhost:8443", "https://localhost:8443"),
+        ] {
+            assert_eq!(direct_origin(given).unwrap(), origin, "{given}");
+        }
+    }
+
+    #[test]
+    fn direct_origin_refuses_http_localhost_path_query_fragment_and_userinfo() {
+        for bad in [
+            "",
+            "mini.example",
+            "http://mini.example",
+            "http://localhost",
+            "http://localhost:8080",
+            "https://",
+            "https://mini.example/app",
+            "https://mini.example//",
+            "https://mini.example?x=1",
+            "https://mini.example/?x=1",
+            "https://mini.example#top",
+            "https://user@mini.example",
+            "https://user:pw@mini.example",
+            "https://mini.example:",
+            "https://mini.example:0",
+            "https://mini.example:99999",
+            "https://mini .example",
+            "ftp://mini.example",
+        ] {
+            assert!(direct_origin(bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn direct_mode_needs_a_public_url() {
+        let mut c = Config {
+            mode: "direct".into(),
+            ..Config::default()
+        };
+        assert!(c.validate().is_err());
+        c.public_url = "http://mini.example".into();
+        assert!(c.validate().is_err());
+        c.public_url = "https://mini.example".into();
+        assert!(c.validate().is_ok());
+        // The address only matters in direct mode; tunnel modes ignore it.
+        c.mode = "quick".into();
+        c.public_url = "not a url".into();
+        assert!(c.validate().is_ok());
+    }
+
+    #[test]
+    fn old_config_without_new_keys_loads() {
+        let c: Config = serde_json::from_value(serde_json::json!({
+            "mode":"named","publicHostname":"mini.example.com","dnsEnabled":false,"dnsProtocol":"auto",
+            "dnsIpv6":false,"tunnelProtocol":"http2","originPort":17411,"autoStart":false,"preventSleep":false
+        }))
+        .unwrap();
+        assert_eq!((c.public_url.as_str(), c.sign_in_account.as_str()), ("", ""));
+        let back = serde_json::to_value(&c).unwrap();
+        assert_eq!(back["publicUrl"], "");
+        assert_eq!(back["signInAccount"], "");
     }
 }
