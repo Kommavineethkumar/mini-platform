@@ -11,7 +11,10 @@ interface Engine extends Status {
 }
 async function load(): Promise<Engine | null> {
   const res = await mini.hostFetch("/api/v1/engines");
-  if (!res.ok) throw new Error(`Mini answered ${res.status}.`);
+  if (!res.ok) {
+    const host = await res.json().then((b: { error?: { message?: unknown } } | null) => b?.error?.message, () => undefined);
+    throw new Error(typeof host === "string" && host.trim() ? `Could not load the runtime: ${host.trim()}` : `Could not load the runtime. Mini answered ${res.status}.`);
+  }
   const body = await res.json() as { engines: (Engine & { current?: boolean })[]; current?: string };
   const e = body.engines.find((e) => e.id === mini.app.id);
   return e ? { ...e, selected: e.selected || e.current === true || body.current === e.id } : null;
@@ -21,6 +24,9 @@ export function App() {
   const [engine, setEngine] = useState<Engine | null>();
   const [error, setError] = useState<string>();
   const [loadError, setLoadError] = useState<string>();
+  // A refused or failed download stays on screen (with "Try Again") until the user retries or the engine's state really changes.
+  const [failure, setFailure] = useState<string>();
+  const hostSignature = useRef<string>();
   const [busy, setBusy] = useState<EngineActionRequest["action"]>();
   const [confirmRemove, setConfirmRemove] = useState(false);
   const alive = useRef(false);
@@ -28,7 +34,16 @@ export function App() {
   const actionRevision = useRef(0);
   const refresh = async () => {
     const version = ++revision.current;
-    try { const next = await load(); if (alive.current && version === revision.current) { setEngine(next); setLoadError(undefined); } }
+    try {
+      const next = await load();
+      if (alive.current && version === revision.current) {
+        setEngine(next); setLoadError(undefined);
+        // What the host reports changed (downloaded, selected, phase): an earlier failure no longer describes it.
+        const signature = `${next?.downloaded}|${next?.selected}|${next?.available}|${next?.download?.phase ?? ""}`;
+        if (hostSignature.current !== undefined && hostSignature.current !== signature) { setError(undefined); setFailure(undefined); }
+        hostSignature.current = signature;
+      }
+    }
     catch (e) { if (alive.current && version === revision.current) setLoadError(e instanceof Error ? e.message : String(e)); }
   };
   useEffect(() => {
@@ -43,6 +58,7 @@ export function App() {
         if (typeof ev.phase !== "string") return;
         revision.current++;
         const phase = ev.phase;
+        if (!["ready", "error", "cancelled"].includes(phase)) { setFailure(undefined); setError(undefined); }
         setEngine((e) => e ? { ...e, download: { phase, received: typeof ev.received === "number" ? ev.received : 0, total: typeof ev.total === "number" ? ev.total : 0, error: typeof ev.error === "string" ? ev.error : undefined } } : e);
         if (["ready", "error", "cancelled"].includes(phase)) void refresh();
       }), mini.on("engine.changed", () => { void refresh(); }), mini.on("visibility", (value) => {
@@ -57,15 +73,16 @@ export function App() {
 
   const run = async (action: EngineActionRequest["action"]) => {
     const version = ++actionRevision.current;
-    setBusy(action); setError(undefined);
+    setBusy(action); setError(undefined); setFailure(undefined);
     const downloading = action === "download" || action === "repair";
+    const before = engine?.download;
     if (downloading) setEngine((e) => e ? { ...e, download: { phase: "downloading", received: 0, total: e.downloadBytes ?? 0 } } : e);
     const result = await mini.ui.engineAction({ action, engineId: mini.app.id });
     if (!alive.current || version !== actionRevision.current) return;
     setBusy(undefined);
     if (!result.ok) {
-      setError(result.error ?? "The engine action failed.");
-      if (downloading) setEngine((e) => e ? { ...e, download: { phase: "error", received: 0, total: 0, error: result.error } } : e);
+      const message = result.error ?? "The engine action failed.";
+      if (downloading) { setFailure(message); setEngine((e) => e ? { ...e, download: before ?? null } : e); } else setError(message);
     } else {
       setConfirmRemove(false);
       if (action === "cancel") setEngine((e) => e ? { ...e, download: null } : e);
@@ -80,7 +97,7 @@ export function App() {
   const d = engine.download;
   const active = downloadActive(d) || busy === "download" || busy === "repair";
   const fraction = d?.total ? Math.max(0, Math.min(1, d.received / d.total)) : undefined;
-  const problem = problemOf(engine) ?? (d?.phase === "error" ? d.error || "The download did not finish." : undefined);
+  const problem = problemOf(engine) ?? (d?.phase === "error" ? d.error || "The download did not finish." : failure);
   const running = engine.running ?? [];
   const tone = statusTone(engine);
   const disabled = !!busy;
@@ -89,7 +106,8 @@ export function App() {
     <section class="runtime-card" aria-label="Runtime controls">
       <div class="runtime-heading"><h2>{active ? phaseLabel(d?.phase ?? "downloading") : engine.downloaded ? "Your runtime" : "Ready when you are"}</h2><div class="runtime-pills"><span class={`runtime-pill ${tone.tone}`}><span class="dot" aria-hidden="true" />{tone.label}</span>{engine.selected && <span class="runtime-badge">Active default engine</span>}</div></div>
       <p class="runtime-status" aria-live="polite">{statusLine(engine)}</p>
-      {(error || loadError) && <ErrorNote error={error || loadError} />}
+      {error && <ErrorNote error={error} />}
+      {loadError && loadError !== error && <ErrorNote error={loadError} />}
       {problem && <ErrorNote error={problem} />}
       {!engine.available && <ErrorNote error={engine.reason ?? "Chromium is not available on this computer."} />}
       {active ? <>

@@ -5,6 +5,11 @@ import { act } from "preact/test-utils";
 import { mini } from "@mini/sdk";
 import { App } from "../src/Runtime";
 const events = vi.hoisted(() => new Map<string, (e: Record<string, unknown> | boolean) => void>());
+const emit = (name: string, payload: Record<string, unknown> | boolean) => {
+  const listener = events.get(name);
+  if (!listener) throw new Error(`no listener for ${name}`);
+  listener(payload);
+};
 const off = vi.hoisted(() => vi.fn());
 vi.mock("@mini/sdk", () => ({ mini: {
   app: { id: "dev.mini.engine.chromium" }, ready: vi.fn(async () => ({})),
@@ -31,10 +36,10 @@ it("skips periodic engine requests while hidden and refreshes on return", async 
     await act(async () => render(<App />, root));
     await act(async () => { await vi.advanceTimersByTimeAsync(0); });
     const initial = vi.mocked(mini.hostFetch).mock.calls.length;
-    await act(async () => { events.get("visibility")!(false); });
+    await act(async () => { emit("visibility", false); });
     await act(async () => { await vi.advanceTimersByTimeAsync(6000); });
     expect(mini.hostFetch).toHaveBeenCalledTimes(initial);
-    await act(async () => { events.get("visibility")!(true); });
+    await act(async () => { emit("visibility", true); });
     expect(mini.hostFetch).toHaveBeenCalledTimes(initial + 1);
     await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
     expect(mini.hostFetch).toHaveBeenCalledTimes(initial + 2);
@@ -53,10 +58,10 @@ it("downloads through the broker and allows cancellation before the download req
 });
 it("subscribes to progress, shows phases and percentage, and updates the title", async () => {
   await mount();
-  await act(async () => { events.get("engine.progress")!({ id: mini.app.id, phase: "downloading", received: 50 * 2 ** 20, total: 200 * 2 ** 20 }); });
+  await act(async () => { emit("engine.progress", { id: mini.app.id, phase: "downloading", received: 50 * 2 ** 20, total: 200 * 2 ** 20 }); });
   expect(root.textContent).toContain("25% · 50 MB / 200 MB");
   expect(root.querySelector("progress")?.value).toBe(.25);
-  await act(async () => { events.get("engine.progress")!({ id: mini.app.id, phase: "warming" }); });
+  await act(async () => { emit("engine.progress", { id: mini.app.id, phase: "warming" }); });
   expect(root.textContent).toContain("Warming");
   expect(mini.ui.setTitle).toHaveBeenLastCalledWith("Chromium", expect.stringContaining("Warming"));
   act(() => render(null, root));
@@ -97,6 +102,42 @@ it("refreshes selection on engine.changed and exposes action failures", async ()
   vi.mocked(mini.ui.engineAction).mockResolvedValue({ ok: false, error: "Engine is busy" });
   await click("Use as Default Browser Engine"); await tick(); expect(root.textContent).toContain("Engine is busy");
   engine = { ...engine, selected: true };
-  await act(async () => { events.get("engine.changed")!({}); }); await tick();
+  await act(async () => { emit("engine.changed", {}); }); await tick();
   expect(root.textContent).toContain("Active default engine");
+});
+it("keeps a refused download as a failure with Try Again across polls, until the user retries", async () => {
+  await mount();
+  vi.mocked(mini.ui.engineAction).mockResolvedValue({ ok: false, error: "This app cannot manage another engine." });
+  await click("Download Chromium"); await tick();
+  expect(root.textContent).toContain("This app cannot manage another engine.");
+  expect(button("Try Again").textContent).toContain("200 MB");
+  expect(root.querySelector("progress")).toBeNull();
+  await act(async () => { emit("visibility", true); }); await tick(); // a poll returns the host's unchanged "not downloaded"
+  expect(root.textContent).toContain("This app cannot manage another engine.");
+  expect(button("Try Again")).toBeDefined();
+  vi.mocked(mini.ui.engineAction).mockResolvedValue({ ok: true });
+  await click("Try Again"); await tick();
+  expect(root.textContent).not.toContain("This app cannot manage another engine.");
+});
+it("does not let an action error hide a later load error, and clears it when the state changes", async () => {
+  engine = { ...engine, downloaded: true };
+  await mount();
+  vi.mocked(mini.ui.engineAction).mockResolvedValue({ ok: false, error: "Engine is busy" });
+  await click("Use as Default Browser Engine"); await tick();
+  vi.mocked(mini.hostFetch).mockImplementation(async () => new Response(JSON.stringify({ error: { message: "the store is locked" } }), { status: 500 }));
+  await act(async () => { emit("engine.changed", {}); }); await tick();
+  const alerts = [...root.querySelectorAll('[role="alert"]')].map((a) => a.textContent);
+  expect(alerts.some((a) => a?.includes("Engine is busy"))).toBe(true);
+  expect(alerts.some((a) => a?.includes("the store is locked"))).toBe(true);
+  vi.mocked(mini.hostFetch).mockImplementation(async () => new Response(JSON.stringify({ engines: [{ ...engine, selected: true }] })));
+  await act(async () => { emit("engine.changed", {}); }); await tick();
+  expect(root.querySelector('[role="alert"]')).toBeNull();
+});
+it("carries the host's message through a load failure, falling back to the status", async () => {
+  vi.mocked(mini.hostFetch).mockImplementation(async () => new Response(JSON.stringify({ error: { message: "The store is locked." } }), { status: 500 }));
+  await mount();
+  expect(root.textContent).toContain("Could not load the runtime: The store is locked.");
+  vi.mocked(mini.hostFetch).mockImplementation(async () => new Response("<html>", { status: 502 }));
+  await click("Try Again"); await tick();
+  expect(root.textContent).toContain("Could not load the runtime. Mini answered 502.");
 });
