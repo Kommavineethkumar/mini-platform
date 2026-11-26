@@ -329,6 +329,23 @@ function Sheet() {
     dockTo(otherDock(dock), null);
   };
 
+  // Split and more, then the dashed divider before the address, as the mock draws them.
+  const tools = (
+    <>
+      <div class="mt-tools">
+        {split && (
+          <button type="button" class="mt-key" aria-label={split.label} title={split.label} aria-pressed={split.on} onClick={split.press}>
+            <Icon name="split" size={23} />
+          </button>
+        )}
+        <MoreActionsButton class="mt-key">
+          <Icon name="more" size={23} />
+        </MoreActionsButton>
+      </div>
+      <i class="mt-dash" aria-hidden="true" />
+    </>
+  );
+
   return (
     <>
       <aside ref={under} class="mt-under" aria-label="Controls" data-mini-region="shell.sidebar" data-mini-region-label="Strip"
@@ -366,22 +383,14 @@ function Sheet() {
             <i class="mt-dots" aria-hidden="true" />
           </button>
           <div class="mt-body">
-            <div class="mt-tools">
-              {split && (
-                <button type="button" class="mt-key" aria-label={split.label} title={split.label} aria-pressed={split.on} onClick={split.press}>
-                  <Icon name="split" size={23} />
-                </button>
-              )}
-              <MoreActionsButton class="mt-key">
-                <Icon name="more" size={23} />
-              </MoreActionsButton>
-            </div>
-            <i class="mt-dash" aria-hidden="true" />
+            {/* The mock's order: back, forward, reload, split, more, the dashed divider, the address. With a hosted field the
+                frame's tools go between its navigation and its address, so DOM and Tab order follow it. */}
+            {!hosted && tools}
             {/* The well is `display: contents` while it hosts the field: a press on the hosted navigation or address (capture, so its own press still follows) focuses the pane they belong to. */}
             <div class="mt-well" data-hosted={hosted ? "" : undefined}
               onPointerDownCapture={hosted && f?.id !== hosted.id ? () => focusView(hosted.id) : undefined}>
               {hosted
-                ? <FrameField item={hosted} class="mt-field" variant="bare" nav="mt-nav" tabChip={false} keepItems />
+                ? <FrameField item={hosted} class="mt-field" variant="bare" nav="mt-nav" between={tools} tabChip={false} keepItems />
                 : <span class="mt-ttl" title={title || undefined}>{title}</span>}
             </div>
           </div>

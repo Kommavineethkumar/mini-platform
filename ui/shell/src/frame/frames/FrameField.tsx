@@ -22,9 +22,12 @@ const navRoom = (tier: BandView["tier"]) => (tier === "full" ? 3 * BTN + 2 * GAP
  * the band draws it. `tabChip`: false drops the band's tab chip, for a frame that lists the tabs itself (default: the band decides).
  * `keepItems`: true fits the page items (the star and the like) as at the "compact" width tier, not the "tight" tier a narrow frame is
  * given, which keeps only "More"; for a frame whose field has the room (default false: the band's own fit).
+ * `between`: with `nav` given, the frame's own controls drawn between the navigation box and the field's box, so DOM and Tab order
+ * run navigation, frame controls, address (default: nothing).
  */
-export function FrameField({ item, fallback, class: cls, variant = "filled", nav, tabChip = true, keepItems = false }: {
-  item: ViewItem; fallback?: ComponentChildren; class?: string; variant?: BandVariant; nav?: string; tabChip?: boolean; keepItems?: boolean;
+export function FrameField({ item, fallback, class: cls, variant = "filled", nav, between, tabChip = true, keepItems = false }: {
+  item: ViewItem; fallback?: ComponentChildren; class?: string; variant?: BandVariant; nav?: string; between?: ComponentChildren;
+  tabChip?: boolean; keepItems?: boolean;
 }): JSX.Element {
   const hostedView = hostedBands.value.get(item.id) ?? null;
   const view = hostedView && !tabChip && hostedView.tabChip ? { ...hostedView, tabChip: false } : hostedView;
@@ -65,6 +68,7 @@ export function FrameField({ item, fallback, class: cls, variant = "filled", nav
       <div class={nav} data-testid="frame-nav">
         <BandLeft view={view} fit={fit} hidden={false} variant={variant} part="nav" />
       </div>
+      {between}
       <div ref={box} class={field} data-testid="frame-field">
         <BandLeft view={view} fit={fit} hidden={false} variant={variant} part="address" />
         <BandRight view={view} fit={fit} hidden={false} pane={null} />
