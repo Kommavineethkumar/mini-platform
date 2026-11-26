@@ -22,12 +22,40 @@ const PROTO_LABEL: Record<RelayConfig["tunnelProtocol"], string> = {
   auto: "Automatic",
 };
 
+/** Direct mode runs no tunnel: only the gateway and the configured address are real steps. */
+function deriveDirectProgress(status: RelaySnapshot["status"], publicUrl: string): RelayProgress {
+  const address = publicUrl || "Not set";
+  if (status.state === "stopped") {
+    return {
+      visible: false,
+      percent: 0,
+      summary: "Relay is stopped.",
+      steps: [
+        { id: "gateway", label: "Gateway", detail: "Waiting to start", state: "pending" },
+        { id: "url", label: "Public address", detail: address, state: "pending" },
+      ],
+    };
+  }
+  const isRun = status.state === "running";
+  const isErr = status.state === "error";
+  return {
+    visible: true,
+    percent: isRun ? 100 : isErr ? 0 : 50,
+    summary: isRun ? `Serving ${address}` : isErr ? status.error || "Relay failed to start" : "Starting the gateway…",
+    steps: [
+      { id: "gateway", label: "Gateway", detail: isRun ? "Listening" : isErr ? "Failed" : "Starting…", state: isRun ? "done" : isErr ? "error" : "active" },
+      { id: "url", label: "Public address", detail: address, state: isRun ? "done" : "pending" },
+    ],
+  };
+}
+
 /** Derive human-readable progress bar & checkpoints from live Relay status + cloudflared logs. */
 export function deriveRelayProgress(
   status: RelaySnapshot["status"],
-  config: Pick<RelayConfig, "mode" | "tunnelProtocol" | "publicHostname">,
+  config: Pick<RelayConfig, "mode" | "tunnelProtocol" | "publicHostname"> & { publicUrl?: string },
   capabilities: Pick<RelaySnapshot["capabilities"], "cloudflaredAvailable">,
 ): RelayProgress {
+  if (config.mode === "direct") return deriveDirectProgress(status, config.publicUrl ?? "");
   const logs = status.logs.join("\n");
   const proto = PROTO_LABEL[config.tunnelProtocol] ?? config.tunnelProtocol;
   const routeReady = !!status.url;

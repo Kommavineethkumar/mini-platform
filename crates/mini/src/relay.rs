@@ -71,10 +71,10 @@ fn parse(mut p: lexopt::Parser) -> Result<Option<Args>> {
     if direct.is_none() && (account.is_some() || auto) {
         bail!("--account and --auto need --direct <https-url>\n\n{USAGE}");
     }
-    if direct
-        .as_deref()
-        .is_some_and(|url| !url.starts_with("https://"))
-    {
+    if direct.as_deref().is_some_and(|url| {
+        !url.get(..8)
+            .is_some_and(|scheme| scheme.eq_ignore_ascii_case("https://"))
+    }) {
         bail!("--direct needs an https address, such as https://mini.example.com");
     }
     Ok(Some(Args {
@@ -243,6 +243,13 @@ mod tests {
     fn start_direct_without_url_is_a_usage_error() {
         assert!(args(&["start", "--direct"]).is_err());
         assert!(args(&["start", "--direct", "http://mini.example.com"]).is_err());
+        assert!(args(&["start", "--direct", ""]).is_err());
+        assert!(args(&["start", "--direct", "--auto"]).is_err());
+        // The host accepts any case in the scheme, so the CLI does too.
+        let a = args(&["start", "--direct", "HTTPS://Mini.Example"])
+            .unwrap()
+            .unwrap();
+        assert_eq!(a.direct.as_deref(), Some("HTTPS://Mini.Example"));
         assert!(args(&["start", "--account", "acct_1"]).is_err());
         assert!(args(&["start", "--auto"]).is_err());
         assert!(args(&["stop", "--direct", "https://mini.example.com"]).is_err());

@@ -106,6 +106,32 @@ export function relayBody(config: RelayConfig, tunnelToken: string): RelayConfig
   return { ...config, ...direct, publicHostname: config.publicHostname.trim(), ...(config.mode === "named" && tunnelToken.trim() ? { tunnelToken: tunnelToken.trim() } : {}) };
 }
 
+export interface TunnelGates {
+  /** Why the tunnel client cannot start, or null. */
+  cloudflared: string | null;
+  /** Why the chosen transport is unusable, or null. */
+  transport: string | null;
+}
+
+/** Tunnel prerequisites. Direct mode runs no tunnel, so cloudflared and tunnel transports never gate it. */
+export function tunnelGates(config: Pick<RelayConfig, "mode" | "dnsEnabled" | "dnsProtocol" | "tunnelProtocol">, capabilities: Pick<RelaySnapshot["capabilities"], "cloudflaredAvailable" | "reason" | "dnsProtocols" | "tunnelProtocols">): TunnelGates {
+  if (config.mode === "direct") return { cloudflared: null, transport: null };
+  const unsupported = (config.dnsEnabled && !capabilities.dnsProtocols.includes(config.dnsProtocol)) || !capabilities.tunnelProtocols.includes(config.tunnelProtocol);
+  return {
+    cloudflared: capabilities.cloudflaredAvailable ? null : capabilities.reason || "cloudflared is not available. Install Cloudflare Tunnel on this computer, then refresh.",
+    transport: unsupported ? "The selected transport is unavailable on this host. Choose a supported transport before saving or starting." : null,
+  };
+}
+
+export interface AccountChoice { id: string; portalUrl?: string; user?: { email?: string } }
+
+/** Picker options. A saved account that is not in the list stays visible, so the picker never shows a different choice than the one saved. */
+export function accountOptions(accounts: AccountChoice[], saved: string): { value: string; label: string }[] {
+  const options = [{ value: "", label: "The only connected account" }, ...accounts.map((a) => ({ value: a.id, label: a.user?.email ?? a.portalUrl ?? a.id }))];
+  if (saved && !accounts.some((a) => a.id === saved)) options.push({ value: saved, label: `${saved} (not connected)` });
+  return options;
+}
+
 const DIRECT_URL = /^https:\/\/(?:[^\s/:@#?[\]]+|\[[\da-f:.]+\])(?::(\d+))?\/?$/i;
 
 /** Mirrors the host's `direct_origin`: https only, a host, an optional port, no path, query, fragment or login. */

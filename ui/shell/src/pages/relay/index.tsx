@@ -5,7 +5,7 @@ import { useAction } from "../common/hooks";
 import type { PageProps } from "../common/shell";
 import { Body, Code, ErrorState, Loading, Page } from "../common/ui";
 import { SectionHead } from "../settings/SettingsUi";
-import { DNS_OPTIONS, TUNNEL_OPTIONS, relayBody, validateRelay, type RelayConfig, type RelayTest, type RelayWarpTest } from "./model";
+import { DNS_OPTIONS, TUNNEL_OPTIONS, accountOptions, relayBody, tunnelGates, validateRelay, type AccountChoice, type RelayConfig, type RelayTest, type RelayWarpTest } from "./model";
 import { deriveRelayProgress } from "./progressModel";
 import { RelayPairing } from "./Pairing";
 import { RelayPersistentLink } from "./PersistentLink";
@@ -28,13 +28,14 @@ export function RelayPanel(props: PageProps & { dedicated?: boolean }) {
   const [diagnostic, setDiagnostic] = useState<RelayTest>();
   const [warpDiagnostic, setWarpDiagnostic] = useState<RelayWarpTest>();
   const [pairEpoch, setPairEpoch] = useState(0);
-  const [accounts, setAccounts] = useState<{ id: string; portalUrl?: string; user?: { email?: string } }[]>([]);
+  const [accounts, setAccounts] = useState<AccountChoice[]>([]);
+  const [accountsFailed, setAccountsFailed] = useState(false);
   const direct = (draft.mode ?? load.data?.config.mode) === "direct";
   // Only direct mode needs the list, for the sign-in account picker.
   useEffect(() => {
     if (!direct) return;
     let live = true;
-    api.accounts().then((list) => { if (live) setAccounts(list); }, () => { if (live) setAccounts([]); });
+    api.accounts().then((list) => { if (live) { setAccounts(list); setAccountsFailed(false); } }, () => { if (live) { setAccounts([]); setAccountsFailed(true); } });
     return () => { live = false; };
   }, [direct]);
 
@@ -74,7 +75,8 @@ export function RelayPanel(props: PageProps & { dedicated?: boolean }) {
   const copy = (value: string, message: string) => act.run(async () => { await navigator.clipboard.writeText(value); props.toast(message); });
   const dnsOptions = DNS_OPTIONS.filter((o) => capabilities.dnsProtocols.includes(o.value) || o.value === config.dnsProtocol);
   const tunnelOptions = TUNNEL_OPTIONS.filter((o) => capabilities.tunnelProtocols.includes(o.value) || o.value === config.tunnelProtocol);
-  const unsupported = (config.dnsEnabled && !capabilities.dnsProtocols.includes(config.dnsProtocol)) || !capabilities.tunnelProtocols.includes(config.tunnelProtocol);
+  const gates = tunnelGates(config, capabilities);
+  const unsupported = !!gates.transport;
 
   return <>
     <SectionHead title="Mini Relay" sub="Reach this Mini from another device through a Cloudflare Tunnel."
@@ -83,7 +85,7 @@ export function RelayPanel(props: PageProps & { dedicated?: boolean }) {
     <Section title="Connection" right={<span role="status" aria-live="polite"><Pill dot kind={status.state === "running" ? "ok" : status.state === "error" ? "danger" : "neutral"}>{({ stopped: "Stopped", starting: "Starting…", running: "Running", error: "Error" })[status.state]}</Pill></span>}>
       <ErrorNote error={load.error ? `Live status could not refresh: ${load.error}` : undefined} />
       <ErrorNote error={status.error ?? undefined} />
-      {!capabilities.cloudflaredAvailable && <ErrorNote error={capabilities.reason || "cloudflared is not available. Install Cloudflare Tunnel on this computer, then refresh."} />}
+      {gates.cloudflared && <ErrorNote error={gates.cloudflared} />}
       {status.url && status.state === "running" ? <>
         <div class="lbl">Public URL</div><Code>{status.url}</Code>
         <div class="hint">This is the current tunnel address. For a new browser, use Pair another device. For a bookmark that follows this computer, use Persistent link.</div>
@@ -122,7 +124,7 @@ export function RelayPanel(props: PageProps & { dedicated?: boolean }) {
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           {active ? <Button disabled={stopAction.busy} onClick={() => void stop()}>Stop tunnel</Button>
-            : <Button kind="primary" disabled={blocked || unsupported || !capabilities.cloudflaredAvailable} onClick={() => void save(true)}>Start tunnel</Button>}
+            : <Button kind="primary" disabled={blocked || !!gates.transport || !!gates.cloudflared} onClick={() => void save(true)}>{config.mode === "direct" ? "Start Relay" : "Start tunnel"}</Button>}
           <Button icon="refresh" disabled={load.loading || stopAction.busy} onClick={() => void load.reload()}>Refresh status</Button>
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -146,8 +148,8 @@ export function RelayPanel(props: PageProps & { dedicated?: boolean }) {
         onChange={(mode) => { change({ mode }); setToken(""); }} />
       {config.mode === "quick" ? <div class="hint">Quick tunnels do not support Server-Sent Events (SSE), so live streaming features may not work. A named tunnel provides a fixed hostname and supports SSE.</div> : config.mode === "direct" ? <>
         <Field label="Public address" value={config.publicUrl ?? ""} disabled={blocked} onInput={(publicUrl) => change({ publicUrl })} placeholder="https://mini.example.com" hint="The https address where your own web server or reverse proxy reaches Mini. No tunnel is started." />
-        <Select label="Sign-in account" value={config.signInAccount ?? ""} disabled={blocked} options={[{ value: "", label: "The only connected account" }, ...accounts.map((a) => ({ value: a.id, label: a.user?.email ?? a.portalUrl ?? a.id }))]}
-          onChange={(signInAccount) => change({ signInAccount })} hint="The account whose password signs people in from the browser." />
+        <Select label="Sign-in account" value={config.signInAccount ?? ""} disabled={blocked} options={accountOptions(accounts, config.signInAccount ?? "")}
+          onChange={(signInAccount) => change({ signInAccount })} hint={accountsFailed ? "Could not load your connected accounts, so the saved choice is shown as is." : "The account whose password signs people in from the browser."} />
         <div class="hint">Point your reverse proxy at the Mini gateway below.</div>
         <Code>{status.originPort || config.originPort ? `http://127.0.0.1:${status.originPort || config.originPort}` : "Refresh status to get the Mini gateway port."}</Code>
       </> : <>
@@ -175,7 +177,7 @@ export function RelayPanel(props: PageProps & { dedicated?: boolean }) {
         hint="Automatic tries HTTP/3, HTTP/2, UDP, then TCP. Its fallback can use unencrypted DNS; choose HTTP/3 or DNS over HTTPS to require encryption." />
       <div class="hint">Only Mini uses this setting. Your system DNS settings and other apps are untouched.</div>
       <div class="hint">Some ancillary cloudflared diagnostics may still use system DNS. This is not a VPN or WARP traffic-routing service.</div>
-      {unsupported && <ErrorNote error="The selected transport is unavailable on this host. Choose a supported transport before saving or starting." />}
+      {gates.transport && <ErrorNote error={gates.transport} />}
       <div><Button disabled={blocked || !dirty || unsupported} onClick={() => void save(false)}>Save settings</Button></div>
     </Section>
     <Section title="Diagnostics" sub="Test the saved DNS configuration without changing system DNS.">

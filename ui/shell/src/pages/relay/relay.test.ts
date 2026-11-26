@@ -4,7 +4,8 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { api, bootstrap, HostError } from "../../api/client";
 import { RelayPanel } from "./index";
-import { relayBody, validateRelay, type RelaySession, type RelaySnapshot } from "./model";
+import { accountOptions, relayBody, tunnelGates, validateRelay, type RelaySession, type RelaySnapshot } from "./model";
+import { deriveRelayProgress } from "./progressModel";
 import { searchSettings } from "../settings/search";
 
 const snapshot = (): RelaySnapshot => ({
@@ -343,7 +344,7 @@ describe("Relay direct mode", () => {
       expect(validateRelay({ ...direct, publicUrl: bad }, "", false), bad).toContain("https://");
     }
   });
-  it("direct_body_omits_tunnel_fields", () => {
+  it("direct_body_keeps_stored_tunnel_settings_and_never_sends_a_token", () => {
     // Tunnel settings are neither required nor validated here, and switching mode loses nothing: the host replaces the
     // whole config on save, so the stored hostname and protocol are sent back unchanged and a typed token is never sent.
     const stored = { ...direct, publicHostname: "kept.example.com", tunnelProtocol: "http2" as const };
@@ -351,5 +352,35 @@ describe("Relay direct mode", () => {
     const body = relayBody({ ...stored, publicUrl: " https://mini.example.com ", signInAccount: " acct_1 " }, "typed-token");
     expect(body).not.toHaveProperty("tunnelToken");
     expect(body).toMatchObject({ mode: "direct", publicUrl: "https://mini.example.com", signInAccount: "acct_1", publicHostname: "kept.example.com", tunnelProtocol: "http2" });
+  });
+  const noTunnel = { cloudflaredAvailable: false, reason: "", dnsProtocols: [] as string[], tunnelProtocols: [] as string[] };
+  it("direct_mode_is_not_blocked_without_cloudflared", () => {
+    expect(tunnelGates(direct, noTunnel)).toEqual({ cloudflared: null, transport: null });
+  });
+  it("tunnel_modes_are_still_blocked_without_cloudflared", () => {
+    for (const mode of ["quick", "named"] as const) {
+      const gates = tunnelGates({ ...direct, mode }, noTunnel);
+      expect(gates.cloudflared, mode).toContain("cloudflared is not available");
+      expect(gates.transport, mode).toContain("transport is unavailable");
+    }
+    expect(tunnelGates({ ...direct, mode: "quick" }, { ...noTunnel, cloudflaredAvailable: true, dnsProtocols: ["auto"], tunnelProtocols: ["auto"] })).toEqual({ cloudflared: null, transport: null });
+  });
+  it("direct_progress_has_no_tunnel_steps_and_shows_the_address", () => {
+    const status = (state: RelaySnapshot["status"]["state"]): RelaySnapshot["status"] => ({ ...snapshot().status, state, logs: ["registered tunnel connection"] });
+    for (const state of ["stopped", "starting", "running", "error"] as const) {
+      const p = deriveRelayProgress(status(state), direct, { cloudflaredAvailable: false });
+      expect(p.steps.map((x) => x.id), state).toEqual(["gateway", "url"]);
+      expect(JSON.stringify(p), state).not.toMatch(/Tunnel client|Cloudflare|Quick URL|cloudflared/);
+      expect(p.steps[1].detail, state).toBe("https://mini.example.com");
+    }
+    expect(deriveRelayProgress(status("running"), direct, { cloudflaredAvailable: false })).toMatchObject({ visible: true, percent: 100 });
+    expect(deriveRelayProgress(status("stopped"), { ...direct, mode: "quick" }, { cloudflaredAvailable: true }).steps[2].detail).toBe("Quick URL");
+  });
+  it("picker_keeps_a_saved_account_that_is_no_longer_connected", () => {
+    const list = [{ id: "acct_1", user: { email: "ada@acme.test" } }];
+    expect(accountOptions(list, "acct_1")).toEqual([{ value: "", label: "The only connected account" }, { value: "acct_1", label: "ada@acme.test" }]);
+    expect(accountOptions(list, "acct_gone").at(-1)).toEqual({ value: "acct_gone", label: "acct_gone (not connected)" });
+    expect(accountOptions([], "acct_gone")).toHaveLength(2);
+    expect(accountOptions([], "")).toHaveLength(1);
   });
 });
