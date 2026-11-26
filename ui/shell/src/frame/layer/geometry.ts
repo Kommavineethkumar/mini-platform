@@ -62,6 +62,27 @@ export function onSheet(c: FrameCorners, slot: Rect, sheet: Rect | null, radius:
 }
 
 /**
+ * A frame's seam can be wider than the 1px gap between two panes (`--frame-seam-width`, centred on the grip): Poster's is a
+ * 10px bar of ink. The app pages live in the layer, above the panes, so a slot that runs up to the gap would paint over the
+ * bar. This trims a slot's left or right edge back to the bar's edge where a vertical seam (a grip's box, layer
+ * coordinates) runs along it, and leaves every other slot, and every slot when the seam is the default 1px, exactly as it is.
+ */
+export function clearSeams(slot: Rect, seams: readonly Rect[], width: number): Rect {
+  if (!(width > 1)) return slot;
+  const half = width / 2;
+  let left = slot.x;
+  let right = slot.x + slot.w;
+  for (const g of seams) {
+    if (g.y >= slot.y + slot.h || g.y + g.h <= slot.y) continue;
+    const mid = g.x + g.w / 2;
+    if (Math.abs(right - mid) <= half) right = Math.min(right, Math.round(mid - half));
+    else if (Math.abs(left - mid) <= half) left = Math.max(left, Math.round(mid + half));
+  }
+  if (left === slot.x && right === slot.x + slot.w) return slot;
+  return { x: left, y: slot.y, w: Math.max(0, right - left), h: slot.h };
+}
+
+/**
  * The part of a pane's slot inside the stage (`.main`), which scrolls its panes when they stack on a narrow window. The
  * iframe lives in the layer, outside the stage's overflow, so without this a stacked pane paints past the stage's edge.
  * Returns the visible box and the `inset()` that cuts the slot to it, or null when the slot lies within the stage (half a

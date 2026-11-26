@@ -804,6 +804,7 @@ CASES.poster = async (page, width) => {
       .map((el) => ({ el: `${el.className}`, r: getComputedStyle(el).borderTopLeftRadius }))
       .filter((x) => x.r !== '0px');
     const grips = [...document.querySelectorAll('.shell .grip.v')].filter((el) => el.getClientRects().length > 0).map((el) => parseFloat(getComputedStyle(el, '::before').width));
+    const seams = [...document.querySelectorAll('.shell .grip.v')].filter((el) => el.getClientRects().length > 0).map(box);
     return {
       field: box(field), main: box(main), fieldPair: field?.dataset.pair ?? null,
       fieldBg: field && getComputedStyle(field).backgroundColor, fieldInk: field && getComputedStyle(field).color,
@@ -816,7 +817,7 @@ CASES.poster = async (page, width) => {
       // Browser's hosted field: the line and the address pill (the lock and the address text) inside it.
       address: (() => { const line = q('.po-band[data-app="browser"] .po-line'); const pill = line?.querySelector('.bb-pill'); return line && pill ? { line: box(line).width, pill: box(pill).width } : null; })(),
       groupTops: [...document.querySelectorAll('.po-field .po-grp')].filter((el) => el.getClientRects().length > 0).map((el) => getComputedStyle(el.querySelector('.po-h') ?? el).borderTopWidth),
-      radii, grips,
+      radii, grips, seams,
       lbtn: q('.po-lbtn') && { expanded: q('.po-lbtn').getAttribute('aria-expanded'), text: q('.po-lbtn').textContent.trim(), shown: q('.po-lbtn').getClientRects().length > 0 },
       bodyInert: q('.po-body')?.inert ?? null,
     };
@@ -877,6 +878,16 @@ CASES.poster = async (page, width) => {
     }
     if (!g.grips.length) problems.push('no seam between the two panes');
     else if (g.grips.some((w) => !near(w, POSTER.seam))) problems.push(`the seam is ${g.grips.join('/')}px wide, not ${POSTER.seam}`);
+    // The seam is the mock's bar of ink for the full height of the pair, on screen: sampled inside the band row, at mid height and
+    // 20px above the bottom, on the split and 4px either side. An app page that runs under the bar shows its own ground there.
+    for (const s of g.seams) {
+      const split = s.left + s.width / 2;
+      const pts = [s.top + POSTER.band / 2, (s.top + s.bottom) / 2, s.bottom - 20].flatMap((y) => [-4, 0, 4].map((dx) => ({ x: split + dx, y })));
+      const ink = await pixelsAt(page, pts, ['var(--ink)']);
+      ink.got.forEach((rgb, i) => {
+        if (!sameRgb(rgb, ink.want[0])) problems.push(`the seam shows rgb(${rgb}) at (${Math.round(pts[i].x)}, ${Math.round(pts[i].y)}), not ink rgb(${ink.want[0]})`);
+      });
+    }
   }
   // Pixels: the field and each band are their app's colour on screen, not just in the computed style.
   const points = [{ x: g.field.right - 6, y: g.field.top + 6 }, ...g.bands.map((b) => ({ x: b.left + b.width / 2, y: b.top + 2 }))];

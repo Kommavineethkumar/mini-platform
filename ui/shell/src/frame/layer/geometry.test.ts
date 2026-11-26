@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import * as geometry from "./geometry";
-import { clipTo, fallbackSize, hasArea, hostTransform, overlaps, placeIn, sameGeom, zFor } from "./geometry";
+import { clearSeams, clipTo, fallbackSize, hasArea, hostTransform, overlaps, placeIn, sameGeom, zFor } from "./geometry";
 
 const box = (left: number, top: number, w: number, h: number) => ({ left, top, right: left + w, bottom: top + h });
 
@@ -154,5 +154,28 @@ describe("clipTo cuts a pane's frame to the stage", () => {
   });
   it("cuts a pane scrolled above the stage's top", () => {
     expect(clipTo({ x: 64, y: -90, w: 316, h: 300 }, stage)).toEqual({ box: { x: 64, y: 10, w: 316, h: 200 }, inset: "100px 0px 0px 0px" });
+  });
+});
+
+describe("clearSeams keeps app pages off a wide seam", () => {
+  // Poster at 1280: panes 269-774 and 775-1280 with the 1px gap at 774; the grip is 11px wide, centred on the gap.
+  const grip = { x: 768.890625, y: 0, w: 11, h: 800 };
+  const left = { x: 269, y: 72, w: 505, h: 728 };
+  const right = { x: 775, y: 72, w: 505, h: 728 };
+
+  it("trims both neighbours back to the 10px bar's edges", () => {
+    expect(clearSeams(left, [grip], 10)).toEqual({ x: 269, y: 72, w: 500, h: 728 });
+    expect(clearSeams(right, [grip], 10)).toEqual({ x: 779, y: 72, w: 501, h: 728 });
+  });
+
+  it("leaves slots alone at the shell's 1px seam, so classic and the other frames are unchanged", () => {
+    expect(clearSeams(left, [grip], 1)).toBe(left);
+    expect(clearSeams(right, [grip], 1)).toBe(right);
+    expect(clearSeams(left, [], 10)).toBe(left);
+  });
+
+  it("ignores a seam that does not run along the slot", () => {
+    expect(clearSeams(left, [{ ...grip, y: 900 }], 10)).toBe(left);
+    expect(clearSeams({ x: 0, y: 72, w: 200, h: 728 }, [grip], 10)).toEqual({ x: 0, y: 72, w: 200, h: 728 });
   });
 });

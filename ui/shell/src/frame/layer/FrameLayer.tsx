@@ -17,7 +17,7 @@ import { registerStageFocus } from "../../state/stageMode";
 import { appById, dragging, focused, isRuntimeWindow, layout, maxPanes, popFrameHandoff, sidebarMode, sidebarSheet, sidebarWidth, soloPane, winW } from "../../state/store";
 import { AppFrame } from "../AppFrame";
 import type { Rect } from "../rect";
-import { clipTo, fallbackSize, frameRadius, hasArea, hostTransform, onSheet, overlaps, placeIn, sameGeom, zFor, type Lift, type Stack } from "./geometry";
+import { clearSeams, clipTo, fallbackSize, frameRadius, hasArea, hostTransform, onSheet, overlaps, placeIn, sameGeom, zFor, type Lift, type Stack } from "./geometry";
 import { notifyPlaced } from "./placed";
 import "./layer.css";
 
@@ -108,6 +108,25 @@ function stageBox(layer: DOMRect): Rect | null {
  * A theme frame's rounded stage (`.main` under `:root[data-frame]` other than classic), in layer coordinates, or null.
  * Classic and no frame read nothing here, so the default path is untouched.
  */
+/**
+ * A theme frame's vertical seams wider than the shell's 1px line (`--frame-seam-width` on the grip), as grip boxes in layer
+ * coordinates, unrounded so the trimmed slots meet the drawn bar's edges. Classic and no frame read nothing here.
+ */
+function frameSeams(layer: DOMRect): { boxes: Rect[]; width: number } | null {
+  const f = document.documentElement.dataset.frame;
+  if (!f || f === "classic") return null;
+  const grips = [...document.querySelectorAll<HTMLElement>(".shell .panes > .grip.v")].filter((el) => el.getClientRects().length > 0);
+  const first = grips[0];
+  if (!first) return null;
+  const width = Number.parseFloat(getComputedStyle(first).getPropertyValue("--frame-seam-width")) || 1;
+  if (width <= 1) return null;
+  const boxes = grips.map((el) => {
+    const r = el.getBoundingClientRect();
+    return { x: r.left - layer.left, y: r.top - layer.top, w: r.width, h: r.height };
+  });
+  return { boxes, width };
+}
+
 function frameSheet(layer: DOMRect): { box: Rect; radius: string } | null {
   const f = document.documentElement.dataset.frame;
   if (!f || f === "classic") return null;
@@ -182,6 +201,7 @@ function startLayer(layerEl: HTMLDivElement): () => void {
     const vis = new Set<string>();
     let main: { x: number; y: number; w: number; h: number } | null | undefined;
     const sheet = frameSheet(layer);
+    const seams = frameSeams(layer);
     const plan: {
       id: string;
       host: Host;
@@ -201,7 +221,7 @@ function startLayer(layerEl: HTMLDivElement): () => void {
       let clip = "";
       let covered = false, lifted = false;
       if (s) {
-        const at0 = placeIn(s.box, layer);
+        const at0 = seams ? clearSeams(placeIn(s.box, layer), seams.boxes, seams.width) : placeIn(s.box, layer);
         if (hasArea(at0)) {
           const pane = s.el.closest<HTMLElement>(".pane");
           const side = s.el.closest<HTMLElement>(".sidebar");
