@@ -421,6 +421,32 @@ describe("Canvas in a team workspace", () => {
     expect(asha.get("asha1:1")?.value).toEqual(rect({ fill: "ok", x: 7 }));
   });
 
+  it("an undo issued while the delete is still on its way brings the shape back, and history matches the canvas", async () => {
+    const asha = await teammate();
+    await asha.batch([{ op: "set", id: "asha1:1", value: rect({ fill: "ok", x: 7 }), ifSeq: 0 }]);
+    await mount(teamScope("member"));
+    await pointer("pointerdown", 20, 20);
+    await pointer("pointerup", 20, 20);
+    net.pause(); // the portal has not answered the delete yet
+    await key("Delete");
+    await key("z", { metaKey: true });
+    net.resume();
+    await tick(100);
+    expect(asha.get("asha1:1")?.value).toEqual(rect({ fill: "ok", x: 7 }));
+    expect(host.querySelector("canvas")?.getAttribute("aria-label")).toBe("Canvas with 1 shape");
+    expect(button("Undo")?.disabled).toBe(true);
+    expect(button("Redo")?.disabled).toBe(false);
+    // and redo, issued at once as well, removes it again
+    net.pause();
+    await key("z", { metaKey: true, shiftKey: true });
+    await key("z", { metaKey: true });
+    await key("z", { metaKey: true, shiftKey: true });
+    net.resume();
+    await tick(100);
+    expect(asha.get("asha1:1")).toBeUndefined();
+    expect(host.querySelector("canvas")?.getAttribute("aria-label")).toBe("Canvas with 0 shapes");
+  });
+
   it("shows the room status, and warns near the room's entry cap", async () => {
     const asha = await teammate();
     await asha.batch(Array.from({ length: 9 }, (_, i) => ({ op: "set" as const, id: `asha1:${i + 1}`, value: rect({ x: i * 120 }), ifSeq: 0 })));

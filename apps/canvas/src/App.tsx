@@ -216,9 +216,9 @@ export function App() {
 
   // Every change goes through `transact`, so it is undoable and is written as the room ops of its diff.
   const failed = (e: unknown) => { if (!(e instanceof CollabConflictError)) setToast(explain(e)); };
-  const write = (before: ReadonlyMap<ShapeId, Shape>, after: ReadonlyMap<ShapeId, Shape>, ops: DocOp[]) => {
+  const write = (before: ReadonlyMap<ShapeId, Shape>, after: ReadonlyMap<ShapeId, Shape>, ops: DocOp[], restore = false) => {
     const r = roomRef.current;
-    if (r && ops.length) r.batch(roomOps(before, after, ops.map((o) => o.id))).catch(failed);
+    if (r && ops.length) r.batch(roomOps(before, after, ops.map((o) => o.id), restore)).catch(failed);
   };
   /** The room's entries, every x, y in its parent frame's space whatever coordinates it was written in. */
   const reread = (r: CanvasRoom) => {
@@ -253,7 +253,7 @@ export function App() {
     const s = stepHistory(history.current, before, dir);
     if (!s) return;
     history.current = s.history;
-    write(before, s.doc, s.applied);
+    write(before, s.doc, s.applied, true);
     setSelection(selRef.current.filter((id) => s.doc.has(id)));
     syncHistory();
   };

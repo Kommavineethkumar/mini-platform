@@ -72,12 +72,12 @@ export function conversion(room: Source): CanvasOp[] {
   return ops;
 }
 
-/** The room's writes for a change from `before` to `after`. A create only lands where nothing lives (`ifSeq: 0`); an update carries the value it started from, so the portal merges it with a teammate's change to other properties. */
-export function roomOps(before: Doc, after: Doc, ids: Iterable<ShapeId>): CanvasOp[] {
+/** The room's writes for a change from `before` to `after`. A new shape only lands where nothing lives (`ifSeq: 0`); a `restore` (undo or redo bringing a shape back) carries no guard, since the id is ours and our own delete of it may still be on its way (a guarded write would be refused locally and the delete would win). An update carries the value it started from, so the portal merges it with a teammate's change to other properties. */
+export function roomOps(before: Doc, after: Doc, ids: Iterable<ShapeId>, restore = false): CanvasOp[] {
   const ops: CanvasOp[] = [];
   for (const id of new Set(ids)) {
     const was = before.get(id), now = after.get(id);
-    if (now && !was) ops.push({ op: "set", id, value: now, ifSeq: 0 });
+    if (now && !was) ops.push(restore ? { op: "set", id, value: now } : { op: "set", id, value: now, ifSeq: 0 });
     else if (now && was && now !== was) ops.push({ op: "set", id, value: now, base: was });
     else if (!now && was) ops.push({ op: "del", id });
   }
