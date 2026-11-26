@@ -901,6 +901,7 @@ export function Done(c: Ctx & { picked?: string[]; express?: boolean; onRows?: (
   const tree = contextsSignal.value;
   const total = Object.keys(rows).length;
   const settled = settledCount(rows);
+  const ready = Object.values(rows).filter((v) => v === "installed").length;
   const busy = phase === "running" || phase === "review" || !cat.data;
   const finish = () => { clearOnboardingProgress(); leaveOnboarding(); };
   const steps = c.info.total - 1;
@@ -913,7 +914,7 @@ export function Done(c: Ctx & { picked?: string[]; express?: boolean; onRows?: (
       {total > 0 && (
         <div class="onb-list" aria-label="Starter apps">
           {busy && <ProgressLine value={total ? settled / total : undefined} label="Installing apps" color="var(--sys-accent)" style={{ marginBottom: 6 }} />}
-          <div class="sr-only" role="status" aria-live="polite">{busy ? `${settled} of ${total} apps ready` : `${total} apps set up`}</div>
+          <div class="sr-only" role="status" aria-live="polite">{busy ? `${settled} of ${total} apps ready` : ready === total ? `${total} apps set up` : `${ready} of ${total} apps set up`}</div>
           <div class="onb-rows">
             {sortFirstParty((cat.data ?? []).filter((e) => rows[e.packageId])).map((e) => {
               const st = rows[e.packageId]!;
@@ -944,6 +945,8 @@ export function Done(c: Ctx & { picked?: string[]; express?: boolean; onRows?: (
       )}
       <div class="onb-pills">
         <RecoveryPill toast={c.toast} />
+        {/* With no app there is nothing for "Start using Mini" to open, so the one place to get an app is a click away. */}
+        {!busy && apps.length === 0 && <Button size="sm" icon="grid" onClick={() => { finish(); c.navigate("library"); }}>Open Library</Button>}
         {!busy && !relaySessionId.value && <Button size="sm" icon="link" onClick={() => { finish(); c.navigate("relay"); }}>Set up remote access</Button>}
       </div>
       {errors.map((n) => <ErrorNote error={n} />)}

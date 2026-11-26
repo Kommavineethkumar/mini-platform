@@ -9,6 +9,7 @@ import { HostError, api, normalizeDiscovery, type DataProtectionStatus, type Det
 import { applyWorkspaceName, Done, ModelStep, OnboardingPage, PortalHelp } from "../onboarding";
 import { DEFAULT_APPS, PROGRESS_KEY } from "../onboarding/logic";
 import { setupDraft } from "../../state/setupDraft";
+import { apps as appsSignal } from "../../state";
 
 const entry = (id: string, o: Partial<CatalogEntry> = {}): CatalogEntry => ({ packageId: `dev.mini.${id}`, version: "1.0.0", name: id[0]!.toUpperCase() + id.slice(1), publisher: "Mini", description: `${id} app`, category: "other", scopeKind: "public", availability: "available", installed: false, updateAvailable: false, source: "local", ...o });
 const catalog = () => [...DEFAULT_APPS.map((id) => entry(id)), entry("engine.chromium")];
@@ -369,6 +370,34 @@ describe("Relay after setup", () => {
     expect(c.navigate).toHaveBeenCalledWith("relay");
     expect(start).not.toHaveBeenCalled();
     expect(localStorage.getItem(PROGRESS_KEY)).toBeNull();
+  });
+
+  it("offers the Library on the last screen when no app is installed, beside the one primary button", async () => {
+    mockHost();
+    const c = ctx();
+    localStorage.setItem(PROGRESS_KEY, JSON.stringify({ v: 1, start: "me", step: "done" }));
+    await act(() => { render(h(Done, { ...c, picked: [] }), root); });
+    await settle();
+    expect(text()).toContain("No apps yet. Add some from the Library.");
+    const library = button("Open Library");
+    expect(library?.className).not.toContain("primary");
+    expect([...document.querySelectorAll("button.primary")].map((b) => b.textContent?.trim())).toEqual(["Start using Mini"]);
+    await click(library);
+    expect(c.navigate).toHaveBeenCalledWith("library");
+    expect(localStorage.getItem(PROGRESS_KEY)).toBeNull();
+    auditAria();
+  });
+
+  it("leaves the Library button out once an app is installed: Open Dashboard is the next step", async () => {
+    mockHost();
+    const before = appsSignal.value;
+    appsSignal.value = [{ id: "dev.mini.dashboard", enabled: true, manifest: { name: "Dashboard" } }] as never;
+    try {
+      await act(() => { render(h(Done, { ...ctx(), picked: [] }), root); });
+      await settle();
+      expect(button("Open Dashboard")).toBeTruthy();
+      expect(button("Open Library")).toBeUndefined();
+    } finally { appsSignal.value = before; }
   });
 });
 

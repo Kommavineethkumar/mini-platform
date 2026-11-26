@@ -49,6 +49,45 @@ export function keyLines(key: string): string[] {
   return out;
 }
 
+/** A recovery key is 56 characters, printed as 14 groups of 4 (crates/mini-seal/src/recovery.rs: CHARS, GROUP). */
+export const RECOVERY_KEY_CHARS = 56;
+export const RECOVERY_KEY_GROUPS = 14;
+// The host's alphabet (Crockford base32: no I, L, O or U) plus the three look-alikes it reads as 1, 1 and 0.
+const KEY_CHARS = "0123456789ABCDEFGHJKMNPQRSTVWXYZILO";
+
+export type RecoveryKeyShape =
+  | { state: "empty" | "short" | "long" | "ok"; count: number }
+  | { state: "bad"; count: number; char: string; position: number };
+
+/**
+ * The shape of what was typed, read the way the host reads it: dashes, underscores and spaces are skipped and capitals
+ * do not matter. "ok" means the length and characters are right, never that this is the right key: the key carries a
+ * check the host verifies, and only the host knows which key opens the data.
+ */
+export function recoveryKeyShape(input: string): RecoveryKeyShape {
+  let count = 0;
+  for (const c of input) {
+    if (c === "-" || c === "_" || /\s/.test(c)) continue;
+    count += 1;
+    // ASCII only, as the host uppercases: "ı" must not pass as "I".
+    if (c.charCodeAt(0) > 127 || !KEY_CHARS.includes(c.toUpperCase())) return { state: "bad", count, char: c, position: count };
+  }
+  if (count === 0) return { state: "empty", count };
+  if (count < RECOVERY_KEY_CHARS) return { state: "short", count };
+  return { state: count === RECOVERY_KEY_CHARS ? "ok" : "long", count };
+}
+
+/** The line under the recovery key field: the expected shape first, then how far the typed text is from it. */
+export function recoveryKeyHint(shape: RecoveryKeyShape): string {
+  switch (shape.state) {
+    case "empty": return `${RECOVERY_KEY_GROUPS} groups of 4 letters and numbers, ${RECOVERY_KEY_CHARS} in all. Capitals, dashes and spaces do not matter.`;
+    case "short": return `${shape.count} of ${RECOVERY_KEY_CHARS} characters. Capitals, dashes and spaces do not matter.`;
+    case "long": return `${shape.count} characters, and a recovery key has ${RECOVERY_KEY_CHARS}. Look for a group typed twice.`;
+    case "bad": return `A recovery key does not use "${shape.char}". Check character ${shape.position}.`;
+    default: return `${RECOVERY_KEY_CHARS} of ${RECOVERY_KEY_CHARS} characters, the right shape. Mini checks the key itself when you unlock.`;
+  }
+}
+
 /** Retention days as the settings field shows them: `0` is "until I delete". */
 export const daysLabel = (d: number) => (d === 0 ? "Until I delete" : d === 1 ? "1 day" : `${d} days`);
 export function parseDays(text: string): number | undefined {

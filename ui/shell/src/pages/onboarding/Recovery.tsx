@@ -6,7 +6,7 @@ import { Button, ErrorNote, Field, Icon, Spinner, textPx } from "@mini/kit";
 import { api, type DataProtectionStatus, type RecoveryDoc } from "../../api/client";
 import { humanError } from "../common/errors";
 import { useAction } from "../common/hooks";
-import { canContinue, keyLines, lockText, passphraseProblem, recoveryView } from "./recoveryModel";
+import { canContinue, keyLines, lockText, passphraseProblem, recoveryKeyHint, recoveryKeyShape, recoveryView } from "./recoveryModel";
 import "./recovery.css";
 
 /** Save text as a file through a temporary link (works in the desktop webview and the browser). */
@@ -87,6 +87,8 @@ export function LockedPanel({ st, onUnlocked, allowErase = true }: { st: DataPro
   const [typed, setTyped] = useState(true);
   const act = useAction();
   const t = lockText(st.reason, st.why);
+  // The shape only (length and characters): the hint and the mark under the field. Unlock stays as it was.
+  const shape = recoveryKeyShape(rk);
   const show = (m: "pass" | "key") => { act.setError(undefined); setMode(m); };
   const unlock = async (b: Parameters<typeof api.dpUnlock>[0]) => {
     setSuggest(undefined);
@@ -107,7 +109,13 @@ export function LockedPanel({ st, onUnlocked, allowErase = true }: { st: DataPro
       {mode === "pass" && st.canUsePassphrase
         ? <Field label="Passphrase" type="password" value={pass} onInput={setPass} onEnter={() => void unlock({ passphrase: pass })} autoFocus error={typed ? act.error : undefined} />
         : st.canUseRecovery
-          ? <Field label="Recovery key" value={rk} onInput={setRk} mono placeholder="XXXX-XXXX-XXXX-..." onEnter={() => void unlock({ recoveryKey: rk })} autoFocus hint="Capitals, dashes and spaces do not matter." error={typed ? act.error : undefined} />
+          ? (
+            <div class="rk-keyfield" data-shape={shape.state}>
+              <Field label="Recovery key" value={rk} onInput={setRk} mono placeholder="XXXX-XXXX-XXXX-..." onEnter={() => void unlock({ recoveryKey: rk })} autoFocus error={typed ? act.error : undefined}
+                hint={<span class="rk-hint">{shape.state === "ok" && <Icon name="check" size={12} />}<span>{recoveryKeyHint(shape)}</span></span>} />
+              <span class="sr-only" role="status">{shape.state === "ok" && !(typed && act.error) ? "The key has the right shape." : ""}</span>
+            </div>
+          )
           : null}
       {!typed && <ErrorNote error={act.error} />}
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
