@@ -50,6 +50,14 @@ export function Dock(p: DockProps) {
   }, [all]);
   useEffect(() => { p.collapse.current = () => setOpen(false); return () => { p.collapse.current = null; }; }, []);
   useEffect(() => { if (!all.length) setOpen(false); }, [all.length]);
+  // The card is a dialog: Escape closes it (a click outside is the shell's `island.collapse`). A layout effect, so the key is
+  // handled from the moment the card is on screen (a passive effect runs a frame later: a quick Escape would be lost).
+  useLayoutEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open]);
 
   // Tell the shell how big we want to be: the pill alone, or the pill with its card. Nothing to show: nothing.
   const empty = false; // with nothing running the pill says "Mini", like the built-in island

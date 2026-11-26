@@ -70,6 +70,24 @@ try {
       await frame.getByRole('button', { name: /Open activity/ }).click();
       await frame.getByRole('button', { name: /Close activity/ }).click();
       await page.waitForFunction(() => { const reports = window.messages.filter((m) => m.type === 'island.dock'); return reports.at(-1)?.h <= 48 && reports.at(-1)?.w > 359; });
+      // Escape closes the open card, as it does for any dialog.
+      await frame.getByRole('button', { name: /Open activity/ }).click();
+      await frame.locator('.card').waitFor();
+      await page.keyboard.press('Escape');
+      await frame.locator('.card').waitFor({ state: 'detached' });
+      // ... also when it comes the instant the card is in the document (before any passive effect or paint).
+      const quick = await page.locator('iframe').evaluate((f) => new Promise((done) => {
+        const doc = f.contentDocument, win = f.contentWindow;
+        const seen = new MutationObserver(() => {
+          if (!doc.querySelector('.card')) return;
+          seen.disconnect();
+          win.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+          setTimeout(() => done(!!doc.querySelector('.card')), 400);
+        });
+        seen.observe(doc.body, { childList: true, subtree: true });
+        [...doc.querySelectorAll('button')].find((b) => /Open activity/.test(b.getAttribute('aria-label') || ''))?.click();
+      }));
+      assert.equal(quick, false, 'Escape sent as soon as the card appears closes it');
     }
   }
   console.log('Island browser regressions passed');
