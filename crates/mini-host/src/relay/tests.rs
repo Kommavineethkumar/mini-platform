@@ -397,6 +397,12 @@ async fn direct_host(public_url: &str) -> (tempfile::TempDir, crate::RunningHost
         .serve()
         .await
         .unwrap();
+    let port = set_direct_config(&running, public_url);
+    (dir, running, port)
+}
+
+/// Points the Relay at `public_url` on a port that was free a moment ago, and returns that port.
+fn set_direct_config(running: &crate::RunningHost, public_url: &str) -> u16 {
     let port = std::net::TcpListener::bind("127.0.0.1:0")
         .unwrap()
         .local_addr()
@@ -410,15 +416,30 @@ async fn direct_host(public_url: &str) -> (tempfile::TempDir, crate::RunningHost
             &json!({"mode":"direct","publicUrl":public_url,"originPort":port}),
         )
         .unwrap();
+    port
+}
+
+/// A direct-mode host with the Relay started. The free port `direct_host` picks can be taken by a parallel
+/// test before the gateway binds it, so a bind failure picks a new port and starts again.
+async fn started_direct_host(public_url: &str) -> (tempfile::TempDir, crate::RunningHost, u16) {
+    let (dir, running, mut port) = direct_host(public_url).await;
+    for attempt in 1.. {
+        match running.state.relay.start(&running.state).await {
+            Ok(()) => break,
+            Err(e) if attempt < 5 && format!("{e:#}").contains("Cannot bind relay gateway port") => {
+                port = set_direct_config(&running, public_url);
+            }
+            Err(e) => panic!("relay start: {e}"),
+        }
+    }
     (dir, running, port)
 }
 
 #[tokio::test]
 async fn direct_start_spawns_no_tunnel_and_reports_the_url() {
-    let (_dir, running, port) = direct_host("https://Mini.Example:8443/").await;
+    let (_dir, running, port) = started_direct_host("https://Mini.Example:8443/").await;
     let state = &running.state;
     // No cloudflared exists in this profile: starting at all proves no tunnel, DNS or sandbox was needed.
-    state.relay.start(state).await.unwrap();
     assert!(matches!(
         state.relay.runtime.lock().unwrap().as_ref().unwrap().transport,
         Transport::Direct(_)
@@ -436,8 +457,7 @@ async fn direct_start_spawns_no_tunnel_and_reports_the_url() {
     state.relay.stop(state).await;
     assert!(state.relay.public_url().await.is_none());
     assert!(state.relay.runtime.lock().unwrap().is_none());
-    // The gateway listener is gone with it.
-    assert!(tokio::net::TcpStream::connect(("127.0.0.1", port)).await.is_err());
+    // No runtime means no gateway listener. Not probed by connecting to the port: a parallel test may bind the freed port at once.
     running.stop().await.unwrap();
 }
 
@@ -470,8 +490,7 @@ async fn direct_status(client: &reqwest::Client, port: u16, host: &str, origin: 
 
 #[tokio::test]
 async fn direct_gateway_refuses_wrong_host_and_wrong_port() {
-    let (_dir, running, port) = direct_host("https://mini.example:8443").await;
-    running.state.relay.start(&running.state).await.unwrap();
+    let (_dir, running, port) = started_direct_host("https://mini.example:8443").await;
     let client = reqwest::Client::new();
     assert_eq!(direct_status(&client, port, "mini.example:8443", None).await, 200);
     for host in ["mini.example", "mini.example:9443", "mini.example:443", "other.example:8443", "other.example"] {
@@ -481,8 +500,7 @@ async fn direct_gateway_refuses_wrong_host_and_wrong_port() {
     running.stop().await.unwrap();
 
     // The default port is never part of the Host a browser sends.
-    let (_dir, running, port) = direct_host("https://mini.example:443").await;
-    running.state.relay.start(&running.state).await.unwrap();
+    let (_dir, running, port) = started_direct_host("https://mini.example:443").await;
     assert_eq!(direct_status(&client, port, "mini.example", None).await, 200);
     assert_eq!(direct_status(&client, port, "mini.example:8443", None).await, 403);
     running.stop().await.unwrap();
@@ -490,8 +508,7 @@ async fn direct_gateway_refuses_wrong_host_and_wrong_port() {
 
 #[tokio::test]
 async fn direct_gateway_refuses_foreign_origin() {
-    let (_dir, running, port) = direct_host("https://mini.example:8443").await;
-    running.state.relay.start(&running.state).await.unwrap();
+    let (_dir, running, port) = started_direct_host("https://mini.example:8443").await;
     let client = reqwest::Client::new();
     let host = "mini.example:8443";
     assert_eq!(direct_status(&client, port, host, Some("https://mini.example:8443")).await, 200);
@@ -503,9 +520,8 @@ async fn direct_gateway_refuses_foreign_origin() {
 
 #[tokio::test]
 async fn stopped_direct_relay_answers_503() {
-    let (_dir, running, port) = direct_host("https://mini.example").await;
+    let (_dir, running, port) = started_direct_host("https://mini.example").await;
     let state = &running.state;
-    state.relay.start(state).await.unwrap();
     let client = reqwest::Client::new();
     assert_eq!(direct_status(&client, port, "mini.example", None).await, 200);
     // Stopped Relay: with the gateway's guard in front of a router and no public URL, nothing is served.
@@ -535,10 +551,10 @@ struct SignIn {
 
 /// A running direct-mode Relay whose one connected account is `owner@example.test`; the accounts server accepts "right".
 async fn signin_host() -> SignIn {
-    let (dir, running, port) = direct_host(SIGNIN_ORIGIN).await;
+    // The gateway reads the connected account per request, so connecting after the start is the same.
+    let (dir, running, port) = started_direct_host(SIGNIN_ORIGIN).await;
     let portal = login::tests::portal().await;
     login::tests::connect(&running.state, "acct_a", &portal.url, Some("owner@example.test"));
-    running.state.relay.start(&running.state).await.unwrap();
     SignIn { _dir: dir, running, port, portal, client: reqwest::Client::new() }
 }
 
@@ -718,6 +734,10 @@ async fn entry_page(t: &SignIn) -> String {
 #[tokio::test]
 async fn page_shows_form_state_for_ready_unset_and_locked() {
     let t = signin_host().await;
+    // The page holds a password field: no other site may frame it.
+    let response = t.get("/").send().await.unwrap();
+    assert_eq!(response.headers()[reqwest::header::CONTENT_SECURITY_POLICY], "frame-ancestors 'none'");
+    assert_eq!(response.headers()[reqwest::header::X_FRAME_OPTIONS], "DENY");
     let page = entry_page(&t).await;
     assert!(page.contains("SIGNIN='ready'") && !page.contains("__SIGNIN__"));
     assert!(page.contains("autocomplete=\"username\"") && page.contains("autocomplete=\"current-password\""));
@@ -733,8 +753,7 @@ async fn page_shows_form_state_for_ready_unset_and_locked() {
     t.running.stop().await.unwrap();
 
     // No account connected at all.
-    let (_dir, running, port) = direct_host(SIGNIN_ORIGIN).await;
-    running.state.relay.start(&running.state).await.unwrap();
+    let (_dir, running, port) = started_direct_host(SIGNIN_ORIGIN).await;
     let t = SignIn { _dir, running, port, portal: login::tests::portal().await, client: reqwest::Client::new() };
     assert!(entry_page(&t).await.contains("SIGNIN='unset'"));
     let unset = t.login("right").await;
@@ -743,6 +762,70 @@ async fn page_shows_form_state_for_ready_unset_and_locked() {
         unset.json::<Value>().await.unwrap(),
         json!({"error":{"code":"signin_unset","message":"Sign-in is not set up on this Mini."}})
     );
+    t.running.stop().await.unwrap();
+}
+
+/// The token of a full Relay session for `owner@example.test`, as the shell sends it to the API.
+async fn relay_session(t: &SignIn) -> String {
+    let response = t.login("right").await;
+    assert_eq!(response.status(), 200);
+    response.json::<Value>().await.unwrap()["token"].as_str().unwrap().to_string()
+}
+
+fn account_ids(t: &SignIn) -> Vec<String> {
+    t.running.state.store.account_list().unwrap().into_iter().map(|a| a.id).collect()
+}
+
+#[tokio::test]
+async fn a_relay_session_cannot_disconnect_an_account() {
+    let t = signin_host().await;
+    let token = relay_session(&t).await;
+    let response = t.client
+        .delete(format!("http://127.0.0.1:{}/api/v1/accounts/acct_a", t.port))
+        .header("Host", SIGNIN_HOST)
+        .header("Origin", SIGNIN_ORIGIN)
+        .bearer_auth(&token)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 403);
+    assert_eq!(account_ids(&t), ["acct_a"]);
+    t.running.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_relay_session_cannot_connect_a_second_account() {
+    let t = signin_host().await;
+    let token = relay_session(&t).await;
+    let body = json!({"portalUrl": t.portal.url, "email": "ada@acme.test", "password": "x"});
+    let response = t.post("/api/v1/accounts").bearer_auth(&token).json(&body).send().await.unwrap();
+    assert_eq!(response.status(), 403);
+    assert_eq!(account_ids(&t), ["acct_a"]);
+    t.running.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_relay_session_can_connect_the_first_account() {
+    let t = signin_host().await;
+    let token = relay_session(&t).await;
+    // Setup from a paired browser: the session stays, and no account is connected yet.
+    assert!(t.running.state.store.account_delete("acct_a").unwrap());
+    let body = json!({"portalUrl": t.portal.url, "email": "ada@acme.test", "password": "x"});
+    let response = t.post("/api/v1/accounts").bearer_auth(&token).json(&body).send().await.unwrap();
+    // The fixture accounts server has no route for this, so the handler answers 502: the gateway let it through.
+    assert_eq!(response.status(), 502, "{}", response.text().await.unwrap());
+    t.running.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_relay_session_can_still_list_and_refresh_accounts() {
+    let t = signin_host().await;
+    let token = relay_session(&t).await;
+    let list = t.get("/api/v1/accounts").bearer_auth(&token).send().await.unwrap();
+    assert_eq!(list.status(), 200);
+    let refresh = t.post("/api/v1/accounts/acct_a/refresh").bearer_auth(&token).send().await.unwrap();
+    assert_eq!(refresh.status(), 502, "{}", refresh.text().await.unwrap());
+    assert_eq!(account_ids(&t), ["acct_a"]);
     t.running.stop().await.unwrap();
 }
 

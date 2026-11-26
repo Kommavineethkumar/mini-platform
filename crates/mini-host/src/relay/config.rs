@@ -37,7 +37,15 @@ impl Default for Config {
 }
 
 impl Config {
+    /// Whether sessions and remembered devices opened under `self` must end under `other`: a different address,
+    /// or a different sign-in account (they were opened with the old account's password).
     pub fn connection_changed(&self, other: &Self) -> bool {
+        self.transport_changed(other) || self.sign_in_account != other.sign_in_account
+    }
+
+    /// Whether a running relay must restart to serve `other`. The sign-in account is read per request, so it is
+    /// not part of this: changing it must not give a quick tunnel a new address.
+    pub fn transport_changed(&self, other: &Self) -> bool {
         self.mode != other.mode
             || self.public_hostname != other.public_hostname
             || self.dns_enabled != other.dns_enabled
@@ -121,7 +129,8 @@ pub fn direct_origin(public_url: &str) -> anyhow::Result<String> {
             .filter(|p| *p != 0)
             .map(Some),
     });
-    anyhow::ensure!(!host.is_empty(), INVALID);
+    // A trailing-dot host never equals the Host or Origin a browser sends, so every request would be refused.
+    anyhow::ensure!(!host.is_empty() && !host.ends_with('.'), INVALID);
     let host = host.to_ascii_lowercase();
     match port.ok_or_else(|| anyhow::anyhow!(INVALID))? {
         Some(port) if port != 443 => Ok(format!("https://{host}:{port}")),
@@ -190,9 +199,30 @@ mod tests {
             "https://mini.example:99999",
             "https://mini .example",
             "ftp://mini.example",
+            "https://mini.example.",
+            "https://mini.example./",
+            "https://mini.example.:8443",
         ] {
             assert!(direct_origin(bad).is_err(), "{bad:?}");
         }
+    }
+
+    #[test]
+    fn direct_origin_normalises_scheme_and_host_case() {
+        assert_eq!(direct_origin("HTTPS://Mini.Example:443").unwrap(), "https://mini.example");
+    }
+
+    #[test]
+    fn changing_the_sign_in_account_is_a_connection_change() {
+        let before = Config::default();
+        let after = Config { sign_in_account: "acct-2".into(), ..Config::default() };
+        assert!(before.connection_changed(&after));
+        // ...but a running tunnel keeps its address: the account is read per request.
+        assert!(!before.transport_changed(&after));
+        assert!(!before.connection_changed(&before.clone()));
+        // Settings that open no session stay outside the comparison.
+        let after = Config { auto_start: true, ..Config::default() };
+        assert!(!before.connection_changed(&after));
     }
 
     #[test]

@@ -121,6 +121,16 @@ pub async fn guard(State(state): State<S>, mut req: Request, next: Next) -> Resp
     if path == "/api/v1/environments" || path.starts_with("/api/v1/environments/") {
         return StatusCode::FORBIDDEN.into_response();
     }
+    // Which accounts-server account opens this Mini is changed at the machine only: the account's email and
+    // password sign a browser in, so a remote session that could connect or disconnect one could swap the
+    // owner's account for its own. Reading and refreshing stay open, and so does connecting the very first
+    // account, which is setup from a paired browser and replaces nobody's.
+    if (path == "/api/v1/accounts" || path.starts_with("/api/v1/accounts/"))
+        && !matches!(method, Method::GET | Method::HEAD)
+        && !account_change_allowed(&state, &method, &path)
+    {
+        return StatusCode::FORBIDDEN.into_response();
+    }
     if path == "/_relay/session" {
         if method != Method::POST {
             return StatusCode::METHOD_NOT_ALLOWED.into_response();
@@ -189,7 +199,7 @@ pub async fn guard(State(state): State<S>, mut req: Request, next: Next) -> Resp
             }
         }
         return if method == Method::GET && path == "/" {
-            private(Html(PAIR_PAGE.replace("__PAGE__", super::registry::PAGE).replace("__SIGNIN__", sign_in_state(&state)).replace("__COMPUTER__", &sysinfo::System::host_name().unwrap_or_else(|_| "Your Mini computer".into()).replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;"))).into_response())
+            unframeable(private(Html(PAIR_PAGE.replace("__PAGE__", super::registry::PAGE).replace("__SIGNIN__", sign_in_state(&state)).replace("__COMPUTER__", &sysinfo::System::host_name().unwrap_or_else(|_| "Your Mini computer".into()).replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;"))).into_response()))
         } else {
             StatusCode::UNAUTHORIZED.into_response()
         };
@@ -277,6 +287,28 @@ fn finish(response: Response, static_asset: bool) -> Response {
     } else { None };
     let mut response = private(response);
     if let Some(cache) = cache { response.headers_mut().insert(header::CACHE_CONTROL, cache); }
+    response
+}
+
+/// A non-read account request a remote session may still make: refreshing one account, or connecting
+/// while none is connected. A store that cannot be read counts as having accounts.
+fn account_change_allowed(state: &S, method: &Method, path: &str) -> bool {
+    if *method != Method::POST {
+        return false;
+    }
+    if path == "/api/v1/accounts" {
+        return state.store.account_list().is_ok_and(|list| list.is_empty());
+    }
+    path.strip_prefix("/api/v1/accounts/")
+        .and_then(|rest| rest.strip_suffix("/refresh"))
+        .is_some_and(|id| !id.is_empty() && !id.contains('/'))
+}
+
+/// The pair and sign-in page holds a password field: no other site may frame it.
+fn unframeable(mut response: Response) -> Response {
+    let headers = response.headers_mut();
+    headers.insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static("frame-ancestors 'none'"));
+    headers.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
     response
 }
 

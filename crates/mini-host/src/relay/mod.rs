@@ -580,13 +580,9 @@ async fn update(
             return Err(failure("Invalid tunnel token."));
         }
     }
-    let changed = s
-        .relay
-        .config(&s)
-        .map_err(failure)?
-        .connection_changed(&config)
-        || token.is_some();
-    let restart = changed
+    let old = s.relay.config(&s).map_err(failure)?;
+    let changed = old.connection_changed(&config) || token.is_some();
+    let restart = (old.transport_changed(&config) || token.is_some())
         && s.relay.runtime.lock().unwrap().as_ref().is_some_and(|r| r.transport.is_up());
     if let Some(t) = token {
         let credentials = s.relay.credentials.clone();
