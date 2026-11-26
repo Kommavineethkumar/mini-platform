@@ -7,6 +7,8 @@ export interface PaneHeadProps {
   focusedPane: boolean;
   multi: boolean;
   pos?: "first" | "mid" | "last";
+  /** A head puts this on the part that drags the pane. */
+  onPointerDown?: (e: PointerEvent) => void;
 }
 
 export interface FrameDef {
