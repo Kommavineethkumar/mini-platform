@@ -3,7 +3,7 @@ import type { Actor, ContextsTree } from "@mini/types";
 import { actorGroup, actorLabel } from "../common/actors";
 import { capabilityInfo } from "../common/capabilities";
 import { HostError } from "../../api/client";
-import { humanError } from "../common/errors";
+import { connectError, humanError } from "../common/errors";
 import { bytes, dayHeading, expiresIn, formatCountdown, humanizeId, plural } from "../common/format";
 import { approverFor, canSelfApprove, findActive, installScopes, orgIndex, publishScopes, scopeLabel, scopeParam } from "../common/scopes";
 import { fallbackIcon, iconSource, svgDataUrl } from "../common/svg";
@@ -147,5 +147,49 @@ describe("actors and errors", () => {
     expect(humanError(new HostError(408, { code: "request_expired", message: "x" }))).toMatch(/expired/);
     expect(humanError(new TypeError("Failed to fetch"))).toMatch(/cannot reach/);
     expect(humanError("boom")).toBe("boom");
+  });
+});
+
+describe("connectError (portal join and sign in)", () => {
+  // Shapes follow crates/mini-host/src/portal.rs: the portal's code and message, plus detail.portalStatus.
+  const mk = (code: string, message: string, detail?: Record<string, unknown>, status = 502) => new HostError(status, { code, message, detail } as never);
+  const up = (message: string, portalStatus?: number) => mk("upstream_error", message, portalStatus ? { portalStatus } : undefined);
+
+  it("reads a portal 401 as a wrong email or password, while a host 401 and humanError keep the host meaning", () => {
+    expect(connectError(mk("unauthenticated", "Email or password is incorrect.", { portalStatus: 401 }, 401)).message).toMatch(/email or password/);
+    expect(connectError(mk("unauthenticated", "Sign in again.", undefined, 401)).message).toMatch(/lost its connection/);
+    expect(humanError(mk("unauthenticated", "x", { portalStatus: 401 }, 401))).toMatch(/lost its connection/);
+  });
+  it("turns transport text into one plain sentence and keeps the raw text as detail", () => {
+    for (const [raw, status, re] of [
+      ["Could not reach the portal: io: Connection refused (os error 61)", undefined, /could not reach the portal/],
+      ["Could not reach the portal: io: Connection refused (os error 111)", undefined, /could not reach the portal/],
+      ["Could not reach the portal: io: failed to lookup address information: nodename nor servname provided, or not known", undefined, /could not find that portal address/],
+      ["Could not reach the portal: timeout: global", undefined, /took too long/],
+      ["Could not reach the portal: tls: invalid peer certificate: UnknownIssuer", undefined, /secure connection/],
+      ["The portal refused the request.", 404, /does not look like a Mini portal/],
+      ["No such endpoint.", 404, /does not look like a Mini portal/],
+      ["Portal did not return a token.", undefined, /did not sign you in/],
+      ["The portal refused the request.", 426, /newer version of Mini/],
+      ["The portal refused the request.", 503, /had a problem/],
+    ] as const) {
+      const r = connectError(up(raw, status));
+      expect(r.message, raw).toMatch(re);
+      expect(r.detail).toBe(raw);
+    }
+  });
+  it("uses the portal's stable codes for registration and invites", () => {
+    expect(connectError(mk("conflict", "An account with this email already exists. Sign in instead.", { portalStatus: 409 }, 409)).message).toMatch(/Choose Sign in/);
+    expect(connectError(mk("forbidden", "Registration on this portal needs an invite.", { portalStatus: 403 }, 403)).message).toMatch(/only accepts people with an invite/);
+    expect(connectError(mk("not_found", "This invite link is not valid.", { portalStatus: 404 }, 404)).message).toMatch(/invite link is not valid/);
+    expect(connectError(mk("invalid_input", "Portal address must start with http:// or https://", undefined, 400)).message).toMatch(/must start with http/);
+    expect(connectError(mk("forbidden", "x", { code: "device_pending", portalStatus: 403 }, 403)).message).toMatch(/administrator must approve/);
+    expect(connectError(mk("rate_limited", "Slow down.", { retryAfterMs: 30000 }, 429)).message).toBe("Too many attempts. Wait 30 seconds, then try again.");
+  });
+  it("passes other errors through humanError and names a cancel", () => {
+    expect(connectError(mk("conflict", "This invite was already accepted.", undefined, 409)).message).toBe("This invite was already accepted.");
+    expect(connectError(mk("invalid_input", "This invite has expired. Ask the person who invited you to send a new one.", undefined, 400)).message).toMatch(/has expired/);
+    expect(connectError(new TypeError("Failed to fetch")).message).toMatch(/cannot reach its host/);
+    expect(connectError(new DOMException("aborted", "AbortError")).message).toMatch(/Cancelled/);
   });
 });

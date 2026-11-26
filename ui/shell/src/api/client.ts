@@ -396,7 +396,7 @@ export const api = {
 
   // accounts
   accounts: () => req<any[]>("GET", "/api/v1/accounts"),
-  connectAccount: (b: { portalUrl: string; email: string; password: string; inviteToken?: string; name?: string; register?: boolean; setupCode?: string }) => req<any>("POST", "/api/v1/accounts", b),
+  connectAccount: (b: { portalUrl: string; email: string; password: string; inviteToken?: string; name?: string; register?: boolean; setupCode?: string }, init?: RequestInit) => req<any>("POST", "/api/v1/accounts", b, init),
   removeAccount: (id: string) => req("DELETE", `/api/v1/accounts/${id}`),
   // Environments are client-local: plain HTTP to this host, never through the relay (an `init` with anything beyond `signal`
   // makes `RelayRpc.request` hand the call to HTTP). Failures reject with a `HostError` (`code`, `message`).

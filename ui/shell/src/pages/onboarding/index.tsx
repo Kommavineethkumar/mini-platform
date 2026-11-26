@@ -8,9 +8,9 @@
 // step. Picked apps are installed on the last step, so a quit before it leaves the profile untouched (first run shows again).
 import "./onboarding.css";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Breath, Button, Dialog, Empty, ErrorNote, Field, Icon, Pill, ProgressLine, Segmented, Spinner, Tile, textPx } from "@mini/kit";
+import { Breath, Button, Dialog, Empty, ErrorNote, Field, Icon, Pill, ProgressLine, Segmented, Spinner, StatePanel, Stepper, Tile, textPx } from "@mini/kit";
 import type { CatalogEntry } from "@mini/types";
-import { api, type DataProtectionStatus, type InstallReview, type ProviderDiscovery } from "../../api/client";
+import { api, type DataProtectionStatus, type DetectedState, type DetectedView, type InstallReview, type ProviderDiscovery } from "../../api/client";
 import { apps as appsSignal, clearSetupDraft, contexts as contextsSignal, patchSetupDraft, refreshApps, refreshContexts, switchContext } from "../../state";
 import { onboarded, relaySessionId } from "../../state/store";
 import { humanError } from "../common/errors";
@@ -19,11 +19,11 @@ import { type PageProps, leaveOnboarding } from "../common/shell";
 import { fallbackIcon, iconSource } from "../common/svg";
 import { AppIcon, Code, ErrorState, Loading, Page } from "../common/ui";
 import { ConnectFields, useConnect } from "../settings/Accounts";
-import { connectLabel, isLoopbackIp } from "../settings/accountsLogic";
+import { connectLabel, isLoopbackIp, parseInvite } from "../settings/accountsLogic";
 import { asMode, AGENT_MODES, type AgentMode, saveSetting } from "../settings/core";
 import { currentEngineId, onboardingCards, pickLabel, pickPlan, platformOf } from "../settings/engineLogic";
 import { switchWatcher } from "../settings/engineLive";
-import { PROVIDER_KINDS, providerBody, validateProvider, kindLabel, type ProviderForm } from "../settings/modelsLogic";
+import { PROVIDER_KINDS, detectedChip, detectedSub, providerBody, validateProvider, kindLabel, type ProviderForm } from "../settings/modelsLogic";
 import { PermissionLines } from "../library/InstallFlow";
 import { acceptedIds, installSource, reviewLines, type ReviewLine } from "../library/logic";
 import { EngineChoice } from "./EngineStep";
@@ -31,8 +31,8 @@ import { RecoveryBody, acknowledgeRecovery } from "./Recovery";
 import { needsRecovery } from "./recoveryModel";
 import {
   DEFAULT_LISTEN, DEFAULT_WORKSPACE, NO_MODEL_APPS, PROGRESS_KEY, ROW_TEXT, askCount, autoConnectName, batches, dashboardId, defaultSelection, envKeyLabel, flowOf,
-  isConnected, listenProblem, localEntries, nameProblem, newAccountId, nextStep, parseProgress, pendingApps, pickAutoConnect, portalCommand, portalUrlOf, prevStep, runtimeLabel,
-  settledCount, sortFirstParty, stepInfo, workspacePlan, type AutoConnect, type RowState, type Start, type Step,
+  agentSummary, foundSummary, groupAgents, groupSummary, hasModel, isConnected, listenProblem, localEntries, nameProblem, newAccountId, nextStep, parseProgress, pendingApps, pendingAgents, pickAutoConnect, portalCommand, portalUrlOf, prevStep, runtimeLabel, usableAgents,
+  settledCount, sortFirstParty, stepInfo, workspacePlan, type AgentGroup, type AutoConnect, type RowState, type Start, type Step,
 } from "./logic";
 
 const readProgress = () => { try { return parseProgress(JSON.parse(localStorage.getItem(PROGRESS_KEY) ?? "null")); } catch { return undefined; } };
@@ -56,20 +56,37 @@ export async function applyWorkspaceName(name: string) {
   await refreshContexts().catch(() => {});
 }
 
+/** How long Quick start waits for detected agents that are still being checked. */
+const AGENT_WAIT_MS = 8000;
+const AGENT_POLL_MS = 500;
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
 /**
- * Quick start's silent model setup: when no provider is configured, connect the best thing Mini found on its own.
- * Returns what was connected (for a toast), or `undefined`. Never throws.
+ * Quick start's silent model setup. A detected agent that is ready counts first (Settings, Models shows the same list);
+ * while one is still being checked this waits a bounded time, reporting through `onProgress`. Only when no agent is
+ * ready does it connect the best provider Mini found, if none is configured. Returns what is connected (for a toast),
+ * or `undefined`. Never throws.
  */
-export async function autoConnectModel(): Promise<string | undefined> {
+export async function autoConnectModel(onProgress?: (line: string | undefined) => void): Promise<string | undefined> {
   try {
     const have = await within(api.providers(), 3000, []);
+    let view = await within(api.detected(), 3000, undefined as DetectedView | undefined);
+    const deadline = Date.now() + AGENT_WAIT_MS;
+    while (!have.length && !usableAgents(view).length && pendingAgents(view).length && Date.now() < deadline) {
+      onProgress?.(`Checking ${agentSummary(pendingAgents(view))}…`);
+      await sleep(AGENT_POLL_MS);
+      view = await within(api.detected(), 3000, view);
+    }
+    onProgress?.(undefined);
+    const ready = usableAgents(view);
+    if (ready.length) return agentSummary(ready);
     if (have.length) return undefined;
     const d = await within(api.discoverProviders(), 4000, { runtimes: [], envKeys: [] } as ProviderDiscovery);
     const pick = pickAutoConnect(d, have);
     if (!pick) return undefined;
     await api.autoConnectProvider(pick);
     return autoConnectName(d, pick);
-  } catch { return undefined; }
+  } catch { onProgress?.(undefined); return undefined; }
 }
 
 export function OnboardingPage(props: PageProps) {
@@ -81,6 +98,7 @@ export function OnboardingPage(props: PageProps) {
   const [express, setExpress] = useState<boolean>(saved?.express ?? false);
   const [picked, setPicked] = useState<string[] | undefined>(saved?.apps);
   const [name, setName] = useState<string>(saved?.name ?? DEFAULT_WORKSPACE);
+  const [quickNote, setQuickNote] = useState<string | undefined>();
   const [portal, setPortal] = useState<{ initialPortal: string; setupCode?: string }>();
   const dir = useRef<1 | -1>(1);
   useEffect(() => { writeProgress({ v: 1, start, step, apps: picked, ...(express ? { express: true } : {}), name }); }, [start, step, picked, express, name]);
@@ -112,23 +130,42 @@ export function OnboardingPage(props: PageProps) {
   /** Quick start: connect a model if one is found, then the full starter pack on the last screen. Personal only. */
   const quickStart = async () => {
     try { await applyWorkspaceName(name); } catch { /* keeps the default name; Settings can rename it */ }
-    const connected = await autoConnectModel();
+    const connected = await autoConnectModel(setQuickNote);
     if (connected) props.toast(`Connected ${connected}. The agent is ready.`);
     setStart("me"); setExpress(true); setPicked(undefined); go("done", 1);
   };
   const begin = () => { setExpress(false); go(nextStep(start, "welcome", false), 1); };
 
-  // Each step takes focus (screen readers announce it; Enter continues), except the first paint of a fresh run.
+  // Each step takes focus, except the first paint of a fresh run: the first field when the step has one, else the selected
+  // choice (or the first when none is selected) so the arrow keys work at once, else the step itself. Focus is never taken
+  // from a field that is showing an error. The heading is announced through a polite live region, since focus on a field
+  // or a choice no longer reads it.
   const firstPaint = useRef(true);
+  const [announce, setAnnounce] = useState("");
   useEffect(() => {
+    const root = stepRef.current;
+    const heading = root?.querySelector("h1")?.textContent?.trim();
+    setAnnounce(heading && !(firstPaint.current && step === "welcome") ? heading : "");
     if (firstPaint.current) { firstPaint.current = false; if (step === "welcome") return; }
-    if (!stepRef.current?.contains(document.activeElement)) stepRef.current?.focus({ preventScroll: true });
+    if (!root || root.contains(document.activeElement) || root.querySelector('[aria-invalid="true"]')) return;
+    const first =
+      root.querySelector<HTMLElement>('input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not(:disabled), textarea:not(:disabled)') ??
+      root.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]:not(:disabled)') ??
+      root.querySelector<HTMLElement>('[role="radio"]:not(:disabled)');
+    (first ?? root).focus({ preventScroll: true });
   }, [step]);
   /** Enter anywhere outside a field or control (and with no dialog open) runs the step's primary action. */
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Enter" || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
       const t = e.target as HTMLElement | null;
+      // Enter on a focused choice picks it and continues, the same as the step's primary button.
+      if (t?.getAttribute?.("role") === "radio" && stepRef.current?.contains(t) && !document.querySelector('[role="dialog"][aria-modal="true"]')) {
+        e.preventDefault();
+        t.click();
+        setTimeout(() => stepRef.current?.querySelector<HTMLButtonElement>("[data-onb-primary]:not(:disabled), .onb-foot .btn.primary:not(:disabled)")?.click(), 0);
+        return;
+      }
       if (t?.closest?.("input, textarea, select, button, a, summary, [role=dialog], [role=menu]") || document.querySelector('[role="dialog"][aria-modal="true"]')) return;
       const b = stepRef.current?.querySelector<HTMLButtonElement>("[data-onb-primary]:not(:disabled), .onb-foot .btn.primary:not(:disabled)");
       if (b) { e.preventDefault(); b.click(); }
@@ -142,9 +179,9 @@ export function OnboardingPage(props: PageProps) {
     <Page>
       <div class="onb-wrap">
         <div class="card onb-card">
-          <StepDots start={start} step={step} express={express} />
+          <OnboardingStepper start={start} step={step} express={express} />
           <div key={step} ref={stepRef} tabIndex={-1} class={`onb-step ${dir.current > 0 ? "fwd" : "back"}`} aria-label={label}>
-            {step === "welcome" && <Welcome {...ctx} next={begin} onQuick={quickStart} />}
+            {step === "welcome" && <Welcome {...ctx} next={begin} onQuick={quickStart} note={quickNote} />}
             {step === "workspace" && <Workspace {...ctx} name={name} onName={setName} />}
             {step === "team" && <Team {...ctx} value={start} onChange={setStart} />}
             {step === "engine" && <BrowserEngine {...ctx} />}
@@ -155,6 +192,7 @@ export function OnboardingPage(props: PageProps) {
             {step === "portal" && <PortalHelp {...ctx} initialLocation={portal?.initialPortal === "" ? "server" : "local"} onConnect={(initialPortal, setupCode) => { setPortal({ initialPortal, setupCode }); next(); }} />}
             {step === "done" && <Done {...ctx} picked={picked} express={express} onRows={setRows} />}
           </div>
+          <div class="sr-only" role="status" data-onb-announce>{announce}</div>
         </div>
       </div>
     </Page>
@@ -163,14 +201,21 @@ export function OnboardingPage(props: PageProps) {
 
 export interface Ctx { start: Start; next: () => void; back: () => void; toast: PageProps["toast"]; navigate: PageProps["navigate"]; info: { index: number; total: number } }
 
-/** Thin segments across the top of the card: one per step of the chosen path (none for Quick start). */
-function StepDots({ start, step, express }: { start: Start; step: Step; express: boolean }) {
+/** Names of the steps, by path: the same step reads differently when you are joining a portal or setting one up. */
+const STEP_NAMES: Record<Start, Partial<Record<Step, string>>> = {
+  me: { workspace: "Workspace", team: "Team", engine: "Browser", apps: "Apps", model: "Model" },
+  org: { workspace: "Workspace", team: "Team", account: "Join portal", managed: "Your organisation", engine: "Browser", apps: "Apps", model: "Model" },
+  portal: { workspace: "Workspace", team: "Team", portal: "Set up portal", account: "Your account", managed: "Your organisation", engine: "Browser", apps: "Apps", model: "Model" },
+};
+
+/** The named steps of the chosen path, after Welcome (none for Quick start). Progress is still `mini.onboarding.progress`. */
+function OnboardingStepper({ start, step, express }: { start: Start; step: Step; express: boolean }) {
   const flow = flowOf(start, express).slice(1);
   if (step === "welcome" || !flow.length) return <div class="onb-dots" aria-hidden="true" />;
   const at = step === "done" ? flow.length : flow.indexOf(step);
   return (
-    <div class="onb-dots" role="progressbar" aria-label="Setup progress" aria-valuemin={0} aria-valuemax={flow.length} aria-valuenow={at}>
-      {flow.map((_, i) => <span class={i < at ? "on" : i === at ? "cur" : ""} />)}
+    <div class="onb-dots">
+      <Stepper label="Setup progress" current={at} steps={flow.map((s) => ({ id: s, label: STEP_NAMES[start][s] ?? s }))} />
     </div>
   );
 }
@@ -196,7 +241,7 @@ const stepText = (c: Ctx) => `Step ${c.info.index - 1} of ${c.info.total - 1}`;
 export const SwapIcon = ({ k, name, size = 13 }: { k: string; name: string; size?: number }) => <span key={k} class="onb-swap" aria-hidden="true"><Icon name={name} size={size} /></span>;
 
 // ------------------------------------------------------------------ welcome: one way in, plus Quick start
-function Welcome(c: Ctx & { onQuick: () => Promise<void> }) {
+function Welcome(c: Ctx & { onQuick: () => Promise<void>; note?: string }) {
   const [busy, setBusy] = useState(false);
   const quick = async () => { if (busy) return; setBusy(true); try { await c.onQuick(); } finally { setBusy(false); } };
   return (
@@ -210,6 +255,7 @@ function Welcome(c: Ctx & { onQuick: () => Promise<void> }) {
           {busy ? <><Spinner size={12} />Setting up…</> : "Quick start"}
         </button>
       </div>
+      <div class="muted onb-desc onb-fine" role="status" aria-live="polite">{c.note}</div>
       <div id="onb-quick-what" class="muted onb-desc onb-fine">Quick start skips the questions: every built-in app, a model if Mini finds one on this computer, and your Dashboard.</div>
     </div>
   );
@@ -411,11 +457,55 @@ export function BrowserEngine(c: Ctx) {
 }
 
 // ------------------------------------------------------------------ the agent's model: found for you first, manual below (skippable)
+/** Detected tools worth showing on the model step: ready, still checking, signed out or failed. */
+const SHOWN_AGENT_STATES: readonly DetectedState[] = ["ready", "checking", "needsSignIn", "unreachable"];
 const detectKey = (a: AutoConnect) => ("kind" in a ? `rt:${a.kind}` : `env:${a.envVar}`);
+
+/** One detected tool: a row with its combined state; with several accounts the count and a way to list them. */
+function DetectedGroup({ group: g }: { group: AgentGroup }) {
+  const [open, setOpen] = useState(false);
+  const chip = detectedChip({ state: g.state });
+  const many = g.agents.length > 1;
+  return (
+    <div class="onb-group" data-detect-group={g.key}>
+      <div class="onb-detect" data-detect={many ? `tool:${g.key}` : `agent:${g.agents[0].id}`}>
+        <span class="onb-tile" aria-hidden="true"><Icon name="cpu" size={15} /></span>
+        <span class="onb-detect-tx"><b>{g.tool}</b><span class="muted onb-desc">{many ? groupSummary(g) : detectedSub(g.agents[0])}</span></span>
+        {many && (
+          <Button kind="ghost" size="sm" expanded={open} onClick={() => setOpen(!open)}>
+            {open ? "Hide accounts" : "Show accounts"}
+          </Button>
+        )}
+        <Pill kind={chip.kind} dot>{chip.label}</Pill>
+      </div>
+      {many && open && (
+        <ul class="onb-accounts" aria-label={`${g.tool} accounts`}>
+          {g.agents.map((a) => {
+            const c = detectedChip(a);
+            return (
+              <li class="onb-account" key={a.id} data-detect={`agent:${a.id}`}>
+                <span class="onb-detect-tx"><b>{a.name}</b><span class="muted onb-desc">{detectedSub(a)}</span></span>
+                <Pill kind={c.kind} dot>{c.label}</Pill>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
 
 export function ModelStep(c: Ctx) {
   const prov = useLoad(() => api.providers(), []);
   const found = useLoad(() => api.discoverProviders(), []);
+  const det = useLoad(() => api.detected(), []);
+  // Tools still being checked settle within seconds: look again for a bounded time instead of showing a stale row.
+  const polls = useRef(0);
+  useEffect(() => {
+    if (!pendingAgents(det.data).length || polls.current >= AGENT_WAIT_MS / AGENT_POLL_MS) return;
+    const t = setTimeout(() => { polls.current += 1; void det.reload(); }, AGENT_POLL_MS);
+    return () => clearTimeout(t);
+  }, [det.data]);
   const [open, setOpen] = useState<ProviderForm | undefined>();
   const [errs, setErrs] = useState<ReturnType<typeof validateProvider>>({});
   const [mode, setMode] = useState<AgentMode>("ask");
@@ -428,7 +518,9 @@ export function ModelStep(c: Ctx) {
   const d = found.data;
   const runtimes = (d?.runtimes ?? []).filter((r) => r.reachable);
   const keys = (d?.envKeys ?? []).filter((k) => k.present);
-  const count = runtimes.length + keys.length;
+  const agents = (det.data?.agents ?? []).filter((a) => SHOWN_AGENT_STATES.includes(a.state));
+  const count = runtimes.length + keys.length + usableAgents(det.data).length;
+  const foundNames = [...groupAgents(usableAgents(det.data)).map((g) => g.tool), ...runtimes.map((r) => r.label), ...keys.map((k) => (k.provider ? kindLabelSafe(k.provider) : k.envVar))];
 
   const connect = async (a: AutoConnect) => {
     const k = detectKey(a);
@@ -448,8 +540,9 @@ export function ModelStep(c: Ctx) {
   };
   const finish = async () => { const ok = await act.run(() => saveSetting("agent.mode", mode)); if (ok !== undefined) c.next(); };
   const modeInfo = AGENT_MODES.find((m) => m.value === mode);
-  const status = found.loading && !d ? "Looking for models on this computer…"
-    : count ? `Found ${count} ${count === 1 ? "way" : "ways"} to connect without typing anything.`
+  const status = (found.loading && !d) || (det.loading && !det.data) ? "Looking for models on this computer…"
+    : pendingAgents(det.data).length ? `Checking ${agentSummary(pendingAgents(det.data))}…`
+    : count ? foundSummary(foundNames)
     : "Nothing found on this computer. Add a key below, or skip for now.";
   const row = (k: string, icon: string, title: string, sub: string, a: AutoConnect, done: boolean) => (
     <div class="onb-detect" data-detect={k}>
@@ -467,6 +560,7 @@ export function ModelStep(c: Ctx) {
           <span id="onb-found-h" class="onb-eyebrow">Found on this computer</span>
           <span class="muted onb-fine" role="status" aria-live="polite">{found.loading && !d && <Spinner size={10} />} {status}</span>
         </div>
+        {groupAgents(agents).map((g) => <DetectedGroup key={g.key} group={g} />)}
         {runtimes.map((r) => row(`rt:${r.kind}`, "cpu", r.label, runtimeLabel(r), { kind: r.kind }, linked.includes(`rt:${r.kind}`) || isConnected(r.kind, have)))}
         {keys.map((k) => row(`env:${k.envVar}`, "key", k.provider ? kindLabelSafe(k.provider) : k.envVar, envKeyLabel(k), { envVar: k.envVar }, linked.includes(`env:${k.envVar}`) || (!!k.provider && isConnected(k.provider, have))))}
       </section>
@@ -510,9 +604,26 @@ export function ModelStep(c: Ctx) {
 const kindLabelSafe = (k: string) => (PROVIDER_KINDS.some((p) => p.value === k) ? kindLabel(k as never) : k.charAt(0).toUpperCase() + k.slice(1));
 
 // ------------------------------------------------------------------ account (Join / portal)
+/** A user-triggered paste: the clipboard is read only on this click, never on its own. */
+function PasteInvite({ onPaste }: { onPaste: (text: string) => boolean }) {
+  const [note, setNote] = useState<string | undefined>();
+  if (typeof navigator === "undefined" || !navigator.clipboard?.readText) return null;
+  const click = async () => {
+    try { setNote(onPaste(await navigator.clipboard.readText()) ? undefined : "The clipboard does not hold an invite link."); }
+    catch { setNote("Mini could not read the clipboard. Paste the link into the field instead."); }
+  };
+  return <div style={{ display: "flex", gap: 8, alignItems: "center" }}><Button kind="" icon="copy" onClick={() => void click()}>Paste invite link</Button>{note && <span role="status" class="muted">{note}</span>}</div>;
+}
+
 function Account(c: Ctx & { initialPortal?: string; setupCode?: string }) {
   const [busyAfter, setBusyAfter] = useState(false);
   const [problem, setProblem] = useState<string | undefined>();
+  const [offline, setOffline] = useState(typeof navigator !== "undefined" && navigator.onLine === false);
+  useEffect(() => {
+    const on = () => { setOffline(false); setProblem(undefined); }, off = () => setOffline(true);
+    window.addEventListener("online", on); window.addEventListener("offline", off);
+    return () => { window.removeEventListener("online", on); window.removeEventListener("offline", off); };
+  }, []);
   const before = (contextsSignal.value?.accounts ?? []).map((a) => a.id);
   const conn = useConnect({ portal: c.initialPortal ?? "", setupCode: c.setupCode, mode: c.setupCode ? "create" : c.start === "portal" ? "signin" : "invite" }, async (_msg, res) => {
     setBusyAfter(true);
@@ -532,7 +643,9 @@ function Account(c: Ctx & { initialPortal?: string; setupCode?: string }) {
   return (
     <Frame title={conn.f.mode === "invite" ? "Join your organisation" : conn.f.mode === "create" ? "Create your account" : "Sign in to your portal"}
       sub={conn.f.mode === "create" && conn.f.setupCode ? "Your portal is running. The first account you create becomes its operator." : "Use the invite you were sent, sign in with your work account, or create an account if the portal allows it."} left={stepText(c)}
-      right={<><Button kind="ghost" onClick={c.back}>Back</Button><Button kind="primary" onClick={conn.go} disabled={conn.busy || busyAfter}>{connectLabel(conn.f.mode, conn.busy || busyAfter)}</Button></>}>
+      right={<><Button kind="ghost" onClick={c.back}>Back</Button><Button kind="primary" onClick={() => { setProblem(undefined); void conn.go(); }} disabled={conn.busy || busyAfter}>{connectLabel(conn.f.mode, conn.busy || busyAfter)}</Button></>}>
+      {conn.f.mode === "invite" && <PasteInvite onPaste={(text) => { const p = parseInvite(text); if (p) conn.set({ invite: text, ...(p.portalUrl ? { portal: p.portalUrl } : {}) }); return !!p; }} />}
+      {offline && <StatePanel kind="offline" title="You are offline" message="Connect to the internet, then try again. What you typed is kept." action={{ label: "Try again", onClick: () => setOffline(!navigator.onLine) }} />}
       <ConnectFields c={conn} />
       <ErrorNote error={problem} />
     </Frame>
@@ -688,6 +801,7 @@ function RecoveryPill({ toast }: { toast: Ctx["toast"] }) {
 export function Done(c: Ctx & { picked?: string[]; express?: boolean; onRows?: (rows: Record<string, RowState>) => void }) {
   const cat = useLoad(() => api.catalog(), []);
   const prov = useLoad(() => api.providers(), []);
+  const det = useLoad(() => api.detected(), []);
   const [rows, setRows] = useState<Record<string, RowState>>({});
   // The locked sidebar turns each download mark into a spinner as its app installs.
   useEffect(() => { c.onRows?.(rows); }, [rows]);
@@ -777,7 +891,7 @@ export function Done(c: Ctx & { picked?: string[]; express?: boolean; onRows?: (
         <div class="onb-sum">
           {[
             { icon: "grid", text: apps.length ? `${apps.length} ${apps.length === 1 ? "app" : "apps"} ready: ${apps.slice(0, 5).map((a) => a.manifest.name).join(", ")}${apps.length > 5 ? "…" : ""}` : "No apps yet. Add some from the Library." },
-            { icon: "cpu", text: (prov.data ?? []).length ? `Models: ${(prov.data ?? []).map((p) => kindLabel(p.kind)).join(", ")}` : `No model connected yet. ${NO_MODEL_APPS.slice(0, 3).join(", ")} and more work without one; add a model in Settings, Models.` },
+            { icon: "cpu", text: hasModel(prov.data ?? [], det.data) ? `Models: ${[...usableAgents(det.data).map((a) => a.name), ...(prov.data ?? []).map((p) => kindLabel(p.kind))].join(", ")}` : `No model connected yet. ${NO_MODEL_APPS.slice(0, 3).join(", ")} and more work without one; add a model in Settings, Models.` },
             ...(tree?.accounts.length ? [{ icon: "org", text: `Connected to ${tree.accounts[0]!.portalUrl.replace(/^https?:\/\//, "")}` }] : []),
           ].map((r) => <div><span class="muted" style={{ display: "flex", paddingTop: 2 }}><Icon name={r.icon} size={14} /></span><span class="onb-desc">{r.text}</span></div>)}
         </div>

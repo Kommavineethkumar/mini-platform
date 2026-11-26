@@ -21,3 +21,77 @@ export function humanError(e: unknown): string {
   if (e instanceof Error && e.message) return e.message;
   return typeof e === "string" ? e : "Something went wrong. Try again.";
 }
+
+/**
+ * The same errors as `humanError`, worded for connecting to a portal (join, sign in, create). A 401 here comes from the
+ * portal, so it means wrong email or password, not a lost host session (that is what `humanError` says elsewhere).
+ * `detail` is the raw technical text when it was replaced, shown as secondary information.
+ *
+ * What the host sends (crates/mini-host/src/portal.rs `PortalResponse::into_result`): the portal's own `error.code` and
+ * `error.message`, plus `detail.portalStatus` (the HTTP status the portal answered with). Transport failures have no
+ * portal answer and arrive as `upstream_error` with "Could not reach the portal: <ureq text>". Match on code and
+ * `portalStatus` first; text only where the host gives nothing stable (transport failures, the no-token case).
+ */
+export type ConnectFailure = {
+  message: string;
+  detail?: string;
+  /** The field the person should look at (focus goes there). */
+  field?: "portal" | "email" | "password" | "invite";
+  /** A network problem that may be gone on its own (offline, refused, timeout); it is cleared when the browser comes back online. */
+  transient?: boolean;
+};
+
+export function connectError(e: unknown): ConnectFailure {
+  const raw = e instanceof Error ? e.message : typeof e === "string" ? e : "";
+  const detail = raw && raw !== "Failed to fetch" ? raw : undefined;
+  if (e instanceof Error && e.name === "AbortError") return { message: "Cancelled. What you typed is kept." };
+  if (!(e instanceof HostError)) return { message: humanError(e), transient: e instanceof TypeError };
+
+  const info = (e.detail && typeof e.detail === "object" ? e.detail : {}) as { portalStatus?: number; code?: string; reason?: string; retryAfterMs?: number };
+  const status = info.portalStatus;
+  const say = (message: string, extra?: Pick<ConnectFailure, "field" | "transient">): ConnectFailure => ({ message, detail, ...extra });
+
+  if (info.code === "device_pending" || info.reason === "device_pending") {
+    return say("Signed in, but an administrator must approve this computer before it can connect. Ask them, then try again.");
+  }
+  switch (e.code) {
+    case "unauthenticated":
+      // Only a portal answer is a credentials problem; a host answer (no portalStatus) is a lost host session.
+      if (status === 401 || /password|credentials/i.test(raw)) return say("The email or password is wrong. Check them and try again.", { field: "password" });
+      return { message: humanError(e) };
+    case "conflict":
+      if (/already exists/i.test(raw)) return say("That email already has an account on this portal. Choose Sign in instead.", { field: "email" });
+      return { message: humanError(e) };
+    case "forbidden":
+      if (/needs an invite/i.test(raw)) return say("This portal only accepts people with an invite. Ask the person who runs it for an invite link.", { field: "invite" });
+      return { message: humanError(e) };
+    case "not_found":
+      if (/invite/i.test(raw)) return say("That invite link is not valid. Check that you pasted all of it, or ask for a new one.", { field: "invite" });
+      return { message: humanError(e) };
+    case "invalid_input":
+      if (/must start with http/i.test(raw)) return say("The portal address must start with http:// or https://.", { field: "portal" });
+      return { message: humanError(e) };
+    case "rate_limited": {
+      const secs = typeof info.retryAfterMs === "number" ? Math.max(1, Math.ceil(info.retryAfterMs / 1000)) : 0;
+      return say(secs ? `Too many attempts. Wait ${secs < 60 ? `${secs} seconds` : `${Math.ceil(secs / 60)} minutes`}, then try again.` : "Too many attempts. Wait a minute, then try again.", { transient: true });
+    }
+    case "timeout":
+      return say("The portal took too long to answer. Check the address, then try again.", { field: "portal", transient: true });
+    case "upstream_error":
+      break;
+    default:
+      return { message: humanError(e) };
+  }
+
+  // upstream_error: either the portal answered something that is not a portal answer, or it could not be reached.
+  if (status === 426 || /update mini|newer version of mini/i.test(raw)) return say("This portal needs a newer version of Mini. Update Mini, then try again.");
+  if (status === 404 || status === 405 || /no such endpoint/i.test(raw)) return say("That address does not look like a Mini portal. Check the address, then try again.", { field: "portal" });
+  if (/did not return a token/i.test(raw)) return say("The portal did not sign you in. Try again, or ask the person who runs it.", { field: "portal" });
+  if (/certificate|\btls\b|ssl|unknownissuer|handshake/i.test(raw)) return say("Mini could not make a secure connection to that portal. Check that the address is right and that the portal has a valid certificate.", { field: "portal" });
+  if (/dns|resolve|lookup|no such host|not known|os error (8|-2|-3)/i.test(raw)) return say("Mini could not find that portal address. Check it for typing mistakes.", { field: "portal", transient: true });
+  if (/connection refused|os error (61|111)|econnrefused/i.test(raw)) return say("Mini could not reach the portal. Check the address and that the portal is running, then try again.", { field: "portal", transient: true });
+  if (/timeout|timed out/i.test(raw)) return say("The portal took too long to answer. Check the address, then try again.", { field: "portal", transient: true });
+  if (typeof status === "number" && status >= 500) return say("The portal had a problem and could not answer. Try again in a moment, or ask the person who runs it.", { transient: true });
+  if (/could not reach the portal|cut off/i.test(raw)) return say("Mini could not reach the portal. Check the address and your connection, then try again.", { field: "portal", transient: true });
+  return { message: humanError(e) };
+}

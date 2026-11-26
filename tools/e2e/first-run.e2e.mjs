@@ -119,6 +119,13 @@ await check("Get started, Continue, then Join my organisation leads to the join 
   await page.getByRole("radio", { name: /Join my organisation/ }).first().click();
   await button("Continue").click();
   await page.getByLabel("Invite link or token").first().waitFor();
+  // The progress is a named stepper: the join path's steps by name, the join step being the current one.
+  const stepper = page.getByRole("list", { name: "Setup progress" });
+  await stepper.waitFor();
+  const current = await stepper.locator('li[aria-current="step"] .step-label').allTextContents();
+  if (current.join("|") !== "Join portal") throw new Error(`the stepper's current step is ${JSON.stringify(current)}, not "Join portal"`);
+  const names = await stepper.locator(".step-label").allTextContents();
+  if (!["Workspace", "Join portal", "Your organisation", "Browser", "Apps", "Model"].every((n) => names.includes(n))) throw new Error(`the stepper's steps are ${JSON.stringify(names)}`);
 });
 
 const fill = async (token, email) => {
@@ -141,7 +148,7 @@ await check("an expired invite is refused in plain words and nothing is joined",
 await check("the real invite joins the team and the join page moves on", async () => {
   await fill(fresh.token, "newhire@acme.test");
   await button("Join and register").click();
-  await page.getByText("Acme manages a few things").waitFor();
+  await page.getByRole("heading", { name: "Acme manages a few things" }).waitFor();
   for (const want of ["newhire@acme.test", "Notes", "Engineering"]) await waitFor(async () => (await text()).includes(want), `the team panel shows ${want}`);
   await snap(page, "first-run-joined");
 });
@@ -151,7 +158,7 @@ await check("onboarding continues through every step to the last one", async () 
   await button("Continue").click();                 // starter apps
   await page.getByRole("button", { name: /^Continue with \d+/ }).first().click();
   await button("Continue").click();                 // model (nothing found: skipped by Continue)
-  await page.getByText("You are set").waitFor();
+  await page.getByRole("heading", { name: "You are set" }).waitFor();
 });
 
 await check("the last step shows the recovery key with Copy, Download and Print", async () => {

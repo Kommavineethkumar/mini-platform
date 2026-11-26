@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { CatalogEntry } from "@mini/types";
-import { api, normalizeDiscovery, type DataProtectionStatus, type ProviderDiscovery } from "../../api/client";
+import { HostError, api, normalizeDiscovery, type DataProtectionStatus, type DetectedView, type ProviderDiscovery } from "../../api/client";
 import { applyWorkspaceName, Done, ModelStep, OnboardingPage, PortalHelp } from "../onboarding";
 import { DEFAULT_APPS, PROGRESS_KEY } from "../onboarding/logic";
 import { setupDraft } from "../../state/setupDraft";
@@ -41,7 +41,7 @@ function auditAria() {
   for (const r of document.querySelectorAll('[role="radio"],[role="checkbox"]')) expect(r.getAttribute("aria-checked")).toMatch(/^(true|false)$/);
 }
 
-function mockHost(o: { providers?: unknown[]; discovery?: ProviderDiscovery; review?: boolean; dp?: DataProtectionStatus } = {}) {
+function mockHost(o: { providers?: unknown[]; detected?: DetectedView; discovery?: ProviderDiscovery; review?: boolean; dp?: DataProtectionStatus } = {}) {
   vi.spyOn(api, "contexts").mockResolvedValue({ local: [{ id: "local:ws_1", name: "My Workspace" }], accounts: [], active: { workspace: "local:ws_1" } } as never);
   vi.spyOn(api, "apps").mockResolvedValue([]);
   vi.spyOn(api, "status").mockResolvedValue({ version: "1", role: "x", profile: "p", uptimeMs: 1, portals: [] });
@@ -49,6 +49,7 @@ function mockHost(o: { providers?: unknown[]; discovery?: ProviderDiscovery; rev
   const seed = vi.spyOn(api, "seedWorkspace").mockResolvedValue({ id: "local:ws_1", name: "Personal", folder: "/profile/workspaces/personal" });
   vi.spyOn(api, "createLocalWorkspace").mockResolvedValue({ id: "local:ws_2", name: "x" });
   vi.spyOn(api, "providers").mockResolvedValue((o.providers ?? []) as never);
+  vi.spyOn(api, "detected").mockResolvedValue(o.detected ?? { locked: false, agents: [], envProviders: [] });
   const discover = vi.spyOn(api, "discoverProviders").mockResolvedValue(o.discovery ?? found);
   const auto = vi.spyOn(api, "autoConnectProvider").mockResolvedValue({ id: "p1", kind: "ollama", models: ["llama3.3"] });
   vi.spyOn(api, "catalog").mockResolvedValue(catalog());
@@ -205,7 +206,7 @@ describe("Model step: zero-config", () => {
     expect(text()).toContain("ANTHROPIC_API_KEY detected in environment");
     expect(document.querySelector('[data-detect="rt:lmstudio"]')).toBeNull(); // not running
     expect(document.querySelector('[data-detect="env:OPENAI_API_KEY"]')).toBeNull(); // not present
-    expect(document.querySelector('[role="status"][aria-live="polite"]')!.textContent).toContain("Found 2 ways");
+    expect(document.querySelector('[role="status"][aria-live="polite"]')!.textContent).toContain("Found Ollama and Anthropic, ready to use.");
     await click(button("Connect Anthropic") ?? document.querySelector('[data-detect="env:ANTHROPIC_API_KEY"] button'));
     await settle();
     expect(m.auto).toHaveBeenCalledWith({ envVar: "ANTHROPIC_API_KEY" });
@@ -265,8 +266,47 @@ describe("Team portal: 1-click launcher", () => {
     await fill("Email", "sam@example.test");
     await fill("Choose a password", "test-password");
     await click(button("Create account"));
-    expect(register).toHaveBeenCalledWith({ portalUrl: "http://127.0.0.1:7444", email: "sam@example.test", name: "Sam", password: "test-password", register: true, setupCode: "ABCD-1234" });
+    expect(register).toHaveBeenCalledWith({ portalUrl: "http://127.0.0.1:7444", email: "sam@example.test", name: "Sam", password: "test-password", register: true, setupCode: "ABCD-1234" }, expect.anything());
     auditAria();
+  });
+
+  const lastButton = (label: string) => [...document.querySelectorAll("button")].filter((b) => b.textContent === label).pop();
+
+  it("keeps the password after a failed sign-in, words a portal 401 as wrong credentials, and a retry goes through", async () => {
+    mockHost();
+    vi.spyOn(api, "localPortal").mockResolvedValue({ running: true, dataDir: "", listenUrl: "http://127.0.0.1:7444" });
+    const connect = vi.spyOn(api, "connectAccount")
+      .mockRejectedValueOnce(new HostError(401, { code: "unauthenticated", message: "bad credentials" }))
+      .mockResolvedValue({ id: "a" });
+    await openPortalSetup();
+    await click(button("Connect to portal"));
+    await fill("Portal address", "https://team.example.test");
+    await fill("Email", "sam@example.test");
+    await fill("Password", "hunter2-hunter2");
+    await click(lastButton("Sign in"));
+    await settle();
+    expect(text()).toContain("email or password is wrong");
+    expect(text()).not.toContain("lost its connection");
+    expect(field("Password").value).toBe("hunter2-hunter2");
+    await click(lastButton("Sign in"));
+    expect(connect).toHaveBeenCalledTimes(2);
+    expect(text()).not.toContain("email or password is wrong");
+  });
+
+  it("shows Cancel while the portal is checked and keeps the form when it is used", async () => {
+    mockHost();
+    vi.spyOn(api, "localPortal").mockResolvedValue({ running: true, dataDir: "", listenUrl: "http://127.0.0.1:7444" });
+    vi.spyOn(api, "connectAccount").mockImplementation(() => new Promise(() => {}));
+    await openPortalSetup();
+    await click(button("Connect to portal"));
+    await fill("Portal address", "https://team.example.test");
+    await fill("Email", "sam@example.test");
+    await fill("Password", "hunter2-hunter2");
+    await click(lastButton("Sign in"));
+    expect(text()).toContain("Checking the portal");
+    await click(button("Cancel"));
+    expect(text()).not.toContain("Checking the portal");
+    expect(field("Password").value).toBe("hunter2-hunter2");
   });
 
   it("keeps the local operator code out of a different portal and the server handoff", async () => {

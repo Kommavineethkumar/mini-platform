@@ -1,6 +1,6 @@
 // First-run logic (pure, unit tested in tests/flows.test.ts and tests/onboarding.express.ui.test.ts).
 import type { CatalogEntry } from "@mini/types";
-import type { InstallReview, LocalPortalStatus, ModelProvider, ProviderDiscovery } from "../../api/client";
+import type { DetectedAgent, DetectedState, DetectedView, InstallReview, LocalPortalStatus, ModelProvider, ProviderDiscovery } from "../../api/client";
 
 export type Start = "me" | "org" | "portal";
 export type Step = "welcome" | "workspace" | "team" | "engine" | "apps" | "model" | "account" | "managed" | "portal" | "done";
@@ -196,3 +196,74 @@ export function portalUrlOf(st: Pick<LocalPortalStatus, "listenUrl"> | undefined
 }
 /** The command for operators who host the portal on another server. */
 export const portalCommand = (listen: string, seedDemo: boolean) => `mini portal --data ~/mini-portal --listen ${listen.trim() || DEFAULT_LISTEN}${seedDemo ? " --seed-demo" : ""}`;
+
+// ------------------------------------------------------------------ coding agents Mini already detected (the same source as Settings, Models)
+
+/** Detected agents that can take a turn now: ready, switched on for the Agent, and with at least one model. */
+export const usableAgents = (v?: DetectedView): DetectedAgent[] =>
+  (v?.agents ?? []).filter((a) => a.state === "ready" && a.registration?.allowTurns === true && (a.registration.status?.models.length ?? 0) > 0);
+/** Detected agents still being checked: they may yet become usable. */
+export const pendingAgents = (v?: DetectedView): DetectedAgent[] => (v?.agents ?? []).filter((a) => a.state === "checking");
+/** "Has a model": a saved provider, or a detected agent that is ready. */
+export const hasModel = (providers: Pick<ModelProvider, "kind">[], v?: DetectedView): boolean => providers.length > 0 || usableAgents(v).length > 0;
+/** The ready agents' names for a sentence: "Claude Code", "Claude Code and Codex", "Claude Code, Codex and Gemini". */
+export function agentSummary(agents: Pick<DetectedAgent, "name">[]): string {
+  const n = agents.map((a) => a.name);
+  return n.length < 2 ? (n[0] ?? "") : `${n.slice(0, -1).join(", ")} and ${n[n.length - 1]}`;
+}
+
+// ------------------------------------------------------------------ detected tools, one row per tool
+/** The tool an agent belongs to: its detection id up to the first colon (`claude:naga` is a profile of `claude`). */
+const toolKey = (a: Pick<DetectedAgent, "id">) => a.id.split(":")[0];
+/** "Claude Code - naga" reads as the tool "Claude Code". */
+const toolName = (a: Pick<DetectedAgent, "name">) => a.name.replace(/\s+[-\u2013\u00b7]\s+.*$/, "");
+
+export interface AgentGroup {
+  key: string;
+  /** The tool's name; a lone account keeps its full name. */
+  tool: string;
+  agents: DetectedAgent[];
+  /** The combined state: ready if any account is ready; else checking if any is; else the worst one. */
+  state: DetectedState;
+  counts: Partial<Record<DetectedState, number>>;
+}
+/** Worst first, for a group with nothing ready and nothing still checking. */
+const WORST_FIRST: DetectedState[] = ["unreachable", "needsSignIn", "locked", "installed", "removed"];
+
+/** One group per tool, in the order tools first appear. */
+export function groupAgents(agents: DetectedAgent[]): AgentGroup[] {
+  const by = new Map<string, DetectedAgent[]>();
+  for (const a of agents) by.set(toolKey(a), [...(by.get(toolKey(a)) ?? []), a]);
+  return [...by].map(([key, list]) => {
+    const counts: AgentGroup["counts"] = {};
+    for (const a of list) counts[a.state] = (counts[a.state] ?? 0) + 1;
+    const state = counts.ready ? "ready" : counts.checking ? "checking" : (WORST_FIRST.find((x) => counts[x]) ?? list[0].state);
+    return { key, tool: list.length === 1 ? list[0].name : toolName(list[0]), agents: list, state, counts };
+  });
+}
+
+const COUNT_WORDS: Record<DetectedState, (n: number) => string> = {
+  ready: (n) => `${n} ready`,
+  checking: (n) => `${n} checking`,
+  needsSignIn: (n) => `${n} ${n === 1 ? "needs" : "need"} sign-in`,
+  unreachable: (n) => `${n} unreachable`,
+  installed: (n) => `${n} installed`,
+  locked: (n) => `${n} locked`,
+  removed: (n) => `${n} removed`,
+};
+/** "7 accounts" when they agree, "7 accounts · 5 ready, 2 need sign-in" when they do not; empty for a lone account. */
+export function groupSummary(g: AgentGroup): string {
+  const n = g.agents.length;
+  if (n < 2) return "";
+  const parts = (Object.keys(g.counts) as DetectedState[]).map((k) => COUNT_WORDS[k](g.counts[k] ?? 0));
+  return `${n} accounts${parts.length > 1 ? ` \u00b7 ${parts.join(", ")}` : ""}`;
+}
+
+/** "Found Claude Code and Codex, ready to use." from the names of what the person sees; long lists end in "N more". */
+export function foundSummary(names: string[]): string {
+  const n = [...new Set(names)];
+  if (!n.length) return "";
+  const list = n.length <= 3 ? n : [...n.slice(0, 2), `${n.length - 2} more`];
+  const text = list.length === 1 ? list[0] : `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}`;
+  return `Found ${text}, ready to use.`;
+}

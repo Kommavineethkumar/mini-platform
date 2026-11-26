@@ -202,6 +202,13 @@ button { -webkit-tap-highlight-color: transparent; }
 .shell.setup .setup-main { background: var(--ground); overflow: auto; }
 .setup-band { padding-right: 12px; }
 .setup-drag { position: absolute; left: 0; top: 0; width: var(--sbw); height: var(--band-h); z-index: 6; -webkit-app-region: drag; }
+/* Narrow window during first run: the locked sidebar (252px) would squeeze the card to a sliver and push Continue off
+   screen. The page already names the steps in its own stepper, so the sidebar steps aside and the card gets the width. */
+@media (max-width: 720px) {
+  /* biome-ignore lint/complexity/noImportantStyles: the frame sets --sbw inline on .shell (Frame.tsx), which only !important can override */
+  .shell.setup { --sbw: 0px !important; }
+  .shell.setup > .sidebar, .shell.setup > .setup-drag { display: none; }
+}
 .boot { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 12px; color: var(--muted); text-align: center; padding: 24px; background: var(--ground); }
 .sc-grid { display: grid; grid-template-columns: 1fr auto; gap: 8px 24px; font-size: var(--fs-body); align-items: center; }
 .sc-grid .k { display: flex; gap: 4px; justify-content: flex-end; align-items: center; min-height: 20px; }
@@ -216,19 +223,24 @@ button { -webkit-tap-highlight-color: transparent; }
 /* ---------------------------------------------------------------- first run (pages/onboarding) */
 .onb-wrap { flex: 1; min-height: 0; overflow: auto; display: flex; justify-content: center; align-items: flex-start;
   padding: max(28px, calc(9 * var(--dvh)), calc(var(--safe-top) + 16px)) calc(16px + var(--safe-right)) calc(32px + var(--bottom-inset)) calc(16px + var(--safe-left)); }
-.onb-card { position: relative; width: 600px; max-width: 100%; display: flex; flex-direction: column; box-shadow: var(--win-shadow); border-radius: var(--r-2xl); overflow: hidden; animation: mini-rise var(--dur-enter) var(--ease) backwards; }
-.onb-dots { display: flex; gap: 4px; padding: 14px 24px 0; height: 3px; box-sizing: content-box; }
-.onb-dots > span { flex: 1; height: 3px; border-radius: 2px; background: var(--hair2); transition: background-color var(--dur-layout) var(--ease); }
-.onb-dots > span.on { background: var(--sys-accent); }
-.onb-dots > span.cur { background: color-mix(in srgb, var(--sys-accent) 55%, var(--hair2)); }
-.onb-step { display: flex; flex-direction: column; min-height: 0; }
+.onb-card { position: relative; width: 600px; max-width: 100%; max-height: 100%; min-height: 0; display: flex; flex-direction: column; box-shadow: var(--win-shadow); border-radius: var(--r-2xl); overflow: hidden; animation: mini-rise var(--dur-enter) var(--ease) backwards; }
+.onb-dots { padding: 14px 24px 0; }
+/* The card is never taller than the window: the body scrolls inside it and the footer (step count, actions) stays at the bottom. */
+.onb-step { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
 .onb-step.fwd .onb-head, .onb-step.fwd .onb-body { animation: onb-in-r var(--dur-layout) var(--ease) backwards; }
 .onb-step.back .onb-head, .onb-step.back .onb-body { animation: onb-in-l var(--dur-layout) var(--ease) backwards; }
 .onb-step .onb-body { animation-delay: 30ms !important; }
 @keyframes onb-in-r { from { opacity: 0; transform: translateX(10px) } to { opacity: 1; transform: none } }
 @keyframes onb-in-l { from { opacity: 0; transform: translateX(-10px) } to { opacity: 1; transform: none } }
-.onb-head { padding: 20px 24px 6px; }
-.onb-body { padding: 12px 24px 20px; display: flex; flex-direction: column; gap: 12px; min-height: 120px; }
+.onb-head { padding: 20px 24px 6px; flex: none; }
+.onb-body { padding: 12px 24px 20px; display: flex; flex-direction: column; gap: 12px; min-height: 0; flex: 1 1 auto; overflow-y: auto; overscroll-behavior: contain; }
+.onb-foot { flex: none; }
+.onb-foot .num { white-space: nowrap; }
+@media (max-width: 420px) {
+  .onb-foot { flex-wrap: wrap; row-gap: 8px; }
+  .onb-group .onb-detect { flex-wrap: wrap; }
+  .onb-group .onb-detect-tx { flex: 1 1 140px; }
+}
 .onb-foot { border-top: 1px solid var(--hair); padding: 12px 16px 12px 24px; display: flex; align-items: center; gap: 8px; background: color-mix(in srgb, var(--wash) 55%, transparent); }
 .onb-mark { width: 52px; height: 52px; border-radius: 14px; background: linear-gradient(160deg, color-mix(in srgb, var(--sys-accent) 82%, var(--on-accent)), var(--sys-accent)); color: var(--on-accent); display: inline-flex; align-items: center; justify-content: center; font-size: 24px; font-weight: 700; letter-spacing: -.04em; box-shadow: inset 0 1px 0 rgba(255,255,255,.3), 0 6px 16px -6px color-mix(in srgb, var(--sys-accent) 60%, transparent); }
 .onb-mark.busy { width: 44px; height: 44px; border-radius: 13px; }

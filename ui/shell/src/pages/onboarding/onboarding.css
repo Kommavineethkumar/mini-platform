@@ -117,3 +117,8 @@
   .onb-press, .onb-radio, .onb-more > summary::before, .onb-row, .onb-check-box { transition: none; }
   .onb-press:active:not(:disabled):not([aria-disabled="true"]) { transform: none; }
 }
+
+/* One detected tool with several accounts: the row, and (opened by the person) the accounts under it. */
+.onb-group { display: flex; flex-direction: column; gap: 4px; }
+.onb-accounts { list-style: none; margin: 0; padding: 0 0 0 var(--sp-6); display: flex; flex-direction: column; gap: 4px; }
+.onb-account { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 4px 8px; border-radius: var(--onb-r-inner); background: var(--raised); box-shadow: inset 0 0 0 1px var(--hair); }

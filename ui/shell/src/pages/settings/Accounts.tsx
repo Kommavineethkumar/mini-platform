@@ -1,10 +1,11 @@
 // Accounts and organisations (PM4): connected portals, connect / join, leave, what the org manages.
-import { useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import type { AccountNode, ContextsTree } from "@mini/types";
-import { Avatar, Button, Dialog, Empty, ErrorNote, Field, Icon, Locked, Pill, Segmented } from "@mini/kit";
+import { Avatar, Button, Dialog, Empty, ErrorNote, Field, Icon, Locked, Pill, Segmented, Spinner } from "@mini/kit";
 import { api } from "../../api/client";
 import { apps as appsSignal, refreshApps, refreshContexts, rulesTick, switchContext } from "../../state";
 import { useContexts } from "../common/data";
+import { connectError, type ConnectFailure } from "../common/errors";
 import { useAction, useLoad, useWatch } from "../common/hooks";
 import { plural } from "../common/format";
 import { ConfirmDialog, Loading } from "../common/ui";
@@ -80,11 +81,28 @@ function AccountCard({ first, acct, tree, orgRules, onLeave, onOpen }: { first: 
   );
 }
 
+/** The fields a failure points at: a wrong password is "email or password", so both; other errors name one field. */
+const atFault = (field: ConnectFailure["field"]): ReadonlyArray<"portal" | "email" | "password" | "invite"> => (field === "password" ? ["email", "password"] : field ? [field] : []);
+/** The message under the form; each field at fault points at it. */
+export const CONNECT_ERROR_ID = "connect-error";
+
 /** Form state and submit for connecting an account; shared by the dialog and onboarding. */
 export function useConnect(initial: Partial<ConnectForm> | undefined, onDone: (message: string, res: unknown) => void) {
   const [f, setF] = useState<ConnectForm>({ mode: "signin", portal: "", email: "", password: "", name: "", invite: "", ...initial });
   const [errs, setErrs] = useState<ReturnType<typeof validateConnect>>({});
-  const act = useAction();
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<ConnectFailure | undefined>();
+  const attempt = useRef<{ id: number; abort?: AbortController }>({ id: 0 });
+  /** Wraps the fields, so focus can be moved to the first field, an invalid one, or the one an error names. */
+  const root = useRef<HTMLDivElement>(null);
+  const [focusReq, setFocusReq] = useState<{ n: number; field?: ConnectFailure["field"] | "invalid" | "first" }>({ n: 1, field: "first" });
+  const askFocus = (field: NonNullable<typeof focusReq.field>) => setFocusReq((x) => ({ n: x.n + 1, field }));
+  // A stale network error goes when the connection comes back; the person's input is never touched.
+  useEffect(() => {
+    const on = () => setFailure((x) => (x?.transient ? undefined : x));
+    window.addEventListener("online", on);
+    return () => window.removeEventListener("online", on);
+  }, []);
   const set = (patch: Partial<ConnectForm>) => {
     setF((x) => {
       const next = { ...x, ...patch };
@@ -92,36 +110,94 @@ export function useConnect(initial: Partial<ConnectForm> | undefined, onDone: (m
       return next;
     });
     setErrs({});
+    setFailure(undefined);
   };
   const go = async () => {
+    if (attempt.current.id && busy) return;
     const e = validateConnect(f);
     setErrs(e);
-    if (Object.keys(e).length) return;
+    if (Object.keys(e).length) { askFocus("invalid"); return; }
     const body = connectBody(f);
-    const res = await act.run(() => api.connectAccount(body));
-    setF((x) => ({ ...x, password: "" }));
-    if (res !== undefined) onDone(connectDoneText(f.mode), res);
+    const id = attempt.current.id + 1;
+    const abort = typeof AbortController === "undefined" ? undefined : new AbortController();
+    attempt.current = { id, abort };
+    setFailure(undefined);
+    setBusy(true);
+    try {
+      const res = await api.connectAccount(body, abort ? { signal: abort.signal } : undefined);
+      if (attempt.current.id !== id) return;
+      setF((x) => ({ ...x, password: "" }));
+      onDone(connectDoneText(f.mode), res);
+    } catch (err) {
+      if (attempt.current.id === id) {
+        const failed = connectError(err);
+        setFailure(failed);
+        if (failed.field) askFocus(failed.field);
+      }
+    } finally {
+      if (attempt.current.id === id) setBusy(false);
+    }
   };
-  return { f, set, errs, go, busy: act.busy, error: act.error };
+  /** Stop waiting. The form keeps everything, password included. */
+  const cancel = () => {
+    attempt.current.abort?.abort();
+    attempt.current = { id: attempt.current.id + 1 };
+    setBusy(false);
+    askFocus("first");
+  };
+  // Escape while the portal is being checked is Cancel, and nothing else: it must not close the dialog or skip onboarding.
+  useEffect(() => {
+    if (!busy) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      cancel();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [busy]);
+  useEffect(() => {
+    if (!focusReq.field) return;
+    const q = { invalid: '[aria-invalid="true"]', first: "input", portal: '[name="portal"]', email: '[name="email"]', password: '[name="password"]', invite: '[name="invite"]' }[focusReq.field];
+    const el = root.current?.querySelector<HTMLInputElement>(q) ?? root.current?.querySelector<HTMLInputElement>("input");
+    el?.focus();
+    if (focusReq.field === "password") el?.select();
+  }, [focusReq]);
+  return { f, set, errs, go, busy, cancel, root, error: failure?.message, detail: failure?.detail, atFault: atFault(failure?.field) };
+}
+
+/** Visible progress while the portal is checked: a spinner and Cancel at once, and a longer-wait line after a few seconds. */
+function ConnectProgress({ onCancel }: { onCancel: () => void }) {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => { const t = setTimeout(() => setSlow(true), 6000); return () => clearTimeout(t); }, []);
+  return (
+    <div role="status" style={{ display: "flex", gap: 8, alignItems: "center" }}>
+      <Spinner size={14} /><span class="muted" style={{ flex: 1 }}>{slow ? "Still waiting for the portal. You can cancel and check the address." : "Checking the portal"}</span>
+      <Button kind="ghost" onClick={onCancel}>Cancel</Button>
+    </div>
+  );
 }
 
 export function ConnectFields({ c }: { c: ReturnType<typeof useConnect> }) {
   const { f, set, errs, go } = c;
   const inv = parseInvite(f.invite);
   return (
-    <>
+    <div ref={c.root} style={{ display: "contents" }}>
       <Segmented<ConnectForm["mode"]> label="How to connect" value={f.mode} onChange={(m) => set({ mode: m })} items={[{ value: "signin", label: "Sign in" }, { value: "invite", label: "I have an invite" }, { value: "create", label: "Create an account" }]} />
-      {f.mode === "invite" && <Field label="Invite link or token" value={f.invite} onInput={(v) => { const p = parseInvite(v); set({ invite: v, ...(p?.portalUrl ? { portal: p.portalUrl } : {}) }); }} placeholder="https://acme.mini.host/invite/..." error={errs.invite} mono autoFocus />}
-      <Field label="Portal address" value={f.portal} onInput={(v) => set({ portal: v })} placeholder="acme.mini.host" error={errs.portal} mono autoFocus={f.mode === "signin"}
+      {f.mode === "invite" && <Field label="Invite link or token" name="invite" invalid={c.atFault.includes("invite")} describedBy={CONNECT_ERROR_ID} onEnter={go} value={f.invite} onInput={(v) => { const p = parseInvite(v); set({ invite: v, ...(p?.portalUrl ? { portal: p.portalUrl } : {}) }); }} placeholder="https://acme.mini.host/invite/..." error={errs.invite} mono autoFocus />}
+      <Field label="Portal address" name="portal" invalid={c.atFault.includes("portal")} describedBy={CONNECT_ERROR_ID} onEnter={go} value={f.portal} onInput={(v) => set({ portal: v })} placeholder="acme.mini.host" error={errs.portal} mono autoFocus={f.mode !== "invite"}
         hint={inv?.portalUrl ? "Taken from your invite link." : normalisePortalUrl(f.portal) ? `Mini connects to ${normalisePortalUrl(f.portal)}` : undefined} />
-      {f.mode !== "signin" && <Field label="Your name" value={f.name} onInput={(v) => set({ name: v })} error={errs.name} />}
-      <Field label="Email" type="email" value={f.email} onInput={(v) => set({ email: v })} error={errs.email} />
-      <Field label={f.mode === "signin" ? "Password" : "Choose a password"} type="password" value={f.password} onInput={(v) => set({ password: v })} onEnter={go} error={errs.password}
+      {f.mode !== "signin" && <Field label="Your name" name="name" onEnter={go} value={f.name} onInput={(v) => set({ name: v })} error={errs.name} />}
+      <Field label="Email" name="email" invalid={c.atFault.includes("email")} describedBy={CONNECT_ERROR_ID} type="email" onEnter={go} value={f.email} onInput={(v) => set({ email: v })} error={errs.email} />
+      <Field label={f.mode === "signin" ? "Password" : "Choose a password"} name="password" invalid={c.atFault.includes("password")} describedBy={CONNECT_ERROR_ID} type="password" value={f.password} onInput={(v) => set({ password: v })} onEnter={go} error={errs.password}
         hint={<span style={{ display: "inline-flex", gap: 5, alignItems: "center" }}><Icon name="lock" size={12} />Your portal token is kept in the vault.</span>} />
-      {f.mode === "create" && <Field label="Setup code (optional)" type="password" value={f.setupCode ?? ""} onInput={(v) => set({ setupCode: v })} onEnter={go}
+      {f.mode === "create" && <Field label="Setup code (optional)" name="setupCode" type="password" value={f.setupCode ?? ""} onInput={(v) => set({ setupCode: v })} onEnter={go}
         hint="Creating the first operator account? Enter the setup code printed in the terminal where the portal started (it works once and expires after 24 hours). For open sign-up, leave this blank. If sign-up is closed, ask for an invite." />}
-      <ErrorNote error={c.error} />
-    </>
+      {c.busy && <ConnectProgress onCancel={c.cancel} />}
+      <ErrorNote id={CONNECT_ERROR_ID} error={c.error} />
+      {c.error && c.detail && <details class="muted" style={{ fontSize: "var(--fs-meta)" }}><summary>Technical detail</summary><span class="mono">{c.detail}</span></details>}
+    </div>
   );
 }
 
