@@ -142,6 +142,78 @@ describe("adapter selection", () => {
     expect(P.iframeSrc.value.b).toBe("https://b.example/two");
   });
 
+  it("navigating a frame tab drops the previous page's title, which a cross-origin frame can never replace", async () => {
+    P.mode.value = "iframe";
+    useEngines("system");
+    await open("a", "https://a.example/");
+    await S.dispatch({ type: "update", id: "a", patch: { title: "A page" } });
+    await P.navigate("a", "https://b.example/");
+    expect(tab("a").title).toBe("");
+    P.onFrameLoad("a");
+    await vi.waitFor(() => expect(tab("a").title).toBe("b.example"));
+  });
+
+  describe("a frame tab's own back/forward list", () => {
+    const at = (id: string) => S.tabs.value.tabs.find((t) => t.id === id) ?? { url: "(missing)" };
+    const tour = async () => {
+      P.mode.value = "iframe";
+      useEngines("system");
+      await open("a", "https://a.example/");
+      for (const u of ["https://b.example/", "https://c.example/"]) await P.navigate("a", u);
+    };
+
+    it("goes back and forward through the pages the tab showed, with its address and frame following", async () => {
+      await tour();
+      expect(P.pages.value.a).toMatchObject({ canBack: true, canForward: false });
+      await P.control("a", "back"); await P.control("a", "back");
+      expect(at("a").url).toBe("https://a.example/");
+      expect(P.iframeSrc.value.a).toBe("https://a.example/");
+      expect(P.pages.value.a).toMatchObject({ canBack: false, canForward: true });
+      await P.control("a", "forward");
+      expect([at("a").url, P.iframeSrc.value.a]).toEqual(["https://b.example/", "https://b.example/"]);
+      expect(P.pages.value.a).toMatchObject({ canBack: true, canForward: true });
+    });
+
+    it("does not count going back or forward as a new visit in history", async () => {
+      await tour();
+      await S.flushHistory();
+      const before = S.history.value.length;
+      await P.control("a", "back"); await P.control("a", "forward");
+      await S.flushHistory();
+      expect(S.history.value).toHaveLength(before);
+    });
+
+    it("drops the pages ahead when it goes somewhere new from an earlier one", async () => {
+      await tour();
+      await P.control("a", "back"); await P.control("a", "back");
+      await P.navigate("a", "https://d.example/");
+      expect(P.pages.value.a).toMatchObject({ canBack: true, canForward: false });
+      await P.control("a", "back");
+      expect(at("a").url).toBe("https://a.example/");
+      await P.control("a", "forward");
+      expect(P.iframeSrc.value.a).toBe("https://d.example/");
+    });
+
+    it("keeps its place on reload, and does nothing at the ends", async () => {
+      await tour();
+      await P.control("a", "back");
+      await P.control("a", "reload");
+      expect(P.pages.value.a).toMatchObject({ canBack: true, canForward: true });
+      expect(at("a").url).toBe("https://b.example/");
+      await P.control("a", "forward");
+      await P.control("a", "forward");
+      expect(at("a").url).toBe("https://c.example/");
+    });
+
+    it("has nothing to go back to from the new-tab page until a second web page is shown", async () => {
+      P.mode.value = "iframe";
+      useEngines("system");
+      await open("a", "mini://newtab");
+      await P.navigate("a", "https://a.example/");
+      expect(P.pages.value.a).toMatchObject({ canBack: false, canForward: false });
+    });
+  });
+
   it("mixes engines: one tab chosen for Chromium while Mini browses with Built-in", async () => {
     useEngines("system");
     await open("a", "https://a.example/", { activate: false });

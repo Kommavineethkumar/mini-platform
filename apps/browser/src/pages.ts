@@ -22,6 +22,7 @@ import { hostRole, iframeRect, isVisible, mini, refreshRect, standalone, viewIns
 import { occlusionHolders, setLocalOcclusion } from "./shell";
 import { refreshFrame } from "./overlay";
 import { PageLoads } from "./pageLoads";
+import { canBack, canForward, step, trailAt, visit, type Trail } from "./core/trail";
 import { wv, type InspectOptions, type NavigationResult, type WebviewEvent } from "./webview";
 import { activeTab, dispatch, noteTitle, noteVisit, settings, tabs, uid } from "./state";
 import { engineFailureText, needsAsk, shortName, siteOf, type AskFor, type EngineKind, type Target } from "./engines/model";
@@ -110,6 +111,10 @@ const setPage = (tabId: string, patch: Partial<PageInfo>) => {
 };
 
 export const frameRef = (tabId: string) => (el: HTMLIFrameElement | null) => { if (el) frames.set(tabId, el); else frames.delete(tabId); };
+/** Each frame tab's own back/forward list (see core/trail). Kept across snooze and restore while the tab is still at its address; gone when the tab is. */
+const trails = new Map<string, Trail>();
+const trailOf = (tab: Tab): Trail => trailAt(trails.get(tab.id), tab.url);
+const trailState = (t: Trail) => ({ canBack: canBack(t), canForward: canForward(t) });
 const held = (tabId: string) => !!pages.value[tabId]?.wvId || !!iframeSrc.value[tabId];
 const heldTabs = () => [...new Set([...Object.entries(pages.value).filter(([, p]) => p.wvId).map(([id]) => id), ...Object.keys(iframeSrc.value)])];
 const iframeIsolationError = (tab: Tab) => tab.private || tab.agent ? "Private and agent tabs require an isolated browser engine; they cannot open in a preview frame."
@@ -907,7 +912,7 @@ export function ensurePage(tab: Tab): Promise<void> {
       const failure = iframeIsolationError(tab) ?? (pendingTransferOwners.get(tab.id)?.wvId ? iframeReplacementError : undefined);
       if (failure) { setPage(tab.id, { failed: failure, loading: false }); return; }
       iframeSrc.value = { ...iframeSrc.value, [tab.id]: tab.url };
-      setPage(tab.id, { loading: true, loadStart: Date.now(), failed: undefined });
+      setPage(tab.id, { loading: true, loadStart: Date.now(), failed: undefined, ...trailState(trailOf(tab)) });
       return;
     }
     await createNative(tab, target);
@@ -1028,7 +1033,7 @@ async function createNative(tab: Tab, target: Target = targetFor(tab), replacing
       if (failure) setPage(tab.id, { failed: failure, loading: false, starting: undefined });
       else {
         iframeSrc.value = { ...iframeSrc.value, [tab.id]: tab.url };
-        setPage(tab.id, { loading: true, loadStart: Date.now(), failed: undefined, starting: undefined });
+        setPage(tab.id, { loading: true, loadStart: Date.now(), failed: undefined, starting: undefined, ...trailState(trailOf(tab)) });
       }
       for (const t of tabs.value.tabs) if (t.id !== tab.id && !t.sleeping && !t.snoozedUntil && isWebUrl(t.url)) void ensurePage(t);
     } else {
@@ -1310,6 +1315,7 @@ export function startPageEffects() {
       const live = new Set(tabs.value.tabs.filter((t) => !t.snoozedUntil).map((t) => t.id));
       for (const id of Object.keys(pages.value)) if (!live.has(id)) void closePage(id);
       for (const id of Object.keys(iframeSrc.value)) if (!live.has(id)) void closePage(id);
+      for (const id of [...trails.keys()]) if (!tabs.value.tabs.some((t) => t.id === id)) trails.delete(id);
       for (const id of Object.keys(blockedTabs.value)) if (!tabs.value.tabs.some((t) => t.id === id)) forgetBlocked(id);
       dropThumbs(new Set(tabs.value.tabs.map((t) => t.id)));
     }),
@@ -1344,12 +1350,17 @@ export async function navigate(tabId: string, url: string, opts: { record?: bool
   if (mode.value === "iframe" && !isOff(pages.value[tabId]) && targetFor(t).kind === "native") {
     const failure = iframeIsolationError(t);
     if (failure) { setPage(tabId, { failed: failure, loading: false }); return; }
+    // A page of the Browser's own (new tab) is not somewhere Back can return a frame to, so the list starts at the first web page.
+    const trail = visit(isWebUrl(tab.url) ? trailAt(trails.get(tabId), tab.url) : { urls: [], i: -1 }, url);
+    trails.set(tabId, trail);
     if (!held(tabId)) {
       await ensurePage(t);
       if (!iframeSrc.value[tabId]) return;
     }
     iframeSrc.value = { ...iframeSrc.value, [tabId]: url };
-    setPage(tabId, { loading: true, loadStart: Date.now() });
+    setPage(tabId, { loading: true, loadStart: Date.now(), ...trailState(trail) });
+    // A cross-origin frame never reports its title, so the previous page's title would stay on the tab; drop it and let onFrameLoad name the new page.
+    if (t.title) await dispatch({ type: "update", id: tabId, patch: { title: "" } });
     if (opts.record !== false) noteVisit(t, url, hostOf(url));
     return;
   }
@@ -1652,12 +1663,24 @@ export async function control(tabId: string, op: "back" | "forward" | "reload" |
     }
     return;
   }
+  const tab = tabs.value.tabs.find((x) => x.id === tabId);
+  if (tab && iframeSrc.value[tabId] && (op === "back" || op === "forward")) {
+    // A frame keeps no history we can read, so the tab's own list decides where Back and Forward go. This is not a new visit.
+    const from = trailOf(tab), to = step(from, op);
+    if (to === from) return;
+    trails.set(tabId, to);
+    const url = to.urls[to.i] ?? tab.url;
+    await dispatch({ type: "update", id: tabId, patch: { url, title: "" } });
+    iframeSrc.value = { ...iframeSrc.value, [tabId]: url };
+    setPage(tabId, { loading: true, loadStart: Date.now(), ...trailState(to) });
+    return;
+  }
   const w = sameOrigin(tabId);
   if (op === "reload") {
     if (w) { w.location.reload(); } else { const src = iframeSrc.value[tabId]; if (src) { iframeSrc.value = { ...iframeSrc.value, [tabId]: "about:blank" }; setTimeout(() => { iframeSrc.value = { ...iframeSrc.value, [tabId]: src }; }, 30); } }
     setPage(tabId, { loading: true, loadStart: Date.now() });
   } else if (op === "stop") { try { w?.stop(); } catch { /* ignore */ } setPage(tabId, { loading: false }); }
-  else if (w) { op === "back" ? w.history.back() : w.history.forward(); }
+  else if (w) { if (op === "back") w.history.back(); else w.history.forward(); }
   else throw new MiniApiError("unsupported_role", "Back and forward need the Mini desktop app. This preview can't control other sites.");
 }
 

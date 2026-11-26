@@ -146,14 +146,20 @@ export async function refreshTabs() {
 
 // ---------------------------------------------------------------- history
 
-let pendingVisits: { url: string; title?: string; at: number; by: "you" | "agent"; run?: string; runName?: string; profile?: string }[] = [];
+type PendingVisit = { url: string; title?: string; at: number; by: "you" | "agent"; run?: string; runName?: string; profile?: string };
+/** Visits not yet written to the Browser's own list. They are written at once: a quit or a stopped host a second later must not lose them. */
+let unsavedVisits: PendingVisit[] = [];
+/** Visits and title patches waiting for the debounced flush, which patches titles and tells the host (with the final title). */
+let pendingVisits: PendingVisit[] = [];
 let pendingTitles: { url: string; title: string }[] = [];
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
 
 /** Record a visit. Private tabs are dropped here and nowhere else gets to see them (not the Browser's list, not the host's). */
 export function noteVisit(tab: Tab, url: string, title?: string) {
   if (tab.private) return;
-  pendingVisits.push({ url, title, at: Date.now(), by: tab.agent ? "agent" : "you", ...(tab.agent && tab.run ? { run: tab.run.id, runName: tab.run.name } : {}), ...(tab.profile && !tab.agent ? { profile: tab.profile } : {}) });
+  const v: PendingVisit = { url, title, at: Date.now(), by: tab.agent ? "agent" : "you", ...(tab.agent && tab.run ? { run: tab.run.id, runName: tab.run.name } : {}), ...(tab.profile && !tab.agent ? { profile: tab.profile } : {}) };
+  unsavedVisits.push(v); pendingVisits.push(v);
+  queueMicrotask(() => { void saveVisits(); });
   schedule();
 }
 export function noteTitle(tab: Tab, url: string, title: string) {
@@ -163,24 +169,38 @@ export function noteTitle(tab: Tab, url: string, title: string) {
 }
 function schedule() { if (!flushTimer) flushTimer = setTimeout(() => { flushTimer = null; void flushHistory(); }, 1200); }
 
-export function flushHistory(): Promise<void> {
-  if (!pendingVisits.length && !pendingTitles.length) return Promise.resolve();
-  const visits = pendingVisits, titles = pendingTitles;
-  pendingVisits = []; pendingTitles = [];
+function saveVisits(): Promise<void> {
+  if (!unsavedVisits.length) return Promise.resolve();
+  const visits = unsavedVisits;
+  unsavedVisits = [];
   return enqueue(async () => {
     let list: HistoryEntry[] = [];
     try { list = (await mini.kv.get<HistoryEntry[]>(KV.history)) ?? []; } catch { list = history.value; }
-    // visits and title patches were queued in time order; replay: titles after the visits they belong to
     for (const v of visits) list = recordVisit(list, { url: v.url, title: v.title, at: v.at }, { by: v.by, run: v.run, runName: v.runName, profile: v.profile });
-    for (const t of titles) list = updateTitle(list, t.url, t.title);
     history.value = list;
     try { await mini.kv.set(KV.history, list); } catch (e) { console.warn("history not saved", e); }
+  });
+}
+
+export async function flushHistory(): Promise<void> {
+  await saveVisits();
+  if (!pendingVisits.length && !pendingTitles.length) return;
+  const visits = pendingVisits, titles = pendingTitles;
+  pendingVisits = []; pendingTitles = [];
+  await enqueue(async () => {
+    if (titles.length) {
+      let list: HistoryEntry[] = [];
+      try { list = (await mini.kv.get<HistoryEntry[]>(KV.history)) ?? []; } catch { list = history.value; }
+      for (const t of titles) list = updateTitle(list, t.url, t.title);
+      history.value = list;
+      try { await mini.kv.set(KV.history, list); } catch (e) { console.warn("history not saved", e); }
+    }
     await mirrorToHost(visits, titles);
   });
 }
 
 /** Tell the host about each visit, so its history (sealed, with who opened it) is complete. Failures are not the Browser's problem. */
-async function mirrorToHost(visits: typeof pendingVisits, titles: typeof pendingTitles) {
+async function mirrorToHost(visits: PendingVisit[], titles: { url: string; title: string }[]) {
   if (!visits.length) return;
   const latestTitle = new Map(titles.map((t) => [t.url, t.title] as const));
   const posted: HistoryEntry[] = [];

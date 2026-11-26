@@ -34,6 +34,10 @@ export function Omnibox({ tab, engineBadge, apiRef, onGo, onBeside, onAsk, onSwi
   // The suggestions drop over the page: the shell shows a snapshot of a native page instead of hiding it.
   useOcclusion(open, "omnibox");
   useEffect(() => { setSel(0); moved.current = false; }, [rows.length, text]);
+  // Focus swaps the short display text for the full address. A select() made inside the focus handler runs against the old, shorter
+  // value and collapses to the caret once the new one renders, so typing would append to the URL. Select again after that render.
+  const selectAfterFocus = useRef(false);
+  useEffect(() => { if (focused && selectAfterFocus.current) { selectAfterFocus.current = false; input.current?.select(); } }, [focused, text]);
 
   const sec = securityOf(url);
   const shown = focused ? text : fieldText(url);
@@ -78,7 +82,7 @@ export function Omnibox({ tab, engineBadge, apiRef, onGo, onBeside, onAsk, onSwi
           aria-activedescendant={open ? `sug-${sel}` : undefined} spellcheck={false} autocomplete="off" autocapitalize="off" title={url || undefined}
           placeholder={tab?.private ? "Private tab: search or type an address" : "Search or type an address"} value={shown}
           class={focused ? "" : "idle"}
-          onFocus={(e) => { setFocused(true); setText(blank ? "" : url); setEdited(false); (e.currentTarget as HTMLInputElement).select(); }}
+          onFocus={(e) => { selectAfterFocus.current = true; setFocused(true); setText(blank ? "" : url); setEdited(false); (e.currentTarget as HTMLInputElement).select(); }}
           onBlur={() => { setTimeout(() => { setFocused(false); setEdited(false); }, 120); }}
           onInput={(e) => { setText((e.target as HTMLInputElement).value); setEdited(true); }}
           onKeyDown={onKey} />

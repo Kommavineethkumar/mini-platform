@@ -85,6 +85,14 @@ describe("visits are mirrored to the host", () => {
   });
 });
 
+describe("a visit is saved at once, not after the flush delay", () => {
+  it("reaches storage without waiting for the debounced flush, so a quit right after the visit keeps it", async () => {
+    S.noteVisit(tab(), "https://quick.example/", "quick.example");
+    await vi.waitFor(() => expect(JSON.stringify([...store.values()])).toContain("https://quick.example/"));
+    await S.flushHistory();
+  });
+});
+
 describe("the History page", () => {
   let root: HTMLDivElement;
   beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); });
