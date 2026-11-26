@@ -1,5 +1,9 @@
 export interface RelayConfig {
-  mode: "quick" | "named";
+  mode: "quick" | "named" | "direct";
+  /** Direct mode: the https address the person's own reverse proxy serves. */
+  publicUrl?: string;
+  /** Direct mode: id of the connected account that signs in; empty means the only connected account. */
+  signInAccount?: string;
   autoStart: boolean;
   preventSleep: boolean;
   publicHostname: string;
@@ -97,10 +101,24 @@ export const TUNNEL_OPTIONS: { value: RelayConfig["tunnelProtocol"]; label: stri
 
 /** Empty means keep the stored token. Never copy a token from a read response into a draft. */
 export function relayBody(config: RelayConfig, tunnelToken: string): RelayConfig & { tunnelToken?: string } {
-  return { ...config, publicHostname: config.publicHostname.trim(), ...(config.mode === "named" && tunnelToken.trim() ? { tunnelToken: tunnelToken.trim() } : {}) };
+  // The host replaces the whole config on save, so tunnel settings go back unchanged in every mode.
+  const direct = config.mode === "direct" ? { publicUrl: (config.publicUrl ?? "").trim(), signInAccount: (config.signInAccount ?? "").trim() } : {};
+  return { ...config, ...direct, publicHostname: config.publicHostname.trim(), ...(config.mode === "named" && tunnelToken.trim() ? { tunnelToken: tunnelToken.trim() } : {}) };
+}
+
+const DIRECT_URL = /^https:\/\/(?:[^\s/:@#?[\]]+|\[[\da-f:.]+\])(?::(\d+))?\/?$/i;
+
+/** Mirrors the host's `direct_origin`: https only, a host, an optional port, no path, query, fragment or login. */
+function validateDirectUrl(value: string): string | undefined {
+  const match = DIRECT_URL.exec(value.trim());
+  const port = match?.[1];
+  if (!match || (port !== undefined && (Number(port) < 1 || Number(port) > 65535))) {
+    return "Enter the public address as https://host or https://host:port, with no path, query, fragment or login.";
+  }
 }
 
 export function validateRelay(config: RelayConfig, token: string, tokenConfigured: boolean): string | undefined {
+  if (config.mode === "direct") return validateDirectUrl(config.publicUrl ?? "");
   if (config.mode !== "named") return;
   const host = config.publicHostname.trim();
   if (!host || host.length > 253 || !host.includes(".") || !host.split(".").every((label) => /^[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?$/i.test(label))) {

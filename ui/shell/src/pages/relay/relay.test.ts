@@ -326,3 +326,30 @@ describe("Relay contract", () => {
     for (const q of ["DNS", "Cloudflare", "Pairing"]) expect(searchSettings([{ value: "relay", label: "Mini Relay", icon: "link" }], q)[0]?.value).toBe("relay");
   });
 });
+
+describe("Relay direct mode", () => {
+  const direct = { ...snapshot().config, mode: "direct" as const, publicUrl: "https://mini.example.com", signInAccount: "" };
+  it("direct_mode_requires_https_url", () => {
+    expect(validateRelay(direct, "", false)).toBeUndefined();
+    expect(validateRelay({ ...direct, publicUrl: "https://Mini.Example:8443/" }, "", false)).toBeUndefined();
+    expect(validateRelay({ ...direct, publicUrl: "https://[::1]:8443" }, "", false)).toBeUndefined();
+    // The host reads the port as a number, so leading zeros are fine; localhost is allowed.
+    expect(validateRelay({ ...direct, publicUrl: "https://mini.example:000443" }, "", false)).toBeUndefined();
+    expect(validateRelay({ ...direct, publicUrl: "https://localhost:8443" }, "", false)).toBeUndefined();
+    for (const bad of ["https://mini.example:", "https://mini.example//", "https://:8443", "https://mini.example:65536", "https://mini.example:000", "https:// mini.example"]) {
+      expect(validateRelay({ ...direct, publicUrl: bad }, "", false), bad).toContain("https://");
+    }
+    for (const bad of ["", "mini.example.com", "http://mini.example.com", "ftp://mini.example", "https://mini.example/app", "https://mini.example/?x=1", "https://mini.example#top", "https://user@mini.example", "https://user:pw@mini.example", "https://mini.example:99999", "https://mini.example:0", "https://mini example"]) {
+      expect(validateRelay({ ...direct, publicUrl: bad }, "", false), bad).toContain("https://");
+    }
+  });
+  it("direct_body_omits_tunnel_fields", () => {
+    // Tunnel settings are neither required nor validated here, and switching mode loses nothing: the host replaces the
+    // whole config on save, so the stored hostname and protocol are sent back unchanged and a typed token is never sent.
+    const stored = { ...direct, publicHostname: "kept.example.com", tunnelProtocol: "http2" as const };
+    expect(validateRelay({ ...stored, publicHostname: "not a host" }, "", false)).toBeUndefined();
+    const body = relayBody({ ...stored, publicUrl: " https://mini.example.com ", signInAccount: " acct_1 " }, "typed-token");
+    expect(body).not.toHaveProperty("tunnelToken");
+    expect(body).toMatchObject({ mode: "direct", publicUrl: "https://mini.example.com", signInAccount: "acct_1", publicHostname: "kept.example.com", tunnelProtocol: "http2" });
+  });
+});

@@ -7,20 +7,40 @@ use std::time::Duration;
 
 const USAGE: &str = "Usage:
   mini relay status|start|stop|test|sessions [--json] [--profile DIR]
+  mini relay start --direct <https-url> [--account <id>] [--auto] [--json] [--profile DIR]
   mini relay pair [--scope full|read-only] [--json] [--profile DIR]
   mini relay revoke <id> [--json] [--profile DIR]
 
 All commands print JSON. Pair prints a secret invitation; scope defaults to full.
 Use sessions to list IDs for revoke. The host must be running.
+--direct saves your own https address (served by your reverse proxy, no tunnel) as the
+Relay connection, then starts Relay; --account picks the sign-in account by ID, and --auto
+also starts Relay whenever Mini starts. Without --direct, start only starts Relay.
 Profile defaults to $MINI_HOME or the platform data directory.";
 
-pub fn run(mut p: lexopt::Parser) -> Result<()> {
+#[derive(Debug, Default, PartialEq)]
+struct Args {
+    command: String,
+    id: Option<String>,
+    scope: Option<String>,
+    profile: Option<PathBuf>,
+    direct: Option<String>,
+    account: Option<String>,
+    auto: bool,
+}
+
+/// `None` means help was printed.
+fn parse(mut p: lexopt::Parser) -> Result<Option<Args>> {
     let (mut command, mut id, mut scope) = (None::<String>, None::<String>, None::<String>);
     let mut profile = None::<PathBuf>;
+    let (mut direct, mut account, mut auto) = (None::<String>, None::<String>, false);
     while let Some(arg) = p.next()? {
         match arg {
             Long("profile") => profile = Some(p.value()?.into()),
             Long("json") => {}
+            Long("direct") => direct = Some(p.value()?.string()?),
+            Long("account") => account = Some(p.value()?.string()?),
+            Long("auto") => auto = true,
             Long("scope") => {
                 let value = p.value()?.string()?;
                 if !matches!(value.as_str(), "full" | "read-only") {
@@ -30,7 +50,7 @@ pub fn run(mut p: lexopt::Parser) -> Result<()> {
             }
             Long("help") | Short('h') => {
                 println!("{USAGE}");
-                return Ok(());
+                return Ok(None);
             }
             Value(v) if command.is_none() => command = Some(v.string()?),
             Value(v) if command.as_deref() == Some("revoke") && id.is_none() => {
@@ -45,6 +65,43 @@ pub fn run(mut p: lexopt::Parser) -> Result<()> {
     if scope.is_some() && command != "pair" {
         bail!("--scope is only valid for relay pair");
     }
+    if (direct.is_some() || account.is_some() || auto) && command != "start" {
+        bail!("--direct, --account and --auto are only valid for relay start");
+    }
+    if direct.is_none() && (account.is_some() || auto) {
+        bail!("--account and --auto need --direct <https-url>\n\n{USAGE}");
+    }
+    if direct
+        .as_deref()
+        .is_some_and(|url| !url.starts_with("https://"))
+    {
+        bail!("--direct needs an https address, such as https://mini.example.com");
+    }
+    Ok(Some(Args {
+        command: command.into(),
+        id,
+        scope,
+        profile,
+        direct,
+        account,
+        auto,
+    }))
+}
+
+pub fn run(p: lexopt::Parser) -> Result<()> {
+    let Some(Args {
+        command,
+        id,
+        scope,
+        profile,
+        direct,
+        account,
+        auto,
+    }) = parse(p)?
+    else {
+        return Ok(());
+    };
+    let command = command.as_str();
     let (method, path, body) = match command {
         "status" => ("GET", "/api/v1/relay".into(), None),
         "sessions" => ("GET", "/api/v1/relay/sessions".into(), None),
@@ -73,9 +130,31 @@ pub fn run(mut p: lexopt::Parser) -> Result<()> {
     let profile = profile.unwrap_or_else(mini_host::default_profile_dir);
     let runtime = mini_host::read_runtime(&profile)
         .map_err(|_| anyhow!("cannot read the Mini host runtime; start Mini with the selected --profile or MINI_HOME"))?;
+    if let Some(url) = &direct {
+        // Direct mode replaces the whole saved config, so start from the current one and change only what was asked.
+        let mut config = request(&runtime, "GET", "/api/v1/relay", None)?["config"].take();
+        apply_direct(&mut config, url, account.as_deref(), auto)?;
+        request(&runtime, "PUT", "/api/v1/relay", Some(&config))?;
+    }
     let result = request(&runtime, method, &path, body.as_ref())?;
     // Pair intentionally includes the one-use invitation. Other output follows the management API contract.
     crate::print_json(&result);
+    Ok(())
+}
+
+/// Sets direct mode on a config read from the host. `signInAccount` and `autoStart` are left as saved unless asked for.
+fn apply_direct(config: &mut Value, url: &str, account: Option<&str>, auto: bool) -> Result<()> {
+    let config = config
+        .as_object_mut()
+        .ok_or_else(|| anyhow!("the local Mini host returned an invalid relay response"))?;
+    config.insert("mode".into(), json!("direct"));
+    config.insert("publicUrl".into(), json!(url));
+    if let Some(account) = account {
+        config.insert("signInAccount".into(), json!(account));
+    }
+    if auto {
+        config.insert("autoStart".into(), json!(true));
+    }
     Ok(())
 }
 
@@ -97,6 +176,10 @@ fn request(
     let response = match method {
         "GET" => agent.get(&url).header("Authorization", &auth).call(),
         "DELETE" => agent.delete(&url).header("Authorization", &auth).call(),
+        "PUT" => agent
+            .put(&url)
+            .header("Authorization", &auth)
+            .send_json(body),
         "POST" => agent
             .post(&url)
             .header("Authorization", &auth)
@@ -122,4 +205,77 @@ fn request(
         .body_mut()
         .read_json()
         .map_err(|_| anyhow!("the local Mini host returned an invalid relay response"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(list: &[&str]) -> Result<Option<Args>> {
+        parse(lexopt::Parser::from_args(
+            list.iter().map(|a| a.to_string()),
+        ))
+    }
+
+    #[test]
+    fn start_direct_parses_url_account_and_auto() {
+        let a = args(&[
+            "start",
+            "--direct",
+            "https://mini.example.com",
+            "--account",
+            "acct_1",
+            "--auto",
+        ])
+        .unwrap()
+        .unwrap();
+        assert_eq!(a.command, "start");
+        assert_eq!(a.direct.as_deref(), Some("https://mini.example.com"));
+        assert_eq!(a.account.as_deref(), Some("acct_1"));
+        assert!(a.auto);
+        let a = args(&["start", "--direct", "https://mini.example.com"])
+            .unwrap()
+            .unwrap();
+        assert_eq!((a.account, a.auto), (None, false));
+    }
+
+    #[test]
+    fn start_direct_without_url_is_a_usage_error() {
+        assert!(args(&["start", "--direct"]).is_err());
+        assert!(args(&["start", "--direct", "http://mini.example.com"]).is_err());
+        assert!(args(&["start", "--account", "acct_1"]).is_err());
+        assert!(args(&["start", "--auto"]).is_err());
+        assert!(args(&["stop", "--direct", "https://mini.example.com"]).is_err());
+    }
+
+    #[test]
+    fn plain_start_is_unchanged() {
+        let a = args(&["start", "--profile", "/tmp/p"]).unwrap().unwrap();
+        assert_eq!(
+            (a.command.as_str(), a.direct, a.account, a.auto),
+            ("start", None, None, false)
+        );
+    }
+
+    #[test]
+    fn direct_config_keeps_everything_it_was_not_asked_to_change() {
+        let mut config = json!({"mode": "named", "publicHostname": "kept.example.com", "autoStart": false, "signInAccount": "acct_old", "tunnelProtocol": "http2"});
+        apply_direct(&mut config, "https://mini.example.com", None, false).unwrap();
+        assert_eq!(
+            config,
+            json!({"mode": "direct", "publicUrl": "https://mini.example.com", "publicHostname": "kept.example.com", "autoStart": false, "signInAccount": "acct_old", "tunnelProtocol": "http2"})
+        );
+        apply_direct(
+            &mut config,
+            "https://mini.example.com",
+            Some("acct_1"),
+            true,
+        )
+        .unwrap();
+        assert_eq!(
+            (&config["signInAccount"], &config["autoStart"]),
+            (&json!("acct_1"), &json!(true))
+        );
+        assert!(apply_direct(&mut json!(null), "https://x", None, false).is_err());
+    }
 }

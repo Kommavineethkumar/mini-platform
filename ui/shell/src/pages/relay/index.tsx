@@ -1,4 +1,4 @@
-import { useRef, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, ErrorNote, Field, Icon, Pill, Section, Segmented, Select, Toggle } from "@mini/kit";
 import { api } from "../../api/client";
 import { useAction } from "../common/hooks";
@@ -28,6 +28,15 @@ export function RelayPanel(props: PageProps & { dedicated?: boolean }) {
   const [diagnostic, setDiagnostic] = useState<RelayTest>();
   const [warpDiagnostic, setWarpDiagnostic] = useState<RelayWarpTest>();
   const [pairEpoch, setPairEpoch] = useState(0);
+  const [accounts, setAccounts] = useState<{ id: string; portalUrl?: string; user?: { email?: string } }[]>([]);
+  const direct = (draft.mode ?? load.data?.config.mode) === "direct";
+  // Only direct mode needs the list, for the sign-in account picker.
+  useEffect(() => {
+    if (!direct) return;
+    let live = true;
+    api.accounts().then((list) => { if (live) setAccounts(list); }, () => { if (live) setAccounts([]); });
+    return () => { live = false; };
+  }, [direct]);
 
   const data = load.data;
   if (load.unavailable) return <Section title="Mini Relay"><div class="muted">Manage Mini Relay from the local shell on the host computer. Relay management is unavailable in this session.</div></Section>;
@@ -133,17 +142,23 @@ export function RelayPanel(props: PageProps & { dedicated?: boolean }) {
     <ErrorNote error={stopAction.error} />
     <details><summary style={{cursor:"pointer",padding:"12px 0"}}>Advanced connection settings · DNS, WARP and tunnel token</summary>
     <Section title="Tunnel" sub="Quick tunnels use a temporary address. Named tunnels use your Cloudflare hostname.">
-      <Select label="Tunnel mode" value={config.mode} disabled={blocked} options={[{ value: "quick", label: "Quick tunnel" }, { value: "named", label: "Named tunnel" }]}
+      <Select label="Tunnel mode" value={config.mode} disabled={blocked} options={[{ value: "quick", label: "Quick tunnel" }, { value: "named", label: "Named tunnel" }, { value: "direct", label: "Your own address" }]}
         onChange={(mode) => { change({ mode }); setToken(""); }} />
-      {config.mode === "quick" ? <div class="hint">Quick tunnels do not support Server-Sent Events (SSE), so live streaming features may not work. A named tunnel provides a fixed hostname and supports SSE.</div> : <>
+      {config.mode === "quick" ? <div class="hint">Quick tunnels do not support Server-Sent Events (SSE), so live streaming features may not work. A named tunnel provides a fixed hostname and supports SSE.</div> : config.mode === "direct" ? <>
+        <Field label="Public address" value={config.publicUrl ?? ""} disabled={blocked} onInput={(publicUrl) => change({ publicUrl })} placeholder="https://mini.example.com" hint="The https address where your own web server or reverse proxy reaches Mini. No tunnel is started." />
+        <Select label="Sign-in account" value={config.signInAccount ?? ""} disabled={blocked} options={[{ value: "", label: "The only connected account" }, ...accounts.map((a) => ({ value: a.id, label: a.user?.email ?? a.portalUrl ?? a.id }))]}
+          onChange={(signInAccount) => change({ signInAccount })} hint="The account whose password signs people in from the browser." />
+        <div class="hint">Point your reverse proxy at the Mini gateway below.</div>
+        <Code>{status.originPort || config.originPort ? `http://127.0.0.1:${status.originPort || config.originPort}` : "Refresh status to get the Mini gateway port."}</Code>
+      </> : <>
         <Field label="Public hostname" value={config.publicHostname} disabled={blocked} onInput={(publicHostname) => change({ publicHostname })} placeholder="mini.example.com" hint="Configure this hostname in your Cloudflare tunnel." />
         <Field label="Tunnel token" type="password" value={token} disabled={blocked} onInput={setToken} placeholder={status.tokenConfigured ? "Token set — leave blank to keep it" : "Paste your Cloudflare tunnel token"}
           hint="Stored securely on this computer for future starts. Mini never returns the saved token; leave this field blank to keep it. This field clears after saving." />
         <div class="hint">In the Cloudflare dashboard, set this hostname's service to the Mini gateway below. Named tunnel ingress is controlled by Cloudflare.</div>
         <Code>{status.originPort || config.originPort ? `http://127.0.0.1:${status.originPort || config.originPort}` : "Refresh status to get the Mini gateway port."}</Code>
       </>}
-      <Select label="Tunnel transport" value={config.tunnelProtocol} options={tunnelOptions} disabled={blocked} onChange={(tunnelProtocol) => change({ tunnelProtocol })}
-        hint="QUIC and HTTP/2 are tunnel transports. The DNS transport is configured separately below." />
+      {config.mode !== "direct" && <Select label="Tunnel transport" value={config.tunnelProtocol} options={tunnelOptions} disabled={blocked} onChange={(tunnelProtocol) => change({ tunnelProtocol })}
+        hint="QUIC and HTTP/2 are tunnel transports. The DNS transport is configured separately below." />}
     </Section>
     <Section title="Startup and availability">
       <label style={{ display: "flex", gap: 10, alignItems: "center" }}><Toggle label="Start Relay when Mini starts" on={config.autoStart} disabled={blocked} onChange={(autoStart) => change({ autoStart })} />Start Relay when Mini starts</label>
