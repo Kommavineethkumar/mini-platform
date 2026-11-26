@@ -107,7 +107,8 @@ export function BandLeft({ view, fit, hidden, variant = "filled", part = "all" }
   const seen = useRef(addressRequest.peek());
   const req = addressRequest.value;
   useEffect(() => {
-    if (req === seen.current) return;
+    // The navigation alone has no address panel to open (and would keep `open` set); the address instance answers the request.
+    if (part === "nav" || req === seen.current) return;
     seen.current = req;
     if (req.itemId === null || req.itemId === view.itemId) setOpen(true);
   }, [req]);

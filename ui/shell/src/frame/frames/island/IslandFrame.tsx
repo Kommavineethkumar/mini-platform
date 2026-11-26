@@ -246,7 +246,9 @@ function Island() {
           onClick={toggle} onPointerEnter={rest} onPointerLeave={stopTimer}>
           <i aria-hidden="true" />
         </button>
-        <div class="is-well" data-hosted={hosted ? "" : undefined}>
+        {/* The well is `display: contents`: a press on the hosted navigation or address (capture, so its own press still follows) focuses the pane they belong to. */}
+        <div class="is-well" data-hosted={hosted ? "" : undefined}
+          onPointerDownCapture={hosted && f?.id !== hosted.id ? () => focusView(hosted.id) : undefined}>
           {hosted
             ? <FrameField item={hosted} class="is-field" variant="bare" nav="is-nav" tabChip={false} keepItems />
             : <span class="is-ttl" title={f ? viewTitle(f) || itemTitle(f).app : undefined}>{f ? viewTitle(f) || itemTitle(f).app : ""}</span>}

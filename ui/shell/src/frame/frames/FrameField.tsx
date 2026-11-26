@@ -31,7 +31,9 @@ export function FrameField({ item, fallback, class: cls, variant = "filled", nav
   const box = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   const hosted = !!view;
+  const split = nav !== undefined;
 
+  // `split` is a dependency: with the navigation given or dropped the field's box is a new element, which the observer must follow.
   useLayoutEffect(() => {
     const el = box.current;
     if (!el || !hosted) return;
@@ -41,7 +43,7 @@ export function FrameField({ item, fallback, class: cls, variant = "filled", nav
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [hosted]);
+  }, [hosted, split]);
 
   // With the navigation in its own box, the field's box holds only the address and the page items: the pill gets the left share.
   const extra = nav !== undefined && view ? navRoom(view.tier) : 0;

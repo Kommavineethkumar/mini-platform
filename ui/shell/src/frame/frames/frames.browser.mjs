@@ -1089,7 +1089,7 @@ CASES.island = async (page, width) => {
   // The well: the Browser's field (one in the chrome, none in a pane), kept there when the Agent takes focus.
   const well = () => page.evaluate(() => {
     const fields = [...document.querySelectorAll('[data-testid="frame-field"]')].filter((el) => el.getClientRects().length > 0);
-    return { all: fields.length, inWell: fields.filter((f) => f.closest('.is-well')).length, inPane: fields.filter((f) => f.closest('.pane')).length, title: document.querySelector('.is-well .is-ttl')?.textContent?.trim() ?? '' };
+    return { all: fields.length, inWell: fields.filter((f) => f.closest('.is-well')).length, inPane: fields.filter((f) => f.closest('.pane')).length, title: document.querySelector('.is-well .is-ttl')?.textContent?.trim() ?? '', nav: [...document.querySelectorAll('.is-nav button')].map((n) => n.getAttribute('aria-label')).join(', ') };
   });
   const b = await well();
   if (b.all !== 1 || b.inWell !== 1 || b.inPane !== 0) problems.push(`with the Browser focused: ${b.all} fields, ${b.inWell} in the well, ${b.inPane} in a pane (want 1, 1, 0)`);
@@ -1097,6 +1097,18 @@ CASES.island = async (page, width) => {
   await twoFrames(page);
   const a = await well();
   if (a.all !== 1 || a.inWell !== 1 || a.title) problems.push(`with the Agent focused the well holds ${a.inWell} of ${a.all} fields and the title "${a.title}" (want the Browser's field, no title)`);
+  if (a.nav !== 'Back, Forward, Reload') problems.push(`with the Agent focused the island's navigation is "${a.nav}" (want Back, Forward, Reload)`);
+  // Pressing the hosted field or its navigation focuses the Browser pane they belong to, and the press still does its own job.
+  for (const [what, sel] of [['the address', '.is-field [data-testid="band-pill"]'], ['the navigation', '.is-nav button[aria-label="Reload"]']]) {
+    await page.evaluate(() => { window.__lab.store.focusedId.value = 'a1'; });
+    await twoFrames(page);
+    const at = await page.evaluate((s) => { const r = document.querySelector(s)?.getBoundingClientRect(); return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null; }, sel);
+    if (!at) { problems.push(`no ${what} to press in the island with the Agent focused`); continue; }
+    await page.mouse.click(at.x, at.y);
+    await twoFrames(page);
+    const now = await page.evaluate(() => window.__lab.store.focusedId.value);
+    if (now !== 'b1') problems.push(`pressing ${what} in the island with the Agent focused left "${now}" focused, not the Browser pane (b1)`);
+  }
   await page.evaluate(() => { window.__lab.store.focusedId.value = 'b1'; });
   await twoFrames(page);
   // The well's fill holds the address and the star; back, forward and reload sit left of it, outside the fill, and the fill runs
