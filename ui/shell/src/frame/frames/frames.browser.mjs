@@ -137,28 +137,28 @@ CASES.lamp = async (page, width) => {
     if (!near(shape.width, drawn) || !near(shape.height, drawn)) problems.push(`a rail button's drawn square is ${shape.width}x${shape.height}, not ${drawn}`);
   }
   problems.push(...await assertIndicatorFollows(page, { markSel: '.lamp-light', itemSel: '.lamp-hit', labelSel: '> span', markHeight: 2 }));
-  problems.push(...await assertMoreActions(page, width));
+  problems.push(...await assertMoreActions(page, width, '.lamp-strip'));
   return problems;
 };
 
-/** The strip's "More actions" (the default top bar's menu): one, drawn, enabled and wholly inside the window at every width. */
-async function assertMoreActions(page, width) {
-  const found = await page.evaluate(() => window.__chrome('.lamp-strip button[aria-label="More actions"]').map((b) => {
+/** The "More actions" inside `scope` (the default top bar's menu): one, drawn, enabled and wholly inside the window at every width. */
+async function assertMoreActions(page, width, scope) {
+  const found = await page.evaluate((sel) => window.__chrome(sel).map((b) => {
     const r = b.getBoundingClientRect();
     return { inView: r.left >= 0 && r.right <= window.innerWidth && r.top >= 0 && r.bottom <= window.innerHeight, live: !b.disabled && !b.closest('[inert]') };
-  }));
-  if (found.length !== 1) return [`${found.length} "More actions" controls drawn in the strip at ${width}px, not 1`];
-  if (!found[0].inView) return [`the strip's "More actions" is not wholly inside the window at ${width}px`];
-  if (!found[0].live) return [`the strip's "More actions" is disabled or inert at ${width}px`];
-  return assertMoreMenu(page, width);
+  }), `${scope} button[aria-label="More actions"]`);
+  if (found.length !== 1) return [`${found.length} "More actions" controls drawn in ${scope} at ${width}px, not 1`];
+  if (!found[0].inView) return [`${scope}'s "More actions" is not wholly inside the window at ${width}px`];
+  if (!found[0].live) return [`${scope}'s "More actions" is disabled or inert at ${width}px`];
+  return assertMoreMenu(page, width, scope);
 }
 
-/** Open the strip's "More actions": its menu lists the lab Browser's declared actions (ui/shell/lab/frames/main.tsx); Escape closes it and returns focus to the button. */
-async function assertMoreMenu(page, width) {
-  const button = page.locator('.lamp-strip button[aria-label="More actions"]');
+/** Open the "More actions" inside `scope`: its menu lists the lab Browser's declared actions (ui/shell/lab/frames/main.tsx); Escape closes it and returns focus to the button. */
+async function assertMoreMenu(page, width, scope) {
+  const button = page.locator(`${scope} button[aria-label="More actions"]`);
   await button.click();
   const menu = page.locator('[role="menu"]');
-  try { await menu.waitFor({ state: 'visible', timeout: 3000 }); } catch { return [`the strip's "More actions" opened no menu at ${width}px`]; }
+  try { await menu.waitFor({ state: 'visible', timeout: 3000 }); } catch { return [`${scope}'s "More actions" opened no menu at ${width}px`]; }
   const titles = await menu.locator('[role="menuitem"]').allTextContents();
   const problems = [];
   for (const declared of ['Reload', 'Share']) {
@@ -208,6 +208,139 @@ CASES['lamp liquid'] = async (page) => {
     if (pane.shadow !== 'none') problems.push(`a pane has a shadow under Liquid Glass: ${pane.shadow}`);
     if (pane.blur !== 'none') problems.push(`a pane blurs its backdrop under Liquid Glass: ${pane.blur}`);
   }
+  return problems;
+};
+
+// Ruler (Spine): a 56px ruler that opens over the page to 300px (for the pointer with a mouse, for the disclosure button under
+// a finger) while the stage stays at 56px; 28px rows (44 under a finger) with 2px marks (3px for the current row); the lens
+// that swells the rows near the pointer; Escape closing it; a 56px pane head whose Browser field is a bare line.
+const RULER = { closed: 56, open: 300, reach: 64 };
+const rulerWidth = (page) => page.evaluate(() => document.querySelector('.ruler')?.getBoundingClientRect().width ?? 0);
+const rulerSettled = (page, want) => page.waitForFunction((w) => {
+  const el = document.querySelector('.ruler');
+  return !!el && Math.abs(el.getBoundingClientRect().width - w) <= 1;
+}, want, { timeout: 3000 }).then(() => true, () => false);
+/** The height of a `.ruler-mark`'s drawn ::before inside `sel`, or null. */
+const markHeightIn = (page, sel) => page.evaluate((s) => {
+  const el = document.querySelector(`${s} .ruler-mark`);
+  if (!el) return null;
+  const h = parseFloat(getComputedStyle(el, '::before').height);
+  return Number.isFinite(h) ? h : null;
+}, sel);
+/** The stage's left edge: it must stay at the closed ruler's width whether the ruler is open or not. */
+async function rulerStage(page, when) {
+  // The shell glides .main's left (0.28s) when the layout changes as the page loads; measure where it lands, not mid-glide.
+  await page.evaluate(() => Promise.all((document.querySelector('.shell .main')?.getAnimations() ?? []).map((a) => a.finished.catch(() => {}))));
+  const main = await boxOf(page, '.shell .main');
+  if (!main) return ['no .main'];
+  return near(main.left, RULER.closed) ? [] : [`${when}: the stage starts ${main.left}px from the left, not ${RULER.closed}`];
+}
+
+CASES.ruler = async (page, width) => {
+  const problems = [];
+  const coarse = await isCoarse(page);
+  if (!(await boxOf(page, '.ruler'))) return ['no .ruler'];
+  // Closed: 56px, the lists inert, the names hidden, rows 28px (44 under a finger) with 2px marks and 3px for the current one.
+  const closed = await rulerWidth(page);
+  if (!near(closed, RULER.closed)) problems.push(`the closed ruler is ${closed}px wide, not ${RULER.closed}`);
+  problems.push(...await rulerStage(page, 'closed'));
+  const shut = await page.evaluate(() => ({
+    inert: document.querySelector('.ruler-in')?.hasAttribute('inert') ?? false,
+    shown: [...document.querySelectorAll('.ruler-in .ruler-lb')].filter((l) => getComputedStyle(l).visibility !== 'hidden').length,
+  }));
+  if (!shut.inert) problems.push('the closed ruler\'s lists are not inert');
+  if (shut.shown) problems.push(`${shut.shown} names are visible on the closed ruler`);
+  const rowH = coarse ? 44 : 28;
+  const row = await boxOf(page, '.ruler-row');
+  if (!row) problems.push('no .ruler-row');
+  else if (!near(row.height, rowH)) problems.push(`a row is ${row.height}px tall, not ${rowH}`);
+  const rest = await markHeightIn(page, '.ruler-hit:not([aria-current="true"])');
+  if (rest === null || !near(rest, 2, 0.1)) problems.push(`a row's mark is ${rest}px tall, not 2`);
+  const cur = await markHeightIn(page, '.ruler-hit[aria-current="true"]');
+  if (cur === null) problems.push('no current row on the ruler');
+  else if (!near(cur, 3, 0.1)) problems.push(`the current row's mark is ${cur}px tall, not 3`);
+
+  // Open it: the pointer over it with a mouse, the disclosure button under a finger.
+  if (coarse) await page.locator('.ruler-cover').tap();
+  else await page.mouse.move(RULER.closed / 2, 300);
+  if (!(await rulerSettled(page, RULER.open))) problems.push(`the ruler did not open to ${RULER.open}px (it is ${await rulerWidth(page)}px)`);
+  problems.push(...await rulerStage(page, 'open'));
+  const live = await page.evaluate(() => {
+    const b = document.querySelector('.ruler-in .ruler-hit');
+    if (!b) return null;
+    b.focus();
+    const lb = b.querySelector('.ruler-lb');
+    return { inert: !!b.closest('[inert]'), focused: document.activeElement === b, shown: !!lb && getComputedStyle(lb).visibility === 'visible' };
+  });
+  if (!live) problems.push('no row in the open ruler');
+  else {
+    if (live.inert) problems.push('the open ruler\'s rows are inert');
+    if (!live.focused) problems.push('a row of the open ruler cannot take focus');
+    if (!live.shown) problems.push('the open ruler does not show its names');
+  }
+
+  // The lens, with a mouse: the row under the pointer is at 1, a row 64px or more away is at rest.
+  if (!coarse) {
+    const rows = await page.evaluate(() => [...document.querySelectorAll('.ruler-row')].map((r) => {
+      const b = r.getBoundingClientRect();
+      return b.height ? b.top + b.height / 2 : null;
+    }).filter((c) => c !== null && c > 0 && c < window.innerHeight));
+    const under = rows[0];
+    const far = rows.findIndex((c) => Math.abs(c - under) >= RULER.reach);
+    if (under === undefined || far < 0) problems.push('not enough rows on screen to check the lens');
+    else {
+      await page.mouse.move(RULER.closed / 2, under);
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      const m = await page.evaluate(([y, i]) => {
+        const all = [...document.querySelectorAll('.ruler-row')].filter((r) => {
+          const b = r.getBoundingClientRect();
+          return b.height && b.top + b.height / 2 > 0 && b.top + b.height / 2 < window.innerHeight;
+        });
+        const read = (el) => parseFloat(el.style.getPropertyValue('--m') || '0');
+        const hit = all.find((r) => { const b = r.getBoundingClientRect(); return Math.abs(b.top + b.height / 2 - y) < 1; });
+        return { under: hit ? read(hit) : null, far: read(all[i]) };
+      }, [under, far]);
+      if (m.under === null || !near(m.under, 1, 0.01)) problems.push(`the row under the pointer has --m ${m.under}, not 1`);
+      if (m.far !== 0) problems.push(`a row ${RULER.reach}px or more from the pointer has --m ${m.far}, not 0`);
+    }
+    // Leave, so the pointer no longer holds it open, then reopen it from the keyboard for the Escape check. The row focused
+    // above would hold it open by itself (focus inside keeps the ruler open), so it lets go first.
+    await page.evaluate(() => { if (document.activeElement instanceof HTMLElement) document.activeElement.blur(); });
+    await page.mouse.move(width - 10, 10);
+    if (!(await rulerSettled(page, RULER.closed))) problems.push('the ruler did not close when the pointer left it');
+    await page.locator('.ruler-cover').focus();
+    await page.keyboard.press('Enter');
+    if (!(await rulerSettled(page, RULER.open))) problems.push('the disclosure button did not open the ruler');
+  }
+
+  // Escape closes it and puts focus on the disclosure button.
+  await page.locator('.ruler-in .ruler-hit').first().focus();
+  await page.keyboard.press('Escape');
+  if (!(await rulerSettled(page, RULER.closed))) problems.push(`Escape did not close the ruler (it is ${await rulerWidth(page)}px)`);
+  const back = await page.evaluate(() => document.activeElement?.classList.contains('ruler-cover') ?? false);
+  if (!back) problems.push('focus is not on the disclosure button after Escape');
+
+  // The pane head: 56px (its first row, when a narrow Browser pane puts the address on a second one), the field a bare line.
+  const tools = await boxOf(page, '.ruler-head .ruler-tools');
+  if (!tools) problems.push('no pane head tools');
+  else if (!near(tools.height, 56)) problems.push(`the pane head's row is ${tools.height}px tall, not 56`);
+  if (width >= 1280) {
+    const head = await boxOf(page, '.ruler-head');
+    if (head && !near(head.height, 56)) problems.push(`the pane head is ${head.height}px tall, not 56`);
+  }
+  const field = await page.evaluate(() => {
+    const f = document.querySelector('.ruler-head[data-app="browser"] .ruler-field');
+    if (!f) return null;
+    const pill = f.querySelector('.bb-pill');
+    const cs = pill ? getComputedStyle(pill) : null;
+    return { width: f.getBoundingClientRect().width, bare: !!pill && pill.classList.contains('bare') && cs?.backgroundColor === 'rgba(0, 0, 0, 0)' && cs.boxShadow === 'none' };
+  });
+  if (!field) problems.push('no Browser field in the pane head');
+  else {
+    if (!field.bare) problems.push('the Browser\'s field draws a filled box, not a bare line');
+    if (width >= 1280 && field.width > 620.5) problems.push(`the Browser's field is ${field.width}px wide at ${width}, over 620`);
+  }
+  problems.push(...await assertMoreActions(page, width, '.ruler-head[data-app="browser"]'));
   return problems;
 };
 
