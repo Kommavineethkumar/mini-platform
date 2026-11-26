@@ -760,6 +760,35 @@ async function pixelsAt(page, points, want) {
   }, { shot, points, want });
 }
 const sameRgb = (a, b, tol = 6) => a.every((v, i) => Math.abs(v - b[i]) <= tol);
+/** The horizontal rules drawn in a box of a screenshot: runs of rows (12px or thinner) that are `ink` at every sampled point
+ *  across it. `blankBefore` says the rows since the previous rule are all `ground`, nothing drawn between the two. */
+async function inkRules(page, box, ink, ground) {
+  const shot = (await page.screenshot({ animations: 'disabled', caret: 'hide' })).toString('base64');
+  return page.evaluate(async ({ shot, box, ink, ground }) => {
+    const rgb = (c) => c.match(/[\d.]+/g).slice(0, 3).map(Number);
+    const near = (a, b) => a.every((v, i) => Math.abs(v - b[i]) <= 24);
+    const bytes = Uint8Array.from(atob(shot), (ch) => ch.charCodeAt(0));
+    const bmp = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+    const scale = bmp.width / window.innerWidth;
+    const ctx = new OffscreenCanvas(bmp.width, bmp.height).getContext('2d');
+    ctx.drawImage(bmp, 0, 0);
+    const xs = Array.from({ length: 9 }, (_, i) => box.left + ((box.right - box.left) * i) / 8);
+    const kind = (y) => {
+      const px = xs.map((x) => [...ctx.getImageData(Math.floor(x * scale), Math.floor(y * scale), 1, 1).data.slice(0, 3)]);
+      return px.every((p) => near(p, rgb(ink))) ? 'ink' : px.every((p) => near(p, rgb(ground))) ? 'ground' : 'other';
+    };
+    const rules = [];
+    let run = null, blank = false;
+    for (let y = Math.ceil(box.top); y < box.bottom; y++) {
+      const k = kind(y + 0.5);
+      if (k === 'ink') { if (!run) run = { top: y, bottom: y + 1, blankBefore: blank && rules.length > 0 }; else run.bottom = y + 1; continue; }
+      if (run) { if (run.bottom - run.top <= 12) rules.push(run); run = null; blank = true; }
+      if (k === 'other') blank = false;
+    }
+    if (run && run.bottom - run.top <= 12) rules.push(run);
+    return rules;
+  }, { shot, box, ink, ground });
+}
 CASES.poster = async (page, width) => {
   const problems = [];
   const narrow = width <= 720;
@@ -781,7 +810,11 @@ CASES.poster = async (page, width) => {
       pick: pick && { bg: getComputedStyle(pick).backgroundColor, ink: getComputedStyle(pick).color },
       focusedBlock: q('.po-blk[aria-current="true"]')?.dataset.pair ?? null,
       blocks: blocks.map((b) => ({ ...box(b), bg: getComputedStyle(b).backgroundColor })),
-      bands: [...document.querySelectorAll('.po-band')].map((b) => ({ ...box(b), pair: b.dataset.pair ?? null })),
+      // `line`: the band hosts a field line (Browser's address); the Agent's band has none.
+      bands: [...document.querySelectorAll('.po-band')].map((b) => ({ ...box(b), pair: b.dataset.pair ?? null, line: (b.querySelector('.po-line')?.childElementCount ?? 0) > 0 })),
+      firstHead: [...document.querySelectorAll('.po-field .po-grp .po-h')].find((el) => el.getClientRects().length > 0)?.textContent.trim() ?? null,
+      // Browser's hosted field: the line and the address pill (the lock and the address text) inside it.
+      address: (() => { const line = q('.po-band[data-app="browser"] .po-line'); const pill = line?.querySelector('.bb-pill'); return line && pill ? { line: box(line).width, pill: box(pill).width } : null; })(),
       groupTops: [...document.querySelectorAll('.po-field .po-grp')].filter((el) => el.getClientRects().length > 0).map((el) => getComputedStyle(el.querySelector('.po-h') ?? el).borderTopWidth),
       radii, grips,
       lbtn: q('.po-lbtn') && { expanded: q('.po-lbtn').getAttribute('aria-expanded'), text: q('.po-lbtn').textContent.trim(), shown: q('.po-lbtn').getClientRects().length > 0 },
@@ -802,7 +835,9 @@ CASES.poster = async (page, width) => {
   if (cols !== (narrow ? 6 : 2)) problems.push(`the dock has ${cols} columns, not ${narrow ? 6 : 2}`);
   const bandH = narrow ? POSTER.bandNarrow : POSTER.band;
   if (!g.bands.length) problems.push('no pane band');
-  for (const b of g.bands) if (!near(b.height, bandH) && !(narrow && b.height > bandH)) problems.push(`a pane band is ${b.height}px tall, not ${bandH}`);
+  for (const b of g.bands) if (!near(b.height, bandH) && !(narrow && b.line && b.height > bandH)) problems.push(`a pane band ${b.line ? 'with' : 'without'} a field line is ${b.height}px tall, not ${bandH}`);
+  // At the narrow width a field line is a second row: a band with one is taller than one without.
+  if (narrow) for (const b of g.bands) if (b.line && b.height <= bandH + 1) problems.push(`a pane band with a field line is ${b.height}px tall, no taller than ${bandH}`);
   if (narrow) {
     if (g.main.top < g.field.bottom - 1) problems.push(`the stage starts at ${g.main.top}px, under the strip (ends ${g.field.bottom}px)`);
     if (!g.lbtn?.shown) problems.push('no "Lists" button at the narrow width');
@@ -811,8 +846,14 @@ CASES.poster = async (page, width) => {
       if (g.bodyInert !== true) problems.push('the closed lists are not inert');
       await page.locator('.po-lbtn').click();
       await twoFrames(page);
-      const opened = await page.evaluate(() => ({ e: document.querySelector('.po-lbtn').getAttribute('aria-expanded'), t: document.querySelector('.po-lbtn').textContent.trim(), inert: document.querySelector('.po-body').inert }));
+      const opened = await page.evaluate(() => ({
+        e: document.querySelector('.po-lbtn').getAttribute('aria-expanded'), t: document.querySelector('.po-lbtn').textContent.trim(), inert: document.querySelector('.po-body').inert,
+        rows: [...document.querySelectorAll('.po-field .po-pick')].filter((el) => el.getClientRects().length > 0).map((el) => el.getBoundingClientRect().height),
+      }));
       if (opened.e !== 'true' || opened.t !== 'Close' || opened.inert) problems.push(`pressing "Lists" left it reading "${opened.t}", aria-expanded=${opened.e}, lists inert=${opened.inert}`);
+      // A finger gets a 44px row (--po-row); the closed lists hide the rows from the shared target check, so it is made here.
+      if (!opened.rows.length) problems.push('the opened lists show no rows');
+      else if (coarse && opened.rows.some((h) => h < 44)) problems.push(`list rows are ${[...new Set(opened.rows.map(Math.round))].join('/')}px tall under a coarse pointer, not 44`);
       await page.keyboard.press('Escape');
       await twoFrames(page);
       const shut = await page.evaluate(() => ({ e: document.querySelector('.po-lbtn').getAttribute('aria-expanded'), back: document.activeElement?.classList.contains('po-lbtn') ?? false }));
@@ -823,6 +864,17 @@ CASES.poster = async (page, width) => {
     if (!near(g.field.width, 268.8)) problems.push(`the field is ${g.field.width}px wide, not 268.8`);
     if (!near(g.main.left, g.field.right)) problems.push(`the stage starts at ${g.main.left}px, not where the field ends (${g.field.right}px)`);
     if (!g.groupTops.length || g.groupTops.some((w) => w !== '4px')) problems.push(`group heads' top borders are ${g.groupTops.join('/') || 'missing'}, not 4px`);
+    if (g.firstHead !== 'Tabs') problems.push(`the first group is "${g.firstHead}", not "Tabs" (the mock lists Tabs and Chats before the app's own lists)`);
+    if (!g.address) problems.push('no address in the Browser band');
+    else if (g.address.pill < 0.6 * g.address.line) problems.push(`the address is ${Math.round(g.address.pill)}px of a ${Math.round(g.address.line)}px line, under 60%`);
+    // Rules on screen, from the pixels: two ink rules with only the field between them, closer than 16px, read as one doubled rule.
+    const dockTop = Math.min(...g.blocks.map((b) => b.top));
+    // Sampled 24px inside each side, within the field's 20px padding where the rules are drawn.
+    const rules = await inkRules(page, { left: g.field.left + 24, right: g.field.right - 24, top: g.field.top, bottom: dockTop }, g.fieldInk, g.fieldBg);
+    for (let i = 1; i < rules.length; i++) {
+      const gap = rules[i].top - rules[i - 1].bottom;
+      if (gap < 16 && rules[i].blankBefore) problems.push(`two rules in the field ${Math.round(gap)}px apart with nothing between them (y=${Math.round(rules[i - 1].top)} and y=${Math.round(rules[i].top)})`);
+    }
     if (!g.grips.length) problems.push('no seam between the two panes');
     else if (g.grips.some((w) => !near(w, POSTER.seam))) problems.push(`the seam is ${g.grips.join('/')}px wide, not ${POSTER.seam}`);
   }
@@ -1180,7 +1232,10 @@ async function withBrowser(label, unit) {
   }
 }
 
-/** One pack's visits: both widths, light and dark, then the touch pass. */
+/** Frames whose mock draws the narrow width with one pane; they get a single-pane visit at 390 (see visitPack). */
+const SOLO = new Set(['poster']);
+
+/** One pack's visits: both widths, light and dark, a single pane at 390 for SOLO frames, then the touch pass. */
 async function visitPack(browser, { pack, frame }) {
   const shots = process.env.FRAME_SHOTS;
   const extras = extraCasesOf(frame);
@@ -1206,6 +1261,21 @@ async function visitPack(browser, { pack, frame }) {
         for (const [name, fn] of SHARED) await check(name, fn);
       });
     }
+  }
+  // One pane, light at 390, for frames whose mock draws the narrow width with a single pane (SOLO): the lab's default of two
+  // stacked panes cannot be held against that mock. Its screenshot is <pack>-390-light-solo.png.
+  if (SOLO.has(frame)) {
+    const solo = `${pack} 390 light solo`;
+    await visit(solo, browser, { width: 390 }, async (page) => {
+      const lab = { pack, panes: 1 };
+      await openLab(page, lab);
+      const check = checksOn(solo, page, lab, 390);
+      if (shots) await check('screenshot', async (p) => { await p.screenshot({ path: `${shots}/${pack}-390-light-solo.png` }); });
+      await check('one pane', async (p) => {
+        const n = await p.evaluate(() => [...document.querySelectorAll('.shell .pane')].filter((el) => el.getClientRects().length > 0).length);
+        return n === 1 ? [] : [`${n} panes with panes=1`];
+      });
+    });
   }
   // A finger, light at 390 only (see the header): the touch emulation must flip the shell's own reading (html[data-pointer])
   // before the 44px rule means anything.
