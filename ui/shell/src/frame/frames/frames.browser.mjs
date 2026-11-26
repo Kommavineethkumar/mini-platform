@@ -659,6 +659,15 @@ CASES.wall = async (page, width) => {
     if (!near(g.main.left, wallW)) problems.push(`the paper starts ${g.main.left}px from the left, not ${wallW}`);
     if (!near(g.radius, WALL.radius, 0.5)) problems.push(`the paper's radius is ${g.radius}px, not ${WALL.radius}`);
   }
+  if (narrow) {
+    // The mock's rail: a section with no add button is headed by a 1px rule at 20% white, never by an empty gap.
+    const heads = await page.evaluate(() => [...document.querySelectorAll('.wall-sec')].map((s) => {
+      const h = s.querySelector('.wall-h'), r = h.getBoundingClientRect();
+      return { kind: s.dataset.kind, add: !!h.querySelector('.wall-add'), h: r.height, bg: getComputedStyle(h).backgroundColor };
+    }));
+    if (heads.length < 3) problems.push(`the rail shows ${heads.length} sections, not the tabs, the chats and the focused app's own lists`);
+    for (const s of heads.filter((x) => !x.add)) if (s.h !== 1 || s.bg !== 'rgba(255, 255, 255, 0.2)') problems.push(`the ${s.kind} section is headed by a ${s.h}px ${s.bg} band, not a 1px rule at 20% white`);
+  }
   problems.push(...await assertSheet(page, { left: wallW, inset: WALL.inset, radius: WALL.radius, wall: 'var(--wall-ultra)', paper: 'var(--ground)' }));
   if (g.cells.length < 6) problems.push(`${g.cells.length} app cells, fewer than six`);
   const cols = narrow ? 1 : 6;

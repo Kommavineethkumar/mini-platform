@@ -1,6 +1,9 @@
 // The wall's six shapes (ui/mock/designs/shapes.js:14-21), drawn on a 24-unit grid. Every app wears one; a list row wears the
 // shape of the app it belongs to, so a tab and its Browser are both circles. Apps take the shapes in the mock's order (Browser
 // circle, Agent clover, Notes squircle, Files arch, Terminal pill, Editor diamond) and cycle past six.
+// A departure from the mock: there a tab takes the shape of the app its site is most like (shapes.js:24, a hand-made table of
+// the mock's eight sites, code as a diamond, reading as a squircle). The shell has no such kind-of-site data, and a list of
+// hosts written here would be a guess about every other site, so a tab keeps its Browser's circle.
 import type { JSX } from "preact";
 
 export const SHAPES = ["circle", "clover", "squircle", "arch", "pill", "diamond"] as const;
