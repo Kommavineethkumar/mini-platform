@@ -4,6 +4,8 @@
 import { PACK_ID, paintPack, type ThemePack } from "./themePack";
 
 export const PREVIEW_STYLE_ID = "mini-pack-preview";
+/** The preview id of Mini's own drawing (no pack): a valid id that no built-in pack carries. */
+export const NO_PACK_PREVIEW = "classic";
 export type PreviewMode = "light" | "dark";
 
 /** The pack id named by `?preview=`, or null when it is absent or is not a valid id. */
@@ -25,13 +27,19 @@ const wrote = new WeakMap<HTMLElement, string[]>();
 
 /**
  * Draw `pack` in `mode` on `root`: the same stylesheet and marks `applyThemePack` writes (one `paintPack`), the colour mode on
- * the root, and one `<style>` of its own. It touches no storage and not the page's own pack style.
+ * the root, and one `<style>` of its own. `null` is no pack: Mini's own drawing, the marks and rules taken off. It touches no
+ * storage and not the page's own pack style.
  */
-export function applyPreview(pack: ThemePack, mode: PreviewMode, root: HTMLElement): void {
+export function applyPreview(pack: ThemePack | null, mode: PreviewMode, root: HTMLElement): void {
   const doc = root.ownerDocument;
   let style = doc.getElementById(PREVIEW_STYLE_ID);
   if (!style) { style = doc.createElement("style"); style.id = PREVIEW_STYLE_ID; doc.head.appendChild(style); }
-  wrote.set(root, paintPack(pack, root, style, wrote.get(root) ?? []));
+  if (pack) wrote.set(root, paintPack(pack, root, style, wrote.get(root) ?? []));
+  else {
+    style.textContent = "";
+    for (const a of ["data-theme-pack", "data-pack-switcher", "data-pack-working", "data-pack-narrow", "data-pack-lists", "data-frame", ...(wrote.get(root) ?? [])]) root.removeAttribute(a);
+    wrote.set(root, []);
+  }
   root.classList.toggle("dark", mode === "dark");
   root.style.colorScheme = mode;
 }

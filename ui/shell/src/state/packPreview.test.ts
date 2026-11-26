@@ -3,7 +3,7 @@
 // own root and writes nothing: the same origin shares the person's localStorage, so a single setItem would change their choice.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BUILTIN_PACKS, PACK_STYLE_ID, type ThemePack } from "./themePack";
-import { PREVIEW_STYLE_ID, applyPreview, previewPackId, watchPreviewMode } from "./packPreview";
+import { NO_PACK_PREVIEW, PREVIEW_STYLE_ID, applyPreview, previewPackId, watchPreviewMode } from "./packPreview";
 
 const pick = (id: string): ThemePack => {
   const found = BUILTIN_PACKS.find((p) => p.id === id);
@@ -65,6 +65,26 @@ describe("applyPreview", () => {
     const marked = [...root.getAttributeNames()].filter((a) => a.startsWith("data-fo-"));
     applyPreview(night, "light", root);
     for (const a of marked) if (!root.getAttributeNames().includes(a)) expect(root.hasAttribute(a)).toBe(false);
+  });
+});
+
+describe("the preview of no pack", () => {
+  afterEach(() => { for (const n of document.head.querySelectorAll(`#${PREVIEW_STYLE_ID}`)) n.remove(); });
+
+  it("is the id `classic`, a valid preview id that no built-in pack uses", () => {
+    expect(previewPackId(`?preview=${NO_PACK_PREVIEW}`)).toBe(NO_PACK_PREVIEW);
+    expect(BUILTIN_PACKS.some((p) => p.id === NO_PACK_PREVIEW)).toBe(false);
+  });
+
+  it("takes the previous pack's marks and rules off and keeps only the mode", () => {
+    const root = document.createElement("html");
+    applyPreview(night, "light", root);
+    applyPreview(null, "dark", root);
+    for (const a of ["data-theme-pack", "data-frame", "data-pack-switcher", "data-pack-working", "data-pack-narrow", "data-pack-lists"]) expect(root.hasAttribute(a), a).toBe(false);
+    expect(root.getAttributeNames().filter((a) => a.startsWith("data-fo-"))).toEqual([]);
+    expect(document.getElementById(PREVIEW_STYLE_ID)?.textContent ?? "").toBe("");
+    expect(root.classList.contains("dark")).toBe(true);
+    expect(root.style.colorScheme).toBe("dark");
   });
 });
 

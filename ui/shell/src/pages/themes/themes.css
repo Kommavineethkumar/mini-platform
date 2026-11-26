@@ -1,0 +1,30 @@
+/* The Themes gallery: a row of windows, each a pack loaded at window size and scaled down. */
+.th-win {
+  position: absolute;
+  top: 0;
+  overflow: hidden;
+  border-radius: 16px;
+  background: var(--raised, #fff);
+  box-shadow: 0 28px 70px rgba(0, 0, 0, 0.28);
+  transition: transform 0.55s var(--ease, ease), opacity 0.35s var(--ease, ease);
+}
+:root[data-motion="reduced"] .th-win { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .th-win { transition: none; } }
+
+/* The preview is a picture: the page inside takes no pointer and no key. */
+.th-frame {
+  display: block;
+  border: 0;
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+
+/* A neighbour takes a click, which brings it to the middle. */
+.th-pick {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
