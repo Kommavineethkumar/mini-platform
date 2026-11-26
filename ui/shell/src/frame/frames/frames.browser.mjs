@@ -793,6 +793,31 @@ CASES.poster = async (page, width) => {
   const problems = [];
   const narrow = width <= 720;
   const coarse = await isCoarse(page);
+  // The seam's pixels are only the mock's ink once the frame layer has placed and trimmed the app pages: wait until every page's box
+  // stays clear of the seam's box for two animation frames running (a condition, not a sleep); a timeout is a named failure.
+  const seamClear = await page.waitForFunction((wantSeam) => {
+    const seam = [...document.querySelectorAll('.shell .grip.v')].find((el) => el.getClientRects().length > 0);
+    if (!window.__seamClear) window.__seamClear = { frames: 0 };
+    const state = window.__seamClear;
+    if (!seam) { state.frames = 0; return !wantSeam; }
+    // The seam is the bar drawn centred in the grip (its ::before), narrower than the grip's box.
+    const g = seam.getBoundingClientRect();
+    const bar = Number.parseFloat(getComputedStyle(seam, '::before').width) || g.width;
+    const s = { left: (g.left + g.right - bar) / 2, right: (g.left + g.right + bar) / 2, top: g.top, bottom: g.bottom };
+    // Each app page is a `.fl-host` in the layer, sized and placed by the layer (a host not yet placed is 0x0); a hidden one draws nothing.
+    const placed = [...document.querySelectorAll('.frame-layer .fl-host:not([data-hidden]):not(.fl-covered)')]
+      .map((el) => el.getBoundingClientRect()).filter((r) => r.width >= 2 && r.height >= 2);
+    const over = placed.some((r) => r.left < s.right - 0.5 && r.right > s.left + 0.5 && r.top < s.bottom && r.bottom > s.top);
+    state.frames = over || !placed.length ? 0 : state.frames + 1;
+    return state.frames >= 2;
+  }, !narrow, { polling: 'raf', timeout: 5000 }).then(() => true, () => false);
+  if (!seamClear) {
+    const seen = await page.evaluate(() => {
+      const r = (el) => { const b = el.getBoundingClientRect(); return `${Math.round(b.left)},${Math.round(b.top)} ${Math.round(b.width)}x${Math.round(b.height)}`; };
+      return { seam: [...document.querySelectorAll('.shell .grip.v')].map(r), hosts: [...document.querySelectorAll('.frame-layer .fl-host')].map((el) => `${r(el)}${el.hasAttribute('data-hidden') ? ' hidden' : ''}${el.classList.contains('fl-covered') ? ' covered' : ''}`) };
+    });
+    return [`the app pages never cleared the seam within 5s (the frame layer has not placed and trimmed them): seam ${seen.seam.join(' | ')}; pages ${seen.hosts.join(' | ')}`];
+  }
   const g = await page.evaluate(() => {
     const q = (s) => document.querySelector(s);
     const box = (el) => { if (!el) return null; const r = el.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height }; };
@@ -1082,7 +1107,7 @@ CASES.island = async (page, width) => {
     const nav = [...document.querySelectorAll('.is-nav button')].map((b) => ({ label: b.getAttribute('aria-label'), ...box(b) }));
     return {
       fill: box(fill), bg: fill ? getComputedStyle(fill).backgroundColor : '', h: fill?.getBoundingClientRect().height ?? 0,
-      input: box(fill?.querySelector('[data-testid="band-pill"]')), star: box(fill?.querySelector('[aria-label*="Bookmark" i], .bb-right button')),
+      input: box(fill?.querySelector('[data-testid="band-pill"]')), star: box(fill?.querySelector('[data-testid="band-items"] [aria-label*="bookmark" i]')),
       nav, tools: box(document.querySelector('.is-tools')), orb: box(document.querySelector('.is-orb')), chip: !!document.querySelector('.is-isle [data-testid="band-tabs"]'),
     };
   });
@@ -1090,7 +1115,8 @@ CASES.island = async (page, width) => {
   if (!geo.fill || Math.round(geo.h) !== 44 || /rgba\(0, 0, 0, 0\)|transparent/.test(geo.bg)) problems.push(`the well is not one 44px filled pill (${Math.round(geo.h)}px, ${geo.bg})`);
   else {
     if (!inside(geo.input, geo.fill)) problems.push('the address is not inside the well\'s fill');
-    if (!inside(geo.star, geo.fill)) problems.push('the star is not inside the well\'s fill');
+    if (!geo.star) problems.push(`no star (the bookmark button) in the well at ${width}px`);
+    else if (!inside(geo.star, geo.fill)) problems.push('the star is not inside the well\'s fill');
     const labels = geo.nav.map((n) => n.label).join(', ');
     if (labels !== 'Back, Forward, Reload') problems.push(`the navigation beside the well is "${labels}" (want Back, Forward, Reload)`);
     // Wide: one row, the navigation left of the fill. Narrow (the well alone on top): the navigation on the row under it, after the pearl.
@@ -1510,7 +1536,7 @@ async function withBrowser(label, unit) {
 }
 
 /** Frames whose mock draws the narrow width with one pane; they get a single-pane visit at 390 (see visitPack). */
-const SOLO = new Set(['poster']);
+const SOLO = new Set(['poster', 'island']);
 
 /** One pack's visits: both widths, light and dark, a single pane at 390 for SOLO frames, then the touch pass. */
 async function visitPack(browser, { pack, frame }) {
@@ -1539,20 +1565,22 @@ async function visitPack(browser, { pack, frame }) {
       });
     }
   }
-  // One pane, light at 390, for frames whose mock draws the narrow width with a single pane (SOLO): the lab's default of two
-  // stacked panes cannot be held against that mock. Its screenshot is <pack>-390-light-solo.png.
+  // One pane at 390, light and dark, for frames whose mock draws the narrow width with a single pane (SOLO): the lab's default of
+  // two stacked panes cannot be held against that mock. Its screenshots are <pack>-390-light-solo.png and <pack>-390-dark-solo.png.
   if (SOLO.has(frame)) {
-    const solo = `${pack} 390 light solo`;
-    await visit(solo, browser, { width: 390 }, async (page) => {
-      const lab = { pack, panes: 1 };
-      await openLab(page, lab);
-      const check = checksOn(solo, page, lab, 390);
-      if (shots) await check('screenshot', async (p) => { await p.screenshot({ path: `${shots}/${pack}-390-light-solo.png` }); });
-      await check('one pane', async (p) => {
-        const n = await p.evaluate(() => [...document.querySelectorAll('.shell .pane')].filter((el) => el.getClientRects().length > 0).length);
-        return n === 1 ? [] : [`${n} panes with panes=1`];
+    for (const mode of ['light', 'dark']) {
+      const solo = `${pack} 390 ${mode} solo`;
+      await visit(solo, browser, { width: 390, dark: mode === 'dark' }, async (page) => {
+        const lab = { pack, panes: 1, dark: mode === 'dark' };
+        await openLab(page, lab);
+        const check = checksOn(solo, page, lab, 390);
+        if (shots) await check('screenshot', async (p) => { await p.screenshot({ path: `${shots}/${pack}-390-${mode}-solo.png` }); });
+        await check('one pane', async (p) => {
+          const n = await p.evaluate(() => [...document.querySelectorAll('.shell .pane')].filter((el) => el.getClientRects().length > 0).length);
+          return n === 1 ? [] : [`${n} panes with panes=1`];
+        });
       });
-    });
+    }
   }
   // A finger, light at 390 only (see the header): the touch emulation must flip the shell's own reading (html[data-pointer])
   // before the 44px rule means anything.

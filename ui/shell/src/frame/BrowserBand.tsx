@@ -60,10 +60,15 @@ export function useBandRooms(header: RefObject<HTMLElement>, on: boolean): { lef
 }
 
 /** The fit for this band: which controls show, from the measured room and the person's placement of the items. */
-export function useBandFit(view: BandView | null, room: { left: number; right: number }): Fit | null {
+export function useBandFit(view: BandView | null, room: { left: number; right: number }, itemsTier?: BandView["tier"]): Fit | null {
   const placed = view ? placedFor(view) : null;
   if (!view || !placed) return null;
-  return fitBand({ tier: view.tier, leftRoom: room.left, rightRoom: room.right, band: placed.band, tabChip: view.tabChip });
+  const input = { tier: view.tier, leftRoom: room.left, rightRoom: room.right, band: placed.band, tabChip: view.tabChip };
+  const fit = fitBand(input);
+  // `itemsTier`: the page items fit as at that tier (a frame whose field has the room keeps them at a narrow width); the rest stays.
+  if (!itemsTier || itemsTier === view.tier) return fit;
+  const { shown, overflow } = fitBand({ ...input, tier: itemsTier });
+  return { ...fit, shown, overflow };
 }
 
 // ---------------------------------------------------------------- presses

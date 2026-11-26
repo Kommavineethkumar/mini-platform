@@ -248,7 +248,7 @@ function Island() {
         </button>
         <div class="is-well" data-hosted={hosted ? "" : undefined}>
           {hosted
-            ? <FrameField item={hosted} class="is-field" variant="bare" nav="is-nav" tabChip={false} />
+            ? <FrameField item={hosted} class="is-field" variant="bare" nav="is-nav" tabChip={false} keepItems />
             : <span class="is-ttl" title={f ? viewTitle(f) || itemTitle(f).app : undefined}>{f ? viewTitle(f) || itemTitle(f).app : ""}</span>}
         </div>
         <div class="is-tools">

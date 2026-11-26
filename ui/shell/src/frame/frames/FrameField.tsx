@@ -20,9 +20,11 @@ const navRoom = (tier: BandView["tier"]) => (tier === "full" ? 3 * BTN + 2 * GAP
  * `nav`: when given, back, forward and reload draw in a box of their own with this class, a sibling before the field's box, so the
  * frame can place them apart from the address; they always show forward, as the box is the frame's to size. Default: one box, as
  * the band draws it. `tabChip`: false drops the band's tab chip, for a frame that lists the tabs itself (default: the band decides).
+ * `keepItems`: true fits the page items (the star and the like) as at the "compact" width tier, not the "tight" tier a narrow frame is
+ * given, which keeps only "More"; for a frame whose field has the room (default false: the band's own fit).
  */
-export function FrameField({ item, fallback, class: cls, variant = "filled", nav, tabChip = true }: {
-  item: ViewItem; fallback?: ComponentChildren; class?: string; variant?: BandVariant; nav?: string; tabChip?: boolean;
+export function FrameField({ item, fallback, class: cls, variant = "filled", nav, tabChip = true, keepItems = false }: {
+  item: ViewItem; fallback?: ComponentChildren; class?: string; variant?: BandVariant; nav?: string; tabChip?: boolean; keepItems?: boolean;
 }): JSX.Element {
   const hostedView = hostedBands.value.get(item.id) ?? null;
   const view = hostedView && !tabChip && hostedView.tabChip ? { ...hostedView, tabChip: false } : hostedView;
@@ -43,7 +45,7 @@ export function FrameField({ item, fallback, class: cls, variant = "filled", nav
 
   // With the navigation in its own box, the field's box holds only the address and the page items: the pill gets the left share.
   const extra = nav !== undefined && view ? navRoom(view.tier) : 0;
-  const measured = useBandFit(view, { left: Math.floor(width * LEFT_SHARE) + extra, right: Math.floor(width * RIGHT_SHARE) });
+  const measured = useBandFit(view, { left: Math.floor(width * LEFT_SHARE) + extra, right: Math.floor(width * RIGHT_SHARE) }, keepItems ? "compact" : undefined);
   const fit = measured && nav !== undefined ? { ...measured, forward: true } : measured;
 
   if (!view) return <>{fallback}</>;
