@@ -31,7 +31,7 @@ import { promptSkills, skillsBlock } from "./skills";
 import { noteSkill, skillFromReadOutput } from "./skillUse";
 import { parseGraph, saveGraph } from "./task-graph";
 import { SNAPSHOT_SINKS, SnapshotRecorder, contentOf, deleteRefs, snapshotRefs, titleOf } from "./snapshots";
-import { AgentStore, ConversationIndexError, ConversationWriteUncertainError, K, MemoryKv, adoptListFields, sameExecutionOwner, titleFrom, type BotClaim, type ClaimSealReason } from "./store";
+import { AgentStore, ConversationIndexError, ConversationWriteUncertainError, K, METADATA_CLAIM_WAIT_MS, MemoryKv, adoptListFields, sameExecutionOwner, titleFrom, waitForMetadataClaim, type BotClaim, type ClaimSealReason } from "./store";
 import { BudgetPool, MAX_FANOUT_CONCURRENCY, MAX_REPORT_CHARS, Mutex, childProgressLine, fenceReport, reportSummary, runChildTurn, touchesBrowser, type ChildRunHost, type SubAgentSpec } from "./subagents";
 import { teamTurn } from "./team-turn";
 import { ModelStreamError, TurnAssembler, addUsage, agentPlanReport, agentToolReport, type ToolUse } from "./stream";
@@ -489,7 +489,8 @@ async function dispatchTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
   }
   const cas = p.store.compareExchange?.bind(p.store);
   if (!cas) throw new Error("This host cannot safely run bots: atomic storage is unavailable.");
-  const key = K.lock(input.conversationId!);
+  const lockedConversation = input.conversationId!;
+  const key = K.lock(lockedConversation);
   // The trigger firing this run counts is written with the claim, before anything runs: whatever happens to the turn,
   // the claim's release counts it (`AgentStore.recoverBotLock`).
   // What admitted the run (a keyed firing, a dead-letter retry) is written with it too, so whoever finds the claim can
@@ -502,7 +503,14 @@ async function dispatchTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     ...(input.options.triggerFiring ? { trigger: { ...input.options.triggerFiring } } : {}),
     ...(input.options.admission ? { admission: input.options.admission.record } : {}),
   };
-  if (!await cas(key, undefined, owner)) throw Object.assign(new Error("This bot has an active or interrupted run. Check it before recovery."), { code: "conflict", detail: { reason: "chat_busy", conversation: input.conversationId } });
+  // A metadata edit's claim (a page's bookkeeping write) clears within moments: wait for it, bounded, instead of refusing as
+  // for a run. A run's claim is refused at once.
+  // The claim is always taken by the one atomic compare-exchange; when another short edit slips in between the wait and the
+  // take, the wait resumes, all within the one bound.
+  const until = Date.now() + METADATA_CLAIM_WAIT_MS;
+  let gotClaim = await cas(key, undefined, owner);
+  while (!gotClaim && Date.now() < until && await waitForMetadataClaim(p.store, lockedConversation, until)) gotClaim = await cas(key, undefined, owner);
+  if (!gotClaim) throw Object.assign(new Error("This bot has an active or interrupted run. Check it before recovery."), { code: "conflict", detail: { reason: "chat_busy", conversation: input.conversationId } });
   // A failed dispatch or failed persistence has an unknown outcome: keep the claim for explicit recovery.
   let uncertain = false;
   const actionCatalog = new Map<string, ActionInfo>();

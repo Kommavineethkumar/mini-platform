@@ -116,9 +116,34 @@ export interface BotClaim {
   unresolvedRequests?: string[];
   /** A recovery's claim (`recover_…`): the claim it took over, whose run it counts before releasing (`recoverBotLock`). */
   recovering?: unknown;
+  /**
+   * `"metadata"`: a short record edit that releases itself (`withBotLock` with `releaseOnError`), not a run. A turn that
+   * arrives while only such a claim is held waits briefly for it to clear (`waitForMetadataClaim`). A claim without a kind
+   * (every claim an older version wrote) is treated as a run's.
+   */
+  kind?: "metadata";
 }
 
+/** How long a turn waits for a metadata claim to clear before refusing as it does for a run. */
+export const METADATA_CLAIM_WAIT_MS = 2000;
+const METADATA_CLAIM_POLL_MS = 25;
+
 const asClaim = (v: unknown): Partial<BotClaim> | undefined => (v && typeof v === "object" ? (v as Partial<BotClaim>) : undefined);
+
+/**
+ * Wait, for at most `METADATA_CLAIM_WAIT_MS`, while the claim on a bot is only a metadata edit's (`BotClaim.kind`). Resolves
+ * `true` once the claim is gone, `false` when a run's (or a sealed, recovering or unknown) claim is held, or a metadata claim
+ * outlasts the bound. The caller then tries to take the claim and refuses if it still cannot.
+ */
+export async function waitForMetadataClaim(kv: Pick<KvStore, "get">, conversationId: string, until = Date.now() + METADATA_CLAIM_WAIT_MS): Promise<boolean> {
+  for (;;) {
+    const claim = asClaim(await kv.get<unknown>(K.lock(conversationId)));
+    if (claim === undefined) return true;
+    if (claim.kind !== "metadata" || claim.sealed || claim.recovering) return false;
+    if (Date.now() >= until) return false;
+    await new Promise((resolve) => setTimeout(resolve, METADATA_CLAIM_POLL_MS));
+  }
+}
 
 /** The claim an (interrupted) recovery took over, followed through recoveries of recoveries; the claim itself otherwise. */
 function originalClaim(claim: Partial<BotClaim>): Partial<BotClaim> {
@@ -905,7 +930,7 @@ export class AgentStore {
     if (!force && !(await this.getConversation(id))?.bot) return fn();
     const cas = this.kv.compareExchange?.bind(this.kv);
     if (!cas) throw new Error("Atomic storage is unavailable.");
-    const owner = { id: globalThis.crypto.randomUUID(), at: Date.now() };
+    const owner: BotClaim = { id: globalThis.crypto.randomUUID(), at: Date.now(), ...(releaseOnError ? { kind: "metadata" as const } : {}) };
     if (!await cas(K.lock(id), undefined, owner)) throw new Error("This bot has an active or interrupted run. Check it before recovery.");
     let result: T;
     try { result = await fn(); }

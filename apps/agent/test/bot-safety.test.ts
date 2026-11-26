@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { runTurn } from "../src/core/loop";
-import { AgentStore } from "../src/core/store";
+import { AgentStore, METADATA_CLAIM_WAIT_MS } from "../src/core/store";
 import { FakePlatform, action, done, opts, text, tool } from "./fake";
 import type { BotHealth, Conversation, Run } from "../src/core/types";
 
@@ -282,3 +282,64 @@ it("a stale view releasing a claim after its run ended and a new run started can
   expect(await store.recoverBotLock("bot", { id: "run_old", at: 1 })).toBe(false);
   expect(await p.store.get("conv-lock:bot")).toEqual(fresh);
 });
+
+// A short record edit (a page marking a chat seen) holds the claim for moments. A turn that arrives then waits for it.
+async function holdMetadataEdit(store: AgentStore): Promise<{ release: () => void; edit: Promise<unknown> }> {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  let entered!: () => void;
+  const started = new Promise<void>((resolve) => { entered = resolve; });
+  const edit = store.withBotLock("bot", async () => { entered(); await gate; }, true);
+  await started;
+  return { release, edit };
+}
+
+it("waits for a metadata claim to clear, then runs the turn", async () => {
+  const p = new FakePlatform({ script: [[text("ok"), done()]] });
+  const store = new AgentStore(p.store);
+  await store.saveConversation(botChat());
+  const held = await holdMetadataEdit(store);
+  expect(await p.store.get("conv-lock:bot")).toMatchObject({ kind: "metadata" });
+  const turn = runTurn(p, { conversationId: "bot", text: "scheduled", options: { ...opts(), origin: "worker" } });
+  setTimeout(held.release, 150);
+  const result = await turn;
+  await held.edit;
+  expect(result.run.status).toBe("done");
+  expect(await p.store.get("conv-lock:bot")).toBeUndefined();
+});
+
+it("refuses at once while a run holds the claim, without waiting", async () => {
+  const p = new FakePlatform({ script: [[text("ok"), done()]] });
+  const store = new AgentStore(p.store);
+  await store.saveConversation(botChat());
+  await p.store.compareExchange("conv-lock:bot", undefined, { id: "run_active", at: Date.now() });
+  const began = Date.now();
+  await expect(runTurn(p, { conversationId: "bot", text: "scheduled", options: { ...opts(), origin: "worker" } })).rejects.toMatchObject({
+    code: "conflict", message: "This bot has an active or interrupted run. Check it before recovery.", detail: { reason: "chat_busy" },
+  });
+  expect(Date.now() - began).toBeLessThan(METADATA_CLAIM_WAIT_MS / 2);
+});
+
+it("refuses a sealed claim whose edit failed part way, without waiting", async () => {
+  const p = new FakePlatform({ script: [[text("ok"), done()]] });
+  const store = new AgentStore(p.store);
+  await store.saveConversation(botChat());
+  await p.store.compareExchange("conv-lock:bot", undefined, { id: "edit", at: 1, kind: "metadata", sealed: { at: 2, reason: "change_failed" } });
+  const began = Date.now();
+  await expect(runTurn(p, { conversationId: "bot", text: "scheduled", options: opts() })).rejects.toMatchObject({ code: "conflict" });
+  expect(Date.now() - began).toBeLessThan(METADATA_CLAIM_WAIT_MS / 2);
+});
+
+it("ends in the usual refusal when a metadata claim never clears", async () => {
+  const p = new FakePlatform({ script: [[text("ok"), done()]] });
+  const store = new AgentStore(p.store);
+  await store.saveConversation(botChat());
+  const held = await holdMetadataEdit(store);
+  const began = Date.now();
+  await expect(runTurn(p, { conversationId: "bot", text: "scheduled", options: { ...opts(), origin: "worker" } })).rejects.toMatchObject({
+    code: "conflict", message: "This bot has an active or interrupted run. Check it before recovery.", detail: { reason: "chat_busy" },
+  });
+  expect(Date.now() - began).toBeGreaterThanOrEqual(METADATA_CLAIM_WAIT_MS - 100);
+  held.release();
+  await held.edit;
+}, 10_000);

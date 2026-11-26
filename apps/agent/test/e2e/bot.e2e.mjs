@@ -94,6 +94,15 @@ try {
     );
   });
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  // The host serves an app's files only to a page of its own origin, so the harness page is answered from the
+  // host's own address (the browser fetches it from the local server) rather than shown from the server's port.
+  const openHarness = async (pg) => {
+    await pg.route(host + "/__harness", async (route) => {
+      const body = await (await fetch("http://127.0.0.1:" + server.address().port)).text();
+      await route.fulfill({ status: 200, contentType: "text/html", body });
+    });
+    await pg.goto(host + "/__harness");
+  };
   browser = await chromium.launch({
     executablePath:
       process.env.CHROME ||
@@ -104,7 +113,7 @@ try {
     viewport: { width: 1300, height: 900 },
   });
   page.on("pageerror", (e) => console.log("PAGEERROR", String(e)));
-  await page.goto("http://127.0.0.1:" + server.address().port);
+  await openHarness(page);
   const f = page.frameLocator("#f");
   await f.locator("#ag-input").waitFor({ timeout: 15000 });
   await sleep(1000);
@@ -196,7 +205,14 @@ try {
     key: "conv-lock:" + id, expected, replacement, expectedWorkspace: workspace,
   }, appToken);
   const absent = { present: false }, held = { present: true, value: probe };
-  if (!(await exchange(absent, held)).swapped) throw Error("metadata probe could not acquire claim");
+  // The page's own bookkeeping after a reply can take the claim for a moment between the wait
+  // above and this exchange, so the probe waits its turn; it must still win within the bound.
+  let acquired = false;
+  for (let attempt = 0; attempt < 30 && !acquired; attempt++) {
+    acquired = (await exchange(absent, held)).swapped;
+    if (!acquired) await waitForNoClaim(async () => (await kv(`conv-lock:${id}`)).value, sleep);
+  }
+  if (!acquired) throw Error("metadata probe could not acquire claim");
   try {
     let rejected = false;
     try { await waitForNoClaim(async () => (await kv("conv-lock:" + id)).value, sleep, 2); }
@@ -284,6 +300,8 @@ try {
   if (created.status !== "ok")
     throw Error("routine create " + JSON.stringify(created));
   const rid = created.output.routine.id;
+  // Fired once, straight after the last reply: the page's bookkeeping then briefly holds the bot's claim as a metadata edit,
+  // and the Agent's turn waits that out (waitForMetadataClaim) rather than the routine being recorded as skipped.
   const fired = await api("POST", "/actions/invoke", {
     action: "recipes.routine.run.v1",
     input: { id: rid, wait: true },
@@ -334,7 +352,7 @@ try {
     args: ["--no-sandbox"],
   });
   const p2 = await browser.newPage({ viewport: { width: 1300, height: 900 } });
-  await p2.goto("http://127.0.0.1:" + server.address().port);
+  await openHarness(p2);
   const f2 = p2.frameLocator("#f");
   await f2.getByRole("button", { name: "Show chats" }).click({ timeout: 15000 });
   await f2
@@ -414,7 +432,7 @@ try {
   p3.on("console", (m) => {
     if (m.type() === "error") console.log("recovery console", m.text());
   });
-  await p3.goto("http://127.0.0.1:" + server.address().port);
+  await openHarness(p3);
   const f3 = p3.frameLocator("#f");
   try {
     await f3.getByRole("button", { name: "Show chats" }).click({ timeout: 15000 });
