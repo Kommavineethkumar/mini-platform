@@ -1,0 +1,62 @@
+// Frame options (state/frameOptions.ts): what a pack may tune on its frame, read by the frame's own table of options.
+import { afterEach, describe, expect, it } from "vitest";
+import { FRAME_FIELD, FRAME_OPTIONS, PACK_FRAMES, frameOptionAttrs, frameOptionCss, parseFrameOptions, type OptionSpec } from "./frameOptions";
+
+const specs: Record<string, OptionSpec> = {
+  gap: { kind: "px", min: 2, max: 20, def: 8 },
+  edge: { kind: "choice", values: ["top", "bottom"], def: "top" },
+  glow: { kind: "bool", def: false },
+};
+const saved = FRAME_OPTIONS.lamp;
+afterEach(() => { FRAME_OPTIONS.lamp = saved; });
+const withSpecs = () => { FRAME_OPTIONS.lamp = specs; };
+const errorsOf = (raw: unknown): string[] => { const r = parseFrameOptions("lamp", raw); return r.ok ? [] : r.errors; };
+
+describe("the frames", () => {
+  it("are ten, each with a table of options that starts empty", () => {
+    expect(PACK_FRAMES).toEqual(["classic", "lamp", "ruler", "leaf", "wall", "poster", "island", "dial", "sheet", "tint"]);
+    for (const f of PACK_FRAMES) expect(FRAME_OPTIONS[f]).toEqual({});
+  });
+  it("say which field of the page each one reads", () => {
+    expect(FRAME_FIELD).toEqual({ classic: "none", lamp: "pane", ruler: "pane", leaf: "pane", wall: "pane", poster: "pane", island: "focused", dial: "pane", sheet: "focused", tint: "pane" });
+  });
+});
+
+describe("reading frame options", () => {
+  it("gives nothing for a frame with no options, and refuses a name it does not have", () => {
+    expect(parseFrameOptions("classic", undefined)).toEqual({ ok: true, options: {} });
+    expect(errorsOf({ gap: 4 })).toEqual(["frameOptions.gap is not an option of the lamp frame"]);
+  });
+  it("takes the default for every option left out", () => {
+    withSpecs();
+    expect(parseFrameOptions("lamp", {})).toEqual({ ok: true, options: { gap: 8, edge: "top", glow: false } });
+    expect(parseFrameOptions("lamp", undefined)).toEqual({ ok: true, options: { gap: 8, edge: "top", glow: false } });
+  });
+  it("clamps a px value into its range instead of refusing it", () => {
+    withSpecs();
+    expect(parseFrameOptions("lamp", { gap: 99 })).toMatchObject({ ok: true, options: { gap: 20 } });
+    expect(parseFrameOptions("lamp", { gap: -3 })).toMatchObject({ ok: true, options: { gap: 2 } });
+    expect(parseFrameOptions("lamp", { gap: 12 })).toMatchObject({ ok: true, options: { gap: 12 } });
+  });
+  it("refuses a px value that is not a number, a choice outside its values, and a bool that is not one", () => {
+    withSpecs();
+    expect(errorsOf({ gap: "wide" })).toEqual(["frameOptions.gap must be a number"]);
+    expect(errorsOf({ gap: Number.NaN })).toEqual(["frameOptions.gap must be a number"]);
+    expect(errorsOf({ edge: "left" })).toEqual(["frameOptions.edge must be one of top, bottom"]);
+    expect(errorsOf({ glow: "yes" })).toEqual(["frameOptions.glow must be true or false"]);
+  });
+  it("refuses options that are not an object", () => {
+    expect(errorsOf([1])).toEqual(["frameOptions must be an object"]);
+    expect(errorsOf("x")).toEqual(["frameOptions must be an object"]);
+  });
+});
+
+describe("writing frame options out", () => {
+  const options = { gap: 12, edge: "bottom", glow: true };
+  it("writes px values as --fo-* custom properties", () => {
+    expect(frameOptionCss(options, specs)).toEqual({ "fo-gap": "12px" });
+  });
+  it("writes choices and bools as data-fo-* attributes", () => {
+    expect(frameOptionAttrs(options, specs)).toEqual({ "data-fo-edge": "bottom", "data-fo-glow": "true" });
+  });
+});

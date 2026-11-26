@@ -4,9 +4,10 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { contrastRatio } from "@mini/kit";
-import { BUILTIN_PACKS, PACK_RADIUS_MAX, PACK_STYLE_ID, addUserPack, allPacks, applyThemePack, dropUserPack, installedPacks, isUserPack, packById, readInstalledPacks, reloadThemePacksForTests, setInstalledPacks, packFile, parseThemePack, setThemePack, packFieldPlace, themePackCss, themePackPref, userPacks, type ThemePack } from "./themePack";
+import { BUILTIN_PACKS, PACK_LS, PACK_RADIUS_MAX, PACK_STYLE_ID, addUserPack, allPacks, applyThemePack, dropUserPack, installedPacks, isUserPack, packById, readInstalledPacks, reloadThemePacksForTests, setInstalledPacks, packFile, parseThemePack, setThemePack, packFieldPlace, packFrame, themePackCss, themePackPref, userPacks, USER_PACKS_LS, type ThemePack } from "./themePack";
+import { FRAME_OPTIONS } from "./frameOptions";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const nightFile = (): { kind: string; theme: Record<string, unknown> & { tokens: Record<"light" | "dark", Record<string, string>> & Record<string, Record<string, string>> } } =>
@@ -79,7 +80,7 @@ describe("refusing a pack", () => {
   });
 
   it("refuses names it does not know rather than ignoring them", () => {
-    expect(errors(changed((f) => { f.theme.tokens.dark.hair = "#222222"; }))).toEqual(["tokens.dark.hair is not a token a pack can set"]);
+    expect(errors(changed((f) => { f.theme.tokens.dark.glow = "#222222"; }))).toEqual(["tokens.dark.glow is not a token a pack can set"]);
     expect(errors(changed((f) => { f.theme.tokens.dark["x-Lamp"] = "#222222"; }))).toHaveLength(1);
     expect(errors(changed((f) => { f.theme.script = "night.js"; }))).toEqual(["theme.script is not part of a theme file"]);
     expect(errors(changed((f) => { f.theme.tokens.sepia = {}; }))).toEqual(["tokens.sepia is not a mode; give light and dark"]);
@@ -366,5 +367,122 @@ describe("a mod of another pack", () => {
   it("is not part of a file read on its own", () => {
     const r = parseThemePack(mod({ ...(packFile(BUILTIN_PACKS[0] as ThemePack).theme), extends: "night" }));
     expect(r.ok ? [] : r.errors).toEqual(["theme.extends is not part of a theme file"]);
+  });
+});
+
+describe("a pack's frame, options and extra tokens", () => {
+  const noFrame = () => changed((f) => { delete f.theme.frame; delete f.theme.frameOptions; });
+  const lampSpecs = { gap: { kind: "px", min: 2, max: 20, def: 8 }, edge: { kind: "choice", values: ["top", "bottom"], def: "top" } } as const;
+  const saved = FRAME_OPTIONS.lamp;
+  afterEach(() => { FRAME_OPTIONS.lamp = saved; });
+
+  it("night has frame classic: with no frame in the file the frame is classic and there are no options", () => {
+    const n = pack(noFrame());
+    expect(n.frame).toBe("classic");
+    expect(n.options).toEqual({});
+  });
+  it("refuses a frame this Mini does not have, and accepts every one it has", () => {
+    expect(errors(changed((f) => { f.theme.frame = "nope"; }))).toContain('theme.frame "nope" is not a frame this Mini has');
+    expect(pack(changed((f) => { f.theme.frame = "lamp"; })).frame).toBe("lamp");
+  });
+  it("accepts frame and frameOptions as top-level keys, and refuses an option the frame lacks", () => {
+    expect(errors(changed((f) => { f.theme.frame = "lamp"; f.theme.frameOptions = {}; }))).toEqual([]);
+    expect(errors(changed((f) => { f.theme.frame = "lamp"; f.theme.frameOptions = { gap: 3 }; }))).toEqual(["frameOptions.gap is not an option of the lamp frame"]);
+  });
+  it("reads hair with or without transparency, and keeps it out of the contrast checks", () => {
+    expect(errors(changed((f) => { f.theme.tokens.light!.hair = "#00000022"; }))).toEqual([]);
+    expect(pack(changed((f) => { f.theme.tokens.light!.hair = "#00000022"; })).light.hair).toBe("#00000022");
+    expect(errors(changed((f) => { f.theme.tokens.light!.hair = "#ffffff"; }))).toEqual([]);
+    expect(errors(changed((f) => { f.theme.tokens.light!.hair = "red"; }))).toEqual(["tokens.light.hair must be a hex colour"]);
+  });
+  it("needs find and on-find together, and the pair at 4.5:1", () => {
+    expect(errors(changed((f) => { f.theme.tokens.light!.find = "#ffe24d"; })).length).toBeGreaterThan(0);
+    expect(errors(changed((f) => { f.theme.tokens.light!["on-find"] = "#000000"; })).length).toBeGreaterThan(0);
+    expect(errors(changed((f) => { f.theme.tokens.light!.find = "#ffe24d"; f.theme.tokens.light!["on-find"] = "#fff3a0"; })).join(";")).toContain("on-find");
+    const ok = pack(changed((f) => { f.theme.tokens.light!.find = "#ffe24d"; f.theme.tokens.light!["on-find"] = "#000000"; }));
+    expect([ok.light.find, ok.light.onFind]).toEqual(["#ffe24d", "#000000"]);
+  });
+  it("leaves hair, find and on-find null when a pack does not give them", () => {
+    const n = pack(noFrame());
+    expect([n.light.hair, n.light.find, n.light.onFind]).toEqual([null, null, null]);
+  });
+
+  it("writes hair, find and on-find into the stylesheet only when set", () => {
+    const plain = themePackCss(pack(noFrame()));
+    for (const t of ["--hair:", "--find:", "--on-find:"]) expect(plain).not.toContain(t);
+    const css = themePackCss(pack(changed((f) => { Object.assign(f.theme.tokens.dark!, { hair: "#ffffff22", find: "#ffe24d", "on-find": "#000000" }); })));
+    for (const t of ["--hair:#ffffff22", "--find:#ffe24d", "--on-find:#000000"]) expect(css).toContain(t);
+  });
+  it("writes px options as --fo-* in the radius rule", () => {
+    FRAME_OPTIONS.lamp = lampSpecs;
+    const p = pack(changed((f) => { f.theme.frame = "lamp"; f.theme.frameOptions = { gap: 12 }; }));
+    expect(p.options).toEqual({ gap: 12, edge: "top" });
+    const line = themePackCss(p).split("\n").find((l) => l.startsWith(':root[data-theme-pack="night"]{')) ?? "";
+    expect(line).toContain("--fo-gap:12px");
+    expect(line).not.toContain("edge");
+  });
+
+  function fakeDoc() {
+    const attrs = new Map<string, string>();
+    const head: { id: string; textContent: string; remove(): void }[] = [];
+    const doc = {
+      documentElement: { setAttribute: (k: string, v: string) => void attrs.set(k, v), removeAttribute: (k: string) => void attrs.delete(k) },
+      head: { appendChild: (el: (typeof head)[number]) => void head.push(el) },
+      getElementById: (id: string) => head.find((e) => e.id === id) ?? null,
+      createElement: () => { const el = { id: "", textContent: "", remove: () => void head.splice(head.indexOf(el), 1) }; return el; },
+    };
+    return { doc: doc as unknown as Document, attrs };
+  }
+  it("marks the root with data-frame, and with data-fo-* for choices, and takes every one off again", () => {
+    FRAME_OPTIONS.lamp = lampSpecs;
+    const { doc, attrs } = fakeDoc();
+    applyThemePack(pack(changed((f) => { f.theme.frame = "lamp"; f.theme.frameOptions = { edge: "bottom" }; })), doc);
+    expect(attrs.get("data-frame")).toBe("lamp");
+    expect(attrs.get("data-fo-edge")).toBe("bottom");
+    applyThemePack(pack(changed((f) => { f.theme.frame = "lamp"; })), doc);
+    expect(attrs.get("data-fo-edge")).toBe("top");
+    applyThemePack(pack(changed((f) => { f.theme.frame = "lamp"; f.theme.frameOptions = { edge: "bottom" }; })), doc);
+    applyThemePack(null, doc);
+    expect([...attrs.keys()].filter((k) => k.startsWith("data-frame") || k.startsWith("data-fo-"))).toEqual([]);
+  });
+  it("carries a classic pack with no data-frame mark beyond its own name, as the stub shows", () => {
+    const { doc, attrs } = fakeDoc();
+    applyThemePack(pack(noFrame()), doc);
+    expect(attrs.get("data-frame")).toBe("classic");
+  });
+
+  it("round-trips frame and frameOptions through packFile", () => {
+    FRAME_OPTIONS.lamp = lampSpecs;
+    const p = pack(changed((f) => { f.theme.frame = "lamp"; f.theme.frameOptions = { gap: 5, edge: "bottom" }; Object.assign(f.theme.tokens.light!, { hair: "#00000022", find: "#ffe24d", "on-find": "#000000" }); }));
+    const file = packFile(p);
+    expect(file.theme).toMatchObject({ frame: "lamp", frameOptions: { gap: 5, edge: "bottom" } });
+    expect(pack(JSON.parse(JSON.stringify(file)))).toEqual(p);
+    expect(packFile(pack(noFrame())).theme).not.toHaveProperty("frame");
+  });
+
+  it("is classic with no pack, with the chosen pack's frame, and with a saved choice whose pack is refused for its frame", () => {
+    const mem = new Map<string, string>();
+    vi.stubGlobal("localStorage", { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v), removeItem: (k: string) => void mem.delete(k) });
+    try {
+      reloadThemePacksForTests();
+      expect(packFrame.value).toBe("classic");
+      const lamp = changed((f) => { f.theme.id = "lit"; f.theme.name = "Lit"; f.theme.frame = "lamp"; });
+      expect(addUserPack(lamp).ok).toBe(true);
+      expect(setThemePack("lit")).toBe(true);
+      expect(packFrame.value).toBe("lamp");
+      setThemePack(null);
+      expect(packFrame.value).toBe("classic");
+      // A file from a newer Mini: its frame is one this Mini lacks, so the pack is refused and the saved choice finds no pack.
+      const future = changed((f) => { f.theme.id = "later"; f.theme.name = "Later"; f.theme.frame = "nope"; });
+      mem.set(USER_PACKS_LS, JSON.stringify([future]));
+      mem.set(PACK_LS, JSON.stringify("later"));
+      reloadThemePacksForTests();
+      expect(packById("later")).toBeNull();
+      expect(themePackPref.value).toBeNull();
+      expect(packFrame.value).toBe("classic");
+    } finally {
+      vi.unstubAllGlobals();
+      reloadThemePacksForTests();
+    }
   });
 });

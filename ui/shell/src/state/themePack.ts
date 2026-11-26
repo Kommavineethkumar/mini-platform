@@ -10,6 +10,8 @@
 //   - Liquid Glass: a pack that says `"material": "any"` keeps its surfaces out of the way of the glass.
 // Leaf module: it imports no store, so the store can import it.
 import { computed, signal } from "@preact/signals";
+import { FRAME_OPTIONS, PACK_FRAMES, frameOptionAttrs, frameOptionCss, parseFrameOptions, type FrameOptions, type PackFrame } from "./frameOptions";
+export { PACK_FRAMES, type PackFrame };
 import { blendOver, contrastRatio, parseColor, relativeLuminance, type Rgb } from "@mini/kit";
 import { sanitizePackStyle } from "./packStyle";
 import dial from "../themes/dial/theme.json";
@@ -27,6 +29,8 @@ export interface PackPalette {
   ground: string; raised: string; raised2: string; desk: string; side: string; wash: string; field: string;
   ink: string; ink2: string; muted: string; faint: string;
   accent: string | null; onAccent: string | null;
+  /** The thin line between things (may carry transparency), and the colour a find match is marked in with the text on it. */
+  hair: string | null; find: string | null; onFind: string | null;
   x: Record<string, string>;
 }
 /**
@@ -73,7 +77,7 @@ export const PACK_NARROWS = ["drawer", "sheet", "strip"] as const;
 export type PackNarrow = (typeof PACK_NARROWS)[number];
 export const PACK_DENSITIES = ["comfortable", "compact"] as const;
 export type PackDensity = (typeof PACK_DENSITIES)[number];
-export interface ThemePack { id: string; name: string; material: PackMaterial; radius: number; layout: PackLayout; /** The pack’s own stylesheet as written (tier 3), already checked; "" for none. */ style: string; light: PackPalette; dark: PackPalette }
+export interface ThemePack { id: string; name: string; material: PackMaterial; radius: number; layout: PackLayout; /** The frame the shell is drawn in ("classic" is Mini's own) and that frame's options, defaults filled in. */ frame: PackFrame; options: FrameOptions; /** The pack’s own stylesheet as written (tier 3), already checked; "" for none. */ style: string; light: PackPalette; dark: PackPalette }
 export type PackResult = { ok: true; pack: ThemePack } | { ok: false; errors: string[] };
 
 export const PACK_ID = /^[a-z][a-z0-9-]{1,30}$/;
@@ -87,7 +91,7 @@ export const PACK_TEXT_MIN = 4.5;
 export const PACK_MARK_MIN = 3;
 
 const REQUIRED = ["ground", "raised", "ink", "muted", "faint"] as const;
-const OPTIONAL = ["raised2", "desk", "side", "wash", "field", "accent", "on-accent"] as const;
+const OPTIONAL = ["raised2", "desk", "side", "wash", "field", "accent", "on-accent", "hair", "find", "on-find"] as const;
 const KNOWN = new Set<string>([...REQUIRED, ...OPTIONAL]);
 // Only plain hex: it cannot carry a `url()`, a `var()` or a closing brace into the stylesheet.
 const OPAQUE = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
@@ -109,12 +113,14 @@ function readPalette(raw: unknown, mode: PackMode, errors: string[]): PackPalett
   for (const [k, v] of Object.entries(raw)) {
     const own = PACK_OWN.test(k);
     if (!own && !KNOWN.has(k)) { errors.push(`tokens.${mode}.${k} is not a token a pack can set`); continue; }
-    if (typeof v !== "string" || !(own ? WITH_ALPHA : OPAQUE).test(v)) { errors.push(`tokens.${mode}.${k} must be a hex colour${own ? "" : " with no transparency"}`); continue; }
+    const alpha = own || k === "hair";
+    if (typeof v !== "string" || !(alpha ? WITH_ALPHA : OPAQUE).test(v)) { errors.push(`tokens.${mode}.${k} must be a hex colour${alpha ? "" : " with no transparency"}`); continue; }
     if (own) x[k] = v.toLowerCase(); else given[k] = v.toLowerCase();
   }
   for (const k of REQUIRED) if (!(k in raw)) errors.push(`tokens.${mode}.${k} is missing`);
   if (Object.keys(x).length > PACK_OWN_MAX) errors.push(`tokens.${mode} has more than ${PACK_OWN_MAX} tokens of its own`);
   if (("accent" in given) !== ("on-accent" in given)) errors.push(`tokens.${mode} must give accent and on-accent together`);
+  if (("find" in given) !== ("on-find" in given)) errors.push(`tokens.${mode} must give find and on-find together`);
   if (errors.length > before) return null;
   const { ground, raised, ink, muted, faint } = given as Record<(typeof REQUIRED)[number], string>;
   return {
@@ -126,6 +132,7 @@ function readPalette(raw: unknown, mode: PackMode, errors: string[]): PackPalett
     field: given.field ?? raised,
     ink2: mix(ink, ground, 0.08),
     accent: given.accent ?? null, onAccent: given["on-accent"] ?? null,
+    hair: given.hair ?? null, find: given.find ?? null, onFind: given["on-find"] ?? null,
     x,
   };
 }
@@ -151,6 +158,7 @@ function checkContrast(p: PackPalette, mode: PackMode, errors: string[]): void {
     need(p.accent, "accent", p.ground, "ground", PACK_MARK_MIN);
     need(p.accent, "accent", p.raised, "raised", PACK_MARK_MIN);
   }
+  if (p.find && p.onFind) need(p.onFind, "on-find", p.find, "find", PACK_TEXT_MIN);
 }
 
 /** Read a `theme.json`. Anything unknown is an error, not ignored: a pack that is accepted does all it says. */
@@ -158,8 +166,16 @@ export function parseThemePack(raw: unknown): PackResult {
   const errors: string[] = [];
   if (!isObj(raw) || raw.kind !== "pack" || !isObj(raw.theme)) return { ok: false, errors: ['a theme file is { "kind": "pack", "theme": { … } }'] };
   const t = raw.theme;
-  for (const k of Object.keys(t)) if (!["id", "name", "material", "radius", "layout", "style", "tokens"].includes(k)) errors.push(`theme.${k} is not part of a theme file`);
+  for (const k of Object.keys(t)) if (!["id", "name", "material", "radius", "layout", "frame", "frameOptions", "style", "tokens"].includes(k)) errors.push(`theme.${k} is not part of a theme file`);
   const layout = readLayout(t.layout, errors);
+  let frame: PackFrame = "classic";
+  let options: FrameOptions = {};
+  if (t.frame !== undefined && !(PACK_FRAMES as readonly unknown[]).includes(t.frame)) errors.push(`theme.frame ${JSON.stringify(t.frame)} is not a frame this Mini has`);
+  else {
+    frame = (t.frame ?? "classic") as PackFrame;
+    const o = parseFrameOptions(frame, t.frameOptions);
+    if (o.ok) options = o.options; else errors.push(...o.errors);
+  }
   const id = typeof t.id === "string" && PACK_ID.test(t.id) ? t.id : null;
   const style = t.style === undefined ? "" : t.style;
   if (style !== "") { const r = sanitizePackStyle(style, styleScope(id ?? "x")); if (!r.ok) errors.push(...r.errors.map((e) => `style: ${e}`)); }
@@ -177,7 +193,7 @@ export function parseThemePack(raw: unknown): PackResult {
   if (light) checkContrast(light, "light", errors);
   if (dark) checkContrast(dark, "dark", errors);
   if (errors.length || !id || !light || !dark) return { ok: false, errors };
-  return { ok: true, pack: { id, name, material: material as PackMaterial, radius: radius as number, layout, style: style as string, light, dark } };
+  return { ok: true, pack: { id, name, material: material as PackMaterial, radius: radius as number, layout, frame, options, style: style as string, light, dark } };
 }
 
 function readLayout(raw: unknown, errors: string[]): PackLayout {
@@ -237,12 +253,15 @@ export function themePackCss(pack: ThemePack): string {
   const on = `[data-theme-pack="${pack.id}"]`;
   const glass = pack.material === "any" ? ':not([data-material="liquid"])' : "";
   const rules: string[] = [];
-  rules.push(`:root${on}{${decl(radii(pack))}}`);
+  rules.push(`:root${on}{${decl({ ...radii(pack), ...frameOptionCss(pack.options, FRAME_OPTIONS[pack.frame]) })}}`);
   for (const mode of ["light", "dark"] as const) {
     const p = pack[mode];
     const root = mode === "dark" ? `:root.dark${on}` : `:root:not(.dark)${on}`;
     rules.push(`${root}${glass}{${decl(surfaces(p))}}`);
-    rules.push(`${root}{${decl({ ink: p.ink, ink2: p.ink2, ...p.x })}}`);
+    const extra: Record<string, string> = {};
+    if (p.hair) extra.hair = p.hair;
+    if (p.find && p.onFind) { extra.find = p.find; extra["on-find"] = p.onFind; }
+    rules.push(`${root}{${decl({ ink: p.ink, ink2: p.ink2, ...extra, ...p.x })}}`);
     rules.push(`${root}:not([data-contrast="more"]){${decl({ muted: p.muted, faint: p.faint })}}`);
     if (p.accent && p.onAccent) rules.push(`${root}:not([data-accent]){${decl({ "sys-accent": p.accent, "on-accent": p.onAccent })}}`);
   }
@@ -254,13 +273,16 @@ export function themePackCss(pack: ThemePack): string {
 }
 
 export const PACK_STYLE_ID = "mini-theme-pack";
+/** The `data-fo-*` attributes applyThemePack last wrote to the root. */
+let frameMarks: string[] = [];
 
 /** Put a pack on the page, or take it off with `null`. */
 export function applyThemePack(pack: ThemePack | null, doc: Document | undefined = typeof document === "undefined" ? undefined : document): void {
   const root = doc?.documentElement;
   if (!doc || !root || typeof root.setAttribute !== "function" || typeof doc.getElementById !== "function") return; // a stubbed DOM (node tests, workers): nothing to mark
   let style = doc.getElementById(PACK_STYLE_ID);
-  if (!pack) { style?.remove(); for (const a of ["data-theme-pack", "data-pack-switcher", "data-pack-working", "data-pack-narrow", "data-pack-lists"]) root.removeAttribute(a); return; }
+  const wrote = frameMarks; // the data-fo-* marks the last call set, so a later call takes exactly those off
+  if (!pack) { style?.remove(); for (const a of ["data-theme-pack", "data-pack-switcher", "data-pack-working", "data-pack-narrow", "data-pack-lists", "data-frame", ...wrote]) root.removeAttribute(a); frameMarks = []; return; }
   if (!style) { style = doc.createElement("style"); style.id = PACK_STYLE_ID; doc.head.appendChild(style); }
   style.textContent = themePackCss(pack);
   root.setAttribute("data-theme-pack", pack.id);
@@ -274,6 +296,11 @@ export function applyThemePack(pack: ThemePack | null, doc: Document | undefined
   else root.removeAttribute("data-pack-narrow");
   if (pack.layout.lists && pack.layout.lists !== "drawer") root.setAttribute("data-pack-lists", pack.layout.lists);
   else root.removeAttribute("data-pack-lists");
+  root.setAttribute("data-frame", pack.frame);
+  const marks = frameOptionAttrs(pack.options, FRAME_OPTIONS[pack.frame]);
+  for (const a of wrote) if (!(a in marks)) root.removeAttribute(a);
+  for (const [a, v] of Object.entries(marks)) root.setAttribute(a, v);
+  frameMarks = Object.keys(marks);
 }
 
 function builtin(raw: unknown, file: string): ThemePack {
@@ -298,9 +325,11 @@ export function packFile(pack: ThemePack): { kind: "pack"; theme: Record<string,
     ground: p.ground, raised: p.raised, raised2: p.raised2, desk: p.desk, side: p.side, wash: p.wash, field: p.field,
     ink: p.ink, muted: p.muted, faint: p.faint,
     ...(p.accent && p.onAccent ? { accent: p.accent, "on-accent": p.onAccent } : {}),
+    ...(p.hair ? { hair: p.hair } : {}),
+    ...(p.find && p.onFind ? { find: p.find, "on-find": p.onFind } : {}),
     ...p.x,
   });
-  return { kind: "pack", theme: { id: pack.id, name: pack.name, material: pack.material, radius: pack.radius, ...(Object.keys(pack.layout).length ? { layout: pack.layout } : {}), ...(pack.style ? { style: pack.style } : {}), tokens: { light: mode(pack.light), dark: mode(pack.dark) } } };
+  return { kind: "pack", theme: { id: pack.id, name: pack.name, material: pack.material, radius: pack.radius, ...(Object.keys(pack.layout).length ? { layout: pack.layout } : {}), ...(pack.frame !== "classic" ? { frame: pack.frame } : {}), ...(Object.keys(pack.options).length ? { frameOptions: pack.options } : {}), ...(pack.style ? { style: pack.style } : {}), tokens: { light: mode(pack.light), dark: mode(pack.dark) } } };
 }
 
 /** Kept on this device only for now: the host has no core setting for it yet. */
@@ -377,6 +406,11 @@ export const packNarrowRule = computed<PackNarrow | null>(() => {
 export const packFieldPlace = computed<PackField | null>(() => {
   const id = themePackPref.value;
   return (id ? allPacks.value.find((p) => p.id === id)?.layout.field : undefined) ?? null;
+});
+/** The chosen pack's frame; "classic" (Mini's own drawing) with no pack. A choice naming a pack that was refused is no choice. */
+export const packFrame = computed<PackFrame>(() => {
+  const id = themePackPref.value;
+  return (id ? allPacks.value.find((p) => p.id === id)?.frame : undefined) ?? "classic";
 });
 
 function saveUserPacks(next: readonly ThemePack[]): void {
