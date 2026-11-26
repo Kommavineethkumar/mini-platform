@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { CatalogEntry, ContextsTree, Layout } from "@mini/types";
 import type { ProviderDiscovery } from "../../api/client";
 import {
-  DEFAULT_APPS, DEFAULT_LISTEN, DEFAULT_WORKSPACE, EXPRESS, FLOWS, MAX_NAME, NO_MODEL_APPS, ROW_TEXT, askCount, autoConnectName, batches, dashboardId, defaultSelection, envKeyLabel,
+  DEFAULT_APPS, DEFAULT_LISTEN, DEFAULT_WORKSPACE, EXPRESS, FLOWS, MAX_NAME, NO_MODEL_APPS, ROW_TEXT, askCount, autoConnectName, batches, dashboardId, defaultSelection,
   flowOf, isConnected, listenProblem, localEntries, nameProblem, newAccountId, nextStep, parseProgress, pendingApps, pickAutoConnect, portalCommand, portalUrlOf, prevStep, runtimeLabel,
   settledCount, sortFirstParty, stepInfo, workspacePlan,
 } from "../onboarding/logic";
@@ -130,25 +130,21 @@ describe("onboarding", () => {
 
 describe("onboarding: zero-config models", () => {
   const rt = (kind: string, o: Partial<ProviderDiscovery["runtimes"][number]> = {}) => ({ kind, label: kind === "ollama" ? "Ollama" : "LM Studio", baseUrl: "http://localhost", reachable: true, models: ["m1"], ...o });
-  const key = (envVar: string, provider: string, present = true) => ({ envVar, provider, present });
   it("connects nothing when a provider is already set up", () => {
-    expect(pickAutoConnect({ runtimes: [rt("ollama")], envKeys: [] }, [{ kind: "anthropic" }])).toBeUndefined();
+    expect(pickAutoConnect({ runtimes: [rt("ollama")] }, [{ kind: "anthropic" }])).toBeUndefined();
   });
-  it("prefers a local runtime with models, then an env key, then a bare runtime", () => {
-    expect(pickAutoConnect({ runtimes: [rt("lmstudio", { models: [] }), rt("ollama")], envKeys: [key("OPENAI_API_KEY", "openai")] }, [])).toEqual({ kind: "ollama" });
-    expect(pickAutoConnect({ runtimes: [rt("ollama", { reachable: false })], envKeys: [key("OPENAI_API_KEY", "openai"), key("ANTHROPIC_API_KEY", "anthropic")] }, [])).toEqual({ envVar: "ANTHROPIC_API_KEY" });
-    expect(pickAutoConnect({ runtimes: [rt("lmstudio", { models: [] })], envKeys: [key("GEMINI_API_KEY", "gemini", false)] }, [])).toEqual({ kind: "lmstudio" });
-    expect(pickAutoConnect({ runtimes: [], envKeys: [] }, [])).toBeUndefined();
+  it("prefers a local runtime with models, then a bare runtime, and never an env key", () => {
+    expect(pickAutoConnect({ runtimes: [rt("lmstudio", { models: [] }), rt("ollama")] }, [])).toEqual({ kind: "ollama" });
+    expect(pickAutoConnect({ runtimes: [rt("ollama", { reachable: false })] }, [])).toBeUndefined();
+    expect(pickAutoConnect({ runtimes: [rt("lmstudio", { models: [] })] }, [])).toEqual({ kind: "lmstudio" });
+    expect(pickAutoConnect({ runtimes: [] }, [])).toBeUndefined();
   });
   it("labels what it found in plain words", () => {
     expect(runtimeLabel(rt("ollama", { models: ["a", "b", "c"] }))).toBe("Ollama · 3 models on this computer");
     expect(runtimeLabel(rt("ollama", { models: ["a"] }))).toBe("Ollama · 1 model on this computer");
     expect(runtimeLabel(rt("ollama", { models: [] }))).toMatch(/no models yet/);
     expect(runtimeLabel(rt("ollama", { reachable: false }))).toMatch(/not running/);
-    expect(envKeyLabel(key("ANTHROPIC_API_KEY", "anthropic"))).toBe("ANTHROPIC_API_KEY detected in environment");
-    const d = { runtimes: [rt("ollama")], envKeys: [key("OPENAI_API_KEY", "openai")] };
-    expect(autoConnectName(d, { kind: "ollama" })).toBe("Ollama");
-    expect(autoConnectName(d, { envVar: "OPENAI_API_KEY" })).toBe("openai");
+    expect(autoConnectName({ runtimes: [rt("ollama")] }, { kind: "ollama" })).toBe("Ollama");
     expect(isConnected("ollama", [{ kind: "ollama" }])).toBe(true);
     expect(NO_MODEL_APPS).toContain("Team Board");
   });

@@ -15,8 +15,8 @@ const catalog = () => [...DEFAULT_APPS.map((id) => entry(id)), entry("engine.chr
 const dp = (o: Partial<DataProtectionStatus> = {}): DataProtectionStatus => ({ state: "ready", keystore: { backend: "x", level: "Standard", available: true }, recoveryPending: false, recovery: { acknowledged: false }, migration: { needed: false, unsealed: 0, running: false }, ...o });
 const found: ProviderDiscovery = {
   runtimes: [{ kind: "ollama", label: "Ollama", baseUrl: "http://localhost:11434", reachable: true, models: ["llama3.3", "qwen3", "gemma3"] }, { kind: "lmstudio", label: "LM Studio", baseUrl: "http://localhost:1234", reachable: false, models: [] }],
-  envKeys: [{ envVar: "ANTHROPIC_API_KEY", provider: "anthropic", present: true }, { envVar: "OPENAI_API_KEY", provider: "openai", present: false }],
 };
+const withEnvKey: DetectedView = { locked: false, agents: [], envProviders: [{ id: "env:ANTHROPIC_API_KEY", envVar: "ANTHROPIC_API_KEY", provider: "anthropic", name: "Anthropic", models: ["claude-x"], reason: null, coveredByOwn: false }] };
 
 let root: HTMLDivElement;
 beforeEach(() => {
@@ -197,26 +197,31 @@ describe("Done: install progress and review fallback", () => {
 });
 
 describe("Model step: zero-config", () => {
-  it("lists what it found with 1-click Connect, and connects it", async () => {
-    const m = mockHost();
+  it("lists what it found: a local runtime to connect, and an environment key already usable", async () => {
+    const m = mockHost({ detected: withEnvKey });
     const c = ctx();
     await act(() => { render(h(ModelStep, c), root); });
     await settle();
     expect(text()).toContain("Ollama · 3 models on this computer");
-    expect(text()).toContain("ANTHROPIC_API_KEY detected in environment");
+    expect(text()).toContain("Read from $ANTHROPIC_API_KEY each time. Nothing is stored.");
     expect(document.querySelector('[data-detect="rt:lmstudio"]')).toBeNull(); // not running
     expect(document.querySelector('[data-detect="env:OPENAI_API_KEY"]')).toBeNull(); // not present
+    expect(document.querySelector('[data-detect="env:ANTHROPIC_API_KEY"] button')).toBeNull(); // nothing to connect
+    expect(document.querySelector('[data-detect="env:ANTHROPIC_API_KEY"]')?.textContent).toContain("Ready");
     expect(document.querySelector('[role="status"][aria-live="polite"]')!.textContent).toContain("Found Ollama and Anthropic, ready to use.");
-    await click(button("Connect Anthropic") ?? document.querySelector('[data-detect="env:ANTHROPIC_API_KEY"] button'));
+    expect(m.auto).not.toHaveBeenCalled();
+    await click(document.querySelector('[data-detect="rt:ollama"] button'));
     await settle();
-    expect(m.auto).toHaveBeenCalledWith({ envVar: "ANTHROPIC_API_KEY" });
-    expect(document.querySelector('[data-detect="env:ANTHROPIC_API_KEY"]')!.textContent).toContain("Connected");
+    expect(m.auto).toHaveBeenCalledTimes(1);
+    expect(m.auto).toHaveBeenCalledWith({ kind: "ollama" });
+    expect(document.querySelector('[data-detect="rt:ollama"]')!.textContent).toContain("Connected");
+    expect(text()).not.toContain("The key is in the vault");
     expect(text()).toMatch(/Browser, Notes, Files, Editor, Terminal, Recipes, Vault and Team Board work right away/);
     auditAria();
   });
 
   it("says nothing was found when the host is too old to look", async () => {
-    mockHost({ discovery: { runtimes: [], envKeys: [] } });
+    mockHost({ discovery: { runtimes: [] } });
     await act(() => { render(h(ModelStep, ctx()), root); });
     await settle();
     expect(text()).toContain("Nothing found on this computer");
@@ -385,28 +390,27 @@ describe("client: onboarding host calls", () => {
 
   it("finds nothing (and does not throw) on an older host or no host", async () => {
     stubFetch(404, { error: { code: "not_found", message: "no route" } });
-    await expect(api.discoverProviders()).resolves.toEqual({ runtimes: [], envKeys: [] });
+    await expect(api.discoverProviders()).resolves.toEqual({ runtimes: [] });
     vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("network down"); }));
-    await expect(api.discoverProviders()).resolves.toEqual({ runtimes: [], envKeys: [] });
+    await expect(api.discoverProviders()).resolves.toEqual({ runtimes: [] });
   });
 
   it("keeps only well-formed discovery rows", () => {
     expect(normalizeDiscovery({ runtimes: [{ kind: "ollama", reachable: true, models: ["a", 3] }, { label: "x" }], envKeys: [{ envVar: "A", present: true }, null] })).toEqual({
       runtimes: [{ kind: "ollama", label: "ollama", baseUrl: "", reachable: true, models: ["a"] }],
-      envKeys: [{ envVar: "A", provider: "", present: true }],
     });
-    expect(normalizeDiscovery(null)).toEqual({ runtimes: [], envKeys: [] });
+    expect(normalizeDiscovery(null)).toEqual({ runtimes: [] });
   });
 
   it("posts auto-connect and the local portal calls to their routes", async () => {
     const urls: string[] = [];
     vi.stubGlobal("fetch", vi.fn(async (u: string, init?: RequestInit) => { urls.push(`${init?.method} ${u.replace(/^.*\/api\/v1/, "")}`); bodies.push(init?.body ? JSON.parse(init.body as string) : undefined); return new Response("{}", { status: 200 }); }));
-    await api.autoConnectProvider({ envVar: "ANTHROPIC_API_KEY" });
+    await api.autoConnectProvider({ kind: "ollama" });
     await api.localPortal();
     await api.localPortalStart({ listen: "127.0.0.1:7420", seedDemo: true });
     await api.localPortalStop();
     expect(urls).toEqual(["POST /models/providers/auto-connect", "GET /portal/local", "POST /portal/local/start", "POST /portal/local/stop"]);
-    expect(bodies[0]).toEqual({ envVar: "ANTHROPIC_API_KEY" });
+    expect(bodies[0]).toEqual({ kind: "ollama" });
     expect(bodies[2]).toEqual({ listen: "127.0.0.1:7420", seedDemo: true });
   });
 });

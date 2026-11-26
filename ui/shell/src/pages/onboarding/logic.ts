@@ -1,6 +1,6 @@
 // First-run logic (pure, unit tested in tests/flows.test.ts and tests/onboarding.express.ui.test.ts).
 import type { CatalogEntry } from "@mini/types";
-import type { DetectedAgent, DetectedState, DetectedView, InstallReview, LocalPortalStatus, ModelProvider, ProviderDiscovery } from "../../api/client";
+import type { DetectedAgent, DetectedState, DetectedView, EnvProvider, InstallReview, LocalPortalStatus, ModelProvider, ProviderDiscovery } from "../../api/client";
 
 export type Start = "me" | "org" | "portal";
 export type Step = "welcome" | "workspace" | "team" | "engine" | "apps" | "model" | "account" | "managed" | "portal" | "done";
@@ -145,25 +145,20 @@ export function newAccountId(before: string[], after: { id: string; portalUrl: s
 }
 
 // ---------------------------------------------------------------- zero-config models
-export type AutoConnect = { kind: string } | { envVar: string };
-/** Env keys in the order Quick start prefers them. */
-const ENV_ORDER = ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY"];
+export type AutoConnect = { kind: string };
 
 /**
  * What Quick start connects on its own: nothing when a provider is already set up; else the first reachable local
- * runtime that has models (on-device first, nothing leaves the computer), else a detected env key, else a reachable
- * runtime without models yet.
+ * runtime that has models (on-device first, nothing leaves the computer), else a reachable runtime without models
+ * yet. A key in the environment is never connected here: it is usable where it is set (see `usableEnvKeys`).
  */
 export function pickAutoConnect(d: ProviderDiscovery, providers: Pick<ModelProvider, "kind">[]): AutoConnect | undefined {
   if (providers.length) return undefined;
   const live = d.runtimes.filter((r) => r.reachable);
   const withModels = live.find((r) => r.models.length > 0);
   if (withModels) return { kind: withModels.kind };
-  const keys = d.envKeys.filter((k) => k.present).sort((a, b) => rank(a.envVar) - rank(b.envVar));
-  if (keys[0]) return { envVar: keys[0].envVar };
   return live[0] ? { kind: live[0].kind } : undefined;
 }
-const rank = (v: string) => { const i = ENV_ORDER.indexOf(v); return i < 0 ? 99 : i; };
 
 /** "Ollama · 3 models on this computer". */
 export function runtimeLabel(r: ProviderDiscovery["runtimes"][number]): string {
@@ -171,11 +166,8 @@ export function runtimeLabel(r: ProviderDiscovery["runtimes"][number]): string {
   const n = r.models.length;
   return `${r.label} · ${n === 0 ? "running, no models yet" : `${n} ${n === 1 ? "model" : "models"} on this computer`}`;
 }
-/** "ANTHROPIC_API_KEY detected in environment". */
-export const envKeyLabel = (k: ProviderDiscovery["envKeys"][number]) => `${k.envVar} detected in environment`;
 /** What a 1-click connect is called in messages. */
-export const autoConnectName = (d: ProviderDiscovery, a: AutoConnect) =>
-  "kind" in a ? d.runtimes.find((r) => r.kind === a.kind)?.label ?? a.kind : d.envKeys.find((k) => k.envVar === a.envVar)?.provider ?? a.envVar;
+export const autoConnectName = (d: ProviderDiscovery, a: AutoConnect) => d.runtimes.find((r) => r.kind === a.kind)?.label ?? a.kind;
 /** Is the provider a discovered item would create already connected? */
 export const isConnected = (kind: string, providers: Pick<ModelProvider, "kind">[]) => providers.some((p) => p.kind === kind);
 /** Apps that work right away without a model (the reassuring copy on Skip). */
@@ -204,8 +196,19 @@ export const usableAgents = (v?: DetectedView): DetectedAgent[] =>
   (v?.agents ?? []).filter((a) => a.state === "ready" && a.registration?.allowTurns === true && (a.registration.status?.models.length ?? 0) > 0);
 /** Detected agents still being checked: they may yet become usable. */
 export const pendingAgents = (v?: DetectedView): DetectedAgent[] => (v?.agents ?? []).filter((a) => a.state === "checking");
-/** "Has a model": a saved provider, or a detected agent that is ready. */
-export const hasModel = (providers: Pick<ModelProvider, "kind">[], v?: DetectedView): boolean => providers.length > 0 || usableAgents(v).length > 0;
+/** Keys found in the environment that Settings lists: not already covered by a provider of the person's own. */
+export const shownEnvKeys = (v?: DetectedView): EnvProvider[] => (v?.envProviders ?? []).filter((p) => !p.coveredByOwn);
+/** Where an environment key stands, in the same terms as a detected tool: it has models, it failed, or it is still being checked. */
+export const envKeyState = (p: Pick<EnvProvider, "models" | "reason">): DetectedState => (p.reason ? "unreachable" : p.models.length > 0 ? "ready" : "checking");
+/** Environment keys that can serve a model call now: they have models and no reason. */
+export const usableEnvKeys = (v?: DetectedView): EnvProvider[] => shownEnvKeys(v).filter((p) => envKeyState(p) === "ready");
+/** Environment keys whose models are still being fetched. */
+export const pendingEnvKeys = (v?: DetectedView): EnvProvider[] => shownEnvKeys(v).filter((p) => envKeyState(p) === "checking");
+/** The line under an environment key: where it comes from, and that nothing is stored. */
+export const envKeySub = (p: Pick<EnvProvider, "envVar" | "reason">): string => p.reason ?? `Read from $${p.envVar} each time. Nothing is stored.`;
+/** "Has a model": a saved provider, a detected agent that is ready, or a key in the environment that has models. */
+export const hasModel = (providers: Pick<ModelProvider, "kind">[], v?: DetectedView): boolean =>
+  providers.length > 0 || usableAgents(v).length > 0 || usableEnvKeys(v).length > 0;
 /** The ready agents' names for a sentence: "Claude Code", "Claude Code and Codex", "Claude Code, Codex and Gemini". */
 export function agentSummary(agents: Pick<DetectedAgent, "name">[]): string {
   const n = agents.map((a) => a.name);

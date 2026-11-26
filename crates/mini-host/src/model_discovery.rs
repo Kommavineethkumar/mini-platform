@@ -1,6 +1,6 @@
 //! Discover supported local model servers without exposing environment secrets.
 use serde::Serialize;
-use serde_json::{json, Value};
+use serde_json::Value;
 use std::time::Duration;
 
 #[derive(Clone, Serialize)]
@@ -114,28 +114,6 @@ pub const ENV_KEYS: [EnvKey; 9] = [
 
 pub fn env_key(var: &str) -> Option<&'static EnvKey> {
     ENV_KEYS.iter().find(|k| k.var == var)
-}
-
-/// The provider entry a key from `key.var` registers as (the key value itself goes in `apiKey`).
-pub fn env_provider_entry(key: &EnvKey, api_key: String) -> Value {
-    match key.base_url {
-        Some(base) => json!({"kind": "openai_compatible", "name": key.name, "baseUrl": base, "apiKey": api_key}),
-        None => json!({"kind": key.provider, "apiKey": api_key}),
-    }
-}
-
-/// Which known key variables are set, in the process or the login shell. Presence only: the
-/// value never leaves this function.
-pub fn env_hints() -> Value {
-    env_hints_with(|var| crate::shell_env::effective_env(var).is_some())
-}
-
-fn env_hints_with(present: impl Fn(&str) -> bool) -> Value {
-    Value::Array(ENV_KEYS.iter().map(|k| {
-        let mut hint = json!({"envVar": k.var, "provider": k.provider, "name": k.name, "present": present(k.var)});
-        if let Some(base) = k.base_url { hint["baseUrl"] = json!(base); }
-        hint
-    }).collect())
 }
 
 /// Fetch a catalog from the selected account without persisting its credential.
@@ -268,29 +246,8 @@ mod tests {
     }
 
     #[test]
-    fn env_hints_report_presence_only_and_name_compatible_endpoints() {
-        let hints = env_hints_with(|var| var == "GROQ_API_KEY" || var == "OPENAI_API_KEY");
-        let rows = hints.as_array().unwrap();
-        assert_eq!(rows.len(), ENV_KEYS.len());
-        let groq = rows.iter().find(|r| r["envVar"] == "GROQ_API_KEY").unwrap();
-        assert_eq!(groq["present"], true);
-        assert_eq!(groq["provider"], "groq");
-        assert_eq!(groq["baseUrl"], "https://api.groq.com/openai/v1");
-        let openai = rows.iter().find(|r| r["envVar"] == "OPENAI_API_KEY").unwrap();
-        assert_eq!((openai["present"].clone(), openai.get("baseUrl")), (json!(true), None));
-        let xai = rows.iter().find(|r| r["envVar"] == "XAI_API_KEY").unwrap();
-        assert_eq!(xai["present"], false);
-        assert!(rows.iter().all(|r| r.get("apiKey").is_none() && r.get("value").is_none()));
-    }
-
-    #[test]
-    fn env_keys_become_native_or_openai_compatible_providers() {
-        let openai = env_provider_entry(env_key("OPENAI_API_KEY").unwrap(), "k".into());
-        assert_eq!(openai, json!({"kind": "openai", "apiKey": "k"}));
-        let gemini = env_provider_entry(env_key("GOOGLE_API_KEY").unwrap(), "k".into());
-        assert_eq!(gemini, json!({"kind": "openai_compatible", "name": "Gemini", "baseUrl": GEMINI_OPENAI_BASE, "apiKey": "k"}));
-        let ds = env_provider_entry(env_key("DEEPSEEK_API_KEY").unwrap(), "k".into());
-        assert_eq!(ds["baseUrl"], "https://api.deepseek.com/v1");
+    fn only_known_key_variables_are_recognised() {
+        assert_eq!(env_key("OPENAI_API_KEY").unwrap().provider, "openai");
         assert!(env_key("AWS_SECRET_ACCESS_KEY").is_none());
     }
 }

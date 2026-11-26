@@ -2009,7 +2009,7 @@ async fn discover_providers(State(s): State<S>, c: Caller) -> ApiResult<Json<Val
         tokio::task::spawn_blocking(crate::agent_detect::detect),
     );
     let agents = agents.unwrap_or_else(|e| { tracing::warn!("agent detection failed: {e}"); Vec::new() });
-    ok(json!({ "runtimes": runtimes, "envKeys": crate::model_discovery::env_hints(), "agents": agents }))
+    ok(json!({ "runtimes": runtimes, "agents": agents }))
 }
 
 async fn fetch_provider_catalog(State(_): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
@@ -2024,17 +2024,16 @@ async fn fetch_provider_catalog(State(_): State<S>, c: Caller, JsonBody(b): Json
 
 async fn auto_connect_provider(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
     c.need_shell()?;
-    let entry = if let Some(env_var) = b["envVar"].as_str() {
-        let known = crate::model_discovery::env_key(env_var).ok_or_else(|| err(ErrorCode::InvalidInput, "Unknown environment variable"))?;
-        let key = crate::shell_env::effective_env(env_var).ok_or_else(|| err(ErrorCode::InvalidInput, "Environment variable is not set"))?;
-        crate::model_discovery::env_provider_entry(known, key)
-    } else {
-        let kind = b["kind"].as_str().ok_or_else(|| err(ErrorCode::InvalidInput, "kind or envVar is required"))?;
-        let target = s.model_discovery_targets.iter().cloned().find(|t| t.kind == kind).ok_or_else(|| err(ErrorCode::InvalidInput, "Unknown local runtime"))?;
-        let runtime = crate::model_discovery::discover(vec![target]).await.remove(0);
-        if !runtime.reachable { return Err(err(ErrorCode::InvalidInput, "Local runtime is not reachable")); }
-        json!({"kind": if kind == "ollama" { "ollama" } else { "openai_compatible" }, "name": runtime.label, "baseUrl": runtime.base_url, "models": runtime.models})
-    };
+    // Registers a reachable local runtime only. A key in the environment is never copied into the vault:
+    // it is used by reference (`agent_autoreg::env_providers`).
+    if !b["envVar"].is_null() {
+        return Err(err(ErrorCode::InvalidInput, "An environment key is used where it is set and is never copied. Only local runtimes can be connected here."));
+    }
+    let kind = b["kind"].as_str().ok_or_else(|| err(ErrorCode::InvalidInput, "kind is required"))?;
+    let target = s.model_discovery_targets.iter().cloned().find(|t| t.kind == kind).ok_or_else(|| err(ErrorCode::InvalidInput, "Unknown local runtime"))?;
+    let runtime = crate::model_discovery::discover(vec![target]).await.remove(0);
+    if !runtime.reachable { return Err(err(ErrorCode::InvalidInput, "Local runtime is not reachable")); }
+    let entry = json!({"kind": if kind == "ollama" { "ollama" } else { "openai_compatible" }, "name": runtime.label, "baseUrl": runtime.base_url, "models": runtime.models});
     upsert_provider(State(s), c, JsonBody(entry)).await
 }
 

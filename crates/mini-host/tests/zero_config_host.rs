@@ -91,7 +91,7 @@ async fn probes_concurrently_and_times_out() {
 }
 
 #[tokio::test]
-async fn api_auth_env_import_and_portal_validation() {
+async fn api_auth_env_key_refusal_and_portal_validation() {
     let secret = "mini-test-key-never-return-this";
     std::env::set_var("OPENAI_API_KEY", secret);
     let dir = tempfile::tempdir().unwrap();
@@ -133,25 +133,23 @@ async fn api_auth_env_import_and_portal_validation() {
     )
     .await;
     assert!(!hints.to_string().contains(secret));
-    assert!(hints["envKeys"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|v| v["envVar"] == "OPENAI_API_KEY" && v["present"] == true));
-    let (code, registered) = call(
+    assert!(hints.get("envKeys").is_none());
+    let (code, vault_before) = call("GET", get("/vault/items"), shell.clone(), json!({})).await;
+    assert_eq!(code, 200, "{vault_before}");
+    let (code, refused) = call(
         "POST",
         get("/models/providers/auto-connect"),
         shell.clone(),
         json!({"envVar":"OPENAI_API_KEY"}),
     )
     .await;
-    assert_eq!(code, 200, "{registered}");
-    assert_eq!(registered["kind"], "openai");
-    assert_eq!(registered["hasKey"], true);
-    assert!(!registered.to_string().contains(secret));
+    assert_eq!(code, 400, "{refused}");
+    assert!(!refused.to_string().contains(secret));
     let (_, providers) = call("GET", get("/models/providers"), shell.clone(), json!({})).await;
-    assert!(!providers.to_string().contains(secret));
-    assert_eq!(providers.as_array().unwrap().len(), 1);
+    assert_eq!(providers, json!([]), "a refused env key must register nothing");
+    let (code, vault_after) = call("GET", get("/vault/items"), shell.clone(), json!({})).await;
+    assert_eq!(code, 200, "{vault_after}");
+    assert_eq!(vault_after, vault_before, "a refused env key must write nothing to the vault");
     let (code, local) = call(
         "POST",
         get("/models/providers/auto-connect"),
@@ -164,6 +162,15 @@ async fn api_auth_env_import_and_portal_validation() {
     assert_eq!(local["kind"], "ollama");
     assert_eq!(local["hasKey"], false);
     mock_server.abort();
+    // A refused env key left the vault untouched, so give it one item of the person's own to make lock state observable.
+    let (code, _) = call(
+        "POST",
+        get("/vault/items"),
+        shell.clone(),
+        json!({"kind": "login", "name": "Example", "site": "example.com", "username": "me", "password": "pw"}),
+    )
+    .await;
+    assert_eq!(code, 200);
     let (_, before_lock) = call("GET", get("/status"), cli.clone(), json!({})).await;
     assert_eq!(before_lock["vaultUnlocked"], true);
     let (code, _) = call("POST", get("/vault/lock"), shell.clone(), json!({})).await;

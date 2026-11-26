@@ -4,10 +4,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { api, type DetectedAgent, type DetectedView, type ProviderDiscovery } from "../../api/client";
+import { api, type DetectedAgent, type DetectedView, type EnvProvider, type ProviderDiscovery } from "../../api/client";
 import { need } from "./need";
 import { Done, ModelStep, autoConnectModel } from "../onboarding";
-import { agentSummary, foundSummary, groupAgents, groupSummary, hasModel, pendingAgents, usableAgents } from "../onboarding/logic";
+import { agentSummary, foundSummary, groupAgents, groupSummary, hasModel, pendingAgents, usableAgents, usableEnvKeys } from "../onboarding/logic";
 
 const agent = (o: Partial<DetectedAgent> = {}): DetectedAgent => ({
   id: "claude", name: "Claude Code", binaryPath: "/usr/local/bin/claude", state: "ready", reason: null, command: "claude", args: [],
@@ -16,8 +16,10 @@ const agent = (o: Partial<DetectedAgent> = {}): DetectedAgent => ({
 });
 const checking = (o: Partial<DetectedAgent> = {}) => agent({ state: "checking", registration: { id: "acp_1", name: "Claude Code", allowTurns: true, canSignIn: false, status: null, history: [] }, ...o });
 const view = (...agents: DetectedAgent[]): DetectedView => ({ locked: false, agents, envProviders: [] });
-const withKey: ProviderDiscovery = { runtimes: [], envKeys: [{ envVar: "ANTHROPIC_API_KEY", provider: "anthropic", present: true }] };
-const nothing: ProviderDiscovery = { runtimes: [], envKeys: [] };
+const envKey = (o: Partial<EnvProvider> = {}): EnvProvider => ({ id: "env:ANTHROPIC_API_KEY", envVar: "ANTHROPIC_API_KEY", provider: "anthropic", name: "Anthropic", models: ["claude-x"], reason: null, coveredByOwn: false, ...o });
+const keyView = (...keys: EnvProvider[]): DetectedView => ({ locked: false, agents: [], envProviders: keys });
+const nothing: ProviderDiscovery = { runtimes: [] };
+const ollama: ProviderDiscovery = { runtimes: [{ kind: "ollama", label: "Ollama", baseUrl: "http://localhost", reachable: true, models: ["m1"] }] };
 
 function host(o: { providers?: unknown[]; detected?: DetectedView | DetectedView[]; discovery?: ProviderDiscovery } = {}) {
   vi.spyOn(api, "providers").mockResolvedValue((o.providers ?? []) as never);
@@ -48,6 +50,14 @@ describe("detected agents, as pure logic", () => {
     expect(hasModel([], view(checking()))).toBe(false);
     expect(hasModel([], undefined)).toBe(false);
   });
+  it("counts a key in the environment exactly when it has models and no reason", () => {
+    expect(hasModel([], keyView(envKey()))).toBe(true);
+    expect(hasModel([], keyView(envKey({ reason: "The provider rejected this account's credentials." })))).toBe(false);
+    expect(hasModel([], keyView(envKey({ models: [], reason: "Fetching this provider's models…" })))).toBe(false);
+    expect(hasModel([], keyView(envKey({ models: [] })))).toBe(false);
+    expect(hasModel([], keyView(envKey({ coveredByOwn: true })))).toBe(false);
+    expect(usableEnvKeys(keyView(envKey(), envKey({ id: "env:OPENAI_API_KEY", envVar: "OPENAI_API_KEY", reason: "x" }))).map((k) => k.envVar)).toEqual(["ANTHROPIC_API_KEY"]);
+  });
   it("lists names in a sentence", () => {
     expect(agentSummary([])).toBe("");
     expect(agentSummary([{ name: "Claude Code" }])).toBe("Claude Code");
@@ -67,14 +77,14 @@ describe("Quick start model setup", () => {
   });
 
   it("prefers the agent over an API key in the environment, so no key is copied", async () => {
-    const m = host({ detected: view(agent()), discovery: withKey });
+    const m = host({ detected: { ...view(agent()), envProviders: [envKey()] }, discovery: nothing });
     await expect(autoConnectModel()).resolves.toBe("Claude Code");
     expect(m.discover).not.toHaveBeenCalled();
     expect(m.auto).not.toHaveBeenCalled();
   });
 
   it("waits for an agent that is still being checked, and says so", async () => {
-    const m = host({ detected: [view(checking()), view(checking()), view(agent())], discovery: withKey });
+    const m = host({ detected: [view(checking()), view(checking()), view(agent())] });
     const lines: (string | undefined)[] = [];
     const p = autoConnectModel((l) => lines.push(l));
     await vi.advanceTimersByTimeAsync(1500);
@@ -84,13 +94,36 @@ describe("Quick start model setup", () => {
     expect(m.auto).not.toHaveBeenCalled();
   });
 
-  it("stops waiting for a check that never finishes, then falls through to what else it found", async () => {
-    const m = host({ detected: view(checking()), discovery: withKey });
+  it("stops waiting for a check that never finishes, then falls through to a local runtime", async () => {
+    const m = host({ detected: view(checking()), discovery: ollama });
     const p = autoConnectModel();
     await vi.advanceTimersByTimeAsync(9000);
-    await expect(p).resolves.toBe("anthropic");
-    expect(m.auto).toHaveBeenCalledWith({ envVar: "ANTHROPIC_API_KEY" });
+    await expect(p).resolves.toBe("Ollama");
+    expect(m.auto).toHaveBeenCalledWith({ kind: "ollama" });
     expect(m.detected.mock.calls.length).toBeLessThan(25);
+  });
+
+  it("finishes with the key's provider named and makes no connect request when only an environment key exists", async () => {
+    const m = host({ detected: keyView(envKey()), discovery: ollama });
+    await expect(autoConnectModel()).resolves.toBe("Anthropic");
+    expect(m.auto).not.toHaveBeenCalled();
+    expect(m.discover).not.toHaveBeenCalled();
+  });
+
+  it("waits for an environment key whose models are still being fetched", async () => {
+    const m = host({ detected: [keyView(envKey({ models: [] })), keyView(envKey())] });
+    const lines: (string | undefined)[] = [];
+    const p = autoConnectModel((l) => lines.push(l));
+    await vi.advanceTimersByTimeAsync(1500);
+    await expect(p).resolves.toBe("Anthropic");
+    expect(lines).toContain("Checking the API keys in your environment…");
+    expect(m.auto).not.toHaveBeenCalled();
+  });
+
+  it("does not count a key that has a reason, and still never copies it", async () => {
+    const m = host({ detected: keyView(envKey({ models: [], reason: "The provider rejected this account's credentials." })) });
+    await expect(autoConnectModel()).resolves.toBeUndefined();
+    expect(m.auto).not.toHaveBeenCalled();
   });
 
   it("connects nothing when there are no agents, providers or keys", async () => {
@@ -197,6 +230,30 @@ describe("model and done screens", () => {
     expect(text()).toContain("Or set one up yourself");
   });
 
+  it("shows an environment key as ready where it was found, with its source, and no Connect button", async () => {
+    const m = host({ detected: keyView(envKey(), envKey({ id: "env:OPENAI_API_KEY", envVar: "OPENAI_API_KEY", provider: "openai", name: "OpenAI", models: [], reason: "The provider rejected this account's credentials." })) });
+    await act(() => { render(h(ModelStep, ctx()), root); });
+    await settle();
+    const ok = need(document.querySelector('.onb-found [data-detect="env:ANTHROPIC_API_KEY"]'), "the Anthropic key row");
+    expect(ok.textContent).toContain("Anthropic");
+    expect(ok.textContent).toContain("Read from $ANTHROPIC_API_KEY each time. Nothing is stored.");
+    expect(ok.textContent).toContain("Ready");
+    expect(ok.querySelector("button")).toBeNull();
+    const bad = need(document.querySelector('[data-detect="env:OPENAI_API_KEY"]'), "the OpenAI key row");
+    expect(bad.textContent).toContain("Unreachable");
+    expect(bad.textContent).toContain("The provider rejected this account's credentials.");
+    expect(text()).toContain("Found Anthropic, ready to use.");
+    expect(m.auto).not.toHaveBeenCalled();
+    expect(text()).not.toContain("The key is in the vault");
+  });
+
+  it("hides an environment key that the person's own provider already covers", async () => {
+    host({ detected: keyView(envKey({ coveredByOwn: true })) });
+    await act(() => { render(h(ModelStep, ctx()), root); });
+    await settle();
+    expect(document.querySelector('[data-detect^="env:"]')).toBeNull();
+  });
+
   it("shows the existing empty state when nothing is detected", async () => {
     host();
     await act(() => { render(h(ModelStep, ctx()), root); });
@@ -211,6 +268,13 @@ describe("model and done screens", () => {
     await settle();
     expect(text()).toContain("Models: Claude Code");
     expect(text()).not.toContain("No model connected yet");
+  });
+
+  it("the done screen names a usable environment key", async () => {
+    host({ detected: keyView(envKey()) });
+    await act(() => { render(h(Done, { ...ctx(), express: true }), root); });
+    await settle();
+    expect(text()).toContain("Models: Anthropic");
   });
 
   it("the done screen keeps its honest line when no model is connected", async () => {

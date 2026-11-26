@@ -10,7 +10,7 @@ import "./onboarding.css";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Breath, Button, Dialog, Empty, ErrorNote, Field, Icon, Pill, ProgressLine, Segmented, Spinner, StatePanel, Stepper, Tile, textPx } from "@mini/kit";
 import type { CatalogEntry } from "@mini/types";
-import { api, type DataProtectionStatus, type DetectedState, type DetectedView, type InstallReview, type ProviderDiscovery } from "../../api/client";
+import { api, type DataProtectionStatus, type DetectedState, type DetectedView, type EnvProvider, type InstallReview, type ProviderDiscovery } from "../../api/client";
 import { apps as appsSignal, clearSetupDraft, contexts as contextsSignal, patchSetupDraft, refreshApps, refreshContexts, switchContext } from "../../state";
 import { onboarded, relaySessionId } from "../../state/store";
 import { humanError } from "../common/errors";
@@ -30,8 +30,8 @@ import { EngineChoice } from "./EngineStep";
 import { RecoveryBody, acknowledgeRecovery } from "./Recovery";
 import { needsRecovery } from "./recoveryModel";
 import {
-  DEFAULT_LISTEN, DEFAULT_WORKSPACE, NO_MODEL_APPS, PROGRESS_KEY, ROW_TEXT, askCount, autoConnectName, batches, dashboardId, defaultSelection, envKeyLabel, flowOf,
-  agentSummary, foundSummary, groupAgents, groupSummary, hasModel, isConnected, listenProblem, localEntries, nameProblem, newAccountId, nextStep, parseProgress, pendingApps, pendingAgents, pickAutoConnect, portalCommand, portalUrlOf, prevStep, runtimeLabel, usableAgents,
+  DEFAULT_LISTEN, DEFAULT_WORKSPACE, NO_MODEL_APPS, PROGRESS_KEY, ROW_TEXT, askCount, autoConnectName, batches, dashboardId, defaultSelection, envKeySub, envKeyState, flowOf,
+  agentSummary, foundSummary, groupAgents, groupSummary, hasModel, isConnected, listenProblem, pendingEnvKeys, shownEnvKeys, usableEnvKeys, localEntries, nameProblem, newAccountId, nextStep, parseProgress, pendingApps, pendingAgents, pickAutoConnect, portalCommand, portalUrlOf, prevStep, runtimeLabel, usableAgents,
   settledCount, sortFirstParty, stepInfo, workspacePlan, type AgentGroup, type AutoConnect, type RowState, type Start, type Step,
 } from "./logic";
 
@@ -72,16 +72,21 @@ export async function autoConnectModel(onProgress?: (line: string | undefined) =
     const have = await within(api.providers(), 3000, []);
     let view = await within(api.detected(), 3000, undefined as DetectedView | undefined);
     const deadline = Date.now() + AGENT_WAIT_MS;
-    while (!have.length && !usableAgents(view).length && pendingAgents(view).length && Date.now() < deadline) {
-      onProgress?.(`Checking ${agentSummary(pendingAgents(view))}…`);
+    const usable = () => usableAgents(view).length > 0 || usableEnvKeys(view).length > 0;
+    const waiting = () => pendingAgents(view).length > 0 || pendingEnvKeys(view).length > 0;
+    while (!have.length && !usable() && waiting() && Date.now() < deadline) {
+      onProgress?.(pendingAgents(view).length ? `Checking ${agentSummary(pendingAgents(view))}…` : "Checking the API keys in your environment…");
       await sleep(AGENT_POLL_MS);
       view = await within(api.detected(), 3000, view);
     }
     onProgress?.(undefined);
     const ready = usableAgents(view);
     if (ready.length) return agentSummary(ready);
+    // A key in the environment is already usable where it is set; nothing is connected or copied for it.
+    const keys = usableEnvKeys(view);
+    if (keys.length) return agentSummary(keys);
     if (have.length) return undefined;
-    const d = await within(api.discoverProviders(), 4000, { runtimes: [], envKeys: [] } as ProviderDiscovery);
+    const d = await within(api.discoverProviders(), 4000, { runtimes: [] } as ProviderDiscovery);
     const pick = pickAutoConnect(d, have);
     if (!pick) return undefined;
     await api.autoConnectProvider(pick);
@@ -459,7 +464,7 @@ export function BrowserEngine(c: Ctx) {
 // ------------------------------------------------------------------ the agent's model: found for you first, manual below (skippable)
 /** Detected tools worth showing on the model step: ready, still checking, signed out or failed. */
 const SHOWN_AGENT_STATES: readonly DetectedState[] = ["ready", "checking", "needsSignIn", "unreachable"];
-const detectKey = (a: AutoConnect) => ("kind" in a ? `rt:${a.kind}` : `env:${a.envVar}`);
+const detectKey = (a: AutoConnect) => `rt:${a.kind}`;
 
 /** One detected tool: a row with its combined state; with several accounts the count and a way to list them. */
 function DetectedGroup({ group: g }: { group: AgentGroup }) {
@@ -495,6 +500,18 @@ function DetectedGroup({ group: g }: { group: AgentGroup }) {
   );
 }
 
+/** A key found in the environment: usable as it is, read from the variable each time, nothing stored. */
+function EnvKeyRow({ envKey: k }: { envKey: EnvProvider }) {
+  const chip = detectedChip({ state: envKeyState(k) });
+  return (
+    <div class="onb-detect" data-detect={`env:${k.envVar}`}>
+      <span class="onb-tile" aria-hidden="true"><Icon name="key" size={15} /></span>
+      <span class="onb-detect-tx"><b>{k.name}</b><span class="muted onb-desc">{envKeySub(k)}</span></span>
+      <Pill kind={chip.kind} dot>{chip.label}</Pill>
+    </div>
+  );
+}
+
 export function ModelStep(c: Ctx) {
   const prov = useLoad(() => api.providers(), []);
   const found = useLoad(() => api.discoverProviders(), []);
@@ -502,7 +519,7 @@ export function ModelStep(c: Ctx) {
   // Tools still being checked settle within seconds: look again for a bounded time instead of showing a stale row.
   const polls = useRef(0);
   useEffect(() => {
-    if (!pendingAgents(det.data).length || polls.current >= AGENT_WAIT_MS / AGENT_POLL_MS) return;
+    if (!(pendingAgents(det.data).length || pendingEnvKeys(det.data).length) || polls.current >= AGENT_WAIT_MS / AGENT_POLL_MS) return;
     const t = setTimeout(() => { polls.current += 1; void det.reload(); }, AGENT_POLL_MS);
     return () => clearTimeout(t);
   }, [det.data]);
@@ -517,17 +534,17 @@ export function ModelStep(c: Ctx) {
   useEffect(() => { void api.coreSettings().then((s) => { const v = (s as any)?.["agent.mode"] ?? (s as any)?.agent?.mode; if (v) setMode(asMode(v)); }).catch(() => {}); }, []);
   const d = found.data;
   const runtimes = (d?.runtimes ?? []).filter((r) => r.reachable);
-  const keys = (d?.envKeys ?? []).filter((k) => k.present);
+  const keys = shownEnvKeys(det.data);
   const agents = (det.data?.agents ?? []).filter((a) => SHOWN_AGENT_STATES.includes(a.state));
-  const count = runtimes.length + keys.length + usableAgents(det.data).length;
-  const foundNames = [...groupAgents(usableAgents(det.data)).map((g) => g.tool), ...runtimes.map((r) => r.label), ...keys.map((k) => (k.provider ? kindLabelSafe(k.provider) : k.envVar))];
+  const count = runtimes.length + usableEnvKeys(det.data).length + usableAgents(det.data).length;
+  const foundNames = [...groupAgents(usableAgents(det.data)).map((g) => g.tool), ...runtimes.map((r) => r.label), ...usableEnvKeys(det.data).map((k) => k.name)];
 
   const connect = async (a: AutoConnect) => {
     const k = detectKey(a);
     setLinking(k);
     const ok = await act.run(() => api.autoConnectProvider(a));
     setLinking(undefined);
-    if (ok !== undefined) { setLinked((x) => [...x, k]); c.toast(`Connected ${d ? autoConnectName(d, a) : "the model"}.${"envVar" in a ? " The key is in the vault." : ""}`); void prov.reload(); }
+    if (ok !== undefined) { setLinked((x) => [...x, k]); c.toast(`Connected ${d ? autoConnectName(d, a) : "the model"}.`); void prov.reload(); }
   };
   const save = async () => {
     if (!open) return;
@@ -542,6 +559,7 @@ export function ModelStep(c: Ctx) {
   const modeInfo = AGENT_MODES.find((m) => m.value === mode);
   const status = (found.loading && !d) || (det.loading && !det.data) ? "Looking for models on this computer…"
     : pendingAgents(det.data).length ? `Checking ${agentSummary(pendingAgents(det.data))}…`
+    : pendingEnvKeys(det.data).length && !count ? "Checking the API keys in your environment…"
     : count ? foundSummary(foundNames)
     : "Nothing found on this computer. Add a key below, or skip for now.";
   const row = (k: string, icon: string, title: string, sub: string, a: AutoConnect, done: boolean) => (
@@ -562,7 +580,7 @@ export function ModelStep(c: Ctx) {
         </div>
         {groupAgents(agents).map((g) => <DetectedGroup key={g.key} group={g} />)}
         {runtimes.map((r) => row(`rt:${r.kind}`, "cpu", r.label, runtimeLabel(r), { kind: r.kind }, linked.includes(`rt:${r.kind}`) || isConnected(r.kind, have)))}
-        {keys.map((k) => row(`env:${k.envVar}`, "key", k.provider ? kindLabelSafe(k.provider) : k.envVar, envKeyLabel(k), { envVar: k.envVar }, linked.includes(`env:${k.envVar}`) || (!!k.provider && isConnected(k.provider, have))))}
+        {keys.map((k) => <EnvKeyRow key={k.id} envKey={k} />)}
       </section>
       <div class="onb-eyebrow">Or set one up yourself</div>
       <div class="onb-list">
@@ -601,7 +619,6 @@ export function ModelStep(c: Ctx) {
     </Frame>
   );
 }
-const kindLabelSafe = (k: string) => (PROVIDER_KINDS.some((p) => p.value === k) ? kindLabel(k as never) : k.charAt(0).toUpperCase() + k.slice(1));
 
 // ------------------------------------------------------------------ account (Join / portal)
 /** A user-triggered paste: the clipboard is read only on this click, never on its own. */
@@ -891,7 +908,7 @@ export function Done(c: Ctx & { picked?: string[]; express?: boolean; onRows?: (
         <div class="onb-sum">
           {[
             { icon: "grid", text: apps.length ? `${apps.length} ${apps.length === 1 ? "app" : "apps"} ready: ${apps.slice(0, 5).map((a) => a.manifest.name).join(", ")}${apps.length > 5 ? "…" : ""}` : "No apps yet. Add some from the Library." },
-            { icon: "cpu", text: hasModel(prov.data ?? [], det.data) ? `Models: ${[...usableAgents(det.data).map((a) => a.name), ...(prov.data ?? []).map((p) => kindLabel(p.kind))].join(", ")}` : `No model connected yet. ${NO_MODEL_APPS.slice(0, 3).join(", ")} and more work without one; add a model in Settings, Models.` },
+            { icon: "cpu", text: hasModel(prov.data ?? [], det.data) ? `Models: ${[...usableAgents(det.data).map((a) => a.name), ...usableEnvKeys(det.data).map((k) => k.name), ...(prov.data ?? []).map((p) => kindLabel(p.kind))].join(", ")}` : `No model connected yet. ${NO_MODEL_APPS.slice(0, 3).join(", ")} and more work without one; add a model in Settings, Models.` },
             ...(tree?.accounts.length ? [{ icon: "org", text: `Connected to ${tree.accounts[0]!.portalUrl.replace(/^https?:\/\//, "")}` }] : []),
           ].map((r) => <div><span class="muted" style={{ display: "flex", paddingTop: 2 }}><Icon name={r.icon} size={14} /></span><span class="onb-desc">{r.text}</span></div>)}
         </div>

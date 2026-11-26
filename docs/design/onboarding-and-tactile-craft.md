@@ -21,7 +21,7 @@ Welcome is a three-card bento radio group (`For me` is the large lead card). Whe
 
 1. **Quick start →** (primary, also on Enter):
    1. rename the active local workspace, or create one (`workspacePlan`), capped at 4 s;
-   2. if no provider is configured, `GET /models/providers/discover` (4 s cap), pick with `pickAutoConnect` (a reachable runtime with models first, then `ANTHROPIC_API_KEY` > `OPENAI_API_KEY` > `GEMINI_API_KEY`, then a runtime with no models) and `POST /models/providers/auto-connect`. Failures are silent;
+   2. if no provider is configured, look at what is already usable (`GET /models/detected`): a ready detected tool, or an API key in the environment that has models and no `reason`, counts as a model and Quick start connects nothing for it. Only when none is usable does it `GET /models/providers/discover` (4 s cap), pick with `pickAutoConnect` (a reachable local runtime with models first, then a runtime with no models) and `POST /models/providers/auto-connect`. A key in the environment is never copied: Mini reads it from the variable each time a model is called (`apiKeyEnv`), and nothing is stored in the vault. Failures are silent;
    3. go to `done`, which installs `defaultSelection(localEntries(catalog))` in batches of 3 with `trustFirstParty: true`.
 2. **Customize setup…** (secondary) walks the streamlined flow.
 
@@ -69,7 +69,7 @@ An empty state is a failure of setup, not a design opportunity. Each app must op
 | Files | an empty tree | the workspace folder (or Home) with recent files; when there is no folder, one "Choose a folder" action |
 | Recipes | an empty list | 3 built-in recipes (Morning brief, Clean up downloads, Page to note) marked "Sample" |
 | Team Board | an empty board | with `seedDemo`: the sample board; personal: a "My week" board with To do / Doing / Done and two example cards |
-| Vault | "No items" | an explanation of what is stored, "Import from browser" and "Add API key", and any model keys imported by auto-connect |
+| Vault | "No items" | an explanation of what is stored, "Import from browser" and "Add API key", and any keys the person added themselves |
 | Builder | an empty editor | a gallery of 3 templates (widget, view, service) with a live preview |
 | Browser | a blank new tab | the Start page: workspace tabs, recent sites, and the top-bar search with a focused caret |
 
@@ -174,8 +174,9 @@ Each is a kit component with the concentric, motion and a11y rules above. Names 
 
 | Call | Route | Fallback |
 | --- | --- | --- |
-| `api.discoverProviders()` | `GET /api/v1/models/providers/discover` | any error (404 on an older host, no network) → `{ runtimes: [], envKeys: [] }`; rows are normalised by `normalizeDiscovery` |
-| `api.autoConnectProvider({ kind } \| { envVar })` | `POST /api/v1/models/providers/auto-connect` | errors show inline in the Model step; Quick start ignores them |
+| `api.discoverProviders()` | `GET /api/v1/models/providers/discover` | any error (404 on an older host, no network) → `{ runtimes: [] }`; rows are normalised by `normalizeDiscovery` |
+| `api.autoConnectProvider({ kind })` | `POST /api/v1/models/providers/auto-connect` | registers a reachable local runtime only; a request with `envVar` is refused with `InvalidInput` and writes nothing. Errors show inline in the Model step; Quick start ignores them |
+| `api.detected()` | `GET /api/v1/models/detected` | its `envProviders` are keys found in the environment, shown in "Found on this computer" as ready (models, no `reason`) with the line "Read from $NAME each time. Nothing is stored."; rows covered by the person's own provider are hidden |
 | `api.localPortal()` | `GET /api/v1/portal/local` | error → no status shown |
 | `api.localPortalStart(b)` / `api.localPortalStop()` | `POST /api/v1/portal/local/start`, `/stop` | `running: false` with `lastError` is shown |
 | `api.install(src, { kind, trustFirstParty })` | `POST /api/v1/apps/install` with top-level `trustFirstParty` | `status: "review"` → `CombinedReview` |

@@ -301,7 +301,6 @@ export interface SealedInfo { sealed: { id: string; label: string; where: string
 /** `GET /models/providers/discover`: what Mini found without asking. */
 export interface ProviderDiscovery {
   runtimes: { kind: string; label: string; baseUrl: string; reachable: boolean; models: string[] }[];
-  envKeys: { envVar: string; provider: string; present: boolean }[];
 }
 /** Keep only well-formed rows, so a partial answer never breaks first run. */
 export function normalizeDiscovery(raw: unknown): ProviderDiscovery {
@@ -310,10 +309,7 @@ export function normalizeDiscovery(raw: unknown): ProviderDiscovery {
     kind: x.kind as string, label: typeof x.label === "string" && x.label ? x.label : x.kind, baseUrl: typeof x.baseUrl === "string" ? x.baseUrl : "",
     reachable: x.reachable === true, models: Array.isArray(x.models) ? x.models.filter((m: unknown): m is string => typeof m === "string") : [],
   }));
-  const envKeys = (Array.isArray(r.envKeys) ? r.envKeys : []).filter((x: any) => x && typeof x.envVar === "string").map((x: any) => ({
-    envVar: x.envVar as string, provider: typeof x.provider === "string" ? x.provider : "", present: x.present === true,
-  }));
-  return { runtimes, envKeys };
+  return { runtimes };
 }
 
 /** Where a detected coding agent stands, as Settings shows it. */
@@ -579,10 +575,10 @@ export const api = {
   /** Local runtimes (Ollama, LM Studio) and model keys in the host's environment. An older host (404) or no host: nothing found. */
   discoverProviders: async (): Promise<ProviderDiscovery> => {
     try { return normalizeDiscovery(await req<unknown>("GET", "/api/v1/models/providers/discover")); }
-    catch { return { runtimes: [], envKeys: [] }; }
+    catch { return { runtimes: [] }; }
   },
-  /** 1-click connect: register a discovered runtime (`kind`) or import an env key into the vault (`envVar`). */
-  autoConnectProvider: (b: { kind: string } | { envVar: string }) => req<ModelProvider>("POST", "/api/v1/models/providers/auto-connect", b),
+  /** 1-click connect: register a discovered local runtime. A key in the environment is never copied: it shows up through `detected`. */
+  autoConnectProvider: (b: { kind: string }) => req<ModelProvider>("POST", "/api/v1/models/providers/auto-connect", b),
   routing: () => req<Record<string, string>>("GET", "/api/v1/models/routing"),
   saveRouting: (r: Record<string, string>) => req("PUT", "/api/v1/models/routing", r),
   dpStatus: () => req<DataProtectionStatus>("GET", "/api/v1/data-protection/status"),
