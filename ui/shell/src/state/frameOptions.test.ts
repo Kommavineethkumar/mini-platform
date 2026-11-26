@@ -15,7 +15,7 @@ const errorsOf = (raw: unknown): string[] => { const r = parseFrameOptions("lamp
 describe("the frames", () => {
   it("are ten, each with a table of options that starts empty until its frame's task fills it", () => {
     expect(PACK_FRAMES).toEqual(["classic", "lamp", "ruler", "leaf", "wall", "poster", "island", "dial", "sheet", "tint"]);
-    const built = new Set(["lamp", "ruler", "leaf"]);
+    const built = new Set(["lamp", "ruler", "leaf", "wall"]);
     for (const f of PACK_FRAMES) if (!built.has(f)) expect(FRAME_OPTIONS[f]).toEqual({});
   });
   it("give the ruler its closed and open widths, held to the mock's ranges", () => {
@@ -31,6 +31,12 @@ describe("the frames", () => {
     expect(parseFrameOptions("leaf", undefined)).toEqual({ ok: true, options: { width: 236 } });
     expect(parseFrameOptions("leaf", { width: 999 })).toEqual({ ok: true, options: { width: 280 } });
     expect(frameOptionCss({ width: 220 }, FRAME_OPTIONS.leaf)).toEqual({ "fo-width": "220px" });
+  });
+  it("give the wall its width, held to the mock's range", () => {
+    expect(FRAME_OPTIONS.wall).toEqual({ width: { kind: "px", min: 240, max: 300, def: 272 } });
+    expect(parseFrameOptions("wall", undefined)).toEqual({ ok: true, options: { width: 272 } });
+    expect(parseFrameOptions("wall", { width: 100 })).toEqual({ ok: true, options: { width: 240 } });
+    expect(frameOptionCss({ width: 280 }, FRAME_OPTIONS.wall)).toEqual({ "fo-width": "280px" });
   });
   it("give the lamp one option, glow, on unless a pack turns it off", () => {
     expect(FRAME_OPTIONS.lamp).toEqual({ glow: { kind: "bool", def: true } });

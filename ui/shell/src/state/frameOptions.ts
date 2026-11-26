@@ -27,7 +27,9 @@ export const FRAME_OPTIONS: Record<PackFrame, Readonly<Record<string, OptionSpec
   ruler: { width: { kind: "px", min: 48, max: 72, def: 56 }, open: { kind: "px", min: 240, max: 360, def: 300 } },
   // The leaf's width; it pushes the stage. The narrow drawer keeps the mock's own width.
   leaf: { width: { kind: "px", min: 200, max: 280, def: 236 } },
-  wall: {}, poster: {}, island: {}, dial: {}, sheet: {}, tint: {},
+  // The wall's width; the paper starts where it ends. The narrow rail keeps the mock's own width.
+  wall: { width: { kind: "px", min: 240, max: 300, def: 272 } },
+  poster: {}, island: {}, dial: {}, sheet: {}, tint: {},
 };
 
 type Parsed = { ok: true; options: FrameOptions } | { ok: false; errors: string[] };
