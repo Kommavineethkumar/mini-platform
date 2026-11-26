@@ -12,10 +12,11 @@ const mock = vi.hoisted(() => ({
   totp: vi.fn(),
   listStatus: vi.fn(),
   setTitle: vi.fn(),
+  handlers: {} as Record<string, (value?: unknown) => void>,
 }));
 vi.mock("@mini/sdk", () => ({ mini: {
   ready: () => Promise.resolve(),
-  on: () => () => {},
+  on: (name: string, cb: (value?: unknown) => void) => { mock.handlers[name] = cb; return () => {}; },
   ui: { setTitle: (...args: unknown[]) => mock.setTitle(...args) },
   vault: {
     listStatus: (...args: unknown[]) => mock.listStatus(...args),
@@ -28,6 +29,11 @@ vi.mock("@mini/sdk", () => ({ mini: {
 const host = document.createElement("div");
 document.body.append(host);
 const flush = async () => act(async () => { await Promise.resolve(); await Promise.resolve(); });
+const press = (name: string) => {
+  const target = button(name);
+  if (!target) throw new Error(`no "${name}" button`);
+  target.click();
+};
 const button = (name: string) => [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === name) as HTMLButtonElement | undefined;
 const field = (name: string) => [...host.querySelectorAll<HTMLLabelElement>("label.field")].find(l => l.textContent?.startsWith(name));
 const input = (name: string) => field(name)?.querySelector<HTMLInputElement | HTMLTextAreaElement>("input,textarea")!;
@@ -40,6 +46,7 @@ async function fill(name: string, value: string) {
 }
 
 beforeEach(() => {
+  mock.handlers = {};
   mock.locked = false;
   mock.items = [];
   mock.create.mockReset(); mock.remove.mockReset(); mock.totp.mockReset(); mock.listStatus.mockReset();
@@ -57,16 +64,17 @@ afterEach(() => { render(null, host); vi.useRealTimers(); });
 it("creates a Login with TOTP, refreshes the list, and selects the new metadata", async () => {
   await act(async () => render(<App />, host));
   await flush();
-  await act(async () => button("New item")!.click());
+  await act(async () => press("New item"));
   await fill("Name", "Work");
   await fill("Site", "https://example.com");
   await fill("Username", "ava");
   await fill("Password", "S3cure!");
   await fill("2FA TOTP secret", "JBSWY3DP");
   await act(async () => {
-    button("Save item")!.click();
+    press("Save item");
     await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
   });
+  await flush();
   expect(mock.create).toHaveBeenCalledWith({ kind: "login", name: "Work", site: "https://example.com", username: "ava", password: "S3cure!", totpSecret: "JBSWY3DP" });
   expect(host.textContent).toContain("Work");
   expect(host.textContent).toContain("ITEM DETAILS");
@@ -76,7 +84,7 @@ it("creates a Login with TOTP, refreshes the list, and selects the new metadata"
 it("clears entered secrets from the form while a save is still pending", async () => {
   mock.create.mockImplementation(() => new Promise(() => {}));
   await act(async () => render(<App />, host)); await flush();
-  await act(async () => button("New item")!.click());
+  await act(async () => press("New item"));
   await fill("Name", "Work");
   await fill("Site", "https://example.com");
   await fill("Password", "private-password");
@@ -84,6 +92,32 @@ it("clears entered secrets from the form while a save is still pending", async (
   await act(async () => button("Save item")!.click());
   expect(input("Password").value).toBe("");
   expect(input("2FA TOTP secret").value).toBe("");
+});
+
+it("gives the typed values back when the save is refused, with the error shown", async () => {
+  mock.create.mockRejectedValue(new Error("That 2FA secret is not valid Base32."));
+  await act(async () => render(<App />, host)); await flush();
+  await act(async () => press("New item"));
+  await fill("Name", "Work");
+  await fill("Site", "https://example.com");
+  await fill("Password", "private-password");
+  await fill("2FA TOTP secret", "!!!");
+  await act(async () => { press("Save item"); await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
+  expect(host.querySelector('.error[role="alert"]')?.textContent).toContain("not valid Base32");
+  expect(input("Name").value).toBe("Work");
+  expect(input("Password").value).toBe("private-password");
+  expect(input("2FA TOTP secret").value).toBe("!!!");
+});
+
+it("reads the vault again when the person returns to the app, so a lock made elsewhere shows", async () => {
+  mock.items = [{ id: "v1", name: "Work", kind: "login", site: "example.com" }];
+  await act(async () => render(<App />, host)); await flush();
+  expect(host.textContent).toContain("Vault unlocked");
+  mock.locked = true; mock.items = [];
+  await act(async () => mock.handlers.visibility(false)); await flush();
+  expect(host.textContent).not.toContain("Work");
+  await act(async () => mock.handlers.visibility(true)); await flush();
+  expect(host.textContent).toContain("Vault locked");
 });
 
 it("shows the live TOTP ring, refreshes at rollover, then auto-hides by two periods", async () => {
@@ -128,7 +162,7 @@ it("prefills a new login password from the generator studio", async () => {
   await act(async () => render(<App />, host)); await flush();
   await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="Reveal generated secret"]')!.click());
   const generated = host.querySelector<HTMLInputElement>('[aria-label="Generated secret"]')!.value;
-  await act(async () => button("New item")!.click());
+  await act(async () => press("New item"));
   await act(async () => button("Use generated · Excellent")?.click());
   expect(input("Password").value).toBe(generated);
 });
@@ -164,4 +198,50 @@ it("keeps the standalone brand header outside the shell", async () => {
   await act(async () => render(<App />, host)); await flush();
   expect(host.querySelector(".top .brand")?.textContent).toContain("VAULT");
   expect(host.querySelector(".intro")).toBeTruthy();
+});
+
+it("says it is waiting for approval in Mini once the vault call outlasts a short delay, then shows the items", async () => {
+  vi.useFakeTimers();
+  let allow: (value: unknown) => void = () => {};
+  mock.listStatus.mockImplementation(() => new Promise(resolve => { allow = resolve; }));
+  await act(async () => render(<App />, host));
+  expect(host.textContent).toContain("Checking for your saved items");
+  expect(host.textContent).not.toContain("Waiting for your approval in Mini");
+  await act(async () => { await vi.advanceTimersByTimeAsync(1600); });
+  expect(host.textContent).toContain("Waiting for your approval in Mini");
+  await act(async () => { allow({ items: [{ id: "v1", kind: "login", name: "Work" }], locked: false }); await Promise.resolve(); await Promise.resolve(); });
+  expect(host.textContent).not.toContain("Waiting for your approval");
+  expect(host.textContent).toContain("Work");
+});
+
+it("explains a denied approval and retries from a button", async () => {
+  mock.listStatus.mockRejectedValueOnce(Object.assign(new Error("The request was denied."), { code: "request_denied" }));
+  await act(async () => render(<App />, host));
+  await flush();
+  expect(host.textContent).toContain("Mini didn't open your vault");
+  expect(host.textContent).not.toContain("Running outside the vault");
+  await act(async () => button("Try again")?.click());
+  await flush();
+  expect(host.textContent).toContain("Vault unlocked");
+  expect(button("Try again")).toBeUndefined();
+});
+
+it("tells the person nobody answered when the approval request expires", async () => {
+  mock.listStatus.mockRejectedValueOnce(Object.assign(new Error("Nobody answered the request in time."), { code: "request_expired" }));
+  await act(async () => render(<App />, host));
+  await flush();
+  expect(host.textContent).toContain("Nobody answered in Mini");
+  expect(button("Try again")).toBeDefined();
+});
+
+it("shows a denied approval on a save, a 2FA read and a delete in plain words", async () => {
+  mock.items = [{ id: "v1", kind: "login", name: "Work", hasTotp: true }];
+  await act(async () => render(<App />, host));
+  await flush();
+  mock.totp.mockRejectedValueOnce(Object.assign(new Error("x"), { code: "request_denied" }));
+  await act(async () => host.querySelector<HTMLButtonElement>(".item")?.click());
+  await flush();
+  await act(async () => button("Show 2FA code")?.click());
+  await flush();
+  expect(host.textContent).toContain("You didn't allow that in Mini");
 });

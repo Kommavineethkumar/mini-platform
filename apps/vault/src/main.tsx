@@ -4,9 +4,11 @@ import { mini, type VaultItemMeta } from "@mini/sdk";
 import { render } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { entropy, filterItems, generatePassphrase, generatePassword, groups, passphraseEntropy, strength, type Filter, type Group, type Item } from "./core";
+import { WAIT_HINT_MS, refusalMessage, refusalOf } from "./approval";
+import { copyText } from "./clipboard";
 import "./styles.css";
 
-type VaultState = { status: "connecting" | "unavailable" | "locked"; items: Item[] } | { status: "unlocked"; items: Item[] };
+type VaultState = { status: "connecting" | "unavailable" | "locked"; items: Item[] } | { status: "unlocked"; items: Item[] } | { status: "declined"; items: Item[]; expired: boolean };
 type NewKind = "login" | "api_key" | "note";
 type FormState = { name: string; site: string; username: string; password: string; totpSecret: string; notes: string; provider: string; key: string; text: string };
 type LiveCode = { code: string; period: number; secondsRemaining: number; expiresAt: number; hideAt: number };
@@ -49,33 +51,53 @@ export function App() {
   const items = useMemo(() => filterItems(vault.items, query, filter), [vault.items, query, filter]);
   const bits = mode === "password" ? entropy(length, selected.reduce((sum, group) => sum + groups[group].length, 0)) : passphraseEntropy(count);
 
+  // Mini holds a vault call until the person answers its approval request, and says nothing meanwhile: after a
+  // short delay a call still running is shown as waiting for that answer.
+  const [waiting, setWaiting] = useState(false);
+  const busy = useRef(0);
+  const hint = useRef<ReturnType<typeof setTimeout> | null>(null);
+  async function waitingOn<T>(work: Promise<T>): Promise<T> {
+    if (busy.current++ === 0) hint.current = setTimeout(() => setWaiting(true), WAIT_HINT_MS);
+    try { return await work; } finally {
+      if (--busy.current === 0) { if (hint.current) clearTimeout(hint.current); setWaiting(false); }
+    }
+  }
+
   async function refresh(selectId?: string) {
     const id = ++request.current;
     try {
       await mini.ready();
-      const result = await mini.vault.listStatus();
+      const result = await waitingOn(mini.vault.listStatus());
       if (id === request.current) {
         const next = result.locked ? { status: "locked" as const, items: [] } : { status: "unlocked" as const, items: appItems(result.items) };
         setVault(next);
         if (selectId && !result.locked) setDetail(next.items.find(item => item.id === selectId) ?? null);
       }
-    } catch { if (id === request.current) setVault({ status: "unavailable", items: [] }); }
+    } catch (error) {
+      if (id !== request.current) return;
+      const refusal = refusalOf(error);
+      setVault(refusal ? { status: "declined", items: [], expired: refusal === "expired" } : { status: "unavailable", items: [] });
+    }
   }
 
   useEffect(() => {
-    let stop = () => {};
+    let stops: Array<() => void> = [];
     let active = true;
+    // Leaving the app hides what it shows and drops every code; coming back reads the vault again, so a lock or
+    // unlock made in Mini Settings in the meantime shows at once.
+    const leave = () => { request.current++; setDetail(null); setLiveCode(null); setVault({ status: "connecting", items: [] }); setVisible(false); };
+    const back = () => void refresh();
     void mini.ready().then(() => {
-      if (active) stop = mini.on("vault.status", () => { setVault({ status: "connecting", items: [] }); setDetail(null); setLiveCode(null); void refresh(); });
+      if (!active) return;
+      stops = [
+        // The bridge's own signal: the shell hides a view without the document ever seeing `visibilitychange`.
+        mini.on("visibility", (shown) => { if (shown) back(); else leave(); }),
+      ];
     }).catch(() => {});
     void refresh();
-    const onVisibility = () => {
-      if (document.visibilityState === "hidden") {
-        request.current++; setDetail(null); setLiveCode(null); setVault({ status: "connecting", items: [] }); setVisible(false);
-      } else void refresh();
-    };
+    const onVisibility = () => { if (document.visibilityState === "hidden") leave(); else back(); };
     document.addEventListener("visibilitychange", onVisibility);
-    return () => { active = false; request.current++; stop(); document.removeEventListener("visibilitychange", onVisibility); };
+    return () => { active = false; request.current++; for (const stop of stops) stop(); document.removeEventListener("visibilitychange", onVisibility); };
   }, []);
 
   useEffect(() => {
@@ -103,12 +125,18 @@ export function App() {
     return () => { active = false; clearInterval(timer); };
   }, [liveCode?.expiresAt, liveCode?.hideAt, liveCodeItemId, detail?.id]);
 
+  async function copyAndReport(text: string): Promise<boolean> {
+    const ok = await copyText(text);
+    setMessage(ok ? "" : "Could not copy to the clipboard. Select the text and copy it by hand.");
+    return ok;
+  }
+
   async function showCode(id: string) {
     setLiveCode(null); setLiveCodeItemId(id);
     try {
-      const code = await mini.vault.totpCode(id);
+      const code = await waitingOn(mini.vault.totpCode(id));
       setLiveCode({ code: code.code, period: code.period, secondsRemaining: code.secondsRemaining, expiresAt: Date.now() + code.secondsRemaining * 1000, hideAt: Date.now() + code.period * 2000 });
-    } catch { setMessage("Could not read a 2FA code. Check that the vault is unlocked and try again."); }
+    } catch (error) { setMessage(refusalMessage(error, "Could not read a 2FA code. Check that the vault is unlocked and try again.")); }
   }
 
   async function saveItem(e: Event) {
@@ -119,13 +147,16 @@ export function App() {
       : newKind === "api_key"
         ? { kind: "api_key" as const, name: form.name, provider: form.provider, key: form.key }
         : { kind: "note" as const, name: form.name, text: form.text };
+    const typed = form;
     setForm(blankForm()); setFormError(""); setSaving(true);
     try {
-      const created = await mini.vault.create(payload);
+      const created = await waitingOn(mini.vault.create(payload));
       setFormOpen(false); setDetail(null); setMessage("");
       await refresh(created.id);
     } catch (error) {
-      setFormError(error instanceof Error ? error.message : "Could not save this item.");
+      // Typed values leave the form while the save is pending; a refused save gives them back so nothing is retyped.
+      setForm(typed);
+      setFormError(refusalMessage(error, error instanceof Error ? error.message : "Could not save this item."));
     } finally { setSaving(false); }
   }
 
@@ -133,11 +164,11 @@ export function App() {
     if (!deleteId) return;
     const id = deleteId;
     try {
-      await mini.vault.delete(id);
+      await waitingOn(mini.vault.delete(id));
       setVault(current => current.status === "unlocked" ? { ...current, items: current.items.filter(item => item.id !== id) } : current);
       if (detail?.id === id) { setDetail(null); setLiveCode(null); }
       setDeleteId(""); setMessage("");
-    } catch { setMessage("Could not delete this item. Check that the vault is unlocked and try again."); }
+    } catch (error) { setMessage(refusalMessage(error, "Could not delete this item. Check that the vault is unlocked and try again.")); }
   }
 
   function regenerate() {
@@ -147,12 +178,17 @@ export function App() {
   function toggle(group: Group) { setSelected(current => current.includes(group) ? (current.length === 1 ? current : current.filter(g => g !== group)) : [...current, group]); }
   function startCreate() { setForm(blankForm()); setFormError(""); setNewKind("login"); setFormOpen(true); }
 
-  const stateLabel = vault.status === "connecting" ? "Connecting" : vault.status === "unlocked" ? "Vault unlocked" : vault.status === "locked" ? "Vault locked" : "Preview mode";
+  const stateLabel = vault.status === "connecting" ? (waiting ? "Waiting for approval" : "Connecting") : vault.status === "unlocked" ? "Vault unlocked" : vault.status === "locked" ? "Vault locked" : vault.status === "declined" ? "Not allowed" : "Preview mode";
   const activeTitle = detail ? detail.name : formOpen ? "New item" : filters.find(([value]) => value === filter)?.[1] ?? "All";
   useEffect(() => { try { mini.ui?.setTitle?.(activeTitle, "Vault"); } catch { /* not hosted */ } }, [activeTitle]);
   const formattedCode = liveCode?.code.length === 8 ? `${liveCode.code.slice(0, 4)} ${liveCode.code.slice(4)}` : liveCode ? `${liveCode.code.slice(0, 3)} ${liveCode.code.slice(3)}` : "";
   const rating = strength(bits);
 
+  const notice = vault.status === "locked" ? { title: "Your vault is locked", body: "Unlock it in Mini Settings → Vault, then refresh here." }
+    : vault.status === "declined" ? { title: vault.expired ? "Nobody answered in Mini" : "Mini didn't open your vault", body: vault.expired ? "Mini asked before Vault could read your items, and the request timed out." : "You didn't allow Vault to read your items. Try again and choose Allow when Mini asks." }
+    : vault.status === "connecting" && waiting ? { title: "Waiting for your approval in Mini", body: "Mini asks before Vault reads your items. Open Requests in Mini and choose Allow." }
+    : vault.status === "connecting" ? { title: "Connecting to Mini", body: "Checking for your saved items…" }
+    : { title: "Running outside the vault", body: "Open this app in Mini to browse and manage saved items." };
   const status = <div class="status"><span class={`dot ${vault.status}`} />{stateLabel}</div>;
 
   return <main class={`shell${embedded ? " embedded" : ""}`}>
@@ -182,11 +218,13 @@ export function App() {
         {vault.status !== "unlocked" && <div class={`notice state-notice ${vault.status}`} role="status">
           <Icon name={vault.status === "locked" ? "lock" : "shield"} size={18} />
           <div>
-            <strong>{vault.status === "locked" ? "Your vault is locked" : vault.status === "connecting" ? "Connecting to Mini" : "Running outside the vault"}</strong>
-            <p>{vault.status === "locked" ? "Unlock it in Mini Settings → Vault, then refresh here." : vault.status === "connecting" ? "Checking for your saved items…" : "Open this app in Mini to browse and manage saved items."}</p>
+            <strong>{notice.title}</strong>
+            <p>{notice.body}</p>
+            {vault.status === "declined" && <button type="button" class="secondary-button" onClick={() => { setVault({ status: "connecting", items: [] }); void refresh(); }}>Try again</button>}
           </div>
         </div>}
 
+        {waiting && vault.status === "unlocked" && <div class="notice" role="status">Waiting for your approval in Mini. Open Requests in Mini and choose Allow.</div>}
         {message && <div class="notice" role="status">{message}</div>}
 
         <div class="find">
@@ -293,7 +331,7 @@ export function App() {
                 <div class="totp-code" aria-live="polite">{formattedCode}</div>
                 <div class="totp-actions">
                   <span>{liveCode.secondsRemaining}s remaining</span>
-                  <IconSwapButton icon="copy" activeIcon="check" label="Copy 2FA code" activeLabel="Copied" kind="ghost" onClick={() => navigator.clipboard.writeText(liveCode.code).then(() => { setMessage(""); }).catch(() => false)}>Copy code</IconSwapButton>
+                  <IconSwapButton icon="copy" activeIcon="check" label="Copy 2FA code" activeLabel="Copied" kind="ghost" onClick={() => copyAndReport(liveCode.code)}>Copy code</IconSwapButton>
                 </div>
               </> : <button type="button" class="secondary-button" onClick={() => void showCode(detail.id)}>Show 2FA code</button>}
             </div>}
@@ -320,7 +358,7 @@ export function App() {
           <div class="secret-inline-actions">
             <button type="button" class="inline-btn" onClick={() => setVisible(!visible)} aria-label={visible ? "Hide generated secret" : "Reveal generated secret"}>{visible ? "Hide" : "Show"}</button>
             <button type="button" class="inline-btn" onClick={regenerate} title="Generate again"><Icon name="refresh" size={12} /> Generate again</button>
-            <IconSwapButton icon="copy" activeIcon="check" label="Copy generated secret" activeLabel="Copied" kind="ghost" disabled={!secret} onClick={() => navigator.clipboard.writeText(secret).then(() => true).catch(() => false)}>Copy</IconSwapButton>
+            <IconSwapButton icon="copy" activeIcon="check" label="Copy generated secret" activeLabel="Copied" kind="ghost" disabled={!secret} onClick={() => copyAndReport(secret)}>Copy</IconSwapButton>
           </div>
         </div>
 
