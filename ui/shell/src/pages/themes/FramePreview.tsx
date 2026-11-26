@@ -22,7 +22,7 @@ export interface FramePreviewProps {
 }
 
 /** The size of the window the preview imitates. Follows a resize one frame later, and a burst of resizes counts once. */
-function useWindowSize(): { w: number; h: number } {
+export function useWindowSize(): { w: number; h: number } {
   const [size, setSize] = useState(() => ({ w: window.innerWidth, h: window.innerHeight }));
   useEffect(() => {
     let raf = 0;

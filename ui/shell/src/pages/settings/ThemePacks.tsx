@@ -4,16 +4,10 @@
 import { useRef, useState } from "preact/hooks";
 import { Button, Select } from "@mini/kit";
 import { BUILTIN_PACKS, addUserPack, dropUserPack, installedPacks, isUserPack, packById, packFile, themePackPref, userPacks } from "../../state/themePack";
-import { setDensity } from "../../state/appearance";
-import { choosePack, type LayoutSetters } from "../../state/packLayout";
-import { sidebarCollapsed, sidebarHidden } from "../../state/store";
+import { choosePack } from "../../state/packLayout";
+import { openCore } from "../../state/store";
+import { liveLayout as live } from "./packSetters";
 import { Setting } from "./SettingsUi";
-
-/** A pack's layout goes through the same signals and setter as the Sidebar and Density rows. */
-const live: LayoutSetters = {
-  sidebar: (mode) => { sidebarHidden.value = mode === "hidden"; sidebarCollapsed.value = mode === "rail"; },
-  density: setDensity,
-};
 
 /** The Select's value for "no pack": a pack id is never empty, so this cannot collide with one. */
 const NO_PACK = "";
@@ -54,6 +48,7 @@ export function ThemePackSetting() {
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
             <Select<string> label="Theme pack" width={180} value={chosen ?? NO_PACK} onChange={(v) => { setErrors([]); choosePack(v === NO_PACK ? null : v, live); }}
               options={[{ value: NO_PACK, label: "Mini" }, ...BUILTIN_PACKS.map((p) => ({ value: p.id, label: p.name })), ...installedPacks.value.filter((p) => !isUserPack(p.id)).map((p) => ({ value: p.id, label: `${p.name} (installed)` })), ...own.map((p) => ({ value: p.id, label: `${p.name} (yours)` }))]} />
+            <Button size="sm" onClick={() => openCore("themes")}>Open the gallery</Button>
             <Button size="sm" onClick={() => input.current?.click()}>Add a theme file…</Button>
             {pack && <Button size="sm" onClick={() => saveFile(`${pack.id}.theme.json`, `${JSON.stringify(packFile(pack), null, 2)}\n`)}>Save as a file</Button>}
             {pack && isUserPack(pack.id) && <Button size="sm" onClick={() => { setErrors([]); dropUserPack(pack.id); }}>Remove</Button>}

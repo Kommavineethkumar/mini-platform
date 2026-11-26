@@ -41,5 +41,6 @@ export const PAGES: Record<string, PageEntry> = {
   settings: { title: "Settings", icon: "gear", component: lazyPage(() => import("./settings").then((m) => m.SettingsPage)), keywords: ["preferences", "agent", "models", "vault", "accounts", "workspaces", "developer", "theme", "rules", "mcp"] },
   onboarding: { title: "Welcome to Mini", icon: "star", component: lazyPage(() => import("./onboarding").then((m) => m.OnboardingPage)), keywords: ["first run", "setup", "welcome"] },
   widgets: { title: "Widget gallery", icon: "layers", component: lazyPage(() => import("./widgets").then((m) => m.WidgetsPage)), keywords: ["widgets", "sidebar", "dashboard", "tiles", "gallery", "add widget"] },
+  themes: { title: "Themes", icon: "layers", component: lazyPage(() => import("./themes").then((m) => m.ThemesPage)), keywords: ["theme", "pack", "frame", "look", "gallery"] },
   map: { title: "Map", icon: "map", component: lazyPage(() => import("./map").then((m) => m.MapPage)), keywords: ["workspaces", "overview", "everything"] },
 };
