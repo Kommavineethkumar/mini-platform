@@ -1783,16 +1783,40 @@ CASES.tint = async (page, width) => {
   if (!near(m.win.h - m.stage.bottom, TINT.inset)) problems.push(`the stage's bottom is ${Math.round(m.win.h - m.stage.bottom)} from the window's, not ${TINT.inset}`);
   if (!near(m.win.w - m.stage.right, TINT.inset)) problems.push(`the stage's right is ${Math.round(m.win.w - m.stage.right)} from the window's, not ${TINT.inset}`);
 
-  // DOM order equals visual order, then Tab goes through the first eight in that order.
-  const list = await tintTabbables(page);
+  // DOM order equals visual order, then Tab goes through the first eight in that order. The list is taken once the chrome
+  // has stopped changing (two snapshots a frame apart agree), so a row or a strip still being drawn cannot change it.
+  const frameApart = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  let list = await tintTabbables(page);
+  for (let i = 0; i < 50; i++) {
+    await frameApart();
+    const again = await tintTabbables(page);
+    const same = JSON.stringify(again) === JSON.stringify(list);
+    list = again;
+    if (same) break;
+  }
   if (list.length < 8) problems.push(`only ${list.length} tabbable controls in the sidebar and strips`);
   const orderProblems = tintOrderProblems(list);
   if (orderProblems.length) problems.push(...orderProblems, `(DOM order: ${list.map((e) => `${e.region}:${e.name}@${Math.round(e.left)},${Math.round(e.top)}`).join(' ')})`);
   const want = list.slice(0, 8).map((e) => e.name);
-  await page.evaluate(() => { document.body.focus(); window.scrollTo(0, 0); });
+  // A fixed starting point (a throwaway element first in the body, focused), and the panes' app frames made inert for the walk so
+  // a press cannot land in one and use up the budget. Both are undone after.
+  await page.evaluate(() => {
+    window.scrollTo(0, 0);
+    for (const el of document.querySelectorAll('.shell iframe, .shell .pbody, .frame-layer iframe')) {
+      if (!el.hasAttribute('inert')) { el.setAttribute('inert', ''); el.setAttribute('data-tint-walk', ''); }
+    }
+    const start = document.createElement('div');
+    start.id = 'tint-walk-start';
+    start.tabIndex = -1;
+    document.body.prepend(start);
+    start.focus();
+  });
   const tabbed = [];
-  for (let i = 0; i < 16 && tabbed.length < 8; i++) {
+  for (let i = 0; i < 24 && tabbed.length < 8; i++) {
+    await page.evaluate(() => { window.tintWalkPrev = document.activeElement; });
     await page.keyboard.press('Tab');
+    const moved = await page.waitForFunction(() => document.activeElement !== window.tintWalkPrev, undefined, { timeout: 2000 }).then(() => true, () => false);
+    if (!moved) break;
     const name = await page.evaluate(() => {
       const el = document.activeElement;
       if (!el?.closest('.shell')) return null;
@@ -1803,7 +1827,12 @@ CASES.tint = async (page, width) => {
     if (name) tabbed.push(name);
   }
   if (JSON.stringify(tabbed) !== JSON.stringify(want)) problems.push(`Tab visits ${JSON.stringify(tabbed)}, the order is ${JSON.stringify(want)}`);
-  await page.evaluate(() => { if (document.activeElement instanceof HTMLElement) document.activeElement.blur(); });
+  await page.evaluate(() => {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    document.getElementById('tint-walk-start')?.remove();
+    for (const el of document.querySelectorAll('[data-tint-walk]')) { el.removeAttribute('inert'); el.removeAttribute('data-tint-walk'); }
+    delete window.tintWalkPrev;
+  });
 
   if (!narrow) {
     // ---- 1280
