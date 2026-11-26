@@ -733,6 +733,123 @@ CASES['wall motion'] = async (page) => {
   return problems;
 };
 
+// Poster: a flat field column in the focused app's colour (clamp(240px, 21vw, 340px), so 268.8px at 1280) with the stage flush
+// beside it, a six-block dock, numbered rows with the current one inverted, a 72px band per pane in its app's colour (56px
+// narrow), a 10px seam of ink and no rounded corner anywhere. At the narrow width the field is a strip whose lists open from a
+// "Lists" button.
+const POSTER = { band: 72, bandNarrow: 56, block: 64, blockNarrow: 40, seam: 10 };
+/** The colours at viewport points of a screenshot, and `want` CSS colours resolved inside `.shell`, both as [r, g, b]. */
+async function pixelsAt(page, points, want) {
+  const shot = (await page.screenshot({ animations: 'disabled', caret: 'hide' })).toString('base64');
+  return page.evaluate(async ({ shot, points, want }) => {
+    const resolve = (c) => {
+      const el = document.createElement('div');
+      el.style.cssText = `position:absolute;width:0;height:0;background-color:${c}`;
+      (document.querySelector('.shell') ?? document.body).append(el);
+      const rgb = getComputedStyle(el).backgroundColor.match(/[\d.]+/g).slice(0, 3).map(Number);
+      el.remove();
+      return rgb;
+    };
+    const bytes = Uint8Array.from(atob(shot), (ch) => ch.charCodeAt(0));
+    const bmp = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+    const scale = bmp.width / window.innerWidth;
+    const ctx = new OffscreenCanvas(bmp.width, bmp.height).getContext('2d');
+    ctx.drawImage(bmp, 0, 0);
+    const at = (p) => [...ctx.getImageData(Math.round(p.x * scale), Math.round(p.y * scale), 1, 1).data.slice(0, 3)];
+    return { got: points.map(at), want: want.map(resolve) };
+  }, { shot, points, want });
+}
+const sameRgb = (a, b, tol = 6) => a.every((v, i) => Math.abs(v - b[i]) <= tol);
+CASES.poster = async (page, width) => {
+  const problems = [];
+  const narrow = width <= 720;
+  const coarse = await isCoarse(page);
+  const g = await page.evaluate(() => {
+    const q = (s) => document.querySelector(s);
+    const box = (el) => { if (!el) return null; const r = el.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height }; };
+    const field = q('.po-field'), main = q('.shell .main');
+    const pick = q('.po-field .po-pick[aria-current="true"]');
+    const blocks = [...document.querySelectorAll('.po-dock .po-blk')];
+    const radii = [...document.querySelectorAll('.po-field, .po-row, .po-pick, .po-blk, .po-band, .po-band .bb-pill, .po-band button, .po-field button, .shell .panes, .shell .pane')]
+      .filter((el) => el.getClientRects().length > 0)
+      .map((el) => ({ el: `${el.className}`, r: getComputedStyle(el).borderTopLeftRadius }))
+      .filter((x) => x.r !== '0px');
+    const grips = [...document.querySelectorAll('.shell .grip.v')].filter((el) => el.getClientRects().length > 0).map((el) => parseFloat(getComputedStyle(el, '::before').width));
+    return {
+      field: box(field), main: box(main), fieldPair: field?.dataset.pair ?? null,
+      fieldBg: field && getComputedStyle(field).backgroundColor, fieldInk: field && getComputedStyle(field).color,
+      pick: pick && { bg: getComputedStyle(pick).backgroundColor, ink: getComputedStyle(pick).color },
+      focusedBlock: q('.po-blk[aria-current="true"]')?.dataset.pair ?? null,
+      blocks: blocks.map((b) => ({ ...box(b), bg: getComputedStyle(b).backgroundColor })),
+      bands: [...document.querySelectorAll('.po-band')].map((b) => ({ ...box(b), pair: b.dataset.pair ?? null })),
+      groupTops: [...document.querySelectorAll('.po-field .po-grp')].filter((el) => el.getClientRects().length > 0).map((el) => getComputedStyle(el.querySelector('.po-h') ?? el).borderTopWidth),
+      radii, grips,
+      lbtn: q('.po-lbtn') && { expanded: q('.po-lbtn').getAttribute('aria-expanded'), text: q('.po-lbtn').textContent.trim(), shown: q('.po-lbtn').getClientRects().length > 0 },
+      bodyInert: q('.po-body')?.inert ?? null,
+    };
+  });
+  if (!g.field) return ['no .po-field'];
+  if (!g.main) return ['no .main'];
+  if (g.radii.length) problems.push(`rounded corners in the chrome: ${g.radii.slice(0, 4).map((x) => `${x.el} ${x.r}`).join(', ')}`);
+  if (g.fieldPair === null || g.fieldPair !== g.focusedBlock) problems.push(`the field wears pair ${g.fieldPair}, the focused app's block pair ${g.focusedBlock}`);
+  if (!g.pick) problems.push('no current row in the field');
+  else if (g.pick.bg !== g.fieldInk || g.pick.ink !== g.fieldBg) problems.push(`the current row is not inverted: ${g.pick.bg} on ${g.pick.ink}, the field ${g.fieldInk} on ${g.fieldBg}`);
+  if (g.blocks.length !== 6) problems.push(`${g.blocks.length} dock blocks, not 6`);
+  if (new Set(g.blocks.map((b) => b.bg)).size !== g.blocks.length) problems.push(`dock blocks share colours: ${g.blocks.map((b) => b.bg).join(', ')}`);
+  const blockH = narrow ? POSTER.blockNarrow : POSTER.block;
+  if (g.blocks.some((b) => !near(b.height, blockH) && !(coarse && b.height >= 44))) problems.push(`dock blocks are ${g.blocks.map((b) => Math.round(b.height)).join('/')}px tall, not ${blockH}`);
+  const cols = new Set(g.blocks.map((b) => Math.round(b.left))).size;
+  if (cols !== (narrow ? 6 : 2)) problems.push(`the dock has ${cols} columns, not ${narrow ? 6 : 2}`);
+  const bandH = narrow ? POSTER.bandNarrow : POSTER.band;
+  if (!g.bands.length) problems.push('no pane band');
+  for (const b of g.bands) if (!near(b.height, bandH) && !(narrow && b.height > bandH)) problems.push(`a pane band is ${b.height}px tall, not ${bandH}`);
+  if (narrow) {
+    if (g.main.top < g.field.bottom - 1) problems.push(`the stage starts at ${g.main.top}px, under the strip (ends ${g.field.bottom}px)`);
+    if (!g.lbtn?.shown) problems.push('no "Lists" button at the narrow width');
+    else {
+      if (g.lbtn.expanded !== 'false' || g.lbtn.text !== 'Lists') problems.push(`the closed "Lists" button reads "${g.lbtn.text}" with aria-expanded=${g.lbtn.expanded}`);
+      if (g.bodyInert !== true) problems.push('the closed lists are not inert');
+      await page.locator('.po-lbtn').click();
+      await twoFrames(page);
+      const opened = await page.evaluate(() => ({ e: document.querySelector('.po-lbtn').getAttribute('aria-expanded'), t: document.querySelector('.po-lbtn').textContent.trim(), inert: document.querySelector('.po-body').inert }));
+      if (opened.e !== 'true' || opened.t !== 'Close' || opened.inert) problems.push(`pressing "Lists" left it reading "${opened.t}", aria-expanded=${opened.e}, lists inert=${opened.inert}`);
+      await page.keyboard.press('Escape');
+      await twoFrames(page);
+      const shut = await page.evaluate(() => ({ e: document.querySelector('.po-lbtn').getAttribute('aria-expanded'), back: document.activeElement?.classList.contains('po-lbtn') ?? false }));
+      if (shut.e !== 'false') problems.push('Escape did not close the lists');
+      if (!shut.back) problems.push('Escape did not return focus to the "Lists" button');
+    }
+  } else {
+    if (!near(g.field.width, 268.8)) problems.push(`the field is ${g.field.width}px wide, not 268.8`);
+    if (!near(g.main.left, g.field.right)) problems.push(`the stage starts at ${g.main.left}px, not where the field ends (${g.field.right}px)`);
+    if (!g.groupTops.length || g.groupTops.some((w) => w !== '4px')) problems.push(`group heads' top borders are ${g.groupTops.join('/') || 'missing'}, not 4px`);
+    if (!g.grips.length) problems.push('no seam between the two panes');
+    else if (g.grips.some((w) => !near(w, POSTER.seam))) problems.push(`the seam is ${g.grips.join('/')}px wide, not ${POSTER.seam}`);
+  }
+  // Pixels: the field and each band are their app's colour on screen, not just in the computed style.
+  const points = [{ x: g.field.right - 6, y: g.field.top + 6 }, ...g.bands.map((b) => ({ x: b.left + b.width / 2, y: b.top + 2 }))];
+  const want = [`var(--x-c${g.fieldPair})`, ...g.bands.map((b) => `var(--x-c${b.pair})`)];
+  const px = await pixelsAt(page, points, want);
+  px.got.forEach((rgb, i) => {
+    if (!sameRgb(rgb, px.want[i])) problems.push(`${i === 0 ? 'the field' : `pane band ${i}`} shows rgb(${rgb}) at (${Math.round(points[i].x)}, ${Math.round(points[i].y)}), not its app colour rgb(${px.want[i]})`);
+  });
+  problems.push(...await assertMoreActions(page, width, '.po-band[data-app="browser"]'));
+  // The palette is square, as the mock's popovers are.
+  const key = page.locator('.po-field .po-key');
+  if (await key.evaluate((el) => el.getClientRects().length > 0 && !el.closest('[inert]'))) await key.click();
+  else await page.keyboard.press('ControlOrMeta+k');
+  const pal = page.locator('.palette');
+  try {
+    await pal.waitFor({ state: 'visible', timeout: 3000 });
+    const r = await pal.evaluate((el) => getComputedStyle(el).borderTopLeftRadius);
+    if (r !== '0px') problems.push(`the palette has a ${r} radius at ${width}px`);
+    await twoFrames(page); // the palette's Escape listener is attached by an effect after it first paints
+    await page.keyboard.press('Escape');
+    await pal.waitFor({ state: 'detached', timeout: 3000 }).catch(() => problems.push('Escape did not close the palette'));
+  } catch { problems.push(`"Search everything" opened no palette at ${width}px`); }
+  return problems;
+};
+
 /** A frame's extra cases, registered as `CASES['<frame> <what>']`: run in light only, at both widths. */
 const extraCasesOf = (frame) => Object.keys(CASES).filter((k) => k.startsWith(`${frame} `));
 

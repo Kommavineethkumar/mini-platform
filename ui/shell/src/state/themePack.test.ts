@@ -145,6 +145,30 @@ describe("reading Pencil", () => {
   });
 });
 
+describe("reading Poster", () => {
+  const posterFile = (): unknown => JSON.parse(readFileSync(join(here, "../themes/poster/theme.json"), "utf8"));
+
+  it("is a built-in in the poster frame, with no errors", () => {
+    expect(errors(posterFile())).toEqual([]);
+    const p = pack(posterFile());
+    expect(packById("poster")).toEqual(p);
+    expect(p).toMatchObject({ id: "poster", name: "Poster", frame: "poster" });
+  });
+
+  it("writes the six colour pairs and the mock's dark popover into both modes", () => {
+    const css = themePackCss(pack(posterFile()));
+    const rules = (selector: string) => css.split("\n").filter((l) => l.startsWith(`${selector}{`)).join("\n");
+    const light = rules(':root:not(.dark)[data-theme-pack="poster"]');
+    const dark = rules(':root.dark[data-theme-pack="poster"]');
+    const lightPairs = ["#1f3dff", "#ffffff", "#ff4a2b", "#0a0a0a", "#ffd60a", "#0a0a0a", "#12c46f", "#0a0a0a", "#7b2dff", "#ffffff", "#ff6bb8", "#0a0a0a"];
+    const darkPairs = ["#1a2fb8", "#ffffff", "#b8230c", "#ffffff", "#7a6200", "#ffffff", "#00753f", "#ffffff", "#5a1fc4", "#ffffff", "#a8236c", "#ffffff"];
+    for (const [i, hex] of lightPairs.entries()) expect(light).toContain(`--x-${i % 2 ? "k" : "c"}${Math.floor(i / 2) + 1}:${hex}`);
+    for (const [i, hex] of darkPairs.entries()) expect(dark).toContain(`--x-${i % 2 ? "k" : "c"}${Math.floor(i / 2) + 1}:${hex}`);
+    expect(dark).toContain("--raised:#0a0a0a");
+    expect(light).toContain("--raised:#ffffff");
+  });
+});
+
 describe("the stylesheet", () => {
   const css = themePackCss(pack(nightFile()));
   const rule = (selector: string) => css.split("\n").find((l) => l.startsWith(`${selector}{`)) ?? "";

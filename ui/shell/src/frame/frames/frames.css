@@ -11,6 +11,7 @@
      --frame-seam, --frame-seam-held, --frame-seam-inset
                                  the seam between two panes: its colour, its colour while hovered, focused or held, and how far
                                  it stays off the ends of the pair (Panes' .grip, which a frame does not restyle itself).
+     --frame-seam-width          the seam's thickness, centred on the grip's 10px box; 1px by default, the shell's own line.
    What a frame reads:
      --frame-traffic-left, --frame-traffic-top
                                  under macOS's window buttons (.shell.traffic): the room they need from the window's left edge
@@ -42,8 +43,8 @@
 
 /* ───────────── the seam between two panes ───────────── */
 :root[data-frame]:not([data-frame="classic"]) .grip::before { background: var(--frame-seam, var(--line)); border-radius: 0; transition: background .2s; }
-:root[data-frame]:not([data-frame="classic"]) .grip.v::before { top: var(--frame-seam-inset, 0px); bottom: var(--frame-seam-inset, 0px); }
-:root[data-frame]:not([data-frame="classic"]) .grip.h::before { left: var(--frame-seam-inset, 0px); right: var(--frame-seam-inset, 0px); }
+:root[data-frame]:not([data-frame="classic"]) .grip.v::before { top: var(--frame-seam-inset, 0px); bottom: var(--frame-seam-inset, 0px); left: calc(5px - (var(--frame-seam-width, 1px) - 1px) / 2); width: var(--frame-seam-width, 1px); }
+:root[data-frame]:not([data-frame="classic"]) .grip.h::before { left: var(--frame-seam-inset, 0px); right: var(--frame-seam-inset, 0px); top: calc(5px - (var(--frame-seam-width, 1px) - 1px) / 2); height: var(--frame-seam-width, 1px); }
 :root[data-frame]:not([data-frame="classic"]) .grip:is(:hover, :focus-visible, .on)::before { background: var(--frame-seam-held, var(--frame-seam, var(--line))); transform: none; }
 @media (forced-colors: active) {
   :root[data-frame]:not([data-frame="classic"]) .grip::before { background: CanvasText; }

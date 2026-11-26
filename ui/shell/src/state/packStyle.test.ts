@@ -110,19 +110,22 @@ describe("a stylesheet inside a theme file", () => {
     expect(parseThemePack(packFile(r.pack))).toEqual(r);
   });
   it("leaves a pack without one exactly as it was", () => {
-    const plain = BUILTIN_PACKS.find((p) => !p.style);
-    if (!plain) throw new Error("every built-in has a stylesheet");
+    const plain = BUILTIN_PACKS[0] as (typeof BUILTIN_PACKS)[number];
+    expect(plain.style).toBe("");
     expect(packFile(plain).theme).not.toHaveProperty("style");
     expect(themePackCss(plain)).not.toContain(".sidebar");
   });
-  it("draws Poster's type from the parts, and leaves Night's lamp to its frame", () => {
+  it("is in no built-in: Night's lamp and Poster's type are drawn by their frames", () => {
+    // frame/frames/lamp/ and frame/frames/poster/ draw them, so the packs carry no stylesheet of their own.
+    for (const p of BUILTIN_PACKS) expect(p.style, p.id).toBe("");
     const by = (id: string) => themePackCss(BUILTIN_PACKS.find((p) => p.id === id) as (typeof BUILTIN_PACKS)[number]);
-    // Night's lamp is drawn by the lamp frame (frame/frames/lamp/), so the pack carries no stylesheet of its own.
-    expect(BUILTIN_PACKS.find((p) => p.id === "night")?.style).toBe("");
     expect(by("night")).not.toContain("box-shadow");
-    expect(by("poster")).toContain(':root[data-theme-pack="poster"] .phead{font-weight:800;text-transform:uppercase;letter-spacing:.02em}');
-    // A part with a state (the current item), as Night's lamp rule used to show, now from Poster's underline.
-    expect(by("poster")).toContain(':root[data-theme-pack="poster"] .sidebar .sb-item.sel{font-weight:800;border-bottom:2px solid var(--ink)}');
+    expect(by("poster")).not.toContain(".phead");
+  });
+  it("writes a part with a state as the shell's own selector", () => {
+    const r = parseThemePack(file('[data-part="item"][data-state~="current"] { font-weight: 800; border-bottom: 2px solid var(--ink) }'));
+    if (!r.ok) throw new Error(r.errors.join("; "));
+    expect(themePackCss(r.pack)).toContain(':root[data-theme-pack="mine"] .sidebar .sb-item.sel{font-weight:800;border-bottom:2px solid var(--ink)}');
   });
 });
 
