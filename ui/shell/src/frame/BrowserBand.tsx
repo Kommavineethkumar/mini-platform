@@ -6,7 +6,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { RefObject } from "preact";
 import { Button, Checkbox, Dialog, Icon, IconButton, MenuItem, MenuSep, Popover, formatShortcut } from "@mini/kit";
 import { PILL_ICON_ONLY, fitBand, parseSuggestions, type Fit, type Placement, type ToolbarItem, type ToolbarMenuEntry, type ToolbarSuggestion } from "@mini/types/toolbar";
-import { addressRequest, bandItems, hasToolbarItemChoices, moveToolbarItem, multipane, placeToolbarItem, resetToolbarItems, setMultipane, toolbarAppName, toolbarCall, type BandView } from "../state/toolbar";
+import { addressRequest, placedFor, hasToolbarItemChoices, moveToolbarItem, multipane, placeToolbarItem, resetToolbarItems, setMultipane, toolbarAppName, toolbarCall, type BandView } from "../state/toolbar";
 import { entries } from "../state/sidebar";
 import { occlude } from "../state/occlusion";
 import { frameById } from "./bridge";
@@ -61,7 +61,7 @@ export function useBandRooms(header: RefObject<HTMLElement>, on: boolean): { lef
 
 /** The fit for this band: which controls show, from the measured room and the person's placement of the items. */
 export function useBandFit(view: BandView | null, room: { left: number; right: number }): Fit | null {
-  const placed = bandItems.value;
+  const placed = view ? placedFor(view) : null;
   if (!view || !placed) return null;
   return fitBand({ tier: view.tier, leftRoom: room.left, rightRoom: room.right, band: placed.band, tabChip: view.tabChip });
 }
@@ -270,7 +270,7 @@ function Entry({ e, view, anchor, close }: { e: ToolbarMenuEntry; view: BandView
 /** `pane`: the view when it is alone on the stage, so its pane has no header and its own controls (pop out, view options) live in More. */
 export function BandRight({ view, fit, hidden, pane }: { view: BandView; fit: Fit | null; hidden: boolean; pane: ViewItem | null }) {
   const s = view.state;
-  const placed = bandItems.value;
+  const placed = placedFor(view);
   const more = useRef<HTMLButtonElement>(null);
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const [customize, setCustomize] = useState(false);
@@ -322,7 +322,7 @@ const PLACES: { id: Placement; label: string }[] = [{ id: "band", label: "Top ba
 
 function Customize({ view, fit, onClose }: { view: BandView; fit: Fit | null; onClose: () => void }) {
   const appId = view.appId, name = toolbarAppName(appId);
-  const placed = bandItems.value;
+  const placed = placedFor(view);
   const all = placed?.all ?? [];
   const wanted = placed?.band.length ?? 0;
   const fits = fit ? fit.shown.length : wanted;
