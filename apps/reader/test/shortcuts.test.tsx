@@ -68,7 +68,7 @@ describe("Keyboard shortcuts sheet", () => {
     for (const s of got) {
       const want = BINDINGS.filter((b) => b.group === s.group && b.keys.length > 0);
       expect(s.rows.map((r) => r.keys), s.group).toEqual(want.map((b) => shownKeys(b.id, "windows")));
-      expect(s.rows.map((r) => r.label), s.group).toEqual(want.map((b) => (b.view === "page" ? `${b.label} Page view` : b.label)));
+      expect(s.rows.map((r) => r.label), s.group).toEqual(want.map((b) => (b.view ? `${b.label} ${b.view === "page" ? "Page view" : "Reading view"}` : b.label)));
     }
   });
 
@@ -83,10 +83,11 @@ describe("Keyboard shortcuts sheet", () => {
     await mount("mac");
     expect(row("Reset zoom Page view")?.keys).toEqual(["0"]);
     expect(row("Rotate right Page view")?.keys).toEqual(["⇧R"]);
-    expect(row("Line spacing")?.keys).toEqual(["L"]);
+    // Line spacing shapes the reading view only, so it is marked for that view.
+    expect(row("Line spacing Reading view")?.keys).toEqual(["L"]);
     const marked = [...sheet().querySelectorAll(".shortcut-note")].map((n) => n.textContent);
-    expect(marked.length).toBe(BINDINGS.filter((b) => b.view === "page" && b.keys.length > 0).length);
-    expect(new Set(marked)).toEqual(new Set(["Page view"]));
+    expect(marked.length).toBe(BINDINGS.filter((b) => b.view && b.keys.length > 0).length);
+    expect(new Set(marked)).toEqual(new Set(["Page view", "Reading view"]));
   });
 
   it("shows a binding added to the table without any other change", async () => {
