@@ -1,0 +1,4 @@
+/* The locked panel (lock screen, Privacy, onboarding): its fields and buttons are the first thing a person has to hit to
+   get back in, so they sit at the onboarding size (36 px) on a mouse and at the full tap size (--hit, 44 px) under a finger. */
+.rk-lock .btn, .rk-lock .btn.sm, .rk-lock .btn.lg { min-height: max(36px, var(--hit)); min-width: max(36px, var(--hit)); }
+.rk-lock .inp { height: max(36px, var(--field-h)); }

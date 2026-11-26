@@ -192,6 +192,7 @@ export function ConnectFields({ c }: { c: ReturnType<typeof useConnect> }) {
       <Field label="Email" name="email" invalid={c.atFault.includes("email")} describedBy={CONNECT_ERROR_ID} type="email" onEnter={go} value={f.email} onInput={(v) => set({ email: v })} error={errs.email} />
       <Field label={f.mode === "signin" ? "Password" : "Choose a password"} name="password" invalid={c.atFault.includes("password")} describedBy={CONNECT_ERROR_ID} type="password" value={f.password} onInput={(v) => set({ password: v })} onEnter={go} error={errs.password}
         hint={<span style={{ display: "inline-flex", gap: 5, alignItems: "center" }}><Icon name="lock" size={12} />Your portal token is kept in the vault.</span>} />
+      {f.mode === "signin" && <div class="hint" data-testid="forgot-password">Forgot your password? The portal cannot reset it. Ask the person who runs your portal to invite you again with a different email address.</div>}
       {f.mode === "create" && <Field label="Setup code (optional)" name="setupCode" type="password" value={f.setupCode ?? ""} onInput={(v) => set({ setupCode: v })} onEnter={go}
         hint="Creating the first operator account? Enter the setup code printed in the terminal where the portal started (it works once and expires after 24 hours). For open sign-up, leave this blank. If sign-up is closed, ask for an invite." />}
       {c.busy && <ConnectProgress onCancel={c.cancel} />}
