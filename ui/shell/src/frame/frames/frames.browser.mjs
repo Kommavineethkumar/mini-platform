@@ -349,6 +349,71 @@ CASES.ruler = async (page, width) => {
   return problems;
 };
 
+// Leaf (Pencil): a 236px leaf that pushes the stage, with a red margin line at its right edge; rows are 32px (44 under a
+// finger), the current one underlined by the wave. At 720 and below it folds into a 44px strip whose button opens it over the
+// stage as a drawer; Escape closes it and puts focus back on the button. A pane head is at least 48px tall.
+const LEAF = { width: 236, strip: 44 };
+CASES.leaf = async (page, width) => {
+  const problems = [];
+  const coarse = await isCoarse(page);
+  const narrow = width <= 720;
+  const main = await boxOf(page, '.shell .main');
+  const want = narrow ? LEAF.strip : LEAF.width;
+  if (!main) problems.push('no .main');
+  else if (!near(main.left, want)) problems.push(`the stage starts ${main.left}px from the left, not ${want}`);
+  const line = await page.evaluate(() => {
+    const el = document.querySelector('.leaf');
+    if (!el) return null;
+    const cs = getComputedStyle(el, '::after');
+    return { width: parseFloat(cs.width), right: cs.right };
+  });
+  if (!line) problems.push('no .leaf');
+  else if (!near(line.width, 1.5, 0.5) || line.right !== '0px') problems.push(`the margin line is ${line.width}px at right ${line.right}, not 1.5px at the edge`);
+  const cover = await boxOf(page, '.leaf-cover');
+  if (narrow) {
+    if (!cover || !near(cover.width, 44) || !near(cover.height, 44)) problems.push(`the strip button is ${cover ? `${cover.width}x${cover.height}` : 'missing'}, not 44x44`);
+    const shut = await page.evaluate(() => { const n = document.querySelector('.leaf'); return !!n && n.hasAttribute('inert') && getComputedStyle(n).visibility === 'hidden'; });
+    if (!shut) problems.push('the closed drawer is not inert and hidden');
+    await page.locator('.leaf-cover').click();
+    await page.waitForFunction(() => { const n = document.querySelector('.leaf'); return !!n && n.hasAttribute('data-open') && n.getAnimations().every((a) => a.playState !== 'running'); }, null, { timeout: 3000 }).catch(() => {});
+    const open = await page.evaluate(() => {
+      const n = document.querySelector('.leaf'); const b = document.querySelector('.leaf-cover');
+      return { open: !!n?.hasAttribute('data-open') && !n.hasAttribute('inert'), expanded: b?.getAttribute('aria-expanded') };
+    });
+    if (!open.open || open.expanded !== 'true') problems.push('the strip button did not open the drawer');
+    const main2 = await boxOf(page, '.shell .main');
+    if (main2 && !near(main2.left, LEAF.strip)) problems.push(`the open drawer moved the stage to ${main2.left}px`);
+    await page.keyboard.press('Escape');
+    const back = await page.evaluate(() => ({
+      shut: !document.querySelector('.leaf')?.hasAttribute('data-open'),
+      focus: document.activeElement?.classList.contains('leaf-cover') ?? false,
+    }));
+    if (!back.shut) problems.push('Escape did not close the drawer');
+    if (!back.focus) problems.push('focus is not on the strip button after Escape');
+  } else {
+    const leaf = await boxOf(page, '.leaf');
+    if (!leaf || !near(leaf.width, LEAF.width)) problems.push(`the leaf is ${leaf?.width}px wide, not ${LEAF.width}`);
+    if (cover && cover.width > 0) problems.push('the strip button shows at a wide width');
+    const rowH = coarse ? 44 : 32;
+    const row = await boxOf(page, '.leaf-row');
+    if (!row) problems.push('no .leaf-row');
+    else if (!near(row.height, rowH)) problems.push(`a row is ${row.height}px tall, not ${rowH}`);
+    const wave = await page.evaluate(() => {
+      const lb = document.querySelector('.leaf-hit[aria-current="true"] .leaf-lb');
+      if (!lb) return null;
+      const cs = getComputedStyle(lb, '::after');
+      return { height: parseFloat(cs.height), mask: (cs.maskImage || cs.webkitMaskImage || '').startsWith('url(') };
+    });
+    if (!wave) problems.push('no current row');
+    else if (!near(wave.height, 6) || !wave.mask) problems.push(`the current row's wave is ${wave.height}px tall${wave.mask ? '' : ' with no mask'}, not a 6px wave`);
+  }
+  const head = await boxOf(page, '.leaf-head[data-app="browser"]');
+  if (!head) problems.push('no pane head');
+  else if (head.height < 47.5) problems.push(`the pane head is ${head.height}px tall, under 48`);
+  problems.push(...await assertMoreActions(page, width, '.leaf-head[data-app="browser"]'));
+  return problems;
+};
+
 /** A frame's extra cases, registered as `CASES['<frame> <what>']`: run in light only, at both widths. */
 const extraCasesOf = (frame) => Object.keys(CASES).filter((k) => k.startsWith(`${frame} `));
 

@@ -10,6 +10,7 @@ import "../../src/sidebar.css";
 import "../../src/frame/frames/frames.css";
 import "../../src/frame/frames/lamp/lamp.css";
 import "../../src/frame/frames/ruler/ruler.css";
+import "../../src/frame/frames/leaf/leaf.css";
 // Frame is imported first: the stores and the bridge import each other in a ring that only starts cleanly from there.
 import { Frame } from "../../src/frame/Frame";
 import { bootstrap } from "../../src/api/client";
