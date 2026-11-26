@@ -15,6 +15,7 @@ export { PACK_FRAMES, type PackFrame };
 import { blendOver, contrastRatio, parseColor, relativeLuminance, type Rgb } from "@mini/kit";
 import { sanitizePackStyle } from "./packStyle";
 import dial from "../themes/dial/theme.json";
+import matte from "../themes/matte/theme.json";
 import night from "../themes/night/theme.json";
 import pearl from "../themes/pearl/theme.json";
 import pencil from "../themes/pencil/theme.json";
@@ -319,6 +320,7 @@ export const BUILTIN_PACKS: readonly ThemePack[] = [
   builtin(dial, "themes/dial/theme.json"),
   builtin(pencil, "themes/pencil/theme.json"),
   builtin(poster, "themes/poster/theme.json"),
+  builtin(matte, "themes/matte/theme.json"),
 ];
 
 /** A pack as a `theme.json` again: what Export writes, and how a person's own packs are kept. Reading it back gives the same pack. */

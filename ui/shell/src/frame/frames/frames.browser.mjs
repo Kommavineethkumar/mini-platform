@@ -109,7 +109,7 @@ async function assertSheet(page, { left, inset, radius, wall, paper, tol = 6 }) 
         { name: 'bottom-left corner', want: 'wall', at: [left + 4, bottom - 4] },
         { name: 'bottom-right corner', want: 'wall', at: [right - 4, bottom - 4] },
         { name: 'strip below the sheet', want: 'wall', at: [(left + right) / 2, bottom + inset / 2] },
-        { name: 'inside the sheet', want: 'paper', at: [left + 40, bottom - 40] },
+        { name: 'inside the sheet', want: 'paper', at: [left + 40, top + 40] },
       ].map((pt) => ({ ...pt, got: px(...pt.at) })),
     };
   }, { shot, left, inset, wall, paper });
@@ -1469,6 +1469,175 @@ CASES.dial = async (page, width) => {
   return problems;
 };
 
+// ------------------------------------------------------------------ sheet (the Matte pack)
+
+const SHEET = { strip: 60, inset: 8, radius: 26, bar: 64, barWidth: 780, barBottom: 18, pull: 268, peek: 140, listWidth: 268 };
+
+/** The bar's geometry against the sheet's, in viewport pixels. */
+const sheetBar = (page) => page.evaluate(() => {
+  const r = (s) => document.querySelector(s)?.getBoundingClientRect();
+  const sheet = r('.mt-sheet'), bar = r('.mt-bar'), body = r('.mt-body'), tray = r('.mt-tray');
+  if (!sheet || !bar || !body || !tray) return null;
+  return {
+    width: bar.width, height: bar.height, centre: bar.left + bar.width / 2 - (sheet.left + sheet.width / 2), left: bar.left, sheetWidth: sheet.width, sheetLeft: sheet.left,
+    top: bar.top, bottom: window.innerHeight - bar.bottom, trayGap: body.left - tray.left, inner: window.innerWidth,
+  };
+});
+const sheetLeft = (page) => page.evaluate(() => document.querySelector('.mt-sheet')?.getBoundingClientRect().left ?? -1);
+const stageLeft = (page) => page.evaluate(() => document.querySelector('.shell .main')?.getBoundingClientRect().left ?? -1);
+/** The bar geometry check, kept apart so a negative control can run it on a bar planted off its place. */
+function barProblems(b, narrow) {
+  const problems = [];
+  const want = narrow ? b.sheetWidth - 76 : Math.min(SHEET.barWidth, b.sheetWidth - 132);
+  if (!near(b.width, want)) problems.push(`the bar is ${Math.round(b.width)}px wide, not ${Math.round(want)}`);
+  if (!near(b.height, SHEET.bar)) problems.push(`the bar is ${Math.round(b.height)}px tall, not ${SHEET.bar}`);
+  if (!narrow && !near(b.centre, 0)) problems.push(`the bar is ${Math.round(b.centre)}px off the sheet's centre`);
+  if (!near(b.bottom, SHEET.inset + SHEET.barBottom)) problems.push(`the bar's bottom is ${Math.round(b.bottom)}px from the window's bottom, not ${SHEET.inset + SHEET.barBottom}`);
+  if (!near(b.trayGap, 38)) problems.push(`the tray's left is ${Math.round(b.trayGap)}px left of the body, not 38`);
+  return problems;
+}
+
+CASES.sheet = async (page, width) => {
+  const problems = [];
+  // The open screenshot left the pointer on the strip, which peeks the list: park it away before measuring.
+  await page.mouse.move(Math.round(width / 2), 400);
+  // The open screenshot also pressed the pin key: release it so the case starts from the plain sheet.
+  const wasPinned = await page.evaluate(() => document.querySelector('.mt-pin')?.getAttribute('aria-pressed') === 'true');
+  if (wasPinned) await page.locator('.mt-pin').click();
+  await page.mouse.move(Math.round(width / 2), 400);
+  if (wasPinned) await page.waitForTimeout(650);
+  else await twoFrames(page);
+  const narrow = width <= 760;
+  const coarse = await isCoarse(page);
+  const light = await page.evaluate(() => !document.documentElement.classList.contains('dark'));
+  const m = await page.evaluate(() => {
+    const under = document.querySelector('.mt-under');
+    return {
+      under: under ? { width: under.querySelector('.mt-strip').getBoundingClientRect().width, fill: getComputedStyle(under).backgroundColor } : null,
+      sidebar: [...document.querySelectorAll('aside[data-mini-region="shell.sidebar"]')].filter((el) => !el.classList.contains('mt-under') && el.getClientRects().length > 0).length,
+    };
+  });
+  if (!m.under) return ['no under-layer'];
+  if (m.sidebar) problems.push(`a default sidebar (${m.sidebar}) is drawn`);
+  if (!near(m.under.width, SHEET.strip)) problems.push(`the strip is ${Math.round(m.under.width)}px wide, not ${SHEET.strip}`);
+  const desk = await page.evaluate(() => { const el = document.createElement('div'); el.style.cssText = 'background-color:var(--desk)'; document.querySelector('.shell').append(el); const c = getComputedStyle(el).backgroundColor; el.remove(); return c; });
+  if (m.under.fill !== desk) problems.push(`the under-layer is ${m.under.fill}, not --desk (${desk})`);
+  problems.push(...(await assertSheet(page, { left: SHEET.strip, inset: SHEET.inset, radius: SHEET.radius, wall: 'var(--desk)', paper: 'var(--ground)' })));
+
+  const bar = await sheetBar(page);
+  if (!bar) return [...problems, 'no bar'];
+  problems.push(...barProblems(bar, narrow));
+
+  // The lit squircle follows the current app. (Geometry does not change with colour, so these run in light only, which keeps the pack cheap.)
+  if (light) problems.push(...(await assertIndicatorFollows(page, { markSel: '.mt-lit', itemSel: '.mt-app', labelSel: '' })));
+  if (!narrow) {
+    const well = await page.evaluate(() => {
+      const f = document.querySelector('.mt-field [data-testid="band-pill"], .mt-field .bb-pill');
+      const t = document.querySelector('.mt-ttl');
+      return { field: f?.textContent?.trim() ?? null, title: t?.textContent?.trim() ?? null };
+    });
+    if (!well.field && !well.title) problems.push('the well shows neither the hosted address nor the view title');
+  }
+  // Two panes: the seam is a dashed gradient, 1.5px wide.
+  if (light) {
+    await reopen(page, { panes: 2 });
+    const grip = await page.evaluate(() => {
+      const g = document.querySelector('.grip');
+      if (!g) return null;
+      const cs = getComputedStyle(g, '::before');
+      return { image: cs.backgroundImage, width: parseFloat(cs.width) };
+    });
+    if (grip) {
+      if (!grip.image.includes('repeating-linear-gradient')) problems.push(`the seam is not dashed: ${grip.image.slice(0, 60)}`);
+      if (!near(grip.width, 1.5, 0.2)) problems.push(`the seam is ${grip.width}px wide, not 1.5`);
+    }
+    const heads = await page.evaluate(() => [...document.querySelectorAll('.mt-head')].filter((el) => el.getClientRects().length > 0).length);
+    if (heads !== 2) problems.push(`${heads} pane heads with two panes, not 2`);
+    await reopen(page, { panes: undefined });
+  }
+
+  if (narrow && light) {
+    const pin = await page.evaluate(() => { const k = document.querySelector('.mt-pin'); return k ? { disabled: k.disabled, title: k.title } : null; });
+    if (!pin?.disabled) problems.push('the pin key is not disabled at the narrow width');
+    // Hovering the strip opens the list as an overlay; the stage's left stays 60. Escape closes it and focus returns to the strip.
+    await page.locator('.mt-pal').focus();
+    await page.mouse.move(30, 300);
+    await page.waitForFunction(() => document.querySelector('.mt-under')?.hasAttribute('data-open'), undefined, { timeout: 3000 }).catch(() => {});
+    const open = await page.evaluate(() => ({ open: document.querySelector('.mt-under')?.hasAttribute('data-open'), overlay: document.querySelector('.mt-under')?.hasAttribute('data-overlay') }));
+    if (!coarse) {
+      if (!open.open) problems.push('hovering the strip did not open the list');
+      else if (!open.overlay) problems.push('the list at the narrow width is not an overlay');
+      if (!near(await stageLeft(page), SHEET.strip, 1)) problems.push(`the stage moved to ${Math.round(await stageLeft(page))} under the overlay`);
+      await page.keyboard.press('Escape');
+      await twoFrames(page);
+      const closed = await page.evaluate(() => ({ open: document.querySelector('.mt-under')?.hasAttribute('data-open'), inStrip: !!document.activeElement?.closest('.mt-strip') }));
+      if (closed.open) problems.push('Escape did not close the overlay');
+      if (!closed.inStrip) problems.push('focus did not return to the strip after Escape');
+    }
+  } else if (light && !coarse) {
+    // Pin, hover, dock and grain are checked at 1280 light only, so the case stays cheap.
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const pin = page.locator('.mt-pin');
+    await pin.click();
+    await twoFrames(page);
+    const pinned = await page.evaluate(() => document.querySelector('.mt-pin').getAttribute('aria-pressed'));
+    if (pinned !== 'true') problems.push(`pressing the pin key left aria-pressed at ${pinned}`);
+    if (!near(await sheetLeft(page), SHEET.strip + SHEET.pull, 2)) problems.push(`pinned, the sheet's left is ${Math.round(await sheetLeft(page))}, not ${SHEET.strip + SHEET.pull}`);
+    await pin.click();
+    await twoFrames(page);
+    if (!near(await sheetLeft(page), SHEET.strip, 2)) problems.push(`unpinned, the sheet's left is ${Math.round(await sheetLeft(page))}, not ${SHEET.strip}`);
+
+    // The pointer is still on the pin key, so it leaves the strip first: a peek starts from the pointer entering. Both moves go to
+    // the bar, outside the under-layer whether the list is shown or not; the page's own box is an iframe, which swallows the crossing.
+    await page.mouse.move(700, 742);
+    await twoFrames(page);
+    await page.mouse.move(30, 400);
+    await page.waitForFunction(() => document.querySelector('.mt-under')?.hasAttribute('data-open'), undefined, { timeout: SHEET.peek + 1500 }).catch(() => {});
+    await twoFrames(page);
+    const peeked = await page.evaluate(() => document.querySelector('.mt-under')?.hasAttribute('data-open'));
+    if (!peeked) problems.push('hovering the strip did not show the list');
+    else if (!near(await sheetLeft(page), SHEET.strip + SHEET.pull, 2)) problems.push(`peeking, the sheet's left is ${Math.round(await sheetLeft(page))}, not ${SHEET.strip + SHEET.pull}`);
+    await page.mouse.move(700, 742);
+    await page.waitForFunction(() => !document.querySelector('.mt-under')?.hasAttribute('data-open'), undefined, { timeout: 280 + 700 }).catch(() => {});
+    await twoFrames(page);
+    if (await page.evaluate(() => document.querySelector('.mt-under')?.hasAttribute('data-open'))) problems.push('moving away did not close the list');
+
+    const tray = page.locator('.mt-tray');
+    await tray.focus();
+    await page.keyboard.press('Enter');
+    await twoFrames(page);
+    const top = await sheetBar(page);
+    if (!top || !near(top.top, SHEET.inset + SHEET.barBottom, 1)) problems.push(`docked top, the bar's top is ${top ? Math.round(top.top) : 'missing'}, not ${SHEET.inset + SHEET.barBottom}`);
+    await page.keyboard.press('Enter');
+    await twoFrames(page);
+    const back = await sheetBar(page);
+    if (!back || !near(back.bottom, SHEET.inset + SHEET.barBottom, 1)) problems.push('pressing the tray again did not restore the bottom dock');
+
+    await page.evaluate(() => document.documentElement.setAttribute('data-fo-grain', 'false'));
+    await twoFrames(page);
+    const grain = await page.evaluate(() => [...document.querySelectorAll('.mt-under, .mt-sheet')].map((el) => getComputedStyle(el, '::before').content));
+    if (grain.some((c) => c !== 'none')) problems.push('the grain is drawn with data-fo-grain="false"');
+    await page.evaluate(() => document.documentElement.removeAttribute('data-fo-grain'));
+    await page.emulateMedia({ reducedMotion: null });
+  }
+
+  if (coarse) {
+    const small = await page.evaluate((sel) => [...document.querySelectorAll(sel)]
+      .filter((el) => el.getClientRects().length > 0 && !el.closest('[inert]') && !el.disabled).map((el) => {
+        const r = (el.classList.contains('frame-hit') ? el : el).getBoundingClientRect();
+        let w = r.width, h = r.height;
+        const cs = getComputedStyle(el, '::after');
+        if (cs.content !== 'none' && cs.position === 'absolute') {
+          const grow = (v) => Math.max(0, -(parseFloat(v) || 0));
+          w = Math.max(w, r.width + grow(cs.left) + grow(cs.right)); h = Math.max(h, r.height + grow(cs.top) + grow(cs.bottom));
+        }
+        return { el: `${el.tagName.toLowerCase()}.${(el.getAttribute('class') || '').slice(0, 30)}`, w: Math.round(w), h: Math.round(h) };
+      }).filter((b) => b.w < 44 || b.h < 44), '.mt-under :is(button, a), .mt-bar :is(button, a)');
+    if (small.length) problems.push(`controls under 44px on a coarse pointer: ${JSON.stringify(small).slice(0, 200)}`);
+  }
+  return problems;
+};
+
 /** A frame's extra cases, registered as `CASES['<frame> <what>']`: run in light only, at both widths. */
 const extraCasesOf = (frame) => Object.keys(CASES).filter((k) => k.startsWith(`${frame} `));
 
@@ -1682,14 +1851,23 @@ async function newPage(browser, { width, coarse = false, dark = false }) {
 }
 
 /** Frames whose chrome folds away at rest, also shot open (light only) as <pack>-<width>-light-open.png beside the mock's: what to press in each. */
-const OPEN_SHOTS = { dial: { lab: '.dl-hub', mock: '.hub', settle: 650 } };
+const OPEN_SHOTS = { dial: { lab: '.dl-hub', mock: '.hub', settle: 650 }, sheet: { lab: '.mt-pin', mock: '[data-do=pin]', settle: 600 } };
 
-/** The design mock at the same size; it switches light and dark through localStorage "mini.core.theme" (ui/mock/core/core.js). `open` presses a control first. */
+/**
+ * Mocks that are not ui/mock/designs/<pack>.html on core.js: their page and the localStorage entries that set the mode.
+ * Tint (ui/mock/index.html, on shell.js, which stores prefs as JSON under `mini-mock:<key>`) will add its own entry here.
+ */
+const MOCK_PAGES = {
+  matte: { file: 'ui/mock/matte/index.html', storage: (mode) => ({ 'matte.theme': mode }) },
+};
+const mockPage = (pack) => MOCK_PAGES[pack] ?? { file: `ui/mock/designs/${pack}.html`, storage: (mode) => ({ 'mini.core.theme': mode }) };
+
+/** The design mock at the same size; it switches light and dark through localStorage (see mockPage). `open` presses a control first. */
 async function shootMock(browser, pack, width, mode, dir, open = null) {
   const page = await browser.newPage({ viewport: { width, height: HEIGHT } });
   try {
-    await page.addInitScript((theme) => { try { localStorage.setItem('mini.core.theme', theme); } catch { /* no storage */ } }, mode);
-    await page.goto(`file://${REPO}/ui/mock/designs/${pack}.html`);
+    await page.addInitScript((entries) => { try { for (const [k, v] of Object.entries(entries)) localStorage.setItem(k, v); } catch { /* no storage */ } }, mockPage(pack).storage(mode));
+    await page.goto(`file://${REPO}/${mockPage(pack).file}`);
     await page.evaluate(() => document.fonts.ready);
     await twoFrames(page);
     if (open) { await page.locator(open.mock).click(); await page.waitForTimeout(open.settle); }
@@ -1756,6 +1934,12 @@ async function negativeControls(browser) {
       const problems = await assertSheet(page, { left: 100, inset: 10, radius: 28, wall: 'rgb(40,50,200)', paper: 'rgb(250,250,245)' });
       return problems.some((p) => p.includes('bottom-right corner')) && problems.some((p) => p.includes('strip below')) && !problems.some((p) => p.includes('inside the sheet')) ? problems : [];
     });
+  });
+
+  // A bar planted 20px off its place fails the bar geometry check (pure: the sheet's own check on a made-up measurement).
+  await runNegative('a bar 20px off its place fails the bar geometry check', async () => {
+    const problems = barProblems({ width: 780, height: 64, centre: 0, bottom: SHEET.inset + SHEET.barBottom + 20, trayGap: 38, sheetWidth: 1212 }, false);
+    return problems.some((p) => p.includes("bar's bottom")) ? problems : [];
   });
 
   await control('a selector matching no control fails the non-empty guard', (page) =>
@@ -1828,7 +2012,8 @@ async function visitPack(browser, { pack, frame }) {
           const open = mode === 'light' ? OPEN_SHOTS[frame] : undefined;
           if (open) {
             await check('open screenshot', async (p) => {
-              await p.locator(open.lab).click();
+              // A control that is disabled here (the sheet's pin at 390) is not forced: the shot shows the closed state.
+              if (await p.locator(open.lab).isEnabled()) await p.locator(open.lab).click();
               await p.waitForTimeout(open.settle);
               await p.screenshot({ path: `${shots}/${pack}-${width}-${mode}-open.png` });
               await p.keyboard.press('Escape');

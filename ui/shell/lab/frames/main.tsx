@@ -15,6 +15,7 @@ import "../../src/frame/frames/wall/wall.css";
 import "../../src/frame/frames/poster/poster.css";
 import "../../src/frame/frames/island/island.css";
 import "../../src/frame/frames/dial/dial.css";
+import "../../src/frame/frames/sheet/sheet.css";
 // Frame is imported first: the stores and the bridge import each other in a ring that only starts cleanly from there.
 import { Frame } from "../../src/frame/Frame";
 import { bootstrap } from "../../src/api/client";
