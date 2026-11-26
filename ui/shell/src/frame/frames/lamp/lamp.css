@@ -1,13 +1,15 @@
 /* Lamp, the frame of the Night pack (frames/lamp/LampFrame.tsx). Every size, colour, radius, shadow, easing and duration is
    the mock's (ui/mock/designs/night.css, on ui/mock/core/core.css); the mock's names map to the pack's tokens:
    --m-bg → --ground, --m-fill → --field, --m-line → --hair, --m-ink → --ink, --m-ink2 → --muted, --m-ink3 → --faint,
-   --dim → --x-dim, --lamp → --x-lamp, --lamp-hot → --x-lamp-hot, --glow's colour → --x-glow. Everything is under :root[data-frame="lamp"], so it does
-   nothing until a pack names the frame. */
+   --dim → --x-dim, --lamp → --x-lamp, --lamp-hot → --x-lamp-hot, --glow's colour → --x-glow. Every rule is under
+   :root[data-frame="lamp"], so it does nothing until a pack names the frame. The stage, the panes' surface and the seam are
+   frames.css's, read through the --frame-* properties set here. */
 
 :root[data-frame="lamp"] {
-  /* Each button has a hit box (--lamp-rb, --lamp-x) and a drawn shape (--lamp-rb-draw, --lamp-x-draw) centred in it. The shape is
-     the mock's size; the box is never under the shell's floor for a target (24px for a mouse, 44px for a finger), which is not
-     the mock's to lower: the close button draws 20 in a 24 box, and under a finger the rail draws 40 and the close 32 in 44. */
+  /* Each button is a hit box with a drawn shape centred in it (frames.css .frame-hit): --lamp-rb/--lamp-rb-draw for the rail's
+     and the strip's icon buttons, --lamp-x/--lamp-x-draw for a title's close button. The shape is the mock's size; the box is
+     never under the shell's floor for a target (24px for a mouse, 44px for a finger), which is not the mock's to lower: the
+     close button draws 20 in a 24 box, and under a finger the rail draws 40 in 44 and the close 32 in 44. */
   --lamp-rail: 44px; --lamp-strip: 42px; --lamp-hit: 30px;
   --lamp-rb: 32px; --lamp-rb-draw: 32px; --lamp-x: 24px; --lamp-x-draw: 20px;
   --lamp-rb-in: calc((var(--lamp-rb) - var(--lamp-rb-draw)) / 2);
@@ -17,6 +19,9 @@
      transparent one, so the light theme has no halo, as in the mock. A pack without x-glow has none. */
   --lamp-glow: 0 0 6px 1px color-mix(in srgb, var(--x-glow, transparent) 60%, transparent),
     0 0 20px 3px color-mix(in srgb, var(--x-glow, transparent) 24%, transparent);
+  /* frames.css: the stage starts after the rail and under the strip; the seam is the mock's hairline held 12px off the ends. */
+  --frame-left: var(--lamp-rail); --frame-top: var(--lamp-strip);
+  --frame-seam: var(--lamp-line); --frame-seam-held: var(--x-dim); --frame-seam-inset: 12px;
 }
 /* The frame option `glow: false` takes the halo off in both modes. */
 :root[data-frame="lamp"][data-fo-glow="false"] { --lamp-glow: none; }
@@ -25,105 +30,90 @@
   --lamp-strip: 52px; --lamp-hit: 44px; --lamp-rb: 44px; --lamp-rb-draw: 40px; --lamp-x: 44px; --lamp-x-draw: 32px;
 }
 
-/* ───────────── the stage: everything on one ground, panes flat, inset by the rail and the strip ───────────── */
+/* ───────────── the stage: everything on one ground ───────────── */
 :root[data-frame="lamp"] .shell { background: var(--ground); }
-:root[data-frame="lamp"] .shell .main {
-  top: calc(var(--lamp-strip) + var(--safe-top, 0px)); left: calc(var(--lamp-rail) + var(--safe-left, 0px));
-  right: var(--safe-right, 0px); bottom: var(--safe-bottom, 0px);
-  border-radius: 0; box-shadow: none; background: var(--ground);
-}
-:root[data-frame="lamp"] .shell .main.has-resume { top: calc(var(--lamp-strip) + var(--safe-top, 0px) + var(--resume-h, 36px)); }
-/* The frame owns the pane's surface. The classic card's radius and shadow come from rules in styles.css keyed on columns, dock
-   and position; the strongest that draws a corner is `.panes[data-cols="1"] > .pane:not([data-dock])` (0,4,0), and the shadows
-   are `.pane[data-focus="1"]` and `.pane.lifting` (0,2,0). This selector is (0,5,0) and loads later, so it outranks them all. */
-:root[data-frame="lamp"] .shell .panes > .pane { background: var(--ground); border-radius: 0; box-shadow: none; }
-
-/* The seam between two panes: a hairline held 12px off the top and bottom that darkens to --x-dim while held. */
-:root[data-frame="lamp"] .grip::before { background: var(--lamp-line); border-radius: 0; transition: background .2s; }
-:root[data-frame="lamp"] .grip.v::before { top: 12px; bottom: 12px; }
-:root[data-frame="lamp"] .grip.h::before { left: 14px; right: 14px; }
-:root[data-frame="lamp"] .grip:is(:hover, :focus-visible, .on)::before { background: var(--x-dim); transform: none; }
 
 /* ───────────── the rail: dim icons that wake up on hover and focus ───────────── */
-.lamp-rail {
+:root[data-frame="lamp"] .lamp-rail {
   position: absolute; z-index: 5; left: var(--safe-left, 0px); top: var(--safe-top, 0px); bottom: var(--safe-bottom, 0px); width: var(--lamp-rail);
-  display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 0; min-height: 0;
+  display: flex; flex-direction: column; align-items: center; gap: 2px; padding: calc(10px + var(--frame-traffic-top, 0px)) 0 10px; min-height: 0;
 }
-/* macOS draws its window buttons over the top-left corner; the rail starts below them. */
-.shell.traffic .lamp-rail { padding-top: var(--lamp-strip); }
-.lamp-apps { display: flex; flex-direction: column; gap: 2px; min-height: 0; margin-bottom: 10px; overflow-y: auto; scrollbar-width: none; }
-.lamp-apps::-webkit-scrollbar { display: none; }
-.lamp-pal { margin-top: auto; }
-/* The button is the hit box; its ::after is the drawn square (the mock's .rb), centred, under the icon (isolation keeps it there). */
-.lamp-rb {
-  position: relative; isolation: isolate; display: grid; place-items: center; flex: none; width: var(--lamp-rb); height: var(--lamp-rb);
-  padding: 0; border: 0; background: none; color: var(--x-dim); cursor: pointer; transition: color .2s;
-}
-.lamp-rb::after {
-  content: ""; position: absolute; z-index: -1; inset: var(--lamp-rb-in); border-radius: 9px;
-  background: none; transition: background .2s;
-}
-.lamp-rb:hover, .lamp-rb:focus-visible { color: var(--ink); }
-.lamp-rb:hover::after, .lamp-rb:focus-visible::after { background: var(--field); }
-.lamp-rb:focus-visible { outline: none; }
-.lamp-rb:focus-visible::after { outline: 2px solid var(--focus-ring, var(--x-lamp)); outline-offset: -2px; }
-.lamp-rb[aria-current="true"] { color: var(--ink); }
+:root[data-frame="lamp"] .lamp-apps { display: flex; flex-direction: column; gap: 2px; min-height: 0; margin-bottom: 10px; overflow-y: auto; scrollbar-width: none; }
+:root[data-frame="lamp"] .lamp-apps::-webkit-scrollbar { display: none; }
+:root[data-frame="lamp"] .lamp-rw { position: relative; display: grid; flex: none; }
+:root[data-frame="lamp"] .lamp-pal { margin-top: auto; }
+/* The rail's and the strip's icon buttons (the mock's .rb and .ib): the button is the hit box, its ::after the drawn square. */
+:root[data-frame="lamp"] :is(.lamp-rb, .lamp-ib) { --hit: var(--lamp-rb); --draw: var(--lamp-rb-draw); color: var(--x-dim); transition: color .2s; }
+:root[data-frame="lamp"] :is(.lamp-rb, .lamp-ib)::after { border-radius: 9px; background: none; transition: background .2s; }
+:root[data-frame="lamp"] :is(.lamp-rb, .lamp-ib):is(:hover, :focus-visible, [aria-expanded="true"]) { color: var(--ink); }
+:root[data-frame="lamp"] :is(.lamp-rb, .lamp-ib):is(:hover, :focus-visible, [aria-expanded="true"])::after { background: var(--field); }
+:root[data-frame="lamp"] :is(.lamp-rb, .lamp-ib):focus-visible { outline: none; }
+:root[data-frame="lamp"] :is(.lamp-rb, .lamp-ib):focus-visible::after { outline: 2px solid var(--focus-ring, var(--x-lamp)); outline-offset: -2px; }
+:root[data-frame="lamp"] :is(.lamp-rb[aria-current="true"], .lamp-ib[aria-pressed="true"]) { color: var(--ink); }
 /* App icons are pictures, not strokes: they rest dimmed and wake with the button. */
-.lamp-apps .lamp-rb > :not(.lamp-bz) { opacity: .62; transition: opacity .2s; }
-.lamp-apps .lamp-rb:is(:hover, :focus-visible, [aria-current="true"]) > :not(.lamp-bz) { opacity: 1; }
-.lamp-rb[data-open]::before { content: ""; position: absolute; left: calc(3px + var(--lamp-rb-in)); top: 50%; width: 3px; height: 3px; margin-top: -1.5px; border-radius: 50%; background: var(--x-dim); }
-.lamp-bz { position: absolute; right: calc(5px + var(--lamp-rb-in)); top: calc(5px + var(--lamp-rb-in)); width: 5px; height: 5px; border-radius: 50%; background: var(--x-lamp); box-shadow: var(--lamp-glow); animation: lamp-breathe 1.8s ease-in-out infinite; }
-.lamp-av { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--field); color: var(--ink); font-size: var(--fs-meta); font-weight: 600; line-height: 1; font-style: normal; }
-.lamp-me:hover .lamp-av, .lamp-me:focus-visible .lamp-av { background: var(--lamp-line); }
+:root[data-frame="lamp"] .lamp-apps .lamp-rb > :not(.lamp-bz, .lamp-at) { opacity: .62; transition: opacity .2s; }
+:root[data-frame="lamp"] .lamp-apps .lamp-rb:is(:hover, :focus-visible, [aria-current="true"]) > :not(.lamp-bz, .lamp-at) { opacity: 1; }
+:root[data-frame="lamp"] .lamp-rb[data-open]::before { content: ""; position: absolute; left: calc(3px + var(--lamp-rb-in)); top: 50%; width: 3px; height: 3px; margin-top: -1.5px; border-radius: 50%; background: var(--x-dim); }
+/* The rail's marks, at the drawn square's top right: working (the mock's breathing light), else needs attention (an island that
+   is not at rest, or a badge: the mock has none, so a still dot in the pack's --find). */
+:root[data-frame="lamp"] :is(.lamp-bz, .lamp-at) { position: absolute; right: calc(5px + var(--lamp-rb-in)); top: calc(5px + var(--lamp-rb-in)); width: 5px; height: 5px; border-radius: 50%; }
+:root[data-frame="lamp"] .lamp-bz { background: var(--x-lamp); box-shadow: var(--lamp-glow); animation: lamp-breathe 1.8s ease-in-out infinite; }
+:root[data-frame="lamp"] .lamp-at { background: var(--find); }
+/* An update on offer (UpdateButton, the sidebar's): its button kept, drawn small at the square's bottom right in the light's colour. */
+:root[data-frame="lamp"] .lamp-upd { position: absolute; right: calc(var(--lamp-rb-in) - 3px); bottom: calc(var(--lamp-rb-in) - 3px); width: 14px; height: 14px; background: var(--x-lamp); color: var(--ground); box-shadow: 0 0 0 1.5px var(--ground); }
+:root[data-frame="lamp"] .lamp-upd svg { width: 9px; height: 9px; }
+:root[data-frame="lamp"] .lamp-av { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--field); color: var(--ink); font-size: var(--fs-meta); font-weight: 600; line-height: 1; font-style: normal; }
+:root[data-frame="lamp"] .lamp-me:is(:hover, :focus-visible, [aria-expanded="true"]) .lamp-av { background: var(--lamp-line); }
 
 /* ───────────── the strip: quiet titles, and the lamp that slides under the current one ───────────── */
-.lamp-strip {
+:root[data-frame="lamp"] .lamp-strip {
   position: absolute; z-index: 4; top: var(--safe-top, 0px); left: calc(var(--lamp-rail) + var(--safe-left, 0px)); right: var(--safe-right, 0px); height: var(--lamp-strip);
-  display: flex; align-items: center; gap: 4px; min-width: 0; padding: 0 8px 0 4px; -webkit-app-region: drag;
+  display: flex; align-items: center; gap: 4px; min-width: 0; padding: 0 8px 0 max(4px, calc(var(--frame-traffic-left, 0px) - var(--lamp-rail))); -webkit-app-region: drag;
 }
-.shell.traffic .lamp-strip { padding-left: 32px; }
-.lamp-strip button { -webkit-app-region: no-drag; }
-.lamp-tabs { position: relative; flex: 0 1 auto; min-width: 0; height: 100%; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
-.lamp-tabs::-webkit-scrollbar { display: none; }
-.lamp-tl { display: flex; align-items: center; height: 100%; margin: 0; padding: 0; list-style: none; }
-.lamp-tb { position: relative; display: flex; align-items: center; flex: none; }
-.lamp-hit {
+:root[data-frame="lamp"] .lamp-strip button { -webkit-app-region: no-drag; }
+:root[data-frame="lamp"] .lamp-tabs { position: relative; flex: 0 1 auto; min-width: 0; height: 100%; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+:root[data-frame="lamp"] .lamp-tabs::-webkit-scrollbar { display: none; }
+:root[data-frame="lamp"] .lamp-tl { display: flex; align-items: center; height: 100%; margin: 0; padding: 0; list-style: none; }
+:root[data-frame="lamp"] .lamp-tb { position: relative; display: flex; align-items: center; flex: none; }
+:root[data-frame="lamp"] .lamp-hit {
   display: flex; align-items: center; height: var(--lamp-hit); padding: 0 4px 0 12px; border: 0; background: none;
   font: inherit; font-size: calc(12.5px * var(--text-scale, 1)); color: var(--x-dim); cursor: pointer; transition: color .2s;
 }
-.lamp-hit > span { display: block; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lamp-hit:hover, .lamp-hit:focus-visible, .lamp-hit[aria-current="true"] { color: var(--ink); }
-.lamp-hit:focus-visible { outline: 2px solid var(--focus-ring, var(--x-lamp)); outline-offset: -4px; border-radius: 6px; }
-span.lamp-hit { cursor: default; }
-.lamp-tb[data-st]::before { content: ""; position: absolute; left: 4px; top: 50%; width: 4px; height: 4px; margin-top: -2px; border-radius: 50%; background: var(--faint); }
-.lamp-tb[data-st="working"]::before { background: var(--x-lamp); animation: lamp-breathe 1.4s ease-in-out infinite; }
-/* The close button: the box is the hit area, ::after the mock's drawn square (.x), centred; the mock's 4px right margin is kept
-   from the drawn edge. */
-.lamp-x {
-  position: relative; isolation: isolate; display: grid; place-items: center; width: var(--lamp-x); height: var(--lamp-x);
-  margin-right: calc(4px - (var(--lamp-x) - var(--lamp-x-draw)) / 2); padding: 0; border: 0;
-  background: none; color: var(--x-dim); cursor: pointer; opacity: 0; transition: opacity .15s, color .15s;
+:root[data-frame="lamp"] .lamp-hit > span { display: block; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:root[data-frame="lamp"] .lamp-hit:is(:hover, :focus-visible, [aria-current="true"]) { color: var(--ink); }
+:root[data-frame="lamp"] .lamp-hit:focus-visible { outline: 2px solid var(--focus-ring, var(--x-lamp)); outline-offset: -4px; border-radius: 6px; }
+/* The lone title (the view in focus when its app lists nothing) says where you are and presses nothing. */
+:root[data-frame="lamp"] .lamp-hit:disabled { cursor: default; }
+:root[data-frame="lamp"] .lamp-tb[data-st]::before { content: ""; position: absolute; left: 4px; top: 50%; width: 4px; height: 4px; margin-top: -2px; border-radius: 50%; background: var(--faint); }
+:root[data-frame="lamp"] .lamp-tb[data-st="working"]::before { background: var(--x-lamp); animation: lamp-breathe 1.4s ease-in-out infinite; }
+/* The close button: a hit box with the mock's drawn square (.x) centred; the mock's 4px right margin is kept from the drawn
+   edge, and the box never reaches past the title's own end, so it never overlaps the next title's hit box. */
+:root[data-frame="lamp"] .lamp-x {
+  --hit: var(--lamp-x); --draw: var(--lamp-x-draw);
+  margin-right: max(0px, calc(4px - (var(--lamp-x) - var(--lamp-x-draw)) / 2));
+  color: var(--x-dim); opacity: 0; transition: opacity .15s, color .15s;
 }
-.lamp-x::after {
-  content: ""; position: absolute; z-index: -1; inset: calc((var(--lamp-x) - var(--lamp-x-draw)) / 2); border-radius: 6px;
-  background: none;
+:root[data-frame="lamp"] .lamp-x::after { border-radius: 6px; background: none; }
+/* A finger cannot hover, so the close button always shows under one. */
+:root[data-frame="lamp"][data-pointer="coarse"] .lamp-x { opacity: 1; }
+@media (hover: none) { :root[data-frame="lamp"] .lamp-x { opacity: 1; } }
+:root[data-frame="lamp"] .lamp-tb:is(:hover, :focus-within, :has([aria-current="true"])) .lamp-x { opacity: 1; }
+:root[data-frame="lamp"] .lamp-x:is(:hover, :focus-visible) { color: var(--ink); }
+:root[data-frame="lamp"] .lamp-x:is(:hover, :focus-visible)::after { background: var(--field); }
+:root[data-frame="lamp"] .lamp-light {
+  position: absolute; left: 0; bottom: 8px; width: var(--iw, 0); height: 2px; border-radius: 2px; pointer-events: none;
+  transform: translateX(var(--ix, 0)); background: var(--x-lamp); box-shadow: var(--lamp-glow);
 }
-.lamp-tb:hover .lamp-x, .lamp-tb:focus-within .lamp-x, .lamp-tb:has([aria-current="true"]) .lamp-x { opacity: 1; }
-.lamp-x:hover, .lamp-x:focus-visible { color: var(--ink); }
-.lamp-x:hover::after, .lamp-x:focus-visible::after { background: var(--field); }
-:root[data-pointer="coarse"] .lamp-x { opacity: 1; }
-@media (hover: none) { .lamp-x { opacity: 1; } }
-.lamp-light {
-  position: absolute; left: 0; bottom: 8px; width: var(--lw, 0); height: 2px; border-radius: 2px; pointer-events: none;
-  transform: translateX(var(--lx, 0)); background: var(--x-lamp); box-shadow: var(--lamp-glow);
-}
-.lamp-light[data-ready] { transition: transform .5s var(--lamp-spring), width .4s var(--lamp-ease); }
+:root[data-frame="lamp"] .lamp-light[data-ready] { transition: transform .5s var(--lamp-spring), width .4s var(--lamp-ease); }
 /* While the app in focus works, the light breathes and a brighter pulse runs along it. */
-.lamp-strip[data-working] .lamp-light {
+:root[data-frame="lamp"] .lamp-strip[data-working] .lamp-light {
   background: linear-gradient(90deg, var(--x-lamp) 30%, var(--x-lamp-hot) 50%, var(--x-lamp) 70%) 100% 0 / 300% 100%;
   animation: lamp-run 1.6s linear infinite, lamp-breathe 2.4s ease-in-out infinite;
 }
-.lamp-grow { flex: 1; align-self: stretch; }
+/* The mock's .plus right after the titles, and its .tools at the strip's right end. */
+:root[data-frame="lamp"] .lamp-plus { flex: none; }
+:root[data-frame="lamp"] .lamp-grow { flex: 1; align-self: stretch; }
+:root[data-frame="lamp"] .lamp-tools { display: flex; flex: none; }
 
 /* ───────────── a pane: the tag in a split, the light along the focused one, the field's underline ───────────── */
 /* The same light along the top edge of the pane in focus; Panes marks data-focus only when there are two to tell apart. */
@@ -133,21 +123,21 @@ span.lamp-hit { cursor: default; }
   transition: opacity .3s, transform .5s var(--lamp-ease); pointer-events: none;
 }
 :root[data-frame="lamp"] .pane[data-focus]::before { opacity: 1; transform: none; }
-:root[data-frame="lamp"] .pane[data-working]::before { background: var(--x-lamp-hot); }
-.lamp-tag {
+:root[data-frame="lamp"] .lamp-tag {
   flex: none; align-self: flex-start; display: flex; gap: 8px; max-width: 100%; height: 28px; align-items: center; padding: 0 16px;
   font-size: var(--fs-sm); color: var(--x-dim); cursor: grab; transition: color .2s; touch-action: none;
 }
-.lamp-tag > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lamp-tag [data-crumb] { flex: none; }
-.pane[data-focus] .lamp-tag, .lamp-tag:hover { color: var(--muted); }
-.lamp-field { position: relative; flex: none; display: flex; align-items: center; gap: 2px; width: min(100% - 20px, 780px); min-height: 42px; margin: 0 auto; }
-.lamp-field::before, .lamp-field::after { content: ""; position: absolute; left: 4px; right: 4px; bottom: 0; pointer-events: none; }
-.lamp-field::before { height: 1px; background: var(--lamp-line); }
-.lamp-field::after { height: 2px; border-radius: 2px; background: var(--x-lamp); box-shadow: var(--lamp-glow); transform: scaleX(0); transform-origin: 0 50%; transition: transform .4s var(--lamp-ease); }
-.lamp-field:focus-within::after { transform: none; }
+:root[data-frame="lamp"] .lamp-tag > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:root[data-frame="lamp"] .lamp-tag [data-crumb] { flex: none; }
+:root[data-frame="lamp"] :is(.pane[data-focus] .lamp-tag, .lamp-tag:hover) { color: var(--muted); }
+/* The field is a bare input on a line (FrameField variant "bare"): the line is drawn here, lit along its length on focus. */
+:root[data-frame="lamp"] .lamp-field { position: relative; flex: none; display: flex; align-items: center; gap: 2px; width: min(100% - 20px, 780px); min-height: 42px; margin: 0 auto; }
+:root[data-frame="lamp"] .lamp-field::before, :root[data-frame="lamp"] .lamp-field::after { content: ""; position: absolute; left: 4px; right: 4px; bottom: 0; pointer-events: none; }
+:root[data-frame="lamp"] .lamp-field::before { height: 1px; background: var(--lamp-line); }
+:root[data-frame="lamp"] .lamp-field::after { height: 2px; border-radius: 2px; background: var(--x-lamp); box-shadow: var(--lamp-glow); transform: scaleX(0); transform-origin: 0 50%; transition: transform .4s var(--lamp-ease); }
+:root[data-frame="lamp"] .lamp-field:focus-within::after { transform: none; }
 /* The band's buttons keep the shell's 24/44px target floor through frames.css (.frame-field), shared by every frame. */
-:root[data-pointer="coarse"] .lamp-field { min-height: 52px; }
+:root[data-frame="lamp"][data-pointer="coarse"] .lamp-field { min-height: 52px; }
 
 /* ───────────── motion ───────────── */
 @keyframes lamp-breathe { 50% { opacity: .45; } }
@@ -155,37 +145,35 @@ span.lamp-hit { cursor: default; }
 
 /* ───────────── narrow windows ───────────── */
 @media (max-width: 720px) {
-  .lamp-hit > span { max-width: 112px; }
-  :root[data-frame="lamp"] .grip.h::before { top: 5px; }
+  :root[data-frame="lamp"] .lamp-hit > span { max-width: 112px; }
 }
 @media (max-height: 560px) {
   :root[data-frame="lamp"]:not([data-pointer="coarse"]) { --lamp-rb: 28px; --lamp-rb-draw: 28px; }
-  .lamp-apps { margin-bottom: 4px; }
+  :root[data-frame="lamp"] .lamp-apps { margin-bottom: 4px; }
 }
 
 /* ───────────── reduced motion: the light jumps instead of gliding, and nothing breathes ───────────── */
-/* Each rule starts with :root[data-frame="lamp"] and a motion test, (0,3,0), so it outranks the rule above that sets the transition
-   or animation (at most `.lamp-strip[data-working] .lamp-light` and `:root[data-frame="lamp"] .pane::before`) and comes after it.
-   The OS setting applies unless Mini's own Motion setting says full, as in sidebar.css. */
-:root[data-frame="lamp"][data-motion="reduced"] .lamp-light,
+/* Each rule adds a motion test to the rule it quiets, so it at least matches it and comes after it (the light is reached
+   through .lamp-tabs to match the working strip's rule). The OS setting applies unless Mini's own Motion setting says full, as
+   in sidebar.css. */
+:root[data-frame="lamp"][data-motion="reduced"] .lamp-tabs > .lamp-light,
 :root[data-frame="lamp"][data-motion="reduced"] .lamp-field::after,
-:root[data-frame="lamp"][data-motion="reduced"] .pane::before { transition: none; }
-:root[data-frame="lamp"][data-motion="reduced"] .lamp-light,
+:root[data-frame="lamp"][data-motion="reduced"] .pane::before { transition: none; animation: none; }
 :root[data-frame="lamp"][data-motion="reduced"] .lamp-bz,
 :root[data-frame="lamp"][data-motion="reduced"] .lamp-tb::before { animation: none; }
 @media (prefers-reduced-motion: reduce) {
-  :root[data-frame="lamp"]:not([data-motion="full"]) .lamp-light,
+  :root[data-frame="lamp"]:not([data-motion="full"]) .lamp-tabs > .lamp-light,
   :root[data-frame="lamp"]:not([data-motion="full"]) .lamp-field::after,
-  :root[data-frame="lamp"]:not([data-motion="full"]) .pane::before { transition: none; }
-  :root[data-frame="lamp"]:not([data-motion="full"]) .lamp-light,
+  :root[data-frame="lamp"]:not([data-motion="full"]) .pane::before { transition: none; animation: none; }
   :root[data-frame="lamp"]:not([data-motion="full"]) .lamp-bz,
   :root[data-frame="lamp"]:not([data-motion="full"]) .lamp-tb::before { animation: none; }
 }
 
 /* ───────────── forced colours: the light, the dots and the current title in system colours ───────────── */
 @media (forced-colors: active) {
-  .lamp-light, .lamp-field::after, :root[data-frame="lamp"] .pane::before, .lamp-bz, .lamp-tb[data-st]::before { background: Highlight; box-shadow: none; forced-color-adjust: none; }
-  .lamp-field::before, :root[data-frame="lamp"] .grip::before { background: CanvasText; }
-  .lamp-rb[aria-current="true"], .lamp-hit[aria-current="true"] { outline: 1px solid Highlight; outline-offset: -1px; }
-  .lamp-rb[data-open]::before { background: CanvasText; forced-color-adjust: none; }
+  :root[data-frame="lamp"] .lamp-light, :root[data-frame="lamp"] .lamp-field::after, :root[data-frame="lamp"] .pane::before,
+  :root[data-frame="lamp"] :is(.lamp-bz, .lamp-at), :root[data-frame="lamp"] .lamp-tb[data-st]::before { background: Highlight; box-shadow: none; forced-color-adjust: none; }
+  :root[data-frame="lamp"] .lamp-field::before { background: CanvasText; }
+  :root[data-frame="lamp"] :is(.lamp-rb[aria-current="true"], .lamp-hit[aria-current="true"]) { outline: 1px solid Highlight; outline-offset: -1px; }
+  :root[data-frame="lamp"] .lamp-rb[data-open]::before { background: CanvasText; forced-color-adjust: none; }
 }

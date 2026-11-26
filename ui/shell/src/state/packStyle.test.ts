@@ -122,7 +122,7 @@ describe("a stylesheet inside a theme file", () => {
     expect(by("night")).not.toContain("box-shadow");
     expect(by("poster")).toContain(':root[data-theme-pack="poster"] .phead{font-weight:800;text-transform:uppercase;letter-spacing:.02em}');
     // A part with a state (the current item), as Night's lamp rule used to show, now from Poster's underline.
-    expect(by("poster")).toContain(':root[data-theme-pack="poster"] .sidebar .sb-item.sel');
+    expect(by("poster")).toContain(':root[data-theme-pack="poster"] .sidebar .sb-item.sel{font-weight:800;border-bottom:2px solid var(--ink)}');
   });
 });
 
