@@ -1,3 +1,5 @@
+// @vitest-environment happy-dom
+// (The registry imports each frame's component, and through it the shell's store, which reads the page's location.)
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { FrameDef } from "./registry";
 import { FRAMES, frameDef } from "./registry";

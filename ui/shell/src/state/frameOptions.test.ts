@@ -13,9 +13,16 @@ const withSpecs = () => { FRAME_OPTIONS.lamp = specs; };
 const errorsOf = (raw: unknown): string[] => { const r = parseFrameOptions("lamp", raw); return r.ok ? [] : r.errors; };
 
 describe("the frames", () => {
-  it("are ten, each with a table of options that starts empty", () => {
+  it("are ten, each with a table of options that starts empty until its frame's task fills it", () => {
     expect(PACK_FRAMES).toEqual(["classic", "lamp", "ruler", "leaf", "wall", "poster", "island", "dial", "sheet", "tint"]);
-    for (const f of PACK_FRAMES) expect(FRAME_OPTIONS[f]).toEqual({});
+    const built = new Set(["lamp"]);
+    for (const f of PACK_FRAMES) if (!built.has(f)) expect(FRAME_OPTIONS[f]).toEqual({});
+  });
+  it("give the lamp one option, glow, on unless a pack turns it off", () => {
+    expect(FRAME_OPTIONS.lamp).toEqual({ glow: { kind: "bool", def: true } });
+    expect(parseFrameOptions("lamp", undefined)).toEqual({ ok: true, options: { glow: true } });
+    expect(parseFrameOptions("lamp", { glow: false })).toEqual({ ok: true, options: { glow: false } });
+    expect(errorsOf({ glow: "yes" })).toEqual(["frameOptions.glow must be true or false"]);
   });
   it("say which field of the page each one reads", () => {
     expect(FRAME_FIELD).toEqual({ classic: "none", lamp: "pane", ruler: "pane", leaf: "pane", wall: "pane", poster: "pane", island: "focused", dial: "pane", sheet: "focused", tint: "pane" });

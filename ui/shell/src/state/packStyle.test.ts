@@ -115,10 +115,14 @@ describe("a stylesheet inside a theme file", () => {
     expect(packFile(plain).theme).not.toHaveProperty("style");
     expect(themePackCss(plain)).not.toContain(".sidebar");
   });
-  it("draws Night's lamp and Poster's type from the parts", () => {
+  it("draws Poster's type from the parts, and leaves Night's lamp to its frame", () => {
     const by = (id: string) => themePackCss(BUILTIN_PACKS.find((p) => p.id === id) as (typeof BUILTIN_PACKS)[number]);
-    expect(by("night")).toContain(':root[data-theme-pack="night"] .sidebar .sb-item.sel,:root[data-theme-pack="night"] .sidebar .app-btn:is([aria-pressed="true"],[aria-current="true"]){box-shadow:inset 2px 0 0 var(--x-lamp)}');
+    // Night's lamp is drawn by the lamp frame (frame/frames/lamp/), so the pack carries no stylesheet of its own.
+    expect(BUILTIN_PACKS.find((p) => p.id === "night")?.style).toBe("");
+    expect(by("night")).not.toContain("box-shadow");
     expect(by("poster")).toContain(':root[data-theme-pack="poster"] .phead{font-weight:800;text-transform:uppercase;letter-spacing:.02em}');
+    // A part with a state (the current item), as Night's lamp rule used to show, now from Poster's underline.
+    expect(by("poster")).toContain(':root[data-theme-pack="poster"] .sidebar .sb-item.sel');
   });
 });
 

@@ -27,13 +27,16 @@ describe("reading Night", () => {
     expect(n).toMatchObject({ id: "night", name: "Night", material: "solid", radius: 1 });
     expect(n.dark).toMatchObject({ ground: "#07080c", raised: "#0e1017", ink: "#e1e5ee", muted: "#a7aebf", faint: "#838b9e", accent: "#7cc8ff", onAccent: "#04101a" });
     expect(n.light).toMatchObject({ ground: "#eaeff5", raised: "#f6f9fc", ink: "#212b3d", accent: "#1d4ed8", onAccent: "#ffffff" });
-    expect(n.dark.x).toEqual({ "x-dim": "#7a8399", "x-lamp": "#7cc8ff", "x-lamp-hot": "#e0f4ff" });
+    expect(n.dark.x).toEqual({ "x-dim": "#7a8399", "x-lamp": "#7cc8ff", "x-lamp-hot": "#e0f4ff", "x-glow": "#7cc8ff" });
+    // Dawn's halo colour is transparent, so the lamp frame draws no glow in the light theme.
+    expect(n.light.x["x-glow"]).toBe("#1d4ed800");
   });
 
   it("derives the surfaces a pack leaves out, and keeps the ones it gives", () => {
-    const n = pack(nightFile());
+    const n = pack(changed((f) => { delete tokensOf(f, "dark").field; delete tokensOf(f, "dark").wash; }));
     expect(n.dark.field).toBe(n.dark.raised);
     expect(n.dark.side).toBe(n.dark.wash);
+    expect(pack(nightFile()).dark).toMatchObject({ field: "#12141b", wash: "#12141b" });
     // Each derived surface sits between the ground and the ink, the desk further along than the side.
     const step = (c: string) => contrastRatio(c, n.dark.ground);
     expect(step(n.dark.side)).toBeGreaterThan(1);
@@ -374,14 +377,27 @@ describe("a mod of another pack", () => {
 
 describe("a pack's frame, options and extra tokens", () => {
   const noFrame = () => changed((f) => { delete f.theme.frame; delete f.theme.frameOptions; });
+  /** Night with no frame and none of the optional extra tokens. */
+  const plainNight = () => changed((f) => {
+    delete f.theme.frame; delete f.theme.frameOptions;
+    for (const mode of ["light", "dark"] as const) for (const k of ["hair", "find", "on-find"]) delete tokensOf(f, mode)[k];
+  });
   const lampSpecs = { gap: { kind: "px", min: 2, max: 20, def: 8 }, edge: { kind: "choice", values: ["top", "bottom"], def: "top" } } as const;
   const saved = FRAME_OPTIONS.lamp;
   afterEach(() => { FRAME_OPTIONS.lamp = saved; });
 
-  it("night has frame classic: with no frame in the file the frame is classic and there are no options", () => {
+  it("with no frame in the file the frame is classic and there are no options", () => {
     const n = pack(noFrame());
     expect(n.frame).toBe("classic");
     expect(n.options).toEqual({});
+  });
+  it("night selects the lamp frame and still parses", () => {
+    expect(errors(nightFile())).toEqual([]);
+    const n = pack(nightFile());
+    expect([n.frame, n.options]).toEqual(["lamp", { glow: true }]);
+    expect(n.style).toBe("");
+    expect(n.dark).toMatchObject({ hair: "#181b25", find: "#7cc8ff", onFind: "#04101a" });
+    expect(n.light).toMatchObject({ hair: "#cdd6e2", find: "#1d4ed8", onFind: "#ffffff" });
   });
   it("refuses a frame this Mini does not have, and accepts every one it has", () => {
     expect(errors(changed((f) => { f.theme.frame = "nope"; }))).toContain('theme.frame "nope" is not a frame this Mini has');
@@ -405,12 +421,12 @@ describe("a pack's frame, options and extra tokens", () => {
     expect([ok.light.find, ok.light.onFind]).toEqual(["#ffe24d", "#000000"]);
   });
   it("leaves hair, find and on-find null when a pack does not give them", () => {
-    const n = pack(noFrame());
+    const n = pack(plainNight());
     expect([n.light.hair, n.light.find, n.light.onFind]).toEqual([null, null, null]);
   });
 
   it("writes hair, find and on-find into the stylesheet only when set", () => {
-    const plain = themePackCss(pack(noFrame()));
+    const plain = themePackCss(pack(plainNight()));
     for (const t of ["--hair:", "--find:", "--on-find:"]) expect(plain).not.toContain(t);
     const css = themePackCss(pack(changed((f) => { Object.assign(tokensOf(f, "dark"), { hair: "#ffffff22", find: "#ffe24d", "on-find": "#000000" }); })));
     for (const t of ["--hair:#ffffff22", "--find:#ffe24d", "--on-find:#000000"]) expect(css).toContain(t);

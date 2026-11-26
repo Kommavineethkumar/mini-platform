@@ -20,7 +20,10 @@ export type FrameOptions = Readonly<Record<string, number | string | boolean>>;
 
 /** The options each frame has. Every frame starts with none; a frame's own task adds its table here. */
 export const FRAME_OPTIONS: Record<PackFrame, Readonly<Record<string, OptionSpec>>> = {
-  classic: {}, lamp: {}, ruler: {}, leaf: {}, wall: {}, poster: {}, island: {}, dial: {}, sheet: {}, tint: {},
+  classic: {},
+  // The lamp's halo in the dark (the mock's --glow); off leaves the bare line.
+  lamp: { glow: { kind: "bool", def: true } },
+  ruler: {}, leaf: {}, wall: {}, poster: {}, island: {}, dial: {}, sheet: {}, tint: {},
 };
 
 type Parsed = { ok: true; options: FrameOptions } | { ok: false; errors: string[] };

@@ -3,6 +3,8 @@ import { render } from "preact";
 import "@mini/kit";
 import "./styles.css";
 import "./sidebar.css";
+import "./frame/frames/frames.css";
+import "./frame/frames/lamp/lamp.css";
 import { App } from "./App";
 import { handlePaletteDispatch, runCommand } from "./frame/commands";
 import { focusView, openView, receivePopParams } from "./state/store";

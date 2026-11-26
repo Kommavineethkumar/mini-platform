@@ -30,7 +30,7 @@ export function FrameField({ item, fallback, class: cls }: { item: ViewItem; fal
 
   if (!view) return <>{fallback}</>;
   return (
-    <div ref={box} class={cls} data-testid="frame-field">
+    <div ref={box} class={cls ? `frame-field ${cls}` : "frame-field"} data-testid="frame-field">
       <BandLeft view={view} fit={fit} hidden={false} />
       <BandRight view={view} fit={fit} hidden={false} pane={null} />
     </div>
