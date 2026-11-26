@@ -1,0 +1,65 @@
+# The accounts server (Portal), the Mini host and a TLS front end for both. An example to adapt, not run in CI.
+#
+# Replace accounts.example.com and mini.example.com in Caddyfile.example (and MINI_PORTAL_PUBLIC_URL below) with
+# your own hostnames, point their DNS at this machine, then, from the repository root:
+#
+#   docker compose -f packaging/docker/compose.example.yml up -d --build
+#
+# docs/DISTRIBUTION.md, "Run Mini on a server", has the steps that follow: connect the host to the accounts server and
+# start Relay in direct mode.
+name: mini
+
+services:
+  portal:
+    # The Dockerfile's default target: the accounts server. It speaks plain HTTP; only Caddy reaches it.
+    build:
+      context: ../..
+      dockerfile: packaging/docker/Dockerfile
+    restart: unless-stopped
+    environment:
+      MINI_PORTAL_PUBLIC_URL: https://accounts.example.com
+    volumes:
+      - portal-data:/data
+
+  host:
+    build:
+      context: ../..
+      dockerfile: packaging/docker/Dockerfile
+      target: host
+    restart: unless-stopped
+    environment:
+      # A Mini that protects its data with a passphrase starts locked and has nobody to type it: a locked Mini cannot
+      # sign anyone in from the browser. The passphrase is read from this file, which is a Docker secret (below).
+      MINI_PASSPHRASE_FILE: /run/secrets/mini_passphrase
+    secrets:
+      - mini_passphrase
+    volumes:
+      - host-data:/data
+    # Relay's gateway listens on 127.0.0.1 inside this container and nowhere else, so Caddy runs in the same network
+    # namespace (network_mode below). The ports people connect to are therefore published here, on the host
+    # service: Compose does not allow them on a service that shares another's network.
+    ports:
+      - "80:80"
+      - "443:443"
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    network_mode: "service:host"
+    depends_on:
+      - host
+      - portal
+    volumes:
+      - ./Caddyfile.example:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+
+secrets:
+  mini_passphrase:
+    # Create this file yourself (the passphrase on one line) and keep it out of version control. It is mounted with the
+    # file's own owner and mode, and the host runs as uid 10001: for example `chown 10001 FILE && chmod 400 FILE`.
+    file: ./secrets/mini_passphrase.txt
+
+volumes:
+  portal-data:
+  host-data:
+  caddy-data:
