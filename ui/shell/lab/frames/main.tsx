@@ -28,8 +28,12 @@ const app = (id: string, name: string, topbar?: InstalledApp["manifest"]["topbar
   id, version: "1.0.0", enabled: true, required: false, source: "lab", sha256: "", installedAt: 0, dir: "", scope: { kind: "user" },
   manifest: { schema: "mini.app/v1", id, name, version: "1.0.0", publisher: { id: "lab", name: "Lab" }, category: "tool", capabilities: [], entry: { ui: "index.html" }, views: [{ id: "main", title: name, slots: ["pane"] }], actions: [], topbar },
 });
-// The focused app declares top-bar actions, so a frame's "More actions" control (the default chrome's menu) has something to list.
-const BROWSER_TOPBAR = { actions: [{ id: "reload", title: "Reload", icon: "refresh", action: "reload" }, { id: "share", title: "Share", icon: "share", action: "share" }] };
+// The focused app declares top-bar actions, so a frame's "More actions" control (the default chrome's menu) has something to list,
+// and a "New tab" drawn with a plus, as the real Browser's is, so a frame's "+" on its list (model.ts newAction) has one to press.
+const BROWSER_TOPBAR = { actions: [
+  { id: "new-tab", title: "New tab", icon: "plus", action: "newTab" },
+  { id: "reload", title: "Reload", icon: "refresh", action: "reload" }, { id: "share", title: "Share", icon: "share", action: "share" },
+] };
 const BROWSER = "dev.mini.browser";
 const AGENT = "dev.mini.agent";
 const APPS: InstalledApp[] = [app(BROWSER, "Browser", BROWSER_TOPBAR), app(AGENT, "Agent"), app("dev.mini.notes", "Notes"), app("dev.mini.files", "Files"), app("dev.mini.terminal", "Terminal"), app("dev.mini.editor", "Editor")];
@@ -61,6 +65,8 @@ store.apps.value = APPS;
 sidebar.sidebarEntries.value = ENTRIES;
 store.layout.value = { mode: Math.max(1, panes) as Mode, items: PANE_ITEMS.slice(0, panes) };
 store.focusedId.value = panes > 0 ? "b1" : null;
+// The Browser publishes its page's title, as the real one does, so a pane head can show "Browser / page".
+store.titles.value = { b1: { title: "Pull request 18" } };
 store.themePref.value = params.get("dark") === "1" ? "dark" : "light";
 if (params.get("working") === "1") store.islands.value = { [AGENT]: { appId: AGENT, kind: "working", text: "Reading the repository", at: Date.now() } };
 const pack = params.get("pack");

@@ -390,6 +390,32 @@ CASES.leaf = async (page, width) => {
     }));
     if (!back.shut) problems.push('Escape did not close the drawer');
     if (!back.focus) problems.push('focus is not on the strip button after Escape');
+    // Escape in a menu opened from inside the drawer closes the menu, not the drawer.
+    await page.locator('.leaf-cover').click();
+    await page.waitForFunction(() => document.querySelector('.leaf')?.hasAttribute('data-open'), null, { timeout: 3000 }).catch(() => {});
+    // Opened from the keyboard: what is under test is Escape inside it, and a coarse-pointer tap here races the drawer's slide.
+    await page.locator('.leaf-me').focus();
+    await page.keyboard.press('Enter');
+    const menu = await page.waitForSelector('[role="menu"]', { timeout: 3000 }).then(() => true).catch(() => false);
+    if (!menu) problems.push('the account menu did not open from the drawer');
+    else {
+      await page.keyboard.press('Escape');
+      const after = await page.evaluate(() => ({ menu: !!document.querySelector('[role="menu"]'), open: !!document.querySelector('.leaf')?.hasAttribute('data-open') }));
+      if (after.menu) problems.push('Escape did not close the account menu');
+      if (!after.open) problems.push('Escape in the account menu closed the drawer too');
+    }
+    // Tabbing out of the drawer into the stage closes it.
+    const tabbed = await page.evaluate(() => {
+      document.querySelector('.leaf .leaf-key')?.focus();
+      const from = document.activeElement?.className ?? '';
+      const to = document.querySelector('.leaf-head .leaf-ib');
+      to?.focus();
+      return { from, to: document.activeElement === to };
+    });
+    // The drawer re-renders after the focus event, so wait for it rather than reading it in the same task.
+    tabbed.shut = await page.waitForFunction(() => !document.querySelector('.leaf')?.hasAttribute('data-open'), null, { timeout: 2000 }).then(() => true).catch(() => false);
+    if (!tabbed.to) problems.push(`could not move focus from "${tabbed.from}" to the pane head`);
+    else if (!tabbed.shut) problems.push(`focus leaving the drawer ("${tabbed.from}") for the pane head did not close it`);
   } else {
     const leaf = await boxOf(page, '.leaf');
     if (!leaf || !near(leaf.width, LEAF.width)) problems.push(`the leaf is ${leaf?.width}px wide, not ${LEAF.width}`);
@@ -410,6 +436,16 @@ CASES.leaf = async (page, width) => {
   const head = await boxOf(page, '.leaf-head[data-app="browser"]');
   if (!head) problems.push('no pane head');
   else if (head.height < 47.5) problems.push(`the pane head is ${head.height}px tall, under 48`);
+  const marks = await page.evaluate(() => ({
+    crumb: document.querySelector('.leaf-head[data-app="browser"] .leaf-ttl')?.textContent?.replace(/\s+/g, ' ').trim() ?? '',
+    add: !!document.querySelector('.leaf-sec[data-kind="tab"] .leaf-add'),
+    mark: document.querySelectorAll('.leaf-row .leaf-mk').length > 0,
+    order: [...document.querySelectorAll('.leaf-sec')].map((s) => s.getAttribute('data-kind')).join(','),
+  }));
+  if (!/^Browser\s*\/\s*\S/.test(marks.crumb)) problems.push(`the Browser pane head reads "${marks.crumb}", not "Browser / page"`);
+  if (!marks.add) problems.push('Tabs has no "+" for New tab');
+  if (!marks.mark) problems.push('no hand-drawn list marks');
+  if (!marks.order.startsWith('tab,chat,app')) problems.push(`the sections run ${marks.order}, not Tabs, Chats, Apps, then the app's own`);
   problems.push(...await assertMoreActions(page, width, '.leaf-head[data-app="browser"]'));
   return problems;
 };
