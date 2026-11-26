@@ -80,7 +80,7 @@
    a target, 24px for a mouse and 44px for a finger, which the band's own compact chips (the 22px tab count) fall under at a
    narrow width. Classic hosts the band in its top band and never renders .frame-field; the rules are scoped to a frame all
    the same, like every other rule here. */
-:root[data-frame]:not([data-frame="classic"]) .frame-field button { min-width: 24px; min-height: 24px; }
-:root[data-frame]:not([data-frame="classic"])[data-pointer="coarse"] .frame-field button { min-width: 44px; min-height: 44px; }
+:root[data-frame]:not([data-frame="classic"]) :is(.frame-field, .frame-items) button { min-width: 24px; min-height: 24px; }
+:root[data-frame]:not([data-frame="classic"])[data-pointer="coarse"] :is(.frame-field, .frame-items) button { min-width: 44px; min-height: 44px; }
 /* --frame-field-grow: the address (the band's left cluster, and the pill inside it) takes the free width. */
 :root[data-frame]:not([data-frame="classic"]) .frame-field :is(.bb-left, .bb-pill) { flex-grow: var(--frame-field-grow, 0); }

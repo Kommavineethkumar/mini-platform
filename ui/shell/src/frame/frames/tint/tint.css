@@ -192,9 +192,9 @@
 /* the strip's two flexible side groups (lead and tools) are equal, so the field between them is centred in the strip, as in the mock */
 :root[data-frame="tint"] .tint-start { flex: none; display: flex; align-items: center; gap: 4px; }
 /* the nav (back, forward, reload) is the field's sibling, not inside the lead's group: it keeps a fixed width, and the tools group is padded by
-   that width and the strip's gap, so the left side (lead + nav) and the right side stay equal */
-:root[data-frame="tint"] { --tint-nav-w: 84px; }
-:root[data-frame="tint"][data-pointer="coarse"] { --tint-nav-w: 132px; }
+   that width and the strip's gap, so the left side (lead + nav) and the right side stay equal. The width is the band's own: three buttons of
+   --icon-hit, two 2 px gaps between them and the 2 px the band's left box starts in (browserBand.css .bb-left) */
+:root[data-frame="tint"] { --tint-nav-w: calc(3 * var(--icon-hit, 26px) + 3 * 2px); }
 :root[data-frame="tint"] .tint-nav { flex: none; display: flex; align-items: center; }
 /* one field: Browser's address, or the view's title */
 :root[data-frame="tint"] .tint-field {
@@ -211,7 +211,7 @@
 /* in a pane wide enough for it the two side groups share the room equally; narrower, the groups keep their own width */
 @container tint-pane (min-width: 480px) {
   :root[data-frame="tint"] .tint-start { flex: 1 1 0; min-width: 0; }
-  :root[data-frame="tint"] .tint-nav { box-sizing: border-box; min-width: var(--tint-nav-w); }
+  :root[data-frame="tint"] .tint-nav { width: var(--tint-nav-w); }
   :root[data-frame="tint"] .tint-tools { flex: 1 1 0; min-width: 0; padding-left: calc(var(--tint-nav-w) + 4px); }
 }
 :root[data-frame="tint"] .tint-tools .tint-ib { transition: color .14s, opacity .22s; }

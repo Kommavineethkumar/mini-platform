@@ -350,23 +350,28 @@ export function TintPaneHead({ item, focusedPane, multi, pos, onPointerDown }: P
   const first = mode === "narrow" && stacked.length > 0 ? stacked[0] === item.id : pos === "first" || (pos === undefined && !multi);
   const lead = first && mode !== "docked";
   const aside = multi && !focusedPane;
+  // The page items and these two controls are the strip's right group, in this order: the items sit at the start of the group, so the
+  // address pill, with nothing else in its box, is what the strip centres.
+  const tools = (
+    <>
+      {split && (
+        <button type="button" class="frame-hit tint-ib" aria-label={split.label} title={split.label} aria-pressed={split.on} onClick={split.press}>
+          <Icon name="split" size={18} stroke={1.6} />
+        </button>
+      )}
+      <MoreActionsButton class="frame-hit tint-ib">
+        <Icon name="more" size={18} stroke={1.6} />
+      </MoreActionsButton>
+    </>
+  );
   return (
     <div class="tint-strip" data-app={kind} data-lead-btn={lead ? "" : undefined} data-aside={aside ? "" : undefined} data-mini-region="shell.pane-header" data-mini-region-label="Pane header">
       <div class="tint-start">
         {lead && <SideButton mode={mode} cls="tint-ib tint-sbtn" />}
         <Lead item={item} title={name} aside={aside} onPointerDown={onPointerDown} />
       </div>
-      <FrameField item={item} class="tint-field" nav="tint-nav" fallback={title && title !== name ? <span class="tint-ttl" title={title}>{title}</span> : null} />
-      <div class="tint-tools">
-        {split && (
-          <button type="button" class="frame-hit tint-ib" aria-label={split.label} title={split.label} aria-pressed={split.on} onClick={split.press}>
-            <Icon name="split" size={18} stroke={1.6} />
-          </button>
-        )}
-        <MoreActionsButton class="frame-hit tint-ib">
-          <Icon name="more" size={18} stroke={1.6} />
-        </MoreActionsButton>
-      </div>
+      <FrameField item={item} class="tint-field" nav="tint-nav" items="tint-tools" itemsEnd={tools}
+        fallback={<>{title && title !== name ? <span class="tint-ttl" title={title}>{title}</span> : null}<div class="tint-tools">{tools}</div></>} />
     </div>
   );
 }

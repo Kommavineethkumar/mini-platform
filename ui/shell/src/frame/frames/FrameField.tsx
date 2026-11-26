@@ -24,10 +24,13 @@ const navRoom = (tier: BandView["tier"]) => (tier === "full" ? 3 * BTN + 2 * GAP
  * given, which keeps only "More"; for a frame whose field has the room (default false: the band's own fit).
  * `between`: with `nav` given, the frame's own controls drawn between the navigation box and the field's box, so DOM and Tab order
  * run navigation, frame controls, address (default: nothing).
+ * `items`: when given, the page items (the star and the like) draw in a box of their own with this class (and `frame-items`), a sibling
+ * right after the field's box, so the address alone is the field's box and the frame can centre it; `itemsEnd` is the frame's own controls
+ * drawn after the page items inside that box (default: nothing). Default: the page items draw inside the field's box.
  */
-export function FrameField({ item, fallback, class: cls, variant = "filled", nav, between, tabChip = true, keepItems = false }: {
+export function FrameField({ item, fallback, class: cls, variant = "filled", nav, between, items, itemsEnd, tabChip = true, keepItems = false }: {
   item: ViewItem; fallback?: ComponentChildren; class?: string; variant?: BandVariant; nav?: string; between?: ComponentChildren;
-  tabChip?: boolean; keepItems?: boolean;
+  items?: string; itemsEnd?: ComponentChildren; tabChip?: boolean; keepItems?: boolean;
 }): JSX.Element {
   const hostedView = hostedBands.value.get(item.id) ?? null;
   const view = hostedView && !tabChip && hostedView.tabChip ? { ...hostedView, tabChip: false } : hostedView;
@@ -55,12 +58,18 @@ export function FrameField({ item, fallback, class: cls, variant = "filled", nav
 
   if (!view) return <>{fallback}</>;
   const field = cls ? `frame-field ${cls}` : "frame-field";
+  const apart = items !== undefined;
+  const right = <BandRight view={view} fit={fit} hidden={false} pane={null} />;
+  const itemsBox = apart ? <div class={`frame-items ${items}`} data-testid="frame-items">{right}{itemsEnd}</div> : null;
   if (nav === undefined) {
     return (
-      <div ref={box} class={field} data-testid="frame-field">
-        <BandLeft view={view} fit={fit} hidden={false} variant={variant} />
-        <BandRight view={view} fit={fit} hidden={false} pane={null} />
-      </div>
+      <>
+        <div ref={box} class={field} data-testid="frame-field">
+          <BandLeft view={view} fit={fit} hidden={false} variant={variant} />
+          {!apart && right}
+        </div>
+        {itemsBox}
+      </>
     );
   }
   return (
@@ -71,8 +80,9 @@ export function FrameField({ item, fallback, class: cls, variant = "filled", nav
       {between}
       <div ref={box} class={field} data-testid="frame-field">
         <BandLeft view={view} fit={fit} hidden={false} variant={variant} part="address" />
-        <BandRight view={view} fit={fit} hidden={false} pane={null} />
+        {!apart && right}
       </div>
+      {itemsBox}
     </>
   );
 }

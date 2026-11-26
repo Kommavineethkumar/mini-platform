@@ -1809,15 +1809,19 @@ CASES.tint = async (page, width) => {
     else if (rows.side - rows.btn > 8) problems.push(`the sidebar button's right edge is ${Math.round(rows.side - rows.btn)} from the sidebar's right edge, wanted 8 or less`);
     if (rows.ws === null) problems.push('no workspace row');
     else if (rows.inTop || rows.ws < TINT.strip) problems.push(`the workspace row's top is ${Math.round(rows.ws)}${rows.inTop ? ' inside the top row' : ''}, wanted ${TINT.strip} or more and in the column`);
-    // The strip's field is centred in the strip, as the mock's two flexible side groups centre it.
-    const fields = await page.evaluate(() => [...document.querySelectorAll('.shell .tint-strip')].filter((el) => el.getClientRects().length > 0).map((s) => {
-      const f = s.querySelector('.tint-field');
+    // The address pill is centred in the strip, as the mock's two flexible side groups centre it. The field's box also holds the page items
+    // (the star, the more mark) unless the frame draws them apart, so the pill itself is measured: here with the lab's two panes, and again with one.
+    const pillsOff = () => page.evaluate(() => [...document.querySelectorAll('.shell .tint-strip')].filter((el) => el.getClientRects().length > 0).map((s) => {
+      const f = s.querySelector('.tint-field .bb-pill');
       if (!f) return null;
       const a = s.getBoundingClientRect(); const b = f.getBoundingClientRect();
       return { off: (b.left + b.right) / 2 - (a.left + a.right) / 2, w: b.width, strip: Math.round(a.width) };
     }).filter(Boolean));
-    if (!fields.length) problems.push('no strip has a field');
-    for (const f of fields) if (Math.abs(f.off) > 2) problems.push(`a strip's field is ${Math.round(f.off)} px off the strip's centre (field ${Math.round(f.w)} wide, strip ${f.strip})`);
+    const pillProblems = (pills, where) => {
+      if (!pills.length) return [`no strip has an address pill (${where})`];
+      return pills.filter((f) => Math.abs(f.off) > 2).map((f) => `a strip's address pill is ${Math.round(f.off)} px off the strip's centre (${where}; pill ${Math.round(f.w)} wide, strip ${f.strip})`);
+    };
+    problems.push(...pillProblems(await pillsOff(), 'two panes'));
     if (!r.tiles.length) problems.push('no tiles');
     else if (r.tiles.some(([w, h]) => w !== TINT.tile || h !== TINT.tile)) problems.push(`tiles are not ${TINT.tile}x${TINT.tile}: ${JSON.stringify(r.tiles.slice(0, 4))}`);
     const on = await tintPaint(page, '--tint-strip-on');
@@ -1893,6 +1897,11 @@ CASES.tint = async (page, width) => {
     await reopen(page, { panes: 1 });
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await twoFrames(page);
+    problems.push(...pillProblems(await pillsOff(), 'one pane'));
+    // The nav's width is its buttons' own (three, with their gaps and the band's 2 px margin), so the padding that balances the right group is exact.
+    const nav = await page.evaluate(() => { const n = document.querySelector('.shell .tint-nav'); const b = n?.firstElementChild; return n && b ? { box: n.getBoundingClientRect().width, own: b.getBoundingClientRect().width + parseFloat(getComputedStyle(b).marginLeft) } : null; });
+    if (!nav) problems.push('no nav box in the strip');
+    else if (Math.abs(nav.box - nav.own) > 1) problems.push(`the nav box is ${nav.box.toFixed(1)} wide, its buttons take ${nav.own.toFixed(1)}`);
     const field = () => page.evaluate(() => {
       const pane = [...document.querySelectorAll('.shell .pane')].find((p) => p.getClientRects().length > 0);
       const f = pane?.querySelector('.tint-field');

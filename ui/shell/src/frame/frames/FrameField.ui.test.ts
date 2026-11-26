@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // FrameField (frames/FrameField.tsx): by default one box with the band's navigation, address and page items, as before; with `nav`,
 // back, forward and reload draw in a box of their own before the field's box, both from the one hosted view, forward always shown;
-// `tabChip: false` drops the band's tab chip.
+// `items` draws the page items in a sibling box right after the field's box; `tabChip: false` drops the band's tab chip.
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
@@ -75,4 +75,29 @@ it("renders the fallback when the pane has no hosted band", () => {
   act(() => render(h(FrameField, { item, fallback: h("span", { class: "fb" }, "Notes") }), root));
   expect(root.querySelector(".fb")?.textContent).toBe("Notes");
   expect(root.querySelector("[data-testid=frame-field]")).toBeNull();
+});
+
+it("with `items`, draws the page items (and `itemsEnd`) in a box of their own right after the field's box, and leaves the default output alone", () => {
+  bands.value = new Map([["b1", view()]]);
+  act(() => render(h(FrameField, { item, class: "x-field", nav: "x-nav" }), root));
+  const before = root.innerHTML;
+  expect([...root.children].map((b) => b.getAttribute("data-testid"))).toEqual(["frame-nav", "frame-field"]);
+  expect(root.querySelector("[data-testid=frame-field] [data-testid=band-items]")).not.toBeNull();
+  act(() => render(null, root));
+  act(() => render(h(FrameField, { item, class: "x-field", nav: "x-nav", items: "x-items", itemsEnd: h("button", { type: "button", "aria-label": "Mine" }) }), root));
+  expect([...root.children].map((b) => b.getAttribute("data-testid"))).toEqual(["frame-nav", "frame-field", "frame-items"]);
+  const field = root.querySelector("[data-testid=frame-field]");
+  const box = root.querySelector("[data-testid=frame-items]");
+  expect(box?.className).toBe("frame-items x-items");
+  expect(field?.nextElementSibling).toBe(box);
+  expect(field?.querySelector("[data-testid=band-items]")).toBeNull();
+  expect(field?.querySelector("[data-testid=band-pill]")).not.toBeNull();
+  expect(box?.firstElementChild?.getAttribute("data-testid")).toBe("band-items");
+  expect(labels(box)).toEqual(["3 tabs. Show tabs", "More", "Mine"]);
+  expect(box?.lastElementChild?.getAttribute("aria-label")).toBe("Mine");
+  // Without `items` the output is what it was.
+  act(() => render(null, root));
+  act(() => render(h(FrameField, { item, class: "x-field", nav: "x-nav" }), root));
+  expect(root.innerHTML).toBe(before);
+  expect(root.querySelector("[data-testid=frame-items]")).toBeNull();
 });
