@@ -94,7 +94,7 @@ function Greeting({ inst, preview }: { inst: Instance; preview?: boolean }) {
       else store.noteSetup("asked");
       setStatus(how === "intent" ? "Sent to the Agent." : how === "cancelled" ? null : how === "pending" ? "Waiting for your approval in Requests." : "Opened the Agent with your question.");
     }
-    catch (e) { setStatus("Couldn't reach the Agent. Try again."); setText(p); }
+    catch (e) { setStatus((e as { code?: string })?.code === "not_found" ? "The Agent isn't installed. Install it from the Library to ask." : "Couldn't reach the Agent. Try again."); setText(p); }
     window.clearTimeout(timer.current); timer.current = window.setTimeout(() => setStatus(null), 5000);
   };
   return (

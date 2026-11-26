@@ -94,6 +94,11 @@ export function parseWidgets(json: unknown): WidgetDecl[] {
 }
 
 /** Fallback: `GET /api/v1/apps` rows carry the manifest, whose `widgets` field has the same declarations. */
+/** True when the `GET /api/v1/apps` rows list `id` as an installed, enabled app. An unreadable list says nothing, so callers treat it as present. */
+export function hasApp(json: unknown, id: string): boolean {
+  return Array.isArray(json) && json.some((a) => isObj(a) && a.id === id && a.enabled !== false);
+}
+
 export function widgetsFromApps(json: unknown): WidgetDecl[] {
   const list = Array.isArray(json) ? json : [];
   const out: WidgetDecl[] = [];

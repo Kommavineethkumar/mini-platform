@@ -1,7 +1,7 @@
 // The real HostApi: the SDK for what it covers (invoke, activity, kv, views), plain fetch with the app token for the rest.
 import { mini } from "@mini/sdk";
 import type { Bridge } from "./bridge";
-import { DashError, asDashError, parseActions, parseActivity, parseRequests, parseWidgets, widgetsFromApps, type AppSummary, type HostApi, type OpenArgs, type RequestsResult, type WidgetList } from "./client";
+import { DashError, asDashError, hasApp, parseActions, parseActivity, parseRequests, parseWidgets, widgetsFromApps, type AppSummary, type HostApi, type OpenArgs, type RequestsResult, type WidgetList } from "./client";
 
 const code = (e: unknown) => (e as { code?: string })?.code ?? "";
 
@@ -102,7 +102,11 @@ export function createHost(bridge: Bridge): HostApi {
         if (r.status === "cancelled") return "cancelled";
         if (r.status === "pending") return "pending";
       } catch { /* an older shell without intents: fall through */ }
-      // No app handles it (or this shell has no intents): open the Agent's own panel with the question.
+      // No app handles it (or this shell has no intents): open the Agent's own panel with the question. The shell answers an unknown app
+      // with nothing the page can see, so ask the host first; a list that cannot be read is no reason to refuse.
+      let apps: unknown = null;
+      try { apps = await get("/api/v1/apps?context=current"); } catch { /* unreadable: try to open it anyway */ }
+      if (Array.isArray(apps) && !hasApp(apps, "dev.mini.agent")) throw new DashError("not_found", "The Agent is not installed.");
       mini.ui.openView({ app: "dev.mini.agent", view: "panel", slot: "sidebar-panel", params: { prompt, send: true, source: "dashboard", ...(attachments?.length ? { attachments } : {}) } });
       return "view";
     },

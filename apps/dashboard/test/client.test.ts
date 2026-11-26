@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activityTitle, asDashError, explain, parseActions, parseActivity, parseDecl, parseRequests, parseWidgets, widgetsFromApps } from "../src/client";
+import { activityTitle, asDashError, explain, hasApp, parseActions, parseActivity, parseDecl, parseRequests, parseWidgets, widgetsFromApps } from "../src/client";
 
 describe("widget declarations", () => {
   it("reads GET /api/v1/widgets", () => {
@@ -50,5 +50,16 @@ describe("errors in plain words", () => {
     expect(explain({ code: "worker_error", message: "Disk full" })).toBe("Disk full");
     expect(explain(new Error("boom"))).toBe("boom");
     expect(asDashError({ code: "timeout" }).message).toContain("too long");
+  });
+});
+
+describe("hasApp", () => {
+  it("finds an installed, enabled app and treats anything unreadable as absent", () => {
+    const rows = [{ id: "dev.mini.agent" }, { id: "dev.mini.notes", enabled: false }];
+    expect(hasApp(rows, "dev.mini.agent")).toBe(true);
+    expect(hasApp(rows, "dev.mini.notes")).toBe(false);
+    expect(hasApp(rows, "dev.mini.canvas")).toBe(false);
+    expect(hasApp(null, "dev.mini.agent")).toBe(false);
+    expect(hasApp({ apps: rows }, "dev.mini.agent")).toBe(false);
   });
 });
