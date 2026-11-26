@@ -22,6 +22,7 @@ import pencil from "../themes/pencil/theme.json";
 import poster from "../themes/poster/theme.json";
 import shapes from "../themes/shapes/theme.json";
 import spine from "../themes/spine/theme.json";
+import tint from "../themes/tint/theme.json";
 
 export type PackMode = "light" | "dark";
 export type PackMaterial = "solid" | "any";
@@ -321,6 +322,7 @@ export const BUILTIN_PACKS: readonly ThemePack[] = [
   builtin(pencil, "themes/pencil/theme.json"),
   builtin(poster, "themes/poster/theme.json"),
   builtin(matte, "themes/matte/theme.json"),
+  builtin(tint, "themes/tint/theme.json"),
 ];
 
 /** A pack as a `theme.json` again: what Export writes, and how a person's own packs are kept. Reading it back gives the same pack. */

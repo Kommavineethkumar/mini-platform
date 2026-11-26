@@ -15,7 +15,7 @@ const errorsOf = (raw: unknown): string[] => { const r = parseFrameOptions("lamp
 describe("the frames", () => {
   it("are ten, each with a table of options that starts empty until its frame's task fills it", () => {
     expect(PACK_FRAMES).toEqual(["classic", "lamp", "ruler", "leaf", "wall", "poster", "island", "dial", "sheet", "tint"]);
-    const built = new Set(["lamp", "ruler", "leaf", "wall", "island", "dial", "sheet"]);
+    const built = new Set(["lamp", "ruler", "leaf", "wall", "island", "dial", "sheet", "tint"]);
     for (const f of PACK_FRAMES) if (!built.has(f)) expect(FRAME_OPTIONS[f]).toEqual({});
   });
   it("give the ruler its closed and open widths, held to the mock's ranges", () => {
@@ -57,6 +57,15 @@ describe("the frames", () => {
     expect(parseFrameOptions("island", undefined)).toEqual({ ok: true, options: { glass: true } });
     expect(parseFrameOptions("island", { glass: false })).toEqual({ ok: true, options: { glass: false } });
     expect(frameOptionAttrs({ glass: false }, FRAME_OPTIONS.island)).toEqual({ "data-fo-glass": "false" });
+  });
+  it("give the tint one choice, its preset, lilac unless a pack names another, marked on the root for its stylesheet", () => {
+    expect(FRAME_OPTIONS.tint).toEqual({ preset: { kind: "choice", values: ["lilac", "peach", "mint", "sky", "graphite"], def: "lilac" } });
+    expect(parseFrameOptions("tint", undefined)).toEqual({ ok: true, options: { preset: "lilac" } });
+    for (const preset of ["lilac", "peach", "mint", "sky", "graphite"]) expect(parseFrameOptions("tint", { preset })).toEqual({ ok: true, options: { preset } });
+    expect(parseFrameOptions("tint", { preset: "teal" })).toEqual({ ok: false, errors: ["frameOptions.preset must be one of lilac, peach, mint, sky, graphite"] });
+    expect(parseFrameOptions("tint", { preset: 3 }).ok).toBe(false);
+    expect(parseFrameOptions("tint", { accent: "#fff" })).toEqual({ ok: false, errors: ["frameOptions.accent is not an option of the tint frame"] });
+    expect(frameOptionAttrs({ preset: "mint" }, FRAME_OPTIONS.tint)).toEqual({ "data-fo-preset": "mint" });
   });
   it("give the sheet two options, the bar's dock and the grain, bottom and on unless a pack says otherwise", () => {
     expect(FRAME_OPTIONS.sheet).toEqual({ dock: { kind: "choice", values: ["bottom", "top"], def: "bottom" }, grain: { kind: "bool", def: true } });

@@ -12,6 +12,7 @@ import "./frame/frames/poster/poster.css";
 import "./frame/frames/island/island.css";
 import "./frame/frames/dial/dial.css";
 import "./frame/frames/sheet/sheet.css";
+import "./frame/frames/tint/tint.css";
 import { App } from "./App";
 import { handlePaletteDispatch, runCommand } from "./frame/commands";
 import { focusView, openView, receivePopParams } from "./state/store";

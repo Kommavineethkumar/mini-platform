@@ -24,7 +24,7 @@ const tokensOf = (f: ReturnType<typeof nightFile>, mode: "light" | "dark") => { 
 describe("reading Night", () => {
   it("is a built-in, with the mock's colours", () => {
     const n = pack(nightFile());
-    expect(BUILTIN_PACKS.map((p) => p.id)).toEqual(["night", "shapes", "spine", "pearl", "dial", "pencil", "poster", "matte"]);
+    expect(BUILTIN_PACKS.map((p) => p.id)).toEqual(["night", "shapes", "spine", "pearl", "dial", "pencil", "poster", "matte", "tint"]);
     expect(packById("night")).toEqual(n);
     expect(n).toMatchObject({ id: "night", name: "Night", material: "solid", radius: 1 });
     expect(n.dark).toMatchObject({ ground: "#07080c", raised: "#0e1017", ink: "#e1e5ee", muted: "#a7aebf", faint: "#838b9e", accent: "#7cc8ff", onAccent: "#04101a" });
@@ -208,6 +208,40 @@ describe("reading Pearl", () => {
     const dark = rules(':root.dark[data-theme-pack="pearl"]');
     for (const t of ["--field:#dfe1e5", "--hair:#16171a1c", "--find:#ffe24d", "--x-p1:#7cc4ff", "--x-orb3:#9a9fab", "--x-back2:#e4e6eb", "--x-glass:#ffffff"]) expect(light).toContain(t);
     for (const t of ["--field:#1f1f21", "--hair:#ffffff1f", "--find:#ffe24d", "--x-p5:#9dcfd6", "--x-bead1:#4a4d57", "--x-back1:#22242a", "--x-glass:#222328"]) expect(dark).toContain(t);
+  });
+});
+
+describe("reading Tint", () => {
+  const tintFile = (): unknown => JSON.parse(readFileSync(join(here, "../themes/tint/theme.json"), "utf8"));
+
+  it("is a built-in in the tint frame, with no errors, a 14px pane radius and a full sidebar", () => {
+    expect(errors(tintFile())).toEqual([]);
+    const p = pack(tintFile());
+    expect(packById("tint")).toEqual(p);
+    expect(p).toMatchObject({ id: "tint", name: "Tint", frame: "tint", radius: 1, material: "solid" });
+    expect(p.layout).toEqual({ sidebar: "full" });
+    // --pane-r is the kit's 2xl radius (14px) scaled by the pack's radius: 14 * 1 = 14.
+    expect(themePackCss(p)).toContain("--r-2xl:14px");
+  });
+
+  it("writes the mock's ink surfaces and agent colour into both modes", () => {
+    const css = themePackCss(pack(tintFile()));
+    const rules = (selector: string) => css.split("\n").filter((l) => l.startsWith(`${selector}{`)).join("\n");
+    const light = rules(':root:not(.dark)[data-theme-pack="tint"]');
+    const dark = rules(':root.dark[data-theme-pack="tint"]');
+    for (const t of ["--x-ink-bg:#17161d", "--x-ink-fg:#f3f2f7", "--x-ink-faint:#f3f2f785", "--x-agent:#a94817"]) expect(light).toContain(t);
+    for (const t of ["--x-ink-bg:#2b2a34", "--x-agent:#f0894e"]) expect(dark).toContain(t);
+    // The greys sit in their own rule (they are left out under Increase contrast), the accent in another.
+    for (const t of ["--muted:#666474;--faint:#666374", "--sys-accent:#5b4bdb", "--muted:#9a98a7;--faint:#9795a2", "--sys-accent:#a99dff"]) expect(css).toContain(t);
+  });
+
+  it("keeps every pair readable: it is accepted by the contrast check in both modes", () => {
+    const f = tintFile() as { theme: { tokens: Record<string, Record<string, string>> } };
+    f.theme.tokens.light.faint = "#a09eac"; // the mock's own faint grey, 2.06:1 on the tint
+    expect(errors(f).join(" ")).toMatch(/faint/);
+    f.theme.tokens.light.faint = "#666374";
+    f.theme.tokens.dark.faint = "#6c6a79"; // 2.53:1 on the dark mint tint
+    expect(errors(f).join(" ")).toMatch(/faint/);
   });
 });
 

@@ -36,7 +36,8 @@ export const FRAME_OPTIONS: Record<PackFrame, Readonly<Record<string, OptionSpec
   dial: { corner: { kind: "choice", values: ["bottom-left", "bottom-right"], def: "bottom-left" } },
   // Where the sheet's bar sits at the start, and the mock's grain over the window; a person can drag the bar to the other edge.
   sheet: { dock: { kind: "choice", values: ["bottom", "top"], def: "bottom" }, grain: { kind: "bool", def: true } },
-  tint: {},
+  // The mock's tint: the three soft colours and the desk behind the window. The accent stays the pack's own.
+  tint: { preset: { kind: "choice", values: ["lilac", "peach", "mint", "sky", "graphite"], def: "lilac" } },
 };
 
 type Parsed = { ok: true; options: FrameOptions } | { ok: false; errors: string[] };
