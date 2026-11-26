@@ -133,7 +133,10 @@ export const WIDGET_DRAG_TYPE = "application/x-mini-widget";
 export const draggingWidget: { current: GalleryWidget | null } = { current: null };
 
 export function SidebarWidgets() {
-  const list = sidebarWidgets.value;
+  // The list is one setting for the whole device, so it can name apps of another workspace (S-06). Those are kept
+  // in the setting and come back with their workspace; here they are neither drawn nor asked for.
+  const stored = sidebarWidgets.value;
+  const list = stored.filter((w) => appById.value.has(w.app));
   const sig = list.map((w) => instanceKey(w.app, w.widget, w.input)).join("|");
   const [drop, setDrop] = useState<"" | "ok" | "no" | "full">("");
   // Tell the host which widgets are on screen; leaving clears the list, so nothing refreshes for a sidebar that is not shown.
@@ -158,7 +161,7 @@ export function SidebarWidgets() {
       {list.length > 0 && <div class="sw-list">{list.map((w, i) => <Card key={w.id} w={w} index={i} count={list.length} />)}</div>}
       {drop && <div class="sw-drop" role="status">{drop === "ok" ? "Drop to add it to the sidebar" : drop === "full" ? `The sidebar holds at most ${SIDEBAR_WIDGETS_MAX} widgets` : "Not available in the sidebar"}</div>}
       <button type="button" class="sw-add" onClick={() => openCore("widgets")} disabled={false} title={full ? `The sidebar holds at most ${SIDEBAR_WIDGETS_MAX} widgets` : undefined}>
-        <Icon name="plus" size={13} /><span class="t">{full ? `Widgets (${list.length} of ${SIDEBAR_WIDGETS_MAX})` : "Add widget"}</span>
+        <Icon name="plus" size={13} /><span class="t">{full ? `Widgets (${stored.length} of ${SIDEBAR_WIDGETS_MAX})` : "Add widget"}</span>
       </button>
     </div>
   );
