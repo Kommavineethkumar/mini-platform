@@ -152,7 +152,7 @@ describe("CodeInput valid and help", () => {
   it("does not say valid while an error is shown", () => {
     act(() => render(<CodeInput label="Code" length={4} onChange={() => {}} valid="Code looks right" error="That code did not match" />, root));
     expect(root.querySelector(".code-ok")).toBeNull();
-    expect(cells()[0]!.getAttribute("aria-invalid")).toBe("true");
+    expect(cells()[0]?.getAttribute("aria-invalid")).toBe("true");
   });
   it("renders a help slot under the cells", () => {
     act(() => render(<CodeInput label="Code" length={4} onChange={() => {}} help={<button type="button">Get a new code</button>} />, root));

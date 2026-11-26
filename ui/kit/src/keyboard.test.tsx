@@ -168,11 +168,12 @@ describe("toast anatomy", () => {
     act(() => {
       render(<ToastStack items={[{ id: 7, kind: "danger", text: "Could not save", sub: "The disk is full", actions: [{ label: "Retry", run: () => { ran.push("retry"); } }] }]} onDismiss={(id) => gone.push(id)} />, root);
     });
-    const card = root.querySelector<HTMLElement>(".mini-toast")!;
+    const card = root.querySelector<HTMLElement>(".mini-toast");
+    if (!card) throw new Error("no toast");
     expect(card.querySelector(".ti svg")).not.toBeNull();
     expect(card.querySelector(".tt")?.firstChild?.textContent).toBe("Could not save");
     expect(card.querySelector(".tt .ts")?.textContent).toBe("The disk is full");
-    act(() => { card.querySelector<HTMLButtonElement>(".ta button")!.click(); });
+    act(() => { card.querySelector<HTMLButtonElement>(".ta button")?.click(); });
     expect(ran).toEqual(["retry"]);
     expect(card.querySelector<HTMLButtonElement>("button.tx")?.getAttribute("aria-label")).toBe("Dismiss");
   });
