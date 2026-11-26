@@ -135,13 +135,42 @@ const hidden = (row, id, mechanism) => {
   };
 };
 
-/** Voice's target selector once its session provider is up and the Agent's bots are listed (more than "Default Agent"). */
+/**
+ * Voice's target picker: the kit Listbox (a button named "Target <chosen row>" that opens a listbox of rows), once its
+ * session provider is up and the Agent's bots are listed (more than "Default Agent"). Returns the button; the row it
+ * shows is its text. Opens the list to count the rows and closes it again.
+ */
 async function voiceTarget(frame) {
-  const select = frame.getByLabel("Voice target");
-  await select.waitFor({ timeout: 20000 });
-  await frame.waitForFunction(() => document.querySelector('select[aria-label="Voice target"]')?.options.length > 1, null, { timeout: 20000 });
-  return select;
+  const picker = frame.getByRole("button", { name: /^Target\b/ });
+  await picker.waitFor({ timeout: 20000 });
+  const deadline = Date.now() + 20000;
+  for (;;) {
+    const rows = await openTargetList(frame, picker);
+    const n = await rows.count();
+    await picker.press("Escape");
+    await rows.first().waitFor({ state: "detached", timeout: 5000 });
+    if (n > 1) return picker;
+    if (Date.now() > deadline) fail(`Voice's Target list still has ${n} row(s) after 20s: the Agent's bots never arrived`);
+    await frame.waitForTimeout(500);
+  }
 }
+
+/**
+ * Open the Target list and return its rows. A popover closes by itself when the page loses focus or the window blurs
+ * (ui/kit/src/components.tsx Popover, the popup registry), which a loaded machine does now and then: a person would
+ * just open it again, so do that, but only when it is closed (a click on an open picker would close it).
+ */
+async function openTargetList(frame, picker) {
+  const rows = frame.getByRole("listbox", { name: "Target" }).getByRole("option");
+  for (let attempt = 1; ; attempt++) {
+    if ((await picker.getAttribute("aria-expanded")) !== "true") await picker.click();
+    try { await rows.first().waitFor({ timeout: 3000 }); return rows; }
+    catch (e) { if (attempt >= 4) throw e; }
+  }
+}
+
+/** The row a Listbox button currently shows. */
+const shownRow = (picker) => picker.locator(".t").textContent();
 
 /** Creative opens on its list of sessions (or on the last one): open `session` from wherever the view starts. */
 async function openCreativeSession(frame, session) {
@@ -535,18 +564,23 @@ const CASES = {
       await invoke(host, "agent.bot.create.v1", { title: "Standup bot" });
     },
     async create({ frame, host }) {
-      const select = await voiceTarget(frame);
-      if ((await select.inputValue()) !== "") fail(`a fresh Voice already talks to ${await select.inputValue()}, not the main agent`);
-      await select.selectOption({ label: "Standup bot" });
-      const id = await select.inputValue();
-      if (!id) fail("choosing Standup bot left the main agent selected");
+      const picker = await voiceTarget(frame);
+      const first = await shownRow(picker);
+      if (first !== "Default Agent") fail(`a fresh Voice already talks to ${first}, not the main agent`);
+      for (let attempt = 1; ; attempt++) {
+        const rows = await openTargetList(frame, picker);
+        try { await rows.filter({ hasText: "Standup bot" }).first().click({ timeout: 3000 }); break; }
+        catch (e) { if (attempt >= 4) throw e; }
+      }
+      const id = await shownRow(picker);
+      if (id !== "Standup bot") fail(`choosing Standup bot left Voice on ${id}`);
       // Voice's own widget reads `voice.target` from the host: the choice is stored before the quit.
       await until("the host stores the chosen bot", async () => JSON.stringify(await invoke(host, "voice.widget.status.v1")).includes("A bot you chose"));
       return id;
     },
     async check({ frame }, id) {
-      const select = await voiceTarget(frame);
-      await until(`Voice talks to ${id} again`, async () => (await select.inputValue()) === id, 10000);
+      const picker = await voiceTarget(frame);
+      await until(`Voice talks to ${id} again`, async () => (await shownRow(picker)) === id, 10000);
     },
   },
   "dev.mini.voice-island": hidden("AP-96", "dev.mini.voice-island", "Voice Island is retired: not in packages/catalog.json (tools/pack-apps.mjs RETIRED)"),

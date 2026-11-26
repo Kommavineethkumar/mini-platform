@@ -274,7 +274,8 @@ try {
   await check("B opens revision 2 in Reader from the old note: the newer-revision line, then the new copy's text", async () => {
     await pb.frame.getByRole("button", { name: "Open in Reader" }).last().click();
     await sendToReader("A newer revision exists");
-    must((await text(rb.frame, "aside.review")).includes("Notes stay on the revision they were written on."), "the newer-revision line does not say notes stay put");
+    // Reader may still be redrawing the panel for the note just sent (the earlier check left the same line on screen), so wait for the line rather than read once.
+    await until("the newer-revision line to say notes stay put", has(rb.frame, "Notes stay on the revision they were written on.", "aside.review"), 15000);
     await rb.frame.getByRole("button", { name: "Open revision 2" }).click();
     await until("revision 2 in B's Reader", has(rb.frame, "Revision 2 of 2", "aside.review"));
     await until("version 2's text on page 1", has(rb.frame, V2_P1));

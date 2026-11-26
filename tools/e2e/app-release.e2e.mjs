@@ -102,6 +102,11 @@ const host = (m, p, b, tok) => req(`http://127.0.0.1:${HP}/api/v1`, m, p, b, tok
 const portal = (m, p, b, tok, form) => req(`${PORTAL}/portal/v1`, m, p, b, tok, form);
 async function waitFor(fn, what) { for (let i = 0; i < 80; i++) { try { if (await fn()) return; } catch {} await sleep(250); } throw new Error("timeout: " + what); }
 const appRow = async (id) => { const r = (await host("GET", "/apps")).body; return (r.apps ?? r).find((a) => a.id === id); };
+/** The shell's startup report: the host accepts it only for the exact installation (scope, sha256, installedAt), as ui/shell's api.started sends it. */
+const started = async (id, ok, error) => {
+  const a = await appRow(id);
+  return host("POST", `/apps/${id}/started`, { scope: a?.scope, sha256: a?.sha256, installedAt: a?.installedAt, ok, error });
+};
 const appToken = async (id) => (await host("POST", `/apps/${id}/token`, {})).body.token;
 const spawnPty = async (tok, name) => host("POST", "/cap/host.pty/spawn", { shell: "/bin/sleep", args: ["600"], name, cwd: home }, tok);
 /** Key-order-independent JSON (the host stores objects with sorted keys). */
@@ -178,7 +183,7 @@ async function main() {
   const notes1 = noteCount();
 
   // ---------------------------------------------------------------- rollback
-  const rb = await host("POST", `/apps/${APP}/started`, { ok: false, error: "pilot: screen blank" });
+  const rb = await started(APP, false, "pilot: screen blank");
   check("rollback", "a failed start on probation rolls back to 1.0.0", rb.body.rolledBack === true && rb.body.version === "1.0.0");
   check("rollback", "data survived, including the note 1.1.0 wrote", noteCount() === notes1 && notes1 === notes0 + 1, `count ${noteCount()}`);
   check("rollback", "settings survived", await settingsKept());
@@ -341,12 +346,12 @@ export async function migrateData(input, ctx) {
   check("migration", "the update runs the migration before 1.6.0 opens", mu.status === 200 && mu.body?.status === "updated" && (await appRow(APP))?.version === "1.6.0", JSON.stringify(mu.body).slice(0, 200));
   check("migration", "every note has the new shape when 1.6.0 first reads it", moved() === notes1 && texts().length === notes1, `moved ${moved()} of ${notes1}`);
   check("migration", "the jump from data version 0 to 2 is one call with { from: 0, to: 2 }", texts().filter((t) => t.endsWith(" [v2 0>2]")).length === notes1 && texts().every((t) => !/\[v2 .*\[v2 /.test(t)), JSON.stringify(texts()).slice(0, 200));
-  const mr = await host("POST", `/apps/${APP}/started`, { ok: false, error: "pilot: screen blank" });
+  const mr = await started(APP, false, "pilot: screen blank");
   check("migration", "a failed start on probation rolls back to 1.0.0", mr.body?.rolledBack === true && mr.body?.version === "1.0.0", JSON.stringify(mr.body).slice(0, 200));
   check("migration", "the rollback puts the data from before the migration back, exactly", JSON.stringify(texts()) === JSON.stringify(textsV1), `moved ${moved()}`);
 
   const mu2 = await host("POST", `/apps/${APP}/update`, { version: "1.6.0" });
-  const ok2 = await host("POST", `/apps/${APP}/started`, { ok: true });
+  const ok2 = await started(APP, true);
   check("migration", "1.6.0 again: migrated and kept once it starts", mu2.status === 200 && ok2.status === 200 && moved() === notes1 && (await appRow(APP))?.version === "1.6.0", `moved ${moved()}`);
   const v170 = migrating("v170-older-data", "1.7.0", 1, false);
   check("migration", "publish 1.7.0 (dataVersion 1, older than the installed data)", (await publish(v170)).status === 200, v170.packErr);

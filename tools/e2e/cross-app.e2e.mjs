@@ -135,6 +135,9 @@ try {
   const newTab = async () => {
     await page.getByRole("button", { name: "More", exact: false }).first().click();
     await page.getByRole("menuitem", { name: /^New tab/ }).click();
+    // A new tab opens with the address bar already in edit mode (ui/shell/src/frame/BrowserBand.tsx, `addressRequest`): the
+    // text field covers the pill. Wait for it, so goTo types into it instead of clicking the pill under it.
+    await page.getByRole("combobox", { name: /address/i }).first().waitFor({ state: "visible", timeout: 8000 });
   };
   await check("AP-04: the Browser opens in Mini's shell with a first tab", async () => {
     assert(await page.getByRole("button", { name: "Tabs" }).count() >= 1, "no Tabs control");
