@@ -31,6 +31,8 @@ import { externalPaneDrag, externalPaneHover, lastAttached, paneDropHint } from 
 import { CorePage } from "./CorePage";
 import { FrameSlot, syncFrameLayerNow } from "./layer/FrameLayer";
 import { ViewActions } from "./ViewActions";
+import { frameDef } from "./frames/registry";
+import { packFrame } from "../state/themePack";
 import "./magnet.css";
 import "./tabDrop.css";
 
@@ -220,6 +222,7 @@ export function startSoloMove(e: PointerEvent, item: ViewItem) {
 export function Pane({ item, style, focusedPane, multi, pos, bare }: { item: ViewItem; style: Record<string, string | number>; focusedPane: boolean; multi: boolean; pos?: "first" | "mid" | "last"; /** Alone on the stage: the band names it, so it draws no header. */ bare?: boolean }) {
   const ref = useRef<HTMLElement>(null);
   const onDown = (e: PointerEvent) => startPaneMove(e, item, ref.current);
+  const def = frameDef(packFrame.value);
 
   const lifting = dragging.value === item.id;
   const came = lastAbsorbed.value;
@@ -232,7 +235,7 @@ export function Pane({ item, style, focusedPane, multi, pos, bare }: { item: Vie
       aria-label={`${itemTitle(item).app}${titles.value[item.id]?.title ? ` · ${titles.value[item.id]!.title}` : ""}`}
       onAnimationEnd={absorbing || attaching ? (e) => { if (e.target !== e.currentTarget) return; if (absorbing) lastAbsorbed.value = null; else if ((e as AnimationEvent).animationName === "seam-magnet-flash") lastAttached.value = null; } : undefined}
       onPointerDownCapture={() => focusView(item.id)}>
-      {!bare && <PaneHeader item={item} onPointerDown={onDown} />}
+      {!bare && (def ? def.PaneHead && <def.PaneHead item={item} focusedPane={focusedPane} multi={multi} pos={pos} /> : <PaneHeader item={item} onPointerDown={onDown} />)}
       <div class="pbody" data-mini-region="shell.pane-body" data-mini-region-label="Pane body"><ViewBody item={item} /></div>
     </section>
   );

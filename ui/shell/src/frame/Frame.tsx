@@ -40,6 +40,8 @@ import { launcherOpen, toggleLauncher } from "../state/launcher";
 import { Panes, isInteracting } from "./Panes";
 import { FrameLayer } from "./layer/FrameLayer";
 import { Sidebar } from "./Sidebar";
+import { frameDef } from "./frames/registry";
+import { packFrame } from "../state/themePack";
 import { SIDEBAR_DRAG } from "./sidebar/dnd";
 import { TopBand, toggleSidebar } from "./TopBand";
 import { WindowCaption } from "./WindowCaption";
@@ -260,7 +262,9 @@ export function Frame() {
   useGlobalKeys();
   useEffect(() => { wireLayoutMode(); wireStageMode(); wireLayoutEdit(); wireSharedLayouts(); wireFrameLink(); }, []);
   const lm = layoutMode.value;
-  const mode = stagedSidebarMode.value;
+  // A frame draws its own chrome and owns the stage inset, so the sidebar's mode does not apply.
+  const def = frameDef(packFrame.value);
+  const mode = def ? "hidden" : stagedSidebarMode.value;
   const stage = shellStageMode.value;
   const cols = columns(layout.value);
   // A grip drag (Panes `resizing`) or a pane drag: read here, in render, so the class follows both signals.
@@ -310,15 +314,19 @@ export function Frame() {
 
   return (
     <div class={`shell ${mode === "rail" ? "rail" : mode === "hidden" ? "nosb" : ""}${desktop ? " desktop" : ""}${traffic ? " traffic" : ""}${frameless ? " frameless" : ""}${dragging.value ? " is-dragging" : ""}${dragging.value?.startsWith(SIDEBAR_DRAG) ? " sb-dragging" : ""}${interacting && !dragging.value ? " is-resizing" : ""}${lm !== "shell" ? " focus-mode" : ""}${sidebarResizing.value ? " sb-live" : ""}${stageHostResize.value ? " host-stage" : ""}${soloPane.value ? " solo-pane" : ""}`} data-tint={sidebarTint.value} data-layout-mode={lm} data-stage={stage} data-skin={shellSkin.value} data-focus-col={focusCol}
-      style={{ "--sbw": mode === "full" ? `${sidebarWidth.value}px` : mode === "rail" ? "68px" : "0px" }}>
+      style={def ? undefined : { "--sbw": mode === "full" ? `${sidebarWidth.value}px` : mode === "rail" ? "68px" : "0px" }}>
       <a class="skip" href="#main" onClick={(e) => { e.preventDefault(); const id = focused.value?.id; (document.querySelector<HTMLElement>(id ? `iframe[data-item="${CSS.escape(id)}"]` : ".pane") ?? document.querySelector<HTMLElement>(".pane"))?.focus(); }}>Skip to content</a>
-      {mode !== "hidden" && <Sidebar onPeekEnter={startPeek} onPeekCancel={cancelPeek} onPeekLeave={leavePeek} />}
-      {mode === "hidden" && lm === "shell" && sidebarHidden.value && sidebarHoverReveal.value && <div class="sb-edge" onMouseEnter={startPeek} onMouseLeave={leavePeek} />}
-      <TopBand />
+      {def ? <def.Chrome /> : (
+        <>
+          {mode !== "hidden" && <Sidebar onPeekEnter={startPeek} onPeekCancel={cancelPeek} onPeekLeave={leavePeek} />}
+          {mode === "hidden" && lm === "shell" && sidebarHidden.value && sidebarHoverReveal.value && <div class="sb-edge" onMouseEnter={startPeek} onMouseLeave={leavePeek} />}
+          <TopBand />
+        </>
+      )}
       <main id="main" class={`main${resumeShown.value ? " has-resume" : ""}`} data-glass="" data-glass-id="stage" data-glass-tint="content"><ResumeStrip /><Panes />{firstRunChoice.value && <FirstRunChoice />}</main>
       {/* Every app iframe of the window: placed over the slots above, never re-parented (frame/layer/). */}
       <FrameLayer />
-      {sidebarSheet.value && (mode !== "full") && (
+      {!def && sidebarSheet.value && (mode !== "full") && (
         <>
           {!peek && <div class="sb-scrim" aria-hidden="true" onClick={() => { sidebarSheet.value = false; }} />}
           <Sidebar sheet peek={peek} onPeekEnter={() => { peekHovered.current = true; }} onPeekLeave={leavePeek} onPeekBlur={blurPeek} />
