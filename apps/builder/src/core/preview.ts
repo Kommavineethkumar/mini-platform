@@ -38,6 +38,9 @@ export function previewConfig(d: Draft, o: PreviewOptions): PreviewConfig {
   };
 }
 
+/** The preview's CSP has no `font-src`, so the kit's @font-face rules could only be blocked (a console error per face on every open). */
+const previewTokens = tokensCss.replace(/@font-face\s*\{[^}]*\}/g, "");
+
 /** Text that is safe inside a `<script>` or `<style>` element. */
 const inScript = (s: string) => s.replace(/<\/(script)/gi, "<\\/$1").replace(/<!--/g, "<\\!--");
 const inStyle = (s: string) => s.replace(/<\/(style)/gi, "<\\/$1");
@@ -84,7 +87,7 @@ export function buildFixtureDoc(cfg: PreviewConfig, channel: string, styles = ""
     `<html lang="en" class="${theme === "dark" ? "dark" : ""}" data-theme="${theme}">`,
     '<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">',
     `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; base-uri 'none'; form-action 'none'">`,
-    `<style>${inStyle(tokensCss)}</style>`,
+    `<style>${inStyle(previewTokens)}</style>`,
     `<style>${inStyle(styles)}</style>`,
     "</head>",
     '<body class="mini-root"><div id="app"></div>',

@@ -180,7 +180,12 @@ export function applyVisual(draft: Draft, visual: VisualProject): Draft {
   const connection = visual.blocks.find(
     (b) => b.action && ["Metric", "List", "Chart"].includes(b.kind),
   );
-  const worker = `export default {"studio.widget.v1":async(input,ctx)=>{const data=${JSON.stringify(connection?.action ?? "")}?await ctx.invoke(${JSON.stringify(connection?.action ?? "")},${JSON.stringify(connection?.input ?? {})}):null;return data&&typeof data==="object"&&typeof data.kind==="string"?data:{kind:"markdown",markdown:data===null?${JSON.stringify(draft.name)}:JSON.stringify(data)};}};`;
+  // ctx.invoke appears in the worker only when a block is connected to an action: usedCapabilities reads the text, so a call that is
+  // never made would demand an "actions.invoke" permission the draft does not (and need not) ask for.
+  const fetchData = connection?.action
+    ? `await ctx.invoke(${JSON.stringify(connection.action)},${JSON.stringify(connection.input ?? {})})`
+    : "null";
+  const worker = `export default {"studio.widget.v1":async(input,ctx)=>{const data=${fetchData};return data&&typeof data==="object"&&typeof data.kind==="string"?data:{kind:"markdown",markdown:data===null?${JSON.stringify(draft.name)}:JSON.stringify(data)};}};`;
   return {
     ...draft,
     visual,

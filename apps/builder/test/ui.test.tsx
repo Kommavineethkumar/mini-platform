@@ -143,7 +143,8 @@ describe("export", () => {
   const fakeFs = (existing = false) => {
     const written = new Map<string, string>();
     const api: FsApi = {
-      stat: async (p) => { if (existing && p.endsWith("manifest.json")) return {}; throw Object.assign(new Error("nope"), { code: "not_found" }); },
+      // The real host resolves a missing path with { exists: false }; it does not reject.
+      stat: async (p) => ({ exists: existing && p.endsWith("manifest.json") }),
       mkdir: async () => {},
       write: async (p, c) => { written.set(p, c); },
     };

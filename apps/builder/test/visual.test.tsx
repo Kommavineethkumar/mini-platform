@@ -10,6 +10,8 @@ import { installedRuntime } from "../src/core/installedRuntime";
 import type { visualRuntime } from "../src/core/visualRuntime";
 import { installPackage } from "../src/core/package";
 import { draftToManifest } from "../src/core/generate";
+import { usedCapabilities } from "../src/core/capabilities";
+import { validateDraft } from "../src/core/validate";
 
 it("keeps two named projects using the same template through reload", async () => {
   const memory = new Map<string, unknown>();
@@ -82,6 +84,14 @@ it("runs generated visual code and its connected action without a build step", a
   render(null, root);
   root.remove();
 });
+it("a visual project with no connected action neither calls ctx.invoke nor needs actions.invoke", () => {
+  const initial = draftOf("live");
+  const d = applyVisual(initial, { ...visualOf(initial), blocks: [block("Metric")] });
+  expect(d.files.worker).not.toContain("ctx.invoke");
+  expect(usedCapabilities(d.files.worker ?? "")).not.toContain("actions.invoke");
+  expect(validateDraft(d).filter((i) => i.severity === "error")).toEqual([]);
+});
+
 it("generates a widget backed by the selected data block and a valid skill-only manifest", () => {
   const initial = draftOf("live");
   const widget = applyVisual(

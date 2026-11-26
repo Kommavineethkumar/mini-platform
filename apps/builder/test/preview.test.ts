@@ -90,6 +90,7 @@ describe("the preview document", () => {
     expect(html).toContain("storage.kv");
     expect(html).toContain("default-src 'none'; script-src 'unsafe-inline'");
     expect(html).not.toContain("new Function(");
+    expect(html).not.toContain("@font-face"); // the CSP allows no fonts; a rule would only log a blocked load
     expect(html).toContain('id="cfg"');
     const cfg = JSON.parse(/<script type="application\/json" id="cfg">([\s\S]*?)<\/script>/.exec(html)![1]!);
     expect(cfg).toMatchObject({ app: { id: "com.acme.focus" }, caps: ["storage.kv", "notify"], theme: "dark", fsMode: "r" });

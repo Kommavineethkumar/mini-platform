@@ -11,7 +11,7 @@ import { CopyButton } from "./CopyButton";
 export type FsState = "probing" | "ready" | "denied" | "no-folder" | "standalone";
 
 export interface FsApi {
-  stat(path: string): Promise<unknown>;
+  stat(path: string): Promise<Record<string, unknown> | undefined>;
   mkdir(path: string, o?: { recursive?: boolean }): Promise<void>;
   write(path: string, content: string, o?: { createDirs?: boolean }): Promise<void>;
 }
@@ -52,7 +52,8 @@ export function Ship({ draft, issues, fs, fsState }: { draft: Draft; issues: Iss
     if (!fs || badFolder) return;
     setBusy(true); setError(null);
     try {
-      const exists = await fs.stat(`${clean}/manifest.json`).then(() => true, () => false);
+      // The host answers a missing path with { exists: false } (it does not reject), so a resolved stat alone proves nothing.
+      const exists = await fs.stat(`${clean}/manifest.json`).then((st) => st?.exists !== false, () => false);
       if (exists && !replace) { setReplace(true); setBusy(false); return; }
       await fs.mkdir(clean, { recursive: true });
       for (const [path, text] of Object.entries(files)) await fs.write(`${clean}/${path}`, text, { createDirs: true });
