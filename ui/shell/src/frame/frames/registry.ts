@@ -8,6 +8,7 @@ import { wall } from "./wall/WallFrame";
 import { poster } from "./poster/PosterFrame";
 import { island } from "./island/IslandFrame";
 import { dial } from "./dial/DialFrame";
+import { sheet } from "./sheet/SheetFrame";
 
 export interface PaneHeadProps {
   item: ViewItem;
@@ -46,7 +47,7 @@ export interface FrameDef {
 // pieces (the ones above, ../../WindowCaption, ../../windowDrag, ../../sidebar/*), never ../../commands, ../../paneCommands,
 // ../../TopBand, ../../ViewActions, ../../Frame or ../../Panes. ../../commands imports paneCommands, which imports Panes,
 // which imports this file: a module loaded first then reads a half-initialised export (src/importOrder.ui.test.ts catches it).
-export const FRAMES: Partial<Record<PackFrame, FrameDef>> = { lamp, ruler, leaf, wall, poster, island, dial };
+export const FRAMES: Partial<Record<PackFrame, FrameDef>> = { lamp, ruler, leaf, wall, poster, island, dial, sheet };
 
 /** The frame's def, or null for classic and for a frame that is not registered yet. */
 export function frameDef(frame: PackFrame): FrameDef | null {

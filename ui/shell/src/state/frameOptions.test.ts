@@ -15,7 +15,7 @@ const errorsOf = (raw: unknown): string[] => { const r = parseFrameOptions("lamp
 describe("the frames", () => {
   it("are ten, each with a table of options that starts empty until its frame's task fills it", () => {
     expect(PACK_FRAMES).toEqual(["classic", "lamp", "ruler", "leaf", "wall", "poster", "island", "dial", "sheet", "tint"]);
-    const built = new Set(["lamp", "ruler", "leaf", "wall", "island", "dial"]);
+    const built = new Set(["lamp", "ruler", "leaf", "wall", "island", "dial", "sheet"]);
     for (const f of PACK_FRAMES) if (!built.has(f)) expect(FRAME_OPTIONS[f]).toEqual({});
   });
   it("give the ruler its closed and open widths, held to the mock's ranges", () => {
@@ -57,6 +57,13 @@ describe("the frames", () => {
     expect(parseFrameOptions("island", undefined)).toEqual({ ok: true, options: { glass: true } });
     expect(parseFrameOptions("island", { glass: false })).toEqual({ ok: true, options: { glass: false } });
     expect(frameOptionAttrs({ glass: false }, FRAME_OPTIONS.island)).toEqual({ "data-fo-glass": "false" });
+  });
+  it("give the sheet two options, the bar's dock and the grain, bottom and on unless a pack says otherwise", () => {
+    expect(FRAME_OPTIONS.sheet).toEqual({ dock: { kind: "choice", values: ["bottom", "top"], def: "bottom" }, grain: { kind: "bool", def: true } });
+    expect(parseFrameOptions("sheet", undefined)).toEqual({ ok: true, options: { dock: "bottom", grain: true } });
+    expect(parseFrameOptions("sheet", { dock: "top", grain: false })).toEqual({ ok: true, options: { dock: "top", grain: false } });
+    expect(parseFrameOptions("sheet", { dock: "left" })).toEqual({ ok: false, errors: ["frameOptions.dock must be one of bottom, top"] });
+    expect(frameOptionAttrs({ dock: "top", grain: false }, FRAME_OPTIONS.sheet)).toEqual({ "data-fo-dock": "top", "data-fo-grain": "false" });
   });
   it("say which field of the page each one reads", () => {
     expect(FRAME_FIELD).toEqual({ classic: "none", lamp: "pane", ruler: "pane", leaf: "pane", wall: "pane", poster: "pane", island: "focused", dial: "pane", sheet: "focused", tint: "pane" });

@@ -34,7 +34,9 @@ export const FRAME_OPTIONS: Record<PackFrame, Readonly<Record<string, OptionSpec
   island: { glass: { kind: "bool", def: true } },
   // Which bottom corner the dial's hub sits in; the arcs and the card mirror with it.
   dial: { corner: { kind: "choice", values: ["bottom-left", "bottom-right"], def: "bottom-left" } },
-  sheet: {}, tint: {},
+  // Where the sheet's bar sits at the start, and the mock's grain over the window; a person can drag the bar to the other edge.
+  sheet: { dock: { kind: "choice", values: ["bottom", "top"], def: "bottom" }, grain: { kind: "bool", def: true } },
+  tint: {},
 };
 
 type Parsed = { ok: true; options: FrameOptions } | { ok: false; errors: string[] };
