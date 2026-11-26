@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import type { InstalledApp } from "@mini/types";
+import type { ContextsTree, InstalledApp } from "@mini/types";
 import type { IslandMap } from "../../state/island";
 import type { ShellLayout, ViewItem } from "../../state/layout";
 import type { SbEntry } from "../../state/sidebarModel";
 import type { StripModel } from "@mini/types/topbar";
-import { chromeApps, chromeLists, focusedRows, newAction, rowState, splitMode, viewTitle, type ChromeList } from "./model";
+import { chromeApps, chromeLists, contextName, focusedRows, newAction, rowState, splitMode, viewTitle, type ChromeList } from "./model";
 
 // The store reads `location` at import time and the shell's DOM; the selectors under test are pure, so stand the signals in.
 vi.mock("../../state/store", async () => {
@@ -129,5 +129,19 @@ describe("splitMode", () => {
   });
   it("is null when the window has room for one pane only", () => {
     expect(splitMode(1, 1)).toBeNull();
+  });
+});
+
+describe("contextName", () => {
+  const tree = (active: ContextsTree["active"]) => ({
+    local: [{ id: "w1", name: "Home" }],
+    accounts: [{ id: "a1", user: { name: "Vinny", email: "v@x" }, orgs: [{ id: "o1", name: "Acme", role: "admin", workspaces: [{ id: "w2", name: "Ops", projects: [] }] }] }],
+    active,
+  }) as unknown as ContextsTree;
+  it("names the local workspace when one is active", () => expect(contextName(tree({ workspace: "w1" }))).toBe("Home"));
+  it("names the organisation when an account's workspace is active", () => expect(contextName(tree({ account: "a1", org: "o1", workspace: "w2" }))).toBe("Acme"));
+  it("is null without a tree or when the active context is unknown", () => {
+    expect(contextName(null)).toBeNull();
+    expect(contextName(tree({ account: "a9", org: "o9", workspace: "w9" }))).toBeNull();
   });
 });

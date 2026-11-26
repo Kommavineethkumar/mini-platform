@@ -1,17 +1,30 @@
 import { describe, expect, it } from "vitest";
 import { DRAWER_MAX, drawerWidth, NARROW_MAX, reduceDrawer, STRIP } from "./drawer";
 
-describe("leaf drawer", () => {
+describe("narrow-width drawer", () => {
   it("opens and closes with the strip button", () => {
     expect(reduceDrawer(false, { type: "toggle" })).toBe(true);
     expect(reduceDrawer(true, { type: "toggle" })).toBe(false);
   });
 
-  it("closes on Escape, a press on the stage and a chosen row, and stays closed if already closed", () => {
-    for (const type of ["escape", "stage", "pick"] as const) {
+  it("closes on a press on the stage and a chosen row, and stays closed if already closed", () => {
+    for (const type of ["stage", "pick"] as const) {
       expect(reduceDrawer(true, { type })).toBe(false);
       expect(reduceDrawer(false, { type })).toBe(false);
     }
+  });
+
+  it("closes on Escape only when nothing inside it took the key first", () => {
+    expect(reduceDrawer(true, { type: "escape", handled: false })).toBe(false);
+    expect(reduceDrawer(true, { type: "escape", handled: true })).toBe(true);
+    expect(reduceDrawer(false, { type: "escape", handled: false })).toBe(false);
+    expect(reduceDrawer(false, { type: "escape", handled: true })).toBe(false);
+  });
+
+  it("closes when focus moves outside it and its strip button, and stays open when it moves within", () => {
+    expect(reduceDrawer(true, { type: "focusout", inside: false })).toBe(false);
+    expect(reduceDrawer(true, { type: "focusout", inside: true })).toBe(true);
+    expect(reduceDrawer(false, { type: "focusout", inside: true })).toBe(false);
   });
 
   it("closes when the window widens past the narrow width, and never opens on a resize", () => {

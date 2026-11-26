@@ -1,6 +1,6 @@
 // Shared, pure selectors every theme frame reads, so a frame draws chrome without re-deriving what is open, current or busy.
 import { computed, type ReadonlySignal } from "@preact/signals";
-import type { InstalledApp } from "@mini/types";
+import type { ContextsTree, InstalledApp } from "@mini/types";
 import type { StripModel, TopbarAction } from "@mini/types/topbar";
 import type { IslandMap } from "../../state/island";
 import type { Mode, ShellLayout, ViewItem } from "../../state/layout";
@@ -80,3 +80,15 @@ export const frameUserName: ReadonlySignal<string> = computed(() => {
   const t = contexts.value;
   return t?.accounts[0]?.user.name ?? t?.accounts[0]?.user.email ?? "You";
 });
+
+/** The active context's name for a profile row's second line: the organisation when one is active, else the local
+ *  workspace; null when there is no tree or the active context is not found in it. */
+export function contextName(t: ContextsTree | null | undefined): string | null {
+  const act = t?.active;
+  if (!t || !act) return null;
+  const local = t.local.find((w) => w.id === act.workspace);
+  if (local) return local.name;
+  const org = t.accounts.find((a) => a.id === act.account)?.orgs.find((o) => o.id === act.org);
+  return org?.name ?? null;
+}
+export const frameContextName: ReadonlySignal<string | null> = computed(() => contextName(contexts.value));
