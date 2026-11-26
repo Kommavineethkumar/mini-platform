@@ -6,7 +6,7 @@
 // Everything it presses is an action the default chrome already offers (../actions.tsx), and everything it reads is a shared
 // selector (../model.ts); the current row scrolls into view through ../indicator.ts and is optimistic through ../useCurrent.ts.
 // The lens math and the open/close state are pure (./lens.ts).
-import { useEffect, useReducer, useRef } from "preact/hooks";
+import { useEffect, useId, useReducer, useRef } from "preact/hooks";
 import { AppIcon, Icon } from "@mini/kit";
 import { api } from "../../../api/client";
 import { keyOf, type SbEntry } from "../../../state/sidebarModel";
@@ -127,6 +127,7 @@ function Ruler() {
   const cover = useRef<HTMLButtonElement>(null);
   const run = useRef<HTMLDivElement>(null);
   const noMark = useRef<HTMLElement>(null);
+  const listsId = useId();
   const lens = useLens(nav);
   const pointerOver = useRef(false);
 
@@ -198,9 +199,9 @@ function Ruler() {
     <nav ref={nav} class="ruler" aria-label="Apps and lists" data-mini-region="shell.sidebar" data-mini-region-label="Apps"
       data-open={open ? "" : undefined} onPointerEnter={onPointerEnter} onPointerLeave={onPointerLeave} onPointerMove={onPointerMove}
       onFocusIn={onFocusIn} onFocusOut={onFocusOut} onKeyDown={onKeyDown}>
-      <button ref={cover} type="button" class="ruler-cover" aria-expanded={open} aria-controls="ruler-lists"
+      <button ref={cover} type="button" class="ruler-cover" aria-expanded={open} aria-controls={listsId}
         aria-label={open ? "Close the ruler" : "Open the ruler"} onClick={() => send({ type: "toggle" })} />
-      <div id="ruler-lists" class="ruler-in" inert={!open}>
+      <div id={listsId} class="ruler-in" inert={!open}>
         <div ref={run} class="ruler-run">
           {lists.map((l) => (
             <ListSection key={l.kind} list={l} currentKey={currentKey} add={l.kind === addTo ? add : null} onPick={pick} />

@@ -103,6 +103,26 @@ describe("refusing a pack", () => {
   });
 });
 
+describe("reading Spine", () => {
+  const spineFile = (): unknown => JSON.parse(readFileSync(join(here, "../themes/spine/theme.json"), "utf8"));
+
+  it("is a built-in in the ruler frame, with no errors", () => {
+    expect(errors(spineFile())).toEqual([]);
+    const s = pack(spineFile());
+    expect(packById("spine")).toEqual(s);
+    expect(s).toMatchObject({ id: "spine", name: "Spine", frame: "ruler" });
+  });
+
+  it("writes the mock's field, wash, hair and find into both modes", () => {
+    const css = themePackCss(pack(spineFile()));
+    const rules = (selector: string) => css.split("\n").filter((l) => l.startsWith(`${selector}{`)).join("\n");
+    const light = rules(':root:not(.dark)[data-theme-pack="spine"]');
+    const dark = rules(':root.dark[data-theme-pack="spine"]');
+    for (const want of ["--field:#f3f3f5", "--wash:#f3f3f5", "--hair:#e4e4e8", "--find:#ffe24d"]) expect(light).toContain(want);
+    for (const want of ["--field:#18181b", "--wash:#18181b", "--hair:#26262b", "--find:#ffe24d"]) expect(dark).toContain(want);
+  });
+});
+
 describe("the stylesheet", () => {
   const css = themePackCss(pack(nightFile()));
   const rule = (selector: string) => css.split("\n").find((l) => l.startsWith(`${selector}{`)) ?? "";
