@@ -1243,8 +1243,26 @@ const dialState = (page) => page.evaluate(() => {
   const dl = document.querySelector('.dl'), hub = document.querySelector('.dl-hub');
   return { open: dl?.hasAttribute('data-open') ?? false, expanded: hub?.getAttribute('aria-expanded'), fanInert: !!document.querySelector('.dl-fan')?.closest('[inert]'), onHub: document.activeElement === hub, active: document.activeElement?.closest('.dl-arc, .dl-card') ? document.activeElement.getAttribute('aria-label') ?? document.activeElement.className : null };
 });
-/** Wait out the opening stagger (the last item is delayed 11 × 28ms and moves for .26s). */
-const dialSettle = (page) => page.waitForTimeout(650);
+/**
+ * Wait out the opening stagger (the last item is delayed 11 × 28ms and moves for .26s): two frames for the transitions to start,
+ * then until the dial has none running. The ring's endless turn is an animation, not a transition, so it does not hold this up.
+ */
+const dialSettle = (page) => page.evaluate(() => new Promise((done) => {
+  const dl = document.querySelector('.dl');
+  const stop = performance.now() + 2000;
+  const idle = () => !dl?.getAnimations({ subtree: true }).some((a) => a instanceof CSSTransition && a.playState === 'running');
+  const poll = () => (idle() || performance.now() > stop ? done() : requestAnimationFrame(poll));
+  requestAnimationFrame(() => requestAnimationFrame(poll));
+}));
+
+/** Where focus is on the open dial: the Apps arc, the Actions arc, the card, the hub, or somewhere else. */
+const dialFocusIn = (page) => page.evaluate(() => {
+  const el = document.activeElement;
+  if (el === document.querySelector('.dl-hub')) return 'hub';
+  if (el?.closest('.dl-card')) return 'card';
+  const arc = el?.closest('.dl-arc');
+  return arc ? (arc.getAttribute('aria-label') ?? 'an arc') : 'elsewhere';
+});
 
 /** Open the dial by its hub; `settle` waits out the stagger, needed only where positions are measured (Playwright's clicks wait for a moving item). */
 async function dialOpen(page, problems, why, settle = false) {
@@ -1326,6 +1344,21 @@ CASES.dial = async (page, width) => {
       await page.keyboard.press('Home');
       if ((await dialState(page)).active !== labels[0]) problems.push('Home did not move to the first app on the arc');
     }
+    // Tab goes hub, apps, actions, card and stays inside the dial; Shift+Tab goes back one arc. The DOM order is the same when mirrored.
+    for (const corner of [null, 'bottom-right']) {
+      const how = corner ? ' with the dial in the bottom-right corner' : '';
+      if (corner) await page.evaluate((c) => document.documentElement.setAttribute('data-fo-corner', c), corner);
+      await page.evaluate(() => document.querySelector('.dl-hub')?.focus());
+      const seen = [await dialFocusIn(page)];
+      for (let n = 0; n < 3; n++) { await page.keyboard.press('Tab'); seen.push(await dialFocusIn(page)); }
+      if (seen.join(' > ') !== 'hub > Apps > Actions > card') problems.push(`Tab from the hub went ${seen.join(' > ')}, not hub > Apps > Actions > card${how}`);
+      if (!(await dialState(page)).open) problems.push(`Tab through the dial closed it${how}`);
+      await page.keyboard.press('Shift+Tab');
+      const back = await dialFocusIn(page);
+      if (back !== 'Actions') problems.push(`Shift+Tab from the card went to ${back}, not Actions${how}`);
+      if ((await dialState(page)).expanded !== 'true') problems.push(`the hub no longer says aria-expanded="true" after Tab${how}`);
+    }
+    await page.evaluate(() => document.documentElement.removeAttribute('data-fo-corner'));
     await page.keyboard.press('Escape');
     await twoFrames(page);
     const esc = await dialState(page);

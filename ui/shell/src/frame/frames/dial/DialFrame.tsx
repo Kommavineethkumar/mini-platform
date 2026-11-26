@@ -288,6 +288,11 @@ function Dial() {
       data-open={open ? "" : undefined} data-working={working ? "" : undefined} onFocusOut={focusOut} onClickCapture={pickCapture}>
       <i class="dl-guide" aria-hidden="true" />
       <i class="dl-guide dl-wide" aria-hidden="true" />
+      {/* The hub comes first in the DOM so Tab goes hub, apps, actions, card; its z-index keeps it drawn above the ring and the fan. */}
+      <button ref={hub} type="button" class="frame-hit dl-hub" aria-expanded={open} aria-controls={fanId} aria-label={hubLabel} title={hubLabel}
+        onClick={() => send({ type: "toggle" })}>
+        {here ? <AppIcon src={api.iconUrl(here.id)} size={22} fallback={categoryIcon(here)} /> : <Icon name="grid" size={22} />}
+      </button>
       <div id={fanId} class="dl-fan" inert={!open}>
         <nav ref={inner} class="dl-arc" aria-label="Apps" onKeyDown={innerKeys.onKeyDown} onFocusIn={innerKeys.onFocusIn}>
           {apps.map((a, k) => {
@@ -309,10 +314,6 @@ function Dial() {
         </div>
       </div>
       <Ring entries={sharedLists.flatMap((l) => l.entries)} />
-      <button ref={hub} type="button" class="frame-hit dl-hub" aria-expanded={open} aria-controls={fanId} aria-label={hubLabel} title={hubLabel}
-        onClick={() => send({ type: "toggle" })}>
-        {here ? <AppIcon src={api.iconUrl(here.id)} size={22} fallback={categoryIcon(here)} /> : <Icon name="grid" size={22} />}
-      </button>
     </section>
   );
 }
