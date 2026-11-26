@@ -223,8 +223,9 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
    * custom properties on the root so the kit follows. Each message replaces the last: a property the new one does not name
    * is removed, and null removes them all. The accent is not part of it; it comes in `accent` as before. Where a pack
    * places the app's main field is written as `data-pack-field` on the root (`top`, `bottom` or `island`), for the app's own
-   * stylesheet to follow, and removed when the pack places nothing. The shell no longer sends `layout`; this is kept for older shells. Which frame is on is written as `data-pack-frame` (a
-   * lowercase word), removed for no pack, the classic frame or a word that is not one.
+   * stylesheet to follow, and removed when the pack places nothing. The shell no longer sends `layout`: this is kept for third-party
+   * apps on older shells, and Mini's own apps no longer read `data-pack-field`. Which frame is on is written as
+   * `data-pack-frame` (a lowercase word), removed for no pack, the classic frame or a word that is not one.
    */
   let packProps: string[] = [];
   function applyPack(m: Envelope) {

@@ -324,7 +324,7 @@ describe("putting a pack on the page", () => {
     expect([attrs.has("data-pack-switcher"), attrs.has("data-pack-lists")]).toEqual([false, false]);
   });
 
-  it("still takes the retired marks off a page that was marked before, and still checks the words, but keeps neither key", () => {
+  it("still takes the retired marks off a page that was marked before, and loads any value of a retired key but keeps none", () => {
     const { doc, attrs } = fakeDoc();
     attrs.set("data-pack-switcher", "dock");
     attrs.set("data-pack-lists", "card");
@@ -332,8 +332,8 @@ describe("putting a pack on the page", () => {
     expect([attrs.has("data-pack-switcher"), attrs.has("data-pack-lists")]).toEqual([false, false]);
     const kept = parseThemePack(classicWith({ sidebar: "rail", switcher: "dock", lists: "card" }));
     expect(kept.ok ? kept.pack.layout : null).toEqual({ sidebar: "rail" });
-    const bad = parseThemePack(classicWith({ switcher: "wheel", lists: "sidebar" }));
-    expect(bad.ok ? [] : bad.errors).toEqual(["layout.switcher must be one of side, dock, island, strip, fan", "layout.lists must be one of drawer, card, shelf"]);
+    const junk = parseThemePack(classicWith({ switcher: "wheel", lists: 7, field: { a: 1 } }));
+    expect(junk.ok ? junk.pack.layout : null).toEqual({});
   });
 
   it("marks the root with a pack's working signal and narrow rule, and leaves Mini's own values unmarked", () => {
@@ -378,15 +378,15 @@ describe("putting a pack on the page", () => {
     const retired = ["switcher", "lists", "field"];
     expect(BUILTIN_PACKS.filter((p) => Object.keys(p.layout).some((k) => retired.includes(k))).map((p) => p.id)).toEqual([]);
   });
-  it("a pack that names a field place still reads, the place is dropped, and a word that was never one is refused", () => {
+  it("a pack that names a field place still reads, and the place is dropped, whatever the value", () => {
     for (const place of ["top", "bottom", "island"]) {
       const named = parseThemePack(changed((f) => { f.theme.layout = { field: place }; }));
       if (!named.ok) throw new Error(named.errors.join("; "));
       expect(named.pack.layout).toEqual({});
       expect(packFile(named.pack).theme.layout).toBeUndefined();
     }
-    const bad = parseThemePack(changed((f) => { f.theme.layout = { field: "middle" }; }));
-    expect(bad.ok ? [] : bad.errors).toEqual(["layout.field must be one of top, bottom, island"]);
+    const junk = parseThemePack(changed((f) => { f.theme.layout = { field: "middle" }; }));
+    expect(junk.ok ? junk.pack.layout : null).toEqual({});
   });
 
   it("does nothing without a document", () => {

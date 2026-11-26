@@ -35,9 +35,7 @@
    its pane rules (up to `… .panes[data-cols="1"] > .pane:not([data-dock])`, 0,7,0) would round and clear the panes; so would
    native.css's vibrancy (`html.mini-vibrant… .shell .pane:not([data-bare])`, up to 0,6,1). The second selector of each rule
    below outranks those whatever the load order: the stage (0,6,1), the panes (0,8,0), vibrancy (0,7,0). The first selector
-   (no material) is only 0,5,0; it holds because the other stage rules that reach a framed shell carry a material, and
-   sidebar.css's switcher placements (`:root[data-pack-switcher]… .shell.rail .main`, up to 0,6,0) never apply under a frame:
-   applyThemePack (state/themePack.ts) writes the data-pack-* marks under Classic only. */
+   (no material) is only 0,5,0; it holds because the other stage rules that reach a framed shell carry a material. */
 :root[data-frame]:not([data-frame="classic"]) .shell .main,
 :root[data-frame]:not([data-frame="classic"])[data-material] body .shell .main {
   top: calc(var(--frame-top, 0px) + var(--frame-inset, 0px) + var(--safe-top, 0px) + var(--frame-resume, 0px));

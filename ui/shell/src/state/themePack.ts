@@ -41,28 +41,24 @@ export interface PackPalette {
  */
 export interface PackLayout { sidebar?: PackSidebar; density?: PackDensity; working?: PackWorking; narrow?: PackNarrow }
 /**
- * Placements the classic shell once drew and frames now draw themselves. A saved pack may still name them, so the key and its
- * words are still checked (a refused pack would be dropped from the person's list), but neither is kept: the pack reads without
- * it and `packFile` writes it back without it.
+ * Placements the classic shell once drew and frames now draw themselves. A saved pack may still name them, so the key is
+ * accepted with any value (a refused pack would be dropped from the person's list), but it is not kept: the pack reads
+ * without it and `packFile` writes it back without it.
  */
-const RETIRED_LAYOUT: ReadonlyMap<string, readonly string[]> = new Map([
-  ["switcher", ["side", "dock", "island", "strip", "fan"]],
-  ["lists", ["drawer", "card", "shelf"]],
-  ["field", ["top", "bottom", "island"]],
-]);
+const RETIRED_LAYOUT: ReadonlySet<string> = new Set(["switcher", "lists", "field"]);
 export const PACK_SIDEBARS = ["full", "rail", "hidden"] as const;
 export type PackSidebar = (typeof PACK_SIDEBARS)[number];
 /**
  * Where the shell shows that an app is working, beside the activity pill in the top band (which stays, as it also carries
  * "needs you" and the way to the activity list). `pill` adds nothing; `dot` and `mark` sit on the app's button in the
- * switcher; `banner` is a line along the top edge of the app's pane. Drawn by the shell (sidebar.css).
+ * rail; `banner` is a line along the top edge of the app's pane. Drawn by the shell (sidebar.css).
  */
 export const PACK_WORKINGS = ["pill", "dot", "banner", "mark"] as const;
 export type PackWorking = (typeof PACK_WORKINGS)[number];
 /**
  * What the sidebar becomes in a window under 800 px. `drawer` is Mini's own rule: it hides and slides over from the side.
- * `sheet` hides it the same way and brings it up from the bottom edge. `strip` keeps the rail on screen (with a dock or
- * island switcher that is a bar along the bottom). A person's own "hide the sidebar" still wins over all three.
+ * `sheet` hides it the same way and brings it up from the bottom edge. `strip` keeps the rail on screen as a bar along
+ * the bottom. A person's own "hide the sidebar" still wins over all three.
  */
 export const PACK_NARROWS = ["drawer", "sheet", "strip"] as const;
 export type PackNarrow = (typeof PACK_NARROWS)[number];
@@ -196,7 +192,7 @@ function readLayout(raw: unknown, errors: string[]): PackLayout {
     else if (k === "density") { if ((PACK_DENSITIES as readonly unknown[]).includes(v)) out.density = v as PackDensity; else errors.push(`layout.density must be one of ${PACK_DENSITIES.join(", ")}`); }
     else if (k === "working") { if ((PACK_WORKINGS as readonly unknown[]).includes(v)) out.working = v as PackWorking; else errors.push(`layout.working must be one of ${PACK_WORKINGS.join(", ")}`); }
     else if (k === "narrow") { if ((PACK_NARROWS as readonly unknown[]).includes(v)) out.narrow = v as PackNarrow; else errors.push(`layout.narrow must be one of ${PACK_NARROWS.join(", ")}`); }
-    else if (RETIRED_LAYOUT.has(k)) { const words = RETIRED_LAYOUT.get(k) ?? []; if (!(words as readonly unknown[]).includes(v)) errors.push(`layout.${k} must be one of ${words.join(", ")}`); }
+    else if (RETIRED_LAYOUT.has(k)) continue;
     else errors.push(`layout.${k} is not a part a pack can place`);
   }
   return out;
