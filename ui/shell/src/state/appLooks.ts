@@ -139,7 +139,7 @@ const BASELINE = { accent: JSON.stringify({ accent: null }), contrast: JSON.stri
 
 /**
  * The `accent`, `contrast` and `pack` messages for one app's frames. With a theme pack on, the frame also hears the pack's
- * tokens, where it places an app's main field (`layout`, null when it places nothing) and which frame is on (`frame`, null with no pack), and the pack's accent stands in
+ * tokens, `layout` (always null: the shell no longer sends one, and null clears the mark an older app wrote) and which frame is on (`frame`, null with no pack), and the pack's accent stands in
  * only where the effective accent is the system's (a chosen accent still wins).
  */
 export function lookMessages(
@@ -152,7 +152,7 @@ export function lookMessages(
   return {
     accent: own.accent === null && pack ? (packAccent(pack, theme) ?? own) : own,
     contrast: { contrast: more ? ("more" as const) : null },
-    pack: { tokens: pack ? packTokens(pack, theme, { liquid, contrastMore: more }) : null, layout: pack?.layout.field ? { field: pack.layout.field } : null, frame: pack ? pack.frame : null },
+    pack: { tokens: pack ? packTokens(pack, theme, { liquid, contrastMore: more }) : null, layout: null, frame: pack ? pack.frame : null },
   };
 }
 

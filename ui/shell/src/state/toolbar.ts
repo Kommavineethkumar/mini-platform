@@ -9,7 +9,7 @@ import { callFrame, frameById, tapFrameMessages } from "../frame/bridge";
 import { columns } from "./layout";
 import { lockedNow } from "./audience";
 import { FRAME_FIELD } from "./frameOptions";
-import { packFieldPlace, packFrame } from "./themePack";
+import { packFrame } from "./themePack";
 import { appById, eventTaps, focusedId, isRuntimeWindow, layout, maxPanes, sidebarMode, toast, winW } from "./store";
 
 /** What each view's app published, by view (item) id. */
@@ -43,8 +43,6 @@ export interface BandView {
 export const bandView = computed<BandView | null>(() => {
   if (packFrame.value !== "classic") return null;
   if (isRuntimeWindow || lockedNow.value) return null;
-  // Pearl's island bar stays until its frame lands; a later task removes this together with `packFieldPlace`.
-  if (packFieldPlace.value === "bottom" || packFieldPlace.value === "island") return null;
   const tier = chromeTier(winW.value, coarsePointer());
   if (tier === "off") return null;
   const l = layout.value;

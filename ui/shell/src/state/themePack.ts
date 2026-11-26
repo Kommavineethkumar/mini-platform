@@ -39,7 +39,7 @@ export interface PackPalette {
  * Tier 2, first part: where the shell's own pieces sit, said in the choices Settings already offers. A pack names only the
  * ones it cares about. They are applied once, when a person chooses the pack (state/packLayout.ts), and stay theirs to change.
  */
-export interface PackLayout { sidebar?: PackSidebar; density?: PackDensity; field?: PackField; working?: PackWorking; narrow?: PackNarrow }
+export interface PackLayout { sidebar?: PackSidebar; density?: PackDensity; working?: PackWorking; narrow?: PackNarrow }
 /**
  * Placements the classic shell once drew and frames now draw themselves. A saved pack may still name them, so the key and its
  * words are still checked (a refused pack would be dropped from the person's list), but neither is kept: the pack reads without
@@ -48,16 +48,10 @@ export interface PackLayout { sidebar?: PackSidebar; density?: PackDensity; fiel
 const RETIRED_LAYOUT: ReadonlyMap<string, readonly string[]> = new Map([
   ["switcher", ["side", "dock", "island", "strip", "fan"]],
   ["lists", ["drawer", "card", "shelf"]],
+  ["field", ["top", "bottom", "island"]],
 ]);
 export const PACK_SIDEBARS = ["full", "rail", "hidden"] as const;
 export type PackSidebar = (typeof PACK_SIDEBARS)[number];
-/**
- * Where an app puts its main field (the Browser's address bar, the Agent's message box). The shell draws neither, so it
- * only passes the word on in the `pack` message (CONTRACT § 5) and each app that has such a field follows it in its own
- * stylesheet. Left out, every app keeps its own place for it. `island` is `bottom` drawn as a floating capsule.
- */
-export const PACK_FIELDS = ["top", "bottom", "island"] as const;
-export type PackField = (typeof PACK_FIELDS)[number];
 /**
  * Where the shell shows that an app is working, beside the activity pill in the top band (which stays, as it also carries
  * "needs you" and the way to the activity list). `pill` adds nothing; `dot` and `mark` sit on the app's button in the
@@ -203,7 +197,6 @@ function readLayout(raw: unknown, errors: string[]): PackLayout {
     else if (k === "working") { if ((PACK_WORKINGS as readonly unknown[]).includes(v)) out.working = v as PackWorking; else errors.push(`layout.working must be one of ${PACK_WORKINGS.join(", ")}`); }
     else if (k === "narrow") { if ((PACK_NARROWS as readonly unknown[]).includes(v)) out.narrow = v as PackNarrow; else errors.push(`layout.narrow must be one of ${PACK_NARROWS.join(", ")}`); }
     else if (RETIRED_LAYOUT.has(k)) { const words = RETIRED_LAYOUT.get(k) ?? []; if (!(words as readonly unknown[]).includes(v)) errors.push(`layout.${k} must be one of ${words.join(", ")}`); }
-    else if (k === "field") { if ((PACK_FIELDS as readonly unknown[]).includes(v)) out.field = v as PackField; else errors.push(`layout.field must be one of ${PACK_FIELDS.join(", ")}`); }
     else errors.push(`layout.${k} is not a part a pack can place`);
   }
   return out;
@@ -408,11 +401,6 @@ export const themePackPref = signal<string | null>(readChoice());
 export const packNarrowRule = computed<PackNarrow | null>(() => {
   const id = themePackPref.value;
   return (id ? allPacks.value.find((p) => p.id === id)?.layout.narrow : undefined) ?? null;
-});
-/** Where the chosen pack places an app's main field (`layout.field`), or null when it leaves each app its own place. */
-export const packFieldPlace = computed<PackField | null>(() => {
-  const id = themePackPref.value;
-  return (id ? allPacks.value.find((p) => p.id === id)?.layout.field : undefined) ?? null;
 });
 /** The chosen pack's frame; "classic" (Mini's own drawing) with no pack. A choice naming a pack that was refused is no choice. */
 export const packFrame = computed<PackFrame>(() => {

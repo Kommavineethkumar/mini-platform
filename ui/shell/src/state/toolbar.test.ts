@@ -13,7 +13,7 @@ vi.mock("../frame/bridge", () => ({ callFrame: async () => ({}), frameById: () =
 vi.mock("./audience", async () => ({ lockedNow: (await import("@preact/signals")).signal(false) }));
 vi.mock("./themePack", async () => {
   const { signal } = await import("@preact/signals");
-  return { packFrame: signal("classic"), packFieldPlace: signal("top") };
+  return { packFrame: signal("classic") };
 });
 
 const { frameTier, hostedIds } = await import("./toolbar");

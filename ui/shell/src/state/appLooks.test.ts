@@ -90,11 +90,11 @@ describe("effectiveLook and lookMessages", () => {
     // Light and dark differ.
     expect(lookMessages("dev.c.app", "light", looks, "system", "system", night, false).pack.tokens).toMatchObject({ ground: night.light.ground });
   });
-  it("a theme pack that places the field says where, and one that does not sends no layout", () => {
+  it("the pack message sends no layout, even for a pack that names a field place", () => {
     const night = nightPack();
     expect(lookMessages("dev.c.app", "dark", looks, "system", "system", night, false).pack.layout).toBeNull();
     const low = { ...night, layout: { ...night.layout, field: "bottom" as const } };
-    expect(lookMessages("dev.c.app", "dark", looks, "system", "system", low, false).pack.layout).toEqual({ field: "bottom" });
+    expect(lookMessages("dev.c.app", "dark", looks, "system", "system", low, false).pack.layout).toBeNull();
   });
   it("tells the app which frame is on: the pack's frame, or null with no pack", () => {
     const lamp = { ...nightPack(), frame: "lamp" as const };

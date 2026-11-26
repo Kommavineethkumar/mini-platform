@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { contrastRatio } from "@mini/kit";
-import { BUILTIN_PACKS, PACK_LS, PACK_RADIUS_MAX, PACK_STYLE_ID, addUserPack, allPacks, applyThemePack, dropUserPack, installedPacks, isUserPack, packById, readInstalledPacks, reloadThemePacksForTests, setInstalledPacks, packFile, parseThemePack, setThemePack, packFieldPlace, packFrame, themePackCss, themePackPref, userPacks, USER_PACKS_LS, type ThemePack } from "./themePack";
+import { BUILTIN_PACKS, PACK_LS, PACK_RADIUS_MAX, PACK_STYLE_ID, addUserPack, allPacks, applyThemePack, dropUserPack, installedPacks, isUserPack, packById, readInstalledPacks, reloadThemePacksForTests, setInstalledPacks, packFile, parseThemePack, setThemePack, packFrame, themePackCss, themePackPref, userPacks, USER_PACKS_LS, type ThemePack } from "./themePack";
 import { FRAME_OPTIONS } from "./frameOptions";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -378,26 +378,13 @@ describe("putting a pack on the page", () => {
     const retired = ["switcher", "lists", "field"];
     expect(BUILTIN_PACKS.filter((p) => Object.keys(p.layout).some((k) => retired.includes(k))).map((p) => p.id)).toEqual([]);
   });
-  it("the chosen pack's place for the field is known to the shell, and is nothing with no pack or a pack that does not say", () => {
-    expect(packFieldPlace.value).toBeNull();
-    const isle = addUserPack({ kind: "pack", theme: { extends: "night", id: "night-isle", name: "Night, island field", layout: { field: "island" } } });
-    if (!isle.ok) throw new Error(isle.errors.join("; "));
-    setThemePack("night-isle");
-    expect(packFieldPlace.value).toBe("island");
-    setThemePack("night");
-    expect(packFieldPlace.value).toBeNull();
-    setThemePack(null);
-    expect(packFieldPlace.value).toBeNull();
-    expect(dropUserPack("night-isle")).toBe(true);
-  });
-  it("a pack says where an app's main field goes (top, bottom or island), and the word survives being saved as a file", () => {
-    const low = parseThemePack(changed((f) => { f.theme.layout = { field: "bottom" }; }));
-    if (!low.ok) throw new Error(low.errors.join("; "));
-    expect(low.pack.layout.field).toBe("bottom");
-    const again = parseThemePack(JSON.parse(JSON.stringify(packFile(low.pack))));
-    expect(again.ok && again.pack.layout.field).toBe("bottom");
-    const isle = parseThemePack(changed((f) => { f.theme.layout = { field: "island" }; }));
-    expect(isle.ok && isle.pack.layout.field).toBe("island");
+  it("a pack that names a field place still reads, the place is dropped, and a word that was never one is refused", () => {
+    for (const place of ["top", "bottom", "island"]) {
+      const named = parseThemePack(changed((f) => { f.theme.layout = { field: place }; }));
+      if (!named.ok) throw new Error(named.errors.join("; "));
+      expect(named.pack.layout).toEqual({});
+      expect(packFile(named.pack).theme.layout).toBeUndefined();
+    }
     const bad = parseThemePack(changed((f) => { f.theme.layout = { field: "middle" }; }));
     expect(bad.ok ? [] : bad.errors).toEqual(["layout.field must be one of top, bottom, island"]);
   });
@@ -628,7 +615,7 @@ describe("a pack's frame, options and extra tokens", () => {
     const mem = new Map<string, string>();
     vi.stubGlobal("localStorage", { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v), removeItem: (k: string) => void mem.delete(k) });
     try {
-      const saved = classicWith({ sidebar: "rail", working: "dot", switcher: "dock", lists: "card" });
+      const saved = classicWith({ sidebar: "rail", working: "dot", switcher: "dock", lists: "card", field: "island" });
       saved.theme.id = "kept";
       saved.theme.name = "Kept";
       mem.set(USER_PACKS_LS, JSON.stringify([saved]));
@@ -641,7 +628,7 @@ describe("a pack's frame, options and extra tokens", () => {
       // Written again (here: another pack is added), the saved list no longer carries either key.
       expect(addUserPack(changed((f) => { f.theme.id = "other"; f.theme.name = "Other"; })).ok).toBe(true);
       const stored: unknown = JSON.parse(mem.get(USER_PACKS_LS) ?? "[]");
-      expect(JSON.stringify(stored)).not.toMatch(/switcher|lists/);
+      expect(Array.isArray(stored) ? stored.map((s: { theme: { layout?: unknown } }) => s.theme.layout)[0] : null).toEqual({ sidebar: "rail", working: "dot" });
       expect(Array.isArray(stored) ? stored.map((s: { theme: { id: string } }) => s.theme.id) : []).toEqual(["kept", "other"]);
     } finally {
       vi.unstubAllGlobals();
