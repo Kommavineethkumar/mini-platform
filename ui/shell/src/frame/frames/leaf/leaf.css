@@ -30,9 +30,10 @@
   display: flex; flex-direction: column; box-sizing: border-box; width: var(--leaf-w); padding: calc(16px + var(--frame-traffic-top, 0px)) 0 0 20px;
   background: var(--ground);
 }
-/* The mock's .shell::after: the margin line, full height, 1.5px, a little faded. */
+/* The mock's .shell::after: the margin line, full height, 1.5px, a little faded, from 1px left of the leaf's edge (left: leaf - 1px),
+   so it overhangs the right edge by half a pixel and covers the same two device pixels the mock's does at 1x. */
 :root[data-frame="leaf"] .leaf::after {
-  content: ""; position: absolute; z-index: 1; top: 0; bottom: 0; right: 0; width: 1.5px; pointer-events: none;
+  content: ""; position: absolute; z-index: 1; top: 0; bottom: 0; right: -0.5px; width: 1.5px; pointer-events: none;
   background: color-mix(in srgb, var(--sys-accent) 78%, transparent);
 }
 :root[data-frame="leaf"] .leaf-strip { display: none; }
@@ -65,7 +66,7 @@
 }
 :root[data-frame="leaf"] .leaf-hit:focus-visible { outline: 2px solid var(--focus-ring, var(--sys-accent)); outline-offset: -2px; }
 :root[data-frame="leaf"] .leaf-lb {
-  position: relative; display: inline-flex; align-items: center; gap: 8px; min-width: 0;
+  position: relative; display: block; min-width: 0;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 :root[data-frame="leaf"] .leaf-hit:hover .leaf-lb { text-decoration: underline; text-decoration-color: var(--sys-accent); text-underline-offset: 4px; }
@@ -122,10 +123,7 @@
   display: flex; align-items: center; gap: 10px; width: 100%; height: 44px; padding: 0; border: 0; background: none;
   color: var(--ink); font: inherit; font-size: calc(13.5px * var(--text-scale, 1)); text-align: left; cursor: pointer;
 }
-:root[data-frame="leaf"] .leaf-av {
-  display: grid; place-items: center; flex: none; width: 26px; height: 26px; border-radius: 50%;
-  box-shadow: inset 0 0 0 1.5px var(--sys-accent); color: var(--sys-accent); font-style: normal; font-size: calc(12px * var(--text-scale, 1)); font-weight: 600;
-}
+:root[data-frame="leaf"] .leaf-me svg { flex: none; width: 18px; height: 18px; color: var(--muted); }
 /* The name, and under it the active organisation or workspace, smaller. */
 :root[data-frame="leaf"] .leaf-who { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
 :root[data-frame="leaf"] .leaf-ctx {
@@ -147,6 +145,8 @@
     transform: translateX(-100%); visibility: hidden;
     transition: transform .28s var(--leaf-ease), visibility 0s .28s;
   }
+  /* The drawer's line stays inside its right edge. */
+  :root[data-frame="leaf"] .leaf::after { right: 0; }
   :root[data-frame="leaf"] .leaf[data-open] { transform: none; visibility: visible; transition: transform .28s var(--leaf-ease), visibility 0s; }
 }
 

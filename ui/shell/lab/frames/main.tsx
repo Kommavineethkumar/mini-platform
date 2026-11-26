@@ -34,9 +34,11 @@ const BROWSER_TOPBAR = { actions: [
   { id: "new-tab", title: "New tab", icon: "plus", action: "newTab" },
   { id: "reload", title: "Reload", icon: "refresh", action: "reload" }, { id: "share", title: "Share", icon: "share", action: "share" },
 ] };
+// The Agent declares a "New chat" with a plus as well, so the "+" on the Chats list has one to press (each list's "+" is its owning app's).
+const AGENT_TOPBAR = { actions: [{ id: "new-chat", title: "New chat", icon: "plus", action: "newChat" }] };
 const BROWSER = "dev.mini.browser";
 const AGENT = "dev.mini.agent";
-const APPS: InstalledApp[] = [app(BROWSER, "Browser", BROWSER_TOPBAR), app(AGENT, "Agent"), app("dev.mini.notes", "Notes"), app("dev.mini.files", "Files"), app("dev.mini.terminal", "Terminal"), app("dev.mini.editor", "Editor")];
+const APPS: InstalledApp[] = [app(BROWSER, "Browser", BROWSER_TOPBAR), app(AGENT, "Agent", AGENT_TOPBAR), app("dev.mini.notes", "Notes"), app("dev.mini.files", "Files"), app("dev.mini.terminal", "Terminal"), app("dev.mini.editor", "Editor")];
 
 const entry = (kind: SbEntry["kind"], appId: string, n: number, title: string, extra: Partial<SbEntry> = {}): SbEntry => ({ appId, id: `${kind}-${n}`, kind, title, ...extra });
 const ENTRIES: SbEntry[] = [
@@ -47,6 +49,7 @@ const ENTRIES: SbEntry[] = [
   entry("chat", AGENT, 1, "Plan the release", { subtitle: "2 minutes ago" }),
   entry("chat", AGENT, 2, "Fix the flaky test", { subtitle: "Yesterday" }),
   entry("chat", AGENT, 3, "Summarise the thread", { subtitle: "Monday" }),
+  entry("chat", AGENT, 4, "Plan the release of every theme frame across all window widths and pointers", { subtitle: "Last week" }),
   entry("item", BROWSER, 1, "Bookmarks"),
   entry("item", BROWSER, 2, "History"),
   entry("item", BROWSER, 3, "Downloads"),
@@ -67,6 +70,12 @@ store.layout.value = { mode: Math.max(1, panes) as Mode, items: PANE_ITEMS.slice
 store.focusedId.value = panes > 0 ? "b1" : null;
 // The Browser publishes its page's title, as the real one does, so a pane head can show "Browser / page".
 store.titles.value = { b1: { title: "Pull request 18" } };
+// A person and a workspace, so a frame's foot has a name and, under it, the context's name (model.ts frameUserName, frameContextName).
+store.contexts.value = {
+  local: [{ id: "w1", name: "Personal" }],
+  accounts: [{ id: "acc1", portalUrl: "https://portal.example", user: { id: "u1", email: "vinny@example.com", name: "Vinny" }, orgs: [] }],
+  active: { workspace: "w1" },
+};
 store.themePref.value = params.get("dark") === "1" ? "dark" : "light";
 if (params.get("working") === "1") store.islands.value = { [AGENT]: { appId: AGENT, kind: "working", text: "Reading the repository", at: Date.now() } };
 const pack = params.get("pack");

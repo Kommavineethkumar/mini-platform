@@ -61,7 +61,12 @@ export function viewTitle(item: ViewItem, live: Readonly<Record<string, { title:
  */
 export function newAction(strip: { appId: string; model: Pick<StripModel, "visible" | "more"> } | null, appId: string | null): TopbarAction | null {
   if (!strip || !appId || strip.appId !== appId) return null;
-  return [...strip.model.visible, ...strip.model.more].find((a) => a.icon === "plus") ?? null;
+  return plusAction(strip.model);
+}
+
+/** The first action of a strip drawn with a plus (shown or behind More), the one an app offers for "new"; null when none is. */
+export function plusAction(model: Pick<StripModel, "visible" | "more">): TopbarAction | null {
+  return [...model.visible, ...model.more].find((a) => a.icon === "plus") ?? null;
 }
 
 /** The layout a frame's split button asks for: one pane splits into two, a split goes back to one; null when only one fits. */

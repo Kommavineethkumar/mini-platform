@@ -353,6 +353,67 @@ CASES.ruler = async (page, width) => {
 // finger), the current one underlined by the wave. At 720 and below it folds into a 44px strip whose button opens it over the
 // stage as a drawer; Escape closes it and puts focus back on the button. A pane head is at least 48px tall.
 const LEAF = { width: 236, strip: 44 };
+/** A chat whose title is far longer than the leaf is wide: its label must ellipsise (text-overflow applies to a block label, not to bare text in a flex one), and the wave drawn on the label must not run past the row. */
+const assertLeafEllipsis = (page) => page.evaluate(() => {
+  const lb = [...document.querySelectorAll('.leaf-row .leaf-lb')].find((l) => (l.textContent ?? '').startsWith('Plan the release of every'));
+  if (!lb) return 'no row with the long chat title';
+  const cs = getComputedStyle(lb);
+  const hit = lb.closest('.leaf-hit');
+  if (!(lb.scrollWidth > lb.clientWidth)) return `the long chat title is not clipped (scrollWidth ${lb.scrollWidth} <= clientWidth ${lb.clientWidth})`;
+  if (cs.textOverflow !== 'ellipsis') return `the long chat title's text-overflow is ${cs.textOverflow}, not ellipsis`;
+  if (hit && lb.getBoundingClientRect().right > hit.getBoundingClientRect().right + 0.5) return 'the long chat title runs past its row';
+  return '';
+});
+/** A tick marks the focused pane's head only when there is more than one pane: none with one, on the focused head with two. */
+async function assertLeafTick(page, width) {
+  const problems = [];
+  const ticks = () => page.evaluate(() => ({ all: document.querySelectorAll('.leaf-head .leaf-tick').length, browser: document.querySelectorAll('.leaf-head[data-app="browser"] .leaf-tick').length, heads: document.querySelectorAll('.leaf-head').length }));
+  const settle = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  const saved = await page.evaluate(() => window.__lab.store.layout.value);
+  await page.evaluate(() => { const l = window.__lab.store.layout.value; window.__lab.store.layout.value = { mode: 1, items: l.items.slice(0, 1) }; });
+  await settle();
+  const one = await ticks();
+  if (one.heads !== 1) problems.push(`one pane draws ${one.heads} heads`);
+  if (one.all !== 0) problems.push('a single pane head has a tick');
+  await page.evaluate((l) => { window.__lab.store.layout.value = l; }, saved);
+  await settle();
+  const two = await ticks();
+  // The narrow width fits one pane, so only the wide widths can show two.
+  if (two.heads > 1) {
+    if (two.all !== 1 || two.browser !== 1) problems.push(`with ${two.heads} panes ${two.all} heads have a tick (${two.browser} on the focused Browser), not just the focused one`);
+  } else if (width > 720) problems.push(`the lab's two panes drew ${two.heads} head at ${width}`);
+  return problems;
+}
+
+/** A tab's close "×": drawn at rest on the current row, on the others only under the pointer or the keyboard (a screen with no hover draws it on every row). */
+async function assertLeafClose(page, narrow) {
+  const problems = [];
+  const settle = () => page.waitForFunction(() => [...document.querySelectorAll('.leaf-x')].every((x) => x.getAnimations().length === 0), null, { timeout: 2000 }).catch(() => {});
+  await page.mouse.move(1, 1);
+  await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+  await settle();
+  const rest = await page.evaluate(() => {
+    const rows = [...document.querySelectorAll('.leaf-sec[data-kind="tab"] .leaf-row')];
+    const op = (r) => { const x = r.querySelector('.leaf-x'); return x ? Number(getComputedStyle(x).opacity) : null; };
+    const cur = rows.find((r) => r.querySelector('.leaf-hit[aria-current="true"]'));
+    const other = rows.find((r) => !r.querySelector('.leaf-hit[aria-current="true"]'));
+    return { noHover: matchMedia('(hover: none)').matches, cur: cur ? op(cur) : undefined, other: other ? op(other) : undefined, otherIndex: other ? rows.indexOf(other) : -1 };
+  });
+  if (rest.cur === undefined || rest.cur === null) problems.push('the current tab row has no close mark');
+  else if (rest.cur !== 1) problems.push(`the current tab's close mark is at opacity ${rest.cur} at rest, not 1`);
+  if (rest.other === undefined || rest.other === null) problems.push('no other tab row with a close mark');
+  else if (rest.other !== (rest.noHover ? 1 : 0)) problems.push(`another tab's close mark is at opacity ${rest.other} at rest, not ${rest.noHover ? 'drawn' : 'hidden'}`);
+  if (!narrow && rest.otherIndex >= 0 && rest.other === 0) {
+    const row = page.locator('.leaf-sec[data-kind="tab"] .leaf-row').nth(rest.otherIndex);
+    await row.hover();
+    await settle();
+    const hovered = await row.locator('.leaf-x').evaluate((x) => Number(getComputedStyle(x).opacity));
+    if (hovered !== 1) problems.push(`a hovered tab's close mark is at opacity ${hovered}, not 1`);
+    await page.mouse.move(1, 1);
+  }
+  return problems;
+}
+
 CASES.leaf = async (page, width) => {
   const problems = [];
   const coarse = await isCoarse(page);
@@ -361,14 +422,22 @@ CASES.leaf = async (page, width) => {
   const want = narrow ? LEAF.strip : LEAF.width;
   if (!main) problems.push('no .main');
   else if (!near(main.left, want)) problems.push(`the stage starts ${main.left}px from the left, not ${want}`);
+  // The mock's line is `left: leaf - 1px; width: 1.5px`: from 1px inside the leaf's right edge to half a pixel past it, so the two device
+  // pixels x=235 and 236 at 1x. Measured from the leaf's own box (the drawer is off screen while shut). At the narrow width it stays
+  // inside the drawer's right edge.
   const line = await page.evaluate(() => {
     const el = document.querySelector('.leaf');
     if (!el) return null;
     const cs = getComputedStyle(el, '::after');
-    return { width: parseFloat(cs.width), right: cs.right };
+    const w = el.getBoundingClientRect().width;
+    return { width: parseFloat(cs.width), right: parseFloat(cs.right), left: w - parseFloat(cs.right) - parseFloat(cs.width), edge: w - parseFloat(cs.right), leaf: w };
   });
   if (!line) problems.push('no .leaf');
-  else if (!near(line.width, 1.5, 0.5) || line.right !== '0px') problems.push(`the margin line is ${line.width}px at right ${line.right}, not 1.5px at the edge`);
+  else if (narrow) {
+    if (!near(line.width, 1.5, 0.5) || !near(line.edge, line.leaf, 0.5)) problems.push(`the drawer's margin line is ${line.width}px wide ending ${line.edge}px of ${line.leaf}px, not 1.5px at the edge`);
+  } else if (!near(line.width, 1.5, 0.01) || !near(line.left, LEAF.width - 1, 0.5)) {
+    problems.push(`the margin line is ${line.width}px wide from ${line.left}px, not 1.5px from ${LEAF.width - 1}px`);
+  }
   const cover = await boxOf(page, '.leaf-cover');
   if (narrow) {
     if (!cover || !near(cover.width, 44) || !near(cover.height, 44)) problems.push(`the strip button is ${cover ? `${cover.width}x${cover.height}` : 'missing'}, not 44x44`);
@@ -381,6 +450,7 @@ CASES.leaf = async (page, width) => {
       return { open: !!n?.hasAttribute('data-open') && !n.hasAttribute('inert'), expanded: b?.getAttribute('aria-expanded') };
     });
     if (!open.open || open.expanded !== 'true') problems.push('the strip button did not open the drawer');
+    { const e = await assertLeafEllipsis(page); if (e) problems.push(e); }
     const main2 = await boxOf(page, '.shell .main');
     if (main2 && !near(main2.left, LEAF.strip)) problems.push(`the open drawer moved the stage to ${main2.left}px`);
     await page.keyboard.press('Escape');
@@ -403,6 +473,16 @@ CASES.leaf = async (page, width) => {
       const after = await page.evaluate(() => ({ menu: !!document.querySelector('[role="menu"]'), open: !!document.querySelector('.leaf')?.hasAttribute('data-open') }));
       if (after.menu) problems.push('Escape did not close the account menu');
       if (!after.open) problems.push('Escape in the account menu closed the drawer too');
+      else {
+        // With the menu gone, a second Escape closes the drawer and puts focus on the strip button.
+        await page.keyboard.press('Escape');
+        const second = await page.evaluate(() => ({ shut: !document.querySelector('.leaf')?.hasAttribute('data-open'), focus: document.activeElement?.classList.contains('leaf-cover') ?? false }));
+        if (!second.shut) problems.push('a second Escape did not close the drawer');
+        if (!second.focus) problems.push('focus is not on the strip button after the second Escape');
+        // The tab-out step below needs it open again.
+        await page.locator('.leaf-cover').click();
+        await page.waitForFunction(() => document.querySelector('.leaf')?.hasAttribute('data-open'), null, { timeout: 3000 }).catch(() => {});
+      }
     }
     // Tabbing out of the drawer into the stage closes it.
     const tabbed = await page.evaluate(() => {
@@ -420,6 +500,7 @@ CASES.leaf = async (page, width) => {
     const leaf = await boxOf(page, '.leaf');
     if (!leaf || !near(leaf.width, LEAF.width)) problems.push(`the leaf is ${leaf?.width}px wide, not ${LEAF.width}`);
     if (cover && cover.width > 0) problems.push('the strip button shows at a wide width');
+    { const e = await assertLeafEllipsis(page); if (e) problems.push(e); }
     const rowH = coarse ? 44 : 32;
     const row = await boxOf(page, '.leaf-row');
     if (!row) problems.push('no .leaf-row');
@@ -439,13 +520,27 @@ CASES.leaf = async (page, width) => {
   const marks = await page.evaluate(() => ({
     crumb: document.querySelector('.leaf-head[data-app="browser"] .leaf-ttl')?.textContent?.replace(/\s+/g, ' ').trim() ?? '',
     add: !!document.querySelector('.leaf-sec[data-kind="tab"] .leaf-add'),
+    addChat: !!document.querySelector('.leaf-sec[data-kind="chat"] .leaf-add'),
+    foot: {
+      glyph: !!document.querySelector('.leaf-me svg'),
+      ring: !!document.querySelector('.leaf-av'),
+      name: document.querySelector('.leaf-me .leaf-lb')?.textContent?.trim() ?? '',
+      second: document.querySelector('.leaf-me .leaf-ctx')?.textContent?.trim() ?? '',
+    },
     mark: document.querySelectorAll('.leaf-row .leaf-mk').length > 0,
     order: [...document.querySelectorAll('.leaf-sec')].map((s) => s.getAttribute('data-kind')).join(','),
   }));
   if (!/^Browser\s*\/\s*\S/.test(marks.crumb)) problems.push(`the Browser pane head reads "${marks.crumb}", not "Browser / page"`);
   if (!marks.add) problems.push('Tabs has no "+" for New tab');
+  if (!marks.addChat) problems.push('Chats has no "+" for New chat');
+  if (!marks.foot.glyph) problems.push('the foot has no person glyph');
+  if (marks.foot.ring) problems.push('the foot still draws an avatar ring');
+  if (!marks.foot.name) problems.push('the foot shows no name');
+  if (!marks.foot.second) problems.push('the foot shows no second line (the workspace)');
   if (!marks.mark) problems.push('no hand-drawn list marks');
   if (!marks.order.startsWith('tab,chat,app')) problems.push(`the sections run ${marks.order}, not Tabs, Chats, Apps, then the app's own`);
+  problems.push(...await assertLeafTick(page, width));
+  problems.push(...await assertLeafClose(page, narrow));
   problems.push(...await assertMoreActions(page, width, '.leaf-head[data-app="browser"]'));
   return problems;
 };

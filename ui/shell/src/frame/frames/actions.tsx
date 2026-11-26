@@ -4,14 +4,16 @@
 // Frame.tsx, Panes.tsx or `commands` (see registry.ts).
 import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useState } from "preact/hooks";
+import { topbarSettingKey, topbarStripModel } from "@mini/types/topbar";
 import type { SbEntry } from "../../state/sidebarModel";
-import { layout, maxPanes, paletteOpen, setMode } from "../../state/store";
-import { pressTopbarAction, strip, wireTopbarActions } from "../../state/topbarActions";
+import { appById, layout, maxPanes, paletteOpen, setMode, winW } from "../../state/store";
+import { pressTopbarAction, storedSettings, strip, wireTopbarActions } from "../../state/topbarActions";
+import { stripCapacity } from "../../state/topbarActionsModel";
 import { useMoreActions } from "../MoreActions";
 import { AccountMenu } from "../sidebar/AccountMenu";
 import { sidebarCommand } from "../sidebar/commands";
 import { windowDrag } from "../windowDrag";
-import { newAction, splitMode } from "./model";
+import { newAction, plusAction, splitMode } from "./model";
 
 export { attention, useAppButton, type AppButtonHandlers } from "../sidebar/appButton";
 
@@ -31,6 +33,24 @@ export function useNewAction(appId: string | null): { label: string; press: () =
   const a = newAction(strip.value, appId);
   if (!a || !appId) return null;
   return { label: a.title, press: () => void pressTopbarAction(appId, a) };
+}
+
+/**
+ * Each app's own "new" action, for a list whose owner is not the focused app (Chats while a Browser is focused): a function from
+ * an app id to its action and how to press it, or null when the app offers none. Pressing it opens or runs the app's action as
+ * the top band's button would, whichever app has the keyboard.
+ */
+export function useNewActionOf(): (appId: string | null) => { label: string; press: () => void } | null {
+  useEffect(() => { wireTopbarActions(); }, []);
+  const capacity = stripCapacity(winW.value);
+  const byId = appById.value;
+  const stored = storedSettings.value;
+  return (appId) => {
+    const app = appId ? byId.get(appId) : undefined;
+    if (!appId || !app?.enabled) return null;
+    const a = plusAction(topbarStripModel(app.manifest, stored[topbarSettingKey(appId)], capacity));
+    return a ? { label: a.title, press: () => void pressTopbarAction(appId, a) } : null;
+  };
 }
 
 /** The split toggle: one pane to two and back, as the top band's layout buttons do; null when only one pane fits. */

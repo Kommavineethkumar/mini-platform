@@ -6,14 +6,14 @@
 // Everything it presses is an action the default chrome already offers (../actions.tsx), and everything it reads is a shared
 // selector (../model.ts); the current row scrolls into view through ../indicator.ts and is optimistic through ../useCurrent.ts.
 // The drawer's open/close rules are pure (../drawer.ts).
-import { useEffect, useId, useReducer, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useLayoutEffect, useReducer, useRef, useState } from "preact/hooks";
 import { Icon, formatShortcut } from "@mini/kit";
 import { keyOf, type SbEntry } from "../../../state/sidebarModel";
 import { openApp } from "../../../state/launcher";
 import { focused, itemTitle } from "../../../state/store";
 import { UpdateButton } from "../../UpdateButton";
 import { WindowCaption } from "../../WindowCaption";
-import { AccountMenuButton, attention, closeEntry, MoreActionsButton, openPalette, useAppButton, useNewAction, useSplit } from "../actions";
+import { AccountMenuButton, attention, closeEntry, MoreActionsButton, openPalette, useAppButton, useNewActionOf, useSplit } from "../actions";
 import { FrameField } from "../FrameField";
 import { useIndicator } from "../indicator";
 import { focusedRows, frameApps, frameContextName, frameLists, frameUserName, rowState, viewTitle, type ChromeApp, type ChromeList } from "../model";
@@ -76,7 +76,7 @@ function AppRow({ entry, onPick }: { entry: ChromeApp; onPick: () => void }) {
   );
 }
 
-/** A list section: its heading, with the focused app's "new" action as "+" when the list is that app's. */
+/** A list section: its heading, with the owning app's "new" action as "+" on the first list holding that app's rows. */
 function ListSection({ list, currentKey, add, onPick }: { list: ChromeList; currentKey: string | null; add: { label: string; press: () => void } | null; onPick: (e: SbEntry) => void }) {
   return (
     <section class="leaf-sec" data-kind={list.kind}>
@@ -127,9 +127,21 @@ function Leaf() {
   const lists = frameLists.value;
   const rows = focusedRows(lists, appId);
   const { currentKey, activate } = useOptimisticCurrent(rows, appId);
-  const add = useNewAction(appId);
-  // The "+" sits on the first list holding the focused app's rows (its tabs or its chats), the list its "new" action adds to.
-  const addTo = add ? lists.find((l) => l.entries.some((e) => e.appId === appId))?.kind : undefined;
+  // Tabs and Chats are drawn first, then Apps, then the focused app's own lists, where the mock's Bookmarks stand.
+  const globalLists = lists.filter((l) => GLOBAL_KINDS.has(l.kind));
+  const ownLists = lists.filter((l) => !GLOBAL_KINDS.has(l.kind));
+  // The "+" sits on the first list holding an app's rows (its tabs or its chats), the list that app's "new" action adds to, so
+  // Chats has its "+" while a Browser is focused.
+  const newOf = useNewActionOf();
+  const adds = new Map<ChromeList["kind"], { label: string; press: () => void }>();
+  const claimed = new Set<string>();
+  for (const l of [...globalLists, ...ownLists]) {
+    const owner = l.entries[0]?.appId;
+    if (owner === undefined || claimed.has(owner)) continue;
+    claimed.add(owner);
+    const a = newOf(owner);
+    if (a) adds.set(l.kind, a);
+  }
   const apps = frameApps.value.filter((a) => a.app.enabled);
   const name = frameUserName.value;
   const context = frameContextName.value;
@@ -158,7 +170,8 @@ function Leaf() {
   // While open: a press on the stage (anywhere outside the drawer and its button) closes it; so does Escape, which puts focus
   // back on the strip button, unless something nearer took it (a menu or dialog opened from inside the drawer); and so does
   // focus leaving for somewhere that is neither the drawer, its button nor a menu or dialog opened from it.
-  useEffect(() => {
+  // A layout effect, so Escape pressed right after opening already finds its listener (a passive effect waits for a paint).
+  useLayoutEffect(() => {
     if (!open) return;
     const down = (e: PointerEvent) => {
       const t = e.target as Node;
@@ -192,7 +205,7 @@ function Leaf() {
 
   const pick = (e: SbEntry) => { send({ type: "pick" }); void activate(e); };
   const section = (l: ChromeList) => (
-    <ListSection key={l.kind} list={l} currentKey={currentKey} add={l.kind === addTo ? add : null} onPick={pick} />
+    <ListSection key={l.kind} list={l} currentKey={currentKey} add={adds.get(l.kind) ?? null} onPick={pick} />
   );
 
   return (
@@ -211,19 +224,18 @@ function Leaf() {
           <kbd>{palette}</kbd>
         </button>
         <div ref={run} class="leaf-run">
-          {/* Tabs and Chats first, then Apps, then the focused app's own lists, where the mock's Bookmarks stand. */}
-          {lists.filter((l) => GLOBAL_KINDS.has(l.kind)).map(section)}
+          {globalLists.map(section)}
           <section class="leaf-sec" data-kind="app">
             <h3 class="leaf-h"><span>Apps</span></h3>
             <ul aria-label="Apps">
               {apps.map((a) => <AppRow key={a.app.id} entry={a} onPick={() => send({ type: "pick" })} />)}
             </ul>
           </section>
-          {lists.filter((l) => !GLOBAL_KINDS.has(l.kind)).map(section)}
+          {ownLists.map(section)}
         </div>
         <div class="leaf-foot">
           <AccountMenuButton class="frame-hit leaf-me" label={`${name}${context ? `, ${context}` : ""}. Account and organisation`} title={name}>
-            <i class="leaf-av" aria-hidden="true">{name.trim().charAt(0).toUpperCase()}</i>
+            <Icon name="user" size={18} stroke={1.6} />
             <span class="leaf-who">
               <span class="leaf-lb">{name}</span>
               {context && <span class="leaf-ctx">{context}</span>}
