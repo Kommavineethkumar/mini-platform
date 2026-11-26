@@ -6,7 +6,7 @@
 // Everything it presses is an action the default chrome already offers (../actions.tsx), and everything it reads is a shared
 // selector (../model.ts); the current row scrolls into view through ../indicator.ts and is optimistic through ../useCurrent.ts.
 // The drawer's open/close rules are pure (../drawer.ts).
-import { useEffect, useId, useLayoutEffect, useReducer, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useLayoutEffect, useReducer, useRef } from "preact/hooks";
 import { Icon, formatShortcut } from "@mini/kit";
 import { keyOf, type SbEntry } from "../../../state/sidebarModel";
 import { openApp } from "../../../state/launcher";
@@ -19,12 +19,12 @@ import { useIndicator } from "../indicator";
 import { focusedRows, frameApps, frameContextName, frameLists, frameUserName, rowState, viewTitle, type ChromeApp, type ChromeList } from "../model";
 import type { FrameDef, PaneHeadProps } from "../registry";
 import { useOptimisticCurrent } from "../useCurrent";
-import { NARROW_MAX, reduceDrawer, type DrawerEvent } from "../drawer";
+import { reduceDrawer, type DrawerEvent } from "../drawer";
+import { useNarrow } from "../narrow";
 import { Mark, markOf } from "./marks";
 
 const AGENT = "dev.mini.agent";
 const BROWSER = "dev.mini.browser";
-const NARROW = `(max-width: ${NARROW_MAX}px)`;
 /** The lists shown from every app (Tabs, Chats); they come before Apps, the focused app's own lists after. */
 const GLOBAL_KINDS = new Set<SbEntry["kind"]>(["tab", "chat"]);
 /** The current row keeps this much room above and below it when the lists scroll to show it. */
@@ -96,20 +96,6 @@ function ListSection({ list, currentKey, add, onPick }: { list: ChromeList; curr
 }
 
 // ───────────── the leaf ─────────────
-
-/** Whether the window is at the narrow width, following it as it changes. */
-function useNarrow(): boolean {
-  const [narrow, setNarrow] = useState(() => window.matchMedia?.(NARROW).matches ?? false);
-  useEffect(() => {
-    const mq = window.matchMedia?.(NARROW);
-    if (!mq) return;
-    const change = () => setNarrow(mq.matches);
-    change();
-    mq.addEventListener("change", change);
-    return () => mq.removeEventListener("change", change);
-  }, []);
-  return narrow;
-}
 
 function Leaf() {
   const [open, dispatch] = useReducer(reduceDrawer, false);

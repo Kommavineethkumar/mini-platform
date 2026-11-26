@@ -8,6 +8,10 @@
                                  the stage as a sheet on the chrome: its margin from the top, right and bottom, its corner
                                  radius, and its overflow (clip, so square panes keep inside the round corners); 0px, 0 and
                                  visible by default, a stage flush with the window.
+     --frame-pane-radius         the corner radius of the panes' group (.panes) when it shows more than one pane or a dock;
+                                 the shell's own --pane-r (14px) by default, as today.
+     --frame-field-grow          1 to let the hosted field's address take the band's free width (the lock, star and menu keep
+                                 their size); 0 by default, the band's own compact pill.
      --frame-seam, --frame-seam-held, --frame-seam-inset
                                  the seam between two panes: its colour, its colour while hovered, focused or held, and how far
                                  it stays off the ends of the pair (Panes' .grip, which a frame does not restyle itself).
@@ -40,6 +44,12 @@
 :root[data-frame]:not([data-frame="classic"]) .shell .panes > .pane,
 :root[data-frame]:not([data-frame="classic"])[data-material] .shell .panes[data-cols] > .pane,
 :root[data-frame]:not([data-frame="classic"]).mini-vibrant .shell .panes[data-cols] > .pane { background: var(--ground); border-radius: 0; box-shadow: none; }
+/* The panes' group: the same selectors as styles.css's own rounding (.panes:not([data-cols="1"]), .panes[data-dock]; a
+   full-skin stage stays square), with the shell's --pane-r as the fallback, so a frame that leaves --frame-pane-radius unset
+   renders exactly as before. */
+:root[data-frame]:not([data-frame="classic"]) .shell:not([data-stage="full-skin"]) :is(.panes:not([data-cols="1"]), .panes[data-dock]) {
+  border-radius: var(--frame-pane-radius, var(--pane-r));
+}
 
 /* ───────────── the seam between two panes ───────────── */
 :root[data-frame]:not([data-frame="classic"]) .grip::before { background: var(--frame-seam, var(--line)); border-radius: 0; transition: background .2s; }
@@ -67,3 +77,5 @@
    the same, like every other rule here. */
 :root[data-frame]:not([data-frame="classic"]) .frame-field button { min-width: 24px; min-height: 24px; }
 :root[data-frame]:not([data-frame="classic"])[data-pointer="coarse"] .frame-field button { min-width: 44px; min-height: 44px; }
+/* --frame-field-grow: the address (the band's left cluster, and the pill inside it) takes the free width. */
+:root[data-frame]:not([data-frame="classic"]) .frame-field :is(.bb-left, .bb-pill) { flex-grow: var(--frame-field-grow, 0); }

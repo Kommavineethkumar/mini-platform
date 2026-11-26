@@ -18,14 +18,13 @@ import { AccountMenuButton, attention, closeEntry, MoreActionsButton, openPalett
 import { FrameField } from "../FrameField";
 import { useIndicator } from "../indicator";
 import { focusedRows, frameApps, frameLists, frameUserName, rowState, viewTitle, type ChromeApp, type ChromeList } from "../model";
+import { useNarrow } from "../narrow";
 import type { FrameDef, PaneHeadProps } from "../registry";
 import { useOptimisticCurrent } from "../useCurrent";
 import { CLOSED, isOpen, lensOf, reduceRuler, type RulerEvent } from "./lens";
 
 const AGENT = "dev.mini.agent";
 const BROWSER = "dev.mini.browser";
-/** The width at which the window counts as narrow (the shell's breakpoint); crossing it closes an open ruler. */
-const NARROW = "(max-width: 720px)";
 /** The current row keeps this much room above and below it when the run scrolls to show it. */
 const SCROLL_MARGIN = 28;
 
@@ -144,20 +143,15 @@ function Ruler() {
 
   useIndicator(run, noMark, '.ruler-hit[aria-current="true"]', currentKey, { axis: "y", scrollMargin: SCROLL_MARGIN });
 
-  // While open: a press outside closes it, and so does the window crossing the narrow width.
+  // While open: a press outside closes it.
   useEffect(() => {
     if (!open) return;
     const down = (e: PointerEvent) => { if (nav.current && !nav.current.contains(e.target as Node)) send({ type: "close" }); };
     document.addEventListener("pointerdown", down, true);
     return () => document.removeEventListener("pointerdown", down, true);
   }, [open]);
-  useEffect(() => {
-    const mq = window.matchMedia?.(NARROW);
-    if (!mq) return;
-    const change = () => send({ type: "close" });
-    mq.addEventListener("change", change);
-    return () => mq.removeEventListener("change", change);
-  }, []);
+  // Crossing the narrow width (the shell's breakpoint, ../narrow.ts) closes an open ruler.
+  useNarrow(() => send({ type: "close" }));
 
   const pick = (e: SbEntry) => { send({ type: "pick" }); void activate(e); };
   const canHover = () => window.matchMedia?.("(hover: hover)").matches ?? true;

@@ -6,7 +6,7 @@
 //
 // Everything it presses is an action the default chrome already offers (../actions.tsx), and everything it reads is a shared
 // model (../model.ts); the drawer's open/close rules are ../drawer.ts, as the leaf's are.
-import { useEffect, useId, useLayoutEffect, useReducer, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useLayoutEffect, useReducer, useRef } from "preact/hooks";
 import { Icon, formatShortcut } from "@mini/kit";
 import { keyOf, type SbEntry } from "../../../state/sidebarModel";
 import { openApp } from "../../../state/launcher";
@@ -14,17 +14,17 @@ import { focused, itemTitle } from "../../../state/store";
 import { UpdateButton } from "../../UpdateButton";
 import { WindowCaption } from "../../WindowCaption";
 import { AccountMenuButton, attention, closeEntry, MoreActionsButton, openPalette, useAppButton, useNewActionOf, useSplit } from "../actions";
-import { NARROW_MAX, reduceDrawer, type DrawerEvent } from "../drawer";
+import { reduceDrawer, type DrawerEvent } from "../drawer";
 import { FrameField } from "../FrameField";
 import { useIndicator } from "../indicator";
 import { focusedRows, frameApps, frameContextName, frameLists, frameUserName, rowState, viewTitle, type ChromeApp, type ChromeList } from "../model";
+import { useNarrow } from "../narrow";
 import type { FrameDef, PaneHeadProps } from "../registry";
 import { useOptimisticCurrent } from "../useCurrent";
 import { pairOf, positionOf, twoDigit } from "./pairs";
 
 const AGENT = "dev.mini.agent";
 const BROWSER = "dev.mini.browser";
-const NARROW = `(max-width: ${NARROW_MAX}px)`;
 /** The lists shown from every app (Tabs, Chats); the focused app's own lists come first, as the mock orders them. */
 const GLOBAL_KINDS = new Set<SbEntry["kind"]>(["tab", "chat"]);
 /** The current row keeps this much room above and below it when the lists scroll to show it. */
@@ -44,20 +44,6 @@ function useDock(): { apps: ChromeApp[]; pair: (appId: string | null | undefined
     return p === null ? undefined : pairOf(p);
   };
   return { apps, pair, position };
-}
-
-/** Whether the window is at the narrow width, following it as it changes. */
-function useNarrow(): boolean {
-  const [narrow, setNarrow] = useState(() => window.matchMedia?.(NARROW).matches ?? false);
-  useEffect(() => {
-    const mq = window.matchMedia?.(NARROW);
-    if (!mq) return;
-    const change = () => setNarrow(mq.matches);
-    change();
-    mq.addEventListener("change", change);
-    return () => mq.removeEventListener("change", change);
-  }, []);
-  return narrow;
 }
 
 // ───────────── the field: number, name, numbered lists, the dock, the profile ─────────────
