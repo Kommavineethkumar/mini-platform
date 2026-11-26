@@ -1,20 +1,31 @@
 import type { ComponentChildren, JSX } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { BTN, GAP } from "@mini/types/toolbar";
 import type { ViewItem } from "../../state/layout";
-import { hostedBands } from "../../state/toolbar";
+import { hostedBands, type BandView } from "../../state/toolbar";
 import { BandLeft, BandRight, useBandFit, type BandVariant } from "../BrowserBand";
 
 /** Shares of its own width the field gives the left group (navigation and address) and the right group (page items, tabs, more). */
 const LEFT_SHARE = 0.6;
 const RIGHT_SHARE = 0.4;
 
+/** The room the band's fit sets aside for back, (forward,) reload and the gap before the pill; see `fitBand`. */
+const navRoom = (tier: BandView["tier"]) => (tier === "full" ? 3 * BTN + 2 * GAP : 2 * BTN + GAP) + 8;
+
 /**
  * Draws BandLeft and BandRight for one pane inside its own box; measures room from that box with a ResizeObserver. Renders
  * `fallback` when the pane has no hosted band. `variant` "bare" drops the address pill's own box (default "filled", the band's
  * look), for a frame that draws its field as a line.
+ *
+ * `nav`: when given, back, forward and reload draw in a box of their own with this class, a sibling before the field's box, so the
+ * frame can place them apart from the address; they always show forward, as the box is the frame's to size. Default: one box, as
+ * the band draws it. `tabChip`: false drops the band's tab chip, for a frame that lists the tabs itself (default: the band decides).
  */
-export function FrameField({ item, fallback, class: cls, variant = "filled" }: { item: ViewItem; fallback?: ComponentChildren; class?: string; variant?: BandVariant }): JSX.Element {
-  const view = hostedBands.value.get(item.id) ?? null;
+export function FrameField({ item, fallback, class: cls, variant = "filled", nav, tabChip = true }: {
+  item: ViewItem; fallback?: ComponentChildren; class?: string; variant?: BandVariant; nav?: string; tabChip?: boolean;
+}): JSX.Element {
+  const hostedView = hostedBands.value.get(item.id) ?? null;
+  const view = hostedView && !tabChip && hostedView.tabChip ? { ...hostedView, tabChip: false } : hostedView;
   const box = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   const hosted = !!view;
@@ -30,13 +41,30 @@ export function FrameField({ item, fallback, class: cls, variant = "filled" }: {
     return () => ro.disconnect();
   }, [hosted]);
 
-  const fit = useBandFit(view, { left: Math.floor(width * LEFT_SHARE), right: Math.floor(width * RIGHT_SHARE) });
+  // With the navigation in its own box, the field's box holds only the address and the page items: the pill gets the left share.
+  const extra = nav !== undefined && view ? navRoom(view.tier) : 0;
+  const measured = useBandFit(view, { left: Math.floor(width * LEFT_SHARE) + extra, right: Math.floor(width * RIGHT_SHARE) });
+  const fit = measured && nav !== undefined ? { ...measured, forward: true } : measured;
 
   if (!view) return <>{fallback}</>;
+  const field = cls ? `frame-field ${cls}` : "frame-field";
+  if (nav === undefined) {
+    return (
+      <div ref={box} class={field} data-testid="frame-field">
+        <BandLeft view={view} fit={fit} hidden={false} variant={variant} />
+        <BandRight view={view} fit={fit} hidden={false} pane={null} />
+      </div>
+    );
+  }
   return (
-    <div ref={box} class={cls ? `frame-field ${cls}` : "frame-field"} data-testid="frame-field">
-      <BandLeft view={view} fit={fit} hidden={false} variant={variant} />
-      <BandRight view={view} fit={fit} hidden={false} pane={null} />
-    </div>
+    <>
+      <div class={nav} data-testid="frame-nav">
+        <BandLeft view={view} fit={fit} hidden={false} variant={variant} part="nav" />
+      </div>
+      <div ref={box} class={field} data-testid="frame-field">
+        <BandLeft view={view} fit={fit} hidden={false} variant={variant} part="address" />
+        <BandRight view={view} fit={fit} hidden={false} pane={null} />
+      </div>
+    </>
   );
 }

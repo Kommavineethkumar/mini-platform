@@ -89,7 +89,13 @@ function secIcon(s: BandView["state"]): string {
 /** How the address pill is drawn: "filled" (the band's own rounded box) or "bare" (no box: a host such as a theme frame draws the line under it). */
 export type BandVariant = "filled" | "bare";
 
-export function BandLeft({ view, fit, hidden, variant = "filled" }: { view: BandView; fit: Fit | null; hidden: boolean; variant?: BandVariant }) {
+/**
+ * Which part of the left group BandLeft draws: "all" (default: navigation and the address in one box), or only "nav" (back, forward,
+ * reload) or only "address" (the pill and its panel), so a host can place the two in different spots, both driven by the same view.
+ */
+export type BandPart = "all" | "nav" | "address";
+
+export function BandLeft({ view, fit, hidden, variant = "filled", part = "all" }: { view: BandView; fit: Fit | null; hidden: boolean; variant?: BandVariant; part?: BandPart }) {
   const s = view.state;
   const [open, setOpen] = useState(false);
   const pillRef = useRef<HTMLDivElement>(null);
@@ -108,11 +114,15 @@ export function BandLeft({ view, fit, hidden, variant = "filled" }: { view: Band
   const showLock = !blank && s.security !== "none" && !s.private;
   return (
     <>
-      <div class="bb-left nodrag" role="group" aria-label="Navigation" aria-hidden={hidden ? "true" : undefined} {...({ inert: hidden } as object)}>
-        <IconButton icon="left" label="Back" onClick={() => press(view, "back")} disabled={!s.web || !s.canBack} />
-        {forward && <IconButton icon="right" label="Forward" onClick={() => press(view, "forward")} disabled={!s.web || !s.canForward} />}
-        <IconButton icon={s.loading ? "x" : "refresh"} label={s.loading ? "Stop loading" : "Reload"} onClick={() => press(view, s.loading ? "stop" : "reload")} disabled={!s.web} />
-        <div ref={pillRef} class={`bb-pill${s.private ? " private" : ""}${s.agent ? " agent" : ""}${open ? " open" : ""}${variant === "bare" ? " bare" : ""}`} style={{ width: iconOnly ? undefined : pillW }} data-testid="band-pill">
+      <div class={part === "all" ? "bb-left nodrag" : `bb-left bb-${part} nodrag`} role="group" aria-label={part === "address" ? "Address" : "Navigation"} aria-hidden={hidden ? "true" : undefined} {...({ inert: hidden } as object)}>
+        {part !== "address" && (
+          <>
+            <IconButton icon="left" label="Back" onClick={() => press(view, "back")} disabled={!s.web || !s.canBack} />
+            {forward && <IconButton icon="right" label="Forward" onClick={() => press(view, "forward")} disabled={!s.web || !s.canForward} />}
+            <IconButton icon={s.loading ? "x" : "refresh"} label={s.loading ? "Stop loading" : "Reload"} onClick={() => press(view, s.loading ? "stop" : "reload")} disabled={!s.web} />
+          </>
+        )}
+        {part !== "nav" && <div ref={pillRef} class={`bb-pill${s.private ? " private" : ""}${s.agent ? " agent" : ""}${open ? " open" : ""}${variant === "bare" ? " bare" : ""}`} style={{ width: iconOnly ? undefined : pillW }} data-testid="band-pill">
           {showLock
             ? <button type="button" class={`bb-lock sec-${s.security}`} aria-label={s.security === "secure" ? "Connection is secure. Site information" : s.security === "insecure" ? "Connection is not secure. Site information" : "Site information"} title="Site information" onClick={(e) => press(view, "site", e.currentTarget as Element)}>
                 <Icon name={secIcon(s)} size={13} />
@@ -125,9 +135,9 @@ export function BandLeft({ view, fit, hidden, variant = "filled" }: { view: Band
             {!iconOnly && s.agent && <span class="bb-tag agent"><Icon name="agent" size={10} />Agent</span>}
             {!iconOnly && s.engine && pillW > 200 && <span class="bb-tag" title={`Opened in ${s.engine}`}>{s.engine}</span>}
           </button>
-        </div>
+        </div>}
       </div>
-      {open && <AddressPanel view={view} pill={pillRef} onClose={(focusPage) => { setOpen(false); if (focusPage) void toolbarCall(view.itemId, "toolbar.item", { id: "focusPage" }); }} />}
+      {open && part !== "nav" && <AddressPanel view={view} pill={pillRef} onClose={(focusPage) => { setOpen(false); if (focusPage) void toolbarCall(view.itemId, "toolbar.item", { id: "focusPage" }); }} />}
     </>
   );
 }
