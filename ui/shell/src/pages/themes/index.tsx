@@ -1,6 +1,7 @@
 // Themes: every theme pack as a whole window, in a row, scaled down. Mini (no pack) comes first, then the packs that ship with Mini,
 // the installed ones and the person's own. The tabs under the row are the keyboard's way to the same thing as a click on a
 // neighbour; Use writes through `choosePack`, the light/dark segment through the shell's existing setting, and nothing else.
+import { useOverlayHold } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { choosePack } from "../../state/packLayout";
 import { NO_PACK_PREVIEW } from "../../state/packPreview";
@@ -13,6 +14,7 @@ import { belowFor, galleryList, scaleFor, stepIndex, usedIndex } from "./themesM
 import "./themes.css";
 
 export function ThemesPage({ toast }: PageProps) {
+  useOverlayHold("themes");
   const list = galleryList(BUILTIN_PACKS, installedPacks.value.filter((p) => !isUserPack(p.id)), userPacks.value);
   const used = usedIndex(list, themePackPref.value);
   const [picked, setPicked] = useState<number | null>(null);
