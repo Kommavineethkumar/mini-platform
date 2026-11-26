@@ -1,0 +1,86 @@
+/* Flow components: ConnectionPill (connection.tsx), CodeInput (codeInput.tsx), StatePanel (statePanel.tsx), Stepper (stepper.tsx).
+   Colour comes from tokens only. State is never colour alone: every state also has a word and a glyph of its own shape.
+   Motion is transform only (CONVENTIONS: animate opacity and transform); it stops under reduced motion. */
+
+/* ---------------------------------------------------------------- ConnectionPill */
+.conn-pill {
+  display: inline-flex; align-items: center; gap: var(--sp-2); max-width: 100%; box-sizing: border-box; padding: var(--sp-1) var(--sp-3) var(--sp-1) var(--sp-2);
+  border-radius: 999px; background: var(--wash); box-shadow: inset 0 0 0 .5px var(--hair2); color: var(--ink2); font-size: var(--fs-meta); line-height: var(--lh-tight); white-space: nowrap;
+}
+.conn-pill .conn-glyph { flex: none; display: block; color: var(--conn-idle); }
+.conn-pill .conn-word { font-weight: 600; }
+.conn-pill .conn-lat { color: var(--muted); font-variant-numeric: tabular-nums; }
+.conn-pill[data-state="live"] { background: var(--ok-wash); }
+.conn-pill[data-state="live"] .conn-glyph { color: var(--conn-live); }
+.conn-pill[data-state="reconnecting"] { background: var(--warn-wash); }
+.conn-pill[data-state="reconnecting"] .conn-glyph { color: var(--conn-wait); }
+.conn-pill[data-state="reconnecting"] .conn-spin { transform-origin: 8px 8px; animation: mini-spin 1.1s linear infinite; }
+:root[data-motion="reduced"] .conn-spin { animation: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .conn-spin { animation: none; } }
+.conn-pill[data-state="offline"] { background: var(--danger-wash); }
+.conn-pill[data-state="offline"] .conn-glyph { color: var(--conn-down); }
+
+/* ---------------------------------------------------------------- CodeInput */
+.code-input { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+.code-cells { display: flex; gap: var(--sp-2); min-width: 0; margin: 0; padding: 0; border: 0; }
+.code-cell {
+  flex: 1 1 0; min-width: 0; max-width: var(--code-cell-w); height: var(--code-cell-h); box-sizing: border-box; padding: 0; text-align: center;
+  font-family: var(--mono); font-size: var(--fs-head); font-weight: 600; color: var(--ink); caret-color: var(--focus-ring);
+  background: var(--field); border: 0; border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--hair2); text-transform: uppercase;
+}
+.code-cell:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.code-cell[aria-invalid="true"] { box-shadow: inset 0 0 0 1.5px var(--danger); background: var(--danger-wash); }
+.code-cell:disabled { opacity: .55; }
+.code-input[data-shake] .code-cells { animation: code-shake var(--dur-layout) var(--ease-in-out); }
+.code-err { display: flex; align-items: flex-start; gap: var(--sp-2); color: var(--danger-ink); font-size: var(--fs-meta); line-height: var(--lh); }
+@keyframes code-shake { 0%, 100% { transform: none } 20% { transform: translateX(-4px) } 40% { transform: translateX(4px) } 60% { transform: translateX(-3px) } 80% { transform: translateX(3px) } }
+:root[data-motion="reduced"] .code-input[data-shake] .code-cells { animation: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .code-input[data-shake] .code-cells { animation: none; } }
+
+/* ---------------------------------------------------------------- StatePanel */
+.flow-state { display: flex; flex-direction: column; align-items: center; justify-content: center; box-sizing: border-box; width: 100%; min-width: 0; padding: var(--sp-6) var(--sp-4); }
+.flow-state .mini-empty { max-width: 380px; }
+.flow-state-load { display: flex; flex-direction: column; gap: var(--sp-3); width: 100%; max-width: 380px; }
+.flow-state-load .et { font-size: var(--fs-title); font-weight: 600; text-align: center; }
+.flow-state[data-kind="error"] .et { color: var(--danger-ink); }
+
+/* ---------------------------------------------------------------- Stepper */
+.stepper { display: flex; align-items: center; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; min-width: 0; }
+.stepper li { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; font-size: var(--fs-meta); color: var(--muted); }
+.stepper li + li::before { content: ""; flex: none; width: var(--sp-5); height: 1px; background: var(--hair2); }
+.stepper li[data-state="done"] + li::before, .stepper li[data-state="current"]::before { background: var(--ink-fill); }
+.stepper .step-mark {
+  flex: none; display: inline-flex; align-items: center; justify-content: center; width: var(--sp-5); height: var(--sp-5); border-radius: 50%; box-sizing: border-box;
+  font-size: var(--fs-micro); font-weight: 600; font-variant-numeric: tabular-nums; color: var(--muted); box-shadow: inset 0 0 0 1px var(--hair3);
+}
+.stepper li[data-state="done"] .step-mark { background: var(--ok-wash); color: var(--ok-ink); box-shadow: inset 0 0 0 1px var(--ok); }
+.stepper li[data-state="current"] .step-mark { background: var(--ink-fill); color: var(--on-ink); box-shadow: none; }
+.stepper li[data-state="current"] { color: var(--ink); font-weight: 600; }
+.stepper .step-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stepper[data-labels="false"] .step-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.stepper[data-labels="false"] li + li::before { width: var(--sp-3); }
+/* Fit (set by measuring, see fitStepper): "measure" lays the full names out uncut so they can be compared with the room;
+   "compact" keeps only the current name; "dots" also shrinks the other steps to small unnumbered dots on one line;
+   "wrap" is the last resort and drops the connectors, so a broken line never starts with one. */
+.stepper[data-fit="measure"] { flex-wrap: nowrap; }
+.stepper[data-fit="measure"] li { flex: none; }
+.stepper[data-fit="measure"] .step-label { overflow: visible; text-overflow: clip; }
+.stepper[data-fit="compact"] .step-label, .stepper[data-fit="dots"] .step-label, .stepper[data-fit="wrap"] .step-label { overflow: visible; text-overflow: clip; }
+.stepper[data-fit="compact"] li:not([data-state="current"]) .step-label,
+.stepper[data-fit="dots"] li:not([data-state="current"]) .step-label,
+.stepper[data-fit="wrap"] li:not([data-state="current"]) .step-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.stepper[data-fit="compact"] li, .stepper[data-fit="dots"] li, .stepper[data-fit="wrap"] li { flex: none; }
+.stepper[data-fit="compact"] li + li::before, .stepper[data-fit="wrap"] li + li::before { width: var(--sp-3); }
+.stepper[data-fit="compact"] { gap: var(--sp-1); }
+.stepper[data-fit="dots"] { gap: var(--sp-1); }
+.stepper[data-fit="dots"] li { gap: var(--sp-1); }
+.stepper[data-fit="dots"] li + li::before { width: var(--sp-2); }
+.stepper[data-fit="dots"] li:not([data-state="current"]) .step-mark { width: var(--sp-2); height: var(--sp-2); font-size: 0; }
+.stepper[data-fit="dots"] li:not([data-state="current"]) .step-mark svg { display: none; }
+.stepper[data-fit="dots"] li[data-state="done"]:not([data-state="current"]) .step-mark { background: var(--ok); box-shadow: none; }
+.stepper[data-fit="wrap"] { flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); }
+.stepper[data-fit="wrap"] li + li::before { display: none; }
+@media (forced-colors: active) {
+  .stepper .step-mark, .code-cell { border: 1px solid CanvasText; }
+  .stepper li[data-state="current"] .step-mark { background: Highlight; color: HighlightText; }
+}

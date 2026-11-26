@@ -50,6 +50,10 @@
   --progress:#2f6fe4; --progress-ink:#1d55c4; --progress-wash:rgba(47,111,228,.10);
   --ok:#178542; --ok-ink:#146c37; --ok-wash:rgba(23,133,66,.10);
   --warn-ink:#7f5300; --warn-wash:rgba(196,140,0,.14); --danger:#cc292e; --danger-ink:#b4232a; --danger-wash:rgba(204,41,46,.09);
+  /* Added for the flow components (flow.css): a warn fill for glyphs and dots (text keeps --warn-ink), info as its own
+     name over the progress blue, and the connection states as aliases so component CSS never names a hue. */
+  --warn:#a87000; --info:var(--progress); --info-ink:var(--progress-ink); --info-wash:var(--progress-wash);
+  --conn-live:var(--ok); --conn-wait:var(--warn); --conn-down:var(--danger); --conn-idle:var(--faint);
   --private:#7047d6; --private-wash:rgba(112,71,214,.10);
   /* A bot's avatar (botAvatar.tsx): OKLCH lightness and chroma here, the hue from the bot. The disc and the ink a glyph
      is written in, the three tones of the generated artwork, and the ring. */
@@ -100,6 +104,8 @@
   --progress:#6c98f8; --progress-ink:#8fb0ff; --progress-wash:rgba(108,152,248,.13);
   --ok:#4ade80; --ok-ink:#6ee79a; --ok-wash:rgba(74,222,128,.11);
   --warn-ink:#f2c14e; --warn-wash:rgba(242,193,78,.11); --danger:#ff706b; --danger-ink:#ff8a85; --danger-wash:rgba(255,112,107,.11);
+  --warn:#f2c14e; --info:var(--progress); --info-ink:var(--progress-ink); --info-wash:var(--progress-wash);
+  --conn-live:var(--ok); --conn-wait:var(--warn); --conn-down:var(--danger); --conn-idle:var(--faint);
   --private:#a98bff; --private-wash:rgba(169,139,255,.13);
   --bot-l:.34; --bot-c:.06; --bot-ink-l:.9; --bot-ink-c:.06;
   --bot-mid-l:.6; --bot-deep-l:.42; --bot-lite-l:.8; --bot-art-c:.14; --bot-ring-l:.72;
@@ -209,9 +215,9 @@
 /* A finger, not a mouse (phones, tablets, touch laptops in tablet mode): every control grows to a comfortable target.
    html[data-pointer] wins when it is set: platform.ts writes it from the same query, and a host or a test may choose. */
 @media (pointer: coarse) {
-  :root:not([data-pointer="fine"]) { --hit: 44px; --hit-sm: 40px; --hit-lg: 48px; --icon-hit: 40px; --row: 40px; --field-h: 44px; --menu-row: 40px; --seg-h: 40px; --field-fs: max(16px, var(--fs-body)); }
+  :root:not([data-pointer="fine"]) { --hit: 44px; --hit-sm: 40px; --hit-lg: 48px; --icon-hit: 40px; --row: 40px; --field-h: 44px; --menu-row: 40px; --seg-h: 40px; --field-fs: max(16px, var(--fs-body)); --code-cell-w: 44px; --code-cell-h: 56px; }
 }
-:root[data-pointer="coarse"] { --hit: 44px; --hit-sm: 40px; --hit-lg: 48px; --icon-hit: 40px; --row: 40px; --field-h: 44px; --menu-row: 40px; --seg-h: 40px; --field-fs: max(16px, var(--fs-body)); }
+:root[data-pointer="coarse"] { --hit: 44px; --hit-sm: 40px; --hit-lg: 48px; --icon-hit: 40px; --row: 40px; --field-h: 44px; --menu-row: 40px; --seg-h: 40px; --field-fs: max(16px, var(--fs-body)); --code-cell-w: 44px; --code-cell-h: 56px; }
 html, body { margin: 0; height: 100%; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; text-rendering: optimizeLegibility; font-optical-sizing: auto; }
 body, .mini-root {
   font-family: var(--font); font-size: var(--fs-body); line-height: var(--lh); letter-spacing: var(--track-body);
@@ -247,6 +253,12 @@ button, input, textarea, select {
   --t-swap: 0ms; --t-quick: var(--dur-fast); --t-move: var(--dur-layout); --t-exit: var(--dur-exit); --t-glide: 950ms; --t-settle: var(--dur-base); --t-stagger: 14ms;
   --e-quick: var(--ease); --e-move: var(--ease); --e-exit: var(--ease-exit); --e-glide: cubic-bezier(.45,0,.15,1); --e-settle: var(--ease);
   --t-press: 90ms; --t-release: var(--dur-base); --e-press: var(--ease);
+  /* Flow components (flow.css): a symmetric curve for the code input error shake. */
+  --ease-in-out: cubic-bezier(.45,0,.2,1);
+  /* Spacing, 4px base. Not themeable. */
+  --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 20px; --sp-6: 24px; --sp-8: 32px; --sp-10: 40px; --sp-12: 48px;
+  /* A cell of the segmented code input (codeInput.tsx). */
+  --code-cell-w: 40px; --code-cell-h: 52px;
 }
 /* Reduced motion: the in-app setting (html[data-motion="reduced"]) or the system setting, unless the person picked
    Full in Settings. Movement collapses to short fades; loops stop. */

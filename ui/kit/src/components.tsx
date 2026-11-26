@@ -181,7 +181,7 @@ export function useFieldId(prefix = "f"): string {
   return id;
 }
 
-export function Field(props: { label?: string; ariaLabel?: string; value: string; onInput?: (v: string) => void; placeholder?: string; icon?: IconName | string; hint?: ComponentChildren; error?: string; type?: string; mono?: boolean; disabled?: boolean; trailing?: ComponentChildren; width?: number | string; autoFocus?: boolean; onEnter?: () => void; name?: string }) {
+export function Field(props: { label?: string; ariaLabel?: string; value: string; onInput?: (v: string) => void; placeholder?: string; icon?: IconName | string; hint?: ComponentChildren; error?: string; type?: string; mono?: boolean; disabled?: boolean; trailing?: ComponentChildren; width?: number | string; autoFocus?: boolean; onEnter?: () => void; name?: string; invalid?: boolean; describedBy?: string }) {
   const id = useFieldId();
   return (
     <div style={{ width: props.width }}>
@@ -189,10 +189,10 @@ export function Field(props: { label?: string; ariaLabel?: string; value: string
       <div style={{ position: "relative" }}>
         {props.icon && <span style={{ position: "absolute", left: 9, top: 0, bottom: 0, display: "flex", alignItems: "center", color: "var(--faint)", pointerEvents: "none" }}><Icon name={props.icon} size={15} /></span>}
         <input id={id} name={props.name} class="inp" type={props.type ?? "text"} value={props.value} placeholder={props.placeholder} disabled={props.disabled} autoFocus={props.autoFocus}
-          aria-label={props.label ? undefined : props.ariaLabel ?? props.placeholder} aria-invalid={props.error ? true : undefined} aria-describedby={props.error || props.hint ? `${id}-d` : undefined}
+          aria-label={props.label ? undefined : props.ariaLabel ?? props.placeholder} aria-invalid={props.error || props.invalid ? true : undefined} aria-describedby={[props.error || props.hint ? `${id}-d` : "", props.invalid ? props.describedBy ?? "" : ""].filter(Boolean).join(" ") || undefined}
           onInput={(e) => props.onInput?.((e.target as HTMLInputElement).value)}
           onKeyDown={(e) => { if (e.key === "Enter") props.onEnter?.(); }}
-          style={{ paddingLeft: props.icon ? 30 : undefined, fontFamily: props.mono ? "var(--mono)" : undefined, fontSize: props.mono ? 12 : undefined, boxShadow: props.error ? "0 0 0 1.5px var(--danger)" : undefined, opacity: props.disabled ? 0.55 : 1 }} />
+          style={{ paddingLeft: props.icon ? 30 : undefined, fontFamily: props.mono ? "var(--mono)" : undefined, fontSize: props.mono ? 12 : undefined, boxShadow: props.error || props.invalid ? "0 0 0 1.5px var(--danger)" : undefined, opacity: props.disabled ? 0.55 : 1 }} />
         {props.trailing && <span style={{ position: "absolute", right: 6, top: 0, bottom: 0, display: "flex", gap: 6, alignItems: "center" }}>{props.trailing}</span>}
       </div>
       {props.error ? <div id={`${id}-d`} class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>{props.error}</div> : props.hint && <div id={`${id}-d`} class="hint">{props.hint}</div>}
@@ -497,10 +497,10 @@ export const Skeleton = ({ width = "100%", height = 10, radius = 5 }: { width?: 
   <span aria-hidden="true" class="mini-skel" style={{ width, height, borderRadius: radius }} />
 );
 
-export function ErrorNote({ error }: { error: { message?: string; code?: string } | string | null | undefined }) {
+export function ErrorNote({ error, id }: { error: { message?: string; code?: string } | string | null | undefined; id?: string }) {
   if (!error) return null;
   const msg = typeof error === "string" ? error : error.message ?? String(error.code);
-  return <div role="alert" style={{ display: "flex", gap: 8, alignItems: "flex-start", padding: "9px 12px", borderRadius: 10, background: "var(--danger-wash)", color: "var(--danger-ink)", fontSize: textPx(12.5) }}><Icon name="warn" size={14} />{msg}</div>;
+  return <div id={id} role="alert" style={{ display: "flex", gap: 8, alignItems: "flex-start", padding: "9px 12px", borderRadius: 10, background: "var(--danger-wash)", color: "var(--danger-ink)", fontSize: textPx(12.5) }}><Icon name="warn" size={14} />{msg}</div>;
 }
 
 // ---------------------------------------------------------------- overlays
