@@ -8,17 +8,32 @@ export type CloseAll = (reason: PopupReason) => void;
  * Close menus whenever the string `read()` builds from signals *changes*. Not for the first value, and not when a signal was
  * written with a value that leaves the string as it was: the layout is rewritten for a new pane size, a title or a saved
  * position, none of which means the person went somewhere else (a menu opened a moment ago must survive that).
+ * `ignore(prev, next)` names a change that is not the person going anywhere (an app starting and taking its place): the menu stays.
  * Returns the stop function.
  */
-export function watchNavigation(read: () => string, close: CloseAll): () => void {
+export function watchNavigation(read: () => string, close: CloseAll, ignore?: (prev: string, next: string) => boolean): () => void {
   let last: string | null = null;
   return effect(() => {
     const key = read();
     const prev = last;
     last = key;
-    if (prev === null || prev === key) return;
+    if (prev === null || prev === key || ignore?.(prev, key)) return;
     close("navigation");
   });
+}
+
+/**
+ * Views opening and focus moving between open views while nothing else changed: the workspace's apps starting and each
+ * taking the keyboard, which can happen just after the person opened a menu. Not a reason to end it under their cursor.
+ * A view closing, or any other part of the key changing (workspace, palette, launcher, sheet, lock), still is.
+ * (`navigationKey` is `focused|ids|palette|launcher|workspace|sheet|locked`.)
+ */
+export function appsStarting(prev: string, next: string): boolean {
+  const [, pids, ...prest] = prev.split("|");
+  const [, nids, ...nrest] = next.split("|");
+  if (prest.join("|") !== nrest.join("|")) return false;
+  const after = nids ? nids.split(",") : [];
+  return (pids ? pids.split(",") : []).every((id) => after.includes(id));
 }
 
 export interface ShellHooks { nativeClick?: () => void; windowBlur?: () => void }

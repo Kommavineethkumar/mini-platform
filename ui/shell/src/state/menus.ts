@@ -2,7 +2,7 @@
 // this file knows the shell). Menus and popovers are kit `Popover`s (ui/kit/src/popup.ts), which already end on Escape, a
 // press outside, focus leaving, the window blurring, a resize and `hashchange`/`popstate`. Here:
 //
-//  - navigation inside the shell: another view got focus, a view opened or closed, the palette or the launcher opened, the
+//  - navigation inside the shell: another view got focus, a view closed (views opening and taking focus is apps starting: the menu stays), the palette or the launcher opened, the
 //    workspace switched, the sidebar sheet opened, Mini locked;
 //  - the desktop's report that a native page was clicked (`window.__MINI_SHELL__.nativeClick()`): a click on a native
 //    page is not a DOM event in the shell, and the window may not blur when the page already had the keyboard.
@@ -10,7 +10,7 @@ import { closeAllPopups } from "@mini/kit";
 import { activeWorkspaceId, focusedId, layout, paletteOpen, sidebarSheet } from "./store";
 import { launcherOpen } from "./launcher";
 import { protection, showsLock } from "./lock";
-import { bindShellHooks, watchNavigation, type CloseAll } from "./menusCore";
+import { bindShellHooks, appsStarting, watchNavigation, type CloseAll } from "./menusCore";
 
 /** One string that changes whenever the person has gone somewhere else. */
 export function navigationKey(): string {
@@ -27,7 +27,7 @@ let installed = false;
 export function installMenus(close: CloseAll = closeAllPopups): void {
   if (installed || typeof window === "undefined") return;
   installed = true;
-  watchNavigation(navigationKey, close);
+  watchNavigation(navigationKey, close, appsStarting);
   const w = window as unknown as Parameters<typeof bindShellHooks>[0];
   bindShellHooks(w, close);
   // main.tsx replaces `__MINI_SHELL__` after the imports ran (as occlusion.ts does): add ours again once it did.

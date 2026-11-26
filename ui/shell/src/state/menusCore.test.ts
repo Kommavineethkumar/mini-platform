@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { signal } from "@preact/signals";
-import { bindShellHooks, watchNavigation } from "./menusCore";
+import { bindShellHooks, appsStarting, watchNavigation } from "./menusCore";
 import { appMenu, finishAppMenu, showAppMenu } from "./appMenu";
 
 describe("menus end when the person goes somewhere else", () => {
@@ -89,5 +89,21 @@ describe("a context menu an app asked for", () => {
     expect(second).not.toHaveBeenCalled();
     finishAppMenu("a");
     expect(second).toHaveBeenCalledWith("a");
+  });
+});
+
+describe("an app starting while a menu is open", () => {
+  it("views opening and focus moving between them are not navigation; anything else is", () => {
+    expect(appsStarting("v1|v1|||w||", "v2|v1,v2|||w||")).toBe(true);
+    expect(appsStarting("|||||", "v1|v1|||w||")).toBe(false); // the workspace differs
+    expect(appsStarting("v1|v1,v2|||w||", "v1|v1|||w||")).toBe(false); // a view closed
+    expect(appsStarting("v1|v1|||w||", "v1|v1||launcher|w||")).toBe(false);
+    expect(appsStarting("v1|v1|||w||", "v1|v1|||x||")).toBe(false);
+    expect(appsStarting("v1|v1,v2|||w||", "v2|v1,v2|||w||")).toBe(true); // an app took the keyboard
+    const where = signal("v1|v1|||w");
+    const close = vi.fn();
+    watchNavigation(() => where.value, close, appsStarting);
+    where.value = "v2|v1,v2|||w";
+    expect(close).not.toHaveBeenCalled();
   });
 });
