@@ -1496,6 +1496,24 @@ function barProblems(b, narrow) {
   if (!near(b.trayGap, 38)) problems.push(`the tray's left is ${Math.round(b.trayGap)}px left of the body, not 38`);
   return problems;
 }
+/** The bar and its tray sit fully inside the sheet, and nothing in the bar runs past the bar's right edge (a clipped address pill, a key under the strip). */
+const sheetFit = (page) => page.evaluate(() => {
+  const r = (s) => document.querySelector(s)?.getBoundingClientRect();
+  const sheet = r('.mt-sheet'), bar = r('.mt-bar'), tray = r('.mt-tray');
+  if (!sheet || !bar || !tray) return ['no sheet, bar or tray to fit'];
+  const problems = [];
+  const inside = (name, b) => {
+    if (b.left < sheet.left - 0.5 || b.right > sheet.right + 0.5) problems.push(`the ${name} runs ${Math.round(b.left)}-${Math.round(b.right)}, outside the sheet's ${Math.round(sheet.left)}-${Math.round(sheet.right)}`);
+  };
+  inside('bar', bar);
+  inside('tray', tray);
+  for (const el of document.querySelectorAll('.mt-bar .mt-body *')) {
+    const b = el.getBoundingClientRect();
+    if (b.width === 0 || b.height === 0) continue;
+    if (b.right > bar.right + 0.5) problems.push(`${el.className || el.tagName} in the bar ends at ${Math.round(b.right)}, past the bar's ${Math.round(bar.right)}`);
+  }
+  return problems.slice(0, 4);
+});
 
 CASES.sheet = async (page, width) => {
   const problems = [];
@@ -1527,6 +1545,12 @@ CASES.sheet = async (page, width) => {
   const bar = await sheetBar(page);
   if (!bar) return [...problems, 'no bar'];
   problems.push(...barProblems(bar, narrow));
+  problems.push(...(await sheetFit(page)));
+  // Below the mock's breakpoint the bar shows no address pill: the hosted field is hidden (it is reachable at the sheet's wider widths).
+  if (narrow) {
+    const shown = await page.evaluate(() => [...document.querySelectorAll('.mt-bar .mt-field, .mt-bar .mt-well')].filter((el) => el.getClientRects().length > 0).length);
+    if (shown) problems.push(`the bar shows the address field (${shown}) at ${width}px`);
+  }
 
   // The lit squircle follows the current app. (Geometry does not change with colour, so these run in light only, which keeps the pack cheap.)
   if (light) problems.push(...(await assertIndicatorFollows(page, { markSel: '.mt-lit', itemSel: '.mt-app', labelSel: '' })));

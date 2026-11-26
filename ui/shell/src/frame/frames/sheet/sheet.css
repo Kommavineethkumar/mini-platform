@@ -236,7 +236,8 @@
 
 /* ───────────── the narrow width: the bar leaves room for the strip's edge ───────────── */
 @media (max-width: 760px) {
-  :root[data-frame="sheet"] .mt-bar { width: calc(100% - 76px); margin-left: 14px; left: 0; transform: none; }
+  :root[data-frame="sheet"] .mt-bar { width: calc(100% - 76px); margin-left: 14px; }
+  :root[data-frame="sheet"] .mt-field, :root[data-frame="sheet"] .mt-well { display: none; }
 }
 
 /* ───────────── a coarse pointer: every control is a finger's width ───────────── */
