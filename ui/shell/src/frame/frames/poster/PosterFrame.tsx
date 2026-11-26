@@ -25,7 +25,7 @@ import { pairOf, positionOf, twoDigit } from "./pairs";
 
 const AGENT = "dev.mini.agent";
 const BROWSER = "dev.mini.browser";
-/** The lists shown from every app (Tabs, Chats); the focused app's own lists come first, as the mock orders them. */
+/** The lists shown from every app (Tabs, Chats); they come before the focused app's own lists, as the mock orders them. */
 const GLOBAL_KINDS = new Set<SbEntry["kind"]>(["tab", "chat"]);
 /** The current row keeps this much room above and below it when the lists scroll to show it. */
 const SCROLL_MARGIN = 28;
@@ -126,13 +126,14 @@ function Field() {
   const lists = frameLists.value;
   const rows = focusedRows(lists, appId);
   const { currentKey, activate } = useOptimisticCurrent(rows, appId);
-  const globalLists = lists.filter((l) => GLOBAL_KINDS.has(l.kind));
-  const ownLists = lists.filter((l) => !GLOBAL_KINDS.has(l.kind));
+  // The mock's order: the lists every app shares (tabs, chats) first, then the focused app's own (bookmarks, history, downloads).
+  const sharedLists = lists.filter((l) => GLOBAL_KINDS.has(l.kind));
+  const appLists = lists.filter((l) => !GLOBAL_KINDS.has(l.kind));
   // The "+" row ends the first list holding an app's rows (its tabs or its chats), the list that app's "new" action adds to.
   const newOf = useNewActionOf();
   const adds = new Map<ChromeList["kind"], { label: string; press: () => void }>();
   const claimed = new Set<string>();
-  for (const l of [...globalLists, ...ownLists]) {
+  for (const l of [...sharedLists, ...appLists]) {
     const owner = l.entries[0]?.appId;
     if (owner === undefined || claimed.has(owner)) continue;
     claimed.add(owner);
@@ -202,8 +203,8 @@ function Field() {
       </ul>
       <div id={bodyId} class="po-body" inert={shut}>
         <div ref={run} class="po-run">
-          {ownLists.map(group)}
-          {globalLists.map(group)}
+          {sharedLists.map(group)}
+          {appLists.map(group)}
         </div>
         {agentWorking && agent && (
           <button type="button" class="po-work" aria-label="The Agent is working. Open it." onClick={() => { send({ type: "pick" }); openApp(agent.app); }}>

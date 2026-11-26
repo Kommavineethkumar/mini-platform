@@ -10,6 +10,8 @@
   /* frames.css: the stage starts where the field ends, flush, square; the seam is the mock's 10px bar of ink. */
   --frame-left: var(--po-w); --frame-top: 0px;
   --frame-seam: var(--ink); --frame-seam-held: var(--ink); --frame-seam-inset: 0px; --frame-seam-width: 10px;
+  /* The mock's panes are square at every width; the hosted field's address takes the line's free width. */
+  --frame-pane-radius: 0; --frame-field-grow: 1;
 }
 /* The mock's popovers: square, with a 3px ring of ink instead of a soft shadow (the pack's radius 0 already squares them). */
 :root[data-frame="poster"], :root[data-frame="poster"] .mini { --pop-shadow: 0 0 0 3px var(--ink); }
@@ -120,8 +122,6 @@
 :root[data-frame="poster"] .po-field .po-blk:focus-visible { outline-offset: -5px; }
 
 /* ───────────── a pane head: a band in the pane app's colour ───────────── */
-/* The mock has no rounded corners anywhere: the panes stay square at every width, including the shell's narrow 10px pane radius. */
-:root[data-frame="poster"] .shell :is(.panes, .pane) { border-radius: 0; }
 :root[data-frame="poster"] .po-band {
   position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: end; gap: 0 12px; box-sizing: border-box;
   min-height: var(--po-band); padding: 0 12px 0 16px; background: var(--c); color: var(--k); font-family: var(--po-font);
@@ -197,9 +197,12 @@
   :root[data-frame="poster"] .po-tag { grid-area: tag; min-width: 0; min-height: 44px; display: flex; align-items: center; }
   :root[data-frame="poster"] .po-tools { grid-area: tools; min-height: 44px; }
   :root[data-frame="poster"] .po-band .po-line { grid-area: line; }
+  /* A pane with no hosted field (the Agent's) is one row: the empty line holds no room here, so the band is --po-band tall. */
+  :root[data-frame="poster"] .po-band span.po-line { display: none; }
 }
 
 /* ───────────── reduced motion: nothing slides or blinks; colour changes at once ───────────── */
+/* The setting's mark and the system's media query cannot share a selector list; the two blocks below must stay identical. */
 :root[data-frame="poster"][data-motion="reduced"] .po-work i,
 :root[data-frame="poster"][data-motion="reduced"] .po-band[data-working]::after,
 :root[data-frame="poster"][data-motion="reduced"] .po-row[data-st] .po-pick span::after,
@@ -224,6 +227,10 @@
   :root[data-frame="poster"] .po-field .po-pick[aria-current="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
   :root[data-frame="poster"] .po-field .po-blk { border: 1px solid CanvasText; }
   :root[data-frame="poster"] .po-field .po-blk[aria-current="true"] { border-bottom: 10px solid Highlight; }
+  /* At the narrow width the current block's rule is 6px, as outside forced colours. */
+  @media (max-width: 720px) {
+    :root[data-frame="poster"] .po-field .po-blk[aria-current="true"] { border-bottom-width: 6px; }
+  }
   :root[data-frame="poster"] .po-blk::after,
   :root[data-frame="poster"] .po-row[data-st] .po-pick span::after,
   :root[data-frame="poster"] .po-band[data-working]::after { forced-color-adjust: none; background: Highlight; }
