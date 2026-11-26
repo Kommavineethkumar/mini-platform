@@ -1,12 +1,13 @@
 // The actions a frame's controls press, the same ones the default chrome presses, so a frame changes how the window looks and
 // never what it does: an app button (open, drag to a pane, context menu), closing a row, the palette, the account menu, the
-// focused app's "new" action, the split toggle, and the strip of empty band that drags the window. None of this may import
+// focused app's "new" action and its "More actions" menu, the split toggle, and the strip of empty band that drags the window. None of this may import
 // Frame.tsx, Panes.tsx or `commands` (see registry.ts).
 import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import type { SbEntry } from "../../state/sidebarModel";
 import { layout, maxPanes, paletteOpen, setMode } from "../../state/store";
 import { pressTopbarAction, strip, wireTopbarActions } from "../../state/topbarActions";
+import { useMoreActions } from "../MoreActions";
 import { AccountMenu } from "../sidebar/AccountMenu";
 import { sidebarCommand } from "../sidebar/commands";
 import { windowDrag } from "../windowDrag";
@@ -52,6 +53,24 @@ export function AccountMenuButton({ class: cls, label, title, children }: { clas
     <>
       <button type="button" class={cls} aria-haspopup="menu" aria-expanded={!!at} aria-label={label} title={title} onClick={open}>{children}</button>
       {at && <AccountMenu x={at.x} y={at.y} onClose={() => setAt(null)} />}
+    </>
+  );
+}
+
+/**
+ * "More actions": the default top bar's menu for the focused app (the actions that do not fit, Customize, Reset), from a frame's
+ * own button. Nothing is drawn while there is no action strip (no app with actions, or Mini locked).
+ */
+export function MoreActionsButton({ class: cls, children }: { class: string; children: ComponentChildren }) {
+  const more = useMoreActions();
+  if (!more) return null;
+  return (
+    <>
+      <button type="button" class={cls} aria-label="More actions" title="More actions" aria-haspopup="menu" aria-expanded={more.expanded}
+        onClick={(e) => more.open(e.currentTarget)}>
+        {children}
+      </button>
+      {more.element}
     </>
   );
 }

@@ -117,8 +117,8 @@ async function assertTagSplit(page, tagSel) {
 
 // Lamp (Night): a 44px rail, a 42px strip (52 under a finger), rail buttons whose drawn square is 32 (40 under a finger) in a
 // hit box of at least 24 (44 under a finger: the mock's 40 is under the floor the shared check holds every frame to), a 2px
-// light under the current title that follows it to another title.
-CASES.lamp = async (page) => {
+// light under the current title that follows it to another title, and the strip's "More actions".
+CASES.lamp = async (page, width) => {
   const problems = [];
   const coarse = await isCoarse(page);
   const rail = await boxOf(page, '.lamp-rail');
@@ -137,8 +137,21 @@ CASES.lamp = async (page) => {
     if (!near(shape.width, drawn) || !near(shape.height, drawn)) problems.push(`a rail button's drawn square is ${shape.width}x${shape.height}, not ${drawn}`);
   }
   problems.push(...await assertIndicatorFollows(page, { markSel: '.lamp-light', itemSel: '.lamp-hit', labelSel: '> span', markHeight: 2 }));
+  problems.push(...await assertMoreActions(page, width));
   return problems;
 };
+
+/** The strip's "More actions" (the default top bar's menu): one, drawn, enabled and wholly inside the window at every width. */
+async function assertMoreActions(page, width) {
+  const found = await page.evaluate(() => window.__chrome('.lamp-strip button[aria-label="More actions"]').map((b) => {
+    const r = b.getBoundingClientRect();
+    return { inView: r.left >= 0 && r.right <= window.innerWidth && r.top >= 0 && r.bottom <= window.innerHeight, live: !b.disabled && !b.closest('[inert]') };
+  }));
+  if (found.length !== 1) return [`${found.length} "More actions" controls drawn in the strip at ${width}px, not 1`];
+  if (!found[0].inView) return [`the strip's "More actions" is not wholly inside the window at ${width}px`];
+  if (!found[0].live) return [`the strip's "More actions" is disabled or inert at ${width}px`];
+  return [];
+}
 
 /** Lamp's pane tag: on each pane when two are open, on none when one is. */
 CASES['lamp panes'] = (page) => assertTagSplit(page, '.lamp-tag');

@@ -12,7 +12,7 @@ import { categoryIcon } from "../../../state/launcher";
 import { focused, itemTitle } from "../../../state/store";
 import { UpdateButton } from "../../UpdateButton";
 import { WindowCaption } from "../../WindowCaption";
-import { AccountMenuButton, attention, closeEntry, DragRegion, openPalette, useAppButton, useNewAction, useSplit } from "../actions";
+import { AccountMenuButton, attention, closeEntry, DragRegion, MoreActionsButton, openPalette, useAppButton, useNewAction, useSplit } from "../actions";
 import { FrameField } from "../FrameField";
 import { useIndicator } from "../indicator";
 import { focusedRows, frameApps, frameLists, frameUserName, rowState, viewTitle, type ChromeApp } from "../model";
@@ -67,16 +67,19 @@ function Strip() {
   const f = focused.value;
   const appId = f?.appId ?? null;
   const rows = focusedRows(frameLists.value, appId);
+  // The light pulses while the current app has a working island entry, whichever app that is: the mock pulses only for a
+  // working Agent because the Agent is the only app there that publishes one, and in the shell any app can.
   const working = !!f && frameApps.value.some((a) => a.current && a.working);
   const { currentKey, activate } = useOptimisticCurrent(rows, appId);
   const add = useNewAction(appId);
   const split = useSplit();
 
-  // With nothing listed, the view in focus is the one title, so the light still says where you are.
+  // With nothing listed, the view in focus is the one title, plain text with nothing to press, so the light still says where
+  // you are.
   const lone = f && !rows.length ? viewTitle(f) || itemTitle(f).app : "";
   const box = useRef<HTMLDivElement>(null);
   const lamp = useRef<HTMLSpanElement>(null);
-  useIndicator(box, lamp, '.lamp-hit[aria-current="true"] > span', lone ? `lone:${f?.id ?? ""}` : currentKey, { scrollMargin: SCROLL_MARGIN });
+  useIndicator(box, lamp, '.lamp-hit[aria-current="true"] > span, .lamp-lone > span', lone ? `lone:${f?.id ?? ""}` : currentKey, { scrollMargin: SCROLL_MARGIN });
 
   return (
     <DragRegion label="Window" class="lamp-strip" data-working={working ? "" : undefined}>
@@ -98,7 +101,7 @@ function Strip() {
               </li>
             );
           })}
-          {lone && <li class="lamp-tb"><button type="button" class="lamp-hit" aria-current="true" disabled><span>{lone}</span></button></li>}
+          {lone && <li class="lamp-tb"><span class="lamp-hit lamp-lone"><span>{lone}</span></span></li>}
         </ul>
         <span ref={lamp} class="lamp-light" aria-hidden="true" />
       </div>
@@ -108,13 +111,16 @@ function Strip() {
         </button>
       )}
       <span class="lamp-grow window-drag-space" />
-      {split && (
-        <div class="lamp-tools">
+      <div class="lamp-tools">
+        {split && (
           <button type="button" class="frame-hit lamp-ib" aria-label={split.label} title={split.label} aria-pressed={split.on} onClick={split.press}>
             <Icon name="split" size={17} stroke={1.6} />
           </button>
-        </div>
-      )}
+        )}
+        <MoreActionsButton class="frame-hit lamp-ib">
+          <Icon name="more" size={17} stroke={1.6} />
+        </MoreActionsButton>
+      </div>
       <WindowCaption />
     </DragRegion>
   );

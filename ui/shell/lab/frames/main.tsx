@@ -22,13 +22,15 @@ import * as store from "../../src/state/store";
 import { BUILTIN_PACKS, setThemePack } from "../../src/state/themePack";
 import * as toolbar from "../../src/state/toolbar";
 
-const app = (id: string, name: string): InstalledApp => ({
+const app = (id: string, name: string, topbar?: InstalledApp["manifest"]["topbar"]): InstalledApp => ({
   id, version: "1.0.0", enabled: true, required: false, source: "lab", sha256: "", installedAt: 0, dir: "", scope: { kind: "user" },
-  manifest: { schema: "mini.app/v1", id, name, version: "1.0.0", publisher: { id: "lab", name: "Lab" }, category: "tool", capabilities: [], entry: { ui: "index.html" }, views: [{ id: "main", title: name, slots: ["pane"] }], actions: [] },
+  manifest: { schema: "mini.app/v1", id, name, version: "1.0.0", publisher: { id: "lab", name: "Lab" }, category: "tool", capabilities: [], entry: { ui: "index.html" }, views: [{ id: "main", title: name, slots: ["pane"] }], actions: [], topbar },
 });
+// The focused app declares top-bar actions, so a frame's "More actions" control (the default chrome's menu) has something to list.
+const BROWSER_TOPBAR = { actions: [{ id: "reload", title: "Reload", icon: "refresh", action: "reload" }, { id: "share", title: "Share", icon: "share", action: "share" }] };
 const BROWSER = "dev.mini.browser";
 const AGENT = "dev.mini.agent";
-const APPS: InstalledApp[] = [app(BROWSER, "Browser"), app(AGENT, "Agent"), app("dev.mini.notes", "Notes"), app("dev.mini.files", "Files"), app("dev.mini.terminal", "Terminal"), app("dev.mini.editor", "Editor")];
+const APPS: InstalledApp[] = [app(BROWSER, "Browser", BROWSER_TOPBAR), app(AGENT, "Agent"), app("dev.mini.notes", "Notes"), app("dev.mini.files", "Files"), app("dev.mini.terminal", "Terminal"), app("dev.mini.editor", "Editor")];
 
 const entry = (kind: SbEntry["kind"], appId: string, n: number, title: string, extra: Partial<SbEntry> = {}): SbEntry => ({ appId, id: `${kind}-${n}`, kind, title, ...extra });
 const ENTRIES: SbEntry[] = [

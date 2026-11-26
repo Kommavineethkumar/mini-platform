@@ -80,10 +80,10 @@
   font: inherit; font-size: calc(12.5px * var(--text-scale, 1)); color: var(--x-dim); cursor: pointer; transition: color .2s;
 }
 :root[data-frame="lamp"] .lamp-hit > span { display: block; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-:root[data-frame="lamp"] .lamp-hit:is(:hover, :focus-visible, [aria-current="true"]) { color: var(--ink); }
+:root[data-frame="lamp"] .lamp-hit:is(:hover, :focus-visible, [aria-current="true"], .lamp-lone) { color: var(--ink); }
 :root[data-frame="lamp"] .lamp-hit:focus-visible { outline: 2px solid var(--focus-ring, var(--x-lamp)); outline-offset: -4px; border-radius: 6px; }
 /* The lone title (the view in focus when its app lists nothing) says where you are and presses nothing. */
-:root[data-frame="lamp"] .lamp-hit:disabled { cursor: default; }
+:root[data-frame="lamp"] .lamp-lone { cursor: default; }
 :root[data-frame="lamp"] .lamp-tb[data-st]::before { content: ""; position: absolute; left: 4px; top: 50%; width: 4px; height: 4px; margin-top: -2px; border-radius: 50%; background: var(--faint); }
 :root[data-frame="lamp"] .lamp-tb[data-st="working"]::before { background: var(--x-lamp); animation: lamp-breathe 1.4s ease-in-out infinite; }
 /* The close button: a hit box with the mock's drawn square (.x) centred; the mock's 4px right margin is kept from the drawn
@@ -174,6 +174,6 @@
   :root[data-frame="lamp"] .lamp-light, :root[data-frame="lamp"] .lamp-field::after, :root[data-frame="lamp"] .pane::before,
   :root[data-frame="lamp"] :is(.lamp-bz, .lamp-at), :root[data-frame="lamp"] .lamp-tb[data-st]::before { background: Highlight; box-shadow: none; forced-color-adjust: none; }
   :root[data-frame="lamp"] .lamp-field::before { background: CanvasText; }
-  :root[data-frame="lamp"] :is(.lamp-rb[aria-current="true"], .lamp-hit[aria-current="true"]) { outline: 1px solid Highlight; outline-offset: -1px; }
+  :root[data-frame="lamp"] :is(.lamp-rb[aria-current="true"], .lamp-hit[aria-current="true"], .lamp-lone) { outline: 1px solid Highlight; outline-offset: -1px; }
   :root[data-frame="lamp"] .lamp-rb[data-open]::before { background: CanvasText; forced-color-adjust: none; }
 }
