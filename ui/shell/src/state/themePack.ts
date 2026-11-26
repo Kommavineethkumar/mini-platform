@@ -286,16 +286,18 @@ export function applyThemePack(pack: ThemePack | null, doc: Document | undefined
   if (!style) { style = doc.createElement("style"); style.id = PACK_STYLE_ID; doc.head.appendChild(style); }
   style.textContent = themePackCss(pack);
   root.setAttribute("data-theme-pack", pack.id);
-  // The placements the shell draws itself (sidebar.css) read this; "side" is how it is drawn with no mark at all.
-  if (pack.layout.switcher && pack.layout.switcher !== "side") root.setAttribute("data-pack-switcher", pack.layout.switcher);
-  else root.removeAttribute("data-pack-switcher");
-  // Each is left off for the value that is Mini's own drawing ("pill", "drawer"), so the plain shell carries no mark.
-  if (pack.layout.working && pack.layout.working !== "pill") root.setAttribute("data-pack-working", pack.layout.working);
-  else root.removeAttribute("data-pack-working");
-  if (pack.layout.narrow && pack.layout.narrow !== "drawer") root.setAttribute("data-pack-narrow", pack.layout.narrow);
-  else root.removeAttribute("data-pack-narrow");
-  if (pack.layout.lists && pack.layout.lists !== "drawer") root.setAttribute("data-pack-lists", pack.layout.lists);
-  else root.removeAttribute("data-pack-lists");
+  // The placements the classic shell draws itself (sidebar.css) read these marks. Each is left off for the value that is Mini's
+  // own drawing ("side", "pill", "drawer"), so the plain shell carries no mark; and all are left off under any other frame, which
+  // draws its own chrome and stage: sidebar.css's switcher rules would otherwise outrank the frame's stage rule (frames.css).
+  const classic = pack.frame === "classic";
+  const mark = (attr: string, value: string | undefined, plain: string) => {
+    if (classic && value && value !== plain) root.setAttribute(attr, value);
+    else root.removeAttribute(attr);
+  };
+  mark("data-pack-switcher", pack.layout.switcher, "side");
+  mark("data-pack-working", pack.layout.working, "pill");
+  mark("data-pack-narrow", pack.layout.narrow, "drawer");
+  mark("data-pack-lists", pack.layout.lists, "drawer");
   root.setAttribute("data-frame", pack.frame);
   const marks = frameOptionAttrs(pack.options, FRAME_OPTIONS[pack.frame]);
   for (const a of wrote) if (!(a in marks)) root.removeAttribute(a);

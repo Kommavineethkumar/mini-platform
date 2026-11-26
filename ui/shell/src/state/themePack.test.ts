@@ -16,6 +16,8 @@ const pack = (raw: unknown): ThemePack => { const r = parseThemePack(raw); if (!
 const errors = (raw: unknown): string[] => { const r = parseThemePack(raw); return r.ok ? [] : r.errors; };
 /** Night's file with one change made to it. */
 const changed = (edit: (f: ReturnType<typeof nightFile>) => void) => { const f = nightFile(); edit(f); return f; };
+/** Night's file drawn in Mini's own (classic) frame with the given layout; only classic reads the layout marks. */
+const classicWith = (layout: Record<string, unknown>) => changed((f) => { delete f.theme.frame; delete f.theme.frameOptions; f.theme.layout = layout; });
 /** One mode's token record in Night's file; throws if the file has none. */
 const tokensOf = (f: ReturnType<typeof nightFile>, mode: "light" | "dark") => { const t = f.theme.tokens[mode]; if (!t) throw new Error(`night has no ${mode} tokens`); return t; };
 
@@ -209,11 +211,11 @@ describe("putting a pack on the page", () => {
 
   it("marks the root for a pack that docks the rail, and clears the mark with the pack or with a pack that does not", () => {
     const { doc, attrs } = fakeDoc();
-    const docked = parseThemePack(changed((f) => { f.theme.layout = { sidebar: "rail", switcher: "dock" }; }));
+    const docked = parseThemePack(classicWith({ sidebar: "rail", switcher: "dock" }));
     if (!docked.ok) throw new Error(docked.errors.join("; "));
     applyThemePack(docked.pack, doc);
     expect(attrs.get("data-pack-switcher")).toBe("dock");
-    const island = parseThemePack(changed((f) => { f.theme.layout = { sidebar: "rail", switcher: "island" }; }));
+    const island = parseThemePack(classicWith({ sidebar: "rail", switcher: "island" }));
     if (!island.ok) throw new Error(island.errors.join("; "));
     applyThemePack(island.pack, doc);
     expect(attrs.get("data-pack-switcher")).toBe("island");
@@ -227,7 +229,7 @@ describe("putting a pack on the page", () => {
   it("marks the root for a strip or fan switcher and for lists as a card or shelf, and refuses other words", () => {
     const { doc, attrs } = fakeDoc();
     const withLayout = (layout: Record<string, unknown>) => {
-      const r = parseThemePack(changed((f) => { f.theme.layout = layout; }));
+      const r = parseThemePack(classicWith(layout));
       if (!r.ok) throw new Error(r.errors.join("; "));
       return r.pack;
     };
@@ -240,14 +242,14 @@ describe("putting a pack on the page", () => {
     applyThemePack(withLayout({ lists: "card" }), doc);
     applyThemePack(null, doc);
     expect(attrs.has("data-pack-lists")).toBe(false);
-    const bad = parseThemePack(changed((f) => { f.theme.layout = { switcher: "wheel", lists: "sidebar" }; }));
+    const bad = parseThemePack(classicWith({ switcher: "wheel", lists: "sidebar" }));
     expect(bad.ok ? [] : bad.errors).toEqual(["layout.switcher must be one of side, dock, island, strip, fan", "layout.lists must be one of drawer, card, shelf"]);
   });
 
   it("marks the root with a pack's working signal and narrow rule, and leaves Mini's own values unmarked", () => {
     const { doc, attrs } = fakeDoc();
     const withLayout = (layout: Record<string, unknown>) => {
-      const r = parseThemePack(changed((f) => { f.theme.layout = layout; }));
+      const r = parseThemePack(classicWith(layout));
       if (!r.ok) throw new Error(r.errors.join("; "));
       return r.pack;
     };
@@ -261,6 +263,17 @@ describe("putting a pack on the page", () => {
     applyThemePack(null, doc);
     expect(attrs.has("data-pack-working")).toBe(false);
     expect(attrs.has("data-pack-narrow")).toBe(false);
+  });
+
+  it("leaves the layout marks off under a frame of its own, which draws its own chrome, and takes them off when the frame changes", () => {
+    const { doc, attrs } = fakeDoc();
+    const LAYOUT = { sidebar: "rail", switcher: "island", lists: "card", working: "banner", narrow: "sheet" };
+    const MARKS = ["data-pack-switcher", "data-pack-lists", "data-pack-working", "data-pack-narrow"];
+    applyThemePack(pack(classicWith(LAYOUT)), doc);
+    expect(MARKS.map((m) => attrs.get(m))).toEqual(["island", "card", "banner", "sheet"]);
+    applyThemePack(pack(changed((f) => { f.theme.frame = "wall"; delete f.theme.frameOptions; f.theme.layout = LAYOUT; })), doc);
+    expect(attrs.get("data-frame")).toBe("wall");
+    expect(MARKS.filter((m) => attrs.has(m))).toEqual([]);
   });
 
   it("refuses a working signal or a narrow rule the shell does not have", () => {

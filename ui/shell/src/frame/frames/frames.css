@@ -25,7 +25,10 @@
    .shell:not([data-stage="full-skin"]) .main`, 0,5,0) would offset the stage by the sidebar's width plus a gap and round it, and
    its pane rules (up to `… .panes[data-cols="1"] > .pane:not([data-dock])`, 0,7,0) would round and clear the panes; so would
    native.css's vibrancy (`html.mini-vibrant… .shell .pane:not([data-bare])`, up to 0,6,1). The second selector of each rule
-   below outranks those whatever the load order: the stage (0,6,1), the panes (0,8,0), vibrancy (0,7,0). */
+   below outranks those whatever the load order: the stage (0,6,1), the panes (0,8,0), vibrancy (0,7,0). The first selector
+   (no material) is only 0,5,0; it holds because the other stage rules that reach a framed shell carry a material, and
+   sidebar.css's switcher placements (`:root[data-pack-switcher]… .shell.rail .main`, up to 0,6,0) never apply under a frame:
+   applyThemePack (state/themePack.ts) writes the data-pack-* marks under Classic only. */
 :root[data-frame]:not([data-frame="classic"]) .shell .main,
 :root[data-frame]:not([data-frame="classic"])[data-material] body .shell .main {
   top: calc(var(--frame-top, 0px) + var(--frame-inset, 0px) + var(--safe-top, 0px) + var(--frame-resume, 0px));
@@ -59,6 +62,7 @@
 /* ───────────── the hosted field ─────────────
    (FrameField.tsx, class .frame-field): Browser's band drawn inside a frame's pane head. Its buttons keep the shell's floor for
    a target, 24px for a mouse and 44px for a finger, which the band's own compact chips (the 22px tab count) fall under at a
-   narrow width. Classic hosts the band in its top band and never renders .frame-field, so this does not reach it. */
-.frame-field button { min-width: 24px; min-height: 24px; }
-:root[data-pointer="coarse"] .frame-field button { min-width: 44px; min-height: 44px; }
+   narrow width. Classic hosts the band in its top band and never renders .frame-field; the rules are scoped to a frame all
+   the same, like every other rule here. */
+:root[data-frame]:not([data-frame="classic"]) .frame-field button { min-width: 24px; min-height: 24px; }
+:root[data-frame]:not([data-frame="classic"])[data-pointer="coarse"] .frame-field button { min-width: 44px; min-height: 44px; }
