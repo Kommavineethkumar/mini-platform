@@ -21,7 +21,7 @@ export function vaultGlance(answer: unknown, now = Date.now()): VaultGlanceData 
   const count = locked || !Array.isArray(a.items) ? 0 : a.items.length;
   const open = { app: VAULT_APP, view: "main" };
   if (locked) {
-    return { kind: "metric", title: "Vault", updatedAt: now, value: "Locked", caption: "Unlock it in Settings > Vault", glance: { text: "Locked", icon: "lock", tint: "warn" }, footer: { text: "Open Vault", open } };
+    return { kind: "metric", title: "Vault", updatedAt: now, value: "Locked", caption: "Unlock it in Mini Settings → Vault", glance: { text: "Locked", icon: "lock", tint: "warn" }, footer: { text: "Open Vault", open } };
   }
   const text = `${count} ${count === 1 ? "item" : "items"}`;
   return { kind: "metric", title: "Vault", updatedAt: now, value: count, unit: count === 1 ? "item" : "items", caption: "Unlocked", glance: { text, icon: "lock", tint: "ok" }, footer: { text: "Open Vault", open } };
