@@ -15,8 +15,16 @@ const errorsOf = (raw: unknown): string[] => { const r = parseFrameOptions("lamp
 describe("the frames", () => {
   it("are ten, each with a table of options that starts empty until its frame's task fills it", () => {
     expect(PACK_FRAMES).toEqual(["classic", "lamp", "ruler", "leaf", "wall", "poster", "island", "dial", "sheet", "tint"]);
-    const built = new Set(["lamp"]);
+    const built = new Set(["lamp", "ruler"]);
     for (const f of PACK_FRAMES) if (!built.has(f)) expect(FRAME_OPTIONS[f]).toEqual({});
+  });
+  it("give the ruler its closed and open widths, held to the mock's ranges", () => {
+    expect(FRAME_OPTIONS.ruler).toEqual({ width: { kind: "px", min: 48, max: 72, def: 56 }, open: { kind: "px", min: 240, max: 360, def: 300 } });
+    expect(parseFrameOptions("ruler", undefined)).toEqual({ ok: true, options: { width: 56, open: 300 } });
+    expect(parseFrameOptions("ruler", { width: 20, open: 999 })).toEqual({ ok: true, options: { width: 48, open: 360 } });
+    expect(frameOptionCss({ width: 60, open: 280 }, FRAME_OPTIONS.ruler)).toEqual({ "fo-width": "60px", "fo-open": "280px" });
+    const r = parseFrameOptions("ruler", { open: "wide" });
+    expect(r.ok ? [] : r.errors).toEqual(["frameOptions.open must be a number"]);
   });
   it("give the lamp one option, glow, on unless a pack turns it off", () => {
     expect(FRAME_OPTIONS.lamp).toEqual({ glow: { kind: "bool", def: true } });

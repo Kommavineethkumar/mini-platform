@@ -23,7 +23,9 @@ export const FRAME_OPTIONS: Record<PackFrame, Readonly<Record<string, OptionSpec
   classic: {},
   // The lamp's halo in the dark (the mock's --glow); off leaves the bare line.
   lamp: { glow: { kind: "bool", def: true } },
-  ruler: {}, leaf: {}, wall: {}, poster: {}, island: {}, dial: {}, sheet: {}, tint: {},
+  // The ruler's closed width (the stage's left edge) and its open width (it opens over the page).
+  ruler: { width: { kind: "px", min: 48, max: 72, def: 56 }, open: { kind: "px", min: 240, max: 360, def: 300 } },
+  leaf: {}, wall: {}, poster: {}, island: {}, dial: {}, sheet: {}, tint: {},
 };
 
 type Parsed = { ok: true; options: FrameOptions } | { ok: false; errors: string[] };
