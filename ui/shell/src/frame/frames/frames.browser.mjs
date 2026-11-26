@@ -913,6 +913,241 @@ CASES.poster = async (page, width) => {
   return problems;
 };
 
+// Island (Pearl): no sidebar or top band; one glass island centred at the bottom, min(100% - 24px, 760px) wide, 56px tall, 16px
+// up, radius 28 (at 390: 100% - 16px, 12px up, about 100px tall with the well on its own row). The pearl opens a shelf of pill
+// rows upward; the well hosts the focused Browser's field or the focused view's title; a 28px tag on each pane when two are open.
+const ISLAND = { width: 760, height: 56, gap: 16, radius: 28, gapNarrow: 12, heightNarrow: 100, clear: 12, tag: 28, tagTop: 12 };
+
+/** Every app page's box (frames in the frame layer, else each pane cut to the stage) ends above the island, less its margin. */
+async function islandOverlaps(page) {
+  const m = await page.evaluate(() => {
+    const vis = (el) => el.getClientRects().length > 0;
+    const isle = document.querySelector('.is-isle')?.getBoundingClientRect();
+    const main = document.querySelector('.shell .main')?.getBoundingClientRect();
+    // The frame layer clips each page to the stage (`main`), and the stage scrolls stacked panes: both end at the stage's bottom.
+    const cut = (el) => Math.min(el.getBoundingClientRect().bottom, main?.bottom ?? Infinity);
+    const pages = [...document.querySelectorAll('.frame-layer iframe, .shell .pane')].filter(vis).map(cut);
+    return { top: isle?.top ?? null, bottoms: pages };
+  });
+  if (m.top === null) return ['no island'];
+  if (!m.bottoms.length) return ['no app page or pane to measure against the island'];
+  const over = m.bottoms.filter((b) => b > m.top - ISLAND.clear + 1).map(Math.round);
+  return over.length ? [`app pages end at ${over.join(', ')}px, below the island's top ${Math.round(m.top)}px less ${ISLAND.clear}px`] : [];
+}
+
+/** A control's hit box: its own box grown by an absolutely placed ::before or ::after with negative insets. */
+const islandHitBoxes = (page) => page.evaluate((sel) => [...document.querySelectorAll(`.is-isle :is(${sel})`)]
+  .filter((el) => el.getClientRects().length > 0 && !el.closest('[inert]')).map((el) => {
+    const r = el.getBoundingClientRect();
+    let w = r.width, h = r.height;
+    for (const which of ['::before', '::after']) {
+      const cs = getComputedStyle(el, which);
+      if (cs.content === 'none' || cs.position !== 'absolute') continue;
+      const grow = (v) => Math.max(0, -(parseFloat(v) || 0));
+      w = Math.max(w, r.width + grow(cs.left) + grow(cs.right));
+      h = Math.max(h, r.height + grow(cs.top) + grow(cs.bottom));
+    }
+    return { el: `${el.tagName.toLowerCase()}.${el.getAttribute('class') || ''}`.slice(0, 50), w: Math.round(w), h: Math.round(h) };
+  }), CONTROLS);
+
+const shelfState = (page) => page.evaluate(() => {
+  const shelf = document.querySelector('.is-shelf');
+  return {
+    expanded: document.querySelector('.is-orb')?.getAttribute('aria-expanded'),
+    height: shelf ? shelf.getBoundingClientRect().height : -1,
+    inert: shelf ? shelf.inert : null,
+    onOrb: document.activeElement?.classList.contains('is-orb') ?? false,
+  };
+});
+const shelfOpened = (page) => page.waitForFunction(() => {
+  const s = document.querySelector('.is-shelf');
+  return !!s && !s.inert && s.getBoundingClientRect().height > 40;
+}, undefined, { timeout: 3000 }).then(() => true, () => false);
+const shelfClosed = (page) => page.waitForFunction(() => document.querySelector('.is-shelf')?.inert === true, undefined, { timeout: 3000 }).then(() => true, () => false);
+
+/** The shelf: closed and inert at rest; the pearl opens it; Escape, a press outside, a chosen pill and focus leaving close it. */
+async function islandShelf(page, width) {
+  const problems = [];
+  const orb = page.locator('.is-orb');
+  const rest = await shelfState(page);
+  if (rest.expanded !== 'false') problems.push(`the pearl's aria-expanded is ${rest.expanded} at rest, not "false"`);
+  if (rest.height > 1) problems.push(`the closed shelf is ${Math.round(rest.height)}px high, not 0`);
+  if (rest.inert !== true) problems.push('the closed shelf is not inert');
+  const open = async (how) => {
+    if ((await shelfState(page)).inert === false) { problems.push(`the shelf was still open before the ${how} check`); return false; }
+    await orb.click(); if (!(await shelfOpened(page))) { problems.push(`pressing the pearl did not open the shelf (${how}) at ${width}px`); return false; } return true; };
+  if (await open('Escape')) {
+    if ((await shelfState(page)).expanded !== 'true') problems.push('the open shelf\'s pearl does not say aria-expanded="true"');
+    await page.keyboard.press('Escape');
+    if (!(await shelfClosed(page))) problems.push('Escape did not close the shelf');
+    else if (!(await shelfState(page)).onOrb) problems.push('focus is not on the pearl after Escape closed the shelf');
+  }
+  if (await open('a menu')) {
+    const me = page.locator('.is-shelf .is-me');
+    await me.click();
+    const menu = page.locator('[role="menu"]');
+    try {
+      await menu.waitFor({ state: 'visible', timeout: 3000 });
+      await twoFrames(page);
+      await page.keyboard.press('Escape');
+      await menu.waitFor({ state: 'detached', timeout: 3000 }).catch(() => problems.push('Escape did not close the menu opened from the shelf'));
+      await twoFrames(page);
+      if ((await shelfState(page)).inert !== false) problems.push('Escape in a menu opened from the shelf closed the shelf too');
+      await page.keyboard.press('Escape');
+      if (!(await shelfClosed(page))) problems.push('a second Escape after the menu closed did not close the shelf');
+    } catch { problems.push(`the account button in the shelf opened no menu at ${width}px`); await page.keyboard.press('Escape'); }
+  }
+  if (await open('outside')) {
+    // Left of the panes' centred tags, on a pane's page: a stage press, as a person makes it.
+    const isle = await boxOf(page, '.is-isle');
+    await page.mouse.click(20, Math.max(8, (isle?.top ?? 400) - 200));
+    if (!(await shelfClosed(page))) problems.push('a press outside the island did not close the shelf');
+  }
+  if (await open('a pill')) {
+    const pill = page.locator('.is-shelf .is-pl .is-hit').first();
+    if (await pill.count()) { await pill.click(); if (!(await shelfClosed(page))) problems.push('choosing a pill did not close the shelf'); }
+    else problems.push('the open shelf has no pill to choose');
+  }
+  if (await open('focus leaving')) {
+    const moved = await page.evaluate(() => {
+      const out = [...document.querySelectorAll('.shell button, .shell [tabindex="0"]')].find((el) => !el.closest('.is-isle') && el.getClientRects().length > 0 && !el.closest('[inert]'));
+      out?.focus();
+      return !!out && document.activeElement === out;
+    });
+    if (!moved) problems.push('no control outside the island to move focus to');
+    else if (!(await shelfClosed(page))) problems.push('focus leaving the island did not close the shelf');
+  }
+  return problems;
+}
+
+CASES.island = async (page, width) => {
+  const problems = [];
+  const narrow = width <= 600;
+  const coarse = await isCoarse(page);
+  const m = await page.evaluate(() => {
+    const vis = (s) => [...document.querySelectorAll(s)].filter((el) => el.getClientRects().length > 0).length;
+    const isle = document.querySelector('.is-isle');
+    const r = isle?.getBoundingClientRect();
+    return {
+      sidebar: vis('aside[data-mini-region="shell.sidebar"]'), topband: vis('.topband'),
+      isle: r ? { left: r.left, width: r.width, height: r.height, bottom: window.innerHeight - r.bottom, radius: getComputedStyle(isle).borderTopLeftRadius } : null,
+      inner: window.innerWidth,
+    };
+  });
+  if (m.sidebar || m.topband) problems.push(`a default sidebar (${m.sidebar}) or top band (${m.topband}) is drawn`);
+  if (!m.isle) return [...problems, 'no island'];
+  const want = narrow ? { width: m.inner - 16, bottom: ISLAND.gapNarrow } : { width: Math.min(m.inner - 24, ISLAND.width), bottom: ISLAND.gap };
+  if (!near(m.isle.width, want.width)) problems.push(`the island is ${Math.round(m.isle.width)}px wide, not ${want.width}`);
+  if (!near(m.isle.left, (m.inner - m.isle.width) / 2)) problems.push(`the island is not centred: its left is ${Math.round(m.isle.left)}px`);
+  if (!near(m.isle.bottom, want.bottom)) problems.push(`the island sits ${Math.round(m.isle.bottom)}px from the bottom, not ${want.bottom}`);
+  if (narrow ? !near(m.isle.height, ISLAND.heightNarrow, 6) : !near(m.isle.height, ISLAND.height)) problems.push(`the island is ${Math.round(m.isle.height)}px tall at ${width}px`);
+  if (!narrow && m.isle.radius !== `${ISLAND.radius}px`) problems.push(`the island's radius is ${m.isle.radius}, not ${ISLAND.radius}px`);
+  if (narrow) {
+    const rows = await page.evaluate(() => {
+      const top = (s) => document.querySelector(s)?.getBoundingClientRect();
+      const well = top('.is-isle .is-well'), orb = top('.is-isle .is-orb');
+      return well && orb ? { wellBottom: well.bottom, orbTop: orb.top } : null;
+    });
+    if (!rows) problems.push('no well or pearl in the island');
+    else if (rows.wellBottom > rows.orbTop + 1) problems.push('at the narrow width the well is not on its own row above the pearl');
+  }
+
+  // No app page under the island, and the check can fail: with --frame-bottom forced to 0 it must find an overlap.
+  problems.push(...await islandOverlaps(page));
+  await page.evaluate(() => document.documentElement.style.setProperty('--frame-bottom', '0px'));
+  await twoFrames(page);
+  const forced = await islandOverlaps(page);
+  await page.evaluate(() => document.documentElement.style.removeProperty('--frame-bottom'));
+  await twoFrames(page);
+  if (!forced.length) problems.push('the overlap check found nothing with --frame-bottom forced to 0, so it cannot fail');
+
+  // The well: the Browser's field when the Browser is focused (one in the chrome, none in a pane), the title for the Agent.
+  const well = () => page.evaluate(() => {
+    const fields = [...document.querySelectorAll('[data-testid="frame-field"]')].filter((el) => el.getClientRects().length > 0);
+    return { all: fields.length, inWell: fields.filter((f) => f.closest('.is-well')).length, inPane: fields.filter((f) => f.closest('.pane')).length, title: document.querySelector('.is-well .is-ttl')?.textContent?.trim() ?? '' };
+  });
+  const b = await well();
+  if (b.all !== 1 || b.inWell !== 1 || b.inPane !== 0) problems.push(`with the Browser focused: ${b.all} fields, ${b.inWell} in the well, ${b.inPane} in a pane (want 1, 1, 0)`);
+  await page.evaluate(() => { window.__lab.store.focusedId.value = 'a1'; });
+  await twoFrames(page);
+  const a = await well();
+  if (a.inWell !== 0 || !a.title) problems.push(`with the Agent focused the well holds ${a.inWell} fields and the title "${a.title}"`);
+  await page.evaluate(() => { window.__lab.store.focusedId.value = 'b1'; });
+  await twoFrames(page);
+
+  // The tag: 28px, centred, 12px below each pane's top with two panes.
+  const tags = await page.evaluate(() => [...document.querySelectorAll('.is-tag')].filter((el) => el.getClientRects().length > 0).map((el) => {
+    const r = el.getBoundingClientRect(), p = el.closest('.pane')?.getBoundingClientRect();
+    return { h: r.height, mid: r.left + r.width / 2, top: r.top, paneMid: p ? p.left + p.width / 2 : null, paneTop: p?.top ?? null };
+  }));
+  if (tags.length !== 2) problems.push(`${tags.length} pane tags with two panes, not 2`);
+  for (const t of coarse ? [] : tags) {
+    if (!near(t.h, ISLAND.tag)) problems.push(`a pane tag is ${Math.round(t.h)}px tall, not ${ISLAND.tag}`);
+    if (t.paneMid === null || !near(t.mid, t.paneMid)) problems.push('a pane tag is not centred on its pane');
+    else if (!near(t.top - t.paneTop, ISLAND.tagTop)) problems.push(`a pane tag is ${Math.round(t.top - t.paneTop)}px below its pane's top, not ${ISLAND.tagTop}`);
+  }
+
+  if (coarse) {
+    await page.locator('.is-orb').click();
+    if (!(await shelfOpened(page))) problems.push('the pearl did not open the shelf under a coarse pointer');
+    const small = (await islandHitBoxes(page)).filter((s) => s.w < 44 || s.h < 44);
+    if (small.length) problems.push(`island or shelf hit boxes under 44x44: ${JSON.stringify(small)}`);
+    await page.keyboard.press('Escape');
+    await shelfClosed(page);
+  } else {
+    problems.push(...await islandShelf(page, width));
+    // A chosen pill opens its entry, which may focus another app: the Browser's declared actions need the Browser focused.
+    await page.evaluate(() => { window.__lab.store.focusedId.value = 'b1'; });
+    await twoFrames(page);
+    problems.push(...await assertMoreActions(page, width, '.is-isle'));
+  }
+
+  // Pixels: a point inside the island (left of the pearl, clear of the curve) differs from the same point with the island hidden;
+  // with glass off its fill is --raised.
+  const box = await boxOf(page, '.is-isle');
+  // The bar's 6px bottom padding at the centre: inside the 1.5px rim, below every control (the pearl sits at the left end).
+  const point = { x: box.left + box.width / 2, y: box.top + box.height - 3 };
+  const at = async () => {
+    const r = await pixelsAt(page, [point], ['var(--raised)']);
+    return { inside: r.got[0], raised: r.want[0] };
+  };
+  const glass = await at();
+  await page.evaluate(() => { document.querySelector('.is-isle').style.visibility = 'hidden'; });
+  await twoFrames(page);
+  glass.behind = (await at()).inside;
+  await page.evaluate(() => { document.querySelector('.is-isle').style.removeProperty('visibility'); });
+  await twoFrames(page);
+  if (sameRgb(glass.inside, glass.behind, 2)) problems.push(`the island's fill ${glass.inside} at (${Math.round(point.x)}, ${Math.round(point.y)}) equals the page behind it`);
+  await page.evaluate(() => document.documentElement.setAttribute('data-fo-glass', 'false'));
+  await twoFrames(page);
+  const flat = await at();
+  await page.evaluate(() => document.documentElement.removeAttribute('data-fo-glass'));
+  await twoFrames(page);
+  if (!sameRgb(flat.inside, flat.raised)) problems.push(`with glass off the island's fill is ${flat.inside}, not --raised ${flat.raised}`);
+
+  // A single Browser pane draws no tag.
+  await reopen(page, { panes: 1 });
+  const one = await page.evaluate(() => [...document.querySelectorAll('.is-tag')].filter((el) => el.getClientRects().length > 0).length);
+  if (one !== 0) problems.push(`${one} pane tags with a single Browser pane`);
+
+  // Reduced motion: while working, the pearl turns; with data-motion="reduced" neither it nor the rim animates.
+  await reopen(page, { panes: 2, working: true });
+  const anim = (reduced) => page.evaluate((r) => {
+    if (r) document.documentElement.setAttribute('data-motion', 'reduced');
+    const isle = document.querySelector('.is-isle[data-working]');
+    const orb = isle?.querySelector('.is-orb i');
+    if (!isle || !orb) return null;
+    return [getComputedStyle(orb, '::before').animationName, getComputedStyle(isle, '::before').animationName, getComputedStyle(isle, '::after').animationName];
+  }, reduced);
+  const moving = await anim(false);
+  if (moving === null) problems.push('no working island with working=1');
+  else if (moving[0] === 'none') problems.push('the pearl does not turn while working');
+  const still = await anim(true);
+  if (still?.some((n) => n !== 'none')) problems.push(`with data-motion="reduced" the pearl and rim still run ${still.join(', ')}`);
+  await reopen(page, { panes: undefined, working: false });
+  return problems;
+};
+
 /** A frame's extra cases, registered as `CASES['<frame> <what>']`: run in light only, at both widths. */
 const extraCasesOf = (frame) => Object.keys(CASES).filter((k) => k.startsWith(`${frame} `));
 

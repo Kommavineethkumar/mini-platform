@@ -169,6 +169,27 @@ describe("reading Poster", () => {
   });
 });
 
+describe("reading Pearl", () => {
+  const pearlFile = (): unknown => JSON.parse(readFileSync(join(here, "../themes/pearl/theme.json"), "utf8"));
+
+  it("is a built-in in the island frame, with no errors, and leaves the switcher, field and lists to its frame", () => {
+    expect(errors(pearlFile())).toEqual([]);
+    const p = pack(pearlFile());
+    expect(packById("pearl")).toEqual(p);
+    expect(p).toMatchObject({ id: "pearl", name: "Pearl", frame: "island" });
+    expect(p.layout).toEqual({ sidebar: "rail" });
+  });
+
+  it("writes the mock's fill, line and find colours, and the pearl's, orb's, bead's and page's colours, into both modes", () => {
+    const css = themePackCss(pack(pearlFile()));
+    const rules = (selector: string) => css.split("\n").filter((l) => l.startsWith(`${selector}{`)).join("\n");
+    const light = rules(':root:not(.dark)[data-theme-pack="pearl"]');
+    const dark = rules(':root.dark[data-theme-pack="pearl"]');
+    for (const t of ["--field:#dfe1e5", "--hair:#16171a1c", "--find:#ffe24d", "--x-p1:#7cc4ff", "--x-orb3:#9a9fab", "--x-back2:#e4e6eb", "--x-glass:#ffffff"]) expect(light).toContain(t);
+    for (const t of ["--field:#1f1f21", "--hair:#ffffff1f", "--find:#ffe24d", "--x-p5:#9dcfd6", "--x-bead1:#4a4d57", "--x-back1:#22242a", "--x-glass:#222328"]) expect(dark).toContain(t);
+  });
+});
+
 describe("the stylesheet", () => {
   const css = themePackCss(pack(nightFile()));
   const rule = (selector: string) => css.split("\n").find((l) => l.startsWith(`${selector}{`)) ?? "";
@@ -308,18 +329,21 @@ describe("putting a pack on the page", () => {
     ]);
   });
 
-  it("Pearl places the field at the bottom as an island, and the other packs leave each app its own place for it", () => {
-    expect(BUILTIN_PACKS.filter((p) => p.layout.lists !== undefined).map((p) => [p.id, p.layout.switcher, p.layout.lists])).toEqual([["pearl", "island", "shelf"], ["dial", "fan", "card"]]);
-    expect(BUILTIN_PACKS.filter((p) => p.layout.field !== undefined).map((p) => [p.id, p.layout.field])).toEqual([["pearl", "island"]]);
+  it("Dial keeps its fan and cards; Pearl's island frame draws its own switcher, field and shelf, so no built-in pack places the field", () => {
+    expect(BUILTIN_PACKS.filter((p) => p.layout.lists !== undefined).map((p) => [p.id, p.layout.switcher, p.layout.lists])).toEqual([["dial", "fan", "card"]]);
+    expect(BUILTIN_PACKS.filter((p) => p.layout.field !== undefined).map((p) => [p.id, p.layout.field])).toEqual([]);
   });
   it("the chosen pack's place for the field is known to the shell, and is nothing with no pack or a pack that does not say", () => {
     expect(packFieldPlace.value).toBeNull();
-    setThemePack("pearl");
+    const isle = addUserPack({ kind: "pack", theme: { extends: "night", id: "night-isle", name: "Night, island field", layout: { field: "island" } } });
+    if (!isle.ok) throw new Error(isle.errors.join("; "));
+    setThemePack("night-isle");
     expect(packFieldPlace.value).toBe("island");
     setThemePack("night");
     expect(packFieldPlace.value).toBeNull();
     setThemePack(null);
     expect(packFieldPlace.value).toBeNull();
+    expect(dropUserPack("night-isle")).toBe(true);
   });
   it("a pack says where an app's main field goes (top, bottom or island), and the word survives being saved as a file", () => {
     const low = parseThemePack(changed((f) => { f.theme.layout = { field: "bottom" }; }));

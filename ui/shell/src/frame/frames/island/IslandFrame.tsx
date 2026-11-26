@@ -9,9 +9,8 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useReducer, useRef } from "preact/hooks";
 import { Icon, formatShortcut } from "@mini/kit";
-import { findItem } from "../../../state/layout";
 import { keyOf, type SbEntry } from "../../../state/sidebarModel";
-import { focused, focusView, itemTitle, layout } from "../../../state/store";
+import { focused, focusView, itemTitle } from "../../../state/store";
 import { hostedBands } from "../../../state/toolbar";
 import { UpdateButton } from "../../UpdateButton";
 import { WindowCaption } from "../../WindowCaption";
@@ -94,7 +93,7 @@ function Island() {
   const [shelf, dispatch] = useReducer(reduceShelf, SHELF_CLOSED);
   const send = (e: ShelfEvent) => dispatch(e);
   const shown = shelfShown(shelf);
-  const isle = useRef<HTMLDivElement>(null);
+  const isle = useRef<HTMLElement>(null);
   const shelfEl = useRef<HTMLDivElement>(null);
   const orb = useRef<HTMLButtonElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -122,10 +121,11 @@ function Island() {
   }
   // Busy means kind "working", as the sidebar's `data-working` does; "done" fades, "needs"/"listening" are not busy.
   const working = apps.some((a) => a.working);
-  // The well hosts the focused pane's field when it publishes one (the Browser); else it shows the focused view's title.
-  const hostedId = hostedBands.value.keys().next().value ?? null;
-  const hosted = findItem(layout.value, hostedId) ?? null;
-  const loading = hostedId !== null && !!hostedBands.value.get(hostedId)?.state.loading;
+  // The well hosts the focused pane's field when it publishes one (the Browser); else it shows the focused view's title. The
+  // "focused" field keeps the last pane with a bar when the focused one has none (Leaf, Ruler); the mock's well does not.
+  const band = f ? hostedBands.value.get(f.id) : undefined;
+  const hosted = band ? f : null;
+  const loading = !!band?.state.loading;
   const kind = appId === BROWSER ? "browser" : appId === AGENT ? "agent" : "app";
   const name = frameUserName.value;
   const context = frameContextName.value;
@@ -155,11 +155,21 @@ function Island() {
       e.preventDefault();
       orb.current?.focus();
     };
+    // A press on an app's page lands in its iframe, out of this document's sight: the shell only sees the window lose focus
+    // with the iframe as its active element. Another OS window taking focus leaves the active element where it was.
+    let check = 0;
+    const blur = () => {
+      cancelAnimationFrame(check);
+      check = requestAnimationFrame(() => { if (document.activeElement instanceof HTMLIFrameElement) send({ type: "stage" }); });
+    };
     document.addEventListener("pointerdown", down, true);
     document.addEventListener("keydown", key);
+    window.addEventListener("blur", blur);
     return () => {
       document.removeEventListener("pointerdown", down, true);
       document.removeEventListener("keydown", key);
+      window.removeEventListener("blur", blur);
+      cancelAnimationFrame(check);
     };
   }, [shown]);
 
@@ -187,6 +197,13 @@ function Island() {
     if (document.activeElement && shelfEl.current?.contains(document.activeElement)) orb.current?.focus();
     send({ type: "pick" });
   };
+  // Bound on the shelf rather than as a handler on a static element; it only reacts to the pills' own buttons.
+  useEffect(() => {
+    const el = shelfEl.current;
+    if (!el) return;
+    el.addEventListener("click", shelfClick);
+    return () => el.removeEventListener("click", shelfClick);
+  });
   const toggle = () => { stopTimer(); send({ type: "toggle" }); };
 
   const pick = (e: SbEntry) => void activate(e);
@@ -197,10 +214,10 @@ function Island() {
   );
 
   return (
-    <div ref={isle} class="is-isle" role="region" aria-label="Controls" data-mini-region="shell.sidebar" data-mini-region-label="Island"
+    <section ref={isle} class="is-isle" aria-label="Controls" data-mini-region="shell.sidebar" data-mini-region-label="Island"
       data-open={shown ? "" : undefined} data-working={working ? "" : undefined} data-busy={working || loading ? "" : undefined}
       data-app={kind} onFocusOut={focusOut} onPointerLeave={leave}>
-      <div ref={shelfEl} id={shelfId} class="is-shelf" inert={!shown} onClick={shelfClick}>
+      <div ref={shelfEl} id={shelfId} class="is-shelf" inert={!shown}>
         <div class="is-rows">
           <nav aria-label="Everything open">
             {sharedLists.map(listRow)}
@@ -244,7 +261,7 @@ function Island() {
           </MoreActionsButton>
         </div>
       </div>
-    </div>
+    </section>
   );
 }
 
@@ -261,7 +278,7 @@ export function IslandPaneHead({ item, focusedPane, multi, onPointerDown }: Pane
   if (!multi && item.appId === BROWSER) return null;
   const body = (
     <>
-      <i aria-hidden="true" />
+      <i class="is-dot" aria-hidden="true" />
       <span class="is-app">{app}</span>
       {title && title !== app && <span class="is-tt">{title}</span>}
     </>
