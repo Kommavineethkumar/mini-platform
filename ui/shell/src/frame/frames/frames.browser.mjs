@@ -545,6 +545,131 @@ CASES.leaf = async (page, width) => {
   return problems;
 };
 
+// Wall (Shapes): a 272px ultramarine wall (a 64px rail at 860 and under) with a six-column grid of 44px app cells, and the stage
+// as a sheet of paper inset 10px from the top, right and bottom with a 28px radius. Rows are 40px pills (44 under a finger), pane
+// heads 64px, and the Browser's field a 44px pill no wider than 560. Every app draws one of six shapes; the open-but-not-current
+// app's is filled differently from a closed one's.
+const WALL = { width: 272, rail: 64, inset: 10, radius: 28, cell: 44, head: 64, field: 44, fieldMax: 560 };
+CASES.wall = async (page, width) => {
+  const problems = [];
+  const coarse = await isCoarse(page);
+  const narrow = width <= 860;
+  const g = await page.evaluate(() => {
+    const q = (s) => document.querySelector(s);
+    const box = (el) => { if (!el) return null; const r = el.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height }; };
+    const shown = (el) => !!el && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
+    const main = q('.shell .main');
+    const cells = [...document.querySelectorAll('.wall-app')];
+    const fill = (el) => (el ? getComputedStyle(el).fill : null);
+    // The mock's well is the address pill alone; the field around it also holds Back, Forward and the band's tools.
+    const field = q('.wall-head[data-app="browser"] .wall-field .bb-pill');
+    return {
+      vw: window.innerWidth, vh: window.innerHeight,
+      scrolls: document.documentElement.scrollWidth > window.innerWidth,
+      wall: box(q('.wall')),
+      main: box(main), radius: main ? parseFloat(getComputedStyle(main).borderTopLeftRadius) : Number.NaN,
+      cells: cells.map(box),
+      columns: new Set(cells.map((c) => Math.round(c.getBoundingClientRect().left))).size,
+      shapes: cells.slice(0, 6).map((c) => c.querySelector('.wall-sh')?.innerHTML ?? ''),
+      current: { app: !!q('.wall-app[aria-current="true"]'), row: !!q('.wall-hit[aria-current="true"]') },
+      fills: {
+        current: fill(q('.wall-app[aria-current="true"] .wall-sh')),
+        open: fill(q('.wall-app[data-open]:not([aria-current]) .wall-sh')),
+        closed: fill(q('.wall-app:not([data-open]):not([aria-current]) .wall-sh')),
+      },
+      row: box(q('.wall-row')),
+      rowText: [...document.querySelectorAll('.wall-hit .wall-lb')].some(shown),
+      unnamed: [...document.querySelectorAll('.wall-hit')].filter((h) => !(h.getAttribute('aria-label') ?? '').trim()).length,
+      titles: [...document.querySelectorAll('.wall-h > span')].some(shown),
+      foot: { who: shown(q('.wall-me .wall-who')), key: shown(q('.wall-key')), av: shown(q('.wall-me .wall-av')) },
+      head: box(q('.wall-head[data-app="browser"]')),
+      band: box(q('.wall-head[data-app="browser"] .wall-field')),
+      // the row's unused width: the room before its first drawn child plus the room after its last (the row centres what it holds)
+      slack: (() => {
+        const row = q('.wall-head[data-app="browser"] .wall-field');
+        if (!row) return null;
+        const kids = [...row.children].map((c) => c.getBoundingClientRect()).filter((r) => r.width > 0);
+        if (kids.length === 0) return null;
+        const r = row.getBoundingClientRect();
+        return (Math.min(...kids.map((k) => k.left)) - r.left) + (r.right - Math.max(...kids.map((k) => k.right)));
+      })(),
+      field: field ? { ...box(field), radius: parseFloat(getComputedStyle(field).borderTopLeftRadius) } : null,
+    };
+  });
+  const wallW = narrow ? WALL.rail : WALL.width;
+  if (!g.wall) problems.push('no .wall');
+  else if (!near(g.wall.width, wallW)) problems.push(`the wall is ${g.wall.width}px wide, not ${wallW}`);
+  if (!g.main) problems.push('no .main');
+  else {
+    const off = { top: g.main.top, right: g.vw - g.main.right, bottom: g.vh - g.main.bottom };
+    for (const [side, v] of Object.entries(off)) if (!near(v, WALL.inset)) problems.push(`the paper is inset ${v}px from the ${side}, not ${WALL.inset}`);
+    if (!near(g.main.left, wallW)) problems.push(`the paper starts ${g.main.left}px from the left, not ${wallW}`);
+    if (!near(g.radius, WALL.radius, 0.5)) problems.push(`the paper's radius is ${g.radius}px, not ${WALL.radius}`);
+  }
+  if (g.cells.length < 6) problems.push(`${g.cells.length} app cells, fewer than six`);
+  const cols = narrow ? 1 : 6;
+  if (g.columns !== Math.min(cols, g.cells.length)) problems.push(`the apps run in ${g.columns} columns, not ${cols}`);
+  // The mock's six columns share 244px, so a cell is about 40.7 wide under a mouse (over the 24px floor); a finger gets 44.
+  const cellW = coarse ? WALL.cell : 40;
+  const small = g.cells.find((c) => c && (c.width < cellW - 0.5 || c.height < WALL.cell - 0.5));
+  if (small) problems.push(`an app cell is ${small.width}x${small.height}, under ${cellW}x${WALL.cell}`);
+  if (new Set(g.shapes).size !== Math.min(6, g.shapes.length) || g.shapes.some((s) => !s)) problems.push('the first six apps do not each draw a different shape');
+  if (!g.current.app) problems.push('no app cell carries aria-current');
+  if (!g.current.row) problems.push('no row carries aria-current');
+  if (!g.fills.open) problems.push('no open-but-not-current app');
+  else if (g.fills.open === g.fills.closed || g.fills.open === g.fills.current) problems.push(`an open app's shape is filled ${g.fills.open}, as a closed (${g.fills.closed}) or the current (${g.fills.current}) one is`);
+  const rowH = coarse ? 44 : 40;
+  if (!g.row) problems.push('no .wall-row');
+  else if (!near(g.row.height, rowH)) problems.push(`a row is ${g.row.height}px tall, not ${rowH}`);
+  if (g.unnamed) problems.push(`${g.unnamed} rows have no accessible name`);
+  // A pane 540 or narrower puts the well on a row of its own under the head's 64px row (the mock's "low" row).
+  const wrapped = !!(g.head && g.field && g.field.top >= g.head.top + WALL.head - 0.5);
+  if (!g.head) problems.push('no Browser pane head');
+  else {
+    const row = wrapped ? g.field.top - g.head.top : g.head.height;
+    if (!near(row, WALL.head)) problems.push(`the pane head's row is ${row}px tall, not ${WALL.head}`);
+    if (wrapped && !near(g.head.bottom - g.field.bottom, 8)) problems.push(`the wrapped well sits ${g.head.bottom - g.field.bottom}px above the head's foot, not 8`);
+    // On its own row the address takes the full width: the pill fills what Back, Reload and the page tools leave.
+    if (wrapped && g.slack !== null && g.slack > 12) problems.push(`the wrapped address row leaves ${Math.round(g.slack)}px unused instead of growing the pill`);
+  }
+  if (!g.field) problems.push('no Browser field in the pane head');
+  else {
+    if (!near(g.field.height, WALL.field)) problems.push(`the Browser's field is ${g.field.height}px tall, not ${WALL.field}`);
+    if (g.field.radius < g.field.height / 2 - 0.5) problems.push(`the Browser's field has a ${g.field.radius}px radius, not a pill`);
+    if (g.field.width > WALL.fieldMax + 0.5) problems.push(`the Browser's field is ${g.field.width}px wide, over ${WALL.fieldMax}`);
+  }
+  if (narrow) {
+    if (g.rowText) problems.push('row text shows on the rail');
+    if (g.titles) problems.push('section titles show on the rail');
+    if (g.foot.who || g.foot.key || !g.foot.av) problems.push('the rail\'s foot shows more than the avatar');
+    if (g.scrolls) problems.push('the page scrolls sideways');
+  } else {
+    if (!g.rowText) problems.push('no row text shows on the wall');
+    if (!g.titles) problems.push('no section title shows on the wall');
+    if (!g.foot.who || !g.foot.key) problems.push('the foot lacks the profile name or the search key');
+  }
+  problems.push(...await assertMoreActions(page, width, '.wall-head[data-app="browser"]'));
+  return problems;
+};
+
+// A working app's shape turns (the Agent's clover on the wall, the title mark in its head), and stops when motion is reduced.
+CASES['wall motion'] = async (page) => {
+  const problems = [];
+  await reopen(page, { working: true });
+  const spin = (reduced) => page.evaluate((r) => {
+    if (r) document.documentElement.setAttribute('data-motion', 'reduced');
+    const sh = document.querySelector('.wall-app[data-working] .wall-sh');
+    return sh ? getComputedStyle(sh).animationName : null;
+  }, reduced);
+  const moving = await spin(false);
+  if (moving === null) problems.push('no working app cell with working=1');
+  else if (moving === 'none') problems.push('a working app\'s shape does not turn');
+  const still = await spin(true);
+  if (still !== null && still !== 'none') problems.push(`with data-motion="reduced" a working shape still runs ${still}`);
+  await reopen(page, { working: false });
+  return problems;
+};
+
 /** A frame's extra cases, registered as `CASES['<frame> <what>']`: run in light only, at both widths. */
 const extraCasesOf = (frame) => Object.keys(CASES).filter((k) => k.startsWith(`${frame} `));
 

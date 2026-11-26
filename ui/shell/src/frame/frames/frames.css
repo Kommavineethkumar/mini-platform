@@ -4,6 +4,10 @@
 
    What a frame sets (on :root[data-frame="<name>"]):
      --frame-left, --frame-top   the chrome's width on the left and height on top; the stage is inset by them.
+     --frame-inset, --frame-radius, --frame-clip
+                                 the stage as a sheet on the chrome: its margin from the top, right and bottom, its corner
+                                 radius, and its overflow (clip, so square panes keep inside the round corners); 0px, 0 and
+                                 visible by default, a stage flush with the window.
      --frame-seam, --frame-seam-held, --frame-seam-inset
                                  the seam between two panes: its colour, its colour while hovered, focused or held, and how far
                                  it stays off the ends of the pair (Panes' .grip, which a frame does not restyle itself).
@@ -24,9 +28,10 @@
    below outranks those whatever the load order: the stage (0,6,1), the panes (0,8,0), vibrancy (0,7,0). */
 :root[data-frame]:not([data-frame="classic"]) .shell .main,
 :root[data-frame]:not([data-frame="classic"])[data-material] body .shell .main {
-  top: calc(var(--frame-top, 0px) + var(--safe-top, 0px) + var(--frame-resume, 0px)); left: calc(var(--frame-left, 0px) + var(--safe-left, 0px));
-  right: var(--safe-right, 0px); bottom: var(--safe-bottom, 0px);
-  border-radius: 0; box-shadow: none; background: var(--ground);
+  top: calc(var(--frame-top, 0px) + var(--frame-inset, 0px) + var(--safe-top, 0px) + var(--frame-resume, 0px));
+  left: calc(var(--frame-left, 0px) + var(--safe-left, 0px));
+  right: calc(var(--frame-inset, 0px) + var(--safe-right, 0px)); bottom: calc(var(--frame-inset, 0px) + var(--safe-bottom, 0px));
+  border-radius: var(--frame-radius, 0); overflow: var(--frame-clip, visible); box-shadow: none; background: var(--ground);
 }
 :root[data-frame]:not([data-frame="classic"]) .shell .panes > .pane,
 :root[data-frame]:not([data-frame="classic"])[data-material] .shell .panes[data-cols] > .pane,

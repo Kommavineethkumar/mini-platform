@@ -1,0 +1,230 @@
+/* Wall, the frame of the Shapes pack (frames/wall/WallFrame.tsx). Every size, colour and timing is the mock's
+   (ui/mock/designs/shapes.css, ui/mock/core/core.css); the mock's names map to the pack's tokens:
+     --m-bg → --ground, --m-fill → --field, --m-line → --hair, --m-ink → --ink, --m-ink2 → --muted, --m-ink3 → --faint,
+     --m-accent → --sys-accent, --m-find → --find, --ultra/--coral/--butter/--navy → --x-ultra/--x-coral/--x-butter/--x-navy.
+   The wall is ultramarine in both modes, so what sits on it is white (the mock's #fff and its white alphas) whatever the mode.
+   Small controls are hit boxes with a drawn shape (frames.css .frame-hit). */
+
+:root[data-frame="wall"] {
+  /* The frame option (state/frameOptions.ts) arrives as --fo-width. */
+  --wall-w: var(--fo-width, 272px); --wall-rail: 64px; --wall-row: 40px;
+  --wall-ultra: var(--x-ultra, var(--sys-accent)); --wall-coral: var(--x-coral, #ff6a48);
+  --wall-butter: var(--x-butter, #ffd84d); --wall-navy: var(--x-navy, #12133a);
+  --wall-spring: cubic-bezier(.34, 1.56, .64, 1);
+  /* A working shape turns; reduced motion sets this to none below, so every turning rule stops whatever its weight. */
+  --wall-turn: wall-spin 2.4s linear infinite;
+  /* frames.css: the paper starts where the wall ends and sits 10px off the window's other edges with round corners. */
+  --frame-left: var(--wall-w); --frame-top: 0px;
+  --frame-inset: 10px; --frame-radius: 28px; --frame-clip: clip;
+  --frame-seam: var(--hair, var(--line)); --frame-seam-held: var(--sys-accent); --frame-seam-inset: 0px;
+}
+/* At the narrow width the wall folds to a rail of shapes. */
+@media (max-width: 860px) { :root[data-frame="wall"] { --frame-left: var(--wall-rail); } }
+/* A finger needs more room than a pointer: rows grow, the drawn shapes do not. */
+:root[data-frame="wall"][data-pointer="coarse"] { --wall-row: 44px; }
+
+:root[data-frame="wall"] .shell { background: var(--wall-ultra); transition: background .3s; }
+
+/* ───────────── the shapes ───────────── */
+:root[data-frame="wall"] .wall-sh {
+  fill: none; stroke: currentColor; stroke-width: 1.8; overflow: visible;
+  transition: transform .45s var(--wall-spring), fill .2s, stroke .2s, opacity .2s;
+}
+@keyframes wall-spin { to { rotate: 1turn; } }
+
+/* ───────────── the wall ───────────── */
+:root[data-frame="wall"] .wall {
+  position: absolute; z-index: 5; left: var(--safe-left, 0px); top: var(--safe-top, 0px); bottom: var(--safe-bottom, 0px);
+  display: flex; flex-direction: column; box-sizing: border-box; width: var(--wall-w); min-height: 0;
+  padding-top: 14px; color: #fff;
+}
+/* macOS's window buttons sit in the wall's top-left corner: the apps start below them. */
+:root[data-frame="wall"] .shell.traffic .wall { padding-top: 40px; }
+:root[data-frame="wall"] .wall :focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+/* each place draws a shape at its own size, ahead of the hover and state rules that turn and fill it */
+:root[data-frame="wall"] .wall-hit .wall-sh { flex: none; width: 18px; height: 18px; }
+:root[data-frame="wall"] .wall-ttl .wall-sh { flex: none; width: 20px; height: 20px; fill: var(--sys-accent); stroke: var(--sys-accent); }
+:root[data-frame="wall"] .wall-status .wall-sh { flex: none; width: 18px; height: 18px; fill: var(--wall-coral); stroke: var(--wall-coral); }
+:root[data-frame="wall"][data-motion="reduced"] .wall-sh { transition: none; }
+/* the field draws its own ring, so what is inside it needs none */
+:root[data-frame="wall"] .wall-field .bb-pill :focus-visible { outline: none; }
+
+:root[data-frame="wall"] .wall-apps {
+  display: grid; grid-template-columns: repeat(6, 1fr); flex: none; margin: 0 0 14px; padding: 0 14px; list-style: none;
+}
+/* Under a finger every cell is 44 wide, so the grid gives up its side padding and wraps if the wall is too narrow for six. */
+:root[data-frame="wall"][data-pointer="coarse"] .wall-apps { grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); padding: 0 4px; }
+:root[data-frame="wall"] .wall-cell { position: relative; display: grid; min-width: 0; }
+:root[data-frame="wall"] .wall-app {
+  display: grid; place-items: center; height: 44px; min-width: 0; padding: 0; border: 0; border-radius: 14px;
+  background: none; color: #fff; font: inherit; cursor: pointer; transition: transform .15s;
+}
+:root[data-frame="wall"] .wall-app > * { grid-area: 1 / 1; }
+:root[data-frame="wall"] .wall-app .wall-sh { width: 38px; height: 38px; stroke-width: 1.3; opacity: .5; }
+:root[data-frame="wall"] .wall-ic { display: grid; place-items: center; width: 15px; height: 15px; transition: color .2s; }
+:root[data-frame="wall"] .wall-app:is(:hover, :focus-visible) .wall-sh { transform: rotate(14deg) scale(1.08); opacity: 1; }
+:root[data-frame="wall"] .wall-app:active { transform: scale(.96); }
+:root[data-frame="wall"] .wall-app[data-open] .wall-sh { fill: rgba(255, 255, 255, .22); opacity: 1; }
+:root[data-frame="wall"] .wall-app[aria-current="true"] .wall-sh { fill: #fff; stroke: #fff; opacity: 1; }
+:root[data-frame="wall"] .wall-app[aria-current="true"] .wall-ic { color: var(--wall-ultra); }
+/* A working app's shape turns coral and spins, as the mock's Agent clover does; something new fills it with butter. */
+:root[data-frame="wall"] .wall-app[data-working] .wall-sh { stroke: var(--wall-coral); opacity: 1; animation: var(--wall-turn); }
+:root[data-frame="wall"] .wall-app[data-new] .wall-sh { stroke: var(--wall-butter); opacity: 1; }
+:root[data-frame="wall"] .wall-upd { position: absolute; top: 0; right: 0; }
+
+:root[data-frame="wall"] .wall-run { flex: 1; min-height: 0; padding: 0 10px 12px; overflow-y: auto; scrollbar-width: none; }
+:root[data-frame="wall"] .wall-run::-webkit-scrollbar { display: none; }
+:root[data-frame="wall"] .wall-sec + .wall-sec { margin-top: 16px; }
+:root[data-frame="wall"] .wall-h {
+  display: flex; align-items: center; justify-content: space-between; height: 36px; margin: 0; padding: 0 4px 0 12px;
+  font-size: calc(13px * var(--text-scale, 1)); font-weight: 500; color: rgba(255, 255, 255, .72);
+}
+:root[data-frame="wall"] .wall-add { --hit: 28px; --draw: 28px; color: #fff; }
+:root[data-frame="wall"][data-pointer="coarse"] .wall-add { --hit: 44px; }
+:root[data-frame="wall"] .wall-add::after { border-radius: 50%; transition: background .15s; }
+:root[data-frame="wall"] .wall-add:is(:hover, :focus-visible)::after { background: rgba(255, 255, 255, .16); }
+:root[data-frame="wall"] .wall-sec ul { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+
+:root[data-frame="wall"] .wall-row { display: flex; align-items: center; min-width: 0; border-radius: 999px; transition: background .15s; }
+:root[data-frame="wall"] .wall-row:hover { background: rgba(255, 255, 255, .11); }
+:root[data-frame="wall"] .wall-hit {
+  flex: 1; display: flex; align-items: center; gap: 12px; min-width: 0; height: var(--wall-row); padding: 0 14px 0 12px;
+  border: 0; border-radius: 999px; background: none; color: rgba(255, 255, 255, .88);
+  font: inherit; font-size: calc(14px * var(--text-scale, 1)); text-align: left; cursor: pointer;
+}
+:root[data-frame="wall"] .wall-lb { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:root[data-frame="wall"] .wall-hint { flex: none; font-style: normal; font-size: calc(12px * var(--text-scale, 1)); color: rgba(255, 255, 255, .72); }
+:root[data-frame="wall"] .wall-row:is(:hover, :focus-within) .wall-sh { transform: rotate(14deg) scale(1.12); }
+:root[data-frame="wall"] .wall-x { --hit: 28px; --draw: 28px; display: none; margin-right: 6px; color: inherit; }
+:root[data-frame="wall"][data-pointer="coarse"] .wall-x { --hit: 44px; margin-right: 0; }
+:root[data-frame="wall"] .wall-x::after { border-radius: 50%; transition: background .15s; }
+:root[data-frame="wall"] .wall-row:is(:hover, :focus-within) .wall-x,
+:root[data-frame="wall"] .wall-row:has(.wall-hit[aria-current="true"]) .wall-x { display: grid; }
+:root[data-frame="wall"] .wall-x:is(:hover, :focus-visible)::after { background: rgba(255, 255, 255, .16); }
+/* where you are: the row turns to paper and its shape fills */
+:root[data-frame="wall"] .wall-row:has(.wall-hit[aria-current="true"]) { background: #fff; color: var(--wall-navy); }
+:root[data-frame="wall"] .wall-hit[aria-current="true"] { color: var(--wall-navy); font-weight: 500; }
+:root[data-frame="wall"] .wall-hit[aria-current="true"] .wall-hint { color: #4b4d78; }
+:root[data-frame="wall"] .wall-hit[aria-current="true"] .wall-sh { fill: var(--wall-ultra); stroke: var(--wall-ultra); }
+:root[data-frame="wall"] .wall-row:has(.wall-hit[aria-current="true"]) .wall-x:is(:hover, :focus-visible)::after { background: rgba(18, 19, 58, .08); }
+:root[data-frame="wall"] .wall-row:has(.wall-hit[aria-current="true"]) :focus-visible { outline-color: var(--wall-ultra); }
+/* working is coral and turning; new is butter */
+:root[data-frame="wall"] .wall-row[data-st="working"] .wall-sh { fill: var(--wall-coral); stroke: var(--wall-coral); animation: var(--wall-turn); }
+:root[data-frame="wall"] .wall-row[data-st="new"] .wall-sh { fill: var(--wall-butter); stroke: var(--wall-butter); }
+
+:root[data-frame="wall"] .wall-foot { display: flex; align-items: center; gap: 8px; flex: none; padding: 8px 14px 14px; }
+:root[data-frame="wall"] .wall-me {
+  flex: 1; display: flex; align-items: center; gap: 10px; width: auto; min-width: 0; height: 44px; padding: 0 12px 0 6px;
+  border-radius: 999px; color: #fff; text-align: left; transition: background .15s;
+}
+:root[data-frame="wall"] .wall-me:is(:hover, :focus-visible) { background: rgba(255, 255, 255, .11); }
+:root[data-frame="wall"] .wall-av {
+  flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%;
+  background: var(--wall-butter); color: var(--wall-navy); font-size: calc(14px * var(--text-scale, 1)); font-weight: 700; line-height: 1;
+}
+:root[data-frame="wall"] .wall-who { display: grid; min-width: 0; font-size: calc(14px * var(--text-scale, 1)); font-weight: 500; line-height: 1.25; }
+:root[data-frame="wall"] .wall-who > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:root[data-frame="wall"] .wall-ctx { font-size: calc(12px * var(--text-scale, 1)); font-weight: 400; color: rgba(255, 255, 255, .72); }
+/* The "⌘ K" key: a 30px pill drawn inside a hit box that grows to 44 under a finger. */
+:root[data-frame="wall"] .wall-key {
+  --hit: 30px; --draw: 30px; width: auto; padding: 0 calc(11px + (var(--hit) - var(--draw)) / 2); color: #fff;
+}
+:root[data-frame="wall"][data-pointer="coarse"] .wall-key { --hit: 44px; }
+:root[data-frame="wall"] .wall-key::after { border-radius: 999px; background: rgba(255, 255, 255, .14); transition: background .15s; }
+:root[data-frame="wall"] .wall-key:is(:hover, :focus-visible)::after { background: rgba(255, 255, 255, .24); }
+:root[data-frame="wall"] .wall-key kbd { font-family: inherit; font-size: calc(12px * var(--text-scale, 1)); font-weight: 500; }
+
+/* ───────────── a narrow window: the wall folds to a rail of shapes, names become tooltips ───────────── */
+@media (max-width: 860px) {
+  :root[data-frame="wall"] .wall { width: var(--wall-rail); }
+  :root[data-frame="wall"] .wall-apps,
+  :root[data-frame="wall"][data-pointer="coarse"] .wall-apps { grid-template-columns: 1fr; margin-bottom: 8px; padding: 0 10px; }
+  :root[data-frame="wall"] .wall-run { padding: 0 10px 10px; }
+  :root[data-frame="wall"] .wall-h { justify-content: center; padding: 0; }
+  :root[data-frame="wall"] .wall-h > span { display: none; }
+  :root[data-frame="wall"] .wall-h:not(:has(.wall-add)) { height: 1px; margin: 4px 8px 10px; background: rgba(255, 255, 255, .2); }
+  :root[data-frame="wall"] .wall-hit { justify-content: center; padding: 0; }
+  /* closing a tab is in More */
+  :root[data-frame="wall"] :is(.wall-hit .wall-lb, .wall-hint),
+  :root[data-frame="wall"] .wall-row:is(:hover, :focus-within, :has(.wall-hit[aria-current="true"])) .wall-x { display: none; }
+  :root[data-frame="wall"] .wall-foot { flex-direction: column; padding: 8px 0 12px; }
+  :root[data-frame="wall"] .wall-me { flex: none; padding: 0 6px; }
+  :root[data-frame="wall"] :is(.wall-who, .wall-key) { display: none; }
+}
+
+/* ───────────── a pane head: the app's shape and the title, the field as a pill, the tools ───────────── */
+/* The head is the container a narrow pane is measured on; .wall-top inside it is the mock's 64px row, and it wraps Browser's
+   well onto a row of its own when the pane is narrow. */
+:root[data-frame="wall"] .wall-head { container: wall-head / inline-size; background: var(--ground); }
+:root[data-frame="wall"] .wall-top {
+  display: flex; flex-wrap: wrap; align-items: center; column-gap: 12px; box-sizing: border-box; min-height: 64px;
+  padding: 0 14px 0 22px;
+}
+:root[data-frame="wall"] .wall-head[data-app="browser"] .wall-top { padding-left: 14px; }
+:root[data-frame="wall"] .wall-ttl {
+  display: flex; align-items: center; gap: 12px; flex: 0 1 auto; min-width: 0; margin: 0;
+  font-size: calc(16px * var(--text-scale, 1)); font-weight: 600; letter-spacing: -.005em; color: var(--ink);
+}
+:root[data-frame="wall"] .wall-ttl > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* side by side: only the side you are on has a filled shape */
+:root[data-frame="wall"] .wall-head[data-aside] .wall-ttl .wall-sh { fill: none; }
+/* the pane's app is working: its title mark turns coral and spins */
+:root[data-frame="wall"] .wall-head[data-working] .wall-ttl .wall-sh { fill: var(--wall-coral); stroke: var(--wall-coral); animation: var(--wall-turn); }
+/* Browser's head is its field: no title, Back and Forward lead, the address well in the middle. */
+:root[data-frame="wall"] .wall-head[data-app="browser"] .wall-ttl { display: none; }
+
+:root[data-frame="wall"] .wall-field { display: flex; align-items: center; justify-content: center; gap: 2px; flex: 1 1 0; min-width: 0; }
+:root[data-frame="wall"] .wall-head:not([data-app="browser"]) .wall-field:empty { display: none; }
+/* the one place you type: the band's address pill drawn as the mock's well */
+:root[data-frame="wall"] .wall-field .bb-pill {
+  box-sizing: border-box; height: 44px; max-width: 560px; padding: 0 6px 0 16px; border: 0; border-radius: 999px;
+  background: var(--field); box-shadow: none; transition: background .15s, box-shadow .15s;
+}
+:root[data-frame="wall"] .wall-field .bb-pill:focus-within { background: var(--raised); box-shadow: 0 0 0 2px var(--sys-accent); }
+
+:root[data-frame="wall"] .wall-tools { flex: none; display: flex; align-items: center; gap: 2px; margin-left: auto; }
+:root[data-frame="wall"] .wall-ib { --hit: 40px; --draw: 40px; color: var(--muted); transition: color .15s; }
+:root[data-frame="wall"][data-pointer="coarse"] .wall-ib { --hit: 44px; }
+:root[data-frame="wall"] .wall-ib::after { border-radius: 50%; transition: background .15s; }
+:root[data-frame="wall"] .wall-ib:is(:hover, :focus-visible):not(:disabled) { color: var(--ink); }
+:root[data-frame="wall"] .wall-ib:is(:hover, :focus-visible):not(:disabled)::after { background: var(--field); }
+:root[data-frame="wall"] .wall-ib[aria-pressed="true"] { color: var(--sys-accent); }
+:root[data-frame="wall"] .wall-ib[aria-pressed="true"]::after { background: var(--field); }
+:root[data-frame="wall"] .wall-status {
+  --hit: 36px; display: flex; align-items: center; gap: 8px; width: auto; height: 36px; margin-right: 6px; padding: 0 14px 0 10px;
+  border-radius: 999px; background: var(--field); color: var(--ink);
+  font-size: calc(13px * var(--text-scale, 1)); font-weight: 500; white-space: nowrap;
+}
+:root[data-frame="wall"][data-pointer="coarse"] .wall-status { --hit: 44px; height: 44px; }
+:root[data-frame="wall"] .wall-spin { animation: var(--wall-turn); }
+/* a narrow side: the tools keep the 64px row, the address takes the next at full width, and the status drops its words */
+@container wall-head (max-width: 540px) {
+  :root[data-frame="wall"] .wall-status span { display: none; }
+  :root[data-frame="wall"] .wall-status { padding: 0 9px; }
+  :root[data-frame="wall"] .wall-head[data-app="browser"] .wall-tools { order: 1; height: 64px; }
+  :root[data-frame="wall"] .wall-head[data-app="browser"] .wall-field { order: 2; flex-basis: 100%; margin: 0 0 8px; }
+  /* the band sets the pill's width inline, so the pill and the group holding it grow from that width to fill the row */
+  :root[data-frame="wall"] .wall-head[data-app="browser"] .wall-field .bb-left { flex: 1 1 auto; }
+  :root[data-frame="wall"] .wall-head[data-app="browser"] .wall-field .bb-pill { flex: 1 1 auto; max-width: none; }
+}
+@container wall-head (max-width: 520px) {
+  :root[data-frame="wall"] .wall-head:not([data-app="agent"]) .wall-ttl { display: none; }
+}
+
+/* ───────────── reduced motion: nothing turns or springs; a working shape stays coral ───────────── */
+:root[data-frame="wall"][data-motion="reduced"] { --wall-turn: none; }
+:root[data-frame="wall"][data-motion="reduced"] :is(.wall-app, .wall-row):is(:hover, :focus-visible, :focus-within) .wall-sh { transform: none; }
+@media (prefers-reduced-motion: reduce) {
+  :root[data-frame="wall"]:not([data-motion="full"]) { --wall-turn: none; }
+  :root[data-frame="wall"]:not([data-motion="full"]) .wall-sh { transition: none; }
+  :root[data-frame="wall"]:not([data-motion="full"]) :is(.wall-app, .wall-row):is(:hover, :focus-visible, :focus-within) .wall-sh { transform: none; }
+}
+
+/* ───────────── forced colours: shapes are system colours, the current and open ones filled ───────────── */
+@media (forced-colors: active) {
+  :root[data-frame="wall"] .wall-sh { stroke: CanvasText; fill: none; forced-color-adjust: none; }
+  :root[data-frame="wall"] .wall-app[data-open] .wall-sh { fill: GrayText; }
+  :root[data-frame="wall"] :is(.wall-app[aria-current="true"], .wall-hit[aria-current="true"]) .wall-sh,
+  :root[data-frame="wall"] :is(.wall-row[data-st], .wall-head[data-working]) .wall-sh { fill: Highlight; stroke: Highlight; }
+  :root[data-frame="wall"] .wall-row:has(.wall-hit[aria-current="true"]) { outline: 2px solid Highlight; }
+}
