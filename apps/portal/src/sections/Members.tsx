@@ -4,13 +4,21 @@ import * as api from "../portal";
 import { Async, CopyButton, EmptyState, Note, Page, SearchBox, StatusPill, confirmDialog, run, toast, useBusy, useDebounced, useResource, useWidth, PageHead } from "../kitx";
 import { ORG_ROLES, ROLE_BLURB, ROLE_LABEL, can, type OrgRole } from "../perms";
 import { useSession } from "../session";
-import { bare, fmtDate, inviteWhen, parseEmails, plural } from "../util";
-import { plainText } from "../host";
+import { bare, fmtDate, inviteWhen, parseEmails, plural, restoreRefusal } from "../util";
+import { plainText, toPortalError } from "../host";
 import { OffboardSheet } from "./Offboarding";
 import { AccessReviews } from "./AccessReviews";
 import type { Invite, InviteCreated, Member } from "../types";
 
+/** What a restore brings back, said the same way in the confirmation, the toast, the Removed tab and the success message. */
+const RESTORE_SCOPE = "Restoring brings back their membership and role only. Workspace and project seats, devices and the reporting line do not come back, and they sign in again.";
 const INVITE_ROLES = ORG_ROLES.filter((r) => r !== "owner");
+
+export type Tab = "active" | "invited" | "removed" | "reviews";
+/** The tab named in the page location, or Members when it names none we have. */
+export const asTab = (v: unknown): Tab => v === "invited" || v === "removed" || v === "reviews" ? v : "active";
+/** One line for an invitation that was not created: the reason alone when it already names the address, otherwise address and reason. */
+export const failureLine = (f: { email: string; reason: string }): string => f.reason.toLowerCase().includes(f.email.toLowerCase()) ? f.reason : `${f.email}: ${f.reason}`;
 
 export function Members() {
   const s = useSession();
@@ -19,7 +27,9 @@ export function Members() {
   const narrow = width > 0 && width < 600;
   const org = bare(s.org.id);
   const manage = can(s.role, "members.manage");
-  const [tab, setTab] = useState<"active" | "invited" | "reviews">(s.nav.params.tab === "reviews" ? "reviews" : "active");
+  const [tab, setTab] = useState<Tab>(asTab(s.nav.params.tab));
+  /** The tab is kept in the page location too, so the page comes back on the same tab after the sign-in has ended and returned. */
+  const pickTab = (next: Tab) => { setTab(next); s.go("members", next === "active" ? {} : { tab: next }); };
   const [q, setQ] = useState("");
   const [role, setRole] = useState("");
   const dq = useDebounced(q);
@@ -29,11 +39,19 @@ export function Members() {
 
   const list = useResource(() => api.members(org, { q: dq, role }), [org, dq, role]);
   const inv = useResource(() => api.invites(org), [org], !manage);
+  const gone = useResource(() => api.removedMembers(org), [org], !manage);
   useEffect(() => { if (s.nav.params.invite === "1") setInviting(true); }, [s.nav.params.invite]);
 
   const rows = (list.data ?? []).filter((m) => m.status !== "removed");
   const pendingInvites = (inv.data ?? []).filter((i) => i.state === "pending");
-  const refresh = async () => { await Promise.all([list.reload(), inv.reload(), s.reloadPeople(), s.refreshBadges()]); };
+  const removed = gone.data ?? [];
+  const refresh = async () => { await Promise.all([list.reload(), inv.reload(), gone.reload(), s.reloadPeople(), s.refreshBadges()]); };
+  /** Brings a removed person back. Used by the Undo on the removal toast and by the Removed tab. A refusal, or a lost race with another admin, ends with a fresh list. */
+  const restore = async (m: Member) => {
+    const ok = await run({ done: (back: Member) => `${m.name || m.email} is back as ${ROLE_LABEL[back.role as OrgRole] ?? back.role}. Their workspace and project seats, devices and reporting line did not come back. They sign in again, and you add them to workspaces and projects by hand.`, fail: (e) => restoreRefusal(e) ?? toPortalError(e).message }, () => api.restoreMember(org, m.userId), refresh);
+    if (!ok) await refresh().catch(() => {});
+    return ok;
+  };
 
   const changeRole = async (m: Member, next: string) => {
     if (next === m.role) return;
@@ -48,10 +66,12 @@ export function Members() {
     <span style={{ display: "inline-flex", gap: 4 }}>
       {m.status === "active" && <Button size="sm" onClick={() => setOffboard(m)}>Offboard</Button>}
       <IconButton icon="trash" label={`Remove ${m.name}`} onClick={async () => {
-        if (!(await confirmDialog({ title: `Remove ${m.name} now?`, body: "They lose access to the organisation straight away. Their record stays for 30 days for audit. To move their work to someone first, use Offboard instead.", confirmLabel: "Remove now" }))) return;
-        await run({ done: `${m.name} removed` }, () => api.removeMember(org, m.userId), refresh);
+        if (!(await confirmDialog({ title: `Remove ${m.name} now?`, body: "They lose access straight away. For 30 days you can restore them from the Removed tab. Restoring brings back their membership and role only. Workspace and project seats, sign-ins, devices and the reporting line do not come back. To move their work to someone first, use Offboard instead.", confirmLabel: "Remove now" }))) return;
+        await run({ done: `${m.name} removed. Undo brings back their membership and role only.`, undo: { label: "Undo", run: () => restore(m) } }, () => api.removeMember(org, m.userId), refresh);
       }} />
     </span>);
+  const daysLeftText = (m: Member) => m.daysLeft === undefined ? "" : m.daysLeft === 1 ? "1 day left" : `${m.daysLeft} days left`;
+  const restoreButton = (m: Member) => <Button size="sm" disabled={busy} onClick={() => wrap(() => restore(m))}>Restore</Button>;
   const revokeButton = (i: Invite) => i.state === "pending" ? <Button size="sm" kind="danger" onClick={async () => {
     if (!(await confirmDialog({ title: `Revoke the invitation for ${i.email}?`, body: "The link stops working immediately.", confirmLabel: "Revoke invite" }))) return;
     await run({ done: `Invitation for ${i.email} revoked` }, () => api.revokeInvite(org, i.id), refresh);
@@ -63,7 +83,7 @@ export function Members() {
         right={manage ? <Button kind="primary" icon="plus" onClick={() => setInviting(true)}>Invite</Button> : undefined} />
       {!manage && <Note icon="lock">Only owners and admins can change members. You can see who is here.</Note>}
       <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-        {manage && <Segmented label="Members, invites or access reviews" value={tab} onChange={setTab} items={[{ value: "active", label: "Members" }, { value: "invited", label: <>Invited{pendingInvites.length > 0 && <span class="num muted"> {pendingInvites.length}</span>}</> }, { value: "reviews", label: "Access reviews" }]} />}
+        {manage && <Segmented label="Members, invitations, removed people or access reviews" value={tab} onChange={pickTab} items={[{ value: "active", label: "Members" }, { value: "invited", label: <>Invited{pendingInvites.length > 0 && <span class="num muted"> {pendingInvites.length}</span>}</> }, { value: "removed", label: <>Removed{removed.length > 0 && <span class="num muted"> {removed.length}</span>}</> }, { value: "reviews", label: width > 0 && width < 420 ? "Reviews" : "Access reviews" }]} />}
         {tab === "active" && <>
           <SearchBox value={q} onInput={setQ} placeholder="Search by name or email" />
           <Select label="" width={160} value={role} options={[{ value: "", label: "All roles" }, ...ORG_ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r] }))]} onChange={setRole} />
@@ -93,6 +113,29 @@ export function Members() {
             ]} />
           )}
         </Async>
+      ) : tab === "removed" && manage ? (
+        <Async res={gone} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="users" title="Nobody removed" sub={`People you remove stay here for 30 days. ${RESTORE_SCOPE}`} />}>
+          {(rowsR) => (<>
+            <Note icon="info">{RESTORE_SCOPE}</Note>
+            <Table rows={rowsR} label="Removed people" columns={narrow ? [
+              { key: "who", title: "Person", render: (m: Member) => (
+                <div style={{ display: "flex", flexDirection: "column", gap: 8, minWidth: 0, padding: "2px 0" }}>
+                  <Who name={m.name || m.email} sub={m.email} />
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+                    <span>{ROLE_LABEL[m.role as OrgRole] ?? m.role}</span>
+                    <span class="muted">{daysLeftText(m)}</span>
+                    {restoreButton(m)}
+                  </div>
+                </div>) },
+            ] : [
+              { key: "who", title: "Person", render: (m) => <Who name={m.name || m.email} sub={m.email} /> },
+              { key: "role", title: "Role they had", width: 150, render: (m) => ROLE_LABEL[m.role as OrgRole] ?? m.role },
+              { key: "removed", title: "Removed", width: 120, render: (m) => <span class="muted">{fmtDate(m.removedAt)}</span> },
+              { key: "left", title: "Can be restored", width: 170, render: (m) => <span class="muted">{daysLeftText(m)}</span> },
+              { key: "act", title: "", width: 110, align: "right", render: restoreButton },
+            ]} /></>
+          )}
+        </Async>
       ) : (
         <Async res={inv} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="mail" title="No invitations" sub="People you invite show up here until they join." action={<Button kind="primary" onClick={() => setInviting(true)}>Invite people</Button>} />}>
           {(rowsI) => (
@@ -120,13 +163,23 @@ export function Members() {
       )}
       </div>
 
-      {inviting && <InviteDialog onClose={() => setInviting(false)} onSent={() => { setTab("invited"); void refresh(); }} />}
+      {inviting && <InviteDialog onClose={() => setInviting(false)} onSent={() => { pickTab("invited"); void refresh(); }} />}
       {offboard && <OffboardSheet member={offboard} onClose={() => setOffboard(null)} onDone={refresh} />}
     </Page>
   );
 }
 
 const EXPIRY = [{ value: "1", label: "In 1 day" }, { value: "3", label: "In 3 days" }, { value: "7", label: "In 7 days" }, { value: "14", label: "In 14 days" }, { value: "30", label: "In 30 days" }];
+
+/** One read-only value with its Copy button. Module-level on purpose: declared inside the dialog it was a new component type on every render, so the input and the button remounted each time the session refreshed and a click on Copy could land on a detached node. */
+export function CodeRow({ label, value }: { label: string; value: string }) {
+  return (
+    <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+      <span class="muted" style={{ width: 80, fontSize: 12 }}>{label}</span>
+      <input class="inp mono" readOnly aria-label={label} value={value} onFocus={(e) => (e.target as HTMLInputElement).select()} style={{ fontSize: 12 }} /><CopyButton text={value} />
+    </div>
+  );
+}
 
 function InviteDialog({ onClose, onSent }: { onClose: () => void; onSent: () => void }) {
   const s = useSession();
@@ -183,23 +236,17 @@ function InviteDialog({ onClose, onSent }: { onClose: () => void; onSent: () => 
 
   if (created) {
     const addr = s.portalHost ? `${location.protocol === "https:" ? "https" : "http"}://${s.portalHost}` : "";
-    const Row = ({ label, value }: { label: string; value: string }) => (
-      <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-        <span class="muted" style={{ width: 80, fontSize: 12 }}>{label}</span>
-        <input class="inp mono" readOnly aria-label={label} value={value} onFocus={(e) => (e.target as HTMLInputElement).select()} style={{ fontSize: 12 }} /><CopyButton text={value} />
-      </div>
-    );
     return (
       <Dialog title="Invitations created" sub="These codes are shown once. Copy them now; they cannot be shown again." width={620} onClose={onClose} footer={<Button kind="primary" onClick={onClose}>Done</Button>}>
         {created.ok.map((c) => (
           <div key={c.email} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
             <div style={{ fontWeight: 600, fontSize: 13 }}>{c.email}</div>
-            {c.url && <Row label="Invite link" value={c.url} />}
-            {c.token ? <Row label="Invite code" value={c.token} /> : <div class="muted" style={{ fontSize: 12.5 }}>The portal did not return a code. Revoke this invitation under Invited and create it again.</div>}
+            {c.url && <CodeRow label="Invite link" value={c.url} />}
+            {c.token ? <CodeRow label="Invite code" value={c.token} /> : <div class="muted" style={{ fontSize: 12.5 }}>The portal did not return a code. Revoke this invitation under Invited and create it again.</div>}
           </div>
         ))}
         {created.ok.length > 0 && <Note>{c_hint(addr)}</Note>}
-        {created.failed.map((f) => <div key={f.email} role="alert" style={{ fontSize: 12.5, color: "var(--danger-ink)" }}>{f.email}: {f.reason}</div>)}
+        {created.failed.map((f) => <div key={f.email} role="alert" style={{ fontSize: 12.5, color: "var(--danger-ink)" }}>{failureLine(f)}</div>)}
       </Dialog>
     );
   }

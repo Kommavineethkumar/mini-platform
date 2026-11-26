@@ -403,6 +403,7 @@ pub fn router(state: PortalState) -> Router {
             axum::routing::patch(patch_member).delete(delete_member),
         )
         .route("/orgs/{org}/members/{user}/offboard", post(offboard_member))
+        .route("/orgs/{org}/members/{user}/restore", post(restore_member))
         .route("/orgs/{org}/invites", get(list_invites).post(create_invite))
         .route(
             "/orgs/{org}/invites/{id}",
@@ -1083,6 +1084,14 @@ async fn offboard_member(
         b.transfer_to.as_deref().filter(|t| !t.is_empty()),
         b.at
     ))
+}
+
+async fn restore_member(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((org, user)): Path<(String, String)>,
+) -> ApiResult {
+    write!(s, c, |tx, u| orgs::restore_member(tx, u, &org, &user))
 }
 
 async fn delete_member(

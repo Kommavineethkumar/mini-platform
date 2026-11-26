@@ -80,6 +80,9 @@ export function normMember(r: any): Member {
     status: r?.status ?? "active",
     joinedAt: r?.joinedAt,
     offboardAt: r?.offboardAt ?? undefined,
+    removedAt: typeof r?.removedAt === "number" ? r.removedAt : undefined,
+    restoreUntil: typeof r?.restoreUntil === "number" ? r.restoreUntil : undefined,
+    daysLeft: typeof r?.daysLeft === "number" ? r.daysLeft : undefined,
     transferTo: r?.transferTo ?? undefined,
     title: typeof r?.title === "string" && r.title ? r.title : null,
     managerUserId: typeof r?.managerUserId === "string" && r.managerUserId ? r.managerUserId : null,
@@ -88,6 +91,12 @@ export function normMember(r: any): Member {
 export async function members(o: string, f: { q?: string; role?: string } = {}): Promise<Member[]> {
   return asList<any>(await req("GET", `/orgs/${enc(o)}/members${qs({ q: f.q, role: f.role })}`), "members").map(normMember);
 }
+/** People removed in the last 30 days, who can still be restored (each has `daysLeft`). */
+export async function removedMembers(o: string): Promise<Member[]> {
+  return asList<any>(await req("GET", `/orgs/${enc(o)}/members${qs({ status: "removed" })}`), "members").map(normMember);
+}
+/** Brings a removed person back with the role they had. Doing it for someone already back is not an error. */
+export const restoreMember = (o: string, user: string) => req<any>("POST", `/orgs/${enc(o)}/members/${enc(user)}/restore`).then((r) => normMember(r?.member ?? r));
 export const setMemberRole = (o: string, user: string, role: string) => req("PATCH", `/orgs/${enc(o)}/members/${enc(user)}`, { role });
 export const offboardMember = (o: string, user: string, body: { transferTo: string; at?: number }) => req("POST", `/orgs/${enc(o)}/members/${enc(user)}/offboard`, body);
 export const removeMember = (o: string, user: string) => req("DELETE", `/orgs/${enc(o)}/members/${enc(user)}`);

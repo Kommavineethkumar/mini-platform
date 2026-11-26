@@ -2,7 +2,7 @@
 import { createContext, ComponentChildren } from "preact";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import * as api from "./portal";
-import { hostStatus, mini, toPortalError } from "./host";
+import { hostStatus, isSessionEnded, mini, toPortalError } from "./host";
 import { seesAdminGroup, isAdminRole, type SectionId } from "./perms";
 import { createCoalescer, publishLive, scopesOf, subscribeLive, touches, type HostPortalEvent, type LiveScope } from "./live";
 import type { Me, MeOrg, Member, Org } from "./types";
@@ -56,7 +56,7 @@ export const useSession = (): Session => {
 
 export type Boot =
   | { state: "loading" }
-  | { state: "error"; message: string }
+  | { state: "error"; message: string; /** The sign-in itself is gone: show how to sign in again, not just a retry. */ signedOut?: boolean }
   | { state: "empty" } // signed in, no organisation on this portal
   | { state: "ready"; session: Session };
 
@@ -67,6 +67,11 @@ export async function pendingCount(org: string): Promise<{ listings: number; age
     api.agentRequests(org, "pending").then((x) => x.length, () => 0),
   ]);
   return { listings: l, agent: a };
+}
+
+/** The boot state for a failed call: a signed-out screen when the sign-in is gone, a plain error otherwise. */
+export function bootErrorFor(e: unknown): Extract<Boot, { state: "error" }> {
+  return { state: "error", message: toPortalError(e).message, ...(isSessionEnded(e) ? { signedOut: true } : {}) };
 }
 
 export function approvalsText(n: number): string { return `${n} approval${n === 1 ? "" : "s"}`; }
@@ -94,7 +99,7 @@ export function useBoot(account: string, orgHint: string | undefined, initialNav
     api.setAccount(account);
     setBoot({ state: "loading" });
     setMe(null);
-    api.me().then((m) => { if (live) setMe(m); }, (e) => { if (live) setBoot({ state: "error", message: toPortalError(e).message }); });
+    api.me().then((m) => { if (live) setMe(m); }, (e) => { if (live) setBoot(bootErrorFor(e)); });
     hostStatus().then((s) => { const p = s.portals?.find((x) => x.id === account); if (live && p) setPortalUrl(p.url); }, () => {});
     return () => { live = false; };
   }, [account, attempt]);
@@ -104,16 +109,18 @@ export function useBoot(account: string, orgHint: string | undefined, initialNav
 
   const reloadOrg = useCallback(async () => { if (org) setOrgInfo(await api.org(bare(org.id)).catch(() => undefined)); }, [org?.id]);
   const reloadPeople = useCallback(async () => { if (org) setPeople(await api.members(bare(org.id)).catch(() => [])); }, [org?.id]);
-  const reloadMe = useCallback(async () => { setMe(await api.me()); }, []);
+  /** A background call found the sign-in gone while the app is open: stop showing stale data and say so. */
+  const endedCheck = useCallback((e: unknown) => { if (isSessionEnded(e)) setBoot(bootErrorFor(e)); }, []);
+  const reloadMe = useCallback(async () => { try { setMe(await api.me()); } catch (e) { endedCheck(e); throw e; } }, [endedCheck]);
 
   const refreshBadges = useCallback(async () => {
     if (!org || !seesAdminGroup(role)) { setBadges({ approvals: 0, catalog: 0, devices: 0, members: 0, invited: 0 }); return; }
     const id = bare(org.id);
-    const [p, ov] = await Promise.all([pendingCount(id), isAdminRole(role) ? api.overview(id).catch(() => null) : Promise.resolve(null)]);
+    const [p, ov] = await Promise.all([pendingCount(id), isAdminRole(role) ? api.overview(id).catch((e) => { endedCheck(e); return null; }) : Promise.resolve(null)]);
     setBadges({ approvals: p.agent, catalog: p.listings, devices: ov?.devicesWaiting ?? 0, members: ov?.members ?? 0, invited: ov?.invited ?? 0 });
     // Island: pending approvals for admins.
     try { const n = p.agent + p.listings; if (n > 0) mini.ui.island("admin", approvalsText(n)); else mini.ui.island("idle", ""); } catch { /* not ready */ }
-  }, [org?.id, role]);
+  }, [org?.id, role, endedCheck]);
 
   useEffect(() => { setOrgInfo(undefined); setPeople([]); if (org) { void reloadOrg(); void reloadPeople(); } }, [org?.id]);
 
@@ -171,7 +178,8 @@ export function useBoot(account: string, orgHint: string | undefined, initialNav
   useEffect(() => {
     if (!me) return;
     if (!org) { setBoot({ state: "empty" }); return; }
-    setBoot({
+    // A signed-out screen stays until Try again: a late badge refresh must not put the stale app back.
+    setBoot((b) => b.state === "error" && b.signedOut ? b : {
       state: "ready",
       session: {
         account, me, org, orgInfo, role, isAdmin: isAdminRole(role), seesAdmin: seesAdminGroup(role), isOperator: !!me.user.isOperator,

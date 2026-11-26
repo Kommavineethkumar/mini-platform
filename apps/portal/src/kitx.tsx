@@ -7,17 +7,19 @@ import type { LiveScope } from "./live";
 
 // ---------------------------------------------------------------- toasts
 
-interface ToastItem { id: number; text: string; icon: string }
+interface ToastUndo { label: string; run: () => unknown }
+interface ToastItem { id: number; text: string; icon: string; undo?: ToastUndo }
 let toasts: ToastItem[] = [];
 let toastSeq = 0;
 const toastSubs = new Set<() => void>();
 const emitToasts = () => toastSubs.forEach((f) => f());
 
-export function toast(text: string, kind: "ok" | "error" = "ok") {
+/** `undo` puts a way back on the toast (instead of Dismiss) and keeps it up for 12 seconds so it can be reached. */
+export function toast(text: string, kind: "ok" | "error" = "ok", undo?: ToastUndo) {
   const id = ++toastSeq;
-  toasts = [...toasts.slice(-3), { id, text: kind === "error" ? plainText(text) : text, icon: kind === "ok" ? "check" : "warn" }];
+  toasts = [...toasts.slice(-3), { id, text: kind === "error" ? plainText(text) : text, icon: kind === "ok" ? "check" : "warn", undo }];
   emitToasts();
-  setTimeout(() => { toasts = toasts.filter((t) => t.id !== id); emitToasts(); }, kind === "ok" ? 4000 : 7000);
+  setTimeout(() => { toasts = toasts.filter((t) => t.id !== id); emitToasts(); }, undo ? 12000 : kind === "ok" ? 4000 : 7000);
 }
 
 export function ToastHost() {
@@ -25,7 +27,7 @@ export function ToastHost() {
   useEffect(() => { const f = () => tick((n) => n + 1); toastSubs.add(f); return () => { toastSubs.delete(f); }; }, []);
   return (
     <div aria-live="polite" style={{ position: "fixed", left: 0, right: 0, bottom: 18, display: "flex", flexDirection: "column", alignItems: "center", gap: 8, zIndex: 60, pointerEvents: "none" }}>
-      {toasts.map((t) => <div key={t.id} style={{ pointerEvents: "auto" }}><Toast text={t.text} icon={t.icon} action="Dismiss" onAction={() => { toasts = toasts.filter((x) => x.id !== t.id); emitToasts(); }} /></div>)}
+      {toasts.map((t) => <div key={t.id} style={{ pointerEvents: "auto" }}><Toast text={t.text} icon={t.icon} action={t.undo ? t.undo.label : "Dismiss"} onAction={() => { toasts = toasts.filter((x) => x.id !== t.id); emitToasts(); if (t.undo) void t.undo.run(); }} /></div>)}
     </div>
   );
 }
@@ -139,14 +141,14 @@ export function ErrorState({ error, onRetry }: { error: PortalError | string; on
 export const EmptyState = Empty;
 
 /** Run a mutation: shows the result as a toast and refreshes. Returns true on success. */
-export async function run<T>(what: { doing?: string; done: string | ((r: T) => string) }, fn: () => Promise<T>, after?: () => unknown): Promise<boolean> {
+export async function run<T>(what: { doing?: string; done: string | ((r: T) => string); undo?: ToastUndo; /** Words a refusal for this action in place of the portal's generic text. */ fail?: (e: unknown) => string }, fn: () => Promise<T>, after?: () => unknown): Promise<boolean> {
   try {
     const r = await fn();
-    toast(typeof what.done === "function" ? what.done(r) : what.done, "ok");
+    toast(typeof what.done === "function" ? what.done(r) : what.done, "ok", what.undo);
     try { await after?.(); } catch { /* the refresh failing is shown by its own resource */ }
     return true;
   } catch (e) {
-    toast(toPortalError(e).message, "error");
+    toast(what.fail ? what.fail(e) : toPortalError(e).message, "error");
     return false;
   }
 }

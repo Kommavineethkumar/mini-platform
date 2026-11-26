@@ -327,6 +327,16 @@
   .portal-row { padding: 4px 0; }
 }
 
+/* Narrow panes (a phone, a split view) with a mouse or a stylus: the same 44 px targets as touch, and the tab strip never runs past the edge. */
+@media (max-width: 520px) {
+  .portal-page .btn, .portal-page .inp, .portal-topbar .inp, .portal-page .ib, .portal-cardbtn, .portal-rowbtn, .mini-sheet .btn, .mini-sheet .ib, .mini-dialog .btn, .mini-dialog .ib {
+    min-height: 44px;
+  }
+  .portal-page .ib, .mini-sheet .ib, .mini-dialog .ib { min-width: 44px; }
+  .portal-page .mini-seg { max-width: 100%; overflow-x: auto; }
+  .portal-page .mini-seg > button { min-height: 44px; }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .portal-live-dot { animation: portal-pulse 2.4s var(--ease) 1; }
 }

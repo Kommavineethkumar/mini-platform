@@ -540,6 +540,7 @@ fn translate(a: &AuditRow) -> Vec<Draft> {
         "member.role" => "member.role",
         "member.remove" => "member.remove",
         "member.offboard" => "member.offboard",
+        "member.restore" => "member.restore",
         // No event for a title or reporting-line change (`member.update`, `member.reports`, ruling 21a): a guest reads the
         // people list without them (`people::member_json`), and no audience means "who gets the full view", so the kind
         // and its person would tell a guest what a reload does not. Titles and reporting lines refresh on navigation.
@@ -688,7 +689,7 @@ fn translate(a: &AuditRow) -> Vec<Draft> {
         // Membership, invites, blocked decisions and partner shares (ruling 20): each goes to whoever may read the changed
         // list by reloading it, through the same permission its read endpoint checks, and says only what kind of change
         // it was and where (`data` is empty: no names, emails, roles, titles or decision text). A reader refetches.
-        "member.role" | "member.remove" | "member.offboard" | "member.auto_join" => {
+        "member.role" | "member.remove" | "member.offboard" | "member.restore" | "member.auto_join" => {
             // the org's people list (`GET /orgs/{org}/members`: `ReadOrg`), which shows a guest too each person's role,
             // status and leaving date. A removed member is no longer in it, so the removal itself does not reach them;
             // their open stream ends at its next re-check.
@@ -1470,7 +1471,7 @@ mod tests {
             translate(&r).into_iter().map(|d| (d.kind, d.audience, d.workspace_id, d.project_id, d.data)).collect::<Vec<_>>()
         };
         let nothing = json!({});
-        for action in ["member.role", "member.remove", "member.offboard", "member.auto_join", "invite.accept"] {
+        for action in ["member.role", "member.remove", "member.offboard", "member.restore", "member.auto_join", "invite.accept"] {
             assert_eq!(routed(action, "usr_2", secret.clone()), [(action, Audience::Org, None, None, nothing.clone())], "{action}");
         }
         // a title or reporting line is no event (ruling 21a); a join keeps the invite's id to itself (ruling 21b)

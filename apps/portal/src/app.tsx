@@ -5,6 +5,7 @@ import type { Context } from "@mini/sdk";
 import "./portal.css";
 import "./stage.css";
 import { mini } from "./host";
+import { SessionEnded } from "./SessionEnded";
 import { ConfirmHost, ErrorState, LoadingRows, ToastHost, useWidth } from "./kitx";
 import { SessionProvider, useBoot, type Nav, type Session } from "./session";
 import { ROLE_LABEL, canOpenSection, isSectionId, sectionsFor, type SectionId } from "./perms";
@@ -69,6 +70,7 @@ function Connected({ account, orgHint, workspaceHint, initialSection }: { accoun
   }), []);
 
   if (boot.state === "loading") return <div style={{ padding: 26 }}><LoadingRows rows={5} /></div>;
+  if (boot.state === "error" && boot.signedOut) return <SessionEnded onRetry={reload} />;
   if (boot.state === "error") return <div style={{ padding: 26 }}><ErrorState error={boot.message} onRetry={reload} /></div>;
   if (boot.state === "empty") {
     return (

@@ -12,7 +12,7 @@ export interface Org { id: string; slug: string; name: string; logoSvg?: string 
 
 export type MemberStatus = "active" | "offboarding" | "removed";
 /** `title` and `managerUserId` come from portals with company structure, and never to guests. */
-export interface Member { userId: string; email: string; name: string; role: OrgRole | string; status: MemberStatus | string; joinedAt?: number; offboardAt?: number; transferTo?: string; title?: string | null; managerUserId?: string | null }
+export interface Member { userId: string; email: string; name: string; role: OrgRole | string; status: MemberStatus | string; joinedAt?: number; offboardAt?: number; removedAt?: number; restoreUntil?: number; daysLeft?: number; transferTo?: string; title?: string | null; managerUserId?: string | null }
 
 /** A team (workspace) a person is in, as the people directory reports it. */
 export interface PersonTeam { workspaceId: string; name: string; role: string; lead: boolean }

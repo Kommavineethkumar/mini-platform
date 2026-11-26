@@ -103,12 +103,15 @@ export function hourlyBuckets(times: number[], now = Date.now()): number[] {
 }
 
 export function fmtTime(ms: number | undefined | null): string {
-  if (!ms) return "";
+  if (typeof ms !== "number" || !Number.isFinite(ms) || ms < 946_684_800_000) return "";
   return new Date(ms).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 }
 export function fmtDate(ms: number | undefined | null): string {
-  if (!ms) return "";
-  return new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+  // Anything before 2000 is a missing or zeroed timestamp (or seconds written as milliseconds), never a real date for this product: show nothing rather than 1970.
+  if (typeof ms !== "number" || !Number.isFinite(ms) || ms < 946_684_800_000) return "";
+  const d = new Date(ms);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 }
 
 export interface WhenOption { value: string; label: string; at?: number }
@@ -144,14 +147,26 @@ export function logoProblem(svg: string): string {
 }
 
 
-/** The date line under an invitation, worded for its state. Empty when there is nothing true to say (no date, or a state with no date). */
+/** The date line under an invitation, worded for its state. An expired invitation with no usable date reads just "Expired"; other states say nothing without a date. */
 export function inviteWhen(i: { state?: string; expiresAt?: number | null; acceptedAt?: number | null; revokedAt?: number | null }): string {
-  const say = (word: string, at: number | null | undefined) => { const d = fmtDate(at); return d ? `${word} ${d}` : ""; };
+  const say = (word: string, at: number | null | undefined, alone = false) => { const d = fmtDate(at); return d ? `${word} ${d}` : alone ? word : ""; };
   switch (i.state ?? "pending") {
     case "pending": return say("Expires", i.expiresAt);
-    case "expired": return say("Expired", i.expiresAt);
+    case "expired": return say("Expired", i.expiresAt, true);
     case "accepted": return say("Accepted", i.acceptedAt);
     case "revoked": return say("Revoked", i.revokedAt);
     default: return "";
   }
+}
+
+/** One plain sentence for why a restore was refused, or undefined when the failure is something else (the caller then shows the usual message). Reads the portal's code, status or wording; never shows a code. */
+export function restoreRefusal(e: unknown): string | undefined {
+  const x = e as { code?: unknown; status?: unknown; message?: unknown; detail?: { code?: unknown } | null } | null | undefined;
+  const code = String(x?.code ?? ""), detail = String(x?.detail?.code ?? ""), msg = String(x?.message ?? "");
+  if (detail === "restore_window_passed" || /more than \d+ days ago/i.test(msg)) return "They were removed more than 30 days ago, so they cannot be restored. Invite them again instead.";
+  if (code === "forbidden" || x?.status === 403) return /owner/i.test(msg) ? "Only an owner can restore an owner." : "Only owners and admins can restore people.";
+  if (detail === "not_removed" || /still being offboarded/i.test(msg)) return "They are still being offboarded, so there is nothing to restore yet.";
+  if (code === "not_found" || x?.status === 404) return "This person is no longer in the removed list, so nothing was restored.";
+  if (code === "conflict" || x?.status === 409) return "Someone else changed this person first, so nothing was restored. The list now shows the current state.";
+  return undefined;
 }

@@ -206,10 +206,14 @@ pub fn list_members(
     let q = q.map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty());
     // A guest sees who is here, not how the company is organised (titles and reporting lines).
     let full = user.is_operator || tx.org_member(&org.id, &user.id)?.is_some_and(|m| m.role != OrgRole::Guest);
+    let now = now_ms();
+    // `status=removed` lists only people who can still be restored, each with when that ends.
+    let removed_only = status == Some(MemberStatus::Removed);
     let members: Vec<Value> = tx
         .org_members(&org.id)?
         .into_iter()
         .filter(|(m, _)| match status {
+            Some(MemberStatus::Removed) => restore_window(m, now).is_some(),
             Some(s) => m.status == s,
             None => m.status != MemberStatus::Removed,
         })
@@ -219,7 +223,15 @@ pub fn list_members(
                 .map(|q| u.name.to_lowercase().contains(q) || u.email.contains(q.as_str()))
                 .unwrap_or(true)
         })
-        .map(|(m, u)| member_json(&m, &u, full))
+        .map(|(m, u)| {
+            let mut v = member_json(&m, &u, full);
+            if let Some((until, days)) = removed_only.then(|| restore_window(&m, now)).flatten() {
+                v["removedAt"] = json!(m.offboard_at);
+                v["restoreUntil"] = json!(until);
+                v["daysLeft"] = json!(days);
+            }
+            v
+        })
         .collect();
     Ok(json!({"members": members}))
 }
@@ -383,6 +395,74 @@ pub fn remove_member(
         .ok_or_else(|| MiniError::not_found("Member not found."))?;
     guard_owner_removal(tx, user, &org.id, &m, "remove")?;
     let m = finalize_removal(tx, Some(user), m)?;
+    let u = find_user(tx, member_id)?;
+    Ok(json!({"member": member_json(&m, &u, true)}))
+}
+
+/// How long after a removal the person can be brought back.
+pub const RESTORE_WINDOW_DAYS: i64 = 30;
+const DAY_MS: i64 = 86_400_000;
+
+/// When a removed member can no longer be restored (ms); `None` when the row carries no removal time.
+fn restore_until(m: &OrgMember) -> Option<i64> {
+    m.offboard_at.map(|t| t.saturating_add(RESTORE_WINDOW_DAYS * DAY_MS))
+}
+
+/// A removed member inside the restore window: whole days left (at least 1) and the end of the window.
+fn restore_window(m: &OrgMember, now: i64) -> Option<(i64, i64)> {
+    let until = restore_until(m).filter(|u| *u > now)?;
+    Some((until, ((until - now) + DAY_MS - 1) / DAY_MS))
+}
+
+/// `POST /orgs/{o}/members/{u}/restore`: brings back a removed member within `RESTORE_WINDOW_DAYS`, with the role they
+/// had. Only the membership row returns: workspace and project seats, the reporting line, tokens and (revoked) devices
+/// do not, so the person signs in again and is added back to what they need. Restoring an active member changes nothing.
+pub fn restore_member(
+    tx: &mut dyn Tx,
+    user: &User,
+    key: &str,
+    member_id: &str,
+) -> MiniResult<Value> {
+    let org = find_org(tx, key)?;
+    perm::require(tx, user, Perm::ManageMembers, &Target::Org(org.id.clone()))?;
+    let mut m = tx
+        .org_member(&org.id, member_id)?
+        .ok_or_else(|| MiniError::not_found("Member not found."))?;
+    match m.status {
+        MemberStatus::Active => {
+            let u = find_user(tx, member_id)?;
+            return Ok(json!({"member": member_json(&m, &u, true)}));
+        }
+        MemberStatus::Offboarding => {
+            return Err(conflict("This person is still being offboarded, not removed yet.")
+                .with_detail(json!({"code": "not_removed"})));
+        }
+        MemberStatus::Removed => {}
+    }
+    if m.role == OrgRole::Owner && !caller_is_owner(tx, user, &org.id)? {
+        return Err(MiniError::forbidden("Only an owner can restore an owner."));
+    }
+    let now = now_ms();
+    if restore_window(&m, now).is_none() {
+        return Err(conflict(format!(
+            "This person was removed more than {RESTORE_WINDOW_DAYS} days ago and can no longer be restored. Invite them again instead."
+        ))
+        .with_detail(json!({"code": "restore_window_passed", "removedAt": m.offboard_at, "restoreUntil": restore_until(&m)})));
+    }
+    let removed_at = m.offboard_at;
+    m.status = MemberStatus::Active;
+    m.offboard_at = None;
+    m.transfer_to = None;
+    tx.upsert_org_member(&m)?;
+    audit(
+        tx,
+        Some(&org.id),
+        Some(user),
+        "member.restore",
+        "user",
+        member_id,
+        json!({"role": m.role, "removedAt": removed_at}),
+    )?;
     let u = find_user(tx, member_id)?;
     Ok(json!({"member": member_json(&m, &u, true)}))
 }
