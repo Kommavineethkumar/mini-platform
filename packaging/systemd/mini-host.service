@@ -25,7 +25,8 @@ Group=mini
 Environment=MINI_HOME=/var/lib/mini-host
 # A server has no OS keystore, so this file is required: without it Mini starts locked ("needs setup"), has nobody to
 # type a passphrase, and cannot sign anyone in from the browser. The file holds the passphrase (one line) and must exist
-# before the first start. Make it readable by the service only, for example:
+# before the first start. Make it readable by the service only, for example (the user and group come first):
+#   sudo useradd --system --home-dir /var/lib/mini-host --shell /usr/sbin/nologin mini
 #   sudo install -d -m 750 -o root -g mini /etc/mini
 #   sudo install -m 640 -o root -g mini /dev/stdin /etc/mini/passphrase      (type the passphrase, then Ctrl-D)
 Environment=MINI_PASSPHRASE_FILE=/etc/mini/passphrase

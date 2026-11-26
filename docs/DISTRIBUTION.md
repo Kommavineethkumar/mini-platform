@@ -113,16 +113,17 @@ People and bots in different organizations can exchange mail and direct messages
 `mini serve` runs the whole Mini on a server without a window. Behind your own HTTPS address and the Portal's accounts, people open it in a browser and sign in with their Mini account's email and password. Before this, a deployed Mini showed only the small remote-control page. The pieces: an accounts server (the Portal above), the Mini host, and a reverse proxy that you run and that holds the certificate. Relay's gateway listens on `127.0.0.1:17411` only; never publish that port directly, and never change it to listen on another address.
 
 1. **Run the accounts server.** Follow "Run your own Portal" above (systemd or Docker). Register the operator with the setup code. The host connects to this Portal's public address, such as `https://accounts.example.com`.
-2. **Create the passphrase file, before the first start.** A server has no OS keystore, so a fresh Mini starts locked and the sign-in page says "Mini is locked" until the host can read a passphrase from a file. Create it first. It holds one line, the passphrase, readable only by the service:
+2. **Create the passphrase file, before the first start.** A server has no OS keystore, so a fresh Mini starts locked and the sign-in page says "Mini is locked" until the host can read a passphrase from a file. Create it first. It holds one line, the passphrase, readable only by the service. The first line makes the `mini` user and group that the service runs as and the file belongs to:
 
    ```sh
+   sudo useradd --system --home-dir /var/lib/mini-host --shell /usr/sbin/nologin mini
    sudo install -d -m 750 -o root -g mini /etc/mini
    sudo install -m 640 -o root -g mini /dev/stdin /etc/mini/passphrase
    ```
 
    Type the passphrase, then press Ctrl-D. (With `MINI_KEYSTORE=keyfile` the key is kept in a plain file in the data folder instead, unencrypted beside the data. That is weaker; the passphrase file is the way to run a server.) For Docker, see "Starting unattended" below.
 3. **Start the host.** Use a headless build of the same version as the Portal (`scripts/build.sh --headless`), or the `host` stage of the Docker image.
-   * systemd: `sudo useradd --system --home-dir /var/lib/mini-host --shell /usr/sbin/nologin mini`, install `packaging/systemd/mini-host.service` like the Portal's unit (it runs `mini serve` as that user, data in `/var/lib/mini-host`), then `sudo systemctl enable --now mini-host`.
+   * systemd: install `packaging/systemd/mini-host.service` like the Portal's unit (it runs `mini serve` as the `mini` user from step 2, data in `/var/lib/mini-host`), then `sudo systemctl enable --now mini-host`.
    * Docker: `docker build -f packaging/docker/Dockerfile --target host -t mini-host .`, or use the compose example below. The data is the volume `/data` (`MINI_HOME`).
    * By hand: `mini serve [--port N] [--profile DIR]`. The profile folder defaults to `$MINI_HOME`. There is no separate data-folder flag.
 
