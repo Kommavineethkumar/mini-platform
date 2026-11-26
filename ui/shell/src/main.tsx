@@ -10,6 +10,7 @@ import "./frame/frames/leaf/leaf.css";
 import "./frame/frames/wall/wall.css";
 import "./frame/frames/poster/poster.css";
 import "./frame/frames/island/island.css";
+import "./frame/frames/dial/dial.css";
 import { App } from "./App";
 import { handlePaletteDispatch, runCommand } from "./frame/commands";
 import { focusView, openView, receivePopParams } from "./state/store";

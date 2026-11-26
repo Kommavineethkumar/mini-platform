@@ -32,7 +32,9 @@ export const FRAME_OPTIONS: Record<PackFrame, Readonly<Record<string, OptionSpec
   poster: {},
   // The island's and the tag's glass (the mock's translucent fill and blur); off draws them on --raised with a hairline.
   island: { glass: { kind: "bool", def: true } },
-  dial: {}, sheet: {}, tint: {},
+  // Which bottom corner the dial's hub sits in; the arcs and the card mirror with it.
+  dial: { corner: { kind: "choice", values: ["bottom-left", "bottom-right"], def: "bottom-left" } },
+  sheet: {}, tint: {},
 };
 
 type Parsed = { ok: true; options: FrameOptions } | { ok: false; errors: string[] };

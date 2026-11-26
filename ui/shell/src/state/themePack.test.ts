@@ -169,6 +169,27 @@ describe("reading Poster", () => {
   });
 });
 
+describe("reading Dial", () => {
+  const dialFile = (): unknown => JSON.parse(readFileSync(join(here, "../themes/dial/theme.json"), "utf8"));
+
+  it("is a built-in in the dial frame, with no errors, and leaves the switcher and lists to its frame", () => {
+    expect(errors(dialFile())).toEqual([]);
+    const p = pack(dialFile());
+    expect(packById("dial")).toEqual(p);
+    expect(p).toMatchObject({ id: "dial", name: "Dial", frame: "dial", radius: 0.85 });
+    expect(p.layout).toEqual({ sidebar: "rail" });
+  });
+
+  it("writes the mock's fill and line colours and its pop shadow's two layers into both modes", () => {
+    const css = themePackCss(pack(dialFile()));
+    const rules = (selector: string) => css.split("\n").filter((l) => l.startsWith(`${selector}{`)).join("\n");
+    const light = rules(':root:not(.dark)[data-theme-pack="dial"]');
+    const dark = rules(':root.dark[data-theme-pack="dial"]');
+    for (const t of ["--field:#e9e9e6", "--hair:#14141821", "--x-pop-ring:#1414181a", "--x-pop-drop:#14141829"]) expect(light).toContain(t);
+    for (const t of ["--field:#212123", "--hair:#ffffff24", "--x-pop-ring:#ffffff1a", "--x-pop-drop:#0000008c"]) expect(dark).toContain(t);
+  });
+});
+
 describe("reading Pearl", () => {
   const pearlFile = (): unknown => JSON.parse(readFileSync(join(here, "../themes/pearl/theme.json"), "utf8"));
 
@@ -329,8 +350,8 @@ describe("putting a pack on the page", () => {
     ]);
   });
 
-  it("Dial keeps its fan and cards; Pearl's island frame draws its own switcher, field and shelf, so no built-in pack places the field", () => {
-    expect(BUILTIN_PACKS.filter((p) => p.layout.lists !== undefined).map((p) => [p.id, p.layout.switcher, p.layout.lists])).toEqual([["dial", "fan", "card"]]);
+  it("Dial's and Pearl's frames draw their own switcher, lists and field, so no built-in pack places them", () => {
+    expect(BUILTIN_PACKS.filter((p) => p.layout.lists !== undefined || p.layout.switcher !== undefined).map((p) => p.id)).toEqual([]);
     expect(BUILTIN_PACKS.filter((p) => p.layout.field !== undefined).map((p) => [p.id, p.layout.field])).toEqual([]);
   });
   it("the chosen pack's place for the field is known to the shell, and is nothing with no pack or a pack that does not say", () => {

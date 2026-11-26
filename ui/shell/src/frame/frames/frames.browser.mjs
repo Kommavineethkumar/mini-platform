@@ -1,7 +1,7 @@
 // Visits every theme frame in the frames lab (lab/frames) and runs the checks every frame must pass, then that frame's own case.
 // A frame is visited when a built-in pack names it and it is registered in FRAMES; the lab lists them in `window.__lab.frames`.
 // With no frame registered this prints "0 frames" and passes. FRAME_SHOTS=<dir> writes <pack>-<width>-<mode>.png and, from the
-// design mock, <pack>-<width>-<mode>.mock.png.
+// design mock, <pack>-<width>-<mode>.mock.png; a frame in OPEN_SHOTS is also shot open in light (<pack>-<width>-light-open[.mock].png).
 //
 // Every frame is visited at 1280 and 390 wide, light and dark. A frame with no entry in CASES fails once ("no case registered").
 // The shared checks, and what each one fails on:
@@ -1217,6 +1217,225 @@ CASES.island = async (page, width) => {
   return problems;
 };
 
+// ------------------------------------------------------------------ Dial (frames/dial/DialFrame.tsx): no sidebar, no band; a hub in the bottom-left corner
+
+const DIAL = { c: 50, hub: 46, ring: 68, inner: 148, outer: 212, innerNarrow: 128, outerNarrow: 184, card: 248, cardWidth: 300, b: 36, bNarrow: 32, head: 48, well: 34, wellRadius: 17, wellMax: 680 };
+
+/** The dial's geometry in viewport pixels: the hub's centre, each item's centre as radius and angle (0 is to the right, 90 straight up), and the card. */
+const dialGeometry = (page) => page.evaluate(() => {
+  const hub = document.querySelector('.dl-hub')?.getBoundingClientRect();
+  if (!hub) return null;
+  const cx = hub.left + hub.width / 2, cy = hub.top + hub.height / 2;
+  const arcs = [...document.querySelectorAll('.dl-arc')];
+  const spots = (arc) => [...(arc?.querySelectorAll('.dl-it') ?? [])].map((it) => {
+    const r = (it.querySelector('.frame-hit') ?? it).getBoundingClientRect();
+    const x = r.left + r.width / 2 - cx, y = cy - (r.top + r.height / 2);
+    return { radius: Math.hypot(x, y), angle: (Math.atan2(y, x) * 180) / Math.PI, size: r.width };
+  });
+  const card = document.querySelector('.dl-card')?.getBoundingClientRect();
+  return {
+    hub: { cx, cy: window.innerHeight - cy, size: hub.width }, inner: spots(arcs[0]), outer: spots(arcs[1]),
+    card: card ? { left: card.left - cx, width: card.width, bottom: card.bottom, top: card.top } : null,
+    ring: document.querySelector('.dl-ring')?.getBoundingClientRect().width ?? 0, inner_w: window.innerWidth,
+  };
+});
+const dialState = (page) => page.evaluate(() => {
+  const dl = document.querySelector('.dl'), hub = document.querySelector('.dl-hub');
+  return { open: dl?.hasAttribute('data-open') ?? false, expanded: hub?.getAttribute('aria-expanded'), fanInert: !!document.querySelector('.dl-fan')?.closest('[inert]'), onHub: document.activeElement === hub, active: document.activeElement?.closest('.dl-arc, .dl-card') ? document.activeElement.getAttribute('aria-label') ?? document.activeElement.className : null };
+});
+/** Wait out the opening stagger (the last item is delayed 11 × 28ms and moves for .26s). */
+const dialSettle = (page) => page.waitForTimeout(650);
+
+/** Open the dial by its hub; `settle` waits out the stagger, needed only where positions are measured (Playwright's clicks wait for a moving item). */
+async function dialOpen(page, problems, why, settle = false) {
+  if ((await dialState(page)).open) { problems.push(`the dial was still open before the ${why} check`); return false; }
+  await page.locator('.dl-hub').click();
+  await (settle ? dialSettle(page) : twoFrames(page));
+  if (!(await dialState(page)).open) { problems.push(`pressing the hub did not open the dial (${why})`); return false; }
+  return true;
+}
+
+CASES.dial = async (page, width) => {
+  const problems = [];
+  const narrow = width <= 560;
+  const coarse = await isCoarse(page);
+  const chrome = await page.evaluate(() => {
+    const vis = (s) => [...document.querySelectorAll(s)].filter((el) => el.getClientRects().length > 0).length;
+    return { sidebar: vis('aside[data-mini-region="shell.sidebar"]'), topband: vis('.topband'), dial: vis('.dl') };
+  });
+  if (chrome.sidebar || chrome.topband) problems.push(`a default sidebar (${chrome.sidebar}) or top band (${chrome.topband}) is drawn`);
+  if (chrome.dial !== 1) return [...problems, `${chrome.dial} dials drawn, not 1`];
+
+  // At rest: the hub in the corner, the ring round it with one tick per tab and chat, the current ones in the accent; the fan and card closed.
+  const g = await dialGeometry(page);
+  if (!g) return [...problems, 'no hub'];
+  if (!near(g.hub.cx, DIAL.c) || !near(g.hub.cy, DIAL.c)) problems.push(`the hub's centre is ${Math.round(g.hub.cx)}px from the left and ${Math.round(g.hub.cy)}px from the bottom, not ${DIAL.c}`);
+  if (!coarse && !near(g.hub.size, DIAL.hub)) problems.push(`the hub is ${Math.round(g.hub.size)}px, not ${DIAL.hub}`);
+  if (!near(g.ring, DIAL.ring)) problems.push(`the ring is ${Math.round(g.ring)}px, not ${DIAL.ring}`);
+  const ticks = await page.evaluate(() => {
+    const accent = (() => { const p = document.createElement('i'); p.style.color = 'var(--sys-accent)'; document.body.append(p); const c = getComputedStyle(p).color; p.remove(); return c; })();
+    const all = [...document.querySelectorAll('.dl-ring .dl-tk')];
+    const on = all.filter((t) => t.hasAttribute('data-on'));
+    const rows = [...document.querySelectorAll('.dl-card .dl-row')].length;
+    return { n: all.length, on: on.length, onAccent: on.every((t) => getComputedStyle(t).stroke === accent), offAccent: all.filter((t) => !t.hasAttribute('data-on')).some((t) => getComputedStyle(t).stroke === accent), rows };
+  });
+  if (!ticks.n) problems.push('the ring has no ticks');
+  if (ticks.n > 36) problems.push(`the ring has ${ticks.n} ticks, more than the 36 it can hold`);
+  if (!ticks.on) problems.push('no tick is marked current');
+  if (!ticks.onAccent) problems.push('a current tick is not drawn in the accent');
+  if (ticks.offAccent) problems.push('a tick that is not current is drawn in the accent');
+  const rest = await dialState(page);
+  if (rest.open || rest.expanded !== 'false' || !rest.fanInert) problems.push(`at rest the dial is open=${rest.open}, aria-expanded=${rest.expanded}, fan inert=${rest.fanInert} (want false, "false", true)`);
+
+  // Open: the apps on the inner arc from 3° to 87°, the actions on the outer arc, the card beside them (above them when narrow).
+  if (await dialOpen(page, problems, 'geometry', true)) {
+    const st = await dialState(page);
+    if (st.expanded !== 'true' || st.fanInert) problems.push(`the open dial says aria-expanded=${st.expanded}, fan inert=${st.fanInert}`);
+    const o = await dialGeometry(page);
+    const rIn = narrow ? DIAL.innerNarrow : DIAL.inner, rOut = narrow ? DIAL.outerNarrow : DIAL.outer;
+    if (!o.inner.length) problems.push('the inner arc holds no apps');
+    for (const s of o.inner) if (!near(s.radius, rIn, 1.5)) { problems.push(`an app on the inner arc sits ${s.radius.toFixed(1)}px from the hub, not ${rIn}`); break; }
+    for (const s of o.outer) if (!near(s.radius, rOut, 1.5)) { problems.push(`an action on the outer arc sits ${s.radius.toFixed(1)}px from the hub, not ${rOut}`); break; }
+    if (o.inner.length > 1) {
+      const first = o.inner[0].angle, last = o.inner[o.inner.length - 1].angle;
+      if (!near(Math.min(first, last), 3) || !near(Math.max(first, last), 87)) problems.push(`the inner arc runs ${first.toFixed(1)}° to ${last.toFixed(1)}°, not 3° to 87°`);
+    }
+    if (o.outer.length < 4) problems.push(`the outer arc holds ${o.outer.length} actions (want New tab, New chat, Search and the profile)`);
+    const size = narrow ? DIAL.bNarrow : DIAL.b;
+    if (!coarse && [...o.inner, ...o.outer].some((s) => !near(s.size, size))) problems.push(`an arc button is not ${size}px at ${width}px`);
+    if (!o.card) problems.push('no card');
+    else if (narrow) {
+      if (!near(o.card.width, o.inner_w - 24, 2)) problems.push(`the narrow card is ${Math.round(o.card.width)}px wide, not ${o.inner_w - 24}`);
+      const outerTop = await page.evaluate(() => Math.min(...[...document.querySelectorAll('.dl-arc .dl-it')].map((it) => it.getBoundingClientRect().top)));
+      if (o.card.bottom > outerTop + 1) problems.push(`the narrow card's bottom (${Math.round(o.card.bottom)}) is below the top of the arcs (${Math.round(outerTop)})`);
+    } else {
+      if (!near(o.card.left, DIAL.card, 2)) problems.push(`the card's left edge is ${Math.round(o.card.left)}px from the hub's centre, not ${DIAL.card}`);
+      if (!near(o.card.width, DIAL.cardWidth)) problems.push(`the card is ${Math.round(o.card.width)}px wide, not ${DIAL.cardWidth}`);
+    }
+    if (o.card && o.card.top < 0) problems.push('the card runs above the window');
+    const current = await page.evaluate(() => document.querySelectorAll('.dl-arc .dl-b[aria-current="true"]').length);
+    if (current !== 1) problems.push(`${current} apps on the arc are marked current, not 1`);
+    // Arrow keys move along an arc, Home and End go to its ends.
+    const labels = await page.evaluate(() => [...document.querySelectorAll('.dl-arc')[0].querySelectorAll('.dl-b')].map((b) => b.getAttribute('aria-label')));
+    if (labels.length > 1) {
+      await page.evaluate(() => document.querySelector('.dl-arc .dl-b')?.focus());
+      await page.keyboard.press('ArrowRight');
+      if ((await dialState(page)).active !== labels[1]) problems.push('ArrowRight on the first app did not move to the second');
+      await page.keyboard.press('End');
+      if ((await dialState(page)).active !== labels[labels.length - 1]) problems.push('End did not move to the last app on the arc');
+      await page.keyboard.press('Home');
+      if ((await dialState(page)).active !== labels[0]) problems.push('Home did not move to the first app on the arc');
+    }
+    await page.keyboard.press('Escape');
+    await twoFrames(page);
+    const esc = await dialState(page);
+    if (esc.open) problems.push('Escape did not close the dial');
+    else if (!esc.onHub) problems.push('focus is not on the hub after Escape closed the dial');
+  }
+
+  // A menu opened from the dial closes alone on Escape.
+  if (await dialOpen(page, problems, 'a menu')) {
+    await page.locator('.dl-me').click();
+    const menu = page.locator('[role="menu"]');
+    try {
+      await menu.waitFor({ state: 'visible', timeout: 3000 });
+      await twoFrames(page);
+      await page.keyboard.press('Escape');
+      await menu.waitFor({ state: 'detached', timeout: 3000 }).catch(() => problems.push('Escape did not close the profile menu'));
+      await twoFrames(page);
+      if (!(await dialState(page)).open) problems.push('Escape in the profile menu closed the dial too');
+    } catch { problems.push(`the profile on the dial opened no menu at ${width}px`); }
+    await page.keyboard.press('Escape');
+    await twoFrames(page);
+    if ((await dialState(page)).open) problems.push('a second Escape after the menu closed did not close the dial');
+  }
+
+  // A press on the stage closes it.
+  if (await dialOpen(page, problems, 'outside')) {
+    // Beyond the outer arc at the hub's height, clear of the card (which spans the width above the arcs when narrow).
+    await page.mouse.click(width - 20, HEIGHT - 50);
+    await twoFrames(page);
+    if ((await dialState(page)).open) problems.push('a press on the stage did not close the dial');
+  }
+
+  // More actions lists the lab Browser's actions.
+  problems.push(...await assertMoreActions(page, width, '.dl-head[data-app="browser"]'));
+
+  // The pane head: a slim line with the field in a well; the side buttons and focus bar only when split.
+  const head = () => page.evaluate(() => {
+    const heads = [...document.querySelectorAll('.dl-head')].filter((h) => h.getClientRects().length > 0);
+    const b = heads.find((h) => h.dataset.app === 'browser');
+    const well = b?.querySelector('.dl-well[data-testid="frame-field"]') ?? b?.querySelector('[data-testid="frame-field"]');
+    const wr = well?.getBoundingClientRect();
+    const bar = (h) => { const s = getComputedStyle(h, '::before'); return s.content !== 'none' && s.display !== 'none' && parseFloat(s.height) >= 2 ? parseFloat(s.height) : 0; };
+    return {
+      n: heads.length, height: b?.getBoundingClientRect().height ?? 0, well: wr ? { height: wr.height, width: wr.width, radius: getComputedStyle(well).borderTopLeftRadius } : null,
+      sides: heads.filter((h) => h.querySelector('.dl-side')).length, currentSides: document.querySelectorAll('.dl-side[aria-current="true"]').length,
+      bars: heads.map(bar).filter((x) => x > 0).length,
+    };
+  });
+  const h2 = await head();
+  if (!coarse && !narrow && !near(h2.height, DIAL.head, 2)) problems.push(`the Browser's pane head is ${Math.round(h2.height)}px tall, not about ${DIAL.head}`);
+  if (!h2.well) problems.push('no field in the Browser pane head');
+  else {
+    if (!coarse && !near(h2.well.height, DIAL.well)) problems.push(`the well is ${Math.round(h2.well.height)}px tall, not ${DIAL.well}`);
+    if (h2.well.radius !== `${DIAL.wellRadius}px`) problems.push(`the well's radius is ${h2.well.radius}, not ${DIAL.wellRadius}px`);
+    if (h2.well.width > DIAL.wellMax + 1) problems.push(`the well is ${Math.round(h2.well.width)}px wide, more than ${DIAL.wellMax}`);
+  }
+  if (h2.n > 1) {
+    if (h2.sides !== h2.n) problems.push(`with ${h2.n} panes only ${h2.sides} heads have a side button`);
+    if (h2.currentSides !== 1) problems.push(`${h2.currentSides} side buttons are aria-current, not 1`);
+    if (h2.bars !== 1) problems.push(`${h2.bars} pane heads draw the focus bar, not 1`);
+  }
+  await reopen(page, { panes: 1 });
+  const h1 = await head();
+  if (h1.sides || h1.currentSides || h1.bars) problems.push(`a single pane draws ${h1.sides} side buttons and ${h1.bars} focus bars`);
+
+  // Reduced motion: while working, the ring turns; with data-motion="reduced" it does not and the items have no stagger.
+  await reopen(page, { panes: undefined, working: true });
+  const anim = (reduced) => page.evaluate((r) => {
+    if (r) document.documentElement.setAttribute('data-motion', 'reduced');
+    const dl = document.querySelector('.dl[data-working][data-open]');
+    const ring = dl?.querySelector('.dl-ring');
+    const it = [...(dl?.querySelectorAll('.dl-it') ?? [])].at(-1); // the first waits 0ms; the last waits longest
+    if (!ring || !it) return null;
+    return { ring: getComputedStyle(ring).animationName, delay: getComputedStyle(it).transitionDelay };
+  }, reduced);
+  await page.locator('.dl-hub').click();
+  await dialSettle(page);
+  const moving = await anim(false);
+  if (moving === null) problems.push('no open working dial with working=1');
+  else {
+    if (moving.ring === 'none') problems.push('the ring does not turn while working');
+    if (moving.delay.split(',').every((d) => parseFloat(d) === 0)) problems.push('the items have no stagger without reduced motion, so the reduced-motion check cannot fail');
+  }
+  const still = await anim(true);
+  if (still && still.ring !== 'none') problems.push(`with data-motion="reduced" the ring still runs ${still.ring}`);
+  if (still?.delay.split(',').some((d) => parseFloat(d) !== 0)) problems.push(`with data-motion="reduced" the items still wait ${still.delay}`);
+  // Choosing an app closes the dial and makes it current (last, on the working page: it changes the panes, and the lab reopens after).
+  await page.evaluate(() => document.documentElement.removeAttribute('data-motion'));
+  await page.keyboard.press('Escape');
+  await twoFrames(page);
+  if (await dialOpen(page, problems, 'an app')) {
+    const k = await page.evaluate(() => [...document.querySelectorAll('.dl-arc')[0].querySelectorAll('.dl-b')].findIndex((b) => b.getAttribute('aria-current') !== 'true'));
+    if (k < 0) problems.push('no app on the arc other than the current one to choose');
+    else {
+      await page.locator('.dl-arc').first().locator('.dl-b').nth(k).click();
+      await twoFrames(page);
+      if ((await dialState(page)).open) problems.push('choosing an app did not close the dial');
+      else if (await dialOpen(page, problems, 'the chosen app')) {
+        const now = await page.evaluate((i) => document.querySelectorAll('.dl-arc')[0].querySelectorAll('.dl-b')[i]?.getAttribute('aria-current'), k);
+        if (now !== 'true') problems.push('the chosen app is not current after choosing it');
+        await page.keyboard.press('Escape');
+        await twoFrames(page);
+      }
+    }
+  }
+
+  await reopen(page, { panes: undefined, working: false });
+  return problems;
+};
+
 /** A frame's extra cases, registered as `CASES['<frame> <what>']`: run in light only, at both widths. */
 const extraCasesOf = (frame) => Object.keys(CASES).filter((k) => k.startsWith(`${frame} `));
 
@@ -1429,15 +1648,19 @@ async function newPage(browser, { width, coarse = false, dark = false }) {
   return page;
 }
 
-/** The design mock at the same size; it switches light and dark through localStorage "mini.core.theme" (ui/mock/core/core.js). */
-async function shootMock(browser, pack, width, mode, dir) {
+/** Frames whose chrome folds away at rest, also shot open (light only) as <pack>-<width>-light-open.png beside the mock's: what to press in each. */
+const OPEN_SHOTS = { dial: { lab: '.dl-hub', mock: '.hub', settle: 650 } };
+
+/** The design mock at the same size; it switches light and dark through localStorage "mini.core.theme" (ui/mock/core/core.js). `open` presses a control first. */
+async function shootMock(browser, pack, width, mode, dir, open = null) {
   const page = await browser.newPage({ viewport: { width, height: HEIGHT } });
   try {
     await page.addInitScript((theme) => { try { localStorage.setItem('mini.core.theme', theme); } catch { /* no storage */ } }, mode);
     await page.goto(`file://${REPO}/ui/mock/designs/${pack}.html`);
     await page.evaluate(() => document.fonts.ready);
     await twoFrames(page);
-    await page.screenshot({ path: `${dir}/${pack}-${width}-${mode}.mock.png` });
+    if (open) { await page.locator(open.mock).click(); await page.waitForTimeout(open.settle); }
+    await page.screenshot({ path: `${dir}/${pack}-${width}-${mode}${open ? '-open' : ''}.mock.png` });
   } finally { await page.close(); }
 }
 
@@ -1569,6 +1792,17 @@ async function visitPack(browser, { pack, frame }) {
         if (shots) {
           await check('screenshot', async (p) => { await p.screenshot({ path: `${shots}/${pack}-${width}-${mode}.png` }); });
           await check('mock screenshot', () => shootMock(browser, pack, width, mode, shots));
+          const open = mode === 'light' ? OPEN_SHOTS[frame] : undefined;
+          if (open) {
+            await check('open screenshot', async (p) => {
+              await p.locator(open.lab).click();
+              await p.waitForTimeout(open.settle);
+              await p.screenshot({ path: `${shots}/${pack}-${width}-${mode}-open.png` });
+              await p.keyboard.press('Escape');
+              await twoFrames(p);
+            });
+            await check('open mock screenshot', () => shootMock(browser, pack, width, mode, shots, open));
+          }
         }
         if (CASES[frame]) await check(`${frame} case`, CASES[frame]);
         // Extra cases test what colour does not change, so they run in light only, at both widths.
