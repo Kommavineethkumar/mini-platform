@@ -4,6 +4,8 @@ export const WAIT_HINT_MS = 1500;
 /**
  * Mini asks the person before an app uses their vault, and the call simply waits for the answer: the app is told
  * nothing while it waits. Only the outcome carries a code: `request_denied` or `request_expired` (nobody answered).
+ * The Vault that comes with Mini is not asked for its own list, create, delete and 2FA calls (CONTRACT § 3), so this
+ * only runs for a copy the host does not treat as first party (a developer-linked folder) or when a rule says to ask.
  */
 export function refusalOf(error: unknown): "denied" | "expired" | null {
   const code = typeof error === "object" && error !== null ? (error as { code?: unknown }).code : undefined;

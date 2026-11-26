@@ -32,27 +32,40 @@ const api = async (method, path, body) => {
   const text = await r.text(); let json; try { json = JSON.parse(text); } catch { json = text; }
   return { status: r.status, json };
 };
-// The host asks the person before an app uses the vault (a `credential` request, CONTRACT § 3); until it is
-// answered the app's calls wait. Play the person: `answer` is what the next request gets (null: leave it unanswered,
-// as a person who has not looked yet; "deny"; or "allow_always" for the rest of the run).
+// The first-party Vault manages its own items without a `credential` request (CONTRACT § 3). This needs a host binary
+// built with that rule (rebuild after the change) and the real package `packages/dev.mini.vault.minipkg`, which the host
+// treats as first party because its hash is baked into the binary. Nobody plays the person here: the watcher below only
+// records any request that appears, and the checks fail the moment one does. A host without the rule holds the app's
+// first call waiting for an answer that never comes, which fails the first check instead of hanging.
 const asked = [];
 let approving = true;
-let answer = null;
 const approver = (async () => {
   while (approving) {
     try {
       const pending = await api("GET", "/api/v1/requests?status=pending");
-      for (const r of Array.isArray(pending.json) ? pending.json : []) {
-        if (!answer) continue;
-        asked.push(r.action ?? r.kind);
-        await api("POST", `/api/v1/requests/${r.id}/decide`, { decision: answer });
-      }
+      for (const r of Array.isArray(pending.json) ? pending.json : []) asked.push(r.action ?? r.kind);
     } catch {
-      // Between requests or closing; try again on the next tick.
+      // Between ticks or closing; try again on the next tick.
     }
     await new Promise((res) => setTimeout(res, 150));
   }
 })();
+// Waits for the selector, and rejects at once when the host raised an approval request in the meantime.
+const waitUnlessAsked = async (frame, selector, timeout) => {
+  let watching = true;
+  const raised = (async () => {
+    while (watching) {
+      if (asked.length > 0) throw new Error(`the host raised an approval request for the Vault's own call: ${asked.join(", ")}`);
+      await new Promise((res) => setTimeout(res, 100));
+    }
+  })();
+  try {
+    await Promise.race([frame.waitForSelector(selector, { timeout }), raised]);
+  } finally {
+    watching = false;
+    await raised.catch(() => {});
+  }
+};
 // The host's lock/unlock event is not one an app can hear, so the app re-reads the vault when the person comes back to it.
 const comeBack = async (page) => {
   await page.evaluate(() => window.__shell.send({ type: "visibility", visible: false }));
@@ -71,28 +84,14 @@ const newItem = async (frame, kind) => {
 };
 
 try {
-  // The approval wait comes first: until the person answers, the vault call is held and the app hears nothing.
+  // No approval comes first: the first-party Vault opens with no request raised and no waiting panel.
   const first = await t.open("dev.mini.vault", { slot: "full-page", w: 1100, h: 760 });
   let { page, frame } = first;
-  await check("an unanswered approval is shown as waiting for approval in Mini, not as a plain connect", async () => {
-    await frame.waitForSelector("text=Waiting for your approval in Mini", { timeout: 8000 });
-    assert.equal(await frame.getByRole("button", { name: "New item" }).first().isDisabled(), true);
-    await snap(page, "vault-waiting-approval-light");
-  });
-  await check("denying the request says so and offers Try again instead of hanging", async () => {
-    answer = "deny";
-    await frame.waitForSelector("text=Mini didn't open your vault", { timeout: 15000 });
-    assert.equal(await frame.getByRole("button", { name: "Try again" }).count(), 1);
-    assert.equal(await frame.locator("text=Running outside the vault").count(), 0);
-    await snap(page, "vault-denied-light");
-  });
-  await check("Try again waits for approval again, and allowing it opens the vault", async () => {
-    answer = null;
-    await frame.getByRole("button", { name: "Try again" }).click();
-    await frame.waitForSelector("text=Waiting for your approval in Mini", { timeout: 8000 });
-    answer = "allow_always";
-    await frame.waitForSelector("text=Vault unlocked", { timeout: 15000 });
+  await check("the Vault opens without waiting for an approval in Mini", async () => {
+    await waitUnlessAsked(frame, "text=Vault unlocked", 15000);
+    assert.equal(await frame.locator("text=Waiting for your approval in Mini").count(), 0);
     assert.equal(await frame.getByRole("button", { name: "Try again" }).count(), 0);
+    assert.equal(asked.length, 0, `approval requests raised: ${asked.join(", ")}`);
   });
 
   await check("a fresh vault is unlocked, empty, invites a first item, and the generator already shows a secret", async () => {
@@ -302,8 +301,8 @@ try {
     assert.equal(await frame.locator(".strength-badge").count(), 1);
     await snap(page, "vault-passphrase-light");
   });
-  await check("the host asked before the app first used the vault", async () => {
-    assert.ok(asked.length >= 1, "no vault request was ever raised");
+  await check("the host never asked for approval for any of the Vault's own calls in the whole run", async () => {
+    assert.deepEqual(asked, [], "a vault approval request was raised for the first-party Vault");
   });
 } finally {
   approving = false;
@@ -312,5 +311,5 @@ try {
   rmSync(scratch, { recursive: true, force: true });
 }
 // Expected, not faults: the fake dev shell's iframe has no clipboard permission (the app falls back to a selection
-// copy; the real shell allows it), and the refused-2FA check and the denied approval make the host answer 400 and 403 on purpose.
+// copy; the real shell allows it), and the refused-2FA check and the locked-vault checks make the host answer 400 and 403 on purpose.
 done(t.errors.filter((e) => !/Permissions policy violation: The Clipboard API|status of (400|403)/.test(String(e))));

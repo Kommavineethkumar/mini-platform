@@ -232,9 +232,33 @@ pub(crate) async fn call_in(
     result
 }
 
+/// The package id of the Vault app that comes with Mini.
+const FIRST_PARTY_VAULT_ID: &str = "dev.mini.vault";
+
+/// Is this the genuine first-party Vault app managing its own vault items (CONTRACT § 3)? Only then is the per-use
+/// credential question skipped. All of these must hold:
+/// - the actor is the app itself (`Actor::App` with this app's id), never the Agent, an external agent or a person's proxy;
+/// - the id is `dev.mini.vault`, the installed copy counts as first party ([`crate::apps::is_first_party`]) and its package
+///   hash is one baked into this binary ([`crate::apps::is_bundled_package`]), so a developer-linked folder, a sideloaded
+///   file or any other package that names itself `dev.mini.vault` is still asked;
+/// - the app declares `vault` in its manifest;
+/// - the op is Vault's own management of items: `list`, `create`, `delete`, `totpCode`. `fill` (a secret handed to a
+///   web page) and `use` are not management and keep the question.
+///
+/// The vault being locked is not decided here; the provider still refuses.
+fn vault_manages_own_items(actor: &Actor, app: &mini_contract::InstalledApp, op: &str) -> bool {
+    matches!(actor, Actor::App { app_id } if app_id == &app.id)
+        && app.id == FIRST_PARTY_VAULT_ID
+        && crate::apps::is_first_party(app)
+        && crate::apps::is_bundled_package(&app.sha256)
+        && app.manifest.declares("vault").is_some()
+        && matches!(op, "list" | "create" | "delete" | "totpCode")
+}
+
 /// Per-use vault check: a matching rule decides; an "always allow" grant from an earlier request
-/// lets it through; otherwise the person is asked (or an `allow_once`/`allow_task` for exactly
-/// this call is used).
+/// lets it through; the first-party Vault managing its own items ([`vault_manages_own_items`]) needs no
+/// question unless the person set a rule that says to ask; otherwise the person is asked (or an
+/// `allow_once`/`allow_task` for exactly this call is used).
 async fn vault_check(state: &S, actor: &Actor, app: &mini_contract::InstalledApp, op: &str, args: &Value, ctx: &Context) -> MiniResult<()> {
     let rule_id = format!("cap:vault.{op}");
     let rules = dispatch::live_rules(state)?;
@@ -254,7 +278,7 @@ async fn vault_check(state: &S, actor: &Actor, app: &mini_contract::InstalledApp
         let always = state.store.grants_for(&app.id, "vault")?.iter().any(|g| {
             g.decision == mini_contract::RuleDecision::Allow && g.granted_by == dispatch::GRANTED_BY_REQUEST
         });
-        if always {
+        if always || vault_manages_own_items(actor, app, op) {
             return Ok(());
         }
     }
@@ -702,6 +726,7 @@ fn notify_sessions(state: &S, app: &mini_contract::InstalledApp, call: CapCall) 
 mod tests {
     use super::*;
     use crate::HostBuilder;
+    use std::time::Duration;
 
     fn host() -> (tempfile::TempDir, crate::Host) {
         let dir = tempfile::tempdir().unwrap();
@@ -838,5 +863,93 @@ mod tests {
         assert!(open_view(&h.state, &here(), "core", &json!({ "viewId": "library", "instance": "" }), &Actor::User).is_err());
         assert!(open_view(&h.state, &here(), "core", &json!({ "viewId": "library", "newInstance": "yes" }), &Actor::User).is_err());
         assert!(open_view(&h.state, &here(), "core", &json!({ "viewId": "library", "slot": "bogus" }), &Actor::User).is_err());
+    }
+
+    /// The Vault app as installed from the bundled catalogue (the only way it counts as first party).
+    fn bundled_vault() -> mini_contract::InstalledApp {
+        let pkg = crate::apps::parse_package(crate::apps::local_package_bytes(FIRST_PARTY_VAULT_ID).unwrap()).unwrap();
+        mini_contract::InstalledApp {
+            id: pkg.manifest.id.clone(), version: pkg.manifest.version.clone(), manifest: pkg.manifest,
+            scope: mini_contract::Scope { kind: mini_contract::ScopeKind::User, id: None },
+            enabled: true, required: false, source: "local".into(), sha256: pkg.sha256, installed_at: 0, dir: Default::default(),
+        }
+    }
+
+    fn as_app(app: &mini_contract::InstalledApp) -> Actor {
+        Actor::App { app_id: app.id.clone() }
+    }
+
+    #[test]
+    fn vault_exemption_is_only_for_the_bundled_vault_managing_items() {
+        let vault = bundled_vault();
+        for op in ["list", "create", "delete", "totpCode"] {
+            assert!(vault_manages_own_items(&as_app(&vault), &vault, op), "{op}");
+        }
+        // Not management of items: a secret handed to a web page, and `use`.
+        for op in ["fill", "use", "generatePassword"] {
+            assert!(!vault_manages_own_items(&as_app(&vault), &vault, op), "{op}");
+        }
+        // Same id and bytes, but not installed from Mini: a developer link, a file, a portal.
+        for source in ["dev", "file", "portal:acct_1"] {
+            let other = mini_contract::InstalledApp { source: source.into(), ..bundled_vault() };
+            assert!(!vault_manages_own_items(&as_app(&other), &other, "list"), "{source}");
+        }
+        // Same id, claims `local`, but the package is not one baked into the binary.
+        let forged = mini_contract::InstalledApp { sha256: "0".repeat(64), ..bundled_vault() };
+        assert!(!vault_manages_own_items(&as_app(&forged), &forged, "list"));
+        // Any other app, even a first-party one with a real bundled package.
+        let notes = crate::apps::parse_package(crate::apps::local_package_bytes("dev.mini.notes").unwrap()).unwrap();
+        let notes = mini_contract::InstalledApp { id: notes.manifest.id.clone(), manifest: notes.manifest, sha256: notes.sha256, ..bundled_vault() };
+        assert!(!vault_manages_own_items(&as_app(&notes), &notes, "list"));
+        // The Vault id on another package's bytes.
+        let renamed = mini_contract::InstalledApp { manifest: notes.manifest.clone(), sha256: notes.sha256.clone(), ..bundled_vault() };
+        assert!(!vault_manages_own_items(&as_app(&renamed), &renamed, "list"));
+        // Anyone but the app itself.
+        let agent = Actor::Agent { run_id: "run_1".into(), app_id: vault.id.clone() };
+        let external = Actor::External { agent_id: "x".into(), name: "x".into() };
+        let other_app = Actor::App { app_id: "dev.test.other".into() };
+        for actor in [agent, external, other_app, Actor::User, Actor::System] {
+            assert!(!vault_manages_own_items(&actor, &vault, "list"), "{actor:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn bundled_vault_calls_raise_no_approval_request() {
+        let (_d, h) = host();
+        let vault = bundled_vault();
+        for op in ["list", "create", "delete", "totpCode"] {
+            let done = tokio::time::timeout(Duration::from_secs(2), vault_check(&h.state, &as_app(&vault), &vault, op, &json!({}), &here())).await;
+            assert!(matches!(done, Ok(Ok(()))), "{op}: {done:?}");
+        }
+        assert!(h.state.store.request_list(None, 10).unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn same_id_from_another_source_and_other_first_party_apps_are_still_asked() {
+        let (_d, h) = host();
+        let dev = mini_contract::InstalledApp { source: "dev".into(), ..bundled_vault() };
+        let notes = crate::apps::parse_package(crate::apps::local_package_bytes("dev.mini.notes").unwrap()).unwrap();
+        let notes = mini_contract::InstalledApp { id: notes.manifest.id.clone(), manifest: notes.manifest, sha256: notes.sha256, ..bundled_vault() };
+        for (n, app) in [&dev, &notes].into_iter().enumerate() {
+            // Asking waits for the person, so the call is still pending when the timeout fires.
+            let done = tokio::time::timeout(Duration::from_millis(400), vault_check(&h.state, &as_app(app), app, "list", &json!({}), &here())).await;
+            assert!(done.is_err(), "{}: was not asked", app.id);
+            let pending = h.state.store.request_list(None, 10).unwrap();
+            assert_eq!(pending.len(), n + 1);
+            assert!(pending.iter().any(|r| r.app_id.as_deref() == Some(app.id.as_str()) && r.action.as_deref() == Some("cap:vault.list")));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_deny_rule_still_blocks_the_bundled_vault() {
+        let (_d, h) = host();
+        let vault = bundled_vault();
+        let rule = mini_contract::Rule {
+            id: "rule_deny_vault".into(), actor_kind: "app".into(), action_pattern: "cap:vault.list".into(),
+            r#where: "*".into(), decision: mini_contract::RuleDecision::Deny, scope: None, source: "local".into(), created_at: 1,
+        };
+        h.state.store.rule_insert(&rule).unwrap();
+        let err = vault_check(&h.state, &as_app(&vault), &vault, "list", &json!({}), &here()).await.unwrap_err();
+        assert_eq!(err.code, ErrorCode::DeniedByRule);
     }
 }
