@@ -124,20 +124,33 @@ fn locked(state: &S) -> bool {
     !state.protection.is_unlocked() || state.vault().and_then(|v| v.status()).map(|s| s["locked"].as_bool().unwrap_or(false)).unwrap_or(false)
 }
 
-/// The account the page signs in to, or why there is none.
-fn resolve(state: &S, cfg: &Config) -> Result<AccountRow, Readiness> {
-    if locked(state) {
-        return Err(Readiness::Locked);
-    }
-    let mut accounts = state.store.account_list().map_err(|_| Readiness::NotSetUp)?;
-    if cfg.sign_in_account.is_empty() {
-        return if accounts.len() == 1 { Ok(accounts.remove(0)) } else { Err(Readiness::NotSetUp) };
-    }
-    accounts.into_iter().find(|a| a.id == cfg.sign_in_account).ok_or(Readiness::NotSetUp)
+/// Why there is no account to sign in to.
+enum Missing {
+    Locked,
+    NotSetUp,
+    /// The account list could not be read: a fault, not a setting, so a sign-in is `Unavailable`.
+    Unreadable,
 }
 
+/// The account the page signs in to, or why there is none.
+fn resolve(state: &S, cfg: &Config) -> Result<AccountRow, Missing> {
+    if locked(state) {
+        return Err(Missing::Locked);
+    }
+    let mut accounts = state.store.account_list().map_err(|_| Missing::Unreadable)?;
+    if cfg.sign_in_account.is_empty() {
+        return if accounts.len() == 1 { Ok(accounts.remove(0)) } else { Err(Missing::NotSetUp) };
+    }
+    accounts.into_iter().find(|a| a.id == cfg.sign_in_account).ok_or(Missing::NotSetUp)
+}
+
+/// What the sign-in page shows. An unreadable account list reads as not set up there.
 pub fn readiness(state: &S, cfg: &Config) -> Readiness {
-    resolve(state, cfg).map_or_else(|r| r, |_| Readiness::Ready)
+    match resolve(state, cfg) {
+        Ok(_) => Readiness::Ready,
+        Err(Missing::Locked) => Readiness::Locked,
+        Err(Missing::NotSetUp | Missing::Unreadable) => Readiness::NotSetUp,
+    }
 }
 
 fn same_email(a: &str, b: &str) -> bool {
@@ -150,17 +163,22 @@ pub async fn sign_in(state: &S, cfg: &Config, throttle: &Throttle, email: &str, 
     let mut attempt = Attempt { throttle, ended: false };
     let acct = match resolve(state, cfg) {
         Ok(acct) => acct,
-        Err(Readiness::Locked) => {
+        Err(Missing::Locked) => {
             tracing::warn!("browser sign-in refused: Mini is locked");
             return Err(LoginError::Locked);
         }
-        Err(_) => {
+        Err(Missing::Unreadable) => {
+            tracing::warn!("browser sign-in could not read the account list");
+            return Err(LoginError::Unavailable);
+        }
+        Err(Missing::NotSetUp) => {
             tracing::warn!("browser sign-in refused: no account is set up for it");
             return Err(LoginError::NotSetUp);
         }
     };
     // A wrong email never reaches the accounts server, and looks exactly like a wrong password.
-    if !acct.user["email"].as_str().is_some_and(|known| same_email(known, email)) {
+    // A stored email that is empty matches nothing, not even an empty one typed.
+    if !acct.user["email"].as_str().is_some_and(|known| !known.trim().is_empty() && same_email(known, email)) {
         attempt.failed();
         tracing::warn!("browser sign-in refused: wrong email or password");
         return Err(LoginError::Denied);
@@ -192,7 +210,7 @@ pub async fn sign_in(state: &S, cfg: &Config, throttle: &Throttle, email: &str, 
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use axum::{extract::State, http::StatusCode, routing::post, Json, Router};
     use serde_json::{json, Value};
@@ -200,10 +218,6 @@ mod tests {
         atomic::{AtomicUsize, Ordering},
         Arc,
     };
-
-    fn secs(n: u64) -> Duration {
-        Duration::from_secs(n)
-    }
 
     #[test]
     fn five_failures_are_free_then_waits_double_to_the_cap() {
@@ -264,14 +278,14 @@ mod tests {
         assert_eq!(t.0.lock().unwrap().failures, 0);
     }
 
-    struct Portal {
-        calls: Arc<AtomicUsize>,
-        reply: Arc<Mutex<(StatusCode, Value)>>,
-        url: String,
+    pub(crate) struct Portal {
+        pub(crate) calls: Arc<AtomicUsize>,
+        pub(crate) reply: Arc<Mutex<(StatusCode, Value)>>,
+        pub(crate) url: String,
     }
 
     /// A local accounts server: `valid` is true exactly for the password "right", unless `reply` says otherwise.
-    async fn portal() -> Portal {
+    pub(crate) async fn portal() -> Portal {
         let calls = Arc::new(AtomicUsize::new(0));
         let reply = Arc::new(Mutex::new((StatusCode::OK, Value::Null)));
         type Shared = (Arc<AtomicUsize>, Arc<Mutex<(StatusCode, Value)>>);
@@ -296,7 +310,7 @@ mod tests {
         (dir, host)
     }
 
-    fn connect(state: &S, id: &str, portal_url: &str, email: Option<&str>) {
+    pub(crate) fn connect(state: &S, id: &str, portal_url: &str, email: Option<&str>) {
         let item = state.vault().unwrap().create(crate::backends::portal_token_item(id, portal_url, "fixture-token")).unwrap();
         let user = email.map_or(json!({"id": "u1"}), |e| json!({"id": "u1", "email": e}));
         let acct = AccountRow {
@@ -375,13 +389,21 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn empty_stored_email_never_matches() {
+        let (_dir, host) = host();
+        let p = portal().await;
+        connect(&host.state, "acct_a", &p.url, Some(""));
+        let throttle = Throttle::default();
+        assert_eq!(sign_in(&host.state, &cfg(""), &throttle, "", "right").await, Err(LoginError::Denied));
+        assert_eq!(sign_in(&host.state, &cfg(""), &throttle, "  ", "right").await, Err(LoginError::Denied));
+        assert_eq!((p.calls.load(Ordering::SeqCst), throttle.0.lock().unwrap().failures), (0, 2));
+    }
+
+    #[tokio::test]
     async fn portal_unreachable_is_unavailable_and_does_not_count() {
         let (_dir, host) = host();
         // Nothing listens on this port.
-        let closed = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let url = format!("http://{}", closed.local_addr().unwrap());
-        drop(closed);
-        connect(&host.state, "acct_a", &url, Some("owner@example.test"));
+        connect(&host.state, "acct_a", "http://127.0.0.1:1", Some("owner@example.test"));
         let throttle = Throttle::default();
         assert_eq!(sign_in(&host.state, &cfg(""), &throttle, "owner@example.test", "right").await, Err(LoginError::Unavailable));
         assert_eq!(throttle.0.lock().unwrap().failures, 0);

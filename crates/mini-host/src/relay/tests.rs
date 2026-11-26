@@ -519,3 +519,276 @@ async fn stopped_direct_relay_answers_503() {
     assert_eq!(direct_status(&client, guarded, "mini.example", None).await, 503);
     running.stop().await.unwrap();
 }
+
+// Browser sign-in over the real gateway guard.
+
+const SIGNIN_HOST: &str = "mini.example:8443";
+const SIGNIN_ORIGIN: &str = "https://mini.example:8443";
+
+struct SignIn {
+    _dir: tempfile::TempDir,
+    running: crate::RunningHost,
+    port: u16,
+    portal: login::tests::Portal,
+    client: reqwest::Client,
+}
+
+/// A running direct-mode Relay whose one connected account is `owner@example.test`; the accounts server accepts "right".
+async fn signin_host() -> SignIn {
+    let (dir, running, port) = direct_host(SIGNIN_ORIGIN).await;
+    let portal = login::tests::portal().await;
+    login::tests::connect(&running.state, "acct_a", &portal.url, Some("owner@example.test"));
+    running.state.relay.start(&running.state).await.unwrap();
+    SignIn { _dir: dir, running, port, portal, client: reqwest::Client::new() }
+}
+
+impl SignIn {
+    fn post(&self, path: &str) -> reqwest::RequestBuilder {
+        self.client
+            .post(format!("http://127.0.0.1:{}{path}", self.port))
+            .header("Host", SIGNIN_HOST)
+            .header("Origin", SIGNIN_ORIGIN)
+    }
+
+    async fn login(&self, password: &str) -> reqwest::Response {
+        self.post("/_relay/login").json(&json!({"email":"owner@example.test","password":password})).send().await.unwrap()
+    }
+
+    fn get(&self, path: &str) -> reqwest::RequestBuilder {
+        self.client.get(format!("http://127.0.0.1:{}{path}", self.port)).header("Host", SIGNIN_HOST)
+    }
+
+    /// The cookie pair a login response sets, as a browser would send it back.
+    fn cookie(response: &reqwest::Response) -> String {
+        let set = response.headers()[reqwest::header::SET_COOKIE].to_str().unwrap();
+        set.split(';').next().unwrap().to_string()
+    }
+}
+
+#[tokio::test]
+async fn login_sets_the_session_cookie_and_the_shell_token_works() {
+    let t = signin_host().await;
+    let response = t.login("right").await;
+    assert_eq!(response.status(), 200);
+    let set = response.headers()[reqwest::header::SET_COOKIE].to_str().unwrap().to_string();
+    assert_eq!(response.headers()[reqwest::header::CACHE_CONTROL], "no-store");
+    let body: Value = response.json().await.unwrap();
+    let token = body["token"].as_str().unwrap();
+    assert_eq!(
+        set,
+        format!("__Host-mini-relay={token}; Path=/; Secure; HttpOnly; SameSite=None; Max-Age=43200")
+    );
+    assert_eq!((body["api"].as_str(), body["events"].as_str()), (Some("/api/v1"), Some("/api/v1/events")));
+    assert_eq!(body["session"]["scope"], "full");
+    assert!(body.get("device").is_none(), "nothing is remembered unless asked");
+    let shell = t.get("/api/v1/dev/shell-token").header("Cookie", format!("__Host-mini-relay={token}")).send().await.unwrap();
+    assert_eq!(shell.status(), 200);
+    assert_eq!(shell.json::<Value>().await.unwrap()["token"], token);
+    t.running.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn remembering_on_sign_in_hands_back_a_device_secret() {
+    let t = signin_host().await;
+    let response = t
+        .post("/_relay/login")
+        .json(&json!({"email":" Owner@Example.test ","password":"right","remember":true,"deviceName":"Laptop"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 200);
+    let body: Value = response.json().await.unwrap();
+    let secret = body["device"]["secret"].as_str().expect("a remembered device");
+    let again = t.post("/_relay/session").json(&json!({"device":secret})).send().await.unwrap();
+    assert_eq!(again.status(), 200, "the secret reconnects without a password");
+    t.running.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn wrong_password_is_401_with_the_fixed_message() {
+    let t = signin_host().await;
+    let response = t.login("hunter2-wrong").await;
+    assert_eq!(response.status(), 401);
+    assert!(response.headers().get(reqwest::header::SET_COOKIE).is_none());
+    let text = response.text().await.unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&text).unwrap(),
+        json!({"error":{"code":"denied","message":"Email or password is incorrect."}})
+    );
+    assert!(!text.contains("hunter2-wrong") && !text.contains("owner@example.test"));
+    // A wrong email looks the same, and a body without both fields is a plain 400.
+    let other = t.post("/_relay/login").json(&json!({"email":"x@y.test","password":"right"})).send().await.unwrap();
+    assert_eq!((other.status().as_u16(), other.text().await.unwrap()), (401, text));
+    for body in [json!({"email":"owner@example.test"}), json!({"password":"right"}), json!({"email":1,"password":"right"}), json!([])] {
+        let r = t.post("/_relay/login").json(&body).send().await.unwrap();
+        assert_eq!(r.status(), 400, "{body}");
+        assert_eq!(r.json::<Value>().await.unwrap()["error"]["code"], "invalid");
+    }
+    let r = t.post("/_relay/login").body("not json").send().await.unwrap();
+    assert_eq!(r.status(), 400);
+    t.running.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn throttled_login_is_429_with_retry_after() {
+    let t = signin_host().await;
+    for _ in 0..5 {
+        assert_eq!(t.login("wrong").await.status(), 401);
+    }
+    let calls = t.portal.calls.load(std::sync::atomic::Ordering::SeqCst);
+    // Even the right password waits.
+    let response = t.login("right").await;
+    assert_eq!(response.status(), 429);
+    let header: u64 = response.headers()[reqwest::header::RETRY_AFTER].to_str().unwrap().parse().unwrap();
+    assert!((1..=30).contains(&header), "{header}");
+    let body: Value = response.json().await.unwrap();
+    assert_eq!(body["error"]["code"], "throttled");
+    assert_eq!(body["error"]["message"], "Too many attempts. Try again later.");
+    assert_eq!(body["error"]["retryAfter"], header);
+    assert_eq!(t.portal.calls.load(std::sync::atomic::Ordering::SeqCst), calls, "a throttled attempt never reaches the accounts server");
+    t.running.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn throttle_does_not_block_a_pairing_link() {
+    let t = signin_host().await;
+    let live = SignIn::cookie(&t.login("right").await);
+    for _ in 0..5 {
+        t.login("wrong").await;
+    }
+    assert_eq!(t.login("right").await.status(), 429);
+    let invite = t.running.state.relay.sessions.lock().unwrap().pair(SIGNIN_ORIGIN, sessions::Scope::Full);
+    let paired = t.post("/_relay/session").json(&json!({"token":invite["token"]})).send().await.unwrap();
+    assert_eq!(paired.status(), 200);
+    let shell = t.get("/api/v1/dev/shell-token").header("Cookie", live).send().await.unwrap();
+    assert_eq!(shell.status(), 200, "a live session carries on");
+    t.running.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn login_is_refused_with_a_foreign_origin() {
+    let t = signin_host().await;
+    for origin in ["https://evil.example", "http://mini.example:8443", "null"] {
+        let r = t.client.post(format!("http://127.0.0.1:{}/_relay/login", t.port)).header("Host", SIGNIN_HOST).header("Origin", origin).json(&json!({"email":"owner@example.test","password":"right"})).send().await.unwrap();
+        assert_eq!(r.status(), 403, "{origin}");
+    }
+    let wrong_host = t.client.post(format!("http://127.0.0.1:{}/_relay/login", t.port)).header("Host", "evil.example").json(&json!({"email":"owner@example.test","password":"right"})).send().await.unwrap();
+    assert_eq!(wrong_host.status(), 403);
+    assert_eq!(t.portal.calls.load(std::sync::atomic::Ordering::SeqCst), 0);
+    t.running.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn login_get_is_405() {
+    let t = signin_host().await;
+    assert_eq!(t.get("/_relay/login").send().await.unwrap().status(), 405);
+    t.running.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn oversized_login_body_is_413() {
+    let t = signin_host().await;
+    let password = "p".repeat(5000);
+    assert_eq!(t.login(&password).await.status(), 413);
+    assert_eq!(t.portal.calls.load(std::sync::atomic::Ordering::SeqCst), 0);
+    t.running.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn login_session_cannot_reach_relay_admin_or_environments() {
+    let t = signin_host().await;
+    let response = t.login("right").await;
+    let cookie = SignIn::cookie(&response);
+    let token = response.json::<Value>().await.unwrap()["token"].as_str().unwrap().to_string();
+    for path in ["/api/v1/relay", "/api/v1/relay/status", "/api/v1/environments", "/api/v1/environments/anything"] {
+        let bearer = t.get(path).bearer_auth(&token).header("Cookie", &cookie).send().await.unwrap();
+        assert_eq!(bearer.status(), 403, "{path}");
+        let cookie_only = t.get(path).header("Cookie", &cookie).send().await.unwrap();
+        assert_eq!(cookie_only.status(), 403, "{path}");
+    }
+    t.running.stop().await.unwrap();
+}
+
+async fn entry_page(t: &SignIn) -> String {
+    let page = t.get("/").send().await.unwrap();
+    assert_eq!(page.status(), 200);
+    page.text().await.unwrap()
+}
+
+#[tokio::test]
+async fn page_shows_form_state_for_ready_unset_and_locked() {
+    let t = signin_host().await;
+    let page = entry_page(&t).await;
+    assert!(page.contains("SIGNIN='ready'") && !page.contains("__SIGNIN__"));
+    assert!(page.contains("autocomplete=\"username\"") && page.contains("autocomplete=\"current-password\""));
+    assert!(!page.contains(" onclick=") && !page.contains(" onsubmit="), "no inline handler attributes");
+    t.running.state.protection.lock_now(&t.running.state.store).unwrap();
+    assert!(entry_page(&t).await.contains("SIGNIN='locked'"));
+    let locked = t.login("right").await;
+    assert_eq!(locked.status(), 503);
+    assert_eq!(
+        locked.json::<Value>().await.unwrap(),
+        json!({"error":{"code":"locked","message":"Mini is locked."}})
+    );
+    t.running.stop().await.unwrap();
+
+    // No account connected at all.
+    let (_dir, running, port) = direct_host(SIGNIN_ORIGIN).await;
+    running.state.relay.start(&running.state).await.unwrap();
+    let t = SignIn { _dir, running, port, portal: login::tests::portal().await, client: reqwest::Client::new() };
+    assert!(entry_page(&t).await.contains("SIGNIN='unset'"));
+    let unset = t.login("right").await;
+    assert_eq!(unset.status(), 503);
+    assert_eq!(
+        unset.json::<Value>().await.unwrap(),
+        json!({"error":{"code":"signin_unset","message":"Sign-in is not set up on this Mini."}})
+    );
+    t.running.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn an_unreachable_accounts_server_is_503_unavailable() {
+    let t = signin_host().await;
+    *t.portal.reply.lock().unwrap() = (axum::http::StatusCode::BAD_GATEWAY, json!({}));
+    let response = t.login("right").await;
+    assert_eq!(response.status(), 503);
+    assert_eq!(
+        response.json::<Value>().await.unwrap(),
+        json!({"error":{"code":"unavailable","message":"Mini could not reach its accounts server. Try again."}})
+    );
+    t.running.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn login_works_in_tunnel_mode_too() {
+    // The default config is the quick tunnel; the guard is driven as the tunnel's public name is.
+    let (_dir, state) = host();
+    let portal = login::tests::portal().await;
+    login::tests::connect(&state, "acct_a", &portal.url, Some("owner@example.test"));
+    *state.relay.url_override.lock().unwrap() = Some("https://abc.trycloudflare.com".into());
+    let app = Router::new()
+        .fallback_service(crate::api::router(state.clone(), true).merge(router(state.clone())))
+        .layer(axum::middleware::from_fn_with_state(state.clone(), gateway::guard));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let client = reqwest::Client::new();
+    let response = client
+        .post(format!("http://127.0.0.1:{port}/_relay/login"))
+        .header("Host", "abc.trycloudflare.com")
+        .header("Origin", "https://abc.trycloudflare.com")
+        .json(&json!({"email":"owner@example.test","password":"right"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 200);
+    let cookie = SignIn::cookie(&response);
+    let shell = client
+        .get(format!("http://127.0.0.1:{port}/api/v1/dev/shell-token"))
+        .header("Host", "abc.trycloudflare.com")
+        .header("Cookie", cookie)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(shell.status(), 200);
+}
