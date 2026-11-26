@@ -1,0 +1,93 @@
+// A page that renders the real shell frame with fixture data and no native host, for src/frame/frames/frames.browser.mjs and for
+// looking at a theme frame by hand: /lab/frames/index.html?pack=<id>&dark=1&panes=<0..3>&working=1. The apps, lists and Browser
+// toolbar below go through the real stores. Not part of the shipped bundle (index.html is the only entry).
+import { render } from "preact";
+import "@mini/kit";
+import type { InstalledApp } from "@mini/types";
+import { parseToolbarState } from "@mini/types/toolbar";
+import "../../src/styles.css";
+import "../../src/sidebar.css";
+// Frame is imported first: the stores and the bridge import each other in a ring that only starts cleanly from there.
+import { Frame } from "../../src/frame/Frame";
+import { bootstrap } from "../../src/api/client";
+import { registerFrame } from "../../src/frame/bridge";
+import { FRAMES } from "../../src/frame/frames/registry";
+import type { Mode, ViewItem } from "../../src/state/layout";
+import type { SbEntry } from "../../src/state/sidebarModel";
+import * as sidebar from "../../src/state/sidebar";
+import * as store from "../../src/state/store";
+import { BUILTIN_PACKS, setThemePack } from "../../src/state/themePack";
+import * as toolbar from "../../src/state/toolbar";
+
+const app = (id: string, name: string): InstalledApp => ({
+  id, version: "1.0.0", enabled: true, required: false, source: "lab", sha256: "", installedAt: 0, dir: "", scope: { kind: "user" },
+  manifest: { schema: "mini.app/v1", id, name, version: "1.0.0", publisher: { id: "lab", name: "Lab" }, category: "tool", capabilities: [], entry: { ui: "index.html" }, views: [{ id: "main", title: name, slots: ["pane"] }], actions: [] },
+});
+const BROWSER = "dev.mini.browser";
+const AGENT = "dev.mini.agent";
+const APPS: InstalledApp[] = [app(BROWSER, "Browser"), app(AGENT, "Agent"), app("dev.mini.notes", "Notes"), app("dev.mini.files", "Files"), app("dev.mini.terminal", "Terminal"), app("dev.mini.editor", "Editor")];
+
+const entry = (kind: SbEntry["kind"], appId: string, n: number, title: string, extra: Partial<SbEntry> = {}): SbEntry => ({ appId, id: `${kind}-${n}`, kind, title, ...extra });
+const ENTRIES: SbEntry[] = [
+  entry("tab", BROWSER, 1, "Pull request 18", { subtitle: "github.com", state: { active: true } }),
+  entry("tab", BROWSER, 2, "Design notes", { subtitle: "mini.example" }),
+  entry("tab", BROWSER, 3, "Release checklist", { subtitle: "docs.example" }),
+  entry("tab", BROWSER, 4, "Inbox", { subtitle: "mail.example" }),
+  entry("chat", AGENT, 1, "Plan the release", { subtitle: "2 minutes ago" }),
+  entry("chat", AGENT, 2, "Fix the flaky test", { subtitle: "Yesterday" }),
+  entry("chat", AGENT, 3, "Summarise the thread", { subtitle: "Monday" }),
+  entry("item", BROWSER, 1, "Bookmarks"),
+  entry("item", BROWSER, 2, "History"),
+  entry("item", BROWSER, 3, "Downloads"),
+];
+
+const PANE_ITEMS: ViewItem[] = [
+  { id: "b1", appId: BROWSER, viewId: "main", slot: "pane" },
+  { id: "a1", appId: AGENT, viewId: "main", slot: "pane" },
+  { id: "n1", appId: "dev.mini.notes", viewId: "main", slot: "pane" },
+];
+
+const params = new URLSearchParams(location.search);
+const panes = Math.min(3, Math.max(0, Number(params.get("panes") ?? "2") || 0));
+
+store.apps.value = APPS;
+sidebar.sidebarEntries.value = ENTRIES;
+store.layout.value = { mode: Math.max(1, panes) as Mode, items: PANE_ITEMS.slice(0, panes) };
+store.focusedId.value = panes > 0 ? "b1" : null;
+store.themePref.value = params.get("dark") === "1" ? "dark" : "light";
+if (params.get("working") === "1") store.islands.value = { [AGENT]: { appId: AGENT, kind: "working", text: "Reading the repository", at: Date.now() } };
+const pack = params.get("pack");
+if (pack) setThemePack(pack);
+
+interface Command { type?: string; id?: string; name?: string; args?: unknown }
+/** A stand-in for the Browser's frame: answers the band's commands like the app would. */
+function fake(id: string, handle: (name: string, args: unknown) => unknown): void {
+  const win = {
+    postMessage(m: Command) {
+      if (m.type !== "command") return;
+      setTimeout(() => {
+        const ev = new MessageEvent("message", { data: { mini: 1, type: "commandResult", re: m.id, output: handle(m.name ?? "", m.args) }, origin: "null" });
+        Object.defineProperty(ev, "source", { value: win });
+        window.dispatchEvent(ev);
+      }, 0);
+    },
+  };
+  // The bridge only calls postMessage on it and compares it with a message's source, so this is enough of a Window.
+  registerFrame({ itemId: id, appId: BROWSER, win: win as unknown as Window, hostOrigin: "", handler: () => {} });
+}
+
+const BROWSER_STATE = parseToolbarState({
+  v: 1, url: "https://github.com/mini-platform/pull/18", text: "github.com", security: "secure", web: true, private: false, agent: false, canBack: true, canForward: true, loading: false, tabs: 4,
+  items: [{ id: "bookmark", title: "Bookmark this page", icon: "star", default: "band" }], menu: [{ id: "menu:newTab", label: "New tab", icon: "plus" }],
+});
+if (panes > 0 && BROWSER_STATE) { fake("b1", () => null); toolbar.toolbarStates.value = { b1: BROWSER_STATE }; }
+
+/** The built-in packs whose frame is drawn by a registered frame: the ones the harness visits. */
+const frames = BUILTIN_PACKS.filter((p) => p.frame !== "classic" && p.frame in FRAMES).map((p) => ({ pack: p.id, frame: p.frame }));
+
+// No native host: the shell is told it has one at this page's own origin, so a pane can build its frame's address.
+Object.assign(window, { __MINI__: { token: "lab", hostUrl: location.origin } });
+await bootstrap();
+Object.assign(window, { __lab: { store, toolbar, parseToolbarState, fake, frames } });
+const root = document.getElementById("root");
+if (root) render(<Frame />, root);
