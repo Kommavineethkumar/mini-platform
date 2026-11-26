@@ -34,7 +34,7 @@
 // 10x10px button in the chrome, a selector matching no control, an inert chrome, focus lost when the window narrows); a control
 // that finds nothing is a failure, one that finds it prints "ok". A frame's extra cases (`CASES['<frame> <what>']`, e.g. `lamp
 // liquid`, which turns Liquid Glass on through the lab's `material` parameter) run in light only, at both widths.
-import { mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
@@ -69,6 +69,59 @@ const afterSizeOf = (page, selector) => page.evaluate((s) => {
 }, selector);
 const near = (a, b, tol = 1) => Math.abs(a - b) <= tol;
 const isCoarse = async (page) => (await page.evaluate(() => document.documentElement.getAttribute('data-pointer'))) === 'coarse';
+
+/**
+ * The stage as a person sees it: a sheet of paper on the chrome, checked on a screenshot's pixels rather than on an element's
+ * rectangle or computed radius (which can be right while a child paints square corners over it). The sheet is expected to start
+ * `left` px from the window's left and sit `inset` px from the top, right and bottom with corners of `radius`. A point 4px inside
+ * each of its four corners (outside the curve for any radius over 14px) and the middle of the strip below it must be `wall`; a
+ * point 40px inside its bottom-left corner must be `paper`. `wall` and `paper` are CSS colours, resolved inside `.shell` so pack
+ * tokens work (`var(--ground)`). Returns problems, empty when all hold.
+ */
+async function assertSheet(page, { left, inset, radius, wall, paper, tol = 6 }) {
+  if (radius <= 14) throw new Error(`assertSheet: a ${radius}px radius does not clear a point 4px inside the corner`);
+  const shot = (await page.screenshot({ animations: 'disabled', caret: 'hide' })).toString('base64');
+  const probe = await page.evaluate(async ({ shot, left, inset, wall, paper }) => {
+    const resolve = (c) => {
+      const el = document.createElement('div');
+      el.style.cssText = `position:absolute;width:0;height:0;background-color:${c}`;
+      (document.querySelector('.shell') ?? document.body).append(el);
+      const rgb = getComputedStyle(el).backgroundColor.match(/[\d.]+/g)?.slice(0, 3).map(Number) ?? [];
+      el.remove();
+      return rgb;
+    };
+    const bytes = Uint8Array.from(atob(shot), (ch) => ch.charCodeAt(0));
+    const bmp = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+    const canvas = new OffscreenCanvas(bmp.width, bmp.height);
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(bmp, 0, 0);
+    const scale = bmp.width / window.innerWidth;
+    const px = (x, y) => [...ctx.getImageData(Math.round(x * scale), Math.round(y * scale), 1, 1).data.slice(0, 3)];
+    const vw = window.innerWidth, vh = window.innerHeight;
+    const top = inset, right = vw - inset, bottom = vh - inset;
+    const w = resolve(wall), p = resolve(paper);
+    return {
+      wall: w,
+      paper: p,
+      points: [
+        { name: 'top-left corner', want: 'wall', at: [left + 4, top + 4] },
+        { name: 'top-right corner', want: 'wall', at: [right - 4, top + 4] },
+        { name: 'bottom-left corner', want: 'wall', at: [left + 4, bottom - 4] },
+        { name: 'bottom-right corner', want: 'wall', at: [right - 4, bottom - 4] },
+        { name: 'strip below the sheet', want: 'wall', at: [(left + right) / 2, bottom + inset / 2] },
+        { name: 'inside the sheet', want: 'paper', at: [left + 40, bottom - 40] },
+      ].map((pt) => ({ ...pt, got: px(...pt.at) })),
+    };
+  }, { shot, left, inset, wall, paper });
+  const problems = [];
+  if (probe.wall.length !== 3 || probe.paper.length !== 3) return [`assertSheet: could not resolve the colours ${wall} / ${paper}`];
+  const same = (a, b) => a.every((v, i) => Math.abs(v - b[i]) <= tol);
+  for (const pt of probe.points) {
+    const want = pt.want === 'wall' ? probe.wall : probe.paper;
+    if (!same(pt.got, want)) problems.push(`the ${pt.name} at (${pt.at.map(Math.round).join(',')}) shows rgb(${pt.got.join(',')}), not the ${pt.want}'s rgb(${want.join(',')})`);
+  }
+  return problems;
+}
 
 /**
  * The sliding mark (`markSel`: a light, an underline) spans the current item's label at load, and after a click on another
@@ -606,6 +659,7 @@ CASES.wall = async (page, width) => {
     if (!near(g.main.left, wallW)) problems.push(`the paper starts ${g.main.left}px from the left, not ${wallW}`);
     if (!near(g.radius, WALL.radius, 0.5)) problems.push(`the paper's radius is ${g.radius}px, not ${WALL.radius}`);
   }
+  problems.push(...await assertSheet(page, { left: wallW, inset: WALL.inset, radius: WALL.radius, wall: 'var(--wall-ultra)', paper: 'var(--ground)' }));
   if (g.cells.length < 6) problems.push(`${g.cells.length} app cells, fewer than six`);
   const cols = narrow ? 1 : 6;
   if (g.columns !== Math.min(cols, g.cells.length)) problems.push(`the apps run in ${g.columns} columns, not ${cols}`);
@@ -873,6 +927,9 @@ async function newPage(browser, { width, coarse = false, dark = false }) {
   await page.route('**/*', (route) => {
     const url = new URL(route.request().url());
     if (url.origin !== BASE) return route.abort();
+    // The lab's apps are the real ones (dev.mini.<dir>), so their icons are the ones their manifests declare, as the host serves them.
+    const icon = url.pathname.match(/^\/api\/v1\/apps\/dev\.mini\.([a-z-]+)\/icon$/);
+    if (icon && existsSync(`${REPO}/apps/${icon[1]}/icon.svg`)) return route.fulfill({ status: 200, contentType: 'image/svg+xml', path: `${REPO}/apps/${icon[1]}/icon.svg` });
     if (url.pathname.startsWith('/api/')) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(url.pathname === '/api/v1/relay' ? { status: { state: 'stopped', sessions: 0 } } : []) });
     return route.continue();
   });
@@ -934,6 +991,21 @@ async function negativeControls(browser) {
     await runNegative('10x10px button in the chrome fails the target size', async () => {
       const problems = await targetsBigEnough(page, 1280);
       return problems.filter((p) => p.includes('selftest-tiny'));
+    });
+  });
+
+  // A square sheet flush with the window's bottom, painted over the page: its corners and the strip below it are paper, not wall.
+  await control('a square sheet with no bottom gap fails the sheet check', async (page) => {
+    await page.evaluate(() => {
+      const wall = document.createElement('div');
+      wall.style.cssText = 'position:fixed;inset:0;z-index:2147483646;background:rgb(40,50,200)';
+      const sheet = document.createElement('div');
+      sheet.style.cssText = 'position:fixed;left:100px;top:10px;right:10px;bottom:0;z-index:2147483647;background:rgb(250,250,245)';
+      document.body.append(wall, sheet);
+    });
+    await runNegative('a square sheet with no bottom gap fails the sheet check', async () => {
+      const problems = await assertSheet(page, { left: 100, inset: 10, radius: 28, wall: 'rgb(40,50,200)', paper: 'rgb(250,250,245)' });
+      return problems.some((p) => p.includes('bottom-right corner')) && problems.some((p) => p.includes('strip below')) && !problems.some((p) => p.includes('inside the sheet')) ? problems : [];
     });
   });
 
