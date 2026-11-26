@@ -32,7 +32,7 @@
 }
 /* The mock's .shell::after: the margin line, full height, 1.5px, a little faded. */
 :root[data-frame="leaf"] .leaf::after {
-  content: ""; position: absolute; top: 0; bottom: 0; right: 0; width: 1.5px; pointer-events: none;
+  content: ""; position: absolute; z-index: 1; top: 0; bottom: 0; right: 0; width: 1.5px; pointer-events: none;
   background: color-mix(in srgb, var(--sys-accent) 78%, transparent);
 }
 :root[data-frame="leaf"] .leaf-strip { display: none; }
@@ -43,6 +43,7 @@
   font: inherit; font-size: calc(13px * var(--text-scale, 1)); text-align: left; cursor: pointer; transition: color .15s, border-color .15s;
 }
 :root[data-frame="leaf"] .leaf-key:is(:hover, :focus-visible) { color: var(--ink); border-bottom-color: var(--sys-accent); outline: none; }
+:root[data-frame="leaf"] .leaf-key kbd { margin-left: auto; font-family: inherit; font-size: calc(12px * var(--text-scale, 1)); font-weight: 500; color: var(--faint); }
 
 :root[data-frame="leaf"] .leaf-run { flex: 1; min-height: 0; padding-right: 20px; overflow-y: auto; scrollbar-width: none; }
 :root[data-frame="leaf"] .leaf-run::-webkit-scrollbar { display: none; }
@@ -69,9 +70,26 @@
 }
 :root[data-frame="leaf"] .leaf-hit:hover .leaf-lb { text-decoration: underline; text-decoration-color: var(--sys-accent); text-underline-offset: 4px; }
 :root[data-frame="leaf"] .leaf-row[data-st="new"] .leaf-lb { font-weight: 600; }
+/* A chat's second text (when, or "Working"/"New reply"), written small at the right end of its line. */
+:root[data-frame="leaf"] .leaf-hint {
+  flex: none; max-width: 84px; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-style: normal; font-size: calc(12px * var(--text-scale, 1)); color: var(--faint);
+}
+:root[data-frame="leaf"] .leaf-row[data-st="working"] .leaf-hint { color: var(--sys-accent); }
+:root[data-frame="leaf"] .leaf-row[data-st="new"] .leaf-hint { font-weight: 600; color: var(--ink); }
 :root[data-frame="leaf"] .leaf-x { width: var(--hit, 28px); height: 28px; color: var(--faint); opacity: 0; transition: opacity .15s, color .15s; }
-:root[data-frame="leaf"] .leaf-row:is(:hover, :focus-within) .leaf-x { opacity: 1; }
+:root[data-frame="leaf"] .leaf-row:is(:hover, :focus-within) .leaf-x,
+:root[data-frame="leaf"] .leaf-hit[aria-current="true"] ~ .leaf-x { opacity: 1; }
+@media (hover: none) { :root[data-frame="leaf"] .leaf-x { opacity: 1; } }
 :root[data-frame="leaf"] .leaf-x:is(:hover, :focus-visible) { color: var(--ink); }
+
+/* The hand-drawn mark at the start of each line (marks.tsx): ink2, the accent on the current line or under the pointer. */
+:root[data-frame="leaf"] .leaf-mk {
+  flex: none; width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round;
+  color: var(--muted); transition: color .15s;
+}
+:root[data-frame="leaf"] .leaf-hit:is(:hover, :focus-visible, [aria-current="true"]) .leaf-mk { color: var(--sys-accent); }
+:root[data-frame="leaf"] .leaf-mk-tick { stroke: var(--sys-accent); stroke-width: 1.6; }
 
 /* ───────────── the red marks, drawn on in one stroke ───────────── */
 /* The current line: a wave under its label. Working: a scrawl. Both are clipped in from the left. */
@@ -87,9 +105,9 @@
 @keyframes leaf-draw { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
 @keyframes leaf-scrawl { 0% { clip-path: inset(0 100% 0 0); } 55%, 80% { clip-path: inset(0 0 0 0); } 100% { clip-path: inset(0 0 0 100%); } }
 
-/* An open app: a tick, 17×14, beside its name. */
+/* The focused pane in a split: a tick, 17×14, before its title. */
 :root[data-frame="leaf"] .leaf-tick {
-  flex: none; display: inline-block; width: 17px; height: 14px; margin-left: auto; background: var(--sys-accent);
+  flex: none; display: inline-block; width: 17px; height: 14px; background: var(--sys-accent);
   -webkit-mask: var(--leaf-tick) center / contain no-repeat; mask: var(--leaf-tick) center / contain no-repeat;
   animation: leaf-draw .35s var(--leaf-ease) both;
 }
@@ -107,6 +125,11 @@
 :root[data-frame="leaf"] .leaf-av {
   display: grid; place-items: center; flex: none; width: 26px; height: 26px; border-radius: 50%;
   box-shadow: inset 0 0 0 1.5px var(--sys-accent); color: var(--sys-accent); font-style: normal; font-size: calc(12px * var(--text-scale, 1)); font-weight: 600;
+}
+/* The name, and under it the active organisation or workspace, smaller. */
+:root[data-frame="leaf"] .leaf-who { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+:root[data-frame="leaf"] .leaf-ctx {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(12px * var(--text-scale, 1)); color: var(--faint);
 }
 
 /* ───────────── narrow: the strip and the drawer ───────────── */
@@ -164,19 +187,23 @@
 }
 
 /* ───────────── reduced motion: marks complete and still, the drawer without sliding ───────────── */
-:root[data-frame="leaf"][data-motion="reduced"] :is(.leaf-tick, .leaf-scrawl), :root[data-frame="leaf"][data-motion="reduced"] .leaf-hit[aria-current="true"] .leaf-lb::after, :root[data-frame="leaf"][data-motion="reduced"] .leaf-row[data-st="working"] .leaf-lb::after { animation: none; }
+/* The animated marks, stilled by the person's setting, or by the system's when they left it unset. */
+:root[data-frame="leaf"][data-motion="reduced"] :is(.leaf-tick, .leaf-scrawl),
+:root[data-frame="leaf"][data-motion="reduced"] :is(.leaf-hit[aria-current="true"], .leaf-row[data-st="working"]) .leaf-lb::after { animation: none; }
 :root[data-frame="leaf"][data-motion="reduced"] .leaf { transition: none; }
 @media (prefers-reduced-motion: reduce) {
-  :root[data-frame="leaf"]:not([data-motion="full"]) :is(.leaf-tick, .leaf-scrawl), :root[data-frame="leaf"]:not([data-motion="full"]) .leaf-hit[aria-current="true"] .leaf-lb::after, :root[data-frame="leaf"]:not([data-motion="full"]) .leaf-row[data-st="working"] .leaf-lb::after { animation: none; }
+  :root[data-frame="leaf"]:not([data-motion="full"]) :is(.leaf-tick, .leaf-scrawl),
+  :root[data-frame="leaf"]:not([data-motion="full"]) :is(.leaf-hit[aria-current="true"], .leaf-row[data-st="working"]) .leaf-lb::after { animation: none; }
   :root[data-frame="leaf"]:not([data-motion="full"]) .leaf { transition: none; }
 }
 
 /* ───────────── forced colours: masks would vanish, so marks become plain system highlights ───────────── */
 @media (forced-colors: active) {
   :root[data-frame="leaf"] :is(.leaf-tick, .leaf-scrawl) { background: Highlight; forced-color-adjust: none; }
-  :root[data-frame="leaf"] .leaf-hit[aria-current="true"] .leaf-lb::after,
-  :root[data-frame="leaf"] .leaf-row[data-st="working"] .leaf-lb::after {
+  :root[data-frame="leaf"] :is(.leaf-hit[aria-current="true"], .leaf-row[data-st="working"]) .leaf-lb::after {
     -webkit-mask: none; mask: none; height: 2px; background: Highlight; forced-color-adjust: none;
   }
   :root[data-frame="leaf"] .leaf::after { background: CanvasText; forced-color-adjust: none; }
+  :root[data-frame="leaf"] .leaf-mk { color: CanvasText; }
+  :root[data-frame="leaf"] :is(.leaf-hit:is(:hover, :focus-visible, [aria-current="true"]) .leaf-mk, .leaf-mk-tick) { color: Highlight; stroke: Highlight; }
 }

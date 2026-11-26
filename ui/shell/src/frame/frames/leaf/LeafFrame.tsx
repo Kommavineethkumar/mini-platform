@@ -1,32 +1,38 @@
 // Leaf, the frame of the Pencil pack (ui/mock/designs/pencil.*): a notebook page. Everything open is written down the left of a
-// red margin line, one plain line each, and the pencil marks what matters: a wave under the current line, a scrawl on a line that
-// is working, a tick beside an open app. At the narrow width the leaf folds into a 44px strip and opens over the page as a
+// red margin line, one plain line each behind a hand-drawn mark (./marks.tsx), and the pencil marks what matters: a wave under the
+// current line, a scrawl on a line that is working, a tick in an open app's box. At the narrow width the leaf folds into a 44px strip and opens over the page as a
 // drawer. Each pane head is a crumb and a title above the field's ruled line. Styles: leaf.css, all under :root[data-frame="leaf"].
 //
 // Everything it presses is an action the default chrome already offers (../actions.tsx), and everything it reads is a shared
 // selector (../model.ts); the current row scrolls into view through ../indicator.ts and is optimistic through ../useCurrent.ts.
-// The drawer's open/close rules are pure (./drawer.ts).
+// The drawer's open/close rules are pure (../drawer.ts).
 import { useEffect, useId, useReducer, useRef, useState } from "preact/hooks";
-import { AppIcon, Icon } from "@mini/kit";
-import { api } from "../../../api/client";
+import { Icon, formatShortcut } from "@mini/kit";
 import { keyOf, type SbEntry } from "../../../state/sidebarModel";
-import { categoryIcon, openApp } from "../../../state/launcher";
+import { openApp } from "../../../state/launcher";
 import { focused, itemTitle } from "../../../state/store";
 import { UpdateButton } from "../../UpdateButton";
 import { WindowCaption } from "../../WindowCaption";
 import { AccountMenuButton, attention, closeEntry, MoreActionsButton, openPalette, useAppButton, useNewAction, useSplit } from "../actions";
 import { FrameField } from "../FrameField";
 import { useIndicator } from "../indicator";
-import { focusedRows, frameApps, frameLists, frameUserName, rowState, viewTitle, type ChromeApp, type ChromeList } from "../model";
+import { focusedRows, frameApps, frameContextName, frameLists, frameUserName, rowState, viewTitle, type ChromeApp, type ChromeList } from "../model";
 import type { FrameDef, PaneHeadProps } from "../registry";
 import { useOptimisticCurrent } from "../useCurrent";
-import { NARROW_MAX, reduceDrawer, type DrawerEvent } from "./drawer";
+import { NARROW_MAX, reduceDrawer, type DrawerEvent } from "../drawer";
+import { Mark, markOf } from "./marks";
 
 const AGENT = "dev.mini.agent";
 const BROWSER = "dev.mini.browser";
 const NARROW = `(max-width: ${NARROW_MAX}px)`;
+/** The lists shown from every app (Tabs, Chats); they come before Apps, the focused app's own lists after. */
+const GLOBAL_KINDS = new Set<SbEntry["kind"]>(["tab", "chat"]);
 /** The current row keeps this much room above and below it when the lists scroll to show it. */
 const SCROLL_MARGIN = 28;
+/** A kit menu, list or dialog layered over the page (they render through the kit's portal, so they are found by role, not by
+ *  place): one opened from inside the drawer takes Escape and focus before the drawer does. Read-only; nothing here draws one. */
+const LAYERS = ["menu", "listbox", "dialog"].map((r) => `[role="${r}"]`).join(", ");
+const layerOpen = (): boolean => document.querySelector(LAYERS) !== null;
 
 // ───────────── rows ─────────────
 
@@ -36,7 +42,9 @@ function ListRow({ e, current, onPick }: { e: SbEntry; current: boolean; onPick:
   return (
     <li class="leaf-row" data-st={rowState(e)}>
       <button type="button" class="leaf-hit" title={hint} aria-current={current ? "true" : undefined} onClick={() => onPick(e)}>
+        <Mark kind={markOf(e.kind)} />
         <span class="leaf-lb">{e.title}</span>
+        {e.kind === "chat" && e.subtitle && <em class="leaf-hint">{e.subtitle}</em>}
       </button>
       {e.kind === "tab" && (
         <button type="button" class="frame-hit leaf-x" aria-label={`Close ${e.title}`} title="Close tab" onClick={() => void closeEntry(e)}>
@@ -59,8 +67,8 @@ function AppRow({ entry, onPick }: { entry: ChromeApp; onPick: () => void }) {
       <button type="button" class="leaf-hit" aria-label={label} title={label} aria-current={current ? "true" : undefined}
         data-open={open ? "" : undefined} {...props}
         onClick={() => { click?.(); onPick(); }}>
-        <span class="leaf-lb"><AppIcon src={api.iconUrl(app.id)} size={14} fallback={categoryIcon(app)} />{app.manifest.name}</span>
-        {open && <i class="leaf-tick" aria-hidden="true" />}
+        <Mark kind="app" ticked={open} />
+        <span class="leaf-lb">{app.manifest.name}</span>
       </button>
       <UpdateButton appId={app.id} class="leaf-upd" />
       {menu}
@@ -124,6 +132,8 @@ function Leaf() {
   const addTo = add ? lists.find((l) => l.entries.some((e) => e.appId === appId))?.kind : undefined;
   const apps = frameApps.value.filter((a) => a.app.enabled);
   const name = frameUserName.value;
+  const context = frameContextName.value;
+  const palette = formatShortcut("Mod+K");
 
   useIndicator(run, noMark, '.leaf-hit[aria-current="true"]', currentKey, { axis: "y", scrollMargin: SCROLL_MARGIN });
 
@@ -145,8 +155,9 @@ function Leaf() {
     if (inLeaf || ((!a || a === document.body) && focusInLeaf.current)) strip.current?.focus();
   }, [narrow]);
 
-  // While open: a press on the stage (anywhere outside the drawer and its button) closes it, and so does Escape, which puts
-  // focus back on the strip button.
+  // While open: a press on the stage (anywhere outside the drawer and its button) closes it; so does Escape, which puts focus
+  // back on the strip button, unless something nearer took it (a menu or dialog opened from inside the drawer); and so does
+  // focus leaving for somewhere that is neither the drawer, its button nor a menu or dialog opened from it.
   useEffect(() => {
     if (!open) return;
     const down = (e: PointerEvent) => {
@@ -156,46 +167,67 @@ function Leaf() {
     };
     const key = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
+      const handled = e.defaultPrevented || layerOpen();
+      send({ type: "escape", handled });
+      if (handled) return;
       e.preventDefault();
-      send({ type: "escape" });
       strip.current?.focus();
     };
     document.addEventListener("pointerdown", down, true);
     document.addEventListener("keydown", key);
-    return () => { document.removeEventListener("pointerdown", down, true); document.removeEventListener("keydown", key); };
+    return () => {
+      document.removeEventListener("pointerdown", down, true);
+      document.removeEventListener("keydown", key);
+    };
   }, [open]);
+  // Bound on the drawer itself (onFocusOut below), so it always listens on the element that is drawn.
+  const focusOut = (e: FocusEvent) => {
+    if (!open) return;
+    const to = e.relatedTarget;
+    // Focus going nowhere (the window blurring, a press on blank page) is the stage press's business, not this one's.
+    if (!(to instanceof Element)) return;
+    const inside = !!nav.current?.contains(to) || !!strip.current?.contains(to) || !!to.closest(LAYERS);
+    send({ type: "focusout", inside });
+  };
 
   const pick = (e: SbEntry) => { send({ type: "pick" }); void activate(e); };
+  const section = (l: ChromeList) => (
+    <ListSection key={l.kind} list={l} currentKey={currentKey} add={l.kind === addTo ? add : null} onPick={pick} />
+  );
 
   return (
     <>
       <div class="leaf-strip">
         <button ref={strip} type="button" class="frame-hit leaf-ib leaf-cover" aria-expanded={open} aria-controls={leafId}
           aria-label={open ? "Close the list of everything open" : "Open the list of everything open"} onClick={() => send({ type: "toggle" })}>
-          <Icon name="sidebar" size={18} stroke={1.6} />
+          <Icon name="grid" size={18} stroke={1.6} />
         </button>
       </div>
       <nav ref={nav} id={leafId} class="leaf" aria-label="Apps and lists" data-mini-region="shell.sidebar" data-mini-region-label="Apps"
-        data-open={narrow && open ? "" : undefined} inert={shut}>
-        <button type="button" class="leaf-key" aria-label="Search everything" title="Search everything" onClick={openPalette}>
+        data-open={narrow && open ? "" : undefined} inert={shut} onFocusOut={focusOut}>
+        <button type="button" class="leaf-key" aria-label="Search everything" title={`Search everything (${palette})`} onClick={openPalette}>
           <Icon name="search" size={15} stroke={1.8} />
           <span>Search everything</span>
+          <kbd>{palette}</kbd>
         </button>
         <div ref={run} class="leaf-run">
-          {lists.map((l) => (
-            <ListSection key={l.kind} list={l} currentKey={currentKey} add={l.kind === addTo ? add : null} onPick={pick} />
-          ))}
+          {/* Tabs and Chats first, then Apps, then the focused app's own lists, where the mock's Bookmarks stand. */}
+          {lists.filter((l) => GLOBAL_KINDS.has(l.kind)).map(section)}
           <section class="leaf-sec" data-kind="app">
             <h3 class="leaf-h"><span>Apps</span></h3>
             <ul aria-label="Apps">
               {apps.map((a) => <AppRow key={a.app.id} entry={a} onPick={() => send({ type: "pick" })} />)}
             </ul>
           </section>
+          {lists.filter((l) => !GLOBAL_KINDS.has(l.kind)).map(section)}
         </div>
         <div class="leaf-foot">
-          <AccountMenuButton class="frame-hit leaf-me" label={`${name}. Account and organisation`} title={name}>
+          <AccountMenuButton class="frame-hit leaf-me" label={`${name}${context ? `, ${context}` : ""}. Account and organisation`} title={name}>
             <i class="leaf-av" aria-hidden="true">{name.trim().charAt(0).toUpperCase()}</i>
-            <span class="leaf-lb">{name}</span>
+            <span class="leaf-who">
+              <span class="leaf-lb">{name}</span>
+              {context && <span class="leaf-ctx">{context}</span>}
+            </span>
           </AccountMenuButton>
         </div>
       </nav>
