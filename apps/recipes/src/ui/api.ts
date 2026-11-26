@@ -3,6 +3,7 @@
 import { mini } from "@mini/sdk";
 import { BOT_PICTURE_ACTION, readBotPictures } from "@mini/types";
 import {
+  AGENT_APP,
   BOTS_LIST,
   type BotInfo,
   botsFromConversations,
@@ -32,6 +33,18 @@ export type RoutineRow = Routine & { history: RunRecord[]; host?: HostSchedule }
 
 export const api = {
   list: () => recipes.call("recipes.list.v1", {}).then((r) => r.recipes),
+  /**
+   * Delete one of your recipes. The routines that run it are paused first, each with the reason, so they stay (with their
+   * history) and say why they stopped instead of failing at their next run. Returns how many were paused.
+   */
+  deleteRecipe: async (recipe: Recipe, routines: RoutineRow[]): Promise<number> => {
+    const live = routines.filter((r) => r.recipeId === recipe.id && r.enabled);
+    const why = `The recipe "${recipe.title}" was deleted.`;
+    for (const r of live) await api.saveRoutine({ ...r, enabled: false, pausedReason: why, updatedAt: Date.now() });
+    const res = await mini.call<{ deleted: boolean }>("recipes.delete.v1", { id: recipe.id });
+    if (!res.deleted) throw new Error("That recipe was already gone.");
+    return live.length;
+  },
   save: (recipe: Recipe) => recipes.call("recipes.save.v1", { recipe }).then((r) => r.recipe),
   remove: (id: string) => recipes.call("recipes.delete.v1", { id }),
   run: (id: string, inputs: Record<string, string>, headless = false): Promise<RunOutput> =>
@@ -81,6 +94,9 @@ export const api = {
    * Bots. Throws when the Agent cannot be reached at all ("Agent not available").
    */
   bots: async (): Promise<BotInfo[]> => {
+    // Ask only when the Agent is installed: calling an action nobody provides is a failed request, and logs as one.
+    const installed = await api.actions().catch(() => null);
+    if (installed && !installed.some((a) => a.appId === AGENT_APP)) throw new Error("Agent not available");
     try {
       return botsFromList(await mini.call(BOTS_LIST, { limit: 200 }));
     } catch {

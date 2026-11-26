@@ -1,10 +1,10 @@
 // Recipe editor: title, description, icon, category, mode, typed inputs, steps (actions with templated input),
 // the agent prompt, and the actions it may use (the apps follow from them).
-import { Button, Checkbox, Field, Icon, IconButton, Segmented, Select, Sheet, TextArea } from "@mini/kit";
+import { Button, Checkbox, Dialog, Field, Icon, IconButton, Segmented, Select, Sheet, TextArea } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useMemo, useState } from "preact/hooks";
 import { type Category, type InputType, type Mode, type Recipe, type RecipeInput, type RecipeStep, AGENT_APP, BOT_TRIGGER, MODE_INFO, STEP_EVENT, allowed, appInfo, setAllowedAction, validateRecipe } from "../core";
-import { type ActionInfo, api, explain } from "./api";
+import { type ActionInfo, type RoutineRow, api, explain } from "./api";
 import { BotPicker } from "./BotPicker";
 
 const ICONS = ["wand", "note", "globe", "term", "code", "reader", "bookmark", "kanban", "mail", "cal", "chart", "zap", "star", "search"];
@@ -23,7 +23,7 @@ function botDraft(input: Record<string, unknown> | undefined): BotDraft {
   return { botId: String(input?.botId ?? ""), botTitle: String(input?.botTitle ?? ""), event: String(input?.event ?? STEP_EVENT), send, extra };
 }
 
-export function Editor({ recipe, actions, onClose, onSaved }: { recipe?: Recipe; actions: ActionInfo[]; onClose: () => void; onSaved: (r: Recipe) => void }) {
+export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDeleted }: { recipe?: Recipe; actions: ActionInfo[]; routines?: RoutineRow[]; onClose: () => void; onSaved: (r: Recipe) => void; onDeleted?: () => void }) {
   const base = recipe ?? BLANK;
   const [title, setTitle] = useState(base.title);
   const [description, setDescription] = useState(base.description);
@@ -35,6 +35,7 @@ export function Editor({ recipe, actions, onClose, onSaved }: { recipe?: Recipe;
   const [prompt, setPrompt] = useState(base.prompt);
   const [picked, setPicked] = useState<string[]>(base.actions);
   const [error, setError] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const own: ActionInfo = { id: "recipes.activity.v1", appId: "dev.mini.recipes", title: "Summarise a day of activity", sideEffect: "none" };
@@ -73,6 +74,21 @@ export function Editor({ recipe, actions, onClose, onSaved }: { recipe?: Recipe;
       actions: [...new Set([...picked.filter((p) => p !== BOT_TRIGGER || base.actions.includes(BOT_TRIGGER)), ...(hasBotStep ? [BOT_TRIGGER] : [])])],
       apps: [...apps],
     });
+  };
+
+  const deletable = recipe && !recipe.builtin ? recipe : undefined;
+  const dependants = deletable ? routines.filter((r) => r.recipeId === deletable.id && r.enabled).length : 0;
+  const remove = async () => {
+    if (!deletable) return;
+    setBusy(true);
+    try {
+      const paused = await api.deleteRecipe(deletable, routines);
+      mini.ui.toast(paused ? `Recipe deleted. ${paused === 1 ? "1 routine is" : `${paused} routines are`} paused.` : "Recipe deleted");
+      onDeleted?.();
+    } catch (e) {
+      setConfirmDelete(false);
+      setError(explain(e));
+    } finally { setBusy(false); }
   };
 
   const save = async () => {
@@ -167,6 +183,12 @@ export function Editor({ recipe, actions, onClose, onSaved }: { recipe?: Recipe;
 
       <TextArea label="Prompt for the agent (optional)" value={prompt} onInput={setPrompt} rows={6} placeholder="Read {{url}} and save a short summary as a note." />
       {error && <div class="rc-err" role="alert">{error}</div>}
+      {deletable && <div><Button icon="trash" kind="danger" onClick={() => setConfirmDelete(true)} disabled={busy}>Delete recipe</Button></div>}
+      {confirmDelete && deletable && (
+        <Dialog title="Delete this recipe?" width={420} onClose={() => setConfirmDelete(false)}
+          sub={`"${deletable.title}" will be removed and cannot be recovered.${dependants ? ` ${dependants === 1 ? "The routine that runs it is" : `The ${dependants} routines that run it are`} paused, and keep their history.` : ""}`}
+          footer={<><Button onClick={() => setConfirmDelete(false)}>Cancel</Button><Button kind="danger" icon="trash" onClick={remove} disabled={busy}>Delete recipe</Button></>} />
+      )}
     </Sheet>
   );
 }

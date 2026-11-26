@@ -150,7 +150,8 @@ export function App() {
           onRoutine={(inputs) => setPanel({ kind: "routine", recipeId: panel.id, inputs })} />
       )}
       {panel.kind === "edit" && (
-        <Editor key={panel.id ?? "new"} recipe={panel.id ? find(panel.id) : undefined} actions={d.actions} onClose={close}
+        <Editor key={panel.id ?? "new"} recipe={panel.id ? find(panel.id) : undefined} actions={d.actions} routines={d.routines ?? []} onClose={close}
+          onDeleted={() => { void d.refresh(); setPanel({ kind: "none" }); }}
           onSaved={(r) => { void d.refresh(); setPanel({ kind: "detail", id: r.id }); }} />
       )}
       {panel.kind === "heartbeat" && (
