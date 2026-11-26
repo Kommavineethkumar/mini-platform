@@ -37,6 +37,7 @@ export function mountPreview(id: string, root: HTMLElement, mode: PreviewMode = 
   if (pack === undefined) { root.textContent = "No such pack."; return; }
   const html = document.documentElement;
   applyPreview(pack, mode, html);
+  // Never stopped: the listener lives exactly as long as this preview page, which the gallery unmounts as a whole.
   watchPreviewMode(window, (m) => applyPreview(pack, m, html));
   render(<PackPreview frame={pack?.frame ?? "classic"} />, root);
 }
