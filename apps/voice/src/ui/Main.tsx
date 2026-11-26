@@ -86,15 +86,22 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
   return (
     <div class="voice mini-root" data-state={s.face} data-section={section}>
       {section !== "settings" && (
-        <nav class="seg" aria-label="Voice mode">
-          <Button kind={section === "live" ? "primary" : "ghost"} aria-pressed={section === "live"} onClick={() => setSection("live")}>Talk to Mini</Button>
-          <Button kind={section === "debrief" ? "primary" : "ghost"} aria-pressed={section === "debrief"} onClick={() => setSection("debrief")}>Team debrief</Button>
-        </nav>
+        <ModeNav section={section} onSection={setSection} />
       )}
       {section === "debrief" ? <Debrief platform={debriefPlatform} /> : section === "live"
         ? <Live v={v} cfg={cfg} platform={platform} agentOk={agentOk} bots={bots} pictures={pictures} target={target} onTarget={(id) => { setTarget(id); void mini.kv.set("voice.target", id).catch(() => mini.ui.toast("Could not save the voice target.")); }} onSettings={() => setSection("settings")} />
         : <SettingsView v={v} host={host} cfg={cfg} save={save} err={saveErr} onDone={() => setSection("live")} />}
     </div>
+  );
+}
+
+/** Talk to Mini / Team debrief: the chosen one is announced as pressed (Button's prop is `pressed`; an `aria-pressed` prop is dropped). */
+export function ModeNav({ section, onSection }: { section: "live" | "settings" | "debrief"; onSection: (s: "live" | "debrief") => void }) {
+  return (
+    <nav class="seg" aria-label="Voice mode">
+      <Button kind={section === "live" ? "primary" : "ghost"} pressed={section === "live"} onClick={() => onSection("live")}>Talk to Mini</Button>
+      <Button kind={section === "debrief" ? "primary" : "ghost"} pressed={section === "debrief"} onClick={() => onSection("debrief")}>Team debrief</Button>
+    </nav>
   );
 }
 

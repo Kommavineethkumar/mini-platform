@@ -1,0 +1,94 @@
+// Voice (dev.mini.voice) against the real binary: its own view (Talk to Mini / Team debrief / Settings), settings that persist.
+//
+//   node tools/e2e/voice.e2e.mjs --binary target/release/mini   (or MINI_E2E_BINARY=...)
+//
+// No speech model and no microphone are set up here, so what is checked is what a person sees then: the "set up a voice model"
+// card, the controls, the settings that are saved and read back after a reload, and the Team debrief tab.
+import assert from "node:assert/strict";
+import { check, done, setup } from "./lib.mjs";
+
+const t = await setup();
+const open = () => t.open("dev.mini.voice", { shell: "Voice", w: 1000, h: 700 });
+const mic = (frame) => frame.getByRole("button", { name: "Start talking" });
+try {
+  const { frame } = await open();
+
+  await check("the view opens on Talk to Mini, ready, with the default Agent as target", async () => {
+    await frame.getByRole("button", { name: "Talk to Mini" }).waitFor();
+    assert.equal(await frame.getByRole("button", { name: "Talk to Mini" }).getAttribute("aria-pressed"), "true");
+    await frame.waitForSelector("text=Ready");
+    await frame.waitForSelector("text=Default Agent");
+    await frame.waitForSelector("text=⇧⌘Space");
+  });
+
+  await check("without the Agent app it says so and offers Open Library", async () => {
+    await frame.waitForSelector("text=The Agent app is not installed");
+    await frame.getByRole("button", { name: "Open Library" }).waitFor();
+  });
+
+  await check("Start talking with no microphone allowed shows what to do, with Try again and Dismiss", async () => {
+    await mic(frame).click();
+    await frame.waitForSelector("text=Mini can't use the microphone");
+    await frame.getByRole("button", { name: "Try again" }).waitFor();
+    await frame.getByRole("button", { name: "Dismiss" }).click();
+    await mic(frame).waitFor();
+  });
+
+  await check("Escape with nothing running does nothing harmful", async () => {
+    await frame.locator("body").press("Escape");
+    await mic(frame).waitFor();
+  });
+
+  await check("Team debrief tab opens and Talk to Mini comes back", async () => {
+    await frame.getByRole("button", { name: "Team debrief" }).click();
+    assert.equal(await frame.getByRole("button", { name: "Team debrief" }).getAttribute("aria-pressed"), "true");
+    await frame.getByRole("button", { name: "Talk to Mini" }).click();
+    await mic(frame).waitFor();
+    assert.equal(await frame.getByRole("button", { name: "Talk to Mini" }).getAttribute("aria-pressed"), "true");
+  });
+
+  const settings = async () => { await frame.getByRole("button", { name: "Voice settings" }).click(); await frame.waitForSelector("text=Talk shortcut"); };
+  await check("settings: every control is there and Done goes back", async () => {
+    await settings();
+    for (const label of ["Send after I stop talking", "Ignore noise and echo", "Say what it is doing", "Spoken replies"]) await frame.getByRole("switch", { name: label }).waitFor();
+    for (const text of ["When a session starts", "After Mini answers", "Input device", "Recognition", "Language", "Voice"]) await frame.waitForSelector(`text=${text}`);
+    await frame.getByRole("button", { name: "Done" }).click();
+    await mic(frame).waitFor();
+  });
+
+  await check("settings changes are kept after a reload", async () => {
+    // A separate browser (`fresh`): something on this Mac sends SIGTERM to a headless Chrome about 30 s after launch, and the checks
+    // above have used up part of that time in the shared one.
+    const { page, frame } = await t.open("dev.mini.voice", { fresh: true, shell: "Voice", w: 1000, h: 700 });
+    await frame.getByRole("button", { name: "Voice settings" }).click();
+    await frame.waitForSelector("text=Talk shortcut");
+    const sw = (n) => frame.getByRole("switch", { name: n });
+    const was = await sw("Ignore noise and echo").getAttribute("aria-checked");
+    await sw("Ignore noise and echo").click();
+    await frame.locator("select").nth(0).selectOption({ label: "Wait for a tap" });
+    await frame.locator("select").nth(1).selectOption({ label: "Keep listening" });
+    const now = await sw("Ignore noise and echo").getAttribute("aria-checked");
+    assert.notEqual(was, now);
+    await page.waitForTimeout(800);
+    await page.reload();
+    // The real host serves Mini's own shell, which has no `#frame` (that is the dev host's single-app page): after a reload the shell
+    // restores the pane, so wait for the new, attached Voice main-view iframe (the old one is detached).
+    const deadline = Date.now() + 30000;
+    const voiceMain = () => page.frames().find((f) => !f.isDetached() && f.url().includes("/apps/dev.mini.voice/") && new URL(f.url()).searchParams.get("view") === "main");
+    let f2 = voiceMain();
+    while (!f2) {
+      if (Date.now() > deadline) throw new Error("the Voice view did not come back after the reload");
+      await page.waitForTimeout(250);
+      f2 = voiceMain();
+    }
+    await f2.getByRole("button", { name: "Voice settings" }).waitFor();
+    await f2.getByRole("button", { name: "Voice settings" }).click();
+    await f2.waitForSelector("text=Talk shortcut");
+    assert.equal(await f2.getByRole("switch", { name: "Ignore noise and echo" }).getAttribute("aria-checked"), now);
+    assert.equal(await f2.locator("select").nth(0).inputValue(), "tap");
+    assert.equal(await f2.locator("select").nth(1).inputValue(), "listen");
+  });
+} finally {
+  await t.close();
+}
+done(t.errors);
