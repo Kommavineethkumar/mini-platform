@@ -23,6 +23,10 @@
 // each check `prepare` puts the page back as the visit opened it (see there for when that means a reload). All failures are
 // printed at the end, then the elapsed seconds.
 //
+// Each unit of work (the lab probe with the classic self-test, the negative controls, then each pack) gets a browser of its own,
+// closed afterwards: on some machines a headless Chrome is closed from outside about 30 seconds after it starts, and a pack is
+// the most that must fit in that. Each unit prints its seconds, and a WARN line when it passes 24.
+//
 // FRAME_PACKS=<id,id> visits only those packs (unset: all). The runner kills a file after 90 s, so package.json runs the harness
 // as three shards, frames.<shard>.browser.mjs, each setting FRAME_PACKS and importing this file; only the first keeps
 // FRAME_SELFTEST's checks (the others set FRAME_SKIP_SELFTEST=1), so they run once. FRAME_SELFTEST=1 (exactly "1") also
@@ -41,6 +45,7 @@ const PACKS = process.env.FRAME_PACKS ? process.env.FRAME_PACKS.split(',').map((
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '../../../../..');
 const WIDTHS = [1280, 390];
 const HEIGHT = 800;
+const SLOW_UNIT_SECONDS = 24;
 
 /** One case per frame id, run on a freshly loaded lab page: `(page, width) => Promise<string[]>` (problems). A frame's task adds its own here. */
 const CASES = {};
@@ -633,66 +638,89 @@ async function negativeControls(browser) {
   });
 }
 
-const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true });
-try {
-  let frames = [];
+/**
+ * One unit of work in a browser of its own, closed afterwards whatever happens. A unit that throws, or whose browser was closed
+ * under it, is a failure named `label` with the unit's elapsed seconds, and the run goes on to the next unit. Every unit prints its
+ * seconds; one over SLOW_UNIT_SECONDS also prints a WARN line, so a frame growing too slow is seen before the browser dies on it.
+ */
+async function withBrowser(label, unit) {
+  const started = Date.now();
+  const seconds = () => ((Date.now() - started) / 1000).toFixed(1);
+  let browser = null;
+  try {
+    browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true });
+    await unit(browser);
+    if (!browser.isConnected()) throw new Error('the browser closed during the unit');
+  } catch (e) {
+    failures.push(`${label}: unit failed after ${seconds()} seconds: ${e.message.split('\n')[0]}`);
+    console.log(`FAIL ${label} unit after ${seconds()} seconds`);
+  } finally {
+    if (browser) await browser.close().catch(() => {});
+    console.log(`unit ${label}: ${seconds()} seconds`);
+    if (Date.now() - started > SLOW_UNIT_SECONDS * 1000) console.log(`WARN ${label} took ${seconds()} seconds; a browser here may be closed from outside at about 30`);
+  }
+}
+
+/** One pack's visits: both widths, light and dark, then the touch pass. */
+async function visitPack(browser, { pack, frame }) {
+  const shots = process.env.FRAME_SHOTS;
+  const extras = extraCasesOf(frame);
+  if (!CASES[frame]) {
+    failures.push(`${pack} ${frame}: no case registered for frame ${frame}`);
+    console.log(`FAIL ${pack} ${frame} no case registered for frame ${frame}`);
+  }
+  for (const width of WIDTHS) {
+    for (const mode of ['light', 'dark']) {
+      const where = `${pack} ${width} ${mode}`;
+      const lab = { pack, dark: mode === 'dark' };
+      await visit(where, browser, { width, dark: mode === 'dark' }, async (page) => {
+        await openLab(page, lab);
+        const check = checksOn(where, page, lab, width);
+        // Screenshots first, of the page as it opened.
+        if (shots) {
+          await check('screenshot', async (p) => { await p.screenshot({ path: `${shots}/${pack}-${width}-${mode}.png` }); });
+          await check('mock screenshot', () => shootMock(browser, pack, width, mode, shots));
+        }
+        if (CASES[frame]) await check(`${frame} case`, CASES[frame]);
+        // Extra cases test what colour does not change, so they run in light only, at both widths.
+        if (mode === 'light') for (const c of extras) await check(`${c} case`, CASES[c]);
+        for (const [name, fn] of SHARED) await check(name, fn);
+      });
+    }
+  }
+  // A finger, light at 390 only (see the header): the touch emulation must flip the shell's own reading (html[data-pointer])
+  // before the 44px rule means anything.
+  const where = `${pack} 390 coarse`;
+  await visit(where, browser, { width: 390, coarse: true }, async (touch) => {
+    await openLab(touch, { pack });
+    const check = checksOn(where, touch, { pack }, 390);
+    const coarsePointer = async () => (await isCoarse(touch)) ? [] : ['touch emulation did not make the pointer coarse'];
+    await check('pointer is coarse', coarsePointer);
+    await check('targets big enough', async (p, w) => (await coarsePointer()).length ? ['skipped: the pointer is not coarse'] : targetsBigEnough(p, w));
+    if (CASES[frame]) await check(`${frame} case`, CASES[frame]);
+  });
+}
+
+const selftest = process.env.FRAME_SELFTEST === '1' && process.env.FRAME_SKIP_SELFTEST !== '1';
+let frames = [];
+await withBrowser(selftest ? 'lab probe and classic self-test' : 'lab probe', async (browser) => {
   await visit('lab probe (listing the frames)', browser, { width: 1280 }, async (probe) => {
     await openLab(probe, {});
     frames = await probe.evaluate(() => window.__lab.frames);
   });
-  if (PACKS) frames = frames.filter((f) => PACKS.includes(f.pack));
-
-  if (process.env.FRAME_SELFTEST === '1' && process.env.FRAME_SKIP_SELFTEST !== '1') {
+  if (selftest) {
     await visit('selftest classic 1280', browser, { width: 1280 }, async (page) => {
       await openLab(page, {});
       const check = checksOn('selftest classic 1280', page, {}, 1280);
       for (const [name, fn] of SHARED.filter(([n]) => n === 'no horizontal page scroll' || n === 'zero open views renders')) await check(name, fn);
     });
-    await negativeControls(browser);
   }
+});
+if (PACKS) frames = frames.filter((f) => PACKS.includes(f.pack));
+if (selftest) await withBrowser('negative controls', negativeControls);
 
-  console.log(`${frames.length} frames`);
-  const shots = process.env.FRAME_SHOTS;
-  if (shots) mkdirSync(shots, { recursive: true });
-  for (const { pack, frame } of frames) {
-    const extras = extraCasesOf(frame);
-    if (!CASES[frame]) {
-      failures.push(`${pack} ${frame}: no case registered for frame ${frame}`);
-      console.log(`FAIL ${pack} ${frame} no case registered for frame ${frame}`);
-    }
-    for (const width of WIDTHS) {
-      for (const mode of ['light', 'dark']) {
-        const where = `${pack} ${width} ${mode}`;
-        const lab = { pack, dark: mode === 'dark' };
-        await visit(where, browser, { width, dark: mode === 'dark' }, async (page) => {
-          await openLab(page, lab);
-          const check = checksOn(where, page, lab, width);
-          // Screenshots first, of the page as it opened.
-          if (shots) {
-            await check('screenshot', async (p) => { await p.screenshot({ path: `${shots}/${pack}-${width}-${mode}.png` }); });
-            await check('mock screenshot', () => shootMock(browser, pack, width, mode, shots));
-          }
-          if (CASES[frame]) await check(`${frame} case`, CASES[frame]);
-          // Extra cases test what colour does not change, so they run in light only, at both widths.
-          if (mode === 'light') for (const c of extras) await check(`${c} case`, CASES[c]);
-          for (const [name, fn] of SHARED) await check(name, fn);
-        });
-      }
-    }
-    // A finger, light at 390 only (see the header): the touch emulation must flip the shell's own reading (html[data-pointer])
-    // before the 44px rule means anything.
-    const where = `${pack} 390 coarse`;
-    await visit(where, browser, { width: 390, coarse: true }, async (touch) => {
-      await openLab(touch, { pack });
-      const check = checksOn(where, touch, { pack }, 390);
-      const coarsePointer = async () => (await isCoarse(touch)) ? [] : ['touch emulation did not make the pointer coarse'];
-      await check('pointer is coarse', coarsePointer);
-      await check('targets big enough', async (p, w) => (await coarsePointer()).length ? ['skipped: the pointer is not coarse'] : targetsBigEnough(p, w));
-      if (CASES[frame]) await check(`${frame} case`, CASES[frame]);
-    });
-  }
-} finally {
-  await browser.close();
-}
+console.log(`${frames.length} frames`);
+if (process.env.FRAME_SHOTS) mkdirSync(process.env.FRAME_SHOTS, { recursive: true });
+for (const entry of frames) await withBrowser(`pack ${entry.pack}`, (browser) => visitPack(browser, entry));
 console.log(`frames shard ${PACKS ? PACKS.join(',') : 'all packs'}: ${((Date.now() - STARTED) / 1000).toFixed(1)} seconds`);
 if (failures.length) { console.error(`\n${failures.length} failed:\n${failures.join('\n')}`); process.exit(1); }
