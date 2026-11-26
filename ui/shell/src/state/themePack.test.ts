@@ -16,6 +16,8 @@ const pack = (raw: unknown): ThemePack => { const r = parseThemePack(raw); if (!
 const errors = (raw: unknown): string[] => { const r = parseThemePack(raw); return r.ok ? [] : r.errors; };
 /** Night's file with one change made to it. */
 const changed = (edit: (f: ReturnType<typeof nightFile>) => void) => { const f = nightFile(); edit(f); return f; };
+/** One mode's token record in Night's file; throws if the file has none. */
+const tokensOf = (f: ReturnType<typeof nightFile>, mode: "light" | "dark") => { const t = f.theme.tokens[mode]; if (!t) throw new Error(`night has no ${mode} tokens`); return t; };
 
 describe("reading Night", () => {
   it("is a built-in, with the mock's colours", () => {
@@ -390,16 +392,16 @@ describe("a pack's frame, options and extra tokens", () => {
     expect(errors(changed((f) => { f.theme.frame = "lamp"; f.theme.frameOptions = { gap: 3 }; }))).toEqual(["frameOptions.gap is not an option of the lamp frame"]);
   });
   it("reads hair with or without transparency, and keeps it out of the contrast checks", () => {
-    expect(errors(changed((f) => { f.theme.tokens.light!.hair = "#00000022"; }))).toEqual([]);
-    expect(pack(changed((f) => { f.theme.tokens.light!.hair = "#00000022"; })).light.hair).toBe("#00000022");
-    expect(errors(changed((f) => { f.theme.tokens.light!.hair = "#ffffff"; }))).toEqual([]);
-    expect(errors(changed((f) => { f.theme.tokens.light!.hair = "red"; }))).toEqual(["tokens.light.hair must be a hex colour"]);
+    expect(errors(changed((f) => { tokensOf(f, "light").hair = "#00000022"; }))).toEqual([]);
+    expect(pack(changed((f) => { tokensOf(f, "light").hair = "#00000022"; })).light.hair).toBe("#00000022");
+    expect(errors(changed((f) => { tokensOf(f, "light").hair = "#ffffff"; }))).toEqual([]);
+    expect(errors(changed((f) => { tokensOf(f, "light").hair = "red"; }))).toEqual(["tokens.light.hair must be a hex colour"]);
   });
   it("needs find and on-find together, and the pair at 4.5:1", () => {
-    expect(errors(changed((f) => { f.theme.tokens.light!.find = "#ffe24d"; })).length).toBeGreaterThan(0);
-    expect(errors(changed((f) => { f.theme.tokens.light!["on-find"] = "#000000"; })).length).toBeGreaterThan(0);
-    expect(errors(changed((f) => { f.theme.tokens.light!.find = "#ffe24d"; f.theme.tokens.light!["on-find"] = "#fff3a0"; })).join(";")).toContain("on-find");
-    const ok = pack(changed((f) => { f.theme.tokens.light!.find = "#ffe24d"; f.theme.tokens.light!["on-find"] = "#000000"; }));
+    expect(errors(changed((f) => { tokensOf(f, "light").find = "#ffe24d"; })).length).toBeGreaterThan(0);
+    expect(errors(changed((f) => { tokensOf(f, "light")["on-find"] = "#000000"; })).length).toBeGreaterThan(0);
+    expect(errors(changed((f) => { tokensOf(f, "light").find = "#ffe24d"; tokensOf(f, "light")["on-find"] = "#fff3a0"; })).join(";")).toContain("on-find");
+    const ok = pack(changed((f) => { tokensOf(f, "light").find = "#ffe24d"; tokensOf(f, "light")["on-find"] = "#000000"; }));
     expect([ok.light.find, ok.light.onFind]).toEqual(["#ffe24d", "#000000"]);
   });
   it("leaves hair, find and on-find null when a pack does not give them", () => {
@@ -410,7 +412,7 @@ describe("a pack's frame, options and extra tokens", () => {
   it("writes hair, find and on-find into the stylesheet only when set", () => {
     const plain = themePackCss(pack(noFrame()));
     for (const t of ["--hair:", "--find:", "--on-find:"]) expect(plain).not.toContain(t);
-    const css = themePackCss(pack(changed((f) => { Object.assign(f.theme.tokens.dark!, { hair: "#ffffff22", find: "#ffe24d", "on-find": "#000000" }); })));
+    const css = themePackCss(pack(changed((f) => { Object.assign(tokensOf(f, "dark"), { hair: "#ffffff22", find: "#ffe24d", "on-find": "#000000" }); })));
     for (const t of ["--hair:#ffffff22", "--find:#ffe24d", "--on-find:#000000"]) expect(css).toContain(t);
   });
   it("writes px options as --fo-* in the radius rule", () => {
@@ -453,7 +455,7 @@ describe("a pack's frame, options and extra tokens", () => {
 
   it("round-trips frame and frameOptions through packFile", () => {
     FRAME_OPTIONS.lamp = lampSpecs;
-    const p = pack(changed((f) => { f.theme.frame = "lamp"; f.theme.frameOptions = { gap: 5, edge: "bottom" }; Object.assign(f.theme.tokens.light!, { hair: "#00000022", find: "#ffe24d", "on-find": "#000000" }); }));
+    const p = pack(changed((f) => { f.theme.frame = "lamp"; f.theme.frameOptions = { gap: 5, edge: "bottom" }; Object.assign(tokensOf(f, "light"), { hair: "#00000022", find: "#ffe24d", "on-find": "#000000" }); }));
     const file = packFile(p);
     expect(file.theme).toMatchObject({ frame: "lamp", frameOptions: { gap: 5, edge: "bottom" } });
     expect(pack(JSON.parse(JSON.stringify(file)))).toEqual(p);
