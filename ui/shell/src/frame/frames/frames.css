@@ -4,6 +4,10 @@
 
    What a frame sets (on :root[data-frame="<name>"]):
      --frame-left, --frame-top   the chrome's width on the left and height on top; the stage is inset by them.
+     --frame-bottom              the chrome's height at the bottom (a floating island), kept clear of the stage so no page
+                                 runs under it; 0px by default.
+     --frame-ground              what the stage and its panes are painted with; the pack's --ground by default. A frame that
+                                 draws its own page background on .shell sets it to transparent.
      --frame-inset, --frame-radius, --frame-clip
                                  the stage as a sheet on the chrome: its margin from the top, right and bottom, its corner
                                  radius, and its overflow (clip, so square panes keep inside the round corners); 0px, 0 and
@@ -38,12 +42,13 @@
 :root[data-frame]:not([data-frame="classic"])[data-material] body .shell .main {
   top: calc(var(--frame-top, 0px) + var(--frame-inset, 0px) + var(--safe-top, 0px) + var(--frame-resume, 0px));
   left: calc(var(--frame-left, 0px) + var(--safe-left, 0px));
-  right: calc(var(--frame-inset, 0px) + var(--safe-right, 0px)); bottom: calc(var(--frame-inset, 0px) + var(--safe-bottom, 0px));
-  border-radius: var(--frame-radius, 0); overflow: var(--frame-clip, visible); box-shadow: none; background: var(--ground);
+  right: calc(var(--frame-inset, 0px) + var(--safe-right, 0px));
+  bottom: calc(var(--frame-bottom, 0px) + var(--frame-inset, 0px) + var(--safe-bottom, 0px));
+  border-radius: var(--frame-radius, 0); overflow: var(--frame-clip, visible); box-shadow: none; background: var(--frame-ground, var(--ground));
 }
 :root[data-frame]:not([data-frame="classic"]) .shell .panes > .pane,
 :root[data-frame]:not([data-frame="classic"])[data-material] .shell .panes[data-cols] > .pane,
-:root[data-frame]:not([data-frame="classic"]).mini-vibrant .shell .panes[data-cols] > .pane { background: var(--ground); border-radius: 0; box-shadow: none; }
+:root[data-frame]:not([data-frame="classic"]).mini-vibrant .shell .panes[data-cols] > .pane { background: var(--frame-ground, var(--ground)); border-radius: 0; box-shadow: none; }
 /* The panes' group: the same selectors as styles.css's own rounding (.panes:not([data-cols="1"]), .panes[data-dock]; a
    full-skin stage stays square), with the shell's --pane-r as the fallback, so a frame that leaves --frame-pane-radius unset
    renders exactly as before. */
