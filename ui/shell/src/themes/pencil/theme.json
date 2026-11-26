@@ -9,6 +9,7 @@
       "sidebar": "full",
       "working": "mark"
     },
+    "frame": "leaf",
     "tokens": {
       "light": {
         "ground": "#f8f3e8",
@@ -17,7 +18,13 @@
         "muted": "#58524a",
         "faint": "#6e675d",
         "accent": "#c6302a",
-        "on-accent": "#ffffff"
+        "on-accent": "#ffffff",
+        "field": "#eee6d4",
+        "wash": "#eee6d4",
+        "hair": "#3c2d1429",
+        "find": "#f2d46a",
+        "on-find": "#1b1916",
+        "x-rule": "#1b19168c"
       },
       "dark": {
         "ground": "#252624",
@@ -26,7 +33,13 @@
         "muted": "#bab5a9",
         "faint": "#9d988d",
         "accent": "#ff8070",
-        "on-accent": "#2b1410"
+        "on-accent": "#2b1410",
+        "field": "#303230",
+        "wash": "#303230",
+        "hair": "#efebe02b",
+        "find": "#e6c75a",
+        "on-find": "#1b1916",
+        "x-rule": "#efebe080"
       }
     }
   }

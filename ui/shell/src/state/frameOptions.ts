@@ -25,7 +25,9 @@ export const FRAME_OPTIONS: Record<PackFrame, Readonly<Record<string, OptionSpec
   lamp: { glow: { kind: "bool", def: true } },
   // The ruler's closed width (the stage's left edge) and its open width (it opens over the page).
   ruler: { width: { kind: "px", min: 48, max: 72, def: 56 }, open: { kind: "px", min: 240, max: 360, def: 300 } },
-  leaf: {}, wall: {}, poster: {}, island: {}, dial: {}, sheet: {}, tint: {},
+  // The leaf's width; it pushes the stage. The narrow drawer keeps the mock's own width.
+  leaf: { width: { kind: "px", min: 200, max: 280, def: 236 } },
+  wall: {}, poster: {}, island: {}, dial: {}, sheet: {}, tint: {},
 };
 
 type Parsed = { ok: true; options: FrameOptions } | { ok: false; errors: string[] };

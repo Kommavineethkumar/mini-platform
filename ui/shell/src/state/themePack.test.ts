@@ -123,6 +123,26 @@ describe("reading Spine", () => {
   });
 });
 
+describe("reading Pencil", () => {
+  const pencilFile = (): unknown => JSON.parse(readFileSync(join(here, "../themes/pencil/theme.json"), "utf8"));
+
+  it("is a built-in in the leaf frame, with no errors", () => {
+    expect(errors(pencilFile())).toEqual([]);
+    const p = pack(pencilFile());
+    expect(packById("pencil")).toEqual(p);
+    expect(p).toMatchObject({ id: "pencil", name: "Pencil", frame: "leaf" });
+  });
+
+  it("writes the mock's field, wash, hair, find and rule into both modes", () => {
+    const css = themePackCss(pack(pencilFile()));
+    const rules = (selector: string) => css.split("\n").filter((l) => l.startsWith(`${selector}{`)).join("\n");
+    const light = rules(':root:not(.dark)[data-theme-pack="pencil"]');
+    const dark = rules(':root.dark[data-theme-pack="pencil"]');
+    for (const want of ["--field:#eee6d4", "--wash:#eee6d4", "--hair:#3c2d1429", "--find:#f2d46a", "--x-rule:#1b19168c"]) expect(light).toContain(want);
+    for (const want of ["--field:#303230", "--wash:#303230", "--hair:#efebe02b", "--find:#e6c75a", "--x-rule:#efebe080"]) expect(dark).toContain(want);
+  });
+});
+
 describe("the stylesheet", () => {
   const css = themePackCss(pack(nightFile()));
   const rule = (selector: string) => css.split("\n").find((l) => l.startsWith(`${selector}{`)) ?? "";
