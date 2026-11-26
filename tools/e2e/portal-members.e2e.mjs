@@ -690,7 +690,7 @@ if (withUi) {
       await openRemoved(f);
       await f.getByText("Nobody removed").first().waitFor({ timeout: 15000 });
       const t = await bodyText(f);
-      must(/bring them back/.test(t) && await f.getByRole("button", { name: "Restore" }).count() === 0, "the empty state lacks its sentence or still offers Restore");
+      must(/stay here for 30 days/.test(t) && /brings back their membership and role only/.test(t) && await f.getByRole("button", { name: "Restore" }).count() === 0, "the empty state lacks its sentence or still offers Restore");
     });
   });
 }
