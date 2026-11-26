@@ -255,7 +255,7 @@ fn notice_response(rel: &str) -> Option<Response> {
             .header("content-type", ctype)
             .header("cache-control", "max-age=3600")
             .header("x-content-type-options", "nosniff")
-            .header("content-security-policy", "frame-ancestors 'none'")
+            .header("content-security-policy", "frame-ancestors 'self'")
             .body(Body::from(body))
             .unwrap(),
     )
@@ -279,7 +279,7 @@ fn shell_file(bytes: Vec<u8>, name: &str) -> Response {
         .header("content-type", mime(name))
         .header("cache-control", shell_cache(name))
         .header("x-content-type-options", "nosniff")
-        .header("content-security-policy", "frame-ancestors 'none'")
+        .header("content-security-policy", "frame-ancestors 'self'")
         .body(Body::from(bytes))
         .unwrap()
 }
@@ -332,7 +332,7 @@ pub async fn shell(State(s): State<S>, uri: Uri, headers: HeaderMap, relayed: Op
             .header("cache-control", shell_cache(&name))
             .header("vary", "accept-encoding")
             .header("x-content-type-options", "nosniff")
-            .header("content-security-policy", "frame-ancestors 'none'");
+            .header("content-security-policy", "frame-ancestors 'self'");
         if want_gz && is_compressible(&ctype) && bytes.len() >= 1024 {
             if let Some(gz) = gzip_bytes(&bytes) {
                 b = b.header("content-encoding", "gzip");
@@ -369,7 +369,7 @@ pub async fn shell(State(s): State<S>, uri: Uri, headers: HeaderMap, relayed: Op
         .header("cache-control", cache)
         .header("vary", "accept-encoding")
         .header("x-content-type-options", "nosniff")
-        .header("content-security-policy", "frame-ancestors 'none'");
+        .header("content-security-policy", "frame-ancestors 'self'");
     if let Some(gz) = gz {
         b = b.header("content-encoding", "gzip");
         b.body(Body::from(gz)).unwrap()

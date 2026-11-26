@@ -286,6 +286,15 @@ export function applyThemePack(pack: ThemePack | null, doc: Document | undefined
   const wrote = frameMarks; // the data-fo-* marks the last call set, so a later call takes exactly those off
   if (!pack) { style?.remove(); for (const a of ["data-theme-pack", "data-pack-switcher", "data-pack-working", "data-pack-narrow", "data-pack-lists", "data-frame", ...wrote]) root.removeAttribute(a); frameMarks = []; return; }
   if (!style) { style = doc.createElement("style"); style.id = PACK_STYLE_ID; doc.head.appendChild(style); }
+  frameMarks = paintPack(pack, root, style, wrote);
+}
+
+/**
+ * Everything a pack writes: its stylesheet into `style`, its marks onto `root`. `wrote` is the `data-fo-*` names the last call
+ * set, which this one takes off when the pack no longer carries them; the names it set now are returned. applyThemePack (the
+ * page) and applyPreview (a preview page, state/packPreview.ts) both call it, so a preview cannot draw a pack differently.
+ */
+export function paintPack(pack: ThemePack, root: HTMLElement, style: HTMLElement, wrote: readonly string[]): string[] {
   style.textContent = themePackCss(pack);
   root.setAttribute("data-theme-pack", pack.id);
   // The placements the classic shell draws itself (sidebar.css) read these marks. Each is left off for the value that is Mini's
@@ -304,7 +313,7 @@ export function applyThemePack(pack: ThemePack | null, doc: Document | undefined
   const marks = frameOptionAttrs(pack.options, FRAME_OPTIONS[pack.frame]);
   for (const a of wrote) if (!(a in marks)) root.removeAttribute(a);
   for (const [a, v] of Object.entries(marks)) root.setAttribute(a, v);
-  frameMarks = Object.keys(marks);
+  return Object.keys(marks);
 }
 
 function builtin(raw: unknown, file: string): ThemePack {

@@ -2056,6 +2056,21 @@ async fn a_sandboxed_frame_of_the_local_shell_still_loads_its_app_file() {
 }
 
 #[tokio::test]
+async fn the_local_shell_may_frame_itself_and_nothing_else() {
+    // The theme gallery shows each pack in an iframe of the shell's own page, so `frame-ancestors` is 'self', never 'none' or a wildcard.
+    let t = with_notes().await;
+    for path in ["/", "/index.html"] {
+        let (status, _, csp) = ask_local_once(&t, path, &[]).await;
+        if status == 200 {
+            assert_eq!(csp.as_deref(), Some("frame-ancestors 'self'"), "{path}");
+        }
+    }
+    let (status, _, csp) = ask_local_once(&t, "/", &[]).await;
+    assert_eq!((status, csp.as_deref()), (200, Some("frame-ancestors 'self'")));
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test]
 async fn the_local_shell_is_served_to_a_navigation_and_its_own_pages_only() {
     let t = with_notes().await;
     // A typed navigation or the desktop window's first load.

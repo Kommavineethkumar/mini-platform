@@ -42,11 +42,13 @@ import { firstRunChoices, isTrueFirstRun, resumeSummary, type ResumeInfo } from 
 import { noteRestore } from "./restoreFocus";
 import { glassSnapshot, materialField, syncGlassPrefs } from "./glass";
 import { parseOpenContext } from "./bridgeMsg";
+import { PREVIEW } from "./packPreview";
 
 // ------------------------------------------------------------------ small persistence helpers
 const ls = {
   get<T>(k: string, d: T): T { try { const v = localStorage.getItem(k); return v === null ? d : (JSON.parse(v) as T); } catch { return d; } },
-  set(k: string, v: unknown) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode */ } },
+  // A pack preview (state/packPreview.ts) shares the person's origin, so it never writes what they chose.
+  set(k: string, v: unknown) { if (PREVIEW) return; try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode */ } },
 };
 
 // ------------------------------------------------------------------ core signals
@@ -1575,6 +1577,7 @@ export async function init() {
 
 // ------------------------------------------------------------------ effects
 effect(() => {
+  if (PREVIEW) return; // a preview takes its mode from its URL and its parent (applyPreview)
   document.documentElement.classList.toggle("dark", resolvedTheme.value === "dark");
   document.documentElement.style.colorScheme = resolvedTheme.value;
   // Liquid Glass marks the shell and every app with `data-material="liquid"`; under Classic nothing changes.
@@ -1583,7 +1586,7 @@ effect(() => {
   broadcast({ type: "theme", theme: resolvedTheme.value, ...material });
 });
 // A theme pack (state/themePack.ts) recolours the shell's own tokens.
-effect(() => { applyThemePack(packById(themePackPref.value)); });
+effect(() => { if (!PREVIEW) applyThemePack(packById(themePackPref.value)); }); // a preview draws its own pack
 // The accent and Increase contrast reach app frames too (CONTRACT § 5 `accent`, `contrast`): each frame hears its app's
 // effective value (a per-app look, else the global choice) for the resolved theme, on every change, and right after `init` when
 // it is not the default. Only registered app frames get them; native pages (host.webview, any website) never do.

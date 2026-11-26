@@ -6,6 +6,7 @@ import type {
 } from "@mini/types";
 import type { McpServer, McpServersResponse } from "../pages/settings/mcpServersModel";
 import { RelayRpc } from "@mini/sdk";
+import { PREVIEW } from "../state/packPreview";
 import type { RelayConfig, RelayDevice, RelayLink, RelayPair, RelayScope, RelaySession, RelaySnapshot, RelayTest, RelayWarpTest } from "../pages/relay/model";
 
 /** `GET /usage`: Mini's own suggestion counters, and whether suggestions are allowed at all (`proactive`: the organization's `dashboard.proactive`). */
@@ -80,6 +81,8 @@ export const hostUrl = () => base;
 export const shellToken = () => token;
 
 export async function req<T>(method: string, path: string, body?: unknown, init?: RequestInit): Promise<T> {
+  // A pack preview (state/packPreview.ts) draws fixtures: it asks the host for nothing and so can change nothing there.
+  if (PREVIEW) throw new Error("a pack preview makes no request");
   const http = () => fetch(`${base}${path}`, {
     method,
     headers: { Authorization: `Bearer ${token}`, ...(body !== undefined ? { "Content-Type": "application/json" } : {}) },
