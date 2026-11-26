@@ -75,6 +75,16 @@ describe("the pack message", () => {
     }
   });
 
+  it("removes the frame when a pack message has no frame key at all", async () => {
+    const { shell, root } = await ready();
+    shell.send({ type: "pack", tokens: null, frame: "lamp" });
+    await tick();
+    expect(root.dataset.packFrame).toBe("lamp");
+    shell.send({ type: "pack", tokens: null });
+    await tick();
+    expect("packFrame" in root.dataset).toBe(false);
+  });
+
 
   it("writes where the pack places the field on the root, and removes it when the pack places nothing", async () => {
     const { shell, root } = await ready();

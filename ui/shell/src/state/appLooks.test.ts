@@ -1,9 +1,11 @@
 // @vitest-environment happy-dom
 // Per-app looks (`appearance.apps`, docs/design/quick-style/DESIGN.md): validation on read (junk included), the effective
 // value, writing, the cap, and syncing from the core settings and other windows.
+import { signal } from "@preact/signals";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { APP_LOOKS_KEY, APP_LOOKS_LS, APP_LOOKS_MAX, appLooks, appLooksFromSettings, effectiveLook, isAppId, lookMessages, parseAppLooks, resetAllAppLooks, resetAppLook, setAppLook } from "./appLooks";
-import { packById } from "./themePack";
+import { markReady, registerFrame } from "../frame/bridge";
+import { APP_LOOKS_KEY, APP_LOOKS_LS, APP_LOOKS_MAX, appLooks, appLooksFromSettings, effectiveLook, isAppId, lookMessages, parseAppLooks, resetAllAppLooks, resetAppLook, setAppLook, startAppLookBridge } from "./appLooks";
+import { packById, setThemePack, userPacks } from "./themePack";
 import { ACCENTS, APPEARANCE_GRACE_MS, setAppearanceDepsForTests, syncAppearance } from "./appearance";
 
 let saved: [string, unknown][] = [];
@@ -175,5 +177,42 @@ describe("syncing", () => {
     expect(appLooks.value).toEqual({ "dev.x.app": { contrast: "more" } });
     window.dispatchEvent(new StorageEvent("storage", { key: APP_LOOKS_LS, newValue: "{not json" }));
     expect(appLooks.value).toEqual({});
+  });
+});
+
+describe("the frame an app hears", () => {
+  it("two packs that differ only in their frame make `pack` messages that differ; the same pack twice makes equal ones", () => {
+    const night = nightPack();
+    const lamp = { ...night, frame: "lamp" as const };
+    const classic = { ...night, frame: "classic" as const };
+    const pack = (p: typeof night) => JSON.stringify(lookMessages("dev.c.app", "dark", {}, "system", "system", p, false).pack);
+    expect(pack(lamp)).not.toBe(pack(classic));
+    expect(pack(lamp)).toBe(pack({ ...lamp }));
+  });
+
+  it("the bridge posts a new `pack` when only the frame changes, and nothing when the look is unchanged", () => {
+    const night = nightPack();
+    userPacks.value = [{ ...night, id: "t-lamp", frame: "lamp" as const }, { ...night, id: "t-classic", frame: "classic" as const }];
+    const posted: { type?: string; frame?: unknown; tokens?: unknown }[] = [];
+    const win = { postMessage: (m: { type?: string; frame?: unknown; tokens?: unknown }) => { posted.push(m); } } as unknown as Window;
+    const { ctx, unregister } = registerFrame({ itemId: "i1", appId: "dev.c.app", win, hostOrigin: "", handler: () => {} });
+    const packs = () => posted.filter((m) => m.type === "pack");
+    try {
+      setThemePack("t-lamp");
+      startAppLookBridge(signal<"light" | "dark">("dark"));
+      markReady(ctx);
+      expect(packs().map((m) => m.frame)).toEqual(["lamp"]);
+      appLooks.value = { "dev.other.app": { accent: "pink" } };
+      expect(packs()).toHaveLength(1);
+      setThemePack("t-classic");
+      expect(packs().map((m) => m.frame)).toEqual(["lamp", "classic"]);
+      expect(packs()[1]?.tokens).toEqual(packs()[0]?.tokens);
+      appLooks.value = {};
+      expect(packs()).toHaveLength(2);
+    } finally {
+      unregister();
+      setThemePack(null);
+      userPacks.value = [];
+    }
   });
 });
