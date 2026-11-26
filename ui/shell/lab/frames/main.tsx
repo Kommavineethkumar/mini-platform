@@ -15,6 +15,7 @@ import { bootstrap } from "../../src/api/client";
 import { registerFrame } from "../../src/frame/bridge";
 import { FRAMES } from "../../src/frame/frames/registry";
 import type { Mode, ViewItem } from "../../src/state/layout";
+import { lookPref, setGlassSupported } from "../../src/state/glass";
 import type { SbEntry } from "../../src/state/sidebarModel";
 import * as sidebar from "../../src/state/sidebar";
 import * as store from "../../src/state/store";
@@ -82,7 +83,16 @@ const BROWSER_STATE = parseToolbarState({
   v: 1, url: "https://github.com/mini-platform/pull/18", text: "github.com", security: "secure", web: true, private: false, agent: false, canBack: true, canForward: true, loading: false, tabs: 4,
   items: [{ id: "bookmark", title: "Bookmark this page", icon: "star", default: "band" }], menu: [{ id: "menu:newTab", label: "New tab", icon: "plus" }],
 });
-if (panes > 0 && BROWSER_STATE) { fake("b1", () => null); toolbar.toolbarStates.value = { b1: BROWSER_STATE }; }
+/** What the Browser does with `sidebar.activate {id}`: the tab becomes its active one, so the store's current follows the press. */
+function browserCommand(name: string, args: unknown): null {
+  const id = (args as { id?: string } | null)?.id;
+  if (name === "sidebar.activate" && id) {
+    sidebar.sidebarEntries.value = sidebar.sidebarEntries.value.map((e) => e.appId !== BROWSER || e.kind !== "tab" ? e
+      : { ...e, state: { ...e.state, active: e.id === id } });
+  }
+  return null;
+}
+if (panes > 0 && BROWSER_STATE) { fake("b1", browserCommand); toolbar.toolbarStates.value = { b1: BROWSER_STATE }; }
 
 /** The built-in packs whose frame is drawn by a registered frame: the ones the harness visits. */
 const frames = BUILTIN_PACKS.filter((p) => p.frame !== "classic" && p.frame in FRAMES).map((p) => ({ pack: p.id, frame: p.frame }));
@@ -90,6 +100,8 @@ const frames = BUILTIN_PACKS.filter((p) => p.frame !== "classic" && p.frame in F
 // No native host: the shell is told it has one at this page's own origin, so a pane can build its frame's address.
 Object.assign(window, { __MINI__: { token: "lab", hostUrl: location.origin } });
 await bootstrap();
+// After bootstrap, which reads the saved look. `material=liquid`: Liquid Glass as the person's look, as if the host said glass is supported.
+if (params.get("material") === "liquid") { setGlassSupported(true); lookPref.value = "liquid"; }
 Object.assign(window, { __lab: { store, toolbar, parseToolbarState, fake, frames } });
 const root = document.getElementById("root");
 if (root) render(<Frame />, root);

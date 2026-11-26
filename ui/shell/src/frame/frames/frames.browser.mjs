@@ -5,6 +5,7 @@
 //
 // Every frame is visited at 1280 and 390 wide, light and dark. A frame with no entry in CASES fails once ("no case registered").
 // The shared checks, and what each one fails on:
+//   the chrome is live          - no control in the chrome is drawn, enabled and outside [inert].
 //   no horizontal page scroll   - the page (document or body) is wider than the window.
 //   targets big enough          - the chrome has no control at all, or a link, button or [data-do] control in it is under 24px
 //                                 wide or tall (44px under a coarse pointer).
@@ -20,8 +21,9 @@
 // lab page for one pack, width and mode) runs inside `visit`: a page that fails to load or a visit that throws is a failure named
 // for that visit, and the run goes on to the next one. All failures are printed at the end. FRAME_SELFTEST=1 (exactly "1") also
 // runs two checks on the classic shell, then negative controls that must each find a planted fault (a 3000px-wide element, a
-// 10x10px button in the chrome, a selector matching no control, focus lost when the window narrows); a control that finds nothing
-// is a failure, one that finds it prints "ok".
+// 10x10px button in the chrome, a selector matching no control, an inert chrome, focus lost when the window narrows); a control
+// that finds nothing is a failure, one that finds it prints "ok". A frame's extra cases (`CASES['<frame> <what>']`, e.g. `lamp
+// liquid`, which turns Liquid Glass on through the lab's `material` parameter) run once per frame, at 1280 light.
 import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -35,6 +37,8 @@ const HEIGHT = 800;
 /** One case per frame id, run on a freshly loaded lab page: `(page, width) => Promise<string[]>` (problems). A frame's task adds its own here. */
 const CASES = {};
 
+// ------------------------------------------------------------------ helpers a frame's case builds on
+
 /** A box in viewport pixels, or null when nothing matches. Runs in the page. */
 const boxOf = (page, selector) => page.evaluate((s) => {
   const el = document.querySelector(s);
@@ -42,13 +46,73 @@ const boxOf = (page, selector) => page.evaluate((s) => {
   const r = el.getBoundingClientRect();
   return { left: r.left, top: r.top, width: r.width, height: r.height };
 }, selector);
+/** The size of an element's ::after (a .frame-hit's drawn shape), or null when nothing matches. */
+const afterSizeOf = (page, selector) => page.evaluate((s) => {
+  const el = document.querySelector(s);
+  if (!el) return null;
+  const cs = getComputedStyle(el, '::after');
+  const width = parseFloat(cs.width), height = parseFloat(cs.height);
+  return Number.isFinite(width) && Number.isFinite(height) ? { width, height } : null;
+}, selector);
 const near = (a, b, tol = 1) => Math.abs(a - b) <= tol;
+const isCoarse = async (page) => (await page.evaluate(() => document.documentElement.getAttribute('data-pointer'))) === 'coarse';
 
-// Lamp (Night): a 44px rail, a 42px strip (52 under a finger), 32px rail buttons (44 under a finger: the mock's 40 is under the
-// 44px floor the shared check holds every frame to), and a 2px light under the current title that follows it to another title.
+/**
+ * The sliding mark (`markSel`: a light, an underline) spans the current item's label at load, and after a click on another
+ * item it follows once the store's current has moved there. The press round-trips through the app (the lab's Browser
+ * stand-in answers `sidebar.activate`), so the check waits for the clicked item to still be current after the optimistic
+ * window (useCurrent's SETTLE_MS) has passed, not for a fixed glide. `itemSel` matches the items, `labelSel` (inside an
+ * item) the part the mark spans; `markHeight`, when given, is the mark's thickness.
+ */
+async function assertIndicatorFollows(page, { markSel, itemSel, labelSel = '', markHeight }) {
+  const problems = [];
+  const currentLabel = `${itemSel}[aria-current="true"] ${labelSel}`.trim();
+  const check = async (when) => {
+    const lined = await page.waitForFunction(({ m, c }) => {
+      const mark = document.querySelector(m), cur = document.querySelector(c);
+      if (!mark || !cur) return false;
+      const a = mark.getBoundingClientRect(), b = cur.getBoundingClientRect();
+      return Math.abs(a.left - b.left) <= 1 && Math.abs(a.width - b.width) <= 1;
+    }, { m: markSel, c: currentLabel }, { timeout: 3000 }).then(() => true, () => false);
+    const mark = await boxOf(page, markSel), cur = await boxOf(page, currentLabel);
+    if (!mark || !cur) { problems.push(`${when}: no mark or no current item`); return; }
+    if (markHeight !== undefined && !near(mark.height, markHeight)) problems.push(`${when}: the mark is ${mark.height}px tall, not ${markHeight}`);
+    if (!lined) problems.push(`${when}: the mark spans ${Math.round(mark.left)}+${Math.round(mark.width)}, the current item ${Math.round(cur.left)}+${Math.round(cur.width)}`);
+  };
+  await check('at load');
+  const others = await page.$$(`${itemSel}:not([aria-current="true"])`);
+  if (!others.length) { problems.push('only one item, so following cannot be checked'); return problems; }
+  const target = others[others.length - 1];
+  const name = (await target.textContent())?.trim().slice(0, 40);
+  await target.click();
+  await page.waitForTimeout(1700); // past SETTLE_MS (1.5s): what is current now is the store's, not the press
+  if (!(await target.evaluate((el) => el.getAttribute('aria-current') === 'true'))) {
+    problems.push(`the clicked item (${name}) did not become the store's current`);
+    return problems;
+  }
+  await check('after switching');
+  return problems;
+}
+
+/** A pane tag (`tagSel`) is drawn on each pane when two are open and on none when one is (the lab's `panes` parameter). */
+async function assertTagSplit(page, tagSel) {
+  const problems = [];
+  const count = () => page.evaluate((s) => window.__chrome(s).length, tagSel);
+  await reopen(page, { panes: 2 });
+  const two = await count();
+  if (two !== 2) problems.push(`${two} pane tags with two panes open, not 2`);
+  await reopen(page, { panes: 1 });
+  const one = await count();
+  if (one !== 0) problems.push(`${one} pane tags with one pane open, not 0`);
+  return problems;
+}
+
+// Lamp (Night): a 44px rail, a 42px strip (52 under a finger), rail buttons whose drawn square is 32 (40 under a finger) in a
+// hit box of at least 24 (44 under a finger: the mock's 40 is under the floor the shared check holds every frame to), a 2px
+// light under the current title that follows it to another title.
 CASES.lamp = async (page) => {
   const problems = [];
-  const coarse = (await page.evaluate(() => document.documentElement.getAttribute('data-pointer'))) === 'coarse';
+  const coarse = await isCoarse(page);
   const rail = await boxOf(page, '.lamp-rail');
   const strip = await boxOf(page, '.lamp-strip');
   if (!rail) problems.push('no .lamp-rail');
@@ -56,29 +120,60 @@ CASES.lamp = async (page) => {
   const stripH = coarse ? 52 : 42;
   if (!strip) problems.push('no .lamp-strip');
   else if (!near(strip.height, stripH)) problems.push(`strip is ${strip.height}px tall, not ${stripH}`);
-  const btn = coarse ? 44 : 32;
-  const sizes = await page.$$eval('.lamp-rb', (els) => els.map((e) => { const r = e.getBoundingClientRect(); return [r.width, r.height]; }));
-  if (!sizes.length) problems.push('no rail buttons');
-  for (const [w, h] of sizes) if (!near(w, btn) || !near(h, btn)) { problems.push(`a rail button is ${w}x${h}, not ${btn}`); break; }
-
-  const lampMatchesTitle = async (when) => {
-    const light = await boxOf(page, '.lamp-light');
-    const title = await boxOf(page, '.lamp-hit[aria-current="true"] > span');
-    if (!light || !title) { problems.push(`${when}: no lamp or no current title`); return; }
-    if (!near(light.height, 2)) problems.push(`${when}: lamp is ${light.height}px tall, not 2`);
-    if (!near(light.left, title.left)) problems.push(`${when}: lamp starts at ${light.left}, the current title at ${title.left}`);
-  };
-  await page.waitForTimeout(700); // the lamp's glide (.5s) has settled
-  await lampMatchesTitle('at load');
-  const other = await page.$('.lamp-hit:not([aria-current="true"])');
-  if (!other) problems.push('only one title in the strip, so switching cannot be checked');
+  const [hitMin, drawn] = coarse ? [44, 40] : [24, 32];
+  const hit = await boxOf(page, '.lamp-rb');
+  const shape = await afterSizeOf(page, '.lamp-rb');
+  if (!hit || !shape) problems.push('no rail button');
   else {
-    await other.click();
-    await page.waitForTimeout(700);
-    await lampMatchesTitle('after switching tabs');
+    if (hit.width < hitMin - 0.5 || hit.height < hitMin - 0.5) problems.push(`a rail button's hit box is ${hit.width}x${hit.height}, under ${hitMin}`);
+    if (!near(shape.width, drawn) || !near(shape.height, drawn)) problems.push(`a rail button's drawn square is ${shape.width}x${shape.height}, not ${drawn}`);
+  }
+  problems.push(...await assertIndicatorFollows(page, { markSel: '.lamp-light', itemSel: '.lamp-hit', labelSel: '> span', markHeight: 2 }));
+  return problems;
+};
+
+/** Lamp's pane tag: on each pane when two are open, on none when one is. */
+CASES['lamp panes'] = (page) => assertTagSplit(page, '.lamp-tag');
+
+// Lamp under Liquid Glass: the frame's own stage (inset by the rail and the strip) and flat panes, not the glass layout
+// (frames.css neutralises liquid.css's stage and pane rules under any frame but Classic).
+CASES['lamp liquid'] = async (page) => {
+  const problems = [];
+  await reopen(page, { material: 'liquid' });
+  const material = await page.evaluate(() => document.documentElement.dataset.material);
+  if (material !== 'liquid') return [`the lab did not turn Liquid Glass on (data-material is ${material ?? 'unset'})`];
+  // Turning the look on animates the window in; measure once the stage's box has held still for a few frames.
+  await page.waitForFunction(() => {
+    const el = document.querySelector('.shell .main');
+    if (!el) return false;
+    const r = el.getBoundingClientRect(), key = `${r.left},${r.top},${r.width}`;
+    const w = window;
+    w.__stageSeen = w.__stageKey === key ? (w.__stageSeen ?? 0) + 1 : 0;
+    w.__stageKey = key;
+    return w.__stageSeen >= 5;
+  }, null, { polling: 'raf', timeout: 3000 }).catch(() => {});
+  const main = await boxOf(page, '.shell .main');
+  if (!main) return ['no .main'];
+  const top = (await isCoarse(page)) ? 52 : 42;
+  if (!near(main.left, 44)) problems.push(`the stage starts ${main.left}px from the left, not 44 (the rail)`);
+  if (!near(main.top, top)) problems.push(`the stage starts ${main.top}px from the top, not ${top} (the strip)`);
+  const pane = await page.evaluate(() => {
+    const p = document.querySelector('.shell .pane');
+    if (!p) return null;
+    const cs = getComputedStyle(p);
+    return { radius: cs.borderTopLeftRadius, shadow: cs.boxShadow, blur: cs.backdropFilter || 'none' };
+  });
+  if (!pane) problems.push('no pane');
+  else {
+    if (pane.radius !== '0px') problems.push(`a pane has a ${pane.radius} radius under Liquid Glass`);
+    if (pane.shadow !== 'none') problems.push(`a pane has a shadow under Liquid Glass: ${pane.shadow}`);
+    if (pane.blur !== 'none') problems.push(`a pane blurs its backdrop under Liquid Glass: ${pane.blur}`);
   }
   return problems;
 };
+
+/** A frame's extra cases, registered as `CASES['<frame> <what>']`: run once per frame, at 1280 light. */
+const extraCasesOf = (frame) => Object.keys(CASES).filter((k) => k.startsWith(`${frame} `));
 
 // "Chrome" is everything in the shell outside the app iframes: every element inside `.shell` except an `iframe`, anything inside
 // `.pbody` (the pane body that holds an app's view) and the screen-reader-only and skip-link helpers. A frame's switcher, lists,
@@ -96,12 +191,13 @@ const installChromeFinder = (chrome) => {
   });
 };
 
-const labUrl = ({ pack, dark = false, panes, working = false }) => {
+const labUrl = ({ pack, dark = false, panes, working = false, material }) => {
   const q = new URLSearchParams();
   if (pack) q.set('pack', pack);
   if (dark) q.set('dark', '1');
   if (panes !== undefined) q.set('panes', String(panes));
   if (working) q.set('working', '1');
+  if (material) q.set('material', material);
   return `${BASE}/lab/frames/index.html?${q}`;
 };
 
@@ -128,7 +224,7 @@ async function openLab(page, opts) {
 /** The lab's own URL again with some parameters replaced. */
 const reopen = (page, change) => {
   const q = new URL(page.url()).searchParams;
-  return openLab(page, { pack: q.get('pack') ?? undefined, dark: q.get('dark') === '1', panes: q.has('panes') ? Number(q.get('panes')) : undefined, working: q.get('working') === '1', ...change });
+  return openLab(page, { pack: q.get('pack') ?? undefined, dark: q.get('dark') === '1', panes: q.has('panes') ? Number(q.get('panes')) : undefined, working: q.get('working') === '1', material: q.get('material') ?? undefined, ...change });
 };
 
 // ------------------------------------------------------------------ the checks every frame passes: (page, width) => problems[]
@@ -161,6 +257,12 @@ async function zeroViewsRender(page, width) {
   if (empty.length) return empty.map((p) => `${p} with zero open views`);
   const headings = await page.evaluate(() => window.__chrome('h1, h2, h3, h4, h5, h6, [role="heading"]').filter((h) => !(h.textContent || '').trim() && !h.getAttribute('aria-label')).map((h) => h.outerHTML.slice(0, 80)));
   return headings.length ? [`an empty heading with zero open views: ${JSON.stringify(headings)}`] : [];
+}
+
+/** At least one control a person can use: drawn, enabled and outside [inert]. A frame whose whole chrome is inert or hidden fails. */
+async function chromeIsLive(page, width) {
+  const live = await page.evaluate((sel) => window.__chrome(sel).filter((c) => !c.disabled && c.getAttribute('aria-disabled') !== 'true' && !c.closest('[inert]')).length, CONTROLS);
+  return live > 0 ? [] : [`no visible, enabled control outside [inert] in the chrome at ${width}px`];
 }
 
 // After narrowing the window, focus must end up on something a person can see and use: not <body>, not inside [inert], connected
@@ -204,7 +306,7 @@ async function narrowingKeepsChromeLive(page, width) {
   }
 }
 
-const SHARED = [['no horizontal page scroll', noHorizontalScroll], ['targets big enough', targetsBigEnough], ['zero open views renders', zeroViewsRender], ['narrowing keeps the chrome live', narrowingKeepsChromeLive]];
+const SHARED = [['the chrome is live', chromeIsLive], ['no horizontal page scroll', noHorizontalScroll], ['targets big enough', targetsBigEnough], ['zero open views renders', zeroViewsRender], ['narrowing keeps the chrome live', narrowingKeepsChromeLive]];
 
 // ------------------------------------------------------------------ running
 
@@ -307,6 +409,10 @@ async function negativeControls(browser) {
 
   // The page drops focus to <body> whenever the window is narrower than 800px; only the focus findings count, so a classic shell
   // that is otherwise imperfect at 390 cannot make this control pass for the wrong reason.
+  await control('an inert chrome fails the live check', async (page) => {
+    await page.evaluate(() => document.querySelector('.shell')?.setAttribute('inert', ''));
+    await runNegative('an inert chrome fails the live check', () => chromeIsLive(page, 390));
+  });
   await control('focus lost on narrowing fails the narrowing check', async (page) => {
     await page.evaluate(() => {
       window.addEventListener('resize', () => {
@@ -340,6 +446,7 @@ try {
   const shots = process.env.FRAME_SHOTS;
   if (shots) mkdirSync(shots, { recursive: true });
   for (const { pack, frame } of frames) {
+    const extras = extraCasesOf(frame);
     if (!CASES[frame]) {
       failures.push(`${pack} ${frame}: no case registered for frame ${frame}`);
       console.log(`FAIL ${pack} ${frame} no case registered for frame ${frame}`);
@@ -352,6 +459,8 @@ try {
         const fresh = (check) => async (page, w) => { await openLab(page, lab); return check(page, w); };
         await visit(where, browser, { width, dark: mode === 'dark' }, async (page) => {
           if (CASES[frame]) await run(where, `${frame} case`, fresh(CASES[frame]), page, width);
+          // Extra cases test what width and colour do not change, so they run once, at 1280 light (the runner caps a file at 90s).
+          if (width === 1280 && mode === 'light') for (const c of extras) await run(where, `${c} case`, fresh(CASES[c]), page, width);
           for (const [name, check] of SHARED) await run(where, name, fresh(check), page, width);
           if (shots) {
             await run(where, 'screenshot', fresh(async (p) => { await p.screenshot({ path: `${shots}/${pack}-${width}-${mode}.png` }); }), page, width);
