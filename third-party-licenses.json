@@ -32,9 +32,9 @@
     ]
   },
   "summary": {
-    "components": 431,
+    "components": 434,
     "byEcosystem": {
-      "rust": 388,
+      "rust": 391,
       "js": 39,
       "native": 4
     },
@@ -56,7 +56,7 @@
       "MPL-2.0": 1,
       "OFL-1.1": 2,
       "Unicode-3.0": 15,
-      "Unlicense": 3,
+      "Unlicense": 6,
       "Zlib": 2
     },
     "byDeclaredExpression": {
@@ -89,7 +89,7 @@
       "OFL-1.1": 2,
       "Unicode-3.0": 15,
       "Unlicense": 1,
-      "Unlicense OR MIT": 2,
+      "Unlicense OR MIT": 5,
       "Zlib": 2,
       "Zlib OR Apache-2.0 OR MIT": 12
     },
@@ -3683,6 +3683,71 @@
       ],
       "texts": [
         "56959050891f"
+      ]
+    },
+    {
+      "kind": "rust",
+      "name": "jiff",
+      "version": "0.2.46",
+      "declaredLicense": "Unlicense OR MIT",
+      "licenseRelied": [
+        "Unlicense"
+      ],
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/BurntSushi/jiff",
+      "copyright": [],
+      "texts": [
+        "b0c089d8c529",
+        "6cd6bc138f2d"
+      ]
+    },
+    {
+      "kind": "rust",
+      "name": "jiff-core",
+      "version": "0.1.8",
+      "declaredLicense": "Unlicense OR MIT",
+      "licenseRelied": [
+        "Unlicense"
+      ],
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/BurntSushi/jiff",
+      "homepage": "https://github.com/BurntSushi/jiff/tree/master/crates/jiff-core",
+      "copyright": [],
+      "texts": [
+        "b0c089d8c529",
+        "6cd6bc138f2d"
+      ]
+    },
+    {
+      "kind": "rust",
+      "name": "jiff-tzdb",
+      "version": "0.1.10",
+      "declaredLicense": "Unlicense OR MIT",
+      "licenseRelied": [
+        "Unlicense"
+      ],
+      "platforms": [
+        "linux",
+        "macos",
+        "windows"
+      ],
+      "source": "crates.io",
+      "repository": "https://github.com/BurntSushi/jiff",
+      "homepage": "https://github.com/BurntSushi/jiff/tree/master/crates/jiff-tzdb",
+      "copyright": [],
+      "texts": [
+        "b0c089d8c529",
+        "6cd6bc138f2d"
       ]
     },
     {

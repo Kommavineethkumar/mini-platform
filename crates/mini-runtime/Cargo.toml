@@ -16,6 +16,10 @@ tracing = { workspace = true }
 # crypto.randomUUID / getRandomValues inside workers (already a workspace dep via mini-contract).
 uuid = { workspace = true }
 futures-util = { workspace = true }
+# IANA time zones for the worker `Intl` shim (src/intl.js). Always the bundled tz database
+# (`tzdb-bundle-always`, no `tzdb-zoneinfo`) so answers never depend on the machine's zoneinfo
+# (Windows has none). `tz-system` only names the host's default zone for resolvedOptions().
+jiff = { version = "0.2", default-features = false, features = ["std", "tz-system", "tzdb-bundle-always"] }
 
 [dev-dependencies]
 tempfile = { workspace = true }

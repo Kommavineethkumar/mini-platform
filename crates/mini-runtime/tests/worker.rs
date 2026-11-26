@@ -536,3 +536,27 @@ async fn worker_receives_host_deadline_and_fresh_context_each_call() {
         assert!(remaining > 0 && remaining <= 30_000);
     }
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn intl_answers_from_the_bundled_zone_database_not_the_host_zone() {
+    let a = app(
+        r#"export default { async "calc.intl.v1"() {
+            const at = Date.UTC(2026, 0, 5, 9, 5, 3);
+            const parts = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Kolkata", hourCycle: "h23", hour: "numeric", minute: "numeric" }).formatToParts(at);
+            return {
+                kind: typeof Intl,
+                kolkata: new Date(at).toLocaleTimeString("en-US", { timeZone: "Asia/Kolkata" }),
+                parts: parts.filter((p) => p.type !== "literal").map((p) => p.value),
+                bad: (() => { try { new Intl.DateTimeFormat("en-US", { timeZone: "Nope/Zone" }); return "accepted"; } catch (e) { return e.name; } })(),
+                grouped: (1234567.891).toLocaleString("en-US"),
+                numeric: ["file10", "file2"].sort((x, y) => x.localeCompare(y, undefined, { numeric: true })),
+            };
+        }};"#,
+        json!([action("calc.intl.v1")]),
+    );
+    let out = run(&QuickJsExecutor::new(Limits::default()), &a, "calc.intl.v1", json!({}), Arc::new(FakeEnv::default())).await.unwrap();
+    assert_eq!(
+        out,
+        json!({"kind": "object", "kolkata": "2:35:03 PM", "parts": ["14", "35"], "bad": "RangeError", "grouped": "1,234,567.891", "numeric": ["file2", "file10"]})
+    );
+}

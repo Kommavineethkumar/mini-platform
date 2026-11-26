@@ -3,7 +3,7 @@
 
 Mini includes software written by other people. This file lists it and reproduces the licences that require it. Mini itself is licensed under the Apache License 2.0 (see the LICENSE and NOTICE files); this file is about everything else.
 
-It covers 431 components that ship in Mini's downloads: 388 Rust crates linked into the `mini` program (for Linux x86-64, macOS arm64 and Windows x64), 39 JavaScript packages (and vendored libraries) built into the interface and the mini apps, and 2 bundled native libraries that have no package manifest of their own, and 2 bundled fonts.
+It covers 434 components that ship in Mini's downloads: 391 Rust crates linked into the `mini` program (for Linux x86-64, macOS arm64 and Windows x64), 39 JavaScript packages (and vendored libraries) built into the interface and the mini apps, and 2 bundled native libraries that have no package manifest of their own, and 2 bundled fonts.
 
 Where a component offers a choice of licences (for example "MIT OR Apache-2.0"), Mini relies on the one named in the "relied on" column of the summary and reproduces that text. The machine-readable version of this list is `third-party-licenses.json`.
 
@@ -13,9 +13,9 @@ Where a component offers a choice of licences (for example "MIT OR Apache-2.0"),
 | --- | ---: | ---: | ---: | ---: |
 | MIT | 346 | 38 | 0 | 384 |
 | Unicode-3.0 | 15 | 0 | 0 | 15 |
+| Unlicense | 6 | 0 | 0 | 6 |
 | Apache-2.0 | 4 | 1 | 0 | 5 |
 | BSD-3-Clause | 3 | 0 | 1 | 4 |
-| Unlicense | 3 | 0 | 0 | 3 |
 | BSD-3-Clause AND MIT | 2 | 0 | 0 | 2 |
 | CDLA-Permissive-2.0 | 2 | 0 | 0 | 2 |
 | ISC | 2 | 0 | 0 | 2 |
@@ -30,7 +30,7 @@ Where a component offers a choice of licences (for example "MIT OR Apache-2.0"),
 | CC0-1.0 | 1 | 0 | 0 | 1 |
 | LicenseRef-PublicDomain-SQLite | 0 | 0 | 1 | 1 |
 | MPL-2.0 | 1 | 0 | 0 | 1 |
-| **Total** | 388 | 39 | 4 | 431 |
+| **Total** | 391 | 39 | 4 | 434 |
 
 ## Components under file-level copyleft
 
@@ -2129,7 +2129,7 @@ Applies to:
 
 ### Other notices and licences
 
-38 components, 24 versions of the text.
+41 components, 24 versions of the text.
 
 #### Notice text 1 of 24
 
@@ -2191,6 +2191,22 @@ Applies to:
 #### Notice text 3 of 24
 
 ```text
+This project is dual-licensed under the Unlicense and MIT licenses.
+
+You may use this code under the terms of either license.
+```
+
+Applies to:
+
+* aho-corasick 1.1.5 [COPYING]
+* jiff 0.2.46 [COPYING]
+* jiff-core 0.1.8 [COPYING]
+* jiff-tzdb 0.1.10 [COPYING]
+* memchr 2.8.3 [COPYING]
+
+#### Notice text 4 of 24
+
+```text
 Licensed under the Apache License, Version 2.0
 <LICENSE-APACHE or
 http://www.apache.org/licenses/LICENSE-2.0> or the MIT
@@ -2205,19 +2221,6 @@ Applies to:
 * core-graphics 0.25.0 (macos only) [COPYRIGHT]
 * unicode-normalization 0.1.26 [COPYRIGHT]
 * unicode-segmentation 1.13.3 (windows only) [COPYRIGHT]
-
-#### Notice text 4 of 24
-
-```text
-This project is dual-licensed under the Unlicense and MIT licenses.
-
-You may use this code under the terms of either license.
-```
-
-Applies to:
-
-* aho-corasick 1.1.5 [COPYING]
-* memchr 2.8.3 [COPYING]
 
 #### Notice text 5 of 24
 
@@ -2742,7 +2745,7 @@ Applies to:
 
 ### Unlicense
 
-3 components.
+6 components.
 
 ```text
 This is free and unencumbered software released into the public domain.
@@ -2774,6 +2777,9 @@ For more information, please refer to <http://unlicense.org/>
 Applies to:
 
 * aho-corasick 1.1.5 [UNLICENSE]
+* jiff 0.2.46 [UNLICENSE]
+* jiff-core 0.1.8 [UNLICENSE]
+* jiff-tzdb 0.1.10 [UNLICENSE]
 * ksni 0.3.7 (linux only)
 * memchr 2.8.3 [UNLICENSE]
 
@@ -2965,6 +2971,9 @@ Every component, with the licence it declares. Packages are listed by name and v
 | itoa | 1.0.18 | Rust crate | MIT OR Apache-2.0 | MIT | all |
 | javascriptcore-rs | 1.1.2 | Rust crate | MIT | MIT | linux |
 | javascriptcore-rs-sys | 1.1.1 | Rust crate | MIT | MIT | linux |
+| jiff | 0.2.46 | Rust crate | Unlicense OR MIT | Unlicense | all |
+| jiff-core | 0.1.8 | Rust crate | Unlicense OR MIT | Unlicense | all |
+| jiff-tzdb | 0.1.10 | Rust crate | Unlicense OR MIT | Unlicense | all |
 | keyboard-types | 0.8.3 | Rust crate | MIT OR Apache-2.0 | MIT | all |
 | ksni | 0.3.7 | Rust crate | Unlicense | Unlicense | linux |
 | lazy_static | 1.5.1 | Rust crate | MIT OR Apache-2.0 | MIT | all |

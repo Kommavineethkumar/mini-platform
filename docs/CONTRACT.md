@@ -1179,6 +1179,16 @@ export default {
 
 `ctx.cap` passes capability results through unchanged (`storage.kv/get` → `{value}`, not the bare value). A streaming op (e.g. `model/complete`) resolves to an **array of chunks**. Host errors reject with an `Error` carrying `code` (a § 8 code) and `detail`. `ctx.invoke` resolves to the action's output; a denial rejects with the error `code`; if the person has not decided within the call's remaining time (waits at most 120 s) it rejects with `code: "timeout"` and `detail.request` (the request id, for `actions.invoke/wait`).
 
+### Worker globals
+
+A worker runs in QuickJS with no DOM and no network of its own. The host provides: `console`, `setTimeout`/`clearTimeout`/`queueMicrotask` (bounded by the call's deadline), `AbortController`, `TextEncoder`/`TextDecoder`, `crypto.randomUUID` and `crypto.getRandomValues`, and `Intl`. The `Intl` object is a small shim (`crates/mini-runtime/src/intl.js`), not ICU:
+
+- `Intl.DateTimeFormat`, `Intl.NumberFormat` and `Intl.Collator` work in English only (`en-US`, `en-GB`; any other locale tag resolves to `en-US`). `Date.prototype.toLocaleString`, `toLocaleDateString`, `toLocaleTimeString`, `Number.prototype.toLocaleString` and `String.prototype.localeCompare` go through them and honour `timeZone`.
+- Time zones are answered from the IANA database bundled in the program (the `jiff` crate), never from the machine's own zone files, so a zone gives the same answer on every platform. A name that is not an IANA zone throws `RangeError`, as in Node. The default zone is the host's.
+- `Intl.Segmenter`, `PluralRules`, `RelativeTimeFormat`, `ListFormat` and `DisplayNames` do not exist (`typeof` is `undefined`). An option the shim does not implement (compact notation, `ignorePunctuation`, other calendars or numbering systems, ...) throws a `RangeError` naming it, instead of answering differently.
+- Known differences from Node (ICU): short zone names are kept for the US zones and a few European ones (`EST`, `PDT`, `GMT`, `BST`, `CET`); other zones come out as `GMT+5:30`-style offsets (Node prints names such as `IST` only for some); collation is an ICU-root approximation for Latin text, so letters such as `æ`, `ß`, `ø`, `Ǆ`, final sigma, emoji and non-ASCII digits order differently, and `sensitivity: "base"` treats them by their code point. Ordering of ASCII letters, digits, `numeric: true`, `caseFirst` and accents (`e`, `é`) matches.
+- Adding more of `Intl` is a host change. Ask through `docs/CHANGE_REQUESTS.md`.
+
 ## 7. Events (WebSocket `GET /api/v1/events`)
 
 Server → client JSON: `{ "type": "...", "at": ms, ...payload }`.

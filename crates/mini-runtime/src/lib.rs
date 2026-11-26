@@ -29,8 +29,11 @@ use tokio::sync::{mpsc, oneshot, Notify};
 pub use mini_contract;
 
 mod budget;
+mod tz;
 
-const PRELUDE: &str = include_str!("prelude.js");
+// The `Intl` shim runs first, in the same module: it captures `__mini_tz` / `__mini_tz_default` from the
+// global object and deletes them, before the prelude proper hides the other private bridges.
+const PRELUDE: &str = concat!(include_str!("intl.js"), "\n", include_str!("prelude.js"));
 static PRELUDE_BYTECODE: OnceLock<Arc<Vec<u8>>> = OnceLock::new();
 const MAX_POOLED_RUNTIMES_PER_THREAD: usize = 4;
 const MAX_CACHED_BYTECODE: usize = 256;
@@ -684,6 +687,9 @@ fn install_bridges<'js>(ctx: &Ctx<'js>, b: &Bridge) -> rquickjs::Result<()> {
             }),
         )?,
     )?;
+    // Time-zone questions for the `Intl` shim (intl.js): undefined for a name that is not an IANA zone.
+    g.set("__mini_tz", Function::new(ctx.clone(), |zone: String, epoch_ms: f64| tz::lookup(&zone, epoch_ms))?)?;
+    g.set("__mini_tz_default", Function::new(ctx.clone(), tz::default_zone)?)?;
     g.set("__mini_uuid", Function::new(ctx.clone(), || uuid::Uuid::new_v4().to_string())?)?;
     g.set(
         "__mini_random",
