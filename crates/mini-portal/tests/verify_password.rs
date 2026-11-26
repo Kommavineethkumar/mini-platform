@@ -62,10 +62,9 @@ fn creates_no_device_or_token() {
 fn repeated_wrong_passwords_hit_the_account_limit() {
     let p = start();
     let (t, _) = p.register("ann@acme.test", "Ann", None);
-    p.portal.as_ref().unwrap().state().set_rate_limits({
-        let mut l = RateLimits::default();
-        l.login_failures = Bucket::new(3, Duration::from_secs(60));
-        l
+    p.portal.as_ref().unwrap().state().set_rate_limits(RateLimits {
+        login_failures: Bucket::new(3, Duration::from_secs(60)),
+        ..RateLimits::default()
     });
     for _ in 0..3 {
         let (st, body) = p.call("POST", PATH, Some(&t), Some(json!({"password": "wrong password"})));
