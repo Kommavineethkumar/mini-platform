@@ -198,4 +198,79 @@ describe("Files actions", () => {
     expect((await worker["files.bookmark.list.v1"](undefined, ctx)).bookmarks).toEqual(["src"]);
     expect((await worker["files.bookmark.remove.v1"]({ path: "src" }, ctx)).bookmarks).toEqual([]);
   });
+  it("shows an image whose bytes are not valid text as an image, and other unreadable files as binary", async () => {
+    const { ctx, files, unreadable } = fakeCtx();
+    files.set("pic.png", { content: "x", kind: "file", mtime: 1 }); unreadable.add("pic.png");
+    files.set("blob.dat", { content: "x", kind: "file", mtime: 1 }); unreadable.add("blob.dat");
+    expect((await worker["files.read.v1"]({ path: "pic.png" }, ctx)).preview.kind).toBe("image");
+    expect((await worker["files.read.v1"]({ path: "blob.dat" }, ctx)).preview.kind).toBe("binary");
+  });
+  it("keeps the file's raw text next to the JSON and HTML renderings, so the editor never saves a rewrite", async () => {
+    const raw = '{"a":1,\n"b":2}', html = "<h1>Hi</h1><script>x()</script>";
+    const { ctx } = fakeCtx({ "d.json": raw, "p.html": html });
+    expect((await worker["files.read.v1"]({ path: "d.json" }, ctx)).preview).toMatchObject({ kind: "json", source: raw });
+    expect((await worker["files.read.v1"]({ path: "p.html" }, ctx)).preview).toMatchObject({ kind: "html", source: html, content: "Hi" });
+  });
+  describe("create and rename", () => {
+    it("creates a file in an existing folder and refuses duplicates, missing folders and bad names", async () => {
+      const { ctx, files } = fakeCtx({ "src/a.ts": "a" });
+      await worker["files.create.v1"]({ path: "src/new.ts", content: "hi" }, ctx);
+      expect(files.get("src/new.ts")?.content).toBe("hi");
+      await expect(worker["files.create.v1"]({ path: "src/new.ts" }, ctx)).rejects.toThrow(/already exists/);
+      await expect(worker["files.create.v1"]({ path: "nope/x.ts" }, ctx)).rejects.toThrow(/does not exist/);
+      await expect(worker["files.create.v1"]({ path: ".env" }, ctx)).rejects.toThrow(/blocked/);
+      await expect(worker["files.create.v1"]({ path: "../x" }, ctx)).rejects.toThrow(/blocked|workspace/);
+    });
+    it("renames in place, validates the new name, refuses to overwrite, and carries bookmarks along", async () => {
+      const { ctx, files } = fakeCtx({ "docs/a.md": "a", "docs/b.md": "b" });
+      await worker["files.bookmark.add.v1"]({ path: "docs" }, ctx);
+      await expect(worker["files.rename.v1"]({ path: "docs/a.md", name: "b.md" }, ctx)).rejects.toThrow(/already exists/);
+      await expect(worker["files.rename.v1"]({ path: "docs/a.md", name: "x/y.md" }, ctx)).rejects.toThrow(/cannot contain/);
+      await expect(worker["files.rename.v1"]({ path: "docs/a.md", name: "  " }, ctx)).rejects.toThrow(/Enter a name/);
+      await expect(worker["files.rename.v1"]({ path: "docs/a.md", name: ".env" }, ctx)).rejects.toThrow(/blocked/);
+      expect(await worker["files.rename.v1"]({ path: "docs/a.md", name: "c.md" }, ctx)).toEqual({ path: "docs/c.md", from: "docs/a.md" });
+      expect(files.has("docs/c.md")).toBe(true);
+      await worker["files.rename.v1"]({ path: "docs", name: "guides" }, ctx);
+      expect(files.has("guides/b.md")).toBe(true);
+      expect((await worker["files.bookmark.list.v1"](undefined, ctx)).bookmarks).toEqual(["guides"]);
+    });
+    it("moves checkpoints and Recent with a renamed file or folder, so a restore lands on the current name", async () => {
+      const { ctx, files } = fakeCtx({ "docs/a.md": "one", "docs/sub/b.md": "two", "top.md": "t" });
+      const a = await worker["files.checkpoint.create.v1"]({ path: "docs/a.md" }, ctx);
+      const b = await worker["files.checkpoint.create.v1"]({ path: "docs/sub/b.md" }, ctx);
+      await worker["files.read.v1"]({ path: "docs/a.md" }, ctx);
+      await worker["files.rename.v1"]({ path: "docs/a.md", name: "z.md" }, ctx);
+      await worker["files.rename.v1"]({ path: "docs", name: "guides" }, ctx);
+      const listed = (await worker["files.checkpoint.list.v1"]({}, ctx)).checkpoints.map((c) => c.path).sort();
+      expect(listed).toEqual(["guides/sub/b.md", "guides/z.md"]);
+      expect((await worker["files.widget.recent.v1"]({}, ctx)).items?.some((i) => String((i as { subtitle?: string }).subtitle ?? "").includes("docs"))).toBeFalsy();
+      files.set("guides/z.md", { content: "edited", kind: "file", mtime: 5 });
+      const restored = await worker["files.checkpoint.restore.v1"]({ id: a.checkpoint.id }, ctx);
+      expect(restored.path).toBe("guides/z.md");
+      expect(files.get("guides/z.md")?.content).toBe("one");
+      expect(files.has("docs/a.md")).toBe(false);
+      expect((await worker["files.checkpoint.restore.v1"]({ id: b.checkpoint.id }, ctx)).path).toBe("guides/sub/b.md");
+    });
+    it("handles rename edge cases: same name is a no-op, case-only works on a case-insensitive disk, clashes are refused", async () => {
+      const { ctx, files, flags } = fakeCtx({ "a.txt": "a", "b.txt": "b", "Dir/x.txt": "x" });
+      flags.caseInsensitive = true;
+      expect(await worker["files.rename.v1"]({ path: "a.txt", name: "a.txt" }, ctx)).toEqual({ path: "a.txt", from: "a.txt" });
+      await expect(worker["files.rename.v1"]({ path: "a.txt", name: "b.txt" }, ctx)).rejects.toThrow(/already exists/);
+      await expect(worker["files.rename.v1"]({ path: "a.txt", name: "B.TXT" }, ctx)).rejects.toThrow(/already exists/);
+      expect(files.get("b.txt")?.content).toBe("b");
+      await worker["files.rename.v1"]({ path: "a.txt", name: "A.txt" }, ctx);
+      expect([...files.keys()].filter((k) => k.toLowerCase() === "a.txt")).toEqual(["A.txt"]);
+      await worker["files.rename.v1"]({ path: "Dir", name: "dir" }, ctx);
+      expect(files.has("dir/x.txt")).toBe(true);
+      expect([...files.keys()].some((k) => k.startsWith(".rename-"))).toBe(false);
+    });
+    it("refuses to create inside a blocked folder with a plain message", async () => {
+      const { ctx, files } = fakeCtx({ ".ssh/id": "k" });
+      await expect(worker["files.create.v1"]({ path: ".ssh/new.txt" }, ctx)).rejects.toThrow(/blocked|credential|private/i);
+      expect(files.has(".ssh/new.txt")).toBe(false);
+      await expect(worker["files.create.v1"]({ path: "a.txt", content: "x" }, ctx)).resolves.toBeTruthy();
+      await expect(worker["files.create.v1"]({ path: "a.txt", content: "y" }, ctx)).rejects.toThrow(/already exists/);
+      expect(files.get("a.txt")?.content).toBe("x");
+    });
+  });
 });

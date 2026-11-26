@@ -45,3 +45,20 @@ export function requireSafePath(input: unknown, workspace = WORKSPACE): string {
   if (safety.blocked) throw new Error(`${path || "This path"}: ${safety.reason}`);
   return path;
 }
+
+/** A single file or folder name typed by a person: no separators, no dot names, nothing the path policy blocks. */
+export function requireLeafName(input: unknown): string {
+  if (typeof input !== "string") throw new Error("Enter a name.");
+  const name = input.trim();
+  if (!name) throw new Error("Enter a name.");
+  if (name.includes("\0")) throw new Error("This name contains an invalid NUL byte.");
+  if (/[\\/]/.test(name)) throw new Error("A name cannot contain / or \\. Open the folder first, then create it there.");
+  if (name === "." || name === "..") throw new Error('"." and ".." are not valid names.');
+  if (name.length > 255) throw new Error("This name is too long (255 characters at most).");
+  const safety = pathSafety(name);
+  if (safety.blocked) throw new Error(`${name}: ${safety.reason}`);
+  return name;
+}
+
+export const joinPath = (folder: string, name: string) => (folder ? `${folder}/${name}` : name);
+export const parentPath = (path: string) => path.split("/").slice(0, -1).join("/");

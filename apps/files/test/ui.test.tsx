@@ -7,11 +7,14 @@ import { App, CURRENT_ID, filesTitle, rewindItems } from "../src/App";
 const apiMocks = vi.hoisted(() => ({
   list: vi.fn(async () => ({ path: "", entries: [{ path: "README.md", name: "README.md", kind: "file", size: 11, mtime: 1, hidden: false, blocked: false }] })),
   recent: vi.fn(async () => ({ items: [] })), bookmarks: vi.fn(async () => ({ bookmarks: [] })),
-  read: vi.fn(async () => ({ preview: { kind: "markdown", content: "# Welcome", outline: ["Welcome"], size: 9 } })),
+  read: vi.fn(async (): Promise<{ preview: Record<string, unknown> }> => ({ preview: { kind: "markdown", content: "# Welcome", outline: ["Welcome"], size: 9 } })),
   checkpoints: vi.fn(async (_path?: string) => ({ checkpoints: [] as any[] })), search: vi.fn(async () => ({ results: [] })),
   diff: vi.fn(async (id: string) => ({ diff: `--- checkpoint\n+++ current\n-old line from ${id}\n+# Welcome`, checkpoint: {}, currentExists: true })),
   restore: vi.fn(async (id: string) => ({ restored: true, path: "README.md", checkpointId: id })),
   createCheckpoint: vi.fn(async () => ({})),
+  write: vi.fn(async (_path: string, content: string) => ({ path: "README.md", bytes: content.length })),
+  create: vi.fn(async (path: string) => ({ path, bytes: 0 })),
+  rename: vi.fn(async (path: string, name: string) => ({ path: name, from: path })),
 }));
 vi.mock("../src/api", () => ({ api: apiMocks, explain: (e: unknown) => String((e as Error).message) }));
 const sdkMocks = vi.hoisted(() => ({ setTitle: vi.fn(), send: vi.fn(async () => ({ ok: true, handler: "dev.mini.reader" } as { ok: boolean; handler: string | null; status?: string })), toast: vi.fn() }));
@@ -119,6 +122,149 @@ describe("Checkpoints rewind", () => {
     expect(apiMocks.restore).toHaveBeenCalledWith("cp_a");
     expect(slider.isConnected ? slider.getAttribute("aria-valuenow") : host.querySelector('.mk-rewind [role="slider"]')?.getAttribute("aria-valuenow")).toBe("2");
     apiMocks.checkpoints.mockResolvedValue({ checkpoints: [] });
+  });
+
+  const click = async (el: Element | null | undefined) => { await act(async () => { (el as HTMLElement).click(); await Promise.resolve(); }); await act(async () => { await Promise.resolve(); }); };
+  const byText = (text: string) => [...host.querySelectorAll("button")].find((b) => b.textContent === text) ?? null;
+  const type = async (el: HTMLInputElement | HTMLTextAreaElement, value: string) => { await act(async () => { el.value = value; el.dispatchEvent(new Event("input", { bubbles: true })); }); };
+
+  it("edits HTML as its raw markup, never the stripped text", async () => {
+    await mount();
+    apiMocks.read.mockResolvedValueOnce({ preview: { kind: "html", content: "Hello World", source: "<h1>Hello</h1><p>World</p>", size: 40 } });
+    await click(host.querySelector(".file-row"));
+    expect(host.textContent).toContain("Hello World");
+    await click(byText("Edit"));
+    expect((host.querySelector("textarea") as HTMLTextAreaElement).value).toBe("<h1>Hello</h1><p>World</p>");
+  });
+
+  it("edits JSON as the file's own text and saves it byte for byte", async () => {
+    await mount();
+    const raw = '{"a":1,\n  "b":[1,2]}';
+    apiMocks.read.mockResolvedValueOnce({ preview: { kind: "json", tree: { a: 1, b: [1, 2] }, content: JSON.stringify({ a: 1, b: [1, 2] }, null, 2), source: raw, size: 20 } });
+    await click(host.querySelector(".file-row"));
+    await click(byText("Edit"));
+    const area = host.querySelector("textarea") as HTMLTextAreaElement;
+    expect(area.value).toBe(raw);
+    await type(area, `${raw} `);
+    await click(byText("Save file"));
+    expect(apiMocks.write).toHaveBeenCalledWith("README.md", `${raw} `);
+  });
+
+  it("asks before dropping unsaved edits when another file is opened, and keeps them on request", async () => {
+    apiMocks.list.mockResolvedValueOnce({ path: "", entries: [
+      { path: "README.md", name: "README.md", kind: "file", size: 11, mtime: 1, hidden: false, blocked: false },
+      { path: "b.txt", name: "b.txt", kind: "file", size: 1, mtime: 1, hidden: false, blocked: false },
+    ] });
+    await mount();
+    await click(byText("Edit"));
+    await type(host.querySelector("textarea") as HTMLTextAreaElement, "# changed");
+    apiMocks.read.mockClear();
+    await click([...host.querySelectorAll(".file-row")][1]);
+    expect(host.textContent).toContain("Discard unsaved changes?");
+    expect(apiMocks.read).not.toHaveBeenCalled();
+    await click(byText("Keep editing"));
+    expect((host.querySelector("textarea") as HTMLTextAreaElement).value).toBe("# changed");
+    await click([...host.querySelectorAll(".file-row")][1]);
+    await click(byText("Discard changes"));
+    expect(apiMocks.read).toHaveBeenCalledWith("b.txt");
+    expect(host.querySelector("textarea")).toBeNull();
+  });
+
+  it("does not ask when nothing was changed", async () => {
+    await mount();
+    await click(byText("Edit"));
+    await click(byText("Cancel"));
+    expect(host.textContent).not.toContain("Discard unsaved changes?");
+    expect(host.querySelector("textarea")).toBeNull();
+  });
+
+  it("asks before Restore overwrites unsaved edits, and restores straight away when the editor is clean", async () => {
+    apiMocks.checkpoints.mockResolvedValue({ checkpoints: CPS });
+    const startRestore = async () => {
+      if (!host.querySelector(".mk-rewind")) { await click(host.querySelector('[aria-label="Open checkpoints"]')); await act(async () => { await Promise.resolve(); }); }
+      const slider = host.querySelector('.mk-rewind [role="slider"]') as HTMLElement;
+      await act(async () => { slider.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true })); await Promise.resolve(); });
+      await click([...host.querySelectorAll(".mk-rewind button")].find((b) => /Restore/.test(b.textContent ?? "")));
+      await click(byText("Restore file"));
+    };
+    await mount();
+    await click(byText("Edit"));
+    await type(host.querySelector("textarea") as HTMLTextAreaElement, "# unsaved");
+    apiMocks.restore.mockClear();
+    await startRestore();
+    expect(host.textContent).toContain("Discard unsaved changes?");
+    expect(apiMocks.restore).not.toHaveBeenCalled();
+    await click(byText("Keep editing"));
+    expect(apiMocks.restore).not.toHaveBeenCalled();
+    expect((host.querySelector("textarea") as HTMLTextAreaElement).value).toBe("# unsaved");
+    await startRestore();
+    await click(byText("Discard changes"));
+    expect(apiMocks.restore).toHaveBeenCalledWith("cp_a");
+  });
+
+  it("restores without a question when nothing is being edited", async () => {
+    apiMocks.checkpoints.mockResolvedValue({ checkpoints: CPS });
+    await mount();
+    await click(host.querySelector('[aria-label="Open checkpoints"]'));
+    await act(async () => { await Promise.resolve(); });
+    const slider = host.querySelector('.mk-rewind [role="slider"]') as HTMLElement;
+    await act(async () => { slider.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true })); await Promise.resolve(); });
+    apiMocks.restore.mockClear();
+    await click([...host.querySelectorAll(".mk-rewind button")].find((b) => /Restore/.test(b.textContent ?? "")));
+    await click(byText("Restore file"));
+    expect(host.textContent).not.toContain("Discard unsaved changes?");
+    expect(apiMocks.restore).toHaveBeenCalledWith("cp_a");
+  });
+
+  it("renames the open file without losing the unsaved text or the dirty state", async () => {
+    await mount();
+    await click(byText("Edit"));
+    await type(host.querySelector("textarea") as HTMLTextAreaElement, "# unsaved");
+    apiMocks.read.mockClear();
+    await click(host.querySelector('[aria-label="Rename file"]'));
+    expect(host.textContent).not.toContain("Discard unsaved changes?");
+    await type(host.querySelector('input[aria-label="Name"]') as HTMLInputElement, "moved.md");
+    await click(byText("Rename"));
+    expect(apiMocks.rename).toHaveBeenLastCalledWith("README.md", "moved.md");
+    expect(apiMocks.read).not.toHaveBeenCalled();
+    expect((host.querySelector("textarea") as HTMLTextAreaElement).value).toBe("# unsaved");
+    await click([...host.querySelectorAll(".file-row")][0]);
+    expect(host.textContent).toContain("Discard unsaved changes?");
+  });
+
+  it("creates a new file from the dialog and shows the validation error for a bad name", async () => {
+    await mount();
+    await click(host.querySelector('[aria-label="New file"]'));
+    const input = host.querySelector('input[aria-label="Name"]') as HTMLInputElement;
+    await type(input, "a/b.txt");
+    await click(byText("Create file"));
+    expect(host.querySelector('[role="alert"]')?.textContent).toMatch(/cannot contain/);
+    expect(apiMocks.create).not.toHaveBeenCalled();
+    await type(input, "todo.txt");
+    await click(byText("Create file"));
+    expect(apiMocks.create).toHaveBeenCalledWith("todo.txt");
+  });
+
+  it("renames the selected file and surfaces a conflict from the worker", async () => {
+    await mount();
+    await click(host.querySelector('[aria-label="Rename file"]'));
+    const input = host.querySelector('input[aria-label="Name"]') as HTMLInputElement;
+    expect(input.value).toBe("README.md");
+    apiMocks.rename.mockRejectedValueOnce(new Error('"x.md" already exists in this folder.'));
+    await type(input, "x.md");
+    await click(byText("Rename"));
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain("already exists");
+    await click(byText("Rename"));
+    expect(apiMocks.rename).toHaveBeenLastCalledWith("README.md", "x.md");
+  });
+
+  it("Escape in the filter box clears the filter", async () => {
+    await mount();
+    const input = host.querySelector('input[aria-label="Filter and search workspace files"]') as HTMLInputElement;
+    await act(async () => { input.value = "abc"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(input.value).toBe("abc");
+    await act(async () => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    expect(input.value).toBe("");
   });
 
   it("copies the file path with an icon-swap button", async () => {

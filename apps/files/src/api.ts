@@ -7,6 +7,8 @@ export const api = {
   search: (query: string, path = "") => files.call("files.search.v1", { query, path, maxDepth: 5, byteBudget: 1_000_000 }),
   read: (path: string) => files.call("files.read.v1", { path }),
   write: (path: string, content: string) => files.call("files.write.v1", { path, content }),
+  create: (path: string, content = "") => files.call("files.create.v1", { path, content }),
+  rename: (path: string, name: string) => files.call("files.rename.v1", { path, name }),
   createCheckpoint: (path: string, label?: string) => files.call("files.checkpoint.create.v1", { path, label }),
   checkpoints: (path?: string) => files.call("files.checkpoint.list.v1", path ? { path } : {}),
   diff: (id: string) => files.call("files.checkpoint.diff.v1", { id }),

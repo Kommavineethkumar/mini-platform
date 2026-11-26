@@ -386,3 +386,5 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   .filter-chip.active, .file-row.selected { outline: 2px solid Highlight; }
 }
 @media (pointer: coarse) { .file-row { min-height: 44px; } .filter-chip { min-height: 36px; } }
+
+.name-input { width: 100%; box-sizing: border-box; margin-top: 8px; padding: 8px 10px; border: 1px solid var(--line, rgba(128,128,128,.35)); border-radius: 8px; background: transparent; color: inherit; font: inherit; }

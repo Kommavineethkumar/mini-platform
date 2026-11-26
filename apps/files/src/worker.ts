@@ -1,13 +1,15 @@
 import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { BOOKMARK_KEY, CHECKPOINT_PREFIX, MAX_CHECKPOINTS, MAX_CHECKPOINT_TOTAL, MAX_FILE_BYTES, MAX_PREVIEW_BYTES, RECENT_KEY, SNAPSHOT_PREFIX, type Checkpoint, type FileEntry, formatBytes, isPdf, previewOf, contentHash, unifiedDiff } from "./core";
-import { pathSafety, requireSafePath, WORKSPACE } from "./policy";
+import { joinPath, parentPath, pathSafety, requireLeafName, requireSafePath, WORKSPACE } from "./policy";
 
 export type FilesActions = {
   "files.list.v1": { input: { path?: string; includeHidden?: boolean; includeGit?: boolean } | undefined; output: { path: string; entries: FileEntry[] } };
   "files.search.v1": { input: { query: string; path?: string; maxDepth?: number; byteBudget?: number; includeHidden?: boolean }; output: { results: { path: string; kind: string; size: number; snippet?: string; match: "name" | "text" }[]; bytesScanned: number; truncated: boolean } };
   "files.read.v1": { input: { path: string; maxBytes?: number }; output: { path: string; size: number; preview: ReturnType<typeof previewOf> } };
   "files.write.v1": { input: { path: string; content: string; checkpoint?: boolean; createDirs?: boolean }; output: { path: string; bytes: number; checkpointId?: string } };
+  "files.create.v1": { input: { path: string; content?: string }; output: { path: string; bytes: number } };
+  "files.rename.v1": { input: { path: string; name: string }; output: { path: string; from: string } };
   "files.checkpoint.create.v1": { input: { path: string; label?: string }; output: { checkpoint: Checkpoint; deduplicated: boolean } };
   "files.checkpoint.list.v1": { input: { path?: string; limit?: number } | undefined; output: { checkpoints: Checkpoint[] } };
   "files.checkpoint.diff.v1": { input: { id: string }; output: { checkpoint: Checkpoint; diff: string; currentExists: boolean } };
@@ -205,6 +207,8 @@ export default defineWorker<FilesActions>({
       await noteRecent(ctx, path, size, meta.mtime ?? Date.now());
       return { path, size, preview: previewOf(path, content, size, maxBytes) };
     } catch {
+      const image = previewOf(path, "", size); // an image is not text, but it is still an image, not "unreadable"
+      if (image.kind === "image") return { path, size, preview: image };
       return { path, size, preview: { kind: "binary", size, summary: `Binary or unreadable file · ${formatBytes(size)}` } };
     }
   },
@@ -221,6 +225,56 @@ export default defineWorker<FilesActions>({
     await ctx.cap("host.fs", "write", { path: hostPath(path), content: input.content, ...(input.createDirs ? { createDirs: true } : {}) });
     await noteRecent(ctx, path, bytes);
     return { path, bytes, ...(checkpointId ? { checkpointId } : {}) };
+  },
+
+  async "files.create.v1"(input, ctx) {
+    const path = requireSafePath(input?.path);
+    const name = requireLeafName(path.split("/").at(-1));
+    const content = input.content ?? "";
+    if (typeof content !== "string") throw new Error('"content" must be text.');
+    const bytes = new TextEncoder().encode(content).byteLength;
+    if (bytes > MAX_FILE_BYTES) throw new Error(`Files are limited to ${formatBytes(MAX_FILE_BYTES)}.`);
+    const folder = parentPath(path);
+    if (folder) {
+      const parent = await stat(ctx, folder);
+      if (!parent.exists || parent.kind !== "dir") throw new Error(`The folder ${folder} does not exist.`);
+    }
+    if ((await stat(ctx, path)).exists) throw new Error(`"${name}" already exists in this folder.`);
+    await ctx.cap("host.fs", "create", { path: hostPath(path), content });
+    return { path, bytes };
+  },
+
+  async "files.rename.v1"(input, ctx) {
+    const from = requireSafePath(input?.path);
+    if (!from) throw new Error("The workspace folder itself cannot be renamed.");
+    const name = requireLeafName(input.name);
+    const to = requireSafePath(joinPath(parentPath(from), name));
+    if (to === from) return { path: to, from };
+    const source = await stat(ctx, from);
+    if (!source.exists) throw new Error(`${from} no longer exists.`);
+    // A case-only rename ("a.txt" -> "A.txt") stats as "existing" on a case-insensitive disk, so ask the folder listing for the exact name.
+    const caseOnly = to.toLowerCase() === from.toLowerCase();
+    const taken = caseOnly ? (await listWire(ctx, parentPath(from))).some((e) => e.name === name) : (await stat(ctx, to)).exists;
+    if (taken) throw new Error(`"${name}" already exists in this folder.`);
+    if (caseOnly) {
+      // The host never replaces a folder and treats the lowercase twin as existing, so hop through a temporary name.
+      const temp = joinPath(parentPath(from), `.rename-${crypto.randomUUID()}`);
+      await ctx.cap("host.fs", "rename", { path: hostPath(from), to: hostPath(temp) });
+      try { await ctx.cap("host.fs", "rename", { path: hostPath(temp), to: hostPath(to) }); }
+      catch (e) { await ctx.cap("host.fs", "rename", { path: hostPath(temp), to: hostPath(from) }).catch(() => {}); throw e; }
+    } else {
+      await ctx.cap("host.fs", "rename", { path: hostPath(from), to: hostPath(to) });
+    }
+    // Bookmarks, Recent and checkpoints follow a renamed file or folder (and anything inside it).
+    const moved = (p: string) => p === from ? to : p.startsWith(`${from}/`) ? to + p.slice(from.length) : p;
+    const bookmarks = await kv.get<string[]>(ctx, BOOKMARK_KEY) ?? [];
+    if (bookmarks.some((p) => moved(p) !== p)) await kv.set(ctx, BOOKMARK_KEY, bookmarks.map(moved));
+    const recent = await kv.get<{ path: string; size: number; mtime: number }[]>(ctx, RECENT_KEY) ?? [];
+    if (recent.some((r) => moved(r.path) !== r.path)) await kv.set(ctx, RECENT_KEY, recent.map((r) => ({ ...r, path: moved(r.path) })));
+    for (const row of await checkpointRows(ctx)) {
+      if (moved(row.path) !== row.path) await kv.set(ctx, CHECKPOINT_PREFIX + row.id, { ...row, path: moved(row.path) });
+    }
+    return { path: to, from };
   },
 
   async "files.checkpoint.create.v1"(input, ctx) {
