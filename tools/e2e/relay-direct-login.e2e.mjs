@@ -235,7 +235,7 @@ async function setup() {
 
   const cfg = (await hostCall("GET", "/api/v1/relay")).json.config;
   await hostCall("PUT", "/api/v1/relay", { ...cfg, mode: "direct", publicUrl, signInAccount: accountId, originPort: gatewayPort });
-  await hostCall("POST", "/api/v1/relay/start", {}, [400]);
+  await hostCall("POST", "/api/v1/relay/start", {});
   await until("the direct Relay to run", async () => {
     const s = (await hostCall("GET", "/api/v1/relay")).json.status;
     if (s.state === "error") throw Object.assign(new Error(`relay error: ${redact(s.error ?? "")}`), { fatal: true });
@@ -336,7 +336,7 @@ try {
     const wrongHostSameName = await direct("POST", "/_relay/login", { body, headers: { host: "localhost", origin: publicUrl } });
     must(wrongHostSameName.status === 403 && !wrongHostSameName.cookie, `Host without the port: ${wrongHostSameName.status}`);
     const wrongOrigin = await viaProxy("POST", "/_relay/login", { body, headers: { origin: "https://evil.example" } });
-    must(wrongOrigin.status >= 400 && !wrongOrigin.cookie, `wrong Origin: ${wrongOrigin.status} cookie=${Boolean(wrongOrigin.cookie)}`);
+    must(wrongOrigin.status === 403 && !wrongOrigin.cookie, `wrong Origin: ${wrongOrigin.status} cookie=${Boolean(wrongOrigin.cookie)}`);
     return { straight: straight.status, straightLogin: straightLogin.status, wrongHost: wrongHost.status, wrongHostPortless: wrongHostSameName.status, wrongOrigin: wrongOrigin.status };
   });
 
@@ -348,6 +348,15 @@ try {
     must(a.status === 403 && b.status === 403, `with the session: GET ${a.status}, PUT ${b.status}`);
     must(c.status === 403 || c.status === 401, `without a session: ${c.status}`);
     return { get: a.status, put: b.status, anonymous: c.status };
+  });
+
+  await check("a signed-in browser cannot disconnect the account through the gateway", async () => {
+    must(session, "no session from the earlier sign-in");
+    const r = await viaProxy("DELETE", `/api/v1/accounts/${accountId}`, { cookie: session });
+    must(r.status === 403, `DELETE /api/v1/accounts/{id} with the session: ${r.status}`);
+    const list = (await hostCall("GET", "/api/v1/accounts")).json;
+    must(Array.isArray(list) && list.some((a) => a.id === accountId), "the account is gone after the refused DELETE", list);
+    return { delete: r.status, stillConnected: true };
   });
 
   let lockedAt = 0;
