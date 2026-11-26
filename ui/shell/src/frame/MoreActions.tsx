@@ -5,7 +5,7 @@
 import type { JSX } from "preact";
 import { useState } from "preact/hooks";
 import { Checkbox, Dialog, Button, Icon, IconButton, MenuItem, MenuSep, Popover, formatShortcut } from "@mini/kit";
-import { type TopbarAction } from "@mini/types/topbar";
+import type { TopbarAction } from "@mini/types/topbar";
 import { lockedNow } from "../state/audience";
 import { hasChoices, hideAction, moveActionTo, pressTopbarAction, resetActions, showAction, strip } from "../state/topbarActions";
 import "./topbarActions.css";
