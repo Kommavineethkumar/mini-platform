@@ -15,6 +15,8 @@ import { apps as appsSignal, clearSetupDraft, contexts as contextsSignal, patchS
 import { onboarded, relaySessionId } from "../../state/store";
 import { humanError } from "../common/errors";
 import { useAction, useLoad } from "../common/hooks";
+import { teamGaps } from "../common/teamLogic";
+import { TeamWorkspace } from "../common/TeamWorkspace";
 import { type PageProps, leaveOnboarding } from "../common/shell";
 import { fallbackIcon, iconSource } from "../common/svg";
 import { AppIcon, Code, ErrorState, Loading, Page } from "../common/ui";
@@ -678,14 +680,19 @@ function Managed(c: Ctx) {
   const rules = useLoad(() => api.rules(), []);
   const orgRules = (rules.data ?? []).filter((r) => r.source !== "local");
   const act = useAction();
+  // Signed in with nowhere to work: a new portal's operator has no team yet, and an invite may have named no workspace.
+  const gap = teamGaps(tree).find((g) => g.account.id === acct?.id);
+  const noTeam = gap?.kind === "no-org";
   return (
-    <Frame title={org ? `${org.name} manages a few things` : "Your organisation"} sub="These are set by your organisation and show a lock wherever they appear." left={stepText(c)}
+    <Frame title={noTeam ? "Set up your team" : org ? `${org.name} manages a few things` : "Your organisation"}
+      sub={noTeam ? "Your portal is ready. Create the team and its first workspace so there is somewhere to work together." : "These are set by your organisation and show a lock wherever they appear."} left={stepText(c)}
       right={<><Button kind="ghost" onClick={c.back}>Back</Button><Button kind="primary" onClick={c.next}>Continue</Button></>}>
       {!acct ? <Empty icon="org" title="No organisation connected" sub="Go back and connect a portal first." />
         : (
           <>
-            <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}><Pill kind="ok" dot>Connected</Pill><span class="ell" style={{ fontSize: "var(--fs-body)" }}>{acct.user.email} · {acct.portalUrl.replace(/^https?:\/\//, "")}</span></div>
-            <div class="onb-list">
+            {!gap && <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}><Pill kind="ok" dot>Connected</Pill><span class="ell" style={{ fontSize: "var(--fs-body)" }}>{acct.user.email} · {acct.portalUrl.replace(/^https?:\/\//, "")}</span></div>}
+            {gap && <TeamWorkspace gap={gap} />}
+            {!noTeam && <div class="onb-list">
               {[
                 { icon: "shield", title: "Agent rules", sub: orgRules.length ? `${orgRules.length} ${orgRules.length === 1 ? "rule" : "rules"}` : "No organisation rules yet" },
                 { icon: "grid", title: "Required apps", sub: required.length ? required.map((a) => a.manifest.name).join(", ") : "None installed yet" },
@@ -697,8 +704,8 @@ function Managed(c: Ctx) {
                   <span class="muted" style={{ fontSize: textPx(11.5), display: "inline-flex", gap: 5, alignItems: "center", flex: "none" }}><Icon name="lock" size={12} />Set by {org?.name ?? "your organisation"}</span>
                 </div>
               ))}
-            </div>
-            {required.length === 0 && (
+            </div>}
+            {!noTeam && required.length === 0 && (
               <div style={{ display: "flex", gap: 10, alignItems: "center", fontSize: textPx(12.5) }}>
                 <span class="muted" style={{ flex: 1 }}>Required apps are installed when you open the organisation's workspace.</span>
                 <Button size="sm" onClick={() => void act.run(async () => { await refreshApps(); await rules.reload(); })} disabled={act.busy}>Check again</Button>
@@ -765,7 +772,7 @@ export function PortalHelp(c: Ctx & { initialLocation?: "local" | "server"; onCo
             <div class="onb-more-body">
               <div>Replace the example hostname with yours. Run this on the server and point its HTTPS reverse proxy at {DEFAULT_LISTEN}.</div>
               <Code copy>{portalCommand(DEFAULT_LISTEN, false) + " --public-url https://mini.example.com"}</Code>
-              <div class="muted onb-desc">Keep the setup code printed in the terminal. At your portal address, choose Create an account and enter the code to become the operator.</div>
+              <div class="muted onb-desc">Keep the setup code printed in the terminal. At your portal address, choose Create an account and enter the code to become the operator. Mini then asks you to name your team and its first workspace, so there is nothing to set up on the server.</div>
               <div class="muted onb-desc">For a Linux service, the Mini source includes a systemd unit and environment file in <span class="mono">packaging/systemd</span>.</div>
             </div>
           </details>
@@ -778,7 +785,7 @@ export function PortalHelp(c: Ctx & { initialLocation?: "local" | "server"; onCo
                 "docker run -d --name mini-portal --restart unless-stopped -p 127.0.0.1:7420:7420 -v mini-portal:/data -e MINI_PORTAL_PUBLIC_URL=https://mini.example.com mini-portal",
                 "docker logs mini-portal",
               ].join("\n")}</Code>
-              <div class="muted onb-desc">The volume keeps your portal data across restarts. Use the setup code from the logs to create the first account.</div>
+              <div class="muted onb-desc">The volume keeps your portal data across restarts. Use the setup code from the logs to create the first account; Mini then asks you to name your team and its first workspace.</div>
             </div>
           </details>
         </div>

@@ -1,7 +1,7 @@
 // Typed client for the host API (docs/HOST_API.md). Shared by the shell frame and pages.
 // Owner: shell-frame agent (pages agent may request additions in docs/CHANGE_REQUESTS.md).
 import type {
-  ActionInfo, ActivityEvent, ApprovalRequest, OrgPolicyInfo, QuestionAnswer, CatalogEntry, Context, ContextsTree, Decision, Grant, InstalledApp,
+  AccountNode, ActionInfo, ActivityEvent, ApprovalRequest, OrgPolicyInfo, QuestionAnswer, CatalogEntry, Context, ContextsTree, Decision, Grant, InstalledApp,
   InvokeRequest, InvokeResponse, Layout, MiniError, Rule, AppSurfaces, StatusData, SurfaceInfo, WidgetInfo, WidgetState, WidgetUsage, RunningList, RunningRow,
 } from "@mini/types";
 import type { McpServer, McpServersResponse } from "../pages/settings/mcpServersModel";
@@ -394,6 +394,8 @@ export const api = {
   accounts: () => req<any[]>("GET", "/api/v1/accounts"),
   connectAccount: (b: { portalUrl: string; email: string; password: string; inviteToken?: string; name?: string; register?: boolean; setupCode?: string }, init?: RequestInit) => req<any>("POST", "/api/v1/accounts", b, init),
   removeAccount: (id: string) => req("DELETE", `/api/v1/accounts/${id}`),
+  /** Re-read the account's organisations and workspaces from its portal (after something was created there). */
+  refreshAccount: (id: string) => req<AccountNode>("POST", `/api/v1/accounts/${id}/refresh`),
   // Environments are client-local: plain HTTP to this host, never through the relay (an `init` with anything beyond `signal`
   // makes `RelayRpc.request` hand the call to HTTP). Failures reject with a `HostError` (`code`, `message`).
   environments: () => req<{ environments: EnvironmentView[] }>("GET", "/api/v1/environments", undefined, HTTP_ONLY),

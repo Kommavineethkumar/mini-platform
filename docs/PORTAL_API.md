@@ -1060,3 +1060,11 @@ An entry head is `{path, title, kind, share, state, pin, url, author, updatedAt}
 ### Event
 
 `knowledge.updated` goes to every member of the organisation and carries only `{"commit": …}`, never a path. The portal sends it when a sync indexes a new commit or changes the folders. It is not a live push to the Portal app in phase 1: the app reads again when it becomes visible, after a sync it was watching, and on its Refresh button.
+
+## First team and workspace (client flow)
+
+A new portal has no organisation: `register` with a setup code makes the operator account only. A person who accepts an invite that
+names no workspace belongs to an organisation with none. The shell handles both (`ui/shell/src/pages/common/teamLogic.ts`,
+`TeamWorkspace.tsx`): in onboarding's `managed` step and in Settings › Workspaces it shows a form, then calls `POST /orgs`
+(only when there is no organisation) and `POST /orgs/{o}/workspaces`, refreshes the account (`POST /api/v1/accounts/{id}/refresh`) so
+the host's cached `me` knows the new workspace, and switches to it. A member who is not owner or admin sees "ask an owner or admin" instead.

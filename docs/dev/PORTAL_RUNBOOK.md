@@ -10,7 +10,7 @@ Evidence: every step below was run against a disposable portal on port 7434 with
 2. The server prints a one-time **setup code** (25 chars, e.g. `ABCDE-FGHJK-…`). It expires after 24 h, is stored hashed, and is
    consumed by the first registration. Lost it? `mini portal setup-code --rotate --data <dir>` (only while there is no operator).
 3. Before a code is used, `/auth/register` answers 403 `setup_code_required` / `setup_code_invalid`.
-4. In Mini: Onboarding → "A portal" → paste the portal URL, then register with the setup code. That account is the operator.
+4. In Mini: Onboarding → "A portal" → paste the portal URL, then register with the setup code. That account is the operator. A new portal has no organisation and no workspace, so the next screen (the "Set up your team" step) asks for a team name and a first workspace name, creates both, and switches to the workspace. In Settings › Workspaces the same form appears for any signed-in portal that has none.
 5. Check: `GET /health` returns `ok`; `GET /me` with the operator token lists the account. A healthy process alone is not
    enough; step 4 must succeed.
 
