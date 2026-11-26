@@ -4,7 +4,8 @@
 // Node TLS reverse proxy (the deployer's own HTTPS proxy, Host unchanged) that forwards to the gateway on 127.0.0.1.
 //
 // Usage: node tools/e2e/relay-direct-login.e2e.mjs [--binary target/release/mini] [--out DIR]
-// Needs: Chrome (CHROME env or the usual macOS/Linux path) and /usr/bin/openssl for the proxy's self-signed certificate.
+// Needs: the Mini binary (it also runs the accounts server, `mini portal`), Chrome (CHROME env, else tools/chrome-path.mjs) and
+// /usr/bin/openssl for the proxy's self-signed certificate. A missing one stops the run with one line saying what to supply.
 // No network and no Cloudflare: the proxy and both servers listen on loopback only.
 // Exit code 0 when every check passes. Results: <out>/report.json. Passwords, cookies and tokens never reach the output.
 //
@@ -19,21 +20,23 @@
 //  8 the accounts server lists no new device after all of the sign-ins
 import { spawn, execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import https from "node:https";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { selfSigned, startEdge } from "../spike/client-transport/edge.mjs";
+import { chromePath } from "../chrome-path.mjs";
+import { selfSigned, startEdge } from "./lib.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const argv = process.argv;
 const val = (name, fallback) => { const i = argv.indexOf(name); return i >= 0 && !argv[i + 1]?.startsWith("--") ? argv[i + 1] : fallback; };
 const binary = resolve(val("--binary", process.env.MINI_E2E_BINARY ?? join(here, "../../target/release/mini")));
 const outDir = resolve(val("--out", join(tmpdir(), `mini-relay-direct-login-e2e-${new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19)}`)));
-const CHROME = process.env.CHROME ?? (process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "/usr/bin/google-chrome");
+const CHROME = chromePath();
+const OPENSSL = "/usr/bin/openssl";
 const keepTmp = Boolean(process.env.MINI_KEEP_TMP);
 
 // ---- reporting: nothing secret ever printed
@@ -70,6 +73,20 @@ async function until(what, fn, ms = 20000, step = 150) {
     if (Date.now() > end) throw new Error(`timed out after ${ms} ms waiting for ${what}`);
     await sleep(step);
   }
+}
+
+// ---- prerequisites, checked before anything is started (so a miss leaves no process and no temp directory behind)
+{
+  const missing = [];
+  if (!existsSync(binary)) missing.push(`the Mini binary is not at ${binary} (build it with cargo build --release -p mini, or pass --binary / MINI_E2E_BINARY)`);
+  else {
+    // The accounts server is the same binary's `portal` subcommand: a build without it cannot run this script.
+    try { execFileSync(binary, ["portal", "--help"], { stdio: "ignore", timeout: 20000 }); }
+    catch { missing.push(`${binary} cannot run \`mini portal\` (the accounts server); use a build that includes it, or pass --binary`); }
+  }
+  if (!existsSync(CHROME)) missing.push(`Chrome is not at ${CHROME} (set CHROME=/path/to/chrome)`);
+  if (!existsSync(OPENSSL)) missing.push(`${OPENSSL} is missing (the proxy's self-signed certificate needs it)`);
+  if (missing.length) { console.error(`PREREQUISITE MISSING: ${missing.join("; ")}`); process.exit(1); }
 }
 
 // ---- processes and cleanup
@@ -171,6 +188,12 @@ async function portal(method, path, token, body) {
   if (!r.ok) throw new Error(`portal ${method} ${path}: ${r.status} ${redact(text).slice(0, 300)}`);
   return json;
 }
+/** The number of devices the accounts server lists for the user; fails here, with the body, if the answer has no list. */
+async function deviceTotal() {
+  const list = await portal("GET", "/me/devices", userToken);
+  must(Array.isArray(list?.devices), "GET /me/devices returned no devices list", list);
+  return list.devices.length;
+}
 async function hostCall(method, path, body, allow = []) {
   const r = await fetch(host.url + path, { method, headers: { Authorization: `Bearer ${host.shell}`, "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
   const text = await r.text(); let json; try { json = JSON.parse(text); } catch { json = text; }
@@ -183,7 +206,7 @@ const cli = (...args) => {
 };
 
 async function setup() {
-  const portalProc = spawnMini("portal", ["portal", "--data", join(tmpRoot, "portal-data"), "--listen", `127.0.0.1:${portalPort}`], join(tmpRoot, "portal-home"), { MINI_PORTAL_RATE_LIMIT: "off" });
+  const portalProc = spawnMini("portal", ["portal", "--data", join(tmpRoot, "portal-data"), "--listen", `127.0.0.1:${portalPort}`], join(tmpRoot, "portal-home"), { MINI_PORTAL_RATE_LIMIT: "off" }); // off on purpose: the throttle under test is the host's, so a 429 can never come from the accounts server's own limiter
   await startedWith(portalProc, /Mini portal running at/);
   const setupCode = secret(/Setup code:\s*([A-Z0-9-]{20,})/.exec(portalProc.log)?.[1]);
   must(setupCode, "the accounts server printed no setup code");
@@ -218,15 +241,34 @@ async function setup() {
     if (s.state === "error") throw Object.assign(new Error(`relay error: ${redact(s.error ?? "")}`), { fatal: true });
     return s.state === "running";
   }, 30000, 200);
-  deviceCount = (await portal("GET", "/me/devices", userToken)).devices?.length ?? null;
+  deviceCount = await deviceTotal();
 }
 
 const chromeArgs = ["--no-sandbox", "--ignore-certificate-errors"];
+/** Console lines every session on this build shows, pairing link or sign-in alike (checked against a `mini relay pair` session on the same binary):
+ *  the browser asking for /favicon.ico (the gateway has none) and the shell asking /api/v1/relay, which is 403 through the gateway on purpose (check 4). */
+const KNOWN_RESOURCE_NOISE = [
+  { path: "/favicon.ico", status: /\b(401|404)\b/ },
+  { path: "/api/v1/relay", status: /\b403\b/ },
+];
+const isKnownNoise = (text, url) => text.startsWith("Failed to load resource:") && KNOWN_RESOURCE_NOISE.some((n) => url && new URL(url).pathname === n.path && n.status.test(text));
+
+/** What the page reports about itself: uncaught errors, console errors, and any message about Content-Security-Policy. */
+function watchPage(page) {
+  const problems = [];
+  page.on("pageerror", (e) => problems.push(`pageerror: ${e.message ?? e}`));
+  page.on("console", (m) => {
+    const text = m.text();
+    if ((m.type() === "error" || /Content[- ]Security[- ]Policy|Refused to/i.test(text)) && !isKnownNoise(text, m.location()?.url)) problems.push(`console.${m.type()}: ${text}${m.location()?.url ? ` (${m.location().url})` : ""}`);
+  });
+  return problems;
+}
 async function newVisitor() {
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, ignoreHTTPSErrors: true });
   const page = await context.newPage();
+  const problems = watchPage(page); // attached before any navigation
   page.setDefaultTimeout(15000);
-  return { context, page };
+  return { context, page, problems };
 }
 const signInPage = async (page) => {
   await page.goto(`${publicUrl}/`, { waitUntil: "domcontentloaded" });
@@ -251,23 +293,27 @@ try {
     must(r.status === 401 && r.json?.error?.code === "denied", `API: ${r.status} ${redact(r.text).slice(0, 200)}`);
     must(r.json.error.message === "Email or password is incorrect.", "refusal text", r.json);
     must(!r.cookie, "a refused sign-in set a cookie");
-    const { page } = await newVisitor();
+    const { page, context } = await newVisitor();
     await signInPage(page);
     await fillAndSubmit(page, WRONG);
     await page.locator("#signin-status", { hasText: "Email or password is incorrect." }).waitFor({ timeout: 15000 });
+    const held = (await context.cookies(publicUrl)).map((k) => k.name);
+    must(!held.includes("__Host-mini-relay"), "the browser holds a session cookie after a wrong password", held);
     must(await page.locator("#connected").isHidden(), "the connected panel shows after a wrong password");
     must((await page.locator("#password").inputValue()) === "", "the password field keeps the wrong password");
     return { status: r.status };
   });
 
   await check("the right password opens the full shell in Chrome", async () => {
-    const { page, context } = await newVisitor();
+    const { page, context, problems } = await newVisitor();
     await signInPage(page);
     await fillAndSubmit(page, PW);
     await page.locator("#connected:not([hidden])").waitFor({ timeout: 30000 });
     must(/Full access/.test(await page.locator("#scope").innerText()), "scope is not Full access");
     await page.click('a:has-text("Open Full Mini")');
     await page.getByRole("complementary", { name: "Sidebar" }).waitFor({ timeout: 30000 });
+    // From the start of the sign-in page load to the loaded shell: no uncaught page error, no console error, no CSP violation.
+    must(problems.length === 0, `${problems.length} page problem(s) during sign-in and shell load: ${problems.join(" | ")}`, problems);
     must(new URL(page.url()).origin === publicUrl, `the shell is not on the public address: ${new URL(page.url()).origin}`);
     const cookies = await context.cookies(publicUrl);
     const c = cookies.find((k) => k.name === "__Host-mini-relay");
@@ -313,6 +359,7 @@ try {
     const held = await login(EMAIL, PW);
     must(held.status === 429 && !held.cookie, `the right password during the wait: ${held.status} cookie=${Boolean(held.cookie)}`);
     const retryHeader = Number(held.headers["retry-after"]);
+    // The host's own shape (error.code "throttled" and body retryAfter); the accounts server's limiter answers `rate_limited` with detail.retryAfterSec.
     must(held.json?.error?.code === "throttled" && retryHeader > 0 && retryHeader <= 900, `throttled response`, { header: held.headers["retry-after"], body: held.json });
     must(Number(held.json.error.retryAfter) > 0 && Math.abs(Number(held.json.error.retryAfter) - retryHeader) <= 2, "body retryAfter does not match the header", held.json);
     return { statuses: seen, retryAfter: retryHeader };
@@ -345,8 +392,8 @@ try {
   });
 
   await check("the accounts server lists no new device after all of the sign-ins", async () => {
-    const now = (await portal("GET", "/me/devices", userToken)).devices?.length ?? null;
-    must(deviceCount !== null && deviceCount >= 1 && now === deviceCount, `devices before ${deviceCount}, after ${now}`);
+    const now = await deviceTotal();
+    must(deviceCount >= 1 && now === deviceCount, `devices before ${deviceCount}, after ${now}`);
     return { devices: now };
   });
 
