@@ -3,6 +3,7 @@ import { mini } from "@mini/sdk";
 import { useEffect, useState } from "preact/hooks";
 import { assigneeKind, assigneeName, workLabel, workTone } from "./core";
 import type { Task, TaskWork } from "./core";
+import { callInstalled } from "./installed";
 import { blockedByServer, openBlockers } from "./triage";
 
 export function AssigneeMark({ task, size = 20 }: { task: Pick<Task, "assignee" | "assigneeLabel">; size?: number }) {
@@ -64,7 +65,7 @@ const botRunListeners = new Map<string, Set<() => void>>();
 function listAgentRuns(force = false): Promise<RunSnap[]> {
   const now = Date.now();
   if (!force && runsCache && now - runsCache.at < RUNS_TTL_MS) return runsCache.promise;
-  const promise = Promise.resolve(mini.call("agent.runs.list.v1", { limit: 100 }) as Promise<{ runs?: RunSnap[] }>)
+  const promise = callInstalled<{ runs?: RunSnap[] }>("agent.runs.list.v1", { limit: 100 })
     .then((r) => r?.runs ?? [])
     .catch((e) => { runsCache = null; throw e; });
   runsCache = { at: now, promise };

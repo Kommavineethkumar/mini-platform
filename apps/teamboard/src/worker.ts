@@ -6,6 +6,7 @@ import type { Actor, WorkerCtx } from "@mini/sdk/worker";
 import { assignedTo, assigneeUserId, findField, inOrganisation, isBotAssignee, isBotTask, matchesFieldFilter, resolveAssignee, resolveColumn, serverAssignee, slimTask, visibleFields } from "./core";
 import type { Comment, Ctx, FieldDef, Person, SlimTask, Task } from "./core";
 import { NoBoardError, boardApi, workspaceProjects } from "./portal";
+import { installedGuard } from "./installed";
 import { dueSoonWidget, myOpenWidget, notInOrganisation } from "./widgets";
 import type { TaskWidget } from "./widgets";
 import type { BoardApi, PortalClient } from "./portal";
@@ -279,10 +280,10 @@ export default defineWorker<Actions>({
     });
     ctx.log("created task", task.id);
     if (ctx.actor.kind === "user" && isBotTask(task)) {
-      void Promise.resolve().then(() => ctx.invoke("recipes.trigger.event.v1", {
+      void Promise.resolve().then(() => installedGuard(() => ctx.cap("actions.invoke", "list", {}))("recipes.trigger.event.v1").then(() => ctx.invoke("recipes.trigger.event.v1", {
         event: "teamboard.task.assigned",
         payload: { taskId: task.id, title: task.title, assignee: assignedTo(task) },
-      })).catch(() => {});
+      }))).catch(() => {});
     }
     const after = data ?? (await api.board());
     return { task: slimTask(task, after.board.columns, 600, after.board.fields ?? [], after.people) };
@@ -310,10 +311,10 @@ export default defineWorker<Actions>({
     const task = await api.updateTask(id, { ...patch, ...(via ? { via } : {}), ...(via && viaApp ? { viaApp } : {}) });
     ctx.log("updated task", id);
     if (ctx.actor.kind === "user" && isBotAssignee(patch.assignee) && isBotTask(task)) {
-      void Promise.resolve().then(() => ctx.invoke("recipes.trigger.event.v1", {
+      void Promise.resolve().then(() => installedGuard(() => ctx.cap("actions.invoke", "list", {}))("recipes.trigger.event.v1").then(() => ctx.invoke("recipes.trigger.event.v1", {
         event: "teamboard.task.assigned",
         payload: { taskId: task.id, title: task.title, assignee: assignedTo(task) },
-      })).catch(() => {});
+      }))).catch(() => {});
     }
     return { task: slimTask(task, data.board.columns, 600, data.board.fields ?? [], data.people) };
   },
