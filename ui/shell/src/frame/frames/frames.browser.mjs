@@ -1665,6 +1665,280 @@ CASES.sheet = async (page, width) => {
   return problems;
 };
 
+// ------------------------------------------------------------------ Tint (the mock's ui/mock/index.html in its default look)
+
+/** The Tint frame's measurements. Sizes are the mock's: strip 44, card radius 14, a narrow card 18, a sidebar 256, tiles 34. */
+const TINT = { strip: 44, radius: 14, cardRadius: 18, side: 256, tile: 34, inset: 8, topLeft: 76 };
+
+/** The tabbable elements of the Tint chrome grouped by region, in DOM order, with each one's box: the sidebar (or the hidden card), then each pane's strip left to right. */
+const tintTabbables = (page) => page.evaluate(() => {
+  const strips = [...document.querySelectorAll('.shell .tint-strip')].filter((el) => el.getClientRects().length > 0);
+  // The shell draws panes sorted by id, whatever their place on the stage, so the strips' own DOM order is the order to hold.
+  const order = strips;
+  const side = document.querySelector('.shell .tint-side');
+  const all = [...document.querySelectorAll('.shell button, .shell a[href], .shell input, .shell select, .shell textarea, .shell [tabindex]')]
+    .filter((el) => !el.classList.contains('tint-x') && el.tabIndex >= 0 && !el.disabled && !el.closest('[inert]') && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden');
+  const out = [];
+  all.forEach((el, dom) => {
+    const region = side?.contains(el) ? 0 : (() => { const i = order.findIndex((s) => s.contains(el)); return i < 0 ? -1 : i + 1; })();
+    if (region < 0) return;
+    const r = el.getBoundingClientRect();
+    out.push({ dom, region, top: r.top, left: r.left, name: `${el.tagName.toLowerCase()}[${(el.getAttribute('aria-label') || el.textContent || '').trim().slice(0, 24)}]` });
+  });
+  return out;
+});
+
+/** Regions must come in order with no interleaving; within one region each element sits at or after the one before (top, then left, ±2). */
+const tintOrderProblems = (list) => {
+  const problems = [];
+  let seen = -1;
+  const closed = new Set();
+  for (let i = 0; i < list.length; i++) {
+    const e = list[i];
+    if (e.region !== seen) {
+      if (closed.has(e.region)) problems.push(`${e.name} is in region ${e.region}, which already ended (the regions interleave)`);
+      if (seen >= 0) closed.add(seen);
+      if (e.region < seen) problems.push(`${e.name} (region ${e.region}) comes after region ${seen} in the DOM`);
+      seen = e.region;
+    } else if (i > 0) {
+      const p = list[i - 1];
+      const after = e.top > p.top + 2 || (Math.abs(e.top - p.top) <= 2 && e.left >= p.left - 2);
+      if (!after) problems.push(`${e.name} (${Math.round(e.left)},${Math.round(e.top)}) reads before ${p.name} (${Math.round(p.left)},${Math.round(p.top)})`);
+    }
+  }
+  return problems;
+};
+
+/** The colour a custom property paints, as the browser computes it (a probe element, not the property's text). */
+const tintPaint = (page, prop) => page.evaluate((p) => { const el = document.createElement('div'); el.style.cssText = `background-color:var(${p})`; document.querySelector('.shell').append(el); const c = getComputedStyle(el).backgroundColor; el.remove(); return c; }, prop);
+
+/** One pane: a 44px strip directly above a card with the card's radius and the paper fill. */
+const tintPaneProblems = (p, i, ground) => {
+  const problems = [];
+  if (!p.strip || !p.body) return [`pane ${i + 1} has no strip or no card`];
+  if (!near(p.strip.height, TINT.strip)) problems.push(`pane ${i + 1}'s strip is ${Math.round(p.strip.height)} tall, not ${TINT.strip}`);
+  if (!near(p.strip.bottom, p.body.top) || !near(p.strip.left, p.body.left, 2)) problems.push(`pane ${i + 1}'s strip does not sit directly above its card (strip bottom ${Math.round(p.strip.bottom)}, card top ${Math.round(p.body.top)})`);
+  if (p.radius !== TINT.radius) problems.push(`pane ${i + 1}'s card has radius ${p.radius}, not ${TINT.radius}`);
+  if (p.fill !== ground) problems.push(`pane ${i + 1}'s card is ${p.fill}, not --ground (${ground})`);
+  return problems;
+};
+
+CASES.tint = async (page, width) => {
+  const problems = [];
+  const narrow = width <= 760;
+  const coarse = await isCoarse(page);
+  const light = await page.evaluate(() => !document.documentElement.classList.contains('dark'));
+  // Motion stops here so a transition never has to be waited for.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await twoFrames(page);
+  await page.mouse.move(Math.round(width / 2), 400);
+
+  const m = await page.evaluate(() => {
+    const box = (el) => { if (!el) return null; const r = el.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height }; };
+    const shell = document.querySelector('.shell');
+    return {
+      bg: shell ? getComputedStyle(shell).backgroundImage : '',
+      stage: box(document.querySelector('.shell .main')),
+      win: { w: window.innerWidth, h: window.innerHeight },
+      side: box(document.querySelector('.shell .tint-side')),
+      sideShown: !!document.querySelector('.shell .tint-side') && document.querySelector('.shell .tint-side').getClientRects().length > 0 && !document.querySelector('.shell .tint-side').closest('[inert]') && !document.querySelector('.shell .tint-side').hasAttribute('inert'),
+      panes: [...document.querySelectorAll('.shell .pane')].filter((el) => el.getClientRects().length > 0).map((p) => {
+        const body = p.querySelector('.pbody');
+        return { strip: box(p.querySelector('.tint-strip')), body: box(body), radius: body ? parseFloat(getComputedStyle(body).borderTopLeftRadius) : null, fill: body ? getComputedStyle(body).backgroundColor : null };
+      }),
+    };
+  });
+
+  // ---- both widths
+  const gradients = (m.bg.match(/radial-gradient\(/g) || []).length;
+  if (gradients !== 3 || !m.bg.includes('url(')) problems.push(`the frame root's background-image has ${gradients} radial-gradients${m.bg.includes('url(') ? '' : ' and no url('}, wanted 3 and a url(`);
+  const ground = await tintPaint(page, '--ground');
+  if (!m.panes.length) problems.push('no pane is drawn');
+  for (const [i, p] of m.panes.entries()) problems.push(...tintPaneProblems(p, i, ground));
+  if (!m.stage) return [...problems, 'no stage (.main)'];
+  if (!near(m.win.h - m.stage.bottom, TINT.inset)) problems.push(`the stage's bottom is ${Math.round(m.win.h - m.stage.bottom)} from the window's, not ${TINT.inset}`);
+  if (!near(m.win.w - m.stage.right, TINT.inset)) problems.push(`the stage's right is ${Math.round(m.win.w - m.stage.right)} from the window's, not ${TINT.inset}`);
+
+  // DOM order equals visual order, then Tab goes through the first eight in that order.
+  const list = await tintTabbables(page);
+  if (list.length < 8) problems.push(`only ${list.length} tabbable controls in the sidebar and strips`);
+  const orderProblems = tintOrderProblems(list);
+  if (orderProblems.length) problems.push(...orderProblems, `(DOM order: ${list.map((e) => `${e.region}:${e.name}@${Math.round(e.left)},${Math.round(e.top)}`).join(' ')})`);
+  const want = list.slice(0, 8).map((e) => e.name);
+  await page.evaluate(() => { document.body.focus(); window.scrollTo(0, 0); });
+  const tabbed = [];
+  for (let i = 0; i < 16 && tabbed.length < 8; i++) {
+    await page.keyboard.press('Tab');
+    const name = await page.evaluate(() => {
+      const el = document.activeElement;
+      if (!el?.closest('.shell')) return null;
+      const n = `${el.tagName.toLowerCase()}[${(el.getAttribute('aria-label') || el.textContent || '').trim().slice(0, 24)}]`;
+      // A row's close button appears once its row has focus, so it is not in the list taken before.
+      return !el.classList.contains('tint-x') && (el.closest('.tint-side') || el.closest('.tint-strip')) ? n : null;
+    });
+    if (name) tabbed.push(name);
+  }
+  if (JSON.stringify(tabbed) !== JSON.stringify(want)) problems.push(`Tab visits ${JSON.stringify(tabbed)}, the order is ${JSON.stringify(want)}`);
+  await page.evaluate(() => { if (document.activeElement instanceof HTMLElement) document.activeElement.blur(); });
+
+  if (!narrow) {
+    // ---- 1280
+    if (!m.side || !near(m.side.width, TINT.side)) problems.push(`the sidebar is ${m.side ? Math.round(m.side.width) : 'missing'} wide, not ${TINT.side}`);
+    if (!near(m.stage.left, TINT.side)) problems.push(`the stage's left is ${Math.round(m.stage.left)}, not ${TINT.side}`);
+    const r = await page.evaluate(() => {
+      const top = document.querySelector('.shell .tint-top');
+      const tiles = [...document.querySelectorAll('.shell .tint-tile')].filter((el) => el.getClientRects().length > 0).map((el) => { const b = el.getBoundingClientRect(); return [Math.round(b.width), Math.round(b.height)]; });
+      const cur = document.querySelector('.shell .tint-row:has([aria-current="true"])');
+      return { top: top ? top.getBoundingClientRect().left : null, tiles, cur: cur ? getComputedStyle(cur).backgroundColor : null };
+    });
+    // The lab draws no window buttons, so the shell's own `.traffic` mark is put on for a moment: the top row then clears them.
+    await page.evaluate(() => document.querySelector('.shell').classList.add('traffic'));
+    await twoFrames(page);
+    const clear = await page.evaluate(() => document.querySelector('.shell .tint-top')?.getBoundingClientRect().left ?? null);
+    await page.evaluate(() => document.querySelector('.shell').classList.remove('traffic'));
+    if (clear === null || clear < TINT.topLeft - 1) problems.push(`the top row starts at x ${clear === null ? 'none' : Math.round(clear)} under the window buttons (wanted ${TINT.topLeft} or more)`);
+    if (r.top === null) problems.push('no top row');
+    if (!r.tiles.length) problems.push('no tiles');
+    else if (r.tiles.some(([w, h]) => w !== TINT.tile || h !== TINT.tile)) problems.push(`tiles are not ${TINT.tile}x${TINT.tile}: ${JSON.stringify(r.tiles.slice(0, 4))}`);
+    const on = await tintPaint(page, '--tint-strip-on');
+    if (r.cur === null) problems.push('no current row in the lists');
+    else if (r.cur !== on) problems.push(`the current row is ${r.cur}, not --strip-on (${on})`);
+
+    // Two panes: the gap is the grip's width, the unfocused strip is at full opacity, and its lead icon is pressed while the focused one is lit.
+    const two = await page.evaluate(() => {
+      const panes = [...document.querySelectorAll('.shell .pane')].filter((el) => el.getClientRects().length > 0);
+      const grip = document.querySelector('.shell .grip');
+      const lead = (p) => { const g = p.querySelector('.tint-strip .tint-glyph'); return g ? getComputedStyle(g).backgroundColor : null; };
+      const strip = (p) => p.querySelector('.tint-strip');
+      const bodies = panes.map((p) => p.querySelector('.pbody').getBoundingClientRect()).sort((a, b) => a.left - b.left);
+      const aside = panes.findIndex((p) => strip(p)?.hasAttribute('data-aside'));
+      return { n: panes.length, gap: bodies.length > 1 ? bodies[1].left - bodies[0].right : null, grip: grip ? grip.getBoundingClientRect().width : null, aside, opacity: aside >= 0 ? getComputedStyle(strip(panes[aside])).opacity : null, leads: panes.map(lead) };
+    });
+    const press = await tintPaint(page, '--tint-press');
+    const accent = await tintPaint(page, '--accent');
+    if (two.n !== 2) problems.push(`${two.n} panes, wanted 2`);
+    else {
+      if (two.grip === null || !near(two.gap, two.grip)) problems.push(`the gap between cards is ${two.gap === null ? 'none' : Math.round(two.gap)}, the grip is ${two.grip === null ? 'missing' : Math.round(two.grip)}`);
+      if (two.aside < 0) problems.push('neither strip is marked as the unfocused one');
+      else {
+        if (two.opacity !== '1') problems.push(`the unfocused strip's opacity is ${two.opacity}, not 1`);
+        if (two.leads[two.aside] !== press) problems.push(`the unfocused lead icon is ${two.leads[two.aside]}, not --tint-press (${press})`);
+        if (two.leads[1 - two.aside] !== accent) problems.push(`the focused lead icon is ${two.leads[1 - two.aside]}, not --accent (${accent})`);
+      }
+    }
+    // The current row's fill follows the current app's rows: press another row and the fill moves to it (the mock has no sliding mark).
+    const follows = await page.evaluate(() => {
+      const rows = [...document.querySelectorAll('.shell .tint-row')].filter((el) => el.getClientRects().length > 0);
+      const cur = rows.find((r) => r.querySelector('[aria-current="true"]'));
+      const other = rows.find((r) => r !== cur && r.querySelector('.tint-hit'));
+      return { found: !!cur && !!other, name: other?.textContent?.trim().slice(0, 30) };
+    });
+    if (!follows.found) problems.push('no second row to press');
+    else {
+      await page.locator('.shell .tint-row:not(:has([aria-current="true"])) .tint-hit').first().click();
+      const moved = await page.waitForFunction((fill) => { const cur = document.querySelector('.shell .tint-row:has([aria-current="true"])'); return !!cur && getComputedStyle(cur).backgroundColor === fill; }, on, { timeout: 2000 }).then(() => true, () => false);
+      await page.mouse.move(Math.round(width / 2), 400);
+      await twoFrames(page);
+      const rowsOn = await page.evaluate((fill) => [...document.querySelectorAll('.shell .tint-row')].filter((r) => getComputedStyle(r).backgroundColor === fill).length, on);
+      if (!moved) problems.push(`after pressing ${follows.name} the current row did not take the --strip-on fill`);
+      else if (rowsOn !== 1) problems.push(`${rowsOn} rows have the --strip-on fill after pressing ${follows.name}, not 1`);
+    }
+
+    if (light) {
+      // A preset sets the three colours and the desk.
+      await page.evaluate(() => document.documentElement.setAttribute('data-fo-preset', 'mint'));
+      await twoFrames(page);
+      const mint = await page.evaluate(() => { const cs = getComputedStyle(document.documentElement); return [cs.getPropertyValue('--x-tint-a').trim().toLowerCase(), cs.getPropertyValue('--x-desk').trim().toLowerCase()]; });
+      if (mint[0] !== '#d9f2e4' || mint[1] !== '#e0f1e6') problems.push(`preset mint gives --x-tint-a ${mint[0]} and --x-desk ${mint[1]}, not #d9f2e4 and #e0f1e6`);
+      await page.evaluate(() => document.documentElement.setAttribute('data-fo-preset', 'lilac'));
+      await twoFrames(page);
+
+      // The sidebar button hides the sidebar: the stage grows to the left edge and the first strip clears the button.
+      const btn = page.locator('[data-tint-side-btn]');
+      const state = () => page.evaluate(() => { const b = document.querySelector('[data-tint-side-btn]'); const s = b?.closest('.tint-strip'); const st = document.querySelector('.shell .main').getBoundingClientRect(); return { label: b?.getAttribute('aria-label'), pressed: b?.getAttribute('aria-pressed'), left: st.left, pad: s ? parseFloat(getComputedStyle(s).paddingLeft) : null }; });
+      const before = await state();
+      await btn.click();
+      await twoFrames(page);
+      const hidden = await state();
+      if (hidden.label !== 'Sidebar') problems.push(`the sidebar button is labelled "${hidden.label}", not "Sidebar"`);
+      if (hidden.pressed === before.pressed) problems.push('aria-pressed did not flip when the sidebar button was pressed');
+      if (!near(hidden.left, TINT.inset)) problems.push(`with the sidebar hidden the stage's left is ${Math.round(hidden.left)}, not ${TINT.inset}`);
+      if (hidden.pad === null || hidden.pad < 66) problems.push(`with the sidebar hidden the first strip's padding-left is ${hidden.pad}, under 66`);
+      await btn.click();
+      await twoFrames(page);
+      const back = await state();
+      if (back.pressed !== before.pressed || !near(back.left, TINT.side)) problems.push(`pressing the sidebar button again did not restore the sidebar (stage left ${Math.round(back.left)})`);
+    }
+    // One Browser pane: the address field's width, then focused.
+    await reopen(page, { panes: 1 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await twoFrames(page);
+    const field = () => page.evaluate(() => {
+      const pane = [...document.querySelectorAll('.shell .pane')].find((p) => p.getClientRects().length > 0);
+      const f = pane?.querySelector('.tint-field');
+      return pane && f ? { pane: pane.getBoundingClientRect().width, field: f.getBoundingClientRect().width } : null;
+    });
+    const clamp = (lo, pct, hi, w) => Math.min(hi, Math.max(lo, w * pct));
+    const f0 = await field();
+    if (!f0) problems.push('no address field in the single Browser pane');
+    else {
+      const want0 = clamp(200, 0.4, 460, f0.pane);
+      if (!near(f0.field, want0)) problems.push(`the address field is ${Math.round(f0.field)} wide, wanted clamp(200, 40%, 460) = ${Math.round(want0)}`);
+      const pill = page.locator('.shell .tint-field [data-testid="band-pill"]').first();
+      if (await pill.count()) {
+        await pill.click();
+        await twoFrames(page);
+        const f1 = await field();
+        const want1 = clamp(240, 0.52, 600, f1.pane);
+        if (!near(f1.field, want1)) problems.push(`the focused address field is ${Math.round(f1.field)} wide, wanted clamp(240, 52%, 600) = ${Math.round(want1)}`);
+      } else problems.push('no address pill in the field');
+    }
+  } else {
+    // ---- 390
+    if (m.sideShown) problems.push('the sidebar is visible at rest on a narrow window');
+    if (!near(m.stage.left, TINT.inset)) problems.push(`the stage's left is ${Math.round(m.stage.left)}, not ${TINT.inset}`);
+    const first = await page.evaluate(() => { const b = document.querySelector('[data-tint-side-btn]'); const s = document.querySelector('.shell .tint-strip'); const t = [...(s ? s.querySelectorAll('button, a[href], input') : [])].find((el) => el.tabIndex >= 0 && el.getClientRects().length > 0); return { inStrip: !!(b && s?.contains(b)), first: t === b }; });
+    if (!first.inStrip) problems.push('the sidebar button is not in the first strip');
+    else if (!first.first) problems.push('the sidebar button is not the first tabbable element in the first strip');
+    const btn = page.locator('[data-tint-side-btn]');
+    await btn.focus();
+    await btn.click();
+    await twoFrames(page);
+    const open = await page.evaluate(() => { const c = document.querySelector('.shell .tint-side'); const r = c.getBoundingClientRect(); return { left: r.left, top: r.top, radius: parseFloat(getComputedStyle(c).borderTopLeftRadius), expanded: document.querySelector('[data-tint-side-btn]').getAttribute('aria-expanded') }; });
+    if (!near(open.left, 6) || !near(open.top, 6)) problems.push(`the open card is at ${Math.round(open.left)},${Math.round(open.top)}, not 6,6`);
+    if (open.radius !== TINT.cardRadius) problems.push(`the open card has radius ${open.radius}, not ${TINT.cardRadius}`);
+    if (open.expanded !== 'true') problems.push(`the sidebar button's aria-expanded is ${open.expanded} with the card open`);
+    await page.keyboard.press('Escape');
+    await twoFrames(page);
+    const closed = await page.evaluate(() => ({ expanded: document.querySelector('[data-tint-side-btn]').getAttribute('aria-expanded'), focus: document.activeElement === document.querySelector('[data-tint-side-btn]'), inert: document.querySelector('.shell .tint-side').hasAttribute('inert') }));
+    if (closed.expanded !== 'false' || !closed.inert) problems.push('Escape did not close the card');
+    if (!closed.focus) problems.push('focus did not return to the sidebar button after Escape');
+    // A press that starts and is cancelled on the edge zone does not open the card.
+    const edge = await page.evaluate(() => { const e = document.querySelector('.shell .tint-edge'); if (!e) return false; for (const type of ['pointerdown', 'pointercancel']) e.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType: 'touch', pointerId: 9 })); return true; });
+    await twoFrames(page);
+    const still = await page.evaluate(() => document.querySelector('[data-tint-side-btn]').getAttribute('aria-expanded'));
+    if (!edge) problems.push('no edge zone to press');
+    else if (still !== 'false') problems.push('a cancelled press on the edge zone opened the card');
+  }
+
+  if (coarse) {
+    const small = await page.evaluate(() => [...document.querySelectorAll('.shell .tint-side :is(button, a), .shell .tint-strip :is(button, a), .shell .tint-tile')]
+      .filter((el) => el.getClientRects().length > 0 && !el.closest('[inert]') && !el.disabled).map((el) => {
+        const r = el.getBoundingClientRect();
+        let w = r.width, h = r.height;
+        const cs = getComputedStyle(el, '::after');
+        if (cs.content !== 'none' && cs.position === 'absolute') {
+          const grow = (v) => Math.max(0, -(parseFloat(v) || 0));
+          w = Math.max(w, r.width + grow(cs.left) + grow(cs.right)); h = Math.max(h, r.height + grow(cs.top) + grow(cs.bottom));
+        }
+        return { el: `${el.tagName.toLowerCase()}.${(el.getAttribute('class') || '').slice(0, 30)}`, w: Math.round(w), h: Math.round(h) };
+      }).filter((b) => b.w < 44 || b.h < 44));
+    if (small.length) problems.push(`controls under 44px on a coarse pointer: ${JSON.stringify(small).slice(0, 200)}`);
+  }
+  await page.emulateMedia({ reducedMotion: null });
+  return problems;
+};
+
 /** A frame's extra cases, registered as `CASES['<frame> <what>']`: run in light only, at both widths. */
 const extraCasesOf = (frame) => Object.keys(CASES).filter((k) => k.startsWith(`${frame} `));
 
@@ -1880,12 +2154,11 @@ async function newPage(browser, { width, coarse = false, dark = false }) {
 /** Frames whose chrome folds away at rest, also shot open (light only) as <pack>-<width>-light-open.png beside the mock's: what to press in each. */
 const OPEN_SHOTS = { dial: { lab: '.dl-hub', mock: '.hub', settle: 650 }, sheet: { lab: '.mt-pin', mock: '[data-do=pin]', settle: 600 } };
 
-/**
- * Mocks that are not ui/mock/designs/<pack>.html on core.js: their page and the localStorage entries that set the mode.
- * Tint (ui/mock/index.html, on shell.js, which stores prefs as JSON under `mini-mock:<key>`) will add its own entry here.
- */
+/** Mocks that are not ui/mock/designs/<pack>.html on core.js: their page and the localStorage entries that set the mode. */
 const MOCK_PAGES = {
   matte: { file: 'ui/mock/matte/index.html', storage: (mode) => ({ 'matte.theme': mode }) },
+  // The Tint mock is the plain page; its prefs are JSON under `mini-mock:prefs`, and `look: 2` stops its reset (shell.js).
+  tint: { file: 'ui/mock/index.html', storage: (mode) => ({ 'mini-mock:prefs': JSON.stringify({ theme: mode, tint: 'lilac', look: 2, side: 'full', material: 'classic', motion: false }) }) },
 };
 const mockPage = (pack) => MOCK_PAGES[pack] ?? { file: `ui/mock/designs/${pack}.html`, storage: (mode) => ({ 'mini.core.theme': mode }) };
 
@@ -1967,6 +2240,22 @@ async function negativeControls(browser) {
   await runNegative('a bar 20px off its place fails the bar geometry check', async () => {
     const problems = barProblems({ width: 780, height: 64, centre: 0, bottom: SHEET.inset + SHEET.barBottom + 20, trayGap: 38, sheetWidth: 1212 }, false);
     return problems.some((p) => p.includes("bar's bottom")) ? problems : [];
+  });
+
+  // Tint: a card with radius 0 fails the card check, and a list with its DOM order swapped fails the order check (both pure).
+  await runNegative('a Tint card with radius 0 fails the card check', async () => {
+    const box = { left: 256, top: 44, right: 700, bottom: 700, width: 444, height: 656 };
+    const strip = { ...box, top: 0, bottom: 44, height: 44 };
+    const problems = tintPaneProblems({ strip, body: box, radius: 0, fill: 'rgb(255, 255, 255)' }, 0, 'rgb(255, 255, 255)');
+    return problems.some((p) => p.includes('radius')) ? problems : [];
+  });
+  await runNegative('a Tint list with its DOM order swapped fails the order check', async () => {
+    const at = (name, region, top, left) => ({ name, region, top, left });
+    const ok = [at('a', 0, 10, 10), at('b', 0, 50, 10), at('c', 1, 0, 300), at('d', 1, 0, 340)];
+    if (tintOrderProblems(ok).length) return [];
+    const swapped = [ok[1], ok[0], ok[2], ok[3]];
+    const interleaved = [ok[0], ok[2], ok[1], ok[3]];
+    return [...tintOrderProblems(swapped), ...tintOrderProblems(interleaved)].length >= 2 ? ['planted'] : [];
   });
 
   await control('a selector matching no control fails the non-empty guard', (page) =>
