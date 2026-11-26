@@ -150,7 +150,25 @@ async function assertMoreActions(page, width) {
   if (found.length !== 1) return [`${found.length} "More actions" controls drawn in the strip at ${width}px, not 1`];
   if (!found[0].inView) return [`the strip's "More actions" is not wholly inside the window at ${width}px`];
   if (!found[0].live) return [`the strip's "More actions" is disabled or inert at ${width}px`];
-  return [];
+  return assertMoreMenu(page, width);
+}
+
+/** Open the strip's "More actions": its menu lists the lab Browser's declared actions (ui/shell/lab/frames/main.tsx); Escape closes it and returns focus to the button. */
+async function assertMoreMenu(page, width) {
+  const button = page.locator('.lamp-strip button[aria-label="More actions"]');
+  await button.click();
+  const menu = page.locator('[role="menu"]');
+  try { await menu.waitFor({ state: 'visible', timeout: 3000 }); } catch { return [`the strip's "More actions" opened no menu at ${width}px`]; }
+  const titles = await menu.locator('[role="menuitem"]').allTextContents();
+  const problems = [];
+  for (const declared of ['Reload', 'Share']) {
+    if (!titles.some((t) => t.includes(declared))) problems.push(`the "More actions" menu at ${width}px does not list the declared "${declared}" (it lists: ${titles.join(' | ')})`);
+  }
+  await page.keyboard.press('Escape');
+  try { await menu.waitFor({ state: 'detached', timeout: 3000 }); } catch { problems.push(`Escape did not close the "More actions" menu at ${width}px`); }
+  const back = await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.getAttribute('aria-label') === 'More actions');
+  if (!back) problems.push(`focus is not back on "More actions" after Escape at ${width}px`);
+  return problems;
 }
 
 /** Lamp's pane tag: on each pane when two are open, on none when one is. */
@@ -354,6 +372,8 @@ const sameUrl = (a, b) => new URL(a).href === new URL(b).href;
  * - otherwise focus is let go, every scrolled box goes back to the start, and the viewport returns to the visit's width
  *   ("narrowing keeps the chrome live" resizes and focuses). No shared check sets an attribute; a frame case that changes
  *   something a later check could read must reopen the lab, which then counts as another URL.
+ * A passing run does not reset open menus and popovers, the viewport height or hash-only URL changes; that is safe only because
+ * each frame's own case reopens the lab.
  */
 function checksOn(where, page, lab, width) {
   let dirty = false;

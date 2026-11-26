@@ -8,6 +8,7 @@ import { Checkbox, Dialog, Button, Icon, IconButton, MenuItem, MenuSep, Popover,
 import type { TopbarAction } from "@mini/types/topbar";
 import { lockedNow } from "../state/audience";
 import { hasChoices, hideAction, moveActionTo, pressTopbarAction, resetActions, showAction, strip } from "../state/topbarActions";
+import { menuActions } from "../state/topbarActionsModel";
 import "./topbarActions.css";
 
 /** `Mod+N` as people read it: ⌘N on a Mac or iPad, Ctrl+N elsewhere (the kit's `formatShortcut`). */
@@ -23,30 +24,35 @@ export interface MoreActions {
   open: (anchor: HTMLElement) => void;
   /** Whether the menu is open (the button's `aria-expanded`). */
   expanded: boolean;
-  /** How many actions are in the menu because they do not fit. */
+  /** How many actions are in the menu. */
   count: number;
   /** The menu and the Customize dialog when open; render it beside the button. */
   element: JSX.Element;
 }
 
-/** The focused app's "More actions" menu, or null while there is no action strip (no app with actions, or Mini locked). */
-export function useMoreActions(): MoreActions | null {
+/**
+ * The focused app's "More actions" menu, or null while there is no action strip (no app with actions, or Mini locked). It lists
+ * the actions that do not fit in the strip; with `{ all: true }` (a theme frame, which draws no strip) it lists every action the
+ * person has not hidden.
+ */
+export function useMoreActions({ all = false }: { all?: boolean } = {}): MoreActions | null {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [customize, setCustomize] = useState(false);
   const s = strip.value;
   if (!s || lockedNow.value) return null;
   const { model, appId, appName, preview } = s;
+  const listed = menuActions(model, all);
   const press = (a: TopbarAction) => { if (!preview) void pressTopbarAction(appId, a); };
   return {
     open: (anchor) => { const r = anchor.getBoundingClientRect(); setMenu({ x: r.right - MENU_WIDTH, y: r.bottom + 6 }); },
     expanded: !!menu,
-    count: model.more.length,
+    count: listed.length,
     element: (
       <>
         {menu && (
           <Popover x={menu.x} y={menu.y} width={MENU_WIDTH} label={`${appName} actions`} onClose={() => setMenu(null)}>
-            {model.more.map((a) => <MenuItem key={a.id} icon={a.icon} shortcut={a.shortcut ? shortcutLabel(a.shortcut) : undefined} onClick={() => { setMenu(null); press(a); }}>{a.title}</MenuItem>)}
-            {model.more.length > 0 && <MenuSep />}
+            {listed.map((a) => <MenuItem key={a.id} icon={a.icon} shortcut={a.shortcut ? shortcutLabel(a.shortcut) : undefined} onClick={() => { setMenu(null); press(a); }}>{a.title}</MenuItem>)}
+            {listed.length > 0 && <MenuSep />}
             <MenuItem icon="gear" onClick={() => { setMenu(null); setCustomize(true); }}>Customize actions…</MenuItem>
             <MenuItem icon="refresh" disabled={!hasChoices(appId)} onClick={() => { setMenu(null); void resetActions(appId); }}>Reset to default</MenuItem>
           </Popover>

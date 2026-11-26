@@ -58,11 +58,11 @@ export function AccountMenuButton({ class: cls, label, title, children }: { clas
 }
 
 /**
- * "More actions": the default top bar's menu for the focused app (the actions that do not fit, Customize, Reset), from a frame's
- * own button. Nothing is drawn while there is no action strip (no app with actions, or Mini locked).
+ * "More actions": the default top bar's menu for the focused app, from a frame's own button. A frame draws no strip, so the menu
+ * lists every action the person has not hidden (then Customize, Reset). Nothing is drawn while there is no action strip (no app with actions, or Mini locked).
  */
 export function MoreActionsButton({ class: cls, children }: { class: string; children: ComponentChildren }) {
-  const more = useMoreActions();
+  const more = useMoreActions({ all: true });
   if (!more) return null;
   return (
     <>
