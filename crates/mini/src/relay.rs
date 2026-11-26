@@ -164,6 +164,33 @@ fn request(
     path: &str,
     body: Option<&Value>,
 ) -> Result<Value> {
+    let (status, text) = send(runtime, method, path, body)?;
+    if !(200..300).contains(&status) {
+        // The host explains a refused relay config itself (for example a bad public address). Other bodies stay unprinted.
+        if status == 400 && method == "PUT" {
+            if let Some(message) = host_error_message(&text) {
+                bail!("relay request failed (HTTP 400): {message}");
+            }
+        }
+        let hint = match status {
+            401 | 403 => "check the selected profile and restart Mini if its credentials are stale",
+            404 => "check the session ID and that the host supports this relay command",
+            _ => "check relay status in Mini",
+        };
+        bail!("relay request failed (HTTP {status}); {hint}");
+    }
+    serde_json::from_str(&text)
+        .map_err(|_| anyhow!("the local Mini host returned an invalid relay response"))
+}
+
+/// One authenticated request to the local host: the status and the raw body. Shared with `mini accounts`.
+/// Transport errors never carry the underlying error text, which can contain credentials.
+pub(crate) fn send(
+    runtime: &mini_host::RuntimeInfo,
+    method: &str,
+    path: &str,
+    body: Option<&Value>,
+) -> Result<(u16, String)> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .http_status_as_error(false)
         .proxy(None)
@@ -184,32 +211,62 @@ fn request(
             .post(&url)
             .header("Authorization", &auth)
             .send_json(body),
-        _ => unreachable!("relay request method"),
+        _ => unreachable!("host request method"),
     };
-    // Never attach transport/parser errors or API bodies: they can contain credentials.
-    let mut response = response.map_err(|_| {
+    let unreachable = || {
         anyhow!(
             "cannot reach the local Mini host; check that Mini is running for the selected profile"
         )
-    })?;
+    };
+    let mut response = response.map_err(|_| unreachable())?;
     let status = response.status().as_u16();
-    if !(200..300).contains(&status) {
-        let hint = match status {
-            401 | 403 => "check the selected profile and restart Mini if its credentials are stale",
-            404 => "check the session ID and that the host supports this relay command",
-            _ => "check relay status in Mini",
-        };
-        bail!("relay request failed (HTTP {status}); {hint}");
-    }
-    response
+    let text = response
         .body_mut()
-        .read_json()
-        .map_err(|_| anyhow!("the local Mini host returned an invalid relay response"))
+        .read_to_string()
+        .map_err(|_| unreachable())?;
+    Ok((status, text))
+}
+
+/// The host's own message from an error body shaped `{"error": {"code", "message"}}`, if it carries one.
+fn host_error_message(body: &str) -> Option<String> {
+    let value: Value = serde_json::from_str(body).ok()?;
+    let message = value["error"]["message"].as_str()?.trim();
+    (!message.is_empty()).then(|| message.to_string())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_400_body_with_a_message_gives_that_message() {
+        let body =
+            r#"{"error":{"code":"invalid_input","message":"The public address must be https."}}"#;
+        assert_eq!(
+            host_error_message(body).as_deref(),
+            Some("The public address must be https.")
+        );
+    }
+
+    #[test]
+    fn a_400_body_without_a_message_gives_nothing() {
+        for body in [
+            r#"{"error":{"code":"invalid_input"}}"#,
+            r#"{"error":{"code":"x","message":""}}"#,
+            r#"{"error":{"message":7}}"#,
+            r#"{"error":"plain text"}"#,
+            r#"{"ok":false}"#,
+            "[]",
+        ] {
+            assert_eq!(host_error_message(body), None, "{body}");
+        }
+    }
+
+    #[test]
+    fn a_body_that_is_not_json_gives_nothing() {
+        assert_eq!(host_error_message("<html>Bad Request</html>"), None);
+        assert_eq!(host_error_message(""), None);
+    }
 
     fn args(list: &[&str]) -> Result<Option<Args>> {
         parse(lexopt::Parser::from_args(
