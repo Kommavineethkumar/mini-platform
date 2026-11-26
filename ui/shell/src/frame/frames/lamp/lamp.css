@@ -101,8 +101,8 @@
 :root[data-frame="lamp"] .lamp-x:is(:hover, :focus-visible) { color: var(--ink); }
 :root[data-frame="lamp"] .lamp-x:is(:hover, :focus-visible)::after { background: var(--field); }
 :root[data-frame="lamp"] .lamp-light {
-  position: absolute; left: 0; bottom: 8px; width: var(--iw, 0); height: 2px; border-radius: 2px; pointer-events: none;
-  transform: translateX(var(--ix, 0)); background: var(--x-lamp); box-shadow: var(--lamp-glow);
+  position: absolute; left: 0; bottom: 8px; width: var(--i-size, 0); height: 2px; border-radius: 2px; pointer-events: none;
+  transform: translateX(var(--i-pos, 0)); background: var(--x-lamp); box-shadow: var(--lamp-glow);
 }
 :root[data-frame="lamp"] .lamp-light[data-ready] { transition: transform .5s var(--lamp-spring), width .4s var(--lamp-ease); }
 /* While the app in focus works, the light breathes and a brighter pulse runs along it. */

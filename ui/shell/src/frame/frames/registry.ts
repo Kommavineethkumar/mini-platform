@@ -30,7 +30,7 @@ export interface FrameDef {
 //   ../actions       what its controls press: app buttons (open, drag, context menu), close, palette, account menu, "new",
 //                    split, and DragRegion for the chrome that drags the window
 //   ../useCurrent    the current row with a press shown at once and undone when the app does not follow
-//   ../indicator     the sliding mark under the current item (--ix/--iw), scrolled into view only when the current changes
+//   ../indicator     the sliding mark beside the current item on either axis (--i-pos/--i-size), scrolled into view only when the current changes
 //   ../FrameField    Browser's band inside a pane head ("bare" for a field drawn as a line)
 //   ../frames.css    the stage inset (it sets --frame-left/--frame-top), flat panes under any material, the seam
 //                    (--frame-seam*), and the hit box/drawn shape pattern (.frame-hit with --hit/--draw)
