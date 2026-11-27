@@ -189,8 +189,9 @@ export interface CollabRoom<T, A> {
   adopt(entries: { id: string; value: T }[]): Promise<void>;
   /** Writes the portal refused when they were re-sent after a portal restore, kept on this device. */
   unsent(): CollabUnsentWrite[];
-  /** Let kept unsent writes go (those ids, or all). Nothing is sent. */
-  discardUnsent(ids?: string[]): Promise<void>;
+  /** Let kept unsent writes go (those, or all). Nothing is sent. A string is an entry id; an arrangement write is passed as
+   *  the write itself or `{ op: "arr", id }`, since an entry and an arrangement key may share an id. */
+  discardUnsent(writes?: (string | Pick<CollabUnsentWrite, "op" | "id">)[]): Promise<void>;
 
   // presence
   presence(): CollabPeer[];
