@@ -1,5 +1,5 @@
 {
- "SHL-01": "partial",
+ "SHL-01": "full",
  "SHL-02": "full",
  "SHL-03": "full",
  "SHL-04": "full",
@@ -29,7 +29,7 @@
  "SHL-28": "full",
  "SHL-29": "full",
  "SHL-30": "full",
- "SHL-31": "partial",
+ "SHL-31": "full",
  "SHL-32": "full",
  "SHL-33": "full",
  "SHL-34": "full"

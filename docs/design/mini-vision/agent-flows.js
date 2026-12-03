@@ -526,13 +526,102 @@ F['AGT-59'] = [
   c => A('Chat', h('Your choice') + card(`${setn('Allow once', 'perm', 'once', 'primary')} ${setn('Always allow', 'perm', 'always')} ${setn('Reject', 'perm', 'reject')}<p class="a-mut">“Always” is remembered for this folder and shown in your Trust ledger.</p>`)),
   c => A('Chat', stp([['Edit', sv(c, 'perm', 'once') === 'reject' ? 'Rejected by you' : 'Edited budget.test.js', sv(c, 'perm', 'once') === 'reject' ? 'err' : 'ok', 'now']]) + card(`<b>Turn clock</b>${kv([['Used', '0:31 of 3:00'], ['Waiting for you', '0:48 (not counted)']])}<p class="a-mut">Time spent waiting for you does not count against the turn.</p>`))
 ];
-F['AGT-60'] = [
-  c => S('Models', h('Models') + rows([row('Ollama', 'Detected on this Mac · 3 models', btn('Use', 'primary', 'data-flow-next'))]) + acts(btn('Add provider')) ),
-  c => S('Models', h('Add provider') + `<div class="a-grid">${['Anthropic', 'OpenAI-compatible', 'Local runtime'].map((p, i) => card(`<b>${p}</b>${btn(i === 0 ? 'Choose' : 'Choose', i === 0 ? 'primary' : '', 'data-flow-next')}`)).join('')}</div>`),
-  c => S('Models', h('Anthropic') + card(`${fld('API key', 'key', '', 'sk-…')}<p class="a-mut">Stored in Vault, never in a file. Mini shows only the last 4.</p>${nx('Save key')}`)),
-  c => S('Models', h('Anthropic') + card(`<b>Test connection</b>${nx('Test')}`)),
-  c => S('Models', h('Routing per task') + card(`${row('Chat', '', sel('r1', ['Sonnet 5.5', 'Haiku 5.5'], 'Sonnet 5.5'))}${row('Bots', '', sel('r2', ['Sonnet 5.5', 'Haiku 5.5'], 'Haiku 5.5'))}${row('Summaries', '', sel('r3', ['Local', 'Haiku 5.5'], 'Local'))}`), { toast: 'Connected · 410 ms. Routing saved.' })
-];
+// ---- AGT-60: connect a model provider. Provider-specific fields with validation, local runtime scan, a test that can fail four ways, routing with cost, key rotation ----
+const PV = {
+  anthropic: { n: 'Anthropic', sub: 'Claude models over the API', models: ['Sonnet 5.5', 'Haiku 5.5'], pre: 'sk-ant-', ph: 'sk-ant-api03-…', url: 'https://api.anthropic.com', host: 'api.anthropic.com', demo: 'sk-ant-api03-demo-7f2a91c4d8e0' },
+  openai: { n: 'OpenAI', sub: 'GPT models over the API', models: ['Orion 4', 'Orion mini'], pre: 'sk-', ph: 'sk-proj-…', url: 'https://api.openai.com/v1', host: 'api.openai.com', demo: 'sk-proj-demo-3b19c7a2e45f8d' },
+  compat: { n: 'OpenAI-compatible', sub: 'Azure, OpenRouter or your own gateway', models: ['gateway-large', 'gateway-small'], pre: '', ph: 'optional for private gateways', url: 'https://llm.halden.studio/v1', host: 'llm.halden.studio', demo: '' },
+  local: { n: 'Local runtime', sub: 'Ollama, LM Studio or llama.cpp. Never leaves this Mac', models: ['llama3.2', 'qwen2.5-coder', 'nomic-embed'], pre: '', ph: '', url: '127.0.0.1:11434', host: '127.0.0.1:11434', demo: '' }
+};
+const RT = { 'Ollama': ['127.0.0.1:11434', ['llama3.2', 'qwen2.5-coder', 'nomic-embed']], 'LM Studio': ['127.0.0.1:1234', ['qwen2.5-7b-instruct']], 'llama.cpp': ['127.0.0.1:8080', ['gguf from ~/models']] };
+const COST = { 'Sonnet 5.5': 1.4, 'Haiku 5.5': .3, 'Orion 4': 1.2, 'Orion mini': .25, 'gateway-large': .9, 'gateway-small': .2 };
+const provOf = c => sv(c, 'prov', 'anthropic');
+const keyCheck = (p, k) => { k = (k || '').trim(); const P = PV[p]; if (!k) return ['Paste the key from your provider’s dashboard.', false]; if (P.pre && k.indexOf(P.pre) !== 0) return [P.n + ' keys start with ' + P.pre, false]; if (/\s/.test(k)) return ['Remove the spaces inside the key.', false]; if (k.length < 20) return ['That looks too short. Copy the whole key.', false]; return ['Looks right. It is checked when you test.', true]; };
+const urlCheck = u => /^https:\/\/[^\s/]+\.[^\s/]+/.test((u || '').trim()) || /^http:\/\/(127\.0\.0\.1|localhost)/.test((u || '').trim());
+const pinput = (l, k, d, ph, id) => `<div class="a-f"><label for="${id}">${l}</label><div style="display:flex;gap:6px"><input data-bind="${k}" type="password" value="${esc(d || '')}" placeholder="${esc(ph || '')}" autocomplete="off" spellcheck="false" style="flex:1" id="${id}"><button type="button" class="btn" data-peek="${id}" aria-pressed="false">Show</button></div></div>`;
+const modelCost = ms => ms.map(m => COST[m] != null ? COST[m] : 0);
+const rtState = c => { const rt = sv(c, 'rt', 'Ollama'); return { rt, addr: sv(c, 'addr', RT[rt][0]), ms: RT[rt][1] }; };
+const A60 = {
+  start: c => S('Models', h('Models', '', 'Connect a provider, then choose which model does which job.') + card(`<div class="a-rr" style="justify-content:space-between;flex-wrap:wrap"><div><b>Detected on this Mac</b><p class="a-mut">Ollama is running at 127.0.0.1:11434 with 3 models. No key needed.</p></div>${btn('Review', 'primary', 'data-flow-next')}</div>`, 'agent') +
+    rows([row('Built-in routing', 'Used until you connect a provider. Limited to 20 requests a day.', chip('Default')), row('Anthropic', 'Not connected', btn('Add provider', '', 'data-flow-next')), row('OpenAI', 'Not connected', ''), row('OpenAI-compatible', 'Not connected', ''), row('Local runtime', 'Ollama detected, not added yet', chip('Detected', 'agent'))])),
+  pick: c => { c.after(root => root.querySelectorAll('[data-rtset]').forEach(b => b.addEventListener('click', () => { c.state.rt = b.dataset.rtset; delete c.state.addr; }))); return S('Models', h('Add a model provider') + `<div class="a-grid" style="grid-template-columns:repeat(auto-fit,minmax(240px,1fr))"><div class="a-card agent"><b>Detected on this Mac</b>${rows([row('Ollama', '127.0.0.1:11434 · 3 models', btn('Use', 'primary', 'data-flow-next data-set="prov=local" data-rtset="Ollama"')), row('LM Studio', '127.0.0.1:1234 · 1 model', btn('Use', '', 'data-flow-next data-set="prov=local" data-rtset="LM Studio"')), row('llama.cpp', 'Nothing listening on 8080', chip('Not running'))])}<span class="a-mut">Mini scanned localhost ports only. Nothing was sent anywhere.</span></div><div class="a-card"><b>Add a provider</b>${rows(Object.keys(PV).filter(k => k !== 'local').map(k => row(PV[k].n, PV[k].sub, btn('Choose', k === 'anthropic' ? 'primary' : '', 'data-flow-next data-set="prov=' + k + '"'))))}</div></div>`); },
+  form: c => {
+    const p = provOf(c), P = PV[p];
+    c.after(root => {
+      const save = root.querySelector('[data-save]'), msg = root.querySelector('[data-msg]'), St = c.state;
+      const ok = () => {
+        let good = true, t = '';
+        if (p === 'anthropic' || p === 'openai') { const r = keyCheck(p, St['key_' + p] == null ? P.demo : St['key_' + p]); good = r[1]; t = r[0]; }
+        else if (p === 'compat') { const u = St['url_' + p] == null ? P.url : St['url_' + p]; if (!urlCheck(u)) { good = false; t = 'The address must start with https://'; } else t = 'Address looks right. A key is optional for private gateways.'; if (good && !String(St.models == null ? 'gateway-large, gateway-small' : St.models).trim()) { good = false; t = 'List at least one model ID.'; } }
+        else { const r = rtState(c); const n = root.querySelectorAll('[data-ckm]:checked').length; if (!r.addr.trim()) { good = false; t = 'Enter the address the runtime listens on.'; } else if (!n) { good = false; t = 'Tick at least one model to make available.'; } else t = n + ' model' + (n > 1 ? 's' : '') + ' will be available. Nothing leaves this Mac.'; }
+        if (msg) { msg.textContent = t; msg.style.color = good ? '' : 'var(--a-red)'; }
+        if (save) save.disabled = !good;
+      };
+      root.querySelectorAll('[data-bind]').forEach(i => i.addEventListener('input', ok));
+      root.querySelectorAll('[data-ckm]').forEach(i => i.addEventListener('change', ok));
+      root.querySelectorAll('[data-peek]').forEach(b => b.addEventListener('click', () => { const i = root.querySelector('#' + b.dataset.peek); const on = i.type === 'password'; i.type = on ? 'text' : 'password'; b.textContent = on ? 'Hide' : 'Show'; b.setAttribute('aria-pressed', String(on)); }));
+      root.querySelectorAll('[data-pick="rt"]').forEach(b => b.addEventListener('click', () => { const r = RT[b.dataset.v]; c.state.addr = r[0]; const a = root.querySelector('[data-bind="addr"]'); if (a) a.value = r[0]; const box = root.querySelector('[data-models]'); if (box) box.innerHTML = r[1].map(m => `<label class="a-chkl"><input type="checkbox" data-ckm checked> ${esc(m)}</label>`).join(''); root.querySelectorAll('[data-ckm]').forEach(i => i.addEventListener('change', ok)); ok(); }));
+      const sc = root.querySelector('[data-scan]'); if (sc) sc.addEventListener('click', () => { const n = root.querySelector('[data-scanmsg]'); if (n) n.textContent = 'Scanned 127.0.0.1: found ' + root.querySelectorAll('[data-ckm]').length + ' model(s).'; });
+      ok();
+    });
+    if (p === 'local') {
+      const r = rtState(c);
+      return S('Models', h('Add Local runtime', chip('On this Mac'), 'Mini talks to the runtime on localhost. No key, no network.') + card(`${sel('rt', Object.keys(RT), r.rt, 'Runtime')}${fld('Address', 'addr', r.addr, '127.0.0.1:11434')}<div><b>Models found</b> <button type="button" class="btn" data-scan>Scan this Mac</button> <span class="a-mut" data-scanmsg></span></div><div data-models class="a-chks">${r.ms.map(m => `<label class="a-chkl"><input type="checkbox" data-ckm checked> ${esc(m)}</label>`).join('')}</div><p class="a-mut" data-msg role="status"></p>${acts(`<button type="button" class="btn primary" data-flow-next data-save>Save and test</button>`, go(1, 'Back'))}`));
+    }
+    if (p === 'compat') {
+      return S('Models', h('Add OpenAI-compatible provider', '', 'Any endpoint that speaks the OpenAI chat API.') + card(`${fld('Base URL', 'url_compat', sv(c, 'url_compat', P.url), 'https://…/v1')}${pinput('API key (optional)', 'key_compat', sv(c, 'key_compat', ''), P.ph, 'k60')}${fld('Model IDs, comma separated', 'models', sv(c, 'models', 'gateway-large, gateway-small'), 'model-a, model-b')}<details><summary>Extra header</summary>${fld('Header name and value', 'hdr', sv(c, 'hdr', ''), 'x-team: finance')}</details><p class="a-mut">The key goes to Vault. Mini shows only the last 4 characters afterwards.</p><p class="a-mut" data-msg role="status"></p>${acts(`<button type="button" class="btn primary" data-flow-next data-save>Save and test</button>`, go(1, 'Back'))}`));
+    }
+    return S('Models', h('Add ' + P.n, '', P.sub) + card(`${pinput('API key', 'key_' + p, sv(c, 'key_' + p, P.demo), P.ph, 'k60')}<details><summary>Advanced</summary>${fld('Base URL', 'url_' + p, sv(c, 'url_' + p, P.url), P.url)}${fld('Organisation ID (optional)', 'org', sv(c, 'org', ''), 'org-…')}</details><p class="a-mut">Stored in Vault, never in a file. Mini shows only the last 4 characters afterwards.</p><p class="a-mut" data-msg role="status"></p>${acts(`<button type="button" class="btn primary" data-flow-next data-save>Save and test</button>`, go(1, 'Back'))}`));
+  },
+  test: c => {
+    const p = provOf(c), P = PV[p], host = p === 'local' ? rtState(c).addr : (c.state['url_' + p] ? String(c.state['url_' + p]).replace(/^https?:\/\//, '').split('/')[0] : P.host);
+    const labels = [['reach', 'Reach ' + host], ['auth', p === 'local' ? 'Runtime answers' : 'Authenticate'], ['models', 'List models'], ['ping', 'Send a one-token message']];
+    c.after(root => {
+      const list = root.querySelector('.a-steps'), res = root.querySelector('[data-res]'), St = c.state;
+      const lis = () => Array.prototype.slice.call(list.querySelectorAll('li'));
+      const mark = (i, k, t) => { const li = lis()[i]; if (!li) return; li.className = k; li.querySelector('time').textContent = t || ''; };
+      const OUT = {
+        ok: { marks: [['ok', '0.1s'], ['ok', '0.1s'], ['ok', '0.1s'], ['ok', '0.1s']], card: `<div class="a-card ok"><b>Connected · 410 ms</b><p>${P.models.length} model${P.models.length > 1 ? 's' : ''} available: ${esc(P.models.join(', '))}.</p>${acts(nx('Set up routing'), btn('Run again', '', 'data-run'))}</div>` },
+        key: { marks: [['ok', '0.1s'], ['err', '401'], ['idle', ''], ['idle', '']], card: `<div class="a-card err" role="alert"><b>${esc(P.n)} rejected this key</b><p>HTTP 401. The key may have been revoked, belong to another organisation, or have a stray space. Nothing was saved to Vault.</p>${acts(go(2, 'Edit the key', 'primary'), btn('Retry', '', 'data-run'))}</div>` },
+        net: { marks: [['err', 'timeout'], ['idle', ''], ['idle', ''], ['idle', '']], card: `<div class="a-card warn" role="alert"><b>Can’t reach ${esc(host)}</b><p>${p === 'local' ? 'Nothing is listening there. Start the runtime, then retry.' : 'No answer after 3 tries. Check your connection or proxy. The key is kept; the provider stays marked Offline.'}</p>${acts(btn('Retry', 'primary', 'data-run'), go(2, 'Edit the address'))}</div>` },
+        model: { marks: [['ok', '0.1s'], ['ok', '0.1s'], ['err', '0 found'], ['idle', '']], card: `<div class="a-card warn" role="alert"><b>Connected, but no models are available</b><p>${p === 'local' ? 'The runtime has no model pulled. Run “ollama pull llama3.2”, then retry.' : 'This key has no access to any model. Ask your provider admin to enable one.'}</p>${acts(btn('Retry', 'primary', 'data-run'), go(2, 'Use a different key'))}</div>` }
+      };
+      let timers = [];
+      const run = () => {
+        timers.forEach(clearTimeout); timers = [];
+        const o = OUT[St.outcome || 'ok'] || OUT.ok; res.innerHTML = '';
+        lis().forEach((l, i) => mark(i, 'idle', ''));
+        const done = () => { res.innerHTML = o.card; res.querySelectorAll('[data-run]').forEach(b => b.addEventListener('click', run)); };
+        if (window.hub && window.hub.reduced) { o.marks.forEach((m, i) => mark(i, m[0], m[1])); done(); return; }
+        let n = 0; const stepOnce = () => { if (!root.isConnected) return; if (n >= o.marks.length || (n > 0 && o.marks[n - 1][0] === 'err')) { done(); return; } mark(n, 'run', '…'); const k = n; timers.push(setTimeout(() => { if (!root.isConnected) return; mark(k, o.marks[k][0], o.marks[k][1]); n++; timers.push(setTimeout(stepOnce, 120)); }, 320)); };
+        stepOnce();
+      };
+      root.querySelectorAll('[data-run]').forEach(b => b.addEventListener('click', run));
+      root.querySelectorAll('[data-pick="outcome"]').forEach(b => b.addEventListener('click', run));
+      run();
+    });
+    return S('Models', h('Testing ' + P.n) + card(`<b>Test connection</b>${stp(labels.map(l => [l[0], l[1], 'idle', '']))}<div data-res role="status" aria-live="polite"></div>`) + card(`${sel('outcome', [['ok', 'Works'], ['key', 'Key rejected'], ['net', 'Can’t reach'], ['model', 'No models']], sv(c, 'outcome', 'ok'), 'Preview a result')}<span class="a-mut">The mock can’t really call a provider, so choose what the test finds. Each outcome is what Mini would show.</span>`) + acts(go(2, 'Edit settings'), `<button type="button" class="btn" data-run>Run test again</button>`));
+  },
+  route: c => {
+    const p = provOf(c), P = PV[p], ms = P.models.concat(p === 'local' ? [] : ['llama3.2 (Local)']);
+    const defs = [ms[0], ms[Math.min(1, ms.length - 1)], ms[ms.length - 1], ms[0]];
+    const tasks = [['Chat', 'r1'], ['Bots', 'r2'], ['Summaries', 'r3'], ['Tools and search', 'r4']];
+    const total = St => tasks.reduce((s, t, i) => s + (COST[String(sv(St, t[1], defs[i])).replace(' (Local)', '')] || 0), 0);
+    c.after(root => {
+      const upd = () => { const e = root.querySelector('[data-cost]'); if (e) e.textContent = '£' + total(c).toFixed(2); };
+      root.querySelectorAll('[data-pick^="r"]').forEach(b => b.addEventListener('click', () => setTimeout(upd, 0)));
+      const rb = root.querySelector('[data-rot]'), rr = root.querySelector('[data-rotres]');
+      if (rb) rb.addEventListener('click', () => { const k = (c.state.nkey || '').trim(); if (rr) { rr.textContent = k.length < 20 ? 'Paste the new key first (at least 20 characters).' : 'New key works (380 ms). Swapped, and the old key was removed from Vault. Running chats carried on without a break.'; rr.style.color = k.length < 20 ? 'var(--a-red)' : ''; } });
+      const sv2 = root.querySelector('[data-saver]'); if (sv2) sv2.addEventListener('click', () => { const t = root.querySelector('[data-saved]'); if (t) t.textContent = 'Routing saved.'; });
+      upd();
+    });
+    return S('Models', h('Routing per task', chip(P.n, 'ok'), 'Pick the model for each kind of work. You can change this any time.') +
+      card(tasks.map((t, i) => row(t[0], '', sel(t[1], ms.map(m => [m, m]), sv(c, t[1], defs[i]), t[0] + ' model'))).join('') + row('If the provider fails', 'Mini retries twice, then:', sel('fb', ['Local', 'Ask me', 'Stop'], sv(c, 'fb', p === 'local' ? 'Ask me' : 'Local'), 'Fallback')) + `<div class="a-rr" style="justify-content:space-between"><span class="a-mut">Estimated cost per 100 tasks</span><b data-cost>£0.00</b></div>`) +
+      card(p === 'local' ? `<b>Key</b><p class="a-mut">A local runtime has no key to rotate.</p>` : `${row('API key', 'ending 7f2a · added today · stored in Vault', btn('Rotate key…', '', 'data-toggle=".a-rot"'))}<div class="a-rot" hidden><div style="display:grid;gap:8px">${pinput('New key', 'nkey', '', P.ph, 'nk60')}<div class="a-acts"><button type="button" class="btn primary" data-rot>Test and swap</button></div><p class="a-mut" data-rotres role="status">Mini tests the new key first. Only if it works does it replace the old one and delete that from Vault.</p></div></div>`) +
+      acts(`<button type="button" class="btn primary" data-saver>Save routing</button>`, go(0, 'Back to Models')) + `<p class="a-mut" data-saved role="status"></p>`);
+  }
+};
+F['AGT-60'] = [A60.start, A60.pick, A60.form, A60.test, A60.route];
 F['AGT-61'] = [
   c => S('MCP servers', h('MCP servers', btn('Add server', 'primary', 'data-flow-next')) + `<div class="a-card"><p>Tools from other servers join the agent’s tool list.</p></div>`),
   c => S('MCP servers', h('Add MCP server') + card(`${sel('tr', ['stdio', 'HTTP'], 'stdio', 'Type')}${fld('Command or URL', 'mcpCmd', sv(c, 'mcpCmd', 'npx @acme/github-mcp'))}${nx('Next')}`)),
@@ -650,23 +739,150 @@ F['AGT-76'] = [
   c => `<div class="a"><div class="a-main"><div class="a-phone"><b>Mini bot · Telegram</b>${you('Check vendor invoices and tell me what’s over')}${bot('On it. Reading Finance…')}</div>${nx('See it mirror back', '')}</div></div>`,
   c => `<div class="a"><div class="a-main"><div class="a-phone"><b>Mini bot · Telegram</b>${bot('3 vendors over budget. I drafted an email to Northwind.')}${bot('<b>Send it?</b> accounts@northwind.example · can’t be undone')}<div class="a-acts">${btn('Allow once', 'primary')}${btn('Deny')}</div></div><p class="a-mut">Approvals show the same four facts in chat, and on your Mac. Deleting still needs the Mac.</p></div></div>`
 ];
-F['AGT-77'] = [
-  c => A('Chat', h('Computer use', chip('Off')) + card(`<p>Let the agent see your screen and use apps like you would.</p>${row('Screen recording', 'Lets it see', tog(false, 'Screen recording'))}${row('Accessibility', 'Lets it click and type', tog(false, 'Accessibility'))}${nx('Grant desktop access')}`)),
-  c => A('Chat', `<div class="a-scr"><b class="a-mut">Your screen · what the agent sees</b><div class="a-rows">${row('Numbers — Q3.numbers', '', '', 'a-ring')}</div><div class="a-ring" style="padding:8px">Cell C14: £8,420</div>${cur('Agent', 'left:55%;top:98px')}</div>` + stp([['screen', 'Looking at Numbers', 'ok'], ['click', 'Selecting C14', 'run', '…']]) + nx('It asks', '')),
-  c => A('Chat', appr({ title: 'Control “Numbers”', why: 'To read the Q3 total from the open sheet.', what: 'See and click inside Numbers', where: 'Numbers only, not other apps', cost: 'Free', undo: 'Depends on what it clicks', u: 'p', risk: 'high', k: 'ext', btns: acts(btn('Deny'), nx('Allow for Numbers', 'primary')) })),
-  c => A('Chat', `<div class="a-card err" style="display:flex;justify-content:space-between;align-items:center"><div><b>Stopped</b><p>Esc, the Stop pill, or Ctrl+Option+Esc always works. The agent let go of the mouse.</p></div>${chip('Esc', 'red')}</div>` + stp([['click', 'Selecting C14', 'ok'], ['stop', 'Stopped by you', 'err', 'now']]))
-];
-F['AGT-78'] = [
-  c => frame('portal', 'Team bots', h('Team bots · Halden Studio') + rows([row('Finance helper', 'Finance team · 12 users this week', btn('Use', 'primary', 'data-flow-next')), row('Release notes', 'Engineering · 8 users', btn('Use')), row('Onboarding buddy', 'People · 5 users', btn('Use'))])),
-  c => A('Chat', h('Finance helper', chip('Team bot', 'ext'), 'Shared by Finance') + thread(you('Check the Q3 invoices')) + comp({ ph: 'Reply…' }) + nx('Send', '')),
-  c => A('Chat', h('Finance helper') + card(`<b>Running on shared compute</b>${kv([['Pool', 'Halden pool · 4 slots'], ['Your budget', '£18 of £30 this month'], ['Queue', 'You are next']])}<div class="a-pb"><i style="width:60%"></i></div>`, 'ext'))
-];
-F['AGT-79'] = [
-  c => frame('portal', 'Joint runs', h('Start a joint run') + card(`${fld('Task', 'jTask', sv(c, 'jTask', 'Reconcile Q3 spend with Ops'))}${sel('jTeam', ['Operations', 'People'], sv(c, 'jTeam', 'Operations'), 'With team')}${nx('Ask ' + esc(sv(c, 'jTeam', 'Operations')))}`)),
-  c => frame('portal', 'Joint runs', h('Waiting for both teams') + rows([row('Finance (you)', 'Approved by you', chip('Approved', 'ok')), row(esc(sv(c, 'jTeam', 'Operations')), 'Waiting for their lead', chip('Waiting', 'amb'))]) + nx('Their lead approves', '')),
-  c => frame('portal', 'Joint runs', h('Progress') + `<div class="a-card"><b>Finance</b><div class="a-pb"><i style="width:80%"></i></div><b>${esc(sv(c, 'jTeam', 'Operations'))}</b><div class="a-pb"><i style="width:45%"></i></div></div>` + nx('Reconcile', '')),
-  c => frame('portal', 'Joint runs', h('Reconcile or cancel') + `<div class="a-grid">${card('<b>Finance result</b><p>3 vendors over budget.</p>')}${card('<b>' + esc(sv(c, 'jTeam', 'Operations')) + ' result</b><p>2 vendors over budget.</p>')}</div><p class="a-mut">One difference to settle: Brightside Cabs.</p>` + acts(btn('Reconcile', 'primary'), btn('Cancel the joint run', 'ghost')))
-];
+// ---- helper: a screen that repaints itself on state change (events by data-act, focus kept) ----
+const live = (c, build, onAct, onKey) => {
+  c.after(root => {
+    let last = '';
+    const paint = () => { root.innerHTML = build(); wire(c)(root); const f = last && root.querySelector('[data-act="' + last + '"]'); if (f && f.focus) f.focus(); };
+    root.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-act]'); if (!b || b.disabled) return; last = b.getAttribute('data-act'); if (onAct(last, b) !== false) paint(); });
+    if (onKey) root.addEventListener('keydown', e => { const a = onKey(e); if (a) { e.preventDefault(); last = ''; if (onAct(a, null) !== false) paint(); } });
+  });
+  return build();
+};
+const act = (l, a, k) => btn(l, k || '', `data-act="${a}"`);
+const segA = (g, opts, cur, lab) => `<div class="a-pick seg" role="group" aria-label="${esc(lab || g)}">${opts.map(([v, t]) => `<button type="button" data-act="${g}:${v}" aria-pressed="${v === cur}">${t}</button>`).join('')}</div>`;
+const swa = (on, l, a) => `<button type="button" role="switch" class="a-tog" aria-checked="${!!on}" aria-label="${esc(l)}" data-act="${a}"><i></i></button>`;
+try { const st = document.createElement('style'); st.setAttribute('data-agent-flows-3', ''); st.textContent = `
+.a-chks{display:grid;gap:4px}.a-chkl{display:flex;gap:8px;align-items:center;font-size:13px}.a-rot[hidden]{display:none}.a-f>label{font-size:12px;color:var(--muted)}
+.a-pt{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:0 0 8px;border-bottom:1px solid var(--hair);font-size:12.5px}.a-pt b{font-size:13px}
+.x77-desk{position:relative;min-height:230px;border-radius:12px;overflow:hidden;background:linear-gradient(135deg,var(--stage-a),var(--stage-b));padding:12px}
+.x77-win{position:absolute;border-radius:9px;background:var(--surface);box-shadow:0 0 0 .5px var(--hair-2),0 10px 26px -10px rgba(0,0,0,.4);overflow:hidden}
+.x77-win>header{display:flex;gap:6px;align-items:center;height:22px;padding:0 8px;background:var(--win-bar);font-size:11px;color:var(--muted)}.x77-win>header i{width:8px;height:8px;border-radius:50%;background:var(--hair-2)}
+.x77-grid{display:grid;grid-template-columns:34px repeat(3,1fr);font-size:11.5px}.x77-grid>span{padding:3px 8px;border-bottom:1px solid var(--hair);border-right:1px solid var(--hair);white-space:nowrap}.x77-grid .h{background:var(--surface-2);color:var(--muted);font-weight:600}
+.x77-grid .sel{outline:2px solid var(--accent);outline-offset:-2px;background:var(--accent-wash);font-weight:600}
+.x77-box{position:absolute;border:1.5px dashed var(--wild);border-radius:5px;pointer-events:none;background:var(--wild-wash)}.x77-box em{position:absolute;left:-1px;top:-17px;padding:1px 5px;border-radius:4px;background:var(--wild);color:#fff;font:600 9.5px/1.5 var(--mono);font-style:normal;white-space:nowrap}
+.x77-mask{position:absolute;display:grid;place-items:center;background:repeating-linear-gradient(135deg,rgba(0,0,0,.55) 0 8px,rgba(0,0,0,.4) 8px 16px);color:#fff;font:600 11px var(--mono);border-radius:9px}
+.x77-pill{position:absolute;z-index:6;left:50%;top:8px;transform:translateX(-50%);display:flex;align-items:center;gap:8px;padding:3px 4px 3px 12px;border-radius:999px;background:#0b0b0e;color:#fff;font-size:12px;white-space:nowrap}.x77-pill i{width:7px;height:7px;border-radius:50%;background:#ffa766}.x77-pill button{border:0;border-radius:999px;padding:3px 11px;background:#c42b1c;color:#fff;font-weight:600;cursor:pointer}
+.x77-desk .a-cur{transition:left .5s,top .5s}.x77-rel .a-cur{transition:opacity .4s}
+.x78-slots{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}.x78-slots>div{padding:8px;border-radius:9px;border:1px solid var(--hair-2);background:var(--surface);font-size:11.5px;display:grid;gap:2px;min-height:54px}.x78-slots .busy{background:var(--surface-2)}.x78-slots .me{border-color:var(--wild);background:var(--wild-wash)}.x78-slots .off{opacity:.45;border-style:dashed}
+.x78-mt{height:10px;border-radius:5px;background:var(--hair);overflow:hidden}.x78-mt i{display:block;height:100%;background:var(--accent)}.x78-mt.hot i{background:var(--a-red)}
+.x79-two{display:grid;grid-template-columns:1fr 1fr;gap:10px}@media (max-width:720px){.x79-two{grid-template-columns:1fr}}
+.x79-cmp{width:100%;border-collapse:collapse;font-size:12.5px}.x79-cmp th,.x79-cmp td{padding:7px 8px;border-bottom:1px solid var(--hair);text-align:left;vertical-align:top}.x79-cmp th{font:600 10.5px var(--mono);text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}.x79-cmp tr.diff{background:var(--a-amb-w)}
+`; document.head.appendChild(st); } catch (e) { /* styles optional */ }
+const pfr = (act2, main, o) => frame('portal', act2, `<div class="a-pt"><b>Halden Studio</b><span class="a-mut">portal.halden.studio</span>${chip('Member', 'you')}<span class="a-sp"></span><span class="a-mut">Priya Nair</span></div>` + main, o);
+
+// ---- AGT-77: computer use ----
+const MAC_PERM = { scr: ['Screen recording', 'Lets it see the apps you allow.', '“Mini” would like to record this computer’s screen.', 'Mini only looks while the agent is controlling an app you approved, and masks password fields.'], acc: ['Accessibility', 'Lets it click and type for you.', '“Mini” would like to control this computer using accessibility features.', 'You can turn this off any time in System Settings › Privacy & Security.'] };
+const app77 = (i, view, st) => {
+  const pts = [[70, 8], [60, 53], [60, 53], [60, 53]], p = pts[Math.min(i, 3)], agent = view === 'agent';
+  const grid = ['A', 'B', 'C'].map(x => `<span class="h">${x}</span>`).join('');
+  const rowsH = [['12', 'Lumen Hosting', '£3,010', '£2,700'], ['13', 'Brightside Cabs', '£1,086', '£1,000'], ['14', 'Northwind Print', '£8,420', '£7,180']].map(r => `<span class="h">${r[0]}</span>${[1, 2, 3].map((k) => `<span class="${r[0] === '14' && k === 2 && i >= 2 ? 'sel' : ''}">${esc(r[k])}</span>`).join('')}`).join('');
+  return `<div class="x77-desk" role="img" aria-label="${agent ? 'What the agent sees: Numbers is visible, Mail is masked' : 'Your screen: Numbers in front, Mail behind'}">
+    <div class="x77-win" style="left:46%;top:36px;right:12px;height:150px;opacity:${agent ? .5 : 1}"><header><i></i><i></i><i></i>Mail · Draft reply</header><div style="padding:10px"><span class="a-mut">To: accounts@northwind.example</span></div></div>
+    ${agent ? `<div class="x77-mask" style="left:46%;top:36px;right:12px;height:150px">Mail · not shared</div>` : ''}
+    <div class="x77-win" style="left:12px;top:44px;width:56%;height:150px"><header><i></i><i></i><i></i>Q3.numbers</header><div class="x77-grid"><span class="h"></span>${grid}${rowsH}</div></div>
+    ${agent ? `<div class="x77-box" style="left:12px;top:44px;width:56%;height:22px"><em>toolbar · 12 controls</em></div><div class="x77-box" style="left:calc(12px + 34px + 28%);top:112px;width:calc(22% - 6px);height:21px"><em>cell C14 · £8,420</em></div><div class="x77-box" style="left:12px;top:44px;width:56%;height:150px;background:none;border-style:solid;opacity:.5"><em style="top:auto;bottom:-17px">Numbers · allowed</em></div>` : ''}
+    ${cur('Agent', `left:${p[0]}%;top:${p[1] + 60}px;${st === 'stopped' ? 'opacity:0' : ''}`)}</div>`;
+};
+const ACT77 = [['screen', 'Looking at Numbers', 'one frame, 1024 by 640'], ['move', 'Moving to cell C14', ''], ['click', 'Selecting C14', 'cell highlighted'], ['read', 'Reading the value', '£8,420']];
+const A77 = {
+  grant: c => {
+    const P = () => (c.state.p77 = c.state.p77 || { scr: false, acc: false, dlg: '' });
+    return live(c, () => { const p = P(), n = (p.scr ? 1 : 0) + (p.acc ? 1 : 0), d = p.dlg && MAC_PERM[p.dlg];
+      return A('Chat', h('Computer use', chip(n === 2 ? 'On' : n ? 'Half set up' : 'Off', n === 2 ? 'ok' : n ? 'warn' : '')) + card(`<p>Let the agent see your screen and use apps the way you would. macOS asks you for two permissions, and both stay yours to revoke.</p>${['scr', 'acc'].map(k => row(MAC_PERM[k][0], MAC_PERM[k][1], swa(p[k], MAC_PERM[k][0], 'perm:' + k))).join('')}<div class="a-mut" role="status">${n === 2 ? 'Both granted. The agent still asks before it controls each app.' : n ? 'One more permission to go.' : 'Nothing is granted yet. Turn each on; macOS will ask.'}</div>${acts(nx('Grant desktop access'))}`), { over: d ? sheet(esc(d[2]), `<p class="a-mut">${esc(d[3])}</p><p class="a-mut">System prompt from macOS, shown here as it appears.</p>`, [act('Don’t allow', 'deny'), act('Open System Settings', 'allow', 'primary')]) : '' }); },
+      a => { const p = P(); if (a.indexOf('perm:') === 0) { const k = a.slice(5); if (p[k]) p[k] = false; else p.dlg = k; } else if (a === 'allow') { p[p.dlg] = true; p.dlg = ''; } else if (a === 'deny') p.dlg = ''; },
+      e => e.key === 'Escape' && P().dlg ? 'deny' : '');
+  },
+  see: c => {
+    const P = c.state.p77 || { scr: true, acc: true };
+    if (!(P.scr && P.acc)) return A('Chat', h('Computer use', chip('Off')) + card(`<b>Mini can’t see or control your screen yet</b><p class="a-mut">${P.scr ? '' : 'Screen recording is off. '}${P.acc ? '' : 'Accessibility is off. '}Turn them on first.</p>${acts(go(0, 'Back to permissions', 'primary'), nx('Skip for now', ''))}`, 'warn'));
+    return live(c, () => { const i = c.state.i77 || 0, view = c.state.v77 || 'you';
+      return A('Chat', h('Agent is using the computer', chip('Numbers', 'agent'), 'Frame by frame, only inside the app you allowed.') + `<div class="a-acts">${segA('view', [['you', 'What you see'], ['agent', 'What the agent sees']], view, 'View')}<span class="a-sp"></span>${act('Next action ▸', 'next', 'primary')}${act('Play all', 'all')}${act('Replay', 'reset')}</div>` + app77(i, view) + `<div class="x77-pill" style="position:static;transform:none;align-self:flex-start"><i></i>Controlling Numbers<button type="button" data-act="stop-demo" aria-label="Stop the agent (Esc)">Stop</button></div>` + stp(ACT77.map((a, k) => [a[0], a[1], k < i ? 'ok' : k === i ? 'run' : 'idle', a[2]])) + `<div class="a-acts">${nx('It asks for another app', '')}</div>`); },
+      a => { const s = c.state; if (a === 'next') s.i77 = Math.min(3, (s.i77 || 0) + 1); else if (a === 'all') s.i77 = 3; else if (a === 'reset') s.i77 = 0; else if (a.indexOf('view:') === 0) s.v77 = a.slice(5); else if (a === 'stop-demo') { s.i77 = 0; } });
+  },
+  appr: c => live(c, () => {
+    const G = c.state.g77 = c.state.g77 || { numbers: '', mail: '' }, askMail = G.numbers && G.numbers !== 'deny';
+    const lab = { once: 'Allowed once', task: 'Allowed for this task', deny: 'Denied', '': 'Ask' }, cl = { once: 'ok', task: 'ok', deny: 'red', '': 'amb' };
+    const card1 = !G.numbers ? appr({ title: 'Control “Numbers”', why: 'To read the Q3 total from the open sheet.', what: 'See and click inside Numbers', where: 'Numbers only, not other apps', cost: 'Free', undo: 'Depends on what it clicks', u: 'p', risk: 'high', k: 'ext', btns: acts(act('Deny', 'g:numbers:deny'), act('Allow once', 'g:numbers:once'), act('Allow for this task', 'g:numbers:task', 'primary')) })
+      : (askMail && !G.mail) ? appr({ title: 'Control “Mail”', why: 'To paste £8,420 into your draft reply to Northwind. This is a different app, so it needs its own yes.', what: 'See and type inside Mail', where: 'Mail only. It can’t send.', cost: 'Free', undo: 'Draft stays unsent', u: 'y', risk: 'med', k: 'ext', btns: acts(act('Deny', 'g:mail:deny'), act('Allow once', 'g:mail:once'), act('Allow for this task', 'g:mail:task', 'primary')) })
+      : card(`<b>${G.numbers === 'deny' ? 'Numbers denied: the agent stopped there' : G.mail === 'deny' ? 'Mail denied: it will give you the total in chat instead' : 'Both apps decided'}</b><p class="a-mut">${G.numbers === 'deny' ? 'Without Numbers it can’t read the sheet. It asks you to paste the value.' : G.mail === 'deny' ? 'Nothing was typed into Mail. The agent leaves the total in the chat and carries on.' : 'The agent can now use both apps for this task only.'}</p>`, G.numbers === 'deny' || G.mail === 'deny' ? 'warn' : 'ok');
+    return A('Chat', h('Approvals are per app', '', 'Control of one app never carries to the next.') + card1 + `<b>Apps the agent can control</b>` + rows([row('Numbers', '', chip(lab[G.numbers], cl[G.numbers])), row('Mail', askMail ? '' : 'Asked only after Numbers', chip(lab[G.mail], cl[G.mail])), row('Terminal, System Settings, Passwords', 'Never controllable by the agent', chip('Never', 'red'))]) + `<div class="a-acts">${act('Start over', 'g:reset')}${nx('Keep going', '')}</div>`);
+  }, a => { const G = c.state.g77; if (a === 'g:reset') { G.numbers = ''; G.mail = ''; } else { const [, app, v] = a.split(':'); G[app] = v; } }),
+  stop: c => live(c, () => {
+    const s = c.state, st = s.s77 || 'run';
+    const run = st === 'run';
+    const body = run ? `<div class="x77-pill" style="position:static;transform:none;align-self:flex-start"><i></i>Controlling Mail · step 7 of 9<button type="button" data-act="stop" aria-label="Stop the agent (Esc)">Stop (Esc)</button></div>`
+      : `<div class="a-card err" role="status"><div class="a-rr" style="justify-content:space-between"><div><b>${st === 'revoked' ? 'Access revoked' : 'Stopped by you'}</b><p>${st === 'revoked' ? 'Numbers and Mail are back to Ask. The agent can’t see or touch either until you allow it again.' : 'The agent let go of the mouse and keyboard at once. Nothing it already did was undone.'}</p></div>${chip(st === 'revoked' ? 'Revoked' : 'Esc', 'red')}</div></div>`;
+    return A('Chat', h(run ? 'Agent is typing in Mail' : st === 'revoked' ? 'Computer use is paused' : 'Stopped', chip(run ? 'Running' : 'Stopped', run ? 'agent' : 'red')) + body + `<div class="x77-desk x77-rel" style="min-height:150px"><div class="x77-win" style="left:12px;top:14px;right:12px;height:110px"><header><i></i><i></i><i></i>Mail · Draft reply</header><div style="padding:10px;display:grid;gap:4px"><span class="a-mut">To: accounts@northwind.example</span><span>Hello, the Q3 total for Northwind Print is £8,420${run ? '<span class="a-caret">' : ''}${run ? '</span>' : ''}</span></div></div>${cur('Agent', `left:62%;top:78px;${run ? '' : 'opacity:0'}`)}</div>` +
+      stp([['screen', 'Looking at Numbers', 'ok'], ['click', 'Selecting C14', 'ok'], ['copy', 'Copying £8,420', 'ok'], ['type', 'Typing the reply in Mail', run ? 'run' : 'err', run ? '…' : 'stopped'], ['click', 'Review the draft', 'idle'], ['stop', 'Hand control back', run ? 'idle' : 'ok']]) +
+      (run ? `<p class="a-mut">Three ways to stop, all instant: this button, Esc, or Ctrl+Option+Esc, which works even when Mini is not in front.</p>` : `<div class="a-acts">${st === 'revoked' ? act('Allow again', 'resume', 'primary') : act('Resume where it left off', 'resume', 'primary')}${st === 'revoked' ? '' : act('Revoke access to Numbers and Mail', 'revoke')}</div>`));
+  }, a => { const s = c.state; if (a === 'stop') s.s77 = 'stopped'; else if (a === 'resume') s.s77 = 'run'; else if (a === 'revoke') s.s77 = 'revoked'; }, e => e.key === 'Escape' && (c.state.s77 || 'run') === 'run' ? 'stop' : '')
+};
+F['AGT-77'] = [A77.grant, A77.see, A77.appr, A77.stop];
+
+// ---- AGT-78: team bots and shared compute ----
+const BOTS = [{ id: 'fin', n: 'Finance helper', team: 'Finance', users: 12, model: 'Sonnet 5.5', st: 'ok', d: 'Reads invoices and budgets and flags overspend. Can’t send email or delete anything.', tools: ['Files (read)', 'Notes (read)', 'Sheets (read)'], cost: 'about £0.18 per run' },
+  { id: 'rel', n: 'Release notes', team: 'Engineering', users: 8, model: 'Haiku 5.5', st: 'ok', d: 'Drafts release notes from merged pull requests.', tools: ['Repo (read)', 'Notes (write)'], cost: 'about £0.04 per run' },
+  { id: 'onb', n: 'Onboarding buddy', team: 'People', users: 5, model: 'Haiku 5.5', st: 'paused', d: 'Answers new-starter questions from the handbook.', tools: ['Handbook (read)'], cost: 'about £0.03 per run' }];
+const A78 = {
+  list: c => {
+    c.after(root => { const q = root.querySelector('[data-bind="q78"]'); if (q) q.addEventListener('input', () => { const t = q.value.trim().toLowerCase(); root.querySelectorAll('[data-bot]').forEach(r => { r.hidden = !!t && r.getAttribute('data-bot').toLowerCase().indexOf(t) < 0; }); }); });
+    return live(c, () => { const s = c.state, team = s.t78 || 'All', sel0 = BOTS.find(b => b.id === (s.sb78 || 'fin')) || BOTS[0], list = BOTS.filter(b => team === 'All' || b.team === team);
+      const detail = `<aside class="a-card ${sel0.st === 'paused' ? 'warn' : ''}" aria-label="${esc(sel0.n)} details"><b>${esc(sel0.n)}</b> ${chip(sel0.st === 'paused' ? 'Paused' : 'Online', sel0.st === 'paused' ? 'amb' : 'ok')}<p>${esc(sel0.d)}</p>${kv([['Owner', esc(sel0.team) + ' team'], ['Model', esc(sel0.model)], ['Can use', esc(sel0.tools.join(', '))], ['Usage', sel0.users + ' people this week'], ['Cost', esc(sel0.cost)]])}${sel0.st === 'paused' ? `<p class="a-mut">Paused by People until Monday. Mini can’t start it.</p>${act('Notify me when it is back', 'notify')}${s.n78 ? '<span class="a-mut" role="status"> You will get a toast when it is back.</span>' : ''}<div class="a-acts">${btn('See a running bot instead', '', 'data-flow-next data-set="bot=fin"')}</div>` : btn('Use ' + esc(sel0.n), 'primary', `data-flow-next data-set="bot=${sel0.id}"`)}</aside>`;
+      return pfr('Team bots', h('Team bots', chip(BOTS.length + ' shared with you')) + `<div class="a-acts"><label class="a-f" style="flex:1;min-width:150px"><span>Search bots</span><input data-bind="q78" value="${esc(s.q78 || '')}" placeholder="Name or team"></label>${segA('team', [['All', 'All'], ['Finance', 'Finance'], ['Engineering', 'Engineering'], ['People', 'People']], team, 'Team')}</div><div class="a-grid" style="grid-template-columns:minmax(0,1.3fr) minmax(0,1fr)"><div class="a-rows">${list.map(b => `<div class="a-row${b.id === sel0.id ? ' on' : ''}" data-bot="${esc(b.n + ' ' + b.team)}"><div class="a-rt"><b>${esc(b.n)}</b><span>${esc(b.team)} · ${b.users} users this week</span></div><div class="a-rr">${b.st === 'paused' ? chip('Paused', 'amb') : ''}${act(b.id === sel0.id ? 'Selected' : 'Details', 'sel:' + b.id)}</div></div>`).join('') || '<div class="a-row"><span class="a-mut">No bot matches.</span></div>'}</div>${detail}</div>`);
+    }, a => { const s = c.state; if (a.indexOf('sel:') === 0) s.sb78 = a.slice(4); else if (a.indexOf('team:') === 0) { s.t78 = a.slice(5); const f = BOTS.filter(b => s.t78 === 'All' || b.team === s.t78); if (!f.find(b => b.id === (s.sb78 || 'fin'))) s.sb78 = f[0] && f[0].id; } else if (a === 'notify') s.n78 = true; });
+  },
+  chat: c => { const b = BOTS.find(x => x.id === sv(c, 'bot', 'fin')) || BOTS[0];
+    return A('Chat', h(esc(b.n), chip('Team bot', 'ext'), 'Shared by ' + esc(b.team)) + split(`${thread(bot('Hi, I’m ' + esc(b.n) + '. I run with ' + esc(b.team) + '’s access, and your approvals still apply.'))}${comp({ ph: 'Reply…', key: 'msg78', val: sv(c, 'msg78', 'Check the Q3 invoices'), send: nx('Send', ''), model: b.model })}`, `<b>What it can use</b>${rows(b.tools.map(t => row(esc(t), '', chip('Allowed', 'ok'))))}<span class="a-mut">Rules from ${esc(b.team)}. It can’t reach anything outside this list.</span>`)); },
+  compute: c => { const b = BOTS.find(x => x.id === sv(c, 'bot', 'fin')) || BOTS[0];
+    return live(c, () => {
+      const s = c.state, st = s.st78 || 'normal', ch = s.ch78 || '', used = st === 'budget' ? 30 : 18, hot = used >= 30;
+      const slot = (k) => { const mine = st === 'normal' && !ch && k === 3, loc = ch === 'local'; if (st === 'offline') return `<div class="off"><b>Slot ${k + 1}</b><span>Offline</span></div>`; if (st === 'full' || (st === 'budget')) return `<div class="busy"><b>Slot ${k + 1}</b><span>${['Release notes', 'Finance · Ana', 'People', 'Release notes'][k]}</span></div>`; return mine ? `<div class="me"><b>Slot 4</b><span>Your run · 60%</span></div>` : k < 3 ? `<div class="busy"><b>Slot ${k + 1}</b><span>${['Release notes', 'Finance · Ana', 'People'][k]}</span></div>` : `<div><b>Slot ${k + 1}</b><span>Free</span></div>`; };
+      const local = ch === 'local', wait = ch === 'wait';
+      const status = local ? card(`<b>Running on this Mac</b><p class="a-mut">Local model llama3.2. No pool slot and no budget used; answers may be less thorough.</p>`, 'ok')
+        : st === 'normal' ? card(`<b>Running on shared compute</b>${kv([['Pool', 'Halden pool · 4 slots'], ['Slot', '4 of 4, started 12 s ago'], ['Queue', 'You went straight in']])}<div class="a-pb"><i style="width:60%"></i></div>`, 'ext')
+        : st === 'full' ? card(`<b>The pool is full</b><p class="a-mut">4 of 4 slots busy, 6 waiting. Estimated wait 7 minutes.</p>${wait ? `<p><b>Waiting: you are 7th.</b> Mini will tell you when it starts.</p>` : `<div class="a-acts">${act('Wait in line', 'ch:wait', 'primary')}${act('Run on this Mac instead', 'ch:local')}${act('Ask a lead for priority', 'ch:ask')}</div>${ch === 'ask' ? '<p class="a-mut" role="status">Asked Sam Ortega (Finance lead). They can move you up.</p>' : ''}`}`, 'warn')
+        : st === 'budget' ? card(`<b>You have used your £30 this month</b><p class="a-mut">${esc(b.n)} is paused for you until 1 November, or until a lead raises your limit. Others on ${esc(b.team)} are not affected.</p><div class="a-acts">${act(ch === 'ask' ? 'Requested ✓' : 'Ask a lead to raise it', 'ch:ask', ch === 'ask' ? '' : 'primary')}${act('Use this Mac instead', 'ch:local')}</div>${ch === 'ask' ? '<p class="a-mut" role="status">Request sent to Sam Ortega with this run attached.</p>' : ''}`, 'err')
+        : card(`<b>Compute pool is offline</b><p class="a-mut">No slot can start since 10:12. Nothing was lost; queued runs resume when it is back.</p><div class="a-acts">${act('Retry', 'ch:retry', 'primary')}${act('Run on this Mac instead', 'ch:local')}</div>${ch === 'retry' ? '<p class="a-mut" role="status">Still offline. Retrying every 30 seconds.</p>' : ''}`, 'err');
+      return split(`<b>${esc(b.n)}</b>${thread(you(esc(sv(c, 'msg78', 'Check the Q3 invoices'))))}${status}${segA('st', [['normal', 'Normal'], ['full', 'Pool full'], ['budget', 'Budget used'], ['offline', 'Pool offline']], st, 'State to preview')}`,
+        `<b>Portal · Compute</b><span class="a-mut">Halden pool</span><div class="x78-slots">${[0, 1, 2, 3].map(slot).join('')}</div><div><div class="a-rr" style="justify-content:space-between"><span>Your budget this month</span><b>£${used} of £30</b></div><div class="x78-mt ${hot ? 'hot' : ''}" role="img" aria-label="£${used} of £30 used"><i style="width:${used / 30 * 100}%"></i></div></div><div><div class="a-rr" style="justify-content:space-between"><span>Pool budget</span><b>£412 of £600</b></div><div class="x78-mt" role="img" aria-label="£412 of £600 used"><i style="width:69%"></i></div></div>`);
+    }, a => { const s = c.state; if (a.indexOf('st:') === 0) { s.st78 = a.slice(3); s.ch78 = ''; } else if (a.indexOf('ch:') === 0) s.ch78 = a.slice(3); });
+  }
+};
+F['AGT-78'] = [A78.list, A78.chat, A78.compute];
+
+// ---- AGT-79: joint run across teams ----
+const J_TEAMS = { Operations: ['Operations', 'Jonas Weber'], People: ['People', 'Mei Tanaka'] };
+const jTeam = c => sv(c, 'jTeam', 'Operations');
+const DIFFS = [['Northwind Print', '£1,240 over', '£1,240 over', 0], ['Lumen Hosting', '£310 over', '£310 over', 0], ['Brightside Cabs', '£86 over', 'Within budget (travel allowance £120)', 1], ['Atlas Couriers', 'Within budget', '£40 over (late fee)', 1]];
+const A79 = {
+  start: c => pfr('Joint runs', h('Joint runs', '', 'Work two teams do together, with both leads approving.') + rows([row('Q2 vendor audit', 'Finance + Operations · reconciled 14 Jul', chip('Done', 'ok')), row('Hiring plan', 'People + Finance · cancelled', chip('Cancelled'))]) + card(`<b>Start a joint run</b>${fld('Task', 'jTask', sv(c, 'jTask', 'Reconcile Q3 spend with Ops'))}${sel('jTeam', Object.keys(J_TEAMS), jTeam(c), 'With team')}<fieldset style="border:0;padding:0;margin:0;display:grid;gap:4px"><legend class="a-mut">Finance shares with ${esc(jTeam(c))}</legend>${[['sh1', 'Q3 invoices (read only)', true], ['sh2', 'Vendor budgets (read only)', true], ['sh3', 'Approver list', false]].map(s => `<label class="a-chkl"><input type="checkbox" data-bind="${s[0]}" ${sv(c, s[0], s[2]) ? 'checked' : ''}> ${s[1]}</label>`).join('')}</fieldset>${sel('jSplit', ['50 / 50', 'Finance pays'], sv(c, 'jSplit', '50 / 50'), 'Compute cost split')}<span class="a-mut">Both teams’ leads must approve. Nothing is shared until they do.</span>${acts(nx('Ask ' + esc(jTeam(c))))}`)),
+  approve: c => live(c, () => {
+    const s = c.state, ap = s.ap79 || 'pending', T = J_TEAMS[jTeam(c)];
+    const them = ap === 'approved' ? chip('Approved', 'ok') : ap === 'declined' ? chip('Declined', 'red') : ap === 'expired' ? chip('No answer', 'amb') : chip('Waiting', 'amb');
+    const panel = ap === 'pending' ? `<p class="a-mut">Request sent 10:02. ${esc(T[1])} gets a reminder at 14:02 and it expires at 10:02 tomorrow.</p><div class="a-acts">${btn('Their lead approves', 'primary', 'data-flow-next data-set="ap79=approved"')}</div>`
+      : ap === 'approved' ? `<p><b>${esc(T[1])} approved.</b> Both sides can start.</p><div class="a-acts">${nx('Start the run')}</div>`
+      : ap === 'declined' ? `<div class="a-card err" role="alert"><b>${esc(T[1])} declined</b><p>“Not this quarter: we’re closing the books until the 14th.” Nothing was shared.</p>${s.cx79 ? '<p><b>Joint run cancelled.</b> Both teams were told.</p>' : ''}<div class="a-acts">${go(0, 'Edit and resend', 'primary')}${s.cx79 ? '' : act('Cancel the run', 'cancel')}</div></div>`
+      : `<div class="a-card warn" role="alert"><b>No answer in 24 hours</b><p>The request expired. Nothing started and nothing was shared. Both teams were told.</p><div class="a-acts">${go(0, 'Resend the request', 'primary')}${act('Message ' + esc(T[1]), 'ping')}</div>${s.pg79 ? `<p class="a-mut" role="status">Sent a nudge to ${esc(T[1])} in Mini chat.</p>` : ''}</div>`;
+    return pfr('Joint runs', h('Waiting for both teams', chip('Finance + ' + esc(T[0]), 'ext')) + rows([row('Finance (you)', 'Approved by you, 10:02', chip('Approved', 'ok')), row(esc(T[0]), 'Lead: ' + esc(T[1]), them)]) + panel + segA('ap', [['pending', 'Waiting'], ['approved', 'They approve'], ['declined', 'They decline'], ['expired', 'No answer']], ap, 'Preview their answer'));
+  }, a => { const s = c.state; if (a.indexOf('ap:') === 0) { s.ap79 = a.slice(3); s.cx79 = false; s.pg79 = false; } else if (a === 'cancel') s.cx79 = true; else if (a === 'ping') s.pg79 = true; }),
+  progress: c => live(c, () => {
+    const s = c.state; if (s.pf79 == null) { s.pf79 = 80; s.po79 = 45; }
+    const T = J_TEAMS[jTeam(c)], stall = s.stall79, st = (p, ths) => ths.map((t, k) => [['read', 'Read the data'], ['compare', 'Compare with budgets'], ['except', 'Check exceptions'], ['write', 'Write the result']][k]).map((t, k) => [t[0], t[1], p >= ths[k] ? 'ok' : (k === 0 || p >= ths[k - 1]) ? 'run' : 'idle', p >= ths[k] ? 'done' : '']);
+    const side = (n, p, running) => `<div class="a-card"><div class="a-rr" style="justify-content:space-between"><b>${esc(n)}</b>${chip(p >= 100 ? 'Finished' : running ? 'Running' : 'Stalled', p >= 100 ? 'ok' : running ? 'agent' : 'amb')}</div><div class="a-pb" role="img" aria-label="${esc(n)} ${p}%"><i style="width:${p}%"></i></div>${stp(st(p, [20, 50, 80, 100]).map(r => r[2] === 'run' && !running ? [r[0], r[1], 'wait', 'waiting'] : r))}</div>`;
+    return pfr('Joint runs', h('Progress', chip('Joint run', 'ext'), 'Reconcile Q3 spend with ' + esc(T[0])) + `<div class="x79-two">${side('Finance', s.pf79, true)}${side(T[0], s.po79, !stall)}</div>${stall ? `<div class="a-card warn" role="alert"><b>${esc(T[0])} has not moved for 18 minutes</b><p class="a-mut">Their run is waiting on an approval in their Mini.</p><div class="a-acts">${act('Nudge ' + esc(T[1]), 'nudge')}${act('Reconcile without them', 'early')}</div>${s.nd79 ? '<p class="a-mut" role="status">Nudge sent.</p>' : ''}</div>` : ''}<div class="a-acts">${act('Advance ▸', 'adv', 'primary')}${act(stall ? 'Un-stall ' + esc(T[0]) : 'Preview a stall', 'stall')}${nx('Reconcile', '')}</div>${s.po79 >= 100 && s.pf79 >= 100 ? '<p class="a-mut" role="status">Both finished. Reconcile when ready.</p>' : ''}`);
+  }, a => { const s = c.state; if (a === 'adv') { s.pf79 = Math.min(100, s.pf79 + 10); if (!s.stall79) s.po79 = Math.min(100, s.po79 + 25); } else if (a === 'stall') { s.stall79 = !s.stall79; s.nd79 = false; } else if (a === 'nudge') s.nd79 = true; else if (a === 'early') { s.early79 = true; c.go(3); return false; } }),
+  rec: c => live(c, () => {
+    const s = c.state, T = J_TEAMS[jTeam(c)], ch = s.d79 = s.d79 || {}, undec = DIFFS.filter((d, i) => d[3] && !ch[i]).length, done = s.rd79, ask = DIFFS.filter((d, i) => d[3] && ch[i] === 'a').length;
+    const rowsH = DIFFS.map((d, i) => `<tr class="${d[3] ? 'diff' : ''}"><td><b>${esc(d[0])}</b></td><td>${esc(d[1])}</td><td>${esc(d[2])}</td><td>${d[3] ? segA('d' + i, [['f', 'Finance'], ['o', esc(T[0])], ['a', 'Ask both leads']], ch[i] || '', 'Accept for ' + d[0]) : chip('Agreed', 'ok')}</td></tr>`).join('');
+    if (s.cxd79) return pfr('Joint runs', h('Joint run cancelled', chip('Cancelled')) + card(`<p>Both teams were told. Nothing was merged. Each team keeps its own result and the shared data access has ended.</p>${acts(go(0, 'Start a new joint run', 'primary'))}`));
+    return pfr('Joint runs', h('Reconcile or cancel', chip(undec ? undec + ' to settle' : 'All settled', undec ? 'amb' : 'ok')) + (s.early79 ? `<div class="a-card warn"><b>${esc(T[0])} had not finished</b><p class="a-mut">These are their partial results so far.</p></div>` : '') + `<table class="x79-cmp"><thead><tr><th scope="col">Vendor</th><th scope="col">Finance</th><th scope="col">${esc(T[0])}</th><th scope="col">Result</th></tr></thead><tbody>${rowsH}</tbody></table>` +
+      (done ? `<div class="a-card ok" role="status"><b>Merged and published to both teams</b><p class="a-mut">${DIFFS.length - DIFFS.filter(d => d[3]).length + DIFFS.filter((d, i) => d[3] && ch[i] && ch[i] !== 'a').length} items settled${ask ? ', ' + ask + ' sent to both leads to decide' : ''}${undec ? ', ' + undec + ' left open and flagged' : ''}.</p></div>` : `<div class="a-acts">${act(undec ? 'Merge, flag ' + undec + ' open' : 'Merge results', 'merge', 'primary')}${act('Cancel the joint run', 'cancel')}</div>`) +
+      (s.cf79 ? sheetOver() : ''));
+    function sheetOver() { return `<div class="a-card err" role="alertdialog" aria-label="Cancel the joint run"><b>Cancel the joint run?</b><p class="a-mut">Both leads are told. Nothing is merged and ${esc(T[0])} loses access to Finance’s data.</p><div class="a-acts">${act('Keep going', 'keep')}${act('Cancel the run', 'cancel2', 'primary')}</div></div>`; }
+  }, a => { const s = c.state; if (/^d\d:/.test(a)) { s.d79 = s.d79 || {}; const [k, v] = a.split(':'); s.d79[+k.slice(1)] = v; } else if (a === 'merge') s.rd79 = true; else if (a === 'cancel') s.cf79 = true; else if (a === 'keep') s.cf79 = false; else if (a === 'cancel2') { s.cxd79 = true; s.cf79 = false; } })
+};
+F['AGT-79'] = [A79.start, A79.approve, A79.progress, A79.rec];
 
 // ================= build =================
 const R = {}, LEN = {};
@@ -674,7 +890,6 @@ Object.keys(F).forEach(id => {
   const arr = F[id]; LEN[id] = arr.length;
   R[id] = ctx => { ctx.after(wire(ctx)); const f = arr[Math.min(ctx.index, arr.length - 1)]; return f(ctx); };
 });
-['AGT-60', 'AGT-77', 'AGT-78', 'AGT-79'].forEach(id => { const fn = R[id]; R[id] = { render: fn, partial: true }; });
 window.AGENT_RENDERERS = R;
 window.AGENT_STEPS = LEN;
 window.AGENT_UI = { appr, lsh, chip, cur, tog, esc };

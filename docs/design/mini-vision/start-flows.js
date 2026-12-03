@@ -177,7 +177,6 @@ const dashPane = (s, o) => { o = o || {}; return `<div class="sx-main top"><div 
 const SETUP = [['Save your recovery key', 'key'], ['Connect a model', 'spark'], ['Choose a browser engine', 'globe'], ['Invite your team', 'org'], ['Try the agent', 'play']];
 const setupCard = (done, collapsed, o) => { done = done || []; o = o || {}; return `<div class="s-card setup"><div class="s-row-b"><b>Finish setting up</b><span class="s-sp"></span><span class="s-count">${done.length} of 5</span>${o.dismiss ? btn('Dismiss', 'data-flow-next', 'ghost') : ''}</div>${SETUP.map(([t, i], n) => collapsed && done.includes(n) ? '' : (() => { const tag = o.attr && n === 1 ? 'button type="button"' : 'div'; return `<${tag} class="s-srow s-chkrow ${done.includes(n) ? 'ok' : ''}" ${tag.length > 3 ? o.attr : ''} data-setup="${n}"><span>${done.includes(n) ? ic('check', 14) : ic(i, 14)} ${t}</span><span class="s-fine">${done.includes(n) ? 'Done' : 'Open'}</span></${tag.length > 3 ? 'button' : 'div'}>`; })()).join('')}${collapsed && done.length ? `<span class="s-fine">${done.length} finished, tucked away</span>` : ''}</div>`; };
 const appPane = n => n === 'Editor' ? `<div class="sx-main top"><div class="s-eye">Editor</div><pre class="s-pre">fn main() {\n    println!("Hello, Mini");\n}</pre></div>` : n === 'Agent' ? `<div class="sx-main top"><div class="s-eye">Agent</div><div class="s-prompt">Summarise my open tabs</div><div class="s-prompt dim">Make a note from this page</div><div class="s-prompt dim">Plan my week on the board</div></div>` : `<div class="sx-main s-center"><div class="s-search">${ic('search', 15)}<span>Search or enter an address</span></div><div class="s-fine">Recent: Rust docs · Fieldwork handbook</div></div>`;
-const hintChip = (t, k) => `<div class="s-hintchip" role="status">${ic('spark', 13)}<span>${t}</span>${k ? kbd(k) : ''}${btn('Got it', 'data-flow-next', 'ghost')}</div>`;
 
 const R = {};
 // ---------- ONB-01 .. ONB-22 ----------
@@ -338,11 +337,119 @@ R['ONB-21'] = F([
   c => sx(`<div class="sx-main s-center"><div class="s-sysset"><b>Desktop and Dock</b><div class="s-srow"><span>Default web browser</span><span class="s-fake">Mini ▾</span></div><span class="s-fine">Choose Mini in the list. Mini notices the change on its own.</span></div>${nx('Choose Mini')}</div>`),
   c => sx(`<div class="sx-main s-center"><div class="s-mail"><b>Priya Raman</b><span class="s-fine">Atlas plan for Friday</span><a class="s-lnk" href="#" onclick="return false">https://wiki.fieldwork.studio/atlas</a></div>${toast('Opened in Mini. Mini is your default browser.')}</div>`)
 ]);
-R['ONB-22'] = { partial: true, render: F([
-  c => sx(`${side({ ws: 'Personal', apps: ['Dashboard', 'Browser', 'Agent', 'Notes'], lit: 'Browser' })}<div class="sx-main s-center"><div class="s-card wide">${ic('grid', 18)}<div><b>First time you use a Mini gesture</b><span class="s-fine">Open the sidebar, split a pane, or press ⌘K. A tip appears once, then never again.</span></div></div>${nx('Drag a tab to the right edge')}</div>`),
-  c => sx(`${side({ ws: 'Personal', apps: ['Dashboard', 'Browser', 'Agent', 'Notes'], lit: 'Browser' })}<div class="sx-main s-center"><div class="s-split"><span>Rust docs</span><span class="ghost">Drop to split</span></div>${hintChip('Drag a tab to an edge to split the window', '⌃⌘→')}</div>`),
-  c => sx(`${side({ ws: 'Personal', apps: ['Dashboard', 'Browser', 'Agent', 'Notes'], lit: 'Browser' })}<div class="sx-main s-center"><div class="s-split"><span>Rust docs</span><span>Notes</span></div>${toast('Split done. The tip is gone for good.')}</div>`)
-]) };
+// ---------- ONB-22: first-run hints. A real practice window, one-at-a-time hint queue, retire-on-use, reset in Settings ----------
+try {
+  const st = document.createElement('style'); st.setAttribute('data-onb22', '');
+  st.textContent = `.o22{display:grid;gap:12px}.o22-grid{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:14px;align-items:start}@media (max-width:1000px){.o22-grid{grid-template-columns:1fr}}
+.o22 .sx{min-height:300px}.o22-main{padding:0!important;gap:0!important;justify-content:flex-start!important;position:relative}
+.o22-tb{display:flex;align-items:center;gap:6px;padding:8px 10px;border-bottom:1px solid var(--hair);background:var(--surface-2);flex-wrap:wrap}
+.o22-ib{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:8px;border:1px solid transparent;background:transparent;color:var(--ink-2);cursor:pointer}.o22-ib:hover{background:var(--hair)}.o22-ib.on{background:var(--s-aw);color:var(--s-a)}
+.o22-t{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 12px;border-radius:8px;border:1px solid var(--hair-2);background:var(--surface);font:inherit;font-size:12.5px;color:var(--ink);cursor:grab;touch-action:none;user-select:none}.o22-t.drag{position:relative;z-index:6;box-shadow:0 8px 20px rgba(0,0,0,.25);cursor:grabbing}
+.o22-sbtn,.o22-pbtn{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border-radius:8px;border:1px solid var(--hair-2);background:var(--surface);font:inherit;font-size:12.5px;color:var(--ink-2);cursor:pointer}.o22-pbtn{margin-left:auto;min-width:130px}
+.ring{outline:2px solid var(--s-a);outline-offset:2px;animation:o22-p 1.8s ease-out infinite}@keyframes o22-p{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--s-a) 50%,transparent)}100%{box-shadow:0 0 0 9px transparent}}
+.o22-panes{position:relative;flex:1;display:grid;grid-template-columns:1fr;gap:1px;background:var(--hair);min-height:190px}.o22-panes.two{grid-template-columns:1fr 1fr}
+.o22-pane{background:var(--s-bg);padding:12px;display:grid;gap:7px;align-content:start}.o22-ln{display:block;height:6px;border-radius:3px;background:var(--hair-2)}
+.o22-zone{position:absolute;top:6px;right:6px;bottom:6px;width:38%;display:grid;place-items:center;border-radius:10px;border:2px dashed var(--s-a);color:var(--s-a);background:var(--s-aw);font-weight:600;font-size:12.5px;opacity:.55;pointer-events:none}.o22-zone.lit{opacity:1;border-style:solid}.o22-zone[hidden]{display:none}
+.o22-hint{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);z-index:8;display:flex;flex-wrap:wrap;align-items:center;gap:8px;max-width:calc(100% - 20px);padding:8px 10px 8px 12px;border-radius:12px;background:var(--surface);box-shadow:0 8px 24px rgba(0,0,0,.2),0 0 0 .5px var(--hair-2);font-size:12.5px}
+.o22-keys{display:inline-flex;gap:3px}.o22-ov{position:absolute;inset:0;z-index:7;display:flex;justify-content:center;padding:44px 14px 0;background:rgba(10,10,14,.28)}
+.o22-pal{width:min(380px,100%);height:max-content;padding:6px;border-radius:12px;background:var(--surface);box-shadow:0 0 0 .5px var(--hair-2),0 20px 50px -12px rgba(0,0,0,.5);display:grid;gap:2px}
+.o22-pin{display:flex;align-items:center;gap:8px;height:34px;padding:0 10px;border-bottom:1px solid var(--hair);color:var(--muted)}.o22-pr{padding:6px 10px;border-radius:7px;font-size:13px}.o22-pr.on{background:var(--s-a);color:var(--on-accent)}
+.o22-try{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.o22-try .btn{min-height:30px;padding:0 10px;font-size:12.5px}
+.o22-live{min-height:1.4em;font-size:12.5px;color:var(--ink-2)}
+.o22-st{width:100%;border-collapse:collapse;font-size:12.5px}.o22-st th,.o22-st td{padding:7px 8px;text-align:left;border-bottom:1px solid var(--hair);vertical-align:top}.o22-st th{font:600 10.5px var(--mono);text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+.o22-rules{margin:0;padding-left:18px;display:grid;gap:5px;font-size:12.5px;color:var(--ink-2)}
+.o22-an{display:grid;gap:5px;margin:0;padding:0;list-style:none;font-size:12.5px;color:var(--ink-2)}.o22-an li{display:flex;gap:8px;align-items:baseline}.o22-an b{flex:none;width:17px;height:17px;border-radius:50%;background:var(--wild);color:#fff;font:700 10px/17px var(--mono);text-align:center}
+.o22-card{padding:12px;border-radius:12px;border:1px solid var(--hair);background:var(--surface);display:grid;gap:8px}`;
+  document.head.appendChild(st);
+} catch (e) { /* styles are optional */ }
+const O22 = {
+  sidebar: { n: 'Sidebar', t: 'Hide or show the sidebar any time', k: ['⌘', 'S'], when: 'The first time you open or close the sidebar with its button', gest: 'Press ⌘S' },
+  split: { n: 'Split', t: 'Drag a tab to an edge to split the window', k: ['⌃', '⌘', '→'], when: 'The first time you split with the toolbar button', gest: 'Drag a tab to an edge, or ⌃⌘→' },
+  palette: { n: 'Palette', t: 'Press ⌘K from anywhere to find or run anything', k: ['⌘', 'K'], when: 'The first time you open search from the toolbar', gest: 'Press ⌘K' }
+};
+const O22K = Object.keys(O22);
+const o22Init = S => { if (!S.h22) S.h22 = { sidebar: { st: 'armed', shows: 0 }, split: { st: 'armed', shows: 0 }, palette: { st: 'armed', shows: 0 } }; if (!S.q22) S.q22 = []; if (!S.fade22) S.fade22 = {}; if (!S.hide22) S.hide22 = {}; return S.h22; };
+const O22L = { armed: ['Waiting', ''], shown: ['Showing now', 'warn'], used: ['Retired: you used it', 'ok'], dismissed: ['Retired: dismissed', 'ok'], retired: ['Retired: shown 3 times', ''] };
+const o22Chip = k => `<div class="o22-hint" role="status" aria-label="Tip: ${esc(O22[k].t)}">${ic('spark', 13)}<span>${esc(O22[k].t)}</span><span class="o22-keys">${O22[k].k.map(x => kbd(x)).join('')}</span>${btn('Got it', 'data-o22="gotit"', 'ghost')}</div>`;
+function o22Win(S, o) {
+  o = o || {};
+  const H = S.h22, shown = o.preview ? (o.force || null) : (o.force || O22K.find(k => H[k].st === 'shown') || null), sideOn = S.o22side !== false, two = !!S.o22split, rg = k => shown === k ? ' ring' : '';
+  const dis = o.preview ? ' disabled' : '';
+  const ln = w => `<i class="o22-ln" style="width:${w}%"></i>`;
+  const tb = `<div class="o22-tb"><button type="button" class="o22-ib${sideOn ? ' on' : ''}${rg('sidebar')}" data-o22="side" aria-pressed="${sideOn}" aria-label="Sidebar"${dis}>${ic('grid', 15)}</button><button type="button" class="o22-t${rg('split')}" data-o22tab aria-label="Rust docs tab (drag it to an edge to split)"${dis}>${ic('globe', 13)} Rust docs</button><button type="button" class="o22-sbtn" data-o22="split"${dis}>${ic('plus', 13)} ${two ? 'Close split' : 'Split right'}</button><button type="button" class="o22-pbtn${rg('palette')}" data-o22="pal"${dis}>${ic('search', 13)} Search</button></div>`;
+  const panes = `<div class="o22-panes${two ? ' two' : ''}"><div class="o22-pane"><b>Rust docs</b>${ln(92)}${ln(78)}${ln(86)}${ln(54)}</div>${two ? `<div class="o22-pane"><b>Notes</b>${ln(80)}${ln(64)}${ln(90)}</div>` : ''}<div class="o22-zone" hidden>Drop to split</div></div>`;
+  const pal = S.o22pal && !o.preview ? `<div class="o22-ov"><div class="o22-pal" role="dialog" aria-label="Search and commands"><div class="o22-pin">${ic('search', 14)}<span>Search or run a command</span></div><div class="o22-pr on">Open Notes</div><div class="o22-pr">Split right</div><div class="o22-pr">Ask the agent</div>${btn('Close (Esc)', 'data-o22="palclose"', 'ghost')}</div></div>` : '';
+  const chip = shown ? o22Chip(shown) : '';
+  return sx(`${sideOn ? side({ ws: 'Personal', apps: ['Dashboard', 'Browser', 'Agent', 'Notes'], lit: 'Browser' }) : ''}<div class="sx-main o22-main">${tb}${panes}${pal}${chip}</div>`);
+}
+const o22Table = S => `<table class="o22-st"><thead><tr><th scope="col">Tip</th><th scope="col">Fires</th><th scope="col">State</th></tr></thead><tbody>${O22K.map(k => { const h = S.h22[k], l = O22L[h.st]; return `<tr><td><b>${esc(O22[k].n)}</b></td><td>${esc(O22[k].when)}</td><td><span class="s-badge ${l[1]}">${esc(l[0])}</span></td></tr>`; }).join('')}</tbody></table>`;
+const o22Try = () => `<div class="o22-try" role="group" aria-label="Gestures you can try"><span class="s-fine" style="display:inline">Try the gesture:</span>${btn('⌘S sidebar', 'data-o22="try-sidebar"')}${btn('⌃⌘→ split', 'data-o22="try-split"')}${btn('⌘K palette', 'data-o22="try-palette"')}</div>`;
+function o22Body(S, mode) {
+  const H = S.h22, waiting = S.q22.length, live = `<p class="o22-live" role="status" aria-live="polite">${esc(S.m22 || '')}</p>`;
+  if (mode === 'preview') {
+    const k = S.p22 || 'split', n = S.fade22[k] || 0, gone = S.hide22[k] || n >= 3;
+    return `<div class="o22-grid"><div style="display:grid;gap:10px"><div class="seg" role="group" aria-label="Tip to preview">${O22K.map(x => `<button type="button" data-o22="pick:${x}" aria-pressed="${x === k}">${esc(O22[x].n)}</button>`).join('')}</div>${o22Win(S, { preview: 1, force: gone ? null : k })}<div class="s-row-b"><span class="s-badge ${n >= 3 ? '' : 'warn'}">Shown ${Math.max(n, 1)} of 3</span>${n >= 3 ? '<span class="s-fine" style="display:inline">Retired: it never returns.</span>' : '<span class="s-fine" style="display:inline">Ignored hints fade after 8 seconds and return on the next launch.</span>'}${btn('Let it fade', 'data-o22="fade"', 'ghost')}${S.hide22[k] ? btn('Replay hint', 'data-o22="replay"', 'ghost') : ''}</div></div>
+      <div class="o22-card"><b>Anatomy of a hint</b><ol class="o22-an"><li><b>1</b><span>A spark icon: this is a tip, not an error</span></li><li><b>2</b><span>One line, at most 60 characters, in the imperative</span></li><li><b>3</b><span>The gesture as keycaps, so it can be learned in one glance</span></li><li><b>4</b><span>Got it ends the hint for good. The control it teaches pulses until then</span></li></ol><b>When it fires</b><ul class="o22-rules"><li>${esc(O22[k].when)}, never before</li><li>Not while a dialog, an approval or a recording is open</li><li>One at a time: a second tip waits in line</li><li>Never shown to someone who already used the gesture</li></ul></div></div>`;
+  }
+  const side2 = mode === 'play' ? `<div class="o22-card"><b>Tips</b>${o22Table(S)}<span class="s-fine">${waiting ? waiting + ' more tip' + (waiting > 1 ? 's' : '') + ' waiting behind the one on screen.' : 'Use a toolbar button the slow way and its tip appears once.'}</span></div>`
+    : `<div style="display:grid;gap:10px"><div class="o22-card"><b>Tips</b>${o22Table(S)}</div><div class="o22-card"><b>Settings › General</b><div class="s-srow"><div><b>Show tips</b><span class="s-fine">Tips never repeat once you use the gesture or press Got it.</span></div><div class="s-ctl">${btn('Show tips again', 'data-o22="reset"')}</div></div></div></div>`;
+  return `<div class="o22-grid"><div style="display:grid;gap:10px">${o22Win(S)}${o22Try()}${live}</div>${side2}</div>`;
+}
+function o22Mount(root, S, mode) {
+  const box = root.querySelector('.o22'), H = S.h22;
+  const cur = () => O22K.find(k => H[k].st === 'shown');
+  const promote = () => { while (!cur() && S.q22.length) { const k = S.q22.shift(); if (H[k].st === 'armed') { H[k].st = 'shown'; H[k].shows++; } } };
+  const slow = k => { if (H[k].st !== 'armed') return; if (cur()) { if (S.q22.indexOf(k) < 0) S.q22.push(k); S.m22 = 'A tip is already showing, so the ' + O22[k].n.toLowerCase() + ' tip waits in line.'; } else { H[k].st = 'shown'; H[k].shows++; S.m22 = 'First time: the ' + O22[k].n.toLowerCase() + ' tip appears, once.'; } };
+  const used = k => { const was = H[k].st; if (was === 'shown') { H[k].st = 'used'; S.m22 = 'You did it, so the tip went away without a click.'; } else if (was === 'armed') { H[k].st = 'used'; S.q22 = S.q22.filter(x => x !== k); S.m22 = 'You already know this one, so its tip will never show.'; } else S.m22 = 'Done.'; promote(); };
+  let focus = '';
+  const paint = () => { box.innerHTML = o22Body(S, mode); if (focus) { const f = box.querySelector('[data-o22="' + focus + '"]'); if (f && f.focus) f.focus(); } };
+  const toggleSide = () => { S.o22side = S.o22side === false; };
+  const split = (via) => { S.o22split = !S.o22split; if (via === 'gesture') { if (S.o22split) used('split'); } else if (S.o22split) slow('split'); };
+  const act = a => {
+    focus = a;
+    if (a === 'side') { toggleSide(); slow('sidebar'); }
+    else if (a === 'try-sidebar') { toggleSide(); used('sidebar'); }
+    else if (a === 'split') split('button');
+    else if (a === 'try-split') { S.o22split = true; used('split'); }
+    else if (a === 'pal') { S.o22pal = true; slow('palette'); }
+    else if (a === 'try-palette') { S.o22pal = true; used('palette'); }
+    else if (a === 'palclose') S.o22pal = false;
+    else if (a === 'gotit') { if (mode === 'preview') S.hide22[S.p22 || 'split'] = true; else { const k = cur(); if (k) { H[k].st = 'dismissed'; S.m22 = 'Dismissed with Got it. It will not come back.'; promote(); } } }
+    else if (a === 'reset') { O22K.forEach(k => { H[k].st = 'armed'; H[k].shows = 0; }); S.q22 = []; S.m22 = 'Tips reset. Each fires again on its next first use.'; }
+    else if (a === 'fade') { const k = S.p22 || 'split'; S.fade22[k] = Math.min(3, (S.fade22[k] || 1) + 1); S.hide22[k] = false; }
+    else if (a === 'replay') { S.hide22[S.p22 || 'split'] = false; }
+    else if (a.indexOf('pick:') === 0) { S.p22 = a.slice(5); }
+    paint();
+  };
+  box.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-o22]'); if (b) act(b.getAttribute('data-o22')); });
+  box.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && S.o22pal) { e.preventDefault(); S.o22pal = false; focus = 'pal'; paint(); return; }
+    if ((e.metaKey || e.ctrlKey) && /^[sk]$/i.test(e.key || '') && mode !== 'preview') { e.preventDefault(); act(e.key.toLowerCase() === 's' ? 'try-sidebar' : 'try-palette'); }
+  });
+  // a real drag: pointer events on the tab, edge zone lights near the right edge
+  let d = null;
+  box.addEventListener('pointerdown', e => { const t = e.target.closest && e.target.closest('[data-o22tab]'); if (!t || mode === 'preview') return; d = { x: e.clientX, y: e.clientY, moved: false, t }; try { t.setPointerCapture(e.pointerId); } catch (x) { /* ignore */ } });
+  box.addEventListener('pointermove', e => {
+    if (!d) return; const dx = e.clientX - d.x, dy = e.clientY - d.y;
+    if (!d.moved && Math.abs(dx) + Math.abs(dy) < 5) return;
+    d.moved = true; d.t.classList.add('drag'); d.t.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
+    const p = box.querySelector('.o22-panes'), z = box.querySelector('.o22-zone'); if (!p || !z || S.o22split) return;
+    const r = p.getBoundingClientRect(), w = r.width || 1;
+    z.hidden = false; z.classList.toggle('lit', (e.clientX - r.left) / w > .62);
+    d.hit = (e.clientX - r.left) / w > .62;
+  });
+  const up = () => { if (!d) return; const o = d; d = null; if (!o.moved) return; if (o.hit && !S.o22split) { S.o22split = true; used('split'); S.m22 = S.m22 + ' (dropped on the right edge)'; focus = ''; } paint(); };
+  box.addEventListener('pointerup', up); box.addEventListener('pointercancel', up);
+}
+R['ONB-22'] = c => {
+  const S = c.state; o22Init(S);
+  const i = c.index;
+  if (i === 0) { c.after(root => o22Mount(root, S, 'play')); return `<div class="o22">${o22Body(S, 'play')}</div><div class="s-row-b" style="margin-top:10px">${nx('A hint on screen')}</div>`; }
+  if (i === 1) { c.after(root => o22Mount(root, S, 'preview')); return `<div class="o22">${o22Body(S, 'preview')}</div><div class="s-row-b" style="margin-top:10px">${nx('Dismiss it')}</div>`; }
+  if (!O22K.find(k => S.h22[k].st === 'shown')) { const k = O22K.find(x => S.h22[x].st === 'armed'); if (k) { S.h22[k].st = 'shown'; S.h22[k].shows++; } }
+  c.after(root => o22Mount(root, S, 'dismiss'));
+  return `<div class="o22">${o22Body(S, 'dismiss')}</div>`;
+};
 
 // ---------- ACC: shared pieces ----------
 function doorSVG(open, small) {

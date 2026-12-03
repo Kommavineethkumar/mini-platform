@@ -540,23 +540,13 @@ R['PTL-11'] = flow(
   c => P('releases', 'Atlas 1.0', tbl(['Sign-off', 'Who', 'Version seen', 'Hash seen'], [['Security', 'Marcus Lee', '1.0.0-rc3', '3f9a…c1d2'], ['QA', 'Aiko Tanaka', '1.0.0-rc3', '3f9a…c1d2'], ['Docs', 'Dana Okafor', pl('1.0.0-rc2 (old)', 'warn'), '81b0…77aa']]), { act: nx('Decision', '') }),
   c => P('releases', 'Atlas 1.0', `${note('Decision: <b>Ship</b> — recorded by Lena Brandt on 3 Dec. Read-only.', 'ok')}`)
 );
-const PPL = (v, q) => v === 'chart' ? `<div class="org"><div class="on1">${who('Lena Brandt')}</div><div class="row3">${['Priya Nair', 'Marcus Lee', 'Dana Okafor'].map(who).join('')}</div></div>` : v === 'net' ? orbs('Priya') : lst(PEOPLE.filter(p => !q || p[0].toLowerCase().includes(String(q).toLowerCase())).map((p, i) => ({ a: av(p[0]), t: p[0], s: `${p[1]} · ${p[2]}`, nx: i === 0 && !q ? undefined : undefined })));
-R['PTL-12'] = flow(
-  c => P('people', 'People', `<p class="mut">58 people, 4 bots.</p>`, { act: nx('Open People', '') }),
-  c => P('people', 'People', `${pk(c, 'pv', [['list', 'List'], ['chart', 'Org chart'], ['net', 'Network']], 'list')}<div data-when="pv=list">${PPL('list')}</div><div data-when="pv=chart" hidden>${PPL('chart')}</div><div data-when="pv=net" hidden>${PPL('net')}</div>`, { act: nx('Search', '') }),
-  c => P('people', 'People', `<input class="in" aria-label="Search people" data-k="pq" value="${e(val(c, 'pq', 'pri'))}">${PPL('list', val(c, 'pq', 'pri'))}`, { act: nx('Open a person', '') }),
-  c => P('people', 'Priya Nair', `<div class="cd"><div class="det-h">${av('Priya Nair')}<div><h5>Priya Nair</h5><p class="mut small">Platform lead · priya@halcyon.example</p></div></div>${kv([['Manager', 'Lena Brandt'], ['Reports', 'Tomasz, Aiko'], ['Teams', 'Platform']])}</div>`)
-);
+
 R['PTL-13'] = flow(
   c => P('people', 'People', lst(PEOPLE.slice(0, 4).map((p, i) => ({ a: av(p[0]), t: p[0], s: p[1] + ' · ' + p[2], nx: i === 3 }))), {}),
   c => P('people', 'Tomasz Wren', `<div class="cd"><div class="det-h">${av('Tomasz Wren')}<div><h5>Tomasz Wren</h5></div></div>${kv([['Title', 'Senior engineer'], ['Manager', 'Priya Nair'], ['Reports', '—'], ['Teams', 'Platform, Atlas']])}</div>`, { act: nx('Edit as admin', '') }),
   c => P('people', 'Tomasz Wren', `<div class="cd">${fld(c, 'title', 'Title', 'Senior engineer')}${ff('Manager', '<select class="in" aria-label="Manager"><option>Aiko Tanaka</option></select>')}${note('Aiko Tanaka already reports to Tomasz Wren, so that would make a loop. Pick someone else.', 'err')}<p class="mut small">Anyone can change their own title; managers change only by an admin.</p></div>`, { me: 'Priya Nair', role: 'Admin' })
 );
-R['PTL-14'] = flow(
-  c => P('people', 'Network', `<div class="cd">${orbs('Priya')}<p class="mut small">Drag to pan · pinch or ⌘ scroll to zoom · Enter on a node to focus</p></div>`, { act: nx('Focus Priya', '') }),
-  c => P('people', 'Network', `<div class="split">${orbs('Standup')}<div class="cd"><h6>Standup bot</h6>${kv([['Owner', 'Aiko Tanaka'], ['Can use', 'Platform'], ['Runs', 'Weekdays 09:30']])}${bt('Use')}</div></div>`, { act: nx('As admin', '') }),
-  c => P('people', 'Network', `<div class="cd"><p>Drag <b>Dana Okafor</b> onto a person to change their manager.</p><div class="drag"><button type="button" class="chip drg" draggable="true" data-flow-next>⠿ Dana Okafor</button><div class="dropz" data-drop>Marcus Lee<small>drop here</small></div></div><p class="mut small">Or press Enter on Dana, choose Change manager.</p></div>`, { me: 'Priya Nair', role: 'Admin' })
-);
+
 R['PTL-15'] = flow(
   c => P('workspaces', 'Workspaces', `<p class="mut">Loading…</p>`, { act: nx('Open Workspaces', '') }),
   c => P('workspaces', 'Workspaces', `<h6>Mine</h6>${lst([{ t: 'Product', s: '22 people', r: pl('Member', 'ok') }])}<h6>Available</h6>${lst([{ t: 'Platform', s: '14 people', r: pl('Needs access') }, { t: 'Finance Ops', s: '9 people', r: pl('Needs access') }])}`, { act: nx('Request or open', '') }),
@@ -770,11 +760,7 @@ R['PTL-47'] = flow(
   c => P('adminws', 'Platform kit', tbl(['Version', 'Notes', 'Adopted by'], [['v2', 'Adds Standup bot', '2 workspaces'], ['v1', 'First kit', '5 workspaces']]), { act: nx('See adoption', '') }),
   c => P('workspaces', 'Platform kit v2', note('A new version is available for your workspace. <button type="button" class="lk">Adopt update</button>', 'info'), { act: nx('Adopt', '') })
 );
-R['PTL-48'] = flow(
-  c => P('approvals', 'Approvals', `${lst([{ t: 'Focus timer 0.1.0', s: 'Tomasz Wren' }])}`, { act: `${pl('● Live', 'ok')}${nx('An event arrives', '')}` }),
-  c => P('approvals', 'Approvals', `${lst([{ t: 'Standup bot 0.4.1', s: 'Aiko Tanaka · new', on: true }, { t: 'Focus timer 0.1.0', s: 'Tomasz Wren' }])}`, { act: `${pl('● Live', 'ok')}${nx('Continue', 'ghost')}` }),
-  c => P('approvals', 'Approvals', `${lst([{ t: 'Standup bot 0.4.1', s: 'Aiko Tanaka' }, { t: 'Focus timer 0.1.0', s: 'Tomasz Wren' }])}`, { act: `<span class="pl ok">● Live · updated just now</span>` })
-);
+
 const tplRows = c => lst([{ a: ai(A.board), t: 'Team board', r: pk(c, 'ta', [['req', 'Required'], ['sug', 'Suggested']], 'req') }, { a: ai(A.focus), t: 'Focus', r: pk(c, 'tb', [['req', 'Required'], ['sug', 'Suggested']], 'sug') }, { a: ai(A.reader), t: 'Reader', r: pk(c, 'tc', [['req', 'Required'], ['sug', 'Suggested'], ['no', 'None']], 'no') }]);
 R['PTL-49'] = flow(
   c => P('catalog', 'Catalog', lst([{ t: 'Org listings', s: '12 apps' }, { t: 'Template', s: 'What new members get', nx: true }]), {}),
@@ -793,7 +779,188 @@ R['PTL-50'] = flow(
   c => P('knowledge', 'Knowledge', note('Refreshed. 213 entries. 1 fault left.', 'ok'), { me: 'Priya Nair' })
 );
 
-['PTL-12', 'PTL-14', 'PTL-48'].forEach(id => { const f = R[id]; R[id] = { render: f, partial: true, n: f.n }; });
+/* ---------- live helpers for PTL-12, PTL-14, PTL-48 ---------- */
+const RED = () => !!(window.hub && window.hub.reduced);
+const ab = (l, a, c, x) => `<button type="button" class="btn ${c || ''}" data-a="${a}" ${x || ''}>${l}</button>`;
+const aseg = (g, opts, cur, lab) => `<div class="seg" role="group" aria-label="${e(lab || g)}">${opts.map(([v, t]) => `<button type="button" data-a="${g}:${v}" aria-pressed="${String(v) === String(cur)}">${e(t)}</button>`).join('')}</div>`;
+const alive = (ctx, build, onAct, o) => {
+  o = o || {};
+  ctx.after(root => {
+    const box = root.querySelector('[data-lv]'); if (!box) return;
+    let last = '';
+    const paint = () => { box.innerHTML = build(); const f = last && box.querySelector('[data-a="' + last + '"]'); if (f && f.focus) f.focus(); last = ''; if (o.after) o.after(box, paint); };
+    box.addEventListener('click', ev => { const b = ev.target.closest && ev.target.closest('[data-a]'); if (!b || b.disabled) return; last = b.getAttribute('data-a'); if (onAct(last, b, paint, box) !== false) paint(); else last = ''; });
+    if (o.setup) o.setup(box, paint, v => { last = v; });
+    if (o.after) o.after(box, paint);
+  });
+  return `<div data-lv class="x-lv">${build()}</div>`;
+};
+const reg = (id, n, fn) => { fn.n = n; R[id] = fn; };
+
+/* ---------- scoped CSS for the live Portal flows (PTL-12, PTL-14, PTL-48) ---------- */
+if (typeof document !== 'undefined' && document.head) { const stp = document.createElement('style'); stp.setAttribute('data-portal-live', ''); stp.textContent = `
+.x-lv{display:contents}.x-lv [hidden]{display:none!important}
+.x12-bar,.x14-top{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.x12-c{display:inline-flex;gap:5px;align-items:center;font-size:12px;color:var(--ink-2)}
+.x12-s{position:relative}
+.x12-main{min-width:0}
+.x12-tree,.x12-tree ul{list-style:none;margin:0;padding:0}.x12-tree ul{margin-left:22px;border-left:1px solid var(--hair);padding-left:10px}
+.x12-row{display:flex;align-items:center;gap:6px;margin:3px 0}
+.x12-n{display:inline-flex;align-items:center;gap:8px;padding:5px 10px;border:1px solid var(--hair);border-radius:10px;background:var(--surface);font:inherit;color:inherit;text-align:left;cursor:pointer}
+.x12-n span{display:grid;line-height:1.25}.x12-n small{color:var(--muted);font-size:11px}
+.x12-n:hover{border-color:var(--accent)}.x12-n.on{background:var(--accent-wash);border-color:var(--accent)}.x12-n.bot{border-style:dashed}
+.x12-n.dim,.x12-g.dim{opacity:.3}
+.x12-t{border:1px solid var(--hair);background:var(--surface);border-radius:999px;font:600 11px/1 var(--font);padding:4px 7px;color:var(--ink-2);cursor:pointer}
+.x12-bots{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:12px;padding-top:10px;border-top:1px dashed var(--hair)}
+.x12-g{cursor:pointer}.x12-g:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.x12-svg{max-height:260px}
+.x14{display:flex;gap:12px;align-items:flex-start}.x14-c{flex:1;min-width:0;display:grid;gap:8px}
+.x14-cv{border:1px solid var(--hair);border-radius:12px;background:var(--surface);overflow:hidden;touch-action:none}
+.x14-svg{display:block;width:100%;height:auto;max-height:300px;color:var(--ink);cursor:grab;user-select:none}.x14-svg:active{cursor:grabbing}
+.x14-svg:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.x14-svg path{stroke-width:1.5}.x14-svg path.hot{stroke:var(--accent);stroke-opacity:1}.x14-svg path.own{stroke-dasharray:4 3}
+.x14-n{cursor:pointer}.x14-n circle,.x14-n rect{fill:var(--surface);stroke:currentColor;stroke-opacity:.45;stroke-width:1.4}
+.x14-n text{font-size:10px;fill:currentColor;font-family:var(--font);pointer-events:none}.x14-n .nl{opacity:.65;font-size:9px}
+.x14-n.f circle,.x14-n.f rect{fill:var(--accent-wash);stroke:var(--accent);stroke-opacity:1}
+.x14-n.dim{opacity:.3}.x14-n.drop circle{stroke:var(--accent);stroke-width:3;stroke-opacity:1}
+.x14-n:focus-visible{outline:none}.x14-n:focus-visible circle,.x14-n:focus-visible rect{stroke:var(--accent);stroke-width:3;stroke-opacity:1}
+.x14-ctl{display:flex;gap:4px;align-items:center;flex-wrap:wrap}.x14-who{display:inline-flex;gap:6px;align-items:center;margin-left:auto;font-size:12px;color:var(--ink-2)}
+.x14-dock{width:220px;flex:none;border:1px solid var(--hair);border-radius:12px;background:var(--surface);padding:12px;display:grid;gap:10px}
+.x14-dock h5{margin:0}.x14-a{display:flex;gap:6px;flex-wrap:wrap}.x14-err{color:var(--err)}
+.x14-h{margin:0}
+@media (max-width:560px){.x14{flex-direction:column}.x14-dock{width:auto;align-self:stretch}}
+.x48{display:grid;gap:10px}
+.x48-strip{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 10px;border:1px solid var(--hair);border-radius:10px;background:var(--surface-2)}
+.x48-strip .sp{flex:1}.x48-age{font-variant-numeric:tabular-nums;color:var(--ink-2);font-size:12px}
+.x48-row-new{animation:x48in .9s ease-out}.x48-row-new .rw,.rw.x48-new{background:var(--accent-wash)}
+.x48-log{margin:0;padding:8px 10px;border:1px solid var(--hair);border-radius:10px;background:var(--surface-2);font:11.5px/1.6 var(--mono,ui-monospace,monospace);list-style:none;display:grid;gap:1px;max-height:116px;overflow:auto}
+.x48-log li.ig{color:var(--muted)}.x48-log li.ap{color:var(--ink)}
+.x48-ev{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.x48-hd{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+@keyframes x48in{from{background:var(--accent-wash)}to{background:transparent}}
+@media (prefers-reduced-motion:reduce){.x48-row-new{animation:none}}
+`; document.head.appendChild(stp); }
+
+/* ===== PTL-12: People as list, org chart and network, with search and a person sheet ===== */
+const PP_MGR0 = { 'Lena Brandt': '', 'Priya Nair': 'Lena Brandt', 'Marcus Lee': 'Lena Brandt', 'Dana Okafor': 'Lena Brandt', 'Ines Ferreira': 'Lena Brandt', 'Tomasz Wren': 'Priya Nair', 'Aiko Tanaka': 'Priya Nair', 'Sam Ortiz': 'Dana Okafor' };
+const PP_INFO = { 'Lena Brandt': ['Owner', 'Leadership', 'lena@halcyon.example'], 'Priya Nair': ['Admin', 'Platform', 'priya@halcyon.example'], 'Marcus Lee': ['Approver', 'Security', 'marcus@halcyon.example'], 'Dana Okafor': ['Member', 'Product', 'dana@halcyon.example'], 'Ines Ferreira': ['Member', 'Finance Ops', 'ines@halcyon.example'], 'Tomasz Wren': ['Developer', 'Platform', 'tomasz@halcyon.example'], 'Aiko Tanaka': ['Developer', 'Platform', 'aiko@halcyon.example'], 'Sam Ortiz': ['Guest', 'Harbor', 'sam@harbor.example'] };
+const PP_BOTS = [['Standup bot', 'Aiko Tanaka', 'Platform', 'Weekdays 09:30'], ['Release bot', 'Marcus Lee', 'Security', 'On a release'], ['Finance helper', 'Ines Ferreira', 'Finance Ops', 'On request']];
+const PP = S => S.pp = S.pp || { view: 'list', q: '', sel: 'Priya Nair', bots: true, lines: true, sheet: false, closed: {}, back: [] };
+const ppKids = (n, m) => Object.keys(m).filter(k => m[k] === n);
+const ppMatch = (s, name) => { const q = s.q.trim().toLowerCase(); if (!q) return true; const i = PP_INFO[name]; const b = PP_BOTS.find(x => x[0] === name); const hay = (name + ' ' + (i ? i[0] + ' ' + i[1] : b ? 'bot ' + b[1] + ' ' + b[2] : '')).toLowerCase(); return hay.indexOf(q) >= 0; };
+const ppAll = s => Object.keys(PP_INFO).concat(s.bots ? PP_BOTS.map(b => b[0]) : []);
+const ppSel = (s, n) => n === s.sel;
+const ppList = s => { const names = ppAll(s).filter(n => ppMatch(s, n)); return names.length ? `<div class="rws" role="list" aria-label="People">${names.map(n => { const i = PP_INFO[n], b = PP_BOTS.find(x => x[0] === n); return `<button type="button" class="rw${ppSel(s, n) ? ' on' : ''}" role="listitem" data-a="sel:${e(n)}"><span class="rl">${b ? ai({ n: n, h: 95 }) : av(n)}</span><span class="rm"><b>${e(n)}</b><small>${b ? 'Bot · owner ' + e(b[1]) : e(i[0]) + ' · ' + e(i[1]) + (PP_MGR0[n] ? ' · reports to ' + e(PP_MGR0[n]) : '')}</small></span><span class="rr">${b ? pl('Bot', 'info') : i[0] === 'Guest' ? pl('Guest', 'warn') : ''}</span></button>`; }).join('')}</div>` : `<div class="cd"><b>No one matches “${e(s.q)}”</b><p class="mut small">Try a name, a team or a role.</p>${ab('Clear search', 'clear', 'sm')}</div>`; };
+const ppNode = (s, n) => { const i = PP_INFO[n], dim = !ppMatch(s, n); return `<button type="button" class="x12-n${ppSel(s, n) ? ' on' : ''}${dim ? ' dim' : ''}" data-a="sel:${e(n)}" aria-pressed="${ppSel(s, n)}">${av(n)}<span><b>${e(n)}</b><small>${e(i[0])}</small></span></button>`; };
+const ppTree = (s, n) => { const kids = ppKids(n, PP_MGR0), closed = s.closed[n]; return `<li><div class="x12-row">${ppNode(s, n)}${kids.length ? `<button type="button" class="x12-t" data-a="fold:${e(n)}" aria-expanded="${!closed}" aria-label="${closed ? 'Show' : 'Hide'} ${kids.length} reports of ${e(n)}">${closed ? '+' + kids.length : '−'}</button>` : ''}</div>${kids.length && !closed ? `<ul>${kids.map(k => ppTree(s, k)).join('')}</ul>` : ''}</li>`; };
+const ppChart = s => `<ul class="x12-tree" role="tree" aria-label="Org chart">${ppTree(s, 'Lena Brandt')}</ul>${s.bots ? `<div class="x12-bots"><span class="mut small">Bots, under their owners:</span>${PP_BOTS.map(b => `<button type="button" class="x12-n bot${ppSel(s, b[0]) ? ' on' : ''}${ppMatch(s, b[0]) ? '' : ' dim'}" data-a="sel:${e(b[0])}">${ai({ n: b[0], h: 95 })}<span><b>${e(b[0])}</b><small>${e(b[1])}</small></span></button>`).join('')}</div>` : ''}`;
+const PP_POS = { 'Lena Brandt': [160, 30], 'Priya Nair': [60, 90], 'Marcus Lee': [130, 90], 'Dana Okafor': [200, 90], 'Ines Ferreira': [265, 90], 'Tomasz Wren': [30, 150], 'Aiko Tanaka': [90, 150], 'Sam Ortiz': [200, 150], 'Standup bot': [90, 185], 'Release bot': [130, 150], 'Finance helper': [265, 150] };
+const ppNet = s => { const names = ppAll(s), pos = n => PP_POS[n]; const lines = s.lines ? Object.keys(PP_MGR0).filter(k => PP_MGR0[k]).map(k => `<path d="M${pos(PP_MGR0[k])[0]} ${pos(PP_MGR0[k])[1]} L${pos(k)[0]} ${pos(k)[1]}"/>`).join('') + (s.bots ? PP_BOTS.map(b => `<path class="own" d="M${pos(b[1])[0]} ${pos(b[1])[1]} L${pos(b[0])[0]} ${pos(b[0])[1]}"/>`).join('') : '') : '';
+  return `<svg class="net x12-svg" viewBox="0 0 320 205" role="group" aria-label="Network of people and bots. Each node is a button"><g stroke="currentColor" stroke-opacity=".3" fill="none">${lines}</g>${names.map(n => { const p = pos(n), bot = !PP_INFO[n]; return `<g class="x12-g${ppSel(s, n) ? ' f' : ''}${ppMatch(s, n) ? '' : ' dim'}" tabindex="0" role="button" aria-pressed="${ppSel(s, n)}" aria-label="${e(n)}${bot ? ', bot' : ', ' + e(PP_INFO[n][0])}" data-a="sel:${e(n)}">${bot ? `<rect x="${p[0] - 23}" y="${p[1] - 11}" width="46" height="22" rx="6"/>` : `<circle cx="${p[0]}" cy="${p[1]}" r="13"/>`}<text x="${p[0]}" y="${p[1] + 3.5}" text-anchor="middle">${e(n.split(' ').map(w => w[0]).slice(0, 2).join(''))}</text><text x="${p[0]}" y="${p[1] + 25}" text-anchor="middle" class="nl">${e(n.split(' ')[0])}</text></g>`; }).join('')}</svg>`; };
+const ppToolbar = (s, step) => `<div class="x12-bar">${aseg('view', [['list', 'List'], ['chart', 'Org chart'], ['net', 'Network']], s.view, 'People view')}${step >= 2 ? `<label class="srch x12-s"><span class="sr">Search people</span><input class="in sm" data-pp="q" value="${e(s.q)}" placeholder="Search people, teams, roles" aria-label="Search people"></label>` : ''}<label class="x12-c"><input type="checkbox" data-a="bots" ${s.bots ? 'checked' : ''} aria-label="Show bots"> Bots</label>${s.view === 'net' ? `<label class="x12-c"><input type="checkbox" data-a="lines" ${s.lines ? 'checked' : ''} aria-label="Show reporting lines"> Reporting lines</label>` : ''}</div>`;
+const ppSheet = s => { const n = s.sel, i = PP_INFO[n], b = PP_BOTS.find(x => x[0] === n);
+  const body = b ? kv([['Owner', `<button type="button" class="lk" data-a="goto:${e(b[1])}">${e(b[1])}</button>`], ['Team', e(b[2])], ['Runs', e(b[3])]]) + `<p class="mut small">Bots belong to the team that owns them. Using one asks that team’s owner.</p>` : kv([['Role', e(i[0])], ['Email', e(i[2])], ['Teams', e(i[1])], ['Manager', PP_MGR0[n] ? `<button type="button" class="lk" data-a="goto:${e(PP_MGR0[n])}">${e(PP_MGR0[n])}</button>` : '—'], ['Reports', ppKids(n, PP_MGR0).map(k => `<button type="button" class="lk" data-a="goto:${e(k)}">${e(k)}</button>`).join(', ') || '—'], ['Bots owned', PP_BOTS.filter(x => x[1] === n).map(x => `<button type="button" class="lk" data-a="goto:${e(x[0])}">${e(x[0])}</button>`).join(', ') || '—']]) + (i[0] === 'Guest' ? note('Guests see only the projects they are invited to.', 'info') : '');
+  return sheet(e(n), b ? 'Bot' : e(i[0]) + ' · ' + e(i[1]), body, `${s.back.length ? ab('Back to ' + e(s.back[s.back.length - 1]), 'sback', '') : ''}${ab('Close', 'closesheet', 'primary')}`, 420); };
+const ppBody = (S, i) => { const s = PP(S);
+  if (i === 0) return P('people', 'People', `<div class="g3">${stat('58', 'people')}${stat('4', 'bots')}${stat('6', 'teams')}</div>${lst(Object.keys(PP_INFO).slice(0, 3).map(n => ({ a: av(n), t: e(n), s: e(PP_INFO[n][0] + ' · ' + PP_INFO[n][1]) })))}<p class="mut small">Open People to switch between the list, the org chart and the network.</p>`, { act: nx('Open People', '') });
+  const main = s.view === 'list' ? ppList(s) : s.view === 'chart' ? ppChart(s) : ppNet(s);
+  const count = ppAll(s).filter(n => ppMatch(s, n)).length;
+  const act = i === 1 ? nx('Search', '') : i === 2 ? nx('Open a person', '') : '';
+  return P('people', 'People', `<div class="stack">${ppToolbar(s, i)}${i >= 2 && s.q ? `<p class="mut small" role="status">${count} match${count === 1 ? '' : 'es'} for “${e(s.q)}”</p>` : ''}<div class="x12-main">${main}</div></div>`, { act, over: i === 3 || s.sheet ? ppSheet(s) : '' });
+};
+reg('PTL-12', 4, ctx => { const S = ctx.state, i = ctx.index, s0 = PP(S); if (i === 3) s0.sheet = true;
+  return alive(ctx, () => ppBody(S, i), (a) => { const s = PP(S); const [k, v] = [a.split(':')[0], a.split(':').slice(1).join(':')];
+    if (k === 'view') s.view = v; else if (k === 'sel') { s.sel = v; if (i === 3) s.sheet = true; } else if (a === 'bots') s.bots = !s.bots; else if (a === 'lines') s.lines = !s.lines; else if (a === 'clear') s.q = '';
+    else if (k === 'fold') s.closed[v] = !s.closed[v]; else if (k === 'goto') { s.back.push(s.sel); s.sel = v; } else if (a === 'sback') s.sel = s.back.pop(); else if (a === 'closesheet') { s.sheet = false; s.back = []; if (i === 3) { ctx.go(2); return false; } } }
+  , { setup: (box, paint) => { const s = PP(S);
+      box.addEventListener('input', ev => { const t = ev.target; if (t.getAttribute && t.getAttribute('data-pp') === 'q') { s.q = t.value; const f = ppAll(s).filter(n => ppMatch(s, n)); if (f.length && f.indexOf(s.sel) < 0) s.sel = f[0]; const pos = t.selectionStart; paint(); const t2 = box.querySelector('[data-pp="q"]'); if (t2 && t2.focus) { t2.focus(); try { t2.setSelectionRange(pos, pos); } catch (x) { /* stub */ } } } });
+      box.addEventListener('keydown', ev => { if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.getAttribute && ev.target.getAttribute('role') === 'button' && ev.target.getAttribute('data-a')) { ev.preventDefault(); ev.target.dispatchEvent(new MouseEvent('click', { bubbles: true })); } else if (ev.key === 'Escape' && s.sheet && i === 3) { ev.preventDefault(); s.sheet = false; ctx.go(2); } else if (ev.key === 'Enter' && ev.target.getAttribute && ev.target.getAttribute('data-pp') === 'q') { ev.preventDefault(); const f = ppAll(s).filter(n => ppMatch(s, n)); if (f.length) { s.sel = f[0]; if (i === 2) { ctx.go(3); } else paint(); } } }); } });
+});
+
+/* ===== PTL-14: network canvas (pan, zoom, focus, docked panel, admin drags a person onto another) ===== */
+const NW0 = { 'Lena Brandt': '', 'Priya Nair': 'Lena Brandt', 'Marcus Lee': 'Lena Brandt', 'Dana Okafor': 'Lena Brandt', 'Ines Ferreira': 'Dana Okafor', 'Tomasz Wren': 'Priya Nair', 'Aiko Tanaka': 'Priya Nair', 'Sam Ortiz': 'Dana Okafor' };
+const NW_ROLE = { 'Lena Brandt': 'Owner', 'Priya Nair': 'Admin', 'Marcus Lee': 'Approver', 'Dana Okafor': 'Member', 'Ines Ferreira': 'Member', 'Tomasz Wren': 'Developer', 'Aiko Tanaka': 'Developer', 'Sam Ortiz': 'Guest' };
+const NW_BOT = { 'Standup bot': ['Aiko Tanaka', 'Platform', 'Weekdays 09:30'], 'Release bot': ['Marcus Lee', 'Security only', 'On a release'], 'Finance helper': ['Ines Ferreira', 'Finance Ops', 'On request'] };
+const NW = S => S.nw = S.nw || { k: 1, tx: 0, ty: 0, focus: '', sel: '', mgr: Object.assign({}, NW0), admin: false, ask: null, toast: '', err: '', undo: null, mv: '' };
+const nwKids = (n, m) => Object.keys(m).filter(k => m[k] === n);
+const nwUnder = (a, b, m) => { let x = b; for (let g = 0; g < 20 && x; g++) { if (x === a) return true; x = m[x]; } return false; };
+const nwLayout = m => { const pos = {}; let leaf = 0; const walk = (n, d) => { const ks = nwKids(n, m); if (!ks.length) { pos[n] = [40 + leaf * 78, 40 + d * 82]; leaf++; } else { ks.forEach(k => walk(k, d + 1)); pos[n] = [ks.reduce((a, k) => a + pos[k][0], 0) / ks.length, 40 + d * 82]; } }; walk('Lena Brandt', 0); const maxY = Math.max.apply(null, Object.keys(pos).map(k => pos[k][1])); Object.keys(NW_BOT).forEach((b, i) => { const o = pos[NW_BOT[b][0]]; pos[b] = [o[0], maxY + 70 + (i % 2) * 0]; }); return pos; };
+const nwLinks = (n, m) => { const s = new Set([n]); if (m[n]) s.add(m[n]); nwKids(n, m).forEach(k => s.add(k)); if (NW_BOT[n]) s.add(NW_BOT[n][0]); Object.keys(NW_BOT).forEach(b => { if (NW_BOT[b][0] === n) s.add(b); }); return s; };
+const nwSvg = (s, step) => { const pos = nwLayout(s.mgr), foc = s.focus, near = foc ? nwLinks(foc, s.mgr) : null, vb = `0 0 640 ${step === 2 ? 340 : 340}`;
+  const edges = Object.keys(s.mgr).filter(k => s.mgr[k]).map(k => { const a = pos[s.mgr[k]], b = pos[k], hot = near && near.has(k) && near.has(s.mgr[k]); return `<path d="M${a[0]} ${a[1]} L${b[0]} ${b[1]}" class="${hot ? 'hot' : ''}" ${near && !hot ? 'opacity=".25"' : ''}/>`; }).join('') + Object.keys(NW_BOT).map(b => { const a = pos[NW_BOT[b][0]], c = pos[b]; return `<path class="own" d="M${a[0]} ${a[1]} L${c[0]} ${c[1]}" ${near && !(near.has(b)) ? 'opacity=".25"' : ''}/>`; }).join('');
+  const nodes = Object.keys(pos).map(n => { const p = pos[n], bot = !!NW_BOT[n], dim = near && !near.has(n), drop = s.mv && s.mv === n; return `<g class="x14-n${n === s.sel ? ' f' : ''}${dim ? ' dim' : ''}${drop ? ' drop' : ''}" data-n="${e(n)}" tabindex="0" role="button" aria-pressed="${n === s.sel}" aria-label="${e(n)}, ${bot ? 'bot owned by ' + e(NW_BOT[n][0]) : e(NW_ROLE[n]) + (s.mgr[n] ? ', reports to ' + e(s.mgr[n]) : '')}${s.admin && !bot && step === 2 ? '. Drag onto another person to change manager' : ''}">${bot ? `<rect x="${p[0] - 28}" y="${p[1] - 13}" width="56" height="26" rx="7"/>` : `<circle cx="${p[0]}" cy="${p[1]}" r="17"/>`}<text x="${p[0]}" y="${p[1] + 4}" text-anchor="middle">${e(n.split(' ').map(w => w[0]).slice(0, 2).join(''))}</text><text x="${p[0]}" y="${p[1] + 31}" text-anchor="middle" class="nl">${e(n.split(' ')[0])}</text></g>`; }).join('');
+  return `<svg class="x14-svg" viewBox="${vb}" role="group" aria-label="Network canvas. Arrow keys pan, plus and minus zoom, 0 resets" data-svg tabindex="0"><rect class="bg" data-bg x="0" y="0" width="640" height="340" fill="transparent"/><g data-world transform="translate(${s.tx} ${s.ty}) scale(${s.k})"><g stroke="currentColor" stroke-opacity=".35" fill="none">${edges}</g>${nodes}</g></svg>`; };
+const nwPanel = (s, step) => { const n = s.sel; if (!n) return `<div class="x14-dock"><p class="mut small">Select a person or a bot to dock its details here.</p></div>`; const bot = NW_BOT[n];
+  const mgrs = Object.keys(NW_ROLE).filter(p => p !== n && !nwUnder(n, p, s.mgr));
+  const body = bot ? kv([['Owner', e(bot[0])], ['Can use', e(bot[1])], ['Runs', e(bot[2])]]) + `<div class="x14-a">${ab('Use ' + e(n), 'usebot', '')}</div>` : kv([['Role', e(NW_ROLE[n])], ['Manager', e(s.mgr[n] || '—')], ['Reports', e(nwKids(n, s.mgr).join(', ') || '—')]]) + (step >= 2 ? (s.admin ? `<label class="fl"><span>Change manager</span><select class="in" data-nw="mgr" aria-label="New manager for ${e(n)}">${mgrs.map(p => `<option ${p === s.mgr[n] ? 'selected' : ''}>${e(p)}</option>`).join('')}</select></label><div class="x14-a">${ab('Change manager…', 'askmgr', 'primary', n === 'Lena Brandt' ? 'disabled' : '')}</div>` : note('Only admins change reporting lines.', 'info')) : '');
+  return `<aside class="x14-dock" aria-label="${e(n)} details"><div class="det-h">${bot ? ai({ n, h: 95 }) : av(n)}<div><h5>${e(n)}</h5><p class="mut small">${bot ? 'Bot' : e(NW_ROLE[n])}</p></div></div>${body}<div class="x14-a">${ab('Close panel', 'closep', '')}</div></aside>`; };
+const nwCtl = (s, step) => `<div class="x14-ctl" role="group" aria-label="Canvas controls">${ab('−', 'zoom:-1', 'sm', 'aria-label="Zoom out"')}<span class="pl" aria-live="polite">${Math.round(s.k * 100)}%</span>${ab('+', 'zoom:1', 'sm', 'aria-label="Zoom in"')}${ab('←', 'pan:l', 'sm', 'aria-label="Pan left"')}${ab('↑', 'pan:u', 'sm', 'aria-label="Pan up"')}${ab('↓', 'pan:d', 'sm', 'aria-label="Pan down"')}${ab('→', 'pan:r', 'sm', 'aria-label="Pan right"')}${ab('Reset view', 'reset', 'sm')}${s.focus ? ab('Clear focus', 'unfocus', 'sm') : ''}</div>`;
+const nwBody = (S, i) => { const s = NW(S); const tb = `<div class="x14-top">${nwCtl(s, i)}${i === 2 ? `<span class="x14-who">View as ${aseg('admin', [['0', 'Member'], ['1', 'Admin']], s.admin ? '1' : '0', 'View as')}</span>` : ''}</div>`;
+  const hint = i === 0 ? 'Drag the background to pan, ⌘ scroll or the buttons to zoom, Enter on a node to focus it.' : i === 1 ? 'Select a node to dock its details. Bots show owner and who can use them.' : s.admin ? 'Drag a person onto another to make them the manager. Or use the panel.' : 'Switch to Admin to change who reports to whom.';
+  const confirm = s.ask ? sheet('Change manager?', 'Reporting line', `<p>Make <b>${e(s.ask[1])}</b> the manager of <b>${e(s.ask[0])}</b>?</p>${nwKids(s.ask[0], s.mgr).length ? `<p class="mut small">${e(s.ask[0])}'s reports (${e(nwKids(s.ask[0], s.mgr).join(', '))}) move with them.</p>` : ''}`, `${ab('Cancel', 'noask', '')}${ab('Change manager', 'yesask', 'primary')}`, 400) : '';
+  return P('people', 'Network', `<div class="x14${s.sel ? ' dock' : ''}"><div class="x14-c">${tb}<div class="x14-cv">${nwSvg(s, i)}</div><p class="mut small x14-h" role="status">${s.err ? '<span class="x14-err">' + e(s.err) + '</span>' : e(hint)}</p></div>${s.sel ? nwPanel(s, i) : ''}</div>${s.undo ? toast('Manager changed. ' + e(s.undo[0]) + ' now reports to ' + e(s.mgr[s.undo[0]]) + '.', ab('Undo', 'undo', 'sm')) : s.toast ? toast(e(s.toast)) : ''}`, { act: i === 0 ? nx('Focus Priya', '') : i === 1 ? nx('As admin', '') : '', over: confirm, me: i === 2 && s.admin ? 'Priya Nair' : undefined, role: i === 2 && s.admin ? 'Admin' : undefined }); };
+const nwClamp = s => { s.k = Math.max(.5, Math.min(3, s.k)); s.tx = Math.max(-400, Math.min(400, s.tx)); s.ty = Math.max(-300, Math.min(300, s.ty)); };
+const nwFocus = (s, n) => { const p = nwLayout(s.mgr)[n]; s.focus = n; s.sel = n; s.k = 1.8; s.tx = 320 - p[0] * 1.8; s.ty = 170 - p[1] * 1.8; nwClamp(s); };
+reg('PTL-14', 3, ctx => { const S = ctx.state, i = ctx.index; if (i === 1 && !NW(S).sel) NW(S).sel = 'Standup bot'; if (i === 2) { const s0 = NW(S); if (!s0.sel || NW_BOT[s0.sel]) s0.sel = 'Dana Okafor'; s0.admin = true; }
+  return alive(ctx, () => nwBody(S, i), (a, b) => { const s = NW(S); s.toast = ''; s.err = ''; const [k, v] = [a.split(':')[0], a.split(':')[1]];
+    if (k === 'zoom') { s.k *= v === '1' ? 1.25 : .8; nwClamp(s); } else if (k === 'pan') { const d = 40; if (v === 'l') s.tx += d; else if (v === 'r') s.tx -= d; else if (v === 'u') s.ty += d; else s.ty -= d; nwClamp(s); } else if (a === 'reset') { s.k = 1; s.tx = 0; s.ty = 0; } else if (a === 'unfocus') s.focus = '';
+    else if (a === 'closep') s.sel = ''; else if (a === 'usebot') s.toast = 'Asked ' + NW_BOT[s.sel][0] + ' for access to ' + s.sel + '.'; else if (k === 'admin') { s.admin = v === '1'; }
+    else if (a === 'askmgr') { const dd = document.querySelector('[data-nw="mgr"]'); const to = dd ? dd.value : s.mgr[s.sel]; if (to === s.mgr[s.sel]) { s.err = s.sel + ' already reports to ' + to + '.'; } else s.ask = [s.sel, to]; }
+    else if (a === 'noask') s.ask = null; else if (a === 'yesask') { const [p, to] = s.ask; s.undo = [p, s.mgr[p]]; s.mgr[p] = to; s.ask = null; } else if (a === 'undo') { s.mgr[s.undo[0]] = s.undo[1]; s.undo = null; s.toast = 'Reverted.'; } }
+  , { setup: (box, paint) => { const s = NW(S); let drag = null, pan = null, moved = false;
+      const world = () => box.querySelector('[data-world]'), svg = () => box.querySelector('[data-svg]');
+      const apply = () => { const w = world(); if (w) w.setAttribute('transform', `translate(${s.tx} ${s.ty}) scale(${s.k})`); const p = box.querySelector('.x14-ctl .pl'); if (p) p.textContent = Math.round(s.k * 100) + '%'; };
+      const toWorld = ev => { const sv = svg(), r = sv.getBoundingClientRect(); const w = r.width || 640, h = r.height || 340; const x = ((ev.clientX - (r.left || 0)) / w) * 640, y = ((ev.clientY - (r.top || 0)) / h) * 340; return [(x - s.tx) / s.k, (y - s.ty) / s.k]; };
+      const nodeAt = (ev, skip) => { const pos = nwLayout(s.mgr), w = toWorld(ev); let best = '', bd = 26; Object.keys(pos).forEach(n => { if (n === skip || NW_BOT[n]) return; const d = Math.hypot(pos[n][0] - w[0], pos[n][1] - w[1]); if (d < bd) { bd = d; best = n; } }); return best; };
+      box.addEventListener('pointerdown', ev => { const t = ev.target; const nd = t.closest && t.closest('[data-n]'); if (nd) { const n = nd.getAttribute('data-n'); moved = false; if (i === 2 && s.admin && !NW_BOT[n]) { drag = { n, x: ev.clientX, y: ev.clientY, on: false }; } return; } if (t.closest && t.closest('[data-svg]')) { pan = { x: ev.clientX, y: ev.clientY, tx: s.tx, ty: s.ty }; } });
+      box.addEventListener('pointermove', ev => { if (drag) { if (!drag.on && Math.hypot(ev.clientX - drag.x, ev.clientY - drag.y) > 6) { drag.on = true; moved = true; } if (drag.on) { const to = nodeAt(ev, drag.n); s.mv = to && !nwUnder(drag.n, to, s.mgr) ? to : ''; box.querySelectorAll('[data-n]').forEach(g => { g.classList.toggle('drop', g.getAttribute('data-n') === s.mv); }); } return; } if (pan) { const dx = ev.clientX - pan.x, dy = ev.clientY - pan.y; if (Math.abs(dx) + Math.abs(dy) > 3) moved = true; s.tx = pan.tx + dx; s.ty = pan.ty + dy; nwClamp(s); apply(); } });
+      const end = ev => { if (drag) { const d = drag; drag = null; if (d.on) { const to = nodeAt(ev, d.n); s.mv = ''; if (!to) { s.err = 'Drop on a person to change manager.'; } else if (nwUnder(d.n, to, s.mgr)) { s.err = d.n + ' cannot report to someone on their own team: that would loop.'; } else if (s.mgr[d.n] === to) { s.err = d.n + ' already reports to ' + to + '.'; } else { s.sel = d.n; s.ask = [d.n, to]; } paint(); return; } } if (pan) { pan = null; } };
+      box.addEventListener('pointerup', end); box.addEventListener('pointercancel', end);
+      box.addEventListener('click', ev => { const nd = ev.target.closest && ev.target.closest('[data-n]'); if (!nd || ev.target.closest('[data-a]') && !nd.contains(ev.target)) return; if (moved) { moved = false; return; } const n = nd.getAttribute('data-n'); if (i === 0) nwFocus(s, n); else { s.sel = n; s.focus = n; } paint(); });
+      box.addEventListener('wheel', ev => { if (!(ev.target.closest && ev.target.closest('[data-svg]'))) return; if (!(ev.ctrlKey || ev.metaKey)) return; ev.preventDefault(); s.k *= ev.deltaY < 0 ? 1.1 : .9; nwClamp(s); apply(); }, { passive: false });
+      box.addEventListener('keydown', ev => { const t = ev.target; if (t.getAttribute && t.getAttribute('data-n') && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); const n = t.getAttribute('data-n'); if (i === 0) nwFocus(s, n); else { s.sel = n; s.focus = n; } paint(); const g = box.querySelector('[data-n="' + n + '"]'); if (g && g.focus) g.focus(); return; } if (t.getAttribute && t.getAttribute('data-svg') != null) { const m = { ArrowLeft: [40, 0], ArrowRight: [-40, 0], ArrowUp: [0, 40], ArrowDown: [0, -40] }[ev.key]; if (m) { ev.preventDefault(); s.tx += m[0]; s.ty += m[1]; nwClamp(s); apply(); } else if (ev.key === '+' || ev.key === '=') { ev.preventDefault(); s.k *= 1.25; nwClamp(s); apply(); } else if (ev.key === '-') { ev.preventDefault(); s.k *= .8; nwClamp(s); apply(); } else if (ev.key === '0') { ev.preventDefault(); s.k = 1; s.tx = 0; s.ty = 0; apply(); } } if (ev.key === 'Escape' && s.ask) { ev.preventDefault(); s.ask = null; paint(); } }); } });
+});
+
+/* ===== PTL-48: live updates (SSE, polling fallback, disconnected) ===== */
+const LV_BASE = () => [{ id: 'a1', t: 'Focus timer 0.1.0', s: 'Tomasz Wren · Developer' }, { id: 'a2', t: 'Reader 2.0.0', s: 'Aiko Tanaka · Developer' }, { id: 'a3', t: 'Team board 1.4.0', s: 'Dana Okafor · Member' }, { id: 'a4', t: 'Finance helper 0.2.0', s: 'Ines Ferreira · Member' }];
+const LV_NEW = [{ id: 'n1', t: 'Standup bot 0.4.1', s: 'Aiko Tanaka · Developer' }, { id: 'n2', t: 'Release bot 1.0.0', s: 'Marcus Lee · Approver' }, { id: 'n3', t: 'Notes sync 0.3.0', s: 'Sam Ortiz · Guest' }];
+const LV = S => S.lv = S.lv || { mode: 'sse', srv: LV_BASE(), cl: LV_BASE(), q: '', age: 0, ev: ['connected: event stream open'], fresh: {}, nextNew: 0, missed: 0, sel: 'a2', note: '', clock: '14:02:07', offAt: '' };
+const lvAge = a => a < 3 ? 'just now' : a < 60 ? a + ' s ago' : Math.floor(a / 60) + ' min ago';
+const lvLog = (s, t, k) => { s.ev.push((k ? k + ' ' : '') + t); if (s.ev.length > 6) s.ev.shift(); };
+const lvMatch = (s, r) => !s.q.trim() || (r.t + ' ' + r.s).toLowerCase().indexOf(s.q.trim().toLowerCase()) >= 0;
+const lvStripIn = s => { const m = s.mode; const pill = m === 'sse' ? pl('● Live', 'ok') : m === 'poll' ? pl('● Checking every 30 s', 'warn') : pl('● Offline', 'err'); const stale = s.missed > 0;
+  return `${pill}<span class="x48-age" data-r="age">${m === 'down' ? 'Showing the list as of ' + e(s.clock) + ' (' + lvAge(s.age) + ')' : 'Updated ' + lvAge(s.age)}</span>${stale ? pl(s.missed + ' change' + (s.missed === 1 ? '' : 's') + ' waiting', 'info') : ''}<span class="sp"></span>${m === 'poll' ? ab('Check now', 'pollnow', 'sm') + ab('Reconnect', 'retry', 'sm') : ''}${m === 'down' ? ab('Retry now', 'retry', 'sm') : ''}`; };
+const lvStrip = s => `<div class="x48-strip" role="status" aria-live="polite" data-r="strip">${lvStripIn(s)}</div>`;
+const lvList = s => { const rows = s.cl.filter(r => lvMatch(s, r)); return rows.length ? `<div class="rws" role="list" aria-label="Pending approvals">${rows.map(r => `<button type="button" class="rw${r.id === s.sel ? ' on' : ''}${s.fresh[r.id] ? ' x48-new' : ''}" role="listitem" data-a="sel:${r.id}" aria-pressed="${r.id === s.sel}"><span class="rm"><b>${e(r.t)}</b><small>${e(r.s)}</small></span><span class="rr">${s.fresh[r.id] ? pl('New', 'info') : ''}</span></button>`).join('')}</div>` : `<div class="cd"><b>${s.cl.length ? 'No approvals match “' + e(s.q) + '”' : 'Nothing waiting for approval'}</b><p class="mut small">${s.cl.length ? 'The filter is kept when the list updates.' : 'New requests show up here by themselves.'}</p></div>`; };
+const lvLogIn = s => s.ev.map(t => `<li class="${/^ignored/.test(t) ? 'ig' : /^applied|^caught/.test(t) ? 'ap' : ''}">${e(t)}</li>`).join('');
+const lvLogH = s => `<ul class="x48-log" aria-label="Events received" data-r="log">${lvLogIn(s)}</ul>`;
+const lvEvents = (s, i) => `<div class="x48-ev" role="group" aria-label="Simulate an organisation event">${ab('A request arrives', 'ev:new', 'sm')}${i >= 1 ? ab('Another admin approves one', 'ev:dec', 'sm') + ab('A message arrives', 'ev:msg', 'sm') : ''}${i >= 2 ? ab('Drop the event stream', 'mode:poll', 'sm') + ab('Go offline', 'mode:down', 'sm') + ab('+10 s', 'tick10', 'sm', 'aria-label="Advance the clock by ten seconds"') : ''}</div>`;
+const lvBody = (S, i) => { const s = LV(S); const t = i === 0 ? 'Approvals' : 'Approvals';
+  const count = s.cl.length;
+  const body = `<div class="x48">${lvStrip(s)}${i >= 1 ? `<label class="srch"><span class="sr">Filter approvals</span><input class="in sm" data-lvq value="${e(s.q)}" placeholder="Filter approvals" aria-label="Filter approvals" spellcheck="false"></label>` : ''}<div data-r="list">${lvList(s)}</div>${lvEvents(s, i)}${lvLogH(s)}${s.note ? note(e(s.note), s.mode === 'down' ? 'warn' : 'ok') : ''}<p class="mut small">${i === 0 ? 'Events come from the organisation event stream (SSE). The list refreshes by itself; there is nothing to reload.' : i === 1 ? 'Only events that touch Approvals refresh this list. Your filter text and selected row stay put.' : s.mode === 'sse' ? 'The age counts up from the last refresh. Choose an event to reset it.' : s.mode === 'poll' ? 'The stream dropped. The Portal falls back to checking every 30 s; changes wait until the next check.' : 'No connection. The list stays as it was and is marked old. Retry catches up in one refresh.'}</p></div>`;
+  return P('approvals', t, body, { act: i < 2 ? nx(i === 0 ? 'Continue' : 'Continue', i === 0 ? '' : 'ghost') : '', me: 'Priya Nair', role: 'Admin' }); };
+reg('PTL-48', 3, ctx => { const S = ctx.state, i = ctx.index; const s0 = LV(S);
+    const sync = box => { const b = box.querySelector('.pf-n.on b'); if (b) b.textContent = String(s0.cl.length); };
+  return alive(ctx, () => { const keep = BADGE.approvals; BADGE.approvals = s0.cl.length; try { return lvBody(S, i); } finally { BADGE.approvals = keep; } }, (a, btn, paint, box) => { const s = LV(S); const k = a.split(':')[0], v = a.split(':')[1];
+    const apply = (why) => { s.cl = s.srv.map(r => r); const before = {}; s.fresh = {}; s.cl.forEach(r => { if (!s.seen || !s.seen[r.id]) s.fresh[r.id] = 1; }); s.seen = {}; s.cl.forEach(r => { s.seen[r.id] = 1; }); s.age = 0; s.missed = 0; s.clock = '14:' + String(2 + Math.floor(s.stamp = (s.stamp || 0) + 1)).padStart(2, '0') + ':' + '07'; };
+    if (!s.seen) { s.seen = {}; s.cl.forEach(r => { s.seen[r.id] = 1; }); }
+    const live = s.mode === 'sse';
+    const patch = () => { const l = box.querySelector('[data-r="list"]'), st = box.querySelector('[data-r="strip"]'), lg = box.querySelector('[data-r="log"]'); if (l) l.innerHTML = lvList(s); if (st) st.innerHTML = lvStripIn(s); if (lg) lg.innerHTML = lvLogIn(s); sync(box); };
+    const arrived = (ev, row, srvFn) => { srvFn(); if (s.mode === 'sse') { lvLog(s, ev, 'event'); apply(); lvLog(s, 'applied: list refreshed in place', ''); } else { s.missed++; lvLog(s, ev + ' (queued; not on screen yet)', 'event'); } };
+    if (k === 'sel') { s.sel = v; return true; }
+    if (a === 'ev:new') { const n = LV_NEW[s.nextNew++ % LV_NEW.length]; const row = Object.assign({}, n, { id: n.id + (s.nextNew > LV_NEW.length ? 'x' + s.nextNew : '') }); arrived('approval.requested ' + row.t, row, () => { s.srv.unshift(row); }); s.note = ''; if (s.mode === 'sse') { patch(); return false; } return true; }
+    if (a === 'ev:dec') { const tgt = s.srv.filter(r => r.id !== s.sel)[0] || s.srv[0]; if (!tgt) { s.note = 'Nothing left to approve.'; return true; } arrived('approval.decided ' + tgt.t + ' (by Dana)', tgt, () => { s.srv = s.srv.filter(r => r.id !== tgt.id); }); s.note = ''; if (s.mode === 'sse') { if (!s.cl.some(r => r.id === s.sel)) s.sel = ''; patch(); return false; } return true; }
+    if (a === 'ev:msg') { lvLog(s, 'message.received (not Approvals)', 'ignored'); s.note = ''; patch(); return false; }
+    if (a === 'tick10') { s.age += 10; if (s.mode === 'poll' && s.age >= 30) { lvLog(s, 'poll tick: fetched approvals', 'caught'); if (s.missed) { apply(); lvLog(s, 'caught up with ' + 'queued changes', 'caught'); } else { s.age = 0; } } patch(); return false; }
+    if (a === 'pollnow') { lvLog(s, 'poll: fetched approvals', 'applied'); const had = s.missed; apply(); s.note = had ? 'Checked just now: ' + had + ' change' + (had === 1 ? '' : 's') + ' applied.' : 'Checked just now: nothing new.'; return true; }
+    if (k === 'mode') { if (v === 'poll') { s.mode = 'poll'; lvLog(s, 'stream closed: switching to polling', 'event'); s.note = 'Live updates paused. Checking every 30 s.'; } else { s.mode = 'down'; s.offAt = s.clock; lvLog(s, 'offline: no network', 'event'); s.note = 'You are offline. The list below may be out of date.'; } return true; }
+    if (a === 'retry') { s.mode = 'sse'; const had = s.missed; lvLog(s, 'stream reopened', 'event'); apply(); lvLog(s, 'caught up with ' + had + ' missed change' + (had === 1 ? '' : 's'), 'caught'); s.note = had ? 'Back online. Caught up with ' + had + ' change' + (had === 1 ? '' : 's') + ' in one refresh.' : 'Back online. Nothing was missed.'; return true; }
+    return true; }
+  , { setup: (box, paint) => { const s = LV(S);
+      box.addEventListener('input', ev => { const t = ev.target; if (!t.matches || !t.matches('[data-lvq]')) return; s.q = t.value; const l = box.querySelector('[data-r="list"]'); if (l) l.innerHTML = lvList(s); });
+      const tick = () => { if (!box.isConnected) return; if (RED()) return; s.age++; const ag = box.querySelector('[data-r="age"]'); if (ag) ag.textContent = s.mode === 'down' ? 'Showing the list as of ' + s.clock + ' (' + lvAge(s.age) + ')' : 'Updated ' + lvAge(s.age); if (s.mode === 'poll' && s.age >= 30) { const b = box.querySelector('[data-a="pollnow"]'); if (b) b.click(); } setTimeout(tick, 1000); };
+      if (!RED()) setTimeout(tick, 1000); } });
+});
 window.PORTAL_UI = { A, touch, sentences, plan, dots, forming, POL, wprev, esc: e };
 window.PORTAL_RENDERERS = R;
 }

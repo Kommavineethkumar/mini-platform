@@ -115,10 +115,6 @@ button.sx-mi{cursor:pointer}.sx-mi:hover,.sx-mi.on{background:var(--accent);colo
 .fx-shake{animation:fx-sh .4s}@keyframes fx-sh{25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
 .fx-redact{display:inline-block;height:.8em;width:6em;vertical-align:-1px;border-radius:3px;background:var(--hair-2)}
 .fx-ring{width:36px;height:36px;border-radius:50%;background:conic-gradient(var(--ground-ink) calc(var(--p,0)*1%),var(--hair) 0);display:grid;place-items:center}.fx-ring::after{content:"";width:26px;height:26px;border-radius:50%;background:var(--surface)}
-.fx-os{border-radius:10px;overflow:hidden;box-shadow:var(--win-shadow);background:var(--win-bg)}
-.fx-os .sx{box-shadow:none;border-radius:0}
-.fx-snapw{position:relative;display:flex;align-self:stretch}.fx-snap{display:none;position:absolute;right:0;top:100%;z-index:12;padding:8px;gap:5px;grid-template-columns:repeat(3,34px);border-radius:10px;background:var(--surface);box-shadow:0 0 0 .5px var(--hair-2),0 12px 28px -6px rgba(0,0,0,.4)}
-.fx-snapw:hover .fx-snap,.fx-snapw:focus-within .fx-snap{display:grid}.fx-snap i{display:grid;grid-template-columns:1fr 1fr;gap:1px;height:24px;border-radius:3px;overflow:hidden;background:var(--hair-2)}.fx-snap i b{background:var(--surface-2)}.fx-snap i b.l{background:var(--accent)}
 .sx.skel .sx-ph b,.sx.skel .sx-ws,.sx.skel .sx-sr,.sx.skel .sx-ttl,.sx.skel .sx-nt,.sx.skel .sx-wd{color:transparent;background:var(--hair-2);border-radius:4px;box-shadow:none}.sx.skel .sx-ph .ico,.sx.skel .sx-sr svg,.sx.skel .sx-sh{opacity:.25}
 .sx.ghost .sx-pb,.sx.ghost .sx-side{opacity:.68;filter:blur(.3px)}
 .sx.focus .sx-band{background:transparent;border-color:transparent}.sx.focus .sx-band>*:not(.keep){opacity:0;pointer-events:none}.sx.focus .sx-side:not(.sheet){opacity:0;transform:translateX(-12px)}.sx.focus .sx-pane:not(.f){opacity:.1}
@@ -136,6 +132,60 @@ button.sx-mi{cursor:pointer}.sx-mi:hover,.sx-mi.on{background:var(--accent);colo
 .sx.sel .sx-side{outline:2px solid var(--wild);background:var(--wild-wash)}
 .sx-pane.fs .sx-ph{padding-left:72px;border-bottom-color:transparent}
 .fx-prog{height:5px;border-radius:3px;background:var(--hair);overflow:hidden}.fx-prog i{display:block;height:100%;background:var(--accent)}
+.dk{position:relative;height:330px;border-radius:12px;overflow:hidden;background:linear-gradient(135deg,var(--stage-a),var(--stage-b));box-shadow:var(--win-shadow);user-select:none}
+.dk [data-drag]{touch-action:none}
+.dk [hidden]{display:none!important}
+.dk-confirm{position:absolute;inset:0;z-index:50}
+.dk-closed{position:absolute;inset:0;z-index:7;display:grid;place-items:center;align-content:center;gap:10px;text-align:center;color:var(--ink)}
+.dk-os .dk-cb,.sx-band .dk-cb{margin-left:auto}.sx-band .dk-cb{align-self:stretch;margin:0 -10px 0 6px}.dk-w.fl .sx-band .sx-r{align-self:stretch;align-items:center;margin-right:-10px}.dk-w.fl .sx-band .sx-r .dk-cb{margin:0 0 0 6px}
+.dk-mbar{position:absolute;left:0;right:0;top:0;z-index:30;height:22px;display:flex;align-items:center;gap:12px;padding:0 10px;background:color-mix(in srgb,var(--win-bar) 80%,transparent);font-size:11px;transition:transform .25s}
+.dk-mbar b{font-weight:700}.dk.fs .dk-mbar{transform:translateY(-100%)}
+.dk-area{position:absolute;left:0;right:0;top:22px;bottom:0}.dk.win .dk-area,.dk.gnome .dk-area,.dk.kde .dk-area{top:0;bottom:34px}.dk.fs .dk-area{top:0}
+.dk-w{position:absolute;z-index:5;display:flex;flex-direction:column;min-width:150px;transition:left .22s,top .22s,width .22s,height .22s}.dk-w.drag{transition:none}
+.dk-w[hidden]{display:none}.dk-w .sx{flex:1;height:auto;min-height:0;border-radius:0}.dk-w.round .sx{border-radius:10px}
+.dk-w.mac,.dk-w.mac .sx{border-radius:12px}.dk.fs .dk-w,.dk-w.max.mac{border-radius:0}
+.dk-os{display:flex;align-items:center;gap:8px;height:34px;flex:none;padding:0 0 0 10px;background:var(--surface-2);position:relative;z-index:6;cursor:grab;border-radius:10px 10px 0 0}
+.dk-w.max .dk-os{border-radius:0}.dk-os .sx-ttl{max-width:none}
+.dk-os.gnome{height:38px;justify-content:center;padding:0 8px;background:var(--win-bar)}.dk-os.gnome .sx-ttl{color:var(--ink);font-weight:700;margin:0 auto}
+.dk-os.kde{background:color-mix(in srgb,var(--accent) 14%,var(--win-bar))}.dk-os.kde .sx-ttl{margin:0 auto;color:var(--ink)}
+.dk-os.left{flex-direction:row-reverse;padding:0 10px 0 0}
+.dk-cb{display:flex;align-self:stretch;position:relative}.dk-cb .sx-cap{height:100%}
+.dk-gcb{display:flex;gap:7px;align-items:center}.dk-gcb button{width:22px;height:22px;border-radius:50%;border:0;background:var(--hair-2);display:inline-grid;place-items:center;cursor:pointer}.dk-gcb button:hover{background:var(--ink-2);color:var(--bg)}.dk-gcb button.x:hover{background:#c42b1c;color:#fff}
+.dk-kcb{display:flex;gap:2px}.dk-kcb button{width:24px;height:24px;border-radius:4px;border:0;background:transparent;display:inline-grid;place-items:center;cursor:pointer;color:var(--ink)}.dk-kcb button:hover{background:var(--hair-2)}.dk-kcb button.x:hover{background:#c42b1c;color:#fff}
+.dk-tl{display:inline-flex;gap:8px;margin-right:6px;flex:none}.dk-tl button{position:relative;width:12px;height:12px;border-radius:50%;border:0;padding:0;background:#ff5f57;display:inline-grid;place-items:center;color:rgba(0,0,0,.6);cursor:pointer}
+.dk-tl button:nth-child(2){background:#febc2e}.dk-tl button:nth-child(3){background:#28c840}.dk-tl button svg{opacity:0;width:8px;height:8px}
+.dk-tl:hover button svg,.dk-tl:focus-within button svg{opacity:1}.dk-tl button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.dk.fs .dk-tl{opacity:0}.dk.fs .sx-band:hover .dk-tl,.dk.fs .sx-band:focus-within .dk-tl{opacity:1}
+.dk-maxw{position:relative;display:flex;align-self:stretch}
+.dk-snap{display:none;position:absolute;right:0;top:100%;z-index:40;width:max-content;padding:8px;gap:8px;grid-template-columns:repeat(3,64px);border-radius:10px;background:var(--surface);box-shadow:0 0 0 .5px var(--hair-2),0 12px 28px -6px rgba(0,0,0,.45)}
+.dk-maxw:hover .dk-snap,.dk-maxw:focus-within .dk-snap,.dk-snap.open{display:grid}
+.dk-lay{position:relative;height:42px;border-radius:5px;background:var(--hair);overflow:hidden}
+.dk-lay button{position:absolute;border:1.5px solid var(--hair);border-radius:3px;background:var(--surface-2);padding:0;cursor:pointer}.dk-lay button:hover,.dk-lay button:focus-visible{background:var(--accent);border-color:var(--accent)}
+.dk-tile{position:absolute;z-index:4;border-radius:10px;background:var(--accent-wash);box-shadow:inset 0 0 0 2px var(--accent);pointer-events:none;transition:all .15s}
+.dk-task{position:absolute;left:0;right:0;bottom:0;z-index:30;height:34px;display:flex;align-items:center;gap:6px;padding:0 10px;background:color-mix(in srgb,var(--win-bar) 85%,transparent);backdrop-filter:blur(10px)}
+.dk-task .btn{min-height:24px;padding:0 9px;font-size:11px}.dk-task .sp{flex:1}
+.dk-dock{position:absolute;left:50%;bottom:6px;transform:translateX(-50%);z-index:30;display:flex;gap:8px;align-items:center;padding:5px 10px;border-radius:14px;background:color-mix(in srgb,var(--surface) 70%,transparent);box-shadow:0 0 0 .5px var(--hair-2);transition:transform .25s}
+.dk.fs .dk-dock{transform:translate(-50%,140%)}
+.dk-dock span,.dk-dock button{width:28px;height:28px;border-radius:8px;background:var(--hair-2);border:0;padding:0;display:inline-grid;place-items:center}
+.dk-dock .mini{background:linear-gradient(135deg,var(--accent),var(--wild));cursor:pointer}.dk-dock .thumb{background:var(--surface);box-shadow:0 0 0 1.5px var(--accent);cursor:pointer;width:38px}
+.dk-move{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px}.dk-move .btn{min-height:28px;padding:0 10px;font-size:12px}.dk-move .lb{font-size:12px;color:var(--muted);margin-right:2px}
+.dk-live{margin:8px 2px 0;font-size:12.5px;color:var(--ink-2);min-height:1.4em}
+.dk-note{position:absolute;z-index:8;left:50%;bottom:44px;transform:translateX(-50%);max-width:92%;padding:5px 12px;border-radius:99px;background:var(--ink);color:var(--bg);font-size:11px;text-align:center}
+
+.dk-w.round:not(.fl){box-shadow:var(--win-shadow);border-radius:10px}.dk-w.round:not(.fl) .sx{box-shadow:none;border-radius:0 0 10px 10px}.dk-w.max,.dk-w.max .sx,.dk-w.max .dk-os{border-radius:0!important}
+.dk-sw{display:inline-flex;align-items:center;gap:8px;font-weight:600;font-size:12.5px}
+.o31{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:12px;align-items:start}@container (max-width:620px){.o31{grid-template-columns:1fr}}
+.o31-page{height:100%;overflow:auto;padding:10px;display:flex;flex-direction:column;gap:6px}
+.o31-nv{position:relative;flex:1;min-height:0;border-radius:6px;overflow:hidden;box-shadow:inset 0 0 0 1.5px var(--wild)}
+.o31-nv::after{content:"Native view";position:absolute;right:6px;top:4px;z-index:3;padding:1px 6px;border-radius:4px;background:var(--wild);color:#fff;font:600 9px/1.5 var(--mono)}
+.o31-nv.snap{box-shadow:inset 0 0 0 1.5px var(--hair-2)}.o31-nv.snap::after{content:"Snapshot";background:var(--muted)}.o31-nv.snap .o31-page{filter:blur(2.5px) grayscale(.55);overflow:hidden;pointer-events:none}
+.o31-nv.gone .o31-page{visibility:hidden}.o31-nv.gone::after{content:"Hidden";background:var(--hair-2);color:var(--ink-2)}
+.o31-snapcl{padding:10px;display:flex;flex-direction:column;gap:6px}
+.o31-over{position:absolute;inset:0;z-index:var(--z,7)}.o31-over.under{z-index:1}
+.o31-lay{position:relative;height:52px;border-radius:9px;padding:8px 10px;display:flex;align-items:center;gap:8px;font-size:12px;background:var(--surface);box-shadow:0 0 0 .5px var(--hair-2);transition:transform .35s,opacity .35s,background .35s}
+.o31-lay small{display:block;color:var(--muted)}.o31-lay.on{background:var(--accent-wash);box-shadow:inset 0 0 0 1.5px var(--accent)}.o31-lay.off{opacity:.42;border:1px dashed var(--hair-2);box-shadow:none}.o31-lay.bad{background:light-dark(rgba(179,38,30,.1),rgba(255,138,128,.14));box-shadow:inset 0 0 0 1.5px light-dark(#b3261e,#ff8a80)}
+.o31-stack{display:grid;gap:8px}.o31-tl{display:grid;gap:5px;margin:0;padding:0;list-style:none;font-size:12px}.o31-tl li{display:flex;gap:8px;align-items:center;color:var(--muted);transition:color .2s}.o31-tl li b{width:16px;height:16px;border-radius:50%;background:var(--hair-2);color:var(--bg);font:700 9px/16px var(--mono);text-align:center;flex:none}.o31-tl li.done{color:var(--ink)}.o31-tl li.done b{background:var(--ground-ink)}
+.o31-tab{width:100%;border-collapse:collapse;font-size:12px}.o31-tab th,.o31-tab td{padding:5px 8px;text-align:left;border-bottom:1px solid var(--hair)}.o31-tab th{font:600 10px var(--mono);text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}.o31-tab td.ok{color:var(--ground-ink);font-weight:600}
 `;
 const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
 
@@ -248,20 +298,124 @@ const nx = (t, o) => `<div class="sx-acts" style="justify-content:flex-start;mar
 const once = fn => { let d = 0; return (...a) => { if (!d) { d = 1; fn(...a); } }; };
 const keepSwap = (root, sel, html) => { const n = root.querySelector(sel); if (n) n.innerHTML = html; };
 const tick = (ctx, ms, fn) => ctx.after(root => { const t = setTimeout(() => { if (root.isConnected) fn(root); }, window.hub && window.hub.reduced ? 0 : ms); });
-const osbar = (plat, t) => plat === 'win'
-  ? `<div class="sx-band slim" style="background:var(--surface-2)">${ic('layout', 12)}<span class="sx-ttl" style="max-width:none">${E(t)}</span><span class="sx-capw fx-snapw" style="margin-left:auto"><button type="button" class="sx-cap" aria-label="Minimize">${ic('min', 11)}</button><button type="button" class="sx-cap" aria-label="Maximize (hover for Snap Layouts)">${ic('max', 11)}</button><button type="button" class="sx-cap x" aria-label="Close">${ic('x', 11)}</button><span class="fx-snap" aria-hidden="true">${[0, 1, 2, 3, 4, 5].map(k => `<i><b class="${k % 3 === 0 ? 'l' : ''}"></b><b class="${k % 3 === 1 ? 'l' : ''}"></b></i>`).join('')}</span></span></div>`
-  : `<div class="sx-band slim" style="background:var(--surface-2)"><span class="sx-ttl" style="max-width:none;margin:0 auto;padding-left:70px;color:var(--ink)">${E(t)}</span>${caps('linux')}</div>`;
-const os = (plat, t, h) => `<div class="fx-os">${osbar(plat, t)}${shell({ band: { plat: 'none', title: 'Launch brief', island: 'Agent idle', islq: 1 }, cols: NOTES_COLS(), h: h || 220, side: false })}</div>`;
 
+// ---- SHL-01: a small desk with a real window per platform (drag, snap, minimise, maximise, close)
+const DSNAP = [['Halves', [['left half', 0, 0, 50, 100], ['right half', 50, 0, 50, 100]]], ['Two thirds and one third', [['left two thirds', 0, 0, 66.7, 100], ['right third', 66.7, 0, 33.3, 100]]],
+  ['Three columns', [['left third', 0, 0, 33.3, 100], ['middle third', 33.3, 0, 33.4, 100], ['right third', 66.7, 0, 33.3, 100]]], ['Quarters', [['top left', 0, 0, 50, 50], ['top right', 50, 0, 50, 50], ['bottom left', 0, 50, 50, 50], ['bottom right', 50, 50, 50, 50]]],
+  ['Half and two quarters', [['left half', 0, 0, 50, 100], ['top right', 50, 0, 50, 50], ['bottom right', 50, 50, 50, 50]]], ['Top and bottom', [['top half', 0, 0, 100, 50], ['bottom half', 0, 50, 100, 50]]]];
+const snapFly = () => `<div class="dk-snap" role="group" aria-label="Snap Layouts">${DSNAP.map(([n, zs]) => `<div class="dk-lay" role="group" aria-label="${E(n)}">${zs.map(z => `<button type="button" data-snap="${z.slice(1).join(',')}" aria-label="Snap ${E(z[0])}" title="${E(z[0])}" style="left:${z[1]}%;top:${z[2]}%;width:calc(${z[3]}% - 2px);height:calc(${z[4]}% - 2px);margin:1px"></button>`).join('')}</div>`).join('')}</div>`;
+const capBtn = (act, label, g, c) => `<button type="button" class="sx-cap${c || ''}" data-act="${act}" aria-label="${label}" title="${label}">${ic(g, 11)}</button>`;
+const winCaps = () => `<span class="dk-cb" role="group" aria-label="Window controls">${capBtn('min', 'Minimize', 'min')}<span class="dk-maxw">${capBtn('max', 'Maximize (hover for Snap Layouts)', 'max')}${snapFly()}</span>${capBtn('close', 'Close', 'x', ' x')}</span>`;
+const dkState = (S, key) => { if (S.dk !== key) { S.dk = key; S.win = { x: 8, y: 8, w: 66, h: 74 }; } return S.win; };
+const PLAT_TXT = { mac: ['Mini is closed', 'Mini keeps running in the Dock. Press ⌘N, or click the Dock icon, to open a window.'], win: ['Mini is closed', 'Closing the last window ends Mini on Windows. A running agent task asks first.'], gnome: ['Mini is closed', 'Closing the last window ends Mini. A running agent task asks first.'], kde: ['Mini is closed', 'Closing the last window ends Mini. A running agent task asks first.'] };
+function deskBlock(plat, S, o) {
+  o = o || {};
+  const fl = !!o.frameless, W = dkState(S, fl ? 'frameless' : plat), mac = plat === 'mac', side = S.btnSide || 'r';
+  const content = band2 => shell({ band: band2, cols: NOTES_COLS(), side: false, ov: o.marks || '' });
+  let win;
+  if (mac) {
+    const lights = `<span class="dk-tl" role="group" aria-label="Window controls"><button type="button" data-act="close" aria-label="Close window">${ic('x', 8)}</button><button type="button" data-act="min" aria-label="Minimise to the Dock">${ic('min', 8)}</button><button type="button" data-act="max" aria-label="Enter full screen">${ic('max', 8)}</button></span>`;
+    win = content({ nolights: true, title: 'Launch brief', island: 'Agent idle', islq: 1 }).replace('aria-label="Top band">', 'aria-label="Top band" data-drag>' + lights);
+  } else if (fl) {
+    win = content({ plat: 'none', title: 'Launch brief', island: 'Agent idle', islq: 1, right: '<span class="sx-wd" aria-hidden="true">11:30 Stand-up</span>' + ib('layout', 'Layouts') + ib('inbox', 'Inbox') + winCaps() }).replace('aria-label="Top band">', 'aria-label="Top band" data-drag>');
+  } else {
+    const t = 'Mini: Launch brief';
+    const bar2 = plat === 'win' ? `<div class="dk-os win" data-drag><span class="ico" aria-hidden="true">${ic('layout', 12)}</span><span class="sx-ttl" style="flex:1">${t}</span>${winCaps()}</div>`
+      : plat === 'gnome' ? `<div class="dk-os gnome${side === 'l' ? ' left' : ''}" data-drag><span class="sx-ttl" style="flex:1;text-align:center">${t}</span><span class="dk-gcb" role="group" aria-label="Window controls"><button type="button" data-act="min" aria-label="Minimize">${ic('min', 10)}</button><button type="button" data-act="max" aria-label="Maximize">${ic('max', 10)}</button><button type="button" class="x" data-act="close" aria-label="Close">${ic('x', 10)}</button></span></div>`
+      : `<div class="dk-os kde${side === 'l' ? ' left' : ''}" data-drag><span class="ico" aria-hidden="true">${ic('layout', 12)}</span><span class="sx-ttl" style="flex:1;text-align:center">${t}</span><span class="dk-kcb" role="group" aria-label="Window controls"><button type="button" data-act="min" aria-label="Minimize">${ic('min', 11)}</button><button type="button" data-act="max" aria-label="Maximize">${ic('max', 11)}</button><button type="button" class="x" data-act="close" aria-label="Close">${ic('x', 11)}</button></span></div>`;
+    win = bar2 + content({ plat: 'none', title: 'Launch brief', island: 'Agent idle', islq: 1 });
+  }
+  const tray = mac ? `<div class="dk-dock"><span aria-hidden="true"></span><span aria-hidden="true"></span><span class="mini" aria-hidden="true"></span><button type="button" class="thumb" data-act="taskbtn" hidden aria-label="Restore Mini from the Dock">${ic('layout', 12)}</button></div>`
+    : `<div class="dk-task"><span class="sx-chip">${ic('layout', 11)} ${plat === 'win' ? 'Start' : plat === 'gnome' ? 'Activities' : 'Launcher'}</span><button type="button" class="btn" data-act="taskbtn" aria-pressed="true">Mini: Launch brief</button><span class="sp"></span><span class="sx-wd" aria-hidden="true">11:30</span></div>`;
+  const msg = PLAT_TXT[plat] || PLAT_TXT.win;
+  const confirm = !mac ? `<div class="dk-confirm" hidden>${dlg('Close Mini?', '<p>An agent task is still running: “Summarise the three roaster pages”. Closing stops it.</p>', btn('Keep Mini open', { raw: 'data-act="keep"' }) + btn('Close anyway', { raw: 'data-act="force"' }, 'primary'), { w: 340 })}</div>` : '';
+  const mv = `<div class="dk-move" role="group" aria-label="Move or snap the window without dragging"><span class="lb">No mouse?</span><button type="button" class="btn" data-act="mv:-6,0">← Left</button><button type="button" class="btn" data-act="mv:6,0">Right →</button><button type="button" class="btn" data-act="mv:0,-6">↑ Up</button><button type="button" class="btn" data-act="mv:0,6">↓ Down</button><button type="button" class="btn" data-snap="0,0,50,100">Snap left</button><button type="button" class="btn" data-snap="50,0,50,100">Snap right</button>${plat === 'win' ? '<button type="button" class="btn" data-act="flyout" aria-expanded="false">Snap Layouts (Win+Z)</button>' : ''}<button type="button" class="btn" data-act="reset">Reset</button></div>`;
+  const sd = !mac && !fl && plat !== 'win' ? `<div style="margin:8px 0 0;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span class="fx-lb" style="display:inline">Caption buttons</span>${seg('Buttons', [['r', 'Right'], ['l', 'Left']], side)}</div>` : '';
+  return `<div class="dk ${fl ? 'win' : plat}"><div class="dk-mbar" aria-hidden="true"${mac ? '' : ' hidden'}><b>Mini</b><span>File</span><span>Edit</span><span>Window</span></div><div class="dk-area"><div class="dk-tile" hidden></div><div class="dk-w ${mac ? 'mac' : 'round'}${fl ? ' fl' : ''}" style="left:${W.x}%;top:${W.y}%;width:${W.w}%;height:${W.h}%">${win}</div><div class="dk-closed" hidden><b>${msg[0]}</b><span class="fx-cap" style="margin:0">${msg[1]}</span><button type="button" class="btn primary" data-act="reopen">Reopen Mini</button></div></div>${confirm}${tray}</div>${mv}${sd}<p class="dk-live" role="status" aria-live="polite"></p>`;
+}
+function dkMount(root, S, plat0, opt) {
+  opt = opt || {};
+  const box = root.querySelector('.dkb'); let plat = plat0;
+  const q = s => box.querySelector(s), clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const say = t => { const l = q('.dk-live'); if (l) l.textContent = t; };
+  const W = () => S.win;
+  const sync = () => {
+    const w = q('.dk-w'), d = q('.dk'), r = W().max ? { x: 0, y: 0, w: 100, h: 100 } : W(), mac = plat === 'mac';
+    if (!w || !d) return;
+    w.style.left = r.x + '%'; w.style.top = r.y + '%'; w.style.width = r.w + '%'; w.style.height = r.h + '%';
+    w.classList.toggle('max', !!W().max); d.classList.toggle('fs', !!(W().max && mac));
+    w.hidden = !!(W().min || W().closed);
+    const cl = q('.dk-closed'); if (cl) cl.hidden = !W().closed;
+    const mb = q('.dk-mbar'); if (mb) mb.hidden = !mac;
+    box.querySelectorAll('[data-act="max"]').forEach(b => {
+      const lab = mac ? (W().max ? 'Exit full screen' : 'Enter full screen') : (W().max ? 'Restore down' : 'Maximize (hover for Snap Layouts)');
+      b.setAttribute('aria-label', lab); b.setAttribute('title', lab);
+      if (!mac && !b.closest('.dk-gcb,.dk-kcb')) b.innerHTML = ic(W().max ? 'restore' : 'max', 11);
+    });
+    const th = q('.dk-dock .thumb'); if (th) th.hidden = !W().min;
+    const tb = q('.dk-task [data-act="taskbtn"]'); if (tb) tb.setAttribute('aria-pressed', String(!W().min && !W().closed));
+  };
+  const place = (x, y, w, h, name) => { Object.assign(W(), { x, y, w, h, max: false, min: false }); sync(); say('Snapped to the ' + name + '.'); };
+  const NAMES = { '0,0,50,100': 'left half', '50,0,50,100': 'right half' };
+  let drag = null;
+  box.addEventListener('pointerdown', e => {
+    const h = e.target.closest && e.target.closest('[data-drag]'); if (!h || e.target.closest('button,.dk-maxw')) return;
+    const area = q('.dk-area'), ar = area.getBoundingClientRect(), pw = ar.width || 800, ph = ar.height || 300;
+    if (W().max) { W().max = false; W().x = clamp((e.clientX - ar.left) / pw * 100 - W().w / 2, 0, 100 - W().w); W().y = 0; sync(); }
+    drag = { sx: e.clientX, sy: e.clientY, x: W().x, y: W().y, pw, ph, ar, tile: null };
+    q('.dk-w').classList.add('drag'); try { h.setPointerCapture(e.pointerId); } catch (x) { /* ignore */ }
+  });
+  box.addEventListener('pointermove', e => {
+    if (!drag) return;
+    const w = q('.dk-w'), t = q('.dk-tile');
+    W().x = clamp(drag.x + (e.clientX - drag.sx) / drag.pw * 100, -W().w + 14, 86); W().y = clamp(drag.y + (e.clientY - drag.sy) / drag.ph * 100, 0, 88);
+    w.style.left = W().x + '%'; w.style.top = W().y + '%';
+    const px = (e.clientX - drag.ar.left) / drag.pw * 100, py = (e.clientY - drag.ar.top) / drag.ph * 100;
+    drag.tile = plat === 'mac' ? null : px < 2 ? [0, 0, 50, 100] : px > 98 ? [50, 0, 50, 100] : py < 1.5 && drag.ph > 10 && e.clientY !== drag.sy ? [0, 0, 100, 100] : null;
+    if (drag.tile) { t.hidden = false; t.style.left = drag.tile[0] + '%'; t.style.top = drag.tile[1] + '%'; t.style.width = drag.tile[2] + '%'; t.style.height = drag.tile[3] + '%'; } else t.hidden = true;
+  });
+  const end = () => {
+    if (!drag) return; const d = drag; drag = null;
+    q('.dk-w').classList.remove('drag'); q('.dk-tile').hidden = true;
+    if (d.tile) { if (d.tile[2] === 100) { Object.assign(W(), { max: true }); sync(); say('Maximized by dragging to the top edge.'); } else place(d.tile[0], d.tile[1], d.tile[2], d.tile[3], NAMES[d.tile.join(',')] || 'edge'); } else { sync(); say('Window moved.'); }
+  };
+  box.addEventListener('pointerup', end); box.addEventListener('pointercancel', end);
+  box.addEventListener('dblclick', e => { if (e.target.closest && e.target.closest('[data-drag]') && !e.target.closest('button,.dk-maxw')) { W().max = !W().max; sync(); say(W().max ? 'Maximized.' : 'Restored.'); } });
+  box.addEventListener('click', e => {
+    const b = e.target.closest && e.target.closest('[data-act],[data-snap]'); if (!b) return;
+    const sn = b.getAttribute('data-snap');
+    if (sn) { const [x, y, w, h] = sn.split(',').map(Number); place(x, y, w, h, NAMES[sn] || (b.getAttribute('aria-label') || b.textContent || 'chosen zone').replace(/^Snap /i, '').toLowerCase()); const f = q('.dk-snap'); if (f) f.classList.remove('open'); return; }
+    const [a, arg] = b.getAttribute('data-act').split(':'), w = W();
+    if (a === 'close') { if (plat !== 'mac') { const c = q('.dk-confirm'); if (c) { c.hidden = false; const k = c.querySelector('[data-act="keep"]'); if (k) k.focus(); say('Mini asks before it closes a running task.'); return; } } w.closed = true; sync(); say('Window closed.'); }
+    else if (a === 'keep') { q('.dk-confirm').hidden = true; say('Kept open.'); }
+    else if (a === 'force') { q('.dk-confirm').hidden = true; w.closed = true; sync(); say('Window closed; the task was stopped.'); }
+    else if (a === 'reopen') { w.closed = false; w.min = false; sync(); say('Window reopened where it was.'); }
+    else if (a === 'min') { w.min = true; sync(); say(plat === 'mac' ? 'Minimised to the Dock. Click its thumbnail to bring it back.' : 'Minimised to the taskbar.'); }
+    else if (a === 'taskbtn') { if (w.closed) { w.closed = false; w.min = false; } else w.min = !w.min; sync(); say(w.min ? 'Minimised.' : 'Restored.'); }
+    else if (a === 'max') { w.max = !w.max; sync(); say(plat === 'mac' ? (w.max ? 'Full screen: the menu bar and Dock hide, and the title bar returns when the pointer touches the top edge.' : 'Left full screen.') : (w.max ? 'Maximized. The button now restores down.' : 'Restored down.')); }
+    else if (a === 'mv') { const [dx, dy] = arg.split(',').map(Number); w.max = false; w.x = clamp(w.x + dx, -w.w + 14, 86); w.y = clamp(w.y + dy, 0, 88); sync(); say('Window moved.'); }
+    else if (a === 'flyout') { const f = q('.dk-snap'); const o = !f.classList.contains('open'); f.classList.toggle('open', o); b.setAttribute('aria-expanded', String(o)); say(o ? 'Snap Layouts open: choose a zone.' : 'Snap Layouts closed.'); }
+    else if (a === 'reset') { Object.assign(w, { x: 8, y: 8, w: 66, h: 74, max: false, min: false, closed: false }); sync(); say('Window reset.'); }
+  });
+  const setup = () => { sync(); if (q('[data-seg="Buttons"]')) setSeg(box, 'Buttons', 0, v => { S.btnSide = v; const o = q('.dk-os'); if (o) o.classList.toggle('left', v === 'l'); say(v === 'l' ? 'Caption buttons on the left, as set in the desktop.' : 'Caption buttons on the right.'); }); };
+  setup();
+  return { repaint(pl) { plat = pl; box.innerHTML = deskBlock(pl, S, opt); setup(); } };
+}
 R['SHL-01'] = ctx => {
-  const i = ctx.index;
-  if (i === 0) return wrap(shell({ band: { title: 'Launch brief', island: 'Agent idle', islq: 1, n: { ws: 1, island: 2 } }, cols: NOTES_COLS(), h: 290, label: 'Mini on macOS',
-    ov: nb(3, 'left:10px;top:24px') }) + legend(['Workspace chip sits right of the lights, which are inset like a native window', 'Transparent title bar: the band is the title bar, and the whole band drags the window', 'Traffic lights keep their native hit area and fullscreen behaviour']) + nx('Windows and Linux'));
-  if (i === 1) return wrap(`<div class="fx-split"><div><b>Windows 11</b>${os('win', 'Mini: Launch brief', 230)}</div><div><b>Linux (GNOME shown)</b>${os('linux', 'Launch brief', 230)}</div></div>` +
-    cap('<strong>The OS draws the title bar and caption buttons.</strong> Mini starts its band underneath, so the window keeps native snapping. Hover the Windows maximize button to see the Snap Layouts flyout that stays available. On Linux the buttons follow the desktop (right by default, left on some KDE setups).') + nx('Frameless variant'));
-  const real = `<span class="sx-capw" role="group" aria-label="Window controls">${[['min', 'Minimize', ''], ['max', 'Maximize or restore', ''], ['x', 'Close', ' x']].map(([n, l, c]) => `<button type="button" class="sx-cap${c}" aria-label="${l}" title="${l}">${ic(n, 11)}</button>`).join('')}</span>`;
-  return wrap(shell({ band: { plat: 'none', title: 'Launch brief', island: 'Agent idle', islq: 1, right: '<span class="sx-wd" aria-hidden="true">11:30 Stand-up</span>' + ib('layout', 'Layouts') + ib('inbox', 'Inbox') + real, n: {} }, cols: NOTES_COLS(), h: 260, side: false, label: 'Frameless Windows window' }) +
-    legend(['Minimize, maximize and close are drawn by Mini at the right of the band (46 px wide, the close button turns red on hover)', 'Everything else in the band still drags the window', 'Draws on Windows only; Linux keeps the OS title bar. Try hovering the buttons.']));
+  const i = ctx.index, S = ctx.state;
+  if (i === 0) {
+    ctx.after(root => dkMount(root, S, 'mac'));
+    const marks = nb(1, 'left:84px;top:24px') + nb(2, 'left:50%;top:24px;margin-left:-8px') + nb(3, 'left:10px;top:24px');
+    return wrap(`<div class="dkb">${deskBlock('mac', S, { marks })}</div>` + legend(['Workspace chip sits right of the lights, which are inset like a native window', 'Transparent title bar: the band is the title bar, and the whole band drags the window. Drag it, or use the buttons.', 'Traffic lights keep their native behaviour: glyphs appear on hover, yellow minimises to the Dock, green enters full screen (the title bar then hides until the pointer reaches the top edge)']) + nx('Windows and Linux'));
+  }
+  if (i === 1) {
+    const p = S.plat1 || 'win';
+    const CAP1 = { win: '<strong>Windows 11.</strong> The OS draws the title bar and caption buttons (46 px wide, close turns red). Hover or focus Maximize to open the real Snap Layouts flyout and pick a zone, drag to a screen edge to see the snap preview, or use Win+Z. Mini’s own band sits underneath.', gnome: '<strong>Linux, GNOME.</strong> The compositor draws a header bar with round buttons. Double-click it to maximise and drag it to an edge to tile. The side the buttons sit on follows the desktop setting; try the toggle.', kde: '<strong>Linux, KDE Plasma.</strong> Breeze draws flat buttons and the user chooses their order and side. Mini keeps its band underneath and does not draw its own caption buttons.' };
+    ctx.after(root => { const m = dkMount(root, S, p); setSeg(root, 'Platform', 0, v => { S.plat1 = v; m.repaint(v); root.querySelector('.dk-cap').innerHTML = CAP1[v]; }); });
+    return wrap(`${seg('Platform', [['win', 'Windows 11'], ['gnome', 'Linux · GNOME'], ['kde', 'Linux · KDE']], p)}<div class="dkb">${deskBlock(p, S)}</div><p class="fx-cap dk-cap">${CAP1[p]}</p>` + nx('Frameless variant'));
+  }
+  ctx.after(root => dkMount(root, S, 'win', { frameless: true }));
+  return wrap(`<div class="dkb">${deskBlock('win', S, { frameless: true, marks: nb(1, 'right:10px;top:24px;left:auto') })}</div>` + legend(['Minimize, maximize and close are drawn by Mini at the right of the band (46 px wide each). They do the real thing: minimise to the taskbar, maximise and restore, close with a prompt while a task runs', 'Everything else in the band still drags the window; double-click toggles maximise. Hover the maximise button: Windows still shows Snap Layouts because Mini answers the maximise hit-test', 'Windows only; Linux keeps the OS title bar. Drag to an edge for the snap preview.']));
 };
 
 R['SHL-02'] = ctx => {
@@ -657,15 +811,64 @@ R['SHL-30'] = ctx => {
   return wrap(narrow({ band: { title: 'Launch brief', hide: ['widgets', 'island', 'ws', 'actions'], sidebtn: { on: 1 } }, sheet: { btn: 1 }, inpanes: '', ov: `<div class="sx-ov scrim" style="z-index:5"></div><span class="fx-pill" style="z-index:8;left:70%;top:60px">swipe from the left edge →</span>` }) + cap('The sheet slides over the pane with a scrim. Open it with a <strong>swipe from the left edge</strong> or the sidebar button; pick an app or press Esc to close.'));
 };
 
-R['SHL-31'] = ctx => {
-  const i = ctx.index, S = ctx.state, pal = i === 1, page = (snap) => `<div class="sx-hero" style="${snap ? 'filter:blur(3px) grayscale(.5)' : ''}"></div><b style="font-size:12px">Tideline Coffee: single-origin roasters</b>${bars(92, 78, 86)}<span class="pill" style="width:max-content">${snap ? 'Snapshot while an overlay is open' : 'Native page · scroll 1,240 px'}</span>`;
-  const win = (snap, ov) => shell({ band: { title: 'tideline.example', chrome: 1, hide: ['ws'], lay: { btn: 0 } }, cols: [{ k: 'browser', f: 1, body: page(snap) }], h: 300, sideO: { on: 'browser' }, ov: ov || '' });
-  const layers = open => `<div class="fx-card" style="display:grid;gap:6px;align-content:start"><b>Two layers</b><div class="fx-card" style="${open ? 'background:var(--accent-wash)' : 'opacity:.5'}">1 · Shell overlay${open ? ': palette is up' : ': nothing open'}</div><div class="fx-card" style="${open ? 'opacity:.45;border:1px dashed var(--hair-2)' : ''}">2 · Native page (a real OS view)${open ? ': stepped aside, snapshot shown' : ': on top of the shell'}</div><small style="color:var(--muted)">A native view always paints above web content, so it must step aside.</small></div>`;
-  if (i === 0) return wrap(`<div class="fx-split">${win(0, `<div style="position:absolute;left:50%;top:44px;transform:translateX(-50%);z-index:7">${btn('Open the palette (⌘K)', { next: 1, hint: 1 }, 'primary')}</div>`)}${layers(0)}</div>` + cap('A native web page sits on screen. Open the palette, a menu or a dialog over it.'));
-  if (i === 1) return wrap(`<div class="fx-split">${win(1, palette('open tab', [{ t: 'Open tab: Brewing guide', i: 'globe', on: 1 }, { t: 'Open tab: Tideline roasters', i: 'globe' }]))}${layers(1)}</div>` + cap('The page <strong>steps aside</strong>: Mini takes a snapshot, hides the native view, and the overlay draws normally.') + nx('Close the overlay'));
-  return wrap(`<div class="fx-split">${win(0, `<div style="position:absolute;left:50%;top:44px;transform:translateX(-50%);z-index:7"><span class="pill accent">${ic('check', 11)} Page restored</span></div>`)}${layers(0)}</div>` + cap('Esc or picking something closes the overlay and the <strong>page returns</strong> in place: same scroll, same video position, no reload.'));
+// ---- SHL-31: overlays over a native web page (real scroll, a real snapshot, a toggle that shows what happens without occlusion)
+const o31Rows = ['Ethiopia Guji · washed', 'Colombia Huila · honey', 'Kenya Nyeri · washed', 'Guatemala Antigua · natural', 'Brazil Cerrado · pulped natural'];
+const o31Inner = (S, live) => `<div data-inner style="display:flex;flex-direction:column;gap:6px"><div class="sx-hero"></div><b style="font-size:12px">Tideline Coffee: single-origin roasters</b>${bars(92, 78, 86, 54)}<div class="fx-card" style="display:flex;gap:8px;align-items:center">${ic('play', 12)}<span style="white-space:nowrap">Brewing guide · playing 0:12</span>${bar(30, 'a')}</div>${live ? `<input class="fx-in o31-q" aria-label="Search roasters" placeholder="Search roasters" value="${E(S.q31 || '')}">` : `<div class="fx-in" style="display:flex;align-items:center;${S.q31 ? '' : 'color:var(--muted)'}">${E(S.q31 || 'Search roasters')}</div>`}${o31Rows.map(r => `<div class="fx-card">${E(r)}${bars(60)}</div>`).join('')}${bars(88, 70)}</div>`;
+const o31Nv = (S, mode, top) => `<div class="o31-nv${mode === 'snap' ? ' snap' : ''}"${top ? ' style="z-index:50"' : ''}>${mode === 'snap' ? `<div class="o31-page" aria-hidden="true"><div style="transform:translateY(-${S.scroll}px)">${o31Inner(S, 0)}</div></div>` : `<div class="o31-page" data-pg tabindex="0" role="region" aria-label="Native web page, scrollable">${o31Inner(S, 1)}</div>`}</div>`;
+const o31Over = S => S.ovs.map(k => k === 'palette' ? palette('open tab', [{ t: 'Open tab: Brewing guide', i: 'globe', on: 1, btn: 1, raw: 'data-o31="close"' }, { t: 'Open tab: Tideline roasters', i: 'globe', btn: 1, raw: 'data-o31="close"' }])
+  : k === 'menu' ? menu([{ t: 'Reload page', i: 'reload', k: '⌘R', btn: 1, raw: 'data-o31="close"' }, { t: 'Copy link', i: 'link', btn: 1, raw: 'data-o31="close"' }, '-', { t: 'Close tab', i: 'x', btn: 1, raw: 'data-o31="close"' }], { r: '10px', y: '6px', w: 190 })
+  : dlg('Close this tab?', '<p>The video will stop playing.</p>', btn('Keep tab', { raw: 'data-o31="close"' }) + btn('Close tab', { raw: 'data-o31="close"' }, 'primary'), { w: 300 })).join('');
+const o31Win = S => {
+  const open = S.ovs.length > 0, mode = open && S.occ ? 'snap' : 'live';
+  return shell({ band: { title: 'tideline.example', chrome: 1, hide: ['ws', 'widgets'] }, cols: [{ k: 'browser', f: 1, acts: false, body: o31Nv(S, mode, open && !S.occ) }], h: 310, side: false, ov: open ? `<div class="o31-over" style="top:36px;--z:${S.occ ? 7 : 1}">${o31Over(S)}</div>` : '' });
 };
-
+const o31Layers = S => {
+  const row = (c, t, s) => `<div class="o31-lay ${c}"><div><b>${t}</b><small>${s}</small></div></div>`, open = S.ovs.length > 0;
+  if (!open) return row('on', '1 · Native page (OS view)', 'live, on top of the shell') + row('off', '2 · Shell overlay', 'nothing open') + row('on', '3 · Shell web content', 'band, sidebar, panes');
+  if (S.occ) return row('on', '1 · Shell overlay: ' + S.ovs.join(' + '), 'drawn by the shell, clickable') + row('off', '2 · Native page (OS view)', 'hidden while an overlay is open') + row('on', '3 · Shell web content', 'shows a snapshot where the page was');
+  return row('bad', '1 · Native page (OS view)', 'a real OS view always paints above web content') + row('bad', '2 · Shell overlay: ' + S.ovs.join(' + '), 'covered: invisible and unclickable') + row('on', '3 · Shell web content', 'no snapshot was taken');
+};
+const o31TlW = (S, n) => `<div class="o31-tlw">${o31Tl(S, n)}</div>`;
+const o31Tl = (S, n) => S.occ ? `<ol class="o31-tl" aria-label="What happens, in order">${['Overlay requested (' + (S.ovs[S.ovs.length - 1] || S.k31) + ')', 'Frame of the page captured', 'Native view hidden', 'Overlay painted by the shell'].map((t, k) => `<li class="${k < n ? 'done' : ''}"><b>${k + 1}</b>${E(t)}</li>`).join('')}</ol>` : '<p class="fx-cap" style="margin:0"><strong>Occlusion is off.</strong> No snapshot, no hide. Try clicking the palette: nothing under the page can be reached.</p>';
+R['SHL-31'] = ctx => {
+  const i = ctx.index, S = ctx.state;
+  if (S.scroll == null) S.scroll = 140; if (S.occ == null) S.occ = true; S.k31 = S.k31 || 'palette'; S.ovs = S.ovs || [];
+  const wireScroll = root => { const pg = root.querySelector('[data-pg]'); if (!pg) return; pg.scrollTop = S.scroll; pg.addEventListener('scroll', () => { S.scroll = Math.round(pg.scrollTop); const r = root.querySelector('.o31-sc'); if (r) r.textContent = S.scroll + ' px'; }); const qi = pg.querySelector('.o31-q'); if (qi) qi.addEventListener('input', () => { S.q31 = qi.value; }); };
+  const probe = () => `<p class="fx-cap" style="margin:6px 0 0">Page scroll <span class="pill o31-sc">${S.scroll} px</span> · search draft kept in the page</p>`;
+  if (i === 0) {
+    S.ovs = [];
+    ctx.after(root => { wireScroll(root); root.querySelectorAll('[data-open31]').forEach(b => b.addEventListener('click', () => { S.k31 = b.getAttribute('data-open31'); S.ovs = [S.k31]; })); });
+    const ob = (k, t, extra) => `<button type="button" class="btn primary" data-open31="${k}" data-flow-next${extra || ''}>${t}</button>`;
+    return wrap(`<div class="o31"><div>${o31Win(S)}${probe()}</div><div class="o31-stack"><b>Two layers on screen</b>${o31Layers(S)}<small style="color:var(--muted)">Scroll the page, type in its search box, then open an overlay.</small><div class="sx-acts" style="justify-content:flex-start">${ob('palette', 'Open the palette (⌘K)')}${ob('menu', 'Open a menu')}${ob('dialog', 'Open a dialog')}</div></div></div>` + cap('A native web page sits on screen as a real OS view above the shell. Open the palette, a menu or a dialog over it.'));
+  }
+  if (i === 1) {
+    if (!S.ovs.length) S.ovs = [S.k31];
+    const repaint = (root, focus) => { keepSwap(root, '.o31', body()); wire(root); if (focus) { const f = root.querySelector(focus); if (f && f.focus) f.focus(); } };
+    const body = () => `<div>${o31Win(S)}${probe()}</div><div class="o31-stack"><b>Layers, top to bottom</b>${o31Layers(S)}${o31TlW(S, S.occ ? 4 : 0)}<div class="sx-acts" style="justify-content:flex-start"><button type="button" class="btn" data-o31="occ" aria-pressed="${S.occ}">Occlusion: ${S.occ ? 'on' : 'off'}</button><button type="button" class="btn" data-o31="stack">Stack another overlay</button>${S.occ ? '<button type="button" class="btn" data-o31="replay">Replay</button>' : ''}</div><p class="fx-cap" style="margin:0">Overlays open: <strong>${S.ovs.length}</strong>${S.ovs.length > 1 ? '. The page stays stepped aside until both are closed.' : ''}</p></div>`;
+    const seq = root => { if (!S.occ) return; if (window.hub && window.hub.reduced) return; let n = 0; keepSwap(root, '.o31-tlw', o31Tl(S, 0)); const step = () => { if (!root.isConnected) return; n++; const li = root.querySelectorAll('.o31-tl li'); li.forEach((x, k) => x.classList.toggle('done', k < n)); if (n < 4) setTimeout(step, 360); }; setTimeout(step, 240); };
+    const wire = root => {
+      wireScroll(root);
+      root.querySelectorAll('[data-o31]').forEach(b => b.addEventListener('click', () => {
+        const a = b.getAttribute('data-o31');
+        if (a === 'occ') { S.occ = !S.occ; repaint(root, '[data-o31="occ"]'); if (S.occ) seq(root); }
+        else if (a === 'stack') { const nx2 = ['menu', 'palette', 'dialog'].find(k => S.ovs.indexOf(k) < 0); if (nx2) S.ovs.push(nx2); repaint(root, '[data-o31="stack"]'); }
+        else if (a === 'replay') { repaint(root, '[data-o31="replay"]'); seq(root); }
+        else if (a === 'close') { S.ovs.pop(); repaint(root, ''); }
+      }));
+    };
+    ctx.after(root => { wire(root); seq(root); root.querySelector('.o31').addEventListener('keydown', e => { if (e.key === 'Escape' && S.ovs.length) { e.preventDefault(); S.ovs.pop(); repaint(root, ''); } }); });
+    // the timeline sits inside .o31-stack; wrap so seq can refresh it
+    return wrap(`<div class="o31">${body()}</div>` + cap('The page <strong>steps aside</strong>: Mini captures a frame, hides the native view, and the overlay draws normally. Switch occlusion off to see the bug it prevents. Press Esc or pick an item to close.') + nx('Close the overlay'));
+  }
+  const closed = S.ovs.length === 0;
+  const body2 = () => `<div>${o31Win(S)}${probe()}</div><div class="o31-stack"><b>${closed ? 'Overlay closed' : 'Layers, top to bottom'}</b>${o31Layers(S)}${closed ? `<table class="o31-tab"><thead><tr><th>State</th><th>Before</th><th>After</th></tr></thead><tbody><tr><td>Scroll</td><td>${S.scroll} px</td><td class="ok">${S.scroll} px</td></tr><tr><td>Search draft</td><td>${S.q31 ? '“' + E(S.q31) + '”' : 'empty'}</td><td class="ok">${S.q31 ? '“' + E(S.q31) + '”' : 'empty'}</td></tr><tr><td>Video</td><td>playing</td><td class="ok">still playing</td></tr><tr><td>Reload</td><td>none</td><td class="ok">none</td></tr></tbody></table><span class="pill accent" style="width:max-content">${ic('check', 11)} Page restored in place</span>` : `<div class="sx-acts" style="justify-content:flex-start"><button type="button" class="btn primary" data-o31="close">Close the top overlay (Esc)</button></div><p class="fx-cap" style="margin:0">Overlays open: <strong>${S.ovs.length}</strong></p>`}</div>`;
+  const wire2 = root => {
+    wireScroll(root);
+    root.querySelectorAll('[data-o31="close"]').forEach(b => b.addEventListener('click', () => { S.ovs.pop(); keepSwap(root, '.o31', body2()); wire2(root); const f = root.querySelector('[data-o31="close"]'); if (f && f.focus) f.focus(); }));
+  };
+  ctx.after(root => { wire2(root); root.querySelector('.o31').addEventListener('keydown', e => { if (e.key === 'Escape' && S.ovs.length) { e.preventDefault(); S.ovs.pop(); keepSwap(root, '.o31', body2()); wire2(root); } }); });
+  return wrap(`<div class="o31">${body2()}</div>` + cap('Esc or picking something closes the overlay and the <strong>page returns</strong> in place: same scroll, same draft, the video never stopped, no reload. If a second overlay is open the page waits for both.'));
+};
 const tray = (plat, pop) => { const icon = `<span class="sx-chip" style="${pop ? 'outline:2px solid var(--accent)' : ''}">${ic('layout', 11)} Mini</span>`; const bar = plat === 'win' ? `<div class="fx-menubar"><span>Start</span><span class="sp"></span>${icon}<span>9:41</span></div>` : `<div class="fx-menubar">${plat === 'mac' ? '<b>Finder</b>' : '<span>Activities</span>'}<span class="sp"></span>${icon}<span>9:41</span></div>`; return `<div class="fx-desk" style="min-height:230px;display:flex;flex-direction:${plat === 'win' ? 'column-reverse' : 'column'};gap:8px">${bar}<div style="display:flex;justify-content:flex-end">${pop || ''}</div></div>`; };
 const PLAT = { mac: 'macOS menu bar', win: 'Windows tray', linux: 'Linux (StatusNotifier)' };
 R['SHL-32'] = ctx => {
@@ -699,6 +902,5 @@ R['SHL-34'] = ctx => {
   ctx.after(root => root.addEventListener('click', e => { if (e.target.closest('[data-x]')) keepSwap(root, '.sh', main([{ k: 'browser', t: 'Tideline roasters', w: 1 }, { k: 'browser', f: 1, t: 'Brewing guide', w: 1 }], { toast: toast('Tab merged back as a column') })); }));
   return wrap(`<div class="sh">${main(one, { inpanes: `<div class="fx-zone lit" style="right:4px;top:4px;bottom:4px;width:34%;cursor:pointer" data-x="1" role="button" tabindex="0" aria-label="Drop on the right edge">Add as a column</div><span class="fx-ghost" style="right:14%;top:40%">${ic('globe', 12)} Brewing guide</span>` })}</div>` + cap('Drag the window’s tab back onto a pane edge and it <strong>merges</strong> as a column. Click the lit zone to drop it.'));
 };
-['SHL-01', 'SHL-31'].forEach(id => { if (typeof R[id] === 'function') R[id] = { render: R[id], partial: true }; });
 window.SHELL_RENDERERS = R;
 }

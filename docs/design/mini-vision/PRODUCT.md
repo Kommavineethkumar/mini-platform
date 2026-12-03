@@ -140,17 +140,23 @@ These are the 18 open questions at the end of `FLOWS.md`, each with a recommenda
 
 The hub is a static folder of standalone HTML pages. Nine designers each took one area and wrote a page of concepts with interactive stages under the rules in `CONTRIBUTING-HUB.md`: no external resources, relative links only, light and dark through hub tokens, no horizontal scroll at 400px, reduced motion honoured. The flow inventory in `FLOWS.md` (640 flows from the repo, docs and parity plan) was turned into `flows-data.js`, and each page built clickable renderers for its flows; coverage per flow is recorded in `coverage-data.js`. The home page, `language.html` and this file were written last, from the pages.
 
-**Not verified.** No browser was available while this was made. Every page passes JavaScript syntax checks and a stub-DOM run, which proves scripts load and handlers do not throw. It does not prove that anything looks right. Specifically unchecked: layout at 400px, 720px and desktop; dark-mode contrast; focus order and keyboard use; reduced motion; drag interactions; the `#flow=` deep links across pages; speed of the long flow lists; and the `sidebar-mocks.html` page that `sidebar.html` and the home page link to (it is not in this folder yet). Partly designed flows (below) are described from reading each page's renderers, not from playing them.
+**Not verified.** No browser was available while this was made. Every page passes JavaScript syntax checks and a stub-DOM run, which proves scripts load and handlers do not throw. It does not prove that anything looks right. Specifically unchecked: layout at 400px, 720px and desktop; dark-mode contrast; focus order and keyboard use; reduced motion; drag interactions; the `#flow=` deep links across pages; speed of the long flow lists; and the `sidebar-mocks.html` page that `sidebar.html` and the home page link to (it is not in this folder yet). The 19 flows that were first only partly designed now have live screens (drags, pan and zoom, timers, steppers); they were exercised only through the stub DOM with scripted pointer and key events, so their feel is unchecked too.
+
+## Beyond the nine areas
+
+- **A day with Mini** (`story.html`): fifteen scenes from 07:40 to 23:10 showing the concepts as one product: the desk at this hour, Seasons, the next thing, Rooms, ⌘K that knows the pane, visible hands, the four-cell card, the trust ledger, a permission asked from where it asked, a download that lands, focus and the tide, a kind failure, What it can touch, hand-off to the phone and the day's data receipt.
+- **The frontier** (`frontier.html`): eight wild ideas for Mini in three years, each with the technical bet it needs: Passing paper (multiplayer Rooms), Mini over everything (the agent and trust ledger over native apps), The web rewritten for you, Fork the moment, The night crew (named agents with roles and budgets), Quiet hour (watch and voice only), Standing in a Room (spatial), Patch cables (typed ports between panes).
+- **Mini on phone and tablet** (`mobile.html`): recommends the Companion in full (lock-screen approvals with the four-cell card, pick up where you were, the run as a Live Activity, voice capture that lands in the right Room) plus Rooms on a tablet, and parks a phone-sized shell until the mobile host boots. This answers open question 9 with a recommendation; the decision is Vinny's.
 
 ## Flow checklist
 
-640 flows, 621 fully designed, 19 partly designed, 0 left generic. Generated from `flows-data.js` and `coverage-data.js`, so it matches the data exactly. "Partly designed" means the flow plays end to end with schematic screens; the note says what a full mock would add. Every flow is marked done in the sense that it has a clickable mock; none is built.
+640 flows, 640 fully designed, 0 partly designed, 0 left generic. Generated from `flows-data.js` and `coverage-data.js`, so it matches the data exactly. Every flow is marked done in the sense that it has a clickable mock; none is built.
 
-### Shell (`shell.html`): 34 flows, 32 fully designed, 2 partly
+### Shell (`shell.html`): 34 flows, 34 fully designed, 0 partly
 
 #### Window, panes, dock, layouts and focus
 
-- [x] SHL-01 Window chrome per platform (partly designed: macOS and Windows/Linux title bars are drawn, but a mock cannot show real caption buttons or Snap Layouts; the frameless variant is a sketch)
+- [x] SHL-01 Window chrome per platform (fully designed)
 - [x] SHL-02 Top band anatomy (fully designed)
 - [x] SHL-03 Open an app in a pane (fully designed)
 - [x] SHL-04 Split by dragging (fully designed)
@@ -180,7 +186,7 @@ The hub is a static folder of standalone HTML pages. Nine designers each took on
 - [x] SHL-28 Restored session strip (fully designed)
 - [x] SHL-29 Lock Mini and unlock (fully designed)
 - [x] SHL-30 Narrow window (fully designed)
-- [x] SHL-31 Overlays over native pages (partly designed: the page stepping aside is faked with a blurred snapshot; real native-view occlusion is not shown)
+- [x] SHL-31 Overlays over native pages (fully designed)
 - [x] SHL-32 Close window (fully designed)
 - [x] SHL-33 Split view from the Browser (fully designed)
 - [x] SHL-34 New window and drag a tab out (fully designed)
@@ -223,7 +229,7 @@ The hub is a static folder of standalone HTML pages. Nine designers each took on
 - [x] TAB-32 Tab handed between Browser views (fully designed)
 - [x] TAB-33 Earlier today and history in the sidebar (fully designed)
 
-### Start (`start.html`): 46 flows, 45 fully designed, 1 partly
+### Start (`start.html`): 46 flows, 46 fully designed, 0 partly
 
 #### First launch and onboarding
 
@@ -248,7 +254,7 @@ The hub is a static folder of standalone HTML pages. Nine designers each took on
 - [x] ONB-19 Import from another browser profile (fully designed)
 - [x] ONB-20 Import passwords (fully designed)
 - [x] ONB-21 Make Mini the default browser (fully designed)
-- [x] ONB-22 First-run hints (partly designed: three screens of hint chips; when hints fire, how often, and how they reset are not designed)
+- [x] ONB-22 First-run hints (fully designed)
 
 #### Sign-in, accounts, profiles, workspaces and joining an organisation
 
@@ -277,7 +283,7 @@ The hub is a static folder of standalone HTML pages. Nine designers each took on
 - [x] ACC-23 New tab / start page (fully designed)
 - [x] ACC-24 Guest or limited member context (fully designed)
 
-### Agent (`agent.html`): 79 flows, 75 fully designed, 4 partly
+### Agent (`agent.html`): 79 flows, 79 fully designed, 0 partly
 
 #### The agent
 
@@ -340,7 +346,7 @@ The hub is a static folder of standalone HTML pages. Nine designers each took on
 - [x] AGT-57 Choose the agent harness (fully designed)
 - [x] AGT-58 Register an ACP agent (fully designed)
 - [x] AGT-59 External harness asks permission (fully designed)
-- [x] AGT-60 Connect a model provider (partly designed: happy path only; no failed test, local-runtime or key-rotation states)
+- [x] AGT-60 Connect a model provider (fully designed)
 - [x] AGT-61 Add an MCP server (client) (fully designed)
 - [x] AGT-62 Run a recipe (fully designed)
 - [x] AGT-63 Make a routine (fully designed)
@@ -357,9 +363,9 @@ The hub is a static folder of standalone HTML pages. Nine designers each took on
 - [x] AGT-74 Research mode (fully designed)
 - [x] AGT-75 Watchers (fully designed)
 - [x] AGT-76 Agent over Slack, Telegram, Discord (fully designed)
-- [x] AGT-77 Computer use (partly designed: grant, approve and stop on one app; no screen-vision overlay, second app or system permission prompt)
-- [x] AGT-78 Team bots and shared compute (partly designed: one team bot on a shared pool; no budget-exceeded or queue-full state)
-- [x] AGT-79 Joint run across teams (partly designed: single path; no state where the other team declines, times out or disagrees)
+- [x] AGT-77 Computer use (fully designed)
+- [x] AGT-78 Team bots and shared compute (fully designed)
+- [x] AGT-79 Joint run across teams (fully designed)
 
 ### Command (`command.html`): 47 flows, 47 fully designed, 0 partly
 
@@ -419,7 +425,7 @@ The hub is a static folder of standalone HTML pages. Nine designers each took on
 - [x] VOI-15 Redacted while locked or presenting (fully designed)
 - [x] VOI-16 Lock-screen widgets (fully designed)
 
-### Browse (`browse.html`): 107 flows, 103 fully designed, 4 partly
+### Browse (`browse.html`): 107 flows, 107 fully designed, 0 partly
 
 #### Browser engines
 
@@ -432,7 +438,7 @@ The hub is a static folder of standalone HTML pages. Nine designers each took on
 - [x] ENG-07 Engine per site (fully designed)
 - [x] ENG-08 Stale or refused engine (fully designed)
 - [x] ENG-09 Engine cannot start: Try again (fully designed)
-- [x] ENG-10 Off-screen engine page (partly designed: frame streaming, IME and the resting frame are annotated scenes, not live; real latency cannot be mocked)
+- [x] ENG-10 Off-screen engine page (fully designed)
 - [x] ENG-11 Free disk, idle stop, uninstall (fully designed)
 - [x] ENG-12 Inspect Element and developer mode (fully designed)
 
@@ -502,7 +508,7 @@ The hub is a static folder of standalone HTML pages. Nine designers each took on
 #### App: Terminal
 
 - [x] APP-TERM-01 Open a terminal (fully designed)
-- [x] APP-TERM-02 Tabs and split panes (partly designed: three plain scenes; the divider drag is a before and after, not interactive)
+- [x] APP-TERM-02 Tabs and split panes (fully designed)
 - [x] APP-TERM-03 Profiles (fully designed)
 - [x] APP-TERM-04 Snippets (fully designed)
 - [x] APP-TERM-05 Find in output (fully designed)
@@ -543,16 +549,16 @@ The hub is a static folder of standalone HTML pages. Nine designers each took on
 - [x] APP-REMOTE-01 Touch Bar strip (fully designed)
 - [x] APP-REMOTE-02 Follow the active app (fully designed)
 - [x] APP-REMOTE-03 Run a quick action (fully designed)
-- [x] APP-REMOTE-04 Control Deck (partly designed: Control Deck is a flat sketch of chips, not the real deck layout)
+- [x] APP-REMOTE-04 Control Deck (fully designed)
 - [x] APP-REMOTE-05 Answer Needs You (fully designed)
 - [x] APP-REMOTE-06 Top bar from Remote (fully designed)
 - [x] APP-REMOTE-07 Pair a phone (fully designed)
 - [x] APP-REMOTE-08 Phone remote (fully designed)
-- [x] APP-REMOTE-09 Unpaired or revoked phone (partly designed: pairing code only; no expired-code or revoked-phone state)
+- [x] APP-REMOTE-09 Unpaired or revoked phone (fully designed)
 - [x] APP-REMOTE-10 Revoke a phone or stop sharing (fully designed)
 - [x] APP-REMOTE-11 Follow live output and send a prompt (fully designed)
 
-### Apps (`apps.html`): 91 flows, 86 fully designed, 5 partly
+### Apps (`apps.html`): 91 flows, 91 fully designed, 0 partly
 
 #### App: Notes
 
@@ -564,7 +570,7 @@ The hub is a static folder of standalone HTML pages. Nine designers each took on
 - [x] APP-NOTES-06 Revisions (fully designed)
 - [x] APP-NOTES-07 Two versions disagree (conflict) (fully designed)
 - [x] APP-NOTES-08 Project brief (fully designed)
-- [x] APP-NOTES-09 Team notes live (partly designed: three plain screens; no live presence and no conflicting-edit merge)
+- [x] APP-NOTES-09 Team notes live (fully designed)
 - [x] APP-NOTES-10 Agent reads and writes notes (fully designed)
 - [x] APP-NOTES-11 Export a note (fully designed)
 - [x] APP-NOTES-12 Sort notes (fully designed)
@@ -606,7 +612,7 @@ The hub is a static folder of standalone HTML pages. Nine designers each took on
 - [x] APP-CHECK-03 Set up a recurring project check (fully designed)
 - [x] APP-CHECK-04 Inspect a check run (fully designed)
 - [x] APP-CHECK-05 Pause, run now, remove a check (fully designed)
-- [x] APP-CHECK-06 Release readiness review (partly designed: evidence and sign-off as plain lists; no failing evidence or blocked sign-off)
+- [x] APP-CHECK-06 Release readiness review (fully designed)
 
 #### App: Focus
 
@@ -628,7 +634,7 @@ The hub is a static folder of standalone HTML pages. Nine designers each took on
 - [x] APP-DASH-07 Today briefing (fully designed)
 - [x] APP-DASH-08 Suggested widgets (fully designed)
 - [x] APP-DASH-09 Switch layout preset (fully designed)
-- [x] APP-DASH-10 Team dashboard (partly designed: fixed layout shown once; no suggested-versus-fixed contrast and no admin editing view)
+- [x] APP-DASH-10 Team dashboard (fully designed)
 - [x] APP-DASH-11 Needs you (live) (fully designed)
 - [x] APP-DASH-12 Redacted widgets (fully designed)
 - [x] APP-DASH-13 Widget refresh and failure (fully designed)
@@ -648,7 +654,7 @@ The hub is a static folder of standalone HTML pages. Nine designers each took on
 - [x] APP-CANVAS-01 Draw on the board (fully designed)
 - [x] APP-CANVAS-02 Chat on the canvas (fully designed)
 - [x] APP-CANVAS-03 Comment on a frame (fully designed)
-- [x] APP-CANVAS-04 Run a workshop (partly designed: four plain stages; no real voting, reveal or frozen-board behaviour)
+- [x] APP-CANVAS-04 Run a workshop (fully designed)
 - [x] APP-CANVAS-05 Local canvas (fully designed)
 - [x] APP-CANVAS-06 Read-only member (fully designed)
 
@@ -667,7 +673,7 @@ The hub is a static folder of standalone HTML pages. Nine designers each took on
 - [x] APP-MOLD-04 Notebook pages (fully designed)
 - [x] APP-MOLD-05 Spotter search (fully designed)
 - [x] APP-MOLD-06 Run examples as checks (fully designed)
-- [x] APP-MOLD-07 Debugger (partly designed: breakpoint, watch and call stack as a static sketch; no live stepping)
+- [x] APP-MOLD-07 Debugger (fully designed)
 - [x] APP-MOLD-08 Browse files (fully designed)
 
 #### App: System Monitor
@@ -678,7 +684,7 @@ The hub is a static folder of standalone HTML pages. Nine designers each took on
 - [x] APP-SYSMON-04 Compact status in sidebar (fully designed)
 - [x] APP-SYSMON-05 Per-app and per-widget cost (fully designed)
 
-### Portal (`portal.html`): 99 flows, 96 fully designed, 3 partly
+### Portal (`portal.html`): 99 flows, 99 fully designed, 0 partly
 
 #### Notifications, toasts, inbox and requests
 
@@ -751,9 +757,9 @@ The hub is a static folder of standalone HTML pages. Nine designers each took on
 - [x] PTL-09 Shared snapshots and team skills (fully designed)
 - [x] PTL-10 Organisation knowledge (fully designed)
 - [x] PTL-11 Release readiness records (fully designed)
-- [x] PTL-12 People: list, chart, network (partly designed: the list is drawn; the org chart and network views are small schematics)
+- [x] PTL-12 People: list, chart, network (fully designed)
 - [x] PTL-13 Person sheet (fully designed)
-- [x] PTL-14 Network canvas (partly designed: pan and zoom are described and one drag-to-reparent chip is shown; there is no real canvas)
+- [x] PTL-14 Network canvas (fully designed)
 - [x] PTL-15 Workspaces (member) (fully designed)
 - [x] PTL-16 Team bots (fully designed)
 - [x] PTL-17 Shared compute (fully designed)
@@ -787,7 +793,7 @@ The hub is a static folder of standalone HTML pages. Nine designers each took on
 - [x] PTL-45 Portal island view (fully designed)
 - [x] PTL-46 Portal on a narrow pane (fully designed)
 - [x] PTL-47 Workspace kit admin (fully designed)
-- [x] PTL-48 Live updates in the Portal (partly designed: live refresh is simulated with a button; no polling fallback or disconnected state)
+- [x] PTL-48 Live updates in the Portal (fully designed)
 - [x] PTL-49 Edit the org template (fully designed)
 - [x] PTL-50 Org knowledge repository setup (fully designed)
 

@@ -186,7 +186,7 @@ const wrap = (out, ctx) => {
   else if (!has) foot = `<div class="bx-foot"><span>${e(ctx.step.length > 70 ? ctx.step.slice(0, 68) + '…' : ctx.step)}</span>${nx(label || 'Continue')}</div>`;
   return `<div class="bxw">${html}${foot}</div>`;
 };
-const F = (id, scenes, partial) => {
+const F = (id, scenes) => {
   const render = ctx => {
     const sc = scenes[ctx.index];
     if (!sc) return null;
@@ -198,7 +198,7 @@ const F = (id, scenes, partial) => {
     });
     return out;
   };
-  R[id] = partial ? { render, partial: true } : render;
+  R[id] = render;
 };
 const set = (k, v, label, cls, adv) => `<button type="button" class="btn ${cls || ''}" data-set="${k}=${v}" ${adv ? 'data-flow-next' : ''}>${e(label)}</button>`;
 
@@ -262,12 +262,6 @@ F('ENG-09', [
   () => br({ eng: 'w', ov: card('Checking Chromium', `<div class="kv"><dt>${ck}</dt><dd>CPU matches</dd><dt>${ck}</dt><dd>Not quarantined</dd><dt>…</dt><dd>Starting helper</dd></div>${prog(66, 'e-c')}`, '') }),
   () => br({ eng: 'c', toast: toast('Chromium is ready'), ov: '', pop: '' })
 ]);
-F('ENG-10', [
-  () => [br({ eng: 'c', pop: pop('top:6px;right:10px', 150, '<h4>Off-screen engine</h4><p>Chromium paints into a hidden window. Mini streams frames to a canvas at up to 30 fps.</p>') }), 'See input'],
-  () => br({ eng: 'c', page: 'login', email: 'sam@harbour', pop: pop('bottom:12px;left:12px', 20, '<h4>Hidden input bridge</h4><p>Keys, IME composition (<u>ひ</u>) and ⌘V reach the page through a hidden field.</p>') }),
-  () => br({ eng: 'c', pop: pop('top:6px;right:10px', 150, '<h4>Resting frame</h4><p>When nothing moves for 150 ms Mini swaps the compressed stream for one sharp full-resolution frame.</p><div class="row"><span class="chip warn">moving · 30 fps</span><span class="chip ok">resting · sharp</span></div>') }),
-  () => br({ eng: 'c', tabs: [['Harbourline', 'Tidepool', 'Docs'], 0], toast: toast('Back on Harbourline: last frame restored instantly') })
-], true);
 F('ENG-11', [
   () => [engines({ cur: 'w', rowc: '<span class="chip">Chromium row</span>', cstate: 'Ready · 198 MB' }), 'Open row'],
   () => engines({ cur: 'w', cstate: 'Ready', rowc: `<span class="chip ok">198 MB</span>${nx('Free download', '')}` }),
@@ -634,11 +628,6 @@ F('APP-TERM-01', [
   () => term(`<span class="d">Last login: Thu Dec 3 09:12 on ttys001</span>\n<span class="d">cwd: ~/harbour (workspace folder)</span>\n`, {}),
   () => term(`${T.p}git <span class="ghost">status</span>${T.c}\n<span class="d">Tab to accept “status” · → word by word</span>`, {})
 ]);
-F('APP-TERM-02', [
-  () => [term(`${T.p}${T.c}`, { tabs: true }), 'New tab ＋'],
-  () => term(`${T.p}${T.c}`, { splitL: `${T.p}npm run dev\n<span class="d">ready on :3000</span>` }),
-  () => term(`${T.p}${T.c}`, { tabs: true })
-], true);
 F('APP-TERM-03', [
   () => [term(`${T.p}${T.c}`, { ov: '' }), 'Manage profiles'],
   () => term('', { noTabs: true, ov: card('Profile · Deploy', `<div class="kv"><dt>Command</dt><dd><span class="mono">/bin/zsh -l</span></dd><dt>Folder</dt><dd>~/harbour/deploy</dd><dt>Env</dt><dd class="mono">STAGE=prod</dd><dt>Colour</dt><dd>Dusk</dd></div>`, nx('Save') + BK('Cancel')) }),
@@ -828,14 +817,6 @@ F('APP-REMOTE-03', [
   () => rem(tbar({ mid: 'Restarted · 1.2 s' }), { toast: toast('Ran “Restart dev server”') })
 ]);
 const deck = o => `<div class="bx">${appbar('Control Deck', '<span class="chip acc">Browser</span><span class="chip">Editor</span><span class="chip">Terminal</span>')}<div class="cols"><div class="main"><b>Needs You</b>${o.need || '<span class="rw"><span class="dot a"></span><div class="g"><b>Agent wants to run: npm publish</b><span>Terminal</span></div></span>'}<b>Live status</b><span class="rw"><span class="dot g"></span><div class="g"><b>Download 46%</b><span>harbour-report-q3.pdf</span></div></span></div><aside class="agp" style="width:150px"><b>Actions</b><span class="chip">New tab</span><span class="chip">Reload</span>${o.opts || ''}</aside></div>${o.ov || ''}${o.toast || ''}</div>`;
-F('APP-REMOTE-04', [
-  () => [`<div class="bx">${appbar('Remote')}<div class="main"><span class="chip acc" style="width:fit-content">Open Control Deck</span></div></div>`, 'Open Control Deck'],
-  () => deck({ opts: '<span class="chip ok">Views: Browser</span>' }),
-  () => deck({ need: '<span class="rw" style="outline:2px solid var(--accent)"><span class="dot a"></span><div class="g"><b>Agent wants to run: npm publish</b><span>Terminal</span></div></span>' }),
-  () => deck({ opts: '<span class="hint">Live</span>' }),
-  () => deck({ opts: `<span class="chip acc">Reload ▸</span>`, toast: toast('Ran Reload') }),
-  () => deck({ opts: `<label class="row"><input type="checkbox" checked aria-label="Show top bar"> Top bar</label>` })
-], true);
 F('APP-REMOTE-05', [
   () => [rem('<span class="rw"><span class="dot a"></span><div class="g"><b>Needs You · 1</b><span>Open</span></div></span>'), 'Open Needs You'],
   () => rem(`<div class="msg">Agent wants to run <span class="mono">npm publish</span> in ~/harbour. This publishes to the registry.</div>`),
@@ -863,11 +844,6 @@ F('APP-REMOTE-08', [
   () => ph(`<div class="chip warn">Agent working</div>${tbar({ left: '<span class="seg1">Browser ▾</span>', mid: '', right: '<span class="seg1">⏸</span>' })}`, {}),
   () => ph(`<span class="hint">Tapped Pause on the phone.</span>`, {}) + ''
 ].map((f, i) => i === 2 ? () => ph(`<span class="chip ok">Paused on the desktop</span><span class="hint">Tapping on the phone acts on the Mac.</span>`) : f));
-F('APP-REMOTE-09', [
-  () => [ph('<span class="chip bad">Not paired</span><span class="hint">This link has no token.</span>', { tab: '' }), 'Open link without token'],
-  () => ph(`<b>Enter the code shown in Mini</b><input class="bx-in mono" value="482-913" aria-label="Pairing code">${nx('Pair', 'primary')}`, { tab: '' }),
-  () => ph('<span class="chip ok">Paired</span><b>Welcome back</b>')
-], true);
 F('APP-REMOTE-10', [
   () => [rem('<span class="chip acc" style="width:fit-content">Pairing…</span>'), 'Open Pairing'],
   () => rem('', { ov: card('Pairing', `<div class="row">${nx('Rotate code', '')}<span class="btn">Stop sharing</span></div>`, BK('Close')) }),
@@ -879,6 +855,277 @@ F('APP-REMOTE-11', [
   () => ph(`<div class="term" style="min-height:70px;font-size:10.5px;border-radius:8px">Agent: reading…</div><input class="bx-in" value="Summarise the ferry notes" aria-label="Prompt">${nx('Send', 'primary')}`),
   () => rem(`<div class="msg me">Summarise the ferry notes <span class="hint">from phone</span></div>`, { toast: toast('Shown on desktop · per-device setting “Show phone prompts”') })
 ]);
+
+// =============== flows with live state: ENG-10, APP-TERM-02, APP-REMOTE-04, APP-REMOTE-09 ===============
+if (typeof document !== 'undefined' && document.head) { const st2 = document.createElement('style'); st2.setAttribute('data-browse-live', ''); st2.textContent = `
+/* flows ENG-10, APP-TERM-02, APP-REMOTE-04, APP-REMOTE-09: live boxes */
+[data-lv] [hidden]{display:none!important}
+.x10-body{display:flex;gap:12px;padding:12px;flex-wrap:wrap;flex:1;align-content:start}.x10-main{flex:1 1 300px;display:grid;gap:8px;align-content:start;min-width:0}.x10-side{flex:0 1 210px;display:grid;gap:8px;align-content:start;font-size:12.5px}
+.x10-stage{position:relative;border-radius:10px;overflow:hidden;background:var(--surface-2);border:1px solid var(--hair);min-height:150px;display:grid;place-items:center}.x10-stage:focus-visible{outline:2px solid var(--accent)}
+.x10-cv{display:block;width:100%;height:auto;max-height:230px;background:#eef1f6}.x10-stage.mv .x10-cv{filter:blur(.7px) contrast(.94);image-rendering:pixelated}.x10-stage.dim .x10-cv{opacity:.55}
+.x10-tag{position:absolute;right:8px;top:8px}.x10-hud{display:flex;gap:6px;flex-wrap:wrap}
+.x10-pipe{list-style:none;margin:0;padding:0;flex:0 1 190px;display:grid;gap:6px;align-content:start;font-size:12px}.x10-pipe li{display:grid;gap:1px;padding:7px 9px;border-radius:9px;border:1px solid var(--hair);background:var(--surface);color:var(--muted)}.x10-pipe li b{color:var(--ink);font-size:12.5px}.x10-pipe li.on{border-color:var(--eng,var(--accent));background:color-mix(in srgb,var(--eng,var(--accent)) 10%,var(--surface))}
+.x10-form{place-items:start;padding:14px;gap:8px;min-height:130px;background:var(--surface)}.x10-field{display:flex;align-items:center;gap:1px;width:100%;max-width:300px;height:34px;padding:0 10px;border-radius:8px;border:1px solid var(--hair-2);background:var(--surface);color:var(--ink);font:inherit;font-size:13px;text-align:left;cursor:text}.x10-field.foc{box-shadow:0 0 0 2px var(--eng,var(--accent))}.x10-field u{text-decoration:underline dotted;color:var(--accent)}
+.x10-caret{display:none;width:1.5px;height:16px;background:var(--ink);margin-left:1px}.x10-field.foc .x10-caret{display:inline-block}
+.x10-hid{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;left:0;top:0}
+.x10-log{list-style:none;margin:0;padding:0;display:grid;gap:4px;font-size:11.5px}.x10-log li{display:flex;gap:8px;justify-content:space-between;padding:3px 6px;border-radius:6px;background:var(--surface-2)}.x10-log code{font:11px var(--mono)}.x10-log span{color:var(--muted)}
+.x10-bars{display:flex;align-items:flex-end;gap:3px;height:46px;padding:4px;border-radius:8px;background:var(--surface-2);border:1px solid var(--hair)}.x10-bars i{flex:1;max-width:14px;min-height:3px;border-radius:2px;background:var(--eng,var(--accent));opacity:.7}.x10-bars i.sharp{background:var(--ground-ink);opacity:1}
+.x10 .tabs button{padding:5px 12px;border-radius:7px 7px 0 0;font:inherit;font-size:12px;color:var(--muted);white-space:nowrap;border:0;background:transparent;cursor:pointer}.x10 .tabs button.on{background:var(--win-bg);color:var(--ink);font-weight:600;box-shadow:0 0 0 1px var(--hair)}
+.x10-bg{list-style:none;margin:0;padding:0;display:grid;gap:6px}.x10-bg li{display:flex;gap:8px;align-items:center}.x10-bg li>div{display:grid}.x10-th{width:42px;height:28px;border-radius:5px;background:linear-gradient(135deg,var(--stage-a),var(--stage-c));border:1px solid var(--hair-2);flex:none}
+.x2{display:flex;flex-direction:column;flex:1;min-height:0;position:relative}.x2-tabs{align-items:flex-end}.x2-tabw{display:inline-flex;align-items:center;padding:0 2px 0 0!important}.x2-tab,.x2-tx{border:0;background:transparent;color:inherit;font:inherit;font-size:12px;cursor:pointer;padding:5px 8px}.x2-tx{padding:5px 6px;color:var(--muted);font-size:10px;border-radius:5px}.x2-tx:hover{background:var(--hair)}.x2-tabw.on .x2-tab{font-weight:600}
+.x2-plus.hot,.x2-x.hot{outline:2px solid var(--accent);outline-offset:1px}.x2-tool{display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between;padding:6px 10px;border-bottom:1px solid var(--hair);background:var(--surface-2)}.x2-tool .btn{min-height:26px;font-size:12px}
+.x2-area{display:flex;flex:1;min-height:210px}.x2-area.h{flex-direction:column}.x2-pane{position:relative;display:flex;min-width:0;min-height:0}.x2-pane .term{flex:1;min-height:90px;outline-offset:-2px}.x2-pane .term:focus-visible{outline:2px solid var(--accent)}
+.x2-ph{position:absolute;right:6px;top:6px;display:flex;gap:6px;align-items:center}.x2-sz{font-size:10.5px;color:#8b8fa3;background:rgba(0,0,0,.35);padding:1px 6px;border-radius:5px}.x2-x{background:rgba(0,0,0,.35);color:#d7d9e0;min-width:22px;height:22px}
+.x2-div{flex:none;position:relative;background:#2a2c35;cursor:col-resize;touch-action:none}.x2-div.v{width:6px}.x2-div.h{height:6px;cursor:row-resize}.x2-div i{position:absolute;inset:0;margin:auto;width:2px;height:24px;border-radius:2px;background:#6b6f82}.x2-div.h i{width:24px;height:2px}.x2-div:hover,.x2-div.drag,.x2-div:focus-visible{background:var(--accent);outline:0}.x2-div:focus-visible i,.x2-div.drag i{background:#fff}
+.x2-note{margin:0;padding:6px 10px;border-top:1px solid var(--hair)}
+.x4{display:grid;gap:10px;padding:12px;align-content:start;flex:1}.x4-launch{display:grid;gap:8px;justify-items:start;max-width:340px;padding:14px;border:1px solid var(--hair);border-radius:12px;background:var(--surface)}.x4-launch p{margin:0}
+.x4-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.x4-grid{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:10px}.x4-col{display:grid;gap:10px;align-content:start}
+.x4-sec{display:grid;gap:4px;padding:10px;border:1px solid var(--hair);border-radius:12px;background:var(--surface);font-size:12.5px}.x4-sec h4{margin:0 0 2px;font-size:12.5px;display:flex;gap:8px;align-items:center;justify-content:space-between}.x4-sec h4 .hint{font-weight:400}
+.x4-ring{box-shadow:0 0 0 2px var(--accent)}.x4 .rw{padding:6px 4px}.x4 .rw .btn{min-height:26px;font-size:12px;padding:0 10px}.x4.cmp .rw{padding:2px 4px}.x4 .rw.dim{opacity:.55}
+.x4-acts{display:flex;gap:6px;flex-wrap:wrap}.x4-acts .btn{min-height:30px;font-size:12.5px}.x4-acts small{color:var(--muted);font-size:10.5px}.x4-log{margin:2px 0 0;padding-left:16px;font-size:12px;color:var(--ink-2)}
+@media (max-width:620px){.x4-grid{grid-template-columns:1fr}}
+.x9{display:grid;gap:10px;padding:12px;flex:1;align-content:start}.x9-two{display:grid;grid-template-columns:minmax(0,250px) minmax(0,1fr);gap:14px;align-items:start;justify-content:center}.x9-dev{display:grid;gap:6px;justify-items:center}.x9-dev>.hint{justify-self:start}.x9 .phone{min-height:300px}
+.x9-mac{width:100%;border:1px solid var(--hair);border-radius:12px;overflow:hidden;background:var(--surface)}.x9-macb{padding:12px;display:grid;gap:8px}.x9-code{font-size:30px;letter-spacing:.12em;font-weight:600}.x9-code.x9-old{text-decoration:line-through;color:var(--muted)}.x9-err{white-space:normal;height:auto;padding:4px 8px}.x9 .phone .main{align-content:start}.x9-prev{gap:8px}
+@media (max-width:620px){.x9-two{grid-template-columns:1fr}}
+.x9 .x9-dev .bx{min-height:0;padding:0!important;background:transparent;flex:none}
+`; document.head.appendChild(st2); }
+// ===== shared helpers for the four flows below: a live box that repaints on [data-a] actions =====
+const RED = () => !!(window.hub && window.hub.reduced);
+const bb = (label, a, cls, x) => `<button type="button" class="btn ${cls || ''}" data-a="${a}" ${x || ''}>${e(label)}</button>`;
+const bseg = (g, opts, cur, lab) => `<div class="seg" role="group" aria-label="${e(lab || g)}">${opts.map(([v, t]) => `<button type="button" data-a="${g}:${v}" aria-pressed="${String(v) === String(cur)}">${e(t)}</button>`).join('')}</div>`;
+const lv = (ctx, cls, build, onAct, o) => {
+  o = o || {};
+  ctx.after(root => {
+    const box = root.querySelector('[data-lv]'); if (!box) return;
+    let last = '';
+    const paint = () => { box.innerHTML = build(); const f = last && box.querySelector('[data-a="' + last + '"]'); if (f && f.focus) f.focus(); last = ''; if (o.after) o.after(box, paint); };
+    box.addEventListener('click', ev => { const b = ev.target.closest && ev.target.closest('[data-a]'); if (!b || b.disabled) return; last = b.getAttribute('data-a'); if (onAct(last, b, paint, box) !== false) paint(); else last = ''; });
+    if (o.setup) o.setup(box, paint);
+    if (o.after) o.after(box, paint);
+  });
+  return wrap([`<div class="bx ${cls || ''}" data-lv>${build()}</div>`, o.label || ''], ctx);
+};
+
+// ===== ENG-10: off-screen engine page =====
+const E10 = S => S.e10 = S.e10 || { fps: 30, run: !RED(), frame: 1204, txt: '', comp: '', log: [], fr: [], mode: 'resting', cur: 0, last: { 0: 1204, 1: 880, 2: 455 }, disc: false, st: 'live', foc: false };
+const e10Draw = (cv, n, sharp) => {
+  const g = cv && cv.getContext && cv.getContext('2d'); if (!g) return;
+  const W = cv.width, H = cv.height;
+  g.fillStyle = '#eef1f6'; g.fillRect(0, 0, W, H); g.fillStyle = '#1f3b57'; g.fillRect(0, 0, W, 26);
+  g.fillStyle = '#fff'; g.font = '600 12px sans-serif'; g.fillText('Harbourline', 12, 17);
+  g.fillStyle = '#222'; g.font = '600 15px serif'; g.fillText('The ferry that taught a harbour town to wait', 12, 52);
+  g.fillStyle = '#c9d0dc'; for (let i = 0; i < 4; i++) g.fillRect(12, 70 + i * 12, W - 24 - (i % 2) * 60, 6);
+  const x = 12 + ((n * 6) % (W - 60)); g.fillStyle = '#c2410c'; g.fillRect(x, H - 34, 26, 12); g.fillRect(x + 6, H - 42, 10, 8);
+  g.fillStyle = '#2f6fe4'; g.fillRect(0, H - 18, W, 18);
+  if (sharp) { g.fillStyle = '#1b8a52'; g.fillRect(W - 14, 8, 6, 6); }
+};
+const E10PIPE = [['Hidden window', 'Chromium paints off-screen, 1024 by 640'], ['Capture', 'one frame every 33 ms while something moves'], ['Compress', 'about 38 KB per frame'], ['Canvas', 'drawn into this pane']];
+const e10Tabs = (S, s) => `<div class="tabs" role="tablist" aria-label="Browser tabs">${['Harbourline', 'Tidepool', 'Docs'].map((t, i) => `<button type="button" role="tab" id="x10t${i}" class="x10-tab ${i === s.cur ? 'on' : ''}" aria-selected="${i === s.cur}" tabindex="${i === s.cur ? 0 : -1}" data-a="tab:${i}">${t}</button>`).join('')}</div>`;
+const e10Stage = (s, o) => `<div class="x10-stage ${o.cls || ''}">${o.inner}</div>`;
+const e10Cv = (s, lab) => `<canvas class="x10-cv" data-cv width="360" height="190" role="img" aria-label="${e(lab)}">Streamed page frame</canvas>`;
+const e10Hud = (s, extra) => `<div class="x10-hud"><span class="chip eng">Chromium · off-screen</span><span class="chip" data-hud="fr">frame #${s.frame}</span><span class="chip ${s.run ? 'warn' : ''}" data-hud="fps">${s.run ? s.fps + ' fps' : 'paused'}</span>${extra || ''}</div>`;
+const e10Pipe = (on) => `<ol class="x10-pipe" aria-label="How a frame gets here">${E10PIPE.map((p, i) => `<li class="${on === true || on === i ? 'on' : ''}"><b>${p[0]}</b><span>${p[1]}</span></li>`).join('')}</ol>`;
+const e10Step = [
+  S => { const s = E10(S); return `${bar({ eng: 'c' })}<div class="x10-body"><div class="x10-main">${e10Stage(s, { inner: e10Cv(s, 'Frame ' + s.frame + ' of the Harbourline page, streamed from the hidden Chromium window') })}${e10Hud(s)}<div class="row">${bb(s.run ? 'Pause stream' : 'Play stream', 'play', 'primary')}${bb('Step one frame', 'step')}${bseg('fps', [[15, '15 fps'], [30, '30 fps']], s.fps, 'Frame rate')}</div><p class="hint" role="status" data-live>${s.run ? 'Streaming: the canvas is repainted for every frame Chromium produces.' : 'Paused: the canvas keeps the last frame. Step one frame to see the next.'}</p></div>${e10Pipe(s.run ? true : -1)}</div>`; },
+  S => { const s = E10(S); const shown = s.txt + (s.comp ? `<u>${e(s.comp)}</u>` : ''); return `${bar({ eng: 'c', url: 'northwind.example/login' })}<div class="x10-body"><div class="x10-main"><div class="x10-stage x10-form"><b>Sign in to Northwind</b><span class="hint">Email</span><button type="button" class="x10-field ${s.foc ? 'foc' : ''}" data-a="focus" aria-label="Email field in the streamed page. Activate to type"><span data-field>${e(s.txt)}${s.comp ? `<u>${e(s.comp)}</u>` : ''}</span><i class="x10-caret"></i></button><input class="x10-hid" data-hid aria-label="Hidden text bridge to the Chromium page" autocomplete="off" spellcheck="false"><p class="hint">${s.foc ? 'Typing now goes through the hidden field to Chromium.' : 'Click the field, then type. Or use the buttons.'}</p></div><div class="row">${bb('Type “sam”', 'type')}${bb('Compose ひ then 日', 'ime')}${bb('Paste ⌘V', 'paste')}${bb('Clear', 'clear')}</div></div><div class="x10-side"><b>What Chromium receives</b><ol class="x10-log" data-log aria-label="Events sent to Chromium">${s.log.length ? s.log.map(l => `<li><code>${e(l[0])}</code><span>${e(l[1])}</span></li>`).join('') : '<li class="hint">Nothing yet.</li>'}</ol></div></div>`; },
+  S => { const s = E10(S), mv = s.mode === 'moving'; return `${bar({ eng: 'c' })}<div class="x10-body"><div class="x10-main"><div class="x10-stage ${mv ? 'mv' : 'rest'}" data-stage tabindex="0" aria-label="Page stream. Move the pointer over it, or press Enter to scroll">${e10Cv(s, mv ? 'Compressed frame while the page moves' : 'One sharp full-resolution frame at rest')}<span class="chip ${mv ? 'warn' : 'ok'} x10-tag" data-tag>${mv ? 'moving · 30 fps · compressed' : 'resting · sharp'}</span></div><div class="x10-bars" role="img" aria-label="Frame sizes, newest on the right">${s.fr.slice(-14).map(f => `<i class="${f[1] ? 'sharp' : ''}" style="height:${Math.round(f[0] / 412 * 100)}%" title="${f[0]} KB"></i>`).join('') || '<span class="hint">No frames yet</span>'}</div><p class="hint" role="status">${mv ? 'The page is moving: small compressed frames, one every 33 ms.' : 'Nothing moved for 150 ms: Mini swapped the stream for one sharp 412 KB frame and stopped sending.'}</p><div class="row">${bb('Scroll the page', 'scroll', 'primary')}${bb('Hold still 150 ms', 'rest')}</div></div>${e10Pipe(mv ? true : 3)}</div>`; },
+  S => { const s = E10(S), tabs = ['Harbourline', 'Tidepool', 'Docs']; return `${bar({ eng: 'c', url: ['harbourline.example/ferry', 'tidepool.example/watch', 'fernhill.example/docs'][s.cur] })}${e10Tabs(S, s)}<div class="x10-body"><div class="x10-main"><div class="x10-stage ${s.st === 'reload' ? 'dim' : ''}">${e10Cv(s, tabs[s.cur] + ' tab, frame ' + (s.last[s.cur] || s.frame))}${s.st === 'reload' ? '<span class="chip warn x10-tag">Reloading this tab…</span>' : `<span class="chip ok x10-tag">${s.st === 'restored' ? 'restored · frame #' + s.last[s.cur] : 'live'}</span>`}</div><label class="row"><input type="checkbox" data-a="disc" ${s.disc ? 'checked' : ''} aria-label="Pretend the other tabs were discarded to save memory"> Pretend background tabs were discarded to save memory</label><p class="hint" role="status">${s.st === 'reload' ? 'This tab was discarded. The last frame stays as a placeholder while Chromium reloads it.' : s.st === 'restored' ? 'Back on ' + tabs[s.cur] + ': its last frame was shown instantly, the stream is catching up.' : 'Switch tabs. Background tabs stop streaming and keep their last frame.'}</p></div><div class="x10-side"><b>Background tabs</b><ul class="x10-bg">${tabs.map((t, i) => i === s.cur ? '' : `<li><span class="x10-th"></span><div><b>${t}</b><span class="hint">paused · last frame #${s.last[i]}${s.disc ? ' · discarded' : ''}</span></div></li>`).join('')}</ul></div></div>${s.st === 'restored' ? toast('Back on ' + tabs[s.cur] + ': last frame restored instantly') : ''}`; }
+];
+R['ENG-10'] = ctx => {
+  const S = ctx.state, s = E10(S), i = ctx.index;
+  const build = () => e10Step[Math.min(i, 3)](S);
+  const lbl = ['See input', 'See the resting frame', 'Switch tabs', ''][i];
+  return lv(ctx, 'e-c x10', build, (a, b, paint, box) => {
+    const s = E10(S); const [k, v] = a.split(':');
+    if (i === 0) { if (a === 'play') { s.run = !s.run; box.__kick && box.__kick(); } else if (a === 'step') { s.frame++; s.run = false; } else if (k === 'fps') s.fps = +v; }
+    else if (i === 1) {
+      const hid = box.querySelector('[data-hid]');
+      if (a === 'focus') { s.foc = true; paint(); const h = box.querySelector('[data-hid]'); if (h) { h.value = s.txt; h.focus(); } return false; }
+      if (a === 'type') { s.txt += 'sam'; ['s', 'a', 'm'].forEach(c => s.log.push(['keydown ' + c, 'Input.dispatchKeyEvent'])); }
+      else if (a === 'paste') { s.txt = 'sam@harbour.example'; s.log.push(['paste · 19 chars', 'Input.insertText']); }
+      else if (a === 'clear') { s.txt = ''; s.comp = ''; s.log = []; }
+      else if (a === 'ime') { s.comp = 'ひ'; s.log.push(['compositionstart', 'Input.imeSetComposition ひ']); const done = () => { s.comp = ''; s.txt += '日'; s.log.push(['compositionend 日', 'Input.insertText 日']); s.log = s.log.slice(-8); paint(); }; if (RED()) done(); else setTimeout(() => { if (box.isConnected) done(); }, 600); }
+      s.log = s.log.slice(-8);
+    }
+    else if (i === 2) { if (a === 'scroll') { for (let n = 0; n < 6; n++) s.fr.push([36 + n * 2, 0]); s.mode = 'moving'; box.__rest && box.__rest(); } else if (a === 'rest') { box.__cancelRest && box.__cancelRest(); s.fr.push([412, 1]); s.mode = 'resting'; } }
+    else { if (k === 'tab') { const n = +v; if (n === s.cur) return false; s.last[s.cur] = s.frame; s.cur = n; s.st = s.disc ? 'reload' : 'restored'; if (s.disc) { const done = () => { s.st = 'restored'; s.disc = false; paint(); }; if (RED()) done(); else setTimeout(() => { if (box.isConnected) done(); }, 800); } else if (!RED()) setTimeout(() => { if (box.isConnected && s.st === 'restored') { s.st = 'live'; paint(); } }, 900); } else if (a === 'disc') { s.disc = !s.disc; } }
+  }, {
+    label: lbl,
+    setup: (box, paint) => {
+      const s = E10(S); let tm = 0, rt = 0;
+      if (i === 0) {
+        const tick = () => { tm = 0; if (!box.isConnected || !s.run) return; s.frame++; const cv = box.querySelector('[data-cv]'); e10Draw(cv, s.frame, false); const f = box.querySelector('[data-hud="fr"]'); if (f) f.textContent = 'frame #' + s.frame; tm = setTimeout(tick, Math.round(1000 / s.fps)); };
+        box.__kick = () => { if (s.run && !tm) tm = setTimeout(tick, 33); };
+        box.__kick();
+      }
+      if (i === 1) {
+        const hv = () => box.querySelector('[data-hid]');
+        const upd = () => { const f = box.querySelector('[data-field]'); if (f) f.innerHTML = e(s.txt) + (s.comp ? '<u>' + e(s.comp) + '</u>' : ''); const l = box.querySelector('[data-log]'); if (l) l.innerHTML = s.log.length ? s.log.map(x => `<li><code>${e(x[0])}</code><span>${e(x[1])}</span></li>`).join('') : '<li class="hint">Nothing yet.</li>'; };
+        box.addEventListener('keydown', ev => { if (!ev.target.hasAttribute || !ev.target.hasAttribute('data-hid')) return; if (ev.key && ev.key.length === 1 && !ev.isComposing && !ev.metaKey && !ev.ctrlKey) { s.log.push(['keydown ' + ev.key, 'Input.dispatchKeyEvent']); s.log = s.log.slice(-8); upd(); } else if (ev.key === 'Backspace') { s.log.push(['keydown Backspace', 'Input.dispatchKeyEvent']); s.log = s.log.slice(-8); } });
+        box.addEventListener('compositionstart', ev => { if (!ev.target.hasAttribute || !ev.target.hasAttribute('data-hid')) return; s.log.push(['compositionstart', 'Input.imeSetComposition']); upd(); });
+        box.addEventListener('compositionupdate', ev => { if (!ev.target.hasAttribute || !ev.target.hasAttribute('data-hid')) return; s.comp = ev.data || ''; upd(); });
+        box.addEventListener('compositionend', ev => { if (!ev.target.hasAttribute || !ev.target.hasAttribute('data-hid')) return; s.comp = ''; s.log.push(['compositionend ' + (ev.data || ''), 'Input.insertText']); s.log = s.log.slice(-8); upd(); });
+        box.addEventListener('input', ev => { if (!ev.target.hasAttribute || !ev.target.hasAttribute('data-hid')) return; if (!ev.isComposing) { s.txt = ev.target.value; upd(); } });
+        box.addEventListener('paste', ev => { if (!ev.target.hasAttribute || !ev.target.hasAttribute('data-hid')) return; s.log.push(['paste', 'Input.insertText']); s.log = s.log.slice(-8); upd(); });
+      }
+      if (i === 2) {
+        const rest = () => { if (rt) clearTimeout(rt); rt = setTimeout(() => { rt = 0; if (!box.isConnected) return; s.fr.push([412, 1]); s.mode = 'resting'; paint(); }, 150); };
+        box.__rest = rest; box.__cancelRest = () => { if (rt) clearTimeout(rt); rt = 0; };
+        const st = () => box.querySelector('[data-stage]');
+        const bump = () => { s.fr.push([38, 0]); s.fr = s.fr.slice(-30); if (s.mode !== 'moving') { s.mode = 'moving'; paint(); } rest(); };
+        box.addEventListener('pointermove', ev => { if (ev.target.closest && ev.target.closest('[data-stage]')) bump(); });
+        box.addEventListener('keydown', ev => { if (ev.key === 'Enter' && ev.target.hasAttribute && ev.target.hasAttribute('data-stage')) { ev.preventDefault(); for (let n = 0; n < 4; n++) bump(); } });
+        if (!RED() && !s.fr.length) { s.mode = 'moving'; for (let n = 0; n < 8; n++) s.fr.push([36 + n, 0]); paint(); rest(); }
+        else if (!s.fr.length) { s.fr.push([412, 1]); s.mode = 'resting'; paint(); }
+      }
+      if (i === 3) {
+        box.addEventListener('keydown', ev => { const t = ev.target; if (!t.getAttribute || t.getAttribute('role') !== 'tab') return; const n = ['ArrowLeft', 'ArrowRight'].indexOf(ev.key); if (n < 0) return; ev.preventDefault(); const to = (s.cur + (n ? 1 : 2)) % 3; const b2 = box.querySelector('[data-a="tab:' + to + '"]'); if (b2) b2.click(); });
+      }
+    },
+    after: (box) => { const s = E10(S); const cv = box.querySelector('[data-cv]'); if (cv) e10Draw(cv, s.frame + (i === 3 ? s.cur * 40 : 0), (i === 2 && s.mode === 'resting') || (i === 3 && s.st === 'live')); }
+  });
+};
+
+// ===== APP-TERM-02: tabs and split panes =====
+const T2 = S => S.t2 = S.t2 || { cur: 0, n: 2, seq: 3, ask: '', tabs: [{ id: 1, name: 'zsh · harbour', dir: '', ratio: 50, panes: [{ id: 1, run: '' }] }], note: '' };
+const t2Tab = s => s.tabs[s.cur] || s.tabs[0];
+const t2Ensure = s => { const t = t2Tab(s); if (t.panes.length < 2) { t.dir = t.dir || 'v'; t.panes = [{ id: 1, run: '' }, { id: ++s.seq, run: 'npm run dev' }]; } };
+const T2OUT = { '': T.p + T.c, 'npm run dev': `${T.p}npm run dev\n<span class="d">ready on :3000</span>\n<span class="d">watching for changes…</span>`, 'tail -f deploy.log': `${T.p}tail -f deploy.log\n<span class="d">12:04 upload 94%</span>` };
+const t2Cols = (ratio, dir) => dir === 'v' ? [Math.round(120 * ratio / 100), Math.round(120 * (100 - ratio) / 100)] : [Math.round(30 * ratio / 100), Math.round(30 * (100 - ratio) / 100)];
+const t2Pane = (s, t, p, i, step) => {
+  const fl = `flex:0 0 calc(${t.ratio}% - 3px)`;
+  const sz = t2Cols(t.ratio, t.dir), dimv = t.dir === 'v' ? `${sz[i]}×30` : `120×${sz[i]}`;
+  return `<div class="x2-pane" data-pane="${p.id}" ${i === 0 && t.panes.length > 1 ? `style="${fl}"` : t.panes.length > 1 ? 'style="flex:1 1 0"' : 'style="flex:1"'}><div class="term" tabindex="0" aria-label="Terminal pane ${i + 1}, ${dimv}">${T2OUT[p.run] || T2OUT['']}</div><div class="x2-ph"><span class="x2-sz mono" data-sz="${i}">${dimv}</span>${t.panes.length > 1 ? `<button type="button" class="ib x2-x ${step === 2 ? 'hot' : ''}" data-a="close:${p.id}" aria-label="Close pane ${i + 1}">✕</button>` : ''}</div></div>`;
+};
+const t2View = (S, step) => {
+  const s = T2(S), t = t2Tab(s); if (step >= 1) t2Ensure(s);
+  const two = t.panes.length > 1, d = t.dir || 'v';
+  const strip = `<div class="tabs x2-tabs" role="tablist" aria-label="Terminal tabs">${s.tabs.map((x, i) => `<span class="x2-tabw ${i === s.cur ? 'on' : ''}"><button type="button" role="tab" class="x2-tab" aria-selected="${i === s.cur}" data-a="tab:${i}">${e(x.name)}</button>${s.tabs.length > 1 ? `<button type="button" class="x2-tx" data-a="xtab:${i}" aria-label="Close tab ${e(x.name)}">✕</button>` : ''}</span>`).join('')}<button type="button" class="ib x2-plus ${step === 0 ? 'hot' : ''}" data-a="newtab" aria-label="New tab">＋</button></div>`;
+  const tool = `<div class="x2-tool"><div class="row">${bb('Split right', 'split:v', step === 0 ? 'primary' : '')}${bb('Split down', 'split:h')}<span class="hint">⌘D · ⇧⌘D</span></div>${step === 1 && two ? `<div class="row">${bb('◀ Narrower', 'nudge:-10')}${bb('Wider ▶', 'nudge:10')}${bb('Even 50/50', 'even')}</div>` : ''}</div>`;
+  const sep = two ? `<div class="x2-div ${d}" data-div role="separator" tabindex="0" aria-orientation="${d === 'v' ? 'vertical' : 'horizontal'}" aria-label="Pane divider. Arrow keys resize, Home and End jump to the edges" aria-valuemin="15" aria-valuemax="85" aria-valuenow="${t.ratio}" aria-valuetext="${t.ratio}% first pane"><i></i></div>` : '';
+  const panes = `<div class="x2-area ${d}" data-area>${t2Pane(s, t, t.panes[0], 0, step)}${sep}${two ? t2Pane(s, t, t.panes[1], 1, step) : ''}</div>`;
+  const confirm = s.ask ? sheetOf('Close this pane?', `<p><span class="mono">${e(s.ask)}</span> is still running. Closing the pane stops it.</p>`, bb('Close and stop it', 'force', 'primary') + bb('Keep it', 'keep')) : '';
+  const note = `<p class="hint x2-note" role="status">${e(s.note || (step === 0 ? 'Add a tab with ＋, or split the current one.' : step === 1 ? 'Drag the divider, or focus it and use the arrow keys.' : 'Close a pane with ✕. The neighbour takes the space.'))}</p>`;
+  return `<div class="x2">${strip}${tool}${panes}${note}${confirm}</div>`;
+};
+R['APP-TERM-02'] = ctx => {
+  const S = ctx.state, i = ctx.index;
+  return lv(ctx, 'x2w', () => t2View(S, i), (a, b, paint, box) => {
+    const s = T2(S), t = t2Tab(s); const [k, v] = a.split(':'); s.note = '';
+    if (a === 'newtab') { if (s.tabs.length >= 5) { s.note = 'Five tabs is the limit. Close one first.'; return; } s.tabs.push({ id: ++s.seq, name: 'zsh · tab ' + (s.tabs.length + 1), dir: '', ratio: 50, panes: [{ id: ++s.seq, run: '' }] }); s.cur = s.tabs.length - 1; s.note = 'New tab opened in ~/harbour.'; }
+    else if (k === 'tab') s.cur = +v;
+    else if (k === 'split') { if (t.panes.length >= 2) { s.note = 'Two panes per tab in this mock. Close one to split again.'; return; } t.dir = v; t.ratio = 50; t.panes.push({ id: ++s.seq, run: 'tail -f deploy.log' }); s.note = 'Split ' + (v === 'v' ? 'right' : 'down') + ': a new shell opened in the same folder.'; }
+    else if (k === 'nudge') { t.ratio = Math.max(15, Math.min(85, t.ratio + (+v))); }
+    else if (a === 'even') t.ratio = 50;
+    else if (k === 'xtab') { s.tabs.splice(+v, 1); s.cur = Math.max(0, Math.min(s.cur, s.tabs.length - 1)); s.note = 'Tab closed.'; }
+    else if (k === 'close') { const idx = t.panes.findIndex(p => String(p.id) === v); const p = t.panes[idx]; if (p && p.run) { s.ask = p.run; s.askId = p.id; return; } t.panes.splice(idx, 1); t.ratio = 50; s.note = 'Pane closed. The other pane now fills the tab.'; if (!t.panes.length) { s.tabs.splice(s.cur, 1); s.cur = 0; s.note = 'Last pane closed, so the tab closed too.'; } }
+    else if (a === 'keep') s.ask = '';
+    else if (a === 'force') { const idx = t.panes.findIndex(p => p.id === s.askId); t.panes.splice(idx, 1); s.ask = ''; t.ratio = 50; s.note = 'Stopped “npm run dev” and closed the pane.'; }
+    if (!s.tabs.length) { s.tabs.push({ id: ++s.seq, name: 'zsh · harbour', dir: '', ratio: 50, panes: [{ id: ++s.seq, run: '' }] }); s.note += ' A window always keeps one tab.'; s.cur = 0; }
+  }, {
+    label: ['Drag the divider', 'Close a pane', ''][Math.min(i, 2)],
+    setup: (box, paint) => {
+      const s = T2(S); let drag = null;
+      const setRatio = (r, fin) => { const t = t2Tab(s); t.ratio = Math.max(15, Math.min(85, Math.round(r))); if (Math.abs(t.ratio - 50) <= 2) t.ratio = 50; const p0 = box.querySelector('[data-pane]'), dv = box.querySelector('[data-div]'); if (p0) p0.style.flex = "0 0 calc(" + t.ratio + "% - 3px)"; if (dv) { dv.setAttribute('aria-valuenow', String(t.ratio)); dv.setAttribute('aria-valuetext', t.ratio + '% first pane'); } const sz = t2Cols(t.ratio, t.dir); box.querySelectorAll('[data-sz]').forEach((n, j) => { n.textContent = t.dir === 'v' ? sz[j] + '×30' : '120×' + sz[j]; }); if (fin) { s.note = 'Divider at ' + t.ratio + '%.'; paint(); } };
+      box.addEventListener('pointerdown', ev => { const d = ev.target.closest && ev.target.closest('[data-div]'); if (!d) return; ev.preventDefault && ev.preventDefault(); const ar = box.querySelector('[data-area]'); drag = { r: ar.getBoundingClientRect(), v: (t2Tab(s).dir || 'v') === 'v' }; if (d.setPointerCapture) { try { d.setPointerCapture(ev.pointerId); } catch (x) { /* stub */ } } d.classList && d.classList.add('drag'); });
+      box.addEventListener('pointermove', ev => { if (!drag) return; const r = drag.r, len = drag.v ? r.width : r.height, pos = drag.v ? ev.clientX - r.left : ev.clientY - r.top; if (len > 0) setRatio(pos / len * 100, false); });
+      const end = () => { if (!drag) return; drag = null; setRatio(t2Tab(s).ratio, true); };
+      box.addEventListener('pointerup', end); box.addEventListener('pointercancel', end);
+      box.addEventListener('keydown', ev => { const d = ev.target.hasAttribute && ev.target.hasAttribute('data-div'); if (d) { const t = t2Tab(s), v = (t.dir || 'v') === 'v', dec = v ? 'ArrowLeft' : 'ArrowUp', inc = v ? 'ArrowRight' : 'ArrowDown'; let r = null; if (ev.key === dec) r = t.ratio - 5; else if (ev.key === inc) r = t.ratio + 5; else if (ev.key === 'Home') r = 15; else if (ev.key === 'End') r = 85; else if (ev.key === 'Enter') r = 50; if (r != null) { ev.preventDefault(); setRatio(r, false); } } else if (ev.key === 'Escape' && s.ask) { ev.preventDefault(); s.ask = ''; paint(); } else if (ev.target.getAttribute && ev.target.getAttribute('role') === 'tab' && (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight')) { ev.preventDefault(); s.cur = (s.cur + (ev.key === 'ArrowRight' ? 1 : s.tabs.length - 1)) % s.tabs.length; paint(); } });
+      box.addEventListener('keyup', ev => { if (ev.target.hasAttribute && ev.target.hasAttribute('data-div') && /^(Arrow|Home|End|Enter)/.test(ev.key || '')) { const t = t2Tab(s); s.note = 'Divider at ' + t.ratio + '%.'; const n = box.querySelector('.x2-note'); if (n) n.textContent = s.note; } });
+    }
+  });
+};
+
+// ===== APP-REMOTE-04: Control Deck =====
+const DK_APPS = { Browser: { views: ['Tabs', 'Downloads'], acts: [['New tab', 'new', ''], ['Reload', 'reload', ''], ['Clear history', 'clear', 'confirm']], live: [['Download', 'harbour-report-q3.pdf', 46, 'dl'], ['Page', 'Ferry notes · loaded', 100, '']], opt: 'Show downloads in the top bar' },
+  Editor: { views: ['Files', 'Problems'], acts: [['Save all', 'save', ''], ['Format file', 'fmt', ''], ['Discard changes', 'discard', 'confirm']], live: [['Tests', 'crossing.test.ts · 14 of 22', 64, 'tests'], ['Language server', 'idle', 100, '']], opt: 'Show problems count in the top bar' },
+  Terminal: { views: ['Sessions', 'Output'], acts: [['New tab', 'newtab', ''], ['Interrupt', 'int', ''], ['Deploy to staging', 'deploy', 'confirm']], live: [['npm run dev', 'ready on :3000', 100, ''], ['deploy.sh', 'uploading 31%', 31, 'up']], opt: 'Show running commands in the top bar' } };
+const DK = S => S.dk = S.dk || { open: false, app: 'Browser', view: { Browser: 'Tabs', Editor: 'Files', Terminal: 'Sessions' }, need: [['n1', 'Agent wants to run: npm publish', 'Terminal', 'Publishes to the registry'], ['n2', 'Agent wants to open fernhill.example/docs', 'Browser', 'Reads one page']], done: {}, prog: { dl: 46, tests: 64, up: 31 }, log: [], ask: '', opt: { top: true, follow: true, compact: false }, toast: '' };
+const dkBadge = s => s.need.filter(n => !s.done[n[0]]).length;
+const dkStrip = s => `<div class="strip" role="group" aria-label="Top bar preview"><span class="seg1">${e(s.app)} ▾</span>${dkBadge(s) ? `<span class="seg1 need">Needs You · ${dkBadge(s)}</span>` : ''}<span class="seg1 sp" style="flex:1">${e(DK_APPS[s.app].live[0][0])} ${s.prog[DK_APPS[s.app].live[0][3]] != null ? s.prog[DK_APPS[s.app].live[0][3]] + '%' : ''}</span>${s.opt.top ? `<span class="seg1">${e(DK_APPS[s.app].opt.split(' in ')[0].replace('Show ', ''))}</span>` : ''}<span class="seg1">⏸</span></div>`;
+const dkView = (S, step) => {
+  const s = DK(S), A = DK_APPS[s.app], ring = k => step === k ? ' x4-ring' : '';
+  if (!s.open && step === 0) return `${appbar('Remote', '<span class="chip ok">Connected</span>')}<div class="main"><div class="x4-launch"><b>Control Deck</b><p class="hint">One page for the app in front: what needs you, what is running, and what you can do.</p>${bb('Open Control Deck', 'open', 'primary')}</div></div>`;
+  const apps = `<div class="seg" role="tablist" aria-label="App">${Object.keys(DK_APPS).map(k => `<button type="button" role="tab" data-a="app:${k}" aria-selected="${k === s.app}" ${k === s.app ? '' : 'tabindex="-1"'}>${k}</button>`).join('')}</div>`;
+  const views = bseg('view', A.views.map(v => [v, v]), s.view[s.app], A.views.join(' or ') + ' view');
+  const need = s.need.filter(n => !s.done[n[0]]), done = s.need.filter(n => s.done[n[0]]);
+  const needH = `<section class="x4-sec${ring(2)}" aria-label="Needs You"><h4>Needs You <span class="chip ${need.length ? 'warn' : 'ok'}">${need.length}</span></h4>${need.length ? need.map(n => `<div class="rw ${s.app === n[2] || !s.opt.follow ? '' : 'dim'}"><span class="dot a"></span><div class="g"><b>${e(n[1])}</b><span>${e(n[2])} · ${e(n[3])}</span></div><div class="row">${bb('Deny', 'deny:' + n[0])}${bb('Approve', 'ok:' + n[0], 'primary')}</div></div>`).join('') : '<p class="hint">Nothing waiting. New requests appear here and on the top bar.</p>'}${done.map(n => `<div class="rw"><span class="dot g"></span><div class="g"><b>${e(n[1])}</b><span>${e(s.done[n[0]])}</span></div></div>`).join('')}</section>`;
+  const liveH = `<section class="x4-sec${ring(3)}" aria-label="Live status"><h4>Live status <span class="hint" role="status" data-upd>${RED() ? 'Updates when you refresh' : 'Updating every second'}</span></h4>${A.live.map((l, i) => `<div class="rw"><span class="dot ${l[2] >= 100 ? 'g' : 'b'}"></span><div class="g"><b>${e(l[0])}</b><span>${e(l[1])}</span>${prog(l[3] && s.prog[l[3]] != null ? s.prog[l[3]] : l[2])}</div><span class="chip" data-pc="${l[3] || ''}">${l[3] && s.prog[l[3]] != null ? s.prog[l[3]] : l[2]}%</span></div>`).join('')}${RED() ? `<div class="row">${bb('Refresh', 'refresh')}</div>` : ''}</section>`;
+  const actH = `<section class="x4-sec${ring(4)}" aria-label="Actions"><h4>Actions · ${e(s.app)}</h4><div class="x4-acts">${A.acts.map(a => `<button type="button" class="btn ${a[2] ? 'x4-conf' : ''}" data-a="act:${a[1]}">${e(a[0])}${a[2] ? ' <small>asks first</small>' : ''}</button>`).join('')}</div>${s.log.length ? `<ul class="x4-log" aria-label="Recent actions">${s.log.slice(-3).map(l => `<li>${e(l)}</li>`).join('')}</ul>` : ''}</section>`;
+  const optH = `<section class="x4-sec${ring(5)}" aria-label="Options"><h4>Options</h4><label class="row"><input type="checkbox" data-a="opt:top" ${s.opt.top ? 'checked' : ''} aria-label="Show this app in the top bar"> Show this app’s status in the top bar</label><label class="row"><input type="checkbox" data-a="opt:follow" ${s.opt.follow ? 'checked' : ''} aria-label="Follow the active app"> Follow the active app</label><label class="row"><input type="checkbox" data-a="opt:compact" ${s.opt.compact ? 'checked' : ''} aria-label="Compact rows"> Compact rows</label></section>`;
+  const sheet = s.ask ? sheetOf(s.ask + '?', `<p>${s.ask === 'Deploy to staging' ? 'This sends data outside your Mac.' : s.ask === 'Discard changes' ? 'Unsaved edits in the open file are lost.' : 'This removes your browsing history on this Mac.'}</p>`, bb('Run it', 'go', 'primary') + bb('Cancel', 'no')) : '';
+  return `${appbar('Control Deck', apps, `<span class="chip">${e(s.view[s.app])}</span>`)}<div class="x4 ${s.opt.compact ? 'cmp' : ''}"><div class="x4-row">${views}<span class="hint">${s.opt.follow ? 'Following the active app' : 'Pinned to ' + e(s.app)}</span></div><div class="x4-grid"><div class="x4-col">${needH}${liveH}</div><div class="x4-col">${actH}${optH}</div></div>${dkStrip(s)}</div>${sheet}${s.toast ? toast(e(s.toast)) : ''}`;
+};
+R['APP-REMOTE-04'] = ctx => {
+  const S = ctx.state, i = ctx.index; if (i >= 1) DK(S).open = true;
+  return lv(ctx, 'x4w', () => dkView(S, i), (a, b, paint, box) => {
+    const s = DK(S); s.toast = ''; const [k, v] = a.split(':');
+    if (a === 'open') { s.open = true; s.toast = 'Control Deck opened'; }
+    else if (k === 'app') { s.app = v; s.ask = ''; }
+    else if (k === 'view') s.view[s.app] = v;
+    else if (k === 'ok') { s.done[v] = 'Approved just now'; s.toast = 'Approved. The desktop row cleared too.'; }
+    else if (k === 'deny') { s.done[v] = 'Denied just now'; s.toast = 'Denied. The agent is told.'; }
+    else if (a === 'refresh') { Object.keys(s.prog).forEach(p => { s.prog[p] = Math.min(100, s.prog[p] + 9); }); }
+    else if (k === 'act') { const act = DK_APPS[s.app].acts.find(x => x[1] === v); if (act[2]) { s.ask = act[0]; s.askKey = v; return; } s.log.push('Ran ' + act[0] + ' · ' + s.app); s.toast = 'Ran ' + act[0]; }
+    else if (a === 'go') { s.log.push('Ran ' + s.ask + ' after confirm · ' + s.app); s.toast = 'Ran ' + s.ask; s.ask = ''; }
+    else if (a === 'no') { s.ask = ''; s.toast = 'Cancelled. Nothing ran.'; }
+    else if (k === 'opt') { s.opt[v] = !s.opt[v]; s.toast = v === 'top' ? (s.opt.top ? 'Top bar shows this app' : 'Top bar hides this app') : ''; }
+  }, {
+    label: ['Open Control Deck', 'Pick an app and view', 'Read Needs You', 'Read live status', 'Run an action', 'Change options', ''][Math.min(i, 6)],
+    setup: (box, paint) => {
+      const s = DK(S); let tm = 0;
+      box.addEventListener('keydown', ev => { const t = ev.target; if (t.getAttribute && t.getAttribute('role') === 'tab' && (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight')) { ev.preventDefault(); const ks = Object.keys(DK_APPS), j = ks.indexOf(s.app); s.app = ks[(j + (ev.key === 'ArrowRight' ? 1 : 2)) % 3]; paint(); const f = box.querySelector('[role="tab"][aria-selected="true"]'); if (f && f.focus) f.focus(); } else if (ev.key === 'Escape' && s.ask) { ev.preventDefault(); s.ask = ''; paint(); } });
+      const tick = () => { tm = 0; if (!box.isConnected || RED()) return; Object.keys(s.prog).forEach(p => { if (s.prog[p] < 100) s.prog[p] = Math.min(100, s.prog[p] + 1); }); box.querySelectorAll('[data-pc]').forEach(n => { const k = n.getAttribute('data-pc'); if (k && s.prog[k] != null) { n.textContent = s.prog[k] + '%'; const bar2 = n.parentNode && n.parentNode.querySelector('.bx-prog i'); if (bar2) bar2.style.width = s.prog[k] + '%'; } }); tm = setTimeout(tick, 1000); };
+      if (!RED() && i >= 3) tm = setTimeout(tick, 1000);
+    }
+  });
+};
+
+// ===== APP-REMOTE-09: unpaired, expired or revoked phone =====
+const PR9 = ['482-913', '731-204', '905-366'];
+const P9 = S => S.p9 = S.p9 || { ci: 0, exp: 540, paired: false, revoked: false, tries: 0, lock: 0, val: PR9[0], err: '', link: 'none', toast: '' };
+const p9Code = s => PR9[s.ci % PR9.length];
+const p9Clock = n => n <= 0 ? 'expired' : Math.floor(n / 60) + ':' + String(n % 60).padStart(2, '0');
+const p9Mac = (s, step) => `<div class="x9-mac"><div class="ab"><span class="ttl">Remote · Pairing</span><span class="sp"></span><span class="chip ok">Connected</span></div><div class="x9-macb"><span class="hint">Code to type on the phone</span><div class="x9-code mono ${s.exp <= 0 ? 'x9-old' : ''}" aria-label="Pairing code ${p9Code(s).split('').join(' ')}" data-code>${p9Code(s)}</div><div class="row"><span class="chip ${s.exp <= 0 ? 'bad' : s.exp < 60 ? 'warn' : ''}" data-exp>${s.exp <= 0 ? 'Code expired' : 'Expires in ' + p9Clock(s.exp)}</span>${bb('Rotate code', 'rotate')}${s.exp > 0 ? bb('Expire it now', 'expire') : ''}</div><b>Paired phones</b>${s.paired ? `<div class="rw"><span class="dot ${s.revoked ? 'r' : 'g'}"></span><div class="g"><b>Sam’s iPhone</b><span>${s.revoked ? 'revoked just now' : 'paired just now'}</span></div>${s.revoked ? '' : bb('Revoke', 'revoke')}</div>` : s.revoked ? '<div class="rw"><span class="dot r"></span><div class="g"><b>Sam’s iPhone</b><span>revoked</span></div></div>' : '<p class="hint">No phone paired yet.</p>'}</div></div>`;
+const p9Phone = (s, step) => {
+  let inner; const rv = s.revoked || (step === 0 && s.link === 'revoked'), ok = s.paired && !s.revoked;
+  if (ok) inner = `<span class="chip ok">Paired</span><b>Welcome back</b><span class="hint">Tapping here acts on the Mac.</span>`;
+  else if (rv) inner = `<span class="chip bad">Revoked</span><b>This phone was removed in Mini</b><span class="hint">Ask for a new code on the Mac, then enter it here.</span>${GO(1, 'Enter a new code', 'primary')}`;
+  else if (step === 0) inner = s.link === 'expired' ? `<span class="chip warn">Link expired</span><span class="hint">This pairing link is older than 10 minutes.</span>${bb('Enter a code instead', 'entercode', 'primary')}` : `<span class="chip bad">Not paired</span><span class="hint">This link has no token.</span>${bb('Enter a code instead', 'entercode', 'primary')}`;
+  else inner = `<b>Enter the code shown in Mini</b><label class="bx-lbl">Pairing code<input class="bx-in mono" data-val value="${e(s.val)}" inputmode="numeric" maxlength="7" autocomplete="one-time-code" aria-label="Pairing code" ${s.lock > 0 ? 'disabled' : ''}></label>${s.err ? `<span class="chip bad x9-err" role="alert">${e(s.err)}</span>` : s.lock > 0 ? '' : `<span class="hint">${s.tries ? 3 - s.tries + ' tries left' : 'Type the 6 digits from the Mac.'}</span>`}${bb(s.lock > 0 ? 'Locked for 30 s' : 'Pair', 'pair', 'primary', s.lock > 0 ? 'disabled' : '')}`;
+  return ph(inner, ok ? {} : { tab: ' ' });
+};
+const p9Seg = (s, step) => step === 0 ? `<div class="row x9-prev"><span class="hint">Preview the phone as</span>${bseg('link', [['none', 'Link without token'], ['expired', 'Expired link'], ['revoked', 'Revoked phone']], s.link, 'Phone state')}</div>` : '';
+R['APP-REMOTE-09'] = ctx => {
+  const S = ctx.state, i = ctx.index, s0 = P9(S);
+  if (i === 2 && !s0.revoked) { s0.paired = true; }
+  const build = () => { const s = P9(S); return `<div class="x9">${p9Seg(s, i)}<div class="x9-two"><div class="x9-dev"><span class="hint">Phone</span>${p9Phone(s, i)}</div><div class="x9-dev"><span class="hint">Mac</span>${p9Mac(s, i)}</div></div>${s.toast ? toast(e(s.toast)) : ''}</div>`; };
+  return lv(ctx, 'x9w', build, (a, b, paint, box) => {
+    const s = P9(S); s.toast = ''; const [k, v] = a.split(':');
+    if (k === 'link') { s.link = v; }
+    else if (a === 'entercode') { ctx.go(1); return false; }
+    else if (a === 'rotate') { s.ci++; s.exp = 540; s.err = ''; s.tries = 0; s.lock = 0; s.val = ''; s.toast = 'New code ' + p9Code(s) + '. The old one stops working.'; }
+    else if (a === 'expire') { s.exp = 0; s.toast = 'Code expired'; }
+    else if (a === 'revoke') { s.revoked = true; s.toast = 'Sam’s iPhone revoked. It is signed out now.'; }
+    else if (a === 'pair') {
+      const t = (s.val || '').trim();
+      if (s.lock > 0) return;
+      if (s.exp <= 0) { s.err = 'That code expired. Ask for a new one on the Mac (Rotate code).'; }
+      else if (t !== p9Code(s)) { s.tries++; s.err = 'That code doesn’t match.' + (s.tries >= 3 ? '' : ' ' + (3 - s.tries) + ' tries left.'); if (s.tries >= 3) { s.lock = 30; s.err = 'Too many wrong codes. Locked for 30 seconds.'; if (!RED()) { const lk = () => { s.lock = Math.max(0, s.lock - 1); if (!s.lock) { s.err = ''; s.tries = 0; } if (box.isConnected) { paint(); if (s.lock) setTimeout(lk, 1000); } }; setTimeout(lk, 1000); } } }
+      else { s.paired = true; s.revoked = false; s.err = ''; s.tries = 0; s.toast = 'Paired'; ctx.go(2); return false; }
+    }
+  }, {
+    label: ['Enter the code', 'Skip to paired', ''][Math.min(i, 2)],
+    setup: (box, paint) => {
+      const s = P9(S); let tm = 0;
+      box.addEventListener('input', ev => { if (ev.target.hasAttribute && ev.target.hasAttribute('data-val')) { s.val = ev.target.value; s.err = ''; } });
+      box.addEventListener('keydown', ev => { if (ev.key === 'Enter' && ev.target.hasAttribute && ev.target.hasAttribute('data-val')) { ev.preventDefault(); const b = box.querySelector('[data-a="pair"]'); if (b) b.click(); } });
+      const tick = () => { tm = 0; if (!box.isConnected || RED()) return; if (s.exp > 0) { s.exp--; const x = box.querySelector('[data-exp]'); if (x) { x.textContent = s.exp <= 0 ? 'Code expired' : 'Expires in ' + p9Clock(s.exp); if (s.exp <= 0) paint(); } } tm = setTimeout(tick, 1000); };
+      if (!RED()) tm = setTimeout(tick, 1000);
+    }
+  });
+};
 
 window.BROWSE_RENDERERS = R;
 }

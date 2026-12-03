@@ -1,0 +1,875 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mini on phone and tablet · Mini design hub</title>
+<link rel="stylesheet" href="hub.css">
+<style>
+  /* shared layout */
+  .pc-grid{display:grid;grid-template-columns:minmax(0,330px) minmax(0,1fr);gap:28px;align-items:start}
+  .pcol{min-width:0}
+  .ctl2{display:grid;gap:14px;align-content:start}
+  .cg{display:grid;gap:6px}.cg>.seg{justify-self:start}.cg>.cl{font:600 11px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+  .tg{display:inline-flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;min-height:34px}.tg input{accent-color:var(--accent);width:18px;height:18px}
+  .say{padding:12px 14px;border-radius:12px;background:var(--surface);border:1px solid var(--hair);font-size:13.5px;color:var(--ink-2);min-height:3.4em}
+  .ctl{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin-bottom:14px}
+  .lives{display:inline-flex;align-items:center;height:22px;padding:0 9px;border-radius:999px;border:1px solid var(--hair-2);font:600 11px/1 var(--mono);letter-spacing:.05em;text-transform:uppercase;color:var(--ink-2)}
+  .cmp{display:grid;grid-template-columns:150px 1fr 1fr;gap:1px;margin-top:22px;border:1px solid var(--hair);border-radius:14px;background:var(--hair);overflow:hidden}
+  .cmp>div{background:var(--surface);padding:12px 16px;font-size:14px;color:var(--ink-2)}
+  .cmp>.h{font:600 11px/1.3 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+  .opt h3{font-size:17px;letter-spacing:-.01em;margin:14px 0 4px}.opt p{font-size:14px;color:var(--ink-2)}
+  .opts{display:grid;grid-template-columns:1fr 1fr;gap:28px}
+  .rec{margin-top:22px;padding:18px 20px;border-radius:14px;border:1px solid var(--accent);background:var(--accent-wash)}.rec h3{font:600 12px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--accent);margin-bottom:10px}.rec p,.rec li{max-width:76ch;color:var(--ink)}.rec ul{margin:8px 0 0;padding-left:20px}
+  @media (max-width:900px){.opts{grid-template-columns:1fr}}
+  @media (max-width:720px){.pc-grid{grid-template-columns:minmax(0,1fr)}.cmp{grid-template-columns:1fr}.cmp>.h.top{display:none}.cmp>.k{font:600 11px/1.3 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--ink);background:var(--surface-2)}}
+
+  /* device frames: natural size, scaled by JS (--s) */
+  .pf{--pw:390;--ph:844;--s:.72;position:relative;width:calc(var(--pw)*1px*var(--s));aspect-ratio:var(--pw)/var(--ph);max-width:100%;margin:0 auto;overflow:hidden}
+  .pf>.dev{position:absolute;left:0;top:0;width:calc(var(--pw)*1px);height:calc(var(--ph)*1px);transform:scale(var(--s));transform-origin:0 0}
+  .tw{max-width:1180px;margin:0 auto}
+  .dev{--wall:linear-gradient(165deg,light-dark(#3f63c9,#16224f),light-dark(#a24c86,#3d1c47) 55%,light-dark(#c9792f,#5a3217));--glass:color-mix(in srgb,var(--surface) 90%,transparent);border-radius:56px;background:#0c0c10;padding:11px;box-shadow:inset 0 0 0 2px #2d2d35;color:var(--ink);font:15px/1.35 var(--font)}
+  .dev.tab{border-radius:38px;padding:15px}
+  .scr{position:relative;height:100%;border-radius:45px;overflow:hidden;background:var(--win-bg);display:flex;flex-direction:column}
+  .tab .scr{border-radius:24px}.dev[data-plat=android] .scr{border-radius:32px}
+  .sbar{display:flex;justify-content:space-between;align-items:center;padding:15px 30px 0;height:52px;flex:none;font-weight:600;font-size:15px;position:relative;z-index:1}
+  .tsb{padding:6px 22px 0;height:30px;font-size:12px}
+  .isl{position:absolute;left:50%;top:11px;width:116px;height:33px;border-radius:20px;background:#000;transform:translateX(-50%);z-index:8}
+  .hole{position:absolute;left:50%;top:14px;width:14px;height:14px;border-radius:50%;background:#000;transform:translateX(-50%);z-index:8}
+  .cam{position:absolute;left:50%;top:9px;width:8px;height:8px;border-radius:50%;background:#000;z-index:8}
+  .home{position:absolute;left:50%;bottom:8px;width:134px;height:5px;border-radius:3px;background:#888;opacity:.75;transform:translateX(-50%);z-index:9;pointer-events:none}
+  .dev[data-plat=android] .home{width:96px;height:4px}
+  .liveisl .isl{display:none}
+  .lay{position:absolute;inset:0;z-index:2;display:flex;flex-direction:column;min-height:0}
+  .lock{color:#fff;background:var(--wall);padding:60px 14px 30px}
+  .clk{text-align:center;font:300 78px/1 var(--font);margin-top:22px;letter-spacing:-.03em}.dt{text-align:center;font-size:17px;opacity:.92;margin:4px 0 26px}
+  .stk{display:grid;gap:10px;margin-top:auto}
+  .ntf,.xp,.la{display:block;width:100%;text-align:left;border:0;border-radius:22px;padding:13px 15px;background:var(--glass);color:var(--ink);box-shadow:0 10px 26px -14px rgba(0,0,0,.6);font:inherit}
+  button.ntf{cursor:pointer}.dev[data-plat=android] :is(.ntf,.xp,.la){border-radius:14px}
+  .nh{display:flex;gap:8px;align-items:center;font:600 11px/1 var(--mono);letter-spacing:.05em;color:var(--muted);margin-bottom:7px;text-transform:uppercase}.nh .sp{margin-left:auto;text-transform:none;font-weight:500}
+  .ico{width:20px;height:20px;border-radius:6px;background:var(--accent);color:var(--on-accent);display:grid;place-items:center;font:700 12px var(--font);flex:none}
+  .t{font-weight:650;font-size:15.5px}.b{font-size:13.5px;color:var(--ink-2)}
+  .fc{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--hair-2);border-radius:12px;overflow:hidden;margin:10px 0}
+  .fc>div{background:var(--surface);padding:9px 10px;font-size:13px;line-height:1.3}.fc b,.lbl{display:block;font:600 10px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:5px}
+  .red i{display:block;height:10px;border-radius:5px;background:var(--hair-2);margin:8px 0}.red p{font-size:12.5px;color:var(--muted)}
+  .pb{min-height:44px;padding:0 16px;border-radius:12px;border:1px solid var(--hair-2);background:var(--surface);font:600 15px var(--font);cursor:pointer;color:var(--ink);display:inline-flex;align-items:center;justify-content:center;gap:6px}
+  .pb.pri{background:var(--accent);color:var(--on-accent);border-color:transparent}.pb.dng{color:var(--wild)}.pb:disabled{opacity:.45;cursor:default}
+  .acts{display:flex;gap:8px;margin-top:10px}.acts>.pb{flex:1}
+  .scan{position:absolute;inset:0;z-index:7;background:rgba(0,0,0,.5);color:#fff;text-align:center;display:grid;place-items:center}
+  .scan svg{display:block;margin:0 auto 10px}.scan .fid{animation:pul 1.2s ease-in-out infinite}@keyframes pul{50%{transform:scale(1.07);opacity:.75}}
+  .bio{position:absolute;left:0;right:0;bottom:0;padding:24px 22px 34px;border-radius:28px 28px 0 0;background:var(--surface);color:var(--ink)}
+  .chip{display:inline-flex;align-items:center;gap:5px;padding:3px 10px;border-radius:99px;background:var(--surface-2);border:1px solid var(--hair);font-size:12px;color:var(--ink-2)}
+  .chip.ok{background:var(--ground-wash);color:var(--ground-ink);border-color:transparent}.chip.w{background:var(--wild-wash);color:var(--wild);border-color:transparent}.chip.ac{background:var(--accent-wash);color:var(--accent);border-color:transparent}
+  button.chip{cursor:pointer;min-height:36px;font:inherit;font-size:13px;padding:0 13px}
+  .app{background:var(--win-bg)}.apb{display:flex;align-items:center;gap:8px;padding:6px 16px 10px;border-bottom:1px solid var(--hair);font-weight:650}.apb .sp{margin-left:auto}
+  .apc{flex:1;min-height:0;overflow:hidden;padding:14px 16px;display:grid;gap:10px;align-content:start}
+  .doc h4{font-size:19px;margin-bottom:6px}.doc p{color:var(--ink-2);font-size:14px;margin-bottom:6px}.cur{color:var(--ink)!important;background:var(--accent-wash);border-radius:8px;padding:6px 8px}
+  .caret{display:inline-block;width:2px;height:1em;background:var(--accent);vertical-align:text-bottom;margin-left:2px;animation:pul 1.1s steps(2) infinite}
+  .comp{border:1px solid var(--hair-2);border-radius:12px;padding:12px;color:var(--muted);min-height:44px}
+  .term{background:#101216;color:#e6e8ee;font:12px/1.6 var(--mono);padding:12px;border-radius:12px;white-space:pre-wrap}
+  .bn{padding:8px 12px;border-radius:10px;background:var(--wild-wash);color:var(--wild);font-size:12.5px}
+  .kf{border:1px solid var(--hair-2);border-radius:14px;padding:12px 14px;background:var(--surface);font-size:13.5px;display:grid;gap:8px}.kf dt{font:600 10px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}.kf dd{margin:2px 0 0}.kf dl{margin:0;display:grid;gap:8px}
+  .pbar{height:6px;border-radius:3px;background:var(--hair-2);overflow:hidden;margin:8px 0}.pbar i{display:block;height:100%;background:var(--wild)}
+  .tabs{display:flex;border-top:1px solid var(--hair);padding:6px 6px 24px;background:var(--surface-2);flex:none}.tabs button{flex:1;min-height:49px;border:0;background:transparent;font:600 11.5px var(--font);color:var(--muted);cursor:pointer;border-radius:10px}.tabs button[aria-selected=true]{color:var(--accent);background:var(--accent-wash)}
+  .strip{border:1px solid var(--hair-2);border-radius:12px;background:var(--surface);min-height:44px;padding:0 12px;text-align:left;font-size:13px;cursor:pointer;color:var(--ink-2)}
+  .row{display:flex;gap:10px;align-items:center;padding:10px 12px;border:1px solid var(--hair);border-radius:12px;background:var(--surface);min-height:44px;font-size:14px}.row .g{flex:1}.row small{display:block;color:var(--muted);font-size:12px}
+  .isl-c,.isl-x{position:absolute;left:50%;top:11px;transform:translateX(-50%);z-index:8;background:#000;color:#fff;border:0;font:600 12px var(--font);cursor:pointer}
+  .isl-c{height:33px;min-width:116px;border-radius:20px;display:flex;align-items:center;justify-content:center;gap:8px;padding:0 12px}
+  .isl-x{width:352px;border-radius:38px;padding:16px 18px 16px;text-align:left;cursor:default;top:9px}.isl-x .t{color:#fff}.isl-x .b,.isl-x .nh{color:#bbb}.isl-x .pb{background:#222;color:#fff;border-color:#333}.isl-x .pb.dng{color:#ffa766}
+  .ring{width:16px;height:16px;border-radius:50%;background:conic-gradient(#ffa766 calc(var(--pr,50)*1%),rgba(255,255,255,.25) 0);flex:none}
+  .scrim{position:absolute;inset:0;z-index:6;background:rgba(0,0,0,.4)}#c7-scrim{z-index:4}
+  .sheet{position:absolute;left:0;right:0;bottom:0;z-index:7;background:var(--surface);color:var(--ink);border-radius:26px 26px 0 0;padding:20px 16px 34px;display:grid;gap:10px}.sheet h4{font-size:17px}
+  .chip-a{position:absolute;left:76px;top:12px;z-index:8;height:28px;border-radius:14px;padding:0 9px;border:0;background:#000;color:#fff;font:600 11px var(--font);cursor:pointer;display:flex;align-items:center;gap:6px}
+  .toast{position:absolute;left:14px;right:14px;bottom:44px;z-index:9;background:var(--ink);color:var(--bg);border-radius:14px;padding:12px 14px;font-size:13.5px}
+  /* tablet */
+  .t4{flex:1;min-height:0;display:flex;position:relative;font-size:15px}
+  .t4-side{width:250px;flex:none;padding:12px 10px;background:var(--surface-2);border-right:1px solid var(--hair);display:grid;gap:4px;align-content:start}
+  .t4-side h5,.t4-pane h5{font:600 11px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);padding:6px 8px;margin:0}
+  .t4-side button.rm{display:flex;gap:10px;align-items:center;min-height:48px;border:0;border-radius:10px;background:transparent;text-align:left;padding:0 10px;cursor:pointer;font-size:15px}.rm[aria-current=true]{background:var(--accent-wash);color:var(--accent);font-weight:650}
+  .mm{display:grid;grid-template-columns:1fr 1fr;gap:2px;width:30px;height:20px;flex:none}.mm b{border-radius:3px;background:var(--hair-2)}.rm[aria-current=true] .mm b{background:var(--accent)}
+  .t4-main{flex:1;display:flex;flex-direction:column;min-width:0;position:relative}
+  .t4-band{display:flex;gap:10px;align-items:center;padding:8px 14px;border-bottom:1px solid var(--hair);font-weight:650}.t4-band .sp{margin-left:auto;display:flex;gap:8px;align-items:center}
+  .t4-split{flex:1;min-height:0;display:grid;grid-template-columns:calc(var(--split)*1%) 0 1fr}
+  .t4-pane{padding:12px 16px;overflow:hidden;display:grid;gap:8px;align-content:start}
+  .t4-dv{position:relative;width:0;z-index:3;cursor:col-resize;touch-action:none}.t4-dv::before{content:"";position:absolute;left:-22px;right:-22px;top:0;bottom:0}.t4-dv::after{content:"";position:absolute;left:-2px;width:4px;top:42%;height:64px;border-radius:2px;background:var(--hair-2)}.t4-dv:hover::after,.t4-dv:focus-visible::after{background:var(--accent)}
+  .t4-split>.t4-pane+.t4-dv+.t4-pane{border-left:1px solid var(--hair)}
+  .t4-so{position:absolute;right:14px;top:56px;bottom:70px;width:300px;z-index:4;background:var(--surface);border:1px solid var(--hair-2);border-radius:18px;box-shadow:0 24px 50px -16px rgba(0,0,0,.5);padding:14px;display:grid;gap:8px;align-content:start}
+  .t4[data-o=port] .t4-side{position:absolute;left:0;top:0;bottom:0;z-index:5;box-shadow:12px 0 40px -16px rgba(0,0,0,.5)}
+  /* capture, camera, arc */
+  .mac5{display:grid;grid-template-columns:1fr 1fr;gap:10px}.mac5>div{border:1px solid var(--hair);border-radius:12px;background:var(--surface);padding:10px 12px;font-size:12.5px}.mac5 h5{font:600 10.5px/1 var(--mono);letter-spacing:.07em;text-transform:uppercase;color:var(--muted);margin:0 0 6px}.mac5 li{margin:3px 0}.mac5 .new{background:var(--accent-wash);border-radius:5px;padding:1px 4px}.mac5 ul{margin:0;padding-left:16px}
+  .wv{display:flex;gap:3px;align-items:center;height:30px;justify-content:center}.wv i{width:4px;height:8px;border-radius:2px;background:var(--wild);animation:wvf 1s ease-in-out infinite}.wv i:nth-child(2n){animation-delay:.2s}.wv i:nth-child(3n){animation-delay:.4s}@keyframes wvf{50%{height:26px}}
+  .mic{width:72px;height:72px;border-radius:50%;border:0;background:var(--accent);color:var(--on-accent);font:700 13px var(--font);cursor:pointer;justify-self:center}.mic[aria-pressed=true]{background:var(--wild);color:#fff}
+  .cam6{position:absolute;inset:0;z-index:2;background:radial-gradient(100% 70% at 50% 35%,#2a2f3a,#0d0f13);color:#fff;display:flex;flex-direction:column;padding:56px 14px 30px}
+  .cam6[data-light=glare] .mac6{filter:blur(3px) brightness(2.2) contrast(.5)}
+  .mac6{margin:34px auto 0;width:318px;border-radius:10px;background:var(--win-bg);color:var(--ink);padding:8px;display:grid;grid-template-columns:1fr 1fr;gap:6px;transform:perspective(800px) rotateY(-9deg) rotateX(3deg);box-shadow:0 20px 40px -14px #000}
+  .mp{position:relative;min-height:112px;border-radius:7px;border:1px solid var(--hair-2);background:var(--surface);text-align:left;padding:9px;font-size:11.5px;color:var(--ink);cursor:pointer;display:grid;align-content:start;gap:4px}.mp b{font-size:12.5px}.mp span{color:var(--muted)}
+  .mp.sel{outline:3px solid #ffa766;outline-offset:2px}.mp.held{opacity:.35}.mp.vl{background:repeating-linear-gradient(45deg,var(--surface-2) 0 6px,var(--surface) 6px 12px)}
+  .mac6[data-mark=on] .mp::before,.mac6[data-mark=on] .mp::after{content:"";position:absolute;width:10px;height:10px;border:2px solid #ffa766}
+  .mac6[data-mark=on] .mp::before{left:-3px;top:-3px;border-right:0;border-bottom:0}.mac6[data-mark=on] .mp::after{right:-3px;bottom:-3px;border-left:0;border-top:0}
+  .hud{text-align:center;font-size:13px;color:#d6d9e0;margin-top:14px;min-height:2.6em}
+  .tray6{margin-top:auto;display:grid;gap:10px;color:var(--ink)}.tray6>div{background:var(--glass);border-radius:20px;padding:14px;display:grid;gap:8px}
+  .arc{position:absolute;inset:0;z-index:5}.arc button{position:absolute;width:132px;min-height:44px;border-radius:22px;border:1px solid var(--hair-2);background:var(--surface);color:var(--ink);font:600 13px/1.15 var(--font);padding:4px 10px;cursor:pointer;box-shadow:0 8px 20px -10px rgba(0,0,0,.5)}
+  .kk{position:absolute;z-index:6;width:56px;height:56px;border-radius:50%;border:0;background:var(--ink);color:var(--bg);font:700 15px var(--font);cursor:pointer;box-shadow:0 10px 24px -8px rgba(0,0,0,.55)}.kk[aria-expanded=true]{background:var(--accent);color:var(--on-accent)}
+  /* flows strip */
+  .fl-tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:18px}.fl-tabs button{border:1px solid var(--hair);background:var(--surface);border-radius:999px;padding:6px 12px;min-height:34px;font-size:13px;cursor:pointer;color:var(--ink-2)}.fl-tabs button[aria-selected=true]{border-color:var(--accent);color:var(--accent);background:var(--accent-wash)}
+  .fl-steps{list-style:none;margin:12px 0;padding:0;display:grid;gap:6px}.fl-steps button{width:100%;text-align:left;display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-radius:12px;border:1px solid var(--hair);background:var(--surface);cursor:pointer;min-height:44px;font-size:14px;color:var(--ink-2)}.fl-steps button[aria-current=step]{border-color:var(--accent);background:var(--accent-wash);color:var(--ink)}.fl-steps i{font:700 11px/1.7 var(--mono);color:var(--accent);font-style:normal;flex:none}
+  .kp{width:100%;height:150px;border-radius:12px;background:var(--surface-2);display:grid;place-items:center;color:var(--muted);font-size:13px}
+  .qr{width:132px;height:132px;margin:6px auto;background:conic-gradient(from 90deg,var(--ink) 25%,transparent 0 50%,var(--ink) 0 75%,transparent 0) 0 0/22px 22px;border:8px solid var(--surface);outline:1px solid var(--hair-2)}
+  .lay.app{background:transparent}
+  .tabs span{flex:1;min-height:49px;display:grid;place-items:center;font:600 11.5px var(--font);color:var(--muted);border-radius:10px}.tabs span.on{color:var(--accent);background:var(--accent-wash)}
+  span.pb{cursor:default}
+  .fx{flex:1;min-height:0;display:flex;flex-direction:column}
+  @media (max-width:720px){.cmp>div[data-l]::before{content:attr(data-l) " · ";font-weight:650;color:var(--ink)}}
+</style>
+</head>
+<body>
+<header class="hub-top">
+  <a class="hub-name" href="index.html" style="text-decoration:none;color:inherit">Mini design hub</a>
+  <a class="hub-back" href="index.html">&larr; All areas</a>
+  <div class="hub-slot"><span data-hub-theme></span></div>
+</header>
+
+<main class="page">
+  <div class="page-head">
+    <div class="eyebrow">Area &middot; Mobile and tablet</div>
+    <h1>Mini on phone and tablet</h1>
+    <p class="lede">Open question 9 asks whether to design a full mobile Mini or only the Remote companion. Both are drawn here so you can touch them, then seven concepts, then the phone flows step by step. The repo has a spec and the Remote app; it has no iOS or Android host.</p>
+  </div>
+  <nav class="toc" aria-label="Concepts"></nav>
+
+  <section class="concept" id="decision">
+    <div class="concept-head"><h2>Companion or full Mini?</h2><span class="pill accent">Decision &middot; FLOWS.md question 9</span></div>
+    <p class="sub">Two ways to spend the next design round. Try each phone: answer a request, steer the run, continue a pane on A; switch views and open Terminal on B.</p>
+    <div class="stage">
+      <div class="opts">
+        <div class="opt">
+          <div class="pf liveisl" id="d1" data-w="390" data-max=".8">
+            <button type="button" class="isl-c" id="d1-isl" aria-label="Run 14, 70 percent. Open the Run tab"><i class="ring" style="--pr:70"></i>Run 14</button>
+            <div class="fx app">
+              <div class="apb"><span>Mini Remote</span><span class="sp chip ok">studio-mac &middot; live</span></div>
+              <div class="apc" id="d1-main">
+                <div data-x="need">
+                  <div class="xp" id="d1-req"><div class="nh"><span class="ico">M</span><span>Agent &middot; Run 14</span><span class="sp">4:52 left</span></div><div class="t">Edit sidebar.css</div>
+                    <div class="fc"><div><b>What</b>12 lines in the rail</div><div><b>Where</b>studio-mac</div><div><b>Cost</b>Free, 8 s</div><div><b>Undo</b>Rewind 10 min</div></div>
+                    <div class="acts"><button type="button" class="pb" data-a="deny">Deny</button><button type="button" class="pb pri" data-a="ok">Approve</button></div></div>
+                  <p class="b" id="d1-clear" hidden>All clear. Nothing is waiting on you.</p>
+                </div>
+                <div data-x="run" hidden>
+                  <div class="xp"><div class="nh"><span class="ico">M</span><span>Run 14</span><span class="sp" id="d1-rs">running</span></div><div class="t">Check contrast at 100 %</div><div class="pbar"><i style="width:70%"></i></div><div class="b">Step 3 of 5 &middot; Leash: Ask before send</div>
+                    <div class="acts"><button type="button" class="pb" data-a="steer">Steer</button><button type="button" class="pb dng" data-a="stop">Stop</button></div></div>
+                  <div id="d1-chips" hidden style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px"><button type="button" class="chip" data-a="skip">Skip the 200 % check</button><button type="button" class="chip" data-a="ask">Ask before edits</button></div>
+                  <p class="b" id="d1-rm" aria-live="polite" style="margin-top:8px"></p>
+                </div>
+                <div data-x="pick" hidden>
+                  <div class="xp"><div class="nh"><span class="ico">M</span><span>Continue</span><span class="sp">Relay</span></div><div class="t">Notes &middot; Weekly plan</div><div class="b">Line 14, where you stopped on studio-mac</div><div class="acts"><button type="button" class="pb pri" data-a="cont">Continue here</button></div></div>
+                  <div class="row" style="margin-top:8px"><div class="g">Terminal<small>on studio-mac &#8644; this phone runs no shell</small></div></div>
+                  <p class="b" id="d1-pm" aria-live="polite" style="margin-top:8px"></p>
+                </div>
+              </div>
+              <div class="tabs" role="tablist" aria-label="Companion views" id="d1-tabs"><button type="button" role="tab" data-t="need" aria-selected="true">Needs You</button><button type="button" role="tab" data-t="run" aria-selected="false">Run</button><button type="button" role="tab" data-t="pick" aria-selected="false">Pick up</button></div>
+            </div>
+          </div>
+          <h3>A &middot; Companion</h3>
+          <p>Remote, approvals, hand-off and the island as a Live Activity. The phone asks, shows and carries; the Mac does the work.</p>
+        </div>
+        <div class="opt">
+          <div class="pf" id="d2" data-w="390" data-max=".8">
+            <div class="fx app">
+              <div class="apb"><span id="d2-t">Notes</span><span class="sp"><button type="button" class="pb" id="d2-k" aria-label="Open the command bar" style="min-height:36px">&#8984;K</button></span></div>
+              <div class="apc">
+                <div class="doc" data-x="notes"><h4>Weekly plan</h4><p class="cur">Line 14: review the Dusk contrast</p><p>Ferry notes are in the next Room.</p></div>
+                <div class="doc" data-x="browser" hidden><h4>Ferry timetable</h4><p>Harbour line, 8:10 and 9:40.</p><p>Fares: 14 and 17.</p></div>
+                <div class="doc" data-x="agent" hidden><h4>Agent &middot; Run 14</h4><div class="pbar"><i style="width:70%"></i></div><p>Step 3 of 5, checking contrast.</p></div>
+                <div data-x="term" hidden><div class="kf"><dl><div><dt>What happened</dt><dd>Terminal needs a computer.</dd></div><div><dt>What is safe</dt><dd>Nothing on this phone changed.</dd></div><div><dt>One thing to do</dt><dd>Pair your Mac in Settings › Devices.</dd></div></dl><button type="button" class="pb pri" id="d2-pair">Pair a computer</button></div><p class="b" id="d2-pm" aria-live="polite"></p></div>
+              </div>
+              <div class="tabs" id="d2-tabs"><button type="button" data-x="notes" aria-selected="true">Notes</button><button type="button" data-x="browser" aria-selected="false">Browser</button><button type="button" data-x="agent" aria-selected="false">Agent</button><button type="button" id="d2-stack" aria-expanded="false" aria-label="Open views">Views</button></div>
+            </div>
+            <div class="scrim" id="d2-scrim" hidden></div>
+            <div class="sheet" id="d2-sheet" hidden><h4>Open views</h4><div id="d2-cards" style="display:grid;gap:8px"></div></div>
+          </div>
+          <h3>B &middot; Full Mini on phone and tablet</h3>
+          <p>The whole shell: bottom bar, view switcher, panes on tablet. Terminal and Files say &ldquo;needs your Mac&rdquo; unless a computer is paired.</p>
+        </div>
+      </div>
+    </div>
+    <div class="cmp">
+      <div class="h top">Question</div><div class="h top">A &middot; Companion</div><div class="h top">B &middot; Full Mini</div>
+      <div class="h k">Host in the repo</div><div data-l="A">Remote exists (apps/remote, phone view). Needs a thin native shell for push, Live Activity and share.</div><div data-l="B">Nothing exists. Spec steps M0 to M5: Rust core as a static library, webviews, Keychain keys, sheet switcher.</div>
+      <div class="h k">What people do</div><div data-l="A">Answer, glance, steer, pick up, capture. Moments of under a minute.</div><div data-l="B">Everything the shell does, in sessions: panes, Browser, Agent, apps.</div>
+      <div class="h k">Trust</div><div data-l="A">One revocable device grant (SYN-14); the Mac checks every request.</div><div data-l="B">Actors, vault and store on the phone too: each capability decision exists twice.</div>
+      <div class="h k">What is missing</div><div data-l="A">Nothing it promises. It never claims to be Mini.</div><div data-l="B">No PTY or process on iOS; Terminal, Files and some apps are left out or routed (SYN-17).</div>
+      <div class="h k">Cost</div><div data-l="A"><span class="cost">M</span> notification and activity bridge on top of Remote.</div><div data-l="B"><span class="cost">L</span> host, transport, keys, switcher, store review.</div>
+      <div class="h k">Risk</div><div data-l="A">Lock-screen leakage; Relay availability.</div><div data-l="B">A second Mini that people judge against the desktop and find thin.</div>
+    </div>
+    <div class="rec">
+      <h3>Recommendation</h3>
+      <p><b>Design the Companion in full, add the tablet shell, and park the phone-sized shell.</b></p>
+      <ul>
+        <li><b>The value is in moments.</b> Approving, glancing at a run, picking up a pane and capturing a thought all use OS surfaces (lock screen, island, share sheet) that Option B does not own either.</li>
+        <li><b>The only thing that can ship is A.</b> Remote and pairing exist; a phone host is a spec. Mocking B at phone size designs a product with no builder yet.</li>
+        <li><b>A phone is never a weaker way in.</b> With A the phone holds one grant and the Mac decides; with B the phone is a second place to get policy, vault and sealed storage right.</li>
+        <li><b>A tablet is different.</b> At 640 to 1024 px the existing shell already fits two panes, so concept 4 is cheap and earns its place. Keep SYN-18 as spec and revisit the phone stack once M1 boots a shell.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="concept" id="lock-approve">
+    <div class="concept-head"><h2>Approvals on the lock screen</h2><span class="tag grounded">Grounded</span><span class="lives">Lives in: Companion</span></div>
+    <p class="sub">An agent request arrives as a notification that carries the four-cell card. Open it, read What, Where, Cost and Undo, then approve with Face ID or deny with one press. Change platform, request and lock-screen detail.</p>
+    <div class="stage"><div class="pc-grid">
+      <div class="pcol"><div class="pf" id="c1" data-w="390">
+        <div class="lay lock"><div class="clk">3:14</div><div class="dt">December 3</div>
+          <div class="stk">
+            <button type="button" class="ntf" id="c1-n" data-v="idle" aria-label="Mini: agent needs you. Open the request"><div class="nh"><span class="ico">M</span><span>Mini &middot; studio-mac</span><span class="sp">now</span></div><div class="t" id="c1-t"></div><div class="b" id="c1-b"></div></button>
+            <div class="acts" data-v="idle" data-p="android" style="margin:0"><button type="button" class="pb" data-a="deny">Deny</button><button type="button" class="pb pri" data-a="ok">Approve</button></div>
+            <div class="xp" data-v="open"><div class="nh"><span class="ico">M</span><span>Agent &middot; Run 14</span><span class="sp">expires in 4:52</span></div><div class="t" id="c1-t2"></div>
+              <div class="fc" data-x="full"><div><b>What</b><span id="c1-w"></span></div><div><b>Where</b><span id="c1-wh"></span></div><div><b>Cost</b><span id="c1-c"></span></div><div><b>Undo</b><span id="c1-u"></span></div></div>
+              <div class="red" data-x="red"><i></i><i></i><i></i><p>Details are hidden while the phone is locked. Review needs Face ID or your fingerprint.</p></div>
+              <div class="acts"><button type="button" class="pb" data-a="deny">Deny</button><button type="button" class="pb pri" data-a="ok" data-x="full">Approve</button><button type="button" class="pb pri" data-a="review" data-x="red">Review</button></div></div>
+            <div class="xp" data-v="ok no"><div class="t" id="c1-rt"></div><p class="b" id="c1-rb"></p></div>
+          </div>
+        </div>
+        <div class="scan" data-v="scan"><div data-p="ios"><svg class="fid" viewBox="0 0 48 48" width="64" height="64" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M4 16V8a4 4 0 0 1 4-4h8M32 4h8a4 4 0 0 1 4 4v8M44 32v8a4 4 0 0 1-4 4h-8M16 44H8a4 4 0 0 1-4-4v-8M17 18v4M31 18v4M24 20v6h-2M18 32c3 3 9 3 12 0"/></svg><b>Face ID</b></div>
+          <div class="bio" data-p="android"><svg class="fid" viewBox="0 0 48 48" width="56" height="56" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M10 26v-6a14 14 0 0 1 28 0M14 26v-6a10 10 0 0 1 20 0v4M24 20v10c0 4-2 6-4 8M18 24v6c0 3-1 5-2 7M30 24v4c0 3 1 6 3 8"/></svg><b>Confirm it&rsquo;s you</b><div class="b">Touch the fingerprint sensor to approve</div></div></div>
+      </div></div>
+      <div class="ctl2">
+        <div class="cg"><span class="cl" aria-hidden="true">Platform</span><div class="seg" id="c1-plat" role="group" aria-label="Platform"><button type="button" data-k="ios" aria-pressed="true">iPhone</button><button type="button" data-k="android" aria-pressed="false">Android</button></div></div>
+        <div class="cg"><span class="cl" aria-hidden="true">The request</span><div class="seg" id="c1-risk" role="group" aria-label="Request"><button type="button" data-k="low" aria-pressed="true">Edit a file</button><button type="button" data-k="high" aria-pressed="false">Send files out</button></div></div>
+        <label class="tg"><input type="checkbox" id="c1-det" checked> Show details on the lock screen</label>
+        <p class="say" id="c1-say" aria-live="polite"></p>
+        <div><button type="button" class="btn" id="c1-reset">Replay</button></div>
+      </div>
+    </div></div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>Anyone who starts an agent run and walks away: the person in a queue, a manager clearing approvals, the on-call engineer at night.</p></div>
+      <div><h4>Why it surprises</h4><p>The card is the same four cells as on the desktop, so the decision looks identical and takes seconds. Deny never needs Face ID; Approve always does. With details off the lock screen says only that something needs you.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>The card names the pane that asked. If you are already looking at that pane on the Mac, the phone stays quiet and the desktop card wins. The first answer closes the request on both devices.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Notification text can be read over a shoulder: details default to off for high-risk requests</li><li>Face ID on every approve is a deliberate extra step</li><li>Push carries an id, not the request; needs Relay or a push service</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">M</span> Remote already answers Needs You (APP-REMOTE-05, NTF-13). New: push bridge, notification extension, redaction rule.</p></div>
+      <div><h4>Platforms</h4><p>iPhone: expandable notification, Face ID on Approve. Android: heads-up and shade notification with Deny and Approve actions, BiometricPrompt sheet, no Face ID glyph. Both honour DND and Presenting.</p></div>
+    </div>
+  </section>
+
+  <section class="concept" id="pick-up">
+    <div class="concept-head"><h2>Pick up where you were</h2><span class="tag grounded">Grounded</span><span class="lives">Lives in: Companion</span></div>
+    <p class="sub">Walk away from the Mac and the pane you were in waits on the phone, at the line you stopped on. Pick a pane and a layout on the Mac, change the link, then continue.</p>
+    <div class="stage"><div class="pc-grid">
+      <div class="pcol"><div class="pf" id="c2" data-w="390">
+        <div class="lay lock" data-v="lock"><div class="clk">3:14</div><div class="dt">December 3</div>
+          <div class="stk"><div class="ntf" id="c2-card"><div class="nh"><span class="ico">M</span><span id="c2-lbl">Handoff</span><span class="sp" id="c2-sp"></span></div><div class="t" id="c2-t"></div><div class="b" id="c2-b"></div><div class="acts" id="c2-acts"><button type="button" class="pb pri" id="c2-go">Continue here</button><button type="button" class="pb" id="c2-retry">Try again</button></div></div></div>
+        </div>
+        <div class="lay app" data-v="app"><div style="height:52px;flex:none"></div>
+          <div class="apb"><span id="c2-at"></span><span class="sp chip ac" id="c2-chip">from studio-mac</span></div>
+          <div class="apc">
+            <div class="bn" id="c2-bn" hidden>Offline. Edits are kept on this phone and merge when studio-mac is back.</div>
+            <div class="doc" data-x="notes"><h4>Weekly plan</h4><p>Ship the rail contrast fix.</p><p class="cur">Line 14: review the Dusk contrast<span class="caret"></span></p><div class="comp">Add to the plan&hellip;</div></div>
+            <div class="doc" data-x="browser" hidden><h4>Ferry timetable</h4><p>Harbour line, 8:10 and 9:40.</p><p class="cur">Fares: 14 and 17 (scroll 62 %)</p></div>
+            <div data-x="terminal" hidden><span class="chip ac">on studio-mac &#8644; linked</span><div class="term" style="margin-top:8px">$ npm run dev
+ready on :3000</div><p class="b" style="margin-top:8px">Streamed over the paired channel. This phone runs no shell.</p></div>
+            <div data-x="termoff" hidden><div class="kf"><dl><div><dt>What happened</dt><dd>Terminal needs your Mac.</dd></div><div><dt>What is safe</dt><dd>Your session on the Mac is untouched.</dd></div><div><dt>One thing to do</dt><dd>Open Mini on the Mac or try the link again.</dd></div></dl></div></div>
+            <div class="doc" data-x="agent" hidden><h4>Agent &middot; Run 14</h4><div class="pbar"><i style="width:70%"></i></div><p>Step 3 of 5, checking contrast.</p></div>
+            <button type="button" class="strip" id="c2-strip" hidden></button>
+            <button type="button" class="pb" id="c2-back">Hand back to the Mac</button>
+          </div>
+        </div>
+      </div></div>
+      <div class="ctl2">
+        <div class="cg"><span class="cl" aria-hidden="true">Focused pane on the Mac</span><div class="seg" id="c2-pane" role="group" aria-label="Focused pane"><button type="button" data-k="notes" aria-pressed="true">Notes</button><button type="button" data-k="browser" aria-pressed="false">Browser</button><button type="button" data-k="terminal" aria-pressed="false">Terminal</button></div></div>
+        <div class="cg"><span class="cl" aria-hidden="true">Layout on the Mac</span><div class="seg" id="c2-lay" role="group" aria-label="Layout"><button type="button" data-k="one" aria-pressed="true">Single</button><button type="button" data-k="split" aria-pressed="false">Split with Agent</button></div></div>
+        <div class="cg"><span class="cl" aria-hidden="true">Link</span><div class="seg" id="c2-link" role="group" aria-label="Link"><button type="button" data-k="relay" aria-pressed="true">Relay</button><button type="button" data-k="lan" aria-pressed="false">Same Wi-Fi</button><button type="button" data-k="off" aria-pressed="false">Offline</button></div></div>
+        <div class="cg"><span class="cl" aria-hidden="true">Phone</span><div class="seg" id="c2-plat" role="group" aria-label="Platform"><button type="button" data-k="ios" aria-pressed="true">iPhone</button><button type="button" data-k="android" aria-pressed="false">Android</button></div></div>
+        <div><button type="button" class="btn primary" id="c2-away" aria-pressed="false">Walk away</button></div>
+        <div class="win" style="max-width:360px"><div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">Vinny&rsquo;s MacBook Pro</span></div><div class="mac5" style="padding:10px" id="c2-mac"><div id="c2-m1"></div><div id="c2-m2"></div></div></div>
+        <p class="say" id="c2-say" aria-live="polite"></p>
+      </div>
+    </div></div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>People who start at a desk and finish in a queue, a train or a meeting room.</p></div>
+      <div><h4>Why it surprises</h4><p>What waits is the pane you were in, at the line you stopped on, not an app icon. The Terminal does not pretend to run on a phone: it streams from the Mac and says so.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>The focused pane travels first and the layout second. A split becomes a two-item stack with the focused pane on top. The Mac pane dims while the phone holds it. Panes the phone cannot host are labelled and routed (SYN-15).</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Needs Relay or the same network; offline says what it waits for</li><li>Editing in two places needs merge rules: notes merge by line, a terminal does not</li><li>The card shows a title, so it follows Presenting</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">L</span> Pairing and routing are specified. New: the card, pane state transfer, a notification bridge.</p></div>
+      <div><h4>Platforms</h4><p>iPhone: lock-screen card and Handoff banner. Android: ongoing notification with Continue; Relay does what system Handoff would. Desktop to desktop: a toast with the same words.</p></div>
+    </div>
+  </section>
+
+  <section class="concept" id="live-run">
+    <div class="concept-head"><h2>The run as a Live Activity</h2><span class="tag grounded">Grounded</span><span class="lives">Lives in: Companion</span></div>
+    <p class="sub">The agent&rsquo;s run stays in view without opening Mini: on the lock screen, in the island, or in the shade. Stop it, or steer it with a chip. Step the run forward to watch it progress.</p>
+    <div class="stage"><div class="pc-grid">
+      <div class="pcol"><div class="pf liveisl" id="c3" data-w="390">
+        <div class="lay lock" id="c3-lock"><div class="clk">3:14</div><div class="dt">December 3</div><div class="stk"><div class="la" id="c3-la1"></div></div></div>
+        <div class="lay app" id="c3-else"><div style="height:52px;flex:none"></div><div class="apb"><span>Messages</span></div><div class="apc"><div class="row"><div class="g">Priya<small>Can you send the ferry fares?</small></div></div><div class="row"><div class="g">Sam<small>Lunch at one?</small></div></div><div class="row"><div class="g">Harbour Ferries<small>Your booking is confirmed</small></div></div></div></div>
+        <button type="button" class="isl-c" id="c3-ic"></button>
+        <div class="isl-x" id="c3-ix"></div>
+        <button type="button" class="chip-a" id="c3-chip"></button>
+        <div class="la" id="c3-la2" style="position:absolute;left:12px;right:12px;top:58px;z-index:5"></div>
+        <div class="scrim" id="c3-scrim" hidden></div>
+        <div class="sheet" id="c3-steer" hidden><h4>Steer run 14</h4><div style="display:flex;flex-wrap:wrap;gap:8px" id="c3-chips"></div><button type="button" class="pb" data-a="close">Close</button></div>
+        <div class="sheet" id="c3-stop" hidden><h4>Stop run 14?</h4><p class="b">Edits so far stay on the Mac. Rewind can undo them for 10 minutes.</p><div class="acts"><button type="button" class="pb" data-a="close">Keep running</button><button type="button" class="pb dng" data-a="stopyes">Stop run</button></div></div>
+      </div></div>
+      <div class="ctl2">
+        <div class="cg"><span class="cl" aria-hidden="true">Platform</span><div class="seg" id="c3-plat" role="group" aria-label="Platform"><button type="button" data-k="ios" aria-pressed="true">iPhone</button><button type="button" data-k="android" aria-pressed="false">Android</button></div></div>
+        <div class="cg"><span class="cl" aria-hidden="true">Where you are</span><div class="seg" id="c3-view" role="group" aria-label="Where you are"><button type="button" data-k="lock" aria-pressed="true">Lock screen</button><button type="button" data-k="else" aria-pressed="false">In another app</button></div></div>
+        <div><button type="button" class="btn" id="c3-next">Simulate the next step</button> <button type="button" class="btn ghost" id="c3-reset">Start over</button></div>
+        <p class="say" id="c3-say" aria-live="polite"></p>
+      </div>
+    </div></div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>People who start long runs and check them between other things.</p></div>
+      <div><h4>Why it surprises</h4><p>The run is something you can hold: stop it, or steer it with a chip, without opening Mini. Steering edits the plan, and the plan visibly changes.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>The activity names the pane or app the run works in. Stop keeps the edits and offers Rewind. On a tablet the activity lives in the top band beside the island.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>iOS limits how often an activity may update, so only step changes push</li><li>Steer is a small fixed set; anything else opens Mini</li><li>Stop is two presses on purpose</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">M</span> Run status exists in Remote&rsquo;s live output. New: activity and ongoing-notification bridge, a steer message.</p></div>
+      <div><h4>Platforms</h4><p>iPhone: island compact and expanded, plus the lock-screen activity; iPhones without an island get the lock-screen card. Android: no island, so a status-bar chip and an ongoing notification with Stop and Steer.</p></div>
+    </div>
+  </section>
+
+  <section class="concept" id="tablet-rooms">
+    <div class="concept-head"><h2>Rooms on a tablet</h2><span class="tag grounded">Grounded</span><span class="lives">Lives in: Full Mini (tablet)</span></div>
+    <p class="sub">The sidebar is a miniature of the screen: each Room is a saved arrangement. Pick one, drag the 44 px grip or use the arrow keys, open a Slide Over, and turn the tablet.</p>
+    <div class="stage">
+      <div class="ctl"><div class="seg" id="c4-o" role="group" aria-label="Orientation"><button type="button" data-k="land" aria-pressed="true">Landscape</button><button type="button" data-k="port" aria-pressed="false">Portrait</button></div><button type="button" class="btn" id="c4-sobtn" aria-pressed="false">Slide Over: quick ask</button><span class="say" id="c4-say" aria-live="polite" style="flex:1;min-width:220px">Landscape pins the Rooms rail.</span></div>
+      <div class="tw"><div class="pf" id="c4" data-kind="tab" data-w="1180" data-max=".95" style="--pw:1180;--ph:820">
+        <div class="t4" id="c4-root" data-o="land">
+          <aside class="t4-side" id="c4-side" aria-label="Rooms"><h5>Rooms</h5>
+            <button type="button" class="rm" data-r="plan" aria-current="true"><i class="mm"><b></b><b></b></i>Weekly plan</button>
+            <button type="button" class="rm" data-r="ferry"><i class="mm"><b></b><b></b></i>Ferry research</button>
+            <button type="button" class="rm" data-r="dusk"><i class="mm"><b></b><b></b></i>Dusk review</button>
+            <h5>Pinned</h5><div class="row" style="margin:0 4px">Inbox<small>3 waiting</small></div></aside>
+          <div class="t4-main">
+            <div class="t4-band"><button type="button" class="pb" id="c4-sb" hidden style="min-height:40px">Rooms</button><span id="c4-title">Weekly plan</span><span class="sp"><span class="chip ac">Relay &middot; studio-mac</span><button type="button" class="pb" style="min-height:40px" aria-label="Open the command bar">&#8984;K</button></span></div>
+            <div class="t4-split" id="c4-split" style="--split:50"><section class="t4-pane" id="c4-a" aria-label="Left pane"></section><div class="t4-dv" id="c4-dv" role="separator" aria-orientation="vertical" aria-label="Resize panes" aria-valuemin="30" aria-valuemax="70" aria-valuenow="50" tabindex="0"></div><section class="t4-pane" id="c4-b" aria-label="Right pane"></section></div>
+            <div class="t4-so" id="c4-so" hidden><h5>Slide Over &middot; Agent</h5><div class="b">Ask about the pane you are in.</div><div class="comp">Ask the agent&hellip;</div><div class="b">Swipe it away, or press back.</div></div>
+          </div>
+        </div>
+      </div></div>
+    </div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>Tablet people with a keyboard case: writers, researchers, anyone who reads on the couch and edits at the desk.</p></div>
+      <div><h4>Why it surprises</h4><p>A Room is the arrangement, not a list of tabs: one tap restores the whole split. The rail draws each Room as the layout it will make, so you choose by shape.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>Two panes at most under 1024 px. A third app arrives as a Slide Over card on the trailing edge. A three-pane Room from the desktop folds to two plus Slide Over and says so. Portrait turns the rail into a slide-over.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Terminal and Files still route to a computer</li><li>Window models differ: scenes on iPad, freeform on Android</li><li>Folded Rooms differ from the desktop version</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">M</span> Breakpoints exist; Rooms is the lead sidebar concept. New: Slide Over card, 44 px grip, scene mapping.</p></div>
+      <div><h4>Platforms</h4><p>iPadOS: scenes map to pop-outs, Stage Manager works. Android tablets: split-screen and freeform; back pops the Slide Over first, then the rail. Hardware keyboard: &#8984;K or Ctrl+K as on desktop.</p></div>
+    </div>
+  </section>
+
+  <section class="concept" id="say-it-land-it">
+    <div class="concept-head"><h2>Say it, land it</h2><span class="tag grounded">Grounded</span><span class="lives">Lives in: Companion</span></div>
+    <p class="sub">Speak a thought and Mini works out which Room it belongs to, shows what it understood as chips, and sends it to the Mac. Words it is unsure of must be settled first. Pick a sentence, tap the mic, then Done.</p>
+    <div class="stage"><div class="pc-grid">
+      <div class="pcol"><div class="pf" id="c5" data-w="390">
+        <div class="fx app"><div class="apb"><span>Capture</span><span class="sp chip" id="c5-link">online</span></div>
+          <div class="apc" style="grid-template-rows:auto auto auto 1fr">
+            <div class="xp" style="box-shadow:none;border:1px solid var(--hair)"><span class="lbl">Heard</span><div id="c5-tr" class="t" style="font-weight:500">Tap the mic and speak.</div><div class="wv" id="c5-wv" hidden aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
+            <div data-v="review" id="c5-chips" style="display:flex;flex-wrap:wrap;gap:6px"></div>
+            <div data-v="review" id="c5-pick" hidden style="display:flex;flex-wrap:wrap;gap:6px;align-items:center"></div>
+            <div style="display:grid;gap:10px;align-content:end;justify-items:stretch">
+              <p class="b" id="c5-why" data-v="review"></p>
+              <div class="xp" data-v="sent queued" id="c5-res"><div class="t" id="c5-rt"></div><p class="b" id="c5-rb"></p><button type="button" class="pb" id="c5-undo">Undo</button></div>
+              <button type="button" class="pb pri" id="c5-send" data-v="review" disabled>Send to the Mac</button>
+              <button type="button" class="mic" id="c5-mic" aria-pressed="false" aria-label="Start listening">Mic</button>
+            </div>
+          </div></div>
+      </div></div>
+      <div class="ctl2">
+        <div class="cg"><span class="cl" aria-hidden="true">What you say</span><div class="seg" id="c5-u" role="group" aria-label="Sentence" style="flex-direction:column;align-items:stretch"><button type="button" data-k="0" aria-pressed="true" style="white-space:normal;text-align:left">Add to the weekly plan: review the Dusk contrast on Friday</button><button type="button" data-k="1" aria-pressed="false" style="white-space:normal;text-align:left">Ask Priya about the ferry notes</button><button type="button" data-k="2" aria-pressed="false" style="white-space:normal;text-align:left">Compare the two ferry fares</button></div></div>
+        <div class="cg"><span class="cl" aria-hidden="true">Link to the Mac</span><div class="seg" id="c5-l" role="group" aria-label="Link"><button type="button" data-k="on" aria-pressed="true">Online</button><button type="button" data-k="off" aria-pressed="false">Offline</button></div></div>
+        <div class="mac5" id="c5-mac"><div><h5>Weekly plan</h5><ul id="c5-plan"><li>Ship the rail contrast fix</li><li>Book the harbour room</li></ul></div><div><h5>Ferry research</h5><ul id="c5-ferry"><li>Compare timetables</li><li>Note fares: 14 and 17</li></ul></div></div>
+        <p class="say" id="c5-say" aria-live="polite"></p>
+      </div>
+    </div></div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>People walking, driving or between meetings, who lose a thought before they reach a keyboard.</p></div>
+      <div><h4>Why it surprises</h4><p>You talk to Mini, not to a Room: it picks the Room and says why. Anything it is unsure of becomes a chip you must settle before the Send button wakes up.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>If a Room is open on the Mac, the line lands there, highlighted. In a split it goes to Notes, not Agent, unless you said &ldquo;ask&rdquo; or &ldquo;compare&rdquo;.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Speech may run on the device or at a provider: the chip row says which</li><li>Unsure chips add a tap, deliberately</li><li>Offline capture waits on the phone and says so</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">M</span> Voice and command chips exist (&ldquo;Say it, see it&rdquo;). New: Room matching, queued capture, widget and share-sheet entry.</p></div>
+      <div><h4>Platforms</h4><p>iPhone: Action button, lock-screen widget, Siri shortcut. Android: quick-settings tile, widget, assistant shortcut. Both: the share sheet&rsquo;s &ldquo;Send to Mini&rdquo; lands on the same chip card.</p></div>
+    </div>
+  </section>
+
+  <section class="concept" id="remote-hand">
+    <div class="concept-head"><h2>Phone as a remote hand</h2><span class="tag wild">Wild</span><span class="lives">Lives in: Companion</span></div>
+    <p class="sub">Point the phone at the Mac and tap the pane you want in your hand. The Mac draws corner marks only for a paired phone, so the camera knows which screen it is. Try the glare, a stranger&rsquo;s Mac, and the sealed Vault.</p>
+    <div class="stage"><div class="pc-grid">
+      <div class="pcol"><div class="pf" id="c6" data-w="390">
+        <div class="cam6" id="c6-cam" data-light="bright">
+          <div class="hud" id="c6-hud" aria-live="polite"></div>
+          <div class="mac6" id="c6-mac" data-mark="on">
+            <button type="button" class="mp" data-pane="notes"><b>Notes</b><span>Weekly plan</span></button>
+            <button type="button" class="mp" data-pane="browser"><b>Browser</b><span>Ferry timetable</span></button>
+            <button type="button" class="mp" data-pane="terminal"><b>Terminal</b><span>pomodoro-app</span></button>
+            <button type="button" class="mp vl" data-pane="vault"><b>Vault</b><span>sealed</span></button>
+          </div>
+          <div class="tray6">
+            <div data-v="sel"><b id="c6-lab"></b><span class="b" style="color:var(--ink-2)" id="c6-sub"></span><button type="button" class="pb pri" id="c6-grab">Grab this pane</button></div>
+            <div data-v="got"><b id="c6-got"></b><span class="b" id="c6-gsub" style="color:var(--ink-2)"></span><div class="acts" style="margin:0"><button type="button" class="pb pri" id="c6-open">Open here</button><button type="button" class="pb" id="c6-throw">Throw back</button></div></div>
+            <div data-v="err"><div class="kf" style="background:transparent;border:0;padding:0"><dl id="c6-err"></dl></div></div>
+          </div>
+        </div>
+      </div></div>
+      <div class="ctl2">
+        <div class="cg"><span class="cl" aria-hidden="true">Light</span><div class="seg" id="c6-light" role="group" aria-label="Light"><button type="button" data-k="bright" aria-pressed="true">Good light</button><button type="button" data-k="glare" aria-pressed="false">Glare</button></div></div>
+        <div class="cg"><span class="cl" aria-hidden="true">Whose Mac</span><div class="seg" id="c6-whose" role="group" aria-label="Whose Mac"><button type="button" data-k="mine" aria-pressed="true">My paired Mac</button><button type="button" data-k="other" aria-pressed="false">A stranger&rsquo;s</button></div></div>
+        <div class="cg"><span class="cl">Without the camera</span><button type="button" class="btn" id="c6-list">List the panes instead</button></div>
+        <p class="say" id="c6-say" aria-live="polite"></p>
+      </div>
+    </div></div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>People with a Mac and a phone on the same desk; presenters; anyone demoing.</p></div>
+      <div><h4>Why it surprises</h4><p>The camera is a pointer, not a recorder. Marks keyed to the pairing mean a photo of someone else&rsquo;s screen grabs nothing, and nothing the camera sees is kept.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>Each pane grabs separately. Grabbing one from a split closes the gap on the Mac, and Throw back reopens it where it was. Sealed panes (Vault, locked) cannot be grabbed; Presenting hides the marks.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Needs camera permission and decent light</li><li>Marks must stay subtle on the Mac</li><li>Slower than the hand-off card, so it is a delight, not the main road; a plain list of panes is always there</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">L</span> Mark rendering in the shell, on-device recognition, pairing-bound keys. The transfer reuses hand-off.</p></div>
+      <div><h4>Platforms</h4><p>iPhone and Android alike; Windows and Linux hosts draw the same marks. Marks appear only while a paired phone has the camera open.</p></div>
+    </div>
+  </section>
+
+  <section class="concept" id="pocket-mini">
+    <div class="concept-head"><h2>Pocket Mini: one-thumb &#8984;K</h2><span class="tag wild">Wild</span><span class="lives">Lives in: Full Mini (phone)</span></div>
+    <p class="sub">&#8984;K without a keyboard: one button under the thumb fans out the four things you most likely want next in this pane. Try each pane, mirror it for the other hand, and use the back gesture.</p>
+    <div class="stage"><div class="pc-grid">
+      <div class="pcol"><div class="pf" id="c7" data-w="390">
+        <div class="fx app"><div class="apb"><span id="c7-t">Notes</span></div>
+          <div class="apc"><div class="doc" data-x="notes"><h4>Weekly plan</h4><p>Ship the rail contrast fix.</p><p class="cur">Line 14: review the Dusk contrast</p><p>Book the harbour room.</p></div>
+            <div class="doc" data-x="browser" hidden><h4>Ferry timetable</h4><p>Harbour line, 8:10 and 9:40.</p><p>Fares: 14 and 17.</p></div>
+            <div class="doc" data-x="agent" hidden><h4>Agent &middot; Run 14</h4><div class="pbar"><i style="width:70%"></i></div><p>Step 3 of 5, checking contrast.</p></div>
+            <p class="b" id="c7-pv" aria-live="polite"></p></div></div>
+        <div class="scrim" id="c7-scrim" hidden></div>
+        <div class="arc" id="c7-arc" role="group" aria-label="Commands for this pane" hidden></div>
+        <button type="button" class="kk" id="c7-k" aria-expanded="false" aria-label="Open the command fan">&#8984;K</button>
+        <div class="toast" id="c7-toast" hidden role="status"></div>
+      </div></div>
+      <div class="ctl2">
+        <div class="cg"><span class="cl" aria-hidden="true">You are in</span><div class="seg" id="c7-pane" role="group" aria-label="Pane"><button type="button" data-k="notes" aria-pressed="true">Notes</button><button type="button" data-k="browser" aria-pressed="false">Browser</button><button type="button" data-k="agent" aria-pressed="false">Agent</button></div></div>
+        <div class="cg"><span class="cl" aria-hidden="true">Platform</span><div class="seg" id="c7-plat" role="group" aria-label="Platform"><button type="button" data-k="ios" aria-pressed="true">iPhone</button><button type="button" data-k="android" aria-pressed="false">Android</button></div></div>
+        <div class="cg"><span class="cl" aria-hidden="true">Thumb</span><div class="seg" id="c7-hand" role="group" aria-label="Hand"><button type="button" data-k="r" aria-pressed="true">Right</button><button type="button" data-k="l" aria-pressed="false">Left</button></div></div>
+        <div><button type="button" class="btn" id="c7-back">Swipe back from the edge</button></div>
+        <p class="say" id="c7-say" aria-live="polite"></p>
+      </div>
+    </div></div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>One-handed users on the move, and anyone with a big phone and a short thumb.</p></div>
+      <div><h4>Why it surprises</h4><p>The palette starts as four likely actions on an arc your thumb already sweeps, not a search box and a keyboard. The last stop on the arc still opens the full palette sheet.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>The bar knows the pane: the fan changes with Notes, Browser and Agent. In a stack it reads the top view; on a tablet split it reads the focused pane. The arc mirrors for left hands.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Four items hide the long tail: Search is always the last stop</li><li>A floating button covers content, so it can dock to the bar</li><li>No edge swipes: system gestures own the edges</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">S</span> The palette and its pane context exist. New: arc layout and one button.</p></div>
+      <div><h4>Platforms</h4><p>iPhone: arc sits above the home indicator; edge swipe goes back. Android: system back closes the fan first, then steps back; three-button navigation lifts the anchor.</p></div>
+    </div>
+  </section>
+
+  <section class="concept" id="flows">
+    <div class="concept-head"><h2>Flows on the phone</h2><span class="pill accent">7 flows &middot; step through</span></div>
+    <p class="sub">The five mobile flows (SYN-14 to SYN-18), the Remote phone view (APP-REMOTE-08) and the Needs You answer from a phone (NTF-13), as short sequences. Each links to its canonical flow with the full screens.</p>
+    <div class="stage flat">
+      <div class="fl-tabs" id="fl-tabs" role="tablist" aria-label="Phone flows"></div>
+      <div class="pc-grid">
+        <div class="pcol"><div class="pf" id="fl" data-w="390" data-max=".82"><div class="fx app" id="fl-body"></div></div></div>
+        <div class="ctl2">
+          <div><h3 id="fl-name"></h3><p class="b" id="fl-meta" style="margin-top:4px"></p></div>
+          <ol class="fl-steps" id="fl-steps"></ol>
+          <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn" id="fl-prev">Previous</button><button type="button" class="btn primary" id="fl-next">Next</button><a class="btn" id="fl-link" href="settings.html#flow=SYN-14">Open the canonical flow</a></div>
+          <p class="say" id="fl-say" aria-live="polite"></p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div class="verdict">
+    <h3>What I'd build first</h3>
+    <ol>
+      <li><b>Lock-screen approvals with the four-cell card</b> and the hand-off card. They are the Companion&rsquo;s reason to exist, they reuse Remote&rsquo;s Needs You, and they need no phone shell.</li>
+      <li><b>The run as a Live Activity</b> with Stop and one-chip Steer, on the same bridge.</li>
+      <li><b>Rooms on a tablet</b>, because the shell already has the breakpoints. Park the phone-sized shell until a host boots on a simulator.</li>
+    </ol>
+    <p style="margin-top:10px">Cut: phone as a remote hand (keep it as a delight experiment). Try: Pocket Mini inside the Companion&rsquo;s own command bar first.</p>
+  </div>
+
+  <footer class="hub-foot"><span>Mini design hub &middot; fictional sample content</span><a href="index.html">Back to index</a></footer>
+</main>
+
+<script src="hub.js"></script>
+<script>
+{
+const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const say = (id, t) => { const e = document.getElementById(id); if (e) e.textContent = t; };
+const later = (fn, ms) => { if (window.hub && window.hub.reduced) fn(); else setTimeout(fn, ms); };
+const seg = (root, cb) => { if (root) root.addEventListener('click', e => { const b = e.target.closest('button'); if (!b || !root.contains(b)) return; $$('button', root).forEach(x => x.setAttribute('aria-pressed', String(x === b))); cb(b.getAttribute('data-k'), b); }); };
+const pressed = (root, k) => $$('button', root).forEach(x => x.setAttribute('aria-pressed', String(x.getAttribute('data-k') === k)));
+// show or hide every [data-v] / [data-p] / [data-x] element in root: an element is shown when each attribute it has lists the current value
+const sync = (root, st) => $$('[data-v],[data-p],[data-x]', root).forEach(el => { let ok = true; for (const k of ['v', 'p', 'x']) { const a = el.getAttribute('data-' + k); if (a !== null && st[k] !== undefined && a.split(' ').indexOf(st[k]) < 0) ok = false; } el.hidden = !ok; });
+
+// ---- device frames: natural size, scaled to fit their column ----
+const SB = '<div class="sbar"><span>3:14</span><span>5G &middot; 82%</span></div><i class="isl"></i><i class="hole" hidden></i><i class="home"></i>';
+const TB = '<div class="sbar tsb"><span>3:14 &middot; Thu Dec 3</span><span>Relay &middot; 82%</span></div><i class="cam"></i><i class="home"></i>';
+$$('.pf').forEach(pf => {
+  const tab = pf.getAttribute('data-kind') === 'tab', kids = Array.from(pf.childNodes);
+  const dev = document.createElement('div'); dev.className = 'dev' + (tab ? ' tab' : ''); dev.setAttribute('data-plat', 'ios');
+  const scr = document.createElement('div'); scr.className = 'scr'; scr.innerHTML = tab ? TB : SB;
+  kids.forEach(k => scr.appendChild(k)); dev.appendChild(scr); pf.appendChild(dev);
+});
+const setPlat = (pf, p) => { const d = $('.dev', pf); d.setAttribute('data-plat', p); const i = $('.isl', pf), h = $('.hole', pf); if (i) i.hidden = p !== 'ios'; if (h) h.hidden = p === 'ios'; };
+const fit = () => $$('.pf').forEach(p => { const par = p.parentElement, w = par && par.clientWidth; if (!w) return; const pw = +p.getAttribute('data-w') || 390, mx = +(p.getAttribute('data-max') || .82); p.style.setProperty('--s', String(Math.min(mx, w / pw))); });
+fit(); window.addEventListener('resize', fit); if (window.ResizeObserver) new ResizeObserver(fit).observe(document.body);
+
+// ---- decision: A, the Companion ----
+{
+  const main = $('#d1-main'), tabs = $('#d1-tabs'), chips = $('#d1-chips');
+  const go = t => { $$('[data-x]', main).forEach(e => { e.hidden = e.getAttribute('data-x') !== t; }); $$('button', tabs).forEach(b => b.setAttribute('aria-selected', String(b.getAttribute('data-t') === t))); };
+  tabs.addEventListener('click', e => { const b = e.target.closest('button'); if (b) go(b.getAttribute('data-t')); });
+  $('#d1-isl').addEventListener('click', () => go('run'));
+  main.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return; const a = b.getAttribute('data-a');
+    if (a === 'ok' || a === 'deny') { $('#d1-req').hidden = true; const c = $('#d1-clear'); c.hidden = false; c.textContent = (a === 'ok' ? 'Approved. ' : 'Denied. ') + 'The request closed on studio-mac too. All clear.'; }
+    else if (a === 'steer') chips.hidden = !chips.hidden;
+    else if (a === 'stop') { $('#d1-rs').textContent = 'stopped'; say('d1-rm', 'Stopped. Edits so far stay; Rewind is on the Mac.'); }
+    else if (a === 'skip') say('d1-rm', 'Steered: skipping the 200 % check. The plan now has 4 steps.');
+    else if (a === 'ask') say('d1-rm', 'Steered: the agent now asks before each edit.');
+    else if (a === 'cont') say('d1-pm', 'Opened Notes at line 14. The Mac pane dims while the phone holds it.');
+  });
+}
+// ---- decision: B, full Mini ----
+{
+  const root = $('#d2'), sheet = $('#d2-sheet'), scrim = $('#d2-scrim'), tabs = $('#d2-tabs'), cards = $('#d2-cards');
+  const T = { notes: 'Notes', browser: 'Browser', agent: 'Agent', term: 'Terminal' };
+  const show = x => { $$('.apc [data-x]', root).forEach(e => { e.hidden = e.getAttribute('data-x') !== x; }); $('#d2-t').textContent = T[x]; $$('button[data-x]', tabs).forEach(b => b.setAttribute('aria-selected', String(b.getAttribute('data-x') === x))); say('d2-pm', ''); };
+  const open = (on, title) => { sheet.hidden = scrim.hidden = !on; $('#d2-stack').setAttribute('aria-expanded', String(on)); if (title) $('h4', sheet).textContent = title; };
+  Object.keys(T).forEach(k => { const b = document.createElement('button'); b.type = 'button'; b.className = 'row'; b.setAttribute('data-c', k); b.innerHTML = '<div class="g">' + T[k] + '<small>' + (k === 'term' ? 'Needs your Mac: not paired' : k === 'notes' ? 'Weekly plan' : k === 'browser' ? 'Ferry timetable' : 'Run 14, 70 %') + '</small></div>'; cards.appendChild(b); });
+  cards.addEventListener('click', e => { const b = e.target.closest('button'); if (b) { show(b.getAttribute('data-c')); open(false); } });
+  tabs.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (b.id === 'd2-stack') open(sheet.hidden, 'Open views'); else show(b.getAttribute('data-x')); });
+  $('#d2-k').addEventListener('click', () => open(sheet.hidden, 'Jump to'));
+  scrim.addEventListener('click', () => open(false));
+  $('#d2-pair').addEventListener('click', () => say('d2-pm', 'Pairing starts from a QR code in Settings > Devices on your Mac (SYN-14).'));
+}
+
+// ---- 1 · lock-screen approvals ----
+{
+  const root = $('#c1'); const st = { v: 'idle', p: 'ios', x: 'full' }; let risk = 'low', det = true, unl = false, after = 'ok', tok = 0;
+  const D = {
+    low: { t: 'Agent wants to edit sidebar.css', b: 'Run 14 · Dusk rail contrast', w: '12 lines in ui/shell/.../sidebar.css', wh: 'studio-mac · pomodoro-app', c: 'Free · about 8 s · no network', u: 'Rewind for 10 min restores the file', okB: 'Run 14 carries on. The request closed on studio-mac too: the first answer wins.' },
+    high: { t: 'Agent wants to send 12 files', b: 'Run 14 · deploy to staging', w: 'Upload dist/ to deploy@staging.harbour.example', wh: 'studio-mac to a remote server', c: 'Sends files off this Mac · 4.2 MB', u: 'Cannot be undone from here: files leave this Mac', okB: '12 files left your Mac. The request closed on studio-mac too.' }
+  };
+  const reset = () => { tok++; st.v = 'idle'; unl = false; render(); };
+  function render() {
+    const d = D[risk], full = det || unl; st.x = full ? 'full' : 'red';
+    $('#c1-t').textContent = full ? d.t : 'Agent needs you'; $('#c1-b').textContent = full ? d.b : 'Details hidden while locked';
+    $('#c1-t2').textContent = full ? d.t : 'Something needs a decision'; $('#c1-w').textContent = d.w; $('#c1-wh').textContent = d.wh; $('#c1-c').textContent = d.c; $('#c1-u').textContent = d.u;
+    $('#c1-rt').textContent = st.v === 'no' ? 'Denied' : risk === 'high' ? 'Approved, sent' : 'Approved'; $('#c1-rb').textContent = st.v === 'no' ? 'The agent was told you said no and stopped that step.' : d.okB;
+    sync(root, st);
+    const bio = st.p === 'ios' ? 'Face ID' : 'your fingerprint';
+    say('c1-say', { idle: st.p === 'ios' ? 'Lock screen: a notification, not a prompt. Press it to open the request.' : 'Shade: Deny and Approve sit on the notification. Press it to read the four cells.', open: st.x === 'full' ? 'Four cells: What, Where, Cost, Undo. Approve needs ' + bio + '; Deny never does.' : 'Details are off: it only says something needs you. Review needs ' + bio + ', then shows the cells.', scan: 'Waiting for ' + bio + '…', ok: d.okB, no: 'Denied, with no ' + bio + ' needed. Denying is always one press.' }[st.v]);
+  }
+  root.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b || st.v === 'scan') return;
+    if (b.id === 'c1-n') { st.v = 'open'; render(); return; }
+    const a = b.getAttribute('data-a'); if (!a) return;
+    if (a === 'deny') { st.v = 'no'; render(); return; }
+    after = a; st.v = 'scan'; render(); const my = ++tok;
+    later(() => { if (my !== tok || st.v !== 'scan') return; if (after === 'review') { unl = true; st.v = 'open'; } else st.v = 'ok'; render(); }, 900);
+  });
+  seg($('#c1-plat'), k => { st.p = k; setPlat(root, k); reset(); });
+  seg($('#c1-risk'), k => { risk = k; det = k === 'low' ? $('#c1-det').checked : false; $('#c1-det').checked = det; reset(); });
+  $('#c1-det').addEventListener('change', e => { det = e.target.checked; reset(); });
+  $('#c1-reset').addEventListener('click', reset);
+  render();
+}
+
+// ---- 2 · pick up where you were ----
+{
+  const root = $('#c2'); let away = false, link = 'relay', pane = 'notes', lay = 'one', plat = 'ios', v = 'lock', idx = 0;
+  const P = { notes: ['Notes · Weekly plan', 'line 14, where you stopped'], browser: ['Browser · Ferry timetable', 'scroll 62 %, tab 2 of 5'], terminal: ['Terminal · pomodoro-app', 'npm run dev, on studio-mac'], agent: ['Agent · Run 14', '70 %, step 3 of 5'] };
+  const stack = () => lay === 'split' ? [pane, 'agent'] : [pane];
+  function render() {
+    const st = stack(); if (idx >= st.length) idx = 0; const top = st[idx], other = st[1 - idx] || 'agent';
+    const held = away && v === 'app' && link !== 'off';
+    $('#c2-m1').innerHTML = '<h5>' + esc(P[pane][0]) + '</h5>' + (held ? 'On your phone' : 'At the Mac'); $('#c2-m1').style.opacity = held ? '.45' : '1';
+    const m2 = $('#c2-m2'); m2.hidden = lay !== 'split'; m2.innerHTML = '<h5>' + esc(P.agent[0]) + '</h5>At the Mac';
+    $('#c2-lbl').textContent = plat === 'ios' ? 'Handoff' : 'Mini · ongoing'; $('#c2-sp').textContent = 'now';
+    let t, b;
+    if (!away) { t = 'Nothing waiting'; b = 'Your Mac holds your place.'; }
+    else if (link === 'off') { t = 'Waiting for your Mac'; b = 'Last known: ' + P[pane][0] + ', ' + P[pane][1] + ', saved 3:10 pm.'; }
+    else { t = 'Continue: ' + P[pane][0]; b = 'from Vinny’s MacBook Pro · ' + P[pane][1] + ' · ' + (link === 'relay' ? 'over Relay, end to end' : 'same Wi-Fi') + (pane === 'terminal' ? ' · runs on studio-mac' : ''); }
+    $('#c2-t').textContent = t; $('#c2-b').textContent = b; $('#c2-go').hidden = !(away && link !== 'off'); $('#c2-retry').hidden = !(away && link === 'off'); $('#c2-acts').hidden = !away;
+    $('#c2-at').textContent = P[top][0]; $('#c2-chip').textContent = 'from studio-mac' + (link === 'off' ? ' · offline' : '');
+    $('#c2-bn').hidden = !(link === 'off' && top !== 'terminal'); const strip = $('#c2-strip'); strip.hidden = lay !== 'split'; strip.textContent = 'Also open: ' + P[other][0] + ' · tap to switch';
+    sync(root, { v, x: top === 'terminal' && link === 'off' ? 'termoff' : top });
+    $('#c2-away').setAttribute('aria-pressed', String(away)); $('#c2-away').textContent = away ? 'Back at the desk' : 'Walk away';
+    say('c2-say', !away ? 'You are at your Mac. The phone shows nothing waiting.' : v === 'lock' ? (link === 'off' ? 'Offline: the card says what it is waiting for, with a retry.' : 'The pane you were in waits on the lock screen.' + (lay === 'split' ? ' The Agent pane comes along as the second item in the stack.' : '')) : top === 'terminal' ? (link === 'off' ? 'Terminal needs your Mac: it never runs here, so the message says what to do.' : 'Terminal runs on studio-mac; the phone streams it and says so (SYN-15).') : 'The phone opened ' + P[top][0] + ' where you stopped. The Mac pane dims to show where the work lives.' + (link === 'off' ? ' Offline: edits wait on the phone.' : ''));
+  }
+  const toLock = () => { v = 'lock'; idx = 0; };
+  $('#c2-away').addEventListener('click', () => { away = !away; if (!away) toLock(); render(); });
+  $('#c2-go').addEventListener('click', () => { v = 'app'; idx = 0; render(); });
+  $('#c2-back').addEventListener('click', () => { away = false; toLock(); render(); });
+  $('#c2-strip').addEventListener('click', () => { idx = 1 - idx; render(); });
+  $('#c2-retry').addEventListener('click', () => { link = 'relay'; pressed($('#c2-link'), 'relay'); render(); });
+  seg($('#c2-pane'), k => { pane = k; idx = 0; render(); });
+  seg($('#c2-lay'), k => { lay = k; idx = 0; render(); });
+  seg($('#c2-link'), k => { link = k; render(); });
+  seg($('#c2-plat'), k => { plat = k; setPlat(root, k); render(); });
+  render();
+}
+
+// ---- 3 · the run as a Live Activity ----
+{
+  const root = $('#c3'); let plat = 'ios', view = 'lock', open = false, i = 2, state = 'run', skip = false, add = false, ask = false, sh = '', note = '';
+  const base = ['Read sidebar.css', 'Edit the Dusk rail contrast', 'Check contrast at 100 %', 'Check contrast at 200 % text', 'Write the summary'];
+  const steps = () => { let s = base.slice(); if (skip) s = s.filter(x => x.indexOf('200') < 0); if (add) s.splice(s.length - 1, 0, 'Check contrast at 125 %'); return s; };
+  const pct = () => Math.round(100 * Math.min(i, steps().length) / steps().length);
+  const card = () => {
+    const s = steps(), n = s.length, run = state === 'run';
+    const title = state === 'done' ? 'Run 14 finished' : state === 'stopped' ? 'Run 14 stopped' : s[Math.min(i, n - 1)];
+    const sub = state === 'done' ? '5 checks passed · 1 file edited' : state === 'stopped' ? 'Stopped at step ' + (i + 1) + '. Edits stay; Rewind can undo them.' : 'Step ' + (i + 1) + ' of ' + n + ' · Leash: ' + (ask ? 'Ask before edits' : 'Ask before send');
+    const acts = run ? '<button type="button" class="pb" data-a="steer">Steer</button><button type="button" class="pb dng" data-a="stop">Stop</button>' : state === 'done' ? '<button type="button" class="pb pri" data-a="review">Review changes</button>' : '<button type="button" class="pb" data-a="rewind">Rewind edits</button>';
+    return '<div class="nh"><span class="ico">M</span><span>Agent · Run 14</span><span class="sp">' + (run ? pct() + ' %' : state) + '</span></div><div class="t">' + esc(title) + '</div><div class="pbar"><i style="width:' + (state === 'done' ? 100 : pct()) + '%"></i></div><div class="b">' + esc(sub) + '</div><div class="acts">' + acts + '</div>';
+  };
+  function render() {
+    const c = card(), p = state === 'done' ? 100 : pct(), label = state === 'run' ? 'Run 14 · ' + p + ' %' : 'Run 14 · ' + state;
+    $('#c3-la1').innerHTML = c; $('#c3-la2').innerHTML = c; $('#c3-ix').innerHTML = c;
+    $('#c3-ic').innerHTML = '<i class="ring" style="--pr:' + p + '"></i>' + esc(label); $('#c3-ic').setAttribute('aria-label', label + '. Expand the island');
+    $('#c3-chip').innerHTML = '<i class="ring" style="--pr:' + p + '"></i>' + esc(label); $('#c3-chip').setAttribute('aria-label', label + '. ' + (open ? 'Close' : 'Pull down') + ' the shade');
+    const ios = plat === 'ios', lock = view === 'lock';
+    $('#c3-lock').hidden = !lock; $('#c3-else').hidden = lock;
+    $('#c3-ic').hidden = !(ios && !lock && !open); $('#c3-ix').hidden = !(ios && !lock && open);
+    $('#c3-chip').hidden = ios || lock; $('#c3-la2').hidden = ios || lock || !open;
+    $('#c3-steer').hidden = sh !== 'steer'; $('#c3-stop').hidden = sh !== 'stop'; $('#c3-scrim').hidden = !sh;
+    const ch = $('#c3-chips'); ch.innerHTML = '';
+    [['c-skip', 'Skip the 200 % check', skip || i >= 3], ['c-ask', 'Ask before each edit', ask], ['c-add', 'Also check 125 %', add || i >= steps().length - 1]].forEach(([a, l, used]) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'chip'; b.setAttribute('data-a', a); b.disabled = used; b.textContent = (used ? '✓ ' : '') + l; ch.appendChild(b); });
+    $('#c3-next').disabled = state !== 'run';
+    const where = ios ? (lock ? 'Lock screen: the run is a Live Activity with Steer and Stop.' : open ? 'Island expanded: the same card, the same two actions.' : 'Another app is open: the island carries the run. Press it to expand.') : (lock ? 'Lock screen: an ongoing notification with progress, Steer and Stop.' : open ? 'Shade pulled down: the ongoing notification.' : 'No island on Android: a status-bar chip. Press it to pull the shade.');
+    say('c3-say', (note ? note + ' ' : '') + where);
+  }
+  root.addEventListener('click', e => {
+    const b = e.target.closest('button');
+    if (b) {
+      const a = b.getAttribute('data-a'); note = '';
+      if (b.id === 'c3-ic') open = true; else if (b.id === 'c3-chip') open = !open;
+      else if (a === 'steer') { sh = 'steer'; open = false; } else if (a === 'stop') { sh = 'stop'; open = false; }
+      else if (a === 'close') sh = ''; else if (a === 'stopyes') { state = 'stopped'; sh = ''; note = 'Stopped. Your edits stayed.'; }
+      else if (a === 'review') note = 'Opens the diff in Mini: 1 file, 12 lines.'; else if (a === 'rewind') note = 'Rewind restored sidebar.css. Nothing was lost.';
+      else if (a === 'c-skip') { skip = true; note = 'Steered: the plan lost its 200 % step.'; } else if (a === 'c-ask') { ask = true; note = 'Steered: the leash is now Ask before edits.'; } else if (a === 'c-add') { add = true; note = 'Steered: the plan gained a 125 % check.'; }
+      else return;
+    } else if (open && e.target.closest('#c3-else')) open = false; else return;
+    render();
+  });
+  $('#c3-next').addEventListener('click', () => { if (state !== 'run') return; note = ''; i++; if (i >= steps().length) state = 'done'; render(); });
+  $('#c3-reset').addEventListener('click', () => { i = 2; state = 'run'; skip = add = ask = open = false; sh = ''; note = ''; render(); });
+  seg($('#c3-plat'), k => { plat = k; open = false; setPlat(root, k); render(); });
+  seg($('#c3-view'), k => { view = k; open = false; render(); });
+  render();
+}
+
+// ---- 4 · Rooms on a tablet ----
+{
+  const root = $('#c4'), rt = $('#c4-root'), split = $('#c4-split'), dv = $('#c4-dv'), side = $('#c4-side'); let room = 'plan', o = 'land', sideOpen = false, pct = 50, so = false, drag = false;
+  const R = { plan: ['Weekly plan', ['notes', 'agent']], ferry: ['Ferry research', ['browser', 'notes']], dusk: ['Dusk review', ['agent', 'terminal']] };
+  const H = {
+    notes: '<h5>Notes</h5><div class="doc"><h4>Weekly plan</h4><p>Ship the rail contrast fix.</p><p class="cur">Line 14: review the Dusk contrast</p><p>Book the harbour room.</p></div>',
+    browser: '<h5>Browser</h5><div class="doc"><h4>Ferry timetable</h4><p>Harbour line, 8:10 and 9:40.</p><p>Fares: 14 and 17.</p></div>',
+    agent: '<h5>Agent</h5><div class="doc"><h4>Run 14</h4><div class="pbar"><i style="width:70%"></i></div><p>Step 3 of 5, checking contrast.</p></div>',
+    terminal: '<h5>Terminal · on studio-mac &#8644;</h5><div class="term">$ npm run dev\nready on :3000</div><p class="b">The tablet runs no shell: this streams from your Mac.</p>'
+  };
+  const setPct = v => { pct = Math.max(30, Math.min(70, Math.round(v))); split.style.setProperty('--split', String(pct)); dv.setAttribute('aria-valuenow', String(pct)); };
+  function render() {
+    const r = R[room]; $('#c4-a').innerHTML = H[r[1][0]]; $('#c4-b').innerHTML = H[r[1][1]]; $('#c4-title').textContent = r[0];
+    $$('.rm', root).forEach(b => b.setAttribute('aria-current', String(b.getAttribute('data-r') === room)));
+    rt.setAttribute('data-o', o); side.hidden = o === 'port' && !sideOpen; $('#c4-sb').hidden = o === 'land';
+    $('#c4-so').hidden = !so; $('#c4-sobtn').setAttribute('aria-pressed', String(so));
+  }
+  const orient = () => { const L = o === 'land'; root.style.setProperty('--pw', L ? '1180' : '820'); root.style.setProperty('--ph', L ? '820' : '1180'); root.setAttribute('data-w', L ? '1180' : '820'); root.setAttribute('data-max', L ? '.95' : '.8'); fit(); };
+  root.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.id === 'c4-sb') { sideOpen = !sideOpen; render(); say('c4-say', sideOpen ? 'Portrait: the Rooms rail slides over from the leading edge.' : 'Rail closed.'); }
+    else if (b.getAttribute('data-r')) { room = b.getAttribute('data-r'); sideOpen = false; render(); const n = R[room][1].map(x => x[0].toUpperCase() + x.slice(1)); say('c4-say', R[room][0] + ': ' + n[0] + ' beside ' + n[1] + '. One tap restored the whole arrangement.' + (room === 'dusk' ? ' Terminal streams from your Mac.' : '')); }
+  });
+  $('#c4-sobtn').addEventListener('click', () => { so = !so; render(); say('c4-say', so ? 'A third app arrives as a Slide Over card on the trailing edge: two panes stay the most.' : 'Slide Over dismissed.'); });
+  seg($('#c4-o'), k => { o = k; sideOpen = false; orient(); render(); say('c4-say', o === 'land' ? 'Landscape pins the Rooms rail.' : 'Portrait: the rail becomes a slide-over; the grip stays 44 px wide.'); });
+  dv.addEventListener('pointerdown', e => { drag = true; if (dv.setPointerCapture && e.pointerId !== undefined) { try { dv.setPointerCapture(e.pointerId); } catch (x) { } } e.preventDefault(); });
+  dv.addEventListener('pointermove', e => { if (!drag) return; const r = split.getBoundingClientRect(); if (r.width > 0) setPct((e.clientX - r.left) / r.width * 100); });
+  const end = () => { drag = false; }; dv.addEventListener('pointerup', end); dv.addEventListener('pointercancel', end);
+  dv.addEventListener('dblclick', () => setPct(50));
+  dv.addEventListener('keydown', e => { const k = e.key; if (k === 'ArrowLeft') setPct(pct - 5); else if (k === 'ArrowRight') setPct(pct + 5); else if (k === 'Home') setPct(30); else if (k === 'End') setPct(70); else if (k === 'Enter' || k === ' ') setPct(50); else return; e.preventDefault(); });
+  render();
+}
+
+// ---- 5 · say it, land it ----
+{
+  const root = $('#c5'); let ui = 0, v = 'idle', link = 'on', pick = -1, chips = [], added = null;
+  const ROOMS = { plan: 'Weekly plan', ferry: 'Ferry research' };
+  const U = [
+    { s: 'Add to the weekly plan: review the Dusk contrast on Friday', why: 'because you said “weekly plan”', chips: [['What', ['New line'], 0], ['Where', ['Weekly plan › Notes', 'Ferry research › Notes'], 0], ['When', ['Fri, Dec 4'], 0]], line: () => 'Review the Dusk contrast (Fri)' },
+    { s: 'Ask Priya about the ferry notes', why: 'because you said “ferry notes”', chips: [['What', ['Reminder'], 0], ['Who', ['Priya Nair', 'Priya Rao'], -1], ['Where', ['Ferry research › Notes', 'Weekly plan › Notes'], 0]], line: c => 'Ask ' + c[1][1][c[1][2]] + ' about the ferry notes' },
+    { s: 'Compare the two ferry fares', why: 'because fares appear in two Rooms', chips: [['What', ['Agent task'], 0], ['Where', ['Ferry research › Agent', 'Weekly plan › Agent'], -1]], line: () => 'Agent task: compare the two ferry fares' }
+  ];
+  const cur = () => U[ui], where = () => { const w = chips.find(c => c[0] === 'Where'); if (!w) return null; return w[2] < 0 ? null : w[1][w[2]].indexOf('Ferry') === 0 ? 'ferry' : 'plan'; };
+  const open = () => chips.map((c, i) => c[2] < 0 ? i : -1).filter(i => i >= 0);
+  const load = () => { chips = cur().chips.map(c => [c[0], c[1], c[2]]); pick = open()[0] === undefined ? -1 : open()[0]; };
+  function mac() {
+    ['plan', 'ferry'].forEach(r => { const ul = $('#c5-' + r), base = r === 'plan' ? ['Ship the rail contrast fix', 'Book the harbour room'] : ['Compare timetables', 'Note fares: 14 and 17']; ul.innerHTML = base.map(x => '<li>' + esc(x) + '</li>').join('') + (v === 'sent' && added && added.room === r ? '<li class="new">' + esc(added.line) + '</li>' : ''); });
+  }
+  function render() {
+    const u = cur(), rm = v === 'review' || v === 'sent' || v === 'queued' ? where() : null, un = open();
+    $('#c5-tr').textContent = v === 'idle' ? 'Tap the mic and speak.' : v === 'listen' ? '“' + u.s.split(' ').slice(0, 3).join(' ') + '…' : '“' + u.s + '”';
+    $('#c5-wv').hidden = v !== 'listen'; const mic = $('#c5-mic'); mic.setAttribute('aria-pressed', String(v === 'listen')); mic.textContent = v === 'listen' ? 'Done' : 'Mic'; mic.setAttribute('aria-label', v === 'listen' ? 'Stop listening and review' : 'Start listening');
+    const cb = $('#c5-chips'); cb.innerHTML = '';
+    chips.forEach((c, i) => { const done = c[2] >= 0, label = c[0] + ': ' + (done ? c[1][c[2]] : 'choose'); if (c[1].length < 2) { const s = document.createElement('span'); s.className = 'chip ok'; s.textContent = label; cb.appendChild(s); return; } const b = document.createElement('button'); b.type = 'button'; b.className = 'chip ' + (done ? 'ok' : 'w'); b.textContent = label; b.setAttribute('data-c', String(i)); b.setAttribute('aria-label', label + '. Press to change'); cb.appendChild(b); });
+    const pk = $('#c5-pick'); pk.innerHTML = ''; if (pick >= 0 && chips[pick]) chips[pick][1].forEach((a, j) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'chip ac'; b.setAttribute('data-j', String(j)); b.textContent = a; pk.appendChild(b); });
+    $('#c5-why').textContent = v !== 'review' ? '' : un.length ? 'Not sure about ' + un.map(i => chips[i][0].toLowerCase()).join(' and ') + '. Choose to go on.' : 'Will land in ' + ROOMS[where()] + ', ' + u.why + '.';
+    $('#c5-send').disabled = un.length > 0;
+    $('#c5-rt').textContent = v === 'sent' ? 'Landed in ' + (rm ? ROOMS[rm] : '') : 'Saved on this phone'; $('#c5-rb').textContent = v === 'sent' ? 'On studio-mac: “' + (added ? added.line : '') + '”. Undo takes it back.' : 'It will land in ' + (rm ? ROOMS[rm] : '') + ' when studio-mac is reachable.';
+    $('#c5-link').textContent = link === 'on' ? 'online' : 'offline'; sync(root, { v });
+    say('c5-say', { idle: 'Pick a sentence, then tap the mic.', listen: 'Listening: the transcript grows as you speak. Tap Done when finished.', review: un.length ? 'Amber chips are words Mini is unsure of: it will not send until you choose.' : 'Everything is understood. Chips show what will happen, and you can change any of them.', sent: 'It landed in ' + (rm ? ROOMS[rm] : '') + ' on the Mac, highlighted in the list.', queued: 'Offline: nothing is lost. Switch the link back online and it lands.' }[v]);
+    mac();
+  }
+  const place = () => { const u = cur(); added = { room: where(), line: u.line(chips) }; };
+  $('#c5-mic').addEventListener('click', () => { if (v === 'listen') { load(); v = 'review'; } else { v = 'listen'; added = null; } render(); });
+  $('#c5-chips').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; pick = +b.getAttribute('data-c'); render(); });
+  $('#c5-pick').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; chips[pick][2] = +b.getAttribute('data-j'); pick = open()[0] === undefined ? -1 : open()[0]; render(); });
+  $('#c5-send').addEventListener('click', () => { if (open().length) return; place(); if (link === 'on') v = 'sent'; else v = 'queued'; render(); });
+  $('#c5-undo').addEventListener('click', () => { added = null; v = 'review'; render(); });
+  seg($('#c5-u'), k => { ui = +k; v = 'idle'; added = null; chips = []; render(); });
+  seg($('#c5-l'), k => { link = k; if (k === 'on' && v === 'queued') v = 'sent'; render(); });
+  load(); render();
+}
+
+// ---- 6 · phone as a remote hand ----
+{
+  const root = $('#c6'), cam = $('#c6-cam'), mac = $('#c6-mac'); let v = 'aim', sel = null, held = null, light = 'bright', whose = 'mine', msg = '';
+  const PN = { notes: ['Notes · Weekly plan', 'line 14'], browser: ['Browser · Ferry timetable', 'tab 2 of 5, scroll 62 %'], terminal: ['Terminal · pomodoro-app', 'runs on studio-mac'], vault: ['Vault', 'sealed'] };
+  const ERR = {
+    glare: ['The camera cannot read the corner marks.', 'Nothing was grabbed and your Mac is unchanged.', 'Tilt the phone or move closer, or list the panes instead.'],
+    other: ['This screen is not your Mac.', 'The marks are keyed to your pairing, so nothing was grabbed.', 'If you own that Mac, pair this phone in Settings › Devices.'],
+    vault: ['The Vault stays on the Mac.', 'It is sealed. Nothing was grabbed and nothing left the Mac.', 'Unlock it on the Mac, or open the item you need as its own pane.']
+  };
+  function render() {
+    cam.setAttribute('data-light', light); mac.setAttribute('data-mark', light === 'bright' && whose === 'mine' ? 'on' : 'off');
+    $$('.mp', mac).forEach(b => { const k = b.getAttribute('data-pane'); b.classList.toggle('sel', v === 'sel' && sel === k); b.classList.toggle('held', held === k); });
+    $('#c6-hud').textContent = v !== 'aim' ? '' : light === 'glare' ? 'Too much glare: the marks are lost.' : whose === 'other' ? 'A screen is in view, but its marks are not for this phone.' : 'Point at your Mac. Corner marks show the panes you can grab.';
+    if (sel) { $('#c6-lab').textContent = PN[sel][0]; $('#c6-sub').textContent = PN[sel][1]; $('#c6-got').textContent = 'In your hand: ' + PN[sel][0]; $('#c6-gsub').textContent = sel === 'terminal' ? 'It still runs on studio-mac. This phone shows the stream.' : 'The Mac pane dims and says it is on your phone.'; }
+    if (v === 'err') { const e = ERR[msg]; $('#c6-err').innerHTML = [['What happened', e[0]], ['What is safe', e[1]], ['One thing to do', e[2]]].map(r => '<div><dt>' + r[0] + '</dt><dd>' + esc(r[1]) + '</dd></div>').join(''); }
+    sync(root, { v });
+    say('c6-say', { aim: 'Aim at the Mac and tap a pane. Marks and the pane names are drawn by the Mac only while this phone is paired and the camera is open.', sel: 'The pane is outlined. Nothing has moved yet.', got: 'The pane is in your hand. Open it here, or throw it back where it was.', err: 'A kind failure: what happened, what is safe, one thing to do.' }[v]);
+  }
+  mac.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b || v === 'got') return; const k = b.getAttribute('data-pane');
+    if (light === 'glare') { v = 'err'; msg = 'glare'; } else if (whose === 'other') { v = 'err'; msg = 'other'; } else if (k === 'vault') { v = 'err'; msg = 'vault'; } else { sel = k; v = 'sel'; }
+    render();
+  });
+  $('#c6-grab').addEventListener('click', () => { held = sel; v = 'got'; render(); });
+  $('#c6-throw').addEventListener('click', () => { held = null; sel = null; v = 'aim'; render(); say('c6-say', 'Thrown back: the pane is where it was on studio-mac.'); });
+  $('#c6-open').addEventListener('click', () => sel && say('c6-say', 'Opened ' + PN[sel][0] + ' on the phone where you stopped (see Pick up where you were).'));
+  $('#c6-list').addEventListener('click', () => say('c6-say', 'Panes on studio-mac: Notes, Browser, Terminal, Vault (sealed). Choose one from this list when you cannot aim.'));
+  seg($('#c6-light'), k => { light = k; if (v !== 'got') { v = 'aim'; sel = null; } render(); });
+  seg($('#c6-whose'), k => { whose = k; if (v !== 'got') { v = 'aim'; sel = null; } render(); });
+  render();
+}
+
+// ---- 7 · pocket Mini ----
+{
+  const root = $('#c7'), arc = $('#c7-arc'), kk = $('#c7-k'), scrim = $('#c7-scrim'), toast = $('#c7-toast'); let pane = 'notes', plat = 'ios', hand = 'r', open = false, hist = [], tt = 0;
+  const NAME = { notes: 'Notes', browser: 'Browser', agent: 'Agent' };
+  const C = {
+    notes: [['New line in Weekly plan', 'Adds a line at the end of the plan'], ['Ask the agent about this line', 'Starts a run with line 14 as context'], ['Move to a Room', 'Files this note in a Room you pick'], ['Search Mini', 'Opens the full palette sheet']],
+    browser: [['Save page to Ferry research', 'Adds the page to that Room'], ['Read in Reader', 'Opens the typeset Reader'], ['Ask about this page', 'Asks the agent, page as context'], ['Search Mini', 'Opens the full palette sheet']],
+    agent: [['Steer: skip the 200 % check', 'Edits the plan and shows the change'], ['Stop run 14', 'Asks once before stopping'], ['Show the plan', 'Opens the five steps'], ['Search Mini', 'Opens the full palette sheet']]
+  };
+  const W = 368, H = 822, R = 212, px = () => hand === 'r' ? W - 52 : 52, py = H - 120;
+  const flash = t => { toast.textContent = t; toast.hidden = false; const my = ++tt; setTimeout(() => { if (my === tt) toast.hidden = true; }, 2600); };
+  function render() {
+    $$('.apc [data-x]', root).forEach(e => { e.hidden = e.getAttribute('data-x') !== pane; }); $('#c7-t').textContent = NAME[pane];
+    kk.style.left = (px() - 28) + 'px'; kk.style.top = (py - 28) + 'px'; kk.setAttribute('aria-expanded', String(open)); scrim.hidden = !open; arc.hidden = !open; arc.innerHTML = '';
+    if (open) C[pane].forEach((c, i) => { const h = 52 + i * 46, x = Math.sqrt(Math.max(0, R * R - h * h)), cx = hand === 'r' ? px() - x : px() + x; const b = document.createElement('button'); b.type = 'button'; b.setAttribute('data-i', String(i)); b.title = c[1]; b.textContent = c[0]; b.style.left = (cx - 66) + 'px'; b.style.top = (py - h - 22) + 'px'; arc.appendChild(b); });
+    $('#c7-back').textContent = plat === 'ios' ? 'Swipe back from the left edge' : 'Back gesture';
+  }
+  const setOpen = o => { open = o; render(); say('c7-say', o ? 'The fan shows the four likeliest actions for ' + NAME[pane] + ', on the arc your thumb sweeps. Hover or focus one to read what it does.' : 'Closed. One button stays under the thumb.'); };
+  kk.addEventListener('click', () => setOpen(!open)); scrim.addEventListener('click', () => setOpen(false));
+  arc.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const c = C[pane][+b.getAttribute('data-i')]; open = false; render(); flash(c[0] === 'Search Mini' ? 'Opened the palette sheet, keyboard up.' : 'Done: ' + c[0] + '.'); say('c7-say', c[1] + '.'); });
+  const prev = e => { const b = e.target.closest ? e.target.closest('button') : null; if (b && b.getAttribute('data-i') !== null) say('c7-say', 'Preview: ' + C[pane][+b.getAttribute('data-i')][1] + '.'); };
+  arc.addEventListener('mouseover', prev); arc.addEventListener('focusin', prev);
+  root.addEventListener('keydown', e => { if (e.key === 'Escape' && open) { setOpen(false); kk.focus(); } });
+  $('#c7-back').addEventListener('click', () => { if (open) { setOpen(false); say('c7-say', 'Back closed the fan first.'); } else if (hist.length) { pane = hist.pop(); render(); say('c7-say', 'Went back to ' + NAME[pane] + '.'); } else say('c7-say', plat === 'android' ? 'Nothing left to go back to in Mini: Android shows Home with the predictive-back preview.' : 'Nothing to go back to: the edge swipe does nothing here.'); });
+  seg($('#c7-pane'), k => { if (k !== pane) { hist.push(pane); if (hist.length > 5) hist.shift(); } pane = k; open = false; render(); say('c7-say', 'The bar knows the pane: the fan changes with ' + NAME[pane] + '.'); });
+  seg($('#c7-plat'), k => { plat = k; setPlat(root, k); render(); say('c7-say', k === 'ios' ? 'iPhone: the fan sits above the home indicator; the edge swipe goes back.' : 'Android: the system back gesture closes the fan first, then steps back.'); });
+  seg($('#c7-hand'), k => { hand = k; render(); say('c7-say', k === 'r' ? 'Right thumb: the arc bends up and to the left.' : 'Left thumb: the arc mirrors.'); });
+  render(); say('c7-say', 'Press the ⌘K button under the thumb.');
+}
+
+// ---- flows on the phone ----
+{
+  const blk = b => {
+    const k = b[0], a = b[1], c = b[2], d = b[3];
+    if (k === 'row') return '<div class="row"><div class="g">' + esc(a) + (c ? '<small>' + esc(c) + '</small>' : '') + '</div></div>';
+    if (k === 'note') return '<p class="b">' + esc(a) + '</p>';
+    if (k === 'btn') return '<span class="pb ' + (c || 'pri') + '">' + esc(a) + '</span>';
+    if (k === 'chip') return '<span class="chip ' + (c || '') + '" style="width:fit-content">' + esc(a) + '</span>';
+    if (k === 'term') return '<div class="term">' + esc(a) + '</div>';
+    if (k === 'qr') return '<div class="qr" role="img" aria-label="QR code"></div>';
+    if (k === 'kf') return '<div class="kf"><dl><div><dt>What happened</dt><dd>' + esc(a) + '</dd></div><div><dt>What is safe</dt><dd>' + esc(c) + '</dd></div><div><dt>One thing to do</dt><dd>' + esc(d) + '</dd></div></dl></div>';
+    if (k === 'fc') return '<div class="fc">' + a.map(x => '<div><b>' + esc(x[0]) + '</b>' + esc(x[1]) + '</div>').join('') + '</div>';
+    if (k === 'strip') return '<div class="acts">' + a.map((x, i) => '<span class="pb ' + (i === a.length - 1 ? 'pri' : '') + '">' + esc(x) + '</span>').join('') + '</div>';
+    if (k === 'bub') return '<div class="row" style="' + (c ? 'background:var(--accent-wash)' : '') + '"><div class="g">' + esc(a) + '</div></div>';
+    if (k === 'kb') return '<div class="kp">keyboard</div>';
+    return '';
+  };
+  const RT = ['Controls', 'Needs You', 'Topbar', 'Apps'];
+  const FL = [
+    { id: 'SYN-14', page: 'settings.html', tab: 'SYN-14 Pair as host', name: 'Pair a phone as a full host', meta: 'New · mobile spec § 5.2', steps: [
+      { c: 'Desktop Settings › Devices shows a QR code. It works once, for five minutes.', t: 'Mini · Welcome', b: [['note', 'Pair with your computer, or use this phone on its own.'], ['btn', 'Scan the code on your Mac']] },
+      { c: 'The phone scans, and shows which computer it is about to trust.', t: 'Pair', b: [['qr'], ['row', 'Studio Mac', 'Code 4127 · fingerprint 7F2A'], ['btn', 'Pair']] },
+      { c: 'A Noise XX handshake bound to the code: no trust on first use, end to end even over Relay.', t: 'Secure handshake', b: [['row', '✓ Code checked'], ['row', '✓ Keys exchanged', 'No trust on first use'], ['row', '✓ Channel up', 'End to end, even over Relay']] },
+      { c: 'The Mac records a device grant for this phone. Revoking it there cuts the channel at once.', t: 'Devices', b: [['row', 'Vinny’s iPhone', 'device:iph-3b90 · acts for you'], ['fc', [['Can use', 'Terminal and files on the Mac'], ['Still asks', 'Every request, always']]], ['strip', ['Revoke from the Mac']]] }
+    ] },
+    { id: 'SYN-15', page: 'settings.html', tab: 'SYN-15 Route to a Mac', name: 'Phone routes a capability to a paired desktop', meta: 'New · mobile spec § 5.2 to 5.3', steps: [
+      { c: 'The phone needs a terminal. It cannot run one, so it offers the paired Mac.', t: 'Terminal', b: [['kf', 'Terminal needs a computer.', 'Nothing on this phone changed.', 'Run it on studio-mac, which is paired and online.'], ['btn', 'Run on studio-mac']] },
+      { c: 'The pane header says where it runs, with a link glyph.', t: 'Terminal · on studio-mac ⇄', b: [['chip', 'on studio-mac · linked', 'ac'], ['term', '$ '], ['btn', 'Run a command']] },
+      { c: 'Output streams over the paired channel. Requests show on both devices; the first answer wins.', t: 'Terminal · on studio-mac ⇄', b: [['term', '$ npm test\n✓ 212 passed'], ['note', 'Streamed over the paired channel.']] }
+    ] },
+    { id: 'SYN-16', page: 'settings.html', tab: 'SYN-16 Org runner', name: 'Org workspace runner', meta: 'New · mobile spec § 5.2 point 4', steps: [
+      { c: 'The org names a runner for the Engineering workspace.', t: 'Workspaces', b: [['row', 'Personal'], ['row', 'Acme › Engineering', 'Runner: acme-runner-2 · remote runner allowed']] },
+      { c: 'In that workspace the phone routes terminal work to the runner, and says so.', t: 'Acme › Eng', b: [['chip', 'on acme-runner-2 ⇄', 'ac'], ['term', '$ make build\n✓ built in 41 s']] },
+      { c: 'The org sees which device used the runner: an audit entry.', t: 'Audit log', b: [['row', 'device:iph-3b90 ran terminal.run.v1', 'via acme-runner-2 · Engineering · 3:20 pm'], ['row', 'Approval granted by Vinny', 'request #4417 · 3:20 pm']] }
+    ] },
+    { id: 'SYN-17', page: 'settings.html', tab: 'SYN-17 Hide, don’t break', name: 'Hide, don’t break on an unsupported platform', meta: 'New · mobile spec § 5.3', steps: [
+      { c: 'On the phone the palette leaves out what it cannot do. Nothing is greyed.', t: 'Palette', b: [['row', 'New note'], ['row', 'Open Browser'], ['row', 'Ask the agent'], ['note', '3 commands are left out here: Terminal, Run process, Reveal in Finder.']] },
+      { c: 'Open Terminal anyway, from a pane or a link, and the view says what is missing in plain words.', t: 'Terminal', b: [['kf', 'Terminal needs your Mac.', 'Nothing on this phone is affected.', 'Open Mini on your Mac, or pair a computer in Settings › Devices.'], ['btn', 'Pair a computer']] },
+      { c: 'Pairing follows SYN-14: scan the code the Mac shows.', t: 'Pair a computer', b: [['qr'], ['note', 'On your Mac: Settings › Devices › Pair a phone, then scan.']] }
+    ] },
+    { id: 'SYN-18', page: 'settings.html', tab: 'SYN-18 Touch shell', name: 'Mobile touch shell', meta: 'New · mobile spec § 4', steps: [
+      { c: 'Under 640 px the shell is a phone stack: one surface at a time.', t: 'Breakpoints', b: [['row', '1024 px and up', 'Desktop panes'], ['row', '640 to 1024 px', 'Tablet: two panes at most'], ['row', 'Under 640 px', 'Phone stack: one surface']] },
+      { c: 'Touch density and safe areas apply: 44 px targets, clear of the notch and home bar.', t: 'Notes', b: [['row', 'Weekly plan'], ['row', 'Relay copy'], ['note', 'Targets are 44 px; hover-only controls stay visible.']], tb: [['Notes', 'Browser', 'Agent', 'More'], 0] },
+      { c: 'The sidebar becomes a bottom sheet over the surface.', t: 'Notes', b: [['chip', 'Bottom sheet', 'ac'], ['row', 'Dashboard'], ['row', 'Browser'], ['row', 'Notes', 'open now'], ['row', 'Agent']] },
+      { c: 'The composer rises with the keyboard, which pushes content up instead of covering it.', t: 'Agent', b: [['bub', 'How can I help?'], ['bub', 'Also run the check at 200 % text.', 1], ['kb']] }
+    ] },
+    { id: 'APP-REMOTE-08', page: 'browse.html', tab: 'APP-REMOTE-08 Phone remote', name: 'Phone remote (the Remote app’s phone view)', meta: 'Built · apps/remote/src/ui/Mobile.tsx', steps: [
+      { c: 'Open the link on the phone. The token in the link pairs it.', t: 'Mini Remote', b: [['note', 'Opening the link…'], ['chip', 'Connecting', 'w']] },
+      { c: 'A status bar, the tab, the Touch Bar strip at thumb reach, and a tab bar.', t: 'Mini Remote', b: [['chip', 'live · studio-mac', 'ok'], ['chip', 'Agent working', 'w'], ['row', 'Browser · Ferry timetable', 'Active on your desktop'], ['strip', ['Back', 'Reload', 'Pause agent']]], tb: [RT, 0] },
+      { c: 'Tap Pause on the phone and the Mac pauses: the phone acts on the desktop.', t: 'Mini Remote', b: [['chip', 'Paused on the desktop', 'ok'], ['note', 'Tapping on the phone acts on the Mac.'], ['strip', ['Back', 'Reload', 'Resume agent']]], tb: [RT, 0] }
+    ] },
+    { id: 'NTF-13', page: 'command.html', tab: 'NTF-13 Answer Needs You', name: 'Remote answers needs-you', meta: 'Built · apps/remote/src/ui/Requests.tsx', steps: [
+      { c: 'Needs You on the phone lists the request that is open on the Mac.', t: 'Mini Remote', b: [['row', 'Agent wants to edit sidebar.css', 'Run 14 · medium risk · 4:52 left']], tb: [RT, 1] },
+      { c: 'Open it: the same four cells as on the desktop.', t: 'Needs You', b: [['fc', [['What', '12 lines in the rail'], ['Where', 'studio-mac'], ['Cost', 'Free, 8 s'], ['Undo', 'Rewind 10 min']]], ['strip', ['Deny', 'Approve']]], tb: [RT, 1] },
+      { c: 'Approve, and the request closes on the Mac too. The first answer wins.', t: 'Needs You', b: [['chip', 'Approved', 'ok'], ['note', 'The row cleared on studio-mac.']], tb: [RT, 1] }
+    ] }
+  ];
+  const tabs = $('#fl-tabs'), body = $('#fl-body'), ol = $('#fl-steps'); let fi = 0, si = 0;
+  FL.forEach((f, i) => { const b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', String(i === 0)); b.textContent = f.tab; b.addEventListener('click', () => { fi = i; si = 0; render(); }); tabs.appendChild(b); });
+  function render() {
+    const f = FL[fi], s = f.steps[si];
+    $$('button', tabs).forEach((b, i) => b.setAttribute('aria-selected', String(i === fi)));
+    body.innerHTML = '<div class="apb"><span>' + esc(s.t) + '</span></div><div class="apc">' + s.b.map(blk).join('') + '</div>' + (s.tb ? '<div class="tabs" aria-hidden="true">' + s.tb[0].map((l, i) => '<span' + (i === s.tb[1] ? ' class="on"' : '') + '>' + esc(l) + '</span>').join('') + '</div>' : '<div style="height:30px;flex:none"></div>');
+    $('#fl-name').textContent = f.id + ' · ' + f.name; $('#fl-meta').textContent = f.meta + ' · step ' + (si + 1) + ' of ' + f.steps.length;
+    ol.innerHTML = ''; f.steps.forEach((x, i) => { const li = document.createElement('li'), b = document.createElement('button'); b.type = 'button'; b.innerHTML = '<i>' + (i + 1) + '</i><span>' + esc(x.c) + '</span>'; if (i === si) b.setAttribute('aria-current', 'step'); b.addEventListener('click', () => { si = i; render(); }); li.appendChild(b); ol.appendChild(li); });
+    $('#fl-prev').disabled = si === 0; $('#fl-next').disabled = si === f.steps.length - 1;
+    $('#fl-link').setAttribute('href', f.page + '#flow=' + f.id); $('#fl-link').textContent = 'Open ' + f.id + ' on ' + f.page;
+    say('fl-say', s.c);
+  }
+  $('#fl-prev').addEventListener('click', () => { if (si > 0) { si--; render(); } });
+  $('#fl-next').addEventListener('click', () => { if (si < FL[fi].steps.length - 1) { si++; render(); } });
+  render();
+}
+}
+</script>
+</body>
+</html>

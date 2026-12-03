@@ -59,9 +59,9 @@
  "PTL-09": "full",
  "PTL-10": "full",
  "PTL-11": "full",
- "PTL-12": "partial",
+ "PTL-12": "full",
  "PTL-13": "full",
- "PTL-14": "partial",
+ "PTL-14": "full",
  "PTL-15": "full",
  "PTL-16": "full",
  "PTL-17": "full",
@@ -95,7 +95,7 @@
  "PTL-45": "full",
  "PTL-46": "full",
  "PTL-47": "full",
- "PTL-48": "partial",
+ "PTL-48": "full",
  "PTL-49": "full",
  "PTL-50": "full"
 }
