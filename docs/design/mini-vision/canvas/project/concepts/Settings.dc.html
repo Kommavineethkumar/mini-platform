@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Settings concepts</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#2f5bd3}a:hover{color:#1f3f9c}
+</style>
+</helmet>
+<div style="width: 1440px; height: 900px; box-sizing: border-box; background: #f6f6f7; color: #141418; font-family: -apple-system, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif; padding: 36px 48px; display: flex; flex-direction: column; gap: 18px; overflow: hidden;">
+  <header style="display: flex; align-items: baseline; gap: 16px;">
+    <span style="font: 600 12px/1 ui-monospace, Menlo, monospace; letter-spacing: .08em; text-transform: uppercase; color: #5d5f6c;">Area 09</span>
+    <h1 style="margin: 0; font-size: 32px; letter-spacing: -.03em;">Settings</h1>
+    <span style="font-size: 15px; color: #3a3b44;">Look and feel, accessibility, privacy, and every error, offline and empty state.</span>
+  </header>
+  <div style="flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 28px;">
+
+    <!-- Kind failures -->
+    <section style="display: flex; flex-direction: column; gap: 10px; min-height: 0;">
+      <div>
+        <div style="display: flex; align-items: center; gap: 10px;"><h2 style="margin: 0; font-size: 20px; letter-spacing: -.02em;">Kind failures</h2><span style="font: 600 11px/1 ui-monospace, Menlo, monospace; letter-spacing: .06em; text-transform: uppercase; color: #146c37; background: rgba(23,133,66,.11); padding: 5px 9px; border-radius: 999px;">Grounded</span><span style="font-size: 12px; color: #2f5bd3; font-weight: 600;">Build first</span></div>
+        <p style="margin: 4px 0 0; font-size: 14px; line-height: 1.45; color: #3a3b44;">Every error says what happened, what is safe and the one thing to do, and the agent offers to do it.</p>
+      </div>
+      <div style="flex: 1; min-height: 0; border-radius: 12px; background: #fbfbfc; box-shadow: 0 0 0 .5px rgba(0,0,0,.18), 0 4px 12px rgba(0,0,0,.06), 0 30px 70px -20px rgba(0,0,0,.35); overflow: hidden; display: flex; flex-direction: column;">
+        <div style="height: 36px; flex: none; background: #ececef; border-bottom: 1px solid rgba(0,0,0,.10); display: flex; align-items: center; padding: 0 12px; gap: 8px;">
+          <span style="display: flex; gap: 8px;"><i style="width: 12px; height: 12px; border-radius: 50%; background: #ff5f57;"></i><i style="width: 12px; height: 12px; border-radius: 50%; background: #febc2e;"></i><i style="width: 12px; height: 12px; border-radius: 50%; background: #28c840;"></i></span>
+          <span style="flex: 1; text-align: center; font-size: 12px; color: #5d5f6c; padding-right: 52px;">Pricing writeup</span>
+        </div>
+        <div style="flex: 1; min-height: 0; background: #e6e7ec; padding: 18px; display: flex; flex-direction: column; gap: 14px;">
+          <div style="display: inline-flex; align-self: flex-start; padding: 2px; gap: 2px; border-radius: 10px; background: #f0f0f2; border: 1px solid rgba(0,0,0,.10);"><span style="padding: 6px 12px; border-radius: 8px; background: #fff; box-shadow: 0 0 0 .5px rgba(0,0,0,.18); font-size: 12.5px; font-weight: 600;">Drive unplugged</span><span style="padding: 6px 12px; font-size: 12.5px; font-weight: 600; color: #5d5f6c;">Offline</span><span style="padding: 6px 12px; font-size: 12.5px; font-weight: 600; color: #5d5f6c;">Sign-in expired</span></div>
+          <div style="background: #f4f4f6; border: 1px dashed rgba(0,0,0,.3); border-radius: 12px; padding: 12px 14px;">
+            <div style="font: 600 11px/1 ui-monospace, Menlo, monospace; letter-spacing: .08em; text-transform: uppercase; color: #5d5f6c; margin-bottom: 6px;">Today's wording</div>
+            <div style="font: 13px/1.5 ui-monospace, Menlo, monospace; color: #3a3b44;">Error: EIO write failed (code 5). Operation could not be completed.</div>
+          </div>
+          <div role="alert" style="background: #ffffff; border-radius: 16px; box-shadow: 0 0 0 .5px rgba(0,0,0,.18), 0 16px 36px -12px rgba(0,0,0,.3); padding: 18px 20px; display: flex; flex-direction: column; gap: 12px;">
+            <div style="font-size: 18px; font-weight: 700;">Pricing writeup didn't save</div>
+            <div style="display: flex; gap: 12px; align-items: flex-start;"><span style="flex: none; width: 24px; height: 24px; border-radius: 50%; background: #141418; color: #fff; font: 700 13px/24px ui-monospace, Menlo, monospace; text-align: center;">1</span><div><div style="font: 600 11px/1 ui-monospace, Menlo, monospace; letter-spacing: .08em; text-transform: uppercase; color: #5d5f6c; margin-bottom: 4px;">What happened</div><div style="font-size: 14px; line-height: 1.45;">The drive holding ~/Projects/atlas was unplugged at 3:12 PM.</div></div></div>
+            <div style="display: flex; gap: 12px; align-items: flex-start;"><span style="flex: none; width: 24px; height: 24px; border-radius: 50%; background: #146c37; color: #fff; font: 700 13px/24px ui-monospace, Menlo, monospace; text-align: center;">2</span><div><div style="font: 600 11px/1 ui-monospace, Menlo, monospace; letter-spacing: .08em; text-transform: uppercase; color: #146c37; margin-bottom: 4px;">What is safe</div><div style="font-size: 14px; line-height: 1.45;">All 214 words are kept in Mini. Nothing is lost.</div></div></div>
+            <div style="display: flex; gap: 12px; align-items: flex-start;"><span style="flex: none; width: 24px; height: 24px; border-radius: 50%; background: #2f6fe4; color: #fff; font: 700 13px/24px ui-monospace, Menlo, monospace; text-align: center;">3</span><div><div style="font: 600 11px/1 ui-monospace, Menlo, monospace; letter-spacing: .08em; text-transform: uppercase; color: #1f3f9c; margin-bottom: 4px;">One thing to do</div><div style="font-size: 14px; line-height: 1.45;">Plug the drive back in, or save a copy somewhere else.</div></div></div>
+            <div style="background: rgba(219,102,15,.10); border-radius: 12px; padding: 12px 14px; display: flex; align-items: center; gap: 12px;">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#b4480a" stroke-width="1.5" aria-hidden="true"><path d="M8 2v4M8 10v4M2 8h4M10 8h4"/></svg>
+              <span style="flex: 1; font-size: 13.5px; color: #3a3b44; line-height: 1.4;"><b style="color: #141418;">I can do it.</b> Save a copy in Documents now, and move it back when the drive returns.</span>
+              <button type="button" style="min-height: 38px; padding: 0 14px; border-radius: 9px; border: 0; background: #b4480a; color: #fff; font-size: 13px; font-weight: 600;">Save a copy</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Change it by pointing -->
+    <section style="display: flex; flex-direction: column; gap: 10px; min-height: 0;">
+      <div>
+        <div style="display: flex; align-items: center; gap: 10px;"><h2 style="margin: 0; font-size: 20px; letter-spacing: -.02em;">Change it by pointing</h2><span style="font: 600 11px/1 ui-monospace, Menlo, monospace; letter-spacing: .06em; text-transform: uppercase; color: #b4480a; background: rgba(219,102,15,.12); padding: 5px 9px; border-radius: 999px;">Wild</span></div>
+        <p style="margin: 4px 0 0; font-size: 14px; line-height: 1.45; color: #3a3b44;">Hold Option and every part of Mini becomes a target. Click one and only that part's settings open, in place.</p>
+      </div>
+      <div style="flex: 1; min-height: 0; border-radius: 12px; background: #fbfbfc; box-shadow: 0 0 0 .5px rgba(0,0,0,.18), 0 4px 12px rgba(0,0,0,.06), 0 30px 70px -20px rgba(0,0,0,.35); overflow: hidden; display: flex; flex-direction: column;">
+        <div style="height: 36px; flex: none; background: #ececef; border-bottom: 1px solid rgba(0,0,0,.10); display: flex; align-items: center; padding: 0 12px; gap: 8px;">
+          <span style="display: flex; gap: 8px;"><i style="width: 12px; height: 12px; border-radius: 50%; background: #ff5f57;"></i><i style="width: 12px; height: 12px; border-radius: 50%; background: #febc2e;"></i><i style="width: 12px; height: 12px; border-radius: 50%; background: #28c840;"></i></span>
+          <span style="flex: 1; text-align: center; font-size: 12px; color: #5d5f6c; padding-right: 52px;">Atlas pricing writeup</span>
+          <span style="font-size: 12px; font-weight: 600; color: #fff; background: #141418; padding: 3px 9px; border-radius: 999px;">Option held</span>
+        </div>
+        <div style="flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; background: #e6e7ec; gap: 8px; padding: 8px;">
+          <div style="height: 40px; flex: none; border-radius: 8px; background: #fff; outline: 2px dashed #2f6fe4; outline-offset: -2px; display: flex; align-items: center; gap: 12px; padding: 0 12px; font-size: 13px; color: #3a3b44;"><b>Top band</b><span style="margin-left: auto; font-size: 12.5px; color: #1f3f9c; font-weight: 600;">Click for band settings</span></div>
+          <div style="flex: 1; min-height: 0; display: flex; gap: 8px;">
+            <div style="width: 190px; flex: none; border-radius: 8px; background: rgba(47,111,228,.14); box-shadow: 0 0 0 2.5px #2f6fe4; padding: 12px; font-size: 13px; color: #1f3f9c; font-weight: 700;">Sidebar<div style="font-weight: 500; color: #3a3b44; margin-top: 8px; line-height: 1.8;">Pricing writeup<br>Inbox<br>Calendar</div></div>
+            <div style="flex: 1; display: flex; flex-direction: column; gap: 8px;">
+              <div style="flex: 1; border-radius: 8px; background: #fff; outline: 2px dashed #2f6fe4; outline-offset: -2px; padding: 12px; font-size: 13px; line-height: 1.6; color: #3a3b44;"><b>Pane</b><br><span style="outline: 2px dashed #2f6fe4; outline-offset: 2px;">Team plans cost $10 to $14 per seat.</span> <span style="font-size: 12px; color: #1f3f9c; font-weight: 600;">Text</span></div>
+              <div style="height: 54px; flex: none; border-radius: 8px; background: #fff; outline: 2px dashed #2f6fe4; outline-offset: -2px; padding: 12px; font-size: 13px; color: #3a3b44;"><b>Agent dock</b></div>
+            </div>
+          </div>
+          <!-- in-place settings -->
+          <div style="position: absolute; left: 150px; top: 82px; width: 280px; background: #fff; border-radius: 14px; box-shadow: 0 0 0 .5px rgba(0,0,0,.18), 0 20px 40px -10px rgba(0,0,0,.4); padding: 14px 16px; display: flex; flex-direction: column; gap: 10px;">
+            <div style="display: flex; justify-content: space-between; align-items: center;"><b style="font-size: 14px;">Sidebar settings</b><span style="font-size: 12px; color: #5d5f6c;">Esc to close</span></div>
+            <div><div style="font-size: 12.5px; font-weight: 600; color: #3a3b44; margin-bottom: 5px;">Grouping</div><div style="display: inline-flex; padding: 2px; gap: 2px; border-radius: 9px; background: #f0f0f2; border: 1px solid rgba(0,0,0,.10);"><span style="padding: 5px 11px; border-radius: 7px; background: #fff; box-shadow: 0 0 0 .5px rgba(0,0,0,.18); font-size: 12.5px; font-weight: 600;">Rooms</span><span style="padding: 5px 11px; font-size: 12.5px; font-weight: 600; color: #5d5f6c;">Day</span><span style="padding: 5px 11px; font-size: 12.5px; font-weight: 600; color: #5d5f6c;">Tabs</span></div></div>
+            <div><div style="font-size: 12.5px; font-weight: 600; color: #3a3b44; margin-bottom: 8px;">Width</div><div style="height: 6px; border-radius: 3px; background: #e3e3e7; position: relative;"><span style="position: absolute; left: 0; top: 0; height: 6px; width: 55%; border-radius: 3px; background: #2f6fe4;"></span><span style="position: absolute; left: 55%; top: -7px; width: 20px; height: 20px; margin-left: -10px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1.5px #2f6fe4;"></span></div></div>
+            <div style="display: flex; justify-content: space-between; align-items: center; font-size: 13px;"><span>Show pane marks on rows</span><span style="width: 36px; height: 22px; border-radius: 11px; background: #2f6fe4; position: relative;"><i style="position: absolute; right: 2px; top: 2px; width: 18px; height: 18px; border-radius: 50%; background: #fff;"></i></span></div>
+            <div style="font-size: 12px; color: #5d5f6c;">All sidebar settings in Settings, Sidebar.</div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

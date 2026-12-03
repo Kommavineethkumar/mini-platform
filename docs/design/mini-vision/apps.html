@@ -1,0 +1,577 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mini's own apps · Mini design hub</title>
+<link rel="stylesheet" href="hub.css">
+<link rel="stylesheet" href="flowplayer.css">
+<style>
+  :root{
+    --water:light-dark(#d4e8f6,#12304a); --water-2:light-dark(#b9d9ef,#1b4468); --clear:light-dark(#f2fbff,#2b6a93);
+    --isle:light-dark(#efe0bd,#5a4722); --isle-ink:light-dark(#4a3a14,#f6e7c3);
+    --buoy:light-dark(#d9480f,#ff8a4c); --good:light-dark(#146c37,#6fd9a0); --bad:light-dark(#b3261e,#ff8a80);
+    --sticky:light-dark(#ffe58a,#7a6416); --sticky-ink:light-dark(#3d3000,#fff3c4);
+  }
+  .small{font-size:12.5px;color:var(--muted)}
+  .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  .lbl{font:600 11px/1 var(--mono);letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
+  .in{min-height:34px;padding:0 12px;border-radius:9px;border:1px solid var(--hair-2);background:var(--surface);color:var(--ink);font:inherit;font-size:13.5px}
+  .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+  /* 1 One surface */
+  .os-grid{display:grid;grid-template-columns:1fr 1.3fr 1.1fr;min-height:330px}
+  .os-pane{padding:14px;border-right:1px solid var(--hair);display:flex;flex-direction:column;gap:8px;transition:background .2s}
+  .os-pane:last-child{border-right:0}
+  .os-pane.over{background:var(--accent-wash);box-shadow:inset 0 0 0 2px var(--accent)}
+  .os-row{display:flex;flex-direction:column;gap:3px;padding:9px 10px;border-radius:9px;border:1px solid var(--hair);background:var(--surface);font-size:13px}
+  .os-row b{font-weight:600}.os-row span{color:var(--muted);font-size:12px}
+  .os-row.me{cursor:grab;border-color:var(--accent);background:var(--accent-wash)}
+  .os-badge{display:inline-flex;gap:4px;font:600 10.5px/1.5 var(--mono);padding:0 7px;border-radius:999px;background:var(--surface);color:var(--accent);margin:2px 4px 0 0}
+  .os-cols{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;flex:1}
+  .os-col{background:var(--surface-2);border-radius:9px;padding:8px;display:flex;flex-direction:column;gap:6px;font-size:12px;min-height:110px}
+  .os-col h5{margin:0;font:600 11px/1 var(--mono);color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
+  .os-card{padding:8px;border-radius:8px;background:var(--surface);border:1px solid var(--hair);font-size:12.5px;text-align:left;cursor:pointer}
+  .os-card.me{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-wash)}
+  .os-cv{flex:1;border-radius:10px;background:radial-gradient(var(--hair-2) 1px,transparent 1.5px) 0 0/16px 16px;position:relative;min-height:200px;overflow:hidden}
+  .os-st{position:absolute;padding:10px 12px;width:112px;border-radius:3px;background:var(--sticky);color:var(--sticky-ink);font-size:12.5px;box-shadow:0 6px 12px -6px rgba(0,0,0,.4);transform:rotate(-2deg)}
+  .os-st.me{outline:2px solid var(--accent);transform:rotate(2deg)}
+  .os-foot{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding:10px 14px;border-top:1px solid var(--hair);background:var(--win-bar);font-size:12px;color:var(--muted)}
+  @media (max-width:720px){.os-grid{grid-template-columns:1fr}.os-pane{border-right:0;border-bottom:1px solid var(--hair)}}
+
+  /* 2 Moldable by talking */
+  .mo{display:grid;grid-template-columns:1.1fr 1fr;min-height:360px}
+  .mo>div{padding:16px;display:flex;flex-direction:column;gap:10px;min-width:0}
+  .mo>div+div{border-left:1px solid var(--hair);background:var(--surface-2)}
+  .mo-t{width:100%;border-collapse:collapse;font-size:13px}
+  .mo-t th,.mo-t td{padding:6px 8px;text-align:left;border-bottom:1px solid var(--hair)}
+  .mo-t th{font:600 11px/1 var(--mono);color:var(--muted);text-transform:uppercase}
+  .mo-g td{background:var(--surface-2);font-weight:600;font-size:12px}
+  .mo-bar{display:inline-block;height:8px;border-radius:4px;background:var(--accent);vertical-align:middle}
+  .mo-w{color:var(--bad);font-weight:600;font-size:12px}
+  .mo-h{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;padding:10px;border-radius:10px;border:1px solid var(--hair);background:var(--surface);cursor:pointer;font-size:13px}
+  .mo-h input{grid-row:span 3;margin-top:3px}
+  .mo-h code{display:block;white-space:pre-wrap;font-size:11.5px;color:var(--muted)}
+  .mo-h .add{color:var(--good)}.mo-h .del{color:var(--bad)}
+  .mo-h.off{opacity:.5}
+  .ribbon{align-self:flex-start;font:700 10.5px/1 var(--mono);letter-spacing:.06em;text-transform:uppercase;padding:4px 8px;border-radius:999px;background:var(--wild-wash);color:var(--wild)}
+  @media (max-width:720px){.mo{grid-template-columns:1fr}.mo>div+div{border-left:0;border-top:1px solid var(--hair)}}
+
+  /* 3 River */
+  .rv-wrap{padding:16px;display:grid;gap:12px}
+  .rv{position:relative;height:200px;border-radius:14px;overflow:hidden;cursor:crosshair;background:linear-gradient(180deg,var(--water),var(--water-2));box-shadow:inset 0 0 0 1px var(--hair)}
+  .rv::before{content:"";position:absolute;inset:0;background:repeating-linear-gradient(100deg,transparent 0 22px,rgba(255,255,255,.18) 22px 24px);opacity:.7;animation:flow 9s linear infinite}
+  @keyframes flow{to{background-position:96px 0}}
+  .rv-isle{position:absolute;top:44px;height:112px;border-radius:50% / 40%;background:var(--isle);color:var(--isle-ink);border:0;font:600 12px/1.25 var(--font);padding:6px 8px;display:grid;place-content:center;text-align:center;box-shadow:0 8px 14px -8px rgba(0,0,0,.45);cursor:pointer;overflow:hidden}
+  .rv-isle.solo{outline:2px dashed var(--isle-ink);outline-offset:-5px}
+  .rv-isle[aria-pressed=true]{outline:3px solid var(--accent)}
+  .rv-clear{position:absolute;top:0;bottom:0;background:linear-gradient(180deg,var(--clear),transparent 120%);border-left:1.5px solid rgba(255,255,255,.7);border-right:1.5px solid rgba(255,255,255,.7);color:var(--ink);font:600 11px/1 var(--mono);padding:8px;cursor:pointer;border-top:0;border-bottom:0;text-align:left;opacity:.95}
+  .rv-buoy{position:absolute;bottom:14px;transform:translateX(-50%);font:600 11px/1 var(--mono);padding:4px 7px;border-radius:999px;background:var(--surface);color:var(--buoy);border:1px solid var(--buoy)}
+  .rv-boat{position:absolute;top:0;bottom:0;width:2px;background:var(--accent);pointer-events:none}
+  .rv-boat::after{content:"now";position:absolute;top:4px;left:4px;font:700 10.5px/1 var(--mono);background:var(--accent);color:var(--on-accent);padding:3px 6px;border-radius:5px}
+  .rv-axis{display:flex;justify-content:space-between;font:11px var(--mono);color:var(--muted)}
+  .rv-msg{min-height:44px;padding:10px 12px;border-radius:10px;background:var(--surface);border:1px solid var(--hair);font-size:13.5px}
+  .rv-msg.err{border-color:var(--bad);color:var(--bad)}
+
+  /* 4 Focus dims the world */
+  .fd{position:relative;display:grid;grid-template-columns:52px 1fr;min-height:350px;--d:.62}
+  .fd-rail{background:var(--surface-2);border-right:1px solid var(--hair);display:flex;flex-direction:column;gap:8px;align-items:center;padding:12px 0}
+  .fd-rail i{width:24px;height:24px;border-radius:7px;background:var(--hair-2)}
+  .fd-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:12px 12px 52px}
+  .fd-p{position:relative;border-radius:10px;border:1px solid var(--hair);background:var(--surface);padding:12px;font-size:12.5px;display:grid;gap:6px;align-content:start;transition:box-shadow .4s,transform .4s}
+  .fd-p b{font-size:12px}.fd-p i{display:block;height:7px;border-radius:4px;background:var(--hair-2)}
+  .fd-p::after{content:"";position:absolute;inset:0;border-radius:10px;background:rgba(6,10,24,.92);opacity:0;transition:opacity .5s;pointer-events:none}
+  .fd.on .fd-p:not(.fd-f)::after{opacity:var(--d)}
+  .fd.on .fd-f{box-shadow:0 0 0 2px var(--accent),0 0 46px -4px var(--accent);transform:scale(1.015)}
+  .fd-shore{position:absolute;left:0;right:0;bottom:0;height:46px;display:flex;align-items:center;gap:8px;padding:0 14px 0 66px;background:linear-gradient(0deg,var(--water-2),transparent);overflow:hidden}
+  .fd-shore .pill{background:var(--surface)}
+  .fd-toast{position:absolute;right:14px;top:12px;max-width:240px;padding:10px 12px;border-radius:10px;background:var(--surface);box-shadow:var(--win-shadow);font-size:12.5px;border-left:3px solid var(--buoy);z-index:3}
+  .fd-dig{margin:12px;padding:12px 14px;border-radius:12px;border:1px solid var(--hair);background:var(--surface);font-size:13px}
+  @media (max-width:720px){.fd-grid{grid-template-columns:1fr}}
+
+  /* 5 Dashboard writes itself */
+  .dw{padding:16px;display:grid;gap:14px}
+  .dw-chips{display:flex;flex-wrap:wrap;gap:8px}
+  .dw-chips button{padding:6px 12px;border-radius:999px;border:1px solid var(--hair-2);background:var(--surface);cursor:pointer;font-size:12.5px}
+  .dw-chips button[aria-pressed=true]{background:var(--accent);color:var(--on-accent);border-color:transparent}
+  .dw-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}
+  .dw-w{border-radius:12px;border:1px solid var(--hair);background:var(--surface);padding:12px 14px;display:grid;gap:6px;align-content:start;font-size:13px;animation:grow .45s cubic-bezier(.3,.8,.3,1) both}
+  @keyframes grow{from{opacity:0;transform:scale(.92) translateY(8px)}}
+  .dw-w h5{margin:0;font-size:13.5px}
+  .dw-w .why{font-size:12px;color:var(--wild);background:var(--wild-wash);padding:5px 8px;border-radius:8px}
+  .dw-w.pin{border-color:var(--accent)}
+  .dw-ev{margin:0;padding-left:16px;font-size:12px;color:var(--muted)}
+  .dw-empty{padding:26px;text-align:center;border:1px dashed var(--hair-2);border-radius:12px;color:var(--muted);font-size:13px}
+  .dw-b{height:8px;border-radius:4px;background:var(--surface-2);overflow:hidden}.dw-b i{display:block;height:100%;background:var(--accent)}
+
+  /* 6 Creatures */
+  .cr{padding:16px;display:grid;gap:12px}
+  .cr-pond{display:flex;flex-wrap:wrap;gap:14px 22px;align-items:flex-end;justify-content:center;min-height:230px;padding:18px;border-radius:14px;background:radial-gradient(120% 100% at 50% 0%,var(--water),var(--water-2))}
+  .cr-c{display:grid;justify-items:center;gap:6px;border:0;background:transparent;cursor:pointer;color:var(--ink);padding:4px;border-radius:12px;font-size:12px}
+  .cr-c[aria-pressed=true]{background:rgba(255,255,255,.25);outline:2px solid var(--accent)}
+  .cr-body{display:grid;place-items:center;border-radius:46% 54% 50% 50%/55% 50% 50% 45%;background:var(--cc);transition:width .8s,height .8s;animation:pulse var(--dur,3s) ease-in-out infinite;box-shadow:inset 0 -8px 14px rgba(0,0,0,.15)}
+  .cr-c.zz .cr-body{animation:none;opacity:.75}
+  @keyframes pulse{50%{transform:scale(1.07)}}
+  .cr-eyes{display:flex;gap:30%;width:50%;justify-content:center}.cr-eyes i{width:22%;aspect-ratio:1;border-radius:50%;background:#101820;display:block}
+  .cr-c.zz .cr-eyes i{height:2px;aspect-ratio:auto;width:26%;border-radius:2px;margin-top:5px}
+  .cr-t{width:100%;border-collapse:collapse;font-size:13px}.cr-t th,.cr-t td{padding:6px 8px;border-bottom:1px solid var(--hair);text-align:left}
+
+  /* 7 Capital sentences */
+  .cp{display:grid;grid-template-columns:230px 1fr;min-height:340px}
+  .cp>div{padding:18px;display:grid;gap:12px;align-content:start}
+  .cp>div:first-child{background:var(--surface-2);border-right:1px solid var(--hair)}
+  .cp-st{display:grid;grid-template-columns:1fr auto;align-items:center;gap:8px;font-size:13px}
+  .cp-st .stp{display:inline-flex;align-items:center;gap:6px}.cp-st button{width:28px;height:28px;border-radius:8px;border:1px solid var(--hair-2);background:var(--surface);cursor:pointer}
+  .cp-p{font-size:clamp(17px,2.3vw,21px);line-height:1.5;letter-spacing:-.01em;max-width:44ch}
+  .cp-n{border:0;border-bottom:2px solid var(--accent);background:transparent;color:inherit;font:inherit;font-weight:650;cursor:pointer;padding:0}
+  .cp-tb{width:100%;border-collapse:collapse;font-size:13.5px}.cp-tb td,.cp-tb th{padding:7px 8px;border-bottom:1px solid var(--hair);text-align:left}
+  @media (max-width:720px){.cp{grid-template-columns:1fr}.cp>div:first-child{border-right:0;border-bottom:1px solid var(--hair)}}
+</style>
+</head>
+<body>
+<header class="hub-top">
+  <a class="hub-name" href="index.html" style="text-decoration:none;color:inherit">Mini design hub</a>
+  <a class="hub-back" href="index.html">&larr; All areas</a>
+  <div class="hub-slot"><span data-hub-theme></span></div>
+</header>
+
+<main class="page">
+  <div class="page-head">
+    <div class="eyebrow">Area &middot; Mini's own apps</div>
+    <h1>Apps that share one world</h1>
+    <p class="lede">Notes, Team board, Schedule, Check-ins, Focus, Dashboard, Capital, Canvas, Creative, Moldable and System Monitor are separate plugins today. These concepts make them feel like one place with one rule: every app shows the same material in the shape that helps right now.</p>
+  </div>
+  <nav class="toc" aria-label="Concepts"></nav>
+
+  <!-- 1 -->
+  <section class="concept" id="one-surface">
+    <div class="concept-head"><h2>One surface</h2><span class="tag grounded">Grounded</span></div>
+    <p class="sub">A note, a board card and a canvas sticky are the same object. Drag "Launch checklist" onto the board or the canvas (or use the buttons). Rename it in any pane, click the card to change its status, and watch the note follow.</p>
+    <div class="stage">
+      <div class="win" style="max-width:980px;margin:0 auto">
+        <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">Atlas &middot; Notes, Team board, Canvas</span></div>
+        <div class="os-grid">
+          <div class="os-pane"><span class="lbl">Notes</span><div id="os-notes" style="display:grid;gap:8px"></div>
+            <label class="small" for="os-title">Rename the note</label><input class="in" id="os-title" value="Launch checklist">
+            <div class="row" id="os-btns"><button class="btn" data-os="board">Send to board</button><button class="btn" data-os="canvas">Send to canvas</button></div></div>
+          <div class="os-pane" id="os-drop-board"><span class="lbl">Team board</span><div class="os-cols" id="os-cols"></div></div>
+          <div class="os-pane" id="os-drop-canvas"><span class="lbl">Canvas</span><div class="os-cv" id="os-cv"></div></div>
+        </div>
+        <div class="os-foot"><span id="os-id" aria-live="polite"></span><button class="btn ghost" id="os-reset" style="min-height:28px">Reset</button></div>
+      </div>
+    </div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>People who write a note, then retype it as a task, then redraw it as a sticky.</p></div>
+      <div><h4>Why it surprises</h4><p>No export, no "convert to". Drop is a promise: one record, many shapes, status and title follow everywhere.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>With Notes open beside the board, the board's drop zone lights up. Alone, a "Show as" menu on the note does the same.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Needs a shared object ref across plugins</li><li>Deleting must say how many views disappear</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">L</span> Portal object ids, per-app "shape" adapters, drag payload in the shell.</p></div>
+      <div><h4>Platforms</h4><p>macOS first with drag between panes. Windows and Linux are identical; touch uses the buttons.</p></div>
+    </div>
+  </section>
+
+  <!-- 2 -->
+  <section class="concept" id="moldable-talk">
+    <div class="concept-head"><h2>Moldable by talking</h2><span class="tag wild">Wild</span></div>
+    <p class="sub">Describe the change. The app answers with a diff of its interface, in parts you can accept one at a time. Try a suggestion, untick a part, then apply.</p>
+    <div class="stage">
+      <div class="win" style="max-width:900px;margin:0 auto">
+        <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">Moldable &middot; Orders by status</span></div>
+        <div class="mo">
+          <div><div class="row"><span class="lbl">View</span><span class="ribbon" id="mo-rib" hidden>Previewing changes</span></div><div id="mo-view"></div><div class="small" id="mo-toast" aria-live="polite"></div></div>
+          <div>
+            <span class="lbl">Say what to change</span>
+            <div class="row" id="mo-sug"><button class="pill">Group by owner, hide shipped, warn when older than 7 days</button><button class="pill">Show amounts as bars</button></div>
+            <form class="row" id="mo-form" style="flex-wrap:nowrap"><input class="in" id="mo-in" aria-label="Describe the change" placeholder="e.g. group by owner" style="flex:1"><button class="btn primary">Ask</button></form>
+            <div id="mo-diff" style="display:grid;gap:8px"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>Anyone who can say what they want to see but would never write <code>defineView</code>.</p></div>
+      <div><h4>Why it surprises</h4><p>The reply is a reviewable UI diff, not a finished surprise. You keep the layout part and refuse the colour part.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>The preview is the open view; the chat docks in the Inspector pane beside it. Accepted parts save as a Tool.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Vague asks fail; say so plainly</li><li>Diff of a UI is harder than diff of code</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">L</span> Agent writes <code>defineView</code> hunks; renderer previews each hunk on its own.</p></div>
+      <div><h4>Platforms</h4><p>Identical on all three. The shortcut to ask is ⌘/Ctrl+Shift+K.</p></div>
+    </div>
+  </section>
+
+  <!-- 3 -->
+  <section class="concept" id="river">
+    <div class="concept-head"><h2>The day as a river</h2><span class="tag wild">Wild</span></div>
+    <p class="sub">Schedule and Check-ins as one horizontal river. Meetings are islands, focus time is clear water, check-ins are buoys. Drag the "now" slider, click open water to clear an hour, click an island to open it.</p>
+    <div class="stage">
+      <div class="win" style="max-width:980px;margin:0 auto">
+        <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">Schedule &middot; Thursday</span></div>
+        <div class="rv-wrap">
+          <div class="row"><label class="small" for="rv-now">Time now</label><input type="range" id="rv-now" min="8" max="18" step="0.25" value="9.5" style="flex:1;min-width:140px"><span class="mono" id="rv-clock"></span><button class="btn" id="rv-add">Clear an hour from now</button>
+            <label class="small"><input type="checkbox" id="rv-b" checked> Check-ins</label><label class="small"><input type="checkbox" id="rv-f" checked> Due dates</label></div>
+          <div class="rv" id="rv" role="group" aria-label="Today as a river from 08:00 to 18:00"></div>
+          <div class="rv-axis" aria-hidden="true"><span>8</span><span>10</span><span>12</span><span>14</span><span>16</span><span>18</span></div>
+          <div class="rv-msg" id="rv-msg" aria-live="polite"></div>
+        </div>
+      </div>
+    </div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>People whose real question is "when can I think?", which a grid of equal boxes never answers.</p></div>
+      <div><h4>Why it surprises</h4><p>Busy time looks busy and free time looks clear. Length of clear water is visible at a glance, and a hold-to-drag makes more.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>Full pane: whole day. Narrow pane or sidebar: the next two islands and the clear water between.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Week view needs a delta of rivers</li><li>Decorative flow must stop under reduced motion</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">M</span> Same events and overlays Schedule has, new renderer and one focus-block write.</p></div>
+      <div><h4>Platforms</h4><p>All platforms. On touch, the slider and a long-press replace hover.</p></div>
+    </div>
+  </section>
+
+  <!-- 4 -->
+  <section class="concept" id="focus-dim">
+    <div class="concept-head"><h2>Focus dims the world</h2><span class="tag grounded">Grounded</span></div>
+    <p class="sub">Starting a block lowers the light on everything else. Notifications are held at the shore, counted, and handed back as a digest when the block ends.</p>
+    <div class="stage">
+      <div class="win" style="max-width:900px;margin:0 auto">
+        <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">Mini &middot; Focus</span></div>
+        <div class="fd" id="fd">
+          <div class="fd-rail" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+          <div class="fd-grid">
+            <div class="fd-p fd-f"><b>Notes &middot; Launch checklist</b><i style="width:80%"></i><i style="width:60%"></i><i style="width:72%"></i><i style="width:40%"></i></div>
+            <div class="fd-p"><b>Browser &middot; Release dashboard</b><i style="width:90%"></i><i style="width:55%"></i><i style="width:70%"></i></div>
+            <div class="fd-p"><b>Team board</b><i style="width:65%"></i><i style="width:85%"></i><i style="width:50%"></i></div>
+            <div class="fd-p"><b>Agent</b><i style="width:75%"></i><i style="width:45%"></i><i style="width:60%"></i></div>
+          </div>
+          <div class="fd-shore" id="fd-shore" aria-live="polite"></div>
+        </div>
+        <div class="row" style="padding:12px 14px;border-top:1px solid var(--hair)">
+          <button class="btn primary" id="fd-go">Start 25 min focus</button>
+          <button class="btn" id="fd-ping">Simulate a notification</button>
+          <label class="small" for="fd-dim">How dark</label><input type="range" id="fd-dim" min="20" max="90" value="62" style="width:110px">
+          <label class="small"><input type="checkbox" id="fd-thru"> Let @mentions from teammates through</label>
+          <span class="mono" id="fd-clock"></span>
+        </div>
+        <div id="fd-digest"></div>
+      </div>
+    </div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>Anyone who starts a timer and then still sees five other panes calling for them.</p></div>
+      <div><h4>Why it surprises</h4><p>The timer is the room's lighting, not a number in a corner. Held notifications become a visible shoreline you can ignore.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>The focused pane stays lit. Split a second pane to share the light; everything else is dimmed, never hidden.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Dimming must never block a request that needs you</li><li>Dark mode needs a scrim, not a filter</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">S</span> Shell scrim per pane, notification hold already used by Do not disturb.</p></div>
+      <div><h4>Platforms</h4><p>macOS first. Windows and Linux dim the same; a system Focus on macOS can start the block.</p></div>
+    </div>
+  </section>
+
+  <!-- 5 -->
+  <section class="concept" id="dash-writes">
+    <div class="concept-head"><h2>Dashboard that writes itself</h2><span class="tag grounded">Grounded</span></div>
+    <p class="sub">Widgets appear because of what you did this week, and each says why. Toggle what you did, then Keep, Not now, or ask "Why?". Nothing is added without your click.</p>
+    <div class="stage">
+      <div class="win" style="max-width:980px;margin:0 auto">
+        <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">Dashboard</span></div>
+        <div class="dw">
+          <div><span class="lbl">This week you</span><div class="dw-chips" id="dw-chips" style="margin-top:8px"></div></div>
+          <div class="dw-grid" id="dw-grid"></div>
+          <p class="small" id="dw-shelf" aria-live="polite"></p>
+        </div>
+      </div>
+    </div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>People who never open the Widget Gallery. The Dashboard learns their week and offers a shelf.</p></div>
+      <div><h4>Why it surprises</h4><p>A reason of 80 characters or fewer sits on every suggestion, and Why? lists the actual events behind it.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>In a half-width pane, the Suggested shelf becomes a single card row above the grid.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Reasons must be true and checkable</li><li>Needs a local activity log with a clear-it button</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">M</span> Extends the existing Suggested shelf with evidence and a local weekly tally.</p></div>
+      <div><h4>Platforms</h4><p>Same everywhere. Activity stays on this device; org policy can turn suggestions off.</p></div>
+    </div>
+  </section>
+
+  <!-- 6 -->
+  <section class="concept" id="creatures">
+    <div class="concept-head"><h2>System Monitor as a pond</h2><span class="tag wild">Wild</span></div>
+    <p class="sub">Each Mini app is a creature. Size is its memory, pulse speed is its processor use. Select one to read it in a plain sentence, lull the noisy one, or switch to plain numbers.</p>
+    <div class="stage">
+      <div class="win" style="max-width:900px;margin:0 auto">
+        <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">System Monitor</span></div>
+        <div class="cr">
+          <div class="row"><div class="seg" role="group" aria-label="View"><button aria-pressed="true" data-cv="pond">Pond</button><button aria-pressed="false" data-cv="table">Plain numbers</button></div><button class="btn" id="cr-lull">Lull selected</button><button class="btn ghost" id="cr-wake">Wake all</button></div>
+          <div id="cr-main"></div>
+          <div class="rv-msg" id="cr-msg" aria-live="polite"></div>
+        </div>
+      </div>
+    </div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>People who never read a chart but notice when something in the corner of their eye is breathing hard.</p></div>
+      <div><h4>Why it surprises</h4><p>A graph asks you to interpret; a creature asks you to notice. Sleeping apps close their eyes.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>Compact sidebar view shows three creatures sorted by size; the full pane shows the pond and the numbers beside it.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Cute can read as flippant when something is wrong: errors drop the cute and use text</li><li>Always keep the numbers one click away</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">M</span> Uses the groups snapshot already published; SVG renderer only.</p></div>
+      <div><h4>Platforms</h4><p>Same everywhere. Reduced motion freezes pulses and shows numbers only. It still only ever watches Mini.</p></div>
+    </div>
+  </section>
+
+  <!-- 7 -->
+  <section class="concept" id="capital-sentences">
+    <div class="concept-head"><h2>Capital in plain sentences</h2><span class="tag grounded">Grounded</span></div>
+    <p class="sub">The week as a paragraph first and a table second. Change the hours on the left. The sentence rewrites itself, never scolds and never gives one score. Tap a number to see it, or open "Why this sentence?".</p>
+    <div class="stage">
+      <div class="win" style="max-width:900px;margin:0 auto">
+        <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">Capital &middot; Patterns</span></div>
+        <div class="cp">
+          <div id="cp-in"></div>
+          <div><div class="seg" role="group" aria-label="Show"><button aria-pressed="true" data-cm="s">Sentences</button><button aria-pressed="false" data-cm="n">Numbers</button></div><div id="cp-out"></div></div>
+        </div>
+      </div>
+    </div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>People who quit tracking apps because the numbers felt like a report card.</p></div>
+      <div><h4>Why it surprises</h4><p>Money and time reported as speech: an honest sentence, with every figure one tap from its source.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>The sentences fit a narrow pane and a widget; the table appears only when there is width.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Wording needs a tone guide and tests</li><li>Sentences must stay checkable against the table</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">S</span> Templates over the weekly analytics the app already returns.</p></div>
+      <div><h4>Platforms</h4><p>Same on all; screen readers get the sentence as the main text and the table as a real table.</p></div>
+    </div>
+  </section>
+
+  <section class="concept" id="flows">
+    <div class="concept-head"><h2>Every flow on this page</h2></div>
+    <p class="sub">91 flows across eleven apps, each clickable end to end. Screens borrow the concepts above: the river in Schedule, the shore in Focus, plain sentences in Capital. Pick a flow, then use Next, the step chips or the screen's own controls.</p>
+    <div id="flows-mount"></div>
+  </section>
+
+  <div class="verdict">
+    <h3>What I'd build first</h3>
+    <p>Focus dims the world. It is a shell scrim plus the notification hold that already exists, it makes Focus visible to every other app at once, and it proves the pane contract (lit, dimmed, held) that One surface and the river need later.</p>
+  </div>
+
+  <footer class="hub-foot"><span>Mini design hub &middot; fictional sample content</span><a href="index.html">Back to index</a></footer>
+</main>
+
+<script src="flows-data.js"></script>
+<script src="hub.js"></script>
+<script src="flowplayer.js"></script>
+<script src="apps-flows.js"></script>
+<script>
+{
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const fmt = h => { const m = Math.round(h * 60); return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); };
+
+  /* 1 One surface */
+  {
+    const o = { title: 'Launch checklist', board: false, col: 0, canvas: false };
+    const cols = ['To do', 'Doing', 'Done'];
+    const draw = () => {
+      const bd = (o.board ? '<span class="os-badge">Board · ' + cols[o.col] + '</span>' : '') + (o.canvas ? '<span class="os-badge">Canvas</span>' : '');
+      $('os-notes').innerHTML = '<div class="os-row me" id="os-chip" draggable="true" title="Drag onto the board or the canvas"><b>' + esc(o.title) + '</b><span>- [ ] Pricing page live · - [ ] Notes to press</span><div>' + (bd || '<span class="small">Only a note so far</span>') + '</div></div><div class="os-row"><b>Meeting notes, Tue</b><span>Decisions on rollout</span></div><div class="os-row"><b>Ideas</b><span>#atlas #later</span></div>';
+      $('os-cols').innerHTML = cols.map((c, i) => '<div class="os-col"><h5>' + c + '</h5>' + (i === 0 ? '<div class="os-card">Write release notes</div>' : '') + (o.board && o.col === i ? '<button class="os-card me" data-adv title="Click to change status">' + esc(o.title) + '</button>' : '') + '</div>').join('');
+      $('os-cv').innerHTML = '<div class="os-st" style="left:12px;top:14px">Pricing page copy?</div>' + (o.canvas ? '<div class="os-st me" style="left:96px;top:78px">' + esc(o.title) + '</div>' : '');
+      const n = 1 + (o.board ? 1 : 0) + (o.canvas ? 1 : 0);
+      $('os-id').textContent = 'Object obj_7f3a · shown in ' + n + ' view' + (n > 1 ? 's' : '') + (o.board ? ' · status: ' + cols[o.col] : '');
+      $('os-btns').children[0].hidden = o.board; $('os-btns').children[1].hidden = o.canvas;
+      const chip = $('os-chip');
+      chip.addEventListener('dragstart', e => { try { e.dataTransfer.setData('text/plain', 'obj_7f3a'); } catch (x) {} });
+    };
+    const drop = (id, key) => {
+      const p = $(id);
+      p.addEventListener('dragover', e => { e.preventDefault(); p.classList.add('over'); });
+      p.addEventListener('dragleave', () => p.classList.remove('over'));
+      p.addEventListener('drop', e => { e.preventDefault(); p.classList.remove('over'); o[key] = true; draw(); });
+    };
+    drop('os-drop-board', 'board'); drop('os-drop-canvas', 'canvas');
+    $('os-btns').addEventListener('click', e => { const b = e.target.closest('[data-os]'); if (!b) return; o[b.dataset.os === 'board' ? 'board' : 'canvas'] = true; draw(); });
+    $('os-cols').addEventListener('click', e => { if (e.target.closest('[data-adv]')) { o.col = (o.col + 1) % 3; draw(); } });
+    $('os-title').addEventListener('input', e => { o.title = e.target.value || 'Untitled'; draw(); });
+    $('os-reset').addEventListener('click', () => { o.board = o.canvas = false; o.col = 0; o.title = 'Launch checklist'; $('os-title').value = o.title; draw(); });
+    draw();
+  }
+
+  /* 2 Moldable by talking */
+  {
+    const rows = [['#1042', 'Maya', 'open', 240, 9], ['#1043', 'Dev', 'shipped', 90, 2], ['#1044', 'Maya', 'open', 410, 3], ['#1045', 'Iris', 'shipped', 150, 12], ['#1046', 'Dev', 'open', 60, 8], ['#1047', 'Iris', 'open', 320, 1]];
+    const HUNKS = {
+      group: { t: 'Layout', d: 'Group rows by owner', c: '- rows.sortBy("status")\n+ rows.groupBy("owner")' },
+      hide: { t: 'Data', d: 'Hide shipped orders', c: '+ rows.filter(r => r.status != "shipped")' },
+      warn: { t: 'Style', d: 'Warn on orders older than 7 days', c: '+ cell("age").warnIf(v => v > 7)' },
+      bars: { t: 'Style', d: 'Draw amounts as bars', c: '- cell("amount").text()\n+ cell("amount").bar(max: 500)' }
+    };
+    let applied = { group: 0, hide: 0, warn: 0, bars: 0 }, pend = null, prev = null;
+    const eff = () => { const c = Object.assign({}, applied); if (pend) Object.keys(pend).forEach(k => { if (pend[k]) c[k] = 1; }); return c; };
+    const draw = () => {
+      const c = eff();
+      let r = rows.filter(x => !(c.hide && x[2] === 'shipped'));
+      const line = x => '<tr><td>' + x[0] + '</td><td>' + x[1] + '</td><td>' + x[2] + '</td><td>' + (c.bars ? '<span class="mo-bar" style="width:' + Math.round(x[3] / 5) + 'px"></span> ' : '') + '$' + x[3] + '</td><td>' + x[4] + 'd' + (c.warn && x[4] > 7 ? ' <span class="mo-w">older than 7 days</span>' : '') + '</td></tr>';
+      let body;
+      if (c.group) { const owners = [...new Set(r.map(x => x[1]))]; body = owners.map(o => '<tr class="mo-g"><td colspan="5">' + o + '</td></tr>' + r.filter(x => x[1] === o).map(line).join('')).join(''); }
+      else body = r.slice().sort((a, b) => a[2] < b[2] ? 1 : -1).map(line).join('');
+      $('mo-view').innerHTML = '<table class="mo-t"><thead><tr><th>Order</th><th>Owner</th><th>Status</th><th>Amount</th><th>Age</th></tr></thead><tbody>' + body + '</tbody></table>';
+      $('mo-rib').hidden = !pend;
+    };
+    const drawDiff = () => {
+      const d = $('mo-diff');
+      if (!pend) { d.innerHTML = ''; return; }
+      const keys = Object.keys(pend), on = keys.filter(k => pend[k]).length;
+      d.innerHTML = keys.map(k => '<label class="mo-h' + (pend[k] ? '' : ' off') + '"><input type="checkbox" data-h="' + k + '"' + (pend[k] ? ' checked' : '') + '><b>' + HUNKS[k].t + ' · ' + HUNKS[k].d + '</b><code>' + esc(HUNKS[k].c).replace(/^-.*$/gm, m => '<span class="del">' + m + '</span>').replace(/^\+.*$/gm, m => '<span class="add">' + m + '</span>') + '</code></label>').join('') +
+        '<div class="row"><button class="btn primary" id="mo-ok"' + (on ? '' : ' disabled') + '>Apply ' + on + ' of ' + keys.length + '</button><button class="btn" id="mo-no">Discard</button></div>';
+    };
+    const say = t => { $('mo-toast').textContent = t; };
+    const ask = text => {
+      const t = text.toLowerCase(), p = {};
+      if (/group|owner/.test(t)) p.group = 1; if (/hide|shipped|done/.test(t)) p.hide = 1; if (/warn|older|overdue|old/.test(t)) p.warn = 1; if (/bar|chart/.test(t)) p.bars = 1;
+      if (!Object.keys(p).length) { pend = null; say('I could not turn that into a change. Try mentioning grouping, hiding, warnings or bars.'); drawDiff(); draw(); return; }
+      pend = p; say('Here is what would change. Untick any part you do not want.'); drawDiff(); draw();
+    };
+    $('mo-form').addEventListener('submit', e => { e.preventDefault(); ask($('mo-in').value); });
+    $('mo-sug').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { $('mo-in').value = b.textContent; ask(b.textContent); } });
+    $('mo-diff').addEventListener('change', e => { const k = e.target.dataset.h; if (k) { pend[k] = e.target.checked ? 1 : 0; drawDiff(); draw(); } });
+    $('mo-diff').addEventListener('click', e => {
+      if (e.target.id === 'mo-ok') { prev = Object.assign({}, applied); Object.keys(pend).forEach(k => { if (pend[k]) applied[k] = 1; }); pend = null; drawDiff(); draw(); say('Applied. Saved as the tool "Orders by owner". Press Undo to go back.'); $('mo-toast').insertAdjacentHTML('beforeend', ' <button class="btn" id="mo-undo" style="min-height:26px">Undo</button>'); }
+      if (e.target.id === 'mo-no') { pend = null; drawDiff(); draw(); say('Nothing changed.'); }
+    });
+    $('mo-toast').addEventListener('click', e => { if (e.target.id === 'mo-undo') { applied = prev; draw(); say('Undone.'); } });
+    draw();
+  }
+
+  /* 3 River */
+  {
+    const T0 = 8, T1 = 18, span = T1 - T0, pct = h => ((h - T0) / span * 100);
+    const events = [{ n: 'Standup', s: 9.5, e: 9.75, w: 'Maya, Dev, Iris' }, { n: 'Design review', s: 11, e: 12, w: 'Maya, Tomás' }, { n: '1:1 with Priya', s: 14, e: 14.5, w: 'Priya', solo: 1 }, { n: 'Release sync', s: 16, e: 17, w: 'Whole team' }];
+    let focus = [{ s: 9.75, e: 11, n: 'API review' }], sel = -1;
+    const buoys = [{ h: 12.5, n: 'Post check-in' }], flags = [{ h: 15, n: 'Docs due' }];
+    const now = () => parseFloat($('rv-now').value);
+    const free = (s, e) => { const hit = events.find(v => s < v.e && e > v.s) || focus.find(v => s < v.e && e > v.s); return hit ? hit : null; };
+    const msg = (t, err) => { const m = $('rv-msg'); m.textContent = t; m.className = 'rv-msg' + (err ? ' err' : ''); };
+    const sum = () => {
+      const n = now(), nxt = events.concat(focus.map(f => ({ n: 'Focus: ' + f.n, s: f.s, e: f.e, f: 1 }))).filter(v => v.s > n).sort((a, b) => a.s - b.s)[0];
+      const inFocus = focus.find(f => n >= f.s && n < f.e);
+      const nextIsle = events.filter(v => v.s > n).sort((a, b) => a.s - b.s)[0];
+      msg(inFocus ? 'You are in clear water until ' + fmt(inFocus.e) + '. ' + (nextIsle ? 'Next island: ' + nextIsle.n + ' at ' + fmt(nextIsle.s) + '.' : '') : nextIsle ? 'Next island: ' + nextIsle.n + ' at ' + fmt(nextIsle.s) + ', in ' + Math.round((nextIsle.s - n) * 60) + ' min. ' + (nxt && nxt.f ? 'Clear water first.' : '') : 'No islands left today. The rest of the river is yours.');
+    };
+    const draw = () => {
+      $('rv-clock').textContent = fmt(now());
+      let h = '';
+      focus.forEach((f, i) => { h += '<button class="rv-clear" data-f="' + i + '" style="left:' + pct(f.s) + '%;width:' + (pct(f.e) - pct(f.s)) + '%" aria-label="Focus block ' + esc(f.n) + ' ' + fmt(f.s) + ' to ' + fmt(f.e) + '. Press to remove.">Focus · ' + esc(f.n) + '</button>'; });
+      events.forEach((v, i) => { h += '<button class="rv-isle' + (v.solo ? ' solo' : '') + '" data-e="' + i + '" aria-pressed="' + (sel === i) + '" style="left:' + pct(v.s) + '%;width:' + Math.max(pct(v.e) - pct(v.s), 7) + '%">' + v.n + '<br><span style="font-weight:400">' + fmt(v.s) + (v.solo ? ' · only me' : '') + '</span></button>'; });
+      if ($('rv-b').checked) buoys.forEach(b => { h += '<span class="rv-buoy" style="left:' + pct(b.h) + '%">◉ ' + b.n + '</span>'; });
+      if ($('rv-f').checked) flags.forEach(b => { h += '<span class="rv-buoy" style="left:' + pct(b.h) + '%;bottom:50px">⚑ ' + b.n + '</span>'; });
+      h += '<span class="rv-boat" style="left:' + pct(now()) + '%"></span>';
+      $('rv').innerHTML = h;
+    };
+    $('rv').addEventListener('click', e => {
+      const f = e.target.closest('[data-f]'), v = e.target.closest('[data-e]');
+      if (f) { focus.splice(+f.dataset.f, 1); draw(); sum(); return; }
+      if (v) { sel = +v.dataset.e; const x = events[sel]; draw(); msg(x.n + ', ' + fmt(x.s) + ' to ' + fmt(x.e) + ' with ' + x.w + '. Join in Mini opens Creative with the host and countdown.'); return; }
+      const r = $('rv').getBoundingClientRect();
+      if (!r.width) return;
+      clearAt(Math.round((T0 + (e.clientX - r.left) / r.width * span) * 4) / 4);
+    });
+    const clearAt = s => {
+      const hit = free(s, s + 1);
+      if (hit || s + 1 > T1) { msg(hit ? 'That water is not clear: ' + (hit.n) + ' is there. Pick a gap of an hour or more.' : 'The day ends at 18:00.', true); return; }
+      focus.push({ s, e: s + 1, n: 'Deep work' }); draw(); msg('Cleared ' + fmt(s) + ' to ' + fmt(s + 1) + ' as focus time. Click it to remove.');
+    };
+    $('rv-add').addEventListener('click', () => clearAt(now()));
+    $('rv-now').addEventListener('input', () => { draw(); sum(); });
+    $('rv-b').addEventListener('change', draw); $('rv-f').addEventListener('change', draw);
+    draw(); sum();
+  }
+
+  /* 4 Focus dims */
+  {
+    const fd = $('fd'), held = []; let on = false, left = 0, timer = null;
+    const pings = [['Maya', 'mentioned you in Atlas', 1], ['Calendar', 'Release sync moved to 16:30', 0], ['Dashboard', 'Request from Scout waits', 0], ['Dev', 'commented on a card', 0]];
+    let pi = 0;
+    const shore = () => { $('fd-shore').innerHTML = on ? (held.length ? '<span class="pill accent">' + held.length + ' held at the shore</span>' + held.slice(-2).map(h => '<span class="pill">' + h + '</span>').join('') : '<span class="small">Quiet shore. Nothing waiting.</span>') : '<span class="small">Notifications arrive normally.</span>'; };
+    const clock = () => { $('fd-clock').textContent = on ? String(Math.floor(left / 60)).padStart(2, '0') + ':' + String(left % 60).padStart(2, '0') : ''; };
+    const toast = t => { const x = document.createElement('div'); x.className = 'fd-toast'; x.setAttribute('role', 'status'); x.textContent = t; fd.append(x); setTimeout(() => x.remove(), 3500); };
+    const stop = () => {
+      on = false; clearInterval(timer); fd.classList.remove('on'); $('fd-go').textContent = 'Start 25 min focus'; clock(); shore();
+      $('fd-digest').innerHTML = held.length ? '<div class="fd-dig"><b>While you were focused</b><ul style="margin:6px 0 0;padding-left:18px">' + held.map(h => '<li>' + esc(h) + '</li>').join('') + '</ul></div>' : '<div class="fd-dig">Block ended. Nothing waited for you.</div>';
+      held.length = 0;
+    };
+    $('fd-go').addEventListener('click', () => {
+      if (on) { stop(); return; }
+      on = true; left = 25 * 60; held.length = 0; $('fd-digest').innerHTML = ''; fd.classList.add('on'); $('fd-go').textContent = 'End block'; clock(); shore();
+      timer = setInterval(() => { left--; if (left <= 0) stop(); else clock(); }, 1000);
+    });
+    $('fd-ping').addEventListener('click', () => {
+      const p = pings[pi++ % pings.length], txt = p[0] + ' ' + p[1];
+      if (!on) { toast(txt); return; }
+      if (p[2] && $('fd-thru').checked) { toast(txt + ' (let through)'); return; }
+      held.push(txt); shore();
+    });
+    $('fd-dim').addEventListener('input', e => { fd.style.setProperty('--d', e.target.value / 100); });
+    shore();
+  }
+
+  /* 5 Dashboard writes itself */
+  {
+    const acts = [
+      ['checks', 'ran 3 release checks', 'Release readiness', 'You opened Check-ins 3 times since Monday.', ['Mon 10:12 ran Atlas check', 'Tue 15:40 ran Atlas check', 'Thu 09:05 ran Atlas check'], '<div class="dw-b"><i style="width:72%"></i></div>13 of 18 sign-offs in'],
+      ['notes', 'wrote 6 notes tagged #atlas', 'Atlas notes', '6 notes tagged #atlas this week, none pinned.', ['Launch checklist', 'Meeting notes, Tue', '+4 more'], 'Launch checklist<br>Meeting notes, Tue'],
+      ['blocked', 'marked 2 tasks blocked', 'Waiting on', '2 tasks you blocked are still waiting.', ['Pricing copy waits on Maya', 'Docs freeze waits on Dev'], 'Pricing copy: Maya<br>Docs freeze: Dev'],
+      ['focus', 'finished 4 morning focus blocks', 'Your clear mornings', 'Your focus blocks finish between 9:00 and 11:00.', ['Mon 9:00–9:50', 'Tue 9:10–10:00', 'Wed 9:30–10:20', 'Fri 9:00–9:45'], 'Best window<br><b>9:00 to 11:00</b>'],
+      ['live', 'joined 2 live sessions', 'Next live session', 'You joined 2 live sessions; one more is booked.', ['Brainstorm Tue', 'Review Wed'], 'Planning review<br>Fri 11:00 · host Priya']
+    ];
+    const st = { on: new Set(['checks', 'notes']), no: new Set(), pin: new Set(), why: new Set() };
+    const draw = () => {
+      $('dw-chips').innerHTML = acts.map(a => '<button aria-pressed="' + st.on.has(a[0]) + '" data-a="' + a[0] + '">' + a[1] + '</button>').join('');
+      const vis = acts.filter(a => st.on.has(a[0]) && !st.no.has(a[0]));
+      const base = '<div class="dw-w" style="animation:none"><h5>Needs you</h5>2 requests, 1 question<div class="small">always shown</div></div><div class="dw-w" style="animation:none"><h5>Today</h5>3 waiting, 1 running, next at 11:00<div class="small">always shown</div></div>';
+      $('dw-grid').innerHTML = base + (vis.length ? vis.map(a => '<div class="dw-w' + (st.pin.has(a[0]) ? ' pin' : '') + '"><h5>' + a[2] + (st.pin.has(a[0]) ? ' · kept' : '') + '</h5><div>' + a[5] + '</div><div class="why">Because: ' + a[3] + '</div>' + (st.why.has(a[0]) ? '<ul class="dw-ev">' + a[4].map(x => '<li>' + x + '</li>').join('') + '</ul>' : '') + '<div class="row"><button class="btn" data-k="' + a[0] + '" data-m="pin" style="min-height:28px">' + (st.pin.has(a[0]) ? 'Unkeep' : 'Keep') + '</button><button class="btn ghost" data-k="' + a[0] + '" data-m="why" style="min-height:28px">Why?</button><button class="btn ghost" data-k="' + a[0] + '" data-m="no" style="min-height:28px">Not now</button></div></div>').join('') : '<div class="dw-empty" style="grid-column:1/-1">Nothing to suggest yet. Use Mini for a few days and ideas appear here.</div>');
+      $('dw-shelf').textContent = st.no.size ? st.no.size + ' suggestion' + (st.no.size > 1 ? 's' : '') + ' set aside. They come back only if you ask.' : '';
+    };
+    $('dw-chips').addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (!b) return; const k = b.dataset.a; st.on.has(k) ? st.on.delete(k) : (st.on.add(k), st.no.delete(k)); draw(); });
+    $('dw-grid').addEventListener('click', e => {
+      const b = e.target.closest('[data-k]'); if (!b) return; const k = b.dataset.k, m = b.dataset.m;
+      if (m === 'no') st.no.add(k); else { const s = st[m]; s.has(k) ? s.delete(k) : s.add(k); } draw();
+    });
+    draw();
+  }
+
+  /* 6 Creatures */
+  {
+    let apps = [['Browser', 612, 9, '#7aa7ff'], ['Agent', 240, 22, '#ffb067'], ['Moldable', 120, 12, '#c79bff'], ['Dashboard', 96, 4, '#6fd9a0'], ['Team board', 64, 1, '#ff9ec2'], ['Terminal', 55, 2, '#ffd86b'], ['Notes', 38, 0.4, '#8fe3e0']].map(a => ({ n: a[0], m: a[1], c: a[2], col: a[3], lull: 0 }));
+    let sel = 0, view = 'pond';
+    const sentence = a => a.n + ' uses ' + Math.round(a.m) + ' MB' + (a === apps.slice().sort((x, y) => y.m - x.m)[0] ? ', the most of any Mini app' : '') + ' and ' + (a.c < 1 ? 'is asleep.' : 'is using ' + a.c.toFixed(1) + '% of one processor core.') + (a.lull ? ' Lulled: its widgets are paused until you wake it.' : '');
+    const draw = () => {
+      if (view === 'pond') $('cr-main').innerHTML = '<div class="cr-pond">' + apps.map((a, i) => { const sz = Math.round(30 + Math.sqrt(a.m) * 3.1), dur = Math.max(.7, 3.4 - a.c / 8).toFixed(2); return '<button class="cr-c' + (a.c < 1 ? ' zz' : '') + '" aria-pressed="' + (i === sel) + '" data-i="' + i + '" aria-label="' + esc(a.n + ', ' + Math.round(a.m) + ' MB, ' + a.c.toFixed(1) + '% processor') + '"><span class="cr-body" style="--cc:' + a.col + ';width:' + sz + 'px;height:' + Math.round(sz * .86) + 'px;--dur:' + dur + 's"><span class="cr-eyes"><i></i><i></i></span></span><span>' + a.n + '</span><span class="mono">' + Math.round(a.m) + ' MB</span></button>'; }).join('') + '</div>';
+      else $('cr-main').innerHTML = '<table class="cr-t"><thead><tr><th>App</th><th>Memory</th><th>Processor</th></tr></thead><tbody>' + apps.map((a, i) => '<tr><td><button class="btn ghost" data-i="' + i + '" aria-pressed="' + (i === sel) + '">' + a.n + '</button></td><td>' + Math.round(a.m) + ' MB</td><td>' + a.c.toFixed(1) + '%</td></tr>').join('') + '</tbody></table>';
+      $('cr-msg').textContent = sentence(apps[sel]);
+    };
+    $('cr-main').addEventListener('click', e => { const b = e.target.closest('[data-i]'); if (b) { sel = +b.dataset.i; draw(); } });
+    document.querySelectorAll('[data-cv]').forEach(b => b.addEventListener('click', () => { view = b.dataset.cv; document.querySelectorAll('[data-cv]').forEach(x => x.setAttribute('aria-pressed', String(x === b))); draw(); }));
+    $('cr-lull').addEventListener('click', () => { const a = apps[sel]; if (!a.lull) { a.lull = 1; a.pc = a.c; a.pm = a.m; a.c = 0.2; a.m = a.m * 0.55; } draw(); });
+    $('cr-wake').addEventListener('click', () => { apps.forEach(a => { if (a.lull) { a.lull = 0; a.c = a.pc; a.m = a.pm; } }); draw(); });
+    setInterval(() => { if (document.hidden || (window.hub && hub.reduced)) return; apps.forEach(a => { if (!a.lull) { a.c = Math.max(0.3, a.c + (Math.random() - .5) * 2); a.m = Math.max(20, a.m + (Math.random() - .5) * 8); } }); if (!document.activeElement || !document.activeElement.closest || !document.activeElement.closest('#cr-main')) draw(); else { $('cr-msg').textContent = sentence(apps[sel]); } }, 2000);
+    draw();
+  }
+
+  /* 7 Capital sentences */
+  {
+    const v = { build: 9, learn: 3, admin: 2, interrupt: 3 }, labels = { build: 'Build (compounds)', learn: 'Learn', admin: 'Admin', interrupt: 'Interruptions' };
+    let mode = 's', why = false, shown = null;
+    const draw = () => {
+      $('cp-in').innerHTML = '<span class="lbl">Closed hours this week</span>' + Object.keys(v).map(k => '<div class="cp-st"><span>' + labels[k] + '</span><span class="stp"><button data-k="' + k + '" data-d="-1" aria-label="Fewer ' + labels[k] + ' hours">−</button><b class="mono">' + v[k] + '</b><button data-k="' + k + '" data-d="1" aria-label="More ' + labels[k] + ' hours">+</button></span></div>').join('');
+      const tot = v.build + v.learn + v.admin, p = tot ? Math.round(v.build / tot * 100) : 0, N = (k, t) => '<button class="cp-n" data-n="' + k + '">' + t + '</button>';
+      let s = tot ? 'This week you closed ' + N('tot', tot + ' hours') + '. ' + N('bld', v.build + ' of them') + ' went to work that compounds, about ' + p + '% of the week. ' : 'Nothing is closed yet this week. Plan one hour and it will start here. ';
+      if (tot && v.learn > v.build) s += 'Most of it was learning, which is a fine week to have. ';
+      if (v.interrupt > 2) s += 'Interruptions took ' + N('int', v.interrupt + ' hours') + ', mostly Wednesday afternoon. Want that afternoon protected next week? <button class="btn" style="min-height:28px" data-protect>Protect it</button>';
+      else if (tot) s += 'Interruptions stayed small.';
+      const tbl = '<table class="cp-tb"><tr><th>Category</th><th>Hours</th></tr>' + Object.keys(v).map(k => '<tr><td>' + labels[k] + '</td><td>' + v[k] + '</td></tr>').join('') + '</table>';
+      $('cp-out').innerHTML = (mode === 's' ? '<p class="cp-p">' + s + '</p>' + (shown ? '<p class="small">' + shown + '</p>' : '') : tbl) + '<button class="btn ghost" data-why style="min-height:28px;justify-self:start">' + (why ? 'Hide source' : 'Why this sentence?') + '</button>' + (why ? '<p class="small">Built from ' + tot + ' closed hours and the interruption log, on this device only. No score is calculated. Source: capital.analytics.weekly.v1</p>' : '');
+    };
+    $('cp-in').addEventListener('click', e => { const b = e.target.closest('[data-k]'); if (!b) return; const k = b.dataset.k; v[k] = Math.max(0, Math.min(30, v[k] + +b.dataset.d)); shown = null; draw(); });
+    $('cp-out').addEventListener('click', e => {
+      if (e.target.closest('[data-why]')) { why = !why; draw(); return; }
+      if (e.target.closest('[data-protect]')) { shown = 'Done. Wednesday 13:00 to 17:00 is now clear water next week.'; draw(); return; }
+      const n = e.target.closest('[data-n]'); if (n) { const k = n.dataset.n; shown = k === 'tot' ? 'Total closed: ' + (v.build + v.learn + v.admin) + ' h. Build ' + v.build + ', Learn ' + v.learn + ', Admin ' + v.admin + '.' : k === 'bld' ? 'Build hours: ' + v.build + '. Open the table for categories.' : 'Interruptions: ' + v.interrupt + ' h logged, Wed 13:00 to 17:00 the heaviest.'; draw(); }
+    });
+    document.querySelectorAll('[data-cm]').forEach(b => b.addEventListener('click', () => { mode = b.dataset.cm; document.querySelectorAll('[data-cm]').forEach(x => x.setAttribute('aria-pressed', String(x === b))); draw(); }));
+    draw();
+  }
+
+  if (window.APPS_RENDERERS && window.hub && hub.flows) hub.flows.mount($('flows-mount'), { page: 'apps.html', renderers: window.APPS_RENDERERS });
+}
+</script>
+</body>
+</html>

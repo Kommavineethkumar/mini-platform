@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>First run 2</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#2f5bd3}a:hover{color:#1f3f9c}
+</style>
+</helmet>
+<div style="width: 1280px; height: 800px; box-sizing: border-box; background: #d5dbe8; padding: 24px; font-family: -apple-system, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif; color: #141418; overflow: hidden;">
+  <div style="width: 100%; height: 100%; border-radius: 12px; background: #fbfbfc; box-shadow: 0 0 0 .5px rgba(0,0,0,.18), 0 4px 12px rgba(0,0,0,.06), 0 30px 70px -20px rgba(0,0,0,.35); overflow: hidden; display: flex; flex-direction: column;">
+    <div style="height: 38px; flex: none; background: #ececef; border-bottom: 1px solid rgba(0,0,0,.10); display: flex; align-items: center; padding: 0 12px; gap: 8px;">
+      <span style="display: flex; gap: 8px;"><i style="width: 12px; height: 12px; border-radius: 50%; background: #ff5f57;"></i><i style="width: 12px; height: 12px; border-radius: 50%; background: #febc2e;"></i><i style="width: 12px; height: 12px; border-radius: 50%; background: #28c840;"></i></span>
+      <span style="flex: 1; text-align: center; font-size: 12px; color: #5d5f6c; padding-right: 52px;">Welcome to Mini</span>
+    </div>
+    <main style="flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 30px; padding: 0 80px;">
+      <div style="font: 600 12px/1 ui-monospace, Menlo, monospace; letter-spacing: .08em; text-transform: uppercase; color: #5d5f6c;">First run · step 2 of 3</div>
+      <h1 style="margin: 0; font-size: 56px; line-height: 1.2; letter-spacing: -.035em; font-weight: 700; text-align: center; max-width: 1060px;">I'm here for <span style="display: inline-block; border-bottom: 4px solid #2f6fe4; color: #1f3f9c;">Research</span> with <span style="display: inline-block; border-bottom: 4px solid #2f6fe4; color: #1f3f9c;">an agent beside me</span>.</h1>
+      <div style="display: flex; gap: 10px; flex-wrap: wrap; justify-content: center;">
+        <span style="display: inline-flex; align-items: center; min-height: 44px; padding: 0 20px; border-radius: 22px; background: rgba(47,111,228,.12); border: 1.5px solid #2f6fe4; color: #1f3f9c; font-size: 15px; font-weight: 700;">Research, chosen</span>
+        <span style="display: inline-flex; align-items: center; min-height: 44px; padding: 0 20px; border-radius: 22px; background: rgba(47,111,228,.12); border: 1.5px solid #2f6fe4; color: #1f3f9c; font-size: 15px; font-weight: 700;">An agent beside me, chosen</span>
+      </div>
+      <!-- preview of what will assemble -->
+      <div style="width: 560px; background: #ffffff; border: 1px solid rgba(0,0,0,.10); border-radius: 16px; padding: 16px; display: flex; flex-direction: column; gap: 10px;">
+        <div style="font: 600 11px/1 ui-monospace, Menlo, monospace; letter-spacing: .08em; text-transform: uppercase; color: #5d5f6c;">Your window will look like this</div>
+        <div style="height: 150px; background: #e6e7ec; border-radius: 10px; padding: 8px; display: flex; flex-direction: column; gap: 6px;">
+          <div style="flex: 1; display: grid; grid-template-columns: 3fr 2fr; gap: 6px;">
+            <div style="background: #fff; border-radius: 6px; padding: 8px; font-size: 12.5px; font-weight: 600; color: #3a3b44;">Browser<div style="margin-top: 8px; height: 8px; width: 70%; background: #e3e3e7; border-radius: 4px;"></div><div style="margin-top: 6px; height: 8px; width: 50%; background: #e3e3e7; border-radius: 4px;"></div></div>
+            <div style="background: #fff; border-radius: 6px; padding: 8px; font-size: 12.5px; font-weight: 600; color: #3a3b44;">Notes<div style="margin-top: 8px; height: 8px; width: 60%; background: #e3e3e7; border-radius: 4px;"></div></div>
+          </div>
+          <div style="height: 28px; background: rgba(219,102,15,.14); border-radius: 6px; font-size: 12.5px; font-weight: 600; color: #8a3706; display: flex; align-items: center; padding: 0 10px;">Agent, beside you and asking before it acts</div>
+        </div>
+        <div style="font-size: 13px; color: #3a3b44;">Browser, Notes and the Agent. Nothing installs until you press Begin.</div>
+      </div>
+      <div style="display: flex; gap: 14px; align-items: center;">
+        <a href="onboarding-1.dc.html" style="display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 22px; border-radius: 11px; border: 1px solid rgba(0,0,0,.18); background: #fff; color: #141418; font-size: 15px; font-weight: 600; text-decoration: none;">Change my answer</a>
+        <a href="onboarding-3.dc.html" style="display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 32px; border-radius: 11px; background: #2f6fe4; color: #ffffff; font-size: 15px; font-weight: 600; text-decoration: none;">Begin</a>
+      </div>
+    </main>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

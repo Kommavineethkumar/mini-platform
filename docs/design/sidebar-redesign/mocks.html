@@ -13,6 +13,7 @@
   --panel:light-dark(#ffffff,#19191d);--ringc:light-dark(rgba(255,255,255,.75),rgba(30,30,35,.85));
   --shc:light-dark(rgba(0,0,0,.38),rgba(0,0,0,.85));--spine:light-dark(rgba(0,0,0,.20),rgba(255,255,255,.22));
   --toast:light-dark(rgba(28,28,32,.93),rgba(246,246,248,.95));--toastink:light-dark(#f5f5f7,#111216);
+  --stk:light-dark(rgba(246,246,249,.88),rgba(32,32,38,.86));
   --c-blue:light-dark(#5b84d4,#7ba2f2);--c-orange:light-dark(#d68a3e,#eaa05e);--c-green:light-dark(#4a9c6a,#62bb85);
   --c-purple:light-dark(#8a70cf,#a98fe6);--c-gray:light-dark(#8a8d99,#8f92a0);
   --c-amber:light-dark(#d9a53a,#eab94f);--c-teal:light-dark(#26a8b5,#4cc3d6);
@@ -354,6 +355,152 @@ div.row{width:auto}
 .chk{display:flex;align-items:center;gap:10px;margin-bottom:14px;max-width:560px}
 .chk b{width:14px;height:14px;border-radius:4px;box-shadow:inset 0 0 0 1.5px var(--hair2);flex:none}
 .chk .sk{margin:0;flex:1}
+/* ---------- round 2: switches, preview, shared header and toggle ---------- */
+.rounds{margin:0 0 10px}
+.dirs.r2{grid-template-columns:repeat(4,1fr);max-width:560px}
+@media (max-width:719px){.dirs.r2{grid-template-columns:repeat(4,1fr)}.dirs.r2 button{padding:0 2px}.dirs.r2 b{margin-right:4px}}
+.pane{position:relative}
+.cols-ghost{position:absolute;inset:0;z-index:4;display:flex;background:var(--panel);pointer-events:none}
+.pane.pv::before,.pcol.pv::before{content:"Preview";position:absolute;z-index:5;padding:2px 8px;border-radius:99px;background:var(--toast);color:var(--toastink);font-size:11px;font-weight:600;pointer-events:none;box-shadow:0 4px 12px -4px rgba(0,0,0,.35)}
+.pane.pv::before{top:54px;right:16px}
+.pcol.pv::before{top:38px;right:10px}
+.pane.pv .pg,.pcol.pv .pb{opacity:.74}
+.pg,.pb{transition:opacity .15s}
+.tgl{height:22px;padding:0 8px;border:0;border-radius:6px;background:transparent;color:var(--muted);font-size:11.5px;font-weight:550;display:inline-flex;align-items:center;gap:4px;flex:none}
+.tgl:hover{background:var(--fill2);color:var(--ink)}
+.tgl[aria-pressed=true]{background:var(--sel);color:var(--ink);box-shadow:inset 0 0 0 1px var(--selline)}
+.rmh{display:flex;align-items:center;gap:8px;padding:6px 12px 6px 16px;min-height:34px}
+.rmt{font-size:13px;font-weight:650}
+.rmn{font-weight:620;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.notes .cov{margin:0 0 4px;font-size:13px;font-weight:600}
+.takes.w2{grid-template-columns:96px minmax(0,1fr)}
+
+/* ---------- F rooms ---------- */
+.mini{position:relative;z-index:2;display:block;padding:3px;border-radius:11px;background:color-mix(in srgb,var(--rc) 10%,var(--fill));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--rc) 26%,var(--hair))}
+.mini.big{height:110px;margin:2px 12px 0}
+.mini.sm{flex:none;width:104px;height:48px;padding:2px;border-radius:8px}
+.mcells{display:flex;height:100%}
+.mcell{position:relative;flex:1 1 0;margin:0 1.5px;border-radius:7px;background:var(--panel);box-shadow:0 0 0 .5px var(--hair2);padding:7px 7px 0;overflow:hidden;display:flex;flex-direction:column;gap:5px;transition:box-shadow .2s,background-color .2s,opacity .2s}
+.mcell:first-of-type{margin-left:0}.mcell:last-of-type{margin-right:0}
+.mini.big .mcell{cursor:default}
+.mini.big .mcell:hover{background:color-mix(in srgb,var(--ac) 5%,var(--panel))}
+.mcell.f{background:color-mix(in srgb,var(--ac) 8%,var(--panel));box-shadow:0 0 0 1.5px var(--ac),0 2px 8px -2px color-mix(in srgb,var(--ac) 40%,transparent)}
+.mhd{display:flex;align-items:center;gap:4px;min-width:0;font-size:9.5px;line-height:12px;font-weight:600;color:var(--ink2)}
+.mhd .fv{width:12px;height:12px;border-radius:3.5px;font-size:7.5px}
+.mhd .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mhero{display:block;flex:1;min-height:10px;border-radius:4px;background:linear-gradient(135deg,color-mix(in srgb,var(--ac) 26%,var(--fill2)),color-mix(in srgb,var(--ac) 8%,var(--fill)))}
+.mln{display:block;flex:none;height:4px;border-radius:2px;background:color-mix(in srgb,var(--ac) 22%,var(--fill2))}
+.mln.s{width:58%;margin-bottom:7px}
+.mini.sm .mcell{padding:4px}
+.mini.sm .mln,.mini.sm .mhd .t{display:none}
+.mini.sm .mhd .fv{width:10px;height:10px;font-size:6.5px}
+.mini.sm .mhero{min-height:6px}
+.mini.zoom .mcell:not(.f){opacity:.5}
+.mgrip{flex:none;position:relative;width:0;cursor:col-resize;touch-action:none;z-index:2}
+.mgrip::before{content:"";position:absolute;top:0;bottom:0;left:-6px;width:12px}
+.mgrip::after{content:"";position:absolute;top:32%;bottom:32%;left:-1.5px;width:3px;border-radius:2px;background:var(--ink);opacity:0;transition:opacity .15s}
+.mgrip:hover::after,.mgrip:focus-visible::after,.mgrip.drag::after{opacity:.38}
+.mcell.drop{box-shadow:inset 0 0 0 2px var(--ac)}
+.mcell.drop-l{background:color-mix(in srgb,var(--ac) 14%,var(--panel));box-shadow:inset 5px 0 0 var(--ac),0 0 0 .5px var(--hair2)}
+.mcell.drop-r{background:color-mix(in srgb,var(--ac) 14%,var(--panel));box-shadow:inset -5px 0 0 var(--ac),0 0 0 .5px var(--hair2)}
+.rmc{display:flex;align-items:center;gap:8px;margin:0 8px 2px;padding:8px 8px 4px;min-height:34px}
+.rmc .rmn{font-size:14px;font-weight:650}
+.rmr{display:flex;align-items:center;gap:10px;margin:0 8px 4px;padding:6px 8px;border-radius:10px;color:var(--ink);transition:background-color .15s}
+.rmr:hover{background:var(--fill)}
+.rmr:active{background:var(--fill2)}
+.rmx{flex:1;display:flex;flex-direction:column;gap:2px;min-width:0}
+.rml{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rmv{position:relative;display:block;height:6px;margin-top:4px;border-radius:3px;background:var(--fill2)}
+.rmv i{position:absolute;top:1px;width:4px;height:4px;margin-left:-2px;border-radius:50%;background:var(--sc)}
+.rmv b{position:absolute;top:-1px;bottom:-1px;right:0;width:1.5px;border-radius:1px;background:var(--red)}
+.nd{display:inline-block;width:6px;height:6px;margin-left:6px;border-radius:50%;background:var(--accent);vertical-align:middle;animation:pulse 2.4s ease-out infinite;--sc:var(--accent)}
+.hall{margin:6px 8px 0}
+
+/* ---------- G lanes ---------- */
+.lanes{display:grid;align-items:stretch;padding:0 6px;transition:grid-template-columns .36s cubic-bezier(.2,.8,.2,1)}
+.ln{position:relative;min-width:0;overflow:clip;border-radius:9px;transition:background-color .3s;animation:fadein .3s backwards}
+.ln+.ln{border-left:1px solid var(--hair);border-radius:0 9px 9px 0}
+.ln.f{background:color-mix(in srgb,var(--ac) 9%,transparent)}
+.lnh{position:sticky;top:0;z-index:3;display:flex;align-items:center;gap:6px;width:100%;height:32px;padding:0 8px;border:0;border-radius:0;background:var(--stk);-webkit-backdrop-filter:blur(12px) saturate(1.6);backdrop-filter:blur(12px) saturate(1.6);font-size:12px;font-weight:600;text-align:left;color:var(--ink2)}
+.ln.f .lnh{color:var(--ink);background:color-mix(in srgb,var(--ac) 14%,var(--stk))}
+.lnh .t{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lnh .fv{width:16px;height:16px}
+.lnb{padding:4px 2px 8px 0}
+.lns{position:relative;margin:0 0 5px;padding-left:7px;outline-offset:-1px}
+.lns::before{content:"";position:absolute;left:1px;top:2px;bottom:2px;width:2px;border-radius:1px;background:var(--sc)}
+.lnn{position:absolute;left:9px;top:-7px;z-index:2;max-width:calc(100% - 12px);padding:0 6px;border-radius:99px;background:var(--toast);color:var(--toastink);font-size:10px;line-height:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;opacity:0;pointer-events:none;transition:opacity .15s}
+.lns:hover .lnn,.lns:focus-within .lnn,.lns:focus .lnn{opacity:1}
+.lnr{display:flex;align-items:center;gap:6px;height:28px;padding:0 5px 0 3px;border-radius:6px;font-size:12px;white-space:nowrap}
+.lnr:hover{background:var(--fill)}
+.lnr.sel{background:var(--sel);box-shadow:inset 0 0 0 1px var(--selline);font-weight:560}
+.ln.f .lnr.sel{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ac) 45%,var(--selline))}
+.lnr .t{flex:1;overflow:hidden;text-overflow:ellipsis}
+.lnr .fv{width:14px;height:14px;border-radius:4px;font-size:8.5px}
+.lnr.needs .t{color:var(--accent-ink);font-weight:600}
+.lnr .pm{margin-left:2px}
+
+/* ---------- H journal ---------- */
+.jnw{display:flex;align-items:flex-start;gap:8px;margin:2px 10px 10px;padding:9px 10px;border-radius:10px;background:color-mix(in srgb,var(--accent) 9%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 38%,transparent);font-size:13px;line-height:1.7}
+.jnw>span{margin-top:3px;color:var(--accent-ink)}
+.jnw p{flex:1;margin:0;color:var(--ink)}
+.jnp{display:grid;grid-template-columns:48px minmax(0,1fr);margin:0 8px 2px 0;padding:6px 8px 6px 0;border-radius:0 10px 10px 0;transition:opacity .25s,background-color .25s}
+.jnp.lit{background:var(--fill)}
+.jnp.dim{opacity:.55}
+.jnp.dim:hover,.jnp.dim:focus-within{opacity:.92}
+.jnt{padding:3px 8px 0 0;text-align:right;font-size:10.5px;line-height:15px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.jnp p{margin:0;font-size:13px;line-height:1.85;color:var(--ink2)}
+.jnp.lit p{color:var(--ink)}
+.jnn p{font-size:12px;font-style:italic;color:var(--muted)}
+.jnc{display:inline-flex;align-items:center;gap:5px;max-width:100%;height:22px;margin:0 1px;padding:0 8px 0 3px;border:0;border-radius:99px;background:var(--fill2);box-shadow:inset 0 0 0 1px var(--hair);color:var(--ink);font-size:12px;font-weight:500;line-height:1;vertical-align:middle;white-space:nowrap}
+.jnc:hover{background:var(--sel)}
+.jnc .t{overflow:hidden;text-overflow:ellipsis}
+.jnc .fv{width:16px;height:16px;border-radius:99px;font-size:9px}
+.jnc.on{background:color-mix(in srgb,var(--ac) 16%,transparent);box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--ac) 70%,transparent)}
+.jnc.needs{color:var(--accent-ink);font-weight:600}
+.jnin{flex:none;padding:8px 10px 10px;border-top:1px solid var(--hair);margin:0}
+.jnin input{display:block;width:100%;height:32px;border:0;border-radius:9px;background:var(--fill2);box-shadow:inset 0 0 0 1px var(--hair);padding:0 10px;font:inherit;color:var(--ink)}
+.jnin input::placeholder{color:var(--faint)}
+
+/* ---------- I tape ---------- */
+.tp{padding-right:20px}
+.tpb{position:relative;margin:0 0 6px 10px;padding-left:9px}
+.tpb::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;border-radius:2px;background:var(--sc)}
+.tpl{position:sticky;top:0;z-index:3;display:flex;align-items:center;gap:6px;height:24px;margin-left:-9px;padding:0 6px 0 9px;font-size:11px;font-weight:650;color:var(--ink2);background:var(--stk);-webkit-backdrop-filter:blur(12px) saturate(1.6);backdrop-filter:blur(12px) saturate(1.6);border-radius:0 6px 6px 0}
+.tpb .fold>.fi{padding:2px 2px 0}
+.tpl .t{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tpl:hover{color:var(--ink)}
+.tpn{display:flex;align-items:center;gap:6px;height:20px;padding:0 0 0 10px;color:var(--red);font-size:10.5px;font-weight:650}
+.tpn::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--red);flex:none}
+.tpn i{flex:1;height:1px;background:var(--red);opacity:.6}
+.tpf{position:relative;height:64px;margin:0 0 4px;border-radius:8px;background:var(--panel);box-shadow:0 0 0 .5px var(--hair2),0 1px 2px rgba(0,0,0,.08);overflow:hidden;transition:height .3s cubic-bezier(.2,.8,.2,1),background-color .2s,box-shadow .2s}
+.tpf:hover{box-shadow:0 0 0 .5px var(--hair2),0 0 0 1.5px color-mix(in srgb,var(--ac,var(--accent)) 50%,transparent)}
+.tpf.sel{box-shadow:0 0 0 1.5px var(--ac,var(--accent))}
+.tpf.sl{height:12px;background:color-mix(in srgb,var(--fc) 36%,var(--fill2));box-shadow:none}
+.tpf.sl:hover,.tpf.sl:focus-visible{height:64px;background:var(--panel);box-shadow:0 0 0 .5px var(--hair2),0 0 0 1.5px color-mix(in srgb,var(--ac,var(--accent)) 50%,transparent)}
+.tpf .sn,.tpf .ft{transition:opacity .2s}
+.tpf.sl .sn,.tpf.sl .ft{opacity:0}
+.tpf.sl:hover .sn,.tpf.sl:hover .ft,.tpf.sl:focus-visible .sn,.tpf.sl:focus-visible .ft{opacity:1}
+.sn{position:absolute;inset:0;padding:0 7px;display:flex;flex-direction:column;gap:4px}
+.sn::before{content:"";flex:none;height:8px;margin:0 -7px 2px;background:color-mix(in srgb,var(--fc) 20%,var(--fill2))}
+.sn i{display:block;flex:none;height:5px;border-radius:3px;background:color-mix(in srgb,var(--fc) 34%,var(--fill2))}
+.sn i.hr{height:15px;border-radius:4px;background:color-mix(in srgb,var(--fc) 52%,var(--fill))}
+.sn i.bb.r{align-self:flex-end;background:color-mix(in srgb,var(--fc) 52%,var(--fill))}
+.ft{position:absolute;left:0;right:0;bottom:0;display:flex;align-items:center;gap:6px;padding:11px 7px 3px;font-size:11px;line-height:14px;background:linear-gradient(transparent,var(--panel) 58%)}
+.ft .t{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:550}
+.ft .m{font-size:10px}
+.tpf .pm{position:absolute;top:10px;right:6px}
+.tpg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:0 0 0 10px}
+.tpg .tpf{margin:0}
+.tpg .tpf::before{content:"";position:absolute;left:0;right:0;top:0;height:2px;z-index:2;background:var(--sc)}
+.tpg .ft{font-size:10px;padding:10px 5px 3px}
+.tpg .ft .m{display:none}
+.tpg .sn{padding:0 5px}
+.tpg .sn::before{margin:0 -5px 2px}
+.tps{position:absolute;right:3px;top:44px;bottom:12px;width:12px;z-index:4;touch-action:none;cursor:ns-resize}
+.tps::before{content:"";position:absolute;left:5.5px;top:0;bottom:0;width:1px;background:var(--hair2)}
+.tps .sg{position:absolute;left:1px;top:0;width:10px;height:26px;border-radius:5px;background:var(--panel);box-shadow:0 0 0 .5px var(--hair2),0 1px 3px rgba(0,0,0,.25)}
+.tps .sg b{position:absolute;right:15px;top:5px;padding:0 7px;border-radius:99px;background:var(--toast);color:var(--toastink);font-size:11px;line-height:16px;font-weight:600;white-space:nowrap;opacity:0;transform:translateX(4px);pointer-events:none;transition:opacity .15s,transform .2s}
+.tps:hover .sg b,.tps.on .sg b{opacity:1;transform:none}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 
@@ -361,7 +508,7 @@ div.row{width:auto}
   <header class="head">
     <div>
       <h1>Mini sidebar directions</h1>
-      <p>Five ways to fold Day, Stacks and Arc-style tabs into one sidebar: four starting points, and a fifth that combines the two we liked best. Same sample workspace in each. Click around.</p>
+      <p>Two rounds of sidebar ideas. Round 1 folds Day, Stacks and Arc-style tabs into one list (five directions). Round 2 is bolder: four sidebars that each do one thing a tab list cannot. Same sample workspace throughout. Click around.</p>
     </div>
     <div class="seg" id="appearance" role="group" aria-label="Appearance">
       <button type="button" data-theme-set="light" aria-pressed="false">Light</button>
@@ -370,7 +517,17 @@ div.row{width:auto}
     </div>
   </header>
 
-  <nav class="seg dirs" id="dirs" role="tablist" aria-label="Sidebar direction">
+  <div class="seg rounds" id="rounds" role="group" aria-label="Design round">
+    <button type="button" data-round="2" aria-pressed="true">Round 2 · Bold</button>
+    <button type="button" data-round="1" aria-pressed="false">Round 1</button>
+  </div>
+  <nav class="seg dirs r2" id="dirs2" role="tablist" aria-label="Round 2 concept">
+    <button type="button" role="tab" data-dir="rooms"><b>F</b>Rooms</button>
+    <button type="button" role="tab" data-dir="lanes"><b>G</b>Lanes</button>
+    <button type="button" role="tab" data-dir="journal"><b>H</b>Journal</button>
+    <button type="button" role="tab" data-dir="tape"><b>I</b>Tape</button>
+  </nav>
+  <nav class="seg dirs" id="dirs" role="tablist" aria-label="Round 1 direction" hidden>
     <button type="button" role="tab" data-dir="combined"><b>E</b>Thread + Lens</button>
     <button type="button" role="tab" data-dir="thread"><b>A</b>Thread</button>
     <button type="button" role="tab" data-dir="deck"><b>B</b>Deck</button>
@@ -431,12 +588,9 @@ div.row{width:auto}
   <section class="notes" aria-live="polite">
     <div class="nh"><h2 id="nTitle"></h2><span class="badge" id="nRec" hidden>Recommended</span></div>
     <p id="nIdea"></p>
-    <dl class="takes">
-      <dt>Day</dt><dd id="nDay"></dd>
-      <dt>Stacks</dt><dd id="nStacks"></dd>
-      <dt>Arc tabs</dt><dd id="nArc"></dd>
-    </dl>
-    <p class="bt"><b>Best for:</b> <span id="nBest"></span></p>
+    <div class="cov" id="nCov" hidden>Covers</div>
+    <dl class="takes" id="nTakes"></dl>
+    <p class="bt" id="nBestWrap"><b>Best for:</b> <span id="nBest"></span></p>
     <p class="bt"><b>Trade-off:</b> <span id="nTrade"></span></p>
     <p class="bt" id="nTryWrap" hidden><b>Try:</b> <span id="nTry"></span></p>
   </section>
@@ -549,7 +703,7 @@ const SCN={
   split:{hash:'combined-split',focus:0,panes:[{app:'browser',item:'pr',w:1.4},{app:'notes',item:'dn',w:1}]},
   split3:{hash:'combined-split3',focus:0,panes:[{app:'browser',item:'pr',w:1.2},{app:'notes',item:'dn',w:1},{app:'agent',item:'ch1',w:.9}]}
 };
-const SCN_BY_HASH={};Object.keys(SCN).forEach(k=>SCN_BY_HASH[SCN[k].hash]=k);
+const SCN_BY_HASH=Object.create(null);Object.keys(SCN).forEach(k=>SCN_BY_HASH[SCN[k].hash]=k);
 
 /* ---------- icons ---------- */
 const I={
@@ -575,7 +729,9 @@ const I={
   cal:'<rect x="2.5" y="3.5" width="11" height="10" rx="2"/><path d="M2.5 6.5h11M5.5 2v3M10.5 2v3"/>',
   chat:'<path d="M3 5a1.5 1.5 0 0 1 1.5-1.5h7A1.5 1.5 0 0 1 13 5v4.5a1.5 1.5 0 0 1-1.5 1.5H7.5L4.5 13.5V11A1.5 1.5 0 0 1 3 9.5z"/>',
   play:'<circle cx="8" cy="8" r="5.5"/><path d="M6.8 5.8l3.4 2.2-3.4 2.2z"/>',
-  rules:'<path d="M6 4.5h7M6 8h7M6 11.5h7"/><path d="M3 4.5h.01M3 8h.01M3 11.5h.01"/>'
+  rules:'<path d="M6 4.5h7M6 8h7M6 11.5h7"/><path d="M3 4.5h.01M3 8h.01M3 11.5h.01"/>',
+  grid:'<rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/>',
+  lanes:'<rect x="2.5" y="3" width="4" height="10" rx="1.2"/><rect x="9.5" y="3" width="4" height="10" rx="1.2"/>'
 };
 const ic=(n,s=16)=>`<svg class="ic" width="${s}" height="${s}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[n]}</svg>`;
 
@@ -590,7 +746,7 @@ const E_=()=>st.dir==='combined';
 const focusApp=()=>st.e.panes[st.e.focus].app, focusItem=()=>st.e.panes[st.e.focus].item;
 const onScr=a=>st.e.panes.some(p=>p.app===a), paneIdx=id=>st.e.panes.findIndex(p=>p.item===id);
 const lensOf=d=>d==='combined'?(st.userLens[focusApp()]||APPS[focusApp()].lens):st.lensBy[d];
-const curSel=()=>E_()?focusItem():st.tab;
+const curSel=()=>E_()?focusItem():R2_()?r2Item():st.tab;
 const isDay=()=>st.dir==='thread'||(st.dir==='combined'&&lensOf('combined')==='day');
 const sb=$('#sb'),body=$('#body');
 let tT=0,liveN=0,rbKey='',flipN=0,colSig='',mapSig='';
@@ -612,30 +768,135 @@ function loadScn(k){
 }
 loadScn('browser');
 
+/* ================= ROUND 2: shared data and window model =================
+   Round 2 has four concepts (F Rooms, G Lanes, H Journal, I Tape). They share one window model, st.r:
+   the current ROOM (one per stack: a saved arrangement of panes), which pane is focused, and whether the
+   window is "zoomed" on that pane. The five scenarios map onto it as simply as possible:
+     Browser -> Sidebar redesign, zoomed on its Browser pane      Split: Browser + Notes -> Interview prep (Browser | Notes)
+     Notes   -> Audit queue, zoomed on its Notes pane             Split: 3 panes        -> Audit queue (Browser | Notes | Agent)
+     Agent   -> Audit queue, zoomed on its Agent pane
+   "Zoomed" means the window shows only the focused pane while the sidebar still knows the whole room.
+   Clicking a room in Rooms un-zooms and shows all of that room's panes. All four concepts read the same
+   st.r, so switching concept keeps the window as it is. */
+APPS.editor={name:'Editor',l:'E',c:'#8a70cf',v:'var(--c-purple)',lens:'day',acts:[]};
+const R2=['rooms','lanes','journal','tape'];
+/* items only round 2 uses: more editor files for the Sidebar room and a checklist note for Interview prep (in no round-1 list) */
+const R2X=[];
+[{id:'smts',title:'sidebarModel.ts',url:'mini://editor/ui/shell/src/state/sidebarModel.ts',l:'E',c:'#2f9aa6',last:P(14,18),kind:'editor',stack:'sidebar'},
+ {id:'lyts',title:'layout.ts',url:'mini://editor/ui/shell/src/state/layout.ts',l:'E',c:'#2f9aa6',last:P(13,58),kind:'editor',stack:'sidebar'},
+ {id:'bp',title:'Blind 75 checklist',url:'mini://notes/blind-75-checklist',l:'N',c:'#d9a53a',last:P(9,30),kind:'notes',stack:'prep'}
+].forEach(t=>{t.appId=t.kind==='notes'?'notes':'editor';t.sc=SC(SBY[t.stack]);ALL[t.id]=t;R2X.push(t)});
+ALL['run:r1'].last=NOW;ALL['run:r2'].last=P(11,28);
+const r2App=t=>t.kind==='editor'?'editor':t.appId;
+const tabsOf=s=>s.tabs.concat(R2X.filter(x=>x.stack===s.id));
+/* a room is a stack's saved arrangement: panes left to right, w is the width weight */
+const ROOMS={
+  sidebar:{panes:[{app:'browser',item:'pr',w:1.3},{app:'editor',item:'tsx',w:1}]},
+  audit:{panes:[{app:'browser',item:'es',w:1.2},{app:'notes',item:'ad',w:1},{app:'agent',item:'run:r2',w:.9}]},
+  webkit:{panes:[{app:'browser',item:'wk',w:1}]},
+  prep:{panes:[{app:'browser',item:'ts',w:1},{app:'notes',item:'bp',w:1}]}
+};
+/* visits today = when each tab was last touched, plus when the stretch began */
+const VIS={};D.stacks.forEach(s=>{VIS[s.id]=Array.from(new Set([firstOf(s)].concat(tabsOf(s).map(t=>t.last)))).sort((a,b)=>a-b)});
+const R2SCN={
+  browser:{room:'sidebar',focus:0,zoom:true},notes:{room:'audit',focus:1,zoom:true},agent:{room:'audit',focus:2,zoom:true},
+  split:{room:'prep',focus:0},split3:{room:'audit',focus:0}
+};
+const R2SFX={browser:'',notes:'-notes',agent:'-agent',split:'-split',split3:'-split3'};
+const R2_=()=>R2.includes(st.dir);
+const AD=()=>E_()||R2_();
+st.r={scn:'browser',room:'sidebar',zoom:true,dirty:false,flat:false,zip:false,every:false,sheet:false,prev:null,live:{},vis:{},last:{},notes:[],noteN:0,draft:''};
+function loadScn2(k){
+  const s=R2SCN[k],r=st.r;
+  r.scn=k;r.room=s.room;r.zoom=!!s.zoom;r.dirty=false;r.flat=false;r.zip=false;r.every=false;r.sheet=false;r.prev=null;
+  D.stacks.forEach(x=>{r.live[x.id]={panes:ROOMS[x.id].panes.map(p=>Object.assign({},p)),focus:0};r.vis[x.id]=VIS[x.id].slice();r.last[x.id]=lastOf(x)});
+  r.live[s.room].focus=s.focus;r.last[s.room]=NOW;
+}
+loadScn2('browser');
+const rm=()=>st.r.live[st.r.room];
+const r2Item=()=>rm().panes[rm().focus].item, r2FocusApp=()=>rm().panes[rm().focus].app;
+/* what the window shows: the whole room, or only its focused pane while zoomed */
+const r2Win=()=>{const m=rm();return st.r.zoom&&m.panes.length>1?{panes:[m.panes[m.focus]],focus:0}:{panes:m.panes,focus:m.focus}};
+const onScr2=a=>r2Win().panes.some(p=>p.app===a);
+const winPanes=()=>E_()?st.e.panes:R2_()?r2Win().panes:[];
+const winFocus=()=>E_()?st.e.focus:R2_()?r2Win().focus:0;
+/* a pane glyph for rows that are on screen (Journal chips, Tape frames) and for a room's own tabs (Rooms) */
+const winMark=id=>{const w=r2Win(),n=w.panes.length,i=w.panes.findIndex(p=>p.item===id);return n>1&&i>=0?pmark(i,n,w.focus):''};
+const roomMark=id=>{
+  const m=rm(),n=m.panes.length,t=ALL[id];if(n<2||!t||t.stack!==st.r.room)return '';
+  let i=m.panes.findIndex(p=>p.item===id);if(i<0)i=m.panes.findIndex(p=>p.app===r2App(t));
+  return i>=0?pmark(i,n,m.focus):'';
+};
+/* short names for chips, lane headers and the like */
+const JT={pr:'PR #212',tsx:'Sidebar.tsx',arc:'Arc help: Spaces',dn:'Day + Stacks notes',es:'Elasticsearch bulk API',rb:'Ring buffer vs durable queue',ad:'ADMP audit design',wk:'webkit2gtk docs',wry:'wry #1208',lp:'Linux packaging',ts:'Two Sum',bfs:'Graph BFS patterns',hn:'Hacker News',yt:'WWDC session',wx:'Weather',smts:'sidebarModel.ts',lyts:'layout.ts',bp:'Blind 75 checklist',sn:'Standup Dec 3',ch1:'Chat: sidebar ideas',se1:'Session: Mini repo','run:r1':'summarising 6 PRs','run:r2':'push audit-batch'};
+const jt=id=>JT[id]||(ALL[id]&&ALL[id].title)||id;
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const tmin=m=>clk(m)+' '+ap(m);
+st.last={1:'combined',2:'rooms'};
+const NOTES2={
+  rooms:{t:'F · Rooms',rec:'My pick',
+    idea:`The sidebar is a miniature of your screen. A stack is not a folder of tabs but a room: a saved arrangement of panes, Browser beside Editor say. Each room is drawn as a tiny diagram of its split, and clicking one rebuilds the whole screen. The room you are in sits on top, drawn large, and is the pane map.`,
+    tl:`Rooms are ordered by when you were last in them, each with a small visit strip.`,
+    gr:`Rooms are the groups; tabs live in the pane that showed them.`,
+    fl:`Pull down past the top (or ⌘-click a room, or use All tabs) to flatten every tab of every room into one list.`,
+    ap:`The focused pane's cell is lit and its tabs list first under the miniature.`,
+    sp:`The miniature is the split: drag a row onto a half to open it there, drag a cell edge to resize.`,
+    try:`Click another room and watch its miniature grow into the top slot as the screen rebuilds. Drag the edge between two cells to resize the panes, drag a tab row onto the left or right half of a cell, flip All tabs (or pull the list down), or step through the scenarios above the window.`,
+    trade:`A room is a saved layout, so every stack now has to remember its panes, which Mini does not store yet.`},
+  lanes:{t:'G · Lanes',
+    idea:`The sidebar splits the way the screen splits. One pane: one lane. Two panes: the sidebar divides into two narrow lanes, each sitting above its pane's side and listing that pane's own trail (back history plus tabs opened from it) as a thread. Merge panes and the lanes zip back together.`,
+    tl:`Each lane is a trail in time, newest at top.`,
+    gr:`Lanes group by where things are on screen; stacks show as coloured lane segments.`,
+    fl:`One lane (a single pane) is the flat list; Zip and Unzip merge and split the lanes.`,
+    ap:`The focused lane widens, and its app's accent runs down it.`,
+    sp:`This is the whole idea.`,
+    try:`Step the scenario from Browser to Split: Browser + Notes to Split: 3 panes and watch the lanes divide. Click a lane or a row to focus its pane, press Zip to merge the lanes into one timeline, and hover a rail segment to see its stack.`,
+    trade:`The most striking to watch, but it gets tight at three panes (about 90 px a lane).`},
+  journal:{t:'H · Journal',
+    idea:`The agent keeps the sidebar as a short running diary of your day, written as plain sentences with your tabs and notes as chips inside them: "Since 1:50 you've been on the sidebar redesign: PR #212 on the left, Sidebar.tsx on the right." Every chip opens the thing, and you can talk back in the margin.`,
+    tl:`The diary is the timeline, a paragraph per stretch of work.`,
+    gr:`Paragraphs are the groups.`,
+    fl:`An "Everything" toggle lists every chip as rows.`,
+    ap:`The paragraph about the focused app is lit and reworded for that app.`,
+    sp:`Chips show which pane they are in; the current paragraph names the split.`,
+    try:`Click a chip to open it. Switch scenarios and read how the top line rewords itself, try Everything, then type in the margin at the bottom and press Enter.`,
+    trade:`The warmest of the four, but it depends on the agent writing it correctly.`},
+  tape:{t:'I · Tape',
+    idea:`Time as a physical scrubber. The sidebar is a vertical film strip of page snapshots, coloured in bands by stack. Scrolling the strip scrubs time; hovering a frame previews that page in the pane behind it, without opening it. Let go to go there.`,
+    tl:`The tape itself.`,
+    gr:`Colour bands along the tape; a band's label folds it.`,
+    fl:`The grid button (or a pinch) turns the tape into a contact sheet of all frames.`,
+    ap:`Frames of the apps that are not on screen become thin slivers that open on hover.`,
+    sp:`Hover-preview goes to the focused pane; each frame on screen shows its pane mark.`,
+    try:`Hover a frame to preview it in the pane behind, and click to open it. Scroll the tape or drag the handle on its right edge to see the time, click a band label to fold it, press Sheet for the contact sheet, and switch scenarios to watch other apps' frames shrink to slivers.`,
+    trade:`The most fun to use, but heavy to build: it needs live page snapshots.`}
+};
+
 /* ---------- shared fragments ---------- */
 const fv=t=>`<span class="fv" style="--fc:${t.c}">${t.l}</span>`;
 const fan=tabs=>`<span class="fan">${tabs.slice(0,3).map((t,i)=>`<i style="--fc:${t.c};--i:${i}"></i>`).join('')}</span>`;
 const selc=id=>curSel()===id?' sel':'';
 /* E only: dim rows whose app is not on screen, mark rows open in a pane, join the focused first pane to the sidebar edge */
 const PN={2:['left','right'],3:['left','middle','right']};
-const pmark=(i,n)=>{
+const pmark=(i,n,fo=st.e.focus)=>{
   const cw=13/n;let g='<rect x=".5" y=".5" width="13" height="10" rx="2.2"/>';
   for(let k=1;k<n;k++)g+=`<path d="M${(.5+cw*k).toFixed(2)} .5v10"/>`;
   g+=`<rect x="${(.5+cw*i+1.4).toFixed(2)}" y="2.4" width="${(cw-2.8).toFixed(2)}" height="6.2" rx="1" fill="currentColor" stroke="none"/>`;
   const w='In '+PN[n][i]+' pane';
-  return `<span class="pm${st.e.focus===i?' f':''}" title="${w}" role="img" aria-label="${w}"><svg class="ic" width="14" height="11" viewBox="0 0 14 11" fill="none" stroke="currentColor" stroke-width="1" aria-hidden="true">${g}</svg></span>`;
+  return `<span class="pm${fo===i?' f':''}" title="${w}" role="img" aria-label="${w}"><svg class="ic" width="14" height="11" viewBox="0 0 14 11" fill="none" stroke="currentColor" stroke-width="1" aria-hidden="true">${g}</svg></span>`;
 };
 function eBits(id,app){
+  if(R2_())return{c:'',a:` data-app="${app}"`,m:st.dir==='rooms'?roomMark(id):winMark(id)};
   if(!E_())return{c:'',a:'',m:''};
   const n=st.e.panes.length,i=n>1?paneIdx(id):-1;
   return{c:(onScr(app)?'':' dim')+(n>1&&st.e.focus===0&&curSel()===id?' join':''),a:` data-app="${app}"`,m:i>=0?pmark(i,n):''};
 }
-const tabRow=(t,o={})=>{const x=eBits(t.id,t.appId);return `<div class="row tab${selc(t.id)}${x.c}" role="button" tabindex="0" data-act="tab" data-id="${t.id}" data-key="${t.id}"${x.a} style="--sc:${t.sc}">${fv(t)}<span class="t">${t.title}</span>${o.dot&&t.stack?'<i class="sdot"></i>':''}${x.m}<span class="m num tab-m">${clk(t.last)}</span><button class="x" type="button" data-act="close" aria-label="Close tab">${ic('x',12)}</button></div>`};
-const runRow=r=>{const x=eBits('run:'+r.id,'agent'),a=E_()?` role="button" tabindex="0" data-act="tab" data-id="run:${r.id}"`:'';return `<div class="run${r.needs?' needs':''}${E_()?selc('run:'+r.id):''}${x.c}"${a} data-key="run:${r.id}"${x.a}><span class="ri">${ic('spark',14)}</span><span class="rt" data-live="${r.id}">${r.lines[0]}</span>${x.m}${r.needs?'<button class="btn acc" type="button" data-act="review">Review</button>':`<span class="m num">${r.pct}%</span><i class="bar" style="--p:${r.pct}%"></i>`}</div>`};
+const tabRow=(t,o={})=>{const x=eBits(t.id,t.appId);return `<div class="row tab${selc(t.id)}${x.c}" role="button" tabindex="0" data-act="tab" data-id="${t.id}" data-key="${t.id}"${x.a} style="--sc:${t.sc}">${fv(t)}<span class="t">${t.title}</span>${o.dot&&t.stack?'<i class="sdot"></i>':o.dotAll?'<i class="sdot" style="--sc:var(--c-gray)"></i>':''}${x.m}<span class="m num tab-m">${clk(t.last)}</span><button class="x" type="button" data-act="close" aria-label="Close tab">${ic('x',12)}</button></div>`};
+const runRow=r=>{const x=eBits('run:'+r.id,'agent'),a=AD()?` role="button" tabindex="0" data-act="tab" data-id="run:${r.id}"`:'';return `<div class="run${r.needs?' needs':''}${AD()?selc('run:'+r.id):''}${x.c}"${a} data-key="run:${r.id}"${x.a}><span class="ri">${ic('spark',14)}</span><span class="rt" data-live="${r.id}">${r.lines[0]}</span>${x.m}${r.needs?'<button class="btn acc" type="button" data-act="review">Review</button>':`<span class="m num">${r.pct}%</span><i class="bar" style="--p:${r.pct}%"></i>`}</div>`};
 const runsOf=s=>D.runs.filter(r=>r.stack===s.id).map(runRow).join('');
 const fold=(key,open,inner,cls='')=>`<div class="fold${open?' open':''} ${cls}" data-k="${key}"><div class="fi">${inner}</div></div>`;
 const toast=(msg,ms=2300)=>{const el=$('#toast');el.textContent=msg;el.classList.add('on');clearTimeout(tT);tT=setTimeout(()=>el.classList.remove('on'),ms)};
-const looseTray=(cls='')=>`<div class="tray ${cls}"><button class="row" type="button" data-act="loose" data-key="g:loose" aria-expanded="${st.looseOpen}"><span class="fan sq">${D.loose.map((t,i)=>`<i style="--fc:${t.c};--i:${i}"></i>`).join('')}</span><span class="t">${D.loose.length} loose tabs</span><span class="chev">${ic('chevD',12)}</span></button><button class="btn" type="button" data-act="tidy">${ic('wand',13)}Tidy</button></div>`;
+const looseTray=(cls='',label)=>`<div class="tray ${cls}"><button class="row" type="button" data-act="loose" data-key="g:loose" aria-expanded="${st.looseOpen}"><span class="fan sq">${D.loose.map((t,i)=>`<i style="--fc:${t.c};--i:${i}"></i>`).join('')}</span><span class="t">${label||D.loose.length+' loose tabs'}</span><span class="chev">${ic('chevD',12)}</span></button><button class="btn" type="button" data-act="tidy"${label?' title="Agent sorts these into rooms"':''}>${ic('wand',13)}Tidy</button></div>`;
 
 /* ---------- pane ---------- */
 function pageHtml(t){
@@ -845,6 +1106,283 @@ function combinedView(){
   return l==='day'?thread():`<div class="scroll" id="lscroll">${laterBlock()}${l==='stacks'?eStacks():eTabs()}</div>`;
 }
 
+/* ================= ROUND 2: the four concepts, one render function each ================= */
+/* a change to the window or the room: re-render the sidebar (rows slide to their new place) and rebuild the window */
+function r2Change(mut,o){flip(()=>{mut();syncTop();renderBody();renderContent()},o||{})}
+
+/* ---------- F  Rooms ---------- */
+/* a miniature of a room: cells sized by pane weight, each a tiny screen in its app's tint. big = the current room (interactive) */
+function miniRoom(id,big){
+  const m=st.r.live[id],s=SBY[id],n=m.panes.length,z=big&&st.r.zoom&&n>1;
+  let cells='';
+  m.panes.forEach((p,i)=>{
+    const t=ALL[p.item],a=APPS[p.app],ttl=t.title.replace(/^Run: /,'');
+    if(big&&i>0)cells+=`<i class="mgrip" data-grip="${i-1}" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Resize panes ${i} and ${i+1}"></i>`;
+    cells+=`<div class="mcell${big&&i===m.focus?' f':''}"${big?` role="button" tabindex="0" data-act="cell" aria-pressed="${i===m.focus}" aria-label="${a.name} pane: ${esc(ttl)}"`:''} data-pane="${i}" style="flex:${p.w} 1 0;--ac:${a.v}"><span class="mhd"><span class="fv" style="--fc:${a.c}">${a.l}</span><span class="t">${esc(ttl)}</span></span><i class="mhero"></i><i class="mln"></i><i class="mln s"></i></div>`;
+  });
+  return `<div class="mini ${big?'big':'sm'}${z?' zoom':''}" data-key="room:${id}" data-fs="1" data-room="${id}" style="--rc:${SC(s)}"${big?` role="group" aria-label="Current room: ${s.name}"`:' aria-hidden="true"'}><div class="mcells">${cells}</div></div>`;
+}
+const lastTxt=id=>{const m=st.r.last[id];return m>=NOW?'just now':tmin(m)};
+const visStrip=id=>`<span class="rmv" style="--sc:${SC(SBY[id])}" role="img" aria-label="Visits today, 9 AM to now">${st.r.vis[id].map(m=>`<i style="left:${Math.max(0,Math.min(100,(m-540)/(NOW-540)*100)).toFixed(1)}%"></i>`).join('')}<b></b></span>`;
+const roomRow=id=>{
+  const s=SBY[id];
+  return `<div class="rmr" role="button" tabindex="0" data-act="room" data-id="${id}" aria-label="Go to ${s.name}, last here ${lastTxt(id)}">${miniRoom(id,false)}<span class="rmx"><span class="rmn">${s.name}${s.needs?'<i class="nd" title="Needs you"></i>':''}</span><span class="rml">last here ${lastTxt(id)}</span>${visStrip(id)}</span></div>`;
+};
+/* the current room's tabs, the focused pane's own tabs first */
+function roomTabs(id){
+  const m=st.r.live[id],fa=m.panes[m.focus].app;
+  return tabsOf(SBY[id]).slice().sort((a,b)=>((r2App(b)===fa)-(r2App(a)===fa))||b.last-a.last).map(t=>tabRow(t)).join('')+runsOf(SBY[id]);
+}
+const flatTabs=()=>ALLTABS.concat(R2X).sort((a,b)=>b.last-a.last);
+function roomsView(){
+  const r=st.r,id=r.room,s=SBY[id],m=rm(),n=m.panes.length,z=r.zoom&&n>1;
+  const others=Object.keys(r.live).filter(x=>x!==id).sort((a,b)=>r.last[b]-r.last[a]);
+  let h='<div class="scroll" id="lscroll">';
+  h+=`<div class="rmh"><span class="rmt">Rooms</span><span class="m num">${D.stacks.length}</span><span class="grow"></span><button class="tgl" type="button" data-act="flat" aria-pressed="${r.flat}" title="One list of every tab (or pull the list down past the top)">${ic('rules',13)}All tabs</button></div>`;
+  h+=miniRoom(id,true);
+  h+=`<div class="rmc" style="--sc:${SC(s)}"><i class="cdot"></i><span class="rmn">${s.name}</span>${s.needs?'<span class="need-pill">Needs you</span>':''}<span class="grow"></span><span class="m">${z?APPS[m.panes[m.focus].app].name+' only':n+(n>1?' panes':' pane')}</span>${z?'<button class="link" type="button" data-act="unzoom">Show all</button>':''}</div>`;
+  if(r.flat){
+    h+=`<div class="sec">Every tab, newest first</div>`+flatTabs().map(t=>tabRow(t,{dot:true,dotAll:true})).join('');
+  }else{
+    h+=roomTabs(id);
+    h+=`<div class="sec">Other rooms · ${others.length}</div>`+others.map(roomRow).join('');
+    h+=`<div class="hall">${looseTray('','Hallway · '+D.loose.length)}</div>`+fold('loose',st.looseOpen,'<div style="padding-top:2px">'+D.loose.map(t=>tabRow(t)).join('')+'</div>');
+  }
+  h+=laterBlock();
+  return h+'</div>';
+}
+/* click a room: its miniature grows into the big slot (FLIP between the two rects), the room you were in shrinks into the list,
+   and the window rebuilds to that room's panes. item: also focus (or open) that tab inside it */
+function goRoom(id,item){
+  const r=st.r,old=r.room;if(!r.live[id])return;
+  r2Change(()=>{
+    if(id!==old){r.last[old]=NOW;r.vis[old]=r.vis[old].concat(NOW);r.room=id;r.last[id]=NOW}
+    r.zoom=false;r.flat=false;r.dirty=true;r.prev=null;
+    const m=r.live[id];
+    if(item){
+      const t=ALL[item];let j=m.panes.findIndex(p=>p.item===item);
+      if(j<0){j=m.panes.findIndex(p=>p.app===r2App(t));if(j<0)j=m.focus;m.panes[j].item=item;m.panes[j].app=r2App(t)}
+      m.focus=j;
+    }
+  },{dur:360,top:true});
+}
+const toggleFlat=()=>r2Change(()=>{st.r.flat=!st.r.flat},{dur:320});
+/* dropping a row on a cell of the big miniature: on a half it opens in a new pane beside that cell (up to three panes);
+   otherwise, or if it is already open in another pane, it replaces or swaps with that cell */
+function dropRoom(c,id){
+  const t=ALL[id];if(!t)return;
+  r2Change(()=>{
+    const m=rm(),ps=m.panes,app=r2App(t),j=ps.findIndex(p=>p.item===id);
+    st.r.dirty=true;st.r.zoom=false;st.r.prev=null;
+    if(j===c.pane)m.focus=j;
+    else if(j>=0){const a=ps[c.pane];[a.item,ps[j].item]=[ps[j].item,a.item];[a.app,ps[j].app]=[ps[j].app,a.app];m.focus=c.pane}
+    else if(c.side&&ps.length<3){
+      const tg=ps[c.pane],w=+(tg.w/2).toFixed(3),at=c.pane+(c.side==='r'?1:0);
+      tg.w=+(tg.w-w).toFixed(3);ps.splice(at,0,{app,item:id,w});m.focus=at;
+    }else{ps[c.pane].item=id;ps[c.pane].app=app;m.focus=c.pane}
+  },{dur:320});
+}
+/* resizing: both the miniature and the window's columns move together, nothing re-renders while dragging */
+function rzSet(i,w,host){
+  const ps=rm().panes,tot=ps[i].w+ps[i+1].w;
+  w=Math.max(.4,Math.min(tot-.4,w));
+  ps[i].w=+w.toFixed(3);ps[i+1].w=+(tot-w).toFixed(3);
+  if(host)$$('.mcell',host).forEach((c,k)=>{if(ps[k])c.style.flex=ps[k].w+' 1 0'});
+  if(!(st.r.zoom&&ps.length>1)){$$('.pcol',$('#cols')).forEach((c,k)=>{if(ps[k])c.style.flex=ps[k].w+' 1 0'});colSig=colSigOf(winPanes())}
+}
+
+/* ---------- G  Lanes ---------- */
+let lnPrev=null,lnCur=null;
+/* a pane's own trail: everything of its app, newest first */
+function trail(app){
+  const xs=ALLTABS.concat(R2X,D.notesX,D.agent,D.runs.map(r=>ALL['run:'+r.id])).filter(t=>r2App(t)===app);
+  return xs.sort((a,b)=>b.last-a.last);
+}
+const laneFr=w=>w.panes.map((p,i)=>+(p.w*(i===w.focus?1.45:1)).toFixed(3));
+const laneCols=fr=>fr.map(x=>x+'fr').join(' ');
+const lnRow=(t,i,sel,mk)=>`<div class="lnr${sel?' sel':''}${t.id==='run:r2'?' needs':''}" role="button" tabindex="0" data-act="lane-row" data-id="${t.id}" data-lane="${i}" data-key="${t.id}" title="${esc(t.title)} · ${tmin(t.last)}"><span class="fv" style="--fc:${t.c}">${t.l}</span><span class="t">${esc(t.title.replace(/^Run: /,''))}</span>${mk||''}</div>`;
+/* consecutive rows of one stack share a 2 px rail segment; hovering or focusing it names the stack */
+function lnSegs(list,fn){
+  let out='',key=null,buf='',nm='',col='';
+  const flush=()=>{if(buf)out+=`<div class="lns" tabindex="0" style="--sc:${col}"><span class="lnn">${nm}</span>${buf}</div>`};
+  list.forEach(it=>{
+    const t=it.t||it,k=t.stack||(t.kind==='notes'||t.kind==='chat'||t.kind==='session'?'x':'');
+    if(key===null||k!==key){
+      flush();buf='';key=k;const s=SBY[t.stack];
+      nm=s?s.name:k==='x'?'Notes & chats':'Loose';col=s?SC(s):'var(--c-gray)';
+    }
+    buf+=fn(it);
+  });
+  flush();return out;
+}
+function lanesView(){
+  const w=r2Win(),n=w.panes.length,zip=st.r.zip&&n>1,fr=zip?[1]:laneFr(w);
+  lnCur={n:fr.length,fr};
+  let lanes;
+  if(zip){
+    const all=[].concat(...w.panes.map((p,i)=>trail(p.app).map(t=>({t,i})))).sort((a,b)=>b.t.last-a.t.last);
+    lanes=`<section class="ln f" style="--ac:${APPS[w.panes[w.focus].app].v}" aria-label="All panes, one timeline"><button class="lnh" type="button" data-act="zip"><span class="fv" style="--fc:var(--c-gray)">${ic('lanes',10)}</span><span class="t">All panes · newest first</span></button><div class="lnb">${lnSegs(all,x=>lnRow(x.t,x.i,w.panes.some(p=>p.item===x.t.id),pmark(x.i,n,w.focus)))}</div></section>`;
+  }else{
+    lanes=w.panes.map((p,i)=>{
+      const a=APPS[p.app],f=i===w.focus;
+      return `<section class="ln${f?' f':''}" data-lane="${i}" style="--ac:${a.v}" aria-label="${a.name} lane"><button class="lnh" type="button" data-act="lane" data-lane="${i}" aria-pressed="${f}"><span class="fv" style="--fc:${a.c}">${a.l}</span><span class="t">${esc(jt(p.item))}</span></button><div class="lnb">${lnSegs(trail(p.app),t=>lnRow(t,i,p.item===t.id))}</div></section>`;
+    }).join('');
+  }
+  return `<div class="scroll" id="lscroll"><div class="rmh"><span class="rmt">Lanes</span><span class="m num">${zip?'zipped':n+(n>1?' lanes':' lane')}</span><span class="grow"></span>${n>1?`<button class="tgl" type="button" data-act="zip" aria-pressed="${zip}">${ic('lanes',13)}${zip?'Unzip':'Zip'}</button>`:''}</div><div class="lanes" style="grid-template-columns:${laneCols(fr)}">${lanes}</div>${laterBlock()}</div>`;
+}
+/* when the lane count or widths change, start from the old columns and let the grid transition to the new ones */
+function lanesAfter(){
+  const g=$('.lanes',body),cur=lnCur,p=lnPrev;if(!g||!cur)return;
+  lnPrev=cur;
+  if(RM||!p||(p.n===cur.n&&p.fr.join()===cur.fr.join()))return;
+  g.style.gridTemplateColumns=cur.fr.map((x,k)=>(k<p.fr.length?p.fr[k]:0)+'fr').join(' ');
+  void g.offsetWidth;
+  g.style.gridTemplateColumns=laneCols(cur.fr);
+}
+/* focusing another lane changes no rows, so it updates in place and the grid animates its widths */
+function lanesInPlace(){
+  syncTop();renderContent();
+  const w=r2Win(),g=$('.lanes',body),fr=laneFr(w);
+  $$('.ln',body).forEach((l,k)=>l.classList.toggle('f',k===w.focus));
+  $$('.lnh',body).forEach((b,k)=>b.setAttribute('aria-pressed',k===w.focus));
+  if(g&&!st.r.zip){g.style.gridTemplateColumns=laneCols(fr);lnPrev=lnCur={n:fr.length,fr}}
+}
+
+/* ---------- H  Journal ---------- */
+const LATERI={'l:priya':{title:"Reply to Priya's review",l:'L',c:'#8a8d99',when:'tonight'},'l:hig':{title:'Read Liquid Glass HIG',l:'L',c:'#8a8d99',when:'tomorrow at 9:00'}};
+const PNAMES={2:['Left','Right'],3:['Left','Middle','Right']};
+function chipHtml(id,keyed){
+  const L=LATERI[id],t=ALL[id]||L,w=r2Win(),on=!L&&w.panes[w.focus].item===id;
+  return `<button class="jnc${on?' on':''}${id==='run:r2'?' needs':''}" type="button" data-act="chip" data-id="${id}"${keyed?` data-key="${id}"`:''} title="${esc(t.title)}"><span class="fv" style="--fc:${t.c}">${t.l}</span><span class="t">${esc(jt(id))}</span>${L?'':winMark(id)}</button>`;
+}
+/* the top paragraph is written from what is on screen right now, so each scenario rewords it */
+function nowText(jc){
+  const w=r2Win(),n=w.panes.length,r=st.r,NM=SBY[r.room].name,fp=w.panes[w.focus],it=fp.item;
+  if(n>1)return `You're in ${NM}. ${w.panes.map((p,i)=>(i?PNAMES[n][i].toLowerCase():PNAMES[n][i])+': '+jc(p.item)).join(', ')}.`+(r.room==='sidebar'?` The agent is ${jc('run:r1')}.`:r.room==='audit'?` The agent is waiting to ${jc('run:r2')}.`:'');
+  if(r.room==='audit'&&fp.app==='notes')return `You're writing ${jc('ad')}; it links to ${jc('es')} in ${NM}.`;
+  if(r.room==='audit'&&fp.app==='agent')return `The agent has paused in ${NM} and wants to ${jc('run:r2')}. It was working from ${jc('es')} and ${jc('ad')}.`;
+  if(r.room==='sidebar'&&fp.app==='browser')return `Since 1:50 you've been on the sidebar redesign. ${jc('pr')} is on the left and ${jc('tsx')} on the right. The agent is ${jc('run:r1')}.`;
+  return {browser:`You're reading ${jc(it)} in ${NM}.`,notes:`You're writing ${jc(it)} in ${NM}.`,agent:`You're with the agent in ${jc(it)}.`,editor:`You're editing ${jc(it)} in ${NM}.`}[fp.app];
+}
+function journalView(){
+  const r=st.r,seen=[];
+  const jc=id=>{const first=seen.indexOf(id)<0;if(first)seen.push(id);return chipHtml(id,first&&!r.every)};
+  const par=(t,room,html,key)=>`<div class="jnp ${!room||room===r.room?'lit':'dim'}"${key?` data-key="${key}"`:''}><span class="jnt num">${t}</span><p>${html}</p></div>`;
+  const wait=`<div class="jnw"><span>${ic('spark',14)}</span><p>Waiting on you: ${jc('run:r2')}.</p></div>`;
+  const notes=r.notes.map(n=>par('2:40 PM',null,`<em>${esc(n.text)}</em>`,'note:'+n.id).replace('class="jnp ','class="jnp jnn ')).join('');
+  const paras=par('2:40 PM',null,nowText(jc))
+    +par('1:50 PM','sidebar',`You began with ${jc('arc')} and your ${jc('dn')}, then opened ${jc('pr')} and spent most of it in ${jc('tsx')}, with ${jc('smts')} and ${jc('lyts')} on the side. The agent answered in ${jc('ch1')}, and the standup note is ${jc('sn')}. Three loose tabs are in the hallway: ${jc('wx')}, ${jc('hn')} and ${jc('yt')}.`)
+    +par('11:30 AM','webkit',`You chased the WebKitGTK build: ${jc('wk')}, then ${jc('wry')}, and wrote the fix up in ${jc('lp')}.`)
+    +par('10:00 AM','audit',`You picked up the audit queue. ${jc('es')} and ${jc('rb')} fed ${jc('ad')}, and the agent is waiting to ${jc('run:r2')}.`)
+    +par('9:00 AM','prep',`The day began with interview prep: ${jc('ts')} and ${jc('bfs')}, with the ${jc('bp')} beside them.`);
+  const later=par('Later',null,`Later tonight: ${jc('l:priya')}. Tomorrow at 9:00: ${jc('l:hig')}.`);
+  const flat=seen.map(id=>LATERI[id]?`<div class="row later" role="button" tabindex="0" data-key="${id}" data-toast="Snoozed: wakes ${LATERI[id].when}"><span class="fv" style="--fc:${LATERI[id].c}">${LATERI[id].l}</span><span class="t">${esc(LATERI[id].title)}</span><span class="m num">${LATERI[id].when}</span></div>`:id.startsWith('run:')?runRow(D.runs.find(x=>'run:'+x.id===id)):tabRow(ALL[id],{dot:true,dotAll:true})).join('');
+  return `<div class="scroll" id="lscroll"><div class="rmh"><span class="rmt">Journal</span><span class="m">today</span><span class="grow"></span><button class="tgl" type="button" data-act="every" aria-pressed="${r.every}" title="Every chip as one list">${ic('rules',13)}Everything</button></div>`
+    +(r.every?`<div class="sec">Everything the journal mentions · ${seen.length}</div>${flat}`:wait+notes+paras+later)
+    +`</div><form class="jnin" autocomplete="off"><input type="text" name="note" placeholder="Tell the journal…" aria-label="Tell the journal" enterkeyhint="send"></form>`;
+}
+
+/* ---------- I  Tape ---------- */
+/* a page snapshot drawn from a few skeleton blocks in the site's colour */
+function snap(t){
+  const k=t.kind,w=i=>[88,64,76,52,70,58][(t.id.charCodeAt(t.id.length-1)+i)%6];
+  let b='';
+  if(k==='editor')for(let i=0;i<4;i++)b+=`<i style="width:${w(i)}%;margin-left:${(i%2)*6}%"></i>`;
+  else if(k==='notes')for(let i=0;i<3;i++)b+=`<i style="width:${w(i)}%"></i>`;
+  else if(k==='chat'||k==='session'||k==='run')b+=`<i class="bb" style="width:${w(0)-14}%"></i><i class="bb r" style="width:${w(2)-26}%"></i><i class="bb" style="width:${w(1)-18}%"></i>`;
+  else b+=`<i class="hr"></i><i style="width:${w(0)}%"></i><i style="width:${w(1)}%"></i>`;
+  return `<span class="sn">${b}</span>`;
+}
+function tapeBands(){
+  const g={};
+  ALLTABS.concat(R2X,D.notesX,D.agent,D.runs.map(r=>ALL['run:'+r.id])).forEach(t=>{const k=t.stack||'loose';(g[k]=g[k]||[]).push(t)});
+  return Object.keys(g).map(k=>({id:k,s:SBY[k],items:g[k].sort((a,b)=>b.last-a.last)})).sort((a,b)=>b.items[0].last-a.items[0].last);
+}
+function tapeView(){
+  const bands=tapeBands(),r=st.r,sheet=r.sheet,n=bands.reduce((a,b)=>a+b.items.length,0);
+  const frame=(t,b)=>{
+    const app=r2App(t),sl=!sheet&&!onScr2(app);
+    return `<div class="tpf${sl?' sl':''}${r2Item()===t.id?' sel':''}" role="button" tabindex="0" data-act="frame" data-id="${t.id}" data-key="${t.id}" data-t="${t.last}" data-app="${app}" style="--fc:${t.c};--sc:${b.s?SC(b.s):'var(--c-gray)'}" aria-label="${esc(t.title)}, ${tmin(t.last)}">${snap(t)}<span class="ft"><span class="t">${esc(t.title)}</span><span class="m num">${clk(t.last)}</span></span>${winMark(t.id)}</div>`;
+  };
+  let h=`<div class="scroll tp" id="lscroll"><div class="rmh"><span class="rmt">Tape</span><span class="m num">${n} frames</span><span class="grow"></span><button class="tgl" type="button" data-act="sheet" aria-pressed="${sheet}" title="Contact sheet of every frame">${ic('grid',13)}Sheet</button></div>`;
+  if(sheet)h+=`<div class="tpg">${bands.map(b=>b.items.map(t=>frame(t,b)).join('')).join('')}</div>`;
+  else{
+    h+=`<div class="tpn num" aria-label="Now">Now · ${tmin(NOW)}<i></i></div>`;
+    bands.forEach(b=>{
+      const k='tp:'+b.id,open=fk(k);
+      h+=`<section class="tpb" style="--sc:${b.s?SC(b.s):'var(--c-gray)'}"><div class="tpl" role="button" tabindex="0" data-act="fold" data-k="${k}" aria-expanded="${open}"><span class="chev">${ic('chevD',12)}</span><span class="t">${b.s?b.s.name:'Loose'}</span><span class="m num">${b.items.length}</span></div>${fold(k,open,b.items.map(t=>frame(t,b)).join(''))}</section>`;
+    });
+  }
+  return h+`</div><div class="tps" id="scrub" aria-hidden="true"><i class="sg"><b>${tmin(NOW)}</b></i></div>`;
+}
+/* frames of apps that are not on screen are 12 px slivers; this updates them in place so the height transitions */
+function tapeSync(){
+  $$('.tpf',body).forEach(f=>{f.classList.toggle('sl',!st.r.sheet&&!onScr2(f.dataset.app));f.classList.toggle('sel',f.dataset.id===r2Item())});
+}
+/* the scrubber shows the time of the frame at the top of the viewport */
+let scT=0;
+function tapeScrub(quiet){
+  const sc=$('#lscroll',body),sg=$('#scrub',body);
+  if(st.dir!=='tape'||!sc||!sg||!sc.getBoundingClientRect)return;
+  const top=sc.getBoundingClientRect().top;let cur=null;
+  for(const f of $$('.tpf',sc)){if(f.getBoundingClientRect().bottom>top+8){cur=f;break}}
+  const max=sc.scrollHeight-sc.clientHeight,h=sg.clientHeight||0,g=$('.sg',sg);
+  g.style.top=Math.round((max>0?sc.scrollTop/max:0)*Math.max(0,h-26))+'px';
+  if(cur)$('b',g).textContent=tmin(+cur.dataset.t);
+  if(quiet)return;
+  sg.classList.add('on');clearTimeout(scT);scT=setTimeout(()=>sg.classList.remove('on'),1100);
+}
+function scrubTo(y){
+  const sc=$('#lscroll',body),sg=$('#scrub',body);if(!sc||!sg)return;
+  const r=sg.getBoundingClientRect();
+  sc.scrollTop=Math.max(0,Math.min(1,(y-r.top-13)/Math.max(1,r.height-26)))*(sc.scrollHeight-sc.clientHeight);
+}
+/* hovering (or focusing) a frame previews that page in the focused pane; leaving restores; a click opens it */
+function paintPane(id,prev){
+  const t=ALL[id];if(!t)return;
+  const ps=winPanes();
+  if(ps.length>1){
+    const c=$$('.pcol',$('#cols'))[winFocus()];
+    if(c){$('.t',$('.ph',c)).textContent=t.title;$('.pb',c).innerHTML=pageHtml(t);c.classList.toggle('pv',prev)}
+  }else{
+    $('#addr').textContent=t.url;$('#pg').innerHTML=pageHtml(t);$('#pane').classList.toggle('pv',prev);
+  }
+}
+function setPreview(id){
+  if(st.dir!=='tape'||st.r.prev===id)return;
+  if(id===r2Item()){clearPreview();return}
+  if(!ALL[id])return;
+  st.r.prev=id;paintPane(id,true);
+}
+function clearPreview(){
+  if(!st.r.prev)return;
+  st.r.prev=null;paintPane(r2Item(),false);
+}
+
+/* ---------- opening things in round 2 ---------- */
+function syncPaneFocus(i){
+  const m=rm();if(i===m.focus||!m.panes[i])return;
+  if(st.dir==='lanes'){m.focus=i;lanesInPlace();return}
+  r2Change(()=>{m.focus=i});
+}
+/* a row, chip or frame opens in the focused pane, or focuses the pane that already shows it; in Rooms a tab of another room goes to that room */
+function openItem2(id){
+  const t=ALL[id];if(!t)return;
+  const m=rm(),j=m.panes.findIndex(p=>p.item===id);
+  if(st.dir==='rooms'&&t.stack&&t.stack!==st.r.room&&st.r.live[t.stack]){goRoom(t.stack,id);return}
+  if(j===m.focus){clearPreview();return}
+  r2Change(()=>{
+    if(j>=0)m.focus=j;
+    else{const p=m.panes[m.focus];p.item=id;p.app=r2App(t);st.r.dirty=true}
+    st.r.prev=null;
+  });
+}
+/* open in a given pane (a lane's own row) */
+function openIn(i,id){
+  const t=ALL[id],m=rm(),p=m.panes[i];if(!t||!p)return;
+  r2Change(()=>{if(p.item!==id){p.item=id;p.app=r2App(t);st.r.dirty=true}m.focus=i;st.r.prev=null});
+}
+
 /* FLIP: record rects of keyed rows, re-render, animate from the old position.
    o.fx: rows that end up inside a folded group fly into its header; o.spine: fade the old Day spine out; o.spineIn: fade the new Day spine in. */
 const hid=el=>!!el.closest('.fold:not(.open)');
@@ -853,7 +1391,7 @@ function flip(fn,o={}){
   const sc=$('#lscroll'),top=sc?sc.scrollTop:0,old=new Map();
   $$('[data-key]',body).forEach(el=>{if(el.getClientRects().length)old.set(el.dataset.key,{r:el.getBoundingClientRect(),el,h:hid(el),d:el.classList.contains('dim')})});
   fn();
-  const s2=$('#lscroll');if(s2)s2.scrollTop=top;
+  const s2=$('#lscroll');if(s2)s2.scrollTop=o.top?0:top;
   if(RM)return;
   const bb=body.getBoundingClientRect(),fx=document.createElement('div'),keep=new Set();
   fx.className='fx';fx.setAttribute('aria-hidden','true');
@@ -873,7 +1411,10 @@ function flip(fn,o={}){
   news.forEach(el=>{
     const k=el.dataset.key,r=el.getBoundingClientRect(),p=old.get(k);
     if(hid(el)){if(o.fx&&p&&!p.h&&el.matches('.tab'))fly(p,k);return}
-    if(p){const dx=p.r.left-r.left,dy=p.r.top-r.top;if(Math.abs(dx)>.5||Math.abs(dy)>.5)el.animate([{transform:`translate(${dx}px,${dy}px)`},{transform:'none'}],{duration:280,easing:EASE})}
+    if(p){
+      const dx=p.r.left-r.left,dy=p.r.top-r.top,sx=el.dataset.fs&&r.width?p.r.width/r.width:1,sy=el.dataset.fs&&r.height?p.r.height/r.height:1,sz=Math.abs(sx-1)>.01||Math.abs(sy-1)>.01;
+      if(Math.abs(dx)>.5||Math.abs(dy)>.5||sz)el.animate(sz?[{transformOrigin:'0 0',transform:`translate(${dx}px,${dy}px) scale(${sx},${sy})`},{transformOrigin:'0 0',transform:'none'}]:[{transform:`translate(${dx}px,${dy}px)`},{transform:'none'}],{duration:o.dur||280,easing:EASE});
+    }
     if(p){const dm=el.classList.contains('dim');if(p.d!==dm)el.animate([{opacity:p.d?.55:1},{opacity:dm?.55:1}],{duration:280,easing:EASE})}
     if(!p)el.animate([{opacity:0,transform:'translateY(4px)'},{opacity:1,transform:'none'}],{duration:240,delay:60,easing:EASE,fill:'backwards'});
   });
@@ -890,17 +1431,23 @@ function flip(fn,o={}){
 }
 
 /* ---------- render / routing ---------- */
-const VIEWS={combined:combinedView,thread,deck:deckView,ribbon:ribbonView,lens:lensView};
+const VIEWS={combined:combinedView,thread,deck:deckView,ribbon:ribbonView,lens:lensView,rooms:roomsView,lanes:lanesView,journal:journalView,tape:tapeView};
 function renderBody(){
   body.innerHTML=VIEWS[st.dir]();
   if(isDay())winChanged();
   if(st.dir==='ribbon'){winChanged();ribbonList(true)}
+  if(st.dir!=='lanes')lnPrev=null;
+  if(st.dir==='lanes')lanesAfter();
+  else if(st.dir==='journal'){const i=$('.jnin input',body);if(i)i.value=st.r.draft}
+  else if(st.dir==='tape')tapeScrub(true);
 }
 function renderNotes(){
-  const n=NOTES[st.dir];
-  $('#nTitle').textContent=n.t;$('#nRec').hidden=!n.rec;$('#nIdea').textContent=n.idea;
-  $('#nDay').textContent=n.day;$('#nStacks').textContent=n.stacks;$('#nArc').textContent=n.arc;
-  $('#nBest').textContent=n.best;$('#nTrade').textContent=n.trade;
+  const r2=R2_(),n=(r2?NOTES2:NOTES)[st.dir],rc=$('#nRec'),tk=$('#nTakes');
+  $('#nTitle').textContent=n.t;rc.hidden=!n.rec;rc.textContent=n.rec===true?'Recommended':(n.rec||'');$('#nIdea').textContent=n.idea;
+  const rows=r2?[['Timeline',n.tl],['Grouping',n.gr],['Flat list',n.fl],['Open app',n.ap],['Split panes',n.sp]]:[['Day',n.day],['Stacks',n.stacks],['Arc tabs',n.arc]];
+  tk.className='takes'+(r2?' w2':'');tk.innerHTML=rows.map(x=>`<dt>${x[0]}</dt><dd>${x[1]}</dd>`).join('');
+  $('#nCov').hidden=!r2;$('#nBestWrap').hidden=r2;
+  $('#nBest').textContent=n.best||'';$('#nTrade').textContent=n.trade;
   $('#nTryWrap').hidden=!n.try;$('#nTry').textContent=n.try||'';
 }
 /* the content area: one page, or (E, two or three panes) pane columns with a slim header each */
@@ -908,16 +1455,27 @@ const colHtml=(p,i)=>{
   const t=ALL[p.item],a=APPS[p.app];
   return `<div class="pcol" data-pane="${i}" tabindex="0" role="group" aria-label="${a.name} pane: ${t.title}" style="flex:${p.w} 1 0;--ac:${a.v}"><div class="ph"><span class="fv" style="--fc:${a.c}">${a.l}</span><span class="t">${t.title}</span></div><div class="pb">${pageHtml(t)}</div></div>`;
 };
+const colSigOf=ps=>ps.map(p=>p.item+'|'+p.w).join();
+let colsShown=false;
 function renderContent(){
-  const ps=E_()?st.e.panes:[],multi=ps.length>1,cols=$('#cols');
+  const ps=winPanes(),multi=ps.length>1,cols=$('#cols'),fo=winFocus(),pn=$('#pane'),was=colsShown,r2=R2_();
+  pn.classList.remove('pv');colsShown=multi;
   $('#tb').hidden=multi;$('#pg').hidden=multi;cols.hidden=!multi;
   if(!multi){showTab(curSel());return}
-  const sig=ps.map(p=>p.item+'|'+p.w).join();
+  const sig=colSigOf(ps);
   if(sig!==colSig){
+    /* round 2: the old columns fade out over the new ones, which slide and fade in one after another */
+    const old=was&&r2&&!RM?cols.innerHTML:'';
     colSig=sig;cols.innerHTML=ps.map(colHtml).join('');
-    if(!RM)$$('.pcol',cols).forEach(c=>c.animate([{opacity:0},{opacity:1}],{duration:220,easing:EASE}));
+    if(!RM){
+      if(old){
+        const g=document.createElement('div');g.className='cols-ghost';g.setAttribute('aria-hidden','true');g.innerHTML=old;
+        pn.appendChild(g);g.animate([{opacity:1},{opacity:0}],{duration:260,easing:'ease-out',fill:'forwards'});setTimeout(()=>g.remove(),300);
+      }
+      $$('.pcol',cols).forEach((c,i)=>c.animate(r2?[{opacity:0,transform:'translateX(12px)'},{opacity:1,transform:'none'}]:[{opacity:0},{opacity:1}],{duration:r2?360:220,delay:r2?i*45:0,easing:EASE,fill:r2?'backwards':'none'}));
+    }
   }
-  $$('.pcol',cols).forEach((c,i)=>{c.classList.toggle('f',i===st.e.focus);c.setAttribute('aria-current',i===st.e.focus)});
+  $$('.pcol',cols).forEach((c,i)=>{c.classList.toggle('f',i===fo);c.setAttribute('aria-current',i===fo);c.classList.remove('pv')});
 }
 /* sidebar parts that follow the open app and the panes (E only) */
 function renderAppHead(fa){
@@ -940,18 +1498,23 @@ function renderMap(){
 }
 function syncPins(){$$('#pins .pin').forEach(el=>el.classList.toggle('sel',el.dataset.id===curSel()))}
 function syncTop(){
-  const e=E_(),n=e?st.e.panes.length:1,fa=e?focusApp():'browser';
-  sb.classList.toggle('e',e);sb.classList.toggle('jr',e&&n>1&&st.e.focus===0);
-  sb.style.setProperty('--ac',e?APPS[fa].v:'var(--accent)');
-  $('#scnRow').hidden=!e;$('#appHead').hidden=!e;$('#pmap').hidden=!(e&&n>1);
+  const e=E_(),r=R2_(),n=e?st.e.panes.length:1,fa=e?focusApp():r?r2FocusApp():'browser';
+  sb.classList.toggle('e',e||r);sb.classList.toggle('jr',e&&n>1&&st.e.focus===0);
+  sb.style.setProperty('--ac',e||r?APPS[fa].v:'var(--accent)');
+  $('#scnRow').hidden=!(e||r);$('#appHead').hidden=!e;$('#pmap').hidden=!(e&&n>1);
   if(e){
     renderAppHead(fa);renderMap();
     $$('#scn button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.scn===st.e.scn&&!st.e.dirty));
   }
+  if(r)$$('#scn button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.scn===st.r.scn&&!st.r.dirty));
   syncLens();syncPins();
 }
 function apply(d){
   st.dir=d;rbKey='';
+  const r2=R2_();st.last[r2?2:1]=d;
+  $('#dirs').hidden=r2;$('#dirs2').hidden=!r2;
+  $$('#rounds button').forEach(b=>b.setAttribute('aria-pressed',(b.dataset.round==='2')===r2));
+  $$('#dirs2 button').forEach(b=>{const on=b.dataset.dir===d;b.setAttribute('aria-selected',on);b.tabIndex=on?0:-1});
   $$('#dirs button').forEach(b=>{const on=b.dataset.dir===d;b.setAttribute('aria-selected',on);b.tabIndex=on?0:-1});
   buildLens();syncTop();
   renderBody();renderContent();renderNotes();
@@ -966,6 +1529,7 @@ function eChange(mut){
   },o);
 }
 function setScenario(k,push=true){
+  if(R2_())return setScenario2(k,push);
   if(!SCN[k])return;
   if(push)try{history.replaceState(null,'','#'+SCN[k].hash)}catch(_){}
   if(!E_()){loadScn(k);apply('combined');return}
@@ -973,6 +1537,7 @@ function setScenario(k,push=true){
 }
 const stackOf=id=>{const t=ALL[id];return t&&t.stack};
 function focusPane(i){
+  if(R2_())return syncPaneFocus(i);
   if(i===st.e.focus||!st.e.panes[i])return;
   eChange(()=>{st.e.focus=i;st.tab=focusItem();if(stackOf(st.tab))st.open=stackOf(st.tab);revealOnScreen()});
 }
@@ -1029,8 +1594,10 @@ function setLens(v){
   flip(renderBody,e?{fx:true,spine:cur==='day',spineIn:v==='day'}:{});
 }
 const DIRS=['combined','thread','deck','ribbon','lens'];
-const parseHash=()=>{const h=location.hash.replace('#','');return SCN_BY_HASH[h]?{dir:'combined',scn:SCN_BY_HASH[h]}:DIRS.includes(h)?{dir:h}:null};
-const hashFor=d=>d==='combined'?SCN[st.e.scn].hash:d;
+/* round 2 hashes: #rooms, #rooms-notes, #lanes-split3 ...; an empty or unknown hash means #rooms */
+const R2HASH=Object.create(null);R2.forEach(d=>Object.keys(R2SCN).forEach(k=>{R2HASH[d+R2SFX[k]]={dir:d,scn2:k}}));
+const parseHash=()=>{const h=location.hash.replace('#','');return SCN_BY_HASH[h]?{dir:'combined',scn:SCN_BY_HASH[h]}:DIRS.includes(h)?{dir:h}:R2HASH[h]||null};
+const hashFor=d=>d==='combined'?SCN[st.e.scn].hash:R2.includes(d)?d+R2SFX[st.r.scn]:d;
 function setDir(d){
   if(d===st.dir)return;
   try{history.replaceState(null,'','#'+hashFor(d))}catch(_){}
@@ -1046,7 +1613,7 @@ sb.addEventListener('click',e=>{
   const a=e.target.closest('[data-act]');
   if(!a)return;
   const act=a.dataset.act;
-  if(act==='tab'){if(E_())openItem(a.dataset.id);else selectTab(a.dataset.id)}
+  if(act==='tab'){if(E_())openItem(a.dataset.id);else if(R2_())openItem2(a.dataset.id);else selectTab(a.dataset.id)}
   else if(act==='close'){const r=a.closest('.row');if(r){r.hidden=true;toast('Tab closed (mock)')}e.stopPropagation()}
   else if(act==='stack'){
     const id=a.dataset.id,next=st.open===id?null:id;st.open=next;
@@ -1064,12 +1631,23 @@ sb.addEventListener('click',e=>{
     st.fold[k]=cur;a.setAttribute('aria-expanded',!cur);
     const f=a.nextElementSibling;if(f&&f.classList.contains('fold'))f.classList.toggle('open',!cur);
   }
-  else if(act==='tidy'){toast('Agent is sorting 3 tabs…',1700);clearTimeout(tidyT);tidyT=setTimeout(()=>toast('Sorted: 2 into Sidebar redesign, 1 into Audit queue'),1750)}
+  else if(act==='tidy'){toast(R2_()?'Agent is sorting 3 tabs into rooms…':'Agent is sorting 3 tabs…',1700);clearTimeout(tidyT);tidyT=setTimeout(()=>toast('Sorted: 2 into Sidebar redesign, 1 into Audit queue'),1750)}
   else if(act==='review'){toast('Agent wants to push branch audit-batch. Opens the approval sheet in Mini.')}
   else if(act==='now'){const len=st.win.e-st.win.s;st.win={s:NOW-len,e:NOW};winChanged()}
   else if(act==='restore'){toast('Restored '+a.dataset.n+' tabs from Audit queue (mock)')}
   else if(act==='deck-step'){deckGo(st.deck+(+a.dataset.d),+a.dataset.d)}
   else if(act==='deck-go'){deckGo(+a.dataset.i)}
+  /* round 2 */
+  else if(act==='room'){if(e.metaKey||e.ctrlKey)toggleFlat();else goRoom(a.dataset.id)}
+  else if(act==='cell'||act==='lane'){syncPaneFocus(+(a.dataset.pane||a.dataset.lane))}
+  else if(act==='flat'){toggleFlat()}
+  else if(act==='unzoom'){r2Change(()=>{st.r.zoom=false;st.r.dirty=true},{dur:320})}
+  else if(act==='lane-row'){openIn(+a.dataset.lane,a.dataset.id)}
+  else if(act==='zip'){r2Change(()=>{st.r.zip=!st.r.zip},{dur:340})}
+  else if(act==='chip'){const id=a.dataset.id;if(LATERI[id])toast('Snoozed: wakes '+LATERI[id].when);else openItem2(id)}
+  else if(act==='every'){r2Change(()=>{st.r.every=!st.r.every},{dur:340})}
+  else if(act==='frame'){openItem2(a.dataset.id)}
+  else if(act==='sheet'){r2Change(()=>{st.r.sheet=!st.r.sheet},{dur:340})}
 });
 let tidyT=0;
 sb.addEventListener('keydown',e=>{
@@ -1109,13 +1687,14 @@ document.addEventListener('keydown',e=>{
   if(e.metaKey||e.ctrlKey||e.altKey||e.shiftKey||e.defaultPrevented)return;
   if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight')return;
   if(e.target.closest&&e.target.closest('input,textarea,select,[role=slider],[contenteditable],.seg,#sb'))return;
-  const i=DIRS.indexOf(st.dir)+(e.key==='ArrowRight'?1:-1);
-  setDir(DIRS[(i+DIRS.length)%DIRS.length]);
+  const dl=R2_()?R2:DIRS,i=dl.indexOf(st.dir)+(e.key==='ArrowRight'?1:-1);
+  setDir(dl[(i+dl.length)%dl.length]);
 });
 window.addEventListener('hashchange',()=>{
-  const p=parseHash()||{dir:'combined',scn:'browser'};
-  if(p.dir!==st.dir){if(p.scn)loadScn(p.scn);apply(p.dir)}
+  const p=parseHash()||{dir:'rooms',scn2:'browser'};
+  if(p.dir!==st.dir){if(p.scn)loadScn(p.scn);if(p.scn2)loadScn2(p.scn2);apply(p.dir)}
   else if(p.scn&&(p.scn!==st.e.scn||st.e.dirty))setScenario(p.scn,false);
+  else if(p.scn2&&(p.scn2!==st.r.scn||st.r.dirty))setScenario2(p.scn2,false);
 });
 
 /* ribbon window: drag, click an hour to jump */
@@ -1138,9 +1717,18 @@ sb.addEventListener('pointerup',endDrag);sb.addEventListener('pointercancel',end
 
 /* E: drag a sidebar row onto a pane-map cell to show it in that pane (mouse and pen; touch keeps tap) */
 let rd=null,rdQuiet=false;
-const cellAt=(x,y)=>{const el=document.elementFromPoint&&document.elementFromPoint(x,y);return el&&el.closest?el.closest('#pmap .pcell'):null};
+/* the drop target under the pointer: a pane-map cell (E) or, in Rooms, the left or right half of a cell of the big miniature */
+const dropAt=(x,y)=>{
+  const el=document.elementFromPoint&&document.elementFromPoint(x,y);if(!el||!el.closest)return null;
+  if(E_()){const c=el.closest('#pmap .pcell');return c?{el:c,pane:+c.dataset.pane}:null}
+  const c=el.closest('#sb .mini.big .mcell');if(!c)return null;
+  const b=c.getBoundingClientRect(),ps=rm().panes,plain=ps.length>=3||(rd&&ps.some(p=>p.item===rd.id));
+  return{el:c,pane:+c.dataset.pane,side:plain?null:x<b.left+b.width/2?'l':'r'};
+};
+const dropMark=o=>{if(o)o.el.classList.add(o.side==='l'?'drop-l':o.side==='r'?'drop-r':'drop')};
+const dropClear=o=>{if(o)['drop','drop-l','drop-r'].forEach(c=>o.el.classList.remove(c))};
 sb.addEventListener('pointerdown',e=>{
-  if(!E_()||st.e.panes.length<2||e.button!==0||e.pointerType==='touch')return;
+  if(!((E_()&&st.e.panes.length>1)||st.dir==='rooms')||e.button!==0||e.pointerType==='touch')return;
   const r=e.target.closest('.row[data-act="tab"],.run[data-act="tab"]');
   if(!r||e.target.closest('.x,.btn'))return;
   rd={id:r.dataset.id,x:e.clientX,y:e.clientY,on:false,g:null,over:null,pid:e.pointerId};
@@ -1154,17 +1742,17 @@ document.addEventListener('pointermove',e=>{
     document.documentElement.appendChild(rd.g);
   }
   rd.g.style.transform=`translate(${e.clientX+12}px,${e.clientY+10}px)`;
-  const c=cellAt(e.clientX,e.clientY);
-  if(c!==rd.over){if(rd.over)rd.over.classList.remove('drop');if(c)c.classList.add('drop');rd.over=c}
+  const c=dropAt(e.clientX,e.clientY);
+  if(!c||!rd.over||c.el!==rd.over.el||c.side!==rd.over.side){dropClear(rd.over);dropMark(c);rd.over=c}
 });
 const endRd=(e,drop)=>{
   if(!rd||e.pointerId!==rd.pid)return;
   const d=rd;rd=null;
   if(!d.on)return;
-  d.g.remove();if(d.over)d.over.classList.remove('drop');sb.classList.remove('dragging');
+  d.g.remove();dropClear(d.over);sb.classList.remove('dragging');
   rdQuiet=true;setTimeout(()=>{rdQuiet=false},0);
-  const c=drop&&cellAt(e.clientX,e.clientY);
-  if(c)dropOn(+c.dataset.pane,d.id);
+  const c=drop&&dropAt(e.clientX,e.clientY);
+  if(c){if(E_())dropOn(c.pane,d.id);else dropRoom(c,d.id)}
 };
 document.addEventListener('pointerup',e=>endRd(e,true));
 document.addEventListener('pointercancel',e=>endRd(e,false));
@@ -1187,6 +1775,99 @@ body.addEventListener('touchend',e=>{
   const t=e.changedTouches[0],dx=t.clientX-tx,dy=t.clientY-ty;
   if(Math.abs(dx)>50&&Math.abs(dx)>Math.abs(dy)*1.5){const d=dx<0?1:-1;deckGo(st.deck+d,d)}
 },{passive:true});
+
+/* ================= ROUND 2: switches, gestures ================= */
+function setScenario2(k,push=true){
+  if(!R2SCN[k])return;
+  if(push)try{history.replaceState(null,'','#'+st.dir+R2SFX[k])}catch(_){}
+  /* Tape updates in place so the frames of other apps visibly shrink to slivers; the others re-render and slide */
+  if(st.dir==='tape'&&!st.r.sheet){loadScn2(k);syncTop();renderContent();tapeSync();return}
+  r2Change(()=>loadScn2(k));
+}
+const setRound=n=>setDir(st.last[n]);
+$('#rounds').addEventListener('click',e=>{const b=e.target.closest('[data-round]');if(b)setRound(+b.dataset.round)});
+$('#rounds').addEventListener('keydown',e=>{
+  const bs=$$('button',e.currentTarget);
+  segKeys(e,bs,R2_()?0:1,i=>{setRound(i===0?2:1);bs[i].focus()});
+});
+$('#dirs2').addEventListener('click',e=>{const b=e.target.closest('[data-dir]');if(b)setDir(b.dataset.dir)});
+$('#dirs2').addEventListener('keydown',e=>{
+  const bs=$$('button',e.currentTarget);
+  segKeys(e,bs,R2.indexOf(st.dir),i=>{setDir(R2[i]);bs[i].focus()});
+});
+
+/* Rooms: drag the edge between two cells of the big miniature to resize those panes (miniature and window together) */
+let rz=null;
+sb.addEventListener('pointerdown',e=>{
+  const g=e.target.closest&&e.target.closest('.mgrip');if(!g||st.dir!=='rooms')return;
+  const host=g.closest('.mcells');if(!host)return;
+  const i=+g.dataset.grip,ps=rm().panes;
+  rz={i,host,g,pid:e.pointerId,x:e.clientX,w0:ps[i].w,span:host.getBoundingClientRect().width,sum:ps.reduce((a,p)=>a+p.w,0)};
+  g.classList.add('drag');
+  try{g.setPointerCapture(e.pointerId)}catch(_){}
+  e.preventDefault();
+});
+document.addEventListener('pointermove',e=>{
+  if(rz&&e.pointerId===rz.pid)rzSet(rz.i,rz.w0+(e.clientX-rz.x)/Math.max(1,rz.span)*rz.sum,rz.host);
+});
+const endRz=e=>{
+  if(!rz||e.pointerId!==rz.pid)return;
+  rz.g.classList.remove('drag');rz=null;
+  rdQuiet=true;setTimeout(()=>{rdQuiet=false},0);
+};
+document.addEventListener('pointerup',endRz);document.addEventListener('pointercancel',endRz);
+sb.addEventListener('keydown',e=>{
+  const g=e.target.closest&&e.target.closest('.mgrip');
+  if(!g||(e.key!=='ArrowLeft'&&e.key!=='ArrowRight'))return;
+  e.preventDefault();e.stopPropagation();
+  const i=+g.dataset.grip;rzSet(i,rm().panes[i].w+(e.key==='ArrowLeft'?-.1:.1),g.closest('.mcells'));
+});
+
+/* Rooms: pulling the list down past its top (wheel or touch, more than 60 px) flattens it, and again to go back */
+let pullAcc=0,pullT=0,pullLock=0,pullY=null;
+body.addEventListener('wheel',e=>{
+  if(st.dir!=='rooms'||e.deltaY>=0)return;
+  const sc=$('#lscroll');if(!sc||sc.scrollTop>0)return;
+  pullAcc-=e.deltaY;clearTimeout(pullT);pullT=setTimeout(()=>{pullAcc=0},220);
+  if(pullAcc>60&&performance.now()>pullLock){pullAcc=0;pullLock=performance.now()+800;toggleFlat()}
+},{passive:true});
+body.addEventListener('touchstart',e=>{const sc=$('#lscroll');pullY=st.dir==='rooms'&&sc&&sc.scrollTop<=0?e.touches[0].clientY:null},{passive:true});
+body.addEventListener('touchmove',e=>{
+  if(pullY===null||st.dir!=='rooms')return;
+  if(e.touches[0].clientY-pullY>60){pullY=null;toggleFlat()}
+},{passive:true});
+
+/* Tape: hover or focus previews a frame in the focused pane, leaving restores it; the scrubber follows the scroll and can be dragged */
+const overFrame=e=>{
+  if(st.dir!=='tape')return;
+  const f=e.target.closest&&e.target.closest('.tpf');
+  if(f)setPreview(f.dataset.id);else clearPreview();
+};
+sb.addEventListener('pointerover',overFrame);
+sb.addEventListener('focusin',overFrame);
+sb.addEventListener('pointerleave',()=>{if(st.dir==='tape')clearPreview()});
+sb.addEventListener('focusout',e=>{if(st.dir==='tape'&&(!e.relatedTarget||(sb.contains&&!sb.contains(e.relatedTarget))))clearPreview()});
+body.addEventListener('scroll',e=>{if(st.dir==='tape'&&e.target&&e.target.id==='lscroll')tapeScrub()},true);
+let sd=null;
+sb.addEventListener('pointerdown',e=>{
+  const s=e.target.closest&&e.target.closest('#scrub');if(!s||st.dir!=='tape')return;
+  sd={pid:e.pointerId};scrubTo(e.clientY);e.preventDefault();
+});
+document.addEventListener('pointermove',e=>{if(sd&&e.pointerId===sd.pid)scrubTo(e.clientY)});
+const endSd=e=>{if(sd&&e.pointerId===sd.pid)sd=null};
+document.addEventListener('pointerup',endSd);document.addEventListener('pointercancel',endSd);
+
+/* Journal: a note in the margin goes to the top as a small italic line (local only) */
+sb.addEventListener('input',e=>{const i=e.target;if(i&&i.matches&&i.matches('.jnin input'))st.r.draft=i.value});
+sb.addEventListener('submit',e=>{
+  const f=e.target.closest&&e.target.closest('.jnin');if(!f)return;
+  e.preventDefault();
+  const i=f.querySelector('input'),v=String(i.value||'').trim();
+  if(!v)return;
+  i.value='';st.r.draft='';
+  r2Change(()=>{st.r.notes.unshift({id:++st.r.noteN,text:v})},{dur:300});
+  const ni=$('.jnin input',body);if(ni&&ni.focus)ni.focus();
+});
 
 /* quiet toasts for placeholder controls */
 document.addEventListener('click',e=>{
@@ -1214,6 +1895,7 @@ setTheme(saved,false);
 /* go */
 const first=parseHash();
 if(first&&first.scn)loadScn(first.scn);
-apply(first?first.dir:'combined');
+if(first&&first.scn2)loadScn2(first.scn2);
+apply(first?first.dir:'rooms');
 }
 </script>

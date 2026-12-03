@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Browse concepts</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#2f5bd3}a:hover{color:#1f3f9c}
+</style>
+</helmet>
+<div style="width: 1440px; height: 900px; box-sizing: border-box; background: #f6f6f7; color: #141418; font-family: -apple-system, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif; padding: 36px 48px; display: flex; flex-direction: column; gap: 18px; overflow: hidden;">
+  <header style="display: flex; align-items: baseline; gap: 16px;">
+    <span style="font: 600 12px/1 ui-monospace, Menlo, monospace; letter-spacing: .08em; text-transform: uppercase; color: #5d5f6c;">Area 06</span>
+    <h1 style="margin: 0; font-size: 32px; letter-spacing: -.03em;">Browse</h1>
+    <span style="font-size: 15px; color: #3a3b44;">Engines, permissions, downloads, the Reader and the page's hidden traffic.</span>
+  </header>
+  <div style="flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 28px;">
+
+    <!-- Ask from where it asked -->
+    <section style="display: flex; flex-direction: column; gap: 10px; min-height: 0;">
+      <div>
+        <div style="display: flex; align-items: center; gap: 10px;"><h2 style="margin: 0; font-size: 20px; letter-spacing: -.02em;">Ask from where it asked</h2><span style="font: 600 11px/1 ui-monospace, Menlo, monospace; letter-spacing: .06em; text-transform: uppercase; color: #146c37; background: rgba(23,133,66,.11); padding: 5px 9px; border-radius: 999px;">Grounded</span></div>
+        <p style="margin: 4px 0 0; font-size: 14px; line-height: 1.45; color: #3a3b44;">A permission prompt grows out of the exact button that asked. Your answer is remembered per site and left behind as a small mark.</p>
+      </div>
+      <div style="flex: 1; min-height: 0; border-radius: 12px; background: #fbfbfc; box-shadow: 0 0 0 .5px rgba(0,0,0,.18), 0 4px 12px rgba(0,0,0,.06), 0 30px 70px -20px rgba(0,0,0,.35); overflow: hidden; display: flex; flex-direction: column;">
+        <div style="height: 36px; flex: none; background: #ececef; border-bottom: 1px solid rgba(0,0,0,.10); display: flex; align-items: center; padding: 0 12px; gap: 8px;">
+          <span style="display: flex; gap: 8px;"><i style="width: 12px; height: 12px; border-radius: 50%; background: #ff5f57;"></i><i style="width: 12px; height: 12px; border-radius: 50%; background: #febc2e;"></i><i style="width: 12px; height: 12px; border-radius: 50%; background: #28c840;"></i></span>
+          <span style="flex: 1; text-align: center; font-size: 12px; color: #5d5f6c; padding-right: 52px;">Atlas weekly sync</span>
+        </div>
+        <div style="height: 44px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 12px; border-bottom: 1px solid rgba(0,0,0,.08);">
+          <div style="flex: 1; height: 30px; border-radius: 15px; background: #f0f0f2; box-shadow: inset 0 0 0 2px rgba(47,111,228,.5); display: flex; align-items: center; gap: 8px; padding: 0 12px; font-size: 13px;">
+            <span style="color: #5d5f6c;">meet.atlas.example/weekly-sync</span>
+            <span style="margin-left: auto; display: flex; gap: 6px; align-items: center;">
+              <span style="font-size: 12px; font-weight: 600; color: #1f3f9c; background: rgba(47,111,228,.12); padding: 2px 8px; border-radius: 999px;">Camera: asked</span>
+              <span style="font-size: 12px; font-weight: 600; color: #146c37; background: rgba(23,133,66,.11); padding: 2px 8px; border-radius: 999px;">Mic: allowed</span>
+            </span>
+          </div>
+        </div>
+        <div style="flex: 1; min-height: 0; background: #ffffff; padding: 26px 32px; position: relative; display: flex; flex-direction: column; gap: 14px;">
+          <div style="font-size: 22px; font-weight: 700;">Weekly sync</div>
+          <div style="font-size: 14px; color: #3a3b44;">4 people are waiting. Choose how you join.</div>
+          <div style="display: flex; gap: 12px; align-items: center;">
+            <button type="button" style="min-height: 44px; padding: 0 20px; border-radius: 11px; border: 0; background: #2f6fe4; color: #fff; font-size: 14px; font-weight: 600; box-shadow: 0 0 0 3px rgba(47,111,228,.25);">Join with camera</button>
+            <button type="button" style="min-height: 44px; padding: 0 20px; border-radius: 11px; border: 1px solid rgba(0,0,0,.18); background: #fff; font-size: 14px; font-weight: 600;">Join audio only</button>
+            <span style="display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px; border-radius: 11px; background: #f0f0f2; font-size: 13px; font-weight: 600; color: #3a3b44;">Share location <s style="color: #b3261e; font-weight: 700;">&#10005;</s></span>
+          </div>
+          <!-- popover growing from the button -->
+          <div style="position: absolute; left: 32px; top: 168px; width: 340px; background: #fff; border-radius: 14px; box-shadow: 0 0 0 .5px rgba(0,0,0,.18), 0 20px 40px -10px rgba(0,0,0,.35); padding: 16px; display: flex; flex-direction: column; gap: 10px;">
+            <span style="position: absolute; left: 40px; top: -7px; width: 14px; height: 14px; background: #fff; transform: rotate(45deg); box-shadow: -1px -1px 0 rgba(0,0,0,.12);"></span>
+            <div style="font-size: 14.5px; font-weight: 700; line-height: 1.35;">meet.atlas.example wants to use your camera</div>
+            <div style="font-size: 13px; color: #3a3b44; line-height: 1.45;">Because you pressed Join with camera. It shows your video in the call. It cannot record.</div>
+            <div style="display: flex; flex-direction: column; gap: 6px;">
+              <button type="button" style="min-height: 38px; border-radius: 9px; border: 0; background: #2f6fe4; color: #fff; font-size: 13px; font-weight: 600;">Allow for this visit</button>
+              <button type="button" style="min-height: 38px; border-radius: 9px; border: 1px solid rgba(0,0,0,.18); background: #fff; font-size: 13px; font-weight: 600;">Always on this site</button>
+              <button type="button" style="min-height: 38px; border-radius: 9px; border: 1px solid rgba(0,0,0,.18); background: #fff; font-size: 13px; font-weight: 600;">Don't allow</button>
+            </div>
+          </div>
+          <div style="margin-top: auto; font-size: 12.5px; color: #5d5f6c;">After you answer, the button and the address keep a mark. Marks can be clicked to change the answer.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- X-ray -->
+    <section style="display: flex; flex-direction: column; gap: 10px; min-height: 0;">
+      <div>
+        <div style="display: flex; align-items: center; gap: 10px;"><h2 style="margin: 0; font-size: 20px; letter-spacing: -.02em;">X-ray</h2><span style="font: 600 11px/1 ui-monospace, Menlo, monospace; letter-spacing: .06em; text-transform: uppercase; color: #b4480a; background: rgba(219,102,15,.12); padding: 5px 9px; border-radius: 999px;">Wild</span></div>
+        <p style="margin: 4px 0 0; font-size: 14px; line-height: 1.45; color: #3a3b44;">Hold X to see through the page: trackers become threads to the companies on the right, scripts become layers. Cut a thread to block it.</p>
+      </div>
+      <div style="flex: 1; min-height: 0; border-radius: 12px; background: #fbfbfc; box-shadow: 0 0 0 .5px rgba(0,0,0,.18), 0 4px 12px rgba(0,0,0,.06), 0 30px 70px -20px rgba(0,0,0,.35); overflow: hidden; display: flex; flex-direction: column;">
+        <div style="height: 36px; flex: none; background: #ececef; border-bottom: 1px solid rgba(0,0,0,.10); display: flex; align-items: center; padding: 0 12px; gap: 8px;">
+          <span style="display: flex; gap: 8px;"><i style="width: 12px; height: 12px; border-radius: 50%; background: #ff5f57;"></i><i style="width: 12px; height: 12px; border-radius: 50%; background: #febc2e;"></i><i style="width: 12px; height: 12px; border-radius: 50%; background: #28c840;"></i></span>
+          <span style="flex: 1; text-align: center; font-size: 12px; color: #5d5f6c; padding-right: 52px;">dailyledger.example/news</span>
+        </div>
+        <div style="flex: 1; min-height: 0; position: relative; background: #1b1d27; display: flex;">
+          <div style="width: 330px; flex: none; padding: 22px; display: flex; flex-direction: column; gap: 12px; position: relative;">
+            <div style="position: absolute; left: 30px; top: 30px; right: -6px; bottom: 120px; background: #2a2d3b; border-radius: 12px; opacity: .8;"></div>
+            <div style="position: absolute; left: 18px; top: 18px; right: 6px; bottom: 132px; background: #303446; border-radius: 12px; opacity: .9;"></div>
+            <div style="position: relative; background: #3a3f55; border-radius: 12px; padding: 16px; margin-bottom: 4px;">
+              <div style="font-size: 12px; font-weight: 600; color: #c8cbe0; margin-bottom: 6px;">Page layer</div>
+              <div style="font-size: 16px; font-weight: 700; color: #ffffff; line-height: 1.3;">Council approves new transit levy</div>
+              <div style="margin-top: 10px; height: 8px; border-radius: 4px; background: #5b6180; width: 90%;"></div>
+              <div style="margin-top: 6px; height: 8px; border-radius: 4px; background: #5b6180; width: 70%;"></div>
+              <div id="x1" style="margin-top: 14px; display: flex; gap: 6px; font-size: 12px; font-weight: 600; color: #ffd9b8;"><span style="padding: 3px 8px; border-radius: 999px; background: rgba(255,167,102,.2);">Ad slot</span><span style="padding: 3px 8px; border-radius: 999px; background: rgba(255,167,102,.2);">Pixel</span></div>
+            </div>
+            <div style="position: relative; font-size: 12.5px; color: #e4e6f2; line-height: 1.45;">7 scripts in 3 layers. 6 want to talk to other companies.</div>
+            <div style="position: relative; margin-top: auto; background: #2a2d3b; border: 1px solid rgba(255,255,255,.2); border-radius: 10px; padding: 10px 12px; font-size: 12.5px; color: #e4e6f2; line-height: 1.5;"><b style="color: #fff;">This site stores about you</b><br>4 cookies, 12 KB local storage, 1 fingerprint probe</div>
+          </div>
+          <svg width="150" height="100%" viewBox="0 0 150 400" preserveAspectRatio="none" aria-hidden="true" style="flex: none; height: 100%;"><path d="M0 120 C 70 120, 80 70, 150 70" stroke="#ffa766" stroke-width="2" fill="none"/><path d="M0 130 C 70 130, 80 150, 150 160" stroke="#ffa766" stroke-width="2" fill="none"/><path d="M0 140 C 70 160, 80 240, 150 250" stroke="#ffa766" stroke-width="2" fill="none" stroke-dasharray="4 5"/><path d="M0 150 C 60 190, 90 330, 150 340" stroke="#ffa766" stroke-width="2" fill="none"/></svg>
+          <div style="flex: 1; min-width: 0; padding: 22px 22px 22px 0; display: flex; flex-direction: column; gap: 10px;">
+            <div style="background: #2a2d3b; border-radius: 10px; padding: 10px 12px; font-size: 13px; color: #ffffff; margin-top: 30px;"><b>adnet.example</b><div style="font-size: 12px; color: #c8cbe0;">3 trackers</div></div>
+            <div style="background: #2a2d3b; border-radius: 10px; padding: 10px 12px; font-size: 13px; color: #ffffff;"><b>metricsly.example</b><div style="font-size: 12px; color: #c8cbe0;">2 trackers</div></div>
+            <div style="background: #2a2d3b; border-radius: 10px; padding: 10px 12px; font-size: 13px; color: #ffffff; display: flex; justify-content: space-between; align-items: center;"><span><b>pixelhub.example</b><div style="font-size: 12px; color: #c8cbe0;">1 tracker, cut</div></span><span style="font-size: 12px; font-weight: 700; color: #ffd9b8;">Blocked</span></div>
+            <div style="background: #2a2d3b; border-radius: 10px; padding: 10px 12px; font-size: 13px; color: #ffffff;"><b>fontsrv.example</b><div style="font-size: 12px; color: #c8cbe0;">needed for the page</div></div>
+            <div style="margin-top: auto; font-size: 12.5px; color: #e4e6f2;">Release X to return to the page.</div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

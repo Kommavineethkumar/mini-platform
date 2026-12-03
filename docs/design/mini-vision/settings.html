@@ -1,0 +1,604 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Settings, looks and continuity · Mini design hub</title>
+<link rel="stylesheet" href="hub.css">
+<link rel="stylesheet" href="flowplayer.css">
+<style>
+  .ctl{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin-bottom:14px}
+  .ctl .hint{font-size:12.5px;color:var(--ink-2)}
+  .cwin{max-width:860px;margin:0 auto}
+  .dd{display:inline-flex;gap:6px}.dd button{width:22px;height:22px;border-radius:50%;border:2px solid transparent;box-shadow:0 0 0 1px var(--hair-2);padding:0;cursor:pointer}.dd button[aria-pressed=true]{border-color:var(--surface);box-shadow:0 0 0 2px var(--ink)}
+  .tg{display:inline-flex;align-items:center;gap:8px;font-size:12.5px;cursor:pointer}.tg input{accent-color:var(--accent);width:16px;height:16px}
+  .mini-sw{width:36px;height:22px;border-radius:99px;border:0;padding:2px;background:var(--hair-2);cursor:pointer;display:inline-flex;align-items:center}.mini-sw i{width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.3);transition:transform .15s}.mini-sw[aria-checked=true]{background:var(--accent)}.mini-sw[aria-checked=true] i{transform:translateX(14px)}
+
+  /* 1 · point to change */
+  .pt{--ts:1;position:relative}
+  .pt-body{display:flex;min-height:340px;position:relative;font-size:calc(13px*var(--ts))}
+  .pt-side{width:172px;flex:none;padding:10px;background:var(--surface-2);border-right:1px solid var(--hair);display:grid;gap:3px;align-content:start;transition:background .2s}
+  .pt[data-tint=orange] .pt-side{background:light-dark(#f6e2cc,#40301f)}.pt[data-tint=green] .pt-side{background:light-dark(#d8eddb,#1f3a28)}.pt[data-tint=blue] .pt-side{background:light-dark(#d6e4fa,#1f3050)}
+  .pt-si{padding:6px 9px;border-radius:7px;font-size:.92em;color:var(--ink-2);display:flex;gap:7px;align-items:center}.pt-si i{width:10px;height:10px;border-radius:3px;background:var(--hair-2)}
+  .pt-si.on{background:var(--accent-wash);color:var(--accent);font-weight:600}.pt-si.on i{background:var(--accent)}
+  .pt-lay{display:none;gap:3px}.pt[data-layout=thread] .l-thread,.pt[data-layout=browser] .l-browser,.pt[data-layout=day] .l-day,.pt[data-layout=stacks] .l-stacks{display:grid}
+  .pt-lab{font:600 10px/1 var(--mono);letter-spacing:.07em;text-transform:uppercase;color:var(--muted);padding:6px 9px 3px}
+  .pt-main{flex:1;display:flex;flex-direction:column;min-width:0}
+  .pt-band{display:flex;gap:8px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--hair);font-size:.9em}.pt-band .sp{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+  .pt-c{padding:2px 9px;border-radius:99px;border:1px solid var(--hair-2);color:var(--ink-2);white-space:nowrap}
+  .pt[data-search=off] .b-search,.pt[data-relay=off] .b-relay,.pt[data-voice=off] .b-voice,.pt[data-island=off] .b-island,.pt[data-icon=off] .h-ico{display:none}
+  .pt-head{padding:9px 14px;font-weight:600;border-bottom:1px solid var(--hair);display:flex;gap:8px;align-items:center}
+  .pt-text{padding:12px 14px;flex:1;color:var(--ink-2);line-height:1.5}.pt-text h4{color:var(--ink);font-size:1.1em;margin-bottom:4px}
+  .pt-comp{margin:10px 14px 14px;border:1px solid var(--hair-2);border-radius:10px;padding:8px 10px;display:flex;gap:8px;align-items:center;color:var(--muted);justify-content:space-between}
+  .pt[data-send=off] .b-enter{display:none}
+  .pt-part{position:relative}
+  .pt.pointing .pt-part{outline:2px dashed var(--accent);outline-offset:-3px;cursor:crosshair;background-image:linear-gradient(var(--accent-wash),var(--accent-wash))}
+  .pt.pointing .pt-part:hover,.pt.pointing .pt-part:focus-visible{outline-style:solid;outline-width:3px}
+  .pt.pointing .pt-part::after{content:attr(data-label);position:absolute;top:4px;right:6px;font:600 10px/1 var(--mono);letter-spacing:.05em;text-transform:uppercase;background:var(--accent);color:var(--on-accent);padding:3px 6px;border-radius:5px;pointer-events:none}
+  .pt-pop{position:absolute;z-index:5;width:min(290px,calc(100% - 16px));padding:12px;border-radius:13px;background:color-mix(in srgb,var(--surface) 92%,transparent);backdrop-filter:blur(16px);border:1px solid var(--hair-2);box-shadow:0 18px 44px -10px rgba(0,0,0,.4);display:grid;gap:9px;font-size:12.5px}
+  .pt-pop h5{font-size:13.5px;display:flex;justify-content:space-between;gap:8px;align-items:baseline}.pt-pop h5 span{font:500 11px var(--mono);color:var(--muted)}
+  .pt-pop .rw{display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap}.pt-pop .lnk{font-size:12px;color:var(--accent);background:none;border:0;padding:0;cursor:pointer;text-align:left}
+
+  /* 2 · materials tray */
+  .mt{display:grid;grid-template-columns:1fr 250px;gap:18px;align-items:start}
+  .mt-win{--mb:#fbf8f1;--ms:#f1ecdf;--mi:#2a2620;--mm:#6a6252;--mh:rgba(60,45,20,.2);--ma:#a04b1d;--mo:#fff;position:relative;border-radius:12px;overflow:hidden;box-shadow:var(--win-shadow);background:var(--mb);color:var(--mi);min-height:300px;display:flex;transition:background .25s,color .25s}
+  .mt-win::before{content:"";position:absolute;inset:0;pointer-events:none;opacity:.5}
+  .mt-win[data-mat=paper]::before{background:repeating-linear-gradient(0deg,rgba(120,90,40,.05) 0 1px,transparent 1px 3px)}
+  .mt-win[data-mat=glass]{--mb:rgba(255,255,255,.35);--ms:rgba(255,255,255,.28);--mi:#14213a;--mm:#33425f;--mh:rgba(255,255,255,.7);--ma:#2f6fe4;background:linear-gradient(135deg,#7aa7ff,#e59bd0 55%,#ffd48a);backdrop-filter:blur(14px)}
+  .mt-win[data-mat=glass] .mt-side,.mt-win[data-mat=glass] .mt-pane{backdrop-filter:blur(18px) saturate(1.6);border:1px solid rgba(255,255,255,.6)}
+  .mt-win[data-mat=slate]{--mb:#242932;--ms:#1b1f26;--mi:#e8ecf3;--mm:#9aa5b8;--mh:rgba(255,255,255,.12);--ma:#6fb1ff}
+  .mt-win[data-mat=linen]{--mb:#efebe3;--ms:#e4dfd3;--mi:#2b2a27;--mm:#625f57;--mh:rgba(70,60,40,.22);--ma:#5b6b3a}
+  .mt-win[data-mat=linen]::before{background:repeating-linear-gradient(45deg,rgba(90,80,60,.07) 0 1px,transparent 1px 4px),repeating-linear-gradient(-45deg,rgba(90,80,60,.07) 0 1px,transparent 1px 4px)}
+  .mt-win.over{outline:3px dashed var(--accent);outline-offset:4px}
+  .mt-side{width:130px;flex:none;padding:12px 9px;background:var(--ms);border-right:1px solid var(--mh);display:grid;gap:3px;align-content:start;position:relative;font-size:12.5px}
+  .mt-side div{padding:6px 8px;border-radius:7px}.mt-side .on{background:var(--ma);color:var(--mo);font-weight:600}
+  .mt-pane{flex:1;padding:16px 18px;position:relative;display:grid;gap:8px;align-content:start;font-size:13px;min-width:0}.mt-pane h4{font-size:15px}.mt-pane p{color:var(--mm);margin:0}
+  .mt-btn{justify-self:start;padding:5px 12px;border-radius:8px;background:var(--ma);color:var(--mo);font-weight:600;font-size:12.5px}
+  .mt-line{height:1px;background:var(--mh)}
+  .mt-tray{display:grid;gap:10px}.mt-tray h3{font:600 11px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+  .mt-swg{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+  .mt-sw{height:78px;border-radius:12px;border:1px solid var(--hair-2);cursor:grab;display:flex;align-items:flex-end;padding:8px 10px;font-weight:650;font-size:12.5px;text-align:left;position:relative;box-shadow:0 6px 14px -8px rgba(0,0,0,.4)}
+  .mt-sw[aria-pressed=true]{outline:3px solid var(--accent);outline-offset:2px}.mt-sw:active{cursor:grabbing}
+  .mt-sw[data-m=paper]{background:#fbf8f1;color:#2a2620;background-image:repeating-linear-gradient(0deg,rgba(120,90,40,.07) 0 1px,transparent 1px 3px)}
+  .mt-sw[data-m=glass]{background:linear-gradient(135deg,#7aa7ff,#e59bd0 55%,#ffd48a);color:#14213a}
+  .mt-sw[data-m=slate]{background:#242932;color:#e8ecf3}
+  .mt-sw[data-m=linen]{background:#efebe3;color:#2b2a27;background-image:repeating-linear-gradient(45deg,rgba(90,80,60,.1) 0 1px,transparent 1px 4px),repeating-linear-gradient(-45deg,rgba(90,80,60,.1) 0 1px,transparent 1px 4px)}
+  .mt-photo{margin-top:16px;display:grid;grid-template-columns:auto 1fr;gap:16px;align-items:start}
+  .mt-ph{display:flex;gap:8px;flex-wrap:wrap}.mt-ph button{width:72px;height:54px;border-radius:9px;border:2px solid transparent;box-shadow:0 0 0 1px var(--hair-2);cursor:pointer;padding:0}.mt-ph button[aria-pressed=true]{border-color:var(--surface);box-shadow:0 0 0 2px var(--accent)}
+  .mt-drop{margin-top:8px;border:2px dashed var(--hair-2);border-radius:11px;padding:10px;font-size:12px;color:var(--muted);text-align:center;cursor:pointer;display:block}.mt-drop.over{border-color:var(--accent);background:var(--accent-wash)}.mt-drop input{display:none}
+  .mt-tab{width:100%;border-collapse:collapse;font-size:12.5px}.mt-tab th,.mt-tab td{padding:5px 8px;border-bottom:1px solid var(--hair);text-align:left}.mt-tab th{font:600 10.5px var(--mono);text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+  .mt-chipx{display:inline-block;width:14px;height:14px;border-radius:4px;border:1px solid var(--hair-2);vertical-align:middle;margin-right:5px}
+  .okc{color:var(--ground-ink);font-weight:700}.fixc{color:var(--wild);font-weight:700}
+  @media (max-width:720px){.mt{grid-template-columns:1fr}.mt-photo{grid-template-columns:1fr}.pt-side{width:112px}}
+
+  /* 3 · looks */
+  .lk{--blur:16px;position:relative}
+  .lk-win{--lb:#fbfbfc;--ls:#f0f0f3;--li:#17181d;--lm:#5f6270;--lh:rgba(0,0,0,.12);--la:#2f6fe4;--lr:9px;position:relative;display:flex;min-height:320px;border-radius:12px;overflow:hidden;background:var(--lb);color:var(--li);box-shadow:var(--win-shadow);font-size:13px;transition:background .3s}
+  .lk-side{width:158px;flex:none;padding:10px 8px;background:var(--ls);border-right:1px solid var(--lh);display:grid;gap:2px;align-content:start;transition:width .3s}
+  .lk-side div{display:flex;gap:8px;align-items:center;padding:6px 8px;border-radius:7px;white-space:nowrap;overflow:hidden}.lk-side div i{width:12px;height:12px;border-radius:4px;background:var(--lh);flex:none}.lk-side .on{background:color-mix(in srgb,var(--la) 18%,transparent);color:var(--la);font-weight:600}.lk-side .on i{background:var(--la)}
+  .lk-main{flex:1;display:flex;flex-direction:column;min-width:0}
+  .lk-band{display:flex;gap:8px;padding:9px 12px;border-bottom:1px solid var(--lh);align-items:center;transition:all .3s}.lk-band .sp{margin-left:auto;display:flex;gap:6px}.lk-band span.c{padding:2px 9px;border-radius:99px;border:1px solid var(--lh);color:var(--lm);font-size:12px}
+  .lk-body{padding:14px 16px;display:grid;gap:8px;align-content:start}.lk-body p{margin:0;color:var(--lm)}.lk-card{border:1px solid var(--lh);border-radius:var(--lr);padding:10px 12px;background:color-mix(in srgb,var(--lb) 90%,var(--li))}
+  .lk-win[data-look=dusk]{--lb:#2a2036;--ls:#221a2c;--li:#f3e9ef;--lm:#b7a6bf;--lh:rgba(255,220,200,.14);--la:#ffb56b;--lr:16px;background:radial-gradient(120% 80% at 80% 0%,#4b2a4a,#2a2036 60%)}
+  .lk-win[data-look=dusk] .lk-side{width:56px;background:rgba(34,26,44,.7);margin:8px 0 8px 8px;border-radius:18px;border:1px solid var(--lh);align-self:flex-start;padding:10px 8px}
+  .lk-win[data-look=dusk] .lk-side div{justify-content:center;padding:8px 0;font-size:0}.lk-win[data-look=dusk] .lk-side div i{width:16px;height:16px;border-radius:50%}
+  .lk-win[data-look=dusk] .lk-band{margin:8px 12px 0;border:1px solid var(--lh);border-radius:99px;background:rgba(255,200,160,.08);padding:6px 14px}
+  .lk-win[data-look=dusk] .lk-body{padding-top:12px}.lk-win[data-look=dusk] .lk-card{box-shadow:0 0 28px -10px #ffb56b}
+  .lk-win[data-look=glass]{background:linear-gradient(135deg,#8db4ff,#f0a8d4 55%,#ffd99a);--lb:rgba(255,255,255,.34);--ls:rgba(255,255,255,.3);--lh:rgba(255,255,255,.65);--lr:22px;--li:#14213a;--lm:#2e3f5e}
+  .lk-win[data-look=glass] .lk-side,.lk-win[data-look=glass] .lk-main{backdrop-filter:blur(var(--blur)) saturate(1.8);margin:8px;border-radius:22px;border:1px solid rgba(255,255,255,.7)}.lk-win[data-look=glass] .lk-side{width:150px}
+  .lk-win[data-look=glass] .lk-card{background:rgba(255,255,255,.4)}
+  .lk-tabs{display:grid;gap:10px}.lk-row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+  .lk-set{border:1px solid var(--hair);border-radius:12px;background:var(--surface);padding:10px 12px;display:grid;gap:8px;font-size:12.5px}.lk-set h4{font:600 10.5px/1 var(--mono);letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
+  .lkx{display:grid;grid-template-columns:260px 1fr;gap:18px;align-items:start}@media (max-width:900px){.lkx{grid-template-columns:1fr}}
+
+  /* 4 · accessibility preview */
+  .ax{display:grid;grid-template-columns:270px 1fr;gap:18px;align-items:start}@media (max-width:900px){.ax{grid-template-columns:1fr}}
+  .ax-ctl{display:grid;gap:10px;border:1px solid var(--hair);border-radius:13px;background:var(--surface);padding:12px 14px}
+  .ax-ctl .rw{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:12.5px;flex-wrap:wrap}
+  .ax-ch{margin-top:10px;border:1px solid var(--hair);border-radius:12px;background:var(--surface);padding:10px 14px;font-size:12.5px;display:grid;gap:5px}.ax-ch h4{font:600 10.5px/1 var(--mono);letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
+  #ax-live[data-gs=true] .ax-prev{filter:grayscale(1)}
+  #ax-live[data-fc=true] .pvv{--pb:#000;--ps:#000;--pi:#fff;--pm:#fff;--ph:#fff;--pa:#1aebff;--pw:#000}
+  #ax-live[data-fc=true] .sf-si.on{background:#1aebff;color:#000}
+  .ax-prev .pulse{width:9px;height:9px;border-radius:50%;background:var(--pa);display:inline-block;margin-right:6px;animation:sf-pulse 1.6s ease-in-out infinite}
+  #ax-live[data-rm=true] .ax-prev .pulse{animation:none;opacity:.6}
+  .ax-prev .sf-diff{font-size:.92em}
+
+  /* 5 · kind failures */
+  .kf{display:grid;grid-template-columns:1fr 1fr;gap:18px;align-items:start}@media (max-width:900px){.kf{grid-template-columns:1fr}}
+  .kf-old{background:#101216;color:#e6e8ee;font:12.5px/1.6 var(--mono);padding:16px;border-radius:12px;white-space:pre-wrap;overflow-wrap:anywhere;border:1px solid rgba(255,255,255,.1)}
+  .kf-anat{position:relative}.kf-anat.on .sf-kind dt::before{content:attr(data-n);display:inline-grid;place-items:center;width:16px;height:16px;border-radius:50%;background:var(--accent);color:var(--on-accent);font:700 10px var(--mono);margin-right:6px}
+  .kf-legend{display:flex;gap:6px 12px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-top:10px}
+
+  /* 6 · data receipt */
+  .rc{max-width:420px;margin:0 auto;background:light-dark(#fffdf6,#f2efe6);color:#25231d;font:12.5px/1.55 var(--mono);padding:20px 18px 26px;position:relative;box-shadow:0 20px 40px -20px rgba(0,0,0,.45);--zig:linear-gradient(135deg,transparent 75%,#0000 0)}
+  .rc::after{content:"";position:absolute;left:0;right:0;bottom:-9px;height:10px;background:linear-gradient(135deg,light-dark(#fffdf6,#f2efe6) 50%,transparent 50%) 0 0/14px 10px,linear-gradient(225deg,light-dark(#fffdf6,#f2efe6) 50%,transparent 50%) 0 0/14px 10px}
+  .rc h3{font:700 15px var(--mono);text-align:center;letter-spacing:.14em;text-transform:uppercase}.rc .sub2{text-align:center;color:#6b6759;font-size:11.5px;margin:2px 0 12px}
+  .rc-ln{display:grid;grid-template-columns:1fr auto;gap:2px 10px;padding:7px 0;border-top:1px dashed #b9b4a2}.rc-ln b{font-weight:700}.rc-ln .w{color:#6b6759;font-size:11.5px;grid-column:1}
+  .rc-ln .amt{text-align:right;grid-row:1}.rc-ln.gone{opacity:.45}.rc-ln.gone b,.rc-ln.gone .amt{text-decoration:line-through}
+  .rc-fg{grid-column:2;grid-row:2;justify-self:end;font:600 11px var(--mono);border:1px solid #25231d;background:transparent;color:#25231d;border-radius:4px;padding:2px 8px;cursor:pointer}.rc-fg:hover{background:#25231d;color:#fffdf6}.rc-fg:disabled{opacity:.45;cursor:not-allowed}
+  .rc-tot{display:flex;justify-content:space-between;border-top:2px solid #25231d;padding-top:8px;margin-top:6px;font-weight:700}
+  .rc-ft{margin-top:12px;text-align:center;color:#6b6759;font-size:11.5px}.rc-bar{height:26px;margin:10px auto 0;width:70%;background:repeating-linear-gradient(90deg,#25231d 0 2px,transparent 2px 4px,#25231d 4px 5px,transparent 5px 8px)}
+  .rc-toast{position:sticky;bottom:6px;margin-top:10px;background:#25231d;color:#fffdf6;border-radius:8px;padding:7px 10px;display:flex;gap:10px;justify-content:space-between;align-items:center;font-size:12px}.rc-toast button{background:none;border:1px solid #fffdf6;color:#fffdf6;border-radius:4px;padding:1px 8px;cursor:pointer;font:inherit}
+
+  /* 7 · hand-off */
+  .ho{display:grid;grid-template-columns:1fr 150px 250px;gap:6px;align-items:center}@media (max-width:900px){.ho{grid-template-columns:1fr}.ho-th{display:none}}
+  .ho-mac{min-height:300px}.ho-pane{border:1px solid var(--hair);border-radius:10px;margin:12px;padding:10px 12px;display:grid;gap:5px;transition:opacity .4s,box-shadow .4s}
+  .ho[data-away=true] .ho-pane{opacity:.55}.ho[data-away=true][data-link=off] .ho-pane{opacity:1}
+  .ho-caret{display:inline-block;width:2px;height:1em;background:var(--accent);vertical-align:text-bottom;animation:sf-pulse 1.1s steps(2) infinite}.ho[data-away=true] .ho-caret{animation:none;opacity:.2}
+  .ho-th{width:100%;height:80px;overflow:visible}.ho-th path{fill:none;stroke:var(--hair-2);stroke-width:2;stroke-dasharray:5 6}.ho[data-away=true] .ho-th path{stroke:var(--accent);stroke-width:3;stroke-dasharray:none}.ho[data-link=off] .ho-th path{stroke:var(--hair-2);stroke-dasharray:3 8;stroke-width:2}
+  .ho-th text{font:600 10px var(--mono);fill:var(--muted);letter-spacing:.06em;text-transform:uppercase}
+  .ho-dot{fill:var(--accent)}.ho[data-away=true] .ho-dot{animation:ho-run 1.6s linear infinite}@keyframes ho-run{from{transform:translateX(-60px)}to{transform:translateX(60px)}}
+  .ho[data-link=off] .ho-dot{display:none}
+  .ho-ph{margin:0 auto}.ho-ph .lock{display:grid;place-items:center;text-align:center;padding-top:34px;color:#fff;font-size:44px;font-weight:300;letter-spacing:-.03em}.ho-ph .lock small{display:block;font-size:12px;font-weight:500}
+  .ho-card{margin:10px 10px 0;border-radius:16px;padding:10px 12px;background:rgba(255,255,255,.2);backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.25);color:#fff;display:grid;gap:5px;font-size:12px}.ho-card .btn{background:rgba(255,255,255,.9);color:#141418;border:0;min-height:30px}
+  .ho-app{padding:36px 12px 10px;display:grid;gap:8px;align-content:start;flex:1;color:var(--ink);background:var(--win-bg)}
+  .sf-ph.ho-ph{min-height:420px}
+  .ho-ph[data-phone=lock]{background:linear-gradient(160deg,#2b3a78,#6b2f64 60%,#8a5a2a)}
+  .ho-ph [data-p=app],.ho-ph[data-phone=app] [data-p=lock]{display:none}.ho-ph[data-phone=app] [data-p=app]{display:grid}.ho-ph [data-p=lock]{display:block}
+  .ho[data-link=off] .ho-card{background:rgba(0,0,0,.28)}
+  @media (prefers-reduced-motion:reduce){.ho-caret,.ho-dot,.ax-prev .pulse{animation:none!important}.lk-win,.lk-side,.lk-band,.mt-win,.mini-sw i{transition:none!important}}
+</style>
+</head>
+<body>
+<header class="hub-top">
+  <a class="hub-name" href="index.html" style="text-decoration:none;color:inherit">Mini design hub</a>
+  <a class="hub-back" href="index.html">&larr; All areas</a>
+  <div class="hub-slot"><span data-hub-theme></span></div>
+</header>
+
+<main class="page">
+  <div class="page-head">
+    <div class="eyebrow">Area &middot; Settings, looks and continuity</div>
+    <h1>Settings that come to you</h1>
+    <p class="lede">143 settings is too many to browse and too few to ignore. These concepts take settings to the thing you are pointing at, make looks physical, make failures kind, show what Mini kept, and carry your work between devices as a visible thread.</p>
+  </div>
+  <nav class="toc" aria-label="Concepts"></nav>
+
+  <!-- 1 -->
+  <section class="concept" id="point">
+    <div class="concept-head"><h2>Change it by pointing</h2><span class="tag wild">Wild</span></div>
+    <p class="sub">Hold <span class="kbd">⌥</span> and every part of Mini turns into a target. Click one and only that part's settings open, in place. Try the Sidebar, the top band or the text.</p>
+    <div class="stage">
+      <div class="ctl"><button type="button" class="btn" id="pt-key" aria-pressed="false"><span class="kbd">⌥</span> Hold to point (click to keep it on)</button><span class="pill accent" id="pt-count" aria-live="polite">Not pointing</span><span class="hint">Esc closes the popover.</span></div>
+      <div class="win cwin pt" id="pt" data-layout="thread" data-tint="clear">
+        <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">Notes &middot; Weekly plan</span></div>
+        <div class="pt-body">
+          <aside class="pt-part pt-side" data-part="sidebar" data-label="Sidebar" aria-label="Sidebar">
+            <div class="pt-lay l-thread"><div class="pt-lab">Today</div><div class="pt-si"><i></i>9:40 Notes</div><div class="pt-si on"><i></i>10:15 Agent run</div><div class="pt-si"><i></i>11:00 Browser</div></div>
+            <div class="pt-lay l-browser"><div class="pt-lab">Favourites</div><div class="pt-si on"><i></i>Docs</div><div class="pt-si"><i></i>Tracker</div><div class="pt-si"><i></i>Design</div></div>
+            <div class="pt-lay l-day"><div class="pt-lab">Wednesday</div><div class="pt-si"><i></i>9 am Standup</div><div class="pt-si on"><i></i>11 am Review</div><div class="pt-si"><i></i>2 pm Focus</div></div>
+            <div class="pt-lay l-stacks"><div class="pt-lab">Stacks</div><div class="pt-si on"><i></i>Relay launch</div><div class="pt-si"><i></i>Dusk rail</div><div class="pt-si"><i></i>Hiring</div></div>
+          </aside>
+          <div class="pt-main">
+            <div class="pt-part pt-band" data-part="band" data-label="Top band"><strong>Notes</strong><span class="sp"><span class="pt-c b-search">Search ⌘K</span><span class="pt-c b-relay">● Relay · 1</span><span class="pt-c b-voice">Mic</span><span class="pt-c b-island">Run 2 of 3</span></span></div>
+            <div class="pt-part pt-head" data-part="pane" data-label="Pane header"><span class="h-ico" aria-hidden="true">▤</span>Weekly plan<span class="pill" style="margin-left:auto">Pane 1</span></div>
+            <div class="pt-part pt-text" data-part="text" data-label="Text"><h4>Week of Dec 1</h4>Ship the Relay pairing copy, review the Dusk contrast, and hand the phone follow-up spec to the mobile team.</div>
+            <div class="pt-part pt-comp" data-part="composer" data-label="Composer"><span>Write or ask the agent…</span><span><span class="pt-c b-enter">Enter sends</span></span></div>
+          </div>
+        </div>
+        <div class="pt-pop" id="pt-pop" hidden role="dialog" aria-label="Settings for this part"></div>
+      </div>
+    </div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>People who know what bothers them but not which of 143 rows owns it: a sidebar that is too loud, a band that is too busy.</p></div>
+      <div><h4>Why it surprises</h4><p>Settings stop being a place and become a gesture. The window turns into a diagram of itself, and a row you would never have found is under your pointer.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>The target is the part under the pointer, so each split pane has its own header, text and composer, and the popover names it ("Notes pane"). Apps label their regions through the manifest; shell chrome always works.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Discoverability: needs a one-time hint and a palette command "Change this…"</li><li>Touch uses a two-finger long press</li><li>Apps must opt in to part labels</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">M</span> Part registry in the shell, a hit-test overlay and a settings-row filter that Settings search already half has.</p></div>
+      <div><h4>Platforms</h4><p>macOS: ⌥. Windows and Linux: Alt alone opens the menu bar, so hold Alt+Shift. Keyboard users Tab through the parts while pointing mode is on.</p></div>
+    </div>
+  </section>
+
+  <!-- 2 -->
+  <section class="concept" id="materials">
+    <div class="concept-head"><h2>Materials, not themes</h2><span class="tag wild">Wild</span></div>
+    <p class="sub">Quick Style as a tray of physical swatches. Drag paper, glass, slate or linen onto the window, or drop a photo and let Mini derive a theme that has been checked for contrast before it applies.</p>
+    <div class="stage">
+      <div class="mt">
+        <div class="mt-win cwin" id="mt-win" data-mat="paper" aria-label="Preview window">
+          <div class="mt-side"><div class="on">Dashboard</div><div>Browser</div><div>Notes</div><div>Agent</div></div>
+          <div class="mt-pane"><h4>Weekly plan</h4><p>Ship the Relay pairing copy. Review the Dusk contrast on Friday.</p><span class="mt-btn">Share</span><div class="mt-line"></div><p id="mt-note" aria-live="polite">Paper: opaque and quiet, with a faint grain.</p></div>
+        </div>
+        <div class="mt-tray" role="group" aria-label="Materials tray">
+          <h3>Drag onto the window</h3>
+          <div class="mt-swg">
+            <button type="button" class="mt-sw" data-m="paper" draggable="true" aria-pressed="true">Paper</button>
+            <button type="button" class="mt-sw" data-m="glass" draggable="true" aria-pressed="false">Glass</button>
+            <button type="button" class="mt-sw" data-m="slate" draggable="true" aria-pressed="false">Slate</button>
+            <button type="button" class="mt-sw" data-m="linen" draggable="true" aria-pressed="false">Linen</button>
+          </div>
+          <p class="hint" style="font-size:12px;color:var(--muted)">Or press a swatch. Glass becomes solid with Reduce transparency.</p>
+        </div>
+      </div>
+      <div class="card mt-photo" style="margin-top:18px">
+        <div><h3 style="font:600 11px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:8px">Theme from a photo <span class="tag wild" style="margin-left:6px">Wild</span></h3>
+          <div class="mt-ph" id="mt-ph" role="group" aria-label="Sample photos"></div>
+          <label class="mt-drop" id="mt-drop">Drop your own photo, or choose one. It is read on this device and never uploaded.<input type="file" id="mt-file" accept="image/*"></label></div>
+        <div><table class="mt-tab" aria-label="Contrast checks"><thead><tr><th>Pair</th><th>Ratio</th><th>Needs</th><th>Result</th></tr></thead><tbody id="mt-tb"></tbody></table>
+          <div class="ctl" style="margin:10px 0 0"><span id="mt-sw-row"></span><button type="button" class="btn primary" id="mt-apply" disabled>Apply theme</button><span class="hint" id="mt-msg" aria-live="polite">Pick a photo.</span></div></div>
+      </div>
+    </div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>People who want Mini to feel like a place, not a set of hex values, and anyone who tires of choosing between Light and Dark.</p></div>
+      <div><h4>Why it surprises</h4><p>You pick a thing and put it on the window. A photo becomes a whole theme in one drop, and the check runs first: Mini shows each pair it nudged and why.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>A material colours Mini's chrome: sidebar, band, pane frames. App content keeps tokens and the accent, so every pane stays legible. A pane's per-app accent still overrides.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Textures cost paint; glass needs blur</li><li>Contrast fixes can mute a photo's colour</li><li>Materials are a second axis beside Light and Dark</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">L</span> Material tokens, a validated derivation, texture assets and per-material fallbacks.</p></div>
+      <div><h4>Platforms</h4><p>macOS: real vibrancy for Glass. Windows: Mica, else solid. Linux: solid. Drag and drop uses HTML5 events with a click fallback for touch.</p></div>
+    </div>
+  </section>
+
+  <!-- 3 -->
+  <section class="concept" id="looks">
+    <div class="concept-head"><h2>Look: Classic, Dusk and Glass</h2><span class="tag grounded">Grounded</span></div>
+    <p class="sub">Dusk as a full alternative look: it changes structure, not only colour. Liquid Glass stays parked, so its group appears only where the platform supports it.</p>
+    <div class="stage">
+      <div class="lkx">
+        <div class="lk-tabs">
+          <div class="lk-set"><h4>Appearance › Look</h4>
+            <div class="lk-row"><span>Look</span><div class="seg" id="lk-seg" role="group" aria-label="Look"><button type="button" data-l="classic" aria-pressed="true">Classic</button><button type="button" data-l="dusk" aria-pressed="false">Dusk</button><button type="button" data-l="glass" aria-pressed="false">Glass</button></div></div>
+            <p id="lk-why" style="margin:0;font-size:12px;color:var(--muted)" aria-live="polite">Classic is the default.</p>
+            <div class="lk-row"><span>Pretend this computer is</span><div class="seg" id="lk-cap" role="group" aria-label="Platform"><button type="button" data-c="mac26" aria-pressed="true">macOS 26</button><button type="button" data-c="mac14" aria-pressed="false">macOS 14</button><button type="button" data-c="linux" aria-pressed="false">Linux</button></div></div>
+          </div>
+          <div class="lk-set" id="lk-glass" hidden><h4>Liquid Glass (experimental)</h4><div class="lk-row"><span>Blur</span><input type="range" min="4" max="32" value="16" id="lk-blur" aria-label="Blur" style="accent-color:var(--accent)"></div><p style="margin:0;font-size:12px;color:var(--muted)">Only on a supported Mac. Reduce transparency makes it solid.</p></div>
+          <div class="lk-set"><h4>Dusk changes</h4><ul style="margin:0;padding-left:18px;color:var(--ink-2)"><li>Sidebar becomes a floating rail of glyphs</li><li>Top band becomes a pill</li><li>Warm plum and amber, in both themes</li></ul></div>
+        </div>
+        <div class="lk-win" id="lk-win" data-look="classic" aria-label="Preview window">
+          <div class="lk-side" aria-label="Sidebar"><div class="on" title="Dashboard"><i></i>Dashboard</div><div title="Browser"><i></i>Browser</div><div title="Notes"><i></i>Notes</div><div title="Agent"><i></i>Agent</div></div>
+          <div class="lk-main"><div class="lk-band"><strong>Notes</strong><span class="sp"><span class="c">Search ⌘K</span><span class="c">● Relay · 1</span></span></div>
+            <div class="lk-body"><div class="lk-card"><strong>Weekly plan</strong><p>Pairing copy for Relay. Dusk rail review on Tuesday.</p></div><div class="lk-card"><strong>Agent run 14</strong><p>Checking contrast at 200 % text.</p></div></div></div>
+        </div>
+      </div>
+    </div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>People who want a whole different feel, not another accent colour, and the team that has to say what a theme pack may change.</p></div>
+      <div><h4>Why it surprises</h4><p>A look reaches structure. Dusk swaps the sidebar for a rail and lifts the band into a pill. Glass shows up only where it can run, with the reason when it cannot.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>The rail shows the active pane's stack and glyphs; split panes keep their own headers. Glass is applied to chrome only, never to app frames.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Layout-changing packs can break muscle memory: ship a "Back to Classic" in Quick Style</li><li>Glass is parked; it must pass the contrast check to return</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">M</span> Pack schema gains a layout block for sidebar mode and band shape; glass stays on its branch.</p></div>
+      <div><h4>Platforms</h4><p>Glass: macOS 26 only; Mica on Windows where present, else solid; Linux solid. Dusk works everywhere because it uses plain CSS.</p></div>
+    </div>
+  </section>
+
+  <!-- 4 -->
+  <section class="concept" id="access">
+    <div class="concept-head"><h2>Accessibility that previews on the real UI</h2><span class="tag grounded">Grounded</span></div>
+    <p class="sub">Change text size, motion, transparency, contrast, forced colours or greyscale and watch the real shell redraw, with the numbers that changed written beside it.</p>
+    <div class="stage">
+      <div class="ax">
+        <div>
+          <div class="ax-ctl" role="group" aria-label="Accessibility settings">
+            <div class="rw"><span>Text size</span><div class="seg" id="ax-text" role="group" aria-label="Text size"><button type="button" data-v="small" aria-pressed="false">S</button><button type="button" data-v="default" aria-pressed="true">M</button><button type="button" data-v="large" aria-pressed="false">L</button><button type="button" data-v="larger" aria-pressed="false">XL</button></div></div>
+            <div class="rw"><label for="ax-rm">Reduce motion</label><button type="button" class="mini-sw" id="ax-rm" role="switch" aria-checked="false"><i></i></button></div>
+            <div class="rw"><label for="ax-tr">Reduce transparency</label><button type="button" class="mini-sw" id="ax-tr" role="switch" aria-checked="false"><i></i></button></div>
+            <div class="rw"><label for="ax-co">Increase contrast</label><button type="button" class="mini-sw" id="ax-co" role="switch" aria-checked="false"><i></i></button></div>
+            <div class="rw"><label for="ax-fc">Forced colours (OS)</label><button type="button" class="mini-sw" id="ax-fc" role="switch" aria-checked="false"><i></i></button></div>
+            <div class="rw"><label for="ax-gs">Check in greyscale</label><button type="button" class="mini-sw" id="ax-gs" role="switch" aria-checked="false"><i></i></button></div>
+          </div>
+          <div class="ax-ch" aria-live="polite"><h4>What changed</h4><div id="ax-list">Nothing yet.</div></div>
+        </div>
+        <div class="live" id="ax-live"><div class="ax-prev" id="ax-prev"></div></div>
+      </div>
+    </div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>People who need a setting and people who cannot tell whether it did anything. It is also how designers see what Increase contrast really does.</p></div>
+      <div><h4>Why it surprises</h4><p>Accessibility is usually a list of switches. Here each switch redraws the real shell, shows the ratio it changed, and keeps status words readable in greyscale.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>Text size, contrast and motion reach every pane and app frame through the same messages Settings uses; the preview shows two panes so you see apps follow.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Forced colours cannot be set in-app; the preview only imitates it</li><li>Looks never change these switches: they are access needs</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">S</span> A live preview component inside Settings › Appearance; the signals already exist.</p></div>
+      <div><h4>Platforms</h4><p>All platforms follow the OS first (Reduce motion, Increase contrast). Windows high-contrast themes and macOS Increase contrast arrive as forced-colors and prefers-contrast.</p></div>
+    </div>
+  </section>
+
+  <!-- 5 -->
+  <section class="concept" id="kind">
+    <div class="concept-head"><h2>Kind failures</h2><span class="tag grounded">Grounded</span></div>
+    <p class="sub">Every error says what happened, what is safe, and the one thing to do, and the agent offers to do it. Pick a failure, compare with today's wording, then let the agent fix it.</p>
+    <div class="stage">
+      <div class="ctl"><div class="seg" id="kf-pick" role="group" aria-label="Failure"></div><div class="seg" id="kf-mode" role="group" aria-label="Wording"><button type="button" data-m="old" aria-pressed="false">Today</button><button type="button" data-m="kind" aria-pressed="true">Kind</button></div><label class="tg"><input type="checkbox" id="kf-an" checked> Show the anatomy</label></div>
+      <div class="kf"><div class="kf-anat on" id="kf-card" aria-live="polite"></div><div><div class="kf-old" id="kf-old"></div><div class="kf-legend"><span>① what happened</span><span>② what is safe</span><span>③ one thing to do</span><span>✦ the agent offers</span></div></div></div>
+    </div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>Anyone who has stared at "Error: ENOSPC" and wondered whether their work was gone.</p></div>
+      <div><h4>Why it surprises</h4><p>Errors become reassurance with a single next step, and the agent, who is already in the product, offers to take it. No "something went wrong".</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>The card draws inside the failing pane or frame only, so the other pane keeps working. A full-window version exists for host loss.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Needs three honest sentences per failure: a copy review gate</li><li>Agent offers need the model; without one the line is hidden</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">S</span> One ErrorState layout with four slots; map the 21 states onto it.</p></div>
+      <div><h4>Platforms</h4><p>Same everywhere. Paths and shortcuts say the platform's own words (Finder, Explorer, Files).</p></div>
+    </div>
+  </section>
+
+  <!-- 6 -->
+  <section class="concept" id="receipt">
+    <div class="concept-head"><h2>The data receipt</h2><span class="tag wild">Wild</span></div>
+    <p class="sub">Privacy as a receipt of what Mini kept today and where, with one tap to forget each line. It ends with the only thing that left this computer.</p>
+    <div class="stage">
+      <div class="ctl" style="justify-content:center"><div class="seg" id="rc-range" role="group" aria-label="Range"><button type="button" data-r="today" aria-pressed="true">Today</button><button type="button" data-r="week" aria-pressed="false">This week</button></div></div>
+      <div class="rc" id="rc" aria-live="polite"></div>
+    </div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>People who want to know, in one glance and without reading a policy, what an AI browser actually keeps.</p></div>
+      <div><h4>Why it surprises</h4><p>A receipt is a familiar proof. It shows quantity, place and expiry per line, and Forget is right there. What left the computer is the last line, not a footnote.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>Lines group by app, so the open pane's app is listed first. An org-held line (audit) shows why it cannot be forgotten and who set it.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Forget is destructive: a short undo window, then final</li><li>Counts must be exact or trust is lost</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">M</span> An aggregate endpoint over retention classes, plus per-line delete calls that already exist.</p></div>
+      <div><h4>Platforms</h4><p>Same everywhere. Printing it, or saving it as a text file, is one more button.</p></div>
+    </div>
+  </section>
+
+  <!-- 7 -->
+  <section class="concept" id="handoff">
+    <div class="concept-head"><h2>Hand-off: a visible thread</h2><span class="tag wild">Wild</span></div>
+    <p class="sub">Continuity as a thread you can see, from Mac to phone. Walk away and the pane you were in waits on the other device's lock screen.</p>
+    <div class="stage">
+      <div class="ctl"><button type="button" class="btn primary" id="ho-away" aria-pressed="false">Walk away</button><div class="seg" id="ho-link" role="group" aria-label="Link"><button type="button" data-k="relay" aria-pressed="true">Relay</button><button type="button" data-k="lan" aria-pressed="false">Same Wi-Fi</button><button type="button" data-k="off" aria-pressed="false">Offline</button></div><span class="hint" id="ho-msg" aria-live="polite">You are at your Mac.</span></div>
+      <div class="ho" id="ho" data-away="false" data-link="relay">
+        <div class="win ho-mac"><div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">Vinny's MacBook Pro</span></div><div class="ho-pane"><strong>Notes · Weekly plan</strong><span style="color:var(--muted)">Line 14: review the Dusk contrast<span class="ho-caret"></span></span></div><div class="ho-pane" style="margin-top:0"><strong>Agent · Run 14</strong><span style="color:var(--muted)">Updating the rail contrast, 70 %</span></div></div>
+        <svg class="ho-th" viewBox="0 0 150 80" aria-hidden="true"><path d="M0 40 C 50 0, 100 80, 150 40"/><circle class="ho-dot" cx="75" cy="40" r="5"/><text x="26" y="72">thread</text></svg>
+        <div class="sf-ph ho-ph" id="ho-ph" data-phone="lock" aria-label="Phone"><div data-p="lock" style="padding-bottom:12px"><div class="lock">3:14<small>Wednesday, December 3</small></div><div class="ho-card" id="ho-card"></div></div><div data-p="app" class="ho-app"><strong>Notes · Weekly plan</strong><span style="color:var(--muted)">Line 14, where you stopped</span><span class="sf-inp w" style="display:flex;align-items:center">Add to the plan…</span><button type="button" class="btn" id="ho-back">Hand back to the Mac</button></div></div>
+      </div>
+    </div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>People who start work at a desk and finish it in a queue, on a train or in a meeting.</p></div>
+      <div><h4>Why it surprises</h4><p>Continuity is shown, not claimed: a line connects the devices, brightens when you leave, and says what travels. The pane you were in is the lock-screen card, with the line you stopped on.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>Hand-off carries the focused pane first and the layout second; on a phone, a split becomes a stack with the focused pane on top. Capabilities the phone lacks route back to the Mac and say so.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Lock-screen card shows a title: respects Presenting mode and "Show details"</li><li>Needs Relay or the same network; offline it says what it is waiting for</li><li>Mobile host is a spec today, not code</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">L</span> Pairing and routing exist as spec; the card, a live-activity bridge and state transfer are new.</p></div>
+      <div><h4>Platforms</h4><p>iOS: Live Activity and lock-screen card. Android: ongoing notification. Desktop to desktop: a toast with the same words. Decided here: mock the full phone shell and the Remote companion.</p></div>
+    </div>
+  </section>
+
+  <section class="concept" id="flows">
+    <div class="concept-head"><h2>Every flow on this page</h2></div>
+    <p class="sub">104 flows: settings, Quick Style, accessibility, privacy, Relay and remote environments, updates, and every error, offline, empty, crash and policy-blocked state. Pick one and step through it.</p>
+    <div id="flows-mount"></div>
+  </section>
+
+  <div class="verdict">
+    <h3>What I'd build first</h3>
+    <p>Kind failures: it is the smallest change (one ErrorState layout), it reaches all 21 error states and every other area's failures, and it makes the agent's help visible exactly when people need it.</p>
+  </div>
+
+  <footer class="hub-foot"><span>Mini design hub &middot; fictional sample content</span><a href="index.html">Back to index</a></footer>
+</main>
+
+<script src="flows-data.js"></script>
+<script src="hub.js"></script>
+<script src="flowplayer.js"></script>
+<script src="settings-flows.js"></script>
+<script>
+{
+const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const SK = window.SETTINGS_KIT;
+const esc = SK.e;
+const seg = (root, attr, fn) => { root.addEventListener('click', ev => { const b = ev.target.closest('button'); if (!b || !b.dataset[attr]) return; $$('button', root).forEach(x => x.setAttribute('aria-pressed', String(x === b))); fn(b.dataset[attr], b); }); };
+
+// ---------------------------------------------------------------- 1 · point to change
+{
+  const pt = $('#pt'), pop = $('#pt-pop'), keyb = $('#pt-key'), count = $('#pt-count');
+  let pinned = false, held = false, cur = null;
+  const TS = { small: .9, default: 1, large: 1.15, larger: 1.3 };
+  const isOn = k => pt.dataset[k] !== 'off';
+  const sg = (k, items, v) => `<div class="seg" role="group" aria-label="${k}" data-k="${k}">${items.map(([a, l]) => `<button type="button" data-v="${a}" aria-pressed="${a === v}">${l}</button>`).join('')}</div>`;
+  const tg = (k, label) => `<div class="rw"><label for="pp-${k}">${label}</label><button type="button" class="mini-sw" id="pp-${k}" role="switch" aria-checked="${isOn(k)}" data-t="${k}"><i></i></button></div>`;
+  const PARTS = {
+    sidebar: { t: 'Sidebar', n: 4, g: 'Appearance › Sidebar', h: () => `<div class="rw"><span>Layout</span></div>${sg('layout', [['thread', 'Thread'], ['browser', 'Browser'], ['day', 'Day'], ['stacks', 'Stacks']], pt.dataset.layout)}<div class="rw"><span>Tint</span><span class="dd" role="group" aria-label="Tint">${[['clear', 'transparent'], ['orange', '#ff9500'], ['green', '#34c759'], ['blue', '#0a84ff']].map(([v, c]) => `<button type="button" data-d="${v}" aria-label="${v}" aria-pressed="${pt.dataset.tint === v}" style="background:${c}"></button>`).join('')}</span></div>` },
+    band: { t: 'Top band', n: 5, g: 'Appearance › Top bar', h: () => tg('search', 'Search entry') + tg('relay', 'Relay chip') + tg('voice', 'Voice button') + tg('island', 'Island') },
+    pane: { t: 'Pane header', n: 3, g: 'Appearance › Panes', h: () => tg('icon', 'Show app icon') + `<p style="margin:0;color:var(--muted)">Notes pane · Split: Notes and Agent</p>` },
+    text: { t: 'Text', n: 3, g: 'Appearance › Text size', h: () => `<div class="rw"><span>Text size</span></div>${sg('ts', [['small', 'S'], ['default', 'M'], ['large', 'L'], ['larger', 'XL']], pt.dataset.ts || 'default')}` },
+    composer: { t: 'Composer', n: 2, g: 'Agent › Composer', h: () => tg('send', 'Enter sends') + `<p style="margin:0;color:var(--muted)">Shift+Enter adds a line.</p>` }
+  };
+  const sync = () => { pt.classList.toggle('pointing', pinned || held); keyb.setAttribute('aria-pressed', String(pinned)); $$('.pt-part', pt).forEach(p => { p.tabIndex = (pinned || held) ? 0 : -1; }); count.textContent = (pinned || held) ? 'Pointing: 143 settings, 5 targets' : cur ? PARTS[cur].n + ' of 143 settings' : 'Not pointing'; };
+  const close = () => { pop.hidden = true; cur = null; sync(); };
+  const open = part => {
+    const P = PARTS[part]; cur = part; if (!P) return;
+    pop.innerHTML = `<h5>${P.t} <span>${P.n} of 143</span></h5>${P.h()}<button type="button" class="lnk">Open ${P.g} in Settings</button>`;
+    pop.hidden = false;
+    const r = $(`[data-part=${part}]`, pt).getBoundingClientRect(), pr = pt.getBoundingClientRect();
+    const w = pop.offsetWidth, hh = pop.offsetHeight;
+    let left = Math.min(Math.max(8, r.left - pr.left + 14), pr.width - w - 8), top = r.bottom - pr.top + 8;
+    if (top + hh > pr.height - 6) top = Math.max(40, r.top - pr.top - hh - 8);
+    pop.style.left = left + 'px'; pop.style.top = top + 'px';
+    const f = $('button', pop); if (f) f.focus();
+    sync();
+  };
+  pt.addEventListener('click', ev => {
+    if (pop.contains(ev.target)) {
+      const b = ev.target.closest('button'); if (!b) return;
+      if (b.dataset.v !== undefined) { const k = b.parentNode.dataset.k; if (k === 'ts') { pt.dataset.ts = b.dataset.v; pt.style.setProperty('--ts', TS[b.dataset.v]); } else pt.dataset[k] = b.dataset.v; $$('button', b.parentNode).forEach(x => x.setAttribute('aria-pressed', String(x === b))); }
+      else if (b.dataset.d) { pt.dataset.tint = b.dataset.d; $$('button', b.parentNode).forEach(x => x.setAttribute('aria-pressed', String(x === b))); }
+      else if (b.dataset.t) { const k = b.dataset.t; pt.dataset[k] = pt.dataset[k] === 'off' ? 'on' : 'off'; b.setAttribute('aria-checked', String(isOn(k))); }
+      return;
+    }
+    if (!(pinned || held)) { if (!pop.hidden) close(); return; }
+    const p = ev.target.closest('.pt-part'); if (p) { ev.preventDefault(); open(p.dataset.part); }
+  });
+  pt.addEventListener('keydown', ev => { if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.classList && ev.target.classList.contains('pt-part') && (pinned || held)) { ev.preventDefault(); open(ev.target.dataset.part); } });
+  keyb.addEventListener('click', () => { pinned = !pinned; sync(); });
+  const inView = () => { const r = pt.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; };
+  addEventListener('keydown', ev => { if (ev.key === 'Alt' && !ev.repeat && inView()) { held = true; sync(); } else if (ev.key === 'Escape' && !pop.hidden) close(); });
+  addEventListener('keyup', ev => { if (ev.key === 'Alt') { held = false; sync(); } });
+  addEventListener('blur', () => { held = false; sync(); });
+  sync();
+}
+
+// ---------------------------------------------------------------- 2 · materials tray and theme from a photo
+{
+  const mt = $('#mt-win'), NOTES = { paper: 'Paper: opaque and quiet, with a faint grain.', glass: 'Glass: blurs what is behind it. Solid with Reduce transparency.', slate: 'Slate: matte, dark and cool. Text is 12:1 on its surface.', linen: 'Linen: woven texture, low glare for long reading.', photo: 'Photo theme applied. Every pair passed the check.' };
+  const useMat = m => { mt.dataset.mat = m; mt.removeAttribute('style'); $$('.mt-sw').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.m === m))); $('#mt-note').textContent = NOTES[m] || ''; };
+  $$('.mt-sw').forEach(b => { b.addEventListener('click', () => useMat(b.dataset.m)); b.addEventListener('dragstart', ev => { ev.dataTransfer.setData('text/plain', b.dataset.m); ev.dataTransfer.effectAllowed = 'copy'; }); });
+  mt.addEventListener('dragover', ev => { ev.preventDefault(); mt.classList.add('over'); });
+  mt.addEventListener('dragleave', () => mt.classList.remove('over'));
+  mt.addEventListener('drop', ev => { ev.preventDefault(); mt.classList.remove('over'); const m = ev.dataTransfer.getData('text/plain'); if (['paper', 'glass', 'slate', 'linen'].includes(m)) useMat(m); });
+  // colour maths (WCAG relative luminance and contrast)
+  const h2r = h => { h = h.replace('#', ''); return [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16)); };
+  const r2h = r => '#' + r.map(v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('');
+  const mix = (a, b, t) => { const x = h2r(a), y = h2r(b); return r2h(x.map((v, i) => v + (y[i] - v) * t)); };
+  const lum = h => { const [r, g, b] = h2r(h).map(v => { v /= 255; return v <= .03928 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); }); return .2126 * r + .7152 * g + .0722 * b; };
+  const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + .05) / (Math.min(x, y) + .05); };
+  const nudge = (fg, bg, min, to) => { let c = fg, n = 0; while (ratio(c, bg) < min && n < 40) { c = mix(c, to, .08); n++; } return { c, n }; };
+  const PHOTOS = [
+    { n: 'Harbour at dawn', css: 'linear-gradient(180deg,#3a4f6b,#e9a36b 70%,#f3d9b8)', pal: ['#2c4660', '#e9a36b', '#f3d9b8', '#6d8aa0', '#16212b'] },
+    { n: 'Pine forest', css: 'linear-gradient(160deg,#1e3b2d,#6b8f5a 60%,#c8d9a0)', pal: ['#2f5a3f', '#8bb05a', '#dbe8c4', '#587a4c', '#0f1f17'] },
+    { n: 'Neon street', css: 'linear-gradient(135deg,#1a1033,#d6336c 55%,#38d9d0)', pal: ['#2b1b4d', '#e0507f', '#cfeff0', '#7a5fb0', '#0d0820'] }
+  ];
+  let theme = null;
+  const derive = pal => {
+    const bg = mix(pal[2], '#ffffff', .72), surface = mix(bg, '#ffffff', .55);
+    let ink = mix(pal[4], '#000000', .25), muted = mix(ink, bg, .42), acc = pal[1];
+    const rows = [], before = {};
+    const r0 = (a, b) => ratio(a, b);
+    let f;
+    before.ink = r0(ink, surface); f = nudge(ink, surface, 4.5, '#000000'); ink = f.c; rows.push(['Text on surface', ink, surface, 4.5, before.ink, ratio(ink, surface), f.n]);
+    before.mu = r0(muted, surface); f = nudge(muted, surface, 4.5, '#000000'); muted = f.c; rows.push(['Secondary text', muted, surface, 4.5, before.mu, ratio(muted, surface), f.n]);
+    before.ac = r0('#ffffff', acc); f = nudge(acc, '#ffffff', 4.5, '#000000'); const acc2 = f.c; rows.push(['White text on accent', '#ffffff', acc2, 4.5, before.ac, ratio('#ffffff', acc2), f.n]);
+    const fr = nudge(acc2, bg, 3, '#000000'); rows.push(['Accent on background (focus ring)', fr.c, bg, 3, ratio(acc, bg), ratio(fr.c, bg), fr.n]);
+    return { bg, surface, ink, muted, acc: fr.c, rows };
+  };
+  const show = (t, name) => {
+    theme = t; $('#mt-tb').innerHTML = t.rows.map(r => { const ok = r[5] >= r[3]; const fixed = r[6] > 0; return `<tr><td><span class="mt-chipx" style="background:${r[1]}"></span>${esc(r[0])}</td><td>${r[4].toFixed(1)}${fixed ? ' → ' + r[5].toFixed(1) : ''}</td><td>${r[3]}:1</td><td>${ok ? (fixed ? '<span class="fixc">adjusted ✓</span>' : '<span class="okc">✓</span>') : '✕'}</td></tr>`; }).join('');
+    $('#mt-sw-row').innerHTML = [t.bg, t.surface, t.ink, t.muted, t.acc].map(c => `<span class="mt-chipx" title="${c}" style="background:${c}"></span>`).join('');
+    const nudged = t.rows.filter(r => r[6] > 0).length;
+    $('#mt-msg').textContent = name + ': ' + (nudged ? nudged + ' colour' + (nudged > 1 ? 's' : '') + ' adjusted to pass.' : 'all pairs pass.');
+    $('#mt-apply').disabled = !t.rows.every(r => r[5] >= r[3]);
+  };
+  $('#mt-ph').innerHTML = PHOTOS.map((p, i) => `<button type="button" aria-label="${p.n}" title="${p.n}" data-i="${i}" aria-pressed="false" style="background:${p.css}"></button>`).join('');
+  $('#mt-ph').addEventListener('click', ev => { const b = ev.target.closest('button'); if (!b) return; $$('#mt-ph button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); const p = PHOTOS[+b.dataset.i]; show(derive(p.pal), p.n); });
+  $('#mt-apply').addEventListener('click', () => { if (!theme) return; mt.dataset.mat = 'photo'; mt.style.cssText = `--mb:${theme.bg};--ms:${theme.surface};--mi:${theme.ink};--mm:${theme.muted};--mh:${mix(theme.ink, theme.bg, .8)};--ma:${theme.acc};--mo:#ffffff`; $$('.mt-sw').forEach(b => b.setAttribute('aria-pressed', 'false')); $('#mt-note').textContent = NOTES.photo; });
+  const fromFile = f => {
+    if (!f || !/^image\//.test(f.type)) return;
+    try {
+      const url = URL.createObjectURL(f), im = new Image();
+      im.onload = () => {
+        try {
+          const cv = document.createElement('canvas'); cv.width = cv.height = 24; const cx = cv.getContext('2d'); cx.drawImage(im, 0, 0, 24, 24);
+          const d = cx.getImageData(0, 0, 24, 24).data, px = [];
+          for (let i = 0; i < d.length; i += 4) px.push([d[i], d[i + 1], d[i + 2]]);
+          const L = p => lum(r2h(p)), sorted = px.slice().sort((a, b) => L(a) - L(b)), k = Math.max(1, Math.floor(px.length * .15));
+          const avg = a => a.reduce((s, p) => [s[0] + p[0] / a.length, s[1] + p[1] / a.length, s[2] + p[2] / a.length], [0, 0, 0]);
+          const sat = p => { const mx = Math.max(...p), mn = Math.min(...p); return mx ? (mx - mn) / mx : 0; };
+          const ac = px.filter(p => L(p) > .08 && L(p) < .6).sort((a, b) => sat(b) - sat(a))[0] || avg(px);
+          const pal = [r2h(avg(px)), r2h(ac), r2h(avg(sorted.slice(-k))), r2h(avg(sorted.slice(Math.floor(px.length / 2) - k, Math.floor(px.length / 2) + k))), r2h(avg(sorted.slice(0, k)))];
+          show(derive(pal), 'Your photo'); URL.revokeObjectURL(url);
+        } catch (e) { $('#mt-msg').textContent = 'That photo could not be read here. Try a sample.'; }
+      };
+      im.onerror = () => { $('#mt-msg').textContent = 'That file is not an image Mini can read.'; };
+      im.src = url;
+    } catch (e) { $('#mt-msg').textContent = 'Photos are read on this device only; this browser would not open it.'; }
+  };
+  $('#mt-file').addEventListener('change', ev => fromFile(ev.target.files[0]));
+  const dz = $('#mt-drop');
+  dz.addEventListener('dragover', ev => { ev.preventDefault(); dz.classList.add('over'); }); dz.addEventListener('dragleave', () => dz.classList.remove('over'));
+  dz.addEventListener('drop', ev => { ev.preventDefault(); dz.classList.remove('over'); fromFile(ev.dataTransfer.files && ev.dataTransfer.files[0]); });
+}
+
+// ---------------------------------------------------------------- 3 · looks
+{
+  const win = $('#lk-win'), why = $('#lk-why'), gl = $('#lk-glass'); let look = 'classic', cap = 'mac26';
+  const sync = () => {
+    if (look === 'glass' && cap !== 'mac26') { look = 'classic'; why.textContent = 'Liquid Glass needs macOS 26 or newer. This computer keeps Classic and the glass group is hidden.'; }
+    win.dataset.look = look; gl.hidden = !(look === 'glass' && cap === 'mac26');
+    $$('#lk-seg button').forEach(b => { b.setAttribute('aria-pressed', String(b.dataset.l === look)); if (b.dataset.l === 'glass') { b.disabled = cap !== 'mac26'; b.title = cap !== 'mac26' ? 'Needs macOS 26 or newer' : ''; } });
+    if (look === 'classic' && cap === 'mac26' && !why.dataset.k) why.textContent = 'Classic is the default.';
+  };
+  seg($('#lk-seg'), 'l', v => { look = v; why.dataset.k = ''; why.textContent = v === 'dusk' ? 'Dusk: a rail, a floating band, warm plum and amber.' : v === 'glass' ? 'Experimental and parked. Chrome only; app frames stay solid.' : 'Classic is the default.'; sync(); });
+  seg($('#lk-cap'), 'c', v => { cap = v; why.dataset.k = ''; if (v !== 'mac26' && look !== 'glass') why.textContent = 'Glass is unavailable here: the Look row offers Classic and Dusk only.'; sync(); });
+  $('#lk-blur').addEventListener('input', ev => win.style.setProperty('--blur', ev.target.value + 'px'));
+  sync();
+}
+
+// ---------------------------------------------------------------- 4 · accessibility preview
+{
+  const live = $('#ax-live'), prev = $('#ax-prev'), S = { text: 'default', rm: false, tr: false, co: false, fc: false, gs: false };
+  prev.innerHTML = SK.SH({ on: 'Notes', main: '<h5>Weekly plan</h5><div class="cardp"><b>Agent run 14</b><p><i class="pulse"></i>Updating the rail contrast, 70 %</p></div><div class="sf-diff"><div class="r"><b>Removed</b> border: 1px</div><div class="a"><b>Added</b> border: 2px</div></div><div class="sf-kbar"><span class="sf-chip ok">✓ Passed</span><span class="sf-chip er">⊘ Denied</span><span class="btp">Share</span></div>', band: '<span class="c on">● Relay · 1</span>' });
+  const list = () => {
+    const a = [];
+    if (S.text !== 'default') a.push({ small: 'Text 90 %: rows and buttons shrink with it.', large: 'Text 115 %: rows and buttons grow with it.', larger: 'Text 130 %: bands stack, nothing is clipped.' }[S.text]);
+    if (S.rm) a.push('Motion: the pulse stops; the words and the timer still say the agent is working.');
+    if (S.tr || S.co) a.push('Blur is replaced by an opaque sidebar and band.');
+    if (S.co) a.push('Hairlines 1.3:1 → 4.5:1. Secondary text 4.6:1 → 7.5:1.');
+    if (S.fc) a.push('Forced colours: system Canvas, text and Highlight. Seams, selection and focus stay visible.');
+    if (S.gs) a.push('Greyscale: every status keeps its word and icon.');
+    $('#ax-list').innerHTML = a.length ? a.map(x => '<div>• ' + esc(x) + '</div>').join('') : 'Nothing yet.';
+  };
+  const apply = () => {
+    live.dataset.text = S.text; live.dataset.rm = String(S.rm); live.dataset.transp = S.tr ? 'reduced' : 'system'; live.dataset.contrast = S.co ? 'more' : 'system'; live.dataset.fc = String(S.fc); live.dataset.gs = String(S.gs); list();
+  };
+  seg($('#ax-text'), 'v', v => { S.text = v; apply(); });
+  [['rm', 'ax-rm'], ['tr', 'ax-tr'], ['co', 'ax-co'], ['fc', 'ax-fc'], ['gs', 'ax-gs']].forEach(([k, id]) => $('#' + id).addEventListener('click', ev => { S[k] = !S[k]; ev.currentTarget.setAttribute('aria-checked', String(S[k])); apply(); }));
+  apply();
+}
+
+// ---------------------------------------------------------------- 5 · kind failures
+{
+  const SC = {
+    disk: { n: 'Disk full', old: 'Error: ENOSPC: no space left on device, write\n    at WriteStream (node:fs:2271:14)', k: { t: 'err', h: 'Couldn’t save “Weekly plan”', w: '~/Documents/Notes/weekly-plan.md: the disk is full.', s: 'The note is still in the window and in Mini’s draft store.', d: 'Save it to another folder.', a: 'I can save it to your Desktop and tell you where it is.' }, fix: { t: 'ok', h: 'Saved to Desktop', w: 'Saved ~/Desktop/weekly-plan.md.', s: 'Nothing was lost. The draft is cleared.', d: 'Free some space when you can.', a: '' } },
+    dns: { n: 'Page not found', old: 'ERR_NAME_NOT_RESOLVED\nThis site can’t be reached', k: { t: 'err', h: 'docs.example can’t be found', w: 'The address could not be looked up (DNS).', s: 'Nothing was sent to the site; your other tabs are fine.', d: 'Check the spelling or try again.', a: 'I can tell whether it is your network or the site.' }, fix: { t: 'info', h: 'It’s your network', w: 'Other sites fail too: Wi-Fi has no internet.', s: 'Everything local still works.', d: 'Reconnect, and the page loads by itself.', a: '' } },
+    org: { n: 'Org blocks this', old: '403 Forbidden\nPolicy violation (code 17)', k: { t: 'pol', h: 'Your organisation blocks this', w: 'Acme IT’s web-access policy does not allow downloads from this site.', s: 'Nothing was downloaded or changed.', d: 'Ask Acme IT if you need it.', a: 'I can draft a note to Acme IT, with the policy name.' }, fix: { t: 'info', h: 'Draft ready for Acme IT', w: 'I wrote a note naming the site and the policy.', s: 'It is not sent until you send it.', d: 'Review and send.', a: '' } },
+    host: { n: 'Host unreachable', old: 'TypeError: Failed to fetch\n  fetch http://127.0.0.1:7410/api/v1/health', k: { t: 'err', h: 'Mini cannot connect', w: 'The shell can’t reach its host on 127.0.0.1:7410.', s: 'Your data is on disk and sealed.', d: 'Restart the host.', a: 'I can restart it and open the logs if that fails.' }, fix: { t: 'ok', h: 'Reconnected', w: 'The host restarted in 2.1 s.', s: 'Your windows resumed where they were.', d: 'Nothing else to do.', a: '' } },
+    model: { n: 'No model', old: 'Error: no provider configured', k: { t: 'info', h: 'No model connected', w: 'The agent has no provider to answer with.', s: 'Your question is kept in the box.', d: 'Connect one.', a: 'I found Ollama running on this computer. Connect it?' }, fix: { t: 'ok', h: 'Connected to Ollama', w: 'llama3.1 is ready on this computer.', s: 'Nothing leaves the computer.', d: 'Your question is sending.', a: '' } },
+    rate: { n: 'Rate limited', old: 'HTTP 429 Too Many Requests\nretry-after: 12', k: { t: 'warn', h: 'The portal asked Mini to slow down', w: 'Too many requests (429). Wait time: 12 seconds.', s: 'Nothing was lost. Your changes are queued.', d: 'Wait; Mini retries by itself.', a: 'I’ll retry when the time is up and tell you.' }, fix: { t: 'ok', h: 'Back', w: 'Retried after 12 s. Members loaded.', s: 'Your queued changes went through.', d: 'Nothing else to do.', a: '' } }
+  };
+  let cur = 'disk', mode = 'kind', fixed = false;
+  const pick = $('#kf-pick'); pick.innerHTML = Object.keys(SC).map(k => `<button type="button" data-k="${k}" aria-pressed="${k === cur}">${SC[k].n}</button>`).join('');
+  const draw = () => {
+    const s = SC[cur], card = $('#kf-card');
+    const kk = fixed ? s.fix : s.k;
+    const btns = fixed ? `<button type="button" class="btn" data-a="undo">Undo</button>` : (kk.a ? `<button type="button" class="btn primary" data-a="agent">Let the agent do it</button>` : '') + `<button type="button" class="btn" data-a="do">${esc(kk.d.replace(/\.$/, ''))}</button>`;
+    card.innerHTML = mode === 'kind' ? SK.K(Object.assign({}, kk, { b: btns })) : '<div class="sf-note">This is the wording shown today, on the right.</div>';
+    $$('dt', card).forEach((d, i) => d.setAttribute('data-n', ['①', '②', '③'][i]));
+    card.classList.toggle('on', $('#kf-an').checked);
+    $('#kf-old').textContent = s.old;
+  };
+  seg(pick, 'k', v => { cur = v; fixed = false; draw(); });
+  seg($('#kf-mode'), 'm', v => { mode = v; draw(); });
+  $('#kf-an').addEventListener('change', draw);
+  $('#kf-card').addEventListener('click', ev => { const b = ev.target.closest('button'); if (!b) return; if (b.dataset.a === 'undo') fixed = false; else if (b.dataset.a) fixed = true; draw(); });
+  draw();
+}
+
+// ---------------------------------------------------------------- 6 · data receipt
+{
+  const DATA = {
+    today: [['Browsing history', '142 visits', 'This computer · sealed', 'keeps until you delete'], ['Agent transcripts', '3 runs', 'This computer · sealed', 'kept 30 days'], ['Notes drafts', '6 autosaves', 'This computer · sealed', 'kept 30 days'], ['Voice audio', '0 seconds', 'Discarded after it was read', 'never kept'], ['Audit log', '41 entries', 'This computer · required by Acme IT', 'kept 90 days', true]],
+    week: [['Browsing history', '812 visits', 'This computer · sealed', 'keeps until you delete'], ['Agent transcripts', '19 runs', 'This computer · sealed', 'kept 30 days'], ['Notes drafts', '44 autosaves', 'This computer · sealed', 'kept 30 days'], ['Voice audio', '0 seconds', 'Discarded after it was read', 'never kept'], ['Audit log', '240 entries', 'This computer · required by Acme IT', 'kept 90 days', true]]
+  };
+  let range = 'today', gone = new Set(), undo = null, timer = 0;
+  const draw = () => {
+    const rows = DATA[range], kept = rows.filter((r, i) => !gone.has(range + i)).length;
+    $('#rc').innerHTML = `<h3>Mini</h3><div class="sub2">Receipt · ${range === 'today' ? 'Wed Dec 3, 2026' : 'Nov 27 to Dec 3'}</div>` + rows.map((r, i) => { const g = gone.has(range + i); return `<div class="rc-ln${g ? ' gone' : ''}"><b>${esc(r[0])}</b><span class="amt">${g ? 'forgotten' : esc(r[1])}</span><span class="w">${esc(r[2])} · ${esc(r[3])}</span>${g ? '' : `<button type="button" class="rc-fg" data-i="${i}"${r[4] ? ' disabled title="Set by your organisation"' : ''}>${r[4] ? 'Org keeps' : 'Forget'}</button>`}</div>`; }).join('') + `<div class="rc-tot"><span>Lines kept</span><span>${kept} of ${rows.length}</span></div><div class="rc-ln" style="border-top:0"><b>Left this computer</b><span class="amt">2 requests</span><span class="w">Text only, to the model you chose. No files, no history.</span></div><div class="rc-ft">Thank you for using a browser that tells you.<div class="rc-bar" aria-hidden="true"></div><button type="button" class="rc-fg" id="rc-all" style="margin-top:10px">Forget all but the audit log</button></div>` + (undo ? `<div class="rc-toast" role="status">Forgot ${esc(undo.label)}.<button type="button" id="rc-undo">Undo</button></div>` : '');
+  };
+  const note = (label, keys) => { undo = { label, keys }; clearTimeout(timer); timer = setTimeout(() => { undo = null; draw(); }, 8000); };
+  $('#rc').addEventListener('click', ev => {
+    const b = ev.target.closest('button'); if (!b) return;
+    if (b.id === 'rc-undo') { undo.keys.forEach(k => gone.delete(k)); undo = null; clearTimeout(timer); }
+    else if (b.id === 'rc-all') { const ks = []; DATA[range].forEach((r, i) => { if (!r[4] && !gone.has(range + i)) ks.push(range + i); }); ks.forEach(k => gone.add(k)); note(ks.length + ' lines', ks); }
+    else if (b.dataset.i !== undefined) { const k = range + b.dataset.i; gone.add(k); note(DATA[range][+b.dataset.i][0].toLowerCase(), [k]); }
+    draw();
+  });
+  seg($('#rc-range'), 'r', v => { range = v; draw(); });
+  draw();
+}
+
+// ---------------------------------------------------------------- 7 · hand-off
+{
+  const ho = $('#ho'), ph = $('#ho-ph'), card = $('#ho-card'), msg = $('#ho-msg'), awayB = $('#ho-away'); let away = false, link = 'relay';
+  const draw = () => {
+    ho.dataset.away = String(away); ho.dataset.link = link; awayB.setAttribute('aria-pressed', String(away)); awayB.textContent = away ? 'Back at the desk' : 'Walk away';
+    if (!away) { ph.dataset.phone = 'lock'; card.innerHTML = '<span style="opacity:.85">Nothing waiting.</span><span style="opacity:.7">Your Mac holds your place.</span>'; msg.textContent = 'You are at your Mac.'; return; }
+    if (link === 'off') { card.innerHTML = '<b>Waiting for your Mac</b><span>Last known: Notes · Weekly plan, line 14, saved 3:10 pm.</span><button type="button" class="btn" id="ho-retry">Try again</button>'; msg.textContent = 'Offline: the thread is dashed and the card says what it is waiting for.'; return; }
+    card.innerHTML = `<b>Continue: Notes · Weekly plan</b><span>from Vinny’s MacBook Pro · line 14 · ${link === 'relay' ? 'over Relay, end to end' : 'same Wi-Fi'}</span><button type="button" class="btn" id="ho-go">Continue here</button>`;
+    msg.textContent = 'The pane you were in is waiting on the lock screen.';
+  };
+  awayB.addEventListener('click', () => { away = !away; draw(); });
+  seg($('#ho-link'), 'k', v => { link = v; draw(); });
+  ph.addEventListener('click', ev => { const b = ev.target.closest('button'); if (!b) return; if (b.id === 'ho-go') { ph.dataset.phone = 'app'; msg.textContent = 'The phone opened Notes where you stopped. The Mac pane dims to show where the work lives.'; } else if (b.id === 'ho-back') { ph.dataset.phone = 'lock'; away = false; draw(); } else if (b.id === 'ho-retry') { link = 'relay'; $$('#ho-link button').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.k === 'relay'))); draw(); } });
+  draw();
+}
+
+// ---------------------------------------------------------------- the flow player
+hub.flows.mount($('#flows-mount'), { page: 'settings.html', renderers: window.SETTINGS_RENDERERS });
+}
+</script>
+</body>
+</html>

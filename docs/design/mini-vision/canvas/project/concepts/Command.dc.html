@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Command concepts</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#2f5bd3}a:hover{color:#1f3f9c}
+</style>
+</helmet>
+<div style="width: 1440px; height: 900px; box-sizing: border-box; background: #f6f6f7; color: #141418; font-family: -apple-system, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif; padding: 36px 48px; display: flex; flex-direction: column; gap: 18px; overflow: hidden;">
+  <header style="display: flex; align-items: baseline; gap: 16px;">
+    <span style="font: 600 12px/1 ui-monospace, Menlo, monospace; letter-spacing: .08em; text-transform: uppercase; color: #5d5f6c;">Area 05</span>
+    <h1 style="margin: 0; font-size: 32px; letter-spacing: -.03em;">Command</h1>
+    <span style="font-size: 15px; color: #3a3b44;">Search, the palette, notifications, voice and the island.</span>
+  </header>
+  <div style="flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 28px;">
+
+    <!-- The bar knows the pane -->
+    <section style="display: flex; flex-direction: column; gap: 10px; min-height: 0;">
+      <div>
+        <div style="display: flex; align-items: center; gap: 10px;"><h2 style="margin: 0; font-size: 20px; letter-spacing: -.02em;">The bar knows the pane</h2><span style="font: 600 11px/1 ui-monospace, Menlo, monospace; letter-spacing: .06em; text-transform: uppercase; color: #146c37; background: rgba(23,133,66,.11); padding: 5px 9px; border-radius: 999px;">Grounded</span><span style="font-size: 12px; color: #2f5bd3; font-weight: 600;">Build first</span></div>
+        <p style="margin: 4px 0 0; font-size: 14px; line-height: 1.45; color: #3a3b44;">Command-K opens anchored to the focused pane. Its first suggestions are verbs for that app, previewed in the pane before you commit.</p>
+      </div>
+      <div style="flex: 1; min-height: 0; border-radius: 12px; background: #fbfbfc; box-shadow: 0 0 0 .5px rgba(0,0,0,.18), 0 4px 12px rgba(0,0,0,.06), 0 30px 70px -20px rgba(0,0,0,.35); overflow: hidden; display: flex; flex-direction: column;">
+        <div style="height: 36px; flex: none; background: #ececef; border-bottom: 1px solid rgba(0,0,0,.10); display: flex; align-items: center; padding: 0 12px; gap: 8px;">
+          <span style="display: flex; gap: 8px;"><i style="width: 12px; height: 12px; border-radius: 50%; background: #ff5f57;"></i><i style="width: 12px; height: 12px; border-radius: 50%; background: #febc2e;"></i><i style="width: 12px; height: 12px; border-radius: 50%; background: #28c840;"></i></span>
+          <span style="flex: 1; text-align: center; font-size: 12px; color: #5d5f6c; padding-right: 52px;">Atlas pricing writeup</span>
+        </div>
+        <div style="flex: 1; min-height: 0; background: #e6e7ec; padding: 8px; display: grid; grid-template-columns: 1.4fr 1fr; gap: 8px;">
+          <div style="position: relative; background: #fff; border-radius: 8px; box-shadow: 0 0 0 1.5px #2f6fe4; overflow: hidden;">
+            <div style="height: 30px; padding: 0 10px; border-bottom: 1px solid rgba(0,0,0,.08); font-size: 12px; font-weight: 600; display: flex; align-items: center; color: #3a3b44;">Editor · Pricing writeup</div>
+            <div style="padding: 14px 16px; font-size: 13.5px; line-height: 1.65; color: #3a3b44;">
+              <b style="font-size: 16px; color: #141418;">Where Atlas sits on price</b><br>
+              <span style="background: rgba(180,38,30,.12); text-decoration: line-through; text-decoration-color: #b3261e;">Across the vendors we compared, team plans cluster between ten and fourteen dollars per seat, and Atlas lands somewhere in the middle of that range.</span>
+              <span style="background: rgba(23,133,66,.14); color: #0f4f28;"> Team plans cost $10 to $14 per seat. Atlas, at $12, is mid-range.</span>
+              <div style="margin-top: 8px; color: #5d5f6c;">Preview. Nothing is changed until you press Return.</div>
+            </div>
+            <!-- bar -->
+            <div style="position: absolute; left: 14px; right: 14px; bottom: 14px; background: #ffffff; border-radius: 14px; box-shadow: 0 0 0 .5px rgba(0,0,0,.2), 0 20px 44px -10px rgba(0,0,0,.4); overflow: hidden;">
+              <div style="display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid rgba(0,0,0,.08);">
+                <span style="font-size: 12px; font-weight: 600; color: #1f3f9c; background: rgba(47,111,228,.12); padding: 3px 8px; border-radius: 999px;">Editor</span>
+                <span style="font-size: 14px;">make this shorter</span>
+                <span style="margin-left: auto; font-size: 12px; color: #5d5f6c;">Esc to close</span>
+              </div>
+              <div style="padding: 6px;">
+                <div style="display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 9px; background: rgba(47,111,228,.12); font-size: 13.5px; font-weight: 600; color: #1f3f9c;">Make shorter<span style="margin-left: auto; font-size: 12px; font-weight: 500; color: #3a3b44;">previewing</span></div>
+                <div style="padding: 8px 10px; font-size: 13.5px; color: #3a3b44;">Rewrite in a plainer tone</div>
+                <div style="padding: 8px 10px; font-size: 13.5px; color: #3a3b44;">Insert citation from the Browser pane</div>
+                <div style="padding: 8px 10px; font-size: 13.5px; color: #3a3b44;">Summarise selection</div>
+              </div>
+            </div>
+          </div>
+          <div style="background: #fff; border-radius: 8px; box-shadow: 0 0 0 1px rgba(0,0,0,.10); overflow: hidden; opacity: .8;">
+            <div style="height: 30px; padding: 0 10px; border-bottom: 1px solid rgba(0,0,0,.08); font-size: 12px; font-weight: 600; display: flex; align-items: center; color: #3a3b44;">Browser · acme.com/pricing</div>
+            <div style="padding: 12px; font-size: 13px; color: #3a3b44; line-height: 1.6;"><b style="color: #141418;">Simple, seat-based pricing</b><br>Team $12 per seat<br>Business $21 per seat</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Tide -->
+    <section style="display: flex; flex-direction: column; gap: 10px; min-height: 0;">
+      <div>
+        <div style="display: flex; align-items: center; gap: 10px;"><h2 style="margin: 0; font-size: 20px; letter-spacing: -.02em;">Tide</h2><span style="font: 600 11px/1 ui-monospace, Menlo, monospace; letter-spacing: .06em; text-transform: uppercase; color: #b4480a; background: rgba(219,102,15,.12); padding: 5px 9px; border-radius: 999px;">Wild</span></div>
+        <p style="margin: 4px 0 0; font-size: 14px; line-height: 1.45; color: #3a3b44;">Notifications gather into one line along the window's bottom edge that rises with urgency. Triage like sorting mail.</p>
+      </div>
+      <div style="flex: 1; min-height: 0; border-radius: 12px; background: #fbfbfc; box-shadow: 0 0 0 .5px rgba(0,0,0,.18), 0 4px 12px rgba(0,0,0,.06), 0 30px 70px -20px rgba(0,0,0,.35); overflow: hidden; display: flex; flex-direction: column;">
+        <div style="height: 36px; flex: none; background: #ececef; border-bottom: 1px solid rgba(0,0,0,.10); display: flex; align-items: center; padding: 0 12px; gap: 8px;">
+          <span style="display: flex; gap: 8px;"><i style="width: 12px; height: 12px; border-radius: 50%; background: #ff5f57;"></i><i style="width: 12px; height: 12px; border-radius: 50%; background: #febc2e;"></i><i style="width: 12px; height: 12px; border-radius: 50%; background: #28c840;"></i></span>
+          <span style="flex: 1; text-align: center; font-size: 12px; color: #5d5f6c; padding-right: 52px;">Q1 roadmap</span>
+        </div>
+        <div style="flex: 1; min-height: 0; position: relative; background: #ffffff; padding: 20px 24px;">
+          <div style="font-size: 20px; font-weight: 700; margin-bottom: 12px;">Q1 roadmap</div>
+          <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px;">
+            <div style="background: #f0f0f2; border-radius: 10px; padding: 10px; font-size: 13px;"><b>Next</b><div style="margin-top: 8px; background: #fff; border-radius: 7px; padding: 8px;">Rooms prototype</div><div style="margin-top: 6px; background: #fff; border-radius: 7px; padding: 8px;">Approval card</div></div>
+            <div style="background: #f0f0f2; border-radius: 10px; padding: 10px; font-size: 13px;"><b>Doing</b><div style="margin-top: 8px; background: #fff; border-radius: 7px; padding: 8px;">Audit export</div></div>
+            <div style="background: #f0f0f2; border-radius: 10px; padding: 10px; font-size: 13px;"><b>Done</b><div style="margin-top: 8px; background: #fff; border-radius: 7px; padding: 8px;">SSO login</div></div>
+          </div>
+          <!-- triage card -->
+          <div style="position: absolute; left: 50%; margin-left: -190px; bottom: 74px; width: 380px;">
+            <div style="position: absolute; left: 14px; right: 14px; top: 10px; height: 100px; background: #ececef; border-radius: 14px;"></div>
+            <div style="position: relative; background: #fff; border-radius: 14px; box-shadow: 0 0 0 .5px rgba(0,0,0,.18), 0 16px 36px -10px rgba(0,0,0,.35); padding: 14px 16px;">
+              <div style="display: flex; justify-content: space-between; font-size: 12px; color: #5d5f6c;"><span>Mail · Dana Reyes</span><span>2 min ago</span></div>
+              <div style="font-size: 15px; font-weight: 650; margin: 4px 0;">Can we include the audit export in the quote?</div>
+              <div style="font-size: 13px; color: #3a3b44;">Needed before Friday's procurement call.</div>
+              <div style="display: flex; justify-content: space-between; margin-top: 12px; font-size: 12.5px; font-weight: 600;"><span style="color: #8a3706;">Later (left)</span><span style="color: #1f3f9c;">Open (up)</span><span style="color: #146c37;">Done (right)</span></div>
+            </div>
+          </div>
+          <!-- tide line -->
+          <svg width="100%" height="64" viewBox="0 0 600 64" preserveAspectRatio="none" aria-hidden="true" style="position: absolute; left: 0; right: 0; bottom: 0;"><path d="M0 60 L0 54 C 80 54, 140 52, 220 48 S 360 40, 430 28 S 540 8, 600 6 L600 64 L0 64 Z" fill="rgba(219,102,15,.16)"/><path d="M0 54 C 80 54, 140 52, 220 48 S 360 40, 430 28 S 540 8, 600 6" stroke="#b4480a" stroke-width="2" fill="none"/></svg>
+          <div style="position: absolute; right: 18px; bottom: 16px; font-size: 12.5px; font-weight: 700; color: #8a3706;">5 waiting, 1 urgent</div>
+        </div>
+      </div>
+    </section>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>
