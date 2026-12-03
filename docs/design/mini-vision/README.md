@@ -7,6 +7,7 @@ A clickable design exploration of all of Mini and its apps (Dec 3-4, 2026). Open
 - `story.html`: a day with Mini, one clickable story across every area.
 - `frontier.html`: ten wild ideas for Mini in three years.
 - `mobile.html`: Mini on phone and tablet (companion first).
+- `moonshots.html`: four ideas that try for a 5 on surprise (Stain, Bait, Customs, Leave it out).
 - `rooms-spec.html` and `ROOMS-SPEC.md`: build-ready spec for Rooms, the first sidebar build.
 - `trust-spec.html` and `TRUST-SPEC.md`: build-ready spec for the one approval card and the Trust ledger.
 - `CRITIQUE.md`: every concept scored for surprise, usefulness and feasibility, which drove the bolder replacements.
