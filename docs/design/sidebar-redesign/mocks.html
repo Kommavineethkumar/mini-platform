@@ -8,7 +8,7 @@
   --hair:light-dark(rgba(0,0,0,.10),rgba(255,255,255,.10));--hair2:light-dark(rgba(0,0,0,.17),rgba(255,255,255,.17));
   --fill:light-dark(rgba(0,0,0,.045),rgba(255,255,255,.055));--fill2:light-dark(rgba(0,0,0,.075),rgba(255,255,255,.09));
   --sel:light-dark(rgba(0,0,0,.085),rgba(255,255,255,.125));--selline:light-dark(rgba(0,0,0,.10),rgba(255,255,255,.13));
-  --accent:#0a84ff;--accent-ink:light-dark(#0062cc,#62b2ff);--red:light-dark(#d92d20,#ff453a);
+  --accent:#0a84ff;--accent-fill:light-dark(#0071e3,#0a72e4);--accent-ink:light-dark(#0062cc,#62b2ff);--red:light-dark(#d92d20,#ff453a);
   --mat:light-dark(rgba(246,246,249,.66),rgba(30,30,35,.6));
   --panel:light-dark(#ffffff,#19191d);--ringc:light-dark(rgba(255,255,255,.75),rgba(30,30,35,.85));
   --shc:light-dark(rgba(0,0,0,.38),rgba(0,0,0,.85));--spine:light-dark(rgba(0,0,0,.20),rgba(255,255,255,.22));
@@ -38,7 +38,8 @@ button{font:inherit;color:inherit;letter-spacing:inherit;cursor:default;-webkit-
 .seg button{border:0;background:transparent;padding:0 12px;height:28px;border-radius:7px;font-size:12.5px;font-weight:500;color:var(--muted);white-space:nowrap}
 .seg button:hover{color:var(--ink)}
 .seg button[aria-selected=true],.seg button[aria-pressed=true]{background:var(--panel);color:var(--ink);box-shadow:0 0 0 .5px var(--hair2),0 1px 2px rgba(0,0,0,.12)}
-.dirs{display:grid;grid-template-columns:repeat(4,1fr);width:100%;max-width:520px;margin-bottom:16px}
+.dirs{display:grid;grid-auto-flow:row;grid-template-columns:repeat(5,1fr);width:100%;max-width:700px;margin-bottom:16px}
+@media (max-width:719px){.dirs{grid-template-columns:repeat(3,1fr)}}
 .dirs button{height:34px;font-size:13px;padding:0 6px;text-overflow:ellipsis;overflow:hidden}
 .dirs b{font-weight:600;color:var(--faint);margin-right:5px}
 .dirs [aria-selected=true] b{color:var(--accent-ink)}
@@ -94,7 +95,7 @@ kbd{font:inherit;font-size:11px;color:var(--muted);box-shadow:inset 0 0 0 1px va
 .pin:hover{background:var(--fill2)}
 .pin:active{transform:scale(.97)}
 .pin.sel{background:var(--sel);box-shadow:inset 0 0 0 1px var(--selline)}
-.pin .bd{position:absolute;top:-3px;right:3px;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:var(--accent);color:#fff;font-size:10px;font-weight:650;display:grid;place-items:center;box-shadow:0 0 0 1.5px var(--ringc)}
+.pin .bd{position:absolute;top:-3px;right:3px;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:var(--accent-fill);color:#fff;font-size:10px;font-weight:650;display:grid;place-items:center;box-shadow:0 0 0 1.5px var(--ringc)}
 .fv{--fc:#888;flex:none;width:16px;height:16px;border-radius:4.5px;background:var(--fc);color:#fff;font-size:9.5px;font-weight:700;display:grid;place-items:center;line-height:1;box-shadow:inset 0 0 0 .5px rgba(0,0,0,.2),inset 0 1px 0 rgba(255,255,255,.22)}
 .fv.lg{width:24px;height:24px;border-radius:7px;font-size:12.5px}
 .body{flex:1;min-height:0;display:flex;flex-direction:column;position:relative}
@@ -124,7 +125,7 @@ div.row{width:auto}
 [aria-expanded=false]>.chev{transform:rotate(-90deg)}
 .btn{height:22px;padding:0 8px;border-radius:6px;border:0;background:var(--fill2);color:var(--ink);font-size:11.5px;font-weight:550;display:inline-flex;align-items:center;gap:4px;flex:none}
 .btn:hover{background:var(--sel)}
-.btn.acc{background:var(--accent);color:#fff}.btn.acc:hover{filter:brightness(1.08)}
+.btn.acc{background:var(--accent-fill);color:#fff}.btn.acc:hover{filter:brightness(1.08)}
 .link{border:0;background:transparent;color:var(--accent-ink);font-size:11.5px;font-weight:500;padding:2px 4px;border-radius:4px}
 .link:hover{text-decoration:underline}
 .sec{display:flex;align-items:center;padding:10px 16px 4px;font-size:11px;font-weight:600;color:var(--muted)}
@@ -133,7 +134,8 @@ div.row{width:auto}
 /* fold (height animation via grid rows) */
 .fold{display:grid;grid-template-rows:0fr;transition:grid-template-rows .3s cubic-bezier(.2,.8,.2,1)}
 .fold.open{grid-template-rows:1fr}
-.fold>.fi{overflow:hidden;min-height:0}
+.fold>.fi{overflow:hidden;min-height:0;visibility:hidden;transition:visibility 0s linear .3s}
+.fold.open>.fi{visibility:visible;transition:visibility 0s}
 .fold.nt{display:none;transition:none}.fold.nt.open{display:block}.fold.nt>.fi{overflow:visible}
 
 /* agent run row */
@@ -268,6 +270,13 @@ div.row{width:auto}
 .nowline i::before{content:"";position:absolute;left:-3px;top:-2.5px;width:6px;height:6px;border-radius:50%;background:var(--red)}
 .fld-ic{flex:none;display:grid}
 .indent .row{padding-left:30px}
+.indent .run{margin-left:30px}
+
+/* ---------- E thread + lens: transition layer ---------- */
+.fx{position:absolute;inset:0;z-index:6;overflow:hidden;pointer-events:none}
+.fx .ghost{position:absolute;inset:0;overflow:hidden;scrollbar-width:none;padding-bottom:0}
+.fx .ghost .kept,.fx .ghost .kept *{visibility:hidden}
+.flipping .fold>.fi{overflow:visible}
 
 /* ---------- content pane ---------- */
 .pane{margin:8px 8px 8px 0;border-radius:10px;background:var(--panel);box-shadow:0 0 0 .5px var(--hair2),0 1px 3px rgba(0,0,0,.10);display:flex;flex-direction:column;overflow:hidden;min-height:0}
@@ -296,7 +305,7 @@ div.row{width:auto}
   <header class="head">
     <div>
       <h1>Mini sidebar directions</h1>
-      <p>Four ways to fold Day, Stacks and Arc-style tabs into one sidebar. Same sample workspace in each. Click around.</p>
+      <p>Five ways to fold Day, Stacks and Arc-style tabs into one sidebar: four starting points, and a fifth that combines the two we liked best. Same sample workspace in each. Click around.</p>
     </div>
     <div class="seg" id="appearance" role="group" aria-label="Appearance">
       <button type="button" data-theme-set="light" aria-pressed="false">Light</button>
@@ -306,6 +315,7 @@ div.row{width:auto}
   </header>
 
   <nav class="seg dirs" id="dirs" role="tablist" aria-label="Sidebar direction">
+    <button type="button" role="tab" data-dir="combined"><b>E</b>Thread + Lens</button>
     <button type="button" role="tab" data-dir="thread"><b>A</b>Thread</button>
     <button type="button" role="tab" data-dir="deck"><b>B</b>Deck</button>
     <button type="button" role="tab" data-dir="ribbon"><b>C</b>Ribbon</button>
@@ -323,11 +333,7 @@ div.row{width:auto}
         </div>
         <div class="sb-top">
           <button class="search" type="button" data-toast="Search is not wired in this mock"><span data-ic="search"></span><span class="t">Search, open or ask</span><kbd>⌘K</kbd></button>
-          <div class="seg lens" id="lensSlot" role="group" aria-label="Group by" hidden>
-            <button type="button" data-lens="tabs" aria-pressed="true">Tabs</button>
-            <button type="button" data-lens="stacks" aria-pressed="false">Stacks</button>
-            <button type="button" data-lens="day" aria-pressed="false">Day</button>
-          </div>
+          <div class="seg lens" id="lensSlot" role="group" aria-label="Group by" hidden></div>
           <div class="pins" id="pins"></div>
         </div>
         <div class="body" id="body"></div>
@@ -374,7 +380,7 @@ const RM=!!(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').ma
 const EASE='cubic-bezier(.2,.8,.2,1)';
 const P=(h,m=0)=>h*60+m, NOW=P(14,40);
 
-/* ---------- sample workspace (one data object for all four directions) ---------- */
+/* ---------- sample workspace (one data object for all five directions) ---------- */
 const D={
   workspace:'Personal',
   favs:[
@@ -417,7 +423,8 @@ const D={
   later:[{title:"Reply to Priya's review",when:'Tonight'},{title:'Read Liquid Glass HIG',when:'Tomorrow 9:00'}]
 };
 const NOTES={
-  thread:{t:'A · Thread',rec:true,idea:'Stacks hang on a single time spine, newest at the top. The stack you are in is open; the others fold to one row each and fade as the day goes on. Tap Now to open the 24-hour ribbon from Ribbon and scrub back through the day.',day:'The spine and Now marker, earlier hours fade and fold',stacks:'Each stack is one bead on the spine; the focused one opens',arc:'Rows, folders, favourites grid',best:'People who work in a few stacks a day and want to see when they last touched each one.',trade:'Time order means a stack moves down the spine once you leave it.'},
+  combined:{t:'E · Thread + Lens',rec:true,idea:"Thread's timeline is the home view. One tap re-sorts the same rows by stack or as a flat tab list, and they slide into place, so you never lose track of a tab.",day:'The spine, Now marker, earlier hours folding, Later',stacks:'Beads, the Stacks lens, Tidy',arc:'Favourites, rows, the Tabs lens',best:'One sidebar that still lets you see your work three ways.',trade:'One more control at the top than plain Thread.'},
+  thread:{t:'A · Thread',idea:'Stacks hang on a single time spine, newest at the top. The stack you are in is open; the others fold to one row each and fade as the day goes on. Tap Now to open the 24-hour ribbon from Ribbon and scrub back through the day.',day:'The spine and Now marker, earlier hours fade and fold',stacks:'Each stack is one bead on the spine; the focused one opens',arc:'Rows, folders, favourites grid',best:'People who work in a few stacks a day and want to see when they last touched each one.',trade:'Time order means a stack moves down the spine once you leave it.'},
   deck:{t:'B · Deck',idea:'Each stack is a card you swipe between, like Arc spaces. The current card holds its tabs and agent run; its neighbours peek at the edges, and a dock of chips jumps straight to any stack.',day:'A small "active today" strip in each card\'s header',stacks:'The deck itself; neighbouring cards peek at the edges',arc:'Tabs inside the card, pinned favourites above the deck',best:'Working on one stack at a time with nothing else in view.',trade:'Hides every stack but one, and the swipe overlaps the gesture already used for workspaces.'},
   ribbon:{t:'C · Ribbon',idea:'A 24-hour ribbon on top drives the list below it. Bars show activity per hour, coloured by stack. Drag the window back in time to see what was open, then restore that set in one click.',day:'The ribbon: activity per hour, coloured by stack; drag back in time to see and restore what was open',stacks:'Stacks under the ribbon as coloured groups',arc:'Folder rows',best:'"What was I doing at 10?" and putting a whole earlier set of tabs back.',trade:'The ribbon costs about 60 px of height, and quiet hours leave the list nearly empty.'},
   lens:{t:'D · Lens',idea:'One list, three groupings, one tap apart. Switching between Tabs, Stacks and Day keeps the same rows and moves them to their new place instead of swapping the whole page.',day:'"Day" lens',stacks:'"Stacks" lens',arc:'"Tabs" lens; rows morph between groupings instead of the page swapping',best:'The smallest change from today, and the easiest to explain.',trade:'Keeps the choose-a-mode problem: people still have to pick how to see their work.'}
@@ -469,10 +476,12 @@ const I={
 const ic=(n,s=16)=>`<svg class="ic" width="${s}" height="${s}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[n]}</svg>`;
 
 /* ---------- state ---------- */
-const st={dir:'thread',tab:'pr',open:'sidebar',laterOpen:false,ribbonOpen:false,looseOpen:false,earlierOpen:false,
-  lens:'tabs',deck:0,win:{s:NOW-60,e:NOW},fold:{'lens:audit':true,'lens:earlier':true,'lens:dearlier':true,'lensS:prep':true}};
+const st={dir:'combined',tab:'pr',open:'sidebar',laterOpen:false,ribbonOpen:false,looseOpen:false,earlierOpen:false,
+  lensBy:{lens:'tabs',combined:'day'},deck:0,win:{s:NOW-60,e:NOW},
+  fold:{'lens:audit':true,'lens:earlier':true,'lens:dearlier':true,'lensS:prep':true,'eS:audit':true,'eS:webkit':true,'eS:prep':true,'eS:loose':true,'eT:earlier':true}};
+const isDay=()=>st.dir==='thread'||(st.dir==='combined'&&st.lensBy.combined==='day');
 const sb=$('#sb'),body=$('#body');
-let tT=0,liveN=0,rbKey='';
+let tT=0,liveN=0,rbKey='',flipN=0;
 
 /* ---------- shared fragments ---------- */
 const fv=t=>`<span class="fv" style="--fc:${t.c}">${t.l}</span>`;
@@ -483,7 +492,7 @@ const runRow=r=>`<div class="run${r.needs?' needs':''}" data-key="run:${r.id}"><
 const runsOf=s=>D.runs.filter(r=>r.stack===s.id).map(runRow).join('');
 const fold=(key,open,inner,cls='')=>`<div class="fold${open?' open':''} ${cls}" data-k="${key}"><div class="fi">${inner}</div></div>`;
 const toast=(msg,ms=2300)=>{const el=$('#toast');el.textContent=msg;el.classList.add('on');clearTimeout(tT);tT=setTimeout(()=>el.classList.remove('on'),ms)};
-const looseTray=(cls='')=>`<div class="tray ${cls}"><button class="row" type="button" data-act="loose" aria-expanded="${st.looseOpen}"><span class="fan sq">${D.loose.map((t,i)=>`<i style="--fc:${t.c};--i:${i}"></i>`).join('')}</span><span class="t">${D.loose.length} loose tabs</span><span class="chev">${ic('chevD',12)}</span></button><button class="btn" type="button" data-act="tidy">${ic('wand',13)}Tidy</button></div>`;
+const looseTray=(cls='')=>`<div class="tray ${cls}"><button class="row" type="button" data-act="loose" data-key="g:loose" aria-expanded="${st.looseOpen}"><span class="fan sq">${D.loose.map((t,i)=>`<i style="--fc:${t.c};--i:${i}"></i>`).join('')}</span><span class="t">${D.loose.length} loose tabs</span><span class="chev">${ic('chevD',12)}</span></button><button class="btn" type="button" data-act="tidy">${ic('wand',13)}Tidy</button></div>`;
 
 /* ---------- pane ---------- */
 function showTab(id){
@@ -516,7 +525,7 @@ function ribbon(){
     const segs=REC.slice().reverse().map(s=>{const o=ovMin(s,h*60,h*60+60);return o?`<i style="--sc:${SC(s)};height:${Math.max(3,Math.round(o/60*26))}px"></i>`:''}).join('');
     cols+=`<div class="rc${h===15?' fut':''}" data-h="${h}"><div class="rs">${segs}</div><span class="rl num">${h===8?'8 AM':h===12?'12 PM':(h>12?h-12:h)}</span></div>`;
   }
-  return `<div class="rb" aria-label="Today, 8 AM to 4 PM">${cols}<i class="rnow" style="left:${(NOW-480)/480*100}%"></i><div class="rwin" role="slider" tabindex="0" aria-label="Time window" aria-valuemin="480" aria-valuemax="${NOW}" aria-valuenow="${st.win.s}"><i></i></div></div><div class="rb-meta"><span class="rb-label num"></span><button class="link" type="button" data-act="now" hidden>Back to now</button></div>`;
+  return `<div class="rb" aria-label="Today, 8 AM to 4 PM"><div class="rcols">${cols}</div><i class="rnow" style="left:${(NOW-480)/480*100}%"></i><div class="rwin" role="slider" tabindex="0" aria-label="Time window" aria-valuemin="480" aria-valuemax="${NOW}" aria-valuenow="${st.win.s}"><i></i></div></div><div class="rb-meta"><span class="rb-label num"></span><button class="link" type="button" data-act="now" hidden>Back to now</button></div>`;
 }
 function setWin(s){
   const len=st.win.e-st.win.s;
@@ -530,7 +539,7 @@ function winChanged(){
   $$('.rb-label',sb).forEach(el=>el.textContent='Showing '+txt);
   $$('[data-act="now"]',sb).forEach(el=>el.hidden=st.win.e>=NOW);
   if(st.dir==='ribbon')ribbonList();
-  if(st.dir==='thread')applyThreadWin();
+  if(isDay())applyThreadWin();
 }
 function applyThreadWin(){
   $$('.br',sb).forEach(el=>el.classList.toggle('off',st.ribbonOpen&&!ov(SBY[el.dataset.stack],st.win)));
@@ -542,16 +551,17 @@ function stackRow(s,label,op,last){
   const open=st.open===s.id,a=firstOf(s),b=lastOf(s),r=rng(a,b);
   return `<div class="tl br${open?' open':''}${s.live?' live':''}${last?' last':''}" data-stack="${s.id}" style="--sc:${SC(s)};--op:${op}">
     <div class="g"><i class="sp"></i><span class="lb">${label}</span><i class="bead"></i>${s.needs?'<i class="nb"></i>':''}</div>
-    <div class="ct"><button class="row" type="button" data-act="stack" data-id="${s.id}" aria-expanded="${open}" ${s.needs?`title="${s.needs}"`:''}>
+    <div class="ct"><button class="row" type="button" data-act="stack" data-id="${s.id}" data-key="g:${s.id}" aria-expanded="${open}" ${s.needs?`title="${s.needs}"`:''}>
       <span class="t">${s.name}</span>${s.needs?'<span class="need-pill">Needs you</span>':fan(s.tabs)}
       <span class="m num mc">${s.needs?r:s.tabs.length+' · '+r}</span><span class="m num mo">${r}</span></button>
       ${fold('st:'+s.id,open,stackBody(s))}</div></div>`;
 }
+const laterBlock=()=>`<button class="later-pill" type="button" data-act="later" data-key="later" aria-expanded="${st.laterOpen}">${ic('clock',14)}<span>Later · ${D.later.length}</span><span class="chev">${ic('chevD',12)}</span></button>`+
+  fold('later',st.laterOpen,'<div class="later-list">'+D.later.map(l=>`<div class="row later" role="button" tabindex="0" data-toast="Snoozed: wakes ${l.when.toLowerCase()}"><span class="t">${l.title}</span><span class="m num">${l.when}</span></div>`).join('')+'</div>');
 function thread(){
   const recent=REC.filter(s=>lastOf(s)>=600),early=REC.filter(s=>lastOf(s)<600),ops=[1,.88,.76,.66];
-  let h='<div class="scroll">';
-  h+=`<button class="later-pill" type="button" data-act="later" aria-expanded="${st.laterOpen}">${ic('clock',14)}<span>Later · ${D.later.length}</span><span class="chev">${ic('chevD',12)}</span></button>`;
-  h+=fold('later',st.laterOpen,'<div class="later-list">'+D.later.map(l=>`<div class="row later" role="button" tabindex="0" data-toast="Snoozed: wakes ${l.when.toLowerCase()}"><span class="t">${l.title}</span><span class="m num">${l.when}</span></div>`).join('')+'</div>');
+  let h='<div class="scroll" id="lscroll">';
+  h+=laterBlock();
   h+=`<div class="tl nowrow"><div class="g"><i class="sp"></i><i class="nowdot"></i></div><button class="now" type="button" data-act="ribbon" aria-expanded="${st.ribbonOpen}" aria-label="Now, toggle 24-hour ribbon"><span class="chip num">Now · ${clk(NOW)}</span><span class="grow"></span><span class="hint">${ic('wave',13)}24 h</span></button></div>`;
   h+=fold('ribbon',st.ribbonOpen,`<div class="tl sub"><div class="g"><i class="sp"></i></div><div class="ct rbwrap">${ribbon()}</div></div>`);
   h+=`<div class="tl"><div class="g"><i class="sp"></i></div><div class="ct">${looseTray()}</div></div>`;
@@ -563,7 +573,7 @@ function thread(){
     h+=stackRow(s,hr(hh),ops[i]);prev=hh;
   });
   for(let x=prev-1;x>=10;x--)h+=`<div class="tl tick"><div class="g"><i class="sp"></i><span class="lb">${hr(x)}</span><i class="tk"></i></div><div class="ct"></div></div>`;
-  h+=`<div class="tl earlier${st.earlierOpen?'':' last'}" style="--op:${ops[3]}"><div class="g"><i class="sp"></i></div><div class="ct"><button class="row" type="button" data-act="earlier" aria-expanded="${st.earlierOpen}"><span class="t">Earlier today · ${early.length} stack</span><span class="chev">${ic('chevD',12)}</span></button></div></div>`;
+  h+=`<div class="tl earlier${st.earlierOpen?'':' last'}" style="--op:${ops[3]}"><div class="g"><i class="sp"></i></div><div class="ct"><button class="row" type="button" data-act="earlier" data-key="g:earlier" aria-expanded="${st.earlierOpen}"><span class="t">Earlier today · ${early.length} stack</span><span class="chev">${ic('chevD',12)}</span></button></div></div>`;
   h+=fold('earlier',st.earlierOpen,early.map(s=>stackRow(s,'',1,true)).join(''));
   return h+'</div>';
 }
@@ -632,13 +642,19 @@ function lensTabs(){
   h+=ghead('g:earlier',k,'Earlier today',early.length+' tabs',`<span class="fld-ic" style="color:var(--muted)">${ic('clock',14)}</span>`)+fold(k,fk(k),early.map(t=>tabRow(t,{dot:true})).join(''),'nt indent');
   return h;
 }
-function lensStacks(){
+/* foldable stack groups, shared by D's Stacks lens and E's Stacks view */
+function stackGroups(o){
   let h='';
-  REC.forEach(s=>{const k='lensS:'+s.id;h+=ghead('g:'+s.id,k,s.name,s.tabs.length,`<i class="sdot" style="--sc:${SC(s)}"></i>`,fan(s.tabs))+fold(k,fk(k),s.tabs.map(t=>tabRow(t)).join(''),'nt indent')});
-  const k='lensS:loose';
-  h+=ghead('g:loose',k,'Loose tabs',D.loose.length,'<i class="sdot" style="--sc:var(--c-gray)"></i>',`<button class="btn" type="button" data-act="tidy">${ic('wand',13)}Tidy</button>`)+fold(k,fk(k),D.loose.map(t=>tabRow(t)).join(''),'nt indent');
+  o.order.forEach(s=>{
+    const k=o.pre+s.id;
+    h+=ghead('g:'+s.id,k,s.name,s.tabs.length,`<i class="sdot" style="--sc:${SC(s)}"></i>`,fan(s.tabs)+(o.needs&&s.needs?'<span class="need-pill">Needs you</span>':''))
+      +fold(k,fk(k),s.tabs.map(t=>tabRow(t)).join('')+(o.runs?runsOf(s):''),o.cls);
+  });
+  const k=o.pre+'loose';
+  h+=ghead('g:loose',k,o.loose,o.lmeta,'<i class="sdot" style="--sc:var(--c-gray)"></i>',`<button class="btn" type="button" data-act="tidy">${ic('wand',13)}Tidy</button>`)+fold(k,fk(k),D.loose.map(t=>tabRow(t)).join(''),o.cls);
   return h;
 }
+const lensStacks=()=>stackGroups({order:REC,pre:'lensS:',cls:'nt indent',loose:'Loose tabs',lmeta:D.loose.length});
 function lensDay(){
   const sorted=ALLTABS.slice().sort((a,b)=>b.last-a.last);
   let h=`<div class="nowline" data-key="now"><span class="num">${clk(NOW)}</span><i></i></div>`;
@@ -650,26 +666,70 @@ function lensDay(){
   h+=`<div class="hg"><div class="hl" data-key="h:9">&lt; 10 AM</div><div>${ghead('g:dearlier',k,'Earlier today',early.length+' tabs','<span class="fld-ic" style="color:var(--muted)">'+ic('clock',14)+'</span>')}${fold(k,fk(k),early.map(t=>tabRow(t,{dot:true})).join(''),'nt')}</div></div>`;
   return h;
 }
-function lensView(){return `<div class="scroll" id="lscroll">${st.lens==='tabs'?lensTabs():st.lens==='stacks'?lensStacks():lensDay()}</div>`}
-function flip(fn){
+function lensView(){return `<div class="scroll" id="lscroll">${{tabs:lensTabs,stacks:lensStacks,day:lensDay}[st.lensBy.lens]()}</div>`}
+
+/* ---------- E  Thread + Lens: Day is Thread itself, Stacks and Tabs share the lens helpers ---------- */
+function eStacks(){return stackGroups({order:D.stacks,pre:'eS:',cls:'indent',loose:'Loose · '+D.loose.length,lmeta:'',needs:true,runs:true})}
+function eTabs(){
+  const sorted=ALLTABS.slice().sort((a,b)=>b.last-a.last),today=sorted.filter(t=>t.last>=600),early=sorted.filter(t=>t.last<600);
+  const runs=D.runs.slice().sort((a,b)=>(b.needs?1:0)-(a.needs?1:0)),k='eT:earlier';
+  return `<div class="sec" data-key="s:agent">Agent · ${runs.length}</div>${runs.map(runRow).join('')}<div class="sec" data-key="s:tabs">Tabs · ${today.length}</div>`
+    +today.map(t=>tabRow(t,{dot:true})).join('')
+    +ghead('g:earlier',k,'Earlier today',early.length+' tabs',`<span class="fld-ic" style="color:var(--muted)">${ic('clock',14)}</span>`)+fold(k,fk(k),early.map(t=>tabRow(t,{dot:true})).join(''),'indent');
+}
+function combinedView(){
+  const l=st.lensBy.combined;
+  return l==='day'?thread():`<div class="scroll" id="lscroll">${laterBlock()}${l==='stacks'?eStacks():eTabs()}</div>`;
+}
+
+/* FLIP: record rects of keyed rows, re-render, animate from the old position.
+   o.fx: rows that end up inside a folded group fly into its header; o.spine: fade the old Day spine out; o.spineIn: fade the new Day spine in. */
+const hid=el=>!!el.closest('.fold:not(.open)');
+const strip=r=>$$('[data-key],[data-act],[data-live],[id],[tabindex]',r).concat(r).forEach(e=>['data-key','data-act','data-live','id','tabindex'].forEach(a=>e.removeAttribute(a)));
+function flip(fn,o={}){
   const sc=$('#lscroll'),top=sc?sc.scrollTop:0,old=new Map();
-  $$('[data-key]',body).forEach(el=>{if(el.getClientRects().length){old.set(el.dataset.key,el.getBoundingClientRect())}});
+  $$('[data-key]',body).forEach(el=>{if(el.getClientRects().length)old.set(el.dataset.key,{r:el.getBoundingClientRect(),el,h:hid(el)})});
   fn();
   const s2=$('#lscroll');if(s2)s2.scrollTop=top;
   if(RM)return;
-  $$('[data-key]',body).forEach(el=>{
-    if(!el.getClientRects().length)return;
-    const r=el.getBoundingClientRect(),o=old.get(el.dataset.key);
-    if(o){const dx=o.left-r.left,dy=o.top-r.top;if(Math.abs(dx)>.5||Math.abs(dy)>.5)el.animate([{transform:`translate(${dx}px,${dy}px)`},{transform:'none'}],{duration:280,easing:EASE})}
+  const bb=body.getBoundingClientRect(),fx=document.createElement('div'),keep=new Set();
+  fx.className='fx';fx.setAttribute('aria-hidden','true');
+  body.classList.add('flipping');flipN++;setTimeout(()=>{if(--flipN<=0)body.classList.remove('flipping')},330);
+  const news=$$('[data-key]',body).filter(el=>el.getClientRects().length);
+  news.forEach(el=>{if(!hid(el))keep.add(el.dataset.key)});
+  const fly=(p,k)=>{
+    let t=$('[data-key="g:'+((ALL[k]&&ALL[k].stack)||'loose')+'"]',body);
+    if(!t||hid(t))t=$('[data-key="g:earlier"]',body);
+    if(!t||hid(t))return;
+    const g=p.el.cloneNode(true),tr=t.getBoundingClientRect();
+    strip(g);
+    g.style.cssText+=`;position:absolute;margin:0;left:${p.r.left-bb.left}px;top:${p.r.top-bb.top}px;width:${p.r.width}px;height:${p.r.height}px`;
+    fx.appendChild(g);
+    g.animate([{transform:'none',opacity:1},{transform:`translate(${tr.left-p.r.left+14}px,${tr.top-p.r.top}px) scale(.96)`,opacity:0}],{duration:260,easing:EASE,fill:'forwards'});
+  };
+  news.forEach(el=>{
+    const k=el.dataset.key,r=el.getBoundingClientRect(),p=old.get(k);
+    if(hid(el)){if(o.fx&&p&&!p.h&&el.matches('.tab'))fly(p,k);return}
+    if(p){const dx=p.r.left-r.left,dy=p.r.top-r.top;if(Math.abs(dx)>.5||Math.abs(dy)>.5)el.animate([{transform:`translate(${dx}px,${dy}px)`},{transform:'none'}],{duration:280,easing:EASE})}
     else el.animate([{opacity:0,transform:'translateY(4px)'},{opacity:1,transform:'none'}],{duration:240,delay:60,easing:EASE,fill:'backwards'});
   });
+  if(o.spine&&sc){
+    $$('[data-key]',sc).forEach(el=>{if(keep.has(el.dataset.key))el.classList.add('kept')});
+    strip(sc);sc.classList.add('ghost');fx.appendChild(sc);
+  }
+  if(o.spineIn)$$('.g,.now',body).forEach(el=>el.animate([{opacity:0},{opacity:1}],{duration:260,delay:60,easing:EASE,fill:'backwards'}));
+  if(fx.firstChild){
+    body.appendChild(fx);
+    const gs=$('.ghost',fx);if(gs){gs.scrollTop=top;gs.animate([{opacity:1},{opacity:0}],{duration:240,easing:'ease-out',fill:'forwards'})}
+    setTimeout(()=>fx.remove(),560);
+  }
 }
 
 /* ---------- render / routing ---------- */
-const VIEWS={thread,deck:deckView,ribbon:ribbonView,lens:lensView};
+const VIEWS={combined:combinedView,thread,deck:deckView,ribbon:ribbonView,lens:lensView};
 function renderBody(){
   body.innerHTML=VIEWS[st.dir]();
-  if(st.dir==='thread'){winChanged();applyThreadWin()}
+  if(isDay())winChanged();
   if(st.dir==='ribbon'){winChanged();ribbonList(true)}
 }
 function renderNotes(){
@@ -681,10 +741,30 @@ function renderNotes(){
 function apply(d){
   st.dir=d;rbKey='';
   $$('#dirs button').forEach(b=>{const on=b.dataset.dir===d;b.setAttribute('aria-selected',on);b.tabIndex=on?0:-1});
-  $('#lensSlot').hidden=d!=='lens';
+  buildLens();
   renderBody();renderNotes();
 }
-const DIRS=['thread','deck','ribbon','lens'];
+/* the lens control: D shows Tabs · Stacks · Day, E shows Day · Stacks · Tabs */
+const LENS_NAME={day:'Day',stacks:'Stacks',tabs:'Tabs'};
+function buildLens(){
+  const slot=$('#lensSlot'),on=st.dir==='lens'||st.dir==='combined';
+  slot.hidden=!on;if(!on)return;
+  const e=st.dir==='combined';
+  slot.setAttribute('aria-label',e?'Day · Stacks · Tabs':'Group by');
+  slot.innerHTML=(e?['day','stacks','tabs']:['tabs','stacks','day']).map(k=>`<button type="button" data-lens="${k}">${LENS_NAME[k]}</button>`).join('');
+  syncLens();
+}
+function syncLens(){
+  $$('#lensSlot button').forEach(b=>{const on=b.dataset.lens===st.lensBy[st.dir];b.setAttribute('aria-pressed',on);b.tabIndex=on?0:-1});
+}
+function setLens(v){
+  const cur=st.lensBy[st.dir];if(v===cur)return;
+  const e=st.dir==='combined';
+  st.lensBy[st.dir]=v;syncLens();
+  if(e&&v==='stacks'&&st.open)st.fold['eS:'+st.open]=false;
+  flip(renderBody,e?{fx:true,spine:cur==='day',spineIn:v==='day'}:{});
+}
+const DIRS=['combined','thread','deck','ribbon','lens'];
 const fromHash=()=>{const h=location.hash.replace('#','');return DIRS.includes(h)?h:null};
 function setDir(d){
   if(d===st.dir)return;
@@ -732,21 +812,33 @@ sb.addEventListener('keydown',e=>{
   const w=e.target.closest&&e.target.closest('.rwin');
   if(w&&(e.key==='ArrowLeft'||e.key==='ArrowRight')){e.preventDefault();e.stopPropagation();setWin(st.win.s+(e.key==='ArrowLeft'?-1:1)*(e.shiftKey?30:5))}
 });
-$('#lensSlot').addEventListener('click',e=>{
-  const b=e.target.closest('[data-lens]');if(!b||b.dataset.lens===st.lens)return;
-  st.lens=b.dataset.lens;
-  $$('#lensSlot button').forEach(x=>x.setAttribute('aria-pressed',x===b));
-  flip(()=>{body.innerHTML=lensView()});
+$('#lensSlot').addEventListener('click',e=>{const b=e.target.closest('[data-lens]');if(b)setLens(b.dataset.lens)});
+/* arrow keys inside a segmented control move its selection and nothing else */
+const segKeys=(e,items,cur,pick)=>{
+  if(e.metaKey||e.ctrlKey||e.altKey)return;
+  const n=items.length,d={ArrowLeft:-1,ArrowRight:1}[e.key];
+  const i=d?(cur+d+n)%n:e.key==='Home'?0:e.key==='End'?n-1:-1;
+  if(i<0)return;
+  e.preventDefault();e.stopPropagation();pick(i);
+};
+$('#lensSlot').addEventListener('keydown',e=>{
+  const bs=$$('button',e.currentTarget);
+  segKeys(e,bs,bs.indexOf(e.target.closest('button')),i=>{setLens(bs[i].dataset.lens);bs[i].focus()});
 });
 $('#dirs').addEventListener('click',e=>{const b=e.target.closest('[data-dir]');if(b)setDir(b.dataset.dir)});
+$('#dirs').addEventListener('keydown',e=>{
+  const bs=$$('button',e.currentTarget);
+  segKeys(e,bs,DIRS.indexOf(st.dir),i=>{setDir(DIRS[i]);bs[i].focus()});
+});
+/* page-level arrows switch direction, but never from inputs, segmented controls, sliders or the sidebar */
 document.addEventListener('keydown',e=>{
-  if(e.metaKey||e.ctrlKey||e.altKey||e.defaultPrevented)return;
+  if(e.metaKey||e.ctrlKey||e.altKey||e.shiftKey||e.defaultPrevented)return;
   if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight')return;
-  if(e.target.closest&&e.target.closest('input,textarea,select,[role=slider],[contenteditable]'))return;
+  if(e.target.closest&&e.target.closest('input,textarea,select,[role=slider],[contenteditable],.seg,#sb'))return;
   const i=DIRS.indexOf(st.dir)+(e.key==='ArrowRight'?1:-1);
   setDir(DIRS[(i+DIRS.length)%DIRS.length]);
 });
-window.addEventListener('hashchange',()=>{const d=fromHash();if(d&&d!==st.dir)apply(d)});
+window.addEventListener('hashchange',()=>{const d=fromHash()||'combined';if(d!==st.dir)apply(d)});
 
 /* ribbon window: drag, click an hour to jump */
 let drag=null;
@@ -809,6 +901,6 @@ setTheme(saved,false);
 
 /* go */
 showTab(st.tab);
-apply(fromHash()||'thread');
+apply(fromHash()||'combined');
 }
 </script>

@@ -1,6 +1,6 @@
 # Sidebar redesign: one sidebar from Day, Stacks and Arc tabs
 
-Status: exploration. Four directions are drawn in `mocks.html` (open it in a browser). Nothing in `ui/shell` has changed yet.
+Status: exploration. Five directions are drawn in `mocks.html` (open it in a browser). Nothing in `ui/shell` has changed yet.
 
 ## Where we start
 
@@ -17,7 +17,7 @@ The goal is one sidebar that has all three ideas at once, stays simple, and feel
 - **Later**: snoozed items (from Day) wait in one place with their wake-up time.
 - **Footer**: Agent, Library, Settings, account.
 
-## The four directions
+## The five directions
 
 | | Name | One-line idea | Day | Stacks | Arc tabs |
 |---|---|---|---|---|---|
@@ -25,10 +25,11 @@ The goal is one sidebar that has all three ideas at once, stays simple, and feel
 | B | **Deck** | Each stack is a card you swipe between, like Arc spaces | A small "active today" strip in each card's header | The deck itself; neighbouring cards peek at the edges | Tabs inside the card, pinned favourites above the deck |
 | C | **Ribbon** | A 24-hour ribbon on top drives the list | The ribbon: activity per hour, coloured by stack; drag back in time to see and restore what was open | Stacks under the ribbon as coloured groups | Folder rows |
 | D | **Lens** | One list, three groupings, one tap apart | "Day" lens | "Stacks" lens | "Tabs" lens; rows morph between groupings instead of the page swapping |
+| E | **Thread + Lens** | Thread's timeline is home; one tap re-sorts the same rows by stack or as a flat list | Day lens (default) is Thread: spine, Now marker, Later, earlier hours folded | Stacks lens: foldable groups in your own order, loose tabs last with Tidy | Tabs lens: flat list by recency with a stack-colour dot |
 
 ## Recommendation
 
-Build **Thread (A)** as the default, and take the **ribbon from C** as its expandable header (tap the Now marker to open the 24-hour ribbon and scrub back in time). Thread is the only direction where Day, Stacks and Arc are one structure instead of three modes, so there is no layout menu to learn. Deck (B) is the most physical and fun, but it hides every stack but one; its swipe gesture is already used for workspaces. Lens (D) is the safest change from today but keeps the "pick a mode" problem.
+Build **Thread + Lens (E)**: Thread (A) as the home view, with the **ribbon from C** as its expandable header (tap the Now marker to open the 24-hour ribbon and scrub back in time), plus Lens's three-way control (Day, Stacks, Tabs) under the search pill. Day is selected by default and is exactly Thread. Switching lens re-sorts the same rows and they slide to their new place (stable key per tab), so nobody loses a tab. The cost is one more control than plain Thread. Plain Thread (A) stays the simpler fallback if the control is not wanted. Deck (B) is the most physical and fun, but it hides every stack but one; its swipe gesture is already used for workspaces. Lens (D) alone keeps the "pick a mode" problem.
 
 ## Next
 
