@@ -18,7 +18,7 @@ A **room** is a saved arrangement of panes (Browser beside Editor, a terminal in
 
 **What Rooms replaces.** In the sidebar body, the "lens" (Day / Stacks / Tabs) as the primary way to find work. Rooms is the primary way; the flat list (Tabs lens) is one pull away. Day and Stacks lenses stay in Classic.
 
-**What it adds.** A new persisted object (`Room`), a new sidebar layout id (`"rooms"`), one scaling FLIP in the kit, and a handful of palette commands.
+**What it adds.** Kin, a link between entries that says where a tab, note or run came from (3.8); a new persisted object (`Room`), a new sidebar layout id (`"rooms"`), one scaling FLIP in the kit, and a handful of palette commands.
 
 ## 2. Recommended relationship to Thread + Lens
 
@@ -170,6 +170,42 @@ There is nothing to migrate destructively. Rooms is additive:
 - Pinned layouts: one-time offer chip (3.3 item 5), never automatic.
 - Going back to Classic leaves `mini.rooms.v1.*` in place so coming back finds the rooms.
 - Version bump rule: `v` is checked on read; a future `v:2` reader migrates `v:1` in `parseRooms`.
+
+### 3.8 Kin: where a tab, a note or a run came from
+
+Kin is provenance between things the person opened or made: the page a tab was opened from, the notes that cite it, the Agent run that found it, the note a run wrote. It is what lets a room answer "how did I get here" and lets "Kin: pull a thread" ([sidebar.html#kin](sidebar.html#kin)) lift a tab's relatives out of the list. It is a link between entries, not a new object people manage, and it crosses rooms and apps.
+
+**Data it needs.** One optional field on `EntryRef`, and the same shape on `SbEntry` so apps can publish it:
+
+```ts
+/** How a thing is related to the thing it came from. */
+export type KinRel = "opened" | "cites" | "found" | "made" | "forked";
+/** One inbound link: this entry came from `from`. Ids only, never titles or urls of the other side. */
+export interface KinLink {
+  rel: KinRel;
+  from: { appId: string; id: string };  // the opener, citing note, or run: its SbEntry.id (a run's id for Agent)
+  at: number;                           // when the link was made
+}
+// EntryRef gains:   from?: KinLink[];   // max 3, newest first; opener first when present
+// SbEntry gains:    from?: KinLink[];   // published by the app that knows (Browser: opener tab; Notes: cited tab; Agent: run that found or made it)
+```
+
+- **Who writes it.** The app that knows, through `shell.sidebar` when it publishes the entry (Browser knows the opener, Notes knows what a note cites, Agent knows which run found a page or made a note). The shell writes `opened` itself for an entry opened from another entry's row, link or "Open beside". Nothing is inferred from content or from timing.
+- **Where it lives.** In memory as `kinOf(key)` derived from the published `SbEntry.from` of live entries, plus the copy on each `EntryRef` the rooms store already keeps (3.1), so the link survives the entry closing. No new store and no new key: `parseRooms` clamps and drops unknown `rel`. A link to an entry that is gone stays, drawn as "closed", for as long as the `EntryRef` it sits on lives.
+- **Privacy.** A private or redacted entry stores no `from` and is never the target of one (same rule as 3.5): the other side shows "a private tab". Opener links never store a url or a title of the other entry. Kin is device-local with Rooms (open question Q6 covers sync).
+- **Pure functions** (in `rooms.ts`, beside the others): `kinOf(entries, rooms, key)` returns the relatives of one entry, each with `rel`, direction (came from, led to) and the room it sits in; `kinStack(entries, rooms, key)` returns the keys that "Make a stack from these" would group (the entry, its opener chain up to 3, its direct children up to 12). Both are plain functions of data the rooms store already has.
+
+**Where it shows in the Rooms sidebar.**
+
+- A tab row that has kin carries a small kin mark after the title (a short thread glyph, with the count in its name). Rows without kin show nothing, so the list stays quiet.
+- Row menu and key: "Show kin" (K on a focused row, also in the palette as "Show kin for this tab"). The row's relatives lift, every other row dims, and each relative carries a one-word label under its title: "opened it", "cites it", "found it", "made it", "forked from it". Escape or pressing the row again puts everything back. Nothing is changed by looking.
+- Relatives in other rooms stay in their room's section and get that room's dot; kin that is on screen in another pane gets a ring on its cell in the big miniature. Kin in another room does not switch the room.
+- "Make a stack from these" is the only action: it creates a stack the way 3.5 describes (groups, not rooms). One undo. It never moves a tab out of its room (E2 still holds: one room per entry).
+- The room row's meta never summarises kin, and Tidy (3.5) may use kin as one grouping signal but still proposes, never creates.
+
+**Keyboard and names.** Show kin has a menu item and a key; relatives are reachable by Arrow keys in the lifted list; each carries `aria-label="<title>, <relation>"` and the lifted state is announced ("Showing 4 related: 1 opened it, 2 cite it, 1 found it").
+
+**Open and not decided.** Whether Notes can publish `cites` today is not confirmed (it needs the note's link list in `SbEntry`); until then the link types that exist are `opened` and `found`. Build step 9b is gated on Browser and Agent publishing `from`.
 
 ## 4. Interaction spec
 
@@ -388,11 +424,13 @@ Small, PR-sized, in order. Each lists the files, what its tests assert, and the 
 
 **Step 9: stacks, Tidy v1, migration chips.** Make room from a stack; heuristic Tidy and ghost rows; one-time pinned-layouts offer. Tests assert: pile membership is implicit (a tab added to the group appears in the room); Tidy proposes only groups of 3 or more and creates nothing before Accept; the pinned-layouts chip converts bundles only and is shown once; Classic state untouched.
 
+**Step 9b: Kin.** `state/rooms.ts` (`KinLink`, `kinOf`, `kinStack`, parse and clamp), `Rooms.tsx` (kin mark, "Show kin" lift, relation labels, ring on the miniature cell, "Make a stack from these"), `frame/sidebar/commands.ts` (palette command), and the publisher side: `apps/browser/src/core/sidebar.ts` (opener as `from`), the Agent app's sidebar entries (run id as `from`), Notes if it can publish citations. Tests assert: `from` is clamped to 3 and unknown `rel` is dropped on parse; private entries store and receive no `from`; `kinOf` returns the opener, citing notes and run, with the room of each; `kinStack` caps at 3 up and 12 down; Show kin dims nothing permanently and Escape restores; "Make a stack" creates a stack, creates no room and moves no tab; the lift is announced; a link whose other side closed shows "closed". Depends on step 9 (stacks) and on the publishers; ship the shell half first (it shows `opened` from "Open beside" with no app change).
+
 **Step 10: states polish and accessibility.** Missing-app, crash mark (when G3 is resolved), pop-out, two-window flag, narrow/zoom projection in the UI, announcements. Tests assert: each state's markup and ARIA names (section 4.9 and 5); zoom round trip; narrow window renders dimmed cells and hides grips; `announce` strings.
 
 **Step 11: ship.** Flip `DEFAULT_LAYOUT` for new installs per Q1, add the "Try Rooms" offer for existing users and "Back to Classic" in `LayoutMenu`. Update PRODUCT.md status and FLOWS.md rows (add TAB rows for Rooms flows) in the same PR. Tests: new install default is `"rooms"`, existing stored choice is respected, Back to Classic round trip.
 
-Definition of done for the feature: Steps 1 to 10 merged; vitest green; the hub page and this spec match the shipped types (update both if a field changed).
+Definition of done for the feature: Steps 1 to 10 merged (9b joins them when Browser and Agent publish `from`); vitest green; the hub page and this spec match the shipped types (update both if a field changed).
 
 ## 9. Open questions for Vinny
 
@@ -406,13 +444,14 @@ Definition of done for the feature: Steps 1 to 10 merged; vitest green; the hub 
 8. **Chords.** Is Mod+Alt+Up/Down acceptable for previous/next room, or stay palette-only? (macOS and some Linux window managers reserve it.)
 9. **Room limit.** 24 rooms per workspace and 8 rows before "All rooms". Right numbers for the first release?
 10. **Naming.** "Room" vs "Space" vs "Scene". "Rooms" is used throughout the concept and mocks; "Spaces" collides with other products and with Arc help in the mock data. Confirm Rooms.
+11. **Kin publishers.** Can Browser (opener) and Agent (run id) publish `from` in v1, and does Notes publish citations? Recommendation: ship `opened` and `found` first; `cites` waits for Notes (3.8).
 
 ## 10. What could not be verified, and gaps in existing contracts
 
 Verified by reading code: layout model and limits, `savedLayouts.ts` APIs, `replaceLayout` and frame parking, `LAYOUTS` consumers, shortcut conventions, reduced-motion convention, flip utilities, hub-page rules. Not verified, and why:
 
 - **G1: activating a tab in a specific pane.** `sidebar.activate/close/snooze/move/action` have no way to target a pane instance. Tab restore (4.5 step 5) depends on step 0. Without it Rooms restores layout and `params` only.
-- **G2: scroll position and in-app place.** The shell cannot see inside an app's frame. `place` rides on `ViewItem.params`; whether the first-party apps already write scroll or position into params is not confirmed. Pins as places (S, same release) is the work that defines this.
+- **G2: scroll position and in-app place.** The shell cannot see inside an app's frame. `place` rides on `ViewItem.params`; whether the first-party apps already write scroll or position into params is not confirmed. Pins as places (S, same release) is the work that defines this. Two hub concepts depend on this capture and are limited without it: Mise en place ([start.html#mise](start.html#mise)), which reopens an arrangement "where you left it", and Cairn ([mobile.html#cairn](mobile.html#cairn)), whose stone says where you were and what you were about to do. Until apps write position into `params` or `place`, both can restore the arrangement, the active tab and the url path only, and must not claim to restore scroll, selection or a half-typed line.
 - **G3: crashed-pane state.** No shell-visible crashed/stopped flag on a frame was found. The "!" state in 5.5 needs a signal from `state/frames.ts` or the host; if it does not exist the state is cut from v1.
 - **G4: `Entry.place`.** The mock's per-tab "place" has no counterpart on `SbEntry`; this spec keeps place per pane, not per tab.
 - **Hidden columns staying parked rather than live.** The narrow/zoom projection relies on hidden columns being kept in the layout without a mounted frame. `restoreDefaultLayout` does this; the behaviour for items in hidden columns under `replaceLayout` was read, not run.

@@ -64,6 +64,7 @@
   @keyframes la-fl{from{box-shadow:0 0 0 8px var(--accent-wash)}to{box-shadow:0 0 0 2px var(--accent)}}
   .la-blk del{color:var(--muted);display:block;font-size:12.5px;margin-bottom:2px}
   .la-blk .tg{display:inline-block;margin-right:6px;font:700 9.5px/1 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--accent)}
+  .la-links{margin-top:6px;padding-top:10px;border-top:1px dashed var(--hair-2);display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:12.5px}.la-lnk{display:inline-flex;gap:6px;align-items:center;border:0;background:transparent;color:var(--accent);font:inherit;text-decoration:underline;text-underline-offset:2px;cursor:pointer;padding:3px 4px;border-radius:6px}.la-lnk.off{color:var(--muted);text-decoration:none;cursor:default}.la-blk.seen{border-left-color:var(--hair-2);background:transparent}.la-blk .sn{margin-left:6px;font-size:11px;color:var(--muted)}
   .la-foot{display:flex;gap:10px;flex-wrap:wrap;align-items:center;padding:8px 12px;border-top:1px solid var(--hair);background:var(--surface-2);font-size:12.5px}
   .c4{display:grid;grid-template-columns:1fr 1fr;gap:1px;border-radius:9px;overflow:hidden;background:var(--hair);border:1px solid var(--hair);font-size:12px;--bad:light-dark(#b3261e,#ff8a80)}
   .c4>div{background:var(--surface);padding:5px 9px}.c4 small{display:block;font:600 9.5px/1 var(--mono);letter-spacing:.07em;text-transform:uppercase;color:var(--muted);margin-bottom:3px}
@@ -185,7 +186,7 @@
   <!-- 0 LOOK AGAIN -->
   <section class="concept" id="look-again">
     <div class="concept-head"><h2>Look again</h2><span class="tag wild">Wild</span></div>
-    <p class="sub">The address bar remembers what each page said when you left it, so a suggestion can tell you what changed and Enter opens the page at the change. Reload becomes &ldquo;Look again&rdquo;: it reloads, shows what moved, and only then takes the new version as the one it remembers. Click the bar, type <span class="mono">fern</span> or <span class="mono">har</span>, use the arrow keys, press Enter.</p>
+    <p class="sub">Mini remembers what each page said the last time you saw it, so every visited link, in the address bar and on any page, wears &ldquo;2 changes since Tue&rdquo;, and Enter or a click opens the page at the change. It is <span class="mono">:visited</span> rebuilt as a diff. Reload becomes &ldquo;Look again&rdquo;: it reloads, shows what moved, and takes the new version as the one it remembers only after you have seen every change; until then the marks stay. Click the bar, type <span class="mono">fern</span> or <span class="mono">har</span>, use the arrow keys, press Enter, then try the links inside a page.</p>
     <div class="stage"><div class="win" style="max-width:860px;margin:0 auto">
       <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title" id="la-title">Browser</span></div>
       <div class="k-bar k-w la-bar"><span class="k-ib" aria-hidden="true">&lsaquo;</span><span class="k-ib" aria-hidden="true">&rsaquo;</span>
@@ -193,19 +194,20 @@
       <ul class="la-list" id="la-list" role="listbox" aria-label="Suggestions" hidden></ul>
       <div class="la-view" id="la-view" tabindex="0" aria-label="Page" hidden></div>
       <div class="la-foot" id="la-foot">
-        <span id="la-say" role="status" aria-live="polite">Nothing open. Mini has kept the text of 4 pages you left, on this Mac only.</span>
+        <span id="la-say" role="status" aria-live="polite">Nothing open. Mini has kept the text of 4 pages for up to 30 days, on this Mac only.</span>
         <span id="la-nav" style="display:inline-flex;gap:6px;align-items:center" hidden><button type="button" class="btn" id="la-prev" aria-label="Previous change">&lsaquo;</button><span id="la-pos" aria-live="polite">0 of 0</span><button type="button" class="btn" id="la-next" aria-label="Next change">&rsaquo;</button><label class="k-tog"><input type="checkbox" id="la-old"> Show what it said before</label></span>
         <button type="button" class="btn" id="la-forget" style="margin-left:auto">Forget what Mini saw</button>
       </div>
     </div></div>
+    <p class="k-cap la-store" id="la-store" style="margin-top:10px">Kept on this Mac only: page text for 30 days (Look again: one readable-text baseline per page you visit, never private windows, the Vault or your never-store list) and a history of what each pane showed for 90 days (Half-remembered: title, kind, shape, author, time, and which panes were beside it and on which side; no page text). To forget: this page&rsquo;s Forget button, or Settings &rsaquo; Privacy &rsaquo; Clear history for both. Forgetting can&rsquo;t be undone.</p>
     <p class="k-cap" style="margin-top:10px"><span class="kbd">&uarr;</span> <span class="kbd">&darr;</span> choose &middot; <span class="kbd">&#8629;</span> open at the change &middot; <span class="kbd">&#8997;&#8629;</span> open the page as it is now, no marks &middot; in the page <span class="kbd">[</span> <span class="kbd">]</span> step through changes &middot; <span class="kbd">Esc</span> closes the list.</p>
     <div class="rationale">
       <div><h4>Who it's for</h4><p>Anyone who reopens the same docs, listing or news page and has to hunt for what is different. Today you re-read all of it.</p></div>
-      <div><h4>Why it surprises</h4><p>The bar stops being a way to get to a page and becomes a way to get to the change. A page you left is not a title in a list; it is &ldquo;2 changes since Tuesday&rdquo;, one Enter away.</p></div>
+      <div><h4>Why it surprises</h4><p>The bar stops being a way to get to a page and becomes a way to get to the change, and so does every link on every page. A page you left is not a title in a list or a purple link; it is &ldquo;2 changes since Tuesday&rdquo;, one Enter away.</p></div>
       <div><h4>Why nobody has this</h4><p>Distill and Visualping watch pages you list by hand, outside the browser. Chrome and Safari history keep titles, never what the page said. Mini already holds the Reader extract of every page, so it can answer for pages you never set up a watch on.</p></div>
-      <div><h4>What it needs</h4><p>The engine reports a readable-text snapshot per page when you leave. It is stored locally, per profile, for 30 days, keyed by block, and compared when you return. Private windows, the Vault and pages on your never-store list are skipped.</p></div>
+      <div><h4>What it needs</h4><p>The engine reports the page&rsquo;s readable text when you leave. Mini keeps one baseline per page, the version you last saw, locally and per profile for 30 days, keyed by block. The baseline moves forward only once you have seen every change (stepping to it, or Look again after seeing it); leaving a page with unseen changes keeps the old baseline and the marks. Private windows, the Vault and pages on your never-store list are skipped.</p></div>
       <div><h4>Flows it changes</h4><p>BRW-01 (suggestions carry a change count and a second Enter), BRW-03 (Reload becomes Look again when a snapshot exists), BRW-18 (History shows the same chips).</p></div>
-      <div><h4>Trade-offs &amp; cost</h4><ul><li><span class="cost">M</span> Reader extract exists; the diff and store are new</li><li>Text of pages you visited sits on disk: one button forgets it all</li><li>Pages that rewrite on every load need a noise filter</li></ul></div>
+      <div><h4>Trade-offs &amp; cost</h4><ul><li><span class="cost">M</span> Reader extract exists; the diff and store are new</li><li>Text of pages you visited sits on disk for 30 days: one button forgets it all, and it can&rsquo;t be undone</li><li>Link chips cost one local lookup per visited link, never a request to the site</li><li>Pages that rewrite on every load need a noise filter</li></ul></div>
     </div>
   </section>
 
@@ -426,29 +428,31 @@
   /* ---- 0 Look again ---- */
   {
     const PAGES = [
-      { id: 'hl', title: 'Harbourline Times', host: 'harbourline.example', seen: 'Tue 9:12', blocks: [
+      { id: 'hl', title: 'Harbourline Times', host: 'harbourline.example', seen: 'Tue 9:12', links: ['fd', 'gs', 'tides.example'], blocks: [
         { t: 'Council approves the north quay plan', o: 'Council delays vote on the north quay plan', k: 'edit' },
         { t: 'Ferries run to the winter timetable from Monday.' },
         { t: 'Update: the quay budget is now 4.1 million, up from 3.6.', k: 'new' },
         { t: 'Weather: wind easing by evening.' },
         { t: 'Correction: the library opens at 9, not 10.', k: 'new' },
         { t: 'Letters to the editor' }] },
-      { id: 'fd', title: 'Fernhill Docs · Deploying', host: 'fernhill.example', seen: 'Mon 16:40', blocks: [
+      { id: 'fd', title: 'Fernhill Docs · Deploying', host: 'fernhill.example', seen: 'Mon 16:40', links: ['fp', 'hl'], blocks: [
         { t: 'Deploying to Fernhill takes four steps.' },
         { t: 'Step 3: run migrate before you push the build.', o: 'Step 3: push the build.', k: 'edit' },
         { t: 'Step 4: check the status page.' }] },
-      { id: 'gs', title: 'Gearshed · Trail shell', host: 'gearshed.example', seen: 'Sun 11:05', blocks: [
+      { id: 'gs', title: 'Gearshed · Trail shell', host: 'gearshed.example', seen: 'Sun 11:05', links: ['hl', 'fp'], blocks: [
         { t: 'Trail shell, size M' },
         { t: 'Price: $99', o: 'Price: $129', k: 'edit' },
         { t: 'In stock: 3 left', o: 'In stock: 12', k: 'edit' },
         { t: 'Free returns for 30 days.' }] },
-      { id: 'fp', title: 'Fernhill · Pricing', host: 'fernhill.example/pricing', seen: 'Mon 16:42', blocks: [
+      { id: 'fp', title: 'Fernhill · Pricing', host: 'fernhill.example/pricing', seen: 'Mon 16:42', links: ['fd'], blocks: [
         { t: 'Team plan, 12 per seat.' }, { t: 'Billed monthly. Cancel any time.' }] }
     ];
     const $in = $('#la-in'), $list = $('#la-list'), $view = $('#la-view'), $say = $('#la-say'), $rl = $('#la-rl');
-    const st = { q: '', sel: 0, cur: null, mark: true, idx: 0, forgot: false, cleared: {} };
+    const st = { q: '', sel: 0, cur: null, mark: true, idx: 0, forgot: false, cleared: {}, seen: {} };
+    const seenSet = id => st.seen[id] || (st.seen[id] = new Set());
     const changes = p => (st.forgot || st.cleared[p.id]) ? [] : p.blocks.map((b, i) => b.k ? i : -1).filter(i => i >= 0);
-    const delta = p => { const n = changes(p).length; return st.forgot ? 'No memory of this page' : n ? n + (n === 1 ? ' change' : ' changes') + ' since ' + p.seen : 'Unchanged since ' + p.seen; };
+    const unseen = p => changes(p).filter(i => !seenSet(p.id).has(i));
+    const delta = p => { const n = changes(p).length, u = unseen(p).length; return st.forgot ? 'No memory of this page' : n ? n + (n === 1 ? ' change' : ' changes') + ' since ' + p.seen + (u < n ? ' (' + u + ' unseen)' : '') : 'Unchanged since ' + p.seen; };
     const matches = () => { const q = st.q.trim().toLowerCase(); return PAGES.filter(p => !q || (p.title + ' ' + p.host).toLowerCase().includes(q)); };
     const drawList = () => {
       const m = matches(); if (st.sel >= m.length) st.sel = Math.max(0, m.length - 1);
@@ -463,9 +467,12 @@
     };
     const showList = on => { $list.hidden = !on; $in.setAttribute('aria-expanded', String(on)); if (on) drawList(); };
     const blocks = () => { const p = PAGES.find(x => x.id === st.cur), ch = changes(p), here = ch[st.idx];
-      $view.replaceChildren(...p.blocks.map((b, i) => { const d = document.createElement('div'); const c = ch.includes(i) && st.mark; d.className = 'la-blk' + (c ? ' chg' : '') + (c && i === here ? ' cur' : ''); d.dataset.i = i;
-        d.innerHTML = (c && $('#la-old').checked && b.o ? `<del>${esc(b.o)}</del>` : '') + (c ? `<span class="tg">${b.k === 'new' ? 'New' : 'Changed'}</span>` : '') + esc(b.t); return d; })); };
-    const reveal = flash => { const p = PAGES.find(x => x.id === st.cur), ch = changes(p); if (!st.mark || !ch.length) return; const el = $(`[data-i="${ch[st.idx]}"]`, $view); if (!el) return;
+      $view.replaceChildren(...p.blocks.map((b, i) => { const d = document.createElement('div'); const c = ch.includes(i) && st.mark; const sn = c && seenSet(p.id).has(i); d.className = 'la-blk' + (c ? ' chg' : '') + (sn ? ' seen' : '') + (c && i === here ? ' cur' : ''); d.dataset.i = i;
+        d.innerHTML = (c && $('#la-old').checked && b.o ? `<del>${esc(b.o)}</del>` : '') + (c ? `<span class="tg">${b.k === 'new' ? 'New' : 'Changed'}</span>` : '') + esc(b.t) + (sn ? '<span class="sn">seen</span>' : ''); return d; }), links(p)); };
+    const links = p => { const d = document.createElement('div'); d.className = 'la-links'; d.setAttribute('role', 'group'); d.setAttribute('aria-label', 'Links on this page'); d.append(Object.assign(document.createElement('span'), { className: 'k-cap', textContent: 'Links on this page:' }));
+      (p.links || []).forEach(id => { const q = PAGES.find(x => x.id === id); if (!q) { const o = document.createElement('span'); o.className = 'la-lnk off'; o.textContent = id + ' (never visited: no memory, no chip)'; d.append(o); return; } const b = document.createElement('button'); b.type = 'button'; b.className = 'la-lnk'; b.dataset.lk = id; const n = changes(q).length; b.setAttribute('aria-label', q.title + ': ' + delta(q) + '. Press to open ' + (n ? 'at the change' : 'it') + '.'); b.innerHTML = esc(q.title) + ` <span class="la-chip ${n ? '' : 'none'}">${esc(delta(q))}</span>`; d.append(b); });
+      return d; };
+    const reveal = flash => { const p = PAGES.find(x => x.id === st.cur), ch = changes(p); if (!st.mark || !ch.length) return; seenSet(p.id).add(ch[st.idx]); const el = $(`[data-i="${ch[st.idx]}"]`, $view); if (!el) return;
       const top = Math.max(0, el.offsetTop - 40); if ($view.scrollTo) $view.scrollTo({ top, behavior: red() ? 'auto' : 'smooth' }); else $view.scrollTop = top; if (flash && !red()) { el.classList.add('flash'); } };
     const drawPage = flash => {
       const p = PAGES.find(x => x.id === st.cur), ch = changes(p), on = st.mark && ch.length > 0;
@@ -473,11 +480,15 @@
       $('#la-nav').hidden = !on; $('#la-pos').textContent = (on ? st.idx + 1 : 0) + ' of ' + ch.length;
       $rl.textContent = ch.length || (!st.forgot && !st.cleared[p.id]) ? 'Look again' : 'Reload'; $rl.dataset.mode = !st.forgot && !st.cleared[p.id] ? 'look' : 'reload';
       $rl.setAttribute('aria-label', $rl.dataset.mode === 'look' ? 'Look again: reload and show what changed' : 'Reload');
+      if (on) seenSet(p.id).add(ch[st.idx]);
       blocks(); reveal(flash);
     };
-    const open = (id, mark) => { st.cur = id; st.mark = mark; st.idx = 0; const p = PAGES.find(x => x.id === id), n = changes(p).length;
-      $say.textContent = !mark ? `Opened ${p.title} as it is now, no marks. Mini still remembers the version from ${p.seen}.` : n ? `Opened at change 1 of ${n}. Mini remembers the version from ${p.seen} until you look again.` : st.forgot ? 'Opened. Mini has nothing to compare, so it shows no marks.' : 'Opened. Nothing changed since ' + p.seen + '.';
-      drawPage(true); $view.focus(); };
+    const leave = () => { if (!st.cur) return ''; const q = PAGES.find(x => x.id === st.cur), n = changes(q).length, u = unseen(q).length; if (!n) return ''; if (!u) { st.cleared[q.id] = true; return `Left ${q.title}: you had seen all ${n} change${n === 1 ? '' : 's'}, so Mini took the version you left as the one it remembers. `; } return `Left ${q.title} with ${u} of ${n} change${n === 1 ? '' : 's'} unseen, so Mini kept the old version and the marks. `; };
+    const open = (id, mark) => { const lv = st.cur && st.cur !== id ? leave() : ''; st.cur = id; st.mark = mark; st.idx = 0; const p = PAGES.find(x => x.id === id), n = changes(p).length;
+      drawPage(true);
+      const u = unseen(p).length;
+      $say.textContent = lv + (!mark ? `Opened ${p.title} as it is now, no marks, so nothing counts as seen. Mini still remembers the version from ${p.seen}.` : n ? `Opened at change 1 of ${n}${n > 1 ? ` (${u} still unseen)` : ''}. Mini keeps the version from ${p.seen} until you have seen all ${n}, so the marks stay until then.` : st.forgot ? 'Opened. Mini has nothing to compare, so it shows no marks.' : 'Opened. Nothing changed since ' + p.seen + '.');
+      $view.focus(); };
     $in.addEventListener('focus', () => { st.q = ''; showList(true); });
     $in.addEventListener('input', () => { st.q = $in.value; st.sel = 0; showList(true); });
     $in.addEventListener('keydown', ev => {
@@ -487,19 +498,20 @@
       else if (ev.key === 'Enter') { ev.preventDefault(); if (m[st.sel]) open(m[st.sel].id, !ev.altKey); else $say.textContent = 'No saved page matches, so Enter would search the web.'; }
       else if (ev.key === 'Escape') { showList(false); }
     });
+    $view.addEventListener('click', ev => { const a = ev.target.closest('[data-lk]'); if (a) open(a.dataset.lk, !ev.altKey); });
     $list.addEventListener('click', ev => { const a = ev.target.closest('[data-at]'), b = ev.target.closest('[data-plain]'); if (a) open(a.dataset.at, true); else if (b) open(b.dataset.plain, false); });
-    const step = d => { const p = PAGES.find(x => x.id === st.cur), n = changes(p).length; if (!n || !st.mark) return; st.idx = (st.idx + d + n) % n; $('#la-pos').textContent = (st.idx + 1) + ' of ' + n; blocks(); reveal(true); $say.textContent = `Change ${st.idx + 1} of ${n}.`; };
+    const step = d => { const p = PAGES.find(x => x.id === st.cur), n = changes(p).length; if (!n || !st.mark) return; st.idx = (st.idx + d + n) % n; $('#la-pos').textContent = (st.idx + 1) + ' of ' + n; seenSet(p.id).add(changes(p)[st.idx]); blocks(); reveal(true); const u = unseen(p).length; $say.textContent = `Change ${st.idx + 1} of ${n}. ${u ? u + ' still unseen.' : 'All seen: leaving or Look again now moves the remembered version forward.'}`; };
     $('#la-next').addEventListener('click', () => step(1)); $('#la-prev').addEventListener('click', () => step(-1));
     $view.addEventListener('keydown', ev => { if (ev.key === ']') step(1); else if (ev.key === '[') step(-1); });
     $('#la-old').addEventListener('change', () => { if (st.cur) { blocks(); reveal(false); } });
     $rl.addEventListener('click', () => {
       if (!st.cur) { $say.textContent = 'Nothing open to reload.'; return; }
       const p = PAGES.find(x => x.id === st.cur);
-      if ($rl.dataset.mode === 'look') { const n = changes(p).length; st.cleared[p.id] = true; $say.textContent = n ? `Looked again. The ${n} change${n === 1 ? '' : 's'} are now the version Mini remembers, so the next visit starts clean.` : 'Looked again. Nothing new, still the same version.'; }
+      if ($rl.dataset.mode === 'look') { const n = changes(p).length, u = unseen(p).length; if (u) { st.mark = true; st.idx = 0; drawPage(false); const u2 = unseen(p).length; $say.textContent = u2 ? `Looked again: the page reloaded and showed what moved. ${u2} of ${n} change${n === 1 ? ' is' : 's are'} still unseen, so Mini keeps the old version and the marks. Press [ or ] to step to them.` : `Looked again: the page reloaded and showed what moved. You have now seen all ${n}, so the next Look again, or leaving, moves the remembered version forward.`; return; } st.cleared[p.id] = true; $say.textContent = n ? `Looked again. You had seen all ${n} change${n === 1 ? '' : 's'}, so the new version is now the one Mini remembers and the next visit starts clean.` : 'Looked again. Nothing new, still the same version.'; }
       else $say.textContent = 'Reloaded.';
       st.mark = true; st.idx = 0; drawPage(false);
     });
-    $('#la-forget').addEventListener('click', () => { st.forgot = true; st.cleared = {}; $say.textContent = 'Forgot all saved page text. Suggestions show no changes until you visit again.'; if (st.cur) drawPage(false); if (!$list.hidden) drawList(); });
+    $('#la-forget').addEventListener('click', () => { st.forgot = true; st.cleared = {}; $say.textContent = 'Forgot all saved page text, for good: this can’t be undone. Suggestions and link chips show no changes until you visit again.'; if (st.cur) drawPage(false); if (!$list.hidden) drawList(); });
   }
 
   /* ---- 1 Engine lens ---- */

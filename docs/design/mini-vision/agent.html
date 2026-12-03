@@ -29,7 +29,10 @@
   .vh-dot{position:absolute;width:9px;height:9px;margin:-4px 0 0 -4px;border-radius:50%;background:var(--wild);opacity:.45;animation:vh-fade 2.6s ease-out forwards;pointer-events:none}
   @keyframes vh-fade{to{opacity:0;transform:scale(.4)}}
   .vh-side{width:min(44%,300px);flex:none;border-left:1px solid var(--hair);background:var(--surface-2);padding:12px;display:grid;gap:10px;align-content:start}
-  /* probation */
+  /* earned leash */
+  .pb-pr{display:grid;gap:8px;padding:10px 12px;border-radius:10px;border:1px dashed var(--accent);background:var(--accent-wash);font-size:13px}
+  .pb-pr b{font-size:13px}
+  .pb-end{font:600 11px/1 var(--mono);letter-spacing:.04em;color:var(--ink-2)}
   .pb{display:grid;gap:12px;padding:14px;background:var(--win-bg);--pb-ok:var(--ground-ink);--pb-rw:light-dark(#c0392b,#ff8f85)}
   .pb-g{display:grid;gap:8px;padding:12px;border-radius:12px;background:var(--surface);box-shadow:0 0 0 .5px var(--hair-2)}
   .pb-top{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
@@ -102,7 +105,7 @@
   <div class="page-head">
     <div class="eyebrow">Area &middot; Agent</div>
     <h1>An agent you can see, hold and undo</h1>
-    <p class="lede">Mini's agent already asks, rewinds and remembers. These concepts make it feel like a colleague at the next desk: it shows where its hands are, works on a leash you can see, keeps a ledger of every yes you gave (and lets each yes earn or lose its leash on probation), and lets guests in only when they knock. Every approval answers four things at a glance: <b>what, where, cost, undo</b>.</p>
+    <p class="lede">Mini's agent already asks, rewinds and remembers. These concepts make it feel like a colleague at the next desk: it shows where its hands are, works on a leash you can see, keeps a ledger of every yes you gave (and lets each yes earn a longer leash by a card you accept, with an end date, or lose it at once), and lets guests in only when they knock. Every approval answers four things at a glance: <b>what, where, cost, undo</b>.</p>
   </div>
   <nav class="toc" aria-label="Concepts"></nav>
 
@@ -194,29 +197,29 @@
     </div>
   </section>
 
-  <!-- 3b PROBATION -->
+  <!-- 3b EARNED LEASH (anchor kept: #probation) -->
   <section class="concept" id="probation">
-    <div class="concept-head"><h2>Probation</h2><span class="tag wild">Wild</span></div>
-    <p class="sub">Every grant keeps a tick record: a tick for each time the agent used it, a red tick for each time you rewound what it did. The leash on that grant is earned or lost from the record, and says <b>because</b> in a sentence. It is the Trust ledger&rsquo;s living edge: the ledger lists what you said yes to, Probation lets each yes grow or shrink with how it behaves.</p>
+    <div class="concept-head"><h2 id="earned-leash">Earned leash</h2><span class="tag wild">Wild</span></div>
+    <p class="sub">Every grant keeps a tick record: a tick for each time the agent used it, a red tick for each time you rewound what it did. When the record is good enough, Mini <b>proposes</b> a longer leash as a card; nothing widens until you accept it, and every widened grant has an end date on the ledger. A rewind, or a card you refuse, shortens the leash at once and says <b>because</b> in a sentence. It is the Trust ledger&rsquo;s living edge: the ledger lists what you said yes to, Earned leash lets each yes grow, for a while, with how it behaves. (Formerly Probation; the old link still works. App versions on probation are a different thing, in the Library.)</p>
     <div class="stage">
       <div class="win">
-        <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">Settings · Agent and access · Trust ledger · Probation</span></div>
+        <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">Settings · Agent and access · Trust ledger · Earned leash</span></div>
         <div class="pb">
           <div id="pb-list" style="display:grid;gap:10px"></div>
-          <div class="pb-d" id="pb-detail" role="status" aria-live="polite">Press a tick to see what it was. Press &ldquo;It ran&rdquo; or &ldquo;I rewound it&rdquo; to add one.</div>
-          <div class="pb-acts"><button type="button" class="btn" id="pb-reset">Reset the record</button></div>
+          <div class="pb-d" id="pb-detail" role="status" aria-live="polite">Press a tick to see what it was. Press &ldquo;It ran&rdquo; or &ldquo;I rewound it&rdquo; to add one, and answer a proposal card to widen or refuse.</div>
+          <div class="pb-acts"><button type="button" class="btn" id="pb-skip">Skip ahead 30 days</button><button type="button" class="btn" id="pb-reset">Reset the record</button></div>
         </div>
       </div>
     </div>
     <div class="rationale">
-      <div><h4>Who it's for</h4><p>Anyone tired of choosing between &ldquo;ask me every time&rdquo; and &ldquo;always allow&rdquo; on day one, and admins who want autonomy to follow evidence.</p></div>
-      <div><h4>Why it surprises</h4><p>Every permission today is a switch you set once and forget. Here a grant is a record that moves: three clean uses earn &ldquo;asks once per task&rdquo;, eight earn a long leash, and one rewind takes it back to asking every time, with the sentence that says why.</p></div>
-      <div><h4>Why nobody has this</h4><p>Claude Code and Cursor keep &ldquo;always allow&rdquo; lists and macOS keeps one permission per app; none reads how the grant has actually behaved, so the leash never moves unless you move it.</p></div>
-      <div><h4>What it needs</h4><p>The technical bet: Replay checkpoints already record every undo, so a grant needs only a counter of uses and rewinds keyed by the rule id, a pure function from that record to a leash, and a ceiling per risk class so send, pay and delete never earn past &ldquo;asks&rdquo;. One small history table beside the rules table.</p></div>
+      <div><h4>Who it's for</h4><p>Anyone tired of choosing between &ldquo;ask me every time&rdquo; and &ldquo;always allow&rdquo; on day one, and admins who want autonomy to follow evidence and to run out on its own.</p></div>
+      <div><h4>Why it surprises</h4><p>Every permission today is a switch you set once and forget. Here a grant is a record that moves, but only you move the leash: three clean uses make Mini propose &ldquo;asks once per task&rdquo;, eight make it propose a long leash, each a card with an end date. One rewind takes it back to asking every time, with the sentence that says why, and saying no to a card shortens what you already gave.</p></div>
+      <div><h4>Why nobody has this</h4><p>Claude Code and Cursor keep &ldquo;always allow&rdquo; lists and macOS keeps one permission per app; none reads how the grant has actually behaved, proposes widening it for a limited time, or pulls it back on a rewind. Android only auto-resets unused permissions, the opposite direction.</p></div>
+      <div><h4>What it needs</h4><p>The technical bet: Replay checkpoints already record every undo, so a grant needs only a counter of uses and rewinds keyed by the rule id, a pure function from that record to a <i>proposal</i> (never to a leash), and a ceiling per risk class so send, pay and delete never earn past &ldquo;asks&rdquo; and never get &ldquo;Always&rdquo;. Accepting writes the ledger line with an <span class="mono">expires_at</span> (rules 6 and 8 of TRUST-SPEC.md); see the Earned leash section there for the line format and build steps. One small history table beside the rules table.</p></div>
       <div><h4>Flows it changes</h4><p>AGT-12 (autonomy mode), AGT-13 (approval card), AGT-15 (rules), AGT-16 (org caps), AGT-22 (checkpoint and rewind), AGT-54 and AGT-55 (guest actions and revoke). See <a href="FLOWS.md">FLOWS.md</a>.</p></div>
-      <div><h4>Open app &amp; split panes</h4><p>The leash glyph in a pane header is the leash that grant has earned in that app, so a Mail | Files split shows a short one and a long one side by side.</p></div>
-      <div><h4>Trade-offs</h4><ul><li>A leash that moves needs a floor: a grant never drops below asking, and an organisation cap still wins</li><li>One bad rewind is forgivable: press a red tick to forgive it, and the record says you did</li></ul></div>
-      <div><h4>Build cost</h4><p><span class="cost">M</span> On top of the ledger: one history table and one pure function. Everything on screen is the same card.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>The leash glyph in a pane header is the leash that grant has earned in that app, with its end date on hover or focus, so a Mail | Files split shows a short one and a long one side by side.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>A leash that moves needs a floor and a ceiling: a grant never drops below asking, never rises without your card, and an organisation cap still wins</li><li>Every widened grant ends (30 days here); after that it asks again and Mini can propose again from the record</li><li>One bad rewind is forgivable: press a red tick to forgive it, and the record says you did</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">M</span> On top of the ledger: one history table, one pure function and one proposal card. Everything on screen is the same card.</p></div>
     </div>
   </section>
 
@@ -334,7 +337,7 @@
   <div class="verdict">
     <h3>What I'd build first</h3>
     <p>The <b>Trust ledger</b>, with the four-cell approval card it depends on. It is small, safe and grounded in rules and requests that already exist, it fixes the biggest trust gap (forgotten "always allow" decisions), and every other concept here reuses the same card.</p>
-    <ol><li>Four-cell approval (what, where, cost, undo) with the four verbs, in AskCard, the shell dialog and the external-agent request.</li><li>Trust ledger with expiry, then <a href="#probation">Probation</a> as its living edge (the tick record that earns or loses the leash).</li><li>Visible hands: trail and drag-to-steer on the browser overlay that already exists.</li><li>Replay, then Leash, then Recipes by doing.</li></ol>
+    <ol><li>Four-cell approval (what, where, cost, undo) with the four verbs, in AskCard, the shell dialog and the external-agent request.</li><li>Trust ledger with expiry, then <a href="#earned-leash">Earned leash</a> as its living edge (the tick record that proposes a longer leash as a card you accept, with an end date, and shortens it at once on a rewind or a refusal).</li><li>Visible hands: trail and drag-to-steer on the browser overlay that already exists.</li><li>Replay, then Leash, then Recipes by doing.</li></ol>
   </div>
 
   <footer class="hub-foot"><span>Mini design hub &middot; fictional sample content</span><a href="index.html">Back to index</a></footer>
@@ -405,7 +408,7 @@ const mk = (t, c, h) => { const n = document.createElement(t); if (c) n.classNam
     { k: 'edit', t: 'Edit a note', r: 1, what: 'Edit 1 note, 3 lines', where: 'Notes', undo: 'Undo for 10 min', u: 'y', ri: 'low', rk: 'local' },
     { k: 'send', t: 'Send an email', r: 2, what: '1 email, 86 words', where: 'accounts@northwind.example', undo: 'Can’t be undone', u: 'n', ri: 'high', rk: 'send', why: 'Sends something other people can see.' },
     { k: 'pay', t: 'Pay an invoice', r: 2, what: '£1,240.00 to Northwind Print', where: 'Halden current account', cost: '£1,240.00 + £0.40 fee', undo: 'Can’t be undone (refund by request)', u: 'n', ri: 'high', rk: 'ext', why: 'Moves money.' },
-    { k: 'del', t: 'Delete a folder', r: 2, what: '~/Downloads/old · 214 files', where: 'Files', undo: 'Undo for 30 days (Trash)', u: 'd', ri: 'high', rk: 'del', why: 'Deletes files.' }
+    { k: 'del', t: 'Delete a folder', r: 2, what: '~/Downloads/old · 214 files', where: 'Files', undo: 'Undo for 30 days (needs Mini’s Trash: planned)', u: 'd', ri: 'high', rk: 'del', why: 'Deletes files.' }
   ];
   let sel = 0, act = 'send';
   const box = $('#ls-apps');
@@ -462,39 +465,58 @@ const mk = (t, c, h) => { const n = document.createElement(t); if (c) n.classNam
   render();
 }
 
-// ---------- 3b probation ----------
+// ---------- 3b earned leash ----------
 {
+  const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const when = d => { const x = new Date(2026, 11, 3 + d); return x.getDate() + ' ' + MON[x.getMonth()]; };
+  const LEASE = 30;
   const G = [
-    { id: 'files', name: 'Files · Archive folder', act: 'Move files to Archive', undo: 'Undo for 30 days', cap: 3, ticks: 'ooooooooo' },
-    { id: 'notes', name: 'Notes · Edit Finance notebook', act: 'Edit a note', undo: 'Undo for 10 min', cap: 3, ticks: 'ooorooo' },
-    { id: 'mail', name: 'Mail · Send replies', act: 'Send a reply', undo: 'Undo for 10 seconds', cap: 2, ticks: 'oooo', send: 1 }
+    { id: 'files', name: 'Files · Archive folder', act: 'Move files to Archive', undo: 'Undo for 7 days', cap: 3, ticks: 'ooooooooo', lv: 2, days: 21 },
+    { id: 'notes', name: 'Notes · Edit Finance notebook', act: 'Edit a note', undo: 'Undo for 10 min', cap: 3, ticks: 'ooorooo', lv: 1, days: 0 },
+    { id: 'mail', name: 'Mail · Send replies', act: 'Send a reply', undo: 'Undo for 10 seconds', cap: 2, ticks: 'oooo', lv: 1, days: 0, send: 1 }
   ];
-  const init = () => G.forEach(g => { g.t = g.ticks.split(''); g.mem = g.id === 'notes' ? { 3: 'Tue 14:02. It moved “Q3 old” along with the file you meant.' } : {}; });
+  const init = () => G.forEach(g => { g.t = g.ticks.split(''); g.lv = { files: 2, notes: 1, mail: 1 }[g.id]; g.days = { files: 21, notes: 0, mail: 0 }[g.id]; g.cool = 0; g.log = g.id === 'files' ? 'You accepted “asks once per task” on 12 Nov. It ends ' + when(21) + '.' : ''; g.mem = g.id === 'notes' ? { 3: 'Tue 14:02. It moved “Q3 old” along with the file you meant.' } : {}; });
   init();
   const NAMES = ['Asks every time', 'Asks once per task', 'Runs without asking'];
   let sel = null;
   const detail = $('#pb-detail');
-  const level = g => { let streak = 0; for (let i = g.t.length - 1; i >= 0 && g.t[i] !== 'r'; i--) streak++; const raw = streak >= 8 ? 3 : streak >= 3 ? 2 : 1; return { streak, raw, lv: Math.min(raw, g.cap), capped: raw > g.cap }; };
+  const streak = g => { let n = 0; for (let i = g.t.length - 1; i >= 0 && g.t[i] !== 'r'; i--) n++; return n; };
+  // a pure function from the record to a proposal; it never changes the leash
+  const prop = g => { const n = streak(g); if (g.cool > 0) return null; if (g.lv < 2 && n >= 3 && g.cap >= 2) return 2; if (g.lv === 2 && n >= 8 && g.cap >= 3) return 3; return null; };
   const beads = n => `<svg viewBox="0 0 30 10" width="42" height="14" role="img" aria-label="${n} of 3 on the leash"><path d="M3 5h24" stroke="var(--hair-2)" stroke-width="2" stroke-linecap="round"/>${[0, 1, 2].map(i => `<circle cx="${5 + i * 10}" cy="5" r="3.2" fill="${i < n ? 'var(--wild)' : 'var(--hair-2)'}"/>`).join('')}</svg>`;
-  function because(g, L) {
-    const runs = g.t.length, rw = g.t.filter(x => x === 'r').length;
-    if (L.lv === 1) return rw ? `Because you rewound it ${rw === 1 ? 'once' : rw + ' times'} in its last ${runs} runs, it asks every time again. ${3 - L.streak} more clean run${3 - L.streak === 1 ? '' : 's'} and it asks once per task.` : `Because it is new here (${runs} run${runs === 1 ? '' : 's'}), it asks every time. ${3 - L.streak} more clean runs earn “asks once per task”.`;
-    if (L.lv === 2 && L.capped) return `Because sending can’t earn more than this, it stops at “asks once per task”, however clean the record is (${L.streak} clean runs).`;
-    if (L.lv === 2) return `Because the last ${L.streak} runs went clean${rw ? ' since your rewind' : ''}, it asks once per task. ${8 - L.streak} more clean runs earn a long leash.`;
-    return `Because the last ${L.streak} runs went clean${rw ? ' since your last rewind' : ' with no rewind'}, it runs without asking. ${g.undo}, and one rewind takes this back.`;
+  function because(g) {
+    const n = streak(g), runs = g.t.length, rw = g.t.filter(x => x === 'r').length, p = prop(g);
+    if (g.lv > 1) return `Because you accepted it, it ${NAMES[g.lv - 1].toLowerCase()}. It ends ${when(g.days)}, and then it asks every time again. One rewind takes it back at once.` + (p ? '' : g.lv === 2 && g.cap < 3 ? ' Sending can’t earn more than this, so Mini will not propose more.' : '');
+    if (p) return `Because the last ${n} runs went clean, Mini proposes a longer leash. Nothing changes until you accept.`;
+    if (g.cool > 0) return `Because you said not now, Mini waits for ${g.cool} more clean run${g.cool === 1 ? '' : 's'} before it proposes again.`;
+    return rw ? `Because you rewound it ${rw === 1 ? 'once' : rw + ' times'} in its last ${runs} runs, it asks every time. ${3 - n} more clean run${3 - n === 1 ? '' : 's'} and Mini will propose asking once per task.` : `Because it is new here (${runs} run${runs === 1 ? '' : 's'}), it asks every time. ${3 - n} more clean runs and Mini will propose asking once per task.`;
+  }
+  function card(g) {
+    const p = prop(g); if (!p) return '';
+    return `<div class="pb-pr" role="group" aria-label="Proposal for ${g.name}"><b>Widen to “${NAMES[p - 1].toLowerCase()}” for ${LEASE} days?</b><span>${g.act} · ${g.undo}. If you accept, it ends ${when(LEASE)} and the ledger shows that date. A rewind shortens it at once.</span><div class="pb-acts"><button type="button" class="btn primary" data-a="accept">Widen for ${LEASE} days</button><button type="button" class="btn" data-a="decline">Not now</button></div></div>`;
   }
   function render() {
-    $('#pb-list').innerHTML = G.map(g => { const L = level(g); return `<div class="pb-g" data-gr="${g.id}"><div class="pb-top"><div><b>${g.name}</b><div class="a-mut">${g.act} · ${g.undo}</div></div><div class="pb-ls">${beads(L.lv)}<span>${NAMES[L.lv - 1]}</span></div></div><div class="pb-ticks" role="group" aria-label="Tick record for ${g.name}">${g.t.map((c, i) => `<button type="button" class="pb-t ${c}" data-i="${i}" aria-pressed="${!!(sel && sel[0] === g.id && sel[1] === i)}" aria-label="Run ${i + 1}: ${c === 'r' ? 'you rewound it' : c === 'f' ? 'rewound, forgiven' : 'went fine'}">${c === 'r' ? '↺' : c === 'f' ? '✓' : ''}</button>`).join('') || '<span class="a-mut">No runs yet.</span>'}</div><p class="pb-why">${because(g, L)}</p><div class="pb-acts"><button type="button" class="btn" data-a="ran">It ran</button><button type="button" class="btn" data-a="rw">I rewound it (⌘Z)</button></div></div>`; }).join('');
+    $('#pb-list').innerHTML = G.map(g => `<div class="pb-g" data-gr="${g.id}"><div class="pb-top"><div><b>${g.name}</b><div class="a-mut">${g.act} · ${g.undo}</div></div><div class="pb-ls">${beads(g.lv)}<span>${NAMES[g.lv - 1]}</span><span class="pb-end">${g.lv > 1 ? 'ENDS ' + when(g.days).toUpperCase() : 'NO LEASE'}</span></div></div><div class="pb-ticks" role="group" aria-label="Tick record for ${g.name}">${g.t.map((c, i) => `<button type="button" class="pb-t ${c}" data-i="${i}" aria-pressed="${!!(sel && sel[0] === g.id && sel[1] === i)}" aria-label="Run ${i + 1}: ${c === 'r' ? 'you rewound it' : c === 'f' ? 'rewound, forgiven' : 'went fine'}">${c === 'r' ? '↺' : c === 'f' ? '✓' : ''}</button>`).join('') || '<span class="a-mut">No runs yet.</span>'}</div><p class="pb-why">${because(g)}</p>${card(g)}<div class="pb-acts"><button type="button" class="btn" data-a="ran">It ran</button><button type="button" class="btn" data-a="rw">I rewound it (⌘Z)</button></div></div>`).join('');
   }
   $('#pb-list').addEventListener('click', e => {
     const row = e.target.closest('.pb-g'); if (!row) return; const g = G.find(x => x.id === row.dataset.gr);
     const a = e.target.closest('button[data-a]'), t = e.target.closest('button.pb-t');
-    if (a) { const before = level(g).lv; if (g.t.length >= 20) g.t.shift(); g.t.push(a.dataset.a === 'ran' ? 'o' : 'r'); const L = level(g); sel = null;
-      detail.textContent = a.dataset.a === 'ran' ? (L.lv > before ? `${g.name}: a clean run, and the leash grew to “${NAMES[L.lv - 1].toLowerCase()}”.` : `${g.name}: a clean run, ${L.streak} in a row.`) : `${g.name}: you rewound it (${g.undo.toLowerCase()}). It goes back to asking every time.`; }
+    if (a && (a.dataset.a === 'ran' || a.dataset.a === 'rw')) {
+      if (g.t.length >= 20) g.t.shift(); g.t.push(a.dataset.a === 'ran' ? 'o' : 'r'); sel = null;
+      if (a.dataset.a === 'ran') { if (g.cool > 0) g.cool--; const p = prop(g); detail.textContent = p ? `${g.name}: a clean run, ${streak(g)} in a row. Mini now proposes a longer leash; it is a card, and it waits for you.` : `${g.name}: a clean run, ${streak(g)} in a row.`; }
+      else { const was = g.lv; g.cool = 0; g.lv = 1; g.days = 0; g.log = ''; detail.textContent = `${g.name}: you rewound it (${g.undo.toLowerCase()}). ` + (was > 1 ? `Because of that, the leash shortened at once: it asks every time again and its end date is gone.` : `It keeps asking every time.`) + ' The ledger records the rewind.'; }
+    }
+    else if (a && a.dataset.a === 'accept') { const p = prop(g); if (!p) return; g.lv = p; g.days = LEASE; g.log = ''; sel = null; detail.textContent = `${g.name}: widened to “${NAMES[p - 1].toLowerCase()}” because you accepted. It ends ${when(LEASE)} (${LEASE} days), the ledger line shows that date, and a rewind takes it back at once.`; }
+    else if (a && a.dataset.a === 'decline') { const p = prop(g); if (!p) return; g.cool = 3; sel = null; if (g.lv > 1) { const old = g.days; g.days = Math.min(g.days, 7); detail.textContent = `${g.name}: you said not now to a longer leash. Because of that, the current one shortened at once: it now ends ${when(g.days)} (in ${g.days} days, was ${old}). Mini will not propose again until 3 more clean runs.`; } else detail.textContent = `${g.name}: you said not now. Because of that, Mini will not propose again until 3 more clean runs; the leash stays at asking every time.`; }
     else if (t) { const i = +t.dataset.i; sel = [g.id, i]; const c = g.t[i];
       detail.textContent = ''; const sp = document.createElement('span'); sp.textContent = c === 'r' ? `Run ${i + 1}: you rewound it. ${g.mem[i] || 'You pressed ⌘Z within a minute.'}` : c === 'f' ? `Run ${i + 1}: rewound, and you forgave it.` : `Run ${i + 1}: went fine, nothing rewound.`; detail.append(sp);
-      if (c === 'r') { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn'; b.textContent = 'Forgive this one'; b.addEventListener('click', () => { g.t[i] = 'f'; sel = null; detail.textContent = 'Forgiven. The record keeps it as a ring, and the leash counts it as clean.'; render(); }); detail.append(b); } }
+      if (c === 'r') { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn'; b.textContent = 'Forgive this one'; b.addEventListener('click', () => { g.t[i] = 'f'; sel = null; detail.textContent = 'Forgiven. The record keeps it as a ring, and the leash counts it as clean. It does not widen anything by itself: a proposal still needs your card.'; render(); }); detail.append(b); } }
     else return; render();
+  });
+  $('#pb-skip').addEventListener('click', () => {
+    const ended = [];
+    G.forEach(g => { if (g.lv > 1) { g.days -= 30; if (g.days <= 0) { ended.push(g.name); g.lv = 1; g.days = 0; g.cool = 0; } } });
+    sel = null; detail.textContent = ended.length ? `30 days later: ${ended.join(' and ')} ended on its date, so it asks every time again. The record still counts, so Mini can propose again.` : '30 days later: no widened grant had reached its end yet.'; render();
   });
   $('#pb-reset').addEventListener('click', () => { init(); sel = null; detail.textContent = 'Record reset.'; render(); });
   render();

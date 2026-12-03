@@ -158,7 +158,7 @@ button.s-srow{cursor:pointer}.s-chkrow{padding:7px 4px}.s-chkrow.ok{color:var(--
 .dr-btns{display:flex;gap:8px;flex-wrap:wrap}
 @media (max-width:720px){.s-side{width:48px;padding:10px 6px}.s-side .s-t,.s-side .s-req,.s-side .s-dot{display:none}.s-side .s-ws{padding:2px 0 10px;justify-content:center}.s-row{justify-content:center}.s-minisetup{display:none}.s-snav{width:92px}.s-doorrow{grid-template-columns:1fr}.s-bento{grid-template-columns:1fr}.s-bento .s-opt.lead{grid-row:auto;min-height:0}.s-two{grid-template-columns:1fr}.s-coach{left:60px;width:calc(100% - 72px)}.s-kitprev{height:auto;flex-direction:column}.s-kp-side{width:auto}}
 .mi-main{display:grid;gap:10px;align-content:start;padding:12px 14px}
-.mi-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:13px}.mi-why{font-weight:600}.mi-ro{font-size:11.5px;color:var(--s-ok);background:var(--s-okw);padding:1px 8px;border-radius:99px}
+.mi-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:13px;border-radius:10px;padding:2px}.mi-bar.over,.mi-rule.over{outline:2px dashed var(--s-a);outline-offset:2px}.mi-why{font:inherit;font-weight:600;text-align:left;background:var(--s-aw);color:var(--ink);border:1px solid transparent;border-radius:9px;padding:5px 10px;cursor:pointer;min-height:32px}.mi-why:hover{border-color:var(--s-a)}.mi-edit{font-size:11.5px;font-weight:600;color:var(--s-a);text-decoration:underline;text-underline-offset:2px;white-space:nowrap}.mi-ro{font-size:11.5px;color:var(--s-ok);background:var(--s-okw);padding:1px 8px;border-radius:99px}
 .mi-split{display:grid;grid-template-columns:1fr 1fr;gap:8px;min-height:190px}
 .mi-pane{display:grid;gap:6px;align-content:start;border:1px solid var(--hair-2);border-radius:12px;padding:10px 12px;background:var(--surface);font-size:13px;min-width:0}
 .mi-pane header{display:flex;justify-content:space-between;gap:8px;align-items:center}.mi-pane header b{font-size:12.5px}.mi-pane header span{font-size:11px;color:var(--muted)}
@@ -166,6 +166,7 @@ button.s-srow{cursor:pointer}.s-chkrow{padding:7px 4px}.s-chkrow.ok{color:var(--
 .mi-back{display:grid;place-items:center;min-height:190px;border:1.5px dashed var(--hair-2);border-radius:12px;color:var(--muted);text-align:center;padding:14px}
 .mi-ghost{display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:12.5px;padding:6px 10px;border-radius:9px;background:var(--surface-2)}
 .mi-also{display:flex;gap:6px;flex-wrap:wrap}
+.mi-rule{display:grid;gap:8px;padding:10px 12px;border:1px solid var(--s-a);border-radius:12px;background:var(--surface)}.mi-rl-h{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13px}.mi-chip{background:var(--s-aw);color:var(--s-a);border-radius:999px;padding:2px 10px;font-weight:600;font-size:12.5px}.mi-opens{margin:0;padding:0;list-style:none;display:grid;gap:4px}.mi-opens li{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:4px 8px;border-radius:8px;background:var(--surface-2);font-size:12.5px}.mi-opens em{font-style:normal;color:var(--muted);font-size:11.5px}.mi-drop{display:grid;place-items:center;text-align:center;min-height:44px;padding:6px 10px;border:1.5px dashed var(--hair-2);border-radius:10px;color:var(--muted);font-size:12.5px}.mi-drop.over{border-color:var(--s-a);color:var(--ink);background:var(--s-aw)}.mi-desk{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.mi-desk .s-fine{flex-basis:100%}.mi-desk [draggable=true]{cursor:grab}.mi-rl-f{display:flex;flex-wrap:wrap;gap:10px;align-items:center;font-size:12.5px}.mi-st{font-size:11.5px;color:var(--muted)}.mi-st.ok{color:var(--s-ok)}.mi-act{display:flex;gap:6px;flex-wrap:wrap}
 @media (max-width:640px){.mi-split{grid-template-columns:1fr}}
 </style>
 </head>
@@ -212,13 +213,14 @@ button.s-srow{cursor:pointer}.s-chkrow{padding:7px 4px}.s-chkrow.ok{color:var(--
   <!-- 4 Mise en place -->
   <section class="concept" id="mise">
     <div class="concept-head"><h2>Mise en place</h2><span class="tag wild">Wild</span></div>
-    <p class="sub">A new tab opens the result already prepared: at 8:40 with a call at 9:00 it shows the call page beside last week&rsquo;s notes with the agenda in view, with one line saying why. It only does read-only moves (open, arrange, scroll), so nothing is sent or edited, and one press of &ldquo;Put it back&rdquo; restores the tab you had.</p>
+    <p class="sub">A new tab opens the result already prepared: at 8:40 with a call at 9:00 it shows the call page beside last week&rsquo;s notes with the agenda highlighted, with one line saying why. That line is the rule: press it to edit what the trigger opens, or drag a pane you arranged by hand onto it. Mini only opens and arranges, so nothing is sent or edited. Local panes (Notes, Terminal, Agent, Calendar) open at once; a web page is prepared but not loaded until you press Load page, because loading a page is a request to that site. One press of &ldquo;Put it back&rdquo; restores the tab you had.</p>
     <div class="c-ctl"><div class="seg" id="mi-when" role="group" aria-label="Moment"><button type="button" aria-pressed="true" data-v="mon">Mon 8:40</button><button type="button" aria-pressed="false" data-v="noon">Wed 13:15</button><button type="button" aria-pressed="false" data-v="fri">Fri 18:30</button></div>
       <label><input type="checkbox" id="mi-meet" checked> Call in 12 min</label><label><input type="checkbox" id="mi-pr"> Review waiting on you</label><label><input type="checkbox" id="mi-agent"> Agent finished a run</label></div>
     <div class="stage"><div class="win c-win">
       <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">New tab</span></div>
       <div class="sx col" data-season="personal" id="mi"><div class="sx-main mi-main">
-        <div class="mi-bar"><span class="mi-why" id="mi-why"></span><span class="mi-ro">Read-only: nothing sent or edited</span><span class="s-sp"></span><button type="button" class="btn sm" id="mi-back">Put it back</button><span class="s-fine" id="mi-hz">Undo for 10 min</span></div>
+        <div class="mi-bar"><button type="button" class="mi-why" id="mi-why" aria-expanded="false" aria-controls="mi-rule"></button><span class="mi-ro">Opens and arranges only: nothing sent or edited, no page loaded until you load it</span><span class="s-sp"></span><button type="button" class="btn sm" id="mi-back">Put it back</button><span class="s-fine" id="mi-hz">Undo for 10 minutes</span></div>
+        <div class="mi-rule" id="mi-rule" role="region" aria-label="Rule behind this arrangement" hidden></div>
         <div class="mi-split" id="mi-split"></div>
         <div class="mi-also" id="mi-also" aria-label="Also ready"></div>
         <p class="s-fine" id="mi-msg" role="status" aria-live="polite"></p>
@@ -227,18 +229,18 @@ button.s-srow{cursor:pointer}.s-chkrow{padding:7px 4px}.s-chkrow.ok{color:var(--
     <div class="rationale">
       <div><h4>Who it's for</h4><p>Anyone who opens a new tab hundreds of times a day and then spends the first minute arranging the same few things.</p></div>
       <div><h4>Why it surprises</h4><p>A new tab stops being a menu. The work is already laid out, in panes, and every item says why it is there. Setting a pane aside is the whole teaching signal, and Put it back undoes the lot.</p></div>
-      <div><h4>Why nobody has this</h4><p>Edge and Chrome new-tab cards, Raycast and Siri Suggestions all offer a list of things to click; none opens and arranges the actual panes ahead of you, so none can be undone as a single step.</p></div>
-      <div><h4>What it needs</h4><p>The technical bet: a local ranker over the calendar, recents, review queue and agent activity (it needs no model), plus the layout engine&rsquo;s existing &ldquo;open beside&rdquo; and scroll-to-anchor moves, restricted to read-only ones so no approval card is ever needed. The previous tab is held as a layout snapshot for 10 minutes.</p></div>
+      <div><h4>Why nobody has this</h4><p>Edge and Chrome new-tab cards, Raycast and Siri Suggestions all offer a list of things to click; none opens and arranges the actual panes ahead of you, none can be undone as a single step, and none lets you teach it by dragging a pane onto the reason it gave you.</p></div>
+      <div><h4>What it needs</h4><p>The technical bet: a local ranker over the calendar, recents, review queue and agent activity (it needs no model), plus the layout engine&rsquo;s existing &ldquo;open beside&rdquo; move, restricted to open-and-arrange so no approval card is ever needed. Opening a pane at a position (the agenda) is not confirmed: the first-party apps do not yet write scroll or position into their params (ROOMS-SPEC.md G2), so until they do a pane opens at the top and the line is highlighted by text match. A web page is only prepared (its address and the text Mini already holds locally); the load happens on your press. The previous tab is held as a layout snapshot for 10 minutes.</p></div>
       <div><h4>Flows it changes</h4><p>ACC-22 (choose the start page), ACC-23 (new tab and start page), TAB-01 (open a new tab) and ONB-14 (Dashboard setup checklist). See <a href="FLOWS.md">FLOWS.md</a>.</p></div>
       <div><h4>Open app &amp; split panes</h4><p>The prepared result is a split: each pane opens in the app that owns it, and in a split each pane&rsquo;s new tab is prepared for its own app. Put it back restores every pane at once.</p></div>
-      <div><h4>Trade-offs</h4><ul><li>Acting before you ask can annoy: only read-only moves, always a reason, always one press back</li><li>Ranking stays on this Mac; nothing leaves it</li><li>Search remains the first focused control, and Esc puts everything back</li></ul></div>
+      <div><h4>Trade-offs</h4><ul><li>Acting before you ask can annoy: only open-and-arrange moves, no page loads until you load it, always a reason you can edit, always one press back</li><li>Ranking stays on this Mac; nothing leaves it</li><li>Search remains the first focused control, and Esc puts everything back</li></ul></div>
       <div><h4>Build cost</h4><p><span class="cost">M</span> Local ranker over calendar, recents and Activity; the Start page and the layout moves already exist.</p></div>
     </div>
   </section>
 
   <section class="concept" id="desk">
     <div class="concept-head"><h2>The desk at this hour</h2><span class="tag wild">Wild</span></div>
-    <p class="sub">The start page as a living scene. Light moves across the room with the hour, the lamp comes on at dusk, and the things on the desk are the things on your plate. Drag the hour. Every object opens something real.</p>
+    <p class="sub">The start page as a living scene. Light moves across the scene with the hour, the lamp comes on at dusk, and the things on the desk are the things on your plate. Drag the hour. Every object opens something real.</p>
     <div class="stage"><div class="win c-win">
       <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title" id="dk-title">Start · 9:00</span></div>
       <div class="dk-scene" id="dk-scene">
@@ -472,40 +474,102 @@ button.s-srow{cursor:pointer}.s-chkrow{padding:7px 4px}.s-chkrow.ok{color:var(--
 
   // ---------- 4 Mise en place ----------
   {
+    const NET = new Set(['Browser', 'Portal']);
+    const P = (id, app, title, html, host, src) => ({ id, app, title, html, host: host || '', src: src || '', net: NET.has(app) });
     const SET = {
-      meet: { why: 'Because your call starts in 12 minutes (Calendar).', also: 'Call in 12 min', panes: [['call', 'Browser', 'harbour.dev/call/standup', '<p>Standup · 09:00</p><p class="hl">Mic and camera stay off until you join.</p>'], ['notes', 'Notes', 'Standup · last week', '<p class="hl">Agenda: pricing page copy, staging env, Thursday release.</p><p>Scrolled to the agenda for you.</p>']] },
-      pr: { why: 'Because Marco’s review has waited on you since Tuesday.', also: 'Review waiting', panes: [['diff', 'Browser', 'PR #418 · pricing page', '<p class="hl">3 files changed, 2 comments to answer.</p><p>Opened at the first comment.</p>'], ['list', 'Notes', 'Review checklist', '<p>Copy, snapshots, mobile width.</p><p class="hl">2 of 3 already ticked last time.</p>']] },
-      agent: { why: 'Because the agent finished a run at 08:31.', also: 'Agent run done', panes: [['run', 'Agent', 'Release notes draft', '<p class="hl">3 changes summarised, 1 flagged for you.</p>'], ['notes', 'Notes', 'Release notes', '<p>The draft opens beside the note it will go into.</p>']] },
-      mon: { why: 'Because it is Monday morning and you have planned the week here for 6 Mondays.', also: 'Plan the week', panes: [['board', 'Portal', 'Team board', '<p class="hl">4 cards due this week.</p>'], ['notes', 'Notes', 'Week of 1 Dec', '<p>Last week’s open items are at the top.</p>']] },
-      fri: { why: 'Because it is Friday evening and next week has 4 meetings.', also: 'Week wrap', panes: [['wrap', 'Notes', 'This week', '<p class="hl">5 things shipped, 2 carried over.</p>'], ['cal', 'Calendar', 'Next week', '<p>Mon 9:30 standup, Wed design crit, 2 more.</p>']] },
-      noon: { why: 'Because you opened the Atlas launch notes 3 times this week.', also: 'Atlas notes', panes: [['atlas', 'Notes', 'Atlas launch notes', '<p class="hl">Four things left before Friday.</p>'], ['term', 'Terminal', 'harbour/api', '<p>Tests last ran 42 passed.</p>']] }
+      meet: { why: 'Because your call starts in 12 minutes (Calendar).', trig: 'a call on your calendar starts within 15 minutes', also: 'Call in 12 min', panes: [P('call', 'Browser', 'harbour.dev/call/standup', '<p>Standup · 09:00, from your calendar.</p><p class="hl">Mic and camera stay off until you join.</p>', 'harbour.dev'), P('notes', 'Notes', 'Standup · last week', '<p class="hl">Agenda: pricing page copy, staging env, Thursday release.</p><p>Opens at the top with the agenda highlighted.</p>')] },
+      pr: { why: 'Because Marco’s review has waited on you since Tuesday.', trig: 'a review has waited on you for 2 days', also: 'Review waiting', panes: [P('diff', 'Browser', 'PR #418 · pricing page', '<p class="hl">3 files changed, 2 comments to answer (from your review queue).</p><p>The first comment is highlighted.</p>', 'git.harbour.dev'), P('list', 'Notes', 'Review checklist', '<p>Copy, snapshots, mobile width.</p><p class="hl">2 of 3 already ticked last time.</p>')] },
+      agent: { why: 'Because the agent finished a run at 08:31.', trig: 'the agent finishes a run while you are away', also: 'Agent run done', panes: [P('run', 'Agent', 'Release notes draft', '<p class="hl">3 changes summarised, 1 flagged for you.</p>'), P('notes', 'Notes', 'Release notes', '<p>The draft opens beside the note it will go into.</p>')] },
+      mon: { why: 'Because it is Monday morning and you have planned the week here for 6 Mondays.', trig: 'it is Monday before 10:00', also: 'Plan the week', panes: [P('board', 'Portal', 'Team board', '<p class="hl">4 cards due this week (from the board Mini last synced).</p>', 'board.harbour.dev'), P('notes', 'Notes', 'Week of 1 Dec', '<p>Last week’s open items are at the top.</p>')] },
+      fri: { why: 'Because it is Friday evening and next week has 4 meetings.', trig: 'it is Friday after 17:00', also: 'Week wrap', panes: [P('wrap', 'Notes', 'This week', '<p class="hl">5 things shipped, 2 carried over.</p>'), P('cal', 'Calendar', 'Next week', '<p>Mon 9:30 standup, Wed design crit, 2 more.</p>')] },
+      noon: { why: 'Because you opened the Atlas launch notes 3 times this week.', trig: 'you opened the same note 3 times in a week', also: 'Atlas notes', panes: [P('atlas', 'Notes', 'Atlas launch notes', '<p class="hl">Four things left before Friday.</p>'), P('term', 'Terminal', 'harbour/api', '<p>Tests last ran 42 passed.</p>')] }
     };
+    const DESK = [P('d1', 'Notes', 'Pricing page copy', '<p>Draft 3, the pane you arranged by hand this morning.</p>'), P('d2', 'Terminal', 'harbour/api · tests', '<p>Last run: 42 passed.</p>'), P('d3', 'Browser', 'Release checklist', '<p>Wiki page you keep beside the notes.</p>', 'wiki.harbour.dev')];
+    const rules = {}, loaded = new Set(); let undoRule = null, dragId = null, ruleOpen = false;
+    const rule = k => rules[k] || (rules[k] = { on: true, opens: SET[k].panes.slice() });
     let when = 'mon', meet = true, pr = false, agent = false, back = false, chosen = null; const aside = new Set();
     const cands = () => { const c = []; if (meet) c.push('meet'); if (pr) c.push('pr'); if (agent) c.push('agent'); c.push(when === 'mon' ? 'mon' : when === 'fri' ? 'fri' : 'noon'); return c; };
-    const cur = () => { const c = cands(); return chosen && c.includes(chosen) ? chosen : c[0]; };
+    const on = () => cands().filter(x => rule(x).on);
+    const cur = () => { const c = on(); return chosen && c.includes(chosen) ? chosen : c[0]; };
     const msg = $('mi-msg');
+    const names = k => rule(k).opens.map(p => p.app + ' · ' + p.title).join(' + ');
+    const drawRule = () => {
+      const box = $('mi-rule'), k = cur(), open = ruleOpen && !back && !!k;
+      box.hidden = !open; $('mi-why').setAttribute('aria-expanded', String(open));
+      if (!open) return;
+      const R = rule(k), S = SET[k];
+      box.innerHTML = `<div class="mi-rl-h"><b>Rule</b> <span class="mi-chip" id="mi-trig">When ${esc(S.trig)}</span> <span aria-hidden="true">→</span> <span>open these, side by side:</span></div>` +
+        `<ol class="mi-opens">${R.opens.map(p => `<li><span>${esc(p.app)} · ${esc(p.title)}${p.net ? ' <em>web page: prepared, loads when you press Load page</em>' : ''}</span>${R.opens.length > 1 ? `<button type="button" class="btn sm" data-rm="${esc(p.id)}" aria-label="Remove ${esc(p.title)} from this rule">Remove</button>` : ''}</li>`).join('')}</ol>` +
+        `<div class="mi-drop" id="mi-drop" data-drop="1">Drop a pane from your desk here to rewrite what this trigger opens</div>` +
+        `<div class="mi-desk" role="group" aria-label="Your desk now"><span class="s-fine">On your desk now. Drag one onto the rule, or press it:</span>${DESK.map(p => `<button type="button" class="btn sm" draggable="true" data-desk="${p.id}" aria-label="Use ${esc(p.title)} in this rule">${esc(p.app)} · ${esc(p.title)}</button>`).join('')}</div>` +
+        `<div class="mi-rl-f"><label><input type="checkbox" id="mi-ruleon" checked> Rule on</label><button type="button" class="btn sm" id="mi-reset">Reset to what Mini suggested</button><a href="apps.html#cue-sheet">Same object as a Cue sheet cue</a></div>`;
+    };
     const draw = () => {
-      const k = cur(), S = SET[k], c = cands();
-      $('mi-why').textContent = back ? 'Put back: your tab is as you left it.' : S.why;
+      const k = cur(), c = on();
+      const S = k && SET[k], R = k && rule(k);
+      $('mi-why').innerHTML = `<span>${esc(back ? 'Put back: your tab is as you left it.' : k ? S.why : 'Every rule is paused.')}</span> <span class="mi-edit">${ruleOpen && !back && k ? 'Close rule' : 'Edit rule'}</span>`;
       $('mi-back').textContent = back ? 'Bring it back' : 'Put it back';
-      $('mi-hz').textContent = back ? 'Kept for 10 min' : 'Undo for 10 min';
-      const live = S.panes.filter(p => !aside.has(k + p[0]));
-      $('mi-split').innerHTML = back ? '<div class="mi-back" style="grid-column:1/-1"><span><b>Pricing page copy</b><br>The tab you had before. Nothing Mini opened is left on screen.</span></div>' : live.map(p => `<article class="mi-pane" aria-label="${esc(p[1] + ': ' + p[2])}"><header><b>${esc(p[1])}</b><span>${esc(p[2])}</span></header>${p[3]}<div><button type="button" class="btn sm" data-aside="${k}${p[0]}" data-n="${esc(p[2])}">Set aside</button></div></article>`).join('') || '<div class="mi-back" style="grid-column:1/-1">Everything was set aside. A new tab is just a search field now.</div>';
-      const asides = S.panes.filter(p => aside.has(k + p[0]));
-      $('mi-also').innerHTML = (back ? `<span class="mi-ghost">Mini had opened: ${S.panes.map(p => esc(p[2])).join(' + ')}.</span>` : '') + asides.map(p => `<span class="mi-ghost">Set aside: ${esc(p[2])} <button type="button" class="btn sm" data-restore="${k}${p[0]}">Bring it back</button></span>`).join('') + (c.length > 1 && !back ? c.filter(x => x !== k).map(x => `<button type="button" class="s-chip" data-pick="${x}">Instead: ${esc(SET[x].also)}</button>`).join('') : '');
+      $('mi-hz').textContent = back ? 'Kept for 10 minutes' : 'Undo for 10 minutes';
+      const live = k ? R.opens.filter(p => !aside.has(k + p.id)) : [];
+      const pane = p => `<article class="mi-pane" aria-label="${esc(p.app + ': ' + p.title)}"><header><b>${esc(p.app)}</b><span>${esc(p.title)}</span></header>${p.html}` +
+        (p.net ? (loaded.has(k + p.id) ? `<p class="mi-st ok">Loaded: one request went to ${esc(p.host)}. Mic and camera are still off.</p>` : `<p class="mi-st">Prepared, not loaded: no request has gone to ${esc(p.host)} yet. The text above comes from this Mac.</p>`) : '<p class="mi-st ok">Open now, from this Mac.</p>') +
+        `<div class="mi-act">${p.net && !loaded.has(k + p.id) ? `<button type="button" class="btn sm" data-load="${k}${esc(p.id)}">Load page</button>` : ''}<button type="button" class="btn sm" data-aside="${k}${esc(p.id)}" data-n="${esc(p.title)}">Set aside</button></div></article>`;
+      $('mi-split').innerHTML = back ? '<div class="mi-back" style="grid-column:1/-1"><span><b>Pricing page copy</b><br>The tab you had before. Nothing Mini opened is left on screen.</span></div>' : k ? (live.map(pane).join('') || '<div class="mi-back" style="grid-column:1/-1">Everything was set aside. A new tab is just a search field now.</div>') : '<div class="mi-back" style="grid-column:1/-1">Every rule is paused. A new tab is just a search field until you turn one on.</div>';
+      const asides = k ? R.opens.filter(p => aside.has(k + p.id)) : [];
+      const paused = cands().filter(x => !rule(x).on);
+      $('mi-also').innerHTML = (back && k ? `<span class="mi-ghost">Mini had opened: ${R.opens.map(p => esc(p.title)).join(' + ')}.</span>` : '') + asides.map(p => `<span class="mi-ghost">Set aside: ${esc(p.title)} <button type="button" class="btn sm" data-restore="${k}${esc(p.id)}">Bring it back</button></span>`).join('') +
+        paused.map(x => `<span class="mi-ghost">Rule paused: ${esc(SET[x].also)} <button type="button" class="btn sm" data-ruleon="${x}">Turn on</button></span>`).join('') +
+        (undoRule ? `<span class="mi-ghost">Rule changed. <button type="button" class="btn sm" id="mi-undorule">Undo rule change</button> <span class="s-fine">Undo for 10 minutes</span></span>` : '') +
+        (c.length > 1 && !back ? c.filter(x => x !== k).map(x => `<button type="button" class="s-chip" data-pick="${x}">Instead: ${esc(SET[x].also)}</button>`).join('') : '');
+      drawRule();
+    };
+    const setRule = (k, opens, why) => { undoRule = { k, opens: rule(k).opens.slice() }; rule(k).opens = opens; msg.textContent = `Rule changed: when ${SET[k].trig}, Mini now opens ${names(k)}. ${why} Undo for 10 minutes.`; draw(); };
+    const addDesk = id => {
+      const k = cur(), d = DESK.find(x => x.id === id); if (!k || !d) return;
+      const o = rule(k).opens;
+      if (o.some(p => p.id === d.id)) { msg.textContent = `“${d.title}” is already in this rule.`; return; }
+      setRule(k, o.length >= 3 ? o.slice(0, 2).concat([d]) : o.concat([d]), o.length >= 3 ? 'The rule holds three panes, so it replaced the last one.' : 'Added.');
+      const b = $('mi').querySelector('[data-desk="' + id + '"]'); if (b) b.focus();
     };
     const seg = $('mi-when');
-    seg.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; when = b.dataset.v; chosen = null; back = false; seg.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); msg.textContent = 'Recomposed for ' + b.textContent + '. Nothing was sent or edited.'; draw(); });
-    [['mi-meet', v => { meet = v; }], ['mi-pr', v => { pr = v; }], ['mi-agent', v => { agent = v; }]].forEach(([id, f]) => $(id).addEventListener('change', e => { f(e.target.checked); chosen = null; back = false; msg.textContent = 'Recomposed. Nothing was sent or edited.'; draw(); }));
-    $('mi-back').addEventListener('click', () => { back = !back; msg.textContent = back ? 'Put back. Your previous tab is restored, and a ghost remembers what Mini opened for 10 minutes. Undo for 10 min.' : 'Brought back exactly as it was prepared.'; draw(); });
-    $('mi').addEventListener('keydown', e => { if (e.key === 'Escape' && !back) { back = true; msg.textContent = 'Put back with Esc. Undo for 10 min: press Bring it back.'; draw(); } });
+    const recompose = t => { chosen = null; back = false; loaded.clear(); msg.textContent = t; draw(); };
+    seg.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; when = b.dataset.v; seg.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); recompose('Recomposed for ' + b.textContent + '. Nothing was sent or edited, and no web page was loaded.'); });
+    [['mi-meet', v => { meet = v; }], ['mi-pr', v => { pr = v; }], ['mi-agent', v => { agent = v; }]].forEach(([id, f]) => $(id).addEventListener('change', e => { f(e.target.checked); recompose('Recomposed. Nothing was sent or edited, and no web page was loaded.'); }));
+    $('mi-back').addEventListener('click', () => { back = !back; msg.textContent = back ? 'Put back. Your previous tab is restored, and a ghost remembers what Mini opened for 10 minutes. Undo for 10 minutes.' : 'Brought back exactly as it was prepared.'; draw(); });
+    $('mi-why').addEventListener('click', () => { if (back) return; ruleOpen = !ruleOpen; draw(); if (ruleOpen && cur()) { const b = $('mi-rule').querySelector('[data-desk]'); if (b) b.focus(); } });
+    $('mi').addEventListener('keydown', e => {
+      if (e.key !== 'Escape') return;
+      if (ruleOpen && !$('mi-rule').hidden) { ruleOpen = false; draw(); $('mi-why').focus(); e.preventDefault(); return; }
+      if (!back) { back = true; msg.textContent = 'Put back with Esc. Undo for 10 minutes: press Bring it back.'; draw(); }
+    });
     $('mi').addEventListener('click', e => {
-      const a = e.target.closest('[data-aside]'), r = e.target.closest('[data-restore]'), p = e.target.closest('[data-pick]');
-      if (a) { aside.add(a.dataset.aside); msg.textContent = `Set aside “${a.dataset.n}”. Mini learns: not this one when ${SET[cur()].also.toLowerCase()}. Undo for 10 min.`; draw(); }
+      const t = e.target, a = t.closest('[data-aside]'), r = t.closest('[data-restore]'), p = t.closest('[data-pick]'), ld = t.closest('[data-load]'), ds = t.closest('[data-desk]'), rm = t.closest('[data-rm]'), ro = t.closest('[data-ruleon]');
+      if (a) { aside.add(a.dataset.aside); msg.textContent = `Set aside “${a.dataset.n}”. Mini learns: not this one when ${SET[cur()].also.toLowerCase()}. Undo for 10 minutes.`; draw(); }
       else if (r) { aside.delete(r.dataset.restore); msg.textContent = 'Brought back. Mini forgets the nudge.'; draw(); }
       else if (p) { chosen = p.dataset.pick; msg.textContent = 'Swapped. That choice also teaches the ranking.'; draw(); }
+      else if (ld) { loaded.add(ld.dataset.load); msg.textContent = 'Loaded. That page load was one request to the site, made because you pressed the button.'; draw(); }
+      else if (ds) addDesk(ds.dataset.desk);
+      else if (rm) { const k = cur(); setRule(k, rule(k).opens.filter(x => x.id !== rm.dataset.rm), 'Removed.'); const f = $('mi').querySelector('[data-desk]'); if (f) f.focus(); }
+      else if (ro) { const k = ro.dataset.ruleon; rule(k).on = true; chosen = null; msg.textContent = 'Rule turned on.'; draw(); }
+      else if (t.closest('#mi-undorule') && undoRule) { rule(undoRule.k).opens = undoRule.opens; msg.textContent = 'Rule change undone.'; undoRule = null; draw(); }
+      else if (t.closest('#mi-reset')) { const k = cur(); setRule(k, SET[k].panes.slice(), 'Back to what Mini suggested.'); }
     });
-    msg.textContent = 'Nothing is sent or edited here: only open, arrange and scroll.';
+    $('mi').addEventListener('change', e => {
+      if (e.target.id !== 'mi-ruleon' || e.target.checked) return;
+      const k = cur(); rule(k).on = false; chosen = null; ruleOpen = false;
+      msg.textContent = `Rule paused: Mini will not prepare anything when ${SET[k].trig}. Undo for 10 minutes: Turn on.`; draw(); $('mi-why').focus();
+    });
+    $('mi').addEventListener('dragstart', e => { const d = e.target.closest && e.target.closest('[data-desk]'); if (!d) return; dragId = d.dataset.desk; try { e.dataTransfer.setData('text/plain', dragId); e.dataTransfer.effectAllowed = 'copy'; } catch (x) { } });
+    $('mi').addEventListener('dragend', () => { dragId = null; $('mi').querySelectorAll('.over').forEach(x => x.classList.remove('over')); });
+    $('mi').addEventListener('dragover', e => { const z = dragId && e.target.closest && e.target.closest('[data-drop],.mi-bar,#mi-rule'); if (!z) return; e.preventDefault(); z.classList.add('over'); });
+    $('mi').addEventListener('dragleave', e => { const z = e.target.closest && e.target.closest('[data-drop],.mi-bar,#mi-rule'); if (z) z.classList.remove('over'); });
+    $('mi').addEventListener('drop', e => {
+      const z = dragId && e.target.closest && e.target.closest('[data-drop],.mi-bar,#mi-rule'); if (!z) return;
+      e.preventDefault(); z.classList.remove('over'); const id = dragId; dragId = null;
+      if (!ruleOpen) { ruleOpen = true; draw(); }
+      addDesk(id);
+    });
+    msg.textContent = 'Nothing is sent or edited here. Notes, Terminal, Agent and Calendar panes open at once. Web pages are prepared and load only when you press Load page, because a page load is a request to that site.';
     draw();
   }
 

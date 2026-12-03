@@ -75,6 +75,12 @@
   .rs-pad{margin:12px 0;padding:14px;border:1px dashed var(--hair-2);border-radius:12px;background:var(--surface);color:var(--ink-2);font-size:13.5px}
   .rs-pad:focus{border-style:solid;border-color:var(--accent)}
   .rs-tw{overflow-x:auto}
+  .rs-kin{display:flex;flex-direction:column;gap:4px;max-width:340px}
+  .rs-kin .kr{display:flex;flex-direction:column;padding:8px 12px;border:1px solid var(--hair);border-radius:10px;background:var(--surface);font-size:13px}
+  .rs-kin .kr small{color:var(--muted);font-size:12px;min-height:0}
+  .rs-kin[data-lift=true] .kr:not([data-k]){opacity:.35}
+  .rs-kin[data-lift=true] .kr[data-k]{border-color:var(--accent);background:var(--accent-wash)}
+  .rs-kin .kr[data-root]{font-weight:600}
   .rs-dia{display:grid;grid-template-columns:1fr 70px 1fr 70px 1fr 70px 1fr;grid-auto-rows:auto;gap:12px 0;align-items:center}
   .rs-node{padding:10px 12px;border:1px solid var(--hair-2);border-radius:12px;background:var(--surface);text-align:left;cursor:pointer;font-size:13px;line-height:1.35}
   .rs-node b{display:block;font:650 13px/1.3 var(--mono)}
@@ -213,6 +219,31 @@
     </div>
   </section>
 
+  <section class="concept" id="kin">
+    <div class="concept-head"><h2>Kin</h2><span class="tag wild">Wild</span></div>
+    <p class="sub">Provenance between tabs, notes and runs, across rooms. Each entry may carry up to three links that say where it came from. Press Show kin and the relatives lift out, each with one word for how it is related. Looking changes nothing.</p>
+    <div class="stage flat">
+      <div class="rs-ctl"><button type="button" class="btn" id="kn-btn" aria-pressed="false">Show kin for &ldquo;Northwind pricing&rdquo;</button></div>
+      <div class="rs-kin" id="kn-list" data-lift="false"></div>
+      <div class="rs-live" id="kn-live" role="status" aria-live="polite"></div>
+    </div>
+    <div class="rs-code" id="kn-code">interface KinLink {
+  rel: "opened" | "cites" | "found" | "made" | "forked";
+  from: { appId: string; id: string };   // opener, citing note, or run id
+  at: number;
+}
+// EntryRef.from?: KinLink[]  (max 3, newest first)   SbEntry.from?: KinLink[]  (published by the app that knows)
+// Private or redacted entries store no link and are never the target of one.</div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>Anyone who asks &ldquo;how did I get to this page?&rdquo; after an hour in three apps.</p></div>
+      <div><h4>Why it surprises</h4><p>The links come from the apps that know them, not from guessing. The sidebar shows a quiet mark only on rows that have kin.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>Kin crosses apps and rooms. A relative on screen in another pane gets a ring on its cell. A relative in another room keeps that room's dot and never switches the room.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Apps must publish <code>from</code>; Notes citations are not confirmed</li><li>Device-local with Rooms in v1</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">M</span> Step 9b: two pure functions, one row mark, one lift, one stack action.</p></div>
+      <div><h4>Platforms</h4><p>Desktop sidebar; keyboard key K on a row and a palette command. Not on the phone in v1.</p></div>
+    </div>
+  </section>
+
   <section class="concept" id="build">
     <div class="concept-head"><h2>Build steps</h2><span class="tag grounded">Grounded</span></div>
     <p class="sub">Small, PR-sized, in order. Tick them off as they merge; the ticks stay in this browser only. Press Details for the files and what the tests assert.</p>
@@ -220,6 +251,7 @@
     <div class="rs-prog" aria-hidden="true"><i id="bd-bar"></i></div>
     <ol class="rs-steps" id="bd-list"></ol>
     <p style="margin-top:14px"><button type="button" class="btn" id="bd-reset">Reset ticks</button></p>
+    <p class="rs-note" style="margin-top:12px;font-size:13.5px;color:var(--ink-2)"><b>Gap G2, scroll position and in-app place.</b> The shell cannot see inside an app's frame, and it is not confirmed that the first-party apps write position into <code>params</code>. Two other hub concepts depend on that capture: Mise en place (<a href="start.html#mise">start</a>) and Cairn (<a href="mobile.html#cairn">mobile</a>). Until apps write it, both restore the arrangement, the active tab and the url path only, and must not claim to restore scroll or a half-typed line.</p>
   </section>
 
   <section class="concept" id="later">
@@ -488,7 +520,7 @@ const M = {
   room: ['Room', 'interface Room {\n  id: string; name: string; color?: string;\n  layout: SavedLayout;                    // kind "bundle"\n  tabs: Partial<Record<PaneKey, PaneTabs>>;\n  stack?: string;                         // pile id g:<appId>:<groupId>\n  members: EntryRef[];                    // max 40\n  popped?: SavedPane[];\n  focus: PaneKey; zoom: PaneKey | null;\n  origin: "split"|"save"|"tidy"|"stack"|"layout"|"team";\n  pinned: boolean; order?: number;\n  visitedAt: number; visits: number[];    // last 30\n  createdAt: number; updatedAt: number;\n}\ntype PaneKey = "c0"|"c1"|"c2"|"dock"|"side";'],
   layout: ['SavedLayout', '// existing: state/savedLayouts.ts. Rooms uses it as is.\ncaptureLayout(l, maxCols, { kind: "bundle", ... })   // room from the screen\nbundleLayout(l, room.layout, env)                    // room onto the screen\nmatchesSaved(l, room.layout, maxCols)                // is this room on screen?\n// Rooms ignores bundleLayout().closed: enterRoom calls\n//   replaceLayout(next, [], focus)\n// so old views are parked (frame LRU), not destroyed.'],
   tabs: ['PaneTabs', 'interface PaneTabs {\n  active: EntryRef | null;\n  recent: EntryRef[];      // newest first, max 6\n  place?: unknown;         // app-owned JSON (url, doc id, scroll), max 4096 chars\n}\n// A private entry is never stored: its pane keeps app + view only.'],
-  ref: ['EntryRef', 'interface EntryRef {\n  appId: string;\n  id: string;              // SbEntry.id\n  title?: string;          // display cache, 120 chars\n  url?: string;            // origin + path, no query or fragment\n}\n// Tabs stay app-owned SbEntry rows. A ref is only a pointer.'],
+  ref: ['EntryRef', 'interface EntryRef {\n  appId: string;\n  id: string;              // SbEntry.id\n  title?: string;          // display cache, 120 chars\n  url?: string;            // origin + path, no query or fragment\n  from?: KinLink[];        // Kin: where it came from, max 3 (see Kin below)\n}\n// Tabs stay app-owned SbEntry rows. A ref is only a pointer.'],
   pile: ['Pile', '// existing: pilesOf() in state/sidebarModel.ts\n// ids: g:<appId>:<groupId>, k:*, i:*\n// room.stack = pile id: that group\'s tabs are members with no copying.\n// "Make room" on a stack in the hallway sets origin "stack".'],
   member: ['members', 'members: EntryRef[]   // non-pile entries: notes, files, runs, loose tabs moved in\n// One room per entry. moveMember() is explicit (drag a row onto a room).\n// Hallway = entries in no room and no stack.']
 };
@@ -498,6 +530,25 @@ function mShow(k) {
 }
 $('#md-dia').addEventListener('click', e => { const b = e.target.closest('[data-n]'); if (b) mShow(b.dataset.n); });
 mShow('room');
+
+/* ---------- 4b. kin ---------- */
+const KIN = [
+  ['Northwind pricing', 'Browser tab, Docs room', null, true],
+  ['Northwind homepage', 'Browser tab, Docs room', 'opened it', true],
+  ['Pricing notes', 'Notes, Docs room', 'cites it', true],
+  ['Run: compare vendors', 'Agent, Run room', 'found it', true],
+  ['Lunch menu', 'Browser tab, Hallway', '', false],
+  ['Standup notes', 'Notes, Planning room', '', false]
+];
+let knOn = false;
+function knDraw() {
+  $('#kn-list').innerHTML = KIN.map(k => `<div class="kr"${k[3] ? ' data-k="1"' : ''}${k[2] === null ? ' data-root="1"' : ''} aria-label="${esc(k[0] + (k[2] ? ', ' + k[2] : ''))}"><span>${esc(k[0])}</span><small>${esc(k[1])}${knOn && k[2] ? ' · ' + esc(k[2]) : ''}</small></div>`).join('');
+  $('#kn-list').dataset.lift = String(knOn);
+  $('#kn-btn').setAttribute('aria-pressed', String(knOn));
+}
+$('#kn-btn').addEventListener('click', () => { knOn = !knOn; knDraw(); live('kn-live', knOn ? 'Showing 3 related: 1 opened it, 1 cites it, 1 found it' : 'Kin hidden'); });
+$('#kin').addEventListener('keydown', e => { if (e.key === 'Escape' && knOn) { knOn = false; knDraw(); live('kn-live', 'Kin hidden'); } });
+knDraw();
 
 /* ---------- 5. build steps ---------- */
 const S = [
@@ -511,6 +562,7 @@ const S = [
   ['7', 'Motion', 'ui/kit/src/flip.ts, tokens.css', 'flipRect gives translate and scale from rects; cancels a running flip; none under reducedMotion(); at most 8 keys animate. useFlip untouched. Adds --dur-room: 350ms.'],
   ['8', 'Create, rename, reorder, delete', 'Rooms.tsx, roomsStore.ts, commands.ts, Overlays.tsx', 'Suggestion appears once and never after Not now; Save names via suggestName and opens edit; rename Enter and Escape; delete then Undo restores position; palette commands exist; chord-collision test passes.'],
   ['9', 'Stacks, Tidy v1, migration chips', 'Rooms.tsx, rooms.ts', 'Pile membership is implicit; Tidy proposes only groups of 3 or more and creates nothing before Accept; pinned-layouts chip converts bundles only, once; Classic state untouched.'],
+  ['9b', 'Kin', 'rooms.ts, Rooms.tsx, commands.ts, apps/browser sidebar.ts, Agent entries', 'from is clamped to 3 and unknown rel dropped; private entries store and receive no link; kinOf gives opener, cites and run with their rooms; kinStack caps 3 up and 12 down; Show kin dims nothing permanently and Escape restores; Make a stack creates a stack, no room, moves no tab; lift is announced; a closed other side shows closed. Needs Browser and Agent to publish from; the shell half ships first with opened.'],
   ['10', 'States polish and accessibility', 'Rooms.tsx, Miniature.tsx', 'Markup and ARIA names for every state; zoom round trip; narrow window dims cells and hides seams; announcement strings.'],
   ['11', 'Ship', 'sidebar.ts, Sidebar.tsx, PRODUCT.md, FLOWS.md', 'New installs default to Rooms (if Vinny agrees); stored choice respected; Back to Classic round trip. Docs updated in the same PR.']
 ];

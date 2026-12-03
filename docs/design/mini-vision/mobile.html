@@ -118,11 +118,17 @@
   .os-note{margin-top:14px;padding:11px 14px;border-radius:12px;border:1px dashed var(--hair-2);font-size:13px;color:var(--ink-2);max-width:78ch}
   .os-note b{color:var(--ink)}
   .cr-list{list-style:none;margin:0;padding:0;display:grid;gap:6px}
-  .cr-list li{display:flex;gap:10px;align-items:center;padding:8px 10px;border:1px solid var(--hair);border-radius:12px;background:var(--surface);font-size:13.5px}
+  .cr-list li{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:8px 10px;border:1px solid var(--hair);border-radius:12px;background:var(--surface);font-size:13.5px}
   .cr-list li>span{flex:1}.cr-list small{display:block;color:var(--muted);font-size:12px}
   .cr-list .btn{min-height:40px}
   .cr-st .d{display:block;margin-top:6px;padding:6px 8px;border-radius:8px;background:var(--wild-wash);color:var(--wild);font-size:12.5px}
   .cr-st .d.off{background:var(--surface-2);color:var(--muted)}
+  .cr-list li.dr{display:grid;gap:6px;align-items:stretch}
+  .cr-list li.dr label{display:grid;gap:3px;font-size:12px;color:var(--muted)}
+  .cr-list li.dr input[type=text],.cr-list li.dr select{min-height:38px;border:1px solid var(--hair-2);border-radius:9px;background:var(--surface);color:var(--ink);font:inherit;font-size:13.5px;padding:0 10px}
+  .cr-list li.dr .rw{display:flex;flex-wrap:wrap;gap:6px}
+  .cr-list li.dr .rw .btn{min-height:40px}
+  .cr-list li.dr small{display:block}
   .cr-st[data-ph=phone]{opacity:.9}
   .ik-wrap{display:grid;gap:12px}
   .ik-board{position:relative;display:grid;grid-template-columns:1fr 1fr;gap:1px;border-radius:16px;overflow:hidden;background:var(--hair-2);border:1px solid var(--hair-2);touch-action:pan-y;user-select:none;min-height:250px;cursor:crosshair}
@@ -135,6 +141,8 @@
   .ik-b small{display:block;color:var(--muted);font-size:11.5px}
   .ik-svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:3}
   .ik-svg path{fill:none;stroke:var(--accent);stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+  .ik-svg #ik-cable{stroke-width:2.5;stroke-dasharray:7 5}
+  .ik-b.cab{border-style:dashed;border-color:var(--accent);background:var(--accent-wash)}
   .ik-res{padding:12px 14px;border-radius:12px;border:1px solid var(--hair);background:var(--surface);font-size:13.5px;color:var(--ink-2);display:grid;gap:8px;min-height:3.4em}
   .ik-res .row2{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
   .ik-log{margin:0;padding-left:18px;font-size:13px;color:var(--ink-2)}
@@ -162,7 +170,7 @@
   <div class="page-head">
     <div class="eyebrow">Area &middot; Mobile and tablet</div>
     <h1>Mini on phone and tablet</h1>
-    <p class="lede">Open question 9 asks whether to design a full mobile Mini or only the Remote companion. Both are drawn here so you can touch them, then nine concepts (one of them superseded), then the phone flows step by step. Two are new and meant to surprise: Cairn, which replaces automatic continuity with stones you leave, and Ink commands, where a pen stroke is the command. The repo has a spec and the Remote app; it has no iOS or Android host.</p>
+    <p class="lede">Open question 9 asks whether to design a full mobile Mini or only the Remote companion. Both are drawn here so you can touch them, then nine concepts (one of them superseded), then the phone flows step by step. Two are new and meant to surprise: Cairn, which replaces automatic continuity with a two-line stone Mini drafts when you leave and you keep with one press, and Ink commands, where a pen stroke wires or cuts a live cable between panes. The repo has a spec and the Remote app; it has no iOS or Android host.</p>
   </div>
   <nav class="toc" aria-label="Concepts"></nav>
 
@@ -282,21 +290,25 @@
 
   <section class="concept" id="cairn">
     <div class="concept-head"><h2>Cairn</h2><span class="tag wild">Wild</span><span class="lives">Lives in: Companion</span></div>
-    <p class="sub">Instead of one automatic &ldquo;continue&rdquo; banner, you leave stones: a mark on any pane, at the exact spot, from either device. They stack into a trail on the other device, and each stone carries one line from the agent on what changed there since you left. Leave a stone on a pane at the Mac, walk away, pick one up on the phone, then leave one back.</p>
+    <p class="sub">When you leave a pane or close the laptop, Mini drafts a two-line stone: where you were and what you were about to do. It reaches your other device only once you keep it, with one press on the draft, or automatically if you turned on &ldquo;Keep my stones&rdquo;. You can correct it (&ldquo;Not what I was doing&rdquo;), give it a trigger (&ldquo;bring this back when Priya replies&rdquo;, &ldquo;at 9 tomorrow&rdquo;), and it dissolves when you act on it. Mini never sends a stone you did not keep. Try it: leave a pane, edit the draft, keep it, close the laptop, then pick it up on the phone.</p>
     <div class="stage"><div class="pc-grid">
       <div class="pcol"><div class="pf" id="c8" data-w="390">
         <div class="lay lock" id="c8-lock"><div class="clk">3:14</div><div class="dt">December 3</div><div class="stk" id="c8-stack"></div></div>
         <div class="lay app" id="c8-app" hidden><div style="height:52px;flex:none"></div>
           <div class="apb"><button type="button" class="pb" id="c8-back" style="min-height:40px">Back</button><span id="c8-at"></span></div>
           <div class="apc"><div class="bn" id="c8-off" hidden>Offline. This is the last version your phone saw, at 3:10 pm.</div><div class="doc" id="c8-doc"></div>
-            <div class="acts"><button type="button" class="pb" id="c8-leave">Leave a stone for the Mac</button><button type="button" class="pb" id="c8-down">Take this stone down</button></div></div></div>
+            <div class="acts"><button type="button" class="pb" id="c8-act">Pick it up here</button></div>
+            <div class="acts"><button type="button" class="pb" id="c8-leave">Draft a stone for the Mac</button><button type="button" class="pb" id="c8-down">Take this stone down</button></div></div></div>
       </div></div>
       <div class="ctl2">
-        <div class="cg"><span class="cl" aria-hidden="true">At the Mac: leave a stone</span>
-          <ul class="cr-list" id="c8-mac" aria-label="Panes on the Mac"></ul><span class="k-cap" style="font-size:12.5px;color:var(--muted)">Keyboard: focus a pane row and press <span class="kbd">.</span> to leave a stone.</span></div>
-        <div><button type="button" class="btn" id="c8-away" aria-pressed="false">Walk away</button></div>
+        <div class="cg"><span class="cl" aria-hidden="true">At the Mac: leave a pane</span>
+          <ul class="cr-list" id="c8-mac" aria-label="Panes on the Mac"></ul><span class="k-cap" style="font-size:12.5px;color:var(--muted)">Keyboard: focus a pane row and press <span class="kbd">.</span> to leave that pane. Mini then drafts a stone.</span></div>
+        <div class="cg"><span class="cl" aria-hidden="true">Draft stones on the Mac</span><ul class="cr-list" id="c8-drafts" aria-label="Draft stones on the Mac"></ul></div>
+        <div class="cg"><span class="row" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center"><button type="button" class="btn" id="c8-away" aria-pressed="false">Close the laptop</button><label class="tg" for="c8-auto"><input type="checkbox" id="c8-auto"> Keep my stones</label></span><span class="k-cap" style="font-size:12.5px;color:var(--muted)">Keep my stones lives in Settings and is off by default: with it off, nothing leaves the Mac without your press.</span></div>
+        <div class="cg"><span class="cl" aria-hidden="true">Pretend something happens</span><span style="display:flex;flex-wrap:wrap;gap:8px"><button type="button" class="btn" id="c8-f-priya">Priya replies</button><button type="button" class="btn" id="c8-f-nine">It is 9 am tomorrow</button></span></div>
         <div class="cg"><span class="cl" aria-hidden="true">Link</span><div class="seg" id="c8-link" role="group" aria-label="Link"><button type="button" data-k="relay" aria-pressed="true">Relay</button><button type="button" data-k="wifi" aria-pressed="false">Same Wi-Fi</button><button type="button" data-k="off" aria-pressed="false">Offline</button></div></div>
-        <div id="c8-from" hidden><span class="cl" aria-hidden="true" style="font:600 11px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)">Stones from your phone</span><ul class="cr-list" id="c8-fl" style="margin-top:6px"></ul></div>
+        <div class="cg" id="c8-pdw" hidden><span class="cl" aria-hidden="true">Draft stone on the phone</span><ul class="cr-list" id="c8-pdrafts" aria-label="Draft stones on the phone"></ul></div>
+        <div id="c8-from" hidden><span class="cl" aria-hidden="true" style="font:600 11px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)">Stones kept from your phone</span><ul class="cr-list" id="c8-fl" style="margin-top:6px"></ul></div>
         <div id="c8-ub" hidden><button type="button" class="btn" id="c8-undo">Put the stone back (undo for 10 min)</button></div>
         <p class="say" id="c8-say" aria-live="polite"></p>
         <div><button type="button" class="btn ghost" id="c8-reset">Start over</button></div>
@@ -304,18 +316,18 @@
     </div></div>
     <div class="rationale">
       <div><h4>Who it's for</h4><p>People who move between a Mac and a phone mid-task and want to say where they were, not hope the right app was last in front.</p></div>
-      <div><h4>Why it surprises</h4><p>Continuity stops being a guess about your last window. You place a stone at a line, a scroll position or a run step, and the stones stack into an ordered trail. Picking one up tells you what changed there while you were gone, and the phone can leave stones for the Mac the same way.</p></div>
-      <div><h4>Why nobody has this</h4><p>Apple&rsquo;s Handoff hands one active app to one device and leaves nothing behind, and &ldquo;send tab to device&rdquo; sends a URL. Neither keeps a trail, marks a position inside a pane, runs in both directions, or says what changed. The agent&rsquo;s run log is what makes the &ldquo;since you left&rdquo; line possible.</p></div>
-      <div><h4>What it needs</h4><p>The same per-pane position the sidebar saves for a Room, sent over the paired channel (SYN-14, Relay) end to end encrypted, plus a short summary written from the run log and page diff. A stone fades after 24 hours and sits on the cairn of that device only.</p></div>
+      <div><h4>Why it surprises</h4><p>Continuity stops being a guess about your last window and stops being homework. Mini drafts the stone as you leave (the exact spot, plus the one thing you were about to do), you fix it in a sentence if it guessed wrong, and one press sends it. A trigger lets a stone wait until the thing it needs happens, and acting on it makes it dissolve, so the cairn never becomes a to-do pile.</p></div>
+      <div><h4>Why nobody has this</h4><p>Apple&rsquo;s Handoff hands one active app to one device and leaves nothing behind, and &ldquo;send tab to device&rdquo; sends a URL. Neither drafts what you were about to do, marks a position inside a pane, waits for a trigger, runs in both directions, or says what changed. The agent&rsquo;s run log is what makes the &ldquo;since you left&rdquo; line possible, and the keep press is what makes it safe to draft without asking first.</p></div>
+      <div><h4>What it needs</h4><p>The same per-pane position the sidebar saves for a Room (position capture, still unconfirmed for first-party apps: see ROOMS-SPEC.md gap G2), sent over the paired channel (SYN-14, Relay) end to end encrypted, plus a two-line draft written from the pane, its recent edits and the run log. The draft stays on the device that wrote it until you keep it; a kept stone fades after 24 hours unless a trigger holds it, and a trigger has an end too (a day by default). &ldquo;Keep my stones&rdquo; is a setting, off until you turn it on.</p></div>
       <div><h4>Flows it changes</h4><p>SYN-15 (a stone opens a pane on the phone, and Terminal stones say &ldquo;runs on studio-mac&rdquo;), NTF-13 (stones group beside Needs You on the lock screen), APP-REMOTE-08 (the phone view lists the cairn).</p></div>
-      <div><h4>Trade-offs &amp; cost</h4><ul><li><span class="cost">M</span> Position capture per app is new work for each pane type</li><li>A stone is a deliberate act, so it is slower than automatic Handoff</li><li>Summaries can be wrong: the stone always shows the real pane too</li></ul></div>
+      <div><h4>Trade-offs &amp; cost</h4><ul><li><span class="cost">M</span> Position capture per app is new work for each pane type</li><li>One press to keep is slower than automatic Handoff on purpose, and &ldquo;Keep my stones&rdquo; removes it for people who prefer that</li><li>Drafts can guess wrong: the stone shows the real pane too, and &ldquo;Not what I was doing&rdquo; is one press</li><li>A trigger needs a signal to watch (a reply, a clock, a finished build); without one the stone says what it is waiting for</li></ul></div>
     </div>
-    <p class="os-note"><b>A platform surface, not Mini&rsquo;s.</b> On the lock screen the stack is a group of ordinary notifications that the phone&rsquo;s OS draws and orders; iPhone and Android group them differently. Mini owns the stones, their order, their positions and the summary line.</p>
+    <p class="os-note"><b>A platform surface, not Mini&rsquo;s.</b> On the lock screen the stack is a group of ordinary notifications that the phone&rsquo;s OS draws and orders; iPhone and Android group them differently. Mini owns the stones, their order, their positions, the draft and the summary line.</p>
   </section>
 
   <section class="concept" id="pick-up">
     <div class="concept-head"><h2>Pick up where you were</h2><span class="tag super">Superseded</span></div>
-    <p class="note-card"><b>Superseded by <a href="#cairn">Cairn</a>.</b> One automatic &ldquo;continue&rdquo; banner is what Handoff already does, and it fails the same way: it guesses the right pane, forgets it, and never says what changed. Cairn owns device continuity now, with stones you leave on purpose, an ordered trail, and a line on what changed. Its flows (SYN-15, NTF-13) are listed there.</p>
+    <p class="note-card"><b>Superseded by <a href="#cairn">Cairn</a>.</b> One automatic &ldquo;continue&rdquo; banner is what Handoff already does, and it fails the same way: it guesses the right pane, forgets it, and never says what changed. Cairn owns device continuity now, with a draft stone Mini writes when you leave (kept by one press, never sent otherwise), an optional trigger, and a line on what changed. Its flows (SYN-15, NTF-13) are listed there.</p>
   </section>
 
   <section class="concept" id="live-run">
@@ -353,25 +365,25 @@
 
   <section class="concept" id="ink-commands">
     <div class="concept-head"><h2>Ink commands</h2><span class="tag wild">Wild</span><span class="lives">Lives in: Full Mini (tablet)</span></div>
-    <p class="sub">With a pen, a finger or a mouse, the stroke is the command: circle a block to ask about it, strike a line to cut it, draw from a block into the other pane to send it there. Mini says what it read before it does anything, and every stroke is also a typed command. Draw on the board, or pick a block with the arrow keys and press <span class="kbd">C</span>, <span class="kbd">S</span> or <span class="kbd">A</span>.</p>
+    <p class="sub">With a pen, a finger or a mouse, the stroke is the command: circle a block to ask about it, strike a line to cut it, draw an arrow from a block across the seam into the other pane to wire a live cable there (see <a href="shell.html#demo-nobody">Living seams and Patch cables</a>), and scribble across the seam to cut it. Mini says what it read before it does anything, and every stroke is also a typed command. Draw on the board, or pick a block with the arrow keys and press <span class="kbd">C</span>, <span class="kbd">S</span>, <span class="kbd">A</span> or <span class="kbd">X</span>.</p>
     <div class="stage"><div class="ik-wrap">
-      <div class="ctl"><label class="tg"><input type="checkbox" id="ik-touch"> Draw with a finger (pen and mouse always draw)</label><span class="k-cap" style="font-size:12.5px;color:var(--muted)">Circle <span class="kbd">C</span> &middot; Strike <span class="kbd">S</span> &middot; Arrow to Browser <span class="kbd">A</span> &middot; <span class="kbd">&#8984;Z</span> undo</span></div>
+      <div class="ctl"><label class="tg"><input type="checkbox" id="ik-touch"> Draw with a finger (pen and mouse always draw)</label><span class="k-cap" style="font-size:12.5px;color:var(--muted)">Circle <span class="kbd">C</span> &middot; Strike <span class="kbd">S</span> &middot; Arrow to Browser <span class="kbd">A</span> &middot; Scribble across the seam <span class="kbd">X</span> &middot; <span class="kbd">&#8984;Z</span> undo</span></div>
       <div class="ik-board" id="ik-board" data-touch="off">
         <section class="ik-pane" id="ik-notes" aria-label="Notes pane"><h5>Notes</h5><div id="ik-nb" role="listbox" aria-label="Notes blocks" style="display:grid;gap:8px"></div></section>
         <section class="ik-pane" id="ik-browser" aria-label="Browser pane"><h5>Browser &middot; Ferry timetable</h5><div id="ik-bb" style="display:grid;gap:8px"></div></section>
-        <svg class="ik-svg" id="ik-svg" aria-hidden="true"><path id="ik-path" d=""/></svg>
+        <svg class="ik-svg" id="ik-svg" aria-hidden="true"><path id="ik-cable" d=""/><path id="ik-path" d=""/></svg>
       </div>
-      <div class="ctl" style="margin:0"><button type="button" class="btn" id="ik-c">Circle it</button><button type="button" class="btn" id="ik-s">Strike it</button><button type="button" class="btn" id="ik-a">Arrow to Browser</button></div>
+      <div class="ctl" style="margin:0"><button type="button" class="btn" id="ik-c">Circle it</button><button type="button" class="btn" id="ik-s">Strike it</button><button type="button" class="btn" id="ik-a">Arrow to Browser</button><button type="button" class="btn" id="ik-x">Scribble across the seam</button><button type="button" class="btn" id="ik-e" hidden>Edit the wired line in Notes</button></div>
       <div class="ik-res" id="ik-res" role="status" aria-live="polite">Nothing drawn yet. Mini does nothing until you confirm what it read.</div>
       <ol class="ik-log" id="ik-log" aria-label="Done" hidden></ol>
     </div></div>
     <div class="rationale">
       <div><h4>Who it's for</h4><p>Tablet people with a pen: students marking up notes, editors cutting a draft, anyone who thinks faster with a stroke than with a menu.</p></div>
-      <div><h4>Why it surprises</h4><p>Ink is not a drawing layer on top of a page. The stroke is read against the structure underneath: a circle picks a block, a strike cuts it, an arrow carries it into another pane. An unreadable stroke does nothing, and a readable one waits for your confirmation first.</p></div>
-      <div><h4>Why nobody has this</h4><p>Google&rsquo;s Circle to Search turns a circle into a search of the pixels, and Scribble or GoodNotes turn handwriting into text or ink. None treats a stroke as a command on structured panes: here the target is a paragraph, a strike edits it, and an arrow can move it between panes with an agent in the loop.</p></div>
-      <div><h4>What it needs</h4><p>Pointer events with pen type, a small on-device classifier for three shapes (loop, strike, arrow), and hit-testing against the blocks each pane already exposes to the agent. Every ink command maps to a command in the &#8984;K registry, shown beside the result so ink teaches the keyboard.</p></div>
+      <div><h4>Why it surprises</h4><p>Ink is not a drawing layer on top of a page. The stroke is read against the structure underneath: a circle picks a block, a strike cuts it, an arrow across the seam wires a live cable into another pane, and a scribble across the seam cuts that cable. An unreadable stroke does nothing, and a readable one waits for your confirmation first. An arrow that ends on another pane is always read as an arrow, however flat you draw it.</p></div>
+      <div><h4>Why nobody has this</h4><p>Google&rsquo;s Circle to Search turns a circle into a search of the pixels, and Scribble or GoodNotes turn handwriting into text or ink. None treats a stroke as a command on structured panes: here the target is a paragraph, a strike edits it, an arrow plugs it into another pane as a live cable (not a one-time copy), and a scribble across the seam unplugs it. Ink becomes the way to plug and cut.</p></div>
+      <div><h4>What it needs</h4><p>Pointer events with pen type, a small on-device classifier for four shapes (loop, strike, arrow, scribble) that tests where a stroke starts and ends before it looks at its shape, hit-testing against the blocks each pane already exposes to the agent, and the cable registry from Living seams. Every ink command maps to a command in the &#8984;K registry, shown beside the result so ink teaches the keyboard.</p></div>
       <div><h4>Flows it changes</h4><p>SYN-18 (the touch shell gains an ink layer and a pen palette), plus the command palette flows, which supply the typed twin of each stroke.</p></div>
-      <div><h4>Trade-offs &amp; cost</h4><ul><li><span class="cost">L</span> Classifier, hit-testing and a palm-rejection pass</li><li>Finger drawing fights scrolling: it is off until you turn it on</li><li>Three shapes only; a fourth must earn its place</li></ul></div>
+      <div><h4>Trade-offs &amp; cost</h4><ul><li><span class="cost">L</span> Classifier, hit-testing and a palm-rejection pass</li><li>Finger drawing fights scrolling: it is off until you turn it on</li><li>Four shapes only; a fifth must earn its place</li><li>A cable is a standing link between two panes: it shows as a dashed line, and cutting it is one scribble or one press</li></ul></div>
     </div>
   </section>
 
@@ -715,118 +727,203 @@ fit(); window.addEventListener('resize', fit); if (window.ResizeObserver) new Re
 // ---- 8 · Cairn ----
 {
   const P = {
-    notes: { n: 'Notes · Weekly plan', pos: 'line 14', d: 'Nobody has edited it since you left.', h: '<h4>Weekly plan</h4><p>Ship the rail contrast fix.</p><p class="cur">Line 14: review the Dusk contrast</p><p>Book the harbour room.</p>' },
-    browser: { n: 'Browser · Ferry timetable', pos: 'scroll 62 %', d: 'The 8:10 ferry is now marked delayed.', h: '<h4>Ferry timetable</h4><p>Harbour line, 8:10 and 9:40.</p><p class="cur">Fares: 14 and 17</p>' },
-    agent: { n: 'Agent · Run 14', pos: 'step 3 of 5', d: 'Run 14 reached step 4: the 100 % check passed.', h: '<h4>Run 14</h4><div class="pbar"><i style="width:70%"></i></div><p class="cur">Step 3 of 5, checking contrast.</p>' },
-    terminal: { n: 'Terminal · pomodoro-app', pos: 'npm run dev', d: 'The dev server still runs, with 2 new warnings.', h: '<h4>Terminal</h4><div class="term">$ npm run dev\nready on :3000</div><p class="b">Runs on studio-mac; this phone streams it.</p>' }
+    notes: { n: 'Notes · Weekly plan', pos: 'line 14', nexts: ['Review the Dusk contrast', 'Book the harbour room', 'Ship the rail contrast fix'], d: 'Nobody has edited it since you left.', h: '<h4>Weekly plan</h4><p>Ship the rail contrast fix.</p><p class="cur">Line 14: review the Dusk contrast</p><p>Book the harbour room.</p>' },
+    browser: { n: 'Browser · Ferry timetable', pos: 'scroll 62 %', nexts: ['Compare the 9:40 fare with the 8:10', 'Check the Sunday timetable'], d: 'The 8:10 ferry is now marked delayed.', h: '<h4>Ferry timetable</h4><p>Harbour line, 8:10 and 9:40.</p><p class="cur">Fares: 14 and 17</p>' },
+    agent: { n: 'Agent · Run 14', pos: 'step 3 of 5', nexts: ['Read the contrast result before approving step 4', 'Stop the run if step 4 asks to write'], d: 'Run 14 reached step 4: the 100 % check passed.', h: '<h4>Run 14</h4><div class="pbar"><i style="width:70%"></i></div><p class="cur">Step 3 of 5, checking contrast.</p>' },
+    terminal: { n: 'Terminal · pomodoro-app', pos: 'npm run dev', nexts: ['Read the two new warnings', 'Restart the dev server'], d: 'The dev server still runs, with 2 new warnings.', h: '<h4>Terminal</h4><div class="term">$ npm run dev\nready on :3000</div><p class="b">Runs on studio-mac; this phone streams it.</p>' }
   };
-  let away = false, link = 'relay', stones = [], open = null, removed = null, seq = 0;
-  const stack = () => stones.filter(x => x.from === 'mac').slice().reverse();
+  const TG = { now: 'When I open my phone', priya: 'When Priya replies', nine: 'At 9 tomorrow' };
+  const TW = { priya: 'Priya to reply', nine: '9 am tomorrow' };
+  const FIRED = { priya: 'Priya replied at 3:12 pm.', nine: 'It is 9:00 am.' };
+  let away = false, auto = false, link = 'relay', stones = [], drafts = [], open = null, removed = null, seq = 0, cur = 'notes';
+  const live = () => stones.filter(x => x.from === 'mac' && x.live).slice().reverse();
+  const dormant = () => stones.filter(x => x.from === 'mac' && !x.live);
   const fromPhone = () => stones.filter(x => x.from === 'phone').slice().reverse();
   const msg = t => say('c8-say', t);
+  const drow = (d) => '<li class="dr" data-d="' + d.id + '"><b>Draft · ' + esc(P[d.pane].n) + '</b><span style="font-size:13px">Where you were: ' + esc(d.pos) + '</span>'
+    + '<label>What you were about to do<input type="text" data-nx value="' + esc(d.next) + '"></label>'
+    + (d.from === 'mac' ? '<label>Bring it back<select data-tg>' + Object.keys(TG).map(k => '<option value="' + k + '"' + (d.trig === k ? ' selected' : '') + '>' + TG[k] + '</option>').join('') + '</select></label>' : '')
+    + '<span class="rw"><button type="button" class="btn primary" data-do="keep"' + (d.from === 'mac' && away ? ' disabled' : '') + '>Keep this stone</button><button type="button" class="btn" data-do="wrong">Not what I was doing</button><button type="button" class="btn" data-do="throw">Throw it away</button></span>'
+    + '<small>' + (d.from === 'mac' && away ? 'On the closed Mac. Open the laptop to keep it; until then nothing reaches your phone.' : 'On this ' + (d.from === 'mac' ? 'Mac' : 'phone') + ' only. Mini never sends a stone you did not keep.') + '</small></li>';
   function render() {
     $('#c8-lock').hidden = !!open; $('#c8-app').hidden = !open;
     const st = $('#c8-stack'); st.replaceChildren();
     const mk = (tag, html, cls) => { const e = document.createElement(tag); e.className = cls; e.innerHTML = html; return e; };
-    const sk = stack();
-    if (!away) st.appendChild(mk('div', '<div class="nh"><span class="ico">M</span><span>Cairn</span><span class="sp">now</span></div><div class="t">Nothing waiting</div><div class="b">You are at your Mac. Leave a stone on a pane, then walk away.</div>', 'ntf'));
-    else if (!sk.length) st.appendChild(mk('div', '<div class="nh"><span class="ico">M</span><span>Cairn</span><span class="sp">now</span></div><div class="t">No stones left</div><div class="b">You walked away without leaving one, so Mini guesses nothing.</div>', 'ntf'));
-    else sk.slice(0, 4).forEach((x, i) => {
-      const p = P[x.pane], off = link === 'off';
-      const b = mk('button', '<div class="nh"><span class="ico">M</span><span>Cairn · stone ' + (sk.length - i) + ' of ' + sk.length + '</span><span class="sp">' + (i === 0 ? 'newest' : 'fades in 24 h') + '</span></div><div class="t">' + esc(p.n) + '</div><div class="b">Left at the Mac · ' + esc(x.pos) + (x.pane === 'terminal' ? ' · runs on studio-mac' : '') + '</div><span class="d' + (off ? ' off' : '') + '">' + (off ? 'Waiting for your Mac: no summary yet. Last saved 3:10 pm.' : 'While you were away: ' + esc(p.d)) + '</span>', 'ntf cr-st');
-      b.type = 'button'; b.setAttribute('data-s', x.id); b.setAttribute('aria-label', 'Pick up the stone on ' + p.n + ' at ' + x.pos); st.appendChild(b);
-    });
+    const sk = live(), dm = dormant(), md = drafts.filter(d => d.from === 'mac');
+    if (!sk.length) {
+      const why = md.length ? 'Mini drafted a stone on your Mac, but you have not kept it, so nothing was sent.' : dm.length ? 'Nothing is ready yet. ' + dm.length + ' stone' + (dm.length > 1 ? 's wait' : ' waits') + ' for ' + dm.map(x => TW[x.trig]).join(' and ') + '.' : 'No stones. Leave a pane or close the laptop and Mini drafts one for you to keep.';
+      st.appendChild(mk('div', '<div class="nh"><span class="ico">M</span><span>Cairn</span><span class="sp">now</span></div><div class="t">No stones</div><div class="b">' + esc(why) + '</div>', 'ntf'));
+    } else {
+      sk.slice(0, 4).forEach((x, i) => {
+        const p = P[x.pane], off = link === 'off';
+        const b = mk('button', '<div class="nh"><span class="ico">M</span><span>Cairn · stone ' + (sk.length - i) + ' of ' + sk.length + '</span><span class="sp">' + (i === 0 ? 'newest' : 'fades in 24 h') + '</span></div><div class="t">' + esc(p.n) + '</div><div class="b">Left at the Mac · ' + esc(x.pos) + (x.pane === 'terminal' ? ' · runs on studio-mac' : '') + '<br>You were about to: ' + esc(x.next) + '</div><span class="d' + (off ? ' off' : '') + '">' + (off ? 'Waiting for your Mac: no summary yet. Last saved 3:10 pm.' : (x.fired ? esc(x.fired) + ' ' : '') + 'While you were away: ' + esc(p.d)) + '</span>', 'ntf cr-st');
+        b.type = 'button'; b.setAttribute('data-s', x.id); b.setAttribute('aria-label', 'Pick up the stone on ' + p.n + ' at ' + x.pos); st.appendChild(b);
+      });
+      if (dm.length) st.appendChild(mk('div', '<div class="b">' + dm.length + ' more waiting for ' + esc(dm.map(x => TW[x.trig]).join(' and ')) + '.</div>', 'ntf'));
+    }
     if (open) {
       const p = P[open.pane]; $('#c8-at').textContent = p.n; $('#c8-doc').innerHTML = p.h; $('#c8-off').hidden = link !== 'off';
-      $('#c8-leave').disabled = false; $('#c8-down').disabled = false;
+      $('#c8-act').disabled = false; $('#c8-leave').disabled = false; $('#c8-down').disabled = false; $('#c8-act').textContent = 'Pick it up here: ' + open.next;
     }
     const mac = $('#c8-mac'); mac.replaceChildren();
     Object.keys(P).forEach(k => {
-      const li = document.createElement('li'), has = stones.find(x => x.pane === k && x.from === 'mac');
-      li.tabIndex = 0; li.setAttribute('data-pane', k); li.setAttribute('aria-label', P[k].n + ', ' + P[k].pos + (has ? ', has a stone' : '') + '. Press period to leave a stone.');
-      li.innerHTML = '<span>' + esc(P[k].n) + '<small>' + esc(P[k].pos) + (has ? ' · stone left' : '') + '</small></span>';
-      const b = document.createElement('button'); b.type = 'button'; b.className = 'btn'; b.setAttribute('data-pane', k); b.textContent = has ? 'Move the stone' : 'Leave a stone'; b.disabled = away; li.appendChild(b); mac.appendChild(li);
+      const li = document.createElement('li'), has = stones.find(x => x.pane === k && x.from === 'mac'), dr = drafts.find(x => x.pane === k && x.from === 'mac');
+      const state = has ? (has.live ? ' · stone kept' : ' · kept, waiting for ' + TW[has.trig]) : dr ? ' · draft, not sent' : '';
+      li.tabIndex = 0; li.setAttribute('data-pane', k); if (k === cur) li.setAttribute('aria-current', 'true');
+      li.setAttribute('aria-label', P[k].n + ', ' + P[k].pos + (k === cur ? ', you are here' : '') + (has ? ', stone kept' : dr ? ', draft not sent' : '') + '. Press period to leave this pane.');
+      li.innerHTML = '<span>' + esc(P[k].n) + (k === cur ? ' <small style="display:inline">· you are here</small>' : '') + '<small>' + esc(P[k].pos) + state + '</small></span>';
+      const w = document.createElement('button'); w.type = 'button'; w.className = 'btn'; w.setAttribute('data-here', k); w.textContent = 'Work here'; w.disabled = away || k === cur; li.appendChild(w);
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'btn'; b.setAttribute('data-pane', k); b.textContent = 'Leave this pane'; b.disabled = away; li.appendChild(b); mac.appendChild(li);
     });
-    const fp = fromPhone(); $('#c8-from').hidden = away || !fp.length;
+    $('#c8-drafts').innerHTML = md.length ? md.map(drow).join('') : '<li><span>No draft. Leave a pane or close the laptop and Mini writes one.</span></li>';
+    const pd = drafts.filter(d => d.from === 'phone'); $('#c8-pdw').hidden = !pd.length; $('#c8-pdrafts').innerHTML = pd.map(drow).join('');
+    const fp = fromPhone(); $('#c8-from').hidden = !fp.length;
     const fl = $('#c8-fl'); fl.replaceChildren();
-    fp.forEach(x => { const li = document.createElement('li'); li.innerHTML = '<span>' + esc(P[x.pane].n) + '<small>Left on the phone · ' + esc(x.pos) + '</small></span>'; const b = document.createElement('button'); b.type = 'button'; b.className = 'btn'; b.setAttribute('data-ph', x.id); b.textContent = 'Open on the Mac'; li.appendChild(b); fl.appendChild(li); });
+    fp.forEach(x => { const li = document.createElement('li'); li.innerHTML = '<span>' + esc(P[x.pane].n) + '<small>Kept on the phone · ' + esc(x.pos) + ' · about to: ' + esc(x.next) + '</small></span>'; const b = document.createElement('button'); b.type = 'button'; b.className = 'btn'; b.setAttribute('data-ph', x.id); b.textContent = 'Open on the Mac'; b.disabled = away; li.appendChild(b); fl.appendChild(li); });
     $('#c8-ub').hidden = !removed;
-    $('#c8-away').setAttribute('aria-pressed', String(away)); $('#c8-away').textContent = away ? 'Back at the desk' : 'Walk away';
+    $('#c8-away').setAttribute('aria-pressed', String(away)); $('#c8-away').textContent = away ? 'Open the laptop' : 'Close the laptop';
   }
-  function leave(k, from) {
-    const ex = stones.findIndex(x => x.pane === k && x.from === from);
-    if (ex >= 0) stones.splice(ex, 1);
-    const mine = stones.filter(x => x.from === from);
-    let drop = '';
-    if (mine.length >= 4) { const o = stones.indexOf(mine[0]); stones.splice(o, 1); drop = ' The oldest stone slid off the cairn; four is the most.'; }
-    stones.push({ id: 's' + (++seq), pane: k, from, pos: from === 'phone' ? P[k].pos + ' (phone)' : P[k].pos });
-    return (ex >= 0 ? 'Moved the stone on ' : 'Left a stone on ') + P[k].n + ' at ' + P[k].pos + '.' + drop;
+  function keep(d) {
+    drafts = drafts.filter(x => x !== d);
+    const ex = stones.findIndex(x => x.pane === d.pane && x.from === d.from); if (ex >= 0) stones.splice(ex, 1);
+    const mine = stones.filter(x => x.from === d.from); let drop = '';
+    if (mine.length >= 4) { stones.splice(stones.indexOf(mine[0]), 1); drop = ' The oldest stone slid off the cairn; four is the most.'; }
+    const trig = d.from === 'mac' ? d.trig : 'now';
+    stones.push({ id: 's' + (++seq), pane: d.pane, from: d.from, pos: d.from === 'phone' ? d.pos + ' (phone)' : d.pos, next: d.next, trig, live: trig === 'now', fired: '' });
+    return 'Kept: ' + P[d.pane].n + ', ' + d.pos + '. ' + (trig === 'now' ? 'It is on the other device now.' : 'It waits on the phone for ' + TW[trig] + ', and it ends after a day if that never happens.') + drop;
   }
-  $('#c8-mac').addEventListener('click', e => { const b = e.target.closest('button[data-pane]'); if (!b || b.disabled) return; msg(leave(b.getAttribute('data-pane'), 'mac') + ' Walk away to see it on the phone.'); render(); });
-  $('#c8-mac').addEventListener('keydown', e => { if (e.key !== '.' || away) return; const li = e.target.closest('li[data-pane]'); if (!li) return; e.preventDefault(); msg(leave(li.getAttribute('data-pane'), 'mac') + ' Walk away to see it on the phone.'); render(); const again = $('#c8-mac li[data-pane="' + li.getAttribute('data-pane') + '"]'); if (again) again.focus(); });
-  $('#c8-away').addEventListener('click', () => { away = !away; if (!away) open = null; msg(away ? (stack().length ? 'You walked away. The lock screen shows your stones, newest first, each with what changed.' : 'You walked away without leaving a stone, so the phone shows none. Mini does not guess.') : 'Back at the desk. Stones from your phone are listed here.'); render(); });
-  $('#c8-stack').addEventListener('click', e => { const b = e.target.closest('button[data-s]'); if (!b) return; open = stones.find(x => x.id === b.getAttribute('data-s')); msg('Picked up the stone: ' + P[open.pane].n + ' at ' + open.pos + '. ' + (link === 'off' ? 'Offline: edits will wait on the phone.' : P[open.pane].d)); render(); });
-  $('#c8-back').addEventListener('click', () => { open = null; msg('Back on the lock screen. The stone stays on the cairn until you take it down.'); render(); });
-  $('#c8-leave').addEventListener('click', () => { msg(leave(open.pane, 'phone').replace(/\.$/, '') + ' for the Mac. It waits there.'); render(); });
+  function draft(k, from, how) {
+    const old = drafts.findIndex(x => x.pane === k && x.from === from); if (old >= 0) drafts.splice(old, 1);
+    const d = { id: 'd' + (++seq), pane: k, from, pos: P[k].pos, ni: 0, next: P[k].nexts[0], trig: 'now' };
+    drafts.push(d);
+    const base = 'Mini drafted a stone for ' + P[k].n + ' (' + d.pos + '; about to: ' + d.next + ').';
+    if (auto) return base + ' ' + keep(d).replace(/^Kept: [^.]*\. /, 'Kept automatically because Keep my stones is on. ');
+    return base + ' It stays on this ' + (from === 'mac' ? 'Mac' : 'phone') + ' until you keep it.';
+  }
+  const leavePane = k => { cur = k; msg(draft(k, 'mac')); render(); };
+  $('#c8-mac').addEventListener('click', e => {
+    const h = e.target.closest('button[data-here]'); if (h && !h.disabled) { cur = h.getAttribute('data-here'); msg('You are in ' + P[cur].n + '. Close the laptop and Mini drafts the stone for this pane.'); render(); return; }
+    const b = e.target.closest('button[data-pane]'); if (!b || b.disabled) return; leavePane(b.getAttribute('data-pane'));
+  });
+  $('#c8-mac').addEventListener('keydown', e => { if (e.key !== '.' || away) return; const li = e.target.closest('li[data-pane]'); if (!li) return; e.preventDefault(); const k = li.getAttribute('data-pane'); leavePane(k); const again = $('#c8-mac li[data-pane="' + k + '"]'); if (again) again.focus(); });
+  const onDraft = e => {
+    const li = e.target.closest('li[data-d]'); if (!li) return; const d = drafts.find(x => x.id === li.getAttribute('data-d')); if (!d) return;
+    if (e.type === 'input') { if (e.target.hasAttribute('data-nx')) d.next = e.target.value; return; }
+    if (e.type === 'change') { if (e.target.hasAttribute('data-tg')) { d.trig = e.target.value; msg(d.trig === 'now' ? 'No trigger: it shows on the phone as soon as you keep it.' : 'Trigger set: Mini holds the stone until ' + (d.trig === 'priya' ? 'Priya replies' : '9 am tomorrow') + '. It still reaches the phone only after you keep it.'); } return; }
+    const b = e.target.closest('button[data-do]'); if (!b || b.disabled) return; const w = b.getAttribute('data-do');
+    if (w === 'keep') { msg(keep(d)); render(); }
+    else if (w === 'throw') { drafts = drafts.filter(x => x !== d); msg('Threw the draft away. Nothing was sent and nothing is kept.'); render(); }
+    else { d.ni = (d.ni + 1) % P[d.pane].nexts.length; d.next = P[d.pane].nexts[d.ni]; msg('Mini tried another reading: about to ' + d.next.charAt(0).toLowerCase() + d.next.slice(1) + '. Edit the line if that is wrong too.'); render(); const i = $('li[data-d="' + d.id + '"] input'); if (i) i.focus(); }
+  };
+  ['#c8-drafts', '#c8-pdrafts'].forEach(id => { ['click', 'input', 'change'].forEach(t => $(id).addEventListener(t, onDraft)); });
+  $('#c8-auto').addEventListener('change', e => { auto = e.target.checked; msg(auto ? 'Keep my stones is on. From now on, drafts are kept as they are written, so you can correct a stone only afterwards by taking it down.' : 'Keep my stones is off. Every stone waits for your press.'); });
+  $('#c8-away').addEventListener('click', () => {
+    if (!away) { away = true; const t = draft(cur, 'mac'); msg('You closed the laptop. ' + t + (auto ? '' : ' The lid is closed, so you cannot keep it: nothing reached your phone.')); }
+    else { away = false; msg('Back at the desk. ' + (drafts.some(d => d.from === 'mac') ? 'The draft is still here, waiting for your press.' : 'Stones you kept are on the phone.')); }
+    render();
+  });
+  $('#c8-stack').addEventListener('click', e => { const b = e.target.closest('button[data-s]'); if (!b) return; open = stones.find(x => x.id === b.getAttribute('data-s')); msg('Picked up the stone: ' + P[open.pane].n + ' at ' + open.pos + '. ' + (link === 'off' ? 'Offline: edits will wait on the phone.' : P[open.pane].d) + ' It dissolves when you act on it.'); render(); });
+  $('#c8-back').addEventListener('click', () => { open = null; msg('Back on the lock screen. You have not acted on the stone, so it is still on the cairn until it fades or you take it down.'); render(); });
+  $('#c8-act').addEventListener('click', () => { const x = open; stones = stones.filter(y => y !== x); open = null; msg('You picked it up: ' + x.next + '. The stone dissolved because you acted on it. Nothing is left to take down.'); render(); });
+  $('#c8-leave').addEventListener('click', () => { const t = draft(open.pane, 'phone'); open = null; msg(t); render(); });
   $('#c8-down').addEventListener('click', () => { removed = open; stones = stones.filter(x => x !== open); open = null; msg('Took the stone down. Undo for 10 min puts it back.'); render(); });
   $('#c8-undo').addEventListener('click', () => { if (removed) { stones.push(removed); removed = null; msg('Put the stone back.'); render(); } });
-  $('#c8-fl').addEventListener('click', e => { const b = e.target.closest('button[data-ph]'); if (!b) return; const x = stones.find(y => y.id === b.getAttribute('data-ph')); msg('Opened ' + P[x.pane].n + ' on the Mac at the place you marked on the phone.'); });
+  $('#c8-fl').addEventListener('click', e => { const b = e.target.closest('button[data-ph]'); if (!b) return; const x = stones.find(y => y.id === b.getAttribute('data-ph')); stones = stones.filter(y => y !== x); msg('Opened ' + P[x.pane].n + ' on the Mac at the place you marked on the phone. The stone dissolved.'); render(); });
+  const fire = k => { const hit = stones.filter(x => x.from === 'mac' && !x.live && x.trig === k); if (!hit.length) { msg('No kept stone is waiting for that. Keep one with that trigger first.'); return; } hit.forEach(x => { x.live = true; x.fired = FIRED[k]; }); msg(FIRED[k] + ' ' + hit.length + ' stone' + (hit.length > 1 ? 's' : '') + ' came back to the phone with what changed.'); render(); };
+  $('#c8-f-priya').addEventListener('click', () => fire('priya')); $('#c8-f-nine').addEventListener('click', () => fire('nine'));
   seg($('#c8-link'), k => { link = k; msg(k === 'off' ? 'Offline: stones still show, but with no summary, and say what they are waiting for.' : k === 'wifi' ? 'Same Wi-Fi: direct, no Relay.' : 'Relay: end to end encrypted.'); render(); });
-  $('#c8-reset').addEventListener('click', () => { away = false; link = 'relay'; stones = []; open = null; removed = null; pressed($('#c8-link'), 'relay'); msg('Cleared. Leave a stone on a pane to begin.'); render(); });
-  msg('Pick a pane at the Mac and leave a stone on it. Then walk away.'); render();
+  $('#c8-reset').addEventListener('click', () => { away = false; auto = false; $('#c8-auto').checked = false; link = 'relay'; stones = []; drafts = []; open = null; removed = null; cur = 'notes'; pressed($('#c8-link'), 'relay'); msg('Cleared. Leave a pane to begin.'); render(); });
+  msg('Leave a pane on the Mac and Mini drafts a stone. Nothing reaches the phone until you keep it.'); render();
 }
 
 // ---- 9 · Ink commands ----
 {
-  const board = $('#ik-board'), svg = $('#ik-svg'), path = $('#ik-path'), res = $('#ik-res'), logEl = $('#ik-log');
+  const board = $('#ik-board'), svg = $('#ik-svg'), path = $('#ik-path'), cable = $('#ik-cable'), res = $('#ik-res'), logEl = $('#ik-log');
   const N = ['Ship the rail contrast fix.', 'Line 14: review the Dusk contrast', 'Book the harbour room for Thursday.', 'Ferry fares: 14 and 17'];
-  const st = { sel: 1, cut: {}, sent: [], pend: null, last: null };
+  const st = { sel: 1, cut: {}, sent: [], pend: null, last: null, cable: null, rev: 0 };
   const log = [];
   const trim = t => t.length > 34 ? t.slice(0, 32) + '…' : t;
+  const txt = i => N[i] + (st.cable && st.cable.blk === i && st.rev ? ' (revised' + (st.rev > 1 ? ' ×' + st.rev : '') + ')' : '');
+  function drawCable() {
+    const src = st.cable && $('#ik-nb [data-b="' + st.cable.blk + '"]'), dst = st.cable && $('#ik-bb .cab');
+    if (!src || !dst) { cable.setAttribute('d', ''); return; }
+    const br = board.getBoundingClientRect(), a = src.getBoundingClientRect(), z = dst.getBoundingClientRect();
+    if (!(a.width && z.width)) { cable.setAttribute('d', ''); return; }
+    const stacked = z.top >= a.bottom - 2 && z.left < a.right;
+    const x1 = stacked ? a.left - br.left + a.width / 2 : a.right - br.left, y1 = stacked ? a.bottom - br.top : a.top - br.top + a.height / 2;
+    const x2 = stacked ? z.left - br.left + z.width / 2 : z.left - br.left, y2 = stacked ? z.top - br.top : z.top - br.top + z.height / 2;
+    const mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
+    cable.setAttribute('d', stacked ? 'M' + x1 + ' ' + y1 + ' C' + x1 + ' ' + my + ' ' + x2 + ' ' + my + ' ' + x2 + ' ' + y2 : 'M' + x1 + ' ' + y1 + ' C' + mx + ' ' + y1 + ' ' + mx + ' ' + y2 + ' ' + x2 + ' ' + y2);
+  }
   function draw() {
     const nb = $('#ik-nb'); nb.replaceChildren();
-    N.forEach((t, i) => { const d = document.createElement('div'); d.className = 'ik-b' + (st.cut[i] ? ' cut' : ''); d.tabIndex = 0; d.setAttribute('role', 'option'); d.setAttribute('data-b', i); d.setAttribute('aria-selected', String(i === st.sel)); if (i === st.sel) d.setAttribute('aria-current', 'true'); d.textContent = t; nb.appendChild(d); });
+    N.forEach((t, i) => { const d = document.createElement('div'); d.className = 'ik-b' + (st.cut[i] ? ' cut' : ''); d.tabIndex = 0; d.setAttribute('role', 'option'); d.setAttribute('data-b', i); d.setAttribute('aria-selected', String(i === st.sel)); if (i === st.sel) d.setAttribute('aria-current', 'true'); d.textContent = txt(i) + (st.cable && st.cable.blk === i ? '  ⇄' : ''); nb.appendChild(d); });
     const bb = $('#ik-bb'); bb.replaceChildren();
     const a = document.createElement('div'); a.className = 'ik-b'; a.setAttribute('data-drop', '1'); a.innerHTML = 'Harbour line, 8:10 and 9:40.'; bb.appendChild(a);
-    st.sent.forEach(t => { const d = document.createElement('div'); d.className = 'ik-b'; d.innerHTML = '<small>Sent from Notes</small>'; d.appendChild(document.createTextNode(t)); bb.appendChild(d); });
+    if (st.cable) { const d = document.createElement('div'); d.className = 'ik-b cab'; d.innerHTML = '<small>Live from Notes, by cable</small>'; d.appendChild(document.createTextNode(txt(st.cable.blk))); bb.appendChild(d); }
+    st.sent.forEach(x => { const d = document.createElement('div'); d.className = 'ik-b'; d.innerHTML = '<small>' + esc(x.label) + '</small>'; d.appendChild(document.createTextNode(x.t)); bb.appendChild(d); });
+    $('#ik-e').hidden = !st.cable;
     logEl.hidden = !log.length; logEl.replaceChildren(...log.map(t => { const li = document.createElement('li'); li.textContent = t; return li; }));
+    drawCable();
   }
   function say2(html) { res.innerHTML = html; }
   function propose(kind, blk, extra) {
+    if (kind === 'scribble' && !st.cable) { st.pend = null; say2('Read as a scribble across the seam, but there is no cable here to cut. Nothing changed. Draw an arrow from a Notes block into the Browser to wire one.'); return; }
     st.pend = { kind, blk, extra };
     const t = trim(N[blk]);
     const R = {
       circle: ['Read as a circle around “' + esc(t) + '”.', 'Same as <span class="kbd">&#8984;K</span> Ask about this paragraph.', [['ik-ask', 'Ask the agent about this', 1], ['ik-search', 'Search for it', 0]]],
       strike: ['Read as a strike through “' + esc(t) + '”.', 'Same as <span class="kbd">&#8984;K</span> Cut this line.', [['ik-cut', 'Cut this line', 1]]],
-      arrow: ['Read as an arrow from “' + esc(t) + '” into the Browser pane.', 'Same as <span class="kbd">&#8984;K</span> Send this block to the other pane.', [['ik-send', 'Send to Browser', 1]]]
+      arrow: ['Read as an arrow from “' + esc(t) + '” across the seam into the Browser pane.', 'Same as <span class="kbd">&#8984;K</span> Wire a live cable to the other pane. A cable keeps following the block; a copy does not.', [['ik-wire', 'Wire a live cable', 1], ['ik-send', 'Just send a copy', 0]]],
+      scribble: ['Read as a scribble across the seam: cut the cable carrying “' + esc(trim(N[st.cable ? st.cable.blk : blk])) + '”.', 'Same as <span class="kbd">&#8984;K</span> Cut this cable.', [['ik-uncable', 'Cut the cable', 1]]]
     }[kind];
     say2('<div><b>' + R[0] + '</b></div><div>' + R[1] + ' Nothing has changed yet.</div><div class="row2">' + R[2].map(b => '<button type="button" class="btn' + (b[2] ? ' primary' : '') + '" data-do="' + b[0] + '">' + b[1] + '</button>').join('') + '<button type="button" class="btn" data-do="ik-no">Not that</button></div>');
     const first = res.querySelector('[data-do]'); if (first && first.focus) first.focus();
   }
   function apply(a) {
     const p = st.pend; if (!p && a !== 'ik-undo') return;
-    if (a === 'ik-no') { st.pend = null; say2('Dropped. Nothing changed. Draw again, or pick a block and press C, S or A.'); return; }
+    if (a === 'ik-no') { st.pend = null; say2('Dropped. Nothing changed. Draw again, or pick a block and press C, S, A or X.'); return; }
     if (a === 'ik-undo') { if (!st.last) return; st.last.undo(); say2(st.last.msg || ('Undone: ' + st.last.what + ' is back as it was.')); st.last = null; draw(); return; }
     const t = trim(N[p.blk]);
     if (a === 'ik-ask') { st.last = { what: 'the run', msg: 'Run 15 was cancelled before it changed anything.', undo() { log.pop(); } }; log.push('Asked the agent about “' + t + '”. Run 15 started with Leash: Ask before edits.'); say2('<span class="chip w">Agent</span> Run 15 started with this block as context. The leash is <b>Ask before edits</b>, so it will bring you the four-cell card first. <button type="button" class="btn" data-do="ik-undo">Undo for 10 min</button>'); }
     else if (a === 'ik-search') { st.last = { what: 'the search', msg: 'Closed the search. Nothing was changed.', undo() { log.pop(); } }; log.push('Searched Mini for “' + t + '”.'); say2('Opened the command bar with “' + esc(t) + '”. Nothing was changed. <button type="button" class="btn" data-do="ik-undo">Undo for 10 min</button>'); }
     else if (a === 'ik-cut') { const i = p.blk; st.cut[i] = true; st.last = { what: '“' + t + '”', undo() { delete st.cut[i]; log.pop(); } }; log.push('Cut “' + t + '” from Notes.'); say2('Cut “' + esc(t) + '” from Notes. <button type="button" class="btn" data-do="ik-undo">Undo for 10 min</button> or <span class="kbd">&#8984;Z</span>'); }
-    else if (a === 'ik-send') { const txt = N[p.blk]; st.sent.push(txt); st.last = { what: 'the block in Browser', undo() { st.sent.pop(); log.pop(); } }; log.push('Sent “' + t + '” to the Browser pane as a note.'); say2('Sent to the Browser pane as a note. It is a copy; Notes keeps the original. <button type="button" class="btn" data-do="ik-undo">Undo for 10 min</button>'); }
+    else if (a === 'ik-send') { const x = { t: N[p.blk], label: 'Sent from Notes (a copy)' }; st.sent.push(x); st.last = { what: 'the block in Browser', undo() { st.sent.pop(); log.pop(); } }; log.push('Sent “' + t + '” to the Browser pane as a note.'); say2('Sent to the Browser pane as a note. It is a copy; Notes keeps the original and the copy will not follow it. <button type="button" class="btn" data-do="ik-undo">Undo for 10 min</button>'); }
+    else if (a === 'ik-wire') { const was = st.cable; st.cable = { blk: p.blk }; st.rev = 0; st.last = { what: 'the cable', msg: 'Unplugged the cable. The Browser pane is as it was.', undo() { st.cable = was; log.pop(); } }; log.push('Wired a live cable from “' + t + '” to the Browser pane.'); say2('Wired. “' + esc(t) + '” now feeds the Browser pane live: change it in Notes and the Browser follows. It is a patch cable, not a copy. Scribble across the seam (or press <span class="kbd">X</span>) to cut it. <button type="button" class="btn" data-do="ik-undo">Undo for 10 min</button>'); }
+    else if (a === 'ik-uncable') { const was = st.cable, snap = { t: txt(was.blk), label: 'Was live from Notes; now a plain copy' }; st.cable = null; st.sent.push(snap); st.last = { what: 'the cable', msg: 'Plugged the cable back in. The Browser pane follows Notes again.', undo() { st.cable = was; st.sent.pop(); log.pop(); } }; log.push('Cut the cable from “' + trim(N[was.blk]) + '”. The Browser keeps what it last had, as a plain copy.'); say2('Cut. The Browser keeps what it last had as a plain copy and stops following Notes. <button type="button" class="btn" data-do="ik-undo">Undo for 10 min</button>'); }
     st.pend = null; draw();
   }
   res.addEventListener('click', e => { const b = e.target.closest('[data-do]'); if (b) apply(b.getAttribute('data-do')); });
-  // recognise a stroke: loop, strike, arrow
+  // geometry first: which pane a point is in, so a stroke is read by where it starts and ends before how it is shaped
+  const paneAt = (x, y) => {
+    const n = $('#ik-notes'), b = $('#ik-browser'); if (!n || !b) return null;
+    const rn = n.getBoundingClientRect(), rb = b.getBoundingClientRect();
+    if (rn.width && rb.width) { const inR = (r) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom; return inR(rn) ? 'notes' : inR(rb) ? 'browser' : null; }
+    const el = document.elementFromPoint ? document.elementFromPoint(x, y) : null;
+    return el && el.closest ? (el.closest('#ik-notes') ? 'notes' : el.closest('#ik-browser') ? 'browser' : null) : null;
+  };
   const hitBlock = (x, y) => { const el = document.elementFromPoint ? document.elementFromPoint(x, y) : null; const b = el && el.closest ? el.closest('[data-b]') : null; return b ? +b.getAttribute('data-b') : null; };
-  const inBrowser = (x, y) => { const el = document.elementFromPoint ? document.elementFromPoint(x, y) : null; return !!(el && el.closest && el.closest('#ik-browser')); };
   function classify(pts, r) {
     const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]), w = Math.max(...xs) - Math.min(...xs), h = Math.max(...ys) - Math.min(...ys);
     let len = 0; for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
     const a = pts[0], z = pts[pts.length - 1], gap = Math.hypot(a[0] - z[0], a[1] - z[1]);
     const cx = (Math.max(...xs) + Math.min(...xs)) / 2 + r.left, cy = (Math.max(...ys) + Math.min(...ys)) / 2 + r.top;
     if (len < 40) return null;
+    // where it starts and ends, and whether it crosses the seam
+    const pa = paneAt(a[0] + r.left, a[1] + r.top), pz = paneAt(z[0] + r.left, z[1] + r.top);
+    const seen = new Set(); for (let i = 0; i < pts.length; i += Math.max(1, Math.floor(pts.length / 40))) seen.add(paneAt(pts[i][0] + r.left, pts[i][1] + r.top));
+    const crosses = seen.has('notes') && seen.has('browser');
+    let rev = 0, dir = 0; for (let i = 1; i < pts.length; i++) { const dx = pts[i][0] - pts[i - 1][0]; if (Math.abs(dx) < 3) continue; const sg = dx > 0 ? 1 : -1; if (dir && sg !== dir) rev++; dir = sg; }
+    // 1 a scribble: it turns back on itself and spans the seam
+    if (rev >= 3 && crosses) return { kind: 'scribble', blk: null };
+    // 2 an arrow wins whenever it starts in one pane and ends in the other, however flat or short it is
+    if (pa && pz && pa !== pz && len > 60) return { kind: 'arrow', blk: hitBlock(a[0] + r.left, a[1] + r.top), toBrowser: pa === 'notes' && pz === 'browser' };
+    // 3 a loop
     if (gap < 28 && w > 28 && h > 28) return { kind: 'circle', blk: hitBlock(cx, cy) };
-    if (h < 18 && w > 50) return { kind: 'strike', blk: hitBlock(cx, cy) };
-    if (len > 80 && (w > 70 || h > 70)) return { kind: 'arrow', blk: hitBlock(a[0] + r.left, a[1] + r.top), toBrowser: inBrowser(z[0] + r.left, z[1] + r.top) };
+    // 4 a flat strike that stays in one pane
+    if (h < 18 && w > 50 && !crosses) return { kind: 'strike', blk: hitBlock(cx, cy) };
+    // 5 a long stroke that goes nowhere useful
+    if (len > 80 && (w > 70 || h > 70)) return { kind: 'arrow', blk: hitBlock(a[0] + r.left, a[1] + r.top), toBrowser: pz === 'browser' && pa === 'notes' };
     return null;
   }
   let pts = null;
@@ -841,9 +938,10 @@ fit(); window.addEventListener('resize', fit); if (window.ResizeObserver) new Re
   board.addEventListener('pointermove', e => { if (!pts) return; const r = board.getBoundingClientRect(); pts.push([e.clientX - r.left, e.clientY - r.top]); path.setAttribute('d', 'M' + pts.map(p => p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(' L')); });
   const end = () => {
     if (!pts) return; const r = board.getBoundingClientRect(), c = classify(pts, r); pts = null; clear();
-    if (!c) { st.pend = null; say2('Mini did not read that as a command, so nothing happened. Try a closed loop, a flat strike or a long arrow.'); return; }
+    if (!c) { st.pend = null; say2('Mini did not read that as a command, so nothing happened. Try a closed loop, a flat strike, an arrow across the seam or a scribble across it.'); return; }
+    if (c.kind === 'scribble') { st.pend = null; draw(); propose('scribble', st.sel); return; }
     const blk = c.blk !== null && c.blk !== undefined ? c.blk : st.sel; st.sel = blk;
-    if (c.kind === 'arrow' && c.toBrowser === false) { st.pend = null; draw(); say2('The arrow has to end in the Browser pane. Nothing happened.'); return; }
+    if (c.kind === 'arrow' && !c.toBrowser) { st.pend = null; draw(); say2('The arrow has to start on a Notes block and end in the Browser pane. Nothing happened.'); return; }
     draw(); propose(c.kind, blk);
   };
   board.addEventListener('pointerup', end); board.addEventListener('pointercancel', () => { pts = null; path.setAttribute('d', ''); });
@@ -851,9 +949,11 @@ fit(); window.addEventListener('resize', fit); if (window.ResizeObserver) new Re
   $('#ik-nb').addEventListener('keydown', e => {
     const k = e.key.toLowerCase(), b = e.target.closest('[data-b]'); if (!b) return; const i = +b.getAttribute('data-b');
     if (k === 'arrowdown' || k === 'arrowup') { e.preventDefault(); st.sel = Math.max(0, Math.min(N.length - 1, i + (k === 'arrowdown' ? 1 : -1))); draw(); const again = $('#ik-nb [data-b="' + st.sel + '"]'); if (again) again.focus(); }
-    else if (k === 'c' || k === 's' || k === 'a') { e.preventDefault(); st.sel = i; draw(); propose(k === 'c' ? 'circle' : k === 's' ? 'strike' : 'arrow', i); }
+    else if (k === 'c' || k === 's' || k === 'a' || k === 'x') { e.preventDefault(); st.sel = i; draw(); propose(k === 'c' ? 'circle' : k === 's' ? 'strike' : k === 'a' ? 'arrow' : 'scribble', i); }
   });
-  [['ik-c', 'circle'], ['ik-s', 'strike'], ['ik-a', 'arrow']].forEach(([id, kind]) => $('#' + id).addEventListener('click', () => propose(kind, st.sel)));
+  [['ik-c', 'circle'], ['ik-s', 'strike'], ['ik-a', 'arrow'], ['ik-x', 'scribble']].forEach(([id, kind]) => $('#' + id).addEventListener('click', () => propose(kind, st.sel)));
+  $('#ik-e').addEventListener('click', () => { if (!st.cable) return; st.rev++; draw(); say2('Edited in Notes: “' + esc(trim(N[st.cable.blk])) + '”. The cable carried the change into the Browser pane at once. Scribble across the seam to cut it.'); });
+  window.addEventListener('resize', drawCable);
   board.addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && st.last) { e.preventDefault(); apply('ik-undo'); } });
   draw();
 }

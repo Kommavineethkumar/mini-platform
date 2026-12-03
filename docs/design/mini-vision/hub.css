@@ -14,6 +14,9 @@
   --accent-wash:light-dark(rgba(47,111,228,.10),rgba(110,160,255,.14));
   --wild:light-dark(#b4480a,#ffa766);
   --wild-wash:light-dark(rgba(219,102,15,.12),rgba(255,167,102,.14));
+  /* the "wild" tag has its own hue (magenta): --wild stays the agent orange inside mocks, so a Wild tag never reads as the agent */
+  --wild-tag:light-dark(#a3157a,#ff8fd6);
+  --wild-tag-wash:light-dark(rgba(190,30,150,.12),rgba(255,120,210,.16));
   --ground:light-dark(#2b6cb0,#6aa8ff);
   --ground-wash:light-dark(rgba(23,133,66,.11),rgba(80,200,130,.14));
   --ground-ink:light-dark(#146c37,#6fd9a0);
@@ -64,7 +67,7 @@ code,.mono{font-family:var(--mono);font-size:.92em}
 .concept .sub{max-width:68ch;color:var(--ink-2);margin-bottom:20px}
 
 .tag{display:inline-flex;align-items:center;height:22px;padding:0 9px;border-radius:999px;font:600 11px/1 var(--mono);letter-spacing:.06em;text-transform:uppercase}
-.tag.wild,.tag[data-kind=wild]{background:var(--wild-wash);color:var(--wild)}
+.tag.wild,.tag[data-kind=wild]{background:var(--wild-tag-wash);color:var(--wild-tag)}
 .tag.grounded,.tag[data-kind=grounded]{background:var(--ground-wash);color:var(--ground-ink)}
 .pill{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px;border-radius:999px;background:var(--surface-2);border:1px solid var(--hair);font-size:12px;color:var(--ink-2)}
 .pill.accent{background:var(--accent-wash);border-color:transparent;color:var(--accent)}

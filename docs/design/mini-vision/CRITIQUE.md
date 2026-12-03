@@ -189,3 +189,80 @@ These gaps are mostly where grounded, boring flows live. A browser's identity us
 ## Recommendation, in one line
 
 Keep the grounded five for trust, but pair each with one of the S4 ideas on the same foundation so the first release is not only polite: Rooms plus Kin; Trust ledger plus Visible hands (grab to steer); the bar plus Change it by pointing; What it can touch plus X-ray; and use Living seams plus Patch cables as the single "nobody has this" demo.
+
+## 7. Second pass (after the revisions)
+
+Method: read sections 1 to 6, PRODUCT.md "What changed after the critique", the 14 concept sections and the JS behind each mock (traced by reading; no browser exists here either, so nothing was rendered or executed), both build specs, and grepped the changed pages. Scores use the section 2 scale, still stingy: nothing earns a 5.
+
+### 7.1 The 14 new concepts
+
+| Concept | S | U | F | Closest existing thing, honestly |
+| --- | :-: | :-: | :-: | --- |
+| shell#demo-nobody (Living seams + Patch cables) | 4 | 3 | 2 | Google Sheets IMPORTHTML and Excel web queries (live link, no pane gesture), Node-RED, Shortcuts. Not a new concept: a staging of two existing S4s, on a three-row fixture. |
+| start#mise (Mise en place) | 3 | 4 | 4 | iOS Focus automations that open apps, Edge Workspaces, Siri Suggestions. New: it arranges panes and is one undo. |
+| agent#probation | 4 | 4 | 3 | Android auto-reset of unused permissions (the reverse direction), Claude Code allow-lists. Nothing grows autonomy from a rewind record. F3, not 4: the ACP "Allow for this task" gap means Mini cannot bound those yeses. |
+| command#pointer-tail | 4 | 3 | 3 | Windows and macOS busy cursors, Figma cursors (others only), Dynamic Island. New: a held, braided status that is a control. Cost is L, not M. |
+| command#recall (Half-remembered) | 3 | 4 | 3 | Google Drive search chips (type, owner, date), Spotlight, Rewind.ai. New: per-clue confidence and "Not it" loosening. |
+| browse#look-again | 3 | 4 | 4 | Chrome/Edge price-drop chip in the omnibox, Distill, Visualping. New: any page, in the bar, Enter opens at the change. |
+| apps#shutter | 3 | 3 | 3 | iOS Focus status and Slack DND, both with a free "Notify anyway". New: a visible shutter in the sender's composer and a scarce daily knock. |
+| apps#cue-sheet | 3 | 4 | 2 | Miro "Bring everyone to me" and Talktrack, Figma spotlight, Zoom agenda. New: whole-desk follow across apps plus a per-cue agent brief. |
+| portal#dryrun | 3 | 4 | 3 | Entra Conditional Access report-only and What If, Okta policy simulation, AWS IAM Access Analyzer policy generation. New: plain-sentence draft replayed on 30 days, every count a button. |
+| settings#premended | 3 | 4 | 3 | VS Code and IntelliJ Refactor Preview (checkbox per change), Windows 11 cleanup recommendations. New: applied to OS and app errors, with a success check. |
+| mobile#cairn | 3 | 3 | 3 | Apple Handoff, send-tab-to-device, Pocket/Notes bookmarks. New: marks inside a pane, both directions, with a "since you left" line. |
+| mobile#ink-commands | 3 | 3 | 2 | Google Circle to Search, iPadOS Scribble (scratch out to delete), Samsung Air Command. New: the arrow into another pane. |
+| frontier#copy-as-call | 3 | 4 | 3 | Blender (tooltips show the Python), Emacs describe-key, Chrome Copy as cURL, Maya script echo. New: the approval card travels to the terminal and phone. |
+| frontier#rehearsed-update | 4 | 3 | 2 | Shadow-traffic replay in server infra, Chrome Beta, Homebrew rollback. Nothing does it on a desktop user's own day. |
+
+Mean of the 14: Surprise 3.3, Usefulness 3.6, Feasibility 2.9. Four reach S4 (demo, Probation, Pointer tail, Rehearsed update). The revisions mostly moved 1s and 2s to 3s; the hub is now "familiar with a strong second layer" rather than "surprising".
+
+### 7.2 Did the replacements beat what they replaced?
+
+- Shutter over Quiet focus and Focus dims (S1 to 3): yes, the contract is new. But a knock lights a rim and the message waits in the shore, so the receiver has nothing to do with a knock; it is a glow plus a quota.
+- Cairn over Hand-off and Pick up (S1 to 3): partly. Manual stones are a better object but drop the part Vinny would notice: it no longer happens by itself ("Mini guesses nothing"), and four other pages still describe the old automatic note (see 7.5).
+- Ink commands over Rooms on a tablet (S1 to 3): yes, but the mock's own classifier misreads the headline gesture (7.5).
+- Pointer tail over One island (S2 to 4): yes on surprise; it costs L not M, and folds into the island after 3 s of stillness, which is when you are reading.
+- Mise en place over The next thing (S2 to 3): yes, an arrangement beats a card list; the "read-only" claim leaks (opening a call page is a page load).
+- Probation beside the Trust ledger (S2 to 4): yes as an addition, but as revised it breaks two rules of the trust spec (7.5).
+- Pre-mended over Kind failures (S2 to 3): yes, the per-line tick with a working "Apply" is a real control; two of its three examples are wrong (7.5).
+- Dry-run the past over Policy you can read (S2 to 3): yes, the strongest replacement for usefulness; "exact" counts only hold for rules that tighten.
+
+Gaps from section 5: address bar (Look again) is filled only at the suggestion list, not URL entry or tab search; search and recall (Half-remembered, 9 fixture items), collaboration (Cue sheet, meetings only), developer (Copy as call) and updates (Rehearsed update) are filled. Gap 4 (Notes, Editor, Files as work objects: revisions, reviewing an agent's edit) is still empty.
+
+### 7.3 For S3 or below: one sharp suggestion (a control, not a picture)
+
+- Mise en place: make the because line the rule. Click "call in 12 min" and it unfolds into an editable rule; drag any pane you arranged by hand onto it to rewrite what that trigger opens. Rules are the same object as a Cue sheet cue.
+- Half-remembered: make "Beside it" the primary clue and let people draw it: sketch two boxes (a table left, Atlas notes right) and match against recorded pane layouts. Only a split-pane product records adjacency.
+- Look again: make every link a Look-again link. A visited link wears "2 changes since Tue"; Enter or a click opens it at the change. It is `:visited` rebuilt as a diff.
+- Shutter: let the sender "Ask her desk" before spending a knock: the shutter's agent answers from docs Asha already shared, with citations, or says "she can answer after 11:40". Interrupting becomes the fallback.
+- Cue sheet: make the minutes scrubbable. Drag along them and every desk replays its arrangement and the agent's brief as it was at that line (Fork the moment, scoped to a meeting).
+- Dry-run the past: "Ask the people it would have hit". Each affected member gets a read-only preview of the card they would have seen and one tap, "this would have broken my work", which feeds the count before Publish.
+- Pre-mended: add "Try it on a copy". Mini applies the staged fix to a clone, re-runs the thing that failed, and only then enables Apply, with pass or fail per line (reuse the Rehearsed update engine).
+- Cairn: a stone with a trigger. "Wake me on the phone when the build finishes or Marco replies", then it carries "what changed" and a one-tap first move that stages the Mac pane read-only.
+- Ink commands: an arrow between panes wires a live cable (Patch cables), not a one-time copy, and a scribble across the seam cuts it. Ink becomes the way to plug and cut.
+- Copy as call: paste a line back and Mini performs it with Visible hands over the real controls, asking its own four-cell card. A shared line is then a demonstration, not a script.
+
+### 7.4 What to put in front of a skeptical audience first
+
+Look again. A skeptic can judge it in 20 seconds on pages they read daily ("2 changes since Tuesday", Enter opens there). It needs no agent, no org and no other Mini feature, it is cheap (M, a reader extract already exists in `apps/browser/src/core/reader.ts`), and its mock logic holds up on a believable fixture. Save the cable demo for the close: it is the stronger "huh", but a skeptic will ask which real app has typed ports. Caveat to say out loud: it stores page text on disk for 30 days.
+
+### 7.5 Remaining contradictions and broken promises
+
+1. Two Cairns. index.html "Close the laptop and Mini leaves a two-line note of where your head was"; story.html "Mini writes a two-line note at her exact stopping point"; settings.html and language.html still say "Cairn is a two-line note Mini writes at your ... stopping point". mobile.html: "A stone is a deliberate act" and "so Mini guesses nothing".
+2. Send and Always. language.html "send, pay and delete never offer Always"; PRODUCT.md repeats it. TRUST-SPEC.md 5.4: `Send message | - | O T· A D | O D`, and trust-spec.html line 280 `send: { medium: 'O T· A D'`. Its own check (line 633) tests delete and share only. Mocks (Copy as call: "A send gets no 'for this task' or Always button") disagree with the spec.
+3. Probation against the trust spec. agent.html: "Because the last N runs went clean ... it runs without asking", escalated silently with no card and no end. TRUST-SPEC.md rule 8 "Every lasting yes has an end", rule 6 "Only the person decides". Section 3.6 of this critique had Mini proposing a longer leash; the revision made it automatic. Neither spec mentions Probation or Kin (0 hits each) although index FIRST says "Build-ready spec included" for both pairs.
+4. Undo horizons. language.html: "Undo for 10 seconds (an unsent message)", "10 min", "30 days". frontier.html still says "Undo for 30 seconds: unsend" (three places), "Undo for 7 days" (Rehearsed update), shell.html "Undo for 4 hours". "Undo for 30 days" on Files moves (settings.html Pre-mended, agent.html Probation) has nothing under it: PRODUCT.md says Files has no Trash.
+5. Pre-mended examples. settings.html: "Move 3 old downloads to the Bin ... Undo for 30 days" and "Freed 2.4 GB". Files in a Bin that stays recoverable for 30 days do not free disk. The proxy example, "Go direct for this one site", has no org-policy check, against the hub's own "an org cap still wins".
+6. Look again state. browse.html: "readable-text snapshot per page when you leave" against "only then takes the new version", and the mock clears the marks the instant Look again is pressed. Leaving would overwrite the baseline.
+7. Half-remembered storage. command.html: "It keeps no page snapshots, which is exactly why it works where Tape was cut", yet browse.html keeps page text for 30 days. Its clues (shape: table or chart, who) are not in its listed metadata "(title, kind, time, which panes were beside it)".
+8. Dry-run privacy. portal.html: "never a per-person history: events name the member only to the admin ..." while the mock lists "Dana O. · Installed ..." and "N of 58 members would have noticed". It also cannot replay a loosening rule: blocked attempts are not in the log.
+9. Ink arrow. mobile.html `classify` tests strike (`h < 18 && w > 50`) before arrow, so a level arrow from Notes across into Browser is read as "Cut this line". Only the confirm step prevents damage.
+10. Modifier hold. command.html "hold Alt for 0.5 s to unfurl" (Pointer tail), frontier.html "Call view (hold ⌥)", settings.html "macOS: ⌥" for pointing mode: three meanings for one hold.
+11. Pointer tail's premise. command.html: status "lives where you are looking", then "folds into the island after 3 s of stillness".
+12. Cue sheet mock. apps.html: "You are Maya, the host" yet the desks are Maya (host), Dev and "You".
+13. Position capture is unconfirmed. ROOMS-SPEC.md G2: "whether the first-party apps already write scroll or position into params is not confirmed", while start.html Mise leans on "existing ... scroll-to-anchor moves" and Cairn on "the same per-pane position the sidebar saves for a Room".
+14. Stale counts and names. index.html "Eight wild ideas" and PRODUCT.md "eight wild ideas ... Standing in a Room" against frontier.html "Ten bets" and "Standing in the Commons". "Room" leaks in story.html "The start page is a room with the light of the hour". Dusk is "rose" (language.html) and "plum with a sea-glass teal accent" (settings.html). FIRST costs understate: Pre-mended S (page says M), bar with Pointer tail M (tail is L), Trust with Probation S (Probation is M).
+15. Smaller: FLOWS.md LIB-10 already names an app "Probation and rollback". Hub chrome `--wild` is the agent orange (`#b4480a`), so every Wild tag spends the agent's colour. Rehearsed update promises "Your data was not touched" on rollback without mentioning schema migrations. Tide says a request "can only be answered or snoozed", which is Later in another word. SHL-35 is proposed and not in FLOWS.md. Checked and fixed: the agent is orange in command.html; old verbs survive only in portal.html's admin Approve and Reject.
+
+### 7.6 Hub scores after the revisions
+
+Remove the 7 superseded concepts (Quiet focus, Focus dims, Pick up, Hand-off, The next thing, Policy you can read, Kind failures), add the 14: 82 concepts, Surprise 2.8 (was 2.6), Usefulness 3.4 (3.4), Feasibility 3.2 (3.3). Also dropping the 4 parked ones the index no longer lists (Chrome on demand, Tape, pond, org at a glance): 78 concepts, S 2.8, U 3.5, F 3.2. Concepts at S2 or lower fall from 34 to 27; at S4 rise from 9 to 13; still no 5. The build-first five, scored as pairs (sensible half plus the surprising half): Surprise 3.2 (was 2.6), Usefulness 4.3, Feasibility 3.3; the surprising halves alone average 3.6. Verdict: the pairings fix the surprise gap on paper, but the surprising halves are the ones the specs do not cover and the ones with the most contradictions above.

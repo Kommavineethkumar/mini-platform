@@ -223,9 +223,31 @@
     </div>
   </section>
 
+  <section class="concept" id="earned-leash">
+    <div class="concept-head"><h2>Earned leash</h2><span class="tag wild">Wild</span></div>
+    <p class="sub">The ledger can propose a wider yes from a clean record. It never widens by itself: every widening is a card you accept, every widened line ends within 30 days, and a rewind or a refusal shortens it at once and says why. Concept page: Agent and access, Earned leash.</p>
+    <div class="t-tablewrap"><table class="t-mx" id="el-map">
+      
+      <tr><th scope="col">Leash</th><th scope="col">Ledger line</th><th scope="col">Ends</th></tr>
+      <tr><th scope="row">1, asks every time</th><td>No line, or an ask rule</td><td>n/a</td></tr>
+      <tr><th scope="row">2, asks once per task</th><td>You line, ask, bound to the place (T&middot;), meta.leash 2</td><td>30 days, never more</td></tr>
+      <tr><th scope="row">3, runs without asking</th><td>You line, allow, only where the matrix has A, meta.leash 3</td><td>30 days, never more</td></tr>
+    </table></div>
+    <ul class="t-inv" id="el-inv"></ul>
+    <p class="t-sum">Counters per line: uses, rewinds, clean streak, cool-down. Events are appended to leash_history, so the counters can always be re-derived. Proposals show in the main window, the ledger and the Requests page only, never on the island, phone or inside a run.</p>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>The person who is tired of the same yes every Monday and still wants the last word.</p></div>
+      <div><h4>Why it surprises</h4><p>Trust is offered by the record and accepted by you, then ends by itself. A rewind takes it back the same minute, with the sentence that says why.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>The pane header shows that app's leash glyph; the end date is on hover and focus.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Harness lines are never proposed, since Mini cannot see or end them</li><li>Send and delete stop at asks once per task</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">M</span> One history table, one pure function, one card; steps 9b and 9c.</p></div>
+      <div><h4>Platforms</h4><p>Decided only in the main window and Settings. Organisation ceilings hide the proposal.</p></div>
+    </div>
+  </section>
+
   <section class="concept" id="build">
     <div class="concept-head"><h2>Build steps</h2><span class="tag grounded">Grounded</span></div>
-    <p class="sub">Thirteen PRs. Steps 1 to 4 ship the card alone, 5 to 9 ship the ledger. Ticks stay in this browser only.</p>
+    <p class="sub">Fifteen PRs. Steps 1 to 4 ship the card alone, 5 to 9 ship the ledger, 9b and 9c add the Earned leash on top of it. Ticks stay in this browser only.</p>
     <div class="t-prog"><span class="pill accent" id="bp-count"></span><button class="btn ghost" id="bp-reset" type="button">Reset ticks</button></div>
     <div id="bp-list"></div>
     <div class="rationale">
@@ -277,7 +299,7 @@
   ];
   // The matrix. T· means the task yes is bound to the place in the Where cell. Same table lives in trustModel.ts and card.rs.
   const MATRIX = {
-    send: { medium: 'O T· A D', high: 'O D' }, pay: { high: 'O D' },
+    send: { medium: 'O T· D', high: 'O D' }, pay: { high: 'O D' },
     delete: { medium: 'O T· D', high: 'O D' }, edit: { low: 'O T A D', medium: 'O T· A D', high: 'O D' },
     run: { low: 'O T A D', medium: 'O T· D', high: 'O D' }, site: { low: 'O T· A D', medium: 'O T· D', high: 'O D' },
     share: { medium: 'O T· D', high: 'O D' }, install: { medium: 'O D', high: 'O D' },
@@ -434,7 +456,6 @@
 
   // ---------- sheet (Wild) ----------
   const SHEET = {
-    send: { verb: 'send mail to', where: ['accounts@northwind.example', 'northwind.example'] },
     edit: { verb: 'edit files in', where: ['~/Projects/mini-docs/tests', '~/Projects/mini-docs'] },
     run: { verb: 'run', where: ['git status', 'git status and git log'] },
     site: { verb: 'open', where: ['shop.example/orders', 'shop.example'] },
@@ -630,13 +651,20 @@
       ['High risk never offers a task or always button', all.filter(x => x[1] === 'high').every(x => !x[2].some(c => c.startsWith('T') || c === 'A'))],
       ['Pay and install never offer a task or always button', all.filter(x => x[0] === 'pay' || x[0] === 'install').every(x => !x[2].some(c => c.startsWith('T') || c === 'A'))],
       ['Send, share and delete task yeses are bound to a place', all.filter(x => ['send', 'share', 'delete'].includes(x[0])).every(x => !x[2].includes('T'))],
-      ['Delete, share and send-to-anyone never offer always from a card', all.filter(x => ['delete', 'share'].includes(x[0])).every(x => !x[2].includes('A'))],
+      ['Send, pay, delete and share never offer always, at any risk', all.filter(x => ['send', 'pay', 'delete', 'share'].includes(x[0])).every(x => !x[2].includes('A'))],
       ['A page-asked card offers only once and don\'t allow', all.every(x => { const o = offersFor(x[0], x[1], { injection: true }); return o.every(c => c === 'O' || c === 'D'); })],
       ['Pay with no stated amount offers only don\'t allow', offersFor('pay', 'high', { noAmount: true }).join('') === 'D'],
       ['A harness card never offers always', all.every(x => !offersFor(x[0], x[1], { harness: true }).includes('A'))]
     ];
     const ul = $('inv'); ul.replaceChildren();
     for (const c of checks) ul.appendChild(h('li', {}, h('span', { class: c[1] ? 'ok' : 'bad', text: c[1] ? '✓ ' : '✗ ' }), c[0]));
+    // Earned leash ceiling comes from the same table: 3 if A, 2 if T or T·, else 1.
+    const cap = (k, r) => { const m = valid(k, r) ? MATRIX[k][r].split(' ') : []; return m.includes('A') ? 3 : (m.includes('T') || m.includes('T·')) ? 2 : 1; };
+    const lc = [
+      ['Earned leash: send and delete never reach level 3', ['medium', 'high'].every(r => cap('send', r) < 3 && cap('delete', r) < 3)],
+      ['Earned leash: pay, install and anything high get no proposal', all.filter(x => x[0] === 'pay' || x[0] === 'install' || x[1] === 'high').every(x => cap(x[0], x[1]) === 1)]
+    ];
+    const el = $('el-inv'); if (el) { el.replaceChildren(); for (const c of lc) el.appendChild(h('li', {}, h('span', { class: c[1] ? 'ok' : 'bad', text: c[1] ? '✓ ' : '✗ ' }), c[0])); }
   }
 
   // ---------- build steps ----------
@@ -651,7 +679,9 @@
       ['Task yes bound to a place (allow_task_where), 8 hour cap', 'dispatch.rs, request_take_allowance_at'],
       ['Trust read model and GET /api/v1/trust', 'crates/mini-host/src/trust.rs'],
       ['Revoke, restore, add a line, tombstones', 'trust.rs, api.rs'],
-      ['Ledger screen above Rules in Agent and access', 'settings/TrustLedger.tsx']]],
+      ['Ledger screen above Rules in Agent and access', 'settings/TrustLedger.tsx'],
+      ['Earned leash, host: leash_history, leashProposal, maxLeash from the matrix, accept and decline, rewind shortens', 'mini-host/src/leash.rs, trust.rs, rewind-files.ts, trustModel.ts', '9b'],
+      ['Earned leash, ledger and card: proposal card, because line, leash glyph, end date on the row', 'TrustLedger.tsx, ApprovalCard.tsx, trustLogic.ts', '9c']]],
     ['Then', [
       ['Harness integration: structured input, harness lines, end_thread', 'acp_turn.rs, claude_runtime.rs, acp_session.rs'],
       ['Guests: connect card, per-pane scope, session timer', 'api.rs, crates/mini-mcp'],
@@ -662,18 +692,18 @@
   const store = { get() { try { return JSON.parse(localStorage.getItem('trust-spec-ticks') || '{}') || {}; } catch (e) { return {}; } }, set(v) { try { localStorage.setItem('trust-spec-ticks', JSON.stringify(v)); } catch (e) { /* storage may be blocked */ } } };
   function renderSteps() {
     const root = $('bp-list'); root.replaceChildren();
-    let n = 0, done = 0;
+    let n = 0, done = 0, total = 0;
     for (const g of STEPS) {
       root.appendChild(h('div', { class: 't-grp', text: g[0] }));
       const ol = h('ol', { class: 't-steps', start: n + 1 });
       for (const s of g[1]) {
-        n++; const id = 's' + n; const on = !!ticks[id]; if (on) done++;
+        const lab = s[2]; if (!lab) n++; const id = 's' + (lab || n); const on = !!ticks[id]; if (on) done++; total++;
         ol.appendChild(h('li', { 'data-done': String(on) }, h('input', { type: 'checkbox', id: 'c-' + id, 'data-id': id, checked: on, 'aria-labelledby': 'l-' + id }),
-          h('label', { for: 'c-' + id, id: 'l-' + id }, h('span', { class: 'st', text: n + '. ' + s[0] }), h('span', { class: 'fs', text: s[1] }))));
+          h('label', { for: 'c-' + id, id: 'l-' + id }, h('span', { class: 'st', text: (lab || n) + '. ' + s[0] }), h('span', { class: 'fs', text: s[1] }))));
       }
       root.appendChild(ol);
     }
-    $('bp-count').textContent = done + ' of ' + n + ' steps ticked';
+    $('bp-count').textContent = done + ' of ' + total + ' steps ticked';
   }
   $('bp-list').addEventListener('change', e => {
     const c = e.target.closest('input[data-id]'); if (!c) return;

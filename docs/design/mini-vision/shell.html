@@ -203,7 +203,7 @@
         <div>
           <div class="panel" aria-live="polite"><h5>Why it looks like this</h5><ul class="it-why" id="it-why"></ul></div>
           <div class="it-alt" id="it-alt" role="group" aria-label="Other arrangements"></div>
-          <div style="margin-top:10px"><button class="btn" type="button" id="it-undo">Undo arrangement</button> <span class="pill">Undo for 4 hours</span></div>
+          <div style="margin-top:10px"><button class="btn" type="button" id="it-undo">Undo arrangement</button> <span class="pill">Undo for 1 day</span></div>
         </div>
       </div>
     </div>
@@ -245,13 +245,13 @@
     <div class="stage">
       <div class="rw-win" id="rw-win"></div>
       <div class="rw-scrub"><label class="fx-lb" for="rw-range" style="font:600 12px var(--font)">Fork the moment &middot; desk scope <span class="pill" id="rw-when">now</span></label><input type="range" id="rw-range" min="0" max="5" value="5" step="1" aria-label="Moment on the desk, desk scope"><ol class="rw-ticks" id="rw-ticks"></ol></div>
-      <div class="ctl" style="margin:10px 0 0"><button class="btn primary" type="button" id="rw-go" disabled>Step back into it</button><span class="pill" id="rw-hz">Undo for 4 hours</span><span class="win-note" style="margin:0" id="rw-say" aria-live="polite">Drag the slider. Only arrangement is recorded, never what is in the panes.</span></div>
+      <div class="ctl" style="margin:10px 0 0"><button class="btn primary" type="button" id="rw-go" disabled>Step back into it</button><span class="pill" id="rw-hz">Undo for 1 day</span><span class="win-note" style="margin:0" id="rw-say" aria-live="polite">Drag the slider. Only arrangement is recorded, never what is in the panes.</span></div>
     </div>
     <div class="rationale">
       <div><h4>Who it's for</h4><p>Anyone who lost a good arrangement to one wrong drag, and teams who want to go back to how the desk was before stand-up.</p></div>
       <div><h4>Why it surprises</h4><p>A time scrubber for a window layout: you see the past desk laid over the present before you commit, instead of tapping undo and hoping. Nearest: macOS Time Machine and Chrome&rsquo;s restore-last-session; neither lets you lay the past over the present first.</p></div>
       <div><h4>Open app &amp; split panes</h4><p>Records columns, weights, dock, pop-outs and which view sits where, not content. If an app was removed since, its slot returns as a ghost with Install.</p></div>
-      <div><h4>Trade-offs</h4><ul><li>Desk scope stores view ids, not page titles, and keeps 4 hours; the run and everything scopes of Fork the moment keep a day</li><li>Desk scope does not reopen documents; the wider scopes do, and files keep their own checkpoints</li><li>Restoring is itself a step you can undo, for 4 hours</li></ul></div>
+      <div><h4>Trade-offs</h4><ul><li>Desk scope stores view ids, not page titles, and keeps a day of arrangements (the scrubber opens on the last hour); the run and everything scopes of Fork the moment keep a day too, but of much heavier state</li><li>Desk scope does not reopen documents; the wider scopes do, and files keep their own checkpoints</li><li>Restoring is itself a step you can undo, for 1 day</li></ul></div>
       <div><h4>Build cost</h4><p><span class="cost">M</span> The history stack already exists; add timestamps, retention, and the scrubber UI.</p></div>
       <div><h4>Platforms</h4><p>Same. Pop-out positions restore per display; on Linux Wayland apps cannot place windows, so pop-outs return unplaced.</p></div>
     </div>
@@ -400,7 +400,7 @@
   // ---------------------------------------------------------------- 1 intent tiling
   {
     const APPS = { notes: ['Notes', 'write|writing|draft|notes?|brief'], browser: ['Browser', 'research|read|reading|sources?|browse|web|browser'], editor: ['Editor', 'code|coding|debug|edit|editor|review'], agent: ['Agent', 'agent|ask|assistant'], term: ['Terminal', 'terminal|run|tests?|shell|logs?'] };
-    const ROLE = { notes: 'you type here, so it gets the room', browser: 'a source you read while you work stays readable', editor: 'the thing you are changing', agent: 'it helps without taking the stage', term: 'output you glance at' };
+    const ROLE = { notes: 'you type here, so it gets the most space', browser: 'a source you read while you work stays readable', editor: 'the thing you are changing', agent: 'it helps without taking the stage', term: 'output you glance at' };
     const EX = ['write with research beside', 'debug with agent below', 'review with browser and terminal', 'just the browser', 'notes and browser, even'];
     let plan = null, hist = [];
     $('#it-ic').innerHTML = K.ic('spark', 16);
@@ -493,7 +493,7 @@
       $('#rw-when').textContent = i === 5 ? 'now' : s.t; $('#rw-go').disabled = i === 5; $('#rw-say').textContent = i === 5 ? 'Drag the slider. Only arrangement is recorded, never what is in the panes.' : `${s.t}: ${s.l}. Dashed outline means this is the past; nothing has changed yet.`; };
     $('#rw-range').addEventListener('input', e => sel(+e.target.value));
     $('#rw-ticks').addEventListener('click', e => { const b = e.target.closest('button'); if (b) sel(+b.dataset.i); });
-    $('#rw-go').addEventListener('click', () => { const s = SN[cur]; const prev = now; now = { t: 'now', l: 'Stepped back to ' + s.t, cols: s.cols, dock: s.dock }; sel(5); $('#rw-win').insertAdjacentHTML('beforeend', K.toast('Back to how it was ' + s.t, 'Undo', { btn: 1, hz: '4 hours' })); $('#rw-win .sx-toast button').addEventListener('click', () => { now = prev; sel(5); }); });
+    $('#rw-go').addEventListener('click', () => { const s = SN[cur]; const prev = now; now = { t: 'now', l: 'Stepped back to ' + s.t, cols: s.cols, dock: s.dock }; sel(5); $('#rw-win').insertAdjacentHTML('beforeend', K.toast('Back to how it was ' + s.t, 'Undo', { btn: 1, hz: '1 day' })); $('#rw-win .sx-toast button').addEventListener('click', () => { now = prev; sel(5); }); });
     sel(5);
   }
 

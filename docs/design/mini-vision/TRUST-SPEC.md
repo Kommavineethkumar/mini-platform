@@ -182,7 +182,7 @@ Legend: **O** Allow once, **T** Allow for this task, **T·** Allow for this task
 
 | Kind | Low | Medium | High |
 | --- | --- | --- | --- |
-| Send message | - | O T· A D | O D |
+| Send message | - | O T· D | O D |
 | Pay | - | - | O D |
 | Delete | - | O T· D | O D |
 | Edit file | O T A D | O T· A D | O D |
@@ -199,7 +199,7 @@ Why these cells:
 - **High risk gets only once-yeses.** A lasting yes at high risk is made in the ledger (section 6.8), with the scope typed out, an expiry of at most 30 days and a typed confirm. That breaks the muscle memory of clicking the biggest button.
 - **Pay is never task-wide.** Pay and install never offer T or A from the card. A capped pay line ("up to £50 to Northwind Print, 7 days") is a ledger-created line (open question 10.2).
 - **T· is not T.** For send, share, delete, open site and the medium rows, the task yes is bound: `allow_task_site` generalised to `allow_task_where` (alias kept), covering that action on that exact host, recipient domain or folder only (PR 6). The bound place is spoken on the button.
-- **Always is only offered where undo or scope is bounded.** Edit and guest-pane and low-risk site/run can hold a lasting line. Delete, share, pay, install, and high anything cannot, from a card.
+- **Always is only offered where undo or scope is bounded.** Edit and guest-pane and low-risk site can hold a lasting line. Send, pay and delete never offer Always at any risk, and neither do share, install or anything at high risk. From a card, a lasting line for those is not possible; at medium, send and delete still offer a bound task yes (T·), and a ledger-made line (6.8) is the only lasting form, at most 30 days.
 - **Once is always there, and Deny is always there**, first in tab order for high risk.
 - **Flags remove offers.** `injection` (the run was flagged by the guard, `guard.ts`): only O and D. `blocked`: only D. `legacy_expired` (the person's earlier yes expired): all offers stay but the card says so.
 
@@ -504,6 +504,68 @@ States:
 
 Strike announces through a `role="status"` line ("Struck: edit files in ~/Projects/mini-docs. Claude Code will ask next time. Restore"), and the Restore button keeps focus position.
 
+### 6.12 Earned leash
+
+Earned leash is the ledger's living edge: a lasting yes can grow, for a limited time, from the record of how it behaved. It is a *proposal engine on top of the ledger*, not a second permission system. It adds no new kind of line, no new decision and no new way to say yes. (Concept page: `agent.html#earned-leash`, formerly `#probation`; FLOWS LIB-10 uses "Probation" for app versions, which is unrelated.)
+
+**What it may and may not do.**
+
+- It never changes a leash by itself. It computes a *proposal*, a card the person accepts or refuses (rule 6). Nothing widens silently, ever.
+- Every widened line has an end (rule 8). An earned widening is always 30 days, less than the 90-day low-risk default, and cannot be renewed except by a new proposal that the person accepts.
+- It can only shorten on its own: a rewind, a refused card, an expiry, an org ceiling or a guard-flagged run. Every shortening writes the `because` sentence on the line.
+- It never goes past the matrix (5.4). The ceiling for a kind and risk comes from the same table: `maxLeash(kind, risk)` is 3 if the cell has A, 2 if it has T or T· but no A, 1 otherwise. So send and delete stop at 2 (and only at medium), pay, install and anything high are 1 (no proposal at all), and "Always" is never what level 3 means for those kinds.
+
+**Levels, as ledger lines.** The leash level is not a new field of truth; it is read off the line.
+
+| Leash | What the person sees | The line it maps to |
+| --- | --- | --- |
+| 1, asks every time | The default; no widening | No line, or an existing `ask` rule |
+| 2, asks once per task | The first call in a task asks; the yes is a task yes bound to the place (T·), so the rest of that task does not ask | A `you` line with `decision: "ask"` and `meta.leash = 2`, `expiresAt` = accepted + 30 days. The card for the first call offers only "Allow for this task, {place} only" and Deny |
+| 3, runs without asking | Runs inside the place with no card; still shows in Replay | A `you` line with `decision: "allow"`, `meta.leash = 3`, `expiresAt` = accepted + 30 days, only where the matrix has A at that risk |
+
+`harness` lines are excluded: Mini cannot bound or see where Claude Code, Codex or an ACP agent keeps its own lasting yes (section 8, open question 10.6), so it cannot honour an end date there. `org` lines are never proposed. `guest` and `task` lines can earn level 2 for the same session scope only.
+
+**Data it needs** (one small table, beside `rules`):
+
+```ts
+// sdk/types/index.ts: optional, on TrustLine and Rule
+export interface LeashMeta {
+  level: 1 | 2 | 3;
+  since: number;               // when the person accepted this level
+  endsAt: number | null;       // mirrors expiresAt; null at level 1
+  uses: number;                // from approvedBy "rule:<id>" (step 7), since `since`
+  rewinds: number;             // Replay rewinds of a step this line allowed
+  cleanStreak: number;         // uses since the last rewind, a forgiven rewind counts as clean
+  coolUntilClean?: number;     // after "Not now": clean uses still needed before a new proposal
+  proposal?: { to: 2 | 3; because: string; offeredAt: number };
+}
+export type LeashEvent = "used" | "rewound" | "forgiven" | "proposed" | "widened" | "declined" | "shortened" | "expired";
+// leash_history(rule_id, at, event, run_id?, because?)   append-only; counters are derived from it
+```
+
+`uses` already exists (step 7). `rewinds` comes from the Replay checkpoint that already records every undo (`rewind-files.ts`, `snapshots.ts`): each rewound step carries the `approvedBy` of the call that made it, and a step approved by `rule:<id>` or a bound task yes appends `rewound` for that line. A rewind of a step nobody approved (a plain Allow once) does not touch any line.
+
+**Pure function.** `leashProposal(line, history, maxLeash) -> Proposal | null` in `trustModel.ts` (twin in Rust, shared JSON fixture like `offersFor`). Level 1 to 2 needs `cleanStreak >= 3`; 2 to 3 needs `cleanStreak >= 8`; neither when `coolUntilClean > 0`, `maxLeash` is lower, the line is `overridden` by an org ceiling (rule 5), or the run that made the last use was flagged by the guard (rule 3). It returns the `because` sentence from the same counters ("Because the last 9 runs went clean, ..."), so the words and the numbers cannot disagree.
+
+**Events.**
+
+| Event | Effect on the line | Written to the ledger and Activity |
+| --- | --- | --- |
+| Proposal | None. A card waits in the ledger and on the Requests page: four cells (What: widen X to {level}; Where: the line's place; Cost: nothing; Undo: "Ends {date}; a rewind shortens it at once"), buttons "Widen for 30 days" and "Not now", never an Always | `leash.proposed` with the `because` |
+| Accept | Level raised, `expiresAt` = now + 30 days (never longer), `since` = now | `leash.widened`: "You widened this to {level} on {date}. It ends {date}." |
+| Not now | Level unchanged; `coolUntilClean` = 3; if the line is already widened its `expiresAt` becomes `min(expiresAt, now + 7 days)` | `leash.declined`: "Because you said not now, this ends {date} (was {date})." Never repeated for 3 clean uses |
+| Rewind | Level 1 at once, `expiresAt` cleared (the rule becomes `ask` or is tombstoned for 30 days like a strike), `coolUntilClean` = 3 | `leash.shortened`: "Because you rewound it on {date}, it asks every time again." |
+| Forgive | The red tick becomes a ring and counts as clean; it never widens anything | `leash.forgiven` |
+| Expiry | Line ends per rule 8; the ledger shows "Ended {date}. It asks again." | `leash.expired`; counters persist, so Mini may propose again (the ledger's Renew is the same card) |
+
+Strike (6.5) still works on any earned line and is instant; a strike writes no `declined` (you did not answer a proposal) and resets `cleanStreak`.
+
+**Where it shows.** The ledger row gets the leash glyph (three beads), the end date in the existing expiry chip, and the `because` sentence under the line; proposals sit above the list as "1 proposal" cards. In a pane header the glyph is that app's leash, with the end date on hover and focus. Proposals appear only in the main window, the ledger and the Requests page (rule 7): never on the island, menu bar, phone or lock screen, and never inside a run.
+
+**Privacy and org.** Counters live on the device. Admins see policy and Activity, not the ledger (open question 10.8). An org `limit_mode` or `agent.highRisk` ceiling hides the proposal (rule 5).
+
+**Tests (steps 9b and 9c).** `leashProposal` table: streak 2 gives none, 3 gives level 2, 8 at level 2 gives level 3; send and delete never exceed 2; pay, install and anything high give none; `coolUntilClean` blocks; an org ceiling blocks; a flagged run does not count and blocks. A rewind of a step approved by the line shortens it in one transaction, with the `because` row; a rewind of a once-yes touches no line. Accept never sets `expiresAt` beyond 30 days; a line with `meta.leash` and no `expiresAt` is rejected by the host. Decline shortens a widened line to at most 7 days. An expired line asks again. No code path from a page, a file, an agent message or a guard-flagged run can accept a proposal.
+
 ## 7. External MCP agents (Guests)
 
 - **Connect** is a card of kind `connect`: "Connect Claude Code as a guest", Where "Mini · lists apps only until you allow each pane" (what the tool list exposes after approval is unchanged), Undo "Revoke any time". Buttons: Connect, Don't connect. A line `guest` appears, with the token's status; Disconnect is the existing revoke.
@@ -572,7 +634,7 @@ Each step is one PR, behind no flag unless noted. "Tests" are what the PR must a
 
 | # | Step | Files | Tests assert |
 | --- | --- | --- | --- |
-| 1 | **Model, pure.** `ActionKind`, `ApprovalCard`, `Offer`, `TrustLine` types; `offersFor`, `expiryFor`, `sentenceFor`, `riskMap`, `cardFromLegacy`. | `sdk/types/index.ts`, new `ui/shell/src/state/trustModel.ts`, `trustModel.test.ts` | Matrix table equals section 5.4 exactly. Invariants: Once and Deny always present; high risk never has T or A; pay and install never T or A; `injection` flag leaves only O D; `blocked` leaves only D; harness swaps the task label. `sentenceFor` is stable for each kind. |
+| 1 | **Model, pure.** `ActionKind`, `ApprovalCard`, `Offer`, `TrustLine` types; `offersFor`, `expiryFor`, `sentenceFor`, `riskMap`, `cardFromLegacy`. | `sdk/types/index.ts`, new `ui/shell/src/state/trustModel.ts`, `trustModel.test.ts` | Matrix table equals section 5.4 exactly. Invariants: Once and Deny always present; high risk never has T or A; pay and install never T or A; send, pay and delete never have A at any risk; `injection` flag leaves only O D; `blocked` leaves only D; harness swaps the task label. `sentenceFor` is stable for each kind. |
 | 2 | **Host card.** Build `detail.card` at `Verdict::Ask`; risk floor (`max`); Cost and Undo order (5.7); optional `ActionDef.card` hints. | new `crates/mini-host/src/card.rs`, `mini-contract` (hints, card struct), `dispatch.rs` | Notes create: low, undoable. Mail send: high, `no`. Pay without declared amount: `blocked`. Delete: `no`. Run `ls`: readonly; `curl x \| sh`: high. Unknown action: kind `other`, O D. `offersFor` in Rust equals the TS table (shared JSON fixture). Hash-bound `allow_once` unchanged. |
 | 3 | **Card component and dialog.** One `ApprovalCard` (Full and Stacked), replaces the KV table in `RequestReview`; scope sheet stub; guard and focus rules. | new `ui/shell/src/frame/ApprovalCard.tsx` + css, `Overlays.tsx`, `ui/kit` if a shared piece is needed | Four cells in order inside a `dl`; undo glyph plus words; buttons per `offers`; initial focus Don't allow at high; grant buttons disabled for 500 ms after mount and after content change; Esc closes without deciding; legacy request renders with O D only. |
 | 4 | **Thread, island, menu bar.** Compact and Line forms; `inPlace` requires a card and fitting cells; thread card shows What, Where, Undo. | `AskCard.tsx`, `NotchIsland.tsx`, `GlanceSections.tsx`, `glanceModel.ts`, tests beside them | Allow in place only for a card that shows What, Where, Undo and risk below high; Presenting hides; a legacy request shows Review only; the Agent app never calls decide. |
@@ -581,12 +643,14 @@ Each step is one PR, behind no flag unless noted. "Tests" are what the PR must a
 | 7 | **Trust read model.** `GET /api/v1/trust`, `trust.changed`, `uses` and `lastUsedAt` (`approvedBy: "rule:<id>"`), org lines, grants, task lines, chat rules, guests. | new `crates/mini-host/src/trust.rs`, `api.rs`, `ui/shell/src/api/client.ts` | Merge of every source; org lines first and locked; status `expiring` at 3 days; blocks excluded by default; chat rule `ask` and `deny` listed under blocks. |
 | 8 | **Revoke, restore, add line.** `POST /trust/{id}/revoke`, `/restore`, `POST /trust/lines`; tombstones; task `revokedAt`; ledger-only high-risk creation with typed confirm. | `trust.rs`, `api.rs`, `mini-store` | Strike then the next invoke asks; a running tool call is not interrupted; restore covers again; restore after expiry refuses; org line refuses; admin decision creates no line; ledger-made high line is at most 30 days. |
 | 9 | **Ledger UI.** `TrustLedger.tsx` and `trustLogic.ts` above Rules in Agent and access; states of 6.11; strike and restore announcements; export. | `ui/shell/src/pages/settings/TrustLedger.tsx`, `AgentAccess.tsx`, `settingsUi` | Group, sort, search; never-line is amber with Keep and Strike; org row has no button; Strike shows the status message and Restore; empty state copy; export has no inputs. |
+| 9b | **Earned leash, host.** `leash_history` table; counters from `approvedBy` and from Replay rewinds; pure `leashProposal` (TS and Rust with a shared fixture); `maxLeash` from the 5.4 matrix; accept and decline endpoints (`POST /trust/{id}/leash/accept`, `/decline`) that only the main window and Settings may call; rewind, decline and expiry shortening; guard-flagged runs excluded. | `crates/mini-store/src/lib.rs`, new `crates/mini-host/src/leash.rs`, `trust.rs`, `api.rs`, `rewind-files.ts` (emit the rewound step's `approvedBy`), `trustModel.ts` | Proposal table in 6.12; a widened line always has `expiresAt` <= 30 days; send and delete never reach level 3 and pay and install get no proposal; a rewind of a step the line approved shortens it with a `because` row, a rewind of a once-yes touches nothing; decline caps a widened line at 7 days; the proposal endpoints refuse `decidedVia` island, menubar, phone, portal; no proposal while the run is flagged. |
+| 9c | **Earned leash, ledger and card.** Proposal card (four cells, "Widen for 30 days", "Not now"), `because` line and leash glyph on ledger rows and pane headers, "1 proposal" strip, forgive tick; Renew reuses the card. | `ui/shell/src/pages/settings/TrustLedger.tsx`, `trustLogic.ts`, `ApprovalCard.tsx`, pane header glyph | The card has no Always and no button that widens beyond 30 days; the end date is on the row and the chip; a rewind changes the row at once and announces it; a proposal is never shown on the island or phone; the because sentence equals the counters; strike on an earned line writes no `declined`. |
 | 10 | **Harness integration.** `PermissionAsk` gains `tool`, `input`, `cwd`; Claude and Codex fill them; `agent_permission` builds the card with `source: agent`; Lasting records a `harness` line; `Sessions::end_thread`; relabel to "for this conversation". | `acp_turn.rs`, `claude_runtime.rs`, `codex_runtime.rs`, `dispatch.rs`, `acp_session.rs`, `env.rs`, `host.rs` tests | Lasting creates a harness line that dies with the process; strike ends the session (after turn or now); Claude's rules keep `destination: "session"`; Pi has no ask and the ledger says so; the existing `host.rs` expectations (`allow_task` maps to the agent's always) change to the new labels. |
 | 11 | **Guests.** Connect card, per-pane scope rules, `via` tag, session timer on the line; `guest` lines. | `api.rs` (`agent_connect`), `crates/mini-mcp`, `Agents.tsx`, ledger | Connect shows kind `connect`; a pane scope is an `external` rule `notes.*`; strike leaves the session and asks next call; Disconnect still revokes the token. |
 | 12 | **Surfaces.** Phone and lock-screen forms, `DECIDE_SURFACES += phone`, Portal card and no-line rule, Dashboard title-only. | `apps/remote`, `apps/portal`, `apps/dashboard`, `api.rs`, `glanceBoot.ts` | Phone offers once and deny only; biometric on allow, not on deny; Portal admin decision creates no rule; Dashboard cannot allow at medium or high. |
 | 13 | **Migration, nudge, docs.** Legacy banner and bulk 30 days; update CONTRACT § 4, HOST_API (rules, requests, trust), EXTERNAL_AGENTS, AGENT_HARNESSES; the "mark left after a permission" on covered steps. | `TrustLedger.tsx`, `AskCard.tsx`, docs | Existing rules unchanged in effect until acted on; covered step shows the mark and opens the line. |
 
-PRs 1 to 4 are the card; the first useful release is PR 3. PRs 5 to 9 are the ledger. PR 10 should not wait for 9: the harness invisible-yes gap is the worst one.
+PRs 1 to 4 are the card; the first useful release is PR 3. PRs 5 to 9 are the ledger. PRs 9b and 9c (Earned leash, section 6.12) come after the ledger exists and add nothing to the card. PR 10 should not wait for 9: the harness invisible-yes gap is the worst one.
 
 ## 12. What could not be verified
 

@@ -40,6 +40,7 @@
   .pt[data-send=off] .b-enter{display:none}
   .pt-part{position:relative}
   .pt.pointing .pt-part{outline:2px dashed var(--accent);outline-offset:-3px;cursor:crosshair;background-image:linear-gradient(var(--accent-wash),var(--accent-wash))}
+  .pt:not(.pointing) .pt-part:hover{outline:1px dashed var(--hair-2);outline-offset:-3px}
   .pt.pointing .pt-part:hover,.pt.pointing .pt-part:focus-visible{outline-style:solid;outline-width:3px}
   .pt.pointing .pt-part::after{content:attr(data-label);position:absolute;top:4px;right:6px;font:600 10px/1 var(--mono);letter-spacing:.05em;text-transform:uppercase;background:var(--accent);color:var(--on-accent);padding:3px 6px;border-radius:5px;pointer-events:none}
   .pt-pop{position:absolute;z-index:5;width:min(290px,calc(100% - 16px));padding:12px;border-radius:13px;background:color-mix(in srgb,var(--surface) 92%,transparent);backdrop-filter:blur(16px);border:1px solid var(--hair-2);box-shadow:0 18px 44px -10px rgba(0,0,0,.4);display:grid;gap:9px;font-size:12.5px}
@@ -133,6 +134,7 @@
   .pm-l input{width:16px;height:16px;accent-color:var(--accent)}.pm-l .m{color:var(--wild);font-weight:700}.pm-l code{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pm-l em{font-style:normal;color:var(--muted)}
   .pm-l.off{opacity:.5;text-decoration:line-through}
   .pm-4{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;border-radius:9px;overflow:hidden;background:var(--hair);border:1px solid var(--hair);font-size:12px}.pm-4>div{background:var(--surface);padding:6px 9px}.pm-4 small{display:block;font:600 9.5px/1 var(--mono);letter-spacing:.07em;text-transform:uppercase;color:var(--muted);margin-bottom:3px}
+  .pm-tr{margin:0;padding:0;list-style:none;display:grid;gap:3px;font-size:12px}.pm-tr li{display:flex;gap:8px;align-items:baseline}.pm-tr b{font:700 10.5px/1 var(--mono);text-transform:uppercase;letter-spacing:.06em}.pm-tr .ok b,.pm-res.ok{color:var(--ground-ink)}.pm-tr .bad b,.pm-res.bad{color:light-dark(#b3261e,#ff8a80)}.pm-pol{font-size:12px;color:var(--muted);display:flex;gap:6px;align-items:center}
   .pm-ok{padding:10px 12px;border-radius:12px;background:var(--ground-wash);color:var(--ground-ink);display:grid;gap:8px;font-size:13px}
   .pm-old{padding:12px 14px;border-radius:12px;background:var(--surface-2);font:12.5px var(--mono);color:var(--ink-2)}
   @media (max-width:520px){.pm-4{grid-template-columns:1fr}.pm-s{grid-template-columns:1fr}}
@@ -156,9 +158,9 @@
   <!-- 1 -->
   <section class="concept" id="point">
     <div class="concept-head"><h2>Change it by pointing</h2><span class="tag wild">Wild</span></div>
-    <p class="sub">Hold <span class="kbd">⌥</span> and every part of Mini turns into a target. Click one and only that part's settings open, in place. Try the Sidebar, the top band or the text.</p>
+    <p class="sub">Hover any part of Mini and press <span class="kbd">⌘,</span> (the Settings shortcut): instead of the whole Settings window, only that part's settings open, in place. With nothing under the pointer, <span class="kbd">⌘,</span> turns every part into a target and the next click picks one. Try the Sidebar, the top band or the text.</p>
     <div class="stage">
-      <div class="ctl"><button type="button" class="btn" id="pt-key" aria-pressed="false"><span class="kbd">⌥</span> Hold to point (click to keep it on)</button><span class="pill accent" id="pt-count" aria-live="polite">Not pointing</span><span class="hint">Esc closes the popover.</span></div>
+      <div class="ctl"><button type="button" class="btn" id="pt-key" aria-pressed="false" aria-keyshortcuts="Meta+Comma Control+Comma"><span class="kbd">⌘,</span> Point at the parts (click to keep it on)</button><span class="pill accent" id="pt-count" aria-live="polite">Hover a part, press ⌘,</span><span class="hint">Esc closes the popover.</span></div>
       <div class="win cwin pt" id="pt" data-rooms="diagram" data-tabs="room" data-tint="clear">
         <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">Notes &middot; Weekly plan</span></div>
         <div class="pt-body">
@@ -190,7 +192,7 @@
       <div><h4>Open app &amp; split panes</h4><p>The target is the part under the pointer, so each split pane has its own header, text and composer, and the popover names it ("Notes pane"). Apps label their regions through the manifest; shell chrome always works.</p></div>
       <div><h4>Trade-offs</h4><ul><li>Discoverability: needs a one-time hint and a palette command "Change this…"</li><li>Touch uses a two-finger long press</li><li>Apps must opt in to part labels</li></ul></div>
       <div><h4>Build cost</h4><p><span class="cost">M</span> Part registry in the shell, a hit-test overlay and a settings-row filter that Settings search already half has.</p></div>
-      <div><h4>Platforms</h4><p>macOS: ⌥. Windows and Linux: Alt alone opens the menu bar, so hold Alt+Shift. Keyboard users Tab through the parts while pointing mode is on.</p></div>
+      <div><h4>Platforms</h4><p>macOS: <span class="kbd">⌘,</span>. Windows and Linux: <span class="kbd">Ctrl+,</span>. Both are the Settings shortcut, so nothing new is learned; holding &#8997; is never used here because it belongs to Copy as call. With no part under the pointer the shortcut starts pointing mode, and keyboard users Tab through the parts while it is on.</p></div>
     </div>
   </section>
 
@@ -244,7 +246,7 @@
             <div class="lk-row"><span>Look</span><div class="seg" id="lk-seg" role="group" aria-label="Look"><button type="button" data-l="classic" aria-pressed="true">Classic</button><button type="button" data-l="dusk" aria-pressed="false">Dusk</button><button type="button" disabled aria-disabled="true" title="Parked: see What to cut in the design language">Glass · parked</button></div></div>
             <p id="lk-why" style="margin:0;font-size:12px;color:var(--muted)" aria-live="polite">Classic is the default.</p>
           </div>
-          <div class="lk-set"><h4>Dusk changes</h4><ul style="margin:0;padding-left:18px;color:var(--ink-2)"><li>Sidebar becomes a floating rail of Rooms miniatures</li><li>Top band becomes a pill</li><li>Plum with a sea-glass teal accent, in both themes. Never amber: amber means waiting for you</li></ul></div>
+          <div class="lk-set"><h4>Dusk changes</h4><ul style="margin:0;padding-left:18px;color:var(--ink-2)"><li>Sidebar becomes a floating rail of Rooms miniatures</li><li>Top band becomes a pill</li><li>Plum ground with a teal accent, in both themes. Never amber: amber means waiting for you</li></ul></div>
         </div>
         <div class="lk-win" id="lk-win" data-look="classic" aria-label="Preview window">
           <div class="lk-side" aria-label="Sidebar: rooms"><div class="on" title="Room: Weekly plan"><i></i>Weekly plan</div><div title="Room: Docs"><i></i>Docs</div><div title="Room: Release"><i></i>Release</div><div title="Room: Mail"><i></i>Mail</div></div>
@@ -296,20 +298,20 @@
   <!-- 5a pre-mended -->
   <section class="concept" id="premended">
     <div class="concept-head"><h2>Pre-mended</h2><span class="tag wild">Wild</span></div>
-    <p class="sub">The error arrives with the fix already staged: a diff of exactly what Mini would change, an Undo cell with its horizon, and a tick beside every line so you can cut the fix down before it runs. Nothing is applied until you press Apply, and if your edits make the fix too small to work, Apply says so instead of failing later.</p>
+    <p class="sub">The error arrives with the fix already staged: a diff of exactly what Mini would change, an Undo cell with its horizon, and a tick beside every line so you can cut the fix down before it runs. Nothing is applied until you press Apply, and Apply stays off until &ldquo;Try it on a copy&rdquo; has passed: Mini applies the staged lines to a clone, re-runs the thing that failed, and shows pass or fail per line. If your edits make the fix too small to work, the copy fails and Apply stays off instead of failing later.</p>
     <div class="stage">
       <div class="ctl"><div class="seg" id="pm-pick" role="group" aria-label="Failure"></div><div class="seg" id="pm-mode" role="group" aria-label="Wording"><button type="button" data-m="old" aria-pressed="false">Today</button><button type="button" data-m="new" aria-pressed="true">Pre-mended</button></div></div>
       <div class="pm"><div id="pm-card" aria-live="polite"></div></div>
     </div>
     <div class="rationale">
       <div><h4>Who it's for</h4><p>Anyone who has been told what broke and then left to work out the fix, and anyone who has let a tool &ldquo;fix it&rdquo; without seeing what it would touch.</p></div>
-      <div><h4>Why it surprises</h4><p>An error becomes an offer you can inspect and edit: the fix is a diff with a checkbox per line, so you shrink it, see whether it still works, and apply it with an undo that says how long it lasts.</p></div>
-      <div><h4>Why nobody has this</h4><p>The nearest thing is a code editor&rsquo;s quick-fix lightbulb, which applies a fix blind and only inside code; no browser or OS error dialog stages an editable diff of its own repair, and none shows whether your edited fix still clears the problem.</p></div>
-      <div><h4>What it needs</h4><p>The technical bet: each of the 21 error states gets a repair planner that returns a dry-run change set (the same contract Replay checkpoints use), a size or success check, and an undo horizon. The agent writes the wording; the planner decides whether a fix exists. With no model connected the card still shows the staged diff, only the offer sentence is hidden.</p></div>
+      <div><h4>Why it surprises</h4><p>An error becomes an offer you can inspect and edit: the fix is a diff with a checkbox per line, so you shrink it, try it on a copy to see whether it still works, and only then apply it with an undo that says how long it lasts (or says it can&rsquo;t be undone).</p></div>
+      <div><h4>Why nobody has this</h4><p>The nearest thing is a code editor&rsquo;s quick-fix lightbulb, which applies a fix blind and only inside code; no browser or OS error dialog stages an editable diff of its own repair, and none re-runs the failure on a copy of your system with your edited fix before it lets you apply.</p></div>
+      <div><h4>What it needs</h4><p>The technical bet: each of the 21 error states gets a repair planner that returns a dry-run change set (the same contract Replay checkpoints use), a size or success check, an undo horizon from the ladder, and a clone to try it on (the same engine as Rehearsed update). Org policy is checked before anything is staged, and it wins over the fix. The agent writes the wording; the planner decides whether a fix exists. With no model connected the card still shows the staged diff, only the offer sentence is hidden.</p></div>
       <div><h4>Flows it changes</h4><p>STA-04 (offline), STA-10 (host unreachable), STA-14 (load failed with retry), STA-16 (model not connected) and STA-17 (storage full). See <a href="FLOWS.md">FLOWS.md</a>.</p></div>
       <div><h4>Open app &amp; split panes</h4><p>The card draws inside the failing pane only, so the other pane keeps working; the Where cell names it. Applying a fix in one pane never touches another pane&rsquo;s content.</p></div>
-      <div><h4>Trade-offs</h4><ul><li>A staged fix is a promise: if the planner cannot be sure, it shows the plain sentences from <a href="#kind">Kind failures</a> and no diff</li><li>Fixes that touch money, sending or deleting something permanent are never staged, only described</li></ul></div>
-      <div><h4>Build cost</h4><p><span class="cost">M</span> The ErrorState layout from Kind failures, plus one planner per error class (start with storage full, model key and proxy).</p></div>
+      <div><h4>Trade-offs</h4><ul><li>A staged fix is a promise: if the planner cannot be sure, it shows the plain sentences from <a href="#kind">Kind failures</a> and no diff</li><li>Fixes that touch money, sending or deleting something of yours are never staged, only described; disk space is freed only from caches Mini rebuilds itself, because a Bin that keeps files for 30 days frees nothing</li><li>An organisation&rsquo;s network, key or sign-in policy is checked first; if it forbids the fix, no diff is staged and the card says who decides</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">M</span> The ErrorState layout from Kind failures, plus one planner per error class (start with storage full, model key and proxy) and the clone from Rehearsed update for the try.</p></div>
     </div>
   </section>
 
@@ -352,7 +354,7 @@
   <!-- 7 parked -->
   <section class="concept" id="handoff">
     <div class="concept-head"><h2>Hand-off: a visible thread</h2><span class="pill">Parked</span></div>
-    <p class="sub"><b>Parked. Superseded by <a href="mobile.html#cairn">mobile.html#cairn</a> (Cairn).</b> The visible thread needed a phone host that the repo does not have; Cairn is a two-line note Mini writes at your exact stopping point, carrying your state of mind, that you tap on the phone to resume, and it needs only the Remote companion. The reason it is parked is on <a href="language.html#cut">What to cut</a>; its flows are still in the player below.</p>
+    <p class="sub"><b>Parked. Superseded by <a href="mobile.html#cairn">mobile.html#cairn</a> (Cairn).</b> The visible thread needed a phone host that the repo does not have; Cairn is a two-line stone: when you leave a pane or close the laptop, Mini drafts it (where you were, what you were about to do), and it reaches your other device only once you keep it, with one press on the draft or automatically if you turned on &ldquo;Keep my stones&rdquo;. You can correct it (&ldquo;Not what I was doing&rdquo;), give it a trigger (&ldquo;bring this back when Priya replies&rdquo;, &ldquo;at 9 tomorrow&rdquo;), and it dissolves when acted on. Mini never sends a stone you didn&rsquo;t keep. It needs only the Remote companion. The reason it is parked is on <a href="language.html#cut">What to cut</a>; its flows are still in the player below.</p>
   </section>
 
   <section class="concept" id="flows">
@@ -395,7 +397,7 @@ const seg = (root, attr, fn) => { root.addEventListener('click', ev => { const b
     text: { t: 'Text', n: 3, g: 'Appearance › Text size', h: () => `<div class="rw"><span>Text size</span></div>${sg('ts', [['small', 'S'], ['default', 'M'], ['large', 'L'], ['larger', 'XL']], pt.dataset.ts || 'default')}` },
     composer: { t: 'Composer', n: 2, g: 'Agent › Composer', h: () => tg('send', 'Enter sends') + `<p style="margin:0;color:var(--muted)">Shift+Enter adds a line.</p>` }
   };
-  const sync = () => { pt.classList.toggle('pointing', pinned || held); keyb.setAttribute('aria-pressed', String(pinned)); $$('.pt-part', pt).forEach(p => { p.tabIndex = (pinned || held) ? 0 : -1; }); count.textContent = (pinned || held) ? 'Pointing: 143 settings, 5 targets' : cur ? PARTS[cur].n + ' of 143 settings' : 'Not pointing'; };
+  const sync = () => { pt.classList.toggle('pointing', pinned || held); keyb.setAttribute('aria-pressed', String(pinned)); $$('.pt-part', pt).forEach(p => { p.tabIndex = (pinned || held) ? 0 : -1; }); count.textContent = (pinned || held) ? 'Pointing: 143 settings, 5 targets' : cur ? PARTS[cur].n + ' of 143 settings' : 'Hover a part, press ⌘,'; };
   const close = () => { pop.hidden = true; cur = null; sync(); };
   const open = part => {
     const P = PARTS[part]; cur = part; if (!P) return;
@@ -423,8 +425,14 @@ const seg = (root, attr, fn) => { root.addEventListener('click', ev => { const b
   pt.addEventListener('keydown', ev => { if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.classList && ev.target.classList.contains('pt-part') && (pinned || held)) { ev.preventDefault(); open(ev.target.dataset.part); } });
   keyb.addEventListener('click', () => { pinned = !pinned; sync(); });
   const inView = () => { const r = pt.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; };
-  addEventListener('keydown', ev => { if (ev.key === 'Alt' && !ev.repeat && inView()) { held = true; sync(); } else if (ev.key === 'Escape' && !pop.hidden) close(); });
-  addEventListener('keyup', ev => { if (ev.key === 'Alt') { held = false; sync(); } });
+  let hov = null;
+  pt.addEventListener('mouseover', ev => { const p = ev.target.closest && ev.target.closest('.pt-part'); hov = p ? p.dataset.part : null; });
+  pt.addEventListener('mouseleave', () => { hov = null; });
+  pt.addEventListener('focusin', ev => { const p = ev.target.closest && ev.target.closest('.pt-part'); if (p) hov = p.dataset.part; });
+  addEventListener('keydown', ev => {
+    if ((ev.metaKey || ev.ctrlKey) && ev.key === ',' && !ev.repeat && inView()) { ev.preventDefault(); if (hov && PARTS[hov]) open(hov); else { pinned = true; sync(); } }
+    else if (ev.key === 'Escape') { if (!pop.hidden) close(); else if (pinned && inView()) { pinned = false; sync(); } }
+  });
   addEventListener('blur', () => { held = false; sync(); });
   sync();
 }
@@ -583,33 +591,51 @@ const seg = (root, attr, fn) => { root.addEventListener('click', ev => { const b
 // ---------------------------------------------------------------- 5a · pre-mended
 {
   const SC = {
-    disk: { t: 'Disk full', title: 'Notes could not save', old: 'Error: ENOSPC: no space left on device, write', happened: 'Your disk is full, so Notes could not save.', safe: 'Your last 4 minutes of typing are held in memory.', because: 'Because the disk has 0.3 GB free and Notes needs 2 GB.', fix: 'Move 3 old downloads to the Bin', where: 'Files · Downloads', cost: 'Free', undo: 'Undo for 30 days', unit: 'GB', need: 2, lines: [['−', '~/Downloads/old-a.zip', 1.1], ['−', '~/Downloads/old-b.dmg', 0.9], ['−', '~/Downloads/old-c.zip', 0.4]], done: n => `Freed ${n} GB. Notes saved your last 4 minutes.` },
-    key: { t: 'Key rejected', title: 'The agent can’t use its model key', old: '401 Unauthorized: invalid x-api-key', happened: 'The Personal key was rejected, so the agent paused at step 4 of 9.', safe: 'Your chat and the half-done run are kept.', because: 'Because your Work key passed a test call 2 minutes ago.', fix: 'Switch to your Work key', where: 'Settings · Models', cost: 'Uses your Work key', undo: 'Undo for 10 min', lines: [['~', 'Model key: Personal ···9d1c → Work ···4F2K'], ['~', 'Keep the Personal key saved, unused']], done: () => 'Switched. The agent picked the run up at step 4 of 9.' },
-    proxy: { t: 'Proxy', title: 'Calendar can’t reach its server', old: 'ERR_PROXY_CONNECTION_FAILED', happened: 'The proxy changed this morning and calendar.harbour.dev no longer answers through it.', safe: 'Your events are cached and nothing was lost.', because: 'Because the site answered when I tried it directly.', fix: 'Go direct for this one site', where: 'Settings · Network', cost: 'Free', undo: 'Undo for 10 min', lines: [['~', 'calendar.harbour.dev: proxy → direct']], done: () => 'Calendar is back. Every other site still uses the proxy.' }
+    disk: { t: 'Disk full', title: 'Notes could not save', old: 'Error: ENOSPC: no space left on device, write', happened: 'Your disk is full, so Notes could not save.', safe: 'Your last 4 minutes of typing are held in memory. None of your own files are touched.', because: 'Because the disk has 0.3 GB free and Notes needs 2 GB, and Mini’s own caches hold 2.4 GB that it rebuilds by itself.', fix: 'Clear 3 of Mini’s caches (2.4 GB)', where: 'Settings · Storage', cost: 'Free. Previews load a little slower once', undo: 'Can’t be undone: the caches rebuild by themselves, and nothing of yours is in them', undoable: false, unit: 'GB', need: 2, lines: [['−', '~/Library/Caches/Mini/previews', 1.1], ['−', '~/Library/Caches/Mini/thumbnails', 0.9], ['−', '~/Library/Caches/Mini/old-search-index', 0.4]], trial: (on, freed, L) => ({ pass: freed >= 2, rows: L.filter((l, i) => on[i]).map(l => [true, l[1].split('/').pop() + ': removed on the copy, ' + l[2] + ' GB freed']).concat(freed >= 2 ? [] : [[false, 'total ' + freed.toFixed(1) + ' GB, Notes needs 2 GB']]), re: freed >= 2 ? 'Re-ran “save Notes” on the copy: it saved the last 4 minutes.' : `Re-ran “save Notes” on the copy: it still failed. ${freed.toFixed(1)} GB freed, 2 GB needed.` }), done: n => `Freed ${n} GB. Notes saved your last 4 minutes.`, note: 'Moving your own downloads to a trash does not free space until it is emptied, so Mini never offers that as a fix here. Files has no Trash today; Mini’s Trash is planned.' },
+    key: { t: 'Key rejected', title: 'The agent can’t use its model key', old: '401 Unauthorized: invalid x-api-key', happened: 'The Personal key was rejected, so the agent paused at step 4 of 9.', safe: 'Your chat and the half-done run are kept.', because: 'Because your Work key passed a test call 2 minutes ago.', fix: 'Switch to your Work key', where: 'Settings · Models', cost: 'Uses your Work key', undo: 'Undo for 10 minutes', undoable: true, lines: [['~', 'Model key: Personal ···9d1c → Work ···4F2K'], ['~', 'Keep the Personal key saved, unused']], trial: (on, freed, L) => ({ pass: !!on[0], rows: on[0] ? L.filter((l, i) => on[i]).map((l, i) => [true, l[1].indexOf('Keep') === 0 ? 'the Personal key stays saved on the copy' : 'the agent’s test call with the Work key returned 200']) : [[false, 'Model key: still the rejected Personal key']], re: on[0] ? 'Re-ran step 4 of 9 on the copy: it went through.' : 'Re-ran step 4 of 9 on the copy: the agent still has the rejected key.' }), done: () => 'Switched. The agent picked the run up at step 4 of 9.' },
+    proxy: { t: 'Proxy', title: 'Calendar can’t reach its server', old: 'ERR_PROXY_CONNECTION_FAILED', happened: 'The proxy changed this morning and calendar.harbour.dev no longer answers through it.', safe: 'Your events are cached and nothing was lost.', because: 'Because the site answered when I tried it directly, and your organisation’s network policy was checked first: it allows direct connections to harbour.dev.', fix: 'Go direct for this one site', where: 'Settings · Network', cost: 'Free', undo: 'Undo for 10 minutes', undoable: true, lines: [['~', 'calendar.harbour.dev: proxy → direct']], policy: true, trial: (on) => ({ pass: !!on[0], rows: [[true, 'organisation policy: direct is allowed for harbour.dev']].concat(on[0] ? [[true, 'calendar.harbour.dev answered directly on the copy, 180 ms']] : [[false, 'nothing staged on the copy']]), re: on[0] ? 'Re-ran “load the calendar” on the copy: it loaded.' : 'Nothing staged on the copy, so the calendar still fails.' }), done: () => 'Calendar is back. Every other site still uses the proxy.' }
   };
   const KEYS = Object.keys(SC); let cur = 'disk', mode = 'new';
-  const st = {}; KEYS.forEach(k => { st[k] = { on: SC[k].lines.map(() => true), applied: false, msg: '' }; });
+  const st = {}; KEYS.forEach(k => { st[k] = { on: SC[k].lines.map(() => true), applied: false, msg: '', tried: null, trying: false, pol: 'allow' }; });
   const pick = $('#pm-pick'), card = $('#pm-card');
   pick.innerHTML = KEYS.map(k => `<button type="button" data-k="${k}" aria-pressed="${k === cur}">${SC[k].t}</button>`).join('');
+  const sig = z => z.on.map(Number).join('') + z.pol;
   const draw = () => {
     const S = SC[cur], z = st[cur];
     if (mode === 'old') { card.innerHTML = `<div class="pm-old" role="alert">${esc(S.old)}</div><p class="hint" style="margin:8px 0 0">Today: a code, no reassurance, no fix. Switch to Pre-mended to compare.</p>`; return; }
     const freed = S.lines.reduce((n, l, i) => n + (z.on[i] && l[2] ? l[2] : 0), 0), any = z.on.some(Boolean);
     const enough = S.need ? freed >= S.need : any;
-    const note = !any ? 'Nothing is staged, so there is nothing to apply.' : S.need ? (enough ? `That frees ${freed.toFixed(1)} ${S.unit}, enough for the 2 GB Notes needs.` : `That frees ${freed.toFixed(1)} ${S.unit}, but Notes needs ${S.need} ${S.unit}. Tick another line.`) : 'The fix still works with these lines.';
-    if (z.applied) { card.innerHTML = `<div class="pm-ok" role="status"><b>Fixed</b><span>${esc(S.done(freed.toFixed(1)))}</span><div><button type="button" class="btn" data-a="undo">${S.undo}</button></div><span class="hint">${esc(z.msg)}</span></div>`; return; }
+    const note = !any ? 'Nothing is staged, so there is nothing to apply.' : S.need ? (enough ? `That frees ${freed.toFixed(1)} ${S.unit}, enough for the 2 GB Notes needs. Try it on a copy to be sure.` : `That frees ${freed.toFixed(1)} ${S.unit}, but Notes needs ${S.need} ${S.unit}. Tick another line.`) : 'Try it on a copy to see whether the fix still works with these lines.';
+    if (z.applied) { card.innerHTML = `<div class="pm-ok" role="status"><b>Fixed</b><span>${esc(S.done(freed.toFixed(1)))}</span>${S.undoable ? `<div><button type="button" class="btn" data-a="undo">${esc(S.undo)}</button></div>` : ''}<span class="hint">${esc(z.msg)}</span></div>`; return; }
+    if (S.policy && z.pol === 'deny') {
+      card.innerHTML = `<div class="pm-card"><h4>${esc(S.title)}</h4><dl class="pm-s"><dt>① What happened</dt><dd>${esc(S.happened)}</dd><dt>② What is safe</dt><dd>${esc(S.safe)}</dd><dt>③ Already staged</dt><dd>Nothing. Your organisation’s network policy requires the proxy for every site, and it wins over this fix.</dd></dl><p class="why" role="status" style="margin:0">Mini checked the policy before staging anything, so there is no diff and no Apply. Ask your admin to allow calendar.harbour.dev, or retry through the proxy.</p><label class="pm-pol"><input type="checkbox" id="pm-pol" checked> Demo: policy requires the proxy</label></div>`; return;
+    }
+    const ok = z.tried && z.tried.sig === sig(z) && z.tried.pass, stale = z.tried && z.tried.sig !== sig(z);
+    const tr = z.trying ? 'Trying the fix on a copy…' : z.tried && !stale ? z.tried.re : stale ? 'You changed the ticks, so the earlier try no longer counts. Try again.' : 'Not tried yet: Apply stays off until the copy passes.';
     card.innerHTML = `<div class="pm-card"><h4>${esc(S.title)}</h4><dl class="pm-s"><dt>① What happened</dt><dd>${esc(S.happened)}</dd><dt>② What is safe</dt><dd>${esc(S.safe)}</dd><dt>③ Already staged</dt><dd>${esc(S.fix)}</dd></dl>
-      <div class="pm-st"><b>Staged fix · not applied yet</b><span class="why">${esc(S.because)}</span><div class="pm-d" role="group" aria-label="Lines of the fix">${S.lines.map((l, i) => `<label class="pm-l${z.on[i] ? '' : ' off'}"><input type="checkbox" data-i="${i}" ${z.on[i] ? 'checked' : ''} aria-label="${esc(l[1])}"><span class="m">${l[0]}</span><code>${esc(l[1])}</code><em>${l[2] ? l[2] + ' ' + S.unit : ''}</em></label>`).join('')}</div><span class="why" role="status">${esc(note)}</span></div>
+      <div class="pm-st"><b>Staged fix · not applied yet</b><span class="why">${esc(S.because)}</span><div class="pm-d" role="group" aria-label="Lines of the fix">${S.lines.map((l, i) => `<label class="pm-l${z.on[i] ? '' : ' off'}"><input type="checkbox" data-i="${i}" ${z.on[i] ? 'checked' : ''} aria-label="${esc(l[1])}"><span class="m">${l[0]}</span><code>${esc(l[1])}</code><em>${l[2] ? l[2] + ' ' + S.unit : ''}</em></label>`).join('')}</div><span class="why" role="status">${esc(note)}</span>
+      ${z.tried && !stale ? `<ul class="pm-tr" aria-label="Result on the copy">${z.tried.rows.map(r => `<li class="${r[0] ? 'ok' : 'bad'}"><b>${r[0] ? 'Pass' : 'Fail'}</b> ${esc(r[1])}</li>`).join('')}</ul>` : ''}
+      <span class="why pm-res ${z.tried && !stale ? (z.tried.pass ? 'ok' : 'bad') : ''}" role="status">${esc(tr)}</span></div>
       <div class="pm-4"><div><small>Where</small>${esc(S.where)}</div><div><small>Cost</small>${esc(S.cost)}</div><div><small>Undo</small>${esc(S.undo)}</div></div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn primary" data-a="apply" ${enough ? '' : 'disabled'}>Apply the fix</button><button type="button" class="btn" data-a="leave">Leave it</button></div>${z.msg ? `<p class="hint" style="margin:0">${esc(z.msg)}</p>` : ''}</div>`;
+      ${S.note ? `<p class="hint" style="margin:0">${esc(S.note)}</p>` : ''}
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn" data-a="try" ${any && !z.trying ? '' : 'disabled'}>Try it on a copy</button><button type="button" class="btn primary" data-a="apply" ${ok ? '' : 'disabled'} ${ok ? '' : 'aria-describedby="pm-hint"'}>Apply the fix</button><button type="button" class="btn" data-a="leave">Leave it</button></div><span class="hint" id="pm-hint" style="margin:0">${ok ? 'The copy passed, so Apply is on.' : 'Apply turns on after “Try it on a copy” passes with the lines you ticked.'}</span>${S.policy ? '<label class="pm-pol"><input type="checkbox" id="pm-pol"> Demo: policy requires the proxy</label>' : ''}${z.msg ? `<p class="hint" style="margin:0">${esc(z.msg)}</p>` : ''}</div>`;
   };
   seg(pick, 'k', v => { cur = v; draw(); });
   seg($('#pm-mode'), 'm', v => { mode = v; draw(); });
-  card.addEventListener('change', ev => { const c = ev.target.closest('input[data-i]'); if (!c) return; st[cur].on[+c.dataset.i] = c.checked; st[cur].msg = ''; draw(); const again = card.querySelector(`input[data-i="${c.dataset.i}"]`); if (again && again.focus) again.focus(); });
+  card.addEventListener('change', ev => {
+    const pol = ev.target.closest('#pm-pol'); if (pol) { const z = st[cur]; z.pol = pol.checked ? 'deny' : 'allow'; z.tried = null; z.msg = ''; draw(); const again = card.querySelector('#pm-pol'); if (again && again.focus) again.focus(); return; }
+    const c = ev.target.closest('input[data-i]'); if (!c) return; st[cur].on[+c.dataset.i] = c.checked; st[cur].msg = ''; draw(); const again = card.querySelector(`input[data-i="${c.dataset.i}"]`); if (again && again.focus) again.focus();
+  });
   card.addEventListener('click', ev => {
     const b = ev.target.closest('button[data-a]'); if (!b) return; const z = st[cur], S = SC[cur];
-    if (b.dataset.a === 'apply') { z.applied = true; z.msg = `${S.undo} from this card or ⌘Z.`; }
-    else if (b.dataset.a === 'undo') { z.applied = false; z.msg = 'Undone. The fix is staged again, nothing else changed.'; }
+    if (b.dataset.a === 'try') {
+      const key = cur, sg = sig(z), lines = S.lines.filter((l, i) => z.on[i]), freed = lines.reduce((n, l) => n + (l[2] || 0), 0);
+      z.trying = true; z.msg = ''; draw();
+      setTimeout(() => { const r = S.trial(z.on.slice(), freed, S.lines); st[key].trying = false; st[key].tried = { sig: sg, pass: r.pass, rows: r.rows, re: r.re }; if (key === cur) { draw(); const f = card.querySelector(r.pass ? 'button[data-a="apply"]' : 'button[data-a="try"]'); if (f && f.focus) f.focus(); } }, window.hub && window.hub.reduced ? 0 : 900);
+      return;
+    }
+    if (b.dataset.a === 'apply') { if (!(z.tried && z.tried.pass && z.tried.sig === sig(z))) return; z.applied = true; z.msg = S.undoable ? `${S.undo} from this card or ⌘Z.` : 'This one can’t be undone, which is why it was tried on a copy first.'; }
+    else if (b.dataset.a === 'undo') { z.applied = false; z.tried = null; z.msg = 'Undone. The fix is staged again, nothing else changed. Try it on a copy again before applying.'; }
     else if (b.dataset.a === 'leave') { z.msg = 'Left as it is. The error stays, and the fix stays staged here.'; }
     draw();
   });

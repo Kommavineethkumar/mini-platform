@@ -202,6 +202,7 @@ mark{background:var(--wild-wash);color:inherit;border-radius:3px}mark.sel{backgr
 .pt-pill em{font-style:normal;color:var(--isl-mut)}
 .pt-braid{display:inline-flex;gap:2px;align-items:center}.pt-braid i{width:5px;height:12px;border-radius:3px;background:var(--c)}.pt-braid i:nth-child(2){height:9px}.pt-braid i:nth-child(3){height:6px}
 .pt-tail{position:absolute;left:0;top:0;z-index:8;pointer-events:none;max-width:calc(100% - 8px)}
+.pt-tail .pt-pill{pointer-events:auto;cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none}.pt-tail.parked .pt-pill em{display:none}.pt-tail.holding .pt-pill{outline:2px solid var(--isl-ink);outline-offset:2px}
 .pt-tail.card{pointer-events:auto}
 .pt-card{width:min(280px,calc(100vw - 48px));display:grid;gap:8px;padding:12px;border-radius:16px;background:var(--isl);color:var(--isl-ink);box-shadow:0 10px 28px -8px rgba(0,0,0,.5);font-size:12.5px}
 .pt-card b{font-size:13px}.pt-card .m{color:var(--isl-mut)}
@@ -226,6 +227,9 @@ mark{background:var(--wild-wash);color:inherit;border-radius:3px}mark.sel{backgr
 .rc-bar{height:6px;border-radius:4px;background:var(--hair);overflow:hidden}.rc-bar i{display:block;height:100%;background:var(--accent)}
 .rc-list{display:grid;gap:4px}.rc-list button{display:grid;grid-template-columns:1fr auto;gap:8px;text-align:left;border:1px solid var(--hair);background:var(--surface-2);color:var(--ink);border-radius:8px;padding:6px 9px;font-size:12.5px;cursor:pointer}
 .rc-count{font:600 12px var(--mono);color:var(--muted)}
+.rc-store{display:grid;gap:8px;justify-items:start;padding:10px 14px 14px;background:var(--win-bg);border-top:1px solid var(--hair)}.rc-store .s-note{margin:0;font-size:12px;color:var(--muted)}
+.rc-main{border-bottom:1px solid var(--hair-2)}.rc-hint{font-size:12px;color:var(--muted);margin:0}.rc-tok{display:flex;gap:4px;flex-wrap:wrap}.rc-tok button{border:1px solid var(--hair-2);background:var(--surface);color:var(--ink-2);border-radius:8px;min-height:28px;padding:0 9px;font-size:12px;cursor:grab}.rc-tok button[aria-pressed=true]{background:var(--accent-wash);color:var(--accent);border-color:var(--accent)}
+.rc-cv{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:6px;border-radius:10px;background:var(--surface-2);border:1px solid var(--hair-2);max-width:340px}.rc-cv button{min-height:44px;border-radius:7px;border:1.5px dashed var(--hair-2);background:var(--surface);color:var(--muted);font-size:12px;cursor:pointer;padding:2px 6px}.rc-cv button.nb{border-style:solid;border-color:var(--hair-2);color:var(--ink)}.rc-cv button.it{border:2px solid var(--accent);background:var(--accent-wash);color:var(--accent);font-weight:700;font-size:15px}
 @media (max-width:720px){.rc-wrap{grid-template-columns:1fr}.pt-stage{height:340px}}
 </style>
 </head>
@@ -240,7 +244,7 @@ mark{background:var(--wild-wash);color:inherit;border-radius:3px}mark.sel{backgr
   <div class="page-head">
     <div class="eyebrow">Area &middot; Search, notifications, voice, island</div>
     <h1>Command and attention</h1>
-    <p class="lede">Everything that asks for you, and everything you ask of Mini, as one calm system: a bar that knows which pane you are in, notifications that settle into a tide instead of stacking, a status tail that lives at your pointer (with the island as its fallback), a rim that glows for whatever is waiting, and a way to find what you only half remember.</p>
+    <p class="lede">Everything that asks for you, and everything you ask of Mini, as one calm system: a bar that knows which pane you are in, notifications that settle into a tide instead of stacking, a status tail that lives at your pointer (parking at the pane edge when you stop, with the island only for an unfocused window), a rim that glows for whatever is waiting, and a way to find what you only half remember.</p>
   </div>
   <nav class="toc" aria-label="Concepts"></nav>
 
@@ -262,7 +266,7 @@ mark{background:var(--wild-wash);color:inherit;border-radius:3px}mark.sel{backgr
     </div></div>
     <div class="rationale">
       <div><h4>Who it's for</h4><p>Anyone who has five apps open and forgets which command lives where. New users learn the verbs by seeing them.</p></div>
-      <div><h4>Why it surprises</h4><p>Today the palette is global and you hunt. Here it is a lens on the focused pane, and plain words are previewed in place, so one undo (&#8984;Z, for 10 min) is the safety net instead of a confirm dialog.</p></div>
+      <div><h4>Why it surprises</h4><p>Today the palette is global and you hunt. Here it is a lens on the focused pane, and plain words are previewed in place, so one undo (&#8984;Z, for 10 minutes) is the safety net instead of a confirm dialog.</p></div>
       <div><h4>Open app &amp; split panes</h4><p>The bar docks to the focused pane's header and names it. Apps contribute verbs through the same action catalog the palette already reads (SRC-05, SRC-06). The global hotkey keeps the old, unanchored palette.</p></div>
       <div><h4>Trade-offs</h4><ul><li>Preview needs every app to render a dry run</li><li>Anchored bars are smaller than today's palette</li><li>Verb ranking must stay explainable</li></ul></div>
       <div><h4>Build cost</h4><p><span class="cost">M</span> Shell anchor and focus tracking, plus a preview contract per app. Start with Notes and Terminal.</p></div>
@@ -295,32 +299,32 @@ mark{background:var(--wild-wash);color:inherit;border-radius:3px}mark.sel{backgr
 
   <section class="concept" id="pointer-tail">
     <div class="concept-head"><h2>Pointer tail</h2><span class="tag wild">Wild</span></div>
-    <p class="sub">Status lives where you are looking: a small tail follows the pointer (or the text caret while you type), braids when several things run, and unfurls into Stop and Steer when you press and hold. When the pointer is idle or away it folds back into the island at the top.</p>
+    <p class="sub">Status lives where you are looking while you are moving: a small tail follows the pointer (or the text caret while you type), braids when several things run, and unfurls into Stop and Steer when you press and hold the tail itself (from the keyboard, Shift+Esc). After 3 seconds of stillness it parks at the pane edge nearest your work, still a tail, still one hold away. The island at the top is used only when the window is not focused.</p>
     <div class="stage"><div class="pt-wrap">
-      <div class="pt-ctl"><div class="seg" id="pt-src" role="group" aria-label="What is running"></div><label><input type="checkbox" id="pt-away"> Pointer is away</label><button type="button" class="btn sm" id="pt-hold">Unfurl the status</button></div>
+      <div class="pt-ctl"><div class="seg" id="pt-src" role="group" aria-label="What is running"></div><label><input type="checkbox" id="pt-away"> Window is not focused</label><button type="button" class="btn sm" id="pt-hold">Unfurl the status</button></div>
       <div class="win"><div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">Harbour &middot; Notes</span></div>
-      <div class="pt-stage" id="pt-stage" role="group" aria-label="Notes window. Move the pointer in it, then press and hold for 0.5 seconds.">
+      <div class="pt-stage" id="pt-stage" role="group" aria-label="Notes window. Move the pointer in it, stop, then press and hold the tail for 0.5 seconds.">
         <div class="pt-isl" id="pt-isl"></div>
-        <div class="pt-doc" id="pt-doc"><b>Standup &middot; Q3</b><label for="pt-note">Note (type here to move the tail to the caret; hold Alt for 0.5 s to unfurl)</label><input id="pt-note" value="Release train slips to Thursday if" autocomplete="off"><span id="pt-mes" aria-hidden="true" style="position:absolute;visibility:hidden;white-space:pre;font:inherit;padding:0"></span></div>
+        <div class="pt-doc" id="pt-doc"><b>Standup &middot; Q3</b><label for="pt-note">Note (type here to move the tail to the caret; press Shift+Esc to unfurl it)</label><input id="pt-note" value="Release train slips to Thursday if" autocomplete="off"><span id="pt-mes" aria-hidden="true" style="position:absolute;visibility:hidden;white-space:pre;font:inherit;padding:0"></span></div>
         <div class="pt-tail" id="pt-tail" hidden></div>
       </div></div>
-      <div class="pt-ln" id="pt-ln" role="status" aria-live="polite">Move the pointer into the window. Until you do, the status sits in the island.</div>
+      <div class="pt-ln" id="pt-ln" role="status" aria-live="polite">Move the pointer into the window. Until you do, the tail rests at the pane edge nearest your work.</div>
     </div></div>
     <div class="rationale">
       <div><h4>Who it's for</h4><p>Anyone who runs an agent, a download and a timer at once and keeps glancing at a corner to find out which one finished.</p></div>
       <div><h4>Why it surprises</h4><p>The status is not a place you go to; it is a thing that is already at your hand, and it is a control: hold it and the card for the thing at its tip opens under your pointer, with Stop one move away.</p></div>
       <div><h4>Why nobody has this</h4><p>The nearest thing is the Dynamic Island and the macOS menu bar, which are fixed corners; Figma&rsquo;s multiplayer cursors sit at the pointer but only show other people and cannot be held to control anything.</p></div>
-      <div><h4>What it needs</h4><p>The technical bet: an overlay that tracks the pointer and, in native text fields, the caret rectangle from the accessibility API, without taking focus. Where the caret is unavailable it stays on the pointer; the island is the surface it folds into, so nothing new is needed when it is idle.</p></div>
+      <div><h4>What it needs</h4><p>The technical bet: an overlay that tracks the pointer and, in native text fields, the caret rectangle from the accessibility API, without taking focus. Where the caret is unavailable it stays on the pointer. When you stop, the same overlay parks at the pane edge nearest your work; the island is only the surface for an unfocused window, so nothing new is needed there.</p></div>
       <div><h4>Flows it changes</h4><p>VOI-01 and VOI-02 (voice session), VOI-14 (notch island), NTF-10 (dock and notch), AGT-04 and AGT-09 (steer, pause, cancel). See <a href="FLOWS.md">FLOWS.md</a>.</p></div>
       <div><h4>Open app &amp; split panes</h4><p>The tail names the pane it belongs to and Open lands in that pane. In a split it follows the pointer across both, so the agent that is working in the left pane is still one hold away from the right.</p></div>
-      <div><h4>Trade-offs</h4><ul><li>Anything that follows the pointer can annoy: it keeps 16 px away, never covers the click target, and folds into the island after 3 s of stillness</li><li>Touch has no pointer, so the island stays the default there</li><li>A hold is hidden, so the visible button and Alt-hold cover it</li></ul></div>
+      <div><h4>Trade-offs</h4><ul><li>Anything that follows the pointer can annoy: it keeps 16 px away, never covers the click target, and parks at the pane edge nearest your work after 3 s of stillness</li><li>Touch has no pointer, so the island stays the default there</li><li>A hold is hidden, so the visible Unfurl button and Shift+Esc cover it. Holding &#8997; is never used: it belongs to Copy as call</li></ul></div>
       <div><h4>Build cost</h4><p><span class="cost">L</span> The island and its ranking rule exist; the overlay, caret tracking and the hold are new.</p></div>
     </div>
   </section>
 
   <section class="concept" id="island">
-    <div class="concept-head"><h2>One island (the fallback)</h2><span class="tag grounded">Grounded</span></div>
-    <p class="sub">The default is now the <a href="#pointer-tail">Pointer tail</a>; this island is what the status becomes when the pointer is idle or away, and the only surface on touch. One shape morphs between voice, a running agent, a timer, a download and an approval. Click it for the card with every entry; press and hold it (or hold Enter) for the mini control centre. Switch platform to see where it lives without a notch.</p>
+    <div class="concept-head"><h2>One island (for an unfocused window)</h2><span class="tag grounded">Grounded</span></div>
+    <p class="sub">The default is now the <a href="#pointer-tail">Pointer tail</a>; this island is what the status becomes when the window is not focused, and the only surface on touch. One shape morphs between voice, a running agent, a timer, a download and an approval. Click it for the card with every entry; press and hold it (or hold Enter) for the mini control centre. Switch platform to see where it lives without a notch.</p>
     <div class="stage"><div class="is-wrap">
       <div class="is-ctl"><div class="seg" id="is-state" role="group" aria-label="Island state"></div><div id="is-plat"></div></div>
       <div class="win" style="overflow:visible" id="is-desk"></div>
@@ -398,22 +402,23 @@ mark{background:var(--wild-wash);color:inherit;border-radius:3px}mark.sel{backgr
 
   <section class="concept" id="recall">
     <div class="concept-head"><h2>Half-remembered</h2><span class="tag wild">Wild</span></div>
-    <p class="sub">Search by how you remember it, not by what it was called: set the clues you have (the day, what was beside it, its shape, who) and how sure you are of each. The best match is restored in place with a sentence saying why, and &ldquo;Not it&rdquo; loosens your weakest clue instead of starting over.</p>
+    <p class="sub">Search by how you remember it, not by what it was called. The main clue is the screen itself: sketch what was around it (place <b>?</b> where it was and the panes beside it) and Mini matches your sketch against the pane layouts it recorded. Then add the day, its shape and who, each with how sure you are. The best match is restored in place with a sentence saying why, and &ldquo;Not it&rdquo; loosens your weakest clue instead of starting over.</p>
     <div class="stage"><div class="win">
       <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">Find &middot; what I half remember</span></div>
       <div class="rc-wrap">
         <div id="rc-clues"></div>
         <div class="rc-out" id="rc-out" role="region" aria-label="Candidates" aria-live="polite"></div>
       </div>
+      <div class="rc-store"><p class="s-note" id="rc-store">Kept on this Mac only: page text for 30 days (Look again: one readable-text baseline per page you visit, never private windows, the Vault or your never-store list) and a history of what each pane showed for 90 days (Half-remembered: title, kind, shape, author, time, and which panes were beside it and on which side; no page text). To forget: this page&rsquo;s Forget button, or Settings &rsaquo; Privacy &rsaquo; Clear history for both. Forgetting can&rsquo;t be undone.</p><button type="button" class="btn sm" id="rc-forget">Forget the layout history</button></div>
     </div></div>
     <div class="rationale">
       <div><h4>Who it's for</h4><p>People who remember &ldquo;the table, Tuesday, next to the Atlas notes&rdquo; and never the title, which is how most of us remember things.</p></div>
-      <div><h4>Why it surprises</h4><p>The search field is replaced by the shape of the memory. Each clue carries how sure you are, so a wrong guess teaches Mini which clue to relax, and the answer reopens in the pane you are in.</p></div>
-      <div><h4>Why nobody has this</h4><p>Windows Recall and Spotlight search the words in what you saw, and browser history searches titles and URLs; none takes uncertain, non-text clues such as &ldquo;Tuesday, I think, beside the Atlas notes&rdquo;.</p></div>
-      <div><h4>What it needs</h4><p>The technical bet: a metadata-only history of what each pane showed (title, kind, time, which panes were beside it), which Replay and workspace sessions already hold. It keeps no page snapshots, which is exactly why it works where Tape was cut. Restoring uses the URL, document id or file path.</p></div>
+      <div><h4>Why it surprises</h4><p>The search field is replaced by a sketch of the memory: you place the thing and its neighbours on a miniature screen. Each clue carries how sure you are, so a wrong guess teaches Mini which clue to relax, and the answer reopens in the pane you are in.</p></div>
+      <div><h4>Why nobody has this</h4><p>Windows Recall and Spotlight search the words in what you saw, and browser history searches titles and URLs; none takes uncertain, non-text clues such as &ldquo;Tuesday, I think, beside the Atlas notes&rdquo;, and none lets you draw where it was: the sketch works because only a split-pane product records which panes shared the screen.</p></div>
+      <div><h4>What it needs</h4><p>The technical bet: a metadata-only history of what each pane showed: title, kind, shape (table, chart, image, page, code), who made or sent it, time, and which panes were beside it and on which side. Replay and workspace sessions already hold part of it; the side of each neighbour is new, and only a split-pane product records it. It keeps no page text of its own (Look again keeps page text, for 30 days, for its own use; see the statement under the mock), which is why it works where Tape was cut. Restoring uses the URL, document id or file path.</p></div>
       <div><h4>Flows it changes</h4><p>SRC-03 (omni-search), SRC-04 (stale source), SRC-15 (frecency), SRC-18 (no results) and SRC-20 (search this workspace). See <a href="FLOWS.md">FLOWS.md</a>.</p></div>
       <div><h4>Open app &amp; split panes</h4><p>&ldquo;Beside&rdquo; is a clue only because Mini knows the split: it remembers which panes shared your screen. The result opens in the focused pane, or splits beside it.</p></div>
-      <div><h4>Trade-offs</h4><ul><li>It only knows what Mini showed, so the history needs a visible switch and a clear-all</li><li>Fuzzy scoring must stay explainable: every result says which clues matched</li><li>The text search stays one keystroke away for when you do remember a word</li></ul></div>
+      <div><h4>Trade-offs</h4><ul><li>It only knows what Mini showed, so the history needs a visible switch and a clear-all (the Forget button under the mock)</li><li>Fuzzy scoring must stay explainable: every result says which clues matched</li><li>The text search stays one keystroke away for when you do remember a word</li></ul></div>
       <div><h4>Build cost</h4><p><span class="cost">M</span> One local table of views, a scoring function and the restore call each app already has.</p></div>
     </div>
   </section>
@@ -427,7 +432,7 @@ mark{background:var(--wild-wash);color:inherit;border-radius:3px}mark.sel{backgr
   <div class="verdict">
     <h3>What I'd build first</h3>
     <p>Build &ldquo;The bar knows the pane&rdquo; with Notes and Terminal verbs first: it reuses the palette, action catalog and focus tracking that already exist, it fixes the most common complaint (hunting for a command), and the preview contract it needs is the same one the Tide, the chips and the Pointer tail will want for Undo.</p>
-    <p style="margin-top:8px">Then the <a href="#pointer-tail">Pointer tail</a>, with the island built first as its fallback (so the island is the first half of the work, not a competing idea), and <a href="#recall">Half-remembered</a> once Replay&rsquo;s history table exists.</p>
+    <p style="margin-top:8px">Then the <a href="#pointer-tail">Pointer tail</a>, with the island built first as the surface for an unfocused window (so the island is the first half of the work, not a competing idea), and <a href="#recall">Half-remembered</a> once Replay&rsquo;s history table exists.</p>
     <p style="margin-top:8px">Cut: the Ambient rim ships as a Whisper-only option after the Tide, because it only works once the glance model feeds both.</p>
   </div>
   <footer class="hub-foot"><span>Mini design hub &middot; fictional sample content</span><a href="index.html">Back to index</a></footer>
@@ -473,7 +478,7 @@ const E = window.CM.esc, red = () => window.hub && window.hub.reduced;
   const focusPane = a => { cur = a; $$('.bp-pane', wrap).forEach(p => p.setAttribute('aria-current', String(p.dataset.app === a))); $('#bp-title').textContent = 'Harbour · ' + NAME[a] + ' focused'; if (open) { place(); sel = 0; inp.value = ''; draw(); } else st.textContent = NAME[a] + ' is focused. Press ⌘K.'; };
   const place = () => { const p = pane(cur); bar.style.left = (p.offsetLeft + 8) + 'px'; bar.style.top = (p.offsetTop + 34) + 'px'; bar.style.width = Math.max(p.offsetWidth - 16, 220) + 'px'; bar.style.right = 'auto'; if (window.innerWidth <= 720) { bar.style.width = (p.offsetWidth - 16) + 'px'; } $('#bp-anc').textContent = 'in ' + NAME[cur]; };
   const show = () => { open = true; bar.hidden = false; sel = 0; inp.value = ''; place(); draw(); inp.focus(); };
-  const hide = (commit) => { const v = shown[sel], p = pane(cur); if (commit && !v && inp.value.trim()) { restore(); delete p.dataset.orig; st.textContent = 'Sent to the Agent: “' + inp.value.trim() + '”. The bar closed.'; open = false; bar.hidden = true; return; } if (commit && v) { p.dataset.orig = $('.bp-b', p).innerHTML; p.classList.remove('pv'); st.textContent = '“' + v[0] + '” done in ' + NAME[cur] + '. Undo for 10 min: ⌘Z.'; } else { restore(); delete p.dataset.orig; st.textContent = 'Cancelled. Nothing changed.'; } open = false; bar.hidden = true; if (commit) delete p.dataset.orig; };
+  const hide = (commit) => { const v = shown[sel], p = pane(cur); if (commit && !v && inp.value.trim()) { restore(); delete p.dataset.orig; st.textContent = 'Sent to the Agent: “' + inp.value.trim() + '”. The bar closed.'; open = false; bar.hidden = true; return; } if (commit && v) { p.dataset.orig = $('.bp-b', p).innerHTML; p.classList.remove('pv'); st.textContent = '“' + v[0] + '” done in ' + NAME[cur] + '. Undo for 10 minutes: ⌘Z.'; } else { restore(); delete p.dataset.orig; st.textContent = 'Cancelled. Nothing changed.'; } open = false; bar.hidden = true; if (commit) delete p.dataset.orig; };
   $$('.bp-pane', wrap).forEach(p => { p.addEventListener('click', () => focusPane(p.dataset.app)); p.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); focusPane(p.dataset.app); } }); });
   $('#bp-open').addEventListener('click', show);
   $('.cx-bar').addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); show(); } });
@@ -506,7 +511,7 @@ const E = window.CM.esc, red = () => window.hub && window.hub.reduced;
     const s = sorted(); const t = s[0]; pnl.hidden = false;
     if (!t) { pnl.hidden = true; return; }
     if (t[5]) {
-      pnl.innerHTML = `<div class="tide-card" tabindex="0" role="group" aria-label="${E(t[0])} from ${E(t[1])}, needs your OK" style="--u:var(${t[3]})"><div style="flex:1"><b>Release bot wants to run a command</b><small>${E(t[1])} &middot; Needs your OK${t[6] ? ' &middot; snoozed 1 h, still waiting' : ''}${s.length > 1 ? ' &middot; ' + (s.length - 1) + ' more under it' : ''}</small><div class="tide-4"><div><small>What</small>git push --force-with-lease</div><div><small>Where</small>Terminal &middot; harbour/api</div><div><small>Cost</small>Free</div><div><small>Undo</small>Undo for 10 min</div></div></div></div>
+      pnl.innerHTML = `<div class="tide-card" tabindex="0" role="group" aria-label="${E(t[0])} from ${E(t[1])}, needs your OK" style="--u:var(${t[3]})"><div style="flex:1"><b>Release bot wants to run a command</b><small>${E(t[1])} &middot; Needs your OK${t[6] ? ' &middot; snoozed 1 h, still waiting' : ''}${s.length > 1 ? ' &middot; ' + (s.length - 1) + ' more under it' : ''}</small><div class="tide-4"><div><small>What</small>git push --force-with-lease</div><div><small>Where</small>Terminal &middot; harbour/api</div><div><small>Cost</small>Free</div><div><small>Undo</small>Undo for 10 minutes</div></div></div></div>
       <div class="tide-hints"><span>It can’t be swiped to Later or Done. Answer it, or snooze it: the wait stays on the tide.</span></div>
       <div class="cm-actions"><button type="button" class="btn sm primary" data-a="once">Allow once</button><button type="button" class="btn sm" data-a="task">Allow for this task</button><button type="button" class="btn sm" data-a="no">Don’t allow</button><button type="button" class="btn sm" data-a="snooze">Snooze 1 h</button><button type="button" class="btn sm ghost" data-a="close">Close tide</button></div>`;
     } else {
@@ -521,7 +526,7 @@ const E = window.CM.esc, red = () => window.hub && window.hub.reduced;
     if (a === 'close') { tri = false; pnl.hidden = true; paint(); return; }
     if (t[5] && (a === 'later' || a === 'done')) { stt.textContent = `“${t[0]}” needs your OK, so it can’t go to ${a === 'done' ? 'Done' : 'Later'}. Allow it, refuse it, or snooze it with its wait shown.`; return; }
     if (a === 'snooze') { t[6] = 1; stt.textContent = 'Snoozed 1 h. It is still waiting: the tide keeps it, marked “snoozed 1 h, still waiting”. Nothing runs meanwhile.'; paint(); return; }
-    if (a === 'once' || a === 'task' || a === 'no') { q.splice(q.indexOf(t), 1); done++; stt.textContent = a === 'no' ? 'Not allowed. The bot is told no and carries on without it.' : `${a === 'once' ? 'Allowed once' : 'Allowed for this task'}: the bot is pushing. Undo for 10 min: ⌘Z.`; paint(); return; }
+    if (a === 'once' || a === 'task' || a === 'no') { q.splice(q.indexOf(t), 1); done++; stt.textContent = a === 'no' ? 'Not allowed. The bot is told no and carries on without it.' : `${a === 'once' ? 'Allowed once' : 'Allowed for this task'}: the bot is pushing. Undo for 10 minutes: ⌘Z.`; paint(); return; }
     if (a === 'open') { stt.textContent = `Opened “${t[0]}” in ${t[1]}: it takes the pane that owns it.`; }
     else { q.splice(q.indexOf(t), 1); a === 'done' ? done++ : later++; stt.textContent = `${a === 'done' ? 'Done' : 'Later (back tonight, wait shown)'}: ${t[0]}. Triaged ${done + later}, ${q.length} left.`; }
     paint();
@@ -547,7 +552,7 @@ const E = window.CM.esc, red = () => window.hub && window.hub.reduced;
   const on = { agent: 1, ok: 0, dl: 0, timer: 1 }, paused = {};
   let tm = 18, agentLine = 'Tidying launch folder · 4 of 9';
   const stage = $('#pt-stage'), tail = $('#pt-tail'), isl = $('#pt-isl'), ln = $('#pt-ln'), doc = $('#pt-doc'), note = $('#pt-note'), mes = $('#pt-mes'), srcSeg = $('#pt-src'), awayCb = $('#pt-away');
-  let px = 140, py = 120, tx = 140, ty = 120, seen = false, idle = true, away = false, card = false, cardAt = 'tail', steer = false, running = false, idleT = 0, holdT = 0, altT = 0, hx = 0, hy = 0, undoT = 0, lastStop = false;
+  let px = 140, py = 120, tx = 140, ty = 120, seen = false, idle = true, away = false, card = false, cardAt = 'tail', steer = false, running = false, idleT = 0, holdT = 0, holding = false, hx = 0, hy = 0, undoT = 0, lastStop = false;
   const raf = window.requestAnimationFrame ? f => window.requestAnimationFrame(f) : f => setTimeout(f, 16);
   const line = k => k === 'agent' ? agentLine : k === 'timer' ? (paused.timer ? 'paused at ' + tm + ':42' : tm + ':42 left') : k === 'dl' ? 'invoice.pdf · ' + (paused.dl ? 'paused at 72%' : '72%') : 'Send 1 email to Maya';
   const active = () => KEYS.filter(k => on[k]).sort((a, b) => SRC[b].r - SRC[a].r);
@@ -562,47 +567,48 @@ const E = window.CM.esc, red = () => window.hub && window.hub.reduced;
     const rest = act.slice(1).map(x => `<span>${E(SRC[x].l)}: ${E(line(x))}</span>`).join('');
     return `<div class="pt-card" role="dialog" aria-label="${E(S.l)}: ${E(line(k))}"><div style="display:flex;gap:8px;align-items:center"><span class="pt-braid">${act.slice(0, 3).map(x => `<i style="background:var(${SRC[x].c})"></i>`).join('')}</span><b>${E(S.l)}</b><span class="m">${E(line(k))}</span></div>${b}${rest ? `<div class="pt-rows">${rest}</div>` : ''}<div><button type="button" class="btn sm" data-a="close">Close</button></div></div>`;
   };
-  const place = () => { if (tail.hidden) return; const W = stage.clientWidth || 600, H = stage.clientHeight || 300, w = tail.offsetWidth || (card ? 280 : 200), h = tail.offsetHeight || (card ? 150 : 28); const x = Math.max(4, Math.min(tx + 16, W - w - 4)), y = Math.max(4, Math.min(ty + 18, H - h - 4)); tail.style.transform = `translate(${x}px,${y}px)`; };
+  const work = () => seen ? [px, py] : [(doc.offsetLeft || 18) + 120, (doc.offsetTop || 56) + 60];
+  const park = (W, H, w, h) => { const [wx, wy] = work(), d = [['l', wx], ['r', W - wx], ['t', wy], ['b', H - wy]].sort((a, b) => a[1] - b[1])[0][0]; const cl = (v, lo, hi) => Math.max(lo, Math.min(v, hi)); return d === 't' ? [cl(wx - w / 2, 4, W - w - 4), 4] : d === 'b' ? [cl(wx - w / 2, 4, W - w - 4), H - h - 4] : d === 'l' ? [4, cl(wy + 36, 4, H - h - 4)] : [W - w - 4, cl(wy + 36, 4, H - h - 4)]; };
+  const place = () => { if (tail.hidden) return; const W = stage.clientWidth || 600, H = stage.clientHeight || 300, w = tail.offsetWidth || (card ? 280 : idle ? 90 : 200), h = tail.offsetHeight || (card ? 150 : 28); const parked = idle && !holding; const [x, y] = parked ? park(W, H, w, h) : [Math.max(4, Math.min(tx + 16, W - w - 4)), Math.max(4, Math.min(ty + 18, H - h - 4))]; if (parked) { tx = x - 16; ty = y - 18; } tail.style.transform = `translate(${x}px,${y}px)`; };
   const draw = () => {
-    const act = active(), fb = away || idle || !seen;
-    const islOn = card ? cardAt === 'island' : fb, tailOn = card ? cardAt === 'tail' : !fb;
+    const act = active();
+    const islOn = card ? cardAt === 'island' : away, tailOn = card ? cardAt === 'tail' : !away;
     isl.hidden = !islOn; tail.hidden = !tailOn;
     if (islOn) isl.innerHTML = pill(act, 'button') + (card ? `<div style="position:absolute;left:50%;top:36px;transform:translateX(-50%)">${cardHTML(act)}</div>` : '');
-    if (tailOn) { tail.innerHTML = card ? cardHTML(act) : pill(act); tail.classList.toggle('card', card); }
+    if (tailOn) { tail.innerHTML = card ? cardHTML(act) : pill(act); tail.classList.toggle('card', card); tail.classList.toggle('parked', idle && !card); tail.classList.toggle('holding', holding); }
     place();
   };
   const loop = () => { if (card) { running = false; return; } const k = red() ? 1 : .2; tx += (px - tx) * k; ty += (py - ty) * k; place(); if (Math.abs(px - tx) + Math.abs(py - ty) > .5) raf(loop); else { tx = px; ty = py; place(); running = false; } };
   const kick = () => { if (card) return; if (red()) { tx = px; ty = py; place(); } else if (!running) { running = true; raf(loop); } };
   const setLn = (t, btn) => { ln.textContent = t; if (btn) { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn sm'; b.textContent = btn[0]; b.addEventListener('click', btn[1]); ln.append(b); } };
   const syncSeg = () => $$('button', srcSeg).forEach(b => b.setAttribute('aria-pressed', String(!!on[b.dataset.k])));
-  const wake = () => { clearTimeout(idleT); idleT = setTimeout(() => { if (card) { wake(); return; } idle = true; draw(); setLn('The pointer was still for 3 s, so the status folded back into the island.'); }, 3000); };
-  const openCard = at => { card = true; cardAt = at; steer = false; draw(); const f = (at === 'tail' ? tail : isl).querySelector('.pt-card button'); if (f && f.focus) f.focus(); setLn(at === 'tail' ? 'Unfurled at the pointer. Esc closes it.' : 'Unfurled from the island. Esc closes it.'); };
+  const wake = () => { clearTimeout(idleT); idleT = setTimeout(() => { if (card || holding) { wake(); return; } idle = true; draw(); setLn('Still for 3 s, so the tail parked at the pane edge nearest your work. It is still one hold away. Move and it follows again.'); }, 3000); };
+  const openCard = at => { clearTimeout(holdT); holdT = 0; holding = false; card = true; cardAt = at; steer = false; draw(); const f = (at === 'tail' ? tail : isl).querySelector('.pt-card button'); if (f && f.focus) f.focus(); setLn(at === 'tail' ? (idle ? 'Unfurled from where the tail was parked. Esc closes it.' : 'Unfurled at the pointer. Esc closes it.') : 'Unfurled from the island (the window is not focused). Esc closes it.'); };
   const closeCard = () => { card = false; steer = false; draw(); kick(); };
   const undoStop = () => { on.agent = 1; lastStop = false; syncSeg(); setLn('Restored. The run picks up at step 4 of 9.'); draw(); };
   const caret = () => { mes.textContent = note.value.slice(0, note.selectionStart == null ? note.value.length : note.selectionStart); px = (doc.offsetLeft || 0) + (note.offsetLeft || 0) + 10 + (mes.offsetWidth || 0) - (note.scrollLeft || 0); py = (doc.offsetTop || 0) + (note.offsetTop || 0) + (note.offsetHeight || 34) / 2; if (!seen) { tx = px; ty = py; } seen = true; if (idle) { idle = false; draw(); } wake(); kick(); };
   const rel = e => { const r = stage.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
   srcSeg.innerHTML = KEYS.map(k => `<button type="button" data-k="${k}" aria-pressed="${!!on[k]}">${LAB[k]}</button>`).join('');
   srcSeg.addEventListener('click', e => { const b = e.target.closest('[data-k]'); if (!b) return; on[b.dataset.k] = on[b.dataset.k] ? 0 : 1; syncSeg(); setLn(`${LAB[b.dataset.k]} ${on[b.dataset.k] ? 'started' : 'ended'}. The tail ${active().length > 1 ? 'braids ' + active().length + ' strands and shows the top one.' : 'shows one strand.'}`); draw(); });
-  awayCb.addEventListener('change', () => { away = awayCb.checked; if (card && away) { card = false; } draw(); setLn(away ? 'Pointer away: the status sits in the island.' : 'Pointer back: it follows you again.'); });
-  stage.addEventListener('pointermove', e => { if (card) return; [px, py] = rel(e); if (!seen) { tx = px; ty = py; } seen = true; if (idle) { idle = false; draw(); } wake(); kick(); if (holdT && Math.hypot(px - hx, py - hy) > 8) { clearTimeout(holdT); holdT = 0; } });
-  stage.addEventListener('pointerleave', () => { clearTimeout(holdT); holdT = 0; if (!card) { idle = true; draw(); } });
-  stage.addEventListener('pointerdown', e => { if (e.target.closest && e.target.closest('.pt-tail.card, .pt-isl')) return; if (card) { closeCard(); return; } [hx, hy] = rel(e); holdT = setTimeout(() => { holdT = 0; px = tx = hx; py = ty = hy; seen = true; idle = false; openCard('tail'); }, 450); });
-  ['pointerup', 'pointercancel'].forEach(t => stage.addEventListener(t, () => { clearTimeout(holdT); holdT = 0; }));
+  awayCb.addEventListener('change', () => { away = awayCb.checked; if (card && away) { card = false; } draw(); setLn(away ? 'Window not focused: the status moves to the island.' : 'Window focused again: the tail is back at the pane edge or at your pointer.'); });
+  stage.addEventListener('pointermove', e => { if (card) return; if (holding) { const [mx, my] = rel(e); if (Math.hypot(mx - hx, my - hy) > 8) { clearTimeout(holdT); holdT = 0; holding = false; draw(); } return; } [px, py] = rel(e); if (!seen) { tx = px; ty = py; } seen = true; if (idle) { idle = false; draw(); } wake(); kick(); if (holdT && Math.hypot(px - hx, py - hy) > 8) { clearTimeout(holdT); holdT = 0; } });
+  stage.addEventListener('pointerleave', () => { clearTimeout(holdT); holdT = 0; if (holding) { holding = false; draw(); } if (!card && !idle) { idle = true; draw(); setLn('The pointer left the window, so the tail parked at the pane edge nearest your work.'); } });
+  stage.addEventListener('pointerdown', e => { const onTail = e.target.closest && e.target.closest('.pt-tail'); if (e.target.closest && e.target.closest('.pt-tail.card, .pt-isl')) return; if (card) { closeCard(); return; } if (!onTail) return; [hx, hy] = rel(e); holding = true; draw(); setLn('Holding the tail. Keep still for half a second to unfurl it.'); holdT = setTimeout(() => { holdT = 0; openCard('tail'); }, 450); });
+  ['pointerup', 'pointercancel'].forEach(t => stage.addEventListener(t, () => { clearTimeout(holdT); holdT = 0; if (holding) { holding = false; draw(); } }));
   ['focus', 'input', 'keyup', 'click', 'select'].forEach(t => note.addEventListener(t, caret));
   note.addEventListener('blur', () => { wake(); });
   stage.addEventListener('keydown', e => {
-    if (e.key === 'Escape' && card) { e.preventDefault(); closeCard(); }
-    else if (e.key === 'Alt' && !e.repeat) { clearTimeout(altT); altT = setTimeout(() => openCard('tail'), 450); }
+    if (e.key === 'Escape' && e.shiftKey && !card) { e.preventDefault(); if (!seen) { tx = px; ty = py; } openCard(away ? 'island' : 'tail'); }
+    else if (e.key === 'Escape' && card) { e.preventDefault(); closeCard(); }
     else if ((e.metaKey || e.ctrlKey) && String(e.key).toLowerCase() === 'z' && lastStop) { e.preventDefault(); undoStop(); }
   });
-  stage.addEventListener('keyup', e => { if (e.key === 'Alt') clearTimeout(altT); });
-  $('#pt-hold').addEventListener('click', () => { const fb = away || idle || !seen; if (!seen) { tx = px; ty = py; } openCard(fb ? 'island' : 'tail'); });
+  $('#pt-hold').addEventListener('click', () => { if (!seen) { tx = px; ty = py; } openCard(away ? 'island' : 'tail'); });
   const onClick = e => {
     const b = e.target.closest('button'); if (!b) return;
     if (b.classList.contains('pt-pill')) { if (card) closeCard(); else openCard('island'); return; }
     const a = b.dataset.a; if (!a) return;
     if (a === 'close') { closeCard(); setLn('Closed.'); }
-    else if (a === 'stop') { on.agent = 0; lastStop = true; syncSeg(); card = false; draw(); setLn('Stopped at step 4 of 9. ', ['Undo for 10 min', undoStop]); const u = ln.querySelector('button'); if (u) u.setAttribute('aria-label', 'Undo the stop, for 10 min (Command Z)'); }
+    else if (a === 'stop') { on.agent = 0; lastStop = true; syncSeg(); card = false; draw(); setLn('Stopped at step 4 of 9. ', ['Undo for 10 minutes', undoStop]); const u = ln.querySelector('button'); if (u) u.setAttribute('aria-label', 'Undo the stop, for 10 minutes (Command Z)'); }
     else if (a === 'steer') { steer = true; draw(); const f = $('#pt-steer'); if (f && f.focus) f.focus(); }
     else if (a === 'send') { const f = $('#pt-steer'), v = f && f.value.trim(); if (v) { agentLine = 'Steered: “' + v + '” · 4 of 9'; setLn(`Steered: “${v}”. The run continues with it, and Stop is still one hold away.`); } else setLn('Nothing to send yet.'); card = false; steer = false; draw(); }
     else if (a === 'once') { on.ok = 0; syncSeg(); card = false; draw(); clearTimeout(undoT); setLn('Allowed once: the email to Maya was sent. ', ['Undo for 10 seconds', () => { clearTimeout(undoT); setLn('Unsent. Nothing reached Maya.'); }]); undoT = setTimeout(() => setLn('The 10 seconds are over: that send can’t be undone now.'), 10000); }
@@ -658,7 +664,7 @@ const E = window.CM.esc, red = () => window.hub && window.hub.reduced;
   pick.addEventListener('click', e => { const b = e.target.closest('[data-u]'); if (!b) return; u = +b.dataset.u; $$('[data-u]', pick).forEach(x => x.setAttribute('aria-pressed', String(x === b))); reset(); });
   cw.addEventListener('click', e => { const b = e.target.closest('[data-c]'); if (!b) return; const c = chips[+b.dataset.c]; if (c[2] && typeof c[2] === 'object') { alts.hidden = false; alts.innerHTML = c[2].map(a => `<button type="button" class="btn sm${a === c[1] ? ' primary' : ''}" data-alt="${E(a)}" data-ci="${b.dataset.c}">${E(a)}</button>`).join(''); const f = $('button', alts); f && f.focus(); } else { c.unsure = false; draw(); } });
   alts.addEventListener('click', e => { const b = e.target.closest('[data-alt]'); if (!b) return; const c = chips[+b.dataset.ci]; c[1] = b.dataset.alt; c.unsure = false; alts.hidden = true; draw(); });
-  run.addEventListener('click', () => { res.hidden = false; res.innerHTML = E(U[u].res) + ' <button type="button" class="btn sm" id="sy-undo">Undo for 10 min</button>'; run.disabled = true; $('#sy-undo').addEventListener('click', () => { res.textContent = 'Undone. Nothing changed.'; }); });
+  run.addEventListener('click', () => { res.hidden = false; res.innerHTML = E(U[u].res) + ' <button type="button" class="btn sm" id="sy-undo">Undo for 10 minutes</button>'; run.disabled = true; $('#sy-undo').addEventListener('click', () => { res.textContent = 'Undone. Nothing changed.'; }); });
   reset();
 }
 /* ---------- 5. Ambient rim ---------- */
@@ -704,51 +710,67 @@ const E = window.CM.esc, red = () => window.hub && window.hub.reduced;
 {
   const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'], DN = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
   const IT = [
-    { id: 1, t: 'Pricing tiers table', k: 'table', d: 1, b: 'Atlas notes', by: 'Maya' },
-    { id: 2, t: 'Q3 revenue chart', k: 'chart', d: 0, b: 'Mail', by: 'me' },
-    { id: 3, t: 'Launch checklist', k: 'page', d: 1, b: 'Terminal', by: 'me' },
-    { id: 4, t: 'Invoice INV-2340', k: 'page', d: 3, b: 'Atlas notes', by: 'Marco' },
-    { id: 5, t: 'Hero mock v3', k: 'image', d: 1, b: 'Maya chat', by: 'Maya' },
-    { id: 6, t: 'Vendor spend chart', k: 'chart', d: 2, b: 'Atlas notes', by: 'Agent' },
-    { id: 7, t: 'api/pricing.test.js', k: 'code', d: 1, b: 'Terminal', by: 'me' },
-    { id: 8, t: 'Competitor pricing table', k: 'table', d: 4, b: 'Mail', by: 'Marco' },
-    { id: 9, t: 'Pricing page copy', k: 'page', d: 1, b: 'Atlas notes', by: 'Marco' }
+    { id: 1, t: 'Pricing tiers table', k: 'table', d: 1, lay: [['Atlas notes', 'right']], by: 'Maya' },
+    { id: 2, t: 'Q3 revenue chart', k: 'chart', d: 0, lay: [['Mail', 'left']], by: 'me' },
+    { id: 3, t: 'Launch checklist', k: 'page', d: 1, lay: [['Terminal', 'below']], by: 'me' },
+    { id: 4, t: 'Invoice INV-2340', k: 'page', d: 3, lay: [['Atlas notes', 'left']], by: 'Marco' },
+    { id: 5, t: 'Hero mock v3', k: 'image', d: 1, lay: [['Maya chat', 'right']], by: 'Maya' },
+    { id: 6, t: 'Vendor spend chart', k: 'chart', d: 2, lay: [['Atlas notes', 'above']], by: 'Agent' },
+    { id: 7, t: 'api/pricing.test.js', k: 'code', d: 1, lay: [['Terminal', 'right']], by: 'me' },
+    { id: 8, t: 'Competitor pricing table', k: 'table', d: 4, lay: [['Mail', 'right']], by: 'Marco' },
+    { id: 9, t: 'Pricing page copy', k: 'page', d: 1, lay: [['Atlas notes', 'left']], by: 'Marco' }
   ];
+  const NB = ['Atlas notes', 'Mail', 'Terminal', 'Maya chat'], CELL = ['top left', 'top right', 'bottom left', 'bottom right'];
+  const layTxt = it => it.lay.map(l => l[0] + ' on its ' + l[1] + (l[1] === 'above' || l[1] === 'below' ? '' : ' side')).join(', ');
   const CL = [
-    ['when', 'When', DAYS.map((x, i) => [i, x])], ['beside', 'Beside it', ['Atlas notes', 'Mail', 'Terminal', 'Maya chat'].map(x => [x, x])],
+    ['beside', 'Around it', []], ['when', 'When', DAYS.map((x, i) => [i, x])],
     ['shape', 'Shape', [['table', 'Table'], ['chart', 'Chart'], ['image', 'Image'], ['page', 'Page'], ['code', 'Code']]], ['by', 'Who', [['me', 'Me'], ['Maya', 'Maya'], ['Marco', 'Marco'], ['Agent', 'Agent']]]
   ];
   const FM = [['v', 'vague', .4], ['t', 'think so', .7], ['s', 'sure', 1]], W = { v: .4, t: .7, s: 1 }, FN = { v: 'vague', t: 'you thought so', s: 'you were sure' };
-  const fresh = () => ({ when: { v: 1, f: 't' }, beside: { v: 'Atlas notes', f: 't' }, shape: { v: 'table', f: 's' }, by: { v: null, f: 't' } });
-  let cl = fresh(), gone = new Set(), pick = null, opened = null, note = '';
+  const fresh = () => ({ when: { v: 1, f: 't' }, beside: { v: null, f: 't' }, shape: { v: 'table', f: 's' }, by: { v: null, f: 't' } });
+  let forgotAll = false, cl = fresh(), gone = new Set(), pick = null, opened = null, note = '', cv = ['?', 'Atlas notes', null, null], selTok = null, dragTok = null;
+  const dirOf = (a, b) => (a >> 1) === (b >> 1) ? (b > a ? 'right' : 'left') : (a & 1) === (b & 1) ? (b > a ? 'below' : 'above') : null;
+  const sync = () => { const q = cv.indexOf('?'); const ns = q < 0 ? [] : cv.map((n, i) => n && n !== '?' ? { n, d: dirOf(q, i) } : null).filter(Boolean); cl.beside.v = ns.length ? ns : null; };
+  sync();
   const box = $('#rc-clues'), out = $('#rc-out');
-  const match = (name, it) => { const c = cl[name]; if (c.v == null) return null; if (name === 'when') return it.d === c.v ? 1 : (c.f === 'v' && Math.abs(it.d - c.v) === 1 ? .5 : 0); if (name === 'beside') return it.b === c.v ? 1 : 0; if (name === 'shape') return it.k === c.v ? 1 : 0; return it.by === c.v ? 1 : 0; };
+  const match = (name, it) => { const c = cl[name]; if (c.v == null) return null; if (name === 'when') return it.d === c.v ? 1 : (c.f === 'v' && Math.abs(it.d - c.v) === 1 ? .5 : 0); if (name === 'beside') { const r = c.v.map(n => { const l = it.lay.find(x => x[0] === n.n); return !l ? 0 : (!n.d || c.f === 'v' || l[1] === n.d) ? 1 : .6; }); return r.reduce((a, b) => a + b, 0) / r.length; } if (name === 'shape') return it.k === c.v ? 1 : 0; return it.by === c.v ? 1 : 0; };
   const score = it => { let n = 0, d = 0; CL.forEach(([name]) => { const m = match(name, it); if (m == null) return; const w = W[cl[name].f]; n += w * m; d += w; }); return d ? n / d : 0; };
-  const phrase = (name, it) => name === 'when' ? 'on ' + DN[it.d] : name === 'beside' ? 'beside ' + it.b : name === 'shape' ? 'as a ' + it.k : 'from ' + (it.by === 'me' ? 'you' : it.by);
+  const phrase = (name, it) => name === 'when' ? 'on ' + DN[it.d] : name === 'beside' ? 'with ' + layTxt(it) : name === 'shape' ? 'as a ' + it.k : 'from ' + (it.by === 'me' ? 'you' : it.by);
   const drawClues = () => {
-    box.innerHTML = CL.map(([name, lab, opts]) => { const c = cl[name]; return `<div class="rc-row"><div class="rc-h">${lab}<span>${c.v == null ? 'no clue' : FN[c.f]}</span></div><div class="rc-ch" role="group" aria-label="${lab}">${opts.map(([v, t]) => `<button type="button" data-c="${name}" data-v="${E(String(v))}" aria-pressed="${c.v === v}">${E(t)}</button>`).join('')}</div>${c.v == null ? '' : `<div class="rc-ch rc-fm" role="group" aria-label="How sure: ${lab}">${FM.map(([f, t]) => `<button type="button" data-c="${name}" data-f="${f}" aria-pressed="${c.f === f}">${t}</button>`).join('')}</div>`}</div>`; }).join('') + '<div class="rc-row"><button type="button" class="btn sm" id="rc-reset">Start over</button></div>';
+    const canvas = () => { const c = cl.beside, q = cv.indexOf('?'); return `<div class="rc-row rc-main"><div class="rc-h">Around it: sketch the screen<span>${c.v == null ? 'no clue' : FN[c.f]}</span></div><p class="rc-hint">Place <b>?</b> where the thing was, then what was beside it. Mini matches your sketch against the pane layouts it recorded.</p><div class="rc-tok" role="group" aria-label="Pieces to place">${['?'].concat(NB).map(t => `<button type="button" draggable="true" data-tok="${E(t)}" aria-pressed="${selTok === t}" aria-label="${t === '?' ? 'The thing you are looking for' : E(t)}${selTok === t ? ', selected' : ''}">${E(t)}</button>`).join('')}</div><div class="rc-cv" role="group" aria-label="Screen sketch, two columns by two rows">${cv.map((v, i) => `<button type="button" data-cell="${i}" class="${v === '?' ? 'it' : v ? 'nb' : ''}" aria-label="Cell ${CELL[i]}: ${v ? (v === '?' ? 'the thing you want' : E(v)) : 'empty'}. ${selTok ? 'Press to place ' + (selTok === '?' ? 'the thing' : E(selTok)) + ' here.' : v ? 'Press to clear.' : 'Select a piece first.'}">${v ? E(v) : '+'}</button>`).join('')}</div>${q < 0 ? '<span class="rc-hint">Place ? to use this clue.</span>' : ''}${c.v == null ? '' : `<div class="rc-ch rc-fm" role="group" aria-label="How sure: around it">${FM.map(([f, t]) => `<button type="button" data-c="beside" data-f="${f}" aria-pressed="${c.f === f}">${t}</button>`).join('')}</div>${c.f === 'v' ? '<span class="rc-hint">Vague: the side is ignored, only who was around it counts.</span>' : ''}`}<div><button type="button" class="btn sm" data-cvclear="1">Clear sketch</button></div></div>`; };
+    box.innerHTML = CL.map(([name, lab, opts]) => { if (name === 'beside') return canvas(); const c = cl[name]; return `<div class="rc-row"><div class="rc-h">${lab}<span>${c.v == null ? 'no clue' : FN[c.f]}</span></div><div class="rc-ch" role="group" aria-label="${lab}">${opts.map(([v, t]) => `<button type="button" data-c="${name}" data-v="${E(String(v))}" aria-pressed="${c.v === v}">${E(t)}</button>`).join('')}</div>${c.v == null ? '' : `<div class="rc-ch rc-fm" role="group" aria-label="How sure: ${lab}">${FM.map(([f, t]) => `<button type="button" data-c="${name}" data-f="${f}" aria-pressed="${c.f === f}">${t}</button>`).join('')}</div>`}</div>`; }).join('') + '<div class="rc-row"><button type="button" class="btn sm" id="rc-reset">Start over</button></div>';
   };
   const draw = () => {
-    const have = CL.some(([n]) => cl[n].v != null), total = IT.length - gone.size;
-    const cands = have ? IT.filter(i => !gone.has(i.id)).map(i => [i, score(i)]).filter(x => x[1] >= .5).sort((a, b) => b[1] - a[1]) : [];
+    const have = CL.some(([n]) => cl[n].v != null), total = forgotAll ? 0 : IT.length - gone.size;
+    const cands = have && !forgotAll ? IT.filter(i => !gone.has(i.id)).map(i => [i, score(i)]).filter(x => x[1] >= .5).sort((a, b) => b[1] - a[1]) : [];
     let top = cands[0]; if (pick != null) { const p = cands.find(x => x[0].id === pick); if (p) top = p; }
     let h = `<div class="rc-count">Still possible: ${cands.length} of ${total}</div>`;
     if (note) h += `<p class="why" style="margin:0;font-size:12.5px;color:var(--ink-2)">${E(note)}</p>`;
-    if (opened != null) { const o = IT.find(i => i.id === opened); h += `<div class="rc-cand"><b>Restored here: ${E(o.t)}</b><span class="why">It reopened in this pane, beside ${E(o.b)}. This is the view itself, not a copy, and nothing was changed.</span><div><button type="button" class="btn sm" data-r="close">Close it</button></div></div>`; }
+    if (forgotAll) h += '<div class="rc-cand"><b>No layout history</b><span class="why">Mini forgot it, for good. Half-remembered has nothing to search until Mini has watched you work for a while. Start over restores the demo history.</span></div>';
+    else if (opened != null) { const o = IT.find(i => i.id === opened); h += `<div class="rc-cand"><b>Restored here: ${E(o.t)}</b><span class="why">It reopened in this pane, with ${E(layTxt(o))}. This is the view itself, not a copy, and nothing was changed.</span><div><button type="button" class="btn sm" data-r="close">Close it</button></div></div>`; }
     else if (!have) h += '<p class="why" style="margin:0;color:var(--muted)">Pick any clue on the left. One is enough.</p>';
     else if (!top) h += '<div class="rc-cand"><b>Nothing fits yet</b><span class="why">Loosen a clue (press vague), remove one, or ask Mini in words. The text search is still one keystroke away.</span></div>';
-    else { const it = top[0], pc = Math.round(top[1] * 100); const ok = [], no = []; CL.forEach(([n]) => { const m = match(n, it); if (m == null) return; (m >= 1 ? ok : no).push(m >= 1 ? `${phrase(n, it)} (${FN[cl[n].f]})` : phrase(n, it)); });
-      h += `<div class="rc-cand"><div><b>${E(it.t)}</b><div class="why">${E(it.k)} · ${DN[it.d]} · beside ${E(it.b)}</div></div><div class="rc-bar" role="img" aria-label="${pc} percent fit"><i style="width:${pc}%"></i></div><span class="why">Because you saw it ${E(ok.join(', ') || 'somewhere in the week')}.${no.length ? ' It does not match: ' + E(no.join(', ')) + '.' : ''}</span><div style="display:flex;gap:6px;flex-wrap:wrap"><button type="button" class="btn sm primary" data-r="open" data-id="${it.id}">Bring it back here</button><button type="button" class="btn sm" data-r="not" data-id="${it.id}">Not it</button></div></div>`;
+    else { const it = top[0], pc = Math.round(top[1] * 100); const ok = [], no = []; CL.forEach(([n]) => { const m = match(n, it); if (m == null) return; (m >= 1 ? ok : no).push(m >= 1 ? `${phrase(n, it)} (${FN[cl[n].f]})` : (n === 'beside' ? 'what was around it (' + layTxt(it) + ')' : phrase(n, it))); });
+      h += `<div class="rc-cand"><div><b>${E(it.t)}</b><div class="why">${E(it.k)} · ${DN[it.d]} · with ${E(layTxt(it))}</div></div><div class="rc-bar" role="img" aria-label="${pc} percent fit"><i style="width:${pc}%"></i></div><span class="why">Because you saw it ${E(ok.join(', ') || 'somewhere in the week')}.${no.length ? ' It does not match: ' + E(no.join(', ')) + '.' : ''}</span><div style="display:flex;gap:6px;flex-wrap:wrap"><button type="button" class="btn sm primary" data-r="open" data-id="${it.id}">Bring it back here</button><button type="button" class="btn sm" data-r="not" data-id="${it.id}">Not it</button></div></div>`;
       const rest = cands.filter(x => x[0].id !== it.id); if (rest.length) h += `<div class="rc-list" role="group" aria-label="Other candidates">${rest.map(x => `<button type="button" data-r="pick" data-id="${x[0].id}"><span>${E(x[0].t)}</span><span class="rc-count">${Math.round(x[1] * 100)}%</span></button>`).join('')}</div>`; }
     out.innerHTML = h;
   };
+  const place = (i, tok) => { if (tok === '?') cv = cv.map(x => x === '?' ? null : x); cv[i] = tok; selTok = null; sync(); pick = null; opened = null; note = tok === '?' ? 'Placed ? in the ' + CELL[i] + ' cell.' : tok + ' placed in the ' + CELL[i] + ' cell.'; drawClues(); draw(); const f = box.querySelector('[data-cell="' + i + '"]'); if (f && f.focus) f.focus(); };
+  box.addEventListener('dragstart', e => { const t = e.target.closest && e.target.closest('[data-tok]'); if (!t) return; dragTok = t.dataset.tok; try { e.dataTransfer.setData('text/plain', dragTok); e.dataTransfer.effectAllowed = 'copy'; } catch (x) { } });
+  box.addEventListener('dragend', () => { dragTok = null; });
+  box.addEventListener('dragover', e => { const c = dragTok && e.target.closest && e.target.closest('[data-cell]'); if (c) e.preventDefault(); });
+  box.addEventListener('drop', e => { const c = dragTok && e.target.closest && e.target.closest('[data-cell]'); if (!c) return; e.preventDefault(); const t = dragTok; dragTok = null; place(+c.dataset.cell, t); });
   box.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
-    if (b.id === 'rc-reset') { cl = fresh(); gone = new Set(); pick = null; opened = null; note = 'Back to the first guess.'; drawClues(); draw(); return; }
+    if (b.dataset.tok) { selTok = selTok === b.dataset.tok ? null : b.dataset.tok; drawClues(); const f = box.querySelector('[data-tok="' + selTok + '"]') || box.querySelector('[data-tok]'); if (f && f.focus) f.focus(); return; }
+    if (b.dataset.cell != null) { const i = +b.dataset.cell; if (selTok) place(i, selTok); else if (cv[i]) { cv[i] = null; sync(); pick = null; opened = null; note = 'Cleared the ' + CELL[i] + ' cell.'; drawClues(); draw(); const f = box.querySelector('[data-cell="' + i + '"]'); if (f && f.focus) f.focus(); } return; }
+    if (b.dataset.cvclear) { cv = [null, null, null, null]; selTok = null; sync(); pick = null; opened = null; note = 'Sketch cleared.'; drawClues(); draw(); return; }
+    if (b.id === 'rc-reset') { forgotAll = false; cl = fresh(); cv = ['?', 'Atlas notes', null, null]; selTok = null; sync(); gone = new Set(); pick = null; opened = null; note = 'Back to the first guess.'; drawClues(); draw(); return; }
     const name = b.dataset.c; if (!name) return; const c = cl[name];
     if (b.dataset.f) c.f = b.dataset.f; else { const raw = b.dataset.v, opts = CL.find(x => x[0] === name)[2], v = opts.find(o => String(o[0]) === raw)[0]; c.v = c.v === v ? null : v; }
     pick = null; opened = null; note = ''; drawClues(); draw();
   });
+  $('#rc-forget').addEventListener('click', () => { forgotAll = true; opened = null; pick = null; note = 'Forgot the layout history. This can’t be undone.'; draw(); });
   out.addEventListener('click', e => {
     const b = e.target.closest('button[data-r]'); if (!b) return; const r = b.dataset.r, id = +b.dataset.id;
     if (r === 'open') { opened = id; note = ''; }
