@@ -523,7 +523,7 @@ def('SET-39', [
 ]);
 def('SET-40', [
   c => PAD(`${TERM('<span class="p">$</span> mini call notes.create.v1 \'{"title":"Standup"}\' --as-agent')}` + A('Run it', 'Talks to this computer’s host. No network.')),
-  c => UNDER(SH({ on: 'Notes', main: NOTEP, over: `<div class="sf-ov" style="background:rgba(10,12,20,.18);place-items:start end"><div class="sf-sheet" role="alertdialog" aria-label="Approval"><h3>Terminal wants to create a note</h3><p>notes.create.v1 as the agent · title “Standup”</p><div class="bt">${btn('Deny')}${nx('Allow once')}</div></div></div>` }), 'Allow once', 'The terminal waits and prints “waiting for approval”.'),
+  c => UNDER(SH({ on: 'Notes', main: NOTEP, over: `<div class="sf-ov" style="background:rgba(10,12,20,.18);place-items:start end"><div class="sf-sheet" role="alertdialog" aria-label="Approval"><h3>Terminal wants to create a note</h3><p>notes.create.v1 as the agent · title “Standup”</p><div class="bt">${btn('Don’t allow')}${nx('Allow once')}</div></div></div>` }), 'Allow once', 'The terminal waits and prints “waiting for approval”.'),
   c => PAD(`${TERM('<span class="p">$</span> mini call notes.create.v1 … --as-agent\n<span class="d">waiting for approval in Mini…</span>\n<span class="o">✓</span> approved\n{ "id": "n_9f3a", "title": "Standup", "createdBy": "agent:cli" }')}` + A('Done', 'A denial prints “denied” and exits 2.'))
 ]);
 def('SET-41', [
@@ -619,7 +619,7 @@ def('SYN-12', [
 def('SYN-13', [
   c => PH(`<div class="top"><b>Mini</b></div><div class="bd"><div class="sf-li"><div class="g"><b>Remote</b><span>Studio Mac · online</span></div></div><div class="sf-li"><div class="g"><b>Notes</b></div></div>${nx('Open Remote', 'primary')}</div><div class="bar"><span class="on">Home</span><span>Remote</span><span>Agent</span></div>`),
   c => PHB('Remote', `<div class="sf-li hl"><div class="g"><b>studio-mac</b><span>Paired host · Relay</span></div><span class="sf-chip ok">Online</span></div><div class="sf-li"><div class="g"><b>pomodoro-app</b><span>Run 14 finished</span></div></div>${nx('Open studio-mac', 'primary')}`),
-  c => PHB('studio-mac', `<div class="sf-bub"><b>Run 14 · Agent</b><br>Updating the Dusk rail contrast.<div class="sf-meter" style="margin-top:6px"><i style="width:70%"></i></div></div><div class="sf-bub wn"><b>Request</b><br>Agent wants to edit sidebar.css.<div class="sf-kbar" style="margin-top:6px">${btn('Deny')}${btn('Allow once', 'primary')}</div></div>${nx('Send a follow-up', 'primary')}`),
+  c => PHB('studio-mac', `<div class="sf-bub"><b>Run 14 · Agent</b><br>Updating the Dusk rail contrast.<div class="sf-meter" style="margin-top:6px"><i style="width:70%"></i></div></div><div class="sf-bub wn"><b>Request</b><br>Agent wants to edit sidebar.css.<div class="sf-kbar" style="margin-top:6px">${btn('Don’t allow')}${btn('Allow once', 'primary')}</div></div>${nx('Send a follow-up', 'primary')}`),
   c => PHB('studio-mac', `<div class="sf-bub me">Also run the contrast check at 200 % text.</div><div class="sf-bub">Run 14 · Agent: on it.</div><div class="sf-inp w" style="display:flex;align-items:center">Follow up…</div>${nx('Done', 'primary')}`)
 ]);
 def('SYN-14', [
@@ -790,7 +790,7 @@ def('STA-14', [
   c => UNDER(SH({ on: 'Dashboard', title: 'Library', main: `<div class="sf-side-by"><div><span class="sf-lab">Never</span><div class="sf-note er" style="text-decoration:line-through">No apps installed</div></div><div><span class="sf-lab">Always</span><div class="sf-note ok">Couldn’t load: Retry</div></div></div>` }), 'Done', 'A failed load is never drawn as an empty list.')
 ]);
 def('STA-15', [
-  c => UNDER(SH({ on: 'Agent', main: `<div class="sf-bub wn"><b>Agent wants to delete 3 drafts</b><div class="sf-kbar" style="margin-top:6px">${btn('Deny', 'primary', 'data-flow-next')}${btn('Allow once')}</div></div>` }), 'Deny', ''),
+  c => UNDER(SH({ on: 'Agent', main: `<div class="sf-bub wn"><b>Agent wants to delete 3 drafts</b><div class="sf-kbar" style="margin-top:6px">${btn('Don’t allow', 'primary', 'data-flow-next')}${btn('Allow once')}</div></div>` }), 'Don’t allow', ''),
   c => UNDER(SH({ on: 'Agent', main: `<div class="sf-bub me">Denied. Please don’t delete anything.</div><div class="sf-bub"><b>Agent</b><br>Understood. I’ll leave them and suggest which to archive.</div>` }), 'See the run', 'The agent is told, in words, that you said no.'),
   c => UNDER(SH({ on: 'Agent', title: 'Activity', main: rowsLi([{ t: 'Read 3 drafts', m: 'done', ic: '✓' }, { t: 'Delete 3 drafts', s: 'Denied by you · 3:21 pm', m: 'denied', ic: '⊘', hl: true }, { t: 'Suggested archiving', m: 'done', ic: '✓' }]) }), 'Done', 'A denied step reads “denied” in the run and in Activity: words and an icon, never colour alone.')
 ]);

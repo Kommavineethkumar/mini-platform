@@ -122,7 +122,7 @@ button.shop{cursor:pointer}button.shop:hover{transform:translateY(-2px);box-shad
 .cal:not(.agenda){grid-template-columns:repeat(2,1fr)}.cal:not(.agenda) .mon{grid-column:1/-1}
 .org{display:grid;gap:12px;justify-items:center}.row3{display:flex;gap:16px;flex-wrap:wrap;justify-content:center}.net{width:100%;max-height:230px;color:var(--ink)}.net circle,.net rect{fill:var(--surface);stroke:currentColor;stroke-opacity:.4}.net text{font-size:9px;fill:currentColor;font-family:var(--font)}.net .nl{opacity:.6}.net .f circle,.net .f rect{fill:var(--accent-wash);stroke:var(--accent);stroke-opacity:1}
 .drag{display:flex;gap:14px;align-items:center;flex-wrap:wrap}.drg{cursor:grab;border-color:var(--accent);background:var(--accent-wash)}.dropz{flex:1 1 150px;display:grid;padding:16px;border:2px dashed var(--hair-2);border-radius:12px;text-align:center}.dropz small{color:var(--muted)}
-.plan{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}.room{border:1.5px solid var(--hair-2);border-radius:12px;padding:10px;background:var(--surface);display:grid;gap:8px;align-content:start;position:relative}.room.desk{border-style:dashed;background:var(--accent-wash)}
+.plan{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}.zone{border:1.5px solid var(--hair-2);border-radius:12px;padding:10px;background:var(--surface);display:grid;gap:8px;align-content:start;position:relative}.zone.desk{border-style:dashed;background:var(--accent-wash)}
 .ppl{display:flex;flex-wrap:wrap;gap:3px}.ppl i{width:7px;height:7px;border-radius:50%;background:var(--muted);opacity:.6}.rapps{display:flex;gap:4px}.reqs{display:flex;gap:5px}.rq{width:12px;height:12px;border-radius:50%;background:var(--warn);box-shadow:0 0 0 3px var(--warn-wash)}
 .dotsg{display:flex;flex-wrap:wrap;gap:4px;margin-top:8px}.dotsg i{width:9px;height:9px;border-radius:50%;background:var(--hair-2)}.dotsg i.hit{background:var(--warn)}
 .pols{display:grid;gap:10px}.polp{padding:10px 12px;border-radius:10px;background:var(--surface);border:1px solid var(--hair);display:flex;gap:10px;align-items:center;flex-wrap:wrap}.compiled{display:grid;gap:3px;padding:10px 12px;border-radius:10px;background:var(--surface-2);font-size:12px}.compiled small{font:600 10px/1 var(--mono);text-transform:uppercase;color:var(--muted)}
@@ -149,13 +149,25 @@ code.diff{display:block;white-space:pre;overflow-x:auto}.pol .chp,.chp{padding:1
 .c3{display:grid;grid-template-columns:1fr 1fr;gap:16px;padding:16px}.heard{display:flex;flex-wrap:wrap;gap:6px}.heard span{font-size:11.5px;padding:2px 8px;border-radius:999px;background:var(--accent-wash);color:var(--accent)}.heard span::after{content:" ▸ " attr(data-to);color:var(--ink-2)}
 .who3{display:grid;gap:6px}.tl{display:flex;gap:6px;flex-wrap:wrap;font-size:12px}.tl span{padding:2px 8px;border-radius:999px;border:1px solid var(--hair)}.tl .on{background:var(--ground-wash);color:var(--ok);border-color:transparent}
 .c4{display:grid;grid-template-columns:1.25fr 1fr;gap:14px;padding:16px}.polp select{font:inherit;font-weight:600;color:var(--accent);background:var(--accent-wash);border:0;border-radius:6px;padding:2px 6px;cursor:pointer}.polp+code,.cmp{display:block;font-size:11.5px;color:var(--muted);margin:-4px 0 0 4px}
-.floor{display:grid;grid-template-columns:1.5fr 1fr;gap:14px;padding:16px}.rooms{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}.room[data-me=true]{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-wash)}.room.dim{opacity:.4}
+.floor{display:grid;grid-template-columns:1.5fr 1fr;gap:14px;padding:16px}.zones{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}.zone[data-me=true]{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-wash)}.zone.dim{opacity:.4}
 button.rq{border:0;cursor:pointer;padding:0;width:16px;height:16px;transition:transform .6s,opacity .6s}button.rq.go{transform:translateY(-30px) scale(1.8);opacity:0}button.rq[aria-pressed=true]{outline:2px solid var(--accent);outline-offset:2px}.newapp{animation:pulse 1.2s 2}.insp{display:grid;gap:8px;align-content:start}.logl{font-size:12px;color:var(--muted);display:grid;gap:3px}
 .c6{display:flex;flex-wrap:wrap;gap:14px;align-items:flex-end;padding:18px 16px;min-height:290px}.gt{--sc:1;--g:1;width:calc(96px + 84px*var(--sc));display:grid;gap:6px;justify-items:center;text-align:center;transition:width .6s cubic-bezier(.3,.7,.2,1),filter .6s,transform .6s}
 .gt .ico{width:calc(44px + 56px*var(--sc));height:calc(44px + 56px*var(--sc));border-radius:calc(10px + 10px*var(--sc));display:grid;place-items:center;color:#fff;font-weight:700;font-size:calc(18px + 14px*var(--sc));background:light-dark(hsl(var(--h) 60% 48%),hsl(var(--h) 50% 42%));transition:all .6s cubic-bezier(.3,.7,.2,1);box-shadow:0 calc(8px*var(--sc)) calc(22px*var(--sc)) -8px hsl(var(--h) 70% 40%/.7)}
 .gt.wilt{filter:grayscale(.85) opacity(.75);transform:rotate(-3deg) translateY(4px)}.gt.wilt .ico{border-radius:50% 50% 12px 12px}.gt small{color:var(--muted);font-size:11.5px}.gt .st{font-size:11px;font-weight:600}.gt.wilt .st{color:var(--warn)}.gt.gone{display:none}
 .nudge{flex:1 1 100%;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 12px;border-radius:10px;background:var(--warn-wash)}
-@media (max-width:720px){.c3,.c4,.floor{grid-template-columns:1fr}.lane{grid-template-columns:1fr 1fr}.rooms{grid-template-columns:1fr 1fr}}
+@media (max-width:720px){.c3,.c4,.floor{grid-template-columns:1fr}.lane{grid-template-columns:1fr 1fr}.zones{grid-template-columns:1fr 1fr}}
+.c1-cells{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;background:var(--hair);border-top:1px solid var(--hair);font-size:12px}
+.c1-cells>div{background:var(--surface);padding:6px 10px}.c1-cells small{display:block;font:600 9.5px/1 var(--mono);letter-spacing:.07em;text-transform:uppercase;color:var(--muted);margin-bottom:3px}
+.dr{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:14px;padding:16px}
+.dr .polp{margin:0 0 4px}
+.dr-head{padding:12px 14px;border-radius:12px;background:var(--surface-2);font-size:14px;line-height:1.5}.dr-head b{font-size:15px}
+.dr-bars{display:grid;grid-template-columns:repeat(30,minmax(0,1fr));gap:2px;align-items:end;height:64px}
+.dr-bars button{border:0;padding:0;background:var(--hair);border-radius:3px 3px 0 0;min-height:3px;cursor:pointer;align-self:end}
+.dr-bars button.hit{background:var(--wild)}.dr-bars button.out{opacity:.35}.dr-bars button[aria-pressed=true]{outline:2px solid var(--accent);outline-offset:1px}
+.dr-ln{display:grid;gap:4px}.dr-ln>button{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;text-align:left;border:1px solid var(--hair);background:var(--surface);color:var(--ink);border-radius:9px;padding:7px 10px;font-size:13px;cursor:pointer}
+.dr-ln .n{font:700 15px var(--mono);min-width:2ch;text-align:right}.dr-ev{margin:0 0 4px;padding:6px 10px;border-radius:8px;background:var(--surface-2);font:12px var(--mono);color:var(--ink-2);display:grid;gap:2px}
+.dr-cmp{font-size:12.5px;color:var(--ink-2)}
+@media (max-width:720px){.dr{grid-template-columns:1fr}.c1-cells{grid-template-columns:1fr 1fr}}
 </style>
 </head>
 <body>
@@ -169,20 +181,21 @@ button.rq{border:0;cursor:pointer;padding:0;width:16px;height:16px;transition:tr
   <div class="page-head">
     <div class="eyebrow">Area &middot; Portal, Library &amp; Builder</div>
     <h1>Where Mini gets bigger than one person</h1>
-    <p class="lede">Installing an app, trusting it, making your own, and running a whole organisation of people, apps and policies. Six ideas that turn permissions, stores and admin consoles into things you can see, walk through and read aloud.</p>
+    <p class="lede">Installing an app, trusting it, making your own, and running a whole organisation of people, apps and policies. Five live ideas that turn permissions, stores and admin consoles into things you can see, walk through and replay against your own past, and two parked or superseded ones kept at the end.</p>
   </div>
   <nav class="toc" aria-label="Concepts"></nav>
 
   <!-- ===== 1 What it can touch ===== -->
   <section class="concept" id="touch">
     <div class="concept-head"><h2>What it can touch</h2><span class="tag grounded">Grounded</span></div>
-    <p class="sub">Consent drawn as a map of your own Mini. The parts an app can reach light up, sensitive ones glow amber, and an update that wants more shows up as new lit areas. Switch app and mode; in Installed mode, click a lit area to revoke it.</p>
+    <p class="sub">Consent drawn as a map of your own Mini. The parts an app can reach light up, sensitive ones glow amber (amber is the colour for "needs you"), and an update that wants more shows up as new lit areas. Switch app and mode; in Installed mode, click a lit area to revoke it.</p>
     <div class="stage">
       <div class="win" style="max-width:880px;margin:0 auto">
         <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">Library · What it can touch</span></div>
         <div class="c-bar"><div class="seg" id="c1-app" role="group" aria-label="App"></div><div class="seg" id="c1-mode" role="group" aria-label="Mode"><button type="button" data-m="install" aria-pressed="true">Adding it</button><button type="button" data-m="update" aria-pressed="false">Update asks for more</button><button type="button" data-m="installed" aria-pressed="false">Installed: revoke</button></div></div>
         <div class="c-pad"><div id="c1-map"></div><div id="c1-sen"></div></div>
-        <div class="c-foot"><span class="mut" id="c1-sum" role="status"></span><button type="button" class="btn" id="c1-no">Not now</button><button type="button" class="btn primary" id="c1-yes">Add</button></div>
+        <div class="c1-cells" id="c1-4" aria-label="The request, in four cells"></div>
+        <div class="c-foot"><span class="mut" id="c1-sum" role="status"></span><button type="button" class="btn" id="c1-no">Don’t allow</button><button type="button" class="btn primary" id="c1-yes">Always for this app</button></div>
       </div>
     </div>
     <div class="rationale">
@@ -249,51 +262,38 @@ button.rq{border:0;cursor:pointer;padding:0;width:16px;height:16px;transition:tr
     </div>
   </section>
 
-  <!-- ===== 4 Policy ===== -->
-  <section class="concept" id="policy">
-    <div class="concept-head"><h2>Policy you can read</h2><span class="tag grounded">Grounded</span></div>
-    <p class="sub">Admins write policy as plain sentences that compile to rules. Change a word and the preview shows who it affects, with the member's view beside it.</p>
+  <!-- ===== 4 Dry-run the past ===== -->
+  <section class="concept" id="dryrun">
+    <div class="concept-head"><h2>Dry-run the past</h2><span class="tag wild">Wild</span></div>
+    <p class="sub">Write a draft policy as plain sentences and Mini replays it against the last 30 days of real events: &ldquo;it would have blocked 14 installs, held 6 agent runs for an approver&rdquo;. Change a word, move the window, tap a day or a line to see the very events, then publish only when the past looks like what you meant.</p>
     <div class="stage">
-      <div class="win" style="max-width:940px;margin:0 auto">
+      <div class="win" style="max-width:980px;margin:0 auto">
         <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">Portal · Admin › Policies › draft v4</span></div>
-        <div class="c4">
-          <div class="pols" id="c4-s"></div>
+        <div class="dr">
+          <div>
+            <div class="cd"><h6>Draft v4, in sentences</h6><div id="dr-s"></div></div>
+            <div class="acts" style="margin-top:10px"><button type="button" class="btn" id="dr-reset">Discard changes</button><button type="button" class="btn primary" id="dr-pub">Publish v4</button></div>
+            <p class="mut small" id="dr-out" role="status"></p>
+          </div>
           <div style="display:grid;gap:10px;align-content:start">
-            <div class="cd"><h6>Admin: who it affects</h6><p><b class="big" id="c4-n">0</b> <span class="mut">of 58 members</span></p><div class="dotsg" id="c4-dots" aria-hidden="true"></div></div>
-            <div class="cd"><h6>Member: what Dana sees</h6><ul class="plain" id="c4-m"></ul></div>
-            <div class="acts"><button type="button" class="btn" id="c4-reset">Discard changes</button><button type="button" class="btn primary" id="c4-pub">Publish v4</button></div><p class="mut small" id="c4-out" role="status"></p>
+            <div class="c-bar" style="padding:0;border:0"><span class="mut small" id="dr-wl">Replay window</span><div class="seg" id="dr-win" role="group" aria-label="Replay window"><button type="button" data-w="7" aria-pressed="false">7 days</button><button type="button" data-w="14" aria-pressed="false">14 days</button><button type="button" data-w="30" aria-pressed="true">30 days</button></div></div>
+            <div class="dr-head" id="dr-head" role="status" aria-live="polite"></div>
+            <div class="dr-bars" id="dr-bars" role="group" aria-label="Affected events per day, oldest on the left"></div>
+            <div class="dr-ln" id="dr-ln"></div>
+            <p class="dr-cmp" id="dr-cmp"></p>
           </div>
         </div>
       </div>
     </div>
     <div class="rationale">
-      <div><h4>Who it's for</h4><p>Admins who inherit policy and need to understand what it does before anyone is surprised by it.</p></div>
-      <div><h4>Why it surprises</h4><p>The form is a paragraph. Each blank is a real rule key shown beneath in code, so the sentence is the documentation and the audit entry.</p></div>
-      <div><h4>Open app &amp; split panes</h4><p>The member's side-by-side card is the same text Members see on Home when policy news arrives.</p></div>
-      <div><h4>Trade-offs</h4><ul><li>Not every key reads well as a sentence</li><li>Keys Mini does not enforce yet must say so in the sentence</li></ul></div>
-      <div><h4>Build cost</h4><p><span class="cost">M</span> Sentence templates over the existing FIELDS table and policy preview.</p></div>
-      <div><h4>Platforms</h4><p>Same everywhere. Device rules explain what each OS can enforce.</p></div>
-    </div>
-  </section>
-
-  <!-- ===== 5 Floor plan ===== -->
-  <section class="concept" id="floor">
-    <div class="concept-head"><h2>The org at a glance</h2><span class="tag wild">Wild</span></div>
-    <p class="sub">A living floor plan of teams, apps and requests. People are dots, apps are furniture, a waiting request is a glowing token in the room it is about. Approve a token and watch it land. Members see the same plan with only their room lit.</p>
-    <div class="stage">
-      <div class="win" style="max-width:940px;margin:0 auto">
-        <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">Portal · Overview</span></div>
-        <div class="c-bar"><div class="seg" id="c5-v" role="group" aria-label="View as"><button type="button" data-v="admin" aria-pressed="true">Admin: Priya</button><button type="button" data-v="member" aria-pressed="false">Member: Dana</button></div><span class="mut small" id="c5-desk" role="status"></span></div>
-        <div class="floor"><div><div class="rooms" id="c5-rooms"></div></div><div class="insp" id="c5-insp"></div></div>
-      </div>
-    </div>
-    <div class="rationale">
-      <div><h4>Who it's for</h4><p>Admins of a few hundred people who need to feel the state of the org before reading any table.</p></div>
-      <div><h4>Why it surprises</h4><p>Overview stops being a grid of numbers. Where the glow gathers is where the work is stuck, and one click approves it.</p></div>
-      <div><h4>Open app &amp; split panes</h4><p>In a narrow pane it becomes a single column of rooms. Every room and token also exists as a normal row in Approvals.</p></div>
-      <div><h4>Trade-offs</h4><ul><li>Layout of rooms is a convention, not geography</li><li>Must never show per-person activity</li></ul></div>
-      <div><h4>Build cost</h4><p><span class="cost">L</span> New view over Overview, Approvals and Devices data; keep the tables.</p></div>
-      <div><h4>Platforms</h4><p>Same everywhere; token motion stops under reduced motion.</p></div>
+      <div><h4>Who it's for</h4><p>Admins who inherit policy and are afraid to touch it, because no one can say what a stricter rule would have done to Tuesday.</p></div>
+      <div><h4>Why it surprises</h4><p>A policy is normally a promise about the future. Here it is tested on the past, in numbers a person can open: every count is a button that lists the events behind it.</p></div>
+      <div><h4>Why nobody has this</h4><p>Microsoft Intune and Google Workspace offer a report-only mode that watches a rule after you turn it on; none replays a draft against history before anyone is affected, or lets you tap a number to see the events.</p></div>
+      <div><h4>What it needs</h4><p>The technical bet: the audit log already records installs, device checks and agent runs with the facts a rule tests (publisher, approval, path), so the rule engine runs the draft in a side-effect-free mode over that log. Counts are exact because they come from the same evaluator Publish uses.</p></div>
+      <div><h4>Flows it changes</h4><p>PTL-32 (Policies), PTL-37 (approvals queue), PTL-39 (audit log), SET-35 (settings under org policy) and BLD-16 (self-approve rule). See <a href="FLOWS.md">FLOWS.md</a>.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>The sentences and the replay sit side by side in the Policies page; in a narrow pane the replay stacks under the sentences. The same count appears beside the Publish button in any pane.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>It can only replay what the log kept, so it states the window and the event count</li><li>It shows counts and the actions, never a per-person history: events name the member only to the admin who could already read the audit log</li><li>Keys Mini does not enforce yet must say so in the sentence</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">M</span> A dry-run mode on the policy evaluator and a read over the audit log; the sentence templates already exist.</p></div>
     </div>
   </section>
 
@@ -318,6 +318,34 @@ button.rq{border:0;cursor:pointer;padding:0;width:16px;height:16px;transition:tr
     </div>
   </section>
 
+  <!-- ===== superseded: policy you can read ===== -->
+  <section class="concept" id="policy">
+    <div class="concept-head"><h2>Policy you can read</h2><span class="pill">Superseded</span></div>
+    <p class="sub"><b>Superseded by <a href="#dryrun">Dry-run the past</a>.</b> Plain sentences that compile to rules, with a dot-grid of who a change reaches, were readable but only guessed at the effect; the sentences live on as the draft in Dry-run the past, where the effect is measured against 30 days of real events. Its flows (PTL-32 and friends) are unchanged.</p>
+  </section>
+
+  <!-- ===== 5 Floor plan ===== -->
+  <section class="concept" id="floor">
+    <div class="concept-head"><h2>The org at a glance</h2><span class="pill">Parked</span></div>
+    <p class="sub"><b>Parked.</b> A floor plan for admins who live in tables is a large build for a screenshot; see <a href="language.html#cut">What to cut</a>. It stays here, with its flows, until admins ask for it.</p>
+    <p class="sub">A living floor plan of teams, apps and requests. People are dots, apps are furniture, a waiting request is a glowing token in the zone it is about. Approve a token and watch it land. Members see the same plan with only their zone lit.</p>
+    <div class="stage">
+      <div class="win" style="max-width:940px;margin:0 auto">
+        <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">Portal · Overview</span></div>
+        <div class="c-bar"><div class="seg" id="c5-v" role="group" aria-label="View as"><button type="button" data-v="admin" aria-pressed="true">Admin: Priya</button><button type="button" data-v="member" aria-pressed="false">Member: Dana</button></div><span class="mut small" id="c5-desk" role="status"></span></div>
+        <div class="floor"><div><div class="zones" id="c5-zones"></div></div><div class="insp" id="c5-insp"></div></div>
+      </div>
+    </div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>Admins of a few hundred people who need to feel the state of the org before reading any table.</p></div>
+      <div><h4>Why it surprises</h4><p>Overview stops being a grid of numbers. Where the glow gathers is where the work is stuck, and one click approves it.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>In a narrow pane it becomes a single column of zones. Every zone and token also exists as a normal row in Approvals.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Layout of zones is a convention, not geography</li><li>Must never show per-person activity</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">L</span> New view over Overview, Approvals and Devices data; keep the tables.</p></div>
+      <div><h4>Platforms</h4><p>Same everywhere; token motion stops under reduced motion.</p></div>
+    </div>
+  </section>
+
   <section class="concept" id="flows">
     <div class="concept-head"><h2>Every flow on this page</h2></div>
     <p class="sub">All 99 flows are clickable end to end: the Library and launcher (LIB), the Builder and publishing (BLD), the organisation Portal for members and admins (PTL) and one notification flow (NTF). Pick one, then use Next or the controls inside the screen.</p>
@@ -326,7 +354,7 @@ button.rq{border:0;cursor:pointer;padding:0;width:16px;height:16px;transition:tr
 
   <div class="verdict">
     <h3>What I'd build first</h3>
-    <p>"What it can touch": one small component over the capability data that already exists. It lands in install, update, Builder and Portal approvals at once, and makes every later idea (the street, the review sheet, the floor plan's tokens) easier to trust.</p>
+    <p>"What it can touch": one small component over the capability data that already exists. It lands in install, update, Builder and Portal approvals at once, and makes every later idea (the street, the review sheet, Dry-run the past) easier to trust. Next comes <a href="#dryrun">Dry-run the past</a>, because the audit log it replays is already there.</p>
   </div>
   <footer class="hub-foot"><span>Mini design hub &middot; fictional sample content</span><a href="index.html">Back to index</a></footer>
 </main>
@@ -350,14 +378,15 @@ button.rq{border:0;cursor:pointer;padding:0;width:16px;height:16px;transition:tr
       const a = apps[ai], o = mode === 'update' ? { add: a.up.add, d: a.up.d } : mode === 'installed' ? { rv: true } : {};
       map.innerHTML = U.touch(a, o); sen.innerHTML = mode === 'installed' ? '' : U.sentences(a, mode === 'update' ? o : {});
       const all = a.caps.concat(mode === 'update' ? a.up.add : []); const hot = all.filter(c => c.endsWith('+') || /^(bro|vault|pty|proc|mic|msg|portal|act)/.test(c)).length;
-      yes.textContent = mode === 'update' ? 'Accept and update' : mode === 'installed' ? 'Done' : 'Add ' + a.n; no.textContent = mode === 'update' ? 'Keep current' : mode === 'installed' ? 'Revoke all' : 'Not now';
+      yes.textContent = mode === 'update' ? 'Always for the new areas' : mode === 'installed' ? 'Done' : 'Always for ' + a.n; no.textContent = mode === 'update' ? 'Don’t allow the new areas' : mode === 'installed' ? 'Don’t allow any of it' : 'Don’t allow';
+      $('#c1-4').innerHTML = [['What', mode === 'update' ? a.n + ' ' + a.up.v + ', +' + a.up.add.length + ' areas' : mode === 'installed' ? 'Revoke an area' : 'Add ' + a.n + ', ' + all.length + ' areas'], ['Where', 'Library · just you'], ['Cost', 'Free'], ['Undo', mode === 'installed' ? 'Undo for 10 min (tick it again)' : 'Undo for 30 days (its data stays)']].map(c => `<div><small>${c[0]}</small>${c[1]}</div>`).join('');
       sum.textContent = mode === 'update' ? `${a.n} ${a.up.v} adds ${a.up.add.length} areas. Nothing installs until you accept.` : mode === 'installed' ? 'Click a lit area to revoke it. The app is told at once.' : `${all.length} areas reachable, ${hot} sensitive. Everything else stays out of reach.`;
     };
     appBox.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; ai = +b.dataset.i; pressed(appBox, b); draw(); });
     $('#c1-mode').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; mode = b.dataset.m; pressed($('#c1-mode'), b); draw(); });
     map.addEventListener('click', e => { const t = e.target.closest('.tm-t[data-tg]'); if (!t) return; t.setAttribute('aria-pressed', String(t.getAttribute('aria-pressed') !== 'true')); const n = $$('.tm-t[data-tg][aria-pressed=true]', map).length; sum.textContent = n ? `${n} revoked. It can no longer reach ${n === 1 ? 'that area' : 'those areas'}.` : 'Nothing revoked.'; });
-    yes.addEventListener('click', () => { sum.textContent = mode === 'update' ? 'Updated. Probation for 24 hours, then it stays.' : mode === 'installed' ? 'Saved.' : 'Added. Beyond these areas it has to ask each time.'; });
-    no.addEventListener('click', () => { if (mode === 'installed') $$('.tm-t[data-tg]', map).forEach(t => t.setAttribute('aria-pressed', 'true')); sum.textContent = mode === 'update' ? 'Kept current. The new version waits in Updates.' : mode === 'installed' ? 'All access revoked.' : 'Not added.'; });
+    yes.addEventListener('click', () => { sum.textContent = mode === 'update' ? 'Updated. On probation for 24 hours, then it stays. Undo for 30 days.' : mode === 'installed' ? 'Saved.' : 'Added. Beyond these areas it has to ask each time. Undo for 30 days.'; });
+    no.addEventListener('click', () => { if (mode === 'installed') $$('.tm-t[data-tg]', map).forEach(t => t.setAttribute('aria-pressed', 'true')); sum.textContent = mode === 'update' ? 'Not allowed. The current version keeps its areas; the new one waits in Updates.' : mode === 'installed' ? 'All access revoked. Undo for 10 min: tick an area again.' : 'Not allowed, so nothing was added.'; });
     draw();
   }
 
@@ -406,38 +435,76 @@ button.rq{border:0;cursor:pointer;padding:0;width:16px;height:16px;transition:tr
     form();
   }
 
-  /* ---- 4 Policy ---- */
+  /* ---- 4 Dry-run the past ---- */
   {
-    const base = { full: 'approver', reach: 'org', inst: 'approved', dev: 'warn' }; let st = Object.assign({}, base);
-    const opts = { full: [['approver', 'needs an approver each time'], ['allowed', 'is allowed'], ['off', 'is off']], reach: [['org', 'only organisation workspaces'], ['any', 'any workspace']], inst: [['approved', 'approved apps only'], ['addons', 'approved apps and add-ons'], ['any', 'anything in the Library']], dev: [['warn', 'warned'], ['block', 'blocked']] };
-    const code = { full: v => `agent.allowFull = ${v === 'allowed'}${v === 'off' ? ' · agent.allowAsk = false' : ''}`, reach: v => `agent.domains = ${v === 'org' ? '"org-workspaces"' : '"any"'}`, inst: v => `publishing.install = "${v}"`, dev: v => `devices.minVersion = 1.8 · devices.blockAfterDays = ${v === 'block' ? 7 : 'none'}` };
-    const sel = k => `<select aria-label="${k}" data-k="${k}">${opts[k].map(([v, l]) => `<option value="${v}"${st[k] === v ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
-    const sent = () => `<div class="polp">Full mode ${sel('full')}.</div><code class="cmp">${code.full(st.full)}</code><div class="polp">Agents may act in ${sel('reach')}.</div><code class="cmp">${code.reach(st.reach)}</code><div class="polp">Members may install ${sel('inst')}.</div><code class="cmp">${code.inst(st.inst)}</code><div class="polp">Devices older than Mini 1.8 are ${sel('dev')}.</div><code class="cmp">${code.dev(st.dev)}</code>`;
-    const RANGE = { full: [0, 41], reach: [41, 55], inst: [0, 58], dev: [52, 58] };
-    const upd = () => { const hit = new Set(); const msg = [];
-      Object.keys(base).forEach(k => { if (st[k] !== base[k]) { const [a, b] = RANGE[k]; for (let i = a; i < b; i++) hit.add(i); } });
-      if (st.full === 'allowed') msg.push('You can use Full mode without asking.'); if (st.full === 'off') msg.push('Full mode is off.'); if (st.reach === 'any') msg.push('Your agent may act in any workspace you can reach.');
-      if (st.inst === 'addons') msg.push('Add-ons from approved makers show in your Library.'); if (st.inst === 'any') msg.push('The whole Library is open to you.'); if (st.dev === 'block') msg.push('Update Mini before 10 Dec or this device is blocked.');
-      $('#c4-n').textContent = hit.size; $('#c4-dots').innerHTML = Array.from({ length: 58 }, (_, i) => `<i class="${hit.has(i) ? 'hit' : ''}"></i>`).join(''); $('#c4-m').innerHTML = (msg.length ? msg : ['Nothing changes for you.']).map(m => `<li>${m}</li>`).join(''); };
-    const draw = () => { $('#c4-s').innerHTML = sent(); upd(); };
-    $('#c4-s').addEventListener('change', e => { const k = e.target.getAttribute('data-k'); if (!k) return; st[k] = e.target.value; draw(); const s = $('[data-k="' + k + '"]'); if (s) s.focus(); });
-    $('#c4-reset').addEventListener('click', () => { st = Object.assign({}, base); $('#c4-out').textContent = ''; draw(); });
-    $('#c4-pub').addEventListener('click', () => { const n = Object.keys(base).filter(k => st[k] !== base[k]).length; $('#c4-out').textContent = n ? `Published v4 with ${n} change${n > 1 ? 's' : ''}. Members' Minis pick it up within a minute; it is in the audit log as these sentences.` : 'Nothing to publish: this equals v3.'; });
+    const OPT = {
+      inst: [['verified', 'verified publishers'], ['approved', 'approved apps only'], ['any', 'anyone']],
+      mic: [['allowed', 'allowed'], ['approver', 'held for an approver'], ['blocked', 'not allowed']],
+      full: [['never', 'never needs approval'], ['outside', 'needs an approver outside the workspace'], ['blocked', 'is not allowed']]
+    };
+    const V3 = { inst: 'any', mic: 'allowed', full: 'never', sec: false }, BASE = { inst: 'verified', mic: 'allowed', full: 'outside', sec: true };
+    let st = Object.assign({}, BASE), win = 30, selDay = null, openLine = null, pub = false;
+    const APPS = ['Terminal Buddy 0.9.2', 'Meeting Notes 0.2.1', 'Standup bot 0.4.1', 'Gradient charts 0.7.0', 'Pie-O-Matic 1.0', 'Focus timer 0.1.0', 'GitLens Lite 1.3'];
+    const PEOPLE = ['Dana O.', 'Kofi M.', 'Aiko T.', 'Tomasz W.', 'Sam O.', 'Ines F.', 'Marcus L.', 'Priya N.', 'Jun K.', 'Lena B.'];
+    const EV = [];
+    for (let i = 0; i < 46; i++) EV.push({ k: 'inst', d: (i * 7 + 3) % 30, who: (i * 13) % 58, verified: !(i < 42 && i % 3 === 0), approved: i % 3 !== 0 && i % 2 === 1, t: 'Installed ' + APPS[i % APPS.length] });
+    for (let i = 0; i < 12; i++) EV.push({ k: 'mic', d: (i * 11 + 2) % 30, who: (i * 13 + 5) % 58, t: 'Meeting Notes used the microphone' });
+    for (let i = 0; i < 18; i++) EV.push({ k: 'full', d: (i * 5 + 1) % 30, who: (i * 13 + 10) % 58, outside: i % 3 === 0, t: i % 3 === 0 ? 'Agent ran in Full mode outside the workspace' : 'Agent ran in Full mode in the workspace' });
+    EV.push({ k: 'sec', d: 3, who: 7, t: 'A prompt held an API key' }, { k: 'sec', d: 17, who: 21, t: 'A prompt held a password' });
+    const TOTAL = { 7: 301, 14: 640, 30: 1284 };
+    const verdict = (e, pol) => {
+      if (e.k === 'inst') return pol.inst === 'any' ? null : pol.inst === 'verified' ? (e.verified ? null : 'block') : (e.approved ? null : 'block');
+      if (e.k === 'mic') return pol.mic === 'allowed' ? null : pol.mic === 'approver' ? 'hold' : 'block';
+      if (e.k === 'full') return pol.full === 'never' ? null : pol.full === 'blocked' ? 'block' : (e.outside ? 'hold' : null);
+      return pol.sec ? 'block' : null;
+    };
+    const LINES = [
+      ['inst', 'block', n => `${n} install${n === 1 ? '' : 's'} blocked`], ['mic', 'block', n => `${n} microphone use${n === 1 ? '' : 's'} blocked`], ['mic', 'hold', n => `${n} microphone use${n === 1 ? '' : 's'} held for an approver`],
+      ['full', 'block', n => `${n} agent run${n === 1 ? '' : 's'} blocked`], ['full', 'hold', n => `${n} agent run${n === 1 ? '' : 's'} held for an approver`], ['sec', 'block', n => `${n} prompt${n === 1 ? '' : 's'} with secrets stopped`]
+    ];
+    const inWin = e => e.d < win;
+    const calc = pol => { const hits = EV.filter(e => inWin(e) && verdict(e, pol)); const lines = LINES.map(([k, v, f], i) => ({ i, k, v, f, ev: hits.filter(e => e.k === k && verdict(e, pol) === v) })).filter(l => l.ev.length); return { hits, lines, who: new Set(hits.map(e => e.who)).size }; };
+    const sel = k => `<select aria-label="${k === 'inst' ? 'Installs allowed from' : k === 'mic' ? 'Microphone use' : 'Full mode'}" data-k="${k}">${OPT[k].map(([v, l]) => `<option value="${v}"${st[k] === v ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
+    const sent = () => `<div class="polp">Members may install apps from ${sel('inst')}.</div><div class="polp">Microphone use by an app is ${sel('mic')}.</div><div class="polp">Agent Full mode ${sel('full')}.</div><div class="polp"><label class="tg"><input type="checkbox" id="dr-sec" ${st.sec ? 'checked' : ''}> Stop prompts that contain secrets</label></div>`;
+    const draw = () => {
+      const r = calc(st), base = calc(V3);
+      $('#dr-s').innerHTML = sent();
+      $$('#dr-win button').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.w === win)));
+      const bits = r.lines.map(l => l.f(l.ev.length));
+      $('#dr-head').innerHTML = bits.length ? `Replayed against the last ${win} days (${TOTAL[win].toLocaleString('en-GB')} events), draft v4 <b>would have</b> ${bits.join(', ')}. <b>${r.who}</b> of 58 members would have noticed.` : `Replayed against the last ${win} days (${TOTAL[win].toLocaleString('en-GB')} events), draft v4 would have changed <b>nothing</b>. Every event passes.`;
+      const per = Array.from({ length: 30 }, (_, d) => r.hits.filter(e => e.d === d).length), mx = Math.max(1, ...per);
+      $('#dr-bars').innerHTML = per.map((n, i) => { const d = 29 - i; return `<button type="button" data-d="${d}" class="${n ? 'hit' : ''}${d >= win ? ' out' : ''}" aria-pressed="${selDay === d}" aria-label="${d === 0 ? 'Today' : d + ' days ago'}: ${n} affected${d >= win ? ' (outside the window)' : ''}" style="height:${Math.max(5, n / mx * 100)}%"></button>`; }).join('');
+      const dayEv = selDay == null ? null : r.hits.filter(e => e.d === selDay);
+      let h = r.lines.map(l => `<button type="button" data-l="${l.i}" aria-expanded="${openLine === l.i}"><span class="n">${l.ev.length}</span><span>${l.f(l.ev.length).replace(/^\d+ /, '')}</span><span class="mut small">${openLine === l.i ? 'Hide' : 'Show the events'}</span></button>${openLine === l.i ? `<div class="dr-ev">${l.ev.slice(0, 5).map(e => `<span>${e.d === 0 ? 'Today' : e.d + ' days ago'} · ${PEOPLE[e.who % PEOPLE.length]} · ${e.t}</span>`).join('')}${l.ev.length > 5 ? `<span>and ${l.ev.length - 5} more</span>` : ''}</div>` : ''}`).join('');
+      if (dayEv) h = `<div class="dr-ev"><b>${selDay === 0 ? 'Today' : selDay + ' days ago'}: ${dayEv.length} affected</b>${dayEv.map(e => `<span>${PEOPLE[e.who % PEOPLE.length]} · ${e.t}</span>`).join('') || '<span>Nothing would have been affected.</span>'}</div>` + h;
+      $('#dr-ln').innerHTML = h || '<p class="mut small">No rule would have fired in this window.</p>';
+      $('#dr-cmp').textContent = `For comparison, today’s published v3 would have affected ${base.hits.length} event${base.hits.length === 1 ? '' : 's'} in the same window; this draft affects ${r.hits.length}.`;
+    };
+    $('#dr-s').addEventListener('change', e => { const k = e.target.getAttribute('data-k'); if (e.target.id === 'dr-sec') st.sec = e.target.checked; else if (k) st[k] = e.target.value; else return; pub = false; $('#dr-out').textContent = ''; draw(); const f = k ? $('[data-k="' + k + '"]') : $('#dr-sec'); if (f) f.focus(); });
+    $('#dr-win').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; win = +b.dataset.w; selDay = null; openLine = null; draw(); });
+    $('#dr-bars').addEventListener('click', e => { const b = e.target.closest('button[data-d]'); if (!b) return; const d = +b.dataset.d; selDay = selDay === d ? null : d; draw(); });
+    $('#dr-ln').addEventListener('click', e => { const b = e.target.closest('button[data-l]'); if (!b) return; const i = +b.dataset.l; openLine = openLine === i ? null : i; draw(); });
+    $('#dr-reset').addEventListener('click', () => { st = Object.assign({}, BASE); selDay = null; openLine = null; $('#dr-out').textContent = 'Back to the published draft.'; draw(); });
+    $('#dr-pub').addEventListener('click', () => {
+      const out = $('#dr-out'); out.textContent = '';
+      const n = calc(st).hits.length; out.append(`Published v4. It affects ${n} of the last ${win} days’ events, as shown. Members see it in plain words on Home. Undo for 30 days: `);
+      const u = document.createElement('button'); u.type = 'button'; u.className = 'btn'; u.textContent = 'Roll back to v3'; u.addEventListener('click', () => { out.textContent = 'Rolled back to v3. Nothing was lost; v4 stays as a draft.'; }); out.append(u);
+    });
     draw();
   }
 
   /* ---- 5 Floor plan ---- */
   {
-    const ROOMS = [{ n: 'Product', p: 22, a: ['F', 'B', 'N'] }, { n: 'Platform', p: 14, a: ['F', 'T', 'S', 'B'] }, { n: 'Finance Ops', p: 9, a: ['F', 'R'] }, { n: 'Design', p: 8, a: ['F', 'C'] }];
-    const RQ = [{ id: 'r1', room: 1, t: 'Standup bot 0.4.1', k: 'Listing', by: 'Aiko Tanaka', d: 'Reaches team messages and a schedule.', add: 'S', mine: 0 }, { id: 'r2', room: 1, t: 'Terminal Buddy 1.0.0', k: 'Update needs more', by: 'Tomasz Wren', d: 'Adds Vault and Browser data.', add: 'T', mine: 0 }, { id: 'r3', room: 0, t: 'Linux box · Kofi', k: 'Device', by: 'Kofi Mensah', d: 'Mini 1.8.2, disk encrypted.', add: '', mine: 1 }, { id: 'r4', room: 2, t: 'Reconcile Q4 spend', k: 'Joint run', by: 'Ines Ferreira', d: 'Platform and Finance Ops both approve.', add: 'R', mine: 0 }];
-    let view = 'admin', sel = null; const log = []; const done = new Set(); const root = $('#c5-rooms'), insp = $('#c5-insp');
+    const ZONES = [{ n: 'Product', p: 22, a: ['F', 'B', 'N'] }, { n: 'Platform', p: 14, a: ['F', 'T', 'S', 'B'] }, { n: 'Finance Ops', p: 9, a: ['F', 'R'] }, { n: 'Design', p: 8, a: ['F', 'C'] }];
+    const RQ = [{ id: 'r1', zone: 1, t: 'Standup bot 0.4.1', k: 'Listing', by: 'Aiko Tanaka', d: 'Reaches team messages and a schedule.', add: 'S', mine: 0 }, { id: 'r2', zone: 1, t: 'Terminal Buddy 1.0.0', k: 'Update needs more', by: 'Tomasz Wren', d: 'Adds Vault and Browser data.', add: 'T', mine: 0 }, { id: 'r3', zone: 0, t: 'Linux box · Kofi', k: 'Device', by: 'Kofi Mensah', d: 'Mini 1.8.2, disk encrypted.', add: '', mine: 1 }, { id: 'r4', zone: 2, t: 'Reconcile Q4 spend', k: 'Joint run', by: 'Ines Ferreira', d: 'Platform and Finance Ops both approve.', add: 'R', mine: 0 }];
+    let view = 'admin', sel = null; const log = []; const done = new Set(); const root = $('#c5-zones'), insp = $('#c5-insp');
     const draw = () => {
       const mem = view === 'member', pend = RQ.filter(r => !done.has(r.id) && (!mem || r.mine));
-      root.innerHTML = ROOMS.map((r, i) => { const mine = i === 0; const tok = RQ.filter(q => q.room === i && !done.has(q.id) && (!mem || q.mine)); const extra = RQ.filter(q => q.room === i && done.has(q.id) && q.add).map(q => q.add);
-        return `<div class="room${mem && !mine ? ' dim' : ''}" data-me="${mem && mine}"><h6>${r.n}${mem && mine ? ' · yours' : ''}</h6><div class="ppl" aria-hidden="true">${'<i></i>'.repeat(Math.min(r.p, 14))}</div><div class="rapps">${r.a.concat(extra).map((a, j) => `<i class="ai sm${j >= r.a.length ? ' newapp' : ''}" style="--h:${a.charCodeAt(0) * 7 % 360}">${a}</i>`).join('')}</div><div class="reqs">${tok.map(q => `<button type="button" class="rq" data-r="${q.id}" aria-pressed="${sel === q.id}" aria-label="Request: ${q.t}, ${q.k}"></button>`).join('')}</div><small class="mut">${r.p} people${tok.length ? ' · ' + tok.length + ' waiting' : ''}</small></div>`; }).join('');
+      root.innerHTML = ZONES.map((r, i) => { const mine = i === 0; const tok = RQ.filter(q => q.zone === i && !done.has(q.id) && (!mem || q.mine)); const extra = RQ.filter(q => q.zone === i && done.has(q.id) && q.add).map(q => q.add);
+        return `<div class="zone${mem && !mine ? ' dim' : ''}" data-me="${mem && mine}"><h6>${r.n}${mem && mine ? ' · yours' : ''}</h6><div class="ppl" aria-hidden="true">${'<i></i>'.repeat(Math.min(r.p, 14))}</div><div class="rapps">${r.a.concat(extra).map((a, j) => `<i class="ai sm${j >= r.a.length ? ' newapp' : ''}" style="--h:${a.charCodeAt(0) * 7 % 360}">${a}</i>`).join('')}</div><div class="reqs">${tok.map(q => `<button type="button" class="rq" data-r="${q.id}" aria-pressed="${sel === q.id}" aria-label="Request: ${q.t}, ${q.k}"></button>`).join('')}</div><small class="mut">${r.p} people${tok.length ? ' · ' + tok.length + ' waiting' : ''}</small></div>`; }).join('');
       $('#c5-desk').textContent = mem ? `${pend.length} of your requests waiting. You see your own only.` : `Front desk: ${pend.length} waiting`;
       const q = RQ.find(x => x.id === sel && !done.has(x.id));
-      insp.innerHTML = q ? `<div class="cd"><h6>${q.k}</h6><b>${q.t}</b><span class="mut">${q.by} · ${ROOMS[q.room].n}</span><span>${q.d}</span>${mem ? '<span class="pl warn">Waiting for an approver</span>' : '<div class="acts"><button type="button" class="btn primary" data-a="ok">Approve</button><button type="button" class="btn" data-a="no">Reject</button></div>'}</div>` : `<div class="cd"><b>${mem ? 'Your Product room' : 'Pick a glowing token'}</b><span class="mut">${mem ? 'You can see your own requests and rooms you belong to. Other rooms stay dim.' : 'Each token is a waiting request in the room it concerns.'}</span></div>`;
+      insp.innerHTML = q ? `<div class="cd"><h6>${q.k}</h6><b>${q.t}</b><span class="mut">${q.by} · ${ZONES[q.zone].n}</span><span>${q.d}</span>${mem ? '<span class="pl warn">Waiting for an approver</span>' : '<div class="acts"><button type="button" class="btn primary" data-a="ok">Approve</button><button type="button" class="btn" data-a="no">Reject</button></div>'}</div>` : `<div class="cd"><b>${mem ? 'Your Product zone' : 'Pick a glowing token'}</b><span class="mut">${mem ? 'You can see your own requests and zones you belong to. Other zones stay dim.' : 'Each token is a waiting request in the zone it concerns.'}</span></div>`;
       insp.innerHTML += `<div class="logl" aria-live="polite">${log.slice(-3).map(l => `<span>${l}</span>`).join('')}</div>`;
     };
     root.addEventListener('click', e => { const b = e.target.closest('.rq'); if (!b) return; sel = b.dataset.r; draw(); });
@@ -455,7 +522,7 @@ button.rq{border:0;cursor:pointer;padding:0;width:16px;height:16px;transition:tr
     const draw = () => {
       box.innerHTML = G.map(a => { if (gone.has(a.n)) return ''; const sc = score(a), wilt = sc < 0.2, st = view === 'org' ? `Used by ${Math.round(a.org * Math.max(sc, .05) / Math.max(a.s, .05) > 58 ? 58 : a.org * Math.max(sc, .05) / Math.max(a.s, .05))} of 58` : wilt ? `Wilted · unused ${Math.max(weeks, 4)} weeks` : sc > 0.6 ? 'Thriving' : 'Growing quietly'; const n = Math.round(a.o * Math.pow(0.72, weeks)) + (fed[a.n] || 0);
         return `<div class="gt${wilt ? ' wilt' : ''}" role="listitem" style="--sc:${sc.toFixed(2)};--h:${a.h}"><div class="ico" aria-hidden="true">${a.n[0]}</div><b>${a.n}</b><span class="st">${st}</span><small>${view === 'org' ? (wilt ? 'Retire org-wide?' : 'In use') : 'Opened ' + n + '× this month'}</small>${view === 'me' ? `<button type="button" class="btn" data-o="${a.n}">Open</button>` : ''}</div>`; }).join('')
-        + G.filter(a => !gone.has(a.n) && !kept.has(a.n) && score(a) < 0.2).map(a => `<div class="nudge" role="status"><span><b>${a.n}</b> hasn't helped in a while. ${view === 'org' ? 'Only ' + Math.max(1, Math.round(a.org * .1)) + ' of 58 people open it. Retire it from the org template?' : 'Remove it to free 3 MB? Its data stays 30 days.'}</span><button type="button" class="btn primary" data-rm="${a.n}">${view === 'org' ? 'Retire from template' : 'Remove'}</button><button type="button" class="btn" data-keep="${a.n}">Keep</button></div>`).join('');
+        + G.filter(a => !gone.has(a.n) && !kept.has(a.n) && score(a) < 0.2).map(a => `<div class="nudge" role="status"><span><b>${a.n}</b> hasn't helped in a while.${view === 'me' ? ' Because you opened it ' + (Math.round(a.o * Math.pow(0.72, weeks)) + (fed[a.n] || 0)) + '× this month.' : ''} ${view === 'org' ? 'Only ' + Math.max(1, Math.round(a.org * .1)) + ' of 58 people open it. Retire it from the org template?' : 'Remove it to free 3 MB? Undo for 30 days: its data stays.'}</span><button type="button" class="btn primary" data-rm="${a.n}">${view === 'org' ? 'Retire from template' : 'Remove'}</button><button type="button" class="btn" data-keep="${a.n}">Keep</button></div>`).join('');
     };
     box.addEventListener('click', e => { const o = e.target.closest('[data-o]'), r = e.target.closest('[data-rm]'), k = e.target.closest('[data-keep]'); if (o) fed[o.dataset.o] = (fed[o.dataset.o] || 0) + 1; if (r) gone.add(r.dataset.rm); if (k) kept.add(k.dataset.keep); draw(); });
     $('#c6-w').addEventListener('input', e => { weeks = +e.target.value; $('#c6-o').textContent = weeks; draw(); });

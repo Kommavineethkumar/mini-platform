@@ -29,6 +29,19 @@
   .vh-dot{position:absolute;width:9px;height:9px;margin:-4px 0 0 -4px;border-radius:50%;background:var(--wild);opacity:.45;animation:vh-fade 2.6s ease-out forwards;pointer-events:none}
   @keyframes vh-fade{to{opacity:0;transform:scale(.4)}}
   .vh-side{width:min(44%,300px);flex:none;border-left:1px solid var(--hair);background:var(--surface-2);padding:12px;display:grid;gap:10px;align-content:start}
+  /* probation */
+  .pb{display:grid;gap:12px;padding:14px;background:var(--win-bg);--pb-ok:var(--ground-ink);--pb-rw:light-dark(#c0392b,#ff8f85)}
+  .pb-g{display:grid;gap:8px;padding:12px;border-radius:12px;background:var(--surface);box-shadow:0 0 0 .5px var(--hair-2)}
+  .pb-top{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+  .pb-ticks{display:flex;gap:3px;flex-wrap:wrap;min-height:26px;align-items:center}
+  .pb-t{width:18px;height:24px;border-radius:5px;border:0;padding:0;cursor:pointer;background:var(--pb-ok);opacity:.85;font:700 11px/1 var(--mono);color:var(--surface)}
+  .pb-t.r{background:var(--pb-rw);opacity:1}.pb-t.f{background:transparent;box-shadow:inset 0 0 0 2px var(--pb-ok);color:var(--pb-ok)}
+  .pb-t[aria-pressed=true]{outline:2px solid var(--accent);outline-offset:2px}
+  .pb-ls{display:flex;gap:8px;align-items:center;font-weight:600}.pb-ls svg circle{transition:fill .35s}
+  .pb-why{font-size:13px;color:var(--ink-2);margin:0}.pb-why b{color:var(--ink)}
+  .pb-acts{display:flex;gap:6px;flex-wrap:wrap}
+  .pb-d{padding:8px 10px;border-radius:9px;background:var(--surface-2);font-size:13px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  @media (prefers-reduced-motion:reduce){.pb-ls svg circle{transition:none}}
   /* 2 leash */
   .ls{display:grid;gap:14px;padding:14px;background:var(--win-bg)}
   .ls-row{display:grid;grid-template-columns:110px minmax(120px,1fr) 90px 70px;gap:10px;align-items:center}
@@ -89,7 +102,7 @@
   <div class="page-head">
     <div class="eyebrow">Area &middot; Agent</div>
     <h1>An agent you can see, hold and undo</h1>
-    <p class="lede">Mini's agent already asks, rewinds and remembers. These concepts make it feel like a colleague at the next desk: it shows where its hands are, works on a leash you can see, keeps a ledger of every yes you gave, and lets guests in only when they knock. Every approval answers four things at a glance: <b>what, where, cost, undo</b>.</p>
+    <p class="lede">Mini's agent already asks, rewinds and remembers. These concepts make it feel like a colleague at the next desk: it shows where its hands are, works on a leash you can see, keeps a ledger of every yes you gave (and lets each yes earn or lose its leash on probation), and lets guests in only when they knock. Every approval answers four things at a glance: <b>what, where, cost, undo</b>.</p>
   </div>
   <nav class="toc" aria-label="Concepts"></nav>
 
@@ -160,7 +173,7 @@
   <!-- 3 TRUST LEDGER -->
   <section class="concept" id="ledger">
     <div class="concept-head"><h2>Trust ledger</h2><span class="tag grounded">Grounded</span></div>
-    <p class="sub">One place listing every yes you gave: what it covers, where, who it was for and when it expires. Revoke by striking a line. Rules, "Allow for this task" and "Always allow" from other engines all show up here.</p>
+    <p class="sub">One place listing every yes you gave: what it covers, where, who it was for and when it expires. Revoke by striking a line. Rules, "Allow for this task" and "Always for this …" from other engines all show up here. Each line carries the leash it has earned: see <a href="#probation">Probation</a>.</p>
     <div class="stage">
       <div class="win">
         <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">Settings · Agent and access · Trust ledger</span></div>
@@ -172,12 +185,38 @@
       </div>
     </div>
     <div class="rationale">
-      <div><h4>Who it's for</h4><p>Anyone who clicked "Always allow" months ago and forgot, and admins auditing what agents may do.</p></div>
+      <div><h4>Who it's for</h4><p>Anyone who chose "Always for this folder" months ago and forgot, and admins auditing what agents may do.</p></div>
       <div><h4>Why it surprises</h4><p>Approvals stop being invisible switches. They are promises with a scope and an expiry, and amber lines never expire so they ask for a second look.</p></div>
       <div><h4>Open app &amp; split panes</h4><p>Opens as a sheet over the pane. With a split open it filters to the app of the focused pane, so Mail lists only what was allowed in Mail.</p></div>
       <div><h4>Trade-offs</h4><ul><li>Expiry causes re-asks, so "this task" must be the default and 30 days the longest "always" without a reminder</li><li>Organisation lines are locked (they show who set them)</li></ul></div>
       <div><h4>Build cost</h4><p><span class="cost">S</span> Rules and request decisions exist. Add an expiry field and one unified list.</p></div>
       <div><h4>Platforms</h4><p>No difference. Striking is a button, so it works by keyboard and screen reader.</p></div>
+    </div>
+  </section>
+
+  <!-- 3b PROBATION -->
+  <section class="concept" id="probation">
+    <div class="concept-head"><h2>Probation</h2><span class="tag wild">Wild</span></div>
+    <p class="sub">Every grant keeps a tick record: a tick for each time the agent used it, a red tick for each time you rewound what it did. The leash on that grant is earned or lost from the record, and says <b>because</b> in a sentence. It is the Trust ledger&rsquo;s living edge: the ledger lists what you said yes to, Probation lets each yes grow or shrink with how it behaves.</p>
+    <div class="stage">
+      <div class="win">
+        <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">Settings · Agent and access · Trust ledger · Probation</span></div>
+        <div class="pb">
+          <div id="pb-list" style="display:grid;gap:10px"></div>
+          <div class="pb-d" id="pb-detail" role="status" aria-live="polite">Press a tick to see what it was. Press &ldquo;It ran&rdquo; or &ldquo;I rewound it&rdquo; to add one.</div>
+          <div class="pb-acts"><button type="button" class="btn" id="pb-reset">Reset the record</button></div>
+        </div>
+      </div>
+    </div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>Anyone tired of choosing between &ldquo;ask me every time&rdquo; and &ldquo;always allow&rdquo; on day one, and admins who want autonomy to follow evidence.</p></div>
+      <div><h4>Why it surprises</h4><p>Every permission today is a switch you set once and forget. Here a grant is a record that moves: three clean uses earn &ldquo;asks once per task&rdquo;, eight earn a long leash, and one rewind takes it back to asking every time, with the sentence that says why.</p></div>
+      <div><h4>Why nobody has this</h4><p>Claude Code and Cursor keep &ldquo;always allow&rdquo; lists and macOS keeps one permission per app; none reads how the grant has actually behaved, so the leash never moves unless you move it.</p></div>
+      <div><h4>What it needs</h4><p>The technical bet: Replay checkpoints already record every undo, so a grant needs only a counter of uses and rewinds keyed by the rule id, a pure function from that record to a leash, and a ceiling per risk class so send, pay and delete never earn past &ldquo;asks&rdquo;. One small history table beside the rules table.</p></div>
+      <div><h4>Flows it changes</h4><p>AGT-12 (autonomy mode), AGT-13 (approval card), AGT-15 (rules), AGT-16 (org caps), AGT-22 (checkpoint and rewind), AGT-54 and AGT-55 (guest actions and revoke). See <a href="FLOWS.md">FLOWS.md</a>.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>The leash glyph in a pane header is the leash that grant has earned in that app, so a Mail | Files split shows a short one and a long one side by side.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>A leash that moves needs a floor: a grant never drops below asking, and an organisation cap still wins</li><li>One bad rewind is forgivable: press a red tick to forgive it, and the record says you did</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">M</span> On top of the ledger: one history table and one pure function. Everything on screen is the same card.</p></div>
     </div>
   </section>
 
@@ -295,7 +334,7 @@
   <div class="verdict">
     <h3>What I'd build first</h3>
     <p>The <b>Trust ledger</b>, with the four-cell approval card it depends on. It is small, safe and grounded in rules and requests that already exist, it fixes the biggest trust gap (forgotten "always allow" decisions), and every other concept here reuses the same card.</p>
-    <ol><li>Four-cell approval (what, where, cost, undo) in AskCard, the shell dialog and the external-agent request.</li><li>Trust ledger with expiry.</li><li>Visible hands: trail and drag-to-steer on the browser overlay that already exists.</li><li>Replay, then Leash, then Recipes by doing.</li></ol>
+    <ol><li>Four-cell approval (what, where, cost, undo) with the four verbs, in AskCard, the shell dialog and the external-agent request.</li><li>Trust ledger with expiry, then <a href="#probation">Probation</a> as its living edge (the tick record that earns or loses the leash).</li><li>Visible hands: trail and drag-to-steer on the browser overlay that already exists.</li><li>Replay, then Leash, then Recipes by doing.</li></ol>
   </div>
 
   <footer class="hub-foot"><span>Mini design hub &middot; fictional sample content</span><a href="index.html">Back to index</a></footer>
@@ -335,9 +374,9 @@ const mk = (t, c, h) => { const n = document.createElement(t); if (c) n.classNam
       if (i === 4) {
         run = false; go.textContent = 'Play'; setState('Paused: the leash tightened near money');
         say('Hovering over Submit. It will not press it without you.');
-        ap.innerHTML = UI.appr({ title: 'Submit a payment of £1,240.00', why: 'Northwind Print, invoice INV-2340.', what: '1 payment, £1,240.00', where: 'Capital · Halden current account', cost: '£1,240.00 + £0.40 fee', undo: 'Refund request only', u: 'p', risk: 'high', k: 'ext', btns: '<button type="button" class="btn" id="vh-deny">Deny</button><button type="button" class="btn primary" id="vh-allow">Allow once</button>' });
+        ap.innerHTML = UI.appr({ title: 'Submit a payment of £1,240.00', why: 'Northwind Print, invoice INV-2340.', what: '1 payment, £1,240.00', where: 'Capital · Halden current account', cost: '£1,240.00 + £0.40 fee', undo: 'Can’t be undone (refund by request)', u: 'n', risk: 'high', k: 'ext', btns: '<button type="button" class="btn primary" id="vh-allow">Allow once</button><button type="button" class="btn" id="vh-deny">Don’t allow</button>' });
         $('#vh-allow').onclick = () => { $('#vh-submit').textContent = 'Submitted ✓'; ap.innerHTML = ''; setState('Done'); say('You allowed it once. Payment submitted.'); };
-        $('#vh-deny').onclick = () => { el.classList.remove('on'); ap.innerHTML = ''; setState('Held'); say('You denied it. Nothing was sent.'); };
+        $('#vh-deny').onclick = () => { el.classList.remove('on'); ap.innerHTML = ''; setState('Held'); say('You chose Don’t allow. Nothing was sent.'); };
         return;
       }
       const f = el.querySelector('input,select'); f.value = V[i];
@@ -363,10 +402,10 @@ const mk = (t, c, h) => { const n = document.createElement(t); if (c) n.classNam
   const names = ['Read', 'Ask', 'Full'];
   const acts = [
     { k: 'read', t: 'Read a note', r: 0 },
-    { k: 'edit', t: 'Edit a note', r: 1, what: 'Edit 1 note, 3 lines', where: 'Notes', undo: 'Undoable', u: 'y', ri: 'low', rk: 'local' },
+    { k: 'edit', t: 'Edit a note', r: 1, what: 'Edit 1 note, 3 lines', where: 'Notes', undo: 'Undo for 10 min', u: 'y', ri: 'low', rk: 'local' },
     { k: 'send', t: 'Send an email', r: 2, what: '1 email, 86 words', where: 'accounts@northwind.example', undo: 'Can’t be undone', u: 'n', ri: 'high', rk: 'send', why: 'Sends something other people can see.' },
-    { k: 'pay', t: 'Pay an invoice', r: 2, what: '£1,240.00 to Northwind Print', where: 'Halden current account', cost: '£1,240.00 + £0.40 fee', undo: 'Refund request only', u: 'p', ri: 'high', rk: 'ext', why: 'Moves money.' },
-    { k: 'del', t: 'Delete a folder', r: 2, what: '~/Downloads/old · 214 files', where: 'Files', undo: 'In Trash for 30 days', u: 'p', ri: 'high', rk: 'del', why: 'Deletes files.' }
+    { k: 'pay', t: 'Pay an invoice', r: 2, what: '£1,240.00 to Northwind Print', where: 'Halden current account', cost: '£1,240.00 + £0.40 fee', undo: 'Can’t be undone (refund by request)', u: 'n', ri: 'high', rk: 'ext', why: 'Moves money.' },
+    { k: 'del', t: 'Delete a folder', r: 2, what: '~/Downloads/old · 214 files', where: 'Files', undo: 'Undo for 30 days (Trash)', u: 'd', ri: 'high', rk: 'del', why: 'Deletes files.' }
   ];
   let sel = 0, act = 'send';
   const box = $('#ls-apps');
@@ -386,7 +425,7 @@ const mk = (t, c, h) => { const n = document.createElement(t); if (c) n.classNam
     else if (t.r === 0 || (a.l === 2 && t.r < 2)) res.innerHTML = `<div class="a-card ok"><b>Went ahead, no question</b><p>${t.r === 0 ? 'Reading is safe at any length.' : a.n + ' is on a long leash and this change is easy to undo.'}</p></div>`;
     else {
       if (a.l === 2) a.tight = true;
-      res.innerHTML = (a.tight ? `<p class="a-mut" style="margin-bottom:8px">${UI.lsh('full')} → ${UI.lsh('ask')} The leash tightened by itself: ${t.why.toLowerCase()}</p>` : '') + UI.appr({ title: `${t.t} in ${a.n}`, why: t.why, what: t.what, where: `${a.n} · ${t.where}`, cost: t.cost || 'Free', undo: t.undo, u: t.u, risk: t.ri, k: t.rk, btns: '<button type="button" class="btn">Deny</button><button type="button" class="btn primary">Allow once</button>' }) + (a.cap ? `<p class="a-mut" style="margin-top:6px">${a.n} can’t go past Ask. ${a.cap} set that ceiling.</p>` : '');
+      res.innerHTML = (a.tight ? `<p class="a-mut" style="margin-bottom:8px">${UI.lsh('full')} → ${UI.lsh('ask')} The leash tightened by itself: ${t.why.toLowerCase()}</p>` : '') + UI.appr({ title: `${t.t} in ${a.n}`, why: t.why, what: t.what, where: `${a.n} · ${t.where}`, cost: t.cost || 'Free', undo: t.undo, u: t.u, risk: t.ri, k: t.rk, btns: '<button type="button" class="btn primary">Allow once</button>' + (t.r < 2 ? '<button type="button" class="btn">Allow for this task</button><button type="button" class="btn">Always for ' + UI.esc(a.n) + '</button>' : '') + '<button type="button" class="btn">Don’t allow</button>' }) + (t.r >= 2 ? '<p class="a-mut" style="margin-top:6px">Sending, paying and deleting never offer Always.</p>' : '') + (a.cap ? `<p class="a-mut" style="margin-top:6px">${a.n} can’t go past Ask. ${a.cap} set that ceiling.</p>` : '');
     }
     apps.forEach((_, i) => draw(i));
   }
@@ -404,7 +443,7 @@ const mk = (t, c, h) => { const n = document.createElement(t); if (c) n.classNam
     { id: 1, who: 'agent', by: 'Built-in agent', what: 'Run terminal commands', where: '~/Projects/mini-docs', kind: 'Rule', given: '12 Oct', days: 9999, risk: 'Changes outside Mini' },
     { id: 2, who: 'agent', by: 'Built-in agent', what: 'Edit notes', where: 'Finance notebook', kind: 'Rule', given: '3 Sep', days: 9999, risk: 'Changes in Mini' },
     { id: 3, who: 'claude', by: 'Claude Code', what: 'Create notes', where: 'Finance notebook', kind: 'This task', given: 'Today 10:31', days: 0.01, exp: 'In 14 min, when the task ends', risk: 'Changes in Mini' },
-    { id: 4, who: 'codex', by: 'Codex', what: 'Write files beyond its sandbox', where: '~/Projects/mini-docs', kind: 'Always allow', given: '28 Nov', days: 27, exp: 'In 27 days', risk: 'Changes outside Mini' },
+    { id: 4, who: 'codex', by: 'Codex', what: 'Write files beyond its sandbox', where: '~/Projects/mini-docs', kind: 'Always for this folder', given: '28 Nov', days: 27, exp: 'In 27 days', risk: 'Changes outside Mini' },
     { id: 5, who: 'org', by: 'Halden Studio', what: 'Sending mail to outside domains asks first', where: 'Everywhere', kind: 'Organisation', given: '1 Nov', days: 9999, locked: 1, risk: 'Sends or publishes' }
   ];
   let fil = 'all', sortExp = false, last = null;
@@ -423,12 +462,50 @@ const mk = (t, c, h) => { const n = document.createElement(t); if (c) n.classNam
   render();
 }
 
+// ---------- 3b probation ----------
+{
+  const G = [
+    { id: 'files', name: 'Files · Archive folder', act: 'Move files to Archive', undo: 'Undo for 30 days', cap: 3, ticks: 'ooooooooo' },
+    { id: 'notes', name: 'Notes · Edit Finance notebook', act: 'Edit a note', undo: 'Undo for 10 min', cap: 3, ticks: 'ooorooo' },
+    { id: 'mail', name: 'Mail · Send replies', act: 'Send a reply', undo: 'Undo for 10 seconds', cap: 2, ticks: 'oooo', send: 1 }
+  ];
+  const init = () => G.forEach(g => { g.t = g.ticks.split(''); g.mem = g.id === 'notes' ? { 3: 'Tue 14:02. It moved “Q3 old” along with the file you meant.' } : {}; });
+  init();
+  const NAMES = ['Asks every time', 'Asks once per task', 'Runs without asking'];
+  let sel = null;
+  const detail = $('#pb-detail');
+  const level = g => { let streak = 0; for (let i = g.t.length - 1; i >= 0 && g.t[i] !== 'r'; i--) streak++; const raw = streak >= 8 ? 3 : streak >= 3 ? 2 : 1; return { streak, raw, lv: Math.min(raw, g.cap), capped: raw > g.cap }; };
+  const beads = n => `<svg viewBox="0 0 30 10" width="42" height="14" role="img" aria-label="${n} of 3 on the leash"><path d="M3 5h24" stroke="var(--hair-2)" stroke-width="2" stroke-linecap="round"/>${[0, 1, 2].map(i => `<circle cx="${5 + i * 10}" cy="5" r="3.2" fill="${i < n ? 'var(--wild)' : 'var(--hair-2)'}"/>`).join('')}</svg>`;
+  function because(g, L) {
+    const runs = g.t.length, rw = g.t.filter(x => x === 'r').length;
+    if (L.lv === 1) return rw ? `Because you rewound it ${rw === 1 ? 'once' : rw + ' times'} in its last ${runs} runs, it asks every time again. ${3 - L.streak} more clean run${3 - L.streak === 1 ? '' : 's'} and it asks once per task.` : `Because it is new here (${runs} run${runs === 1 ? '' : 's'}), it asks every time. ${3 - L.streak} more clean runs earn “asks once per task”.`;
+    if (L.lv === 2 && L.capped) return `Because sending can’t earn more than this, it stops at “asks once per task”, however clean the record is (${L.streak} clean runs).`;
+    if (L.lv === 2) return `Because the last ${L.streak} runs went clean${rw ? ' since your rewind' : ''}, it asks once per task. ${8 - L.streak} more clean runs earn a long leash.`;
+    return `Because the last ${L.streak} runs went clean${rw ? ' since your last rewind' : ' with no rewind'}, it runs without asking. ${g.undo}, and one rewind takes this back.`;
+  }
+  function render() {
+    $('#pb-list').innerHTML = G.map(g => { const L = level(g); return `<div class="pb-g" data-gr="${g.id}"><div class="pb-top"><div><b>${g.name}</b><div class="a-mut">${g.act} · ${g.undo}</div></div><div class="pb-ls">${beads(L.lv)}<span>${NAMES[L.lv - 1]}</span></div></div><div class="pb-ticks" role="group" aria-label="Tick record for ${g.name}">${g.t.map((c, i) => `<button type="button" class="pb-t ${c}" data-i="${i}" aria-pressed="${!!(sel && sel[0] === g.id && sel[1] === i)}" aria-label="Run ${i + 1}: ${c === 'r' ? 'you rewound it' : c === 'f' ? 'rewound, forgiven' : 'went fine'}">${c === 'r' ? '↺' : c === 'f' ? '✓' : ''}</button>`).join('') || '<span class="a-mut">No runs yet.</span>'}</div><p class="pb-why">${because(g, L)}</p><div class="pb-acts"><button type="button" class="btn" data-a="ran">It ran</button><button type="button" class="btn" data-a="rw">I rewound it (⌘Z)</button></div></div>`; }).join('');
+  }
+  $('#pb-list').addEventListener('click', e => {
+    const row = e.target.closest('.pb-g'); if (!row) return; const g = G.find(x => x.id === row.dataset.gr);
+    const a = e.target.closest('button[data-a]'), t = e.target.closest('button.pb-t');
+    if (a) { const before = level(g).lv; if (g.t.length >= 20) g.t.shift(); g.t.push(a.dataset.a === 'ran' ? 'o' : 'r'); const L = level(g); sel = null;
+      detail.textContent = a.dataset.a === 'ran' ? (L.lv > before ? `${g.name}: a clean run, and the leash grew to “${NAMES[L.lv - 1].toLowerCase()}”.` : `${g.name}: a clean run, ${L.streak} in a row.`) : `${g.name}: you rewound it (${g.undo.toLowerCase()}). It goes back to asking every time.`; }
+    else if (t) { const i = +t.dataset.i; sel = [g.id, i]; const c = g.t[i];
+      detail.textContent = ''; const sp = document.createElement('span'); sp.textContent = c === 'r' ? `Run ${i + 1}: you rewound it. ${g.mem[i] || 'You pressed ⌘Z within a minute.'}` : c === 'f' ? `Run ${i + 1}: rewound, and you forgave it.` : `Run ${i + 1}: went fine, nothing rewound.`; detail.append(sp);
+      if (c === 'r') { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn'; b.textContent = 'Forgive this one'; b.addEventListener('click', () => { g.t[i] = 'f'; sel = null; detail.textContent = 'Forgiven. The record keeps it as a ring, and the leash counts it as clean.'; render(); }); detail.append(b); } }
+    else return; render();
+  });
+  $('#pb-reset').addEventListener('click', () => { init(); sel = null; detail.textContent = 'Record reset.'; render(); });
+  render();
+}
+
 // ---------- 4 replay ----------
 {
   const S = [['files.read', 'Read q3-invoices.csv (212 rows)', 'none'], ['notes.write', 'Created note “Invoice check”', 'y'], ['files.move', 'Moved 12 paid invoices to archive/', 'y'], ['files.edit', 'Corrected 4 rows in q3.csv', 'y'], ['mail.send', 'Emailed accounts@northwind.example', 'n'], ['calendar.add', 'Added “Pay Northwind” on Friday', 'y'], ['notes.edit', 'Tagged the note #paid', 'y']];
   const W = k => [['Files', [`q3.csv · ${k >= 4 ? 208 : 212} rows`, `archive/ · ${k >= 3 ? 12 : 0} files`]], ['Notes', [k >= 2 ? 'Invoice check' + (k >= 7 ? ' #paid' : '') : '(none)']], ['Mail', [k >= 5 ? 'Sent: Northwind query' : '(nothing sent)']], ['Calendar', [k >= 6 ? 'Fri · Pay Northwind' : '(empty)']]];
   const r = $('#rp-r'), w = $('#rp-w'), s = $('#rp-s'), msg = $('#rp-msg'), go = $('#rp-go');
-  const mark = { y: ['↺', 'Undoable', 'ok'], n: ['⚠', 'Can’t be undone', 'red'], none: ['·', 'Read only', ''] };
+  const mark = { y: ['↺', 'Undo for 10 min', 'ok'], n: ['⚠', 'Can’t be undone', 'red'], none: ['·', 'Read only', ''] };
   let base = 7;
   function render() {
     const k = +r.value, cur = W(k), fin = W(base);
@@ -476,7 +553,7 @@ const mk = (t, c, h) => { const n = document.createElement(t); if (c) n.classNam
   function paint(p) {
     const g = gs[p], k = $('#gd-k-' + p), box = $('#gd-g-' + p), el = pane(p);
     if (!g) { k.innerHTML = ''; box.innerHTML = ''; el.classList.remove('open'); return; }
-    if (g.state === 'knock') { el.classList.remove('open'); box.innerHTML = ''; k.innerHTML = UI.appr({ ext: true, who: g.n, title: `${g.n} is knocking at ${p === 'notes' ? 'Notes' : 'Files'}`, what: SC[p], where: (p === 'notes' ? 'Notes · Finance' : 'Files · ~/Finance'), cost: 'Free', undo: 'Revoke any time', risk: 'low', k: 'read', btns: `<button type="button" class="btn" data-a="no" data-p="${p}">Keep out</button><button type="button" class="btn" data-a="once" data-p="${p}">Let in once</button><button type="button" class="btn primary" data-a="task" data-p="${p}">Let in for this task</button>` }); }
+    if (g.state === 'knock') { el.classList.remove('open'); box.innerHTML = ''; k.innerHTML = UI.appr({ ext: true, who: g.n, title: `${g.n} is knocking at ${p === 'notes' ? 'Notes' : 'Files'}`, what: SC[p], where: (p === 'notes' ? 'Notes · Finance' : 'Files · ~/Finance'), cost: 'Free', undo: 'Undo any time (close the door)', risk: 'low', k: 'read', btns: `<button type="button" class="btn primary" data-a="once" data-p="${p}">Allow once</button><button type="button" class="btn" data-a="task" data-p="${p}">Allow for this task</button><button type="button" class="btn" data-a="always" data-p="${p}">Always for ${g.n}</button><button type="button" class="btn" data-a="no" data-p="${p}">Don’t allow</button>` }); }
     else if (g.state === 'in') { el.classList.add('open'); k.innerHTML = ''; box.innerHTML = `<div class="a-card ext"><div class="a-hr" style="justify-content:space-between"><span class="a-chip ext">Guest · ${g.n}</span><b class="mono" data-t="${p}">${g.mode === 'once' ? '1 call' : fmt(g.left) + ' left'}</b></div><span class="a-mut">${SC[p]}</span><div><button type="button" class="btn" data-a="close" data-p="${p}">Close the door</button></div></div>`; }
     else { el.classList.remove('open'); k.innerHTML = ''; box.innerHTML = `<span class="a-chip">${g.n}: ${g.state === 'done' ? 'session ended' : 'door closed'}</span>`; }
   }
@@ -487,6 +564,7 @@ const mk = (t, c, h) => { const n = document.createElement(t); if (c) n.classNam
     const p = b.dataset.p, g = gs[p], a = b.dataset.a;
     if (a === 'no') { g.state = 'out'; msg.textContent = `${g.n} was kept out. It is told no, and can knock again.`; }
     else if (a === 'close') { g.state = 'out'; msg.textContent = `Door closed. ${g.n} loses access to this pane at once.`; }
+    else if (a === 'always') { g.state = 'in'; g.mode = 'task'; g.left = 900; msg.textContent = `${g.n} is in, and the yes is on your Trust ledger with an expiry. It is still a 15 minute session here.`; if (!tm && !reduced()) tm = setInterval(tick, 1000); }
     else { g.state = 'in'; g.mode = a; g.left = 900; msg.textContent = a === 'once' ? `${g.n} may make one call here.` : `${g.n} is in for this task, with a 15 minute timer.${reduced() ? ' (The timer does not tick with reduced motion on.)' : ''}`; if (a === 'task' && !tm && !reduced()) tm = setInterval(tick, 1000); }
     paint(p);
   });

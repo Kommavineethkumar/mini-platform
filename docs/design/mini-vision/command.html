@@ -9,7 +9,7 @@
 <style>
 /* ===== Shared "rim and tide" language: used by the concepts and by every flow screen ===== */
 :root{
-  --c-notes:light-dark(#a35f00,#ffbf4a);--c-agent:light-dark(#6a45e8,#a995ff);--c-term:light-dark(#0e7f58,#4fdba5);
+  --c-notes:light-dark(#0b7a86,#4cd6e3);--c-agent:light-dark(#b4480a,#ffa766);--c-guest:light-dark(#6a45e8,#a995ff);--c-term:light-dark(#0e7f58,#4fdba5);
   --c-web:light-dark(#2f6fe4,#6ea0ff);--c-hot:light-dark(#c92f2a,#ff7b72);--c-voice:light-dark(#c42b68,#ff86b4);
   --isl:#050506;--isl-ink:#f5f5f7;--isl-mut:#a1a1aa;--ok:light-dark(#146c37,#6fd9a0);--warn:light-dark(#8f5400,#ffc24d);--bad:light-dark(#b3261e,#ff8a80);
 }
@@ -186,6 +186,47 @@ mark{background:var(--wild-wash);color:inherit;border-radius:3px}mark.sel{backgr
 .am-legend{display:flex;flex-wrap:wrap;gap:8px;font-size:12.5px}.am-legend span{display:inline-flex;gap:6px;align-items:center;padding:3px 10px;border-radius:999px;border:1px solid var(--hair)}.am-legend i{width:9px;height:9px;border-radius:50%}
 .gl-wrap{display:grid;gap:12px}.gl-sur{display:grid;grid-template-columns:1.4fr 1fr;gap:14px;align-items:start}.gl-sur .cm-dk{min-height:400px}.gl-cap{font-size:12px;color:var(--muted);margin:6px 0 0}.gl-lock .cm-lock{min-height:400px;padding:16px 10px;border-radius:12px}.gl-lock .cm-lt b{font-size:36px}
 @media (max-width:720px){.bp-wrap{grid-template-columns:1fr}.bp-pane{min-height:90px}.gl-sur{grid-template-columns:1fr}.am-grid{min-height:420px}}
+/* tide: needs-OK card */
+.tide-4{display:grid;grid-template-columns:1fr 1fr;gap:1px;margin-top:8px;border-radius:8px;overflow:hidden;background:var(--hair);border:1px solid var(--hair);font-size:12px}
+.tide-4>div{background:var(--surface);padding:5px 8px}.tide-4 small{display:block;font:600 9.5px/1 var(--mono);letter-spacing:.07em;text-transform:uppercase;color:var(--muted);margin-bottom:3px}
+/* pointer tail */
+.pt-wrap{display:grid;gap:10px}
+.pt-ctl{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.pt-ctl label{display:inline-flex;gap:6px;align-items:center;font-size:12.5px;color:var(--ink-2)}
+.pt-stage{position:relative;height:300px;overflow:hidden;background:var(--win-bg);touch-action:pan-y;cursor:default;outline:none}
+.pt-doc{position:absolute;left:18px;top:56px;right:18px;display:grid;gap:8px;max-width:420px;font-size:13px}
+.pt-doc input{min-height:34px;border-radius:8px;border:1px solid var(--hair-2);background:var(--surface);color:var(--ink);padding:0 10px;font:inherit}
+.pt-doc label{font-size:12px;color:var(--muted)}
+.pt-isl{position:absolute;left:50%;top:8px;transform:translateX(-50%);z-index:6}
+.pt-pill{display:inline-flex;align-items:center;gap:8px;height:28px;padding:0 12px;border-radius:999px;background:var(--isl);color:var(--isl-ink);font-size:12px;white-space:nowrap;border:0;box-shadow:0 2px 8px rgba(0,0,0,.3);max-width:100%}
+.pt-pill em{font-style:normal;color:var(--isl-mut)}
+.pt-braid{display:inline-flex;gap:2px;align-items:center}.pt-braid i{width:5px;height:12px;border-radius:3px;background:var(--c)}.pt-braid i:nth-child(2){height:9px}.pt-braid i:nth-child(3){height:6px}
+.pt-tail{position:absolute;left:0;top:0;z-index:8;pointer-events:none;max-width:calc(100% - 8px)}
+.pt-tail.card{pointer-events:auto}
+.pt-card{width:min(280px,calc(100vw - 48px));display:grid;gap:8px;padding:12px;border-radius:16px;background:var(--isl);color:var(--isl-ink);box-shadow:0 10px 28px -8px rgba(0,0,0,.5);font-size:12.5px}
+.pt-card b{font-size:13px}.pt-card .m{color:var(--isl-mut)}
+.pt-card .btn{background:#26262b;color:var(--isl-ink);border-color:transparent}.pt-card .btn.primary{background:#fff;color:#000}.pt-card .btn.danger{background:#ff6b6b;color:#1a0000}
+.pt-card input{min-height:30px;border-radius:8px;border:1px solid #3a3a42;background:#17171b;color:var(--isl-ink);padding:0 8px;font:inherit}
+.pt-4{display:grid;grid-template-columns:1fr 1fr;gap:1px;border-radius:8px;overflow:hidden;background:#33333a;font-size:11.5px}.pt-4>div{background:#17171b;padding:4px 7px}.pt-4 small{display:block;font:600 9px/1 var(--mono);letter-spacing:.07em;text-transform:uppercase;color:var(--isl-mut);margin-bottom:2px}
+.pt-rows{display:grid;gap:3px;color:var(--isl-mut);font-size:12px}
+.pt-ln{min-height:22px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:12.5px;color:var(--ink-2)}
+/* half-remembered */
+.rc-wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:14px;padding:14px;background:var(--win-bg)}
+.rc-row{display:grid;gap:5px;padding:8px 0;border-bottom:1px solid var(--hair)}
+.rc-row:last-child{border-bottom:0}
+.rc-h{display:flex;justify-content:space-between;gap:8px;align-items:center;font-size:12.5px;font-weight:600}
+.rc-h span{font-weight:400;color:var(--muted)}
+.rc-ch{display:flex;gap:4px;flex-wrap:wrap}
+.rc-ch button{border:1px solid var(--hair-2);background:var(--surface);color:var(--ink-2);border-radius:8px;min-height:28px;padding:0 9px;font-size:12px;cursor:pointer}
+.rc-ch button[aria-pressed=true]{background:var(--accent-wash);color:var(--accent);border-color:var(--accent)}
+.rc-fm button{font-size:11.5px;min-height:24px}
+.rc-out{display:grid;gap:10px;align-content:start}
+.rc-cand{display:grid;gap:8px;padding:12px;border-radius:12px;background:var(--surface);box-shadow:0 0 0 1.5px var(--accent)}
+.rc-cand .why{font-size:12.5px;color:var(--ink-2)}
+.rc-bar{height:6px;border-radius:4px;background:var(--hair);overflow:hidden}.rc-bar i{display:block;height:100%;background:var(--accent)}
+.rc-list{display:grid;gap:4px}.rc-list button{display:grid;grid-template-columns:1fr auto;gap:8px;text-align:left;border:1px solid var(--hair);background:var(--surface-2);color:var(--ink);border-radius:8px;padding:6px 9px;font-size:12.5px;cursor:pointer}
+.rc-count{font:600 12px var(--mono);color:var(--muted)}
+@media (max-width:720px){.rc-wrap{grid-template-columns:1fr}.pt-stage{height:340px}}
 </style>
 </head>
 <body>
@@ -199,7 +240,7 @@ mark{background:var(--wild-wash);color:inherit;border-radius:3px}mark.sel{backgr
   <div class="page-head">
     <div class="eyebrow">Area &middot; Search, notifications, voice, island</div>
     <h1>Command and attention</h1>
-    <p class="lede">Everything that asks for you, and everything you ask of Mini, as one calm system: a bar that knows which pane you are in, notifications that settle into a tide instead of stacking, one island that morphs, and a rim that glows for whatever is waiting.</p>
+    <p class="lede">Everything that asks for you, and everything you ask of Mini, as one calm system: a bar that knows which pane you are in, notifications that settle into a tide instead of stacking, a status tail that lives at your pointer (with the island as its fallback), a rim that glows for whatever is waiting, and a way to find what you only half remember.</p>
   </div>
   <nav class="toc" aria-label="Concepts"></nav>
 
@@ -209,9 +250,9 @@ mark{background:var(--wild-wash);color:inherit;border-radius:3px}mark.sel{backgr
     <div class="stage"><div class="win cx-bar">
       <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title" id="bp-title">Harbour &middot; Notes focused</span></div>
       <div class="bp-wrap" id="bp">
-        <div class="bp-pane" data-app="notes" role="button" tabindex="0" aria-current="true" aria-label="Notes pane"><div class="bp-h"><b>Notes</b><span>Standup &middot; Q3</span></div><div class="bp-pv">Preview &middot; &#8629; commit &middot; Esc undo</div><div class="bp-b"><p>Release train slips to Thursday if the migration review lands late.</p><p class="mut">Priya: pricing page copy. Marco: staging env. Jun: on call this week.</p></div></div>
-        <div class="bp-pane" data-app="web" role="button" tabindex="0" aria-label="Browser pane"><div class="bp-h"><b>Browser</b><span>harbour.dev/blog/launch</span></div><div class="bp-pv">Preview &middot; &#8629; commit &middot; Esc undo</div><div class="bp-b"><p><b>Launch week: what we learned</b></p><p>We cut onboarding from nine screens to four and activation rose by a third.</p></div></div>
-        <div class="bp-pane" data-app="term" role="button" tabindex="0" aria-label="Terminal pane"><div class="bp-h"><b>Terminal</b><span>harbour/api</span></div><div class="bp-pv">Preview &middot; &#8629; commit &middot; Esc undo</div><div class="bp-b"><p class="mono">$ pnpm test pricing<br>FAIL snapshot mismatch<br>1 failed, 41 passed</p></div></div>
+        <div class="bp-pane" data-app="notes" role="button" tabindex="0" aria-current="true" aria-label="Notes pane"><div class="bp-h"><b>Notes</b><span>Standup &middot; Q3</span></div><div class="bp-pv">Preview &middot; &#8629; commit &middot; Esc cancel</div><div class="bp-b"><p>Release train slips to Thursday if the migration review lands late.</p><p class="mut">Priya: pricing page copy. Marco: staging env. Jun: on call this week.</p></div></div>
+        <div class="bp-pane" data-app="web" role="button" tabindex="0" aria-label="Browser pane"><div class="bp-h"><b>Browser</b><span>harbour.dev/blog/launch</span></div><div class="bp-pv">Preview &middot; &#8629; commit &middot; Esc cancel</div><div class="bp-b"><p><b>Launch week: what we learned</b></p><p>We cut onboarding from nine screens to four and activation rose by a third.</p></div></div>
+        <div class="bp-pane" data-app="term" role="button" tabindex="0" aria-label="Terminal pane"><div class="bp-h"><b>Terminal</b><span>harbour/api</span></div><div class="bp-pv">Preview &middot; &#8629; commit &middot; Esc cancel</div><div class="bp-b"><p class="mono">$ pnpm test pricing<br>FAIL snapshot mismatch<br>1 failed, 41 passed</p></div></div>
         <div class="bp-bar" id="bp-bar" hidden role="dialog" aria-label="Command bar">
           <div class="cm-pi"><span class="cm-anc" id="bp-anc">in Notes</span><input class="cm-inp" id="bp-in" placeholder="Say what you want to do here" aria-label="Command bar" autocomplete="off"><span class="kbd">esc</span></div>
           <div id="bp-list" role="listbox" aria-label="Suggestions"></div>
@@ -221,7 +262,7 @@ mark{background:var(--wild-wash);color:inherit;border-radius:3px}mark.sel{backgr
     </div></div>
     <div class="rationale">
       <div><h4>Who it's for</h4><p>Anyone who has five apps open and forgets which command lives where. New users learn the verbs by seeing them.</p></div>
-      <div><h4>Why it surprises</h4><p>Today the palette is global and you hunt. Here it is a lens on the focused pane, and plain words are previewed in place, so undo is the safety net instead of a confirm dialog.</p></div>
+      <div><h4>Why it surprises</h4><p>Today the palette is global and you hunt. Here it is a lens on the focused pane, and plain words are previewed in place, so one undo (&#8984;Z, for 10 min) is the safety net instead of a confirm dialog.</p></div>
       <div><h4>Open app &amp; split panes</h4><p>The bar docks to the focused pane's header and names it. Apps contribute verbs through the same action catalog the palette already reads (SRC-05, SRC-06). The global hotkey keeps the old, unanchored palette.</p></div>
       <div><h4>Trade-offs</h4><ul><li>Preview needs every app to render a dry run</li><li>Anchored bars are smaller than today's palette</li><li>Verb ranking must stay explainable</li></ul></div>
       <div><h4>Build cost</h4><p><span class="cost">M</span> Shell anchor and focus tracking, plus a preview contract per app. Start with Notes and Terminal.</p></div>
@@ -231,7 +272,7 @@ mark{background:var(--wild-wash);color:inherit;border-radius:3px}mark.sel{backgr
 
   <section class="concept" id="tide">
     <div class="concept-head"><h2>Tide</h2><span class="tag wild">Wild</span></div>
-    <p class="sub">Notifications do not stack. They gather into one line at the window's bottom edge that rises with urgency. Fire some events, then open the tide and triage like sorting mail: swipe (or press the arrows) right to Done, left to Later, or open it.</p>
+    <p class="sub">Notifications do not stack. They gather into one line at the window's bottom edge that rises with urgency. Fire some events, then open the tide and triage like sorting mail: swipe (or press the arrows) right to Done, left to Later, or open it. A request that needs your OK is different: it can never be swiped away. It shows the four-cell card and can only be answered or snoozed, with its wait shown.</p>
     <div class="stage"><div class="tide-wrap">
       <div class="tide-btns" role="group" aria-label="Fire an event">
         <button type="button" class="btn sm" data-ev="0">Build passed</button><button type="button" class="btn sm" data-ev="1">Marco mentioned you</button><button type="button" class="btn sm" data-ev="2">Release bot needs OK</button><button type="button" class="btn sm" data-ev="3">Staging is down</button>
@@ -252,9 +293,34 @@ mark{background:var(--wild-wash);color:inherit;border-radius:3px}mark.sel{backgr
     </div>
   </section>
 
+  <section class="concept" id="pointer-tail">
+    <div class="concept-head"><h2>Pointer tail</h2><span class="tag wild">Wild</span></div>
+    <p class="sub">Status lives where you are looking: a small tail follows the pointer (or the text caret while you type), braids when several things run, and unfurls into Stop and Steer when you press and hold. When the pointer is idle or away it folds back into the island at the top.</p>
+    <div class="stage"><div class="pt-wrap">
+      <div class="pt-ctl"><div class="seg" id="pt-src" role="group" aria-label="What is running"></div><label><input type="checkbox" id="pt-away"> Pointer is away</label><button type="button" class="btn sm" id="pt-hold">Unfurl the status</button></div>
+      <div class="win"><div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">Harbour &middot; Notes</span></div>
+      <div class="pt-stage" id="pt-stage" role="group" aria-label="Notes window. Move the pointer in it, then press and hold for 0.5 seconds.">
+        <div class="pt-isl" id="pt-isl"></div>
+        <div class="pt-doc" id="pt-doc"><b>Standup &middot; Q3</b><label for="pt-note">Note (type here to move the tail to the caret; hold Alt for 0.5 s to unfurl)</label><input id="pt-note" value="Release train slips to Thursday if" autocomplete="off"><span id="pt-mes" aria-hidden="true" style="position:absolute;visibility:hidden;white-space:pre;font:inherit;padding:0"></span></div>
+        <div class="pt-tail" id="pt-tail" hidden></div>
+      </div></div>
+      <div class="pt-ln" id="pt-ln" role="status" aria-live="polite">Move the pointer into the window. Until you do, the status sits in the island.</div>
+    </div></div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>Anyone who runs an agent, a download and a timer at once and keeps glancing at a corner to find out which one finished.</p></div>
+      <div><h4>Why it surprises</h4><p>The status is not a place you go to; it is a thing that is already at your hand, and it is a control: hold it and the card for the thing at its tip opens under your pointer, with Stop one move away.</p></div>
+      <div><h4>Why nobody has this</h4><p>The nearest thing is the Dynamic Island and the macOS menu bar, which are fixed corners; Figma&rsquo;s multiplayer cursors sit at the pointer but only show other people and cannot be held to control anything.</p></div>
+      <div><h4>What it needs</h4><p>The technical bet: an overlay that tracks the pointer and, in native text fields, the caret rectangle from the accessibility API, without taking focus. Where the caret is unavailable it stays on the pointer; the island is the surface it folds into, so nothing new is needed when it is idle.</p></div>
+      <div><h4>Flows it changes</h4><p>VOI-01 and VOI-02 (voice session), VOI-14 (notch island), NTF-10 (dock and notch), AGT-04 and AGT-09 (steer, pause, cancel). See <a href="FLOWS.md">FLOWS.md</a>.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>The tail names the pane it belongs to and Open lands in that pane. In a split it follows the pointer across both, so the agent that is working in the left pane is still one hold away from the right.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Anything that follows the pointer can annoy: it keeps 16 px away, never covers the click target, and folds into the island after 3 s of stillness</li><li>Touch has no pointer, so the island stays the default there</li><li>A hold is hidden, so the visible button and Alt-hold cover it</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">L</span> The island and its ranking rule exist; the overlay, caret tracking and the hold are new.</p></div>
+    </div>
+  </section>
+
   <section class="concept" id="island">
-    <div class="concept-head"><h2>One island</h2><span class="tag grounded">Grounded</span></div>
-    <p class="sub">One shape morphs between voice, a running agent, a timer, a download and an approval. Click it for the card with every entry; press and hold it (or hold Enter) for the mini control centre. Switch platform to see where it lives without a notch.</p>
+    <div class="concept-head"><h2>One island (the fallback)</h2><span class="tag grounded">Grounded</span></div>
+    <p class="sub">The default is now the <a href="#pointer-tail">Pointer tail</a>; this island is what the status becomes when the pointer is idle or away, and the only surface on touch. One shape morphs between voice, a running agent, a timer, a download and an approval. Click it for the card with every entry; press and hold it (or hold Enter) for the mini control centre. Switch platform to see where it lives without a notch.</p>
     <div class="stage"><div class="is-wrap">
       <div class="is-ctl"><div class="seg" id="is-state" role="group" aria-label="Island state"></div><div id="is-plat"></div></div>
       <div class="win" style="overflow:visible" id="is-desk"></div>
@@ -330,6 +396,28 @@ mark{background:var(--wild-wash);color:inherit;border-radius:3px}mark.sel{backgr
     </div>
   </section>
 
+  <section class="concept" id="recall">
+    <div class="concept-head"><h2>Half-remembered</h2><span class="tag wild">Wild</span></div>
+    <p class="sub">Search by how you remember it, not by what it was called: set the clues you have (the day, what was beside it, its shape, who) and how sure you are of each. The best match is restored in place with a sentence saying why, and &ldquo;Not it&rdquo; loosens your weakest clue instead of starting over.</p>
+    <div class="stage"><div class="win">
+      <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">Find &middot; what I half remember</span></div>
+      <div class="rc-wrap">
+        <div id="rc-clues"></div>
+        <div class="rc-out" id="rc-out" role="region" aria-label="Candidates" aria-live="polite"></div>
+      </div>
+    </div></div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>People who remember &ldquo;the table, Tuesday, next to the Atlas notes&rdquo; and never the title, which is how most of us remember things.</p></div>
+      <div><h4>Why it surprises</h4><p>The search field is replaced by the shape of the memory. Each clue carries how sure you are, so a wrong guess teaches Mini which clue to relax, and the answer reopens in the pane you are in.</p></div>
+      <div><h4>Why nobody has this</h4><p>Windows Recall and Spotlight search the words in what you saw, and browser history searches titles and URLs; none takes uncertain, non-text clues such as &ldquo;Tuesday, I think, beside the Atlas notes&rdquo;.</p></div>
+      <div><h4>What it needs</h4><p>The technical bet: a metadata-only history of what each pane showed (title, kind, time, which panes were beside it), which Replay and workspace sessions already hold. It keeps no page snapshots, which is exactly why it works where Tape was cut. Restoring uses the URL, document id or file path.</p></div>
+      <div><h4>Flows it changes</h4><p>SRC-03 (omni-search), SRC-04 (stale source), SRC-15 (frecency), SRC-18 (no results) and SRC-20 (search this workspace). See <a href="FLOWS.md">FLOWS.md</a>.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>&ldquo;Beside&rdquo; is a clue only because Mini knows the split: it remembers which panes shared your screen. The result opens in the focused pane, or splits beside it.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>It only knows what Mini showed, so the history needs a visible switch and a clear-all</li><li>Fuzzy scoring must stay explainable: every result says which clues matched</li><li>The text search stays one keystroke away for when you do remember a word</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">M</span> One local table of views, a scoring function and the restore call each app already has.</p></div>
+    </div>
+  </section>
+
   <section class="concept" id="flows">
     <div class="concept-head"><h2>Every flow on this page</h2></div>
     <p class="sub">47 flows across search and the palette, notifications and requests, voice, the island, the menu bar and the lock screen. Each step shows the screen it describes in the rim-and-island language; the tray, notch and notification flows have platform switches.</p>
@@ -338,7 +426,8 @@ mark{background:var(--wild-wash);color:inherit;border-radius:3px}mark.sel{backgr
 
   <div class="verdict">
     <h3>What I'd build first</h3>
-    <p>Build &ldquo;The bar knows the pane&rdquo; with Notes and Terminal verbs first: it reuses the palette, action catalog and focus tracking that already exist, it fixes the most common complaint (hunting for a command), and the preview contract it needs is the same one the Tide, the chips and the island will want for Undo.</p>
+    <p>Build &ldquo;The bar knows the pane&rdquo; with Notes and Terminal verbs first: it reuses the palette, action catalog and focus tracking that already exist, it fixes the most common complaint (hunting for a command), and the preview contract it needs is the same one the Tide, the chips and the Pointer tail will want for Undo.</p>
+    <p style="margin-top:8px">Then the <a href="#pointer-tail">Pointer tail</a>, with the island built first as its fallback (so the island is the first half of the work, not a competing idea), and <a href="#recall">Half-remembered</a> once Replay&rsquo;s history table exists.</p>
     <p style="margin-top:8px">Cut: the Ambient rim ships as a Whisper-only option after the Tide, because it only works once the glance model feeds both.</p>
   </div>
   <footer class="hub-foot"><span>Mini design hub &middot; fictional sample content</span><a href="index.html">Back to index</a></footer>
@@ -379,12 +468,12 @@ const E = window.CM.esc, red = () => window.hub && window.hub.reduced;
   const preview = () => {
     restore(); const v = shown[sel], p = pane(cur); if (!open || !v) return;
     if (!p.dataset.orig) p.dataset.orig = $('.bp-b', p).innerHTML; else $('.bp-b', p).innerHTML = p.dataset.orig;
-    $('.bp-b', p).innerHTML = v[2]; p.classList.add('pv'); st.textContent = 'Previewing “' + v[0] + '” in ' + NAME[cur] + '. Enter commits, Esc undoes.';
+    $('.bp-b', p).innerHTML = v[2]; p.classList.add('pv'); st.textContent = 'Previewing “' + v[0] + '” in ' + NAME[cur] + '. Enter commits, Esc cancels the preview (nothing has changed yet).';
   };
   const focusPane = a => { cur = a; $$('.bp-pane', wrap).forEach(p => p.setAttribute('aria-current', String(p.dataset.app === a))); $('#bp-title').textContent = 'Harbour · ' + NAME[a] + ' focused'; if (open) { place(); sel = 0; inp.value = ''; draw(); } else st.textContent = NAME[a] + ' is focused. Press ⌘K.'; };
   const place = () => { const p = pane(cur); bar.style.left = (p.offsetLeft + 8) + 'px'; bar.style.top = (p.offsetTop + 34) + 'px'; bar.style.width = Math.max(p.offsetWidth - 16, 220) + 'px'; bar.style.right = 'auto'; if (window.innerWidth <= 720) { bar.style.width = (p.offsetWidth - 16) + 'px'; } $('#bp-anc').textContent = 'in ' + NAME[cur]; };
   const show = () => { open = true; bar.hidden = false; sel = 0; inp.value = ''; place(); draw(); inp.focus(); };
-  const hide = (commit) => { const v = shown[sel], p = pane(cur); if (commit && !v && inp.value.trim()) { restore(); delete p.dataset.orig; st.textContent = 'Sent to the Agent: “' + inp.value.trim() + '”. The bar closed.'; open = false; bar.hidden = true; return; } if (commit && v) { p.dataset.orig = $('.bp-b', p).innerHTML; p.classList.remove('pv'); st.textContent = '“' + v[0] + '” done in ' + NAME[cur] + '. ⌘Z undoes.'; } else { restore(); delete p.dataset.orig; st.textContent = 'Cancelled. Nothing changed.'; } open = false; bar.hidden = true; if (commit) delete p.dataset.orig; };
+  const hide = (commit) => { const v = shown[sel], p = pane(cur); if (commit && !v && inp.value.trim()) { restore(); delete p.dataset.orig; st.textContent = 'Sent to the Agent: “' + inp.value.trim() + '”. The bar closed.'; open = false; bar.hidden = true; return; } if (commit && v) { p.dataset.orig = $('.bp-b', p).innerHTML; p.classList.remove('pv'); st.textContent = '“' + v[0] + '” done in ' + NAME[cur] + '. Undo for 10 min: ⌘Z.'; } else { restore(); delete p.dataset.orig; st.textContent = 'Cancelled. Nothing changed.'; } open = false; bar.hidden = true; if (commit) delete p.dataset.orig; };
   $$('.bp-pane', wrap).forEach(p => { p.addEventListener('click', () => focusPane(p.dataset.app)); p.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); focusPane(p.dataset.app); } }); });
   $('#bp-open').addEventListener('click', show);
   $('.cx-bar').addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); show(); } });
@@ -399,15 +488,15 @@ const E = window.CM.esc, red = () => window.hub && window.hub.reduced;
 }
 /* ---------- 2. Tide ---------- */
 {
-  const EV = [['Build passed', 'Terminal', 1, '--c-term', 'term'], ['Marco mentioned you', 'Portal', 2, '--c-notes', 'portal'], ['Release bot needs OK', 'Agent', 3, '--c-hot', 'agent'], ['Staging is down', 'Schedule', 4, '--c-hot', 'sched']];
+  const EV = [['Build passed', 'Terminal', 1, '--c-term', 'term'], ['Marco mentioned you', 'Portal', 2, '--c-notes', 'portal'], ['Release bot needs OK', 'Agent', 3, '--warn', 'agent', 1], ['Staging is down', 'Schedule', 4, '--c-hot', 'sched']];
   const WORD = ['', 'FYI', 'Soon', 'Needs you', 'Now'];
   let q = [], done = 0, later = 0, tri = false;
   const line = $('#tw-line'), pnl = $('#tw-tri'), stt = $('#tw-status');
-  const sorted = () => q.slice().sort((a, b) => b[2] - a[2]);
+  const sorted = () => q.slice().sort((a, b) => (a[6] ? 1 : 0) - (b[6] ? 1 : 0) || b[2] - a[2]);
   const paint = () => {
     const s = sorted(), top = s[0], lv = s.length ? top[2] + Math.min(s.length, 4) : 0;
     line.style.setProperty('--lv', lv);
-    line.innerHTML = s.map(x => `<i style="flex:${x[2]};background:var(${x[3]})"></i>`).join('') + (s.length ? `<span class="tl">${s.length} waiting · ${E(top[0])} (${WORD[top[2]]})</span>` : '');
+    line.innerHTML = s.map(x => `<i style="flex:${x[2]};background:var(${x[3]})"></i>`).join('') + (s.length ? `<span class="tl">${s.length} waiting · ${E(top[0])} (${top[6] ? 'snoozed 1 h, still waiting' : WORD[top[2]]})</span>` : '');
     line.setAttribute('aria-label', s.length ? `Notifications: ${s.length}. Most urgent: ${top[0]}. Open to triage.` : 'Notifications: none');
     line.hidden = tri;
     if (!s.length) { tri = false; pnl.hidden = true; line.hidden = false; }
@@ -416,16 +505,25 @@ const E = window.CM.esc, red = () => window.hub && window.hub.reduced;
   const drawTri = () => {
     const s = sorted(); const t = s[0]; pnl.hidden = false;
     if (!t) { pnl.hidden = true; return; }
-    pnl.innerHTML = `<div class="tide-card" tabindex="0" role="group" aria-label="${E(t[0])} from ${E(t[1])}, ${WORD[t[2]]}" style="--u:var(${t[3]})"><div style="flex:1"><b>${E(t[0])}</b><small>${E(t[1])} &middot; ${WORD[t[2]]}${s.length > 1 ? ' &middot; ' + (s.length - 1) + ' more under it' : ''}</small></div></div>
+    if (t[5]) {
+      pnl.innerHTML = `<div class="tide-card" tabindex="0" role="group" aria-label="${E(t[0])} from ${E(t[1])}, needs your OK" style="--u:var(${t[3]})"><div style="flex:1"><b>Release bot wants to run a command</b><small>${E(t[1])} &middot; Needs your OK${t[6] ? ' &middot; snoozed 1 h, still waiting' : ''}${s.length > 1 ? ' &middot; ' + (s.length - 1) + ' more under it' : ''}</small><div class="tide-4"><div><small>What</small>git push --force-with-lease</div><div><small>Where</small>Terminal &middot; harbour/api</div><div><small>Cost</small>Free</div><div><small>Undo</small>Undo for 10 min</div></div></div></div>
+      <div class="tide-hints"><span>It can’t be swiped to Later or Done. Answer it, or snooze it: the wait stays on the tide.</span></div>
+      <div class="cm-actions"><button type="button" class="btn sm primary" data-a="once">Allow once</button><button type="button" class="btn sm" data-a="task">Allow for this task</button><button type="button" class="btn sm" data-a="no">Don’t allow</button><button type="button" class="btn sm" data-a="snooze">Snooze 1 h</button><button type="button" class="btn sm ghost" data-a="close">Close tide</button></div>`;
+    } else {
+      pnl.innerHTML = `<div class="tide-card" tabindex="0" role="group" aria-label="${E(t[0])} from ${E(t[1])}, ${WORD[t[2]]}" style="--u:var(${t[3]})"><div style="flex:1"><b>${E(t[0])}</b><small>${E(t[1])} &middot; ${WORD[t[2]]}${s.length > 1 ? ' &middot; ' + (s.length - 1) + ' more under it' : ''}</small></div></div>
     <div class="tide-hints"><span>&larr; Later</span><span>drag, or use the buttons and arrow keys</span><span>Done &rarr;</span></div>
     <div class="cm-actions" style="justify-content:space-between"><button type="button" class="btn sm" data-a="later">&larr; Later</button><button type="button" class="btn sm" data-a="open">Open in ${E(t[1])}</button><button type="button" class="btn sm primary" data-a="done">Done &rarr;</button><button type="button" class="btn sm ghost" data-a="close">Close tide</button></div>`;
+    }
     wire();
   };
   const act = a => {
     const s = sorted(), t = s[0]; if (!t) return;
     if (a === 'close') { tri = false; pnl.hidden = true; paint(); return; }
+    if (t[5] && (a === 'later' || a === 'done')) { stt.textContent = `“${t[0]}” needs your OK, so it can’t go to ${a === 'done' ? 'Done' : 'Later'}. Allow it, refuse it, or snooze it with its wait shown.`; return; }
+    if (a === 'snooze') { t[6] = 1; stt.textContent = 'Snoozed 1 h. It is still waiting: the tide keeps it, marked “snoozed 1 h, still waiting”. Nothing runs meanwhile.'; paint(); return; }
+    if (a === 'once' || a === 'task' || a === 'no') { q.splice(q.indexOf(t), 1); done++; stt.textContent = a === 'no' ? 'Not allowed. The bot is told no and carries on without it.' : `${a === 'once' ? 'Allowed once' : 'Allowed for this task'}: the bot is pushing. Undo for 10 min: ⌘Z.`; paint(); return; }
     if (a === 'open') { stt.textContent = `Opened “${t[0]}” in ${t[1]}: it takes the pane that owns it.`; }
-    else { q.splice(q.indexOf(t), 1); a === 'done' ? done++ : later++; stt.textContent = `${a === 'done' ? 'Done' : 'Later (back tonight)'}: ${t[0]}. Triaged ${done + later}, ${q.length} left.`; }
+    else { q.splice(q.indexOf(t), 1); a === 'done' ? done++ : later++; stt.textContent = `${a === 'done' ? 'Done' : 'Later (back tonight, wait shown)'}: ${t[0]}. Triaged ${done + later}, ${q.length} left.`; }
     paint();
   };
   const wire = () => {
@@ -438,9 +536,83 @@ const E = window.CM.esc, red = () => window.hub && window.hub.reduced;
     c.addEventListener('keydown', e => { if (e.key === 'ArrowRight') { e.preventDefault(); act('done'); } else if (e.key === 'ArrowLeft') { e.preventDefault(); act('later'); } else if (e.key === 'Enter') { e.preventDefault(); act('open'); } else if (e.key === 'Escape') act('close'); });
     c.focus();
   };
-  $$('[data-ev]').forEach(b => b.addEventListener('click', () => { const ev = EV[+b.dataset.ev]; q.push(ev.slice()); stt.textContent = `${ev[0]} gathered into the tide (${WORD[ev[2]]}). No banner.`; paint(); }));
+  $$('[data-ev]').forEach(b => b.addEventListener('click', () => { const ev = EV[+b.dataset.ev]; q.push(ev.slice(0, 5).concat([ev[5] || 0, 0])); stt.textContent = `${ev[0]} gathered into the tide (${WORD[ev[2]]}). No banner.`; paint(); }));
   line.addEventListener('click', () => { tri = true; pnl.hidden = false; line.hidden = true; drawTri(); });
   paint();
+}
+/* ---------- 2b. Pointer tail ---------- */
+{
+  const SRC = { agent: { l: 'Agent', c: '--c-agent', r: 3 }, ok: { l: 'Needs OK', c: '--warn', r: 4 }, dl: { l: 'Download', c: '--c-term', r: 2 }, timer: { l: 'Timer', c: '--c-web', r: 1 } };
+  const KEYS = ['agent', 'ok', 'dl', 'timer'], LAB = { agent: 'Agent run', ok: 'Needs OK', dl: 'Download', timer: 'Timer' };
+  const on = { agent: 1, ok: 0, dl: 0, timer: 1 }, paused = {};
+  let tm = 18, agentLine = 'Tidying launch folder · 4 of 9';
+  const stage = $('#pt-stage'), tail = $('#pt-tail'), isl = $('#pt-isl'), ln = $('#pt-ln'), doc = $('#pt-doc'), note = $('#pt-note'), mes = $('#pt-mes'), srcSeg = $('#pt-src'), awayCb = $('#pt-away');
+  let px = 140, py = 120, tx = 140, ty = 120, seen = false, idle = true, away = false, card = false, cardAt = 'tail', steer = false, running = false, idleT = 0, holdT = 0, altT = 0, hx = 0, hy = 0, undoT = 0, lastStop = false;
+  const raf = window.requestAnimationFrame ? f => window.requestAnimationFrame(f) : f => setTimeout(f, 16);
+  const line = k => k === 'agent' ? agentLine : k === 'timer' ? (paused.timer ? 'paused at ' + tm + ':42' : tm + ':42 left') : k === 'dl' ? 'invoice.pdf · ' + (paused.dl ? 'paused at 72%' : '72%') : 'Send 1 email to Maya';
+  const active = () => KEYS.filter(k => on[k]).sort((a, b) => SRC[b].r - SRC[a].r);
+  const pill = (act, tag) => { const t = tag || 'span', k = act[0]; if (!k) return `<${t} class="pt-pill"${t === 'button' ? ' type="button" aria-label="Status: nothing running"' : ''}><b>Mini</b><em>Quiet</em></${t}>`; return `<${t} class="pt-pill"${t === 'button' ? ` type="button" aria-label="Status: ${E(SRC[k].l)}, ${E(line(k))}${act.length > 1 ? ', and ' + (act.length - 1) + ' more' : ''}. Press for the card."` : ''}><span class="pt-braid">${act.slice(0, 3).map(x => `<i style="background:var(${SRC[x].c})"></i>`).join('')}</span><b>${E(SRC[k].l)}</b><em>${E(line(k))}</em>${act.length > 1 ? `<em>+${act.length - 1}</em>` : ''}</${t}>`; };
+  const cardHTML = act => {
+    if (!act.length) return '<div class="pt-card" role="dialog" aria-label="Status"><b>Quiet</b><span class="m">Nothing is running or waiting.</span><div><button type="button" class="btn sm" data-a="close">Close</button></div></div>';
+    const k = act[0], S = SRC[k]; let b = '';
+    if (k === 'agent') b = `<div style="display:flex;gap:6px;flex-wrap:wrap"><button type="button" class="btn sm danger" data-a="stop">Stop</button><button type="button" class="btn sm" data-a="steer">Steer…</button></div>${steer ? '<label for="pt-steer" class="m">Tell it</label><div style="display:flex;gap:6px"><input id="pt-steer" placeholder="e.g. skip the archive folder" autocomplete="off" style="flex:1;min-width:0"><button type="button" class="btn sm primary" data-a="send">Send</button></div>' : ''}`;
+    else if (k === 'ok') b = '<div class="pt-4"><div><small>What</small>Send 1 email</div><div><small>Where</small>Mail · Maya</div><div><small>Cost</small>Free</div><div><small>Undo</small>Undo for 10 seconds</div></div><div style="display:flex;gap:6px;flex-wrap:wrap"><button type="button" class="btn sm primary" data-a="once">Allow once</button><button type="button" class="btn sm" data-a="no">Don’t allow</button></div><span class="m">Sending never offers Always.</span>';
+    else if (k === 'dl') b = `<div style="display:flex;gap:6px"><button type="button" class="btn sm" data-a="pause">${paused.dl ? 'Resume' : 'Pause'}</button><button type="button" class="btn sm" data-a="show">Show in Files</button></div>`;
+    else b = `<div style="display:flex;gap:6px"><button type="button" class="btn sm" data-a="pause">${paused.timer ? 'Resume' : 'Pause'}</button><button type="button" class="btn sm" data-a="plus">+5 min</button></div>`;
+    const rest = act.slice(1).map(x => `<span>${E(SRC[x].l)}: ${E(line(x))}</span>`).join('');
+    return `<div class="pt-card" role="dialog" aria-label="${E(S.l)}: ${E(line(k))}"><div style="display:flex;gap:8px;align-items:center"><span class="pt-braid">${act.slice(0, 3).map(x => `<i style="background:var(${SRC[x].c})"></i>`).join('')}</span><b>${E(S.l)}</b><span class="m">${E(line(k))}</span></div>${b}${rest ? `<div class="pt-rows">${rest}</div>` : ''}<div><button type="button" class="btn sm" data-a="close">Close</button></div></div>`;
+  };
+  const place = () => { if (tail.hidden) return; const W = stage.clientWidth || 600, H = stage.clientHeight || 300, w = tail.offsetWidth || (card ? 280 : 200), h = tail.offsetHeight || (card ? 150 : 28); const x = Math.max(4, Math.min(tx + 16, W - w - 4)), y = Math.max(4, Math.min(ty + 18, H - h - 4)); tail.style.transform = `translate(${x}px,${y}px)`; };
+  const draw = () => {
+    const act = active(), fb = away || idle || !seen;
+    const islOn = card ? cardAt === 'island' : fb, tailOn = card ? cardAt === 'tail' : !fb;
+    isl.hidden = !islOn; tail.hidden = !tailOn;
+    if (islOn) isl.innerHTML = pill(act, 'button') + (card ? `<div style="position:absolute;left:50%;top:36px;transform:translateX(-50%)">${cardHTML(act)}</div>` : '');
+    if (tailOn) { tail.innerHTML = card ? cardHTML(act) : pill(act); tail.classList.toggle('card', card); }
+    place();
+  };
+  const loop = () => { if (card) { running = false; return; } const k = red() ? 1 : .2; tx += (px - tx) * k; ty += (py - ty) * k; place(); if (Math.abs(px - tx) + Math.abs(py - ty) > .5) raf(loop); else { tx = px; ty = py; place(); running = false; } };
+  const kick = () => { if (card) return; if (red()) { tx = px; ty = py; place(); } else if (!running) { running = true; raf(loop); } };
+  const setLn = (t, btn) => { ln.textContent = t; if (btn) { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn sm'; b.textContent = btn[0]; b.addEventListener('click', btn[1]); ln.append(b); } };
+  const syncSeg = () => $$('button', srcSeg).forEach(b => b.setAttribute('aria-pressed', String(!!on[b.dataset.k])));
+  const wake = () => { clearTimeout(idleT); idleT = setTimeout(() => { if (card) { wake(); return; } idle = true; draw(); setLn('The pointer was still for 3 s, so the status folded back into the island.'); }, 3000); };
+  const openCard = at => { card = true; cardAt = at; steer = false; draw(); const f = (at === 'tail' ? tail : isl).querySelector('.pt-card button'); if (f && f.focus) f.focus(); setLn(at === 'tail' ? 'Unfurled at the pointer. Esc closes it.' : 'Unfurled from the island. Esc closes it.'); };
+  const closeCard = () => { card = false; steer = false; draw(); kick(); };
+  const undoStop = () => { on.agent = 1; lastStop = false; syncSeg(); setLn('Restored. The run picks up at step 4 of 9.'); draw(); };
+  const caret = () => { mes.textContent = note.value.slice(0, note.selectionStart == null ? note.value.length : note.selectionStart); px = (doc.offsetLeft || 0) + (note.offsetLeft || 0) + 10 + (mes.offsetWidth || 0) - (note.scrollLeft || 0); py = (doc.offsetTop || 0) + (note.offsetTop || 0) + (note.offsetHeight || 34) / 2; if (!seen) { tx = px; ty = py; } seen = true; if (idle) { idle = false; draw(); } wake(); kick(); };
+  const rel = e => { const r = stage.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+  srcSeg.innerHTML = KEYS.map(k => `<button type="button" data-k="${k}" aria-pressed="${!!on[k]}">${LAB[k]}</button>`).join('');
+  srcSeg.addEventListener('click', e => { const b = e.target.closest('[data-k]'); if (!b) return; on[b.dataset.k] = on[b.dataset.k] ? 0 : 1; syncSeg(); setLn(`${LAB[b.dataset.k]} ${on[b.dataset.k] ? 'started' : 'ended'}. The tail ${active().length > 1 ? 'braids ' + active().length + ' strands and shows the top one.' : 'shows one strand.'}`); draw(); });
+  awayCb.addEventListener('change', () => { away = awayCb.checked; if (card && away) { card = false; } draw(); setLn(away ? 'Pointer away: the status sits in the island.' : 'Pointer back: it follows you again.'); });
+  stage.addEventListener('pointermove', e => { if (card) return; [px, py] = rel(e); if (!seen) { tx = px; ty = py; } seen = true; if (idle) { idle = false; draw(); } wake(); kick(); if (holdT && Math.hypot(px - hx, py - hy) > 8) { clearTimeout(holdT); holdT = 0; } });
+  stage.addEventListener('pointerleave', () => { clearTimeout(holdT); holdT = 0; if (!card) { idle = true; draw(); } });
+  stage.addEventListener('pointerdown', e => { if (e.target.closest && e.target.closest('.pt-tail.card, .pt-isl')) return; if (card) { closeCard(); return; } [hx, hy] = rel(e); holdT = setTimeout(() => { holdT = 0; px = tx = hx; py = ty = hy; seen = true; idle = false; openCard('tail'); }, 450); });
+  ['pointerup', 'pointercancel'].forEach(t => stage.addEventListener(t, () => { clearTimeout(holdT); holdT = 0; }));
+  ['focus', 'input', 'keyup', 'click', 'select'].forEach(t => note.addEventListener(t, caret));
+  note.addEventListener('blur', () => { wake(); });
+  stage.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && card) { e.preventDefault(); closeCard(); }
+    else if (e.key === 'Alt' && !e.repeat) { clearTimeout(altT); altT = setTimeout(() => openCard('tail'), 450); }
+    else if ((e.metaKey || e.ctrlKey) && String(e.key).toLowerCase() === 'z' && lastStop) { e.preventDefault(); undoStop(); }
+  });
+  stage.addEventListener('keyup', e => { if (e.key === 'Alt') clearTimeout(altT); });
+  $('#pt-hold').addEventListener('click', () => { const fb = away || idle || !seen; if (!seen) { tx = px; ty = py; } openCard(fb ? 'island' : 'tail'); });
+  const onClick = e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.classList.contains('pt-pill')) { if (card) closeCard(); else openCard('island'); return; }
+    const a = b.dataset.a; if (!a) return;
+    if (a === 'close') { closeCard(); setLn('Closed.'); }
+    else if (a === 'stop') { on.agent = 0; lastStop = true; syncSeg(); card = false; draw(); setLn('Stopped at step 4 of 9. ', ['Undo for 10 min', undoStop]); const u = ln.querySelector('button'); if (u) u.setAttribute('aria-label', 'Undo the stop, for 10 min (Command Z)'); }
+    else if (a === 'steer') { steer = true; draw(); const f = $('#pt-steer'); if (f && f.focus) f.focus(); }
+    else if (a === 'send') { const f = $('#pt-steer'), v = f && f.value.trim(); if (v) { agentLine = 'Steered: “' + v + '” · 4 of 9'; setLn(`Steered: “${v}”. The run continues with it, and Stop is still one hold away.`); } else setLn('Nothing to send yet.'); card = false; steer = false; draw(); }
+    else if (a === 'once') { on.ok = 0; syncSeg(); card = false; draw(); clearTimeout(undoT); setLn('Allowed once: the email to Maya was sent. ', ['Undo for 10 seconds', () => { clearTimeout(undoT); setLn('Unsent. Nothing reached Maya.'); }]); undoT = setTimeout(() => setLn('The 10 seconds are over: that send can’t be undone now.'), 10000); }
+    else if (a === 'no') { on.ok = 0; syncSeg(); card = false; draw(); setLn('Not allowed. Nothing was sent, and it can ask again.'); }
+    else if (a === 'pause') { const k = active()[0]; paused[k] = !paused[k]; draw(); setLn(`${SRC[k].l} ${paused[k] ? 'paused' : 'resumed'}.`); }
+    else if (a === 'plus') { tm += 5; draw(); setLn(`Five minutes added: ${tm}:42 left.`); }
+    else if (a === 'show') { card = false; draw(); setLn('Opened invoice.pdf in Files, in the pane beside this one.'); }
+  };
+  tail.addEventListener('click', onClick); isl.addEventListener('click', onClick);
+  draw();
 }
 /* ---------- 3. One island ---------- */
 {
@@ -486,12 +658,12 @@ const E = window.CM.esc, red = () => window.hub && window.hub.reduced;
   pick.addEventListener('click', e => { const b = e.target.closest('[data-u]'); if (!b) return; u = +b.dataset.u; $$('[data-u]', pick).forEach(x => x.setAttribute('aria-pressed', String(x === b))); reset(); });
   cw.addEventListener('click', e => { const b = e.target.closest('[data-c]'); if (!b) return; const c = chips[+b.dataset.c]; if (c[2] && typeof c[2] === 'object') { alts.hidden = false; alts.innerHTML = c[2].map(a => `<button type="button" class="btn sm${a === c[1] ? ' primary' : ''}" data-alt="${E(a)}" data-ci="${b.dataset.c}">${E(a)}</button>`).join(''); const f = $('button', alts); f && f.focus(); } else { c.unsure = false; draw(); } });
   alts.addEventListener('click', e => { const b = e.target.closest('[data-alt]'); if (!b) return; const c = chips[+b.dataset.ci]; c[1] = b.dataset.alt; c.unsure = false; alts.hidden = true; draw(); });
-  run.addEventListener('click', () => { res.hidden = false; res.innerHTML = E(U[u].res) + ' <button type="button" class="btn sm" id="sy-undo">Undo</button>'; run.disabled = true; $('#sy-undo').addEventListener('click', () => { res.textContent = 'Undone. Nothing changed.'; }); });
+  run.addEventListener('click', () => { res.hidden = false; res.innerHTML = E(U[u].res) + ' <button type="button" class="btn sm" id="sy-undo">Undo for 10 min</button>'; run.disabled = true; $('#sy-undo').addEventListener('click', () => { res.textContent = 'Undone. Nothing changed.'; }); });
   reset();
 }
 /* ---------- 5. Ambient rim ---------- */
 {
-  const A = [['notes', 'Notes', 'N', '--c-notes', 'Amber', 'tl', 'Marco commented on Standup · Q3'], ['agent', 'Agent', 'A', '--c-agent', 'Violet', 'tr', 'Release bot asks to push'], ['term', 'Terminal', 'T', '--c-term', 'Green', 'bl', 'Tests finished: 42 passed'], ['web', 'Browser', 'B', '--c-web', 'Blue', 'br', 'Download finished']];
+  const A = [['notes', 'Notes', 'N', '--c-notes', 'Teal', 'tl', 'Marco commented on Standup · Q3'], ['agent', 'Agent', 'A', '--c-agent', 'Orange', 'tr', 'Release bot asks to push'], ['term', 'Terminal', 'T', '--c-term', 'Green', 'bl', 'Tests finished: 42 passed'], ['web', 'Browser', 'B', '--c-web', 'Blue', 'br', 'Download finished']];
   const POS = { tl: 'radial-gradient(60% 60% at 0% 0%,CC,transparent 70%)', tr: 'radial-gradient(60% 60% at 100% 0%,CC,transparent 70%)', bl: 'radial-gradient(60% 60% at 0% 100%,CC,transparent 70%)', br: 'radial-gradient(60% 60% at 100% 100%,CC,transparent 70%)' };
   const on = {}, lvl = { v: 2 };
   const btns = $('#am-btns'), grid = $('#am-grid'), rim = $('#am-rim'), leg = $('#am-legend'), win = $('#am-win');
@@ -527,6 +699,70 @@ const E = window.CM.esc, red = () => window.hub && window.hub.reduced;
   };
   seg.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b) { a = b.dataset.a; draw(); } });
   draw();
+}
+/* ---------- 7. Half-remembered ---------- */
+{
+  const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'], DN = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
+  const IT = [
+    { id: 1, t: 'Pricing tiers table', k: 'table', d: 1, b: 'Atlas notes', by: 'Maya' },
+    { id: 2, t: 'Q3 revenue chart', k: 'chart', d: 0, b: 'Mail', by: 'me' },
+    { id: 3, t: 'Launch checklist', k: 'page', d: 1, b: 'Terminal', by: 'me' },
+    { id: 4, t: 'Invoice INV-2340', k: 'page', d: 3, b: 'Atlas notes', by: 'Marco' },
+    { id: 5, t: 'Hero mock v3', k: 'image', d: 1, b: 'Maya chat', by: 'Maya' },
+    { id: 6, t: 'Vendor spend chart', k: 'chart', d: 2, b: 'Atlas notes', by: 'Agent' },
+    { id: 7, t: 'api/pricing.test.js', k: 'code', d: 1, b: 'Terminal', by: 'me' },
+    { id: 8, t: 'Competitor pricing table', k: 'table', d: 4, b: 'Mail', by: 'Marco' },
+    { id: 9, t: 'Pricing page copy', k: 'page', d: 1, b: 'Atlas notes', by: 'Marco' }
+  ];
+  const CL = [
+    ['when', 'When', DAYS.map((x, i) => [i, x])], ['beside', 'Beside it', ['Atlas notes', 'Mail', 'Terminal', 'Maya chat'].map(x => [x, x])],
+    ['shape', 'Shape', [['table', 'Table'], ['chart', 'Chart'], ['image', 'Image'], ['page', 'Page'], ['code', 'Code']]], ['by', 'Who', [['me', 'Me'], ['Maya', 'Maya'], ['Marco', 'Marco'], ['Agent', 'Agent']]]
+  ];
+  const FM = [['v', 'vague', .4], ['t', 'think so', .7], ['s', 'sure', 1]], W = { v: .4, t: .7, s: 1 }, FN = { v: 'vague', t: 'you thought so', s: 'you were sure' };
+  const fresh = () => ({ when: { v: 1, f: 't' }, beside: { v: 'Atlas notes', f: 't' }, shape: { v: 'table', f: 's' }, by: { v: null, f: 't' } });
+  let cl = fresh(), gone = new Set(), pick = null, opened = null, note = '';
+  const box = $('#rc-clues'), out = $('#rc-out');
+  const match = (name, it) => { const c = cl[name]; if (c.v == null) return null; if (name === 'when') return it.d === c.v ? 1 : (c.f === 'v' && Math.abs(it.d - c.v) === 1 ? .5 : 0); if (name === 'beside') return it.b === c.v ? 1 : 0; if (name === 'shape') return it.k === c.v ? 1 : 0; return it.by === c.v ? 1 : 0; };
+  const score = it => { let n = 0, d = 0; CL.forEach(([name]) => { const m = match(name, it); if (m == null) return; const w = W[cl[name].f]; n += w * m; d += w; }); return d ? n / d : 0; };
+  const phrase = (name, it) => name === 'when' ? 'on ' + DN[it.d] : name === 'beside' ? 'beside ' + it.b : name === 'shape' ? 'as a ' + it.k : 'from ' + (it.by === 'me' ? 'you' : it.by);
+  const drawClues = () => {
+    box.innerHTML = CL.map(([name, lab, opts]) => { const c = cl[name]; return `<div class="rc-row"><div class="rc-h">${lab}<span>${c.v == null ? 'no clue' : FN[c.f]}</span></div><div class="rc-ch" role="group" aria-label="${lab}">${opts.map(([v, t]) => `<button type="button" data-c="${name}" data-v="${E(String(v))}" aria-pressed="${c.v === v}">${E(t)}</button>`).join('')}</div>${c.v == null ? '' : `<div class="rc-ch rc-fm" role="group" aria-label="How sure: ${lab}">${FM.map(([f, t]) => `<button type="button" data-c="${name}" data-f="${f}" aria-pressed="${c.f === f}">${t}</button>`).join('')}</div>`}</div>`; }).join('') + '<div class="rc-row"><button type="button" class="btn sm" id="rc-reset">Start over</button></div>';
+  };
+  const draw = () => {
+    const have = CL.some(([n]) => cl[n].v != null), total = IT.length - gone.size;
+    const cands = have ? IT.filter(i => !gone.has(i.id)).map(i => [i, score(i)]).filter(x => x[1] >= .5).sort((a, b) => b[1] - a[1]) : [];
+    let top = cands[0]; if (pick != null) { const p = cands.find(x => x[0].id === pick); if (p) top = p; }
+    let h = `<div class="rc-count">Still possible: ${cands.length} of ${total}</div>`;
+    if (note) h += `<p class="why" style="margin:0;font-size:12.5px;color:var(--ink-2)">${E(note)}</p>`;
+    if (opened != null) { const o = IT.find(i => i.id === opened); h += `<div class="rc-cand"><b>Restored here: ${E(o.t)}</b><span class="why">It reopened in this pane, beside ${E(o.b)}. This is the view itself, not a copy, and nothing was changed.</span><div><button type="button" class="btn sm" data-r="close">Close it</button></div></div>`; }
+    else if (!have) h += '<p class="why" style="margin:0;color:var(--muted)">Pick any clue on the left. One is enough.</p>';
+    else if (!top) h += '<div class="rc-cand"><b>Nothing fits yet</b><span class="why">Loosen a clue (press vague), remove one, or ask Mini in words. The text search is still one keystroke away.</span></div>';
+    else { const it = top[0], pc = Math.round(top[1] * 100); const ok = [], no = []; CL.forEach(([n]) => { const m = match(n, it); if (m == null) return; (m >= 1 ? ok : no).push(m >= 1 ? `${phrase(n, it)} (${FN[cl[n].f]})` : phrase(n, it)); });
+      h += `<div class="rc-cand"><div><b>${E(it.t)}</b><div class="why">${E(it.k)} · ${DN[it.d]} · beside ${E(it.b)}</div></div><div class="rc-bar" role="img" aria-label="${pc} percent fit"><i style="width:${pc}%"></i></div><span class="why">Because you saw it ${E(ok.join(', ') || 'somewhere in the week')}.${no.length ? ' It does not match: ' + E(no.join(', ')) + '.' : ''}</span><div style="display:flex;gap:6px;flex-wrap:wrap"><button type="button" class="btn sm primary" data-r="open" data-id="${it.id}">Bring it back here</button><button type="button" class="btn sm" data-r="not" data-id="${it.id}">Not it</button></div></div>`;
+      const rest = cands.filter(x => x[0].id !== it.id); if (rest.length) h += `<div class="rc-list" role="group" aria-label="Other candidates">${rest.map(x => `<button type="button" data-r="pick" data-id="${x[0].id}"><span>${E(x[0].t)}</span><span class="rc-count">${Math.round(x[1] * 100)}%</span></button>`).join('')}</div>`; }
+    out.innerHTML = h;
+  };
+  box.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.id === 'rc-reset') { cl = fresh(); gone = new Set(); pick = null; opened = null; note = 'Back to the first guess.'; drawClues(); draw(); return; }
+    const name = b.dataset.c; if (!name) return; const c = cl[name];
+    if (b.dataset.f) c.f = b.dataset.f; else { const raw = b.dataset.v, opts = CL.find(x => x[0] === name)[2], v = opts.find(o => String(o[0]) === raw)[0]; c.v = c.v === v ? null : v; }
+    pick = null; opened = null; note = ''; drawClues(); draw();
+  });
+  out.addEventListener('click', e => {
+    const b = e.target.closest('button[data-r]'); if (!b) return; const r = b.dataset.r, id = +b.dataset.id;
+    if (r === 'open') { opened = id; note = ''; }
+    else if (r === 'close') { opened = null; note = 'Closed. The clues are still set.'; }
+    else if (r === 'pick') { pick = id; note = ''; }
+    else if (r === 'not') {
+      gone.add(id); pick = null;
+      const act = CL.map(x => x[0]).filter(n => cl[n].v != null && cl[n].f !== 'v');
+      if (act.length) { act.sort((a, b2) => W[cl[a].f] - W[cl[b2].f]); const n = act[0], lab = CL.find(x => x[0] === n)[1], from = FN[cl[n].f]; cl[n].f = cl[n].f === 's' ? 't' : 'v'; note = `Not it, noted. I loosened “${lab}” from ${from} to ${FN[cl[n].f]}.`; drawClues(); }
+      else note = 'Not it, noted. Every clue is already vague, so there is nothing left to loosen.';
+    }
+    draw();
+  });
+  drawClues(); draw();
 }
 /* ---------- every flow ---------- */
 {

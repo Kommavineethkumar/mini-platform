@@ -82,25 +82,25 @@ Shared parts that carry them: the four-cell approval card (What, Where, Cost, Un
 
 | # | Pick | Cost | Why it is here | Depends on |
 | - | ---- | ---- | -------------- | ---------- |
-| 1 | Rooms (`sidebar.html#rooms`) | M | Turns Mini's one real difference, split panes, into the sidebar itself, and is what people see all day. Pins as places (S) ships with it; Gravity follows once rooms exist to sink tabs into. | The layout model and saved presets that exist; the decision on Thread + Lens (below) |
-| 2 | Four-cell approval card + Trust ledger (`agent.html#ledger`) | S | Fixes the biggest trust gap (forgotten "always allow" decisions). One card replaces three different asks. Small and safe. | The existing ask card, the shell dialog, the external-agent request and the rules store |
-| 3 | The bar knows the pane (`command.html#bar`) | M | Fixes the most common complaint (hunting for a command) and defines the preview contract that Tide, Say it see it and the island reuse for undo. | The palette, the action catalog and focus tracking that exist |
-| 4 | Kind failures (`settings.html#kind`) | S | One ErrorState layout reaches 21 states at once and shows the agent helping at the moment people need it. | A copy review for three sentences per failure; the model, optionally, for the agent's offer |
-| 5 | What it can touch (`portal.html#touch`) | M | One component over today's capability data, shown in install, update, Builder and Portal approvals. Makes the street and the review sheet easier to trust. | Capability data that exists; the What and Where vocabulary from pick 2 |
+| 1 | Rooms, with Kin (`sidebar.html#rooms`, spec in `ROOMS-SPEC.md` and `rooms-spec.html`) | M | Turns Mini's one real difference, split panes, into the sidebar itself, and is what people see all day. Rooms alone is familiar (Arc Spaces plus split view), so Kin, pulling a thread to light up where something came from, is the surprise that ships right after it. Pins as places (S) ships with it. | The layout model and saved presets that exist; the decision on Thread + Lens (below) |
+| 2 | One approval card + Trust ledger, with Probation (`agent.html#ledger`, spec in `TRUST-SPEC.md` and `trust-spec.html`) | S | Fixes the biggest trust gap (forgotten "always allow" decisions, and harness yeses Mini cannot see). One card replaces every ask. Probation, a leash earned from the agent's own record, is the surprising half. | The existing ask card, the shell dialog, the external-agent request and the rules store |
+| 3 | The bar knows the pane, with Pointer tail (`command.html#bar`, `#pointer-tail`) | M | Fixes the most common complaint (hunting for a command) and defines the preview contract that Tide and Say it see it reuse. Pointer tail puts the agent's status at your pointer, with Stop and Steer on a hold; the island becomes the fallback. | The palette, the action catalog and focus tracking that exist |
+| 4 | Pre-mended (`settings.html#premended`) | S | The error arrives with the fix already staged, diff and undo shown. Kind failures stays as its copy rules. One ErrorState layout reaches 21 states at once. | A copy review for three sentences per failure; the model, optionally, for the agent's offer |
+| 5 | What it can touch, with Dry-run the past (`portal.html#touch`, `#dryrun`) | M | One component over today's capability data, shown in install, update, Builder and Portal approvals. Dry-run the past replays a draft policy against 30 days of real events before it ships. | Capability data that exists; the What and Where vocabulary from pick 2 |
 
 Picks 2 and 4 are S and can ship beside pick 1. Pick 5 should follow pick 2 so the vocabulary is shared.
 
 ### Wave two
 
-Ask from where it asked (S), Focus dims the world (S), Intent tiling (M), The next thing (M), Fifteen seconds (S), The door (S), Pins as places (S), Replay (M), Visible hands (M), Tide (M), Engine as a lens (M), Policy you can read (M), Capital in plain sentences (S), Accessibility that previews (S).
+Ask from where it asked (S), Look again (M), Shutter (M), Intent tiling (M), Mise en place (M), The door (S), Pins as places (S), Replay (M), Visible hands (M), Tide (M), Half-remembered (M), Engine as a lens (M), Capital in plain sentences (S), Accessibility that previews (S), Cairn (M).
 
 ### Wave three, once the patterns have proved themselves
 
-The large and wild ones: Living seams, Moldable by talking, X-ray, A street not a store, One surface, Moving day, One island, Materials and Theme from a photo. `language.html` lists five ideas I would not build at all.
+The large and wild ones: Living seams and its Wild form Patch cables (the single "nobody has this" demo, `shell.html#demo-nobody`), Moldable by talking, X-ray, Cue sheet, Ink commands, A street not a store, One surface, Copy as call, Rehearsed update, Materials and Theme from a photo. `language.html` lists five ideas I would not build at all.
 
 ## Decisions that are Vinny's
 
-These are the 18 open questions at the end of `FLOWS.md`, each with a recommendation, plus one more (19).
+These are the 18 open questions at the end of `FLOWS.md`, each with a recommendation, plus two more (19 and 20).
 
 1. **Count: 640 flows against a brief of 150 to 260.** Recommend: keep 640 as the inventory and add a priority column. Priority one is the 31 flows marked new plus the flows behind the five picks; then the first flow of every area.
 2. **Sidebar page name.** Recommend: confirm `sidebar.html`. Nothing to build.
@@ -120,7 +120,28 @@ These are the 18 open questions at the end of `FLOWS.md`, each with a recommenda
 16. **Dusk theme pack.** Recommend: approve Dusk as a layout-changing pack, with a `layout` block in the pack schema (sidebar mode, band shape) and a permanent Back to Classic.
 17. **Windows and Linux.** Recommend: adopt the platform table in `language.html` as the spec. Test Windows 11 and GNOME first; KDE is best effort.
 18. **Agent harness variants (Pi, Codex; AGT-57, AGT-59).** Recommend: show them as variants of the four-cell card, not as separate screens. Pi runs without tools so it shows no approvals; Codex asks only beyond its sandbox. The harness owner confirms.
-19. **Keep the built Thread + Lens sidebar or move to Rooms.** Recommend: move to Rooms, but ship it inside the existing sidebar as a view (a Lens is a view of a Room), keep Thread + Lens as the Classic sidebar for one release, and keep a Back to Classic. This respects the Dec 3 choice of Thread + Lens, answers the request for something more unique, and avoids a hard cut for people who already use it.
+19. **Keep the built Thread + Lens sidebar or move to Rooms.** Recommend: move to Rooms as a new sidebar layout beside Thread + Lens (as `ROOMS-SPEC.md` details), keep Thread + Lens as the Classic sidebar for one release, and keep a Back to Classic. This respects the Dec 3 choice of Thread + Lens, answers the request for something more unique, and avoids a hard cut for people who already use it.
+20. **The two build specs carry their own open questions.** `ROOMS-SPEC.md` has 10 (Rooms as the default for new installs, one room per tab, suggested never auto-created, the dock rule, the keyboard chord, limits, the name) and `TRUST-SPEC.md` has 13 (whether high-risk lasting yeses exist, capped pay lines, expiry defaults of 90/30/7 days and an 8-hour task cap, what to do with legacy rules, how to treat a harness's own "always", whether an org admin can see a member's ledger). Each has a recommendation.
+
+## What changed after the critique
+
+`CRITIQUE.md` scored all 75 concepts for surprise, usefulness and feasibility. Verdict: polished but familiar. Mean surprise was 2.6 of 5, only 9 concepts scored 4, none scored 5, and the five build-first picks averaged 2.6 too. The core finding: the hub treated "visible" as "new". A drawing is a restyle unless the drawing is also a control that does something no other product's UI can. That became a principle in `language.html` ("A picture must also be a control").
+
+What changed:
+
+- **Eight weakest replaced:** Quiet focus and Focus dims the world became Shutter (`apps.html#shutter`); Pick up where you were and Hand-off became Cairn (`mobile.html#cairn`); Rooms on a tablet gave the tablet headline to Ink commands (`mobile.html#ink-commands`); One island became the fallback for Pointer tail (`command.html#pointer-tail`); The next thing became Mise en place (`start.html#mise`); the Trust ledger gained Probation (`agent.html#probation`); Kind failures became the copy rules under Pre-mended (`settings.html#premended`); Policy you can read became Dry-run the past (`portal.html#dryrun`). The old concepts stay as short Superseded notes.
+- **Gaps filled:** the address bar (Look again, `browse.html#look-again`), search and recall (Half-remembered, `command.html#recall`), the collaborative apps (Cue sheet, `apps.html#cue-sheet`), developer and headless Mini (Copy as call, `frontier.html#copy-as-call`) and updates (Rehearsed update, `frontier.html#rehearsed-update`).
+- **One showcase:** Living seams plus Patch cables as "The demo nobody has" (`shell.html#demo-nobody`).
+- **Contradictions fixed:** the agent is orange and a guest is violet everywhere; one undo gesture with its horizon always written ("Undo for 10 min"); one four-cell card with the same buttons (Allow once, Allow for this task, Always for this…, Don't allow; send, pay and delete never get Always) on every page; an item that needs your OK can never be swiped to Later; "Room" only means a saved pane arrangement (frontier's shared space is now the Commons, Portal's is a zone); Dusk no longer uses amber; Glass is shown as parked; cut concepts are marked Parked.
+
+### What the specs found in the real code
+
+- A harness's "Allow for this task" becomes the agent's own "always allow" (`acp_turn.rs`), so Mini cannot bound a task yes for ACP agents, and those yeses are invisible to Mini. This is the worst trust gap and step 10 of the trust spec should not wait.
+- "Always allow" rules are created with `where: "*"` and no default expiry, and expired rules vanish with no log.
+- Task yeses cover any input, even for send, share and delete.
+- There are two risk vocabularies (host low/medium/high, and six classes in the Agent app) with no mapping.
+- Files has no Trash, so "In Trash for 30 days" in the mocks has nothing under it yet.
+- For Rooms: `sidebar.activate` cannot target a pane, so restoring each pane's tabs needs a small change first (step 0); layout switches must park frames rather than close them.
 
 ## Risks
 
@@ -140,11 +161,11 @@ These are the 18 open questions at the end of `FLOWS.md`, each with a recommenda
 
 The hub is a static folder of standalone HTML pages. Nine designers each took one area and wrote a page of concepts with interactive stages under the rules in `CONTRIBUTING-HUB.md`: no external resources, relative links only, light and dark through hub tokens, no horizontal scroll at 400px, reduced motion honoured. The flow inventory in `FLOWS.md` (640 flows from the repo, docs and parity plan) was turned into `flows-data.js`, and each page built clickable renderers for its flows; coverage per flow is recorded in `coverage-data.js`. The home page, `language.html` and this file were written last, from the pages.
 
-**Not verified.** No browser was available while this was made. Every page passes JavaScript syntax checks and a stub-DOM run, which proves scripts load and handlers do not throw. It does not prove that anything looks right. Specifically unchecked: layout at 400px, 720px and desktop; dark-mode contrast; focus order and keyboard use; reduced motion; drag interactions; the `#flow=` deep links across pages; speed of the long flow lists; and the `sidebar-mocks.html` page that `sidebar.html` and the home page link to (it is not in this folder yet). The 19 flows that were first only partly designed now have live screens (drags, pan and zoom, timers, steppers); they were exercised only through the stub DOM with scripted pointer and key events, so their feel is unchecked too.
+**Not verified.** No browser was available while this was made. Every page passes JavaScript syntax checks and a stub-DOM run, which proves scripts load and handlers do not throw. It does not prove that anything looks right. Specifically unchecked: layout at 400px, 720px and desktop; dark-mode contrast; focus order and keyboard use; reduced motion; drag interactions; the `#flow=` deep links across pages; speed of the long flow lists; and the `sidebar-mocks.html` page that `sidebar.html` and the home page link to. The 19 flows that were first only partly designed now have live screens (drags, pan and zoom, timers, steppers); they were exercised only through the stub DOM with scripted pointer and key events, so their feel is unchecked too.
 
 ## Beyond the nine areas
 
-- **A day with Mini** (`story.html`): fifteen scenes from 07:40 to 23:10 showing the concepts as one product: the desk at this hour, Seasons, the next thing, Rooms, ⌘K that knows the pane, visible hands, the four-cell card, the trust ledger, a permission asked from where it asked, a download that lands, focus and the tide, a kind failure, What it can touch, hand-off to the phone and the day's data receipt.
+- **A day with Mini** (`story.html`): fifteen scenes from 07:40 to 23:10 showing the concepts as one product: the desk at this hour, Seasons, the next thing, Rooms, ⌘K that knows the pane, visible hands, the four-cell card, the trust ledger, a permission asked from where it asked, a download that lands, focus and the tide, Mise en place, Pointer tail, a pre-mended failure, What it can touch, a Cairn note picked up on the phone and the day's data receipt.
 - **The frontier** (`frontier.html`): eight wild ideas for Mini in three years, each with the technical bet it needs: Passing paper (multiplayer Rooms), Mini over everything (the agent and trust ledger over native apps), The web rewritten for you, Fork the moment, The night crew (named agents with roles and budgets), Quiet hour (watch and voice only), Standing in a Room (spatial), Patch cables (typed ports between panes).
 - **Mini on phone and tablet** (`mobile.html`): recommends the Companion in full (lock-screen approvals with the four-cell card, pick up where you were, the run as a Live Activity, voice capture that lands in the right Room) plus Rooms on a tablet, and parks a phone-sized shell until the mobile host boots. This answers open question 9 with a recommendation; the decision is Vinny's.
 

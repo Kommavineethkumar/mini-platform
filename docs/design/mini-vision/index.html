@@ -107,7 +107,7 @@
 
   <section class="concept" id="first">
     <div class="concept-head"><h2>Build these first</h2></div>
-    <p class="sub">Five picks, one per big problem. Each is the smallest change that proves a pattern the rest of the hub reuses. Cost is S (days), M (weeks) or L (a quarter).</p>
+    <p class="sub">Five picks, one per big problem. Each pairs the sensible build with the surprising idea on the same foundation, because the critique showed the sensible half alone is familiar. Cost is S (days), M (weeks) or L (a quarter).</p>
     <ol class="first" id="first-list"></ol>
   </section>
 
@@ -142,7 +142,7 @@
     <div class="concept-head"><h2>An honest note</h2></div>
     <div class="note">
       <p>These are mocks. They show intent, states and trade-offs with invented content. They are not a spec, and nothing has been checked in a real browser yet: the pages passed syntax and stub-DOM checks only, so expect layout bugs, and read the build costs as first guesses.</p>
-      <p>&ldquo;Partly designed&rdquo; means a flow plays end to end but with schematic screens, not a full mock. The reasons are listed in <a href="PRODUCT.md">PRODUCT.md</a>.</p>
+      <p>Every flow is now designed step by step. An <a href="CRITIQUE.md">honest critique</a> scored every concept for surprise; the eight weakest were replaced with bolder ideas, and the old ones stay on their pages as short &ldquo;Superseded&rdquo; or &ldquo;Parked&rdquo; notes.</p>
     </div>
   </section>
 
@@ -170,46 +170,52 @@
 
   // ---------- content ----------
   const FIRST = [
-    ['Rooms', 'sidebar.html', 'rooms', 'M', 'A stack becomes a saved arrangement of panes and the sidebar becomes a small copy of the screen. It turns split panes, Mini’s one real difference, into the thing you navigate by.'],
-    ['Four-cell approval card + Trust ledger', 'agent.html', 'ledger', 'S', 'Every ask answers what, where, cost and undo in the same four cells, and every yes you ever gave sits in one list you can strike through. Every agent idea reuses this card.'],
-    ['The bar knows the pane', 'command.html', 'bar', 'M', '⌘K opens anchored to the focused pane, offers that app’s verbs and previews the result before you commit. It fixes hunting for commands and defines the preview contract the rest needs.'],
-    ['Kind failures', 'settings.html', 'kind', 'S', 'Every error says what happened, what is safe and the one thing to do, and the agent offers to do it. One layout covers all 21 error states.'],
-    ['What it can touch', 'portal.html', 'touch', 'M', 'Consent drawn as a lit map of your own Mini. One component over data that exists today shows up in install, update, Builder and Portal approvals at once.']
+    ['Rooms, with Kin', 'rooms-spec.html', 'anatomy', 'M', 'The sidebar becomes a small copy of your screen: a click puts back a whole arrangement of panes. Kin is the surprise on top: pull any tab, note or run and the things it came from light up. Build-ready spec included.'],
+    ['One approval card + Trust ledger, with Probation', 'trust-spec.html', 'card', 'S', 'Every ask answers what, where, cost and undo in the same four cells, and every yes you gave sits in one list you can strike. Probation makes the list alive: the agent earns a longer leash from its own record. Build-ready spec included.'],
+    ['The bar knows the pane, with Pointer tail', 'command.html', 'bar', 'M', '⌘K opens on the focused pane with that app’s verbs and a preview before you commit. Pointer tail moves the agent’s status to your pointer, where a hold turns it into Stop and Steer.'],
+    ['Pre-mended', 'settings.html', 'premended', 'S', 'An error arrives with the fix already staged: you see the diff and the undo, and one press applies it. Kind failures stays as the copy rules underneath.'],
+    ['What it can touch, with Dry-run the past', 'portal.html', 'touch', 'M', 'Consent drawn as a lit map of your own Mini. An admin’s draft policy is replayed against the last 30 days before it ships: “would have blocked 14 installs”.']
   ];
   const WILD = [
+    ['The demo nobody has', 'shell.html', 'demo-nobody', 'Drag a cable from a table in one pane into a chart in another, watch the data flow, then cut it.'],
     ['Visible hands', 'agent.html', 'hands', 'The agent gets a named cursor and a trail. Grab its hand to pause, drop it on another field to steer.'],
-    ['Tide', 'command.html', 'tide', 'Notifications stop stacking and become one rising line at the window’s edge, triaged by swipe.'],
-    ['X-ray', 'browse.html', 'xray', 'Hold a key and the page turns see-through: trackers as threads, scripts as layers.'],
-    ['Living seams', 'shell.html', 'living-seams', 'The line between two panes is a live channel with a ledger of what crossed, each item undoable.'],
-    ['Moldable by talking', 'apps.html', 'moldable-talk', 'Describe a change to an app and accept the diff of its interface one part at a time.'],
-    ['Theme from a photo', 'settings.html', 'materials', 'Drop a picture, get a whole theme, checked for contrast before it applies.'],
-    ['A street, not a store', 'portal.html', 'street', 'Your organisation’s approved apps are the high street. A blocked app is a boarded-up shop.']
+    ['Look again', 'browse.html', 'look-again', 'The address bar remembers what each page said when you left. Enter opens it at what changed.'],
+    ['Shutter', 'apps.html', 'shutter', 'Focus as a contract: teammates see your shutter as they type and spend a daily knock to break it.'],
+    ['Cairn', 'mobile.html', 'cairn', 'Close the laptop and Mini leaves a two-line note of where your head was. Pick it up on the phone.'],
+    ['Ink commands', 'mobile.html', 'ink-commands', 'On a tablet, circle a paragraph and draw an arrow into Notes. Mini shows what it read before acting.'],
+    ['Half-remembered', 'command.html', 'recall', 'Search for the thing you only half remember, by what was around it.'],
+    ['Copy as call', 'frontier.html', 'copy-as-call', 'Hold ⌥ and every control shows the exact line that does it headless.'],
+    ['Tide', 'command.html', 'tide', 'Notifications stop stacking and become one rising line at the window’s edge.'],
+    ['X-ray', 'browse.html', 'xray', 'Hold a key and the page turns see-through: trackers as threads, scripts as layers.']
   ];
-  // [name, id, kind] kind g = grounded, w = wild
+  // [name, id, kind] kind g = grounded, w = wild. Superseded and parked concepts stay on their pages as notes.
   const AREAS = [
-    ['shell.html', 'Shell', 'The shell is a desk', 'Panes, seams, focus and lock as one desk you arrange, remember and can step back into.', 'Intent tiling', 'M',
-      [['Intent tiling', 'intent-tiling', 'g'], ['Living seams', 'living-seams', 'w'], ['Rewind the desk', 'rewind-desk', 'g'], ['Chrome on demand', 'chrome-on-demand', 'w'], ['Zoom out to the desk', 'zoom-desk', 'w'], ['Quiet focus', 'quiet-focus', 'g'], ['Glance-safe lock', 'glance-lock', 'g']]],
-    ['sidebar.html', 'Sidebar', 'A small copy of your screen', 'Tabs, stacks, pins and history redrawn as a map you can walk back into.', 'Rooms', 'M',
-      [['Rooms', 'rooms', 'g'], ['Lanes', 'lanes', 'w'], ['Journal', 'journal', 'w'], ['Tape', 'tape', 'w'], ['Gravity', 'gravity', 'w'], ['Pins as places', 'places', 'g'], ['Kin: pull a thread', 'kin', 'w']]],
-    ['start.html', 'Start', 'Where Mini begins', 'First run, new tab, profiles and joining an organisation: the first fifteen seconds as a sentence.', 'The next thing', 'M',
-      [['Fifteen seconds', 'fifteen', 'g'], ['Moving day', 'moving', 'g'], ['Seasons', 'seasons', 'w'], ['The next thing', 'next', 'g'], ['The desk at this hour', 'desk', 'w'], ['The door', 'door', 'g']]],
-    ['agent.html', 'Agent', 'See, hold and undo', 'An agent with visible hands, a leash you can see and a ledger of every yes.', 'Trust ledger', 'S',
-      [['Visible hands', 'hands', 'w'], ['Leash', 'leash', 'w'], ['Trust ledger', 'ledger', 'g'], ['Replay', 'replay', 'g'], ['Recipes by doing', 'recipes', 'w'], ['Guests at the door', 'guests', 'g'], ['Memory as a notebook', 'notebook', 'g']]],
-    ['command.html', 'Command', 'Command and attention', 'Search, notifications, voice and the island as one calm system of asking and being asked.', 'The bar knows the pane', 'M',
-      [['The bar knows the pane', 'bar', 'g'], ['Tide', 'tide', 'w'], ['One island', 'island', 'g'], ['Say it, see it', 'chips', 'g'], ['Ambient rim', 'ambient', 'w'], ['One glance, four audiences', 'glance', 'g']]],
-    ['browse.html', 'Browse', 'The browser that shows its work', 'Engines, permissions, downloads and the work apps around the browser, made visible.', 'Ask from where it asked', 'S',
-      [['Engine as a lens', 'engine-lens', 'g'], ['Ask from where it asked', 'ask-where', 'g'], ['Downloads land', 'downloads-land', 'g'], ['Typeset Reader', 'typeset-reader', 'g'], ['Co-pilot terminal', 'copilot-terminal', 'w'], ['Vault without a vault', 'vault-field', 'g'], ['X-ray', 'xray', 'w']]],
-    ['apps.html', 'Apps', 'Apps that share one world', 'Notes, board, schedule, focus and the rest as one place with one material.', 'Focus dims the world', 'S',
-      [['One surface', 'one-surface', 'g'], ['Moldable by talking', 'moldable-talk', 'w'], ['The day as a river', 'river', 'w'], ['Focus dims the world', 'focus-dim', 'g'], ['Dashboard that writes itself', 'dash-writes', 'g'], ['System Monitor as a pond', 'creatures', 'w'], ['Capital in plain sentences', 'capital-sentences', 'g']]],
+    ['shell.html', 'Shell', 'The shell is a desk', 'Panes, seams and lock as one desk you arrange, connect and can step back into.', 'Living seams', 'M',
+      [['The demo nobody has', 'demo-nobody', 'w'], ['Intent tiling', 'intent-tiling', 'g'], ['Living seams', 'living-seams', 'w'], ['Fork the moment, desk scope', 'rewind-desk', 'g'], ['Zoom out to the desk', 'zoom-desk', 'w'], ['Glance-safe lock', 'glance-lock', 'g']]],
+    ['sidebar.html', 'Sidebar', 'A small copy of your screen', 'Tabs, stacks, pins and history redrawn as a map you can walk back into.', 'Rooms, with Kin', 'M',
+      [['Rooms', 'rooms', 'g'], ['Kin: pull a thread', 'kin', 'w'], ['Gravity', 'gravity', 'w'], ['Pins as places', 'places', 'g'], ['Lanes', 'lanes', 'w'], ['Journal', 'journal', 'w']]],
+    ['start.html', 'Start', 'Where Mini begins', 'First run, new tab, seasons and joining an organisation.', 'Mise en place', 'M',
+      [['Mise en place', 'mise', 'w'], ['Seasons', 'seasons', 'w'], ['The desk at this hour', 'desk', 'w'], ['The door', 'door', 'g'], ['Fifteen seconds', 'fifteen', 'g'], ['Moving day', 'moving', 'g']]],
+    ['agent.html', 'Agent', 'See, hold and undo', 'An agent with visible hands, a leash you can see and a ledger of every yes that learns.', 'Trust ledger + Probation', 'S',
+      [['Visible hands', 'hands', 'w'], ['Leash', 'leash', 'w'], ['Trust ledger', 'ledger', 'g'], ['Probation', 'probation', 'w'], ['Replay', 'replay', 'g'], ['Recipes by doing', 'recipes', 'w'], ['Guests at the door', 'guests', 'g'], ['Memory as a notebook', 'notebook', 'g']]],
+    ['command.html', 'Command', 'Command and attention', 'Search, recall, notifications, voice and status as one calm system of asking and being asked.', 'The bar knows the pane', 'M',
+      [['The bar knows the pane', 'bar', 'g'], ['Pointer tail', 'pointer-tail', 'w'], ['Half-remembered', 'recall', 'w'], ['Tide', 'tide', 'w'], ['Say it, see it', 'chips', 'g'], ['Ambient rim', 'ambient', 'w'], ['One glance, four audiences', 'glance', 'g'], ['The island (fallback)', 'island', 'g']]],
+    ['browse.html', 'Browse', 'The browser that shows its work', 'The address bar, engines, permissions, downloads and the work apps around the browser.', 'Ask from where it asked', 'S',
+      [['Look again', 'look-again', 'w'], ['Engine as a lens', 'engine-lens', 'g'], ['Ask from where it asked', 'ask-where', 'g'], ['Downloads land', 'downloads-land', 'g'], ['Typeset Reader', 'typeset-reader', 'g'], ['Co-pilot terminal', 'copilot-terminal', 'w'], ['Vault without a vault', 'vault-field', 'g'], ['X-ray', 'xray', 'w']]],
+    ['apps.html', 'Apps', 'Apps that share one world', 'Notes, board, schedule, focus and the collaborative apps as one place with one material.', 'Shutter', 'S',
+      [['Shutter', 'shutter', 'w'], ['Cue sheet', 'cue-sheet', 'w'], ['One surface', 'one-surface', 'g'], ['Moldable by talking', 'moldable-talk', 'w'], ['The day as a river', 'river', 'w'], ['Dashboard that writes itself', 'dash-writes', 'g'], ['Capital in plain sentences', 'capital-sentences', 'g']]],
     ['portal.html', 'Portal', 'Bigger than one person', 'Installing, trusting, building and running an organisation of people, apps and policy.', 'What it can touch', 'M',
-      [['What it can touch', 'touch', 'g'], ['A street, not a store', 'street', 'w'], ['From sentence to app', 'sentence', 'g'], ['Policy you can read', 'policy', 'g'], ['The org at a glance', 'floor', 'w'], ['Apps that grow', 'grow', 'w']]],
-    ['settings.html', 'Settings', 'Settings that come to you', 'Settings, looks, failures, privacy and continuity brought to the thing you point at.', 'Kind failures', 'S',
-      [['Change it by pointing', 'point', 'w'], ['Materials, not themes', 'materials', 'w'], ['Classic, Dusk and Glass', 'looks', 'g'], ['Accessibility that previews', 'access', 'g'], ['Kind failures', 'kind', 'g'], ['The data receipt', 'receipt', 'w'], ['Hand-off thread', 'handoff', 'w']]]
+      [['What it can touch', 'touch', 'g'], ['Dry-run the past', 'dryrun', 'w'], ['A street, not a store', 'street', 'w'], ['From sentence to app', 'sentence', 'g'], ['Apps that grow', 'grow', 'w']]],
+    ['settings.html', 'Settings', 'Settings that come to you', 'Settings, looks, failures and privacy brought to the thing you point at.', 'Pre-mended', 'S',
+      [['Change it by pointing', 'point', 'w'], ['Pre-mended', 'premended', 'w'], ['Materials, not themes', 'materials', 'w'], ['Classic and Dusk', 'looks', 'g'], ['Accessibility that previews', 'access', 'g'], ['The data receipt', 'receipt', 'w']]]
   ];
   const ALSO = [
+    ['rooms-spec.html', 'Rooms, ready to build', 'The spec for the first build: data model, every state, keyboard, motion and twelve PR-sized steps on the real shell code.'],
+    ['trust-spec.html', 'The approval card and Trust ledger, ready to build', 'One card for every ask, the ledger of every yes, and thirteen steps grounded in the host code.'],
+    ['CRITIQUE.md', 'An honest critique', 'Every concept scored for surprise, usefulness and feasibility, and what was changed because of it.'],
     ['story.html', 'A day with Mini', 'One clickable story, 07:40 to 23:10, with the concepts working together as one product.'],
     ['frontier.html', 'The frontier', 'Eight wild ideas for Mini in three years, each with the technical bet it needs.'],
-    ['mobile.html', 'Mini on phone and tablet', 'Companion first: approvals, hand-off, the run as a Live Activity, Rooms on a tablet.'],
+    ['mobile.html', 'Mini on phone and tablet', 'Companion first: Cairn notes that carry where you left off, approvals, ink commands on a tablet.'],
     ['sidebar-mocks.html', 'Sidebar, in depth', 'The full interactive mock: Rooms, Lanes, Journal, Tape and the built Thread + Lens.'],
     ['flows.html', 'Every flow, generic player', 'All flows in one searchable list, walkable step by step.'],
     ['language.html', 'One Mini design language', 'Seven principles, six shared parts, motion, materials and what to cut.'],

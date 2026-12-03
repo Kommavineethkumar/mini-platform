@@ -11,7 +11,7 @@
 :root{--s-ok:light-dark(#157347,#6fd9a0);--s-okw:light-dark(rgba(21,115,71,.11),rgba(111,217,160,.14));--s-warn:light-dark(#9a5b06,#f5b560);--s-warnw:light-dark(rgba(217,119,6,.12),rgba(245,181,96,.15));--s-bad:light-dark(#b3261e,#ff8a80);--s-badw:light-dark(rgba(179,38,30,.09),rgba(255,138,128,.14));--s-a:var(--accent);--s-aw:var(--accent-wash);--s-bg:var(--win-bg)}
 [data-season=work]{--s-a:light-dark(#2f6fe4,#6ea0ff);--s-aw:light-dark(rgba(47,111,228,.11),rgba(110,160,255,.16));--s-bg:light-dark(#f4f8ff,#161b28)}
 [data-season=side]{--s-a:light-dark(#0f8a5f,#5fd6a4);--s-aw:light-dark(rgba(15,138,95,.12),rgba(95,214,164,.16));--s-bg:light-dark(#f2fbf6,#13211b)}
-[data-season=weekend]{--s-a:light-dark(#c2410c,#ffa766);--s-aw:light-dark(rgba(194,65,12,.11),rgba(255,167,102,.16));--s-bg:light-dark(#fff7ef,#241a14)}
+[data-season=weekend]{--s-a:light-dark(#be185d,#f9a8d4);--s-aw:light-dark(rgba(190,24,93,.10),rgba(249,168,212,.16));--s-bg:light-dark(#fff5f9,#241419)}
 .sx{position:relative;display:flex;min-height:380px;background:var(--s-bg);color:var(--ink);font-size:13.5px;overflow:hidden;transition:background .5s,color .3s}
 .sx.col{flex-direction:column}
 .sx-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:12px;padding:22px clamp(14px,3vw,30px) 52px;justify-content:center}
@@ -157,6 +157,16 @@ button.s-srow{cursor:pointer}.s-chkrow{padding:7px 4px}.s-chkrow.ok{color:var(--
 .dk-say{min-height:48px;padding:12px 16px;background:var(--surface);border-top:1px solid var(--hair);font-size:13.5px}
 .dr-btns{display:flex;gap:8px;flex-wrap:wrap}
 @media (max-width:720px){.s-side{width:48px;padding:10px 6px}.s-side .s-t,.s-side .s-req,.s-side .s-dot{display:none}.s-side .s-ws{padding:2px 0 10px;justify-content:center}.s-row{justify-content:center}.s-minisetup{display:none}.s-snav{width:92px}.s-doorrow{grid-template-columns:1fr}.s-bento{grid-template-columns:1fr}.s-bento .s-opt.lead{grid-row:auto;min-height:0}.s-two{grid-template-columns:1fr}.s-coach{left:60px;width:calc(100% - 72px)}.s-kitprev{height:auto;flex-direction:column}.s-kp-side{width:auto}}
+.mi-main{display:grid;gap:10px;align-content:start;padding:12px 14px}
+.mi-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:13px}.mi-why{font-weight:600}.mi-ro{font-size:11.5px;color:var(--s-ok);background:var(--s-okw);padding:1px 8px;border-radius:99px}
+.mi-split{display:grid;grid-template-columns:1fr 1fr;gap:8px;min-height:190px}
+.mi-pane{display:grid;gap:6px;align-content:start;border:1px solid var(--hair-2);border-radius:12px;padding:10px 12px;background:var(--surface);font-size:13px;min-width:0}
+.mi-pane header{display:flex;justify-content:space-between;gap:8px;align-items:center}.mi-pane header b{font-size:12.5px}.mi-pane header span{font-size:11px;color:var(--muted)}
+.mi-pane p{margin:0;color:var(--ink-2)}.mi-pane .hl{background:var(--s-aw);border-radius:6px;padding:3px 6px;color:var(--ink)}
+.mi-back{display:grid;place-items:center;min-height:190px;border:1.5px dashed var(--hair-2);border-radius:12px;color:var(--muted);text-align:center;padding:14px}
+.mi-ghost{display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:12.5px;padding:6px 10px;border-radius:9px;background:var(--surface-2)}
+.mi-also{display:flex;gap:6px;flex-wrap:wrap}
+@media (max-width:640px){.mi-split{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -170,60 +180,10 @@ button.s-srow{cursor:pointer}.s-chkrow{padding:7px 4px}.s-chkrow.ok{color:var(--
   <div class="page-head">
     <div class="eyebrow">Area &middot; Start, accounts and onboarding</div>
     <h1>Where Mini begins, and who it belongs to</h1>
-    <p class="lede">First launch, the new tab, sign-in, profiles, workspaces and joining an organisation. Six ideas that make the first fifteen seconds a sentence, an import a house move, a profile a season, a new tab a decision and a company a building you can see before you walk in.</p>
+    <p class="lede">First launch, the new tab, sign-in, profiles, workspaces and joining an organisation. Four live ideas: a new tab that opens the result already prepared, a profile as a season, the desk at this hour and a company as a building you can see before you walk in. Two demoted ones (Fifteen seconds and Moving day) and one superseded one (The next thing) sit at the end.</p>
   </div>
   <nav class="toc" aria-label="Concepts"></nav>
 
-  <!-- 1 -->
-  <section class="concept" id="fifteen">
-    <div class="concept-head"><h2>Fifteen seconds</h2><span class="tag grounded">Grounded</span></div>
-    <p class="sub">First run is one sentence you finish. Choose the two blanks and the window assembles itself around your answer. This is Quick start with a better question: the same express path, nothing installs until you press Begin.</p>
-    <div class="stage"><div class="win c-win">
-      <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">Welcome to Mini</span></div>
-      <div class="sx" data-season="work" id="f-sx">
-        <aside class="s-side" id="f-side" aria-label="Your sidebar, as it will be"></aside>
-        <div class="sx-main f-pane">
-          <p class="f-sentence">I’m here for <label class="f-blank"><span class="sr" style="position:absolute;left:-9999px">What you are here for</span><select id="f-for"><option value="ship">shipping software</option><option value="team">running a team</option><option value="write">writing and research</option><option value="look">just looking around</option></select></label> with <label class="f-blank"><span style="position:absolute;left:-9999px">Which model</span><select id="f-with"><option value="ollama">Ollama on this Mac</option><option value="key">my Anthropic key</option><option value="none">no model yet</option></select></label>.</p>
-          <p class="s-fine" id="f-note" aria-live="polite"></p>
-          <div class="f-wid" id="f-wid"></div>
-          <div class="s-row-b"><button type="button" class="btn primary" id="f-go">Begin</button><span class="f-clock" id="f-eta" aria-live="polite"></span></div>
-        </div>
-      </div>
-    </div></div>
-    <div class="rationale">
-      <div><h4>Who it's for</h4><p>Anyone opening Mini for the first time who would rather answer one question than read a bento of three.</p></div>
-      <div><h4>Why it surprises</h4><p>Onboarding is a sentence, not a form. The sidebar, the Dashboard widgets and the agent's state change as you pick, so you see the result before you commit.</p></div>
-      <div><h4>Open app &amp; split panes</h4><p>The answer is stored as a starting layout: it chooses which app opens first and whether a split with the Agent is offered. Later it becomes the first season of the Seasons concept.</p></div>
-      <div><h4>Trade-offs</h4><ul><li>Four purposes can't cover everyone: keep “just looking around”</li><li>Needs the same silent model discovery as Quick start</li></ul></div>
-      <div><h4>Build cost</h4><p><span class="cost">S</span> A new Welcome card over the existing <code>EXPRESS</code> flow and starter-pack presets.</p></div>
-      <div><h4>Platforms</h4><p>macOS first. Identical on Windows and Linux; only the traffic lights move to the right caption buttons.</p></div>
-    </div>
-  </section>
-
-  <!-- 2 -->
-  <section class="concept" id="moving">
-    <div class="concept-head"><h2>Moving day</h2><span class="tag grounded">Grounded</span></div>
-    <p class="sub">Import as a house move. Your old browser's things arrive in labelled boxes: unpack the ones you want, leave the rest sealed. Passwords and cookies come in a separate locked box that opens only on purpose.</p>
-    <div class="stage"><div class="win c-win">
-      <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">Moving in</span></div>
-      <div class="sx" data-season="personal"><div class="sx-main top">
-        <div class="m-bar"><div><div class="s-eye">Moving in from</div></div><div class="seg" id="m-src" role="group" aria-label="Old browser"><button type="button" aria-pressed="true" data-v="chrome">Chrome</button><button type="button" aria-pressed="false" data-v="arc">Arc</button><button type="button" aria-pressed="false" data-v="safari">Safari</button></div></div>
-        <div class="s-boxes" id="m-boxes"></div>
-        <div class="m-detail" id="m-detail" aria-live="polite"></div>
-        <div class="s-row-b"><span class="s-count" id="m-sum"></span><span class="s-sp"></span><button type="button" class="btn primary" id="m-go">Move in</button></div>
-      </div></div>
-    </div></div>
-    <div class="rationale">
-      <div><h4>Who it's for</h4><p>People leaving Chrome, Arc or Safari who worry about what comes along, and what doesn't.</p></div>
-      <div><h4>Why it surprises</h4><p>The consent is physical: a sealed box is a promise nothing moves. Passwords and cookies sit behind Touch ID and two separate switches, both off.</p></div>
-      <div><h4>Open app &amp; split panes</h4><p>Opens as a sheet over the Browser; the manifest ends in a Browser pane with the imported folder selected. Passwords land in Vault, not in the browser.</p></div>
-      <div><h4>Trade-offs</h4><ul><li>Cute metaphor, so keep labels literal</li><li>Safari and some Chromium builds lock their stores: the box says so and points to an export</li><li>Extensions cannot come; we list them</li></ul></div>
-      <div><h4>Build cost</h4><p><span class="cost">L</span> Per-browser profile readers (PARITY B13, PW6) are the real work; the boxes are a thin view.</p></div>
-      <div><h4>Platforms</h4><p>macOS reads Chrome, Arc, Safari (with Full Disk Access). Windows reads Chrome, Edge, Brave and Firefox from AppData; Linux from <code>~/.config</code>. Safari is macOS only.</p></div>
-    </div>
-  </section>
-
-  <!-- 3 -->
   <section class="concept" id="seasons">
     <div class="concept-head"><h2>Seasons</h2><span class="tag wild">Wild</span></div>
     <p class="sub">Profiles and workspaces as modes of your life. Work, Side project, Weekend, each with its own light, apps, browser identity and agent memory. Switching is a change of season, not a menu. Try the arrow keys, or accept the 6 pm suggestion.</p>
@@ -249,28 +209,33 @@ button.s-srow{cursor:pointer}.s-chkrow{padding:7px 4px}.s-chkrow.ok{color:var(--
       <div><h4>Platforms</h4><p>macOS first. The tint uses the same window material; Windows and Linux fall back to a solid wash and a title bar accent line.</p></div>
     </div>
   </section>
-
-  <!-- 4 -->
-  <section class="concept" id="next">
-    <div class="concept-head"><h2>The next thing</h2><span class="tag grounded">Grounded</span></div>
-    <p class="sub">A new tab is not a grid of links. It is the two or three things you are likely to do next, composed from your day, each one a single tap. Change the moment or what is on your plate and it recomposes. The search field is still there.</p>
-    <div class="c-ctl"><div class="seg" id="nt-when" role="group" aria-label="Moment"><button type="button" aria-pressed="true" data-v="mon">Mon 8:40</button><button type="button" aria-pressed="false" data-v="noon">Wed 13:15</button><button type="button" aria-pressed="false" data-v="fri">Fri 18:30</button></div>
-      <label><input type="checkbox" id="nt-meet" checked> Meeting in 12 min</label><label><input type="checkbox" id="nt-pr" checked> Review waiting on you</label><label><input type="checkbox" id="nt-agent"> Agent finished a run</label></div>
+  <!-- 4 Mise en place -->
+  <section class="concept" id="mise">
+    <div class="concept-head"><h2>Mise en place</h2><span class="tag wild">Wild</span></div>
+    <p class="sub">A new tab opens the result already prepared: at 8:40 with a call at 9:00 it shows the call page beside last week&rsquo;s notes with the agenda in view, with one line saying why. It only does read-only moves (open, arrange, scroll), so nothing is sent or edited, and one press of &ldquo;Put it back&rdquo; restores the tab you had.</p>
+    <div class="c-ctl"><div class="seg" id="mi-when" role="group" aria-label="Moment"><button type="button" aria-pressed="true" data-v="mon">Mon 8:40</button><button type="button" aria-pressed="false" data-v="noon">Wed 13:15</button><button type="button" aria-pressed="false" data-v="fri">Fri 18:30</button></div>
+      <label><input type="checkbox" id="mi-meet" checked> Call in 12 min</label><label><input type="checkbox" id="mi-pr"> Review waiting on you</label><label><input type="checkbox" id="mi-agent"> Agent finished a run</label></div>
     <div class="stage"><div class="win c-win">
       <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">New tab</span></div>
-      <div class="sx col" data-season="personal"><div class="sx-main s-ntab"><div class="s-search"><svg class="s-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m20 20-4-4"/></svg><span>Search or enter an address</span></div><div class="s-nxs" id="nt-cards"></div><p class="s-fine" id="nt-res" aria-live="polite" style="text-align:center"></p></div></div>
+      <div class="sx col" data-season="personal" id="mi"><div class="sx-main mi-main">
+        <div class="mi-bar"><span class="mi-why" id="mi-why"></span><span class="mi-ro">Read-only: nothing sent or edited</span><span class="s-sp"></span><button type="button" class="btn sm" id="mi-back">Put it back</button><span class="s-fine" id="mi-hz">Undo for 10 min</span></div>
+        <div class="mi-split" id="mi-split"></div>
+        <div class="mi-also" id="mi-also" aria-label="Also ready"></div>
+        <p class="s-fine" id="mi-msg" role="status" aria-live="polite"></p>
+      </div></div>
     </div></div>
     <div class="rationale">
-      <div><h4>Who it's for</h4><p>Anyone who opens a new tab hundreds of times a day and mostly types the same three destinations.</p></div>
-      <div><h4>Why it surprises</h4><p>Nothing to scan. Each card says why it is here, and “Not this” teaches the ranking in place. Numbers 1 to 3 take a card from the keyboard.</p></div>
-      <div><h4>Open app &amp; split panes</h4><p>A card can open beside what you already have: the call in the Browser with last week's notes in a second pane. In a split, each pane's new tab ranks for its own app.</p></div>
-      <div><h4>Trade-offs</h4><ul><li>Prediction can annoy: always a visible reason, always a way out</li><li>Ranking stays local; nothing leaves the Mac</li><li>Search remains the first, focused control</li></ul></div>
-      <div><h4>Build cost</h4><p><span class="cost">M</span> Local ranker over calendar, recents, Team Board and Activity; the Start page already exists in <code>apps/browser</code>.</p></div>
-      <div><h4>Platforms</h4><p>Same on all three. Windows and Linux without a system calendar use the Portal or a Mini calendar only, and show fewer cards.</p></div>
+      <div><h4>Who it's for</h4><p>Anyone who opens a new tab hundreds of times a day and then spends the first minute arranging the same few things.</p></div>
+      <div><h4>Why it surprises</h4><p>A new tab stops being a menu. The work is already laid out, in panes, and every item says why it is there. Setting a pane aside is the whole teaching signal, and Put it back undoes the lot.</p></div>
+      <div><h4>Why nobody has this</h4><p>Edge and Chrome new-tab cards, Raycast and Siri Suggestions all offer a list of things to click; none opens and arranges the actual panes ahead of you, so none can be undone as a single step.</p></div>
+      <div><h4>What it needs</h4><p>The technical bet: a local ranker over the calendar, recents, review queue and agent activity (it needs no model), plus the layout engine&rsquo;s existing &ldquo;open beside&rdquo; and scroll-to-anchor moves, restricted to read-only ones so no approval card is ever needed. The previous tab is held as a layout snapshot for 10 minutes.</p></div>
+      <div><h4>Flows it changes</h4><p>ACC-22 (choose the start page), ACC-23 (new tab and start page), TAB-01 (open a new tab) and ONB-14 (Dashboard setup checklist). See <a href="FLOWS.md">FLOWS.md</a>.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>The prepared result is a split: each pane opens in the app that owns it, and in a split each pane&rsquo;s new tab is prepared for its own app. Put it back restores every pane at once.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Acting before you ask can annoy: only read-only moves, always a reason, always one press back</li><li>Ranking stays on this Mac; nothing leaves it</li><li>Search remains the first focused control, and Esc puts everything back</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">M</span> Local ranker over calendar, recents and Activity; the Start page and the layout moves already exist.</p></div>
     </div>
   </section>
 
-  <!-- 5 -->
   <section class="concept" id="desk">
     <div class="concept-head"><h2>The desk at this hour</h2><span class="tag wild">Wild</span></div>
     <p class="sub">The start page as a living scene. Light moves across the room with the hour, the lamp comes on at dusk, and the things on the desk are the things on your plate. Drag the hour. Every object opens something real.</p>
@@ -313,8 +278,6 @@ button.s-srow{cursor:pointer}.s-chkrow{padding:7px 4px}.s-chkrow.ok{color:var(--
       <div><h4>Platforms</h4><p>Pure SVG, so identical on all platforms. On Windows and Linux the time of day follows the local clock; no sunrise API is needed.</p></div>
     </div>
   </section>
-
-  <!-- 6 -->
   <section class="concept" id="door">
     <div class="concept-head"><h2>The door</h2><span class="tag grounded">Grounded</span></div>
     <p class="sub">Joining an organisation should feel like walking into a building. You see the door first: its name, who invited you, and what they will be able to manage, see and never see. Then you choose to step inside.</p>
@@ -334,6 +297,58 @@ button.s-srow{cursor:pointer}.s-chkrow{padding:7px 4px}.s-chkrow.ok{color:var(--
       <div><h4>Platforms</h4><p>Same on all platforms. The illustration is SVG; nothing depends on blur or vibrancy.</p></div>
     </div>
   </section>
+  <section class="concept" id="fifteen">
+    <div class="concept-head"><h2>Fifteen seconds</h2><span class="pill">Demoted: polish</span></div>
+    <p class="sub">First run is one sentence you finish. Choose the two blanks and the window assembles itself around your answer. This is Quick start with a better question: the same express path, nothing installs until you press Begin.</p>
+    <p class="sub"><b>Demoted.</b> This is a better first question on the express path (ONB-03), not a new idea: Arc and most first-run flows ask the same fill-in-the-blank. Ship it as copy and a live preview after the headline concepts, and nothing more.</p>
+    <div class="stage"><div class="win c-win">
+      <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">Welcome to Mini</span></div>
+      <div class="sx" data-season="work" id="f-sx">
+        <aside class="s-side" id="f-side" aria-label="Your sidebar, as it will be"></aside>
+        <div class="sx-main f-pane">
+          <p class="f-sentence">I’m here for <label class="f-blank"><span class="sr" style="position:absolute;left:-9999px">What you are here for</span><select id="f-for"><option value="ship">shipping software</option><option value="team">running a team</option><option value="write">writing and research</option><option value="look">just looking around</option></select></label> with <label class="f-blank"><span style="position:absolute;left:-9999px">Which model</span><select id="f-with"><option value="ollama">Ollama on this Mac</option><option value="key">my Anthropic key</option><option value="none">no model yet</option></select></label>.</p>
+          <p class="s-fine" id="f-note" aria-live="polite"></p>
+          <div class="f-wid" id="f-wid"></div>
+          <div class="s-row-b"><button type="button" class="btn primary" id="f-go">Begin</button><span class="f-clock" id="f-eta" aria-live="polite"></span></div>
+        </div>
+      </div>
+    </div></div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>Anyone opening Mini for the first time who would rather answer one question than read a bento of three.</p></div>
+      <div><h4>Why it surprises</h4><p>Onboarding is a sentence, not a form. The sidebar, the Dashboard widgets and the agent's state change as you pick, so you see the result before you commit.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>The answer is stored as a starting layout: it chooses which app opens first and whether a split with the Agent is offered. Later it becomes the first season of the Seasons concept.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Four purposes can't cover everyone: keep “just looking around”</li><li>Needs the same silent model discovery as Quick start</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">S</span> A new Welcome card over the existing <code>EXPRESS</code> flow and starter-pack presets.</p></div>
+      <div><h4>Platforms</h4><p>macOS first. Identical on Windows and Linux; only the traffic lights move to the right caption buttons.</p></div>
+    </div>
+  </section>
+  <section class="concept" id="moving">
+    <div class="concept-head"><h2>Moving day</h2><span class="pill">Demoted: polish</span></div>
+    <p class="sub">Import as a house move. Your old browser's things arrive in labelled boxes: unpack the ones you want, leave the rest sealed. Passwords and cookies come in a separate locked box that opens only on purpose.</p>
+    <p class="sub"><b>Demoted.</b> Every browser has an import wizard; the sealed boxes make consent literal but are a skin on ONB-18 to ONB-20. Ship it as the wizard's copy plus the separate locked box for passwords, after the headline concepts.</p>
+    <div class="stage"><div class="win c-win">
+      <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">Moving in</span></div>
+      <div class="sx" data-season="personal"><div class="sx-main top">
+        <div class="m-bar"><div><div class="s-eye">Moving in from</div></div><div class="seg" id="m-src" role="group" aria-label="Old browser"><button type="button" aria-pressed="true" data-v="chrome">Chrome</button><button type="button" aria-pressed="false" data-v="arc">Arc</button><button type="button" aria-pressed="false" data-v="safari">Safari</button></div></div>
+        <div class="s-boxes" id="m-boxes"></div>
+        <div class="m-detail" id="m-detail" aria-live="polite"></div>
+        <div class="s-row-b"><span class="s-count" id="m-sum"></span><span class="s-sp"></span><button type="button" class="btn primary" id="m-go">Move in</button></div>
+      </div></div>
+    </div></div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>People leaving Chrome, Arc or Safari who worry about what comes along, and what doesn't.</p></div>
+      <div><h4>Why it surprises</h4><p>The consent is physical: a sealed box is a promise nothing moves. Passwords and cookies sit behind Touch ID and two separate switches, both off.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>Opens as a sheet over the Browser; the manifest ends in a Browser pane with the imported folder selected. Passwords land in Vault, not in the browser.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Cute metaphor, so keep labels literal</li><li>Safari and some Chromium builds lock their stores: the box says so and points to an export</li><li>Extensions cannot come; we list them</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">L</span> Per-browser profile readers (PARITY B13, PW6) are the real work; the boxes are a thin view.</p></div>
+      <div><h4>Platforms</h4><p>macOS reads Chrome, Arc, Safari (with Full Disk Access). Windows reads Chrome, Edge, Brave and Firefox from AppData; Linux from <code>~/.config</code>. Safari is macOS only.</p></div>
+    </div>
+  </section>
+  <section class="concept" id="next">
+    <div class="concept-head"><h2>The next thing</h2><span class="pill">Superseded</span></div>
+    <p class="sub"><b>Superseded by <a href="#mise">Mise en place</a>.</b> Two or three suggested cards are what every new-tab page and assistant ships; Mise en place prepares the result instead of offering a choice, and keeps what was good here: the because line, setting an item aside as the teaching signal, and the keyboard path.</p>
+  </section>
+
 
   <section class="concept" id="flows">
     <div class="concept-head"><h2>Every flow on this page</h2></div>
@@ -343,7 +358,7 @@ button.s-srow{cursor:pointer}.s-chkrow{padding:7px 4px}.s-chkrow.ok{color:var(--
 
   <div class="verdict">
     <h3>What I'd build first</h3>
-    <p><b>The next thing.</b> A new tab is the most-seen screen in Mini, it needs only local data that exists today, it works with no model, and it teaches people what the product knows about their day. Fifteen seconds and the door can ship right behind it, because they only change first-run copy and one confirmation screen.</p>
+    <p><b><a href="#mise">Mise en place</a>.</b> A new tab is the most-seen screen in Mini, it needs only local data that exists today, it works with no model, and it teaches people what the product knows about their day by doing the arranging for them, read-only and one press back. The door can ship right behind it, and the demoted Fifteen seconds and Moving day are copy changes on flows that already exist.</p>
   </div>
 
   <footer class="hub-foot"><span>Mini design hub &middot; fictional sample content</span><a href="index.html">Back to index</a></footer>
@@ -455,31 +470,44 @@ button.s-srow{cursor:pointer}.s-chkrow{padding:7px 4px}.s-chkrow.ok{color:var(--
   $('se-take').addEventListener('click', () => { cur = 'weekend'; $('se-sug').hidden = true; seRender(true); });
   seRender(false);
 
-  // ---------- 4 The next thing ----------
-  const CAND = [
-    { id: 'stand', t: 'Join Standup', s: 'Calendar · 9:30 · in 12 minutes', why: 'It starts in 12 minutes and you opened last Monday’s notes.', sc: c => c.meet ? 10 : 0, act: 'Opened the call in the Browser, last Monday’s notes beside it.' },
-    { id: 'pr', t: 'Review Priya’s PR #482', s: 'Waiting on you since yesterday', why: 'A teammate is blocked on you and you have a free 20 minutes.', sc: c => c.pr ? 8 : 0, act: 'Opened the PR in the Browser and the diff in the Agent pane.' },
-    { id: 'agent', t: 'Read what the agent found', s: 'Research run finished · 6 sources', why: 'The run you started before lunch is done.', sc: c => c.agent ? 7 : 0, act: 'Opened the run summary in Agent.' },
-    { id: 'brief', t: 'See your morning brief', s: '3 items · calendar, board, mail', why: 'You read it most mornings before 10.', sc: c => c.h < 10 ? 6 : 0, act: 'Opened Dashboard › Brief.' },
-    { id: 'resume', t: 'Pick up invite-flow.ts', s: 'Editor · you stopped at line 212', why: 'It is your most recent file and nothing is urgent.', sc: c => c.h < 17 ? 5 : 1, act: 'Opened invite-flow.ts at line 212.' },
-    { id: 'wrap', t: 'Write today’s wrap-up', s: 'Notes · 4 done, 2 carried over', why: 'It is after 5 pm and the board has changed today.', sc: c => c.h >= 17 && !c.fri ? 6 : 0, act: 'Started a wrap-up note from today’s board changes.' },
-    { id: 'wk', t: 'Plan the weekend', s: 'Reader · Lisbon trip, river loop', why: 'It is Friday evening and work is quiet.', sc: c => c.fri ? 9 : 0, act: 'Switched to the Weekend season and opened the trip notes.' },
-    { id: 'lunch', t: 'Take a real break', s: 'You have been in Editor for 2 h 10 min', why: 'It is past 1 pm and you have not left Editor.', sc: c => c.h >= 12.5 && c.h < 14 ? 6 : 0, act: 'Paused notifications for 20 minutes.' }
-  ];
-  const NW = { mon: { h: 8.67, fri: false, meet: true, pr: true, agent: false }, noon: { h: 13.25, fri: false, meet: false, pr: true, agent: true }, fri: { h: 18.5, fri: true, meet: false, pr: false, agent: false } };
-  let nowK = 'mon'; const hidden = new Set();
-  const nCtx = () => Object.assign({}, NW[nowK], { meet: $('nt-meet').checked, pr: $('nt-pr').checked, agent: $('nt-agent').checked });
-  const ntRender = () => {
-    const c = nCtx();
-    const top = CAND.filter(x => !hidden.has(x.id)).map(x => [x, x.sc(c)]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, 3);
-    $('nt-cards').innerHTML = top.length ? top.map(([x], i) => `<div class="nt-row"><button type="button" class="s-nx" data-i="${x.id}"><span class="s-nxi">${U.ic(i === 0 ? 'play' : i === 1 ? 'check' : 'file', 16)}</span><span><b>${esc(x.t)}</b><em>${esc(x.s)}</em></span><kbd class="kbd">${i + 1}</kbd></button><div class="nt-why">Why this: ${esc(x.why)} <button type="button" class="btn ghost nt-x" data-n="${x.id}">Not this</button></div></div>`).join('') : '<p class="s-fine" style="text-align:center">Nothing pressing. A calm tab, on purpose.</p>';
-    $('nt-cards').querySelectorAll('[data-i]').forEach(b => b.addEventListener('click', () => { const x = CAND.find(y => y.id === b.dataset.i); $('nt-res').textContent = x.act; }));
-    $('nt-cards').querySelectorAll('[data-n]').forEach(b => b.addEventListener('click', () => { hidden.add(b.dataset.n); $('nt-res').textContent = 'Got it. Mini will rank that lower next time.'; ntRender(); }));
-  };
-  $('nt-when').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; nowK = b.dataset.v; hidden.clear(); $('nt-meet').checked = NW[nowK].meet; $('nt-pr').checked = NW[nowK].pr; $('nt-agent').checked = NW[nowK].agent; $('nt-when').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); $('nt-res').textContent = ''; ntRender(); });
-  ['nt-meet', 'nt-pr', 'nt-agent'].forEach(id => $(id).addEventListener('change', () => { $('nt-res').textContent = ''; ntRender(); }));
-  document.addEventListener('keydown', e => { if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.metaKey || e.ctrlKey || e.altKey) return; const sec = $('next'); const r = sec && sec.getBoundingClientRect(); if (!r || r.bottom < 0 || r.top > innerHeight) return; const n = ['1', '2', '3'].indexOf(e.key); if (n >= 0) { const b = $('nt-cards').querySelectorAll('[data-i]')[n]; if (b) b.click(); } });
-  ntRender();
+  // ---------- 4 Mise en place ----------
+  {
+    const SET = {
+      meet: { why: 'Because your call starts in 12 minutes (Calendar).', also: 'Call in 12 min', panes: [['call', 'Browser', 'harbour.dev/call/standup', '<p>Standup · 09:00</p><p class="hl">Mic and camera stay off until you join.</p>'], ['notes', 'Notes', 'Standup · last week', '<p class="hl">Agenda: pricing page copy, staging env, Thursday release.</p><p>Scrolled to the agenda for you.</p>']] },
+      pr: { why: 'Because Marco’s review has waited on you since Tuesday.', also: 'Review waiting', panes: [['diff', 'Browser', 'PR #418 · pricing page', '<p class="hl">3 files changed, 2 comments to answer.</p><p>Opened at the first comment.</p>'], ['list', 'Notes', 'Review checklist', '<p>Copy, snapshots, mobile width.</p><p class="hl">2 of 3 already ticked last time.</p>']] },
+      agent: { why: 'Because the agent finished a run at 08:31.', also: 'Agent run done', panes: [['run', 'Agent', 'Release notes draft', '<p class="hl">3 changes summarised, 1 flagged for you.</p>'], ['notes', 'Notes', 'Release notes', '<p>The draft opens beside the note it will go into.</p>']] },
+      mon: { why: 'Because it is Monday morning and you have planned the week here for 6 Mondays.', also: 'Plan the week', panes: [['board', 'Portal', 'Team board', '<p class="hl">4 cards due this week.</p>'], ['notes', 'Notes', 'Week of 1 Dec', '<p>Last week’s open items are at the top.</p>']] },
+      fri: { why: 'Because it is Friday evening and next week has 4 meetings.', also: 'Week wrap', panes: [['wrap', 'Notes', 'This week', '<p class="hl">5 things shipped, 2 carried over.</p>'], ['cal', 'Calendar', 'Next week', '<p>Mon 9:30 standup, Wed design crit, 2 more.</p>']] },
+      noon: { why: 'Because you opened the Atlas launch notes 3 times this week.', also: 'Atlas notes', panes: [['atlas', 'Notes', 'Atlas launch notes', '<p class="hl">Four things left before Friday.</p>'], ['term', 'Terminal', 'harbour/api', '<p>Tests last ran 42 passed.</p>']] }
+    };
+    let when = 'mon', meet = true, pr = false, agent = false, back = false, chosen = null; const aside = new Set();
+    const cands = () => { const c = []; if (meet) c.push('meet'); if (pr) c.push('pr'); if (agent) c.push('agent'); c.push(when === 'mon' ? 'mon' : when === 'fri' ? 'fri' : 'noon'); return c; };
+    const cur = () => { const c = cands(); return chosen && c.includes(chosen) ? chosen : c[0]; };
+    const msg = $('mi-msg');
+    const draw = () => {
+      const k = cur(), S = SET[k], c = cands();
+      $('mi-why').textContent = back ? 'Put back: your tab is as you left it.' : S.why;
+      $('mi-back').textContent = back ? 'Bring it back' : 'Put it back';
+      $('mi-hz').textContent = back ? 'Kept for 10 min' : 'Undo for 10 min';
+      const live = S.panes.filter(p => !aside.has(k + p[0]));
+      $('mi-split').innerHTML = back ? '<div class="mi-back" style="grid-column:1/-1"><span><b>Pricing page copy</b><br>The tab you had before. Nothing Mini opened is left on screen.</span></div>' : live.map(p => `<article class="mi-pane" aria-label="${esc(p[1] + ': ' + p[2])}"><header><b>${esc(p[1])}</b><span>${esc(p[2])}</span></header>${p[3]}<div><button type="button" class="btn sm" data-aside="${k}${p[0]}" data-n="${esc(p[2])}">Set aside</button></div></article>`).join('') || '<div class="mi-back" style="grid-column:1/-1">Everything was set aside. A new tab is just a search field now.</div>';
+      const asides = S.panes.filter(p => aside.has(k + p[0]));
+      $('mi-also').innerHTML = (back ? `<span class="mi-ghost">Mini had opened: ${S.panes.map(p => esc(p[2])).join(' + ')}.</span>` : '') + asides.map(p => `<span class="mi-ghost">Set aside: ${esc(p[2])} <button type="button" class="btn sm" data-restore="${k}${p[0]}">Bring it back</button></span>`).join('') + (c.length > 1 && !back ? c.filter(x => x !== k).map(x => `<button type="button" class="s-chip" data-pick="${x}">Instead: ${esc(SET[x].also)}</button>`).join('') : '');
+    };
+    const seg = $('mi-when');
+    seg.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; when = b.dataset.v; chosen = null; back = false; seg.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); msg.textContent = 'Recomposed for ' + b.textContent + '. Nothing was sent or edited.'; draw(); });
+    [['mi-meet', v => { meet = v; }], ['mi-pr', v => { pr = v; }], ['mi-agent', v => { agent = v; }]].forEach(([id, f]) => $(id).addEventListener('change', e => { f(e.target.checked); chosen = null; back = false; msg.textContent = 'Recomposed. Nothing was sent or edited.'; draw(); }));
+    $('mi-back').addEventListener('click', () => { back = !back; msg.textContent = back ? 'Put back. Your previous tab is restored, and a ghost remembers what Mini opened for 10 minutes. Undo for 10 min.' : 'Brought back exactly as it was prepared.'; draw(); });
+    $('mi').addEventListener('keydown', e => { if (e.key === 'Escape' && !back) { back = true; msg.textContent = 'Put back with Esc. Undo for 10 min: press Bring it back.'; draw(); } });
+    $('mi').addEventListener('click', e => {
+      const a = e.target.closest('[data-aside]'), r = e.target.closest('[data-restore]'), p = e.target.closest('[data-pick]');
+      if (a) { aside.add(a.dataset.aside); msg.textContent = `Set aside “${a.dataset.n}”. Mini learns: not this one when ${SET[cur()].also.toLowerCase()}. Undo for 10 min.`; draw(); }
+      else if (r) { aside.delete(r.dataset.restore); msg.textContent = 'Brought back. Mini forgets the nudge.'; draw(); }
+      else if (p) { chosen = p.dataset.pick; msg.textContent = 'Swapped. That choice also teaches the ranking.'; draw(); }
+    });
+    msg.textContent = 'Nothing is sent or edited here: only open, arrange and scroll.';
+    draw();
+  }
 
   // ---------- 5 The desk at this hour ----------
   const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)), tohex = a => '#' + a.map(v => Math.round(v).toString(16).padStart(2, '0')).join('');
