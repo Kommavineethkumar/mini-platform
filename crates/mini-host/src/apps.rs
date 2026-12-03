@@ -29,6 +29,10 @@ fn bad(msg: impl Into<String>) -> MiniError {
 
 /// Verify archive structure and the manifest. Does not touch disk.
 pub fn parse_package(bytes: Vec<u8>) -> MiniResult<ParsedPackage> {
+    parse_package_manifest(bytes).map(|(pkg, _)| pkg)
+}
+
+pub(crate) fn parse_package_manifest(bytes: Vec<u8>) -> MiniResult<(ParsedPackage, Vec<u8>)> {
     if bytes.len() > MAX_PACKAGE_BYTES {
         return Err(bad("Package is larger than 50 MB."));
     }
@@ -111,8 +115,32 @@ pub fn parse_package(bytes: Vec<u8>) -> MiniResult<ParsedPackage> {
             }
         }
     }
+    if let Some(range) = &manifest.host_api {
+        let version = semver::Version::parse(env!("CARGO_PKG_VERSION")).expect("Cargo package version is semver");
+        check_host_api(range, &version)?;
+    }
     let sha256 = sha256_hex(&bytes);
-    Ok(ParsedPackage { manifest, sha256, bytes })
+    Ok((ParsedPackage { manifest, sha256, bytes }, raw))
+}
+
+fn check_host_api(range: &str, version: &semver::Version) -> MiniResult<()> {
+    let requirement = semver::VersionReq::parse(range)
+        .map_err(|_| bad(format!("Invalid hostApi requirement '{range}'. Use a semver requirement.")))?;
+    if !requirement.matches(version) {
+        return Err(bad(format!("This app supports Mini {range}; this is Mini {version}.")));
+    }
+    Ok(())
+}
+
+pub(crate) fn check_manifest_fields(raw: &[u8], source: &str) -> MiniResult<()> {
+    if !is_first_party_source(source) {
+        let fields: std::collections::BTreeMap<String, serde::de::IgnoredAny> =
+            serde_json::from_slice(raw).map_err(|e| bad(format!("manifest.json is not valid: {e}")))?;
+        if let Some(field) = fields.keys().find(|k| !mini_contract::schema::KNOWN_FIELDS.contains(&k.as_str())) {
+            return Err(bad(format!("Unknown top-level manifest field '{field}'.")));
+        }
+    }
+    Ok(())
 }
 
 fn check_entry_name(name: &str) -> MiniResult<()> {
@@ -797,9 +825,10 @@ pub fn begin_install_with_options(
     auto_accept: bool,
     options: InstallOptions,
 ) -> MiniResult<InstallOutcome> {
-    let pkg = parse_package(bytes)?;
+    let (pkg, raw) = parse_package_manifest(bytes)?;
     let trusted_bundle = options.trust_first_party && source == "local" && is_bundled_package(&pkg.sha256);
     let source = &resolve_source(state, &pkg, source);
+    check_manifest_fields(&raw, source)?;
     check_namespace_in(state, &pkg.manifest, source, false)?;
     check_action_ids(state, &pkg.manifest)?;
     let replaces = takeover_of(state, &pkg.manifest, source)?;
@@ -939,7 +968,7 @@ fn finish_install_with(
         dir,
     };
     // Grants for this scope are replaced by this install's decisions.
-    state.store.grants_delete_for_app(&app.id, Some(&scope))?;
+    let mut grants = Vec::new();
     for c in &app.manifest.capabilities {
         if AUTO_GRANTED.contains(&c.id.as_str()) {
             continue;
@@ -951,7 +980,7 @@ fn finish_install_with(
                 None => (RuleDecision::Deny, "user".to_string(), None),
             },
         };
-        state.store.grant_insert(&Grant {
+        grants.push(Grant {
             id: new_id("gr"),
             app_id: app.id.clone(),
             capability: c.id.clone(),
@@ -961,7 +990,7 @@ fn finish_install_with(
             granted_by,
             created_at: now_ms(),
             expires_at,
-        })?;
+        });
     }
     // AK18: the person's answer to the "alerts in the top bar" line, kept like a capability grant (`proactive.rs` reads it).
     if mini_contract::topbar_activities::has_triggers(&app.manifest) && !is_first_party_source(source) {
@@ -971,7 +1000,7 @@ fn finish_install_with(
             Accepted::Keep => old_grants.iter().find(|g| g.capability == id).map(|g| g.decision),
         };
         if let Some(decision) = decision {
-            state.store.grant_insert(&Grant {
+            grants.push(Grant {
                 id: new_id("gr"),
                 app_id: app.id.clone(),
                 capability: id.into(),
@@ -981,17 +1010,12 @@ fn finish_install_with(
                 granted_by: "user".into(),
                 created_at: now_ms(),
                 expires_at: None,
-            })?;
+            });
         }
     }
     // A start check before the new version goes live: if it cannot start, the old one stays exactly as it was.
     if let (Some(prev), Some(_)) = (&previous, &update) {
         if let Err(why) = crate::updates::start_check(&app) {
-            // Grants were replaced above; put them back and drop the unpacked files of the new version.
-            state.store.grants_delete_for_app(&app.id, Some(&scope))?;
-            for g in &old_grants {
-                state.store.grant_insert(g)?;
-            }
             if prev.dir != app.dir {
                 remove_dir_if_unused(state, &app.dir);
             }
@@ -1000,10 +1024,19 @@ fn finish_install_with(
             return Err(MiniError::new(ErrorCode::Conflict, msg).with_detail(json!({ "reason": "update_failed", "version": app.version, "kept": prev.version })));
         }
     }
-    state.store.app_upsert(&app)?;
+    let probation = previous.as_ref().zip(update.as_ref())
+        .filter(|(prev, _)| prev.dir != app.dir && prev.source != "dev")
+        .map(|(prev, info)| (crate::updates::probation_key(&app.id, &scope), json!({
+            "appId": app.id, "scope": scope, "previous": prev, "grants": old_grants, "at": now_ms(),
+            "to": app.version, "via": info.via, "dataSnapshot": true
+        })));
+    if let Err(error) = state.store.activate_install(&app, &grants, probation.as_ref().map(|(k,r)| (k.as_str(),r))) {
+        remove_dir_if_unused(state, &app.dir);
+        return Err(error);
+    }
     match (previous, &update) {
         // An update keeps the old files and grants for the rollback (updates.rs).
-        (Some(prev), Some(info)) => crate::updates::on_updated(state, &prev, &app, old_grants, info),
+        (Some(prev), Some(info)) => crate::updates::on_updated(state, &prev, &app, info),
         (Some(prev), None) if prev.dir != app.dir => remove_dir_if_unused(state, &prev.dir),
         _ => {}
     }
@@ -1038,12 +1071,16 @@ fn remove_dir_if_unused(state: &HostState, dir: &Path) {
 
 pub fn uninstall(state: &HostState, id: &str, scope: &Scope, purge: bool) -> MiniResult<()> {
     let app = state.store.app_get(id, scope)?.ok_or_else(|| MiniError::not_found("That app is not installed there."))?;
+    let key = crate::updates::probation_key(id, scope);
+    if let Some(record) = state.store.kv_get(mini_store::PROBATION_NS, &key)? {
+        crate::updates::finalise(state, &key, &record)?;
+    }
     state.store.app_delete(id, scope)?;
     state.store.grants_delete_for_app(id, Some(scope))?;
     let remaining = state.store.apps_by_id(id)?;
+    // Work, tokens and sessions belong to the app ID across scopes. Tear them down on the last install.
     if remaining.is_empty() {
-        forget_sessions(state, id);
-        state.store.tokens_delete_for_app(id)?;
+        teardown_app(state, &app)?;
         state.store.grants_delete_for_app(id, None)?;
     }
     if purge {
@@ -1093,6 +1130,24 @@ pub fn set_enabled(state: &HostState, id: &str, scope: Option<&Scope>, enabled: 
 /// and agent-run tokens (open views must fetch new ones), and its island.
 pub fn stop_app(state: &HostState, id: &str) -> MiniResult<Value> {
     let app = find_app(state, id)?.ok_or_else(|| MiniError::not_found("That app is not installed."))?;
+    let stopped = teardown_app(state, &app)?;
+    state.emit(Event::new("apps.changed", json!({ "appId": id, "change": "stopped" })));
+    state.log(
+        &Actor::User,
+        Some(id),
+        "app.stopped",
+        None,
+        format!("Stopped {}", app.manifest.name),
+        "ok",
+        stopped.clone(),
+        None,
+        None,
+    );
+    Ok(json!({ "id": id, "stopped": stopped }))
+}
+
+fn teardown_app(state: &HostState, app: &InstalledApp) -> MiniResult<Value> {
+    let id = app.id.as_str();
     let worker_calls = state.worker.as_ref().map(|w| w.stop(id)).unwrap_or(0);
     let terminals = state.pty.as_ref().map(|p| p.kill_owned(id)).unwrap_or(0);
     let mut ui_invocations = 0;
@@ -1111,19 +1166,7 @@ pub fn stop_app(state: &HostState, id: &str) -> MiniResult<Value> {
     // Questions its runs asked can no longer be answered into a run that is gone.
     crate::dispatch::expire_questions(state, None, Some(id));
     state.emit(Event::new("island", json!({ "appId": id, "state": "rest", "text": "", "progress": null })).for_app(id));
-    state.emit(Event::new("apps.changed", json!({ "appId": id, "change": "stopped" })));
-    state.log(
-        &Actor::User,
-        Some(id),
-        "app.stopped",
-        None,
-        format!("Stopped {}", app.manifest.name),
-        "ok",
-        json!({ "workerCalls": worker_calls, "terminals": terminals, "uiInvocations": ui_invocations, "tokens": tokens }),
-        None,
-        None,
-    );
-    Ok(json!({ "id": id, "stopped": { "workerCalls": worker_calls, "terminals": terminals, "uiInvocations": ui_invocations, "tokens": tokens } }))
+    Ok(json!({ "workerCalls": worker_calls, "terminals": terminals, "uiInvocations": ui_invocations, "tokens": tokens }))
 }
 
 /// An app that stopped or is gone has no sessions any more.
@@ -1253,6 +1296,9 @@ fn app_settings_inner(state: &HostState, app: &InstalledApp, mask_secrets: bool)
         } else {
             out.insert(def.key.clone(), v);
         }
+    }
+    if app.id == "dev.mini.editor" {
+        out.insert(crate::REOPEN_SETTING.into(), json!(crate::reopen_windows_and_tabs(state)?));
     }
     Ok(Value::Object(out))
 }

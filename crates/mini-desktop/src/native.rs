@@ -2379,7 +2379,7 @@ impl Native {
     /// saved before the workspace was known becomes this workspace's. On a real switch the old workspace's pop-outs
     /// are put away (still saved under it) and the new one's come back. The same workspace again changes nothing, and
     /// so does anything once the app is quitting.
-    pub fn set_pop_workspace(&mut self, target: &EventLoopWindowTarget<UserEvent>, workspace: &str) {
+    pub fn set_pop_workspace(&mut self, target: &EventLoopWindowTarget<UserEvent>, workspace: &str, reopen: bool) {
         let workspace = workspace.trim();
         if workspace.is_empty() || workspace == self.pop_workspace || self.open_pops_frozen {
             return;
@@ -2396,7 +2396,7 @@ impl Native {
         self.put_away_pops();
         self.open_pops_frozen = false;
         self.pop_workspace = workspace.to_string();
-        self.restore_pops(target);
+        self.restore_pops(target, reopen);
     }
 
     /// Save the pop-outs that are open now (in the order they opened) unless the file already says so.
@@ -2417,8 +2417,8 @@ impl Native {
 
     /// Bring back the pop-outs that were open at the last quit, each at its own saved place (put back on a screen
     /// that exists) with its view and params, for the current workspace. At launch, and after a workspace switch.
-    pub fn restore_pops(&mut self, target: &EventLoopWindowTarget<UserEvent>) {
-        let saved = self.open_pops.get(&self.pop_workspace).to_vec();
+    pub fn restore_pops(&mut self, target: &EventLoopWindowTarget<UserEvent>, reopen: bool) {
+        let saved = self.open_pops.for_restore(&self.pop_workspace, reopen).to_vec();
         if saved.is_empty() {
             return;
         }

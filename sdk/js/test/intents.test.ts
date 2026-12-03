@@ -127,7 +127,7 @@ describe("mini.status", () => {
     expect(shell.fromApp.find((m) => m.re === "s1")?.output).toEqual({ ok: true });
     off();
     shell.send({ type: "command", name: "status.click", id: "s3" });
-    await tick(20);
+    await tick(120);
     expect(shell.fromApp.find((m) => m.re === "s3")?.error).toMatchObject({ code: "not_found" }); // no handler: the shell tries the next frame
   });
 });

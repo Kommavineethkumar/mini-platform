@@ -254,8 +254,7 @@ async function main() {
   const un = await host("DELETE", `/apps/${APP}`);
   check("uninstall", "uninstall (keep data)", un.status === 200 && un.body.purged === false);
   await sleep(500);
-  gap("owned-work", "PTY the pilot spawned, after uninstall", w2.body?.pid && alive(w2.body.pid) ? "still running" : "ended", "still running",
-    "apps::uninstall drops tokens and sessions but does not call stop_app (worker.stop / pty.kill_owned)");
+  check("owned-work", "Uninstall ends the pilot's PTY process", w2.body?.pid && !alive(w2.body.pid));
   const gone = mini(["call", "notes.list.v1", "{}", "--no-wait"]);
   check("uninstall", "its actions are gone after uninstall", gone.status !== 0 || /not_found|No installed app/.test(gone.stdout + gone.stderr));
   check("uninstall", "its app token no longer works", (await host("POST", "/cap/host.pty/list", {}, ptok2)).status >= 400);

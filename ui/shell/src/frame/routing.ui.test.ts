@@ -13,6 +13,7 @@ import { runCommand } from "./commands";
 import { runNativeAppMenuCommand } from "../state/nativeAppMenu";
 import { api } from "../api/client";
 import { pressTopbarAction } from "../state/topbarActions";
+import { visibleFrames } from "../state/frames";
 import { orderFrames } from "../state/uiFrames";
 import type { SbEntry } from "../state/sidebarModel";
 const appId = "dev.mini.browser";
@@ -31,6 +32,52 @@ beforeEach(() => {
   root = document.createElement("div"); document.body.append(root);
 });
 afterEach(() => { render(null, root); root.remove(); registrations.forEach((r) => r.unregister()); vi.restoreAllMocks(); sidebarEntries.value = []; });
+it("opens a pane beside the caller and delivers the review only once that Editor is visible", async () => {
+  const editor = "dev.mini.editor";
+  apps.value = [app, { ...app, id: editor }];
+  layout.value = { mode: 1, items: [layout.value.items[0]!] };
+  const call = vi.spyOn(bridge, "callFrame").mockResolvedValue({ output: { review: "shown" } });
+  const result = vi.spyOn(api, "uiResult").mockResolvedValue({} as never);
+  const input = { path: "notes.md", review: { path: "notes.md" } };
+  const pending = runUiInvoke({ type: "action.ui_invoke", at: 1, invocation: "review", appId: editor, action: "editor.open.v1", input });
+  const target = layout.value.items.find((item) => item.appId === editor)!;
+  expect(layout.value.mode).toBe(2);
+  expect(layout.value.items[0]!.id).toBe("a");
+  const registration = bridge.registerFrame({ itemId: target.id, appId: editor, hostOrigin: "http://localhost",
+    win: { postMessage: vi.fn() } as unknown as Window, handler: vi.fn() });
+  registrations.push(registration);
+  bridge.markReady(registration.ctx);
+  const previous = visibleFrames.value;
+  try {
+    await new Promise((resolve) => setTimeout(resolve, 75));
+    expect(call).not.toHaveBeenCalled();
+    visibleFrames.value = new Set([target.id]);
+    await pending;
+    expect(call).toHaveBeenCalledWith(registration.ctx, "editor.open.v1", input, 30_000, undefined, expect.anything());
+    expect(result).toHaveBeenCalledWith("review", { output: { review: "shown" } });
+  } finally {
+    visibleFrames.value = previous;
+  }
+});
+
+it("refuses a shown reply when the handling pane disappeared during delivery", async () => {
+  const previous = visibleFrames.value;
+  visibleFrames.value = new Set(["b"]);
+  try {
+    const call = vi.spyOn(bridge, "callFrame").mockImplementation(async () => {
+      visibleFrames.value = new Set();
+      return { output: { review: "shown" } };
+    });
+    const result = vi.spyOn(api, "uiResult").mockResolvedValue({} as never);
+    await runUiInvoke({ type: "action.ui_invoke", at: 1, invocation: "review", appId,
+      action: "editor.open.v1", input: { review: {} } });
+    expect(call.mock.calls[0]![0].itemId).toBe("b");
+    expect(result).toHaveBeenCalledWith("review", { error: expect.objectContaining({ message: expect.stringContaining("no longer visible") }) });
+  } finally {
+    visibleFrames.value = previous;
+  }
+});
+
 describe("multiple Browser panes", () => {
   it("delivers Close Tab and the native New Tab command once each to the focused pane", async () => {
     focusedId.value = "b";

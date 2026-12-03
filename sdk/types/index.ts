@@ -79,7 +79,7 @@ export interface Manifest {
   description?: string; icon?: string; category?: string; audience?: "any" | "person";
   entry: { ui?: string; worker?: string };
   views: ViewDef[]; actions: ActionDef[]; capabilities: CapabilityRequest[]; settings?: SettingDef[];
-  roles?: string[]; minHost?: string;
+  roles?: string[]; minHost?: string; hostApi?: string;
   /** Settings org admins configure for the app (org → workspace → project); see PORTAL_API § App configuration. */
   orgSettings?: OrgSettingDef[];
   /** Widgets for the Dashboard (CONTRACT § 3.7). */

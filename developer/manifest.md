@@ -2,7 +2,7 @@
 
 `manifest.json` sits at the root of the package and declares everything the host needs to know before running a line of your code. The schema id is `mini.app/v1`. The Rust definition in `crates/mini-contract` is the source of truth; `@mini/types` mirrors it, and the tables below are generated from `@mini/types` so they cannot drift.
 
-The Vite preset (`defineMiniApp`) validates the manifest at build time (id, version, publisher, views, actions) and the host validates it again at install. Unknown top-level fields are ignored by both, which is how fields added to a newer host stay harmless on an older one.
+The Vite preset (`defineMiniApp`) validates the manifest at build time (id, version, publisher, views, actions) and the host validates it again at install. Third-party packages must use only top-level fields the target host knows. Install refuses unknown fields by name. Bundled packages ignore them, and `mini app check` reports a warning.
 
 ## A complete example
 
@@ -110,6 +110,7 @@ The Vite preset (`defineMiniApp`) validates the manifest at build time (id, vers
 | `settings?` | `SettingDef[]` | Per-person options. |
 | `roles?` | `string[]` | `desktop`, `server`. Recorded; not enforced yet. |
 | `minHost?` | `string` | Minimum Mini version. |
+| `hostApi?` | `string` | Supported Mini versions (Rust semver requirement). |
 | `orgSettings?` | `OrgSettingDef[]` | Settings org admins configure for the app (org → workspace → project); see PORTAL_API § App configuration. |
 | `widgets?` | `WidgetDef[]` | Widgets for the Dashboard (CONTRACT § 3.7). |
 | `intents?` | `IntentDef[]` | Intents this app handles (CONTRACT § 3.8). |
@@ -140,6 +141,7 @@ The Vite preset (`defineMiniApp`) validates the manifest at build time (id, vers
 | `category` | no | `browser`, `agent`, `developer`, `productivity`, `communication`, `data`, `admin` or `other` (default `other`) |
 | `entry` | apps, services, plugins | `{ui?, worker?}`: package paths such as `ui/index.html` and `worker.js`. Views need `entry.ui`; worker actions need `entry.worker`. Packs and extensions leave it out (a pack must not have a worker) |
 | `roles` | no | Where the app can run: `desktop`, `server`. Default `["desktop"]`. Recorded today; the host does not refuse on it yet |
+| `hostApi` | no | Rust semver requirement checked alongside `minHost` against the running Mini version. For example, `>=0.1.1-beta.1, <0.2.0` admits Mini 0.1.1-beta.1. Install refuses invalid or incompatible ranges. |
 | `minHost` | no | Minimum Mini version (semver). An older Mini refuses the install with "This app needs Mini X or newer." |
 
 Package limits: 50 MB, relative paths only, no `..`, no symlinks.

@@ -940,7 +940,8 @@ The shell also sends `lifecycle {state: "active"|"hidden"|"discarding"}` (a hidd
 
 `accent` and `contrast` carry the app's effective value: a person may give one app its own accent or contrast (`appearance.apps`, [design/quick-style/DESIGN.md](design/quick-style/DESIGN.md) "Per-app looks"), so two apps' frames can get different values. Neither message is sent to the shell's own pages.
 
-`command` for a UI-handled action also carries `task` (the agent run id, when the caller is an agent run) beside `args`, so the app can tie the action to a run. A manifest may name the view that answers a UI action with `ActionDef.view` (a view id, only for `handler: "ui"`). The shell asks open frames of the app best-first (that view, then the main view `views[0]`, and sidebar-panel frames last); a frame without a handler answers `commandResult` with `error.code = "not_found"` and the shell asks the next one. The SDK does this for every `command` that carries an `id` and has no `mini.handle` handler (`mini.on("command")` listeners only observe; they never claim a command). Only when none handled it does the shell mount the handler view hidden.
+`command` for a UI-handled action also carries `task` (the agent run id, when the caller is an agent run) beside `args`, so the app can tie the action to a run. A manifest may name the view that answers a UI action with `ActionDef.view` (a view id, only for `handler: "ui"`). The shell asks open frames of the app best-first (that view, then the main view `views[0]`, and sidebar-panel frames last); a frame without a handler answers `commandResult` with `error.code = "not_found"` and the shell asks the next one. The SDK does this for every `command` that carries an `id` and has no `mini.handle` handler (`mini.on("command")` listeners only observe; they never claim a command). Only when none handled it does the shell mount the handler view hidden. A review sent through `editor.open.v1` requires a visible handler view. The shell uses a visible Editor instance or opens a pane, beside the caller when space permits. It forwards a successful review reply only while the handling instance is visible.
+During the first 100 ms after bridge initialization, the SDK rechecks a missing action handler at the end of that window so first-render effects can register it. Later misses answer immediately.
 
 Every message carries `"mini": 1` and an optional `"id"`; replies carry `"re": id`.
 
@@ -1219,3 +1220,9 @@ Visibility: the shell and CLI tokens get every event; an app token (or agent run
 ## 8. Errors
 
 `{ "error": { "code": "...", "message": "...", "detail"?: {} } }` with codes: `unauthenticated`, `forbidden`, `not_found`, `invalid_input`, `capability_not_declared`, `capability_not_granted`, `denied_by_rule`, `request_expired`, `request_denied`, `conflict`, `unsupported_role`, `worker_error`, `timeout`, `upstream_error`, `internal`.
+
+## Data forward-compatibility (one version)
+
+Version N+1 may change stored app data only additively relative to version N. It may add keys and fields. Every key or field N reads must keep its name and JSON type. N must ignore unknown keys and fields so it can read data written by N+1 after a rollback or downgrade.
+
+Release tests should pass representative N+1 writes and N’s required JSON pointers and types to `mini_contract::data_compat::check_read_fields`, then read those writes with N’s reader. The checker reports missing and retyped values in the supplied samples. A rename appears as a missing old field. Value semantics and reader behavior require reader tests.

@@ -165,6 +165,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   let settingsRevision = 0;
   const local = new Map<string, Set<(v: any) => void>>();
   const handlers = new Map<string, (input: unknown, ctx: UiHandlerCtx) => unknown | Promise<unknown>>();
+  let handlerStartup: Promise<void> | undefined;
   /** The init params' intent goes to the first `intent` listener only once. */
   let initialIntentSeen = false;
   /** `init.view.params` as the shell sent them (`mini.view.params` moves on with each hand-off, even a held one). */
@@ -426,11 +427,11 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
         return;
       }
     }
+    // Cold frames may install handlers in a first-render effect after the bridge handshake.
+    // Share one startup deadline across misses so a frame fallback never waits per action.
+    if (m.id && !handlers.has(name) && handlerStartup) await handlerStartup;
     const h = handlers.get(name);
     if (!h) {
-      // Not a `handler: "ui"` action of ours (`mini.on("command")` listeners are notifications; answer a command with `mini.handle`).
-      // A command that expects an answer gets one: a view with no handler says `not_found` at once, so the shell tries the
-      // app's next frame instead of waiting for a timeout (CONTRACT § 5).
       if (m.id) b.reply(m.id, "commandResult", { error: { code: "not_found", message: `This view does not handle "${name}".` } satisfies MiniError });
       return;
     }
@@ -475,6 +476,12 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       client = new HostClient(init.hostUrl, init.token, e.fetch, claimedInstance);
       events = new EventsSocket(() => http().wsUrl("/api/v1/events"), e.WebSocket);
       applyTheme(init.theme, init.material);
+      if (!opts.standalone) {
+        handlerStartup = new Promise<void>((resolve) => setTimeout(() => {
+          handlerStartup = undefined;
+          resolve();
+        }, 100));
+      }
       wire(bridge);
       layoutEdit?.announce();
       announceMode(); // a consumer that subscribed or left while the handshake was in flight

@@ -14,13 +14,13 @@ use crate::apps;
 use crate::state::{HostState, PendingReview, S};
 use crate::{policy, portal};
 use mini_contract::{new_id, now_ms, Actor, Context, ErrorCode, Event, Grant, InstalledApp, MiniError, MiniResult, Scope, AUTO_GRANTED};
+use mini_store::PROBATION_NS;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
 pub const POLICY_NS: &str = "core:update-policy";
 const SEEN_NS: &str = "core:update-seen";
 const HISTORY_NS: &str = "core:update-history";
-const PROBATION_NS: &str = "core:update-probation";
 const ERROR_NS: &str = "core:update-error";
 
 /// An update must have been on offer this long before `auto-safe` installs it (the delay VS Code uses).
@@ -452,7 +452,8 @@ pub enum UpdateOutcome {
 /// Install the new package over the installed one in `scope`, or open the review when it adds permissions.
 /// `auto`: the host is updating on its own (`auto-safe`): an update that needs the review is never installed.
 pub fn begin_update(state: &HostState, bytes: Vec<u8>, scope: Scope, source: &str, auto: bool) -> MiniResult<UpdateOutcome> {
-    let pkg = apps::parse_package(bytes)?;
+    let (pkg, raw) = apps::parse_package_manifest(bytes)?;
+    apps::check_manifest_fields(&raw, source)?;
     // Mini's namespace only updates from a first-party source, whatever the package says about its publisher.
     apps::check_namespace(&pkg.manifest, source, true)?;
     let prev = state
@@ -652,20 +653,15 @@ fn last_error(state: &HostState, app_id: &str) -> Option<Value> {
     state.store.kv_get(ERROR_NS, app_id).ok().flatten()
 }
 
-fn probation_key(app_id: &str, scope: &Scope) -> String {
+pub(crate) fn probation_key(app_id: &str, scope: &Scope) -> String {
     format!("{app_id}|{}", apps::scope_label(scope))
 }
 
-/// Called when a new version of an installed app replaced the old one (after its files are in place): keep the old install and
-/// its grants for the rollback, and write the history line.
-pub(crate) fn on_updated(state: &HostState, prev: &InstalledApp, now_app: &InstalledApp, old_grants: Vec<Grant>, info: &UpdateInfo) {
+/// Record a successful update after the install transaction commits.
+pub(crate) fn on_updated(state: &HostState, prev: &InstalledApp, now_app: &InstalledApp, info: &UpdateInfo) {
     let _ = state.store.kv_delete(ERROR_NS, &now_app.id);
     let added: Vec<Value> = info.added.iter().map(|a| a["id"].clone()).collect();
     history_push(state, &now_app.id, json!({ "at": now_ms(), "from": prev.version, "to": now_app.version, "via": info.via, "result": "updated", "added": added }));
-    if prev.dir != now_app.dir && prev.source != "dev" {
-        let rec = json!({ "appId": now_app.id, "scope": now_app.scope, "previous": prev, "grants": old_grants, "at": now_ms(), "to": now_app.version, "via": info.via });
-        let _ = state.store.kv_set(PROBATION_NS, &probation_key(&now_app.id, &now_app.scope), &rec);
-    }
 }
 
 fn probation_records(state: &HostState) -> Vec<(String, Value)> {
@@ -683,18 +679,19 @@ fn probation_list(state: &HostState) -> Vec<Value> {
 }
 
 /// The new version is fine (or its day is over): forget the old one and delete its files.
-fn finalise(state: &HostState, key: &str, rec: &Value) {
-    let _ = state.store.kv_delete(PROBATION_NS, key);
+pub(crate) fn finalise(state: &HostState, key: &str, rec: &Value) -> MiniResult<()> {
+    state.store.finish_probation(key, rec, None)?;
     if let Ok(prev) = serde_json::from_value::<InstalledApp>(rec["previous"].clone()) {
         apps::remove_unused_dir(state, &prev.dir);
     }
+    Ok(())
 }
 
 /// Probations older than a day end well: the old version goes.
 pub fn sweep(state: &HostState, now: i64) {
     for (k, r) in probation_records(state) {
         if now - r["at"].as_i64().unwrap_or(0) >= PROBATION_MS {
-            finalise(state, &k, &r);
+            let _ = finalise(state, &k, &r);
         }
     }
 }
@@ -718,17 +715,13 @@ pub fn rollback(state: &HostState, app_id: &str, scope: &Scope, reason: &str) ->
     let rec = state.store.kv_get(PROBATION_NS, &key)?.ok_or_else(|| MiniError::new(ErrorCode::Conflict, "There is no earlier version to go back to.").with_detail(json!({ "reason": "no_probation" })))?;
     let prev: InstalledApp = serde_json::from_value(rec["previous"].clone()).map_err(|e| MiniError::internal(format!("The earlier version could not be read: {e}")))?;
     if !prev.dir.is_dir() {
-        let _ = state.store.kv_delete(PROBATION_NS, &key);
+        finalise(state, &key, &rec)?;
         return Err(MiniError::new(ErrorCode::Conflict, "The earlier version is no longer on this computer.").with_detail(json!({ "reason": "previous_gone" })));
     }
     let failed = state.store.app_get(app_id, scope)?;
     let to = rec["to"].as_str().unwrap_or_default().to_string();
-    state.store.app_upsert(&prev)?;
-    state.store.grants_delete_for_app(app_id, Some(scope))?;
-    for g in serde_json::from_value::<Vec<Grant>>(rec["grants"].clone()).unwrap_or_default() {
-        state.store.grant_insert(&g)?;
-    }
-    let _ = state.store.kv_delete(PROBATION_NS, &key);
+    let grants: Vec<Grant> = serde_json::from_value(rec["grants"].clone()).map_err(|e| MiniError::internal(e.to_string()))?;
+    state.store.finish_probation(&key, &rec, Some((&prev, &grants)))?;
     if let Some(f) = failed {
         if f.dir != prev.dir {
             apps::remove_unused_dir(state, &f.dir);
@@ -748,7 +741,7 @@ pub fn report_started(state: &HostState, app_id: &str, scope: Option<&Scope>, ok
     let recs: Vec<(String, Value)> = probation_records(state).into_iter().filter(|(_, r)| r["appId"] == json!(app_id) && scope.map(|s| r["scope"] == json!(s)).unwrap_or(true)).collect();
     let Some((key, rec)) = recs.into_iter().next() else { return Ok(json!({ "probation": false })) };
     if ok {
-        finalise(state, &key, &rec);
+        finalise(state, &key, &rec)?;
         return Ok(json!({ "probation": false, "kept": rec["to"] }));
     }
     let scope: Scope = serde_json::from_value(rec["scope"].clone()).map_err(|e| MiniError::internal(e.to_string()))?;

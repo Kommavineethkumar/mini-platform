@@ -1696,6 +1696,7 @@ async fn get_core_settings(State(s): State<S>, c: Caller) -> ApiResult<Json<Valu
     let mut all = s.store.settings_all()?;
     all.retain(|key, _| !key.starts_with("relay."));
     all.entry("agent.mode").or_insert(json!("ask"));
+    all.entry(crate::REOPEN_SETTING).or_insert(json!(true));
     all.entry("theme").or_insert(json!("system"));
     // Where Mini opens (D4): the person's choice, a fresh profile lands on the Dashboard when it is installed
     // (CR DB4), and an organization can enforce `dashboard.startPage` inside its workspaces.
@@ -1750,6 +1751,9 @@ async fn put_core_settings(State(s): State<S>, c: Caller, engines: Option<axum::
     for (k, v) in obj {
         if k.is_empty() || k.len() > 100 || !k.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-')) {
             return Err(err(ErrorCode::InvalidInput, format!("Invalid setting key {k}.")));
+        }
+        if k == crate::REOPEN_SETTING && !v.is_boolean() && !v.is_null() {
+            return Err(err(ErrorCode::InvalidInput, "Reopen windows and tabs must be a boolean."));
         }
         if k == "agent.mode" && !matches!(v.as_str(), Some("ask" | "full" | "read")) {
             return Err(err(ErrorCode::InvalidInput, "agent.mode must be ask, full or read."));

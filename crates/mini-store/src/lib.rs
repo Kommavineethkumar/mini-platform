@@ -7,6 +7,8 @@ pub use mini_contract;
 
 pub mod protect;
 mod restore;
+mod app_update;
+pub use app_update::PROBATION_NS;
 mod sealed;
 pub use protect::Protection;
 pub use sealed::{HistoryActor, HistoryEntry, HistoryQuery, SealColumn, SealSource};
@@ -587,7 +589,11 @@ impl Store {
     }
 
     pub fn app_upsert(&self, app: &InstalledApp) -> MiniResult<()> {
-        self.conn()
+        Self::app_upsert_in(&self.conn(), app)
+    }
+
+    fn app_upsert_in(conn: &Connection, app: &InstalledApp) -> MiniResult<()> {
+        conn
             .execute(
                 "INSERT INTO apps (id, scope_kind, scope_id, version, manifest_json, enabled, required, source, sha256, dir, installed_at)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
@@ -679,7 +685,11 @@ impl Store {
     // ------------------------------------------------------------ grants
 
     pub fn grant_insert(&self, g: &Grant) -> MiniResult<()> {
-        self.conn()
+        Self::grant_insert_in(&self.conn(), g)
+    }
+
+    fn grant_insert_in(conn: &Connection, g: &Grant) -> MiniResult<()> {
+        conn
             .execute(
                 "INSERT INTO grants (id, app_id, capability, constraints_json, scope_kind, scope_id, decision, granted_by, created_at, expires_at)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
@@ -1637,6 +1647,41 @@ mod tests {
         assert_eq!(s.app_get("dev.test.notes", &app.scope).unwrap().unwrap().manifest, manifest());
         assert!(s.app_delete("dev.test.notes", &app.scope).unwrap());
         assert_eq!(s.app_list().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn workspace_update_refuses_failed_snapshot_and_restores_only_its_data() {
+        let (_dir, s) = store();
+        let old = InstalledApp {
+            id: "dev.test.notes".into(), version: "1.0.0".into(), manifest: manifest(),
+            scope: Scope { kind: ScopeKind::Workspace, id: Some("work".into()) },
+            enabled: true, required: false, source: "file".into(), sha256: "abc".into(),
+            installed_at: 1, dir: PathBuf::from("/v1"),
+        };
+        let new = InstalledApp { version: "2.0.0".into(), ..old.clone() };
+        let key = "dev.test.notes|workspace:work";
+        let record = json!({"dataSnapshot":true});
+        let ns = "app:dev.test.notes:work";
+        let other = "app:dev.test.notes:work2";
+        s.app_upsert(&old).unwrap();
+        s.kv_set(ns, "note", &json!("old")).unwrap();
+        s.conn().execute_batch("CREATE TRIGGER full BEFORE INSERT ON kv WHEN NEW.namespace='core:update-data'
+                                BEGIN SELECT RAISE(ABORT,'full'); END;").unwrap();
+        assert!(s.activate_install(&new, &[], Some((key, &record))).is_err());
+        assert_eq!(s.app_get(&old.id, &old.scope).unwrap().unwrap().version, old.version);
+        assert!(s.kv_get(PROBATION_NS, key).unwrap().is_none());
+        s.conn().execute_batch("DROP TRIGGER full").unwrap();
+        s.activate_install(&new, &[], Some((key, &record))).unwrap();
+        s.kv_delete(ns, "note").unwrap();
+        s.kv_set(ns, "new", &json!(1)).unwrap();
+        s.kv_set(other, "new", &json!(2)).unwrap();
+        s.kv_set("core:app-settings", &old.id, &json!({"sort":"title"})).unwrap();
+        s.finish_probation(key, &record, Some((&old, &[]))).unwrap();
+        assert_eq!(s.kv_get(ns, "note").unwrap(), Some(json!("old")));
+        assert!(s.kv_get(ns, "new").unwrap().is_none());
+        assert_eq!(s.kv_get(other, "new").unwrap(), Some(json!(2)));
+        assert!(s.kv_get("core:app-settings", &old.id).unwrap().is_none());
+        assert!(s.kv_get("core:update-data", key).unwrap().is_none());
     }
 
     #[test]

@@ -578,6 +578,12 @@ pub struct RunningHost {
     delivery: delivery::Delivery,
 }
 
+const REOPEN_SETTING: &str = "general.reopenWindowsAndTabs";
+
+fn reopen_windows_and_tabs(state: &state::HostState) -> mini_contract::MiniResult<bool> {
+    Ok(state.store.setting_get(REOPEN_SETTING)?.and_then(|v| v.as_bool()).unwrap_or(true))
+}
+
 impl RunningHost {
     /// Native notifications (P3d): the desktop subscribes, reports its windows and platform, and reports clicks.
     pub fn delivery(&self) -> delivery::Delivery {
@@ -589,6 +595,10 @@ impl RunningHost {
     }
     pub fn url(&self) -> String {
         format!("http://{}", self.addr)
+    }
+    /// Whether desktop windows should reopen for this profile.
+    pub fn reopen_windows_and_tabs(&self) -> bool {
+        reopen_windows_and_tabs(&self.state).unwrap_or(false)
     }
     /// The active workspace's id (the desktop keys per-workspace window state by it). `None` when it cannot be read.
     pub fn current_workspace(&self) -> Option<String> {

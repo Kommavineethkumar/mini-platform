@@ -66,6 +66,11 @@ describe("sendReviewToEditor", () => {
     expect((c as { mini: { invoke: ReturnType<typeof vi.fn> } }).mini.invoke).toHaveBeenCalledWith("editor.open.v1", { path: "notes.md", review });
   });
 
+  it.each(["hidden", "queued", undefined])("requires an explicit display confirmation (%s)", async (status) => {
+    expect(await sendReviewToEditor(ctl(async () => ({ status: "ok", output: { review: status } })), review))
+      .toEqual({ ok: false, error: expect.stringContaining("did not confirm") });
+  });
+
   it("reports a duplicate", async () => {
     expect(await sendReviewToEditor(ctl(async () => ({ status: "ok", output: { review: "duplicate" } })), review)).toEqual({ ok: true, status: "duplicate" });
   });

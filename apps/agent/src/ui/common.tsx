@@ -111,7 +111,11 @@ export async function sendReviewToEditor(c: Pick<Controller, "mini">, review: Ed
     const res = (await c.mini.invoke("editor.open.v1", { path: review.path, review })) as
       | { status?: string; output?: { review?: unknown }; error?: { code?: string; message?: string } }
       | undefined;
-    if (res?.status === "ok") return { ok: true, status: res.output?.review === "duplicate" ? "duplicate" : "shown" };
+    if (res?.status === "ok") {
+      const status = res.output?.review;
+      if (status === "shown" || status === "duplicate") return { ok: true, status };
+      return { ok: false, error: "The Editor did not confirm that the change is visible." };
+    }
     if (res?.status === "pending") return { ok: false, error: "Waiting for permission to open the Editor. Approve it in Requests, then send again." };
     if (res?.error?.code === "not_found") return { ok: false, error: NO_EDITOR };
     return { ok: false, error: res?.error?.message || "The Editor did not take the change." };

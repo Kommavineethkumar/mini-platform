@@ -1010,10 +1010,10 @@ export async function refreshRequests() {
 }
 
 /** What a runtime window shows first: the layout stored for its runtime (a reload, a torn-off group), else its one seed view. */
-function seedRuntimeLayout(): ShellLayout {
+function seedRuntimeLayout(reopen: boolean): ShellLayout {
   const search = new URLSearchParams(location.search);
   const own = desktopWindowId() ?? search.get("window") ?? undefined;
-  const stored = loadRuntimeLayout(runtime.peek().id);
+  const stored = reopen ? loadRuntimeLayout(runtime.peek().id) : null;
   if (stored) {
     // Items are named after the window they are in (native pages are routed by it).
     const mine = (id: string) => !own || id === `pop_${own}` || id.startsWith(`pop_${own}.`);
@@ -1036,7 +1036,7 @@ export function finishFirstRunChoice(): void {
   ls.set("mini.firstRunSeen", true);
 }
 
-export async function loadContext(onlyIfChanged = false) {
+export async function loadContext(onlyIfChanged = false, reopen = true) {
   const my = ++loadSeq;
   const tree = await api.contexts();
   if (my !== loadSeq) return;
@@ -1045,7 +1045,7 @@ export async function loadContext(onlyIfChanged = false) {
     return;
   }
   const ws = tree.active?.workspace ?? "";
-  const [appList, rawLayout, reqs, sess] = await Promise.all([api.apps(), ws && !isRuntimeWindow ? api.layout(ws).catch(() => null) : Promise.resolve(null), api.requests("pending").catch(() => [] as ApprovalRequest[]), api.sessions().catch(() => [] as SessionInfo[])]);
+  const [appList, rawLayout, reqs, sess] = await Promise.all([api.apps(), ws && !isRuntimeWindow && reopen ? api.layout(ws).catch(() => null) : Promise.resolve(null), api.requests("pending").catch(() => [] as ApprovalRequest[]), api.sessions().catch(() => [] as SessionInfo[])]);
   if (my !== loadSeq) return;
   flushSave();
   batch(() => {
@@ -1059,9 +1059,12 @@ export async function loadContext(onlyIfChanged = false) {
     const localRelayLayout = rsid && ws ? ls.get<any>(relayLayoutKey(rsid, ws), null) : null;
     const chosenRawLayout = rsid ? (localRelayLayout ?? rawLayout) : rawLayout;
     // A runtime window keeps what it shows (first load: its stored layout, else the view it was opened with).
-    let l = prune(isRuntimeWindow ? (layout.peek().items.length ? layout.peek() : seedRuntimeLayout()) : fromLayout(chosenRawLayout), available);
+    const initialLayout = isRuntimeWindow
+      ? (layout.peek().items.length ? layout.peek() : seedRuntimeLayout(reopen))
+      : fromLayout(reopen ? chosenRawLayout : null);
+    let l = prune(initialLayout, available);
     if (isRuntimeWindow) { if (!runtime.peek().workspace) runtime.value = { ...runtime.peek(), workspace: ws }; }
-    else if (!columns(l).length && !l.items.length) {
+    else if (reopen && !columns(l).length && !l.items.length) {
       // Only a true first run (nothing saved, nothing opened, choice never shown) offers the choice; an empty layout later keeps opening the first app.
       if (!firstRunHandled && !rsid && firstRunOffer.value.length && isTrueFirstRun({ savedPanes: 0, seen: ls.get("mini.firstRunSeen", false), hasRecents: ls.get<unknown[]>(recentsKey(), []).length > 0 })) {
         firstRunChoice.value = true;
@@ -1395,7 +1398,7 @@ export async function init() {
     magneticAttach.value = readSetting<boolean>(settings, "layout.magneticAttach", true) !== false;
     hydrateSidebarPrefs(settings as Record<string, unknown> | null);
     trackOwnInstalls(api as never);
-    await loadContext();
+    await loadContext(false, readSetting<boolean>(settings, "general.reopenWindowsAndTabs", true));
     boot.value = { state: "ready" };
     wireRuntimes();
     // Start page (Settings › General): "restore" keeps the saved layout, otherwise open the chosen page once.
