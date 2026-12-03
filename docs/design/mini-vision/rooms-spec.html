@@ -307,7 +307,7 @@ const cellsHtml = (cells, o) => cells.map((c, i) => (o.grips && i > 0 ? `<i clas
 const PARTS = {
   cell: ['Cell', 'One per column, sized by the pane weight. A tiny screen in the app tint: no real content is drawn, so nothing private reaches the sidebar. Click or press Enter to focus that pane.'],
   focus: ['Focus ring', 'The pane that has focus is ringed in its app colour. It is stored on the room as focus, so coming back puts focus where you left it.'],
-  grip: ['Seam (resize)', 'Drag, or focus and use Left and Right: it steps through the detents 25, 33, 50, 67 and 75 percent. Hold Alt to skip snapping. It stops at the minimum pane width. One drag is one undo step.'],
+  grip: ['Seam (resize)', 'Drag, or focus and use Left and Right: it steps through the detents 25, 33, 50, 67 and 75 percent. Hold ⌘ (Ctrl on Windows and Linux) to skip snapping. It stops at the minimum pane width. One drag is one undo step.'],
   glyph: ['App glyph', 'Names the pane without text. In the small miniature this is all a cell shows.'],
   title: ['Active tab title', 'Only in the big miniature. A private tab shows as "Private tab"; titles are never stored for private entries.'],
   dock: ['Dock band', 'The dock is part of the room. It spans the full width, or only the first column. Its top edge resizes like a seam.'],
@@ -396,7 +396,7 @@ mini.addEventListener('pointerdown', e => {
 document.addEventListener('pointermove', e => {
   if (!drag) return;
   let f = drag.f + (e.clientX - drag.x) / drag.px;
-  if (!e.altKey) { const d = DET.find(v => Math.abs(v - f) * drag.px < 6); if (d != null) f = d; }
+  if (!(e.metaKey || e.ctrlKey)) { const d = DET.find(v => Math.abs(v - f) * drag.px < 6); if (d != null) f = d; }
   setFrac(drag.i, f);
 });
 const endDrag = () => { if (drag) { drag.el.classList.remove('drag'); drag = null; } };
@@ -558,7 +558,7 @@ const S = [
   ['3', 'enterRoom controller', 'state/roomsStore.ts, state/store.ts hooks', 'Passes [] as closed so framesClosed never sees the old views; saves the old room first; one undo step; shared views keep their id; skipped apps give the toast; second enter ignored; no autosave of the transition frame; never save zero panes.'],
   ['4', 'Miniature component', 'frame/sidebar/Miniature.tsx, rooms.css', 'Roles and names; only the big one is interactive; 1, 2, 3 cells plus dock and notch; dimmed and missing-app states; reduced-motion CSS in the :root:not([data-motion="full"]) form. Thread CSS untouched.'],
   ['5', 'The Rooms body', 'frame/sidebar/Rooms.tsx, state/sidebarModel.ts, frame/Sidebar.tsx, Appearance.tsx, QuickStyle.tsx', 'Empty, one and many states; row order; All rooms over eight; hallway; aria-selected for the room. Update threadModel.test.ts expected ids and add Rooms to the layouts.ui test loop. continuity.ui.test.ts passes unedited.'],
-  ['6', 'Interactions', 'Miniature.tsx, Rooms.tsx, frame/sidebar/dnd.ts', 'Seam drag calls resizePair per frame and records once; detents and Alt; minimum stop; keyboard announces; drop zones give insert or swap:i; refused drop announces; moving a tab between rooms. dnd.ui.test.ts stays green.'],
+  ['6', 'Interactions', 'Miniature.tsx, Rooms.tsx, frame/sidebar/dnd.ts', 'Seam drag calls resizePair per frame and records once; detents and the skip-snap modifier (⌘ or Ctrl); minimum stop; keyboard announces; drop zones give insert or swap:i; refused drop announces; moving a tab between rooms. dnd.ui.test.ts stays green.'],
   ['7', 'Motion', 'ui/kit/src/flip.ts, tokens.css', 'flipRect gives translate and scale from rects; cancels a running flip; none under reducedMotion(); at most 8 keys animate. useFlip untouched. Adds --dur-room: 350ms.'],
   ['8', 'Create, rename, reorder, delete', 'Rooms.tsx, roomsStore.ts, commands.ts, Overlays.tsx', 'Suggestion appears once and never after Not now; Save names via suggestName and opens edit; rename Enter and Escape; delete then Undo restores position; palette commands exist; chord-collision test passes.'],
   ['9', 'Stacks, Tidy v1, migration chips', 'Rooms.tsx, rooms.ts', 'Pile membership is implicit; Tidy proposes only groups of 3 or more and creates nothing before Accept; pinned-layouts chip converts bundles only, once; Classic state untouched.'],

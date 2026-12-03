@@ -197,7 +197,7 @@ button.rq{border:0;cursor:pointer;padding:0;width:16px;height:16px;transition:tr
         <div class="c-bar"><div class="seg" id="c1-app" role="group" aria-label="App"></div><div class="seg" id="c1-mode" role="group" aria-label="Mode"><button type="button" data-m="install" aria-pressed="true">Adding it</button><button type="button" data-m="update" aria-pressed="false">Update asks for more</button><button type="button" data-m="installed" aria-pressed="false">Installed: revoke</button></div></div>
         <div class="c-pad"><div id="c1-map"></div><div id="c1-sen"></div></div>
         <div class="c1-cells" id="c1-4" aria-label="The request, in four cells"></div>
-        <div class="c-foot"><span class="mut" id="c1-sum" role="status"></span><button type="button" class="btn" id="c1-no">Don’t allow</button><button type="button" class="btn primary" id="c1-yes">Always for this app</button></div>
+        <div class="c-foot"><span class="mut" id="c1-sum" role="status"></span><button type="button" class="btn" id="c1-no">Don’t allow</button><button type="button" class="btn primary" id="c1-yes">Allow once</button></div>
       </div>
     </div>
     <div class="rationale">
@@ -382,7 +382,7 @@ button.rq{border:0;cursor:pointer;padding:0;width:16px;height:16px;transition:tr
       const a = apps[ai], o = mode === 'update' ? { add: a.up.add, d: a.up.d } : mode === 'installed' ? { rv: true } : {};
       map.innerHTML = U.touch(a, o); sen.innerHTML = mode === 'installed' ? '' : U.sentences(a, mode === 'update' ? o : {});
       const all = a.caps.concat(mode === 'update' ? a.up.add : []); const hot = all.filter(c => c.endsWith('+') || /^(bro|vault|pty|proc|mic|msg|portal|act)/.test(c)).length;
-      yes.textContent = mode === 'update' ? 'Always for the new areas' : mode === 'installed' ? 'Done' : 'Always for ' + a.n; no.textContent = mode === 'update' ? 'Don’t allow the new areas' : mode === 'installed' ? 'Don’t allow any of it' : 'Don’t allow';
+      yes.textContent = mode === 'update' ? 'Allow once for the new areas' : mode === 'installed' ? 'Done' : 'Allow once'; no.textContent = mode === 'update' ? 'Don’t allow the new areas' : mode === 'installed' ? 'Don’t allow any of it' : 'Don’t allow';
       $('#c1-4').innerHTML = [['What', mode === 'update' ? a.n + ' ' + a.up.v + ', +' + a.up.add.length + ' areas' : mode === 'installed' ? 'Revoke an area' : 'Add ' + a.n + ', ' + all.length + ' areas'], ['Where', 'Library · just you'], ['Cost', 'Free'], ['Undo', mode === 'installed' ? 'Undo for 10 minutes (tick it again)' : 'Undo for 30 days (its data stays)']].map(c => `<div><small>${c[0]}</small>${c[1]}</div>`).join('');
       sum.textContent = mode === 'update' ? `${a.n} ${a.up.v} adds ${a.up.add.length} areas. Nothing installs until you accept.` : mode === 'installed' ? 'Click a lit area to revoke it. The app is told at once.' : `${all.length} areas reachable, ${hot} sensitive. Everything else stays out of reach.`;
     };

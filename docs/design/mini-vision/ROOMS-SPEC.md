@@ -131,7 +131,7 @@ Pure functions exported from `state/rooms.ts` (each gets unit tests, section 8 s
 
 - **Rename:** F2 or double-click the name, or the row menu. Inline text field, Enter saves, Escape cancels, empty keeps the old name, 60 characters. Announce "Renamed to X".
 - **Reorder:** the list is recency-sorted (`visitedAt` descending) until the user places a room. Placing (drag the row, or Alt+Up / Alt+Down, the same chord the rest of the sidebar uses) sets `pinned:true` and `order`; pinned rooms sit above the rest in `order`. "Unpin" in the row menu returns it to recency. The current room is always drawn first as the big miniature, wherever it sits in the order.
-- **Delete:** row menu "Delete room" or Delete on a focused row. No confirm dialog. The room disappears, its tabs move to the hallway (they were never owned by the room), a toast "Deleted Docs and review. Undo" stays 8 s and `restoreRoom` puts it back with its id and position. Deleting the current room leaves the arrangement on screen as it is; the shell now shows "Loose" (section 4.6).
+- **Delete:** row menu "Delete room" or Delete on a focused row. No confirm dialog. The room disappears, its tabs move to the hallway (they were never owned by the room), a toast "Deleted Docs and review. Undo for 10 seconds" stays up and `restoreRoom` puts it back with its id and position. Deleting the current room leaves the arrangement on screen as it is; the shell now shows "Loose" (section 4.6).
 
 ### 3.5 What happens to tabs
 
@@ -242,7 +242,7 @@ All miniatures are `aria-hidden` except the big one, which is a `role="group"` n
 
 - Between every two neighbouring cells of the **big** miniature sits a `role="separator"` grip (`aria-orientation="vertical"`, `aria-label="Resize panes 1 and 2"`, `tabindex="0"`), 12 px hit area, 3 px visible bar at 32% inset that fades in on hover, focus or drag.
 - Drag: pointer capture on the grip; horizontal movement in miniature pixels is scaled to stage fraction; `resizePair(l, i, delta)` computes the new pair of weights; the real panes follow live through `applyWidths` on `requestAnimationFrame` (not per pointer event). The history entry is recorded once on release (`recordLayout`), so one drag is one undo step (limit 20, `layoutHistory.ts`).
-- Detents: weights snap to `[.25, 1/3, .5, 2/3, .75]` of the pair when within 6 miniature px. Hold Alt to bypass. A detent shows a 1 px tick at the grip.
+- Detents: weights snap to `[.25, 1/3, .5, 2/3, .75]` of the pair when within 6 miniature px. Hold ⌘ (Ctrl on Windows and Linux) to bypass. A detent shows a 1 px tick at the grip.
 - Minimum: no pane below `MIN_PANE` (280 px) of real width. The grip stops; the neighbour cell gets a short "min" tick, no error text.
 - Keyboard: Left/Right on the grip steps to the previous/next detent; Shift+Left/Right moves 2% of the pair; Home/End jump to the minimum and maximum. After each step announce "Panes 1 and 2: 50 percent, 50 percent" via `announce()`.
 - Dock: the band's top edge is a horizontal grip with the same behaviour using `DEFAULT_DOCK` (220) and `MIN_DOCK`.

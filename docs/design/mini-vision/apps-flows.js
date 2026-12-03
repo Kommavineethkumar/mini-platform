@@ -105,7 +105,7 @@ const btn = (l, c, x) => `<button type="button" class="ap-b ${c || ''}" ${x || '
 // The one approval card in its compact form: What, Where, Cost, Undo (language.html).
 const c4 = (w, wh, c, u, bad) => `<div class="ap-c4"><div><small>What</small>${w}</div><div><small>Where</small>${wh}</div><div><small>Cost</small>${c}</div><div${bad ? ' class="bad"' : ''}><small>Undo</small>${u}</div></div>`;
 const chip = (t, k) => `<span class="ap-chip ${k || ''}">${t}</span>`;
-const hue = n => { let h = 0; for (const c of String(n)) h = (h * 31 + c.charCodeAt(0)) % 360; return h; };
+const hue = n => { if (/^agent$/i.test(String(n))) return 28; let h = 0; for (const c of String(n)) h = (h * 31 + c.charCodeAt(0)) % 360; return h; };
 const av = n => `<span class="ap-av" style="background:hsl(${hue(n)} 52% 46%)" title="${esc(n)}">${esc(String(n).charAt(0))}</span>`;
 const who = n => `<span class="ap-line" style="gap:5px">${av(n)}${esc(n)}</span>`;
 const kbd = k => `<span class="ap-kbd">${k}</span>`;

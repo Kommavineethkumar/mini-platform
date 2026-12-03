@@ -52,8 +52,8 @@ const T = {
   ho: { t: 'Hotels near Indiranagar', l: 'H', c: '#c9694f', s: null, m: '12:35 PM', a: 'browser', u: 'stays.example/indiranagar' },
   rec: { t: 'Pad Thai recipe', l: 'S', c: '#d9923a', s: null, m: '11:50 AM', a: 'browser', u: 'saltandstove.example/pad-thai' },
   rec2: { t: 'Mango sticky rice', l: 'S', c: '#d9923a', s: null, m: '11:45 AM', a: 'browser', u: 'saltandstove.example/mango-sticky-rice' },
-  run1: { t: 'Summarising 6 PRs', l: 'A', c: '#7a5fd0', s: 'sidebar', m: '60%', a: 'agent', u: 'mini://agent/run/r1' },
-  run2: { t: 'Push audit-batch', l: 'A', c: '#7a5fd0', s: 'audit', m: 'waiting', a: 'agent', u: 'mini://agent/run/r2' },
+  run1: { t: 'Summarising 6 PRs', l: 'A', c: '#d0641f', s: 'sidebar', m: '60%', a: 'agent', u: 'mini://agent/run/r1' },
+  run2: { t: 'Push audit-batch', l: 'A', c: '#d0641f', s: 'audit', m: 'waiting', a: 'agent', u: 'mini://agent/run/r2' },
   lg: { t: 'Read Liquid Glass HIG', l: 'A', c: '#555a66', s: null, m: '9:05 AM', a: 'browser', u: 'developer.example/design/liquid-glass' },
   pri: { t: "Reply to Priya's review", l: 'G', c: '#3b414d', s: null, m: '8:50 AM', a: 'browser', u: 'github.com/mini/mini-platform/pull/209' }
 };
@@ -61,7 +61,7 @@ const APPS = {
   browser: { n: 'Browser', l: 'B', c: '#4f7fe0', v: 'var(--s-blue)', acts: ['New tab', 'Reopen closed tab', 'Downloads'] },
   editor: { n: 'Editor', l: 'E', c: '#2f9aa6', v: 'var(--s-teal)', acts: ['New file', 'Open recent', 'Go to symbol'] },
   notes: { n: 'Notes', l: 'N', c: '#d9a53a', v: 'var(--s-amber)', acts: ['New note', 'Daily note', 'Search notes'] },
-  agent: { n: 'Agent', l: 'A', c: '#7a5fd0', v: 'var(--s-purple)', acts: ['New chat', 'Runs', 'Rules'] },
+  agent: { n: 'Agent', l: 'A', c: '#d0641f', v: 'var(--s-orange)', acts: ['New chat', 'Runs', 'Rules'] },
   terminal: { n: 'Terminal', l: 'T', c: '#4a4f5c', v: 'var(--s-gray)', acts: ['New session', 'Split', 'Clear'] }
 };
 const RM = {
@@ -76,7 +76,7 @@ const RMV = () => Object.keys(RM).filter(x => !RM[x].hidden);
 const FAVS = [
   { k: 'mail', t: 'Mail', l: 'M', c: '#4d8ff0', b: 3 }, { k: 'cal', t: 'Calendar', l: 'C', c: '#d9783f' }, { k: 'gh', t: 'GitHub', l: 'G', c: '#3b414d' },
   { k: 'chat', t: 'Chat', l: 'C', c: '#3fa56b' }, { k: 'notes', t: 'Notes', l: 'N', c: '#d9a53a' }, { k: 'term', t: 'Terminal', l: 'T', c: '#4a4f5c' },
-  { k: 'agent', t: 'Agent', l: 'A', c: '#7a5fd0' }, { k: 'music', t: 'Music', l: 'M', c: '#cc4f86' }
+  { k: 'agent', t: 'Agent', l: 'A', c: '#d0641f' }, { k: 'music', t: 'Music', l: 'M', c: '#cc4f86' }
 ];
 const LOOSE = ['hig', 'wwdc', 'nav', 'fl', 'ho', 'rec', 'rec2', 'hn', 'wx'];
 

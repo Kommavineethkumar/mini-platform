@@ -437,7 +437,7 @@ const wt = (o = {}) => br(Object.assign({ pop: '' }, o));
 F('BRW-25', [
   () => wt({ more: true, menu: menu([['Share page…'], ['Live walkthrough…', '', 1, 1], ['Send research packet…']]) }),
   () => [wt({ more: true, menu: menu([['Live walkthrough…', '', 1, 1]]) }), 'Live walkthrough…'],
-  () => wt({ ov: card('Live walkthrough', `<label class="bx-lbl">Room name<input class="bx-in" value="Ferry review" aria-label="Room name"></label><div class="row"><span class="chip acc">Priya ✕</span><span class="chip acc">Jon ✕</span><span class="chip">＋ Invite</span></div>`, nx('Create room') + BK('Cancel')) }),
+  () => wt({ ov: card('Live walkthrough', `<label class="bx-lbl">Walkthrough name<input class="bx-in" value="Ferry review" aria-label="Walkthrough name"></label><div class="row"><span class="chip acc">Priya ✕</span><span class="chip acc">Jon ✕</span><span class="chip">＋ Invite</span></div>`, nx('Start walkthrough') + BK('Cancel')) }),
   () => wt({ ov: card('Share this page', `<p>You are the presenter. Teammates see each page you share, in their own browser.</p><div class="fl"><span class="dot g"></span><div class="g"><b>harbourline.example/ferry</b></div></div>`, nx('Share this page') ) }),
   () => wt({ pop: pop('top:4px;right:10px', 180, `<h4>Ferry review · live</h4>${['Priya · following', 'Jon · following'].map(t => mi(t, '')).join('')}<span class="hint">2 following this page</span>`) }),
   () => wt({ pop: pop('top:4px;right:10px', 180, `<h4>Ferry review · live</h4>${mi('Priya', 'following')}<span class="mi">Jon<small><button type="button" class="chip bad" data-flow-next style="border:0;cursor:pointer">Remove</button></small></span>`) }),

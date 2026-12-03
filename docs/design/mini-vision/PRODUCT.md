@@ -73,7 +73,7 @@ Shared parts that carry them: the four-cell approval card (What, Where, Cost, Un
 
 ### Settings (`settings.html`, 104 flows)
 - **Problem:** 143 settings is too many to browse and too few to ignore, and errors say things like ENOSPC.
-- **Concepts:** Change it by pointing (hold ⌥ and click any part); Materials, not themes (with Theme from a photo, checked for contrast); Classic, Dusk and Glass; Accessibility that previews on the real UI; Kind failures; The data receipt (what Mini kept today, forget per line); Hand-off (a visible thread from Mac to phone).
+- **Concepts:** Change it by pointing (hover any part and press ⌘, the Settings shortcut); Materials, not themes (with Theme from a photo, checked for contrast); Classic, Dusk and Glass; Accessibility that previews on the real UI; Pre-mended (with Kind failures as its copy rules); The data receipt (what Mini kept today, forget per line); Hand-off, superseded by Cairn (`mobile.html#cairn`).
 - **Build first:** Kind failures, cost S. One ErrorState layout reaches all 21 error states and every other area's failures.
 
 ## Build order

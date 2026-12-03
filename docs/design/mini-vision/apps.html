@@ -715,7 +715,7 @@
     $('cs-desks').addEventListener('click', e => { const c = e.target.closest('[data-c]'); if (!c) return; at[c.dataset.c] = idx; draw(); say(c.dataset.c + ' caught up to cue ' + (idx + 1) + '.'); });
     $('cs-min').addEventListener('click', e => {
       const b = e.target.closest('[data-m]'); if (!b) return; const m = mins[+b.dataset.m];
-      $$('.cs-tile').forEach(t => t.classList.toggle('src', t.dataset.app === m[1])); const shown = $$('.cs-tile.src').length;
+      document.querySelectorAll('.cs-tile').forEach(t => t.classList.toggle('src', t.dataset.app === m[1])); const shown = document.querySelectorAll('.cs-tile.src').length;
       say(shown ? 'Opened the source: ' + m[1] + ', ' + m[2] + '. It is lit on every desk that has it open.' : 'That source is not open on any desk right now; Mini reopens ' + m[1] + ' (' + m[2] + ') in the pane beside Notes.');
     });
     $('cs-card').addEventListener('click', e => { const a = e.target.closest('[data-a]'); if (!a) return; card = a.dataset.a === 'no' ? 'no' : 'ok'; if (card === 'ok') mins.push(['3 cards created on the Team board. Undo for 7 days.', 'Team board', 'Atlas', 2]); else mins.push(['Cards were not created. The draft stays in the minutes.', 'Team board', 'draft cards', 2]); draw(); say(card === 'ok' ? 'Allowed ' + (a.dataset.a === 'task' ? 'for this task' : 'once') + '. The cards exist and the minutes link to them.' : 'Not allowed. Nothing was created.'); });

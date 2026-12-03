@@ -439,7 +439,7 @@
       <div class="ctl2">
         <div class="cg"><span class="cl" aria-hidden="true">What you say</span><div class="seg" id="c5-u" role="group" aria-label="Sentence" style="flex-direction:column;align-items:stretch"><button type="button" data-k="0" aria-pressed="true" style="white-space:normal;text-align:left">Add to the weekly plan: review the Dusk contrast on Friday</button><button type="button" data-k="1" aria-pressed="false" style="white-space:normal;text-align:left">Ask Priya about the ferry notes</button><button type="button" data-k="2" aria-pressed="false" style="white-space:normal;text-align:left">Compare the two ferry fares</button></div></div>
         <div class="cg"><span class="cl" aria-hidden="true">Link to the Mac</span><div class="seg" id="c5-l" role="group" aria-label="Link"><button type="button" data-k="on" aria-pressed="true">Online</button><button type="button" data-k="off" aria-pressed="false">Offline</button></div></div>
-        <div class="mac5" id="c5-mac"><div><h5>Weekly plan</h5><ul id="c5-plan"><li>Ship the rail contrast fix</li><li>Book the harbour room</li></ul></div><div><h5>Ferry research</h5><ul id="c5-ferry"><li>Compare timetables</li><li>Note fares: 14 and 17</li></ul></div></div>
+        <div class="mac5" id="c5-mac"><div><h5>Weekly plan</h5><ul id="c5-plan"><li>Ship the rail contrast fix</li><li>Book the harbour venue</li></ul></div><div><h5>Ferry research</h5><ul id="c5-ferry"><li>Compare timetables</li><li>Note fares: 14 and 17</li></ul></div></div>
         <p class="say" id="c5-say" aria-live="polite"></p>
       </div>
     </div></div>
@@ -496,7 +496,7 @@
     <div class="stage"><div class="pc-grid">
       <div class="pcol"><div class="pf" id="c7" data-w="390">
         <div class="fx app"><div class="apb"><span id="c7-t">Notes</span></div>
-          <div class="apc"><div class="doc" data-x="notes"><h4>Weekly plan</h4><p>Ship the rail contrast fix.</p><p class="cur">Line 14: review the Dusk contrast</p><p>Book the harbour room.</p></div>
+          <div class="apc"><div class="doc" data-x="notes"><h4>Weekly plan</h4><p>Ship the rail contrast fix.</p><p class="cur">Line 14: review the Dusk contrast</p><p>Book the harbour venue.</p></div>
             <div class="doc" data-x="browser" hidden><h4>Ferry timetable</h4><p>Harbour line, 8:10 and 9:40.</p><p>Fares: 14 and 17.</p></div>
             <div class="doc" data-x="agent" hidden><h4>Agent &middot; Run 14</h4><div class="pbar"><i style="width:70%"></i></div><p>Step 3 of 5, checking contrast.</p></div>
             <p class="b" id="c7-pv" aria-live="polite"></p></div></div>
@@ -696,7 +696,7 @@ fit(); window.addEventListener('resize', fit); if (window.ResizeObserver) new Re
   const root = $('#c4'), rt = $('#c4-root'), split = $('#c4-split'), dv = $('#c4-dv'), side = $('#c4-side'); let room = 'plan', o = 'land', sideOpen = false, pct = 50, so = false, drag = false;
   const R = { plan: ['Weekly plan', ['notes', 'agent']], ferry: ['Ferry research', ['browser', 'notes']], dusk: ['Dusk review', ['agent', 'terminal']] };
   const H = {
-    notes: '<h5>Notes</h5><div class="doc"><h4>Weekly plan</h4><p>Ship the rail contrast fix.</p><p class="cur">Line 14: review the Dusk contrast</p><p>Book the harbour room.</p></div>',
+    notes: '<h5>Notes</h5><div class="doc"><h4>Weekly plan</h4><p>Ship the rail contrast fix.</p><p class="cur">Line 14: review the Dusk contrast</p><p>Book the harbour venue.</p></div>',
     browser: '<h5>Browser</h5><div class="doc"><h4>Ferry timetable</h4><p>Harbour line, 8:10 and 9:40.</p><p>Fares: 14 and 17.</p></div>',
     agent: '<h5>Agent</h5><div class="doc"><h4>Run 14</h4><div class="pbar"><i style="width:70%"></i></div><p>Step 3 of 5, checking contrast.</p></div>',
     terminal: '<h5>Terminal · on studio-mac &#8644;</h5><div class="term">$ npm run dev\nready on :3000</div><p class="b">The tablet runs no shell: this streams from your Mac.</p>'
@@ -727,7 +727,7 @@ fit(); window.addEventListener('resize', fit); if (window.ResizeObserver) new Re
 // ---- 8 · Cairn ----
 {
   const P = {
-    notes: { n: 'Notes · Weekly plan', pos: 'line 14', nexts: ['Review the Dusk contrast', 'Book the harbour room', 'Ship the rail contrast fix'], d: 'Nobody has edited it since you left.', h: '<h4>Weekly plan</h4><p>Ship the rail contrast fix.</p><p class="cur">Line 14: review the Dusk contrast</p><p>Book the harbour room.</p>' },
+    notes: { n: 'Notes · Weekly plan', pos: 'line 14', nexts: ['Review the Dusk contrast', 'Book the harbour venue', 'Ship the rail contrast fix'], d: 'Nobody has edited it since you left.', h: '<h4>Weekly plan</h4><p>Ship the rail contrast fix.</p><p class="cur">Line 14: review the Dusk contrast</p><p>Book the harbour venue.</p>' },
     browser: { n: 'Browser · Ferry timetable', pos: 'scroll 62 %', nexts: ['Compare the 9:40 fare with the 8:10', 'Check the Sunday timetable'], d: 'The 8:10 ferry is now marked delayed.', h: '<h4>Ferry timetable</h4><p>Harbour line, 8:10 and 9:40.</p><p class="cur">Fares: 14 and 17</p>' },
     agent: { n: 'Agent · Run 14', pos: 'step 3 of 5', nexts: ['Read the contrast result before approving step 4', 'Stop the run if step 4 asks to write'], d: 'Run 14 reached step 4: the 100 % check passed.', h: '<h4>Run 14</h4><div class="pbar"><i style="width:70%"></i></div><p class="cur">Step 3 of 5, checking contrast.</p>' },
     terminal: { n: 'Terminal · pomodoro-app', pos: 'npm run dev', nexts: ['Read the two new warnings', 'Restart the dev server'], d: 'The dev server still runs, with 2 new warnings.', h: '<h4>Terminal</h4><div class="term">$ npm run dev\nready on :3000</div><p class="b">Runs on studio-mac; this phone streams it.</p>' }
@@ -839,7 +839,7 @@ fit(); window.addEventListener('resize', fit); if (window.ResizeObserver) new Re
 // ---- 9 · Ink commands ----
 {
   const board = $('#ik-board'), svg = $('#ik-svg'), path = $('#ik-path'), cable = $('#ik-cable'), res = $('#ik-res'), logEl = $('#ik-log');
-  const N = ['Ship the rail contrast fix.', 'Line 14: review the Dusk contrast', 'Book the harbour room for Thursday.', 'Ferry fares: 14 and 17'];
+  const N = ['Ship the rail contrast fix.', 'Line 14: review the Dusk contrast', 'Book the harbour venue for Thursday.', 'Ferry fares: 14 and 17'];
   const st = { sel: 1, cut: {}, sent: [], pend: null, last: null, cable: null, rev: 0 };
   const log = [];
   const trim = t => t.length > 34 ? t.slice(0, 32) + '…' : t;
@@ -971,7 +971,7 @@ fit(); window.addEventListener('resize', fit); if (window.ResizeObserver) new Re
   const open = () => chips.map((c, i) => c[2] < 0 ? i : -1).filter(i => i >= 0);
   const load = () => { chips = cur().chips.map(c => [c[0], c[1], c[2]]); pick = open()[0] === undefined ? -1 : open()[0]; };
   function mac() {
-    ['plan', 'ferry'].forEach(r => { const ul = $('#c5-' + r), base = r === 'plan' ? ['Ship the rail contrast fix', 'Book the harbour room'] : ['Compare timetables', 'Note fares: 14 and 17']; ul.innerHTML = base.map(x => '<li>' + esc(x) + '</li>').join('') + (v === 'sent' && added && added.room === r ? '<li class="new">' + esc(added.line) + '</li>' : ''); });
+    ['plan', 'ferry'].forEach(r => { const ul = $('#c5-' + r), base = r === 'plan' ? ['Ship the rail contrast fix', 'Book the harbour venue'] : ['Compare timetables', 'Note fares: 14 and 17']; ul.innerHTML = base.map(x => '<li>' + esc(x) + '</li>').join('') + (v === 'sent' && added && added.room === r ? '<li class="new">' + esc(added.line) + '</li>' : ''); });
   }
   function render() {
     const u = cur(), rm = v === 'review' || v === 'sent' || v === 'queued' ? where() : null, un = open();

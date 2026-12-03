@@ -3,7 +3,7 @@
 {
 const E = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const e = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => E[c]);
-const hue = s => { let h = 0; for (const ch of String(s)) h = (h * 31 + ch.charCodeAt(0)) % 360; return h; };
+const hue = s => { if (/^agent$/i.test(String(s))) return 28; let h = 0; for (const ch of String(s)) h = (h * 31 + ch.charCodeAt(0)) % 360; return h; };
 const av = n => `<i class="av" style="--h:${hue(n)}" aria-hidden="true">${e(String(n).split(' ').map(w => w[0]).slice(0, 2).join(''))}</i>`;
 const ai = a => `<i class="ai" style="--h:${a.h}" aria-hidden="true">${e(a.n[0])}</i>`;
 const pl = (t, k) => `<span class="pl ${k || ''}">${t}</span>`;

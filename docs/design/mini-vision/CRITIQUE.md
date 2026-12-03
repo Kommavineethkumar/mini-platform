@@ -2,6 +2,8 @@
 
 Reviewer's brief: Vinny said of the earlier sidebar, "looks good, but not unique. I want something unique and should be better, and something that should surprise people." This holds every concept to that bar. Read: index, language, story, frontier, mobile, and the concept sections and flows of the nine area pages. Scores are mine, 1 to 5, and deliberately stingy: 5 means "nothing like it ships anywhere", and nothing in the hub earns a 5.
 
+> Historical note: sections 1 to 6 describe the hub before the revisions. Names there (Probation, One island, Hand-off) have since changed; see section 7 and PRODUCT.md.
+
 ## 1. Verdict
 
 The hub as a whole is polished-but-familiar with a handful of genuinely strange ideas inside it. It has one strong, coherent thesis (Mini shows its work: you see what the agent touches, asks come from the thing that asked, every yes can be taken back), and the pages are unusually consistent in tone and craft. But the thesis is delivered mostly as visualisation of features other products already have. Of 75 concepts, 34 score 2 or lower on Surprise, only 9 score 4, none scores 5, and the mean is 2.6 (Usefulness 3.3, Feasibility 3.3). The hub's own "build these first" five average 2.6 too: Rooms 3, Trust ledger 2, The bar knows the pane 3, Kind failures 2, What it can touch 3. That is the sharpest finding: the recommended path is the sensible path, and the sensible path is not the surprising one. Every concept carries a "Why it surprises" paragraph, so the hub grades itself generously (Quiet focus, Pick up where you were and Rooms on a tablet all claim surprise for features macOS and iPadOS ship today; one "Slide Over" is named with Apple's own term).
