@@ -268,3 +268,51 @@ Look again. A skeptic can judge it in 20 seconds on pages they read daily ("2 ch
 ### 7.6 Hub scores after the revisions
 
 Remove the 7 superseded concepts (Quiet focus, Focus dims, Pick up, Hand-off, The next thing, Policy you can read, Kind failures), add the 14: 82 concepts, Surprise 2.8 (was 2.6), Usefulness 3.4 (3.4), Feasibility 3.2 (3.3). Also dropping the 4 parked ones the index no longer lists (Chrome on demand, Tape, pond, org at a glance): 78 concepts, S 2.8, U 3.5, F 3.2. Concepts at S2 or lower fall from 34 to 27; at S4 rise from 9 to 13; still no 5. The build-first five, scored as pairs (sensible half plus the surprising half): Surprise 3.2 (was 2.6), Usefulness 4.3, Feasibility 3.3; the surprising halves alone average 3.6. Verdict: the pairings fix the surprise gap on paper, but the surprising halves are the ones the specs do not cover and the ones with the most contradictions above.
+
+## 8. Moonshots and the final ranking
+
+Method: read sections 1 to 7, moonshots.html (prose, the "what it needs" file paths and the four mocks' JS, traced by reading, nothing run) and listed the section ids of every page. Same scale as section 2, same stinginess. I re-scored; the page's own self-score is in the last column for comparison. Repo paths the page cites were not opened.
+
+### 8.1 The four, scored
+
+| Moonshot | S | U | F | Page said | Closest existing thing, honestly | Does "why nobody has this" hold? |
+| --- | :-: | :-: | :-: | :-: | --- | --- |
+| moonshots#stain | 4 | 5 | 3 | 4/5/4 | CaMeL (DeepMind, 2025: taint on values, blocked from tools), Perl taint mode, TaintDroid, Gmail look-alike warnings | Mostly. The mechanism is CaMeL's; the page names it. New and real: origin chips on the approval card and washing by dropping a clean value. F3 not 4: exact-match over address, URL and amount tokens is the easy half; "unplaceable counts as stained" will stain a lot, and the mock's vouch button is the warning-blindness hole the page itself fears. |
+| moonshots#bait | 3 | 3 | 4 | 4/3/4 | Thinkst Canarytokens, AWS honeytokens, research on decoy prompts | Only partly. A person-planted decoy is a Canarytoken; the new bit is freezing the run at the egress door instead of alerting afterwards. That is a good detail and a weak S4. It catches the careless thief and the page says so. The mock's summary run is scripted to send the bait verbatim, so the demo proves the plumbing, not the catch rate. |
+| moonshots#customs | 4 | 4 | 2 | 4/4/2 | Qubes OS domains, law-firm ethical walls, Claude and ChatGPT Projects, dual-LLM and quarantine patterns (the fresh run that sees only an approved string is a quarantined-context hand-off) | Holds on the interface, not on the idea. Nobody ships a wall around agent context drawn between Rooms with an edited customs note as the only crossing. But Rooms are specified and not built (ROOMS-SPEC), F2 is honest, and the same model provider serving both runs is the page's own hole. |
+| moonshots#leave-out | 3 | 3 | 3 | 3/4/3 | ContextCite (MIT, 2024), NotebookLM source toggles, Perplexity citations | Holds as written (after the fact, per-sentence diff, Keep is the answer) but the page gives itself U4 for a control that may lie. Its noise-floor test is the right defence and also the reason U is 3 until someone measures it. The mock's "19 becomes 22" is a hand-written function per source, not a re-derivation. |
+
+Mean of the four: S 3.5, U 3.75, F 3.0 (the 14 new concepts in 7.1: 3.3 / 3.6 / 2.9). Better than the second pass on Surprise, as intended.
+
+### 8.2 Does any earn a 5?
+
+No. Stain is the closest and is a 4 because its engine is published research; a 5 needs the part that is not. The one change that would earn it: make the stain a property of the value, not of the card. A stained address stays hatched when the agent writes it to a note, pastes it into another pane, or puts it in a draft, and a wash in any one place cleans every copy and rewrites the call that used it. That turns Stain from a better approval card into taint tracking you can see and handle across a whole desk, which only a host that owns panes, clipboard and dispatcher can do. (Customs earns it second, if the wall follows panes between Rooms and the second run is a separate provider session.)
+
+### 8.3 Final top ten, whole hub
+
+Ranked by Surprise x Usefulness, ties by Feasibility, using section 2 and 7.1 scores plus 8.1. Anchors checked against each page's section ids.
+
+| # | Concept | S x U | F | Anchor |
+| - | --- | :-: | :-: | --- |
+| 1 | Stain: wash a stained recipient | 20 | 3 | moonshots.html#stain |
+| 2 | Visible hands: grab to steer | 16 | 3 | agent.html#hands |
+| 3 | Kin: pull a thread | 16 | 3 | sidebar.html#kin |
+| 4 | Change it by pointing | 16 | 3 | settings.html#point |
+| 5 | Probation (needs the TRUST-SPEC rule 8 end date first) | 16 | 3 | agent.html#probation |
+| 6 | Passing paper: lend, give, copy | 16 | 2 | frontier.html#passing-paper |
+| 7 | Customs: a wall for what it remembers | 16 | 2 | moonshots.html#customs |
+| 8 | What it can touch | 15 | 4 | portal.html#touch |
+| 9 | Rooms | 15 | 3 | sidebar.html#rooms |
+| 10 | The bar knows the pane | 15 | 3 | command.html#bar |
+
+Notes: four more concepts also score 15 at F3 (Ask from where it asked, Replay, and at F2 One surface and Mini over everything); I took Rooms and the bar because the hub already builds them first, so rank 9 and 10 are a coin flip. Next in line at 12: Patch cables (frontier.html#patch-cables), Living seams (shell.html#living-seams), Tide (command.html#tide), Pointer tail (command.html#pointer-tail), X-ray (browse.html#xray), Rehearsed update (frontier.html#rehearsed-update), Fork the moment (frontier.html#fork-moment, F1). Bait and Leave it out score 9 and miss. Trust-spec.html#card and #ledger are specs for ideas above (Trust ledger scores 10), so they are not ranked separately. Still no 5 anywhere: hub means stay near S 2.8, with the top ten averaging S 3.7.
+
+### 8.4 The five-minute demo for a skeptic
+
+Only hub ideas, in this order. Each step needs the one before it to be believed.
+
+1. Look again (browse.html#look-again), 40 seconds. A page they read daily, "2 changes since Tuesday", Enter opens at the change. No agent, no setup, and it is the only step they can judge from their own habits. Say aloud that it stores page text for 30 days.
+2. Stain (moonshots.html#stain), 2 minutes. Let the agent find an address on a page, show the hatched recipient with Allow switched off, drop the right contact on it, then show the same send with a clean value costing nothing. The skeptic's question, "what if the page lies to the agent", is answered by the host, not by a better prompt. Then press "vouch" yourself and admit it is the weak spot.
+3. Visible hands, grab to steer (agent.html#hands), 2 minutes, closing on the Replay and undo ladder (agent.html#replay). Take the agent's hand mid-run, redirect it, then rewind the last step. It shows the same thesis from the other side: every yes can be taken back.
+
+Leave out of the five minutes: Patch cables (a skeptic will ask which real app has typed ports), Bait (best told as a story, weakest as a demo) and Customs (needs Rooms, which do not exist yet).

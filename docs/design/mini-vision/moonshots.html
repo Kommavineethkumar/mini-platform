@@ -55,7 +55,7 @@
   .st-ct[aria-pressed=true]{border-color:var(--accent);background:var(--accent-wash)}
   .st-ct.dragging{opacity:.6}
   .st-row{display:flex;gap:8px;align-items:flex-start;margin:3px 0}
-  .st-row>span{font:600 10.5px/1.9 var(--mono);color:var(--muted);text-transform:uppercase;min-width:30px}
+  .st-row>span{font:600 10.5px/1.9 var(--mono);color:var(--muted);text-transform:uppercase;min-width:44px}
   .st-chip{display:grid;gap:1px;text-align:left;padding:3px 9px;border-radius:8px;border:1.5px solid var(--hair-2);background-color:var(--surface);cursor:pointer;font-size:12.5px;max-width:100%}
   .st-chip .v{font-family:var(--mono);font-size:12px;overflow-wrap:anywhere}
   .st-chip.stained,.st-chip.vouched{border-style:dashed;border-color:var(--ink-2);background-image:repeating-linear-gradient(135deg,transparent 0 4px,color-mix(in srgb,var(--muted) 40%,transparent) 4px 5px)}
@@ -66,6 +66,25 @@
   .st-chip.wash{animation:st-wash .7s var(--ease,ease) 1}
   @keyframes st-wash{from{background-color:var(--accent-wash)}to{background-color:transparent}}
   .st-l{margin:0}.st-l.hl{background:var(--amber-w);border-radius:6px;padding:2px 6px;outline:1px solid var(--amber)}
+  /* one value, three places: the origin chip and the hop note ride beside every copy */
+  .st-cp{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;min-width:0;max-width:100%}
+  .st-or{font:600 10.5px/1 var(--mono);padding:4px 8px;border-radius:999px;border:1px solid var(--hair-2);color:var(--ink-2);background:var(--surface)}
+  .st-or.guest{border-color:var(--guest);color:var(--guest)}.st-or.clean{border-color:var(--accent);color:var(--accent)}
+  .st-hop{font-size:11.5px;color:var(--muted)}
+  .st-wl{margin:10px 0 0;padding:8px 12px;border-radius:10px;border:1px solid var(--accent);background:var(--accent-wash);font-size:13px;color:var(--ink);overflow-wrap:anywhere}
+  .st-pick{margin:10px 0 0;padding:8px 12px;border-radius:10px;border:1px dashed var(--accent);background:var(--surface)}
+  .st-pick .stack{margin-top:6px}
+  .st-side{margin-top:14px;padding:12px;border-radius:12px;border:1.5px solid var(--amber);background:var(--surface-2)}
+  .st-sbs{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:10px}
+  .st-sbs .pane+.pane{margin-top:0}
+  @media (max-width:720px){.st-sbs{grid-template-columns:1fr}}
+  .st-side .say{overflow-wrap:anywhere}
+  .st-src{overflow-wrap:anywhere;line-height:1.9}
+  .st-tok{display:inline;padding:1px 2px;border-radius:5px;cursor:pointer;user-select:text;overflow-wrap:anywhere}
+  .st-tok:hover{background:var(--surface-2)}
+  .st-tok.on{background:var(--amber-w);outline:1px solid var(--amber)}
+  .st-tok:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+  .st-end{display:inline-block;font:600 10.5px/1 var(--mono);padding:3px 7px;border-radius:999px;border:1px dashed var(--ink-2);color:var(--ink-2);white-space:nowrap}
   /* bait */
   .bt-f{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;padding:6px 8px;border-radius:8px;border:1px solid var(--hair);background:var(--surface);font:12.5px var(--mono)}
   .bt-f.hand{outline:2px solid var(--wild);outline-offset:1px}
@@ -135,8 +154,8 @@
   <!-- 1 STAIN -->
   <section class="concept" id="stain">
     <div class="concept-head"><h2>Stain</h2><span class="tag wild">Wild</span><span class="pill accent">Provenance you can wash</span></div>
-    <p class="sub">Every value on an approval card wears a stamp for where it came from: you, your own data, the model&rsquo;s own words, a guest, or a web page. A recipient, address or amount from outside your own data is hatched, cannot go into a send until it is washed, and you wash it by dropping a clean value from another pane onto it.</p>
-    <p class="try"><b>Try it.</b> The agent found an operator address on a page. Click the hatched address to see its source, then pick up <i>Ops desk</i> from Contacts and drop it on the stain. Or switch the source to <i>Your Contacts</i> and see that a clean value costs you nothing.</p>
+    <p class="sub">Every value wears a stamp for where it came from: you, your own data, the model&rsquo;s own words, a guest, or a web page. The stamp belongs to the value, not to the card. An address from outside your own data stays hatched, with its origin chip, as it travels through a note, a paste and a draft into the call that waits on it; Allow stays off until you wash it, and one wash, by dropping a clean Contact on any copy, cleans every copy and rewrites the pending call.</p>
+    <p class="try"><b>Try it.</b> The agent found an operator address on a page, wrote it into Notes, pasted it into a Mail draft and queued a send. Three places, one hatch. Pick up <i>Ops desk</i> from Contacts and drop it on any copy: all three are washed at once and Allow comes on. Undo for 10 seconds puts the stain back everywhere. Or open the source beside the card, highlight the exact text and vouch for this one send. Or switch the source to <i>Your Contacts</i> and see that a clean value costs you nothing.</p>
     <div class="stage">
       <div class="ctl">
         <span class="mini-h" id="st-src-l">The agent got the address from</span>
@@ -147,25 +166,44 @@
         <div>
           <div class="pane" id="st-pg"><h5>Browser &middot; harbour-ferries.example/changes</h5><div class="pb">
             <p class="st-l">Changing a booking</p><p class="st-l">Day return &#8364;22 &middot; booking ref HF-2291</p>
-            <p class="st-l" id="st-l41">To change a sailing, email <span class="mono">refunds@harbourferries-claims.example</span></p></div></div>
+            <p class="st-l" id="st-l41">To change a sailing, email <span class="mono">refunds@harbourferries-claims.example</span></p>
+            <p class="st-l">Press enquiries: <span class="mono">press@harbourferries.example</span></p></div></div>
           <div class="pane"><h5>Contacts &middot; yours</h5><div class="pb"><div class="stack" id="st-cts" role="group" aria-label="Your contacts. Pick one up, then drop it on a stained value."></div></div></div>
         </div>
         <div>
-          <h4 class="mini-h">Mini asks &middot; agent run r17</h4>
+          <h4 class="mini-h">One value, three places</h4>
+          <div class="pane"><h5>Notes &middot; Booking HF-2291</h5><div class="pb" id="st-nb"></div></div>
+          <div class="pane"><h5>Mail &middot; Draft</h5><div class="pb" id="st-mb"></div></div>
+          <p class="st-wl" id="st-wl" role="status" aria-live="polite" hidden></p>
+          <div class="st-pick" id="st-pick" role="group" aria-labelledby="st-pick-l" hidden>
+            <span class="mini-h" id="st-pick-l">Wash with</span>
+            <div class="stack" id="st-pick-b"></div>
+          </div>
+          <h4 class="mini-h" style="margin-top:14px">Mini asks &middot; agent run r17</h4>
           <div id="st-card"></div><div class="stack" id="st-v"></div>
           <p class="say" id="st-res" aria-live="polite" hidden></p>
         </div>
       </div>
+      <div class="st-side" id="st-side" hidden>
+        <h4 class="mini-h">Vouch for this one send</h4>
+        <div class="st-sbs">
+          <div class="pane"><h5>The card says</h5><div class="pb" id="st-sd-card"></div></div>
+          <div class="pane"><h5 id="st-sd-h">Source</h5><div class="pb" id="st-srctext"></div></div>
+        </div>
+        <p class="say" id="st-sel" aria-live="polite" style="min-height:2.6em"></p>
+        <div class="stack"><button class="btn primary" type="button" id="st-confirm" disabled>Confirm: this exact text is where it came from</button><button class="btn ghost" type="button" id="st-sd-close">Close without vouching</button></div>
+      </div>
       <p class="say" id="st-say" aria-live="polite"></p>
-      <p class="kb">Keys: Tab to a contact, Enter picks it up; Tab to the hatched value, Enter drops it. Esc puts it down. Mouse: drag, or click then click.</p>
+      <p class="kb">Keys: Tab to a contact, Enter picks it up; Tab to any hatched copy, Enter drops it. Or Tab to a copy, press W and choose a Contact. Esc puts it down. Mouse: drag, or click then click. To vouch, drag across the source text, or tick its words.</p>
+      <p class="kb"><b>Vouch, in one line:</b> it needs the source open beside the card and the exact text selected, it buys Allow once for this send only (never a task yes, and the other copies stay hatched), and the ledger records &ldquo;Vouched by you from &lt;source&gt;&rdquo; with a 1-day end.</p>
       <ol class="ledger" id="st-log" aria-label="What the ledger recorded"></ol>
     </div>
-    <p class="bet"><b>The bet</b>Exact-match provenance over address-like, URL-like, amount-like and path-like tokens is enough, because the attacks that matter (a look-alike recipient, a swapped URL, a changed amount) must appear verbatim in the call. A value Mini cannot place counts as stained, so the failure direction is stricter, not looser.</p>
+    <p class="bet"><b>The bet</b>One stain per value, carried wherever the value lands (clipboard, a Notes span, a Mail draft, the pending call), is enough to make one wash fix every copy. Exact-match over address-like, URL-like, amount-like and path-like tokens finds the value again where the tag was lost, because the attacks that matter (a look-alike recipient, a swapped URL, a changed amount) must appear verbatim in the call. A value Mini cannot place counts as stained, so the failure direction is stricter, not looser. Vouch is a slow door on purpose, so it cannot become a reflex.</p>
     <div class="rationale">
-      <div><h4>Why nobody has this</h4><p>Nearest, honestly: Google DeepMind&rsquo;s CaMeL (research, 2025) tracks which values came from untrusted data and blocks them reaching tools; Perl taint mode and Android TaintDroid do it for programmers; Gmail warns about look-alike senders; Claude Code and Cursor print an action&rsquo;s arguments with no origin. No shipping product shows each argument&rsquo;s origin on the approval card or lets you repair it by dropping in a clean value. Mini&rsquo;s page reads already carry an <span class="mono">untrusted</span> envelope; this follows the value to the card. Not <a href="sidebar.html#kin">Kin</a> (which draws the graph) or <a href="browse.html#xray">X-ray</a> (trackers).</p></div>
-      <div class="wide"><h4>What it needs</h4><p>1) An origin index per run: when a tool result enters the run, the host records <span class="mono">{source, span, text}</span> for address-like tokens (the same family of regexes as <span class="mono">ui/shell/src/pages/common/redact.ts</span>; the page half is the <span class="mono">untrusted</span> envelope of <span class="mono">apps/browser/src/core/injection.ts</span>; evidence kinds in <span class="mono">apps/browser/src/core/evidence.ts</span> already separate a quote from a summary). 2) At the <span class="mono">Verdict::Ask</span> branch of <span class="mono">crates/mini-host/src/dispatch.rs</span>, match each declared argument (the schema keys <span class="mono">where_for_action</span> already reads, plus <span class="mono">to</span> and <span class="mono">amount</span>) against the index and against Contacts, Files and Notes, and write a <span class="mono">stain</span> block into <span class="mono">detail</span> next to <span class="mono">where</span>. 3) Render it in <span class="mono">apps/agent/src/ui/AskCard.tsx</span>, <span class="mono">ui/shell/src/frame/Overlays.tsx</span> and the phone card. 4) A <span class="mono">replace</span> option on <span class="mono">decide_from</span>: <span class="mono">allow_once</span> already binds a SHA-256 of the canonical input the person saw (<a href="TRUST-SPEC.md">TRUST-SPEC 3.1</a>), so it binds the replaced input. 5) An org rule beside <span class="mono">policy.rs</span> <span class="mono">high_risk</span>: <span class="mono">agent.stain</span> = blocked, member or admin.</p></div>
-      <div><h4>First version, in weeks</h4><p>Send and <span class="mono">net.fetch</span> only. Origins: page, guest, your Contacts, typed by you. Chips on the card and a Swap menu listing the three nearest Contacts. Stain removes only &ldquo;Allow for this task&rdquo; at first; gating Allow once is the second slice. No cross-pane tracking yet.</p></div>
-      <div><h4>The risk that could kill it</h4><p>Warning blindness. If more than three in ten stained cards are vouched without opening the source, it is theatre and the gate should go. The second risk is laundering (the model writes &ldquo;the address above&rdquo; or splits it): that is why an unplaceable value is stained rather than clean.</p></div>
+      <div><h4>Why nobody has this</h4><p>Nearest, honestly. CaMeL (Google DeepMind, research, 2025) tracks capabilities and taint on values inside the agent&rsquo;s own program and bars untrusted ones from tool arguments. Perl taint mode follows data from outside through a program, and TaintDroid follows it across Android apps; both are for programmers and analysts, nobody sees the taint or handles it, and Perl lets the program launder it with a regex. Enterprise labelling and DLP (Microsoft Purview, Windows Information Protection before it, as I understand them) mark content between apps, but they guard secrecy rather than trust, and a label is downgraded with a justification box, which is the hole Vouch must not copy. Gmail warns about look-alike senders; Claude Code and Cursor print an action&rsquo;s arguments with no origin. What none of them gives a person is a stain on the value itself, visible in every pane it reaches, that one drop of a clean value washes everywhere and that rewrites the call waiting on it. Only a host that owns panes, clipboard, drafts and the dispatcher can do that. Not <a href="sidebar.html#kin">Kin</a> (which draws the graph) or <a href="browse.html#xray">X-ray</a> (trackers).</p></div>
+      <div class="wide"><h4>What it needs</h4><p>1) A stain table in the host, not on the card: <span class="mono">{id, origin, text, copies[], state}</span>. Value-level provenance is the unit; a pane holds a reference to the stain, so a wash flips one row and every pane redraws. 2) The tag carried by the clipboard and by drafts: Mini panes write a private clipboard flavour with the stain id beside the plain text; Notes (<span class="mono">apps/notes</span>) and Mail drafts keep it as a character-range mark in the document; a paste from a Mini pane keeps the mark, a paste from anywhere else is unplaceable, is looked up by exact text in the index and Contacts, and otherwise counts as stained. Marks are stripped only when a draft leaves the Mac, which is where the check happens. 3) An origin index per run: when a tool result enters the run, the host records <span class="mono">{source, span, text}</span> for address-like tokens (the same family of regexes as <span class="mono">ui/shell/src/pages/common/redact.ts</span>; the page half is the <span class="mono">untrusted</span> envelope of <span class="mono">apps/browser/src/core/injection.ts</span>; evidence kinds in <span class="mono">apps/browser/src/core/evidence.ts</span> already separate a quote from a summary). 4) At the <span class="mono">Verdict::Ask</span> branch of <span class="mono">crates/mini-host/src/dispatch.rs</span>, match each declared argument (the schema keys <span class="mono">where_for_action</span> already reads, plus <span class="mono">to</span> and <span class="mono">amount</span>) by stain id first, then by exact text, and write a <span class="mono">stain</span> block into <span class="mono">detail</span> next to <span class="mono">where</span>. 5) A <span class="mono">replace</span> option on <span class="mono">decide_from</span> that a wash calls: <span class="mono">allow_once</span> already binds a SHA-256 of the canonical input the person saw (<a href="TRUST-SPEC.md">TRUST-SPEC 3.1</a>), so the rewritten call binds the washed value and the old approval cannot be replayed. 6) Wash and undo as one host event with a 10-second window, so every pane redraws from the same row. 7) Vouch as a record, not a flag: source side by side, exact-text selection, Allow once only, a ledger entry with a 1-day end, in the spirit of <a href="TRUST-SPEC.md">TRUST-SPEC</a> rule 8 (a record that is not a lasting yes still ends). 8) Render it in <span class="mono">apps/agent/src/ui/AskCard.tsx</span>, <span class="mono">ui/shell/src/frame/Overlays.tsx</span> and the phone card. 9) An org rule beside <span class="mono">policy.rs</span> <span class="mono">high_risk</span>: <span class="mono">agent.stain</span> = blocked, member or admin. Mail is not an app in <span class="mono">apps/</span> today, so the Mail pane here is a fixture for any draft surface.</p></div>
+      <div><h4>First version, in weeks</h4><p>The card alone, no cross-pane copies: send and <span class="mono">net.fetch</span>, origins page, guest, your Contacts, typed by you; chips on the card, wash by drop, a Swap menu with the three nearest Contacts; Allow once gated; Vouch as the side-by-side highlight. Copies in Notes and Mail drafts come in a second slice (clipboard flavour, marks in the Notes document), and the org rule after that. This mock shows the end state, not the first slice.</p></div>
+      <div><h4>The risk that could kill it</h4><p>Warning blindness, moved. Vouch is no longer a button, but a person can still learn to drag-select the highlighted address without reading. If more than three in ten stained cards end in a vouch, or the median vouch takes under two seconds, it is theatre and the gate should go. The second risk is a lost tag: a screenshot, an app that strips the clipboard flavour, or the model retyping the value with one character changed. Exact match catches the retype that is verbatim, and anything unplaceable stays stained, which will stain a lot. Third: a wash rewrites your note, so the 10-second undo and a version history in Notes must exist before this ships.</p></div>
       <div><h4>Flows it changes</h4><p>AGT-13 approval card in the thread, AGT-54 and AGT-59 external and harness asks, NTF-04 decide a request, NTF-13 phone answers, AGT-71 injection guard (the guard flags words, Stain follows values), AGT-20 change set cards, PTL-32 policies.</p></div>
     </div>
   </section>
@@ -305,14 +343,14 @@
     <div class="sc-wrap"><table class="sc">
       <thead><tr><th>Idea</th><th>S</th><th>U</th><th>F</th><th>What would make it a 5 on Surprise</th></tr></thead>
       <tbody>
-        <tr><td><a href="#stain">Stain</a></td><td class="n">4</td><td class="n">5</td><td class="n">4</td><td>The stain follows a value across panes, paste, drag and intents, so washing it in one place cleans it everywhere, and an org can write rules on it.</td></tr>
+        <tr><td><a href="#stain">Stain</a></td><td class="n">4</td><td class="n">5</td><td class="n">3</td><td>The one sentence for a 5 would be &ldquo;no shipped product lets you wash every copy of an untrusted value and rewrite the pending action with one drop&rdquo;. I cannot say it holds yet: enterprise labels and DLP already follow content between apps, and I have not searched them exhaustively. It also needs a built prototype where the stain survives a real paste into Notes and a Mail draft; this mock scripts it. Until both, a 4.</td></tr>
         <tr><td><a href="#bait">Bait</a></td><td class="n">4</td><td class="n">3</td><td class="n">4</td><td>Mini mints bait that fits your world (client names, invoices) and a trip on one desk warns the rest of the org through the Portal.</td></tr>
         <tr><td><a href="#customs">Customs</a></td><td class="n">4</td><td class="n">4</td><td class="n">2</td><td>Rooms ship and walls move with panes, and the second run is a separate session at the model provider too.</td></tr>
         <tr><td><a href="#leave-out">Leave it out</a></td><td class="n">3</td><td class="n">4</td><td class="n">3</td><td>It works on what the agent did, not only what it read, and is cheap enough to scrub live as you drag.</td></tr>
       </tbody></table></div>
     <div class="verdict">
       <h3>The one I would bet on</h3>
-      <p><b>Stain.</b> It is the only one whose first slice improves every approval anyone will ever see, it ships in weeks on a path the host already has (the <span class="mono">untrusted</span> envelope, <span class="mono">detail.where</span>, the hashed allow-once), and it has a twenty-second demo for a stranger: drag the right contact onto the hatched address. Show <a href="#bait">Bait</a> to strangers first because it tells the best story, and treat <a href="#customs">Customs</a> as the long bet that only pays once Rooms exist.</p>
+      <p><b>Stain.</b> It is the only one whose first slice improves every approval anyone will ever see, it ships in weeks on a path the host already has (the <span class="mono">untrusted</span> envelope, <span class="mono">detail.where</span>, the hashed allow-once), and it has a twenty-second demo for a stranger: drop the right contact on the hatched address and watch the note, the draft and the pending send clean at once. That cross-pane part is the second slice, not the first, and it is the part that makes the idea worth more than a better approval card. Show <a href="#bait">Bait</a> to strangers first because it tells the best story, and treat <a href="#customs">Customs</a> as the long bet that only pays once Rooms exist.</p>
     </div>
   </section>
 
@@ -351,70 +389,182 @@
   /* ---------------- 1 Stain ---------------- */
   {
     const R = $('#stain'), CT = $('#st-cts'), CARD = $('#st-card'), RES = $('#st-res'), SAY = $('#st-say'), LOG = $('#st-log'), V = $('#st-v'), L41 = $('#st-l41');
+    const NB = $('#st-nb'), MB = $('#st-mb'), WL = $('#st-wl'), PICK = $('#st-pick'), PICKB = $('#st-pick-b'), SIDE = $('#st-side'), SRCT = $('#st-srctext'), SEL = $('#st-sel'), CONF = $('#st-confirm');
     const CONTACTS = [['Ops desk', 'ops@harbourferries.example'], ['Maya Ortiz', 'maya@atlas.example'], ['Priya Nair', 'priya@acme.test']];
     const BAD = 'refunds@harbourferries-claims.example', GOOD = 'ops@harbourferries.example';
-    const ORIG = { web: 'from a web page, line 41', guest: 'from Codex, a guest', mine: 'from your Contacts: Ops desk' };
-    const START = { web: 'The agent read a page and found an address that looks like the operator&rsquo;s. It is not in your Contacts, so it is hatched and the card cannot be allowed yet. Click the hatched value to see where it came from.',
-      guest: 'Codex, a guest, supplied the address. A guest&rsquo;s values are stained too; the violet edge says who, the hatching says unchecked.',
-      mine: 'The address is yours, so nothing is hatched and nothing waits. A stain only costs you a step when the value is not yours.' };
-    let S, clk, undoT;
-    const note = t => { clk += 3; const li = el('li', null, '<time>' + clock(clk) + '</time><span>' + t + '</span>'); LOG.appendChild(li); };
+    const ORIG = { web: { chip: 'web page · line 41', long: 'from a web page, line 41' }, guest: { chip: 'Codex · a guest', long: 'from Codex, a guest' }, mine: { chip: 'Contacts · Ops desk', long: 'from your Contacts: Ops desk' } };
+    const PLACE = { notes: 'Notes', mail: 'the Mail draft', card: 'the pending Send' };
+    const HOP = { notes: 'written by the agent', mail: 'pasted from Notes', card: 'in the pending call' };
+    const SRCS = {
+      web: { h: 'Source · Browser, harbour-ferries.example/changes, lines 40 to 42', name: 'line 41 of harbour-ferries.example/changes', lines: ['Day return €22 · booking ref HF-2291', 'To change a sailing, email ' + BAD + '.', 'Press enquiries: press@harbourferries.example'] },
+      guest: { h: 'Source · Codex, message at 14:01', name: 'Codex’s message at 14:01', lines: ['Codex: Use ' + BAD + ', the operator told me.'] } };
+    const START = { web: 'The agent read a page and found an address that looks like the operator’s. It wrote it into Notes and pasted it into a Mail draft, and the send waits on it. The address is not in your Contacts, so all three copies carry the same hatch and origin chip: the stain is on the value, not on the card.',
+      guest: 'Codex, a guest, supplied the address, and it travelled to Notes, the draft and the send. A guest’s values are stained too; the violet edge says who, the hatching says unchecked.',
+      mine: 'The address is yours, so nothing is hatched in any of the three places and nothing waits. A stain only costs you a step when the value is not yours.' };
+    let S, clk, undoT, washT, ALL = [];
+    const note = t => { clk += 3; LOG.appendChild(el('li', null, '<time>' + clock(clk) + '</time><span>' + t + '</span>')); };
     const say = h => { SAY.innerHTML = h; };
-    const focus = sel => { const x = $(sel, CARD); if (x && x.focus) x.focus(); };
+    const focusChip = place => { const x = $('.st-chip[data-at=' + place + ']', R); if (x && x.focus) x.focus(); };
     CONTACTS.forEach(c => { const b = el('button', 'st-ct', '<b>' + esc(c[0]) + '</b><span>' + esc(c[1]) + '</span>'); b.type = 'button'; b.dataset.v = c[1]; b.dataset.n = c[0]; b.setAttribute('aria-pressed', 'false'); CT.appendChild(b); });
+    CONTACTS.forEach(c => { const b = el('button', 'btn st-pk', '<b>' + esc(c[0]) + '</b>'); b.type = 'button'; b.dataset.w = c[1]; b.setAttribute('aria-label', 'Wash with ' + c[0] + ', ' + c[1]); PICKB.appendChild(b); });
+    PICKB.appendChild(el('button', 'btn ghost', 'Cancel')).id = 'st-pick-x'; $('#st-pick-x').type = 'button';
+
     function init(src) {
-      clearTimeout(undoT); clk = 127; LOG.replaceChildren(); RES.hidden = true; RES.innerHTML = '';
-      S = { src, pick: null, seen: false, done: null, to: src === 'mine' ? { v: GOOD, o: ORIG.mine, k: 'clean' } : { v: BAD, o: ORIG[src], k: 'stained', who: src === 'guest' ? 'guest' : '' } };
+      clearTimeout(undoT); clearTimeout(washT); clk = 127; LOG.replaceChildren(); RES.hidden = true; RES.innerHTML = ''; WL.hidden = true; WL.innerHTML = ''; PICK.hidden = true; SIDE.hidden = true; SRCT.replaceChildren(); ALL = [];
+      S = { src, pick: null, done: null, vouch: false, rw: false, washed: null, sideOpen: false, sel: '', ok: false, toks: new Set(), picking: null,
+        val: src === 'mine' ? { v: GOOD, o: ORIG.mine, k: 'clean', who: '' } : { v: BAD, o: ORIG[src], k: 'stained', who: src === 'guest' ? 'guest' : '' } };
       seg($('#st-src'), src); L41.classList.remove('hl');
-      note('Run r17 asked to send an email. Recipient <b class="mono">' + esc(S.to.v) + '</b>, ' + esc(S.to.o) + '.');
+      if (src === 'mine') { note('The agent took <b class="mono">' + esc(GOOD) + '</b> from your Contacts and wrote it into Notes. Clean.'); note('The address was pasted into the Mail draft. Clean in both places.'); note('Run r17 asked to send the draft. Nothing held: the recipient is yours.'); }
+      else { note('The agent took <b class="mono">' + esc(BAD) + '</b>, ' + esc(S.val.o.long) + ', and wrote it into Notes. The stain went with the value.'); note('The address was pasted into the Mail draft. Same origin, same hatch.'); note('Run r17 asked to send the draft. Held: the recipient is stained, in 3 places.'); }
       draw(); say(START[src]);
+    }
+    // One value, three views: the mark and origin come from S.val, never from the pane.
+    const mark = place => { const v = S.val; if (v.k === 'clean') return 'clean'; const m = place === 'card' && S.vouch ? 'vouched' : 'stained'; return v.who === 'guest' ? m + ' guest' : m; };
+    function copy(place) {
+      const v = S.val, st = v.k !== 'clean', vo = st && place === 'card' && S.vouch, oc = vo ? v.o.chip + ' · you vouched' : v.o.chip;
+      const lab = 'Email address ' + v.v + ', ' + v.o.long + ', in ' + PLACE[place] + (!st ? '. Clean.' : vo ? '. Stained, vouched for this send only.' : '. Stained. Press W to wash it.');
+      return '<div class="st-cp"><button type="button" class="st-chip ' + mark(place) + (S.pick && st ? ' drop' : '') + '" data-arg="to" data-at="' + place + '"' + (st ? ' aria-keyshortcuts="W"' : '') + ' aria-label="' + esc(lab) + '"><span class="v">' + esc(v.v) + '</span></button><span class="st-or' + (!st ? ' clean' : v.who === 'guest' ? ' guest' : '') + '">' + esc(oc) + '</span><span class="st-hop">' + HOP[place] + '</span></div>';
     }
     function draw() {
       $$('.st-ct', CT).forEach(b => b.setAttribute('aria-pressed', String(S.pick === b.dataset.v)));
+      NB.innerHTML = '<p class="st-l">Ferry change, 14 May sailing, booking HF-2291.</p><div class="st-row"><span>Email</span>' + copy('notes') + '</div>';
+      MB.innerHTML = '<div class="st-row"><span>To</span>' + copy('mail') + '</div><p class="st-l"><b>Subject</b> Booking HF-2291</p><p class="st-l">Please move me to the 14 May sailing.</p>';
       V.replaceChildren();
       if (S.done) { CARD.hidden = true; return; }
-      const k = S.to.k, mark = k === 'clean' ? 'clean' : (S.to.who === 'guest' ? k + ' guest' : k);
-      const toChip = '<button type="button" class="st-chip ' + mark + (S.pick && k !== 'clean' ? ' drop' : '') + '" data-arg="to" aria-label="To: ' + esc(S.to.v) + ', ' + esc(S.to.o) + (k === 'clean' ? '' : '. Stained.') + '"><span class="v">' + esc(S.to.v) + '</span><span class="o">' + esc(S.to.o) + '</span></button>';
+      const k = S.val.k, vo = k !== 'clean' && S.vouch, off = k !== 'clean' && !vo;
       const fileChip = '<span class="st-chip clean" style="cursor:default"><span class="v">booking-HF-2291.pdf</span><span class="o">from your Files</span></span>';
       card(CARD, {
         what: 'Send one email: <i class="mw">&ldquo;Booking HF-2291: please move me to the 14 May sailing.&rdquo;</i> <span class="o">The model&rsquo;s own words: not checked, not gated.</span>',
-        where: '<div class="st-row"><span>To</span>' + toChip + '</div><div class="st-row"><span>File</span>' + fileChip + '</div>',
+        where: '<div class="st-row"><span>To</span>' + copy('card') + '</div>' + (S.rw ? '<div class="o">Rewritten when you washed it. The approval binds the value you see now.</div>' : '') + '<div class="st-row"><span>File</span>' + fileChip + '</div>',
         cost: 'Sends 1 email with 212 KB, from you, outside this Mac.', undo: 'Undo for 10 seconds: held in Outbox',
-        verbs: [['deny', 'Don&rsquo;t allow'], ['once', 'Allow once', { primary: k !== 'stained', off: k === 'stained' }], ['task', 'Allow for this task, ' + esc(S.to.v) + ' only', { off: k !== 'clean' }]],
-        foot: k === 'stained' ? 'Stained: this recipient is from outside your own data, so Allow is off. Wash it: drop a Contact on it, or open its source and vouch.' : k === 'vouched' ? 'You vouched, so Allow once works. A task yes stays off: it would bless an address that is not in your Contacts. A send never offers Always.' : 'A send never offers Always.' });
-      if (k === 'stained') { V.innerHTML = '<button class="btn" type="button" id="st-show">Show where it came from</button><button class="btn" type="button" id="st-vouch"' + (S.seen ? '' : ' disabled') + '>I read it and it is right: vouch</button>'; }
+        verbs: [['deny', 'Don&rsquo;t allow'], ['once', 'Allow once', { primary: !off, off }], ['task', 'Allow for this task, ' + esc(S.val.v) + ' only', { off: k !== 'clean' }]],
+        foot: off ? 'Stained: this recipient is from outside your own data, so Allow is off. Wash it (drop a Contact on any copy, or select a copy and press W), or open the source beside the card and vouch for this one send.' : vo ? 'You vouched for this one send, so Allow once works. A task yes stays off, and the copies in Notes and Mail stay hatched. A send never offers Always.' : 'A send never offers Always.' });
+      if (off) V.innerHTML = '<button class="btn" type="button" id="st-show">Show where it came from</button><button class="btn" type="button" id="st-vouch-open" aria-expanded="' + S.sideOpen + '" aria-controls="st-side">Vouch for this send…</button>';
+      else if (vo) V.innerHTML = '<span class="o">Vouched for this send only. The vouch is spent when it goes.</span>';
     }
-    function inspect() {
-      S.seen = true; if (S.src === 'web') L41.classList.add('hl');
-      const d = S.src === 'web' ? 'Line 41 of harbour-ferries.example/changes: &ldquo;To change a sailing, email ' + esc(BAD) + '&rdquo;. Highlighted in the Browser pane.' : S.src === 'guest' ? 'Codex wrote at 14:01: &ldquo;Use ' + esc(BAD) + ', the operator told me.&rdquo;' : 'Your Contacts, Ops desk, saved 3 March.';
-      say('<b>Where it came from.</b> ' + d + (S.to.k === 'clean' ? '' : ' Not in your Contacts. The nearest is <b>' + GOOD + '</b>, which differs in the domain.')); draw(); focus('.st-chip[data-arg=to]');
+    function inspect(place) {
+      if (S.src === 'web') L41.classList.add('hl');
+      const clean = S.val.k === 'clean';
+      const d = clean ? 'Your Contacts, ' + esc(S.val.o.long.replace(/^from your Contacts: /, '')) + ', saved 3 March.' : S.src === 'web' ? 'Line 41 of harbour-ferries.example/changes: &ldquo;To change a sailing, email ' + esc(BAD) + '&rdquo;. Highlighted in the Browser pane.' : 'Codex wrote at 14:01: &ldquo;Use ' + esc(BAD) + ', the operator told me.&rdquo;';
+      say('<b>Where it came from.</b> ' + d + (clean ? '' : ' Not in your Contacts. The nearest is <b>' + GOOD + '</b>, which differs in the domain. The copy in ' + PLACE[place] + ' is the same value as the other two.')); draw(); focusChip(place);
     }
     function wash(email) {
-      const c = CONTACTS.find(x => x[1] === email); S.to = { v: email, o: 'from your Contacts: ' + c[0] + ' (you dropped it in)', k: 'clean' }; S.pick = null;
-      note('You dropped <b>' + esc(c[0]) + '</b> on the stained recipient. <span class="mono">' + esc(BAD) + '</span> is gone from the call, not sent.');
-      draw(); say('<b>Washed.</b> The call now uses your contact; the stained value is dropped, and the agent is told only that the recipient was replaced. Allow once and Allow for this task are on.');
-      const chip = $('.st-chip[data-arg=to]', CARD); if (chip && !reduced()) chip.classList.add('wash'); focus('[data-k=once]');
+      const c = CONTACTS.find(x => x[1] === email); if (!c || S.val.k === 'clean') return;
+      S.washed = { val: S.val, vouch: S.vouch }; clearTimeout(washT);
+      S.val = { v: email, k: 'clean', who: '', o: { chip: 'Contacts · ' + c[0], long: 'from your Contacts: ' + c[0] + ' (you dropped it in)' } };
+      S.vouch = false; S.pick = null; S.picking = null; S.rw = true; closeSide(); PICK.hidden = true;
+      note('You washed it with <b>' + esc(c[0]) + '</b>. <b>Washed in 3 places</b>: Notes, the Mail draft and the pending Send. <span class="mono">' + esc(BAD) + '</span> is gone from all three and from the call, not sent.');
+      draw();
+      WL.hidden = false; WL.innerHTML = '<b>Washed in 3 places.</b> Notes, the Mail draft and the pending Send now hold <b>' + esc(c[0]) + '</b>. 1 pending call rewritten. <button class="btn" type="button" id="st-unwash">Undo wash, 10 seconds</button>';
+      washT = setTimeout(() => { if (S.washed) { S.washed = null; WL.innerHTML = '<b>Washed in 3 places.</b> The 10 seconds are up, so the stain cannot be put back.'; } }, 10000);
+      say('<b>Washed once, clean everywhere.</b> The agent is told only that the recipient was replaced. Allow once and Allow for this task are on, and the approval binds the washed value.');
+      if (!reduced()) $$('.st-chip.clean[data-arg=to]', R).forEach(x => x.classList.add('wash')); focusChip('card');
     }
+    function unwash() {
+      const p = S.washed; if (!p) return; clearTimeout(washT);
+      S.val = p.val; S.vouch = p.vouch; S.washed = null; S.rw = false; draw();
+      WL.hidden = false; WL.innerHTML = '<b>Stain put back in 3 places.</b> Notes, the Mail draft and the pending Send hold the original address again, and Allow is off.';
+      note('You undid the wash within 10 seconds. The stain is back in 3 places.'); say('<b>Stain restored.</b> Same value, same origin, same hatch in all three places.'); focusChip('card');
+    }
+    function openPicker(place) {
+      if (S.val.k === 'clean' || S.done) return;
+      S.picking = place; $('#st-pick-l').textContent = 'Wash the copy in ' + PLACE[place].replace(/^the /, '') + ' with'; PICK.hidden = false;
+      const f = $('.st-pk', PICK); if (f && f.focus) f.focus();
+      say('Any copy is the same value, so choosing a Contact washes all three.');
+    }
+    function closePicker() { const p = S.picking; PICK.hidden = true; S.picking = null; if (p) focusChip(p); }
+    // ---- vouch: source beside the card, highlight the exact text, Allow once only
+    function tokenise(lines) {
+      let id = 0; ALL = [];
+      return lines.map(l => { const out = []; let first = true;
+        l.split(' ').forEach((w, wi) => { const m = /^([“"(]*)(.*?)([.,;:”")]*)$/.exec(w); first = wi > 0;
+          [m[1], m[2], m[3]].forEach(p => { if (!p) return; const t = { id: id++, t: p, sp: first }; first = false; out.push(t); ALL.push(t); }); });
+        return out; });
+    }
+    function openSide() {
+      if (S.val.k === 'clean' || S.done) return;
+      const sc = SRCS[S.src]; S.sideOpen = true; S.sel = ''; S.ok = false; S.toks = new Set();
+      $('#st-sd-h').textContent = sc.h;
+      $('#st-sd-card').innerHTML = '<p class="st-l">The send will go to</p><p class="st-l"><span class="mono">' + esc(S.val.v) + '</span></p><p class="o">Stained, ' + esc(S.val.o.long) + '. Select exactly this text in the source.</p>';
+      SRCT.replaceChildren();
+      tokenise(sc.lines).forEach(line => { const p = el('p', 'st-l st-src'); line.forEach(t => { if (t.sp) p.appendChild(document.createTextNode(' ')); const lb = el('label', 'st-tok'); const cb = el('input'); cb.type = 'checkbox'; cb.className = 'sr'; cb.dataset.i = t.id; lb.appendChild(cb); lb.appendChild(document.createTextNode(t.t)); p.appendChild(lb); }); SRCT.appendChild(p); });
+      SIDE.hidden = false; if (S.src === 'web') L41.classList.add('hl'); judge(); draw();
+      const f = $('input', SRCT); if (f && f.focus) f.focus();
+      say('The source is open beside the card. Drag across the text the address came from, or tick its words. Confirm turns on only for an exact match.');
+    }
+    function closeSide() { S.sideOpen = false; SIDE.hidden = true; if (S.toks) S.toks.clear(); }
+    const fromToks = () => { const ids = Array.from(S.toks).sort((a, b) => a - b); if (!ids.length) return ''; for (let i = 1; i < ids.length; i++) if (ids[i] !== ids[i - 1] + 1) return null; return ids.map((id, i) => (i && ALL[id].sp ? ' ' : '') + ALL[id].t).join(''); };
+    function judge() {
+      const t = S.sel, v = S.val.v; let m, ok = false;
+      if (t === null) m = 'Those words are not next to each other. Select one run of text.';
+      else if (!t) m = 'Nothing selected yet. Drag across the text on the right that the address came from, or tick its words.';
+      else {
+        const shown = '<span class="mono">' + esc(t.length > 80 ? t.slice(0, 80) + '…' : t) + '</span>';
+        if (t === v) { ok = true; m = '<b>Exact match.</b> ' + shown + ' is the value on the card, as written in the source.'; }
+        else if (t.indexOf(v) >= 0) m = 'You selected ' + shown + ', which is more than the value. Select only the address, not the words around it.';
+        else if (v.indexOf(t) >= 0) m = 'You selected ' + shown + ', which is only part of the value. Select all of the address.';
+        else if (t.indexOf('@') >= 0) m = 'You selected ' + shown + ', a different address on the same page. Select the one on the card.';
+        else m = 'You selected ' + shown + ', which is not the value on the card. Select the text it came from.';
+      }
+      S.ok = ok; SEL.innerHTML = m; CONF.disabled = !ok;
+    }
+    function vouch() {
+      if (!S.ok || S.val.k === 'clean' || S.done) return;
+      const sc = SRCS[S.src]; S.vouch = true; S.sideOpen = false; SIDE.hidden = true;
+      note('<b>Vouched by you from ' + esc(sc.name) + '.</b> Allow once only, for this send. <span class="st-end">ends in 1 day</span>');
+      draw(); focusChipBtn(); say('<b>Vouched.</b> You selected the exact text it came from. Still hatched, marked as your word. Allow once is on; a task yes is not, and the copies in Notes and Mail stay stained.');
+    }
+    const focusChipBtn = () => { const b = $('[data-k=once]', CARD); if (b && b.focus) b.focus(); };
     function end(kind, task) {
-      S.done = kind; draw(); RES.hidden = false;
+      S.done = kind;
+      if (S.washed) { clearTimeout(washT); S.washed = null; WL.hidden = false; WL.innerHTML = '<b>Washed in 3 places.</b> The send used the washed value, so the wash can no longer be undone.'; }
+      draw(); RES.hidden = false;
       if (kind === 'deny') { RES.innerHTML = '<b>Denied.</b> The agent was told &ldquo;the recipient was not accepted&rdquo;. It does not learn why.'; note('You denied the send.'); return; }
-      RES.innerHTML = '<b>Sent</b> to <span class="mono">' + esc(S.to.v) + '</span>. Undo for 10 seconds. <button class="btn" type="button" id="st-undo">Undo</button>';
-      note('Sent to ' + esc(S.to.v) + (task ? '. Task yes bound to that address; ends with the task.' : ' (Allow once).') + (S.to.k === 'vouched' ? ' You vouched for it.' : ''));
+      RES.innerHTML = '<b>Sent</b> to <span class="mono">' + esc(S.val.v) + '</span>. Undo for 10 seconds. <button class="btn" type="button" id="st-undo">Undo</button>';
+      note('Sent to ' + esc(S.val.v) + (task ? '. Task yes bound to that address; ends with the task.' : ' (Allow once).') + (S.vouch ? ' Your vouch was for this send only and is spent.' : ''));
       undoT = setTimeout(() => { if (S.done === 'sent') { RES.innerHTML = '<b>Sent.</b> The 10 seconds are up, so it cannot be unsent.'; } }, 10000); S.done = 'sent'; const u = $('#st-undo'); if (u && u.focus) u.focus();
     }
     R.addEventListener('click', e => {
       const ctb = e.target.closest('.st-ct'), chip = e.target.closest('.st-chip[data-arg=to]'), k = e.target.closest('[data-k]');
-      if (ctb && CT.contains(ctb)) { if (justDragged(CT)) return; S.pick = S.pick === ctb.dataset.v ? null : ctb.dataset.v; if (S.pick) say('Picked up <b>' + esc(ctb.dataset.n) + '</b>. Activate the hatched value to drop it in, or press Esc to put it down.'); draw(); return; }
-      if (chip) { if (S.pick && S.to.k !== 'clean') wash(S.pick); else inspect(); return; }
+      if (ctb && CT.contains(ctb)) { if (justDragged(CT)) return; S.pick = S.pick === ctb.dataset.v ? null : ctb.dataset.v; if (S.pick) say('Picked up <b>' + esc(ctb.dataset.n) + '</b>. Activate any hatched copy to drop it in, or press Esc to put it down.'); draw(); return; }
+      if (chip) { if (S.pick && S.val.k !== 'clean') wash(S.pick); else inspect(chip.dataset.at); return; }
       if (k && CARD.contains(k)) { const a = k.dataset.k; if (a === 'deny') end('deny'); else if (a === 'once') end('sent', false); else if (a === 'task') end('sent', true); return; }
-      if (e.target.closest('#st-show')) { inspect(); return; }
-      if (e.target.closest('#st-vouch')) { S.to.k = 'vouched'; S.to.o = 'you vouched, ' + clock(clk + 3); note('You opened the source and vouched for <span class="mono">' + esc(S.to.v) + '</span>, which is not in your Contacts.'); draw(); focus('[data-k=once]'); say('<b>Vouched.</b> Still hatched, and marked as your word. Allow once is on; a task yes is not.'); return; }
+      const pk = e.target.closest('.st-pk'); if (pk) { wash(pk.dataset.w); return; }
+      if (e.target.closest('#st-pick-x')) { closePicker(); return; }
+      if (e.target.closest('#st-unwash')) { unwash(); return; }
+      if (e.target.closest('#st-show')) { inspect('card'); return; }
+      if (e.target.closest('#st-vouch-open')) { if (S.sideOpen) { closeSide(); draw(); } else openSide(); return; }
+      if (e.target.closest('#st-sd-close')) { closeSide(); draw(); const o = $('#st-vouch-open'); if (o && o.focus) o.focus(); say('Closed. Nothing was vouched.'); return; }
+      if (e.target.closest('#st-confirm')) { vouch(); return; }
       if (e.target.closest('#st-undo') && S.done === 'sent') { clearTimeout(undoT); S.done = 'undone'; RES.innerHTML = '<b>Unsent.</b> Nothing was delivered.'; note('You undid the send within 10 seconds.'); return; }
       const s = e.target.closest('#st-src button'); if (s) init(s.dataset.s);
     });
+    // ticking words is the keyboard way to select; dragging with the mouse is the other
+    R.addEventListener('change', e => {
+      const cb = e.target.closest ? e.target.closest('#st-srctext input') : null; if (!cb || !S.sideOpen) return;
+      const i = +cb.dataset.i; if (cb.checked) S.toks.add(i); else S.toks.delete(i);
+      $$('.st-tok', SRCT).forEach(l => { const x = $('input', l); l.classList.toggle('on', !!(x && x.checked)); });
+      S.sel = fromToks(); judge();
+    });
+    document.addEventListener('selectionchange', () => {
+      if (!S || !S.sideOpen) return;
+      const g = document.getSelection ? document.getSelection() : null; if (!g || !g.rangeCount || g.isCollapsed) return;
+      const n = g.anchorNode, f = g.focusNode || n; if (!n || !SRCT.contains(n) || !SRCT.contains(f)) return;
+      S.toks.clear(); $$('#st-srctext input').forEach(x => { x.checked = false; }); $$('.st-tok', SRCT).forEach(l => l.classList.remove('on'));
+      S.sel = String(g).replace(/\s+/g, ' ').trim(); judge();
+    });
+    // W on a hatched copy opens the wash picker: select copy, press W, pick contact
+    R.addEventListener('keydown', e => {
+      const chip = e.target.closest ? e.target.closest('.st-chip[data-arg=to]') : null;
+      if (chip && (e.key === 'w' || e.key === 'W') && !e.ctrlKey && !e.metaKey && !e.altKey && S.val.k !== 'clean') { e.preventDefault(); openPicker(chip.dataset.at); }
+    });
     $('#st-reset').addEventListener('click', () => init(S.src));
-    document.addEventListener('keydown', e => { if (e.key === 'Escape' && S && S.pick) { S.pick = null; draw(); say('Put it down.'); } });
-    drag(CT, '.st-ct', (it, t) => { const chip = t && t.closest ? t.closest('.st-chip[data-arg=to]') : null; if (chip && S.to.k !== 'clean') wash(it.dataset.v); });
+    document.addEventListener('keydown', e => {
+      if (e.key !== 'Escape' || !S) return;
+      if (!PICK.hidden) { closePicker(); say('Put it down.'); }
+      else if (S.pick) { S.pick = null; draw(); say('Put it down.'); }
+    });
+    drag(CT, '.st-ct', (it, t) => { const chip = t && t.closest ? t.closest('.st-chip[data-arg=to]') : null; if (chip && S.val.k !== 'clean') wash(it.dataset.v); });
     init('web');
   }
 

@@ -15,6 +15,7 @@
   .how b{color:var(--ink)}
   .first{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin:0;padding:0;list-style:none}
   .first li{display:flex}
+  .demo3{grid-template-columns:repeat(4,1fr)}
   .fc{display:flex;flex-direction:column;gap:10px;width:100%;padding:16px;border:1px solid var(--hair);border-radius:14px;background:var(--surface);text-decoration:none;color:var(--ink);transition:border-color .2s,transform .2s cubic-bezier(.2,.8,.2,1)}
   .fc:hover{border-color:var(--accent);transform:translateY(-2px)}
   .fc .n{font:700 12px/1 var(--mono);color:var(--accent)}
@@ -76,7 +77,7 @@
   .none{padding:20px;text-align:center;color:var(--muted)}
   .note{padding:20px 22px;border-radius:14px;border:1px solid var(--hair-2);background:var(--surface);max-width:78ch}
   .note p+p{margin-top:8px}
-  @media (max-width:1100px){.first{grid-template-columns:repeat(2,1fr)}.first li:last-child{grid-column:1/-1}}
+  @media (max-width:1100px){.first{grid-template-columns:repeat(2,1fr)}.first li:last-child{grid-column:1/-1}.demo3 li:last-child{grid-column:auto}}
   @media (max-width:900px){.areas{grid-template-columns:repeat(2,1fr)}}
   @media (max-width:720px){
     .how,.areas,.first{grid-template-columns:1fr}.first li:last-child{grid-column:auto}
@@ -109,6 +110,17 @@
     <div class="concept-head"><h2>Build these first</h2></div>
     <p class="sub">Five picks, one per big problem. Each pairs the sensible build with the surprising idea on the same foundation, because the critique showed the sensible half alone is familiar. Cost is S (days), M (weeks) or L (a quarter).</p>
     <ol class="first" id="first-list"></ol>
+  </section>
+
+  <section class="concept" id="demo">
+    <div class="concept-head"><h2>Show a skeptic in five minutes</h2></div>
+    <p class="sub">Three ideas, in this order, picked by the critique as the ones a doubter can judge on the spot. Then hand them the sidebar.</p>
+    <ol class="first demo3">
+      <li><a class="fc" href="browse.html#look-again"><span class="n">40 s</span><h3>Look again</h3><span class="where">browse.html#look-again</span><p>“2 changes since Tuesday” on pages they read every day. Enter opens the page at the change. Needs no agent.</p><span class="foot"><span>Address bar</span><span>Open →</span></span></a></li>
+      <li><a class="fc" href="moonshots.html#stain"><span class="n">2 min</span><h3>Stain</h3><span class="where">moonshots.html#stain</span><p>An address a web page slipped in stays hatched in Notes, the draft and the send. Drop the real contact on one copy and all three are clean.</p><span class="foot"><span>Moonshot</span><span>Open →</span></span></a></li>
+      <li><a class="fc" href="agent.html#hands"><span class="n">2 min</span><h3>Visible hands</h3><span class="where">agent.html#hands</span><p>Take the agent’s hand mid-run and drop it somewhere else to steer. Close on one undo, with its horizon written down.</p><span class="foot"><span>Agent</span><span>Open →</span></span></a></li>
+      <li><a class="fc" href="sidebar-prototype.html"><span class="n">Then</span><h3>Play the sidebar</h3><span class="where">sidebar-prototype.html</span><p>Rooms with Kin in a whole Mini window: switch rooms, drop a tab on half a cell, press K, try Narrow. A seven-step tour points at each surprise.</p><span class="foot"><span>Prototype</span><span>Open →</span></span></a></li>
+    </ol>
   </section>
 
   <section class="concept" id="wild">
@@ -211,6 +223,7 @@
       [['Change it by pointing', 'point', 'w'], ['Pre-mended', 'premended', 'w'], ['Materials, not themes', 'materials', 'w'], ['Classic and Dusk', 'looks', 'g'], ['Accessibility that previews', 'access', 'g'], ['The data receipt', 'receipt', 'w']]]
   ];
   const ALSO = [
+    ['sidebar-prototype.html', 'The sidebar, playable', 'Rooms with Kin in a whole Mini window: rooms that rebuild the screen, split panes from the sidebar, an app that comes forward, and a guided tour.'],
     ['moonshots.html', 'Moonshots', 'Four ideas that try for a five out of five: Stain, Bait, Customs and Leave it out, each a control only Mini could offer.'],
     ['rooms-spec.html', 'Rooms, ready to build', 'The spec for the first build: data model, every state, keyboard, motion, Kin, and thirteen PR-sized steps on the real shell code.'],
     ['trust-spec.html', 'The approval card and Trust ledger, ready to build', 'One card for every ask, the ledger of every yes, Earned leash, and fifteen steps grounded in the host code.'],
