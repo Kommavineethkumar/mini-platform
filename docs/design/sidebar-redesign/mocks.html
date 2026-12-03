@@ -15,6 +15,7 @@
   --toast:light-dark(rgba(28,28,32,.93),rgba(246,246,248,.95));--toastink:light-dark(#f5f5f7,#111216);
   --c-blue:light-dark(#5b84d4,#7ba2f2);--c-orange:light-dark(#d68a3e,#eaa05e);--c-green:light-dark(#4a9c6a,#62bb85);
   --c-purple:light-dark(#8a70cf,#a98fe6);--c-gray:light-dark(#8a8d99,#8f92a0);
+  --c-amber:light-dark(#d9a53a,#eab94f);--c-teal:light-dark(#26a8b5,#4cc3d6);
 }
 :root[data-theme=light]{color-scheme:light}
 :root[data-theme=dark]{color-scheme:dark}
@@ -278,6 +279,61 @@ div.row{width:auto}
 .fx .ghost .kept,.fx .ghost .kept *{visibility:hidden}
 .flipping .fold>.fi{overflow:visible}
 
+/* ---------- E adaptive: scenario switcher, app header, pane map, row states ---------- */
+.scnrow{display:flex;align-items:center;gap:10px;max-width:100%;margin:-4px 0 16px}
+.scnrow>span{flex:none;font-size:12px;font-weight:600;color:var(--muted)}
+.scnwrap{min-width:0;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;padding:1px 1px 4px;margin:-1px -1px -4px}
+.scnwrap .seg{grid-auto-columns:max-content;width:max-content}
+.lens button{position:relative}
+.adot{position:absolute;top:4px;right:5px;width:5px;height:5px;border-radius:50%;background:var(--ac);pointer-events:none}
+.apph{display:flex;align-items:center;gap:8px;height:30px;padding:0 0 0 2px;flex:none}
+.apph .nm{flex:1;font-size:13px;font-weight:620;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.apph .ib{width:26px;height:26px;color:var(--muted)}
+.apph .ib:hover{color:var(--ink)}
+.pmap{display:flex;gap:3px;height:36px;flex:none}
+.pcell{flex:var(--w,1) 1 0;display:flex;align-items:center;gap:6px;padding:0 7px;border:0;border-radius:8px;background:var(--fill);box-shadow:inset 0 0 0 1px var(--hair);color:var(--ink2);font-size:11.5px;font-weight:500;text-align:left;overflow:hidden;transition:background-color .2s,box-shadow .2s}
+.pcell:hover{background:var(--fill2)}
+.pcell.f{background:color-mix(in srgb,var(--ac) 17%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ac) 55%,transparent);color:var(--ink);font-weight:600}
+.pcell.drop{background:color-mix(in srgb,var(--ac) 30%,transparent);box-shadow:inset 0 0 0 2px var(--ac)}
+.pcell .t{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pcell .fv{width:16px;height:16px}
+.dim{opacity:.55;transition:opacity .2s}
+.dim:hover,.dim:focus-visible{opacity:.92}
+.sb.e .row,.sb.e .run{-webkit-user-select:none;user-select:none}
+.sb.e .row.sel,.sb.e .run.sel{--rg:color-mix(in srgb,var(--ac) 45%,var(--selline));box-shadow:inset 0 0 0 1px var(--rg)}
+.run.sel{background:var(--sel)}
+.sb.e .br.open .bead{background:var(--ac);box-shadow:0 0 0 3px color-mix(in srgb,var(--ac) 28%,transparent)}
+.pm{display:grid;flex:none;color:var(--faint)}
+.pm.f{color:var(--ac)}
+/* the focused pane is the first column: its selection pill runs to the sidebar edge and joins the pane */
+.sb.e .row.join,.sb.e .run.join{margin-right:0;border-radius:7px 0 0 7px;box-shadow:inset 0 1px 0 var(--rg),inset 0 -1px 0 var(--rg),inset 1px 0 0 var(--rg)}
+.sb.jr .tl .fold{margin-right:-8px}
+.sb.jr .tl .fold .row{margin-right:8px;width:calc(100% - 8px)}
+.sb.jr .tl .fold .run{margin-right:8px}
+.sb.jr .tl .row.join{margin-right:-8px;width:calc(100% + 8px)}
+.sb.jr .tl .fold .row.join{margin-right:0;width:100%}
+.sb.jr .tl .fold .run.join{margin-right:0}
+.sb.dragging,.sb.dragging *{cursor:grabbing}
+.dgh{position:fixed;z-index:50;left:0;top:0;pointer-events:none;max-width:200px;padding:5px 10px;border-radius:8px;background:var(--toast);color:var(--toastink);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:0 8px 24px -6px rgba(0,0,0,.4)}
+/* split content */
+.cols{flex:1;display:flex;min-height:0}
+.pcol{position:relative;flex:1 1 0;display:flex;flex-direction:column;min-height:0;outline:0}
+.pcol+.pcol{border-left:1px solid var(--hair)}
+.pcol.f::after{content:"";position:absolute;inset:0;pointer-events:none;box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--ac) 42%,transparent)}
+.ph{height:32px;flex:none;display:flex;align-items:center;gap:7px;padding:0 12px;border-bottom:1px solid var(--hair);font-size:12px;font-weight:550}
+.ph .t{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ph .fv{width:16px;height:16px}
+.pb{flex:1;overflow:auto;padding:20px 22px;scrollbar-width:thin}
+.pb h3{margin:0 0 4px;font-size:19px;line-height:1.2;font-weight:680;letter-spacing:-.02em}
+.pb .u{margin-bottom:16px;color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pb .sk.hero{height:96px}
+.pb .cards{grid-template-columns:repeat(2,1fr)}
+.pb .sk.card{height:56px}
+.bub{max-width:82%;padding:10px 12px;border-radius:12px;background:var(--fill);margin:0 0 10px}
+.bub.me{margin-left:auto;background:color-mix(in srgb,var(--ac,var(--accent)) 14%,transparent)}
+.bub .sk{height:9px;margin:0 0 6px}
+.bub .sk:last-child{margin:0}
+
 /* ---------- content pane ---------- */
 .pane{margin:8px 8px 8px 0;border-radius:10px;background:var(--panel);box-shadow:0 0 0 .5px var(--hair2),0 1px 3px rgba(0,0,0,.10);display:flex;flex-direction:column;overflow:hidden;min-height:0}
 .tb{height:44px;flex:none;display:flex;align-items:center;gap:4px;padding:0 10px;border-bottom:1px solid var(--hair)}
@@ -322,6 +378,17 @@ div.row{width:auto}
     <button type="button" role="tab" data-dir="lens"><b>D</b>Lens</button>
   </nav>
 
+  <div class="scnrow" id="scnRow" hidden>
+    <span id="scnL">Scenario</span>
+    <div class="scnwrap"><div class="seg" id="scn" role="group" aria-labelledby="scnL">
+      <button type="button" data-scn="browser" aria-pressed="true">Browser</button>
+      <button type="button" data-scn="notes" aria-pressed="false">Notes</button>
+      <button type="button" data-scn="agent" aria-pressed="false">Agent</button>
+      <button type="button" data-scn="split" aria-pressed="false">Split: Browser + Notes</button>
+      <button type="button" data-scn="split3" aria-pressed="false">Split: 3 panes</button>
+    </div></div>
+  </div>
+
   <main class="stage" role="tabpanel">
     <div class="win" id="win">
       <aside class="sb" id="sb" aria-label="Sidebar mock">
@@ -333,6 +400,8 @@ div.row{width:auto}
         </div>
         <div class="sb-top">
           <button class="search" type="button" data-toast="Search is not wired in this mock"><span data-ic="search"></span><span class="t">Search, open or ask</span><kbd>⌘K</kbd></button>
+          <div class="apph" id="appHead" hidden></div>
+          <div class="pmap" id="pmap" role="group" aria-label="Open panes" hidden></div>
           <div class="seg lens" id="lensSlot" role="group" aria-label="Group by" hidden></div>
           <div class="pins" id="pins"></div>
         </div>
@@ -347,13 +416,14 @@ div.row{width:auto}
         <div class="toast" id="toast" role="status" aria-live="polite"></div>
       </aside>
       <section class="pane" id="pane" aria-label="Page preview">
-        <div class="tb">
+        <div class="tb" id="tb">
           <button class="ib" type="button" aria-label="Back" data-ic="back"></button>
           <button class="ib" type="button" aria-label="Forward" data-ic="fwd"></button>
           <div class="addr"><span data-ic="lock"></span><span id="addr"></span></div>
           <button class="ib" type="button" aria-label="Share" data-ic="share"></button>
         </div>
         <div class="pg" id="pg"></div>
+        <div class="cols" id="cols" hidden></div>
       </section>
     </div>
   </main>
@@ -368,6 +438,7 @@ div.row{width:auto}
     </dl>
     <p class="bt"><b>Best for:</b> <span id="nBest"></span></p>
     <p class="bt"><b>Trade-off:</b> <span id="nTrade"></span></p>
+    <p class="bt" id="nTryWrap" hidden><b>Try:</b> <span id="nTry"></span></p>
   </section>
   <p class="foot-note">Sample content. Mock only; nothing here is wired to Mini yet.</p>
 </div>
@@ -417,13 +488,18 @@ const D={
     {id:'wx',title:'Weather',url:'weather.example/local',l:'W',c:'#4e9ad9',last:P(14,36),kind:'web'}
   ],
   runs:[
-    {id:'r1',stack:'sidebar',lines:['Summarising 6 PRs','Summarising 6 PRs · reading #212','Summarising 6 PRs · 3 of 6 done','Summarising 6 PRs · drafting digest'],pct:60},
-    {id:'r2',stack:'audit',lines:['Waiting for approval: push audit-batch'],needs:true}
+    {id:'r1',stack:'sidebar',name:'Summarising 6 PRs',lines:['Summarising 6 PRs','Summarising 6 PRs · reading #212','Summarising 6 PRs · 3 of 6 done','Summarising 6 PRs · drafting digest'],pct:60},
+    {id:'r2',stack:'audit',name:'Push audit-batch',lines:['Waiting for approval: push audit-batch'],needs:true}
   ],
-  later:[{title:"Reply to Priya's review",when:'Tonight'},{title:'Read Liquid Glass HIG',when:'Tomorrow 9:00'}]
+  later:[{title:"Reply to Priya's review",when:'Tonight'},{title:'Read Liquid Glass HIG',when:'Tomorrow 9:00'}],
+  /* items that live in an app but in no stack (only direction E lists them) */
+  notesX:[{id:'sn',title:'Standup Dec 3',url:'mini://notes/standup-dec-3',l:'N',c:'#d9a53a',last:P(14,20),kind:'notes',appId:'notes'}],
+  agent:[
+    {id:'ch1',title:'Chat: sidebar ideas',url:'mini://agent/chat/sidebar-ideas',l:'A',c:'#26a8b5',last:P(14,32),kind:'chat',appId:'agent'},
+    {id:'se1',title:'Session: Mini repo',url:'mini://agent/session/mini-repo',l:'A',c:'#26a8b5',last:P(13,20),kind:'session',appId:'agent'}]
 };
 const NOTES={
-  combined:{t:'E · Thread + Lens',rec:true,idea:"Thread's timeline is the home view. One tap re-sorts the same rows by stack or as a flat tab list, and they slide into place, so you never lose track of a tab.",day:'The spine, Now marker, earlier hours folding, Later',stacks:'Beads, the Stacks lens, Tidy',arc:'Favourites, rows, the Tabs lens',best:'One sidebar that still lets you see your work three ways.',trade:'One more control at the top than plain Thread.'},
+  combined:{t:'E · Thread + Lens',rec:true,idea:"Thread's timeline is the home view. One tap re-sorts the same rows by stack or as a flat tab list, and they slide into place, so you never lose track of a tab. It also adapts: the sidebar follows the open app (its header and quick actions, a default lens and an accent, with other apps' rows stepping back) and follows split panes (a map of the panes above the list, and a column mark on every row that is on screen).",day:'The spine, Now marker, earlier hours folding, Later',stacks:'Beads, the Stacks lens, Tidy',arc:'Favourites, rows, the Tabs lens',best:'One sidebar that still lets you see your work three ways.',trade:'One more control at the top than plain Thread.',try:'The scenario switcher above the window: Browser, Notes and Agent change the app header, the default lens and which rows step back; Split: Browser + Notes and Split: 3 panes add the pane map and the column marks. Click a pane or a map cell to move focus, click another lens to keep it for that app, or drag a row onto a map cell (mouse) to swap that pane.'},
   thread:{t:'A · Thread',idea:'Stacks hang on a single time spine, newest at the top. The stack you are in is open; the others fold to one row each and fade as the day goes on. Tap Now to open the 24-hour ribbon from Ribbon and scrub back through the day.',day:'The spine and Now marker, earlier hours fade and fold',stacks:'Each stack is one bead on the spine; the focused one opens',arc:'Rows, folders, favourites grid',best:'People who work in a few stacks a day and want to see when they last touched each one.',trade:'Time order means a stack moves down the spine once you leave it.'},
   deck:{t:'B · Deck',idea:'Each stack is a card you swipe between, like Arc spaces. The current card holds its tabs and agent run; its neighbours peek at the edges, and a dock of chips jumps straight to any stack.',day:'A small "active today" strip in each card\'s header',stacks:'The deck itself; neighbouring cards peek at the edges',arc:'Tabs inside the card, pinned favourites above the deck',best:'Working on one stack at a time with nothing else in view.',trade:'Hides every stack but one, and the swipe overlaps the gesture already used for workspaces.'},
   ribbon:{t:'C · Ribbon',idea:'A 24-hour ribbon on top drives the list below it. Bars show activity per hour, coloured by stack. Drag the window back in time to see what was open, then restore that set in one click.',day:'The ribbon: activity per hour, coloured by stack; drag back in time to see and restore what was open',stacks:'Stacks under the ribbon as coloured groups',arc:'Folder rows',best:'"What was I doing at 10?" and putting a whole earlier set of tabs back.',trade:'The ribbon costs about 60 px of height, and quiet hours leave the list nearly empty.'},
@@ -454,6 +530,27 @@ D.stacks.forEach(s=>s.tabs.forEach(t=>{t.stack=s.id;t.sc=SC(s);ALL[t.id]=t}));
 D.loose.forEach(t=>{t.stack=null;t.sc='transparent';ALL[t.id]=t});
 const ALLTABS=[].concat(...D.stacks.map(s=>s.tabs),D.loose);
 
+/* ---------- E: apps, per-app items, scenarios ---------- */
+const APPS={
+  browser:{name:'Browser',l:'B',c:'#4f7fe0',v:'var(--c-blue)',lens:'day',acts:[['plus','New tab'],['undo','Reopen closed tab'],['down','Downloads']]},
+  notes:{name:'Notes',l:'N',c:'#d9a53a',v:'var(--c-amber)',lens:'stacks',acts:[['edit','New note'],['cal','Daily note'],['search','Search notes']]},
+  agent:{name:'Agent',l:'A',c:'#26a8b5',v:'var(--c-teal)',lens:'tabs',acts:[['chat','New chat'],['play','Runs'],['rules','Rules']]}
+};
+ALLTABS.forEach(t=>{t.appId=t.kind==='notes'?'notes':'browser'});
+D.favs.forEach(f=>{ALL[f.id].appId=f.id==='f:notes'?'notes':f.id==='f:agent'?'agent':'browser'});
+D.notesX.concat(D.agent).forEach(t=>{t.stack=null;t.sc='transparent';t.grp='extras';ALL[t.id]=t});
+D.runs.forEach(r=>{ALL['run:'+r.id]={id:'run:'+r.id,title:'Run: '+r.name,url:'mini://agent/run/'+r.id,l:'A',c:APPS.agent.c,kind:'run',appId:'agent',stack:r.stack}});
+/* in Stacks, an app's own items (in no stack) form a group of their own, pseudo-stacks that reuse the stack helpers */
+const APPGRP={notes:{id:'app-notes',name:'Notes',color:'amber',app:'notes',tabs:D.notesX},agent:{id:'app-agent',name:'Agent',color:'teal',app:'agent',tabs:D.agent}};
+const SCN={
+  browser:{hash:'combined',focus:0,panes:[{app:'browser',item:'pr',w:1}]},
+  notes:{hash:'combined-notes',focus:0,panes:[{app:'notes',item:'dn',w:1}]},
+  agent:{hash:'combined-agent',focus:0,panes:[{app:'agent',item:'ch1',w:1}]},
+  split:{hash:'combined-split',focus:0,panes:[{app:'browser',item:'pr',w:1.4},{app:'notes',item:'dn',w:1}]},
+  split3:{hash:'combined-split3',focus:0,panes:[{app:'browser',item:'pr',w:1.2},{app:'notes',item:'dn',w:1},{app:'agent',item:'ch1',w:.9}]}
+};
+const SCN_BY_HASH={};Object.keys(SCN).forEach(k=>SCN_BY_HASH[SCN[k].hash]=k);
+
 /* ---------- icons ---------- */
 const I={
   search:'<circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/>',
@@ -471,45 +568,96 @@ const I={
   x:'<path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/>',
   plus:'<path d="M8 3.5v9M3.5 8h9"/>',
   chevL:'<path d="M10 3.5L5.5 8 10 12.5"/>',chevR:'<path d="M6 3.5L10.5 8 6 12.5"/>',
-  wave:'<path d="M3 11V8M6 11V5M9 11V7M12 11V4"/>'
+  wave:'<path d="M3 11V8M6 11V5M9 11V7M12 11V4"/>',
+  undo:'<path d="M4.5 6.5H10a3 3 0 0 1 0 6H6.5"/><path d="M6.5 3.5l-3 3 3 3"/>',
+  down:'<path d="M8 3v7M5 7.5l3 3 3-3"/><path d="M3.5 13h9"/>',
+  edit:'<path d="M3 13l.7-2.8 6.6-6.6a1.3 1.3 0 0 1 1.8 0l.3.3a1.3 1.3 0 0 1 0 1.8L5.8 12.3z"/><path d="M9.2 4.8l2 2"/>',
+  cal:'<rect x="2.5" y="3.5" width="11" height="10" rx="2"/><path d="M2.5 6.5h11M5.5 2v3M10.5 2v3"/>',
+  chat:'<path d="M3 5a1.5 1.5 0 0 1 1.5-1.5h7A1.5 1.5 0 0 1 13 5v4.5a1.5 1.5 0 0 1-1.5 1.5H7.5L4.5 13.5V11A1.5 1.5 0 0 1 3 9.5z"/>',
+  play:'<circle cx="8" cy="8" r="5.5"/><path d="M6.8 5.8l3.4 2.2-3.4 2.2z"/>',
+  rules:'<path d="M6 4.5h7M6 8h7M6 11.5h7"/><path d="M3 4.5h.01M3 8h.01M3 11.5h.01"/>'
 };
 const ic=(n,s=16)=>`<svg class="ic" width="${s}" height="${s}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[n]}</svg>`;
 
 /* ---------- state ---------- */
 const st={dir:'combined',tab:'pr',open:'sidebar',laterOpen:false,ribbonOpen:false,looseOpen:false,earlierOpen:false,
-  lensBy:{lens:'tabs',combined:'day'},deck:0,win:{s:NOW-60,e:NOW},
-  fold:{'lens:audit':true,'lens:earlier':true,'lens:dearlier':true,'lensS:prep':true,'eS:audit':true,'eS:webkit':true,'eS:prep':true,'eS:loose':true,'eT:earlier':true}};
-const isDay=()=>st.dir==='thread'||(st.dir==='combined'&&st.lensBy.combined==='day');
+  lensBy:{lens:'tabs'},deck:0,win:{s:NOW-60,e:NOW},
+  userLens:{},extrasOpen:undefined,e:{scn:'browser',dirty:false,focus:0,panes:[]},
+  fold:{'lens:audit':true,'lens:earlier':true,'lens:dearlier':true,'lensS:prep':true,'eS:audit':true,'eS:webkit':true,'eS:prep':true,'eS:loose':true,'eT:earlier':true,'eS:app-notes':true,'eS:app-agent':true}};
+/* E's adaptive state: st.e holds the scenario's panes (app, item, width weight) and which one is focused;
+   the lens is the person's own choice for the focused app, else that app's default (st.userLens) */
+const E_=()=>st.dir==='combined';
+const focusApp=()=>st.e.panes[st.e.focus].app, focusItem=()=>st.e.panes[st.e.focus].item;
+const onScr=a=>st.e.panes.some(p=>p.app===a), paneIdx=id=>st.e.panes.findIndex(p=>p.item===id);
+const lensOf=d=>d==='combined'?(st.userLens[focusApp()]||APPS[focusApp()].lens):st.lensBy[d];
+const curSel=()=>E_()?focusItem():st.tab;
+const isDay=()=>st.dir==='thread'||(st.dir==='combined'&&lensOf('combined')==='day');
 const sb=$('#sb'),body=$('#body');
-let tT=0,liveN=0,rbKey='',flipN=0;
+let tT=0,liveN=0,rbKey='',flipN=0,colSig='',mapSig='';
+/* open the groups that hold what is on screen, so a pane's row is never hidden in a folded group */
+function revealOnScreen(){
+  st.e.panes.forEach(p=>{
+    const t=ALL[p.item];if(!t)return;
+    const k=t.stack?'eS:'+t.stack:t.grp?'eS:app-'+t.appId:D.loose.some(l=>l.id===t.id)?'eS:loose':null;
+    if(k)st.fold[k]=false;
+    if(APPGRP[p.app])st.fold['eS:app-'+p.app]=false;
+  });
+}
+function loadScn(k){
+  const s=SCN[k];
+  st.e={scn:k,dirty:false,focus:s.focus,panes:s.panes.map(p=>Object.assign({},p))};
+  st.tab=focusItem();st.extrasOpen=undefined;
+  const t=ALL[st.tab];if(t&&t.stack)st.open=t.stack;
+  revealOnScreen();
+}
+loadScn('browser');
 
 /* ---------- shared fragments ---------- */
 const fv=t=>`<span class="fv" style="--fc:${t.c}">${t.l}</span>`;
 const fan=tabs=>`<span class="fan">${tabs.slice(0,3).map((t,i)=>`<i style="--fc:${t.c};--i:${i}"></i>`).join('')}</span>`;
-const selc=id=>st.tab===id?' sel':'';
-const tabRow=(t,o={})=>`<div class="row tab${selc(t.id)}" role="button" tabindex="0" data-act="tab" data-id="${t.id}" data-key="${t.id}" style="--sc:${t.sc}">${fv(t)}<span class="t">${t.title}</span>${o.dot&&t.stack?'<i class="sdot"></i>':''}<span class="m num tab-m">${clk(t.last)}</span><button class="x" type="button" data-act="close" aria-label="Close tab">${ic('x',12)}</button></div>`;
-const runRow=r=>`<div class="run${r.needs?' needs':''}" data-key="run:${r.id}"><span class="ri">${ic('spark',14)}</span><span class="rt" data-live="${r.id}">${r.lines[0]}</span>${r.needs?'<button class="btn acc" type="button" data-act="review">Review</button>':`<span class="m num">${r.pct}%</span><i class="bar" style="--p:${r.pct}%"></i>`}</div>`;
+const selc=id=>curSel()===id?' sel':'';
+/* E only: dim rows whose app is not on screen, mark rows open in a pane, join the focused first pane to the sidebar edge */
+const PN={2:['left','right'],3:['left','middle','right']};
+const pmark=(i,n)=>{
+  const cw=13/n;let g='<rect x=".5" y=".5" width="13" height="10" rx="2.2"/>';
+  for(let k=1;k<n;k++)g+=`<path d="M${(.5+cw*k).toFixed(2)} .5v10"/>`;
+  g+=`<rect x="${(.5+cw*i+1.4).toFixed(2)}" y="2.4" width="${(cw-2.8).toFixed(2)}" height="6.2" rx="1" fill="currentColor" stroke="none"/>`;
+  const w='In '+PN[n][i]+' pane';
+  return `<span class="pm${st.e.focus===i?' f':''}" title="${w}" role="img" aria-label="${w}"><svg class="ic" width="14" height="11" viewBox="0 0 14 11" fill="none" stroke="currentColor" stroke-width="1" aria-hidden="true">${g}</svg></span>`;
+};
+function eBits(id,app){
+  if(!E_())return{c:'',a:'',m:''};
+  const n=st.e.panes.length,i=n>1?paneIdx(id):-1;
+  return{c:(onScr(app)?'':' dim')+(n>1&&st.e.focus===0&&curSel()===id?' join':''),a:` data-app="${app}"`,m:i>=0?pmark(i,n):''};
+}
+const tabRow=(t,o={})=>{const x=eBits(t.id,t.appId);return `<div class="row tab${selc(t.id)}${x.c}" role="button" tabindex="0" data-act="tab" data-id="${t.id}" data-key="${t.id}"${x.a} style="--sc:${t.sc}">${fv(t)}<span class="t">${t.title}</span>${o.dot&&t.stack?'<i class="sdot"></i>':''}${x.m}<span class="m num tab-m">${clk(t.last)}</span><button class="x" type="button" data-act="close" aria-label="Close tab">${ic('x',12)}</button></div>`};
+const runRow=r=>{const x=eBits('run:'+r.id,'agent'),a=E_()?` role="button" tabindex="0" data-act="tab" data-id="run:${r.id}"`:'';return `<div class="run${r.needs?' needs':''}${E_()?selc('run:'+r.id):''}${x.c}"${a} data-key="run:${r.id}"${x.a}><span class="ri">${ic('spark',14)}</span><span class="rt" data-live="${r.id}">${r.lines[0]}</span>${x.m}${r.needs?'<button class="btn acc" type="button" data-act="review">Review</button>':`<span class="m num">${r.pct}%</span><i class="bar" style="--p:${r.pct}%"></i>`}</div>`};
 const runsOf=s=>D.runs.filter(r=>r.stack===s.id).map(runRow).join('');
 const fold=(key,open,inner,cls='')=>`<div class="fold${open?' open':''} ${cls}" data-k="${key}"><div class="fi">${inner}</div></div>`;
 const toast=(msg,ms=2300)=>{const el=$('#toast');el.textContent=msg;el.classList.add('on');clearTimeout(tT);tT=setTimeout(()=>el.classList.remove('on'),ms)};
 const looseTray=(cls='')=>`<div class="tray ${cls}"><button class="row" type="button" data-act="loose" data-key="g:loose" aria-expanded="${st.looseOpen}"><span class="fan sq">${D.loose.map((t,i)=>`<i style="--fc:${t.c};--i:${i}"></i>`).join('')}</span><span class="t">${D.loose.length} loose tabs</span><span class="chev">${ic('chevD',12)}</span></button><button class="btn" type="button" data-act="tidy">${ic('wand',13)}Tidy</button></div>`;
 
 /* ---------- pane ---------- */
-function showTab(id){
-  const t=ALL[id];if(!t)return;
-  $('#addr').textContent=t.url;
+function pageHtml(t){
   let h=`<h3>${t.title}</h3><div class="u">${t.url}</div>`;
   if(t.kind==='editor'){
     const w=[34,52,0,64,40,22,70,48,30,0,58,44,26,62,38];
     h+='<div class="code">'+w.map((x,i)=>`<span>${i+1}</span><div>${x?`<i style="width:${x}%;margin-left:${(i%3)*4}%"></i>`:''}</div>`).join('')+'</div>';
   }else if(t.kind==='notes'){
     h+=[80,62,90,48,72,56].map(x=>`<div class="chk"><b></b><div class="sk" style="max-width:${x}%"></div></div>`).join('');
+  }else if(t.kind==='chat'||t.kind==='session'||t.kind==='run'){
+    h+=[['',70],['me',46],['',88],['',60],['me',38]].map(([c,w])=>`<div class="bub ${c}"><div class="sk" style="width:${w}%"></div><div class="sk" style="width:${Math.round(w*.7)}%"></div></div>`).join('');
   }else if(t.kind==='app'){
     h+='<div class="cards" style="grid-template-columns:repeat(2,1fr)">'+'<div class="sk card"></div>'.repeat(4)+'</div>';
   }else{
     h+='<div class="sk hero"></div>'+[96,92,88,95,60].map(x=>`<div class="sk" style="width:${x}%;max-width:640px"></div>`).join('')+'<div class="cards">'+'<div class="sk card"></div>'.repeat(3)+'</div>';
   }
-  const pg=$('#pg');pg.innerHTML=h;
+  return h;
+}
+function showTab(id){
+  const t=ALL[id];if(!t)return;
+  $('#addr').textContent=t.url;
+  const pg=$('#pg');pg.innerHTML=pageHtml(t);
   if(!RM)pg.animate([{opacity:0,transform:'translateY(4px)'},{opacity:1,transform:'none'}],{duration:220,easing:EASE});
 }
 function selectTab(id){
@@ -558,6 +706,12 @@ function stackRow(s,label,op,last){
 }
 const laterBlock=()=>`<button class="later-pill" type="button" data-act="later" data-key="later" aria-expanded="${st.laterOpen}">${ic('clock',14)}<span>Later · ${D.later.length}</span><span class="chev">${ic('chevD',12)}</span></button>`+
   fold('later',st.laterOpen,'<div class="later-list">'+D.later.map(l=>`<div class="row later" role="button" tabindex="0" data-toast="Snoozed: wakes ${l.when.toLowerCase()}"><span class="t">${l.title}</span><span class="m num">${l.when}</span></div>`).join('')+'</div>');
+/* E only: items that live in an app but in no stack (a note, a chat, a session) */
+function extrasTray(){
+  const xs=D.notesX.concat(D.agent),open=st.extrasOpen===undefined?xs.some(t=>paneIdx(t.id)>=0):st.extrasOpen;
+  return `<div class="tl"><div class="g"><i class="sp"></i></div><div class="ct"><div class="tray"><button class="row" type="button" data-act="extras" data-key="g:extras" aria-expanded="${open}"><span class="fan sq">${xs.map((t,i)=>`<i style="--fc:${t.c};--i:${i}"></i>`).join('')}</span><span class="t">Notes &amp; chats · ${xs.length}</span><span class="chev">${ic('chevD',12)}</span></button></div></div></div>`
+    +fold('extras',open,`<div class="tl sub"><div class="g"><i class="sp"></i></div><div class="ct">${xs.map(t=>tabRow(t)).join('')}</div></div>`);
+}
 function thread(){
   const recent=REC.filter(s=>lastOf(s)>=600),early=REC.filter(s=>lastOf(s)<600),ops=[1,.88,.76,.66];
   let h='<div class="scroll" id="lscroll">';
@@ -566,6 +720,7 @@ function thread(){
   h+=fold('ribbon',st.ribbonOpen,`<div class="tl sub"><div class="g"><i class="sp"></i></div><div class="ct rbwrap">${ribbon()}</div></div>`);
   h+=`<div class="tl"><div class="g"><i class="sp"></i></div><div class="ct">${looseTray()}</div></div>`;
   h+=fold('loose',st.looseOpen,`<div class="tl sub"><div class="g"><i class="sp"></i></div><div class="ct">${D.loose.map(t=>tabRow(t)).join('')}</div></div>`);
+  if(E_())h+=extrasTray();
   let prev=null;
   recent.forEach((s,i)=>{
     const hh=Math.floor(lastOf(s)/60);
@@ -631,7 +786,7 @@ function ribbonList(force){
 
 /* ---------- D  Lens ---------- */
 const fk=(k,def)=>st.fold[k]===undefined?!def:!st.fold[k];
-const ghead=(key,k,name,meta,lead,extra='')=>`<div class="row gh" role="button" tabindex="0" data-act="fold" data-k="${k}" data-key="${key}" aria-expanded="${fk(k)}"><span class="chev">${ic('chevD',12)}</span>${lead}<span class="t">${name}</span>${extra}<span class="m num">${meta}</span></div>`;
+const ghead=(key,k,name,meta,lead,extra='',xc='')=>`<div class="row gh${xc}" role="button" tabindex="0" data-act="fold" data-k="${k}" data-key="${key}" aria-expanded="${fk(k)}"><span class="chev">${ic('chevD',12)}</span>${lead}<span class="t">${name}</span>${extra}<span class="m num">${meta}</span></div>`;
 function lensTabs(){
   const pinned=REC.filter(s=>s.pinned),rest=ALLTABS.filter(t=>!(t.stack&&SBY[t.stack].pinned));
   const today=rest.filter(t=>t.last>=600).sort((a,b)=>b.last-a.last),early=rest.filter(t=>t.last<600).sort((a,b)=>b.last-a.last);
@@ -646,9 +801,9 @@ function lensTabs(){
 function stackGroups(o){
   let h='';
   o.order.forEach(s=>{
-    const k=o.pre+s.id;
-    h+=ghead('g:'+s.id,k,s.name,s.tabs.length,`<i class="sdot" style="--sc:${SC(s)}"></i>`,fan(s.tabs)+(o.needs&&s.needs?'<span class="need-pill">Needs you</span>':''))
-      +fold(k,fk(k),s.tabs.map(t=>tabRow(t)).join('')+(o.runs?runsOf(s):''),o.cls);
+    const k=o.pre+s.id,rows=(o.rowSort?s.tabs.slice().sort(o.rowSort):s.tabs).map(t=>tabRow(t)).join(''),runs=o.runs?runsOf(s):'';
+    h+=ghead('g:'+s.id,k,s.name,s.tabs.length,`<i class="sdot" style="--sc:${SC(s)}"></i>`,fan(s.tabs)+(o.needs&&s.needs?'<span class="need-pill">Needs you</span>':''),s.app&&!onScr(s.app)?' dim':'')
+      +fold(k,fk(k),o.runsFirst?runs+rows:rows+runs,o.cls);
   });
   const k=o.pre+'loose';
   h+=ghead('g:loose',k,o.loose,o.lmeta,'<i class="sdot" style="--sc:var(--c-gray)"></i>',`<button class="btn" type="button" data-act="tidy">${ic('wand',13)}Tidy</button>`)+fold(k,fk(k),D.loose.map(t=>tabRow(t)).join(''),o.cls);
@@ -669,16 +824,24 @@ function lensDay(){
 function lensView(){return `<div class="scroll" id="lscroll">${{tabs:lensTabs,stacks:lensStacks,day:lensDay}[st.lensBy.lens]()}</div>`}
 
 /* ---------- E  Thread + Lens: Day is Thread itself, Stacks and Tabs share the lens helpers ---------- */
-function eStacks(){return stackGroups({order:D.stacks,pre:'eS:',cls:'indent',loose:'Loose · '+D.loose.length,lmeta:'',needs:true,runs:true})}
+/* what is on screen comes first: the focused app's group, then stacks by how many rows of that app they hold (stable), other apps' groups, loose tabs last */
+const focusFirst=()=>{const fa=focusApp();return(a,b)=>(b.appId===fa)-(a.appId===fa)};
+function eOrder(){
+  const fa=focusApp(),n=s=>s.tabs.filter(t=>t.appId===fa).length+(fa==='agent'?D.runs.filter(r=>r.stack===s.id).length:0);
+  const stacks=D.stacks.map((s,i)=>({s,i,n:n(s)})).sort((x,y)=>y.n-x.n||x.i-y.i).map(x=>x.s);
+  return (APPGRP[fa]?[APPGRP[fa]]:[]).concat(stacks,Object.keys(APPGRP).filter(k=>k!==fa).map(k=>APPGRP[k]));
+}
+function eStacks(){return stackGroups({order:eOrder(),pre:'eS:',cls:'indent',loose:'Loose · '+D.loose.length,lmeta:'',needs:true,runs:true,rowSort:focusFirst(),runsFirst:focusApp()==='agent'})}
 function eTabs(){
-  const sorted=ALLTABS.slice().sort((a,b)=>b.last-a.last),today=sorted.filter(t=>t.last>=600),early=sorted.filter(t=>t.last<600);
+  const ff=focusFirst(),all=ALLTABS.concat(D.notesX).sort((a,b)=>ff(a,b)||b.last-a.last),today=all.filter(t=>t.last>=600),early=all.filter(t=>t.last<600);
   const runs=D.runs.slice().sort((a,b)=>(b.needs?1:0)-(a.needs?1:0)),k='eT:earlier';
-  return `<div class="sec" data-key="s:agent">Agent · ${runs.length}</div>${runs.map(runRow).join('')}<div class="sec" data-key="s:tabs">Tabs · ${today.length}</div>`
-    +today.map(t=>tabRow(t,{dot:true})).join('')
+  const agent=`<div class="sec" data-key="s:agent">Agent · ${runs.length+D.agent.length}</div>${runs.map(runRow).join('')}${D.agent.map(t=>tabRow(t)).join('')}`;
+  const tabs=`<div class="sec" data-key="s:tabs">Tabs · ${today.length}</div>`+today.map(t=>tabRow(t,{dot:true})).join('')
     +ghead('g:earlier',k,'Earlier today',early.length+' tabs',`<span class="fld-ic" style="color:var(--muted)">${ic('clock',14)}</span>`)+fold(k,fk(k),early.map(t=>tabRow(t,{dot:true})).join(''),'indent');
+  return focusApp()==='agent'?agent+tabs:tabs+agent;
 }
 function combinedView(){
-  const l=st.lensBy.combined;
+  const l=lensOf('combined');
   return l==='day'?thread():`<div class="scroll" id="lscroll">${laterBlock()}${l==='stacks'?eStacks():eTabs()}</div>`;
 }
 
@@ -688,7 +851,7 @@ const hid=el=>!!el.closest('.fold:not(.open)');
 const strip=r=>$$('[data-key],[data-act],[data-live],[id],[tabindex]',r).concat(r).forEach(e=>['data-key','data-act','data-live','id','tabindex'].forEach(a=>e.removeAttribute(a)));
 function flip(fn,o={}){
   const sc=$('#lscroll'),top=sc?sc.scrollTop:0,old=new Map();
-  $$('[data-key]',body).forEach(el=>{if(el.getClientRects().length)old.set(el.dataset.key,{r:el.getBoundingClientRect(),el,h:hid(el)})});
+  $$('[data-key]',body).forEach(el=>{if(el.getClientRects().length)old.set(el.dataset.key,{r:el.getBoundingClientRect(),el,h:hid(el),d:el.classList.contains('dim')})});
   fn();
   const s2=$('#lscroll');if(s2)s2.scrollTop=top;
   if(RM)return;
@@ -698,7 +861,7 @@ function flip(fn,o={}){
   const news=$$('[data-key]',body).filter(el=>el.getClientRects().length);
   news.forEach(el=>{if(!hid(el))keep.add(el.dataset.key)});
   const fly=(p,k)=>{
-    let t=$('[data-key="g:'+((ALL[k]&&ALL[k].stack)||'loose')+'"]',body);
+    let t=$('[data-key="g:'+((ALL[k]&&(ALL[k].stack||ALL[k].grp))||'loose')+'"]',body);
     if(!t||hid(t))t=$('[data-key="g:earlier"]',body);
     if(!t||hid(t))return;
     const g=p.el.cloneNode(true),tr=t.getBoundingClientRect();
@@ -711,7 +874,8 @@ function flip(fn,o={}){
     const k=el.dataset.key,r=el.getBoundingClientRect(),p=old.get(k);
     if(hid(el)){if(o.fx&&p&&!p.h&&el.matches('.tab'))fly(p,k);return}
     if(p){const dx=p.r.left-r.left,dy=p.r.top-r.top;if(Math.abs(dx)>.5||Math.abs(dy)>.5)el.animate([{transform:`translate(${dx}px,${dy}px)`},{transform:'none'}],{duration:280,easing:EASE})}
-    else el.animate([{opacity:0,transform:'translateY(4px)'},{opacity:1,transform:'none'}],{duration:240,delay:60,easing:EASE,fill:'backwards'});
+    if(p){const dm=el.classList.contains('dim');if(p.d!==dm)el.animate([{opacity:p.d?.55:1},{opacity:dm?.55:1}],{duration:280,easing:EASE})}
+    if(!p)el.animate([{opacity:0,transform:'translateY(4px)'},{opacity:1,transform:'none'}],{duration:240,delay:60,easing:EASE,fill:'backwards'});
   });
   if(o.spine&&sc){
     $$('[data-key]',sc).forEach(el=>{if(keep.has(el.dataset.key))el.classList.add('kept')});
@@ -737,38 +901,139 @@ function renderNotes(){
   $('#nTitle').textContent=n.t;$('#nRec').hidden=!n.rec;$('#nIdea').textContent=n.idea;
   $('#nDay').textContent=n.day;$('#nStacks').textContent=n.stacks;$('#nArc').textContent=n.arc;
   $('#nBest').textContent=n.best;$('#nTrade').textContent=n.trade;
+  $('#nTryWrap').hidden=!n.try;$('#nTry').textContent=n.try||'';
+}
+/* the content area: one page, or (E, two or three panes) pane columns with a slim header each */
+const colHtml=(p,i)=>{
+  const t=ALL[p.item],a=APPS[p.app];
+  return `<div class="pcol" data-pane="${i}" tabindex="0" role="group" aria-label="${a.name} pane: ${t.title}" style="flex:${p.w} 1 0;--ac:${a.v}"><div class="ph"><span class="fv" style="--fc:${a.c}">${a.l}</span><span class="t">${t.title}</span></div><div class="pb">${pageHtml(t)}</div></div>`;
+};
+function renderContent(){
+  const ps=E_()?st.e.panes:[],multi=ps.length>1,cols=$('#cols');
+  $('#tb').hidden=multi;$('#pg').hidden=multi;cols.hidden=!multi;
+  if(!multi){showTab(curSel());return}
+  const sig=ps.map(p=>p.item+'|'+p.w).join();
+  if(sig!==colSig){
+    colSig=sig;cols.innerHTML=ps.map(colHtml).join('');
+    if(!RM)$$('.pcol',cols).forEach(c=>c.animate([{opacity:0},{opacity:1}],{duration:220,easing:EASE}));
+  }
+  $$('.pcol',cols).forEach((c,i)=>{c.classList.toggle('f',i===st.e.focus);c.setAttribute('aria-current',i===st.e.focus)});
+}
+/* sidebar parts that follow the open app and the panes (E only) */
+function renderAppHead(fa){
+  const el=$('#appHead'),a=APPS[fa];
+  if(el.dataset.app===fa)return;
+  el.dataset.app=fa;
+  el.innerHTML=`<span class="fv lg" style="--fc:${a.c}" aria-hidden="true">${a.l}</span><span class="nm">${a.name}</span>`
+    +a.acts.map(x=>`<button class="ib" type="button" title="${x[1]}" aria-label="${x[1]}" data-toast="${x[1]} (mock)">${ic(x[0],16)}</button>`).join('');
+  if(!RM)el.animate([{opacity:0,transform:'translateY(-3px)'},{opacity:1,transform:'none'}],{duration:220,easing:EASE});
+}
+function renderMap(){
+  const m=$('#pmap'),ps=st.e.panes,sig=ps.map(p=>p.item+'|'+p.w).join();
+  if(sig!==mapSig){
+    mapSig=sig;
+    m.innerHTML=ps.map((p,i)=>{const t=ALL[p.item],a=APPS[p.app];
+      return `<button class="pcell" type="button" data-pane="${i}" style="--w:${p.w};--ac:${a.v}" title="${a.name}: ${t.title}"><span class="fv" style="--fc:${a.c}" aria-hidden="true">${a.l}</span><span class="t">${t.title}</span></button>`}).join('');
+    if(!RM)$$('.pcell',m).forEach(c=>c.animate([{opacity:0,transform:'scale(.92)'},{opacity:1,transform:'none'}],{duration:240,easing:EASE}));
+  }
+  $$('.pcell',m).forEach((c,i)=>{c.classList.toggle('f',i===st.e.focus);c.setAttribute('aria-pressed',i===st.e.focus)});
+}
+function syncPins(){$$('#pins .pin').forEach(el=>el.classList.toggle('sel',el.dataset.id===curSel()))}
+function syncTop(){
+  const e=E_(),n=e?st.e.panes.length:1,fa=e?focusApp():'browser';
+  sb.classList.toggle('e',e);sb.classList.toggle('jr',e&&n>1&&st.e.focus===0);
+  sb.style.setProperty('--ac',e?APPS[fa].v:'var(--accent)');
+  $('#scnRow').hidden=!e;$('#appHead').hidden=!e;$('#pmap').hidden=!(e&&n>1);
+  if(e){
+    renderAppHead(fa);renderMap();
+    $$('#scn button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.scn===st.e.scn&&!st.e.dirty));
+  }
+  syncLens();syncPins();
 }
 function apply(d){
   st.dir=d;rbKey='';
   $$('#dirs button').forEach(b=>{const on=b.dataset.dir===d;b.setAttribute('aria-selected',on);b.tabIndex=on?0:-1});
-  buildLens();
-  renderBody();renderNotes();
+  buildLens();syncTop();
+  renderBody();renderContent();renderNotes();
 }
-/* the lens control: D shows Tabs · Stacks · Day, E shows Day · Stacks · Tabs */
+/* a change to E's scenario, panes or focus: the sidebar re-renders and its rows slide to their new place */
+function eChange(mut){
+  const o={fx:true},was=lensOf('combined');
+  flip(()=>{
+    mut();
+    const now=lensOf('combined');o.spine=was==='day'&&now!=='day';o.spineIn=now==='day'&&was!=='day';
+    syncTop();renderBody();renderContent();
+  },o);
+}
+function setScenario(k,push=true){
+  if(!SCN[k])return;
+  if(push)try{history.replaceState(null,'','#'+SCN[k].hash)}catch(_){}
+  if(!E_()){loadScn(k);apply('combined');return}
+  eChange(()=>loadScn(k));
+}
+const stackOf=id=>{const t=ALL[id];return t&&t.stack};
+function focusPane(i){
+  if(i===st.e.focus||!st.e.panes[i])return;
+  eChange(()=>{st.e.focus=i;st.tab=focusItem();if(stackOf(st.tab))st.open=stackOf(st.tab);revealOnScreen()});
+}
+/* a row opens in the focused pane, or focuses the pane that already shows it */
+function openItem(id){
+  const t=ALL[id];if(!t||id===focusItem())return;
+  eChange(()=>{
+    const j=paneIdx(id);
+    if(j>=0)st.e.focus=j;
+    else{const p=st.e.panes[st.e.focus];p.item=id;p.app=t.appId;st.e.dirty=true}
+    st.tab=id;if(t.stack)st.open=t.stack;
+    revealOnScreen();
+  });
+}
+/* dropping a row on a pane-map cell: that pane shows the row (or swaps with the pane that already did) */
+function dropOn(i,id){
+  const t=ALL[id],ps=st.e.panes;if(!t||!ps[i])return;
+  eChange(()=>{
+    const j=paneIdx(id);
+    if(j!==i){
+      if(j>=0){const a=ps[i];[a.item,ps[j].item]=[ps[j].item,a.item];[a.app,ps[j].app]=[ps[j].app,a.app]}
+      else{ps[i].item=id;ps[i].app=t.appId}
+      st.e.dirty=true;
+    }
+    st.e.focus=i;st.tab=focusItem();if(stackOf(st.tab))st.open=stackOf(st.tab);
+    revealOnScreen();
+  });
+}
+/* the lens control: D shows Tabs · Stacks · Day, E shows Day · Stacks · Tabs; in E a dot marks a lens the app chose */
 const LENS_NAME={day:'Day',stacks:'Stacks',tabs:'Tabs'};
 function buildLens(){
   const slot=$('#lensSlot'),on=st.dir==='lens'||st.dir==='combined';
   slot.hidden=!on;if(!on)return;
   const e=st.dir==='combined';
   slot.setAttribute('aria-label',e?'Day · Stacks · Tabs':'Group by');
-  slot.innerHTML=(e?['day','stacks','tabs']:['tabs','stacks','day']).map(k=>`<button type="button" data-lens="${k}">${LENS_NAME[k]}</button>`).join('');
+  slot.innerHTML=(e?['day','stacks','tabs']:['tabs','stacks','day']).map(k=>`<button type="button" data-lens="${k}">${LENS_NAME[k]}${e?'<i class="adot" hidden></i>':''}</button>`).join('');
   syncLens();
 }
 function syncLens(){
-  $$('#lensSlot button').forEach(b=>{const on=b.dataset.lens===st.lensBy[st.dir];b.setAttribute('aria-pressed',on);b.tabIndex=on?0:-1});
+  if(st.dir!=='lens'&&st.dir!=='combined')return;
+  const e=st.dir==='combined',cur=lensOf(st.dir),auto=e&&!st.userLens[focusApp()],tip=e?'Chosen for '+APPS[focusApp()].name:'';
+  $$('#lensSlot button').forEach(b=>{
+    const on=b.dataset.lens===cur;b.setAttribute('aria-pressed',on);b.tabIndex=on?0:-1;
+    const dot=$('.adot',b),show=on&&auto;
+    if(dot){dot.hidden=!show;if(show){dot.setAttribute('title',tip);b.setAttribute('title',tip)}else b.removeAttribute('title')}
+  });
 }
 function setLens(v){
-  const cur=st.lensBy[st.dir];if(v===cur)return;
-  const e=st.dir==='combined';
-  st.lensBy[st.dir]=v;syncLens();
+  const e=st.dir==='combined',cur=lensOf(st.dir);
+  if(v===cur){if(e&&!st.userLens[focusApp()]){st.userLens[focusApp()]=v;syncLens()}return}
+  if(e)st.userLens[focusApp()]=v;else st.lensBy[st.dir]=v;
+  syncLens();
   if(e&&v==='stacks'&&st.open)st.fold['eS:'+st.open]=false;
   flip(renderBody,e?{fx:true,spine:cur==='day',spineIn:v==='day'}:{});
 }
 const DIRS=['combined','thread','deck','ribbon','lens'];
-const fromHash=()=>{const h=location.hash.replace('#','');return DIRS.includes(h)?h:null};
+const parseHash=()=>{const h=location.hash.replace('#','');return SCN_BY_HASH[h]?{dir:'combined',scn:SCN_BY_HASH[h]}:DIRS.includes(h)?{dir:h}:null};
+const hashFor=d=>d==='combined'?SCN[st.e.scn].hash:d;
 function setDir(d){
   if(d===st.dir)return;
-  try{history.replaceState(null,'','#'+d)}catch(_){}
+  try{history.replaceState(null,'','#'+hashFor(d))}catch(_){}
   apply(d);
 }
 
@@ -781,15 +1046,15 @@ sb.addEventListener('click',e=>{
   const a=e.target.closest('[data-act]');
   if(!a)return;
   const act=a.dataset.act;
-  if(act==='tab'){selectTab(a.dataset.id)}
+  if(act==='tab'){if(E_())openItem(a.dataset.id);else selectTab(a.dataset.id)}
   else if(act==='close'){const r=a.closest('.row');if(r){r.hidden=true;toast('Tab closed (mock)')}e.stopPropagation()}
   else if(act==='stack'){
     const id=a.dataset.id,next=st.open===id?null:id;st.open=next;
     $$('.br',sb).forEach(el=>{const o=el.dataset.stack===next;el.classList.toggle('open',o);$('[data-act="stack"]',el).setAttribute('aria-expanded',o);$('.fold',el).classList.toggle('open',o)});
   }
-  else if(act==='later'||act==='ribbon'||act==='loose'||act==='earlier'){
-    const key={later:'laterOpen',ribbon:'ribbonOpen',loose:'looseOpen',earlier:'earlierOpen'}[act];
-    st[key]=!st[key];a.setAttribute('aria-expanded',st[key]);
+  else if(act==='later'||act==='ribbon'||act==='loose'||act==='earlier'||act==='extras'){
+    const key={later:'laterOpen',ribbon:'ribbonOpen',loose:'looseOpen',earlier:'earlierOpen',extras:'extrasOpen'}[act];
+    st[key]=a.getAttribute('aria-expanded')!=='true';a.setAttribute('aria-expanded',st[key]);
     const f=$('.fold[data-k="'+(act==='later'?'later':act)+'"]',sb);if(f)f.classList.toggle('open',st[key]);
     if(act==='ribbon'){winChanged();applyThreadWin()}
     if(act==='earlier')a.closest('.tl').classList.toggle('last',!st.earlierOpen);
@@ -825,6 +1090,15 @@ $('#lensSlot').addEventListener('keydown',e=>{
   const bs=$$('button',e.currentTarget);
   segKeys(e,bs,bs.indexOf(e.target.closest('button')),i=>{setLens(bs[i].dataset.lens);bs[i].focus()});
 });
+/* E: scenario switcher, pane map, pane columns */
+$('#scn').addEventListener('click',e=>{const b=e.target.closest('[data-scn]');if(b)setScenario(b.dataset.scn)});
+$('#scn').addEventListener('keydown',e=>{
+  const bs=$$('button',e.currentTarget);
+  segKeys(e,bs,bs.indexOf(e.target.closest('button')),i=>{setScenario(bs[i].dataset.scn);bs[i].focus()});
+});
+$('#pmap').addEventListener('click',e=>{const c=e.target.closest('[data-pane]');if(c)focusPane(+c.dataset.pane)});
+$('#pane').addEventListener('click',e=>{const c=e.target.closest('[data-pane]');if(c)focusPane(+c.dataset.pane)});
+$('#pane').addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.matches('.pcol')){e.preventDefault();focusPane(+e.target.dataset.pane)}});
 $('#dirs').addEventListener('click',e=>{const b=e.target.closest('[data-dir]');if(b)setDir(b.dataset.dir)});
 $('#dirs').addEventListener('keydown',e=>{
   const bs=$$('button',e.currentTarget);
@@ -838,7 +1112,11 @@ document.addEventListener('keydown',e=>{
   const i=DIRS.indexOf(st.dir)+(e.key==='ArrowRight'?1:-1);
   setDir(DIRS[(i+DIRS.length)%DIRS.length]);
 });
-window.addEventListener('hashchange',()=>{const d=fromHash()||'combined';if(d!==st.dir)apply(d)});
+window.addEventListener('hashchange',()=>{
+  const p=parseHash()||{dir:'combined',scn:'browser'};
+  if(p.dir!==st.dir){if(p.scn)loadScn(p.scn);apply(p.dir)}
+  else if(p.scn&&(p.scn!==st.e.scn||st.e.dirty))setScenario(p.scn,false);
+});
 
 /* ribbon window: drag, click an hour to jump */
 let drag=null;
@@ -857,6 +1135,40 @@ sb.addEventListener('pointerdown',e=>{
 sb.addEventListener('pointermove',e=>{if(drag&&e.pointerId===drag.id)setWin(drag.toMin(e.clientX)-drag.off)});
 const endDrag=()=>{if(drag){const w=$('.rwin.drag',sb);if(w)w.classList.remove('drag');drag=null}};
 sb.addEventListener('pointerup',endDrag);sb.addEventListener('pointercancel',endDrag);
+
+/* E: drag a sidebar row onto a pane-map cell to show it in that pane (mouse and pen; touch keeps tap) */
+let rd=null,rdQuiet=false;
+const cellAt=(x,y)=>{const el=document.elementFromPoint&&document.elementFromPoint(x,y);return el&&el.closest?el.closest('#pmap .pcell'):null};
+sb.addEventListener('pointerdown',e=>{
+  if(!E_()||st.e.panes.length<2||e.button!==0||e.pointerType==='touch')return;
+  const r=e.target.closest('.row[data-act="tab"],.run[data-act="tab"]');
+  if(!r||e.target.closest('.x,.btn'))return;
+  rd={id:r.dataset.id,x:e.clientX,y:e.clientY,on:false,g:null,over:null,pid:e.pointerId};
+});
+document.addEventListener('pointermove',e=>{
+  if(!rd||e.pointerId!==rd.pid)return;
+  if(!rd.on){
+    if(Math.hypot(e.clientX-rd.x,e.clientY-rd.y)<6)return;
+    rd.on=true;sb.classList.add('dragging');
+    rd.g=document.createElement('div');rd.g.className='dgh';rd.g.textContent=ALL[rd.id].title;
+    document.documentElement.appendChild(rd.g);
+  }
+  rd.g.style.transform=`translate(${e.clientX+12}px,${e.clientY+10}px)`;
+  const c=cellAt(e.clientX,e.clientY);
+  if(c!==rd.over){if(rd.over)rd.over.classList.remove('drop');if(c)c.classList.add('drop');rd.over=c}
+});
+const endRd=(e,drop)=>{
+  if(!rd||e.pointerId!==rd.pid)return;
+  const d=rd;rd=null;
+  if(!d.on)return;
+  d.g.remove();if(d.over)d.over.classList.remove('drop');sb.classList.remove('dragging');
+  rdQuiet=true;setTimeout(()=>{rdQuiet=false},0);
+  const c=drop&&cellAt(e.clientX,e.clientY);
+  if(c)dropOn(+c.dataset.pane,d.id);
+};
+document.addEventListener('pointerup',e=>endRd(e,true));
+document.addEventListener('pointercancel',e=>endRd(e,false));
+document.addEventListener('click',e=>{if(rdQuiet){rdQuiet=false;e.stopPropagation();e.preventDefault()}},true);
 
 /* deck: two-finger swipe and touch swipe */
 let wAcc=0,wLock=0,wT=0,tx=0,ty=0;
@@ -900,7 +1212,8 @@ let saved='auto';try{saved=localStorage.getItem('mini-mock-theme')||'auto'}catch
 setTheme(saved,false);
 
 /* go */
-showTab(st.tab);
-apply(fromHash()||'combined');
+const first=parseHash();
+if(first&&first.scn)loadScn(first.scn);
+apply(first?first.dir:'combined');
 }
 </script>

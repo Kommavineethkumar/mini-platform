@@ -67,7 +67,7 @@ export function Appearance(props: PageProps) {
       <AutoLookSettings />
       <AppLooksSettings />
       <SettingGroup title="Sidebar">
-        <Setting id="sidebar-layout" title="Sidebar layout" sub="Browser, Day or Stacks." help="Browser lists favourites, tabs and your apps' sections; Day puts today on a timeline; Stacks keeps one pile on screen. Each window remembers its own."
+        <Setting id="sidebar-layout" title="Sidebar layout" sub="Thread, Browser, Day or Stacks." help="Thread puts your stacks on today's timeline, with Day, Stacks and Tabs one tap apart, and follows the open app and your split panes; Browser lists favourites, tabs and your apps' sections; Day puts today on a timeline; Stacks keeps one pile on screen. Each window remembers its own."
           control={<Segmented<SidebarLayout> label="Sidebar layout" value={sidebarLayout.value} onChange={(v) => setSidebarLayout(v, "default")} items={LAYOUTS.map((l) => ({ value: l.id, label: l.label }))} />} />
         <Setting id="sidebar" title="Sidebar" sub="Collapse it to a rail for more room."
           control={<Segmented<"full" | "rail"> label="Sidebar" value={collapsed || sidebarHidden.value ? "rail" : "full"} onChange={(v) => { sidebarHidden.value = false; sidebarCollapsed.value = v === "rail"; }} items={[{ value: "full", label: "Expanded" }, { value: "rail", label: "Collapsed" }]} />} />

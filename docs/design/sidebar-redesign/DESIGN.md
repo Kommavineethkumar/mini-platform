@@ -31,6 +31,29 @@ The goal is one sidebar that has all three ideas at once, stays simple, and feel
 
 Build **Thread + Lens (E)**: Thread (A) as the home view, with the **ribbon from C** as its expandable header (tap the Now marker to open the 24-hour ribbon and scrub back in time), plus Lens's three-way control (Day, Stacks, Tabs) under the search pill. Day is selected by default and is exactly Thread. Switching lens re-sorts the same rows and they slide to their new place (stable key per tab), so nobody loses a tab. The cost is one more control than plain Thread. Plain Thread (A) stays the simpler fallback if the control is not wanted. Deck (B) is the most physical and fun, but it hides every stack but one; its swipe gesture is already used for workspaces. Lens (D) alone keeps the "pick a mode" problem.
 
+## Decision (Dec 3)
+
+Vinny chose **Thread + Lens (E)**, and added: the sidebar should be unique, and it should adapt to the Mini app that is open and to split panes.
+
+## Adaptive sidebar
+
+What the shell already knows, and what this builds on:
+
+- The layout is a list of view items (`state/layout.ts`): up to three `pane` columns left to right (`columnSlots`, `size` is each column's width weight), at most one `dock` and one `sidebar-panel`. `focused` (`state/store.ts`) is the focused item; `focused.appId` is the open app.
+- Every sidebar entry carries its `appId`, and `ownerInstance` names the view item (pane) it belongs to. `state/sidebar.ts` already marks the active entry `selected` only when it belongs to the focused pane.
+
+### 1. It follows the open app
+
+- **Lens per app.** The Lens choice (Day, Stacks, Tabs) is remembered per app. A first-time app gets a default from what it publishes: mostly tabs → Day; mostly tasks or items → Stacks; mostly chats, runs or sessions → Tabs. Switching the lens while in an app keeps it for that app. A small "auto" dot on the Lens control shows the choice came from the app, not from you.
+- **The app comes forward, the rest steps back.** Rows from the focused app are full strength; rows from other apps stay in place but at lower contrast (never hidden, so nothing goes missing). In Tabs and Stacks the focused app's group moves to the top. The spine's Now marker and the bead of the focused app's stack take the app's accent.
+- **App header.** Under the search pill, a slim row names the focused app (icon and name) with up to three of its own quick actions taken from the entries it publishes (for example New tab, New note, New chat). It is the only part that changes shape per app, so the rest of the sidebar stays familiar.
+
+### 2. It follows split panes
+
+- **Pane map.** With two or three panes open, a small proportional map of the split sits above the list: one cell per column, sized by the column's weight, with the dock as a strip under the first column (or all of them). Each cell shows its app's icon and the pane's title; the focused cell is filled. Clicking a cell focuses that pane. Dragging a sidebar row onto a cell opens it in that pane (the existing sidebar drag and drop). With one pane the map is hidden.
+- **Pane marks on rows.** A row that is on screen carries a small column glyph showing which pane holds it (left, middle, right, dock). The row in the focused pane is the selected row and, when that pane is the first column, its fill reaches the sidebar's edge and joins the pane (the continuous-sidebar design, D in `continuous-sidebar-and-modular-surfaces.md`).
+- **Mixed apps.** When the panes hold different apps, the app header follows the focused pane, and rows of every app on screen keep full strength; only apps not on screen step back.
+
 ## Next
 
-Pick a direction (or parts from several). Then: a pure model for it in `state/sidebarModel.ts` with tests, the component under `frame/sidebar/`, CSS on the existing sidebar tokens, and the old layouts kept behind the ⋯ menu until the new one has passed the existing sidebar UI tests.
+A pure model in `state/sidebarModel.ts` (thread, lens, app context, pane map) with unit tests, the component under `frame/sidebar/`, CSS on the existing sidebar tokens, and the old layouts kept behind the ⋯ menu until the new one has passed the existing sidebar UI tests.
