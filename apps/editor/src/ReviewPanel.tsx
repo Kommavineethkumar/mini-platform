@@ -20,6 +20,7 @@ export function ReviewPanel({ review, onOpenFile, onClose }: { review: Review; o
         {review.excerpt && <><dt>Excerpt</dt><dd><blockquote style={{ margin: 0, whiteSpace: "pre-wrap" }}>{review.excerpt}</blockquote></dd></>}
         {(review.project || review.workspace) && <><dt>Project</dt><dd><bdi>{review.project ?? review.workspace}</bdi></dd></>}
         <dt>Run</dt><dd><code>{review.runId}</code></dd>
+        {review.stepId && <><dt>Step</dt><dd><code><bdi>{review.stepId}</bdi></code></dd></>}
       </dl>
       <DiffView rows={view} note={note} label={`Proposed change to ${review.path}`} />
     </section>

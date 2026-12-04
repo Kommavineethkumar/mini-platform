@@ -2563,7 +2563,9 @@ impl Native {
             NativeCmd::NativeInput { id, events } => match self.child(&id) {
                 Ok(c) => {
                     let slot = slot.clone();
-                    native_input(c, &events, ticket, Box::new(move |r| reply_with(&slot, r.map(|()| json!({ "trusted": true })))));
+                    native_input(c, &events, ticket, Box::new(move |r| reply_with(&slot, r.map(|()| {
+                        if cfg!(target_os = "macos") { json!({ "delivered": true, "trusted": false }) } else { json!({ "trusted": true }) }
+                    }))));
                 }
                 Err(e) => answer(&slot, Err(e)),
             },

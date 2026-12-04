@@ -586,6 +586,31 @@ impl Store {
         })
     }
 
+    pub fn app_rollback_if_unchanged(&self, expected: &InstalledApp, app: &InstalledApp, expected_grants: &[Grant], grants: &[Grant]) -> MiniResult<bool> {
+        let mut conn = self.conn();
+        let tx = conn.transaction().map_err(db_err)?;
+        let sk = scope_kind_str(expected.scope.kind);
+        let sid = expected.scope.id.clone().unwrap_or_default();
+        let mut ids: Vec<String> = {
+            let mut stmt = tx.prepare("SELECT id FROM grants WHERE app_id = ?1 AND scope_kind = ?2 AND scope_id = ?3 ORDER BY id").map_err(db_err)?;
+            let rows = stmt.query_map(params![expected.id, sk, sid], |r| r.get(0)).map_err(db_err)?;
+            rows.collect::<Result<_, _>>().map_err(db_err)?
+        };
+        let mut expected_ids: Vec<_> = expected_grants.iter().map(|g| g.id.clone()).collect();
+        ids.sort();
+        expected_ids.sort();
+        if ids != expected_ids { return Ok(false); }
+        let n = tx.execute("UPDATE apps SET version=?1, manifest_json=?2, source=?3, sha256=?4, dir=?5, installed_at=?6 WHERE id=?7 AND scope_kind=?8 AND scope_id=?9 AND version=?10 AND sha256=?11 AND source=?12 AND installed_at=?13 AND enabled=?14 AND required=?15",
+            params![app.version, to_json(&app.manifest)?, app.source, app.sha256, app.dir.to_string_lossy(), app.installed_at, expected.id, sk, sid, expected.version, expected.sha256, expected.source, expected.installed_at, expected.enabled as i64, expected.required as i64]).map_err(db_err)?;
+        if n != 1 { return Ok(false); }
+        tx.execute("DELETE FROM grants WHERE app_id = ?1 AND scope_kind = ?2 AND scope_id = ?3", params![expected.id, sk, sid]).map_err(db_err)?;
+        for g in grants {
+            tx.execute("INSERT INTO grants (id, app_id, capability, constraints_json, scope_kind, scope_id, decision, granted_by, created_at, expires_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)", params![g.id, g.app_id, g.capability, to_json(&g.constraints)?, scope_kind_str(g.scope.kind), g.scope.id.clone().unwrap_or_default(), decision_str(g.decision), g.granted_by, g.created_at, g.expires_at]).map_err(db_err)?;
+        }
+        tx.commit().map_err(db_err)?;
+        Ok(true)
+    }
+
     pub fn app_upsert(&self, app: &InstalledApp) -> MiniResult<()> {
         self.conn()
             .execute(

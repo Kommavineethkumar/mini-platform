@@ -101,6 +101,7 @@ impl Core {
     async fn native_or_script(&self, a: &InputArgs, events: Vec<RawEvent>) -> MiniResult<bool> {
         match self.send_page(a.owner.as_ref(), &a.id, NativeCmd::NativeInput { id: a.id.clone(), events }, self.timeouts.script).await {
             Ok(v) if v.get("trusted").and_then(|t| t.as_bool()) == Some(true) => Ok(true),
+            Ok(v) if v.get("delivered").and_then(|t| t.as_bool()) == Some(true) => Ok(false),
             Ok(_) => self.script_input(a).await.map(|_| false),
             Err(e) if e.code == ErrorCode::UnsupportedRole => self.script_input(a).await.map(|_| false),
             Err(e) => Err(e),
@@ -240,6 +241,7 @@ mod tests {
         agent: Mutex<std::collections::HashMap<String, Value>>,
         /// `Some(false)`: native input unsupported; `Some(true)`: delivered.
         native_ok: Mutex<bool>,
+        native_unverified: Mutex<bool>,
         capture: Mutex<Vec<CaptureArea>>,
     }
 
@@ -275,7 +277,9 @@ mod tests {
                     NativeCmd::NativeInput { events, .. } => {
                         this.log.lock().unwrap().push(format!("native {}", events.len()));
                         this.native.lock().unwrap().push(events);
-                        if *this.native_ok.lock().unwrap() {
+                        if *this.native_unverified.lock().unwrap() {
+                            Ok(json!({"delivered": true, "trusted": false}))
+                        } else if *this.native_ok.lock().unwrap() {
                             Ok(json!({"trusted": true}))
                         } else {
                             Err(err::unsupported("no native input"))
@@ -344,6 +348,16 @@ mod tests {
         let out = core.input(input(json!({"id": "wv_1", "action": "click", "ref": "k-1", "modifiers": ["Shift"]}))).await.unwrap();
         assert_eq!(out["trusted"], false);
         assert_eq!(w.log(), ["agent scrollIntoView [\"k-1\"]", "native 3", "agent scriptInput [\"click\",{\"modifiers\":[\"Shift\"],\"ref\":\"k-1\"}]"]);
+    }
+
+    #[tokio::test]
+    async fn unverified_native_delivery_does_not_repeat_as_script() {
+        let w = Window::new(true);
+        *w.native_unverified.lock().unwrap() = true;
+        let (core, _) = make(&w);
+        let out = core.input(input(json!({"id": "wv_1", "action": "click", "point": {"x": 7, "y": 9}}))).await.unwrap();
+        assert_eq!(out["trusted"], false);
+        assert_eq!(w.log(), ["native 3"]);
     }
 
     #[tokio::test]

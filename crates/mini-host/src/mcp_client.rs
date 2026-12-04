@@ -53,11 +53,20 @@ pub enum Kind {
 }
 
 #[derive(Debug, Clone)]
+pub struct OAuthCfg {
+    token_url: String,
+    client_id: String,
+    client_secret: String,
+    scope: Option<String>,
+}
+
+#[derive(Debug, Clone)]
 pub struct ServerCfg {
     pub name: String,
     pub kind: Kind,
     pub env: BTreeMap<String, String>,
     pub headers: BTreeMap<String, String>,
+    pub oauth: Option<OAuthCfg>,
     pub disabled: bool,
     pub timeout_ms: u64,
     pub side_effect: Option<SideEffect>,
@@ -74,7 +83,13 @@ impl ServerCfg {
     pub fn hash(&self) -> String {
         let v = match &self.kind {
             Kind::Stdio { command, args, cwd } => json!({ "command": command, "args": args, "cwd": cwd, "env": self.env, "headers": self.headers }),
-            Kind::Http { url } => json!({ "url": url, "env": self.env, "headers": self.headers }),
+            Kind::Http { url } => {
+                let mut v = json!({ "url": url, "env": self.env, "headers": self.headers });
+                if let Some(o) = &self.oauth {
+                    v["oauth"] = json!({"tokenUrl": o.token_url, "clientId": o.client_id, "clientSecret": o.client_secret, "scope": o.scope});
+                }
+                v
+            },
         };
         crate::state::sha256_hex(dispatch::canonical_json(&v).as_bytes())
     }
@@ -162,12 +177,44 @@ pub fn parse_server(name: &str, v: &Value) -> MiniResult<ServerCfg> {
             return Err(MiniError::invalid(format!("{k} is not a valid header name.")));
         }
     }
+    let oauth = match obj.get("oauth") {
+        None | Some(Value::Null) => None,
+        Some(v) => {
+            let o = v.as_object().ok_or_else(|| MiniError::invalid("oauth must be an object."))?;
+            let field = |key: &str| -> MiniResult<String> {
+                o.get(key).and_then(Value::as_str).filter(|s| !s.is_empty() && s.len() <= 2000)
+                    .map(String::from).ok_or_else(|| MiniError::invalid(format!("oauth {key} must be non-empty text.")))
+            };
+            if o.keys().any(|k| !["tokenUrl", "clientId", "clientSecret", "scope"].contains(&k.as_str())) {
+                return Err(MiniError::invalid("Unsupported oauth option."));
+            }
+            let token_url = field("tokenUrl")?;
+            let client_id = field("clientId")?;
+            let client_secret = field("clientSecret")?;
+            let scope = match o.get("scope") {
+                None | Some(Value::Null) => None,
+                Some(_) => Some(field("scope")?),
+            };
+            let secure_url = |s: &str| reqwest::Url::parse(s).ok().is_some_and(|u| u.scheme() == "https" && u.host().is_some() && u.username().is_empty() && u.password().is_none() && u.fragment().is_none());
+            if !matches!(&kind, Kind::Http { url } if secure_url(url)) || !secure_url(&token_url) {
+                return Err(MiniError::invalid("OAuth requires HTTPS server and token URLs without credentials or fragments."));
+            }
+            if !client_secret.strip_prefix("vault:").is_some_and(|s| !s.is_empty() && !s.contains(char::is_whitespace)) {
+                return Err(MiniError::invalid("oauth clientSecret must be a vault reference."));
+            }
+            if headers.keys().any(|k| k.eq_ignore_ascii_case("authorization")) {
+                return Err(MiniError::invalid("OAuth cannot be combined with an Authorization header."));
+            }
+            Some(OAuthCfg { token_url, client_id, client_secret, scope })
+        }
+    };
     let timeout_ms = obj.get("timeoutMs").and_then(|t| t.as_u64()).unwrap_or(DEFAULT_TIMEOUT_MS).clamp(1000, MAX_TIMEOUT_MS);
     Ok(ServerCfg {
         name: name.to_string(),
         kind,
         env,
         headers,
+        oauth,
         disabled: obj.get("disabled").and_then(|d| d.as_bool()).unwrap_or(false),
         timeout_ms,
         side_effect: obj.get("sideEffect").and_then(parse_side_effect),
@@ -243,7 +290,7 @@ fn redact_value(v: &Value, secrets: &[String]) -> Value {
     match v {
         Value::String(s) => Value::String(redact(s, secrets)),
         Value::Array(a) => Value::Array(a.iter().map(|x| redact_value(x, secrets)).collect()),
-        Value::Object(m) => Value::Object(m.iter().map(|(k, x)| (k.clone(), redact_value(x, secrets))).collect()),
+        Value::Object(m) => Value::Object(m.iter().map(|(k, x)| (redact(k, secrets), redact_value(x, secrets))).collect()),
         o => o.clone(),
     }
 }
@@ -280,6 +327,7 @@ pub struct Conn {
     t: Transport,
     timeout: Duration,
     started_at: i64,
+    token_expires: Option<std::time::Instant>,
 }
 
 fn upstream(name: &str, msg: impl Into<String>) -> MiniError {
@@ -377,6 +425,9 @@ fn fail_all(pending: &Pending, name: &str, why: &str) {
 
 impl Conn {
     pub fn alive(&self) -> bool {
+        if self.token_expires.is_some_and(|t| std::time::Instant::now() >= t) {
+            return false;
+        }
         match &self.t {
             Transport::Stdio(s) => s.alive.load(Ordering::SeqCst),
             Transport::Http(_) => true,
@@ -485,6 +536,38 @@ impl Conn {
     }
 }
 
+async fn oauth_token(cfg: &OAuthCfg, secret: &str, timeout: Duration, name: &str) -> MiniResult<(String, std::time::Instant)> {
+    let failure = || upstream(name, "OAuth token request failed.");
+    let client = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).timeout(timeout).build().map_err(|_| failure())?;
+    let mut form = vec![("grant_type", "client_credentials"), ("client_id", cfg.client_id.as_str()), ("client_secret", secret)];
+    if let Some(scope) = &cfg.scope {
+        form.push(("scope", scope));
+    }
+    let started = std::time::Instant::now();
+    let mut response = client.post(&cfg.token_url).form(&form).send().await.map_err(|_| failure())?;
+    if !response.status().is_success() {
+        return Err(failure());
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|_| failure())? {
+        if body.len() + chunk.len() > 64 * 1024 {
+            return Err(failure());
+        }
+        body.extend_from_slice(&chunk);
+    }
+    let v: Value = serde_json::from_slice(&body).map_err(|_| failure())?;
+    let token = v["access_token"].as_str().filter(|s| s.len() >= 4 && s.len() <= 8192 && s.bytes().all(|b| (0x21..=0x7e).contains(&b))).ok_or_else(failure)?;
+    if !v["token_type"].as_str().is_some_and(|s| s.eq_ignore_ascii_case("bearer")) {
+        return Err(failure());
+    }
+    let expires = v["expires_in"].as_u64().filter(|s| *s > 5 && *s <= 31_536_000).ok_or_else(failure)?;
+    let deadline = started + Duration::from_secs(expires - 5);
+    if std::time::Instant::now() >= deadline {
+        return Err(failure());
+    }
+    Ok((token.to_owned(), deadline))
+}
+
 /// One streamable-HTTP POST. Returns the JSON-RPC response with id `want` (JSON body or SSE), and a new session id.
 async fn http_post(h: &HttpConn, name: &str, body: Value, want: Option<u64>, timeout: Duration, secrets: &[String]) -> MiniResult<(Option<Value>, Option<String>)> {
     let url = h.url.clone();
@@ -493,7 +576,7 @@ async fn http_post(h: &HttpConn, name: &str, body: Value, want: Option<u64>, tim
     let name_s = name.to_string();
     let secrets_v = secrets.to_vec();
     let (resp, sid) = tokio::task::spawn_blocking(move || -> MiniResult<(Option<Value>, Option<String>)> {
-        let a: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).timeout_global(Some(timeout)).build().into();
+        let a: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).max_redirects(0).timeout_global(Some(timeout)).build().into();
         let mut rb = a
             .post(&url)
             .header("Content-Type", "application/json")
@@ -796,6 +879,14 @@ impl McpHub {
             headers.push((k.clone(), resolve_value(state, v, &mut secrets)?));
         }
         let timeout = Duration::from_millis(cfg.timeout_ms);
+        let mut token_expires = None;
+        if let Some(oauth) = &cfg.oauth {
+            let secret = resolve_value(state, &oauth.client_secret, &mut secrets)?;
+            let (token, expires) = oauth_token(oauth, &secret, timeout, &cfg.name).await?;
+            headers.push(("Authorization".into(), format!("Bearer {token}")));
+            secrets.push(token);
+            token_expires = Some(expires);
+        }
         let t = match &cfg.kind {
             Kind::Stdio { command, args, cwd } => {
                 let dir = match cwd {
@@ -884,13 +975,19 @@ impl McpHub {
             }
             Kind::Http { url } => Transport::Http(HttpConn { url: url.clone(), headers, session: Mutex::new(None), next: AtomicU64::new(1) }),
         };
-        let conn = Conn { name: cfg.name.clone(), hash: cfg.hash(), secrets, t, timeout, started_at: now_ms() };
+        let conn = Conn { name: cfg.name.clone(), hash: cfg.hash(), secrets, t, timeout, started_at: now_ms(), token_expires };
         let boot = async {
             conn.handshake().await?;
             conn.list_tools().await
         };
         match tokio::time::timeout(timeout.max(Duration::from_secs(10)), boot).await {
-            Ok(Ok(tools)) => Ok((conn, tools)),
+            Ok(Ok(tools)) => {
+                if conn.token_expires.is_some_and(|t| std::time::Instant::now() >= t) {
+                    return Err(upstream(&cfg.name, "OAuth token expired during startup."));
+                }
+                let tools = tools.iter().map(|t| redact_value(t, &conn.secrets)).collect();
+                Ok((conn, tools))
+            },
             Ok(Err(e)) => {
                 let tail = conn.stderr_tail();
                 conn.kill_now();
@@ -997,6 +1094,9 @@ impl McpHub {
             }
             Kind::Http { url } => v["url"] = json!(url),
         }
+        if let Some(o) = &cfg.oauth {
+            v["oauth"] = json!({"tokenUrl": o.token_url, "clientId": o.client_id, "clientSecret": null, "scope": o.scope});
+        }
         if let Some(e) = self.inner.lock().unwrap().errors.get(&cfg.name) {
             v["error"] = json!(e);
         }
@@ -1072,10 +1172,17 @@ impl McpHub {
                 }
             }
         }
-        for k in ["command", "args", "env", "cwd", "url", "headers", "timeoutMs", "sideEffect"] {
+        if let Some(Value::Object(oauth)) = b.get_mut("oauth") {
+            if oauth.get("clientSecret").is_some_and(Value::is_null) {
+                let reference = entry.get("oauth").and_then(|o| o.get("clientSecret")).cloned()
+                    .ok_or_else(|| MiniError::invalid("oauth clientSecret has no stored value to keep."))?;
+                oauth.insert("clientSecret".into(), reference);
+            }
+        }
+        for k in ["command", "args", "env", "cwd", "url", "headers", "oauth", "timeoutMs", "sideEffect"] {
             entry.remove(k);
         }
-        for k in ["command", "args", "env", "cwd", "url", "headers", "timeoutMs", "sideEffect"] {
+        for k in ["command", "args", "env", "cwd", "url", "headers", "oauth", "timeoutMs", "sideEffect"] {
             if let Some(v) = b.get(k).filter(|v| !v.is_null()) {
                 entry.insert(k.into(), v.clone());
             }
@@ -1178,6 +1285,9 @@ impl McpHub {
                                 detail["cwd"] = json!(cwd);
                             }
                             Kind::Http { url } => detail["url"] = json!(url),
+                        }
+                        if let Some(oauth) = &cfg.oauth {
+                            detail["oauthTokenUrl"] = json!(oauth.token_url);
                         }
                         let mut r = dispatch::new_request(
                             RequestKind::Capability,
@@ -1340,6 +1450,65 @@ mod tests {
     }
 
     #[test]
+    fn oauth_configuration_is_secure_and_consent_bound() {
+        let entry = json!({"url":"https://mcp.example/mcp", "oauth":{"tokenUrl":"https://auth.example/token", "clientId":"client", "clientSecret":"vault:item", "scope":"tools"}});
+        let cfg = parse_server("s", &entry).unwrap();
+        let mut changed = entry.clone();
+        changed["oauth"]["scope"] = json!("other");
+        assert_ne!(cfg.hash(), parse_server("s", &changed).unwrap().hash());
+        for (path, value) in [
+            ("url", json!("http://mcp.example/mcp")),
+            ("tokenUrl", json!("http://auth.example/token")),
+            ("clientSecret", json!("literal-secret")),
+        ] {
+            let mut bad = entry.clone();
+            if path == "url" { bad[path] = value; } else { bad["oauth"][path] = value; }
+            assert!(parse_server("s", &bad).is_err());
+        }
+        let mut bad = entry.clone();
+        bad["headers"] = json!({"authorization":"Bearer other"});
+        assert!(parse_server("s", &bad).is_err());
+        bad = entry;
+        bad["oauth"]["grantType"] = json!("authorization_code");
+        assert!(parse_server("s", &bad).is_err());
+    }
+
+    #[tokio::test]
+    async fn oauth_client_credentials_exchange_and_redirect_rejection() {
+        use axum::{routing::post, Router};
+        let app = Router::new()
+            .route("/token", post(|body: String| async move {
+                assert!(body.contains("grant_type=client_credentials"));
+                assert!(body.contains("client_id=client"));
+                assert!(body.contains("client_secret=secret"));
+                assert!(body.contains("scope=tools"));
+                axum::Json(json!({"access_token":"access-token", "token_type":"Bearer", "expires_in":60}))
+            }))
+            .route("/redirect", post(|| async { axum::response::Redirect::temporary("/token") }))
+            .route("/slow", post(|| async {
+                tokio::time::sleep(Duration::from_millis(1100)).await;
+                axum::Json(json!({"access_token":"access-token", "token_type":"Bearer", "expires_in":6}))
+            }))
+            .route("/no-expiry", post(|| async {
+                axum::Json(json!({"access_token":"access-token", "token_type":"Bearer"}))
+            }));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let mut cfg = OAuthCfg { token_url: format!("http://{addr}/token"), client_id: "client".into(), client_secret: "vault:item".into(), scope: Some("tools".into()) };
+        let (token, expiry) = oauth_token(&cfg, "secret", Duration::from_secs(5), "test").await.unwrap();
+        assert_eq!(token, "access-token");
+        assert!(expiry > std::time::Instant::now());
+        cfg.token_url = format!("http://{addr}/redirect");
+        assert!(oauth_token(&cfg, "secret", Duration::from_secs(5), "test").await.is_err());
+        cfg.token_url = format!("http://{addr}/no-expiry");
+        assert!(oauth_token(&cfg, "secret", Duration::from_secs(5), "test").await.is_err());
+        cfg.token_url = format!("http://{addr}/slow");
+        assert!(oauth_token(&cfg, "secret", Duration::from_secs(5), "test").await.is_err());
+        server.abort();
+    }
+
+    #[test]
     fn consent_hash_tracks_what_runs() {
         let a = parse_server("s", &json!({"command": "a", "args": ["1"], "env": {"K": "vault:x"}})).unwrap();
         let same = parse_server("s", &json!({"command": "a", "args": ["1"], "env": {"K": "vault:x"}, "timeoutMs": 5000, "disabled": true})).unwrap();
@@ -1355,6 +1524,8 @@ mod tests {
         assert_eq!(redact("a", &["a".into()]), "a", "very short values are left alone");
         let v = redact_value(&json!({"x": ["hello s3cr3tvalue"], "n": 1}), &["s3cr3tvalue".into()]);
         assert_eq!(v["x"][0], "hello [secret]");
+        let v = redact_value(&json!({"s3cr3tvalue": "s3cr3tvalue"}), &["s3cr3tvalue".into()]);
+        assert!(!v.to_string().contains("s3cr3tvalue"));
     }
 
     #[test]

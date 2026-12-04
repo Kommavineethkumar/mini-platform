@@ -59,11 +59,11 @@ export function openInEditor(c: Pick<Controller, "mini">, path: string, line?: n
 
 /**
  * A proposed change handed to the Editor for review (the `review` input of `editor.open.v1`). Editor shows it read-only
- * and applies nothing; approving or denying stays in the Agent's request card. `id` is the step id, so a second send
- * of the same proposal is a no-op in the Editor.
+ * and applies nothing; approving or denying stays in the Agent's request card. `id` identifies the review for deduplication.
  */
 export interface EditorReview {
   id: string;
+  stepId?: string;
   runId: string;
   path: string;
   diff: string;
@@ -91,7 +91,7 @@ export function reviewFor(
   const project = conv?.projectId ?? ctx?.project;
   const workspace = conv?.projectWorkspace ?? ctx?.workspace;
   return {
-    id: step.id, runId, path: step.diff.path, diff: step.diff.unified,
+    id: step.id, stepId: step.id, runId, path: step.diff.path, diff: step.diff.unified,
     ...(sourceUrl ? { sourceUrl } : {}), ...(excerpt ? { excerpt } : {}),
     ...(project ? { project } : {}), ...(workspace ? { workspace } : {}),
   };

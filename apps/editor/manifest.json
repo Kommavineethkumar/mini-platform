@@ -50,6 +50,7 @@
             "description": "A proposed change to show read-only (nothing is applied). Refused for another workspace or project; the same id twice shows once.",
             "properties": {
               "id": { "type": "string" },
+              "stepId": { "type": "string", "description": "Optional Agent step identifier" },
               "runId": { "type": "string" },
               "path": { "type": "string" },
               "diff": { "type": "string", "description": "Unified diff" },

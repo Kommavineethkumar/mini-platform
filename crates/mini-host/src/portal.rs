@@ -647,7 +647,7 @@ pub async fn catalog(state: &S, ctx: &Context, q: Option<&str>) -> Vec<Value> {
             }
             let scope_kind = it["scopeKind"].as_str().or(it["scope"]["kind"].as_str()).or(it["scope_kind"].as_str()).unwrap_or("public");
             let scope_id = it.get("scopeId").cloned().or_else(|| it["scope"].get("id").cloned()).unwrap_or(Value::Null);
-            out.push(json!({
+            let mut entry = json!({
                 "packageId": pid,
                 "version": it["version"].as_str().or(manifest["version"].as_str()).unwrap_or_default(),
                 "name": it["name"].as_str().or(manifest["name"].as_str()).unwrap_or(&pid),
@@ -661,7 +661,11 @@ pub async fn catalog(state: &S, ctx: &Context, q: Option<&str>) -> Vec<Value> {
                 "sha256": it.get("sha256").cloned().unwrap_or(Value::Null),
                 "manifest": manifest,
                 "source": format!("portal:{}", acct.id),
-            }));
+            });
+            if let Some(rollout) = it.get("rollout") {
+                entry["rollout"] = rollout.clone();
+            }
+            out.push(entry);
         }
     }
     out

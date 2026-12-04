@@ -683,16 +683,6 @@ pub struct SsoRow {
 }
 
 #[derive(Debug, Clone)]
-pub struct OidcStateRow {
-    pub state: String,
-    pub org_id: String,
-    pub code_verifier: String,
-    pub nonce: String,
-    pub redirect_uri: String,
-    pub expires_at: i64,
-}
-
-#[derive(Debug, Clone)]
 pub struct UserIdentityRow {
     pub org_id: String,
     pub provider_issuer: String,

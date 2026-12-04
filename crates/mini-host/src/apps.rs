@@ -730,7 +730,7 @@ pub fn catalog_entry_allowed(entry: &Value) -> bool {
 }
 
 /// Action ids are global: refuse a package that declares one another installed app declares.
-fn check_action_ids(state: &HostState, manifest: &Manifest) -> MiniResult<()> {
+pub(crate) fn check_action_ids(state: &HostState, manifest: &Manifest) -> MiniResult<()> {
     for other in state.store.app_list()? {
         if other.id == manifest.id {
             continue;
@@ -1004,7 +1004,10 @@ fn finish_install_with(
     match (previous, &update) {
         // An update keeps the old files and grants for the rollback (updates.rs).
         (Some(prev), Some(info)) => crate::updates::on_updated(state, &prev, &app, old_grants, info),
-        (Some(prev), None) if prev.dir != app.dir => remove_dir_if_unused(state, &prev.dir),
+        (Some(prev), None) => {
+            crate::updates::forget_rollback(state, &app.id, &app.scope)?;
+            if prev.dir != app.dir { remove_dir_if_unused(state, &prev.dir); }
+        }
         _ => {}
     }
     state.log(
@@ -1028,7 +1031,7 @@ pub(crate) fn remove_unused_dir(state: &HostState, dir: &Path) {
 
 fn remove_dir_if_unused(state: &HostState, dir: &Path) {
     let in_use = state.store.app_list().map(|l| l.iter().any(|a| a.dir == dir)).unwrap_or(true);
-    if !in_use && dir.starts_with(state.packages_dir()) {
+    if !in_use && !crate::updates::retains_dir(state, dir) && dir.starts_with(state.packages_dir()) {
         let _ = std::fs::remove_dir_all(dir);
         if let Some(parent) = dir.parent() {
             let _ = std::fs::remove_dir(parent); // only if empty
@@ -1039,6 +1042,7 @@ fn remove_dir_if_unused(state: &HostState, dir: &Path) {
 pub fn uninstall(state: &HostState, id: &str, scope: &Scope, purge: bool) -> MiniResult<()> {
     let app = state.store.app_get(id, scope)?.ok_or_else(|| MiniError::not_found("That app is not installed there."))?;
     state.store.app_delete(id, scope)?;
+    crate::updates::forget_rollback(state, id, scope)?;
     state.store.grants_delete_for_app(id, Some(scope))?;
     let remaining = state.store.apps_by_id(id)?;
     if remaining.is_empty() {

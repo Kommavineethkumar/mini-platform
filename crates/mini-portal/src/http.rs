@@ -334,20 +334,6 @@ pub fn router(state: PortalState) -> Router {
             )),
         )
         .route("/auth/logout", post(logout))
-        .route(
-            "/auth/oidc/{org}/start",
-            post(oidc_start).route_layer(middleware::from_fn_with_state(
-                (state.clone(), Class::Login),
-                rate_limit,
-            )),
-        )
-        .route(
-            "/auth/oidc/{org}/exchange",
-            post(oidc_exchange).route_layer(middleware::from_fn_with_state(
-                (state.clone(), Class::Login),
-                rate_limit,
-            )),
-        )
         .route("/me", get(me))
         .route("/me/devices", get(me_devices))
         .route("/me/access-notices", get(my_access_notices))
@@ -2326,15 +2312,6 @@ async fn idp_apply(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<
 
 async fn idp_reconcile_group(State(s): State<PortalState>, Auth(c): Auth, Path((org, group)): Path<(String, String)>, JsonIn(b): JsonIn<Value>) -> ApiResult {
     write!(s, c, |tx, u| service::idp::reconcile_group(tx, u, &org, &group, b))
-}
-
-async fn oidc_start(State(s): State<PortalState>, Path(org): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult {
-    let url = s.public_url.clone();
-    Ok(Json(s.store.write(move |tx| service::oidc::start(tx, &org, b, url.as_deref())).await?))
-}
-
-async fn oidc_exchange(State(s): State<PortalState>, Path(org): Path<String>, JsonIn(b): JsonIn<Value>) -> ApiResult {
-    Ok(Json(s.store.write(move |tx| service::oidc::exchange(tx, &org, b)).await?))
 }
 
 // ---------------------------------------------------------------- devices, agent requests, overview

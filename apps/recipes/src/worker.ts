@@ -441,8 +441,12 @@ async function fireRoutine(ctx: WorkerCtx, id: string, manualAsked: boolean, eve
     out = await routineBot(ctx, routine, { ...out, via: manual ? "manual" : "schedule" }, mode, { ...values, inputs: values, ...dateVars(started, tz), routine: routine.label }, manual ? undefined : slot);
   }
   if (manual) out = { ...out, via: "manual" };
+  const comparison = routine.recipeId === "watch-page" && out.status === "ok"
+    ? out.steps.find((step) => step.action === "browser.page.compare.v1")?.output as { baseline?: boolean; changed?: boolean } | undefined
+    : undefined;
+  if (comparison) out = { ...out, summary: comparison.baseline ? "Page baseline saved." : comparison.changed ? "Page changed." : "Page unchanged." };
   await remember(ctx, KEY.history + id, out);
-  if (!held) await notify(ctx, routine.notify, out, routine.label);
+  if (!held && (!comparison || comparison.changed)) await notify(ctx, routine.notify, out, routine.label);
   if (!manual) selfPaused = (await afterScheduledFire(ctx, id, out, { reregister: !deferredRetry, held })) || selfPaused;
   if (!manual && !selfPaused && !held && out.status !== "skipped" && runFailed(out)) {
     throw Object.assign(new Error(out.summary), { code: "upstream_error", detail: { runId: out.id, routine: id } });

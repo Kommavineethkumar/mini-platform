@@ -260,6 +260,21 @@ export async function orgListings(o: string, status?: string): Promise<Listing[]
 export const decideListing = (id: string, body: { decision: "approve" | "reject" | "block"; note?: string; availability?: "available" | "required" }) => req("POST", `/listings/${enc(id)}/decide`, body);
 export const withdrawListing = (id: string) => req("POST", `/listings/${enc(id)}/withdraw`);
 
+// ---------------------------------------------------------------- staged app rollouts
+
+export type RolloutStage = "pilot" | "paused" | "broad" | "stopped" | "rolledBack";
+export type RolloutAction = "promote" | "pause" | "resume" | "stop" | "rollback";
+export interface RolloutCheck { workspaceId: string; ok: boolean; note: string | null; by: string; at: number }
+export interface Rollout {
+  id: string; subject: { kind: string; id: string }; fromVersion: string | null; toVersion: string; stage: RolloutStage;
+  pilots: { workspaceId: string; name: string | null; check: RolloutCheck | null }[];
+  readyToPromote: boolean; waitingOn: string[]; history: { stage: RolloutStage; by: string; at: number; note: string | null }[];
+}
+export const rollouts = async (o: string) => asList<Rollout>(await req("GET", `/orgs/${enc(o)}/rollouts`), "rollouts");
+export const createRollout = (o: string, body: { subject: { kind: "app"; id: string }; toVersion: string; fromVersion?: string; pilotWorkspaces: string[]; note?: string }) => req("POST", `/orgs/${enc(o)}/rollouts`, body);
+export const reportRolloutCheck = (id: string, body: { workspaceId: string; ok: boolean; note?: string }) => req("POST", `/rollouts/${enc(id)}/checks`, body);
+export const changeRolloutStage = (id: string, action: RolloutAction, note?: string) => req("POST", `/rollouts/${enc(id)}/${action}`, note ? { note } : {});
+
 // ---------------------------------------------------------------- templates
 
 export function normTemplate(r: any): Template {

@@ -7,8 +7,9 @@ export const MAX_REVIEW_DIFF = 200_000;
 export const MAX_REVIEW_EXCERPT = 2_000;
 
 export interface Review {
-  /** Idempotency key (the run's step id): the same review sent twice shows once. */
+  /** Idempotency key: the same review sent twice shows once. */
   id: string;
+  stepId?: string;
   /** Workspace-relative file the change targets. */
   path: string;
   /** The proposed change as a unified diff. */
@@ -52,6 +53,7 @@ export function parseReview(input: unknown): { review: Review } | { error: strin
   if (!path) return { error: "The review has no file path." };
   return { review: {
     id, runId, path, diff,
+    stepId: str(r.stepId, 200),
     sourceUrl: safeSource(r.sourceUrl),
     excerpt: str(r.excerpt, MAX_REVIEW_EXCERPT),
     project: str(r.project, 200),
