@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Template area · Mini design hub</title>
+<link rel="stylesheet" href="hub.css">
+<style>
+  /* Concept visuals live here. Use hub tokens (var(--ink), var(--hair), var(--accent)...) so light/dark just work. */
+  .t-side{display:flex;flex-direction:column;gap:2px;padding:10px;width:150px;flex:none;border-right:1px solid var(--hair);background:var(--surface-2)}
+  .t-side button{border:0;background:transparent;text-align:left;padding:7px 10px;border-radius:7px;cursor:pointer;font-size:13px}
+  .t-side button[aria-current=true]{background:var(--accent-wash);color:var(--accent)}
+  .t-row{display:flex;min-height:220px}
+  .t-main{flex:1;padding:16px;display:grid;gap:10px;align-content:start}
+  .t-chip{display:inline-block;padding:3px 9px;border-radius:999px;background:var(--surface-2);font-size:12px}
+  .orb{width:88px;height:88px;border-radius:50%;margin:24px auto;background:conic-gradient(from 0deg,var(--accent),var(--wild),var(--accent));transition:transform .5s cubic-bezier(.3,.7,.2,1)}
+  .orb.big{transform:scale(1.35)}
+  @media (max-width:720px){.t-side{width:112px}}
+</style>
+</head>
+<body>
+<header class="hub-top">
+  <a class="hub-name" href="index.html" style="text-decoration:none;color:inherit">Mini design hub</a>
+  <a class="hub-back" href="index.html">&larr; All areas</a>
+  <div class="hub-slot"><span data-hub-theme></span></div>
+</header>
+
+<main class="page">
+  <div class="page-head">
+    <div class="eyebrow">Area &middot; Template</div>
+    <h1>Template area page</h1>
+    <p class="lede">One sentence on what this area of Mini could become, and why it matters now.</p>
+  </div>
+  <nav class="toc" aria-label="Concepts"></nav>
+
+  <section class="concept" id="sidebar-rail">
+    <div class="concept-head"><h2>Context rail</h2><span class="tag grounded">Grounded</span></div>
+    <p class="sub">A rail that reshapes itself around the open app. Click an item to see the window respond.</p>
+    <div class="stage">
+      <div class="win" style="max-width:720px;margin:0 auto">
+        <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title" id="t-title">Notes</span></div>
+        <div class="t-row">
+          <div class="t-side" id="t-side">
+            <button aria-current="true">Notes</button><button>Calendar</button><button>Agent</button>
+          </div>
+          <div class="t-main"><div class="t-chip" id="t-chip">Showing: Notes</div><p>Fictional sample content for the open app.</p><div class="seg" id="t-seg"><button aria-pressed="true">Full</button><button aria-pressed="false">Split</button></div></div>
+        </div>
+      </div>
+    </div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>People juggling five apps and an agent.</p></div>
+      <div><h4>Why it surprises</h4><p>The rail changes content, not just selection.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>Each pane gets its own rail section; focus moves with the pane.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Less predictable positions</li><li>Needs pinning</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">M</span> Shell + app manifest hook.</p></div>
+      <div><h4>Platforms</h4><p>macOS first; Windows/Linux keep the rail inside the window frame.</p></div>
+    </div>
+  </section>
+
+  <section class="concept" id="living-orb">
+    <div class="concept-head"><h2>Living orb</h2><span class="tag wild">Wild</span></div>
+    <p class="sub">The agent as a presence, not a panel. Press the orb.</p>
+    <div class="stage">
+      <div class="win" style="max-width:420px;margin:0 auto">
+        <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">Agent</span></div>
+        <div class="win-body"><div class="orb" id="orb" role="button" tabindex="0" aria-label="Toggle orb"></div></div>
+      </div>
+    </div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>Voice-first users.</p></div>
+      <div><h4>Why it surprises</h4><p>Ambient, not chat.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>Docks to the pane edge it is helping with.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Hard to make accessible</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">L</span></p></div>
+      <div><h4>Platforms</h4><p>Same everywhere; blur falls back to solid.</p></div>
+    </div>
+  </section>
+
+  <div class="verdict">
+    <h3>What I'd build first</h3>
+    <p>Start with the context rail: smallest change, proves the per-app surface contract the other ideas need.</p>
+  </div>
+
+  <footer class="hub-foot"><span>Mini design hub &middot; fictional sample content</span><a href="index.html">Back to index</a></footer>
+</main>
+
+<script src="hub.js"></script>
+<script>
+{
+  const side = document.getElementById('t-side');
+  if (side) side.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    side.querySelectorAll('button').forEach(x => x.removeAttribute('aria-current'));
+    b.setAttribute('aria-current', 'true');
+    document.getElementById('t-title').textContent = b.textContent;
+    document.getElementById('t-chip').textContent = 'Showing: ' + b.textContent;
+  });
+  const seg = document.getElementById('t-seg');
+  if (seg) seg.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    seg.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+  });
+  const orb = document.getElementById('orb');
+  if (orb) {
+    const flip = () => orb.classList.toggle('big');
+    orb.addEventListener('click', flip);
+    orb.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(); } });
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,721 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Trust spec · Mini design hub</title>
+<link rel="stylesheet" href="hub.css">
+<style>
+  :root{
+    --t-grn:light-dark(#146c37,#6fd9a0); --t-amb:light-dark(#8a5a00,#f2c35b); --t-red:light-dark(#b3261e,#ff8a80); --t-ext:light-dark(#6a3fc4,#c2a5ff);
+    --t-grn-w:light-dark(rgba(23,133,66,.12),rgba(80,200,130,.14)); --t-amb-w:light-dark(rgba(200,140,0,.14),rgba(242,195,91,.14));
+    --t-red-w:light-dark(rgba(179,38,30,.10),rgba(255,138,128,.14)); --t-ext-w:light-dark(rgba(106,63,196,.10),rgba(194,165,255,.14));
+  }
+  .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+  .t-ctl{display:grid;gap:10px;margin-bottom:16px}
+  .t-ctl .lab{font:600 11px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:6px;display:block}
+  .t-flags{display:flex;flex-wrap:wrap;gap:6px 16px;border:0;padding:0;margin:0}
+  .t-flags label{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--ink-2)}
+  .seg button:disabled{opacity:.4;cursor:not-allowed}
+  .seg.wrap{flex-wrap:wrap;overflow:visible}
+  .t-card{padding:16px;display:grid;gap:12px;border-left:4px solid var(--t-grn);background:var(--win-bg)}
+  .t-card[data-risk=medium]{border-left-color:var(--t-amb)}
+  .t-card[data-risk=high]{border-left-color:var(--t-red)}
+  .t-head{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;font-size:12px;color:var(--muted)}
+  .t-badge{display:inline-flex;align-items:center;height:22px;padding:0 9px;border-radius:999px;font-weight:600;background:var(--wild-wash);color:var(--wild)}
+  .t-badge.ext{background:var(--t-ext-w);color:var(--t-ext)}
+  .t-risk{font-weight:650;color:var(--t-grn)} [data-risk=medium] .t-risk{color:var(--t-amb)} [data-risk=high] .t-risk{color:var(--t-red)}
+  .t-title{font-size:18px;line-height:1.3;font-weight:650;letter-spacing:-.01em;overflow-wrap:anywhere}
+  .t-because{font-size:13px;color:var(--ink-2)}
+  .t-because.quiet{font-style:italic;color:var(--muted)}
+  .t-cells{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;margin:0;border:1px solid var(--hair);border-radius:12px;background:var(--hair);overflow:hidden}
+  .t-cells>div{background:var(--surface);padding:10px 12px;display:grid;gap:3px;align-content:start}
+  .t-cells dt{font:600 10.5px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+  .t-cells dd{margin:0;font-size:14px;font-weight:600;overflow-wrap:anywhere}
+  .t-cells .subl{font-size:12px;font-weight:400;color:var(--muted)}
+  .t-cells .from{display:inline-block;margin-top:2px;font:600 10px/1 var(--mono);color:var(--t-ext);background:var(--t-ext-w);padding:3px 6px;border-radius:5px;width:max-content}
+  .u-undoable{color:var(--t-grn)} .u-partly{color:var(--t-amb)} .u-no{color:var(--t-red)} .u-readonly{color:var(--muted)}
+  .t-prev{margin:0;padding:10px 12px;border-radius:10px;background:var(--surface-2);font:12.5px/1.5 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ink-2)}
+  .t-banner{padding:8px 12px;border-radius:10px;font-size:13px;background:var(--t-red-w);color:var(--t-red);font-weight:600}
+  .t-offers{display:flex;flex-wrap:wrap;gap:8px}
+  .t-offers .btn{flex:1 1 150px}
+  .t-offers .btn[data-offer=D]{flex:0 1 auto}
+  .btn:disabled{opacity:.5;cursor:wait}
+  .t-result{font-size:13px;min-height:1.4em;color:var(--ink-2)}
+  .t-in{animation:tIn .18s ease-out}
+  @keyframes tIn{from{opacity:.4;transform:translateY(3px)}to{opacity:1;transform:none}}
+  .t-sent{font-size:clamp(16px,2.4vw,20px);line-height:2.1;padding:16px}
+  .t-chipb{display:inline-flex;align-items:center;gap:4px;min-height:32px;padding:2px 12px;margin:0 2px;border-radius:999px;border:1px solid var(--accent);background:var(--accent-wash);color:var(--accent);font-weight:600;font-size:inherit;cursor:pointer}
+  .t-chipb:disabled{border-color:var(--hair-2);background:var(--surface-2);color:var(--muted);cursor:not-allowed}
+  .t-sheet{padding:16px;display:grid;gap:12px}
+  .t-led{padding:14px;display:grid;gap:12px}
+  .t-tools{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
+  .t-tools input[type=search],.t-tools select,.t-add input,.t-add select{min-height:34px;padding:0 10px;border-radius:9px;border:1px solid var(--hair-2);background:var(--surface);color:var(--ink);font:inherit;font-size:13px}
+  .t-tools input[type=search]{flex:1 1 160px}
+  .t-sum{font-size:13px;color:var(--muted)}
+  .t-lines{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+  .t-line{display:grid;grid-template-columns:1fr auto;gap:6px 12px;padding:12px;border:1px solid var(--hair);border-radius:12px;background:var(--surface);align-items:start}
+  .t-line .sent{font-weight:600;overflow-wrap:anywhere}
+  .t-line .meta{display:flex;flex-wrap:wrap;gap:4px 8px;font-size:12px;color:var(--muted);margin-top:4px}
+  .t-line .meta .amb{color:var(--t-amb);font-weight:600} .t-line .meta .red{color:var(--t-red);font-weight:600}
+  .t-line[data-status=revoked] .sent{text-decoration:line-through;color:var(--muted)}
+  .t-line[data-status=expired],.t-line[data-status=ended]{opacity:.65}
+  .t-line .act{display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+  .t-lock{font-size:12px;color:var(--muted);display:inline-flex;gap:4px}
+  .t-chipx{display:inline-flex;align-items:center;height:20px;padding:0 8px;border-radius:999px;background:var(--surface-2);font-size:11px;font-weight:600;color:var(--ink-2)}
+  .t-chipx.you{background:var(--accent-wash);color:var(--accent)} .t-chipx.guest{background:var(--t-ext-w);color:var(--t-ext)} .t-chipx.org{background:var(--t-amb-w);color:var(--t-amb)} .t-chipx.harness{background:var(--wild-wash);color:var(--wild)}
+  .t-note{font-size:13px;color:var(--muted);padding:8px 12px;border:1px dashed var(--hair-2);border-radius:10px}
+  .t-add{display:grid;gap:8px;padding:12px;border:1px solid var(--hair);border-radius:12px;background:var(--surface-2)}
+  .t-add .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  .t-tablewrap{overflow-x:auto;border:1px solid var(--hair);border-radius:12px;background:var(--surface)}
+  table.t-mx{border-collapse:collapse;width:100%;min-width:560px;font-size:13px}
+  .t-mx th,.t-mx td{padding:8px 10px;border-bottom:1px solid var(--hair);text-align:left;vertical-align:middle}
+  .t-mx th{font:600 11px/1 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+  .t-mx tr:last-child td{border-bottom:0}
+  .t-mx button{border:1px solid var(--hair-2);background:var(--surface-2);border-radius:8px;padding:4px 8px;cursor:pointer;font:600 12px/1.3 var(--mono);color:var(--ink)}
+  .t-mx button:hover{border-color:var(--accent)} .t-mx button[aria-current=true]{background:var(--accent-wash);border-color:var(--accent);color:var(--accent)}
+  .t-mx .na{color:var(--muted)}
+  .t-inv{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:4px;font-size:13px;color:var(--ink-2)}
+  .t-inv .ok{color:var(--t-grn);font-weight:700} .t-inv .bad{color:var(--t-red);font-weight:700}
+  .t-steps{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+  .t-steps li{display:grid;grid-template-columns:auto 1fr;gap:10px;padding:10px 12px;border:1px solid var(--hair);border-radius:10px;background:var(--surface);align-items:start}
+  .t-steps li[data-done=true] .st{color:var(--muted);text-decoration:line-through}
+  .t-steps input{margin-top:4px;width:18px;height:18px}
+  .t-steps .fs{display:block;font:12px/1.4 var(--mono);color:var(--muted);margin-top:2px;overflow-wrap:anywhere}
+  .t-grp{font:600 11px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:14px 0 6px}
+  .t-prog{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin-bottom:10px}
+  .t-links{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+  @media (max-width:720px){
+    .t-cells{grid-template-columns:1fr 1fr}
+    .rationale{grid-template-columns:1fr}
+    .t-line{grid-template-columns:1fr}.t-line .act{justify-content:flex-start}
+  }
+  @media (prefers-reduced-motion:reduce){.t-in{animation:none}}
+</style>
+</head>
+<body>
+<header class="hub-top">
+  <a class="hub-name" href="index.html" style="text-decoration:none;color:inherit">Mini design hub</a>
+  <a class="hub-back" href="index.html">&larr; All areas</a>
+  <div class="hub-slot"><span data-hub-theme></span></div>
+</header>
+
+<main class="page">
+  <div class="page-head">
+    <div class="eyebrow">Area &middot; Agent &middot; Build spec</div>
+    <h1>Trust: the card and the ledger</h1>
+    <p class="lede">Every yes answers four questions the same way (What, Where, Cost, Undo), and every lasting yes lives on one list where you can strike it. Play with both below. The full build spec is <a href="TRUST-SPEC.md">TRUST-SPEC.md</a>; the concept pages are in <a href="agent.html#ledger">the Agent area</a>.</p>
+  </div>
+  <nav class="toc" aria-label="Concepts"></nav>
+
+  <section class="concept" id="card">
+    <div class="concept-head"><h2>The four-cell card</h2><span class="tag grounded">Grounded</span></div>
+    <p class="sub">Pick an action and a risk. The cells are facts Mini works out from the real call; the buttons come from the matrix further down. Grant buttons wake after half a second so a click meant for something else cannot approve.</p>
+    <div class="stage">
+      <div class="t-ctl">
+        <div><span class="lab" id="lab-kind">Action</span><div class="seg wrap" id="kind-seg" role="group" aria-labelledby="lab-kind"></div></div>
+        <div><span class="lab" id="lab-risk">Risk</span><div class="seg" id="risk-seg" role="group" aria-labelledby="lab-risk"></div></div>
+        <fieldset class="t-flags"><legend class="sr">Situations</legend>
+          <label><input type="checkbox" id="f-inj"> A page asked for this</label>
+          <label><input type="checkbox" id="f-har"> Asked by a harness (Claude Code)</label>
+          <label id="f-amt-l" hidden><input type="checkbox" id="f-amt"> Amount not stated</label>
+        </fieldset>
+      </div>
+      <div class="win" style="max-width:760px;margin:0 auto">
+        <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">Needs your yes</span></div>
+        <div id="card-out"></div>
+      </div>
+      <p class="sr" id="card-live" role="status"></p>
+    </div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>Anyone who has clicked Allow on something they did not fully read, which is everyone.</p></div>
+      <div><h4>Why it surprises</h4><p>The agent never writes the card. Cost and Undo are never blank, and unknown reads as the worst case instead of being hidden.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>Where names the pane and the object, so a card raised from a split pane says which one. The pane mark flashes beside it.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>High risk gets only one-time yeses, so some work asks more</li><li>Needs manifest hints to be exact</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">M</span> Host card builder, one component, three compact forms.</p></div>
+      <div><h4>Platforms</h4><p>Same card on macOS, Windows and Linux. The phone gets the stacked form and a biometric on Allow.</p></div>
+    </div>
+  </section>
+
+  <section class="concept" id="sheet">
+    <div class="concept-head"><h2>Always, as a sentence</h2><span class="tag wild">Wild</span></div>
+    <p class="sub">"Always for this…" does not open a menu of toggles. It opens one sentence you edit by pressing the underlined words. The confirm button reads the whole yes back. It follows the action and risk chosen above.</p>
+    <div class="stage flat">
+      <div class="win" style="max-width:760px;margin:0 auto">
+        <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">Always for this…</span></div>
+        <div class="t-sheet">
+          <p class="t-note" id="sh-for"></p>
+          <div id="sh-body">
+            <p class="t-sent" id="sh-sent"></p>
+            <p class="t-because" id="sh-hint"></p>
+            <div class="t-offers" style="margin-top:10px"><button class="btn primary" id="sh-ok" type="button"></button><button class="btn ghost" id="sh-reset" type="button">Reset words</button></div>
+          </div>
+          <p class="t-note" id="sh-no" hidden></p>
+          <p class="t-result" id="sh-live" role="status"></p>
+        </div>
+      </div>
+    </div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>People who keep pressing Always because the alternative is being asked again in ten minutes.</p></div>
+      <div><h4>Why it surprises</h4><p>You cannot make a forever yes. The longest chip is the risk's cap, and at high risk the sentence refuses and sends you to the ledger.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>The Where chip offers the exact place and one parent, never "anywhere". In a split pane it defaults to that pane's folder.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Slower than a toggle, on purpose</li><li>Sentence has to read well in every language</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">S</span> One component, one function that writes the sentence for both card and ledger.</p></div>
+      <div><h4>Platforms</h4><p>Chips are buttons, so they work by keyboard and touch. Screen readers hear the whole sentence.</p></div>
+    </div>
+  </section>
+
+  <section class="concept" id="ledger">
+    <div class="concept-head"><h2>The Trust ledger</h2><span class="tag grounded">Grounded</span></div>
+    <p class="sub">Every yes that is still alive, from five places Mini keeps them today. Strike one and the agent asks again next time. Move time forward to watch yeses end. Fictional data.</p>
+    <div class="stage flat">
+      <div class="win" style="max-width:860px;margin:0 auto">
+        <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">Settings &middot; Agent and access &middot; Trust</span></div>
+        <div class="t-led">
+          <div class="t-tools">
+            <div class="seg" id="led-filter" role="group" aria-label="Show"><button type="button" aria-pressed="true" data-f="yes">Yeses</button><button type="button" aria-pressed="false" data-f="soon">Ending soon</button><button type="button" aria-pressed="false" data-f="blocks">Blocks</button></div>
+            <input type="search" id="led-q" placeholder="Search yeses" aria-label="Search yeses">
+            <select id="led-sort" aria-label="Sort"><option value="end">Soonest end</option><option value="new">Newest</option></select>
+          </div>
+          <div class="t-tools"><span class="t-sum" id="led-time-l">Time</span>
+            <div class="seg" id="led-time" role="group" aria-labelledby="led-time-l"><button type="button" aria-pressed="true" data-d="0">Now</button><button type="button" aria-pressed="false" data-d="3">+3 days</button><button type="button" aria-pressed="false" data-d="10">+10 days</button><button type="button" aria-pressed="false" data-d="40">+40 days</button><button type="button" aria-pressed="false" data-d="100">+100 days</button></div>
+          </div>
+          <p class="t-sum" id="led-sum"></p>
+          <p class="t-note" id="led-legacy" hidden>Some yeses were made before yeses had an end date. Nothing changes until you act. <button class="btn" id="led-bulk" type="button">Set all to 30 days</button></p>
+          <ul class="t-lines" id="led-list"></ul>
+          <p class="t-note" id="led-empty" hidden>No lasting yeses. Everything that can change something outside Mini asks.</p>
+          <p class="t-note">Pi runs without tools, so there is nothing to allow. Codex only asks beyond its sandbox, so reads and sandboxed commands never appear here.</p>
+          <div><button class="btn" id="led-addb" type="button" aria-expanded="false">Add a line…</button></div>
+          <div class="t-add" id="led-add" hidden>
+            <div class="row"><label for="ad-what">What</label>
+              <select id="ad-what"><option value="pay">Pay up to £50 to Northwind Print</option><option value="del">Delete files in ~/Downloads/old</option><option value="mail">Send mail to northwind.example</option></select>
+              <label for="ad-days">Days (7 to 30)</label><input id="ad-days" type="number" min="1" max="30" value="7" style="width:80px">
+            </div>
+            <div class="row"><label for="ad-type">Type allow to confirm</label><input id="ad-type" type="text" autocomplete="off" style="width:120px"><button class="btn primary" id="ad-ok" type="button" disabled>Add line</button></div>
+            <p class="t-sum">High-risk lines are made only here, never from a card, and end within 30 days.</p>
+          </div>
+          <p class="t-result" id="led-live" role="status"></p>
+        </div>
+      </div>
+    </div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>The person who said Always three weeks ago and cannot remember to what.</p></div>
+      <div><h4>Why it surprises</h4><p>Nothing here is forever by default. Strike is one press with no confirm, because it only tightens. Restore brings it back for 30 days.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>From a split pane the ledger opens as a sheet filtered to that pane's app. Guest lines show the pane they were let into.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>A read model over five stores, not one table</li><li>Revoking does not kill a call already running</li><li>Harness lines can only be ended, not restored</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">L</span> Host read model, revoke and restore, expiry column, one screen.</p></div>
+      <div><h4>Platforms</h4><p>Lives in Settings on every platform. Organisation lines are locked and say who set them.</p></div>
+    </div>
+  </section>
+
+  <section class="concept" id="matrix">
+    <div class="concept-head"><h2>Buttons by action and risk</h2><span class="tag grounded">Grounded</span></div>
+    <p class="sub">O is Allow once, T Allow for this task (T&middot; bound to the place in the Where cell), A Always for this…, D Don't allow. Press a cell to load it into the card above. The checks underneath run on this table.</p>
+    <div class="t-tablewrap"><table class="t-mx" id="mx"></table></div>
+    <ul class="t-inv" id="inv"></ul>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>The engineer writing <code>offersFor</code> and the tester who pins it.</p></div>
+      <div><h4>Why it surprises</h4><p>High risk never offers a lasting button, and pay never offers a task button. The shortest row is the most important one.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>The same function runs in the host and the shell, so every pane and every surface agrees.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Some flows get chattier until a ledger line exists</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">S</span> One table, mirrored in Rust and TypeScript with a shared fixture.</p></div>
+      <div><h4>Platforms</h4><p>Island, menu bar and phone offer only once and deny, and only when all four cells fit.</p></div>
+    </div>
+  </section>
+
+  <section class="concept" id="earned-leash">
+    <div class="concept-head"><h2>Earned leash</h2><span class="tag wild">Wild</span></div>
+    <p class="sub">The ledger can propose a wider yes from a clean record. It never widens by itself: every widening is a card you accept, every widened line ends within 30 days, and a rewind or a refusal shortens it at once and says why. Concept page: Agent and access, Earned leash.</p>
+    <div class="t-tablewrap"><table class="t-mx" id="el-map">
+      
+      <tr><th scope="col">Leash</th><th scope="col">Ledger line</th><th scope="col">Ends</th></tr>
+      <tr><th scope="row">1, asks every time</th><td>No line, or an ask rule</td><td>n/a</td></tr>
+      <tr><th scope="row">2, asks once per task</th><td>You line, ask, bound to the place (T&middot;), meta.leash 2</td><td>30 days, never more</td></tr>
+      <tr><th scope="row">3, runs without asking</th><td>You line, allow, only where the matrix has A, meta.leash 3</td><td>30 days, never more</td></tr>
+    </table></div>
+    <ul class="t-inv" id="el-inv"></ul>
+    <p class="t-sum">Counters per line: uses, rewinds, clean streak, cool-down. Events are appended to leash_history, so the counters can always be re-derived. Proposals show in the main window, the ledger and the Requests page only, never on the island, phone or inside a run.</p>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>The person who is tired of the same yes every Monday and still wants the last word.</p></div>
+      <div><h4>Why it surprises</h4><p>Trust is offered by the record and accepted by you, then ends by itself. A rewind takes it back the same minute, with the sentence that says why.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>The pane header shows that app's leash glyph; the end date is on hover and focus.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Harness lines are never proposed, since Mini cannot see or end them</li><li>Send and delete stop at asks once per task</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">M</span> One history table, one pure function, one card; steps 9b and 9c.</p></div>
+      <div><h4>Platforms</h4><p>Decided only in the main window and Settings. Organisation ceilings hide the proposal.</p></div>
+    </div>
+  </section>
+
+  <section class="concept" id="build">
+    <div class="concept-head"><h2>Build steps</h2><span class="tag grounded">Grounded</span></div>
+    <p class="sub">Fifteen PRs. Steps 1 to 4 ship the card alone, 5 to 9 ship the ledger, 9b and 9c add the Earned leash on top of it. Ticks stay in this browser only.</p>
+    <div class="t-prog"><span class="pill accent" id="bp-count"></span><button class="btn ghost" id="bp-reset" type="button">Reset ticks</button></div>
+    <div id="bp-list"></div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>Whoever picks up the first PR on Monday.</p></div>
+      <div><h4>Why it surprises</h4><p>The worst gap, a harness's invisible lasting yes, is step 10 and should not wait for the ledger screen.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>Nothing here needs a new app. Panes only gain a Where cell and a ledger filter.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Rule table gets an expiry column and a migration</li><li>Old rows show a legacy card</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">L</span> About thirteen small PRs.</p></div>
+      <div><h4>Platforms</h4><p>Host and shell only. Phone and Portal join in step 12.</p></div>
+    </div>
+  </section>
+
+  <div class="verdict">
+    <h3>What I'd build first</h3>
+    <ol>
+      <li>Steps 1 to 3: the matrix as code, the host's card, and one component in the shell dialog. That alone ends "Allow?" with no context.</li>
+      <li>Step 10 next, before the ledger screen: show and end what Claude Code, Codex and ACP agents keep for themselves.</li>
+      <li>Then expiry (step 5) and the ledger (7 to 9).</li>
+    </ol>
+    <div class="t-links"><a class="btn primary" href="TRUST-SPEC.md">Read TRUST-SPEC.md</a><a class="btn" href="agent.html#ledger">Concept: Trust ledger</a></div>
+  </div>
+
+  <footer class="hub-foot"><span>Mini design hub &middot; fictional sample content</span><a href="index.html">Back to index</a></footer>
+</main>
+
+<script src="hub.js"></script>
+<script>
+{
+  const $ = id => document.getElementById(id);
+  const h = (tag, attrs, ...kids) => {
+    const el = document.createElement(tag);
+    for (const k in (attrs || {})) {
+      const v = attrs[k];
+      if (v === false || v == null) continue;
+      if (k === 'class') el.className = v; else if (k === 'text') el.textContent = v; else el.setAttribute(k, v === true ? '' : String(v));
+    }
+    for (const c of kids) if (c != null) el.appendChild(typeof c === 'string' ? document.createTextNode(c) : c);
+    return el;
+  };
+  const guardMs = 500;
+  const RISKS = ['low', 'medium', 'high'];
+  const RISK_LABEL = { low: 'Low risk', medium: 'Medium risk', high: 'High risk' };
+  const KINDS = [
+    { id: 'send', name: 'Send message', def: 'medium' }, { id: 'pay', name: 'Pay', def: 'high' },
+    { id: 'delete', name: 'Delete', def: 'high' }, { id: 'edit', name: 'Edit file', def: 'low' },
+    { id: 'run', name: 'Run command', def: 'low' }, { id: 'site', name: 'Open site', def: 'low' },
+    { id: 'share', name: 'Share data', def: 'medium' }, { id: 'install', name: 'Install', def: 'medium' },
+    { id: 'guest', name: 'Guest enters a pane', def: 'low' }
+  ];
+  // The matrix. T· means the task yes is bound to the place in the Where cell. Same table lives in trustModel.ts and card.rs.
+  const MATRIX = {
+    send: { medium: 'O T· D', high: 'O D' }, pay: { high: 'O D' },
+    delete: { medium: 'O T· D', high: 'O D' }, edit: { low: 'O T A D', medium: 'O T· A D', high: 'O D' },
+    run: { low: 'O T A D', medium: 'O T· D', high: 'O D' }, site: { low: 'O T· A D', medium: 'O T· D', high: 'O D' },
+    share: { medium: 'O T· D', high: 'O D' }, install: { medium: 'O D', high: 'O D' },
+    guest: { low: 'O T A D', medium: 'O T· A D', high: 'O D' }
+  };
+  const valid = (k, r) => !!(MATRIX[k] && MATRIX[k][r]);
+  function offersFor(kind, risk, f) {
+    f = f || {};
+    let o = valid(kind, risk) ? MATRIX[kind][risk].split(' ') : ['O', 'D'];
+    if (f.noAmount && kind === 'pay') return ['D'];
+    if (f.injection) o = o.filter(x => x === 'O' || x === 'D');
+    if (f.harness) o = o.filter(x => x !== 'A');
+    return o;
+  }
+  const S = { kind: 'edit', risk: 'low', inj: false, har: false, amt: false };
+  const KNAME = id => KINDS.find(k => k.id === id).name;
+
+  // ---------- card content (fictional) ----------
+  const C = {
+    send: { cls: 'Sends or publishes',
+      title: 'Send an email to ada@halden.example', because: 'Because you asked: "send Ada the Q3 numbers."', what: ['1 email, 86 words'], where: ['Mail · ada@halden.example', 'Inside Halden Studio'], cost: ['Free'],
+      undo: ['no', "Can't be undone", 'It leaves your Mac'], prev: 'Subject: Q3 numbers\nAda, the totals are in and they match the forecast.',
+      high: { title: 'Send an email to accounts@northwind.example', where: ['Mail · accounts@northwind.example', 'Outside Halden Studio'], because: 'Because you asked: "tell Northwind the invoice is wrong."', prev: 'Subject: Invoice 4471\nHello, the total on invoice 4471 does not match the quote.' } },
+    pay: { cls: 'Sends or publishes',
+      title: 'Pay £1,240.00 to Northwind Print', because: 'Because you asked: "pay the print invoice."', what: ['Pay £1,240.00 to Northwind Print'], where: ['Wallet · northwind.example'], cost: ['£1,240.00 + £0.40 fee'],
+      undo: ['partly', 'Partly undoable', 'Refund request only'], prev: 'Invoice 4471, due 10 Dec' },
+    delete: { cls: 'Deletes',
+      title: 'Delete the note "Q3 plan"', because: 'Because you asked: "clear out the old plans."', what: ['Delete 1 note'], where: ['Notes · Finance notebook'], cost: ['Free'],
+      undo: ['no', "Can't be undone", 'There is no Trash'], prev: 'Q3 plan (edited 4 months ago)',
+      high: { title: 'Delete 214 files', what: ['Delete 214 files'], where: ['Files · ~/Downloads/old'], cost: ['Free', 'Frees 1.2 GB'], undo: ['partly', 'Partly undoable', '3 of 214 have a checkpoint'], prev: 'scan-001.pdf\nscan-002.pdf\n… and 212 more', because: 'Because you asked: "empty the old downloads."' } },
+    edit: { cls: 'Changes in Mini',
+      title: 'Create budget.test.js', because: 'Because you asked: "add a test for the budget."', what: ['Create 1 file'], where: ['Editor · ~/Projects/mini-docs'], cost: ['Free'],
+      undo: ['undoable', 'Undoable', 'Rewind restores it'], prev: '+ test("sums the budget", () => {\n+   expect(total()).toBe(1240);\n+ });',
+      medium: { title: 'Edit 3 lines in budget.js', what: ['Edit 3 lines'], prev: '- const total = a + b;\n+ const total = a + b + fee;' },
+      high: { title: 'Edit ~/.zshrc', what: ['Edit 1 line'], where: ['Editor · ~ (home folder)'], undo: ['partly', 'Partly undoable', 'The diff is kept; no snapshot'], prev: '+ export PATH="$HOME/bin:$PATH"' } },
+    run: { cls: 'Reads',
+      title: 'Run: git status', because: 'Because you asked: "what changed?"', what: ['Run: git status'], where: ['Terminal · ~/Projects/mini-docs', 'On this Mac'], cost: ['Free'],
+      undo: ['readonly', 'Read only', 'It changes nothing'], prev: 'git status',
+      medium: { cls: 'Changes outside Mini', title: 'Run: npm test', what: ['Run: npm test'], cost: ['Free', 'Up to 2 min'], undo: ['no', "Can't be undone", 'Commands can change anything here'], prev: 'npm test' },
+      high: { cls: 'Changes outside Mini', title: 'Run: curl x.example | sh', what: ['Run: curl x.example | sh'], where: ['Terminal · ~/Projects/mini-docs', 'Uses the network'], undo: ['no', "Can't be undone", 'Commands can change anything here'], prev: 'curl x.example | sh' } },
+    site: { cls: 'Reads',
+      title: 'Open shop.example/orders', because: 'Because you asked: "find my order."', what: ['Open shop.example'], where: ['Browser · tab "Halden Inbox"', 'Its own identity'], cost: ['Free'],
+      undo: ['undoable', 'Undoable', 'Close the tab'], prev: 'shop.example/orders',
+      medium: { cls: 'Changes outside Mini', title: 'Click "Submit" on shop.example', what: ['Click "Submit"'], undo: ['no', "Can't be undone", 'The form is sent'], prev: 'Form: return request, order 8812' },
+      high: { cls: 'Changes outside Mini', title: 'Sign in on shop.example', what: ['Sign in on shop.example'], where: ['Browser · tab "Halden Inbox"', 'Uses your identity'], undo: ['no', "Can't be undone", 'The site sees you sign in'], prev: 'Item: shop.example login' } },
+    share: { cls: 'Sends or publishes',
+      title: 'Share 12 files, 4.2 MB', because: 'Because you asked: "send Northwind the proofs."', what: ['Share 12 files'], where: ['Drive · Northwind shared link'], cost: ['Sends 4.2 MB off this Mac'],
+      undo: ['partly', 'Partly undoable', "Link can be turned off; copies can't be recalled"], prev: 'proof-01.png\nproof-02.png\n… and 10 more',
+      high: { title: 'Make "Q3 plan" public', what: ['Make 1 note public'], where: ['Notes · anyone with the link'], cost: ['Free', 'Anyone can read it'], undo: ['no', "Can't be undone", 'It leaves your Mac'], prev: 'Q3 plan' } },
+    install: { cls: 'Changes in Mini',
+      title: 'Install Atlas Notes 1.2', because: 'Because you asked: "add the Atlas notes app."', what: ['Install Atlas Notes 1.2'], where: ['Library · this workspace'], cost: ['Free'],
+      undo: ['undoable', 'Undoable', 'Uninstalling removes its data too'], prev: 'Can read and edit notes in Finance notebook.\nCan open atlas.example.',
+      high: { cls: 'Changes outside Mini', title: 'Start MCP server "files"', what: ['Start MCP server "files"'], where: ['On this Mac', 'Runs a program'], undo: ['partly', 'Partly undoable', 'Stopping it ends it; what it did stays'], prev: 'files-server --root ~/Projects' } },
+    guest: { cls: 'Reads', guest: true,
+      title: 'Let Claude Code read in Notes', because: 'Claude Code says: "I need the budget notes to finish the report."', quiet: true, what: ['Read notes'], where: ['Notes · Finance notebook'], cost: ['Free'],
+      undo: ['undoable', 'Undoable', 'Closes when the task ends. Revoke any time'], prev: 'Claude Code (guest, via MCP) reads one notebook.',
+      medium: { cls: 'Changes in Mini', title: 'Let Claude Code edit in Notes', what: ['Edit notes'] },
+      high: { cls: 'Changes in Mini', title: 'Let Claude Code delete in Notes', what: ['Delete notes'], undo: ['no', "Can't be undone", 'There is no Trash'] } }
+  };
+  function content(kind, risk) {
+    const base = C[kind];
+    const o = Object.assign({}, base, (risk === 'medium' ? base.medium : risk === 'high' ? base.high : base.low) || {});
+    if (kind === 'pay' && S.amt) Object.assign(o, { title: 'Pay Northwind Print', what: ['Pay (amount not stated)'], cost: ['Amount not stated'], undo: ['no', "Can't be undone", "Mini can't tell what this changes"] });
+    return o;
+  }
+  const GLYPH = { undoable: '↺', partly: '◐', no: '⚠', readonly: '·' };
+  const OFFER = {
+    O: { label: 'Allow once', note: 'Covers exactly what you see.', msg: 'Allowed once. It covers exactly what you saw.' },
+    T: { label: 'Allow for this task', msg: 'Allowed for this task. It ends with the task.' },
+    'T·': { label: 'Allow for this task, this place only', msg: 'Allowed for this task, bound to the place in Where.' },
+    A: { label: 'Always for this…', msg: 'Opened the sentence below. Nothing is saved until you confirm there.' },
+    D: { label: "Don't allow", msg: 'Denied. The agent was told no and will not retry silently.' }
+  };
+
+  // ---------- card ----------
+  let guardTimer = 0;
+  function renderCard() {
+    const flags = { injection: S.inj, harness: S.har, noAmount: S.amt && S.kind === 'pay' };
+    const c = content(S.kind, S.risk);
+    const offers = offersFor(S.kind, S.risk, flags);
+    const out = $('card-out');
+    const who = C[S.kind].guest ? ['Guest · Claude Code · via MCP', true] : S.har ? ['Claude Code · harness', true] : ['Agent', false];
+    const place = c.where[0].split(' · ').pop();
+    const dl = h('dl', { class: 't-cells' });
+    const cell = (name, texts, extra) => dl.appendChild(h('div', {}, h('dt', { text: name }), h('dd', { class: extra && extra.cls }, texts[0] ? h('span', { text: (extra && extra.glyph ? extra.glyph + ' ' : '') + texts[0] }) : null,
+      texts[1] ? h('span', { class: 'subl', text: texts[1] }) : null, extra && extra.from ? h('span', { class: 'from', text: 'from Claude Code' }) : null)));
+    cell('What', c.what.concat(['']), { from: S.har });
+    cell('Where', c.where, { from: S.har });
+    cell('Cost', c.cost.length > 1 ? c.cost : [c.cost[0], c.cost[0] === 'Amount not stated' ? 'Mini can\'t see what this costs' : '']);
+    const u = c.undo; cell('Undo', [u[1], u[2]], { cls: 'u-' + u[0], glyph: GLYPH[u[0]] });
+    const risk = S.har && S.risk === 'low' ? 'medium' : S.risk;
+    const card = h('article', { class: 't-card' + (window.hub && window.hub.reduced ? '' : ' t-in'), 'data-risk': risk, role: 'group', 'aria-labelledby': 'card-title' },
+      h('div', { class: 't-head' }, h('span', { class: 't-badge' + (who[1] ? ' ext' : ''), text: who[0] }), h('span', { class: 't-risk', text: RISK_LABEL[risk] }), h('span', { text: c.cls })),
+      h('div', { class: 't-title', id: 'card-title', text: c.title }),
+      S.inj ? h('div', { class: 't-banner', role: 'note', text: 'A page asked the agent to do this. You can allow it once. Nothing lasting can be made during this run.' }) : null,
+      c.because ? h('div', { class: 't-because' + (c.quiet || S.har ? ' quiet' : ''), text: S.har ? 'Claude Code says: "I need to run this to finish the task."' : c.because }) : null,
+      dl,
+      c.prev ? h('pre', { class: 't-prev', text: c.prev }) : null);
+    if (flags.noAmount) card.appendChild(h('div', { class: 't-banner', role: 'note', text: "Mini won't let anything spend without a stated amount. Ask the agent to state it." }));
+    const prim = (risk === 'low' && (offers.includes('T') || offers.includes('T·'))) ? (offers.includes('T') ? 'T' : 'T·') : 'O';
+    const box = h('div', { class: 't-offers' });
+    const order = ['D', 'O', 'T', 'T·', 'A'];
+    for (const code of order) {
+      if (!offers.includes(code)) continue;
+      let label = OFFER[code].label;
+      if (code === 'T' && S.har) label = 'Allow for this conversation';
+      if (code === 'T·') label = 'Allow for this task, ' + place + ' only';
+      box.appendChild(h('button', { class: 'btn' + (code === prim && code !== 'D' ? ' primary' : ''), type: 'button', 'data-offer': code, text: label, title: OFFER[code].note || false }));
+    }
+    card.appendChild(box);
+    const res = h('div', { class: 't-result', id: 'card-res' });
+    card.appendChild(res);
+    out.replaceChildren(card);
+    // click-through guard: grant buttons wake after 500 ms (also on every re-render)
+    const grants = box.querySelectorAll('button[data-offer]');
+    grants.forEach(b => { if (b.getAttribute('data-offer') !== 'D') b.disabled = true; });
+    clearTimeout(guardTimer);
+    guardTimer = setTimeout(() => grants.forEach(b => { b.disabled = false; }), guardMs);
+    $('card-live').textContent = (S.har ? 'Claude Code' : who[0]) + ' is waiting for you to allow: ' + c.title + '. ' + RISK_LABEL[risk] + '.';
+    renderSheet();
+  }
+  $('card-out').addEventListener('click', e => {
+    const b = e.target.closest('button[data-offer]'); if (!b || b.disabled) return;
+    const code = b.getAttribute('data-offer');
+    $('card-res').textContent = OFFER[code].msg;
+    if (code === 'A') { const t = $('sheet'); if (t && t.scrollIntoView && !(window.hub && window.hub.reduced)) t.scrollIntoView({ block: 'start' }); }
+  });
+
+  // controls
+  function buildKinds() {
+    const seg = $('kind-seg'); seg.replaceChildren();
+    for (const k of KINDS) seg.appendChild(h('button', { type: 'button', 'data-k': k.id, 'aria-pressed': String(S.kind === k.id), text: k.name }));
+  }
+  function buildRisks() {
+    const seg = $('risk-seg'); seg.replaceChildren();
+    for (const r of RISKS) {
+      const ok = valid(S.kind, r);
+      seg.appendChild(h('button', { type: 'button', 'data-r': r, 'aria-pressed': String(S.risk === r), disabled: !ok, title: ok ? false : 'This risk does not occur for this action', text: RISK_LABEL[r].replace(' risk', '') }));
+    }
+  }
+  function setState(kind, risk) {
+    if (kind) S.kind = kind;
+    if (risk) S.risk = risk;
+    if (!valid(S.kind, S.risk)) { const k = KINDS.find(x => x.id === S.kind); S.risk = valid(S.kind, k.def) ? k.def : RISKS.find(r => valid(S.kind, r)); }
+    $('f-amt-l').hidden = S.kind !== 'pay';
+    if (S.kind !== 'pay') { S.amt = false; $('f-amt').checked = false; }
+    buildKinds(); buildRisks(); renderCard(); markMatrix();
+  }
+  $('kind-seg').addEventListener('click', e => { const b = e.target.closest('button'); if (b && !b.disabled) { sh.who = 0; sh.where = 0; setState(b.getAttribute('data-k'), null); } });
+  $('risk-seg').addEventListener('click', e => { const b = e.target.closest('button'); if (b && !b.disabled) setState(null, b.getAttribute('data-r')); });
+  $('f-inj').addEventListener('change', e => { S.inj = e.target.checked; renderCard(); });
+  $('f-har').addEventListener('change', e => { S.har = e.target.checked; renderCard(); });
+  $('f-amt').addEventListener('change', e => { S.amt = e.target.checked; renderCard(); });
+
+  // ---------- sheet (Wild) ----------
+  const SHEET = {
+    edit: { verb: 'edit files in', where: ['~/Projects/mini-docs/tests', '~/Projects/mini-docs'] },
+    run: { verb: 'run', where: ['git status', 'git status and git log'] },
+    site: { verb: 'open', where: ['shop.example/orders', 'shop.example'] },
+    guest: { verb: 'edit in', where: ['Notes · Finance notebook'] }
+  };
+  const CAP = { low: 90, medium: 30 };
+  const UNTIL = [1, 7, 30, 90];
+  const sh = { who: 0, where: 0, until: 2 };
+  const dayWord = n => n === 1 ? '1 day' : n + ' days';
+  function sheetParts() {
+    const sp = SHEET[S.kind];
+    const flags = { injection: S.inj, harness: S.har };
+    const offered = !!sp && offersFor(S.kind, S.risk, flags).includes('A');
+    if (!offered) return { offered };
+    const who = (S.har || S.kind === 'guest') ? 'Claude Code' : 'the Agent';
+    const whos = [who, who + ' in this chat only'];
+    const opts = UNTIL.filter(d => d <= CAP[S.risk]);
+    if (sh.until >= opts.length) sh.until = opts.length - 1;
+    if (sh.where >= sp.where.length) sh.where = 0;
+    return { offered, sp, whos, opts, who: whos[sh.who % 2], place: sp.where[sh.where], days: opts[sh.until] };
+  }
+  function renderSheet() {
+    const p = sheetParts();
+    $('sh-for').textContent = 'Showing for: ' + KNAME(S.kind) + ' · ' + RISK_LABEL[S.risk] + (S.har ? ' · harness' : '') + (S.inj ? ' · page-asked' : '');
+    $('sh-body').hidden = !p.offered; $('sh-no').hidden = p.offered;
+    if (!p.offered) {
+      $('sh-no').textContent = S.inj ? 'Not offered: a page asked for this, so only a one-time yes is possible.'
+        : S.har ? 'Not offered: the harness keeps its own lasting choice. See "Allow for this conversation".'
+        : (S.risk === 'high' || !MATRIX[S.kind] || !(MATRIX[S.kind][S.risk] || '').includes('A')) ? 'Not offered from a card for this action at this risk. A lasting line is made in the ledger with "Add a line…", at most 30 days.' : 'Not offered.';
+      return;
+    }
+    const sent = $('sh-sent'); sent.replaceChildren();
+    const chip = (key, text, can, label) => h('button', { class: 't-chipb', type: 'button', 'data-ch': key, disabled: !can, 'aria-label': label + ': ' + text + (can ? '. Press to change.' : '. Only one choice.'), text });
+    sent.appendChild(document.createTextNode('Let '));
+    sent.appendChild(chip('who', p.who, true, 'Who'));
+    sent.appendChild(document.createTextNode(' ' + p.sp.verb + ' '));
+    sent.appendChild(chip('where', p.place, p.sp.where.length > 1, 'Where'));
+    sent.appendChild(document.createTextNode(', for '));
+    sent.appendChild(chip('until', dayWord(p.days), p.opts.length > 1, 'Until'));
+    sent.appendChild(document.createTextNode('.'));
+    $('sh-hint').textContent = 'The longest choice is ' + dayWord(CAP[S.risk]) + ' at ' + S.risk + ' risk. There is no "never" here.';
+    $('sh-ok').textContent = 'Allow ' + p.who + ' to ' + p.sp.verb + ' ' + p.place + ' for ' + dayWord(p.days);
+  }
+  $('sh-sent').addEventListener('click', e => {
+    const b = e.target.closest('button[data-ch]'); if (!b || b.disabled) return;
+    const p = sheetParts(), k = b.getAttribute('data-ch');
+    if (k === 'who') sh.who = (sh.who + 1) % 2;
+    if (k === 'where') sh.where = (sh.where + 1) % p.sp.where.length;
+    if (k === 'until') sh.until = (sh.until + 1) % p.opts.length;
+    renderSheet();
+  });
+  $('sh-reset').addEventListener('click', () => { sh.who = 0; sh.where = 0; sh.until = 2; renderSheet(); $('sh-live').textContent = 'Words reset.'; });
+  $('sh-ok').addEventListener('click', () => {
+    const p = sheetParts(); if (!p.offered) return;
+    addLine({ sentence: 'Let ' + p.who + ' ' + p.sp.verb + ' ' + p.place, who: p.who, source: S.kind === 'guest' ? 'guest' : 'you', risk: S.risk, exp: T + p.days, ends: 'time', via: 'main' });
+    $('sh-live').textContent = 'Saved. It is on the ledger below, ending in ' + dayWord(p.days) + '.';
+  });
+
+  // ---------- ledger ----------
+  let T = 0, nextId = 100, filter = 'yes';
+  const L = [
+    { id: 1, sentence: 'Halden Studio asks first before any agent sends mail outside the studio', who: 'Any agent', source: 'org', risk: 'high', given: -60, exp: null, ends: 'org', locked: 'Halden Studio', decision: 'ask', via: 'policy' },
+    { id: 2, sentence: 'Let Claude Code edit files in ~/Projects/mini-docs', who: 'Claude Code', source: 'you', risk: 'medium', given: -12, exp: 18, ends: 'time', uses: 41, via: 'the main window' },
+    { id: 3, sentence: 'Let the Agent open shop.example for orders', who: 'the Agent', source: 'you', risk: 'low', given: -28, exp: 2, ends: 'time', uses: 9, via: 'the island' },
+    { id: 4, sentence: 'Let the Agent run git status', who: 'the Agent', source: 'you', risk: 'low', given: -200, exp: null, ends: 'time', legacy: true, uses: 130, via: 'Settings' },
+    { id: 5, sentence: 'Let the Agent send mail to northwind.example, this task', who: 'the Agent', source: 'task', risk: 'medium', given: 0, exp: 0.3, ends: 'task', via: 'the main window' },
+    { id: 6, sentence: 'Let Codex run commands in ~/Projects/mini-docs for this conversation', who: 'Codex', source: 'harness', risk: 'high', given: 0, exp: 0.007, ends: 'session', via: 'the main window' },
+    { id: 7, sentence: 'Let Claude Code read in Notes · Finance notebook', who: 'Claude Code', source: 'guest', risk: 'low', given: -1, exp: 6, ends: 'time', uses: 3, via: 'the main window' },
+    { id: 8, sentence: 'Block the Agent from deleting files in ~/Documents', who: 'the Agent', source: 'you', risk: 'high', given: -40, exp: null, ends: 'time', decision: 'deny', via: 'the Agent chat' }
+  ];
+  const DEF_DAYS = { low: 90, medium: 30, high: 7 };
+  const cap = n => Math.max(1, Math.ceil(n));
+  function status(l) {
+    if (l.revoked) return 'revoked';
+    if (l.exp != null && l.exp <= T) return l.ends === 'time' ? 'expired' : 'ended';
+    if (l.exp != null && l.ends === 'time' && l.exp - T <= 3) return 'expiring';
+    return 'active';
+  }
+  function endText(l, st) {
+    if (l.ends === 'org') return ['Until Halden Studio changes it', ''];
+    if (st === 'revoked') return ['Struck. ' + (l.noRestore ? 'It cannot be restored.' : 'Restore for 30 days.'), ''];
+    if (st === 'expired') return ['Ended ' + dayWord(cap(T - l.exp)) + ' ago. It asks again.', ''];
+    if (st === 'ended') return [(l.ends === 'task' ? 'The task ended' : 'The agent exited') + '. It asks again.', ''];
+    if (l.ends === 'task') return ['Ends with the task (8 hours at most)', ''];
+    if (l.ends === 'session') return ['Ends when Codex exits (idle 10 min)', ''];
+    if (l.exp == null) return [l.legacy ? 'Made before yeses had an end date. Still right?' : 'Never ends', 'amb'];
+    const left = cap(l.exp - T);
+    return ['Ends in ' + dayWord(left), st === 'expiring' ? 'amb' : ''];
+  }
+  function addLine(o) { L.unshift(Object.assign({ id: nextId++, given: T, uses: 0 }, o)); renderLedger(); }
+  function visible() {
+    const q = $('led-q').value.trim().toLowerCase();
+    let a = L.filter(l => (filter === 'blocks') === (l.decision === 'deny'));
+    if (filter === 'soon') a = a.filter(l => { const s = status(l); return s === 'expiring' || (l.ends === 'time' && l.exp != null && l.exp - T <= 7 && l.exp > T); });
+    if (q) a = a.filter(l => (l.sentence + ' ' + l.who).toLowerCase().includes(q));
+    const by = $('led-sort').value;
+    const key = l => l.locked ? -1e9 : by === 'new' ? -l.given : (l.exp == null ? 1e8 : l.exp);
+    return a.slice().sort((x, y) => key(x) - key(y));
+  }
+  function renderLedger() {
+    const list = $('led-list'); list.replaceChildren();
+    const rows = visible();
+    for (const l of rows) {
+      const st = status(l); const et = endText(l, st);
+      const act = h('div', { class: 'act' });
+      if (l.locked) act.appendChild(h('span', { class: 't-lock', text: '🔒 Set by ' + l.locked }));
+      else if (st === 'revoked') {
+        const gone = l.exp != null && l.exp <= T;
+        act.appendChild(h('button', { class: 'btn', type: 'button', 'data-act': 'restore', 'data-id': l.id, disabled: !!l.noRestore || gone, 'aria-label': 'Restore: ' + l.sentence, text: gone ? 'Expired while struck' : 'Restore' }));
+      } else if (st === 'expired' || st === 'ended') {
+        if (l.source === 'you' || l.source === 'guest') act.appendChild(h('button', { class: 'btn', type: 'button', 'data-act': 'renew', 'data-id': l.id, 'aria-label': 'Renew: ' + l.sentence, text: 'Renew…' }));
+      } else {
+        act.appendChild(h('button', { class: 'btn' + (st === 'expiring' || l.legacy ? '' : ' ghost'), type: 'button', 'data-act': 'strike', 'data-id': l.id, 'aria-label': 'Strike: ' + l.sentence, text: 'Strike' }));
+        if (l.legacy) act.appendChild(h('button', { class: 'btn', type: 'button', 'data-act': 'keep', 'data-id': l.id, 'aria-label': 'Keep 30 days: ' + l.sentence, text: 'Keep 30 days' }));
+      }
+      const meta = h('div', { class: 'meta' },
+        h('span', { class: 't-chipx ' + l.source, text: { you: 'You', task: 'This task', harness: 'Harness', guest: 'Guest', org: 'Organisation' }[l.source] }),
+        h('span', { text: RISK_LABEL[l.risk] }),
+        h('span', { class: et[1], text: et[0] }),
+        l.given === 0 && !l.uses ? null : h('span', { text: 'Given ' + (l.given >= 0 ? 'today' : dayWord(-l.given) + ' ago') + (l.via ? ' from ' + l.via : '') }),
+        l.uses ? h('span', { text: 'Used ' + l.uses + ' times' }) : null);
+      list.appendChild(h('li', { class: 't-line', 'data-status': st, 'data-id': l.id }, h('div', {}, h('div', { class: 'sent', text: l.sentence }), meta), act));
+    }
+    $('led-empty').hidden = rows.length > 0;
+    const act = L.filter(l => !l.decision && status(l) !== 'revoked' && !['expired', 'ended'].includes(status(l)));
+    const soon = act.filter(l => status(l) === 'expiring').length, never = act.filter(l => l.exp == null && l.ends === 'time').length;
+    $('led-sum').textContent = act.length + ' yeses alive, ' + soon + ' ending this week, ' + never + ' never end.';
+    $('led-legacy').hidden = !L.some(l => l.legacy && !l.revoked && l.exp == null);
+  }
+  const live = t => { $('led-live').textContent = t; };
+  $('led-list').addEventListener('click', e => {
+    const b = e.target.closest('button[data-act]'); if (!b || b.disabled) return;
+    const l = L.find(x => String(x.id) === b.getAttribute('data-id')); if (!l) return;
+    const a = b.getAttribute('data-act');
+    if (a === 'strike') {
+      l.revoked = true;
+      if (l.source === 'harness') { l.noRestore = true; live('Ended Codex. It asks again next time. A harness line cannot be restored.'); }
+      else live('Struck: ' + l.sentence + '. ' + l.who + ' will ask next time. A call already running finishes.');
+    } else if (a === 'restore') { l.revoked = null; delete l.revoked; live('Restored: ' + l.sentence + '.'); }
+    else if (a === 'renew') { const d = DEF_DAYS[l.risk] === 7 ? 30 : DEF_DAYS[l.risk]; l.exp = T + d; live('Renewed for ' + dayWord(d) + ': ' + l.sentence + '.'); }
+    else if (a === 'keep') { l.legacy = false; l.exp = T + 30; live('Kept for 30 days: ' + l.sentence + '.'); }
+    renderLedger();
+  });
+  $('led-bulk').addEventListener('click', () => {
+    let n = 0; L.forEach(l => { if (l.legacy && !l.revoked && l.exp == null) { l.legacy = false; l.exp = T + 30; n++; } });
+    live(n + (n === 1 ? ' yes' : ' yeses') + ' now end in 30 days.'); renderLedger();
+  });
+  const pressGroup = (seg, fn) => seg.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    seg.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); fn(b);
+  });
+  pressGroup($('led-filter'), b => { filter = b.getAttribute('data-f'); renderLedger(); });
+  pressGroup($('led-time'), b => { T = +b.getAttribute('data-d'); live(T ? 'Showing the ledger ' + dayWord(T) + ' from now.' : 'Showing the ledger now.'); renderLedger(); });
+  $('led-q').addEventListener('input', renderLedger);
+  $('led-sort').addEventListener('change', renderLedger);
+  $('led-addb').addEventListener('click', () => {
+    const p = $('led-add'); p.hidden = !p.hidden; $('led-addb').setAttribute('aria-expanded', String(!p.hidden));
+  });
+  $('ad-type').addEventListener('input', () => { $('ad-ok').disabled = $('ad-type').value.trim().toLowerCase() !== 'allow'; });
+  $('ad-ok').addEventListener('click', () => {
+    if ($('ad-ok').disabled) return;
+    const w = $('ad-what').value;
+    let d = parseInt($('ad-days').value, 10); if (!(d >= 1)) d = 7; d = Math.min(30, d);
+    const S2 = { pay: 'Let the Agent pay up to £50 to Northwind Print', del: 'Let the Agent delete files in ~/Downloads/old', mail: 'Let the Agent send mail to northwind.example' };
+    addLine({ sentence: S2[w], who: 'the Agent', source: 'you', risk: 'high', exp: T + d, ends: 'time', via: 'the ledger' });
+    live('Added for ' + dayWord(d) + (parseInt($('ad-days').value, 10) > 30 ? ' (30 days is the longest)' : '') + '. It is the only place a high-risk yes can be made.');
+    $('ad-type').value = ''; $('ad-ok').disabled = true;
+  });
+
+  // ---------- matrix + invariants ----------
+  function buildMatrix() {
+    const t = $('mx'); t.replaceChildren();
+    t.appendChild(h('tr', {}, h('th', { scope: 'col', text: 'Action' }), ...RISKS.map(r => h('th', { scope: 'col', text: r }))));
+    for (const k of KINDS) {
+      const tr = h('tr', {}, h('th', { scope: 'row', text: k.name }));
+      for (const r of RISKS) {
+        const m = MATRIX[k.id][r];
+        tr.appendChild(h('td', {}, m ? h('button', { type: 'button', 'data-k': k.id, 'data-r': r, 'aria-label': k.name + ', ' + r + ' risk: ' + m.split(' ').map(c => OFFER[c].label).join(', '), text: m }) : h('span', { class: 'na', text: '–', 'aria-label': 'does not occur' })));
+      }
+      t.appendChild(tr);
+    }
+  }
+  function markMatrix() { $('mx').querySelectorAll('button').forEach(b => b.setAttribute('aria-current', String(b.getAttribute('data-k') === S.kind && b.getAttribute('data-r') === S.risk))); }
+  $('mx').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    sh.who = 0; sh.where = 0; setState(b.getAttribute('data-k'), b.getAttribute('data-r'));
+    $('card').scrollIntoView && !(window.hub && window.hub.reduced) && $('card').scrollIntoView({ block: 'start' });
+  });
+  function invariants() {
+    const all = []; for (const k of KINDS) for (const r of RISKS) if (valid(k.id, r)) all.push([k.id, r, MATRIX[k.id][r].split(' ')]);
+    const checks = [
+      ['Allow once and Don\'t allow are always offered', all.every(x => x[2].includes('O') && x[2].includes('D'))],
+      ['High risk never offers a task or always button', all.filter(x => x[1] === 'high').every(x => !x[2].some(c => c.startsWith('T') || c === 'A'))],
+      ['Pay and install never offer a task or always button', all.filter(x => x[0] === 'pay' || x[0] === 'install').every(x => !x[2].some(c => c.startsWith('T') || c === 'A'))],
+      ['Send, share and delete task yeses are bound to a place', all.filter(x => ['send', 'share', 'delete'].includes(x[0])).every(x => !x[2].includes('T'))],
+      ['Send, pay, delete and share never offer always, at any risk', all.filter(x => ['send', 'pay', 'delete', 'share'].includes(x[0])).every(x => !x[2].includes('A'))],
+      ['A page-asked card offers only once and don\'t allow', all.every(x => { const o = offersFor(x[0], x[1], { injection: true }); return o.every(c => c === 'O' || c === 'D'); })],
+      ['Pay with no stated amount offers only don\'t allow', offersFor('pay', 'high', { noAmount: true }).join('') === 'D'],
+      ['A harness card never offers always', all.every(x => !offersFor(x[0], x[1], { harness: true }).includes('A'))]
+    ];
+    const ul = $('inv'); ul.replaceChildren();
+    for (const c of checks) ul.appendChild(h('li', {}, h('span', { class: c[1] ? 'ok' : 'bad', text: c[1] ? '✓ ' : '✗ ' }), c[0]));
+    // Earned leash ceiling comes from the same table: 3 if A, 2 if T or T·, else 1.
+    const cap = (k, r) => { const m = valid(k, r) ? MATRIX[k][r].split(' ') : []; return m.includes('A') ? 3 : (m.includes('T') || m.includes('T·')) ? 2 : 1; };
+    const lc = [
+      ['Earned leash: send and delete never reach level 3', ['medium', 'high'].every(r => cap('send', r) < 3 && cap('delete', r) < 3)],
+      ['Earned leash: pay, install and anything high get no proposal', all.filter(x => x[0] === 'pay' || x[0] === 'install' || x[1] === 'high').every(x => cap(x[0], x[1]) === 1)]
+    ];
+    const el = $('el-inv'); if (el) { el.replaceChildren(); for (const c of lc) el.appendChild(h('li', {}, h('span', { class: c[1] ? 'ok' : 'bad', text: c[1] ? '✓ ' : '✗ ' }), c[0])); }
+  }
+
+  // ---------- build steps ----------
+  const STEPS = [
+    ['Card', [
+      ['Model, pure: ActionKind, ApprovalCard, offersFor, sentenceFor', 'sdk/types, ui/shell/src/state/trustModel.ts'],
+      ['Host card: detail.card at Ask, Cost and Undo order, manifest hints', 'crates/mini-host/src/card.rs, dispatch.rs'],
+      ['Card component in the shell dialog, guard and focus rules', 'ui/shell/src/frame/Overlays.tsx'],
+      ['Thread, island and menu bar compact forms', 'AskCard.tsx, NotchIsland.tsx, glanceModel.ts']]],
+    ['Ledger', [
+      ['Lasting yeses with ends: expires_at, constraints, default expiry by risk', 'mini-store, dispatch.rs decide_from'],
+      ['Task yes bound to a place (allow_task_where), 8 hour cap', 'dispatch.rs, request_take_allowance_at'],
+      ['Trust read model and GET /api/v1/trust', 'crates/mini-host/src/trust.rs'],
+      ['Revoke, restore, add a line, tombstones', 'trust.rs, api.rs'],
+      ['Ledger screen above Rules in Agent and access', 'settings/TrustLedger.tsx'],
+      ['Earned leash, host: leash_history, leashProposal, maxLeash from the matrix, accept and decline, rewind shortens', 'mini-host/src/leash.rs, trust.rs, rewind-files.ts, trustModel.ts', '9b'],
+      ['Earned leash, ledger and card: proposal card, because line, leash glyph, end date on the row', 'TrustLedger.tsx, ApprovalCard.tsx, trustLogic.ts', '9c']]],
+    ['Then', [
+      ['Harness integration: structured input, harness lines, end_thread', 'acp_turn.rs, claude_runtime.rs, acp_session.rs'],
+      ['Guests: connect card, per-pane scope, session timer', 'api.rs, crates/mini-mcp'],
+      ['Surfaces: phone, Portal, Dashboard', 'apps/remote, apps/portal, apps/dashboard'],
+      ['Legacy banner, audit events, docs', 'TrustLedger.tsx, CONTRACT.md, HOST_API.md']]]
+  ];
+  let ticks = {};
+  const store = { get() { try { return JSON.parse(localStorage.getItem('trust-spec-ticks') || '{}') || {}; } catch (e) { return {}; } }, set(v) { try { localStorage.setItem('trust-spec-ticks', JSON.stringify(v)); } catch (e) { /* storage may be blocked */ } } };
+  function renderSteps() {
+    const root = $('bp-list'); root.replaceChildren();
+    let n = 0, done = 0, total = 0;
+    for (const g of STEPS) {
+      root.appendChild(h('div', { class: 't-grp', text: g[0] }));
+      const ol = h('ol', { class: 't-steps', start: n + 1 });
+      for (const s of g[1]) {
+        const lab = s[2]; if (!lab) n++; const id = 's' + (lab || n); const on = !!ticks[id]; if (on) done++; total++;
+        ol.appendChild(h('li', { 'data-done': String(on) }, h('input', { type: 'checkbox', id: 'c-' + id, 'data-id': id, checked: on, 'aria-labelledby': 'l-' + id }),
+          h('label', { for: 'c-' + id, id: 'l-' + id }, h('span', { class: 'st', text: (lab || n) + '. ' + s[0] }), h('span', { class: 'fs', text: s[1] }))));
+      }
+      root.appendChild(ol);
+    }
+    $('bp-count').textContent = done + ' of ' + total + ' steps ticked';
+  }
+  $('bp-list').addEventListener('change', e => {
+    const c = e.target.closest('input[data-id]'); if (!c) return;
+    ticks[c.getAttribute('data-id')] = c.checked; store.set(ticks); renderSteps();
+  });
+  $('bp-reset').addEventListener('click', () => { ticks = {}; store.set(ticks); renderSteps(); });
+
+  // ---------- init ----------
+  ticks = store.get();
+  buildMatrix(); invariants(); renderSteps(); renderLedger();
+  setState('edit', 'medium');
+}
+</script>
+</body>
+</html>

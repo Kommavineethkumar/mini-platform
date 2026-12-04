@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 61 One glance from the lock</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* Glance-safe lock (hub: shell.html#glance-lock). The real lock screen (ui/shell/src/frame/LockScreen.tsx, as in 28-lock)
+   with its widget row (frame/LockWidgets.tsx; .lw-* rules in mini-ui.css): glance text, or bars where something was.
+   Added: who is around (a kit segmented control) and a quiet table of what each widget may show. */
+.mk-lock { position: fixed; inset: 0; z-index: 1000; background: var(--ground-solid); display: flex; align-items: center; justify-content: center; padding: 24px; overflow: auto; }
+.mk-lock .col { width: min(600px, 100%); display: flex; flex-direction: column; gap: 16px; }
+.mk-lock .ico { display: flex; justify-content: center; color: var(--muted); }
+.mk-lock .panel { display: flex; flex-direction: column; gap: 12px; }
+.mk-lock .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.mk-lock .sub { font-size: var(--fs-body); margin-top: 3px; line-height: 1.5; }
+.mk-lock .err { font-size: var(--fs-sm); color: var(--danger-ink); }
+.mk-lock .card { max-width: 440px; width: 100%; align-self: center; }
+.mk-lock.leaving { opacity: 0; transition: opacity var(--dur-fast, .15s) var(--ease, ease); }
+@media (prefers-reduced-motion: reduce) { .mk-lock.leaving { transition: none; } }
+.gl-aud { display: flex; align-items: center; justify-content: center; gap: 10px; font-size: var(--fs-sm); color: var(--muted); }
+.gl-aud .mini-seg button[aria-checked="true"] { background: var(--raised); box-shadow: var(--pill-shadow); color: var(--ink); }
+.lw .lw-lvl { font-size: var(--fs-meta); color: var(--faint); margin-top: auto; }
+.lw[data-lvl="hidden"] .lw-h { color: var(--faint); }
+@media (prefers-reduced-motion: no-preference) { .lw { transition: opacity 240ms var(--ease); } .lw.stepping { opacity: .35; } }
+.gl-tbl { border-collapse: collapse; width: 100%; font-size: var(--fs-sm); }
+.gl-tbl th, .gl-tbl td { text-align: left; padding: 6px 8px; border-top: 1px solid var(--hair); }
+.gl-tbl thead th { color: var(--muted); font-weight: 500; border-top: 0; }
+.gl-tbl td[data-on="1"] { background: var(--sel); font-weight: 600; }
+details.gl-d { align-self: center; width: 100%; max-width: 560px; }
+details.gl-d > summary { cursor: pointer; font-size: var(--fs-sm); color: var(--muted); text-align: center; list-style: none; }
+details.gl-d > summary::-webkit-details-marker { display: none; }
+details.gl-d[open] > summary { margin-bottom: 8px; }
+.gl-sw { display: flex; align-items: center; gap: 8px; justify-content: center; font-size: var(--fs-sm); color: var(--muted); }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+  const notesHtml = `<div class="mk-app"><div style="padding:28px max(28px, calc((100% - 720px) / 2));font-size:14.5px;line-height:1.7"><h1 style="font-size:22px;margin:0 0 10px">Offer letter: draft</h1><p>Salary band, start date and the relocation line still to settle with Hana.</p></div></div>`;
+  const f = Mini.frame({
+    sidebar: { workspace: "Work", user: "Sam Rivera", pins: ["browser", "notes", "files", "schedule", "terminal"],
+      sections: [{ title: "Today", rows: [{ app: "notes", title: "Offer letter: draft", sel: true }, { app: "schedule", title: "Thursday" }] }] },
+    title: "Offer letter: draft",
+    panes: [{ app: "notes", title: "Offer letter: draft", html: notesHtml }],
+  });
+
+  // Each widget declares what it may show at each level. Levels: detail > glance > count > hidden.
+  const W = [
+    { id: "cal", icon: "cal", title: "Next up", detail: ["Design review, 9:00", "with Teo and Hana"], glance: "Meeting at 9:00", count: "1 event today", tint: "accent" },
+    { id: "mail", icon: "mail", title: "Mail", detail: ["Hana: offer letter notes", "Teo: Friday release"], glance: "3 new", count: "3 items", tint: "" },
+    { id: "sys", icon: "cpu", title: "System", detail: ["Battery 64%", "Backup ran 10:02"], glance: "All quiet", count: "All quiet", tint: "ok" },
+    { id: "agent", icon: "agent", title: "Agent", detail: ["Waiting: send the offer draft?", "Run paused at step 3"], glance: "1 run waits for you", count: "1 run", tint: "agent" },
+  ];
+  // What the audience allows (the most any widget may show). Detail when alone is off by default.
+  const AUD = { alone: "glance", beside: "count", presenting: "hidden" };
+  let aud = "alone", detailAlone = false, lockEl = null;
+  const lvlFor = () => (aud === "alone" && detailAlone ? "detail" : AUD[aud]);
+  const label = { detail: "Detail", glance: "Glance", count: "Count", hidden: "Hidden" };
+
+  const card = (w) => {
+    const l = lvlFor();
+    let body;
+    if (l === "detail") body = `<div class="lw-lines">${w.detail.map((t) => `<div class="lw-line">${esc(t)}</div>`).join("")}</div>`;
+    else if (l === "glance") body = `<div class="lw-glance" data-tint="${w.tint}">${esc(w.glance)}</div>`;
+    else if (l === "count") body = `<div class="lw-lines"><div class="lw-bar" aria-hidden="true"></div><div class="lw-bar" aria-hidden="true"></div><div class="lw-note">${esc(w.count)}</div></div>`;
+    else body = `<div class="lw-lines"><div class="lw-bar" aria-hidden="true"></div><div class="lw-note">Hidden while ${aud === "presenting" ? "presenting" : "locked"}</div></div>`;
+    return `<section class="lw" data-lvl="${l}" aria-label="${esc(w.title)}: ${label[l]}"><header class="lw-h">${I(w.icon, 13)}<span>${esc(w.title)}</span></header>${body}<div class="lw-lvl">${label[l]}</div></section>`;
+  };
+  const table = () => `<table class="gl-tbl" aria-label="What each widget may show"><thead><tr><th scope="col">Widget</th><th scope="col">Alone</th><th scope="col">Someone beside me</th><th scope="col">Presenting</th></tr></thead><tbody>${W.map((w) => `<tr><th scope="row">${esc(w.title)}</th>${["alone", "beside", "presenting"].map((a) => { const l = a === "alone" && detailAlone ? "detail" : AUD[a]; return `<td data-on="${a === aud ? 1 : ""}">${label[l]}</td>`; }).join("")}</tr>`).join("")}</tbody></table>`;
+
+  function lock() {
+    [...f.shell.children].forEach((n) => n.setAttribute("inert", ""));
+    lockEl = document.createElement("div");
+    lockEl.className = "mk-lock"; lockEl.setAttribute("role", "dialog"); lockEl.setAttribute("aria-modal", "true"); lockEl.setAttribute("aria-label", "Mini is locked");
+    lockEl.innerHTML = `<div class="col">
+  <div class="ico">${I("lock", 30)}</div>
+  <div class="card" style="padding:18px"><div class="panel">
+    <div><b style="font-size:var(--fs-lead)">Mini is locked</b><div class="muted sub">Enter your passphrase to open your data.</div></div>
+    <div><label class="lbl" for="gl-pass">Passphrase</label><input id="gl-pass" class="inp" type="password" autocomplete="off" aria-describedby="gl-err"></div>
+    <div id="gl-err" class="err" role="alert"></div>
+    <div class="row"><button type="button" class="btn primary" id="gl-go" disabled>Unlock</button><span class="muted" style="font-size:var(--fs-sm)">Try “wrong” to see the error.</span></div>
+  </div></div>
+  <div class="gl-aud"><span id="gl-aud-l">Who is around</span><div class="mini-seg" role="radiogroup" aria-labelledby="gl-aud-l" id="gl-aud">${[["alone", "Alone"], ["beside", "Someone beside me"], ["presenting", "Presenting"]].map(([v, t]) => `<button type="button" role="radio" data-a="${v}" aria-checked="${v === aud}" tabindex="${v === aud ? 0 : -1}">${t}</button>`).join("")}</div></div>
+  <div class="lw-row" role="group" aria-label="Widgets" id="gl-row" aria-live="polite"></div>
+  <details class="gl-d"><summary>What each widget may show</summary><div id="gl-tbl"></div>
+    <div class="gl-sw" style="margin-top:8px"><span id="gl-dl">Show detail when I’m alone</span><button type="button" role="switch" class="mini-switch" aria-checked="${detailAlone}" aria-labelledby="gl-dl" id="gl-detail"></button></div></details>
+</div>`;
+    f.shell.appendChild(lockEl);
+    draw(false);
+    const inp = lockEl.querySelector("#gl-pass"), go = lockEl.querySelector("#gl-go"), err = lockEl.querySelector("#gl-err");
+    inp.addEventListener("input", () => { go.disabled = !inp.value.trim(); err.textContent = ""; });
+    inp.addEventListener("keydown", (e) => { if (e.key === "Enter" && inp.value.trim()) unlock(inp, err); });
+    go.addEventListener("click", () => unlock(inp, err));
+    const seg = lockEl.querySelector("#gl-aud");
+    seg.addEventListener("click", (e) => { const b = e.target.closest("[data-a]"); if (b) setAud(b.dataset.a); });
+    seg.addEventListener("keydown", (e) => {
+      if (!/^Arrow(Left|Right)$/.test(e.key)) return; e.preventDefault();
+      const v = ["alone", "beside", "presenting"], i = v.indexOf(aud), n = v[(i + (e.key === "ArrowRight" ? 1 : 2)) % 3];
+      setAud(n); seg.querySelector(`[data-a="${n}"]`).focus();
+    });
+    lockEl.querySelector("#gl-detail").addEventListener("click", (e) => { detailAlone = !detailAlone; e.currentTarget.setAttribute("aria-checked", String(detailAlone)); draw(true); });
+    inp.focus();
+  }
+  function draw(step) {
+    const row = lockEl.querySelector("#gl-row");
+    const paint = () => { row.innerHTML = W.map(card).join(""); lockEl.querySelector("#gl-tbl").innerHTML = table(); };
+    if (step && !Mini.reduced) { row.querySelectorAll(".lw").forEach((x) => x.classList.add("stepping")); setTimeout(paint, 160); } else paint();
+    lockEl.querySelectorAll("#gl-aud [data-a]").forEach((b) => { b.setAttribute("aria-checked", String(b.dataset.a === aud)); b.tabIndex = b.dataset.a === aud ? 0 : -1; });
+  }
+  function setAud(a) { if (a === aud) return; aud = a; draw(true); }
+  function unlock(inp, err) {
+    if (inp.value.trim().toLowerCase() === "wrong") { err.textContent = "That passphrase did not open your data. Check it and try again."; inp.select(); return; }
+    const go = lockEl.querySelector("#gl-go"); go.disabled = true; go.textContent = "Unlocking…";
+    setTimeout(() => {
+      const done = () => { lockEl.remove(); lockEl = null; f.shell.querySelectorAll("[inert]").forEach((n) => n.removeAttribute("inert")); };
+      if (Mini.reduced) done(); else { lockEl.classList.add("leaving"); setTimeout(done, 150); }
+      Mini.toast({ text: "Unlocked", sub: aud === "presenting" ? "Still presenting: notifications stay hidden" : "Locks again after 15 minutes away", actions: [{ label: "Lock now", run: lock }] });
+    }, Mini.reduced ? 0 : 450);
+  }
+  lock();
+})();
+</script>
+</body>
+</html>

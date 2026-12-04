@@ -1,0 +1,367 @@
+{
+  "v": 3,
+  "createdOnFiles": {
+    "v": 1,
+    "at": "2026-12-03T20:00:00Z"
+  },
+  "title": "Mini design canvas",
+  "launch": {
+    "view": "canvas",
+    "page": "overview"
+  },
+  "pages": [
+    {
+      "id": "overview",
+      "name": "Overview"
+    },
+    {
+      "id": "concepts",
+      "name": "Concepts"
+    },
+    {
+      "id": "flows",
+      "name": "Flows"
+    },
+    {
+      "id": "system",
+      "name": "Components & tokens"
+    }
+  ],
+  "boards": {
+    "Main.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 1380,
+      "title": "Overview",
+      "page": "overview"
+    },
+    "concepts/Shell.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 1862,
+      "title": "Shell",
+      "page": "concepts"
+    },
+    "concepts/Sidebar.dc.html": {
+      "x": 1520,
+      "y": 0,
+      "w": 1440,
+      "h": 1384,
+      "title": "Sidebar",
+      "page": "concepts"
+    },
+    "concepts/Start.dc.html": {
+      "x": 3040,
+      "y": 0,
+      "w": 1440,
+      "h": 1384,
+      "title": "Start",
+      "page": "concepts"
+    },
+    "concepts/Agent.dc.html": {
+      "x": 0,
+      "y": 1982,
+      "w": 1440,
+      "h": 1862,
+      "title": "Agent",
+      "page": "concepts"
+    },
+    "concepts/Command.dc.html": {
+      "x": 1520,
+      "y": 1982,
+      "w": 1440,
+      "h": 1672,
+      "title": "Command",
+      "page": "concepts"
+    },
+    "concepts/Browse.dc.html": {
+      "x": 3040,
+      "y": 1982,
+      "w": 1440,
+      "h": 1862,
+      "title": "Browse",
+      "page": "concepts"
+    },
+    "concepts/Apps.dc.html": {
+      "x": 0,
+      "y": 3964,
+      "w": 1440,
+      "h": 1862,
+      "title": "Apps",
+      "page": "concepts"
+    },
+    "concepts/Portal.dc.html": {
+      "x": 1520,
+      "y": 3964,
+      "w": 1440,
+      "h": 1384,
+      "title": "Portal",
+      "page": "concepts"
+    },
+    "concepts/Settings.dc.html": {
+      "x": 3040,
+      "y": 3964,
+      "w": 1440,
+      "h": 1820,
+      "title": "Settings",
+      "page": "concepts"
+    },
+    "concepts/Beyond.dc.html": {
+      "x": 0,
+      "y": 5946,
+      "w": 1440,
+      "h": 2646,
+      "title": "Beyond",
+      "page": "concepts"
+    },
+    "concepts/Specs.dc.html": {
+      "x": 1520,
+      "y": 5946,
+      "w": 1440,
+      "h": 2539,
+      "title": "Specs",
+      "page": "concepts"
+    },
+    "flows/onboarding-1.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 1280,
+      "h": 800,
+      "title": "First run 1: the sentence",
+      "page": "flows",
+      "is_interactive": true
+    },
+    "flows/onboarding-2.dc.html": {
+      "x": 1360,
+      "y": 0,
+      "w": 1280,
+      "h": 800,
+      "title": "First run 2: choices made",
+      "page": "flows",
+      "is_interactive": true
+    },
+    "flows/onboarding-3.dc.html": {
+      "x": 2720,
+      "y": 0,
+      "w": 1280,
+      "h": 800,
+      "title": "First run 3: window assembles",
+      "page": "flows",
+      "is_interactive": true
+    },
+    "flows/onboarding-4.dc.html": {
+      "x": 4080,
+      "y": 0,
+      "w": 1280,
+      "h": 800,
+      "title": "First run 4: done",
+      "page": "flows",
+      "is_interactive": true
+    },
+    "flows/approval-1.dc.html": {
+      "x": 0,
+      "y": 1143,
+      "w": 1280,
+      "h": 800,
+      "title": "Approval 1: the run",
+      "page": "flows",
+      "is_interactive": true
+    },
+    "flows/approval-2.dc.html": {
+      "x": 1360,
+      "y": 1143,
+      "w": 1280,
+      "h": 800,
+      "title": "Approval 2: four-cell card",
+      "page": "flows",
+      "is_interactive": true
+    },
+    "flows/approval-3.dc.html": {
+      "x": 2720,
+      "y": 1143,
+      "w": 1280,
+      "h": 800,
+      "title": "Approval 3: allowed once",
+      "page": "flows",
+      "is_interactive": true
+    },
+    "flows/approval-4.dc.html": {
+      "x": 4080,
+      "y": 1143,
+      "w": 1280,
+      "h": 800,
+      "title": "Approval 4: Trust ledger",
+      "page": "flows",
+      "is_interactive": true
+    },
+    "flows/rooms-1.dc.html": {
+      "x": 0,
+      "y": 2286,
+      "w": 1280,
+      "h": 800,
+      "title": "Rooms 1: Mini redesign",
+      "page": "flows",
+      "is_interactive": true
+    },
+    "flows/rooms-2.dc.html": {
+      "x": 1360,
+      "y": 2286,
+      "w": 1280,
+      "h": 800,
+      "title": "Rooms 2: Inbox and agenda",
+      "page": "flows",
+      "is_interactive": true
+    },
+    "flows/rooms-3.dc.html": {
+      "x": 2720,
+      "y": 2286,
+      "w": 1280,
+      "h": 800,
+      "title": "Rooms 3: Atlas research",
+      "page": "flows",
+      "is_interactive": true
+    },
+    "flows/install-1.dc.html": {
+      "x": 0,
+      "y": 3429,
+      "w": 1280,
+      "h": 800,
+      "title": "Install 1: app page",
+      "page": "flows",
+      "is_interactive": true
+    },
+    "flows/install-2.dc.html": {
+      "x": 1360,
+      "y": 3429,
+      "w": 1280,
+      "h": 800,
+      "title": "Install 2: consent map",
+      "page": "flows",
+      "is_interactive": true
+    },
+    "flows/install-3.dc.html": {
+      "x": 2720,
+      "y": 3429,
+      "w": 1280,
+      "h": 800,
+      "title": "Install 3: installed, revocable",
+      "page": "flows",
+      "is_interactive": true
+    },
+    "system/Tokens.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "Tokens",
+      "page": "system"
+    },
+    "system/Components.dc.html": {
+      "x": 1520,
+      "y": 0,
+      "w": 1440,
+      "h": 1100,
+      "title": "Components",
+      "page": "system"
+    }
+  },
+  "order": [
+    "Main.dc.html",
+    "concepts/Shell.dc.html",
+    "concepts/Sidebar.dc.html",
+    "concepts/Start.dc.html",
+    "concepts/Agent.dc.html",
+    "concepts/Command.dc.html",
+    "concepts/Browse.dc.html",
+    "concepts/Apps.dc.html",
+    "concepts/Portal.dc.html",
+    "concepts/Settings.dc.html",
+    "concepts/Beyond.dc.html",
+    "concepts/Specs.dc.html",
+    "flows/onboarding-1.dc.html",
+    "flows/onboarding-2.dc.html",
+    "flows/onboarding-3.dc.html",
+    "flows/onboarding-4.dc.html",
+    "flows/approval-1.dc.html",
+    "flows/approval-2.dc.html",
+    "flows/approval-3.dc.html",
+    "flows/approval-4.dc.html",
+    "flows/rooms-1.dc.html",
+    "flows/rooms-2.dc.html",
+    "flows/rooms-3.dc.html",
+    "flows/install-1.dc.html",
+    "flows/install-2.dc.html",
+    "flows/install-3.dc.html",
+    "system/Tokens.dc.html",
+    "system/Components.dc.html"
+  ],
+  "notes": {
+    "n_overview": {
+      "x": 0,
+      "y": -223,
+      "text": "Overview",
+      "kind": "title1",
+      "maxW": 1440,
+      "page": "overview"
+    },
+    "n_concepts": {
+      "x": 0,
+      "y": -223,
+      "text": "Concepts by area",
+      "kind": "title1",
+      "maxW": 4480,
+      "page": "concepts"
+    },
+    "n_onb": {
+      "x": 0,
+      "y": -223,
+      "text": "Flow: first run",
+      "kind": "title1",
+      "maxW": 5360,
+      "page": "flows"
+    },
+    "n_appr": {
+      "x": 0,
+      "y": 920,
+      "text": "Flow: approval",
+      "kind": "title1",
+      "maxW": 5360,
+      "page": "flows"
+    },
+    "n_rooms": {
+      "x": 0,
+      "y": 2063,
+      "text": "Flow: Rooms",
+      "kind": "title1",
+      "maxW": 4080,
+      "page": "flows"
+    },
+    "n_install": {
+      "x": 0,
+      "y": 3206,
+      "text": "Flow: install consent",
+      "kind": "title1",
+      "maxW": 4080,
+      "page": "flows"
+    },
+    "n_system": {
+      "x": 0,
+      "y": -223,
+      "text": "Components & tokens",
+      "kind": "title1",
+      "maxW": 2960,
+      "page": "system"
+    },
+    "n_beyond": {
+      "x": 0,
+      "y": 5723,
+      "text": "Beyond the nine areas, and the build specs",
+      "kind": "title1",
+      "maxW": 2960,
+      "page": "concepts"
+    }
+  },
+  "designSystems": []
+}

@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 15 Dry-run the past</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* Portal layout helpers, verbatim from apps/portal/src/portal.css */
+.portal-page { padding: 22px 26px 40px; display: flex; flex-direction: column; gap: 18px; max-width: 1180px; min-width: 0; }
+.portal-head.embedded { display: flex; align-items: center; gap: 10px; min-height: 32px; flex-wrap: wrap; }
+.portal-head-sub { flex: 1; min-width: 0; font-size: var(--fs-sm); }
+.portal-head-right { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.portal-linkbtn { border: 0; margin: 0; padding: 0; background: none; font: inherit; color: var(--accent-ink, var(--accent)); text-align: left; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.portal-linkbtn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-xs); }
+/* SubNav as Portal draws it (ui/kit/src/components.tsx SubNav, apps/portal/src/app.tsx) */
+.pt-nav { width: 224px; flex: none; border-right: 1px solid var(--hair); display: flex; flex-direction: column; padding-bottom: 8px; overflow: auto; background: var(--fill); }
+.pt-nav .sec { padding: 12px 12px 4px; }
+.pt-nav .row { margin: 0 6px; width: calc(100% - 12px); border: 0; text-align: left; background: transparent; min-height: max(32px, var(--row)); border-radius: 7px; }
+.pt-nav .row[aria-current] { background: var(--sel); font-weight: 600; }
+.pt-nav .row:hover:not([aria-current]) { background: var(--hover); }
+.pt-nav .row > span:first-child { color: var(--muted); display: flex; }
+.pt-nav .row[aria-current] > span:first-child { color: var(--ink); }
+.pt-org { display: flex; align-items: center; gap: 8px; padding: 22px 14px 12px; font-weight: 650; font-size: var(--fs-title); letter-spacing: var(--track-title); }
+
+/* Dry-run: sentences on the left, the replay on the right; every count is a button that lists the events behind it. */
+.dr-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+.dr-card { padding: 14px 16px; }
+.dr-card > .h { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.dr-card > .h .t { flex: 1; font-weight: 600; font-size: var(--fs-body); }
+.dr-rule { display: flex; gap: 10px; align-items: flex-start; padding: 12px 0; border-top: 1px solid var(--hair); font-size: calc(14px * var(--text-scale)); line-height: 1.75; }
+.dr-rule:first-of-type { border-top: 0; }
+.dr-rule .n { width: 20px; height: 20px; flex: none; border-radius: 6px; background: var(--fill2); color: var(--muted); font-size: var(--fs-meta); font-weight: 600; display: grid; place-items: center; margin-top: 3px; }
+.dr-rule select { appearance: none; -webkit-appearance: none; border: 0; border-radius: 6px; padding: 1px 22px 1px 7px; margin: 0 1px; font: inherit; font-weight: 600; color: var(--ink); background: var(--fill2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 16 16' fill='none' stroke='%23888' stroke-width='2'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E") no-repeat right 6px center; box-shadow: inset 0 0 0 1px var(--hair); cursor: pointer; }
+.dr-rule select:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.dr-rule select[data-changed] { box-shadow: inset 0 0 0 1.5px var(--sys-accent); }
+.dr-rule .k { display: block; font-size: var(--fs-meta); color: var(--muted); line-height: 1.4; margin-top: 2px; }
+.dr-rule .k.loose { color: var(--warn-ink); }
+.dr-sum { font-size: calc(15px * var(--text-scale)); line-height: 1.6; margin: 2px 0 10px; letter-spacing: -0.005em; }
+.dr-num { border: 0; padding: 0 5px; margin: 0 1px; border-radius: 6px; font: inherit; font-weight: 650; font-variant-numeric: tabular-nums; background: var(--sel); color: var(--ink); cursor: pointer; }
+.dr-num:hover { background: color-mix(in srgb, var(--sys-accent) 18%, transparent); }
+.dr-num:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.dr-num.est { background: var(--warn-wash); }
+.dr-lines { list-style: none; margin: 0; padding: 0; }
+.dr-lines li { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--hair); font-size: var(--fs-sm); }
+.dr-lines li .grow { flex: 1; min-width: 0; color: var(--ink2); }
+.dr-lines li .chip { flex: none; }
+.dr-days { display: grid; grid-template-columns: repeat(30, 1fr); gap: 2px; align-items: end; height: 64px; margin: 6px 0 4px; }
+.dr-day { border: 0; padding: 0; border-radius: 3px 3px 1px 1px; background: color-mix(in srgb, var(--sys-accent) 45%, transparent); min-height: 3px; cursor: pointer; }
+.dr-day[data-out] { background: var(--fill2); cursor: default; }
+.dr-day[aria-pressed="true"] { background: var(--sys-accent); }
+.dr-day:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.dr-axis { display: flex; justify-content: space-between; font-size: var(--fs-meta); color: var(--faint); }
+.dr-filter { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: var(--fs-sm); min-height: 24px; }
+.dr-ans { margin-top: 12px; padding: 10px 12px; border-radius: var(--r-md); background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); font-size: var(--fs-sm); }
+.dr-ans ul { margin: 6px 0 0; padding: 0; list-style: none; }
+.dr-ans li { display: flex; justify-content: space-between; padding: 3px 0; }
+.dr-ev { list-style: none; margin: 0; padding: 0; }
+.dr-ev li { padding: 8px 0; border-top: 1px solid var(--hair); font-size: var(--fs-sm); }
+.dr-ev li:first-child { border-top: 0; }
+.dr-ev .tm { font-weight: 600; }
+.dr-ev .ds { color: var(--muted); }
+.dr-field { display: flex; flex-direction: column; gap: 4px; font-size: var(--fs-sm); }
+.dr-field textarea { min-height: 96px; resize: vertical; padding: 8px 10px; border-radius: var(--r-md); border: 0; background: var(--fill); box-shadow: inset 0 0 0 1px var(--hair); font: inherit; color: var(--ink); line-height: var(--lh); }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+  const TEAMS = ["Platform", "Design", "Field ops", "Finance", "Support"];
+
+  // Seeded events so the replay is stable. Every event has a day (0 = today), a team and what it was. No names.
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const mk = (n, kinds) => Array.from({ length: n }, () => ({ day: Math.floor(rnd() * 30), team: TEAMS[Math.floor(rnd() * TEAMS.length)], what: kinds[Math.floor(rnd() * kinds.length)] }));
+  const EV = {
+    pub: { "not verified": mk(31, ["Graphwise CLI", "Pixel Sorter", "Tidy Tabs", "Quick Diagram"]), "not on the allow list": mk(58, ["Graphwise CLI", "Pixel Sorter", "Tidy Tabs", "Quick Diagram", "Ledger Lite", "Calm Timer", "Sketch Board"]) },
+    act: { "send mail": mk(13, ["a weekly digest", "a reply to a vendor", "an invite follow-up"]), "send mail or pay": mk(17, ["a weekly digest", "a reply to a vendor", "a 40.00 card payment", "an invite follow-up"]), "touch files outside the project": mk(29, ["a download cleanup", "a log export", "a home-folder search"]) },
+    ver: { "4.0": mk(4, ["a laptop on 3.9"]), "4.1": mk(11, ["a laptop on 4.0", "a laptop on 3.9"]), "4.2": mk(39, ["a laptop on 4.1", "a laptop on 4.0", "a desktop on 4.1"]) },
+    perm: { "nothing sensitive": mk(26, ["Calm Timer", "Tide Widget", "Sketch Board"]), "up to two sensitive things": mk(44, ["Calm Timer", "Tide Widget", "Sketch Board", "Meeting Notes", "Ledger Lite"]) },
+  };
+  const RULES = [
+    { id: "pub", pre: "Block installs from publishers that are", post: ".", opts: ["not verified", "not on the allow list"], val: "not verified", was: "not verified", unit: "installs", verb: "blocked", kind: "Tightens · counted exactly" },
+    { id: "act", pre: "Hold agent runs that", post: "for an approver.", opts: ["send mail", "send mail or pay", "touch files outside the project"], val: "send mail", was: "send mail", unit: "agent runs", verb: "held for an approver", kind: "Tightens · counted exactly" },
+    { id: "ver", pre: "Require devices to run Mini", post: "or newer.", opts: ["4.0", "4.1", "4.2"], val: "4.1", was: "4.0", unit: "device checks", verb: "failed", kind: "Tightens · counted exactly" },
+    { id: "perm", pre: "Let members approve their own apps that ask for", post: ".", opts: ["nothing sensitive", "up to two sensitive things"], val: "nothing sensitive", was: "nothing sensitive", unit: "approvals", verb: "skipped the queue", kind: "Loosens · estimated from requests members made", loose: true },
+  ];
+  let win = 30, day = null, asked = false;
+  const LOG = { 7: 612, 14: 1188, 30: 2418 };
+
+  const nav = [["home", "Home", "box"], ["library", "Library", "grid"], ["approvals", "Approvals", "check"], ["policies", "Policies", "shield"], ["members", "Members", "users"], ["devices", "Devices", "laptop"], ["audit", "Audit log", "history"]];
+  const html = `<div class="mk-app"><div class="portal-shell" style="height:100%;display:flex;min-width:0">
+    <nav class="pt-nav" aria-label="Portal sections"><div class="pt-org"><span aria-hidden="true" style="width:18px;height:18px;border-radius:5px;background:linear-gradient(135deg,#5b9cf0,#2c9f6b)"></span>Harbour Studio</div><div style="flex:1"><div class="sec">Admin</div>${nav.map(([v, l, ic]) => `<button type="button" class="row"${v === "policies" ? ' aria-current="page"' : ""}><span>${I(ic, 14)}</span><span class="t">${l}</span>${v === "approvals" ? '<span style="font-size:11.5px;color:var(--muted)">3</span>' : ""}</button>`).join("")}</div></nav>
+    <main style="flex:1;min-width:0;overflow:auto"><div class="portal-page">
+      <div class="portal-head embedded"><span class="portal-head-sub muted">Admin › Policies › <strong style="color:var(--ink)">Draft v4</strong> · v3 is live</span><div class="portal-head-right">
+        <span class="muted" style="font-size:var(--fs-sm)">Replay window</span>
+        <div role="tablist" aria-label="Replay window" class="mini-seg" id="dr-win"><button type="button" role="tab" data-w="7">7 days</button><button type="button" role="tab" data-w="14">14 days</button><button type="button" role="tab" data-w="30">30 days</button></div>
+        <button type="button" class="btn sm ghost" id="dr-discard">Discard changes</button><button type="button" class="btn sm primary" id="dr-publish">Publish v4</button></div></div>
+      <div class="dr-cols">
+        <section class="card dr-card" aria-labelledby="dr-sh"><div class="h"><span class="t" id="dr-sh">Draft v4, in sentences</span><span class="muted" style="font-size:var(--fs-meta)">Change a word to replay it</span></div><div id="dr-rules"></div></section>
+        <section class="card dr-card" aria-labelledby="dr-rh"><div class="h"><span class="t" id="dr-rh">If v4 had been live</span><span class="muted" id="dr-log" style="font-size:var(--fs-meta)"></span></div>
+          <p class="dr-sum" id="dr-sum" aria-live="polite"></p>
+          <div class="muted" style="font-size:var(--fs-meta)">Affected events per day · tap a day</div>
+          <div class="dr-days" id="dr-days" role="group" aria-label="Affected events per day"></div>
+          <div class="dr-axis"><span>30 days ago</span><span>Today</span></div>
+          <div class="dr-filter" id="dr-filter"></div>
+          <ul class="dr-lines" id="dr-lines"></ul>
+          <div style="display:flex;gap:8px;margin-top:12px;align-items:center"><button type="button" class="btn sm" id="dr-ask">${I("users", 13)}<span style="margin-left:6px">Ask the people it would have hit</span></button><span class="muted" id="dr-ppl" style="font-size:var(--fs-meta)"></span></div>
+          <div id="dr-ans"></div>
+        </section>
+      </div>
+    </div></main></div></div>`;
+
+  const f = Mini.frame({ sidebar: "rail", title: "Portal", sub: "Harbour Studio · Admin", island: null, panes: [{ app: "portal", title: "Policies", html }] });
+  const root = f.bodies[0]; const $ = (s) => root.querySelector(s);
+
+  $("#dr-rules").innerHTML = RULES.map((r, i) => `<div class="dr-rule"><span class="n">${i + 1}</span><div><label for="dr-${r.id}" class="sr-only">Rule ${i + 1} choice</label>${esc(r.pre)} <select id="dr-${r.id}" data-r="${r.id}"${r.was !== r.val ? " data-changed" : ""}>${r.opts.map((o) => `<option${o === r.val ? " selected" : ""}>${esc(o)}</option>`).join("")}</select> ${esc(r.post)}<span class="k${r.loose ? " loose" : ""}">${esc(r.kind)}${r.was !== r.val ? ` · v3 said “${esc(r.was)}”` : ""}</span></div></div>`).join("");
+
+  const hits = (r) => EV[r.id][r.val].filter((e) => e.day < win && (day === null || e.day === day));
+  const label = (r) => { const n = hits(r).length; if (!r.loose) return String(n); const lo = Math.round(n * 0.7), hi = Math.round(n * 1.25); return lo === hi ? `about ${lo}` : `${lo} to ${hi}`; };
+  function render() {
+    root.querySelectorAll("#dr-win button").forEach((b) => { const on = +b.dataset.w === win; b.setAttribute("aria-selected", on); b.tabIndex = on ? 0 : -1; b.style.background = on ? "var(--raised)" : ""; b.style.boxShadow = on ? "var(--pill-shadow)" : ""; });
+    $("#dr-log").textContent = `${win} days · ${LOG[win].toLocaleString("en")} events in the log`;
+    const num = (r) => `<button type="button" class="dr-num${r.loose ? " est" : ""}" data-r="${r.id}" aria-label="${esc(label(r) + " " + r.unit + " " + r.verb + (r.loose ? ", estimated" : "") + ". List the events")}">${esc(label(r))}</button>`;
+    const [a, b, c, d] = RULES;
+    $("#dr-sum").innerHTML = `${day === null ? `Over the last ${win} days` : "That day"}, v4 would have blocked ${num(a)} installs, held ${num(b)} agent runs for an approver and failed ${num(c)} device checks. ${num(d)} self-approvals would have skipped the queue <span class="muted">(estimated)</span>.`;
+    const per = Array.from({ length: 30 }, (_, i) => RULES.reduce((s, r) => s + EV[r.id][r.val].filter((e) => e.day === i).length, 0));
+    const max = Math.max(1, ...per);
+    $("#dr-days").innerHTML = per.map((n, i) => { const out = i >= win; const dd = new Date(2026, 11, 4 - i); const nm = dd.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }); return `<button type="button" class="dr-day"${out ? ' data-out="" disabled' : ""} aria-pressed="${day === i}" data-d="${i}" style="height:${Math.max(6, (n / max) * 100)}%;grid-column:${30 - i}" aria-label="${esc(nm)}: ${n} affected events" title="${esc(nm)} · ${n}"></button>`; }).join("");
+    $("#dr-filter").innerHTML = day === null ? "" : `<span class="chip">${I("cal", 11)}<span style="margin-left:4px">${esc(new Date(2026, 11, 4 - day).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" }))}</span></span><button type="button" class="btn sm ghost" id="dr-clear">Show all ${win} days</button>`;
+    $("#dr-lines").innerHTML = RULES.map((r, i) => { const by = {}; hits(r).forEach((e) => { by[e.team] = (by[e.team] || 0) + 1; }); const top = Object.entries(by).sort((x, y) => y[1] - x[1]).slice(0, 2).map(([t, n]) => `${t} ${n}`).join(", "); return `<li><span class="chip num">${i + 1}</span><span class="grow">${esc(r.unit[0].toUpperCase() + r.unit.slice(1))} ${esc(r.verb)}${top ? ` · most in ${esc(top)}` : ""}</span>${num(r)}</li>`; }).join("");
+    const teams = new Set(RULES.flatMap((r) => hits(r).map((e) => e.team)));
+    const ppl = RULES.reduce((s, r) => s + hits(r).length, 0);
+    $("#dr-ppl").textContent = `About ${Math.max(1, Math.round(ppl * 0.6))} people in ${teams.size} teams · names stay hidden`;
+    $("#dr-publish").textContent = `Publish v4 · ${ppl} past events`;
+    $("#dr-publish").setAttribute("aria-label", `Publish v4. Would have affected ${ppl} events in ${win} days`);
+  }
+
+  root.addEventListener("change", (e) => {
+    const s = e.target.closest("select[data-r]"); if (!s) return;
+    const r = RULES.find((x) => x.id === s.dataset.r); r.val = s.value;
+    s.toggleAttribute("data-changed", r.val !== r.was);
+    const k = s.parentElement.querySelector(".k"); k.textContent = r.kind + (r.was !== r.val ? ` · v3 said “${r.was}”` : "");
+    render();
+  });
+  root.addEventListener("click", (e) => {
+    const w = e.target.closest("#dr-win [data-w]"); if (w) { win = +w.dataset.w; if (day !== null && day >= win) day = null; render(); return; }
+    const d = e.target.closest(".dr-day:not([disabled])"); if (d) { day = day === +d.dataset.d ? null : +d.dataset.d; render(); return; }
+    if (e.target.closest("#dr-clear")) { day = null; render(); return; }
+    const n = e.target.closest(".dr-num"); if (n) { openEvents(RULES.find((r) => r.id === n.dataset.r)); return; }
+    if (e.target.closest("#dr-ask")) { ask(); return; }
+    if (e.target.closest("#dr-discard")) { RULES.forEach((r) => { r.val = r.id === "ver" ? "4.1" : r.was; const s = $("#dr-" + r.id); s.value = r.val; s.toggleAttribute("data-changed", r.val !== r.was); }); render(); Mini.toast({ text: "Draft v4 reset to where you started", icon: "refresh" }); return; }
+    if (e.target.closest("#dr-publish")) { Mini.toast({ text: "Policy v4 published", sub: "v3 comes back if you undo · Undo for 10 minutes", icon: "shield", ms: 10000, undo: () => Mini.toast({ text: "Back on v3", icon: "refresh" }) }); }
+  });
+
+  function openEvents(r) {
+    const list = hits(r), by = {};
+    list.forEach((e) => { const k = e.team + "|" + e.what; by[k] = (by[k] || 0) + 1; });
+    const rows = Object.entries(by).sort((a, b) => b[1] - a[1]).map(([k, n]) => { const [team, what] = k.split("|"); return `<li><span class="tm">${esc(team)}</span> · <span class="num">${n}×</span> ${esc(what)}<div class="ds">${esc(r.unit[0].toUpperCase() + r.unit.slice(1))} that would have ${esc(r.verb)}</div></li>`; }).join("");
+    Mini.sheet({ title: `${label(r)} ${r.unit} ${r.verb}`, sub: `${day === null ? `Last ${win} days` : "One day"} · by team and kind, never by name${r.loose ? " · estimated from requests members made" : ""}`, width: 420, scrim: true,
+      html: list.length ? `<ul class="dr-ev">${rows}</ul>` : `<div class="mini-empty"><div class="et">Nothing to show</div><div class="es">No events matched this rule in the window.</div></div>` });
+  }
+  function ask() {
+    const d = Mini.dialog({ title: "Ask the people v4 would have hit", sub: "One message. Answers come back as counts by team.", width: 520,
+      html: `<div class="dr-field"><label for="dr-msg">Message</label><textarea id="dr-msg">We're tightening the app and agent rules. Looking back over the last ${win} days, this change would have stopped something you did. Would it have broken your work? One tap to answer.</textarea></div><p class="muted" style="font-size:var(--fs-sm);margin:10px 0 0">Goes to the members behind these events. You see counts by team, not who answered.</p>`,
+      footer: `<button type="button" class="btn" data-x>Cancel</button><button type="button" class="btn primary" data-send>Send to the people affected</button>` });
+    d.el.querySelector("[data-x]").addEventListener("click", d.close);
+    d.el.querySelector("[data-send]").addEventListener("click", () => {
+      d.close(); asked = true;
+      $("#dr-ans").innerHTML = `<div class="dr-ans" role="status"><strong>Waiting for answers</strong> · sent just now</div>`;
+      setTimeout(() => {
+        $("#dr-ans").innerHTML = `<div class="dr-ans" role="status"><strong>Answers so far</strong><ul><li><span>Platform</span><span>3 would have broken work · 5 fine</span></li><li><span>Design</span><span>0 would have broken work · 4 fine</span></li><li><span>Field ops</span><span>1 would have broken work · 2 fine</span></li></ul><div style="margin-top:6px"><button type="button" class="portal-linkbtn" id="dr-why">What Platform said</button></div></div>`;
+        $("#dr-why").addEventListener("click", () => Mini.sheet({ title: "Platform · 3 answers", sub: "Their words, without names", width: 420, scrim: true, html: `<ul class="dr-ev"><li>“Graphwise CLI is how we draw the deploy graphs.”</li><li>“The log export runs outside the project folder on purpose.”</li><li>“Same as above.”</li></ul>` }));
+      }, Mini.reduced ? 800 : 2400);
+    });
+  }
+  render();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,565 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 21 Teamboard</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* apps/teamboard/src/styles.css, every rule scoped under .mk-app .tb (forced-colors, coarse-pointer and hover:none blocks left out). */
+.mk-app .tb .grow { flex: 1; min-width: 0; }
+.mk-app .tb { position: relative; display: flex; flex-direction: column; height: 100%; min-width: 0; background: var(--ground); overflow: hidden; }
+.mk-app .tb.center { align-items: center; justify-content: center; }
+.mk-app .tb-head { flex: none; padding: 12px 16px 8px; display: flex; flex-direction: column; gap: 8px; border-bottom: 1px solid var(--hair); background: var(--ground); }
+.mk-app .tb.embedded .tb-head { padding: 8px 16px 8px; gap: 6px; }
+.mk-app .tb-head-row { display: flex; align-items: center; gap: 10px; min-height: 30px; }
+.mk-app .tb-head-sub { flex: 1; min-width: 0; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mk-app .tb-bar { display: flex; align-items: center; gap: 8px; min-height: 28px; flex-wrap: wrap; }
+.mk-app .tb-pad { padding: 16px 20px; max-width: 520px; }
+.mk-app .tb-empty { flex: 1; display: flex; align-items: center; justify-content: center; }
+.mk-app .tb-cols { flex: 1; min-height: 0; overflow: auto; padding: 14px 16px 18px; display: flex; gap: 12px; align-items: flex-start; scroll-padding: 16px; }
+.mk-app .tb .col { width: 272px; flex: none; max-height: 100%; display: flex; flex-direction: column; background: var(--wash); border-radius: 10px; box-shadow: inset 0 0 0 1px var(--hair); transition: box-shadow 120ms ease, background-color 120ms ease; }
+.mk-app .tb .col.over { box-shadow: inset 0 0 0 1.5px var(--progress); background: var(--progress-wash); }
+.mk-app .tb .col-head { flex: none; display: flex; align-items: center; gap: 7px; padding: 8px 6px 4px 10px; min-height: 32px; }
+.mk-app .tb .col-dot { --hue: var(--faint); width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--hue); }
+.mk-app .tb-cols > .col:nth-child(5n+2) .col-dot { --hue: var(--progress); }
+.mk-app .tb-cols > .col:nth-child(5n+3) .col-dot { --hue: var(--private); }
+.mk-app .tb-cols > .col:nth-child(5n+4) .col-dot { --hue: var(--ok); }
+.mk-app .tb-cols > .col:nth-child(5n+5) .col-dot { --hue: var(--agent); }
+.mk-app .tb .col-head .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: 12.5px; color: var(--ink); }
+.mk-app .tb .col-count { font: 500 11.5px/1 var(--mono); font-variant-numeric: tabular-nums; color: var(--muted); flex: none; }
+.mk-app .tb .col-body { min-height: 0; overflow-y: auto; padding: 4px 8px 8px; display: flex; flex-direction: column; gap: 6px; }
+.mk-app .tb .col-empty { font-size: 12px; color: var(--faint); text-align: center; padding: 14px 0 12px; }
+.mk-app .tb .drop-line { height: 2px; border-radius: 1px; background: var(--progress); margin: -2px 2px; flex: none; }
+.mk-app .tb .task { display: flex; flex-direction: column; gap: 7px; width: 100%; box-sizing: border-box; text-align: left; border: 0; border-radius: 8px; padding: 9px 11px; background: var(--raised); box-shadow: 0 0 0 1px var(--hair); transition: box-shadow 120ms ease, opacity 120ms ease; flex: none; cursor: default; }
+.mk-app .tb .task[draggable="true"] { cursor: grab; }
+.mk-app .tb .task:hover { box-shadow: 0 0 0 1px var(--hair2); }
+.mk-app .tb .task.sel { box-shadow: 0 0 0 1.5px var(--ink); }
+.mk-app .tb .task.dragging { opacity: .4; }
+.mk-app .tb .task.skel { cursor: default; }
+.mk-app .tb .task:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.mk-app .tb .t-title { font-size: 13px; font-weight: 500; line-height: 1.35; color: var(--ink); overflow-wrap: anywhere; }
+.mk-app .tb .t-labels { display: flex; flex-wrap: wrap; gap: 4px; }
+.mk-app .tb .t-meta { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--muted); min-width: 0; }
+.mk-app .tb .t-meta .who { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 0 1 auto; }
+.mk-app .tb .t-meta .due, .mk-app .tb .t-meta .cc { flex: none; font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 11px; }
+.mk-app .tb .t-meta .due { margin-left: auto; padding: 1px 6px; border-radius: 5px; background: var(--fill2); }
+.mk-app .tb .t-meta .cc { display: inline-flex; align-items: center; gap: 3px; }
+.mk-app .tb .t-meta .who + .cc { margin-left: auto; }
+.mk-app .tb .t-meta .due + .cc { margin-left: 0; }
+.mk-app .tb .due.overdue { color: var(--danger-ink); background: var(--danger-wash); font-weight: 500; }
+.mk-app .tb .due.today { color: var(--agent-ink); background: var(--agent-wash); font-weight: 500; }
+.mk-app .tb .agent-av, .mk-app .tb .no-assignee { flex: none; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; }
+.mk-app .tb .agent-av { background: var(--agent-wash); color: var(--agent-ink); box-shadow: inset 0 0 0 1px var(--agent-line); }
+.mk-app .tb .no-assignee { box-shadow: inset 0 0 0 1.5px var(--hair2); border-style: none; background: transparent; }
+.mk-app .tb .quick { display: flex; flex-direction: column; gap: 8px; padding: 8px; border-radius: 8px; background: var(--raised); box-shadow: 0 0 0 1px var(--hair2); flex: none; }
+.mk-app .tb .quick-actions { display: flex; gap: 6px; }
+.mk-app .tb .sheet-title { display: block; width: calc(100% + 12px); box-sizing: border-box; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 16px; font-weight: 600; line-height: 22px; height: 26px; padding: 2px 6px; margin: -2px -6px 6px; border-radius: 6px; }
+.mk-app .tb .sheet-title:hover:not([readonly]) { background: var(--hover); }
+.mk-app .tb .sheet-title:focus { outline: none; box-shadow: 0 0 0 2px var(--progress); background: transparent; }
+.mk-app .tb .sheet-sub { display: inline-flex; align-items: center; gap: 6px; }
+.mk-app .tb .sheet-body { display: flex; flex-direction: column; gap: 16px; }
+.mk-app .tb .kv { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 10px 12px; align-items: center; font-size: 12.5px; }
+.mk-app .tb .kv > label, .mk-app .tb .kv > .k { color: var(--muted); }
+.mk-app .tb .kv .v { min-width: 0; display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.mk-app .tb .kv .stack { display: flex; flex-direction: column; gap: 6px; }
+.mk-app .tb .kv .due-row { display: flex; gap: 6px; align-items: center; }
+.mk-app .tb .kv select.inp, .mk-app .tb .kv input.inp { height: 30px; }
+.mk-app .tb .kv select.inp { appearance: none; -webkit-appearance: none; padding-right: 26px; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - 14px) 13px, calc(100% - 10px) 13px; background-size: 4px 4px; background-repeat: no-repeat; }
+.mk-app .tb .kv .inp:disabled, .mk-app .tb .inp.notes[readonly] { opacity: .75; }
+.mk-app .tb .inp.notes { height: auto; padding: 8px 10px; resize: vertical; line-height: 1.45; font: inherit; font-size: 13px; }
+.mk-app .tb .comments { display: flex; flex-direction: column; gap: 12px; padding-top: 4px; border-top: 1px solid var(--hair); }
+.mk-app .tb .comments .cap { padding-top: 12px; }
+.mk-app .tb .cm { display: flex; gap: 9px; }
+.mk-app .tb .cm-main { min-width: 0; flex: 1; }
+.mk-app .tb .cm-head { display: flex; align-items: center; gap: 7px; font-size: 12px; flex-wrap: wrap; }
+.mk-app .tb .cm-body { font-size: 13px; margin-top: 2px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.mk-app .tb .cm-new { display: flex; gap: 6px; align-items: center; position: sticky; bottom: 0; }
+.mk-app .tb .panel { background: var(--side); }
+.mk-app .tb .panel-head { flex: none; display: flex; align-items: center; gap: 6px; padding: 8px 8px 4px 12px; min-height: 34px; }
+.mk-app .tb .panel-title { font-weight: 600; font-size: 13px; }
+.mk-app .tb .panel-add { padding: 4px 10px 6px; flex: none; }
+.mk-app .tb .panel-add .inp { height: 28px; font-size: 12.5px; }
+.mk-app .tb .panel-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 0 6px 10px; }
+.mk-app .tb .panel .sec { padding: 10px 6px 4px; }
+.mk-app .tb .panel-skel { display: flex; flex-direction: column; gap: 14px; padding: 10px 10px; }
+.mk-app .tb .mine { display: flex; align-items: center; gap: 8px; width: 100%; box-sizing: border-box; text-align: left; border: 0; background: transparent; border-radius: 6px; padding: 6px 8px; color: var(--ink); }
+.mk-app .tb .mine:hover { background: var(--hover); }
+.mk-app .tb .mine > svg { color: var(--faint); flex: none; }
+.mk-app .tb .mine-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.mk-app .tb .mine-title { font-size: 12.5px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mk-app .tb .mine-meta { font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mk-app .tb.compact { padding: 12px; }
+.mk-app .tb .opt { --hue: #7a8794; display: inline-flex; align-items: center; gap: 4px; border: 0; font: inherit; font-size: 11.5px; line-height: 1; padding: 4px 7px; border-radius: 5px; white-space: nowrap; flex: none; cursor: default; background: color-mix(in srgb, var(--hue) 14%, transparent); color: color-mix(in srgb, var(--hue) 60%, var(--ink)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hue) 22%, transparent); }
+.mk-app .tb .opt.sm { font-size: 11px; padding: 3px 6px; font-weight: 500; }
+.mk-app .tb button.opt { cursor: pointer; opacity: .65; transition: opacity 120ms ease, box-shadow 120ms ease; }
+.mk-app .tb button.opt:hover { opacity: 1; }
+.mk-app .tb button.opt.on { opacity: 1; font-weight: 600; background: color-mix(in srgb, var(--hue) 22%, transparent); box-shadow: inset 0 0 0 1.5px var(--hue); }
+.mk-app .tb button.opt:focus-visible { outline: 2px solid var(--progress); outline-offset: 1px; }
+.mk-app .tb .chips { display: flex; flex-wrap: wrap; gap: 5px; min-width: 0; }
+.mk-app .tb .tags { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
+.mk-app .tb .tag { display: inline-flex; align-items: center; gap: 2px; font-size: 11px; line-height: 1; padding: 3px 7px; border-radius: 5px; background: var(--fill2); color: var(--muted); box-shadow: inset 0 0 0 1px var(--hair); }
+.mk-app .tb .tag .ibtn, .mk-app .tb .tag button { margin: -3px -5px -3px 0; }
+.mk-app .tb .tag-in { flex: 1; min-width: 80px; height: 24px; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 12.5px; padding: 0 2px; }
+.mk-app .tb .tag-in:focus { outline: none; }
+.mk-app .tb .tags:has(.tag-in) { padding: 3px 6px; min-height: 30px; box-sizing: border-box; border-radius: 7px; box-shadow: inset 0 0 0 1px var(--hair2); background: var(--raised); }
+.mk-app .tb .tags:has(.tag-in:focus) { box-shadow: 0 0 0 2px var(--progress); }
+.mk-app .tb .kv .fld { color: var(--muted); align-self: start; padding-top: 7px; overflow-wrap: anywhere; }
+.mk-app .tb .kv .fld-c { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.mk-app .tb .kv .fld-c .pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.mk-app .tb .kv .fld-c > textarea.inp { height: auto; }
+.mk-app .tb .kv a { color: var(--progress-ink); }
+.mk-app .tb .req { color: var(--danger-ink); }
+.mk-app .tb .hint.err { color: var(--danger-ink); font-size: 12px; }
+.mk-app .tb .inp[aria-invalid="true"] { box-shadow: 0 0 0 1.5px var(--danger); }
+.mk-app .tb .inp.sm { height: 26px; font-size: 12px; padding: 0 22px 0 8px; width: auto; max-width: 170px; border-radius: 6px; appearance: none; -webkit-appearance: none; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - 12px) 11px, calc(100% - 8px) 11px; background-size: 4px 4px; background-repeat: no-repeat; }
+.mk-app .tb .t-cf { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; min-width: 0; }
+.mk-app .tb .cf { font-size: 11.5px; color: var(--muted); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mk-app .tb .cf-k { color: var(--faint); }
+.mk-app .tb .cf-more { font-size: 11px; color: var(--faint); }
+.mk-app .tb .cf.due.overdue, .mk-app .tb .cf.due.today { font-weight: 500; }
+.mk-app .tb-ctl { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); }
+.mk-app .tb .grp-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11.5px; font-weight: 600; color: var(--muted); padding: 6px 2px 0; flex: none; }
+.mk-app .tb .grp-h:first-child { padding-top: 0; }
+.mk-app .tb .grp-h .num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.mk-app .tb .quick-f { display: flex; flex-direction: column; gap: 4px; }
+.mk-app .tb .quick-f .lbl { margin: 0; font-size: 11.5px; }
+.mk-app .tb .quick .chips { gap: 4px; }
+.mk-app .tb .quick .opt { font-size: 11px; padding: 3px 7px; }
+.mk-app .tb-tpl { flex: none; padding: 14px 16px 0; }
+.mk-app .tb .tpl-card { border-radius: 10px; padding: 14px 16px; background: var(--raised); box-shadow: 0 0 0 1px var(--hair2); display: flex; flex-direction: column; gap: 14px; }
+.mk-app .tb .tpl-card-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.mk-app .tb .tpl-card-title { font-weight: 600; font-size: 14px; margin-bottom: 2px; }
+.mk-app .tb .tpl-picker { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.mk-app .tb .tpl-level { display: flex; flex-direction: column; gap: 8px; }
+.mk-app .tb .tpl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; }
+.mk-app .tb .tpl { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 8px; background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); min-width: 0; }
+.mk-app .tb .tpl.sel { box-shadow: inset 0 0 0 1.5px var(--ink); }
+.mk-app .tb .tpl-head { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.mk-app .tb .tpl-own { font-size: 10.5px; padding: 2px 6px; border-radius: 5px; background: var(--agent-wash); color: var(--agent-ink); }
+.mk-app .tb .tpl-desc { font-size: 12px; color: var(--muted); line-height: 1.35; }
+.mk-app .tb .tpl-cols { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; font-size: 11.5px; color: var(--ink); }
+.mk-app .tb .tpl-cols span { display: inline-flex; align-items: center; gap: 3px; }
+.mk-app .tb .tpl-cols svg { color: var(--faint); }
+.mk-app .tb .tpl-fields { display: flex; flex-wrap: wrap; gap: 4px; flex: 1; align-content: flex-start; }
+.mk-app .tb ul.plain { margin: 0; padding-left: 18px; font-size: 13px; display: flex; flex-direction: column; gap: 3px; }
+.mk-app .tb .bs { display: flex; flex-direction: column; gap: 20px; }
+.mk-app .tb .bs-sec { display: flex; flex-direction: column; gap: 8px; }
+.mk-app .tb .bs-h { font-weight: 600; font-size: 13px; }
+.mk-app .tb .bs-title { display: flex; align-items: center; gap: 8px; }
+.mk-app .tb .bs-row { display: flex; align-items: center; gap: 12px; }
+.mk-app .tb .bs-none { font-size: 12.5px; color: var(--faint); padding: 10px 0; }
+.mk-app .tb .bs-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.mk-app .tb .bs-list li { display: flex; align-items: center; gap: 4px; padding: 4px 4px 4px 8px; border-radius: 8px; background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); min-height: 36px; box-sizing: border-box; }
+.mk-app .tb .bs-list li.off .n { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--faint); }
+.mk-app .tb .bs-ico { color: var(--muted); display: inline-flex; flex: none; width: 20px; }
+.mk-app .tb .bs-name { flex: 1; min-width: 0; text-align: left; border: 0; background: transparent; color: var(--ink); font: inherit; padding: 2px 4px; border-radius: 6px; display: flex; flex-direction: column; gap: 1px; cursor: pointer; }
+.mk-app .tb .bs-name:hover { background: var(--hover); }
+.mk-app .tb .bs-name .n { font-size: 13px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mk-app .tb .bs-name .m { font-size: 11.5px; color: var(--muted); }
+.mk-app .tb .bs-dots { display: inline-flex; gap: 3px; margin-right: 4px; }
+.mk-app .tb .bs-dots i { width: 8px; height: 8px; border-radius: 50%; display: block; }
+.mk-app .tb .bs-in { height: 28px; flex: 1; min-width: 0; background: transparent; }
+.mk-app .tb .bs-card-pick { display: flex; gap: 12px; flex-wrap: wrap; }
+.mk-app .tb .bs-prev { padding: 12px; border-radius: 8px; background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); display: flex; flex-direction: column; gap: 10px; }
+.mk-app .tb .bs-prev-cols { display: flex; gap: 6px; flex-wrap: wrap; font-size: 11.5px; font-weight: 600; color: var(--muted); }
+.mk-app .tb .bs-prev-cols span { padding: 3px 8px; border-radius: 5px; background: var(--fill2); }
+.mk-app .tb .task.prev { max-width: 268px; cursor: default; pointer-events: none; }
+.mk-app .tb .bs-problems { margin: 0; padding: 10px 12px 10px 28px; border-radius: 8px; background: var(--danger-wash); color: var(--danger-ink); font-size: 12.5px; display: flex; flex-direction: column; gap: 2px; }
+.mk-app .tb .row-gap { margin-top: 8px; }
+.mk-app .tb .types { display: flex; flex-wrap: wrap; gap: 6px; }
+.mk-app .tb .ty { display: inline-flex; align-items: center; gap: 5px; border: 0; font: inherit; font-size: 12.5px; padding: 6px 10px; border-radius: 7px; background: var(--wash); color: var(--ink); box-shadow: inset 0 0 0 1px var(--hair); cursor: pointer; }
+.mk-app .tb .ty:hover { background: var(--hover); }
+.mk-app .tb .ty.on { box-shadow: inset 0 0 0 1.5px var(--ink); font-weight: 600; }
+.mk-app .tb .ty:focus-visible { outline: 2px solid var(--progress); outline-offset: 1px; }
+.mk-app .tb .opts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.mk-app .tb .opts li { display: flex; align-items: center; gap: 6px; }
+.mk-app .tb .opts li .inp:not(.sm) { flex: 1; min-width: 0; height: 30px; }
+.mk-app .tb .swatch { width: 12px; height: 12px; border-radius: 50%; flex: none; }
+.mk-app .tb .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.mk-app .tb .two .hint { grid-column: 1 / -1; }
+.mk-app .tb-personal { display: inline-flex; }
+.mk-app .tb-pointer { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.mk-app .tb .task-wrap { position: relative; flex: none; }
+.mk-app .tb .task-wrap.dragging .t-run { visibility: hidden; }
+.mk-app .tb .task-wrap .t-title { padding-right: 22px; }
+.mk-app .tb .t-run { position: absolute; top: 6px; right: 6px; width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 6px; background: var(--raised); color: var(--muted); box-shadow: inset 0 0 0 1px var(--hair2); opacity: 0; transition: opacity 120ms ease, background-color 120ms ease, color 120ms ease; }
+.mk-app .tb .task-wrap:hover .t-run, .mk-app .tb .task-wrap:focus-within .t-run, .mk-app .tb .t-run:focus-visible { opacity: 1; }
+.mk-app .tb .t-run:hover { background: var(--hover); color: var(--ink); }
+.mk-app .tb .t-run:focus-visible { box-shadow: 0 0 0 2px var(--focus-ring); outline: none; }
+.mk-app .tb-find { position: relative; }
+.mk-app .tb-find .inp { width: 190px; height: 26px; padding: 0 9px; border-radius: 6px; background-image: none; }
+.mk-app .tb-find input[type="search"]::-webkit-search-cancel-button { display: none; }
+.mk-app .tb-chips { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.mk-app .tb-chip { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font-size: 12px; font-weight: 500; box-shadow: inset 0 0 0 1px var(--hair); transition: background-color 120ms ease, color 120ms ease; }
+.mk-app .tb-chip:hover { background: var(--hover); color: var(--ink); }
+.mk-app .tb-chip .num { font-family: var(--mono); font-variant-numeric: tabular-nums; color: var(--faint); font-size: 11px; }
+.mk-app .tb-chip.on { background: var(--sel); color: var(--ink); box-shadow: inset 0 0 0 1px var(--hair3); }
+.mk-app .tb-chip.on .num { color: var(--ink2); }
+.mk-app .tb-count, .mk-app .tb-sync { font-size: 12px; white-space: nowrap; }
+.mk-app .tb-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+.mk-app .tb-undo { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 20; display: flex; align-items: center; gap: 12px; max-width: calc(100% - 32px); padding: 8px 8px 8px 14px; border-radius: 8px; background: var(--pop); color: var(--ink); box-shadow: var(--pop-shadow); overflow: hidden; font-size: 12.5px; }
+.mk-app .tb-undo-msg { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mk-app .tb-undo-btn { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border: 0; border-radius: 6px; background: var(--fill2); color: var(--ink); font-size: 12px; font-weight: 500; }
+.mk-app .tb-undo-btn:hover { background: var(--hover); }
+.mk-app .tb-undo-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--progress); transform-origin: left center; animation: tb-drain linear forwards; }
+@keyframes tb-drain { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+@media (prefers-reduced-motion: no-preference) {
+.mk-app .tb-undo { animation: tb-rise 180ms ease both; }
+@keyframes tb-rise { from { opacity: 0; transform: translate(-50%, 6px); } to { opacity: 1; transform: translate(-50%, 0); } }
+}
+@media (prefers-reduced-motion: reduce) {
+.mk-app .tb-undo-bar { animation: none; display: none; }
+}
+.mk-app .tb .tv-wrap { flex: 1; min-height: 0; overflow: auto; padding: 8px 16px 20px; }
+.mk-app .tb .tv-add { max-width: 420px; margin: 8px 0 12px; }
+.mk-app .tb .tv { width: 100%; border-collapse: separate; border-spacing: 0; font-size: var(--fs-body); }
+.mk-app .tb .tv th { position: sticky; top: 0; z-index: 1; background: var(--ground); text-align: left; height: 32px; padding: 0 10px; border-bottom: 1px solid var(--hair); white-space: nowrap; }
+.mk-app .tb .tv td { padding: 6px 10px; height: 38px; border-bottom: 1px solid var(--hair); vertical-align: middle; min-width: 0; }
+.mk-app .tb .tv tr:last-child td { border-bottom-color: transparent; }
+.mk-app .tb .tv tr.sel td { background: var(--sel); }
+.mk-app .tb .tv tbody tr:hover td { background: var(--hover); }
+.mk-app .tb .tv-sort { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 4px; margin: 0 -4px; border: 0; border-radius: 4px; background: transparent; color: var(--muted); font-size: 11.5px; font-weight: 600; }
+.mk-app .tb .tv-sort:hover, .mk-app .tb .tv-sort.on { color: var(--ink); }
+.mk-app .tb .tv-arrow { display: inline-flex; width: 11px; justify-content: center; }
+.mk-app .tb .tv-c-title { width: 40%; min-width: 180px; }
+.mk-app .tb .tv-open { display: block; max-width: 100%; padding: 2px 0; border: 0; background: transparent; color: var(--ink); font: inherit; font-weight: 500; text-align: left; overflow-wrap: anywhere; border-radius: 4px; }
+.mk-app .tb .tv-open:hover { text-decoration: underline; text-decoration-color: var(--hair3); text-underline-offset: 3px; }
+.mk-app .tb .tv-tags { display: inline-flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
+.mk-app .tb .tv-tags:empty { display: none; }
+.mk-app .tb .tv-sub { display: none; font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+.mk-app .tb .tv-who { display: inline-flex; align-items: center; gap: 7px; min-width: 0; }
+.mk-app .tb .tv-status { width: 100%; min-width: 96px; }
+.mk-app .tb .tv-c-due { white-space: nowrap; }
+.mk-app .tb .tv-none { padding: 28px 0; text-align: center; color: var(--faint); font-size: var(--fs-body); }
+@media (max-width: 640px) {
+.mk-app .tb .tv-wrap { padding: 4px 12px 16px; }
+.mk-app .tb .tv-c-assignee, .mk-app .tb .tv-c-field, .mk-app .tb .tv-c-ms { display: none; }
+.mk-app .tb .tv-c-title { width: auto; }
+.mk-app .tb .tv-sub { display: block; }
+.mk-app .tb .tv:not(.pf-table) .tv-c-due { display: none; }
+}
+.mk-app .tb-keys { margin: 0; display: flex; flex-direction: column; }
+.mk-app .tb-key { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 7px 0; border-bottom: 1px solid var(--hair); }
+.mk-app .tb-key:last-child { border-bottom: 0; }
+.mk-app .tb-key dt { color: var(--ink2); font-size: var(--fs-body); }
+.mk-app .tb-key dd { margin: 0; display: inline-flex; gap: 4px; flex: none; }
+.mk-app .tb-share { display: flex; flex-direction: column; gap: 12px; }
+.mk-app .tb-share-sum { margin: 0; font-size: var(--fs-sm); }
+.mk-app .tb .blockers { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; }
+.mk-app .tb .blockers ul { margin: 0; padding: 0 0 0 16px; display: flex; flex-direction: column; gap: 3px; }
+.mk-app .tb .blockers li.done { color: var(--muted); text-decoration: line-through; }
+.mk-app .tb .blockers li.done .muted { text-decoration: none; display: inline-block; }
+.mk-app .tb .t-ms { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; min-width: 0; font-size: 11.5px; color: var(--muted); }
+.mk-app .tb .t-ms svg { flex: none; color: var(--faint); }
+.mk-app .tb .tv-c-ms { white-space: nowrap; max-width: 180px; }
+.mk-app .tb .tv-c-ms .t-ms { font-size: 12px; }
+.mk-app .tb .ms-prog { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink2); flex: none; }
+.mk-app .tb .ms-bar { display: inline-block; width: 44px; height: 4px; border-radius: 2px; background: var(--hair2); overflow: hidden; }
+.mk-app .tb .ms-bar i { display: block; height: 100%; background: var(--ok); transform-origin: left center; }
+@media (prefers-reduced-motion: no-preference) {
+.mk-app .tb .ms-bar i { transition: transform 180ms ease; }
+}
+.mk-app .tb .ms-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.mk-app .tb .ms-row { display: flex; align-items: center; gap: 10px; width: 100%; box-sizing: border-box; padding: 9px 12px; border: 0; border-radius: 8px; background: var(--wash); color: var(--ink); font: inherit; text-align: left; box-shadow: inset 0 0 0 1px var(--hair); }
+.mk-app .tb .ms-row:hover { background: var(--hover); }
+.mk-app .tb .ms-row > svg { color: var(--faint); flex: none; }
+.mk-app .tb .ms-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.mk-app .tb .ms-name { font-weight: 500; font-size: var(--fs-body); }
+.mk-app .tb .ms-meta { font-size: 12px; }
+.mk-app .tb .ms-tasks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.mk-app .tb .ms-task { display: block; width: 100%; padding: 6px 8px; border: 0; border-radius: 6px; background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-body); text-align: left; overflow-wrap: anywhere; }
+.mk-app .tb .ms-task:hover { background: var(--hover); }
+.mk-app .tb .ms-task.done { color: var(--muted); text-decoration: line-through; }
+.mk-app .tb .dep-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.mk-app .tb .dep-list li { display: flex; align-items: center; gap: 6px; padding: 2px 0 2px 2px; }
+.mk-app .tb .dep-list li.done .dep-t { color: var(--muted); text-decoration: line-through; }
+.mk-app .tb .dep-list li.done .muted { text-decoration: none; display: inline-block; }
+.mk-app .tb .dep-t { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.mk-app .tb .dep-open { all: unset; flex: 1; min-width: 0; overflow-wrap: anywhere; cursor: pointer; text-decoration: underline; text-decoration-color: var(--hair); text-underline-offset: 2px; }
+.mk-app .tb .dep-open:hover { text-decoration-color: currentColor; }
+.mk-app .tb .dep-open:focus-visible { outline: 2px solid var(--progress); outline-offset: 1px; border-radius: 3px; }
+.mk-app .tb .blocked-pill { display: inline-flex; max-width: 100%; min-width: 0; }
+.mk-app .tb .dep-none { font-size: 12px; }
+.mk-app .tb .dep-add { display: flex; flex-direction: column; gap: 6px; }
+.mk-app .tb .dep-find .inp.sm { max-width: none; width: 100%; padding-right: 8px; background-image: none; }
+.mk-app .tb .dep-find { width: 100%; }
+.mk-app .tb .dep-pick { list-style: none; margin: 0; padding: 4px; display: flex; flex-direction: column; gap: 2px; border-radius: 8px; background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); }
+.mk-app .tb .dep-opt { display: flex; align-items: center; gap: 6px; width: 100%; padding: 6px 8px; border: 0; border-radius: 6px; background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-body); text-align: left; }
+.mk-app .tb .dep-opt:hover:not(:disabled) { background: var(--hover); }
+.mk-app .tb .dep-opt svg { color: var(--muted); flex: none; }
+.mk-app .tb .gate { display: flex; flex-direction: column; gap: 8px; font-size: var(--fs-body); }
+.mk-app .tb .gate-p { margin: 0; }
+.mk-app .tb .gate-list { margin: 0; padding: 0 0 0 18px; display: flex; flex-direction: column; gap: 3px; }
+.mk-app .tb .approval { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 8px; background: var(--warn-wash); font-size: 12px; }
+.mk-app .tb .approval.ok { background: var(--ok-wash); }
+.mk-app .tb .approval.rejected { background: var(--danger-wash); }
+.mk-app .tb .approval-note { color: var(--ink); font-weight: 500; }
+.mk-app .tb .approval.due { background: var(--warn-wash); }
+.mk-app .tb .dr { display: flex; flex-direction: column; gap: 8px; }
+.mk-app .tb .dr-body { display: flex; flex-direction: column; gap: 4px; }
+.mk-app .tb .dr-rationale { white-space: pre-wrap; }
+.mk-app .tb .dr-evidence, .mk-app .tb .dr-work { margin: 0; padding: 0 0 0 18px; display: flex; flex-direction: column; gap: 3px; font-size: 12px; }
+.mk-app .tb .dr-history > summary { cursor: pointer; font-size: 12px; }
+.mk-app .tb .dr-form { display: flex; flex-direction: column; gap: 6px; }
+.mk-app .tb .dr-pick { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+.mk-app .tb .kv .hint { color: var(--muted); font-size: 12px; }
+.mk-app .tb .tl { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 12px; padding: 10px 16px 20px; }
+.mk-app .tb .tl-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; flex: none; }
+.mk-app .tb .tl-sum { font-size: 12px; }
+.mk-app .tb .tl-scroll { overflow-x: auto; flex: none; border-radius: 10px; background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); }
+.mk-app .tb .tl-grid { --day: 26px; --label: 184px; --lane: 30px; position: relative; width: calc(var(--label) + var(--days) * var(--day)); }
+.mk-app .tb .tl-row { display: flex; border-top: 1px solid var(--hair); }
+.mk-app .tb .tl-head-row { border-top: 0; position: sticky; top: 0; z-index: 3; background: var(--wash); }
+.mk-app .tb .tl-row:first-child { border-top: 0; }
+.mk-app .tb .tl-label { position: sticky; left: 0; z-index: 2; flex: none; width: var(--label); box-sizing: border-box; padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; justify-content: center; background: var(--wash); border-right: 1px solid var(--hair); }
+.mk-app .tb .tl-corner { min-height: 30px; }
+.mk-app .tb .tl-name { font-size: var(--fs-body); font-weight: 600; overflow-wrap: anywhere; }
+.mk-app .tb .tl-name-btn { border: 0; background: transparent; padding: 0; color: var(--ink); font: inherit; font-weight: 600; text-align: left; border-radius: 4px; }
+.mk-app .tb .tl-name-btn:hover { text-decoration: underline; text-decoration-color: var(--hair3); text-underline-offset: 3px; }
+.mk-app .tb .tl-sub { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; }
+.mk-app .tb .tl-track { position: relative; flex: none; width: calc(var(--days) * var(--day)); min-height: var(--lane); background-image: linear-gradient(to right, var(--hair) 1px, transparent 1px); background-size: calc(var(--day) * 7) 100%; }
+.mk-app .tb .tl-head { height: 30px; }
+.mk-app .tb .tl-wk { position: absolute; top: 0; height: 30px; display: flex; align-items: center; padding-left: 6px; font-size: 11px; color: var(--muted); white-space: nowrap; }
+.mk-app .tb .tl-today-tag { position: absolute; top: 6px; transform: translateX(-50%); padding: 2px 6px; border-radius: 5px; background: var(--ink-fill); color: var(--on-ink); font-size: 10.5px; font-weight: 600; line-height: 1.2; z-index: 1; }
+.mk-app .tb .tl-today { position: absolute; top: 30px; bottom: 0; width: 1.5px; margin-left: -1px; background: var(--ink2); opacity: .45; pointer-events: none; z-index: 1; }
+.mk-app .tb .tl-pill { position: absolute; width: calc(var(--day) * 7 - 4px); height: calc(var(--lane) - 6px); margin-top: 3px; display: flex; align-items: center; padding: 0 8px; box-sizing: border-box; border: 0; border-radius: 6px; background: var(--raised); color: var(--ink); font: inherit; font-size: 12px; text-align: left; box-shadow: 0 0 0 1px var(--hair); }
+.mk-app .tb .tl-pill:hover { box-shadow: 0 0 0 1px var(--hair2); }
+.mk-app .tb .tl-pill.sel { box-shadow: 0 0 0 1.5px var(--ink); }
+.mk-app .tb .tl-pill.overdue { background: var(--danger-wash); color: var(--danger-ink); }
+.mk-app .tb .tl-pill.blocked { box-shadow: 0 0 0 1px var(--danger); }
+.mk-app .tb .tl-pill.done { color: var(--muted); text-decoration: line-through; background: var(--fill2); }
+.mk-app .tb .tl-marker { position: absolute; top: 0; height: var(--lane); display: inline-flex; align-items: center; gap: 4px; padding: 0 6px 0 2px; margin-left: -8px; border: 0; background: transparent; color: var(--progress-ink); font: inherit; font-size: 12px; font-weight: 600; white-space: nowrap; z-index: 1; border-radius: 4px; }
+.mk-app .tb .tl-marker.closed { color: var(--muted); }
+.mk-app .tb .tl-marker:hover .tl-marker-t { text-decoration: underline; text-underline-offset: 3px; }
+.mk-app .tb .tl-un { display: flex; flex-direction: column; gap: 6px; flex: none; }
+.mk-app .tb .tl-un-h { margin: 0; font-size: var(--fs-body); font-weight: 600; display: flex; align-items: baseline; gap: 6px; }
+.mk-app .tb .tl-un-p { margin: 0; font-size: 12px; }
+.mk-app .tb .tl-un-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.mk-app .tb .tl-chip { display: inline-flex; align-items: center; max-width: 260px; height: 26px; padding: 0 9px; border: 0; border-radius: 6px; background: var(--raised); color: var(--ink); font: inherit; font-size: 12px; box-shadow: inset 0 0 0 1px var(--hair2); }
+.mk-app .tb .tl-chip:hover { background: var(--hover); }
+.mk-app .tb .tl-chip.sel { box-shadow: inset 0 0 0 1.5px var(--ink); }
+.mk-app .tb .tl-chip.done { color: var(--muted); text-decoration: line-through; }
+.mk-app .tb .tl-agenda { display: flex; flex-direction: column; gap: 14px; }
+.mk-app .tb .tl-day-h { margin: 0 0 6px; font-size: 11.5px; font-weight: 600; color: var(--muted); }
+.mk-app .tb .tl-day.overdue .tl-day-h { color: var(--danger-ink); }
+.mk-app .tb .tl-day.today .tl-day-h { color: var(--agent-ink); }
+.mk-app .tb .tl-day ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.mk-app .tb .tl-ag { display: flex; align-items: center; gap: 8px; justify-content: space-between; width: 100%; box-sizing: border-box; padding: 9px 12px; border: 0; border-radius: 8px; background: var(--raised); color: var(--ink); font: inherit; text-align: left; box-shadow: 0 0 0 1px var(--hair); }
+.mk-app .tb .tl-ag.sel { box-shadow: 0 0 0 1.5px var(--ink); }
+.mk-app .tb .tl-ag.done .tl-ag-t { color: var(--muted); text-decoration: line-through; }
+.mk-app .tb .tl-ag-t { flex: 1; min-width: 0; font-size: var(--fs-body); font-weight: 500; overflow-wrap: anywhere; }
+.mk-app .tb .tl-ag-m { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 5px; justify-content: flex-end; font-size: 12px; }
+.mk-app .tb .tl-ag-ms { justify-content: flex-start; background: var(--progress-wash); color: var(--progress-ink); box-shadow: none; font-weight: 600; font-size: var(--fs-body); }
+.mk-app .tb .tl-ag-ms svg { flex: none; }
+.mk-app .tb .tl-ag-ms .muted { margin-left: auto; font-weight: 400; font-size: 12px; flex: none; }
+@media (max-width: 640px) {
+.mk-app .tb-head { padding: 10px 12px 6px; }
+.mk-app .tb-cols { padding-left: 12px; padding-right: 12px; }
+.mk-app .tb-find .inp { width: 150px; }
+.mk-app .tb .tl { padding: 6px 12px 16px; }
+}
+@media (prefers-reduced-motion: reduce) {
+.mk-app .tb .ms-bar i, .mk-app .tb .task { transition: none; }
+}
+.mk-app .tb .pf-title { margin: 0; font-size: 15px; font-weight: 650; }
+.mk-app .tb .pf-pick { height: 30px; max-width: 280px; border-radius: 8px; border: 1px solid var(--hair2, var(--hair)); background: var(--ground); color: var(--ink); font: inherit; font-weight: 600; padding: 0 8px; }
+.mk-app .tb .pf-sum { display: flex; gap: 8px; flex-wrap: wrap; }
+.mk-app .tb .pf-body { flex: 1; min-height: 0; overflow: auto; padding: 12px 16px 24px; display: flex; flex-direction: column; gap: 16px; }
+.mk-app .tb .pf-tl { max-width: 100%; }
+.mk-app .tb .pf-track { min-height: 40px; }
+.mk-app .tb .pf-mark { position: absolute; top: 50%; transform: translate(-50%, -50%); display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 999px; background: var(--fill2); color: var(--ink); box-shadow: inset 0 0 0 1px var(--hair2, var(--hair)); z-index: 2; }
+.mk-app .tb .pf-mark:hover { background: var(--hover); }
+.mk-app .tb .pf-mark.done { color: var(--ok-ink); background: var(--ok-wash); }
+.mk-app .tb .pf-mark.late { color: var(--danger-ink); background: var(--danger-wash); }
+.mk-app .tb .pf-mark.risk { box-shadow: 0 0 0 2px var(--danger-ink); }
+.mk-app .tb .pf-mark.sel { outline: 2px solid var(--accent); outline-offset: 2px; }
+.mk-app .tb .pf-mark:focus-visible, .mk-app .tb .pf-open:focus-visible, .mk-app .tb .pf-pick:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.mk-app .tb .pf-table-wrap { overflow-x: auto; }
+.mk-app .tb .pf-table th, .mk-app .tb .pf-table td { vertical-align: top; }
+.mk-app .tb .pf-table td { height: auto; padding-top: 8px; padding-bottom: 8px; }
+.mk-app .tb .pf-table td .pill, .mk-app .tb .pf-table td > span + span { margin-right: 4px; }
+.mk-app .tb .pf-kind { display: block; font-size: 11px; text-transform: capitalize; }
+.mk-app .tb .pf-risk td:first-child { box-shadow: inset 3px 0 0 var(--danger-ink); }
+.mk-app .tb .pf-cause { font-size: 12.5px; line-height: 1.4; }
+.mk-app .tb .pf-cause + .pf-cause { margin-top: 6px; }
+.mk-app .tb .pf-owner { color: var(--muted); }
+.mk-app .tb .pf-removed h2 { margin: 0 0 6px; font-size: 13px; }
+.mk-app .tb .pf-removed ul { margin: 0; padding-left: 18px; font-size: var(--fs-body); }
+
+.mk-app .tb .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+  const COLS = [{ id: "todo", name: "To do" }, { id: "doing", name: "In progress" }, { id: "review", name: "Review" }, { id: "done", name: "Done" }];
+  const ME = "Sam Rivera";
+  const T = [
+    { id: "a1", col: "todo", title: "Release notes, short version for the site", who: "Sam Rivera", due: "Today", tone: "today", cc: 2, labels: [["Docs", "progress"]], note: true },
+    { id: "a2", col: "todo", title: "Check the migration plan against the new store", who: "Dmitri Volkov", due: "Fri", cc: 0, labels: [] },
+    { id: "a3", col: "todo", title: "Collect venue quotes for the March offsite", who: "Release agent", agent: true, due: "Mon", cc: 1, labels: [["Spend", "warn"]], gate: "approval" },
+    { id: "a4", col: "doing", title: "Sign the macOS build", who: "Priya Nair", due: "Yesterday", tone: "overdue", cc: 4, labels: [["Blocked", "danger"]], blocked: true },
+    { id: "a5", col: "doing", title: "Fix venue fee rounding in pricing.ts", who: "Sam Rivera", due: "Thu", cc: 3, labels: [["Bug", "danger"]] },
+    { id: "a6", col: "doing", title: "Draft the launch post", who: "Release agent", agent: true, due: "Thu", cc: 0, labels: [["Docs", "progress"]], work: "Working · 3 of 5 steps" },
+    { id: "a7", col: "review", title: "Pricing page copy", who: "Noor Haddad", due: "Thu", cc: 6, labels: [] },
+    { id: "a8", col: "review", title: "Decide: ship dark mode in 2.3 or 2.4", who: "Priya Nair", cc: 9, labels: [], decision: true },
+    { id: "a9", col: "done", title: "Freeze strings", who: "Noor Haddad", cc: 1, labels: [] },
+    { id: "a10", col: "done", title: "Crash board alerts to #release", who: "Dmitri Volkov", cc: 0, labels: [] },
+  ];
+  const KIND = { ok: ["var(--ok-wash)", "var(--ok-ink)"], agent: ["var(--agent-wash)", "var(--agent-ink)"], warn: ["var(--warn-wash)", "var(--warn-ink)"], danger: ["var(--danger-wash)", "var(--danger-ink)"], progress: ["var(--progress-wash)", "var(--progress-ink)"], neutral: ["var(--fill2)", "var(--muted)"] };
+  // The kit's Pill (ui/kit/src/components.tsx), as inline styles like the component draws it.
+  const pill = (text, kind = "neutral", icon) => `<span style="display:inline-flex;align-items:center;gap:5px;font-size:calc(11.5px * var(--text-scale, 1));line-height:1;padding:4px 8px;border-radius:999px;background:${KIND[kind][0]};color:${KIND[kind][1]};white-space:nowrap;flex:none;font-weight:500">${icon ? I(icon, 11) : ""}${esc(text)}</span>`;
+  const seg = (label, items, val, id) => `<div role="tablist" aria-label="${esc(label)}" class="mini-seg" id="${id}">${items.map(([v, l, ic]) => `<button type="button" role="tab" data-v="${v}" aria-selected="${v === val}" tabindex="${v === val ? 0 : -1}"${v === val ? ' style="background:var(--raised);box-shadow:var(--pill-shadow)"' : ""}>${ic ? I(ic, 13) + " " : ""}${l}</button>`).join("")}</div>`;
+  const mark = (t, size = 20) => t.agent ? `<span class="agent-av" style="width:${size}px;height:${size}px" title="Agent: ${esc(t.who)}" aria-hidden="true">${I("agent", Math.round(size * 0.6))}</span>` : Mini.avatar(t.who, size);
+
+  const html = `<div class="mk-app"><div class="tb mini-root embedded">
+  <div class="tb-head">
+    <div class="tb-head-row"><h1 class="sr-only">Team board</h1><span class="num" id="tb-n" style="font-size:var(--fs-meta);line-height:1;padding:3px 6px;border-radius:6px;background:var(--fill2);color:var(--muted);flex:none"></span><span class="tb-head-sub muted">Atlas 2.3 · Release team</span><button type="button" class="btn primary" id="tb-new">${I("plus", 14)}New task</button></div>
+    <div class="tb-bar">${seg("Show tasks for", [["everyone", "Everyone", "users"], ["me", "Me", "user"], ["agents", "Agents", "agent"]], "everyone", "tb-who")}${seg("Show tasks or decisions", [["all", "All"], ["tasks", "Tasks"], ["decisions", "Decisions"]], "all", "tb-kind")}
+      <span class="tb-ctl" role="group" aria-label="Milestone">${I("flag", 13)}<select class="inp sm" aria-label="Filter by milestone"><option>All milestones</option><option>2.3 launch</option><option>2.4</option></select></span>
+      <span class="grow"></span>${seg("View", [["board", "Board", "kanban"], ["table", "Table", "list"], ["timeline", "Timeline", "cal"]], "board", "tb-view")}</div>
+    <div class="tb-bar tb-bar2"><span class="tb-ctl tb-find">${I("search", 13)}<input id="tb-q" class="inp sm" type="search" aria-label="Search tasks" aria-keyshortcuts="/" placeholder="Search tasks"></span>
+      <span class="tb-chips" role="group" aria-label="Quick filters" id="tb-chips"></span><span class="grow"></span><span class="muted num tb-count" id="tb-count"></span><span class="faint tb-sync num" title="Changes from your team appear as they happen">Live · just now</span></div>
+  </div>
+  <div class="tb-cols" role="list" aria-label="Board columns" id="tb-cols"></div>
+  <div class="tb-sr sr-only" aria-live="polite" aria-atomic="true" id="tb-sr"></div>
+</div></div>`;
+
+  const f = Mini.frame({
+    sidebar: {
+      workspace: "Atlas team",
+      pins: ["teamboard", "notes", "schedule", "files", "browser"],
+      sections: [
+        { title: "Boards", rows: [{ app: "teamboard", title: "Atlas 2.3", sel: true, meta: "10" }, { app: "teamboard", title: "Website refresh", meta: "6" }, { app: "teamboard", title: "My tasks", meta: "2" }] },
+        { title: "Chats and runs", count: 1, rows: [{ icon: "agent", title: "Draft the launch post", agent: true, meta: "Working" }] },
+      ],
+    },
+    panes: [{ app: "teamboard", title: "Atlas 2.3", sub: "Team board", html }],
+    island: { kind: "agent", text: "Drafting the launch post" },
+    focus: 0,
+  });
+  const root = f.bodies[0], $ = (s) => root.querySelector(s);
+  let who = "everyone", kind = "all", q = "", quick = [], openId = null, undo = null, dragId = null;
+  const QUICK = [{ id: "mine", label: "Mine", test: (t) => t.who === ME }, { id: "overdue", label: "Overdue", test: (t) => t.tone === "overdue" }, { id: "due", label: "Due today", test: (t) => t.tone === "today" }, { id: "blocked", label: "Blocked", test: (t) => t.blocked }];
+  const pass = (t) => (who === "everyone" || (who === "me" ? t.who === ME : t.agent)) && (kind === "all" || (kind === "decisions" ? t.decision : !t.decision))
+    && (!q || t.title.toLowerCase().includes(q)) && quick.every((id) => QUICK.find((x) => x.id === id).test(t));
+
+  function card(t) {
+    const labels = (t.decision ? pill("Decision", "agent", "check") : "") + (t.blocked ? pill("Blocked", "danger", "lock") : "") + t.labels.filter(([l]) => l !== "Blocked").map(([l, k]) => pill(l, k)).join("") + (t.note ? pill("Also a note", "neutral", "note") : "");
+    return `<div class="task-wrap" role="listitem"><button type="button" class="task${openId === t.id ? " sel" : ""}" data-task="${t.id}" draggable="true" aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight"><span class="t-title" id="tt-${t.id}">${esc(t.title)}</span>${labels ? `<span class="t-labels">${labels}</span>` : ""}<span class="t-meta">${mark(t)}<span class="who">${esc(t.who)}</span>${t.work ? pill(t.work, "agent", "agent") : ""}${t.due ? `<span class="due ${t.tone || ""}">${esc(t.due)}</span>` : ""}${t.cc ? `<span class="cc" title="${t.cc} comments">${I("note", 12)} ${t.cc}</span>` : ""}</span></button>`
+      + `<button type="button" class="t-run" data-run="${t.id}" aria-label="${t.gate ? "Approval needed before running with Agent" : "Run with Agent"}" aria-describedby="tt-${t.id}" title="${t.gate ? "Needs approval before an agent runs it" : "Run with Agent"}">${I(t.gate ? "shield" : "agent", 13)}</button></div>`;
+  }
+  function render() {
+    const shown = T.filter(pass), filtering = who !== "everyone" || kind !== "all" || q || quick.length;
+    $("#tb-cols").innerHTML = COLS.map((c) => { const all = T.filter((t) => t.col === c.id), vis = all.filter(pass);
+      return `<section class="col" data-col="${c.id}" aria-label="${esc(c.name)}, ${all.length} tasks"><div class="col-head"><span class="col-dot" aria-hidden="true"></span><span class="name">${esc(c.name)}</span><span class="col-count num">${filtering && vis.length !== all.length ? vis.length + "/" + all.length : all.length}</span><span class="grow"></span><button type="button" class="ib" aria-label="Add a task to ${esc(c.name)}" title="Add a task" data-add="${c.id}" style="width:24px;height:24px">${I("plus", 14)}</button></div><div class="col-body" role="list">${vis.map(card).join("") || `<div class="col-empty">${filtering && all.length ? "None match the filter" : "No tasks"}</div>`}</div></section>`; }).join("");
+    $("#tb-n").textContent = T.length;
+    $("#tb-count").textContent = filtering ? `${shown.length} of ${T.length} tasks` : "";
+    $("#tb-chips").innerHTML = QUICK.map((x) => `<button type="button" class="tb-chip${quick.includes(x.id) ? " on" : ""}" aria-pressed="${quick.includes(x.id)}" data-q="${x.id}">${x.label} <span class="num">${T.filter(x.test).length}</span></button>`).join("");
+  }
+  function move(id, col, msg) {
+    const t = T.find((x) => x.id === id), from = t.col; if (from === col) return;
+    t.col = col; render();
+    const name = COLS.find((c) => c.id === col).name;
+    $("#tb-sr").textContent = `Moved ${t.title} to ${name}`;
+    showUndo(`Moved “${t.title}” to ${name}`, () => { t.col = from; render(); });
+  }
+  // The board's own undo bar (Board.tsx .tb-undo, Undo with Z for a few seconds).
+  function showUndo(text, fn) {
+    root.querySelector(".tb-undo") && root.querySelector(".tb-undo").remove();
+    const ms = 10000;
+    const u = document.createElement("div"); u.className = "tb-undo"; u.setAttribute("role", "group"); u.setAttribute("aria-label", "Undo move");
+    u.innerHTML = `<span class="tb-undo-msg">${esc(text)}</span><button type="button" class="tb-undo-btn" aria-keyshortcuts="z">Undo <span class="kbd">Z</span></button><span class="tb-undo-bar" aria-hidden="true" style="animation-duration:${ms}ms"></span>`;
+    root.querySelector(".tb").appendChild(u);
+    const done = () => { u.remove(); undo = null; clearTimeout(timer); };
+    const timer = setTimeout(done, ms);
+    undo = () => { fn(); done(); };
+    u.querySelector("button").addEventListener("click", () => undo && undo());
+  }
+  document.addEventListener("keydown", (e) => {
+    const typing = /INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || "");
+    if (!typing && e.key === "z" && !e.metaKey && !e.ctrlKey && undo) { e.preventDefault(); undo(); }
+    if (!typing && e.key === "/") { e.preventDefault(); $("#tb-q").focus(); }
+  });
+
+  function segWire(id, set) {
+    const s = $(id);
+    const pick = (b) => { s.querySelectorAll("[role=tab]").forEach((x) => { const on = x === b; x.setAttribute("aria-selected", String(on)); x.tabIndex = on ? 0 : -1; x.style.background = on ? "var(--raised)" : ""; x.style.boxShadow = on ? "var(--pill-shadow)" : ""; }); set(b.dataset.v); };
+    s.addEventListener("click", (e) => { const b = e.target.closest("[role=tab]"); if (b) pick(b); });
+    s.addEventListener("keydown", (e) => { if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return; const tabs = [...s.querySelectorAll("[role=tab]")], i = tabs.findIndex((b) => b.getAttribute("aria-selected") === "true"); const n = tabs[(i + (e.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length]; pick(n); n.focus(); e.preventDefault(); });
+  }
+  segWire("#tb-who", (v) => { who = v; render(); });
+  segWire("#tb-kind", (v) => { kind = v; render(); });
+  segWire("#tb-view", (v) => { if (v !== "board") Mini.toast({ text: `${v === "table" ? "Table" : "Timeline"} view`, sub: "This screen shows the Board view", icon: v === "table" ? "list" : "cal", ms: 2500 }); });
+  $("#tb-q").addEventListener("input", (e) => { q = e.target.value.trim().toLowerCase(); render(); });
+
+  root.addEventListener("click", (e) => {
+    const c = e.target.closest("[data-q]"); if (c) { const id = c.dataset.q; quick = quick.includes(id) ? quick.filter((x) => x !== id) : [...quick, id]; render(); return; }
+    const r = e.target.closest("[data-run]"); if (r) return run(T.find((t) => t.id === r.dataset.run), r);
+    const tk = e.target.closest("[data-task]"); if (tk) return openTask(tk.dataset.task);
+    const a = e.target.closest("[data-add], #tb-new"); if (a) return quickAdd(a.dataset.add || "todo");
+  });
+  function quickAdd(col) {
+    const body = root.querySelector(`[data-col="${col}"] .col-body`);
+    if (body.querySelector(".quick")) return body.querySelector(".quick input").focus();
+    const qd = document.createElement("div"); qd.className = "quick";
+    const iid = "tb-new-" + col;
+    qd.innerHTML = `<input class="inp" id="${iid}" aria-label="New task in ${esc(COLS.find((c) => c.id === col).name)}" placeholder="Task title" maxlength="200"><div class="quick-actions"><button type="button" class="btn sm primary" data-ok="1">Add task</button><button type="button" class="btn sm" data-x="1">Cancel</button></div>`;
+    body.prepend(qd);
+    const inp = qd.querySelector("input"); inp.focus();
+    const ok = () => { const v = inp.value.trim(); if (!v) return; T.unshift({ id: "n" + Date.now(), col, title: v, who: ME, cc: 0, labels: [] }); render(); };
+    qd.addEventListener("click", (e) => { if (e.target.closest("[data-ok]")) ok(); if (e.target.closest("[data-x]")) qd.remove(); });
+    inp.addEventListener("keydown", (e) => { if (e.key === "Enter") ok(); if (e.key === "Escape") qd.remove(); });
+  }
+  function run(t, anchor) {
+    if (t.gate) {
+      Mini.toast({ kind: "agent", icon: "shield", text: "This task needs your approval first", sub: "Collecting quotes may contact vendors. You'll see a card with What, Where, Cost and Undo before anything goes out.", ms: 6000 });
+      return;
+    }
+    t.agent = true; t.who = "Release agent"; t.work = "Working · starting"; render();
+    Mini.island.set({ kind: "agent", text: `Working on “${t.title.slice(0, 36)}”` });
+  }
+  function openTask(id) {
+    openId = id; render();
+    const t = T.find((x) => x.id === id), col = COLS.find((c) => c.id === t.col);
+    const comments = [["Priya Nair", "2h", "Notarisation is waiting on the new certificate. Should land this afternoon."], ["Dmitri Volkov", "1h", "I can sign locally if it's not there by 3."]].slice(0, Math.min(2, t.cc));
+    const s = Mini.sheet({ title: t.title, sub: `${col.name} · Atlas 2.3`, width: 440, onClose: () => { openId = null; render(); },
+      html: `<div class="mk-app" style="position:static;background:transparent"><div class="tb" style="height:auto;background:transparent;overflow:visible"><div class="sheet-body">
+        <div class="kv"><label for="ts-col">Status</label><select id="ts-col" class="inp">${COLS.map((c) => `<option value="${c.id}"${c.id === t.col ? " selected" : ""}>${esc(c.name)}</option>`).join("")}</select>
+          <span class="k">Assignee</span><span class="v">${mark(t, 18)} ${esc(t.who)}</span>
+          <label for="ts-due">Due</label><div class="due-row"><input id="ts-due" class="inp" value="${esc(t.due || "")}" placeholder="No date"></div>
+          <span class="k">Labels</span><span class="v">${t.labels.map(([l, k]) => pill(l, k)).join("") || `<span class="muted">None</span>`}</span>
+          ${t.note ? `<span class="k">Also</span><span class="v">${pill("Note: Release notes", "neutral", "note")}<span class="muted">Same item. Edit either and both follow.</span></span>` : ""}
+          <label for="ts-notes">Notes</label><textarea id="ts-notes" class="inp notes" rows="3">${t.blocked ? "Waiting on the signing certificate from the platform team." : ""}</textarea></div>
+        <div class="comments"><div class="cap muted" style="font-size:12px">${t.cc} comments</div>${comments.map(([n, w, b]) => `<div class="cm">${Mini.avatar(n, 24)}<div class="cm-main"><div class="cm-head"><b>${esc(n)}</b><span class="muted">${w}</span></div><div class="cm-body">${esc(b)}</div></div></div>`).join("")}
+          <div class="cm-new"><input class="inp" id="ts-cm" aria-label="Write a comment" placeholder="Write a comment"><button type="button" class="btn sm" data-send="1">Comment</button></div></div>
+      </div></div></div>`,
+      footer: `<button type="button" class="btn ghost" data-del="1">${I("trash", 13)}Delete</button><span style="flex:1"></span><button type="button" class="btn" data-run2="1">${I("agent", 13)}Run with Agent</button>` });
+    s.el.querySelector("#ts-col").addEventListener("change", (e) => move(t.id, e.target.value));
+    s.el.addEventListener("click", (e) => {
+      if (e.target.closest("[data-send]")) { const v = s.el.querySelector("#ts-cm").value.trim(); if (!v) return; const d = document.createElement("div"); d.className = "cm"; d.innerHTML = `${Mini.avatar(ME, 24)}<div class="cm-main"><div class="cm-head"><b>${esc(ME)}</b><span class="muted">now</span></div><div class="cm-body">${esc(v)}</div></div>`; s.el.querySelector(".cm-new").before(d); s.el.querySelector("#ts-cm").value = ""; t.cc++; render(); }
+      if (e.target.closest("[data-run2]")) { s.close(); run(t); }
+      if (e.target.closest("[data-del]")) { const i = T.indexOf(t); T.splice(i, 1); s.close(); Mini.toast({ text: "Task deleted", sub: `“${t.title}”`, icon: "trash", ms: 10000, undo: () => { T.splice(i, 0, t); render(); } }); }
+    });
+  }
+
+  // Drag between columns, and Alt+←/→ from the keyboard (Board.tsx onKeyMove).
+  root.addEventListener("dragstart", (e) => { const tk = e.target.closest && e.target.closest("[data-task]"); if (!tk) return; dragId = tk.dataset.task; tk.classList.add("dragging"); e.dataTransfer && e.dataTransfer.setData("text/plain", dragId); });
+  root.addEventListener("dragend", () => { dragId = null; root.querySelectorAll(".col.over").forEach((c) => c.classList.remove("over")); });
+  root.addEventListener("dragover", (e) => { const c = e.target.closest && e.target.closest("[data-col]"); if (!c || !dragId) return; e.preventDefault(); root.querySelectorAll(".col").forEach((x) => x.classList.toggle("over", x === c)); });
+  root.addEventListener("drop", (e) => { const c = e.target.closest && e.target.closest("[data-col]"); if (!c || !dragId) return; e.preventDefault(); move(dragId, c.dataset.col); dragId = null; });
+  root.addEventListener("keydown", (e) => {
+    const tk = e.target.closest && e.target.closest("[data-task]"); if (!tk || !e.altKey || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
+    e.preventDefault(); const t = T.find((x) => x.id === tk.dataset.task), i = COLS.findIndex((c) => c.id === t.col), n = COLS[i + (e.key === "ArrowRight" ? 1 : -1)];
+    if (n) { move(t.id, n.id); const b = root.querySelector(`[data-task="${t.id}"]`); b && b.focus(); }
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>

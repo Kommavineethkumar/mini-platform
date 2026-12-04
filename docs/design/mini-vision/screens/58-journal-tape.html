@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 58 Journal and Tape</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* Journal and Tape (hub: sidebar.html#journal, #tape), inside the real sidebar and window.
+   Journal entries sit in .sb-scroll under a normal section head; a draft is a dashed hairline card, a kept one a plain one.
+   Controls are kit .btn sm ghost. Tape is a bar in the .mini-sheet surface with frames drawn as pane diagrams;
+   folded, it is one hairline (a kit range) above the sidebar foot. */
+.jr { margin: 2px 8px 8px; padding: 8px 10px 6px; border-radius: var(--r-md); border: 1px dashed var(--line); font-size: calc(12.5px * var(--text-scale)); color: var(--sb-label, var(--ink)); }
+.jr[data-kept="1"] { border-style: solid; border-color: var(--hair); background: var(--raised); }
+.jr .when { font-size: calc(11px * var(--text-scale)); color: var(--sb-label3, var(--muted)); display: flex; gap: 6px; align-items: center; }
+.jr .when .grow { flex: 1; }
+.jr p { margin: 3px 0 4px; line-height: 1.45; }
+.jr .acts { display: flex; flex-wrap: wrap; gap: 2px; margin-left: -6px; }
+.jr .acts .btn { height: 24px; padding: 0 6px; font-size: calc(11.5px * var(--text-scale)); }
+.jr-gap { margin: 2px 8px 8px; padding: 4px 10px; font-size: calc(11px * var(--text-scale)); color: var(--sb-label3, var(--muted)); border-left: 2px solid var(--hair); }
+.jr-note { margin: 0 8px 10px; font-size: calc(11px * var(--text-scale)); color: var(--sb-label3, var(--muted)); }
+.tp-bar { position: absolute; left: 14px; right: 14px; bottom: 14px; z-index: 25; background: var(--sheet); border-radius: var(--r-xl); box-shadow: var(--pop-shadow); padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 8px; }
+.tp-top { display: flex; align-items: center; gap: 8px; font-size: var(--fs-sm); color: var(--muted); }
+.tp-top b { color: var(--ink); font-size: calc(13px * var(--text-scale)); }
+.tp-top .grow { flex: 1; }
+.tp-film { display: flex; gap: 8px; overflow-x: auto; padding: 2px; }
+.tp-fr { flex: none; width: 150px; border: 1px solid var(--hair); border-radius: var(--r-md); background: var(--ground); padding: 6px; display: flex; flex-direction: column; gap: 5px; text-align: left; font-size: calc(11.5px * var(--text-scale)); color: var(--muted); cursor: pointer; }
+.tp-fr[aria-selected="true"] { border-color: var(--sys-accent); box-shadow: 0 0 0 1px var(--sys-accent); color: var(--ink); }
+.tp-fr .dia { height: 64px; display: grid; gap: 3px; }
+.tp-fr .dia i { border-radius: 4px; background: var(--side); border: 1px solid var(--hair); display: flex; align-items: center; justify-content: center; }
+.tp-fr .dia i img { opacity: .9; }
+.tp-legend { font-size: var(--fs-sm); color: var(--muted); display: flex; gap: 14px; flex-wrap: wrap; }
+.tp-legend span { display: inline-flex; gap: 5px; align-items: center; }
+.tp-ghost { position: absolute; inset: 0; z-index: 20; display: grid; gap: 8px; padding: 8px 8px 190px; pointer-events: none; background: color-mix(in srgb, var(--ground) 74%, transparent); }
+.tp-ghost .g { border: 1.5px dashed var(--sys-accent); border-radius: var(--r-lg); background: color-mix(in srgb, var(--sys-accent) 6%, var(--ground)); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: calc(13px * var(--text-scale)); }
+.tp-ghost .g .s { color: var(--muted); font-size: var(--fs-sm); }
+.tp-ribbon { padding: 4px 12px 2px; display: flex; flex-direction: column; gap: 2px; }
+.tp-ribbon input { width: 100%; margin: 0; height: 10px; accent-color: var(--sys-accent); opacity: .7; }
+.tp-ribbon .l { font-size: calc(11px * var(--text-scale)); color: var(--sb-label3, var(--muted)); display: flex; justify-content: space-between; }
+.notes .md-body { flex: 1; min-height: 0; overflow: auto; padding: 24px max(28px, calc((100% - 720px) / 2)) 40px; font-size: 14.5px; line-height: 1.7; }
+.notes .md-body h1 { font-size: 22px; margin: 0 0 10px; } .notes .md-body p { margin: 0 0 12px; }
+.term { position: absolute; inset: 0; background: var(--ground); padding: 12px 16px; font: 12.5px/1.6 var(--mono); color: var(--ink); overflow: auto; white-space: pre-wrap; }
+.term .p { color: var(--accent); } .term .m { color: var(--muted); }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+  const web = (t, site, kicker, p) => `<div class="mk-app"><div class="mk-web" role="document" aria-label="Web page: ${esc(t)}"><div class="w-nav"><b>${esc(site)}</b><span>Guides</span><span>Reference</span></div><article><div class="w-kicker">${esc(kicker)}</div><h1>${esc(t)}</h1><p>${esc(p)}</p></article></div></div>`;
+  const V = {
+    bulk: { app: "browser", title: "Bulk API", url: "docs.searchlight.example/bulk-api", html: web("Bulk API", "Searchlight Docs", "Reference", "Retry only the failed items, with back-off. Items that failed with a 400 will fail again.") },
+    plan: { app: "notes", title: "Upload retry plan", html: `<div class="mk-app"><div class="notes mini-root in-shell" style="display:flex;flex-direction:column;height:100%"><div class="md-body" role="document" aria-label="Note"><h1>Upload retry plan</h1><p>Retry only failed rows, back off 1s, 2s, 4s, cap at 30s.</p></div></div></div>` },
+    talk: { app: "notes", title: "Talk outline", html: `<div class="mk-app"><div class="notes mini-root in-shell" style="display:flex;flex-direction:column;height:100%"><div class="md-body" role="document" aria-label="Note"><h1>Talk outline</h1><p>Open with the September drop, then how fast it came back.</p></div></div></div>` },
+    term: { app: "terminal", title: "sync-app", html: `<div class="mk-app"><div class="term" role="log" aria-label="Terminal output"><span class="p">~/sync-app $</span> npm test -- upload
+<span class="m">  upload › resumes a partial file</span> FAIL
+<span class="p">~/sync-app $</span> </div></div>` },
+    code: { app: "editor", title: "upload.ts", html: `<div class="mk-app"><div class="term" aria-label="upload.ts" style="white-space:pre"><span class="m">// upload.ts</span>
+export async function resume(file, offset) {
+  return send(file.slice(offset));
+}</div></div>` },
+    armA: { app: "browser", title: "Flex arm review", url: "deskgear.example/flex", html: web("Flex arm review", "Desk Gear", "Review", "Smooth, holds a 27-inch screen, the clamp is the weak point.") },
+    armB: { app: "browser", title: "Pole arm review", url: "deskgear.example/pole", html: web("Pole arm review", "Desk Gear", "Review", "Cheaper and sturdy, but the height is fixed once set.") },
+  };
+  // The day's moments. Each remembers its room (panes and widths); none remember what was read.
+  const DAY = [
+    { id: "e1", at: "9:10 AM", room: ["bulk", "plan"], text: "Read the Bulk API reference with Upload retry plan beside it.", redo: null },
+    { id: "e2", at: "10:40 AM", room: ["code", "term"], text: "Ran npm test in sync-app: one upload test failed.", redo: "Run npm test again" },
+    { id: "e3", at: "11:25 AM", room: ["armA", "armB"], text: "Compared two monitor arms side by side.", redo: null },
+    { id: "gap", gap: "A private window was open from 12:00 to 12:40 PM. Nothing is written about it." },
+    { id: "e4", at: "2:05 PM", room: ["talk"], text: "Wrote the talk outline in Notes.", redo: null },
+  ];
+  const FRAMES = [
+    { at: "9:10 AM", room: ["bulk", "plan"] }, { at: "10:40 AM", room: ["code", "term"] }, { at: "11:25 AM", room: ["armA", "armB"] },
+    { at: "2:05 PM", room: ["talk"] }, { at: "2:38 PM", room: ["bulk", "talk"], now: true },
+  ];
+  const kept = new Set(), gone = new Set();
+  let room = ["bulk", "talk"], f, tape = null, ghost = null, folded = false, fi = FRAMES.length - 1, previewing = false;
+
+  function build() {
+    f = Mini.frame({
+      sidebar: { workspace: "Work", user: "Sam Rivera", pins: ["browser", "notes", "terminal", "editor", "files"], sections: [] },
+      band: V[room[0]].app === "browser" ? { url: V[room[0]].url, secure: true, width: 300 } : undefined,
+      title: V[room[0]].app === "browser" ? undefined : V[room[0]].title,
+      bandRight: `<button type="button" class="ib nodrag" id="tp-open" aria-label="Tape" title="Tape: your desk as film (⌥⌘T)" aria-expanded="${!!tape}">${I("history", 15)}</button>`,
+      panes: room.map((k) => ({ app: V[k].app, title: V[k].title, html: V[k].html })),
+      focus: 0,
+    });
+    f.band.querySelector("#tp-open").addEventListener("click", () => (tape ? closeTape() : openTape()));
+    journal();
+    if (folded) ribbon();
+  }
+
+  function journal() {
+    const scroll = f.sidebar.querySelector(".sb-scroll");
+    const items = DAY.filter((e) => !gone.has(e.id)).map((e) => e.gap ? `<div class="jr-gap">${I("eyeoff", 11)} ${esc(e.gap)}</div>` : `<div class="jr" data-kept="${kept.has(e.id) ? 1 : ""}" data-e="${e.id}">
+  <div class="when"><span>${esc(e.at)}</span><span class="grow"></span><span>${kept.has(e.id) ? "Kept · 7 days" : "Draft · dissolves tonight"}</span></div>
+  <p>${esc(e.text)}</p>
+  <div class="acts"><button type="button" class="btn sm ghost" data-a="reopen">Reopen</button>${e.redo ? `<button type="button" class="btn sm ghost" data-a="redo">Redo</button>` : ""}<button type="button" class="btn sm ghost" data-a="note">Into a note</button>${kept.has(e.id) ? "" : `<button type="button" class="btn sm ghost" data-a="keep">Keep</button>`}<button type="button" class="btn sm ghost" data-a="not" aria-label="Not this: remove and stop drafting about this room">Not this</button></div></div>`).join("");
+    scroll.innerHTML = `<div class="sb-secrow"><button type="button" class="sb-sechead" aria-expanded="true"><span class="grow">Journal · today</span>${I("right", 9, "currentColor", 2).replace('style="flex:none"', 'style="flex:none;transform:rotate(90deg)"')}<span class="sb-meta num">${DAY.filter((e) => !e.gap && !gone.has(e.id)).length}</span></button></div>
+  <div class="jr-note">Drafted on this Mac from rooms, titles and times. ${kept.size ? kept.size + " kept." : "Nothing kept yet."}</div>${items}`;
+    scroll.querySelectorAll(".jr [data-a]").forEach((b) => b.addEventListener("click", () => act(b.closest(".jr").dataset.e, b.dataset.a)));
+  }
+  function act(id, a) {
+    const e = DAY.find((x) => x.id === id);
+    if (a === "reopen") { const was = room; room = e.room.slice(); build(); Mini.toast({ text: `Room from ${e.at} is back`, sub: `${room.length} pane${room.length > 1 ? "s" : ""} · pages reload live · Undo for 1 day`, icon: "history", undo: () => { room = was; build(); } }); }
+    else if (a === "redo") Mini.toast({ text: "Ran npm test -- upload again", sub: "In sync-app · 1 failing, same as at 10:40", icon: "term" });
+    else if (a === "note") Mini.toast({ text: "Quoted into Today in Notes", sub: `“${e.text}” with its ${e.room.length} links`, icon: "note" });
+    else if (a === "keep") { kept.add(id); journal(); Mini.toast({ text: "Entry kept", sub: "On this Mac · for 7 days", icon: "check", undo: () => { kept.delete(id); journal(); } }); }
+    else if (a === "not") { gone.add(id); journal(); Mini.toast({ text: "Removed, and Mini won’t draft about that room", sub: "Press Draft on the room to turn it back on", icon: "eyeoff", undo: () => { gone.delete(id); journal(); } }); }
+  }
+
+  // Tape
+  const dia = (r) => `<div class="dia" style="grid-template-columns:repeat(${r.length},1fr)">${r.map((k) => `<i>${Mini.appIcon(V[k].app, 14)}</i>`).join("")}</div>`;
+  function openTape() {
+    folded = false; f.sidebar.querySelector(".tp-ribbon") && f.sidebar.querySelector(".tp-ribbon").remove();
+    tape = document.createElement("div"); tape.className = "tp-bar"; tape.setAttribute("role", "dialog"); tape.setAttribute("aria-label", "Tape");
+    tape.innerHTML = `<div class="tp-top">${I("history", 14)}<b>Tape</b><span>Today</span><span class="grow"></span><button type="button" class="btn sm ghost" id="tp-fold">Fold to ribbon</button><button type="button" class="ib" id="tp-x" aria-label="Close tape" title="Close (Esc)">${I("x", 14)}</button></div>
+  <div class="tp-film" role="listbox" aria-label="Frames" id="tp-film">${FRAMES.map((fr, i) => `<button type="button" class="tp-fr" role="option" id="tp-f${i}" aria-selected="${i === fi}" data-i="${i}">${dia(fr.room)}<span>${esc(fr.at)}${fr.now ? " · now" : ""}</span><span>${fr.room.map((k) => esc(V[k].title)).join(" · ")}</span></button>`).join("")}</div>
+  <div class="tp-legend"><span>${I("check", 12)}On the film: panes, addresses, how far down, what was selected</span><span>${I("eyeoff", 12)}Not on it: what you read. Pixels only for pinned pages.</span><span id="tp-st" aria-live="polite">Arrow keys move. Enter previews, Enter again steps in, Esc comes back.</span></div>`;
+    f.main.appendChild(tape);
+    f.band.querySelector("#tp-open").setAttribute("aria-expanded", "true");
+    tape.querySelector("#tp-x").addEventListener("click", closeTape);
+    tape.querySelector("#tp-fold").addEventListener("click", fold);
+    tape.querySelectorAll(".tp-fr").forEach((b) => b.addEventListener("click", () => { if (+b.dataset.i === fi && previewing) step(); else pick(+b.dataset.i, true); }));
+    tape.querySelector("#tp-film").addEventListener("keydown", (e) => {
+      if (e.key === "ArrowRight" || e.key === "ArrowLeft") { e.preventDefault(); pick(Math.max(0, Math.min(FRAMES.length - 1, fi + (e.key === "ArrowRight" ? 1 : -1))), false); }
+      else if (e.key === "Enter") { e.preventDefault(); previewing ? step() : pick(fi, true); }
+    });
+    tape.querySelector("#tp-f" + fi).focus();
+  }
+  function pick(i, preview) {
+    fi = i; previewing = !!preview && !FRAMES[i].now;
+    tape.querySelectorAll(".tp-fr").forEach((b) => b.setAttribute("aria-selected", String(+b.dataset.i === i)));
+    tape.querySelector("#tp-f" + i).focus();
+    if (ghost) { ghost.remove(); ghost = null; }
+    const st = tape.querySelector("#tp-st");
+    if (previewing) {
+      const fr = FRAMES[i];
+      ghost = document.createElement("div"); ghost.className = "tp-ghost"; ghost.setAttribute("aria-hidden", "true");
+      ghost.style.gridTemplateColumns = `repeat(${fr.room.length}, 1fr)`;
+      ghost.innerHTML = fr.room.map((k) => `<div class="g">${Mini.appIcon(V[k].app, 20)}<span>${esc(V[k].title)}</span><span class="s">${V[k].url ? esc(V[k].url) + " · reloads live" : "opens where you were"}</span></div>`).join("");
+      f.main.insertBefore(ghost, tape);
+      st.innerHTML = `${esc(fr.at)}: press Enter or the frame again to step in. <button type="button" class="btn sm primary" id="tp-step">Step in</button>`;
+      st.querySelector("#tp-step").addEventListener("click", step);
+    } else st.textContent = FRAMES[i].now ? "This is the desk now." : "Arrow keys move. Enter previews, Enter again steps in, Esc comes back.";
+  }
+  function step() {
+    const fr = FRAMES[fi]; const was = room;
+    room = fr.room.slice(); tape = null; ghost = null; previewing = false; build(); openTape();
+    Mini.toast({ text: `Stepped into ${fr.at}`, sub: "Pages reloaded at their places · Undo for 1 day", icon: "history", undo: () => { room = was; const t = !!tape; tape = null; build(); if (t) openTape(); } });
+  }
+  function closeTape() {
+    if (ghost) ghost.remove(); ghost = null; previewing = false;
+    if (tape) tape.remove(); tape = null;
+    const b = f.band.querySelector("#tp-open"); b.setAttribute("aria-expanded", "false"); b.focus();
+  }
+  function fold() { closeTape(); folded = true; ribbon(); }
+  function ribbon() {
+    const foot = f.sidebar.querySelector(".sb-foot");
+    const r = document.createElement("div"); r.className = "tp-ribbon";
+    r.innerHTML = `<label for="tp-rib" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Time ribbon: scrub today’s desk</label><input type="range" id="tp-rib" min="0" max="${FRAMES.length - 1}" value="${fi}"><div class="l"><span id="tp-rl">${esc(FRAMES[fi].at)}</span><button type="button" class="btn sm ghost" id="tp-unfold" style="height:20px;padding:0 6px">Open tape</button></div>`;
+    foot.parentNode.insertBefore(r, foot);
+    const inp = r.querySelector("#tp-rib");
+    inp.addEventListener("input", () => { fi = +inp.value; r.querySelector("#tp-rl").textContent = FRAMES[fi].at + (FRAMES[fi].now ? " · now" : ""); });
+    inp.addEventListener("change", () => { if (FRAMES[fi].now) return; r.remove(); folded = false; openTape(); pick(fi, true); });
+    r.querySelector("#tp-unfold").addEventListener("click", () => { r.remove(); folded = false; openTape(); });
+  }
+  document.addEventListener("keydown", (e) => {
+    if (e.altKey && (e.metaKey || e.ctrlKey) && e.code === "KeyT") { e.preventDefault(); tape ? closeTape() : openTape(); }
+    else if (e.key === "Escape" && tape) { e.preventDefault(); if (previewing) pick(fi, false); else closeTape(); }
+  });
+  build();
+})();
+</script>
+</body>
+</html>

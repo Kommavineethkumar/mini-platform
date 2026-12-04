@@ -1,0 +1,1913 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- Copy of ../sidebar-redesign/mocks.html, wrapped as a standalone page for the hub. -->
+<title>Mini sidebar directions</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+:root{color-scheme:light dark;
+  --font:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI Variable","Segoe UI",system-ui,sans-serif;
+  --page:light-dark(#ececef,#08080a);
+  --ink:light-dark(#111216,#f5f5f7);--ink2:light-dark(#24262d,#e4e4ea);--muted:light-dark(#4f5160,#b4b4c0);--faint:light-dark(#6a6c79,#8e8e9b);
+  --hair:light-dark(rgba(0,0,0,.10),rgba(255,255,255,.10));--hair2:light-dark(rgba(0,0,0,.17),rgba(255,255,255,.17));
+  --fill:light-dark(rgba(0,0,0,.045),rgba(255,255,255,.055));--fill2:light-dark(rgba(0,0,0,.075),rgba(255,255,255,.09));
+  --sel:light-dark(rgba(0,0,0,.085),rgba(255,255,255,.125));--selline:light-dark(rgba(0,0,0,.10),rgba(255,255,255,.13));
+  --accent:#0a84ff;--accent-fill:light-dark(#0071e3,#0a72e4);--accent-ink:light-dark(#0062cc,#62b2ff);--red:light-dark(#d92d20,#ff453a);
+  --mat:light-dark(rgba(246,246,249,.66),rgba(30,30,35,.6));
+  --panel:light-dark(#ffffff,#19191d);--ringc:light-dark(rgba(255,255,255,.75),rgba(30,30,35,.85));
+  --shc:light-dark(rgba(0,0,0,.38),rgba(0,0,0,.85));--spine:light-dark(rgba(0,0,0,.20),rgba(255,255,255,.22));
+  --toast:light-dark(rgba(28,28,32,.93),rgba(246,246,248,.95));--toastink:light-dark(#f5f5f7,#111216);
+  --stk:light-dark(rgba(246,246,249,.88),rgba(32,32,38,.86));
+  --c-blue:light-dark(#5b84d4,#7ba2f2);--c-orange:light-dark(#d68a3e,#eaa05e);--c-green:light-dark(#4a9c6a,#62bb85);
+  --c-purple:light-dark(#8a70cf,#a98fe6);--c-gray:light-dark(#8a8d99,#8f92a0);
+  --c-amber:light-dark(#d9a53a,#eab94f);--c-teal:light-dark(#26a8b5,#4cc3d6);
+}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--page);color:var(--ink);font:13px/1.4 var(--font);overflow-x:clip;-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;letter-spacing:inherit;cursor:default;-webkit-tap-highlight-color:transparent}
+:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.num{font-variant-numeric:tabular-nums}
+.grow{flex:1}
+.ic{display:block;flex:none}
+[data-ic]{flex:none;display:grid}
+
+/* ---------- page chrome ---------- */
+.page{max-width:1280px;margin:0 auto;padding:28px max(5vw,16px,env(safe-area-inset-right,0px)) 40px max(5vw,16px,env(safe-area-inset-left,0px))}
+.head{display:flex;flex-wrap:wrap;gap:16px 24px;align-items:flex-end;justify-content:space-between;margin-bottom:20px}
+.head h1{margin:0 0 4px;font-size:22px;line-height:1.2;font-weight:650;letter-spacing:-.01em}
+.head p{margin:0;color:var(--muted);max-width:56ch;font-size:13.5px}
+.seg{display:inline-grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:2px;padding:2px;border-radius:9px;background:var(--fill2)}
+.seg button{border:0;background:transparent;padding:0 12px;height:28px;border-radius:7px;font-size:12.5px;font-weight:500;color:var(--muted);white-space:nowrap}
+.seg button:hover{color:var(--ink)}
+.seg button[aria-selected=true],.seg button[aria-pressed=true]{background:var(--panel);color:var(--ink);box-shadow:0 0 0 .5px var(--hair2),0 1px 2px rgba(0,0,0,.12)}
+.dirs{display:grid;grid-auto-flow:row;grid-template-columns:repeat(5,1fr);width:100%;max-width:700px;margin-bottom:16px}
+@media (max-width:719px){.dirs{grid-template-columns:repeat(3,1fr)}}
+.dirs button{height:34px;font-size:13px;padding:0 6px;text-overflow:ellipsis;overflow:hidden}
+.dirs b{font-weight:600;color:var(--faint);margin-right:5px}
+.dirs [aria-selected=true] b{color:var(--accent-ink)}
+
+.stage{position:relative;border-radius:20px;padding:44px clamp(16px,4vw,56px);overflow:hidden;
+  background:
+   radial-gradient(60% 70% at 12% 12%,light-dark(#86b0ff,#2346a0),transparent 62%),
+   radial-gradient(50% 60% at 90% 18%,light-dark(#f3b2d2,#6e2b5f),transparent 62%),
+   radial-gradient(60% 60% at 72% 100%,light-dark(#ffd49a,#80501c),transparent 62%),
+   radial-gradient(55% 60% at 6% 96%,light-dark(#9fe3c4,#1c5d4c),transparent 62%),
+   light-dark(#d6daf2,#13141e)}
+.win{position:relative;margin:0 auto;display:grid;grid-template-columns:300px minmax(0,1fr);height:760px;max-width:1160px;border-radius:12px;overflow:hidden;
+  background:var(--mat);-webkit-backdrop-filter:blur(34px) saturate(1.8);backdrop-filter:blur(34px) saturate(1.8);
+  box-shadow:0 0 0 .5px var(--hair2),0 0 0 1px light-dark(rgba(255,255,255,.35),rgba(0,0,0,.5)),0 4px 14px rgba(0,0,0,.10),0 40px 90px -20px var(--shc)}
+@media (max-width:899px){
+  .stage{padding:20px 12px}
+  .win{grid-template-columns:minmax(0,1fr);width:min(100%,300px)}
+  .pane{display:none!important}
+}
+.notes{max-width:760px;margin:24px 0 0}
+.nh{display:flex;align-items:center;gap:10px;margin-bottom:6px}
+.nh h2{margin:0;font-size:17px;font-weight:650;letter-spacing:-.005em}
+.badge{font-size:11px;font-weight:600;padding:2px 8px;border-radius:99px;color:var(--accent-ink);background:color-mix(in srgb,var(--accent) 14%,transparent)}
+.notes p{margin:0 0 12px;font-size:14px;line-height:1.5;color:var(--ink2)}
+.takes{display:grid;grid-template-columns:76px minmax(0,1fr);gap:0;margin:0 0 12px;border-top:1px solid var(--hair)}
+.takes dt,.takes dd{margin:0;padding:8px 0;border-bottom:1px solid var(--hair);font-size:13px}
+.takes dt{color:var(--muted);font-weight:600}
+.notes .bt{margin:0 0 4px;font-size:13px}
+.notes .bt b{font-weight:600}
+.foot-note{margin-top:28px;color:var(--faint);font-size:12px}
+
+/* ---------- sidebar ---------- */
+.sb{position:relative;display:flex;flex-direction:column;min-height:0;font-size:13px;line-height:1.32;color:var(--ink);letter-spacing:-.003em}
+.band{height:48px;flex:none;display:flex;align-items:center;gap:2px;padding:0 8px 0 14px}
+.lights{display:flex;gap:8px;width:66px;flex:none}
+.lights i{width:12px;height:12px;border-radius:50%;background:#ff5f57;box-shadow:inset 0 0 0 .5px rgba(0,0,0,.18)}
+.lights i:nth-child(2){background:#febc2e}.lights i:nth-child(3){background:#28c840}
+.ws{border:0;background:transparent;display:flex;align-items:center;gap:6px;height:26px;padding:0 6px;border-radius:6px;font-weight:600;min-width:0}
+.ws:hover,.ib:hover{background:var(--fill2)}
+.ws .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ws .ic{color:var(--muted)}
+.mosaic{display:grid;grid-template-columns:1fr 1fr;gap:1px;width:15px;height:15px;border-radius:4px;overflow:hidden;flex:none;box-shadow:0 0 0 .5px var(--hair2)}
+.mosaic i:nth-child(1){background:#5b84d4}.mosaic i:nth-child(2){background:#d68a3e}.mosaic i:nth-child(3){background:#4a9c6a}.mosaic i:nth-child(4){background:#8a70cf}
+.ib{width:26px;height:26px;flex:none;border:0;background:transparent;border-radius:6px;display:grid;place-items:center;color:var(--ink2);padding:0;position:relative}
+.sb-top{padding:0 10px;display:flex;flex-direction:column;gap:8px;flex:none}
+.search{height:32px;border:0;border-radius:9px;background:var(--fill2);box-shadow:inset 0 0 0 1px var(--hair);display:flex;align-items:center;gap:8px;padding:0 8px 0 10px;color:var(--muted);width:100%;text-align:left}
+.search:hover{background:var(--sel)}
+.search .t{flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--ink2);font-weight:450}
+kbd{font:inherit;font-size:11px;color:var(--muted);box-shadow:inset 0 0 0 1px var(--hair2);border-radius:4px;padding:0 5px;line-height:16px}
+.lens{width:100%}.lens button{padding:0}
+.pins{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;padding-bottom:8px}
+.pin{position:relative;height:40px;border:0;padding:0;border-radius:10px;background:var(--fill);box-shadow:inset 0 0 0 1px var(--hair);display:grid;place-items:center}
+.pin:hover{background:var(--fill2)}
+.pin:active{transform:scale(.97)}
+.pin.sel{background:var(--sel);box-shadow:inset 0 0 0 1px var(--selline)}
+.pin .bd{position:absolute;top:-3px;right:3px;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:var(--accent-fill);color:#fff;font-size:10px;font-weight:650;display:grid;place-items:center;box-shadow:0 0 0 1.5px var(--ringc)}
+.fv{--fc:#888;flex:none;width:16px;height:16px;border-radius:4.5px;background:var(--fc);color:#fff;font-size:9.5px;font-weight:700;display:grid;place-items:center;line-height:1;box-shadow:inset 0 0 0 .5px rgba(0,0,0,.2),inset 0 1px 0 rgba(255,255,255,.22)}
+.fv.lg{width:24px;height:24px;border-radius:7px;font-size:12.5px}
+.body{flex:1;min-height:0;display:flex;flex-direction:column;position:relative}
+.scroll{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:2px 0 10px;scrollbar-width:thin}
+.foot{flex:none;height:52px;display:flex;align-items:center;gap:2px;padding:0 10px;border-top:1px solid var(--hair)}
+.foot .ib{width:30px;height:30px;border-radius:8px}
+.foot .dot{position:absolute;right:5px;top:5px;width:7px;height:7px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 1.5px var(--ringc)}
+.me{display:flex;align-items:center;gap:8px;height:30px;padding:0 8px 0 4px;border:0;background:transparent;border-radius:8px;font-weight:500}
+.me:hover{background:var(--fill2)}
+.avatar{width:22px;height:22px;border-radius:50%;background:linear-gradient(140deg,#6fa0ff,#9a6fe0 60%,#e58fb8);box-shadow:inset 0 0 0 .5px rgba(0,0,0,.2)}
+.toast{position:absolute;left:12px;right:12px;bottom:62px;z-index:20;padding:8px 12px;border-radius:10px;background:var(--toast);color:var(--toastink);font-size:12px;box-shadow:0 8px 24px -6px rgba(0,0,0,.35);opacity:0;transform:translateY(8px);pointer-events:none;transition:opacity .2s,transform .25s cubic-bezier(.2,.8,.2,1)}
+.toast.on{opacity:1;transform:none}
+
+/* rows */
+.row{position:relative;display:flex;align-items:center;gap:8px;min-height:32px;margin:0 8px 1px;padding:0 8px;border-radius:7px;color:var(--ink);white-space:nowrap;border:0;background:transparent;text-align:left;width:calc(100% - 16px)}
+div.row{width:auto}
+.row:hover{background:var(--fill)}
+.row.sel{background:var(--sel);box-shadow:inset 0 0 0 1px var(--selline)}
+.row .t{flex:1;overflow:hidden;text-overflow:ellipsis;font-weight:450}
+.row.sel .t{font-weight:560}
+.m{color:var(--muted);font-size:11px;flex:none}
+.row .x{display:none;width:20px;height:20px;margin-right:-4px;border:0;background:transparent;border-radius:5px;place-items:center;color:var(--muted);padding:0}
+.row .x:hover{background:var(--fill2);color:var(--ink)}
+.row:hover .x{display:grid}.row:hover .tab-m{display:none}
+.sdot{width:6px;height:6px;border-radius:50%;background:var(--sc);flex:none}
+.chev{color:var(--muted);transition:transform .25s cubic-bezier(.2,.8,.2,1);display:grid}
+[aria-expanded=false]>.chev{transform:rotate(-90deg)}
+.btn{height:22px;padding:0 8px;border-radius:6px;border:0;background:var(--fill2);color:var(--ink);font-size:11.5px;font-weight:550;display:inline-flex;align-items:center;gap:4px;flex:none}
+.btn:hover{background:var(--sel)}
+.btn.acc{background:var(--accent-fill);color:#fff}.btn.acc:hover{filter:brightness(1.08)}
+.link{border:0;background:transparent;color:var(--accent-ink);font-size:11.5px;font-weight:500;padding:2px 4px;border-radius:4px}
+.link:hover{text-decoration:underline}
+.sec{display:flex;align-items:center;padding:10px 16px 4px;font-size:11px;font-weight:600;color:var(--muted)}
+.empty{padding:20px 16px;color:var(--muted);font-size:12px;text-align:center}
+
+/* fold (height animation via grid rows) */
+.fold{display:grid;grid-template-rows:0fr;transition:grid-template-rows .3s cubic-bezier(.2,.8,.2,1)}
+.fold.open{grid-template-rows:1fr}
+.fold>.fi{overflow:hidden;min-height:0;visibility:hidden;transition:visibility 0s linear .3s}
+.fold.open>.fi{visibility:visible;transition:visibility 0s}
+.fold.nt{display:none;transition:none}.fold.nt.open{display:block}.fold.nt>.fi{overflow:visible}
+
+/* agent run row */
+.run{position:relative;display:flex;align-items:center;gap:8px;min-height:32px;margin:0 8px 3px;padding:0 8px;border-radius:7px;color:var(--ink2)}
+.run .ri{width:16px;height:16px;display:grid;place-items:center;color:var(--accent-ink)}
+.run .rt{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.run .bar{position:absolute;left:8px;right:8px;bottom:0;height:2px;border-radius:1px;background:var(--fill2);overflow:hidden}
+.run .bar::after{content:"";position:absolute;inset:0 auto 0 0;width:var(--p);border-radius:1px;background:linear-gradient(90deg,var(--accent),color-mix(in srgb,var(--accent) 50%,#fff),var(--accent));background-size:200% 100%;animation:slide 2.6s linear infinite}
+.run.needs{background:color-mix(in srgb,var(--accent) 9%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 38%,transparent)}
+.run.needs .ri{position:relative}
+.run.needs .ri::before{content:"";position:absolute;inset:-3px;border-radius:50%;box-shadow:0 0 0 1.5px var(--accent);animation:ping 2.2s ease-out infinite}
+.fan{display:flex;align-items:center;flex:none;padding-left:6px}
+.fan i{width:13px;height:10px;border-radius:3px;background:var(--fc);margin-left:-6px;box-shadow:0 0 0 1.5px var(--ringc),inset 0 1px 0 rgba(255,255,255,.25);transform:rotate(calc((var(--i) - 1)*5deg))}
+.fan.sq i{width:14px;height:14px;border-radius:4px;transform:none;margin-left:-5px}
+.need-pill{flex:none;font-size:10.5px;font-weight:650;color:var(--accent-ink);padding:1px 7px;border-radius:99px;background:color-mix(in srgb,var(--accent) 14%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 35%,transparent)}
+@keyframes slide{to{background-position:-200% 0}}
+@keyframes ping{0%{opacity:.9;transform:scale(.85)}100%{opacity:0;transform:scale(1.5)}}
+@keyframes pulse{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--sc) 50%,transparent)}100%{box-shadow:0 0 0 9px transparent}}
+@keyframes fadein{from{opacity:0;transform:translateY(4px)}}
+
+/* ---------- A thread ---------- */
+.tl{--by:16px;display:grid;grid-template-columns:48px minmax(0,1fr);padding-right:8px;opacity:var(--op,1);transition:opacity .25s}
+.tl .row{margin:0 0 1px;width:100%}
+.tl .run{margin:0 0 3px}
+.g{position:relative}
+.sp{position:absolute;left:calc(38.5px - var(--sw,1px)/2);width:var(--sw,1px);top:0;bottom:0;background:var(--spine);transition:background-color .3s,width .3s}
+.br .sp{-webkit-mask:linear-gradient(to bottom,#000 calc(var(--by) - 7px),transparent calc(var(--by) - 7px),transparent calc(var(--by) + 7px),#000 calc(var(--by) + 7px));mask:linear-gradient(to bottom,#000 calc(var(--by) - 7px),transparent calc(var(--by) - 7px),transparent calc(var(--by) + 7px),#000 calc(var(--by) + 7px))}
+.br.open .sp{--sw:2px;background:var(--sc)}
+.tl.last .sp{background:linear-gradient(var(--spine),transparent)}
+.lb{position:absolute;left:0;width:31px;text-align:right;top:calc(var(--by) - 7px);font-size:10.5px;line-height:14px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.bead{position:absolute;left:38.5px;top:var(--by);width:9px;height:9px;margin:-4.5px 0 0 -4.5px;border-radius:50%;background:var(--sc);transition:transform .3s,box-shadow .3s}
+.br.open .bead{transform:scale(1.28);box-shadow:0 0 0 3px color-mix(in srgb,var(--sc) 28%,transparent)}
+.br.live .bead{animation:pulse 2.4s ease-out infinite}
+.nb{position:absolute;left:43px;top:calc(var(--by) - 11px);width:9px;height:9px;border-radius:50%;background:var(--accent);border:1.5px solid light-dark(#fff,#2a2a30);animation:ping2 2.4s ease-out infinite}
+@keyframes ping2{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--accent) 55%,transparent)}100%{box-shadow:0 0 0 7px transparent}}
+.br:hover,.br.open{opacity:1}
+.br.off{opacity:.3}
+.br .mo{display:none}.br.open .mo{display:block}.br.open .mc,.br.open .fan{display:none}
+.tl.sub .sp{top:0}
+.tick{min-height:20px}.tick .lb{top:3px}
+.tick .tk{position:absolute;left:36px;top:9.5px;width:5px;height:1px;background:var(--hair2)}
+.nowrow{--by:16px}.nowrow .sp{top:23px}
+.nowdot{position:absolute;left:38.5px;top:16px;width:9px;height:9px;margin:-4.5px 0 0 -4.5px;border-radius:50%;background:var(--red);box-shadow:0 0 0 3px color-mix(in srgb,var(--red) 22%,transparent)}
+.now{display:flex;align-items:center;gap:8px;height:32px;border:0;background:transparent;padding:0 8px 0 0;width:100%;border-radius:7px;text-align:left}
+.now:hover .hint,.now[aria-expanded=true] .hint{color:var(--ink);background:var(--fill2)}
+.chip{font-size:11px;font-weight:650;color:var(--red);padding:1px 8px;border-radius:99px;background:color-mix(in srgb,var(--red) 12%,transparent)}
+.hint{display:flex;align-items:center;gap:5px;font-size:11px;color:var(--muted);padding:2px 6px;border-radius:6px}
+.later-pill{display:flex;align-items:center;gap:6px;height:26px;margin:2px 10px 4px;padding:0 8px 0 8px;border:0;border-radius:99px;background:var(--fill2);font-size:12px;font-weight:550;color:var(--ink2);width:max-content;max-width:calc(100% - 20px)}
+.later-pill:hover{background:var(--sel)}
+.later-pill .ic{color:var(--muted)}
+.later-list{padding:2px 0 6px}
+.row.later .m{color:var(--accent-ink);font-weight:550}
+.tray{display:flex;align-items:center;gap:6px;min-height:32px}
+.tray .row{flex:1;margin:0;width:auto}
+.rbwrap{padding:4px 0 6px}
+.rb{position:relative;height:44px;touch-action:none;user-select:none;-webkit-user-select:none}
+.rcols{position:absolute;inset:0;display:flex;gap:1px}
+.rc{flex:1;display:flex;flex-direction:column;justify-content:flex-end;border-radius:4px;cursor:pointer}
+.rc:hover{background:var(--fill)}
+.rs{flex:1;display:flex;flex-direction:column-reverse;gap:1px;justify-content:flex-start;padding:0 2px 2px;pointer-events:none}
+.rs i{display:block;border-radius:2px;background:var(--sc)}
+.rl{height:12px;font-size:9.5px;line-height:12px;text-align:center;color:var(--muted);pointer-events:none;white-space:nowrap;overflow:hidden}
+.rc.fut{background:repeating-linear-gradient(135deg,transparent 0 3px,var(--fill) 3px 4px)}
+.rnow{position:absolute;top:0;bottom:12px;width:1.5px;margin-left:-.75px;background:var(--red);pointer-events:none;z-index:2}
+.rnow::before{content:"";position:absolute;top:-1px;left:-3px;border:3.75px solid transparent;border-top:5px solid var(--red);border-bottom:0}
+.rwin{position:absolute;top:-2px;bottom:10px;min-width:22px;border-radius:7px;background:color-mix(in srgb,var(--accent) 14%,transparent);box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--accent) 70%,transparent);cursor:grab;z-index:3;display:grid;place-items:center;-webkit-backdrop-filter:blur(2px);backdrop-filter:blur(2px)}
+.rwin.drag{cursor:grabbing;background:color-mix(in srgb,var(--accent) 22%,transparent)}
+.rwin i{width:2px;height:12px;border-radius:1px;background:color-mix(in srgb,var(--accent) 80%,transparent)}
+.rb-meta{display:flex;align-items:center;justify-content:space-between;min-height:22px;padding-top:2px;color:var(--muted);font-size:11px}
+.rbwrap.pad{padding:4px 10px 6px}
+
+/* ---------- B deck ---------- */
+.deck{position:relative;flex:1;min-height:0;margin:0 0 4px;display:flex;touch-action:pan-y}
+.peek{position:absolute;top:14px;bottom:14px;width:14px;border-radius:10px;background:color-mix(in srgb,var(--pc) 32%,var(--mat));box-shadow:0 0 0 .5px var(--hair2);transition:background .3s}
+.peek.l{left:4px}.peek.r{right:4px}
+.dcard{position:relative;flex:1;margin:0 11px;border-radius:11px;display:flex;flex-direction:column;min-height:0;overflow:hidden;
+  background:light-dark(rgba(253,253,255,.97),rgba(42,42,48,.97));
+  box-shadow:0 0 0 .5px var(--hair2),inset 0 1px 0 light-dark(rgba(255,255,255,.9),rgba(255,255,255,.07)),0 10px 24px -10px rgba(0,0,0,.28)}
+.dc-h{padding:10px 10px 8px;border-bottom:1px solid var(--hair);flex:none}
+.dc-top{display:flex;align-items:center;gap:8px;min-height:24px}
+.cdot{width:10px;height:10px;border-radius:50%;background:var(--sc);flex:none;box-shadow:0 0 0 3px color-mix(in srgb,var(--sc) 24%,transparent)}
+.dc-name{font-size:14px;font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dc-top .ib{width:22px;height:22px}
+.strip{position:relative;height:4px;border-radius:2px;background:var(--fill2);margin:10px 0 4px}
+.strip i{position:absolute;top:0;bottom:0;border-radius:2px;background:var(--sc)}
+.strip b{position:absolute;top:-3px;bottom:-3px;width:1.5px;background:var(--red);border-radius:1px}
+.strip-l{display:flex;justify-content:space-between;font-size:10px;color:var(--muted)}
+.dc-sub{margin-top:6px;font-size:11px;color:var(--muted);display:flex;justify-content:space-between;gap:8px}
+.dc-body{flex:1;min-height:0;overflow-y:auto;padding:6px 0;scrollbar-width:thin}
+.dc-body .row{margin:0 4px 1px;width:auto}
+.dc-body .run{margin:0 4px 3px}
+.dc-body .row.sel{background:color-mix(in srgb,var(--sc) 16%,var(--sel))}
+.callout{margin:6px 6px 4px;padding:9px 10px;border-radius:9px;background:color-mix(in srgb,var(--accent) 9%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 40%,transparent)}
+.callout h4{margin:0 0 2px;font-size:10.5px;font-weight:700;color:var(--accent-ink);letter-spacing:.02em;text-transform:uppercase}
+.callout p{margin:0 0 8px;font-size:12.5px;line-height:1.35;white-space:normal}
+.callout div{display:flex;gap:6px}
+.dock{flex:none;padding:6px 10px 10px;display:flex;flex-direction:column;gap:6px}
+.chips{display:flex;gap:4px}
+.chip2{position:relative;flex:1 1 auto;display:flex;align-items:center;justify-content:center;gap:5px;height:26px;padding:0 7px;border:0;border-radius:8px;background:var(--fill);font-size:11.5px;font-weight:500;color:var(--ink2);overflow:hidden;transition:flex-grow .32s cubic-bezier(.2,.8,.2,1),background-color .2s}
+.chip2:hover{background:var(--fill2)}
+.chip2.on{flex-grow:2.4;background:var(--sel);box-shadow:inset 0 0 0 1px var(--selline);color:var(--ink);font-weight:600}
+.chip2 i{width:7px;height:7px;border-radius:50%;background:var(--sc);flex:none}
+.chip2 span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chip2 b{width:6px;height:6px;border-radius:50%;background:var(--accent);flex:none}
+.dock2{display:flex;align-items:center;gap:6px}
+.dock2 .chip2{flex:1}
+.dock2 .btn.pillb{height:26px;border-radius:8px}
+
+/* ---------- C ribbon groups ---------- */
+.grp{position:relative;margin:2px 8px 6px;padding-left:10px}
+.grp::before{content:"";position:absolute;left:0;top:4px;bottom:3px;width:3px;border-radius:2px;background:var(--sc);opacity:.9}
+.grp .row{margin:0 0 1px;width:100%}
+.grp .row.gh{font-weight:600}
+.grp .row.gh .t{font-weight:600}
+.grp .fi>.row{padding-left:10px}
+.grp .run{margin:0 0 3px}
+.rst{margin:4px 8px 8px;padding:9px 10px;border-radius:10px;background:var(--fill);box-shadow:inset 0 0 0 1px var(--hair);display:flex;align-items:center;gap:10px;animation:fadein .25s}
+.rst .rt{flex:1;font-size:12px;line-height:1.3;color:var(--ink2)}
+.rst .rt b{font-weight:600;color:var(--ink)}
+.grp{animation:fadein .26s cubic-bezier(.2,.8,.2,1) backwards}
+
+/* ---------- D lens ---------- */
+.row.gh{font-weight:600}
+.row.gh .t{font-weight:600}
+.hg{display:grid;grid-template-columns:48px minmax(0,1fr)}
+.hl{padding:9px 6px 0 0;text-align:right;font-size:10.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.hg .row{margin:0 8px 1px 0;width:auto}
+.hg+.hg{border-top:1px solid var(--hair);margin-top:3px;padding-top:3px}
+.nowline{display:flex;align-items:center;gap:6px;height:20px;padding:0 8px 0 0;color:var(--red);font-size:10.5px;font-weight:650}
+.nowline span{width:42px;text-align:right}
+.nowline i{flex:1;height:1px;background:var(--red);position:relative}
+.nowline i::before{content:"";position:absolute;left:-3px;top:-2.5px;width:6px;height:6px;border-radius:50%;background:var(--red)}
+.fld-ic{flex:none;display:grid}
+.indent .row{padding-left:30px}
+.indent .run{margin-left:30px}
+
+/* ---------- E thread + lens: transition layer ---------- */
+.fx{position:absolute;inset:0;z-index:6;overflow:hidden;pointer-events:none}
+.fx .ghost{position:absolute;inset:0;overflow:hidden;scrollbar-width:none;padding-bottom:0}
+.fx .ghost .kept,.fx .ghost .kept *{visibility:hidden}
+.flipping .fold>.fi{overflow:visible}
+
+/* ---------- E adaptive: scenario switcher, app header, pane map, row states ---------- */
+.scnrow{display:flex;align-items:center;gap:10px;max-width:100%;margin:-4px 0 16px}
+.scnrow>span{flex:none;font-size:12px;font-weight:600;color:var(--muted)}
+.scnwrap{min-width:0;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;padding:1px 1px 4px;margin:-1px -1px -4px}
+.scnwrap .seg{grid-auto-columns:max-content;width:max-content}
+.lens button{position:relative}
+.adot{position:absolute;top:4px;right:5px;width:5px;height:5px;border-radius:50%;background:var(--ac);pointer-events:none}
+.apph{display:flex;align-items:center;gap:8px;height:30px;padding:0 0 0 2px;flex:none}
+.apph .nm{flex:1;font-size:13px;font-weight:620;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.apph .ib{width:26px;height:26px;color:var(--muted)}
+.apph .ib:hover{color:var(--ink)}
+.pmap{display:flex;gap:3px;height:36px;flex:none}
+.pcell{flex:var(--w,1) 1 0;display:flex;align-items:center;gap:6px;padding:0 7px;border:0;border-radius:8px;background:var(--fill);box-shadow:inset 0 0 0 1px var(--hair);color:var(--ink2);font-size:11.5px;font-weight:500;text-align:left;overflow:hidden;transition:background-color .2s,box-shadow .2s}
+.pcell:hover{background:var(--fill2)}
+.pcell.f{background:color-mix(in srgb,var(--ac) 17%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ac) 55%,transparent);color:var(--ink);font-weight:600}
+.pcell.drop{background:color-mix(in srgb,var(--ac) 30%,transparent);box-shadow:inset 0 0 0 2px var(--ac)}
+.pcell .t{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pcell .fv{width:16px;height:16px}
+.dim{opacity:.55;transition:opacity .2s}
+.dim:hover,.dim:focus-visible{opacity:.92}
+.sb.e .row,.sb.e .run{-webkit-user-select:none;user-select:none}
+.sb.e .row.sel,.sb.e .run.sel{--rg:color-mix(in srgb,var(--ac) 45%,var(--selline));box-shadow:inset 0 0 0 1px var(--rg)}
+.run.sel{background:var(--sel)}
+.sb.e .br.open .bead{background:var(--ac);box-shadow:0 0 0 3px color-mix(in srgb,var(--ac) 28%,transparent)}
+.pm{display:grid;flex:none;color:var(--faint)}
+.pm.f{color:var(--ac)}
+/* the focused pane is the first column: its selection pill runs to the sidebar edge and joins the pane */
+.sb.e .row.join,.sb.e .run.join{margin-right:0;border-radius:7px 0 0 7px;box-shadow:inset 0 1px 0 var(--rg),inset 0 -1px 0 var(--rg),inset 1px 0 0 var(--rg)}
+.sb.jr .tl .fold{margin-right:-8px}
+.sb.jr .tl .fold .row{margin-right:8px;width:calc(100% - 8px)}
+.sb.jr .tl .fold .run{margin-right:8px}
+.sb.jr .tl .row.join{margin-right:-8px;width:calc(100% + 8px)}
+.sb.jr .tl .fold .row.join{margin-right:0;width:100%}
+.sb.jr .tl .fold .run.join{margin-right:0}
+.sb.dragging,.sb.dragging *{cursor:grabbing}
+.dgh{position:fixed;z-index:50;left:0;top:0;pointer-events:none;max-width:200px;padding:5px 10px;border-radius:8px;background:var(--toast);color:var(--toastink);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:0 8px 24px -6px rgba(0,0,0,.4)}
+/* split content */
+.cols{flex:1;display:flex;min-height:0}
+.pcol{position:relative;flex:1 1 0;display:flex;flex-direction:column;min-height:0;outline:0}
+.pcol+.pcol{border-left:1px solid var(--hair)}
+.pcol.f::after{content:"";position:absolute;inset:0;pointer-events:none;box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--ac) 42%,transparent)}
+.ph{height:32px;flex:none;display:flex;align-items:center;gap:7px;padding:0 12px;border-bottom:1px solid var(--hair);font-size:12px;font-weight:550}
+.ph .t{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ph .fv{width:16px;height:16px}
+.pb{flex:1;overflow:auto;padding:20px 22px;scrollbar-width:thin}
+.pb h3{margin:0 0 4px;font-size:19px;line-height:1.2;font-weight:680;letter-spacing:-.02em}
+.pb .u{margin-bottom:16px;color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pb .sk.hero{height:96px}
+.pb .cards{grid-template-columns:repeat(2,1fr)}
+.pb .sk.card{height:56px}
+.bub{max-width:82%;padding:10px 12px;border-radius:12px;background:var(--fill);margin:0 0 10px}
+.bub.me{margin-left:auto;background:color-mix(in srgb,var(--ac,var(--accent)) 14%,transparent)}
+.bub .sk{height:9px;margin:0 0 6px}
+.bub .sk:last-child{margin:0}
+
+/* ---------- content pane ---------- */
+.pane{margin:8px 8px 8px 0;border-radius:10px;background:var(--panel);box-shadow:0 0 0 .5px var(--hair2),0 1px 3px rgba(0,0,0,.10);display:flex;flex-direction:column;overflow:hidden;min-height:0}
+.tb{height:44px;flex:none;display:flex;align-items:center;gap:4px;padding:0 10px;border-bottom:1px solid var(--hair)}
+.tb .ib{color:var(--muted)}
+.addr{flex:1;max-width:520px;margin:0 auto;height:28px;border-radius:7px;background:var(--fill);display:flex;align-items:center;gap:6px;padding:0 10px;color:var(--muted);font-size:12.5px}
+.addr span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pg{flex:1;overflow:auto;padding:36px 48px}
+.pg h3{margin:0 0 4px;font-size:26px;line-height:1.2;font-weight:680;letter-spacing:-.02em;max-width:22ch}
+.pg .u{color:var(--muted);font-size:12.5px;margin-bottom:24px}
+.sk{height:11px;border-radius:6px;background:var(--fill2);margin:0 0 10px}
+.sk.hero{height:150px;border-radius:12px;margin-bottom:20px;background:linear-gradient(120deg,var(--fill2),var(--fill))}
+.sk.card{height:84px;border-radius:10px;margin:0}
+.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:22px;max-width:640px}
+.code{font:12px/1 ui-monospace,"SF Mono",Menlo,Consolas,monospace;display:grid;grid-template-columns:26px 1fr;gap:0 12px;max-width:640px}
+.code span{color:var(--faint);text-align:right;height:21px;line-height:21px}
+.code div{height:21px;display:flex;align-items:center}
+.code div i{height:9px;border-radius:5px;background:var(--fill2);display:block}
+.chk{display:flex;align-items:center;gap:10px;margin-bottom:14px;max-width:560px}
+.chk b{width:14px;height:14px;border-radius:4px;box-shadow:inset 0 0 0 1.5px var(--hair2);flex:none}
+.chk .sk{margin:0;flex:1}
+/* ---------- round 2: switches, preview, shared header and toggle ---------- */
+.rounds{margin:0 0 10px}
+.dirs.r2{grid-template-columns:repeat(4,1fr);max-width:560px}
+@media (max-width:719px){.dirs.r2{grid-template-columns:repeat(4,1fr)}.dirs.r2 button{padding:0 2px}.dirs.r2 b{margin-right:4px}}
+.pane{position:relative}
+.cols-ghost{position:absolute;inset:0;z-index:4;display:flex;background:var(--panel);pointer-events:none}
+.pane.pv::before,.pcol.pv::before{content:"Preview";position:absolute;z-index:5;padding:2px 8px;border-radius:99px;background:var(--toast);color:var(--toastink);font-size:11px;font-weight:600;pointer-events:none;box-shadow:0 4px 12px -4px rgba(0,0,0,.35)}
+.pane.pv::before{top:54px;right:16px}
+.pcol.pv::before{top:38px;right:10px}
+.pane.pv .pg,.pcol.pv .pb{opacity:.74}
+.pg,.pb{transition:opacity .15s}
+.tgl{height:22px;padding:0 8px;border:0;border-radius:6px;background:transparent;color:var(--muted);font-size:11.5px;font-weight:550;display:inline-flex;align-items:center;gap:4px;flex:none}
+.tgl:hover{background:var(--fill2);color:var(--ink)}
+.tgl[aria-pressed=true]{background:var(--sel);color:var(--ink);box-shadow:inset 0 0 0 1px var(--selline)}
+.rmh{display:flex;align-items:center;gap:8px;padding:6px 12px 6px 16px;min-height:34px}
+.rmt{font-size:13px;font-weight:650}
+.rmn{font-weight:620;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.notes .cov{margin:0 0 4px;font-size:13px;font-weight:600}
+.takes.w2{grid-template-columns:96px minmax(0,1fr)}
+
+/* ---------- F rooms ---------- */
+.mini{position:relative;z-index:2;display:block;padding:3px;border-radius:11px;background:color-mix(in srgb,var(--rc) 10%,var(--fill));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--rc) 26%,var(--hair))}
+.mini.big{height:110px;margin:2px 12px 0}
+.mini.sm{flex:none;width:104px;height:48px;padding:2px;border-radius:8px}
+.mcells{display:flex;height:100%}
+.mcell{position:relative;flex:1 1 0;margin:0 1.5px;border-radius:7px;background:var(--panel);box-shadow:0 0 0 .5px var(--hair2);padding:7px 7px 0;overflow:hidden;display:flex;flex-direction:column;gap:5px;transition:box-shadow .2s,background-color .2s,opacity .2s}
+.mcell:first-of-type{margin-left:0}.mcell:last-of-type{margin-right:0}
+.mini.big .mcell{cursor:default}
+.mini.big .mcell:hover{background:color-mix(in srgb,var(--ac) 5%,var(--panel))}
+.mcell.f{background:color-mix(in srgb,var(--ac) 8%,var(--panel));box-shadow:0 0 0 1.5px var(--ac),0 2px 8px -2px color-mix(in srgb,var(--ac) 40%,transparent)}
+.mhd{display:flex;align-items:center;gap:4px;min-width:0;font-size:9.5px;line-height:12px;font-weight:600;color:var(--ink2)}
+.mhd .fv{width:12px;height:12px;border-radius:3.5px;font-size:7.5px}
+.mhd .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mhero{display:block;flex:1;min-height:10px;border-radius:4px;background:linear-gradient(135deg,color-mix(in srgb,var(--ac) 26%,var(--fill2)),color-mix(in srgb,var(--ac) 8%,var(--fill)))}
+.mln{display:block;flex:none;height:4px;border-radius:2px;background:color-mix(in srgb,var(--ac) 22%,var(--fill2))}
+.mln.s{width:58%;margin-bottom:7px}
+.mini.sm .mcell{padding:4px}
+.mini.sm .mln,.mini.sm .mhd .t{display:none}
+.mini.sm .mhd .fv{width:10px;height:10px;font-size:6.5px}
+.mini.sm .mhero{min-height:6px}
+.mini.zoom .mcell:not(.f){opacity:.5}
+.mgrip{flex:none;position:relative;width:0;cursor:col-resize;touch-action:none;z-index:2}
+.mgrip::before{content:"";position:absolute;top:0;bottom:0;left:-6px;width:12px}
+.mgrip::after{content:"";position:absolute;top:32%;bottom:32%;left:-1.5px;width:3px;border-radius:2px;background:var(--ink);opacity:0;transition:opacity .15s}
+.mgrip:hover::after,.mgrip:focus-visible::after,.mgrip.drag::after{opacity:.38}
+.mcell.drop{box-shadow:inset 0 0 0 2px var(--ac)}
+.mcell.drop-l{background:color-mix(in srgb,var(--ac) 14%,var(--panel));box-shadow:inset 5px 0 0 var(--ac),0 0 0 .5px var(--hair2)}
+.mcell.drop-r{background:color-mix(in srgb,var(--ac) 14%,var(--panel));box-shadow:inset -5px 0 0 var(--ac),0 0 0 .5px var(--hair2)}
+.rmc{display:flex;align-items:center;gap:8px;margin:0 8px 2px;padding:8px 8px 4px;min-height:34px}
+.rmc .rmn{font-size:14px;font-weight:650}
+.rmr{display:flex;align-items:center;gap:10px;margin:0 8px 4px;padding:6px 8px;border-radius:10px;color:var(--ink);transition:background-color .15s}
+.rmr:hover{background:var(--fill)}
+.rmr:active{background:var(--fill2)}
+.rmx{flex:1;display:flex;flex-direction:column;gap:2px;min-width:0}
+.rml{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rmv{position:relative;display:block;height:6px;margin-top:4px;border-radius:3px;background:var(--fill2)}
+.rmv i{position:absolute;top:1px;width:4px;height:4px;margin-left:-2px;border-radius:50%;background:var(--sc)}
+.rmv b{position:absolute;top:-1px;bottom:-1px;right:0;width:1.5px;border-radius:1px;background:var(--red)}
+.nd{display:inline-block;width:6px;height:6px;margin-left:6px;border-radius:50%;background:var(--accent);vertical-align:middle;animation:pulse 2.4s ease-out infinite;--sc:var(--accent)}
+.hall{margin:6px 8px 0}
+
+/* ---------- G lanes ---------- */
+.lanes{display:grid;align-items:stretch;padding:0 6px;transition:grid-template-columns .36s cubic-bezier(.2,.8,.2,1)}
+.ln{position:relative;min-width:0;overflow:clip;border-radius:9px;transition:background-color .3s;animation:fadein .3s backwards}
+.ln+.ln{border-left:1px solid var(--hair);border-radius:0 9px 9px 0}
+.ln.f{background:color-mix(in srgb,var(--ac) 9%,transparent)}
+.lnh{position:sticky;top:0;z-index:3;display:flex;align-items:center;gap:6px;width:100%;height:32px;padding:0 8px;border:0;border-radius:0;background:var(--stk);-webkit-backdrop-filter:blur(12px) saturate(1.6);backdrop-filter:blur(12px) saturate(1.6);font-size:12px;font-weight:600;text-align:left;color:var(--ink2)}
+.ln.f .lnh{color:var(--ink);background:color-mix(in srgb,var(--ac) 14%,var(--stk))}
+.lnh .t{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lnh .fv{width:16px;height:16px}
+.lnb{padding:4px 2px 8px 0}
+.lns{position:relative;margin:0 0 5px;padding-left:7px;outline-offset:-1px}
+.lns::before{content:"";position:absolute;left:1px;top:2px;bottom:2px;width:2px;border-radius:1px;background:var(--sc)}
+.lnn{position:absolute;left:9px;top:-7px;z-index:2;max-width:calc(100% - 12px);padding:0 6px;border-radius:99px;background:var(--toast);color:var(--toastink);font-size:10px;line-height:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;opacity:0;pointer-events:none;transition:opacity .15s}
+.lns:hover .lnn,.lns:focus-within .lnn,.lns:focus .lnn{opacity:1}
+.lnr{display:flex;align-items:center;gap:6px;height:28px;padding:0 5px 0 3px;border-radius:6px;font-size:12px;white-space:nowrap}
+.lnr:hover{background:var(--fill)}
+.lnr.sel{background:var(--sel);box-shadow:inset 0 0 0 1px var(--selline);font-weight:560}
+.ln.f .lnr.sel{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ac) 45%,var(--selline))}
+.lnr .t{flex:1;overflow:hidden;text-overflow:ellipsis}
+.lnr .fv{width:14px;height:14px;border-radius:4px;font-size:8.5px}
+.lnr.needs .t{color:var(--accent-ink);font-weight:600}
+.lnr .pm{margin-left:2px}
+
+/* ---------- H journal ---------- */
+.jnw{display:flex;align-items:flex-start;gap:8px;margin:2px 10px 10px;padding:9px 10px;border-radius:10px;background:color-mix(in srgb,var(--accent) 9%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 38%,transparent);font-size:13px;line-height:1.7}
+.jnw>span{margin-top:3px;color:var(--accent-ink)}
+.jnw p{flex:1;margin:0;color:var(--ink)}
+.jnp{display:grid;grid-template-columns:48px minmax(0,1fr);margin:0 8px 2px 0;padding:6px 8px 6px 0;border-radius:0 10px 10px 0;transition:opacity .25s,background-color .25s}
+.jnp.lit{background:var(--fill)}
+.jnp.dim{opacity:.55}
+.jnp.dim:hover,.jnp.dim:focus-within{opacity:.92}
+.jnt{padding:3px 8px 0 0;text-align:right;font-size:10.5px;line-height:15px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.jnp p{margin:0;font-size:13px;line-height:1.85;color:var(--ink2)}
+.jnp.lit p{color:var(--ink)}
+.jnn p{font-size:12px;font-style:italic;color:var(--muted)}
+.jnc{display:inline-flex;align-items:center;gap:5px;max-width:100%;height:22px;margin:0 1px;padding:0 8px 0 3px;border:0;border-radius:99px;background:var(--fill2);box-shadow:inset 0 0 0 1px var(--hair);color:var(--ink);font-size:12px;font-weight:500;line-height:1;vertical-align:middle;white-space:nowrap}
+.jnc:hover{background:var(--sel)}
+.jnc .t{overflow:hidden;text-overflow:ellipsis}
+.jnc .fv{width:16px;height:16px;border-radius:99px;font-size:9px}
+.jnc.on{background:color-mix(in srgb,var(--ac) 16%,transparent);box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--ac) 70%,transparent)}
+.jnc.needs{color:var(--accent-ink);font-weight:600}
+.jnin{flex:none;padding:8px 10px 10px;border-top:1px solid var(--hair);margin:0}
+.jnin input{display:block;width:100%;height:32px;border:0;border-radius:9px;background:var(--fill2);box-shadow:inset 0 0 0 1px var(--hair);padding:0 10px;font:inherit;color:var(--ink)}
+.jnin input::placeholder{color:var(--faint)}
+
+/* ---------- I tape ---------- */
+.tp{padding-right:20px}
+.tpb{position:relative;margin:0 0 6px 10px;padding-left:9px}
+.tpb::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;border-radius:2px;background:var(--sc)}
+.tpl{position:sticky;top:0;z-index:3;display:flex;align-items:center;gap:6px;height:24px;margin-left:-9px;padding:0 6px 0 9px;font-size:11px;font-weight:650;color:var(--ink2);background:var(--stk);-webkit-backdrop-filter:blur(12px) saturate(1.6);backdrop-filter:blur(12px) saturate(1.6);border-radius:0 6px 6px 0}
+.tpb .fold>.fi{padding:2px 2px 0}
+.tpl .t{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tpl:hover{color:var(--ink)}
+.tpn{display:flex;align-items:center;gap:6px;height:20px;padding:0 0 0 10px;color:var(--red);font-size:10.5px;font-weight:650}
+.tpn::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--red);flex:none}
+.tpn i{flex:1;height:1px;background:var(--red);opacity:.6}
+.tpf{position:relative;height:64px;margin:0 0 4px;border-radius:8px;background:var(--panel);box-shadow:0 0 0 .5px var(--hair2),0 1px 2px rgba(0,0,0,.08);overflow:hidden;transition:height .3s cubic-bezier(.2,.8,.2,1),background-color .2s,box-shadow .2s}
+.tpf:hover{box-shadow:0 0 0 .5px var(--hair2),0 0 0 1.5px color-mix(in srgb,var(--ac,var(--accent)) 50%,transparent)}
+.tpf.sel{box-shadow:0 0 0 1.5px var(--ac,var(--accent))}
+.tpf.sl{height:12px;background:color-mix(in srgb,var(--fc) 36%,var(--fill2));box-shadow:none}
+.tpf.sl:hover,.tpf.sl:focus-visible{height:64px;background:var(--panel);box-shadow:0 0 0 .5px var(--hair2),0 0 0 1.5px color-mix(in srgb,var(--ac,var(--accent)) 50%,transparent)}
+.tpf .sn,.tpf .ft{transition:opacity .2s}
+.tpf.sl .sn,.tpf.sl .ft{opacity:0}
+.tpf.sl:hover .sn,.tpf.sl:hover .ft,.tpf.sl:focus-visible .sn,.tpf.sl:focus-visible .ft{opacity:1}
+.sn{position:absolute;inset:0;padding:0 7px;display:flex;flex-direction:column;gap:4px}
+.sn::before{content:"";flex:none;height:8px;margin:0 -7px 2px;background:color-mix(in srgb,var(--fc) 20%,var(--fill2))}
+.sn i{display:block;flex:none;height:5px;border-radius:3px;background:color-mix(in srgb,var(--fc) 34%,var(--fill2))}
+.sn i.hr{height:15px;border-radius:4px;background:color-mix(in srgb,var(--fc) 52%,var(--fill))}
+.sn i.bb.r{align-self:flex-end;background:color-mix(in srgb,var(--fc) 52%,var(--fill))}
+.ft{position:absolute;left:0;right:0;bottom:0;display:flex;align-items:center;gap:6px;padding:11px 7px 3px;font-size:11px;line-height:14px;background:linear-gradient(transparent,var(--panel) 58%)}
+.ft .t{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:550}
+.ft .m{font-size:10px}
+.tpf .pm{position:absolute;top:10px;right:6px}
+.tpg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:0 0 0 10px}
+.tpg .tpf{margin:0}
+.tpg .tpf::before{content:"";position:absolute;left:0;right:0;top:0;height:2px;z-index:2;background:var(--sc)}
+.tpg .ft{font-size:10px;padding:10px 5px 3px}
+.tpg .ft .m{display:none}
+.tpg .sn{padding:0 5px}
+.tpg .sn::before{margin:0 -5px 2px}
+.tps{position:absolute;right:3px;top:44px;bottom:12px;width:12px;z-index:4;touch-action:none;cursor:ns-resize}
+.tps::before{content:"";position:absolute;left:5.5px;top:0;bottom:0;width:1px;background:var(--hair2)}
+.tps .sg{position:absolute;left:1px;top:0;width:10px;height:26px;border-radius:5px;background:var(--panel);box-shadow:0 0 0 .5px var(--hair2),0 1px 3px rgba(0,0,0,.25)}
+.tps .sg b{position:absolute;right:15px;top:5px;padding:0 7px;border-radius:99px;background:var(--toast);color:var(--toastink);font-size:11px;line-height:16px;font-weight:600;white-space:nowrap;opacity:0;transform:translateX(4px);pointer-events:none;transition:opacity .15s,transform .2s}
+.tps:hover .sg b,.tps.on .sg b{opacity:1;transform:none}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+<style>html,body{margin:0}</style>
+</head>
+<body>
+
+<div class="page">
+  <header class="head">
+    <div>
+      <h1>Mini sidebar directions</h1>
+      <p>Two rounds of sidebar ideas. Round 1 folds Day, Stacks and Arc-style tabs into one list (five directions). Round 2 is bolder: four sidebars that each do one thing a tab list cannot. Same sample workspace throughout. Click around.</p>
+    </div>
+    <div class="seg" id="appearance" role="group" aria-label="Appearance">
+      <button type="button" data-theme-set="light" aria-pressed="false">Light</button>
+      <button type="button" data-theme-set="dark" aria-pressed="false">Dark</button>
+      <button type="button" data-theme-set="auto" aria-pressed="true">Auto</button>
+    </div>
+  </header>
+
+  <div class="seg rounds" id="rounds" role="group" aria-label="Design round">
+    <button type="button" data-round="2" aria-pressed="true">Round 2 · Bold</button>
+    <button type="button" data-round="1" aria-pressed="false">Round 1</button>
+  </div>
+  <nav class="seg dirs r2" id="dirs2" role="tablist" aria-label="Round 2 concept">
+    <button type="button" role="tab" data-dir="rooms"><b>F</b>Rooms</button>
+    <button type="button" role="tab" data-dir="lanes"><b>G</b>Lanes</button>
+    <button type="button" role="tab" data-dir="journal"><b>H</b>Journal</button>
+    <button type="button" role="tab" data-dir="tape"><b>I</b>Tape</button>
+  </nav>
+  <nav class="seg dirs" id="dirs" role="tablist" aria-label="Round 1 direction" hidden>
+    <button type="button" role="tab" data-dir="combined"><b>E</b>Thread + Lens</button>
+    <button type="button" role="tab" data-dir="thread"><b>A</b>Thread</button>
+    <button type="button" role="tab" data-dir="deck"><b>B</b>Deck</button>
+    <button type="button" role="tab" data-dir="ribbon"><b>C</b>Ribbon</button>
+    <button type="button" role="tab" data-dir="lens"><b>D</b>Lens</button>
+  </nav>
+
+  <div class="scnrow" id="scnRow" hidden>
+    <span id="scnL">Scenario</span>
+    <div class="scnwrap"><div class="seg" id="scn" role="group" aria-labelledby="scnL">
+      <button type="button" data-scn="browser" aria-pressed="true">Browser</button>
+      <button type="button" data-scn="notes" aria-pressed="false">Notes</button>
+      <button type="button" data-scn="agent" aria-pressed="false">Agent</button>
+      <button type="button" data-scn="split" aria-pressed="false">Split: Browser + Notes</button>
+      <button type="button" data-scn="split3" aria-pressed="false">Split: 3 panes</button>
+    </div></div>
+  </div>
+
+  <main class="stage" role="tabpanel">
+    <div class="win" id="win">
+      <aside class="sb" id="sb" aria-label="Sidebar mock">
+        <div class="band">
+          <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
+          <button class="ws" type="button" data-toast="Workspace switcher is not wired in this mock"><span class="mosaic" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="t">Personal</span><span data-ic="chevD"></span></button>
+          <span class="grow"></span>
+          <button class="ib" type="button" aria-label="Sidebar menu" data-toast="Sidebar menu is not wired in this mock" data-ic="more"></button>
+        </div>
+        <div class="sb-top">
+          <button class="search" type="button" data-toast="Search is not wired in this mock"><span data-ic="search"></span><span class="t">Search, open or ask</span><kbd>⌘K</kbd></button>
+          <div class="apph" id="appHead" hidden></div>
+          <div class="pmap" id="pmap" role="group" aria-label="Open panes" hidden></div>
+          <div class="seg lens" id="lensSlot" role="group" aria-label="Group by" hidden></div>
+          <div class="pins" id="pins"></div>
+        </div>
+        <div class="body" id="body"></div>
+        <div class="foot">
+          <button class="ib" type="button" aria-label="Agent" data-toast="Agent: 1 run working, 1 waiting for you" data-ic="spark"><i class="dot"></i></button>
+          <button class="ib" type="button" aria-label="Library" data-toast="Library is not wired in this mock" data-ic="book"></button>
+          <button class="ib" type="button" aria-label="Settings" data-toast="Settings is not wired in this mock" data-ic="sliders"></button>
+          <span class="grow"></span>
+          <button class="me" type="button" data-toast="Account is not wired in this mock"><span class="avatar" aria-hidden="true"></span>Vinny</button>
+        </div>
+        <div class="toast" id="toast" role="status" aria-live="polite"></div>
+      </aside>
+      <section class="pane" id="pane" aria-label="Page preview">
+        <div class="tb" id="tb">
+          <button class="ib" type="button" aria-label="Back" data-ic="back"></button>
+          <button class="ib" type="button" aria-label="Forward" data-ic="fwd"></button>
+          <div class="addr"><span data-ic="lock"></span><span id="addr"></span></div>
+          <button class="ib" type="button" aria-label="Share" data-ic="share"></button>
+        </div>
+        <div class="pg" id="pg"></div>
+        <div class="cols" id="cols" hidden></div>
+      </section>
+    </div>
+  </main>
+
+  <section class="notes" aria-live="polite">
+    <div class="nh"><h2 id="nTitle"></h2><span class="badge" id="nRec" hidden>Recommended</span></div>
+    <p id="nIdea"></p>
+    <div class="cov" id="nCov" hidden>Covers</div>
+    <dl class="takes" id="nTakes"></dl>
+    <p class="bt" id="nBestWrap"><b>Best for:</b> <span id="nBest"></span></p>
+    <p class="bt"><b>Trade-off:</b> <span id="nTrade"></span></p>
+    <p class="bt" id="nTryWrap" hidden><b>Try:</b> <span id="nTry"></span></p>
+  </section>
+  <p class="foot-note">Sample content. Mock only; nothing here is wired to Mini yet.</p>
+</div>
+
+<script>
+{
+const $=(s,r=document)=>r.querySelector(s);
+const $$=(s,r=document)=>Array.from(r.querySelectorAll(s));
+const RM=!!(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches);
+const EASE='cubic-bezier(.2,.8,.2,1)';
+const P=(h,m=0)=>h*60+m, NOW=P(14,40);
+
+/* ---------- sample workspace (one data object for all five directions) ---------- */
+const D={
+  workspace:'Personal',
+  favs:[
+    {id:'f:mail',title:'Mail',l:'M',c:'#4d8ff0',url:'mini://mail',badge:3},
+    {id:'f:cal',title:'Calendar',l:'C',c:'#d9783f',url:'mini://calendar'},
+    {id:'f:gh',title:'GitHub',l:'G',c:'#3b414d',url:'github.com/mini/mini-platform'},
+    {id:'f:chat',title:'Chat',l:'C',c:'#3fa56b',url:'mini://chat'},
+    {id:'f:notes',title:'Notes',l:'N',c:'#d9a53a',url:'mini://notes'},
+    {id:'f:term',title:'Terminal',l:'T',c:'#4a4f5c',url:'mini://terminal'},
+    {id:'f:agent',title:'Agent',l:'A',c:'#7a5fd0',url:'mini://agent'},
+    {id:'f:music',title:'Music',l:'M',c:'#cc4f86',url:'mini://music'}
+  ],
+  stacks:[
+    {id:'sidebar',name:'Sidebar redesign',short:'Sidebar',color:'blue',live:true,pinned:true,ranges:[[P(13,50),P(14,40)]],tabs:[
+      {id:'pr',title:'PR #212 · sidebar layouts',url:'github.com/mini/mini-platform/pull/212',l:'G',c:'#3b414d',last:P(14,38),kind:'web'},
+      {id:'tsx',title:'Sidebar.tsx',url:'mini://editor/ui/shell/src/frame/Sidebar.tsx',l:'E',c:'#2f9aa6',last:P(14,31),kind:'editor'},
+      {id:'arc',title:'Arc help: Spaces',url:'help.arc.example/spaces',l:'A',c:'#7a61d4',last:P(14,12),kind:'web'},
+      {id:'dn',title:'Day + Stacks notes',url:'mini://notes/day-stacks',l:'N',c:'#d9a53a',last:P(13,50),kind:'notes'}]},
+    {id:'audit',name:'Audit queue',short:'Audit',color:'orange',pinned:true,needs:'Agent wants to push branch audit-batch',ranges:[[P(10),P(11,30)]],tabs:[
+      {id:'es',title:'Elasticsearch bulk API',url:'elastic.co/guide/elasticsearch/reference/bulk',l:'E',c:'#3aa08b',last:P(11,25),kind:'web'},
+      {id:'rb',title:'Ring buffer vs durable queue',url:'blog.example.dev/ring-buffer-vs-durable-queue',l:'R',c:'#c9694f',last:P(10,50),kind:'web'},
+      {id:'ad',title:'ADMP audit design',url:'mini://notes/admp-audit-design',l:'N',c:'#d9a53a',last:P(10,12),kind:'notes'}]},
+    {id:'webkit',name:'WebKitGTK build',short:'WebKit',color:'green',ranges:[[P(11,30),P(12,30)]],tabs:[
+      {id:'wk',title:'webkit2gtk-4.1 docs',url:'webkitgtk.org/reference/webkit2gtk-4.1',l:'W',c:'#3f78d8',last:P(12,28),kind:'web'},
+      {id:'wry',title:'wry issue #1208',url:'github.com/tauri-apps/wry/issues/1208',l:'G',c:'#3b414d',last:P(12,10),kind:'web'},
+      {id:'lp',title:'Linux packaging',url:'mini://notes/linux-packaging',l:'N',c:'#d9a53a',last:P(11,45),kind:'notes'}]},
+    {id:'prep',name:'Interview prep',short:'Prep',color:'purple',ranges:[[P(9),P(9,40)]],tabs:[
+      {id:'ts',title:'Two Sum · Blind 75',url:'practice.example/problems/two-sum',l:'T',c:'#d9923a',last:P(9,35),kind:'web'},
+      {id:'bfs',title:'Graph BFS patterns',url:'patterns.example/graph-bfs',l:'G',c:'#5a7d3a',last:P(9,12),kind:'web'}]}
+  ],
+  loose:[
+    {id:'hn',title:'Hacker News',url:'news.ycombinator.com',l:'Y',c:'#e07a2f',last:P(14,25),kind:'web'},
+    {id:'yt',title:'YouTube · WWDC session',url:'video.example/watch?v=wwdc-session',l:'V',c:'#cf4a4a',last:P(13,58),kind:'web'},
+    {id:'wx',title:'Weather',url:'weather.example/local',l:'W',c:'#4e9ad9',last:P(14,36),kind:'web'}
+  ],
+  runs:[
+    {id:'r1',stack:'sidebar',name:'Summarising 6 PRs',lines:['Summarising 6 PRs','Summarising 6 PRs · reading #212','Summarising 6 PRs · 3 of 6 done','Summarising 6 PRs · drafting digest'],pct:60},
+    {id:'r2',stack:'audit',name:'Push audit-batch',lines:['Waiting for approval: push audit-batch'],needs:true}
+  ],
+  later:[{title:"Reply to Priya's review",when:'Tonight'},{title:'Read Liquid Glass HIG',when:'Tomorrow 9:00'}],
+  /* items that live in an app but in no stack (only direction E lists them) */
+  notesX:[{id:'sn',title:'Standup Dec 3',url:'mini://notes/standup-dec-3',l:'N',c:'#d9a53a',last:P(14,20),kind:'notes',appId:'notes'}],
+  agent:[
+    {id:'ch1',title:'Chat: sidebar ideas',url:'mini://agent/chat/sidebar-ideas',l:'A',c:'#26a8b5',last:P(14,32),kind:'chat',appId:'agent'},
+    {id:'se1',title:'Session: Mini repo',url:'mini://agent/session/mini-repo',l:'A',c:'#26a8b5',last:P(13,20),kind:'session',appId:'agent'}]
+};
+const NOTES={
+  combined:{t:'E · Thread + Lens',rec:true,idea:"Thread's timeline is the home view. One tap re-sorts the same rows by stack or as a flat tab list, and they slide into place, so you never lose track of a tab. It also adapts: the sidebar follows the open app (its header and quick actions, a default lens and an accent, with other apps' rows stepping back) and follows split panes (a map of the panes above the list, and a column mark on every row that is on screen).",day:'The spine, Now marker, earlier hours folding, Later',stacks:'Beads, the Stacks lens, Tidy',arc:'Favourites, rows, the Tabs lens',best:'One sidebar that still lets you see your work three ways.',trade:'One more control at the top than plain Thread.',try:'The scenario switcher above the window: Browser, Notes and Agent change the app header, the default lens and which rows step back; Split: Browser + Notes and Split: 3 panes add the pane map and the column marks. Click a pane or a map cell to move focus, click another lens to keep it for that app, or drag a row onto a map cell (mouse) to swap that pane.'},
+  thread:{t:'A · Thread',idea:'Stacks hang on a single time spine, newest at the top. The stack you are in is open; the others fold to one row each and fade as the day goes on. Tap Now to open the 24-hour ribbon from Ribbon and scrub back through the day.',day:'The spine and Now marker, earlier hours fade and fold',stacks:'Each stack is one bead on the spine; the focused one opens',arc:'Rows, folders, favourites grid',best:'People who work in a few stacks a day and want to see when they last touched each one.',trade:'Time order means a stack moves down the spine once you leave it.'},
+  deck:{t:'B · Deck',idea:'Each stack is a card you swipe between, like Arc spaces. The current card holds its tabs and agent run; its neighbours peek at the edges, and a dock of chips jumps straight to any stack.',day:'A small "active today" strip in each card\'s header',stacks:'The deck itself; neighbouring cards peek at the edges',arc:'Tabs inside the card, pinned favourites above the deck',best:'Working on one stack at a time with nothing else in view.',trade:'Hides every stack but one, and the swipe overlaps the gesture already used for workspaces.'},
+  ribbon:{t:'C · Ribbon',idea:'A 24-hour ribbon on top drives the list below it. Bars show activity per hour, coloured by stack. Drag the window back in time to see what was open, then restore that set in one click.',day:'The ribbon: activity per hour, coloured by stack; drag back in time to see and restore what was open',stacks:'Stacks under the ribbon as coloured groups',arc:'Folder rows',best:'"What was I doing at 10?" and putting a whole earlier set of tabs back.',trade:'The ribbon costs about 60 px of height, and quiet hours leave the list nearly empty.'},
+  lens:{t:'D · Lens',idea:'One list, three groupings, one tap apart. Switching between Tabs, Stacks and Day keeps the same rows and moves them to their new place instead of swapping the whole page.',day:'"Day" lens',stacks:'"Stacks" lens',arc:'"Tabs" lens; rows morph between groupings instead of the page swapping',best:'The smallest change from today, and the easiest to explain.',trade:'Keeps the choose-a-mode problem: people still have to pick how to see their work.'}
+};
+
+/* ---------- helpers ---------- */
+const lastOf=s=>s.ranges[s.ranges.length-1][1], firstOf=s=>s.ranges[0][0];
+const h12=m=>((Math.floor(m/60)+11)%12)+1, mm=m=>String(m%60).padStart(2,'0');
+const ap=m=>(m>=720&&m<1440)?'PM':'AM';
+const clk=m=>h12(m)+':'+mm(m);
+const hr=h=>(((h+11)%12)+1)+' '+(h>=12?'PM':'AM');
+const sh=m=>m%60?h12(m)+':'+mm(m):String(h12(m));
+const rng=(a,b)=>sh(a)+'–'+sh(b);
+const rngL=(a,b)=>clk(a)+(ap(a)!==ap(b)?' '+ap(a):'')+'–'+clk(b)+' '+ap(b);
+const dur=m=>m<60?m+' min':(Math.floor(m/60)+' h'+(m%60?' '+(m%60)+' min':''));
+const SC=s=>`var(--c-${s.color})`;
+const ov=(s,w)=>s.ranges.some(r=>Math.min(r[1],w.e)-Math.max(r[0],w.s)>=1);
+const ovMin=(s,a,b)=>s.ranges.reduce((n,r)=>n+Math.max(0,Math.min(r[1],b)-Math.max(r[0],a)),0);
+const SBY={};D.stacks.forEach(s=>SBY[s.id]=s);
+const REC=D.stacks.slice().sort((a,b)=>lastOf(b)-lastOf(a));
+const LOOSE={id:'loose',name:'Loose tabs',short:'Loose',color:'gray',ranges:[],tabs:D.loose};
+const DECK=REC.concat([LOOSE]);
+
+const ALL={};
+D.favs.forEach(f=>ALL[f.id]=Object.assign({kind:'app'},f));
+D.stacks.forEach(s=>s.tabs.forEach(t=>{t.stack=s.id;t.sc=SC(s);ALL[t.id]=t}));
+D.loose.forEach(t=>{t.stack=null;t.sc='transparent';ALL[t.id]=t});
+const ALLTABS=[].concat(...D.stacks.map(s=>s.tabs),D.loose);
+
+/* ---------- E: apps, per-app items, scenarios ---------- */
+const APPS={
+  browser:{name:'Browser',l:'B',c:'#4f7fe0',v:'var(--c-blue)',lens:'day',acts:[['plus','New tab'],['undo','Reopen closed tab'],['down','Downloads']]},
+  notes:{name:'Notes',l:'N',c:'#d9a53a',v:'var(--c-amber)',lens:'stacks',acts:[['edit','New note'],['cal','Daily note'],['search','Search notes']]},
+  agent:{name:'Agent',l:'A',c:'#26a8b5',v:'var(--c-teal)',lens:'tabs',acts:[['chat','New chat'],['play','Runs'],['rules','Rules']]}
+};
+ALLTABS.forEach(t=>{t.appId=t.kind==='notes'?'notes':'browser'});
+D.favs.forEach(f=>{ALL[f.id].appId=f.id==='f:notes'?'notes':f.id==='f:agent'?'agent':'browser'});
+D.notesX.concat(D.agent).forEach(t=>{t.stack=null;t.sc='transparent';t.grp='extras';ALL[t.id]=t});
+D.runs.forEach(r=>{ALL['run:'+r.id]={id:'run:'+r.id,title:'Run: '+r.name,url:'mini://agent/run/'+r.id,l:'A',c:APPS.agent.c,kind:'run',appId:'agent',stack:r.stack}});
+/* in Stacks, an app's own items (in no stack) form a group of their own, pseudo-stacks that reuse the stack helpers */
+const APPGRP={notes:{id:'app-notes',name:'Notes',color:'amber',app:'notes',tabs:D.notesX},agent:{id:'app-agent',name:'Agent',color:'teal',app:'agent',tabs:D.agent}};
+const SCN={
+  browser:{hash:'combined',focus:0,panes:[{app:'browser',item:'pr',w:1}]},
+  notes:{hash:'combined-notes',focus:0,panes:[{app:'notes',item:'dn',w:1}]},
+  agent:{hash:'combined-agent',focus:0,panes:[{app:'agent',item:'ch1',w:1}]},
+  split:{hash:'combined-split',focus:0,panes:[{app:'browser',item:'pr',w:1.4},{app:'notes',item:'dn',w:1}]},
+  split3:{hash:'combined-split3',focus:0,panes:[{app:'browser',item:'pr',w:1.2},{app:'notes',item:'dn',w:1},{app:'agent',item:'ch1',w:.9}]}
+};
+const SCN_BY_HASH=Object.create(null);Object.keys(SCN).forEach(k=>SCN_BY_HASH[SCN[k].hash]=k);
+
+/* ---------- icons ---------- */
+const I={
+  search:'<circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/>',
+  chevD:'<path d="M3.5 6L8 10.5 12.5 6"/>',
+  more:'<circle cx="3.5" cy="8" r="1.1" fill="currentColor" stroke="none"/><circle cx="8" cy="8" r="1.1" fill="currentColor" stroke="none"/><circle cx="12.5" cy="8" r="1.1" fill="currentColor" stroke="none"/>',
+  back:'<path d="M9.5 3.5L5 8l4.5 4.5"/>',fwd:'<path d="M6.5 3.5L11 8l-4.5 4.5"/>',
+  share:'<path d="M8 2.5v7M5.5 5L8 2.5 10.5 5"/><path d="M4.5 7.5H4a1 1 0 0 0-1 1v4a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1v-4a1 1 0 0 0-1-1h-.5"/>',
+  lock:'<rect x="3.5" y="7" width="9" height="6.5" rx="1.5"/><path d="M5.5 7V5.5a2.5 2.5 0 0 1 5 0V7"/>',
+  spark:'<path d="M8 2.5c.5 3 1.5 4 4.5 5.5-3 1.5-4 2.5-4.5 5.5C7.5 10.5 6.5 9.5 3.5 8 6.5 6.5 7.5 5.5 8 2.5z"/>',
+  book:'<path d="M3 3.5h4a1 1 0 0 1 1 1V13a1 1 0 0 0-1-1H3z"/><path d="M13 3.5H9a1 1 0 0 0-1 1V13a1 1 0 0 1 1-1h4z"/>',
+  sliders:'<path d="M3 5h1.3M7.7 5H13M3 11h5M12 11h1"/><circle cx="6" cy="5" r="1.7"/><circle cx="10" cy="11" r="1.7"/>',
+  wand:'<path d="M3 13l7-7"/><path d="M9 4.5L11.5 7"/><path d="M12.5 2.5v2M11.5 3.5h2M5 2.5v1.6M4.2 3.3h1.6"/>',
+  folder:'<path d="M2.5 5a1 1 0 0 1 1-1H6l1.3 1.5h5.2a1 1 0 0 1 1 1V11.5a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1z"/>',
+  clock:'<circle cx="8" cy="8" r="5.5"/><path d="M8 5v3.2l2 1.4"/>',
+  x:'<path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/>',
+  plus:'<path d="M8 3.5v9M3.5 8h9"/>',
+  chevL:'<path d="M10 3.5L5.5 8 10 12.5"/>',chevR:'<path d="M6 3.5L10.5 8 6 12.5"/>',
+  wave:'<path d="M3 11V8M6 11V5M9 11V7M12 11V4"/>',
+  undo:'<path d="M4.5 6.5H10a3 3 0 0 1 0 6H6.5"/><path d="M6.5 3.5l-3 3 3 3"/>',
+  down:'<path d="M8 3v7M5 7.5l3 3 3-3"/><path d="M3.5 13h9"/>',
+  edit:'<path d="M3 13l.7-2.8 6.6-6.6a1.3 1.3 0 0 1 1.8 0l.3.3a1.3 1.3 0 0 1 0 1.8L5.8 12.3z"/><path d="M9.2 4.8l2 2"/>',
+  cal:'<rect x="2.5" y="3.5" width="11" height="10" rx="2"/><path d="M2.5 6.5h11M5.5 2v3M10.5 2v3"/>',
+  chat:'<path d="M3 5a1.5 1.5 0 0 1 1.5-1.5h7A1.5 1.5 0 0 1 13 5v4.5a1.5 1.5 0 0 1-1.5 1.5H7.5L4.5 13.5V11A1.5 1.5 0 0 1 3 9.5z"/>',
+  play:'<circle cx="8" cy="8" r="5.5"/><path d="M6.8 5.8l3.4 2.2-3.4 2.2z"/>',
+  rules:'<path d="M6 4.5h7M6 8h7M6 11.5h7"/><path d="M3 4.5h.01M3 8h.01M3 11.5h.01"/>',
+  grid:'<rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/>',
+  lanes:'<rect x="2.5" y="3" width="4" height="10" rx="1.2"/><rect x="9.5" y="3" width="4" height="10" rx="1.2"/>'
+};
+const ic=(n,s=16)=>`<svg class="ic" width="${s}" height="${s}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[n]}</svg>`;
+
+/* ---------- state ---------- */
+const st={dir:'combined',tab:'pr',open:'sidebar',laterOpen:false,ribbonOpen:false,looseOpen:false,earlierOpen:false,
+  lensBy:{lens:'tabs'},deck:0,win:{s:NOW-60,e:NOW},
+  userLens:{},extrasOpen:undefined,e:{scn:'browser',dirty:false,focus:0,panes:[]},
+  fold:{'lens:audit':true,'lens:earlier':true,'lens:dearlier':true,'lensS:prep':true,'eS:audit':true,'eS:webkit':true,'eS:prep':true,'eS:loose':true,'eT:earlier':true,'eS:app-notes':true,'eS:app-agent':true}};
+/* E's adaptive state: st.e holds the scenario's panes (app, item, width weight) and which one is focused;
+   the lens is the person's own choice for the focused app, else that app's default (st.userLens) */
+const E_=()=>st.dir==='combined';
+const focusApp=()=>st.e.panes[st.e.focus].app, focusItem=()=>st.e.panes[st.e.focus].item;
+const onScr=a=>st.e.panes.some(p=>p.app===a), paneIdx=id=>st.e.panes.findIndex(p=>p.item===id);
+const lensOf=d=>d==='combined'?(st.userLens[focusApp()]||APPS[focusApp()].lens):st.lensBy[d];
+const curSel=()=>E_()?focusItem():R2_()?r2Item():st.tab;
+const isDay=()=>st.dir==='thread'||(st.dir==='combined'&&lensOf('combined')==='day');
+const sb=$('#sb'),body=$('#body');
+let tT=0,liveN=0,rbKey='',flipN=0,colSig='',mapSig='';
+/* open the groups that hold what is on screen, so a pane's row is never hidden in a folded group */
+function revealOnScreen(){
+  st.e.panes.forEach(p=>{
+    const t=ALL[p.item];if(!t)return;
+    const k=t.stack?'eS:'+t.stack:t.grp?'eS:app-'+t.appId:D.loose.some(l=>l.id===t.id)?'eS:loose':null;
+    if(k)st.fold[k]=false;
+    if(APPGRP[p.app])st.fold['eS:app-'+p.app]=false;
+  });
+}
+function loadScn(k){
+  const s=SCN[k];
+  st.e={scn:k,dirty:false,focus:s.focus,panes:s.panes.map(p=>Object.assign({},p))};
+  st.tab=focusItem();st.extrasOpen=undefined;
+  const t=ALL[st.tab];if(t&&t.stack)st.open=t.stack;
+  revealOnScreen();
+}
+loadScn('browser');
+
+/* ================= ROUND 2: shared data and window model =================
+   Round 2 has four concepts (F Rooms, G Lanes, H Journal, I Tape). They share one window model, st.r:
+   the current ROOM (one per stack: a saved arrangement of panes), which pane is focused, and whether the
+   window is "zoomed" on that pane. The five scenarios map onto it as simply as possible:
+     Browser -> Sidebar redesign, zoomed on its Browser pane      Split: Browser + Notes -> Interview prep (Browser | Notes)
+     Notes   -> Audit queue, zoomed on its Notes pane             Split: 3 panes        -> Audit queue (Browser | Notes | Agent)
+     Agent   -> Audit queue, zoomed on its Agent pane
+   "Zoomed" means the window shows only the focused pane while the sidebar still knows the whole room.
+   Clicking a room in Rooms un-zooms and shows all of that room's panes. All four concepts read the same
+   st.r, so switching concept keeps the window as it is. */
+APPS.editor={name:'Editor',l:'E',c:'#8a70cf',v:'var(--c-purple)',lens:'day',acts:[]};
+const R2=['rooms','lanes','journal','tape'];
+/* items only round 2 uses: more editor files for the Sidebar room and a checklist note for Interview prep (in no round-1 list) */
+const R2X=[];
+[{id:'smts',title:'sidebarModel.ts',url:'mini://editor/ui/shell/src/state/sidebarModel.ts',l:'E',c:'#2f9aa6',last:P(14,18),kind:'editor',stack:'sidebar'},
+ {id:'lyts',title:'layout.ts',url:'mini://editor/ui/shell/src/state/layout.ts',l:'E',c:'#2f9aa6',last:P(13,58),kind:'editor',stack:'sidebar'},
+ {id:'bp',title:'Blind 75 checklist',url:'mini://notes/blind-75-checklist',l:'N',c:'#d9a53a',last:P(9,30),kind:'notes',stack:'prep'}
+].forEach(t=>{t.appId=t.kind==='notes'?'notes':'editor';t.sc=SC(SBY[t.stack]);ALL[t.id]=t;R2X.push(t)});
+ALL['run:r1'].last=NOW;ALL['run:r2'].last=P(11,28);
+const r2App=t=>t.kind==='editor'?'editor':t.appId;
+const tabsOf=s=>s.tabs.concat(R2X.filter(x=>x.stack===s.id));
+/* a room is a stack's saved arrangement: panes left to right, w is the width weight */
+const ROOMS={
+  sidebar:{panes:[{app:'browser',item:'pr',w:1.3},{app:'editor',item:'tsx',w:1}]},
+  audit:{panes:[{app:'browser',item:'es',w:1.2},{app:'notes',item:'ad',w:1},{app:'agent',item:'run:r2',w:.9}]},
+  webkit:{panes:[{app:'browser',item:'wk',w:1}]},
+  prep:{panes:[{app:'browser',item:'ts',w:1},{app:'notes',item:'bp',w:1}]}
+};
+/* visits today = when each tab was last touched, plus when the stretch began */
+const VIS={};D.stacks.forEach(s=>{VIS[s.id]=Array.from(new Set([firstOf(s)].concat(tabsOf(s).map(t=>t.last)))).sort((a,b)=>a-b)});
+const R2SCN={
+  browser:{room:'sidebar',focus:0,zoom:true},notes:{room:'audit',focus:1,zoom:true},agent:{room:'audit',focus:2,zoom:true},
+  split:{room:'prep',focus:0},split3:{room:'audit',focus:0}
+};
+const R2SFX={browser:'',notes:'-notes',agent:'-agent',split:'-split',split3:'-split3'};
+const R2_=()=>R2.includes(st.dir);
+const AD=()=>E_()||R2_();
+st.r={scn:'browser',room:'sidebar',zoom:true,dirty:false,flat:false,zip:false,every:false,sheet:false,prev:null,live:{},vis:{},last:{},notes:[],noteN:0,draft:''};
+function loadScn2(k){
+  const s=R2SCN[k],r=st.r;
+  r.scn=k;r.room=s.room;r.zoom=!!s.zoom;r.dirty=false;r.flat=false;r.zip=false;r.every=false;r.sheet=false;r.prev=null;
+  D.stacks.forEach(x=>{r.live[x.id]={panes:ROOMS[x.id].panes.map(p=>Object.assign({},p)),focus:0};r.vis[x.id]=VIS[x.id].slice();r.last[x.id]=lastOf(x)});
+  r.live[s.room].focus=s.focus;r.last[s.room]=NOW;
+}
+loadScn2('browser');
+const rm=()=>st.r.live[st.r.room];
+const r2Item=()=>rm().panes[rm().focus].item, r2FocusApp=()=>rm().panes[rm().focus].app;
+/* what the window shows: the whole room, or only its focused pane while zoomed */
+const r2Win=()=>{const m=rm();return st.r.zoom&&m.panes.length>1?{panes:[m.panes[m.focus]],focus:0}:{panes:m.panes,focus:m.focus}};
+const onScr2=a=>r2Win().panes.some(p=>p.app===a);
+const winPanes=()=>E_()?st.e.panes:R2_()?r2Win().panes:[];
+const winFocus=()=>E_()?st.e.focus:R2_()?r2Win().focus:0;
+/* a pane glyph for rows that are on screen (Journal chips, Tape frames) and for a room's own tabs (Rooms) */
+const winMark=id=>{const w=r2Win(),n=w.panes.length,i=w.panes.findIndex(p=>p.item===id);return n>1&&i>=0?pmark(i,n,w.focus):''};
+const roomMark=id=>{
+  const m=rm(),n=m.panes.length,t=ALL[id];if(n<2||!t||t.stack!==st.r.room)return '';
+  let i=m.panes.findIndex(p=>p.item===id);if(i<0)i=m.panes.findIndex(p=>p.app===r2App(t));
+  return i>=0?pmark(i,n,m.focus):'';
+};
+/* short names for chips, lane headers and the like */
+const JT={pr:'PR #212',tsx:'Sidebar.tsx',arc:'Arc help: Spaces',dn:'Day + Stacks notes',es:'Elasticsearch bulk API',rb:'Ring buffer vs durable queue',ad:'ADMP audit design',wk:'webkit2gtk docs',wry:'wry #1208',lp:'Linux packaging',ts:'Two Sum',bfs:'Graph BFS patterns',hn:'Hacker News',yt:'WWDC session',wx:'Weather',smts:'sidebarModel.ts',lyts:'layout.ts',bp:'Blind 75 checklist',sn:'Standup Dec 3',ch1:'Chat: sidebar ideas',se1:'Session: Mini repo','run:r1':'summarising 6 PRs','run:r2':'push audit-batch'};
+const jt=id=>JT[id]||(ALL[id]&&ALL[id].title)||id;
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const tmin=m=>clk(m)+' '+ap(m);
+st.last={1:'combined',2:'rooms'};
+const NOTES2={
+  rooms:{t:'F · Rooms',rec:'My pick',
+    idea:`The sidebar is a miniature of your screen. A stack is not a folder of tabs but a room: a saved arrangement of panes, Browser beside Editor say. Each room is drawn as a tiny diagram of its split, and clicking one rebuilds the whole screen. The room you are in sits on top, drawn large, and is the pane map.`,
+    tl:`Rooms are ordered by when you were last in them, each with a small visit strip.`,
+    gr:`Rooms are the groups; tabs live in the pane that showed them.`,
+    fl:`Pull down past the top (or ⌘-click a room, or use All tabs) to flatten every tab of every room into one list.`,
+    ap:`The focused pane's cell is lit and its tabs list first under the miniature.`,
+    sp:`The miniature is the split: drag a row onto a half to open it there, drag a cell edge to resize.`,
+    try:`Click another room and watch its miniature grow into the top slot as the screen rebuilds. Drag the edge between two cells to resize the panes, drag a tab row onto the left or right half of a cell, flip All tabs (or pull the list down), or step through the scenarios above the window.`,
+    trade:`A room is a saved layout, so every stack now has to remember its panes, which Mini does not store yet.`},
+  lanes:{t:'G · Lanes',
+    idea:`The sidebar splits the way the screen splits. One pane: one lane. Two panes: the sidebar divides into two narrow lanes, each sitting above its pane's side and listing that pane's own trail (back history plus tabs opened from it) as a thread. Merge panes and the lanes zip back together.`,
+    tl:`Each lane is a trail in time, newest at top.`,
+    gr:`Lanes group by where things are on screen; stacks show as coloured lane segments.`,
+    fl:`One lane (a single pane) is the flat list; Zip and Unzip merge and split the lanes.`,
+    ap:`The focused lane widens, and its app's accent runs down it.`,
+    sp:`This is the whole idea.`,
+    try:`Step the scenario from Browser to Split: Browser + Notes to Split: 3 panes and watch the lanes divide. Click a lane or a row to focus its pane, press Zip to merge the lanes into one timeline, and hover a rail segment to see its stack.`,
+    trade:`The most striking to watch, but it gets tight at three panes (about 90 px a lane).`},
+  journal:{t:'H · Journal',
+    idea:`The agent keeps the sidebar as a short running diary of your day, written as plain sentences with your tabs and notes as chips inside them: "Since 1:50 you've been on the sidebar redesign: PR #212 on the left, Sidebar.tsx on the right." Every chip opens the thing, and you can talk back in the margin.`,
+    tl:`The diary is the timeline, a paragraph per stretch of work.`,
+    gr:`Paragraphs are the groups.`,
+    fl:`An "Everything" toggle lists every chip as rows.`,
+    ap:`The paragraph about the focused app is lit and reworded for that app.`,
+    sp:`Chips show which pane they are in; the current paragraph names the split.`,
+    try:`Click a chip to open it. Switch scenarios and read how the top line rewords itself, try Everything, then type in the margin at the bottom and press Enter.`,
+    trade:`The warmest of the four, but it depends on the agent writing it correctly.`},
+  tape:{t:'I · Tape',
+    idea:`Time as a physical scrubber. The sidebar is a vertical film strip of page snapshots, coloured in bands by stack. Scrolling the strip scrubs time; hovering a frame previews that page in the pane behind it, without opening it. Let go to go there.`,
+    tl:`The tape itself.`,
+    gr:`Colour bands along the tape; a band's label folds it.`,
+    fl:`The grid button (or a pinch) turns the tape into a contact sheet of all frames.`,
+    ap:`Frames of the apps that are not on screen become thin slivers that open on hover.`,
+    sp:`Hover-preview goes to the focused pane; each frame on screen shows its pane mark.`,
+    try:`Hover a frame to preview it in the pane behind, and click to open it. Scroll the tape or drag the handle on its right edge to see the time, click a band label to fold it, press Sheet for the contact sheet, and switch scenarios to watch other apps' frames shrink to slivers.`,
+    trade:`The most fun to use, but heavy to build: it needs live page snapshots.`}
+};
+
+/* ---------- shared fragments ---------- */
+const fv=t=>`<span class="fv" style="--fc:${t.c}">${t.l}</span>`;
+const fan=tabs=>`<span class="fan">${tabs.slice(0,3).map((t,i)=>`<i style="--fc:${t.c};--i:${i}"></i>`).join('')}</span>`;
+const selc=id=>curSel()===id?' sel':'';
+/* E only: dim rows whose app is not on screen, mark rows open in a pane, join the focused first pane to the sidebar edge */
+const PN={2:['left','right'],3:['left','middle','right']};
+const pmark=(i,n,fo=st.e.focus)=>{
+  const cw=13/n;let g='<rect x=".5" y=".5" width="13" height="10" rx="2.2"/>';
+  for(let k=1;k<n;k++)g+=`<path d="M${(.5+cw*k).toFixed(2)} .5v10"/>`;
+  g+=`<rect x="${(.5+cw*i+1.4).toFixed(2)}" y="2.4" width="${(cw-2.8).toFixed(2)}" height="6.2" rx="1" fill="currentColor" stroke="none"/>`;
+  const w='In '+PN[n][i]+' pane';
+  return `<span class="pm${fo===i?' f':''}" title="${w}" role="img" aria-label="${w}"><svg class="ic" width="14" height="11" viewBox="0 0 14 11" fill="none" stroke="currentColor" stroke-width="1" aria-hidden="true">${g}</svg></span>`;
+};
+function eBits(id,app){
+  if(R2_())return{c:'',a:` data-app="${app}"`,m:st.dir==='rooms'?roomMark(id):winMark(id)};
+  if(!E_())return{c:'',a:'',m:''};
+  const n=st.e.panes.length,i=n>1?paneIdx(id):-1;
+  return{c:(onScr(app)?'':' dim')+(n>1&&st.e.focus===0&&curSel()===id?' join':''),a:` data-app="${app}"`,m:i>=0?pmark(i,n):''};
+}
+const tabRow=(t,o={})=>{const x=eBits(t.id,t.appId);return `<div class="row tab${selc(t.id)}${x.c}" role="button" tabindex="0" data-act="tab" data-id="${t.id}" data-key="${t.id}"${x.a} style="--sc:${t.sc}">${fv(t)}<span class="t">${t.title}</span>${o.dot&&t.stack?'<i class="sdot"></i>':o.dotAll?'<i class="sdot" style="--sc:var(--c-gray)"></i>':''}${x.m}<span class="m num tab-m">${clk(t.last)}</span><button class="x" type="button" data-act="close" aria-label="Close tab">${ic('x',12)}</button></div>`};
+const runRow=r=>{const x=eBits('run:'+r.id,'agent'),a=AD()?` role="button" tabindex="0" data-act="tab" data-id="run:${r.id}"`:'';return `<div class="run${r.needs?' needs':''}${AD()?selc('run:'+r.id):''}${x.c}"${a} data-key="run:${r.id}"${x.a}><span class="ri">${ic('spark',14)}</span><span class="rt" data-live="${r.id}">${r.lines[0]}</span>${x.m}${r.needs?'<button class="btn acc" type="button" data-act="review">Review</button>':`<span class="m num">${r.pct}%</span><i class="bar" style="--p:${r.pct}%"></i>`}</div>`};
+const runsOf=s=>D.runs.filter(r=>r.stack===s.id).map(runRow).join('');
+const fold=(key,open,inner,cls='')=>`<div class="fold${open?' open':''} ${cls}" data-k="${key}"><div class="fi">${inner}</div></div>`;
+const toast=(msg,ms=2300)=>{const el=$('#toast');el.textContent=msg;el.classList.add('on');clearTimeout(tT);tT=setTimeout(()=>el.classList.remove('on'),ms)};
+const looseTray=(cls='',label)=>`<div class="tray ${cls}"><button class="row" type="button" data-act="loose" data-key="g:loose" aria-expanded="${st.looseOpen}"><span class="fan sq">${D.loose.map((t,i)=>`<i style="--fc:${t.c};--i:${i}"></i>`).join('')}</span><span class="t">${label||D.loose.length+' loose tabs'}</span><span class="chev">${ic('chevD',12)}</span></button><button class="btn" type="button" data-act="tidy"${label?' title="Agent sorts these into rooms"':''}>${ic('wand',13)}Tidy</button></div>`;
+
+/* ---------- pane ---------- */
+function pageHtml(t){
+  let h=`<h3>${t.title}</h3><div class="u">${t.url}</div>`;
+  if(t.kind==='editor'){
+    const w=[34,52,0,64,40,22,70,48,30,0,58,44,26,62,38];
+    h+='<div class="code">'+w.map((x,i)=>`<span>${i+1}</span><div>${x?`<i style="width:${x}%;margin-left:${(i%3)*4}%"></i>`:''}</div>`).join('')+'</div>';
+  }else if(t.kind==='notes'){
+    h+=[80,62,90,48,72,56].map(x=>`<div class="chk"><b></b><div class="sk" style="max-width:${x}%"></div></div>`).join('');
+  }else if(t.kind==='chat'||t.kind==='session'||t.kind==='run'){
+    h+=[['',70],['me',46],['',88],['',60],['me',38]].map(([c,w])=>`<div class="bub ${c}"><div class="sk" style="width:${w}%"></div><div class="sk" style="width:${Math.round(w*.7)}%"></div></div>`).join('');
+  }else if(t.kind==='app'){
+    h+='<div class="cards" style="grid-template-columns:repeat(2,1fr)">'+'<div class="sk card"></div>'.repeat(4)+'</div>';
+  }else{
+    h+='<div class="sk hero"></div>'+[96,92,88,95,60].map(x=>`<div class="sk" style="width:${x}%;max-width:640px"></div>`).join('')+'<div class="cards">'+'<div class="sk card"></div>'.repeat(3)+'</div>';
+  }
+  return h;
+}
+function showTab(id){
+  const t=ALL[id];if(!t)return;
+  $('#addr').textContent=t.url;
+  const pg=$('#pg');pg.innerHTML=pageHtml(t);
+  if(!RM)pg.animate([{opacity:0,transform:'translateY(4px)'},{opacity:1,transform:'none'}],{duration:220,easing:EASE});
+}
+function selectTab(id){
+  st.tab=id;
+  $$('[data-act="tab"]',sb).forEach(el=>el.classList.toggle('sel',el.dataset.id===id));
+  showTab(id);
+}
+
+/* ---------- ribbon (shared by A and C) ---------- */
+function ribbon(){
+  let cols='';
+  for(let h=8;h<16;h++){
+    const segs=REC.slice().reverse().map(s=>{const o=ovMin(s,h*60,h*60+60);return o?`<i style="--sc:${SC(s)};height:${Math.max(3,Math.round(o/60*26))}px"></i>`:''}).join('');
+    cols+=`<div class="rc${h===15?' fut':''}" data-h="${h}"><div class="rs">${segs}</div><span class="rl num">${h===8?'8 AM':h===12?'12 PM':(h>12?h-12:h)}</span></div>`;
+  }
+  return `<div class="rb" aria-label="Today, 8 AM to 4 PM"><div class="rcols">${cols}</div><i class="rnow" style="left:${(NOW-480)/480*100}%"></i><div class="rwin" role="slider" tabindex="0" aria-label="Time window" aria-valuemin="480" aria-valuemax="${NOW}" aria-valuenow="${st.win.s}"><i></i></div></div><div class="rb-meta"><span class="rb-label num"></span><button class="link" type="button" data-act="now" hidden>Back to now</button></div>`;
+}
+function setWin(s){
+  const len=st.win.e-st.win.s;
+  s=Math.max(480,Math.min(NOW-len,Math.round(s/5)*5));
+  if(s===st.win.s)return;
+  st.win={s,e:s+len};winChanged();
+}
+function winChanged(){
+  const L=(st.win.s-480)/480*100,W=(st.win.e-st.win.s)/480*100,txt=rngL(st.win.s,st.win.e);
+  $$('.rwin',sb).forEach(w=>{w.style.left=L+'%';w.style.width=W+'%';w.setAttribute('aria-valuenow',st.win.s);w.setAttribute('aria-valuetext',txt)});
+  $$('.rb-label',sb).forEach(el=>el.textContent='Showing '+txt);
+  $$('[data-act="now"]',sb).forEach(el=>el.hidden=st.win.e>=NOW);
+  if(st.dir==='ribbon')ribbonList();
+  if(isDay())applyThreadWin();
+}
+function applyThreadWin(){
+  $$('.br',sb).forEach(el=>el.classList.toggle('off',st.ribbonOpen&&!ov(SBY[el.dataset.stack],st.win)));
+}
+
+/* ---------- A  Thread ---------- */
+function stackBody(s){return s.tabs.map(t=>tabRow(t)).join('')+runsOf(s)}
+function stackRow(s,label,op,last){
+  const open=st.open===s.id,a=firstOf(s),b=lastOf(s),r=rng(a,b);
+  return `<div class="tl br${open?' open':''}${s.live?' live':''}${last?' last':''}" data-stack="${s.id}" style="--sc:${SC(s)};--op:${op}">
+    <div class="g"><i class="sp"></i><span class="lb">${label}</span><i class="bead"></i>${s.needs?'<i class="nb"></i>':''}</div>
+    <div class="ct"><button class="row" type="button" data-act="stack" data-id="${s.id}" data-key="g:${s.id}" aria-expanded="${open}" ${s.needs?`title="${s.needs}"`:''}>
+      <span class="t">${s.name}</span>${s.needs?'<span class="need-pill">Needs you</span>':fan(s.tabs)}
+      <span class="m num mc">${s.needs?r:s.tabs.length+' · '+r}</span><span class="m num mo">${r}</span></button>
+      ${fold('st:'+s.id,open,stackBody(s))}</div></div>`;
+}
+const laterBlock=()=>`<button class="later-pill" type="button" data-act="later" data-key="later" aria-expanded="${st.laterOpen}">${ic('clock',14)}<span>Later · ${D.later.length}</span><span class="chev">${ic('chevD',12)}</span></button>`+
+  fold('later',st.laterOpen,'<div class="later-list">'+D.later.map(l=>`<div class="row later" role="button" tabindex="0" data-toast="Snoozed: wakes ${l.when.toLowerCase()}"><span class="t">${l.title}</span><span class="m num">${l.when}</span></div>`).join('')+'</div>');
+/* E only: items that live in an app but in no stack (a note, a chat, a session) */
+function extrasTray(){
+  const xs=D.notesX.concat(D.agent),open=st.extrasOpen===undefined?xs.some(t=>paneIdx(t.id)>=0):st.extrasOpen;
+  return `<div class="tl"><div class="g"><i class="sp"></i></div><div class="ct"><div class="tray"><button class="row" type="button" data-act="extras" data-key="g:extras" aria-expanded="${open}"><span class="fan sq">${xs.map((t,i)=>`<i style="--fc:${t.c};--i:${i}"></i>`).join('')}</span><span class="t">Notes &amp; chats · ${xs.length}</span><span class="chev">${ic('chevD',12)}</span></button></div></div></div>`
+    +fold('extras',open,`<div class="tl sub"><div class="g"><i class="sp"></i></div><div class="ct">${xs.map(t=>tabRow(t)).join('')}</div></div>`);
+}
+function thread(){
+  const recent=REC.filter(s=>lastOf(s)>=600),early=REC.filter(s=>lastOf(s)<600),ops=[1,.88,.76,.66];
+  let h='<div class="scroll" id="lscroll">';
+  h+=laterBlock();
+  h+=`<div class="tl nowrow"><div class="g"><i class="sp"></i><i class="nowdot"></i></div><button class="now" type="button" data-act="ribbon" aria-expanded="${st.ribbonOpen}" aria-label="Now, toggle 24-hour ribbon"><span class="chip num">Now · ${clk(NOW)}</span><span class="grow"></span><span class="hint">${ic('wave',13)}24 h</span></button></div>`;
+  h+=fold('ribbon',st.ribbonOpen,`<div class="tl sub"><div class="g"><i class="sp"></i></div><div class="ct rbwrap">${ribbon()}</div></div>`);
+  h+=`<div class="tl"><div class="g"><i class="sp"></i></div><div class="ct">${looseTray()}</div></div>`;
+  h+=fold('loose',st.looseOpen,`<div class="tl sub"><div class="g"><i class="sp"></i></div><div class="ct">${D.loose.map(t=>tabRow(t)).join('')}</div></div>`);
+  if(E_())h+=extrasTray();
+  let prev=null;
+  recent.forEach((s,i)=>{
+    const hh=Math.floor(lastOf(s)/60);
+    if(prev!==null)for(let x=prev-1;x>hh;x--)h+=`<div class="tl tick"><div class="g"><i class="sp"></i><span class="lb">${hr(x)}</span><i class="tk"></i></div><div class="ct"></div></div>`;
+    h+=stackRow(s,hr(hh),ops[i]);prev=hh;
+  });
+  for(let x=prev-1;x>=10;x--)h+=`<div class="tl tick"><div class="g"><i class="sp"></i><span class="lb">${hr(x)}</span><i class="tk"></i></div><div class="ct"></div></div>`;
+  h+=`<div class="tl earlier${st.earlierOpen?'':' last'}" style="--op:${ops[3]}"><div class="g"><i class="sp"></i></div><div class="ct"><button class="row" type="button" data-act="earlier" data-key="g:earlier" aria-expanded="${st.earlierOpen}"><span class="t">Earlier today · ${early.length} stack</span><span class="chev">${ic('chevD',12)}</span></button></div></div>`;
+  h+=fold('earlier',st.earlierOpen,early.map(s=>stackRow(s,'',1,true)).join(''));
+  return h+'</div>';
+}
+
+/* ---------- B  Deck ---------- */
+function card(s){
+  const loose=s.id==='loose',n=DECK.length;
+  const strip=loose?'':`<div class="strip" aria-label="Active today">${s.ranges.map(r=>`<i style="left:${(r[0]-540)/360*100}%;width:${(r[1]-r[0])/360*100}%"></i>`).join('')}<b style="left:${(NOW-540)/360*100}%"></b></div><div class="strip-l num"><span>9 AM</span><span>12 PM</span><span>3 PM</span></div>`;
+  const sub=loose?`<div class="dc-sub"><span>Not in a stack</span><button class="link" type="button" data-act="tidy">Tidy with Agent</button></div>`:`<div class="dc-sub"><span class="num">Active today · ${dur(ovMin(s,0,1440))}</span><span class="num">${rng(firstOf(s),lastOf(s))}</span></div>`;
+  const callout=s.needs?`<div class="callout"><h4>Needs you</h4><p>${s.needs}</p><div><button class="btn acc" type="button" data-act="review">Review</button><button class="btn" type="button" data-toast="Snoozed to Later">Not now</button></div></div>`:'';
+  return `<div class="dc-h" style="--sc:${SC(s)}"><div class="dc-top"><i class="cdot"></i><span class="dc-name">${s.name}</span><span class="grow"></span><button class="ib" type="button" data-act="deck-step" data-d="-1" aria-label="Previous stack">${ic('chevL',14)}</button><span class="m num">${DECK.indexOf(s)+1}/${n}</span><button class="ib" type="button" data-act="deck-step" data-d="1" aria-label="Next stack">${ic('chevR',14)}</button></div>${strip}${sub}</div>
+  <div class="dc-body" style="--sc:${SC(s)}">${callout}${s.tabs.map(t=>tabRow(t)).join('')}${runsOf(s)}<div class="row" role="button" tabindex="0" data-toast="New tab in ${s.name}" style="color:var(--muted)">${ic('plus',14)}<span class="t">New tab</span></div></div>`;
+}
+function peeks(){
+  const n=DECK.length,i=st.deck;
+  return `<i class="peek l" style="--pc:${SC(DECK[(i-1+n)%n])}"></i><i class="peek r" style="--pc:${SC(DECK[(i+1)%n])}"></i>`;
+}
+function deckView(){
+  const chips=REC.map((s,i)=>`<button class="chip2${i===st.deck?' on':''}" type="button" data-act="deck-go" data-i="${i}" style="--sc:${SC(s)}"><i></i><span>${s.short}</span>${s.needs?'<b title="Needs you"></b>':''}</button>`).join('');
+  return `<div class="deck" id="deck">${peeks()}<div class="dcard" id="dcard">${card(DECK[st.deck])}</div></div>
+  <div class="dock"><div class="chips">${chips}</div><div class="dock2"><button class="chip2${st.deck===4?' on':''}" type="button" data-act="deck-go" data-i="4" style="--sc:var(--c-gray)"><span class="fan sq" style="padding-left:5px">${D.loose.map((t,i)=>`<i style="--fc:${t.c}"></i>`).join('')}</span><span>3 loose tabs</span></button><button class="btn pillb" type="button" data-act="tidy">${ic('wand',13)}Tidy</button><button class="btn pillb" type="button" data-toast="Later: Priya's review tonight, Liquid Glass HIG tomorrow 9:00">${ic('clock',13)}Later · ${D.later.length}</button></div></div>`;
+}
+function deckGo(i,dirn){
+  const n=DECK.length;i=((i%n)+n)%n;if(i===st.deck)return;
+  dirn=dirn||(i>st.deck?1:-1);st.deck=i;
+  const c=$('#dcard');if(!c)return;
+  c.innerHTML=card(DECK[i]);
+  const pk=$$('.peek',sb);if(pk.length===2){pk[0].style.setProperty('--pc',SC(DECK[(i-1+n)%n]));pk[1].style.setProperty('--pc',SC(DECK[(i+1)%n]))}
+  $$('[data-act="deck-go"]',sb).forEach(b=>b.classList.toggle('on',+b.dataset.i===i));
+  if(!RM){c.animate([{transform:`translateX(${dirn*36}px) scale(.985)`,opacity:0},{transform:'none',opacity:1}],{duration:320,easing:EASE});
+    pk.forEach((p,k)=>p.animate([{transform:`translateX(${dirn*10}px)`},{transform:'none'}],{duration:320,easing:EASE}))}
+}
+
+/* ---------- C  Ribbon ---------- */
+function ribbonView(){return `<div class="scroll"><div class="rbwrap pad">${ribbon()}</div><div id="rbList"></div></div>`}
+function ribbonList(force){
+  const el=$('#rbList');if(!el)return;
+  const sets=REC.filter(s=>ov(s,st.win)),past=st.win.e<NOW;
+  const key=sets.map(s=>s.id).join()+'|'+past;
+  if(!force&&key===rbKey)return;rbKey=key;
+  let h='';
+  if(past&&sets.length){
+    const n=sets.reduce((a,s)=>a+s.tabs.length,0);
+    h+=`<div class="rst"><div class="rt"><b>${n} tabs</b> in ${sets.map(s=>s.name).join(', ')}</div><button class="btn acc" type="button" data-act="restore" data-n="${n}">Restore this set</button></div>`;
+  }
+  sets.forEach(s=>{
+    const k='c:'+s.id,open=!st.fold[k];
+    h+=`<div class="grp" style="--sc:${SC(s)}"><button class="row gh" type="button" data-act="fold" data-k="${k}" aria-expanded="${open}"><span class="chev">${ic('chevD',12)}</span><span class="fld-ic" style="color:${SC(s)}">${ic('folder',15)}</span><span class="t">${s.name}</span><span class="m num">${s.tabs.length} · ${rng(firstOf(s),lastOf(s))}</span></button>${fold(k,open,stackBody(s))}</div>`;
+  });
+  if(!sets.length)h+='<div class="empty">Nothing was open in this window.</div>';
+  if(!past)h+=`<div style="margin:6px 0 0">${looseTray()}</div>${fold('loose',st.looseOpen,D.loose.map(t=>tabRow(t)).join(''))}`;
+  h+=`<button class="later-pill" type="button" data-toast="Later: Priya's review tonight, Liquid Glass HIG tomorrow 9:00" style="margin-top:8px">${ic('clock',14)}<span>Later · ${D.later.length}</span></button>`;
+  el.innerHTML=h;
+}
+
+/* ---------- D  Lens ---------- */
+const fk=(k,def)=>st.fold[k]===undefined?!def:!st.fold[k];
+const ghead=(key,k,name,meta,lead,extra='',xc='')=>`<div class="row gh${xc}" role="button" tabindex="0" data-act="fold" data-k="${k}" data-key="${key}" aria-expanded="${fk(k)}"><span class="chev">${ic('chevD',12)}</span>${lead}<span class="t">${name}</span>${extra}<span class="m num">${meta}</span></div>`;
+function lensTabs(){
+  const pinned=REC.filter(s=>s.pinned),rest=ALLTABS.filter(t=>!(t.stack&&SBY[t.stack].pinned));
+  const today=rest.filter(t=>t.last>=600).sort((a,b)=>b.last-a.last),early=rest.filter(t=>t.last<600).sort((a,b)=>b.last-a.last);
+  let h='<div class="sec" data-key="s:pin">Pinned</div>';
+  pinned.forEach(s=>{const k='lens:'+s.id;h+=ghead('g:'+s.id,k,s.name,s.tabs.length,`<span class="fld-ic" style="color:${SC(s)}">${ic('folder',15)}</span>`)+fold(k,fk(k),s.tabs.map(t=>tabRow(t)).join(''),'nt indent')});
+  h+='<div class="sec" data-key="s:today">Today</div>'+today.map(t=>tabRow(t,{dot:true})).join('');
+  const k='lens:earlier';
+  h+=ghead('g:earlier',k,'Earlier today',early.length+' tabs',`<span class="fld-ic" style="color:var(--muted)">${ic('clock',14)}</span>`)+fold(k,fk(k),early.map(t=>tabRow(t,{dot:true})).join(''),'nt indent');
+  return h;
+}
+/* foldable stack groups, shared by D's Stacks lens and E's Stacks view */
+function stackGroups(o){
+  let h='';
+  o.order.forEach(s=>{
+    const k=o.pre+s.id,rows=(o.rowSort?s.tabs.slice().sort(o.rowSort):s.tabs).map(t=>tabRow(t)).join(''),runs=o.runs?runsOf(s):'';
+    h+=ghead('g:'+s.id,k,s.name,s.tabs.length,`<i class="sdot" style="--sc:${SC(s)}"></i>`,fan(s.tabs)+(o.needs&&s.needs?'<span class="need-pill">Needs you</span>':''),s.app&&!onScr(s.app)?' dim':'')
+      +fold(k,fk(k),o.runsFirst?runs+rows:rows+runs,o.cls);
+  });
+  const k=o.pre+'loose';
+  h+=ghead('g:loose',k,o.loose,o.lmeta,'<i class="sdot" style="--sc:var(--c-gray)"></i>',`<button class="btn" type="button" data-act="tidy">${ic('wand',13)}Tidy</button>`)+fold(k,fk(k),D.loose.map(t=>tabRow(t)).join(''),o.cls);
+  return h;
+}
+const lensStacks=()=>stackGroups({order:REC,pre:'lensS:',cls:'nt indent',loose:'Loose tabs',lmeta:D.loose.length});
+function lensDay(){
+  const sorted=ALLTABS.slice().sort((a,b)=>b.last-a.last);
+  let h=`<div class="nowline" data-key="now"><span class="num">${clk(NOW)}</span><i></i></div>`;
+  [14,13,12,11,10].forEach(x=>{
+    const ts=sorted.filter(t=>Math.floor(t.last/60)===x);
+    if(ts.length)h+=`<div class="hg"><div class="hl" data-key="h:${x}">${hr(x)}</div><div>${ts.map(t=>tabRow(t,{dot:true})).join('')}</div></div>`;
+  });
+  const early=sorted.filter(t=>t.last<600),k='lens:dearlier';
+  h+=`<div class="hg"><div class="hl" data-key="h:9">&lt; 10 AM</div><div>${ghead('g:dearlier',k,'Earlier today',early.length+' tabs','<span class="fld-ic" style="color:var(--muted)">'+ic('clock',14)+'</span>')}${fold(k,fk(k),early.map(t=>tabRow(t,{dot:true})).join(''),'nt')}</div></div>`;
+  return h;
+}
+function lensView(){return `<div class="scroll" id="lscroll">${{tabs:lensTabs,stacks:lensStacks,day:lensDay}[st.lensBy.lens]()}</div>`}
+
+/* ---------- E  Thread + Lens: Day is Thread itself, Stacks and Tabs share the lens helpers ---------- */
+/* what is on screen comes first: the focused app's group, then stacks by how many rows of that app they hold (stable), other apps' groups, loose tabs last */
+const focusFirst=()=>{const fa=focusApp();return(a,b)=>(b.appId===fa)-(a.appId===fa)};
+function eOrder(){
+  const fa=focusApp(),n=s=>s.tabs.filter(t=>t.appId===fa).length+(fa==='agent'?D.runs.filter(r=>r.stack===s.id).length:0);
+  const stacks=D.stacks.map((s,i)=>({s,i,n:n(s)})).sort((x,y)=>y.n-x.n||x.i-y.i).map(x=>x.s);
+  return (APPGRP[fa]?[APPGRP[fa]]:[]).concat(stacks,Object.keys(APPGRP).filter(k=>k!==fa).map(k=>APPGRP[k]));
+}
+function eStacks(){return stackGroups({order:eOrder(),pre:'eS:',cls:'indent',loose:'Loose · '+D.loose.length,lmeta:'',needs:true,runs:true,rowSort:focusFirst(),runsFirst:focusApp()==='agent'})}
+function eTabs(){
+  const ff=focusFirst(),all=ALLTABS.concat(D.notesX).sort((a,b)=>ff(a,b)||b.last-a.last),today=all.filter(t=>t.last>=600),early=all.filter(t=>t.last<600);
+  const runs=D.runs.slice().sort((a,b)=>(b.needs?1:0)-(a.needs?1:0)),k='eT:earlier';
+  const agent=`<div class="sec" data-key="s:agent">Agent · ${runs.length+D.agent.length}</div>${runs.map(runRow).join('')}${D.agent.map(t=>tabRow(t)).join('')}`;
+  const tabs=`<div class="sec" data-key="s:tabs">Tabs · ${today.length}</div>`+today.map(t=>tabRow(t,{dot:true})).join('')
+    +ghead('g:earlier',k,'Earlier today',early.length+' tabs',`<span class="fld-ic" style="color:var(--muted)">${ic('clock',14)}</span>`)+fold(k,fk(k),early.map(t=>tabRow(t,{dot:true})).join(''),'indent');
+  return focusApp()==='agent'?agent+tabs:tabs+agent;
+}
+function combinedView(){
+  const l=lensOf('combined');
+  return l==='day'?thread():`<div class="scroll" id="lscroll">${laterBlock()}${l==='stacks'?eStacks():eTabs()}</div>`;
+}
+
+/* ================= ROUND 2: the four concepts, one render function each ================= */
+/* a change to the window or the room: re-render the sidebar (rows slide to their new place) and rebuild the window */
+function r2Change(mut,o){flip(()=>{mut();syncTop();renderBody();renderContent()},o||{})}
+
+/* ---------- F  Rooms ---------- */
+/* a miniature of a room: cells sized by pane weight, each a tiny screen in its app's tint. big = the current room (interactive) */
+function miniRoom(id,big){
+  const m=st.r.live[id],s=SBY[id],n=m.panes.length,z=big&&st.r.zoom&&n>1;
+  let cells='';
+  m.panes.forEach((p,i)=>{
+    const t=ALL[p.item],a=APPS[p.app],ttl=t.title.replace(/^Run: /,'');
+    if(big&&i>0)cells+=`<i class="mgrip" data-grip="${i-1}" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Resize panes ${i} and ${i+1}"></i>`;
+    cells+=`<div class="mcell${big&&i===m.focus?' f':''}"${big?` role="button" tabindex="0" data-act="cell" aria-pressed="${i===m.focus}" aria-label="${a.name} pane: ${esc(ttl)}"`:''} data-pane="${i}" style="flex:${p.w} 1 0;--ac:${a.v}"><span class="mhd"><span class="fv" style="--fc:${a.c}">${a.l}</span><span class="t">${esc(ttl)}</span></span><i class="mhero"></i><i class="mln"></i><i class="mln s"></i></div>`;
+  });
+  return `<div class="mini ${big?'big':'sm'}${z?' zoom':''}" data-key="room:${id}" data-fs="1" data-room="${id}" style="--rc:${SC(s)}"${big?` role="group" aria-label="Current room: ${s.name}"`:' aria-hidden="true"'}><div class="mcells">${cells}</div></div>`;
+}
+const lastTxt=id=>{const m=st.r.last[id];return m>=NOW?'just now':tmin(m)};
+const visStrip=id=>`<span class="rmv" style="--sc:${SC(SBY[id])}" role="img" aria-label="Visits today, 9 AM to now">${st.r.vis[id].map(m=>`<i style="left:${Math.max(0,Math.min(100,(m-540)/(NOW-540)*100)).toFixed(1)}%"></i>`).join('')}<b></b></span>`;
+const roomRow=id=>{
+  const s=SBY[id];
+  return `<div class="rmr" role="button" tabindex="0" data-act="room" data-id="${id}" aria-label="Go to ${s.name}, last here ${lastTxt(id)}">${miniRoom(id,false)}<span class="rmx"><span class="rmn">${s.name}${s.needs?'<i class="nd" title="Needs you"></i>':''}</span><span class="rml">last here ${lastTxt(id)}</span>${visStrip(id)}</span></div>`;
+};
+/* the current room's tabs, the focused pane's own tabs first */
+function roomTabs(id){
+  const m=st.r.live[id],fa=m.panes[m.focus].app;
+  return tabsOf(SBY[id]).slice().sort((a,b)=>((r2App(b)===fa)-(r2App(a)===fa))||b.last-a.last).map(t=>tabRow(t)).join('')+runsOf(SBY[id]);
+}
+const flatTabs=()=>ALLTABS.concat(R2X).sort((a,b)=>b.last-a.last);
+function roomsView(){
+  const r=st.r,id=r.room,s=SBY[id],m=rm(),n=m.panes.length,z=r.zoom&&n>1;
+  const others=Object.keys(r.live).filter(x=>x!==id).sort((a,b)=>r.last[b]-r.last[a]);
+  let h='<div class="scroll" id="lscroll">';
+  h+=`<div class="rmh"><span class="rmt">Rooms</span><span class="m num">${D.stacks.length}</span><span class="grow"></span><button class="tgl" type="button" data-act="flat" aria-pressed="${r.flat}" title="One list of every tab (or pull the list down past the top)">${ic('rules',13)}All tabs</button></div>`;
+  h+=miniRoom(id,true);
+  h+=`<div class="rmc" style="--sc:${SC(s)}"><i class="cdot"></i><span class="rmn">${s.name}</span>${s.needs?'<span class="need-pill">Needs you</span>':''}<span class="grow"></span><span class="m">${z?APPS[m.panes[m.focus].app].name+' only':n+(n>1?' panes':' pane')}</span>${z?'<button class="link" type="button" data-act="unzoom">Show all</button>':''}</div>`;
+  if(r.flat){
+    h+=`<div class="sec">Every tab, newest first</div>`+flatTabs().map(t=>tabRow(t,{dot:true,dotAll:true})).join('');
+  }else{
+    h+=roomTabs(id);
+    h+=`<div class="sec">Other rooms · ${others.length}</div>`+others.map(roomRow).join('');
+    h+=`<div class="hall">${looseTray('','Hallway · '+D.loose.length)}</div>`+fold('loose',st.looseOpen,'<div style="padding-top:2px">'+D.loose.map(t=>tabRow(t)).join('')+'</div>');
+  }
+  h+=laterBlock();
+  return h+'</div>';
+}
+/* click a room: its miniature grows into the big slot (FLIP between the two rects), the room you were in shrinks into the list,
+   and the window rebuilds to that room's panes. item: also focus (or open) that tab inside it */
+function goRoom(id,item){
+  const r=st.r,old=r.room;if(!r.live[id])return;
+  r2Change(()=>{
+    if(id!==old){r.last[old]=NOW;r.vis[old]=r.vis[old].concat(NOW);r.room=id;r.last[id]=NOW}
+    r.zoom=false;r.flat=false;r.dirty=true;r.prev=null;
+    const m=r.live[id];
+    if(item){
+      const t=ALL[item];let j=m.panes.findIndex(p=>p.item===item);
+      if(j<0){j=m.panes.findIndex(p=>p.app===r2App(t));if(j<0)j=m.focus;m.panes[j].item=item;m.panes[j].app=r2App(t)}
+      m.focus=j;
+    }
+  },{dur:360,top:true});
+}
+const toggleFlat=()=>r2Change(()=>{st.r.flat=!st.r.flat},{dur:320});
+/* dropping a row on a cell of the big miniature: on a half it opens in a new pane beside that cell (up to three panes);
+   otherwise, or if it is already open in another pane, it replaces or swaps with that cell */
+function dropRoom(c,id){
+  const t=ALL[id];if(!t)return;
+  r2Change(()=>{
+    const m=rm(),ps=m.panes,app=r2App(t),j=ps.findIndex(p=>p.item===id);
+    st.r.dirty=true;st.r.zoom=false;st.r.prev=null;
+    if(j===c.pane)m.focus=j;
+    else if(j>=0){const a=ps[c.pane];[a.item,ps[j].item]=[ps[j].item,a.item];[a.app,ps[j].app]=[ps[j].app,a.app];m.focus=c.pane}
+    else if(c.side&&ps.length<3){
+      const tg=ps[c.pane],w=+(tg.w/2).toFixed(3),at=c.pane+(c.side==='r'?1:0);
+      tg.w=+(tg.w-w).toFixed(3);ps.splice(at,0,{app,item:id,w});m.focus=at;
+    }else{ps[c.pane].item=id;ps[c.pane].app=app;m.focus=c.pane}
+  },{dur:320});
+}
+/* resizing: both the miniature and the window's columns move together, nothing re-renders while dragging */
+function rzSet(i,w,host){
+  const ps=rm().panes,tot=ps[i].w+ps[i+1].w;
+  w=Math.max(.4,Math.min(tot-.4,w));
+  ps[i].w=+w.toFixed(3);ps[i+1].w=+(tot-w).toFixed(3);
+  if(host)$$('.mcell',host).forEach((c,k)=>{if(ps[k])c.style.flex=ps[k].w+' 1 0'});
+  if(!(st.r.zoom&&ps.length>1)){$$('.pcol',$('#cols')).forEach((c,k)=>{if(ps[k])c.style.flex=ps[k].w+' 1 0'});colSig=colSigOf(winPanes())}
+}
+
+/* ---------- G  Lanes ---------- */
+let lnPrev=null,lnCur=null;
+/* a pane's own trail: everything of its app, newest first */
+function trail(app){
+  const xs=ALLTABS.concat(R2X,D.notesX,D.agent,D.runs.map(r=>ALL['run:'+r.id])).filter(t=>r2App(t)===app);
+  return xs.sort((a,b)=>b.last-a.last);
+}
+const laneFr=w=>w.panes.map((p,i)=>+(p.w*(i===w.focus?1.45:1)).toFixed(3));
+const laneCols=fr=>fr.map(x=>x+'fr').join(' ');
+const lnRow=(t,i,sel,mk)=>`<div class="lnr${sel?' sel':''}${t.id==='run:r2'?' needs':''}" role="button" tabindex="0" data-act="lane-row" data-id="${t.id}" data-lane="${i}" data-key="${t.id}" title="${esc(t.title)} · ${tmin(t.last)}"><span class="fv" style="--fc:${t.c}">${t.l}</span><span class="t">${esc(t.title.replace(/^Run: /,''))}</span>${mk||''}</div>`;
+/* consecutive rows of one stack share a 2 px rail segment; hovering or focusing it names the stack */
+function lnSegs(list,fn){
+  let out='',key=null,buf='',nm='',col='';
+  const flush=()=>{if(buf)out+=`<div class="lns" tabindex="0" style="--sc:${col}"><span class="lnn">${nm}</span>${buf}</div>`};
+  list.forEach(it=>{
+    const t=it.t||it,k=t.stack||(t.kind==='notes'||t.kind==='chat'||t.kind==='session'?'x':'');
+    if(key===null||k!==key){
+      flush();buf='';key=k;const s=SBY[t.stack];
+      nm=s?s.name:k==='x'?'Notes & chats':'Loose';col=s?SC(s):'var(--c-gray)';
+    }
+    buf+=fn(it);
+  });
+  flush();return out;
+}
+function lanesView(){
+  const w=r2Win(),n=w.panes.length,zip=st.r.zip&&n>1,fr=zip?[1]:laneFr(w);
+  lnCur={n:fr.length,fr};
+  let lanes;
+  if(zip){
+    const all=[].concat(...w.panes.map((p,i)=>trail(p.app).map(t=>({t,i})))).sort((a,b)=>b.t.last-a.t.last);
+    lanes=`<section class="ln f" style="--ac:${APPS[w.panes[w.focus].app].v}" aria-label="All panes, one timeline"><button class="lnh" type="button" data-act="zip"><span class="fv" style="--fc:var(--c-gray)">${ic('lanes',10)}</span><span class="t">All panes · newest first</span></button><div class="lnb">${lnSegs(all,x=>lnRow(x.t,x.i,w.panes.some(p=>p.item===x.t.id),pmark(x.i,n,w.focus)))}</div></section>`;
+  }else{
+    lanes=w.panes.map((p,i)=>{
+      const a=APPS[p.app],f=i===w.focus;
+      return `<section class="ln${f?' f':''}" data-lane="${i}" style="--ac:${a.v}" aria-label="${a.name} lane"><button class="lnh" type="button" data-act="lane" data-lane="${i}" aria-pressed="${f}"><span class="fv" style="--fc:${a.c}">${a.l}</span><span class="t">${esc(jt(p.item))}</span></button><div class="lnb">${lnSegs(trail(p.app),t=>lnRow(t,i,p.item===t.id))}</div></section>`;
+    }).join('');
+  }
+  return `<div class="scroll" id="lscroll"><div class="rmh"><span class="rmt">Lanes</span><span class="m num">${zip?'zipped':n+(n>1?' lanes':' lane')}</span><span class="grow"></span>${n>1?`<button class="tgl" type="button" data-act="zip" aria-pressed="${zip}">${ic('lanes',13)}${zip?'Unzip':'Zip'}</button>`:''}</div><div class="lanes" style="grid-template-columns:${laneCols(fr)}">${lanes}</div>${laterBlock()}</div>`;
+}
+/* when the lane count or widths change, start from the old columns and let the grid transition to the new ones */
+function lanesAfter(){
+  const g=$('.lanes',body),cur=lnCur,p=lnPrev;if(!g||!cur)return;
+  lnPrev=cur;
+  if(RM||!p||(p.n===cur.n&&p.fr.join()===cur.fr.join()))return;
+  g.style.gridTemplateColumns=cur.fr.map((x,k)=>(k<p.fr.length?p.fr[k]:0)+'fr').join(' ');
+  void g.offsetWidth;
+  g.style.gridTemplateColumns=laneCols(cur.fr);
+}
+/* focusing another lane changes no rows, so it updates in place and the grid animates its widths */
+function lanesInPlace(){
+  syncTop();renderContent();
+  const w=r2Win(),g=$('.lanes',body),fr=laneFr(w);
+  $$('.ln',body).forEach((l,k)=>l.classList.toggle('f',k===w.focus));
+  $$('.lnh',body).forEach((b,k)=>b.setAttribute('aria-pressed',k===w.focus));
+  if(g&&!st.r.zip){g.style.gridTemplateColumns=laneCols(fr);lnPrev=lnCur={n:fr.length,fr}}
+}
+
+/* ---------- H  Journal ---------- */
+const LATERI={'l:priya':{title:"Reply to Priya's review",l:'L',c:'#8a8d99',when:'tonight'},'l:hig':{title:'Read Liquid Glass HIG',l:'L',c:'#8a8d99',when:'tomorrow at 9:00'}};
+const PNAMES={2:['Left','Right'],3:['Left','Middle','Right']};
+function chipHtml(id,keyed){
+  const L=LATERI[id],t=ALL[id]||L,w=r2Win(),on=!L&&w.panes[w.focus].item===id;
+  return `<button class="jnc${on?' on':''}${id==='run:r2'?' needs':''}" type="button" data-act="chip" data-id="${id}"${keyed?` data-key="${id}"`:''} title="${esc(t.title)}"><span class="fv" style="--fc:${t.c}">${t.l}</span><span class="t">${esc(jt(id))}</span>${L?'':winMark(id)}</button>`;
+}
+/* the top paragraph is written from what is on screen right now, so each scenario rewords it */
+function nowText(jc){
+  const w=r2Win(),n=w.panes.length,r=st.r,NM=SBY[r.room].name,fp=w.panes[w.focus],it=fp.item;
+  if(n>1)return `You're in ${NM}. ${w.panes.map((p,i)=>(i?PNAMES[n][i].toLowerCase():PNAMES[n][i])+': '+jc(p.item)).join(', ')}.`+(r.room==='sidebar'?` The agent is ${jc('run:r1')}.`:r.room==='audit'?` The agent is waiting to ${jc('run:r2')}.`:'');
+  if(r.room==='audit'&&fp.app==='notes')return `You're writing ${jc('ad')}; it links to ${jc('es')} in ${NM}.`;
+  if(r.room==='audit'&&fp.app==='agent')return `The agent has paused in ${NM} and wants to ${jc('run:r2')}. It was working from ${jc('es')} and ${jc('ad')}.`;
+  if(r.room==='sidebar'&&fp.app==='browser')return `Since 1:50 you've been on the sidebar redesign. ${jc('pr')} is on the left and ${jc('tsx')} on the right. The agent is ${jc('run:r1')}.`;
+  return {browser:`You're reading ${jc(it)} in ${NM}.`,notes:`You're writing ${jc(it)} in ${NM}.`,agent:`You're with the agent in ${jc(it)}.`,editor:`You're editing ${jc(it)} in ${NM}.`}[fp.app];
+}
+function journalView(){
+  const r=st.r,seen=[];
+  const jc=id=>{const first=seen.indexOf(id)<0;if(first)seen.push(id);return chipHtml(id,first&&!r.every)};
+  const par=(t,room,html,key)=>`<div class="jnp ${!room||room===r.room?'lit':'dim'}"${key?` data-key="${key}"`:''}><span class="jnt num">${t}</span><p>${html}</p></div>`;
+  const wait=`<div class="jnw"><span>${ic('spark',14)}</span><p>Waiting on you: ${jc('run:r2')}.</p></div>`;
+  const notes=r.notes.map(n=>par('2:40 PM',null,`<em>${esc(n.text)}</em>`,'note:'+n.id).replace('class="jnp ','class="jnp jnn ')).join('');
+  const paras=par('2:40 PM',null,nowText(jc))
+    +par('1:50 PM','sidebar',`You began with ${jc('arc')} and your ${jc('dn')}, then opened ${jc('pr')} and spent most of it in ${jc('tsx')}, with ${jc('smts')} and ${jc('lyts')} on the side. The agent answered in ${jc('ch1')}, and the standup note is ${jc('sn')}. Three loose tabs are in the hallway: ${jc('wx')}, ${jc('hn')} and ${jc('yt')}.`)
+    +par('11:30 AM','webkit',`You chased the WebKitGTK build: ${jc('wk')}, then ${jc('wry')}, and wrote the fix up in ${jc('lp')}.`)
+    +par('10:00 AM','audit',`You picked up the audit queue. ${jc('es')} and ${jc('rb')} fed ${jc('ad')}, and the agent is waiting to ${jc('run:r2')}.`)
+    +par('9:00 AM','prep',`The day began with interview prep: ${jc('ts')} and ${jc('bfs')}, with the ${jc('bp')} beside them.`);
+  const later=par('Later',null,`Later tonight: ${jc('l:priya')}. Tomorrow at 9:00: ${jc('l:hig')}.`);
+  const flat=seen.map(id=>LATERI[id]?`<div class="row later" role="button" tabindex="0" data-key="${id}" data-toast="Snoozed: wakes ${LATERI[id].when}"><span class="fv" style="--fc:${LATERI[id].c}">${LATERI[id].l}</span><span class="t">${esc(LATERI[id].title)}</span><span class="m num">${LATERI[id].when}</span></div>`:id.startsWith('run:')?runRow(D.runs.find(x=>'run:'+x.id===id)):tabRow(ALL[id],{dot:true,dotAll:true})).join('');
+  return `<div class="scroll" id="lscroll"><div class="rmh"><span class="rmt">Journal</span><span class="m">today</span><span class="grow"></span><button class="tgl" type="button" data-act="every" aria-pressed="${r.every}" title="Every chip as one list">${ic('rules',13)}Everything</button></div>`
+    +(r.every?`<div class="sec">Everything the journal mentions · ${seen.length}</div>${flat}`:wait+notes+paras+later)
+    +`</div><form class="jnin" autocomplete="off"><input type="text" name="note" placeholder="Tell the journal…" aria-label="Tell the journal" enterkeyhint="send"></form>`;
+}
+
+/* ---------- I  Tape ---------- */
+/* a page snapshot drawn from a few skeleton blocks in the site's colour */
+function snap(t){
+  const k=t.kind,w=i=>[88,64,76,52,70,58][(t.id.charCodeAt(t.id.length-1)+i)%6];
+  let b='';
+  if(k==='editor')for(let i=0;i<4;i++)b+=`<i style="width:${w(i)}%;margin-left:${(i%2)*6}%"></i>`;
+  else if(k==='notes')for(let i=0;i<3;i++)b+=`<i style="width:${w(i)}%"></i>`;
+  else if(k==='chat'||k==='session'||k==='run')b+=`<i class="bb" style="width:${w(0)-14}%"></i><i class="bb r" style="width:${w(2)-26}%"></i><i class="bb" style="width:${w(1)-18}%"></i>`;
+  else b+=`<i class="hr"></i><i style="width:${w(0)}%"></i><i style="width:${w(1)}%"></i>`;
+  return `<span class="sn">${b}</span>`;
+}
+function tapeBands(){
+  const g={};
+  ALLTABS.concat(R2X,D.notesX,D.agent,D.runs.map(r=>ALL['run:'+r.id])).forEach(t=>{const k=t.stack||'loose';(g[k]=g[k]||[]).push(t)});
+  return Object.keys(g).map(k=>({id:k,s:SBY[k],items:g[k].sort((a,b)=>b.last-a.last)})).sort((a,b)=>b.items[0].last-a.items[0].last);
+}
+function tapeView(){
+  const bands=tapeBands(),r=st.r,sheet=r.sheet,n=bands.reduce((a,b)=>a+b.items.length,0);
+  const frame=(t,b)=>{
+    const app=r2App(t),sl=!sheet&&!onScr2(app);
+    return `<div class="tpf${sl?' sl':''}${r2Item()===t.id?' sel':''}" role="button" tabindex="0" data-act="frame" data-id="${t.id}" data-key="${t.id}" data-t="${t.last}" data-app="${app}" style="--fc:${t.c};--sc:${b.s?SC(b.s):'var(--c-gray)'}" aria-label="${esc(t.title)}, ${tmin(t.last)}">${snap(t)}<span class="ft"><span class="t">${esc(t.title)}</span><span class="m num">${clk(t.last)}</span></span>${winMark(t.id)}</div>`;
+  };
+  let h=`<div class="scroll tp" id="lscroll"><div class="rmh"><span class="rmt">Tape</span><span class="m num">${n} frames</span><span class="grow"></span><button class="tgl" type="button" data-act="sheet" aria-pressed="${sheet}" title="Contact sheet of every frame">${ic('grid',13)}Sheet</button></div>`;
+  if(sheet)h+=`<div class="tpg">${bands.map(b=>b.items.map(t=>frame(t,b)).join('')).join('')}</div>`;
+  else{
+    h+=`<div class="tpn num" aria-label="Now">Now · ${tmin(NOW)}<i></i></div>`;
+    bands.forEach(b=>{
+      const k='tp:'+b.id,open=fk(k);
+      h+=`<section class="tpb" style="--sc:${b.s?SC(b.s):'var(--c-gray)'}"><div class="tpl" role="button" tabindex="0" data-act="fold" data-k="${k}" aria-expanded="${open}"><span class="chev">${ic('chevD',12)}</span><span class="t">${b.s?b.s.name:'Loose'}</span><span class="m num">${b.items.length}</span></div>${fold(k,open,b.items.map(t=>frame(t,b)).join(''))}</section>`;
+    });
+  }
+  return h+`</div><div class="tps" id="scrub" aria-hidden="true"><i class="sg"><b>${tmin(NOW)}</b></i></div>`;
+}
+/* frames of apps that are not on screen are 12 px slivers; this updates them in place so the height transitions */
+function tapeSync(){
+  $$('.tpf',body).forEach(f=>{f.classList.toggle('sl',!st.r.sheet&&!onScr2(f.dataset.app));f.classList.toggle('sel',f.dataset.id===r2Item())});
+}
+/* the scrubber shows the time of the frame at the top of the viewport */
+let scT=0;
+function tapeScrub(quiet){
+  const sc=$('#lscroll',body),sg=$('#scrub',body);
+  if(st.dir!=='tape'||!sc||!sg||!sc.getBoundingClientRect)return;
+  const top=sc.getBoundingClientRect().top;let cur=null;
+  for(const f of $$('.tpf',sc)){if(f.getBoundingClientRect().bottom>top+8){cur=f;break}}
+  const max=sc.scrollHeight-sc.clientHeight,h=sg.clientHeight||0,g=$('.sg',sg);
+  g.style.top=Math.round((max>0?sc.scrollTop/max:0)*Math.max(0,h-26))+'px';
+  if(cur)$('b',g).textContent=tmin(+cur.dataset.t);
+  if(quiet)return;
+  sg.classList.add('on');clearTimeout(scT);scT=setTimeout(()=>sg.classList.remove('on'),1100);
+}
+function scrubTo(y){
+  const sc=$('#lscroll',body),sg=$('#scrub',body);if(!sc||!sg)return;
+  const r=sg.getBoundingClientRect();
+  sc.scrollTop=Math.max(0,Math.min(1,(y-r.top-13)/Math.max(1,r.height-26)))*(sc.scrollHeight-sc.clientHeight);
+}
+/* hovering (or focusing) a frame previews that page in the focused pane; leaving restores; a click opens it */
+function paintPane(id,prev){
+  const t=ALL[id];if(!t)return;
+  const ps=winPanes();
+  if(ps.length>1){
+    const c=$$('.pcol',$('#cols'))[winFocus()];
+    if(c){$('.t',$('.ph',c)).textContent=t.title;$('.pb',c).innerHTML=pageHtml(t);c.classList.toggle('pv',prev)}
+  }else{
+    $('#addr').textContent=t.url;$('#pg').innerHTML=pageHtml(t);$('#pane').classList.toggle('pv',prev);
+  }
+}
+function setPreview(id){
+  if(st.dir!=='tape'||st.r.prev===id)return;
+  if(id===r2Item()){clearPreview();return}
+  if(!ALL[id])return;
+  st.r.prev=id;paintPane(id,true);
+}
+function clearPreview(){
+  if(!st.r.prev)return;
+  st.r.prev=null;paintPane(r2Item(),false);
+}
+
+/* ---------- opening things in round 2 ---------- */
+function syncPaneFocus(i){
+  const m=rm();if(i===m.focus||!m.panes[i])return;
+  if(st.dir==='lanes'){m.focus=i;lanesInPlace();return}
+  r2Change(()=>{m.focus=i});
+}
+/* a row, chip or frame opens in the focused pane, or focuses the pane that already shows it; in Rooms a tab of another room goes to that room */
+function openItem2(id){
+  const t=ALL[id];if(!t)return;
+  const m=rm(),j=m.panes.findIndex(p=>p.item===id);
+  if(st.dir==='rooms'&&t.stack&&t.stack!==st.r.room&&st.r.live[t.stack]){goRoom(t.stack,id);return}
+  if(j===m.focus){clearPreview();return}
+  r2Change(()=>{
+    if(j>=0)m.focus=j;
+    else{const p=m.panes[m.focus];p.item=id;p.app=r2App(t);st.r.dirty=true}
+    st.r.prev=null;
+  });
+}
+/* open in a given pane (a lane's own row) */
+function openIn(i,id){
+  const t=ALL[id],m=rm(),p=m.panes[i];if(!t||!p)return;
+  r2Change(()=>{if(p.item!==id){p.item=id;p.app=r2App(t);st.r.dirty=true}m.focus=i;st.r.prev=null});
+}
+
+/* FLIP: record rects of keyed rows, re-render, animate from the old position.
+   o.fx: rows that end up inside a folded group fly into its header; o.spine: fade the old Day spine out; o.spineIn: fade the new Day spine in. */
+const hid=el=>!!el.closest('.fold:not(.open)');
+const strip=r=>$$('[data-key],[data-act],[data-live],[id],[tabindex]',r).concat(r).forEach(e=>['data-key','data-act','data-live','id','tabindex'].forEach(a=>e.removeAttribute(a)));
+function flip(fn,o={}){
+  const sc=$('#lscroll'),top=sc?sc.scrollTop:0,old=new Map();
+  $$('[data-key]',body).forEach(el=>{if(el.getClientRects().length)old.set(el.dataset.key,{r:el.getBoundingClientRect(),el,h:hid(el),d:el.classList.contains('dim')})});
+  fn();
+  const s2=$('#lscroll');if(s2)s2.scrollTop=o.top?0:top;
+  if(RM)return;
+  const bb=body.getBoundingClientRect(),fx=document.createElement('div'),keep=new Set();
+  fx.className='fx';fx.setAttribute('aria-hidden','true');
+  body.classList.add('flipping');flipN++;setTimeout(()=>{if(--flipN<=0)body.classList.remove('flipping')},330);
+  const news=$$('[data-key]',body).filter(el=>el.getClientRects().length);
+  news.forEach(el=>{if(!hid(el))keep.add(el.dataset.key)});
+  const fly=(p,k)=>{
+    let t=$('[data-key="g:'+((ALL[k]&&(ALL[k].stack||ALL[k].grp))||'loose')+'"]',body);
+    if(!t||hid(t))t=$('[data-key="g:earlier"]',body);
+    if(!t||hid(t))return;
+    const g=p.el.cloneNode(true),tr=t.getBoundingClientRect();
+    strip(g);
+    g.style.cssText+=`;position:absolute;margin:0;left:${p.r.left-bb.left}px;top:${p.r.top-bb.top}px;width:${p.r.width}px;height:${p.r.height}px`;
+    fx.appendChild(g);
+    g.animate([{transform:'none',opacity:1},{transform:`translate(${tr.left-p.r.left+14}px,${tr.top-p.r.top}px) scale(.96)`,opacity:0}],{duration:260,easing:EASE,fill:'forwards'});
+  };
+  news.forEach(el=>{
+    const k=el.dataset.key,r=el.getBoundingClientRect(),p=old.get(k);
+    if(hid(el)){if(o.fx&&p&&!p.h&&el.matches('.tab'))fly(p,k);return}
+    if(p){
+      const dx=p.r.left-r.left,dy=p.r.top-r.top,sx=el.dataset.fs&&r.width?p.r.width/r.width:1,sy=el.dataset.fs&&r.height?p.r.height/r.height:1,sz=Math.abs(sx-1)>.01||Math.abs(sy-1)>.01;
+      if(Math.abs(dx)>.5||Math.abs(dy)>.5||sz)el.animate(sz?[{transformOrigin:'0 0',transform:`translate(${dx}px,${dy}px) scale(${sx},${sy})`},{transformOrigin:'0 0',transform:'none'}]:[{transform:`translate(${dx}px,${dy}px)`},{transform:'none'}],{duration:o.dur||280,easing:EASE});
+    }
+    if(p){const dm=el.classList.contains('dim');if(p.d!==dm)el.animate([{opacity:p.d?.55:1},{opacity:dm?.55:1}],{duration:280,easing:EASE})}
+    if(!p)el.animate([{opacity:0,transform:'translateY(4px)'},{opacity:1,transform:'none'}],{duration:240,delay:60,easing:EASE,fill:'backwards'});
+  });
+  if(o.spine&&sc){
+    $$('[data-key]',sc).forEach(el=>{if(keep.has(el.dataset.key))el.classList.add('kept')});
+    strip(sc);sc.classList.add('ghost');fx.appendChild(sc);
+  }
+  if(o.spineIn)$$('.g,.now',body).forEach(el=>el.animate([{opacity:0},{opacity:1}],{duration:260,delay:60,easing:EASE,fill:'backwards'}));
+  if(fx.firstChild){
+    body.appendChild(fx);
+    const gs=$('.ghost',fx);if(gs){gs.scrollTop=top;gs.animate([{opacity:1},{opacity:0}],{duration:240,easing:'ease-out',fill:'forwards'})}
+    setTimeout(()=>fx.remove(),560);
+  }
+}
+
+/* ---------- render / routing ---------- */
+const VIEWS={combined:combinedView,thread,deck:deckView,ribbon:ribbonView,lens:lensView,rooms:roomsView,lanes:lanesView,journal:journalView,tape:tapeView};
+function renderBody(){
+  body.innerHTML=VIEWS[st.dir]();
+  if(isDay())winChanged();
+  if(st.dir==='ribbon'){winChanged();ribbonList(true)}
+  if(st.dir!=='lanes')lnPrev=null;
+  if(st.dir==='lanes')lanesAfter();
+  else if(st.dir==='journal'){const i=$('.jnin input',body);if(i)i.value=st.r.draft}
+  else if(st.dir==='tape')tapeScrub(true);
+}
+function renderNotes(){
+  const r2=R2_(),n=(r2?NOTES2:NOTES)[st.dir],rc=$('#nRec'),tk=$('#nTakes');
+  $('#nTitle').textContent=n.t;rc.hidden=!n.rec;rc.textContent=n.rec===true?'Recommended':(n.rec||'');$('#nIdea').textContent=n.idea;
+  const rows=r2?[['Timeline',n.tl],['Grouping',n.gr],['Flat list',n.fl],['Open app',n.ap],['Split panes',n.sp]]:[['Day',n.day],['Stacks',n.stacks],['Arc tabs',n.arc]];
+  tk.className='takes'+(r2?' w2':'');tk.innerHTML=rows.map(x=>`<dt>${x[0]}</dt><dd>${x[1]}</dd>`).join('');
+  $('#nCov').hidden=!r2;$('#nBestWrap').hidden=r2;
+  $('#nBest').textContent=n.best||'';$('#nTrade').textContent=n.trade;
+  $('#nTryWrap').hidden=!n.try;$('#nTry').textContent=n.try||'';
+}
+/* the content area: one page, or (E, two or three panes) pane columns with a slim header each */
+const colHtml=(p,i)=>{
+  const t=ALL[p.item],a=APPS[p.app];
+  return `<div class="pcol" data-pane="${i}" tabindex="0" role="group" aria-label="${a.name} pane: ${t.title}" style="flex:${p.w} 1 0;--ac:${a.v}"><div class="ph"><span class="fv" style="--fc:${a.c}">${a.l}</span><span class="t">${t.title}</span></div><div class="pb">${pageHtml(t)}</div></div>`;
+};
+const colSigOf=ps=>ps.map(p=>p.item+'|'+p.w).join();
+let colsShown=false;
+function renderContent(){
+  const ps=winPanes(),multi=ps.length>1,cols=$('#cols'),fo=winFocus(),pn=$('#pane'),was=colsShown,r2=R2_();
+  pn.classList.remove('pv');colsShown=multi;
+  $('#tb').hidden=multi;$('#pg').hidden=multi;cols.hidden=!multi;
+  if(!multi){showTab(curSel());return}
+  const sig=colSigOf(ps);
+  if(sig!==colSig){
+    /* round 2: the old columns fade out over the new ones, which slide and fade in one after another */
+    const old=was&&r2&&!RM?cols.innerHTML:'';
+    colSig=sig;cols.innerHTML=ps.map(colHtml).join('');
+    if(!RM){
+      if(old){
+        const g=document.createElement('div');g.className='cols-ghost';g.setAttribute('aria-hidden','true');g.innerHTML=old;
+        pn.appendChild(g);g.animate([{opacity:1},{opacity:0}],{duration:260,easing:'ease-out',fill:'forwards'});setTimeout(()=>g.remove(),300);
+      }
+      $$('.pcol',cols).forEach((c,i)=>c.animate(r2?[{opacity:0,transform:'translateX(12px)'},{opacity:1,transform:'none'}]:[{opacity:0},{opacity:1}],{duration:r2?360:220,delay:r2?i*45:0,easing:EASE,fill:r2?'backwards':'none'}));
+    }
+  }
+  $$('.pcol',cols).forEach((c,i)=>{c.classList.toggle('f',i===fo);c.setAttribute('aria-current',i===fo);c.classList.remove('pv')});
+}
+/* sidebar parts that follow the open app and the panes (E only) */
+function renderAppHead(fa){
+  const el=$('#appHead'),a=APPS[fa];
+  if(el.dataset.app===fa)return;
+  el.dataset.app=fa;
+  el.innerHTML=`<span class="fv lg" style="--fc:${a.c}" aria-hidden="true">${a.l}</span><span class="nm">${a.name}</span>`
+    +a.acts.map(x=>`<button class="ib" type="button" title="${x[1]}" aria-label="${x[1]}" data-toast="${x[1]} (mock)">${ic(x[0],16)}</button>`).join('');
+  if(!RM)el.animate([{opacity:0,transform:'translateY(-3px)'},{opacity:1,transform:'none'}],{duration:220,easing:EASE});
+}
+function renderMap(){
+  const m=$('#pmap'),ps=st.e.panes,sig=ps.map(p=>p.item+'|'+p.w).join();
+  if(sig!==mapSig){
+    mapSig=sig;
+    m.innerHTML=ps.map((p,i)=>{const t=ALL[p.item],a=APPS[p.app];
+      return `<button class="pcell" type="button" data-pane="${i}" style="--w:${p.w};--ac:${a.v}" title="${a.name}: ${t.title}"><span class="fv" style="--fc:${a.c}" aria-hidden="true">${a.l}</span><span class="t">${t.title}</span></button>`}).join('');
+    if(!RM)$$('.pcell',m).forEach(c=>c.animate([{opacity:0,transform:'scale(.92)'},{opacity:1,transform:'none'}],{duration:240,easing:EASE}));
+  }
+  $$('.pcell',m).forEach((c,i)=>{c.classList.toggle('f',i===st.e.focus);c.setAttribute('aria-pressed',i===st.e.focus)});
+}
+function syncPins(){$$('#pins .pin').forEach(el=>el.classList.toggle('sel',el.dataset.id===curSel()))}
+function syncTop(){
+  const e=E_(),r=R2_(),n=e?st.e.panes.length:1,fa=e?focusApp():r?r2FocusApp():'browser';
+  sb.classList.toggle('e',e||r);sb.classList.toggle('jr',e&&n>1&&st.e.focus===0);
+  sb.style.setProperty('--ac',e||r?APPS[fa].v:'var(--accent)');
+  $('#scnRow').hidden=!(e||r);$('#appHead').hidden=!e;$('#pmap').hidden=!(e&&n>1);
+  if(e){
+    renderAppHead(fa);renderMap();
+    $$('#scn button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.scn===st.e.scn&&!st.e.dirty));
+  }
+  if(r)$$('#scn button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.scn===st.r.scn&&!st.r.dirty));
+  syncLens();syncPins();
+}
+function apply(d){
+  st.dir=d;rbKey='';
+  const r2=R2_();st.last[r2?2:1]=d;
+  $('#dirs').hidden=r2;$('#dirs2').hidden=!r2;
+  $$('#rounds button').forEach(b=>b.setAttribute('aria-pressed',(b.dataset.round==='2')===r2));
+  $$('#dirs2 button').forEach(b=>{const on=b.dataset.dir===d;b.setAttribute('aria-selected',on);b.tabIndex=on?0:-1});
+  $$('#dirs button').forEach(b=>{const on=b.dataset.dir===d;b.setAttribute('aria-selected',on);b.tabIndex=on?0:-1});
+  buildLens();syncTop();
+  renderBody();renderContent();renderNotes();
+}
+/* a change to E's scenario, panes or focus: the sidebar re-renders and its rows slide to their new place */
+function eChange(mut){
+  const o={fx:true},was=lensOf('combined');
+  flip(()=>{
+    mut();
+    const now=lensOf('combined');o.spine=was==='day'&&now!=='day';o.spineIn=now==='day'&&was!=='day';
+    syncTop();renderBody();renderContent();
+  },o);
+}
+function setScenario(k,push=true){
+  if(R2_())return setScenario2(k,push);
+  if(!SCN[k])return;
+  if(push)try{history.replaceState(null,'','#'+SCN[k].hash)}catch(_){}
+  if(!E_()){loadScn(k);apply('combined');return}
+  eChange(()=>loadScn(k));
+}
+const stackOf=id=>{const t=ALL[id];return t&&t.stack};
+function focusPane(i){
+  if(R2_())return syncPaneFocus(i);
+  if(i===st.e.focus||!st.e.panes[i])return;
+  eChange(()=>{st.e.focus=i;st.tab=focusItem();if(stackOf(st.tab))st.open=stackOf(st.tab);revealOnScreen()});
+}
+/* a row opens in the focused pane, or focuses the pane that already shows it */
+function openItem(id){
+  const t=ALL[id];if(!t||id===focusItem())return;
+  eChange(()=>{
+    const j=paneIdx(id);
+    if(j>=0)st.e.focus=j;
+    else{const p=st.e.panes[st.e.focus];p.item=id;p.app=t.appId;st.e.dirty=true}
+    st.tab=id;if(t.stack)st.open=t.stack;
+    revealOnScreen();
+  });
+}
+/* dropping a row on a pane-map cell: that pane shows the row (or swaps with the pane that already did) */
+function dropOn(i,id){
+  const t=ALL[id],ps=st.e.panes;if(!t||!ps[i])return;
+  eChange(()=>{
+    const j=paneIdx(id);
+    if(j!==i){
+      if(j>=0){const a=ps[i];[a.item,ps[j].item]=[ps[j].item,a.item];[a.app,ps[j].app]=[ps[j].app,a.app]}
+      else{ps[i].item=id;ps[i].app=t.appId}
+      st.e.dirty=true;
+    }
+    st.e.focus=i;st.tab=focusItem();if(stackOf(st.tab))st.open=stackOf(st.tab);
+    revealOnScreen();
+  });
+}
+/* the lens control: D shows Tabs · Stacks · Day, E shows Day · Stacks · Tabs; in E a dot marks a lens the app chose */
+const LENS_NAME={day:'Day',stacks:'Stacks',tabs:'Tabs'};
+function buildLens(){
+  const slot=$('#lensSlot'),on=st.dir==='lens'||st.dir==='combined';
+  slot.hidden=!on;if(!on)return;
+  const e=st.dir==='combined';
+  slot.setAttribute('aria-label',e?'Day · Stacks · Tabs':'Group by');
+  slot.innerHTML=(e?['day','stacks','tabs']:['tabs','stacks','day']).map(k=>`<button type="button" data-lens="${k}">${LENS_NAME[k]}${e?'<i class="adot" hidden></i>':''}</button>`).join('');
+  syncLens();
+}
+function syncLens(){
+  if(st.dir!=='lens'&&st.dir!=='combined')return;
+  const e=st.dir==='combined',cur=lensOf(st.dir),auto=e&&!st.userLens[focusApp()],tip=e?'Chosen for '+APPS[focusApp()].name:'';
+  $$('#lensSlot button').forEach(b=>{
+    const on=b.dataset.lens===cur;b.setAttribute('aria-pressed',on);b.tabIndex=on?0:-1;
+    const dot=$('.adot',b),show=on&&auto;
+    if(dot){dot.hidden=!show;if(show){dot.setAttribute('title',tip);b.setAttribute('title',tip)}else b.removeAttribute('title')}
+  });
+}
+function setLens(v){
+  const e=st.dir==='combined',cur=lensOf(st.dir);
+  if(v===cur){if(e&&!st.userLens[focusApp()]){st.userLens[focusApp()]=v;syncLens()}return}
+  if(e)st.userLens[focusApp()]=v;else st.lensBy[st.dir]=v;
+  syncLens();
+  if(e&&v==='stacks'&&st.open)st.fold['eS:'+st.open]=false;
+  flip(renderBody,e?{fx:true,spine:cur==='day',spineIn:v==='day'}:{});
+}
+const DIRS=['combined','thread','deck','ribbon','lens'];
+/* round 2 hashes: #rooms, #rooms-notes, #lanes-split3 ...; an empty or unknown hash means #rooms */
+const R2HASH=Object.create(null);R2.forEach(d=>Object.keys(R2SCN).forEach(k=>{R2HASH[d+R2SFX[k]]={dir:d,scn2:k}}));
+const parseHash=()=>{const h=location.hash.replace('#','');return SCN_BY_HASH[h]?{dir:'combined',scn:SCN_BY_HASH[h]}:DIRS.includes(h)?{dir:h}:R2HASH[h]||null};
+const hashFor=d=>d==='combined'?SCN[st.e.scn].hash:R2.includes(d)?d+R2SFX[st.r.scn]:d;
+function setDir(d){
+  if(d===st.dir)return;
+  try{history.replaceState(null,'','#'+hashFor(d))}catch(_){}
+  apply(d);
+}
+
+/* ---------- init chrome ---------- */
+$$('[data-ic]').forEach(el=>{el.insertAdjacentHTML('afterbegin',ic(el.dataset.ic,el.matches('.ib')?16:14))});
+$('#pins').innerHTML=D.favs.map(f=>`<button class="pin${selc(f.id)}" type="button" data-act="tab" data-id="${f.id}" title="${f.title}" aria-label="${f.title}"><span class="fv lg" style="--fc:${f.c}">${f.l}</span>${f.badge?`<span class="bd num">${f.badge}</span>`:''}</button>`).join('');
+
+/* ---------- events ---------- */
+sb.addEventListener('click',e=>{
+  const a=e.target.closest('[data-act]');
+  if(!a)return;
+  const act=a.dataset.act;
+  if(act==='tab'){if(E_())openItem(a.dataset.id);else if(R2_())openItem2(a.dataset.id);else selectTab(a.dataset.id)}
+  else if(act==='close'){const r=a.closest('.row');if(r){r.hidden=true;toast('Tab closed (mock)')}e.stopPropagation()}
+  else if(act==='stack'){
+    const id=a.dataset.id,next=st.open===id?null:id;st.open=next;
+    $$('.br',sb).forEach(el=>{const o=el.dataset.stack===next;el.classList.toggle('open',o);$('[data-act="stack"]',el).setAttribute('aria-expanded',o);$('.fold',el).classList.toggle('open',o)});
+  }
+  else if(act==='later'||act==='ribbon'||act==='loose'||act==='earlier'||act==='extras'){
+    const key={later:'laterOpen',ribbon:'ribbonOpen',loose:'looseOpen',earlier:'earlierOpen',extras:'extrasOpen'}[act];
+    st[key]=a.getAttribute('aria-expanded')!=='true';a.setAttribute('aria-expanded',st[key]);
+    const f=$('.fold[data-k="'+(act==='later'?'later':act)+'"]',sb);if(f)f.classList.toggle('open',st[key]);
+    if(act==='ribbon'){winChanged();applyThreadWin()}
+    if(act==='earlier')a.closest('.tl').classList.toggle('last',!st.earlierOpen);
+  }
+  else if(act==='fold'){
+    const k=a.dataset.k,cur=a.getAttribute('aria-expanded')==='true';
+    st.fold[k]=cur;a.setAttribute('aria-expanded',!cur);
+    const f=a.nextElementSibling;if(f&&f.classList.contains('fold'))f.classList.toggle('open',!cur);
+  }
+  else if(act==='tidy'){toast(R2_()?'Agent is sorting 3 tabs into rooms…':'Agent is sorting 3 tabs…',1700);clearTimeout(tidyT);tidyT=setTimeout(()=>toast('Sorted: 2 into Sidebar redesign, 1 into Audit queue'),1750)}
+  else if(act==='review'){toast('Agent wants to push branch audit-batch. Opens the approval sheet in Mini.')}
+  else if(act==='now'){const len=st.win.e-st.win.s;st.win={s:NOW-len,e:NOW};winChanged()}
+  else if(act==='restore'){toast('Restored '+a.dataset.n+' tabs from Audit queue (mock)')}
+  else if(act==='deck-step'){deckGo(st.deck+(+a.dataset.d),+a.dataset.d)}
+  else if(act==='deck-go'){deckGo(+a.dataset.i)}
+  /* round 2 */
+  else if(act==='room'){if(e.metaKey||e.ctrlKey)toggleFlat();else goRoom(a.dataset.id)}
+  else if(act==='cell'||act==='lane'){syncPaneFocus(+(a.dataset.pane||a.dataset.lane))}
+  else if(act==='flat'){toggleFlat()}
+  else if(act==='unzoom'){r2Change(()=>{st.r.zoom=false;st.r.dirty=true},{dur:320})}
+  else if(act==='lane-row'){openIn(+a.dataset.lane,a.dataset.id)}
+  else if(act==='zip'){r2Change(()=>{st.r.zip=!st.r.zip},{dur:340})}
+  else if(act==='chip'){const id=a.dataset.id;if(LATERI[id])toast('Snoozed: wakes '+LATERI[id].when);else openItem2(id)}
+  else if(act==='every'){r2Change(()=>{st.r.every=!st.r.every},{dur:340})}
+  else if(act==='frame'){openItem2(a.dataset.id)}
+  else if(act==='sheet'){r2Change(()=>{st.r.sheet=!st.r.sheet},{dur:340})}
+});
+let tidyT=0;
+sb.addEventListener('keydown',e=>{
+  if((e.key==='Enter'||e.key===' ')&&e.target.matches('[role=button]')){e.preventDefault();e.target.click()}
+  const w=e.target.closest&&e.target.closest('.rwin');
+  if(w&&(e.key==='ArrowLeft'||e.key==='ArrowRight')){e.preventDefault();e.stopPropagation();setWin(st.win.s+(e.key==='ArrowLeft'?-1:1)*(e.shiftKey?30:5))}
+});
+$('#lensSlot').addEventListener('click',e=>{const b=e.target.closest('[data-lens]');if(b)setLens(b.dataset.lens)});
+/* arrow keys inside a segmented control move its selection and nothing else */
+const segKeys=(e,items,cur,pick)=>{
+  if(e.metaKey||e.ctrlKey||e.altKey)return;
+  const n=items.length,d={ArrowLeft:-1,ArrowRight:1}[e.key];
+  const i=d?(cur+d+n)%n:e.key==='Home'?0:e.key==='End'?n-1:-1;
+  if(i<0)return;
+  e.preventDefault();e.stopPropagation();pick(i);
+};
+$('#lensSlot').addEventListener('keydown',e=>{
+  const bs=$$('button',e.currentTarget);
+  segKeys(e,bs,bs.indexOf(e.target.closest('button')),i=>{setLens(bs[i].dataset.lens);bs[i].focus()});
+});
+/* E: scenario switcher, pane map, pane columns */
+$('#scn').addEventListener('click',e=>{const b=e.target.closest('[data-scn]');if(b)setScenario(b.dataset.scn)});
+$('#scn').addEventListener('keydown',e=>{
+  const bs=$$('button',e.currentTarget);
+  segKeys(e,bs,bs.indexOf(e.target.closest('button')),i=>{setScenario(bs[i].dataset.scn);bs[i].focus()});
+});
+$('#pmap').addEventListener('click',e=>{const c=e.target.closest('[data-pane]');if(c)focusPane(+c.dataset.pane)});
+$('#pane').addEventListener('click',e=>{const c=e.target.closest('[data-pane]');if(c)focusPane(+c.dataset.pane)});
+$('#pane').addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.matches('.pcol')){e.preventDefault();focusPane(+e.target.dataset.pane)}});
+$('#dirs').addEventListener('click',e=>{const b=e.target.closest('[data-dir]');if(b)setDir(b.dataset.dir)});
+$('#dirs').addEventListener('keydown',e=>{
+  const bs=$$('button',e.currentTarget);
+  segKeys(e,bs,DIRS.indexOf(st.dir),i=>{setDir(DIRS[i]);bs[i].focus()});
+});
+/* page-level arrows switch direction, but never from inputs, segmented controls, sliders or the sidebar */
+document.addEventListener('keydown',e=>{
+  if(e.metaKey||e.ctrlKey||e.altKey||e.shiftKey||e.defaultPrevented)return;
+  if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight')return;
+  if(e.target.closest&&e.target.closest('input,textarea,select,[role=slider],[contenteditable],.seg,#sb'))return;
+  const dl=R2_()?R2:DIRS,i=dl.indexOf(st.dir)+(e.key==='ArrowRight'?1:-1);
+  setDir(dl[(i+dl.length)%dl.length]);
+});
+window.addEventListener('hashchange',()=>{
+  const p=parseHash()||{dir:'rooms',scn2:'browser'};
+  if(p.dir!==st.dir){if(p.scn)loadScn(p.scn);if(p.scn2)loadScn2(p.scn2);apply(p.dir)}
+  else if(p.scn&&(p.scn!==st.e.scn||st.e.dirty))setScenario(p.scn,false);
+  else if(p.scn2&&(p.scn2!==st.r.scn||st.r.dirty))setScenario2(p.scn2,false);
+});
+
+/* ribbon window: drag, click an hour to jump */
+let drag=null;
+sb.addEventListener('pointerdown',e=>{
+  const rb=e.target.closest('.rb');if(!rb)return;
+  const rect=rb.getBoundingClientRect(),toMin=x=>480+(x-rect.left)/rect.width*480;
+  if(e.target.closest('.rwin')){
+    drag={rb,toMin,off:toMin(e.clientX)-st.win.s,id:e.pointerId};
+    try{rb.setPointerCapture(e.pointerId)}catch(_){}
+    $('.rwin',rb).classList.add('drag');e.preventDefault();
+  }else{
+    const c=e.target.closest('.rc');
+    if(c)setWin(Math.min(+c.dataset.h*60,NOW-(st.win.e-st.win.s)));
+  }
+});
+sb.addEventListener('pointermove',e=>{if(drag&&e.pointerId===drag.id)setWin(drag.toMin(e.clientX)-drag.off)});
+const endDrag=()=>{if(drag){const w=$('.rwin.drag',sb);if(w)w.classList.remove('drag');drag=null}};
+sb.addEventListener('pointerup',endDrag);sb.addEventListener('pointercancel',endDrag);
+
+/* E: drag a sidebar row onto a pane-map cell to show it in that pane (mouse and pen; touch keeps tap) */
+let rd=null,rdQuiet=false;
+/* the drop target under the pointer: a pane-map cell (E) or, in Rooms, the left or right half of a cell of the big miniature */
+const dropAt=(x,y)=>{
+  const el=document.elementFromPoint&&document.elementFromPoint(x,y);if(!el||!el.closest)return null;
+  if(E_()){const c=el.closest('#pmap .pcell');return c?{el:c,pane:+c.dataset.pane}:null}
+  const c=el.closest('#sb .mini.big .mcell');if(!c)return null;
+  const b=c.getBoundingClientRect(),ps=rm().panes,plain=ps.length>=3||(rd&&ps.some(p=>p.item===rd.id));
+  return{el:c,pane:+c.dataset.pane,side:plain?null:x<b.left+b.width/2?'l':'r'};
+};
+const dropMark=o=>{if(o)o.el.classList.add(o.side==='l'?'drop-l':o.side==='r'?'drop-r':'drop')};
+const dropClear=o=>{if(o)['drop','drop-l','drop-r'].forEach(c=>o.el.classList.remove(c))};
+sb.addEventListener('pointerdown',e=>{
+  if(!((E_()&&st.e.panes.length>1)||st.dir==='rooms')||e.button!==0||e.pointerType==='touch')return;
+  const r=e.target.closest('.row[data-act="tab"],.run[data-act="tab"]');
+  if(!r||e.target.closest('.x,.btn'))return;
+  rd={id:r.dataset.id,x:e.clientX,y:e.clientY,on:false,g:null,over:null,pid:e.pointerId};
+});
+document.addEventListener('pointermove',e=>{
+  if(!rd||e.pointerId!==rd.pid)return;
+  if(!rd.on){
+    if(Math.hypot(e.clientX-rd.x,e.clientY-rd.y)<6)return;
+    rd.on=true;sb.classList.add('dragging');
+    rd.g=document.createElement('div');rd.g.className='dgh';rd.g.textContent=ALL[rd.id].title;
+    document.documentElement.appendChild(rd.g);
+  }
+  rd.g.style.transform=`translate(${e.clientX+12}px,${e.clientY+10}px)`;
+  const c=dropAt(e.clientX,e.clientY);
+  if(!c||!rd.over||c.el!==rd.over.el||c.side!==rd.over.side){dropClear(rd.over);dropMark(c);rd.over=c}
+});
+const endRd=(e,drop)=>{
+  if(!rd||e.pointerId!==rd.pid)return;
+  const d=rd;rd=null;
+  if(!d.on)return;
+  d.g.remove();dropClear(d.over);sb.classList.remove('dragging');
+  rdQuiet=true;setTimeout(()=>{rdQuiet=false},0);
+  const c=drop&&dropAt(e.clientX,e.clientY);
+  if(c){if(E_())dropOn(c.pane,d.id);else dropRoom(c,d.id)}
+};
+document.addEventListener('pointerup',e=>endRd(e,true));
+document.addEventListener('pointercancel',e=>endRd(e,false));
+document.addEventListener('click',e=>{if(rdQuiet){rdQuiet=false;e.stopPropagation();e.preventDefault()}},true);
+
+/* deck: two-finger swipe and touch swipe */
+let wAcc=0,wLock=0,wT=0,tx=0,ty=0;
+body.addEventListener('wheel',e=>{
+  if(st.dir!=='deck'||!e.target.closest('.deck'))return;
+  if(Math.abs(e.deltaX)<=Math.abs(e.deltaY))return;
+  e.preventDefault();
+  clearTimeout(wT);wT=setTimeout(()=>{wAcc=0},160);
+  if(performance.now()<wLock)return;
+  wAcc+=e.deltaX;
+  if(Math.abs(wAcc)>70){const d=wAcc>0?1:-1;wAcc=0;wLock=performance.now()+450;deckGo(st.deck+d,d)}
+},{passive:false});
+body.addEventListener('touchstart',e=>{const t=e.touches[0];tx=t.clientX;ty=t.clientY},{passive:true});
+body.addEventListener('touchend',e=>{
+  if(st.dir!=='deck'||!e.target.closest('.deck'))return;
+  const t=e.changedTouches[0],dx=t.clientX-tx,dy=t.clientY-ty;
+  if(Math.abs(dx)>50&&Math.abs(dx)>Math.abs(dy)*1.5){const d=dx<0?1:-1;deckGo(st.deck+d,d)}
+},{passive:true});
+
+/* ================= ROUND 2: switches, gestures ================= */
+function setScenario2(k,push=true){
+  if(!R2SCN[k])return;
+  if(push)try{history.replaceState(null,'','#'+st.dir+R2SFX[k])}catch(_){}
+  /* Tape updates in place so the frames of other apps visibly shrink to slivers; the others re-render and slide */
+  if(st.dir==='tape'&&!st.r.sheet){loadScn2(k);syncTop();renderContent();tapeSync();return}
+  r2Change(()=>loadScn2(k));
+}
+const setRound=n=>setDir(st.last[n]);
+$('#rounds').addEventListener('click',e=>{const b=e.target.closest('[data-round]');if(b)setRound(+b.dataset.round)});
+$('#rounds').addEventListener('keydown',e=>{
+  const bs=$$('button',e.currentTarget);
+  segKeys(e,bs,R2_()?0:1,i=>{setRound(i===0?2:1);bs[i].focus()});
+});
+$('#dirs2').addEventListener('click',e=>{const b=e.target.closest('[data-dir]');if(b)setDir(b.dataset.dir)});
+$('#dirs2').addEventListener('keydown',e=>{
+  const bs=$$('button',e.currentTarget);
+  segKeys(e,bs,R2.indexOf(st.dir),i=>{setDir(R2[i]);bs[i].focus()});
+});
+
+/* Rooms: drag the edge between two cells of the big miniature to resize those panes (miniature and window together) */
+let rz=null;
+sb.addEventListener('pointerdown',e=>{
+  const g=e.target.closest&&e.target.closest('.mgrip');if(!g||st.dir!=='rooms')return;
+  const host=g.closest('.mcells');if(!host)return;
+  const i=+g.dataset.grip,ps=rm().panes;
+  rz={i,host,g,pid:e.pointerId,x:e.clientX,w0:ps[i].w,span:host.getBoundingClientRect().width,sum:ps.reduce((a,p)=>a+p.w,0)};
+  g.classList.add('drag');
+  try{g.setPointerCapture(e.pointerId)}catch(_){}
+  e.preventDefault();
+});
+document.addEventListener('pointermove',e=>{
+  if(rz&&e.pointerId===rz.pid)rzSet(rz.i,rz.w0+(e.clientX-rz.x)/Math.max(1,rz.span)*rz.sum,rz.host);
+});
+const endRz=e=>{
+  if(!rz||e.pointerId!==rz.pid)return;
+  rz.g.classList.remove('drag');rz=null;
+  rdQuiet=true;setTimeout(()=>{rdQuiet=false},0);
+};
+document.addEventListener('pointerup',endRz);document.addEventListener('pointercancel',endRz);
+sb.addEventListener('keydown',e=>{
+  const g=e.target.closest&&e.target.closest('.mgrip');
+  if(!g||(e.key!=='ArrowLeft'&&e.key!=='ArrowRight'))return;
+  e.preventDefault();e.stopPropagation();
+  const i=+g.dataset.grip;rzSet(i,rm().panes[i].w+(e.key==='ArrowLeft'?-.1:.1),g.closest('.mcells'));
+});
+
+/* Rooms: pulling the list down past its top (wheel or touch, more than 60 px) flattens it, and again to go back */
+let pullAcc=0,pullT=0,pullLock=0,pullY=null;
+body.addEventListener('wheel',e=>{
+  if(st.dir!=='rooms'||e.deltaY>=0)return;
+  const sc=$('#lscroll');if(!sc||sc.scrollTop>0)return;
+  pullAcc-=e.deltaY;clearTimeout(pullT);pullT=setTimeout(()=>{pullAcc=0},220);
+  if(pullAcc>60&&performance.now()>pullLock){pullAcc=0;pullLock=performance.now()+800;toggleFlat()}
+},{passive:true});
+body.addEventListener('touchstart',e=>{const sc=$('#lscroll');pullY=st.dir==='rooms'&&sc&&sc.scrollTop<=0?e.touches[0].clientY:null},{passive:true});
+body.addEventListener('touchmove',e=>{
+  if(pullY===null||st.dir!=='rooms')return;
+  if(e.touches[0].clientY-pullY>60){pullY=null;toggleFlat()}
+},{passive:true});
+
+/* Tape: hover or focus previews a frame in the focused pane, leaving restores it; the scrubber follows the scroll and can be dragged */
+const overFrame=e=>{
+  if(st.dir!=='tape')return;
+  const f=e.target.closest&&e.target.closest('.tpf');
+  if(f)setPreview(f.dataset.id);else clearPreview();
+};
+sb.addEventListener('pointerover',overFrame);
+sb.addEventListener('focusin',overFrame);
+sb.addEventListener('pointerleave',()=>{if(st.dir==='tape')clearPreview()});
+sb.addEventListener('focusout',e=>{if(st.dir==='tape'&&(!e.relatedTarget||(sb.contains&&!sb.contains(e.relatedTarget))))clearPreview()});
+body.addEventListener('scroll',e=>{if(st.dir==='tape'&&e.target&&e.target.id==='lscroll')tapeScrub()},true);
+let sd=null;
+sb.addEventListener('pointerdown',e=>{
+  const s=e.target.closest&&e.target.closest('#scrub');if(!s||st.dir!=='tape')return;
+  sd={pid:e.pointerId};scrubTo(e.clientY);e.preventDefault();
+});
+document.addEventListener('pointermove',e=>{if(sd&&e.pointerId===sd.pid)scrubTo(e.clientY)});
+const endSd=e=>{if(sd&&e.pointerId===sd.pid)sd=null};
+document.addEventListener('pointerup',endSd);document.addEventListener('pointercancel',endSd);
+
+/* Journal: a note in the margin goes to the top as a small italic line (local only) */
+sb.addEventListener('input',e=>{const i=e.target;if(i&&i.matches&&i.matches('.jnin input'))st.r.draft=i.value});
+sb.addEventListener('submit',e=>{
+  const f=e.target.closest&&e.target.closest('.jnin');if(!f)return;
+  e.preventDefault();
+  const i=f.querySelector('input'),v=String(i.value||'').trim();
+  if(!v)return;
+  i.value='';st.r.draft='';
+  r2Change(()=>{st.r.notes.unshift({id:++st.r.noteN,text:v})},{dur:300});
+  const ni=$('.jnin input',body);if(ni&&ni.focus)ni.focus();
+});
+
+/* quiet toasts for placeholder controls */
+document.addEventListener('click',e=>{
+  const t=e.target.closest('#sb [data-toast]');
+  if(t&&!e.target.closest('#sb [data-act]'))toast(t.dataset.toast);
+});
+
+/* agent live line */
+setInterval(()=>{
+  liveN++;
+  D.runs.forEach(r=>{const el=$('[data-live="'+r.id+'"]',sb);if(el)el.textContent=r.lines[liveN%r.lines.length]});
+},2800);
+
+/* appearance */
+const root=document.documentElement;
+function setTheme(v,save){
+  if(v==='light'||v==='dark')root.setAttribute('data-theme',v);else root.removeAttribute('data-theme');
+  $$('#appearance button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.themeSet===v));
+  if(save){try{localStorage.setItem('mini-mock-theme',v)}catch(_){}}
+}
+$('#appearance').addEventListener('click',e=>{const b=e.target.closest('[data-theme-set]');if(b)setTheme(b.dataset.themeSet,true)});
+let saved='auto';try{saved=localStorage.getItem('mini-mock-theme')||'auto'}catch(_){}
+setTheme(saved,false);
+
+/* go */
+const first=parseHash();
+if(first&&first.scn)loadScn(first.scn);
+if(first&&first.scn2)loadScn2(first.scn2);
+apply(first?first.dir:'rooms');
+}
+</script>
+
+</body>
+</html>

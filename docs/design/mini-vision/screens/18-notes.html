@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 18 Notes</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* Notes list/editor rules are in screens.css. Split view, rendered Markdown and backlinks: apps/notes/src/styles.css (verbatim). */
+.notes .bar .mini-seg { flex: none; margin-right: 4px; }
+.notes .panes { flex: 1; min-height: 0; min-width: 0; display: flex; }
+.notes .panes textarea.body { min-width: 0; }
+.notes .panes.mode-split textarea.body { border-right: 1px solid var(--hair); }
+.notes .preview { flex: 1; min-width: 0; min-height: 0; overflow: auto; padding: 18px 26px 24px; color: var(--ink); overflow-wrap: anywhere; font: 14px/1.65 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Helvetica Neue", Arial, sans-serif; }
+.notes .preview:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.notes .preview.solo .md { max-width: 760px; }
+.notes .md > :first-child { margin-top: 0; }
+.notes .md > :last-child { margin-bottom: 0; }
+.notes .md p, .notes .md .md-list, .notes .md blockquote { margin: 0 0 12px; }
+.notes .md h1, .notes .md h2, .notes .md h3 { margin: 18px 0 8px; line-height: 1.3; font-weight: 650; }
+.notes .md h1 { font-size: 22px; } .notes .md h2 { font-size: 18px; } .notes .md h3 { font-size: 15.5px; }
+.notes .md code { background: var(--fill2); border-radius: 4px; padding: 1px 5px; font-size: 12.5px; }
+.notes .md blockquote { border-left: 3px solid var(--hair); padding: 2px 0 2px 12px; color: var(--muted); }
+.notes .md .md-list { list-style: none; padding: 0; }
+.notes .md .md-list li { display: flex; gap: 8px; align-items: baseline; padding: 1px 0; }
+.notes .md .md-marker { flex: none; min-width: 14px; color: var(--faint); font-variant-numeric: tabular-nums; }
+.notes .md .md-task { align-items: flex-start; }
+.notes .md .md-task.done .md-task-text { color: var(--faint); }
+.notes .md-wiki, .notes .md-tag { border: 0; background: transparent; padding: 0; font: inherit; min-height: 0; min-width: 0; color: var(--accent); }
+.notes .md-wiki { text-decoration: underline; text-underline-offset: 2px; }
+.notes .md-tag { background: var(--agent-wash); color: var(--ink2); border-radius: 999px; padding: 0 7px; font-size: 12.5px; }
+.notes .tag-clear, .notes .backlink { border: 0; display: inline-flex; align-items: center; gap: 4px; color: var(--ink2); max-width: 100%; }
+.notes .backlinks { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 6px 12px; border-top: 1px solid var(--hair); max-height: 72px; overflow: auto; }
+.notes .backlinks-label { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--faint); margin-right: 4px; }
+.notes .backlink { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
+/* Mock: the hub's "One surface" idea, shown with the kit's chip next to the backlinks (no new component). */
+.notes .shown-as { display: inline-flex; align-items: center; gap: 5px; }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+
+  const NOTES = [
+    { id: "n1", title: "Launch checklist", when: "now", pin: true, tags: ["work"], text: `# Launch checklist
+
+Ship Atlas 2.3 on Thursday. Owner: Priya. #work
+
+## Before
+- [x] Freeze strings
+- [x] Sign the macOS build
+- [ ] Release notes, short version for the site
+- [ ] Ask Dmitri to check the [[Migration plan]]
+
+## On the day
+1. Flip the flag at 10:00
+2. Watch the crash board for an hour
+3. Post in #announcements
+
+> Keep the rollback switch on until Friday.` },
+    { id: "n2", title: "Migration plan", when: "1h", tags: ["work"], text: `# Migration plan
+
+Move the sync store in two steps, read path first. #work
+
+See [[Launch checklist]] for dates.` },
+    { id: "n3", title: "Lisbon trip", when: "Tue", tags: ["travel"], text: `# Lisbon trip
+
+Flights on the 14th, back on the 20th. #travel
+
+- [ ] Tram pass
+- [ ] Tile workshop` },
+    { id: "n4", title: "Reading list", when: "Mon", tags: [], text: `# Reading list
+
+The slow web, three essays on attention.` },
+    { id: "n5", title: "Garden: spring beds", when: "Mar 2", tags: ["home"], text: `# Garden: spring beds
+
+Tomatoes after the last frost, basil by the door. #home` },
+  ];
+  const sub = (n) => n.text.split("\n").filter((l) => l.trim() && !l.startsWith("#"))[0].replace(/[#*\[\]>-]/g, "").trim();
+  const row = (n, sel) => `<button type="button" class="item" aria-current="${sel}" data-note="${n.id}" data-tags="${n.tags.join(" ")}"><div class="top"><span class="title">${esc(n.title)}</span>${n.pin ? `<span class="pin" aria-label="Pinned">${I("pin", 11)}</span>` : ""}<span class="when">${esc(n.when)}</span></div><div class="sub">${esc(sub(n))}</div></button>`;
+
+  // A small Markdown renderer with the class names of apps/notes/src/markdown.tsx (md-list, md-task, md-wiki, md-tag).
+  const inline = (s) => esc(s)
+    .replace(/`([^`]+)`/g, "<code>$1</code>")
+    .replace(/\[\[([^\]]+)\]\]/g, (m, t) => `<button type="button" class="md-wiki" data-wiki="${t}">${t}</button>`)
+    .replace(/(^|\s)#([a-z][\w-]*)/g, (m, sp, t) => `${sp}<button type="button" class="md-tag" data-tag="${t}">#${t}</button>`);
+  function md(text) {
+    const out = []; let list = null;
+    const close = () => { if (list) { out.push(`</${list}>`); list = null; } };
+    text.split("\n").forEach((line, i) => {
+      let m;
+      if ((m = /^(#{1,3}) (.*)/.exec(line))) { close(); out.push(`<h${m[1].length}>${inline(m[2])}</h${m[1].length}>`); }
+      else if ((m = /^- \[( |x)\] (.*)/.exec(line))) { if (list !== "ul") { close(); out.push('<ul class="md-list">'); list = "ul"; }
+        const done = m[1] === "x"; out.push(`<li class="md-task${done ? " done" : ""}"><input type="checkbox" class="mini-check" data-line="${i}" aria-label="${esc(m[2])}"${done ? " checked" : ""}><span class="md-task-text">${inline(m[2])}</span></li>`); }
+      else if ((m = /^- (.*)/.exec(line))) { if (list !== "ul") { close(); out.push('<ul class="md-list">'); list = "ul"; } out.push(`<li><span class="md-marker">•</span><span>${inline(m[1])}</span></li>`); }
+      else if ((m = /^(\d+)\. (.*)/.exec(line))) { if (list !== "ol") { close(); out.push('<ol class="md-list">'); list = "ol"; } out.push(`<li><span class="md-marker">${m[1]}.</span><span>${inline(m[2])}</span></li>`); }
+      else if ((m = /^> (.*)/.exec(line))) { close(); out.push(`<blockquote>${inline(m[1])}</blockquote>`); }
+      else if (line.trim()) { close(); out.push(`<p>${inline(line)}</p>`); }
+      else close();
+    });
+    close();
+    return `<div class="md">${out.join("")}</div>`;
+  }
+
+  const notesHtml = `<div class="mk-app"><div class="notes mini-root in-shell">
+  <div class="notes-main">
+    <section class="list" aria-label="Notes list">
+      <div class="list-head"><div class="grow"><div style="position:relative"><span style="position:absolute;left:9px;top:0;bottom:0;display:flex;align-items:center;color:var(--faint);pointer-events:none">${I("search", 15)}</span><input id="nt-q" class="inp" type="text" placeholder="Search notes" aria-label="Search notes" style="padding-left:30px"></div></div><button type="button" class="ib" aria-label="New note" title="New note">${I("plus", 16)}</button></div>
+      <div class="tags" role="group" aria-label="Filter by tag">${["work", "travel", "home"].map((t) => `<button type="button" class="chip tag-pill" aria-pressed="false" data-tag="${t}">#${t}<span class="num tag-n">${NOTES.filter((n) => n.tags.includes(t)).length}</span></button>`).join("")}</div>
+      <div class="scroll"><div><div class="sec">Pinned</div>${row(NOTES[0], true)}</div><div><div class="sec">Earlier</div>${NOTES.slice(1).map((n) => row(n, false)).join("")}</div></div>
+      <div class="list-foot"><button type="button" class="btn sm ghost trash-open">${I("trash", 13)}Trash</button></div>
+    </section>
+    <section class="editor" aria-label="Note editor">
+      <div class="bar"><span class="grow"></span>
+        <div role="tablist" aria-label="Editor mode" class="mini-seg" id="nt-modes">${["Write", "Split", "Preview"].map((m) => `<button type="button" role="tab" data-mode="${m.toLowerCase()}" aria-selected="${m === "Split"}" tabindex="${m === "Split" ? 0 : -1}">${m}</button>`).join("")}</div>
+        <div class="editor-actions"><button type="button" class="btn sm ghost" id="nt-showas" aria-haspopup="menu">${I("layers", 13)}Show as</button><button type="button" class="ib" aria-label="Unpin note" title="Unpin note" style="color:var(--ink)">${I("pin", 16)}</button><button type="button" class="btn sm ghost hist-toggle" aria-label="History" aria-pressed="false">${I("history", 13)}<span class="hist-label">History</span></button><button type="button" class="ib" aria-label="Copy note Markdown" title="Copy note Markdown">${I("copy", 16)}</button><button type="button" class="ib" aria-label="Delete note" title="Delete note" id="nt-del">${I("trash", 16)}</button></div>
+      </div>
+      <div class="panes mode-split" id="nt-panes"><textarea class="body" id="nt-text" aria-label="Note text" spellcheck="true" placeholder="Start writing. The first line becomes the title."></textarea><div class="preview" id="nt-prev" role="document" aria-label="Note preview" tabindex="0"></div></div>
+      <nav class="backlinks" id="nt-links" aria-label="Linked from"></nav>
+      <div class="foot" role="status">${I("check", 11)} Saved<span style="flex:1"></span><span class="num" id="nt-words">0</span> words</div>
+    </section>
+  </div>
+</div></div>`;
+
+  const f = Mini.frame({
+    sidebar: {
+      workspace: "Atlas team",
+      user: "Sam Rivera",
+      pins: ["notes", "teamboard", "files", "schedule", "browser"],
+      sections: [
+        { title: "Notes", count: 5, rows: [
+          { app: "notes", title: "Launch checklist", sel: true },
+          { app: "notes", title: "Migration plan" },
+          { app: "notes", title: "Lisbon trip" },
+        ] },
+        { title: "Tabs", rows: [
+          { icon: "globe", title: "Atlas 2.3 release board", sub: "board.atlas.example" },
+          { icon: "globe", title: "Style guide: release notes", sub: "docs.atlas.example" },
+        ] },
+      ],
+    },
+    title: "Launch checklist", sub: "Notes",
+    panes: [{ app: "notes", title: "Launch checklist", html: notesHtml }],
+    focus: 0,
+  });
+
+  const root = f.bodies[0];
+  const $ = (s) => root.querySelector(s);
+  const ta = $("#nt-text"), prev = $("#nt-prev"), panes = $("#nt-panes");
+  let cur = NOTES[0];
+  const shownAs = {};
+
+  function render() {
+    prev.innerHTML = md(ta.value);
+    $("#nt-words").textContent = ta.value.trim() ? ta.value.trim().split(/\s+/).length : 0;
+    const back = NOTES.filter((n) => n !== cur && n.text.includes(`[[${cur.title}]]`));
+    const shown = shownAs[cur.id] || [];
+    $("#nt-links").hidden = !back.length && !shown.length;
+    $("#nt-links").innerHTML = (back.length ? `<span class="backlinks-label">${I("link", 11)} Linked from</span>${back.map((n) => `<button type="button" class="chip backlink" data-open="${n.id}" title="Open “${esc(n.title)}”">${esc(n.title)}</button>`).join("")}` : "")
+      + (shown.length ? `<span class="backlinks-label" style="margin-left:${back.length ? 10 : 0}px">${I("layers", 11)} Also shown as</span>${shown.map((s) => `<span class="chip shown-as">${Mini.appIcon(s.app, 12)}${esc(s.label)}</span>`).join("")}` : "");
+  }
+  function open(id) {
+    cur = NOTES.find((n) => n.id === id); ta.value = cur.text;
+    root.querySelectorAll(".item").forEach((x) => x.setAttribute("aria-current", String(x.dataset.note === id)));
+    f.panes[0].querySelector(".phead .ttl").textContent = cur.title;
+    render();
+  }
+  ta.addEventListener("input", () => { cur.text = ta.value; render(); });
+  open("n1");
+
+  // List: pick, search, tag filter.
+  root.addEventListener("click", (e) => {
+    const it = e.target.closest(".item[data-note]"); if (it) return open(it.dataset.note);
+    const bl = e.target.closest("[data-open]"); if (bl) return open(bl.dataset.open);
+    const wk = e.target.closest(".md-wiki"); if (wk) { const n = NOTES.find((x) => x.title === wk.dataset.wiki); if (n) open(n.id); return; }
+    const tg = e.target.closest(".tag-pill, .md-tag");
+    if (tg) {
+      const t = tg.dataset.tag, pill = root.querySelector(`.tag-pill[data-tag="${t}"]`), on = pill.getAttribute("aria-pressed") !== "true";
+      root.querySelectorAll(".tag-pill").forEach((p) => { p.setAttribute("aria-pressed", String(p === pill && on)); p.classList.toggle("on", p === pill && on); });
+      root.querySelectorAll(".item").forEach((b) => { b.hidden = on && !b.dataset.tags.split(" ").includes(t); });
+    }
+  });
+  $("#nt-q").addEventListener("input", (e) => {
+    const q = e.target.value.trim().toLowerCase();
+    root.querySelectorAll(".item").forEach((b) => { const n = NOTES.find((x) => x.id === b.dataset.note); b.hidden = !!q && !(n.title + " " + n.text).toLowerCase().includes(q); });
+  });
+  // Ticking a task in the preview rewrites its line (toggleTaskLine in apps/notes/src/core.ts).
+  prev.addEventListener("change", (e) => {
+    const c = e.target.closest("input[data-line]"); if (!c) return;
+    const lines = ta.value.split("\n"), i = +c.dataset.line;
+    lines[i] = lines[i].replace(/^- \[( |x)\]/, c.checked ? "- [x]" : "- [ ]");
+    ta.value = cur.text = lines.join("\n"); render();
+  });
+
+  // Write / Split / Preview (arrow keys move between tabs, as the kit's segmented control does).
+  const modes = $("#nt-modes");
+  function setMode(m) {
+    modes.querySelectorAll("[role=tab]").forEach((b) => { const on = b.dataset.mode === m; b.setAttribute("aria-selected", String(on)); b.tabIndex = on ? 0 : -1; });
+    panes.className = `panes mode-${m}`;
+    ta.hidden = m === "preview"; prev.hidden = m === "write"; prev.classList.toggle("solo", m === "preview");
+  }
+  modes.addEventListener("click", (e) => { const b = e.target.closest("[role=tab]"); if (b) setMode(b.dataset.mode); });
+  modes.addEventListener("keydown", (e) => {
+    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+    const tabs = [...modes.querySelectorAll("[role=tab]")], i = tabs.findIndex((b) => b.getAttribute("aria-selected") === "true");
+    const n = tabs[(i + (e.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length]; setMode(n.dataset.mode); n.focus(); e.preventDefault();
+  });
+
+  // Hub idea "One surface" (apps.html#one-surface): with Notes alone, a "Show as" menu puts the same note on the board or canvas.
+  $("#nt-showas").addEventListener("click", (e) => {
+    const add = (app, label) => {
+      const list = (shownAs[cur.id] = shownAs[cur.id] || []);
+      if (!list.some((s) => s.app === app)) list.push({ app, label });
+      render();
+      Mini.toast({ text: `“${cur.title}” is now also a ${app === "teamboard" ? "card on Atlas 2.3" : "sticky on Release map"}`, sub: "Same note. Rename it anywhere and it follows.", icon: "layers", ms: 10000,
+        undo: () => { shownAs[cur.id] = list.filter((s) => s.app !== app); render(); } });
+    };
+    Mini.menu(e.currentTarget, [
+      { icon: "kanban", label: "Card on Teamboard", sub: "Atlas 2.3 · To do", onClick: () => add("teamboard", "Atlas 2.3 · To do") },
+      { icon: "note", label: "Sticky on Canvas", sub: "Release map", onClick: () => add("canvas", "Release map") },
+    ], { width: 250, label: "Show as" });
+  });
+
+  // Delete with the real undo toast.
+  $("#nt-del").addEventListener("click", () => {
+    const it = root.querySelector('.item[aria-current="true"]'); if (!it) return;
+    it.hidden = true;
+    Mini.toast({ text: `Moved “${cur.title}” to Trash`, sub: "Undo for 10 seconds", icon: "trash", ms: 10000, undo: () => { it.hidden = false; } });
+  });
+})();
+</script>
+</body>
+</html>
