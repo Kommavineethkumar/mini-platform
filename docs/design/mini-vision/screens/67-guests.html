@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 67 Guests at the door</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* Settings building blocks, verbatim from ui/shell/src/pages/settings/settingsUi.css */
+.set-group { background: var(--raised); border-radius: var(--r-xl); box-shadow: var(--card-shadow); padding: 2px 16px; }
+.set-group-head { padding: 12px 0 2px; }
+.set-group-head .t { font-size: var(--fs-body); font-weight: 600; }
+.set-group-head .s { font-size: var(--fs-sm); color: var(--muted); margin-top: 2px; }
+.set-row { display: flex; align-items: center; gap: 16px; padding: 12px 0; border-top: 1px solid var(--hair); border-radius: var(--r-sm); }
+.set-row:first-child, .set-group-head + .set-row { border-top: 0; }
+.set-row .tx { flex: 1; min-width: 0; }
+.set-row .ti { display: flex; align-items: center; gap: 6px; font-size: var(--fs-body); font-weight: 500; }
+.set-row .su { font-size: var(--fs-sm); color: var(--muted); margin-top: 2px; }
+.set-layout > nav .row { margin: 0 6px; width: calc(100% - 12px); border: 0; text-align: left; background: transparent; }
+.set-layout > nav .row[aria-current] { background: var(--sel); font-weight: 600; }
+.sg-lock { display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-sm); color: var(--muted); }
+/* Agent chat (apps/agent/src/ui/agent.css, scoped under .ag) */
+.ag { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--ground); }
+.ag .ag-scroll { flex: 1; min-height: 0; overflow: auto; }
+.ag .ag-thread { max-width: 760px; margin: 0 auto; padding: 18px 18px 24px; display: flex; flex-direction: column; gap: 12px; }
+.ag .msg-user { align-self: flex-end; max-width: 80%; background: var(--fill2); border-radius: 14px; padding: 9px 14px; font-size: 14px; line-height: 1.45; }
+.ag .msg-agent { font-size: 14px; line-height: 1.55; }
+.ag .md p { margin: 0 0 8px; } .ag .md > :last-child { margin-bottom: 0; }
+.ag .req { border-radius: 12px; background: var(--agent-wash); box-shadow: inset 0 0 0 1px var(--agent-line); padding: 12px 14px; display: flex; gap: 10px; align-items: flex-start; }
+.ag .req .q { font-weight: 650; font-size: 13.5px; }
+.ag .req .sub { color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+.ag .ask-acts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ag .mk-mark { display: inline-flex; align-items: center; gap: 5px; font-size: var(--fs-meta); color: var(--muted); }
+.ag .composer-wrap { flex: none; padding: 0 18px 14px; }
+.ag .composer { background: var(--raised); border-radius: 14px; box-shadow: var(--pill-shadow); padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+/* Four-cell approval card, as in 03-approval.html (TRUST-SPEC.md 5.1) */
+.mk-cells { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0; border-radius: 10px; background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); }
+.mk-cells > div { padding: 9px 12px 10px; min-width: 0; border-left: 1px solid var(--hair); }
+.mk-cells > div:first-child { border-left: 0; }
+.mk-cells dt { font-size: var(--fs-meta); color: var(--muted); font-weight: 500; margin: 0 0 3px; }
+.mk-cells dd { margin: 0; font-size: calc(13px * var(--text-scale)); font-weight: 550; line-height: 1.3; overflow-wrap: anywhere; display: flex; gap: 5px; align-items: flex-start; }
+.mk-cells dd .s { display: block; font-weight: 400; color: var(--muted); font-size: var(--fs-meta); margin-top: 2px; }
+.mk-cells .no { color: var(--danger-ink); } .mk-cells .yes { color: var(--ok-ink); } .mk-cells .part { color: var(--warn-ink); }
+.mk-trust-note { font-size: calc(12px * var(--text-scale)); color: var(--muted); }
+.ag .steps { background: var(--wash); border-radius: 14px; padding: 10px 14px; display: flex; flex-direction: column; gap: 2px; box-shadow: var(--canvas-shadow); }
+.dark .ag .steps { background: rgba(14,16,15,.86); box-shadow: 0 0 0 1px var(--ns-glass-border), inset 0 1px 0 rgba(255,255,255,.04); }
+.ag .steps-head { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); padding: 0 0 4px; }
+.ag .step { display: flex; align-items: center; gap: 10px; min-height: 28px; font-size: 13px; border: 0; background: transparent; width: 100%; text-align: left; padding: 0 4px; border-radius: 6px; color: var(--ink); }
+.ag .step:hover { background: var(--hover); }
+.ag .step .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ag .step .a { font-family: var(--mono); font-feature-settings: var(--mono-features); font-variant-numeric: tabular-nums; letter-spacing: 0; font-size: 11.5px; color: var(--muted); flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ag .step.ok .sicon { color: var(--ok); }
+.ag .step.running .sicon, .ag .step.waiting .sicon { color: var(--agent); }
+.ag .step.denied .t, .ag .step.error .t { color: var(--danger-ink); }
+.ag .sicon { width: 16px; height: 16px; flex: none; display: inline-flex; align-items: center; justify-content: center; }
+.ag .result { background: var(--raised); border-radius: 8px; box-shadow: var(--canvas-shadow); padding: 8px 10px; font-size: 12px; }
+.ag .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+/* Guests: violet is the kit's --private tone (nearest existing token). Composed from the request card and chips. */
+.pane.mk-guest { box-shadow: inset 0 0 0 2px var(--private); }
+.gk { position: absolute; left: 12px; right: 12px; top: 10px; z-index: 5; border-radius: 12px; background: var(--raised); box-shadow: var(--card-shadow), inset 0 0 0 1px var(--private); padding: 12px 14px; display: flex; gap: 10px; align-items: flex-start; }
+.gk .q { font-weight: 650; font-size: 13.5px; } .gk .sub { color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+.gk .ask-acts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.g-badge { display: inline-flex; align-items: center; gap: 5px; font-size: calc(11.5px * var(--text-scale)); line-height: 1; padding: 4px 8px; border-radius: 999px; background: var(--private-wash); color: var(--private); font-weight: 600; white-space: nowrap; }
+.g-badge .num { font-weight: 500; font-variant-numeric: tabular-nums; }
+.g-av { width: 22px; height: 22px; border-radius: 6px; background: var(--private); color: #fff; display: inline-grid; place-items: center; font-size: 11px; font-weight: 700; flex: none; }
+.g-line { background: var(--private-wash); border-radius: 4px; box-shadow: inset 2px 0 0 var(--private); padding: 0 6px; }
+.fl .row { width: 100%; border: 0; background: transparent; text-align: left; }
+.fl .row .m { font-family: var(--mono); font-size: 11.5px; color: var(--muted); }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+  const PILL = { ok: ["var(--ok-wash)", "var(--ok-ink)"], agent: ["var(--agent-wash)", "var(--agent-ink)"], warn: ["var(--warn-wash)", "var(--warn-ink)"], danger: ["var(--danger-wash)", "var(--danger-ink)"], neutral: ["var(--fill2)", "var(--muted)"] };
+  const pill = (kind, text, icon) => { const [bg, fg] = PILL[kind] || PILL.neutral; return `<span class="mk-pill" style="display:inline-flex;align-items:center;gap:5px;font-size:calc(11.5px * var(--text-scale));line-height:1;padding:4px 8px;border-radius:999px;background:${bg};color:${fg};white-space:nowrap;flex:none;font-weight:500">${icon ? I(icon, 11) : ""}${esc(text)}</span>`; };
+  const UNDO_ICON = { no: "warn", yes: "history", part: "clock" };
+  const cells = (c) => `<dl class="mk-cells" aria-label="What, where, cost, undo">
+    <div><dt>What</dt><dd><span>${c.what}${c.whatSub ? `<span class="s">${c.whatSub}</span>` : ""}</span></dd></div>
+    <div><dt>Where</dt><dd><span>${c.where}${c.whereSub ? `<span class="s">${c.whereSub}</span>` : ""}</span></dd></div>
+    <div><dt>Cost</dt><dd><span>${c.cost}${c.costSub ? `<span class="s">${c.costSub}</span>` : ""}</span></dd></div>
+    <div><dt>Undo</dt><dd class="${c.undoKind || "no"}"><span style="display:flex;padding-top:1px">${I(UNDO_ICON[c.undoKind || "no"], 13)}</span><span>${c.undo}${c.undoSub ? `<span class="s">${c.undoSub}</span>` : ""}</span></dd></div>
+  </dl>`;
+
+  const GUESTS = {
+    notes: { name: "Ferry CLI", init: "F", via: "MCP · stdio · from Terminal", pane: 0, app: "Notes", scope: "Finance › Q3 plan, Vendor budgets", what: "Read and edit 2 notes", whatSub: "Q3 plan, Vendor budgets", where: "Notes · Finance", whereSub: "Not other notebooks", undo: "7 days", undoSub: "Note history", task: "Fill in the vendor totals in Q3 plan" },
+    files: { name: "Loom Editor", init: "L", via: "MCP · HTTP · localhost:7311", pane: 1, app: "Files", scope: "~/Finance › q3-invoices.csv, archive/", what: "Read 1 file and 1 folder", whatSub: "q3-invoices.csv, archive/", where: "Files · ~/Finance", whereSub: "Read only", undo: "Nothing to undo", undoSub: "It only reads", undoKind: "yes", task: "Check the invoice CSV for duplicates" },
+  };
+  const note = `<div class="mk-app"><div class="notes mini-root in-shell"><div class="notes-main"><section class="editor" aria-label="Note editor">
+    <div class="bar"><span class="grow">Q3 plan</span></div>
+    <div style="flex:1;overflow:auto;padding:24px 28px;font-size:14.5px;line-height:1.7" id="n-doc"><h1 style="font-size:22px;margin:0 0 10px">Q3 plan</h1><p style="margin:0 0 10px">Print, paper and studio costs for July to September.</p>
+    <table style="border-collapse:collapse;font-size:13.5px"><tbody id="n-tb"><tr><th style="text-align:left;padding:4px 18px 4px 0;border-bottom:1px solid var(--hair)">Vendor</th><th style="text-align:left;padding:4px 0;border-bottom:1px solid var(--hair)">Total</th></tr>
+    <tr><td style="padding:4px 18px 4px 0">Quayside Print</td><td id="v1">—</td></tr><tr><td style="padding:4px 18px 4px 0">Lumen Paper</td><td id="v2">—</td></tr><tr><td style="padding:4px 18px 4px 0">Northwind</td><td id="v3">—</td></tr></tbody></table></div>
+    <div class="foot" role="status" id="n-foot">Saved</div></section></div></div></div>`;
+  const files = `<div class="mk-app"><div class="fl" style="position:absolute;inset:0;display:flex;flex-direction:column;background:var(--ground)">
+    <div style="height:38px;display:flex;align-items:center;gap:6px;padding:0 12px;border-bottom:1px solid var(--hair);font-size:12.5px;color:var(--muted)">${I("folder", 14)}<span>~</span><span>›</span><b style="color:var(--ink)">Finance</b><span style="flex:1"></span><span class="m">4 items</span></div>
+    <div style="flex:1;overflow:auto;padding:6px 0">${[["folder", "archive", "12 items"], ["file", "q3-invoices.csv", "18 KB"], ["file", "budget-q3.pdf", "240 KB"], ["file", "payroll-q3.xlsx", "56 KB"]].map(([ic, n, m]) => `<div class="row" style="margin:0 6px;width:calc(100% - 12px)"><span style="display:flex;color:var(--muted)">${I(ic, 15)}</span><span class="t">${n}</span><span class="m">${m}</span></div>`).join("")}</div></div></div>`;
+
+  const f = Mini.frame({
+    sidebar: { workspace: "Harbour Studio", user: "Sam Rivera", pins: ["browser", "notes", "files", "terminal"], layouts: [{ name: "Finance", hint: "2 panes", cols: 2, sel: true }],
+      sections: [{ title: "Open", rows: [{ app: "notes", title: "Q3 plan", sel: true }, { app: "files", title: "Finance" }] }, { title: "Guests", count: 2, rows: [{ icon: "users", title: "Ferry CLI", meta: "At the door" }, { icon: "users", title: "Loom Editor", meta: "Connected" }] }] },
+    title: "Finance", sub: "Notes | Files",
+    island: { kind: "plain", icon: "users", text: "A guest is knocking at Notes" },
+    panes: [{ app: "notes", title: "Q3 plan", sub: "Finance", html: note, width: 1.1 }, { app: "files", title: "Finance", html: files, width: 1 }],
+    focus: 0,
+  });
+  const sbMeta = (i, t) => { const m = f.sidebar.querySelectorAll(".sb-item .sb-meta"); m[i] && (m[i].textContent = t); };
+  const timers = {};
+  function knock(key) {
+    const g = GUESTS[key], body = f.bodies[g.pane];
+    let wait = 120;
+    body.insertAdjacentHTML("beforeend", `<div class="gk" role="group" aria-label="${g.name} knocks at ${g.app}" id="gk-${key}"><span class="g-av" aria-hidden="true">${g.init}</span>
+      <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:8px">
+        <div style="display:flex;gap:8px;align-items:flex-start"><div style="flex:1;min-width:0"><div class="q">${g.name} is knocking at ${g.app}</div><div class="sub">${g.via} · for: <q>${g.task}</q></div></div><span class="g-badge">${I("users", 11)}Guest</span></div>
+        ${cells({ what: g.what, whatSub: g.whatSub, where: g.where, whereSub: g.whereSub, cost: "Free", costSub: "Runs on this Mac", undo: g.undo, undoSub: g.undoSub, undoKind: g.undoKind || "yes" })}
+        <div class="ask-acts"><button type="button" class="btn sm primary" data-g="once">Allow once</button><button type="button" class="btn sm" data-g="task">Allow for this task, 15 min</button><button type="button" class="btn sm" data-g="always">Always for ${g.name} in ${g.app}</button><span style="flex:1"></span><button type="button" class="btn sm ghost" data-g="deny">Don't allow</button></div>
+        <div class="mk-trust-note" id="gw-${key}">It waits at the door for <span class="num">2:00</span>, then gives up. It can't see ${g.pane ? "Notes" : "Files"} either way.</div></div></div>`);
+    const card = body.querySelector("#gk-" + key);
+    card.querySelector("[data-g=once]").focus();
+    Mini.island.set({ kind: "plain", icon: "users", text: `${g.name} is knocking at ${g.app}` });
+    sbMeta(key === "notes" ? 2 : 3, "At the door");
+    timers[key] = setInterval(() => { wait--; const w = body.querySelector("#gw-" + key); if (w) w.querySelector(".num").textContent = `${Math.floor(wait / 60)}:${String(wait % 60).padStart(2, "0")}`; if (wait <= 0) answer(key, "deny"); }, 1000);
+    card.addEventListener("click", (e) => { const b = e.target.closest("[data-g]"); if (b) answer(key, b.dataset.g); });
+  }
+  function answer(key, d) {
+    clearInterval(timers[key]);
+    const g = GUESTS[key], pane = f.panes[g.pane], body = f.bodies[g.pane];
+    const c = body.querySelector("#gk-" + key); c && c.remove();
+    if (d === "deny") {
+      Mini.island.set({ kind: "plain", icon: "x", text: `${g.name} stays outside ${g.app}` });
+      Mini.toast({ text: `${g.name} wasn't let in.`, sub: "It was told no and stays connected, outside every pane.", icon: "x" });
+      sbMeta(key === "notes" ? 2 : 3, "Outside");
+    } else {
+      pane.classList.add("mk-guest");
+      let left = d === "once" ? 60 : d === "task" ? 900 : 3600;
+      const ph = pane.querySelector(".phead"), sp = [...ph.children].find((n) => n.style && n.style.flex === "1 1 0%" || (n.getAttribute && (n.getAttribute("style") || "").includes("flex:1")));
+      const html = `<span class="g-badge" id="gb-${key}" title="${g.name} can ${g.what.toLowerCase()}: ${g.scope}">${I("users", 11)}${g.name} <span class="num">15:00</span></span><button type="button" class="btn sm ghost" id="gx-${key}">Close the door</button>`;
+      sp ? sp.insertAdjacentHTML("afterend", html) : ph.insertAdjacentHTML("beforeend", html);
+      const tick = () => { const n = pane.querySelector(`#gb-${key} .num`); if (!n) return; n.textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`; };
+      tick(); timers[key + "t"] = setInterval(() => { left--; tick(); if (left <= 0) closeDoor(key, true); }, 1000);
+      pane.querySelector("#gx-" + key).addEventListener("click", () => closeDoor(key));
+      Mini.island.set({ kind: "plain", icon: "users", text: `${g.name} is in ${g.app}` });
+      sbMeta(key === "notes" ? 2 : 3, "In " + g.app);
+      if (key === "notes") setTimeout(() => {
+        if (!pane.classList.contains("mk-guest")) return;
+        [["v1", "£7,900"], ["v2", "£2,400"], ["v3", "£640"]].forEach(([id, v]) => { const td = body.querySelector("#" + id); if (td) td.innerHTML = `<span class="g-line" title="Written by ${g.name}">${v}</span>`; });
+        body.querySelector("#n-foot").textContent = `Saved · ${g.name} edited 3 cells · Undo in note history for 7 days`;
+      }, Mini.reduced ? 300 : 1400);
+      if (key === "notes" && !knocked.files) setTimeout(() => { knocked.files = true; knock("files"); }, 2600);
+    }
+  }
+  function closeDoor(key, expired) {
+    clearInterval(timers[key + "t"]);
+    const g = GUESTS[key], pane = f.panes[g.pane];
+    pane.classList.remove("mk-guest");
+    ["#gb-", "#gx-"].forEach((p) => { const n = pane.querySelector(p + key); n && n.remove(); });
+    sbMeta(key === "notes" ? 2 : 3, "Outside");
+    Mini.island.set({ kind: "plain", icon: "lock", text: `${g.name} left ${g.app}` });
+    Mini.toast({ text: expired ? `${g.name}'s time in ${g.app} ran out.` : `Door closed. ${g.name} left ${g.app}.`, sub: "Its session is ended; what it wrote stays, with its name on it.", icon: "lock", actions: [{ label: "Let it knock again", run: () => knock(key) }] });
+  }
+  const knocked = { notes: true, files: false };
+  setTimeout(() => knock("notes"), Mini.reduced ? 0 : 600);
+
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 63 The demo nobody has</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* The demo nobody has (hub: shell.html#demo-nobody): Living seams + Patch cables. Two panes, one live cable.
+   The seam is the real pane grip (.grip.v); it lights while data crosses and its count opens the ledger (a kit popover).
+   Ports are small kit-like round buttons; the cable is one accent line over .main. Nothing else new. */
+.grip.v .seam-n { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 2; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px;
+  border: 1px solid var(--hair); background: var(--raised); box-shadow: var(--pill-shadow); color: var(--ink); font-size: calc(11.5px * var(--text-scale)); display: inline-flex; align-items: center; justify-content: center; gap: 4px; cursor: pointer; }
+.grip.v.glow::before { background: var(--sys-accent); width: 2px; left: 4.5px; box-shadow: 0 0 10px var(--sys-accent); }
+@media (prefers-reduced-motion: no-preference) { .grip.v::before { transition: background-color var(--dur-base) var(--ease), box-shadow var(--dur-base) var(--ease); } }
+.port { width: 18px; height: 18px; border-radius: 50%; border: 1.5px solid var(--sys-accent); background: var(--raised); display: inline-grid; place-items: center; padding: 0; cursor: crosshair; vertical-align: middle; touch-action: none; }
+.port::after { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--sys-accent); opacity: .35; }
+.port[data-on="1"]::after { opacity: 1; }
+.port[data-armed="1"] { box-shadow: 0 0 0 3px color-mix(in srgb, var(--sys-accent) 30%, transparent); }
+.cable { position: absolute; inset: 0; z-index: 15; pointer-events: none; overflow: visible; }
+.cable path { fill: none; stroke: var(--sys-accent); stroke-width: 2.5; stroke-linecap: round; }
+.cable path.tmp { stroke-dasharray: 5 5; }
+.cut { position: absolute; z-index: 16; width: 26px; height: 26px; border-radius: 50%; border: 1px solid var(--hair); background: var(--raised); box-shadow: var(--pill-shadow); display: grid; place-items: center; color: var(--muted); padding: 0; }
+.cut:hover { color: var(--danger-ink); }
+/* page side */
+.mk-web table.fares { border-collapse: collapse; width: 100%; font: 14px/1.4 system-ui, sans-serif; margin: 8px 0 18px; }
+.mk-web table.fares th, .mk-web table.fares td { border-bottom: 1px solid #e6e3dc; text-align: left; padding: 8px 10px; }
+.mk-web table.fares td.n { text-align: right; font-variant-numeric: tabular-nums; }
+.mk-web td.chg { background: #fff1b8; }
+@media (prefers-reduced-motion: no-preference) { .mk-web td.n { transition: background-color 900ms ease; } }
+.mk-web .tbl-h { display: flex; align-items: center; gap: 8px; font: 600 13px/1 system-ui, sans-serif; color: #555; }
+/* note side */
+.notes .md-body { flex: 1; min-height: 0; overflow: auto; padding: 24px max(28px, calc((100% - 720px) / 2)) 40px; font-size: 14.5px; line-height: 1.7; }
+.notes .md-body h1 { font-size: 22px; margin: 0 0 10px; } .notes .md-body p { margin: 0 0 12px; }
+.chart { border-radius: var(--r-lg); box-shadow: 0 0 0 1px var(--hair); padding: 12px 14px; background: var(--raised); }
+.chart-h { display: flex; align-items: center; gap: 8px; font-size: var(--fs-sm); color: var(--muted); margin-bottom: 10px; }
+.chart-h b { color: var(--ink); font-size: calc(13px * var(--text-scale)); }
+.chart-h .grow { flex: 1; }
+.bars { display: flex; flex-direction: column; gap: 8px; }
+.bar { display: grid; grid-template-columns: 96px 1fr 40px; gap: 10px; align-items: center; font-size: calc(12.5px * var(--text-scale)); }
+.bar i { display: block; height: 14px; border-radius: 4px; background: var(--accent); }
+@media (prefers-reduced-motion: no-preference) { .bar i { transition: width 500ms var(--ease); } }
+.bar .v { text-align: right; font-variant-numeric: tabular-nums; }
+.chart[data-wired=""] .bar i { background: var(--fill2); }
+.mk-help { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 25; display: flex; gap: 6px; align-items: center; padding: 6px 8px 6px 12px; background: var(--sheet); border-radius: var(--r-xl); box-shadow: var(--pop-shadow); font-size: var(--fs-sm); color: var(--muted); }
+.ledger .lg-r { display: flex; align-items: center; gap: 8px; padding: 6px 8px; font-size: calc(13px * var(--text-scale)); border-radius: var(--r-sm); }
+.ledger .lg-r .t { flex: 1; } .ledger .lg-r .s { display: block; color: var(--muted); font-size: var(--fs-sm); }
+.ledger .lg-h, .ledger .lg-f { padding: 6px 8px; font-size: var(--fs-sm); color: var(--muted); }
+.ledger .lg-f { border-top: 1px solid var(--hair); }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+  const FARES0 = [["Single", 12], ["Day return", 22], ["Week pass", 64], ["Bike add-on", 4]];
+  let fares = FARES0.map((r) => r.slice()), shown = null, wired = false, ledger = [], armed = false, clock = 10;
+  const webHtml = `<div class="mk-app"><div class="mk-web" role="document" aria-label="Web page: Harbour Ferries fares"><div class="w-nav"><b>Harbour Ferries</b><span>Timetable</span><span>Fares</span></div><article><div class="w-kicker">Fares · from 1 March</div><h1>Fares</h1><div class="w-by">Prices in euros, per adult</div>
+  <div class="tbl-h"><span>Fares table</span><button type="button" class="port" id="dn-src" aria-label="Cable port: fares table. Drag to the chart, or press Enter then Enter on the chart’s port" title="Drag a cable from here"></button></div>
+  <table class="fares" aria-label="Fares"><thead><tr><th>Ticket</th><th style="text-align:right">Fare</th></tr></thead><tbody id="dn-tb"></tbody></table>
+  <p>Children under 12 travel free with an adult. Bikes need an add-on ticket.</p></article></div></div>`;
+  const noteHtml = `<div class="mk-app"><div class="notes mini-root in-shell" style="display:flex;flex-direction:column;height:100%"><div class="md-body" role="document" aria-label="Note: Island trip costs"><h1>Island trip costs</h1><p>Ferry fares for the four of us, from the operator’s own page.</p>
+  <div class="chart" id="dn-chart" data-wired=""><div class="chart-h"><button type="button" class="port" id="dn-dst" aria-label="Cable port: fare chart" title="Drop a cable here"></button><b>Fare chart</b><span class="grow"></span><span id="dn-state">Not wired</span></div><div class="bars" id="dn-bars"></div></div>
+  <p style="margin-top:14px">Day return for four is <b id="dn-sum">—</b>.</p></div><div class="foot" role="status" id="dn-live" aria-live="polite">Saved</div></div></div>`;
+
+  const f = Mini.frame({
+    sidebar: { workspace: "Personal", user: "Sam Rivera", pins: ["browser", "notes", "files", "schedule"],
+      sections: [{ title: "Open", rows: [{ icon: "globe", title: "Harbour Ferries fares", sel: true, sub: "harbourferries.example" }, { app: "notes", title: "Island trip costs" }] }] },
+    band: { url: "harbourferries.example/fares", secure: true, width: 300 },
+    panes: [{ app: "browser", title: "Harbour Ferries fares", html: webHtml, width: 1 }, { app: "notes", title: "Island trip costs", html: noteHtml, width: 1 }],
+    focus: 0,
+  });
+  const web = f.bodies[0], note = f.bodies[1], grip = f.main.querySelector(".grip.v");
+  const src = web.querySelector("#dn-src"), dst = note.querySelector("#dn-dst"), live = note.querySelector("#dn-live");
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("class", "cable"); svg.setAttribute("aria-hidden", "true");
+  f.main.appendChild(svg);
+  let cutBtn = null;
+
+  function table(changed) { web.querySelector("#dn-tb").innerHTML = fares.map(([t, v]) => `<tr><td>${esc(t)}</td><td class="n${t === changed ? " chg" : ""}">€${v}</td></tr>`).join(""); if (changed) setTimeout(() => { const c = web.querySelector("td.chg"); c && c.classList.remove("chg"); }, 1200); }
+  function chart() {
+    const data = shown || fares, max = 70;
+    note.querySelector("#dn-bars").innerHTML = !wired && !shown ? `<div class="muted" style="font-size:var(--fs-sm);padding:10px 0">Plug a cable into this port to fill the chart.</div>` : data.map(([t, v]) => `<div class="bar"><span>${esc(t)}</span><i style="width:${(v / max) * 100}%" aria-hidden="true"></i><span class="v">€${v}</span></div>`).join("");
+    note.querySelector("#dn-chart").dataset.wired = wired ? "1" : "";
+    note.querySelector("#dn-state").textContent = wired ? "Live from harbourferries.example" : shown ? `Not wired · last values at 4:${String(clock).padStart(2, "0")} PM` : "Not wired";
+    const dr = data.find((r) => r[0] === "Day return");
+    note.querySelector("#dn-sum").textContent = shown || wired ? `€${dr[1] * 4}` : "—";
+    src.dataset.on = dst.dataset.on = wired ? "1" : "";
+  }
+  const at = (el) => { const m = Mini.rect(f.main), r = Mini.rect(el); return { x: r.left - m.left + r.width / 2, y: r.top - m.top + r.height / 2 }; };
+  const curve = (a, b) => { const dx = Math.max(60, Math.abs(b.x - a.x) / 2); return `M${a.x} ${a.y} C${a.x + dx} ${a.y}, ${b.x - dx} ${b.y}, ${b.x} ${b.y}`; };
+  function drawCable(tmpTo) {
+    svg.innerHTML = "";
+    if (cutBtn) { cutBtn.remove(); cutBtn = null; }
+    const a = at(src);
+    if (tmpTo) { svg.innerHTML = `<path class="tmp" d="${curve(a, tmpTo)}"/>`; return; }
+    if (!wired) return;
+    const b = at(dst);
+    svg.innerHTML = `<path d="${curve(a, b)}"/>`;
+    cutBtn = document.createElement("button"); cutBtn.type = "button"; cutBtn.className = "cut"; cutBtn.setAttribute("aria-label", "Cut the cable"); cutBtn.title = "Cut the cable";
+    cutBtn.innerHTML = I("x", 13);
+    cutBtn.style.left = ((a.x + b.x) / 2 - 13) + "px"; cutBtn.style.top = ((a.y + b.y) / 2 - 13) + "px";
+    cutBtn.addEventListener("click", cut);
+    f.main.appendChild(cutBtn);
+  }
+  function seam(item) {
+    if (item) { item.at = `4:${String(clock++).padStart(2, "0")} PM`; ledger.unshift(item); }
+    grip.classList.add("glow"); setTimeout(() => grip.classList.remove("glow"), 1400);
+    let b = grip.querySelector(".seam-n");
+    if (!ledger.length) { b && b.remove(); return; }
+    if (!b) { b = document.createElement("button"); b.type = "button"; b.className = "seam-n"; b.setAttribute("aria-haspopup", "menu"); grip.appendChild(b); b.addEventListener("pointerdown", (e) => e.stopPropagation()); b.addEventListener("click", (e) => { e.stopPropagation(); openLedger(b); }); }
+    b.innerHTML = `${I("move", 11)}<span class="num">${ledger.length}</span>`;
+    b.setAttribute("aria-label", `Seam: ${ledger.length} crossing${ledger.length > 1 ? "s" : ""}. Open the ledger`);
+  }
+  function openLedger(anchor) {
+    const p = Mini.popover({ anchor, width: 330, label: "Seam ledger", html: `<div class="ledger"><div class="lg-h">Browser → Notes · this seam</div>${ledger.map((x) => `<div class="lg-r"><span style="display:flex;color:var(--muted)">${I(x.icon, 14)}</span><span class="t">${esc(x.text)}<span class="s">${esc(x.at)} · ${esc(x.from)}</span></span></div>`).join("")}<div class="lg-f">Labels and numbers only. The cable carries the table’s values, nothing else from the page.</div></div>` });
+    p.el.focus && p.el.focus();
+  }
+  function wire() {
+    if (wired) return;
+    wired = true; shown = null; armed = false; src.dataset.armed = "";
+    chart(); drawCable(); seam({ icon: "link", text: "Cable: Fares table → Fare chart, 4 values", from: "harbourferries.example/fares" });
+    live.textContent = "Wired. The chart follows the fares table.";
+  }
+  function cut() {
+    if (!wired) return;
+    wired = false; shown = fares.map((r) => r.slice()); chart(); drawCable();
+    seam({ icon: "x", text: "Cable cut · chart keeps its last values", from: "You" });
+    live.textContent = "Cable cut. The chart keeps the last values.";
+    Mini.toast({ text: "Cable cut", sub: "The chart keeps its last values · Undo for 10 minutes", icon: "x", undo: () => { wire(); } });
+    src.focus();
+  }
+  function operatorEdit() {
+    const r = fares.find((x) => x[0] === "Day return");
+    const from = r[1], to = from === 22 ? 19 : 22; r[1] = to;
+    table("Day return");
+    if (wired) { chart(); seam({ icon: "chart", text: `Day return €${from} → €${to}`, from: "Operator changed the page" }); live.textContent = `Day return changed to €${to}; the chart followed.`; }
+    else live.textContent = `The page changed (Day return €${to}); the chart is not wired.`;
+    const btn = help.querySelector("#dn-op"); btn.textContent = to === 19 ? "Operator edits: Day return 19 → 22" : "Operator edits: Day return 22 → 19";
+  }
+
+  // Drag a cable from the table's port to the chart's port.
+  src.addEventListener("pointerdown", (e) => {
+    if (wired) return;
+    e.preventDefault();
+    const m = Mini.rect(f.main), k = Mini.scale || 1, st = f.shell.parentElement.getBoundingClientRect();
+    const mv = (ev) => drawCable({ x: (ev.clientX - st.left) / k - m.left, y: (ev.clientY - st.top) / k - m.top });
+    const up = (ev) => {
+      removeEventListener("pointermove", mv); removeEventListener("pointerup", up);
+      const r = dst.getBoundingClientRect();
+      if (ev.clientX >= r.left - 16 && ev.clientX <= r.right + 16 && ev.clientY >= r.top - 16 && ev.clientY <= r.bottom + 16) wire(); else drawCable();
+    };
+    addEventListener("pointermove", mv); addEventListener("pointerup", up);
+  });
+  // Keyboard: Enter on the table's port, then Enter on the chart's port.
+  src.addEventListener("click", () => { if (wired) return; armed = !armed; src.dataset.armed = armed ? "1" : ""; live.textContent = armed ? "Cable picked up. Press Enter on the chart’s port to plug it in." : "Saved"; if (armed) dst.focus(); });
+  dst.addEventListener("click", () => { if (armed) wire(); else if (!wired) live.textContent = "Pick up a cable from the fares table first."; });
+
+  const help = document.createElement("div");
+  help.className = "mk-help"; help.setAttribute("role", "group"); help.setAttribute("aria-label", "Mock controls");
+  help.innerHTML = `<button type="button" class="btn sm" id="dn-op">Operator edits: Day return 22 → 19</button><button type="button" class="btn sm" id="dn-cut">${I("x", 13)}Cut the cable</button><button type="button" class="btn sm ghost" id="dn-reset">Reset</button>`;
+  f.main.appendChild(help);
+  help.querySelector("#dn-op").addEventListener("click", operatorEdit);
+  help.querySelector("#dn-cut").addEventListener("click", cut);
+  help.querySelector("#dn-reset").addEventListener("click", () => { fares = FARES0.map((r) => r.slice()); shown = null; wired = false; ledger = []; armed = false; src.dataset.armed = ""; table(); chart(); drawCable(); seam(); grip.classList.remove("glow"); help.querySelector("#dn-op").textContent = "Operator edits: Day return 22 → 19"; live.textContent = "Saved"; });
+  addEventListener("resize", () => drawCable());
+  table(); chart();
+})();
+</script>
+</body>
+</html>
