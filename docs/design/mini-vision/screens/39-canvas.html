@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 39 Canvas</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* Canvas, verbatim from apps/canvas/src/styles.css (.canvas-app, .bar, .group, .main, .stage, .hint, .layers, .chat*, .fb-pin) */
+.canvas-app { position: relative; display: flex; flex-direction: column; height: 100%; min-width: 0; background: var(--ground); color: var(--ink); }
+.canvas-app .bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 6px 10px; border-bottom: 1px solid var(--hair); background: var(--side); }
+.canvas-app .bar .group { display: inline-flex; align-items: center; gap: 2px; }
+.canvas-app .bar .grow { flex: 1; }
+.canvas-app .main { flex: 1; display: flex; min-height: 0; }
+.canvas-app .stage { position: relative; flex: 1; min-width: 0; overflow: hidden; touch-action: none; }
+.canvas-app .hint { position: absolute; left: 50%; top: 45%; transform: translate(-50%, -50%); display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: var(--fs-body); pointer-events: none; text-align: center; }
+.canvas-app .layers { flex: none; width: 220px; max-width: 45%; margin: 0; padding: 6px 0; overflow: auto; list-style: none; border-left: 1px solid var(--hair); background: var(--side); }
+.canvas-app .layers button { display: block; width: calc(100% - 8px); min-height: max(28px, var(--row)); padding: 4px 8px; margin: 0 4px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.canvas-app .layers button:hover { background: var(--hover); }
+.canvas-app .layers button[aria-pressed="true"] { background: var(--sel); }
+.canvas-app .chat { flex: none; display: flex; flex-direction: column; width: 300px; max-width: 50%; min-height: 0; border-left: 1px solid var(--hair); background: var(--side); }
+.canvas-app .chat-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 6px 4px 12px; border-bottom: 1px solid var(--hair); min-height: 36px; }
+.canvas-app .chat-title { font-size: var(--fs-title); font-weight: 600; }
+.canvas-app .chat-log { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.canvas-app .chat-log ol { flex: 1; min-height: 0; overflow: auto; margin: 0; padding: 6px 0; list-style: none; }
+.canvas-app .chat-msg { padding: 6px 12px; }
+.canvas-app .chat-meta { display: flex; align-items: baseline; gap: 8px; font-size: var(--fs-meta); color: var(--muted); }
+.canvas-app .chat-who { color: var(--ink); font-weight: 600; font-size: var(--fs-sm); }
+.canvas-app .chat-body { margin: 2px 0 0; font-size: var(--fs-body); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.canvas-app .mention { color: var(--progress-ink); background: var(--progress-wash); border-radius: var(--r-xs); padding: 0 2px; font-weight: 500; }
+.canvas-app .chat-compose { flex: none; display: flex; align-items: flex-end; gap: 6px; padding: 8px; border-top: 1px solid var(--hair); }
+.canvas-app .chat-input { position: relative; flex: 1; min-width: 0; }
+.canvas-app .chat-input textarea { display: block; width: 100%; height: auto; padding: 6px 10px; box-sizing: border-box; resize: none; min-height: calc(2 * var(--row)); font: inherit; font-size: var(--field-fs); }
+.canvas-app .fb-pins { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 2; }
+.canvas-app .fb-pin { position: absolute; left: 0; top: 0; pointer-events: auto; min-width: 24px; height: 24px; padding: 0 6px; border: 2px solid var(--ground); border-radius: 12px 12px 12px 3px; background: var(--accent); color: var(--on-accent); font: inherit; font-size: var(--fs-meta); font-weight: 600; font-variant-numeric: tabular-nums; cursor: pointer; box-shadow: var(--pop-shadow); }
+/* The board: the real app paints a <canvas>; this mock draws the same shapes as DOM so they can be picked and dragged. */
+.cv-board { position: absolute; inset: 0; background-color: var(--ground); background-image: radial-gradient(var(--hair2) 1px, transparent 1px); background-size: 20px 20px; outline: none; }
+.cv-board:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.canvas-app[data-tool="rect"] .cv-board, .canvas-app[data-tool="ellipse"] .cv-board, .canvas-app[data-tool="frame"] .cv-board { cursor: crosshair; }
+.canvas-app[data-tool="text"] .cv-board { cursor: text; }
+.cv-world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.cv-s { position: absolute; box-sizing: border-box; display: grid; place-items: center; text-align: center; font-size: 13px; line-height: 1.3; padding: 6px; color: #1d1d1f; user-select: none; }
+.cv-s.rect { border-radius: 4px; }
+.cv-s.ellipse { border-radius: 50%; }
+.cv-s.text { color: var(--ink); background: transparent; place-items: start; text-align: left; font-size: 15px; font-weight: 600; padding: 0; }
+.cv-s.frame { background: var(--raised); box-shadow: 0 0 0 1px var(--hair2); border-radius: 2px; place-items: start; padding: 0; color: var(--ink); }
+.cv-s.frame > span { position: absolute; top: -20px; left: 0; font-size: 11.5px; color: var(--muted); font-weight: 500; }
+.cv-s.sel { outline: 1.5px solid var(--accent); outline-offset: 2px; }
+.cv-s.gsel { outline: 1.5px solid var(--cv-guest); outline-offset: 2px; }
+.cv-cur { position: absolute; pointer-events: none; display: flex; align-items: flex-start; gap: 2px; transition: transform .6s var(--ease); z-index: 3; }
+.cv-cur b { font: 600 10.5px var(--font); color: #fff; padding: 1px 6px; border-radius: 4px; margin-top: 12px; }
+.cv-ghost { position: absolute; border: 1.5px dashed var(--accent); pointer-events: none; }
+.cv-peers { display: inline-flex; align-items: center; }
+.cv-peers .av { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; color: #fff; font: 600 10.5px var(--font); box-shadow: 0 0 0 2px var(--side); margin-left: -4px; }
+.cv-pill { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px; border-radius: 999px; background: var(--fill2); font-size: var(--fs-meta); color: var(--ink2); }
+.cv-pill i { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); }
+.cv-agent-act { display: flex; gap: 6px; margin-top: 6px; }
+/* Guest is violet (no kit token: a mock literal); the agent uses the kit's --agent orange. */
+.canvas-app { --cv-guest: #7c5cf0; }
+@media (prefers-reduced-motion: reduce) { .cv-cur { transition: none; } }
+/* The kit sets display on these blocks, so hidden needs saying (mock helper). */
+.mk-app [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+  const TOOLS = [["select", "Select", "v"], ["rect", "Rectangle", "r"], ["ellipse", "Ellipse", "o"], ["text", "Text", "t"], ["frame", "Frame", "f"]];
+  const FILL = { rect: "#ffe8a3", ellipse: "#cfe6da" };
+  let shapes = [
+    { id: "f1", kind: "frame", x: 40, y: 50, w: 380, h: 300, t: "Quay walk-through" },
+    { id: "s1", kind: "rect", x: 64, y: 90, w: 150, h: 90, t: "Meet at the north gate", fill: "#ffe8a3" },
+    { id: "s2", kind: "rect", x: 240, y: 90, w: 150, h: 90, t: "Check tide gauge", fill: "#ffd7c2" },
+    { id: "s3", kind: "rect", x: 64, y: 210, w: 150, h: 90, t: "Photograph the cracks", fill: "#ffe8a3" },
+    { id: "s4", kind: "ellipse", x: 250, y: 215, w: 130, h: 80, t: "Lunch?", fill: "#cfe6da" },
+    { id: "f2", kind: "frame", x: 470, y: 50, w: 330, h: 300, t: "Open questions" },
+    { id: "t1", kind: "text", x: 494, y: 86, w: 280, h: 30, t: "Who signs off dredging?" },
+    { id: "s5", kind: "rect", x: 494, y: 130, w: 130, h: 80, t: "Survey PDF is 2.1 GB", fill: "#dfe3ff" },
+    { id: "s6", kind: "rect", x: 646, y: 220, w: 130, h: 80, t: "Ask Wren about the crane", fill: "#ffe8a3" },
+  ];
+  let tool = "select", sel = null, zoom = 1, past = [], future = [], layersOpen = false, panel = "chat", n = 10;
+  const snap = () => JSON.stringify(shapes);
+  const commit = (before) => { past.push(before); if (past.length > 50) past.shift(); future = []; };
+
+  const page = `<div class="mk-app"><div class="canvas-app mini-root" data-tool="select" id="cv">
+    <header class="bar">
+      <div role="tablist" aria-label="Tool" class="mini-seg" id="cv-tools">${TOOLS.map(([v, l, k]) => `<button type="button" role="tab" data-tool="${v}" aria-selected="${v === "select"}" tabindex="${v === "select" ? 0 : -1}" title="${l} (${k.toUpperCase()})">${l}</button>`).join("")}</div>
+      <span class="group"><button type="button" class="ib" id="cv-del" aria-label="Delete" title="Delete" disabled>${I("trash", 15)}</button><button type="button" class="ib" id="cv-front" aria-label="Bring to front" title="Bring to front" disabled>${I("up", 15)}</button><button type="button" class="ib" id="cv-back" aria-label="Send to back" title="Send to back" disabled>${I("down", 15)}</button><button type="button" class="btn sm ghost" id="cv-undo" disabled>Undo</button><button type="button" class="btn sm ghost" id="cv-redo" disabled>Redo</button></span>
+      <span class="group"><button type="button" class="ib" id="cv-zout" aria-label="Zoom out">${I("minus", 15)}</button><button type="button" class="btn sm ghost" id="cv-fit" aria-label="Zoom to fit, now 100%"><span class="num" id="cv-z">100%</span></button><button type="button" class="ib" id="cv-zin" aria-label="Zoom in">${I("plus", 15)}</button><button type="button" class="ib" id="cv-layers" aria-label="Layers" aria-pressed="false">${I("layers", 15)}</button></span>
+      <span class="group"><button type="button" class="btn sm ghost" id="cv-cbtn" aria-pressed="false">${I("pin", 13)}<span style="margin-left:5px">Comments</span></button><button type="button" class="btn sm ghost" id="cv-chatbtn" aria-pressed="true">${I("users", 13)}<span style="margin-left:5px">Chat</span></button></span>
+      <span class="grow"></span>
+      <span class="cv-pill"><i aria-hidden="true"></i>Live · Harbourlight</span>
+      <span class="cv-peers" role="img" aria-label="Here now: you, Wren Okafor (guest), and the agent"><span class="av" style="background:var(--accent)">SR</span><span class="av" style="background:var(--cv-guest)">WO</span><span class="av" style="background:var(--agent)">${I("agent", 11, "#fff")}</span></span>
+    </header>
+    <div class="main"><div class="stage" id="cv-stage"><div class="cv-board" id="cv-board" tabindex="0" role="application" aria-label="Canvas. Arrow keys move the selection, Delete removes it."><div class="cv-world" id="cv-world"></div></div>
+      <div class="fb-pins" id="cv-pins"></div>
+      <div class="cv-cur" id="cv-wren" style="transform:translate(640px,300px)" aria-hidden="true">${I("cursor", 16, "var(--cv-guest)", 2)}<b style="background:var(--cv-guest)">Wren · guest</b></div>
+    </div><ul class="layers" id="cv-lay" aria-label="Layers" hidden></ul><aside class="chat" id="cv-side"></aside></div>
+  </div></div>`;
+
+  const f = Mini.frame({
+    sidebar: { workspace: "Harbourlight", user: "Sam Rivera", pins: ["browser", "notes", "files", "canvas", "teamboard"],
+      sections: [{ title: "Canvases", rows: [{ app: "canvas", title: "Quay walk-through", sel: true, meta: "2" }, { app: "canvas", title: "Spring menu board" }] }, { title: "Notes", rows: [{ app: "notes", title: "Weekly plan" }] }] },
+    title: "Quay walk-through", island: null,
+    panes: [{ app: "canvas", title: "Quay walk-through", html: page }],
+  });
+  const root = f.bodies[0], $ = (s) => root.querySelector(s), board = $("#cv-board"), world = $("#cv-world");
+  let comments = [{ id: "c1", frame: "f2", who: "Wren Okafor", guest: true, t: "Crane hire closes Friday, worth asking today." }];
+  let chat = [
+    { who: "Wren Okafor", guest: true, t: "Added the crane question. Can we tidy the walk-through frame?", when: "09:41" },
+    { who: "You", t: "@Mini line up the four notes in Quay walk-through", when: "09:42" },
+  ];
+  let agentDone = false;
+
+  function draw() {
+    world.style.transform = `scale(${zoom})`;
+    world.innerHTML = shapes.map((s) => `<div class="cv-s ${s.kind}${s.id === sel ? " sel" : ""}${s.id === "s6" ? " gsel" : ""}" data-id="${s.id}" style="left:${s.x}px;top:${s.y}px;width:${s.w}px;height:${s.h}px;${s.fill ? `background:${s.fill};` : ""}">${s.kind === "frame" ? `<span>${esc(s.t)}</span>` : esc(s.t)}</div>`).join("");
+    $("#cv-z").textContent = Math.round(zoom * 100) + "%"; $("#cv-fit").setAttribute("aria-label", `Zoom to fit, now ${Math.round(zoom * 100)}%`);
+    ["#cv-del", "#cv-front", "#cv-back"].forEach((k) => $(k).disabled = !sel);
+    $("#cv-undo").disabled = !past.length; $("#cv-redo").disabled = !future.length;
+    $("#cv-lay").innerHTML = shapes.slice().reverse().map((s) => `<li><button type="button" data-lay="${s.id}" aria-pressed="${s.id === sel}">${esc((s.kind === "frame" ? "Frame · " : s.kind === "text" ? "Text · " : "") + s.t)}</button></li>`).join("");
+    $("#cv-pins").innerHTML = comments.length ? (() => { const fr = shapes.find((s) => s.id === "f2"); return fr ? `<button type="button" class="fb-pin" style="transform:translate(${(fr.x + fr.w) * zoom - 12}px,${fr.y * zoom - 12}px)" id="cv-pin" aria-label="Comments on Open questions, ${comments.length} open">${comments.length}</button>` : ""; })() : "";
+  }
+  function side() {
+    const S = $("#cv-side");
+    if (panel === "none") { S.hidden = true; return; } S.hidden = false;
+    $("#cv-chatbtn").setAttribute("aria-pressed", panel === "chat"); $("#cv-cbtn").setAttribute("aria-pressed", panel === "comments");
+    if (panel === "comments") {
+      S.innerHTML = `<div class="chat-head"><span class="chat-title">Comments</span><button type="button" class="ib" data-close aria-label="Close comments">${I("x", 14)}</button></div><div class="chat-log"><ol>${comments.map((c) => `<li class="chat-msg"><div class="chat-meta"><span class="chat-who" style="color:var(--cv-guest)">${esc(c.who)}</span><span>on Open questions · guest</span></div><p class="chat-body">${esc(c.t)}</p><div class="cv-agent-act"><button type="button" class="btn sm" data-resolve="${c.id}">Resolve</button></div></li>`).join("") || `<li class="chat-msg muted">No open comments.</li>`}</ol></div>`;
+      return;
+    }
+    S.innerHTML = `<div class="chat-head"><span class="chat-title">Chat</span><button type="button" class="ib" data-close aria-label="Close chat">${I("x", 14)}</button></div>
+      <div class="chat-log"><ol id="cv-log">${chat.map((m) => `<li class="chat-msg"><div class="chat-meta"><span class="chat-who"${m.guest ? ' style="color:var(--cv-guest)"' : m.agent ? ' style="color:var(--agent-ink)"' : ""}>${esc(m.who)}</span>${m.guest ? "<span>guest</span>" : ""}<span>${m.when}</span></div><p class="chat-body">${esc(m.t).replace(/@Mini/g, '<span class="mention">@Mini</span>')}</p>${m.act && !agentDone ? `<div class="cv-agent-act"><button type="button" class="btn sm primary" id="cv-apply">Line them up</button><button type="button" class="btn sm ghost" id="cv-skip">Not now</button></div>` : ""}</li>`).join("")}</ol></div>
+      <div class="chat-compose"><div class="chat-input"><label for="cv-msg" style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)">Message</label><textarea id="cv-msg" class="inp" rows="2" placeholder="Message, or @Mini to ask the agent"></textarea></div><button type="button" class="btn sm primary" id="cv-send">Send</button></div>`;
+    const log = $("#cv-log"); log.scrollTop = 1e6;
+  }
+  const byId = (id) => shapes.find((s) => s.id === id);
+  function setTool(t) { tool = t; $("#cv").dataset.tool = t; root.querySelectorAll("#cv-tools [data-tool]").forEach((b) => { const on = b.dataset.tool === t; b.setAttribute("aria-selected", on); b.tabIndex = on ? 0 : -1; b.style.background = on ? "var(--raised)" : ""; b.style.boxShadow = on ? "var(--pill-shadow)" : ""; }); }
+  const pt = (e) => { const r = board.getBoundingClientRect(), sc = (board.offsetWidth || r.width) / (r.width || 1); return { x: ((e.clientX - r.left) * sc) / zoom, y: ((e.clientY - r.top) * sc) / zoom }; };
+
+  let drag = null;
+  board.addEventListener("pointerdown", (e) => {
+    board.focus();
+    const p = pt(e), hit = e.target.closest(".cv-s");
+    if (tool === "select") {
+      sel = hit ? hit.dataset.id : null;
+      if (sel) { const s = byId(sel); drag = { mode: "move", s, dx: p.x - s.x, dy: p.y - s.y, before: snap(), moved: false }; }
+      draw(); return;
+    }
+    drag = { mode: "draw", x0: p.x, y0: p.y, before: snap() };
+    const g = document.createElement("div"); g.className = "cv-ghost"; g.id = "cv-ghost"; world.appendChild(g); drag.g = g;
+  });
+  window.addEventListener("pointermove", (e) => {
+    if (!drag) return; const p = pt(e);
+    if (drag.mode === "move") { drag.s.x = Math.round(p.x - drag.dx); drag.s.y = Math.round(p.y - drag.dy); drag.moved = true; const el = world.querySelector(`[data-id="${drag.s.id}"]`); if (el) { el.style.left = drag.s.x + "px"; el.style.top = drag.s.y + "px"; } }
+    else { const x = Math.min(p.x, drag.x0), y = Math.min(p.y, drag.y0); Object.assign(drag.g.style, { left: x + "px", top: y + "px", width: Math.abs(p.x - drag.x0) + "px", height: Math.abs(p.y - drag.y0) + "px" }); drag.p = p; }
+  });
+  window.addEventListener("pointerup", () => {
+    if (!drag) return; const d = drag; drag = null;
+    if (d.mode === "move") { if (d.moved) commit(d.before); draw(); return; }
+    d.g.remove();
+    const p = d.p || { x: d.x0 + 140, y: d.y0 + 80 };
+    let w = Math.abs(p.x - d.x0), h = Math.abs(p.y - d.y0); if (w < 12 || h < 12) { w = tool === "text" ? 200 : 140; h = tool === "text" ? 28 : 80; }
+    const s = { id: "n" + n++, kind: tool, x: Math.round(Math.min(p.x, d.x0)), y: Math.round(Math.min(p.y, d.y0)), w: Math.round(w), h: Math.round(h), t: tool === "text" ? "New text" : tool === "frame" ? "Frame" : "", fill: FILL[tool] };
+    shapes.push(s); commit(d.before); sel = s.id; setTool("select"); draw();
+  });
+  board.addEventListener("keydown", (e) => {
+    const s = sel && byId(sel);
+    if ((e.key === "Delete" || e.key === "Backspace") && s) { e.preventDefault(); del(); return; }
+    if (s && e.key.startsWith("Arrow")) { e.preventDefault(); const b = snap(), st = e.shiftKey ? 10 : 1; if (e.key === "ArrowLeft") s.x -= st; if (e.key === "ArrowRight") s.x += st; if (e.key === "ArrowUp") s.y -= st; if (e.key === "ArrowDown") s.y += st; commit(b); draw(); return; }
+    if (e.key === "Escape") { sel = null; draw(); }
+  });
+  root.addEventListener("keydown", (e) => {
+    if (e.target.matches("textarea, input")) return;
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
+    const t = TOOLS.find((x) => x[2] === e.key.toLowerCase()); if (t && !e.metaKey && !e.ctrlKey) setTool(t[0]);
+  });
+  function del() { const b = snap(), gone = byId(sel); shapes = shapes.filter((x) => x.id !== sel); commit(b); sel = null; draw(); Mini.toast({ text: `Deleted ${gone.t ? "“" + gone.t + "”" : "shape"}`, icon: "trash", undo }); }
+  function undo() { if (!past.length) return; future.push(snap()); shapes = JSON.parse(past.pop()); if (sel && !byId(sel)) sel = null; draw(); }
+  function redo() { if (!future.length) return; past.push(snap()); shapes = JSON.parse(future.pop()); draw(); }
+
+  $("#cv-tools").addEventListener("click", (e) => { const b = e.target.closest("[data-tool]"); if (b) setTool(b.dataset.tool); });
+  $("#cv-del").addEventListener("click", () => sel && del());
+  $("#cv-front").addEventListener("click", () => { if (!sel) return; const b = snap(), s = byId(sel); shapes = shapes.filter((x) => x !== s).concat(s); commit(b); draw(); });
+  $("#cv-back").addEventListener("click", () => { if (!sel) return; const b = snap(), s = byId(sel); shapes = [s].concat(shapes.filter((x) => x !== s)); commit(b); draw(); });
+  $("#cv-undo").addEventListener("click", undo); $("#cv-redo").addEventListener("click", redo);
+  $("#cv-zin").addEventListener("click", () => { zoom = Math.min(3, zoom * 1.25); draw(); });
+  $("#cv-zout").addEventListener("click", () => { zoom = Math.max(0.25, zoom / 1.25); draw(); });
+  $("#cv-fit").addEventListener("click", () => { zoom = 1; draw(); });
+  $("#cv-layers").addEventListener("click", () => { layersOpen = !layersOpen; $("#cv-lay").hidden = !layersOpen; $("#cv-layers").setAttribute("aria-pressed", layersOpen); });
+  $("#cv-lay").addEventListener("click", (e) => { const b = e.target.closest("[data-lay]"); if (b) { sel = b.dataset.lay; draw(); } });
+  $("#cv-cbtn").addEventListener("click", () => { panel = panel === "comments" ? "none" : "comments"; side(); });
+  $("#cv-chatbtn").addEventListener("click", () => { panel = panel === "chat" ? "none" : "chat"; side(); });
+  root.addEventListener("click", (e) => {
+    if (e.target.closest("#cv-pin")) { panel = "comments"; side(); return; }
+    if (e.target.closest("[data-close]")) { panel = "none"; side(); return; }
+    const r = e.target.closest("[data-resolve]"); if (r) { const c = comments.find((x) => x.id === r.dataset.resolve); comments = comments.filter((x) => x !== c); draw(); side(); Mini.toast({ text: "Comment resolved", icon: "check", undo: () => { comments.push(c); draw(); side(); } }); return; }
+    if (e.target.closest("#cv-apply")) { const b = snap(); ["s1", "s2", "s3"].forEach((id, i) => { const s = byId(id); if (s) { s.x = 58 + i * 120; s.y = 110; s.w = 110; s.h = 84; } }); const l = byId("s4"); if (l) { l.x = 150; l.y = 230; } commit(b); agentDone = true; chat.push({ who: "Mini", agent: true, t: "Done. Lined up three notes in a row and moved Lunch? under them. Nothing outside the frame changed.", when: "09:43" }); draw(); side(); Mini.toast({ text: "Agent moved 4 shapes", sub: "In Quay walk-through only", kind: "agent", icon: "agent", undo }); return; }
+    if (e.target.closest("#cv-skip")) { agentDone = true; chat.push({ who: "Mini", agent: true, t: "Okay, left it as it is.", when: "09:43" }); side(); return; }
+    if (e.target.closest("#cv-send")) send();
+  });
+  root.addEventListener("keydown", (e) => { if (e.target.id === "cv-msg" && e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } });
+  function send() {
+    const ta = $("#cv-msg"); const t = ta && ta.value.trim(); if (!t) return;
+    chat.push({ who: "You", t, when: "09:44" }); ta.value = "";
+    if (/@Mini/i.test(t)) chat.push({ who: "Mini", agent: true, t: "I can do that on this canvas. Undo stays on for 10 minutes.", when: "09:44" });
+    side(); const ta2 = $("#cv-msg"); ta2 && ta2.focus();
+  }
+  // The pending agent proposal for the earlier ask.
+  chat.push({ who: "Mini", agent: true, act: true, t: "I'd line up the three notes in a row and move Lunch? under them, inside Quay walk-through only.", when: "09:42" });
+  // Wren's cursor drifts a little (guest presence); still under reduced motion it just sits.
+  if (!Mini.reduced) { let k = 0; setInterval(() => { k++; const c = $("#cv-wren"); if (c) c.style.transform = `translate(${640 + (k % 3) * 26}px,${300 + (k % 2) * 18}px)`; }, 2400); }
+  setTool("select"); draw(); side();
+})();
+</script>
+</body>
+</html>

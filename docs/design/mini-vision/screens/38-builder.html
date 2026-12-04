@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 38 Builder: from sentence to app</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* Builder, verbatim from apps/builder/src/styles.css (.bd, .cols, .col, .panel, .ph, .cap-t, .stack, .row-gap, .muted, .small), scoped under .mk-app */
+.mk-app .bd { --r-in: var(--r-sm); --pad: 6px; --pad-in: 2px; --r-panel: calc(var(--r-in) + var(--pad)); --r-tile: calc(var(--r-in) - var(--pad-in)); --gap: 10px; min-height: 100%; display: flex; flex-direction: column; gap: var(--gap); padding: 12px; box-sizing: border-box; background: var(--ground); color: var(--ink); height: 100%; overflow: auto; }
+.mk-app .bd .btn, .mk-app .bd .inp { border-radius: var(--r-in); }
+.mk-app .bd p { margin: 0; }
+.mk-app .bd ul { margin: 0; padding: 0; list-style: none; }
+.mk-app .bd .small { font-size: var(--fs-sm); }
+.mk-app .bd .row-gap { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.mk-app .bd .stack { display: flex; flex-direction: column; gap: var(--gap); }
+.mk-app .bd .cols { display: grid; gap: var(--gap); grid-template-columns: minmax(280px, 330px) minmax(0, 1fr) minmax(280px, 340px); align-items: start; flex: 1; }
+.mk-app .bd .col { display: flex; flex-direction: column; gap: var(--gap); min-width: 0; }
+.mk-app .bd .panel { background: var(--raised); border: 1px solid var(--hair); border-radius: var(--r-panel); padding: var(--pad); display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.mk-app .bd .panel > .cap-t, .mk-app .bd .ph .cap-t { padding: 4px 10px 0; }
+.mk-app .bd .ph { display: flex; align-items: center; gap: 8px; }
+.mk-app .bd .cap-t { font-size: var(--fs-sm); line-height: 16px; letter-spacing: var(--track-body); font-weight: 600; color: var(--muted); }
+.mk-app .bd .pad { padding: calc(var(--pad) + var(--pad-in)) calc(var(--pad) + var(--pad)); }
+/* Sentence, heard words and the lit preview. A heard phrase and the part it made share a colour index; focus or hover lights both. */
+.bs-text { width: 100%; box-sizing: border-box; min-height: 84px; resize: vertical; padding: 8px 10px; font: 500 15px/1.5 var(--font); border-radius: var(--r-in); }
+.bs-mark { border-radius: 4px; padding: 0 2px; background: var(--fill2); }
+.bs-mark.lit { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+.bs-heard { display: flex; flex-direction: column; }
+.bs-h { display: flex; gap: 10px; align-items: flex-start; width: 100%; padding: 8px 10px; border: 0; border-top: 1px solid var(--hair); background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: default; border-radius: 0; }
+.bs-h:first-child { border-top: 0; }
+.bs-h:hover, .bs-h:focus-visible, .bs-h.lit { background: var(--sel); outline: none; }
+.bs-h .q { font-size: var(--fs-sm); font-weight: 600; }
+.bs-h .p { font-size: var(--fs-sm); color: var(--muted); }
+.bs-h .acc { display: inline-flex; gap: 4px; align-items: center; font-size: var(--fs-meta); color: var(--agent-ink); background: var(--agent-wash); border-radius: 5px; padding: 1px 6px; margin-top: 4px; }
+.bs-prev { position: relative; min-height: 420px; border-radius: var(--r-in); background: var(--ground); box-shadow: inset 0 0 0 1px var(--hair); padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+.bs-part { position: relative; border-radius: var(--r-in); padding: 10px 12px; box-shadow: inset 0 0 0 1px var(--hair); background: var(--raised); transition: box-shadow var(--dur-fast) var(--ease); }
+.bs-part.lit { box-shadow: 0 0 0 2px var(--accent); }
+.bs-part .lbl { position: absolute; top: -9px; right: 10px; font-size: 10.5px; font-weight: 600; padding: 0 6px; border-radius: 4px; background: var(--accent); color: var(--on-accent); opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
+.bs-part.lit .lbl { opacity: 1; }
+.bs-alert { display: flex; align-items: center; gap: 8px; font-size: var(--fs-sm); }
+.bs-clock { font: 600 54px/1 var(--mono); font-variant-numeric: tabular-nums; letter-spacing: -0.03em; text-align: center; padding: 10px 0 6px; }
+.bs-log li { display: flex; gap: 8px; padding: 6px 0; border-top: 1px solid var(--hair); font-size: var(--fs-sm); }
+.bs-log li:first-child { border-top: 0; }
+.bs-log li .r { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
+.bs-empty { flex: 1; display: grid; place-items: center; color: var(--muted); font-size: var(--fs-sm); text-align: center; }
+.bs-cap { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--hair); font-size: var(--fs-sm); }
+.bs-cap:first-child { border-top: 0; }
+.bs-cap .tx { flex: 1; min-width: 0; }
+.bs-cap .tx small { display: block; color: var(--muted); }
+.mk-app .bd button.chip { border: 0; cursor: pointer; font: inherit; font-size: calc(11.5px * var(--text-scale)); }
+.mk-app .bd button.chip:hover { background: var(--sel); }
+.mk-app .bd button.chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+@media (prefers-reduced-motion: reduce) { .bs-part, .bs-part .lbl { transition: none; } }
+/* The kit sets display on these blocks, so hidden needs saying (mock helper). */
+.mk-app [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+  const EX = {
+    timer: "A focus timer that logs my sessions and tells me when one ends",
+    snippets: "A snippets list I can search and copy from",
+    standup: "A standup bot that asks the team three questions every morning and posts the answers",
+  };
+  // Phrase rules: a phrase in the sentence makes a part, and maybe needs access.
+  const RULES = [
+    { re: /focus timer|timer/i, part: "timer", label: "Timer", what: "A start and stop timer, 25 minutes by default" },
+    { re: /logs? my sessions|logs?/i, part: "log", label: "Session log", what: "A list of past sessions", acc: { id: "storage", t: "Keep data on this device", s: "Its own storage, up to 5 MB" } },
+    { re: /tells? me when|when one ends|notif/i, part: "alert", label: "Top bar alert", what: "An alert in the top bar when time is up", acc: { id: "notify", t: "Show alerts in the top bar", s: "Only its own, never other apps'" } },
+    { re: /snippets?/i, part: "list", label: "Snippet list", what: "A searchable list", acc: { id: "storage", t: "Keep data on this device", s: "Its own storage, up to 5 MB" } },
+    { re: /copy/i, part: "copy", label: "Copy button", what: "A copy button on each row", acc: { id: "clip", t: "Write to the clipboard", s: "When you press Copy" } },
+    { re: /every morning|daily/i, part: "sched", label: "Schedule", what: "Runs at 9:00 on weekdays", acc: { id: "sched", t: "Run on a schedule", s: "Weekdays 9:00" } },
+    { re: /asks? the team|three questions/i, part: "form", label: "Questions", what: "Three questions to each teammate", acc: { id: "team", t: "Message people in this workspace", s: "Each message waits for your Allow the first time" } },
+    { re: /posts? the answers/i, part: "post", label: "Post", what: "Posts a summary to a channel", acc: { id: "post", t: "Post to one channel", s: "Send never offers Always" } },
+  ];
+  let heard = [], lit = null, formed = false;
+
+  const page = `<div class="mk-app"><div class="bd embedded"><div class="cols">
+    <div class="col"><div class="panel"><span class="cap-t">Describe it in one sentence</span><div class="pad stack" style="padding-top:0">
+      <label class="sr" for="bs-in" style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)">App sentence</label>
+      <textarea id="bs-in" class="inp bs-text">${EX.timer}</textarea>
+      <div class="row-gap" role="group" aria-label="Examples"><span class="muted small">Examples</span><button type="button" class="chip" data-ex="timer">Timer</button><button type="button" class="chip" data-ex="snippets">Snippets</button><button type="button" class="chip" data-ex="standup">Standup bot</button></div>
+      <div class="row-gap"><span style="flex:1"></span><button type="button" class="btn sm primary" id="bs-form">${I("wand", 13)}<span style="margin-left:6px">Form it</span></button></div>
+    </div></div>
+    <div class="panel"><span class="cap-t">Your sentence</span><p class="pad small" id="bs-echo" style="padding-top:0;line-height:1.8"></p></div></div>
+    <div class="col"><div class="panel"><div class="ph"><span class="cap-t">Preview</span><span style="flex:1"></span><span class="muted small" id="bs-ver" style="padding:4px 10px 0">Not formed yet</span></div><div class="bs-prev" id="bs-prev" aria-live="polite"></div></div></div>
+    <div class="col"><div class="panel"><span class="cap-t">What I heard</span><div class="bs-heard" id="bs-heard"></div></div>
+      <div class="panel"><span class="cap-t">What it will be able to touch</span><div class="pad" id="bs-acc" style="padding-top:0"></div></div>
+      <div class="row-gap"><span style="flex:1"></span><button type="button" class="btn sm" id="bs-pub" disabled>Publish…</button></div></div>
+  </div></div></div>`;
+
+  const f = Mini.frame({
+    sidebar: { workspace: "Atlas Platform", user: "Sam Rivera", pins: ["browser", "notes", "files", "builder", "portal"],
+      sections: [{ title: "Builder", rows: [{ app: "builder", title: "New app", sel: true }, { app: "builder", title: "Quay checklist 0.3.1" }] }, { title: "Notes", rows: [{ app: "notes", title: "Weekly plan" }] }] },
+    title: "Builder", sub: "New app", island: null,
+    panes: [{ app: "builder", title: "New app", html: page }],
+  });
+  const root = f.bodies[0], $ = (s) => root.querySelector(s);
+
+  function parse(text) {
+    const out = [], seen = new Set();
+    RULES.forEach((r) => { const m = text.match(r.re); if (m && !seen.has(r.part)) { seen.add(r.part); out.push(Object.assign({ q: m[0], at: m.index }, r)); } });
+    return out.sort((a, b) => a.at - b.at);
+  }
+  function echo() {
+    const text = $("#bs-in").value; let html = "", i = 0;
+    heard.forEach((h, n) => { const at = text.indexOf(h.q, i); if (at < 0) return; html += esc(text.slice(i, at)) + `<mark class="bs-mark${lit === n ? " lit" : ""}" data-n="${n}">${esc(h.q)}</mark>`; i = at + h.q.length; });
+    $("#bs-echo").innerHTML = (html + esc(text.slice(i))) || `<span class="muted">Type a sentence, then Form it.</span>`;
+  }
+  const part = (h, n, inner) => `<div class="bs-part${lit === n ? " lit" : ""}" data-n="${n}"><span class="lbl">${esc(h.q)}</span>${inner}</div>`;
+  function preview() {
+    const P = $("#bs-prev");
+    if (!formed) { P.innerHTML = `<div class="bs-empty">${I("wand", 20)}<br>Press Form it. Each word you used lights the part it made.</div>`; return; }
+    if (!heard.length) { P.innerHTML = `<div class="bs-empty">I couldn't find an app in that sentence. Say what it shows and what it does, like the examples.</div>`; return; }
+    const by = (k) => heard.findIndex((h) => h.part === k);
+    const bits = [];
+    if (by("alert") >= 0) bits.push(part(heard[by("alert")], by("alert"), `<div class="bs-alert">${I("bell", 14)}<b>Focus session done</b><span class="muted">· 25 min · take a break</span></div>`));
+    if (by("timer") >= 0) bits.push(part(heard[by("timer")], by("timer"), `<div class="bs-clock" id="bs-clock">25:00</div><div class="row-gap" style="justify-content:center"><button type="button" class="btn sm primary" id="bs-start">Start</button><button type="button" class="btn sm" id="bs-reset">Reset</button></div>`));
+    if (by("log") >= 0) bits.push(part(heard[by("log")], by("log"), `<div class="cap-t" style="padding:0 0 4px">Sessions</div><ul class="bs-log"><li>${I("clock", 12)}Monday, writing<span class="r">25 min</span></li><li>${I("clock", 12)}Monday, survey notes<span class="r">25 min</span></li><li>${I("clock", 12)}Tuesday, review<span class="r">18 min</span></li></ul>`));
+    if (by("list") >= 0) bits.push(part(heard[by("list")], by("list"), `<input class="inp" aria-label="Search snippets (preview)" placeholder="Search snippets" style="width:100%;height:28px;margin-bottom:6px"><ul class="bs-log"><li>Quay address block${by("copy") >= 0 ? `<span class="r">${I("copy", 12)}</span>` : ""}</li><li>Standard tide disclaimer${by("copy") >= 0 ? `<span class="r">${I("copy", 12)}</span>` : ""}</li></ul>`));
+    ["sched", "form", "post"].forEach((k) => { const n = by(k); if (n >= 0) bits.push(part(heard[n], n, `<div class="bs-alert">${I(k === "sched" ? "clock" : k === "form" ? "list" : "send", 14)}<b>${esc(heard[n].label)}</b><span class="muted">· ${esc(heard[n].what)}</span></div>`)); });
+    P.innerHTML = bits.join("");
+    const st = P.querySelector("#bs-start"); if (st) st.addEventListener("click", () => { const c = $("#bs-clock"); if (!c) return; const run = st.textContent === "Start"; c.textContent = run ? "24:59" : c.textContent; st.textContent = run ? "Pause" : "Start"; });
+    const rs = P.querySelector("#bs-reset"); if (rs) rs.addEventListener("click", () => { const c = $("#bs-clock"); if (c) c.textContent = "25:00"; if (st) st.textContent = "Start"; });
+  }
+  const accessOf = () => { const m = new Map(); heard.forEach((h) => { if (h.acc && !m.has(h.acc.id)) m.set(h.acc.id, h.acc); }); return [...m.values()]; };
+  function side() {
+    $("#bs-heard").innerHTML = formed && heard.length ? heard.map((h, n) => `<button type="button" class="bs-h${lit === n ? " lit" : ""}" data-n="${n}" aria-label="${esc(h.q)} made ${esc(h.label)}"><span style="flex:1;min-width:0"><span class="q" style="display:block">"${esc(h.q)}"</span><span class="p">${esc(h.label)} · ${esc(h.what)}</span>${h.acc ? `<span class="acc">${I("key", 10)}${esc(h.acc.t)}</span>` : ""}</span></button>`).join("") : `<p class="pad small muted">Nothing yet.</p>`;
+    const acc = accessOf();
+    $("#bs-acc").innerHTML = formed ? (acc.length ? acc.map((a) => `<div class="bs-cap">${I("key", 13)}<span class="tx">${esc(a.t)}<small>${esc(a.s)}</small></span></div>`).join("") : `<p class="small muted">Nothing outside itself.</p>`) : `<p class="small muted">Shown once it's formed.</p>`;
+    $("#bs-pub").disabled = !(formed && heard.length);
+    $("#bs-ver").textContent = formed && heard.length ? "Focus timer 0.1.0 · draft" : "Not formed yet";
+    if (formed && heard.length) $("#bs-ver").textContent = `${appName()} 0.1.0 · draft`;
+  }
+  const appName = () => heard.some((h) => h.part === "timer") ? "Focus timer" : heard.some((h) => h.part === "list") ? "Snippets" : heard.some((h) => h.part === "form") ? "Standup bot" : "New app";
+  function all() { echo(); preview(); side(); }
+  function setLit(n) { lit = n; root.querySelectorAll("[data-n]").forEach((x) => x.classList.toggle("lit", n !== null && +x.dataset.n === n)); }
+
+  $("#bs-form").addEventListener("click", () => { heard = parse($("#bs-in").value); formed = true; lit = null; all(); });
+  root.addEventListener("click", (e) => { const c = e.target.closest("[data-ex]"); if (c) { $("#bs-in").value = EX[c.dataset.ex]; heard = parse(EX[c.dataset.ex]); formed = true; lit = null; all(); } });
+  $("#bs-in").addEventListener("input", () => { formed = false; heard = parse($("#bs-in").value); lit = null; echo(); preview(); side(); });
+  ["pointerover", "focusin"].forEach((t) => root.addEventListener(t, (e) => { const h = e.target.closest(".bs-h, .bs-mark, .bs-part"); if (h) setLit(+h.dataset.n); }));
+  ["pointerout", "focusout"].forEach((t) => root.addEventListener(t, (e) => { if (e.target.closest(".bs-h, .bs-mark, .bs-part")) setLit(null); }));
+
+  $("#bs-pub").addEventListener("click", () => {
+    const acc = accessOf();
+    const sh = Mini.sheet({ title: `Publish ${appName()} 0.1.0`, sub: "One sheet. Nothing is sent until you press Submit.", width: 460, scrim: true,
+      html: `<div class="cap-t" style="color:var(--muted);font-weight:600;font-size:var(--fs-sm);margin-bottom:4px">What it can touch</div>
+        <div style="margin-bottom:14px">${acc.length ? acc.map((a) => `<div class="bs-cap">${I("key", 13)}<span class="tx">${esc(a.t)}<small>${esc(a.s)}</small></span></div>`).join("") : `<p class="small muted">Nothing outside itself.</p>`}</div>
+        <div style="font-weight:600;font-size:var(--fs-sm);color:var(--muted);margin-bottom:6px" id="bs-who-l">Who gets it</div>
+        <div role="radiogroup" aria-labelledby="bs-who-l" class="mini-seg" id="bs-who"><button type="button" role="radio" data-w="me" aria-checked="true" style="background:var(--raised);box-shadow:var(--pill-shadow)">Just me</button><button type="button" role="radio" data-w="team" aria-checked="false" tabindex="-1">Atlas Platform</button><button type="button" role="radio" data-w="org" aria-checked="false" tabindex="-1">Whole org</button></div>
+        <p class="small muted" id="bs-who-s" style="margin-top:8px;font-size:var(--fs-sm)">Only you. It appears in your Library straight away.</p>`,
+      footer: `<button type="button" class="btn sm ghost" data-p="cancel">Cancel</button><span style="flex:1"></span><button type="button" class="btn sm primary" data-p="submit">Submit</button>` });
+    let who = "me";
+    const S = { me: "Only you. It appears in your Library straight away.", team: "Your team's Library. An admin reviews it first; you'll see the answer in Inbox.", org: "Everyone in Harbourlight. Org review takes a day or two; you'll see the answer in Inbox." };
+    sh.el.addEventListener("click", (e) => {
+      const w = e.target.closest("[data-w]");
+      if (w) { who = w.dataset.w; sh.el.querySelectorAll("[data-w]").forEach((x) => { const on = x === w; x.setAttribute("aria-checked", on); x.tabIndex = on ? 0 : -1; x.style.background = on ? "var(--raised)" : ""; x.style.boxShadow = on ? "var(--pill-shadow)" : ""; }); sh.el.querySelector("#bs-who-s").textContent = S[who]; return; }
+      const p = e.target.closest("[data-p]"); if (!p) return; sh.close();
+      if (p.dataset.p === "submit") Mini.toast({ text: who === "me" ? `${appName()} is in your Library` : `${appName()} sent for review`, sub: who === "me" ? "Open it from All apps." : "Nothing reaches anyone until it's approved.", icon: who === "me" ? "check" : "send", undo: () => Mini.toast({ text: who === "me" ? "Removed from your Library" : "Review request withdrawn", icon: "x", ms: 2500 }) });
+    });
+  });
+  heard = parse($("#bs-in").value); formed = true; all();
+})();
+</script>
+</body>
+</html>
