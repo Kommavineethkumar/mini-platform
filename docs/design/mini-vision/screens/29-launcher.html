@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 29 Launcher</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* The launcher's look (.lc-scrim, .lc-panel, .lc-head, .lc-grid, .lc-row, .lc-arrbar …) is in mini-ui.css, from
+   ui/shell/src/frame/launcher.css; the markup follows frame/Launcher.tsx, launcher/Tile.tsx and launcher/ArrangeBar.tsx. */
+.mk-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+  const APPS = [
+    { id: "browser", d: "Web pages, tabs and downloads" },
+    { id: "notes", d: "Plain notes with history" },
+    { id: "files", d: "Folders on this Mac" },
+    { id: "terminal", d: "Shell sessions" },
+    { id: "schedule", d: "Calendar and reminders" },
+    { id: "editor", d: "Code and text files" },
+    { id: "agent", d: "Ask, plan and run tasks" },
+    { id: "teamboard", d: "Boards for a team" },
+    { id: "dashboard", d: "Numbers that matter today" },
+    { id: "sysmon", d: "What this Mac is doing" },
+    { id: "capital", d: "Budgets and spending" },
+    { id: "reader", d: "Saved articles, typeset" },
+    { id: "focus", d: "Quiet time, one thing at once" },
+    { id: "vault", d: "Passwords and keys, sealed" },
+    { id: "portal", d: "Your organisation's apps", required: true },
+    { id: "canvas", d: "Sketches and boards" },
+    { id: "voice", d: "Talk to Mini" },
+    { id: "recipes", d: "Saved steps you can run" },
+  ];
+  let pinned = ["browser", "notes", "files", "terminal", "schedule"];
+  const recent = ["editor", "agent", "dashboard"];
+  let open = ["notes"];
+
+  const notesHtml = `<div class="mk-app"><div style="padding:28px max(28px, calc((100% - 720px) / 2));font-size:14.5px;line-height:1.7"><h1 style="font-size:22px;margin:0 0 10px">Garden: spring beds</h1><p>Tomatoes after the last frost, basil by the door. Order seed potatoes this week.</p></div></div>`;
+  const plainHtml = (app) => `<div class="mk-app"><div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;color:var(--muted)">${Mini.appIcon(app, 40)}<b style="color:var(--ink);font-size:var(--fs-title)">${esc(Mini.appName(app))}</b><span>Opened from All apps</span></div></div>`;
+
+  let f;
+  function build() {
+    f = Mini.frame({
+      sidebar: { workspace: "Personal", user: "Sam Rivera", pins: pinned,
+        sections: [{ title: "Today", rows: open.map((a, i) => ({ app: a, title: a === "notes" ? "Garden: spring beds" : Mini.appName(a), sel: i === open.length - 1 })) }] },
+      title: open.length > 1 ? Mini.appName(open[open.length - 1]) : "Garden: spring beds",
+      panes: open.map((a) => ({ app: a, title: a === "notes" ? "Garden: spring beds" : "", html: a === "notes" ? notesHtml : plainHtml(a) })),
+      focus: open.length - 1,
+    });
+    f.sidebar.querySelector(".sb-allapps").addEventListener("click", show);
+  }
+
+  let root = null, q = "", arranging = null, back = null;
+  const optId = (id) => `lc-opt-${id}`;
+  const OPTS = [
+    { id: "attach-right", label: "Attach Right", icon: "columns", k: "1", on: true },
+    { id: "split", label: "Split", icon: "split", k: "2", on: true },
+    { id: "dock-bottom", label: "Dock Bottom", icon: "dock", k: "3", on: false, why: "This app cannot be shown in the dock." },
+    { id: "window", label: "Separate Window", icon: "window", k: "4", on: true },
+  ];
+  function tile(a, group, i) {
+    const isPin = pinned.includes(a.id), name = Mini.appName(a.id), arr = arranging && arranging.id === a.id && arranging.group === group;
+    return `<div class="lc-row" data-app="${a.id}" data-index="${i}"${arr ? " data-arranging" : ""}>
+  <button type="button" class="lc-open" id="${group === "pinned" || group === "results" ? optId(a.id) : optId(a.id) + "-" + group}" data-open="${a.id}" aria-keyshortcuts="Alt+Enter" title="${esc(name)}"><span class="lc-ico" aria-hidden="true">${Mini.appIcon(a.id, group === "pinned" ? 44 : 28)}</span><span class="lc-t"><span class="lc-n">${esc(name)}</span><span class="lc-s"><span class="d">${esc(a.d)}</span></span></span><span class="lc-badges">${a.required ? `<span class="lc-badge" data-required="1">Required</span>` : ""}</span></button>
+  <button type="button" class="lc-arr" data-arr="${a.id}" data-group="${group}" aria-expanded="${arr}" aria-label="Choose where to open ${esc(name)}" title="Open as… (Alt+Return)">${I("columns", 15)}</button>
+  <button type="button" class="lc-pin" data-pin="${a.id}" aria-pressed="${isPin}" aria-label="${isPin ? "Unpin" : "Pin"} ${esc(name)} ${isPin ? "from" : "to"} the sidebar" title="${isPin ? "Unpin from the sidebar" : "Pin to the sidebar"}">${I("pin", 15)}</button>
+</div>${arr ? `<div class="lc-arrbar" role="toolbar" aria-label="Open ${esc(name)} as" aria-orientation="horizontal">${OPTS.map((o) => `<button type="button" data-target="${o.id}" data-app="${a.id}"${o.on ? "" : ` aria-disabled="true" title="${esc(o.why)}"`} aria-keyshortcuts="${o.k}">${I(o.icon, 14)}<span>${esc(o.label)}</span><span class="kbd">${o.k}</span></button>`).join("")}</div>` : ""}`;
+  }
+  const group = (id, title, rows, hint) => rows.length ? `<section aria-labelledby="lc-${id}"><h2 class="lc-sec" id="lc-${id}">${esc(title)}<span class="n">${rows.length}</span>${hint ? `<span class="hint">${esc(hint)}</span>` : ""}</h2><div class="lc-grid" data-group="${id}">${rows.map((r, i) => tile(r, id, i)).join("")}</div></section>` : "";
+  const by = (id) => APPS.find((a) => a.id === id);
+  function results() {
+    const t = q.trim().toLowerCase();
+    return t ? APPS.filter((a) => (Mini.appName(a.id) + " " + a.d).toLowerCase().includes(t)) : null;
+  }
+  function body() {
+    const r = results();
+    if (r) return r.length ? group("results", "Results", r) : `<div class="lc-empty" role="status">Nothing matches "${esc(q.trim())}".<button type="button" class="btn sm">Find it in the Library</button></div>`;
+    return group("pinned", "Pinned", pinned.map(by), "Drag to reorder. Shown in the sidebar while there is room")
+      + group("recent", "Recent", recent.filter((id) => !pinned.includes(id)).map(by))
+      + group("all", "All apps", APPS.filter((a) => !pinned.includes(a.id) && !recent.includes(a.id)));
+  }
+  function first() { const r = results(); return r ? r[0] : by(pinned[0]); }
+  function draw(keepFocus) {
+    const r = results();
+    root.querySelector(".lc-count").textContent = r ? `${r.length} of ${APPS.length}` : `${APPS.length} installed`;
+    root.querySelector("#lc-body").innerHTML = body();
+    root.querySelector("#lc-body").setAttribute("aria-label", r ? "Matching apps" : "Apps");
+    const inp = root.querySelector("#lc-q"), fi = first();
+    if (q.trim() && fi) inp.setAttribute("aria-activedescendant", optId(fi.id)); else inp.removeAttribute("aria-activedescendant");
+    root.querySelector("#lc-live").textContent = r ? `${r.length} ${r.length === 1 ? "app matches" : "apps match"}` : "";
+    if (keepFocus) { const el = root.querySelector(keepFocus); el && el.focus(); }
+  }
+  function show() {
+    if (root) return;
+    back = document.createElement("div"); back.className = "lc-scrim"; back.setAttribute("aria-hidden", "true");
+    root = document.createElement("div"); root.className = "lc-panel"; root.setAttribute("role", "dialog"); root.setAttribute("aria-modal", "true"); root.setAttribute("aria-label", "All apps");
+    root.innerHTML = `<div class="lc-head">${I("search", 17, "var(--muted)")}<input id="lc-q" placeholder="Search apps" aria-label="Search apps" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="true" aria-controls="lc-body" aria-autocomplete="list"><span class="lc-count num" aria-hidden="true"></span></div>
+<div class="lc-body" id="lc-body" role="region" aria-label="Apps"></div>
+<div class="lc-foot"><span><span class="kbd">↑↓←→</span> move</span><span><span class="kbd">↵</span> open</span><span><span class="kbd">⌥↵</span> open as…</span><span>Drag a tile to arrange it</span><span style="flex:1"></span><button type="button" class="btn sm ghost">Library</button><span><span class="kbd">esc</span> close</span></div>
+<span class="mk-sr" id="lc-live" role="status" aria-live="polite" aria-atomic="true"></span>`;
+    f.shell.append(back, root);
+    back.addEventListener("click", hide);
+    const inp = root.querySelector("#lc-q");
+    inp.addEventListener("input", () => { q = inp.value; arranging = null; draw(); });
+    root.addEventListener("click", onClick);
+    root.addEventListener("keydown", onKey);
+    q = ""; arranging = null; draw(); inp.focus();
+  }
+  function hide() { if (!root) return; root.remove(); back.remove(); root = back = null; const b = f.sidebar.querySelector(".sb-allapps"); b && b.focus(); }
+  function openApp(id, how) {
+    hide();
+    if (how === "window") { Mini.toast({ text: `${Mini.appName(id)} opened in a separate window` }); return; }
+    if (!open.includes(id)) open = (how === "split" ? open.slice(0, 1) : open.slice(-2)).concat(id);
+    if (!recent.includes(id)) recent.unshift(id);
+    build();
+  }
+  function onClick(e) {
+    const o = e.target.closest("[data-open]"), a = e.target.closest("[data-arr]"), p = e.target.closest("[data-pin]"), t = e.target.closest("[data-target]");
+    if (t) { if (t.getAttribute("aria-disabled") === "true") return; openApp(t.dataset.app, t.dataset.target); }
+    else if (o) openApp(o.dataset.open);
+    else if (a) { const same = arranging && arranging.id === a.dataset.arr && arranging.group === a.dataset.group; arranging = same ? null : { id: a.dataset.arr, group: a.dataset.group }; draw(same ? `[data-arr="${a.dataset.arr}"][data-group="${a.dataset.group}"]` : '.lc-arrbar button:not([aria-disabled="true"])'); }
+    else if (p) { const id = p.dataset.pin; pinned = pinned.includes(id) ? pinned.filter((x) => x !== id) : pinned.concat(id); draw(`[data-pin="${id}"]`); const sp = f.sidebar.querySelector(".sb-pins"); sp.innerHTML = pinned.map((x) => `<span class="app-wrap"><button type="button" class="app-btn sb-pin" aria-label="${esc(Mini.appName(x))}" title="${esc(Mini.appName(x))}">${Mini.appIcon(x, 22)}</button></span>`).join(""); }
+  }
+  function neighbour(from, key, all) {
+    const r = from.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    let best = null, bestD = Infinity;
+    for (const el of all) {
+      if (el === from) continue;
+      const b = el.getBoundingClientRect(), dx = b.left + b.width / 2 - cx, dy = b.top + b.height / 2 - cy;
+      const ok = key === "ArrowDown" ? dy > 8 : key === "ArrowUp" ? dy < -8 : key === "ArrowRight" ? dx > 8 && Math.abs(dy) < r.height / 2 : dx < -8 && Math.abs(dy) < r.height / 2;
+      if (!ok) continue;
+      const d = key === "ArrowDown" || key === "ArrowUp" ? Math.abs(dy) * 3 + Math.abs(dx) : Math.abs(dx) * 3 + Math.abs(dy);
+      if (d < bestD) { bestD = d; best = el; }
+    }
+    return best;
+  }
+  function onKey(e) {
+    const inp = root.querySelector("#lc-q"), tiles = [...root.querySelectorAll(".lc-open")];
+    const arrow = /^Arrow/.test(e.key);
+    const bar = e.target.closest && e.target.closest(".lc-arrbar");
+    if (e.key === "Tab") { // focus stays in the launcher (useFocusScope trap)
+      const all = [...root.querySelectorAll('input, button:not([aria-disabled="true"])')].filter((n) => n.tabIndex !== -1);
+      const i = all.indexOf(document.activeElement);
+      if (e.shiftKey && i <= 0) { e.preventDefault(); all[all.length - 1].focus(); } else if (!e.shiftKey && i === all.length - 1) { e.preventDefault(); all[0].focus(); }
+      return;
+    }
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); if (arranging) { const a = arranging; arranging = null; draw(`[data-open="${a.id}"]`); } else hide(); return; }
+    if (bar) {
+      const b = [...bar.querySelectorAll("button")], opt = OPTS.find((o) => o.k === e.key);
+      if (opt && opt.on) { e.preventDefault(); openApp(bar.querySelector("button").dataset.app, opt.id); return; }
+      if (arrow) { e.preventDefault(); const i = b.indexOf(document.activeElement), d = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : -1; b[(i + d + b.length) % b.length].focus(); }
+      return;
+    }
+    if (e.key === "Enter" && e.altKey) {
+      const row = e.target === inp ? (first() && root.querySelector(`.lc-row[data-app="${first().id}"]`)) : e.target.closest(".lc-row");
+      if (!row) return; e.preventDefault(); row.querySelector(".lc-arr").click();
+    } else if (e.key === "Enter" && e.target === inp) { e.preventDefault(); const fi = first(); fi && openApp(fi.id); }
+    else if (arrow && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      if (document.activeElement === inp) { if (e.key === "ArrowDown" && tiles[0]) { e.preventDefault(); tiles[0].focus(); } return; }
+      const cur = document.activeElement, from = cur.classList.contains("lc-open") ? cur : cur.closest(".lc-row") && cur.closest(".lc-row").querySelector(".lc-open");
+      if (!from) return; e.preventDefault();
+      const next = neighbour(from, e.key, tiles);
+      if (next) next.focus(); else if (e.key === "ArrowUp") inp.focus();
+    }
+  }
+  // ⌘⇧A opens it, as in the app.
+  document.addEventListener("keydown", (e) => { if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key === "a" || e.key === "A")) { e.preventDefault(); root ? hide() : show(); } });
+  build();
+  show();
+})();
+</script>
+</body>
+</html>

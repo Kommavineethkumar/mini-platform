@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 22 Schedule</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* apps/schedule/src/styles.css verbatim (already scoped under .schedule-app); the html/body rules and the narrow-pane @media block left out. */
+.schedule-app { display: flex; flex-direction: column; height: 100%; min-width: 0; background: var(--ground); color: var(--ink); font-size: var(--fs-body); }
+.schedule-app .grow { flex: 1; }
+.schedule-app .boot { display: flex; align-items: center; gap: 8px; margin: 24px; color: var(--muted); max-width: 460px; }
+
+/* The four kinds. Each is also said with an icon and a word, never by colour alone. */
+.schedule-app .meeting { --k: var(--progress); --k-wash: var(--progress-wash); --k-ink: var(--progress-ink); }
+.schedule-app .brainstorm { --k: var(--agent); --k-wash: var(--agent-wash); --k-ink: var(--agent-ink); }
+.schedule-app .build { --k: var(--ok); --k-wash: var(--ok-wash); --k-ink: var(--ok-ink); }
+/* The kit has no plain --warn (only its ink and wash), so a review's stripe takes the ink. */
+.schedule-app .review { --k: var(--warn-ink); --k-wash: var(--warn-wash); --k-ink: var(--warn-ink); }
+
+/* ---------------------------------------------------------------- bar */
+.schedule-app .bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 6px 10px; border-bottom: 1px solid var(--hair); background: var(--side); }
+.schedule-app .bar .group { display: inline-flex; align-items: center; gap: 2px; }
+.schedule-app .range { margin: 0 4px; font: inherit; font-size: var(--fs-head); font-weight: 600; letter-spacing: var(--tracking-tight); white-space: nowrap; }
+.schedule-app .notice { flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--hair); }
+.schedule-app .notice > :first-child { flex: 1; min-width: 0; }
+.schedule-app .hint, .schedule-app .empty { flex: none; margin: 0; padding: 8px 14px; color: var(--muted); font-size: var(--fs-sm); }
+
+/* ---------------------------------------------------------------- up next */
+.schedule-app .next { flex: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px; padding: 10px; border-bottom: 1px solid var(--hair); }
+.schedule-app .card { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 8px 10px; border: 1px solid var(--hair); border-left: 3px solid var(--k); border-radius: var(--r-md); background: var(--raised); }
+.schedule-app .card.live { border-color: var(--k); box-shadow: var(--card-shadow); }
+.schedule-app .card-open { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: var(--r-sm); }
+.schedule-app .card-title, .schedule-app .row-title, .schedule-app .ev-title { display: flex; align-items: center; gap: 5px; min-width: 0; font-weight: 600; }
+.schedule-app .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.schedule-app .card-when { color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.schedule-app .card-foot { display: flex; align-items: center; gap: 6px; min-height: 24px; }
+.schedule-app a.join { display: inline-flex; align-items: center; gap: 4px; text-decoration: none; white-space: nowrap; }
+
+/* ---------------------------------------------------------------- grid */
+.schedule-app .grid { flex: 1; display: flex; flex-direction: column; min-height: 0; --gutter: 58px; }
+.schedule-app .grid-head { flex: none; display: flex; border-bottom: 1px solid var(--hair); background: var(--ground); }
+.schedule-app .gutter { flex: none; position: relative; width: var(--gutter); }
+.schedule-app .day-head { flex: 1; min-width: 0; display: flex; align-items: baseline; justify-content: center; gap: 6px; padding: 6px 4px; border-left: 1px solid var(--hair); color: var(--muted); font-size: var(--fs-sm); text-transform: uppercase; letter-spacing: 0.04em; }
+.schedule-app .day-head .dom { color: var(--ink); font-size: var(--fs-body); font-weight: 600; font-variant-numeric: tabular-nums; }
+.schedule-app .day-head.today .dom { min-width: 22px; padding: 1px 6px; border-radius: 999px; background: var(--accent); color: var(--on-accent); text-align: center; }
+.schedule-app .day-head.today { color: var(--ink); }
+.schedule-app .grid-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.schedule-app .grid-body { position: relative; display: flex; }
+.schedule-app .hour { position: absolute; right: 8px; transform: translateY(-50%); color: var(--muted); font-size: var(--fs-micro); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.schedule-app .cols { flex: 1; min-width: 0; display: grid; }
+.schedule-app .cols.busy { user-select: none; cursor: grabbing; }
+/* An hour is 56px (HOUR_PX in WeekGrid.tsx): a line on the hour, a fainter one on the half. */
+.schedule-app .col { position: relative; min-width: 0; border-left: 1px solid var(--hair); touch-action: pan-y; background-image: linear-gradient(var(--hair) 1px, transparent 1px), linear-gradient(var(--hair2, var(--hair)) 1px, transparent 1px); background-size: 100% 56px, 100% 28px; }
+/* Today is tinted with the accent, faintly: a grey column reads as a day that is switched off. */
+.schedule-app .col.today { background-color: color-mix(in srgb, var(--accent) 6%, transparent); }
+.schedule-app .now { position: absolute; left: 0; right: 0; height: 0; border-top: 2px solid var(--danger); pointer-events: none; z-index: 3; }
+.schedule-app .now::before { content: ""; position: absolute; left: -4px; top: -5px; width: 8px; height: 8px; border-radius: 50%; background: var(--danger); }
+
+.schedule-app .ev { position: absolute; box-sizing: border-box; padding: 1px 2px 1px 1px; z-index: 1; }
+.schedule-app .ev-body { display: flex; flex-direction: column; gap: 1px; box-sizing: border-box; width: 100%; height: 100%; min-width: 0; padding: 4px 6px; overflow: hidden; border: 0; border-left: 3px solid var(--k); border-radius: var(--r-sm); background: var(--k-wash); color: var(--k-ink); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; touch-action: none; }
+.schedule-app .ev-body:focus-visible, .schedule-app .card-open:focus-visible, .schedule-app .row-open:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.schedule-app .ev-time, .schedule-app .ev-meta { font-size: var(--fs-micro); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: 0.85; }
+.schedule-app .ev.xs .ev-body { flex-direction: row; align-items: center; gap: 6px; padding-block: 1px; }
+.schedule-app .ev.xs .ev-title { flex: 0 1 auto; }
+.schedule-app .ev.past .ev-body { opacity: 0.6; }
+.schedule-app .ev.live .ev-body { box-shadow: inset 0 0 0 1.5px var(--k); }
+.schedule-app .ev.dragging { z-index: 4; }
+.schedule-app .ev.dragging .ev-body { box-shadow: var(--pop-shadow); cursor: grabbing; }
+.schedule-app .ev.from-before .ev-body { border-top-left-radius: 0; border-top-right-radius: 0; }
+.schedule-app .ev.runs-on .ev-body { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.schedule-app .ev-grip { position: absolute; left: 4px; right: 4px; bottom: 0; height: 7px; cursor: ns-resize; touch-action: none; }
+.schedule-app .ev.ghost { z-index: 2; padding: 3px 6px; border: 1px dashed var(--accent); border-radius: var(--r-sm); background: var(--sel-strong, var(--sel)); color: var(--ink); pointer-events: none; }
+
+/* ---------------------------------------------------------------- agenda */
+.schedule-app .agenda { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 14px 20px; }
+.schedule-app .agenda .empty { padding-inline: 0; }
+.schedule-app .agenda-day h2 { margin: 14px 0 4px; font: inherit; font-size: var(--fs-sm); font-weight: 600; color: var(--muted); }
+.schedule-app .agenda-day ul { margin: 0; padding: 0; list-style: none; }
+.schedule-app .row { display: flex; align-items: center; gap: 8px; padding: 2px 6px 2px 0; border-left: 3px solid var(--k); border-bottom: 1px solid var(--hair); }
+.schedule-app .row.past { opacity: 0.6; }
+.schedule-app .row-open { flex: 1; display: flex; align-items: center; gap: 12px; min-width: 0; padding: 7px 8px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: var(--r-sm); }
+.schedule-app .row-open:hover { background: var(--row, var(--sel)); }
+.schedule-app .row-time { flex: none; width: 150px; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.schedule-app .row-title { flex: 1; }
+.schedule-app .row-who { flex: none; color: var(--muted); font-size: var(--fs-sm); }
+
+/* ---------------------------------------------------------------- dialog (rendered inside .schedule-app) */
+.event-form { display: flex; flex-direction: column; gap: 12px; }
+.event-form .kind-row { display: flex; flex-direction: column; gap: 4px; }
+.event-form .lbl { color: var(--muted); font-size: var(--fs-sm); }
+.kind-item { display: inline-flex; align-items: center; gap: 5px; }
+.event-form .when-row { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 8px; align-items: start; }
+.event-form .when-said { margin: -6px 0 0; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.audience { display: inline-flex; align-items: center; gap: 5px; }
+.mini-dialog .confirm { flex: 1; color: var(--muted); font-size: var(--fs-sm); }
+.mini-dialog .grow { flex: 1; }
+
+/* ---------------------------------------------------------------- marks: repeat, only me, live in Mini */
+.schedule-app .marks { display: inline-flex; align-items: center; gap: 3px; flex: none; margin-left: auto; opacity: 0.85; }
+.schedule-app .marks-text { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; color: var(--muted); font-size: var(--fs-micro); font-weight: 400; }
+.schedule-app .mark { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
+.schedule-app .card-open .marks-text { margin-top: 1px; }
+.schedule-app .row-title { flex-wrap: wrap; row-gap: 2px; }
+.schedule-app .row-title .marks-text { margin-left: 6px; }
+.schedule-app .card-foot { flex-wrap: wrap; }
+
+/* ---------------------------------------------------------------- other apps' dates: outlined, dashed, never an event */
+.schedule-app .show-row { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding: 5px 10px; border-bottom: 1px solid var(--hair); }
+.schedule-app .show-row .lbl { color: var(--muted); font-size: var(--fs-sm); margin-right: 2px; }
+.schedule-app .chip { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border: 1px dashed var(--muted); border-radius: 999px; background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.schedule-app .chip.on { border-style: solid; border-color: var(--hair2, var(--hair)); background: var(--fill2, var(--raised)); color: var(--ink); }
+.schedule-app .chip:hover { color: var(--ink); }
+.schedule-app .chip:focus-visible, .schedule-app .ov-body:focus-visible, .schedule-app .ov-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.schedule-app .notice.info { color: var(--muted); font-size: var(--fs-sm); }
+.schedule-app .info-text { display: inline-flex; align-items: center; gap: 6px; }
+
+.schedule-app .grid-allday { flex: none; display: flex; border-bottom: 1px solid var(--hair); background: var(--ground); }
+.schedule-app .allday-label { position: absolute; right: 8px; top: 6px; color: var(--muted); font-size: var(--fs-micro); white-space: nowrap; }
+.schedule-app .allday-cell { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 3px 2px; border-left: 1px solid var(--hair); }
+.schedule-app .ov-chip { display: flex; align-items: center; gap: 4px; min-width: 0; padding: 2px 6px; border: 1px dashed var(--muted); border-radius: var(--r-sm); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-micro); text-align: left; cursor: pointer; }
+.schedule-app .ov-chip .t, .schedule-app .ov-body .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.schedule-app .ev.ov { z-index: 1; }
+.schedule-app .ev.ov .ov-body { display: flex; flex-direction: column; gap: 1px; box-sizing: border-box; width: 100%; height: 100%; min-width: 0; padding: 3px 6px; overflow: hidden; border: 1.5px dashed var(--muted); border-radius: var(--r-sm); background: color-mix(in srgb, var(--ground) 80%, transparent); color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; }
+.schedule-app .ev.ov.xs .ov-body { flex-direction: row; align-items: center; gap: 6px; padding-block: 1px; }
+.schedule-app .ev.ov .ov-body:hover { background: var(--row, var(--sel)); }
+.schedule-app .ev.ov.from-before .ov-body { border-top-style: none; }
+.schedule-app .ev.ov.runs-on .ov-body { border-bottom-style: none; }
+.schedule-app .row.ov { border-left: 3px dashed var(--muted); }
+.schedule-app .row.ov .row-who { max-width: 40%; text-align: right; }
+
+/* ---------------------------------------------------------------- dialog: repeat and live rows */
+.event-form .repeat-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-items: start; }
+.event-form .live-row { padding: 2px 0; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .schedule-app .ev-body { transition: box-shadow var(--dur-fast) var(--ease); }
+}
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+  const KIND_ICON = { meeting: "users", brainstorm: "zap", build: "code", review: "eye" }; // apps/schedule/src/model.ts
+  const KIND_LABEL = { meeting: "Meeting", brainstorm: "Brainstorm", build: "Build session", review: "Review" };
+  const HOUR_PX = 56, NOW = 10 * 60 + 24; // Friday 10:24
+  const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"], DOM = [30, 1, 2, 3, 4, 5, 6], TODAY = 4;
+  let uid = 20;
+  const EV = [
+    { id: "e1", d: 0, s: 9 * 60 + 30, e: 10 * 60, kind: "meeting", title: "Release standup", host: "Priya Nair", n: 5, repeat: true },
+    { id: "e2", d: 1, s: 9 * 60 + 30, e: 10 * 60, kind: "meeting", title: "Release standup", host: "Priya Nair", n: 5, repeat: true },
+    { id: "e3", d: 2, s: 9 * 60 + 30, e: 10 * 60, kind: "meeting", title: "Release standup", host: "Priya Nair", n: 5, repeat: true },
+    { id: "e4", d: 3, s: 9 * 60 + 30, e: 10 * 60, kind: "meeting", title: "Release standup", host: "Priya Nair", n: 5, repeat: true },
+    { id: "e5", d: 4, s: 9 * 60 + 30, e: 10 * 60, kind: "meeting", title: "Release standup", host: "Priya Nair", n: 5, repeat: true },
+    { id: "e6", d: 0, s: 13 * 60, e: 15 * 60, kind: "build", title: "Pricing fix", host: "Sam Rivera", n: 1 },
+    { id: "e7", d: 1, s: 11 * 60, e: 12 * 60, kind: "brainstorm", title: "Launch post angles", host: "Noor Haddad", n: 3 },
+    { id: "e8", d: 2, s: 14 * 60, e: 15 * 60 + 30, kind: "review", title: "Pricing page copy", host: "Noor Haddad", n: 2 },
+    { id: "e9", d: 3, s: 10 * 60 + 30, e: 12 * 60, kind: "build", title: "Sign and notarise", host: "Priya Nair", n: 2 },
+    { id: "e10", d: 4, s: 10 * 60 + 15, e: 11 * 60, kind: "meeting", title: "Go / no-go", host: "Priya Nair", n: 6, live: true },
+    { id: "e11", d: 4, s: 13 * 60 + 30, e: 14 * 60 + 30, kind: "review", title: "Release notes read-through", host: "Sam Rivera", n: 3 },
+    { id: "e12", d: 4, s: 16 * 60, e: 16 * 60 + 30, kind: "meeting", title: "1:1 Dmitri", host: "Sam Rivera", n: 1, only: true },
+    { id: "e13", d: 2, s: 16 * 60, e: 17 * 60 + 30, kind: "brainstorm", title: "2.4 themes", host: "Priya Nair", n: 6 },
+  ];
+  const OV = [
+    { id: "o1", d: 4, allDay: true, src: "board", title: "Release notes due" },
+    { id: "o2", d: 3, allDay: true, src: "board", title: "Sign the macOS build" },
+    { id: "o3", d: 1, s: 15 * 60, e: 16 * 60 + 30, src: "focus", title: "Focus · writing" },
+  ];
+  const OV_ICON = { board: "kanban", focus: "clock" }, OV_APP = { board: "Team board", focus: "Focus" };
+  let shownSrc = { board: true, focus: true }, view = "week", week = 0, q = "";
+  const pad = (n) => String(n).padStart(2, "0");
+  const clock = (m) => { const h = Math.floor(m / 60) % 24, mm = m % 60, ap = h < 12 ? "AM" : "PM"; return `${((h + 11) % 12) + 1}${mm ? ":" + pad(mm) : ""} ${ap}`; };
+  const range = (a, b) => `${clock(a)} – ${clock(b)}`;
+  const status = (v) => week !== 0 ? (week < 0 ? "past" : "upcoming") : v.d < TODAY || (v.d === TODAY && v.e <= NOW) ? "past" : v.d === TODAY && v.s <= NOW ? "live" : v.d === TODAY && v.s - NOW <= 30 ? "soon" : "upcoming";
+  const KIND = { ok: ["var(--ok-wash)", "var(--ok-ink)"], warn: ["var(--warn-wash)", "var(--warn-ink)"], neutral: ["var(--fill2)", "var(--muted)"] };
+  const pill = (t, k = "neutral", dot) => `<span style="display:inline-flex;align-items:center;gap:5px;font-size:calc(11.5px * var(--text-scale, 1));line-height:1;padding:4px 8px;border-radius:999px;background:${KIND[k][0]};color:${KIND[k][1]};white-space:nowrap;flex:none;font-weight:500">${dot ? `<span style="width:6px;height:6px;border-radius:50%;background:${KIND[k][1]}"></span>` : ""}${esc(t)}</span>`;
+  const marks = (v) => (v.repeat ? `<span class="mark">${I("sync", 11)}</span>` : "") + (v.only ? `<span class="mark">${I("lock", 11)}</span>` : "");
+
+  const html = `<div class="mk-app"><main class="schedule-app">
+  <header class="bar">
+    <div class="group"><button type="button" class="ib" aria-label="Previous week" title="Previous week" id="sc-prev">${I("left", 16)}</button><button type="button" class="ib" aria-label="Next week" title="Next week" id="sc-next">${I("right", 16)}</button><button type="button" class="btn sm" id="sc-today">Today</button></div>
+    <h1 class="range" aria-live="polite" id="sc-range"></h1><span class="grow"></span>
+    <div style="width:170px"><div style="position:relative"><span style="position:absolute;left:9px;top:0;bottom:0;display:flex;align-items:center;color:var(--faint);pointer-events:none">${I("search", 15)}</span><input id="sc-q" class="inp" type="text" placeholder="Search" aria-label="Search events" style="padding-left:30px"></div></div>
+    <div role="tablist" aria-label="View" class="mini-seg" id="sc-view">${[["week", "Week"], ["day", "Day"], ["agenda", "Agenda"]].map(([v, l]) => `<button type="button" role="tab" data-v="${v}" aria-selected="${v === "week"}" tabindex="${v === "week" ? 0 : -1}"${v === "week" ? ' style="background:var(--raised);box-shadow:var(--pill-shadow)"' : ""}>${l}</button>`).join("")}</div>
+    <span style="display:inline-flex">${Mini.avatar("Priya Nair", 22)}<span style="margin-left:-6px;display:inline-flex">${Mini.avatar("Noor Haddad", 22)}</span></span>
+    <button type="button" class="btn primary sm" id="sc-new">${I("plus", 13)}New event</button>
+  </header>
+  <div class="show-row" role="group" aria-label="Show from other apps"><span class="lbl">Show</span>${["board", "focus"].map((s) => `<button type="button" class="chip ${s} on" aria-pressed="true" data-src="${s}">${I("check", 12)}${s === "board" ? "Tasks due" : "Focus sessions"}</button>`).join("")}</div>
+  <section class="next" aria-label="Up next" id="sc-next-cards"></section>
+  <div id="sc-main" style="flex:1;min-height:0;display:flex;flex-direction:column"></div>
+</main></div>`;
+
+  const f = Mini.frame({
+    sidebar: {
+      workspace: "Atlas team",
+      pins: ["schedule", "teamboard", "notes", "focus", "browser"],
+      sections: [
+        { title: "Calendars", rows: [{ app: "schedule", title: "Atlas team", sel: true }, { app: "schedule", title: "Personal" }] },
+        { title: "Today", rows: [{ app: "schedule", title: "Go / no-go", meta: "Live" }, { app: "schedule", title: "Release notes read-through", meta: "1:30" }] },
+      ],
+    },
+    panes: [{ app: "schedule", title: "This week", sub: "Atlas team", html }],
+    focus: 0,
+  });
+  const root = f.bodies[0], $ = (s) => root.querySelector(s);
+  const visible = () => week === 0 ? EV.filter((v) => !q || v.title.toLowerCase().includes(q)) : [];
+  const ovs = () => week === 0 ? OV.filter((o) => shownSrc[o.src]) : [];
+
+  function renderNext() {
+    const nx = week === 0 ? visible().filter((v) => v.d === TODAY && v.e > NOW).sort((a, b) => a.s - b.s).slice(0, 3) : [];
+    $("#sc-next-cards").hidden = !nx.length;
+    $("#sc-next-cards").innerHTML = nx.map((v) => { const st = status(v);
+      return `<article class="card ${v.kind} ${st}"><button type="button" class="card-open" data-ev="${v.id}"><span class="card-title">${I(KIND_ICON[v.kind], 13)}<span class="t">${esc(v.title)}</span></span><span class="card-when">Today · ${range(v.s, v.e)}</span></button><div class="card-foot">${st === "live" ? pill("Live now", "ok", true) : st === "soon" ? pill(`Starts in ${v.s - NOW} min`, "warn") : pill(KIND_LABEL[v.kind])}<span class="grow"></span>${st === "live" ? `<button type="button" class="btn sm primary" data-join="${v.id}">${I("users", 13)}Join</button>` : ""}</div></article>`; }).join("");
+  }
+  function evHtml(v) {
+    const h = (v.e - v.s) / 60 * HOUR_PX, size = h < 30 ? "xs" : h < 50 ? "sm" : "md", st = status(v);
+    return `<div class="ev ${v.kind} ${st} ${size}" style="top:${v.s / 60 * HOUR_PX}px;height:${h}px;left:0;right:0"><button type="button" class="ev-body" data-ev="${v.id}" aria-label="${esc(v.title)}, ${range(v.s, v.e)}"><span class="ev-title">${I(KIND_ICON[v.kind], 12)}<span class="t">${esc(v.title)}</span>${marks(v) ? `<span class="marks" aria-hidden="true">${marks(v)}</span>` : ""}</span><span class="ev-time">${range(v.s, v.e)}</span>${size === "md" ? `<span class="ev-meta">${st === "live" ? "Live now · " : ""}${esc(v.host)}${v.n > 1 ? ` + ${v.n - 1}` : ""}</span>` : ""}</button></div>`;
+  }
+  function renderGrid() {
+    const days = view === "day" ? [TODAY] : [0, 1, 2, 3, 4, 5, 6];
+    const ev = visible(), ov = ovs(), today = week === 0 ? TODAY : -1;
+    $("#sc-main").innerHTML = `${!ev.length && q ? `<p class="hint">No event matches “${esc(q)}”.</p>` : ""}<div class="grid" role="group" aria-label="Week">
+      <div class="grid-head"><div class="gutter"></div>${days.map((d) => `<div class="day-head${d === today ? " today" : ""}"${d === today ? ' aria-current="date"' : ""}><span class="dow">${DAYS[d]}</span><span class="dom">${DOM[d] + week * 7 > 31 ? DOM[d] + week * 7 - 31 : DOM[d] + week * 7 < 1 ? DOM[d] + week * 7 + 30 : DOM[d] + week * 7}</span></div>`).join("")}</div>
+      ${ov.some((o) => o.allDay) ? `<div class="grid-allday" role="group" aria-label="All day, from other apps"><div class="gutter"><span class="allday-label">All day</span></div>${days.map((d) => `<div class="allday-cell">${ov.filter((o) => o.allDay && o.d === d).map((o) => `<button type="button" class="ov-chip ${o.src}" data-ov="${o.id}" title="Open in ${OV_APP[o.src]}">${I(OV_ICON[o.src], 11)}<span class="t">${esc(o.title)}</span></button>`).join("")}</div>`).join("")}</div>` : ""}
+      <div class="grid-scroll" id="sc-scroll"><div class="grid-body" style="height:${24 * HOUR_PX}px">
+        <div class="gutter" aria-hidden="true">${Array.from({ length: 23 }, (_, i) => `<span class="hour" style="top:${(i + 1) * HOUR_PX}px">${clock((i + 1) * 60)}</span>`).join("")}</div>
+        <div class="cols" style="grid-template-columns:repeat(${days.length}, minmax(0, 1fr))">${days.map((d) => `<div class="col${d === today ? " today" : ""}" data-day="${d}">${ev.filter((v) => v.d === d).map(evHtml).join("")}${ov.filter((o) => !o.allDay && o.d === d).map((o) => `<div class="ev ov ${o.src} md" style="top:${o.s / 60 * HOUR_PX}px;height:${(o.e - o.s) / 60 * HOUR_PX}px;left:0;right:0"><button type="button" class="ov-body" data-ov="${o.id}" title="Open in ${OV_APP[o.src]}"><span class="ev-title">${I(OV_ICON[o.src], 12)}<span class="t">${esc(o.title)}</span></span><span class="ev-time">${range(o.s, o.e)}</span><span class="ev-meta">${OV_APP[o.src]}</span></button></div>`).join("")}${d === today ? `<div class="now" style="top:${NOW / 60 * HOUR_PX}px" aria-hidden="true"></div>` : ""}</div>`).join("")}</div>
+      </div></div></div>`;
+    $("#sc-scroll").scrollTop = 7.5 * HOUR_PX;
+  }
+  function renderAgenda() {
+    const ev = visible(), ov = ovs();
+    const groups = [0, 1, 2, 3, 4, 5, 6].map((d) => ({ d, items: ev.filter((v) => v.d === d).sort((a, b) => a.s - b.s), all: ov.filter((o) => o.d === d && o.allDay), timed: ov.filter((o) => o.d === d && !o.allDay) })).filter((g) => g.items.length || g.all.length || g.timed.length);
+    const word = (d) => week === 0 && d === TODAY ? `Today · ${DAYS[d]}, Dec ${DOM[d]}` : week === 0 && d === TODAY + 1 ? `Tomorrow · ${DAYS[d]}, Dec ${DOM[d]}` : `${DAYS[d]}day`.replace("Tueday", "Tuesday").replace("Wedday", "Wednesday").replace("Thuday", "Thursday").replace("Satday", "Saturday");
+    $("#sc-main").innerHTML = `<section class="agenda" aria-label="Agenda">${!groups.length ? `<p class="empty">${q ? `Nothing this week matches “${esc(q)}”.` : "Nothing is planned this week."}</p>` : ""}${groups.map((g) => `<div class="agenda-day"><h2>${word(g.d)}</h2><ul>`
+      + g.all.map((o) => `<li class="row ov ${o.src}"><button type="button" class="row-open" data-ov="${o.id}" title="Open in ${OV_APP[o.src]}"><span class="row-time">All day</span><span class="row-title">${I(OV_ICON[o.src], 13)}<span class="t">${esc(o.title)}</span></span><span class="row-who">${OV_APP[o.src]}</span></button></li>`).join("")
+      + [...g.items.map((v) => ({ at: v.s, v })), ...g.timed.map((o) => ({ at: o.s, o }))].sort((a, b) => a.at - b.at).map((x) => x.o
+        ? `<li class="row ov ${x.o.src}"><button type="button" class="row-open" data-ov="${x.o.id}"><span class="row-time">${range(x.o.s, x.o.e)}</span><span class="row-title">${I(OV_ICON[x.o.src], 13)}<span class="t">${esc(x.o.title)}</span></span><span class="row-who">${OV_APP[x.o.src]}</span></button></li>`
+        : `<li class="row ${x.v.kind} ${status(x.v)}"><button type="button" class="row-open" data-ev="${x.v.id}"><span class="row-time">${range(x.v.s, x.v.e)}</span><span class="row-title">${I(KIND_ICON[x.v.kind], 13)}<span class="t">${esc(x.v.title)}</span></span><span class="row-who">${esc(x.v.host)}${x.v.n > 1 ? ` + ${x.v.n - 1}` : ""}</span></button>${status(x.v) === "live" ? pill("Live now", "ok", true) : ""}</li>`).join("")
+      + `</ul></div>`).join("")}</section>`;
+  }
+  function render() {
+    $("#sc-range").textContent = week === 0 ? (view === "day" ? "Friday, Dec 4, 2026" : "Nov 30 – Dec 6, 2026") : week === 1 ? "Dec 7 – 13, 2026" : week === -1 ? "Nov 23 – 29, 2026" : `Week ${week > 0 ? "+" : ""}${week}`;
+    renderNext(); view === "agenda" ? renderAgenda() : renderGrid();
+  }
+
+  // EventDialog (apps/schedule/src/EventDialog.tsx): title, kind, when; Save or Delete.
+  function openEvent(v, isNew) {
+    const k = v.kind;
+    const d = Mini.dialog({ title: isNew ? "New event" : v.title, sub: isNew ? "Atlas team" : `${KIND_LABEL[k]} · hosted by ${v.host}`, width: 520,
+      html: `<div class="event-form"><div><label class="lbl" for="ed-title">Title</label><input id="ed-title" class="inp" value="${esc(isNew ? "" : v.title)}" placeholder="What is it?"></div>
+        <div class="kind-row"><span class="lbl" id="ed-kind-l">Kind</span><div role="tablist" aria-labelledby="ed-kind-l" class="mini-seg" id="ed-kind">${Object.keys(KIND_LABEL).map((x) => `<button type="button" role="tab" data-v="${x}" aria-selected="${x === k}" tabindex="${x === k ? 0 : -1}"${x === k ? ' style="background:var(--raised);box-shadow:var(--pill-shadow)"' : ""}><span class="kind-item">${I(KIND_ICON[x], 13)}${KIND_LABEL[x]}</span></button>`).join("")}</div></div>
+        <div class="when-row"><div><label class="lbl" for="ed-day">Day</label><select id="ed-day" class="inp">${DAYS.map((x, i) => `<option value="${i}"${i === v.d ? " selected" : ""}>${x}, ${i === 0 ? "Nov" : "Dec"} ${DOM[i]}</option>`).join("")}</select></div><div><label class="lbl" for="ed-s">Starts</label><input id="ed-s" class="inp" type="time" value="${pad(Math.floor(v.s / 60))}:${pad(v.s % 60)}"></div><div><label class="lbl" for="ed-e">Ends</label><input id="ed-e" class="inp" type="time" value="${pad(Math.floor(v.e / 60))}:${pad(v.e % 60)}"></div></div>
+        <p class="when-said">${DAYS[v.d]} · ${range(v.s, v.e)}${v.repeat ? " · Every weekday" : ""}</p>
+        <div><span class="lbl">Who can see it</span><div><span class="audience">${I(v.only ? "lock" : "users", 13)}${v.only ? "Only me" : "Everyone in Atlas team"}</span></div></div></div>`,
+      footer: `${!isNew ? `<button type="button" class="btn danger" data-del="1">${I("trash", 13)}Delete</button>` : ""}<span class="grow"></span><button type="button" class="btn" data-no="1">Cancel</button><button type="button" class="btn primary" data-ok="1">${isNew ? "Add event" : "Save"}</button>` });
+    let kind = k;
+    const ks = d.el.querySelector("#ed-kind");
+    ks.addEventListener("click", (e) => { const b = e.target.closest("[role=tab]"); if (!b) return; kind = b.dataset.v; ks.querySelectorAll("[role=tab]").forEach((x) => { const on = x === b; x.setAttribute("aria-selected", String(on)); x.tabIndex = on ? 0 : -1; x.style.background = on ? "var(--raised)" : ""; x.style.boxShadow = on ? "var(--pill-shadow)" : ""; }); });
+    setTimeout(() => d.el.querySelector("#ed-title").focus(), 0);
+    d.el.addEventListener("click", (e) => {
+      if (e.target.closest("[data-no]")) d.close();
+      if (e.target.closest("[data-ok]")) {
+        const t = d.el.querySelector("#ed-title").value.trim() || "Untitled event";
+        const [sh, sm] = d.el.querySelector("#ed-s").value.split(":").map(Number), [eh, em] = d.el.querySelector("#ed-e").value.split(":").map(Number);
+        Object.assign(v, { title: t, kind, d: +d.el.querySelector("#ed-day").value, s: sh * 60 + sm, e: Math.max(sh * 60 + sm + 15, eh * 60 + em) });
+        if (isNew) EV.push(v);
+        d.close(); render();
+        Mini.toast({ text: isNew ? `Added “${t}”` : `Saved “${t}”`, sub: `${DAYS[v.d]} · ${range(v.s, v.e)}`, icon: "cal", ms: 4000 });
+      }
+      if (e.target.closest("[data-del]")) {
+        const i = EV.indexOf(v); EV.splice(i, 1); d.close(); render();
+        Mini.toast({ text: `Deleted “${v.title}”`, sub: "Undo for 10 seconds", icon: "trash", ms: 10000, undo: () => { EV.splice(i, 0, v); render(); } });
+      }
+    });
+  }
+
+  root.addEventListener("click", (e) => {
+    const t = e.target;
+    const j = t.closest("[data-join]"); if (j) { Mini.toast({ text: "Joining Go / no-go", sub: "Opens in a call pane beside this one", icon: "users", ms: 3000 }); return; }
+    const ev = t.closest("[data-ev]"); if (ev) return openEvent(EV.find((x) => x.id === ev.dataset.ev));
+    const ov = t.closest("[data-ov]"); if (ov) { const o = OV.find((x) => x.id === ov.dataset.ov); Mini.toast({ text: `Opening in ${OV_APP[o.src]}`, sub: o.title, icon: OV_ICON[o.src], ms: 2500 }); return; }
+    const src = t.closest("[data-src]");
+    if (src) { const s = src.dataset.src; shownSrc[s] = !shownSrc[s]; src.classList.toggle("on", shownSrc[s]); src.setAttribute("aria-pressed", String(shownSrc[s])); src.innerHTML = I(shownSrc[s] ? "check" : OV_ICON[s], 12) + (s === "board" ? "Tasks due" : "Focus sessions"); render(); return; }
+    if (t.closest("#sc-prev")) { week--; render(); return; }
+    if (t.closest("#sc-next")) { week++; render(); return; }
+    if (t.closest("#sc-today")) { week = 0; render(); return; }
+    if (t.closest("#sc-new")) return openEvent({ id: "e" + ++uid, d: TODAY, s: 15 * 60, e: 15 * 60 + 30, kind: "meeting", host: "Sam Rivera", n: 1 }, true);
+  });
+  const vs = $("#sc-view");
+  const pickView = (b) => { vs.querySelectorAll("[role=tab]").forEach((x) => { const on = x === b; x.setAttribute("aria-selected", String(on)); x.tabIndex = on ? 0 : -1; x.style.background = on ? "var(--raised)" : ""; x.style.boxShadow = on ? "var(--pill-shadow)" : ""; }); view = b.dataset.v; render(); };
+  vs.addEventListener("click", (e) => { const b = e.target.closest("[role=tab]"); if (b) pickView(b); });
+  vs.addEventListener("keydown", (e) => { if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return; const tabs = [...vs.querySelectorAll("[role=tab]")], i = tabs.findIndex((b) => b.getAttribute("aria-selected") === "true"); const n = tabs[(i + (e.key === "ArrowRight" ? 1 : 2)) % 3]; pickView(n); n.focus(); e.preventDefault(); });
+  $("#sc-q").addEventListener("input", (e) => { q = e.target.value.trim().toLowerCase(); render(); });
+
+  // Drag on a day to make a new event (WeekGrid.tsx: a dashed ghost follows, release opens the dialog).
+  let drag = null;
+  root.addEventListener("mousedown", (e) => {
+    const col = e.target.closest && e.target.closest(".col[data-day]"); if (!col || e.target.closest(".ev")) return;
+    const top = (y) => Math.max(0, Math.round(((y - Mini.rect(col).top * 1) ) / (HOUR_PX / 4)) * 15);
+    const y0 = (e.clientY - col.getBoundingClientRect().top) / (Mini.scale || 1);
+    const m0 = Math.floor(y0 / HOUR_PX * 4) * 15;
+    const g = document.createElement("div"); g.className = "ev ghost"; g.style.cssText = `top:${m0 / 60 * HOUR_PX}px;height:${HOUR_PX / 2}px;left:0;right:0`; g.textContent = `${clock(m0)} – ${clock(m0 + 30)}`;
+    col.appendChild(g); drag = { col, g, m0, m1: m0 + 30 }; e.preventDefault(); void top;
+  });
+  document.addEventListener("mousemove", (e) => {
+    if (!drag) return;
+    const y = (e.clientY - drag.col.getBoundingClientRect().top) / (Mini.scale || 1);
+    drag.m1 = Math.max(drag.m0 + 15, Math.ceil(y / HOUR_PX * 4) * 15);
+    drag.g.style.height = `${(drag.m1 - drag.m0) / 60 * HOUR_PX}px`; drag.g.textContent = `${clock(drag.m0)} – ${clock(drag.m1)}`;
+  });
+  document.addEventListener("mouseup", () => {
+    if (!drag) return; const { col, g, m0, m1 } = drag; drag = null; g.remove();
+    openEvent({ id: "e" + ++uid, d: +col.dataset.day, s: m0, e: m1, kind: "build", host: "Sam Rivera", n: 1 }, true);
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>
