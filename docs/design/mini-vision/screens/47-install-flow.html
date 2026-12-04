@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 47 Installing an app</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* Install flow: ui/shell/src/pages/library/InstallFlow.tsx (InstallFlow, ReviewDialog, PermissionLines) on the kit Dialog (.mini-dialog),
+   Radio (.mini-radio) and Checkbox (.mini-check); their inline styles are the classes below. The Library behind is 46-library.html.
+   "What it can touch" (portal.html#touch) is the compact map from 14-touch.html (.wt-*), drawn in the review over the same capability data. */
+.lb-page { position: relative; height: 100%; display: flex; flex-direction: column; overflow: hidden; background: var(--ground); }
+.lb-body { max-width: 1180px; margin: 0 auto; padding: 22px 28px 32px; display: flex; flex-direction: column; gap: 16px; width: 100%; box-sizing: border-box; }
+.lb-tile { width: 34px; height: 34px; flex: none; border-radius: 10px; background: var(--raised); box-shadow: var(--pill-shadow); display: inline-flex; align-items: center; justify-content: center; color: var(--ink); }
+.pill { display: inline-flex; align-items: center; gap: 5px; font-size: calc(11.5px * var(--text-scale)); line-height: 1; padding: 4px 8px; border-radius: 999px; white-space: nowrap; flex: none; font-weight: 500; background: var(--fill2); color: var(--muted); }
+.pill.ok { background: var(--ok-wash); color: var(--ok-ink); } .pill .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.badge-warn { font-size: var(--fs-meta); line-height: 1; padding: 3px 6px; border-radius: 6px; background: var(--warn-wash); color: var(--warn-ink); flex: none; align-self: flex-start; }
+.lb-chip { font-size: var(--fs-meta); padding: 2px 7px; border-radius: 6px; background: var(--wash); color: var(--muted); box-shadow: inset 0 0 0 1px var(--hair); }
+.lb-ai { display: inline-flex; align-items: center; justify-content: center; flex: none; color: #fff; font-weight: 650; }
+/* kit Radio / Checkbox inline styles */
+.mini-radio, .mini-check { display: flex; gap: 8px; align-items: flex-start; font-size: var(--fs-body); position: relative; }
+.mini-radio > input, .mini-check > input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.mini-radio > .box { width: 16px; height: 16px; flex: none; margin-top: 1px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--hair3); transition: box-shadow var(--dur-base) var(--ease); }
+.mini-radio > input:checked + .box { box-shadow: inset 0 0 0 5px var(--accent); }
+.mini-check > .box { width: 16px; height: 16px; flex: none; border-radius: 4px; margin-top: 1px; display: inline-flex; align-items: center; justify-content: center; box-shadow: inset 0 0 0 1.5px var(--hair3); transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
+.mini-check > input:checked + .box { background: var(--accent); color: var(--on-accent); box-shadow: none; }
+.mini-check > input:not(:checked) + .box svg { visibility: hidden; }
+.if-scopes { display: flex; flex-direction: column; gap: 10px; }
+.if-app { display: flex; align-items: center; gap: 12px; }
+.if-app .n { font-size: var(--fs-lead); font-weight: 650; }
+.if-line { display: flex; gap: 10px; padding: 10px 0; border-top: 1px solid var(--hair); }
+.if-line .w { flex: 1; min-width: 0; font-size: calc(12.5px * var(--text-scale)); }
+.if-line .w .mono { font-weight: 600; }
+.if-db { display: flex; flex-direction: column; gap: 14px; }
+/* 14-touch.html: the map, compact form */
+.wt-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-top: 6px; }
+.wt-tile { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-height: 52px; padding: 8px 10px; border: 0; border-radius: var(--r-lg); background: var(--fill); color: var(--faint); text-align: left; font: inherit; font-size: var(--fs-sm); box-shadow: inset 0 0 0 1px var(--hair); transition: background-color var(--dur-base) var(--ease), box-shadow var(--dur-base) var(--ease), color var(--dur-base) var(--ease); }
+.wt-tile .n { font-weight: 500; }
+.wt-tile .d { font-size: var(--fs-meta); color: inherit; opacity: .9; line-height: 1.3; }
+.wt-tile[data-lit] { background: color-mix(in srgb, var(--sys-accent) 11%, var(--raised)); color: var(--ink); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--sys-accent) 55%, transparent); }
+.wt-tile[data-lit][data-sens] { background: var(--warn-wash); color: var(--ink); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--warn-ink) 55%, transparent), 0 0 14px color-mix(in srgb, var(--warn-ink) 22%, transparent); }
+.wt-tile[data-lit] .d { color: var(--muted); }
+.wt-tile[data-new]::after { content: "New"; position: absolute; right: 8px; top: 8px; padding: 0 6px; border-radius: 6px; background: var(--sys-accent); color: var(--on-accent); font-size: var(--fs-meta); font-weight: 600; line-height: 1.6; }
+.wt-legend { display: flex; gap: 12px; font-size: var(--fs-meta); color: var(--muted); margin-left: auto; }
+.wt-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+@media (prefers-reduced-motion: reduce) { .wt-tile, .mini-check > .box, .mini-radio > .box { transition: none; } }
+.mk-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+  const params = new URLSearchParams(location.search);
+  // Packages (fictional). caps: id, tile, sentence, sensitive, perUse, reason, auto, new
+  const PKG = {
+    tide: { name: "Tide Tables", v: "0.9.3", publisher: "Coastline Labs", c: "#2c9f6b", sum: "High and low water for any harbour, a week ahead, offline.",
+      caps: [
+        { id: "net:tides.coastline.example", tile: "net", s: "Talks to tides.coastline.example, and nowhere else", reason: "To download tide tables for the harbours you pick" },
+        { id: "location.coarse", tile: "loc", s: "Knows your town, not your street", sens: true, perUse: true, reason: "To show the nearest harbour first" },
+        { id: "notify", tile: "notify", s: "Shows notifications", reason: "To tell you an hour before high water, if you ask" },
+        { id: "storage.app", tile: "store", s: "Keeps its own data on this device", auto: true },
+      ], background: ["Refreshes tide data once a day while Mini is open"] },
+    rota: { name: "Rota", v: "1.3.0", from: "1.2.0", publisher: "Northwind Studio", c: "#2b8fbd", sum: "Who is in, who is away, and who covers the front desk this week.", update: true,
+      caps: [
+        { id: "net:rota.northwind.example", tile: "net", s: "Talks to rota.northwind.example, and nowhere else" },
+        { id: "notify", tile: "notify", s: "Shows notifications" },
+        { id: "calendar.read", tile: "cal", s: "Reads your connected calendars", sens: true, isNew: true, reason: "To mark shifts that clash with your meetings" },
+        { id: "storage.app", tile: "store", s: "Keeps its own data on this device", auto: true },
+      ] },
+  };
+  const key = params.get("app") === "rota" || params.get("update") ? "rota" : "tide";
+  const P = PKG[key];
+  P.caps.forEach((c) => { c.on = true; });
+  const TILES = [["files", "Your files", "Documents, Downloads"], ["net", "The internet", "Sites it talks to"], ["loc", "Where you are", "Town or exact"], ["cal", "Calendar", "Your events"],
+    ["mic", "Microphone", "Hears you"], ["cam", "Camera", "Sees you"], ["notify", "Notifications", "Taps your shoulder"], ["store", "Its own data", "On this device"]];
+  const icon = (s) => `<span class="lb-ai" aria-hidden="true" style="width:${s}px;height:${s}px;border-radius:${Math.round(s * 0.225)}px;background:${P.c};font-size:${Math.round(s * 0.42)}px">${esc(P.name[0])}</span>`;
+
+  // The Library behind (46-library.html, Apps tab, the app's card selected).
+  const bg = `<div class="mk-app"><div class="lb-page"><div class="lb-body">
+  <div style="display:flex;align-items:center;gap:12px"><span class="lb-tile">${I("grid", 18)}</span><div style="flex:1"><h1 class="t-head" style="margin:0">Library</h1><div class="muted" style="font-size:calc(12.5px * var(--text-scale));margin-top:2px">Apps you can add to Mini</div></div></div>
+  <div class="lib-grid">${[["Notes", "notes", "Quick notes in Markdown, with history and tags."], ["Schedule", "schedule", "Your calendar and the day ahead."], [P.name, null, P.sum], ["Files", "files", "Browse, preview and move your files."], ["Terminal", "terminal", "A shell in a pane."], ["Canvas", "canvas", "Sketch and arrange ideas on a board."]].map(([n, a, s]) => `<div class="card lib-card${a ? "" : " sel"}" data-card="${a || "it"}"><div class="lib-top">${a ? Mini.appIcon(a, 40) : icon(40)}<div class="lib-name"><span class="lib-open" style="display:block">${esc(n)}</span><div class="lib-by muted">${a ? "Mini · Built into Mini" : esc(P.publisher) + " · Northwind Studio portal"}</div></div>${a ? `<span class="pill ok"><span class="dot"></span>Installed</span>` : `<span class="pill" data-state>${P.update ? "Update ready" : "Get"}</span>`}</div><div class="lib-sum muted">${esc(s)}</div></div>`).join("")}</div>
+</div></div></div>`;
+
+  const f = Mini.frame({
+    sidebar: { workspace: "Northwind Studio", user: "Sam Rivera", pins: ["browser", "notes", "files", "schedule", "terminal"],
+      sections: [{ title: "Today", rows: [{ icon: "grid", title: "Library", sel: true }, { app: "notes", title: "Studio handbook" }] }] },
+    title: "Library",
+    panes: [{ icon: "grid", appName: "Library", app: "library", html: bg }],
+    overlay: `<span class="mk-sr" role="status" aria-live="polite" id="if-live"></span>`,
+  });
+  const say = (t) => { f.shell.querySelector("#if-live").textContent = t; };
+  const SCOPES = [
+    { v: "user", label: "Just me", hint: "Only in your Personal space" },
+    { v: "ws", label: "Northwind Studio", hint: "Everyone in this workspace gets it" },
+    { v: "pj", label: "Harbour site", hint: "Members of this project get it" },
+    { v: "org", label: "Everyone in the organisation", dis: "Only an organisation admin can install for everyone" },
+  ];
+  let pick = "user", dlg = null;
+
+  // ---------------------------------------------------------------- step 1: who gets it (InstallFlow)
+  function step1() {
+    let next = false;
+    dlg = Mini.dialog({ onClose: () => { if (!next) idle(); }, title: `Install ${P.name}`, sub: "Choose who gets it. You see its permissions next.", width: 480,
+      html: `<div role="radiogroup" aria-label="Install for" class="if-scopes">${SCOPES.map((o) => `<div style="opacity:${o.dis ? 0.55 : 1}"><label class="mini-radio"><input type="radio" name="if-scope" value="${o.v}"${pick === o.v ? " checked" : ""}${o.dis ? " disabled" : ""}><span class="box" aria-hidden="true"></span><span><b style="font-weight:600">${esc(o.label)}</b><span class="muted" style="display:block;font-size:var(--fs-sm)">${esc(o.dis || o.hint)}</span></span></label></div>`).join("")}</div>`,
+      footer: `<button type="button" class="btn" data-a="x">Cancel</button><button type="button" class="btn primary" data-a="go">Continue</button>` });
+    const d = dlg.el;
+    d.querySelectorAll('input[name="if-scope"]').forEach((r) => r.addEventListener("change", () => { pick = r.value; }));
+    d.querySelector('[data-a="x"]').addEventListener("click", () => dlg.close());
+    d.querySelector('[data-a="go"]').addEventListener("click", () => {
+      next = true;
+      const b = d.querySelector('[data-a="go"]'); b.disabled = true; b.textContent = "Checking...";
+      setTimeout(() => { dlg.close(); step2(); }, Mini.reduced ? 0 : 450);
+    });
+    const r = d.querySelector('input[name="if-scope"]:checked'); r && r.focus();
+  }
+
+  // ---------------------------------------------------------------- step 2: review (ReviewDialog + PermissionLines + the map)
+  function mapHtml() {
+    const lit = {};
+    P.caps.forEach((c) => { if (c.on || c.auto) lit[c.tile] = { sens: c.sens, isNew: c.isNew }; });
+    return `<div><div style="display:flex;align-items:baseline;gap:8px"><div class="cap" style="margin:0">What it can touch</div><div class="wt-legend" aria-hidden="true"><span><i style="background:color-mix(in srgb, var(--sys-accent) 30%, var(--raised))"></i>Can reach</span><span><i style="background:var(--warn-wash);box-shadow:inset 0 0 0 1px var(--warn-ink)"></i>Needs you</span></div></div>
+      <div class="wt-tiles" role="list" aria-label="What ${esc(P.name)} can touch">${TILES.map(([t, n, d]) => { const l = lit[t]; return `<div role="listitem" class="wt-tile"${l ? " data-lit" : ""}${l && l.sens ? " data-sens" : ""}${l && l.isNew ? " data-new" : ""} aria-label="${esc(n)}: ${l ? (l.sens ? "can reach, sensitive" : "can reach") : "out of reach"}${l && l.isNew ? ", new in this version" : ""}"><span class="n">${esc(n)}</span><span class="d">${esc(d)}</span></div>`; }).join("")}</div></div>`;
+  }
+  function linesHtml() {
+    return P.caps.map((c) => `<div class="if-line"><span style="color:${c.sens ? "var(--warn-ink)" : "var(--muted)"};padding-top:1px">${I(c.sens ? "warn" : "shield", 14)}</span><div class="w"><div class="mono">${esc(c.id)}</div><div>${esc(c.s)}</div>${c.reason ? `<div class="muted" style="font-size:var(--fs-sm)">Why: ${esc(c.reason)}</div>` : ""}${c.perUse ? `<div class="muted" style="font-size:var(--fs-sm)">Allowing this only lets the app ask. You decide each time.</div>` : ""}</div>${c.perUse ? `<span style="flex:none;align-self:flex-start"><span class="pill">Asks each time</span></span>` : ""}${c.isNew ? `<span class="badge-warn">New</span>` : ""}${c.auto ? `<span style="flex:none;align-self:flex-start"><span class="pill">Automatic</span></span>` : `<label class="mini-check" style="flex:none"><input type="checkbox" data-cap="${esc(c.id)}"${c.on ? " checked" : ""} aria-label="Allow ${esc(c.id)}"><span class="box" aria-hidden="true">${I("check", 11, "currentColor", 2)}</span><span class="muted" style="font-size:var(--fs-sm)">${c.on ? "Allow" : "Off"}</span></label>`}</div>`).join("");
+  }
+  function step2() {
+    const scopeLabel = (SCOPES.find((s) => s.v === pick) || SCOPES[0]).label;
+    const hasNew = P.caps.some((c) => c.isNew);
+    const n = () => P.caps.filter((c) => !c.auto && c.on).length;
+    dlg = Mini.dialog({ onClose: () => { if (!finishing) idle(); }, title: P.update ? "Review update" : "Review install", sub: P.update && hasNew ? "New permissions are marked. Nothing changes until you accept." : "Nothing changes until you accept.", width: 600,
+      html: `<div class="if-db"><div class="if-app">${icon(44)}<div style="flex:1"><div class="n">${esc(P.name)} ${esc(P.v)}</div><div class="muted" style="font-size:calc(12.5px * var(--text-scale))">${esc(P.publisher)}${P.update ? ` · updating from ${esc(P.from)}` : ""}</div></div></div>
+        <div id="if-map">${mapHtml()}</div>
+        <div><div class="cap">Permissions</div><div id="if-lines">${linesHtml()}</div></div>
+        ${P.background ? `<div><div class="cap">Works in the background</div><ul style="margin:6px 0 0;padding-left:18px;font-size:calc(12.5px * var(--text-scale))">${P.background.map((l) => `<li>${esc(l)}</li>`).join("")}</ul></div>` : ""}</div>`,
+      footer: `<span class="muted" style="margin-right:auto;font-size:var(--fs-sm)">Installs for ${esc(P.update ? "Northwind Studio" : scopeLabel)}</span><button type="button" class="btn" data-a="x">Not now</button>${P.update && hasNew ? `<button type="button" class="btn" data-a="without">Update without new permission</button>` : ""}<button type="button" class="btn primary" data-a="go"></button>` });
+    const d = dlg.el, go = d.querySelector('[data-a="go"]');
+    const label = () => { go.textContent = P.update ? "Update and allow" : n() ? "Install and allow" : "Install"; };
+    label();
+    d.querySelector("#if-lines").addEventListener("change", (e) => {
+      const cb = e.target.closest("input[data-cap]"); if (!cb) return;
+      const c = P.caps.find((x) => x.id === cb.dataset.cap); c.on = cb.checked;
+      d.querySelector("#if-map").innerHTML = mapHtml();
+      cb.parentElement.querySelector(".muted").textContent = c.on ? "Allow" : "Off";
+      label(); say(`${c.id} ${c.on ? "allowed" : "off"}. ${n()} allowed.`);
+    });
+    d.querySelector('[data-a="x"]').addEventListener("click", () => dlg.close());
+    const w = d.querySelector('[data-a="without"]');
+    w && w.addEventListener("click", () => { P.caps.forEach((c) => { if (c.isNew) c.on = false; }); finish(); });
+    go.addEventListener("click", finish);
+    const first = d.querySelector("input[data-cap]"); first && first.focus();
+  }
+  let finishing = false;
+  function finish() {
+    finishing = true;
+    const d = dlg.el; d.querySelectorAll(".df .btn").forEach((b) => { b.disabled = true; }); d.querySelector('[data-a="go"]').textContent = "Working...";
+    setTimeout(() => {
+      dlg.close();
+      const st = f.bodies[0].querySelector("[data-state]"); st.className = "pill ok"; st.innerHTML = `<span class="dot"></span>Installed`;
+      const off = P.caps.filter((c) => !c.auto && !c.on).map((c) => c.id);
+      Mini.toast({ text: P.update ? `${P.name} updated` : `${P.name} installed`, sub: off.length ? `Off: ${off.join(", ")}. Turn on in its settings.` : "Open it from the sidebar or the launcher",
+        actions: [{ label: "Open", run: () => Mini.toast({ text: `Opened ${P.name}` }) }] });
+      idle(true);
+    }, Mini.reduced ? 0 : 600);
+  }
+  // After closing, the card's button starts the flow again.
+  function idle(done) {
+    const c = f.bodies[0].querySelector('[data-card="it"]');
+    c.querySelector(".mk-again") && c.querySelector(".mk-again").remove();
+    if (done) return;
+    c.insertAdjacentHTML("beforeend", `<div class="mk-again" style="position:relative;z-index:1"><button type="button" class="btn sm primary">${P.update ? "Update" : "Get"}</button></div>`);
+    c.querySelector(".mk-again button").addEventListener("click", () => { c.querySelector(".mk-again").remove(); finishing = false; P.update ? step2() : step1(); });
+    c.querySelector(".mk-again button").focus();
+  }
+  P.update ? step2() : step1();
+})();
+</script>
+</body>
+</html>

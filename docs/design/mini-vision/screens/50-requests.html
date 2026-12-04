@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 50 Requests</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* Requests is a core page: ui/shell/src/pages/requests/index.tsx (RequestsPage, Row, Detail, QuestionForm) and logic.ts (KIND_META,
+   RISK_META), on kit Badge, Pill, Tile, Segmented, Select, KV, Button. Inline styles are classes here; .row, .card, .cap, .btn, .mini-seg are in mini-ui.css.
+   The "What happens if you allow" card uses the standing four cells What / Where / Cost / Undo, and the standing decision buttons. */
+.rq-page { position: relative; height: 100%; display: flex; background: var(--ground); }
+.rq-list { width: 360px; flex: none; border-right: 1px solid var(--hair); display: flex; flex-direction: column; min-height: 0; }
+.rq-lh { display: flex; align-items: center; gap: 8px; padding: 16px 16px 10px; }
+.rq-badge { font-size: var(--fs-meta); line-height: 1; padding: 3px 6px; border-radius: 6px; background: var(--fill2); color: var(--muted); }
+.rq-scroll { flex: 1; min-height: 0; overflow: auto; padding: 4px 8px 12px; }
+.rq-row { height: auto !important; width: 100%; border: 0; text-align: left; align-items: flex-start !important; gap: 10px; padding: 10px; margin: 2px 0; background: transparent; border-radius: 10px; }
+.rq-row[aria-current="true"] { background: var(--sel); }
+.rq-row .t { display: block; font-size: var(--fs-body); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rq-row .s { display: block; font-size: calc(12.5px * var(--text-scale)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rq-row .m { display: block; font-size: calc(11.5px * var(--text-scale)); margin-top: 2px; }
+.rq-tile { flex: none; display: inline-flex; align-items: center; justify-content: center; background: var(--wash); color: var(--muted); }
+.pill { display: inline-flex; align-items: center; gap: 5px; font-size: calc(11.5px * var(--text-scale)); line-height: 1; padding: 4px 8px; border-radius: 999px; white-space: nowrap; flex: none; font-weight: 500; background: var(--fill2); color: var(--muted); }
+.pill.ok { background: var(--ok-wash); color: var(--ok-ink); } .pill.warn { background: var(--warn-wash); color: var(--warn-ink); } .pill.danger { background: var(--danger-wash); color: var(--danger-ink); }
+.pill.progress { background: var(--progress-wash); color: var(--progress-ink); } .pill.agent { background: var(--agent-wash); color: var(--agent-ink); }
+.rq-main { flex: 1; min-width: 0; min-height: 0; overflow: auto; display: flex; flex-direction: column; }
+.rq-in { flex: 1; padding: 20px 24px; display: flex; flex-direction: column; gap: 16px; max-width: 860px; }
+.rq-h2 { margin: 0; font-size: calc(17px * var(--text-scale)); font-weight: 650; letter-spacing: -.005em; }
+.rq-chain { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.rq-node { display: inline-flex; align-items: center; gap: 8px; padding: 5px 10px 5px 6px; border-radius: 10px; background: var(--fill); line-height: 1.2; font-size: calc(12.5px * var(--text-scale)); }
+.rq-cells { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; border-radius: var(--r-md); overflow: hidden; background: var(--hair); box-shadow: inset 0 0 0 1px var(--hair); }
+.rq-cells > div { background: var(--raised); padding: 9px 11px; min-width: 0; }
+.rq-cells .k { font-size: var(--fs-meta); color: var(--muted); font-weight: 500; }
+.rq-cells .v { font-size: var(--fs-sm); font-weight: 600; margin-top: 2px; }
+.rq-cells .v small { display: block; font-weight: 400; color: var(--muted); font-size: var(--fs-meta); }
+.rq-kv { display: grid; grid-template-columns: 160px 1fr; row-gap: 8px; column-gap: 12px; font-size: calc(12.5px * var(--text-scale)); }
+.rq-foot { position: sticky; bottom: 0; background: var(--cover); border-top: 1px solid var(--hair); padding: 12px 24px; display: flex; align-items: center; gap: 8px; }
+.rq-sel { position: relative; width: 220px; }
+.rq-sel select { appearance: none; -webkit-appearance: none; padding-right: 28px; }
+.rq-sel .ic { position: absolute; right: 9px; bottom: 0; height: 32px; display: flex; align-items: center; color: var(--muted); pointer-events: none; }
+.rq-choice { text-align: left; padding: 9px 12px; border: 0; border-radius: 10px; background: var(--raised); font: inherit; font-size: calc(13.5px * var(--text-scale)); color: var(--ink); box-shadow: var(--card-shadow); }
+.rq-choice[aria-checked="true"] { box-shadow: 0 0 0 1.5px var(--sys-accent), var(--card-shadow); }
+.mk-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+  const MIN = 60e3, NOW = Date.now();
+  const KIND = { action: ["Action", "zap", ""], capability: ["Permission", "shield", "progress"], credential: ["Credential", "key", "warn"], install: ["Install", "download", ""], question: ["Question", "hand", "agent"] };
+  const RISK = { low: ["Low", "ok"], medium: ["Medium", "warn"], high: ["High", "danger"] };
+  // Requests (fictional). verb: send / pay / delete never offer Always.
+  const R = [
+    { id: "r1", kind: "action", verb: "send", title: "Agent · Weekly expenses", summary: "Send the November expenses mail to finance@northwind.example", risk: "medium", exp: NOW + 9 * MIN, asked: NOW - 2 * MIN,
+      chain: [["user", "You", "asked for it"], ["agent", "Agent", "Run: weekly expenses"], ["mail", "Mail", "finance@northwind.example"]], site: "",
+      cells: [["What", "Send 1 mail", "with 14 receipts attached"], ["Where", "Mail", "to finance@northwind.example"], ["Cost", "Free", ""], ["Undo", "10 seconds", "then it has gone"]],
+      text: "The agent sends one mail from your account. It has 14 receipts attached and a one-line summary it wrote." },
+    { id: "r2", kind: "capability", verb: "use", title: "Tide Tables", summary: "Use your town to show the nearest harbour first", risk: "low", exp: NOW + 22 * MIN, asked: NOW - 5 * MIN,
+      chain: [["box", "Tide Tables", "Coastline Labs"], ["map", "Where you are", "town only"]], site: "",
+      cells: [["What", "Read your town", "not your street"], ["Where", "Tide Tables", "this device"], ["Cost", "Free", ""], ["Undo", "Can't be undone", "it has seen it once"]],
+      text: "Tide Tables learns which town you are in, once or for as long as you allow. It never learns your street." },
+    { id: "r3", kind: "action", verb: "pay", title: "Agent · Ferry tickets", summary: "Pay £38.40 for two return tickets on harbourferries.example", risk: "high", exp: NOW + 4 * MIN, asked: NOW - 1 * MIN,
+      chain: [["user", "You", "asked for it"], ["agent", "Agent", "Run: ferry tickets"], ["globe", "harbourferries.example", "checkout"]], site: "harbourferries.example",
+      cells: [["What", "Pay £38.40", "2 return tickets"], ["Where", "harbourferries.example", "checkout page"], ["Cost", "£38.40", "from your saved card"], ["Undo", "1 day", "refund on the site"]],
+      text: "The agent presses Pay on the checkout page it filled in. The total on the page is £38.40." },
+    { id: "r4", kind: "question", title: "Agent · Trip plan", summary: "Which day should I book the lantern walk?", risk: "low", exp: NOW + 30 * MIN, asked: NOW - 8 * MIN,
+      chain: [["agent", "Agent", "Run: trip plan"]], q: { prompt: "The lantern walk runs on two evenings. Which one fits your trip?", choices: ["Friday 18 December, 18:30", "Saturday 19 December, 19:00"] } },
+    { id: "r5", kind: "install", title: "Terminal", summary: "Install Quick Deploy from a command in Terminal", risk: "medium", exp: NOW + 14 * MIN, asked: NOW - 3 * MIN, routed: "Northwind",
+      chain: [["term", "Terminal", "mini app install"], ["download", "Quick Deploy", "Paper Owl"]], text: "Installs for Northwind Studio, so your organisation's admins decide." },
+  ];
+  const DECIDED = [
+    { id: "d1", kind: "capability", title: "Teamboard", summary: "Use the camera for a quick photo", st: ["Denied", "danger"], at: "14:02", by: "You" },
+    { id: "d2", kind: "action", title: "Agent · Tidy downloads", summary: "Move 23 files to Archive › 2026", st: ["Allowed for the task", "ok"], at: "11:40", by: "You" },
+    { id: "d3", kind: "credential", title: "Agent · Library renewals", summary: "Fill your library card number on mylibrary.example", st: ["Filled once", "ok"], at: "09:15", by: "You" },
+  ];
+  const st = { tab: "waiting", sel: "r1", limits: {}, choice: {} };
+  const tile = (icon, s, r, color, bg) => `<span class="rq-tile" style="width:${s}px;height:${s}px;border-radius:${r}px${color ? ";color:" + color : ""}${bg ? ";background:" + bg : ""}">${I(icon, Math.round(s * 0.5))}</span>`;
+  const left = (t) => { const s = Math.max(0, Math.round((t - Date.now()) / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
+  const hhmm = (t) => { const d = new Date(t); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
+  const decisions = (r) => r.kind === "install" ? [] : r.kind === "question" ? [] : [["deny", "Don't allow"], ["once", "Allow once", true], ["task", "Allow for this task"]].concat(["send", "pay", "delete"].includes(r.verb) ? [] : [["always", `Always for ${r.title.split(" · ")[0]}…`]]);
+
+  const f = Mini.frame({
+    sidebar: { workspace: "Personal", user: "Sam Rivera", pins: ["browser", "notes", "files", "terminal", "schedule"],
+      sections: [{ title: "Today", rows: [{ icon: "shield", title: "Requests", sel: true, meta: "4" }, { icon: "agent", title: "Weekly expenses", agent: true, meta: "Needs you" }, { icon: "agent", title: "Ferry tickets", agent: true, meta: "Needs you" }] }] },
+    title: "Requests",
+    panes: [{ icon: "shield", appName: "Requests", app: "requests", html: `<div class="mk-app"><div class="rq-page"><div class="rq-list"><div class="rq-lh"><h1 class="t-head" style="margin:0">Requests</h1><span class="rq-badge num" id="rq-n"></span><span style="flex:1"></span><div role="tablist" aria-label="Requests view" class="mini-seg" id="rq-tabs"></div></div><div class="rq-scroll" id="rq-rows"></div></div><div class="rq-main" id="rq-detail"></div><span class="mk-sr" role="status" aria-live="polite" id="rq-live"></span></div></div>` }],
+    island: { text: "2 things need you", kind: "needs" },
+  });
+  const B = f.bodies[0], $ = (s) => B.querySelector(s);
+  const say = (t) => { $("#rq-live").textContent = t; };
+
+  function rows(focusId) {
+    $("#rq-n").textContent = String(R.length).padStart(2, "0");
+    $("#rq-tabs").innerHTML = [["waiting", "Waiting"], ["decided", "Decided"]].map(([v, l]) => { const on = st.tab === v; return `<button type="button" role="tab" data-v="${v}" aria-selected="${on}" tabindex="${on ? 0 : -1}"${on ? ' style="background:var(--raised);box-shadow:var(--pill-shadow)"' : ""}>${l}</button>`; }).join("");
+    const list = st.tab === "waiting" ? R : DECIDED;
+    $("#rq-rows").innerHTML = !list.length ? `<div class="mini-empty"><div class="et">Nothing waiting</div><div class="es">When an app or the agent needs you, it shows here and in the island.</div></div>`
+      : (st.tab === "decided" ? `<div class="cap" style="padding:12px 8px 4px">Today</div>` : "") + list.map((r) => { const k = KIND[r.kind]; return `<button type="button" class="row rq-row" data-id="${r.id}"${st.sel === r.id ? ' aria-current="true"' : ""}>${tile(k[1], 30, 9)}<span style="flex:1;min-width:0"><span class="t">${esc(r.title)}</span><span class="s">${esc(r.summary)}</span><span class="m muted">${r.st ? r.at : r.routed ? "Sent to your organisation's admins" : `Expires in ${left(r.exp)}`}</span></span>${r.st ? `<span class="pill ${r.st[1]}">${esc(r.st[0])}</span>` : r.routed ? `<span class="pill progress">${I("org", 12)}Admin</span>` : `<span class="pill ${k[2]}">${k[0]}</span>`}</button>`; }).join("");
+    if (focusId) { const t = $(`[data-id="${focusId}"]`); t && t.focus(); }
+  }
+  function detail() {
+    const host = $("#rq-detail");
+    const r = (st.tab === "waiting" ? R : DECIDED).find((x) => x.id === st.sel);
+    if (!r) { host.innerHTML = `<div style="padding-top:80px"><div class="mini-empty"><div class="et">Select a request</div><div class="es">Pick one on the left to see who is asking and what happens if you allow it.</div></div></div>`; return; }
+    const k = KIND[r.kind];
+    if (r.st) { host.innerHTML = `<div class="rq-in"><div style="display:flex;align-items:flex-start;gap:12px">${tile(k[1], 40, 11, "var(--agent-ink)")}<div style="flex:1"><h2 class="rq-h2">${esc(r.summary)}</h2><div class="muted" style="font-size:calc(12.5px * var(--text-scale));margin-top:2px">${k[0]} · ${esc(r.title)}</div></div><span class="pill ${r.st[1]}">${esc(r.st[0])}</span></div><div class="rq-kv"><span class="muted">Outcome</span><span>${esc(r.st[0])}</span><span class="muted">Decided by</span><span>${esc(r.by)}</span><span class="muted">When</span><span>Today, ${r.at}</span></div></div>`; return; }
+    const risk = r.risk ? RISK[r.risk] : null, ds = decisions(r);
+    host.innerHTML = `<div class="rq-in">
+      <div style="display:flex;align-items:flex-start;gap:12px">${tile(k[1], 40, 11, "var(--agent-ink)")}<div style="flex:1;min-width:0"><h2 class="rq-h2">${esc(r.summary)}</h2><div class="muted" style="font-size:calc(12.5px * var(--text-scale));margin-top:2px">${k[0]} · ${esc(r.title)} · asked ${hhmm(r.asked)}</div></div>${risk ? `<span class="pill ${risk[1]}">${risk[0]} risk</span>` : ""}<span class="pill warn" id="rq-cd">${I("clock", 12)}${left(r.exp)}</span></div>
+      <div class="rq-chain" role="group" aria-label="Who is asking">${r.chain.map(([ic, l, s], i) => `${i ? `<span style="color:var(--faint);display:flex">${I("right", 13)}</span>` : ""}<span class="rq-node">${tile(ic, 24, 7)}<span>${esc(l)}${s ? `<span class="muted" style="display:block;font-size:var(--fs-meta)">${esc(s)}</span>` : ""}</span></span>`).join("")}</div>
+      ${r.q ? `<div class="card" style="padding:16px;display:flex;flex-direction:column;gap:12px" role="group" aria-label="Answer the question"><div style="font-size:var(--fs-title);font-weight:600">${esc(r.q.prompt)}</div><div role="radiogroup" aria-label="Choices" style="display:flex;flex-direction:column;gap:6px">${r.q.choices.map((c, i) => `<button type="button" role="radio" class="rq-choice" data-c="${i}" aria-checked="${st.choice[r.id] === i}">${esc(c)}</button>`).join("")}</div><div role="alert" id="rq-prob" style="color:var(--danger);font-size:calc(12.5px * var(--text-scale))"></div><div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btn" data-a="qcancel">Cancel the question</button><button type="button" class="btn primary" data-a="qsend">Send answer</button></div><div class="muted" style="font-size:var(--fs-sm)">Never type a password here. Sign in on the page itself.</div></div>`
+      : `<div class="card" style="padding:16px;display:flex;flex-direction:column;gap:12px"><div class="cap">What happens if you allow</div>${r.cells ? `<div class="rq-cells">${r.cells.map(([kk, v, s]) => `<div><div class="k">${kk}</div><div class="v">${esc(v)}${s ? `<small>${esc(s)}</small>` : ""}</div></div>`).join("")}</div>` : ""}<div style="font-size:calc(13.5px * var(--text-scale))">${esc(r.text)}</div><div class="muted" style="font-size:var(--fs-sm)">Every decision is saved in Activity.</div></div>`}
+      ${ds.length ? `<div class="card" style="padding:16px;display:flex;flex-direction:column;gap:10px"><div class="cap">Limits if you allow</div><div style="display:flex;gap:10px;flex-wrap:wrap"><div class="rq-sel"><label class="lbl" for="rq-for">How long</label><select id="rq-for" class="inp"><option value="default">Standard for this choice</option><option>10 minutes</option><option>1 hour</option><option>1 day</option></select><span class="ic">${I("down", 13)}</span></div>${r.site ? `<div class="rq-sel"><label class="lbl" for="rq-where">Where</label><select id="rq-where" class="inp"><option>As asked</option><option>Only ${esc(r.site)}</option></select><span class="ic">${I("down", 13)}</span></div>` : ""}</div><div class="muted" style="font-size:var(--fs-sm)">Limits narrow the grant. They do not apply to Don't allow.</div></div>` : ""}
+      ${r.routed ? `<div role="status" style="display:flex;gap:10px;padding:10px 12px;border-radius:10px;background:var(--progress-wash);font-size:var(--fs-body)">${I("org", 15)}<span>Waiting for ${esc(r.routed)}'s admins to decide. You will see the outcome here.</span></div>` : ""}
+    </div>
+    <div class="rq-foot"><span class="muted" style="flex:1;font-size:var(--fs-sm);display:flex;gap:6px;align-items:center">${I("shield", 13)}Shown by Mini, not the page. Saved to Activity.</span>${r.routed ? `<span class="muted" style="font-size:calc(12.5px * var(--text-scale))">An admin decides this one.</span>` : ds.map(([d, l, p]) => `<button type="button" class="btn${p ? " primary" : ""}" data-d="${d}">${esc(l)}</button>`).join("")}</div>`;
+  }
+  function decide(r, d) {
+    const label = { deny: ["Denied", "danger", "Denied"], once: ["Allowed once", "ok", "Allowed once"], task: ["Allowed for the task", "ok", "Allowed for this task"], always: ["Always allowed", "ok", "Allowed, and a rule was added"], answer: ["Answered", "ok", "Answered"], cancel: ["Cancelled", "", "Cancelled"] }[d];
+    R.splice(R.indexOf(r), 1);
+    DECIDED.unshift({ id: "x" + r.id, kind: r.kind, title: r.title, summary: r.summary, st: [label[0], label[1]], at: hhmm(Date.now()), by: "You" });
+    const next = R[0]; st.sel = next ? next.id : null; rows(next && next.id); detail();
+    Mini.island.set(R.length ? { text: `${R.length} ${R.length === 1 ? "thing needs" : "things need"} you`, kind: "needs" } : null);
+    say(label[2]);
+    Mini.toast({ text: label[2], sub: r.summary, undo: d === "deny" || d === "cancel" ? undefined : r.verb === "send" ? () => Mini.toast({ text: "Mail not sent", sub: "Undone within 10 seconds" }) : undefined, ms: d !== "deny" && r.verb === "send" ? 10000 : 6000 });
+  }
+  $("#rq-tabs").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; st.tab = b.dataset.v; const l = st.tab === "waiting" ? R : DECIDED; st.sel = l[0] && l[0].id; rows(); detail(); });
+  $("#rq-rows").addEventListener("click", (e) => { const b = e.target.closest("[data-id]"); if (!b) return; st.sel = b.dataset.id; rows(st.sel); detail(); });
+  $("#rq-rows").addEventListener("keydown", (e) => {
+    const b = e.target.closest && e.target.closest("[data-id]"); if (!b || (e.key !== "ArrowDown" && e.key !== "ArrowUp")) return;
+    const all = [...B.querySelectorAll("#rq-rows [data-id]")], i = all.indexOf(b), n = i + (e.key === "ArrowDown" ? 1 : -1);
+    if (n < 0 || n >= all.length) return; e.preventDefault(); st.sel = all[n].dataset.id; rows(st.sel); detail();
+  });
+  $("#rq-detail").addEventListener("click", (e) => {
+    const r = R.find((x) => x.id === st.sel); if (!r) return;
+    const b = e.target.closest("button"); if (!b) return;
+    if (b.dataset.d) { decide(r, b.dataset.d); return; }
+    if (b.dataset.c !== undefined) { st.choice[r.id] = +b.dataset.c; B.querySelectorAll(".rq-choice").forEach((c) => c.setAttribute("aria-checked", String(+c.dataset.c === st.choice[r.id]))); $("#rq-prob").textContent = ""; return; }
+    if (b.dataset.a === "qsend") { if (st.choice[r.id] === undefined) { $("#rq-prob").textContent = "Pick an answer first."; return; } decide(r, "answer"); }
+    if (b.dataset.a === "qcancel") decide(r, "cancel");
+  });
+  rows(); detail();
+  // Live countdowns (useNow every second).
+  setInterval(() => { const r = R.find((x) => x.id === st.sel); const cd = $("#rq-cd"); if (r && cd) cd.innerHTML = `${I("clock", 12)}${left(r.exp)}`; B.querySelectorAll("#rq-rows [data-id]").forEach((b) => { const x = R.find((y) => y.id === b.dataset.id); const m = b.querySelector(".m"); if (x && m && !x.routed) m.textContent = `Expires in ${left(x.exp)}`; }); }, 1000);
+})();
+</script>
+</body>
+</html>
