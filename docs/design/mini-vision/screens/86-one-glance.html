@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 86 One glance, four audiences</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* Settings building blocks, verbatim from ui/shell/src/pages/settings/settingsUi.css (as in 17-settings-look.html) */
+.set-group { background: var(--raised); border-radius: var(--r-xl); box-shadow: var(--card-shadow); padding: 2px 16px; }
+.set-group-head { padding: 12px 0 2px; }
+.set-group-head .t { font-size: var(--fs-body); font-weight: 600; }
+.set-group-head .s { font-size: var(--fs-sm); color: var(--muted); margin-top: 2px; }
+.set-row { display: flex; align-items: center; gap: 16px; padding: 12px 0; border-top: 1px solid var(--hair); border-radius: var(--r-sm); }
+.set-row:first-child, .set-group-head + .set-row { border-top: 0; }
+.set-row .tx { flex: 1; min-width: 0; }
+.set-row .ti { display: flex; align-items: center; gap: 6px; font-size: var(--fs-body); font-weight: 500; }
+.set-row .su { font-size: var(--fs-sm); color: var(--muted); margin-top: 2px; }
+.set-layout > nav .row { margin: 0 6px; width: calc(100% - 12px); border: 0; text-align: left; background: transparent; }
+.set-layout > nav .row[aria-current] { background: var(--sel); font-weight: 600; }
+.set-layout > nav .row > span:first-child { color: var(--muted); display: flex; }
+.set-layout > nav .row[aria-current] > span:first-child { color: var(--ink); }
+/* The three surfaces, drawn small from one glance model. Popover reuses .mini-menu's look; the lock widget is a kit card. */
+.gl-stage { display: grid; grid-template-columns: 1.1fr 1.2fr 1fr; gap: 14px; padding: 12px 0 16px; align-items: start; }
+.gl-surf { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.gl-surf > .k { font-size: var(--fs-meta); font-weight: 600; color: var(--muted); }
+.gl-notch { align-self: center; display: inline-flex; align-items: center; gap: 8px; height: 30px; padding: 0 14px; border-radius: 15px; background: #111; color: #fff; font-size: var(--fs-sm); max-width: 100%; white-space: nowrap; overflow: hidden; }
+.gl-notch .d { width: 7px; height: 7px; border-radius: 50%; background: var(--agent); flex: none; }
+.gl-pop { position: static; display: flex; flex-direction: column; gap: 2px; padding: 6px; min-width: 0; }
+.gl-it { display: flex; align-items: flex-start; gap: 8px; padding: 7px 8px; border-radius: var(--r-sm); font-size: var(--fs-sm); }
+.gl-it .tx { flex: 1; min-width: 0; } .gl-it .s { color: var(--muted); font-size: var(--fs-meta); margin-top: 1px; }
+.gl-it .btn[aria-disabled="true"] { opacity: .45; cursor: not-allowed; }
+.gl-lock { padding: 12px; border-radius: var(--r-lg); background: linear-gradient(160deg, #2b3440, #46505c); color: #fff; display: flex; flex-direction: column; gap: 8px; font-size: var(--fs-sm); }
+.gl-lock .bar { height: 4px; border-radius: 2px; background: rgba(255,255,255,.25); overflow: hidden; } .gl-lock .bar i { display: block; height: 100%; background: #fff; }
+.gl-why { font-size: var(--fs-sm); color: var(--ink2); padding: 10px 12px; border-radius: var(--r-md); background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); }
+.gl-diff { margin: 0; padding: 0 0 0 18px; color: var(--ink2); font-size: var(--fs-sm); line-height: 1.6; }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+  // One glance model (fictional). Each audience is a redaction applied once, in the shell; the surfaces only draw.
+  const MODEL = [
+    { k: "agent", icon: "agent", full: "Agent needs you: rename 14 files", sub: "Invoices · Fix the invoice dates", btn: "Review", desk: "Agent needs you", deskSub: "1 request", pres: "1 request" },
+    { k: "msg", icon: "mail", full: "Ines Calder: Can we move the review to 15:30?", sub: "Team board · Launch", btn: "Reply", desk: "1 message", deskSub: "Team board", pres: "1 message" },
+    { k: "cal", icon: "cal", full: "15:00 Design review", sub: "Ines Calder, Tomas Reyes · Room 3", btn: "Join", desk: "15:00 Meeting", deskSub: "In 5 minutes", pres: "Meeting soon" },
+    { k: "dl", icon: "download", full: "q3-figures.xlsx downloaded", sub: "Files · Downloads", btn: "Open", desk: "1 download done", deskSub: "Files", pres: null },
+  ];
+  const AUD = [["me", "Just me"], ["desk", "Shared desk"], ["present", "Presenting"], ["lock", "Locked"]];
+  const S = { aud: "me" };
+  const GROUPS = [["Appearance", [["appearance", "Appearance", "eye"]]], ["General", [["general", "General", "gear"]]], ["Notifications", [["notifications", "Notifications", "bell"]]], ["Voice", [["voice", "Voice", "mic"]]], ["Agent", [["agent", "Agent and access", "agent"], ["models", "Models", "cpu"]]], ["Privacy and security", [["privacy", "Privacy and data", "lock"], ["vault", "Vault", "key"]]], ["System", [["about", "About", "info"]]]];
+  const navHtml = GROUPS.map(([g, items]) => (items.length > 1 ? `<div class="sec" style="padding:12px 12px 4px">${esc(g)}</div>` : "") + items.map(([v, l, ic]) => `<button type="button" class="row"${v === "notifications" ? ' aria-current="page"' : ""}><span>${I(ic, 14)}</span><span class="t">${esc(l)}</span></button>`).join("")).join("");
+  const seg = (id, label, items, val) => `<div role="tablist" aria-label="${esc(label)}" class="mini-seg" id="${id}">${items.map(([v, l]) => `<button type="button" role="tab" data-v="${v}" aria-selected="${v === val}" tabindex="${v === val ? 0 : -1}"${v === val ? ' style="background:var(--raised);box-shadow:var(--pill-shadow)"' : ""}>${esc(l)}</button>`).join("")}</div>`;
+  const row = (t, s, c) => `<div class="set-row"><div class="tx"><div class="ti">${esc(t)}</div><div class="su">${s}</div></div>${c}</div>`;
+  const sel = (label, opts) => `<select class="inp" aria-label="${esc(label)}" style="height:28px;width:200px;font-size:var(--fs-sm)">${opts.map((o) => `<option>${esc(o)}</option>`).join("")}</select>`;
+
+  const page = `<div class="mk-app"><div style="position:relative;height:100%;display:flex;flex-direction:column;overflow:hidden;background:var(--ground)"><div class="set-layout" style="flex:1;min-height:0;display:flex">
+    <nav aria-label="Sections" style="width:224px;flex:none;border-right:1px solid var(--hair);display:flex;flex-direction:column;padding-bottom:8px;overflow:auto"><h2 class="set-title">Settings</h2><div class="set-search"><div class="set-search-f">${I("search", 13)}<input type="search" class="inp" placeholder="Search settings" aria-label="Search settings" autocomplete="off"></div></div><div style="flex:1">${navHtml}</div></nav>
+    <div style="flex:1;min-width:0;overflow:auto"><div style="max-width:940px;margin:0 auto;padding:22px 28px 32px;display:flex;flex-direction:column;gap:20px">
+      <div><h1 class="t-head" style="margin:0">Notifications</h1><div class="muted" style="font-size:calc(12.5px * var(--text-scale));margin-top:2px">What reaches you, and what others can see of it</div></div>
+      <div class="set-group"><div class="set-group-head"><div class="t">Glance</div><div class="s">The island, the menu bar popover and the lock screen draw one glance. Pick who is looking: the same glance gets quieter, never louder.</div></div>
+        ${row("Preview as", "This changes the real island above too.", seg("gl-aud", "Preview as", AUD, S.aud))}
+        <div class="gl-stage" id="gl-stage" aria-live="polite"></div>
+        <div class="gl-why" id="gl-why"></div>
+      </div>
+      <div class="set-group"><div class="set-group-head"><div class="t">When Mini switches by itself</div></div>
+        ${row("Shared desk", "When a second face is near the camera. Off by default.", sel("Shared desk", ["Never", "When someone is nearby"]))}
+        ${row("Presenting", "Screen sharing, a projector, or a full-screen slide show.", sel("Presenting", ["Always", "Never"]))}
+        ${row("Do Not Disturb", "Changes the island's mark only, not what it shows.", sel("Do Not Disturb", ["Follow my Mac", "Off"]))}
+      </div>
+    </div></div>
+  </div></div></div>`;
+
+  const f = Mini.frame({
+    sidebar: { workspace: "Studio", sections: [{ title: "Open", rows: [{ icon: "gear", title: "Settings", sel: true }, { app: "teamboard", title: "Launch", unread: true }, { app: "agent", title: "Fix the invoice dates", meta: "Needs you" }] }] },
+    title: "Settings", sub: "Notifications",
+    panes: [{ app: "settings", appName: "Settings", icon: "gear", title: "Notifications", html: page }],
+    island: { kind: "needs", text: "Agent needs you: rename 14 files" },
+  });
+  const root = f.bodies[0], $ = (s) => root.querySelector(s);
+
+  function draw() {
+    const a = S.aud, live = a === "me";
+    root.querySelectorAll("#gl-aud [data-v]").forEach((b) => { const on = b.dataset.v === a; b.setAttribute("aria-selected", on); b.tabIndex = on ? 0 : -1; b.style.background = on ? "var(--raised)" : ""; b.style.boxShadow = on ? "var(--pill-shadow)" : ""; });
+    const items = MODEL.map((m) => a === "me" ? { t: m.full, s: m.sub, m } : a === "desk" ? { t: m.desk, s: m.deskSub, m } : a === "present" ? (m.pres ? { t: m.pres, s: "", m } : null) : null).filter(Boolean);
+    const notch = a === "me" ? MODEL[0].full : a === "desk" ? "Agent needs you" : a === "present" ? "2 waiting" : "";
+    const pop = a === "lock" ? `<div class="muted" style="font-size:var(--fs-sm);padding:8px">No popover while locked.</div>`
+      : items.map((x) => `<div class="gl-it">${I(x.m.icon, 14)}<div class="tx"><div>${esc(x.t)}</div>${x.s ? `<div class="s">${esc(x.s)}</div>` : ""}</div>${a === "present" ? "" : `<button type="button" class="btn sm" data-press="${x.m.k}"${live ? "" : ' aria-disabled="true"'}>${esc(x.m.btn)}</button>`}</div>`).join("");
+    const counts = { req: 1, msg: 1, cal: 1 };
+    const lock = `<div class="gl-lock" aria-label="Lock screen widget"><div style="display:flex;justify-content:space-between"><b>Mini</b><span>14:55</span></div>
+      ${a === "me" ? `<div>Agent needs you · 1</div><div>15:00 Design review</div>` : `<div>${counts.req} request · ${counts.msg} message</div><div>Meeting in 5 min</div>`}
+      <div class="bar" aria-label="Agent run, 6 of 14 done"><i style="width:43%"></i></div><div style="opacity:.7;font-size:var(--fs-meta)">Nothing here is clickable</div></div>`;
+    $("#gl-stage").innerHTML = `<div class="gl-surf"><span class="k">Island</span>${notch ? `<span class="gl-notch"><span class="d" aria-hidden="true"></span>${esc(notch)}</span>` : `<span class="gl-notch" style="padding:0 18px" aria-label="Island, empty"><span class="d" style="background:#555" aria-hidden="true"></span></span>`}</div>
+      <div class="gl-surf"><span class="k">Menu bar popover</span><div class="mini-menu gl-pop" role="group" aria-label="Menu bar popover preview">${pop}</div></div>
+      <div class="gl-surf"><span class="k">Lock screen</span>${lock}</div>`;
+    const why = {
+      me: "Everything, with names and buttons. This is what you see alone.",
+      desk: "Names, message text and file names are gone. Buttons are dead: a press is re-checked against this glance and does nothing.",
+      present: "Counts only, and no buttons. Downloads are dropped. The island shows a number, not a sentence.",
+      lock: "Counts and a progress bar. No popover, nothing clickable, no names.",
+    }[a];
+    $("#gl-why").innerHTML = `${I(a === "me" ? "eye" : "eyeoff", 13)} ${esc(why)}`;
+    Mini.island.set(a === "lock" ? null : { kind: "needs", text: notch || "2 waiting" });
+  }
+  root.addEventListener("click", (e) => {
+    const t = e.target.closest("#gl-aud [data-v]"); if (t) { S.aud = t.dataset.v; draw(); return; }
+    const p = e.target.closest("[data-press]"); if (!p) return;
+    if (p.getAttribute("aria-disabled") === "true") Mini.toast({ text: "Nothing happened", sub: "Re-checked against the glance for " + AUD.find((x) => x[0] === S.aud)[1] + ": this button is off.", icon: "lock", ms: 3500 });
+    else Mini.toast({ text: p.textContent + " opens its pane", sub: "Live for you alone.", icon: "check", ms: 2500 });
+  });
+  root.addEventListener("keydown", (e) => {
+    const t = e.target.closest("#gl-aud [data-v]"); if (!t || !/Arrow(Left|Right)/.test(e.key)) return;
+    e.preventDefault(); const v = AUD.map((x) => x[0]); const i = (v.indexOf(S.aud) + (e.key === "ArrowRight" ? 1 : v.length - 1)) % v.length; S.aud = v[i]; draw(); $(`#gl-aud [data-v="${v[i]}"]`).focus();
+  });
+  draw();
+})();
+</script>
+</body>
+</html>
