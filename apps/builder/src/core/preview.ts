@@ -2,7 +2,7 @@
 // `mini`: the person's code talks to the pretend SDK of previewRuntime.ts.
 import { blueprint, partsOf } from "./blueprints";
 import { draftToManifest } from "./generate";
-import { previewRuntime, type PreviewConfig } from "./previewRuntime";
+import { createPreviewRuntime, type PreviewConfig, type PreviewEnv } from "./previewRuntime";
 import type { Draft } from "./types";
 import preactSrc from "../../node_modules/preact/dist/preact.min.umd.js?raw";
 import hooksSrc from "../../node_modules/preact/hooks/dist/hooks.umd.js?raw";
@@ -43,23 +43,55 @@ const inScript = (s: string) => s.replace(/<\/(script)/gi, "<\\/$1").replace(/<!
 const inStyle = (s: string) => s.replace(/<\/(style)/gi, "<\\/$1");
 const asJson = (v: unknown) => JSON.stringify(v).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
 
-export function buildPreviewDoc(d: Draft, o: PreviewOptions): string {
-  const cfg = previewConfig(d, o);
-  const boot = `(${previewRuntime.toString()})(JSON.parse(document.getElementById("cfg").textContent),{post:function(m){parent.postMessage(Object.assign({miniPreview:1},m),"*")},document:document,globals:{preact:window.preact,hooks:window.preactHooks},onMessage:function(f){addEventListener("message",function(e){f(e.data)})}});`;
-  const errorBridge = `addEventListener("error",function(e){parent.postMessage({miniPreview:1,type:"error",where:"view",message:String(e.message||e.error)},"*")});addEventListener("unhandledrejection",function(e){parent.postMessage({miniPreview:1,type:"error",where:"view",message:String(e.reason&&e.reason.message||e.reason)},"*")});`;
+export function buildPreviewDoc(d: Draft, o: PreviewOptions, channel = ""): string {
+  return buildFixtureDoc(previewConfig(d, o), channel, d.files.styles);
+}
+
+/** Serialized into srcdoc alongside the runtime. Draft source is assigned as script text inside that document. */
+function bootPreview(createRuntime: typeof createPreviewRuntime, channel: string) {
+  const post = (message: Record<string, unknown>) => parent.postMessage({ miniPreview: 1, channel, payload: JSON.stringify(message) }, "*");
+  const execute = (body: string, scope: Record<string, unknown>) => {
+    let executeSource: ((...args: unknown[]) => unknown) | undefined;
+    const script = document.createElement("script");
+    // Setting text after HTML parsing preserves JS strings, comments and even literal closing tags.
+    script.textContent = `window.__miniPreviewSource(function(${Object.keys(scope).join(",")}) {\n${body}\n});`;
+    Object.assign(window, { __miniPreviewSource: (source: typeof executeSource) => { executeSource = source; } });
+    try {
+      document.body.append(script);
+    } finally {
+      script.remove();
+      Reflect.deleteProperty(window, "__miniPreviewSource");
+    }
+    if (!executeSource) throw new SyntaxError("The preview script could not be loaded.");
+    return executeSource(...Object.values(scope));
+  };
+  const cfg: PreviewConfig = JSON.parse(document.getElementById("cfg")?.textContent ?? "");
+  const { preact, preactHooks: hooks } = window as Window & { preact?: PreviewEnv["globals"]["preact"]; preactHooks?: PreviewEnv["globals"]["hooks"] };
+  createRuntime(cfg, {
+    post, document, globals: { preact, hooks },
+    onMessage: (fn) => addEventListener("message", (event) => {
+      if (event.source === parent && event.data?.channel === channel) fn(event.data);
+    }),
+  }, execute);
+  addEventListener("error", (e) => post({ type: "error", where: "view", message: String(e.message || e.error) }));
+  addEventListener("unhandledrejection", (e) => post({ type: "error", where: "view", message: String(e.reason?.message || e.reason) }));
+}
+
+export function buildFixtureDoc(cfg: PreviewConfig, channel: string, styles = ""): string {
+  const theme = cfg.theme === "dark" ? "dark" : "light";
   return [
     "<!doctype html>",
-    `<html lang="en" class="${o.theme === "dark" ? "dark" : ""}" data-theme="${o.theme}">`,
+    `<html lang="en" class="${theme === "dark" ? "dark" : ""}" data-theme="${theme}">`,
     '<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">',
+    `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; base-uri 'none'; form-action 'none'">`,
     `<style>${inStyle(tokensCss)}</style>`,
-    `<style>${inStyle(d.files.styles)}</style>`,
+    `<style>${inStyle(styles)}</style>`,
     "</head>",
     '<body class="mini-root"><div id="app"></div>',
     `<script type="application/json" id="cfg">${asJson(cfg)}</script>`,
     `<script>${inScript(preactSrc)}</script>`,
     `<script>${inScript(hooksSrc)}</script>`,
-    `<script>${errorBridge}</script>`,
-    `<script>${inScript(boot)}</script>`,
+    `<script>(${inScript(bootPreview.toString())})(${inScript(createPreviewRuntime.toString())}, ${asJson(channel)});</script>`,
     "</body></html>",
   ].join("\n");
 }

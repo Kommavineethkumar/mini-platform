@@ -27,6 +27,9 @@ pub mod devmode;
 pub mod er1;
 pub mod launchcheck;
 
+#[cfg(test)]
+mod download_tests;
+
 use crate::api::JsonBody;
 use crate::auth::Caller;
 use crate::error::{err, forbidden, ApiError};
@@ -67,7 +70,7 @@ const ENGINE_OPS: &[&str] = &[
     "frameAck", "input", "cookies.export", "cookies.import", "cookies.sync",
     // § 3.1.1
     "snapshot", "frames", "console", "network", "answerDialog", "answerPermission", "answerAuth", "answerFileChooser", "holdPrompt", "inspect", "overlay",
-    "setStorePolicy", "clearStore",
+    "setStorePolicy", "clearStore", "clearStore.check",
 ];
 /// Host-internal op of a desktop provider: show the operating system's open dialog over a Mini window and return the
 /// chosen paths (`{paths}` or `{cancelled: true}`). `Actor::System` only; apps and agents never reach it.
@@ -674,11 +677,16 @@ impl Engines {
 
     fn set_progress(&self, id: &str, cancel: &Arc<AtomicBool>, p: Progress) {
         let mut downloads = self.downloads.lock().unwrap();
-        let Some(e) = downloads.get_mut(id).filter(|e| Arc::ptr_eq(&e.1,cancel) && !cancel.load(Ordering::Relaxed)) else { return };
-        e.0 = p.clone();
+        if let Some((current, _)) = downloads.get_mut(id).filter(|(_, flag)| Arc::ptr_eq(flag, cancel) && !cancel.load(Ordering::Relaxed)) {
+            self.record_progress(id, current, p);
+        }
+    }
+
+    fn record_progress(&self, id: &str, current: &mut Progress, p: Progress) {
         if let Ok(s) = self.state() {
             s.emit(Event::new("engine.progress", json!({ "id": id, "phase": p.phase, "received": p.received, "total": p.total, "error": p.error })));
         }
+        *current = p;
     }
 
     /// `POST /api/v1/engines/{id}/download`: start or resume; returns at once.
@@ -688,57 +696,84 @@ impl Engines {
             .artifact()
             .cloned()
             .ok_or_else(|| MiniError::new(ErrorCode::UnsupportedRole, format!("{} has no build for this computer ({}).", app.manifest.name, platform())))?;
-        if is_downloaded(&self.profile, id, &spec) {
-            return Ok(json!({ "id": id, "phase": "ready", "received": art.size, "total": art.size }));
-        }
+        let url = artifact_override(id).unwrap_or_else(|| art.url.clone());
+        Ok(self.start_artifact_download(id, spec.version, art, url))
+    }
+
+    fn start_artifact_download(self: &Arc<Self>, id: &str, version: String, art: Artifact, url: String) -> Value {
+        let dest = version_dir(&self.profile, id, &version);
         let cancel = Arc::new(AtomicBool::new(false));
         {
             let mut d = self.downloads.lock().unwrap();
+            if dest.join(MARKER).is_file() {
+                return json!({ "id": id, "phase": "ready", "received": art.size, "total": art.size });
+            }
             if let Some((p, _)) = d.get(id) {
                 if !matches!(p.phase, "ready" | "error" | "cancelled") {
-                    return Ok(json!({ "id": id, "phase": p.phase, "received": p.received, "total": p.total, "alreadyRunning": true }));
+                    return json!({ "id": id, "phase": p.phase, "received": p.received, "total": p.total, "alreadyRunning": true });
                 }
             }
-            d.insert(id.to_string(), (Progress { phase: "downloading", received: 0, total: art.size, error: None }, cancel.clone()));
+            d.insert(id.to_owned(), (Progress { phase: "downloading", received: 0, total: art.size, error: None }, cancel.clone()));
         }
         let me = self.clone();
         let id2 = id.to_string();
-        let url = artifact_override(id).unwrap_or_else(|| art.url.clone());
         let total = art.size;
         tokio::task::spawn_blocking(move || {
-            let report = |phase: &'static str, received: u64| me.set_progress(&id2, &cancel, Progress { phase, received, total: art.size, error: None });
-            let work = pack_root(&me.profile,&id2).join(".download").join(mini_contract::new_id("job"));
-            {
-                let downloads=me.downloads.lock().unwrap();
-                if downloads.get(&id2).is_some_and(|e|Arc::ptr_eq(&e.1,&cancel)) {
-                    let _=std::fs::create_dir_all(&work);
-                    let legacy=work.parent().unwrap().join(format!("{}.zip.part",spec.version));
-                    if legacy.is_file() { let _=std::fs::rename(legacy,work.join("artifact.zip.part")); }
-                }
+            if cancel.load(Ordering::Relaxed) {
+                return;
             }
-            let publish = |tmp: &Path| -> Result<(), String> {
-                // Cancellation and publication are linearized with Retry's generation replacement.
-                let downloads = me.downloads.lock().unwrap();
-                if cancel.load(Ordering::Relaxed) || !downloads.get(&id2).is_some_and(|e|Arc::ptr_eq(&e.1,&cancel)) { return Err("cancelled".into()); }
-                let dest = version_dir(&me.profile,&id2,&spec.version);
-                if dest.exists() { std::fs::remove_dir_all(&dest).map_err(|e|e.to_string())?; }
-                std::fs::rename(tmp,dest).map_err(|e|e.to_string())
-            };
-            match download(&work, &art, &url, &cancel, &report, &publish) {
-                Ok(()) => {
-                    tracing::info!(pack = %id2, version = %spec.version, "engine downloaded");
-                    report("ready", art.size);
-                }
-                // A download the person cancelled was reported when they cancelled it (below).
-                Err(_) if cancel.load(Ordering::Relaxed) => {}
+            let report = |phase, received| me.set_progress(&id2, &cancel, Progress { phase, received, total, error: None });
+            let _writer = match lock_download(&me.profile, &id2) {
+                Ok(writer) => writer,
                 Err(e) => {
-                    tracing::warn!(pack = %id2, error = %e, "engine download failed");
-                    me.set_progress(&id2, &cancel, Progress { phase: "error", received: 0, total: art.size, error: Some(e) });
+                    let error = Some(format!("Could not lock the engine download: {e}"));
+                    me.set_progress(&id2, &cancel, Progress { phase: "error", received: 0, total, error });
+                    return;
                 }
+            };
+            if cancel.load(Ordering::Relaxed) {
+                return;
             }
-            let _ = std::fs::remove_dir_all(work);
+            if dest.join(MARKER).is_file() {
+                report("ready", total);
+                return;
+            }
+            let staging = pack_root(&me.profile, &id2).join(".download");
+            let work = staging.join(download_key(&version, &art, &url));
+            let result = prepare_download(&staging, &work)
+                .and_then(|()| download(&work, &art, &url, &cancel, &report));
+
+            let mut downloads = me.downloads.lock().unwrap();
+            let current = downloads.get_mut(&id2)
+                .filter(|(_, flag)| Arc::ptr_eq(flag, &cancel) && !cancel.load(Ordering::Relaxed));
+            let Some((progress, _)) = current else {
+                drop(downloads);
+                discard_staging(&staging, &id2);
+                return;
+            };
+            // Publish and record the terminal phase under the same cancellation boundary.
+            let result = result.and_then(|tmp| {
+                remove_download_dir(&dest).map_err(|e| e.to_string())?;
+                std::fs::rename(tmp, &dest).map_err(|e| e.to_string())
+            });
+            let progress_update = match result {
+                Ok(()) => {
+                    discard_staging(&staging, &id2);
+                    tracing::info!(pack = %id2, %version, "engine downloaded");
+                    Progress { phase: "ready", received: total, total, error: None }
+                }
+                Err(e) => {
+                    let received = partial_len(&work);
+                    if received == 0 || received >= total {
+                        discard_staging(&staging, &id2);
+                    }
+                    tracing::warn!(pack = %id2, error = %e, "engine download failed");
+                    Progress { phase: "error", received: if received < total { received } else { 0 }, total, error: Some(e) }
+                }
+            };
+            me.record_progress(&id2, progress, progress_update);
         });
-        Ok(json!({ "id": id, "phase": "downloading", "received": 0, "total": total }))
+        json!({ "id": id, "phase": "downloading", "received": 0, "total": total })
     }
 
     /// Cancel only the current installer. A usable runtime and its browsers remain intact.
@@ -758,7 +793,7 @@ impl Engines {
         Ok(json!({"id":id,"cancelled":cancelled}))
     }
 
-    pub fn repair(self: &Arc<Self>, state: &HostState, id: &str) -> MiniResult<Value> {
+    pub async fn repair(self: &Arc<Self>, state: &HostState, id: &str) -> MiniResult<Value> {
         let (_,spec) = find_pack(state,id)?;
         self.cancel_download(state,id)?;
         // Do not remove a runtime backing live processes. Their mappings and helper executables must stay usable.
@@ -766,29 +801,45 @@ impl Engines {
             return Err(MiniError::new(ErrorCode::Conflict,"Close the running engine before repairing its files."));
         }
         {
-            let mut downloads=self.downloads.lock().unwrap();
-            if let Some((progress,cancel))=downloads.get_mut(id) {cancel.store(true,Ordering::Relaxed);progress.phase="cancelled";}
-            let staging=pack_root(&self.profile,id).join(".download");
-            if staging.exists() {std::fs::remove_dir_all(staging).map_err(|e|MiniError::internal(e.to_string()))?;}
+            let _writer = self.download_writer(id).await?;
+            self.remove_download_progress(id);
+            let staging = pack_root(&self.profile, id).join(".download");
+            remove_download_dir(&staging).map_err(|e| MiniError::internal(e.to_string()))?;
             let marker = version_dir(&self.profile,id,&spec.version).join(MARKER);
             if marker.exists() { std::fs::remove_file(marker).map_err(|e|MiniError::internal(e.to_string()))?; }
         }
         self.start_download(state,id)
     }
 
+    async fn download_writer(&self, id: &str) -> MiniResult<std::fs::File> {
+        let (profile, id) = (self.profile.clone(), id.to_owned());
+        tokio::task::spawn_blocking(move || lock_download(&profile, &id))
+            .await
+            .map_err(|e| MiniError::internal(e.to_string()))?
+            .map_err(|e| MiniError::internal(format!("Could not lock the engine download: {e}")))
+    }
+
+    fn remove_download_progress(&self, id: &str) -> Option<Progress> {
+        let mut downloads = self.downloads.lock().unwrap();
+        downloads.remove(id).map(|(progress, cancel)| {
+            cancel.store(true, Ordering::Relaxed);
+            progress
+        })
+    }
+
     /// `DELETE /api/v1/engines/{id}/download`: stop its browsers and free the artifact's disk.
     /// The pack stays installed, and so do its profiles (cookies, history of the engine).
     pub async fn delete_download(&self, state: &HostState, id: &str) -> MiniResult<Value> {
         let (_app, _spec) = find_pack(state, id)?;
-        let running = self.downloads.lock().unwrap().remove(id);
-        if let Some((p, cancel)) = running {
-            cancel.store(true, Ordering::Relaxed);
+        if let Some(p) = self.remove_download_progress(id) {
             // EUX3: tell every window at once, so a second Settings window does not wait for a poll.
             if !matches!(p.phase, "ready" | "error" | "cancelled") {
                 state.emit(Event::new("engine.progress", json!({ "id": id, "phase": "error", "received": p.received, "total": p.total, "error": "cancelled" })));
             }
         }
+        let _writer = self.download_writer(id).await?;
         let stopped = self.chromium.stop_pack(id).await;
+        self.remove_download_progress(id);
         let root = pack_root(&self.profile, id);
         let before = du(&root);
         if let Ok(rd) = std::fs::read_dir(&root) {
@@ -1047,12 +1098,25 @@ impl Engines {
                 let app = a.and_then(|a| a.get("appId")).and_then(Value::as_str);
                 if let (Some("app.uninstalled"), Some(true), Some(app)) = (kind, purge, app) {
                     if state.store.apps_by_id(app).map(|v| v.is_empty()).unwrap_or(false) {
-                        self.chromium.stop_pack(app).await;
                         let dir = pack_root(&self.profile, app);
-                        if dir.starts_with(engines_root(&self.profile)) && dir.exists() {
-                            if let Err(e) = std::fs::remove_dir_all(&dir) {
-                                tracing::warn!(app, error = %e, "could not delete engine data");
+                        if dir.file_name().and_then(|name| name.to_str()) != Some(app) {
+                            return;
+                        }
+                        let had_download = self.remove_download_progress(app).is_some();
+                        self.chromium.stop_pack(app).await;
+                        if !had_download && !dir.exists() {
+                            return;
+                        }
+                        match self.download_writer(app).await {
+                            Ok(_writer) => {
+                                if state.store.apps_by_id(app).is_ok_and(|apps| apps.is_empty()) {
+                                    self.remove_download_progress(app);
+                                    if let Err(e) = remove_download_dir(&dir) {
+                                        tracing::warn!(app, error = %e, "could not delete engine data");
+                                    }
+                                }
                             }
+                            Err(e) => tracing::warn!(app, error = %e.message, "could not lock engine data for deletion"),
                         }
                     }
                 }
@@ -1072,32 +1136,86 @@ fn set_engine(state: &HostState, to: &str, from: &str) {
 
 // ---------------------------------------------------------------- download + unpack
 
-/// Fetch (resuming a partial file), verify size and sha256, unpack to `<root>/<version>/`.
-fn download(work: &Path, art: &Artifact, url: &str, cancel: &AtomicBool, report: &dyn Fn(&'static str, u64), publish: &dyn Fn(&Path) -> Result<(), String>) -> Result<(), String> {
+fn lock_download(profile: &Path, pack: &str) -> std::io::Result<std::fs::File> {
+    // The lock survives staging cleanup and host handoff. Never unlink it while a writer may hold it.
+    let dir = engines_root(profile).join(".download-locks");
+    std::fs::create_dir_all(&dir)?;
+    restrict(&dir);
+    let lock = std::fs::OpenOptions::new().write(true).create(true).truncate(false).open(dir.join(pack))?;
+    lock.lock()?;
+    Ok(lock)
+}
+
+fn download_key(version: &str, art: &Artifact, url: &str) -> String {
     use sha2::Digest;
-    std::fs::create_dir_all(work).map_err(|e| e.to_string())?;
-    restrict(work);
+    let identity = json!([version, platform(), art.sha256, art.size, art.url, art.entry, url]);
+    hex::encode(sha2::Sha256::digest(identity.to_string()))
+}
+
+fn partial_len(work: &Path) -> u64 {
+    std::fs::metadata(work.join("artifact.zip.part")).map(|m| m.len()).unwrap_or(0)
+}
+
+fn remove_download_dir(path: &Path) -> std::io::Result<()> {
+    match std::fs::remove_dir_all(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        result => result,
+    }
+}
+
+fn discard_staging(staging: &Path, pack: &str) {
+    if let Err(e) = remove_download_dir(staging) {
+        tracing::warn!(pack, error = %e, "could not clear engine download staging");
+    }
+}
+
+fn prepare_download(staging: &Path, work: &Path) -> Result<(), String> {
+    let prepare = || -> std::io::Result<()> {
+        std::fs::create_dir_all(work)?;
+        restrict(staging);
+        restrict(work);
+        for entry in std::fs::read_dir(staging)? {
+            let entry = entry?;
+            if entry.path() != work {
+                if entry.file_type()?.is_dir() {
+                    std::fs::remove_dir_all(entry.path())?;
+                } else {
+                    std::fs::remove_file(entry.path())?;
+                }
+            }
+        }
+        // A terminated process may have left an unpacked tree here.
+        remove_download_dir(&work.join("unpack"))
+    };
+    prepare().map_err(|e| format!("could not prepare the engine download: {e}"))
+}
+
+/// Fetch, verify, and unpack under the caller's exclusive staging writer.
+fn download(work: &Path, art: &Artifact, url: &str, cancel: &AtomicBool, report: &dyn Fn(&'static str, u64)) -> Result<PathBuf, String> {
+    use sha2::Digest;
+    check_cancel(cancel)?;
     let part = work.join("artifact.zip.part");
-    let mut have = std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
+    let mut have = partial_len(work);
     if have > art.size {
-        let _ = std::fs::remove_file(&part);
+        std::fs::remove_file(&part).map_err(|e| e.to_string())?;
         have = 0;
     }
     if have < art.size {
-        let mut out = std::fs::OpenOptions::new().create(true).append(true).open(&part).map_err(|e| format!("could not write the download: {e}"))?;
+        let mut out = std::fs::OpenOptions::new().create(true).write(true).truncate(false).open(&part).map_err(|e| format!("could not write the download: {e}"))?;
+        out.seek(std::io::SeekFrom::Start(have)).map_err(|e| e.to_string())?;
         let mut last = Instant::now();
         let mut pump = |r: &mut dyn Read, out: &mut std::fs::File, mut got: u64| -> Result<u64, String> {
             let mut buf = vec![0u8; 256 * 1024];
             loop {
-                if cancel.load(Ordering::Relaxed) {
-                    return Err("The download was cancelled.".into());
-                }
+                check_cancel(cancel)?;
                 let n = r.read(&mut buf).map_err(|e| format!("The download stopped: {e}"))?;
+                check_cancel(cancel)?;
                 if n == 0 {
                     return Ok(got);
                 }
                 got += n as u64;
                 if got > art.size {
+                    out.set_len(0).map_err(|e| e.to_string())?;
                     return Err("The download is larger than the engine pack says.".into());
                 }
                 out.write_all(&buf[..n]).map_err(|e| format!("could not write the download: {e}"))?;
@@ -1112,35 +1230,48 @@ fn download(work: &Path, art: &Artifact, url: &str, cancel: &AtomicBool, report:
             let mut f = std::fs::File::open(path).map_err(|e| format!("could not open {path}: {e}"))?;
             f.seek(std::io::SeekFrom::Start(have)).map_err(|e| e.to_string())?;
             have = pump(&mut f, &mut out, have)?;
-        } else if url.starts_with("https://") {
-            let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).timeout_connect(Some(Duration::from_secs(30))).build().into();
+            if have != art.size {
+                out.set_len(0).map_err(|e| e.to_string())?;
+            }
+        } else if url.starts_with("https://") || (cfg!(test) && url.starts_with("http://127.0.0.1:")) {
+            let agent: ureq::Agent = ureq::Agent::config_builder()
+                .http_status_as_error(false)
+                .timeout_connect(Some(Duration::from_secs(30)))
+                .timeout_per_read(Some(Duration::from_secs(30)))
+                .build()
+                .into();
             let mut req = agent.get(url).header("Accept-Encoding", "identity");
             if have > 0 {
                 req = req.header("Range", &format!("bytes={have}-"));
             }
             let mut resp = req.call().map_err(|e| format!("could not reach the download server: {e}"))?;
             match resp.status().as_u16() {
-                206 => {}
+                206 => {
+                    let range = format!("bytes {have}-{}/{}", art.size - 1, art.size);
+                    if have == 0 || resp.headers().get("Content-Range").and_then(|v| v.to_str().ok()) != Some(range.as_str()) {
+                        out.set_len(0).map_err(|e| e.to_string())?;
+                        return Err("The download server returned the wrong byte range.".into());
+                    }
+                }
                 200 => {
                     // The server ignored the range: start over.
-                    drop(out);
-                    out = std::fs::File::create(&part).map_err(|e| e.to_string())?;
+                    out.set_len(0).map_err(|e| e.to_string())?;
+                    out.rewind().map_err(|e| e.to_string())?;
                     have = 0;
                 }
                 s => return Err(format!("The download server answered {s}.")),
             }
-            let mut r = resp.body_mut().with_config().limit(art.size + 1).reader();
+            let mut r = resp.body_mut().as_reader();
             have = pump(&mut r, &mut out, have)?;
         } else {
             return Err("Engine artifacts are downloaded over https (or from a local file:// override).".into());
         }
         out.sync_all().map_err(|e| e.to_string())?;
     }
-    report("verifying", have);
     if have != art.size {
-        let _ = std::fs::remove_file(&part);
         return Err(format!("The download has {have} bytes; the engine pack says {}.", art.size));
     }
+    report("verifying", have);
     let mut h = sha2::Sha256::new();
     {
         let mut f = std::fs::File::open(&part).map_err(|e| e.to_string())?;
@@ -1156,27 +1287,20 @@ fn download(work: &Path, art: &Artifact, url: &str, cancel: &AtomicBool, report:
     }
     let got = hex::encode(h.finalize());
     if got != art.sha256 {
-        let _ = std::fs::remove_file(&part);
         return Err(format!("The download does not match the engine pack (sha256 {got}, expected {}). It was deleted.", art.sha256));
     }
     report("unpacking", have);
     let tmp = work.join("unpack");
-    let _ = std::fs::remove_dir_all(&tmp);
-    std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
-    if let Err(e) = unzip_cancelled(&part, &tmp, cancel) {
-        let _ = std::fs::remove_dir_all(&tmp);
-        return Err(e);
-    }
+    std::fs::create_dir(&tmp).map_err(|e| e.to_string())?;
+    unzip_cancelled(&part, &tmp, cancel)?;
     if !is_exec(&tmp.join(&art.entry)) {
-        let _ = std::fs::remove_dir_all(&tmp);
         return Err(format!("The engine pack's entry {} is not in the download.", art.entry));
     }
     clear_quarantine(&tmp);
     check_cancel(cancel)?;
     let marker = json!({ "sha256": art.sha256, "size": art.size, "entry": art.entry, "at": now_ms() });
     std::fs::write(tmp.join(MARKER), serde_json::to_vec_pretty(&marker).unwrap_or_default()).map_err(|e|e.to_string())?;
-    publish(&tmp)?;
-    Ok(())
+    Ok(tmp)
 }
 
 /// Downloads made by Mini carry no quarantine attribute (only LSQuarantine-aware apps set it), but a copied-in artifact might:
@@ -1625,7 +1749,7 @@ impl WebviewRouter {
                 }
                 Ok(CapOutput::Json(json!({ "closed": n })))
             }
-            "clearStore" => {
+            "clearStore" | "clearStore.check" => {
                 // One project profile, every engine that has a copy of it; personal and agent are never cleared here.
                 if !is_browser(&app) || call.actor.is_agentic() {
                     return Err(MiniError::forbidden("Only the person, in Browser, can clear a project profile."));
@@ -1634,18 +1758,32 @@ impl WebviewRouter {
                 if !matches!(store, Store::Project(_)) {
                     return Err(MiniError::invalid("Only a project profile can be cleared on its own. Use Delete Browsing Data for the rest."));
                 }
-                let state = eng.state()?;
-                let mut cleared: Vec<Value> = Vec::new();
-                for (pack, _) in packs(&state)? {
-                    if cr.clear_store(&pack_root(&state.profile, &pack.id), &pack.id, store).await? {
-                        cleared.push(json!(pack.id));
-                    }
+                if eng.system.is_some() {
+                    self.forward(CapCall { op: "clearStore.check".into(), ..call.clone() }).await?;
                 }
+                if op == "clearStore.check" {
+                    return Ok(CapOutput::Json(json!({"supported": true})));
+                }
+                let state = eng.state()?;
+                let packs = packs(&state)?;
+                let mut cleared = Vec::new();
                 let mut system = Value::Null;
                 if eng.system_has("clearStore") {
                     if let CapOutput::Json(v) = self.forward(call).await? {
                         system = v;
-                        cleared.push(json!(SYSTEM));
+                        cleared.push(SYSTEM.to_string());
+                    }
+                }
+                for (pack, _) in packs {
+                    match cr.clear_store(&pack_root(&state.profile, &pack.id), &pack.id, store).await {
+                        Ok(true) => cleared.push(pack.id),
+                        Ok(false) => {}
+                        Err(mut error) => {
+                            if !cleared.is_empty() {
+                                error.message = format!("{} Already cleared: {}.", error.message, cleared.join(", "));
+                            }
+                            return Err(error.with_detail(json!({"cleared": cleared, "failedProvider": pack.id})));
+                        }
                     }
                 }
                 Ok(CapOutput::Json(json!({ "store": store.as_str(), "cleared": cleared, "system": system })))
@@ -1867,7 +2005,7 @@ async fn cancel_engine(State(s): State<S>, Extension(e): Extension<Arc<Engines>>
 
 async fn repair_engine(State(s): State<S>, Extension(e): Extension<Arc<Engines>>, c: Caller, AxPath(id): AxPath<String>) -> R {
     c.need_shell()?;
-    Ok(Json(e.repair(&s,&id)?))
+    Ok(Json(e.repair(&s,&id).await?))
 }
 
 async fn warm_engine(State(s): State<S>, Extension(e): Extension<Arc<Engines>>, c: Caller, AxPath(id): AxPath<String>) -> R {
@@ -2176,7 +2314,8 @@ mod tests {
         for phase in ["verifying","unpacking"] {
             let cancel=AtomicBool::new(false);
             let work=dir.path().join(phase);
-            let result=download(&work,&art,&format!("file://{}",archive.display()),&cancel,&|p,_|{if p==phase {cancel.store(true,Ordering::Relaxed);}},&|_|panic!("cancelled worker must not publish"));
+            std::fs::create_dir(&work).unwrap();
+            let result=download(&work,&art,&format!("file://{}",archive.display()),&cancel,&|p,_|{if p==phase {cancel.store(true,Ordering::Relaxed);}});
             assert!(result.unwrap_err().contains("cancelled"));
         }
     }
@@ -2188,7 +2327,7 @@ mod tests {
         let old=Arc::new(AtomicBool::new(false));
         let fresh=Arc::new(AtomicBool::new(false));
         let progress=Progress {phase:"downloading",received:0,total:10,error:None};
-        engines.downloads.lock().unwrap().insert("pack".into(),(progress.clone(),fresh.clone()));
+        engines.downloads.lock().unwrap().insert("pack".into(), (progress.clone(), fresh.clone()));
         engines.set_progress("pack",&old,Progress{phase:"ready",received:10,..progress.clone()});
         assert_eq!(engines.downloads.lock().unwrap()["pack"].0.phase,"downloading");
         engines.set_progress("pack",&fresh,Progress{phase:"verifying",received:10,..progress});

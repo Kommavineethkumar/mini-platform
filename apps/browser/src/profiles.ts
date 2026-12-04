@@ -67,7 +67,9 @@ export const planFor = (req: LinkRequest): LinkPlan => planLink(req, profiles.va
 export async function clearProfile(key: string, opts: { remove?: boolean } = {}): Promise<{ closed: number; engines: string[] }> {
   const plan = clearPlan(key, tabs.value.tabs);
   if (!plan) throw new Error("That is not a project profile.");
-  for (const id of plan.closeTabs) {
+  await mini.cap("host.webview", "clearStore.check", { store: plan.store });
+  const closeTabs = clearPlan(key, tabs.value.tabs)?.closeTabs ?? [];
+  for (const id of closeTabs) {
     await closePage(id).catch(() => {});
     await dispatch({ type: "close", id });
   }
@@ -79,5 +81,5 @@ export async function clearProfile(key: string, opts: { remove?: boolean } = {})
     await saveProfiles(profiles.value.filter((p) => p.key !== key));
     if (newTabIdentity.value.kind === "project" && newTabIdentity.value.key === key) await chooseNewTabIdentity(PERSONAL);
   }
-  return { closed: plan.closeTabs.length, engines: r?.cleared ?? [] };
+  return { closed: closeTabs.length, engines: r?.cleared ?? [] };
 }

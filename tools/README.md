@@ -8,7 +8,9 @@ Build, pack and test helpers for Mini apps. Everything here is plain Node (ESM, 
 | `create-app.mjs` | Scaffolds a new app from `templates/app` |
 | `dev-host/` | A stand-in host plus a fake shell page, for developing and testing apps without the Rust host |
 | `terminal-bench.mjs` | Terminal throughput and frame-time benchmark against the real `mini` binary (see below) |
-| `e2e/` | Headless-Chrome checks of Notes, Terminal, Editor and Reader against the dev host (also take screenshots) |
+| `e2e/` | Headless-Chrome checks of Notes, Terminal, Editor and Reader against the dev host (also take screenshots); `e2e/gate-list.txt` names the scripts the merge gate runs and records those it does not yet |
+| `gate.sh` | The merge gate: runs every check (case, typecheck, lint ratchet for Biome and clippy, tests, builds, `cargo deny check bans licenses sources`) and exits non-zero if any step failed, timed out or could not run |
+| `lint-ratchet.mjs` | `pnpm lint`: Biome and clippy counts per rule may fall but never rise (`tools/lint-baseline.json`). Any difference fails: a rise or new rule is a regression to fix; a fall fails until you run `pnpm lint --update` and commit the baseline, so the freed room cannot be refilled. A malformed baseline fails with one line saying how to regenerate it. Clippy is compared per lint on macOS only, since the baseline is recorded there; other platforms still run clippy and fail on errors but skip the comparison |
 
 `fflate` (the zip library) is a devDependency of `@mini/sdk` and is resolved from there, so no root dependency is needed. The same goes for `ws` (dev host). `playwright-core` (root) drives Chrome for `e2e/`.
 
@@ -113,6 +115,35 @@ node tools/e2e/decisions.e2e.mjs --binary target/debug/mini --out /tmp/decisions
 ```
 
 Checks decision records (docs/PORTAL_API.md § Decision records) against a real, disposable `mini portal`: five people registered through real invites, one fixture decision that two tasks are reviewed under before it is superseded, suggestion versus approval, two concurrent suggestions, read-only and non-member access, a cited snapshot revoked after the fact, and the delete guard. Writes `checks.json` and a scrubbed `portal.log` to `--out`; credentials are never printed or written. Exit 0 all ok, 1 a check failed.
+
+## Merge gate
+
+```sh
+tools/gate.sh --fast               # check-case, typecheck, lint (Biome + clippy ratchet), JS tests, cargo test
+tools/gate.sh                      # --fast plus browser suites, pnpm build, cargo build, cargo deny check bans licenses sources
+tools/gate.sh --e2e --binary PATH  # also run tools/e2e/gate-list.txt (binary exported as MINI_E2E_BINARY; required)
+bash tools/gate.test.sh            # tests for the gate itself
+```
+
+Every step runs even after a failure. One line per step (`PASS|FAIL|MISSING <step> <seconds>s`), then a summary naming every failed and missing step. A step whose tool, script or list file is absent is `MISSING` and fails the gate. Step logs go to the directory printed first (`GATE_LOG_DIR` to choose it); the last 20 lines of a failed step are shown. Paths the run itself changed in the tree are listed under `DIRTIED`. `CARGO_TARGET_DIR` is respected, never set.
+
+| Step | Command | In |
+|------|---------|----|
+| `check-case` | `node tools/check-case.mjs` | `--fast` and default |
+| `typecheck` | `pnpm typecheck` | `--fast` and default |
+| `lint` | `pnpm lint` | `--fast` and default |
+| `test` | `pnpm -r --no-bail test` | `--fast` and default |
+| `browser-test` | `pnpm test:browser`: every app's browser suites against a mock host, one app at a time, stopping at the first failing app; served from source by Vite, so no build first; about a minute or a little over (58 to 61 s on an M-series Mac), so not in `--fast` | default |
+| `cargo-test` | `cargo test --workspace --locked` | `--fast` and default |
+| `build` | `pnpm build` | default |
+| `cargo-build` | `cargo build --workspace --locked` | default |
+| `cargo-deny` | `cargo deny check bans licenses sources` | default |
+
+`browser-test` launches the Chrome at `CHROME_PATH`, or at `CHROME` (the variable the e2e scripts read), or at `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`. If none of these is an executable file the step is `MISSING` (reason: `Chrome not found at <path>`) and fails the gate; it is never reported as a pass.
+
+Each step has a time limit, 1200 seconds unless `GATE_STEP_TIMEOUT` (whole seconds) says otherwise. A step that runs past it is stopped with its child processes (TERM, then KILL after 3 seconds) and reported as `FAIL <step> <seconds>s (timed out after <limit>s)`; the summary lists it under `timed out:`.
+
+`--e2e` needs `--binary`: without it, or with a path that is not an executable file, the gate prints a usage line and exits 2 before any step runs, so the e2e scripts never fall back to a dev host. The deny step checks bans, licences and sources only, so its answer depends on the commit alone; security advisories change from day to day and are reported by CI's separate, non-blocking advisories step in the licences job.
 
 ## Tests
 

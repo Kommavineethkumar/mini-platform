@@ -60,7 +60,7 @@ export function Dock(p: DockProps) {
     const report = () => {
       raf = 0;
       const r = el.getBoundingClientRect();
-      const sz = empty ? { w: 0, h: 0 } : dockSize(r.width, r.height);
+      const sz = empty ? { w: 0, h: 0 } : dockSize(open ? Math.max(r.width, DOCK.cardW) : r.width, r.height);
       const key = `${sz.w}x${sz.h}`;
       if (key !== last) { last = key; mini.island.dock(sz.w, sz.h); }
     };
@@ -75,7 +75,8 @@ export function Dock(p: DockProps) {
   return (
     <div class="dock" data-open={open ? "1" : undefined} data-empty={empty ? "1" : undefined}>
       <div ref={inner} class="dock-in">
-        <div class="pill-wrap">
+        {/* Under Liquid Glass the pill is a glass capsule like the band's others (main.tsx tracks it; the card is opaque). */}
+        <div class="pill-wrap" data-glass="" data-glass-id="pill" data-glass-depth="1">
           {top ? (
             <button type="button" class="pill" aria-haspopup="dialog" aria-expanded={open} aria-label={`${describe(top, now)}. ${open ? "Close" : "Open"} activity`} data-urgent={top.priority === "urgent" ? "1" : undefined} onClick={() => setOpen((o) => !o)}>
               <Face a={top} now={now} />

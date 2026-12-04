@@ -180,10 +180,16 @@ export function reconcile(saved: Tab[], sessionIds: string[]): Tab[] {
   return out;
 }
 
-/** How many sessions the saved tabs name that the host no longer has (they ended while the view was closed, or when Mini quit). */
-export function goneSince(saved: Tab[], sessionIds: string[]): number {
+/**
+ * The first fit of saved tabs to the host's sessions (when Terminal opens, e.g. after Mini quit and reopened). Unlike `reconcile`,
+ * a pane whose session the host no longer has stays where it was, so the view can say "Session ended" there and offer a new
+ * session in its place; `gone` names those panes once each, in reading order. Later refreshes keep them by passing them to
+ * `reconcile` as if they were sessions, until the person replaces or closes them.
+ */
+export function restoreTabs(saved: Tab[], sessionIds: string[]): { tabs: Tab[]; gone: string[] } {
   const live = new Set(sessionIds);
-  return new Set(saved.flatMap((t) => panes(t.layout)).filter((id) => !live.has(id))).size;
+  const gone = [...new Set(saved.flatMap((t) => panes(t.layout)))].filter((id) => !live.has(id));
+  return { tabs: reconcile(saved, [...sessionIds, ...gone]), gone };
 }
 
 const isLayout = (v: unknown, depth = 0): v is Layout => {

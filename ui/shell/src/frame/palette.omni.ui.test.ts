@@ -11,7 +11,7 @@ import { Palette } from "./Palette";
 
 const A = (id: string, appId: string, sideEffect = "none", title = id, properties: Record<string, unknown> = {}) => ({ id, appId, appName: appId, title, sideEffect, input: { type: "object", properties } });
 const ACTIONS = [
-  A("notes.search.v1", "dev.mini.notes"), A("files.search.v1", "dev.mini.files"), A("teamboard.tasks.list.v1", "dev.mini.teamboard"), A("recipes.list.v1", "dev.mini.recipes"), A("agent.bots.list.v1", "dev.mini.agent"),
+  A("notes.search.v1", "dev.mini.notes"), A("files.search.v1", "dev.mini.files"), A("teamboard.tasks.list.v1", "dev.mini.teamboard"), A("recipes.list.v1", "dev.mini.recipes"), A("agent.bots.list.v1", "dev.mini.agent"), A("agent.bot.picture.v1", "dev.mini.agent"),
   A("notes.create.v1", "dev.mini.notes", "local", "Create a note", { text: { type: "string" } }),
   A("teamboard.task.create.v1", "dev.mini.teamboard", "external", "Create a task", { title: { type: "string" } }),
   A("recipes.run.v1", "dev.mini.recipes", "local", "Run a recipe", { id: { type: "string" } }),
@@ -24,9 +24,12 @@ const OUT: Record<string, unknown> = {
   "files.search.v1": { results: [{ path: "docs/roadmap.md", kind: "file", match: "text", line: 12 }] },
   "teamboard.tasks.list.v1": { tasks: [{ id: "T-1", title: "Write the roadmap", column: "Doing" }] },
   "recipes.list.v1": { recipes: [{ id: "r1", title: "Roadmap digest", description: "Weekly", category: "productivity" }, { id: "r2", title: "Backup", description: "Copy", category: "ops" }] },
-  "agent.bots.list.v1": { bots: [{ id: "b1", title: "Roadmap bot", role: "researcher", mode: "auto", enabled: true }, { id: "b2", title: "Roadmap nagger", role: "pm", mode: "ask", enabled: true, paused: true }] },
+  "agent.bots.list.v1": { bots: [{ id: "b1", title: "Roadmap bot", role: "researcher", mode: "auto", enabled: true, look: { seed: "b1", glyph: "R", picture: true } }, { id: "b2", title: "Roadmap nagger", role: "pm", mode: "ask", enabled: true, paused: true }] },
 };
-const invoke = vi.fn(async (r: { action: string; input?: unknown }) => ({ status: "ok", invocation: "i", output: OUT[r.action] ?? {} }));
+const PNG = "data:image/png;base64,iVBORw0KGgo=";
+// What the Agent answers when asked for a bot's picture; a test swaps it to make the read slow, fail or answer wrongly.
+let pictureAnswer: (r: { input?: unknown }) => Promise<unknown> = async () => ({ picture: PNG });
+const invoke = vi.fn(async (r: { action: string; input?: unknown }) => ({ status: "ok", invocation: "i", output: r.action === "agent.bot.picture.v1" ? await pictureAnswer(r) : OUT[r.action] ?? {} }));
 let usage: unknown = { enabled: true, proactive: true, windowDays: 30, apps: [] };
 vi.mock("../api/client", async (orig) => {
   const m = await orig<typeof import("../api/client")>();
@@ -73,6 +76,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
   apps.value = INSTALLED; layout.value = { mode: 1, items: [] }; layoutMode.value = "shell";
   usage = { enabled: true, proactive: true, windowDays: 30, apps: [] }; usageInfo.value = null;
+  pictureAnswer = async () => ({ picture: PNG });
   root = document.createElement("div"); document.body.appendChild(root);
 });
 afterEach(() => { act(() => render(null, root)); root.remove(); paletteOpen.value = false; apps.value = []; layout.value = { mode: 1, items: [] }; layoutMode.value = "shell"; usageInfo.value = null; vi.unstubAllGlobals(); vi.clearAllMocks(); });
@@ -149,6 +153,57 @@ describe("omni-search in the palette", () => {
     expect(root.querySelector(".pal-detail")!.textContent).toContain("cannot run now");
   });
 
+  it("draws a bot's own avatar beside it, in the list and in its detail, and keeps the tile for everything else", async () => {
+    await open("roadmap");
+    const mark = option("Roadmap bot").querySelector<HTMLElement>(".mini-bot");
+    if (!mark) throw new Error("No avatar beside the bot's result");
+    // The name is beside it, so the avatar says nothing of its own.
+    expect(mark.getAttribute("aria-hidden")).toBe("true");
+    expect(mark.querySelector(".mini-bot-glyph")?.textContent).toBe("R");
+    expect(mark.getAttribute("data-state")).toBe("idle");
+    expect(option("Roadmap nagger").querySelector(".mini-bot")?.getAttribute("data-state")).toBe("paused");
+    expect(option("Roadmap digest").querySelector(".mini-bot")).toBeNull();
+    hover(option("Roadmap bot"));
+    expect(root.querySelector(".pal-detail .mini-bot .mini-bot-glyph")?.textContent).toBe("R");
+  });
+
+  it("draws a bot's own picture where it has one, after the list is already up", async () => {
+    let release: (v: unknown) => void = () => {};
+    pictureAnswer = () => new Promise((r) => { release = r; });
+    await open("roadmap");
+    // The row is there at once, drawn from its look; the picture has not come yet.
+    expect(option("Roadmap bot").querySelector(".mini-bot-glyph")?.textContent).toBe("R");
+    expect(option("Roadmap bot").querySelector("img")).toBeNull();
+    release({ picture: PNG });
+    await flush();
+    expect(option("Roadmap bot").querySelector("img.mini-bot-pic")?.getAttribute("src")).toBe(PNG);
+    expect(option("Roadmap bot").querySelector(".mini-bot-glyph")).toBeNull();
+    // A bot that says it has no picture is not asked and keeps its face.
+    expect(option("Roadmap nagger").querySelector("img")).toBeNull();
+    expect(invoke.mock.calls.filter((c) => c[0].action === "agent.bot.picture.v1").map((c) => c[0].input)).toEqual([{ botId: "b1" }]);
+    hover(option("Roadmap bot"));
+    expect(root.querySelector(".pal-detail .mini-bot img.mini-bot-pic")?.getAttribute("src")).toBe(PNG);
+  });
+  it("keeps the generated face when the picture cannot be read or is not a picture", async () => {
+    pictureAnswer = async () => { throw new Error("down"); };
+    await open("roadmap");
+    expect(option("Roadmap bot").querySelector("img")).toBeNull();
+    expect(option("Roadmap bot").querySelector(".mini-bot-glyph")?.textContent).toBe("R");
+    act(() => render(null, root));
+    pictureAnswer = async () => ({ picture: "https://example.com/a.png" });
+    await open("roadmap");
+    expect(option("Roadmap bot").querySelector("img")).toBeNull();
+    expect(option("Roadmap bot").querySelector(".mini-bot-glyph")?.textContent).toBe("R");
+  });
+  it("asks for a picture once while the palette stays open, however much is typed", async () => {
+    await open("roadmap");
+    await type("roadmap b");
+    await flush(240);
+    await type("roadmap");
+    await flush(240);
+    expect(invoke.mock.calls.filter((c) => c[0].action === "agent.bot.picture.v1")).toHaveLength(1);
+    expect(option("Roadmap bot").querySelector("img.mini-bot-pic")).not.toBeNull();
+  });
   it("says Return opens these rows", async () => {
     await open("roadmap");
     hover(option("Launch thoughts"));

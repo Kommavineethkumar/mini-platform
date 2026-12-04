@@ -20,6 +20,9 @@ fn main() {
         let path = std::env::var(key).unwrap_or_else(|_| format!("{manifest_dir}/{relative}"));
         println!("cargo:rustc-env={key}={path}");
         println!("cargo:rerun-if-changed={path}");
+        if key == "MINI_SHELL_DIST" {
+            println!("cargo:rustc-env=MINI_SHELL_BUILD_ID={}", shell_build_id(Path::new(&path)));
+        }
         if key == "MINI_LOCAL_PACKAGES" {
             println!("cargo:rerun-if-changed={path}/catalog.json");
             packages = path;
@@ -28,6 +31,34 @@ fn main() {
     let out = Path::new(&std::env::var("OUT_DIR").unwrap()).join("catalog.json");
     std::fs::write(&out, embedded_catalog(Path::new(&packages))).expect("write the embedded catalog");
     println!("cargo:rustc-env=MINI_LOCAL_CATALOG={}", out.display());
+}
+
+/// SHA-256 of the shell: every file under `dist` in sorted relative-path order (forward slashes), each as
+/// `path bytes, 0x00, file bytes, 0x00`. `assets::tests::digest_of` applies the same rule to the embedded `Dir`.
+fn shell_build_id(dist: &Path) -> String {
+    fn walk(root: &Path, dir: &Path, out: &mut Vec<(String, std::path::PathBuf)>) {
+        let Ok(entries) = std::fs::read_dir(dir) else { return };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                walk(root, &path, out);
+            } else {
+                let rel = path.strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/");
+                out.push((rel, path));
+            }
+        }
+    }
+    let mut files = Vec::new();
+    walk(dist, dist, &mut files);
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut hash = Sha256::new();
+    for (rel, path) in files {
+        hash.update(rel.as_bytes());
+        hash.update([0u8]);
+        hash.update(std::fs::read(&path).expect("read a shell file"));
+        hash.update([0u8]);
+    }
+    hex::encode(hash.finalize())
 }
 
 /// packages/catalog.json as it is (empty when there is none), or with checksums from the packages on disk for tests.

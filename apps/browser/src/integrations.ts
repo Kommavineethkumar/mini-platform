@@ -9,6 +9,9 @@ export type PageAction = "askPage" | "askSelection" | "notePage" | "noteSelectio
 export async function sharePageAction(tabId: string, action: PageAction, selected?: string) {
   const tab = tabs.value.tabs.find((t) => t.id === tabId);
   if (!tab) return;
+  // A private page is never handed to another app: its address, title and text would outlive the private tab in the
+  // Agent's chat, the Notes or the Editor's draft. Nothing is read from the page either.
+  if (tab.private) { quietToast("Private pages are not shared with other apps."); return; }
   try {
     if (action === "recipe") { mini.ui.openView({ app: "dev.mini.recipes", view: "main", slot: "pane", params: { recipeId: "summarise-page", inputs: { url: tab.url } } }); return; }
     const title = tab.title || tab.url;

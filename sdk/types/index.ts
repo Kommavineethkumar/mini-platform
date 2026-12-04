@@ -33,6 +33,8 @@ export * from "./messages";
 export * from "./tasks";
 // Quoting someone else's words inside a prompt (bot work, Team board's hand-off).
 export * from "./untrusted";
+// What every app that shows a bot agrees on: a listed look, a bot's picture (docs/CHANGE_REQUESTS.md, the bot experience).
+export * from "./bot";
 import type { CollabRole, CollabScope, WireLocal } from "./collab";
 import type { LayoutEditFromApp, LayoutEditToApp, SiteLayoutFromBrowser, SiteLayoutToBrowser } from "./layoutEdit";
 export * as layoutEdit from "./layoutEdit"; // the layout editor's model (docs/design/layout-editor/DESIGN.md); a namespace because the names are generic
@@ -79,7 +81,17 @@ export interface Manifest {
   description?: string; icon?: string; category?: string; audience?: "any" | "person";
   entry: { ui?: string; worker?: string };
   views: ViewDef[]; actions: ActionDef[]; capabilities: CapabilityRequest[]; settings?: SettingDef[];
-  roles?: string[]; minHost?: string;
+  roles?: string[];
+  /** The oldest Mini this app works with (semver, inclusive). An older Mini refuses the install. */
+  minHost?: string;
+  /** The newest Mini this app works with (semver, inclusive). A newer Mini refuses the install. */
+  maxHost?: string;
+  /** The shape of the app's `storage.kv` data this version reads, a whole number (default 0). Raising it makes the host call the
+   * worker's `migrateData` export with `{ from, to }` once per workspace before the new version opens; needs `entry.worker`. The
+   * data is shared by every place the app is installed, so it is migrated once per app. A version with a lower number than the
+   * data is in is refused, and an older install elsewhere does not open until updated. See developer/manifest.md § Moving your
+   * data to a new shape. */
+  dataVersion?: number;
   /** Settings org admins configure for the app (org → workspace → project); see PORTAL_API § App configuration. */
   orgSettings?: OrgSettingDef[];
   /** Widgets for the Dashboard (CONTRACT § 3.7). */
@@ -157,8 +169,18 @@ export interface WidgetInfo extends Required<Pick<WidgetDef, "id" | "title" | "s
 export type WidgetTint = "accent" | "agent" | "ok" | "warn" | "danger";
 export interface WidgetOpen { app: string; view?: string; params?: unknown }
 export interface WidgetAction { id: string; input?: unknown; label: string }
+/**
+ * A bot's face on a row: the look `agent.bots.list.v1` gives a bot, without a picture (a row cannot carry one). `seed` is
+ * 1 to 64 characters, `hue` a whole number from 0 to 359, `glyph` one character as a person sees it.
+ */
+export interface WidgetAvatar { seed: string; hue?: number; glyph?: string }
 export interface WidgetItem {
   id?: string; title: string; subtitle?: string; icon?: string; badge?: string; time?: number; tint?: WidgetTint;
+  /**
+   * Drawn in place of `icon` when present. A reader that does not know it draws the icon, so send both. A row marked
+   * `private` loses it when the widget is redacted.
+   */
+  avatar?: WidgetAvatar;
   /** Click opens a view. */
   open?: WidgetOpen;
   /** Button runs an action (normal rules apply). */
@@ -397,7 +419,11 @@ export type BridgeMessage =
   | { mini: 1; type: "hello"; id?: string; doc?: string; handoff?: 1 }
   // `view.resume`: the params were already applied by an earlier document of this view; `view.handoff`: the id of a
   // pop-out handoff in `params` that no document has completed yet (answer it with `handoff.done` once applied).
-  | { mini: 1; type: "init"; hostUrl: string; token: string; app: { id: string; version: string }; view: { id: string; instance: string; slot: Slot; params?: unknown; resume?: boolean; handoff?: string }; context: Context; theme: "light" | "dark"; settings: Record<string, unknown>; re?: string }
+  | { mini: 1; type: "init"; hostUrl: string; token: string; app: { id: string; version: string }; view: { id: string; instance: string; slot: Slot; params?: unknown; resume?: boolean; handoff?: string }; context: Context; theme: "light" | "dark"; settings: Record<string, unknown>; eventMux?: boolean; re?: string }
+  // Shell-multiplexed host events (100+ apps sharing the shell's single `/api/v1/events` WebSocket).
+  | { mini: 1; type: "events.sub"; types: string[] }
+  | { mini: 1; type: "host.event"; event: MiniEvent }
+  | { mini: 1; type: "events.status"; connected: boolean }
   | { mini: 1; type: "handoff.done"; handoff: string; ok: boolean }
   // Whether this document now has a handoff completion consumer (`mini.onViewParams`), when that changed after `hello`.
   | { mini: 1; type: "handoff.mode"; complete: boolean }
@@ -416,6 +442,10 @@ export type BridgeMessage =
   // shell → app frames (never native pages): Increase contrast for this app, "more" or null (follow the system). Sent after
   // `init` when "more" and on every change; the SDK sets or removes `data-contrast="more"` on the root. Older shells never send it.
   | { mini: 1; type: "contrast"; contrast: "more" | null }
+  // shell → app frames (never native pages): the tokens of the theme pack chosen in Mini, for the current theme, or null for
+  // Mini's own colours. Sent after `init` when a pack is on and on every change; each message replaces the last. The SDK keeps
+  // only kit surface, text and radius names and a pack's own `x-` names, with plain colours and px lengths. Older shells never send it.
+  | { mini: 1; type: "pack"; tokens: Record<string, string> | null }
   | { mini: 1; type: "context"; context: Context }
   | { mini: 1; type: "visibility"; visible: boolean }
   | { mini: 1; type: "rect"; x: number; y: number; w: number; h: number; re?: string }

@@ -3,6 +3,7 @@
 // A recipe is a reusable task: typed inputs, optional deterministic steps (app actions with templated input),
 // and an optional prompt for Mini's agent. A routine is a recipe with saved inputs on a schedule; the host's
 // `schedule` capability fires `recipes.routine.fire.v1`, which runs the steps headless and keeps a history.
+import { type BotLookInfo, botLookOf } from "@mini/types";
 
 export type InputType = "text" | "url" | "choice" | "path";
 export type Mode = "ask" | "full" | "read";
@@ -769,16 +770,24 @@ export function prevRun(f: ScheduleForm, tz: number, at: number): number | undef
 
 /**
  * What to register with the host for a form. The host only knows a fixed UTC offset, so for a schedule with a real
- * `timeZone` the next firing is worked out here and given to the host as a one-off date (`m h d mo *`) at the zone's
- * offset on that day; the worker registers the next one after each firing. Everything else is the plain form.
+ * `timeZone` several future occurrences are worked out here. Older hosts use the first occurrence's cron on registration.
+ * The recurring cron lets a downgraded host continue from the saved entry at that fixed offset.
  */
 export function hostSchedule(f: ScheduleForm, tzOffsetMinutes: number, from: number): { args: Record<string, unknown>; tzOffsetMinutes: number; zoned: boolean } {
-  if (zonedKind(f) && !validateSchedule(f)) {
-    const t = nextRuns(f, tzOffsetMinutes, from, 1)[0];
+  if (zonedKind(f) && f.at && !validateSchedule(f)) {
+    const calendarSlots = nextRuns(f, tzOffsetMinutes, from, 16);
+    const t = calendarSlots[0];
     if (t !== undefined) {
       const off = zoneOffsetAt(effectiveZone(f)!, t);
       const p = localParts(t, off);
-      return { args: { cron: `${p.min} ${p.h} ${p.d} ${p.m} *` }, tzOffsetMinutes: off, zoned: true };
+      const [hour, minute] = f.at.split(":").map(Number);
+      const days = scheduleDays(f).filter(Number.isInteger);
+      const calendarFallbackCron = `${minute} ${hour} * * ${days.join(",") || "*"}`;
+      return {
+        args: { cron: `${p.min} ${p.h} ${p.d} ${p.m} *`, calendarSlots, calendarFallbackCron },
+        tzOffsetMinutes: off,
+        zoned: true,
+      };
     }
   }
   return { args: scheduleArgs(f), tzOffsetMinutes, zoned: false };
@@ -964,7 +973,7 @@ export type RecipesActions = {
   "recipes.delete.v1": { input: { id: string }; output: { deleted: boolean; reset?: boolean } };
   "recipes.run.v1": { input: RunInput; output: RunOutput };
   "recipes.trigger.event.v1": { input: { event: string; payload?: Record<string, unknown>; conversationId?: string }; output: { records: RunRecord[] } };
-  "recipes.routine.fire.v1": { input: { routineId: string; manual?: boolean; deferred?: boolean; scheduledFor?: number }; output: RunRecord };
+  "recipes.routine.fire.v1": { input: { routineId: string; manual?: boolean; deferred?: boolean; scheduledFor?: number; calendarRefresh?: boolean }; output: RunRecord };
   "recipes.routines.list.v1": { input: Record<string, never>; output: { routines: (Routine & { history: RunRecord[] })[] } };
   "recipes.routine.list.v1": { input: Record<string, never>; output: { routines: (Routine & { history: RunRecord[] })[] } };
   "recipes.routine.create.v1": { input: RoutineCreateInput; output: { routine: Routine; schedule?: unknown; timeZone: { offsetMinutes: number; source: TzSource; zone?: string }; note?: string } };
@@ -1077,7 +1086,7 @@ export function runFailed(rec: Pick<RunRecord, "status" | "steps" | "error">): b
 
 // ---------------------------------------------------------------- Bots (agent.bots.list.v1, agent.bot.trigger.v1)
 
-export interface BotInfo { id: string; title: string; role: string; mode: string; enabled: boolean; paused: boolean; circuitState: string }
+export interface BotInfo { id: string; title: string; role: string; mode: string; enabled: boolean; paused: boolean; circuitState: string; tagline?: string; look: BotLookInfo }
 
 /** Why a Bot cannot be triggered right now, or null. */
 export function botUnavailable(b: Pick<BotInfo, "enabled" | "paused" | "circuitState">): string | null {
@@ -1093,7 +1102,7 @@ export function botsFromList(raw: unknown): BotInfo[] {
   const out: BotInfo[] = [];
   for (const r of rows) {
     if (!isRecord(r) || typeof r.id !== "string" || !r.id) continue;
-    out.push({ id: r.id, title: typeof r.title === "string" && r.title ? r.title : r.id, role: typeof r.role === "string" ? r.role : "", mode: typeof r.mode === "string" ? r.mode : "ask", enabled: r.enabled !== false, paused: r.paused === true, circuitState: typeof r.circuitState === "string" ? r.circuitState : "closed" });
+    out.push({ id: r.id, title: typeof r.title === "string" && r.title ? r.title : r.id, role: typeof r.role === "string" ? r.role : "", mode: typeof r.mode === "string" ? r.mode : "ask", enabled: r.enabled !== false, paused: r.paused === true, circuitState: typeof r.circuitState === "string" ? r.circuitState : "closed", ...(typeof r.tagline === "string" && r.tagline ? { tagline: r.tagline } : {}), look: botLookOf(r.look, r.id) });
   }
   return out;
 }

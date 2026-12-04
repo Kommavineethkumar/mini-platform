@@ -1,9 +1,9 @@
 // `action.ui_invoke`: the host asks the shell to run a UI-handled action inside an app view and report back.
 // Open frames of the app are tried best-first (state/uiFrames.ts); a frame without a handler answers `not_found`
 // and the next one is tried. Only when none handled it is a hidden instance of the handler view mounted.
-import type { ErrorCode, MiniEvent } from "@mini/types";
+import type { Context, ErrorCode, MiniEvent } from "@mini/types";
 import { api, explain } from "../api/client";
-import { appById, focused, hiddenFrames, hooks, layout } from "../state/store";
+import { appById, contexts, focused, hiddenFrames, hooks, layout } from "../state/store";
 import { hiddenViewFor, isNoHandler, orderFrames } from "../state/uiFrames";
 import { callFrame, frameById, framesOf, waitReady, type FrameCtx } from "./bridge";
 
@@ -37,7 +37,15 @@ async function mountHidden(appId: string, viewId: string): Promise<{ ctx: FrameC
 
 type Meta = { actor?: unknown; context?: unknown };
 
+function sameContext(context: Context | undefined, requested: unknown): boolean {
+  if (!context || !requested || typeof requested !== "object") return false;
+  const want = requested as Partial<Context>;
+  return context.workspace === want.workspace && context.account === want.account && context.org === want.org && context.project === want.project;
+}
+
 async function answer(appId: string, action: string, input: unknown, task: string | undefined, meta: Meta): Promise<{ res: Answer; hiddenId?: string }> {
+  const requested = meta.context ?? contexts.value?.active;
+  const matching = () => locate(appId).filter((frame) => sameContext(frame.ctx.context, requested));
   const app = appById.value.get(appId);
   const views = app?.manifest.views ?? [];
   const viewIds = views.map((v) => v.id);
@@ -46,23 +54,27 @@ async function answer(appId: string, action: string, input: unknown, task: strin
   const tried = new Set<string>();
   let refused: Answer | undefined;
   for (;;) {
-    const next = orderFrames(locate(appId), opts).find((f) => !tried.has(f.ctx.itemId));
+    const next = orderFrames(matching(), opts).find((f) => !tried.has(f.ctx.itemId));
     if (!next) break;
     tried.add(next.ctx.itemId);
-    if (!(await waitReady(next.ctx, 8000))) continue;
+    if (!(await waitReady(next.ctx, 8000)) || !sameContext(next.ctx.context, requested)) continue;
     const res = await callFrame(next.ctx, action, input, 30_000, task, meta);
     if (isNoHandler(res.error)) { refused = res; continue; }
     return { res };
   }
   // Nobody open handled it. Mount the handler view hidden, unless an open frame of that very view already said no.
   const want = hiddenViewFor(viewIds, handlerView);
-  const alreadyAsked = locate(appId).some((f) => f.viewId === want && tried.has(f.ctx.itemId));
+  if (!sameContext(contexts.value?.active, requested)) throw new Error("Open the action's workspace or project before running it.");
+  const alreadyAsked = matching().some((f) => f.viewId === want && tried.has(f.ctx.itemId));
   if (!want || !app?.manifest.entry?.ui || alreadyAsked) {
     if (refused) return { res: refused };
     throw new Error(`${app?.manifest.name ?? "The app"} did not start in time.`);
   }
   const h = await mountHidden(appId, want);
   if (!h.ctx) throw Object.assign(new Error(`${app.manifest.name} did not start in time.`), { hiddenId: h.hiddenId });
+  if (!sameContext(h.ctx.context, requested)) {
+    throw Object.assign(new Error("The workspace changed before the app could run the action."), { hiddenId: h.hiddenId });
+  }
   return { res: await callFrame(h.ctx, action, input, 30_000, task, meta), hiddenId: h.hiddenId };
 }
 

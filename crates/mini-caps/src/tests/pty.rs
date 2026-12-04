@@ -161,6 +161,46 @@ async fn owner_listing_and_kill_owned_by() {
     wait_exited(&mgr, &b);
 }
 
+/// Closing (the app-facing `kill`) a session whose process is still running hangs it up, but the session stays listed
+/// and counted until the process has exited: the running cap holds, an uninstall sweep (which counts listed sessions
+/// with no exit status) still sees it, and afterwards its exit status can be read. Closing it once it has ended
+/// removes it at once.
+#[tokio::test]
+async fn a_closed_session_stays_counted_until_its_process_exits() {
+    let _g = PTY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let env = FakeEnv::temp();
+    let mgr = PtyManager::new();
+    // Ignores the hang-up (and its children inherit that), so it outlives the close until the SIGKILL escalation.
+    let stubborn = || opts(&["-c", "trap '' HUP; while :; do sleep 1; done"]);
+    let ids: Vec<String> = (0..MAX_RUNNING)
+        .map(|_| mgr.spawn(stubborn(), env.clone()).unwrap()["id"].as_str().unwrap().to_string())
+        .collect();
+    let closed = &ids[0];
+    mgr.close(closed).unwrap();
+
+    let info = mgr.info(closed).expect("a closed session is listed until its process exits");
+    assert_eq!(info["status"], "running");
+    assert_eq!(mgr.exit_status(closed), None);
+    assert!(mgr.list_with_owner().iter().any(|(_, s)| s["id"] == closed.as_str()));
+    let e = mgr.spawn(stubborn(), env.clone()).unwrap_err();
+    assert_eq!(e.code, ErrorCode::Conflict, "the cap still counts the closed, still running session");
+
+    let ended = wait_exited(&mgr, closed);
+    assert!(ended.get("exitCode").is_some(), "the exit status is still there after a close: {ended}");
+    assert!(mgr.exit_status(closed).is_some());
+    mgr.spawn(stubborn(), env.clone()).expect("an exited session frees its slot under the cap");
+    mgr.close(closed).unwrap();
+    assert!(mgr.info(closed).is_none(), "closing an ended session removes it");
+
+    // Ended sessions beyond MAX_FINISHED are pruned, so wait for none to be running rather than for each one's record.
+    mgr.kill_all();
+    let end = Instant::now() + Duration::from_secs(10);
+    while mgr.list().iter().any(|s| s["status"] == "running") {
+        assert!(Instant::now() < end, "sessions still running after kill_all");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
 #[tokio::test]
 async fn scrollback_is_capped_and_finished_sessions_are_pruned() {
     let _g = PTY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
@@ -304,6 +344,43 @@ async fn capability_confines_cwd_and_isolates_apps() {
             .unwrap();
     }
     assert!(env.wait_event("pty.exit", Duration::from_secs(5)).is_some());
+    // the app's kill hangs a running session up; once it has ended it is still listed with its exit status, and a
+    // second kill (the Terminal closes an ended session) takes it off the list
+    for s in [&id, b["id"].as_str().unwrap()] {
+        let st = wait_exited(PtyManager::global(), s);
+        assert!(st.get("exitCode").is_some());
+        call("dev.term", "kill", json!({"id": s}), cons.clone())
+            .await
+            .unwrap();
+    }
+    let l = call("dev.term", "list", json!({}), cons.clone())
+        .await
+        .unwrap();
+    assert!(l["sessions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|s| s["id"] != id.as_str() && s["id"] != b["id"]));
+    assert!(PtyManager::global().info(&id).is_none());
+    let ended = call(
+        "dev.term",
+        "spawn",
+        json!({"shell": "/bin/sh", "args": ["-c", "exit 3"]}),
+        cons.clone(),
+    )
+    .await
+    .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    wait_exited(PtyManager::global(), &ended);
+    call("dev.term", "kill", json!({"id": ended}), cons.clone())
+        .await
+        .unwrap();
+    assert!(
+        PtyManager::global().info(&ended).is_none(),
+        "closing an ended session removes it"
+    );
 
     // without roots the cwd is unconfined but must exist
     let c = call(

@@ -36,6 +36,7 @@ pub mod federation;
 pub mod gateway_proxy;
 pub mod http;
 pub mod joint_run;
+pub mod knowledge;
 pub mod mentions;
 pub mod model;
 pub mod perm;
@@ -133,10 +134,19 @@ pub fn open_state(data_dir: &std::path::Path, public_url: Option<String>, closed
     std::fs::create_dir_all(data_dir).with_context(|| format!("cannot create {}", data_dir.display()))?;
     let blobs = data_dir.join("blobs");
     std::fs::create_dir_all(&blobs).with_context(|| format!("cannot create {}", blobs.display()))?;
-    let backend = SqliteBackend::open(&data_dir.join("portal.db"), 4).map_err(|e| anyhow::anyhow!(e.message))?;
+    let readers = std::env::var("MINI_PORTAL_DB_READERS")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+        .unwrap_or_else(|| {
+            std::thread::available_parallelism()
+                .map(|n| n.get())
+                .unwrap_or(8)
+                .clamp(8, 32)
+        });
+    let backend = SqliteBackend::open(&data_dir.join("portal.db"), readers).map_err(|e| anyhow::anyhow!(e.message))?;
     let closed = closed.unwrap_or_else(|| matches!(std::env::var("MINI_PORTAL_CLOSED").as_deref(), Ok("1") | Ok("true")));
     let public_url = public_url.map(|u| u.trim_end_matches('/').to_string()).filter(|u| !u.is_empty());
-    Ok(PortalState::new(Store::new(Arc::new(backend)), blobs, public_url, !closed))
+    Ok(PortalState::new(Store::with_readers(Arc::new(backend), readers), blobs, public_url, !closed))
 }
 
 pub async fn serve(cfg: PortalConfig) -> anyhow::Result<RunningPortal> {
@@ -162,7 +172,23 @@ pub async fn serve(cfg: PortalConfig) -> anyhow::Result<RunningPortal> {
             cfg.listen
         );
     }
-    let listener = tokio::net::TcpListener::bind(cfg.listen).await.with_context(|| format!("cannot listen on {}", cfg.listen))?;
+    let listener = {
+        let bind_listen = |backlog: u32| -> std::io::Result<tokio::net::TcpListener> {
+            let sock = if cfg.listen.is_ipv4() {
+                tokio::net::TcpSocket::new_v4()?
+            } else {
+                tokio::net::TcpSocket::new_v6()?
+            };
+            let _ = sock.set_reuseaddr(true);
+            let _ = sock.set_nodelay(true);
+            sock.bind(cfg.listen)?;
+            sock.listen(backlog)
+        };
+        // Large listen backlog absorbs 100k-client reconnect bursts without SYN drops.
+        bind_listen(65_535)
+            .or_else(|_| bind_listen(4096))
+            .with_context(|| format!("cannot listen on {}", cfg.listen))?
+    };
     let addr = listener.local_addr()?;
     let url = state.public_url.clone().unwrap_or_else(|| format!("http://{addr}"));
     if fed.enabled {
@@ -184,6 +210,15 @@ pub async fn serve(cfg: PortalConfig) -> anyhow::Result<RunningPortal> {
         tracing::info!("no operator yet: a setup code was printed to the console");
     }
     let (stop, mut stop_rx) = watch::channel(false);
+
+    // Knowledge repositories: re-read every connected one each few minutes. A portal with none starts no timer; the
+    // first `PUT .../knowledge/repo` starts it, through the stop signal handed over here.
+    let jobs = state.inner.knowledge.clone();
+    jobs.set_stop(stop.subscribe());
+    let connected = state.store.read(|tx| tx.kn_connected_orgs()).await.map_err(|e| anyhow::anyhow!("knowledge repositories: {}", e.message))?;
+    if !connected.is_empty() {
+        jobs.ensure_timer(state.store.clone(), stop.subscribe(), Duration::from_secs(knowledge::FETCH_INTERVAL_SECS));
+    }
 
     // offboarding sweeper
     let sweep_state = state.clone();

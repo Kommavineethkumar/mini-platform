@@ -148,7 +148,11 @@
           },
           "scheduledFor": {
             "type": "integer",
-            "description": "Set by the host for a heartbeat's durable schedule: the window it was due for (unix ms)."
+            "description": "Set by the host for a durable heartbeat or calendar schedule: the window it was due for (unix ms)."
+          },
+          "calendarRefresh": {
+            "type": "boolean",
+            "description": "Set by the host when it needs more future dates. Refreshes the schedule without running the routine."
           }
         },
         "required": [

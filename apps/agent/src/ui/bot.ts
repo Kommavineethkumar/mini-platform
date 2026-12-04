@@ -1,8 +1,10 @@
 // Bot Studio, the UI side: the blueprints a new bot can start from, the routines ("responsibilities") that keep it busy,
 // the schedules a blueprint or the bot suggests, and when its recovery banner shows. Pure, so it is tested without a DOM.
-import { BOT_LIMITS, clampBotBound, isBotPersona, isBotScope, keepTriggerMakers, parseBotHandoffs, parseBotSkills, parseBotTriggers, type BotBound } from "../core/bot-limits";
-import type { ActionInfo, BotHandoffRule, BotPersonaPreset, BotTrigger, Conversation, ConversationSummary, Mode, Thinking } from "../core/types";
+import { BOT_LIMITS, clampBotBound, clampBotIdentity, isBotPersona, isBotScope, keepTriggerMakers, parseBotHandoffs, parseBotIdentity, parseBotSkills, parseBotTriggers, type BotBound } from "../core/bot-limits";
+import type { BotAvatarState } from "@mini/kit";
+import type { ActionInfo, BotHandoffRule, BotIdentity, BotPersonaPreset, BotTrigger, BotTriggerKind, Conversation, ConversationSummary, DeadLetterEntry, Mode, Run, Thinking } from "../core/types";
 import type { ClaimReconcile, ReconcileLogEntry } from "../core/store";
+import { handedGoing } from "./bots/startedWork";
 import type { UiState } from "./uiState";
 
 /** What a person sets when making or editing a bot. */
@@ -30,12 +32,17 @@ export interface BotConfig {
   skills?: string[];
   triggers?: BotTrigger[];
   handoffs?: BotHandoffRule[];
+  /** Who the bot is to the person meeting it: tagline, about, greeting, starters and look. Saved whole, never in parts. */
+  identity?: BotIdentity;
 }
 
 /** The parts of a config `botExtras` turns into stored bot fields. */
 export type BotExtrasInput = Partial<Omit<BotConfig, "role" | "instructions">>;
 
-type BotFields = Pick<Conversation, "botMode" | "botModel" | "botTriageModel" | "botAllowedActions" | "botPersona" | "botFallbackModel" | "botThinking" | "botMaxSteps" | "botTokenBudget" | "botMaxRunsPerHour" | "botCircuitThreshold" | "botSkills" | "botTriggers" | "botHandoffs">;
+type BotFields = Pick<Conversation, "botMode" | "botModel" | "botTriageModel" | "botAllowedActions" | "botPersona" | "botFallbackModel" | "botThinking" | "botMaxSteps" | "botTokenBudget" | "botMaxRunsPerHour" | "botCircuitThreshold" | "botSkills" | "botTriggers" | "botHandoffs" | "botIdentity">;
+
+/** What a new bot's artwork is drawn from: made when the sheet that creates the bot opens, so the preview shows the face the bot keeps. */
+export const newBotSeed = (): string => globalThis.crypto.randomUUID().replace(/-/g, "").slice(0, 12);
 
 const newPartId = (prefix: string) => `${prefix}_${globalThis.crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
 const BOUNDED: readonly [keyof BotExtrasInput & BotBound, "botMaxSteps" | "botTokenBudget" | "botMaxRunsPerHour" | "botCircuitThreshold"][] = [["maxSteps", "botMaxSteps"], ["tokenBudget", "botTokenBudget"], ["maxRunsPerHour", "botMaxRunsPerHour"], ["circuitThreshold", "botCircuitThreshold"]];
@@ -102,18 +109,208 @@ export function botExtras(x: BotExtrasInput, clear = false, priorTriggers?: read
     if (!r.ok) throw new Error(r.error);
     if (r.value.length || clear) out.botHandoffs = r.value.length ? r.value : undefined;
   }
+  if ("identity" in x) {
+    // one object, replaced whole: a part that is not in it is cleared, and an empty one clears the identity
+    const r = parseBotIdentity(x.identity);
+    if (!r.ok) throw new Error(r.error);
+    if (r.value || clear) out.botIdentity = r.value;
+  }
   return out;
 }
 
 /**
- * Is this bot working right now? A run of it in this view counts unless it is queued, paused or waiting for you; a run
- * somewhere else (a routine, the CLI, another window) counts while its chat says it is running.
+ * What this view knows of the bots' runs. `deadLetters` is the view's loaded list: it is capped and may be one bot's.
+ * `botPictures` are the bots' own pictures this view has read.
  */
-export function botWorking(s: Pick<UiState, "sessions" | "runs">, conv: Pick<ConversationSummary, "id" | "lastStatus">): boolean {
+export type BotActivityView = Pick<UiState, "sessions" | "runs"> & {
+  deadLetters?: readonly Pick<DeadLetterEntry, "conversationId" | "status">[];
+  botPictures?: UiState["botPictures"];
+  botStarted?: UiState["botStarted"];
+};
+
+/** What a bot's state is read from: its row in the chat list, or its own record. */
+export type BotActivitySource = Pick<ConversationSummary, "id" | "lastStatus" | "lastRunId" | "archived" | "botHealth" | "botTriggersOff" | "freshAt"> & {
+  botTriggers?: readonly Pick<BotTrigger, "enabled">[];
+};
+
+/**
+ * Why a bot is in the state its avatar draws: the finer reason its chat puts into words. Needs you: `answer` (it asked
+ * a question), `approval` (an action waits for a yes), `budget`, `held` (the person paused it), `needs-you` (it waits
+ * somewhere this view cannot see). Going: `thinking`, `step` (on a tool, named in `activity`), `working` (going
+ * somewhere else). `elsewhere` (its own turn is over and `count` pieces of work it handed on are going). Trouble: `circuit`, `retry` (`count` failed runs wait), `failed`. Off: `archived`, `triggers-off`.
+ * At rest: `ready`, or `new` for a bot that has never run.
+ */
+export type BotStandingWhy =
+  | "answer" | "approval" | "budget" | "held" | "needs-you"
+  | "thinking" | "step" | "working" | "elsewhere"
+  | "circuit" | "retry" | "failed"
+  | "archived" | "triggers-off"
+  | "ready" | "new";
+
+/** A bot's state and the reason for it. */
+export interface BotStanding {
+  state: BotAvatarState;
+  why: BotStandingWhy;
+  /** The step a working run is on (`step`). */
+  activity?: string;
+  /** How many failed runs wait for a retry (`retry`), or how many pieces of handed-over work are going (`elsewhere`). */
+  count?: number;
+}
+
+type StandingRun = Partial<Pick<Run, "steps" | "pause" | "paused">> | undefined;
+
+/** A going run is at work while a tool or a step of it runs, and thinking otherwise: what a run does next is ask the model. */
+function goingRun(run: StandingRun): BotStanding {
+  const steps = run?.steps?.filter((st) => st.status === "running" && st.kind !== "model") ?? [];
+  const step = steps[steps.length - 1];
+  return step ? { state: "working", why: "step", activity: step.title } : { state: "thinking", why: "thinking" };
+}
+
+/** What a run that waits on the person waits for. */
+function waitingRun(run: StandingRun): BotStanding {
+  const step = run?.steps?.find((st) => st.status === "waiting");
+  const why: BotStandingWhy = run?.pause ? "budget" : run?.paused ? "held" : step ? (step.virtual === "ask" ? "answer" : "approval") : "needs-you";
+  return { state: "needs-you", why };
+}
+
+/**
+ * What a bot is doing right now, and why. What is happening comes before what happened: a run that waits on the person
+ * (an approval, a question, a budget, or held by them) needs you; a run that is going is thinking or working; then
+ * trouble (the circuit is open, failed runs wait for a retry, or the last run failed), then switched off (put away, or
+ * every trigger it has turned off), then at rest. A run still queued for a free slot has not started, so the bot shows
+ * what it was before. A run going somewhere else (a routine, the CLI, another window) is known by its chat saying it is
+ * running, and is working unless this view has that run's steps.
+ */
+export function botStanding(s: BotActivityView, conv: BotActivitySource, now = Date.now()): BotStanding {
   const sess = s.sessions[conv.id];
-  if (!sess?.running) return conv.lastStatus === "running";
-  const run = s.runs[sess.runId ?? ""];
-  return !sess.waiting && run?.status !== "waiting" && !run?.paused;
+  if (sess?.running) {
+    const run = s.runs[sess.runId ?? ""];
+    if (run?.status === "waiting" || run?.pause || run?.paused) return waitingRun(run);
+    if (!sess.waiting) return goingRun(run);
+  } else if (conv.lastStatus === "running") {
+    const run = s.runs[conv.lastRunId ?? ""];
+    if (run?.status === "waiting") return waitingRun(run);
+    return run?.status === "running" ? goingRun(run) : { state: "working", why: "working" };
+  } else if (conv.lastStatus === "waiting") return { state: "needs-you", why: "needs-you" };
+  if (conv.botHealth?.circuitOpen) return { state: "trouble", why: "circuit" };
+  const failedWaiting = s.deadLetters?.filter((d) => d.conversationId === conv.id && (d.status === "pending" || d.status === "retrying")).length ?? 0;
+  if (failedWaiting) return { state: "trouble", why: "retry", count: failedWaiting };
+  if (conv.lastStatus === "error") return { state: "trouble", why: "failed" };
+  if (conv.archived) return { state: "paused", why: "archived" };
+  // Its own turn is over, but work it handed to another bot is still going: it is working, somewhere else.
+  const elsewhere = handedGoing(s, conv.id, now);
+  if (elsewhere) return { state: "working", why: "elsewhere", count: elsewhere };
+  const triggersOff = conv.botTriggersOff || (!!conv.botTriggers?.length && conv.botTriggers.every((t) => !t.enabled));
+  if (triggersOff) return { state: "paused", why: "triggers-off" };
+  // A chat started fresh holds no run of its own, yet the bot has run: only one that never had a chat is new.
+  return { state: "idle", why: conv.lastStatus || conv.freshAt ? "ready" : "new" };
+}
+
+/** The one state a bot's avatar draws (`botStanding`, without the reason). */
+export function botActivity(s: BotActivityView, conv: BotActivitySource): BotAvatarState {
+  return botStanding(s, conv).state;
+}
+
+const STANDING_WORDS: Record<Exclude<BotStandingWhy, "step" | "retry" | "elsewhere">, string> = {
+  answer: "Needs your answer",
+  approval: "Needs your approval",
+  budget: "Reached its budget",
+  held: "Paused by you",
+  "needs-you": "Needs you",
+  thinking: "Thinking",
+  working: "Working",
+  circuit: "Stopped after repeated failures",
+  failed: "Last run failed",
+  archived: "Archived",
+  "triggers-off": "Paused: its triggers are off",
+  ready: "Ready",
+  new: "No runs yet",
+};
+
+/** A bot's state in words: the line under its name in its chat, and the text beside its avatar while it works. */
+export function botStateLine(st: BotStanding): string {
+  if (st.why === "step") return st.activity ? `Working: ${st.activity}` : STANDING_WORDS.working;
+  if (st.why === "retry") {
+    const n = st.count ?? 1;
+    return `${n} failed ${n === 1 ? "run waits" : "runs wait"} for a retry`;
+  }
+  if (st.why === "elsewhere") {
+    const n = st.count ?? 1;
+    return `${n} ${n === 1 ? "task" : "tasks"} running`;
+  }
+  return STANDING_WORDS[st.why];
+}
+
+/** What a run's starter is named from: the bot's triggers, and the chats this view lists. */
+export interface RunStarterContext {
+  triggers?: readonly Pick<BotTrigger, "id" | "kind" | "label">[];
+  convs?: readonly Pick<ConversationSummary, "id" | "title" | "bot">[];
+}
+
+const TRIGGER_KIND_WORDS: Record<BotTriggerKind, { a: string; its: string }> = {
+  schedule: { a: "a schedule", its: "its schedule" },
+  event: { a: "an event", its: "its event" },
+  webhook: { a: "a webhook", its: "its webhook" },
+  heartbeat: { a: "a check-in", its: "its check-in" },
+  mention: { a: "a mention", its: "its mention" },
+};
+const isTriggerKind = (v: string): v is BotTriggerKind => Object.hasOwn(TRIGGER_KIND_WORDS, v);
+
+/** Sources that say everything in one word or by their prefix (`task:<id>`). */
+const STARTER_WORDS: Record<string, string> = {
+  trigger: "Started by a trigger",
+  task: "Started by a task assigned to it",
+  mail: "Started by a message in its mail",
+  queued: "Started from the request queue",
+  deadletter: "Retry of a failed run",
+  replay: "Replay of an earlier trigger",
+  playground: "Tried out in Bot Studio",
+  test: "Run as a test",
+};
+
+/**
+ * Who started a run, in words. A run with no source is the person's when it began in this app and another app's when
+ * it came through `agent.ask`; a source names a trigger of the bot, a kind of trigger, the bot that handed the work
+ * over, or one of the other ways a run starts. A source this does not know is shown as it is: never as the person's.
+ */
+export function runStartedBy(run: { origin?: Run["origin"]; triggerSource?: string }, ctx: RunStarterContext): string {
+  const source = run.triggerSource?.trim();
+  if (!source) return run.origin === "worker" ? "Asked by another app" : "Asked by you";
+  const cut = source.indexOf(":");
+  const head = cut < 0 ? source : source.slice(0, cut);
+  const ref = cut < 0 ? "" : source.slice(cut + 1);
+  if (head === "trigger" && ref) {
+    const trigger = ctx.triggers?.find((t) => t.id === ref);
+    if (!trigger) return STARTER_WORDS.trigger ?? "";
+    const words = TRIGGER_KIND_WORDS[trigger.kind];
+    const label = trigger.label.trim();
+    return label ? `Started by ${words.its} “${label}”` : `Started by ${words.a}`;
+  }
+  if (isTriggerKind(head)) return head === "event" && ref ? `Started by the event ${ref}` : `Started by ${TRIGGER_KIND_WORDS[head].a}`;
+  if (head === "handoff") {
+    const from = ctx.convs?.find((c) => c.id === ref && c.bot);
+    return `Handed over by ${from ? from.title : "another chat"}`;
+  }
+  return (Object.hasOwn(STARTER_WORDS, head) ? STARTER_WORDS[head] : undefined) ?? `Started by ${source}`;
+}
+
+/** What a bot's avatar is drawn from. `src` is the bot's own picture, drawn in place of the artwork. */
+export interface BotAvatarLook { seed: string; hue?: number; glyph?: string; src?: string; state: BotAvatarState }
+
+/**
+ * A bot as its avatar draws it: its own seed, hue and glyph (the bot's id when it was given none), its picture when its
+ * record says it has one and this view has read it, and its state now.
+ */
+export function botAvatarOf(s: BotActivityView, conv: BotActivitySource & Pick<ConversationSummary, "botIdentity">): BotAvatarLook {
+  const look = conv.botIdentity?.look;
+  const src = s.botPictures?.[conv.id]?.src;
+  return {
+    seed: look?.seed || conv.id,
+    ...(look?.hue !== undefined ? { hue: look.hue } : {}),
+    ...(look?.glyph ? { glyph: look.glyph } : {}),
+    ...(look?.picture && src ? { src } : {}),
+    state: botActivity(s, conv),
+  };
 }
 
 export interface BotScope { id: string; label: string; sub: string; icon: string }
@@ -190,6 +387,8 @@ export interface BotBlueprint {
   /** A first responsibility to suggest once the bot exists. */
   checkIn?: { when: string; prompt: string };
   persona?: BotPersonaPreset;
+  /** The tagline, first words and starters a bot made from this begins with. Never a look: that comes from the bot's own id. */
+  identity?: BotIdentity;
 }
 
 export const BLUEPRINTS: readonly BotBlueprint[] = [
@@ -199,6 +398,11 @@ export const BLUEPRINTS: readonly BotBlueprint[] = [
     role: "Daily briefing writer",
     instructions: "Each morning, read what changed since the last briefing in my tasks, notes and the Team Board. Write a short briefing: what is due today, what changed, what needs me. Lead with anything urgent. If nothing changed, say so in one line.",
     checkIn: { when: "Weekdays at 08:30", prompt: "Write this morning's briefing." },
+    identity: {
+      tagline: "Your day in one short briefing",
+      greeting: "I read your tasks, notes and the Team Board and tell you what is due today, what changed and what needs you. I only read; I never change anything.",
+      starters: ["Write this morning's briefing", "What is due today?", "What changed since the last briefing?"],
+    },
   },
   {
     id: "triage", name: "Board Triage", title: "Board Triage", icon: "kanban", mode: "ask", scopes: ["teamboard.*"],
@@ -206,6 +410,11 @@ export const BLUEPRINTS: readonly BotBlueprint[] = [
     role: "Team Board triager",
     instructions: "Review Team Board cards that have no owner or no priority. For each, suggest an owner and a priority with a one-line reason. Ask before changing any card. Group the suggestions by urgency.",
     checkIn: { when: "Every 2 hours", prompt: "Triage new unassigned Team Board cards." },
+    identity: {
+      tagline: "Suggests an owner and a priority for each new card",
+      greeting: "I look at Team Board cards that have no owner or no priority and suggest both, with a one-line reason. I ask before I change any card.",
+      starters: ["Triage the unassigned cards", "Which cards have no priority?", "What is most urgent on the board?"],
+    },
   },
   {
     id: "watcher", name: "Repo & Build Watcher", title: "Repo & Build Watcher", icon: "term", mode: "read", scopes: ["files.*"],
@@ -213,6 +422,11 @@ export const BLUEPRINTS: readonly BotBlueprint[] = [
     role: "Workspace watcher",
     instructions: "Check what changed in the workspace files, the last terminal output and the status of connected MCP servers. Report failures, new errors and anything that stopped working, with where to look. Stay quiet when everything is fine.",
     checkIn: { when: "Every hour", prompt: "Check the workspace, the terminal and MCP status." },
+    identity: {
+      tagline: "Tells you when something in the workspace stops working",
+      greeting: "I check what changed in the workspace files, the last terminal output and your MCP servers, and report failures and new errors with where to look. When everything is fine I stay quiet.",
+      starters: ["Check the workspace now", "What changed since the last check?", "Are the MCP servers connected?"],
+    },
   },
   {
     id: "research", name: "Research Digest", title: "Research Digest", icon: "book", mode: "read", scopes: ["browser.*", "notes.*"],
@@ -220,6 +434,11 @@ export const BLUEPRINTS: readonly BotBlueprint[] = [
     role: "Research analyst",
     instructions: "Track the topics I give you. For each, find what is new, read the sources and write a structured brief: summary, key points, sources with links, open questions. Keep briefs in my notes and say what changed since the last one.",
     checkIn: { when: "Daily at 17:00", prompt: "Write today's digest for my topics." },
+    identity: {
+      tagline: "Follows your topics and writes short briefs",
+      greeting: "Give me a topic and I find what is new, read the sources and write a brief: a summary, the key points, links and open questions. I keep the briefs in your notes.",
+      starters: ["Write today's digest", "Follow a new topic", "What is new on my topics?"],
+    },
   },
   {
     id: "custom", name: "", title: "Custom Bot", icon: "agent", mode: "ask", scopes: [],
@@ -237,6 +456,11 @@ export const EXTRA_BLUEPRINTS: readonly BotBlueprint[] = [
     role: "Code reviewer",
     instructions: "Review the files that changed since your last review. For each finding, say the file and line, how serious it is, why it matters and how to fix it. Lead with bugs and security problems, then risks, then suggestions. Never change a file. If nothing needs attention, say so in one line.",
     checkIn: { when: "Weekdays at 16:00", prompt: "Review today's changes." },
+    identity: {
+      tagline: "Finds bugs, risks and missing tests in what changed",
+      greeting: "I read the files that changed and report what I find: the file and line, how serious it is, why it matters and how to fix it. I never change a file.",
+      starters: ["Review today's changes", "Review the file I have open", "Which change is the riskiest?"],
+    },
   },
   {
     id: "watchdog", name: "PR & Test Watchdog", title: "PR & Test Watchdog", icon: "term", mode: "read", scopes: ["files.*", "terminal.*"], persona: "concise",
@@ -244,6 +468,11 @@ export const EXTRA_BLUEPRINTS: readonly BotBlueprint[] = [
     role: "Test and change watchdog",
     instructions: "Check the latest test and build output in the terminal and the files that changed since your last check. Report each new failure with the test or command, the error and the change most likely behind it. Never change a file or run a command that changes anything. Stay quiet when everything passes.",
     checkIn: { when: "Every 30 minutes", prompt: "Check the tests and what changed." },
+    identity: {
+      tagline: "Reports what broke in the tests, and which change did it",
+      greeting: "I read the latest test and build output and the files that changed, and report each new failure with the change most likely behind it. I never change a file. When everything passes I stay quiet.",
+      starters: ["Check the tests and what changed", "What failed in the last run?", "Which change most likely broke the build?"],
+    },
   },
   {
     id: "docs", name: "Docs Maintainer", title: "Docs Maintainer", icon: "note", mode: "ask", scopes: ["files.*", "notes.*"], persona: "thorough",
@@ -251,13 +480,16 @@ export const EXTRA_BLUEPRINTS: readonly BotBlueprint[] = [
     role: "Documentation maintainer",
     instructions: "Compare the docs and notes with the files that changed since your last pass. List what is out of date, missing or wrong, and propose the exact edit for each. Ask before changing any file or note. Keep the wording and structure the docs already use.",
     checkIn: { when: "Daily at 18:00", prompt: "Check the docs against today's changes." },
+    identity: {
+      tagline: "Keeps your docs and notes in step with the code",
+      greeting: "I compare your docs and notes with the files that changed, list what is out of date, missing or wrong, and propose the exact edit for each. I ask before I change a file or a note.",
+      starters: ["Check the docs against today's changes", "Which docs are out of date?", "Propose an edit for the README"],
+    },
   },
 ];
 
 /** Every blueprint Bot Studio v2 offers: the five, then the new ones, Custom last. */
 export const ALL_BLUEPRINTS: readonly BotBlueprint[] = [...BLUEPRINTS.filter((b) => b.id !== "custom"), ...EXTRA_BLUEPRINTS, ...BLUEPRINTS.filter((b) => b.id === "custom")];
-
-export const blueprintById = (id: string): BotBlueprint => ALL_BLUEPRINTS.find((b) => b.id === id) ?? BLUEPRINTS[BLUEPRINTS.length - 1]!;
 
 /** A bot's saved settings as the Studio edits them. */
 export function configOf(c: Conversation | undefined): BotConfig {
@@ -278,7 +510,14 @@ export function configOf(c: Conversation | undefined): BotConfig {
     ...(c?.botSkills?.length ? { skills: [...c.botSkills] } : {}),
     ...(c?.botTriggers?.length ? { triggers: c.botTriggers.map((t) => ({ ...t })) } : {}),
     ...(c?.botHandoffs?.length ? { handoffs: c.botHandoffs.map((r) => ({ ...r })) } : {}),
+    ...identityPart(c?.botIdentity),
   };
+}
+
+/** A stored identity as the Studio edits it: what is too long is cut and what is the wrong shape is dropped, never thrown on. */
+function identityPart(stored: unknown): Pick<BotConfig, "identity"> {
+  const identity = clampBotIdentity(stored);
+  return identity ? { identity } : {};
 }
 
 /** Plain words for what a bot may do. */
@@ -468,6 +707,9 @@ export function routinesFor(output: unknown, convId: string): BotRoutine[] {
   }
   return out.sort((a, b) => Number(b.enabled) - Number(a.enabled) || (a.nextAt ?? Infinity) - (b.nextAt ?? Infinity));
 }
+
+/** A past moment as a day and a time, in the person's own format: "23 Nov, 14:05". */
+export const stampText = (at: number): string => new Date(at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 
 /** When a routine runs next, in words: "in 5 min", "today 08:30", "tomorrow 08:30", "Mon 08:30". */
 export function whenText(at: number | undefined, now = Date.now()): string {

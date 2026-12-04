@@ -1,0 +1,294 @@
+// @vitest-environment happy-dom
+// The whole App, mounted on a session that is already reading a 300-page document. The real ReaderSession logic runs
+// (goto, observe, gotoSeq); only opening a file is skipped. The page view is a stand-in: see the PageScroller mock.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { render } from "preact";
+import { useLayoutEffect } from "preact/hooks";
+import { act } from "preact/test-utils";
+import { cleanPrefs, DEFAULT_PREFS, FONT_STEP, type Prefs } from "../src/core";
+import type { PageScrollerHandle } from "../src/view/PageScroller";
+import type { LinkTarget } from "../src/view/links";
+import type { PdfDocument } from "../src/pdf";
+
+const h = vi.hoisted(() => ({
+  sessions: [] as { state: { page: number; pages: number; status: string }; doc: PdfDocument | null; goto(n: number): void; setRotation(r: 0 | 90 | 180 | 270): void }[],
+  saved: [] as Prefs[],
+  /** Every `scrollToPage` the page view was sent, in order. */
+  jumps: [] as number[],
+  /** The point on the page each of those jumps carried. */
+  points: [] as unknown[],
+  /** Every toast the shell was asked to show. */
+  toasts: [] as string[],
+  /** What sending an intent gives back; a test may replace it. */
+  send: (async () => ({ ok: true })) as () => Promise<unknown>,
+  /** Every page the page view reported, in order. */
+  reports: [] as number[],
+  /** The page view's `onLink`, as the App last passed it: how a test follows a link. */
+  onLink: null as ((t: LinkTarget) => void) | null,
+}));
+
+// Mini's shell, as the browser suite mocks it: nothing arrives, handlers register and go.
+vi.mock("@mini/sdk", () => ({
+  mini: {
+    theme: "light", view: { params: {}, slot: "full-page" },
+    on: () => () => {},
+    handle: () => () => {},
+    ui: { setTitle: () => {}, toast: (t: string) => { h.toasts.push(t); } },
+    intents: { initial: () => null, send: () => h.send() },
+    typed: () => ({ call: () => new Promise(() => {}) }),
+  },
+}));
+
+vi.mock("../src/session", async (importOriginal) => {
+  const m = await importOriginal<typeof import("../src/session")>();
+  class ReadingSession extends m.ReaderSession {
+    constructor() {
+      super();
+      this.state = { ...this.state, status: "ready", name: "long.pdf", title: "Long", pages: 300, page: 150, generation: 1 };
+      this.doc = {} as never;
+      h.sessions.push(this);
+    }
+  }
+  return { ...m, ReaderSession: ReadingSession };
+});
+
+vi.mock("../src/api", async (importOriginal) => {
+  const m = await importOriginal<typeof import("../src/api")>();
+  return {
+    ...m,
+    api: {
+      ...m.api,
+      prefs: () => new Promise(() => {}), // never answers: DEFAULT_PREFS stay, nothing re-renders under the test
+      library: () => new Promise(() => {}),
+      savePrefs: async (p: Prefs) => { h.saved.push(p); return { prefs: p }; },
+      saveProgress: async () => ({}),
+    },
+  };
+});
+
+// The page view's one behaviour these tests depend on, as the real one has it: it shares the scroll pane with the
+// reading view, so when it mounts the pane's scroll position is wherever the reading view left it, clamped. Its first
+// animation frame reports the page under that position (page 1 here) unless a jump has reached it first.
+vi.mock("../src/view/PageScroller", () => ({
+  PageScroller: ({ onPage, onLink, handle }: { onPage(n: number): void; onLink(t: LinkTarget): void; handle(h: PageScrollerHandle | null): void }) => {
+    h.onLink = onLink;
+    useLayoutEffect(() => {
+      let jumped = false;
+      handle({ scrollToPage: (n, pos) => { jumped = true; h.jumps.push(n); h.points.push(pos); } });
+      const raf = requestAnimationFrame(() => { if (!jumped) { h.reports.push(1); onPage(1); } });
+      return () => { cancelAnimationFrame(raf); handle(null); };
+    }, []);
+    return <div class="pages" />;
+  },
+}));
+
+const { App } = await import("../src/App");
+
+const host = document.createElement("div");
+document.body.append(host);
+const session = () => h.sessions[0]!;
+const view = () => host.querySelector(".reader")!.getAttribute("data-view");
+const key = (k: string, over: KeyboardEventInit = {}) => window.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...over }));
+/** Presses with no render in between: inside one `act`, Preact renders only when it ends. */
+const pressAll = async (...keys: string[]) => { await act(async () => { for (const k of keys) key(k); }); };
+/** Long enough for the frames, effects and the 400 ms prefs save debounce. */
+const settle = (ms = 500) => new Promise((r) => setTimeout(r, ms));
+
+beforeEach(async () => {
+  h.saved.length = 0; h.jumps.length = 0; h.points.length = 0; h.reports.length = 0; h.toasts.length = 0;
+  h.send = async () => ({ ok: true });
+  await act(async () => { render(<App />, host); });
+  session().goto(150);
+  await act(async () => {});
+  h.jumps.length = 0; h.points.length = 0;
+});
+afterEach(async () => { await act(async () => { render(null, host); }); });
+
+describe("App keys act on the state the previous key left", () => {
+  it("r pressed twice with no render in between ends in the starting view", async () => {
+    expect(view()).toBe("page");
+    await pressAll("r", "r");
+    expect(view()).toBe("page");
+    await pressAll("r", "r", "r");
+    expect(view()).toBe("reflow");
+  });
+
+  it("N next-page presses move N pages, and stop at the last page", async () => {
+    await pressAll("n", "n", "n", "n", "n");
+    expect(session().state.page).toBe(155);
+    await pressAll("ArrowLeft", "ArrowLeft");
+    expect(session().state.page).toBe(153);
+    session().goto(298);
+    await pressAll("]", "]", "]", "]", "]");
+    expect(session().state.page).toBe(300);
+  });
+
+  it("N zoom-in presses apply N zoom steps", async () => {
+    await pressAll("+", "+", "+");
+    await settle();
+    let zoom = DEFAULT_PREFS.zoom;
+    for (let i = 0; i < 3; i++) zoom = cleanPrefs({ zoom: zoom * 1.15 }, DEFAULT_PREFS).zoom; // one step at a time, as stored
+    expect(h.saved.at(-1)?.zoom).toBe(zoom);
+  });
+
+  it("a size key right after r acts on the view r switched to", async () => {
+    await pressAll("r", "+");
+    await settle();
+    expect(view()).toBe("reflow");
+    expect(h.saved.at(-1)).toMatchObject({ view: "reflow", zoom: DEFAULT_PREFS.zoom, fontPx: DEFAULT_PREFS.fontPx + FONT_STEP });
+  });
+
+  it("Escape right after s closes the sidebar s opened", async () => {
+    await pressAll("s", "Escape");
+    expect(host.querySelector(".side")).toBeNull();
+  });
+
+  it("Escape right after Ctrl+F closes the find bar Ctrl+F opened", async () => {
+    await act(async () => { key("f", { ctrlKey: true }); key("Escape"); });
+    expect(host.querySelector('[role="search"]')).toBeNull();
+    await act(async () => { key("f", { ctrlKey: true }); });
+    expect(host.querySelector('[role="search"]')).toBeTruthy();
+  });
+
+  it("typing in a field still suppresses the shortcuts", async () => {
+    const field = document.createElement("input");
+    document.body.append(field);
+    await act(async () => { field.dispatchEvent(new KeyboardEvent("keydown", { key: "n", bubbles: true, cancelable: true })); });
+    field.remove();
+    expect(session().state.page).toBe(150);
+  });
+
+  it("listens once while mounted and not at all after unmount", async () => {
+    await pressAll("n");
+    expect(session().state.page).toBe(151);
+    await act(async () => { render(null, host); });
+    key("n");
+    expect(session().state.page).toBe(151);
+  });
+});
+
+describe("the hand tool shortcut", () => {
+  const announced = () => host.querySelector('.sr[role="status"]')!.textContent;
+  const shiftH = () => key("H", { shiftKey: true });
+
+  it("Shift+H turns the hand tool on and off, and says so", async () => {
+    await act(async () => { shiftH(); });
+    await settle();
+    expect(h.saved.at(-1)?.tool).toBe("hand");
+    expect(announced()).toBe("Hand tool on");
+    await act(async () => { shiftH(); });
+    await settle();
+    expect(h.saved.at(-1)?.tool).toBe("select");
+    expect(announced()).toBe("Hand tool off");
+  });
+
+  it("two presses with no render in between end in the starting tool", async () => {
+    await act(async () => { shiftH(); shiftH(); });
+    await settle();
+    expect(h.saved.at(-1)?.tool ?? DEFAULT_PREFS.tool).toBe("select");
+  });
+
+  it("plain h does not touch the tool", async () => {
+    await pressAll("h");
+    await settle();
+    expect(h.saved.at(-1)).toMatchObject({ hdr: true, tool: "select" });
+  });
+});
+
+describe("switching views keeps the page", () => {
+  it("leaving the reading view lands on the page it was on, not where the pane was scrolled", async () => {
+    await pressAll("r");
+    await settle(200);
+    expect(view()).toBe("reflow");
+    h.jumps.length = 0; h.reports.length = 0;
+    key("r"); // not in `act`: renders, layout effects, frames and effects run as they do in the browser
+    await settle(300);
+    expect(view()).toBe("page");
+    expect(h.reports).toEqual([]);
+    expect(h.jumps.at(-1)).toBe(150);
+    expect(session().state.page).toBe(150);
+  });
+
+  it("entering the reading view keeps the reported page", async () => {
+    key("r");
+    await settle(300);
+    expect(view()).toBe("reflow");
+    expect(session().state.page).toBe(150);
+  });
+});
+
+describe("a link to a destination", () => {
+  /** A 300-page document whose named destinations answer when the test says. Its pages cannot be read, so a
+   *  destination lands on its page with no point. */
+  const linkDoc = (names: Record<string, Promise<unknown[] | null>> = {}) =>
+    ({ numPages: 300, getDestination: (id: string) => names[id] ?? Promise.resolve(null), getPage: () => Promise.reject(new Error("unread")) }) as unknown as PdfDocument;
+  const follow = (dest: unknown) => act(async () => { h.onLink!({ kind: "dest", dest }); });
+
+  it("goes to the page and reports it", async () => {
+    session().doc = linkDoc();
+    await follow([9, { name: "Fit" }]); // 0-based: page 10
+    await settle(50);
+    expect(h.jumps).toEqual([10]);
+    expect(session().state.page).toBe(10);
+  });
+
+  it("neither scrolls nor reports when it resolves after another document has opened", async () => {
+    let give!: (d: unknown[]) => void;
+    session().doc = linkDoc({ chap: new Promise((r) => { give = r; }) });
+    await follow("chap");
+    session().doc = linkDoc(); // another document opens while the name is still being looked up
+    await act(async () => { give([9, { name: "Fit" }]); });
+    await settle(50);
+    expect(h.jumps).toEqual([]);
+    expect(session().state.page).toBe(150);
+  });
+
+  it("is followed in the document open now, not the one a link was first followed in", async () => {
+    session().doc = linkDoc();
+    await follow([9, { name: "Fit" }]);
+    await settle(50);
+    session().doc = linkDoc({ inB: Promise.resolve([19, { name: "Fit" }]) }); // only B knows this name
+    await follow("inB");
+    await settle(50);
+    expect(h.jumps).toEqual([10, 20]);
+    expect(session().state.page).toBe(20);
+    expect(h.toasts).toEqual([]);
+  });
+
+  it("places the point for the rotation at each follow, not the rotation at the first", async () => {
+    // A 612 x 792 page, as pdf.js shows it: at 0 (x, y) is at (x, 792 - y) of 612 x 792; at 90 at (y, x) of 792 x 612.
+    const getViewport = ({ rotation }: { rotation: number }) => {
+      const side = rotation === 90;
+      return {
+        width: side ? 792 : 612, height: side ? 612 : 792,
+        convertToViewportRectangle: ([x, y]: number[]) => (side ? [y, x, y, x] : [x, 792 - y!, x, 792 - y!]),
+      };
+    };
+    const doc = { numPages: 300, getDestination: async () => null, getPage: async () => ({ rotate: 0, getViewport }) };
+    session().doc = doc as unknown as PdfDocument;
+    const xyz = [0, { name: "XYZ" }, 100, 700, null];
+    await follow(xyz);
+    await settle(50);
+    await act(async () => { session().setRotation(90); });
+    await follow(xyz);
+    await settle(50);
+    expect(h.jumps).toEqual([1, 1]);
+    expect(h.points).toEqual([{ x: 100 / 612, y: 92 / 792 }, { x: 700 / 792, y: 100 / 612 }]);
+  });
+});
+
+describe("a web link", () => {
+  it("whose send fails after another document has opened is neither copied nor toasted", async () => {
+    const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+    let fail!: (e: Error) => void;
+    h.send = () => new Promise((_, no) => { fail = no; });
+    session().doc = {} as PdfDocument;
+    await act(async () => { h.onLink!({ kind: "url", url: "https://example.com/a" }); });
+    session().doc = {} as PdfDocument; // another document opens while the chooser is up
+    await act(async () => { fail(new Error("no shell")); });
+    await settle(50);
+    expect(write).not.toHaveBeenCalled();
+    expect(h.toasts).toEqual([]);
+    write.mockRestore();
+  });
+});

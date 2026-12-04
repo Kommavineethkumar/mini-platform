@@ -3,7 +3,8 @@ import { computed, signal } from "@preact/signals";
 import { addBookmark, addFolder, emptyBookmarks, removeBookmark, removeFolder, moveBookmark } from "./core/bookmarks";
 import { recordVisit, updateTitle } from "./core/history";
 import { fromHost, mergeHistory, toHostBody, type HostHistoryRow } from "./core/hostHistory";
-import { emptyTabs, splitPrivate, tabsReducer, type TabAction } from "./core/tabs";
+import { TAB_WRITE_ATTEMPTS, tabWriter } from "./core/tabStore";
+import { emptyTabs, restoreTabs, splitPrivate, tabsReducer, type TabAction } from "./core/tabs";
 import { DEFAULT_SETTINGS, KV, type BookmarksState, type HistoryEntry, type Settings, type Tab, type TabsState } from "./core/types";
 import { INTERNAL_SCHEME } from "./core/url";
 import { loadIcons } from "./icons";
@@ -41,32 +42,59 @@ export function readSettings(raw: Record<string, unknown> | undefined): Settings
 
 // ---------------------------------------------------------------- tabs persistence
 
-interface PrivateState { tabs: Tab[]; rev: number }
+const writeTabs = tabWriter(async (cap, op, args) => mini.cap?.(cap, op, args), (key, value) => mini.kv.set(key, value));
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
-async function pullTabs(): Promise<TabsState> {
-  const [shared, priv] = await Promise.all([mini.kv.get<TabsState>(KV.tabs), mini.kv.get<PrivateState>(KV.private)]);
-  const local = tabs.value;
-  const sTabs = (shared?.tabs ?? []).filter((t) => !t.private);
-  const pTabs = (priv?.tabs ?? []).filter((t) => t.private);
-  const all = [...sTabs, ...pTabs].map((t) => ({ ...t, ...(t.muted !== undefined ? { muted: t.muted === true } : {}) }));
+/**
+ * The saved tabs (shared and private), checked by restoreTabs: a corrupt or oversized saved value reads as no tabs, never a throw.
+ * `rawShared` and `rawPriv` are the values as stored: the compare-and-swap write needs those as its expected value, not the checked copy.
+ */
+async function readSavedTabs(withPrivate: boolean) {
+  const [rawShared, rawPriv] = await Promise.all([mini.kv.get<unknown>(KV.tabs), withPrivate ? mini.kv.get<unknown>(KV.private) : null]);
+  const shared = restoreTabs(rawShared, "shared");
+  const priv = restoreTabs(rawPriv, "private");
+  return { rawShared, rawPriv, shared, priv, all: [...shared.tabs, ...priv.tabs] };
+}
+
+type SavedPrivate = Pick<TabsState, "tabs" | "rev">;
+
+function combineTabs(shared: TabsState, priv: SavedPrivate, local: TabsState): TabsState {
+  const all = [...shared.tabs, ...priv.tabs];
   const keep = local.activeId && all.some((t) => t.id === local.activeId) ? local.activeId : null;
-  return { tabs: all, groups: shared?.groups ?? [], activeId: keep, rev: Math.max(shared?.rev ?? 0, priv?.rev ?? 0, local.rev) };
+  return { tabs: all, groups: shared.groups, activeId: keep, rev: Math.max(shared.rev, priv.rev, local.rev) };
 }
 
-async function pushTabs(s: TabsState) {
-  const { shared, priv } = splitPrivate(s);
-  await mini.kv.set(KV.tabs, { ...shared, activeId: latestActive(s) });
-  if (priv.length || privateWritten) {
-    await mini.kv.set(KV.private, { tabs: priv, rev: s.rev } satisfies PrivateState);
-    privateWritten = priv.length > 0;
+async function saveTabs(actions: TabAction[], local: TabsState): Promise<TabsState> {
+  let sharedCommitted: { before: TabsState } | undefined;
+  for (let attempt = 0; attempt < TAB_WRITE_ATTEMPTS; attempt++) {
+    const { rawShared, rawPriv, shared, priv } = await readSavedTabs(true);
+    // A private conflict replays against the pre-write public state. A mixed batch's public changes commit only once.
+    const base = combineTabs(sharedCommitted ? sharedCommitted.before : shared, priv, local);
+    const next = actions.reduce(tabsReducer, base);
+    const split = splitPrivate(next);
+    const rev = Math.max(base.rev + 1, next.rev);
+    let savedShared = shared;
+    if (!sharedCommitted) {
+      const { tabs: publicTabs, groups } = split.shared;
+      const storedActive = shared.activeId;
+      const selected = next.activeId !== base.activeId || actions.some((a) => a.type === "activate" && a.id === next.activeId);
+      const activeId = (selected ? split.shared.activeId : null)
+        ?? (publicTabs.some((t) => t.id === storedActive) ? storedActive : null)
+        ?? [...publicTabs].sort((a, b) => b.lastActive - a.lastActive)[0]?.id ?? null;
+      if (!same(publicTabs, shared.tabs) || !same(groups, shared.groups) || activeId !== storedActive) {
+        savedShared = { tabs: publicTabs, groups, activeId, rev };
+        if (!await writeTabs(KV.tabs, rawShared, savedShared)) continue;
+      }
+      sharedCommitted = { before: shared };
+    }
+    let savedPrivate: SavedPrivate = priv;
+    if (!same(split.priv, priv.tabs)) {
+      savedPrivate = { tabs: split.priv, rev };
+      if (!await writeTabs(KV.private, rawPriv, savedPrivate)) continue;
+    }
+    return combineTabs(savedShared, savedPrivate, next);
   }
-}
-let privateWritten = false;
-
-function latestActive(s: TabsState): string | null {
-  const a = s.tabs.find((t) => t.id === s.activeId && !t.private);
-  if (a) return a.id;
-  return [...s.tabs].filter((t) => !t.private).sort((x, y) => y.lastActive - x.lastActive)[0]?.id ?? null;
+  throw new Error("The tab list kept changing while saving.");
 }
 
 let queue: Promise<unknown> = Promise.resolve();
@@ -76,33 +104,43 @@ const enqueue = <T>(fn: () => Promise<T>): Promise<T> => {
   return p;
 };
 
+const pendingTabs: TabAction[][] = [];
+let settledTabs = emptyTabs();
+
+function publishTabs(base: TabsState) {
+  settledTabs = base;
+  const next = pendingTabs.reduce((state, actions) => actions.reduce(tabsReducer, state), base);
+  const cur = tabs.peek();
+  if (next.activeId !== cur.activeId || !same(next.tabs, cur.tabs) || !same(next.groups, cur.groups)) {
+    tabs.value = { ...next, rev: Math.max(next.rev, cur.rev) };
+  }
+}
+
 /** Apply tab actions on top of the latest stored state, then store the result. */
 export function dispatch(...actions: TabAction[]): Promise<TabsState> {
-  // Optimistic: the UI updates immediately; the stored state is merged right after.
-  tabs.value = actions.reduce(tabsReducer, tabs.value);
-  return enqueue(async () => {
-    let base: TabsState;
-    try { base = await pullTabs(); } catch { base = tabs.value; }
-    // Re-apply on the freshly pulled state (idempotent for the reducer's operations).
-    const withLocalActive = { ...base, activeId: tabs.value.activeId && base.tabs.some((t) => t.id === tabs.value.activeId) ? tabs.value.activeId : base.activeId };
-    const next = actions.reduce(tabsReducer, withLocalActive);
-    // Tabs opened locally but not yet in the store (e.g. first write) must survive.
-    const missing = tabs.value.tabs.filter((t) => !next.tabs.some((n) => n.id === t.id) && actions.some((a) => a.type === "open" && a.id === t.id));
-    const merged = missing.length ? { ...next, tabs: [...next.tabs, ...missing] } : next;
-    tabs.value = merged;
-    try { await pushTabs(merged); } catch (e) { console.warn("tabs not saved", e); }
-    return merged;
+  const local = tabs.peek();
+  if (!pendingTabs.length) settledTabs = local;
+  pendingTabs.push(actions);
+  // Queue before publishing: a signal effect can synchronously dispatch another action.
+  const saved = enqueue(async () => {
+    const base = settledTabs;
+    const next = await saveTabs(actions, base).catch((e) => {
+      console.warn("tabs not saved", e);
+      return actions.reduce(tabsReducer, base);
+    });
+    pendingTabs.shift();
+    publishTabs(next);
+    return next;
   });
+  tabs.value = actions.reduce(tabsReducer, local);
+  return saved;
 }
 
 /** Re-read tabs written by other views (sidebar, other panes). Keeps this view's active tab. */
 export async function refreshTabs() {
   await enqueue(async () => {
-    const next = await pullTabs();
-    const cur = tabs.value;
-    const same = next.tabs.length === cur.tabs.length && JSON.stringify(next.tabs) === JSON.stringify(cur.tabs) && JSON.stringify(next.groups) === JSON.stringify(cur.groups);
-    // activeId is already this view's own choice, or null when that tab is gone (the view then picks another).
-    if (!same || next.activeId !== cur.activeId) tabs.value = { ...next, rev: Math.max(next.rev, cur.rev) };
+    const { shared, priv } = await readSavedTabs(true);
+    publishTabs(combineTabs(shared, priv, pendingTabs.length ? settledTabs : tabs.peek()));
   });
 }
 
@@ -225,13 +263,11 @@ export async function boot(opts: { wipePrivate: boolean }) {
     // A fresh Browser session never restores private tabs (their webview data is gone).
     try { await mini.kv.delete(KV.private); } catch { /* nothing stored */ }
   }
-  const shared = (await mini.kv.get<TabsState>(KV.tabs)) ?? emptyTabs();
-  const priv = opts.wipePrivate ? null : await mini.kv.get<PrivateState>(KV.private);
-  const all = [...shared.tabs.filter((t) => !t.private), ...(priv?.tabs ?? []).filter((t) => t.private)];
+  const { shared, all } = await readSavedTabs(!opts.wipePrivate);
   const wanted = viewParams().tabId as string | undefined;
-  const focus = await mini.kv.get<{ tabId?: string }>(KV.focus);
-  const active = [wanted, shared.activeId, focus?.tabId].find((id) => id && all.some((t) => t.id === id)) ?? null;
-  tabs.value = { tabs: all, groups: shared.groups ?? [], activeId: active, rev: shared.rev ?? 0 };
+  const focus = await mini.kv.get<{ tabId?: unknown }>(KV.focus);
+  const active = [wanted, shared.activeId, focus?.tabId].find((id) => id && all.some((t) => t.id === id)) as string | undefined ?? null;
+  tabs.value = { tabs: all, groups: shared.groups, activeId: active, rev: shared.rev };
   await Promise.all([loadHistory(), loadBookmarks(), loadIcons(), loadThumbs(), loadDownloads(), loadSitePerms()]);
   noteSnoozed();
   ready.value = true;

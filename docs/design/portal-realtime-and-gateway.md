@@ -382,6 +382,8 @@ Money is always integer micro-USD (`1_000_000 = $1`): no floats in the ledger. P
 - **Reconciliation.** `POST /orgs/{org}/gateway/reconcile` compares what the Portal booked for one run id with the
   run's own outcome. Each member sees only their own rows. If more than one member's calls carry the run id, an admin
   gets `several_members` with a per-member breakdown instead of a combined total.
+  Totals cover every matching decision. The `requests` list contains up to 1,000 details, and `requestDetailsTruncated`
+  is true when the run has more matching decisions.
 - **Provider refusals.** A 401 is reported as a rejected key, and so is a 403 whose reply names the key. Any other
   403 is reported neutrally as the provider refusing the request. The provider's text is never passed through.
 - **Retention.** `org_gateway_requests` is not pruned. It grows by one row per proxied call, including refusals: a

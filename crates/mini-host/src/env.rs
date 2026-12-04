@@ -4,7 +4,7 @@ use crate::state::S;
 use crate::{apps, caps, dispatch};
 use mini_contract::{
     ActionGateway, ActionInfo, ActivityEvent, Actor, ApprovalRequest, BoxFuture, CapOutput, Context, Event, HostEnv,
-    InvokeRequest, InvokeResponse, MiniError, MiniResult,
+    InvokeRequest, InvokeResponse, LocalTurn, MiniError, MiniResult,
 };
 use serde_json::Value;
 use std::path::PathBuf;
@@ -49,15 +49,15 @@ impl HostEnv for HostEnvImpl {
     }
 
     fn kv_set(&self, namespace: &str, key: &str, value: &Value) -> MiniResult<()> {
-        self.state.store.kv_set(namespace, key, value)
+        crate::apps::migrate::outside_write(&self.state, namespace, || self.state.store.kv_set(namespace, key, value))
     }
 
     fn kv_compare_exchange(&self, namespace: &str, key: &str, expected: Option<&Value>, value: Option<&Value>) -> MiniResult<bool> {
-        self.state.store.kv_compare_exchange(namespace, key, expected, value)
+        crate::apps::migrate::outside_write(&self.state, namespace, || self.state.store.kv_compare_exchange(namespace, key, expected, value))
     }
 
     fn kv_delete(&self, namespace: &str, key: &str) -> MiniResult<()> {
-        self.state.store.kv_delete(namespace, key).map(|_| ())
+        crate::apps::migrate::outside_write(&self.state, namespace, || self.state.store.kv_delete(namespace, key).map(|_| ()))
     }
 
     fn kv_list(&self, namespace: &str, prefix: &str) -> MiniResult<Vec<String>> {
@@ -76,7 +76,7 @@ impl HostEnv for HostEnvImpl {
         crate::agent_autoreg::env_secret(var)
     }
 
-    fn local_model_complete(&self, id: String, model: String, prompt: String) -> BoxFuture<'static, MiniResult<CapOutput>> {
+    fn local_model_complete(&self, id: String, model: String, turn: LocalTurn, asker: Actor) -> BoxFuture<'static, MiniResult<CapOutput>> {
         let state = self.state.clone();
         Box::pin(async move {
             let row = state.store.kv_get(crate::api::ACP_NS, &id)?
@@ -87,15 +87,17 @@ impl HostEnv for HostEnvImpl {
                 return Err(MiniError::invalid("Enable this runtime for model use in Settings → Models."));
             }
             let (tx, rx) = tokio::sync::mpsc::channel(64);
+            // When the agent asks before one of its own tool calls, the person answers it as a Mini request.
+            let permit: crate::acp_turn::Permit = {
+                let (state, agent) = (state.clone(), registration.name.clone());
+                Arc::new(move |ask| {
+                    let (state, asker, agent) = (state.clone(), asker.clone(), agent.clone());
+                    Box::pin(async move { dispatch::agent_permission(&state, &asker, &agent, ask).await })
+                })
+            };
             tokio::spawn(async move {
-                let work = async {
-                    let workdir = tempfile::Builder::new().prefix("mini-model-").tempdir()
-                        .map_err(|_| "Could not create the runtime working directory.")?;
-                    tokio::select! {
-                        result = crate::acp_turn::run(registration, workdir.path(), &model, &prompt, &tx) => result,
-                        _ = tx.closed() => Err("The turn was cancelled."),
-                    }
-                };
+                // The turn watches `tx` itself, so an agent that can be told it was stopped is told.
+                let work = crate::acp_turn::run(&state.acp_sessions, &id, registration, &model, &turn, &tx, Some(permit));
                 let result = match work.await {
                     Ok(done) => {
                         if done["usage"].is_object() {

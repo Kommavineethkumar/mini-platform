@@ -35,7 +35,7 @@ describe("glass settings", () => {
     expect(GLASS_DEFAULTS.look).toBe("classic");
     expect(GLASS_DEFAULTS.reflection).toEqual(REFLECTION_PRESETS.off);
     expect(GLASS_DEFAULTS.reflection.follow).toBe(false);
-    expect(GLASS_DEFAULTS.clarity).toBe(50); // halfway between the full legibility floor and bare glass (glassBridge.ts floorAlpha)
+    expect(GLASS_DEFAULTS.clarity).toBe(100); // the clearest glass that keeps every text readable (glassBridge.ts floorAlpha)
     const bad = glassFromSettings({
       "appearance.look": "glass", "appearance.glass.wallpaper": "  ", "appearance.glass.style": "frosted", "appearance.glass.tint": "red",
       "appearance.glass.tintStrength": 140, "appearance.glass.clarity": -3, "appearance.glass.motion": "none", "appearance.glass.reflection.angle": -1, "appearance.glass.reflection.follow": "yes",

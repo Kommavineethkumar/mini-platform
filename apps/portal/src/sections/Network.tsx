@@ -3,12 +3,13 @@
 // docs/superpowers/specs/2026-11-19-people-network-design.md; the List view stays the accessible full alternative.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
-import { Icon, MenuItem, MenuSep, Pill, Popover, onMotion, reducedMotion } from "@mini/kit";
+import { BotAvatar, Icon, MenuItem, MenuSep, Pill, Popover, onMotion, reducedMotion } from "@mini/kit";
 import {
   boundsOf, chainOf, filterCounts, firstName, hashId, hubCount, isWorking, layoutNetwork, matchingIds, orbGradient, relTime,
   tierColorVar, TIER_LABEL,
   type NetFilter, type NetLink, type NetLinkState, type NetTier, type NetworkData, type Pt, type Selection,
 } from "../network";
+import { botSeed } from "../bots";
 import { plural } from "../util";
 
 export type { NetFilter } from "../network";
@@ -511,7 +512,7 @@ export function NetworkCanvas(props: {
           return (
             <button key={id} {...common} aria-label={label} style={{ transform: `translate(${p.x}px, ${p.y}px) translate(-50%, -18px)` }}>
               <span class="net-tile-wrap">
-                <span class="net-tile" style={{ background: orbGradient(id) }} />
+                <BotAvatar seed={botSeed(bot)} state={isWorking(bot) ? "working" : "idle"} size={36} />
                 <span class="net-tier" style={{ background: tierColorVar(bot.score.tier) }} />
                 <span class="net-lv">Lv {bot.score.level}</span>
               </span>

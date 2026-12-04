@@ -41,6 +41,21 @@ If anything fails before this point, read [docs/dev/SETUP.md](docs/dev/SETUP.md)
 6. **Words matter.** Errors are typed and shown to people in plain sentences; the UI follows the kit's tokens and copy rules ([CONVENTIONS](docs/dev/CONVENTIONS.md)).
 7. **Never log or commit secrets.** Tokens are random, 32 bytes, hashed where persisted.
 
+## The merge gate
+
+`tools/gate.sh` is required before merge. It is one command that runs every check and says whether the tree is healthy; every step runs even after a failure, and any failed or missing step makes it exit non-zero.
+
+```sh
+tools/gate.sh --fast                              # a quick loop: case check, typecheck, lint, JS tests, cargo test
+tools/gate.sh --e2e --binary target/debug/mini    # the full gate, with the end-to-end scripts
+```
+
+`pnpm lint` runs the lint ratchet: Biome and clippy counts may fall but never rise. A fall also fails until it is recorded: when you fix some, run `pnpm lint --update` and commit `tools/lint-baseline.json` with your change, so the room you freed cannot be used again.
+
+The Rust version is pinned in `rust-toolchain.toml`, and CI installs exactly that version. The baseline's clippy counts depend on it, so a toolchain bump is its own commit: change the channel, run `pnpm lint --update` on macOS to re-record the clippy section, and commit both together with nothing else. (`--update` refuses to raise a count, so lints the new clippy adds are fixed in that same commit.)
+
+A new end-to-end script joins `tools/e2e/gate-list.txt` once it passes against the real binary, and is never removed without a recorded reason. CI runs the gate on macOS for every change.
+
 ## Making a change
 
 1. Read `docs/AGENTS.md` and `docs/CHANGE_REQUESTS.md`.

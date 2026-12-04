@@ -3,6 +3,8 @@
 // Approval requests are written on the bot's claim before a run waits on them.
 import { describe, expect, it } from "vitest";
 import { runTurn } from "../src/core/loop";
+import { findInterruptedRuns, OWNER_TIMEOUT_MS, resumeRun } from "../src/core/resume";
+import { createWorkerPlatform } from "../src/platform/worker";
 import {
   ADMISSION_GRACE_MS,
   admitDeadLetterRetry,
@@ -29,6 +31,7 @@ import {
   withoutConversationDeadLetters,
 } from "../src/core/bot-engine";
 import { AgentStore, K, MemoryKv, updateKvAtomic, type BotClaim } from "../src/core/store";
+import { queueScheduledRun, scheduledAdmission, scheduledRuns } from "../src/core/schedule-queue";
 import type { AgentPlatform, DeadLetterEntry, KvStore, WaitResult } from "../src/core/types";
 import worker from "../src/worker";
 import { FakePlatform, action, done, opts, text, tool } from "./fake";
@@ -401,6 +404,186 @@ async function letterIn(kv: Map<string, unknown>): Promise<DeadLetterEntry> {
   kv.set("conv:bot", workerBot());
   return pendingLetter(new MapKv(kv));
 }
+
+describe("scheduled admission through the worker", () => {
+  const trigger = { id: "t", kind: "schedule", label: "Check", enabled: true, prompt: "Check in." };
+
+  it.each(["before write", "after commit"])("recovers a Start whose initial run save throws %s", async (fault) => {
+    const { ctx, kv: data, models } = workerCtx(() => say("done"));
+    const kv = new MapKv(data);
+    const store = new AgentStore(kv);
+    data.set(K.conv("bot"), workerBot({ botTriggers: [trigger] }));
+    await queueScheduledRun(kv, { botId: "bot", triggerId: "t", label: "Check", scheduledAt: Date.now() - 60_000 });
+    const [row] = await scheduledRuns(kv, "bot");
+    const { runId } = scheduledAdmission(kv, row);
+    const cap = ctx.cap;
+    const failRunWrite = (afterCommit: boolean) => {
+      ctx.cap = async (name, op, args) => {
+        if (name === "storage.kv" && op === "compareExchange" && args.key === K.run(runId) && args.replacement.present) {
+          ctx.cap = cap;
+          if (afterCommit) await cap(name, op, args);
+          throw new Error("injected initial run save failure");
+        }
+        return cap(name, op, args);
+      };
+    };
+
+    const start = () => worker["agent.bot.work.v1"]({ op: "queue_start", botId: "bot", id: row.id }, ctx as never);
+    failRunWrite(fault === "after commit");
+    const first = await start().catch((error: unknown) => error);
+    const chat = await store.getConversation("bot");
+    expect(chat?.items).toEqual([
+      expect.objectContaining({ kind: "user", text: trigger.prompt }),
+      expect.objectContaining({ kind: "run", runId }),
+    ]);
+    expect(chat?.history).toHaveLength(1);
+    const committed = await store.getRun(runId);
+    if (fault === "before write") expect(committed).toBeUndefined();
+    else expect(committed).toMatchObject({ id: runId, status: "running" });
+    expect(await store.listRuns()).toEqual([]);
+    await expect(start()).rejects.toThrow(/already saved|active or interrupted/);
+    expect(models()).toBe(0);
+
+    const claim = await kv.get(K.lock("bot"));
+    expect(claim).toMatchObject({ id: runId, sealed: { reason: "turn_failed" } });
+    const recoveryStore = new AgentStore(createWorkerPlatform(ctx as never).store);
+    if (fault === "before write") {
+      failRunWrite(true);
+      await expect(recoveryStore.recoverBotLock("bot", claim)).rejects.toMatchObject({ detail: { reason: "reconcile_failed" } });
+      expect(await kv.get(K.lock("bot"))).toEqual(claim);
+      expect(await store.getRun(runId)).toMatchObject({ id: runId, status: "running" });
+    }
+    await expect(recoveryStore.recoverBotLock("bot", claim)).resolves.toBe(true);
+    const recovered = await store.getRun(runId);
+    expect(recovered).toMatchObject({ id: runId, prompt: trigger.prompt, status: "running" });
+    if (committed) expect(recovered).toEqual(committed);
+    expect(await store.listRuns()).toMatchObject([{ id: runId }]);
+    expect(await start()).toMatchObject({ started: false, reason: "gone" });
+    expect(await scheduledRuns(kv, "bot")).toEqual([]);
+    expect(await listDeadLetters(kv)).toEqual([]);
+    expect(first).toMatchObject({ detail: { reason: "initial_admission_unconfirmed", runId } });
+    expect(models()).toBe(0);
+
+    if (!recovered?.resume) throw new Error("The recovered run is missing its execution checkpoint.");
+    await findInterruptedRuns(store, recovered.resume.heartbeatAt + OWNER_TIMEOUT_MS + 1);
+    await expect(resumeRun(createWorkerPlatform(ctx as never), runId)).resolves.toMatchObject({ run: { id: runId, status: "done" } });
+    expect(models()).toBe(1);
+    expect((await store.getConversation("bot"))?.items).toEqual(chat?.items);
+  });
+
+  it("a Start that loses the bot claim cannot dead-letter the winning Start", async () => {
+    const claim = gate(), model = gate();
+    const winner = workerCtx(async () => { await model.wait(); return say("done"); });
+    const loser = workerCtx(() => say("unexpected"), winner.kv);
+    const kv = new MapKv(winner.kv);
+    const at = Date.now() - 60_000;
+    winner.kv.set(K.conv("bot"), workerBot({ botTriggers: [trigger] }));
+    await queueScheduledRun(kv, { botId: "bot", triggerId: "t", label: "Check", scheduledAt: at });
+    loser.ctx.hook = (cap, op, args) => {
+      if (cap === "storage.kv" && op === "compareExchange" && args.key === K.lock("bot")) {
+        loser.ctx.hook = undefined;
+        return claim.wait();
+      }
+    };
+    const input = { op: "queue_start", botId: "bot", id: `t@${at}` };
+    const losing = worker["agent.bot.work.v1"](input, loser.ctx as never);
+    const losingResult = losing.catch((error: unknown) => error);
+    await claim.reached;
+    const winning = worker["agent.bot.work.v1"](input, winner.ctx as never);
+    await model.reached;
+    claim.open();
+    try {
+      expect((await kv.get<BotClaim>(K.lock("bot")))?.initialRun).toBeUndefined();
+      expect(await losingResult).toMatchObject({ code: "conflict", detail: { reason: "chat_busy" } });
+      expect(await listDeadLetters(kv)).toEqual([]);
+    } finally {
+      model.open();
+      await winning;
+    }
+    expect(await winning).toMatchObject({ started: true, status: "done" });
+    expect(await scheduledRuns(kv, "bot")).toEqual([]);
+    expect(winner.models() + loser.models()).toBe(1);
+  });
+
+  it("a rate-limited Start rechecks for a partially admitted prompt under the bot claim", async () => {
+    const claim = gate();
+    const { ctx, kv: data, models } = workerCtx(() => say("unexpected"));
+    const kv = new MapKv(data);
+    const store = new AgentStore(kv);
+    const at = Date.now() - 60_000;
+    data.set(K.conv("bot"), workerBot({ botMaxRunsPerHour: 1, botTriggers: [{ ...trigger, limitPolicy: "wait" }] }));
+    data.set(K.botRate("bot"), [Date.now()]);
+    await queueScheduledRun(kv, { botId: "bot", triggerId: "t", label: "Check", scheduledAt: at });
+    const [row] = await scheduledRuns(kv, "bot");
+    const { runId } = scheduledAdmission(kv, row);
+    ctx.hook = (cap, op, args) => {
+      if (cap === "storage.kv" && op === "compareExchange" && args.key === K.lock("bot")) {
+        ctx.hook = undefined;
+        return claim.wait();
+      }
+    };
+    const start = worker["agent.bot.work.v1"]({ op: "queue_start", botId: "bot", id: row.id }, ctx as never);
+    const result = start.catch((error: unknown) => error);
+    await claim.reached;
+    try {
+      // Another attempt saved the prompt and left no run record.
+      await store.withBotRecordClaim("bot", () => store.modifyConversation("bot", (chat) => {
+        chat.items.push({ kind: "user", id: "msg", at, text: trigger.prompt }, { kind: "run", id: "item", at, runId });
+        chat.lastRunId = runId;
+        chat.lastStatus = "error";
+      }));
+    } finally {
+      claim.open();
+    }
+    expect(await result).toMatchObject({ code: "conflict", detail: { reason: "partially_admitted", id: row.id } });
+    expect(await listDeadLetters(kv)).toEqual([]);
+    expect(await scheduledRuns(kv, "bot")).toMatchObject([{ id: row.id, startRequested: true }]);
+    expect(models()).toBe(0);
+  });
+
+  it("a regular chat admits one heartbeat before its run record or watermark exists", async () => {
+    const chatWrite = gate(), runWrite = gate();
+    const winner = workerCtx(() => say("done"));
+    const loser = workerCtx(() => say("unexpected"), winner.kv);
+    const store = new AgentStore(new MapKv(winner.kv));
+    await store.saveConversation({ id: "chat", title: "Chat", createdAt: 1, updatedAt: 1, items: [], history: [] });
+    loser.ctx.hook = (cap, op, args) => {
+      if (cap === "storage.kv" && op === "compareExchange" && args.key === K.conv("chat")) {
+        loser.ctx.hook = undefined;
+        return chatWrite.wait();
+      }
+    };
+    winner.ctx.hook = (cap, op, args) => {
+      if (cap === "storage.kv" && op === "compareExchange" && args.key?.startsWith("run:")) {
+        winner.ctx.hook = undefined;
+        return runWrite.wait();
+      }
+    };
+    const at = Date.now() - 60_000;
+    const deliver = (ctx: typeof winner.ctx) => worker["agent.ask.v1"]({
+      prompt: "Check in.", conversationId: "chat", mustExist: true,
+      heartbeat: { routineId: "r", scheduledFor: at, by: "you" },
+    }, { ...ctx, actor: { kind: "app", appId: "dev.mini.recipes" } } as never);
+    const losing = deliver(loser.ctx);
+    const losingResult = losing.catch((error: unknown) => error);
+    await chatWrite.reached;
+    const winning = deliver(winner.ctx);
+    await runWrite.reached;
+    chatWrite.open();
+    try {
+      expect(await losingResult).toMatchObject({ status: "duplicate", duplicate: true });
+      expect(loser.models()).toBe(0);
+    } finally {
+      runWrite.open();
+      await winning;
+    }
+    expect(await winning).toMatchObject({ status: "done", text: "done" });
+    expect((await store.getConversation("chat"))?.items.filter((item) => item.kind === "user")).toHaveLength(1);
+    expect(winner.models()).toBe(1);
+    await expect(worker["agent.ask.v1"]({ prompt: "Manual follow-up", conversationId: "chat" }, winner.ctx as never)).resolves.toMatchObject({ status: "done" });
+    expect((await store.getConversation("chat"))?.items.filter((item) => item.kind === "user")).toHaveLength(2);
+  });
+});
 
 describe("dead-letter retries through the worker", () => {
   it("two retries asked for at once run the kept event once", async () => {
@@ -867,7 +1050,12 @@ describe("dead-letter retention fails closed: no fence or unresolved entry is ev
     await manyFences(kv);
     expect(await kv.get(K.botDlqFence("dlq_h"))).toMatchObject({ fenced: "dlq_h", reason: "evicted" });
     expect(await recoverTriggerIdempotency(kv, "bot", "evt", late, { decision: "rerun" })).toEqual({ status: "queued", deadLetterId: "dlq_h" });
-  });
+    // Explicit timeout: this test fills both caps through the real write path (MAX_DEAD_LETTERS ensures, then
+    // MAX_DEAD_LETTER_FENCES + 100 fences), about 800 full rewrites of a value that grows to 701 entries. Each
+    // product call is bounded by the caps (about 1 ms at the cap, measured at load 20); only the setup is quadratic.
+    // Measured 2026-11-24, 20 runs each: 696-1023 ms alone (load 11-22), 703-1456 ms beside `tools/gate.sh --fast`;
+    // it once passed 5000 ms under heavier load (open-items.md, admission-fencing row).
+  }, 20_000);
 
   it("deleting a bot's dead letters keeps every fence and fences the removed ids", () => {
     const cur = [held("dlq_a"), { ...held("dlq_b"), conversationId: "other" }, { fenced: "dlq_z", at: 1 }, { fencesPruned: 3 }];

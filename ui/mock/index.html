@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Mini</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="mock.css">
+</head>
+<body>
+  <a class="skip" href="#stage">Skip to content</a>
+  <div class="win" id="win" data-side="hidden">
+    <div class="lights" aria-hidden="true"><i></i><i></i><i></i></div>
+    <div class="edge" id="edge"></div>
+    <aside class="side" id="side" aria-label="Sidebar"></aside>
+    <main class="stage" id="stage" tabindex="-1"></main>
+  </div>
+  <div id="layers"></div>
+  <div id="toasts" role="status" aria-live="polite"></div>
+
+  <!-- Classic scripts, in order, so the mock opens straight from the file system with no build step. -->
+  <script src="shell.js"></script>
+  <script src="browser.js"></script>
+  <script src="agent.js"></script>
+</body>
+</html>

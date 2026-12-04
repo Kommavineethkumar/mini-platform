@@ -1,0 +1,166 @@
+{
+  "meta": {
+    "transport": "combo",
+    "link": "home",
+    "linkShape": {
+      "rttMs": 40,
+      "mbit": 20,
+      "lossPct": 0
+    },
+    "idleMs": 20000,
+    "startedAt": "2026-11-23T20:13:39.440Z",
+    "node": "v24.16.0"
+  },
+  "phases": {
+    "coldShell": {
+      "ms": 1105,
+      "upBytes": 4422,
+      "downBytes": 102371,
+      "newConns": 0
+    },
+    "open:dev.mini.notes": {
+      "ms": 486,
+      "upBytes": 2756,
+      "downBytes": 561994,
+      "newConns": 0
+    },
+    "open:dev.mini.files": {
+      "ms": 254,
+      "upBytes": 3031,
+      "downBytes": 36882,
+      "newConns": 0
+    },
+    "open:dev.mini.terminal": {
+      "ms": 926,
+      "upBytes": 9437,
+      "downBytes": 249412,
+      "newConns": 0
+    },
+    "open:dev.mini.agent": {
+      "ms": 37,
+      "upBytes": 0,
+      "downBytes": 34,
+      "newConns": 0
+    },
+    "terminalKeys": {
+      "ms": 4565,
+      "upBytes": 17984,
+      "downBytes": 5763,
+      "newConns": 0,
+      "echoMs": {
+        "n": 25,
+        "min": 53,
+        "median": 55,
+        "p95": 74,
+        "max": 84
+      }
+    },
+    "terminalBurst": {
+      "ms": 154,
+      "upBytes": 1514,
+      "downBytes": 8866,
+      "newConns": 0
+    },
+    "agentReply": {
+      "ms": 5197,
+      "upBytes": 79528,
+      "downBytes": 17302,
+      "newConns": 0,
+      "firstTextMs": 3268,
+      "lastTextMs": 5110
+    },
+    "settle": {
+      "ms": 5002,
+      "upBytes": 60388,
+      "downBytes": 9137,
+      "newConns": 0
+    },
+    "idle": {
+      "ms": 20002,
+      "upBytes": 645,
+      "downBytes": 319,
+      "newConns": 0,
+      "idleMs": 20000
+    },
+    "dropRestore": {
+      "ms": 17046,
+      "upBytes": 12605,
+      "downBytes": 354980,
+      "newConns": 1,
+      "cutMs": 5000,
+      "reachableMs": 243,
+      "terminalSelfRecovered": false,
+      "terminalAfterReloadMs": 1485
+    },
+    "warmShell": {
+      "ms": 381,
+      "upBytes": 2447,
+      "downBytes": 1205,
+      "newConns": 0
+    }
+  },
+  "errors": [],
+  "total": {
+    "upBytes": 196403,
+    "downBytes": 1351251,
+    "conns": 2,
+    "peakOpen": 1
+  },
+  "proxy": {
+    "connects": 2,
+    "streams": 167,
+    "cacheHits": 0,
+    "cacheBytes": 70932,
+    "wireUp": 173882,
+    "wireDown": 1319869,
+    "localRequests": 6,
+    "localBytes": 1644938
+  },
+  "model": [
+    {
+      "firstChunkAfterMs": 0,
+      "doneAfterMs": 1872
+    }
+  ],
+  "problems": [
+    "navigated to / at +64 ms",
+    "navigated to / at +69 ms",
+    "console: Failed to load resource: the server responded with a status of 404 (Not Found)",
+    "navigated to / at +786 ms",
+    "ws open /_relay/rpc at +875 ms",
+    "ws open /api/v1/events at +1048 ms",
+    "http 403 GET /api/v1/relay at +1154 ms",
+    "console: Failed to load resource: the server responded with a status of 403 (Forbidden)",
+    "ws open /api/v1/events at +1559 ms",
+    "ws open /_relay/rpc at +1602 ms",
+    "http 403 POST /api/v1/actions/invoke at +2042 ms",
+    "console: Failed to load resource: the server responded with a status of 403 (Forbidden)",
+    "ws open /_relay/rpc at +2196 ms",
+    "ws open /api/v1/ws/pty/pty_01a20a0b05f377e8bdf6164f1b127c5e at +2515 ms",
+    "http 403 POST /api/v1/actions/invoke at +4003 ms",
+    "console: Failed to load resource: the server responded with a status of 403 (Forbidden)",
+    "http 403 POST /api/v1/actions/invoke at +8032 ms",
+    "console: Failed to load resource: the server responded with a status of 403 (Forbidden)",
+    "ws close /api/v1/events at +42795 ms",
+    "ws close /_relay/rpc at +42795 ms",
+    "ws close /_relay/rpc at +42795 ms",
+    "ws close /api/v1/events at +42795 ms",
+    "ws close /_relay/rpc at +42795 ms",
+    "ws close /api/v1/ws/pty/pty_01a20a0b05f377e8bdf6164f1b127c5e at +42796 ms",
+    "ws open /api/v1/events at +43196 ms",
+    "ws open /api/v1/events at +43388 ms",
+    "ws open /_relay/rpc at +43446 ms",
+    "requestfailed: GET / net::ERR_ABORTED",
+    "ws open /_relay/rpc at +50206 ms",
+    "navigated to / at +53387 ms",
+    "ws open /_relay/rpc at +53492 ms",
+    "ws open /api/v1/events at +53686 ms",
+    "http 403 GET /api/v1/relay at +53810 ms",
+    "console: Failed to load resource: the server responded with a status of 403 (Forbidden)",
+    "ws open /_relay/rpc at +54106 ms",
+    "ws open /api/v1/ws/pty/pty_01a20a0b05f377e8bdf6164f1b127c5e at +54296 ms",
+    "navigated to / at +54846 ms",
+    "ws open /_relay/rpc at +54928 ms",
+    "ws open /api/v1/events at +55090 ms"
+  ]
+}

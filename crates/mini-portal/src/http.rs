@@ -24,6 +24,7 @@ use mini_contract::{ErrorCode, MiniError, MiniResult};
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::{json, Value};
+use sha2::Digest;
 use std::path::PathBuf;
 use std::sync::Arc;
 use tower_http::cors::{AllowOrigin, CorsLayer};
@@ -39,8 +40,8 @@ pub struct PortalState {
     pub(crate) inner: Arc<Inner>,
 }
 
-#[derive(Default)]
 pub(crate) struct Inner {
+    pub gateway_admission: crate::gateway_proxy::Admission,
     /// PHC hash used to keep login timing uniform for unknown emails.
     pub dummy_hash: std::sync::OnceLock<String>,
     /// Brute-force brake for login, register and invite preview.
@@ -51,6 +52,8 @@ pub(crate) struct Inner {
     pub federation: crate::federation::Federation,
     /// Where linked external reviews are read from (Prompt 39): a local simulator or nothing.
     pub review_provider: std::sync::RwLock<Option<Arc<dyn crate::service::external_review::ReviewProvider>>>,
+    /// The organisation knowledge repositories: one sync job per organisation at a time.
+    pub knowledge: Arc<crate::knowledge::jobs::Jobs>,
 }
 
 impl PortalState {
@@ -92,12 +95,23 @@ impl PortalState {
     }
 
     pub fn new(store: Store, blobs: PathBuf, public_url: Option<String>, self_serve: bool) -> Self {
+        // The knowledge folder sits next to the blob folder in the data folder.
+        let knowledge_root = blobs.parent().map_or_else(|| blobs.join("knowledge"), |data| data.join("knowledge"));
+        let inner = Inner {
+            dummy_hash: Default::default(),
+            limiter: Default::default(),
+            relay: Default::default(),
+            federation: Default::default(),
+            gateway_admission: Default::default(),
+            review_provider: Default::default(),
+            knowledge: Arc::new(crate::knowledge::jobs::Jobs::new(knowledge_root)),
+        };
         Self {
             store,
             blobs,
             public_url,
             self_serve,
-            inner: Arc::new(Inner::default()),
+            inner: Arc::new(inner),
         }
     }
 }
@@ -112,8 +126,19 @@ impl From<MiniError> for ApiError {
     }
 }
 
+fn too_large_response(message: impl Into<String>, detail: Option<Value>) -> Response {
+    let body = json!({"error": {"code": "too_large", "message": message.into(), "detail": detail}});
+    (StatusCode::PAYLOAD_TOO_LARGE, Json(body)).into_response()
+}
+
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
+        if service::project_transfer::is_too_large(&self.0)
+            || collab::is_too_large(&self.0)
+            || messages::is_too_large(&self.0)
+        {
+            return too_large_response(self.0.message, self.0.detail);
+        }
         let status = StatusCode::from_u16(self.0.code.http_status())
             .unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
         if status.is_server_error() {
@@ -134,11 +159,15 @@ type ApiResult<T = Json<Value>> = Result<T, ApiError>;
 pub struct JsonIn<T>(pub T);
 
 impl<S: Send + Sync, T: DeserializeOwned> FromRequest<S> for JsonIn<T> {
-    type Rejection = ApiError;
+    type Rejection = Response;
     async fn from_request(req: Request, state: &S) -> Result<Self, Self::Rejection> {
         match Json::<T>::from_request(req, state).await {
             Ok(Json(v)) => Ok(JsonIn(v)),
-            Err(e) => Err(ApiError(MiniError::invalid(e.body_text()))),
+            Err(e) if e.status() == StatusCode::PAYLOAD_TOO_LARGE => Err(too_large_response(
+                e.body_text(),
+                Some(json!({"code": "body_too_large"})),
+            )),
+            Err(e) => Err(ApiError(MiniError::invalid(e.body_text())).into_response()),
         }
     }
 }
@@ -200,14 +229,7 @@ impl FromRequestParts<PortalState> for MaybeAuth {
 async fn authenticate_parts(parts: &Parts, state: &PortalState) -> Result<Caller, ApiError> {
     let raw = bearer_token(&parts.headers)
         .ok_or_else(|| MiniError::new(ErrorCode::Unauthenticated, "Sign in to continue."))?;
-    let (caller, stale) = state
-        .store
-        .read(move |tx| service::authenticate(tx, &raw))
-        .await?;
-    if stale {
-        let c = caller.clone();
-        state.store.write(move |tx| service::touch(tx, &c)).await?;
-    }
+    let (caller, _) = state.store.authenticate_cached(&raw).await?;
     Ok(caller)
 }
 
@@ -235,10 +257,21 @@ impl FromRequestParts<PortalState> for AuthAllowPending {
     }
 }
 
-async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> MiniResult<T> {
+pub(crate) async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> MiniResult<T> {
     tokio::task::spawn_blocking(f)
         .await
         .map_err(|e| MiniError::internal(format!("worker failed: {e}")))
+}
+
+fn argon2_semaphore() -> &'static tokio::sync::Semaphore {
+    static SEM: std::sync::OnceLock<tokio::sync::Semaphore> = std::sync::OnceLock::new();
+    SEM.get_or_init(|| {
+        let permits = std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(4)
+            .clamp(2, 8);
+        tokio::sync::Semaphore::new(permits)
+    })
 }
 
 pub(crate) async fn hash_password(password: String) -> MiniResult<String> {
@@ -247,6 +280,10 @@ pub(crate) async fn hash_password(password: String) -> MiniResult<String> {
             "Password must be at least 8 characters.",
         ));
     }
+    let _permit = argon2_semaphore()
+        .acquire()
+        .await
+        .map_err(|_| MiniError::internal("password worker unavailable"))?;
     blocking(move || {
         use argon2::PasswordHasher;
         argon2::Argon2::default()
@@ -258,6 +295,10 @@ pub(crate) async fn hash_password(password: String) -> MiniResult<String> {
 }
 
 async fn verify_password(password: String, hash: String) -> MiniResult<bool> {
+    let _permit = argon2_semaphore()
+        .acquire()
+        .await
+        .map_err(|_| MiniError::internal("password worker unavailable"))?;
     blocking(move || {
         use argon2::PasswordVerifier;
         argon2::Argon2::default()
@@ -319,6 +360,7 @@ pub fn router(state: PortalState) -> Router {
 
     let api = Router::new()
         .route("/health", get(health))
+        .route("/ready", get(ready))
         .route(
             "/auth/register",
             post(register).route_layer(middleware::from_fn_with_state(
@@ -396,7 +438,11 @@ pub fn router(state: PortalState) -> Router {
         )
         .route("/projects/{p}/summary", get(project_summary))
         .route("/projects/{p}/export", get(preview_project_export).post(export_project))
-        .route("/workspaces/{ws}/project-imports", post(import_project))
+        .route(
+            "/workspaces/{ws}/project-imports",
+            post(import_project)
+                .layer(DefaultBodyLimit::max(service::project_transfer::MAX_IMPORT_BODY_BYTES)),
+        )
         .route("/projects/{p}/search", get(project_search))
         .route(
             "/projects/{p}/milestones",
@@ -676,6 +722,7 @@ pub fn router(state: PortalState) -> Router {
         .merge(p39_external_review::routes())
         .merge(p34_check_digests::routes())
         .merge(p32_document_review::routes())
+        .merge(knowledge::routes())
         .merge(crate::federation::share::api())
         .fallback(not_found);
 
@@ -697,9 +744,8 @@ async fn rate_limit(
     req: Request,
     next: Next,
 ) -> Response {
-    let limits = s.inner.limiter.limits();
-    if limits.enabled {
-        let client = client_key(&req, limits.trust_proxy);
+    if s.inner.limiter.is_enabled() {
+        let client = client_key(&req, s.inner.limiter.trust_proxy());
         if let Err(limited) = s.inner.limiter.check(class, &client) {
             return limited.into_response();
         }
@@ -735,6 +781,13 @@ async fn health() -> Json<Value> {
     Json(
         json!({"ok": true, "service": "mini-portal", "version": env!("CARGO_PKG_VERSION"), "api": "v1"}),
     )
+}
+
+async fn ready(State(s): State<PortalState>) -> (StatusCode, [(HeaderName, &'static str); 1], Json<Value>) {
+    let probe = s.store.write(|_| Ok(()));
+    let ok = matches!(tokio::time::timeout(std::time::Duration::from_secs(1), probe).await, Ok(Ok(())));
+    let status = if ok { StatusCode::OK } else { StatusCode::SERVICE_UNAVAILABLE };
+    (status, [(axum::http::header::CACHE_CONTROL, "no-store")], Json(json!({"ok": ok})))
 }
 
 /// Runs `f(tx, user)` in a write transaction.
@@ -1516,6 +1569,84 @@ async fn my_access_notices(State(s): State<PortalState>, Auth(c): Auth) -> ApiRe
 }
 // ---------------------------------------------------------------- packages
 
+pub(crate) fn store_package_blob(blobs: &std::path::Path, digest: &str, bytes: &[u8]) -> std::io::Result<()> {
+    #[cfg(not(windows))]
+    use std::fs::rename as rename_package_blob;
+    use std::fs::{self, File, OpenOptions};
+    use std::io::{self, Read, Write};
+
+    // Use an absolute, verbatim path for the Win32 rename below.
+    #[cfg(windows)]
+    let canonical_blobs = blobs.canonicalize()?;
+    #[cfg(windows)]
+    let blobs = canonical_blobs.as_path();
+
+    let path = blobs.join(digest);
+    let write_blob = match fs::symlink_metadata(&path) {
+        Ok(metadata) => {
+            let invalid_blob = || {
+                io::Error::new(io::ErrorKind::InvalidData, "existing package blob does not match upload")
+            };
+            let expected_size = bytes.len() as u64;
+            if !metadata.is_file() || metadata.len() != expected_size {
+                return Err(invalid_blob());
+            }
+            let mut file = File::open(&path)?;
+            let mut checksum = sha2::Sha256::new();
+            let size = io::copy(&mut (&mut file).take(expected_size + 1), &mut checksum)?;
+            if size != expected_size || hex::encode(checksum.finalize()) != digest {
+                return Err(invalid_blob());
+            }
+            #[cfg(unix)]
+            file.sync_all()?;
+            // Windows uses a write-through rename to persist the directory entry.
+            cfg!(windows)
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => true,
+        Err(e) => return Err(e),
+    };
+
+    if write_blob {
+        let tmp = blobs.join(format!(".{digest}.{}.tmp", mini_contract::new_id("up")));
+        let mut file = OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+        let written = file.write_all(bytes).and_then(|()| file.sync_all());
+        drop(file);
+        let stored = written.and_then(|()| rename_package_blob(&tmp, &path));
+        if stored.is_err() {
+            let _ = fs::remove_file(&tmp);
+        }
+        stored?;
+    }
+
+    #[cfg(unix)]
+    {
+        File::open(blobs)?.sync_all()?;
+        // The portal may have just created the blobs directory on startup.
+        File::open(blobs.join(".."))?.sync_all()?;
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn rename_package_blob(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn MoveFileExW(from: *const u16, to: *const u16, flags: u32) -> i32;
+    }
+    const MOVEFILE_REPLACE_EXISTING: u32 = 0x1;
+    const MOVEFILE_WRITE_THROUGH: u32 = 0x8;
+    let from: Vec<_> = from.as_os_str().encode_wide().chain([0]).collect();
+    let to: Vec<_> = to.as_os_str().encode_wide().chain([0]).collect();
+    let flags = MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH;
+    // SAFETY: Both paths are NUL-terminated and stay alive through the call.
+    if unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), flags) } == 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(())
+}
+
 /// Scans, stores the blob (content-addressed) and records the version + listing.
 pub(crate) async fn publish_bytes(
     s: &PortalState,
@@ -1543,20 +1674,11 @@ pub(crate) async fn publish_bytes(
             .read(move |tx| packages::check_publish(tx, &u, &r, &i))
             .await?;
     }
-    let path = s.blobs.join(&result.sha256);
-    if tokio::fs::metadata(&path).await.is_err() {
-        let tmp = s.blobs.join(format!(
-            ".{}.{}.tmp",
-            result.sha256,
-            mini_contract::new_id("up")
-        ));
-        tokio::fs::write(&tmp, &bytes)
-            .await
-            .map_err(|e| MiniError::internal(format!("cannot store package: {e}")))?;
-        tokio::fs::rename(&tmp, &path)
-            .await
-            .map_err(|e| MiniError::internal(format!("cannot store package: {e}")))?;
-    }
+    // Persist the blob and its name before making the version visible in SQLite.
+    let (scanned, blobs) = (result.clone(), s.blobs.clone());
+    blocking(move || store_package_blob(&blobs, &scanned.sha256, &bytes))
+        .await?
+        .map_err(|e| MiniError::internal(format!("cannot store package: {e}")))?;
     let u = user.clone();
     s.store
         .write(move |tx| packages::publish(tx, &u, &result, input))
@@ -1642,6 +1764,7 @@ async fn list_versions(
 async fn download(
     State(s): State<PortalState>,
     Auth(c): Auth,
+    headers: HeaderMap,
     Path((id, v)): Path<(String, String)>,
 ) -> Result<Response, ApiError> {
     let user = c.user.clone();
@@ -1652,6 +1775,20 @@ async fn download(
         .await?;
     if !row.blob_key.chars().all(|ch| ch.is_ascii_hexdigit()) {
         return Err(MiniError::internal("corrupt blob key").into());
+    }
+    let etag = format!("\"{}\"", row.sha256);
+    if headers
+        .get(header::IF_NONE_MATCH)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|inm| inm == etag || inm.trim_matches('"') == row.sha256)
+    {
+        return Ok(Response::builder()
+            .status(StatusCode::NOT_MODIFIED)
+            .header(header::ETAG, etag)
+            .header(header::CACHE_CONTROL, "private, max-age=3600")
+            .header("x-mini-sha256", row.sha256)
+            .body(Body::empty())
+            .map_err(|e| MiniError::internal(e.to_string()))?);
     }
     let bytes = tokio::fs::read(s.blobs.join(&row.blob_key))
         .await
@@ -1670,6 +1807,8 @@ async fn download(
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, "application/zip")
         .header(header::CONTENT_DISPOSITION, disposition)
+        .header(header::ETAG, etag)
+        .header(header::CACHE_CONTROL, "private, max-age=3600")
         .header("x-mini-sha256", row.sha256)
         .body(Body::from(bytes))
         .map_err(|e| MiniError::internal(e.to_string()))?)
@@ -1891,12 +2030,37 @@ async fn effective_template(
     ))
 }
 
+fn etag_json_response(headers: &HeaderMap, value: Value) -> Result<Response, ApiError> {
+    let body = serde_json::to_vec(&value).map_err(|e| ApiError(MiniError::internal(e.to_string())))?;
+    let digest = sha2::Sha256::digest(&body);
+    let etag = format!("\"{}\"", hex::encode(&digest[..12]));
+    if let Some(inm) = headers.get(header::IF_NONE_MATCH).and_then(|v| v.to_str().ok()) {
+        if inm.split(',').map(str::trim).any(|tag| tag == "*" || tag == etag || tag.strip_prefix("W/") == Some(etag.as_str())) {
+            return Ok(Response::builder()
+                .status(StatusCode::NOT_MODIFIED)
+                .header(header::ETAG, etag)
+                .header(header::CACHE_CONTROL, "private, no-cache")
+                .body(Body::empty())
+                .unwrap());
+        }
+    }
+    Ok(Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::ETAG, etag)
+        .header(header::CACHE_CONTROL, "private, no-cache")
+        .body(Body::from(body))
+        .unwrap())
+}
+
 async fn effective_policy(
     State(s): State<PortalState>,
     Auth(c): Auth,
     Path(org): Path<String>,
-) -> ApiResult {
-    read!(s, c, |tx, u| admin::effective_policy(tx, u, &org))
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    let val = s.store.read(move |tx| admin::effective_policy(tx, &c.user, &org)).await?;
+    etag_json_response(&headers, val)
 }
 
 async fn list_skills(
@@ -1904,12 +2068,14 @@ async fn list_skills(
     Auth(c): Auth,
     Path(org): Path<String>,
     Q(q): Q<SkillScopeQ>,
-) -> ApiResult {
-    if q.workspace.is_some() || q.project.is_some() {
-        read!(s, c, |tx, u| service::skills::list_effective(tx, u, &org, q.workspace.as_deref(), q.project.as_deref()))
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    let val = if q.workspace.is_some() || q.project.is_some() {
+        s.store.read(move |tx| service::skills::list_effective(tx, &c.user, &org, q.workspace.as_deref(), q.project.as_deref())).await?
     } else {
-        read!(s, c, |tx, u| service::skills::list(tx, u, &org))
-    }
+        s.store.read(move |tx| service::skills::list(tx, &c.user, &org)).await?
+    };
+    etag_json_response(&headers, val)
 }
 
 #[derive(Deserialize, Default)]
@@ -2097,14 +2263,24 @@ async fn x_api_key_as_bearer(mut req: Request, next: Next) -> Response {
     next.run(req).await
 }
 
+impl FromRequest<PortalState> for crate::gateway_proxy::GatewayJson {
+    type Rejection = Response;
+
+    async fn from_request(req: Request, state: &PortalState) -> Result<Self, Self::Rejection> {
+        let permit = state.inner.gateway_admission.acquire_preflight().map_err(|e| ApiError(e).into_response())?;
+        let JsonIn(body) = JsonIn::<Value>::from_request(req, state).await?;
+        Ok(Self(body, permit))
+    }
+}
+
 /// `POST /orgs/{org}/gateway/v1/messages`: the org's Anthropic provider, same wire format, metered.
-async fn gateway_messages(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, headers: HeaderMap, JsonIn(b): JsonIn<Value>) -> Result<Response, ApiError> {
-    Ok(crate::gateway_proxy::handle(s.store.clone(), c.user, org, service::gateway::Wire::Anthropic, headers, b).await?)
+async fn gateway_messages(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, headers: HeaderMap, b: crate::gateway_proxy::GatewayJson) -> Result<Response, ApiError> {
+    Ok(crate::gateway_proxy::handle(s.store.clone(), s.inner.gateway_admission.clone(), c.user, org, service::gateway::Wire::Anthropic, headers, b).await?)
 }
 
 /// `POST /orgs/{org}/gateway/v1/chat/completions`: the org's OpenAI or OpenAI-compatible provider, metered.
-async fn gateway_chat_completions(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, headers: HeaderMap, JsonIn(b): JsonIn<Value>) -> Result<Response, ApiError> {
-    Ok(crate::gateway_proxy::handle(s.store.clone(), c.user, org, service::gateway::Wire::OpenAi, headers, b).await?)
+async fn gateway_chat_completions(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, headers: HeaderMap, b: crate::gateway_proxy::GatewayJson) -> Result<Response, ApiError> {
+    Ok(crate::gateway_proxy::handle(s.store.clone(), s.inner.gateway_admission.clone(), c.user, org, service::gateway::Wire::OpenAi, headers, b).await?)
 }
 
 async fn list_bots(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {
@@ -2929,12 +3105,13 @@ async fn org_events(
             q.since.or(last_event_id),
         )
         .await;
-        let mut res = axum::response::sse::Sse::new(stream).into_response();
-        res.headers_mut()
-            .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
-        res.headers_mut()
-            .insert("x-accel-buffering", HeaderValue::from_static("no"));
-        return Ok(res);
+        return Ok(Response::builder()
+            .status(StatusCode::OK)
+            .header(header::CONTENT_TYPE, "text/event-stream; charset=utf-8")
+            .header(header::CACHE_CONTROL, "no-cache")
+            .header("x-accel-buffering", "no")
+            .body(Body::from_stream(stream))
+            .map_err(|e| MiniError::internal(e.to_string()))?);
     }
     let Some(since) = q.since else {
         // No cursor: nothing to replay, just say where "now" is.
@@ -2960,15 +3137,6 @@ struct CollabQ {
     since: Option<i64>,
 }
 
-/// Over a room limit: `413 too_large`. Everything else keeps its contract status.
-fn collab_error(e: MiniError) -> Result<Response, ApiError> {
-    if !collab::is_too_large(&e) {
-        return Err(ApiError(e));
-    }
-    let body = json!({"error": {"code": "too_large", "message": e.message, "detail": e.detail}});
-    Ok((StatusCode::PAYLOAD_TOO_LARGE, Json(body)).into_response())
-}
-
 async fn collab_load(
     State(s): State<PortalState>,
     Auth(c): Auth,
@@ -2983,18 +3151,21 @@ async fn collab_ops(
     Auth(c): Auth,
     Path(p): Path<collab::RoomPath>,
     JsonIn(b): JsonIn<collab::OpsIn>,
-) -> Result<Response, ApiError> {
+) -> ApiResult {
     let user = c.user;
-    match s.store.write(move |tx| collab::send(tx, &user, &p, b)).await {
-        Ok((answer, event)) => {
-            // After the commit, like audit-born events: a rolled-back change is never announced.
-            if let Some(event) = event {
-                s.events().publish_collab_ops(event);
-            }
-            Ok(Json(answer).into_response())
-        }
-        Err(e) => collab_error(e),
-    }
+    let answer = s
+        .store
+        .write_after_commit(
+            move |tx| collab::send(tx, &user, &p, b),
+            |hub, (answer, event)| {
+                if let Some(event) = event {
+                    hub.publish_collab_ops(event);
+                }
+                answer
+            },
+        )
+        .await?;
+    Ok(Json(answer))
 }
 
 async fn collab_presence(
@@ -3002,15 +3173,11 @@ async fn collab_presence(
     Auth(c): Auth,
     Path(p): Path<collab::RoomPath>,
     JsonIn(b): JsonIn<Value>,
-) -> Result<Response, ApiError> {
+) -> ApiResult {
     let user = c.user;
-    match s.store.read(move |tx| collab::presence(tx, &user, &p, b)).await {
-        Ok(event) => {
-            s.events().publish_collab_presence(event);
-            Ok(Json(json!({"ok": true})).into_response())
-        }
-        Err(e) => collab_error(e),
-    }
+    let event = s.store.read(move |tx| collab::presence(tx, &user, &p, b)).await?;
+    s.events().publish_collab_presence(event);
+    Ok(Json(json!({"ok": true})))
 }
 
 async fn collab_delete(
@@ -3025,18 +3192,6 @@ async fn collab_delete(
 
 use crate::service::messages;
 
-/// Over a message limit: `413 too_large`, like a room. Everything else keeps its contract status.
-fn messages_answer(r: MiniResult<Value>) -> Result<Response, ApiError> {
-    match r {
-        Ok(v) => Ok(Json(v).into_response()),
-        Err(e) if messages::is_too_large(&e) => {
-            let body = json!({"error": {"code": "too_large", "message": e.message, "detail": e.detail}});
-            Ok((StatusCode::PAYLOAD_TOO_LARGE, Json(body)).into_response())
-        }
-        Err(e) => Err(ApiError(e)),
-    }
-}
-
 async fn list_conversations(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, Q(q): Q<messages::ListQ>) -> ApiResult {
     read!(s, c, |tx, u| messages::list(tx, u, &org, q))
 }
@@ -3046,10 +3201,9 @@ async fn create_conversation(
     Auth(c): Auth,
     Path(org): Path<String>,
     JsonIn(b): JsonIn<messages::ConversationIn>,
-) -> Result<Response, ApiError> {
-    let user = c.user;
+) -> ApiResult {
     let fed = s.federation().ctx();
-    messages_answer(s.store.write(move |tx| messages::create(tx, &user, &org, b, &fed)).await)
+    write!(s, c, |tx, u| messages::create(tx, u, &org, b, &fed))
 }
 
 async fn get_conversation(State(s): State<PortalState>, Auth(c): Auth, Path((org, id)): Path<(String, String)>) -> ApiResult {
@@ -3070,19 +3224,24 @@ async fn send_message(
     Auth(c): Auth,
     Path((org, id)): Path<(String, String)>,
     JsonIn(b): JsonIn<messages::MessageIn>,
-) -> Result<Response, ApiError> {
+) -> ApiResult {
     let user = c.user;
     let fed = s.federation().ctx();
-    let sent = s.store.write(move |tx| messages::send(tx, &user, &org, &id, b, &fed)).await;
-    messages_answer(sent.map(|(answer, event)| {
-        // After the commit: a rolled-back message is never announced, and a retried one is not announced twice.
-        if let Some(event) = event {
-            s.events().publish_message_created(event);
-            // Anything it queued for outside the org goes now rather than at the next tick.
-            s.federation().wake();
-        }
-        answer
-    }))
+    let inner = s.inner;
+    let answer = s
+        .store
+        .write_after_commit(
+            move |tx| messages::send(tx, &user, &org, &id, b, &fed),
+            move |hub, (answer, event)| {
+                if let Some(event) = event {
+                    hub.publish_message_created(event);
+                    inner.federation.wake();
+                }
+                answer
+            },
+        )
+        .await?;
+    Ok(Json(answer))
 }
 
 async fn read_conversation(
@@ -3100,15 +3259,150 @@ async fn conversation_members_change(
     Auth(c): Auth,
     Path((org, id)): Path<(String, String)>,
     JsonIn(b): JsonIn<messages::MembersIn>,
-) -> Result<Response, ApiError> {
-    let user = c.user;
+) -> ApiResult {
     let fed = s.federation().ctx();
-    messages_answer(s.store.write(move |tx| messages::members(tx, &user, &org, &id, b, &fed)).await)
+    write!(s, c, |tx, u| messages::members(tx, u, &org, &id, b, &fed))
 }
 
 async fn mailbox(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, Q(q): Q<messages::MailboxQ>) -> ApiResult {
     let fed = s.federation().ctx();
     read!(s, c, |tx, u| messages::mailbox(tx, u, &org, q, &fed))
+}
+
+#[cfg(test)]
+#[test]
+fn a_full_write_queue_sheds_load_and_readiness_recovers() {
+    use crate::collaboration_tests::common::start;
+    use std::future::Future;
+    use std::pin::pin;
+    use std::task::Context;
+
+    let portal = start();
+    let state = portal.portal.as_ref().unwrap().state();
+    assert_eq!(portal.get("/ready", "").0, 200);
+    portal.rt.block_on(async {
+        let (release, wait) = std::sync::mpsc::channel();
+        let (entered, active) = tokio::sync::oneshot::channel();
+        let mut blocker = pin!(state.store.write(move |_| {
+            let _ = entered.send(());
+            let _ = wait.recv();
+            Ok(())
+        }));
+        let mut cx = Context::from_waker(futures_util::task::noop_waker_ref());
+        assert!(blocker.as_mut().poll(&mut cx).is_pending());
+        active.await.unwrap();
+        let mut backlog: Vec<_> = (0..crate::store::WRITE_BACKLOG).map(|_| Box::pin(state.store.write(|_| Ok(())))).collect();
+        for job in &mut backlog {
+            assert!(job.as_mut().poll(&mut cx).is_pending());
+        }
+
+        let mut excess = pin!(state.store.write(|_| -> MiniResult<()> { panic!("rejected write ran") }));
+        let std::task::Poll::Ready(Err(error)) = excess.as_mut().poll(&mut cx) else { panic!("queue accepted excess work") };
+        let response = ApiError(error).into_response();
+        assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(response.headers()[axum::http::header::RETRY_AFTER], "1");
+        assert_eq!(ready(State(state.clone())).await.0, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(health().await.0["ok"], true);
+
+        release.send(()).unwrap();
+        blocker.await.unwrap();
+        for job in backlog {
+            job.await.unwrap();
+        }
+    });
+    assert_eq!(portal.get("/ready", "").0, 200);
+}
+
+#[cfg(test)]
+#[test]
+fn cancelled_message_and_collab_handlers_still_publish_committed_events_in_order() {
+    use crate::collaboration_tests::common::{start, world};
+    use std::future::Future;
+    use std::pin::pin;
+    use std::task::Context;
+
+    let p = start();
+    let w = world(&p);
+    let state = p.portal.as_ref().unwrap().state();
+    let conversations = format!("/orgs/{}/conversations", w.org);
+    let conversation = p.ok(p.post(
+        &conversations,
+        &w.op,
+        json!({"kind": "channel", "title": "Engineering", "scope": {"kind": "workspace", "id": w.eng}}),
+    ));
+    let id = conversation["conversation"]["id"].as_str().unwrap();
+    let messages = format!("{conversations}/{id}/messages");
+    let room = collab::RoomPath {
+        org: w.org.clone(),
+        scope_kind: "workspace".into(),
+        scope_id: w.eng.clone(),
+        app_id: "dev.mini.teamboard".into(),
+        room: "board".into(),
+    };
+    let room_url = format!(
+        "/orgs/{}/collab/workspace/{}/dev.mini.teamboard/board",
+        w.org, w.eng
+    );
+    let message = json!({"body": "queued message", "clientId": "cancelled"});
+    let ops = json!({"ops": [{"op": "set", "id": "card", "value": 1, "ifSeq": 0}]});
+    let head = state.events().head(&w.org);
+
+    p.rt.block_on(async {
+        let (caller, _) = state.store.authenticate_cached(&w.op).await.unwrap();
+        let (release, wait) = std::sync::mpsc::channel();
+        let mut blocker = pin!(state.store.write(move |_| {
+            let _ = wait.recv();
+            Ok(())
+        }));
+        let mut cx = Context::from_waker(futures_util::task::noop_waker_ref());
+        assert!(blocker.as_mut().poll(&mut cx).is_pending());
+
+        // Poll each handler once to queue its write behind the blocker, then drop its response future.
+        assert!(pin!(send_message(
+            State(state.clone()),
+            Auth(caller.clone()),
+            Path((w.org.clone(), id.to_owned())),
+            JsonIn(serde_json::from_value(message.clone()).unwrap()),
+        ))
+        .poll(&mut cx)
+        .is_pending());
+        assert!(pin!(collab_ops(
+            State(state.clone()),
+            Auth(caller),
+            Path(room),
+            JsonIn(serde_json::from_value(ops.clone()).unwrap()),
+        ))
+        .poll(&mut cx)
+        .is_pending());
+
+        release.send(()).unwrap();
+        // The writer drains the two queued mutations before it reaches this write.
+        state.store.write(|_| Ok(())).await.unwrap();
+    });
+
+    let history = p.ok(p.get(&messages, &w.op));
+    assert_eq!(history["messages"].as_array().unwrap().len(), 1);
+    assert_eq!(history["messages"][0]["body"], "queued message");
+    assert_eq!(p.ok(p.get(&room_url, &w.op))["entries"]["card"]["value"], 1);
+
+    let feed = format!("/orgs/{}/events?since={head}", w.org);
+    let committed = p.ok(p.get(&feed, &w.op));
+    let events = committed["events"].as_array().unwrap();
+    let kinds: Vec<_> = events
+        .iter()
+        .map(|event| event["type"].as_str().unwrap())
+        .collect();
+    assert_eq!(kinds, ["message.created", "collab.ops"]);
+    assert_eq!(events[0]["data"]["message"], history["messages"][0]);
+    assert_eq!(events[1]["data"]["ops"][0]["value"], 1);
+
+    assert_eq!(
+        p.ok(p.post(&messages, &w.op, message))["message"],
+        history["messages"][0]
+    );
+    let retry = p.ok(p.post(&format!("{room_url}/ops"), &w.op, ops));
+    assert_eq!(retry["rejected"][0]["code"], "conflict");
+    assert_eq!(p.ok(p.get(&feed, &w.op)), committed);
 }
 
 // ---------------------------------------------------------------- shared snapshots
@@ -3308,6 +3602,7 @@ async fn step_deliverable(
     write!(s, c, |tx, u| service::deliverable::step(tx, u, &id, &step, b))
 }
 
+mod knowledge;
 mod p32_document_review;
 mod p34_check_digests;
 mod p59_blocked_escalation;

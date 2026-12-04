@@ -77,8 +77,18 @@ impl Resolver for GuardedResolver {
     }
 }
 
-/// The agent every federation request uses, with the whole request bounded by `timeout`.
+/// The agent every federation request uses, cached and pooled by `(allow_local, timeout_ms)`.
 pub fn agent(allow_local: bool, timeout: Duration) -> ureq::Agent {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    static AGENTS: OnceLock<Mutex<HashMap<(bool, u64), ureq::Agent>>> = OnceLock::new();
+    let key = (allow_local, timeout.as_millis() as u64);
+    let cache = AGENTS.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Ok(g) = cache.lock() {
+        if let Some(a) = g.get(&key) {
+            return a.clone();
+        }
+    }
     let config = ureq::Agent::config_builder()
         .http_status_as_error(false)
         .https_only(!allow_local)
@@ -88,7 +98,13 @@ pub fn agent(allow_local: bool, timeout: Duration) -> ureq::Agent {
         .timeout_global(Some(timeout))
         .max_response_header_size(16 * 1024)
         .build();
-    ureq::Agent::with_parts(config, DefaultConnector::new(), GuardedResolver { allow_local, inner: DefaultResolver::default() })
+    let a = ureq::Agent::with_parts(config, DefaultConnector::new(), GuardedResolver { allow_local, inner: DefaultResolver::default() });
+    if let Ok(mut g) = cache.lock() {
+        if g.len() < 32 {
+            g.insert(key, a.clone());
+        }
+    }
+    a
 }
 
 #[cfg(test)]

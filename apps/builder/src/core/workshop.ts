@@ -39,6 +39,7 @@ export interface Fixture {
 
 export interface FixtureStep { action: string; ok: boolean; output?: unknown; error?: string }
 export interface FixtureRun { fixture: string; passed: boolean; steps: FixtureStep[] }
+export type FixtureReplay = (config: PreviewConfig, fixture: Fixture) => Promise<FixtureRun>;
 
 /** One requested capability as the reviewer sees it, compared with the approved version. */
 export interface CapabilityLine extends Review {
@@ -193,20 +194,28 @@ export function fixturePreviewConfig(d: Draft, fixture: Pick<Fixture, "kv">): Pr
   return previewConfig(d, { theme: "light", endpointUp: false, kv: clone(fixture.kv ?? {}) });
 }
 
-/** Boot a draft in the sandboxed preview runtime with fixture data. Used for the author's run and teammates' try-outs. */
+/** In-process fixture entry point for Node callers. */
 export function bootFixture(d: Draft, fixture: Pick<Fixture, "kv">, env: Partial<PreviewEnv> = {}): PreviewApi {
-  return previewRuntime(fixturePreviewConfig(d, fixture), { post: () => {}, globals: {}, onMessage: () => {}, ...env });
+  return bootFixtureConfig(fixturePreviewConfig(d, fixture), env);
+}
+
+export function bootFixtureConfig(config: PreviewConfig, env: Partial<PreviewEnv> = {}): PreviewApi {
+  return previewRuntime(config, { post: () => {}, globals: {}, onMessage: () => {}, ...env });
 }
 
 /** Run every fixture step in the preview. Passes when every step returns without an error. */
 export async function runOnFixture(d: Draft, fixture: Fixture): Promise<FixtureRun> {
   const api = bootFixture(d, fixture);
+  return runFixtureSteps(fixture, (action, input) => api.run(action, input ?? {}));
+}
+
+export async function runFixtureSteps(fixture: Fixture, run: PreviewApi["run"]): Promise<FixtureRun> {
   const steps: FixtureStep[] = [];
   for (const s of fixture.steps) {
     try {
-      steps.push({ action: s.action, ok: true, output: await api.run(s.action, s.input ?? {}) });
+      steps.push({ action: s.action, ok: true, output: await run(s.action, s.input) });
     } catch (e) {
-      steps.push({ action: s.action, ok: false, error: (e as Error).message || String(e) });
+      steps.push({ action: s.action, ok: false, error: e instanceof Error ? e.message : String(e) });
     }
   }
   return { fixture: fixture.name, passed: steps.length > 0 && steps.every((s) => s.ok), steps };
@@ -402,9 +411,13 @@ export class PrivateCatalog {
    * installed and the preview has no route to live project data.
    */
   tryOut(id: string, person: string, fixture: Pick<Fixture, "kv"> = {}, env: Partial<PreviewEnv> = {}): PreviewApi {
+    return bootFixtureConfig(this.tryOutConfig(id, person, fixture), env);
+  }
+
+  tryOutConfig(id: string, person: string, fixture: Pick<Fixture, "kv"> = {}): PreviewConfig {
     this.need(person, "viewer", "member", "maintainer");
     const s = this.get(id);
-    return bootFixture(clone(s.frozen.draft) as Draft, fixture, env);
+    return fixturePreviewConfig(clone(s.frozen.draft), fixture);
   }
 
   /**

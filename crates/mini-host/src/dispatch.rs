@@ -1,5 +1,6 @@
 //! Action dispatcher: resolve → rules / agent mode / side effect → allow, deny or request → execute.
 
+use crate::acp_turn::{Permission, PermissionAsk};
 use crate::apps;
 use crate::state::{HostState, PendingUi, S};
 use mini_contract::{
@@ -7,6 +8,7 @@ use mini_contract::{
     InstalledApp, InvokeRequest, InvokeResponse, MiniError, MiniResult, RequestKind, RequestStatus, Risk, Rule,
     RuleDecision, Scope, ScopeKind, SideEffect, AUTO_GRANTED,
 };
+use mini_store::ActionApprovalScope;
 use serde_json::{json, Value};
 use std::sync::Arc;
 use std::time::Duration;
@@ -193,6 +195,8 @@ pub(crate) fn blank_manifest() -> mini_contract::Manifest {
         org_settings: None,
         roles: vec![],
         min_host: None,
+        max_host: None,
+        data_version: 0,
         engine: None,
         widgets: vec![],
         intents: vec![],
@@ -219,8 +223,20 @@ fn decision_rank(d: RuleDecision) -> u8 {
 /// Pick the rule that decides: org rules beat local rules; then the most specific pattern;
 /// then the stricter decision.
 pub fn matching_rule<'a>(rules: &'a [Rule], actor_kinds: &[&str], id: &str, target: Option<&str>, ctx: &Context) -> Option<&'a Rule> {
+    matching_rule_among(rules, actor_kinds, id, target, ctx, |_| true)
+}
+
+/// Under the organisation's ceiling a person's own "allow" rule is set aside; the organisation's own rules still count.
+fn set_aside_by_ceiling(capped: bool, r: &Rule) -> bool {
+    capped && r.decision == RuleDecision::Allow && !r.source.starts_with("org:")
+}
+
+/// `matching_rule` over only the rules `keep` accepts. A rule that is left out here never beats the others, so the next
+/// best rule decides (not nothing).
+fn matching_rule_among<'a>(rules: &'a [Rule], actor_kinds: &[&str], id: &str, target: Option<&str>, ctx: &Context, keep: impl Fn(&Rule) -> bool) -> Option<&'a Rule> {
     rules
         .iter()
+        .filter(|r| keep(r))
         .filter(|r| actor_kinds.contains(&r.actor_kind.as_str()))
         .filter(|r| glob_match(&r.action_pattern, id))
         .filter(|r| where_matches(&r.r#where, target))
@@ -249,17 +265,26 @@ fn mode_rank(m: &str) -> u8 {
 
 /// Rules with a decision-time expiry (`limits.expiresInMs` on `allow_always`) live in kv
 /// `core:rule-expiry` / `<ruleId>`; expired ones are removed here.
-pub fn live_rules(state: &HostState) -> MiniResult<Vec<Rule>> {
+pub fn live_rules(state: &HostState) -> MiniResult<Arc<Vec<Rule>>> {
+    let rev = state.store.rules_revision();
+    let now = now_ms();
+    if let Ok(g) = state.caches.rules.read() {
+        if let Some((r, ref rules, exp)) = *g {
+            if r == rev && exp.is_none_or(|e| now < e) {
+                return Ok(rules.clone());
+            }
+        }
+    }
     let mut rules = state.store.rule_list()?;
     let expiring = state.store.kv_list(RULE_EXPIRY_NS, "")?;
+    let mut earliest_exp: Option<i64> = None;
     if !expiring.is_empty() {
-        let now = now_ms();
         let mut dead = Vec::new();
         for id in expiring {
             match state.store.kv_get(RULE_EXPIRY_NS, &id)?.and_then(|v| v.as_i64()) {
                 Some(at) if at <= now => dead.push(id),
+                Some(at) => earliest_exp = Some(earliest_exp.map_or(at, |cur| cur.min(at))),
                 None => dead.push(id),
-                _ => {}
             }
         }
         for id in dead {
@@ -268,7 +293,12 @@ pub fn live_rules(state: &HostState) -> MiniResult<Vec<Rule>> {
             rules.retain(|r| r.id != id);
         }
     }
-    Ok(rules)
+    let rev_after = state.store.rules_revision();
+    let arc = Arc::new(rules);
+    if let Ok(mut g) = state.caches.rules.write() {
+        *g = Some((rev_after, arc.clone(), earliest_exp));
+    }
+    Ok(arc)
 }
 
 pub const RULE_EXPIRY_NS: &str = "core:rule-expiry";
@@ -316,7 +346,13 @@ pub fn evaluate_with_mode(
         },
         Actor::Agent { .. } | Actor::External { .. } => {
             let kind = actor.kind_str();
-            if let Some(r) = matching_rule(&rules, &[kind, "any"], id, target, ctx) {
+            // A person's own "allow" rule cannot lift the organisation's ceiling: with Full switched off the action falls
+            // through to the mode check below (ask, or deny in Read). The organisation's own rules still decide.
+            let capped = ctx.org.is_some()
+                && side != SideEffect::None
+                && crate::policy::limit_mode(&crate::policy::effective(state, ctx), "full") != "full";
+            let rule = matching_rule_among(&rules, &[kind, "any"], id, target, ctx, |r| !set_aside_by_ceiling(capped, r));
+            if let Some(r) = rule {
                 return Ok(match r.decision {
                     RuleDecision::Allow => Verdict::Allow,
                     RuleDecision::Ask => Verdict::Ask,
@@ -412,11 +448,77 @@ pub fn get_request(state: &HostState, id: &str) -> MiniResult<ApprovalRequest> {
     let mut r = state.store.request_get(id)?.ok_or_else(|| MiniError::not_found("No such request."))?;
     if r.status == RequestStatus::Pending && r.expires_at <= now_ms() {
         r.status = RequestStatus::Expired;
-        state.store.request_update(&r)?;
+        if !state.store.request_finish(&r)? {
+            return state.store.request_get(id)?.ok_or_else(|| MiniError::not_found("No such request."));
+        }
         state.emit(Event::new("request.decided", json!({ "request": r })));
         let _ = state.decided.send(r.id.clone());
     }
     Ok(r)
+}
+
+/// Close a request whose asker stopped waiting, so it leaves the person's inbox. A request that was
+/// already answered is left as it is.
+pub fn withdraw_request(state: &HostState, id: &str) {
+    let Ok(Some(mut r)) = state.store.request_get(id) else { return };
+    if r.status != RequestStatus::Pending {
+        return;
+    }
+    r.status = RequestStatus::Expired;
+    if matches!(state.store.request_finish(&r), Ok(true)) {
+        state.emit(Event::new("request.decided", json!({ "request": r })));
+        let _ = state.decided.send(r.id.clone());
+    }
+}
+
+/// Withdraws a request when its asker goes away, answered or not (see [`withdraw_request`]).
+struct WithdrawOnDrop {
+    state: S,
+    id: String,
+}
+
+impl Drop for WithdrawOnDrop {
+    fn drop(&mut self) {
+        withdraw_request(&self.state, &self.id);
+    }
+}
+
+/// Ask the person whether the local agent `agent` may make one of its own tool calls, and wait for the
+/// answer. The agent runs the tool with its own access, outside Mini, so there is no action or
+/// permission to name: "always allow" stores no rule here and lasts only as long as the agent keeps it.
+/// If the turn is dropped while this waits, the request is withdrawn.
+pub(crate) async fn agent_permission(state: &S, asker: &Actor, agent: &str, ask: PermissionAsk) -> Permission {
+    let summary = if ask.title.is_empty() {
+        format!("{agent} wants to use one of its own tools")
+    } else {
+        format!("{agent} wants to use its own tool: {}", ask.title)
+    };
+    let risk = match ask.kind.as_str() {
+        "read" | "search" | "think" => Risk::Low,
+        "edit" | "delete" | "move" | "execute" => Risk::High,
+        _ => Risk::Medium,
+    };
+    let (app_id, task) = match asker {
+        Actor::Agent { run_id, app_id } => (Some(app_id.as_str()), Some(run_id.as_str())),
+        Actor::App { app_id } => (Some(app_id.as_str()), None),
+        _ => (None, None),
+    };
+    let detail = json!({
+        "agent": agent,
+        "tool": ask.kind,
+        "agentOffers": ask.offered,
+        "about": "The agent runs this with its own access, outside Mini. A lasting choice is kept by the agent, not by Mini.",
+    });
+    let request = new_request(RequestKind::Action, asker, app_id, None, None, summary, detail, risk, task);
+    let Ok(request) = create_request(state, request) else { return Permission::Unanswered };
+    let _withdraw = WithdrawOnDrop { state: state.clone(), id: request.id.clone() };
+    let Ok(decided) = wait_request(state, &request.id, MAX_WAIT_MS).await else { return Permission::Unanswered };
+    match (decided.status, decided.decision) {
+        (RequestStatus::Denied, _) => Permission::Refused,
+        (RequestStatus::Allowed, Some(Decision::AllowOnce)) => Permission::Once,
+        (RequestStatus::Allowed, Some(Decision::AllowTask | Decision::AllowTaskSite | Decision::AllowAlways)) => Permission::Lasting,
+        _ => Permission::Unanswered,
+    }
 }
 
 /// Wait until the request leaves `pending`, or `timeout_ms` passes.
@@ -511,8 +613,9 @@ pub fn decide_from(state: &HostState, id: &str, decision: Decision, limits: Opti
     if r.status != RequestStatus::Pending {
         return Err(MiniError::new(ErrorCode::Conflict, format!("This request is already {:?}.", r.status).to_lowercase()));
     }
-    if by == "user" && r.routed_to != "user" {
-        return Err(MiniError::forbidden("An admin of your organization decides this request.").with_detail(json!({ "routedTo": r.routed_to })));
+    if r.routed_to != by {
+        let message = if by == "user" { "An admin of your organization decides this request." } else { "This request is assigned to a different approver." };
+        return Err(MiniError::forbidden(message).with_detail(json!({ "routedTo": r.routed_to })));
     }
     let is_question = r.kind == RequestKind::Question;
     if is_question && !matches!(decision, Decision::Answer | Decision::Deny) {
@@ -559,7 +662,10 @@ pub fn decide_from(state: &HostState, id: &str, decision: Decision, limits: Opti
         // No task to cover: behave like allow_once.
         r.decision = Some(Decision::AllowOnce);
     }
-    state.store.request_update(&r)?;
+    if !state.store.request_finish(&r)? {
+        let current = get_request(state, id)?;
+        return Err(MiniError::new(ErrorCode::Conflict, format!("This request is already {:?}.", current.status).to_lowercase()));
+    }
 
     // Side effects of the decision.
     let is_mcp_consent = r.kind == RequestKind::Capability && r.capability.as_deref() == Some("mcp");
@@ -693,17 +799,17 @@ pub fn input_hash(v: &Value) -> String {
 /// Approved requests that cover this call: an unconsumed `allow_once` for exactly this input
 /// (`input_hash`), or an `allow_task` for this task.
 pub fn has_allowance(state: &HostState, actor: &Actor, id: &str, task: Option<&str>, input_hash: Option<&str>) -> MiniResult<bool> {
-    has_allowance_at(state, actor, id, task, input_hash, None)
+    has_allowance_at(state, actor, id, task, input_hash, None, None)
 }
 
 /// [`has_allowance`], also counting an `allow_task_site` approval for `site` (H6b).
-pub fn has_allowance_at(state: &HostState, actor: &Actor, id: &str, task: Option<&str>, input_hash: Option<&str>, site: Option<&str>) -> MiniResult<bool> {
+fn has_allowance_at(state: &HostState, actor: &Actor, id: &str, task: Option<&str>, input_hash: Option<&str>, site: Option<&str>, action_scope: Option<ActionApprovalScope<'_>>) -> MiniResult<bool> {
     if let Some(t) = task {
         if state.ended_tasks.lock().unwrap().contains(t) {
             return Ok(false);
         }
     }
-    Ok(state.store.request_take_allowance_at(actor, id, task, input_hash, site)?.is_some())
+    Ok(state.store.request_take_allowance_at(actor, id, task, input_hash, site, action_scope)?.is_some())
 }
 
 /// After a waiting call's request was allowed: use it. An `allow_once` approval is consumed
@@ -934,9 +1040,12 @@ pub fn grant_constraints(state: &HostState, app: &InstalledApp, capability: &str
     if AUTO_GRANTED.contains(&capability) {
         return Ok(Value::Object(declared.constraints.clone()));
     }
-    let grants = state.store.grants_for(&app.id, capability)?;
-    // A deny grant for this install's scope wins over older allows.
-    if let Some(g) = grants.iter().find(|g| g.scope == app.scope).or_else(|| grants.first()) {
+    let grants = state.cached_grants_for(&app.id, capability)?;
+    // An install review is scoped. Only an explicit per-user request decision can apply across installs.
+    let grant = grants.iter().find(|g| g.scope == app.scope).or_else(|| {
+        grants.iter().find(|g| g.scope.kind == ScopeKind::User && g.granted_by == GRANTED_BY_REQUEST)
+    });
+    if let Some(g) = grant {
         if g.decision == RuleDecision::Allow {
             return Ok(g.constraints.clone());
         }
@@ -958,12 +1067,14 @@ pub fn may_act_as_agent(state: &HostState, app: &InstalledApp) -> bool {
 }
 
 /// CONTRACT § 3.2: an app allowed to act as agent passing `task` becomes `agent:<task>`.
-pub fn effective_actor(state: &HostState, actor: Actor, task: Option<&str>) -> MiniResult<Actor> {
+pub(crate) fn effective_actor(state: &HostState, actor: Actor, task: Option<&str>, caller: Option<&InstalledApp>) -> MiniResult<Actor> {
     if let (Actor::App { app_id }, Some(task)) = (&actor, task) {
-        if let Some(app) = apps::find_app(state, app_id)? {
-            if may_act_as_agent(state, &app) {
-                return Ok(Actor::Agent { run_id: task.to_string(), app_id: app_id.clone() });
-            }
+        let allowed = match caller.filter(|app| &app.id == app_id) {
+            Some(app) => may_act_as_agent(state, app),
+            None => apps::find_app(state, app_id)?.as_ref().is_some_and(|app| may_act_as_agent(state, app)),
+        };
+        if allowed {
+            return Ok(Actor::Agent { run_id: task.to_string(), app_id: app_id.clone() });
         }
     }
     Ok(actor)
@@ -1051,26 +1162,36 @@ pub async fn invoke(state: &S, actor: Actor, req: InvokeRequest) -> MiniResult<I
 
 /// `mode`: optional stricter agent mode for this call (CR A4), applied to agent/external actors only.
 pub async fn invoke_with_mode(state: &S, actor: Actor, req: InvokeRequest, mode: Option<String>) -> MiniResult<InvokeResponse> {
-    invoke_inner(state, actor, req, mode, false, None).await
+    invoke_inner(state, actor, req, mode, false, None, None).await
+}
+
+/// Use the install already authorized for the caller, even when the target is in another known context.
+pub(crate) async fn invoke_from_app(state: &S, actor: Actor, req: InvokeRequest, mode: Option<String>, app: &InstalledApp) -> MiniResult<InvokeResponse> {
+    invoke_inner(state, actor, req, mode, false, None, Some(app)).await
 }
 
 /// Like [`invoke_with_mode`], for a call that reached the host through `via` (`cli` or `mcp`, decided from
 /// the token by the caller, never from the request body). Actions that return sealed content then need an
 /// approval (data protection, D7; see `release.rs`).
 pub async fn invoke_via(state: &S, actor: Actor, req: InvokeRequest, mode: Option<String>, via: Option<&'static str>) -> MiniResult<InvokeResponse> {
-    invoke_inner(state, actor, req, mode, false, via).await
+    invoke_inner(state, actor, req, mode, false, via, None).await
 }
 
 /// Deliver an intent (CONTRACT § 3.8) to the handler action the person picked, as the **sending app**:
 /// the receiver's rules, approvals and input checks apply as for any app call, but the sender needs no
 /// `actions.invoke` grant (the person chose the handler in the chooser). See intents.rs.
 pub async fn invoke_for_intent(state: &S, sender: Actor, req: InvokeRequest) -> MiniResult<InvokeResponse> {
-    invoke_inner(state, sender, req, None, true, None).await
+    invoke_inner(state, sender, req, None, true, None, None).await
 }
 
-async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<String>, via_intent: bool, via: Option<&'static str>) -> MiniResult<InvokeResponse> {
-    let actor = effective_actor(state, actor, req.task.as_deref())?;
-    let ctx = effective_context(state, &actor, req.context.as_ref())?;
+async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<String>, via_intent: bool, via: Option<&'static str>, caller: Option<&InstalledApp>) -> MiniResult<InvokeResponse> {
+    let actor = effective_actor(state, actor, req.task.as_deref(), caller)?;
+    let ctx = match req.context.as_ref() {
+        Some(ctx) if !matches!(actor, Actor::User | Actor::System) => {
+            known_context(state, ctx)?.ok_or_else(|| MiniError::forbidden("That action's workspace or project is no longer available."))?
+        }
+        supplied => effective_context(state, &actor, supplied)?,
+    };
     let invocation = new_id("inv");
     // MCP tools (CONTRACT § 3.10): the server must be allowed and started before its tools are known.
     if req.action.starts_with("mcp.") {
@@ -1087,8 +1208,12 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
     // An app calling another app's action needs actions.invoke.
     if let Actor::App { app_id } | Actor::Agent { app_id, .. } = &actor {
         if app_id != &app.id && !via_intent {
-            let caller = apps::find_app(state, app_id)?.ok_or_else(|| MiniError::forbidden("Calling app is not installed."))?;
-            grant_constraints(state, &caller, "actions.invoke")?;
+            if let Some(caller) = caller.filter(|app| &app.id == app_id) {
+                grant_constraints(state, caller, "actions.invoke")?;
+            } else {
+                let caller = apps::find_app(state, app_id)?.ok_or_else(|| MiniError::forbidden("Calling app is not installed."))?;
+                grant_constraints(state, &caller, "actions.invoke")?;
+            }
         }
     }
     validate_input(&def, &req.input)?;
@@ -1096,11 +1221,15 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
 
     let target = where_for_action(&def, &req.input);
     let mut verdict = evaluate_with_mode(state, &actor, &def.id, def.side_effect, target.as_deref(), &ctx, mode.as_deref())?;
-    // Org policy `agent.highRisk`: blocked, or never silent (and for admins, routed to them).
+    // Org policy `agent.highRisk` & `agent.domains`: fetch effective policy once per invoke.
     let mut routed: Option<(Value, String)> = None;
-    if ctx.org.is_some() && actor.is_agentic() {
-        let eff = crate::policy::effective(state, &ctx);
-        if let Some(hit) = crate::policy::high_risk(&eff, &actor, &def.id, &req.input) {
+    let org_eff = if ctx.org.is_some() && actor.is_agentic() {
+        Some(crate::policy::effective(state, &ctx))
+    } else {
+        None
+    };
+    if let Some(eff) = &org_eff {
+        if let Some(hit) = crate::policy::high_risk(eff, &actor, &def.id, &req.input) {
             use crate::policy::RiskDecision;
             match hit.decision {
                 RiskDecision::Blocked => {
@@ -1130,18 +1259,19 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
     // Org policy `agent.domains`: an agent in an org's context may only act on the listed sites. It applies to
     // actions whose input names a site (`url`, `href`, `domain`, `host`); the Browser checks the same list
     // for navigations an agent tab makes on its own (apps/browser/src/orgPolicy.ts).
-    if ctx.org.is_some() && actor.is_agentic() && !matches!(verdict, Verdict::Deny(_)) {
-        if let Some(site) = site_for_action(&def, &req.input) {
-            let eff = crate::policy::effective(state, &ctx);
-            if let Some(list) = crate::policy::agent_domains(&eff) {
-                if !crate::policy::domain_listed(&list, &site, false) {
-                    verdict = Verdict::Deny(
-                        MiniError::new(
-                            ErrorCode::DeniedByRule,
-                            format!("Your organization's policy only lets the agent work on certain sites, and {site} is not one of them."),
-                        )
-                        .with_detail(json!({ "policy": "agent.domains", "site": site })),
-                    );
+    if let Some(eff) = &org_eff {
+        if !matches!(verdict, Verdict::Deny(_)) {
+            if let Some(site) = site_for_action(&def, &req.input) {
+                if let Some(list) = crate::policy::agent_domains(eff) {
+                    if !crate::policy::domain_listed(&list, &site, false) {
+                        verdict = Verdict::Deny(
+                            MiniError::new(
+                                ErrorCode::DeniedByRule,
+                                format!("Your organization's policy only lets the agent work on certain sites, and {site} is not one of them."),
+                            )
+                            .with_detail(json!({ "policy": "agent.domains", "site": site })),
+                        );
+                    }
                 }
             }
         }
@@ -1174,10 +1304,10 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
         Verdict::Ask => {
             let hash = input_hash(&req.input);
             let site = site_for_action(&def, &req.input);
-            if routed.is_none() && has_allowance_at(state, &actor, &def.id, task, Some(&hash), site.as_deref())? {
-                approved_by = Some("allowance".into());
-            } else if routed.is_some() && has_allowance(state, &actor, &def.id, task, Some(&hash))? {
-                // An admin already decided this exact call.
+            let routed_to = routed.as_ref().map_or_else(|| "user".into(), |(_, org)| format!("org:{org}"));
+            let scope = ActionApprovalScope { context: &ctx, app_id: &app.id, routed_to: &routed_to };
+            let approved_site = if routed.is_none() { site.as_deref() } else { None };
+            if has_allowance_at(state, &actor, &def.id, task, Some(&hash), approved_site, Some(scope))? {
                 approved_by = Some("allowance".into());
             } else {
                 let mut detail = json!({
@@ -1196,9 +1326,9 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
                 if let Some(v) = via {
                     crate::release::mark_request(&mut nr, v, crate::release::reads_sealed(&def));
                 }
-                if let Some((policy_detail, org)) = &routed {
+                if let Some((policy_detail, _)) = &routed {
                     let sla = policy_detail["slaMinutes"].as_i64().unwrap_or(30).clamp(1, 24 * 60);
-                    nr.routed_to = format!("org:{org}");
+                    nr.routed_to = routed_to;
                     nr.expires_at = nr.created_at + sla.max(10) * 60_000;
                     nr.detail["policy"] = policy_detail.clone();
                 }
@@ -1274,6 +1404,8 @@ async fn execute(
     if app.id == crate::mcp_client::APP_ID {
         return state.mcp.call(state, &def.id, input).await;
     }
+    // A copy that reads an older shape of data than another scope's newer copy moved it to does not run (Task 13, ruling 29).
+    crate::apps::migrate::check_open(state, app)?;
     match def.handler {
         Handler::Worker => {
             let worker = state.worker.clone().ok_or_else(|| {
@@ -1397,5 +1529,31 @@ mod tests {
         assert_eq!(matching_rule(&rules, &["agent"], "notes.create.v1", None, &ctx).unwrap().decision, RuleDecision::Deny);
         let local = Context { workspace: "w".into(), ..Default::default() };
         assert_eq!(matching_rule(&rules, &["agent"], "notes.create.v1", None, &local).unwrap().decision, RuleDecision::Allow);
+    }
+
+    #[test]
+    fn a_capped_allow_leaves_the_broader_deny_it_beat_to_decide() {
+        let mk = |src: &str, pat: &str, d| Rule {
+            id: new_id("r"),
+            actor_kind: "agent".into(),
+            action_pattern: pat.into(),
+            r#where: "*".into(),
+            decision: d,
+            scope: None,
+            source: src.into(),
+            created_at: 0,
+        };
+        let rules = vec![mk("local", "notes.create.v1", RuleDecision::Allow), mk("local", "notes.*", RuleDecision::Deny)];
+        let ctx = Context { workspace: "w".into(), ..Default::default() };
+        // uncapped, the specific Allow beats the broader Deny
+        assert_eq!(matching_rule(&rules, &["agent"], "notes.create.v1", None, &ctx).unwrap().decision, RuleDecision::Allow);
+        // with the Allow set aside (the ceiling), the Deny decides
+        let r = matching_rule_among(&rules, &["agent"], "notes.create.v1", None, &ctx, |r| !set_aside_by_ceiling(true, r));
+        assert_eq!(r.unwrap().decision, RuleDecision::Deny);
+        // the organisation's own Allow rule is not set aside by the ceiling, and nothing is set aside without one
+        let org_allow = mk("org:o1", "notes.create.v1", RuleDecision::Allow);
+        assert!(!set_aside_by_ceiling(true, &org_allow));
+        assert!(!set_aside_by_ceiling(false, &rules[0]));
+        assert!(set_aside_by_ceiling(true, &rules[0]));
     }
 }

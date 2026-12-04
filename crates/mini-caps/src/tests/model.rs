@@ -390,7 +390,7 @@ fn request_bodies() {
     assert_eq!(openai_body(&req, "m", false)["max_tokens"], 256);
     assert_eq!(o["stream_options"]["include_usage"], true);
 
-    let l = ollama_body(&req, "llama3.2");
+    let l = ollama_body(&req, "llama3.2", None);
     assert_eq!(
         l["messages"][2]["tool_calls"][0]["function"]["arguments"],
         json!({"city": "Chennai"})
@@ -712,6 +712,29 @@ async fn complete_non_streaming_and_other_wire_formats() {
     assert_eq!(out["stopReason"], "end_turn");
     assert_eq!(out["usage"], json!({"inputTokens": 11, "outputTokens": 4}));
     assert!(seen.lock().unwrap()[0].starts_with("POST /api/chat "));
+    assert!(!seen.lock().unwrap()[0].contains("num_ctx"), "no window in the provider list, so Ollama keeps its own");
+
+    // ollama again, with a context window in the provider list: the model is loaded with it
+    for (model, window) in [("llama3.2", 32_768), ("qwen3", 131_072)] {
+        let (port, seen) = mock("200 OK", "application/x-ndjson", OLLAMA_TEXT.to_string(), true);
+        let env = env_with(json!([{
+            "id": "local", "kind": "ollama", "baseUrl": format!("http://127.0.0.1:{port}/"), "models": ["llama3.2", "qwen3"],
+            "contextWindow": 32768, "contextWindows": {"qwen3": 131072}
+        }]));
+        call_cap(
+            &env,
+            &ModelCap::default(),
+            Some("dev.agent"),
+            "w",
+            "complete",
+            json!({"model": model, "messages": [{"role": "user", "content": "hi"}], "stream": false}),
+            json!({}),
+        )
+        .await
+        .unwrap();
+        let sent = seen.lock().unwrap()[0].clone();
+        assert!(sent.contains(&format!(r#""num_ctx":{window}"#)), "{model}: {sent}");
+    }
 
     // openai-compatible with a key
     let (port, seen) = mock(
@@ -1125,7 +1148,7 @@ fn thinking_blocks_go_back_unchanged_only_while_thinking() {
     // the other providers never see them
     let o = openai_body(&Request::parse(&convo).unwrap(), "gpt-x", true);
     assert!(!o.to_string().contains("SIG1") && !o.to_string().contains("ENC"));
-    let l = ollama_body(&Request::parse(&convo).unwrap(), "llama3.2");
+    let l = ollama_body(&Request::parse(&convo).unwrap(), "llama3.2", None);
     assert!(!l.to_string().contains("SIG1") && !l.to_string().contains("ENC"));
 }
 
@@ -1182,9 +1205,9 @@ fn openai_and_ollama_thinking_and_cache_fields() {
     assert_eq!(fb["model"], o["model"]);
     assert!(openai_fallback(&off).is_some() == off.get("prompt_cache_key").is_some());
 
-    let l = ollama_body(&req("on"), "qwen3");
+    let l = ollama_body(&req("on"), "qwen3", None);
     assert_eq!(l["think"], true);
-    assert!(ollama_body(&req("off"), "qwen3").get("think").is_none());
+    assert!(ollama_body(&req("off"), "qwen3", None).get("think").is_none());
 }
 
 #[test]
@@ -1288,6 +1311,11 @@ fn model_list_carries_context_windows() {
     assert_eq!(providers[1].window_of("llama3"), Some(32_768));
     assert_eq!(providers[1].window_of("qwen3"), Some(131_072));
     assert_eq!(providers[2].window_of("x"), None, "nonsense is ignored, not trusted");
+    // What the list itself says, without the built-in table: only this sizes a local model's memory.
+    assert_eq!(providers[0].configured_window("claude-sonnet-5-5"), None);
+    assert_eq!(providers[0].configured_window("mystery"), Some(64_000));
+    assert_eq!(providers[1].configured_window("llama3"), Some(32_768));
+    assert_eq!(providers[1].configured_window("qwen3"), Some(131_072));
 }
 
 #[tokio::test]
@@ -1629,4 +1657,29 @@ mod gateway {
         complete(&env, json!({"provider": "gateway-anthropic", "model": "claude-sonnet-5-5", "messages": [{"role": "user", "content": "hi"}]})).await.unwrap();
         assert_eq!(seen.lock().unwrap().len(), 1);
     }
+}
+
+#[test]
+fn tail_goes_after_the_cache_breakpoint_and_never_into_the_system_prompt() {
+    let args = json!({"system": "S", "tail": "GOAL", "messages": [
+        {"role": "user", "content": "go"},
+        {"role": "assistant", "content": [{"type": "tool_use", "id": "t1", "name": "a", "input": {}}]},
+        {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t1", "content": "ok"}]}]});
+    let req = Request::parse(&args).unwrap();
+    let a = anthropic_body(&req, "claude-x");
+    assert_eq!(a["system"][0]["text"], "S");
+    let last = a["messages"].as_array().unwrap().last().unwrap();
+    assert_eq!(last["role"], "user");
+    assert_eq!(last["content"][0]["type"], "tool_result", "tool results stay first");
+    assert!(last["content"][0].get("cache_control").is_some(), "the breakpoint stays on the history");
+    assert_eq!(last["content"][1], json!({"type": "text", "text": "GOAL"}));
+    assert_eq!(a["messages"].as_array().unwrap().len(), 3);
+    for body in [openai_body(&req, "m", true), ollama_body(&req, "m", None)] {
+        let m = body["messages"].as_array().unwrap();
+        assert_eq!(m[0]["content"], "S");
+        assert_eq!(m.last().unwrap(), &json!({"role": "user", "content": "GOAL"}));
+    }
+    // Without a tail the request is byte-for-byte what it was.
+    let plain = Request::parse(&with(args.clone(), "tail", Value::Null)).unwrap();
+    assert_eq!(anthropic_body(&plain, "claude-x")["messages"].as_array().unwrap().len(), 3);
 }

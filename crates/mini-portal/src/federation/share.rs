@@ -258,8 +258,13 @@ pub fn create(tx: &mut dyn Tx, user: &User, org_key: &str, input: ShareIn, fed: 
         last_opened_at: None,
     };
     tx.fed_share_insert(&row)?;
-    audit(tx, Some(&p.org.id), Some(user), "partner_share.create", "partner_share", &row.id, json!({"snapshotId": row.snapshot_id, "recipient": row.recipient}))?;
+    audit(tx, Some(&p.org.id), Some(user), "partner_share.create", "partner_share", &row.id, json!({"snapshotId": row.snapshot_id, "recipient": row.recipient, "projectId": p.snapshot.project_id}))?;
     Ok((json!({"share": record_json(tx, &row)?}), event))
+}
+
+/// The project of the snapshot behind a share: its live events go to that project's people (events.rs).
+fn share_project(tx: &mut dyn Tx, s: &ShareRow) -> MiniResult<Option<String>> {
+    Ok(tx.snapshot_by_id(&s.snapshot_id)?.and_then(|x| x.project_id))
 }
 
 /// May `user` see this share on the record: the person who shared it, an org admin, or anyone who can see its project.
@@ -267,8 +272,7 @@ fn sees(tx: &mut dyn Tx, user: &User, s: &ShareRow) -> MiniResult<bool> {
     if s.created_by == user.id || perm::can(tx, user, Perm::ManageOrg, &Target::Org(s.org_id.clone()))? {
         return Ok(true);
     }
-    let project = tx.snapshot_by_id(&s.snapshot_id)?.and_then(|x| x.project_id);
-    Ok(match project {
+    Ok(match share_project(tx, s)? {
         Some(p) => perm::can(tx, user, Perm::ViewProject, &Target::Project(p))?,
         None => false,
     })
@@ -337,7 +341,8 @@ pub fn revoke(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str) -> MiniResu
     }
     let changed = tx.fed_share_revoke(&s.id, now_ms(), &user.id)?;
     if changed {
-        audit(tx, Some(&org.id), Some(user), "partner_share.revoke", "partner_share", &s.id, json!({"recipient": s.recipient}))?;
+        let project_id = share_project(tx, &s)?;
+        audit(tx, Some(&org.id), Some(user), "partner_share.revoke", "partner_share", &s.id, json!({"recipient": s.recipient, "projectId": project_id}))?;
     }
     let s = tx.fed_share_by_id(id)?.ok_or_else(|| MiniError::not_found("Share not found."))?;
     Ok(json!({"share": record_json(tx, &s)?, "alreadyRevoked": !changed, "cannotRecall": CANNOT_RECALL}))
@@ -422,7 +427,7 @@ async fn open_inner(s: &PortalState, req: Request) -> Result<Value, Response> {
                 }
             };
             tx.fed_share_opened(&share.id, now)?;
-            audit(tx, Some(&share.org_id), None, "partner_share.open", "partner_share", &share.id, json!({"recipient": share.recipient}))?;
+            audit(tx, Some(&share.org_id), None, "partner_share.open", "partner_share", &share.id, json!({"recipient": share.recipient, "projectId": snap.project_id}))?;
             let by = sharer_name(tx, &share.created_by)?;
             Ok(Ok(json!({
                 "share": {

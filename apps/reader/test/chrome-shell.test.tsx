@@ -1,8 +1,13 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
+import { useState } from "preact/hooks";
 import { act } from "preact/test-utils";
 import { Empty, readerTitle } from "../src/App";
+import { Bar, Menu, type BarProps } from "../src/Chrome";
+import { DEFAULT_PREFS } from "../src/core";
+import { ariaKeys, type CommandId } from "../src/keys";
+import { stepPage } from "../src/view/layout";
 
 const host = document.createElement("div");
 document.body.append(host);
@@ -34,5 +39,323 @@ describe("Reader chrome in and out of Mini's shell", () => {
     expect(h1.classList.contains("sr")).toBe(true);
     expect(host.querySelector('[aria-label="Workspace PDF path"]')).toBeTruthy();
     expect(host.textContent).toContain("Open a PDF…");
+  });
+});
+
+const noop = vi.fn();
+const barProps = (over: Partial<BarProps> = {}): BarProps => {
+  const page = over.page ?? 2, pages = over.pages ?? 5;
+  return {
+    hidden: false, page, pages, view: "page", prefs: DEFAULT_PREFS, effective: "light", sidebar: false, findOpen: false,
+    appearanceOpen: false, moreOpen: false, zoomOpen: false, viewOpen: false, shownZoom: 1, canReflow: true, onPage: noop, onSidebar: noop,
+    onFind: noop, onAppearance: noop, onMore: noop, onZoomMenu: noop, onViewMenu: noop, onView: noop, onSizeStep: noop, onHdr: noop,
+    onChange: noop, onRotate: noop, onOpen: noop, pageInput: { current: null },
+    stepTo: (d) => stepPage(page, d, pages, DEFAULT_PREFS.scroll, DEFAULT_PREFS.spread), ...over,
+  };
+};
+const mountBar = async (over?: Partial<BarProps>) => { await act(async () => { render(<Bar {...barProps(over)} />, host); }); };
+const tool = (label: string) => host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
+const click = async (el: HTMLElement) => { await act(async () => { el.click(); }); };
+
+// The tooltips read the platform from `navigator`, so each run stands in for an Apple or a non-Apple browser.
+const APPLE = { platform: "MacIntel", userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0)", maxTouchPoints: 0 };
+const WINDOWS = { platform: "Win32", userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)", maxTouchPoints: 0 };
+const onPlatform = (nav: object) => vi.stubGlobal("navigator", { ...nav, userAgentData: undefined });
+
+describe("toolbar shortcut hints come from the key table", () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  // Changed by 17c-i: Find in PDF's chord was "(Control+F)" on every platform; it is now written as the platform does.
+  const findTitle = { apple: "Find in PDF (⌘F)", other: "Find in PDF (Ctrl+F)" };
+  const cases: [string, CommandId, string][] = [
+    ["Contents and search results", "toggleSidebar", "Contents and search results (S)"],
+    ["Previous page", "prev", "Previous page (P)"],
+    ["Next page", "next", "Next page (N)"],
+    ["Smaller zoom", "sizeDown", "Smaller zoom (-)"],
+    ["Larger zoom", "sizeUp", "Larger zoom (+)"],
+    ["Reading view (reflow)", "toggleView", "Reading view (reflow) (R)"],
+    ["Appearance", "cycleMode", "Appearance (T)"],
+    ["HDR contrast", "toggleHdr", "HDR contrast (H)"],
+  ];
+
+  for (const [name, nav, find] of [["an Apple", APPLE, findTitle.apple], ["a non-Apple", WINDOWS, findTitle.other]] as const) {
+    it(`sets aria-keyshortcuts to ariaKeys(command) and writes the tooltip's key as ${name} platform does`, async () => {
+      onPlatform(nav);
+      await mountBar();
+      for (const [label, id, title] of [...cases, ["Find in PDF", "find", find] as [string, CommandId, string]]) {
+        expect(tool(label).getAttribute("aria-keyshortcuts"), label).toBe(ariaKeys(id));
+        expect(tool(label).title, label).toBe(title);
+      }
+      expect(tool("Find in PDF").getAttribute("aria-keyshortcuts")).toBe("Control+F Meta+F");
+    });
+  }
+
+  it("leaves tools without a shortcut without the attribute", async () => {
+    await mountBar();
+    expect(tool("More").hasAttribute("aria-keyshortcuts")).toBe(false);
+  });
+
+  it("gives the View menu's items with a shortcut the same attribute", async () => {
+    await mountBar({ viewOpen: true });
+    const item = (text: string) => [...host.querySelectorAll<HTMLButtonElement>('[role="menu"] button')].find((b) => b.textContent === text)!;
+    expect(item("Rotate right").getAttribute("aria-keyshortcuts")).toBe(ariaKeys("rotateRight"));
+    expect(item("Hand tool").getAttribute("aria-keyshortcuts")).toBe(ariaKeys("toggleHand"));
+    expect(ariaKeys("toggleHand")).toBe("Shift+H");
+  });
+});
+
+describe("zoom menu and View popover", () => {
+  const item = (text: string) => [...host.querySelectorAll<HTMLButtonElement>('[role="menu"] button')].find((b) => b.textContent === text)!;
+  const zoomTool = () => host.querySelector<HTMLButtonElement>('button[aria-label^="Zoom "]')!;
+
+  it("shows the current page's scale as a percent and opens the menu from it", async () => {
+    const onZoomMenu = vi.fn();
+    await mountBar({ shownZoom: 1.234, onZoomMenu });
+    expect(zoomTool().textContent).toBe("123%");
+    await click(zoomTool());
+    expect(onZoomMenu).toHaveBeenCalledTimes(1);
+  });
+
+  it("choosing Fit page calls onChange({ fit: \"page\", zoom: 1 })", async () => {
+    const onChange = vi.fn();
+    await mountBar({ zoomOpen: true, onChange });
+    await click(item("Fit page"));
+    expect(onChange).toHaveBeenCalledWith({ fit: "page", zoom: 1 });
+  });
+
+  it("choosing 200% calls onChange with fit: \"actual\", zoom: 2", async () => {
+    const onChange = vi.fn();
+    await mountBar({ zoomOpen: true, onChange });
+    await click(item("200%"));
+    expect(onChange).toHaveBeenCalledWith({ fit: "actual", zoom: 2 });
+  });
+
+  it("offers the fits and the brief's percent list, in order", async () => {
+    await mountBar({ zoomOpen: true });
+    const texts = [...host.querySelectorAll('[role="menu"] button')].map((b) => b.textContent);
+    expect(texts).toEqual(["Fit width", "Fit page", "Actual size", "50%", "75%", "100%", "125%", "150%", "200%", "300%", "400%"]);
+  });
+
+  it("disables the zoom control and the View popover in the reading view", async () => {
+    await mountBar({ view: "reflow", zoomOpen: true, viewOpen: true });
+    expect(zoomTool().disabled).toBe(true);
+    expect(tool("View").disabled).toBe(true);
+    expect(host.querySelector('[role="menu"]')).toBeNull();
+  });
+
+  it("Rotate right calls onRotate(1) and Rotate left onRotate(-1)", async () => {
+    const onRotate = vi.fn();
+    await mountBar({ viewOpen: true, onRotate });
+    await click(item("Rotate right"));
+    expect(onRotate).toHaveBeenLastCalledWith(1);
+    await click(item("Rotate left"));
+    expect(onRotate).toHaveBeenLastCalledWith(-1);
+  });
+});
+
+describe("arrow keys in the bar's menus", () => {
+  const focused = () => document.activeElement?.textContent ?? "";
+  const press = async (k: string) => {
+    const e = new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true });
+    await act(async () => { (document.activeElement ?? document.body).dispatchEvent(e); });
+    return e;
+  };
+  const walk = async (k: string, n: number) => { const seen: string[] = []; for (let i = 0; i < n; i++) { await press(k); seen.push(focused()); } return seen; };
+  const VIEW_ITEMS = ["Rotate right", "Vertical", "Horizontal", "One page", "Off", "Two pages", "Two pages, cover alone", "Hand tool", "Rotate left"];
+
+  it("Arrow Down runs through the View menu in document order, across the groups, and wraps", async () => {
+    await mountBar({ viewOpen: true });
+    expect(focused()).toBe("Rotate left");
+    expect(await walk("ArrowDown", 9)).toEqual(VIEW_ITEMS);
+  });
+
+  it("Arrow Up from the first item wraps to the last; Home and End go to the ends", async () => {
+    await mountBar({ viewOpen: true });
+    expect(await walk("ArrowUp", 2)).toEqual(["Hand tool", "Two pages, cover alone"]);
+    await press("Home");
+    expect(focused()).toBe("Rotate left");
+    await press("End");
+    expect(focused()).toBe("Hand tool");
+  });
+
+  it("moves through the zoom menu from its checked item", async () => {
+    await mountBar({ zoomOpen: true });
+    expect(focused()).toBe("Fit width");
+    await press("End");
+    expect(focused()).toBe("400%");
+    await press("ArrowDown");
+    expect(focused()).toBe("Fit width");
+  });
+
+  it("opens the zoom menu on its checked item when that is not the first", async () => {
+    await mountBar({ zoomOpen: true, prefs: { ...DEFAULT_PREFS, fit: "page", zoom: 1 } });
+    expect(focused()).toBe("Fit page");
+  });
+
+  it("skips disabled and aria-disabled items, and opens on the first enabled one", async () => {
+    await act(async () => {
+      render(
+        <Menu name="probe" label="Probe" opener='button[aria-label="More"]'>
+          <button type="button" role="menuitem" disabled>Gone</button>
+          <button type="button" role="menuitem">A</button>
+          <button type="button" role="menuitem" aria-disabled="true">Muted</button>
+          <div role="separator" />
+          <button type="button" role="menuitem">B</button>
+          <button type="button" role="menuitem" disabled>Last off</button>
+        </Menu>, host);
+    });
+    expect(focused()).toBe("A");
+    expect(await walk("ArrowDown", 2)).toEqual(["B", "A"]);
+    expect(await walk("ArrowUp", 1)).toEqual(["B"]);
+    await press("Home");
+    expect(focused()).toBe("A");
+    await press("End");
+    expect(focused()).toBe("B");
+  });
+
+  it("a key the menu handles is default-prevented and never reaches the window's key handler", async () => {
+    await mountBar({ viewOpen: true });
+    const seen = vi.fn();
+    window.addEventListener("keydown", seen);
+    try {
+      for (const k of ["ArrowDown", "ArrowUp", "Home", "End"]) expect((await press(k)).defaultPrevented, k).toBe(true);
+      expect(seen).not.toHaveBeenCalled();
+    } finally { window.removeEventListener("keydown", seen); }
+  });
+
+  it("a key the menu does not handle reaches the window untouched", async () => {
+    await mountBar({ viewOpen: true });
+    const seen = vi.fn();
+    window.addEventListener("keydown", seen);
+    try {
+      for (const k of ["n", "Escape", "ArrowRight"]) expect((await press(k)).defaultPrevented, k).toBe(false);
+      expect(seen.mock.calls.map(([e]) => (e as KeyboardEvent).key)).toEqual(["n", "Escape", "ArrowRight"]);
+      expect(focused()).toBe("Rotate left");
+    } finally { window.removeEventListener("keydown", seen); }
+  });
+
+  // A Bar whose menus open and close as App's do, so a pick that closes one unmounts it; the More menu stands in for App's.
+  function Live({ onChange }: { onChange?: () => void }) {
+    const [open, setOpen] = useState("");
+    const toggle = (name: string) => () => setOpen((o) => (o === name ? "" : name));
+    return (
+      <>
+        <Bar {...barProps({ zoomOpen: open === "zoom", onZoomMenu: toggle("zoom"), viewOpen: open === "view", onViewMenu: toggle("view"), moreOpen: open === "more", onMore: toggle("more"), onChange })} />
+        {open === "more" && (
+          <Menu name="more" label="More" opener='button[aria-label="More"]'>
+            <button type="button" role="menuitem" onClick={() => setOpen("")}>Open file…</button>
+          </Menu>
+        )}
+      </>
+    );
+  }
+  const zoomTool = () => host.querySelector<HTMLButtonElement>('button[aria-label^="Zoom "]')!;
+  // A webview where a click does not focus the button: focus stays on what had it before, here `<body>` or a text input.
+  const pickFrom = async (opener: HTMLButtonElement, pick: string, before: HTMLElement | null) => {
+    (document.activeElement as HTMLElement | null)?.blur();
+    before?.focus();
+    await click(opener);
+    const item = [...host.querySelectorAll<HTMLButtonElement>('[role="menu"] [role^="menuitem"]')].find((b) => b.textContent === pick)!;
+    item.focus();
+    await click(item);
+    expect(host.querySelector('[role="menu"]')).toBeNull();
+  };
+
+  for (const [name, pick, opener] of [["zoom", "Fit page", () => zoomTool()], ["View", "Horizontal", () => tool("View")], ["More", "Open file…", () => tool("More")]] as const) {
+    it(`a pick returns focus to the ${name} button though focus was on <body> when it opened`, async () => {
+      await act(async () => { render(<Live />, host); });
+      await pickFrom(opener(), pick, null);
+      expect(document.activeElement).toBe(opener());
+    });
+
+    it(`a pick returns focus to the ${name} button though focus was in a text input when it opened`, async () => {
+      const input = document.createElement("input");
+      document.body.append(input);
+      try {
+        await act(async () => { render(<Live />, host); });
+        await pickFrom(opener(), pick, input);
+        expect(document.activeElement).toBe(opener());
+      } finally { input.remove(); }
+    });
+  }
+
+  it("the zoom button is found by its prefix whatever percent it shows", async () => {
+    for (const shownZoom of [1.234, 4, null]) {
+      await mountBar({ shownZoom });
+      expect(host.querySelectorAll('[role="toolbar"] button[aria-label^="Zoom "]').length).toBe(1);
+    }
+  });
+
+  it("a More menu mounted after another menu finds and focuses its own items", async () => {
+    await act(async () => {
+      render(<><Bar {...barProps({ zoomOpen: true })} /><Menu name="more" label="More" opener='button[aria-label="More"]'><button type="button" role="menuitem">Open file…</button></Menu></>, host);
+    });
+    expect(focused()).toBe("Open file…");
+  });
+
+  it("a pick that closes the menu returns focus to the button that opened it", async () => {
+    await act(async () => { render(<Live />, host); });
+    zoomTool().focus();
+    await click(zoomTool());
+    expect(focused()).toBe("Fit width");
+    await press("ArrowDown");
+    await click(document.activeElement as HTMLButtonElement);
+    expect(host.querySelector('[role="menu"]')).toBeNull();
+    expect(document.activeElement).toBe(zoomTool());
+  });
+
+  it("a menu closed while focus is elsewhere leaves focus where it is", async () => {
+    await act(async () => { render(<Live />, host); });
+    zoomTool().focus();
+    await click(zoomTool());
+    const find = tool("Find in PDF");
+    find.focus();
+    await click(zoomTool());
+    expect(host.querySelector('[role="menu"]')).toBeNull();
+    expect(document.activeElement).toBe(find);
+  });
+});
+
+describe("Spreads in a window too narrow for them", () => {
+  // The View menu's second group, after Scroll.
+  const group = () => host.querySelectorAll<HTMLElement>('.view-menu [role="group"]')[1]!;
+  const spreadItems = () => [...group().querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')];
+  const focused = () => document.activeElement?.textContent ?? "";
+  const press = async (k: string) => { await act(async () => { document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); }); };
+  const narrow = (over: Partial<BarProps> = {}) => mountBar({ viewOpen: true, prefs: { ...DEFAULT_PREFS, spread: "two" }, spreadsAllowed: false, ...over });
+
+  it("offers the Spreads items as today when the flag is absent", async () => {
+    await mountBar({ viewOpen: true, prefs: { ...DEFAULT_PREFS, spread: "two" } });
+    expect(group().getAttribute("aria-label")).toBe("Spreads");
+    expect(group().querySelector(".menu-label")?.textContent).toBe("Spreads");
+    expect(spreadItems().map((b) => b.disabled)).toEqual([false, false, false]);
+  });
+
+  it("disables the three items, keeps the tick on the saved choice and says why", async () => {
+    await narrow();
+    expect(spreadItems().map((b) => b.textContent)).toEqual(["Off", "Two pages", "Two pages, cover alone"]);
+    expect(spreadItems().map((b) => b.disabled)).toEqual([true, true, true]);
+    expect(spreadItems().map((b) => b.getAttribute("aria-checked"))).toEqual(["false", "true", "false"]);
+    expect(spreadItems()[1].querySelector(".tick")).toBeTruthy();
+    expect(group().getAttribute("aria-label")).toBe("Spreads (needs a wider window)");
+    expect(group().querySelector(".menu-label")?.textContent).toBe("Spreads (needs a wider window)");
+  });
+
+  it("the arrow keys skip the unavailable Spreads items", async () => {
+    await narrow();
+    await press("End");
+    expect(focused()).toBe("Hand tool");
+    await press("ArrowUp");
+    expect(focused()).toBe("One page");
+    await press("ArrowDown");
+    expect(focused()).toBe("Hand tool");
+  });
+
+  it("a click on an unavailable item saves nothing and keeps the menu open", async () => {
+    const onChange = vi.fn(), onViewMenu = vi.fn();
+    await narrow({ onChange, onViewMenu });
+    for (const b of spreadItems()) await click(b);
+    expect(onChange).not.toHaveBeenCalled();
+    expect(onViewMenu).not.toHaveBeenCalled();
   });
 });

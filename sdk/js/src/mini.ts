@@ -1,13 +1,13 @@
-import type { Actor, AudienceContext, CapabilityAvailability, Context, HostStatus, InvokeResponse, MiniEvent, MiniError, OrgPolicyInfo, RedactedWidget, Slot, WidgetSurface } from "@mini/types";
+import type { Actor, AudienceContext, CapabilityAvailability, Context, HostStatus, InvokeResponse, MiniEvent, MiniError, OrgPolicyInfo, RedactedWidget, RequestStatus, Slot, WidgetSurface } from "@mini/types";
 import { audiencePolicyOf, redactWidgetOutput } from "@mini/types/redaction";
 import { Bridge, BridgeEnv, windowEnv } from "./bridge";
 import { makeActivity, makeFs, makeKv, makeModel, makeNet, makeNotify, makePortal, makeVault, CapCaller } from "./caps";
-import { EventsSocket, WSCtor } from "./events";
+import { EventsSocket, MultiplexedEvents, type EventBus, WSCtor } from "./events";
 import { MiniApiError, toMiniError } from "./errors";
 import { FetchLike, HostClient, errorFrom, isHostPath, readJson } from "./http";
 import { makePty } from "./pty";
 import { makeGit } from "./git";
-import { Envelope, InitInfo, Material, SLOTS, Theme, isRecord, parseAccentColor, parseContrast } from "./protocol";
+import { Envelope, InitInfo, Material, SLOTS, Theme, isRecord, parseAccentColor, parseContrast, parsePackLayout, parsePackTokens } from "./protocol";
 import type { ActionMap } from "./worker";
 import { sseEvents } from "./sse";
 import { makeUi, MiniUi } from "./ui";
@@ -161,7 +161,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   /** Settles the first time `ready()` succeeds: what waits for the host without starting the handshake itself. */
   let markReady!: () => void;
   const readied = new Promise<void>((r) => { markReady = r; });
-  let events: EventsSocket | null = null;
+  let events: EventBus | null = null;
+  let muxEvents: MultiplexedEvents | null = null;
   let settingsRevision = 0;
   const local = new Map<string, Set<(v: any) => void>>();
   const handlers = new Map<string, (input: unknown, ctx: UiHandlerCtx) => unknown | Promise<unknown>>();
@@ -217,6 +218,26 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     if (c === "more") root.setAttribute("data-contrast", "more"); else root.removeAttribute("data-contrast");
   }
 
+  /**
+   * The theme pack chosen in the shell (CONTRACT § 5 `pack`): the pack's colours and radii for the current theme, written as
+   * custom properties on the root so the kit follows. Each message replaces the last: a property the new one does not name
+   * is removed, and null removes them all. The accent is not part of it; it comes in `accent` as before. Where the pack
+   * places the app's main field is written as `data-pack-field` on the root (`top`, `bottom` or `island`), for the app's own
+   * stylesheet to follow, and removed when the pack places nothing.
+   */
+  let packProps: string[] = [];
+  function applyPack(m: Envelope) {
+    const style = getEnv().root?.style;
+    const tokens = parsePackTokens(m.tokens);
+    if (!style || tokens === undefined || typeof style.setProperty !== "function") return;
+    const next = Object.keys(tokens ?? {}).map((k) => `--${k}`);
+    for (const p of packProps) if (!next.includes(p)) style.removeProperty(p);
+    for (const [k, v] of Object.entries(tokens ?? {})) style.setProperty(`--${k}`, v);
+    packProps = next;
+    const root = getEnv().root;
+    if (root?.dataset) { const { field } = parsePackLayout(m.layout); if (field) root.dataset.packField = field; else delete root.dataset.packField; }
+  }
+
   /** Bridge listeners registered before the bridge exists (`mini.collab`); attached in `wire`. */
   const bridgeSubs: [string, (m: Envelope) => void][] = [];
 
@@ -267,6 +288,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       events?.reconnect();
       emit("token", { at: Date.now() });
     });
+    b.on("host.event", (m) => { muxEvents?.deliver(m.event); });
+    b.on("events.status", (m) => { muxEvents?.setConnected(m.connected === true); });
   }
 
   /** Run context for a `handler: "ui"` action (CONTRACT § 4 "Run context in handlers"). The shell may pass `actor`,
@@ -279,7 +302,11 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     const context = isRecord(m.context) ? (m.context as unknown as Context) : (state?.context ?? { workspace: "" });
     let policy: Record<string, Record<string, unknown>> = {};
     if (wantPolicy && client) {
-      try { policy = (await client.request<OrgPolicyInfo>("GET", "/api/v1/policy?context=current")).policy ?? {}; } catch { /* no policy: nothing is restricted */ }
+      const query = new URLSearchParams({ workspace: context.workspace });
+      for (const key of ["account", "org", "project"] as const) {
+        if (context[key]) query.set(key, context[key]);
+      }
+      try { policy = (await client.request<OrgPolicyInfo>("GET", `/api/v1/policy?${query}`)).policy ?? {}; } catch { /* no policy: nothing is restricted */ }
     }
     return { actor, context, ...(task ? { task } : {}), policy: Object.freeze(policy) as UiHandlerCtx["policy"] };
   }
@@ -448,9 +475,10 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     const e = getEnv();
     const p = (async () => {
       bridge = new Bridge(e.bridge);
-      // On before the handshake: the shell posts `accent` and `contrast` right behind `init`, and they need nothing from `init`.
+      // On before the handshake: the shell posts `accent`, `contrast` and `pack` right behind `init`, and they need nothing from `init`.
       bridge.on("accent", applyAccent);
       bridge.on("contrast", applyContrast);
+      bridge.on("pack", applyPack);
       // The layout editor's runtime (docs/design/layout-editor/DESIGN.md): every SDK app supports it, no opt-in. Its handlers go
       // on before the handshake so an `apply` right behind `init` is never dropped; `layoutEdit.ready` goes out after `init`.
       if (!opts.standalone && e.document?.defaultView && !layoutEdit) {
@@ -473,7 +501,13 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       initParams = init.view.params;
       claimedInstance = opts.standalone ? opts.standalone.view?.instance : init.view?.instance;
       client = new HostClient(init.hostUrl, init.token, e.fetch, claimedInstance);
-      events = new EventsSocket(() => http().wsUrl("/api/v1/events"), e.WebSocket);
+      if (init.eventMux === true && bridge && !opts.standalone) {
+        muxEvents = new MultiplexedEvents(bridge, init.app.id, () => http().wsUrl("/api/v1/events"), e.WebSocket);
+        events = muxEvents;
+      } else {
+        muxEvents = null;
+        events = new EventsSocket(() => http().wsUrl("/api/v1/events"), e.WebSocket);
+      }
       applyTheme(init.theme, init.material);
       wire(bridge);
       layoutEdit?.announce();
@@ -527,16 +561,19 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
 
   async function invokeOrWait(action: string, input?: unknown, opts: InvokeOrWaitOptions = {}): Promise<InvokeResponse> {
     const deadline = Date.now() + (opts.timeoutMs ?? 10 * 60_000);
-    let res = await invoke(action, input, { task: opts.task, context: opts.context, waitMs: opts.waitMs ?? 0 });
+    let context = opts.context;
+    let res = await invoke(action, input, { task: opts.task, context, waitMs: opts.waitMs ?? 0 });
     while (res.status === "pending") {
       if (opts.signal?.aborted) throw new MiniApiError("timeout", "Cancelled while waiting for a decision.");
       const left = deadline - Date.now();
       if (left <= 0) throw new MiniApiError("timeout", "Timed out waiting for a person to decide on this request.");
-      const req = await http().request<{ status: string }>("GET", `/api/v1/requests/${encodeURIComponent(res.request)}/wait?timeoutMs=${Math.min(left, 25_000)}`);
+      const req = await http().request<{ status: RequestStatus; detail?: { context?: Context } }>("GET", `/api/v1/requests/${encodeURIComponent(res.request)}/wait?timeoutMs=${Math.min(left, 25_000)}`);
       if (req.status === "pending") continue;
       if (req.status === "denied") return { status: "denied", error: { code: "request_denied", message: "The request was denied." }, invocation: res.invocation };
       if (req.status === "expired") return { status: "denied", error: { code: "request_expired", message: "The request expired before anyone decided." }, invocation: res.invocation };
-      res = await invoke(action, input, { task: opts.task, context: opts.context, waitMs: 0 }); // allowed: run it now
+      // The host records the resolved context on action approvals, including calls that omitted it.
+      context = req.detail?.context ?? context;
+      res = await invoke(action, input, { task: opts.task, context, waitMs: 0 });
     }
     return res;
   }

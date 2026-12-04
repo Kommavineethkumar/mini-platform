@@ -2,7 +2,7 @@
 // lives in the `session` view, reached through `voice.session`.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button, Empty, Icon, IconButton, Kbd, Pill, Select, SettingRow, Spinner, Toggle, ago, inShell } from "@mini/kit";
+import { BotAvatar, Button, Empty, Icon, IconButton, Kbd, Listbox, type ListboxOption, Pill, Select, SettingRow, Spinner, Toggle, ago, inShell } from "@mini/kit";
 import { detectPlatform, isDown, isUp, shortcutLabel } from "@mini/sdk/shortcut";
 import type { VoiceSessionState } from "@mini/sdk/voice-session";
 import { LANGUAGES, RATES, readSettings } from "../core/settings";
@@ -33,7 +33,7 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
   const v = useVoice();
   const [cfg, setCfg] = useState<VoiceSettings>(settings.current);
   const [section, setSection] = useState<"live" | "settings" | "debrief">("live");
-  const { bots, target, setTarget } = useBots(host.platform, shellShown);
+  const { bots, target, setTarget, pictures } = useBots(host.platform, shellShown);
   const [agentOk, setAgentOk] = useState<boolean | null>(null);
   const [saveErr, setSaveErr] = useState<string | null>(null);
   const saved = useRef(cfg);
@@ -92,7 +92,7 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
         </nav>
       )}
       {section === "debrief" ? <Debrief platform={debriefPlatform} /> : section === "live"
-        ? <Live v={v} cfg={cfg} platform={platform} agentOk={agentOk} bots={bots} target={target} onTarget={(id) => { setTarget(id); void mini.kv.set("voice.target", id).catch(() => mini.ui.toast("Could not save the voice target.")); }} onSettings={() => setSection("settings")} />
+        ? <Live v={v} cfg={cfg} platform={platform} agentOk={agentOk} bots={bots} pictures={pictures} target={target} onTarget={(id) => { setTarget(id); void mini.kv.set("voice.target", id).catch(() => mini.ui.toast("Could not save the voice target.")); }} onSettings={() => setSection("settings")} />
         : <SettingsView v={v} host={host} cfg={cfg} save={save} err={saveErr} onDone={() => setSection("live")} />}
     </div>
   );
@@ -144,11 +144,16 @@ function SetupCard() {
   );
 }
 
-export function TargetSelector({ bots, target, onTarget }: { bots: BotTarget[]; target: string; onTarget: (id: string) => void }) {
-  return <label>Target <select aria-label="Voice target" value={target} onChange={(e) => onTarget((e.currentTarget as HTMLSelectElement).value)}><option value="">Default Agent</option>{bots.map((b) => <option key={b.id} value={b.id}>{b.title}</option>)}</select></label>;
+export function TargetSelector({ bots, target, onTarget, pictures }: { bots: BotTarget[]; target: string; onTarget: (id: string) => void; pictures?: Record<string, string> }) {
+  // The default Agent is no bot, so its row has no face. A bot row has only its name: it has no tagline or state to show.
+  const options: ListboxOption[] = [
+    { value: "", label: "Default Agent" },
+    ...bots.map((b) => ({ value: b.id, label: b.title, lead: <BotAvatar seed={b.look?.seed ?? b.id} hue={b.look?.hue} glyph={b.look?.glyph} src={pictures?.[b.id]} size="sm" /> })),
+  ];
+  return <Listbox label="Target" value={target} options={options} onChange={onTarget} />;
 }
 
-function Live({ v, cfg, platform, agentOk, bots, target, onTarget, onSettings }: { v: VoiceView; cfg: VoiceSettings; platform: ReturnType<typeof detectPlatform>; agentOk: boolean | null; bots: BotTarget[]; target: string; onTarget: (id: string) => void; onSettings: () => void }) {
+function Live({ v, cfg, platform, agentOk, bots, pictures, target, onTarget, onSettings }: { v: VoiceView; cfg: VoiceSettings; platform: ReturnType<typeof detectPlatform>; agentOk: boolean | null; bots: BotTarget[]; pictures: Record<string, string>; target: string; onTarget: (id: string) => void; onSettings: () => void }) {
   const s = v.state;
   const label = shortcutLabel(cfg.shortcut, platform);
   const down = v.status.state === "down";
@@ -174,7 +179,7 @@ function Live({ v, cfg, platform, agentOk, bots, target, onTarget, onSettings }:
         <IconButton icon="gear" label="Voice settings" onClick={onSettings} />
       </div>
 
-      <TargetSelector bots={bots} target={target} onTarget={onTarget} />
+      <TargetSelector bots={bots} pictures={pictures} target={target} onTarget={onTarget} />
       {setup && <SetupCard />}
 
       {idle && !setup && (

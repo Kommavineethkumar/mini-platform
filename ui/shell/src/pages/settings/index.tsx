@@ -1,6 +1,6 @@
 // Settings (A7, V1, V2, V3, PM4). Eight groups: Appearance, General, Notifications, Voice, Agent, Workspace, Privacy and security, System.
 // Every section keeps its id, so old links and aliases still land where the setting now lives.
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { SubNav } from "@mini/kit";
 import { api } from "../../api/client";
 import { useLoad } from "../common/hooks";
@@ -35,8 +35,23 @@ type NavItem = { group: string } | { value: string; label: string; icon: string 
 /** The filter above the section list: type to narrow, ↑↓ to pick, Return to open, Escape to clear. */
 function SettingsSearch({ q, setQ, hits, onPick, inputRef }: { q: string; setQ: (v: string) => void; hits: SettingsHit[]; onPick: (hit: SettingsHit) => void; inputRef: { current: HTMLInputElement | null } }) {
   const [sel, setSel] = useState(0);
+  const list = useRef<HTMLDivElement>(null);
   useEffect(() => setSel(0), [q]);
   const cur = hits[Math.min(sel, hits.length - 1)];
+  useLayoutEffect(() => {
+    const box = list.current, active = box?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (!box || !active) return;
+    const keepVisible = () => {
+      const outer = box.getBoundingClientRect(), inner = active.getBoundingClientRect();
+      if (inner.top < outer.top) box.scrollTop += inner.top - outer.top;
+      else if (inner.bottom > outer.bottom) box.scrollTop += inner.bottom - outer.bottom;
+    };
+    keepVisible();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(keepVisible);
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, [cur?.value, q]);
   const onKey = (e: KeyboardEvent) => {
     if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); setSel((i) => stepIndex(Math.min(i, hits.length - 1), hits.length, e.key === "ArrowDown" ? 1 : -1)); }
     else if (e.key === "Enter" && cur) { e.preventDefault(); onPick(cur); }
@@ -52,7 +67,7 @@ function SettingsSearch({ q, setQ, hits, onPick, inputRef }: { q: string; setQ: 
           onInput={(e) => setQ((e.target as HTMLInputElement).value)} onKeyDown={onKey as any} />
       </div>
       {q.trim() && (
-        <div id="set-hits" class="set-hits" role="listbox" aria-label="Matching settings">
+        <div ref={list} id="set-hits" class="set-hits" role="listbox" aria-label="Matching settings">
           {hits.map((h) => (
             <button type="button" key={h.value} id={optId(h.value)} role="option" aria-selected={h === cur} tabIndex={-1} class="set-hit" onMouseDown={(e) => e.preventDefault()} onClick={() => onPick(h)}>
               <Icon name={h.icon} size={13} />
@@ -152,18 +167,20 @@ export function SettingsPage(props: PageProps) {
   const View = { appearance: Appearance, general: General, voice: VoiceSettings, notifications: Notifications, workspaces: Workspaces, engine: Engine, agent: AgentAccess, models: Models, agents: Agents, "mcp-servers": McpServers, vault: Vault, privacy: Privacy, accounts: Accounts, developer: Developer, diagnostics: Diagnostics, running: Running, about: About, relay: RelayPanel }[(picked ? "general" : section) as Section];
   return (
     <Page>
-      <div class="set-layout" style={{ flex: 1, minHeight: 0, display: "flex" }}>
-        <SubNav<string> items={nav} value={section} onChange={go}
-          header={<><h2 class="set-title">Settings</h2><SettingsSearch q={q} setQ={setQ} hits={hits} inputRef={search} onPick={(h) => { go(h.value, h.row); setQ(""); }} /></>} />
-        <div ref={body} style={{ flex: 1, minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column" }}>
-          <Body max={920} gap={20}>
-            {warnings.map((w) => (
-              <div role="status" style={{ display: "flex", gap: 10, padding: "10px 12px", borderRadius: 10, background: "var(--progress-wash)", fontSize: "var(--fs-body)" }}>
-                <Icon name="org" size={15} /><span>{w.message}</span>
-              </div>
-            ))}
-            {picked ? (page ? <SurfacePage key={section} page={page} /> : <div class="muted" style={{ fontSize: "var(--fs-body)" }}>That page is not available. The app may be off, or its page switched off in the Library.</div>) : <View key={section} {...props} />}
-          </Body>
+      <div class="set-responsive">
+        <div class="set-layout" style={{ flex: 1, minHeight: 0, display: "flex" }}>
+          <SubNav<string> items={nav} value={section} onChange={go}
+            header={<><h2 class="set-title">Settings</h2><SettingsSearch q={q} setQ={setQ} hits={hits} inputRef={search} onPick={(h) => { go(h.value, h.row); setQ(""); }} /></>} />
+          <div ref={body} style={{ flex: 1, minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column" }}>
+            <Body max={920} gap={20}>
+              {warnings.map((w) => (
+                <div role="status" style={{ display: "flex", gap: 10, padding: "10px 12px", borderRadius: 10, background: "var(--progress-wash)", fontSize: "var(--fs-body)" }}>
+                  <Icon name="org" size={15} /><span>{w.message}</span>
+                </div>
+              ))}
+              {picked ? (page ? <SurfacePage key={section} page={page} /> : <div class="muted" style={{ fontSize: "var(--fs-body)" }}>That page is not available. The app may be off, or its page switched off in the Library.</div>) : <View key={section} {...props} />}
+            </Body>
+          </div>
         </div>
       </div>
     </Page>

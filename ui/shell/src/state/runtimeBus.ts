@@ -2,7 +2,7 @@
 // transfers to a window, wait for it to say what it took, then (the caller) removes those from the source.
 //
 // Desktop (window.ipc, the desktop relays and validates):
-//   source → desktop  {type:"runtime.send", to, edge, nonce, views, closeSource}
+//   source → desktop  {type:"runtime.send", to, edge, nonce, views, closeSource:false}
 //   desktop → target  __MINI_SHELL__.runtimeAbsorb({from, edge, nonce, views})
 //   target → desktop  {type:"runtime.absorbed", nonce, accepted, reason?}
 //   desktop → source  __MINI_SHELL__.runtimeSent({nonce, accepted, reason?})
@@ -26,7 +26,7 @@ export const PEER_TTL_MS = 7000;
 /** How far (px, |dx|+|dy|) a window must really move before it starts an offer or takes one over. */
 export const MOVE_MIN = 4;
 
-export interface RuntimeSend { to: string; edge: AbsorbEdge; views: ViewTransfer[]; closeSource?: boolean }
+export interface RuntimeSend { to: string; edge: AbsorbEdge; views: ViewTransfer[] }
 export interface SendResult { accepted: number[]; reason?: string }
 export interface AbsorbMsg { from: string; edge: AbsorbEdge; nonce: string; views: ViewTransfer[] }
 export interface PeerView { appId: string; viewId: string }
@@ -129,7 +129,8 @@ export function createDesktopBus(o: { self: string; post: (m: Record<string, unk
   let lastViews = "";
   return {
     self: o.self, peers,
-    send: (m) => c.ask((nonce) => tell({ type: "runtime.send", to: m.to, edge: m.edge, nonce, views: m.views, closeSource: m.closeSource === true })),
+    // Older desktop builds read closeSource. The source Shell now decides after applying the reply.
+    send: (m) => c.ask((nonce) => tell({ type: "runtime.send", to: m.to, edge: m.edge, nonce, views: m.views, closeSource: false })),
     onAbsorb: c.onAbsorb, onSendAll: c.onSendAll,
     focus: (windowId) => tell({ type: "runtime.focus", windowId }),
     pull: (windowId, e = "auto") => tell({ type: "runtime.pull", windowId, edge: e }),
@@ -321,7 +322,7 @@ export function createBrowserBus(env: BrowserEnv): BrowserBus {
     send(m) {
       const to = resolve(m.to);
       if (!peers.value.some((p) => p.windowId === to)) return Promise.resolve({ accepted: [], reason: "That window is not open any more." });
-      return c.ask((nonce) => say({ t: "send", to, edge: m.edge, nonce, views: m.views, closeSource: m.closeSource === true }));
+      return c.ask((nonce) => say({ t: "send", to, edge: m.edge, nonce, views: m.views }));
     },
     onAbsorb: c.onAbsorb, onSendAll: c.onSendAll,
     focus: (windowId) => say({ t: "focus", to: resolve(windowId) }),

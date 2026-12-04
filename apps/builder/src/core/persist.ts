@@ -19,77 +19,206 @@ const PROJECTS = "builder:projects:v2";
 const CURRENT = "builder:current";
 const draftKey = (bp: string) => `builder:draft:${bp}`;
 
+function isProjectInfo(value: unknown): value is ProjectInfo {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "id" in value &&
+    "name" in value &&
+    "blueprint" in value &&
+    "updatedAt" in value &&
+    typeof value.id === "string" &&
+    typeof value.name === "string" &&
+    typeof value.blueprint === "string" &&
+    typeof value.updatedAt === "number"
+  );
+}
+
+const parseProjects = (raw: unknown): ProjectInfo[] =>
+  Array.isArray(raw) ? raw.filter(isProjectInfo) : [];
+
+function errorMessage(error: unknown): string {
+  if (error instanceof Error && error.message.trim()) return error.message.trim();
+  if (typeof error === "string" && error.trim()) return error.trim();
+  return "storage rejected the write";
+}
+
 export class Store {
   private saves: Promise<void> = Promise.resolve();
   private memory = new Map<string, unknown>();
-  /** False once storage has refused: later writes stay in memory and the UI can say drafts are not kept. */
-  durable: boolean;
+  private dirty = new Set<string>();
+  private pendingProjects = new Map<string, ProjectInfo>();
+  private readFailed = false;
+  private lastError: string | null = null;
+  private listeners = new Set<() => void>();
+  private lastNotifiedDurable: boolean;
+  private lastNotifiedError: string | null = null;
+
   constructor(private kv: KvLike | null) {
-    this.durable = !!kv;
+    this.lastNotifiedDurable = kv !== null;
   }
 
-  private async read(key: string): Promise<unknown> {
-    if (this.kv) {
-      try {
-        return await this.kv.get(key);
-      } catch {
-        this.durable = false;
-      }
-    }
-    return this.memory.get(key);
+  /** True when KV storage is present and no session edits or read errors remain unpersisted. */
+  get durable(): boolean {
+    return this.kv !== null && !this.readFailed && this.dirty.size === 0 && this.pendingProjects.size === 0;
   }
-  private async write(key: string, value: unknown): Promise<void> {
+
+  /** Plain-text reason for the latest persistence failure when KV is present and not durable. */
+  get persistenceError(): string | null {
+    return this.kv !== null && !this.durable ? this.lastError : null;
+  }
+
+  subscribe(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  private notify(): void {
+    if (this.durable) this.lastError = null;
+    const durable = this.durable;
+    const error = this.persistenceError;
+    if (durable === this.lastNotifiedDurable && error === this.lastNotifiedError) return;
+    this.lastNotifiedDurable = durable;
+    this.lastNotifiedError = error;
+    for (const listener of this.listeners) listener();
+  }
+
+  private enqueue<T>(op: () => Promise<T>): Promise<T> {
+    const run = this.saves.then(op);
+    this.saves = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }
+
+  private stageDirty(key: string, value: unknown): void {
     this.memory.set(key, value);
-    if (this.kv && this.durable) {
-      try {
-        await this.kv.set(key, value);
-      } catch {
-        this.durable = false;
-      }
+    this.dirty.add(key);
+  }
+
+  private async readRaw(key: string): Promise<unknown> {
+    if (this.dirty.has(key) || !this.kv) {
+      return this.memory.get(key);
     }
+    try {
+      const value = await this.kv.get(key);
+      if (key === PROJECTS) this.memory.set(key, value);
+      if (this.readFailed) {
+        this.readFailed = false;
+        this.notify();
+      }
+      return value;
+    } catch (e) {
+      this.readFailed = true;
+      this.lastError = errorMessage(e);
+      this.notify();
+      return this.memory.get(key);
+    }
+  }
+
+  private async writeKey(key: string, value: unknown): Promise<boolean> {
+    this.memory.set(key, value);
+    if (!this.kv) {
+      this.dirty.add(key);
+      return false;
+    }
+    try {
+      await this.kv.set(key, value);
+      this.dirty.delete(key);
+      this.readFailed = false;
+      return true;
+    } catch (e) {
+      this.dirty.add(key);
+      this.lastError = errorMessage(e);
+      return false;
+    }
+  }
+
+  private async flushDirtyPayloads(): Promise<void> {
+    if (!this.kv) return;
+    for (const key of [...this.dirty]) {
+      if (key === CURRENT) continue;
+      await this.writeKey(key, this.memory.get(key));
+    }
+  }
+
+  private async readProjects(): Promise<ProjectInfo[]> {
+    const stored = parseProjects(await this.readRaw(PROJECTS));
+    return [...stored.filter((entry) => !this.pendingProjects.has(entry.id)), ...this.pendingProjects.values()];
   }
 
   /** The blueprint the person was on, and its draft; the first blueprint when there is nothing yet. */
   async open(): Promise<Draft> {
-    const current = await this.read(CURRENT);
+    await this.saves;
+    const current = await this.readRaw(CURRENT);
     const bp = typeof current === "string" ? current : DEFAULT_BLUEPRINT;
     if (bp.startsWith("project:")) {
-      const raw = await this.read(bp);
+      const raw = await this.readRaw(bp);
       if (raw) return revive(raw, DEFAULT_BLUEPRINT);
     }
-    return this.load(bp);
+    const raw = await this.readRaw(draftKey(bp));
+    return raw ? revive(raw, bp) : draftOf(bp);
   }
   async load(bp: string): Promise<Draft> {
-    const raw = await this.read(draftKey(bp));
+    await this.saves;
+    const raw = await this.readRaw(draftKey(bp));
     return raw ? revive(raw, bp) : draftOf(bp);
   }
   save(d: Draft): Promise<void> {
-    const write = this.saves.then(() => this.saveDraft(d));
-    this.saves = write.catch(() => {});
-    return write;
+    return this.enqueue(() => this.saveDraft(d));
   }
+  private rememberProject(entry: ProjectInfo): void {
+    this.pendingProjects.delete(entry.id);
+    this.pendingProjects.set(entry.id, entry);
+  }
+
+  private async commitProjects(): Promise<void> {
+    if (!this.kv || !this.pendingProjects.size) return;
+    const ready = [...this.pendingProjects.values()].filter(({ id, blueprint }) =>
+      !this.dirty.has(`project:${id}`) && (id !== `legacy:${blueprint}` || !this.dirty.has(draftKey(blueprint))),
+    );
+    if (!ready.length) return;
+    try {
+      // The session may know only some projects if an earlier index read failed.
+      const stored = parseProjects(await this.kv.get(PROJECTS));
+      const ids = new Set(ready.map(({ id }) => id));
+      const next = [...stored.filter(({ id }) => !ids.has(id)), ...ready];
+      await this.kv.set(PROJECTS, next);
+      this.memory.set(PROJECTS, next);
+      for (const { id } of ready) this.pendingProjects.delete(id);
+      this.readFailed = false;
+    } catch (e) {
+      this.lastError = errorMessage(e);
+    }
+  }
+
   private async saveDraft(d: Draft): Promise<void> {
-    if (!d.projectId) await this.write(draftKey(d.blueprint), d);
     const id = d.projectId ?? `legacy:${d.blueprint}`;
-    const projects = await this.projects();
-    await this.write(`project:${id}`, d);
-    await this.write(PROJECTS, [
-      ...projects.filter((p) => p.id !== id),
-      { id, name: d.name, blueprint: d.blueprint, updatedAt: Date.now() },
-    ]);
-    await this.write(CURRENT, `project:${id}`);
+    const projectKey = `project:${id}`;
+    const legacyKey = d.projectId ? null : draftKey(d.blueprint);
+    this.rememberProject({ id, name: d.name, blueprint: d.blueprint, updatedAt: Date.now() });
+
+    let payloadOk = true;
+    if (legacyKey) payloadOk = (await this.writeKey(legacyKey, d)) && payloadOk;
+    payloadOk = (await this.writeKey(projectKey, d)) && payloadOk;
+
+    if (!payloadOk) {
+      this.stageDirty(CURRENT, projectKey);
+      this.notify();
+      return;
+    }
+
+    await this.flushDirtyPayloads();
+    await this.commitProjects();
+    await this.writeKey(CURRENT, projectKey);
+    this.notify();
   }
   async projects(): Promise<ProjectInfo[]> {
-    const raw = await this.read(PROJECTS);
-    if (!Array.isArray(raw)) return [];
-    return raw.filter(
-      (p): p is ProjectInfo =>
-        !!p &&
-        typeof p.id === "string" &&
-        typeof p.name === "string" &&
-        typeof p.blueprint === "string" &&
-        typeof p.updatedAt === "number",
-    );
+    await this.saves;
+    return this.readProjects();
   }
   async create(name: string, bp = DEFAULT_BLUEPRINT): Promise<Draft> {
     const projectId = uniqueId();
@@ -103,14 +232,36 @@ export class Store {
     return draft;
   }
   async project(id: string): Promise<Draft> {
-    const raw = await this.read(`project:${id}`);
+    await this.saves;
+    const raw = await this.readRaw(`project:${id}`);
     if (!raw) throw new Error("This project could not be found.");
     return revive(raw, DEFAULT_BLUEPRINT);
   }
-  async discard(bp: string): Promise<Draft> {
-    this.memory.delete(draftKey(bp));
+  discard(bp: string): Promise<Draft> {
+    return this.enqueue(() => this.discardDraft(bp));
+  }
+  private async discardDraft(bp: string): Promise<Draft> {
     const fresh = draftOf(bp);
-    await this.write(draftKey(bp), fresh);
+    const legacyId = `legacy:${bp}`;
+    const projectKey = `project:${legacyId}`;
+    const draftOk = await this.writeKey(draftKey(bp), fresh);
+    let projectOk = true;
+    if (await this.readRaw(projectKey)) {
+      projectOk = await this.writeKey(projectKey, fresh);
+      const projects = await this.readProjects();
+      if (projects.some((p) => p.id === legacyId)) {
+        this.rememberProject({ id: legacyId, name: fresh.name, blueprint: fresh.blueprint, updatedAt: Date.now() });
+      }
+    }
+    if (draftOk && projectOk) {
+      await this.flushDirtyPayloads();
+      await this.commitProjects();
+      const current = this.memory.get(CURRENT);
+      if (this.dirty.has(CURRENT) && typeof current === "string" && !this.dirty.has(current)) {
+        await this.writeKey(CURRENT, current);
+      }
+    }
+    this.notify();
     return fresh;
   }
 }

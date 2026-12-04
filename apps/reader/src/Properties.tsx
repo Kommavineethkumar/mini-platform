@@ -1,0 +1,69 @@
+// The Properties sheet: what the open PDF is (its file, its metadata, the size of the page being read). It only shows what it
+// is given; App reads it through the session. Every value is untrusted text from the file and is rendered as text.
+import type { ComponentChildren } from "preact";
+import { Sheet } from "@mini/kit";
+import { formatBytes, paperName, type DocProperties } from "./view/docinfo";
+
+export interface PropertiesProps {
+  name: string;
+  /** The file's size in bytes; null when unknown. */
+  size: number | null;
+  pages: number;
+  /** The page the page size row describes (the current page). */
+  page: number;
+  /** Null while it is being read (or when it could not be read, once `loaded`). */
+  properties: DocProperties | null;
+  /** The page's size in points; null while it is being read (or when it could not be read, once `loaded`). */
+  pageSize: { w: number; h: number } | null;
+  /** Whether reading the properties and the page size has finished. */
+  loaded: boolean;
+  onClose: () => void;
+}
+
+const ABSENT = "—";
+const LOADING = "…";
+
+function fileSize(n: number | null): string {
+  const short = n == null ? "" : formatBytes(n);
+  if (!short) return ABSENT;
+  return n! < 1024 ? short : `${short} (${n!.toLocaleString()} bytes)`;
+}
+
+function pageSizeText(s: { w: number; h: number }): string {
+  const paper = paperName(s.w, s.h);
+  if (!paper) return ABSENT;
+  return `${paper.mm.w} × ${paper.mm.h} mm (${paper.name ? `${paper.name}, ` : ""}${paper.orientation})`;
+}
+
+function date(d: Date | null): ComponentChildren {
+  return d ? <time dateTime={d.toISOString()}>{d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</time> : ABSENT;
+}
+
+export function Properties(p: PropertiesProps) {
+  const props = p.properties;
+  /** A row read from the document: "…" while reading, "—" when absent or unreadable. */
+  const read = (show: (d: DocProperties) => ComponentChildren) => (props ? show(props) : p.loaded ? ABSENT : LOADING);
+  const text = (v: string) => v || ABSENT;
+  const rows: [string, ComponentChildren][] = [
+    ["File name", text(p.name)],
+    ["File size", fileSize(p.size)],
+    ["Title", read((d) => text(d.title))],
+    ["Author", read((d) => text(d.author))],
+    ["Subject", read((d) => text(d.subject))],
+    ["Keywords", read((d) => text(d.keywords))],
+    ["Creator", read((d) => text(d.creator))],
+    ["Producer", read((d) => text(d.producer))],
+    ["Created", read((d) => date(d.created))],
+    ["Modified", read((d) => date(d.modified))],
+    ["PDF version", read((d) => text(d.pdfVersion))],
+    ["Pages", String(p.pages)],
+    [`Page size (page ${p.page})`, p.pageSize ? pageSizeText(p.pageSize) : p.loaded ? ABSENT : LOADING],
+  ];
+  return (
+    <Sheet title="Properties" sub={p.name} onClose={p.onClose}>
+      <dl class="props" aria-busy={p.loaded ? undefined : "true"}>
+        {rows.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
+      </dl>
+    </Sheet>
+  );
+}

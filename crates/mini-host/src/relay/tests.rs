@@ -285,27 +285,36 @@ async fn gateway_pairs_serves_ui_and_api_and_blocks_local_bootstrap() {
         .unwrap();
     assert!(std::str::from_utf8(&chunk).unwrap().contains("data: ready"));
     drop(stream);
+    // The shell's frame navigation is same-origin; only that gets an asset grant.
     let asset = get("/apps/dev.test.relay/1.0.0/index.html")
         .header("Cookie", &cookie)
+        .header("Sec-Fetch-Site", "same-origin")
         .send()
         .await
         .unwrap();
     assert_eq!(asset.status(), 307);
     let asset_url = asset.headers()["location"].to_str().unwrap();
+    // The shell frames the app with `referrerpolicy="no-referrer"`: the frame's navigation names
+    // no page, and the browser reports it same-origin.
     let html = get(asset_url)
-        .header("Origin", "null")
+        .header("Sec-Fetch-Site", "same-origin")
         .send()
         .await
         .unwrap();
     assert_eq!(html.status(), 200);
+    // Through the tunnel the page names nothing to anyone: the grant in its URL is what lets its
+    // frames load its files.
+    assert_eq!(html.headers()["referrer-policy"], "no-referrer");
     let csp = html.headers()["content-security-policy"].to_str().unwrap();
     assert!(csp.contains("sandbox allow-scripts"));
     assert!(csp.contains("https://test.trycloudflare.com/_relay/assets/"));
-    // Opaque module requests intentionally carry neither cookies nor API tokens.
+    // Opaque module requests intentionally carry neither cookies nor API tokens: the session's
+    // asset grant in their URL is their authority, whatever page they name (none, here).
     for name in ["main.js", "chunk.js"] {
         assert_eq!(
             get(&asset_url.replace("index.html", name))
                 .header("Origin", "null")
+                .header("Sec-Fetch-Site", "cross-site")
                 .send()
                 .await
                 .unwrap()
@@ -321,6 +330,7 @@ async fn gateway_pairs_serves_ui_and_api_and_blocks_local_bootstrap() {
             .status(),
         401
     );
+    // The public path is refused through the tunnel whatever the request carries (Task 19 fix 1).
     assert_eq!(
         get("/apps/dev.test.relay/1.0.0/main.js")
             .header("Origin", "null")
@@ -328,7 +338,7 @@ async fn gateway_pairs_serves_ui_and_api_and_blocks_local_bootstrap() {
             .await
             .unwrap()
             .status(),
-        401
+        403
     );
     let invite = state.relay.sessions.lock().unwrap().pair("https://test.trycloudflare.com", sessions::Scope::ReadOnly);
     let readonly: Value = client.post(format!("{base}/_relay/session"))

@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini — Matte</title>
+<link rel="stylesheet" href="matte.css">
+</head>
+<body>
+
+<div class="under" id="under">
+  <nav class="strip" id="strip" aria-label="Apps"></nav>
+  <section class="list" id="list" aria-label="Open items"></section>
+</div>
+
+<main class="sheet" id="sheet" data-dock="bottom">
+  <button class="edge" id="edge" aria-label="Drag to show or hide the list"><i class="dots" aria-hidden="true"></i></button>
+  <div class="panes" id="panes"></div>
+  <div class="bar" id="bar"></div>
+</main>
+
+<div class="scrim" id="scrim" hidden></div>
+<div class="pal" id="pal" role="dialog" aria-label="Search everything" hidden>
+  <label class="well"><span id="qi"></span><input id="q" placeholder="Search apps, tabs, chats and actions" autocomplete="off" spellcheck="false"></label>
+  <ul id="res" role="listbox" aria-label="Results"></ul>
+</div>
+
+<div class="toast" id="toast" role="status"></div>
+
+<script src="matte.js"></script>
+</body>
+</html>

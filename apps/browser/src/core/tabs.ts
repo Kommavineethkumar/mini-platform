@@ -1,7 +1,73 @@
-// Tab state reducer. Pure; the UI persists the result to storage.kv.
+// Tab state reducer. Pure; the UI persists the result to storage.kv (state.ts pushTabs) and reads it back through restoreTabs.
 import { GROUP_COLORS, type Group, type Tab, type TabsState } from "./types";
 
 export const emptyTabs = (): TabsState => ({ tabs: [], groups: [], activeId: null, rev: 0 });
+
+/** The largest value storage.kv keeps (crates/mini-caps/src/kv.rs `MAX_VALUE_BYTES`). A bigger saved value was not written by the Browser. */
+export const MAX_SAVED_TABS_BYTES = 1024 * 1024;
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const num = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+const str = (v: unknown): v is string => typeof v === "string";
+const strOrNull = (v: unknown): v is string | null => v === null || str(v);
+const numOrNull = (v: unknown): v is number | null => v === null || num(v);
+const bool = (v: unknown): v is boolean => typeof v === "boolean";
+const isRun = (v: unknown): v is { id: string; name?: string } => isObj(v) && str(v.id) && (v.name === undefined || str(v.name));
+const isControl = (v: unknown): v is "agent" | "person" => v === "agent" || v === "person";
+
+/** Optional tab fields, each kept only when it has its declared type: a wrong one could break the tab strip or the page. */
+const OPTIONAL: { [K in keyof Tab]?: (v: unknown) => boolean } = {
+  group: strOrNull, control: isControl, paused: bool, sleeping: bool, zoom: num, muted: bool, muteAsk: num, openedAt: num,
+  parentId: strOrNull, snoozedUntil: numOrNull, run: isRun, profile: str, engine: strOrNull,
+};
+
+function restoreTab(raw: unknown): Tab | null {
+  if (!isObj(raw) || !str(raw.id) || !raw.id || !str(raw.url)) return null;
+  const tab: Tab = {
+    id: raw.id, url: raw.url, title: str(raw.title) ? raw.title : "",
+    pinned: raw.pinned === true, private: raw.private === true, agent: raw.agent === true, lastActive: num(raw.lastActive) ? raw.lastActive : 0,
+  };
+  for (const [key, ok] of Object.entries(OPTIONAL) as [keyof Tab, (v: unknown) => boolean][]) {
+    if (raw[key] !== undefined && ok(raw[key])) (tab as unknown as Record<string, unknown>)[key] = raw[key];
+  }
+  return tab;
+}
+
+const restoreGroup = (raw: unknown): Group | null =>
+  isObj(raw) && str(raw.id) && raw.id ? { id: raw.id, name: str(raw.name) ? raw.name : "", color: str(raw.color) ? raw.color : GROUP_COLORS[0], collapsed: raw.collapsed === true } : null;
+
+/** The saved value's size as the host measures it: the bytes of its UTF-8 JSON (kv.rs `serde_json::to_vec`), not its UTF-16 length. */
+function savedSize(raw: unknown): number {
+  try { return new TextEncoder().encode(JSON.stringify(raw) ?? "").length; } catch { return Infinity; }
+}
+
+/**
+ * A saved tab list read back from storage.kv, checked, never throwing. `kind` picks the list: `"shared"` (`browser.tabs`) never
+ * gives back a private tab, `"private"` (`browser.private`) only private ones. A value that is not a saved tab list, or is larger
+ * than storage.kv keeps, gives no tabs (the Browser shows its Start page). Entries that are not tabs, and later tabs that repeat
+ * an id, are dropped; the rest keep their order. A tab whose group was not restored is ungrouped. `activeId` is kept only when it
+ * names a restored tab.
+ */
+export function restoreTabs(raw: unknown, kind: "shared" | "private"): TabsState {
+  if (!isObj(raw) || !Array.isArray(raw.tabs) || savedSize(raw) > MAX_SAVED_TABS_BYTES) return emptyTabs();
+  const seen = new Set<string>();
+  const tabs: Tab[] = [];
+  for (const t of raw.tabs.map(restoreTab)) {
+    if (!t || seen.has(t.id) || t.private !== (kind === "private")) continue;
+    seen.add(t.id);
+    tabs.push(t);
+  }
+  const groupIds = new Set<string>();
+  const groups: Group[] = [];
+  for (const g of (Array.isArray(raw.groups) ? raw.groups : []).map(restoreGroup)) {
+    if (!g || groupIds.has(g.id)) continue;
+    groupIds.add(g.id);
+    groups.push(g);
+  }
+  for (const t of tabs) if (t.group != null && !groupIds.has(t.group)) t.group = null;
+  const activeId = str(raw.activeId) && seen.has(raw.activeId) ? raw.activeId : null;
+  return { tabs, groups, activeId, rev: num(raw.rev) && raw.rev >= 0 ? raw.rev : 0 };
+}
 
 export type TabAction =
   | { type: "open"; id: string; url: string; title?: string; private?: boolean; agent?: boolean; group?: string | null; pinned?: boolean; activate?: boolean; now: number; after?: string; parentId?: string | null; run?: { id: string; name?: string }; profile?: string }

@@ -364,27 +364,31 @@ async fn agent_domains_limit_where_an_agent_may_act_in_the_org_only() {
     let agent = t.install(agent_app(), &["actions.invoke"]).await;
     t.install(shop(), &[]).await;
     t.sh("PUT", "/api/v1/settings", Some(json!({"agent.mode": "full"}))).await;
-    let visit = |url: &'static str| {
-        let (t, agent) = (&t, agent.clone());
+    let visit = |agent: &str, url: &'static str| {
+        let (t, agent) = (&t, agent.to_string());
         async move { t.cap(&agent, "actions.invoke", "invoke", json!({"action": "shop.visit.v1", "input": {"url": url}, "task": "run_1"})).await.1 }
     };
 
     // Outside an org nothing is enforced.
-    assert_eq!(visit("https://evil.example/x").await["status"], "ok");
+    assert_eq!(visit(&agent, "https://evil.example/x").await["status"], "ok");
 
     join_org(&t, &portal_url).await;
+    assert_eq!(visit(&agent, "https://evil.example/x").await["status"], "ok", "the old view is still local");
+    let (st, org_view) = t.sh("POST", "/api/v1/apps/dev.test.agent/token", Some(json!({ "instance": "org-view" }))).await;
+    assert_eq!(st, 200, "{org_view}");
+    let agent = org_view["token"].as_str().unwrap();
     let (_, p) = t.sh("GET", "/api/v1/policy?context=current", None).await;
     assert_eq!(p["enforcement"]["agent.domains"], "host");
-    assert_eq!(visit("https://shop.example/cart").await["status"], "ok", "a listed site");
-    assert_eq!(visit("https://a.docs.example/x").await["status"], "ok", "a subdomain of a wildcard entry");
-    let r = visit("https://evil.example/x").await;
+    assert_eq!(visit(agent, "https://shop.example/cart").await["status"], "ok", "a listed site");
+    assert_eq!(visit(agent, "https://a.docs.example/x").await["status"], "ok", "a subdomain of a wildcard entry");
+    let r = visit(agent, "https://evil.example/x").await;
     assert_eq!(r["status"], "denied", "{r}");
     assert_eq!(r["error"]["code"], "denied_by_rule");
     assert_eq!(r["error"]["detail"], json!({"policy": "agent.domains", "site": "evil.example"}), "{r}");
     assert!(r["error"]["message"].as_str().unwrap().contains("evil.example"), "the message names the site: {r}");
-    assert_eq!(visit("https://www.shop.example/").await["status"], "denied", "a plain entry is that host only");
+    assert_eq!(visit(agent, "https://www.shop.example/").await["status"], "denied", "a plain entry is that host only");
     // An action with no site in its input is not a web action: the list does not apply.
-    let r = t.cap(&agent, "actions.invoke", "invoke", json!({"action": "shop.note.v1", "input": {"text": "hi"}, "task": "run_1"})).await.1;
+    let r = t.cap(agent, "actions.invoke", "invoke", json!({"action": "shop.note.v1", "input": {"text": "hi"}, "task": "run_1"})).await.1;
     assert_eq!(r["status"], "ok", "{r}");
     // The person is not an agent.
     let (st, r) = t.sh("POST", "/api/v1/actions/invoke", Some(json!({"action": "shop.visit.v1", "input": {"url": "https://evil.example/x"}}))).await;

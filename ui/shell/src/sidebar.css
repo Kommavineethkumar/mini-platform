@@ -413,3 +413,123 @@ html.mini-vibrant.mini-macos[data-sidebar-transparency] .sidebar.sheet {
 :root[data-motion="reduced"] .sb-lay { transition: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .sb-lay { transition: none; } }
 @media (forced-colors: active) { .sb-lay.sel, .sidebar.rail .sb-lay-ic.sel { outline: 2px solid Highlight; } .ws-mosaic { forced-color-adjust: none; } }
+
+/* A theme pack's dock or island (layout.switcher, state/themePack.ts): the rail laid along the bottom edge instead of down the side.
+   It is the same sidebar with the same controls, so nothing goes out of reach, and it only holds while the sidebar is a
+   rail. Liquid Glass keeps its own floating sidebar. */
+:root[data-pack-switcher]:not([data-material="liquid"]) .shell.rail { --dock-h: 52px; }
+:root[data-pack-switcher]:not([data-material="liquid"]) .shell.rail .sidebar.rail:not(.sheet) {
+  top: auto; left: 0; right: 0; bottom: 0; width: auto; height: calc(var(--dock-h) + var(--safe-bottom));
+  padding: 0 calc(10px + var(--safe-right)) var(--safe-bottom) calc(10px + var(--safe-left));
+  flex-direction: row; align-items: center; justify-content: center; gap: 10px;
+}
+:root[data-pack-switcher]:not([data-material="liquid"]) .shell.rail .sidebar.rail:not(.sheet) .drag { display: none; }
+:root[data-pack-switcher]:not([data-material="liquid"]) .shell.rail .sidebar.rail:not(.sheet) :is(.sb-top, .app-row, .sb-foot, .sb-lays-rail, .sb-statuses) { flex-direction: row; align-items: center; padding: 0; gap: 4px; border: 0; }
+:root[data-pack-switcher]:not([data-material="liquid"]) .shell.rail .sidebar.rail:not(.sheet) .sb-scroll { flex: 0 1 auto; min-width: 0; flex-direction: row; padding: 0; overflow-x: auto; overflow-y: hidden; }
+/* The shell sets the rail width on itself inline, so the band and the stage are moved by their own edges. */
+:root[data-pack-switcher]:not([data-material="liquid"]) .shell.rail .topband { left: var(--safe-left); }
+:root[data-pack-switcher]:not([data-material="liquid"]) .shell.rail .main { left: var(--safe-left); bottom: calc(var(--dock-h) + var(--safe-bottom)); }
+/* The strip (below) sits under the top band, so the stage starts under it and runs to the bottom edge. */
+:root[data-pack-switcher="strip"]:not([data-material="liquid"]) .shell.rail .main { top: calc(var(--band-h) + var(--dock-h)); bottom: 0; }
+:root[data-pack-switcher]:not([data-material="liquid"]) .shell.rail:not([data-skin="immersive"]) .main { border-radius: 0; }
+/* The island is the dock drawn as one floating capsule, as wide as what it holds. The stage keeps the same room below it. */
+:root[data-pack-switcher="island"]:not([data-material="liquid"]) .shell.rail { --dock-h: 60px; }
+:root[data-pack-switcher="island"]:not([data-material="liquid"]) .shell.rail .sidebar.rail:not(.sheet) {
+  left: 50%; right: auto; bottom: calc(8px + var(--safe-bottom)); translate: -50% 0; width: max-content; height: 44px;
+  max-width: calc(100% - 24px - var(--safe-left) - var(--safe-right)); padding: 0 12px;
+  border-radius: 999px; background: var(--raised); box-shadow: var(--pop-shadow);
+}
+
+/* The strip is the dock laid under the top band instead of along the bottom edge. */
+:root[data-pack-switcher="strip"]:not([data-material="liquid"]) .shell.rail { --dock-h: 44px; }
+:root[data-pack-switcher="strip"]:not([data-material="liquid"]) .shell.rail .sidebar.rail:not(.sheet) {
+  top: var(--band-h); bottom: auto; height: var(--dock-h);
+  padding: 0 calc(10px + var(--safe-right)) 0 calc(10px + var(--safe-left)); border-bottom: 1px solid var(--hair);
+}
+/* The fan is one round control in the bottom corner, over the page: at rest it shows Search, and under the pointer or
+   with the keyboard inside it, it opens upwards into the whole rail. Every control stays in the tab order, so tabbing
+   into it opens it. On a touch screen its one control opens Search, and the lists hold the apps. */
+:root[data-pack-switcher="fan"]:not([data-material="liquid"]) .shell.rail { --dock-h: 0px; }
+:root[data-pack-switcher="fan"]:not([data-material="liquid"]) .shell.rail .sidebar.rail:not(.sheet) {
+  left: calc(12px + var(--safe-left)); right: auto; bottom: calc(12px + var(--safe-bottom)); width: 48px; height: auto;
+  max-height: 48px; padding: 4px; flex-direction: column-reverse; justify-content: flex-start; gap: 4px;
+  border-radius: 24px; background: var(--raised); box-shadow: var(--pop-shadow); overflow: hidden; z-index: 30;
+  transition: max-height var(--dur-enter) var(--ease);
+}
+:root[data-pack-switcher="fan"]:not([data-material="liquid"]) .shell.rail .sidebar.rail:not(.sheet):is(:hover, :focus-within) {
+  max-height: calc(100% - var(--band-h) - 24px - var(--safe-bottom)); overflow-y: auto;
+}
+:root[data-pack-switcher="fan"]:not([data-material="liquid"]) .shell.rail .sidebar.rail:not(.sheet) :is(.sb-top, .app-row, .sb-foot, .sb-lays-rail, .sb-statuses, .sb-scroll) { flex-direction: column-reverse; overflow: visible; }
+html:root[data-motion="reduced"][data-pack-switcher="fan"] .shell.rail .sidebar.rail:not(.sheet) { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"])[data-pack-switcher="fan"] .shell.rail .sidebar.rail:not(.sheet) { transition: none; } }
+
+/* How a theme pack opens the lists over the page (layout.lists). card: a floating card in the bottom corner. shelf: a
+   wide low panel along the bottom edge. Under 800 px the narrow-window rule decides instead. */
+@media (min-width: 800px) {
+  :root[data-pack-lists="card"] .sidebar.sheet { top: auto; width: 300px; height: min(calc(64 * var(--dvh)), 520px); animation-name: sb-rise; }
+  :root[data-pack-lists="shelf"] .sidebar.sheet {
+    top: auto; left: 50%; translate: -50% 0; width: min(640px, calc(100vw - 32px - var(--safe-left) - var(--safe-right)));
+    max-width: none; height: min(calc(48 * var(--dvh)), 420px); animation-name: sb-rise;
+  }
+}
+html:root[data-motion="reduced"][data-pack-lists] .sidebar.sheet { animation-name: mini-fade; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"])[data-pack-lists] .sidebar.sheet { animation-name: mini-fade; } }
+
+/* Where a theme pack shows that an app is working (layout.working, state/themePack.ts). The shell marks the app's button and
+   its pane with data-working while the app reports it; the activity pill in the top band stays for every choice.
+   dot: a pulsing dot on the corner of the app's button. mark: a blinking bar at its leading edge. banner: a line along
+   the top edge of the app's pane. With motion reduced each is drawn steady. */
+:root[data-pack-working="dot"] .app-wrap:has(> .app-btn[data-working])::after {
+  content: ""; position: absolute; top: 3px; right: 3px; width: 7px; height: 7px; border-radius: 50%;
+  background: var(--sb-accent, var(--accent)); box-shadow: 0 0 0 2px var(--sb-bg, var(--ground)); pointer-events: none;
+  animation: pk-pulse 1.4s ease-in-out infinite;
+}
+:root[data-pack-working="mark"] .app-wrap:has(> .app-btn[data-working])::after {
+  content: ""; position: absolute; left: 0; top: 25%; bottom: 25%; width: 2px; border-radius: 1px;
+  background: var(--sb-accent, var(--accent)); pointer-events: none; animation: pk-blink 1.1s steps(2, jump-none) infinite;
+}
+:root[data-pack-working="banner"] .pane[data-working]::after {
+  content: ""; position: absolute; top: 0; left: 0; right: 0; height: 2px; z-index: 3; pointer-events: none;
+  background: linear-gradient(90deg, transparent, var(--accent) 35%, var(--accent) 65%, transparent) 0 0 / 50% 100% no-repeat;
+  animation: pk-banner 1.6s ease-in-out infinite alternate;
+}
+@keyframes pk-pulse { 50% { opacity: .35; transform: scale(.8); } }
+@keyframes pk-blink { 50% { opacity: .15; } }
+@keyframes pk-banner { to { background-position: 100% 0; } }
+:root[data-motion="reduced"][data-pack-working] :is(.app-wrap, .pane)::after { animation: none; }
+:root[data-motion="reduced"][data-pack-working="banner"] .pane[data-working]::after { background: var(--accent); }
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"])[data-pack-working] .app-wrap::after { animation: none; }
+  :root:not([data-motion="full"])[data-pack-working] .pane::after { animation: none; }
+  :root:not([data-motion="full"])[data-pack-working="banner"] .pane[data-working]::after { background: var(--accent); }
+}
+@media (forced-colors: active) { :root[data-pack-working] :is(.app-wrap, .pane)::after { background: Highlight; forced-color-adjust: none; } }
+
+/* A theme pack's rule for a narrow window (layout.narrow). `sheet`: under 800 px the slide-over sidebar comes up from the
+   bottom edge instead of in from the side. It is the same sheet with the same scrim, Escape and focus handling.
+   (`strip` keeps the rail on screen and is decided in state/store.ts; `drawer` is Mini's own and changes nothing.) */
+@media (max-width: 799.98px) {
+  :root[data-pack-narrow="sheet"] .sidebar.sheet {
+    left: calc(8px + var(--safe-left)); right: calc(8px + var(--safe-right)); top: auto; bottom: calc(8px + var(--safe-bottom));
+    width: auto; max-width: none; height: min(calc(72 * var(--dvh)), 560px); animation-name: sb-rise;
+  }
+}
+html:root[data-motion="reduced"][data-pack-narrow="sheet"] .sidebar.sheet { animation-name: mini-fade; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"])[data-pack-narrow="sheet"] .sidebar.sheet { animation-name: mini-fade; } }
+
+/* Environment switcher (frame/EnvironmentMenu.tsx) and the badge in a window bound to a remote environment */
+.env-item { display: flex; flex-direction: column; }
+.env-row { display: flex; align-items: center; gap: 2px; }
+.env-row > .mi { flex: 1; min-width: 0; }
+.env-err { padding: 0 8px 4px 30px; font-size: calc(11px * var(--text-scale, 1)); color: var(--danger-ink); overflow-wrap: anywhere; }
+.env-form { display: flex; flex-direction: column; gap: 8px; padding: 4px 8px 6px; }
+.env-actions { display: flex; gap: 6px; justify-content: flex-end; }
+.sb-env { display: flex; flex-direction: column; gap: 1px; padding: 0 14px 6px; min-width: 0; font-size: calc(11px * var(--text-scale, 1)); color: var(--sb-label3); }
+.sb-env.rail { padding: 4px 2px; align-items: center; text-align: center; }
+.sb-env-line { display: flex; gap: 6px; min-width: 0; }
+.sb-env.rail .sb-env-line { flex-direction: column; gap: 0; }
+.sb-env-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.sb-env-state { flex: none; }
+.sb-env[data-state="revoked"] .sb-env-state, .sb-env[data-state="mismatch"] .sb-env-state, .sb-env[data-state="port-in-use"] .sb-env-state { color: var(--warn-ink); }
+.sb-env-note { overflow-wrap: anywhere; }
+.env-group { border: 0; margin: 0; padding: 0; min-width: 0; }

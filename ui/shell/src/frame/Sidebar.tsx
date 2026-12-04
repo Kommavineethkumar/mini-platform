@@ -5,6 +5,7 @@
 import { batch } from "@preact/signals";
 import { UpdateButton } from "./UpdateButton";
 import { SidebarStatus } from "./SidebarStatus";
+import { EnvironmentBadge, EnvironmentList } from "./EnvironmentMenu";
 import { AppSurfaceMenu } from "./AppSurfaceMenu";
 import { wireUpdates } from "../state/updates";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
@@ -58,6 +59,7 @@ function ContextMenu({ x, y, onClose }: { x: number; y: number; onClose: () => v
   const go = (c: Parameters<typeof contextFor>[0]) => () => { onClose(); if (c.workspace !== act?.workspace || c.project !== act?.project) void switchContext(contextFor(c)); };
   return (
     <Popover x={x} y={y} width={284} onClose={onClose} label="Switch workspace">
+      <EnvironmentList onClose={onClose} />
       <div class="sb-mh">Local</div>
       {t?.local.map((w) => <WorkspaceMenuItem key={w.id} seed={w.id} check={act?.workspace === w.id} onClick={go({ workspace: w.id })}>{w.name}</WorkspaceMenuItem>)}
       {t?.accounts.map((a) => (
@@ -176,7 +178,7 @@ function AppButton({ a, big, rail }: { a: InstalledApp; big?: boolean; rail?: bo
   const [ctx, setCtx] = useState<{ x: number; y: number } | null>(null);
   return (
     <span class="app-wrap">
-      <button type="button" class={big ? "app-btn sb-pin" : "app-btn"} aria-label={a.manifest.name} title={a.manifest.name} aria-pressed={focusApp === a.id} onClick={() => openApp(a)}
+      <button type="button" class={big ? "app-btn sb-pin" : "app-btn"} aria-label={a.manifest.name} title={a.manifest.name} aria-pressed={focusApp === a.id} data-working={islands.value[a.id]?.kind === "working" ? "" : undefined} onClick={() => openApp(a)}
         onPointerDown={(e) => beginPaneDrag(e as PointerEvent, { appId: a.id, title: a.manifest.name })}
         onContextMenu={(e) => { e.preventDefault(); setCtx({ x: e.clientX, y: e.clientY }); }}>
         <AppIcon src={api.iconUrl(a.id)} size={big ? 28 : rail ? 24 : 18} fallback={categoryIcon(a)} />
@@ -320,7 +322,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
   // frames the webview draws above the native glass, so it keeps its own painted material.
   return (
     <aside ref={root} data-mini-region="shell.sidebar" data-mini-region-label="Sidebar" onWheel={onWheel} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} onTouchCancel={() => { swipe.current.touchId = null; }} onMouseEnter={rail || peek ? onPeekEnter : undefined} onMouseDown={rail ? onPeekCancel : undefined} onMouseLeave={rail || peek ? (event) => onPeekLeave?.(event, !!((menu || entryMenu) && document.activeElement?.closest('[role=menu]'))) : undefined} onFocusOut={peek ? (event) => { if (!((menu || entryMenu) && event.relatedTarget instanceof Element && event.relatedTarget.closest('[role=menu]'))) onPeekBlur?.(event); } : undefined} tabIndex={sheet ? -1 : undefined} data-tint={sidebarTint.value} class={`sidebar l-${lay}${sheet ? " sheet" : ""}${rail ? " rail" : ""}${GLASS && !sheet ? " glass" : ""}`} aria-label="Sidebar"
-      data-glass={sheet ? undefined : ""} data-glass-id={sheet ? undefined : "sidebar"} inert={locked || undefined} data-locked={locked ? "" : undefined}>
+      data-glass={sheet ? undefined : ""} data-glass-id={sheet ? undefined : "sidebar"} data-glass-depth={sheet ? undefined : "1"} inert={locked || undefined} data-locked={locked ? "" : undefined}>
       <div class={`drag${TRAFFIC ? " traffic" : ""}`} onMouseDown={windowDrag} data-mini-region="shell.sidebar.header" data-mini-region-label="Workspace header">
         {!rail && (
           <>
@@ -332,6 +334,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
           </>
         )}
       </div>
+      {!rail && <EnvironmentBadge />}
 
       {rail ? (
         <div class="sb-top" data-mini-region="shell.sidebar.top" data-mini-region-label="Search and apps">

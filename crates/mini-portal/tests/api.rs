@@ -438,6 +438,30 @@ fn user_scope_publish_is_private_and_downloads_are_gated() {
 }
 
 #[test]
+fn upload_checks_an_existing_blob_before_recording_the_version() {
+    let p = start();
+    let (dev, _) = p.register("dev@x.test", "Dev", None);
+    let pkg = package("dev.x.retry", "1.0.0", &[]);
+    let digest = mini_portal::scan::sha256_hex(&pkg);
+    let blobs = p._dir.as_ref().unwrap().path().join("blobs");
+    let path = blobs.join(&digest);
+    let corrupt = vec![0; pkg.len()];
+    std::fs::write(&path, &corrupt).unwrap();
+
+    let user_scope = [("scopeKind", "user")];
+    assert_eq!(p.upload(&dev, &pkg, &user_scope).0, 500);
+    assert_eq!(p.get("/packages/dev.x.retry", &dev).0, 404);
+    assert_eq!(std::fs::read(&path).unwrap(), corrupt);
+
+    // A matching orphan can be reused on a later attempt.
+    std::fs::write(&path, &pkg).unwrap();
+    p.ok(p.upload(&dev, &pkg, &user_scope));
+    let (status, bytes, sha) = p.download(&dev, "dev.x.retry", "1.0.0");
+    assert_eq!((status, bytes, sha), (200, pkg, Some(digest)));
+    assert_eq!(blobs.read_dir().unwrap().count(), 1);
+}
+
+#[test]
 fn project_listing_needs_manager_approval_and_stays_in_project() {
     let p = start();
     let w = world(&p);
@@ -1171,6 +1195,98 @@ fn the_first_party_namespace_is_published_by_the_operator_only() {
     assert!(p.catalog_ids(&admin, &q).contains(&"dev.mini.notes".to_string()));
 }
 
+/// Moves an invite's stored expiry into the past: time passing is the stored expiry, as `snapshots.rs` does it.
+fn expire_invite(p: &TestPortal, invite_id: &str) {
+    let db = rusqlite::Connection::open(p._dir.as_ref().unwrap().path().join("portal.db")).unwrap();
+    let n = db.execute("UPDATE invites SET expires_at = ?1 WHERE id = ?2", rusqlite::params![mini_portal::mini_contract::now_ms() - 1, invite_id]).unwrap();
+    assert_eq!(n, 1, "the invite row was found");
+}
+
+/// An expired invite is refused whichever way it is used, in words that tell the holder what to do, and without
+/// naming the team or the person who sent it. The invite holder already knows both; a refusal must not add to that.
+#[test]
+fn an_expired_invite_is_refused_in_plain_words() {
+    let p = start();
+    let w = world(&p);
+    let invite = |email: &str| p.ok(p.post(&format!("/orgs/{}/invites", w.org), &w.op, json!({"email": email, "role": "member", "workspaceIds": [w.eng]})));
+    let inv = invite("late@acme.test");
+    let token = inv["token"].as_str().unwrap().to_string();
+    let (late, _) = p.register("late@acme.test", "Late", None);
+    expire_invite(&p, inv["invite"]["id"].as_str().unwrap());
+
+    let said = "This invite has expired. Ask the person who invited you to send a new one.";
+    // accepting with an existing account
+    let (st, v) = p.post("/invites/accept", &late, json!({"token": token}));
+    assert_eq!((st, v["error"]["code"].as_str(), v["error"]["message"].as_str()), (400, Some("invalid_input"), Some(said)), "{v}");
+    for leak in ["Acme", "admin", "Engineering"] {
+        assert!(!v.to_string().contains(leak), "the refusal names {leak}: {v}");
+    }
+    // nothing was granted
+    let me = p.ok(p.get("/me", &late));
+    assert_eq!(me["orgs"].as_array().unwrap().len(), 0, "{me}");
+    // registering a new account with it
+    let inv2 = invite("later@acme.test");
+    expire_invite(&p, inv2["invite"]["id"].as_str().unwrap());
+    let r = p.call("POST", "/auth/register", None, Some(json!({"email": "later@acme.test", "name": "Later", "password": "longenough", "inviteToken": inv2["token"]})));
+    assert_eq!((r.0, r.1["error"]["message"].as_str()), (400, Some(said)), "{}", r.1);
+    assert_eq!(p.call("POST", "/auth/login", None, Some(json!({"email": "later@acme.test", "password": "longenough"}))).0, 401, "no account was made");
+    // the preview still tells the holder its state, so the page can say so before they sign in
+    assert_eq!(p.ok(p.call("GET", &format!("/invites/{token}/preview"), None, None))["status"], "expired");
+    // a new invite to the same address works, and the old link stays dead
+    let fresh = invite("late@acme.test");
+    let acc = p.ok(p.post("/invites/accept", &late, json!({"token": fresh["token"]})));
+    assert_eq!(acc["membership"]["role"], "member");
+    assert_eq!(p.post("/invites/accept", &late, json!({"token": token})).0, 400);
+}
+
+/// The other ways an invite cannot be used: spent by someone else, revoked, and sent to a different address.
+#[test]
+fn a_used_revoked_or_misaddressed_invite_is_refused_with_its_reason() {
+    let p = start();
+    let w = world(&p);
+    let invite = |email: &str| p.ok(p.post(&format!("/orgs/{}/invites", w.org), &w.op, json!({"email": email, "role": "member"})));
+    let msg = |r: (u16, Value)| (r.0, r.1["error"]["message"].as_str().unwrap_or_default().to_string());
+    // used: the first person is in; a second account holding the link gets "accepted", not a second membership
+    let used = invite("first@acme.test");
+    let (first, _) = p.register("first@acme.test", "First", Some(used["token"].as_str().unwrap()));
+    let (second, _) = p.register("second@acme.test", "Second", None);
+    assert_eq!(msg(p.post("/invites/accept", &second, json!({"token": used["token"]}))), (400, "This invite is accepted.".to_string()));
+    assert_eq!(p.ok(p.get("/me", &second))["orgs"].as_array().unwrap().len(), 0);
+    assert_eq!(p.ok(p.get("/me", &first))["orgs"].as_array().unwrap().len(), 1);
+    // revoked, accepted by the right account
+    let revoked = invite("rev@acme.test");
+    let (rev, _) = p.register("rev@acme.test", "Rev", None);
+    p.ok(p.call("DELETE", &format!("/orgs/{}/invites/{}", w.org, revoked["invite"]["id"].as_str().unwrap()), Some(&w.op), None));
+    assert_eq!(msg(p.post("/invites/accept", &rev, json!({"token": revoked["token"]}))), (400, "This invite is revoked.".to_string()));
+    assert_eq!(p.ok(p.get("/me", &rev))["orgs"].as_array().unwrap().len(), 0);
+    // an invite for another address, accepted by this account: refused, and the account is not changed
+    let other = invite("someone@acme.test");
+    let (st, text) = msg(p.post("/invites/accept", &second, json!({"token": other["token"]})));
+    assert_eq!(st, 403);
+    assert_eq!(text, "This invite was sent to someone@acme.test. Sign in with that account to accept it.");
+    assert_eq!(p.ok(p.get("/me", &second))["orgs"].as_array().unwrap().len(), 0);
+}
+
+/// A misaddressed attempt leaves the invite pending and the right person can still accept afterwards; registering
+/// with the wrong email on an invite makes no account, and the same email can register afterwards.
+#[test]
+fn a_misaddressed_attempt_leaves_the_invite_for_the_right_person() {
+    let p = start();
+    let w = world(&p);
+    let inv = p.ok(p.post(&format!("/orgs/{}/invites", w.org), &w.op, json!({"email": "right@acme.test", "role": "member"})));
+    let token = inv["token"].as_str().unwrap().to_string();
+    let (wrong, _) = p.register("wrong@acme.test", "Wrong", None);
+    assert_eq!(p.post("/invites/accept", &wrong, json!({"token": token})).0, 403);
+    assert_eq!(p.ok(p.get(&format!("/invites/{token}/preview"), &wrong))["status"], "pending");
+    // registering on the invite with the wrong address: refused, and no account is made
+    let (st, _) = p.call("POST", "/auth/register", None, Some(json!({"email": "typo@acme.test", "name": "T", "password": "correct horse", "inviteToken": token, "setupCode": p.setup_code})));
+    assert!(st >= 400, "{st}");
+    assert_eq!(p.call("POST", "/auth/login", None, Some(json!({"email": "typo@acme.test", "password": "correct horse"}))).0, 401);
+    // the right person registers and is in
+    let (right, _) = p.register("right@acme.test", "Right", Some(&token));
+    assert_eq!(p.ok(p.get("/me", &right))["orgs"].as_array().unwrap().len(), 1);
+}
+
 /// A spent invite link replays only for the person who used it and only while they are still a member: a removed
 /// member cannot walk back in with an old link.
 #[test]
@@ -1183,8 +1299,16 @@ fn a_removed_member_cannot_replay_their_invite() {
     let uid = v["user"]["id"].as_str().unwrap().to_string();
     assert_eq!(p.post("/invites/accept", &ray, json!({"token": token})).0, 200, "replay while a member");
     assert_eq!(p.call("DELETE", &format!("/orgs/{}/members/{uid}", w.org), Some(&w.op), None).0, 200);
-    let (st, v) = p.post("/invites/accept", &ray, json!({"token": token}));
-    assert!(st == 400 || st == 401, "removed member must not get back in: {st} {v}");
+    // sign the removed person in again (their account still exists; only the membership is gone): the spent link is refused
+    // with the plain answer for a spent link, not a session error
+    let (st, login) = p.call("POST", "/auth/login", None, Some(json!({"email": "ray@acme.test", "password": "correct horse"})));
+    assert_eq!(st, 200, "{login}");
+    let again = login["token"].as_str().unwrap().to_string();
+    let (st, v) = p.post("/invites/accept", &again, json!({"token": token}));
+    assert_eq!(st, 400, "removed member must not get back in: {v}");
+    assert_eq!(v["error"]["message"], "This invite is accepted.", "{v}");
+    let (_, orgs) = p.get("/orgs", &again);
+    assert!(!orgs.as_array().is_some_and(|a| a.iter().any(|o| o["id"] == w.org.as_str())), "still not in the org: {orgs}");
 }
 
 /// The catalog entry (version and rollout note) a caller sees for one package, if any.

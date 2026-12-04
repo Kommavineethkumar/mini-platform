@@ -31,7 +31,9 @@ pub mod dispatch;
 mod dataapi;
 pub mod engines;
 pub mod env;
+pub mod environments;
 pub mod error;
+mod grants; // per-app file grants: an app's files reach only its own frame
 pub mod hygiene;
 pub mod intents;
 pub mod listing;
@@ -45,8 +47,11 @@ pub mod agent_detect; // coding-agent CLIs installed here and whether they look 
 mod acp_registry;
 mod provider_login;
 mod provider_quota;
+mod acp_session; // ACP agents kept between the turns of a conversation
 mod acp_turn;
 mod claude_runtime;
+mod codex_runtime;
+mod pi_runtime;
 pub mod model_discovery;
 pub mod local_portal;
 pub mod orgdata;
@@ -110,6 +115,8 @@ pub struct HostBuilder {
     pub role: String,
     pub capabilities: Vec<Arc<dyn Capability>>,
     pub worker: Option<Arc<dyn WorkerExecutor>>,
+    /// The time limit of one workspace's data migration (Task 13); `None`: `apps::migrate::TIMEOUT`.
+    pub migration_timeout: Option<std::time::Duration>,
     pub vault: Option<Arc<dyn VaultApi>>,
     pub pty: Option<Arc<dyn PtyApi>>,
     /// Extra routes merged into the router (e.g. `POST /mcp` from mini-mcp). Must not overlap.
@@ -147,6 +154,7 @@ impl HostBuilder {
             role: "server".into(),
             capabilities: Vec::new(),
             worker: None,
+            migration_timeout: None,
             vault: None,
             pty: None,
             extra_routes: None,
@@ -187,6 +195,11 @@ impl HostBuilder {
         self.worker = Some(worker);
         self
     }
+    /// Change how long one workspace's data migration may take (tests use a short limit).
+    pub fn migration_timeout(mut self, limit: std::time::Duration) -> Self {
+        self.migration_timeout = Some(limit);
+        self
+    }
     pub fn vault(mut self, vault: Arc<dyn VaultApi>) -> Self {
         self.vault = Some(vault);
         self
@@ -223,13 +236,16 @@ impl HostBuilder {
         self
     }
 
-    /// Open the profile (database, tokens) without binding a port yet.
+    /// Claim and open the profile without binding a port yet.
     pub fn build(mut self) -> anyhow::Result<Host> {
         std::fs::create_dir_all(&self.profile_dir)?;
         restrict_dir(&self.profile_dir);
+        let profile_lock = ProfileLock::acquire(&self.profile_dir)?;
         let store = Arc::new(Store::open_protected(&self.profile_dir.join("mini.db")).map_err(|e| anyhow::anyhow!(e.message))?);
         let keystore = self.os_keystore.take().unwrap_or_else(|| protect::keystore_from_env(&self.profile_dir.join("keys")));
         let keystore: Arc<dyn mini_seal::OsKeyStore> = Arc::from(keystore);
+        // The desktop's remote environments: records only until one is opened (no port, no dial, no keystore read).
+        let environments = (self.role == "desktop").then(|| environments::Manager::new(&self.profile_dir, keystore.clone()));
         let protection = Arc::new(protect::DataProtection::start(&store, &self.profile_dir, Box::new(relay::credentials::SharedStore(keystore.clone()))));
         protection.try_passphrase_file(&store);
         let relay = Arc::new(relay::Relay::new(&self.profile_dir, &store, keystore)?);
@@ -294,7 +310,8 @@ impl HostBuilder {
         };
         let shell_token = session_token(TokenKind::Shell, "msh")?;
         let cli_token = session_token(TokenKind::Cli, "mcli")?;
-        let state = Arc::new(HostState {
+        let state = Arc::new_cyclic(|me| HostState {
+            me: me.clone(),
             store,
             protection,
             profile: self.profile_dir.clone(),
@@ -317,8 +334,10 @@ impl HostBuilder {
             ui_pending: Mutex::new(HashMap::new()),
             reviews: Mutex::new(HashMap::new()),
             ended_tasks: Mutex::new(Default::default()),
+            moving: Default::default(),
             app_sessions: Mutex::new(Default::default()),
             task_owners: Mutex::new(Default::default()),
+            acp_sessions: Default::default(),
             shell_token,
             cli_token,
             ui_dir: self.ui_dir.clone(),
@@ -331,6 +350,8 @@ impl HostBuilder {
             remote: remote::Hub::default(),
             event_sync_started: std::sync::atomic::AtomicBool::new(false),
             watching_orgs: Mutex::new(Default::default()),
+            token_changed: tokio::sync::Notify::new(),
+            caches: Default::default(),
         });
         state.current_context().map_err(|e| anyhow::anyhow!(e.message))?;
         schedule_cap.bind(&state);
@@ -339,16 +360,55 @@ impl HostBuilder {
         engines.bind(&state);
         sidebar_cap.bind(&state);
         metrics_cap.bind(&state);
+        if let Some(limit) = self.migration_timeout {
+            state.moving.set_timeout(limit);
+        }
+        let filled = apps::migrate::backfill(&state);
+        if !filled.is_empty() {
+            tracing::info!(apps = ?filled, "recorded the data version of apps installed before it was recorded per app");
+        }
+        let recovered = apps::migrate::recover(&state);
+        if !recovered.is_empty() {
+            tracing::warn!(apps = ?recovered, "put back the data of updates that were moving it when Mini stopped");
+        }
         let refreshed = apps::refresh_bundled_installs(&state);
         if !refreshed.is_empty() {
             tracing::info!(apps = ?refreshed, "refreshed bundled first-party app packages");
         }
-        Ok(Host { state, port: self.port, extra: self.extra_routes, routes_with: self.routes_with.take(), write_runtime: self.write_runtime_file, services, engines })
+        if let Some(environments) = &environments {
+            environments.attach(state.clone());
+        }
+        Ok(Host { state, profile_lock, port: self.port, extra: self.extra_routes, routes_with: self.routes_with.take(), write_runtime: self.write_runtime_file, services, engines, environments })
+    }
+}
+
+struct ProfileLock(std::fs::File);
+
+impl ProfileLock {
+    fn acquire(profile: &std::path::Path) -> anyhow::Result<Self> {
+        // Keep the file in place. Unlinking it could let two Hosts lock different inodes.
+        let file = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(false)
+            .open(profile.join(".host.lock"))?;
+        match file.try_lock() {
+            Ok(()) => Ok(Self(file)),
+            Err(std::fs::TryLockError::WouldBlock) => anyhow::bail!("This Mini profile is already in use by another Host: {}", profile.display()),
+            Err(std::fs::TryLockError::Error(err)) => Err(err.into()),
+        }
+    }
+}
+
+impl Drop for ProfileLock {
+    fn drop(&mut self) {
+        // A concurrently forked child can briefly retain the descriptor until exec.
+        let _ = self.0.unlock();
     }
 }
 
 pub struct Host {
     state: S,
+    /// Desktop role only.
+    environments: Option<Arc<environments::Manager>>,
+    profile_lock: ProfileLock,
     port: u16,
     extra: Option<axum::Router>,
     routes_with: Option<RoutesWith>,
@@ -385,6 +445,10 @@ impl Host {
                 if path.starts_with("/remote/") || path.starts_with("/api/v1/remote/client/") {
                     return true;
                 }
+                // An app's files need no token: only this server's own pages may read them.
+                if path.starts_with("/apps/") && !auth::from_own_page(&parts.headers) {
+                    return false;
+                }
                 let o = origin.as_bytes();
                 o == b"null" || o.starts_with(b"http://127.0.0.1:") || o.starts_with(b"http://localhost:")
             }))
@@ -401,6 +465,7 @@ impl Host {
             .expose_headers([header::ACCEPT_RANGES, header::CONTENT_RANGE, header::CONTENT_LENGTH, header::ETAG, header::RETRY_AFTER])
             .max_age(Duration::from_secs(600));
         let mut app = api::router(state.clone(), self.extra.is_none() && self.routes_with.is_none());
+        app = api::environments(app, self.environments.as_ref());
         if let Some(extra) = self.extra {
             app = app.merge(extra);
         }
@@ -418,6 +483,8 @@ impl Host {
         let app = app
             .merge(background::router(state.clone(), background.clone()))
             .merge(delivery::router(state.clone(), delivery.clone()))
+            // The events socket (`ws::events`) counts a client's stream as a remote reader of notifications.
+            .layer(axum::Extension(delivery.clone()))
             .merge(service::router(state.clone(), self.services.clone()))
             .merge(surfaces::router(state.clone()))
             .merge(engines::router(state.clone(), self.engines.clone()))
@@ -451,6 +518,8 @@ impl Host {
                 portal::refresh_all(&s).await;
                 let mut tick = tokio::time::interval(Duration::from_secs(5));
                 let mut n: u64 = 0;
+                // Spread periodic 10-minute portal refreshes across a 100s window per host to avoid fleet bursts.
+                let refresh_every: u64 = 110 + (rand::random::<u64>() % 21);
                 loop {
                     tokio::select! {
                         _ = tick.tick() => {}
@@ -465,7 +534,7 @@ impl Host {
                             let _ = s.decided.send(id);
                         }
                     }
-                    if n.is_multiple_of(120) {
+                    if n.is_multiple_of(refresh_every) {
                         let _ = s.store.tokens_delete_expired();
                         portal::refresh_all(&s).await;
                     }
@@ -521,22 +590,33 @@ impl Host {
         let engines = self.engines.clone();
         let mcp_hub = state.mcp.clone();
         let relay_state = state.clone();
+        let stopping_environments = self.environments.clone();
         let server = axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).with_graceful_shutdown(async move {
             while !*stop_rx.borrow() {
                 if stop_rx.changed().await.is_err() {
                     break;
                 }
             }
+            // Every environment's link and endpoint stops with the host.
+            if let Some(environments) = &stopping_environments {
+                environments.shutdown().await;
+            }
             relay_state.relay.stop(&relay_state).await;
             relay_state.relay.release_router();
         });
         let rf = runtime_file.clone();
         let write_runtime = self.write_runtime;
+        let profile = state.profile.clone();
+        let profile_lock = self.profile_lock;
         let join = tokio::spawn(async move {
+            let _profile_lock = profile_lock;
             let r = server.await;
             services.kill_all_now();
             engines.kill_all_now();
             mcp_hub.kill_all_now();
+            if !mini_caps::pty::PtyManager::global().shutdown_profile(&profile).await {
+                tracing::warn!("timed out waiting for terminal sessions to shut down");
+            }
             if write_runtime {
                 let _ = std::fs::remove_file(&rf);
             }
@@ -553,6 +633,7 @@ impl Host {
             scheduler,
             background,
             delivery,
+            environments: self.environments,
         })
     }
 }
@@ -576,9 +657,14 @@ pub struct RunningHost {
     scheduler: schedule::Scheduler,
     background: background::Background,
     delivery: delivery::Delivery,
+    environments: Option<Arc<environments::Manager>>,
 }
 
 impl RunningHost {
+    /// The remote environments this desktop is the client of; `None` unless the role is `"desktop"`.
+    pub fn environments(&self) -> Option<Arc<environments::Manager>> {
+        self.environments.clone()
+    }
     /// Native notifications (P3d): the desktop subscribes, reports its windows and platform, and reports clicks.
     pub fn delivery(&self) -> delivery::Delivery {
         self.delivery.clone()

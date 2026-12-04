@@ -1,11 +1,25 @@
 import { describe, expect, it } from "vitest";
-import { cleanPrefs, DEFAULT_PREFS, effectiveMode, effectiveView, nextLineHeight, NARROW_PX } from "../src/core";
+import { cleanPrefs, cleanRotation, DEFAULT_PREFS, effectiveMode, effectiveView, nextLineHeight, NARROW_PX } from "../src/core";
 import { basename, isBlockedPath, normalizePath, requirePdfPath } from "../src/policy";
 
 describe("preferences", () => {
   it("drops unknown keys and fixes wrong types", () => {
-    expect(cleanPrefs({ mode: 5, hdr: "yes", view: "page", fontPx: "big", zoom: 10, evil: true })).toEqual({ ...DEFAULT_PREFS, view: "page", zoom: 3 });
+    expect(cleanPrefs({ mode: 5, hdr: "yes", view: "page", fontPx: "big", zoom: 10, evil: true })).toEqual({ ...DEFAULT_PREFS, view: "page", zoom: 4 });
     expect(cleanPrefs(null)).toEqual(DEFAULT_PREFS);
+  });
+  it("a saved pref without the new fields opens exactly as before", () => {
+    const p = cleanPrefs({ mode: "dark", zoom: 1.5, view: "page" });
+    expect(p).toMatchObject({ mode: "dark", zoom: 1.5, fit: "width", scroll: "vertical", spread: "none", tool: "select" });
+  });
+  it("clamps zoom to 0.25–4 and drops bad enum values", () => {
+    expect(cleanPrefs({ zoom: 9 }).zoom).toBe(4);
+    expect(cleanPrefs({ zoom: 0.1 }).zoom).toBe(0.25);
+    expect(cleanPrefs({ fit: "huge", scroll: 3, spread: null, tool: "pen" })).toMatchObject({ fit: "width", scroll: "vertical", spread: "none", tool: "select" });
+  });
+  it("cleanRotation", () => {
+    expect(cleanRotation(270)).toBe(270);
+    expect(cleanRotation(45)).toBe(0);
+    expect(cleanRotation("90")).toBe(0);
   });
   it("auto follows Mini's theme; explicit modes do not", () => {
     expect(effectiveMode("auto", "dark")).toBe("dark");

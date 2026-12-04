@@ -59,6 +59,12 @@ export function isNoWorkspace(e: unknown): boolean {
   return (x?.code === "not_found" || x?.code === "invalid_input") && /workspace/i.test(x?.message ?? "");
 }
 
+/** The host refused to return the file as text because its bytes are not UTF-8 (mini-caps fs.rs `read`): a binary file, not a failure. */
+export function isNotText(e: unknown): boolean {
+  const x = e as { code?: string; message?: string };
+  return x?.code === "invalid_input" && /not valid UTF-8/i.test(x?.message ?? "");
+}
+
 export function explain(e: unknown): string {
   const x = e as { code?: string; message?: string };
   switch (x?.code) {

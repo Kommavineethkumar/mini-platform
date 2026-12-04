@@ -250,6 +250,42 @@ fn an_invite_can_name_projects_and_accepting_staffs_them() {
     assert_eq!(p.get(&format!("/workspaces/{}", c.w.support), &nia).0, 404);
 }
 
+/// A person who joins by invite gets the policies the portal holds for that team when they join, and nothing from another
+/// team: a draft is not a policy, and a second team's published policy is not theirs to read.
+#[test]
+fn a_joiner_gets_the_teams_published_policies_and_nothing_from_another_team() {
+    let p = start();
+    let c = company(&p);
+    let org = &c.w.org;
+    let other = p.ok(p.post("/orgs", &c.w.op, json!({"name": "Other", "slug": "other"})))["org"]["id"].as_str().unwrap().to_string();
+    let publish = |o: &str, area: &str, body: Value| {
+        p.ok(p.put(&format!("/orgs/{o}/policies/{area}"), &c.w.op, body));
+        p.ok(p.post(&format!("/orgs/{o}/policies/{area}/publish"), &c.w.op, json!({})));
+    };
+    publish(org, "agent", json!({"allowFull": false}));
+    publish(org, "dashboard", json!({"startPage": "agent", "inlineApprovals": false}));
+    publish(&other, "agent", json!({"allowFull": true}));
+    publish(&other, "models", json!({"allowed": ["other-team-model"]}));
+    // a draft that was never published
+    p.ok(p.put(&format!("/orgs/{org}/policies/publishing"), &c.w.op, json!({"requireReview": true})));
+
+    let (joiner, _) = p.join(&c.w.op, org, "newhire@acme.test", "member", &[&c.w.eng]);
+    let v = p.ok(p.get(&format!("/orgs/{org}/policy"), &joiner));
+    assert_eq!(v["orgId"], org.as_str());
+    assert_eq!(v["policies"]["agent"]["json"], json!({"allowFull": false}), "{v}");
+    assert_eq!(v["policies"]["dashboard"]["json"], json!({"startPage": "agent", "inlineApprovals": false}), "{v}");
+    let mut areas: Vec<&str> = v["policies"].as_object().unwrap().keys().map(|k| k.as_str()).collect();
+    areas.sort();
+    assert_eq!(areas, ["agent", "dashboard"], "the draft and the other team's areas are not here: {v}");
+    assert!(!v.to_string().contains("other-team-model"), "{v}");
+    // the other team's policy is not readable by them at all
+    assert_eq!(p.get(&format!("/orgs/{other}/policy"), &joiner).0, 404);
+    // the joiner's own view of their orgs names only the team they joined
+    let me = p.ok(p.get("/me", &joiner));
+    let orgs: Vec<&str> = me["orgs"].as_array().unwrap().iter().map(|o| o["id"].as_str().unwrap_or_default()).collect();
+    assert_eq!(orgs, [org.as_str()], "{me}");
+}
+
 #[test]
 fn an_invite_refuses_projects_of_another_org() {
     let p = start();

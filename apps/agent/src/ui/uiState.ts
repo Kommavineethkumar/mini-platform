@@ -1,10 +1,11 @@
 // The Agent view's state, as the controller keeps it and the views read it: chats, runs, sessions, the Tasks view, the
 // memory sheet, the open bot's responsibilities. Types and pure helpers only (the controller re-exports them).
 import type { FollowUp, Queued, SessionState } from "../core/loop";
+import type { BotVersion } from "../core/bot-history";
 import type { BotMailRecord, MailOffReason } from "../core/mail";
 import type { AcceptsFrom, WorkTask } from "../core/work";
-import type { MemoryContext, MemoryItem } from "../core/memory";
-import type { ActionInfo, BudgetQuestion, ContextAttachment, ContextBreakdown, Conversation, ConversationSummary, DeadLetterEntry, InteractionMode, Mode, ModelInfo, PromptTemplate, ProviderGroup, QueuedMessage, Run, RunSummary, SkillInfo, Thinking } from "../core/types";
+import type { Commit, MemoryContext, MemoryFile, MemoryItem } from "../core/memory";
+import type { ActionInfo, BotPastChatSummary, BudgetQuestion, ContextAttachment, ContextBreakdown, Conversation, ConversationSummary, DeadLetterEntry, InteractionMode, Mode, ModelInfo, PromptTemplate, ProviderGroup, QueuedMessage, Run, RunSummary, SkillInfo, Thinking } from "../core/types";
 import type { EffortLevel } from "@mini/kit";
 import type { TaskGraph } from "../core/task-graph";
 import type { BotRoutine, BotStatus } from "./bot";
@@ -106,6 +107,12 @@ export interface MemorySheetState {
   notice?: string;
   /** The last change that can be undone. */
   undo?: { id: string; text: string };
+  /** The same notes as a folder of files, as the agent reads them. */
+  files: MemoryFile[];
+  /** What changed and when, newest first. */
+  commits: Commit[];
+  /** A tidy pass asked for from the sheet is running. */
+  tidying?: boolean;
 }
 
 /** The open bot's responsibilities: Recipes routines that send it a message on a schedule. */
@@ -205,6 +212,15 @@ export interface ContextReviewState {
   error?: string;
 }
 
+/** A bot's own picture as this view holds it: a small image data URL. */
+export interface BotPicture { src: string }
+
+/**
+ * A run one bot handed to another, as the run index lists it. `beatAt` is when its owner last reported while it ran:
+ * a run still marked going long after that has no one running it.
+ */
+export type StartedRun = Pick<RunSummary, "id" | "conversationId" | "title" | "status" | "startedAt" | "endedAt"> & { beatAt?: number };
+
 export interface UiState {
   /** The open context review, if any (Prompt 35). */
   contextReview?: ContextReviewState;
@@ -300,12 +316,24 @@ export interface UiState {
   /** The bot Bot Studio shows (absent: a new bot). */
   studioBotId?: string;
   studioTab: BotStudioTab;
+  /** The bot whose profile is open (absent: none is). */
+  profileBotId?: string;
   /** The messages waiting behind each chat's run, by chat id (from the sessions' `queue` events). */
   queuedMessages: Record<string, QueuedMessage[]>;
   /** Prompt templates: the person's saved ones first, then the built-in ones. */
   templates: PromptTemplate[];
   /** Failed bot runs kept for a retry, as last loaded (one bot's, or all). */
   deadLetters: DeadLetterEntry[];
+  /** Why the last read of `deadLetters` failed, so a list that could not be read is not shown as an empty one. */
+  deadLettersError?: string;
+  /** The pictures of the listed bots that have one, by bot id, as read from each bot's picture key. */
+  botPictures: Record<string, BotPicture>;
+  /** The kept versions of each bot whose history has been read or written here, newest first, by bot id. */
+  botHistory: Record<string, readonly BotVersion[]>;
+  /** The chats each bot has filed ("Start fresh"), newest first, by bot id, as last read or changed here. */
+  botPast: Record<string, readonly BotPastChatSummary[]>;
+  /** The runs each bot handed to another bot, by the id of the bot that handed them over, as last loaded. */
+  botStarted: Record<string, readonly StartedRun[]>;
   /** The Mail view, once opened: each bot's address (or why it has none) and the mail it was given. */
   mail?: MailViewState;
   /** The Work page, once opened: each bot's tasks and where their work is. */

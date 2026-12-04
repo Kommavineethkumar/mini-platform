@@ -1,10 +1,11 @@
 import { mini } from "@mini/sdk";
+import type { Rotation } from "./core";
 import type { ReaderActions } from "./worker";
 
 const reader = mini.typed<ReaderActions>();
 export const api = {
   library: (limit = 20) => reader.call("reader.library.list.v1", { limit }),
-  saveProgress: (path: string, page: number, pages: number, title?: string) => reader.call("reader.progress.save.v1", { path, page, pages, ...(title ? { title } : {}) }),
+  saveProgress: (path: string, page: number, pages: number, title?: string, rotation?: Rotation) => reader.call("reader.progress.save.v1", { path, page, pages, ...(title ? { title } : {}), ...(rotation === undefined ? {} : { rotation }) }),
   forget: (path: string) => reader.call("reader.forget.v1", { path }),
   prefs: () => reader.call("reader.prefs.get.v1", undefined),
   savePrefs: (prefs: ReaderActions["reader.prefs.save.v1"]["input"]) => reader.call("reader.prefs.save.v1", prefs),

@@ -15,8 +15,9 @@ export function timeZoneOptions(current = ""): { value: string; label: string }[
   return [{ value: "", label: "This device's time zone" }, ...zones.map((z) => ({ value: z, label: z.replace(/_/g, " ") }))];
 }
 
-export function TimeZoneSelect({ value, onChange, label = "Time zone", ariaLabel, disabled }: { value: string; onChange: (v: string) => void; label?: string; ariaLabel?: string; disabled?: boolean }) {
-  return <Select {...(ariaLabel ? { ariaLabel } : { label })} value={value} options={timeZoneOptions(value)} onChange={onChange} disabled={disabled} />;
+/** The zone picker. `error` is why the chosen zone cannot be used; it marks the field and is read with it. */
+export function TimeZoneSelect({ value, onChange, label = "Time zone", ariaLabel, disabled, error }: { value: string; onChange: (v: string) => void; label?: string; ariaLabel?: string; disabled?: boolean; error?: string }) {
+  return <Select {...(ariaLabel ? { ariaLabel } : { label })} value={value} options={timeZoneOptions(value)} onChange={onChange} disabled={disabled} invalid={!!error} hint={error} />;
 }
 
 /** A time as the schedule's zone reads it. */

@@ -279,6 +279,11 @@
       "description": "Plugins: what the package adds to each extension point, keyed by point id.",
       "type": "object"
     },
+    "dataVersion": {
+      "description": "The shape of the stored data this version reads. Raising it makes the host call the worker's migrateData before the new version opens; a lower number than the installed one is refused.",
+      "minimum": 0,
+      "type": "integer"
+    },
     "description": {
       "description": "One or two plain sentences for the Library.",
       "type": "string"
@@ -435,7 +440,13 @@
         "extension"
       ]
     },
+    "maxHost": {
+      "description": "The newest Mini this app works with (inclusive).",
+      "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(-[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?(\\+[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?$",
+      "type": "string"
+    },
     "minHost": {
+      "description": "The oldest Mini this app works with (inclusive).",
       "pattern": "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(-[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?(\\+[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?$",
       "type": "string"
     },

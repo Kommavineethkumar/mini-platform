@@ -1,0 +1,88 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [4 0 R 6 0 R 8 0 R 10 0 R 12 0 R] /Count 5 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+4 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R /Annots [14 0 R 15 0 R 16 0 R] >>
+endobj
+5 0 obj
+<< /Length 47 >>
+stream
+BT /F1 12 Tf 72 700 Td (Alpha needle one) Tj ET
+endstream
+endobj
+6 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 792 612] /Resources << /Font << /F1 3 0 R >> >> /Contents 7 0 R >>
+endobj
+7 0 obj
+<< /Length 41 >>
+stream
+BT /F1 12 Tf 72 520 Td (needle two) Tj ET
+endstream
+endobj
+8 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Rotate 90 /Resources << /Font << /F1 3 0 R >> >> /Contents 9 0 R >>
+endobj
+9 0 obj
+<< /Length 43 >>
+stream
+BT /F1 12 Tf 72 700 Td (needle three) Tj ET
+endstream
+endobj
+10 0 obj
+<< /Type /Pages /Parent 2 0 R /Kids [10 0 R] /Count 1 >>
+endobj
+11 0 obj
+<< /Length 26 /Filter /FlateDecode >>
+stream
+this is not a flate stream
+endstream
+endobj
+12 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 13 0 R >>
+endobj
+13 0 obj
+<< /Length 41 >>
+stream
+BT /F1 12 Tf 72 700 Td (Fifth page) Tj ET
+endstream
+endobj
+14 0 obj
+<< /Type /Annot /Subtype /Link /Rect [72 640 260 660] /Border [0 0 0] /A << /S /URI /URI (https://example.com/a) >> >>
+endobj
+15 0 obj
+<< /Type /Annot /Subtype /Link /Rect [72 600 260 620] /Border [0 0 0] /Dest [8 0 R /Fit] >>
+endobj
+16 0 obj
+<< /Type /Annot /Subtype /Link /Rect [72 560 260 580] /Border [0 0 0] /A << /S /URI /URI (javascript:alert\(1\)) >> >>
+endobj
+xref
+0 17
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000141 00000 n 
+0000000211 00000 n 
+0000000368 00000 n 
+0000000465 00000 n 
+0000000591 00000 n 
+0000000682 00000 n 
+0000000819 00000 n 
+0000000912 00000 n 
+0000000985 00000 n 
+0000001083 00000 n 
+0000001211 00000 n 
+0000001303 00000 n 
+0000001438 00000 n 
+0000001546 00000 n 
+trailer
+<< /Size 17 /Root 1 0 R >>
+startxref
+1681
+%%EOF

@@ -70,6 +70,36 @@ pub struct ImportState {
     pub known: BTreeMap<(String, String), String>,
 }
 
+impl ImportState {
+    fn checked_at(&self, now: i64) -> i64 {
+        self.last_verified_at.map_or(now, |t| t.max(now))
+    }
+
+    fn refusal(&self, manifest: &BundleManifest, checked_at: i64) -> Option<(Outcome, String)> {
+        if checked_at >= manifest.expires {
+            let reason = format!("expired at {} (checked at {checked_at}); export and sign a fresh bundle", manifest.expires);
+            return Some((Outcome::Expired, reason));
+        }
+
+        if let Some(highest) = self.highest_imported {
+            if manifest.bundle_version <= highest {
+                let reason = format!("bundle version {} is not newer than version {highest}, which is already imported", manifest.bundle_version);
+                return Some((Outcome::Superseded, reason));
+            }
+        }
+
+        for p in &manifest.packages {
+            if let Some(have) = self.known.get(&(p.app_id.clone(), p.version.clone())) {
+                if have != &p.sha256 {
+                    let reason = format!("{}@{} was imported with different bytes; a version is immutable, so publish a new version", p.app_id, p.version);
+                    return Some((Outcome::VersionConflict, reason));
+                }
+            }
+        }
+        None
+    }
+}
+
 /// The bundle as it arrived: the manifest bytes exactly as signed, the detached signature, and package bytes keyed by
 /// the sha256 the manifest names.
 pub struct BundleInput<'a> {
@@ -94,7 +124,7 @@ fn sha256_hex(bytes: &[u8]) -> String {
 /// Decide whether a bundle may be imported. Checks run in a fixed order and the first failure wins; the order puts
 /// authenticity first so no refusal reason leaks from an unsigned manifest.
 pub fn verify_bundle(input: &BundleInput, trust: &Trust) -> ImportResult {
-    let checked_at = trust.state.last_verified_at.map_or(trust.now, |t| t.max(trust.now));
+    let checked_at = trust.state.checked_at(trust.now);
     let mut origin = PackageOrigin {
         source: String::new(),
         signer: sha256_hex(trust.key.as_bytes()),
@@ -129,25 +159,8 @@ pub fn verify_bundle(input: &BundleInput, trust: &Trust) -> ImportResult {
         Err(reason) => return refuse(Outcome::UnsupportedHost, reason, &origin, m),
     }
 
-    if checked_at >= manifest.expires {
-        let reason = format!("expired at {} (checked at {checked_at}); export and sign a fresh bundle", manifest.expires);
-        return refuse(Outcome::Expired, reason, &origin, m);
-    }
-
-    if let Some(highest) = trust.state.highest_imported {
-        if manifest.bundle_version <= highest {
-            let reason = format!("bundle version {} is not newer than version {highest}, which is already imported", manifest.bundle_version);
-            return refuse(Outcome::Superseded, reason, &origin, m);
-        }
-    }
-
-    for p in &manifest.packages {
-        if let Some(have) = trust.state.known.get(&(p.app_id.clone(), p.version.clone())) {
-            if have != &p.sha256 {
-                let reason = format!("{}@{} was imported with different bytes; a version is immutable, so publish a new version", p.app_id, p.version);
-                return refuse(Outcome::VersionConflict, reason, &origin, m);
-            }
-        }
+    if let Some((outcome, reason)) = trust.state.refusal(&manifest, checked_at) {
+        return refuse(outcome, reason, &origin, m);
     }
 
     for p in &manifest.packages {

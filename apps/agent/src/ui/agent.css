@@ -206,32 +206,135 @@ a.chip:hover { background: var(--sel); color: var(--ink); }
 .mem-item.dormant, .mem-item.superseded { opacity: .7; }
 .mem-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
 .mem-acts { display: flex; align-items: center; gap: 4px; flex-shrink: 0; flex-wrap: wrap; justify-content: flex-end; max-width: 210px; }
+/* Memory as files, and its history: a row opens a file or a commit's changes, shown as the plain text the agent reads. */
+.mem-list li.mem-commit { flex-direction: column; align-items: stretch; gap: 0; }
+.mem-commit-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.mem-filerow { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 0; border: 0; background: transparent; color: var(--ink); font-size: 13px; text-align: left; }
+.mem-filerow .muted { flex: none; font-size: 11.5px; }
+.mem-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mem-filerow:hover .mem-path { text-decoration: underline; }
+.mem-file { margin: 8px 0 0; padding: 10px 12px; border-radius: 8px; background: var(--wash); font-family: var(--mono); font-size: 11.5px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* Bot identity is derived from its name, so it needs no separate stored asset. */
-.bot-avatar { width: 42px; height: 42px; flex: none; display: inline-grid; place-items: center; border-radius: 15px; background: var(--agent-wash); color: var(--agent-ink); border: 1px solid var(--agent-line); font-size: 19px; font-weight: 700; }
-.bot-avatar-working span { animation: bot-breathe 1.8s ease-in-out infinite; }
-@keyframes bot-breathe { 50% { transform: scale(.82); opacity: .6; } }
-@media (prefers-reduced-motion: reduce) { .bot-avatar-working span { animation: none; } }
-.ag-list .row .bot-avatar { width: 18px; height: 18px; border-radius: 6px; font-size: 10px; }
-.bot-preview, .bot-presence { display: flex; align-items: center; gap: 10px; }
+/* A bot's avatar and name as the button that opens its profile; the rules after it lay each place out. */
+.bot-who { border: 0; background: transparent; padding: 0; font: inherit; color: inherit; cursor: pointer; border-radius: var(--r-md); }
+.bot-who:hover :is(b, .bot-welcome-name) { text-decoration: underline; }
+.bot-preview, .bot-presence, .bot-presence-who { display: flex; align-items: center; gap: 10px; }
+.bot-presence-who { flex: 1; min-width: 0; text-align: start; }
 .bot-preview { padding: 10px 12px; border-radius: 12px; background: var(--wash); box-shadow: var(--canvas-shadow); overflow-wrap: anywhere; }
 .bot-preview-info { min-width: 0; display: grid; gap: 1px; font-size: 12.5px; }
 .bot-presence { padding: 10px 10px 10px 14px; border-bottom: 1px solid var(--hair); }
-.bot-presence-info { flex: 1; min-width: 0; display: grid; gap: 2px; font-size: 12px; overflow-wrap: anywhere; }
+.bot-presence-info { flex: 1; min-width: 0; display: grid; gap: 1px; font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.bot-presence-name { font-size: var(--fs-title); }
+.bot-presence-state { color: var(--ink2); }
+/* Work a bot started elsewhere: a strip under its header, one row per piece. */
+.bot-working { display: flex; flex-direction: column; gap: 4px; padding: 6px 14px 8px; border-bottom: 1px solid var(--hair); font-size: var(--fs-meta); min-width: 0; }
+.bot-working-head { color: var(--ink2); font-weight: 600; }
+.bot-working-list { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; min-width: 0; }
+.bot-working-open { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; padding: 4px 6px; border: 0; border-radius: var(--r-sm); background: none; color: inherit; font: inherit; text-align: left; }
+button.bot-working-open { cursor: pointer; }
+button.bot-working-open:hover { background: var(--wash); }
+.bot-working-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.bot-working-who, .bot-working-time, .bot-working-earlier { color: var(--ink2); white-space: nowrap; }
+.bot-working-state { margin-left: auto; white-space: nowrap; }
+.bot-working-item[data-state="failed"] .bot-working-state, .bot-working-item[data-state="lost"] .bot-working-state { color: var(--danger-ink); }
+.bot-working-more { align-self: flex-start; }
+.bot-working-earlier { padding: 2px 6px; }
+.run-started.lnk { display: inline-flex; align-items: center; gap: 4px; vertical-align: bottom; }
+/* Asking before a chat or a bot is deleted: in the chat list's menu, or bare inside a dialog. */
+.delete-confirm { display: flex; flex-direction: column; gap: 8px; padding: 8px; font-size: var(--fs-sm); }
+.delete-confirm.bare { padding: 0; gap: 10px; }
+.delete-confirm-title { font-weight: 650; font-size: var(--fs-body); }
+.delete-confirm-actions { display: flex; gap: 6px; }
+.delete-confirm.bare .delete-confirm-actions { justify-content: flex-end; }
+
+/* A bot's own chat: the introduction an empty chat opens with, its name before its turns, its working row. */
+.bot-welcome { display: flex; flex-direction: column; gap: 14px; padding-top: 18px; }
+.bot-welcome-id, .bot-profile-id { display: grid; justify-items: center; gap: 4px; text-align: center; overflow-wrap: anywhere; }
+.bot-welcome-name, .bot-profile-name { margin-top: 8px; font-size: var(--fs-head); font-weight: 650; }
+.bot-welcome-tagline, .bot-profile-tagline { color: var(--ink2); font-size: var(--fs-body); }
+.bot-profile-about { margin: 0; color: var(--ink2); font-size: var(--fs-body); text-align: center; white-space: pre-wrap; overflow-wrap: anywhere; }
+.bot-profile-lines { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; color: var(--ink2); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.bot-greeting { white-space: pre-wrap; }
+.bot-starters { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.bot-starters li { min-width: 0; max-width: 100%; }
+.bot-starter { max-width: 100%; height: auto; min-height: 28px; white-space: normal; text-align: start; overflow-wrap: anywhere; }
+.bot-turn { align-self: flex-start; display: flex; align-items: center; gap: 8px; font-size: var(--fs-body); margin-bottom: -6px; }
+.run-working { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: var(--fs-body); }
 .bs-access { font-size: 11.5px; }
+
+/* ---------------------------------------------------------------- making a bot: the steps beside the chat it will open with */
+.bot-create { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 300px); gap: 20px; align-items: start; font-size: var(--fs-sm); }
+.bot-create-form, .bot-create-step { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.bot-create-field { display: flex; flex-direction: column; min-width: 0; }
+.bot-create-field > .inp, .bot-create-group > .inp { width: 100%; }
+.bot-create textarea.inp { height: auto; min-height: 72px; padding: 8px 10px; resize: vertical; line-height: 1.45; }
+.bot-create-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.bot-create-hint, .bot-create-ask { font-size: var(--fs-meta); line-height: 1.45; }
+.bot-create-field > .bot-create-hint, .bot-create-field > .bot-create-row { margin-top: 6px; }
+.bot-create-ask { margin: 0; color: var(--ink2); }
+.bot-create-note { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 8px 10px; border-radius: var(--r-md); background: var(--wash); color: var(--ink2); font-size: var(--fs-meta); line-height: 1.45; }
+.bot-create-templates, .bots-template-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.bot-create-template, .bots-template { display: flex; align-items: flex-start; gap: 10px; min-width: 0; padding: 9px 10px; border: 0; border-radius: var(--r-lg); background: var(--wash); box-shadow: 0 0 0 .5px var(--hair); color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.bot-create-template:hover, .bots-template:hover { background: var(--hover); }
+.bot-create-template[aria-checked="true"] { background: var(--agent-wash); box-shadow: inset 0 0 0 1.5px var(--agent-line); }
+.bot-create-template-text, .bots-template-text { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; font-size: var(--fs-meta); line-height: 1.35; color: var(--muted); }
+.bot-create-template-text b, .bots-template-text b { font-size: var(--fs-sm); font-weight: 600; color: var(--ink); }
+.bot-create-template-text .bot-create-brings, .bots-template-text .bots-template-brings { color: var(--ink2); }
+.bot-create-group { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.bot-create-group legend { padding: 0; }
+.bot-create-inline { min-width: 52px; font-size: var(--fs-sm); color: var(--ink2); }
+.bot-create-hue { flex: 1; min-width: 120px; accent-color: var(--agent); }
+/* Wide enough for its placeholder ("A letter or emoji"), which 84px cut off after "A letter or e". */
+.bot-create-glyph { width: 136px; text-align: center; }
+.bot-create-file { min-width: 0; max-width: 100%; font: inherit; font-size: var(--fs-meta); color: var(--ink2); }
+/* The picker's own button is the browser's grey box unless it is dressed as the kit's small button. */
+.bot-create-file::file-selector-button { min-height: var(--hit-sm); margin-right: 8px; padding: 0 9px; border: 0; border-radius: var(--r-sm); background: var(--pill); box-shadow: var(--pill-shadow); font: inherit; font-size: var(--fs-sm); font-weight: 500; color: var(--ink); cursor: pointer; }
+.bot-create-goal { flex: 1; min-width: 160px; }
+.bot-create-proposal { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; padding: 10px; border-radius: var(--r-lg); background: var(--wash); }
+.bot-create-proposal-text { max-height: 220px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-sm); line-height: 1.45; color: var(--ink); }
+.bot-advanced-summary { cursor: pointer; font-size: var(--fs-sm); font-weight: 600; color: var(--ink2); border-radius: var(--r-sm); }
+.bot-advanced-mark { font-weight: 400; font-size: var(--fs-meta); }
+.bot-advanced > :not(summary) { margin-top: 12px; }
+.bot-create-foot { display: flex; align-items: center; gap: 8px; padding-top: 4px; }
+.bot-create-foot-gap { flex: 1; }
+.bot-create-preview { position: sticky; top: 0; min-width: 0; padding: 12px 14px 16px; border-radius: var(--r-xl); background: var(--wash); }
+.bot-create-preview .bot-welcome { padding-top: 6px; }
+@media (max-width: 720px) {
+  .bot-create { grid-template-columns: minmax(0, 1fr); }
+  .bot-create-preview { position: static; }
+  .bot-create-templates, .bots-template-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+.ag-list-empty { padding: 6px 14px; font-size: var(--fs-sm); }
+
+/* ---------------------------------------------------------------- the Bots page: a card per bot, then the templates */
+.bots-home { max-width: 760px; margin: 0 auto; padding: 22px 24px 28px; display: flex; flex-direction: column; gap: 18px; }
+.bots-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.bots-title { margin: 0; font-size: var(--fs-lead); font-weight: 650; color: var(--ink); }
+.bots-roster { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+/* After the rule it narrows: written before it, this lost to it and a narrow page kept two half-width cards. */
+@media (max-width: 720px) { .bots-roster { grid-template-columns: minmax(0, 1fr); } }
+.bots-card { display: flex; min-width: 0; }
+.bots-card-open { flex: 1; display: flex; align-items: flex-start; gap: 12px; min-width: 0; padding: 12px; border: 0; border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--card-shadow); color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.bots-card-open:hover { background: var(--hover); }
+.bots-card-text { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.bots-card-name { font-size: var(--fs-title); font-weight: 650; color: var(--ink); }
+.bots-card-byline { font-size: var(--fs-sm); color: var(--ink2); }
+.bots-card-status { margin-top: 4px; font-size: var(--fs-sm); color: var(--muted); }
+.bots-card[data-state="needs-you"] .bots-card-status { color: var(--warn-ink); font-weight: 600; }
+.bots-card[data-state="trouble"] .bots-card-status { color: var(--danger-ink); font-weight: 600; }
+.bots-card:is([data-state="working"], [data-state="thinking"]) .bots-card-status { color: var(--agent-ink); }
+.bots-card-said { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: var(--fs-sm); line-height: 1.4; color: var(--ink2); }
+.bots-templates { display: flex; flex-direction: column; gap: 4px; }
 
 /* ---------------------------------------------------------------- Bot Studio: blueprints, fields, settings (kit sheets) */
 .bot-studio { display: flex; flex-direction: column; gap: 14px; font-size: 12.5px; }
 .bot-studio .inp { width: 100%; box-sizing: border-box; }
 .bot-studio textarea.inp { height: auto; min-height: 96px; padding: 8px 10px; resize: vertical; line-height: 1.45; }
-.bs-blueprints { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-top: -8px; }
-.bs-bp { display: flex; align-items: flex-start; gap: 9px; min-height: 58px; padding: 9px 10px; border: 0; border-radius: 10px; background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); text-align: left; color: var(--ink); transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
-.bs-bp:hover { background: var(--hover); }
-.bs-bp[aria-checked="true"] { background: var(--agent-wash); box-shadow: inset 0 0 0 1.5px var(--agent-line); }
-.bs-bp:last-child { grid-column: 1 / -1; min-height: 44px; }
-.bs-bp-text { display: grid; gap: 1px; min-width: 0; }
-.bs-bp-text b { font-size: 12.5px; font-weight: 650; }
-.bs-bp-text span { font-size: 11.5px; color: var(--muted); line-height: 1.35; }
+/* The kit's field is one line high, text areas included. Two Studio tabs (Profile, Test) are not inside `.bot-studio`,
+   so theirs showed a line and a half of three; in every tab a text area takes its height from its rows. */
+.bs-panel textarea.inp { height: auto; padding: 8px 10px; resize: vertical; line-height: 1.45; }
 .bs-group { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .bs-group legend { padding: 0; margin-bottom: 2px; }
 .bs-scopes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; }
@@ -240,7 +343,7 @@ a.chip:hover { background: var(--sel); color: var(--ink); }
 .bs-note { font-size: 11.5px; line-height: 1.45; }
 .bs-error { color: var(--danger-ink); background: var(--danger-wash); border-radius: 8px; padding: 7px 10px; }
 .bs-ok { color: var(--ok-ink); background: var(--ok-wash); border-radius: 8px; padding: 7px 10px; }
-@media (max-width: 560px) { .bs-blueprints, .bs-scopes { grid-template-columns: 1fr; } }
+@media (max-width: 560px) { .bs-scopes { grid-template-columns: 1fr; } }
 
 /* ---------------------------------------------------------------- recovery: only when something is stuck, in plain words */
 .bot-recovery { margin: 8px 14px 0; padding: 10px 12px; border-radius: 12px; background: var(--warn-wash); display: flex; flex-direction: column; gap: 10px; font-size: 12.5px; }
@@ -333,7 +436,6 @@ a.chip:hover { background: var(--sel); color: var(--ink); }
 .ag-switch-btn { min-width: 0; max-width: 220px; height: 26px; display: inline-flex; align-items: center; gap: 6px; padding: 0 6px 0 4px; border: 0; border-radius: 8px; background: transparent; color: var(--ink); font-size: 12.5px; font-weight: 600; }
 .ag-switch-btn:hover, .ag-switch-btn[aria-expanded="true"] { background: var(--fill2); }
 .ag-switch-btn .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ag-switch .bot-avatar { width: 18px; height: 18px; border-radius: 6px; font-size: 10px; border-width: 1px; }
 .ag-switch-scrim { position: fixed; inset: 0; z-index: 34; }
 .ag-switch-menu { position: absolute; top: calc(100% + 4px); left: 0; width: min(280px, calc(100vw - 24px)); max-height: 360px; overflow: auto; border-radius: 12px; background: var(--pop); box-shadow: var(--pop-shadow); padding: 6px; z-index: 35; display: flex; flex-direction: column; gap: 2px; }
 .ag-switch-menu .mrow .l .t { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -367,12 +469,12 @@ a.chip:hover { background: var(--sel); color: var(--ink); }
   .msg-user-edit textarea { font-size: 16px; }
 }
 @media (forced-colors: active) {
-  .bot-recovery, .bot-duties, .quiet-pill, .ensemble-badge, .bs-bp, .bot-preview, .ask-choice, .run-limit, .bs-state-json { border: 1px solid CanvasText; }
-  .bs-bp[aria-checked="true"], .pick[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .bot-recovery, .bot-duties, .quiet-pill, .ensemble-badge, .bot-preview, .ask-choice, .run-limit, .bs-state-json { border: 1px solid CanvasText; }
+  .pick[aria-pressed="true"], .bot-create-template[aria-checked="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .bot-create-template, .bot-create-note, .bot-create-proposal, .bot-create-preview, .bots-template, .bots-card-open { border: 1px solid CanvasText; }
   .composer.drag, .drop-hint { outline: 2px dashed Highlight; }
 }
 :root[data-motion="reduced"] .msg-user-acts { transition: none; }
-:root[data-motion="reduced"] .bot-avatar-working span { animation: none; }
 :root[data-motion="reduced"] .ag-list-scrim { animation: none; }
 
 /* ================================================================ v2: workspace, navigator, filters, branches, turn actions */
@@ -504,7 +606,6 @@ a.chip:hover { background: var(--sel); color: var(--ink); }
 .bs-bot { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 4px 8px; border: 0; border-radius: 8px; background: transparent; color: var(--ink); font: inherit; text-align: left; transition: background var(--dur-fast) var(--ease); }
 .bs-bot:hover { background: var(--hover); }
 .bs-bot[aria-current="true"] { background: var(--sel); }
-.bs-bot .bot-avatar { width: 24px; height: 24px; font-size: 11px; }
 .bs-bot-text { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
 .bs-bot-text b { font-size: var(--fs-sm); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bs-bot-text span { font-size: var(--fs-micro); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -517,7 +618,11 @@ a.chip:hover { background: var(--sel); color: var(--ink); }
 .bs-tpl:hover { background: var(--hover); color: var(--ink); }
 .bs-tpl[aria-pressed="true"] { background: var(--agent-wash); color: var(--agent-ink); }
 .bs-main { min-width: 0; display: flex; flex-direction: column; gap: 12px; }
-.bs-tabs { position: sticky; top: 0; z-index: 2; background: var(--raised); border-bottom: 1px solid var(--hair); overflow-x: auto; scrollbar-width: none; }
+/* The strip and the save bar stay put while the tab scrolls under them, so they stand on the sheet's own ground:
+   `--raised` is see-through under Liquid Glass and the fields passing beneath were read through both. The strip also
+   covers the sheet body's top gutter (the kit's 14px), where a line of the tab showed above it once stuck. Both reach
+   2px past the cards on either side: a card's outline is drawn outside its box and ran on through them as two hairlines. */
+.bs-tabs { position: sticky; top: -14px; margin: -14px -2px 0; padding: 14px 2px 0; z-index: 2; background: var(--sheet); border-bottom: 1px solid var(--hair); overflow-x: auto; scrollbar-width: none; }
 .bs-panel { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .bs-panel[hidden] { display: none; }
 .bs-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
@@ -525,7 +630,6 @@ a.chip:hover { background: var(--sel); color: var(--ink); }
 .bs-card { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 12px; border-radius: 12px; background: var(--raised); box-shadow: var(--card-shadow); }
 .bs-card-title { display: flex; align-items: center; gap: 8px; font-size: var(--fs-sm); font-weight: 600; color: var(--ink); }
 .bs-card-title .muted { font-weight: 400; font-size: var(--fs-meta); }
-.bs-identity { flex-direction: row; align-items: flex-start; gap: 12px; }
 .bs-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .bs-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-items: start; }
 .bs-fields .lbl { display: block; }
@@ -546,7 +650,15 @@ a.chip:hover { background: var(--sel); color: var(--ink); }
 .bs-kv-row { display: grid; grid-template-columns: minmax(80px, 30%) minmax(0, 1fr); gap: 10px; padding: 3px 0; border-bottom: 1px solid var(--hair); }
 .bs-kv-row dt { color: var(--muted); font-family: ui-monospace, "SF Mono", Menlo, monospace; overflow-wrap: anywhere; }
 .bs-kv-row dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
-.bs-savebar { position: sticky; bottom: 0; display: flex; justify-content: flex-end; gap: 8px; padding: 8px 0; background: var(--raised); border-top: 1px solid var(--hair); }
+.bs-stack { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+/* A bot's kept versions (Profile tab): the Studio's rows, as a list. */
+.bs-history { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; min-width: 0; }
+.bs-profile { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.bs-tab-mark { margin-left: 4px; }
+.bs-unsaved { align-self: center; margin-right: auto; font-size: var(--fs-meta); }
+/* The bar sits in the sheet body's bottom gutter (the kit's 14px), at rest and while stuck: stuck at 0 it stopped
+   short of the sheet's footer and the fields scrolling past showed in the strip beneath it. */
+.bs-savebar { position: sticky; bottom: -14px; margin: 0 -2px -14px; z-index: 2; display: flex; justify-content: flex-end; gap: 8px; padding: 8px 2px; background: var(--sheet); border-top: 1px solid var(--hair); }
 .bs-n { width: 84px; }
 .bs-time { width: 130px; }
 .bs-days { display: inline-flex; gap: 4px; flex-wrap: wrap; }
@@ -579,7 +691,7 @@ a.chip:hover { background: var(--sel); color: var(--ink); }
 /* focus rings: one look for everything new */
 .ag-filter-bar button:focus-visible, .ag-turn-actions button:focus-visible, .ag-imode-seg button:focus-visible, .ag-plus-menu button:focus-visible, .ag-mention-menu button:focus-visible,
 .ag-queue-chip button:focus-visible, .ag-palette-item:focus-visible, .diff-more:focus-visible, .plan-risks-toggle:focus-visible, .clip-more:focus-visible, .steps-toggle:focus-visible,
-.bs-bot:focus-visible, .bs-tpl:focus-visible, .bs-day:focus-visible, .bs-table-wrap:focus-visible, .bs-state-json:focus-visible, .diff-scroll:focus-visible { outline: 2px solid var(--agent); outline-offset: 1px; }
+.bot-create-template:focus-visible, .bots-template:focus-visible, .bots-card-open:focus-visible, .bot-advanced-summary:focus-visible, .bs-bot:focus-visible, .bs-tpl:focus-visible, .bs-day:focus-visible, .bs-table-wrap:focus-visible, .bs-state-json:focus-visible, .diff-scroll:focus-visible { outline: 2px solid var(--agent); outline-offset: 1px; }
 .ag-palette-input:focus-visible { box-shadow: inset 0 -2px 0 var(--agent); }
 
 /* narrow: the Studio stacks, the inspector becomes a sheet over the thread */
@@ -589,6 +701,9 @@ a.chip:hover { background: var(--sel); color: var(--ink); }
   .bs-bots { max-height: 140px; }
   .bs-templates { flex-direction: row; flex-wrap: wrap; }
   .bs-tpl { width: auto; }
+  /* With a bot open the gallery stood between the list and the tabs and left the tab a third of the window. It is
+     for starting a bot, which "New bot" and Fleet home still do. */
+  .bs-sidebar[data-bot] > .bs-tpl-lbl, .bs-sidebar[data-bot] > .bs-templates { display: none; }
   .bs-grid, .bs-playground { grid-template-columns: minmax(0, 1fr); }
   .bs-health-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
@@ -607,6 +722,11 @@ a.chip:hover { background: var(--sel); color: var(--ink); }
   .ag-inspector { position: absolute; top: 0; right: 0; bottom: 0; z-index: 30; width: min(340px, 100%); box-shadow: var(--pop-shadow); }
   .ag-palette-backdrop { padding-top: 16px; }
   .ag-topbar-badges { display: none; }
+  /* Bots, Bot mail and Bot work are always in the bar, so at this width its buttons sit closer
+     together and Following is its icon alone (the word stays its spoken name, and its tooltip
+     still explains it): at the wide spacing the last buttons ran past the edge of a 400px pane. */
+  .ag-topbar { gap: 4px; }
+  .ag-follow-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 }
 @media (hover: none), (pointer: coarse) { .ag-turn-actions { opacity: 1; } }
 @media (pointer: coarse) {
@@ -762,6 +882,9 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-art-thread .think-body { background: var(--cushion); border-radius: 0 10px 10px 0; padding-right: 12px; }
 .ag-art-thread :is(.run-stopped, .run-failed) { background: var(--cushion); border-radius: 10px; padding: 4px 10px; }
 .ag-art-thread .run-stopped { align-self: flex-start; }
+.ag-art-thread :is(.bot-welcome-id, .bot-turn, .run-working) { background: var(--cushion); box-shadow: 0 0 0 1px var(--cushion-rim); }
+.ag-art-thread .bot-welcome-id { align-self: center; border-radius: var(--r-xl); padding: 16px 22px; }
+.ag-art-thread :is(.bot-turn, .run-working) { align-self: flex-start; border-radius: 999px; padding: 3px 10px 3px 4px; }
 /* No blur on the action row: a backdrop filter would become the containing block of any menu it opens. */
 .ag-art-thread .msg-actions { align-self: flex-start; padding: 2px; border-radius: 10px; background: var(--cushion); }
 /* The composer below a thread: Night Shift glass with its hairline rim, the forest showing faintly through. */
@@ -829,6 +952,12 @@ button.todo-strip:hover { background: var(--hover); }
 .hero-chip { height: 31px; max-width: 100%; padding: 0 12px 0 10px; border: 0; border-radius: 9px; display: inline-flex; align-items: center; gap: 7px; font-size: 13.5px; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: var(--hero-chip); -webkit-backdrop-filter: var(--hero-glass-filter); backdrop-filter: var(--hero-glass-filter); box-shadow: inset 0 0 0 1px var(--hero-rim); transition: box-shadow var(--dur-fast) var(--ease); }
 .hero-chip svg { color: var(--muted); flex: none; }
 .hero-chip:hover { box-shadow: inset 0 0 0 1px var(--hair3); }
+/* "Your bots" under the skills: the same chips, each led by the bot's avatar in the state it is in now */
+.hero-bots { padding-top: 22px; }
+.hero-bots-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.hero-bots-row li { display: flex; min-width: 0; max-width: 100%; }
+.hero-bot { padding-left: 6px; }
+.hero-bot-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
 @media (max-width: 719px) {
   .composer-wrap.hero { padding: 16px 12px calc(16px + var(--safe-bottom)); }
@@ -969,3 +1098,25 @@ button.todo-strip:hover { background: var(--hover); }
   .ag-mail-list li { grid-template-columns: minmax(0, 1fr) auto; }
   .ag-mail-subject { grid-column: 1 / -1; grid-row: 2; }
 }
+
+/* ---------------------------------------------------------------- a theme pack's field position
+   A pack that places the field at the top (the shell's `pack` message, written by the SDK as `data-pack-field` on
+   the root): the message box sits under the header, above everything else in the pane, and its menus open downwards.
+   A new chat keeps its centred box, and `bottom` is where the box already is. Only the drawn order changes; the
+   order of the markup, and so of the Tab key, is the same. */
+:root[data-pack-field="top"] .ag-main > .ag-head { order: -2; }
+:root[data-pack-field="top"] .ag-main > .composer-wrap:not(.hero) { order: -1; padding-top: 12px; padding-bottom: 0; }
+:root[data-pack-field="top"] .composer-wrap:not(.hero) :is(.effort-pop, .slash) { bottom: auto; top: calc(100% + 6px); }
+
+/* A bot's past chats: the list on its profile (a title over one quiet line, then Read and Delete) and the read-only
+   thread a filed chat opens as. */
+.bot-past-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.bot-past-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.bot-past-text { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.bot-past-title { font-size: var(--fs-sm); font-weight: 550; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bot-past-line { font-size: var(--fs-micro); color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bot-past-thread { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.bot-past-files, .bot-past-ended { font-size: var(--fs-meta); }
+.bot-past-files { margin-top: 6px; }
+.bot-past-branch { display: flex; align-items: center; gap: 8px; }
+.bot-past-branch .inp { flex: 1; min-width: 0; }

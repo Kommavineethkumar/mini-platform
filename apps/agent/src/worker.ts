@@ -35,14 +35,15 @@ import {
   updateBotHealthAfterRun,
 } from "./core/bot-engine";
 import { appendBotRunLedger, findBotRunEntry, ledgerEntryFromRun, listBotRunLedger, readBotRunPayload, rollupBotHealth } from "./core/bot-ledger";
-import { BOT_PACK_FIELDS, exportBotPack, importBotPack } from "./core/bot-pack";
+import { writeBotImport } from "./core/bot-import";
+import { exportBotPack, importBotPack } from "./core/bot-pack";
 import { botMemoryKey, deleteBotMemoryEntry, flattenBotMemory, markBotSeenIds, patchBotMemoryObject, readBotMemoryDoc, setBotMemoryEntry, writeBotMemoryDoc } from "./core/bot-state";
 import { runBotSandboxTest } from "./core/bot-test";
-import { BOT_LIMITS, checkBotBound, isBotPersona, isBotScope, isBotTriggerKind, markTriggerMaker, parseBotHandoffs, parseBotSkills, parseBotTriggers } from "./core/bot-limits";
+import { BOT_LIMITS, checkBotBound, isBotPersona, isBotScope, isBotTriggerKind, markTriggerMaker, parseBotHandoffs, parseBotIdentity, parseBotSkills, parseBotTriggers, portableBotIdentity } from "./core/bot-limits";
 import { HeadlessControl, remoteSteers, withRemoteSteer, withoutRemoteSteers, type RemoteCommand } from "./core/control";
 import { RunGuard, stricterMode } from "./core/guard";
-import { botStateKey, clearBotState, errMessage, keptClaimOf, readBotState, runTurn, type BotClaimThrown, type TurnResult } from "./core/loop";
-import { MemoryEngine, forget, recall, remember, type Caller, type MemoryContext, type RecallInput, type RememberInput, type Who } from "./core/memory";
+import { botStateKey, clearBotState, errMessage, InitialAdmissionError, keptClaimOf, readBotState, runTurn, type BotClaimThrown, type TurnResult } from "./core/loop";
+import { MemoryEngine, files as memoryFiles, forget, recall, remember, type Caller, type FilesInput, type MemoryContext, type RecallInput, type RememberInput, type Who } from "./core/memory";
 import { resolveRole, roleFromBot } from "./core/roles";
 import { MODES, readSettings } from "./core/settings";
 import {
@@ -80,10 +81,10 @@ import { AgentStore, DEFAULT_SEARCH_LIMIT, K, MAX_SEARCH_LIMIT, searchWords, upd
 import { asModels, parseModelKey, windowFor } from "./platform/common";
 import { isolatedChildPlatform } from "./core/child-worktree";
 import { createWorkerPlatform } from "./platform/worker";
-import { botsWidget, needsYouWidget, runsWidget } from "./core/widgets";
-import { botAddress, type Address, type BotAddress } from "@mini/types";
+import { avatarOfLook, botsWidget, needsYouWidget, runsWidget, type AvatarLookup } from "./core/widgets";
+import { botAddress, botPictureSrc, type Address, type BotAddress, type WidgetAvatar } from "@mini/types";
 import { mailThreadChat, mailThreadId, syncThreadSettings, updateBotMail } from "./core/mail";
-import { claimScheduledWindow, claimWindowMark, declinedRuns, dropQueuedFiring, heartbeatMarkKey, markWindowDone, queuedFiring, queueScheduledRun, recordDeclinedRun, scheduledRuns, takeScheduledRun, type ScheduledRun } from "./core/schedule-queue";
+import { declinedRuns, finishQueuedRun, heartbeatMarkKey, markWindow, queuedFiring, queueScheduledRun, recordDeclinedRun, requestQueuedStart, scheduledAdmission, scheduledRunId, scheduledRuns, scheduleMarkKey, type ScheduledRun } from "./core/schedule-queue";
 import { botScheduleId, syncBotSchedules, type ScheduleCap } from "./core/bot-schedules";
 import { MailWatcher } from "./core/mail-watch";
 import { checkRules, resolveRules, startsNow, syncWorkSettings, taskPrompt, workChat, workChatId, workGate, type WorkTask } from "./core/work";
@@ -141,8 +142,10 @@ interface AskOutput {
 
 /** What `agent.ask.v1` does with a run into a bot's chat once the gate decided: run it (perhaps with the caller's words quoted), or this answer. */
 type AskGate =
-  | { run: AskInput; withhold: boolean; trust?: HandoffTrust }
+  | { run: AskInput; withhold: boolean; trust?: HandoffTrust; scheduled?: AskInternal["scheduled"] }
   | { answer: { status: "queued"; queued: true; queuedId: string; conversationId: string; text: string } | { status: "duplicate"; duplicate: true; conversationId: string; text: string } };
+
+const duplicateAsk = (conversationId: string) => ({ status: "duplicate" as const, duplicate: true as const, conversationId, text: "" });
 
 /**
  * `agent.ask.v1` into a bot's chat by anyone but the person goes through the bot's work gate like every other firing
@@ -158,22 +161,26 @@ async function askGate(input: AskInput, ctx: WorkerCtx): Promise<AskGate> {
   const dryRun = input.dryRun === true;
   if (!conversationId || actor?.kind === "user" || actor?.kind === "system" || (actor?.kind === "app" && (actor.appId === AGENT_APP_ID || PERSON_RELAY_APPS.has(actor.appId ?? "")))) return { run: input, withhold: false };
   const kv = createWorkerPlatform(ctx).store;
-  const conv = await new AgentStore(kv).getConversation(conversationId).catch(() => undefined);
-  if (!conv?.bot) return { run: input, withhold: false };
   const app = actor?.kind === "app" && actor.appId ? actor.appId : undefined;
   const hb = app === RECIPES_APP_ID && input.heartbeat && typeof input.heartbeat === "object" ? input.heartbeat : undefined;
+  const conv = await new AgentStore(kv).getConversation(conversationId);
+  if (!conv || (!conv.bot && !hb)) return { run: input, withhold: false };
+  const now = Date.now();
+  const slot = typeof hb?.scheduledFor === "number" && Number.isFinite(hb.scheduledFor) ? Math.floor(hb.scheduledFor) : undefined;
+  const at = slot ?? now;
+  const routine = trimmed(hb?.routineId, 100);
+  const id = routine ? `hb:${routine}@${at}` : `ask:${newId("fire")}`;
+  const mark = routine && slot !== undefined && !dryRun ? heartbeatMarkKey(conv.id, routine) : undefined;
+  const scheduled = mark ? scheduledAdmission(kv, { id, botId: conv.id, source: "heartbeat", scheduledAt: at, mark }) : undefined;
+  const queued = { status: "queued" as const, queued: true as const, queuedId: id, conversationId: conv.id, text: "" };
+  const delivery = await scheduled?.deliveryState(conv);
+  if (delivery === "duplicate") return { answer: duplicateAsk(conv.id) };
+  if (delivery === "queued") return { answer: queued };
+  if (!conv.bot) return { run: input, withhold: false, scheduled };
   const own = hb?.by === "you";
   const caller = own ? undefined : app ? `app:${app}` : actor?.kind ?? "unknown";
   const decision = workGate(own ? { kind: "trigger" } : { kind: "app", ...(app ? { app } : {}) }, `bot:me/${conv.id}` as BotAddress, resolveRules(conv));
-  const now = Date.now();
-  const at = typeof hb?.scheduledFor === "number" && Number.isFinite(hb.scheduledFor) ? Math.floor(hb.scheduledFor) : now;
-  const routine = trimmed(hb?.routineId, 100);
-  const id = routine ? `hb:${routine}@${at}` : `ask:${newId("fire")}`;
   const label = hb ? "Recipes heartbeat" : `Asked by ${caller}`;
-  // A heartbeat's window (the host's, through Recipes) is claimed before it runs or waits, as a bot's own schedule's is: the
-  // host delivering it again (it stopped before Recipes wrote down that it ran) runs nothing, and a waiting one stays one item.
-  const mark = routine && typeof hb?.scheduledFor === "number" && Number.isFinite(hb.scheduledFor) && !dryRun ? heartbeatMarkKey(conv.id, routine) : undefined;
-  const repeat = { answer: { status: "duplicate" as const, duplicate: true as const, conversationId: conv.id, text: "" } };
   if (decision.start === "never") {
     if (!dryRun) await recordDeclinedRun(kv, { id, botId: conv.id, source: "heartbeat", triggerId: "", label, scheduledAt: at, ...(app ? { app } : {}) }, now).catch(() => undefined);
     throw Object.assign(new Error("Your rules for this bot say it never takes work like this (Bot Studio, Work rules)."), { code: "conflict", detail: { reason: "not_accepted", conversation: conv.id } });
@@ -185,18 +192,14 @@ async function askGate(input: AskInput, ctx: WorkerCtx): Promise<AskGate> {
   if (decision.start === "owner") {
     // the mode it asked for goes with it: the owner's Start runs it no looser than that
     const mode = MODES.includes(input.mode as Mode) ? (input.mode as Mode) : undefined;
-    if (mark && !(await claimWindowMark(kv, mark, at))) {
-      if (!(await scheduledRuns(kv, conv.id)).some((x) => x.id === id)) return repeat;
-    } else {
-      await queueScheduledRun(kv, { id, botId: conv.id, source: "heartbeat", triggerId: "", label, scheduledAt: at, results: decision.results, ...(caller ? { caller } : {}), ...(app ? { app } : {}), ...(routine ? { routine } : {}) }, now, { prompt: typeof input.prompt === "string" ? input.prompt.slice(0, MAX_PROMPT) : "", ...(mode ? { mode } : {}) });
-    }
-    return { answer: { status: "queued", queued: true, queuedId: id, conversationId: conv.id, text: "" } };
+    await queueScheduledRun(kv, { id, botId: conv.id, source: "heartbeat", triggerId: "", label, scheduledAt: at, results: decision.results, ...(caller ? { caller } : {}), ...(app ? { app } : {}), ...(mark && routine ? { routine } : {}) }, now, { prompt: typeof input.prompt === "string" ? input.prompt.slice(0, MAX_PROMPT) : "", ...(mode ? { mode } : {}) });
+    if (mark) await markWindow(kv, mark, at);
+    return { answer: queued };
   }
-  if (mark && !(await claimWindowMark(kv, mark, at))) return repeat;
   // anyone else's work runs held to Ask whatever the bot's mode, or stricter when it asked for less
   return caller
-    ? { run: { ...input, prompt: quotedAsk(input.prompt, caller), mode: stricterMode("ask", input.mode) }, withhold: decision.results !== "free", trust: { caller, results: decision.results } }
-    : { run: input, withhold: false };
+    ? { run: { ...input, prompt: quotedAsk(input.prompt, caller), mode: stricterMode("ask", input.mode) }, withhold: decision.results !== "free", trust: { caller, results: decision.results }, scheduled }
+    : { run: input, withhold: false, scheduled };
 }
 
 /**
@@ -269,6 +272,7 @@ interface AskInternal {
   followUpInfo?: ClaimReconcile["followUp"];
   /** What admitted the run, fenced to it under its claim before the turn starts (`RunOptions.admission`). */
   admission?: RunOptions["admission"];
+  scheduled?: ReturnType<typeof scheduledAdmission>;
   /** The run is someone else's work (`HandoffTrust`): its handoffs run held to Ask, their words quoted as that caller's. */
   trust?: HandoffTrust;
 }
@@ -411,7 +415,10 @@ async function caller(ctx: WorkerCtx): Promise<{ engine: MemoryEngine; c: Caller
   };
   if (conv?.memoryOff) throw invalid("Memory is off for this chat.");
   const mctx: MemoryContext = { workspace: ctx.context?.workspace, org: ctx.context?.org, project: conv?.projectId ?? ctx.context?.project, chatId: run?.conversationId, projectName: conv?.project };
-  return { engine: new MemoryEngine({ kv: platform.store, person: platform.personStore, config: cfg.memoryConfig }), c: { who, ctx: mctx } };
+  // Where the person's day ends, for the daily digests: the zone their device last reported, else this runtime's.
+  const deviceTz = await store.kv.get<number>(DEVICE_TZ_KEY).catch(() => undefined);
+  const tz = typeof deviceTz === "number" ? deviceTz : -new Date().getTimezoneOffset();
+  return { engine: new MemoryEngine({ kv: platform.store, person: platform.personStore, config: cfg.memoryConfig, tz }), c: { who, ctx: mctx } };
 }
 
 function hostOf(url: string): string {
@@ -500,6 +507,12 @@ async function executeAsk(ctx: WorkerCtx, input: AskInput, o: AskInternal = {}):
   return outcome!;
 }
 
+function checkChatAvailable(conv: Conversation): void {
+  if (!conv.bot && (conv.lastStatus === "running" || conv.lastStatus === "waiting") && Date.now() - conv.updatedAt < STALE_RUN_MS) {
+    throw Object.assign(new Error("That chat is busy with another run. Try again when it has finished."), { code: "conflict", detail: { reason: "chat_busy", conversation: conv.id } });
+  }
+}
+
 /** `executeAsk`'s turn and its own writes (record, ledger, handoffs); `progress` says how far it got. */
 async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress: AskProgress): Promise<AskOutcome> {
   const prompt = typeof input?.prompt === "string" ? input.prompt.trim() : "";
@@ -519,10 +532,7 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
     const conv = await store.getConversation(conversationId);
     if (conv?.bot) botConversation = conv;
     if (!conv && input.mustExist === true) throw notFound("That chat no longer exists.", { conversation: conversationId });
-    // Two runs in one chat would write over each other: a heartbeat waits for the person's turn to end.
-    if (conv && !conv.bot && (conv.lastStatus === "running" || conv.lastStatus === "waiting") && Date.now() - conv.updatedAt < STALE_RUN_MS) {
-      throw Object.assign(new Error("That chat is busy with another run. Try again when it has finished."), { code: "conflict", detail: { reason: "chat_busy", conversation: conv.id } });
-    }
+    if (conv && !o.scheduled) checkChatAvailable(conv);
   }
   const bot = botConversation;
   if (bot && triggerSource && !dryRun && !o.manual && bot.botHealth?.circuitOpen) {
@@ -557,10 +567,19 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
   const interactionMode = input.interactionMode as InteractionMode | undefined;
   // A real bot turn keeps its claim for `executeAsk` to settle, returned or thrown.
   if (bot && !dryRun) progress.botId = bot.id;
+  const scheduled = o.scheduled;
   const r = await runTurn(platform, {
     text: prompt,
     conversationId,
     mustExist: input.mustExist === true,
+    admission: scheduled && {
+      runId: scheduled.runId,
+      checkAdmission: async (current) => {
+        await scheduled.checkAdmission(current);
+        checkChatAvailable(current);
+      },
+      onAdmitted: () => scheduled.onAdmitted().catch((e) => ctx.log("could not settle scheduled admission", conversationId, errMessage(e))),
+    },
     signal: ac.signal,
     onRun: (run) => {
       watched = run.id;
@@ -994,6 +1013,16 @@ async function fireBotTrigger(input: BotTriggerInput, ctx: WorkerCtx, o: { repla
   }
   const trigger = selected.trigger;
   const tagged: BotTriggerOutput = { ...base, ...(trigger ? { triggerId: trigger.id } : {}) };
+  const window = !dryRun && hostFire && trigger ? { id: scheduledRunId(trigger.id, scheduledFor), botId: conversationId, source: "schedule" as const, scheduledAt: scheduledFor, mark: scheduleMarkKey(conversationId, trigger.id) } : undefined;
+  const admission = o.started ?? window;
+  const scheduled = admission && scheduledAdmission(kv, admission);
+  if (window) {
+    const delivery = await scheduled?.deliveryState(conv);
+    if (delivery === "duplicate") return duplicate();
+    if (delivery === "queued") {
+      return withAliases({ ...tagged, reason: "queued", queued: true, queuedId: window.id });
+    }
+  }
   const eventTag = typeof input.event === "string" ? input.event.trim() : "";
   const source = o.replayOf ? `replay:${o.replayOf}` : trigger ? `trigger:${trigger.id}` : eventTag ? `event:${eventTag}` : input.kind ?? "trigger";
   if (!dryRun && conv.botHealth?.circuitOpen) return withAliases({ ...tagged, reason: "circuit_open" });
@@ -1015,15 +1044,9 @@ async function fireBotTrigger(input: BotTriggerInput, ctx: WorkerCtx, o: { repla
   if (!dryRun && !o.started && !byOwner && ruled.start === "owner") {
     if (scheduleFire && configured) {
       const scheduledAt = scheduledFor ?? now;
-      const queuedId = `${configured.id}@${Math.floor(scheduledAt)}`;
-      // The window is marked when it is queued: delivered again (the host stopped before it wrote down that it delivered it),
-      // it is still the one item while it waits, and nothing once the owner started or dismissed it.
-      if (hostFire && !(await claimScheduledWindow(kv, conversationId, configured.id, scheduledAt))) {
-        if (!(await scheduledRuns(kv, conversationId)).some((x) => x.id === queuedId)) return duplicate();
-      } else {
-        await queueScheduledRun(kv, { botId: conversationId, source: "schedule", triggerId: configured.id, label: configured.label, scheduledAt, results: ruled.results, ...(caller ? { caller } : {}), ...(callerApp ? { app: callerApp } : {}) }, now);
-      }
-      return withAliases({ ...tagged, reason: "queued", queued: true, queuedId });
+      await queueScheduledRun(kv, { botId: conversationId, source: "schedule", triggerId: configured.id, label: configured.label, scheduledAt, results: ruled.results, ...(caller ? { caller } : {}), ...(callerApp ? { app: callerApp } : {}) }, now);
+      if (window) await markWindow(kv, window.mark, scheduledAt);
+      return withAliases({ ...tagged, reason: "queued", queued: true, queuedId: scheduledRunId(configured.id, scheduledAt) });
     }
     // its id names its caller (`<caller>/<key or fire id>`), so no other caller's firing is ever taken for it
     const id = key ?? `${caller ?? "unknown"}/${newId("fire")}`;
@@ -1053,8 +1076,6 @@ async function fireBotTrigger(input: BotTriggerInput, ctx: WorkerCtx, o: { repla
   }
   // anyone else's dry run that would wait for the owner runs nothing either
   if ((!dryRun || caller) && !startsNow(ruled, byOwner || !!o.started)) return withAliases({ ...tagged, reason: "waits_for_owner" });
-  // the host delivers a window again when it stopped before writing down that it ran: it runs once
-  if (!dryRun && hostFire && trigger && !(await claimScheduledWindow(kv, conversationId, trigger.id, scheduledFor!))) return duplicate();
   // what the run answers goes back to the caller only where the rules let results go: else the owner reads it in the Agent
   const withhold = !!caller && ruled.results !== "free";
   // This firing's id: it names the firing on the trigger's count, on its idempotency key and on the run's claim.
@@ -1078,7 +1099,7 @@ async function fireBotTrigger(input: BotTriggerInput, ctx: WorkerCtx, o: { repla
         return withAliases(limited);
       }
       const heldEntry: DeadLetterEntry = {
-        id: newId("dlq"), status: "pending", conversationId, botTitle: conv.title, ...(trigger ? { triggerId: trigger.id } : {}), source, prompt: selected.renderedPrompt.slice(0, 100_000),
+        id: scheduled?.deadLetterId ?? newId("dlq"), status: "pending", conversationId, botTitle: conv.title, ...(trigger ? { triggerId: trigger.id } : {}), source, prompt: selected.renderedPrompt.slice(0, 100_000),
         error: `Held: the bot is over its limit of ${conv.botMaxRunsPerHour} runs per hour. Retry it later.`, errorClass: "rate_limit", failedAt: now, attempts: 0,
       };
       const heldOut = withAliases({ ...limited, deadLetterId: heldEntry.id });
@@ -1104,11 +1125,24 @@ async function fireBotTrigger(input: BotTriggerInput, ctx: WorkerCtx, o: { repla
       try {
         // The bot was deleted before this hold landed (one swap decides both, `fenceDeletedBotDeadLetters`): nothing is
         // held. Its key went with the bot, or is dropped here if this firing queued it after the deletion removed it.
-        if ((await ensureDeadLetter(kv, heldEntry, { fenceIfFull: !!key, now })) === "bot_deleted") {
+        const hold = async () => {
+          if (o.started && scheduled) {
+            const current = await store.getConversation(conversationId);
+            if (!current?.bot) return "bot_deleted";
+            await scheduled.checkAdmission(current);
+          }
+          const kept = await ensureDeadLetter(kv, heldEntry, { fenceIfFull: !!key, now });
+          if (kept === "kept") await scheduled?.onAdmitted().catch((e) => ctx.log("could not settle scheduled hold", conversationId, errMessage(e)));
+          return kept;
+        };
+        if ((o.started ? await store.withBotRecordClaim(conversationId, hold) : await hold()) === "bot_deleted") {
           if (key) await kv.delete?.(K.botIdem(conversationId))?.catch(() => undefined);
           return withAliases({ ...tagged, reason: "bot_deleted" });
         }
       } catch (e) {
+        if (errCode(e) === "window_duplicate") return duplicate();
+        if (errCode(e) === "queue_gone") return withAliases({ ...tagged, reason: "gone" });
+        if (o.started && errCode(e) === "conflict") throw e;
         // A person decided this key while the write was delayed, fencing the dead letter: nothing is held, and the key is
         // no longer this firing's to settle (a repeat may own it now).
         if (errCode(e) === "admission_revoked") return withAliases({ ...tagged, reason: "admission_revoked" });
@@ -1138,15 +1172,22 @@ async function fireBotTrigger(input: BotTriggerInput, ctx: WorkerCtx, o: { repla
   }
   // One firing, counted once on the trigger however often its count is retried or recovered.
   const firing: ClaimTriggerAccount | undefined = trigger && !dryRun ? { id: trigger.id, fireId, firedAt: now } : undefined;
+  let ownsQueuedAdmission = false;
   // Everything written about this firing (its count, dead letter, ledger, idempotency record) is written by `finish`,
   // before the run's claim is settled, however the turn ended (`AskInternal.followUp`). A `finish` that fails seals the
   // claim with what it left undone, so no new run starts (and repeats the run's effects) before a person checks it.
   const finish = async (outcome: AskOutcome | undefined, failure: unknown) => {
+    // Recovery owns this admission. A dead letter would offer a second way to run the saved prompt.
+    if (failure instanceof InitialAdmissionError) return;
     const run = outcome?.turn.run;
     const status: RunStatus = run?.status ?? "error";
-    // Its key was recovered as orphaned before the run started: nothing ran, and the key is no longer this firing's to
-    // settle (a repeat of the event may hold it now). Nothing is counted, kept or recorded.
+    // A revoked key, duplicate window or dismissed queue row has no result for this attempt to record.
     if (errCode(failure) === "admission_revoked") return withAliases({ ...tagged, reason: "admission_revoked" });
+    if (errCode(failure) === "window_duplicate") return duplicate();
+    if (errCode(failure) === "queue_gone") return withAliases({ ...tagged, reason: "gone" });
+    const keptClaim = keptClaimOf(failure);
+    // A Start can see the winning attempt's run under the same ID. Check this attempt's admission before reading it.
+    if (o.started && !run && failure && (!ownsQueuedAdmission || !keptClaim || !await scheduled?.hasRun())) throw failure;
     const held = errCode(failure) === "conflict" ? await kv.get<BotClaim>(K.lock(conversationId)).catch(() => undefined) : undefined;
     // Refused because the run holding the bot is this same event (its claim names the key), or that run's recovery has
     // since settled the key: a duplicate. Nothing is counted or kept as a dead letter (a retry of one would repeat the
@@ -1158,7 +1199,7 @@ async function fireBotTrigger(input: BotTriggerInput, ctx: WorkerCtx, o: { repla
     // A firing that never reached a run (refused before its claim) is counted here, under a free claim only. A run that
     // returned counted it with its health; a turn that threw still holds its claim, which names the firing
     // (`BotClaim.trigger`) for the claim's recovery to count with how the run really ended.
-    if (firing && !run && !keptClaimOf(failure)) {
+    if (firing && !run && !keptClaim) {
       await updateBotRecord(store, conversationId, (c) => (noteTriggerFired(c, firing.id, firing.fireId, status, firing.firedAt) ? undefined : false)).catch(() => undefined);
     }
     // What this firing writes is decided first, with the dead letter's id fixed, so a write that fails can be finished
@@ -1169,7 +1210,7 @@ async function fireBotTrigger(input: BotTriggerInput, ctx: WorkerCtx, o: { repla
       if (held?.sealed) error = `${error} Its last run left the bot held for a check in Bot Studio before it runs again.`;
       else if (isBotLockExpired(held, Date.now())) error = `${error} An earlier run has held this bot for a long time without recording that it finished; check it in Bot Studio.`;
       dead = {
-        id: newId("dlq"), status: "pending", conversationId, botTitle: conv.title, ...(trigger ? { triggerId: trigger.id } : {}), source, prompt: selected.renderedPrompt.slice(0, 100_000),
+        id: scheduled?.deadLetterId ?? newId("dlq"), status: "pending", conversationId, botTitle: conv.title, ...(trigger ? { triggerId: trigger.id } : {}), source, prompt: selected.renderedPrompt.slice(0, 100_000),
         error: error.slice(0, 2000), errorClass: errorClassOf(failure, run), failedAt: Date.now(), attempts: 1, ...(run ? { lastRunId: run.id } : {}),
       };
     }
@@ -1191,7 +1232,8 @@ async function fireBotTrigger(input: BotTriggerInput, ctx: WorkerCtx, o: { repla
     const idempotency = key ? { key, at: now, fireId, result: { ...first, ...(text ? { text: text.slice(0, 2000) } : {}) } } : undefined;
     try {
       if (dead) {
-        await ensureDeadLetter(kv, dead);
+        const kept = await ensureDeadLetter(kv, dead);
+        if (window && kept === "kept") await markWindow(kv, window.mark, window.scheduledAt).catch((e) => ctx.log("could not settle scheduled hold", conversationId, errMessage(e)));
         if (outcome?.ledger) await appendBotRunLedger(kv, { ...outcome.ledger, deadLetterId: dead.id }).catch(() => undefined);
       }
       if (idempotency) await recordTriggerIdempotency(kv, conversationId, idempotency.key, Date.now(), idempotency.result, { firstAt: idempotency.at, fireId });
@@ -1215,6 +1257,13 @@ async function fireBotTrigger(input: BotTriggerInput, ctx: WorkerCtx, o: { repla
         ...(trigger ? { triggerId: trigger.id } : {}),
         // Written with the run's claim before the turn, and counted in the same write as the run's health.
         ...(firing ? { trigger: firing } : {}),
+        scheduled: o.started && scheduled ? {
+          ...scheduled,
+          checkAdmission: async (current) => {
+            await scheduled.checkAdmission(current);
+            ownsQueuedAdmission = true;
+          },
+        } : scheduled,
         followUp: async (outcome, failure) => {
           followed = true;
           out = await finish(outcome, failure);
@@ -1291,45 +1340,38 @@ async function syncSchedulesAfter(ctx: WorkerCtx, store: AgentStore): Promise<vo
   await syncSchedules(ctx, store).catch((e) => ctx.log("bot schedules not registered with the host", errMessage(e)));
 }
 
-/**
- * The owner's Start of a run that waited for them (core/schedule-queue.ts): taken off the list once, run through the gate again
- * as that firing (a schedule's trigger, an app's firing with its words quoted, a heartbeat), its results rule applied. One the
- * rules now never take does not run; one that could not start waits again.
- */
+/** Start rechecks the current gate. The row stays until the bot claim has saved a run or the firing is refused. */
 async function startQueued(ctx: WorkerCtx, store: AgentStore, botId: string, id: string): Promise<Record<string, unknown>> {
   const kv = store.kv;
-  const taken = await takeScheduledRun(kv, botId, id);
-  if (!taken) return { started: false, reason: "gone", id };
-  await markWindowDone(kv, taken);
-  const firing = await queuedFiring(kv, botId, id);
-  const again = () => queueScheduledRun(kv, { ...taken }, taken.queuedAt, firing).catch(() => undefined);
-  try {
-    if (taken.source === "heartbeat") {
-      const bot = await store.getConversation(botId);
-      if (!bot?.bot) return { started: false, reason: "not_found", id };
-      const d = workGate(taken.caller ? { kind: "app", ...(taken.app ? { app: taken.app } : {}) } : { kind: "trigger" }, `bot:me/${botId}` as BotAddress, resolveRules(bot));
-      if (!startsNow(d, true)) return { started: false, reason: "not_accepted", id };
-      const prompt = firing?.prompt ?? "";
-      // the mode Recipes asked for, and for anyone else's heartbeat never looser than Ask
-      const mode = taken.caller ? stricterMode("ask", firing?.mode) : firing?.mode;
-      const { turn } = await executeAsk(ctx, { prompt: taken.caller ? quotedAsk(prompt, taken.caller) : prompt, conversationId: botId, mustExist: true, triggerSource: `queued:${id}`.slice(0, 200), ...(mode ? { mode } : {}) }, taken.caller ? { trust: { caller: taken.caller, results: d.results } } : {});
-      const withhold = !!taken.caller && d.results !== "free";
-      return { started: true, id, runId: turn.run.id, status: turn.run.status, ...(withhold ? { resultsHeld: true } : { text: turn.text }) };
-    }
-    const input: BotTriggerInput = { conversationId: botId, ...(taken.triggerId ? { triggerId: taken.triggerId } : {}), ...(firing ?? {}) } as BotTriggerInput;
-    const out = await fireBotTrigger(input, ctx, { started: taken });
-    // over its runs per hour (and not kept as a dead letter to retry), its circuit open: it waits again, for a later Start
-    if (!out.fired && ((out.reason === "rate_limited" && !out.deadLetterId) || out.reason === "circuit_open")) {
-      await again();
-      return { started: false, id, reason: out.reason };
-    }
-    return { started: out.fired, id, ...out };
-  } catch (e) {
-    await again();
-    throw e;
-  } finally {
-    if (!(await scheduledRuns(kv, botId).catch(() => [])).some((x) => x.id === id)) await dropQueuedFiring(kv, botId, id);
+  const row = await requestQueuedStart(kv, botId, id);
+  if (!row) return { started: false, reason: "gone", id };
+  const scheduled = scheduledAdmission(kv, row);
+  const bot = await store.getConversation(botId);
+  const remove = () => store.withBotRecordClaim(botId, () => finishQueuedRun(kv, row));
+  if (!bot?.bot) return { started: false, reason: "not_found", id };
+  if (await scheduled.hasDurableAdmission()) {
+    await remove();
+    return { started: false, reason: "gone", id };
   }
+  scheduled.checkPartialStart(bot);
+  const firing = await queuedFiring(kv, botId, id);
+  if (row.source && row.source !== "schedule" && !firing) throw notFound("The waiting run's payload could not be found.", { id });
+  if (row.source === "heartbeat") {
+    const d = workGate(row.caller ? { kind: "app", ...(row.app ? { app: row.app } : {}) } : { kind: "trigger" }, `bot:me/${botId}` as BotAddress, resolveRules(bot));
+    if (!startsNow(d, true)) {
+      await remove();
+      return { started: false, reason: "not_accepted", id };
+    }
+    const prompt = firing?.prompt ?? "";
+    const mode = row.caller ? stricterMode("ask", firing?.mode) : firing?.mode;
+    const { turn } = await executeAsk(ctx, { prompt: row.caller ? quotedAsk(prompt, row.caller) : prompt, conversationId: botId, mustExist: true, triggerSource: `queued:${id}`.slice(0, 200), ...(mode ? { mode } : {}) }, { scheduled, ...(row.caller ? { trust: { caller: row.caller, results: d.results } } : {}) });
+    const withhold = !!row.caller && d.results !== "free";
+    return { started: true, id, runId: turn.run.id, status: turn.run.status, ...(withhold ? { resultsHeld: true } : { text: turn.text }) };
+  }
+  const input: BotTriggerInput = { conversationId: botId, ...(row.triggerId ? { triggerId: row.triggerId } : {}), ...(firing ?? {}) } as BotTriggerInput;
+  const out = await fireBotTrigger(input, ctx, { started: row });
+  if (["not_accepted", "not_found", "disabled", "filtered"].includes(out.reason ?? "")) await remove();
+  return { started: out.fired, id, ...out };
 }
 
 /** What waits for the owner's Start on this device, and what the rules declined lately, for every bot. */
@@ -1448,12 +1490,11 @@ async function botWork(input: BotWorkInput, ctx: WorkerCtx): Promise<Record<stri
     if (!botId) botId = ((await listQueued(store)).runs as ScheduledRun[]).find((r) => r.id === id)?.botId;
     if (!botId) return { started: false, dismissed: false, reason: "gone", id };
     if (op === "queue_start") return startQueued(ctx, store, botId, id);
-    const taken = await takeScheduledRun(platform.store, botId, id);
-    if (taken) {
-      await markWindowDone(platform.store, taken);
-      await dropQueuedFiring(platform.store, botId, id);
-    }
-    return { dismissed: !!taken, id };
+    const dismissed = await store.withBotRecordClaim(botId, async () => {
+      const row = (await scheduledRuns(platform.store, botId)).find((item) => item.id === id);
+      return row ? finishQueuedRun(platform.store, row) : false;
+    });
+    return { dismissed, id };
   }
   const org = ctx.context?.org;
   if (!org) throw invalid("A bot's team work runs in a team workspace.");
@@ -1644,6 +1685,12 @@ export default {
     return recall(engine, input, c);
   },
 
+  /** The same notes read as a folder of files, with what changed and when. Read-only. */
+  async "agent.memory.files.v1"(input: FilesInput, ctx: WorkerCtx) {
+    const { engine, c } = await caller(ctx);
+    return memoryFiles(engine, input, c);
+  },
+
   // ---- skills (PAR6)
   async "agent.skill.read.v1"(input: { name?: string }, ctx: WorkerCtx) {
     const name = typeof input?.name === "string" ? input.name.trim().replace(/^\//, "") : "";
@@ -1662,7 +1709,7 @@ export default {
     title?: string; role?: string; instructions?: string; mode?: Mode; model?: string; allowedActions?: string[]; triageModel?: string; scheduleHint?: string;
     botRole?: string; botInstructions?: string; botMode?: Mode; botModel?: string; botAllowedActions?: string[];
     persona?: BotPersonaPreset; fallbackModel?: string; thinking?: Thinking; maxSteps?: number; tokenBudget?: number; maxRunsPerHour?: number; circuitThreshold?: number;
-    skills?: string[]; triggers?: unknown[]; handoffs?: unknown[]; mayAssign?: boolean;
+    skills?: string[]; triggers?: unknown[]; handoffs?: unknown[]; mayAssign?: boolean; identity?: unknown;
   }, ctx: WorkerCtx) {
     const title = typeof input?.title === "string" ? input.title.trim().slice(0, 120) : "";
     if (input?.mayAssign !== undefined && typeof input.mayAssign !== "boolean") throw invalid("mayAssign must be true or false");
@@ -1696,6 +1743,10 @@ export default {
     if (triggers && !triggers.ok) throw invalid(triggers.error);
     const handoffs = input.handoffs === undefined ? undefined : parseBotHandoffs(input.handoffs, newId);
     if (handoffs && !handoffs.ok) throw invalid(handoffs.error);
+    const parsedIdentity = parseBotIdentity(input.identity);
+    if (!parsedIdentity.ok) throw invalid(parsedIdentity.error);
+    // An action carries no picture, so the new bot never says it has one stored.
+    const identity = portableBotIdentity(parsedIdentity.value);
     const platform = createWorkerPlatform(ctx);
     const now = Date.now();
     const fallbackModel = trimmed(input.fallbackModel, BOT_LIMITS.model);
@@ -1724,6 +1775,7 @@ export default {
       ...(triggers?.ok && triggers.value.length ? { botTriggers: markTriggerMaker(triggers.value, notOwner(ctx)) } : {}),
       ...(handoffs?.ok && handoffs.value.length ? { botHandoffs: handoffs.value } : {}),
       ...(input.mayAssign ? { botMayAssign: true } : {}),
+      ...(identity ? { botIdentity: identity } : {}),
     };
     // The bot is saved once. An index entry that fails after the save is reported here, not retried as a second save:
     // the chat was marked before its save, so the next list brings it in (`AgentStore.reconcileIndex`).
@@ -2157,22 +2209,12 @@ export default {
       throw Object.assign(new Error("Only you can change a bot that is already here: import this pack in Bot Studio, or import it as new bots."), { code: "forbidden", detail: { reason: "owner_only", bots: updates.map((p) => p.botId) } });
     }
     if (by) for (const conv of result.conversations) if (conv.botTriggers?.length) conv.botTriggers = markTriggerMaker(conv.botTriggers, by);
-    for (const [i, conv] of result.conversations.entries()) {
-      const entry = result.plan[i]!;
-      if (entry.action === "create") await store.saveConversation(conv);
-      else {
-        await updateBotRecord(store, conv.id, (c) => {
-          const target = c as unknown as Record<string, unknown>;
-          const source = conv as unknown as Record<string, unknown>;
-          for (const k of BOT_PACK_FIELDS) {
-            if (source[k] === undefined) delete target[k];
-            else target[k] = source[k];
-          }
-          c.title = conv.title;
-          c.updatedAt = Date.now();
-        });
-      }
-    }
+    // every bot of the pack or none (`BotImportError`, a conflict, names the bot that stopped it)
+    await writeBotImport({
+      create: (conv) => store.saveConversation(conv),
+      update: (id, fn) => updateBotRecord(store, id, (c) => (fn(c) ? undefined : false)),
+      remove: (id) => store.deleteConversation(id),
+    }, result);
     const seeded: string[] = [];
     for (const [botId, state] of Object.entries(result.starterStates)) {
       // Starter memory only goes into a bot that has none: an import never overwrites what a bot learned.
@@ -2208,7 +2250,12 @@ export default {
     const gate = await askGate(input, ctx);
     // waits for the owner's Start: nothing ran (no run id), and it is on the Work page
     if ("answer" in gate) return { ...gate.answer, runId: "", steps: 0 };
-    const { turn: r, timedOut, handoffs, healthWarning } = await executeAsk(ctx, gate.run, gate.trust ? { trust: gate.trust } : {});
+    const outcome = await executeAsk(ctx, gate.run, { trust: gate.trust, scheduled: gate.scheduled }).catch((e) => {
+      if (errCode(e) === "window_duplicate") return undefined;
+      throw e;
+    });
+    if (!outcome) return { ...duplicateAsk(gate.run.conversationId ?? ""), runId: "", steps: 0 };
+    const { turn: r, timedOut, handoffs, healthWarning } = outcome;
     if (r.run.status === "error") {
       throw Object.assign(new Error(r.run.error ?? "The agent run failed."), { code: "upstream_error", detail: { runId: r.run.id } });
     }
@@ -2364,14 +2411,15 @@ export default {
 
   async "agent.widget.runs.v1"(input: { limit?: number }, ctx: WorkerCtx) {
     const store = new AgentStore(createWorkerPlatform(ctx).store);
-    return runsWidget(await store.listRuns(), input);
+    const [runs, faces] = await Promise.all([store.listRuns(), botAvatars(createWorkerPlatform(ctx).store)]);
+    return runsWidget(runs, input, Date.now(), faces);
   },
 
   async "agent.widget.needs.v1"(input: { limit?: number }, ctx: WorkerCtx) {
     const store = new AgentStore(createWorkerPlatform(ctx).store);
     const waiting = (await store.listRuns()).filter((r) => r.status === "waiting").slice(0, 20);
     const runs = (await Promise.all(waiting.map((r) => store.getRun(r.id)))).filter((r): r is NonNullable<typeof r> => !!r);
-    return needsYouWidget(runs, input);
+    return needsYouWidget(runs, input, Date.now(), await botAvatars(createWorkerPlatform(ctx).store));
   },
 
   /** The Bot fleet widget: every bot, archived ones last, those that need attention first. */
@@ -2401,10 +2449,37 @@ export default {
     const words = searchWords(searchQuery(input));
     if (input?.includeDisabled !== undefined && typeof input.includeDisabled !== "boolean") throw invalid("includeDisabled must be true or false");
     const bots = await readBotRuntime(createWorkerPlatform(ctx).store, { includeDisabled: input?.includeDisabled === true });
-    const matching = words.length ? bots.filter((b) => words.every((w) => `${b.title}\n${b.role}`.toLowerCase().includes(w))) : bots;
+    const matching = words.length ? bots.filter((b) => words.every((w) => `${b.title}\n${b.role}\n${b.tagline ?? ""}`.toLowerCase().includes(w))) : bots;
     return { bots: matching.slice(0, clampInt(input?.limit, 1, 200, 50)) };
   },
+
+  /**
+   * One bot's own picture, for another app to draw in place of the generated face (the list only says a bot has one).
+   * A bot without a picture answers with none, and so does one whose stored picture is damaged or heavier than a picture
+   * may be: the app that asked then draws the bot from its seed. The picture is checked here and again by whoever draws it.
+   */
+  async "agent.bot.picture.v1"(input: { botId?: string; conversationId?: string }, ctx: WorkerCtx): Promise<{ picture?: string }> {
+    const botId = trimmed(input?.botId ?? input?.conversationId, 200);
+    if (!botId) throw invalid("botId is required");
+    const kv = createWorkerPlatform(ctx).store;
+    const conv = await new AgentStore(kv).getConversation(botId);
+    if (!conv?.bot) throw notFound("That bot does not exist.", { conversation: botId });
+    // The look says whether there is a picture; a value left under the key by a picture since removed is not one.
+    if (!conv.botIdentity?.look?.picture) return {};
+    const picture = botPictureSrc(await kv.get<unknown>(K.botPicture(botId)));
+    return picture ? { picture } : {};
+  },
 };
+
+/** Chat id to the bot's avatar, from one read of the bots (archived ones too: their runs keep their face). */
+async function botAvatars(kv: KvStore): Promise<AvatarLookup> {
+  const faces = new Map<string, WidgetAvatar>();
+  for (const b of await readBotRuntime(kv, { includeDisabled: true })) {
+    const face = avatarOfLook(b.look, b.id);
+    if (face) faces.set(b.id, face);
+  }
+  return (id) => faces.get(id);
+}
 
 /** The search text of a `q` / `query` input (`q` wins); empty when neither is given. */
 function searchQuery(input: { q?: unknown; query?: unknown } | undefined): string {

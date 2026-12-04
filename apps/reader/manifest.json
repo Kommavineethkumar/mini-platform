@@ -62,6 +62,15 @@
           },
           "pages": {
             "type": "integer"
+          },
+          "rotation": {
+            "type": "integer",
+            "enum": [
+              0,
+              90,
+              180,
+              270
+            ]
           }
         },
         "required": [
@@ -144,6 +153,37 @@
           },
           "zoom": {
             "type": "number"
+          },
+          "fit": {
+            "type": "string",
+            "enum": [
+              "width",
+              "page",
+              "actual"
+            ]
+          },
+          "scroll": {
+            "type": "string",
+            "enum": [
+              "vertical",
+              "horizontal",
+              "page"
+            ]
+          },
+          "spread": {
+            "type": "string",
+            "enum": [
+              "none",
+              "two",
+              "cover"
+            ]
+          },
+          "tool": {
+            "type": "string",
+            "enum": [
+              "select",
+              "hand"
+            ]
           }
         }
       },

@@ -918,6 +918,16 @@ pub struct GatewayRequestFilter {
     pub limit: i64,
 }
 
+/// All the decision counts and settled usage for one member of a reconciled run.
+pub struct GatewayRunMemberTotals {
+    pub user_id: String,
+    pub usage: UsageTotals,
+    pub waiting: i64,
+    pub declined: i64,
+    pub failed: i64,
+    pub estimated: i64,
+}
+
 /// A shared team bot blueprint an org (or one workspace) publishes for its members' agents.
 #[derive(Debug, Clone)]
 pub struct BotRow {
@@ -931,6 +941,11 @@ pub struct BotRow {
     pub recommended_model: Option<String>,
     pub schedule_hint: Option<String>,
     pub allowed_actions: Vec<String>,
+    /// One line, `""` when the bot has none.
+    pub tagline: String,
+    /// The look as JSON text (`{"seed", "hue"?, "glyph"?}`), `None` when the bot has none. Read it through
+    /// `service::bots::stored_look`, which treats text that is not a look within the limits as no look.
+    pub look_json: Option<String>,
     pub created_by: String,
     pub created_at: i64,
     pub updated_at: i64,

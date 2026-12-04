@@ -65,6 +65,9 @@ vi.mock("@mini/sdk", async (orig) => ({ ...(await orig<object>()), mini: sdk.min
 
 // ---------------------------------------------------------------- seeding
 
+const whoField = (): HTMLButtonElement => { const b = document.querySelector<HTMLButtonElement>('button.mini-listbox[aria-label^="Assignee"]'); if (!b) throw new Error("no assignee field"); return b; };
+const whoRows = async () => { await act(async () => { whoField().click(); }); return [...document.querySelectorAll<HTMLElement>('[role="option"]')]; };
+const whoPick = async (label: string) => { const r = (await whoRows()).find((x) => x.querySelector(".t")?.textContent === label); if (!r) throw new Error(`no row ${label}`); await act(async () => { r.click(); }); };
 describe("auto-seeded personal Kanban", () => {
   it("seeds To Do, Doing, Done with three useful cards the first time, and saves it under the workspace's key", async () => {
     const store = memStore();
@@ -354,9 +357,7 @@ describe("Board view in a local workspace", () => {
     await flush();
     await act(async () => { (host.querySelector("[data-task]") as HTMLButtonElement).click(); });
     await flush(2);
-    const sel = document.querySelector("#ts-who") as HTMLSelectElement;
-    sel.value = "agent:+new";
-    await act(async () => { sel.dispatchEvent(new Event("change", { bubbles: true })); });
+    await whoPick("Another agent…");
     const name = document.querySelector('input[aria-label="Agent name"]') as HTMLInputElement;
     name.value = "Claude Code";
     await act(async () => { name.dispatchEvent(new Event("input", { bubbles: true })); });

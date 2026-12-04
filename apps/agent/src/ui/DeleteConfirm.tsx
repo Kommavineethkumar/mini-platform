@@ -1,0 +1,95 @@
+// The question asked before a chat or a bot is deleted (DC3): what goes, what stays, and the two choices that are the
+// person's (what only this chat taught, the files the agent made). A bot is asked about by name, because more goes
+// with it than with a chat: its picture, its memory, its triggers and the record of its runs.
+import { Button, Checkbox } from "@mini/kit";
+import { useEffect, useState } from "preact/hooks";
+import { readSettings } from "../core/settings";
+import type { ConversationSummary } from "../core/types";
+import { toast } from "./common";
+import type { Controller, DeletePreview } from "./controller";
+
+const NOTHING: DeletePreview = { learned: [], removable: [], kept: [] };
+const CHAT_DATA = "messages, attachments, run traces, usage counts, unsent draft and finished-task records";
+
+/** The words of a deletion: a bot's by its name, a chat's as a chat. */
+export function deleteWords(cv: Pick<ConversationSummary, "bot" | "title">) {
+  if (!cv.bot) {
+    return { label: "Delete chat", title: "Delete this chat?", what: `This deletes its ${CHAT_DATA}.`, action: "Delete chat", failed: "Could not delete chat", done: "Chat deleted" };
+  }
+  const name = cv.title.trim() || "this bot";
+  return {
+    label: `Delete ${name}`,
+    title: `Delete ${name}?`,
+    what: `This deletes the bot and everything kept for it: its picture, memory, triggers and run history, and its chat's ${CHAT_DATA}.`,
+    action: "Delete bot",
+    failed: `Could not delete ${name}`,
+    done: `${name} deleted`,
+  };
+}
+
+const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+
+/**
+ * The confirmation itself. On its own it is an alert dialog with its title (the chat list's menu shows it in place);
+ * `bare` leaves the title and the role to the dialog it is put in, and puts Cancel first, where that dialog's focus
+ * lands. `onLoaded` tells a popup that sizes itself that the list of what goes has arrived.
+ */
+export function DeleteConfirm({ c, cv, running, onClose, onLoaded, bare }: { c: Controller; cv: ConversationSummary; running: boolean; onClose: () => void; onLoaded?: () => void; bare?: boolean }) {
+  const [preview, setPreview] = useState<DeletePreview>(NOTHING);
+  const [forgetMemory, setForgetMemory] = useState(readSettings(c.mini.settings).memoryConfig.forgetWithChat);
+  const [deleteFiles, setDeleteFiles] = useState(false);
+  useEffect(() => {
+    let live = true;
+    void c.deletePreview(cv.id).catch(() => NOTHING).then((p) => {
+      if (!live) return;
+      setPreview(p);
+      onLoaded?.();
+    });
+    return () => { live = false; };
+  }, [cv.id]);
+  const w = deleteWords(cv);
+  const del = async () => {
+    onClose();
+    try {
+      const r = await c.remove(cv.id, { forgetMemory, deleteFiles });
+      const bits = [
+        r.forgotten ? `forgot ${count(r.forgotten, "note")}` : "",
+        r.filesDeleted ? `deleted ${count(r.filesDeleted, "file")}` : "",
+        r.filesAsked ? `${r.filesAsked} file deletion${r.filesAsked === 1 ? " needs" : "s need"} your OK in Requests` : "",
+      ].filter(Boolean);
+      // A chat that took nothing else with it just leaves the list; a bot is always said to be gone.
+      if (bits.length) toast(c, `${w.done}: ${bits.join(", ")}.`);
+      else if (cv.bot) toast(c, `${w.done}.`);
+    } catch (e) {
+      toast(c, `${w.failed}: ${e instanceof Error ? e.message : String(e)}. Retry deletion if cleanup started.`);
+    }
+  };
+  const { learned, removable, kept } = preview;
+  const body = (
+    <>
+      <div class="muted">{w.what}{running ? " The run going in it stops first." : ""}</div>
+      {learned.length > 0 && (
+        <Checkbox checked={forgetMemory} onChange={setForgetMemory} label={`Forget the ${count(learned.length, "thing")} only this chat taught the agent`} />
+      )}
+      {removable.length > 0 && cv.bot && <div class="muted">Bot-created files are kept; delete them separately if needed.</div>}
+      {removable.length > 0 && !cv.bot && (
+        <Checkbox checked={deleteFiles} onChange={setDeleteFiles} label={`Also delete the ${count(removable.length, "file")} the agent made (${removable.slice(0, 3).map((f) => f.title).join(", ")}${removable.length > 3 ? ", …" : ""})`} />
+      )}
+      {kept.length > 0 && (
+        <div class="muted">{count(kept.length, "file")} the agent wrote {kept.length === 1 ? "stays where it is: it" : "stay where they are: they"} replaced something or can't be removed from here.</div>
+      )}
+      <div class="delete-confirm-actions">
+        {bare && <Button size="sm" onClick={onClose}>Cancel</Button>}
+        <Button size="sm" kind="danger" onClick={() => void del()}>{w.action}</Button>
+        {!bare && <Button size="sm" onClick={onClose}>Cancel</Button>}
+      </div>
+    </>
+  );
+  if (bare) return <div class="delete-confirm bare">{body}</div>;
+  return (
+    <div class="delete-confirm" role="alertdialog" aria-label={w.label}>
+      <div class="delete-confirm-title">{w.title}</div>
+      {body}
+    </div>
+  );
+}

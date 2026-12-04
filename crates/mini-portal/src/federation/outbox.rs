@@ -13,7 +13,7 @@
 
 use super::inbox::{self, RefusedTo};
 use super::policy::Peer;
-use super::wire::{ConversationRef, Delivery, FedId, WireMessage, VERSION};
+use super::wire::{strip_host, ConversationRef, Delivery, FedId, Receipt, WireMessage, VERSION};
 use super::{OutboxRow, OutboxState};
 use crate::events::MessageDraft;
 use crate::http::PortalState;
@@ -207,18 +207,42 @@ pub async fn start_remote(state: &PortalState, now: i64) -> MiniResult<(Vec<toki
         return Ok((Vec::new(), 0));
     }
     let _one = fed.pass.lock().await;
+    let rows = due_remote(state, now).await?;
+    start_hosts(state, now, rows).await
+}
+
+/// Rows for other portals due at `now`, by portal.
+async fn due_remote(state: &PortalState, now: i64) -> MiniResult<BTreeMap<Peer, Vec<OutboxRow>>> {
     let rows = state.store.read(move |tx| tx.fed_outbox_due(now, BATCH, PER_HOST_PASS, false)).await?;
     let mut by_host: BTreeMap<Peer, Vec<OutboxRow>> = BTreeMap::new();
     for row in rows {
         by_host.entry(row.dest.clone()).or_default().push(row);
     }
+    Ok(by_host)
+}
+
+/// Claims each portal in `read` and starts its task. `read` was read before the claims, and a pass that held a portal
+/// until just now may have saved tries for some of those rows; so a claimed portal's rows are read again after the claim
+/// (nobody else writes them while it is held), and a row already tried is not sent twice.
+async fn start_hosts(state: &PortalState, now: i64, read: BTreeMap<Peer, Vec<OutboxRow>>) -> MiniResult<(Vec<tokio::task::JoinHandle<MiniResult<Pass>>>, usize)> {
     let mut skipped = 0;
+    let mut claimed = BTreeMap::new();
+    for (host, rows) in read {
+        match super::OnTheWay::start(state.clone(), host.clone()) {
+            Some(guard) => {
+                claimed.insert(host, guard);
+            }
+            None => skipped += rows.len(),
+        }
+    }
+    if claimed.is_empty() {
+        return Ok((Vec::new(), skipped));
+    }
+    let mut fresh = due_remote(state, now).await?;
     let mut tasks = Vec::new();
-    for (host, rows) in by_host {
-        let Some(guard) = super::OnTheWay::start(state.clone(), host) else {
-            skipped += rows.len();
-            continue;
-        };
+    for (host, guard) in claimed {
+        // A portal with nothing left due is released here, when `guard` drops.
+        let Some(rows) = fresh.remove(&host) else { continue };
         let state = state.clone();
         let full = rows.len() == PER_HOST_PASS;
         tasks.push(tokio::spawn(async move {
@@ -415,7 +439,7 @@ pub fn record(tx: &mut dyn Tx, row: &OutboxRow, outcome: Outcome, now: i64, base
     let (state, next_at, error, bounce): (OutboxState, i64, Option<String>, Vec<(Address, &'static str)>) = match outcome {
         // Only those it was sent to: a receiver cannot name anyone else in the sender's conversation.
         Outcome::Delivered(refused) => {
-            let bounce = refused.into_iter().filter(|r| sent.contains(&r.to)).map(|r| (r.to, known_code(r.code))).collect();
+            let bounce = refused.into_iter().filter(|r| sent.contains(&r.to)).map(|r| (r.to, known_code(&r.code))).collect();
             (OutboxState::Delivered, now, None, bounce)
         }
         Outcome::Refused(code, why) => (OutboxState::Refused, now, Some(format!("{why} ({code})")), all(known_code(&code))),
@@ -484,7 +508,8 @@ fn post(state: &PortalState, host: &Host, d: Delivery, now: i64) -> Outcome {
         Ok(p) => p,
         Err(e) => return Outcome::Retry(format!("{host}: {e}"), None),
     };
-    let body = match serde_json::to_vec(&d.globalize(&me.host)) {
+    let d = d.globalize(&me.host);
+    let body = match serde_json::to_vec(&d) {
         Ok(b) => b,
         Err(e) => return Outcome::Refused("bad_delivery".into(), e.to_string()),
     };
@@ -507,23 +532,18 @@ fn post(state: &PortalState, host: &Host, d: Delivery, now: i64) -> Outcome {
     };
     let status = res.status().as_u16();
     let retry_after = retry_after_ms(res.headers().get("retry-after").and_then(|v| v.to_str().ok()));
-    let answer: Value = res.into_body().with_config().limit(super::net::MAX_ANSWER_BYTES).read_json().unwrap_or(Value::Null);
+    let body = res.into_body().into_with_config().limit(super::net::MAX_ANSWER_BYTES);
+    if status == 200 {
+        let Some(refused) = body.read_json().ok().and_then(|r| Receipt::refusals_for(r, &d.to)) else {
+            return Outcome::Retry(format!("{host} returned an invalid delivery receipt"), retry_after);
+        };
+        let refused = refused.into_iter().map(|r| RefusedTo { to: strip_host(r.to, Some(&me.host)), ..r }).collect();
+        return Outcome::Delivered(refused);
+    }
+    let answer: Value = body.read_json().unwrap_or(Value::Null);
     let code = answer["error"]["detail"]["code"].as_str().or(answer["error"]["code"].as_str()).unwrap_or("error").to_string();
     let why = answer["error"]["message"].as_str().unwrap_or("refused").chars().take(300).collect::<String>();
     match status {
-        200 => {
-            let refused = answer["refused"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|r| {
-                    let to = super::wire::strip_host(Address::parse(r["to"].as_str()?)?, Some(&me.host));
-                    // The receiver's words stay out: its code, as this portal knows codes.
-                    Some(RefusedTo { to, code: known_code(r["code"].as_str()?), message: String::new() })
-                })
-                .collect();
-            Outcome::Delivered(refused)
-        }
         429 => Outcome::Retry(format!("{host} is rate limiting"), retry_after),
         // Their copy of our keys may be stale, or the clocks disagree: worth another try.
         401 => Outcome::Retry(format!("{host} refused the signature ({code})"), None),
@@ -564,6 +584,59 @@ async fn passes(state: PortalState, mut stop: tokio::sync::watch::Receiver<bool>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A pass reads the due rows and then claims their portal; the pass that held the portal until then may have saved
+    /// tries for some of them. Those rows used to be sent again (with their old attempt count written back after).
+    #[test]
+    fn a_pass_that_claims_after_an_earlier_pass_saved_its_tries_does_not_send_them_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::open_state(dir.path(), None, Some(false)).unwrap();
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let host = Peer::parse("busy.test").unwrap();
+        let t0 = mini_contract::now_ms();
+        rt.block_on(async {
+            let h = host.clone();
+            state
+                .store
+                .write(move |tx| {
+                    tx.insert_user(&User { id: "u".into(), email: "u@acme.test".into(), name: "U".into(), is_operator: false, created_at: t0 }, "x")?;
+                    let org = Org { id: "o".into(), slug: "acme".into(), name: "Acme".into(), logo_svg: None, color: None, created_at: t0, created_by: "u".into(), shared_bots: None };
+                    tx.insert_org(&org)?;
+                    for m in ["m1", "m2"] {
+                        // Not a delivery: a try is refused at once, with no request made.
+                        let row = OutboxRow {
+                            id: format!("ob-{m}"), org_id: "o".into(), conversation_id: "c".into(), message_id: m.into(), sender_id: "u".into(), dest: h.clone(),
+                            payload: "not a delivery".into(), attempts: 0, created_at: t0, next_at: t0, state: OutboxState::Pending, last_error: None,
+                        };
+                        tx.fed_outbox_insert(&row)?;
+                    }
+                    Ok(())
+                })
+                .await
+                .unwrap();
+
+            // This pass reads both rows as due, and before it claims the portal, the pass holding it saves a try for m1.
+            let read = due_remote(&state, t0).await.unwrap();
+            assert_eq!(read[&host].len(), 2);
+            let later_read = read.clone();
+            state.store.write(move |tx| tx.fed_outbox_update("ob-m1", OutboxState::Pending, 1, t0 + FIRST_RETRY_MS, Some("busy.test answered 503"))).await.unwrap();
+
+            let (tasks, skipped) = start_hosts(&state, t0, read).await.unwrap();
+            assert_eq!((tasks.len(), skipped), (1, 0));
+            let mut pass = Pass::default();
+            for t in tasks {
+                pass.add(t.await.unwrap().unwrap());
+            }
+            assert_eq!(pass, Pass { refused: 1, ..Pass::default() }, "only m2 is tried");
+            let m1 = state.store.read(|tx| tx.fed_outbox_for_message("m1")).await.unwrap().remove(0);
+            assert_eq!((m1.attempts, m1.next_at), (1, t0 + FIRST_RETRY_MS), "m1 keeps the earlier pass's try");
+
+            // A pass that read both before either was tried finds nothing left: it starts nothing and lets the portal go.
+            let (tasks, skipped) = start_hosts(&state, t0, later_read).await.unwrap();
+            assert_eq!((tasks.len(), skipped), (0, 0));
+            assert!(state.federation().on_the_way.lock().unwrap().is_empty());
+        });
+    }
 
     #[test]
     fn retries_back_off_from_a_minute_to_an_hour_and_stop_after_five_days() {

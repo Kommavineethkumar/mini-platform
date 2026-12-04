@@ -1,10 +1,11 @@
 // The shell store: Preact signals + actions. Pure logic lives in layout.ts / island.ts / rank.ts / schema.ts.
 import { batch, computed, effect, signal, type ReadonlySignal } from "@preact/signals";
-import type { ApprovalRequest, Context, ContextsTree, InstalledApp, MiniEvent, Slot } from "@mini/types";
+import type { ApprovalRequest, Context, ContextsTree, InstalledApp, Layout, MiniEvent, Slot } from "@mini/types";
 import { getMotion, onMotion, setMotion, type MotionPref } from "@mini/kit";
-import { api, bootstrap, explain, hostUrl, shellToken, type SessionInfo } from "../api/client";
-import { broadcast, callFrame, frameById, post, type FrameCtx } from "../frame/bridge";
+import { api, bootstrap, explain, HostError, hostUrl, invalidateCoreSettingsCache, req, shellToken, type SessionInfo } from "../api/client";
+import { broadcast, broadcastEventsStatus, callFrame, forwardHostEvent, frameById, post, type FrameCtx } from "../frame/bridge";
 import { createEventClient, eventsUrl } from "./events";
+import { mini } from "./mini";
 import { recordOpen } from "./usage";
 import { applyIsland, pickIsland, pruneIsland, requestEntry, sortEntries, sweepIsland, type IslandEntry, type IslandMap } from "./island";
 import {
@@ -27,12 +28,15 @@ import { viewParamsCommand } from "./viewParams";
 import { PopHandoff, reloadedNavigation, sessionHandoffStore, urlPopParams, type FrameHandoff } from "./popHandoff";
 import { createMotionSync } from "./motion";
 import { syncAppearance } from "./appearance";
+import { applyThemePack, packById, packNarrowRule, setInstalledPacks, themePackPref } from "./themePack";
+import { narrowHides } from "./packLayout";
 import { startAppLookBridge } from "./appLooks";
 import { CLAIM_GRACE_MS, ReviewTracker, type PendingReview } from "./installReviews";
 import { startTarget } from "./startPage";
 import { sidebarTintFromSettings, type SidebarTint } from "./sidebarTint";
 import { layoutMode } from "./layoutModeModel";
 import { resolveContext, sameContext } from "./contextSwitch";
+import { frameIdentities, frameIdentity, setFrameReuseCheck } from "./frameLru";
 import { hydrateSidebarPrefs } from "./sidebar";
 import { firstRunChoices, isTrueFirstRun, resumeSummary, type ResumeInfo } from "./resumeModel";
 import { noteRestore } from "./restoreFocus";
@@ -57,8 +61,21 @@ export const relaySessionId = computed<string | null>(() => {
 export const relayFollowHostApps = signal<boolean>(false);
 export function setRelayFollowHostApps(sid: string, enabled: boolean) {
   relayFollowHostApps.value = enabled;
-  ls.set(`mini.relay.follow.${sid}`, enabled);
+  ls.set(`mini.relay.follow.${deviceScope(sid)}`, enabled);
 }
+/**
+ * The key the device-local layout and follow-host-apps choice live under. A remote-environment window is a shell over a
+ * Relay session that changes on every launch, so it uses the stable environment id; a browser over Relay keeps the session id.
+ */
+function deviceScope(sid: string): string {
+  const env = mini()?.environment;
+  return env?.kind === "remote" && /^[A-Za-z0-9_-]+$/.test(env.id) ? env.id : sid;
+}
+/** The device-local scope of this window's layout (null when it is not over Relay: the host keeps the layout then). */
+const layoutScope = (): string | null => {
+  const sid = relaySessionId.value;
+  return sid ? deviceScope(sid) : null;
+};
 const relayLayoutKey = (sid: string, ws: string) => `mini.relay.layout.${sid}.${ws}`;
 export const contexts = signal<ContextsTree | null>(null);
 export const apps = signal<InstalledApp[]>([]);
@@ -159,7 +176,7 @@ export const confirmDlg = signal<{ title: string; body: string; confirm: string;
 
 export type SidebarMode = "full" | "rail" | "hidden";
 /** A single-surface `layout.mode` (X8) tucks the sidebar away like a narrow window does: ⌘\ still opens it as a sheet. */
-export const sidebarMode = computed<SidebarMode>(() => (layoutMode.value !== "shell" || winW.value < 800 || sidebarHidden.value ? "hidden" : winW.value < 1100 ? "rail" : sidebarCollapsed.value ? "rail" : "full"));
+export const sidebarMode = computed<SidebarMode>(() => (layoutMode.value !== "shell" || narrowHides(winW.value, packNarrowRule.value) || sidebarHidden.value ? "hidden" : winW.value < 1100 ? "rail" : sidebarCollapsed.value ? "rail" : "full"));
 /** Is the sidebar's list on screen: full width, or opened as a sheet in a narrow window (not the icon rail). Apps hear it as `sidebar {visible}` (CONTRACT § 5). */
 export const sidebarShown = computed(() => sidebarMode.value === "full" || sidebarSheet.value);
 export const maxPanes = computed(() => maxPanesFor(winW.value));
@@ -271,6 +288,20 @@ export const launchable = computed(() =>
 );
 export const agentApp = computed(() => launchable.value.find((a) => a.manifest.category === "agent" || a.id.split(".").pop() === "agent") ?? null);
 export const activeWorkspaceId = computed(() => contexts.value?.active?.workspace ?? "");
+function canonicalActive(tree: ContextsTree): Context {
+  const resolved = resolveContext(tree, tree.active);
+  // The host can report an active project before the cached tree knows it. Keep the specific binding in that case.
+  return resolved && (!tree.active.project || resolved.project) ? resolved : tree.active;
+}
+export const activeContext = computed(() => contexts.value ? canonicalActive(contexts.value) : undefined);
+
+setFrameReuseCheck((item) => {
+  const context = activeContext.peek();
+  const frame = frameById(item.id);
+  if (!context) return !frame || !frameIdentities.has(frame);
+  const app = appById.peek().get(item.appId);
+  return !!app?.enabled && !!frame && frameIdentities.get(frame) === frameIdentity(context, app);
+});
 
 export const activeLabel = computed(() => {
   const t = contexts.value;
@@ -370,7 +401,7 @@ export function flushSave() {
   // A runtime window keeps its layout on this device (state/runtimeStore.ts): the main window's is never overwritten.
   if (isRuntimeWindow) { if (!windowClosing) saveRuntimeLayout(runtime.peek().id, layout.value); return; }
   if (!saveWs || saveWs !== activeWorkspaceId.value) return;
-  const rsid = relaySessionId.value;
+  const rsid = layoutScope();
   if (rsid) {
     ls.set(relayLayoutKey(rsid, saveWs), toLayout(layout.value));
     return;
@@ -422,7 +453,7 @@ export interface OpenRequest {
 let switchSeq = 0;
 /**
  * A cross-context open: check the context is one of the person's (local workspace or portal account/org/workspace/
- * project from the contexts tree, refreshed once if unknown), switch to it, reload its apps, then open the view.
+ * project from the contexts tree, refreshed once if unknown), switch to it, then open the view.
  * An app can never move the person into a context they do not have.
  */
 async function openInContext(req: OpenRequest & { context: Context }): Promise<string | null> {
@@ -435,18 +466,18 @@ async function openInContext(req: OpenRequest & { context: Context }): Promise<s
   if (my !== switchSeq) return null; // a later open won
   if (!target) { toast("That workspace is not one of yours.", { icon: "warn" }); return null; }
   const { context: _drop, ...rest } = req;
-  if (!sameContext(target, contexts.value?.active)) {
+  if (!sameContext(target, activeContext.peek())) {
     await switchContext(target);
-    if (my !== switchSeq || contexts.value?.active?.workspace !== target.workspace) return null; // the switch failed (switchContext toasted)
-    await refreshApps().catch(() => {});
+    if (my !== switchSeq || !sameContext(target, activeContext.peek())) return null;
   }
   return openView(rest);
 }
 
 /** Open a view of an installed app or a core page (appId "core"). Returns the item id, or null. */
 export function openView(req: OpenRequest): string | null {
+  if (windowClosing) return null;
   if (req.context) {
-    if (!sameContext(resolveContext(contexts.value, req.context), contexts.value?.active)) {
+    if (!sameContext(resolveContext(contexts.value, req.context), activeContext.peek())) {
       // Another workspace is the main window's to open (it switches there); a runtime window asks the host.
       if (isRuntimeWindow) forwardOpen(req); else void openInContext({ ...req, context: req.context });
       return null;
@@ -829,7 +860,7 @@ function letGo(items: readonly ViewItem[]) {
  * are filled, then an empty dock; the rest is refused and stays where it was. Nothing here is ever closed for them.
  */
 export function absorbViews(m: AbsorbMsg): number[] {
-  if (boot.value.state !== "ready") return [];
+  if (windowClosing || boot.value.state !== "ready") return [];
   const ok = m.views.map((v, k) => ({ v, k })).filter(({ v }) => v.appId === CORE || (appById.value.get(v.appId)?.enabled ?? false));
   if (!ok.length) return [];
   const r = absorb(layout.value, ok.map((x) => x.v), m.edge, maxPanes.value, isRuntimeWindow ? runtimeItemId : newId);
@@ -862,15 +893,19 @@ export async function sendViews(ids: readonly string[], to: string, edge: Absorb
     return { accepted: [], reason };
   }
   const whole = isRuntimeWindow && o.closeSource === true && items.length === layout.value.items.length;
-  const r = await runtimeBus().send({ to, edge, views, closeSource: whole });
+  const bus = runtimeBus();
+  const r = await bus.send({ to, edge, views });
   const moved = r.accepted.map((k) => items[k]).filter((i): i is ViewItem => !!i);
   letGo(moved);
   if (!o.quiet) {
     if (!moved.length) toast(r.reason ?? "The other window has no room. Nothing was moved.", { icon: "warn" });
     else if (moved.length < items.length) toast("The other window is full. The rest stayed here.", { icon: "warn" });
   }
-  // The desktop closes a merged window itself; a browser popup closes itself.
-  if (whole && moved.length === items.length && !layout.value.items.length) { if (isDesktop()) { windowClosing = true; dropRuntimeLayout(runtime.peek().id); } else closeRuntimeWindow(); }
+  if (whole && moved.length === items.length && !layout.peek().items.length && !windowClosing) {
+    closeRuntimeWindow();
+    // The native close path can return focus to main even when the merge landed in another pop-out.
+    if (isDesktop() && to !== "main") bus.focus(to);
+  }
   return r;
 }
 
@@ -964,49 +999,120 @@ function forwardOpen(req: OpenRequest) {
 
 /** Store `l` as another workspace's layout (it shows when that workspace is switched to). The open one is not touched. */
 export async function writeWorkspaceLayout(workspace: string, l: ShellLayout) {
-  const rsid = relaySessionId.value;
+  const rsid = layoutScope();
   if (rsid) ls.set(relayLayoutKey(rsid, workspace), toLayout(l));
   else await api.saveLayout(workspace, toLayout(l));
 }
 
+function layoutWithMovedView(raw: Layout | null, item: ViewItem): Layout {
+  const next = lOpen(fromLayout(raw), { appId: item.appId, viewId: item.viewId, slot: item.slot, params: item.params, newInstance: true }, { placement: "beside" });
+  if (!next.id || next.closed.length) throw new Error("The destination layout has no room for that view.");
+  return toLayout(next.layout);
+}
+
+async function insertInHostLayout(workspace: string, item: ViewItem) {
+  const path = `/api/v1/layout/versioned?workspace=${encodeURIComponent(workspace)}`;
+  for (let attempt = 0; ; attempt++) {
+    const snapshot = await req<{ layout: Layout | null; revision: string }>("GET", path);
+    if (typeof snapshot?.revision !== "string" || snapshot.layout === undefined) throw new Error("Could not read the destination layout.");
+    const next = layoutWithMovedView(snapshot.layout, item);
+    try {
+      const saved = await req<{ revision: string }>("PUT", path, { revision: snapshot.revision, layout: next });
+      if (typeof saved?.revision !== "string") throw new Error("Mini could not confirm the destination layout was saved.");
+      return;
+    } catch (e) {
+      if (!(e instanceof HostError && e.code === "conflict") || attempt >= 3) throw e;
+    }
+  }
+}
+
+async function insertInRelayLayout(session: string, workspace: string, item: ViewItem) {
+  const key = relayLayoutKey(session, workspace);
+  if (!navigator.locks) throw new Error("This browser cannot safely move views between Relay workspaces.");
+  await navigator.locks.request(key, async () => {
+    const previous = localStorage.getItem(key);
+    const fallback = previous === null ? await api.layout(workspace) : null;
+    const stored = previous ?? localStorage.getItem(key);
+    const current: Layout | null = stored === null ? fallback : JSON.parse(stored);
+    if (!current || typeof current !== "object" || Array.isArray(current)) throw new Error("Could not read the destination layout.");
+    localStorage.setItem(key, JSON.stringify(layoutWithMovedView(current, item)));
+  });
+}
+
+const pendingWorkspaceMoves = new Set<string>();
+
 export async function moveToWorkspace(id: string, targetWorkspace: string, name: string) {
-  const it = findItem(layout.value, id);
-  if (!it) return;
+  const source = activeContext.peek();
+  const item = findItem(layout.peek(), id);
+  if (!source || source.workspace === targetWorkspace || !item || pendingWorkspaceMoves.has(id)) return;
+  pendingWorkspaceMoves.add(id);
   try {
-    const rsid = relaySessionId.value;
-    const rawTarget = rsid
-      ? ls.get<any>(relayLayoutKey(rsid, targetWorkspace), null) ?? (await api.layout(targetWorkspace).catch(() => null))
-      : await api.layout(targetWorkspace).catch(() => null);
-    const target = fromLayout(rawTarget);
-    const r = lOpen(target, { appId: it.appId, viewId: it.viewId, slot: it.slot === "pane" ? "pane" : it.slot, params: it.params }, { placement: "beside" });
-    await writeWorkspaceLayout(targetWorkspace, r.layout);
-    closeView(id);
-    toast(`Moved to ${name}.`, { icon: "move" });
+    const session = relaySessionId.peek();
+    // The stored layout is keyed by the device-local scope (the environment id in a remote window), as everywhere else.
+    if (session) await insertInRelayLayout(deviceScope(session), targetWorkspace, item);
+    else await insertInHostLayout(targetWorkspace, item);
+    const current = findItem(layout.peek(), id);
+    if (sameContext(source, activeContext.peek()) && relaySessionId.peek() === session
+        && current?.appId === item.appId && current.viewId === item.viewId && current.slot === item.slot && current.params === item.params) {
+      closeView(id);
+      toast(`Moved to ${name}.`, { icon: "move" });
+    } else {
+      toast(`Added to ${name}.`, { icon: "move" });
+    }
   } catch (e) { toast(explain(e), { icon: "warn" }); }
+  finally { pendingWorkspaceMoves.delete(id); }
 }
 
 // ------------------------------------------------------------------ context loading
 let loadSeq = 0;
+let appsSeq = 0;
+let contextLoad: ReturnType<typeof loadActiveContext> | undefined;
 const available = (i: ViewItem) => i.appId === CORE || (appById.value.get(i.appId)?.enabled ?? false);
 
+function appsIn(context: Context | undefined): Promise<InstalledApp[]> {
+  if (!context?.workspace) return api.apps();
+  const q = new URLSearchParams({ workspace: context.workspace });
+  for (const key of ["account", "org", "project"] as const) {
+    if (context[key]) q.set(key, context[key]);
+  }
+  return req("GET", `/api/v1/apps?${q}`);
+}
+
+function applyApps(list: InstalledApp[]) {
+  apps.value = list;
+  islands.value = pruneIsland(islands.value, (id) => id.startsWith("core") || list.some((a) => a.id === id && a.enabled));
+}
+
+async function waitForContextLoad() {
+  while (contextLoad) await contextLoad.catch(() => {});
+}
+
 export async function refreshApps() {
-  const list = await api.apps();
+  // A context load owns its apps and layout together. Refresh the committed context once that load settles.
+  await waitForContextLoad();
+  const request = ++appsSeq;
+  const context = activeContext.peek();
+  const list = await appsIn(context);
+  await waitForContextLoad();
+  const active = activeContext.peek();
+  if (request !== appsSeq || (context !== active && !sameContext(context, active))) return;
   batch(() => {
-    apps.value = list;
+    applyApps(list);
+    setInstalledPacks(list);
     const pruned = prune(layout.value, available);
     if (pruned !== layout.value) commit(pruned);
-    islands.value = pruneIsland(islands.value, (id) => id.startsWith("core") || list.some((a) => a.id === id && a.enabled));
   });
 }
 export async function refreshContexts() { await loadContext(true); }
+function applyRequests(list: ApprovalRequest[]) {
+  pendingRequests.value = list;
+  const ids = new Set(list.map((r) => r.id));
+  const kept = [...dismissedRequests.value].filter((i) => ids.has(i));
+  if (kept.length !== dismissedRequests.value.size) dismissedRequests.value = new Set(kept);
+}
 export async function refreshRequests() {
   const list = await api.requests("pending");
-  batch(() => {
-    pendingRequests.value = list;
-    const ids = new Set(list.map((r) => r.id));
-    const kept = [...dismissedRequests.value].filter((i) => ids.has(i));
-    if (kept.length !== dismissedRequests.value.size) dismissedRequests.value = new Set(kept);
-  });
+  batch(() => applyRequests(list));
 }
 
 /** What a runtime window shows first: the layout stored for its runtime (a reload, a torn-off group), else its one seed view. */
@@ -1036,26 +1142,40 @@ export function finishFirstRunChoice(): void {
   ls.set("mini.firstRunSeen", true);
 }
 
-export async function loadContext(onlyIfChanged = false) {
-  const my = ++loadSeq;
-  const tree = await api.contexts();
+export function loadContext(onlyIfChanged = false, prefetchedTree?: ContextsTree) {
+  const pending = loadActiveContext(++loadSeq, onlyIfChanged, prefetchedTree);
+  contextLoad = pending;
+  const clear = () => { if (contextLoad === pending) contextLoad = undefined; };
+  void pending.then(clear, clear);
+  return pending;
+}
+
+async function loadActiveContext(my: number, onlyIfChanged: boolean, prefetchedTree?: ContextsTree) {
+  const rawTree = prefetchedTree ?? await api.contexts();
   if (my !== loadSeq) return;
-  if (onlyIfChanged && sameContext(tree.active, contexts.peek()?.active)) {
+  const tree = { ...rawTree, active: canonicalActive(rawTree) };
+  if (onlyIfChanged && sameContext(tree.active, activeContext.peek())) {
     contexts.value = tree;
-    return;
+    return "unchanged";
   }
   const ws = tree.active?.workspace ?? "";
-  const [appList, rawLayout, reqs, sess] = await Promise.all([api.apps(), ws && !isRuntimeWindow ? api.layout(ws).catch(() => null) : Promise.resolve(null), api.requests("pending").catch(() => [] as ApprovalRequest[]), api.sessions().catch(() => [] as SessionInfo[])]);
+  const [appList, rawLayout, reqs, sess] = await Promise.all([
+    appsIn(tree.active),
+    ws && !isRuntimeWindow ? api.layout(ws).catch(() => null) : Promise.resolve(null),
+    api.requests("pending").catch(() => [] as ApprovalRequest[]),
+    api.sessions().catch(() => [] as SessionInfo[]),
+  ]);
   if (my !== loadSeq) return;
+  ++appsSeq;
   flushSave();
   batch(() => {
     contexts.value = tree;
     sessions.value = sess;
-    apps.value = appList;
-    pendingRequests.value = reqs;
+    applyApps(appList);
+    applyRequests(reqs);
     titles.value = {};
     hiddenFrames.value = [];
-    const rsid = relaySessionId.value;
+    const rsid = layoutScope();
     const localRelayLayout = rsid && ws ? ls.get<any>(relayLayoutKey(rsid, ws), null) : null;
     const chosenRawLayout = rsid ? (localRelayLayout ?? rawLayout) : rawLayout;
     // A runtime window keeps what it shows (first load: its stored layout, else the view it was opened with).
@@ -1088,14 +1208,17 @@ export async function loadContext(onlyIfChanged = false) {
     focusedId.value = (isRuntimeWindow ? findItem(l, focusedId.peek())?.id : undefined) ?? columns(l)[0]?.id ?? null;
     recents.value = ls.get(recentsKey(), []);
   });
-  broadcast({ type: "context", context: tree.active });
+  broadcast({ type: "context", context: tree.active }, (frame) => sameContext(frame.context, tree.active));
+  return "loaded";
 }
 
 let contextSwitch = Promise.resolve();
+let switchingContext = false;
 
 /** Resolve relative switches against the host after earlier local switches finish. */
 export function switchContext(target: Context | ((tree: ContextsTree) => Context | undefined)): Promise<void> {
   contextSwitch = contextSwitch.then(async () => {
+    switchingContext = true;
     try {
       const c = typeof target === "function" ? target(await api.contexts()) : target;
       if (!c) return;
@@ -1104,6 +1227,8 @@ export function switchContext(target: Context | ((tree: ContextsTree) => Context
       await refreshContexts();
     } catch (e) {
       toast(explain(e), { icon: "warn" });
+    } finally {
+      switchingContext = false;
     }
   });
   return contextSwitch;
@@ -1192,7 +1317,11 @@ const s = (v: unknown) => (typeof v === "string" ? v : undefined);
 export const eventTaps = new Set<(ev: MiniEvent) => void>();
 
 export function handleEvent(ev: MiniEvent) {
+  if (ev.type === "settings.changed" || ev.type === "data.restored" || ev.type === "events.lagged") {
+    invalidateCoreSettingsCache();
+  }
   for (const tap of eventTaps) { try { tap(ev); } catch (e) { console.warn("[mini] event tap failed", e); } }
+  forwardHostEvent(ev);
   switch (ev.type) {
     case "apps.changed": {
       // Act on stop/disable/remove at once (the microphone is let go), not after the debounce below.
@@ -1210,8 +1339,12 @@ export function handleEvent(ev: MiniEvent) {
       break;
     }
     case "context.changed":
-      ++loadSeq;
-      later("context", refreshContexts);
+      if (switchingContext) {
+        clearTimeout(debounced["context"]);
+      } else {
+        ++loadSeq;
+        later("context", refreshContexts);
+      }
       break;
     case "request.created": case "request.decided": later("requests", refreshRequests, 60); break;
     case "island": {
@@ -1318,8 +1451,16 @@ export function bumpLiveTicks() {
 
 /** After missed events (a lagging socket, a reconnect) or a restored backup: refresh the window's data and the live pages. */
 async function resyncAll() {
-  await Promise.all([refreshApps(), refreshRequests(), refreshContexts(), refreshSessions(), syncCoreSettings().catch(() => {})]);
-  bumpLiveTicks();
+  async function refreshWorkspace() {
+    if (await loadContext(true) === "unchanged") {
+      await Promise.all([refreshApps(), refreshRequests(), refreshSessions()]);
+    }
+  }
+  try {
+    await Promise.all([refreshWorkspace(), syncCoreSettings().catch(() => {})]);
+  } finally {
+    bumpLiveTicks();
+  }
 }
 
 // ------------------------------------------------------------------ runtimes (windows that hold views)
@@ -1378,10 +1519,14 @@ export async function init() {
     if (!isRuntimeWindow) discoverPopWindows();
     await bootstrap();
     const generation = tintGeneration, read = ++tintRead, transparency = transparencySnapshot(), glass = glassSnapshot();
-    const [st, settings] = await Promise.all([api.status(), api.coreSettings().catch(() => null)]);
+    const [st, settings, tree] = await Promise.all([
+      api.status(),
+      api.coreSettings().catch(() => null),
+      api.contexts(),
+    ]);
     status.value = st;
     if (typeof st.relaySession === "string" && st.relaySession.length > 0) {
-      relayFollowHostApps.value = ls.get<boolean>(`mini.relay.follow.${st.relaySession}`, false);
+      relayFollowHostApps.value = ls.get<boolean>(`mini.relay.follow.${deviceScope(st.relaySession)}`, false);
     } else {
       relayFollowHostApps.value = false;
     }
@@ -1395,7 +1540,7 @@ export async function init() {
     magneticAttach.value = readSetting<boolean>(settings, "layout.magneticAttach", true) !== false;
     hydrateSidebarPrefs(settings as Record<string, unknown> | null);
     trackOwnInstalls(api as never);
-    await loadContext();
+    await loadContext(false, tree);
     boot.value = { state: "ready" };
     wireRuntimes();
     // Start page (Settings › General): "restore" keeps the saved layout, otherwise open the chosen page once.
@@ -1416,8 +1561,9 @@ export async function init() {
     onEvent: handleEvent,
     onStatus: (online, again) => {
       connection.value = online ? "online" : "reconnecting";
+      broadcastEventsStatus(online);
       // Reconcile the workspace too: a switch may have happened while this client was offline.
-      if (online && again) { refreshApps().catch(() => {}); refreshRequests().catch(() => {}); refreshContexts().catch(() => {}); void refreshSessions(); syncCoreSettings().catch(() => {}); bumpLiveTicks(); }
+      if (online && again) { invalidateCoreSettingsCache(); void resyncAll().catch(() => {}); }
     },
   });
 
@@ -1436,6 +1582,8 @@ effect(() => {
   if (material.material) document.documentElement.dataset.material = material.material; else delete document.documentElement.dataset.material;
   broadcast({ type: "theme", theme: resolvedTheme.value, ...material });
 });
+// A theme pack (state/themePack.ts) recolours the shell's own tokens. App frames do not hear it yet: they keep Mini's colours.
+effect(() => { applyThemePack(packById(themePackPref.value)); });
 // The accent and Increase contrast reach app frames too (CONTRACT § 5 `accent`, `contrast`): each frame hears its app's
 // effective value (a per-app look, else the global choice) for the resolved theme, on every change, and right after `init` when
 // it is not the default. Only registered app frames get them; native pages (host.webview, any website) never do.

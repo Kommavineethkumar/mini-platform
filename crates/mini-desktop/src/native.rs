@@ -20,10 +20,12 @@ use crate::events::{Emitter, EventSink};
 use crate::ipc::{GrowEdge, StageOp, WindowRequest};
 use crate::magnet;
 use crate::registry::{WindowInfo, MAIN_WINDOW};
-use crate::window_state::{full_stage_width, grown_width, place_pop, plan_restore, pop_key, strip_width, MonitorRect, OpenPop, OpenPops, PopStates, POP_WORKSPACE, WindowState, MAX_POP_WINDOWS, MIN_HEIGHT, MIN_WIDTH, POP_MIN_HEIGHT, POP_MIN_WIDTH, STRIP_MIN_WIDTH};
+use crate::binding::{notice_request, rebind_steps, restore_may_switch, settle, Binding, NoticeClick, RebindStep, Environments, Generation, OpenFor, Remembered, Settle, SwitchReply, Ticket};
+use mini_host::environments::BindError;
+use crate::window_state::{full_stage_width, grown_width, place_pop, plan_restore, pop_key, strip_width, EnvironmentId, MonitorRect, OpenPop, OpenPops, PopStates, POP_WORKSPACE, WindowState, MAX_POP_WINDOWS, MIN_HEIGHT, MIN_WIDTH, POP_MIN_HEIGHT, POP_MIN_WIDTH, STRIP_MIN_WIDTH};
 use crate::geometry::{self, Viewport};
 use crate::occlusion::{Effect, Occlusion, Shot};
-use crate::ops::{allow_child_navigation, allow_shell_navigation, host_of, scheme_of, Bounds, Store};
+use crate::ops::{allow_child_navigation, scheme_of, Bounds, Store};
 use crate::registry::Registry;
 use crate::scripts;
 use mini_contract::{ErrorCode, MiniError, MiniResult};
@@ -93,6 +95,19 @@ pub fn project_store_id(key: &str) -> [u8; 16] {
     let mut id = *b"mprj____________";
     id[4..12].copy_from_slice(&a.to_be_bytes());
     id[12..16].copy_from_slice(&b.to_be_bytes()[..4]);
+    id
+}
+
+/// The data store of a remote environment's shell windows: the first 16 bytes of SHA-256 of its id, so it is stable
+/// across launches and distinct per environment (and, being a hash, never one of the fixed stores' readable ids).
+/// macOS only: WebView2 and WebKitGTK select their stores otherwise.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn environment_store_id(env_id: &str) -> [u8; 16] {
+    let hex = mini_host::state::sha256_hex(env_id.as_bytes());
+    let mut id = [0u8; 16];
+    for (i, byte) in id.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap_or_default();
+    }
     id
 }
 
@@ -245,6 +260,18 @@ struct Layer {
 }
 #[cfg(any(target_os = "macos", windows))]
 type Layer = ();
+
+/// Take a replaced shell's layer out of its window (Linux packs one overlay per shell into the window's box).
+#[cfg(target_os = "linux")]
+fn drop_layer(window: &Window, layer: &Layer) {
+    use gtk::prelude::*;
+    use tao::platform::unix::WindowExtUnix;
+    if let Some(vbox) = window.default_vbox() {
+        vbox.remove(&layer.overlay);
+    }
+}
+#[cfg(any(target_os = "macos", windows))]
+fn drop_layer(_window: &Window, _layer: &Layer) {}
 
 /// Which page is the "current" one in a store; Linux shares one download hook per store, so it
 /// attributes a download to the page that was active last.
@@ -441,6 +468,14 @@ struct WinCtx {
     viewport: Viewport,
     /// Stage mode "strip": the full-stage width to return to (and to remember on disk). `None` on the full stage.
     full_width: Option<f64>,
+    /// Where the shell comes from: local or a remote environment's endpoint. Pop-outs opened from here inherit it.
+    binding: Binding,
+    /// The environment written to disk for this window, kept apart from `binding` (see [`Remembered`]).
+    remembered: Remembered,
+    /// The window's latest environment request: only its outcome applies (see [`Generation`]).
+    generation: Generation,
+    /// The kinds of message refused to this window's shell, so each is logged once.
+    refused: HashSet<&'static str>,
 }
 
 impl WinCtx {
@@ -484,7 +519,7 @@ fn monitor_of(window: &Window) -> Option<MonitorRect> {
 
 /// Builds the IPC handler of a window: `(window id, the window)`. The handler holds the window weakly (the
 /// webview owns the handler, and a strong reference would keep a closed window alive).
-pub type MakeIpc = Rc<dyn Fn(&str, Weak<Window>) -> Box<dyn Fn(String) + 'static>>;
+pub type MakeIpc = Rc<dyn Fn(crate::ipc::Sender, Weak<Window>) -> Box<dyn Fn(String) + 'static>>;
 
 /// What [`Native::open_window`] did.
 #[derive(Debug, Clone, PartialEq)]
@@ -631,11 +666,16 @@ pub struct Native {
     /// The workspace the open pop-outs belong to (their key in `open_pops`); [`POP_WORKSPACE`] until the host says.
     pop_workspace: String,
     // What every new window's shell needs.
-    host_url: String,
-    token: String,
     dev_tools: bool,
     vibrant: bool,
     make_ipc: MakeIpc,
+    /// The page each window shows now: every shell message is judged by the page that sent it (see [`crate::ipc::admit`]).
+    bridges: crate::ipc::Bridges,
+    /// The running host's shell (`environments.local`, also what the auxiliary windows load) and the remote
+    /// environments a window can be switched to.
+    environments: Environments,
+    /// The main window's title on local.
+    local_title: String,
     /// Windows: what is behind the windows (Mica, Acrylic or nothing).
     #[cfg(windows)]
     backdrop: crate::win::Backdrop,
@@ -644,13 +684,15 @@ pub struct Native {
 pub struct MainView<'a> {
     pub window: Rc<Window>,
     pub profile: &'a Path,
-    pub host_url: String,
-    pub token: String,
     pub dev_tools: bool,
     pub make_ipc: MakeIpc,
     pub notify: Notify,
     /// The window is glass: the shell keeps its chrome transparent (macOS vibrancy, Windows Mica or Acrylic).
     pub vibrant: bool,
+    /// The running host's shell and the remote environments.
+    pub environments: Environments,
+    /// The environment the main window was on at the last quit (`None`: local).
+    pub environment: Option<EnvironmentId>,
     #[cfg(windows)]
     pub backdrop: crate::win::Backdrop,
 }
@@ -658,8 +700,11 @@ pub struct MainView<'a> {
 /// What building one shell webview needs besides the window.
 struct ShellSpec {
     window_id: String,
+    /// The environment the shell shows: `None` for the running host. A remote one gets its own data store.
+    env: Option<EnvironmentId>,
     url: String,
-    init_script: String,
+    /// The init scripts and engine switches: from `env`'s binding ([`ShellSetup::for_binding`]).
+    setup: ShellSetup,
     host_url: String,
     dev_tools: bool,
     vibrant: bool,
@@ -677,7 +722,7 @@ const PLATFORM: &str = "windows";
 const PLATFORM: &str = "linux";
 
 /// The geometry of a window while it is normal; when it is maximized, full screen or minimized, the last
-/// normal geometry (with the maximized flag).
+/// normal geometry (with the maximized flag). The environment is carried over from `last`: geometry never changes it.
 pub fn capture_state(window: &Window, last: WindowState) -> WindowState {
     let maximized = window.is_maximized();
     if maximized || window.fullscreen().is_some() || window.is_minimized() {
@@ -686,7 +731,7 @@ pub fn capture_state(window: &Window, last: WindowState) -> WindowState {
     let sf = window.scale_factor();
     let size = window.inner_size().to_logical::<f64>(sf);
     let pos = window.outer_position().ok().map(|p| p.to_logical::<f64>(sf));
-    WindowState { width: size.width, height: size.height, x: pos.map(|p| p.x), y: pos.map(|p| p.y), maximized: false }
+    WindowState { width: size.width, height: size.height, x: pos.map(|p| p.x), y: pos.map(|p| p.y), maximized: false, environment: last.environment }
 }
 
 fn monitor_rects(target: &EventLoopWindowTarget<UserEvent>) -> Vec<MonitorRect> {
@@ -745,21 +790,34 @@ pub fn confine_download(downloads: &Path, wanted: &Path) -> PathBuf {
 
 impl Native {
     pub fn new(view: MainView<'_>, registry: Registry, sink: Arc<dyn EventSink>) -> anyhow::Result<Native> {
-        let MainView { window, profile, host_url, token, dev_tools, make_ipc, notify, vibrant, #[cfg(windows)] backdrop } = view;
+        let MainView { window, profile, dev_tools, make_ipc, notify, vibrant, environments, environment, #[cfg(windows)] backdrop } = view;
         #[allow(unused_mut)]
         let mut contexts = Contexts::new(profile);
 
+        // The main window opens on local at once; a remembered environment is opened in the background and the
+        // window switches to it when that succeeds (see `Native::start_restore`), so launch never waits on it.
+        let local_title = window.title();
+        let binding = environments.local.clone();
         // Per-window secret the shell's init script (main frame only) adds to every IPC message.
         let ipc_nonce = crate::ipc::new_nonce();
         let main_runtime_id = crate::ipc::new_runtime_id();
+        let mut bridges = crate::ipc::Bridges::default();
+        let main_sender = bridges.issue(MAIN_WINDOW, binding.env);
         let spec = ShellSpec {
             window_id: MAIN_WINDOW.to_string(),
-            url: host_url.clone(),
-            init_script: scripts::shell_init_script_for(&scripts::WindowInit { window_id: MAIN_WINDOW, pop: false, runtime_id: &main_runtime_id }, &token, &host_url, PLATFORM, dev_tools, &ipc_nonce, vibrant),
-            host_url: host_url.clone(),
+            env: binding.env,
+            url: binding.url.clone(),
+            setup: ShellSetup::for_binding(
+                &binding,
+                &scripts::WindowInit { window_id: MAIN_WINDOW, pop: false, runtime_id: &main_runtime_id },
+                dev_tools,
+                &ipc_nonce,
+                vibrant,
+            ),
+            host_url: binding.url.clone(),
             dev_tools,
             vibrant,
-            ipc: make_ipc(MAIN_WINDOW, Rc::downgrade(&window)),
+            ipc: make_ipc(main_sender.clone(), Rc::downgrade(&window)),
             ipc_nonce,
             notify: notify.clone(),
         };
@@ -770,13 +828,14 @@ impl Native {
             contexts.env = Some(main.environment());
         }
         window_chrome(&window, &main, false);
+        bridges.install(&main_sender);
 
         let mut by_tao = HashMap::new();
         by_tao.insert(window.id(), MAIN_WINDOW.to_string());
         let mut windows = BTreeMap::new();
         windows.insert(
             MAIN_WINDOW.to_string(),
-            WinCtx { glass: Default::default(), main, layer, window, kind: WinKind::Main, occlusion: Occlusion::new(), viewport: Viewport::default(), full_width: None },
+            WinCtx { glass: Default::default(), main, layer, window, kind: WinKind::Main, occlusion: Occlusion::new(), viewport: Viewport::default(), full_width: None, binding, remembered: Remembered::new(environment), generation: Generation::default(), refused: HashSet::new() },
         );
 
         let shared = Shared::new(profile, registry.clone(), sink.clone());
@@ -825,11 +884,12 @@ impl Native {
             open_pops: OpenPops::load(profile),
             open_pops_frozen: false,
             pop_workspace: POP_WORKSPACE.to_string(),
-            host_url,
-            token,
             dev_tools,
             vibrant,
             make_ipc,
+            bridges,
+            environments,
+            local_title,
             #[cfg(windows)]
             backdrop,
         })
@@ -838,7 +898,14 @@ impl Native {
     #[cfg(any(target_os = "macos", windows))]
     fn build_main(builder: WebViewBuilder<'_>, window: &Window) -> anyhow::Result<(WebView, Layer)> {
         // As a child of the content view / window (not `build`), so child webviews can be stacked on top of it.
-        Ok((builder.build_as_child(window)?, ()))
+        let view = builder.build_as_child(window)?;
+        // macOS: the file panel is Mini's, not wry's (which panics when macOS gives no panel).
+        #[cfg(target_os = "macos")]
+        if let Some(mtm) = objc2_foundation::MainThreadMarker::new() {
+            use wry::WebViewExtMacOS as _;
+            crate::auto_mac_ui::install_open_panel(mtm, &view.webview());
+        }
+        Ok((view, ()))
     }
 
     #[cfg(target_os = "linux")]
@@ -1082,6 +1149,12 @@ impl Native {
         self.windows.contains_key(id)
     }
 
+    /// The environment app window `id` shows (`Some(None)` for the running host), or `None` when there is no such
+    /// window.
+    pub fn window_environment(&self, id: &str) -> Option<Option<EnvironmentId>> {
+        self.windows.get(id).map(|w| w.binding.env)
+    }
+
     /// An app window got the keyboard: remember the order. `true` when the primary window changed.
     pub fn focused(&mut self, id: &str) -> bool {
         if !self.windows.contains_key(id) {
@@ -1132,7 +1205,12 @@ impl Native {
     /// The main window's geometry as it is remembered (see [`capture_state`]); in the strip, its full-stage width.
     pub fn main_state(&self, last: WindowState) -> WindowState {
         let w = &self.windows[MAIN_WINDOW];
-        remembered(capture_state(&w.window, last), w.full_width)
+        WindowState { environment: w.remembered.saved(), ..remembered(capture_state(&w.window, last), w.full_width) }
+    }
+
+    /// The environment the main window remembers (what [`Native::main_state`] writes).
+    pub fn main_environment(&self) -> Option<EnvironmentId> {
+        self.win(MAIN_WINDOW).and_then(|w| w.remembered.saved())
     }
 
     /// Stage mode: shrink the window to the launcher strip, or bring back its full-stage width. The left edge and the
@@ -1245,14 +1323,26 @@ impl Native {
 
     /// Open `req` in its own window, or bring the one that already shows it to the front. `from` is the window that asked:
     /// the new one is placed beside it (else beside the main window when that is on screen, else where the system likes).
+    /// The new window is on the environment of `from`.
     pub fn open_window(&mut self, target: &EventLoopWindowTarget<UserEvent>, req: &WindowRequest, from: &str) -> Result<Opened, String> {
-        self.open_window_placed(target, req, from, None)
+        let binding = self.win(from).map_or_else(|| self.environments.local.clone(), |w| w.binding.clone());
+        let remembered = Remembered::new(binding.env);
+        self.open_window_placed(target, req, from, None, binding, remembered)
     }
 
-    /// [`Native::open_window`], with the geometry to use when it is a restored window (else the one remembered for the view).
-    fn open_window_placed(&mut self, target: &EventLoopWindowTarget<UserEvent>, req: &WindowRequest, from: &str, placed: Option<WindowState>) -> Result<Opened, String> {
+    /// [`Native::open_window`], with the geometry to use when it is a restored window (else the one remembered for the view)
+    /// and the environment it is on (and remembers). Only a window on the same environment is reused.
+    fn open_window_placed(
+        &mut self,
+        target: &EventLoopWindowTarget<UserEvent>,
+        req: &WindowRequest,
+        from: &str,
+        placed: Option<WindowState>,
+        binding: Binding,
+        remembered: Remembered,
+    ) -> Result<Opened, String> {
         let plan = resolve_pop_open(
-            self.windows.iter().filter_map(|(id, w)| match &w.kind {
+            self.windows.iter().filter(|(_, w)| w.binding.env == binding.env).filter_map(|(id, w)| match &w.kind {
                 WinKind::Pop(p) => Some((id.as_str(), p.app_id.as_str(), p.view_id.as_str(), p.params.as_ref(), p.views.as_slice())),
                 _ => None,
             }),
@@ -1332,14 +1422,22 @@ impl Native {
         self.next_window += 1;
         let ipc_nonce = crate::ipc::new_nonce();
         let runtime_id = crate::ipc::new_runtime_id();
+        let sender = self.bridges.issue(&id, binding.env);
         let spec = ShellSpec {
             window_id: id.clone(),
-            url: crate::ipc::pop_url(&self.host_url, req),
-            init_script: scripts::shell_init_script_for(&scripts::WindowInit { window_id: &id, pop: true, runtime_id: &runtime_id }, &self.token, &self.host_url, PLATFORM, self.dev_tools, &ipc_nonce, self.vibrant),
-            host_url: self.host_url.clone(),
+            env: binding.env,
+            url: crate::ipc::pop_url(&binding.url, req),
+            setup: ShellSetup::for_binding(
+                &binding,
+                &scripts::WindowInit { window_id: &id, pop: true, runtime_id: &runtime_id },
+                self.dev_tools,
+                &ipc_nonce,
+                self.vibrant,
+            ),
+            host_url: binding.url.clone(),
             dev_tools: self.dev_tools,
             vibrant: self.vibrant,
-            ipc: (self.make_ipc)(&id, Rc::downgrade(&window)),
+            ipc: (self.make_ipc)(sender.clone(), Rc::downgrade(&window)),
             ipc_nonce,
             notify: self.notify.clone(),
         };
@@ -1351,6 +1449,7 @@ impl Native {
             }
         };
         window_chrome(&window, &main, true);
+        self.bridges.install(&sender);
         set_view_devtools(&main, self.developer_mode);
         focus_os_window(&window);
         let _ = main.focus();
@@ -1370,7 +1469,7 @@ impl Native {
             state: geometry,
             dirty: false,
         };
-        self.windows.insert(id.clone(), WinCtx { glass: Default::default(), main, layer, window, kind: WinKind::Pop(pop), occlusion: Occlusion::new(), viewport: Viewport::default(), full_width: None });
+        self.windows.insert(id.clone(), WinCtx { glass: Default::default(), main, layer, window, kind: WinKind::Pop(pop), occlusion: Occlusion::new(), viewport: Viewport::default(), full_width: None, binding, remembered, generation: Generation::default(), refused: HashSet::new() });
         // A new window opens in front.
         self.focused(&id);
         tracing::debug!(window = %id, app = %req.app_id, view = %req.view_id, "pop-out window opened");
@@ -1394,6 +1493,7 @@ impl Native {
             let _ = self.close(&page);
         }
         let mut ctx = self.windows.remove(id)?;
+        self.bridges.forget(id);
         self.by_tao.remove(&ctx.window.id());
         self.edge.forget(id);
         self.registry.remove_window(id);
@@ -1454,27 +1554,38 @@ impl Native {
 
     /// The open pop-outs as the shells want them, one row per view a window shows: `[{id, appId, viewId, runtimeId, title}]`
     /// (windows in id order, so the oldest window showing an app comes first).
-    fn pop_list(&self) -> Value {
+    /// `visible` says which windows the recipient may learn about.
+    fn pop_list(&self, visible: impl Fn(&str) -> bool) -> Value {
         let mut rows = Vec::new();
         for (id, w) in &self.windows {
             if let WinKind::Pop(p) = &w.kind {
-                rows.extend(p.views.iter().map(|v| json!({ "id": id, "appId": v.app_id, "viewId": v.view_id, "runtimeId": p.runtime_id, "title": p.title })));
+                if visible(id) {
+                    rows.extend(p.views.iter().map(|v| json!({ "id": id, "appId": v.app_id, "viewId": v.view_id, "runtimeId": p.runtime_id, "title": p.title })));
+                }
             }
         }
         Value::Array(rows)
     }
 
-    /// What goes with the window list: is the main window on screen, and which window had the keyboard last.
-    fn windows_meta(&self) -> Value {
-        json!({ "mainVisible": self.main_visible(), "primary": self.primary() })
+    /// What goes with the window list: is the main window on screen, and which window had the keyboard last (when
+    /// the recipient may learn about it).
+    fn windows_meta(&self, visible: impl Fn(&str) -> bool) -> Value {
+        json!({ "mainVisible": self.main_visible(), "primary": self.primary().filter(|p| visible(p)) })
+    }
+
+    /// The window list for window `recipient`'s shell: every window for a window of this computer; for a window
+    /// bound to a remote environment, only that environment's own windows (never the titles or ids of this
+    /// computer's windows or another environment's).
+    fn windows_script_for(&self, recipient: &str) -> String {
+        let visible = |id: &str| self.bridges.listed_to(recipient, id);
+        scripts::windows_script(&self.pop_list(visible), &self.windows_meta(visible))
     }
 
     /// Tell every window's shell which pop-outs exist (`only`: just that window).
     pub fn push_windows(&self, only: Option<&str>) {
-        let script = scripts::windows_script(&self.pop_list(), &self.windows_meta());
         for (id, w) in &self.windows {
             if only.is_none_or(|o| o == id) {
-                let _ = w.main.evaluate_script(&script);
+                let _ = w.main.evaluate_script(&self.windows_script_for(id));
                 // A shell asks for the list once its hooks are installed: it is ready for the handoffs that waited.
                 if only.is_some() {
                     if let WinKind::Pop(p) = &w.kind {
@@ -1685,13 +1796,19 @@ impl Native {
 
     /// A window's shell holds (`on`, also its heartbeat) or releases occlusion. Only that window's pages are swapped.
     pub fn occlude(&mut self, win: &str, on: bool) {
-        let visible: Vec<String> = {
-            let mut v: Vec<String> = self.children.iter().filter(|(id, c)| c.window == win && self.registry.get(id).is_some_and(|e| e.visible)).map(|(id, _)| id.clone()).collect();
-            v.sort();
-            v
+        if !self.windows.contains_key(win) { return; }
+        let fx = if on {
+            let mut visible: Vec<String> = self
+                .children
+                .iter()
+                .filter(|(id, c)| c.window == win && self.registry.get(id).is_some_and(|e| e.visible))
+                .map(|(id, _)| id.clone())
+                .collect();
+            visible.sort();
+            self.windows.get_mut(win).unwrap().occlusion.on(visible, Instant::now())
+        } else {
+            self.windows.get_mut(win).unwrap().occlusion.off()
         };
-        let Some(w) = self.windows.get_mut(win) else { return };
-        let fx = if on { w.occlusion.on(visible, Instant::now()) } else { w.occlusion.off() };
         self.apply(win, fx);
     }
 
@@ -1766,7 +1883,15 @@ impl Native {
         let now = Instant::now();
         // Prompts nobody answered get their safe answer (CONTRACT § 3.1.1).
         self.shared.expire(now);
-        let ids: Vec<String> = self.windows.keys().cloned().collect();
+        if !self.windows.values().any(|w| w.occlusion.next_deadline().is_some_and(|d| d <= now)) {
+            return;
+        }
+        let ids: Vec<String> = self
+            .windows
+            .iter()
+            .filter(|(_, w)| w.occlusion.next_deadline().is_some_and(|d| d <= now))
+            .map(|(id, _)| id.clone())
+            .collect();
         for id in ids {
             let Some(w) = self.windows.get_mut(&id) else { continue };
             let fx = w.occlusion.tick(now);
@@ -1819,8 +1944,288 @@ impl Native {
         self.win(win).is_some_and(|w| w.occlusion.hiding())
     }
 
-    pub fn reload_main(&self) {
-        let _ = self.windows[MAIN_WINDOW].main.reload();
+    /// `environment.switch` from window `win`'s shell. Every switch, back to local included, takes the window's
+    /// next [`Generation`], so it supersedes any open still in flight (a launch restore or an earlier switch): that
+    /// open's outcome is dropped when it arrives (see [`settle`]). Local, the environment the window is already on,
+    /// and anything that cannot be opened are answered here; a remote environment is opened off the main thread
+    /// and the outcome comes back to [`Native::environment_opened`].
+    pub fn switch_environment(&mut self, win: &str, id: &str) {
+        let Some(w) = self.windows.get_mut(win) else { return };
+        let generation = w.generation.advance();
+        let current = w.binding.env;
+        let reply = if id == crate::ipc::LOCAL_ENVIRONMENT {
+            if current.is_some() {
+                // `rebind` answers in the shell that asked, before replacing it.
+                if self.rebind(win, self.environments.local.clone(), true) {
+                    self.remember(win, None);
+                }
+                return;
+            }
+            // Already on local (say after a failed restore): choosing local is now what is remembered.
+            self.remember(win, None);
+            SwitchReply::Ok
+        } else {
+            match EnvironmentId::remote(id) {
+                Some(env) if current == Some(env) => {
+                    self.remember(win, Some(env));
+                    SwitchReply::Ok
+                }
+                Some(env) if self.environments.start_open(win, env, Ticket { why: OpenFor::Switch, generation }) => return,
+                // Not an environment id, or this Mini cannot open environments.
+                _ => SwitchReply::Unknown,
+            }
+        };
+        self.run_in_shell_of(win, &scripts::environment_result_script(&reply.to_json()));
+    }
+
+    /// Record that `win` now shows `env`; a pop-out's change is written to `windows-open.json` at once (the main
+    /// window's is noticed by the event loop, see [`Native::main_environment`]).
+    fn remember(&mut self, win: &str, env: Option<EnvironmentId>) {
+        let changed = self.windows.get_mut(win).is_some_and(|w| w.remembered.now_showing(env));
+        if changed && self.is_pop(win) {
+            self.save_open_pops();
+        }
+    }
+
+    /// A window built on local whose remembered environment is remote: open it in the background (the outcome
+    /// comes back to [`Native::environment_opened`]) under the window's next [`Generation`], so a switch the
+    /// person makes meanwhile wins.
+    fn start_restore(&mut self, win: &str) {
+        let Some(w) = self.windows.get_mut(win) else { return };
+        let Some(id) = w.remembered.saved() else { return };
+        if w.binding.env == Some(id) {
+            return;
+        }
+        let generation = w.generation.advance();
+        if !self.environments.start_open(win, id, Ticket { why: OpenFor::Restore(id), generation }) {
+            tracing::info!(window = %win, environment = %id.as_str(), "this Mini cannot open environments; the window stays on local and keeps what it remembers");
+        }
+    }
+
+    /// The page each window shows now, which every shell message is checked against (see [`crate::ipc::admit`]).
+    pub fn bridges(&self) -> &crate::ipc::Bridges {
+        &self.bridges
+    }
+
+    /// Refuse `kind` to window `win`'s shell, logging it once per window and kind (the kind only, never a payload).
+    pub fn refuse_remote(&mut self, win: &str, kind: &'static str) {
+        if self.windows.get_mut(win).is_some_and(|w| w.refused.insert(kind)) {
+            tracing::debug!(window = %win, kind, "refused a message from a window bound to a remote environment");
+        }
+    }
+
+    /// Restore the main window's remembered environment, once the event loop runs.
+    pub fn start_main_restore(&mut self) {
+        self.start_restore(MAIN_WINDOW);
+    }
+
+    /// The end of an open started by [`Native::switch_environment`] or a launch restore. An outcome the window
+    /// no longer wants (closed, or superseded by a newer request) is dropped unanswered (see [`settle`]): the
+    /// page acts on its newer request's reply.
+    pub fn environment_opened(&mut self, win: &str, ticket: Ticket, opened: Result<mini_host::environments::Opened, BindError>) {
+        let latest = self.win(win).map(|w| w.generation);
+        if settle(latest, ticket) == Settle::Drop {
+            tracing::debug!(window = %win, why = ?ticket.why, "a superseded environment open was dropped");
+            return;
+        }
+        match ticket.why {
+            OpenFor::Switch => self.finish_switch(win, opened),
+            OpenFor::Restore(id) => self.finish_restore(win, id, opened),
+        }
+    }
+
+    /// A click on a notice from environment `env`, `open` being its server's `view.open` payload (or `null`). It
+    /// goes only to that environment: a pop-out on it showing the view (reused or new), or with no view to open, a
+    /// window already on it brought to the front. No window is ever switched to the environment (that would close
+    /// what it shows). When no window is on the environment yet, the caller opens it and comes back to
+    /// [`Native::notice_opened`].
+    pub fn notice_clicked(&mut self, target: &EventLoopWindowTarget<UserEvent>, env: &str, open: &Value) -> NoticeClick {
+        let Some(id) = EnvironmentId::remote(env) else { return NoticeClick::Done };
+        let on_env = self.windows.iter().find(|(_, w)| w.binding.env.as_ref() == Some(&id)).map(|(win, w)| (win.clone(), w.binding.clone()));
+        let Some(req) = notice_request(open, on_env.as_ref().map_or("", |(_, b)| b.name.as_str())) else {
+            match on_env {
+                Some((win, _)) => _ = self.focus_window(&win),
+                None => tracing::info!(env, "a notice with no view to open, and no window on its environment"),
+            }
+            return NoticeClick::Done;
+        };
+        match on_env {
+            Some((_, binding)) => {
+                self.open_notice_view(target, &req, binding);
+                NoticeClick::Done
+            }
+            None => match self.environments.manager.clone() {
+                Some(manager) => NoticeClick::Open(manager),
+                None => NoticeClick::Done,
+            },
+        }
+    }
+
+    /// The end of the open a [`NoticeClick::Open`] started: the notice's view, in a pop-out on the environment.
+    pub fn notice_opened(&mut self, target: &EventLoopWindowTarget<UserEvent>, open: &Value, opened: Result<mini_host::environments::Opened, BindError>) {
+        let binding = match opened.map(Binding::remote) {
+            Ok(Some(binding)) => binding,
+            Ok(None) => return,
+            Err(error) => {
+                tracing::warn!("a notice's environment did not open: {error}");
+                return;
+            }
+        };
+        if let Some(req) = notice_request(open, &binding.name) {
+            self.open_notice_view(target, &req, binding);
+        }
+    }
+
+    fn open_notice_view(&mut self, target: &EventLoopWindowTarget<UserEvent>, req: &WindowRequest, binding: Binding) {
+        let remembered = Remembered::new(binding.env);
+        match self.open_window_placed(target, req, MAIN_WINDOW, None, binding, remembered) {
+            Ok(o) if !o.reused => self.push_windows(None),
+            Ok(_) => {}
+            Err(error) => tracing::debug!(app = %req.app_id, view = %req.view_id, "a notice's view did not open: {error}"),
+        }
+    }
+
+    /// A switch's open came back: rebuild the shell on it and answer the page. The detail of a failure goes to
+    /// the log, never to the page.
+    fn finish_switch(&mut self, win: &str, opened: Result<mini_host::environments::Opened, BindError>) {
+        let reply = match opened {
+            Ok(opened) => match Binding::remote(opened) {
+                // `rebind` answers in the shell that asked, before replacing it.
+                Some(binding) => {
+                    self.rebind(win, binding, true);
+                    return;
+                }
+                None => SwitchReply::Unknown,
+            },
+            Err(e) => {
+                tracing::info!(window = %win, "environment switch failed: {e}");
+                SwitchReply::of_bind_error(&e)
+            }
+        };
+        self.run_in_shell_of(win, &scripts::environment_result_script(&reply.to_json()));
+    }
+
+    /// A launch restore's open came back. Nobody asked, so nobody is answered. The window switches only if the
+    /// person has not opened pages on local meanwhile ([`restore_may_switch`]); otherwise it stays on local for
+    /// this run and keeps the stored environment for the next launch, as after a failed restore.
+    fn finish_restore(&mut self, win: &str, id: EnvironmentId, opened: Result<mini_host::environments::Opened, BindError>) {
+        match opened {
+            Ok(opened) => {
+                let pages = self.registry.ids_in_window(win).len();
+                if !restore_may_switch(pages) {
+                    tracing::info!(window = %win, environment = %id.as_str(), pages, "the window stays on local: pages were opened before the restore finished");
+                    return;
+                }
+                match Binding::remote(opened) {
+                    Some(binding) => {
+                        if !self.rebind(win, binding, false) {
+                            tracing::info!(window = %win, environment = %id.as_str(), "the window stays on local: its shell could not be rebuilt");
+                        }
+                    }
+                    None => self.remember(win, None),
+                }
+            }
+            Err(e) => {
+                tracing::info!(window = %win, environment = %id.as_str(), "the window stays on local: {e}");
+                let changed = self.windows.get_mut(win).is_some_and(|w| w.remembered.restore_failed(&e));
+                if changed && self.is_pop(win) {
+                    self.save_open_pops();
+                }
+            }
+        }
+    }
+
+    /// Rebuild window `win`'s shell on `binding`: its own token and URL, a fresh IPC nonce and runtime origin.
+    /// The new shell is built first; only once it exists are the window's pages closed (they belong to the shell
+    /// it leaves) and the old webview dropped. If the build fails nothing is closed: the old shell, its pages,
+    /// binding, nonce and origin all stay, and false comes back. When a shell `asked` (an explicit switch), its
+    /// reply (`ok`, or `failed` when the build failed) is evaluated in the OLD webview, the page that asked, before
+    /// it is replaced; the order is [`rebind_steps`].
+    fn rebind(&mut self, win: &str, binding: Binding, asked: bool) -> bool {
+        let Some(w) = self.windows.get(win) else { return false };
+        let (pop, runtime_id, url) = match &w.kind {
+            WinKind::Main => (false, self.main_runtime_id.clone(), binding.url.clone()),
+            WinKind::Pop(p) => {
+                let req = WindowRequest { app_id: p.app_id.clone(), view_id: p.view_id.clone(), params: p.params.clone(), title: p.title.clone(), nonce: String::new(), new_instance: false, instance: None };
+                (true, p.runtime_id.clone(), crate::ipc::pop_url(&binding.url, &req))
+            }
+        };
+        let window = w.window.clone();
+        let ipc_nonce = crate::ipc::new_nonce();
+        // The new page speaks for the window only once installed: until then the old one keeps its own bridge.
+        let sender = self.bridges.issue(win, binding.env);
+        let spec = ShellSpec {
+            window_id: win.to_owned(),
+            env: binding.env,
+            url,
+            setup: ShellSetup::for_binding(
+                &binding,
+                &scripts::WindowInit { window_id: win, pop, runtime_id: &runtime_id },
+                self.dev_tools,
+                &ipc_nonce,
+                self.vibrant,
+            ),
+            host_url: binding.url.clone(),
+            dev_tools: self.dev_tools,
+            vibrant: self.vibrant,
+            ipc: (self.make_ipc)(sender.clone(), Rc::downgrade(&window)),
+            ipc_nonce,
+            notify: self.notify.clone(),
+        };
+        let mut built = match build_shell(&mut self.contexts, &window, spec) {
+            Ok(v) => Some(v),
+            Err(e) => {
+                tracing::warn!(window = %win, "could not rebuild the shell for another environment: {e}");
+                None
+            }
+        };
+        let ok = built.is_some();
+        for step in rebind_steps(ok, asked) {
+            match step {
+                // The old shell is still the window's `main` here: the reply reaches the page that asked.
+                RebindStep::Reply(reply) => self.run_in_shell_of(win, &scripts::environment_result_script(&reply.to_json())),
+                RebindStep::ClosePages => {
+                    for page in self.registry.ids_in_window(win) {
+                        let _ = self.close(&page);
+                    }
+                }
+                RebindStep::ReplaceShell => {
+                    let Some((main, layer)) = built.take() else { continue };
+                    self.replace_shell(win, &window, pop, main, layer, &binding);
+                    // From here the old page's queued messages are dropped, whatever they ask.
+                    self.bridges.install(&sender);
+                }
+            }
+        }
+        if ok {
+            if let Some(w) = self.windows.get_mut(win) {
+                w.binding = binding;
+                tracing::debug!(window = %win, environment = ?w.binding.env, "window switched environment");
+            }
+        }
+        ok
+    }
+
+    /// Install a freshly built shell (`main`, `layer`) in window `win` and drop the old one, its glass, occlusion
+    /// and viewport state with it; `binding` is the one the new shell was built on.
+    fn replace_shell(&mut self, win: &str, window: &Rc<Window>, pop: bool, main: WebView, layer: Layer, binding: &Binding) {
+        window_chrome(window, &main, pop);
+        set_view_devtools(&main, self.developer_mode);
+        if !pop {
+            window.set_title(&binding.main_title(&self.local_title));
+        }
+        let Some(w) = self.windows.get_mut(win) else { return };
+        drop_layer(window, &std::mem::replace(&mut w.layer, layer));
+        w.glass = Default::default();
+        w.occlusion = Occlusion::new();
+        w.viewport = Viewport::default();
+        w.remembered.now_showing(binding.env);
+        // Dropping the old webview removes it from the window; on Linux its overlay goes too.
+        drop(std::mem::replace(&mut w.main, main));
+        let _ = w.main.focus();
+        if pop {
+            self.save_open_pops();
+        }
     }
 
     /// Run a script in the main window's shell.
@@ -1906,22 +2311,24 @@ impl Native {
 
         let ipc_nonce = crate::ipc::new_nonce();
         let runtime_id = crate::ipc::new_runtime_id();
+        // This computer's own palette, menu bar or island: known by id, with the full bridge.
+        let sender = self.bridges.issue(id, None);
         let spec = ShellSpec {
             window_id: id.to_string(),
+            // Auxiliary windows always show the running host.
+            env: None,
             url,
-            init_script: scripts::shell_init_script_for(
+            setup: ShellSetup::for_binding(
+                &self.environments.local,
                 &scripts::WindowInit { window_id: id, pop: false, runtime_id: &runtime_id },
-                &self.token,
-                &self.host_url,
-                PLATFORM,
                 self.dev_tools,
                 &ipc_nonce,
                 self.vibrant,
             ),
-            host_url: self.host_url.clone(),
+            host_url: self.environments.local.url.clone(),
             dev_tools: self.dev_tools,
             vibrant: self.vibrant,
-            ipc: (self.make_ipc)(id, Rc::downgrade(&window)),
+            ipc: (self.make_ipc)(sender.clone(), Rc::downgrade(&window)),
             ipc_nonce,
             notify: self.notify.clone(),
         };
@@ -1941,6 +2348,7 @@ impl Native {
             crate::macos::no_content_insets(&wk);
         }
         set_view_devtools(&view, self.developer_mode);
+        self.bridges.install(&sender);
         self.by_tao.insert(window.id(), id.to_string());
         Some(AuxWin { view, layer, window, shown: false })
     }
@@ -1963,9 +2371,20 @@ impl Native {
             let _ = p.view.evaluate_script(&cb_script);
             let _ = p.view.evaluate_script(&apps_script);
         }
+        self.send_clipboard_history(&cb_script);
         if let Some(w) = self.windows.get(MAIN_WINDOW) {
-            let _ = w.main.evaluate_script(&cb_script);
             let _ = w.main.evaluate_script(&apps_script);
+        }
+    }
+
+    /// Run a clipboard-history script in every window allowed to see the person's clipboard
+    /// ([`clipboard_history_windows`]): never in one bound to another computer.
+    fn send_clipboard_history(&self, script: &str) {
+        let ids = clipboard_history_windows(self.windows.iter().map(|(id, w)| (id.as_str(), w.binding.env.as_ref())));
+        for id in ids {
+            if let Some(w) = self.windows.get(id) {
+                let _ = w.main.evaluate_script(script);
+            }
         }
     }
 
@@ -2051,7 +2470,7 @@ impl Native {
             return;
         }
         if self.island.is_none() {
-            let url = crate::ipc::island_url(&self.host_url);
+            let url = crate::ipc::island_url(&self.environments.local.url);
             self.island = self.build_aux(target, ISLAND_WINDOW, url, "Mini Island", crate::island::PILL_W, crate::island::PILL_H, AuxStyle::Island);
         }
         let fullscreen = self.windows.get(MAIN_WINDOW).is_some_and(|w| w.window.fullscreen().is_some());
@@ -2096,7 +2515,7 @@ impl Native {
         }
         self.hide_menubar();
         if self.palette.is_none() {
-            let url = crate::ipc::palette_url(&self.host_url);
+            let url = crate::ipc::palette_url(&self.environments.local.url);
             self.palette = self.build_aux(target, PALETTE_WINDOW, url, "Mini Command Palette", PALETTE_W, PALETTE_H, AuxStyle::Glass(14.0));
         }
         self.refresh_system_apps(false);
@@ -2144,7 +2563,7 @@ impl Native {
         }
         self.hide_palette();
         if self.menubar.is_none() {
-            let url = crate::ipc::menubar_url(&self.host_url);
+            let url = crate::ipc::menubar_url(&self.environments.local.url);
             self.menubar = self.build_aux(target, MENUBAR_WINDOW, url, "Mini", MENUBAR_W, MENUBAR_H, AuxStyle::Glass(12.0));
         }
         let anchor = tray_logical_anchor(target, phys_x, phys_y, phys_w, phys_h);
@@ -2221,9 +2640,7 @@ impl Native {
                 let _ = p.view.evaluate_script(&scripts::palette_shown_script(p.shown, true));
                 let _ = p.view.evaluate_script(&empty_cb);
             }
-            if let Some(w) = self.windows.get(MAIN_WINDOW) {
-                let _ = w.main.evaluate_script(&empty_cb);
-            }
+            self.send_clipboard_history(&empty_cb);
         } else if let Some(p) = &self.palette {
             if p.shown {
                 let _ = p.view.evaluate_script(&scripts::palette_shown_script(true, false));
@@ -2242,9 +2659,7 @@ impl Native {
         if let Some(p) = &self.palette {
             let _ = p.view.evaluate_script(&empty_cb);
         }
-        if let Some(w) = self.windows.get(MAIN_WINDOW) {
-            let _ = w.main.evaluate_script(&empty_cb);
-        }
+        self.send_clipboard_history(&empty_cb);
     }
 
     fn poll_clipboard(&mut self) {
@@ -2404,11 +2819,18 @@ impl Native {
         if self.open_pops_frozen {
             return;
         }
-        let mut open: Vec<(&String, &Pop)> = self.windows.iter().filter_map(|(id, w)| if let WinKind::Pop(p) = &w.kind { Some((id, p)) } else { None }).collect();
+        let mut open: Vec<(&String, &Pop, Option<EnvironmentId>)> =
+            self.windows.iter().filter_map(|(id, w)| if let WinKind::Pop(p) = &w.kind { Some((id, p, w.remembered.saved())) } else { None }).collect();
         open.sort_by(|a, b| (a.0.len(), a.0).cmp(&(b.0.len(), b.0)));
         let set: Vec<OpenPop> = open
             .into_iter()
-            .map(|(_, p)| OpenPop { app_id: p.app_id.clone(), view_id: p.view_id.clone(), params: p.params.clone(), title: p.title.clone(), geometry: p.state })
+            .map(|(_, p, environment)| OpenPop {
+                app_id: p.app_id.clone(),
+                view_id: p.view_id.clone(),
+                params: p.params.clone(),
+                title: p.title.clone(),
+                geometry: WindowState { environment, ..p.state },
+            })
             .collect();
         if self.open_pops.set(&self.pop_workspace, set) {
             self.open_pops.save(&self.profile);
@@ -2425,9 +2847,17 @@ impl Native {
         self.open_pops_frozen = true;
         let monitors = monitor_rects(target);
         for (n, (pop, geometry)) in plan_restore(&saved, None, &monitors).into_iter().enumerate() {
+            // Every pop-out comes back on the running host at once; its remembered environment is opened in the
+            // background and it switches when that succeeds.
             let req = WindowRequest { app_id: pop.app_id, view_id: pop.view_id, params: pop.params, title: pop.title, nonce: format!("restore_{n}"), new_instance: true, instance: None };
-            if let Err(e) = self.open_window_placed(target, &req, MAIN_WINDOW, Some(geometry)) {
-                tracing::debug!(app = %req.app_id, view = %req.view_id, "pop-out not restored: {e}");
+            let remembered = Remembered::new(pop.geometry.environment);
+            match self.open_window_placed(target, &req, MAIN_WINDOW, Some(geometry), self.environments.local.clone(), remembered) {
+                Ok(opened) if !opened.reused => self.start_restore(&opened.window_id),
+                // A reused window: cannot happen today (`new_instance` with no `instance` always creates one, see
+                // `resolve_pop_open`). Were it reused, it keeps the environment it is on: restoring would rebuild a
+                // shell the person is already using.
+                Ok(_) => {}
+                Err(e) => tracing::debug!(app = %req.app_id, view = %req.view_id, "pop-out not restored: {e}"),
             }
         }
         self.open_pops_frozen = false;
@@ -3101,10 +3531,87 @@ fn observe_frame_messages(view: &WebView, on_message: Rc<dyn Fn(&str)>) -> windo
     unsafe { view.webview().cast::<ICoreWebView2_4>()?.add_FrameCreated(&frames, &mut token) }
 }
 
+/// A script wry adds to a shell webview before any page script runs: in the main frame only, or in every frame.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct InitScript {
+    source: String,
+    main_frame_only: bool,
+}
+
+/// How a shell webview is set up for the environment it shows, beyond its page. Startup, a pop-out and a rebind
+/// all get it from [`ShellSetup::for_binding`], and [`build_shell`] applies exactly this, so the clipboard rules
+/// come and go with the binding: a rebind builds a new webview (new preferences) from the new binding.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ShellSetup {
+    /// The initialization scripts, in the order they run.
+    scripts: Vec<InitScript>,
+    /// Switch script clipboard access off in the engine itself (macOS; Linux and Windows have `with_clipboard`).
+    engine_clipboard_off: bool,
+}
+
+impl ShellSetup {
+    /// A shell bound to `env` (`None`: this computer). Another computer's shell first gets the clipboard guard in
+    /// every frame, so no page script (nor a frame it makes) runs with a working clipboard, and the engine's own
+    /// clipboard switches off; then, like every shell, its own init script in the main frame. A local shell gets
+    /// only the latter: exactly what `with_initialization_script` gave it, with the engine's defaults.
+    fn new(env: Option<&EnvironmentId>, init_script: String) -> Self {
+        let remote = env.is_some();
+        let guard = remote.then(|| InitScript { source: scripts::CLIPBOARD_GUARD.to_owned(), main_frame_only: false });
+        let scripts = guard.into_iter().chain([InitScript { source: init_script, main_frame_only: true }]).collect();
+        ShellSetup { scripts, engine_clipboard_off: remote }
+    }
+
+    /// The setup of a shell window bound to `binding`.
+    fn for_binding(binding: &Binding, window: &scripts::WindowInit<'_>, dev_tools: bool, ipc_nonce: &str, vibrant: bool) -> Self {
+        Self::new(binding.env.as_ref(), binding.init_script(window, PLATFORM, dev_tools, ipc_nonce, vibrant))
+    }
+
+    /// Each script with the `for_main_only` wry is given for it, in order: what `build_shell` passes to
+    /// `with_initialization_script_for_main_only`.
+    fn wry_scripts(&self) -> Vec<(&str, bool)> {
+        self.scripts.iter().map(|s| (s.source.as_str(), s.main_frame_only)).collect()
+    }
+
+    /// The steps [`build_shell`] takes, in order. When the engine's clipboard switches apply (macOS), the webview
+    /// is built with no URL, switched, and only then loads: the switches are on before the page's first request,
+    /// and the init scripts (installed by the build) still run before its first script. Otherwise (a local
+    /// window, or Linux/Windows where the engine layer is a builder setting) wry loads as part of the build.
+    fn build_steps(&self) -> &'static [ShellStep] {
+        if self.engine_clipboard_off && cfg!(target_os = "macos") {
+            &[ShellStep::Build { load: false }, ShellStep::SwitchClipboardOff, ShellStep::Load]
+        } else {
+            &[ShellStep::Build { load: true }]
+        }
+    }
+}
+
+/// One step of building a shell webview (see [`ShellSetup::build_steps`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ShellStep {
+    /// Build the webview with its init scripts installed; with `load`, wry also starts loading the shell's URL.
+    Build { load: bool },
+    /// Switch script clipboard access off in the engine (macOS).
+    SwitchClipboardOff,
+    /// Start loading the shell's URL.
+    Load,
+}
+
+/// The windows that may be sent the person's clipboard history (or anything taken from the clipboard): the main
+/// window, and only while it shows this computer. A window bound to another computer never gets it, and a
+/// pop-out never did. The floating palette, always this computer's page, is not a window here.
+fn clipboard_history_windows<'a>(windows: impl IntoIterator<Item = (&'a str, Option<&'a EnvironmentId>)>) -> Vec<&'a str> {
+    windows.into_iter().filter(|(id, env)| *id == MAIN_WINDOW && env.is_none()).map(|(id, _)| id).collect()
+}
+
 /// The shell webview of a window (the main one, or a pop-out's): token injection, the IPC nonce, navigation
 /// limited to the host's origin, links out to the system browser. Linux also gets the overlay for pages.
 fn build_shell(contexts: &mut Contexts, window: &Window, spec: ShellSpec) -> anyhow::Result<(WebView, Layer)> {
-    let ShellSpec { window_id, url, init_script, host_url, dev_tools, vibrant, ipc, ipc_nonce, notify } = spec;
+    let ShellSpec { window_id, env, url, setup, host_url, dev_tools, vibrant, ipc, ipc_nonce, notify } = spec;
+    // Another computer's shell: no programmatic clipboard, and only plain web links leave for the system browser.
+    let remote = env.is_some();
+    let steps = setup.build_steps();
+    #[cfg(not(target_os = "macos"))]
+    let _ = env;
     let size = window.inner_size().to_logical::<f64>(window.scale_factor());
     let full = Bounds { x: 0.0, y: 0.0, w: size.width, h: size.height };
 
@@ -3118,7 +3625,10 @@ fn build_shell(contexts: &mut Contexts, window: &Window, spec: ShellSpec) -> any
         #[cfg(target_os = "macos")]
         let b = {
             let _ = &contexts;
-            WebViewBuilder::new().with_data_store_identifier(SHELL_STORE_ID)
+            // A remote environment's shell is served from `127.0.0.1:<port>`, and ports are reused: its storage
+            // (localStorage, IndexedDB, cookies) lives in a store of its own environment, never the local shell's
+            // nor a removed environment's that had the same port.
+            WebViewBuilder::new().with_data_store_identifier(env.map_or(SHELL_STORE_ID, |env| environment_store_id(env.as_str())))
         };
         // The shell is a page of Mini, not a browser: no F5, Ctrl+F, Ctrl+P or F12 of Edge's own. Every window's
         // shell shares the first one's environment (one set of browser processes) once there is one.
@@ -3130,9 +3640,12 @@ fn build_shell(contexts: &mut Contexts, window: &Window, spec: ShellSpec) -> any
         .with_profile_name(SHELL_PROFILE)
         .with_browser_accelerator_keys(false);
         b
-    }
-    .with_url(&url)
-    .with_initialization_script(init_script)
+    };
+    // `with_initialization_script_for_main_only(_, true)` is what `with_initialization_script` does.
+    let builder = setup
+        .wry_scripts()
+        .into_iter()
+        .fold(builder, |b, (source, main_only)| b.with_initialization_script_for_main_only(source, main_only))
     .with_devtools(dev_tools)
     // macOS and Windows with a backdrop: the window is glass; the shell paints only its cards.
     .with_transparent(vibrant)
@@ -3141,7 +3654,7 @@ fn build_shell(contexts: &mut Contexts, window: &Window, spec: ShellSpec) -> any
             reload_note(NativeNote::ShellLoading { win: window_id.clone() });
         }
     })
-    .with_clipboard(true)
+    .with_clipboard(!remote)
     .with_accept_first_mouse(true)
     .with_bounds(full.to_rect())
     .with_ipc_handler({
@@ -3157,16 +3670,29 @@ fn build_shell(contexts: &mut Contexts, window: &Window, spec: ShellSpec) -> any
             }
         }
     })
-    .with_navigation_handler(move |url| {
-        let ok = allow_shell_navigation(&nav_host, &url);
-        if !ok {
-            tracing::debug!(host = ?host_of(&url), "blocked a navigation of the shell");
+    // Off its origin a shell navigation is cancelled; another computer's shell has a plain web link opened in the
+    // system browser instead (the same rule as its links), so it can never show anything but its endpoint.
+    .with_navigation_handler(move |url| match crate::ipc::shell_navigation(&nav_host, &url, remote) {
+        crate::ipc::Navigation::Allow => true,
+        crate::ipc::Navigation::OpenOutside => {
+            if let Err(e) = crate::ipc::open_external(&url) {
+                tracing::debug!("not opening a link from the shell: {}", e.message);
+            }
+            false
         }
-        ok
+        crate::ipc::Navigation::Cancel => {
+            // The URL comes from the page: only whether it was another computer's shell is logged.
+            tracing::debug!(remote, "blocked a navigation of the shell");
+            false
+        }
     })
     .with_new_window_req_handler(move |url, _features| {
         // `target="_blank"` links in the shell open in the system browser.
         if url.starts_with(&ext_host) {
+            return NewWindowResponse::Deny;
+        }
+        if remote && !crate::ipc::remote_link_allowed(&url) {
+            tracing::debug!("a remote environment's shell asked to open a link it may not");
             return NewWindowResponse::Deny;
         }
         if let Err(e) = crate::ipc::open_external(&url) {
@@ -3174,7 +3700,28 @@ fn build_shell(contexts: &mut Contexts, window: &Window, spec: ShellSpec) -> any
         }
         NewWindowResponse::Deny
     });
-    Native::build_main(builder, window)
+    // The steps run back to back, before the run loop turns: an unloaded webview is never shown.
+    let mut builder = Some(builder);
+    let mut built: Option<(WebView, Layer)> = None;
+    for step in steps {
+        match (*step, &built) {
+            (ShellStep::Build { load }, None) => {
+                let Some(b) = builder.take() else { anyhow::bail!("a shell webview is built once") };
+                built = Some(Native::build_main(if load { b.with_url(&url) } else { b }, window)?);
+            }
+            #[cfg(target_os = "macos")]
+            (ShellStep::SwitchClipboardOff, Some((view, _))) => {
+                // Once per window that lacks a switch (no page data), so no such remote window is silent.
+                let off = crate::macos::switch_off_script_clipboard(view);
+                if !off.all() {
+                    tracing::warn!(?off, "this WebKit lacks an engine clipboard switch: a remote window is then only script-guarded");
+                }
+            }
+            (ShellStep::Load, Some((view, _))) => view.load_url(&url)?,
+            (step, _) => anyhow::bail!("shell build step {step:?} out of order"),
+        }
+    }
+    built.ok_or_else(|| anyhow::anyhow!("the shell webview was not built"))
 }
 
 /// Platform chrome of a freshly built window: macOS autoresizing, no content insets, glass and traffic lights
@@ -3665,6 +4212,128 @@ fn front_after_main_hides(order: &mut Vec<String>, is_pop: impl Fn(&str) -> bool
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn remote_binding() -> Binding {
+        let env = EnvironmentId::remote("env_0123456789ab").unwrap();
+        Binding { env: Some(env), name: "Studio".into(), url: "http://127.0.0.1:53111".into(), token: "wtok_remote".into() }
+    }
+
+    fn local_binding() -> Binding {
+        Binding::local("http://127.0.0.1:7410", "wsh_local")
+    }
+
+    /// What a shell on `binding` is built with: the very call startup, a pop-out and a rebind make.
+    fn setup_for(binding: &Binding) -> ShellSetup {
+        ShellSetup::for_binding(binding, &scripts::WindowInit { window_id: MAIN_WINDOW, pop: false, runtime_id: "rt_1" }, false, "nonce_1", false)
+    }
+
+    fn has_guard(setup: &ShellSetup) -> bool {
+        setup.wry_scripts().iter().any(|(source, _)| *source == scripts::CLIPBOARD_GUARD)
+    }
+
+    #[test]
+    fn a_remote_window_gets_the_clipboard_guard_and_a_local_one_does_not() {
+        let binding = remote_binding();
+        let init = binding.init_script(&scripts::WindowInit { window_id: MAIN_WINDOW, pop: false, runtime_id: "rt_1" }, PLATFORM, false, "nonce_1", false);
+        let setup = setup_for(&binding);
+        let remote = setup.wry_scripts();
+        // The guard comes first, so nothing else in the page (the shell's own init script included) runs before it.
+        assert_eq!(remote[0].0, scripts::CLIPBOARD_GUARD);
+        assert_eq!(remote.last(), Some(&(init.as_str(), true)));
+        // A local window gets exactly what it had before: only its init script, in the main frame.
+        let local = local_binding();
+        let init = local.init_script(&scripts::WindowInit { window_id: MAIN_WINDOW, pop: false, runtime_id: "rt_1" }, PLATFORM, false, "nonce_1", false);
+        assert_eq!(setup_for(&local).wry_scripts(), vec![(init.as_str(), true)]);
+    }
+
+    #[test]
+    fn the_clipboard_guard_is_injected_into_every_frame() {
+        // `wry_scripts` is what `build_shell` hands to `with_initialization_script_for_main_only(source, main_only)`.
+        let setup = setup_for(&remote_binding());
+        let guard: Vec<_> = setup.wry_scripts().into_iter().filter(|(source, _)| *source == scripts::CLIPBOARD_GUARD).collect();
+        assert_eq!(guard, vec![(scripts::CLIPBOARD_GUARD, false)], "the guard must reach sub-frames, not the main frame only");
+    }
+
+    // A rebind builds a new shell from the new binding through `ShellSetup::for_binding`: scripts and engine
+    // switches both follow the new binding, and the old webview (with its preferences) is dropped.
+    #[test]
+    fn a_rebind_to_local_drops_the_clipboard_guard() {
+        let (before, after) = (setup_for(&remote_binding()), setup_for(&local_binding()));
+        assert!(has_guard(&before) && before.engine_clipboard_off);
+        assert!(!has_guard(&after) && !after.engine_clipboard_off);
+        assert!(after.wry_scripts().iter().all(|(source, _)| !source.contains("wtok_remote")));
+    }
+
+    #[test]
+    fn a_rebind_to_remote_adds_it() {
+        let (before, after) = (setup_for(&local_binding()), setup_for(&remote_binding()));
+        assert!(!has_guard(&before) && !before.engine_clipboard_off);
+        assert!(has_guard(&after) && after.engine_clipboard_off);
+        assert!(after.wry_scripts().iter().any(|(source, _)| source.contains("wtok_remote")));
+    }
+
+    #[test]
+    fn a_remote_window_gets_the_engine_clipboard_switches_and_a_local_one_does_not() {
+        assert!(setup_for(&remote_binding()).engine_clipboard_off);
+        assert!(!setup_for(&local_binding()).engine_clipboard_off);
+        // Auxiliary windows always show the running host.
+        assert!(!ShellSetup::new(None, "init".into()).engine_clipboard_off);
+        // The private WebKit names the switches use, asked of this machine's WebKit (none is guessed). WebKit's
+        // feature list can only be read on the main thread, which a test thread is not; the methods the
+        // switches are sent through can be asked from anywhere. So under `cargo test` the main-thread assertion
+        // below never runs: that every feature exists is confirmed by the live check (task-20-report.md).
+        #[cfg(target_os = "macos")]
+        {
+            let methods = crate::macos::engine_clipboard_selectors_present();
+            eprintln!("WebKit clipboard switch methods (toggles, script clipboard, DOM paste): {methods:?}");
+            assert_eq!(methods, (true, true, true));
+            if let Some(mtm) = objc2_foundation::MainThreadMarker::new() {
+                let found = crate::macos::engine_clipboard_switches_present(mtm);
+                eprintln!("WebKit engine clipboard switches on this machine: {found:?}");
+                assert!(found.all(), "{found:?}");
+            }
+        }
+    }
+
+    // R1: the engine switches are on before a remote page starts loading. `build_shell` takes exactly these
+    // steps, in this order; a remote shell is built with no URL so nothing loads until the switches are on.
+    #[test]
+    fn a_remote_window_is_switched_off_before_its_page_loads() {
+        let remote = setup_for(&remote_binding()).build_steps();
+        #[cfg(target_os = "macos")]
+        {
+            assert_eq!(remote, [ShellStep::Build { load: false }, ShellStep::SwitchClipboardOff, ShellStep::Load]);
+            let switched = remote.iter().position(|s| *s == ShellStep::SwitchClipboardOff);
+            let loaded = remote.iter().position(|s| matches!(s, ShellStep::Load | ShellStep::Build { load: true }));
+            assert!(switched < loaded, "loading before switching: {remote:?}");
+        }
+        // Linux and Windows: the engine layer is a builder setting, so the build loads as it always did.
+        #[cfg(not(target_os = "macos"))]
+        assert_eq!(remote, [ShellStep::Build { load: true }]);
+        // A local window's build is unchanged: one step, which loads.
+        assert_eq!(setup_for(&local_binding()).build_steps(), [ShellStep::Build { load: true }]);
+    }
+
+    #[test]
+    fn clipboard_history_is_never_pushed_to_a_remote_window() {
+        let remote = remote_binding().env;
+        // A main window bound to another computer gets none, and neither does any pop-out.
+        assert!(clipboard_history_windows([(MAIN_WINDOW, remote.as_ref()), ("pop_1", None)]).is_empty());
+        assert_eq!(clipboard_history_windows([(MAIN_WINDOW, None), ("pop_1", remote.as_ref()), ("pop_2", None)]), vec![MAIN_WINDOW]);
+    }
+
+    #[test]
+    fn environment_store_ids_are_stable_distinct_and_never_a_fixed_store() {
+        let (a, b) = (environment_store_id("env_0123456789ab"), environment_store_id("env_ba9876543210"));
+        assert_eq!(a, environment_store_id("env_0123456789ab"), "stable across launches");
+        assert_ne!(a, b);
+        // SHA-256("abc") starts ba7816bf 8f01cfea 414140de 5dae2223.
+        assert_eq!(environment_store_id("abc"), [0xba, 0x78, 0x16, 0xbf, 0x8f, 0x01, 0xcf, 0xea, 0x41, 0x41, 0x40, 0xde, 0x5d, 0xae, 0x22, 0x23]);
+        #[cfg(target_os = "macos")]
+        for fixed in [SHELL_STORE_ID, PERSONAL_STORE_ID, AGENT_STORE_ID] {
+            assert_ne!(a, fixed);
+        }
+    }
 
     #[test]
     fn project_store_ids_are_stable_distinct_and_never_a_fixed_store() {

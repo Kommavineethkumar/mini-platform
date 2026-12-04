@@ -1,55 +1,9 @@
-// Real Chrome, real pdf.js, real Reader UI; only the Mini shell (@mini/sdk) is mocked.
-// Run from the app directory with `pnpm test:browser` (set CHROME_PATH if needed). SHOTS=<dir> also saves screenshots.
-const { chromium } = require('playwright-core');
+// The shell around the pages: opening a workspace PDF, the glass toolbar, agent actions, reflow, modes, find and
+// sidebar, the narrow pane, two columns and sending, and a bad path or non-PDF.
 const assert = require('node:assert/strict');
-const { readFileSync, mkdirSync } = require('node:fs');
-const { join } = require('node:path');
+const { run } = require('./browser-kit.cjs');
 
-(async () => {
-  if (!process.env.TEST_BASE_URL) throw new Error('Run via pnpm test:browser');
-  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH, headless: true });
-  const page = await browser.newPage({ viewport: { width: 1000, height: 760 } });
-  const shots = process.env.SHOTS; if (shots) mkdirSync(shots, { recursive: true });
-  const shot = async (name) => { if (shots) await page.screenshot({ path: join(shots, `${name}.png`) }); };
-  const errors = [];
-  page.on('pageerror', (e) => errors.push(e.message));
-  page.on('console', (m) => { if (m.type() === 'error' && !m.text().startsWith('[vite]')) errors.push(m.text()); }); // the dev server's HMR socket is blocked on purpose
-  await page.route('**/*', (route) => {
-    const url = new URL(route.request().url());
-    if (url.origin === process.env.TEST_BASE_URL) return route.continue();
-    return route.abort();
-  });
-  await page.routeWebSocket('**/*', (ws) => ws.close());
-  const fixtures = { 'docs/structured.pdf': 'structured-fixture.pdf', 'docs/columns.pdf': 'two-column-fixture.pdf' };
-  await page.exposeFunction('__fixture', (path) => readFileSync(join(__dirname, 'fixtures', fixtures[path] ?? 'missing')).toString('base64'));
-  await page.addInitScript(() => { window.__workers = 0; const W = window.Worker; window.Worker = function (...a) { window.__workers++; return new W(...a); }; });
-  await page.route('**/sdk/js/src/index.ts', (r) => r.fulfill({ contentType: 'text/javascript', body: `
-    const events = {}; window.__handlers = {}; window.__sent = []; window.__saved = []; window.__title = [];
-    window.__emit = (name, v) => (events[name] || []).forEach((f) => f(v));
-    let prefs = { mode: 'auto', hdr: false, view: 'auto', fontPx: 19, lineHeight: 1.7, zoom: 1 };
-    const clean = (p) => { prefs = { ...prefs, ...p }; return prefs; };
-    export const mini = {
-      theme: 'light', view: { params: {}, slot: 'full-page' }, ready: async () => {},
-      on: (n, f) => { (events[n] ||= []).push(f); return () => { events[n] = events[n].filter((x) => x !== f); }; },
-      handle: (id, f) => { window.__handlers[id] = f; return () => { delete window.__handlers[id]; }; },
-      ui: { setTitle: (t, s) => window.__title.push([t, s]), toast: (t) => window.__sent.push(['toast', t]) },
-      intents: { initial: () => null, send: async (r) => { window.__sent.push([r.intent, r.data]); return { ok: true, handler: 'x' }; } },
-      fs: {
-        stat: async (p) => ({ kind: 'file', size: (await window.__fixture(p.replace('\${workspace}/', ''))).length * 3 / 4 | 0, mtime: 1 }),
-        read: async (p) => window.__fixture(p.replace('\${workspace}/', '')),
-      },
-      typed: () => ({ call: async (name, a) => {
-        if (name === 'reader.library.list.v1') return { documents: [] };
-        if (name === 'reader.prefs.get.v1') return { prefs };
-        if (name === 'reader.prefs.save.v1') return { prefs: clean(a) };
-        if (name === 'reader.progress.save.v1') { window.__saved.push(a); return { saved: a }; }
-        throw new Error('unexpected ' + name);
-      } }),
-    };` }));
-
-  await page.goto(`${process.env.TEST_BASE_URL}/`);
-  await page.getByRole('heading', { name: 'Reader' }).waitFor();
-
+run('shell', async ({ page, shot }) => {
   // ---- open a workspace PDF -------------------------------------------------------------------------------
   await page.getByLabel('Workspace PDF path').fill('docs/structured.pdf');
   await page.getByLabel('Workspace PDF path').press('Enter');
@@ -69,6 +23,26 @@ const { join } = require('node:path');
     return { layers: ['.lg-filter', '.lg-overlay', '.lg-specular'].every((s) => bar.querySelector(s)), blur: cs.backdropFilter || cs.webkitBackdropFilter, top: bar.getBoundingClientRect().top, ctl: [...bar.querySelectorAll('button')].every((b) => b.getAttribute('aria-label')) };
   });
   assert.ok(glass.layers && /blur\(7px\)/.test(glass.blur) && glass.top > 0 && glass.ctl, JSON.stringify(glass));
+  await page.evaluate(() => { document.documentElement.dataset.material = 'liquid'; document.documentElement.dataset.contrast = 'more'; });
+  const accessibleGlass = await page.evaluate(() => {
+    const overlay = getComputedStyle(document.querySelector('.lg-overlay'));
+    const ctx = document.createElement('canvas').getContext('2d');
+    ctx.fillStyle = overlay.backgroundColor; ctx.fillRect(0, 0, 1, 1);
+    return { filter: getComputedStyle(document.querySelector('.lg-filter')).display, alpha: ctx.getImageData(0, 0, 1, 1).data[3], opacity: overlay.opacity };
+  });
+  assert.equal(accessibleGlass.filter, 'none', 'increased contrast disables the toolbar blur');
+  assert.equal(accessibleGlass.alpha, 255, 'increased contrast uses an opaque reading surface');
+  assert.equal(accessibleGlass.opacity, '1');
+  await page.evaluate(() => { document.querySelector('.lg-overlay').style.forcedColorAdjust = 'none'; });
+  await page.emulateMedia({ forcedColors: 'active' });
+  const forcedGlass = await page.evaluate(() => {
+    const probe = document.createElement('div'); probe.style.background = 'Canvas'; document.body.appendChild(probe);
+    const result = [getComputedStyle(document.querySelector('.lg-overlay')).backgroundColor, getComputedStyle(probe).backgroundColor];
+    probe.remove(); return result;
+  });
+  assert.equal(forcedGlass[0], forcedGlass[1], 'forced colors override the increased-contrast tint');
+  await page.emulateMedia({ forcedColors: 'none' });
+  await page.evaluate(() => { delete document.documentElement.dataset.contrast; });
 
   // ---- the agent's actions run against the real parsed PDF ----------------------------------------------
   const text = await page.evaluate(() => window.__handlers['reader.text.v1']({}));
@@ -88,11 +62,17 @@ const { join } = require('node:path');
   await page.waitForSelector('article.reflow');
   assert.equal(await page.locator('.reader').getAttribute('data-view'), 'reflow');
   assert.equal(await page.locator('article.reflow').getAttribute('aria-label'), 'Structured Reflow Fixture, reading view');
-  assert.equal(await page.locator('article h1').innerText(), 'Structured Reflow Fixture', 'the document title is the one h1');
-  await page.waitForFunction(() => document.querySelector('article h3.rh')?.innerText === 'Structured Reflow Fixture'); // first frame: content-visibility sections lay out lazily
-  assert.equal(await page.locator('article h3.rh').count(), 1, 'a level-2 heading is an h3 under the title');
+  assert.equal(await page.locator('article h1').textContent(), 'Structured Reflow Fixture', 'the document retains its h1');
+  await page.waitForFunction(() => document.querySelector('article h3.rh')?.innerText === 'Structured Reflow Fixture');
+  const titleHeadings = page.locator('article :is(h1,h2,h3,h4):not(.sr)').filter({ hasText: /^Structured Reflow Fixture$/ });
+  assert.equal(await titleHeadings.count(), 1, 'a title already in the document is not visually repeated');
   assert.match(await page.locator('article pre code').innerText(), /def add\(a, b\):\n {2}return a \+ b/);
-  assert.equal(await page.locator('article [role=region][aria-label=Table] table tr:first-child td').count(), 3, 'a table keeps its three columns (this fixture has no bold header row)');
+  const table = page.locator('article [role=region][aria-label=Table] table');
+  assert.equal(await table.locator('tr:first-child > *').count(), 3, 'a table keeps its three columns');
+  assert.equal(await table.locator('tr:first-child th[scope=col]').count(), 3, 'the bold (Helvetica-Bold) first row is a header row');
+  assert.equal(await table.locator('tr:first-child td').count(), 0, 'no body cells in the header row');
+  assert.deepEqual(await table.locator('tr:first-child th').allInnerTexts(), ['Feature', 'Status', 'Notes']);
+  assert.equal(await table.locator('tr:nth-child(2) td').count(), 3, 'body rows keep their three columns');
   assert.equal(await page.locator('article ul li, article ol li').count() > 0, true);
   assert.equal(await page.locator('article section[aria-label="Page 1"]').count(), 1);
   await shot('02-reflow-light');
@@ -180,10 +160,8 @@ const { join } = require('node:path');
   assert.match(sent.find(([i]) => i === 'create.note')[1].text, /^\[Generic Two Column Reading Order Fixture With A Spanning Title, p\. 1\]/);
   assert.ok((await page.evaluate(() => window.__saved)).some((s) => s.path === 'docs/columns.pdf' && s.page === 1 && s.pages === 1), 'reading position is saved');
 
+
   // ---- a bad path and a non-PDF are explained, not thrown into the void ------------------------------------
   const bad = await page.evaluate(() => window.__handlers['reader.text.v1']({ path: '../x.pdf' }).catch((e) => e.message));
   assert.match(bad, /leaves the active workspace/);
-  assert.deepEqual(errors, [], 'no console or page errors');
-  console.log('Reader browser checks passed');
-  await browser.close();
-})().catch((e) => { console.error(e); process.exit(1); });
+});

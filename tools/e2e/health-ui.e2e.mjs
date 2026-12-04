@@ -6,7 +6,7 @@
 //
 //   node tools/pack-apps.mjs --apps portal --out /tmp/p49-pkgs      (the app must be built: pnpm --filter ./apps/portal build)
 //   node tools/e2e/health-ui.e2e.mjs --binary target/debug/mini [--pkg /tmp/p49-pkgs/dev.mini.portal.minipkg]
-// Inconclusive (exit 0, says so) when Chrome or the packed Portal app is missing. No real services, localhost only.
+// Inconclusive (exit 2, says so) when Chrome or the packed Portal app is missing. No real services, localhost only.
 import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
@@ -23,14 +23,40 @@ const CHROME = process.env.CHROME ?? (process.platform === "darwin" ? "/Applicat
 const PW = "correct horse 12";
 const log = (m) => console.log(`[health-ui ${new Date().toTimeString().slice(0, 8)}] ${m}`);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-if (!existsSync(CHROME)) { log(`INCONCLUSIVE: Chrome not found at ${CHROME} (set CHROME=)`); process.exit(0); }
-if (!existsSync(pkg)) { log(`INCONCLUSIVE: ${pkg} is missing (pack Portal first, see the header)`); process.exit(0); }
+if (!existsSync(CHROME)) { log(`INCONCLUSIVE: Chrome not found at ${CHROME} (set CHROME=)`); process.exit(2); }
+if (!existsSync(pkg)) { log(`INCONCLUSIVE: ${pkg} is missing (pack Portal first, see the header)`); process.exit(2); }
 
 const freePort = () => new Promise((ok, no) => { const s = createServer(); s.once("error", no); s.listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => ok(port)); }); });
 const cleanups = [];
 let failed = 0;
 async function check(name, fn) { try { await fn(); log(`ok   ${name}`); } catch (e) { failed++; log(`FAIL ${name}: ${String(e.message ?? e).slice(0, 600)}`); } }
 const must = (c, m) => { if (!c) throw new Error(m); };
+
+// App frames are sandboxed without same-origin, so Chrome runs them out of process, and a click made right after the
+// frame opens can be routed to the shell (it lands on the <iframe> element and the app never sees it; Task 11b).
+// Playwright's own hit check runs inside the frame and cannot see that. So before the one asserted click: hover the
+// target, one pointer move at a time (scrolled into view as a click would be, alternating by a pixel so each move is a
+// real move), until a listener inside the frame has seen a pointer event on the element the locator resolves to now (a
+// re-render may replace it). Each move resolves once the browser has delivered it, so this is a readiness probe paced
+// by input delivery, not a sleep and not a retry of the click. Logs how many moves it took (1 = input reached the
+// frame at once).
+async function framePointerReady(page, target, what, timeout = 20000) {
+  await target.waitFor({ timeout });
+  await target.evaluate(() => {
+    const seen = { last: null };
+    window.__e2ePointerSeen = seen;
+    for (const type of ["pointerover", "pointermove"]) window.addEventListener(type, (e) => { seen.last = e.target; }, true);
+  });
+  const deadline = Date.now() + timeout;
+  for (let moves = 1; ; moves++) {
+    await target.scrollIntoViewIfNeeded({ timeout });
+    const box = await target.boundingBox();
+    must(box, `${what}: the target has no box`);
+    await page.mouse.move(box.x + box.width / 2 + (moves % 2), box.y + box.height / 2);
+    if (await target.evaluate((el) => { const t = window.__e2ePointerSeen.last; return t instanceof Node && el.contains(t); })) { log(`pointer ready: ${what} saw the pointer after ${moves} move(s)`); return moves; }
+    must(Date.now() < deadline, `${what}: the app frame never received pointer input at the target in ${timeout} ms (${moves} moves); either input is being routed to the shell, or something inside the frame covers the target`);
+  }
+}
 
 async function main() {
   const tmp = mkdtempSync(join(tmpdir(), "mini-health-ui-"));
@@ -84,9 +110,13 @@ async function main() {
 
   await check("operator: Server screen shows the Backup row as stale, and events are not a failure", async () => {
     const { page, f } = await openPortal("operator@health.test", {});
-    try { await f.getByRole("button", { name: "Server", exact: true }).first().click({ timeout: 20000 }); }
+    const server = f.getByRole("button", { name: "Server", exact: true }).first();
+    await framePointerReady(page, server, "the Portal's Server button");
+    const clickedAt = Date.now();
+    try { await server.click({ timeout: 20000 }); }
     catch (e) { await page.screenshot({ path: join(process.env.MINI_SHOTS ?? tmpdir(), "health-ui-fail.png") }); throw new Error(`no Server nav: ${(await f.locator("body").innerText().catch(() => "?")).slice(0, 300).replace(/\s+/g, " ")}`); }
     await f.getByText("Service health").waitFor({ timeout: 20000 });
+    log(`Service health shown ${Date.now() - clickedAt} ms after the Server click started`);
     const row = f.getByRole("row").filter({ hasText: "Backup" });
     try { await row.waitFor({ timeout: 20000 }); } catch (e) { throw new Error(`no Backup row; the screen says: ${(await f.locator("body").innerText().catch(() => "?")).slice(0, 700).replace(/\s+/g, " ")}`); }
     const text = (await row.innerText()).toLowerCase();

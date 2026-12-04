@@ -95,17 +95,20 @@ describe("invoke", () => {
     await expect(mini.invoke("nope.v1")).rejects.toMatchObject({ code: "not_found" });
   });
 
-  it("invokeOrWait long-polls the request, then re-invokes once allowed", async () => {
+  it("invokeOrWait long-polls and retries in the context recorded on the approval", async () => {
     let invokes = 0, waits = 0;
+    const context = { account: "acct_1", org: "org_1", workspace: "acct_1/ws_1", project: "proj_1" };
     const { mini, calls } = await readyMini((c) => {
       if (c.url.endsWith("/actions/invoke")) return ++invokes === 1 ? { status: 202, json: { status: "pending", request: "req_7", expiresAt: 9, invocation: "inv_a" } } : { json: { status: "ok", output: { done: true }, invocation: "inv_b" } };
-      if (c.url.includes("/requests/req_7/wait")) return { json: { status: ++waits === 1 ? "pending" : "allowed" } };
+      if (c.url.includes("/requests/req_7/wait")) return { json: { status: ++waits === 1 ? "pending" : "allowed", detail: { context } } };
       return { status: 500, json: {} };
     });
     const r = await mini.invokeOrWait("notes.delete.v1", { id: "n1" });
     expect(r).toMatchObject({ status: "ok", output: { done: true } });
     expect(waits).toBe(2);
-    expect(calls.filter((c) => c.url.endsWith("/actions/invoke"))).toHaveLength(2);
+    const [initial, retry] = calls.filter((c) => c.url.endsWith("/actions/invoke"));
+    expect(initial?.body).not.toHaveProperty("context");
+    expect(retry?.body).toMatchObject({ context });
     expect(calls.some((c) => c.method === "GET" && c.url.includes("/api/v1/requests/req_7/wait?timeoutMs="))).toBe(true);
   });
 

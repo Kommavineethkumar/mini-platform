@@ -33,6 +33,8 @@ pub mod project_transfer;
 pub mod project_search;
 pub mod projects;
 pub mod kits;
+pub mod knowledge;
+pub mod knowledge_read;
 pub mod release_decision;
 pub mod rollouts;
 pub mod skills;
@@ -301,10 +303,7 @@ pub fn register_with_setup(
             .invite_by_token_hash(&hash_token(t))?
             .ok_or_else(|| MiniError::not_found("This invite link is not valid."))?;
         if inv.state(now_ms()) != "pending" {
-            return Err(MiniError::invalid(format!(
-                "This invite is {}.",
-                inv.state(now_ms())
-            )));
+            return Err(orgs::unusable_invite(inv.state(now_ms())));
         }
         if inv.email != email {
             return Err(MiniError::forbidden(
@@ -495,6 +494,12 @@ fn register_device(tx: &mut dyn Tx, user: &User, d: DeviceIn, now: i64) -> MiniR
 
 /// Looks up a bearer token. Returns the caller and whether its sliding expiry should be refreshed.
 pub fn authenticate(tx: &mut dyn Tx, raw: &str) -> MiniResult<(Caller, bool)> {
+    let (caller, stale, _) = authenticate_with_expiry(tx, raw)?;
+    Ok((caller, stale))
+}
+
+/// Like [`authenticate`], also returning the token's `expires_at` timestamp (unix ms).
+pub(crate) fn authenticate_with_expiry(tx: &mut dyn Tx, raw: &str) -> MiniResult<(Caller, bool, i64)> {
     let unauth = || {
         MiniError::new(
             ErrorCode::Unauthenticated,
@@ -504,7 +509,22 @@ pub fn authenticate(tx: &mut dyn Tx, raw: &str) -> MiniResult<(Caller, bool)> {
     if raw.is_empty() || raw.len() > 200 {
         return Err(unauth());
     }
-    let t = tx.token_by_hash(&hash_token(raw))?.ok_or_else(unauth)?;
+    let (caller, stale, expires_at, _) = authenticate_hash(tx, &hash_token(raw))?;
+    Ok((caller, stale, expires_at))
+}
+
+/// Authenticate by pre-hashed SHA-256 hex token digest, returning `(caller, stale, expires_at, last_used_at)`.
+pub(crate) fn authenticate_hash(
+    tx: &mut dyn Tx,
+    token_hash: &str,
+) -> MiniResult<(Caller, bool, i64, i64)> {
+    let unauth = || {
+        MiniError::new(
+            ErrorCode::Unauthenticated,
+            "Sign in again: your session is missing or expired.",
+        )
+    };
+    let t = tx.token_by_hash(token_hash)?.ok_or_else(unauth)?;
     let now = now_ms();
     if t.expires_at <= now {
         return Err(unauth());
@@ -528,6 +548,8 @@ pub fn authenticate(tx: &mut dyn Tx, raw: &str) -> MiniResult<(Caller, bool)> {
             device_status,
         },
         stale,
+        t.expires_at,
+        t.last_used_at,
     ))
 }
 
@@ -535,10 +557,7 @@ pub fn touch(tx: &mut dyn Tx, caller: &Caller) -> MiniResult<()> {
     let now = now_ms();
     tx.touch_token(&caller.token_id, now, now + TOKEN_TTL_MS)?;
     if let Some(d) = &caller.device_id {
-        if let Some(mut dev) = tx.device_by_id(d)? {
-            dev.last_seen_at = now;
-            tx.update_device(&dev)?;
-        }
+        tx.touch_device(d, now)?;
     }
     Ok(())
 }
@@ -559,25 +578,37 @@ pub fn logout(tx: &mut dyn Tx, caller: &Caller) -> MiniResult<Value> {
 
 /// `GET /me`: the user plus their orgs → workspaces → projects they can see.
 pub fn me(tx: &mut dyn Tx, user: &User) -> MiniResult<Value> {
+    let mut ws_roles = std::collections::HashMap::new();
+    let mut proj_roles = std::collections::HashMap::new();
+    for (scope, scope_id, role) in tx.scope_roles_for_user(&user.id)? {
+        match scope {
+            MemberScope::Workspace => {
+                ws_roles.insert(scope_id, role);
+            }
+            MemberScope::Project => {
+                proj_roles.insert(scope_id, role);
+            }
+        }
+    }
     let mut orgs = Vec::new();
     for (org, m) in tx.orgs_for_user(&user.id)? {
         if m.status != MemberStatus::Active {
             continue;
         }
+        let org_admin = user.is_operator || m.role.is_admin();
         let mut wss = Vec::new();
         for ws in tx.workspaces_for_org(&org.id)? {
-            if !perm::can(
-                tx,
-                user,
-                Perm::ViewWorkspace,
-                &Target::Workspace(ws.id.clone()),
-            )? {
+            let ws_role = ws_roles.get(&ws.id).cloned();
+            let ws_member = ws_role
+                .as_deref()
+                .and_then(|s| WsRole::parse(s).ok())
+                .is_some();
+            if !(org_admin || ws_member) {
                 continue;
             }
-            let ws_role = tx.scope_member_role(MemberScope::Workspace, &ws.id, &user.id)?;
             let mut projects = Vec::new();
             for p in tx.projects_for_workspace(&ws.id)? {
-                let role = tx.scope_member_role(MemberScope::Project, &p.id, &user.id)?;
+                let role = proj_roles.get(&p.id).cloned();
                 projects.push(json!({"id": p.id, "slug": p.slug, "name": p.name, "role": role}));
             }
             wss.push(json!({"id": ws.id, "slug": ws.slug, "name": ws.name, "role": ws_role, "projects": projects}));

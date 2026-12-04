@@ -37,7 +37,7 @@ impl Capability for StubKv {
             let key = call.args["key"].as_str().unwrap_or_default().to_string();
             let env = call.env.clone();
             Ok(CapOutput::Json(match call.op.as_str() {
-                "get" => json!({ "value": env.kv_get(&ns, &key)? }),
+                "get" => json!({ "value": env.kv_get(&ns, &key)?, "workspace": call.context.workspace }),
                 "set" => {
                     env.kv_set(&ns, &key, &call.args["value"])?;
                     json!({})
@@ -295,6 +295,10 @@ async fn install_review_contexts_settings_kv_uninstall() {
     let (st, body) = t.get("/api/v1/status", &t.shell).await;
     assert_eq!(st, 200);
     assert_eq!(body["version"], env!("CARGO_PKG_VERSION"));
+    // `assets` is private to the crate; the value itself is pinned against the embedded shell by assets::tests.
+    let build = body["shellBuild"].as_str().expect("status reports shellBuild");
+    assert_eq!(build.len(), 64);
+    assert!(build.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')));
     let (st, body) = t.get("/api/v1/status", "nope").await;
     assert_eq!(st, 401);
     assert_eq!(body["error"]["code"], "unauthenticated");
@@ -459,7 +463,7 @@ async fn install_review_contexts_settings_kv_uninstall() {
     assert_eq!(st, 401);
     let (_, cur) = t.get("/api/v1/apps", &t.shell).await;
     assert_eq!(cur.as_array().unwrap().len(), 1);
-    assert!(!t._dir.path().join("profile/packages/dev.test.notes/1.0.0").exists());
+    assert!(!t._dir.path().join("profile/packages/dev.test.notes").exists());
     let (st, _) = t.delete("/api/v1/apps/dev.test.notes?scope=user", &t.shell).await;
     assert_eq!(st, 404);
 
@@ -478,6 +482,92 @@ impl T {
     async fn patch_ws(&self, id: &str, body: Value) -> (u16, Value) {
         call("PATCH", self.url(&format!("/api/v1/local/workspaces/{id}")), Some(self.shell.clone()), Some(body)).await
     }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn versioned_layout_rejects_a_concurrent_overwrite_and_accepts_the_merged_retry() {
+    let t = start(false).await;
+    let (status, workspace) = t.post("/api/v1/local/workspaces", &t.shell, json!({"name": "Destination"})).await;
+    assert_eq!(status, 200, "{workspace}");
+    let workspace = workspace["id"].as_str().unwrap();
+    let path = format!("/api/v1/layout/versioned?workspace={workspace}");
+    let legacy = format!("/api/v1/layout?workspace={workspace}");
+    let pane = |id: &str| json!({"id": id, "appId": "dev.test.notes", "viewId": "main", "slot": "pane", "params": {"note": id}});
+    let original = json!({"mode": "1", "panes": [pane("existing")]});
+    assert_eq!(t.put(&legacy, &t.shell, original.clone()).await.0, 200);
+    let ((left_status, left), (right_status, right)) = tokio::join!(t.get(&path, &t.shell), t.get(&path, &t.shell));
+    assert_eq!((left_status, right_status), (200, 200));
+    assert_eq!(left, right);
+    assert_eq!(left["layout"], original);
+
+    let update = |snapshot: &Value, id: &str| {
+        let mut next = snapshot["layout"].clone();
+        let panes = next["panes"].as_array_mut().unwrap();
+        panes.push(pane(id));
+        next["mode"] = json!(panes.len().to_string());
+        json!({"revision": snapshot["revision"], "layout": next})
+    };
+    let (left_write, right_write) = tokio::join!(t.put(&path, &t.shell, update(&left, "left")), t.put(&path, &t.shell, update(&right, "right")));
+    let retry = match (left_write.0, right_write.0) {
+        (200, 409) => "right",
+        (409, 200) => "left",
+        _ => panic!("expected one compare-and-set winner: {left_write:?}, {right_write:?}"),
+    };
+    let (status, current) = t.get(&path, &t.shell).await;
+    assert_eq!(status, 200, "{current}");
+    assert_ne!(current["revision"], left["revision"]);
+    let invalid = json!({"revision": current["revision"], "layout": {"mode": "9", "panes": []}});
+    assert_eq!(t.put(&path, &t.shell, invalid).await.0, 400);
+    assert_eq!(t.get(&path, &t.shell).await, (200, current.clone()));
+    assert_eq!(t.put(&path, &t.shell, update(&current, retry)).await.0, 200);
+    let (status, saved) = t.get(&legacy, &t.shell).await;
+    assert_eq!(status, 200, "{saved}");
+    let mut ids: Vec<_> = saved["panes"].as_array().unwrap().iter().map(|p| p["id"].as_str().unwrap()).collect();
+    ids.sort_unstable();
+    assert_eq!(ids, ["existing", "left", "right"]);
+    assert_eq!(t.get("/api/v1/layout/versioned?workspace=local:removed", &t.shell).await.0, 404);
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn action_approval_stays_in_its_workspace_and_has_one_decision() {
+    let t = start(true).await;
+    t.install(&notes_pkg(&t.pkgs), json!({ "kind": "user" }), &[]).await;
+    let agent = t.external_token("Test agent").await;
+    let (_, contexts) = t.get("/api/v1/contexts", &t.shell).await;
+    let original = contexts["active"]["workspace"].as_str().unwrap();
+    let (st, other) = t.post("/api/v1/local/workspaces", &t.shell, json!({ "name": "Work" })).await;
+    assert_eq!(st, 200, "{other}");
+
+    let invoke = "/api/v1/actions/invoke";
+    let mut action = json!({ "action": "notes.create.v1", "input": { "text": "Draft" } });
+    let (st, pending) = t.post(invoke, &agent, action.clone()).await;
+    assert_eq!(st, 202, "{pending}");
+    let request = pending["request"].as_str().unwrap();
+    let (st, decision) = t.post(&format!("/api/v1/requests/{request}/decide"), &t.shell, json!({ "decision": "allow_once" })).await;
+    assert_eq!(st, 200, "{decision}");
+    assert_eq!(decision["detail"]["context"]["workspace"], original);
+
+    let (st, active) = t.put("/api/v1/contexts/active", &t.shell, json!({ "workspace": other["id"] })).await;
+    assert_eq!(st, 200, "{active}");
+    let (st, pending) = t.post(invoke, &agent, action.clone()).await;
+    assert_eq!(st, 202, "the second workspace needs its own approval: {pending}");
+
+    action["context"] = decision["detail"]["context"].clone();
+    let (st, run) = t.post(invoke, &agent, action).await;
+    assert_eq!(st, 200, "the original workspace can still use its approval: {run}");
+
+    let request = pending["request"].as_str().unwrap();
+    let url = format!("/api/v1/requests/{request}/decide");
+    let (allow, deny) = tokio::join!(
+        t.post(&url, &t.shell, json!({ "decision": "allow_once" })),
+        t.post(&url, &t.shell, json!({ "decision": "deny" })),
+    );
+    assert!(matches!((allow.0, deny.0), (200, 409) | (409, 200)), "{allow:?} {deny:?}");
+    let (_, final_request) = t.get(&format!("/api/v1/requests/{request}"), &t.shell).await;
+    let winner = if allow.0 == 200 { allow.1 } else { deny.1 };
+    assert_eq!(final_request["decision"], winner["decision"]);
+    t.host.stop().await.unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -917,14 +1007,26 @@ async fn dev_mode_shell_token_and_port_fallback() {
 // ---------------------------------------------------------------- host follow-ups
 
 /// Worker stub whose `*.hang.v1` actions park until `stop` is called for the app.
-#[derive(Default)]
 struct HangState {
+    app_id: &'static str,
     notify: tokio::sync::Notify,
     running: std::sync::atomic::AtomicUsize,
 }
 
+impl Default for HangState {
+    fn default() -> Self {
+        Self { app_id: "dev.test.term", notify: tokio::sync::Notify::new(), running: std::sync::atomic::AtomicUsize::new(0) }
+    }
+}
+
 #[derive(Clone, Default)]
 struct HangWorker(Arc<HangState>);
+
+impl HangWorker {
+    fn for_app(app_id: &'static str) -> Self {
+        Self(Arc::new(HangState { app_id, ..Default::default() }))
+    }
+}
 
 impl WorkerExecutor for HangWorker {
     fn run(&self, _app: InstalledApp, _action: String, _input: Value, _actor: Actor, _context: Context, _task: Option<String>, _env: Arc<dyn HostEnv>) -> BoxFuture<'static, MiniResult<Value>> {
@@ -942,7 +1044,7 @@ impl WorkerExecutor for HangWorker {
     }
     fn stop(&self, app_id: &str) -> usize {
         let n = self.0.running.load(std::sync::atomic::Ordering::SeqCst);
-        if app_id == "dev.test.term" {
+        if app_id == self.0.app_id {
             self.0.notify.notify_waiters();
             n
         } else {
@@ -1142,6 +1244,93 @@ async fn actions_invoke_wait_lets_a_worker_wait_for_its_own_request() {
     t.host.stop().await.unwrap();
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn view_tokens_keep_the_original_workspace_and_installation() {
+    let t = start(false).await;
+    let ws1 = t.get("/api/v1/contexts", &t.shell).await.1["active"]["workspace"].as_str().unwrap().to_string();
+    let (st, ws2) = t.post("/api/v1/local/workspaces", &t.shell, json!({ "name": "Side" })).await;
+    assert_eq!(st, 200);
+    let ws2 = ws2["id"].as_str().unwrap();
+    let pkg = notes_pkg(&t.pkgs);
+    let app = t.install(&pkg, json!({"kind":"user"}), &[]).await;
+    let token = t.app_token("dev.test.notes").await;
+
+    t.install(&pkg, json!({"kind":"workspace","id":ws2}), &[]).await;
+    assert_eq!(t.put("/api/v1/contexts/active", &t.shell, json!({"workspace":ws2})).await.0, 200);
+    let (st, old_view) = t.post("/api/v1/cap/storage.kv/get", &token, json!({"key":"check"})).await;
+    assert_eq!(st, 200, "{old_view}");
+    assert_eq!(old_view["workspace"], ws1);
+    let fresh = t.app_token("dev.test.notes").await;
+    assert_eq!(t.post("/api/v1/cap/storage.kv/get", &fresh, json!({"key":"check"})).await.1["workspace"], ws2);
+
+    t.install(&pkg, json!({"kind":"workspace","id":ws1}), &[]).await;
+    assert_eq!(t.post("/api/v1/cap/storage.kv/get", &token, json!({"key":"check"})).await.0, 403);
+    let (st, _) = t.post("/api/v1/apps/dev.test.notes/token", &t.shell, json!({
+        "instance":"i1", "context":{"workspace":ws1}, "install":{"scope":app["scope"],"sha256":app["sha256"],"installedAt":app["installedAt"]}
+    })).await;
+    assert_eq!(st, 409, "renewal must not bind a stale frame to the replacement installation");
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn view_action_dispatch_uses_the_bound_caller_install() {
+    let t = start(true).await;
+    let (_, contexts) = t.get("/api/v1/contexts", &t.shell).await;
+    let ws1 = contexts["active"]["workspace"].as_str().unwrap();
+    let (status, other) = t.post("/api/v1/local/workspaces", &t.shell, json!({ "name": "Other" })).await;
+    assert_eq!(status, 200);
+    let ws2 = other["id"].as_str().unwrap();
+    t.install(&notes_pkg(&t.pkgs), json!({ "kind": "workspace", "id": ws1 }), &[]).await;
+
+    let caller = "dev.test.actioncaller";
+    let package = simple_pkg(&t.pkgs, caller, json!([{ "id": "actions.invoke" }]));
+    t.install(&package, json!({ "kind": "user" }), &["actions.invoke"]).await;
+    let token = t.app_token(caller).await;
+    t.install(&package, json!({ "kind": "workspace", "id": ws2 }), &[]).await;
+    assert_eq!(t.put("/api/v1/contexts/active", &t.shell, json!({ "workspace": ws2 })).await.0, 200);
+
+    let body = json!({ "action": "notes.list.v1" });
+    for route in ["/api/v1/actions/invoke", "/api/v1/cap/actions.invoke/invoke"] {
+        let (status, result) = t.post(route, &token, body.clone()).await;
+        assert_eq!(status, 200, "{route}: {result}");
+    }
+    let (_, grants) = t.get(&format!("/api/v1/grants?app={caller}"), &t.shell).await;
+    let scoped = grants.as_array().unwrap().iter().find(|g| g["scope"]["id"] == ws2).unwrap();
+    assert_eq!(t.delete(&format!("/api/v1/grants/{}", scoped["id"].as_str().unwrap()), &t.shell).await.0, 200);
+    let local_token = t.app_token(caller).await;
+    let explicit = json!({"action":"notes.list.v1", "context":{"workspace":ws1}});
+    assert_eq!(t.post("/api/v1/actions/invoke", &local_token, explicit).await.0, 403);
+
+    t.install(&package, json!({ "kind": "workspace", "id": ws1 }), &[]).await;
+    assert_eq!(t.post("/api/v1/actions/invoke", &token, body).await.0, 403);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn same_version_installations_serve_their_own_assets() {
+    let t = start(false).await;
+    let (status, ws) = t.post("/api/v1/local/workspaces", &t.shell, json!({ "name": "Other" })).await;
+    assert_eq!(status, 200);
+    let manifest = json!({
+        "schema": "mini.app/v1", "id": "dev.test.generation", "name": "Generation", "version": "1.0.0",
+        "publisher": {"id": "test", "name": "Test"}, "entry": {"ui": "ui/index.html"},
+        "views": [{"id": "main", "title": "Main", "slots": ["pane"]}],
+    });
+    let package = |marker: &str| build_pkg(&t.pkgs, marker, &[("manifest.json", manifest.to_string()), ("ui/index.html", marker.into())]);
+    let a = t.install(&package("personal marker"), json!({ "kind": "user" }), &[]).await;
+    let b = t.install(&package("workspace marker"), json!({ "kind": "workspace", "id": ws["id"] }), &[]).await;
+    assert_ne!(a["sha256"], b["sha256"]);
+    for (install, expected) in [(&a, "personal marker"), (&b, "workspace marker")] {
+        let sha = install["sha256"].as_str().unwrap();
+        let url = t.url(&format!("/apps/dev.test.generation/1.0.0~{sha}/ui/index.html"));
+        assert_eq!(call("GET", url.clone(), None, None).await, (200, json!(expected)));
+        let (_, csp) = response_header(url, "content-security-policy").await;
+        assert!(csp.unwrap().contains(&format!("/apps/dev.test.generation/1.0.0~{sha}/")));
+    }
+    let alias = t.url("/apps/dev.test.generation/1.0.0/ui/index.html");
+    assert_eq!(call("GET", alias.clone(), None, None).await, (200, json!("personal marker")));
+    assert_eq!(response_header(alias, "cache-control").await, (200, Some("no-cache".into())));
+}
+
 /// The same app installed for the person and for a workspace is ONE row in the list with both installs under it;
 /// the more specific scope runs; removing one scope leaves the other.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -1153,7 +1342,7 @@ async fn one_row_per_app_with_every_install_scope() {
     let ws2 = ws2["id"].as_str().unwrap().to_string();
 
     let pkg = simple_pkg(&t.pkgs, "dev.test.dup", json!([]));
-    t.install(&pkg, json!({ "kind": "user" }), &[]).await;
+    let personal = t.install(&pkg, json!({ "kind": "user" }), &[]).await;
     t.install(&pkg, json!({ "kind": "workspace", "id": ws2 }), &[]).await;
 
     // Where only the personal copy applies: one row, one install.
@@ -1189,7 +1378,7 @@ async fn one_row_per_app_with_every_install_scope() {
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0]["scope"]["kind"], "user");
     assert_eq!(rows[0]["installs"].as_array().unwrap().len(), 1);
-    assert!(t._dir.path().join("profile/packages/dev.test.dup/0.1.0").exists());
+    assert!(t._dir.path().join("profile/packages/dev.test.dup").join(personal["sha256"].as_str().unwrap()).is_dir());
     t.host.stop().await.unwrap();
 }
 
@@ -1254,6 +1443,509 @@ done
     t.host.stop().await.unwrap();
 }
 
+/// An ACP agent is kept between the turns of a conversation: the next turn goes to the same process and
+/// sends it only what the person added. A conversation that was changed since, a turn that names no
+/// conversation and an account that was turned off each get a new agent and the whole conversation.
+#[cfg(unix)]
+#[tokio::test]
+async fn registered_runtime_is_kept_for_the_next_turn_of_its_conversation() {
+    use mini_host::caps_crate::model::ModelCap;
+    let t = start(false).await;
+    let dir = tempfile::tempdir().unwrap();
+    let seen = dir.path().join("seen");
+    // The agent numbers its replies, and writes down every prompt it is sent with its process id.
+    let script = r#"
+n=0
+while IFS= read -r frame; do
+  case "$frame" in
+    *'"method":"initialize"'*) printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}' ;;
+    *'"method":"session/new"'*) printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s","models":{"currentModelId":"shared","availableModels":[{"modelId":"shared"}]}}}' ;;
+    *'"method":"session/prompt"'*)
+      n=$((n+1))
+      printf '%s %s\n' "$$" "$frame" >> "$1"
+      id=$(printf '%s' "$frame" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
+      printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Reply %s"}}}}\n' "$n"
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"end_turn"}}\n' "$id" ;;
+  esac
+done
+"#;
+    let (status, row) = t.post("/api/v1/models/acp", &t.shell, json!({
+        "name":"Agent","command":"/bin/sh","args":["-c",script,"test",seen],"allowTurns":true,
+    })).await;
+    assert_eq!(status, 200, "{row}");
+    let id = row["id"].as_str().unwrap().to_owned();
+    let (status, catalog) = t.post(&format!("/api/v1/models/acp/{id}/check"), &t.shell, json!({})).await;
+    assert_eq!(status, 200, "{catalog}");
+    let allow = |on: bool| call("PATCH", t.url(&format!("/api/v1/models/acp/{id}")), Some(t.shell.clone()), Some(json!({"allowTurns":on})));
+    assert_eq!(allow(true).await.0, 200);
+
+    let cap = ModelCap::default();
+    let ask = |conversation: Option<&str>, messages: Value| {
+        let mut args = json!({"provider":id,"model":"shared","messages":messages,"stream":false});
+        if let Some(name) = conversation {
+            args["promptCacheKey"] = json!(name);
+        }
+        cap.call(CapCall {
+            actor: Actor::User,
+            app_id: None,
+            context: Context { workspace:"local:test".into(), account: None, org: None, project: None },
+            op:"complete".into(), args, constraints: Value::Null, env: t.host.env(),
+        })
+    };
+    let text = |output: CapOutput| {
+        let CapOutput::Json(reply) = output else { panic!("expected a completed reply") };
+        reply["text"].as_str().unwrap().to_owned()
+    };
+    // Every prompt the agent was sent so far: the process it reached, its request id and its text.
+    let prompts = || -> Vec<(String, Value, String)> {
+        std::fs::read_to_string(&seen).unwrap().lines().map(|line| {
+            let (process, frame) = line.split_once(' ').unwrap();
+            let frame: Value = serde_json::from_str(frame).unwrap();
+            (process.to_owned(), frame["id"].clone(), frame["params"]["prompt"][0]["text"].as_str().unwrap().to_owned())
+        }).collect()
+    };
+    let user = |text: &str| json!({"role":"user","content":text});
+    let agent = |text: &str| json!({"role":"assistant","content":text});
+
+    assert_eq!(text(ask(Some("conv-1"), json!([user("First")])).await.unwrap()), "Reply 1");
+    let second = json!([user("First"), agent("Reply 1"), user("Second")]);
+    assert_eq!(text(ask(Some("conv-1"), second).await.unwrap()), "Reply 2", "the agent kept from the first turn answers the second");
+    let sent = prompts();
+    assert_eq!(sent.len(), 2);
+    assert_eq!(sent[0].0, sent[1].0);
+    assert!(sent[0].2.contains("First"), "{}", sent[0].2);
+    assert_eq!(sent[1].2, "Second", "a kept agent is sent only what is new");
+    assert_eq!((&sent[0].1, &sent[1].1), (&json!(4), &json!(5)));
+
+    // An earlier message was edited, so the kept agent remembers a conversation that is no longer this one.
+    let edited = json!([user("First, edited"), agent("Reply 1"), user("Second"), agent("Reply 2"), user("Third")]);
+    assert_eq!(text(ask(Some("conv-1"), edited.clone()).await.unwrap()), "Reply 1");
+    let whole = &prompts()[2].2;
+    assert!(whole.contains("First, edited") && whole.contains("Third"), "{whole}");
+
+    // A turn that names no conversation has no agent to find and leaves none behind.
+    assert_eq!(text(ask(None, json!([user("Alone")])).await.unwrap()), "Reply 1");
+
+    // The agent kept since the edit would answer "Reply 2". Turning the account off ended it.
+    assert_eq!(allow(false).await.0, 200);
+    assert_eq!(allow(true).await.0, 200);
+    let mut carried = edited;
+    carried.as_array_mut().unwrap().extend([agent("Reply 1"), user("Fourth")]);
+    assert_eq!(text(ask(Some("conv-1"), carried).await.unwrap()), "Reply 1");
+    let whole = &prompts()[4].2;
+    assert!(whole.contains("First, edited") && whole.contains("Fourth"), "{whole}");
+    t.host.stop().await.unwrap();
+}
+
+/// Claude Code, Codex and Pi speak their own protocols, and each is kept between turns the way an ACP agent
+/// is: the next turn reaches the same process and carries only the new message.
+#[cfg(unix)]
+#[tokio::test]
+async fn registered_runtimes_with_their_own_protocols_are_kept_too() {
+    use mini_host::caps_crate::model::ModelCap;
+    use std::os::unix::fs::PermissionsExt;
+    let t = start(false).await;
+    let dir = tempfile::tempdir().unwrap();
+    // Each stand-in numbers its replies, and writes down every prompt it is sent with its process id.
+    let claude = r#"#!/bin/sh
+n=0
+while IFS= read -r frame; do
+  case "$frame" in
+    *'"subtype":"initialize"'*) printf '%s\n' '{"type":"control_response","response":{"subtype":"success","request_id":"initialize","response":{"models":[{"value":"shared"}]}}}' ;;
+    *'"subtype":"get_usage"'*) printf '%s\n' '{"type":"control_response","response":{"subtype":"error","request_id":"get_usage","error":"none"}}' ;;
+    *'"type":"user"'*)
+      n=$((n+1))
+      printf '%s %s\n' "$$" "$frame" >> "$0.seen"
+      printf '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"Reply %s"}}}\n' "$n"
+      printf '%s\n' '{"type":"result","subtype":"success","is_error":false,"result":"","usage":{"input_tokens":3,"output_tokens":2}}' ;;
+  esac
+done
+"#;
+    // Codex counts tokens for the whole thread, so its total grows with every turn.
+    let codex = r#"#!/bin/sh
+n=0
+while IFS= read -r frame; do
+  id=$(printf '%s' "$frame" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
+  case "$frame" in
+    *'"method":"model/list"'*) printf '{"id":%s,"result":{"data":[{"id":"shared"}],"nextCursor":null}}\n' "$id" ;;
+    *'"method":"thread/start"'*) printf '{"id":%s,"result":{"thread":{"id":"t"}}}\n' "$id" ;;
+    *'"method":"turn/start"'*)
+      n=$((n+1))
+      printf '%s %s\n' "$$" "$frame" >> "$0.seen"
+      printf '{"id":%s,"result":{}}\n' "$id"
+      printf '{"method":"item/agentMessage/delta","params":{"delta":"Reply %s"}}\n' "$n"
+      printf '{"method":"thread/tokenUsage/updated","params":{"tokenUsage":{"total":{"inputTokens":%s,"outputTokens":%s}}}}\n' "$((n*10))" "$((n*2))"
+      printf '%s\n' '{"method":"turn/completed","params":{"turn":{"status":"completed"}}}' ;;
+    *) if [ -n "$id" ]; then printf '{"id":%s,"result":{}}\n' "$id"; fi ;;
+  esac
+done
+"#;
+    let pi = r#"#!/bin/sh
+n=0
+while IFS= read -r frame; do
+  case "$frame" in
+    *'"type":"get_available_models"'*)
+      # With the person's extensions loaded it would list models a turn, which runs without them, cannot reach.
+      case " $* " in
+        *' --no-extensions '*) printf '%s\n' '{"type":"response","command":"get_available_models","success":true,"data":{"models":[{"provider":"p","id":"shared"}]}}' ;;
+        *) printf '%s\n' '{"type":"response","command":"get_available_models","success":false}' ;;
+      esac ;;
+    *'"type":"set_model"'*) printf '%s\n' '{"type":"response","command":"set_model","success":true,"data":{}}' ;;
+    *'"type":"prompt"'*)
+      n=$((n+1))
+      printf '%s %s\n' "$$" "$frame" >> "$0.seen"
+      printf '%s\n' '{"type":"response","command":"prompt","success":true}'
+      printf '{"type":"message_update","assistantMessageEvent":{"type":"text_delta","delta":"Reply %s"}}\n' "$n"
+      printf '%s\n' '{"type":"message_end","message":{"role":"assistant","stopReason":"stop","usage":{"input":3,"output":2}}}'
+      printf '%s\n' '{"type":"agent_end"}' ;;
+  esac
+done
+"#;
+    let cap = ModelCap::default();
+    let user = |text: &str| json!({"role":"user","content":text});
+    let agent = |text: &str| json!({"role":"assistant","content":text});
+    // Each runtime's name and arguments are what tell Mini which protocol it speaks.
+    for (name, args, model, script, text_at) in [
+        ("claude", json!([]), "shared", claude, "/message/content/0/text"),
+        ("codex", json!(["app-server"]), "shared", codex, "/params/input/0/text"),
+        ("pi", json!(["--mode", "rpc"]), "p/shared", pi, "/message"),
+    ] {
+        let home = dir.path().join(format!("{name}-home"));
+        std::fs::create_dir(&home).unwrap();
+        let command = home.join(name);
+        std::fs::write(&command, script).unwrap();
+        std::fs::set_permissions(&command, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let (status, row) = t.post("/api/v1/models/acp", &t.shell, json!({
+            "name":name,"command":command,"args":args,"allowTurns":true,
+        })).await;
+        assert_eq!(status, 200, "{name}: {row}");
+        let id = row["id"].as_str().unwrap().to_owned();
+        let (status, catalog) = t.post(&format!("/api/v1/models/acp/{id}/check"), &t.shell, json!({})).await;
+        assert_eq!(status, 200, "{name}: {catalog}");
+        assert_eq!(catalog["models"], json!([model]), "{name}");
+        let (status, row) = call("PATCH", t.url(&format!("/api/v1/models/acp/{id}")), Some(t.shell.clone()), Some(json!({"allowTurns":true}))).await;
+        assert_eq!(status, 200, "{name}: {row}");
+
+        let ask = |messages: Value| {
+            cap.call(CapCall {
+                actor: Actor::User,
+                app_id: None,
+                context: Context { workspace:"local:test".into(), account: None, org: None, project: None },
+                op:"complete".into(),
+                args: json!({"provider":id,"model":model,"messages":messages,"stream":false,"promptCacheKey":"conv-1"}),
+                constraints: Value::Null, env: t.host.env(),
+            })
+        };
+        let reply = |output: CapOutput| {
+            let CapOutput::Json(reply) = output else { panic!("expected a completed reply") };
+            reply
+        };
+        let first = reply(ask(json!([user("First")])).await.unwrap_or_else(|error| panic!("{name}: {error:?}")));
+        assert_eq!(first["text"], "Reply 1", "{name}");
+        let second = reply(ask(json!([user("First"), agent("Reply 1"), user("Second")])).await.unwrap_or_else(|error| panic!("{name}: {error:?}")));
+        assert_eq!(second["text"], "Reply 2", "{name}: the process kept from the first turn answers the second");
+
+        let seen = std::fs::read_to_string(home.join(format!("{name}.seen"))).unwrap();
+        let sent: Vec<(&str, String)> = seen.lines().map(|line| {
+            let (process, frame) = line.split_once(' ').unwrap();
+            let frame: Value = serde_json::from_str(frame).unwrap();
+            (process, frame.pointer(text_at).and_then(Value::as_str).unwrap_or_else(|| panic!("{name}: {frame}")).to_owned())
+        }).collect();
+        assert_eq!(sent.len(), 2, "{name}: {sent:?}");
+        assert_eq!(sent[0].0, sent[1].0, "{name}: one process for both turns");
+        assert!(sent[0].1.contains("First"), "{name}: {}", sent[0].1);
+        assert_eq!(sent[1].1, "Second", "{name}: a kept runtime is sent only what is new");
+        if name == "codex" {
+            // The thread's total was 20 and 4 by then. The turn is charged what it added.
+            assert_eq!(second["usage"]["inputTokens"], 10, "{second}");
+            assert_eq!(second["usage"]["outputTokens"], 2, "{second}");
+        }
+    }
+    t.host.stop().await.unwrap();
+}
+
+/// The same, against the agent CLIs installed on this machine and the accounts they are signed in to.
+/// `MINI_LIVE_RUNTIMES` lists what to run as `command[ arg…]=model`, separated by commas, for example
+/// `claude=haiku,codex app-server=gpt-5.4-mini`. The second turn sends only its own question, so only an
+/// agent that still has the first turn can answer it.
+#[cfg(unix)]
+#[tokio::test]
+#[ignore = "spends the person's own agent accounts: set MINI_LIVE_RUNTIMES and pass --ignored"]
+async fn live_registered_runtimes_remember_the_turn_before() {
+    use mini_host::caps_crate::model::ModelCap;
+    let listed = std::env::var("MINI_LIVE_RUNTIMES").expect("MINI_LIVE_RUNTIMES names the runtimes to run");
+    let t = start(false).await;
+    let cap = ModelCap::default();
+    let user = |text: &str| json!({"role":"user","content":text});
+    for (index, entry) in listed.split(',').enumerate() {
+        let (started, model) = entry.trim().split_once('=').expect("command[ arg…]=model");
+        let mut words = started.split_whitespace();
+        let command = words.next().expect("a command");
+        let args: Vec<&str> = words.collect();
+        let (status, row) = t.post("/api/v1/models/acp", &t.shell, json!({
+            "name":format!("Live {index}"),"command":command,"args":args,"allowTurns":true,
+        })).await;
+        assert_eq!(status, 200, "{started}: {row}");
+        let id = row["id"].as_str().unwrap().to_owned();
+        let (status, catalog) = t.post(&format!("/api/v1/models/acp/{id}/check"), &t.shell, json!({})).await;
+        assert_eq!(status, 200, "{started}: {catalog}");
+        println!("{started}: offers {}", catalog["models"]);
+        let (status, row) = call("PATCH", t.url(&format!("/api/v1/models/acp/{id}")), Some(t.shell.clone()), Some(json!({"allowTurns":true}))).await;
+        assert_eq!(status, 200, "{started}: {row}");
+
+        let ask = |messages: Value| {
+            let turn = cap.call(CapCall {
+                actor: Actor::User,
+                app_id: None,
+                context: Context { workspace:"local:test".into(), account: None, org: None, project: None },
+                op:"complete".into(),
+                args: json!({"provider":id,"model":model,"messages":messages,"stream":false,"promptCacheKey":"live"}),
+                constraints: Value::Null, env: t.host.env(),
+            });
+            async move {
+                let began = std::time::Instant::now();
+                let output = turn.await.unwrap_or_else(|error| panic!("{started}: {error:?}"));
+                let CapOutput::Json(reply) = output else { panic!("expected a completed reply") };
+                println!("{started} ({model}): {:?} in {:.1}s, usage {}", reply["text"], began.elapsed().as_secs_f32(), reply["usage"]);
+                reply["text"].as_str().unwrap().to_owned()
+            }
+        };
+        let first_ask = "Reply with the single word: marigold";
+        let first = ask(json!([user(first_ask)])).await;
+        assert!(first.to_lowercase().contains("marigold"), "{started}: {first}");
+        let second = ask(json!([
+            user(first_ask), json!({"role":"assistant","content":first}),
+            user("What single word did you just reply with? Reply with only that word."),
+        ])).await;
+        assert!(second.to_lowercase().contains("marigold"), "{started}: {second}");
+    }
+    t.host.stop().await.unwrap();
+}
+
+/// An ACP agent's own tool calls and plan reach the caller as chunks to show, in the order the agent sent them:
+/// cut to what a run displays, without another session's updates, and with the agent's stop reason unchanged.
+#[cfg(unix)]
+#[tokio::test]
+async fn registered_runtime_reports_its_own_tool_calls_and_plan() {
+    use mini_host::caps_crate::model::ModelCap;
+    let t = start(false).await;
+    let script = r#"
+update() { printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"%s","update":%s}}\n' "$1" "$2"; }
+while IFS= read -r frame; do
+  case "$frame" in
+    *'"method":"initialize"'*) printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}' ;;
+    *'"method":"session/new"'*) printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s","models":{"currentModelId":"shared","availableModels":[{"modelId":"shared"}]}}}' ;;
+    *'"method":"session/prompt"'*)
+      update s '{"sessionUpdate":"plan","entries":[{"content":"Read the notes","priority":"high","status":"in_progress"},{"content":"","priority":"low","status":"pending"},{"content":"Answer","priority":"low","status":"pending"}]}'
+      update s '{"sessionUpdate":"tool_call","toolCallId":"c1","title":"Read notes.txt","kind":"read","status":"pending"}'
+      update other '{"sessionUpdate":"tool_call","toolCallId":"c9","title":"Another session","kind":"execute","status":"pending"}'
+      update s '{"sessionUpdate":"tool_call_update","toolCallId":"c1","status":"completed","content":[{"type":"content","content":{"type":"text","text":"two lines"}},{"type":"diff","path":"notes.txt","oldText":"a","newText":"b"},{"type":"terminal","terminalId":"t1"}]}'
+      update s '{"sessionUpdate":"tool_call_update","status":"failed"}'
+      update s '{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Done."}}'
+      printf '%s\n' '{"jsonrpc":"2.0","id":4,"result":{"stopReason":"max_turn_requests"}}' ;;
+  esac
+done
+"#;
+    let (status, row) = t.post("/api/v1/models/acp", &t.shell, json!({
+        "name":"Agent","command":"/bin/sh","args":["-c",script,"test"],"allowTurns":true,
+    })).await;
+    assert_eq!(status, 200, "{row}");
+    let id = row["id"].as_str().unwrap().to_owned();
+    let (status, catalog) = t.post(&format!("/api/v1/models/acp/{id}/check"), &t.shell, json!({})).await;
+    assert_eq!(status, 200, "{catalog}");
+    let (status, row) = call("PATCH", t.url(&format!("/api/v1/models/acp/{id}")), Some(t.shell.clone()), Some(json!({"allowTurns":true}))).await;
+    assert_eq!(status, 200, "{row}");
+
+    let request = CapCall {
+        actor: Actor::User,
+        app_id: None,
+        context: Context { workspace:"local:test".into(), account: None, org: None, project: None },
+        op:"complete".into(),
+        args: json!({"provider":id,"model":"shared","messages":[{"role":"user","content":"What do my notes say?"}]}),
+        constraints: Value::Null, env: t.host.env(),
+    };
+    let CapOutput::Stream(stream) = ModelCap::default().call(request).await.unwrap() else { panic!("expected a stream") };
+    let chunks: Vec<Value> = stream.collect().await;
+    assert_eq!(chunks[..chunks.len() - 1], [
+        json!({"type":"agent_plan","entries":[{"text":"Read the notes","status":"in_progress"},{"text":"Answer","status":"pending"}]}),
+        json!({"type":"agent_tool","id":"c1","title":"Read notes.txt","kind":"read","status":"pending"}),
+        json!({"type":"agent_tool","id":"c1","status":"completed","text":"two lines\nChanged notes.txt"}),
+        json!({"type":"text","text":"Done."}),
+    ], "{chunks:?}");
+    let last = chunks.last().unwrap();
+    assert_eq!((&last["type"], &last["stopReason"]), (&json!("done"), &json!("max_turn_requests")));
+    t.host.stop().await.unwrap();
+}
+
+/// An ACP agent that asks before one of its own tool calls gets the person's answer, not a blanket
+/// `cancelled`: the question shows up as a Mini request, the agent is sent the option that matches the
+/// decision, "always allow" leaves no Mini rule behind, and a turn that is dropped withdraws its question.
+#[cfg(unix)]
+#[tokio::test]
+async fn registered_runtime_asks_the_person_before_its_own_tool_call() {
+    use mini_host::caps_crate::model::ModelCap;
+    let t = start(false).await;
+    // The agent names the tool call first, asks about it by id only, then says which answer it was sent.
+    let script = r#"
+update() { printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":%s}}\n' "$1"; }
+say() { update "{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"$1\"}}"; printf '%s\n' '{"jsonrpc":"2.0","id":4,"result":{"stopReason":"end_turn"}}'; }
+while IFS= read -r frame; do
+  case "$frame" in
+    *'"method":"initialize"'*) printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}' ;;
+    *'"method":"session/new"'*) printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s","models":{"currentModelId":"shared","availableModels":[{"modelId":"shared"}]}}}' ;;
+    *'"method":"session/prompt"'*)
+      update '{"sessionUpdate":"tool_call","toolCallId":"c1","title":"Delete notes.txt","kind":"delete","status":"pending"}'
+      printf '%s\n' '{"jsonrpc":"2.0","id":9,"method":"session/request_permission","params":{"sessionId":"s","toolCall":{"toolCallId":"c1"},"options":[{"optionId":"always","name":"Always","kind":"allow_always"},{"optionId":"once","name":"Yes","kind":"allow_once"},{"optionId":"no","name":"No","kind":"reject_once"}]}}' ;;
+    *'"optionId":"once"'*) say once ;;
+    *'"optionId":"always"'*) say always ;;
+    *'"optionId":"no"'*) say no ;;
+    *'"outcome":"cancelled"'*) say cancelled ;;
+  esac
+done
+"#;
+    let (status, row) = t.post("/api/v1/models/acp", &t.shell, json!({
+        "name":"Agent","command":"/bin/sh","args":["-c",script,"test"],"allowTurns":true,
+    })).await;
+    assert_eq!(status, 200, "{row}");
+    let id = row["id"].as_str().unwrap().to_owned();
+    let (status, catalog) = t.post(&format!("/api/v1/models/acp/{id}/check"), &t.shell, json!({})).await;
+    assert_eq!(status, 200, "{catalog}");
+    let (status, row) = call("PATCH", t.url(&format!("/api/v1/models/acp/{id}")), Some(t.shell.clone()), Some(json!({"allowTurns":true}))).await;
+    assert_eq!(status, 200, "{row}");
+
+    let turn = || async {
+        let request = CapCall {
+            actor: Actor::Agent { run_id: "run1".into(), app_id: "dev.mini.agent".into() },
+            app_id: Some("dev.mini.agent".into()),
+            context: Context { workspace:"local:test".into(), account: None, org: None, project: None },
+            op:"complete".into(),
+            args: json!({"provider":id,"model":"shared","messages":[{"role":"user","content":"Tidy my notes"}]}),
+            constraints: Value::Null, env: t.host.env(),
+        };
+        let CapOutput::Stream(stream) = ModelCap::default().call(request).await.unwrap() else { panic!("expected a stream") };
+        stream
+    };
+    let asked = || async {
+        for _ in 0..400 {
+            let (_, inbox) = t.get("/api/v1/requests?status=pending", &t.shell).await;
+            if let Some(request) = inbox.as_array().and_then(|all| all.first()) {
+                return request.clone();
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        panic!("the agent's question never reached the person");
+    };
+
+    for (decision, sent) in [("allow_once", "once"), ("allow_task", "always"), ("allow_always", "always"), ("deny", "no")] {
+        let stream = turn().await;
+        let request = asked().await;
+        assert_eq!(request["summary"], "Agent wants to use its own tool: Delete notes.txt", "{request}");
+        assert_eq!((&request["kind"], &request["risk"], &request["task"]), (&json!("action"), &json!("high"), &json!("run1")), "{request}");
+        assert_eq!(request["detail"]["agentOffers"], json!(["Always", "Yes", "No"]));
+        assert!(request.get("action").is_none() && request.get("capability").is_none(), "nothing of Mini's to allow: {request}");
+        let (status, decided) = t.post(&format!("/api/v1/requests/{}/decide", request["id"].as_str().unwrap()), &t.shell, json!({ "decision": decision })).await;
+        assert_eq!(status, 200, "{decided}");
+        let chunks: Vec<Value> = stream.collect().await;
+        assert!(chunks.contains(&json!({"type":"text","text":sent})), "{decision} should reach the agent as `{sent}`: {chunks:?}");
+        assert_eq!(chunks.last().unwrap()["stopReason"], "end_turn", "{chunks:?}");
+    }
+    let (status, rules) = t.get("/api/v1/rules", &t.shell).await;
+    assert_eq!((status, rules.as_array().map(Vec::len)), (200, Some(0)), "always allow is the agent's to keep, not a Mini rule: {rules}");
+
+    // A turn that goes away takes its question with it.
+    let stream = turn().await;
+    let request = asked().await;
+    drop(stream);
+    let mut status = json!("pending");
+    for _ in 0..400 {
+        if status != "pending" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+        status = t.get(&format!("/api/v1/requests/{}", request["id"].as_str().unwrap()), &t.shell).await.1["status"].clone();
+    }
+    assert_eq!(status, "expired", "a question nobody waits on leaves the inbox");
+    t.host.stop().await.unwrap();
+}
+
+/// A stopped turn is not just a killed process: the agent is told with `session/cancel`, a question it
+/// was still waiting on is answered `cancelled` first, and it gets a moment to act on both.
+#[cfg(unix)]
+#[tokio::test]
+async fn registered_runtime_is_told_when_its_turn_is_stopped() {
+    use mini_host::caps_crate::model::ModelCap;
+    let t = start(false).await;
+    let dir = tempfile::tempdir().unwrap();
+    // The agent starts work (asking first when `$2` is `ask`) and writes down every frame it is sent after that.
+    let script = r#"
+SEEN="$1"
+while IFS= read -r frame; do
+  case "$frame" in
+    *'"method":"initialize"'*) printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}' ;;
+    *'"method":"session/new"'*) printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s","models":{"currentModelId":"shared","availableModels":[{"modelId":"shared"}]}}}' ;;
+    *'"method":"session/prompt"'*)
+      printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Working"}}}}'
+      if [ "$2" = ask ]; then printf '%s\n' '{"jsonrpc":"2.0","id":9,"method":"session/request_permission","params":{"sessionId":"s","toolCall":{"toolCallId":"c1","title":"Delete notes.txt","kind":"delete"},"options":[{"optionId":"once","name":"Yes","kind":"allow_once"}]}}'; fi ;;
+    *)
+      printf '%s\n' "$frame" >> "$SEEN"
+      case "$frame" in *'"method":"session/cancel"'*) printf '%s\n' '{"jsonrpc":"2.0","id":4,"result":{"stopReason":"cancelled"}}' ;; esac ;;
+  esac
+done
+"#;
+    for mode in ["work", "ask"] {
+        let seen = dir.path().join(mode);
+        let (status, row) = t.post("/api/v1/models/acp", &t.shell, json!({
+            "name": format!("Agent {mode}"), "command":"/bin/sh", "args":["-c", script, "test", seen, mode], "allowTurns":true,
+        })).await;
+        assert_eq!(status, 200, "{row}");
+        let id = row["id"].as_str().unwrap().to_owned();
+        let (status, catalog) = t.post(&format!("/api/v1/models/acp/{id}/check"), &t.shell, json!({})).await;
+        assert_eq!(status, 200, "{catalog}");
+        let (status, row) = call("PATCH", t.url(&format!("/api/v1/models/acp/{id}")), Some(t.shell.clone()), Some(json!({"allowTurns":true}))).await;
+        assert_eq!(status, 200, "{row}");
+
+        let request = CapCall {
+            actor: Actor::Agent { run_id: format!("run-{mode}"), app_id: "dev.mini.agent".into() },
+            app_id: Some("dev.mini.agent".into()),
+            context: Context { workspace:"local:test".into(), account: None, org: None, project: None },
+            op:"complete".into(),
+            args: json!({"provider":id,"model":"shared","messages":[{"role":"user","content":"Tidy my notes"}]}),
+            constraints: Value::Null, env: t.host.env(),
+        };
+        let CapOutput::Stream(mut stream) = ModelCap::default().call(request).await.unwrap() else { panic!("expected a stream") };
+        assert_eq!(stream.next().await, Some(json!({"type":"text","text":"Working"})), "{mode}");
+        if mode == "ask" {
+            let mut pending = 0;
+            for _ in 0..400 {
+                pending = t.get("/api/v1/requests?status=pending", &t.shell).await.1.as_array().map_or(0, Vec::len);
+                if pending > 0 { break; }
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+            assert_eq!(pending, 1, "the agent's question never reached the person");
+        }
+        drop(stream);
+
+        let mut frames: Vec<Value> = Vec::new();
+        for _ in 0..200 {
+            let text = std::fs::read_to_string(&seen).unwrap_or_default();
+            frames = text.lines().filter_map(|line| serde_json::from_str(line).ok()).collect();
+            if frames.iter().any(|frame| frame["method"] == "session/cancel") { break; }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        let cancel = frames.last().filter(|frame| frame["method"] == "session/cancel")
+            .unwrap_or_else(|| panic!("{mode}: the agent was never told the turn was stopped: {frames:?}"));
+        assert_eq!(cancel["params"]["sessionId"], "s", "{mode}");
+        assert!(cancel.get("id").is_none(), "{mode}: a cancel is a notice, not a request");
+        if mode == "ask" {
+            assert_eq!(frames.len(), 2, "{frames:?}");
+            assert_eq!(frames[0], json!({"jsonrpc":"2.0","id":9,"result":{"outcome":{"outcome":"cancelled"}}}));
+        } else {
+            assert_eq!(frames.len(), 1, "{frames:?}");
+        }
+    }
+    t.host.stop().await.unwrap();
+}
+
 /// A decision made from the menu bar or the notch island is recorded with the request; an unknown surface is refused
 /// before anything is decided.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -1295,5 +1987,529 @@ async fn decide_records_the_surface() {
     let last = r["request"].as_str().unwrap().to_string();
     let (st, _) = t.post(&format!("/api/v1/requests/{last}/decide"), &ext, json!({ "decision": "allow_once", "via": "menubar" })).await;
     assert_eq!(st, 403);
+    t.host.stop().await.unwrap();
+}
+
+/// Asks the local host for `path` with browser `headers`; answers status, `Access-Control-Allow-Origin`
+/// and `Referrer-Policy`.
+async fn ask_local(t: &T, path: &str, headers: &[(&str, &str)]) -> (u16, Option<String>, Option<String>) {
+    let mut request = reqwest::Client::new().get(t.url(path));
+    for (name, value) in headers {
+        request = request.header(*name, *value);
+    }
+    let response = request.send().await.unwrap();
+    let header = |name: &str| response.headers().get(name).map(|v| v.to_str().unwrap().to_owned());
+    (response.status().as_u16(), header("access-control-allow-origin"), header("referrer-policy"))
+}
+
+const LOCAL_APP_FILE: &str = "/apps/dev.test.notes/1.0.0/ui/index.html";
+
+async fn with_notes() -> T {
+    let t = start(false).await;
+    let pkg = notes_pkg(&t.pkgs);
+    t.install(&pkg, json!({ "kind": "user" }), &[]).await;
+    t
+}
+
+#[tokio::test]
+async fn a_local_app_file_is_not_readable_from_another_sites_sandboxed_frame() {
+    let t = with_notes().await;
+    for headers in [
+        &[("origin", "null")][..],
+        &[("origin", "null"), ("referer", "https://evil.example/")],
+        &[("origin", "null"), ("referer", "http://127.0.0.1:1/")],
+    ] {
+        let (status, allow, _) = ask_local(&t, LOCAL_APP_FILE, headers).await;
+        assert_eq!(status, 403, "{headers:?}");
+        assert_eq!(allow, None, "{headers:?}");
+    }
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_local_app_file_is_not_included_by_a_cross_site_script() {
+    let t = with_notes().await;
+    let headers = [("sec-fetch-site", "cross-site"), ("referer", "https://evil.example/")];
+    assert_eq!(ask_local(&t, LOCAL_APP_FILE, &headers).await.0, 403);
+    let (status, ..) = ask_local(&t, LOCAL_APP_FILE, &[("sec-fetch-site", "cross-site")]).await;
+    assert_eq!(status, 403);
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_sandboxed_frame_of_the_local_shell_still_loads_its_app_file() {
+    let t = with_notes().await;
+    // The shell page frames the app with `referrerpolicy="no-referrer"`: a same-origin navigation.
+    let (status, _, policy) = ask_local(&t, LOCAL_APP_FILE, &[("sec-fetch-site", "same-origin")]).await;
+    assert_eq!(status, 200);
+    assert_eq!(policy.as_deref(), Some(mini_host::auth::APP_REFERRER_POLICY));
+    // The frame's own requests (an opaque frame: `cross-site`) load under the grant its page got
+    // (Task 19: the public path no longer serves a `cross-site` request, whatever its Referer).
+    let own = format!("{}/", t.base);
+    let headers = [("origin", "null"), ("referer", own.as_str()), ("sec-fetch-site", "cross-site")];
+    let grant = notes_grant_path(&t).await;
+    let (status, allow, _) = ask_local(&t, &grant, &headers).await;
+    assert_eq!(status, 200);
+    assert_eq!(allow.as_deref(), Some("null"));
+    assert_eq!(ask_local(&t, LOCAL_APP_FILE, &headers).await.0, 403);
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn the_local_shell_is_served_to_a_navigation_and_its_own_pages_only() {
+    let t = with_notes().await;
+    // A typed navigation or the desktop window's first load.
+    assert_eq!(ask_local(&t, "/", &[]).await.0, 200);
+    assert_eq!(ask_local(&t, "/", &[("sec-fetch-site", "none")]).await.0, 200);
+    let own = format!("{}/", t.base);
+    assert_eq!(ask_local(&t, "/", &[("referer", own.as_str())]).await.0, 200);
+    for headers in [
+        &[("sec-fetch-site", "cross-site")][..],
+        &[("origin", "null")],
+        &[("referer", "https://evil.example/")],
+    ] {
+        assert_eq!(ask_local(&t, "/", headers).await.0, 403, "{headers:?}");
+    }
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_made_up_token_does_not_open_a_local_app_file_to_another_site() {
+    let t = with_notes().await;
+    for page in [&[("origin", "null")][..], &[("origin", "null"), ("referer", "https://evil.example/")]] {
+        for path in [LOCAL_APP_FILE, "/"] {
+            let headers = [page, &[("authorization", "Bearer x")]].concat();
+            let (status, allow, _) = ask_local(&t, path, &headers).await;
+            assert_eq!(status, 403, "{path} {headers:?}");
+            if path == LOCAL_APP_FILE {
+                assert_eq!(allow, None, "{headers:?}");
+            }
+        }
+    }
+    t.host.stop().await.unwrap();
+}
+
+/// Asks the local host for `path` with browser `headers`, following no redirect: status, `Location`,
+/// `Content-Security-Policy`.
+async fn ask_local_once(t: &T, path: &str, headers: &[(&str, &str)]) -> (u16, Option<String>, Option<String>) {
+    let client = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).build().unwrap();
+    let mut request = client.get(t.url(path));
+    for (name, value) in headers {
+        request = request.header(*name, *value);
+    }
+    let response = request.send().await.unwrap();
+    let header = |name: &str| response.headers().get(name).map(|v| v.to_str().unwrap().to_owned());
+    (response.status().as_u16(), header("location"), header("content-security-policy"))
+}
+
+/// Sends `target` exactly as written (an HTTP client would normalise `..` and `%2e%2e`); the status.
+async fn raw_status(t: &T, target: &str) -> u16 {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let addr = t.base.trim_start_matches("http://");
+    let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
+    let request = format!("GET {target} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n");
+    stream.write_all(request.as_bytes()).await.unwrap();
+    let mut reply = String::new();
+    stream.read_to_string(&mut reply).await.unwrap();
+    reply.split(' ').nth(1).unwrap().parse().unwrap()
+}
+
+/// The grant path the shell's navigation to the notes app's page gets.
+async fn notes_grant_path(t: &T) -> String {
+    let (status, location, _) = ask_local_once(t, LOCAL_APP_FILE, &[("sec-fetch-site", "same-origin")]).await;
+    assert_eq!(status, 307);
+    location.unwrap()
+}
+
+/// The path the shell really navigates to names the package by `version~sha256` (`app_asset_selector`): its
+/// redirect is `no-store`, the grant covers exactly that selector (not the bare version, not another digest), the
+/// CSP names the grant path with it, and an ETag revalidation is answered `304` only under the live grant, never
+/// to a request the same-server rules refuse.
+#[tokio::test]
+async fn a_version_and_sha256_selector_is_served_under_a_grant_for_exactly_that_selector() {
+    async fn ask(t: &T, path: &str, headers: &[(&str, &str)]) -> reqwest::Response {
+        let client = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).build().unwrap();
+        let mut request = client.get(t.url(path));
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
+        request.send().await.unwrap()
+    }
+    fn header(response: &reqwest::Response, name: &str) -> Option<String> {
+        response.headers().get(name).map(|v| v.to_str().unwrap().to_owned())
+    }
+    let t = start(false).await;
+    let installed = t.install(&notes_pkg(&t.pkgs), json!({ "kind": "user" }), &[]).await;
+    let sha = installed["sha256"].as_str().unwrap().to_owned();
+    let public = format!("/apps/dev.test.notes/1.0.0~{sha}/ui/index.html");
+
+    let redirect = ask(&t, &public, &[("sec-fetch-site", "same-origin")]).await;
+    assert_eq!(redirect.status(), 307);
+    assert_eq!(header(&redirect, "cache-control").as_deref(), Some("no-store"));
+    let granted = header(&redirect, "location").unwrap();
+    assert!(granted.starts_with("/_grant/") && granted.ends_with(&public), "{granted}");
+
+    let served = ask(&t, &granted, &[]).await;
+    assert_eq!(served.status(), 200);
+    let csp = header(&served, "content-security-policy").unwrap();
+    let own = granted.strip_suffix("ui/index.html").unwrap();
+    assert!(csp.contains(&format!("{}{own}", t.base)), "{csp}");
+    assert!(!csp.contains(&format!("{}/apps/", t.base)), "{csp}");
+    let etag = header(&served, "etag").unwrap();
+    assert_eq!(ask(&t, &granted, &[("if-none-match", &etag)]).await.status(), 304);
+
+    let other_digest = "0".repeat(64);
+    for selector in ["1.0.0".to_owned(), format!("1.0.0~{other_digest}")] {
+        let elsewhere = granted.replace(&format!("1.0.0~{sha}"), &selector);
+        let response = ask(&t, &elsewhere, &[("if-none-match", "*")]).await;
+        assert_eq!(response.status(), 403, "{elsewhere}");
+        assert!(header(&response, "etag").is_none(), "{elsewhere}");
+    }
+    let refusals: [&[(&str, &str)]; 3] = [
+        &[("sec-fetch-site", "cross-site"), ("if-none-match", &etag)],
+        &[("origin", "null"), ("if-none-match", &etag)],
+        &[("referer", "https://evil.example/"), ("if-none-match", "*")],
+    ];
+    for headers in refusals {
+        let response = ask(&t, &public, headers).await;
+        assert_eq!(response.status(), 403, "{headers:?}");
+        assert!(header(&response, "etag").is_none(), "{headers:?}");
+    }
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn an_app_frame_cannot_get_another_apps_file() {
+    let t = with_notes().await;
+    // A second installed app, whose real file the shell itself can open.
+    let other = simple_pkg(&t.pkgs, "dev.test.other", json!([]));
+    t.install(&other, json!({ "kind": "user" }), &[]).await;
+    const OTHER_APP_FILE: &str = "/apps/dev.test.other/0.1.0/ui/index.html";
+    let (status, location, _) = ask_local_once(&t, OTHER_APP_FILE, &[("sec-fetch-site", "same-origin")]).await;
+    assert_eq!(status, 307);
+    let opened = ask_local_once(&t, &location.unwrap(), &[("origin", "null"), ("sec-fetch-site", "cross-site")]).await;
+    assert_eq!(opened.0, 200, "the file exists and the shell's grant opens it");
+    // A sandboxed app frame says `cross-site` or `same-site`, with a Referer that is the origin only.
+    let own = format!("{}/", t.base);
+    for site in ["cross-site", "same-site"] {
+        let headers = [("origin", "null"), ("referer", own.as_str()), ("sec-fetch-site", site)];
+        let (status, location, csp) = ask_local_once(&t, OTHER_APP_FILE, &headers).await;
+        assert_eq!(status, 403, "{site}");
+        assert_eq!((location, csp), (None, None), "{site}");
+    }
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn an_app_frame_cannot_get_a_grant_by_naming_its_own_app() {
+    let t = with_notes().await;
+    let page = format!("{}{LOCAL_APP_FILE}", t.base);
+    for referer in [format!("{}/", t.base), page] {
+        let headers = [("origin", "null"), ("referer", referer.as_str()), ("sec-fetch-site", "cross-site")];
+        let (status, location, _) = ask_local_once(&t, LOCAL_APP_FILE, &headers).await;
+        assert_eq!(status, 403, "{referer}");
+        assert_eq!(location, None, "{referer}");
+    }
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn the_shell_frame_navigation_gets_a_grant_and_the_frame_loads_its_own_files() {
+    let t = with_notes().await;
+    for site in ["same-origin", "none"] {
+        let (status, location, _) = ask_local_once(&t, LOCAL_APP_FILE, &[("sec-fetch-site", site)]).await;
+        assert_eq!(status, 307, "{site}");
+        assert!(location.unwrap().starts_with("/_grant/"), "{site}");
+    }
+    // Every navigation gets a fresh grant.
+    assert_ne!(notes_grant_path(&t).await, notes_grant_path(&t).await);
+    // The opaque frame then asks under the grant path with nothing to say who it is.
+    let grant = notes_grant_path(&t).await;
+    let headers = [("origin", "null"), ("sec-fetch-site", "cross-site")];
+    let (status, _, csp) = ask_local_once(&t, &grant, &headers).await;
+    assert_eq!(status, 200);
+    let csp = csp.unwrap();
+    let own = grant.strip_suffix("ui/index.html").unwrap();
+    let port = local_port(&t);
+    assert!(csp.contains(&format!("img-src 'self' data: blob: http://127.0.0.1:{port}{own}")), "{csp}");
+    assert!(csp.contains(&format!("http://127.0.0.1:{port}{own}")), "{csp}");
+    // Images: the own path and the icon endpoint, not the host.
+    let (img, _) = csp.split_once("; connect-src").unwrap();
+    assert!(img.contains(&format!("http://127.0.0.1:{port}/api/v1/apps/")), "{csp}");
+    assert!(!img.contains(&format!("http://127.0.0.1:{port} ")), "{csp}");
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_grant_for_one_app_does_not_open_another() {
+    let t = with_notes().await;
+    let grant = notes_grant_path(&t).await;
+    let own = grant.strip_suffix("ui/index.html").unwrap().to_owned();
+    assert_eq!(raw_status(&t, &format!("{own}ui/index.html")).await, 200);
+    let (base, _) = own.split_once("/apps/").unwrap();
+    for target in [
+        format!("{base}/apps/dev.test.notes/1.0.01/ui/index.html"),
+        format!("{base}/apps/dev.test.notes/1.0/ui/index.html"),
+        format!("{base}/apps/dev.test.other/1.0.0/main.js"),
+        format!("{own}../../other/1.0.0/main.js"),
+        format!("{own}%2e%2e/%2e%2e/other/1.0.0/main.js"),
+        format!("{own}%2E%2E%2fother/1.0.0/main.js"),
+        format!("{own}ui/..%2f..%2f..%2fother/1.0.0/main.js"),
+        format!("{base}/apps/dev.test.notes/%2e%2e/dev.test.other/1.0.0/main.js"),
+        format!("{base}x/apps/dev.test.notes/1.0.0/ui/index.html"),
+        "/_grant/not-a-grant/apps/dev.test.notes/1.0.0/ui/index.html".to_owned(),
+    ] {
+        assert_eq!(raw_status(&t, &target).await, 403, "{target}");
+    }
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_browser_without_fetch_metadata_keeps_the_old_rule() {
+    let t = with_notes().await;
+    let own = format!("{}/", t.base);
+    // The old rule: no headers (typed, or the first load) and an own Referer pass.
+    for headers in [&[][..], &[("referer", own.as_str())], &[("origin", "null"), ("referer", own.as_str())]] {
+        let (status, location, _) = ask_local_once(&t, LOCAL_APP_FILE, headers).await;
+        assert_eq!(status, 307, "{headers:?}");
+        assert!(location.unwrap().starts_with("/_grant/"), "{headers:?}");
+    }
+    // And what it refused stays refused, whatever the browser sends.
+    for headers in [
+        &[("origin", "null")][..],
+        &[("referer", "https://evil.example/")],
+        &[("origin", "null"), ("referer", "https://evil.example/")],
+    ] {
+        let (status, location, _) = ask_local_once(&t, LOCAL_APP_FILE, headers).await;
+        assert_eq!((status, location), (403, None), "{headers:?}");
+    }
+    t.host.stop().await.unwrap();
+}
+
+/// Asks the local host for `path` as if the browser had reached it under `host` (`Host` and, as a
+/// page there would, `Referer`); answers status and body.
+async fn ask_local_as(t: &T, path: &str, host: &str) -> (u16, String) {
+    let response = reqwest::Client::new()
+        .get(t.url(path))
+        .header("host", host)
+        .header("referer", format!("http://{host}/"))
+        .header("sec-fetch-site", "same-origin")
+        .send()
+        .await
+        .unwrap();
+    (response.status().as_u16(), response.text().await.unwrap())
+}
+
+/// The local host's port.
+fn local_port(t: &T) -> &str {
+    t.base.rsplit_once(':').unwrap().1
+}
+
+/// `Host` values a page rebound to 127.0.0.1 (or reaching it some other way) sends: any name but
+/// this server's own.
+fn rebound_names(t: &T) -> Vec<String> {
+    let port = local_port(t);
+    vec![format!("evil.example:{port}"), "evil.example".into(), "127.0.0.1:1".into(), format!("relay.test:{port}")]
+}
+
+#[tokio::test]
+async fn a_rebound_host_name_gets_no_local_app_file() {
+    let t = with_notes().await;
+    for host in rebound_names(&t) {
+        let (status, body) = ask_local_as(&t, LOCAL_APP_FILE, &host).await;
+        assert_eq!((status, body.as_str()), (403, mini_host::auth::NOT_OWN_NAME), "{host}");
+    }
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_rebound_host_name_gets_no_shell_file() {
+    let t = with_notes().await;
+    for host in rebound_names(&t) {
+        for path in ["/", "/assets/index.js", "/settings"] {
+            let (status, body) = ask_local_as(&t, path, &host).await;
+            assert_eq!((status, body.as_str()), (403, mini_host::auth::NOT_OWN_NAME), "{host} {path}");
+        }
+    }
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test]
+async fn the_loopback_host_still_loads_the_shell_and_its_app_files() {
+    let t = with_notes().await;
+    let port = local_port(&t);
+    for host in [format!("127.0.0.1:{port}"), format!("localhost:{port}"), format!("[::1]:{port}")] {
+        assert_eq!(ask_local_as(&t, "/", &host).await.0, 200, "{host}");
+        assert_eq!(ask_local_as(&t, LOCAL_APP_FILE, &host).await.0, 200, "{host}");
+    }
+    t.host.stop().await.unwrap();
+}
+
+#[cfg(unix)]
+fn pid_alive(pid: u32) -> bool {
+    std::process::Command::new("kill")
+        .args(["-0", &pid.to_string()])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
+}
+
+#[cfg(unix)]
+async fn wait_pty_ended(t: &T, pty_id: &str, pid: u32) {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        let (_, list) = t.get("/api/v1/sessions", &t.shell).await;
+        let listed = list.as_array().unwrap().iter().any(|s| s["id"] == pty_id);
+        if !listed && !pid_alive(pid) {
+            return;
+        }
+        assert!(tokio::time::Instant::now() < deadline, "PTY {pty_id} (pid {pid}) still alive/listed");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn uninstall_teardown_is_scope_aware() {
+    const APP: &str = "dev.test.uninst";
+    let dir = tempfile::tempdir().unwrap();
+    let worker = HangWorker::for_app(APP);
+    let host = HostBuilder::new(dir.path().join("profile"))
+        .memory_keystore()
+        .port(0)
+        .capabilities(mini_host::default_capabilities())
+        .worker(Arc::new(worker))
+        .ui_dir(None)
+        .build()
+        .unwrap()
+        .serve()
+        .await
+        .unwrap();
+    let (base, shell) = (host.url(), host.shell_token.clone());
+    let pkgs = dir.path().join("pkgs");
+    std::fs::create_dir_all(&pkgs).unwrap();
+    let t = T { _dir: dir, host, base, shell, pkgs };
+
+    let manifest = json!({
+        "schema": "mini.app/v1", "id": APP, "name": "Uninst", "version": "0.1.0",
+        "publisher": {"id": "test", "name": "Test"},
+        "entry": {"ui": "ui/index.html", "worker": "worker.js"},
+        "views": [{"id": "main", "title": "Uninst", "slots": ["pane"]}],
+        "actions": [
+            {"id": "uninst.hang.v1", "title": "Hang", "sideEffect": "none", "handler": "worker"},
+            {"id": "uninst.ui.v1", "title": "UI", "sideEffect": "none", "handler": "ui"}
+        ],
+        "capabilities": [{"id": "storage.kv"}, {"id": "host.pty", "reason": "Shell"}],
+        "settings": [{"key": "mode", "type": "string", "title": "Mode", "default": "a"}]
+    });
+    let pkg = build_pkg(&t.pkgs, "uninst", &[("manifest.json", manifest.to_string()), ("ui/index.html", "<p>u</p>".into()), ("worker.js", "export default {}".into())]);
+
+    // 1. Single-scope normal uninstall ends PTY child, worker call, UI invocation, and token.
+    t.install(&pkg, json!({ "kind": "user" }), &["host.pty"]).await;
+    let tk1 = t.app_token(APP).await;
+    let mut ws = t.ws(&t.shell).await;
+    let (st, p1) = t.post("/api/v1/cap/host.pty/spawn", &tk1, json!({ "shell": "/bin/sleep", "args": ["60"], "cols": 80, "rows": 24 })).await;
+    assert_eq!(st, 200, "{p1}");
+    let pty1_id = p1["id"].as_str().unwrap().to_string();
+    let pty1_pid = p1["pid"].as_u64().unwrap() as u32;
+    assert!(pid_alive(pty1_pid));
+
+    let hang = {
+        let (url, shell) = (t.url("/api/v1/actions/invoke"), t.shell.clone());
+        tokio::spawn(async move { call("POST", url, Some(shell), Some(json!({ "action": "uninst.hang.v1", "input": {} }))).await })
+    };
+    let ui = {
+        let (url, shell) = (t.url("/api/v1/actions/invoke"), t.shell.clone());
+        tokio::spawn(async move { call("POST", url, Some(shell), Some(json!({ "action": "uninst.ui.v1", "input": {} }))).await })
+    };
+    next_event(&mut ws, |e| e["type"] == "action.ui_invoke").await;
+    tokio::time::sleep(Duration::from_millis(150)).await;
+
+    let (st, r) = t.delete(&format!("/api/v1/apps/{APP}"), &t.shell).await;
+    assert_eq!(st, 200, "{r}");
+    for j in [hang, ui] {
+        let (st, r) = j.await.unwrap();
+        assert_eq!(st, 409, "{r}");
+        assert_eq!(r["error"]["code"], "conflict");
+    }
+    wait_pty_ended(&t, &pty1_id, pty1_pid).await;
+    assert_eq!(t.get(&format!("/api/v1/apps/{APP}/settings"), &tk1).await.0, 401);
+
+    // 2. Multi-scope: removing an unrelated or shadowed scope keeps the active effective install intact.
+    let (_, ctx) = t.get("/api/v1/contexts", &t.shell).await;
+    let ws1 = ctx["active"]["workspace"].as_str().unwrap().to_string();
+    let (st, ws2_res) = t.post("/api/v1/local/workspaces", &t.shell, json!({ "name": "Other" })).await;
+    assert_eq!(st, 200, "{ws2_res}");
+    let ws2 = ws2_res["id"].as_str().unwrap().to_string();
+
+    t.install(&pkg, json!({ "kind": "user" }), &["host.pty"]).await;
+    t.install(&pkg, json!({ "kind": "workspace", "id": ws1 }), &["host.pty"]).await;
+    t.install(&pkg, json!({ "kind": "workspace", "id": ws2 }), &["host.pty"]).await;
+
+    let tk_ws1 = t.app_token(APP).await;
+    let (st, p2) = t.post("/api/v1/cap/host.pty/spawn", &tk_ws1, json!({ "shell": "/bin/sleep", "args": ["60"], "cols": 80, "rows": 24 })).await;
+    assert_eq!(st, 200, "{p2}");
+    let pty2_id = p2["id"].as_str().unwrap().to_string();
+    let pty2_pid = p2["pid"].as_u64().unwrap() as u32;
+    assert!(pid_alive(pty2_pid));
+
+    // Uninstalling another workspace's copy leaves ws1's active PTY and token alive.
+    let (st, r) = t.delete(&format!("/api/v1/apps/{APP}?scope=workspace:{ws2}"), &t.shell).await;
+    assert_eq!(st, 200, "{r}");
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(pid_alive(pty2_pid), "unrelated workspace uninstall must not kill active ws1 PTY");
+    assert_eq!(t.get(&format!("/api/v1/apps/{APP}/settings"), &tk_ws1).await.0, 200);
+
+    // Uninstalling the shadowed user copy leaves overriding ws1's active PTY and token alive.
+    let (st, r) = t.delete(&format!("/api/v1/apps/{APP}?scope=user"), &t.shell).await;
+    assert_eq!(st, 200, "{r}");
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(pid_alive(pty2_pid), "shadowed user uninstall must not kill overriding ws1 PTY");
+    assert_eq!(t.get(&format!("/api/v1/apps/{APP}/settings"), &tk_ws1).await.0, 200);
+
+    // 3. Removing the active overriding scope tears down its runtime while keeping the fallback healthy.
+    t.install(&pkg, json!({ "kind": "user" }), &["host.pty"]).await;
+    let (st, r) = t.delete(&format!("/api/v1/apps/{APP}"), &t.shell).await;
+    assert_eq!(st, 200, "{r}");
+    assert_eq!(r["scope"]["kind"], "workspace");
+    wait_pty_ended(&t, &pty2_id, pty2_pid).await;
+    assert_eq!(t.get(&format!("/api/v1/apps/{APP}/settings"), &tk_ws1).await.0, 401);
+
+    let (_, apps) = t.get("/api/v1/apps?context=current", &t.shell).await;
+    let fallback = apps.as_array().unwrap().iter().find(|a| a["id"] == APP).expect("user fallback visible");
+    assert_eq!(fallback["scope"]["kind"], "user");
+    let tk_user = t.app_token(APP).await;
+    assert_eq!(t.get(&format!("/api/v1/apps/{APP}/settings"), &tk_user).await.0, 200);
+    let (st, p3) = t.post("/api/v1/cap/host.pty/spawn", &tk_user, json!({ "shell": "/bin/sleep", "args": ["60"], "cols": 80, "rows": 24 })).await;
+    assert_eq!(st, 200, "{p3}");
+    let pty3_id = p3["id"].as_str().unwrap().to_string();
+    let pty3_pid = p3["pid"].as_u64().unwrap() as u32;
+    assert!(pid_alive(pty3_pid));
+
+    // Clean up fallback user install and verify last non-active workspace install cleans up on removal.
+    let (st, _) = t.delete(&format!("/api/v1/apps/{APP}?scope=user"), &t.shell).await;
+    assert_eq!(st, 200);
+    wait_pty_ended(&t, &pty3_id, pty3_pid).await;
+
+    let (st, _) = t.put("/api/v1/contexts/active", &t.shell, json!({ "workspace": ws2 })).await;
+    assert_eq!(st, 200);
+    t.install(&pkg, json!({ "kind": "workspace", "id": ws2 }), &["host.pty"]).await;
+    let tk_ws2 = t.app_token(APP).await;
+    let (st, p4) = t.post("/api/v1/cap/host.pty/spawn", &tk_ws2, json!({ "shell": "/bin/sleep", "args": ["60"], "cols": 80, "rows": 24 })).await;
+    assert_eq!(st, 200, "{p4}");
+    let pty4_id = p4["id"].as_str().unwrap().to_string();
+    let pty4_pid = p4["pid"].as_u64().unwrap() as u32;
+    assert!(pid_alive(pty4_pid));
+
+    // Switch away to ws1 (no install visible), then remove the last remaining install in ws2.
+    let (st, _) = t.put("/api/v1/contexts/active", &t.shell, json!({ "workspace": ws1 })).await;
+    assert_eq!(st, 200);
+    let (st, r) = t.delete(&format!("/api/v1/apps/{APP}?scope=workspace:{ws2}"), &t.shell).await;
+    assert_eq!(st, 200, "{r}");
+    wait_pty_ended(&t, &pty4_id, pty4_pid).await;
+    assert_eq!(t.get(&format!("/api/v1/apps/{APP}/settings"), &tk_ws2).await.0, 401);
+
     t.host.stop().await.unwrap();
 }

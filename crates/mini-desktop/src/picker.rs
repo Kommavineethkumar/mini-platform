@@ -130,10 +130,19 @@ pub fn pick_in(ns: Option<objc2::rc::Retained<objc2_app_kit::NSWindow>>, multipl
     use block2::RcBlock;
     use objc2::rc::Retained;
     use objc2_app_kit::{NSModalResponse, NSModalResponseOK, NSOpenPanel};
+    use objc2::{msg_send, ClassType as _};
     use objc2_foundation::{MainThreadMarker, NSArray, NSString};
     use std::cell::RefCell;
-    let Some(mtm) = MainThreadMarker::new() else { return done(Vec::new()) };
-    let panel = NSOpenPanel::openPanel(mtm);
+    if MainThreadMarker::new().is_none() {
+        return done(Vec::new());
+    }
+    // Not `NSOpenPanel::openPanel`: the generated binding panics when macOS returns nil, and that panic aborts
+    // the app when it happens inside a WebKit callback.
+    // SAFETY: `+[NSOpenPanel openPanel]` takes nothing and is sent on the main thread (checked above).
+    let Some(panel) = panel_or_retry::<Retained<NSOpenPanel>>(|| unsafe { msg_send![NSOpenPanel::class(), openPanel] }) else {
+        tracing::warn!("macOS gave no file chooser (NSOpenPanel openPanel returned nil twice), so the pick is cancelled");
+        return done(Vec::new());
+    };
     panel.setCanChooseFiles(true);
     panel.setCanChooseDirectories(directories);
     panel.setAllowsMultipleSelection(multiple);
@@ -164,6 +173,13 @@ pub fn pick_in(ns: Option<objc2::rc::Retained<objc2_app_kit::NSWindow>>, multipl
         Some(w) => panel.beginSheetModalForWindow_completionHandler(w, &handler),
         None => panel.beginWithCompletionHandler(&handler),
     }
+}
+
+/// macOS can hand back no open panel (`+[NSOpenPanel openPanel]` is nil when its out-of-process panel service
+/// does not answer). Ask once more; `None` when the second try comes back empty too.
+#[cfg(any(target_os = "macos", test))]
+fn panel_or_retry<T>(mut make: impl FnMut() -> Option<T>) -> Option<T> {
+    make().or_else(make)
 }
 
 // ------------------------------------------------------------------------------------------------ Windows
@@ -245,5 +261,30 @@ mod tests {
         // Odd entries never become patterns.
         let f = filter_for(&l(&[".a;b", ".x*y", "image/png;evil"]));
         assert!(f.extensions.is_empty() && f.mime.is_empty(), "{f:?}");
+    }
+
+    #[test]
+    fn a_panel_on_the_first_try_is_asked_for_once() {
+        let mut calls = 0;
+        assert_eq!(panel_or_retry(|| { calls += 1; Some("panel") }), Some("panel"));
+        assert_eq!(calls, 1);
+    }
+
+    #[test]
+    fn no_panel_asks_once_more() {
+        let mut calls = 0;
+        let got = panel_or_retry(|| {
+            calls += 1;
+            (calls == 2).then_some("panel")
+        });
+        assert_eq!(got, Some("panel"));
+        assert_eq!(calls, 2);
+    }
+
+    #[test]
+    fn no_panel_twice_gives_up_after_the_second_try() {
+        let mut calls = 0;
+        assert_eq!(panel_or_retry(|| { calls += 1; None::<&str> }), None);
+        assert_eq!(calls, 2);
     }
 }

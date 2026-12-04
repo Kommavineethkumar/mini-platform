@@ -1,12 +1,58 @@
 // pdf.js document -> PageInput[] for the reading model, plus the PDF's own outline resolved to page numbers.
-import type { PdfDocument, PdfPage, PdfTextContent } from "../pdf";
+import { pageOfDest } from "../dest";
+import { pageItemsOf, type PageItems, type PdfDocument, type PdfPage, type PdfTextContent } from "../pdf";
 import { buildModel, type ModelPage, type PageInput, type ReadingModel, type TextRun } from "./model";
 import type { PdfOutlineNode } from "./queries";
 
+/** How long a page waits for fonts pdf.js has not handed over yet once its operator list is in. Fonts normally arrive
+ *  within milliseconds (the main thread binds the font face after the worker sends it); this only caps a font that never
+ *  comes, which is then remembered, so a document pays it at most once per such font. */
+export const FONT_WAIT_MS = 1000;
+
+/** Per document: font ids still unresolved after their page's operator list was loaded. Weak, so it goes with the document. */
+const unresolvable = new WeakMap<PdfDocument, Set<string>>();
+
+const hasFont = (page: PdfPage, id: string): boolean => { try { return page.commonObjs.has(id); } catch { return false; } };
+
+/** Resolves once every id is in `commonObjs`, or after `FONT_WAIT_MS`, whichever comes first. */
+function waitForFonts(page: PdfPage, ids: string[]): Promise<void> {
+  return new Promise<void>((resolve) => {
+    let left = ids.length;
+    const timer = setTimeout(resolve, FONT_WAIT_MS);
+    const one = () => { if (--left === 0) { clearTimeout(timer); resolve(); } };
+    for (const id of ids) {
+      try { page.commonObjs.get(id, one); } catch { /* cannot wait for this one: the timer ends the wait */ }
+    }
+  });
+}
+
+/**
+ * Make the fonts the text uses available in `commonObjs`, so their names do not depend on whether the page was drawn
+ * (drawing is the other thing that loads them). Fonts are shared across a document's pages, so only a page that
+ * introduces a font loads its operator list; the operator list cache is separate from drawing's, so a draw of the same
+ * page is neither cancelled nor restarted.
+ */
+async function loadFonts(doc: PdfDocument, page: PdfPage, ids: Set<string>): Promise<void> {
+  let known = unresolvable.get(doc);
+  const missing = [...ids].filter((id) => !hasFont(page, id) && !known?.has(id));
+  if (!missing.length) return;
+  try { await page.getOperatorList(); } catch { return; } // the CSS family stands in for this page; a later page may load them
+  const still = missing.filter((id) => !hasFont(page, id));
+  if (still.length) await waitForFonts(page, still);
+  for (const id of still) {
+    if (hasFont(page, id)) continue;
+    if (!known) unresolvable.set(doc, (known = new Set()));
+    known.add(id);
+  }
+}
+
 /** Real font names, which are what bold/italic/mono detection reads (the item's own `fontName` is an opaque id like "g_d0_f1"). */
-function resolveFontNames(page: PdfPage, tc: PdfTextContent): Map<string, string> {
+async function resolveFontNames(doc: PdfDocument, page: PdfPage, tc: PdfTextContent): Promise<Map<string, string>> {
   const out = new Map<string, string>();
-  for (const id of new Set(tc.items.map((i) => i.fontName).filter((n): n is string => !!n))) {
+  const ids = new Set(tc.items.map((i) => i.fontName).filter((n): n is string => !!n));
+  if (!ids.size) return out;
+  await loadFonts(doc, page, ids);
+  for (const id of ids) {
     let name = "";
     try { if (page.commonObjs.has(id)) name = page.commonObjs.get(id).name ?? ""; } catch { /* font not loaded: fall back to the CSS family */ }
     const family = tc.styles?.[id]?.fontFamily ?? "";
@@ -16,22 +62,30 @@ function resolveFontNames(page: PdfPage, tc: PdfTextContent): Map<string, string
 }
 
 export async function extractPage(doc: PdfDocument, n: number, labels: string[] | null): Promise<PageInput> {
+  return (await readPage(doc, n, labels)).input;
+}
+
+/** One page read once: what the reading model takes, and the same text content as find's items. */
+async function readPage(doc: PdfDocument, n: number, labels: string[] | null): Promise<{ input: PageInput; items: PageItems }> {
   const page = await doc.getPage(n);
   try {
     const tc = await page.getTextContent();
+    const pageItems = pageItemsOf(tc);
     const viewport = page.getViewport({ scale: 1 });
-    const names = resolveFontNames(page, tc);
+    const names = await resolveFontNames(doc, page, tc);
     const items: TextRun[] = [];
     for (const it of tc.items) {
       if (typeof it.str !== "string" || !it.transform) continue;
       items.push({ str: it.str, transform: it.transform, width: it.width ?? 0, ...(it.dir ? { dir: it.dir } : {}), ...(it.fontName ? { fontName: names.get(it.fontName) ?? it.fontName } : {}) });
     }
-    return { pageNumber: n, label: labels?.[n - 1] || String(n), width: viewport.width, height: viewport.height, items };
+    return { input: { pageNumber: n, label: labels?.[n - 1] || String(n), width: viewport.width, height: viewport.height, items }, items: pageItems };
   } finally { page.cleanup(); }
 }
 
 export interface ExtractOptions {
   onProgress?: (done: number, total: number) => void;
+  /** Called with each page's text items as that page is read (pages come in reading order, not 1..n), before its `onProgress`. */
+  onItems?: (page: number, items: PageItems) => void;
   isCancelled?: () => boolean;
   /** 1-based page the person is on: its neighbourhood is read first. */
   startPage?: number;
@@ -68,7 +122,9 @@ export async function extractModel(doc: PdfDocument, opts: ExtractOptions = {}):
   const preview = !!opts.onPreview && doc.numPages >= PREVIEW_MIN_PAGES;
   for (let i = 0; i < order.length; i++) {
     if (opts.isCancelled?.()) return null;
-    have.set(order[i]!, await extractPage(doc, order[i]!, labels));
+    const read = await readPage(doc, order[i]!, labels);
+    have.set(order[i]!, read.input);
+    opts.onItems?.(order[i]!, read.items);
     opts.onProgress?.(i + 1, doc.numPages);
     if (preview && i + 1 === PREVIEW_PAGES) opts.onPreview!(previewModel(have, doc.numPages, labels));
     if ((i + 1) % 4 === 0) await new Promise((r) => setTimeout(r, 0));
@@ -82,19 +138,11 @@ export async function loadOutline(doc: PdfDocument, limit = 600): Promise<PdfOut
   let raw: Awaited<ReturnType<PdfDocument["getOutline"]>> = null;
   try { raw = await doc.getOutline(); } catch { return []; }
   let budget = limit;
-  const pageOf = async (dest: string | unknown[] | null): Promise<number | null> => {
-    try {
-      const explicit = typeof dest === "string" ? await doc.getDestination(dest) : dest;
-      const ref = Array.isArray(explicit) ? explicit[0] : null;
-      if (ref === null || ref === undefined) return null;
-      return typeof ref === "number" ? ref + 1 : (await doc.getPageIndex(ref)) + 1;
-    } catch { return null; }
-  };
   const walk = async (nodes: NonNullable<typeof raw>): Promise<PdfOutlineNode[]> => {
     const out: PdfOutlineNode[] = [];
     for (const n of nodes) {
       if (budget-- <= 0) break;
-      out.push({ title: n.title, page: await pageOf(n.dest), ...(n.items?.length ? { items: await walk(n.items) } : {}) });
+      out.push({ title: n.title, page: await pageOfDest(doc, n.dest), ...(n.items?.length ? { items: await walk(n.items) } : {}) });
     }
     return out;
   };

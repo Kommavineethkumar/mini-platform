@@ -51,10 +51,10 @@ function setup() {
   const m = createPopupManager(env);
   const page = new Node_("page", body);
   const trigger = new Node_("trigger", page);
-  const open = (name = "menu") => {
+  const open = (name = "menu", backdrop = false) => {
     const el = new Node_(name);
     const reasons: PopupReason[] = [];
-    const release = m.open({ el, label: name, close: (r) => reasons.push(r) });
+    const release = m.open({ el, label: name, backdrop, close: (r) => reasons.push(r) });
     return { el, reasons, release, item: new Node_("item", el) };
   };
   return { m, win, fire, advance, open, body, page, trigger, doc: d };
@@ -90,6 +90,95 @@ describe("popup manager: every way a menu ends", () => {
     const a = s.open();
     s.fire("blur", {}, s.win);
     expect(a.reasons).toEqual(["blur"]);
+  });
+
+  // Task 9b: an app frame that focuses itself while it starts (the Editor, the Terminal) blurs the shell's window with
+  // the frame as the active element. Nobody pressed anything: the menu stays and the keyboard comes back to it.
+  // A backdropped pop-up (a Popover: the workspace menu) covers the frames, so a person's click lands on the backdrop and
+  // focus reaching a frame without a recent Tab is the app's own doing. A pop-up without a backdrop (the Appearance panel)
+  // cannot tell a click into a frame from that, so it closes as before (ruling 22).
+  describe("focus moving into an app's frame", () => {
+    class Frame extends Node_ { tagName = "IFRAME"; }
+    const start = (backdrop: boolean) => {
+      const s = setup();
+      const frame = new Frame("app", s.page);
+      const a = s.open("menu", backdrop);
+      a.item.focus();
+      s.fire("focusin", {}, a.item);
+      const steal = () => { doc.activeElement = frame; s.fire("blur", {}, s.win); };
+      return { s, frame, a, steal };
+    };
+
+    it("backdropped: an app taking focus on its own does not close the pop-up, and focus returns to it", () => {
+      const { s, a, steal } = start(true);
+      steal();
+      s.advance(0);
+      expect(a.reasons).toEqual([]);
+      expect(doc.activeElement).toBe(a.item);
+    });
+
+    it("backdropped: the frame's focusin (some browsers send it) is not a reason either", () => {
+      const { s, frame, a } = start(true);
+      doc.activeElement = frame;
+      s.fire("focusin", {}, frame);
+      s.advance(0);
+      expect(a.reasons).toEqual([]);
+      expect(doc.activeElement).toBe(a.item);
+    });
+
+    it("backdropped: Tab moving focus into the frame still closes the pop-up", () => {
+      const { s, a, steal } = start(true);
+      s.fire("keydown", { key: "Tab" }, a.item);
+      steal();
+      s.advance(0);
+      expect(a.reasons).toEqual(["blur"]);
+    });
+
+    it("backdropped: an old Tab is not the cause of a later focus change", () => {
+      const { s, a, steal } = start(true);
+      s.fire("keydown", { key: "Tab" }, a.item);
+      s.advance(5000);
+      steal();
+      s.advance(0);
+      expect(a.reasons).toEqual([]);
+    });
+
+    it("backdropped: the focus poll does not close the pop-up while an app holds focus the person did not cause", () => {
+      const { s, frame, a } = start(true);
+      doc.activeElement = frame;
+      s.doc.focus = false;
+      s.advance(FOCUS_POLL_MS);
+      expect(a.reasons).toEqual([]);
+      s.advance(0);
+      expect(doc.activeElement).toBe(a.item);
+    });
+
+    it("no backdrop: a frame taking focus closes the pop-up, and focus is not pulled back", () => {
+      const { s, frame, a, steal } = start(false);
+      steal();
+      s.advance(0);
+      expect(a.reasons).toEqual(["blur"]);
+      expect(doc.activeElement).toBe(frame);
+    });
+
+    it("no backdrop: the frame's focusin closes the pop-up", () => {
+      const { s, frame, a } = start(false);
+      doc.activeElement = frame;
+      s.fire("focusin", {}, frame);
+      s.advance(0);
+      expect(a.reasons).toEqual(["focus"]);
+      expect(doc.activeElement).toBe(frame);
+    });
+
+    it("no backdrop: the focus poll closes the pop-up when a frame holds focus, and does not pull it back", () => {
+      const { s, frame, a } = start(false);
+      doc.activeElement = frame;
+      s.doc.focus = false;
+      s.advance(FOCUS_POLL_MS);
+      expect(a.reasons).toEqual(["blur"]);
+      s.advance(0);
+      expect(doc.activeElement).toBe(frame);
+    });
   });
 
   it("does not close for the blur of an element inside the page", () => {

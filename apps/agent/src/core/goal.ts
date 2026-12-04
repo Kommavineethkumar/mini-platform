@@ -5,7 +5,11 @@ const isRecord = (value: unknown): value is Record<string, unknown> => !!value &
 const nonempty = (value: unknown): value is string => typeof value === "string" && !!value.trim();
 
 type GoalResult = { goal: Goal } | { error: string };
-type GoalClock = { now: number; newId: (prefix: string) => string };
+/** The latest successful step of an action in this run, or the reason there is none. Only the loop can answer this. */
+export type GoalProof = { step: string; action: string };
+type GoalClock = { now: number; newId: (prefix: string) => string; proof?: (action: string) => GoalProof | string };
+/** A criterion counts as met when the harness tied it to a step, or (older goals, and criteria declared `answer`) it carries written evidence. */
+export const criterionProven = (criterion: GoalCriterion): boolean => criterion.met && (!!criterion.evidenceStep || nonempty(criterion.evidence));
 
 export function createGoal({ objective, limits, criteria = [], now, newId }: GoalClock & { objective: string; criteria?: string[]; limits?: Partial<Goal["limits"]> }): GoalResult {
   if (!nonempty(objective)) return { error: "A goal needs a non-empty objective." };
@@ -20,7 +24,7 @@ export function createGoal({ objective, limits, criteria = [], now, newId }: Goa
 }
 
 /** Apply one model update without mutating the stored goal. Criteria with ids are patched; new criteria need text. */
-export function updateGoal(goal: Goal, input: unknown, { now, newId }: GoalClock): GoalResult {
+export function updateGoal(goal: Goal, input: unknown, { now, newId, proof }: GoalClock): GoalResult {
   if (goal.status !== "active") return { error: `The goal is ${goal.status}; only the person can resume it.` };
   if (!isRecord(input)) return { error: "Provide an objective, criteria, or a blocked status and reason." };
   const next: Goal = { ...goal, successCriteria: goal.successCriteria.map((criterion) => ({ ...criterion })), updatedAt: now };
@@ -48,14 +52,29 @@ export function updateGoal(goal: Goal, input: unknown, { now, newId }: GoalClock
       if (change.text !== undefined && !nonempty(change.text)) return { error: "Criterion text must be non-empty." };
       if (change.met !== undefined && typeof change.met !== "boolean") return { error: "met must be true or false." };
       if (change.evidence !== undefined && typeof change.evidence !== "string") return { error: "Evidence must be text." };
+      if (change.answer !== undefined && typeof change.answer !== "boolean") return { error: "answer must be true or false." };
+      if (change.action !== undefined && !nonempty(change.action)) return { error: "action must be the name of the tool whose result shows the criterion is met." };
       if (index < 0 && !nonempty(change.text)) return { error: "A new criterion needs text." };
       const previous = index >= 0 ? next.successCriteria[index] : undefined;
       const text = typeof change.text === "string" ? change.text.trim() : previous?.text ?? "";
       const changedText = !!previous && text !== previous.text;
       const met = typeof change.met === "boolean" ? change.met : changedText ? false : previous?.met ?? false;
       const evidence = typeof change.evidence === "string" ? change.evidence.trim() : changedText ? undefined : previous?.evidence;
-      if (met && !nonempty(evidence)) return { error: "A met criterion needs non-empty evidence." };
-      const criterion: GoalCriterion = { id: previous?.id ?? newId("criterion"), text, met, ...(evidence ? { evidence } : {}) };
+      // `answer` is declared on the criterion (and shown with it): its evidence is the written reply, not a step.
+      const answer = typeof change.answer === "boolean" ? change.answer : previous?.answer ?? false;
+      let step = met && !changedText ? previous?.evidenceStep : undefined;
+      let stepAction = step ? previous?.evidenceAction : undefined;
+      if (met && nonempty(change.action)) {
+        const found = proof?.(change.action.trim());
+        if (!found) return { error: "Step evidence is not available for this goal." };
+        if (typeof found === "string") return { error: found };
+        step = found.step;
+        stepAction = found.action;
+      } else if (met && !(previous?.met && !changedText && criterionProven(previous))) {
+        if (!answer) return { error: "A met criterion must name the tool whose result shows it: set action to that tool's name (run a check first if none has run). Only a criterion declared answer: true is met by written evidence." };
+        if (!nonempty(evidence)) return { error: "A criterion declared answer needs the written evidence." };
+      }
+      const criterion: GoalCriterion = { id: previous?.id ?? newId("criterion"), text, met, ...(answer ? { answer } : {}), ...(step ? { evidenceStep: step, evidenceAction: stepAction } : {}), ...(evidence ? { evidence } : {}) };
       if (index >= 0) next.successCriteria[index] = criterion;
       else next.successCriteria.push(criterion);
     }
@@ -74,8 +93,8 @@ export function updateGoal(goal: Goal, input: unknown, { now, newId }: GoalClock
 
 export function completeGoal(goal: Goal, now: number): GoalResult {
   if (goal.status !== "active") return { error: `The goal is ${goal.status}; only an active goal can be completed.` };
-  const missing = goal.successCriteria.filter((criterion) => !criterion.met || !nonempty(criterion.evidence));
-  if (!goal.successCriteria.length || missing.length) return { error: `Cannot complete the goal. Add success criteria and mark every criterion met with non-empty evidence${missing.length ? `: ${missing.map((c) => c.id).join(", ")}` : ""}.` };
+  const missing = goal.successCriteria.filter((criterion) => !criterionProven(criterion));
+  if (!goal.successCriteria.length || missing.length) return { error: `Cannot complete the goal. Add success criteria and mark every criterion met with a step or written answer evidence${missing.length ? `: ${missing.map((c) => c.id).join(", ")}` : ""}.` };
   return { goal: { ...goal, status: "complete", updatedAt: now, stopReason: "complete" } };
 }
 
@@ -94,7 +113,7 @@ export function shouldContinue(goal: Goal, state: GoalRunState): { continue: tru
   if (goal.limits.maxMinutes !== undefined && goal.usage.ms >= goal.limits.maxMinutes * 60_000) return { continue: false, reason: "max_minutes" };
   if (goal.usage.continuations >= goal.limits.maxContinuations) return { continue: false, reason: "max_continuations" };
   if (state.previousFinal !== undefined && (state.finalText ?? "").trim() === state.previousFinal.trim()) return { continue: false, reason: "stalled" };
-  const unmet = goal.successCriteria.filter((criterion) => !criterion.met || !nonempty(criterion.evidence));
+  const unmet = goal.successCriteria.filter((criterion) => !criterionProven(criterion));
   const todos = (state.todos ?? []).filter((todo) => todo.status !== "done");
   const data = JSON.stringify({ objective: goal.objective, unmetCriteria: unmet, openTodos: todos }).replace(/</g, "\\u003c");
   return { continue: true, message: `<goal_continuation>\nContinue working toward the goal. Address the unmet criteria and open checklist items below. Use goal_update to record evidence, goal_complete when every criterion is met, or set the goal blocked with a reason if you cannot proceed.\n${data}\n</goal_continuation>` };

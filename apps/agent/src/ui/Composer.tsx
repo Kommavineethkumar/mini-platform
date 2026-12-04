@@ -2,6 +2,7 @@
 // context meter, the queue, the token-budget question and the model's checklist above it. A new chat shows it as the
 // hero card: smoked glass over the backdrop, its tools above it and the skills to run below it.
 import { Button, ErrorNote, Icon, IconButton, ModelEffortSelector, Spinner, type EffortLevel, type ModelOption } from "@mini/kit";
+import { BotFaceOf } from "./BotFace";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { expandSlashTemplate, slashMatches, slashSuggestions, usable, type SlashSuggestion } from "../core/skills";
@@ -264,12 +265,12 @@ export function mentionItems(s: UiState, text: string, m: AtMention, sources: At
   return out.slice(0, 8);
 }
 
-function MentionMenu({ items, active, onPick }: { items: MentionItem[]; active: number; onPick: (it: MentionItem) => void }) {
+export function MentionMenu({ s, items, active, onPick }: { s: UiState; items: MentionItem[]; active: number; onPick: (it: MentionItem) => void }) {
   return (
     <div class="slash ag-mention-menu" role="listbox" aria-label="Mentions" style={{ maxHeight: 260, overflowY: "auto" }}>
       {items.map((it, i) => (
         <button type="button" role="option" aria-selected={i === active} class="mrow" onMouseDown={(e) => { e.preventDefault(); onPick(it); }}>
-          <span class="l"><Icon name={it.icon} size={12} />@{it.label}</span>
+          <span class="l"><BotFaceOf s={s} id={it.kind === "bot" ? it.id : undefined} otherwise={<Icon name={it.icon} size={12} />} />@{it.label}</span>
           {it.sub && <span class="s">{it.sub}</span>}
         </button>
       ))}
@@ -521,7 +522,8 @@ export function Queue({ c, s }: { c: Controller; s: UiState }) {
 /** A prompt offered under the hero card, shown as `/slug`. One that ends in a space goes into the composer to be finished; any other is sent as it is. */
 export interface HeroStarter { slug: string; prompt: string }
 /** What the hero card of a new chat says about the agent, and the prompts offered under it. */
-export interface ComposerHero { tagline: string; starters: HeroStarter[] }
+/** What the screen with no chat open adds to the composer: its line, its starters, and anything it offers under them. */
+export interface ComposerHero { tagline: string; starters: HeroStarter[]; below?: ComponentChildren }
 /** How many chips fit under the hero card: skills first, then starters, then the built-in commands. */
 const HERO_CHIPS = 8;
 
@@ -541,7 +543,8 @@ export function unknownSlash(text: string, skills: SkillInfo[] = [], templates: 
   return name;
 }
 
-export function Composer({ c, s, compact, placeholder, onTasks, hero }: { c: Controller; s: UiState; compact?: boolean; placeholder?: string; onTasks?: () => void; hero?: ComposerHero }) {
+/** `to` is the bot this composer writes to, by name: the box is labelled and, while nothing is running, hinted with it. */
+export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c: Controller; s: UiState; compact?: boolean; placeholder?: string; to?: string; onTasks?: () => void; hero?: ComposerHero }) {
   const [text, setText] = useState("");
   const [caret, setCaret] = useState(0);
   const [sel, setSel] = useState(0);
@@ -916,21 +919,21 @@ export function Composer({ c, s, compact, placeholder, onTasks, hero }: { c: Con
             </div>
           )}
           {slash.length > 0 && <SlashMenu items={slash} active={active} onPick={pick} />}
-          {mentions.length > 0 && <MentionMenu items={mentions} active={active} onPick={pickMention} />}
+          {mentions.length > 0 && <MentionMenu s={s} items={mentions} active={active} onPick={pickMention} />}
           {unknown && (
             <div class="ag-slash-unknown" role="status">
               <Icon name="warn" size={12} color="var(--warn-ink)" />
               <span>There is no command, template or skill called <b>/{unknown}</b>. Type <kbd>/</kbd> to see the list.</span>
             </div>
           )}
-          <label class="visually-hidden" for="ag-input">Message the agent</label>
+          <label class="visually-hidden" for="ag-input">{to ? `Message ${to}` : "Message the agent"}</label>
           <textarea
             id="ag-input"
             ref={ta}
             rows={1}
             value={text}
             disabled={noModels}
-            placeholder={noModels ? "Add a model in Settings › Models to start" : placeholder ?? (running ? (followUp === "steer" ? "Steer the run: it stops what it is saying and takes this in (Alt+Enter queues instead)" : "Reply, or ask something else (sent when this run is done; Alt+Enter steers instead)") : IMODE_INFO[imode].placeholder)}
+            placeholder={noModels ? "Add a model in Settings › Models to start" : placeholder ?? (running ? (followUp === "steer" ? "Steer the run: it stops what it is saying and takes this in (Alt+Enter queues instead)" : "Reply, or ask something else (sent when this run is done; Alt+Enter steers instead)") : to ? `Message ${to}` : IMODE_INFO[imode].placeholder)}
             aria-expanded={menuLen > 0}
             onInput={(e) => {
               const el = e.target as HTMLTextAreaElement;
@@ -1009,6 +1012,7 @@ export function Composer({ c, s, compact, placeholder, onTasks, hero }: { c: Con
             </div>
           </div>
         )}
+        {hero?.below}
       </div>
     </div>
   );

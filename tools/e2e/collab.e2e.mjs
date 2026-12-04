@@ -115,6 +115,8 @@ const pcall = async (method, path, token, body) => {
 // ---- hosts
 async function startHost(label) {
   const dir = join(tmpRoot, `host-${label}`), profile = join(dir, "profile");
+  // Every startHost is a new install: a label used twice would reopen the other host's profile (its account and data).
+  if (existsSync(dir)) throw new Error(`host label ${label} is already in use in this run: pick another`);
   mkdirSync(profile, { recursive: true });
   const port = await freePort();
   const args = ["serve", "--dev", "--port", String(port), "--profile", profile];
@@ -166,10 +168,10 @@ async function enterWorkspace(h, org, ws) {
 
 /** The host events socket as the app sees it (app token): every frame with its arrival time. */
 async function recorder(h, token = h.appToken) {
-  const rec = { frames: [], ws: null, closed: false };
+  const rec = { frames: [], ws: null, closed: false, opens: 0 };
   const open = () => new Promise((ok) => {
     const ws = new WebSocket(`${h.url.replace(/^http/, "ws")}/api/v1/events?token=${enc(token)}`);
-    rec.ws = ws;
+    rec.ws = ws; rec.opens++;
     ws.onmessage = (m) => { try { rec.frames.push({ at: now(), ev: JSON.parse(String(m.data)) }); } catch { /* not json */ } };
     ws.onopen = () => ok();
     ws.onclose = () => { if (!rec.closed) setTimeout(() => { if (!rec.closed) open(); }, 300); ok(); };
@@ -204,7 +206,10 @@ const sdkLog = [];
  * A room as Notes (or Canvas) would open it in this host's active team workspace. Scope built like the shell's scopeFor().
  * `count` tallies what the room sends: POSTs of ops (and how many ops), 429 and 5xx answers, and `?since=` refetches.
  */
-async function sdkRoom(h, room, { bareWorkspaceId = false, count, options = {} } = {}) {
+async function sdkRoom(h, room, { bareWorkspaceId = false, count, trace, options = {} } = {}) {
+  // `trace` (an array, opt-in): what the room did on its restore path, in order. Its collab calls (ops ids sent, row ids
+  // read, status), its kept-writes list (`…/sent` in kv), and the `portal.resync` frames it was handed.
+  const t0 = now(), note = (x) => { if (trace && trace.length < 400) trace.push({ at: r1(now() - t0), ...x }); };
   const { json: tree } = await h.call("GET", "/api/v1/contexts");
   const act = tree.active, acct = tree.accounts.find((a) => a.id === act.account), org = acct.orgs.find((o) => o.id === act.org), ws = org.workspaces.find((w) => w.id === act.workspace);
   const role = sdk.effectiveRole({ org: org.role, workspace: ws.role }, "workspace");
@@ -220,12 +225,30 @@ async function sdkRoom(h, room, { bareWorkspaceId = false, count, options = {} }
       if (res.status === 429) count.http429++;
       if (res.status >= 500) count.http5xx++;
     }
+    if (trace) {
+      const sentKey = typeof body?.key === "string" && body.key.endsWith("/sent");
+      const epochKey = typeof body?.key === "string" && body.key.endsWith("/epoch");
+      if (epochKey) {
+        // The room's remembered portal epoch (the open-time re-send gate): what it read or wrote, as sent.
+        const peek = await res.clone().json().catch(() => null);
+        note({ call: `${method} ${path.split("/").pop()} epoch`, status: res.status, epoch: body?.value !== undefined ? body.value : peek?.value ?? null });
+      }
+      if (path.startsWith("/api/v1/collab/") || sentKey) {
+        const peek = await res.clone().json().catch(() => null);
+        // A read's rows and a kept write as `id seq@at` / `id op@at`: missingWrites decides on exactly these.
+        const rows = (j) => Object.entries((j?.doc ?? j)?.entries ?? {}).slice(0, 12).map(([id, e]) => `${id} ${e?.seq}@${e?.at}${e?.tomb ? " tomb" : ""}`);
+        const kept = Array.isArray(body?.value) ? body.value : Array.isArray(peek?.value) ? peek.value : [];
+        note({ call: `${method} ${path.split("?")[0].split("/").slice(-2).join("/")}${/[?&]since=/.test(path) ? " since" : ""}`, status: res.status,
+          ...(body?.ops ? { sent: body.ops.map((o) => `${o.id}@${o.op}${o.ifSeq !== undefined ? ` if${o.ifSeq}` : ""}`) } : {}),
+          ...(sentKey ? { kv: path.split("/").pop(), kept: kept.map((w) => `${w.op?.id ?? w.op?.key} ${w.op?.op}@${w.at}`) } : { rows: rows(peek), ...(peek?.restoreEpoch !== undefined ? { restoreEpoch: peek.restoreEpoch } : {}), ...(peek?.applied ? { applied: peek.applied.length ?? peek.applied } : {}), ...(peek?.code ? { code: peek.code } : {}) }) });
+      }
+    }
     return sdk.readJson(res);
   };
   const caller = { request, cap: (c, op, args) => request("POST", `/api/v1/cap/${c}/${op}`, args ?? {}), capStream() { throw new Error("not used"); }, fetch: (p, i) => client.fetch(p, i) };
   const events = new sdk.EventsSocket(() => client.wsUrl("/api/v1/events"), WebSocket);
   const kv = sdk.makeKv(caller);
-  const host = { kv, scope: () => scope, onScope: () => () => {}, workspace: () => act.workspace, appId: () => APP, request, post: () => {}, onLocal: () => () => {}, hostEvent: (t, cb) => events.subscribe(t, cb), onVisibility: () => () => {} };
+  const host = { kv, scope: () => scope, onScope: () => () => {}, workspace: () => act.workspace, appId: () => APP, request, post: () => {}, onLocal: () => () => {}, hostEvent: (t, cb) => events.subscribe(t, !trace || t !== "portal.resync" ? cb : (e) => { note({ event: t, restored: e?.data?.restored ?? e?.restored ?? null, seq: e?.data?.seq ?? e?.seq ?? null }); return cb(e); }), onVisibility: () => () => {} };
   const r = await sdk.createCollabRoom(host, room, { presenceMs: 0, ...options });
   const statuses = [{ at: now(), status: r.status }];
   r.subscribe("status", (e) => statuses.push({ at: now(), status: e.status }));
@@ -612,7 +635,11 @@ async function rolloutRehearsal() {
   };
 
   const room = roomName("rollout");
-  const ss = await sdkRoom(SAM, room);
+  // Sam's restore path, traced: every collab call, kept-writes list and `portal.resync` his room saw (lands in
+  // metrics.json only when the re-send is missing). The step markers place each call in the scenario.
+  const samTrace = [];
+  const ss = await sdkRoom(SAM, room, { trace: samTrace });
+  const mark = (step) => samTrace.push({ step });
   try {
     must(ss.room.status === "live", `Sam's room before the restart: ${ss.room.status}`);
     must(!(await ss.room.update("before", { v: "online" })).pending, "Sam's online write was not numbered");
@@ -647,10 +674,12 @@ async function rolloutRehearsal() {
     const late = await until("Sam's post-backup room write to be numbered", async () => { const r = await ss.room.update("afterBackup", { v: "post-backup" }); return r.pending ? null : r; }, 15000, 500);
     m.afterBackupSeq = late.seq;
     const epochBefore = await portalEpoch();
+    mark("restore: portal stopped");
     await stop(portal.p);
     rmSync(portal.data, { recursive: true, force: true });
     cpSync(backup, portal.data, { recursive: true });
     await startPortal();
+    mark("restore: portal started");
     m.epochChangedOnRestore = (await portalEpoch()) !== epochBefore;
     await bothOnline([A, RITA, SAM]);
     m.restored = await verify("after restore", title, auditBefore);
@@ -659,7 +688,30 @@ async function rolloutRehearsal() {
     // The backup predates Sam's post-backup room write: his host saw the epoch change and re-sends it (docs/PORTAL_API.md,
     // "Restore and resend"). It must land once: a second landing would renumber its row, and the writes the backup
     // already held must not be sent again at all.
-    const backAt = await until("Sam's post-backup write to be re-sent into the restored portal", async () => { const e = (await getRoom(A, room)).entries?.afterBackup; return e?.value?.v === "post-backup" ? e.seq : null; }, CONVERGE_MS, 200);
+    const resent = async () => { const e = (await getRoom(A, room)).entries?.afterBackup; return e?.value?.v === "post-backup" ? e.seq : null; };
+    let backAt;
+    try {
+      backAt = await until("Sam's post-backup write to be re-sent into the restored portal", resent, CONVERGE_MS, 200);
+    } catch (e) {
+      // What a user would see: is the write still on Sam's side, and does it come back by itself or on his next edit?
+      mark("re-send missing at the deadline");
+      m.lostWrite = {
+        samLocalRow: ss.room.get("afterBackup") ?? null,
+        samQueue: (await ss.queue()).map((o) => `${o.id ?? o.op?.id}@${o.op?.op ?? o.op}`),
+        samStatus: ss.room.status,
+      };
+      await sleep(15000);
+      m.lostWrite.after15s = await resent();
+      if (m.lostWrite.after15s == null) {
+        await ss.room.update("probe", { v: "next-edit" }).catch((x) => (m.lostWrite.probeError = String(x?.message ?? x)));
+        await sleep(5000);
+        m.lostWrite.afterNextEdit = await resent();
+      }
+      m.samTrace = samTrace;
+      throw e;
+    }
+    // A passing run keeps the restore part of the trace too, so a failure has something to be compared with.
+    m.samTraceAfterRestore = samTrace.slice(samTrace.findIndex((t) => t.step === "restore: portal stopped"));
     await sleep(2000); // a second re-send (or a second resync) would land in this window
     const rows = (await getRoom(A, room)).entries ?? {};
     m.afterBackupWriteInRestoredPortal = rows.afterBackup?.value?.v ?? null;
@@ -1146,11 +1198,16 @@ async function bigMove(variant) {
     // How each commit reached B: inline in its event, or an event without ops that sends B back for them (`?since=`).
     const frames = B.rec.since(t0).filter((f) => f.ev.type === "portal.collab.ops" && f.ev.target?.id === `${APP}/${room}`);
     const inline = frames.filter((f) => Array.isArray(f.ev.data?.ops)).length;
+    // Each frame's (id@seq) set: a frame whose set repeats an earlier one is the same commit delivered again, not a new write.
+    const frameKeys = frames.map((f) => roomOps(f.ev, room).map((o) => `${o.id}@${o.seq}`).sort().join(","));
+    const repeatedFrames = frameKeys.filter((key, i) => key && frameKeys.indexOf(key) < i).length;
+    const frameLog = frames.map((f, i) => ({ at: r1(f.at - t0), n: roomOps(f.ev, room).length, seqs: [...new Set(roomOps(f.ev, room).map((o) => o.seq))], repeat: frameKeys.indexOf(frameKeys[i]) < i }));
     Object.assign(m, {
       commits: k + 1, entriesPerCommit: [...new Set(perCommit)], dragWallMs: r1(tUp - t0), settledOnAMs: settledOnA, convergedOnBMs: converged,
       a: { ...ca, requestsPerSec: r1(ca.posts / ((tUp - t0) / 1000)) }, b: { inline, withoutOps: frames.length - inline, refetches: cb.refetches, http429: cb.http429, http5xx: cb.http5xx },
       refused: refused.length, conflicts: conflicts.length, pendingOnA: sa.room.entries().filter((e) => e.pending).length, wrongInDocB: wrongInDoc, wrongInRoomB: wrongOn(sb.room).length,
       shapesRewrittenOnB: ids.filter((id) => sb.room.get(id)?.seq !== seqsOnB.get(id)).length,
+      repeatedFrames, bSocketReconnects: B.rec.opens ?? null, ...(inline !== k + 1 ? { frameLog } : {}),
     });
     must(refused.length === 0 && conflicts.length === 0, `${refused.length} commits refused (${[...new Set(refused)].join(", ")}), ${conflicts.length} conflicts`, m);
     must(wrongInDoc === 0, `${wrongInDoc} dragged entries are not at their final place in the portal's doc`, m);
@@ -2167,7 +2224,7 @@ async function botScheduleCatchup() {
   const pkg = resolve(root, "packages", `${AGENT}.minipkg`);
   if (!existsSync(pkg)) throw new Inconclusive(`packages/${AGENT}.minipkg is missing: pack the Agent (node tools/pack-apps.mjs --apps agent)`);
   const m = (metrics.scenarios["bot-schedule-catchup"] = {});
-  const S = await startHost("S");
+  const S = await startHost("SC"); // not "S": rollout-rehearsal's Sam has that profile, joined to the portal
   const model = await startWorkModel();
   try {
     const { json: inst } = await S.call("POST", "/api/v1/apps/install", { source: { kind: "file", path: pkg } });

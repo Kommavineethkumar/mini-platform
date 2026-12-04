@@ -1,5 +1,6 @@
 // Dashboard widgets (CONTRACT § 3.7): "Agent runs" (the latest runs), "Needs you" (steps of runs waiting for a decision
 // in Requests) and "Bot fleet" (bot health and dead letters). Pure: the worker reads the stores and hands the data here.
+import { BOT_HUES, BOT_IDENTITY_LIMITS, type WidgetAvatar } from "@mini/types";
 import type { BotRuntimeState } from "./bot-engine";
 import type { Mode, Run, RunStatus, RunSummary } from "./types";
 
@@ -8,7 +9,7 @@ type Tint = "accent" | "agent" | "ok" | "warn" | "danger";
 type Open = { app: string; view: string; params?: unknown };
 export interface AgentWidget {
   kind: "list" | "empty"; title: string; updatedAt: number;
-  items?: { id: string; title: string; subtitle?: string; badge?: string; tint?: Tint; time?: number; icon: string; open: Open }[];
+  items?: { id: string; title: string; subtitle?: string; badge?: string; tint?: Tint; time?: number; icon: string; avatar?: WidgetAvatar; open: Open }[];
   footer?: { text: string; open: Open };
   empty?: { text: string };
 }
@@ -21,12 +22,43 @@ const STATUS: Record<RunStatus, { label: string; tint: Tint }> = {
   stopped: { label: "Stopped", tint: "accent" },
   error: { label: "Failed", tint: "danger" },
 };
+/** The face of the bot a chat is, by chat id; nothing for an ordinary chat or a bot since deleted. */
+export type AvatarLookup = (chatId: string) => WidgetAvatar | undefined;
+const noAvatars: AvatarLookup = () => undefined;
+const GLYPH_MAX = 16;
+
+/**
+ * What a row sends of a bot's look (`BotRuntimeState.look`, the one the bots list sends too): the seed, and a hue and a
+ * glyph only when it has them. Never the picture. Nothing when there is no usable seed, so no row has a face without one.
+ */
+export function avatarOfLook(look: BotRuntimeState["look"], fallbackSeed: string): WidgetAvatar | undefined {
+  const seed = look?.seed || fallbackSeed;
+  if (!seed || seed.length > BOT_IDENTITY_LIMITS.lookSeed) return undefined;
+  const hue = look?.hue;
+  const glyph = look?.glyph;
+  return {
+    seed,
+    ...(typeof hue === "number" && Number.isInteger(hue) && hue >= 0 && hue < BOT_HUES ? { hue } : {}),
+    ...(glyph && Array.from(glyph).length <= GLYPH_MAX ? { glyph } : {}),
+  };
+}
+
+const withAvatar = (a: WidgetAvatar | undefined) => (a ? { avatar: a } : {});
 const clampInt = (v: unknown, def: number, min: number, max: number) => (typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(min, Math.floor(v))) : def);
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
 /** The latest runs, newest first, with their status. */
-export function runsWidget(runs: RunSummary[], input: { limit?: number } | undefined, now = Date.now()): AgentWidget {
+export function runsWidget(runs: RunSummary[], input: { limit?: number } | undefined, now = Date.now(), avatarOf: AvatarLookup = noAvatars): AgentWidget {
   const limit = clampInt(input?.limit, 5, 1, 20);
+  // A sub-task runs in a chat of its own; it belongs to the bot of the run that started it.
+  const byId = new Map(runs.map((r) => [r.id, r]));
+  const faceOf = (r: RunSummary): WidgetAvatar | undefined => {
+    for (let at: RunSummary | undefined = r, hops = 0; at && hops < 8; at = at.parentRunId ? byId.get(at.parentRunId) : undefined, hops++) {
+      const face = avatarOf(at.conversationId);
+      if (face) return face;
+    }
+    return undefined;
+  };
   const list = [...runs].sort((a, b) => b.startedAt - a.startedAt);
   if (!list.length) return { kind: "empty", title: "Agent runs", updatedAt: now, empty: { text: "No runs yet. Ask the agent something to start one." } };
   const live = list.filter((r) => r.status === "running" || r.status === "waiting").length;
@@ -34,7 +66,7 @@ export function runsWidget(runs: RunSummary[], input: { limit?: number } | undef
     kind: "list", title: "Agent runs", updatedAt: now,
     items: list.slice(0, limit).map((r) => ({
       id: r.id, title: r.title || "Untitled run", subtitle: [plural(r.steps, "step"), r.origin === "worker" ? "headless" : ""].filter(Boolean).join(" · "),
-      badge: STATUS[r.status]?.label ?? r.status, tint: STATUS[r.status]?.tint, time: r.endedAt ?? r.startedAt, icon: "agent",
+      badge: STATUS[r.status]?.label ?? r.status, tint: STATUS[r.status]?.tint, time: r.endedAt ?? r.startedAt, icon: "agent", ...withAvatar(faceOf(r)),
       open: { app: APP_ID, view: "run", params: { runId: r.id } },
     })),
     footer: { text: live ? `${live} active · ${plural(list.length, "run")}` : plural(list.length, "run"), open: { app: APP_ID, view: "main" } },
@@ -42,7 +74,7 @@ export function runsWidget(runs: RunSummary[], input: { limit?: number } | undef
 }
 
 /** Every step of a waiting run that is waiting for a decision; a click opens that request in Requests. */
-export function needsYouWidget(waiting: Run[], input: { limit?: number } | undefined, now = Date.now()): AgentWidget {
+export function needsYouWidget(waiting: Run[], input: { limit?: number } | undefined, now = Date.now(), avatarOf: AvatarLookup = noAvatars): AgentWidget {
   const limit = clampInt(input?.limit, 5, 1, 20);
   const asks = waiting
     .filter((r) => r.status === "waiting")
@@ -52,7 +84,7 @@ export function needsYouWidget(waiting: Run[], input: { limit?: number } | undef
   return {
     kind: "list", title: "Needs you", updatedAt: now,
     items: asks.slice(0, limit).map(({ r, s }) => ({
-      id: s.request!, title: s.title, subtitle: r.title || "Agent run", badge: "Decide", tint: "warn" as const, time: s.startedAt, icon: "hand",
+      id: s.request ?? s.id, title: s.title, subtitle: r.title || "Agent run", badge: "Decide", tint: "warn" as const, time: s.startedAt, icon: "hand", ...withAvatar((r.rootConversationId && avatarOf(r.rootConversationId)) || avatarOf(r.conversationId)),
       open: { app: "core", view: "requests", params: { id: s.request } },
     })),
     footer: { text: `${plural(asks.length, "request")} waiting`, open: { app: "core", view: "requests" } },
@@ -60,7 +92,7 @@ export function needsYouWidget(waiting: Run[], input: { limit?: number } | undef
 }
 
 /** What the Bot fleet widget needs of a bot (see `BotRuntimeState` in `bot-engine.ts`). */
-export type FleetBot = Pick<BotRuntimeState, "id" | "title" | "role" | "mode" | "enabled" | "paused" | "circuitState" | "consecutiveFailures" | "deadLetterCount" | "triggerCount" | "lastStatus" | "updatedAt">;
+export type FleetBot = Pick<BotRuntimeState, "id" | "title" | "role" | "mode" | "enabled" | "paused" | "circuitState" | "consecutiveFailures" | "deadLetterCount" | "triggerCount" | "lastStatus" | "updatedAt"> & Partial<Pick<BotRuntimeState, "look">>;
 
 const MODE_LABEL: Record<Mode, string> = { read: "Read only", ask: "Asks first", full: "Full access" };
 
@@ -100,7 +132,7 @@ export function botsWidget(bots: readonly FleetBot[], input: { limit?: number } 
     items: list.slice(0, limit).map((b) => ({
       id: b.id, title: b.title || "Untitled bot",
       subtitle: [b.role.slice(0, 60), MODE_LABEL[b.mode] ?? b.mode, b.triggerCount ? plural(b.triggerCount, "trigger") : ""].filter(Boolean).join(" · "),
-      ...fleetLook(b), time: b.updatedAt, icon: "agent",
+      ...fleetLook(b), time: b.updatedAt, icon: "agent", ...withAvatar(avatarOfLook(b.look, b.id)),
       open: { app: APP_ID, view: "main", params: { conversationId: b.id } },
     })),
     footer: { text: attention ? `${active} active · ${attention} need${attention === 1 ? "s" : ""} attention` : `${active} active ${active === 1 ? "bot" : "bots"}`, open: { app: APP_ID, view: "main" } },

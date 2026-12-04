@@ -1,24 +1,30 @@
 // The floating chrome: the Liquid Glass toolbar and its Appearance popover, plus the outline / results sidebar.
 // Glass = three stacked layers behind the controls, like the original viewer: `.lg-filter` frosts the live page behind the
 // bar (backdrop-filter), `.lg-overlay` tints it, `.lg-specular` draws the lit rim. The controls sit above at z-index 3.
-import type { ComponentChildren } from "preact";
-import { useEffect, useState } from "preact/hooks";
+import type { ComponentChildren, Ref } from "preact";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { Icon } from "@mini/kit";
-import { FONT_MAX, FONT_MIN, FONT_STEP, LINE_STEPS, ZOOM_MAX, ZOOM_MIN, type Prefs, type ReadingMode } from "./core";
-import type { OutlineItem, SearchHit } from "./reading/queries";
+import { FONT_MAX, FONT_MIN, FONT_STEP, LINE_STEPS, ZOOM_MAX, ZOOM_MIN, type Fit, type Prefs, type ReadingMode, type ScrollMode, type SpreadMode } from "./core";
+import { ariaKeys, shownKeys, type CommandId } from "./keys";
+import type { OutlineItem } from "./reading/queries";
 
-export function Glass({ children, hidden, class: cls = "", ...rest }: { children: ComponentChildren; hidden?: boolean; class?: string; [k: string]: unknown }) {
+// `root` reaches the outer element (Preact keeps `ref` itself from a function component); callers without it render as before.
+export function Glass({ children, hidden, class: cls = "", root, ...rest }: { children: ComponentChildren; hidden?: boolean; class?: string; root?: Ref<HTMLDivElement>; [k: string]: unknown }) {
   return (
-    <div class={`lg ${cls}${hidden ? " away" : ""}`} {...(rest as object)}>
+    <div ref={root} class={`lg ${cls}${hidden ? " away" : ""}`} {...(rest as object)}>
       <span class="lg-filter" aria-hidden="true" /><span class="lg-overlay" aria-hidden="true" /><span class="lg-specular" aria-hidden="true" />
       <div class="lg-body">{children}</div>
     </div>
   );
 }
 
-export function Tool({ icon, label, onClick, pressed, disabled, keys, text }: { icon?: string; label: string; onClick?: () => void; pressed?: boolean; disabled?: boolean; keys?: string; text?: string }) {
+// `command` names the shortcut's command in the key table; the tooltip shows that command's first key as the platform
+// writes it (⌘F on Apple devices, Ctrl+F elsewhere), while aria-keyshortcuts keeps every chord in ARIA's spelling.
+export function Tool({ icon, label, onClick, pressed, disabled, command, text }: { icon?: string; label: string; onClick?: () => void; pressed?: boolean; disabled?: boolean; command?: CommandId; text?: string }) {
+  const keys = command ? ariaKeys(command) : "";
+  const hint = command ? shownKeys(command)[0] : undefined;
   return (
-    <button type="button" class={`tool${pressed ? " on" : ""}`} aria-label={label} aria-pressed={pressed === undefined ? undefined : pressed} aria-keyshortcuts={keys} title={keys ? `${label} (${keys})` : label} onClick={onClick} disabled={disabled}>
+    <button type="button" class={`tool${pressed ? " on" : ""}`} aria-label={label} aria-pressed={pressed === undefined ? undefined : pressed} aria-keyshortcuts={keys || undefined} title={hint ? `${label} (${hint})` : label} onClick={onClick} disabled={disabled}>
       {icon && <Icon name={icon} size={16} />}{text && <span class="tool-text">{text}</span>}
     </button>
   );
@@ -35,31 +41,111 @@ export interface BarProps {
   findOpen: boolean;
   appearanceOpen: boolean;
   moreOpen: boolean;
+  // The page view's zoom and View controls (zoomOpen … onRotate) are optional: the existing chrome fixture in
+  // test/ui.test.tsx predates them and was outside this change. Absent means closed, no percent yet, and no-op handlers.
+  zoomOpen?: boolean;
+  viewOpen?: boolean;
+  /** The current page's size against actual size (`box.scale / CSS_PER_PT`) as the page view lays it out; null before it has. */
+  shownZoom?: number | null;
+  /** Whether the saved spread can show now (`spreadsAllowed` in view/viewState.ts). When false the View menu's Spreads
+   *  items are disabled, keep their tick on the saved choice, and the group says it needs a wider window. Absent: allowed. */
+  spreadsAllowed?: boolean;
   canReflow: boolean;
   onPage: (n: number) => void;
+  /** The page Previous (`-1`) or Next (`1`) goes to from the page now, as the keys go: App's one rule, by the rows on
+   *  screen in one-page mode. A button is off when its step would not move. */
+  stepTo: (dir: 1 | -1) => number;
   onSidebar: () => void;
   onFind: () => void;
   onAppearance: () => void;
   onMore: () => void;
+  onZoomMenu?: () => void;
+  onViewMenu?: () => void;
   onView: () => void;
   onSizeStep: (dir: 1 | -1) => void;
   onHdr: () => void;
+  onChange?: (patch: Partial<Prefs>) => void;
+  onRotate?: (dir: 1 | -1) => void;
   onOpen: () => void;
   pageInput: { current: HTMLInputElement | null };
+}
+
+const FITS: { fit: Fit; label: string }[] = [{ fit: "width", label: "Fit width" }, { fit: "page", label: "Fit page" }, { fit: "actual", label: "Actual size" }];
+const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4];
+const SCROLLS: { scroll: ScrollMode; label: string }[] = [{ scroll: "vertical", label: "Vertical" }, { scroll: "horizontal", label: "Horizontal" }, { scroll: "page", label: "One page" }];
+const SPREADS: { spread: SpreadMode; label: string }[] = [{ spread: "none", label: "Off" }, { spread: "two", label: "Two pages" }, { spread: "cover", label: "Two pages, cover alone" }];
+
+/** A checked menu item's mark, the kit's check icon as its `MenuItem` draws one. Decorative: `aria-checked` carries the state. */
+function Tick({ on }: { on: boolean }) {
+  return on ? <span class="tick" aria-hidden="true"><Icon name="check" size={13} /></span> : null;
+}
+
+/** A menu's stops for the arrow keys and for focus on open: every `menuitem`, `menuitemradio` and `menuitemcheckbox` that
+ *  is not disabled, in document order (items inside its groups included; labels and separators are never stops). */
+const menuItems = (menu: Element | null) =>
+  [...(menu?.querySelectorAll<HTMLElement>('[role^="menuitem"]') ?? [])].filter((el) => !el.matches(":disabled") && el.getAttribute("aria-disabled") !== "true");
+
+/** Arrow Down / Up to the next / previous item, wrapping; Home / End to the ends. The keys it moves on go no further, so
+ *  the window's key handler never turns a page on them; every other key (Enter, Space, Tab, Escape, letters) passes. */
+function onMenuKey(e: KeyboardEvent) {
+  if (e.altKey || e.ctrlKey || e.metaKey || !["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
+  e.preventDefault();
+  e.stopPropagation();
+  const items = menuItems(e.currentTarget as Element);
+  if (!items.length) return;
+  const at = items.indexOf(document.activeElement as HTMLElement);
+  const to = e.key === "Home" ? 0 : e.key === "End" ? items.length - 1
+    : e.key === "ArrowDown" ? (at + 1) % items.length : ((at < 0 ? 0 : at) - 1 + items.length) % items.length;
+  items[to].focus();
+}
+
+/** The bar button that opens a menu, found in the bar at the moment it is needed: null once the bar is gone (Close PDF)
+ *  or when the button is disabled (the reading view), so focus is never sent to either. */
+const barButton = (selector: string) => document.querySelector<HTMLButtonElement>(`[role="toolbar"] ${selector}`);
+const usable = (el: HTMLButtonElement | null) => (el && !el.disabled ? el : null);
+
+/** A menu that drops from the bar. Opening it moves focus to its checked item, or else its first; with `focusFirst`, always
+ *  its first (a menu of actions with settings below them opens on the actions). Closing it while focus is inside (Escape,
+ *  or a pick that closes it) hands focus to its own bar button, named by `opener`; focus put elsewhere stays there. The
+ *  opener is named rather than taken from whatever had focus at open: a click in WKWebView does not focus the button, so
+ *  that would be `<body>` or an unrelated element. It is looked up at close, when the bar's state is the one that counts.
+ *  The return runs in the effect's cleanup, which Preact calls on unmount before it removes the menu's DOM, so the picked
+ *  item is still in the menu and still focused at that point. */
+export function Menu({ name, label, opener, focusFirst = false, children }: { name: string; label: string; opener: string; focusFirst?: boolean; children: ComponentChildren }) {
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const menu = root.current;
+    const items = menuItems(menu);
+    const checked = focusFirst ? undefined : items.find((el) => el.getAttribute("aria-checked") === "true");
+    (checked ?? items[0])?.focus();
+    return () => { if (menu?.contains(document.activeElement)) usable(barButton(opener))?.focus(); };
+  }, [opener, focusFirst]);
+  // The More menu is named `more`, the class every bar menu already carries for its look; no second copy of it.
+  return <Glass root={root} class={name === "more" ? "pop more" : `pop more ${name}`} role="menu" aria-label={label} onKeyDown={onMenuKey}>{children}</Glass>;
 }
 
 export function Bar(p: BarProps) {
   const [draft, setDraft] = useState<string | null>(null);
   const commit = () => { const n = Number(draft); setDraft(null); if (Number.isFinite(n) && n >= 1) p.onPage(Math.min(p.pages, Math.floor(n))); };
   const sizeLabel = p.view === "reflow" ? "text size" : "zoom";
+  // Fit, zoom and rotation belong to the page view: their controls are off in the reading view, and their menus closed.
+  const pageOnly = p.view === "page";
+  const percent = p.shownZoom == null ? "—" : `${Math.round(p.shownZoom * 100)}%`;
+  const pickZoom = (patch: Partial<Prefs>) => { p.onChange?.(patch); p.onZoomMenu?.(); };
+  const pickView = (patch: Partial<Prefs>) => { p.onChange?.(patch); p.onViewMenu?.(); };
+  const spreadsOn = p.spreadsAllowed !== false;
+  const spreadsLabel = spreadsOn ? "Spreads" : "Spreads (needs a wider window)";
+  // Asked again on click, not taken from this render: the step reads the page as it is when pressed, as the keys do.
+  const step = (dir: 1 | -1) => () => p.onPage(p.stepTo(dir));
   return (
+    <>
     <Glass hidden={p.hidden} role="toolbar" aria-label="Reader controls" data-mini-region="toolbar" data-mini-region-label="Toolbar">
       <div class="grp">
-        <Tool icon="sidebar" label="Contents and search results" pressed={p.sidebar} onClick={p.onSidebar} keys="S" />
-        <Tool icon="search" label="Find in PDF" pressed={p.findOpen} onClick={p.onFind} keys="Control+F" />
+        <Tool icon="sidebar" label="Contents and search results" pressed={p.sidebar} onClick={p.onSidebar} command="toggleSidebar" />
+        <Tool icon="search" label="Find in PDF" pressed={p.findOpen} onClick={p.onFind} command="find" />
       </div>
       <div class="grp nav">
-        <Tool icon="up" label="Previous page" onClick={() => p.onPage(p.page - 1)} disabled={p.page <= 1} keys="P" />
+        <Tool icon="up" label="Previous page" onClick={step(-1)} disabled={p.stepTo(-1) === p.page} command="prev" />
         <label class="pageno">
           <span class="sr">Page number</span>
           <input ref={p.pageInput} inputMode="numeric" value={draft ?? String(p.page)} aria-label={`Page, of ${p.pages}`}
@@ -67,17 +153,55 @@ export function Bar(p: BarProps) {
             onBlur={() => setDraft(null)} onKeyDown={(e) => { if (e.key === "Enter") { commit(); (e.currentTarget as HTMLInputElement).blur(); } else if (e.key === "Escape") { setDraft(null); (e.currentTarget as HTMLInputElement).blur(); } e.stopPropagation(); }} />
           <span class="of" aria-hidden="true">/ {p.pages}</span>
         </label>
-        <Tool icon="down" label="Next page" onClick={() => p.onPage(p.page + 1)} disabled={p.page >= p.pages} keys="N" />
+        <Tool icon="down" label="Next page" onClick={step(1)} disabled={p.stepTo(1) === p.page} command="next" />
       </div>
       <div class="grp">
-        <Tool icon="minus" label={`Smaller ${sizeLabel}`} onClick={() => p.onSizeStep(-1)} keys="-" disabled={p.view === "reflow" ? p.prefs.fontPx <= FONT_MIN : p.prefs.zoom <= ZOOM_MIN} text={p.view === "reflow" ? "A" : undefined} />
-        <Tool icon="plus" label={`Larger ${sizeLabel}`} onClick={() => p.onSizeStep(1)} keys="+" disabled={p.view === "reflow" ? p.prefs.fontPx >= FONT_MAX : p.prefs.zoom >= ZOOM_MAX} text={p.view === "reflow" ? "A" : undefined} />
-        <Tool icon="reader" label="Reading view (reflow)" pressed={p.view === "reflow"} onClick={p.onView} disabled={!p.canReflow && p.view !== "reflow"} keys="R" />
-        <Tool icon="eye" label="Appearance" pressed={p.appearanceOpen} onClick={p.onAppearance} keys="T" />
-        <Tool icon="zap" label="HDR contrast" pressed={p.prefs.hdr} onClick={p.onHdr} keys="H" />
+        <Tool icon="minus" label={`Smaller ${sizeLabel}`} onClick={() => p.onSizeStep(-1)} command="sizeDown" disabled={p.view === "reflow" ? p.prefs.fontPx <= FONT_MIN : p.prefs.zoom <= ZOOM_MIN} text={p.view === "reflow" ? "A" : undefined} />
+        <Tool label={`Zoom ${percent}`} text={percent} pressed={pageOnly && p.zoomOpen} onClick={p.onZoomMenu} disabled={!pageOnly} />
+        <Tool icon="plus" label={`Larger ${sizeLabel}`} onClick={() => p.onSizeStep(1)} command="sizeUp" disabled={p.view === "reflow" ? p.prefs.fontPx >= FONT_MAX : p.prefs.zoom >= ZOOM_MAX} text={p.view === "reflow" ? "A" : undefined} />
+        <Tool label="View" text="View" pressed={pageOnly && p.viewOpen} onClick={p.onViewMenu} disabled={!pageOnly} />
+        <Tool icon="reader" label="Reading view (reflow)" pressed={p.view === "reflow"} onClick={p.onView} disabled={!p.canReflow && p.view !== "reflow"} command="toggleView" />
+        <Tool icon="eye" label="Appearance" pressed={p.appearanceOpen} onClick={p.onAppearance} command="cycleMode" />
+        <Tool icon="zap" label="HDR contrast" pressed={p.prefs.hdr} onClick={p.onHdr} command="toggleHdr" />
         <Tool icon="more" label="More" pressed={p.moreOpen} onClick={p.onMore} />
       </div>
     </Glass>
+    {pageOnly && p.zoomOpen && (
+      <Menu name="zoom" label="Zoom" opener='button[aria-label^="Zoom "]'>
+        {FITS.map(({ fit, label }) => (
+          <button type="button" role="menuitemradio" key={fit} aria-checked={p.prefs.fit === fit && p.prefs.zoom === 1} onClick={() => pickZoom({ fit, zoom: 1 })}>{label}<Tick on={p.prefs.fit === fit && p.prefs.zoom === 1} /></button>
+        ))}
+        {ZOOM_STEPS.map((zoom) => (
+          // Plain items, not radios: 100% is the same state as "Actual size", and a radio group holds one checked item.
+          <button type="button" role="menuitem" key={zoom} onClick={() => pickZoom({ fit: "actual", zoom })}>{`${zoom * 100}%`}</button>
+        ))}
+      </Menu>
+    )}
+    {pageOnly && p.viewOpen && (
+      <Menu name="view-menu" label="View" opener='button[aria-label="View"]' focusFirst>
+        {/* The kit has no rotate icons yet (docs/CHANGE_REQUESTS.md RV9-1): text only until it does. */}
+        <button type="button" role="menuitem" onClick={() => p.onRotate?.(-1)}>Rotate left</button>
+        <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys("rotateRight")} onClick={() => p.onRotate?.(1)}>Rotate right</button>
+        {/* Settings below the actions, as the zoom menu's fit items: a pick saves the pref and closes the menu. */}
+        <div role="separator" />
+        <div class="menu-group" role="group" aria-label="Scroll">
+          <span class="menu-label" aria-hidden="true">Scroll</span>
+          {SCROLLS.map(({ scroll, label }) => (
+            <button type="button" role="menuitemradio" key={scroll} aria-checked={p.prefs.scroll === scroll} onClick={() => pickView({ scroll })}>{label}<Tick on={p.prefs.scroll === scroll} /></button>
+          ))}
+        </div>
+        <div role="separator" />
+        <div class="menu-group" role="group" aria-label={spreadsLabel}>
+          <span class="menu-label" aria-hidden="true">{spreadsLabel}</span>
+          {SPREADS.map(({ spread, label }) => (
+            <button type="button" role="menuitemradio" key={spread} aria-checked={p.prefs.spread === spread} disabled={!spreadsOn} onClick={() => pickView({ spread })}>{label}<Tick on={p.prefs.spread === spread} /></button>
+          ))}
+        </div>
+        <div role="separator" />
+        <button type="button" role="menuitemcheckbox" aria-checked={p.prefs.tool === "hand"} aria-keyshortcuts={ariaKeys("toggleHand")} onClick={() => pickView({ tool: p.prefs.tool === "hand" ? "select" : "hand" })}>Hand tool<Tick on={p.prefs.tool === "hand"} /></button>
+      </Menu>
+    )}
+    </>
   );
 }
 
@@ -114,33 +238,48 @@ export function Appearance({ prefs, view, onChange, onClose }: { prefs: Prefs; v
   );
 }
 
-export interface SidebarProps {
-  tab: "outline" | "results";
-  onTab: (t: "outline" | "results") => void;
+/** A result row: the page it is on, as the reader names it, and the text around the match. */
+export interface ResultHit { label: string; snippet: string }
+
+export type SidebarTab = "outline" | "pages" | "results";
+
+/** `H` is whichever search filled the list: the reading model's or the pages'. */
+export interface SidebarProps<H extends ResultHit> {
+  tab: SidebarTab;
+  onTab: (t: SidebarTab) => void;
   outline: OutlineItem[];
   chapter: OutlineItem | null;
-  hits: SearchHit[];
+  hits: H[];
   totalHits: number;
+  /** `totalHits` is a lower bound: the search stopped counting there. */
+  atLeast?: boolean;
   query: string;
   textReady: boolean;
   progress: string;
+  /** While the search is still going, how far it has got: shown under the hits found so far, or alone. */
+  searching?: string;
   onPage: (n: number) => void;
-  onHit: (h: SearchHit) => void;
+  onHit: (h: H) => void;
   onClose: () => void;
+  /** The Pages tab's panel. The tab is offered only when this is given; without it "pages" shows Contents. */
+  pagesPanel?: ComponentChildren;
 }
 
-export function Sidebar(p: SidebarProps) {
+export function Sidebar<H extends ResultHit>(p: SidebarProps<H>) {
+  const hasPages = p.pagesPanel !== undefined && p.pagesPanel !== null;
+  const tab: SidebarTab = p.tab === "pages" && !hasPages ? "outline" : p.tab;
   return (
     <aside class="side" aria-label="Document navigation" data-mini-region="sidebar" data-mini-region-label="Contents sidebar" onKeyDown={(e) => { if (e.key === "Escape") p.onClose(); }}>
       <div class="side-head" data-mini-region="sidebar/header" data-mini-region-label="Sidebar header">
         <div role="tablist" aria-label="Sidebar">
-          <button type="button" role="tab" aria-selected={p.tab === "outline"} class={p.tab === "outline" ? "on" : ""} onClick={() => p.onTab("outline")}>Contents</button>
-          <button type="button" role="tab" aria-selected={p.tab === "results"} class={p.tab === "results" ? "on" : ""} onClick={() => p.onTab("results")}>Results{p.query && p.textReady ? ` (${p.totalHits})` : ""}</button>
+          <button type="button" role="tab" aria-selected={tab === "outline"} class={tab === "outline" ? "on" : ""} onClick={() => p.onTab("outline")}>Contents</button>
+          {hasPages && <button type="button" role="tab" aria-selected={tab === "pages"} class={tab === "pages" ? "on" : ""} onClick={() => p.onTab("pages")}>Pages</button>}
+          <button type="button" role="tab" aria-selected={tab === "results"} class={tab === "results" ? "on" : ""} onClick={() => p.onTab("results")}>Results{p.query && p.textReady ? ` (${p.totalHits}${p.atLeast ? "+" : ""})` : ""}</button>
         </div>
         <button type="button" class="tool plain" aria-label="Close sidebar" onClick={p.onClose}><Icon name="x" size={14} /></button>
       </div>
       <div class="side-body" role="tabpanel" data-mini-region="sidebar/body" data-mini-region-label="Sidebar content">
-        {p.tab === "outline" ? (
+        {tab === "pages" ? p.pagesPanel : tab === "outline" ? (
           p.outline.length ? (
             <ul class="outline">
               {p.outline.map((o, i) => (
@@ -154,10 +293,12 @@ export function Sidebar(p: SidebarProps) {
           : !p.textReady ? <p class="empty">{p.progress}</p>
           : p.hits.length ? (
             <ul class="results">
-              {p.hits.map((h, i) => <li key={`${h.blockId}-${h.index}-${i}`}><button type="button" onClick={() => p.onHit(h)}><span class="pg">p. {h.label}</span><span class="sn">{h.snippet}</span></button></li>)}
-              {p.totalHits > p.hits.length && <li class="more">Showing the first {p.hits.length} of {p.totalHits}.</li>}
+              {p.hits.map((h, i) => <li key={i}><button type="button" onClick={() => p.onHit(h)}><span class="pg">p. {h.label}</span><span class="sn">{h.snippet}</span></button></li>)}
+              {p.searching ? <li class="more">{p.searching}</li>
+                : p.atLeast ? <li class="more">Showing the first {p.hits.length}.</li>
+                : p.totalHits > p.hits.length && <li class="more">Showing the first {p.hits.length} of {p.totalHits}.</li>}
             </ul>
-          ) : <p class="empty">No matches for “{p.query}”.</p>}
+          ) : <p class="empty">{p.searching || `No matches for “${p.query}”.`}</p>}
       </div>
     </aside>
   );

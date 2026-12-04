@@ -111,7 +111,13 @@ describe("talking to the Portal", () => {
   it("describes a note on an older revision without moving it", () => {
     const anchor = { kind: "passage" as const, page: 2, quote: "two percent", prefix: null, suffix: null };
     expect(noteStatus({ revision: 1, anchor, onLatest: { revision: 2, state: "moved", pages: [1] } })).toBe("Written on revision 1, page 2. In revision 2 it is on page 1.");
-    expect(noteStatus({ revision: 1, anchor: { ...anchor, kind: "page", quote: null, page: 3 }, onLatest: { revision: 2, state: "not_found", pages: [] } })).toMatch(/no longer has this page/);
+    const page3 = { ...anchor, kind: "page" as const, quote: null, page: 3 };
+    // A page that is gone, a page that is still there with other text, and a passage the new copy no longer holds are three different things.
+    expect(noteStatus({ revision: 1, anchor: page3, onLatest: { revision: 2, state: "not_found", pages: [] } }, 2)).toBe("Written on revision 1, page 3. Revision 2 has no page 3: it has 2 pages.");
+    expect(noteStatus({ revision: 1, anchor: { ...page3, page: 2 }, onLatest: { revision: 2, state: "not_found", pages: [] } }, 1)).toBe("Written on revision 1, page 2. Revision 2 has only 1 page, so this page is gone.");
+    expect(noteStatus({ revision: 1, anchor: { ...page3, page: 1 }, onLatest: { revision: 2, state: "not_found", pages: [] } }, 2)).toBe("Written on revision 1, page 1. Revision 2 still has a page 1, but its text is different, so the note is not matched to it.");
+    expect(noteStatus({ revision: 1, anchor, onLatest: { revision: 2, state: "not_found", pages: [] } }, 5)).toBe("Written on revision 1, page 2. Revision 2 no longer has this passage.");
+    expect(noteStatus({ revision: 1, anchor: page3, onLatest: { revision: 2, state: "not_found", pages: [] } })).not.toMatch(/no longer has this page|is gone/); // the page count is not known: no claim about it
     expect(noteStatus({ revision: 1, anchor, onLatest: { revision: 2, state: "unknown", pages: [], reason: "no_text_layer" } })).toMatch(/no text layer/);
   });
 });

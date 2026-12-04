@@ -345,7 +345,13 @@ describe("running a task", () => {
     // a long run (the owner answering approvals in the view): the claim is renewed, so no host takes it back as stale
     const slow = host(wt());
     slow.h.renewEveryMs = 5;
-    slow.h.run = async () => { await new Promise((r) => setTimeout(r, 40)); return { runId: "run_1", status: "done", text: "Sorted." }; };
+    // the run ends at its third renewal, not after a set time: a loaded machine delivers the 5 ms renewals late and
+    // several at once, so a run timed in milliseconds could see fewer
+    let thirdRenewal!: () => void;
+    const renewedThrice = new Promise<void>((r) => { thirdRenewal = r; });
+    const renew = slow.h.portal.renew;
+    slow.h.portal.renew = async (id, by) => { const out = renew(id, by); if (slow.renewals.length === 3) thirdRenewal(); return out; };
+    slow.h.run = async () => { await renewedThrice; return { runId: "run_1", status: "done", text: "Sorted." }; };
     expect(await runTask(slow.h, "t1", "h1")).toMatchObject({ outcome: "done" });
     expect(slow.renewals.length).toBeGreaterThan(2);
     expect(new Set(slow.renewals)).toEqual(new Set(["h1"]));

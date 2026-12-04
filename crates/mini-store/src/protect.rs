@@ -8,11 +8,11 @@
 
 use mini_contract::{ErrorCode, MiniError, MiniResult};
 use mini_seal::aad::Aad;
+use mini_seal::envelope::TEXT_PREFIX;
 use mini_seal::keyring::Unlocked;
 use mini_seal::sealer::{Sealer, XChaChaSealer};
-use mini_seal::{classify_text, Classification};
+use mini_seal::{classify_text, Classification, SealError};
 use serde_json::json;
-use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
 
 /// Key domains (one data key each).
@@ -27,11 +27,44 @@ pub fn kv_sealed(namespace: &str) -> bool {
     !PLAIN_NAMESPACES.contains(&namespace)
 }
 
-#[derive(Clone)]
+#[derive(Default)]
+struct ReadySealers {
+    kv: Option<Arc<XChaChaSealer>>,
+    activity: Option<Arc<XChaChaSealer>>,
+    requests: Option<Arc<XChaChaSealer>>,
+    history: Option<Arc<XChaChaSealer>>,
+}
+
+impl ReadySealers {
+    fn get(&self, store: &str) -> Option<&Arc<XChaChaSealer>> {
+        match store {
+            "kv" => self.kv.as_ref(),
+            "activity" => self.activity.as_ref(),
+            "requests" => self.requests.as_ref(),
+            "history" => self.history.as_ref(),
+            _ => None,
+        }
+    }
+
+    fn set(&mut self, store: &str, sealer: Arc<XChaChaSealer>) {
+        match store {
+            "kv" => self.kv = Some(sealer),
+            "activity" => self.activity = Some(sealer),
+            "requests" => self.requests = Some(sealer),
+            "history" => self.history = Some(sealer),
+            _ => {}
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.kv.is_none() && self.activity.is_none() && self.requests.is_none() && self.history.is_none()
+    }
+}
+
 enum State {
     Off,
     Locked(String),
-    Ready(HashMap<String, Arc<XChaChaSealer>>),
+    Ready(ReadySealers),
 }
 
 pub struct Protection {
@@ -55,9 +88,6 @@ impl Protection {
     pub fn locked(reason: &str) -> Self {
         Self { state: RwLock::new(State::Locked(reason.to_string())) }
     }
-    fn get(&self) -> State {
-        self.state.read().unwrap_or_else(|p| p.into_inner()).clone()
-    }
     fn set(&self, s: State) {
         *self.state.write().unwrap_or_else(|p| p.into_inner()) = s;
     }
@@ -69,49 +99,49 @@ impl Protection {
     }
     /// Take the data keys of an unlocked keyring (also after a data-key rotation).
     pub fn install(&self, u: &Unlocked) -> MiniResult<()> {
-        let mut map = HashMap::new();
+        let mut sealers = ReadySealers::default();
         for s in STORES {
             if let Ok(sl) = u.sealer(s) {
-                map.insert(s.to_string(), Arc::new(sl));
+                sealers.set(s, Arc::new(sl));
             }
         }
-        if map.is_empty() {
+        if sealers.is_empty() {
             return Err(MiniError::internal("the key file has none of the expected stores"));
         }
-        self.set(State::Ready(map));
+        self.set(State::Ready(sealers));
         Ok(())
     }
     pub fn is_ready(&self) -> bool {
-        matches!(self.get(), State::Ready(_))
+        matches!(*self.state.read().unwrap_or_else(|p| p.into_inner()), State::Ready(_))
     }
     pub fn is_off(&self) -> bool {
-        matches!(self.get(), State::Off)
+        matches!(*self.state.read().unwrap_or_else(|p| p.into_inner()), State::Off)
     }
     /// `off`, `locked` or `ready`.
     pub fn name(&self) -> &'static str {
-        match self.get() {
+        match *self.state.read().unwrap_or_else(|p| p.into_inner()) {
             State::Off => "off",
             State::Locked(_) => "locked",
             State::Ready(_) => "ready",
         }
     }
     pub fn lock_reason(&self) -> Option<String> {
-        match self.get() {
-            State::Locked(r) => Some(r),
+        match &*self.state.read().unwrap_or_else(|p| p.into_inner()) {
+            State::Locked(r) => Some(r.clone()),
             _ => None,
         }
     }
     /// The active key id of a store while ready.
     pub fn active_kid(&self, store: &str) -> Option<u32> {
-        match self.get() {
+        match &*self.state.read().unwrap_or_else(|p| p.into_inner()) {
             State::Ready(m) => m.get(store).map(|s| s.active_kid().0),
             _ => None,
         }
     }
     pub(crate) fn sealer(&self, store: &str) -> MiniResult<Option<Arc<XChaChaSealer>>> {
-        match self.get() {
+        match &*self.state.read().unwrap_or_else(|p| p.into_inner()) {
             State::Off => Ok(None),
-            State::Locked(r) => Err(locked_error(&r)),
+            State::Locked(r) => Err(locked_error(r)),
             State::Ready(m) => m.get(store).cloned().map(Some).ok_or_else(|| MiniError::internal("no key for this store")),
         }
     }
@@ -124,19 +154,29 @@ impl Protection {
     }
     /// Open for reading. Legacy plaintext passes through; a sealed value needs the key.
     pub fn open(&self, store: &str, aad: &Aad, stored: &str) -> MiniResult<String> {
-        match classify_text(stored) {
-            Classification::Plain => Ok(stored.to_string()),
-            Classification::Damaged => Err(MiniError::internal("a stored value is damaged")),
-            Classification::Sealed { .. } => {
-                let s = match self.get() {
-                    State::Ready(m) => m.get(store).cloned().ok_or_else(|| MiniError::internal("no key for this store"))?,
-                    State::Locked(r) => return Err(locked_error(&r)),
-                    State::Off => return Err(locked_error("off")),
-                };
-                s.open_text(stored, aad).map(|z| z.to_string()).map_err(|e| {
-                    MiniError::new(ErrorCode::Internal, "A stored value could not be unsealed.").with_detail(json!({ "reason": e.code() }))
-                })
+        // Fast O(1) prefix check avoids base64-decoding plain values or decoding sealed values twice.
+        if !stored.starts_with(TEXT_PREFIX) {
+            return Ok(stored.to_string());
+        }
+        let sealer = match &*self.state.read().unwrap_or_else(|p| p.into_inner()) {
+            State::Ready(m) => m.get(store).cloned().ok_or_else(|| MiniError::internal("no key for this store"))?,
+            State::Locked(r) => {
+                if matches!(classify_text(stored), Classification::Damaged) {
+                    return Err(MiniError::internal("a stored value is damaged"));
+                }
+                return Err(locked_error(r));
             }
+            State::Off => {
+                if matches!(classify_text(stored), Classification::Damaged) {
+                    return Err(MiniError::internal("a stored value is damaged"));
+                }
+                return Err(locked_error("off"));
+            }
+        };
+        match sealer.open_text(stored, aad) {
+            Ok(mut z) => Ok(std::mem::take(&mut *z)),
+            Err(SealError::BadEnvelope(_)) => Err(MiniError::internal("a stored value is damaged")),
+            Err(e) => Err(MiniError::new(ErrorCode::Internal, "A stored value could not be unsealed.").with_detail(json!({ "reason": e.code() }))),
         }
     }
     /// Whether a stored value is sealed at all.

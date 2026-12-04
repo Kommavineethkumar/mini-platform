@@ -1,9 +1,11 @@
 // @vitest-environment happy-dom
 // Prompt 46: the two homes of the private catalog. Local (kept in storage.kv) and Portal (a fake project listing shared by two profiles).
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { patchCapability, toggleCapability } from "../src/core/edit";
 import { base64 } from "../src/core/package";
-import { unzipStored } from "../src/core/zip";
+import { indexZip, unzipStored } from "../src/core/zip";
 import { WorkshopError, freezeDraft, runOnFixture, sha256Hex, type FrozenDraft } from "../src/core/workshop";
 import {
   LocalWorkshopStore,
@@ -190,7 +192,70 @@ const CTX = { account: "acct_1", orgId: "org_1", projectId: "prj_1" };
 const FIXTURES = (id: string) => templateById(id)?.fixture;
 const profile = (portal: ReturnType<typeof fakePortal>, me: WorkshopMe) => new PortalWorkshopStore(portal.request(me.id), CTX, me, { fixtures: FIXTURES });
 
+// Packed by tools/pack-apps.mjs (packDir) with a Vite-built worker and a stored PNG.
+const readPackedFixture = () => readFileSync(join(import.meta.dirname, "fixtures/workshop-deflate.zip"));
+
+describe("DEFLATE package extraction", () => {
+  it("requires the local header and directory to agree on the compressed size", () => {
+    const bytes = readPackedFixture();
+    const header = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    header.setUint32(18, header.getUint32(18, true) - 1, true);
+    expect(() => indexZip(bytes)).toThrow(/invalid.*directory/i);
+  });
+
+  it.each([
+    { field: "size", local: 22, central: 24, value: 1, error: /exceeds its declared size/ },
+    { field: "checksum", local: 14, central: 16, value: 0, error: /fails its checksum/ },
+  ])("checks the extracted $field against both headers", async ({ local, central, value, error }) => {
+    const bytes = readPackedFixture();
+    const header = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const directory = header.getUint32(bytes.length - 6, true);
+    header.setUint32(local, value, true);
+    header.setUint32(directory + central, value, true);
+    await expect(indexZip(bytes).get("manifest.json")!.text()).rejects.toThrow(error);
+  });
+});
+
 describe("PortalWorkshopStore", () => {
+  it("reviews, tries out and approves a DEFLATE package from Mini's packer", async () => {
+    const bytes = readPackedFixture();
+    const sha256 = await sha256Hex(bytes);
+    const packageId = "com.example.workshop-fixture";
+    const version = "1.0.0";
+    const name = "Workshop fixture";
+    const id = "packed";
+    const capabilities = [{ id: "storage.kv", reason: "Read the fixture data." }];
+    const fixture = {
+      name: "Read packed worker fixture",
+      kv: { example: "from fixture data" },
+      steps: [{ action: "fixture.read.v1", input: { key: "example" } }],
+    };
+    const portal = fakePortal();
+    portal.versions.set(`${packageId}@${version}`, { bytes, sha256, manifest: { name, capabilities } });
+    portal.listings.push({
+      id, packageId, version, name, status: "pending", sha256, capabilities,
+      scopeKind: "project", scopeId: CTX.projectId, requestedBy: ASHA, requestedAt: 1,
+      decidedBy: null, note: null,
+    });
+    const ben = new PortalWorkshopStore(portal.request(BEN.id), CTX, BEN, { fixtures: () => fixture });
+    const view = await ben.reviewView(id);
+    expect(view).toMatchObject({
+      sha256,
+      totalBytes: bytes.length,
+      contents: [
+        { path: "manifest.json", bytes: 624 },
+        { path: "ui/pixel.png", bytes: 67 },
+        { path: "worker.js", bytes: 149 },
+      ],
+      mustAcknowledge: ["storage.kv"],
+      fixtureRun: { passed: true, steps: [{ output: "from fixture data" }] },
+    });
+    const api = await profile(portal, ASHA).tryOut(id, fixture);
+    expect(await api.run("fixture.read.v1", { key: "example" })).toBe("from fixture data");
+    expect(await code(ben.decide(id, { decision: "approve", acknowledged: [] }))).toBe("acknowledge_required");
+    expect((await ben.decide(id, { decision: "approve", acknowledged: view.mustAcknowledge })).status).toBe("approved");
+  });
+
   it("v1 approved with acknowledgements, v2 widens a permission and is rejected with a reason; a reload shows the same", async () => {
     const portal = fakePortal();
     const asha = profile(portal, ASHA);

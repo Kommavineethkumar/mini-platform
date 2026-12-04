@@ -242,13 +242,17 @@ impl T {
 }
 
 async fn wait_for(rx: &mut mpsc::UnboundedReceiver<Value>, what: &str, secs: u64, pred: impl Fn(&Value) -> bool) -> Value {
-    let deadline = Instant::now() + Duration::from_secs(secs);
+    let start = Instant::now();
+    let deadline = start + Duration::from_secs(secs);
+    // Every event passed over while waiting, with its arrival time, so a timeout shows what the page did instead.
+    let mut seen = Vec::new();
     loop {
         let left = deadline.saturating_duration_since(Instant::now());
         match tokio::time::timeout(left, rx.recv()).await {
             Ok(Some(v)) if pred(&v) => return v,
-            Ok(Some(_)) => continue,
-            _ => panic!("timed out waiting for {what}"),
+            Ok(Some(v)) => seen.push(format!("+{}ms {v}", start.elapsed().as_millis())),
+            Ok(None) => panic!("events closed while waiting for {what}; seen:\n{}", seen.join("\n")),
+            Err(_) => panic!("timed out waiting for {what}; seen:\n{}", seen.join("\n")),
         }
     }
 }
@@ -375,6 +379,27 @@ async fn wait_loaded(rx: &mut mpsc::UnboundedReceiver<Value>, id: &str, url_part
     .await;
 }
 
+/// Waits until the page is at exactly `url`: the frame navigated there and loaded there. `wait_loaded` is not enough
+/// between history steps: "/" is part of every URL, and each load reports `loaded` more than once, so an extra `loaded` of
+/// the page being left can satisfy it while the step is still committing, and Chrome refuses a step sent then.
+///
+/// The two may arrive in either order: `loaded` is sent as Chrome reports the load, while `navigated` is sent once the
+/// page's history has been read back from Chrome, so on a busy machine the load can be reported first. Waiting for
+/// `navigated` and then for `loaded` skipped that `loaded` and timed out (Task 11a: the engines.rs gate failures).
+async fn wait_arrived(rx: &mut mpsc::UnboundedReceiver<Value>, id: &str, url: &str) {
+    let mut missing = vec!["navigated", "loaded"];
+    while !missing.is_empty() {
+        let e = wait_for(rx, &format!("{} {url}", missing.join(" and ")), 30, |e| {
+            e["type"] == "webview.event"
+                && e["id"] == id
+                && e["url"].as_str() == Some(url)
+                && e["event"].as_str().is_some_and(|k| missing.contains(&k))
+        })
+        .await;
+        missing.retain(|k| e["event"] != *k);
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn history_reports_navigation_and_noop() {
     if !have_chrome() { return; }
@@ -392,13 +417,13 @@ async fn history_reports_navigation_and_noop() {
     assert_eq!(r.body["navigated"], false, "{}", r.body);
     let r = t.wv(&tok, "navigate", json!({ "id": id, "url": t.page("/second") })).await;
     assert_eq!(r.status, 200, "{}", r.body);
-    wait_loaded(&mut ev, &id, "/second").await;
+    wait_arrived(&mut ev, &id, &t.page("/second")).await;
     let r = t.wv(&tok, "back", json!({ "id": id })).await;
     assert_eq!(r.body["navigated"], true, "{}", r.body);
-    wait_loaded(&mut ev, &id, "/").await;
+    wait_arrived(&mut ev, &id, &t.page("/")).await;
     let r = t.wv(&tok, "forward", json!({ "id": id })).await;
     assert_eq!(r.body["navigated"], true, "{}", r.body);
-    wait_loaded(&mut ev, &id, "/second").await;
+    wait_arrived(&mut ev, &id, &t.page("/second")).await;
     let r = t.wv(&tok, "forward", json!({ "id": id })).await;
     assert_eq!(r.body["navigated"], false, "{}", r.body);
     assert_eq!(t.wv(&tok, "close", json!({ "id": id })).await.status, 200);
@@ -676,12 +701,12 @@ async fn switch_carries_cookies_across_engines() {
 
 #[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn downloads_verify_resume_unpack_and_free_disk() {
+async fn downloads_verify_unpack_and_free_disk() {
     if !have_chrome() {
         return;
     }
     let t = start().await;
-    let (zip, sha, size) = {
+    let (_, sha, size) = {
         init();
         artifact()
     };
@@ -703,13 +728,8 @@ async fn downloads_verify_resume_unpack_and_free_disk() {
     assert_eq!(bad["downloaded"], false);
     assert_eq!(bad["download"]["phase"], "error");
     assert!(!t.profile.join("engines").join(PACK_BAD).join(VERSION).exists());
-    assert!(!t.profile.join("engines").join(PACK_BAD).join(".download").join(format!("{VERSION}.zip.part")).exists());
+    assert!(!t.profile.join("engines").join(PACK_BAD).join(".download").exists());
 
-    // Resume: half of the file is already there.
-    let bytes = std::fs::read(&zip).unwrap();
-    let part = t.profile.join("engines").join(PACK_GOOD).join(".download");
-    std::fs::create_dir_all(&part).unwrap();
-    std::fs::write(part.join(format!("{VERSION}.zip.part")), &bytes[..bytes.len() / 2]).unwrap();
     let r = t.post(&format!("/api/v1/engines/{PACK_GOOD}/download"), &t.shell, json!({})).await;
     assert_eq!(r.status, 200, "{}", r.body);
     let mut phases = Vec::new();
@@ -725,6 +745,7 @@ async fn downloads_verify_resume_unpack_and_free_disk() {
     assert!(phases.contains(&"verifying".to_string()) && phases.contains(&"unpacking".to_string()), "{phases:?}");
     let good = t.engine(PACK_GOOD).await;
     assert_eq!(good["downloaded"], true, "{good}");
+    assert!(!t.profile.join("engines").join(PACK_GOOD).join(".download").exists());
     assert!(good["diskBytes"].as_u64().unwrap() >= 300_000, "{good}");
     let exe = t.profile.join("engines").join(PACK_GOOD).join(VERSION).join("engine/chrome");
     assert!(exe.is_file());
@@ -1589,4 +1610,113 @@ async fn project_profiles_keep_cookies_and_storage_apart_and_clear_alone() {
     // A bad key never reaches the file system.
     assert_eq!(t.wv(&tok, "create", open(&json!({ "project": "../personal" }), "/")).await.status, 400);
     assert_eq!(t.wv(&tok, "clearStore", json!({ "store": "project-../x" })).await.status, 400);
+}
+
+/// The host's log lines, for a test that must see what the engine code did (installed once per test binary).
+static LOG: Mutex<Vec<u8>> = Mutex::new(Vec::new());
+struct LogSink;
+impl Write for LogSink {
+    fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+        LOG.lock().unwrap().extend_from_slice(b);
+        Ok(b.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+fn capture_log() {
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| {
+        let _ = tracing_subscriber::fmt().with_max_level(tracing::Level::INFO).with_ansi(false).with_writer(|| LogSink).try_init();
+    });
+}
+
+/// Open-items line 67: a browser stopped for being idle loses nothing when a new page needs its profile at once. The
+/// page writes a cookie, a small and a large (2 MB) localStorage value and closes; the engine is stopped as idle (asked
+/// to close, then SIGTERM to its group after `STOP_GRACE` = 3 s, SIGKILL after 6 s); a new page on the same profile is
+/// opened the moment the stop begins, so the new start waits for the old browser (at most `STOP_GRACE` × 3 = 9 s) and
+/// runs `launchcheck::reap_orphan`. Prints one `T4RUN` line: the exit time, which step ended the old browser, whether
+/// the reap stopped a live process, and what survived.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_idle_stop_followed_at_once_by_a_new_start_keeps_the_profile() {
+    if !have_chrome() {
+        return;
+    }
+    capture_log();
+    let t = start().await;
+    t.install(pack_manifest(PACK_A, &"0".repeat(64), 1)).await;
+    t.install(app_manifest(BROWSER)).await;
+    assert_eq!(t.set_engine(PACK_A).await.status, 200);
+    let tok = t.app_token(BROWSER).await;
+    let mut ev = t.events(&tok).await;
+    let open = || json!({ "url": t.page("/"), "bounds": {"x":0,"y":0,"w":300,"h":200}, "viewInstance": "v1", "visible": false });
+    // 2,000,000 characters from a fixed generator (not a repeat, so nothing about it is trivially small to store); the
+    // check is its length and a sum over every character.
+    const BIG: &str = "(()=>{let s=[],x=7;for(let i=0;i<2000000;i++){x=(x*1103515245+12345)%2147483648;s.push(String.fromCharCode(97+x%26))}return s.join('')})()";
+    const SUM: &str = "(v=>{if(!v)return 'missing';let h=0;for(let i=0;i<v.length;i++)h=(h*31+v.charCodeAt(i))>>>0;return v.length+':'+h})";
+
+    let r = t.wv(&tok, "create", open()).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let id = r.body["id"].as_str().unwrap().to_string();
+    wait_loaded(&mut ev, &id, "/").await;
+    let write = format!(
+        "document.cookie='t4=kept; Path=/; Max-Age=3600'; localStorage.setItem('t4','kept'); localStorage.setItem('t4big',{BIG}); {SUM}(localStorage.getItem('t4big'))"
+    );
+    let r = t.wv(&tok, "eval", json!({ "id": id, "script": write })).await;
+    assert_eq!(r.status, 200, "{}", r.body);
+    let want_big = r.body["result"].as_str().unwrap_or_default().to_string();
+    assert!(want_big.starts_with("2000000:"), "the large value was not written: {}", r.body);
+    let pid = t.engine(PACK_A).await["running"]
+        .as_array()
+        .and_then(|r| r.iter().find(|b| b["store"] == "personal"))
+        .and_then(|b| b["pid"].as_u64())
+        .expect("the personal browser runs and has a pid");
+    t.wv(&tok, "close", json!({ "id": id })).await;
+
+    // The idle stop begins when the browser leaves the running list (it is marked stopping first).
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while t.engine(PACK_A).await["running"].as_array().is_some_and(|r| r.iter().any(|b| b["pid"].as_u64() == Some(pid))) {
+        assert!(Instant::now() < deadline, "the engine never went idle");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let stop_began = Instant::now();
+    let exit = std::thread::spawn(move || {
+        while alive(pid) && stop_began.elapsed() < Duration::from_secs(30) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        stop_began.elapsed()
+    });
+    // At once, a new page on the same profile: the new start waits for the old browser, then reaps what is left.
+    let r = t.wv(&tok, "create", open()).await;
+    assert_eq!(r.status, 200, "the new start: {}", r.body);
+    let id = r.body["id"].as_str().unwrap().to_string();
+    let restarted = stop_began.elapsed();
+    let exit = exit.join().unwrap();
+    wait_loaded(&mut ev, &id, "/").await;
+    let read = format!("document.cookie + '|' + localStorage.getItem('t4') + '|' + {SUM}(localStorage.getItem('t4big'))");
+    let got = t.wv(&tok, "eval", json!({ "id": id, "script": read })).await.body["result"].as_str().unwrap_or_default().to_string();
+    t.wv(&tok, "close", json!({ "id": id })).await;
+
+    let ms = exit.as_millis();
+    // The supervisor's steps (chromium.rs): `Browser.close`, SIGTERM to the group after STOP_GRACE (3 s), SIGKILL after 6 s.
+    let by = match ms {
+        0..3000 => "close",
+        3000..6000 => "sigterm",
+        _ => "sigkill",
+    };
+    let reaped = String::from_utf8_lossy(&LOG.lock().unwrap()).lines().any(|l| l.contains("stopped a browser from an earlier run") && l.contains(&format!("pid={pid}")));
+    let mut parts = got.splitn(3, '|');
+    let (cookie, small, big) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""), parts.next().unwrap_or(""));
+    let ok = |b: bool| if b { "ok" } else { "LOST" };
+    println!(
+        "T4RUN exit_ms={ms} by={by} within_9s={} reap_fired={} new_start_ms={} cookie={} small={} big={}",
+        ms < 9000,
+        if reaped { "yes" } else { "no" },
+        restarted.as_millis(),
+        ok(cookie.contains("t4=kept")),
+        ok(small == "kept"),
+        ok(big == want_big),
+    );
+    assert!(!reaped, "reap_orphan stopped the idle browser (exit {ms} ms)");
+    assert_eq!((cookie.contains("t4=kept"), small, big), (true, "kept", want_big.as_str()), "profile data was lost (exit {ms} ms, {by}): {got}");
 }

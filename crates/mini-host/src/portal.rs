@@ -292,6 +292,7 @@ pub async fn connect(state: &S, body: &Value) -> MiniResult<Value> {
         created_at: existing.as_ref().map(|a| a.created_at).unwrap_or(now),
         updated_at: now,
     };
+    let _signing_in = SigningIn::enter(&acct.id);
     state.store.account_upsert(&acct)?;
     if let Ok(me) = refresh_me(state, &acct.id).await {
         acct.me = me;
@@ -301,6 +302,7 @@ pub async fn connect(state: &S, body: &Value) -> MiniResult<Value> {
     acct.status = status.clone();
     state.emit(Event::new("portal.status", json!({ "account": acct.id, "portalUrl": acct.portal_url, "status": status })));
     state.log(&mini_contract::Actor::User, None, "account.connected", None, format!("Connected to {}", acct.portal_url), "ok", json!({ "account": acct.id }), None, None);
+    record_signin_epochs(state, &acct).await;
     spawn_event_sync(state);
     Ok(account_json(&acct))
 }
@@ -314,14 +316,57 @@ fn hostname() -> String {
 }
 
 pub async fn refresh_me(state: &S, id: &str) -> MiniResult<Value> {
+    refresh_me_for(state, id, None).await
+}
+
+async fn refresh_me_for(state: &S, id: &str, event_org: Option<&str>) -> MiniResult<Value> {
     let acct = account(state, id)?;
     let me = call(state, &acct, "GET", "me", None).await?.into_result()?;
-    state.store.account_set_me(id, &me)?;
+    // A partial success response cannot establish that a saved workspace or project disappeared.
+    fn valid_children(value: &Value, key: &str, check: impl Fn(&Value) -> bool) -> bool {
+        value[key].as_array().is_some_and(|children| children.iter().all(|child| {
+            child["id"].as_str().is_some_and(|id| !id.is_empty()) && check(child)
+        }))
+    }
+    if !valid_children(&me, "orgs", |org| {
+        valid_children(org, "workspaces", |ws| valid_children(ws, "projects", |_| true))
+    }) {
+        return Err(MiniError::new(ErrorCode::UpstreamError, "Portal did not return an account tree."));
+    }
+    let mut acct = account(state, id)?;
+    let tree_changed = acct.me["orgs"] != me["orgs"];
+    acct.me = me;
+    let active = if tree_changed { reconcile_active(state, &acct)? } else { None };
+    let switched = state.store.account_set_me_with_active(id, &acct.me, active.as_ref().map(|(previous, next)| (previous, next)))?;
+    if let Some((_, context)) = active.filter(|_| switched) {
+        state.emit(Event::new("context.changed", json!({ "context": context })));
+    }
+    if let Some(org) = event_org {
+        state.emit(Event::new("contexts.changed", json!({ "account": id, "orgId": org })));
+    } else if tree_changed {
+        state.emit(Event::new("contexts.changed", json!({ "account": id })));
+    }
     // The published policy and team skills of each org (cached; a failed fetch keeps the old copy).
-    crate::orgdata::sync(state, &acct, &me).await;
+    crate::orgdata::sync(state, &acct, &acct.me).await;
     // The org model gateways (public summary only), for `ModelCap`.
-    crate::portal_gateway::sync(state, &acct, &me).await;
-    Ok(me)
+    crate::portal_gateway::sync(state, &acct, &acct.me).await;
+    Ok(acct.me)
+}
+
+fn reconcile_active(state: &S, acct: &AccountRow) -> MiniResult<Option<(Context, Context)>> {
+    let Some(active) = state.store.active_get()?.filter(|ctx| ctx.account.as_deref() == Some(acct.id.as_str())) else { return Ok(None) };
+    if context_known(acct, &active) {
+        return Ok(None);
+    }
+    let mut next = Context { project: None, ..active.clone() };
+    if !context_known(acct, &next) {
+        let local = match state.store.workspace_list()?.into_iter().next() {
+            Some(ws) => ws,
+            None => state.create_local_workspace("Personal", None)?,
+        };
+        next = Context { workspace: local.id, ..Default::default() };
+    }
+    Ok(Some((active, next)))
 }
 
 pub async fn refresh_all(state: &S) {
@@ -398,21 +443,35 @@ pub fn raw_workspace(ctx: &Context) -> Option<String> {
 
 pub async fn disconnect(state: &S, id: &str) -> MiniResult<()> {
     let acct = account(state, id)?;
-    if let Ok(tok) = token(state, &acct) {
-        let _ = request("POST", api(&acct.portal_url, "auth/logout"), Some(tok), json_body(&json!({}))).await;
-    }
-    if let (Some(item), Some(v)) = (&acct.token_item, state.vault.as_ref()) {
-        let _ = v.delete(item);
-    }
-    // Remove org-scoped installs from this account.
+    // Remove org-scoped installs from this account first: if one cannot be removed, the account stays signed in.
     let removed: Vec<_> = state
         .store
         .app_list()?
         .into_iter()
         .filter(|a| a.source == format!("portal:{id}") || a.scope.id.as_deref().map(|s| s.starts_with(&format!("{id}/"))).unwrap_or(false))
         .collect();
-    for app in removed {
-        let _ = apps::uninstall(state, &app.id, &app.scope, false);
+    // Off the async runtime: each uninstall can wait seconds for the app's terminals to exit. An app that could
+    // not be removed keeps the account, so the person can try again (a second try skips what already went).
+    let s2 = state.clone();
+    let failed: Vec<(String, MiniError)> = tokio::task::spawn_blocking(move || {
+        removed.into_iter().filter_map(|app| apps::uninstall(&s2, &app.id, &app.scope, false).err().map(|e| (app.id, e))).collect()
+    })
+    .await
+    .map_err(|e| MiniError::internal(e.to_string()))?;
+    if !failed.is_empty() {
+        for (app, e) in &failed {
+            tracing::warn!(account = id, app = %app, error = %e.message, "disconnect could not remove an app of the account");
+        }
+        let which = failed.iter().map(|(app, e)| format!("{app} ({})", e.message)).collect::<Vec<_>>().join("; ");
+        return Err(MiniError::new(ErrorCode::Conflict, format!("Some apps from this account could not be removed: {which}. The account was not removed; try again."))
+            .with_detail(json!({ "reason": "apps_not_removed", "apps": failed.iter().map(|(app, _)| app.as_str()).collect::<Vec<_>>() })));
+    }
+    // Every app is gone: sign out at the Portal and delete the token.
+    if let Ok(tok) = token(state, &acct) {
+        let _ = request("POST", api(&acct.portal_url, "auth/logout"), Some(tok), json_body(&json!({}))).await;
+    }
+    if let (Some(item), Some(v)) = (&acct.token_item, state.vault.as_ref()) {
+        let _ = v.delete(item);
     }
     state.store.account_delete(id)?;
     crate::orgdata::forget_account(state, id);
@@ -730,6 +789,11 @@ pub async fn apply_templates(state: &S, ctx: &Context) -> MiniResult<Value> {
             };
             match fetched {
                 Ok((bytes, source)) => match apps::parse_package(bytes) {
+                    // Outside this Mini's range: not suggested and not installed; the log says why.
+                    Ok(pkg) if apps::check_host_range(&pkg.manifest, env!("CARGO_PKG_VERSION")).is_err() => {
+                        let why = apps::check_host_range(&pkg.manifest, env!("CARGO_PKG_VERSION")).err().map(|e| e.message).unwrap_or_default();
+                        tracing::warn!(package = pid, error = %why, "required app is outside this Mini's version range");
+                    }
                     Ok(pkg) if pkg.manifest.audience.as_deref() == Some("person") => {
                         let mut suggestion = it.clone();
                         suggestion["required"] = Value::Bool(false);
@@ -1078,11 +1142,12 @@ pub fn effects_of(events: &[OrgEvent]) -> Effects {
     for e in events {
         let (area, rest) = e.action.split_once('.').unwrap_or((e.action.as_str(), ""));
         match area {
-            "task" | "board" => fx.tasks = true,
+            // milestones and project updates are read beside tasks (Roadmap, project sheet), so they share its scope
+            "task" | "board" | "milestone" | "project_update" => fx.tasks = true,
             "snapshot" => fx.snapshots = true,
             "member" => {
                 fx.members = true;
-                fx.tree = matches!(rest, "role" | "remove" | "offboard");
+                fx.tree |= matches!(rest, "role" | "remove" | "offboard");
             }
             "invite" => {
                 fx.members = true;
@@ -1092,9 +1157,18 @@ pub fn effects_of(events: &[OrgEvent]) -> Effects {
                 fx.members |= rest == "members";
                 fx.tree = true;
             }
-            "org" => fx.tree = true,
+            "org" => {
+                fx.tree = true;
+                fx.members |= rest == "tree_changed";
+            }
+            // blocked decisions are read beside tasks (BlockedEscalation declares `tasks`)
+            "escalation" | "decision" => fx.tasks = true,
+            // a partner share is a record of a project snapshot
+            "partner_share" => fx.snapshots = true,
+            // the Approvals badge and the island count pending agent requests and re-read on `members`
+            "agent_request" => fx.members = true,
             "package" | "listing" | "template" | "appconfig" => fx.catalog = true,
-            "skill" | "policy" => fx.org_data = true,
+            "skill" | "policy" | "federation" => fx.org_data = true,
             "gateway" => fx.gateway = true,
             _ => continue,
         }
@@ -1119,6 +1193,11 @@ pub fn event_cursor(state: &S, account: &str, org: &str) -> Option<u64> {
     state.store.kv_get(CURSOR_NS, &cursor_key(account, org)).ok().flatten().and_then(|v| v["since"].as_u64())
 }
 
+/// The portal epoch this host last saw for `(account, org)`, handed to rooms with each read (`collab_forward` in api.rs).
+pub fn restore_epoch(state: &S, account: &str, org: &str) -> Option<i64> {
+    event_epoch(state, account, org)
+}
+
 fn event_epoch(state: &S, account: &str, org: &str) -> Option<i64> {
     state.store.kv_get(CURSOR_NS, &cursor_key(account, org)).ok().flatten().and_then(|v| v["epoch"].as_i64())
 }
@@ -1136,6 +1215,32 @@ fn set_event_cursor(state: &S, account: &str, org: &str, since: u64) {
 fn set_event_epoch(state: &S, account: &str, org: &str, epoch: i64, cursor: u64) {
     if let Err(e) = state.store.kv_set(CURSOR_NS, &cursor_key(account, org), &json!({ "since": cursor, "epoch": epoch, "at": now_ms() })) {
         tracing::warn!(account, org, error = %e.message, "could not save the portal event epoch");
+    }
+}
+
+/// Save each org's portal epoch at sign-in, so the first poll can tell a restore from a first sign-in (`epoch_changed`).
+/// It asks the ordinary feed with `since` omitted ("start from now", docs/PORTAL_API.md § Org events): no wire change.
+/// Only the epoch is saved, not a cursor, so the first poll still starts from the head as a baseline. A sign-in whose
+/// feed read fails saves nothing, and that host's first poll still counts as a restore: the safe side, a re-send.
+async fn record_signin_epochs(state: &S, acct: &AccountRow) {
+    let orgs: Vec<String> = acct.me["orgs"].as_array().into_iter().flatten().filter_map(|o| o["id"].as_str().map(String::from)).collect();
+    for org in orgs {
+        if event_epoch(state, &acct.id, &org).is_some() {
+            continue;
+        }
+        let epoch = match call(state, acct, "GET", &format!("orgs/{}/events?limit=1", enc(&org)), None).await {
+            Ok(r) if r.status < 300 => r.into_result().ok().and_then(|b| b["epoch"].as_i64()),
+            _ => None,
+        };
+        let Some(epoch) = epoch else { continue };
+        // A cursor saved by an older host (no epoch) keeps its `since`, so the feed still resumes where it stopped.
+        let key = cursor_key(&acct.id, &org);
+        let mut value = state.store.kv_get(CURSOR_NS, &key).ok().flatten().filter(Value::is_object).unwrap_or_else(|| json!({}));
+        value["epoch"] = json!(epoch);
+        value["at"] = json!(now_ms());
+        if let Err(e) = state.store.kv_set(CURSOR_NS, &key, &value) {
+            tracing::warn!(account = %acct.id, org, error = %e.message, "could not save the portal epoch at sign-in");
+        }
     }
 }
 
@@ -1165,6 +1270,29 @@ type Key = (String, String);
 fn rt() -> &'static Mutex<HashMap<Key, Timing>> {
     static RT: OnceLock<Mutex<HashMap<Key, Timing>>> = OnceLock::new();
     RT.get_or_init(Default::default)
+}
+
+/// Accounts whose sign-in has not saved their portal epochs yet; the event sync leaves them alone until it has, or the
+/// first poll would meet an unsaved epoch and signal a restore that is only a sign-in.
+fn signing_in() -> &'static Mutex<BTreeSet<String>> {
+    static SIGNING_IN: OnceLock<Mutex<BTreeSet<String>>> = OnceLock::new();
+    SIGNING_IN.get_or_init(Default::default)
+}
+
+/// Holds an account in [`signing_in`] until dropped, so a failed sign-in never leaves it out of the event sync.
+struct SigningIn(String);
+
+impl SigningIn {
+    fn enter(account: &str) -> Self {
+        signing_in().lock().unwrap().insert(account.to_string());
+        SigningIn(account.to_string())
+    }
+}
+
+impl Drop for SigningIn {
+    fn drop(&mut self) {
+        signing_in().lock().unwrap().remove(&self.0);
+    }
 }
 
 fn with_timing<R>(key: &Key, f: impl FnOnce(&mut Timing) -> R) -> R {
@@ -1238,9 +1366,15 @@ async fn open_event_stream(state: &S, acct: &AccountRow, org: &str, cursor: Opti
 }
 
 /// Whether the portal's event epoch differs from the one this host saved: the portal lost its feed, which after a cold
-/// restore means it may also lack writes it once acknowledged. Unknown on either side is not a change.
+/// restore means it may also lack writes it once acknowledged. A portal that sends no epoch (older portals) is never a change.
+/// Writes are acknowledged by the portal's ops call, not by the event feed, so a host whose feed was in back-off for the
+/// whole life of the pre-restore portal had writes acknowledged by an epoch its feed never saw. Sign-in saves the epoch
+/// (`record_signin_epochs`), so that host still finds the change, while a first sign-in and a re-added account to a
+/// portal whose epoch has not changed emit `restored: false`. An epoch this host has never saved (the sign-in read
+/// failed, or a cursor saved before epochs) still counts as a change: from this host's state a restore cannot be told
+/// apart there, and the safe side is a compare-and-set re-send (sdk/js/src/collab.ts `recover`), never a lost write.
 fn epoch_changed(state: &S, account: &str, org: &str, epoch: Option<i64>) -> bool {
-    matches!((event_epoch(state, account, org), epoch), (Some(old), Some(new)) if old != new)
+    epoch.is_some_and(|new| event_epoch(state, account, org) != Some(new))
 }
 
 /// The `portal.resync` payload. `restored: true` tells the apps' room drivers to re-send their own acknowledged writes the
@@ -1259,6 +1393,20 @@ async fn resync_org(state: &S, live: &[String], account: &str, org: &str, cursor
     Ok(())
 }
 
+fn portal_is_loopback(url: &str) -> bool {
+    let rest = url
+        .strip_prefix("http://")
+        .or_else(|| url.strip_prefix("https://"))
+        .unwrap_or(url);
+    let host = rest.split('/').next().unwrap_or("");
+    let host = if host.starts_with('[') {
+        host.split(']').next().unwrap_or("").trim_start_matches('[')
+    } else {
+        host.split(':').next().unwrap_or("")
+    };
+    host.eq_ignore_ascii_case("localhost") || host == "127.0.0.1" || host == "::1"
+}
+
 /// `ready_epoch` carries a `ready` frame's epoch over to the `resync` frame it announced, which older portals send
 /// without one: otherwise a restore that also lost the cursor would look like the same epoch.
 async fn handle_sse_frame(state: &S, acct: &AccountRow, org: &str, frame: SseFrame, ready_epoch: &mut Option<i64>) -> MiniResult<()> {
@@ -1271,9 +1419,7 @@ async fn handle_sse_frame(state: &S, acct: &AccountRow, org: &str, frame: SseFra
             let epoch = ready["epoch"].as_i64();
             if ready["resync"].as_bool() == Some(true) { *ready_epoch = epoch; return Ok(()) }
             let head = ready["head"].as_u64().unwrap_or(cursor);
-            if let (Some(old), Some(current)) = (event_epoch(state, &acct.id, org), epoch) {
-                if old != current { resync_org(state, &live, &acct.id, org, head, Some(current)).await?; return Ok(()); }
-            }
+            if epoch_changed(state, &acct.id, org, epoch) { resync_org(state, &live, &acct.id, org, head, epoch).await?; return Ok(()); }
             if let Some(epoch) = epoch { set_event_epoch(state, &acct.id, org, epoch, cursor); }
         }
         "resync" => {
@@ -1303,9 +1449,13 @@ async fn handle_sse_frame(state: &S, acct: &AccountRow, org: &str, frame: SseFra
             let fx = effects_of(std::slice::from_ref(&event));
             if !fx.none() {
                 if fx.tree || fx.org_data {
-                    match refresh_me(state, &acct.id).await {
-                        Ok(_) => state.emit(Event::new("contexts.changed", json!({ "account": acct.id, "orgId": org }))),
-                        Err(e) => tracing::info!(account = %acct.id, error = %e.message, "account tree not refreshed after portal events"),
+                    // Desynchronize fleet-wide policy/org refreshes across remote portals so 100k Minis do not stampede.
+                    if !portal_is_loopback(&acct.portal_url) {
+                        let spread_ms = rand::random::<u64>() % 3_000;
+                        tokio::time::sleep(Duration::from_millis(spread_ms)).await;
+                    }
+                    if let Err(e) = refresh_me_for(state, &acct.id, Some(org)).await {
+                        tracing::info!(account = %acct.id, error = %e.message, "account tree not refreshed after portal events");
                     }
                 }
                 emit_invalidate(state, &live, &acct.id, org, &fx, event.seq);
@@ -1330,9 +1480,11 @@ fn active_account(state: &S, account: &str, org: &str) -> Option<AccountRow> {
 
 async fn watch_org(weak: std::sync::Weak<crate::state::HostState>, key: Key) {
     let mut failures = 0u32;
+    let mut last_portal_url = String::new();
     loop {
         let Some(state) = weak.upgrade() else { return };
         let Some(acct) = active_account(&state, &key.0, &key.1) else { return };
+        last_portal_url.clone_from(&acct.portal_url);
         if event_cursor(&state, &key.0, &key.1).is_none() {
             if let Err(e) = poll_org_events(&state, &acct, &key.1).await { tracing::debug!(account=%key.0, org=%key.1, error=%e.message, "portal event baseline failed"); }
         }
@@ -1396,8 +1548,14 @@ async fn watch_org(weak: std::sync::Weak<crate::state::HostState>, key: Key) {
             }
         }
         let base = (poll_interval_ms() << failures.saturating_sub(1).min(10)).min(FAILURE_BACKOFF_MAX_MS).max(100);
-        let jitter = rand::random::<u64>() % (base as u64 / 4 + 1);
-        tokio::time::sleep(Duration::from_millis(base as u64 + jitter)).await;
+        // Full jitter on non-loopback portals prevents 100k-Mini thundering herds after a portal restart.
+        let wait_ms = if portal_is_loopback(&last_portal_url) {
+            base as u64 + (rand::random::<u64>() % (base as u64 / 4 + 1))
+        } else {
+            let floor = (base as u64 / 2).max(100);
+            floor + (rand::random::<u64>() % (base as u64).max(1))
+        };
+        tokio::time::sleep(Duration::from_millis(wait_ms)).await;
     }
 }
 
@@ -1534,9 +1692,8 @@ pub async fn poll_org_events(state: &S, acct: &AccountRow, org_id: &str) -> Mini
                 if fx.tree || fx.org_data {
                     // Soft: the events are delivered either way, and the periodic refresh heals a failure here.
                     // (This re-reads the org gateway summary too.)
-                    match refresh_me(state, &acct.id).await {
-                        Ok(_) => state.emit(Event::new("contexts.changed", json!({ "account": acct.id, "orgId": org_id }))),
-                        Err(e) => tracing::info!(account = %acct.id, error = %e.message, "account tree not refreshed after portal events"),
+                    if let Err(e) = refresh_me_for(state, &acct.id, Some(org_id)).await {
+                        tracing::info!(account = %acct.id, error = %e.message, "account tree not refreshed after portal events");
                     }
                 }
                 emit_invalidate(state, &live, &acct.id, org_id, &fx, top);
@@ -1646,12 +1803,16 @@ pub fn spawn_event_sync(state: &S) -> bool {
         return false;
     }
     let weak = Arc::downgrade(state);
+    let mut events = state.events.subscribe();
     tokio::spawn(async move {
         loop {
             let Some(s) = weak.upgrade() else { break };
+            let mut has_accounts = false;
             if let Ok(accounts) = s.store.account_list() {
+                has_accounts = !accounts.is_empty();
                 for acct in accounts {
                     if matches!(acct.status.as_str(), "signed_out" | STATUS_PENDING) || acct.token_item.is_none() { continue; }
+                    if signing_in().lock().unwrap().contains(&acct.id) { continue; }
                     for org in acct.me["orgs"].as_array().into_iter().flatten().filter_map(|o| o["id"].as_str()) {
                         let key = (acct.id.clone(), org.to_string());
                         if !s.watching_orgs.lock().unwrap().insert(key.clone()) { continue; }
@@ -1666,8 +1827,20 @@ pub fn spawn_event_sync(state: &S) -> bool {
                     }
                 }
             }
-            let tick = poll_interval_ms().clamp(50, 1_000) as u64;
-            tokio::time::sleep(Duration::from_millis(tick)).await;
+            drop(s);
+            let tick = if has_accounts {
+                poll_interval_ms().clamp(50, 1_000) as u64
+            } else {
+                5_000
+            };
+            tokio::select! {
+                _ = tokio::time::sleep(Duration::from_millis(tick)) => {}
+                res = events.recv() => {
+                    if matches!(res, Err(tokio::sync::broadcast::error::RecvError::Closed)) {
+                        break;
+                    }
+                }
+            }
         }
     });
     true
@@ -1679,6 +1852,84 @@ mod tests {
 
     fn resp(status: u16, body: Value) -> PortalResponse {
         PortalResponse { status, content_type: "application/json".into(), body: serde_json::to_vec(&body).unwrap(), retry_after_ms: None }
+    }
+
+    #[tokio::test]
+    async fn lifecycle_poll_reconciles_active_only_after_an_authoritative_tree_change() {
+        use axum::{http::StatusCode, routing::get, Json, Router};
+
+        let tree = |workspaces: Value| json!({"orgs": [{"id": "org_1", "workspaces": workspaces}]});
+        let workspace = |projects: Value| json!([{"id": "ws_1", "projects": projects}]);
+        let initial = tree(workspace(json!([{"id": "prj_active"}])));
+        let me = Arc::new(Mutex::new((StatusCode::OK, initial.clone())));
+        let feed = Arc::new(Mutex::new(json!({"events": [], "head": 0, "cursor": 0})));
+        let me_reply = me.clone();
+        let feed_reply = feed.clone();
+        let router = Router::new()
+            .route("/portal/v1/me", get(move || {
+                let (status, body) = me_reply.lock().unwrap().clone();
+                async move { (status, Json(body)) }
+            }))
+            .route("/portal/v1/orgs/org_1/events", get(move || {
+                let body = feed_reply.lock().unwrap().clone();
+                async move { Json(body) }
+            }));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let portal_url = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap(); });
+
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).ui_dir(None).build().unwrap();
+        let state = &host.state;
+        let local = state.current_context().unwrap();
+        let item = state.vault().unwrap().create(portal_token_item("Lifecycle fixture", &portal_url, "fixture-token")).unwrap();
+        let acct = AccountRow {
+            id: "acct_1".into(), portal_url, user: json!({"id": "u1"}), me: initial,
+            status: "online".into(), token_item: item["id"].as_str().map(String::from), created_at: 0, updated_at: 0,
+        };
+        state.store.account_upsert(&acct).unwrap();
+        let workspace_context = Context { account: Some(acct.id.clone()), org: Some("org_1".into()), workspace: "acct_1/ws_1".into(), project: None };
+        let project_context = Context { project: Some("prj_active".into()), ..workspace_context.clone() };
+        state.store.active_set(&project_context).unwrap();
+        assert!(poll_org_events(state, &acct, "org_1").await.unwrap().baseline);
+        let mut events = state.events.subscribe();
+
+        let with_new_project = tree(workspace(json!([{"id": "prj_active"}, {"id": "prj_new"}])));
+        let without_active_project = tree(workspace(json!([{"id": "prj_new"}])));
+        let without_workspace = tree(json!([]));
+        let steps = [
+            ("project.created", StatusCode::OK, with_new_project.clone(), &project_context, true),
+            ("org.tree_changed", StatusCode::SERVICE_UNAVAILABLE, json!({}), &project_context, false),
+            ("org.tree_changed", StatusCode::OK, tree(json!([{"id": "ws_1"}])), &project_context, false),
+            ("org.tree_changed", StatusCode::OK, with_new_project, &project_context, true),
+            ("org.tree_changed", StatusCode::OK, without_active_project, &workspace_context, true),
+            ("org.tree_changed", StatusCode::OK, without_workspace, &local, true),
+        ];
+        let mut persisted = acct.me.clone();
+        let mut previous = &project_context;
+        for (i, (action, status, body, expected, accepted)) in steps.into_iter().enumerate() {
+            if accepted { persisted = body.clone(); }
+            *me.lock().unwrap() = (status, body);
+            let seq = i as u64 + 1;
+            *feed.lock().unwrap() = json!({"events": [{"seq": seq, "type": action}], "head": seq, "cursor": seq});
+            let outcome = poll_org_events(state, &acct, "org_1").await.unwrap();
+            assert_eq!(outcome.cursor, seq);
+            assert_eq!(&state.current_context().unwrap(), expected);
+            assert_eq!(state.store.account_get(&acct.id).unwrap().unwrap().me, persisted);
+
+            let delivered: Vec<_> = std::iter::from_fn(|| events.try_recv().ok()).collect();
+            let notifications: Vec<_> = delivered.iter().filter(|event| event.kind == "contexts.changed").collect();
+            assert_eq!(notifications.len(), usize::from(accepted));
+            if let Some(event) = notifications.first() {
+                assert_eq!(event.payload["account"], acct.id);
+                assert_eq!(event.payload["orgId"], "org_1");
+            }
+            let selection: Vec<_> = delivered.iter().filter(|event| event.kind == "context.changed").collect();
+            assert_eq!(selection.len(), usize::from(previous != expected));
+            if let Some(event) = selection.first() { assert_eq!(event.payload["context"], json!(expected)); }
+            previous = expected;
+        }
+        server.abort();
     }
 
     /// PS1 / PL-26: the portal's `detail` survives, so "waiting for approval" is not a generic refusal.
@@ -1769,6 +2020,9 @@ mod tests {
     fn actions_map_to_the_caches_they_stale() {
         let fx = effects_of(&[ev("task.move", Some("ws_1"), Some("prj_1")), ev("task.comment", Some("ws_1"), None)]);
         assert_eq!((fx.scopes(), fx.workspaces.len(), fx.projects.len()), (vec!["tasks"], 1, 1));
+        for action in ["milestone.created", "milestone.deleted", "project_update.created", "project_update.deleted"] {
+            assert_eq!(effects_of(&[ev(action, Some("ws_1"), Some("prj_1"))]).scopes(), vec!["tasks"], "{action}");
+        }
         assert_eq!(effects_of(&[ev("snapshot.delete", None, None)]).scopes(), vec!["snapshots"]);
         assert_eq!(effects_of(&[ev("member.role", None, None)]).scopes(), vec!["members", "tree"]);
         assert_eq!(effects_of(&[ev("workspace.members", Some("ws_1"), None)]).scopes(), vec!["members", "tree"]);
@@ -1776,6 +2030,21 @@ mod tests {
         assert_eq!(effects_of(&[ev("invite.create", None, None)]).scopes(), vec!["members"]);
         assert_eq!(effects_of(&[ev("package.upload", None, None), ev("template.create", None, None)]).scopes(), vec!["catalog"]);
         assert_eq!(effects_of(&[ev("policy.publish", None, None)]).scopes(), vec!["policy"]);
+        // Task 8b: the Portal's member, escalation, decision, share and federation events, and agent requests
+        for action in ["member.offboard", "member.remove", "invite.accept", "project.members"] {
+            assert!(effects_of(&[ev(action, None, None)]).members, "{action}");
+        }
+        for action in ["escalation.created", "escalation.acknowledged", "decision.registered", "decision.resolved"] {
+            let fx = effects_of(&[ev(action, Some("ws_1"), None)]);
+            assert_eq!((fx.scopes(), fx.workspaces.len()), (vec!["tasks"], 1), "{action}");
+        }
+        for action in ["partner_share.created", "partner_share.opened", "partner_share.revoked"] {
+            assert_eq!(effects_of(&[ev(action, None, Some("prj_1"))]).scopes(), vec!["snapshots"], "{action}");
+        }
+        assert_eq!(effects_of(&[ev("federation.policy", None, None)]).scopes(), vec!["policy"]);
+        for action in ["agent_request.created", "agent_request.decided"] {
+            assert_eq!(effects_of(&[ev(action, None, None)]).scopes(), vec!["members"], "{action}");
+        }
         // the org gateway changing refreshes the host's cached summary, not a screen
         for action in ["gateway.updated", "gateway.update"] {
             let fx = effects_of(&[ev(action, None, None)]);

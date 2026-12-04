@@ -9,24 +9,25 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
    CSS filters on the finished canvas, so switching mode never re-renders a page. */
 :root { --sw-light-bg: #fff; --sw-light-ink: #1a1a1a; --sw-dark-bg: #1a1a1a; --sw-dark-ink: #e6e6e6; --sw-sepia-bg: #f4ecd8; --sw-sepia-ink: #3e2f1e; --sw-auto-ink: #888; --sw-on: var(--ink-fill, #131418); --sw-shadow: rgba(0,0,0,.35); }
 .reader {
-  --stage: var(--desk); --page-bg: #fff; --canvas-filter: none; --ink-read: #1a1a1a; --ink-soft: #5a5a60; --rule: rgba(0,0,0,.12); --code-bg: rgba(0,0,0,.045); --mark: rgba(255,210,0,.5); --link-read: #1f5fd1;
+  --stage: var(--desk); --page-bg: #fff; --canvas-filter: none; --ink-read: #1a1a1a; --ink-soft: #5a5a60; --rule: rgba(0,0,0,.12); --code-bg: rgba(0,0,0,.045); --mark: rgba(255,210,0,.5); --mark-current: rgba(255,120,0,.5); --link-read: #1f5fd1;
   --lg-tint: rgba(255,255,255,.68); --lg-tint-strong: rgba(255,255,255,.88); --lg-highlight: rgba(255,255,255,.7); --lg-edge: rgba(0,0,0,.1); --lg-shadow: rgba(0,0,0,.14); --lg-ink: #1d1d1f; --lg-hover: rgba(0,0,0,.06); --lg-active: rgba(0,0,0,.1); --lg-on: rgba(0,0,0,.09);
   position: relative; display: flex; flex-direction: column; width: 100%; height: 100%; height: 100dvh; min-height: 0; overflow: hidden;
   background: var(--stage); color: var(--lg-ink); font-size: var(--fs-body);
 }
 .reader[data-reading="dark"] {
-  --stage: #121214; --page-bg: #1a1a1a; --canvas-filter: invert(85%) hue-rotate(180deg); --ink-read: #e6e6e6; --ink-soft: #a0a0a8; --rule: rgba(255,255,255,.14); --code-bg: rgba(255,255,255,.07); --mark: rgba(255,200,0,.38); --link-read: #7aa7ff;
+  --stage: #121214; --page-bg: #1a1a1a; --canvas-filter: invert(85%) hue-rotate(180deg); --ink-read: #e6e6e6; --ink-soft: #a0a0a8; --rule: rgba(255,255,255,.14); --code-bg: rgba(255,255,255,.07); --mark: rgba(255,200,0,.38); --mark-current: rgba(255,130,40,.55); --link-read: #7aa7ff;
   --lg-tint: rgba(26,26,30,.72); --lg-tint-strong: rgba(32,32,38,.9); --lg-highlight: rgba(255,255,255,.14); --lg-edge: rgba(255,255,255,.12); --lg-shadow: rgba(0,0,0,.5); --lg-ink: #f2f2f7; --lg-hover: rgba(255,255,255,.09); --lg-active: rgba(255,255,255,.15); --lg-on: rgba(255,255,255,.13);
 }
 .reader[data-reading="sepia"] {
-  --stage: #ebe2ce; --page-bg: #f4ecd8; --canvas-filter: sepia(80%) saturate(75%) brightness(95%); --ink-read: #3e2f1e; --ink-soft: #7a6850; --rule: rgba(90,60,30,.22); --code-bg: rgba(90,60,30,.08); --mark: rgba(230,160,0,.4); --link-read: #8a4b12;
+  --stage: #ebe2ce; --page-bg: #f4ecd8; --canvas-filter: sepia(80%) saturate(75%) brightness(95%); --ink-read: #3e2f1e; --ink-soft: #7a6850; --rule: rgba(90,60,30,.22); --code-bg: rgba(90,60,30,.08); --mark: rgba(230,160,0,.4); --mark-current: rgba(210,90,0,.45); --link-read: #8a4b12;
   --lg-tint: rgba(244,236,216,.72); --lg-tint-strong: rgba(238,226,200,.9); --lg-highlight: rgba(255,250,240,.65); --lg-edge: rgba(120,90,60,.22); --lg-shadow: rgba(80,60,40,.24); --lg-ink: #3e2f1e; --lg-hover: rgba(120,90,60,.1); --lg-active: rgba(120,90,60,.16); --lg-on: rgba(120,90,60,.14);
 }
-.reader[data-reading="dark"] .page canvas, .reader[data-reading="sepia"] .page canvas { filter: var(--canvas-filter); }
-.reader[data-hdr="on"] .page canvas { filter: var(--canvas-filter) contrast(1.06) saturate(1.12) brightness(1.04); }
+.reader[data-reading="dark"] .page canvas, .reader[data-reading="sepia"] .page canvas,
+.reader[data-reading="dark"] .thumb canvas, .reader[data-reading="sepia"] .thumb canvas { filter: var(--canvas-filter); }
+.reader[data-hdr="on"] .page canvas, .reader[data-hdr="on"] .thumb canvas { filter: var(--canvas-filter) contrast(1.06) saturate(1.12) brightness(1.04); }
 .reader[data-hdr="on"] .reflow { text-shadow: 0 0 .01px currentColor; filter: contrast(1.05) brightness(1.02); }
 @media (dynamic-range: high) {
-  .reader[data-hdr="on"] .page canvas { filter: var(--canvas-filter) contrast(1.12) saturate(1.25) brightness(1.08); }
+  .reader[data-hdr="on"] .page canvas, .reader[data-hdr="on"] .thumb canvas { filter: var(--canvas-filter) contrast(1.12) saturate(1.25) brightness(1.08); }
   .reader[data-hdr="on"] .reflow { filter: contrast(1.1) brightness(1.04); }
   .reader[data-hdr="on"][data-reading="light"] { --page-bg: color(display-p3 1 1 1); --ink-read: color(display-p3 .06 .06 .07); }
   .reader[data-hdr="on"][data-reading="dark"] { --ink-read: color(display-p3 .95 .95 .96); }
@@ -35,17 +36,54 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 /* ------------------------------------------------------------------ stage */
 .stage { position: relative; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; background: var(--stage); outline: 2px solid transparent; -webkit-overflow-scrolling: touch; scroll-behavior: auto; padding-bottom: env(safe-area-inset-bottom); }
 .stage:focus-visible { box-shadow: inset 0 0 0 2px var(--focus-ring); }
-.pages { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 60px 12px 24px; min-width: min-content; }
-.page { position: relative; flex: none; background: var(--page-bg); box-shadow: 0 0 0 .5px var(--rule), 0 6px 20px -10px rgba(0,0,0,.3); }
+/* The page view's scroll-padding is the strip its chrome covers: PageScroller lays pages out in the rest and offsets .pages by
+   it, so page 1 clears the floating toolbar at the top (48 + the layout's 12 px pad = the 60 px it always had). */
+.reader[data-view="page"] .stage { scroll-padding: 48px 0 12px; }
+.pages { position: relative; }
+/* The hand tool: the pages pan instead of selecting text, and say so with the cursor. Links keep theirs, as a click that
+   never becomes a drag still follows them. While a drag is under way (`.panning` on the pane) everything grabs. */
+.pages[data-tool="hand"], .pages[data-tool="hand"] * { cursor: grab; -webkit-user-select: none; user-select: none; }
+.pages[data-tool="hand"] a { cursor: pointer; }
+.stage.panning, .stage.panning :is(*, a) { cursor: grabbing; }
+.page { position: absolute; background: var(--page-bg); box-shadow: 0 0 0 .5px var(--rule), 0 6px 20px -10px rgba(0,0,0,.3); }
+.page-error { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 12px; text-align: center; color: var(--ink-soft); font-size: 13px; }
+.page-error p { margin: 0; }
+/* The canvas's size is set by PageView: the current picture's own size, or the page box's (stretched) for a kept one. */
 .page canvas { display: block; }
 .page:not(.drawn) canvas { visibility: hidden; }
 .textLayer { position: absolute; inset: 0; overflow: clip; line-height: 1; text-size-adjust: none; forced-color-adjust: none; transform-origin: 0 0; caret-color: CanvasText; z-index: 1; --total-scale-factor: var(--scale-factor); }
+/* pdf.js sizes the layer unrotated and names the drawn rotation; these turn it to lie over the rotated canvas. */
+.textLayer[data-main-rotation="90"] { transform: rotate(90deg) translateY(-100%); }
+.textLayer[data-main-rotation="180"] { transform: rotate(180deg) translate(-100%, -100%); }
+.textLayer[data-main-rotation="270"] { transform: rotate(270deg) translateX(-100%); }
 .textLayer :is(span, br) { color: transparent; position: absolute; white-space: pre; cursor: text; transform-origin: 0% 0%; }
 .textLayer span.markedContent { top: 0; height: 0; }
 .textLayer ::selection { background: color-mix(in srgb, AccentColor, transparent 70%); }
 .textLayer br::selection { background: transparent; }
 .textLayer .endOfContent { display: block; position: absolute; inset: 100% 0 0; z-index: 0; cursor: default; user-select: none; }
 .textLayer .endOfContent.active { top: 0; }
+/* A page's links (LinkLayer; their position and size are inline). Above the text layer and below the error box. The layer
+   itself takes no pointer events, so text outside every link still selects; it clips to the page, so a link rectangle
+   that runs off the page cannot cover a neighbour. The focus ring sits inside the box, where the clip cannot cut it. */
+.linkLayer { z-index: 2; overflow: clip; pointer-events: none; }
+.linkLayer a { pointer-events: auto; cursor: pointer; border-radius: 2px; }
+.linkLayer a:hover { background: color-mix(in srgb, var(--accent), transparent 88%); }
+.linkLayer a:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+/* Find's marks (MarksLayer; geometry inline). Translucent, so the text under them stays legible; the current one is a
+   different fill and carries the accent's outline. Forced colours keep no fill, only system-colour outlines. */
+.marksLayer { z-index: 0; }
+.mark { background: var(--mark); border-radius: 2px; }
+.mark.current { background: var(--mark-current); outline: 2px solid var(--accent); outline-offset: 1px; }
+/* The page picture is not recoloured, so no one system colour is sure to show on it: each mark is a two-tone ring, an
+   inner Canvas one and an outline round it, the current mark's wider and in Highlight. */
+@media (forced-colors: active) {
+  .mark { forced-color-adjust: none; background: transparent; box-shadow: inset 0 0 0 1px Canvas; outline: 1px solid CanvasText; outline-offset: 0; }
+  .mark.current { background: transparent; box-shadow: inset 0 0 0 2px Canvas; outline: 3px solid Highlight; outline-offset: 0; }
+}
+@media (forced-colors: active) {
+  .linkLayer a { outline: 1px solid LinkText; outline-offset: -1px; }
+  .linkLayer a:focus-visible { outline: 2px solid Highlight; outline-offset: -2px; }
+}
 
 /* ------------------------------------------------------------------ Apple Preview floating toolbar */
 .lg { position: absolute; z-index: 20; isolation: isolate; border-radius: 10px; color: var(--lg-ink); container-type: inline-size; box-shadow: 0 8px 24px -10px var(--lg-shadow); }
@@ -55,12 +93,14 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .lg > .lg-specular { z-index: 2; overflow: hidden; box-shadow: inset 0 1px 0 var(--lg-highlight), inset 0 0 0 1px var(--lg-edge); }
 .lg > .lg-body { position: relative; z-index: 3; display: flex; align-items: center; gap: 4px; padding: 4px 6px; min-width: 0; }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { .lg > .lg-overlay { background: var(--lg-tint-strong); } }
-@media (prefers-reduced-transparency: reduce) { .lg > .lg-filter { display: none; } .lg > .lg-overlay { background: var(--stage); opacity: .96; } }
-@media (forced-colors: active) { .lg > .lg-overlay { background: Canvas; } .lg > .lg-specular { box-shadow: inset 0 0 0 1px CanvasText; } }
+:root[data-transparency="reduced"] .lg > .lg-filter, :root[data-contrast="more"] .lg > .lg-filter { display: none; }
+:root[data-transparency="reduced"] .lg > .lg-overlay, :root[data-contrast="more"] .lg > .lg-overlay { background: var(--page-bg); }
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) { .lg > .lg-filter { display: none; } .lg > .lg-overlay { background: var(--page-bg); } }
+@media (forced-colors: active) { .lg > .lg-overlay, :root[data-transparency="reduced"] .lg > .lg-overlay, :root[data-contrast="more"] .lg > .lg-overlay { background: Canvas; } .lg > .lg-specular { box-shadow: inset 0 0 0 1px CanvasText; } }
 
 .reader > .lg:not(.pop):not(.findbar) { top: calc(10px + env(safe-area-inset-top)); left: 50%; width: min(calc(100% - 20px), 760px); transform: translateX(-50%); transition: transform 180ms ease, opacity 160ms ease; }
 .reader > .lg.away { transform: translate(-50%, calc(-100% - 24px)); opacity: 0; pointer-events: none; }
-.reveal { position: absolute; z-index: 19; top: 0; left: 0; right: 0; height: calc(34px + env(safe-area-inset-top)); }
+.reveal { position: absolute; z-index: 14; top: 0; left: 0; right: 0; height: calc(34px + env(safe-area-inset-top)); }
 .lg-body .grp { display: flex; align-items: center; gap: 2px; }
 .lg-body .grp:nth-child(2) { margin: 0 auto; }
 .lg-body .grp:last-child { margin-left: auto; }
@@ -76,7 +116,13 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .pageno input { width: 3.2ch; min-width: 28px; height: 26px; box-sizing: content-box; padding: 0 4px; border: 0; border-radius: 6px; background: var(--lg-hover); color: inherit; text-align: center; font: 12.5px var(--mono); }
 .pageno .of { opacity: .7; white-space: nowrap; font: 12px var(--mono); }
 @container (max-width: 560px) { .lg-body .nav .of { display: none; } .tool[aria-label^="Previous page"], .tool[aria-label^="Next page"] { min-width: 28px; } .tool { min-width: 28px; padding: 0 4px; } }
-@container (max-width: 400px) { .lg-body .nav .tool { display: none; } }
+/* Below 400 px the bar drops the controls that have another route, so it fits without shrinking a target or clipping:
+   Previous and Next (the page field, N and P) and HDR (the Appearance popover's switch, and H). The reading view's size
+   buttons are wider (they carry an "A"), so there the Zoom read-out goes too: it is disabled in that view and shows "—". */
+@container (max-width: 400px) {
+  .lg-body .nav .tool, .lg-body .tool[aria-label="HDR contrast"] { display: none; }
+  .reader[data-view="reflow"] .lg-body .tool[aria-label^="Zoom "] { display: none; }
+}
 
 .pop { top: calc(54px + env(safe-area-inset-top)); right: max(10px, calc(50% - 380px)); width: min(290px, calc(100% - 20px)); }
 .pop > .lg-body { flex-direction: column; align-items: stretch; gap: 6px; padding: 10px; }
@@ -85,6 +131,12 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .pop.more button { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 9px; border: 0; border-radius: 7px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .pop.more button:hover:not(:disabled) { background: var(--lg-hover); }
 .pop.more button:disabled { opacity: .4; }
+/* A menu's checked items (the zoom menu's fit, the View menu's settings) carry the kit's check icon at the end of the row. */
+.pop.more .tick { display: inline-flex; margin-left: auto; }
+/* Settings grouped inside a menu: a small heading over the items, separators between the groups. */
+.pop.more .menu-group { display: flex; flex-direction: column; gap: 1px; }
+.pop.more .menu-label { padding: 4px 9px 2px; color: var(--muted); font-size: 12px; font-weight: 500; }
+.pop.more [role="separator"] { height: 1px; margin: 4px 6px; background: var(--hair); }
 .pop-sec { display: flex; gap: 6px; }
 .pop-sec.col { flex-direction: column; }
 .pop-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: var(--fs-body); min-height: 28px; }
@@ -110,7 +162,11 @@ input[role="switch"]:checked::after { transform: translateX(16px); }
 input[role="switch"]:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
 .findbar { top: calc(54px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); width: min(calc(100% - 20px), 400px); border-radius: 9px; }
-.findbar > .lg-body { gap: 6px; padding: 4px 8px; }
+.findbar > .lg-body { flex-wrap: wrap; gap: 6px; padding: 4px 8px; }
+/* Page view's options, and how far a search has got, on a row of their own that wraps rather than overflowing. */
+.findbar .opts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; flex-basis: 100%; min-width: 0; padding: 0 0 4px 20px; font-size: 12px; }
+.findbar .opt { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.findbar .searching { margin-left: auto; font-size: 11.5px; opacity: .75; font-variant-numeric: tabular-nums; }
 .findbar input { flex: 1; min-width: 0; height: 26px; border: 0; background: transparent; color: inherit; font: inherit; outline: none; }
 .findbar .count { font-size: 11.5px; opacity: .75; white-space: nowrap; font-variant-numeric: tabular-nums; }
 
@@ -134,15 +190,36 @@ input[role="switch"]:focus-visible { outline: 2px solid var(--focus-ring); outli
 .results .pg { font-size: 11px; color: var(--progress-ink); font-weight: 600; }
 .results .sn { color: var(--muted); font-size: 12px; }
 .results .more { color: var(--faint); padding: 8px; font-size: 12px; }
+/* The Pages list scrolls itself (its observer's root), so the body around it neither pads nor scrolls. */
+.side-body:has(> .thumbs) { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+.thumbs { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; list-style: none; margin: 0; padding: 8px 6px; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.thumb { display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 8px 10px 6px; border-radius: 8px; cursor: pointer; outline: none; }
+.thumb:hover { background: var(--hover); }
+.thumb.cur { background: var(--sel); }
+.thumb:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.thumb-box { width: 120px; flex: none; display: flex; align-items: center; justify-content: center; border-radius: 2px; background: var(--fill2); box-shadow: inset 0 0 0 1px var(--hair); }
+.thumb.cur .thumb-box { box-shadow: 0 0 0 2px var(--accent); }
+.thumb canvas { display: block; box-shadow: 0 0 0 1px var(--hair); }
+.thumb-label { color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.thumb.cur .thumb-label { color: var(--ink); font-weight: 500; }
+@media (forced-colors: active) {
+  .thumb-box { box-shadow: none; border: 1px solid CanvasText; }
+  .thumb.cur, .thumb.cur:focus-visible { outline: 2px solid Highlight; outline-offset: -2px; }
+}
 @media (min-width: 761px) {
   .reader:has(.side) .stage { margin-left: 280px; }
+  /* Beside a panel, pages keep 22 px from each edge of the stage rather than 12 (the 20 px the old 300 px allowance gave). */
+  .reader[data-view="page"]:has(.side) .stage { scroll-padding-inline: 10px; }
   .reader:has(.side) > .lg:not(.pop):not(.findbar) { left: calc(50% + 140px); }
   .reader:has(.side) .findbar { left: calc(50% + 140px); }
 }
 
 /* ------------------------------------------------------------------ reflow */
-.reflow { box-sizing: border-box; max-width: 42rem; margin: 0 auto; padding: calc(74px + env(safe-area-inset-top)) max(20px, env(safe-area-inset-left)) calc(72px + env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-right)); background: var(--page-bg); color: var(--ink-read); font-family: "Iowan Old Style", "Charter", "Georgia", "Noto Serif", serif; hyphens: auto; overflow-wrap: break-word; min-height: 100%; }
-.reader[data-view="reflow"] .stage { background: var(--page-bg); }
+/* --reflow-end: the reading article's bottom padding; the last page's minimum height (`LAST_PAGE` in Reflow.tsx) subtracts it. */
+.reflow { --reflow-end: calc(72px + env(safe-area-inset-bottom)); box-sizing: border-box; max-width: 42rem; margin: 0 auto; padding: calc(74px + env(safe-area-inset-top)) max(20px, env(safe-area-inset-left)) var(--reflow-end) max(20px, env(safe-area-inset-right)); background: var(--page-bg); color: var(--ink-read); font-family: "Iowan Old Style", "Charter", "Georgia", "Noto Serif", serif; hyphens: auto; overflow-wrap: break-word; min-height: 100%; }
+/* A size container, so the last page can be as tall as the pane less the reading line and `--reflow-end` (`cqh`, see `Reflow` in
+   Reflow.tsx). The pane's size comes from the flex column, never from what it holds, so the containment changes nothing else. */
+.reader[data-view="reflow"] .stage { background: var(--page-bg); container-type: size; }
 .reflow .rtitle { font-family: var(--font-display); font-size: 1.6em; line-height: 1.2; margin: 0 0 1.2em; letter-spacing: -.01em; }
 .reflow .rpage { content-visibility: auto; contain-intrinsic-size: auto 900px; }
 .reflow .pagemark { margin: 2.2em 0 .6em; padding-top: .5em; border-top: 1px solid var(--rule); font: 600 .62em/1 var(--sans); letter-spacing: .06em; color: var(--ink-soft); }
@@ -324,16 +401,44 @@ input[role="switch"]:focus-visible { outline: 2px solid var(--focus-ring); outli
   color: var(--muted);
 }
 
-.keys { margin: 10px 0 0; font-size: 11px; color: var(--faint); line-height: 1.8; }
-.keys kbd { font-family: var(--mono); font-size: 10.5px; padding: 1px 5px; border-radius: 4px; background: var(--fill); box-shadow: inset 0 0 0 1px var(--hair); }
+/* The start screen's one quiet way to the shortcuts sheet: a text button with its key beside it. */
+.shortcuts-open { display: inline-flex; align-items: center; gap: 6px; margin: 10px 0 0; padding: 4px 6px; border: 0; border-radius: 6px; background: none; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; }
+.shortcuts-open:hover { color: var(--ink); background: var(--fill); }
+.shortcuts-open:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
 .extract { position: absolute; z-index: 12; bottom: calc(12px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 8px; padding: 5px 10px; border-radius: 7px; background: var(--raised); color: var(--ink); font-size: 12px; box-shadow: var(--pop-shadow); }
-.notice { position: absolute; z-index: 30; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; align-items: center; gap: 8px; max-width: calc(100% - 24px); padding: 7px 8px 7px 12px; border-radius: 8px; background: var(--raised); color: var(--ink); box-shadow: var(--pop-shadow); font-size: 12.5px; }
+/* The bottom-centre stack of notices: the copy strip above an alert, so both stay visible and reachable. */
+.notices { position: absolute; z-index: 30; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 8px; width: max-content; max-width: calc(100% - 24px); pointer-events: none; }
+.notice { display: flex; align-items: center; gap: 8px; max-width: 100%; padding: 7px 8px 7px 12px; border-radius: 8px; background: var(--raised); color: var(--ink); box-shadow: var(--pop-shadow); font-size: 12.5px; pointer-events: auto; }
+/* "Preparing copy…": the notice's look; the percent keeps a fixed width so the strip does not jitter. */
+.notice.copying { white-space: nowrap; }
+.notice.copying .pct { min-width: 4ch; text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
 .drop { position: absolute; inset: 8px; z-index: 40; display: grid; place-items: center; border: 1.5px dashed var(--hair3); border-radius: 10px; background: color-mix(in srgb, var(--ground) 82%, transparent); color: var(--ink); font-size: 14px; font-weight: 500; pointer-events: none; }
+
+/* ---- Print dialog (Task 19b): layout only; the kit draws the dialog, nothing here animates ------------------------------ */
+.print-body { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.print-choices { display: flex; flex-direction: column; gap: 12px; }
+.print-range { display: flex; align-items: flex-start; gap: 12px; }
+.print-range > :first-child { flex: none; }
+.print-range > :last-child { flex: 1; min-width: 0; }
+.print-warn { display: flex; align-items: flex-start; gap: 8px; color: var(--warn-ink); font-size: var(--fs-sm); }
+.print-warn > svg { margin-top: 2px; }
+.print-status { color: var(--ink); line-height: 1.45; overflow-wrap: anywhere; }
 
 @media (forced-colors: active) { .recent, .path-field, .open-primary { border: 1px solid CanvasText; } }
 @media (prefers-reduced-motion: reduce) { .reader * { transition-duration: 1ms !important; animation-duration: 1ms !important; } }
 @media print { .lg, .side, .reveal, .extract { display: none !important; } .stage { overflow: visible; } }
+
+/* ---- print engine (Task 19a): images the engine puts in .print-root; nothing here shows on screen or animates ----------- */
+.print-root { display: none; }
+@media print {
+  body[data-printing] { margin: 0; padding: 0; }
+  body[data-printing] > :not(.print-root) { display: none !important; }
+  body[data-printing] > .print-root { display: block; }
+  .print-root .print-page { box-sizing: border-box; display: flex; align-items: center; justify-content: center; width: 100%; height: 100vh; overflow: hidden; break-inside: avoid; page-break-inside: avoid; }
+  .print-root .print-page + .print-page { break-before: page; page-break-before: always; }
+  .print-root .print-page img { display: block; max-width: 100%; max-height: 100%; object-fit: contain; }
+}
 
 /* ---- review panel (Prompt 32) ---------------------------------------------------------------------------------------- */
 .side.review { left: auto; right: 0; width: min(340px, 92%); border-right: 0; border-left: 1px solid var(--hair); }
@@ -357,3 +462,28 @@ input[role="switch"]:focus-visible { outline: 2px solid var(--focus-ring); outli
 .fallback-text { margin: 4px 0 0; white-space: pre-wrap; line-height: 1.5; }
 .leaves ul { margin: 4px 0; padding-left: 18px; }
 .note-quote { margin: 0; padding: 4px 8px; border-left: 2px solid var(--hair2); color: var(--muted); }
+
+/* ---- document properties (Task 17a): a label column and a value column; a long value wraps, nothing scrolls sideways - */
+.props { margin: 0; display: flex; flex-direction: column; gap: 8px; font-size: 12.5px; line-height: 1.4; }
+.props > div { display: grid; grid-template-columns: minmax(0, 9em) minmax(0, 1fr); gap: 12px; }
+.props dt { color: var(--muted); overflow-wrap: anywhere; }
+.props dd { margin: 0; min-width: 0; color: var(--ink); overflow-wrap: anywhere; }
+
+/* ---- keyboard shortcuts (Task 17c): a heading per group over its rows; a row is the label, then its keys at the end.
+   A long label wraps and the keys wrap among themselves, so nothing scrolls sideways at 360 px. ---------------------- */
+.shortcuts h2 { margin: 0 0 6px; }
+.shortcuts dl { margin: 0; display: flex; flex-direction: column; gap: 7px; font-size: 12.5px; line-height: 1.4; }
+.shortcuts dl > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 12px; }
+.shortcuts dt { min-width: 0; color: var(--ink); overflow-wrap: anywhere; }
+.shortcuts dd { margin: 0; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; max-width: 9em; }
+.shortcut-note { color: var(--muted); }
+
+/* ---- presentation (Task 18) ------------------------------------------------------------------------------------------
+   One page on a backdrop that is black in every appearance mode (no kit surface token is theme-independent, so one custom
+   property). The controls sit in a raised pill and button, which the kit themes, so they read against black either way. */
+.present { --present-bg: #000; position: absolute; inset: 0; z-index: 20; display: flex; flex-direction: column; background: var(--present-bg); overflow: hidden; outline: none; }
+.present-page { position: relative; flex: 1; min-width: 0; min-height: 0; }
+.present-controls { position: absolute; z-index: 2; top: calc(12px + env(safe-area-inset-top)); left: 12px; right: 12px; display: flex; align-items: center; justify-content: space-between; gap: 12px; transition: opacity .2s ease; }
+.present-controls[data-faded] { opacity: 0; pointer-events: none; }
+.present-page-no { padding: 5px 12px; border-radius: 999px; background: var(--raised); color: var(--ink); box-shadow: var(--pop-shadow); font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+@media (forced-colors: active) { .present-page-no { border: 1px solid CanvasText; } }

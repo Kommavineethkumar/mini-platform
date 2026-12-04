@@ -7,7 +7,8 @@
 //! as the other engines (`dialog`, `permission`, `authRequest`, `fileChooser`), and forward every other selector to wry's object
 //! (`respondsToSelector:` is true when either of the two answers it; `forwardingTargetForSelector:` hands the message over), so
 //! navigation, downloads, new windows and the IPC are untouched. WebKit holds delegates weakly and caches what they respond to
-//! when they are set, so [`install`] returns the owners and the page keeps them for its lifetime.
+//! when they are set, so [`install`] returns the owners and the page keeps them for its lifetime. The shell and the
+//! inspector get only [`OpenPanelDelegate`] ([`install_open_panel`]): Mini's file panel, everything else wry's.
 //!
 //! Native input sends synthesized `NSEvent`s to the view. DOM `isTrusted` has not been verified. Hidden views and keys
 //! without a hardware code are unsupported and use the page script.
@@ -190,37 +191,17 @@ define_class!(
         #[unsafe(method(webView:runOpenPanelWithParameters:initiatedByFrame:completionHandler:))]
         fn open_panel(&self, wv: &AnyObject, params: &AnyObject, _frame: &AnyObject, done: &Block<dyn Fn(*const NSArray<NSURL>)>) {
             let done = done.copy();
-            // SAFETY: WKOpenPanelParameters' public properties.
-            let (multiple, directories): (Bool, Bool) = unsafe { (msg_send![params, allowsMultipleSelection], msg_send![params, allowsDirectories]) };
-            let (multiple, directories) = (multiple.as_bool(), directories.as_bool());
-            // SAFETY: NSView.window of the page's view.
-            let window: Option<Retained<objc2_app_kit::NSWindow>> = unsafe { msg_send![wv, window] };
-            let cancel = |done: &RcBlock<dyn Fn(*const NSArray<NSURL>)>| done.call((std::ptr::null(),));
+            let request = PanelRequest::read(wv, params);
             self.ivars().hub.shared.raise(
                 &self.ivars().hub.page,
                 PromptKind::FileChooser,
-                json!({ "multiple": multiple, "accept": Vec::<String>::new() }),
+                json!({ "multiple": request.multiple, "accept": Vec::<String>::new() }),
                 Box::new(move |ans, reply| match ans {
-                    AnswerArgs::FileChooser { pick: true } => {
-                        let done2 = done.clone();
-                        crate::picker::pick_in(
-                            window,
-                            multiple,
-                            directories,
-                            &[],
-                            Box::new(move |paths| {
-                                if paths.is_empty() {
-                                    return cancel(&done2);
-                                }
-                                let urls: Vec<Retained<NSURL>> = paths.iter().map(|p| NSURL::fileURLWithPath(&NSString::from_str(&p.to_string_lossy()))).collect();
-                                let list = NSArray::from_retained_slice(&urls);
-                                done2.call((Retained::as_ptr(&list),));
-                                let _ = reply.send(Ok(json!({ "picked": urls.len() })));
-                            }),
-                        );
-                    }
+                    AnswerArgs::FileChooser { pick: true } => request.pick(done, move |picked| {
+                        let _ = reply.send(Ok(json!({ "picked": picked })));
+                    }),
                     _ => {
-                        cancel(&done);
+                        done.call((std::ptr::null(),));
                         let _ = reply.send(Ok(json!({ "picked": 0 })));
                     }
                 }),
@@ -228,6 +209,108 @@ define_class!(
         }
     }
 );
+
+/// What a `webView:runOpenPanelWithParameters:…` asks for, and the window the panel goes on.
+struct PanelRequest {
+    window: Option<Retained<objc2_app_kit::NSWindow>>,
+    multiple: bool,
+    directories: bool,
+}
+
+impl PanelRequest {
+    fn read(wv: &AnyObject, params: &AnyObject) -> Self {
+        // SAFETY: WKOpenPanelParameters' public properties, and NSView.window of the asking view.
+        let (multiple, directories): (Bool, Bool) = unsafe { (msg_send![params, allowsMultipleSelection], msg_send![params, allowsDirectories]) };
+        // SAFETY: as above.
+        let window: Option<Retained<objc2_app_kit::NSWindow>> = unsafe { msg_send![wv, window] };
+        Self { window, multiple: multiple.as_bool(), directories: directories.as_bool() }
+    }
+
+    /// The system panel, as a sheet on the view's window (free-standing without one). WebKit's `done` is called
+    /// exactly once: with the chosen files' URLs, or with nil when the person cancels or macOS gives no panel (see
+    /// [`crate::picker::pick_in`]). `picked` then gets how many files went to the page.
+    fn pick(self, done: RcBlock<dyn Fn(*const NSArray<NSURL>)>, picked: impl FnOnce(usize) + 'static) {
+        crate::picker::pick_in(
+            self.window,
+            self.multiple,
+            self.directories,
+            // WKOpenPanelParameters has no accept list in its public API.
+            &[],
+            Box::new(move |paths| {
+                if paths.is_empty() {
+                    done.call((std::ptr::null(),));
+                    return picked(0);
+                }
+                let urls: Vec<Retained<NSURL>> = paths.iter().map(|p| NSURL::fileURLWithPath(&NSString::from_str(&p.to_string_lossy()))).collect();
+                let list = NSArray::from_retained_slice(&urls);
+                done.call((Retained::as_ptr(&list),));
+                picked(urls.len());
+            }),
+        );
+    }
+}
+
+pub struct PanelIvars {
+    inner: Option<Retained<AnyObject>>,
+}
+
+define_class!(
+    /// The `WKUIDelegate` of the views with no page delegate (the shell and the inspector): the file panel is Mini's,
+    /// every other selector goes to wry's delegate. wry's own file panel panics when macOS gives no panel, and that
+    /// panic aborts Mini because it happens inside a WebKit callback.
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "MiniOpenPanelUIDelegate"]
+    #[ivars = PanelIvars]
+    pub struct OpenPanelDelegate;
+
+    unsafe impl NSObjectProtocol for OpenPanelDelegate {}
+
+    impl OpenPanelDelegate {
+        // Anything wry's delegate answers, this one answers too (and forwards).
+        #[unsafe(method(respondsToSelector:))]
+        fn responds_to_selector(&self, sel: Sel) -> Bool {
+            // SAFETY: plain messages to NSObject and to wry's delegate.
+            let own: Bool = unsafe { msg_send![super(self), respondsToSelector: sel] };
+            let inner = self.ivars().inner.as_ref().map(|i| unsafe { msg_send![&**i, respondsToSelector: sel] }).unwrap_or(Bool::NO);
+            Bool::new(own.as_bool() || inner.as_bool())
+        }
+
+        #[unsafe(method_id(forwardingTargetForSelector:))]
+        fn forwarding_target(&self, _sel: Sel) -> Option<Retained<AnyObject>> {
+            self.ivars().inner.clone()
+        }
+
+        // A person clicking a file input picks straight away: no prompt to an owning app, unlike the pages.
+        #[unsafe(method(webView:runOpenPanelWithParameters:initiatedByFrame:completionHandler:))]
+        fn open_panel(&self, wv: &AnyObject, params: &AnyObject, _frame: &AnyObject, done: &Block<dyn Fn(*const NSArray<NSURL>)>) {
+            PanelRequest::read(wv, params).pick(done.copy(), |_| {});
+        }
+    }
+);
+
+/// Put [`OpenPanelDelegate`] in front of wry's UI delegate on `wk`, a view with no page delegate. wry sets its
+/// delegate once, when it builds the view. WebKit holds delegates weakly, so the view itself keeps this one (as an
+/// associated object) for as long as the view lives.
+pub fn install_open_panel(mtm: MainThreadMarker, wk: &AnyObject) {
+    static KEEP: u8 = 0;
+    // SAFETY: WKWebView's UI delegate property; the old value is wry's, kept as the forwarding target.
+    let inner: Option<Retained<AnyObject>> = unsafe { msg_send![wk, UIDelegate] };
+    let ui = mtm.alloc::<OpenPanelDelegate>().set_ivars(PanelIvars { inner });
+    // SAFETY: NSObject's designated initializer.
+    let ui: Retained<OpenPanelDelegate> = unsafe { msg_send![super(ui), init] };
+    // SAFETY: `wk` is live; the key is a static's address, used only here; RETAIN_NONATOMIC makes the view hold the
+    // delegate until the view is freed, so the delegate is owned before WebKit is given it.
+    unsafe {
+        objc2::ffi::objc_setAssociatedObject(
+            (wk as *const AnyObject).cast_mut(),
+            (&KEEP as *const u8).cast(),
+            Retained::as_ptr(&ui).cast_mut().cast(),
+            objc2::ffi::OBJC_ASSOCIATION_RETAIN_NONATOMIC,
+        );
+        let () = msg_send![wk, setUIDelegate: &*ui];
+    }
+}
 
 define_class!(
     /// The page's `WKNavigationDelegate`: HTTP logins only; everything else is wry's.

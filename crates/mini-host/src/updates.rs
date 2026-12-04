@@ -20,7 +20,7 @@ use serde_json::{json, Map, Value};
 pub const POLICY_NS: &str = "core:update-policy";
 const SEEN_NS: &str = "core:update-seen";
 const HISTORY_NS: &str = "core:update-history";
-const PROBATION_NS: &str = "core:update-probation";
+pub(crate) const PROBATION_NS: &str = "core:update-probation";
 const ROLLOUT_ROLLBACK_NS: &str = "core:rollout-rollback";
 const ERROR_NS: &str = "core:update-error";
 
@@ -501,7 +501,7 @@ async fn recover_rollout_version(state: &S, account: &str, current: &InstalledAp
     if installed.version != current.version || installed.sha256 != current.sha256 || installed.source != current.source || installed.installed_at != current.installed_at {
         return Err(MiniError::new(ErrorCode::Conflict, "The app changed while retrieving its rollback."));
     }
-    let dest = state.packages_dir().join(&current.id).join(version);
+    let dest = state.packages_dir().join(&current.id).join(&pkg.sha256);
     if dest.exists() && !std::fs::read_to_string(dest.join(".sha256")).map(|marker| marker.trim().eq_ignore_ascii_case(&pkg.sha256)).unwrap_or(false) {
         return Err(MiniError::new(ErrorCode::Conflict, "The rollback version's existing files do not match the Portal package."));
     }
@@ -547,6 +547,7 @@ pub enum UpdateOutcome {
 /// `auto`: the host is updating on its own (`auto-safe`): an update that needs the review is never installed.
 pub fn begin_update(state: &HostState, bytes: Vec<u8>, scope: Scope, source: &str, auto: bool) -> MiniResult<UpdateOutcome> {
     let pkg = apps::parse_package(bytes)?;
+    apps::check_host_range(&pkg.manifest, env!("CARGO_PKG_VERSION"))?;
     // Mini's namespace only updates from a first-party source, whatever the package says about its publisher.
     apps::check_namespace(&pkg.manifest, source, true)?;
     let prev = state
@@ -752,18 +753,51 @@ fn probation_key(app_id: &str, scope: &Scope) -> String {
 
 /// Called when a new version of an installed app replaced the old one (after its files are in place): keep the old install and
 /// its grants for the rollback, and write the history line.
-pub(crate) fn on_updated(state: &HostState, prev: &InstalledApp, now_app: &InstalledApp, old_grants: Vec<Grant>, info: &UpdateInfo) {
-    let _ = state.store.kv_delete(ERROR_NS, &now_app.id);
-    let added: Vec<Value> = info.added.iter().map(|a| a["id"].clone()).collect();
-    history_push(state, &now_app.id, json!({ "at": now_ms(), "from": prev.version, "to": now_app.version, "via": info.via, "result": "updated", "added": added }));
+/// When the update moved the app's stored data (`migration`), the record also keeps the data from before and a digest of the data
+/// right after, so a rollback can put the old data back as long as nothing has changed it since (Task 13).
+pub(crate) fn on_updated(
+    state: &HostState,
+    prev: &InstalledApp,
+    now_app: &InstalledApp,
+    old_grants: &[Grant],
+    grants: &[Grant],
+    info: &UpdateInfo,
+    migration: Option<&apps::migrate::Migration>,
+) -> MiniResult<()> {
     if prev.dir != now_app.dir && prev.source != "dev" {
-        let rec = json!({ "appId": now_app.id, "scope": now_app.scope, "previous": prev, "grants": old_grants, "at": now_ms(), "to": now_app.version, "via": info.via });
         let key = probation_key(&now_app.id, &now_app.scope);
+        let older = state.store.kv_get(PROBATION_NS, &key)?;
+        let candidate = grants.iter().map(|g| (&g.id, &g.capability)).collect::<Vec<_>>();
+        let mut rec = json!({ "appId": now_app.id, "scope": now_app.scope, "previous": prev, "grants": old_grants, "at": now_ms(),
+            "to": now_app.version, "sha256": now_app.sha256, "installedAt": now_app.installed_at, "via": info.via, "candidateGrants": candidate });
+        if let Some(m) = migration {
+            rec["migration"] = m.to_record();
+        }
+        state.store.app_install(now_app, grants, Some((PROBATION_NS, &key, &rec)))?;
         if now_app.source.starts_with("portal:") && now_app.scope.kind == mini_contract::ScopeKind::Workspace {
             let _ = retain_rollout_record(state, &key, &rec);
         }
-        let _ = state.store.kv_set(PROBATION_NS, &key, &rec);
+        if let Some(dir) = older.as_ref().and_then(|rec| rec["previous"]["dir"].as_str()) {
+            apps::remove_unused_dir(state, std::path::Path::new(dir));
+        }
+    } else {
+        state.store.app_install(now_app, grants, None)?;
     }
+    let _ = state.store.kv_delete(ERROR_NS, &now_app.id);
+    let added: Vec<Value> = info.added.iter().map(|a| a["id"].clone()).collect();
+    let mut line = json!({ "at": now_ms(), "from": prev.version, "to": now_app.version, "via": info.via, "result": "updated", "added": added });
+    if let Some(m) = migration {
+        line["migrated"] = json!({ "from": m.from, "to": m.to, "workspaces": m.workspaces });
+    }
+    history_push(state, &now_app.id, line);
+    Ok(())
+}
+
+/// A refresh of a bundled copy moved the app's data (apps::refresh_bundled_installs): the history says so. There is no probation:
+/// the version is the same, so there is nothing to go back to.
+pub(crate) fn note_migrated(state: &HostState, app: &InstalledApp, from_version: &str, m: &apps::migrate::Migration) {
+    let migrated = json!({ "from": m.from, "to": m.to, "workspaces": m.workspaces });
+    history_push(state, &app.id, json!({ "at": now_ms(), "from": from_version, "to": app.version, "via": "bundled", "result": "updated", "added": [], "migrated": migrated }));
 }
 
 fn rollout_records(state: &HostState, key: &str) -> MiniResult<Vec<Value>> {
@@ -844,9 +878,10 @@ fn finalise(state: &HostState, key: &str, rec: &Value) {
             return;
         }
     }
-    let _ = state.store.kv_delete(PROBATION_NS, key);
-    if let Ok(prev) = serde_json::from_value::<InstalledApp>(rec["previous"].clone()) {
-        apps::remove_unused_dir(state, &prev.dir);
+    if matches!(state.store.kv_compare_exchange(PROBATION_NS, key, Some(rec), None), Ok(true)) {
+        if let Some(dir) = rec["previous"]["dir"].as_str() {
+            apps::remove_unused_dir(state, std::path::Path::new(dir));
+        }
     }
 }
 
@@ -882,65 +917,156 @@ pub fn start_check(app: &InstalledApp) -> Result<(), String> {
 }
 
 /// Put the previous version back (files, record and grants). Used when the new version fails to start.
+/// Blocks while it waits for the failed version's terminals to exit: call it off the async runtime.
 pub fn rollback(state: &HostState, app_id: &str, scope: &Scope, reason: &str) -> MiniResult<InstalledApp> {
+    let lock = apps::app_lock(app_id);
+    let _one_at_a_time = lock.lock().unwrap_or_else(|e| e.into_inner());
     let key = probation_key(app_id, scope);
     let rec = state.store.kv_get(PROBATION_NS, &key)?.ok_or_else(|| MiniError::new(ErrorCode::Conflict, "There is no earlier version to go back to.").with_detail(json!({ "reason": "no_probation" })))?;
-    rollback_record(state, app_id, scope, reason, rec, None)
+    let failed = state.store.app_get(app_id, scope)?.ok_or_else(|| MiniError::new(ErrorCode::Conflict, "There is no earlier version to go back to.").with_detail(json!({ "reason": "no_probation" })))?;
+    rollback_locked(state, &failed, &key, &rec, reason)
 }
 
 fn rollback_record(state: &HostState, app_id: &str, scope: &Scope, reason: &str, rec: Value, expected: Option<&InstalledApp>) -> MiniResult<InstalledApp> {
-    let key = probation_key(app_id, scope);
-    let mut prev: InstalledApp = serde_json::from_value(rec["previous"].clone()).map_err(|e| MiniError::internal(format!("The earlier version could not be read: {e}")))?;
-    if !prev.dir.is_dir() {
-        return Err(MiniError::new(ErrorCode::Conflict, "The earlier version is no longer on this computer.").with_detail(json!({ "reason": "previous_gone" })));
-    }
-    let failed = state.store.app_get(app_id, scope)?;
-    let current = failed.as_ref().ok_or_else(|| MiniError::new(ErrorCode::Conflict, "The app was removed before rollback."))?;
+    let lock = apps::app_lock(app_id);
+    let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+    let failed = state.store.app_get(app_id, scope)?.ok_or_else(|| MiniError::new(ErrorCode::Conflict, "The app was removed before rollback."))?;
     if let Some(expected) = expected {
-        if expected.version != current.version || expected.sha256 != current.sha256 || expected.source != current.source || expected.installed_at != current.installed_at {
+        if expected.version != failed.version || expected.sha256 != failed.sha256 || expected.source != failed.source || expected.installed_at != failed.installed_at {
             return Err(MiniError::new(ErrorCode::Conflict, "The app changed before rollback."));
         }
     }
-    if let Some(current) = &failed {
-        prev.enabled = current.enabled;
-        prev.required = current.required;
+    rollback_locked(state, &failed, &probation_key(app_id, scope), &rec, reason)
+}
+
+/// [`rollback`] of exactly `failed`, against the probation record `rec` read from `key`. The caller holds `apps::app_lock(&failed.id)`.
+fn rollback_locked(state: &HostState, failed: &InstalledApp, key: &str, rec: &Value, reason: &str) -> MiniResult<InstalledApp> {
+    let (app_id, scope) = (failed.id.as_str(), &failed.scope);
+    let mut prev: InstalledApp = serde_json::from_value(rec["previous"].clone()).map_err(|e| MiniError::internal(format!("The earlier version could not be read: {e}")))?;
+    prev.enabled = failed.enabled;
+    prev.required = failed.required;
+    if !prev.dir.is_dir() || apps::legacy_package_mismatch(state, &prev) {
+        let _ = state.store.kv_compare_exchange(PROBATION_NS, key, Some(rec), None);
+        return Err(MiniError::new(ErrorCode::Conflict, "The earlier package is missing or damaged.").with_detail(json!({ "reason": "previous_gone" })));
     }
-    let to = failed.as_ref().map(|app| app.version.clone()).unwrap_or_default();
+    let to = failed.version.clone();
+    // The failed version's code is about to be replaced: end the work it started first. If a terminal will not
+    // close, the failed version stays installed and the probation stays, so the rollback can be asked for again;
+    // its worker calls have been stopped and its terminals asked to close all the same.
     let current_grants: Vec<Grant> = state.store.grant_list(Some(app_id))?.into_iter().filter(|g| &g.scope == scope).collect();
-    let mut restored_grants = Vec::new();
-    for mut g in serde_json::from_value::<Vec<Grant>>(rec["grants"].clone()).unwrap_or_default() {
-        let matches: Vec<_> = current_grants.iter().filter(|current| current.capability == g.capability).collect();
-        if matches.is_empty() { g.decision = mini_contract::RuleDecision::Deny; }
+    let mut grants: Vec<Grant> = serde_json::from_value(rec["grants"].clone()).map_err(|_| MiniError::internal("The previous grants could not be read."))?;
+    for grant in &mut grants {
+        let matches: Vec<_> = current_grants.iter().filter(|g| g.capability == grant.capability).collect();
+        if matches.is_empty() { grant.decision = mini_contract::RuleDecision::Deny; }
         for current in matches {
-            if current.constraints != g.constraints || current.decision == mini_contract::RuleDecision::Deny {
-                g.decision = mini_contract::RuleDecision::Deny;
-            } else if current.decision == mini_contract::RuleDecision::Ask && g.decision == mini_contract::RuleDecision::Allow {
-                g.decision = mini_contract::RuleDecision::Ask;
-            }
-            g.expires_at = match (g.expires_at, current.expires_at) {
-                (Some(a), Some(b)) => Some(a.min(b)),
-                (a, b) => a.or(b),
-            };
+            if current.constraints != grant.constraints || current.decision == mini_contract::RuleDecision::Deny { grant.decision = mini_contract::RuleDecision::Deny; }
+            else if current.decision == mini_contract::RuleDecision::Ask && grant.decision == mini_contract::RuleDecision::Allow { grant.decision = mini_contract::RuleDecision::Ask; }
+            grant.expires_at = match (grant.expires_at, current.expires_at) { (Some(a), Some(b)) => Some(a.min(b)), (a, b) => a.or(b) };
         }
-        restored_grants.push(g);
     }
     let mut required: Vec<(String, Value)> = prev.manifest.capabilities.iter().filter(|c| !AUTO_GRANTED.contains(&c.id.as_str())).map(|c| (c.id.clone(), Value::Object(c.constraints.clone()))).collect();
-    if mini_contract::topbar_activities::has_triggers(&prev.manifest) {
-        required.push((mini_contract::topbar_activities::CONSENT_ID.into(), json!({})));
-    }
+    if mini_contract::topbar_activities::has_triggers(&prev.manifest) { required.push((mini_contract::topbar_activities::CONSENT_ID.into(), json!({}))); }
     for (capability, constraints) in required {
-        if !restored_grants.iter().any(|g| g.capability == capability) {
-            restored_grants.push(Grant { id: new_id("gr"), app_id: app_id.into(), capability, constraints, scope: scope.clone(), decision: mini_contract::RuleDecision::Deny, granted_by: "user".into(), created_at: now_ms(), expires_at: None });
+        if !grants.iter().any(|g| g.capability == capability) {
+            grants.push(Grant { id: new_id("gr"), app_id: app_id.into(), capability, constraints, scope: scope.clone(), decision: mini_contract::RuleDecision::Deny, granted_by: "user".into(), created_at: now_ms(), expires_at: None });
         }
     }
-    if !state.store.app_rollback_if_unchanged(current, &prev, &current_grants, &restored_grants)? {
-        return Err(MiniError::new(ErrorCode::Conflict, "The app or its permissions changed before rollback."));
+    apps::stop_owned_work(state, app_id, &failed.manifest.name, apps::Sweep::Fail)?;
+    // The update moved the stored data: the earlier version can only have it back unchanged. If the new version has written to it
+    // since, putting the old copy back would lose that work, so the rollback is refused and the new version stays. The data is
+    // shared by every scope's copy (ruling 29): if a copy in another scope already reads the moved shape, going back would leave
+    // that copy unable to open its data, so that is refused too.
+    // Putting the data back holds off every other write to it until the earlier version is recorded, and it goes through the
+    // migration journal: if Mini stops before the earlier version is recorded, the next start puts the moved data back and the
+    // failed version stays; if it stops after, the next start records the earlier data version.
+    let migration = rec.get("migration").filter(|m| !m.is_null()).cloned();
+    let recorded = apps::migrate::recorded(state, app_id)?;
+    if recorded > prev.manifest.data_version && !migration.as_ref().is_some_and(|m| m["from"].as_u64() == Some(prev.manifest.data_version as u64) && m["to"].as_u64() == Some(recorded as u64)) {
+        return Err(MiniError::new(ErrorCode::Conflict, "The earlier version cannot read the current app data.").with_detail(json!({ "reason": "data_too_new" })));
     }
-    state.store.kv_delete(PROBATION_NS, &key)?;
-    if let Some(f) = failed {
-        if f.dir != prev.dir {
-            apps::remove_unused_dir(state, &f.dir);
+    let hold = migration.as_ref().map(|_| apps::migrate::Hold::new(state, app_id));
+    let data_undo = match &migration {
+        None => None,
+        Some(m) => {
+            let num = |k: &str| m[k].as_u64().unwrap_or(0) as u32;
+            let (moved_from, moved_to) = (num("from"), num("to"));
+            let pre = apps::migrate::prefix(app_id);
+            let now_rows = state.store.kv_export_namespace_prefix(&pre)?;
+            if Some(apps::migrate::digest(&now_rows).as_str()) != m["afterDigest"].as_str() {
+                return Err(MiniError::new(
+                    ErrorCode::Conflict,
+                    format!(
+                        "{} {to} has changed its data since it moved it, so going back to {} would lose that; {to} stays. Use {to}, or ask its developer for a fixed version.",
+                        prev.manifest.name, prev.version
+                    ),
+                )
+                .with_detail(json!({ "reason": "data_changed", "version": to, "kept": to })));
+            }
+            let other = state.store.app_list()?.into_iter().find(|a| a.id == app_id && &a.scope != scope && a.manifest.data_version > moved_from);
+            if let Some(other) = other {
+                return Err(MiniError::new(
+                    ErrorCode::Conflict,
+                    format!(
+                        "{} {} in {} already reads the data {to} moved, so going back to {} would leave it unable to open the data; {to} stays.",
+                        other.manifest.name,
+                        other.version,
+                        apps::scope_label(&other.scope),
+                        prev.version
+                    ),
+                )
+                .with_detail(json!({ "reason": "data_in_use", "version": to, "kept": to, "scope": other.scope })));
+            }
+            let before: Vec<mini_store::KvRow> = serde_json::from_value(m["before"].clone()).map_err(|e| MiniError::internal(format!("The earlier data could not be read: {e}")))?;
+            apps::migrate::journal_write(
+                state,
+                &apps::migrate::JournalEntry {
+                    kind: "rollback",
+                    app_id,
+                    scope,
+                    version: &prev.version,
+                    kept: Some(&to),
+                    from: moved_to,
+                    to: moved_from,
+                    before: &now_rows,
+                },
+            )?;
+            if let Err(e) = state.store.kv_restore_namespace_prefix(&pre, &before) {
+                if let Err(why) = apps::migrate::restore(state, app_id, &now_rows, moved_to) {
+                    return Err(MiniError::internal(format!("{}; {why}", e.message)));
+                }
+                return Err(e);
+            }
+            Some((now_rows, moved_from, moved_to))
         }
+    };
+    // Files, record, grants and the probation go back in one transaction, and only while `failed` is still the installed copy
+    // and the probation record is the one read here.
+    let probation = state.store.kv_get(PROBATION_NS, key)?;
+    let expected_probation = probation.as_ref().map(|record| (PROBATION_NS, key, record));
+    let restored = match state.store.app_rollback_if_unchanged(failed, &prev, &current_grants, &grants, expected_probation) {
+        Ok(true) => Ok(prev.clone()),
+        Ok(false) => Err(MiniError::new(ErrorCode::Conflict, "This installation changed before it could be rolled back.")),
+        Err(e) => Err(e),
+    };
+    let prev = match restored {
+        Ok(prev) => prev,
+        Err(e) => {
+            // The failed version is still the installed one: give it back the data it moved. If that also fails the journal
+            // stays and the next start puts it back; the error says so.
+            if let Some((rows, _, moved_to)) = &data_undo {
+                if let Err(why) = apps::migrate::restore(state, app_id, rows, *moved_to) {
+                    return Err(MiniError::internal(format!("{}; {why}", e.message)));
+                }
+            }
+            return Err(e);
+        }
+    };
+    if let Some((_, moved_from, _)) = &data_undo {
+        apps::migrate::finish(state, app_id, *moved_from);
+    }
+    drop(hold);
+    if failed.dir != prev.dir {
+        apps::remove_unused_dir(state, &failed.dir);
     }
     let msg = if reason == "the Portal rolled back the rollout" {
         format!("The Portal rolled back {} {to}, so {} is back.", prev.manifest.name, prev.version)
@@ -954,17 +1080,24 @@ fn rollback_record(state: &HostState, app_id: &str, scope: &Scope, reason: &str,
     Ok(prev)
 }
 
-/// `POST /api/v1/apps/{id}/started`: the shell saw the new version start (`ok`) or fail. A failure while it is on probation
-/// restores the old version.
-pub fn report_started(state: &HostState, app_id: &str, scope: Option<&Scope>, ok: bool, error: Option<&str>) -> MiniResult<Value> {
-    let recs: Vec<(String, Value)> = probation_records(state).into_iter().filter(|(_, r)| r["appId"] == json!(app_id) && scope.map(|s| r["scope"] == json!(s)).unwrap_or(true)).collect();
-    let Some((key, rec)) = recs.into_iter().next() else { return Ok(json!({ "probation": false })) };
-    if ok {
-        finalise(state, &key, &rec);
-        return Ok(json!({ "probation": false, "kept": rec["to"] }));
+/// Accept a startup report for the exact installation the shell opened.
+/// Blocks while a rollback waits for the failed version's terminals to exit: call it off the async runtime.
+pub fn report_started(state: &HostState, app_id: &str, scope: &Scope, sha256: &str, installed_at: i64, ok: bool, error: Option<&str>) -> MiniResult<Value> {
+    let lock = apps::app_lock(app_id);
+    let _one_at_a_time = lock.lock().unwrap_or_else(|e| e.into_inner());
+    let key = probation_key(app_id, scope);
+    let Some(rec) = state.store.kv_get(PROBATION_NS, &key)? else { return Ok(json!({ "probation": false })) };
+    let Some(failed) = state.store.app_get(app_id, scope)?.filter(|app| app.sha256 == sha256 && app.installed_at == installed_at) else {
+        return Ok(json!({ "probation": false }));
+    };
+    if rec["sha256"].as_str() != Some(sha256) || rec["installedAt"].as_i64() != Some(installed_at) {
+        return Ok(json!({ "probation": false }));
     }
-    let scope: Scope = serde_json::from_value(rec["scope"].clone()).map_err(|e| MiniError::internal(e.to_string()))?;
-    let prev = rollback(state, app_id, &scope, error.unwrap_or("it did not start"))?;
+    if ok {
+        // An iframe handshake does not exercise the app's UI or worker, so keep the rollback window.
+        return Ok(json!({ "probation": true, "kept": rec["to"] }));
+    }
+    let prev = rollback_locked(state, &failed, &key, &rec, error.unwrap_or("it did not start"))?;
     Ok(json!({ "probation": false, "rolledBack": true, "version": prev.version }))
 }
 
@@ -1010,6 +1143,7 @@ mod tests {
         let old_dir = state.packages_dir().join("example/1");
         let new_dir = state.packages_dir().join("example/2");
         std::fs::create_dir_all(&old_dir).unwrap();
+        std::fs::write(old_dir.join(".sha256"), "").unwrap();
         std::fs::create_dir_all(&new_dir).unwrap();
         let mut prev = InstalledApp { id: "example".into(), version: "1".into(), manifest: Default::default(), scope: scope.clone(), enabled: true, required: false, source: "portal:account".into(), sha256: String::new(), installed_at: 0, dir: old_dir.clone() };
         prev.manifest.capabilities.push(mini_contract::CapabilityRequest { id: "host.process".into(), reason: String::new(), constraints: Map::new() });
@@ -1021,16 +1155,16 @@ mod tests {
         state.store.app_upsert(&current).unwrap();
         let grant = Grant { id: "grant".into(), app_id: "example".into(), capability: "net.fetch".into(), constraints: json!({}), scope: scope.clone(), decision: mini_contract::RuleDecision::Allow, granted_by: "user".into(), created_at: 0, expires_at: None };
         state.store.grant_insert(&grant).unwrap();
-        on_updated(state, &prev, &current, vec![grant], &UpdateInfo { from: "1".into(), added: vec![], via: "click".into() });
+        on_updated(state, &prev, &current, &[grant.clone()], &[grant], &UpdateInfo { from: "1".into(), added: vec![], via: "click".into() }, None).unwrap();
         state.store.grants_delete_for_app("example", Some(&scope)).unwrap();
         let mut stale = current.clone();
         stale.version = "different".into();
-        assert!(!state.store.app_rollback_if_unchanged(&stale, &prev, &[], &[]).unwrap());
+        assert!(!state.store.app_rollback_if_unchanged(&stale, &prev, &[], &[], None).unwrap());
         assert_eq!(state.store.app_get("example", &scope).unwrap().unwrap().version, "2");
         sweep(state, now_ms() + PROBATION_MS + 1);
         assert!(probation_list(state).is_empty());
         assert!(old_dir.is_dir());
-        assert_eq!(report_started(state, "example", Some(&scope), false, None).unwrap()["probation"], false);
+        assert_eq!(report_started(state, "example", &scope, &current.sha256, current.installed_at, false, None).unwrap()["probation"], false);
         let rec = rollout_records(state, &probation_key("example", &scope)).unwrap().remove(0);
         let restored = rollback_record(state, "example", &scope, "the Portal rolled back the rollout", rec, Some(&current)).unwrap();
         assert_eq!(restored.version, "1");

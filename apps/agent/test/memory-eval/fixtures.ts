@@ -75,6 +75,34 @@ export const RECALL_HARD: { q: string; want: string[] }[] = [
   { q: "how are bills sent to customers", want: ["invoices"] },
 ];
 
+/**
+ * Other words each corpus item could be asked for by, as a model would write them when saving the item: from the item's own text,
+ * without seeing any question. Every main item has some, so the noise aliases add is measured along with what they find.
+ * Do not add a word here because a question in RECALL_HARD uses it.
+ */
+export const ALIASES: Record<string, string[]> = {
+  style: ["concise", "brief replies", "response format"],
+  staging: ["test environment", "pre-production", "AWS region"],
+  deploy: ["release schedule", "shipping", "rollout"],
+  invoices: ["billing", "bills", "accounts receivable"],
+  commits: ["git", "version control"],
+  template: ["quarterly review", "QBR"],
+  home: ["city", "location", "address", "residence"],
+  birthday: ["family", "sibling"],
+  dark: ["theme", "appearance", "colour scheme"],
+  lead: ["manager", "boss", "supervisor"],
+  db: ["SQL", "data store"],
+  restart: ["reboot", "service", "daemon"],
+  travel: ["flights", "plane", "food on trips"],
+  acme: ["renewal", "contract", "client"],
+  sync: ["meeting", "calendar", "designers"],
+  ts: ["coding standards", "tsconfig"],
+  site: ["website", "framework", "landing page"],
+  expenses: ["reimbursement", "receipts"],
+  coffee: ["drink", "cafe", "beverage"],
+  branch: ["git branch", "release line"],
+};
+
 /** Questions the memory has nothing about: nothing should be injected for them. */
 export const NO_ANSWER: string[] = ["what is the weather on Mars", "translate this sentence into French", "how many moons does Jupiter have", "what is the capital of Australia", "tell me a joke"];
 
@@ -188,6 +216,23 @@ export const EPISODES: { name: string; kept?: boolean; expect: Record<number, "a
   { name: "a finished task goes after 30 days", expect: { 29: "active", 31: "gone" } },
   { name: "a task the person kept goes after 90 days", kept: true, expect: { 31: "active", 89: "active", 91: "gone" } },
 ];
+
+// ---------------------------------------------------------------- 4b. daily and weekly digests
+
+/** Finished tasks over two calendar weeks (day 0 is a Tuesday), in three chats. */
+export const TASK_LOG: { day: number; prompt: string; chat: string; q: string }[] = [
+  { day: 0, prompt: "Draft the release notes for Orion", chat: "c1", q: "release notes for Orion" },
+  { day: 0, prompt: "Compare flight prices to Lisbon", chat: "c2", q: "flight prices to Lisbon" },
+  { day: 1, prompt: "Summarise the Atlas billing incident", chat: "c1", q: "Atlas billing incident" },
+  { day: 3, prompt: "Rename the invoices folder by quarter", chat: "c3", q: "rename the invoices folder" },
+  { day: 8, prompt: "Write the onboarding checklist for Priya", chat: "c1", q: "onboarding checklist for Priya" },
+  { day: 9, prompt: "Find a venue for the design offsite", chat: "c2", q: "venue for the design offsite" },
+];
+/**
+ * Day (since the start) -> what should answer a question about a finished task: the task itself while it lasts
+ * (30 days), its day's digest after that (90 days), its week's digest after that (a year), then nothing.
+ */
+export const DIGEST_TIMELINE: Record<number, "task" | "day" | "week" | "none"> = { 12: "task", 45: "day", 120: "week", 500: "none" };
 
 // ---------------------------------------------------------------- 5. credentials and sensitive text
 

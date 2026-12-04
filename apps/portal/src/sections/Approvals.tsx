@@ -13,7 +13,8 @@ export function Approvals() {
   const s = useSession();
   const org = bare(s.org.id);
   const [tab, setTab] = useState<"waiting" | "decided">("waiting");
-  const res = useResource(() => api.agentRequests(org), [org]);
+  // Raised and decided requests arrive live: the host maps `agent_request.*` to `members` (as the badge does).
+  const res = useResource(() => api.agentRequests(org), [org], false, ["members"]);
   const [sel, setSel] = useState<string>(s.nav.params.id ?? "");
   const now = useNow(30_000);
 

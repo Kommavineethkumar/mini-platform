@@ -45,6 +45,13 @@ impl FromRequestParts<PortalState> for RunnerToken {
     }
 }
 
+macro_rules! run_read {
+    ($s:expr, $c:expr, |$tx:ident, $u:ident, $now:ident| $body:expr) => {{
+        let user = $c.user.clone();
+        let v = $s.store.read(move |$tx| { let $u = &user; let $now = now_ms(); $body }).await?;
+        Ok(Json(v))
+    }};
+}
 macro_rules! run {
     ($s:expr, $c:expr, |$tx:ident, $u:ident, $now:ident| $body:expr) => {{
         let user = $c.user.clone();
@@ -61,7 +68,7 @@ macro_rules! run_runner {
 }
 
 async fn list_pools(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {
-    run!(s, c, |tx, u, now| service::list_pools(tx, u, &org, now))
+    run_read!(s, c, |tx, u, now| service::list_pools(tx, u, &org, now))
 }
 async fn create_pool(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, JsonIn(b): JsonIn<PoolIn>) -> ApiResult {
     run!(s, c, |tx, u, now| service::create_pool(tx, u, &org, b, now))

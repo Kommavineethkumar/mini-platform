@@ -302,7 +302,7 @@ Owner names: an app (`browser app`, `agent app`, `terminal app`, `recipes app`, 
 | T1 Terminal view | shipped | done | `apps/terminal` (xterm.js 6, `host.pty` with scrollback replay on reattach), sessions survive closing the view, selection to agent | No standalone terminal-only mode (`mini terminal-ui`) | S | P2 | terminal app |
 | T2 Command history | shipped | missing | – | No shell integration, history search or rerun | M | P1 | terminal app + core: mini-caps (`host.pty` shell hooks) |
 | T3 Find in output, a11y | shipped | missing | – (xterm search addon not used) | – | S | P1 | terminal app |
-| T4 Restore, file drop | shipped | partial | Sessions live while the host runs (`crates/mini-caps/src/pty.rs`) | Not restored after the host restarts (the saved pane layout drops ended sessions and says so once; nothing is restarted); no file drop | M | P2 | terminal app |
+| T4 Restore, file drop | shipped | partial | Sessions live while the host runs (`crates/mini-caps/src/pty.rs`) | Sessions are not restored after the host restarts; the saved tabs and splits are, and each pane whose session is gone stays in place, says "Session ended" and offers a new session there (nothing is restarted; `apps/terminal/src/layout.ts` `restoreTabs`, checked by `tools/e2e/reopen.e2e.mjs`); no file drop | M | P2 | terminal app |
 | T5 Agent use | shipped | partial | `terminal.start.v1`, `terminal.output.v1` | No interactive command session tool with wait-for-exit and sandbox | M | P1 | terminal app |
 
 ### 3.5 Voice
@@ -494,6 +494,7 @@ How the architectures compare by design: the host process is far smaller than th
 7. **Single window, web-drawn chrome.** Decided: the desktop crate owns multiple windows, split view, PiP, print/PDF and the global palette window. Plan: B5, B9, B22, P1h, B18 in Waves 8-9 (lanes 8A, 9B, 9A).
 8. **Binary-size gate.** Not a parity feature; keep the 25 MB target and track size per wave (F3), re-measure in Wave 12 (lane 12C). The original's 5,000 KiB claim is dropped.
 9. **Secrets and history at rest.** Decided: encrypt chat data and apply history retention. Plan: Y3 sealed storage and Y5 retention in Wave 8 (lane 8D); whether agent visits belong in history is settled by B10/Y5 (agent visits excluded).
+10. **Home Desk Resume and Focus Stack reopen.** Recorded 2026-11-24 (release hardening, Task 9): out of scope for the beta. The Prompt 2 brief asks to "Compare the Home Desk Resume entry and a Focus Stack reopen as concepts, including a fresh workspace, missing items and disconnected sessions." Neither exists as code in this repository; `git show bcc10ef3` and a grep for `home desk|focus stack|resume entry` match only docs (`docs/release/prompts/audit-a.md` row 2.8). What a reopen restores instead is per workspace and checked against the real binary by `tools/e2e/reopen.e2e.mjs`: the shell layout and open apps (`/api/v1/layout?workspace=`), the Editor's open file, and Terminal panes, where a pane whose session did not survive says "Session ended" and offers a new session in its place (nothing restarts on its own). Building either concept needs a design first; it is not a fix.
 
 ## Configurable agent hooks
 

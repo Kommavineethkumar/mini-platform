@@ -321,6 +321,7 @@ button.li-main:hover { background: var(--hover); }
   .inbox-selected { box-shadow: inset 0 0 0 1.5px var(--ink); }
 }
 @media (forced-colors: active) {
+  .grid.editing .w.bare > .wg { background: Canvas; }
   .w, .composer, .sg-card, .btn-chip, .lk { border: 1px solid CanvasText; }
   .inbox-selected { outline: 2px solid Highlight; outline-offset: -2px; }
   .c-send { background: Highlight; color: HighlightText; }
@@ -331,6 +332,9 @@ button.li-main:hover { background: var(--hover); }
 
 /* ---- the widget Catalog (edit mode): a panel on the Dashboard's sidebar edge */
 .cat { position: relative; flex: none; width: 300px; box-sizing: border-box; display: flex; flex-direction: column; gap: 10px; min-height: 0; padding: 10px 12px 12px 16px; border-right: .5px solid var(--hair); background: color-mix(in srgb, var(--side) 70%, transparent); -webkit-backdrop-filter: var(--mat-thin-filter); backdrop-filter: var(--mat-thin-filter); animation: cat-in var(--t-move, 240ms) var(--dash-ease) both; }
+:root[data-transparency="reduced"] .cat, :root[data-contrast="more"] .cat { background: var(--ground-solid); }
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) { .cat { background: var(--ground-solid); } }
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { .cat { background: var(--ground-solid); } }
 @keyframes cat-in { from { opacity: 0; transform: translateX(-12px) } to { opacity: 1; transform: none } }
 .cat-head { display: flex; flex-direction: column; gap: 1px; }
 .cat-t { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: -.015em; }
@@ -390,4 +394,8 @@ button.li-main:hover { background: var(--hover); }
 .ew-check { display: flex; align-items: center; gap: 8px; font-size: 12.5px; }
 .ew-set { display: flex; flex-direction: column; gap: 8px; padding-top: 8px; border-top: .5px solid var(--hair); }
 .ew-row { display: flex; align-items: center; gap: 6px; }
-@media (max-width: 860px) { .cat { width: 250px; } }
+@media (max-width: 700px) {
+  .dash-body { flex-direction: column; }
+  .cat { width: 100%; max-height: 45%; overflow-y: auto; border-right: 0; border-bottom: .5px solid var(--hair); }
+  .cat-list { flex: none; overflow: visible; }
+}

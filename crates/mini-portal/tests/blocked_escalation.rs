@@ -348,3 +348,62 @@ fn the_routes_carry_the_whole_flow_and_a_late_call_is_a_typed_409() {
     let all = p.ok(p.get(&format!("{base}/blocked-decisions"), &c.olga));
     assert_eq!(all["decisions"][0]["resolution"]["outcome"], "approved");
 }
+
+/// Ruling 20 c, f: escalation and decision events reach who can read the decision by reloading (who can see the requesting
+/// or the deciding team) and carry only the kind and the team's id. An unrelated team gets none of them.
+#[test]
+fn escalation_and_decision_events_reach_only_the_two_teams() {
+    let c = cast();
+    let events = format!("/orgs/{}/events", c.org);
+    let since = c.p.ok(c.p.get(&events, &c.op))["cursor"].as_u64().unwrap();
+    c.owners(&c.priya_id, &c.fiona_id);
+    let (org, priya) = (c.org.clone(), c.priya.clone());
+    c.as_user(&priya, move |tx, u| be::set_primary_away(tx, u, &org, "wo_1", true, 10)).unwrap();
+    c.wake(DEADLINE);
+    // fiona, the fallback it went to, stops qualifying; with the primary back the next wake reroutes it to priya
+    c.p.ok(c.p.post(&format!("/workspaces/{}/members", c.eng), &c.op, json!({"userId": c.fiona_id, "role": "member"})));
+    let (org, priya) = (c.org.clone(), c.priya.clone());
+    c.as_user(&priya, move |tx, u| be::set_primary_away(tx, u, &org, "wo_1", false, 20)).unwrap();
+    c.wake(DEADLINE + 2);
+    let id = c.decision_id();
+    let id2 = id.clone();
+    c.as_user(&c.priya, move |tx, u| be::acknowledge(tx, u, &id, DEADLINE + 3)).unwrap();
+    c.as_user(&c.priya, move |tx, u| be::resolve(tx, u, &id2, "approved", DEADLINE + 4)).unwrap();
+
+    let seen = |token: &str| -> Vec<Value> {
+        let v = c.p.ok(c.p.get(&format!("{events}?since={since}&limit=500"), token));
+        v["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|e| ["escalation.", "decision."].iter().any(|a| e["type"].as_str().unwrap().starts_with(a)))
+            .cloned()
+            .collect()
+    };
+    let kinds = |v: &[Value]| v.iter().map(|e| e["type"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    let all = [
+        "escalation.owners_set",
+        "decision.registered",
+        "escalation.primary_away",
+        "escalation.created",
+        "escalation.primary_away",
+        "escalation.rerouted",
+        "escalation.acknowledged",
+        "decision.resolved",
+    ];
+    // a deciding-team member who does not qualify and a requesting-team member both read the list, so both hear each change once
+    let rahul = seen(&c.rahul);
+    assert_eq!(kinds(&rahul), all, "deciding team");
+    let olga = seen(&c.olga);
+    assert_eq!(kinds(&olga), all, "requesting team");
+    assert!(seen(&c.fran).is_empty(), "an unrelated team hears nothing: {:?}", seen(&c.fran));
+    for e in &rahul {
+        assert_eq!(e["scope"], json!({"kind": "workspace", "workspaceId": c.eng}), "{e}");
+        assert_eq!(e["data"], json!({}), "only ids travel: {e}");
+    }
+    for e in &olga {
+        assert_eq!(e["scope"], json!({"kind": "workspace", "workspaceId": c.support}), "{e}");
+    }
+    // and a decider's own list really does hold the decision a reload would show
+    assert_eq!(c.view(&c.olga, DEADLINE + 5)["status"], "resolved");
+}

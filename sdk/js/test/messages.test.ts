@@ -371,16 +371,16 @@ describe("mini.messages delivery", () => {
     expect(seen.map((m) => (m.pending ? -1 : m.seq))).toEqual(Array.from({ length: 250 }, (_, i) => i + 2));
   });
 
-  it("an empty conversation it loaded catches up on a resync and on a gap, from the start", async () => {
+  it.each(["portal.resync", "hello", "events.lagged"])("a loaded empty conversation catches up on %s and a later gap", async (signal) => {
     const t = setup();
     t.portal.add("cnv_1");
     const chat = t.messages.open("cnv_1");
     const seen: ChatMessage[] = [];
     chat.subscribe("message", (m) => seen.push(m));
     expect(await chat.history()).toEqual([]);
-    // Stored while this host's feed was away (a portal restart): only the resync says so.
+    // Stored while an event connection was away, with no individual delivery to this view.
     t.portal.store("cnv_1", { body: "while you were away" }, "user:u2");
-    t.hostEmit("portal.resync", { orgId: "org_1" });
+    t.hostEmit(signal, { orgId: "org_1" });
     await vi.waitFor(() => expect(bodies(seen)).toEqual(["while you were away"]));
     // Two more, the first never announced: the second's event shows the gap and the first is fetched too.
     t.portal.store("cnv_1", { body: "missed" }, "user:u2");

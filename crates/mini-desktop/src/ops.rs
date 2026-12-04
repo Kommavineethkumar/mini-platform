@@ -45,6 +45,7 @@ pub const OPS: &[&str] = &[
     "setStorePolicy",
     // Prompt 33: delete every bit of site data of one project profile (the Browser, for the person)
     "clearStore",
+    "clearStore.check",
     // Host-internal (`Actor::System` only): the inspector window and developer mode (D21)
     "devtools.window",
     "devtools.close",
@@ -186,7 +187,7 @@ pub enum Op {
     /// Host-internal (`Actor::System` only): every cookie of a store (CONTRACT § 3.6).
     CookiesExport { store: Store },
     /// Delete all site data of one project profile (cookies, storage, cache, remembered permissions).
-    ClearStore { store: Store },
+    ClearStore { store: Store, check_only: bool },
     /// Host-internal (`Actor::System` only): add cookies to a store.
     CookiesImport { store: Store, cookies: Vec<crate::cookies::Cookie> },
     /// Host-internal (`Actor::System` only): show the Chromium engine's inspector page in a Mini window.
@@ -238,8 +239,8 @@ impl Op {
                 let third_party = crate::automation::parse_create_policy(args)?;
                 Ok(Op::Create { url, bounds, store, view_instance, visible, third_party })
             }
-            "clearStore" => match Store::parse_name(req_str(args, "store")?)? {
-                store @ Store::Project(_) => Ok(Op::ClearStore { store }),
+            "clearStore" | "clearStore.check" => match Store::parse_name(req_str(args, "store")?)? {
+                store @ Store::Project(_) => Ok(Op::ClearStore { store, check_only: op == "clearStore.check" }),
                 _ => Err(MiniError::invalid("Only a project profile can be cleared on its own.")),
             },
             "adopt" => Ok(Op::Adopt { id: id_of(args)?, fence: fence_of(args)? }),

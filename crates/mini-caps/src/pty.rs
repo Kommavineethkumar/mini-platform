@@ -14,14 +14,15 @@ use std::collections::{HashMap, VecDeque};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::Duration;
 use tokio::sync::{broadcast, mpsc};
 
 pub const SCROLLBACK_BYTES: usize = 256 * 1024;
 pub const MAX_FINISHED: usize = 8;
-const MAX_RUNNING: usize = 32;
+pub(crate) const MAX_RUNNING: usize = 32;
 const MAX_WRITE: usize = 1024 * 1024;
+const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// What a client sends to a session.
 pub enum PtyInput {
@@ -227,6 +228,7 @@ struct State {
 struct Session {
     id: String,
     owner: Option<String>,
+    profile: PathBuf,
     cwd: String,
     shell: String,
     pid: Option<u32>,
@@ -235,7 +237,7 @@ struct Session {
     state: Mutex<State>,
     exited: AtomicBool,
     input: mpsc::UnboundedSender<PtyInput>,
-    out: broadcast::Sender<Vec<u8>>,
+    out: broadcast::WeakSender<Vec<u8>>,
     scrollback: Mutex<VecDeque<u8>>,
     meta: Mutex<Meta>,
     flow: Arc<FlowGate>,
@@ -243,6 +245,14 @@ struct Session {
 }
 
 impl Session {
+    /// Subscribe under the scrollback lock, which also orders the final marker and sender drop.
+    fn subscribe_output(&self) -> broadcast::Receiver<Vec<u8>> {
+        match self.out.upgrade() {
+            Some(out) => out.subscribe(),
+            None => broadcast::channel(1).1, // already drained: replay the snapshot, then EOF
+        }
+    }
+
     fn info(&self) -> Value {
         let (cols, rows) = *lock(&self.size);
         let st = lock(&self.state);
@@ -274,13 +284,14 @@ impl Session {
 #[derive(Default)]
 struct Registry {
     sessions: HashMap<String, Arc<Session>>,
+    spawn_tickets: HashMap<PathBuf, Weak<AtomicBool>>,
 }
 
 /// Options for [`PtyManager::spawn`]. `cwd` must already be validated by the caller.
 pub struct SpawnOptions {
     pub cwd: PathBuf,
     pub shell: Option<String>,
-    /// Arguments for the shell. `None` → `-l` for the default shell, none for an explicit one.
+    /// Arguments for the shell. `None` uses `-l` only for the default Unix shell.
     pub args: Option<Vec<String>>,
     pub cols: u16,
     pub rows: u16,
@@ -316,7 +327,7 @@ impl PtyManager {
     pub fn attach(&self, id: &str) -> Option<Attached> {
         let s = lock(&self.reg).sessions.get(id).cloned()?;
         let sb = lock(&s.scrollback);
-        let rx = s.out.subscribe();
+        let rx = s.subscribe_output();
         let snapshot = snapshot_of(&sb);
         drop(sb);
         Some((s.input.clone(), rx, snapshot))
@@ -327,15 +338,15 @@ impl PtyManager {
     pub fn attach_flow(&self, id: &str) -> Option<(Attached, FlowClient)> {
         let s = lock(&self.reg).sessions.get(id).cloned()?;
         let sb = lock(&s.scrollback);
-        let rx = s.out.subscribe();
+        let rx = s.subscribe_output();
         let snapshot = snapshot_of(&sb);
         let flow = s.flow.register(snapshot.len());
         drop(sb);
         Some(((s.input.clone(), rx, snapshot), flow))
     }
 
-    /// `Some(exit code)` once the session has ended (`Some(None)` when the code is unknown), `None` while it runs or
-    /// when there is no such session.
+    /// `Some(exit code)` once the child is reaped, even while PTY output is draining. The inner code may be
+    /// unknown. Returns `None` while the child runs or when there is no such session.
     pub fn exit_status(&self, id: &str) -> Option<Option<i32>> {
         let s = lock(&self.reg).sessions.get(id).cloned()?;
         let st = lock(&s.state);
@@ -477,12 +488,59 @@ impl PtyManager {
         Ok(())
     }
 
-    /// Kill every running session (host shutdown).
+    /// The app-facing `host.pty` `kill`. A running session is hung up (see [`Self::kill`]) and stays listed until its
+    /// process has exited, so it still counts against `MAX_RUNNING` and for an uninstall's sweep of an app's live
+    /// terminals, and its exit status can be read afterwards. A session that has already ended is removed at once:
+    /// `kill` alone is a no-op then, and the Terminal's close button would leave it listed, coming straight back as a
+    /// row and a tab (the Terminal closes a session it hung up again once it has ended).
+    pub fn close(&self, id: &str) -> MiniResult<()> {
+        let s = self.get(id)?;
+        if s.exited.load(Ordering::SeqCst) {
+            lock(&self.reg).sessions.remove(id);
+            return Ok(());
+        }
+        self.kill(id)
+    }
+
+    /// Kill every running session across all profiles. Test cleanup only: a Host shuts down its own terminals with
+    /// [`Self::shutdown_profile`], never another profile's.
+    #[cfg(test)]
     pub fn kill_all(&self) {
         let ids: Vec<String> = lock(&self.reg).sessions.keys().cloned().collect();
         for id in ids {
             let _ = self.kill(&id);
         }
+    }
+
+    /// Shut down one Host's terminals after its server has stopped accepting requests.
+    /// Returns whether all children were reaped and their terminal output finished draining.
+    pub async fn shutdown_profile(&self, profile: &Path) -> bool {
+        let ticket = self.spawn_ticket(profile);
+        let sessions: Vec<_> = {
+            let reg = lock(&self.reg);
+            ticket.store(true, Ordering::SeqCst);
+            reg.sessions
+                .values()
+                .filter(|s| s.profile == profile)
+                .cloned()
+                .collect()
+        };
+        for session in &sessions {
+            let _ = self.kill(&session.id);
+        }
+        let drained = tokio::time::timeout(SHUTDOWN_TIMEOUT, async {
+            while sessions
+                .iter()
+                .any(|s| !s.exited.load(Ordering::SeqCst) || s.out.upgrade().is_some())
+            {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .is_ok();
+        // A restarted Host can admit new spawns, while queued spawns still hold the closed ticket.
+        lock(&self.reg).spawn_tickets.remove(profile);
+        drained
     }
 
     fn get(&self, id: &str) -> MiniResult<Arc<Session>> {
@@ -511,22 +569,32 @@ impl PtyManager {
     }
 
     pub fn spawn(&self, opts: SpawnOptions, env: Arc<dyn HostEnv>) -> MiniResult<Value> {
-        let running = lock(&self.reg)
-            .sessions
-            .values()
-            .filter(|s| !s.exited.load(Ordering::SeqCst))
-            .count();
-        if running >= MAX_RUNNING {
-            return Err(MiniError::new(
-                ErrorCode::Conflict,
-                format!("too many open terminals (limit {MAX_RUNNING})"),
-            ));
+        let profile = env.profile_dir();
+        let ticket = self.spawn_ticket(&profile);
+        self.spawn_with_ticket(opts, env, profile, ticket)
+    }
+
+    // Capture admission before dispatching to the blocking pool. A queued spawn can outlive its HTTP request.
+    fn spawn_ticket(&self, profile: &Path) -> Arc<AtomicBool> {
+        let mut reg = lock(&self.reg);
+        reg.spawn_tickets.retain(|_, ticket| ticket.strong_count() != 0);
+        if let Some(ticket) = reg.spawn_tickets.get(profile).and_then(Weak::upgrade) {
+            return ticket;
         }
-        let (shell, default_args) = match &opts.shell {
-            Some(s) => (s.clone(), Vec::new()),
-            None => (default_shell(), vec!["-l".to_string()]),
-        };
-        let args = opts.args.clone().unwrap_or(default_args);
+        let ticket = Arc::new(AtomicBool::new(false));
+        reg.spawn_tickets
+            .insert(profile.to_path_buf(), Arc::downgrade(&ticket));
+        ticket
+    }
+
+    fn spawn_with_ticket(
+        &self,
+        opts: SpawnOptions,
+        env: Arc<dyn HostEnv>,
+        profile: PathBuf,
+        ticket: Arc<AtomicBool>,
+    ) -> MiniResult<Value> {
+        let (shell, args) = shell_command(opts.shell, opts.args);
 
         let pty = portable_pty::native_pty_system();
         let pair = pty
@@ -545,14 +613,6 @@ impl PtyManager {
         for (k, v) in &opts.env {
             cmd.env(k, v);
         }
-        let mut child = pair
-            .slave
-            .spawn_command(cmd)
-            .map_err(|e| MiniError::invalid(format!("could not start `{shell}`: {e}")))?;
-        // The slave end must be closed here, otherwise the reader never sees EOF.
-        drop(pair.slave);
-        let pid = child.process_id();
-        let killer = child.clone_killer();
         let mut reader = pair
             .master
             .try_clone_reader()
@@ -566,9 +626,30 @@ impl PtyManager {
         let (in_tx, mut in_rx) = mpsc::unbounded_channel::<PtyInput>();
         let (out_tx, _) = broadcast::channel::<Vec<u8>>(256);
         let id = new_id("pty");
+        // Process creation and registration must be atomic with respect to the shutdown snapshot.
+        let mut reg = lock(&self.reg);
+        if ticket.load(Ordering::SeqCst) {
+            return Err(MiniError::new(ErrorCode::Conflict, "the terminal's Host is shutting down"));
+        }
+        let running = reg.sessions.values().filter(|s| !s.exited.load(Ordering::SeqCst)).count();
+        if running >= MAX_RUNNING {
+            return Err(MiniError::new(
+                ErrorCode::Conflict,
+                format!("too many open terminals (limit {MAX_RUNNING})"),
+            ));
+        }
+        let mut child = pair
+            .slave
+            .spawn_command(cmd)
+            .map_err(|e| MiniError::invalid(format!("could not start `{shell}`: {e}")))?;
+        // The slave end must be closed here, otherwise the reader never sees EOF.
+        drop(pair.slave);
+        let pid = child.process_id();
+        let killer = child.clone_killer();
         let session = Arc::new(Session {
             id: id.clone(),
             owner: opts.owner.clone(),
+            profile,
             cwd: opts.cwd.to_string_lossy().into_owned(),
             shell: shell.clone(),
             pid,
@@ -577,16 +658,18 @@ impl PtyManager {
             state: Mutex::new(State::default()),
             exited: AtomicBool::new(false),
             input: in_tx,
-            out: out_tx,
+            out: out_tx.downgrade(),
             scrollback: Mutex::new(VecDeque::new()),
             meta: Mutex::new(Meta { cwd: opts.cwd.to_string_lossy().into_owned(), ..Meta::default() }),
             flow: Arc::new(FlowGate::default()),
             killer: Mutex::new(killer),
         });
-        lock(&self.reg).sessions.insert(id.clone(), session.clone());
+        reg.sessions.insert(id.clone(), session.clone());
+        drop(reg);
         let info = session.info();
 
         // pty -> pipe (coalescing); pipe -> scrollback + subscribers (honouring client flow control)
+        let (reaped_tx, reaped_rx) = std::sync::mpsc::channel::<()>();
         let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
         let pipe = Arc::new(Pipe::new(FLUSH_WINDOW, FLUSH_MAX, PENDING_MAX));
         {
@@ -622,7 +705,13 @@ impl PtyManager {
                     }
                     // Sent while holding the lock so attach() sees a consistent snapshot.
                     s.flow.sent(n);
-                    let _ = s.out.send(chunk);
+                    let _ = out_tx.send(chunk);
+                }
+                // The pipe has drained. Wait for the exit status before ending the stream.
+                if reaped_rx.recv().is_ok() {
+                    let _sb = lock(&s.scrollback);
+                    let _ = out_tx.send(Vec::new());
+                    drop(out_tx);
                 }
                 let _ = done_tx.send(());
             })?;
@@ -675,11 +764,12 @@ impl PtyManager {
                 }
                 s.exited.store(true, Ordering::SeqCst);
                 s.flow.wake();
-                // Give the reader a moment to drain what the child wrote before it exited.
+                // Release the master before waiting for output EOF (ConPTY needs this to close its output).
+                let _ = s.input.send(PtyInput::Resize { cols: 0, rows: 0 });
+                let _ = reaped_tx.send(());
+                // Give the usual drain a chance to finish before emitting pty.exit. An open slave can
+                // keep the stream alive longer, so limit the wait for the process event only.
                 let _ = done_rx.recv_timeout(Duration::from_millis(300));
-                // End of stream for attached clients: an empty message, sent after the exit status is recorded.
-                let _ = s.out.send(Vec::new());
-                let _ = s.input.send(PtyInput::Resize { cols: 0, rows: 0 }); // wake the writer so it can exit
                 mgr.prune();
                 let mut ev = Event::new("pty.exit", json!({ "id": s.id, "exitCode": code }));
                 if let Some(o) = &s.owner {
@@ -738,6 +828,30 @@ fn is_executable(p: &Path) -> bool {
     }
 }
 
+fn shell_command(shell: Option<String>, args: Option<Vec<String>>) -> (String, Vec<String>) {
+    let args = args.unwrap_or_else(|| {
+        if cfg!(unix) && shell.is_none() {
+            vec!["-l".into()]
+        } else {
+            Vec::new()
+        }
+    });
+    (shell.unwrap_or_else(default_shell), args)
+}
+
+#[cfg(windows)]
+pub fn default_shell() -> String {
+    windows_shell(std::env::var("COMSPEC").ok())
+}
+
+#[cfg(any(windows, test))]
+fn windows_shell(comspec: Option<String>) -> String {
+    comspec
+        .filter(|shell| Path::new(shell).is_file())
+        .unwrap_or_else(|| "cmd.exe".into())
+}
+
+#[cfg(not(windows))]
 pub fn default_shell() -> String {
     if let Ok(s) = std::env::var("SHELL") {
         if !s.is_empty() && Path::new(&s).is_file() {
@@ -907,7 +1021,9 @@ impl Capability for PtyCap {
                         owner: call.app_id.clone(),
                     };
                     let env = call.env.clone();
-                    let info = blocking(move || PtyManager::global().spawn(opts, env)).await?;
+                    let profile = env.profile_dir();
+                    let ticket = mgr.spawn_ticket(&profile);
+                    let info = blocking(move || mgr.spawn_with_ticket(opts, env, profile, ticket)).await?;
                     match (name, info["id"].as_str()) {
                         (Some(n), Some(id)) => json(mgr.rename(id, Some(&n))?),
                         _ => json(info),
@@ -943,7 +1059,7 @@ impl Capability for PtyCap {
                 "kill" => {
                     let id = id_arg(&call.args)?;
                     check_owner(mgr, &call, id)?;
-                    mgr.kill(id)?;
+                    mgr.close(id)?;
                     json(json!({ "ok": true }))
                 }
                 "list" => {
@@ -1039,10 +1155,113 @@ mod meta_tests {
     }
 
     #[test]
+    fn default_shell_arguments_and_profile_overrides() {
+        let (shell, args) = shell_command(None, None);
+        assert_eq!(shell, default_shell());
+        #[cfg(unix)]
+        assert_eq!(args, ["-l"]);
+        #[cfg(windows)]
+        assert!(args.is_empty());
+
+        let profile_args = vec!["one argument with spaces".into()];
+        assert_eq!(shell_command(None, Some(profile_args.clone())).1, profile_args);
+        assert!(shell_command(Some("custom".into()), None).1.is_empty());
+        assert_eq!(
+            shell_command(Some("custom".into()), Some(profile_args.clone())),
+            ("custom".into(), profile_args)
+        );
+    }
+
+    #[test]
+    fn windows_shell_uses_comspec_if_it_names_a_file() {
+        let executable = std::env::current_exe().unwrap().to_string_lossy().into_owned();
+        assert_eq!(windows_shell(Some(executable.clone())), executable);
+        assert_eq!(windows_shell(None), "cmd.exe");
+        assert_eq!(windows_shell(Some(String::new())), "cmd.exe");
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("missing.exe").to_string_lossy().into_owned();
+        assert_eq!(windows_shell(Some(missing)), "cmd.exe");
+    }
+
+    #[test]
     fn find_on_path_only_takes_bare_names() {
         assert!(find_on_path("sh").is_some());
         assert_eq!(find_on_path("/bin/sh"), None);
         assert_eq!(find_on_path("no-such-command-here-123"), None);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn profile_shutdown_rejects_a_spawn_queued_before_shutdown() {
+        let env = FakeEnv::temp();
+        let profile = env.profile_dir();
+        let mgr = PtyManager::new();
+        let queued = mgr.spawn_ticket(&profile);
+        assert!(mgr.shutdown_profile(&profile).await);
+
+        let opts = SpawnOptions {
+            cwd: profile.clone(),
+            shell: Some("/bin/sh".into()),
+            args: Some(vec!["-c".into(), "exit 0".into()]),
+            cols: 80,
+            rows: 24,
+            env: vec![],
+            owner: None,
+        };
+        let error = mgr
+            .spawn_with_ticket(opts, env, profile.clone(), queued)
+            .unwrap_err();
+        assert_eq!(error.code, ErrorCode::Conflict);
+        assert!(mgr.list().is_empty());
+        assert!(!mgr.spawn_ticket(&profile).load(Ordering::SeqCst));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn process_exit_event_does_not_end_a_stream_still_flushing() {
+        let env = FakeEnv::temp();
+        let mgr = PtyManager::new();
+        let script = "stty -echo; printf ready; IFS= read -r line; printf tail; exit 7";
+        let info = mgr
+            .spawn(
+                SpawnOptions {
+                    cwd: std::env::temp_dir(),
+                    shell: Some("/bin/sh".into()),
+                    args: Some(vec!["-c".into(), script.into()]),
+                    cols: 80,
+                    rows: 24,
+                    env: vec![],
+                    owner: None,
+                },
+                env.clone(),
+            )
+            .unwrap();
+        let id = info["id"].as_str().unwrap();
+        let (input, mut output, mut ready) = mgr.attach(id).unwrap();
+        let timeout = Duration::from_secs(5);
+        while ready.len() < b"ready".len() {
+            ready.extend(tokio::time::timeout(timeout, output.recv()).await.unwrap().unwrap());
+        }
+        assert_eq!(ready, b"ready");
+
+        let session = mgr.get(id).unwrap();
+        {
+            // Hold back publication of the tail until the waiter has emitted the process event.
+            let _scrollback = lock(&session.scrollback);
+            input.send(PtyInput::Data(b"\n".to_vec())).unwrap();
+            assert_eq!(env.wait_event("pty.exit", timeout).unwrap().payload["exitCode"], 7);
+            assert_eq!(output.try_recv(), Err(broadcast::error::TryRecvError::Empty));
+        }
+
+        let mut tail = Vec::new();
+        loop {
+            let chunk = tokio::time::timeout(timeout, output.recv()).await.unwrap().unwrap();
+            if chunk.is_empty() {
+                break;
+            }
+            tail.extend(chunk);
+        }
+        assert_eq!(tail, b"tail");
     }
 
     #[tokio::test]

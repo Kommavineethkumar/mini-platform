@@ -237,3 +237,17 @@ fn descendants_cannot_override_scope_or_outlive_ancestors_and_cycles_fail_closed
     state.store.token_insert(&row).unwrap();
     assert!(crate::auth::resolve(&state, &token).is_err());
 }
+
+#[test]
+fn one_sessions_grants_never_evict_another_sessions_grant() {
+    let (_dir, state) = host();
+    let mut sessions = Sessions::default();
+    let theirs = pair(&mut sessions, &state, Scope::Full);
+    let mine = pair(&mut sessions, &state, Scope::Full);
+    let their_grant = sessions.asset_grant(&theirs, "/apps/dev.test.session/1/").unwrap();
+    for _ in 0..crate::grants::MAX_GRANTS + 1 {
+        sessions.asset_grant(&mine, "/apps/dev.test.session/1/").unwrap();
+    }
+    assert_eq!(sessions.asset_count(), crate::grants::MAX_GRANTS_PER_OWNER + 1);
+    assert!(sessions.asset_allowed(&state, &their_grant, "/apps/dev.test.session/1/a.js"));
+}

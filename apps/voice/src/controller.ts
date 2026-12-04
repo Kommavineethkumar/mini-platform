@@ -34,6 +34,8 @@ export interface Platform {
   /** The Agent's recent runs (`agent.runs.list.v1`). Throws when that is not available. */
   listRuns(): Promise<RunInfo[]>;
   bots?(): Promise<BotTarget[]>;
+  /** The own pictures of the bots that have one, by bot id; `have` are the ones already read. Never rejects. */
+  botPictures?(bots: BotTarget[], have?: Record<string, string>): Promise<Record<string, string>>;
   target?(): Promise<string>;
   ask?(prompt: string, conversationId: string, mustExist: boolean): Promise<{ status?: string; text?: string }>;
   getRun?(id: string): Promise<{ status: string; text?: string }>;

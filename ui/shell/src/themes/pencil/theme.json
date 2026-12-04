@@ -1,0 +1,33 @@
+{
+  "kind": "pack",
+  "theme": {
+    "id": "pencil",
+    "name": "Pencil",
+    "material": "solid",
+    "radius": 0.35,
+    "layout": {
+      "sidebar": "full",
+      "working": "mark"
+    },
+    "tokens": {
+      "light": {
+        "ground": "#f8f3e8",
+        "raised": "#fcf9f1",
+        "ink": "#1b1916",
+        "muted": "#58524a",
+        "faint": "#6e675d",
+        "accent": "#c6302a",
+        "on-accent": "#ffffff"
+      },
+      "dark": {
+        "ground": "#252624",
+        "raised": "#2d2f2c",
+        "ink": "#efebe0",
+        "muted": "#bab5a9",
+        "faint": "#9d988d",
+        "accent": "#ff8070",
+        "on-accent": "#2b1410"
+      }
+    }
+  }
+}

@@ -2,6 +2,7 @@ import { Scheduler, nextRun, parseScheduleCommand } from "../core/scheduler";
 import { registerBotSchedules, startControllerScheduler } from "./controllerSchedules";
 import * as reviews from "./controllerContextReview";
 import type { ContextReview } from "../core/context-review";
+import { BOT_STUDIO_FIELDS } from "../core/bot-fields";
 import { scheduleTriggerOf } from "../core/bot-schedules";
 import { scheduledRuns, type ScheduledRun } from "../core/schedule-queue";
 import { expandSlashTemplate } from "../core/skills";
@@ -25,10 +26,10 @@ import { playbookRunOptions } from "../core/playbook-run";
 import type { PreparedPlaybookRun } from "../core/playbooks";
 import { hasLaunch, mergeAttachments, parseLaunch, stricterMode, type Launch } from "../core/launch";
 import { splitFiles } from "../core/files";
-import { MemoryEngine, type ChatForget, type MemoryContext, type MemoryType, type SaveResult, type ScopeKind } from "../core/memory";
+import { MemoryEngine, runDream, type ChatForget, type MemoryContext, type MemoryType, type SaveResult, type ScopeKind } from "../core/memory";
 import { readSettings } from "../core/settings";
 import { parseSlash, skillAttachment } from "../core/skills";
-import { AgentStore, K, convSummary, titleFrom } from "../core/store";
+import { AgentStore, K, QUEUED_FRESH_MS, convSummary, titleFrom } from "../core/store";
 import { parseGoalCommand } from "../core/templates";
 import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ChatSchedule, type ContextAttachment, type Conversation, type ConversationSummary, type InteractionMode, type Mode, type PermissionRule, type PinnedContextItem, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type Run, type RunOptions, type RunSummary, type Thinking, type TodoItem, type RunContext, type SkillInfo } from "../core/types";
 import { asActions, asModels, asProviderGroups, modelKey, parseModelKey, windowFor } from "../platform/common";
@@ -56,8 +57,6 @@ export * from "./uiState";
 export { recipeIdFor } from "./controllerBots";
 
 const STOP_KEY = K.stop;
-/** A waiting start older than this is from a view that is gone. */
-const QUEUED_FRESH_MS = 20_000;
 /** While the Tasks view is open, a burst of run events refreshes it once, this long after the last one. */
 const TASKS_REFRESH_MS = 300;
 /** Said when a kept message was admitted into a run that may have taken it: only the person can say what happened. */
@@ -70,6 +69,8 @@ const SLOT_SAVE_MS = 400;
 /** A new chat that became a chat is read again after these delays if its saved copy cannot be read. */
 const BIND_RETRY_MS = [300, 1_000, 3_000];
 const idleSession = (): SessionState => ({ running: false, queue: [] });
+/** "1 change", "3 changes". */
+export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 /** A session whose messages may still go out on their own: a turn going (or waiting for a slot), or a steer admitted. */
 const busySession = (st: SessionState) => st.running || !!st.steered?.length;
 /** How long a cancel of a queued bot message waits before asking for the bot's claim again (`cancelBotQueued`). */
@@ -90,8 +91,6 @@ const withoutTransfer = ({ transfer: _t, ...q }: Queued): Queued => q;
 const INTERRUPTED_DELETE = "Deleting this chat did not finish. Delete it again to finish removing it.";
 const ADMITTED_SEND = "A run had already started on this message, so it may have been sent and its actions may have run. Check the chat and what the bot changed, then say whether it was sent before restoring it.";
 
-/** The settings a bot run never changes (it holds the bot's claim): saved from this view, they win over a run's older copy. */
-const BOT_SETTINGS = ["botRole", "botInstructions", "botMode", "botModel", "botTriageModel", "botScheduleHint", "botAllowedActions", "botMailAllow", "botWorkRules", "botPersona", "botFallbackModel", "botThinking", "botMaxSteps", "botTokenBudget", "botMaxRunsPerHour", "botCircuitThreshold", "botSkills", "botTriggers", "botHandoffs"] as const;
 /** The person's own prompt templates (this app's storage for the person). */
 const TEMPLATES_KEY = "ui:promptTemplates";
 const MAX_TEMPLATES = 50;
@@ -104,7 +103,8 @@ const BRANCH_REASONS: Record<string, string> = {
   compacted: "That part of the chat was summarised; a branch can only start after the summary.",
 };
 const partId = (prefix: string) => `${prefix}_${globalThis.crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
-type BotSettings = Partial<Pick<Conversation, (typeof BOT_SETTINGS)[number]>>;
+/** The settings a bot run never changes (it holds the bot's claim): saved from this view, they win over a run's older copy. */
+type BotSettings = Partial<Pick<Conversation, (typeof BOT_STUDIO_FIELDS)[number]>>;
 /** A new chat's unsent draft taken out of the new-chat slot: its text, the version it was at, and its chips. `recId` is
  *  its saved copy (`RecoveredDraft`, owned by this view) while it waits for its chat, so a reload or a failed first run
  *  does not lose it; the same record follows it into its chat (`bind`) or back into the new-chat slot. */
@@ -187,6 +187,7 @@ export class Controller {
   /** The attachment chips of chats that are not open (`undefined` is the new chat): they belong to that chat's draft. */
   private chipsOf = new Map<string | undefined, ContextAttachment[]>();
   private lastQueued = "";
+  private queuedWrite: Promise<void> = Promise.resolve();
   async refreshBackgroundTasks(run: Run, killId?: string) {
     if (killId) await this.platform.bgKill?.(killId);
     for (const task of run.bgTasks ?? []) if (task.state === "running") await refreshBg(this.platform, task);
@@ -307,6 +308,7 @@ export class Controller {
       announce: () => this.announce(),
       schedulesChanged: async () => { await this.refreshSchedules(); await this.scheduler?.tick(); },
       patchConv: (id, patch) => this.patchConv(id, patch),
+      complete: (req, signal) => this.platform.complete(req, signal),
       runBotTurn: (convId, text, extra, onRun, signal) => runTurn(this.platform, {
         text, conversationId: convId, mustExist: true,
         options: { ...this.runOptions(convId), ...extra },
@@ -320,7 +322,8 @@ export class Controller {
       mode: () => this.state.mode,
     });
     const cfg = readSettings(init.settings);
-    this.memory = new MemoryEngine({ kv: platform.store, person: platform.personStore, config: cfg.memoryConfig });
+    // Read on use: a setting changed while the app is open (who may tidy, what follows the person) applies to the sheet at once.
+    this.memory = new MemoryEngine({ kv: platform.store, person: platform.personStore, config: () => readSettings(this.mini.settings).memoryConfig, tz: -new Date().getTimezoneOffset() });
     this.slots = new RunSlots(() => readSettings(this.mini.settings).maxRuns);
     this.unsent = new UnsentStore(platform.store, {
       owned: () => this.ownedUnsent(),
@@ -352,7 +355,7 @@ export class Controller {
       effort: effortFor(cfg.thinking),
       skills: [],
       compacting: false,
-      memory: { open: false, loading: false, items: [], personWide: false, ctx: {} },
+      memory: { open: false, loading: false, items: [], files: [], commits: [], personWide: false, ctx: {} },
       contexts: null,
       ensemble: false,
       interactionMode: cfg.interactionMode,
@@ -367,6 +370,10 @@ export class Controller {
       queuedMessages: {},
       templates: [],
       deadLetters: [],
+      botPictures: {},
+      botHistory: {},
+      botPast: {},
+      botStarted: {},
       followRemote: readFollowRemote(),
     };
     this.slots.onChange(() => {
@@ -550,6 +557,8 @@ export class Controller {
     const loss = this.imageLoss.size ? this.imageLoss.get(this.shownRec() ?? "") : undefined;
     if (loss !== this.state.imageLoss) this.state = { ...this.state, imageLoss: loss };
     for (const l of this.listeners) l();
+    // The list changed: a bot in it may have a picture this view has not read yet (nothing is read when none has).
+    if ("convs" in patch && !this.disposed) void this.bots.loadBotPictures();
     // The chips on screen belong to an unsent draft: its saved copy follows them.
     if (chips && !this.disposed) void this.unsent.schedule(0);
   }
@@ -1059,6 +1068,19 @@ export class Controller {
   createBot(...a: Parameters<BotActions["createBot"]>) { return this.bots.createBot(...a); }
   configureBot(...a: Parameters<BotActions["configureBot"]>) { return this.bots.configureBot(...a); }
   updateBot(...a: Parameters<BotActions["updateBot"]>) { return this.bots.updateBot(...a); }
+  saveBotProfile(...a: Parameters<BotActions["saveBotProfile"]>) { return this.bots.saveBotProfile(...a); }
+  loadBotHistory(...a: Parameters<BotActions["loadBotHistory"]>) { return this.bots.loadBotHistory(...a); }
+  restoreBotVersion(...a: Parameters<BotActions["restoreBotVersion"]>) { return this.bots.restoreBotVersion(...a); }
+  startBotFresh(...a: Parameters<BotActions["startBotFresh"]>) { return this.bots.startBotFresh(...a); }
+  loadBotPastChats(...a: Parameters<BotActions["loadBotPastChats"]>) { return this.bots.loadBotPastChats(...a); }
+  readBotPastChat(...a: Parameters<BotActions["readBotPastChat"]>) { return this.bots.readBotPastChat(...a); }
+  deleteBotPastChat(...a: Parameters<BotActions["deleteBotPastChat"]>) { return this.bots.deleteBotPastChat(...a); }
+  setBotPicture(...a: Parameters<BotActions["setBotPicture"]>) { return this.bots.setBotPicture(...a); }
+  loadBotStarted() { return this.bots.loadBotStarted(); }
+  draftBot(...a: Parameters<BotActions["draftBot"]>) { return this.bots.draftBot(...a); }
+  draftInstructions(...a: Parameters<BotActions["draftInstructions"]>) { return this.bots.draftInstructions(...a); }
+  clearBotPicture(...a: Parameters<BotActions["clearBotPicture"]>) { return this.bots.clearBotPicture(...a); }
+  copyBotPicture(...a: Parameters<BotActions["copyBotPicture"]>) { return this.bots.copyBotPicture(...a); }
   scheduleSuggestion(...a: Parameters<BotActions["scheduleSuggestion"]>) { return this.bots.scheduleSuggestion(...a); }
   dismissSuggestion(...a: Parameters<BotActions["dismissSuggestion"]>) { this.bots.dismissSuggestion(...a); }
   botLock(id: string) { return this.bots.botLock(id); }
@@ -1301,6 +1323,7 @@ export class Controller {
     const sessions = { ...this.state.sessions };
     delete sessions[id];
     this.set({ convs: this.state.convs.filter((c) => c.id !== id), runs, sessions });
+    this.bots.forgetBotPicture(id);
     if (this.state.conv?.id === id) this.newChat();
     this.forgetChatUnsent(id);
   }
@@ -1311,7 +1334,7 @@ export class Controller {
     const c = await this.store.withBotLock(id, () => this.store.updateConversation(id, patch), true);
     if (!c) return;
     // As stored (a cleared model or scope list is gone), so an older copy of the chat cannot bring the old ones back.
-    const edits = Object.fromEntries(BOT_SETTINGS.filter((k) => k in patch).map((k) => [k, c[k]])) as BotSettings;
+    const edits = Object.fromEntries(BOT_STUDIO_FIELDS.filter((k) => k in patch).map((k) => [k, c[k]])) as BotSettings;
     if (Object.keys(edits).length) this.botEdits.set(id, { ...this.botEdits.get(id), ...edits });
     this.set({
       convs: this.state.convs.map((x) => (x.id === id ? { ...x, ...convSummary(c) } : x)),
@@ -2334,11 +2357,59 @@ export class Controller {
 
   async loadMemory() {
     const ctx = this.memoryContext();
+    // The names the notes do not hold: a chat's title and a project's name head their files.
+    const names = {
+      chats: Object.fromEntries(this.state.convs.map((c) => [c.id, c.title])),
+      // The host's list when it has one; otherwise the name each chat carries for its project.
+      projects: Object.fromEntries([
+        ...this.state.convs.flatMap((c) => (c.projectId && c.project ? [[c.projectId, c.project] as const] : [])),
+        ...(this.state.contexts ?? []).flatMap((w) => w.projects.map((p) => [p.id, p.name] as const)),
+      ]),
+    };
     try {
-      const [mine, others] = await Promise.all([this.memory.items(ctx, { all: true }), this.memory.allProjects(ctx)]);
-      this.set({ memory: { ...this.state.memory, loading: false, items: [...mine, ...others], personWide: this.memory.hasPerson, ctx, error: undefined } });
+      const { items: mine, others, files, commits } = await this.memory.sheet(ctx, { names });
+      this.set({ memory: { ...this.state.memory, loading: false, items: [...mine, ...others], files, commits, personWide: this.memory.hasPerson, ctx, error: undefined } });
     } catch (e) {
       this.set({ memory: { ...this.state.memory, loading: false, error: errMessage(e) } });
+    }
+  }
+
+  /**
+   * "Tidy now": one Dream pass over what this chat can see, whether or not one ran today. It follows the setting:
+   * it changes notes when tidying is set to apply, and only suggests when it is set to ask first.
+   */
+  async tidyMemory(): Promise<void> {
+    if (this.state.memory.tidying) return;
+    const cfg = readSettings(this.mini.settings);
+    const say = (error: string | undefined, notice?: string) => this.set({ memory: { ...this.state.memory, tidying: false, error, notice, undo: undefined } });
+    if (!cfg.memory) return say("Memory is off in the Agent's settings.");
+    if (cfg.memoryConfig.dream === "off") return say("Tidying is off in the Agent's settings.");
+    if (!this.state.model) return say("Add a model in Settings › Models first.");
+    // The chat's provider; `memoryDreamModel`, when set, replaces the model inside the pass.
+    const pm = parseModelKey(this.state.model);
+    this.set({ memory: { ...this.state.memory, tidying: true, error: undefined, notice: undefined } });
+    const out = await runDream(this.memory, (req, signal) => this.platform.complete(req, signal), this.memoryContext(), { provider: pm.provider, model: pm.model, force: true });
+    await this.loadMemory();
+    if (out.error) return say(`The tidy pass did not finish: ${out.error}`);
+    if (out.skipped === "busy") return say(undefined, "A tidy pass is already running.");
+    if (out.skipped || !out.result) return say(undefined, "Nothing to tidy yet.");
+    const { applied, proposed, pages } = out.result;
+    const parts = [
+      applied.length ? `${plural(applied.length, "change")} made` : "",
+      proposed.length ? `${plural(proposed.length, "suggestion")} waiting under Suggested` : "",
+      pages.length ? "the summary was rewritten" : "",
+    ].filter(Boolean);
+    say(undefined, parts.length ? `Tidied: ${parts.join(", ")}.` : "Tidied. Nothing needed changing.");
+  }
+
+  /** Take back one whole tidy pass. What the person changed since stays as they made it. */
+  async undoTidy(run: string): Promise<void> {
+    try {
+      const n = await this.memory.undoRun(run, this.memoryContext());
+      await this.loadMemory();
+      this.set({ memory: { ...this.state.memory, error: undefined, undo: undefined, notice: n ? `Took back ${plural(n, "change")} from that tidy.` : "Nothing left to take back: those notes were changed since." } });
+    } catch (e) {
+      this.set({ memory: { ...this.state.memory, error: errMessage(e) } });
     }
   }
 
@@ -3314,6 +3385,15 @@ export class Controller {
     this.set({ studioOpen: false });
   }
 
+  /** Open a bot's profile: who it is, what it can do, what makes it run and how it is doing. */
+  openBotProfile(botId: string) {
+    this.set({ profileBotId: botId });
+  }
+
+  closeBotProfile() {
+    this.set({ profileBotId: undefined });
+  }
+
   /**
    * Put the saved message back in the composer; it never starts a run. An ordinary one keeps its stored copy until the
    * person clears it. A bot's journaled one is checked against the journal as it is now, under the bot's claim (none can
@@ -3891,8 +3971,17 @@ export class Controller {
     return this.tasksLoading;
   }
 
-  /** Publish this view's runs that wait for a slot so the Tasks view in any pane lists them. */
-  private async publishQueued() {
+  /**
+   * Publish this view's runs that wait for a slot so the Tasks view in any pane lists them. One write at a time, each
+   * reading the sessions when its turn comes: every run waits for a moment, and two overlapping writes landing out of
+   * order would put a finished run's entry back with nothing left to take it away.
+   */
+  private publishQueued(): Promise<void> {
+    this.queuedWrite = this.queuedWrite.then(() => this.writeQueued());
+    return this.queuedWrite;
+  }
+
+  private async writeQueued() {
     const mine: QueuedTask[] = [];
     for (const sess of this.allSessions()) {
       const st = sess.snapshot;
@@ -4162,6 +4251,7 @@ export class Controller {
   private async refreshList() {
     const convs = await this.store.listConversations().catch(() => this.state.convs);
     this.set({ convs });
+    void this.bots.loadBotStarted(); // what the bots handed to each other follows the list (nothing is read with no bot)
     this.schedulePoll();
   }
 
@@ -4182,6 +4272,7 @@ export class Controller {
       if (!viewVisible(this.shellVisible)) return;
       this.wake();
       void this.refreshList();
+      void this.bots.loadBotPictures(true); // a picture changed in another view while this one was away
     };
     if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
       const onVisibility = () => (viewVisible(this.shellVisible) ? seen() : this.stopPoll());

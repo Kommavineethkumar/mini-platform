@@ -88,7 +88,7 @@ pub fn effective_prefs(keep: bool, login: bool, allowed: bool) -> Prefs {
 
 /// The raw stored choice (what the person toggled), without the organization's say.
 pub fn stored(state: &HostState, key: &str) -> bool {
-    state.store.setting_get(key).ok().flatten().and_then(|v| v.as_bool()).unwrap_or(false)
+    state.setting_cached(key).ok().flatten().and_then(|v| v.as_bool()).unwrap_or(false)
 }
 
 /// May background Mini be on in `ctx`? (`background.allow`.)

@@ -7,7 +7,7 @@ import { api } from "../api/client";
 import { CORE } from "./layout";
 import { dedupedApps } from "./appListStore";
 import { createLauncherState, groupApps, pinSlots, sidebarApps, type InstallLike, type LauncherStorage } from "./launcherModel";
-import { contexts, eventTaps, focusView, focused, launchable, layout, maxPanes, openView, paletteOpen, popOut, readSetting, setMode, toast, winH } from "./store";
+import { appById, contexts, eventTaps, focusView, focused, launchable, layout, maxPanes, openView, paletteOpen, popOut, readSetting, setMode, toast, winH } from "./store";
 import { columns } from "./layout";
 import { isDesktop, windowsSupported } from "./popWindows";
 import { announce } from "./announce";
@@ -43,7 +43,8 @@ export const categoryIcon = (a: InstalledApp) => CATEGORY_ICON[a.manifest.catego
 export function openApp(app: InstalledApp) {
   openOnStage(() => {
     const it = layout.value.items.find((i) => i.appId === app.id && i.slot !== "sidebar-panel") ?? layout.value.items.find((i) => i.appId === app.id);
-    if (it) focusView(it.id); else openView({ appId: app.id });
+    if (it && appById.value.get(app.id)?.enabled) focusView(it.id);
+    else openView({ appId: app.id });
   });
 }
 
@@ -64,19 +65,20 @@ export function arrangeOptionsFor(app: InstalledApp): ArrangeOption[] {
 const ARRANGED: Record<ArrangeTarget, string> = { "attach-right": "opened to the right", split: "opened in a split", "dock-bottom": "docked at the bottom", window: "opened in its own window" };
 /** Open `app` at `target`. False (with the reason said) when the target is not available. */
 export function arrangeApp(app: InstalledApp, target: ArrangeTarget): boolean {
-  const name = app.manifest.name;
-  const opt = arrangeOptionsFor(app).find((o) => o.id === target);
-  if (!opt?.enabled) {
+  const current = appById.value.get(app.id);
+  const name = (current ?? app).manifest.name;
+  const opt = current && arrangeOptionsFor(current).find((o) => o.id === target);
+  if (!current?.enabled || !opt?.enabled) {
     const why = opt?.reason ?? `${name} cannot be opened there.`;
     toast(why, { icon: "warn" });
     announce(why);
     return false;
   }
-  const main = app.manifest.views[0]?.id;
+  const main = current.manifest.views[0]?.id;
   openOnStage(() => {
     if (target === "attach-right") openView({ appId: app.id, placement: "beside" });
     else if (target === "split") { if (layout.value.mode === 1) setMode(2); openView({ appId: app.id, placement: "beside", newInstance: true }); }
-    else if (target === "dock-bottom") openView({ appId: app.id, viewId: viewForSlot(app, "dock"), slot: "dock" });
+    else if (target === "dock-bottom") openView({ appId: app.id, viewId: viewForSlot(current, "dock"), slot: "dock" });
     else if (main) popOut({ appId: app.id, viewId: main }, { keep: true });
   });
   announce(`${name} ${opt.label === "Replace focused" ? "replaced the focused pane" : ARRANGED[target]}.`);

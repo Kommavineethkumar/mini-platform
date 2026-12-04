@@ -5,7 +5,7 @@ import { mini } from "@mini/sdk";
 import { Button, Pill, Section } from "@mini/kit";
 import * as api from "../portal";
 import { Async, useResource } from "../kitx";
-import { fallbackFor, handOffReview, noteWhere, type ReviewNote } from "../docReview";
+import { fallbackFor, handOffReview, noteWhere, type ReviewNote, type ReviewRef } from "../docReview";
 
 export function DocumentReviews({ projectId }: { projectId: string }) {
   const list = useResource(() => api.orMissing(api.documentReviews(projectId)), [projectId], !projectId);
@@ -35,19 +35,22 @@ export function DocumentReviews({ projectId }: { projectId: string }) {
 
 function ReviewNotes({ id }: { id: string }) {
   const detail = useResource(() => api.documentReview(id), [id]);
-  const [fallback, setFallback] = useState<{ note: ReviewNote; view: ReturnType<typeof fallbackFor> } | null>(null);
+  const [fallback, setFallback] = useState<{ revision: number; view: ReturnType<typeof fallbackFor> } | null>(null);
   const [error, setError] = useState("");
-  const openNote = async (n: ReviewNote) => {
+  const openRef = async (ref: ReviewRef, revision: number) => {
     setError("");
-    const r = await handOffReview((req) => mini.intents.send(req), n.reference);
+    const r = await handOffReview((req) => mini.intents.send(req), ref);
     if (r !== "unavailable") { setFallback(null); return; }
-    try { setFallback({ note: n, view: fallbackFor(await api.documentRevisionText(id, n.revision), n.reference) }); }
+    try { setFallback({ revision, view: fallbackFor(await api.documentRevisionText(id, revision), ref) }); }
     catch (e) { setError((e as Error).message); }
   };
+  const openNote = (n: ReviewNote) => openRef(n.reference, n.revision);
   return (
     <Async res={detail} rows={2}>
       {(d) => (
         <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: "6px 0" }}>
+          {/* A review with no notes yet is still openable: the latest revision, page 1 (ruling 30). */}
+          <Button size="sm" kind="ghost" onClick={() => void openRef({ reviewId: d.review.id, revision: d.review.latestRevision, page: 1 }, d.review.latestRevision)}>Open in Reader</Button>
           {d.comments.length === 0 && <div class="muted">No notes yet.</div>}
           {d.comments.map((n) => (
             <div key={n.id} style={{ fontSize: 12.5 }}>
@@ -60,8 +63,8 @@ function ReviewNotes({ id }: { id: string }) {
           ))}
           {error && <div role="alert" class="muted">{error}</div>}
           {fallback && (
-            <section aria-label={`Text of revision ${fallback.note.revision}, page ${fallback.view.page}`} style={{ padding: 8, borderRadius: 8, background: "var(--fill2)" }}>
-              <div class="muted">Reader is not installed, so here is the text of revision {fallback.note.revision}, page {fallback.view.page}.</div>
+            <section aria-label={`Text of revision ${fallback.revision}, page ${fallback.view.page}`} style={{ padding: 8, borderRadius: 8, background: "var(--fill2)" }}>
+              <div class="muted">Reader is not installed, so here is the text of revision {fallback.revision}, page {fallback.view.page}.</div>
               {fallback.view.hasText
                 ? <p tabIndex={0} style={{ whiteSpace: "pre-wrap" }}>{fallback.view.before}{fallback.view.quote && <mark>{fallback.view.quote}</mark>}{fallback.view.after}</p>
                 : <p>This page has no text layer (it looks like a scan). Install Reader to see the page itself.</p>}

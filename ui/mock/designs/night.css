@@ -1,0 +1,159 @@
+/* Mini mock — Night.
+
+   Dark first, with one line of light. Everything you press is dim until you point at it or tab to it; the page and
+   the chat text stay comfortably bright. --dim is the resting colour of the chrome, --lamp is the single light.
+   Dawn (the light theme) is the same idea turned over: pale grey-blue, soft ink, and the line as a darker stroke
+   with no glow. */
+
+/* Dawn: the light theme. */
+:root {
+  --m-bg: #eaeff5; --m-ink: #212b3d; --m-ink2: #47546a; --m-ink3: #5a6780;
+  --m-fill: #dce4ee; --m-line: #cdd6e2;
+  --m-accent: #1d4ed8; --m-on-accent: #fff;
+  --m-pop: #f6f9fc; --m-pop-shadow: 0 0 0 1px rgba(33, 43, 61, .07), 0 14px 34px rgba(33, 43, 61, .14);
+  --m-top: 20px; --m-bottom: 28px;
+  --dim: #566278; --lamp: #1d4ed8; --lamp-hot: #5b86f5; --glow: 0 0 0 transparent;
+  --rail: 44px; --strip: 42px;
+}
+/* Night: the dark theme, and the design's own face. */
+html[data-theme="dark"] {
+  --m-bg: #07080c; --m-ink: #e1e5ee; --m-ink2: #a7aebf; --m-ink3: #838b9e;
+  --m-fill: #12141b; --m-line: #181b25;
+  --m-accent: #7cc8ff; --m-on-accent: #04101a;
+  --m-pop: #0e1017; --m-pop-shadow: 0 0 0 1px rgba(124, 200, 255, .08), 0 18px 44px rgba(0, 0, 0, .65);
+  --dim: #7a8399; --lamp: #7cc8ff; --lamp-hot: #e0f4ff;
+  --glow: 0 0 6px 1px rgba(124, 200, 255, .6), 0 0 20px 3px rgba(124, 200, 255, .24);
+}
+
+html, body { height: 100%; }
+#app { display: grid; grid-template-columns: var(--rail) minmax(0, 1fr); height: 100dvh; background: var(--m-bg); }
+
+/* ───────────── the rail: dim icons that wake up on hover and focus ───────────── */
+.rail { position: relative; z-index: 5; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 0; min-height: 0; }
+.apps { display: flex; flex-direction: column; gap: 2px; margin-bottom: 10px; }
+.pal { margin-top: auto; }
+.rb, .ib { position: relative; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 9px; color: var(--dim); transition: color .2s, background .2s; }
+.rb svg, .ib svg { width: 17px; height: 17px; stroke-width: 1.6; }
+.rb:hover, .ib:hover, .rb:focus-visible, .ib:focus-visible, .rb[aria-expanded="true"] { color: var(--m-ink); background: var(--m-fill); }
+.rb[aria-current="true"] { color: var(--m-ink); }
+.rb[data-open]::before { content: ""; position: absolute; left: 3px; top: 50%; width: 3px; height: 3px; margin-top: -1.5px; border-radius: 50%; background: var(--dim); }
+/* the working dot is its own element: ::after belongs to the core's tooltip */
+.rb .bz { position: absolute; right: 5px; top: 5px; width: 5px; height: 5px; border-radius: 50%; background: var(--lamp); box-shadow: var(--glow); animation: night-breathe 1.8s ease-in-out infinite; }
+.av { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--m-fill); font: 600 11px/1 var(--m-font); font-style: normal; }
+.me:hover .av, .me:focus-visible .av { background: var(--m-line); }
+/* Tips on the rail open to the right, because the left edge of the window is right there. */
+.rail [data-tip]::after { top: 50%; bottom: auto; left: calc(100% + 8px); right: auto; translate: -4px -50%; }
+.rail [data-tip]:hover::after, .rail [data-tip]:focus-visible::after { translate: 0 -50%; }
+.rail [aria-expanded="true"]::after { display: none; }
+.bmw { position: relative; }
+.bm-list { position: absolute; left: calc(100% + 8px); top: -6px; z-index: 20; display: flex; flex-direction: column; width: min(260px, calc(100vw - 64px)); max-height: 60vh; overflow: auto; padding: 8px; border-radius: 14px; background: var(--m-pop); box-shadow: var(--m-pop-shadow); animation: night-in .18s var(--m-ease); }
+.bm-list h3 { margin: 4px 8px 6px; font-size: 11.5px; font-weight: 500; letter-spacing: .04em; color: var(--dim); }
+.bm-list p { margin: 6px 8px; font-size: 13px; color: var(--m-ink3); }
+.bm-list button { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 7px 8px; border-radius: 8px; text-align: left; font-size: 13px; color: var(--m-ink2); }
+.bm-list button:hover, .bm-list button:focus-visible { background: var(--m-fill); color: var(--m-ink); }
+.bm-list em { font-style: normal; font-size: 11.5px; color: var(--m-ink3); }
+
+/* ───────────── the strip: quiet titles, and the lamp that slides under the current one ───────────── */
+.main { display: grid; grid-template-rows: var(--strip) minmax(0, 1fr); min-width: 0; min-height: 0; }
+.strip { display: flex; align-items: center; gap: 4px; min-width: 0; padding: 0 8px 0 4px; }
+.tabs { position: relative; flex: 0 1 auto; min-width: 0; height: 100%; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.tabs::-webkit-scrollbar { display: none; }
+.tl { display: flex; align-items: center; height: 100%; margin: 0; padding: 0; list-style: none; }
+.tb { position: relative; display: flex; align-items: center; flex: none; }
+.hit { height: 30px; padding: 0 4px 0 12px; font-size: 12.5px; color: var(--dim); transition: color .2s; }
+.hit span { display: block; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hit:hover, .hit:focus-visible, .hit[aria-current="true"] { color: var(--m-ink); }
+.hit:not([aria-current="true"]):not(:hover):not(:focus-visible) { color: var(--dim); }
+.tb[data-st="new"]::before, .tb[data-st="working"]::before { content: ""; position: absolute; left: 4px; top: 50%; width: 4px; height: 4px; margin-top: -2px; border-radius: 50%; background: var(--m-ink3); }
+.tb[data-st="working"]::before { background: var(--lamp); animation: night-breathe 1.4s ease-in-out infinite; }
+.x { display: grid; place-items: center; width: 20px; height: 20px; margin-right: 4px; border-radius: 6px; color: var(--dim); opacity: 0; transition: opacity .15s, color .15s; }
+.x svg { width: 11px; height: 11px; stroke-width: 2; }
+.tb:hover .x, .tb:focus-within .x, .tb:has([aria-current="true"]) .x { opacity: 1; }
+.x:hover, .x:focus-visible { color: var(--m-ink); background: var(--m-fill); }
+@media (hover: none) { .x { opacity: 1; } }
+/* A finger needs more room than a pointer: the strip and everything pressed in it grow. */
+@media (pointer: coarse) {
+  :root { --strip: 52px; }
+  .rb, .ib { width: 40px; height: 40px; }
+  .hit { height: 44px; }
+  .x { width: 32px; height: 32px; }
+  .go { width: 40px; height: 40px; }
+  .model { height: 40px; }
+}
+.plus { flex: none; }
+.tools { display: flex; flex: none; margin-left: auto; }
+.lamp { position: absolute; left: 0; bottom: 8px; width: var(--lw, 0); height: 2px; border-radius: 2px; pointer-events: none; transform: translateX(var(--lx, 0)); background: var(--lamp); box-shadow: var(--glow); }
+.lamp[data-ready] { transition: transform .5s var(--m-spring), width .4s var(--m-ease); }
+/* While the Agent works and is the one in focus, the light breathes and a brighter pulse runs along it. */
+html[data-working][data-app="agent"] .lamp { background: linear-gradient(90deg, var(--lamp) 30%, var(--lamp-hot) 50%, var(--lamp) 70%) 100% 0 / 300% 100%; animation: night-run 1.6s linear infinite, night-breathe 2.4s ease-in-out infinite; }
+
+/* ───────────── the stage and the two sides ───────────── */
+.stage { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; min-height: 0; }
+[data-split] .stage { grid-template-columns: minmax(0, calc(var(--m-split) * 100%)) 1px minmax(0, 1fr); }
+.seam { position: relative; z-index: 2; }
+html:not([data-split]) .seam { display: none; }
+.seam::before { content: ""; position: absolute; inset: 0 -7px; }
+.seam::after { content: ""; position: absolute; inset: 12px 0; background: var(--m-line); transition: background .2s; }
+.seam:hover::after, .seam:focus-visible::after, [data-dragging] .seam::after { background: var(--dim); }
+.seam:focus-visible { outline: 0; }
+.pane { position: relative; display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; min-width: 0; min-height: 0; container-type: inline-size; }
+.view { grid-row: 3; min-height: 0; }
+/* The same light along the top edge of the side in focus, only when there are two sides to tell apart. */
+.pane::before { content: ""; position: absolute; left: 14px; right: 14px; top: 0; z-index: 3; height: 2px; border-radius: 2px; background: var(--lamp); box-shadow: var(--glow); opacity: 0; transform: scaleX(.3); transition: opacity .3s, transform .5s var(--m-ease); pointer-events: none; }
+[data-split] .pane[data-focus]::before { opacity: 1; transform: none; }
+.tag { grid-row: 1; justify-self: start; display: flex; gap: 8px; max-width: 100%; height: 28px; align-items: center; padding: 0 16px; font-size: 12px; color: var(--dim); transition: color .2s; }
+.tag span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tag [data-crumb] { flex: none; }
+.pane[data-focus] .tag, .tag:hover, .tag:focus-visible { color: var(--m-ink2); }
+html:not([data-split]) .tag { display: none; }
+
+/* ───────────── the bar: the address at the top of a Browser, the message at the foot of the Agent ───────────── */
+.bar { grid-row: 2; display: flex; align-items: center; gap: 2px; width: min(100% - 20px, 780px); min-height: 42px; margin: 0 auto; }
+.pane:not([data-app="browser"]):not([data-app="agent"]) .bar { display: none; }
+.pane[data-app="agent"] .bar { grid-row: 4; padding: 6px 0 14px; width: min(100% - 28px, 720px); }
+.pane[data-app="browser"] :is(.clip, .model, .go), .pane[data-app="agent"] :is(.nav, .star) { display: none; }
+.nav { display: flex; }
+.well { position: relative; flex: 1; min-width: 0; }
+.well input { width: 100%; height: 36px; padding: 0 8px; background: none; border: 0; font-size: 14px; color: var(--m-ink); text-overflow: ellipsis; }
+.well input:focus-visible { outline: 0; }
+.well::before, .well::after { content: ""; position: absolute; left: 4px; right: 4px; bottom: 0; }
+.well::before { height: 1px; background: var(--m-line); }
+.well::after { height: 2px; border-radius: 2px; background: var(--lamp); box-shadow: var(--glow); transform: scaleX(0); transform-origin: 0 50%; transition: transform .4s var(--m-ease); }
+.well:focus-within::after { transform: none; }
+.star[aria-pressed="true"] { color: var(--lamp); }
+.star[aria-pressed="true"] svg { fill: currentColor; }
+.model { flex: none; height: 30px; max-width: 110px; padding: 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: 8px; font-size: 12px; color: var(--dim); transition: color .2s, background .2s; }
+.model:hover, .model:focus-visible { color: var(--m-ink); background: var(--m-fill); }
+.go { position: relative; display: grid; place-items: center; flex: none; width: 32px; height: 32px; margin-left: 2px; border-radius: 50%; color: var(--lamp); transition: background .2s, color .2s, opacity .2s; }
+.go svg { width: 17px; height: 17px; }
+.go svg:last-child, .pane[data-busy]:not([data-typed]) .go svg:first-child { display: none; }
+.pane[data-busy]:not([data-typed]) .go svg:last-child { display: block; }
+.pane:not([data-typed]):not([data-busy]) .go { color: var(--dim); }
+.go:hover, .go:focus-visible { background: var(--m-fill); }
+
+/* ───────────── the new tab and the empty chat ───────────── */
+.sites { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 22px 0 30px; }
+.site { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 6px 0 2px; border-radius: 17px; font-size: 13px; color: var(--m-ink2); transition: color .2s, background .2s; }
+.site:hover, .site:focus-visible { color: var(--m-ink); background: var(--m-fill); }
+.bead { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--m-fill); font: 600 11px/1 var(--m-font); color: var(--m-ink2); }
+.halo { display: block; width: 64px; height: 64px; margin: 0 0 18px; border-radius: 50%; background: radial-gradient(circle, color-mix(in srgb, var(--lamp) 38%, transparent), transparent 68%); animation: night-breathe 4s ease-in-out infinite; }
+
+/* ───────────── motion ───────────── */
+@keyframes night-breathe { 50% { opacity: .45; } }
+@keyframes night-run { to { background-position: 0 0; } }
+@keyframes night-in { from { opacity: 0; translate: -4px 0; } }
+
+/* ───────────── narrow windows: the second side goes under the first ───────────── */
+@media (max-width: 720px) {
+  [data-split] .stage { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) 1px minmax(0, 1fr); }
+  [data-split] .seam { pointer-events: none; }
+  .seam::before { inset: 0; }
+  .seam::after { inset: 0 14px; }
+  .hit span { max-width: 112px; }
+  .model { max-width: 74px; }
+}
+@media (max-height: 560px) { .rb { width: 28px; height: 28px; } .apps { margin-bottom: 4px; } }
+@media (prefers-reduced-motion: reduce) {
+  .lamp, .pane::before, .well::after { transition: none !important; }
+  html[data-working][data-app="agent"] .lamp, .halo, .rb .bz, .tb[data-st="working"]::before { animation: none !important; }
+}

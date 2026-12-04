@@ -15,7 +15,9 @@ try {
   });
   await check("renders weekly patterns", async () => {
     await frame.getByRole("button", {name:"7-Day Patterns"}).click();
-    await frame.getByText("1 closed hours", {exact:false}).waitFor();
+    // 324c9f61 turned the "1 closed hours · ..." sentence into a KPI list: <dt>Closed hours</dt><dd>1</dd>. Waits for exactly 1.
+    const closedHours = frame.locator("dl[aria-label='This week'] .kpi").filter({has: frame.locator("dt", {hasText: /^Closed hours$/})});
+    await closedHours.locator("dd", {hasText: /^1$/}).waitFor();
   });
   await check("filters backlog", async () => {
     await frame.getByRole("button", {name:"Backlog", exact:true}).click();

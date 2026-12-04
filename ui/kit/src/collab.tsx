@@ -16,7 +16,7 @@ import { useOverlayHold } from "./overlay";
 
 export type CollabRoleLike = "owner" | "admin" | "manager" | "developer" | "approver" | "member" | "guest" | "viewer" | (string & {});
 export type CollabScopeKindLike = "personal" | "workspace" | "project";
-export type CollabStatusLike = "loading" | "live" | "offline" | "closed";
+export type CollabStatusLike = "loading" | "live" | "offline" | "access-removed" | "closed";
 
 export interface CollabCapabilitiesLike { canRead: boolean; canWrite: boolean; canArrange: boolean; isPersonal: boolean }
 
@@ -206,6 +206,12 @@ export function CollabStatusPill(p: CollabStatusPillProps): JSX.Element {
   const setOpen = (v: boolean) => { if (p.open === undefined) setOwn(v); p.onOpenChange?.(v); };
   const btn = useRef<HTMLButtonElement>(null);
   const popId = useId();
+  if (p.status === "access-removed") {
+    return <span class="collab-pill" data-state="readonly" data-readonly="true" role="status">
+      <Icon name="lock" size={14} />
+      <span class="collab-pill-label">Access removed</span>
+    </span>;
+  }
   return (
     <>
       <button

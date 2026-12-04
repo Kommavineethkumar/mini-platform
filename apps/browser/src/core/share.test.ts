@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { shareData, openUrlOf, teammateShare } from "./share";
+import { askParams, shareData, openUrlOf, teammateShare } from "./share";
 import { downloadStatus, type Download } from "./downloads";
 
 describe("Send to a teammate", () => {
@@ -53,5 +53,21 @@ describe("Browser intents", () => {
     expect(downloadStatus([d("a", "completed")])).toBeNull();
     expect(downloadStatus([d("a", "started"), d("b", "failed")])).toEqual({ icon: "download", text: "1", tooltip: "Downloading a.zip", tint: "accent" });
     expect(downloadStatus([d("a", "started"), d("b", "started")])!.tooltip).toBe("2 downloads in progress");
+  });
+});
+
+describe("private tabs", () => {
+  it("shareData and teammateShare return nothing for a private tab", () => {
+    const tab = { url: "https://secret.example/own-tab", title: "Mine", private: true };
+    expect(shareData(tab, "an excerpt")).toBeNull();
+    expect(shareData({ ...tab, private: false })).not.toBeNull();
+    const to = { name: "Ana", workspaceId: "w", workspaceName: "W", members: ["Ana"] };
+    expect(teammateShare({ ...tab, excerpt: "x" }, to)).toBeNull();
+  });
+  it("askParams hands a Reader article to the Agent only from a normal tab", () => {
+    const article = { url: "https://secret.example/a", title: "Own article", text: "private body" };
+    expect(askParams("Summarise", article, { private: true })).toBeNull();
+    expect(askParams("Summarise", article, { private: false })).toEqual({ prompt: "Summarise", page: article });
+    expect(askParams("what is x")).toEqual({ prompt: "what is x" });
   });
 });

@@ -5,15 +5,16 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { AgentStore, convSummary, runSummary } from "../src/core/store";
+import { botLook } from "@mini/kit";
+import { AgentStore, convSummary } from "../src/core/store";
 import { ExecutionCheckpoint } from "../src/core/resume";
 import type { Queued } from "../src/core/loop";
 import type { Conversation, ConvItem, ModelMessage, Run } from "../src/core/types";
 import { ANSWER_TIMEOUT_MS } from "../src/ui/askBridge";
 import { bindViewLifecycle } from "../src/ui/lifecycle";
 import { looksLikeSecret } from "../src/ui/AskCard";
-import { BLUEPRINTS, DEFAULT_CHECKIN_PROMPT, accessLine, availableBotScopes, botExtras, botWorking, scheduleArgsFromHint, scheduleSuggestion } from "../src/ui/bot";
-import { TRIAGE_HINT } from "../src/ui/BotStudio";
+import { BLUEPRINTS, DEFAULT_CHECKIN_PROMPT, accessLine, availableBotScopes, botActivity, botExtras, scheduleArgsFromHint, scheduleSuggestion } from "../src/ui/bot";
+import { TRIAGE_HINT } from "../src/ui/bots/options";
 import { Chat } from "../src/ui/Chat";
 import { displayModelName } from "../src/ui/Composer";
 import { Controller, recipeIdFor } from "../src/ui/controller";
@@ -861,18 +862,22 @@ describe("7 · Check-in model, app scopes and the bot's working state", () => {
     const { c, data } = await setup({ actions: [action("terminal.read.v1", "none", "terminal")] });
     await show(c);
     await act(() => { btn("New bot")!.click(); });
-    expect(document.querySelector(".mini-sheet")!.textContent).toContain(TRIAGE_HINT);
-    await type(byLabel<HTMLInputElement>("Bot name")!, "Scout");
+    const step = async (name: string) => { await act(() => { [...document.querySelectorAll<HTMLButtonElement>('[role="tablist"][aria-label="Steps"] [role="tab"]')].find((b) => b.textContent?.trim() === name)!.click(); }); };
     const pick = (label: string) => {
       const l = [...document.querySelectorAll<HTMLLabelElement>(".mini-sheet label.lbl")].find((x) => x.textContent === label)!;
       return document.getElementById(l.htmlFor) as HTMLSelectElement;
     };
-    await act(() => { const s = pick("Check-in model (optional)"); s.value = "test::fake"; s.dispatchEvent(new Event("change", { bubbles: true })); });
+    await step("Behaviour");
+    expect(document.querySelector(".mini-sheet")!.textContent).toContain(TRIAGE_HINT);
+    await act(() => { const s = pick("Check-in model"); s.value = "test::fake"; s.dispatchEvent(new Event("change", { bubbles: true })); });
+    await step("Identity");
+    await type(byLabel<HTMLInputElement>("Bot name")!, "Scout");
     await act(async () => { btn("Create bot")!.click(); await new Promise((r) => setTimeout(r, 20)); });
     const id = c.state.conv!.id;
     expect(data.get(`conv:${id}`)).toMatchObject({ bot: true, title: "Scout", botTriageModel: "test::fake" });
     data.set(`bot-state:${id}`, { cursor: "2026-11-10", seen: ["card_1"] });
-    await act(() => { byLabel<HTMLButtonElement>("Bot settings")!.click(); });
+    await act(() => { document.querySelector<HTMLButtonElement>('.bot-presence button[aria-haspopup="menu"]')?.click(); });
+    await act(() => { [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.trim() === "Edit profile")?.click(); });
     const sheet = document.querySelector<HTMLElement>('.mini-sheet[aria-label="Bot settings"]')!;
     await settle(5);
     expect(pick("Check-in model (optional)").value).toBe("test::fake");
@@ -882,10 +887,15 @@ describe("7 · Check-in model, app scopes and the bot's working state", () => {
     await act(() => { const s = pick("Check-in model (optional)"); s.value = "test::deep"; s.dispatchEvent(new Event("change", { bubbles: true })); });
     await act(async () => { btn("Save bot settings")!.click(); await new Promise((r) => setTimeout(r, 20)); });
     expect(data.get(`conv:${id}`)).toMatchObject({ botTriageModel: "test::deep", botAllowedActions: ["terminal.*"] });
-    // <bot_state>: what it keeps between check-ins, shown and cleared in one click.
-    expect(sheet.querySelector(".bs-state")!.textContent).toContain("Working state (<bot_state>)");
+    // <bot_state>: what it keeps between check-ins, shown and cleared in one click, under Activity.
+    await act(() => { [...sheet.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((b) => b.textContent?.trim() === "Activity")?.click(); });
+    await settle(5);
+    expect(sheet.querySelector(".bs-state")!.textContent).toContain("What it keeps between runs");
     expect(sheet.querySelector(".bs-state-json")!.textContent).toContain('"cursor": "2026-11-10"');
     await act(async () => { btn("Clear state")!.click(); await new Promise((r) => setTimeout(r, 20)); });
+    // It asks first: nothing is cleared until the dialog's own button is pressed.
+    expect(data.has(`bot-state:${id}`)).toBe(true);
+    await act(async () => { btn("Clear what it keeps")?.click(); await new Promise((r) => setTimeout(r, 20)); });
     expect(data.has(`bot-state:${id}`)).toBe(false);
     expect(sheet.querySelector(".bs-state")!.textContent).toContain("No saved check-in state yet");
     expect(sheet.querySelector(".bs-state")!.textContent).toContain("starts fresh");
@@ -982,21 +992,23 @@ describe("7b · Bots made elsewhere (Portal, Recipes, other apps) keep what they
     const role = "Release manager. ".repeat(17).trim(); // 288 characters: more than the Portal's old 120
     await seed(c, chat([], [], { id: "conv_portal", title: "Release bot", bot: true, botRole: role, botInstructions: "Check the board.", botMode: "ask", botAllowedActions: portalScopes }));
     await show(c);
-    await act(() => { byLabel<HTMLButtonElement>("Bot settings")!.click(); });
+    await act(() => { document.querySelector<HTMLButtonElement>('.bot-presence button[aria-haspopup="menu"]')?.click(); });
+    await act(() => { [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.trim() === "Edit profile")?.click(); });
     await settle(5);
     expect((document.querySelector<HTMLInputElement>('input[aria-label="Edit bot role"]'))!.value).toBe(role);
     await act(async () => { btn("Save bot settings")!.click(); await new Promise((r) => setTimeout(r, 20)); });
     expect(data.get("conv:conv_portal")).toMatchObject({ botRole: role, botAllowedActions: portalScopes });
   });
 
-  it("botWorking: a run here that is not queued, paused or waiting, or a run elsewhere the chat says is going", () => {
+  it("botActivity: a run here that is not queued, paused or waiting is going, and so is a run elsewhere the chat says is going", () => {
     const s = (sessions: Record<string, unknown>, runs: Record<string, Partial<Run>> = {}) => ({ sessions, runs } as never);
-    expect(botWorking(s({}), { id: "b", lastStatus: "running" })).toBe(true); // a routine or the CLI runs it
-    expect(botWorking(s({}), { id: "b", lastStatus: "done" })).toBe(false);
-    expect(botWorking(s({ b: { running: true, runId: "r", queue: [] } }, { r: { status: "running" } }), { id: "b" })).toBe(true);
-    expect(botWorking(s({ b: { running: true, waiting: true, queue: [] } }), { id: "b", lastStatus: "running" })).toBe(false);
-    expect(botWorking(s({ b: { running: true, runId: "r", queue: [] } }, { r: { status: "waiting" } }), { id: "b", lastStatus: "running" })).toBe(false);
-    expect(botWorking(s({ b: { running: true, runId: "r", queue: [] } }, { r: { status: "running", paused: true } }), { id: "b" })).toBe(false);
+    expect(botActivity(s({}), { id: "b", lastStatus: "running" })).toBe("working"); // a routine or the CLI runs it
+    expect(botActivity(s({}), { id: "b", lastStatus: "done" })).toBe("idle");
+    // a run whose record carries no steps yet is still a run that is going
+    expect(botActivity(s({ b: { running: true, runId: "r", queue: [] } }, { r: { status: "running" } }), { id: "b" })).toBe("thinking");
+    expect(botActivity(s({ b: { running: true, waiting: true, queue: [] } }), { id: "b", lastStatus: "running" })).toBe("idle");
+    expect(botActivity(s({ b: { running: true, runId: "r", queue: [] } }, { r: { status: "waiting" } }), { id: "b", lastStatus: "running" })).toBe("needs-you");
+    expect(botActivity(s({ b: { running: true, runId: "r", queue: [] } }, { r: { status: "running", paused: true } }), { id: "b" })).toBe("needs-you");
   });
 
   it("a bot made by another app shows up when it is opened, when a hand-off names it, and when the view comes back", async () => {
@@ -1088,19 +1100,23 @@ describe("8 · Side panel: switch between bots and chats", () => {
     const opened = vi.spyOn(c, "open");
     await act(() => render(<Panel c={c} />, root));
     const trigger = root.querySelector<HTMLButtonElement>(".ag-switch-btn")!;
-    expect(trigger.querySelector(".bot-avatar")!.textContent).toBe("A"); // talking to Atlas
+    const hueOf = (title: string) => String(botLook(c.state.convs.find((x) => x.title === title)?.id ?? "").hue);
+    const drawn = (el: Element | undefined) => el?.querySelector<HTMLElement>(".mini-bot")?.style.getPropertyValue("--bot-h");
+    expect(hueOf("Atlas")).not.toBe(hueOf("Orion"));
+    expect(drawn(trigger)).toBe(hueOf("Atlas")); // talking to Atlas
+    expect(trigger.querySelector(".mini-bot")?.getAttribute("data-state")).toBe("idle");
     expect(trigger.getAttribute("aria-label")).toContain("bot Atlas");
     await act(() => { trigger.click(); });
     const menu = root.querySelector<HTMLElement>('[role="menu"][aria-label="Chats and bots"]')!;
     expect([...menu.querySelectorAll(".menu-head")].map((h) => h.textContent)).toEqual(["Bots", "Recent chats"]);
     const rows = [...menu.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')];
     expect(rows.map((r) => r.querySelector(".t")!.textContent)).toEqual(["Orion", "Atlas", "Plan the launch"]);
-    expect(rows[0]!.querySelector(".bot-avatar")!.textContent).toBe("O");
+    expect(drawn(rows[0])).toBe(hueOf("Orion"));
     expect(rows[1]!.getAttribute("aria-checked")).toBe("true");
     await act(async () => { rows[2]!.click(); await new Promise((r) => setTimeout(r, 10)); });
     expect(opened).toHaveBeenCalledWith("conv_plain");
     expect(c.state.conv?.id).toBe("conv_plain");
-    expect(root.querySelector(".ag-switch-btn .bot-avatar")).toBeNull();
+    expect(root.querySelector(".ag-switch-btn .mini-bot")).toBeNull();
     expect(root.querySelector(".ag-switch-btn")!.textContent).toContain("Plan the launch");
     await act(() => { root.querySelector<HTMLButtonElement>(".ag-switch-btn")!.click(); });
     expect(root.querySelector('[role="menu"][aria-label="Chats and bots"]')).not.toBeNull();

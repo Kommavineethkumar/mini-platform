@@ -9,6 +9,7 @@ import { useEffect, useState } from "preact/hooks";
 import type { ContextBreakdown, Conversation, Goal, PermissionDecision, Run } from "../core/types";
 import { TodoList, dur, kTokens, openInEditor, openRun } from "./common";
 import type { Controller, InspectorTab, UiState } from "./controller";
+import { BotFace } from "./BotFace";
 import { ChangesPane } from "./ChangesPane";
 import { DiffView } from "./DiffView";
 import { TimelinePane } from "./TimelinePane";
@@ -376,6 +377,7 @@ function BotTab({ c, s, conv }: { c: Controller; s: UiState; conv: Conversation 
   return (
     <>
       <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <BotFace s={s} bot={conv} size="md" />
         <b style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{conv.title}</b>
         <Pill kind={h?.circuitOpen ? "danger" : "ok"}>{h?.circuitOpen ? "Stopped itself" : "Healthy"}</Pill>
       </div>

@@ -336,7 +336,9 @@ export function Frame() {
 
 /** First run: the real shell, with the onboarding core page (shell-pages) where the panes go. The sidebar is the real
  *  one, in full and locked: it shows what setup has chosen (state/setupDraft.ts) and takes no input. A bare band keeps
- *  what the window itself needs: dragging, the caption buttons Windows does not draw, and the escape hatch. */
+ *  what the window itself needs: dragging, the caption buttons Windows does not draw, and the escape hatch.
+ *  Under Liquid Glass the page and the escape hatch are glass like the stage and the band's capsule they stand in for,
+ *  so their text gets the same legibility floor (glassBridge.ts) instead of sitting on the bare wallpaper. */
 export function Gate() {
   return (
     <div class={`shell setup${desktop ? " desktop" : ""}${traffic ? " traffic" : ""}${frameless ? " frameless" : ""}`} data-tint={sidebarTint.value}
@@ -346,10 +348,12 @@ export function Gate() {
       <div class="setup-drag" aria-hidden="true" onMouseDown={windowDrag} />
       <header class="topband setup-band" aria-label="Window" onMouseDown={windowDrag}>
         <span class="grow" />
-        <Button kind="ghost" size="sm" onClick={finishOnboarding}>Skip for now</Button>
+        <div class="tb-right" data-glass="" data-glass-id="band-right" data-glass-depth="1">
+          <Button kind="ghost" size="sm" onClick={finishOnboarding}>Skip for now</Button>
+        </div>
         <WindowCaption />
       </header>
-      <main id="main" class="main setup-main" aria-label="Welcome to Mini">
+      <main id="main" class="main setup-main" aria-label="Welcome to Mini" data-glass="" data-glass-id="stage" data-glass-tint="content">
         <CorePage pageId="onboarding" />
       </main>
       <Overlays />

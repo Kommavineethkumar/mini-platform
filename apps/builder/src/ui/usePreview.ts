@@ -1,60 +1,167 @@
-import { useCallback, useEffect, useRef, useState } from "preact/hooks";
-import { buildPreviewDoc } from "../core/preview";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { buildFixtureDoc, buildPreviewDoc } from "../core/preview";
+import type { PreviewConfig } from "../core/previewRuntime";
 import type { Draft } from "../core/types";
+import { runFixtureSteps, type Fixture } from "../core/workshop";
 
 export interface Call { n: number; kind: string; what: string; detail?: unknown }
 export interface RunResult { ok: boolean; output?: unknown; error?: { code: string; message: string } }
 
+const failure = (code: string, message: string): RunResult => ({ ok: false, error: { code, message } });
+const closed = failure("closed", "The preview was closed or reloaded.");
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
+const previewChannel = () => crypto.getRandomValues(new Uint32Array(4)).join("-");
+
+/** One connection per document. The channel distinguishes reloads in the same iframe. */
+export function connectPreview(frame: HTMLIFrameElement, channel: string, onEvent?: (event: Record<string, unknown>) => void) {
+  const pending = new Map<number, { send(): void; finish(result: RunResult): void }>();
+  let ready = false;
+  let disposed = false;
+  let nextId = 0;
+
+  const onMessage = (event: MessageEvent<unknown>) => {
+    if (!event.source || event.source !== frame.contentWindow || event.origin !== "null") return;
+    const envelope = event.data;
+    if (!isRecord(envelope) || envelope.miniPreview !== 1 || envelope.channel !== channel) return;
+    if (typeof envelope.payload !== "string" || envelope.payload.length > 1_000_000) return;
+    let data: unknown;
+    try { data = JSON.parse(envelope.payload); } catch { return; }
+    if (!isRecord(data)) return;
+    if (data.type === "ready" && !ready) {
+      ready = true;
+      for (const request of pending.values()) request.send();
+    } else if (data.type === "reply" && ready && typeof data.id === "number") {
+      const request = pending.get(data.id);
+      if (data.ok === true) request?.finish({ ok: true, output: data.output });
+      else if (data.ok === false && isRecord(data.error) && typeof data.error.code === "string" && typeof data.error.message === "string") {
+        request?.finish(failure(data.error.code, data.error.message));
+      }
+    } else {
+      onEvent?.(data);
+    }
+  };
+  window.addEventListener("message", onMessage);
+
+  return {
+    run(action: string, input: unknown = {}): Promise<RunResult> {
+      if (disposed) return Promise.resolve(closed);
+      return new Promise((resolve) => {
+        const id = ++nextId;
+        const finish = (result: RunResult) => {
+          clearTimeout(timer);
+          pending.delete(id);
+          resolve(result);
+        };
+        const timer = setTimeout(() => finish(failure("timeout", "The preview did not answer.")), 5000);
+        const send = () => {
+          try {
+            frame.contentWindow?.postMessage({ mini_preview_cmd: 1, channel, type: "run", id, action, input }, "*");
+          } catch {
+            finish(failure("invalid_input", "The preview could not read this input."));
+          }
+        };
+        pending.set(id, { send, finish });
+        if (ready) send();
+      });
+    },
+    dispose() {
+      disposed = true;
+      window.removeEventListener("message", onMessage);
+      for (const request of pending.values()) request.finish(closed);
+    },
+  };
+}
+
+/** Workshop runs worker steps in one temporary document so simulated storage survives between steps. */
+export async function runFixtureInFrame(config: PreviewConfig, fixture: Fixture, signal: AbortSignal) {
+  signal.throwIfAborted();
+  if (!fixture.steps.length) return { fixture: fixture.name, passed: false, steps: [] };
+
+  const channel = previewChannel();
+  const frame = document.createElement("iframe");
+  frame.title = "Workshop fixture";
+  frame.hidden = true;
+  frame.setAttribute("sandbox", "allow-scripts");
+  frame.srcdoc = buildFixtureDoc({ ...config, viewCode: "" }, channel);
+
+  let bootError: string | undefined;
+  const client = connectPreview(frame, channel, (event) => {
+    if (event.type === "error" && event.where === "worker" && typeof event.message === "string") bootError = event.message;
+  });
+  let expired = false;
+  const close = () => {
+    clearTimeout(deadline);
+    signal.removeEventListener("abort", close);
+    client.dispose();
+    frame.remove();
+  };
+  const deadline = setTimeout(() => { expired = true; close(); }, 15_000);
+  signal.addEventListener("abort", close, { once: true });
+  try {
+    document.body.append(frame);
+    const run = await runFixtureSteps(fixture, async (action, input) => {
+      const result = await client.run(action, input ?? {});
+      signal.throwIfAborted();
+      if (result.ok) return result.output;
+      if (expired || result.error?.code === "timeout") {
+        expired = true;
+        close();
+        throw new Error("The fixture did not finish in time.");
+      }
+      throw new Error(bootError ?? result.error?.message ?? "The fixture action failed.");
+    });
+    signal.throwIfAborted();
+    return run;
+  } finally {
+    close();
+  }
+}
+
 /** Owns the preview iframe's document and talks to it: rebuilds after a short pause in typing, runs actions, keeps the call log. */
 export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: boolean) {
   const frame = useRef<HTMLIFrameElement>(null);
+  const connection = useRef<ReturnType<typeof connectPreview> | null>(null);
   const [calls, setCalls] = useState<Call[]>([]);
   const [errors, setErrors] = useState<string[]>([]);
   const [title, setTitle] = useState("");
   const [toast, setToast] = useState("");
   const [nonce, setNonce] = useState(0);
-  const pending = useRef(new Map<number, (r: RunResult) => void>());
-  const readyWaiters = useRef<Array<() => void>>([]);
-  const isReady = useRef(false);
   const seq = useRef(0);
 
-  const [doc, setDoc] = useState(() => buildPreviewDoc(draft, { theme, endpointUp }));
+  const buildDoc = () => {
+    const channel = previewChannel();
+    return { channel, html: buildPreviewDoc(draft, { theme, endpointUp }, channel) };
+  };
+  const [doc, setDoc] = useState(buildDoc);
   const first = useRef(true);
   // What the preview depends on, compared by identity: every edit swaps in a new `files`, `surfaces` or `capabilities`, so a keystroke never
   // serialises the sources. Typing changes it often, so the document is rebuilt after a pause.
   useEffect(() => {
     if (first.current) { first.current = false; return; }
     const t = setTimeout(() => {
-      isReady.current = false; setCalls([]); setErrors([]); setTitle("");
-      setDoc(buildPreviewDoc(draft, { theme, endpointUp }));
+      setCalls([]); setErrors([]); setTitle(""); setToast("");
+      setDoc(buildDoc());
     }, 260);
     return () => clearTimeout(t);
   }, [draft.id, draft.version, draft.surfaces, draft.capabilities, draft.files, theme, endpointUp, nonce]);
 
-  useEffect(() => {
-    const onMsg = (e: MessageEvent) => {
-      const d = e.data;
-      if (!d || d.miniPreview !== 1 || e.source !== frame.current?.contentWindow) return;
-      if (d.type === "ready") { isReady.current = true; readyWaiters.current.splice(0).forEach((f) => f()); }
-      else if (d.type === "call") setCalls((c) => [...c.slice(-39), { n: ++seq.current, kind: d.kind, what: d.what, detail: d.detail }]);
-      else if (d.type === "error") setErrors((x) => (x.includes(d.message) ? x : [...x.slice(-4), String(d.message)]));
-      else if (d.type === "title") setTitle(String(d.title ?? ""));
-      else if (d.type === "toast") setToast(String(d.text ?? ""));
-      else if (d.type === "reply") { pending.current.get(d.id)?.({ ok: d.ok, output: d.output, error: d.error }); pending.current.delete(d.id); }
-    };
-    window.addEventListener("message", onMsg);
-    return () => window.removeEventListener("message", onMsg);
-  }, []);
+  useLayoutEffect(() => {
+    const element = frame.current;
+    if (!element) return;
+    const client = connectPreview(element, doc.channel, ({ type, kind, what, detail, message, title, text }) => {
+      if (type === "call" && typeof kind === "string" && typeof what === "string") {
+        const call = { n: ++seq.current, kind, what, detail };
+        setCalls((c) => [...c.slice(-39), call]);
+      } else if (type === "error" && typeof message === "string") {
+        setErrors((x) => (x.includes(message) ? x : [...x.slice(-4), message]));
+      } else if (type === "title" && typeof title === "string") setTitle(title);
+      else if (type === "toast" && typeof text === "string") setToast(text);
+    });
+    connection.current = client;
+    return () => { connection.current = null; client.dispose(); };
+  }, [doc.channel]);
 
-  const run = useCallback((action: string, input: unknown = {}): Promise<RunResult> => new Promise((resolve) => {
-    const go = () => {
-      const id = ++seq.current;
-      const timer = setTimeout(() => { pending.current.delete(id); resolve({ ok: false, error: { code: "timeout", message: "The preview did not answer." } }); }, 5000);
-      pending.current.set(id, (r) => { clearTimeout(timer); resolve(r); });
-      frame.current?.contentWindow?.postMessage({ mini_preview_cmd: 1, type: "run", id, action, input }, "*");
-    };
-    if (isReady.current) go(); else readyWaiters.current.push(go);
-  }), []);
+  const run = useCallback((action: string, input?: unknown) => connection.current?.run(action, input) ?? Promise.resolve(closed), []);
 
-  return { frame, doc, calls, errors, title, toast, clearToast: () => setToast(""), run, reload: () => setNonce((n) => n + 1) };
+  return { frame, doc: doc.html, calls, errors, title, toast, clearToast: () => setToast(""), run, reload: () => setNonce((n) => n + 1) };
 }

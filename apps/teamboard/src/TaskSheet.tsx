@@ -2,12 +2,12 @@ import { Fragment } from "preact";
 import { mini, type CollabRoom } from "@mini/sdk";
 import { viewClient } from "./api";
 import { buildTaskPrompt } from "./handoff";
-import { botLabel, loadBots, myBotAddress } from "./bots";
+import { botLabel, loadBotPictures, loadBots, myBotAddress } from "./bots";
 import { applyDecisionTemplate, isDecision, parseReviewDate, reviewOverdue, withDecisionLabel } from "./decisions";
 import type { BotInfo } from "./bots";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { CollabAvatarStack, CollabFieldLock, useCollabRoom, Avatar, Button, Dialog, ErrorNote, Icon, Pill, Sheet, Skeleton, ago } from "@mini/kit";
-import { userAddress } from "@mini/types";
+import { CollabAvatarStack, CollabFieldLock, useCollabRoom, Avatar, BotAvatar, Button, Dialog, ErrorNote, Icon, Listbox, Pill, Sheet, Skeleton, ago } from "@mini/kit";
+import { botLookOf, userAddress } from "@mini/types";
 import { assignedUserId, assigneeFromValue, assigneeInValue, assigneeKind, assigneeName, assigneeValue, canForce, explain, fieldsPatch, labelKind, memberLabel, parseLabels, unofferedBotLabel, visibleFields, workLabel, workTone } from "./core";
 import type { AssigneeIn, BlockedBy, BoardData, BotMember, Comment, FieldValues, Milestone, Risk, Task } from "./core";
 import type { BoardApi, TaskPatch } from "./portal";
@@ -53,6 +53,7 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
   const [column, setColumn] = useState(task.column);
   const [assignee, setAssignee] = useState(assigneeValue(task));
   const [bots, setBots] = useState<BotInfo[]>([]);
+  const [pictures, setPictures] = useState<Record<string, string>>({});
   const [members, setMembers] = useState<BotMember[]>([]);
   // a personal board's report that waits for my yes, as it will be posted (I may edit it)
   const [heldText, setHeldText] = useState<string | undefined>(undefined);
@@ -87,7 +88,12 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
   useEffect(() => {
     let live = true;
     // An organisation board offers the bots registered to take work (the portal's list); a personal board, this device's.
-    if (data.board.personal) void loadBots().then((list) => { if (live) setBots(list); }).catch(() => {});
+    if (data.board.personal) void loadBots().then((list) => {
+      if (!live) return;
+      setBots(list);
+      // The list shows from the seeds first; the pictures arrive after it and a failed read leaves the face as it is.
+      void loadBotPictures(list).then((p) => { if (live) setPictures(p); }).catch(() => {});
+    }).catch(() => {});
     else void api.botMembers().then((list) => { if (live) setMembers(list); }).catch(() => {});
     return () => { live = false; };
   }, []);
@@ -189,7 +195,7 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
     ...people.flatMap((p) => { const v = userAddress(p.id); return v ? [{ value: v, label: p.id === meId ? `${p.name} (you)` : p.name }] : []; }),
     // a person who left the board (or is not on it any more) stays selectable so saving does not drop them silently
     ...(kind === "user" && !knownIds.has(assignedUserId(task) ?? "") ? [{ value: current, label: `${assigneeName(task)} (no longer on this board)` }] : []),
-    ...bots.flatMap((b) => { const v = myBotAddress(meId, b); return v ? [{ value: v, label: botLabel(b, bots) }] : []; }),
+    ...bots.flatMap((b) => { const v = myBotAddress(meId, b); return v ? [{ value: v, label: botLabel(b, bots), lead: <BotAvatar {...botLookOf(b.look, b.id)} src={pictures[b.id]} size="sm" /> }] : []; }),
     ...members.map((m) => ({ value: m.address as string, label: memberLabel(m) })),
     // a bot that is not offered (another person's, or one no longer registered) keeps its name so saving does not drop it
     ...(kind === "bot" && !bots.some((b) => myBotAddress(meId, b) === current) && !members.some((m) => m.address === current) ? [{ value: current, label: unofferedBotLabel(task) }] : []),
@@ -263,11 +269,9 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
             <select id="ts-col" class="inp" value={column} disabled={!canEdit} onChange={(e) => setColumn((e.target as HTMLSelectElement).value)}>
               {data.board.columns.map((c) => <option value={c.id}>{c.name}</option>)}
             </select>
-            <label for="ts-who">Assignee</label>
+            <span class="k">Assignee</span>
             <div class="stack">
-              <select id="ts-who" class="inp" value={assignee} disabled={!canEdit} onChange={(e) => setAssignee((e.target as HTMLSelectElement).value)}>
-                {assigneeOptions.map((o) => <option value={o.value}>{o.label}</option>)}
-              </select>
+              <Listbox ariaLabel="Assignee" value={assignee} options={assigneeOptions} disabled={!canEdit} onChange={setAssignee} />
               {assignee === NEW_AGENT && <input class="inp" aria-label="Agent name" placeholder="Agent name, e.g. Release agent" value={agentName} maxLength={60} ref={focusOnMount} onInput={(e) => setAgentName((e.target as HTMLInputElement).value)} />}
             </div>
             {task.work && (

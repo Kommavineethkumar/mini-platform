@@ -11,14 +11,15 @@
 //! packages/<sha256>.minipkg
 //! ```
 //!
-//! Nothing here opens a network connection: the folder is read from disk and the packages go through the same
-//! `publish_bytes` path as an upload, so scan, namespace and listing rules still apply.
+//! Nothing here opens a network connection. The importer uses the upload path's blob writer and package service,
+//! then commits all catalog rows, provenance and the accepted result in one transaction.
 
 use super::*;
-use crate::http::{publish_bytes, PortalState};
-use crate::model::{Availability, User};
-use crate::scan;
-use crate::service::packages::PublishIn;
+use crate::http::{blocking, store_package_blob, PortalState};
+use crate::model::{Availability, ListingStatus, User};
+use crate::scan::{self, ScanResult};
+use crate::service::packages::{self, PublishIn};
+use crate::store::Tx;
 use mini_contract::{now_ms, MiniError, MiniResult, ScopeKind};
 use std::path::Path;
 
@@ -138,16 +139,35 @@ fn load_dir(dir: &Path) -> MiniResult<Loaded> {
     Ok(Loaded { manifest, signature, packages })
 }
 
-async fn record_result(s: &PortalState, result: &ImportResult) -> MiniResult<()> {
-    let raw = serde_json::to_string(result).map_err(json_err)?;
-    s.store.write(move |tx| tx.put_portal_setting(RESULT_KEY, &raw)).await
+fn record_result(tx: &mut dyn Tx, result: ImportResult) -> MiniResult<ImportResult> {
+    tx.put_portal_setting(RESULT_KEY, &serde_json::to_string(&result).map_err(json_err)?)?;
+    Ok(result)
+}
+
+fn publish_package(tx: &mut dyn Tx, operator: &User, p: &BundlePackage, scan: &ScanResult) -> MiniResult<()> {
+    let input = PublishIn { scope_kind: ScopeKind::Public, scope_id: None, availability: Availability::Available };
+    let existing = tx.version(&p.app_id, &p.version)?.filter(|v| v.sha256 == p.sha256);
+    if let Some(v) = existing {
+        if v.blocked_at.is_some() {
+            return Err(MiniError::forbidden("This version was blocked by the portal operator."));
+        }
+        let listed = tx.listings_for_package(&p.app_id)?.iter().any(|l| {
+            l.version == p.version && l.scope_kind == ScopeKind::Public && l.scope_id.is_none() && l.status == ListingStatus::Approved
+        });
+        if !listed {
+            packages::request_listing(tx, operator, &p.app_id, &p.version, input)?;
+        }
+    } else {
+        packages::publish(tx, operator, scan, input)?;
+    }
+    Ok(())
 }
 
 /// Verify the bundle in `dir` and, only when it verifies, write its packages into the Public catalog.
 ///
 /// `operator` must be the portal operator (Public listings and the reserved `dev.mini.*` namespace are theirs).
 /// `now` is the portal's clock in unix ms. Every refusal is returned as an `ImportResult`, recorded for the operator,
-/// and leaves the catalog untouched. An `Err` is an operator-side problem (no folder, no permission, storage).
+/// and leaves the catalog untouched. Operational and publication errors return `Err`.
 pub async fn import_bundle(s: &PortalState, operator: &User, dir: &Path, key: &VerifyingKey, host: &Version, now: i64) -> MiniResult<ImportResult> {
     if !operator.is_operator {
         return Err(MiniError::forbidden("Only the portal operator can import a catalog bundle."));
@@ -156,52 +176,69 @@ pub async fn import_bundle(s: &PortalState, operator: &User, dir: &Path, key: &V
     let state = s.store.read(|tx| load_state(tx)).await?;
     let result = verify_bundle(
         &BundleInput { manifest: &loaded.manifest, signature: &loaded.signature, packages: &loaded.packages },
-        &Trust { key, host_version: host, now, state: state.clone() },
+        &Trust { key, host_version: host, now, state },
     );
     if !result.accepted() {
-        record_result(s, &result).await?;
-        return Ok(result);
+        return s.store.write(move |tx| record_result(tx, result)).await;
     }
     let manifest: BundleManifest = serde_json::from_slice(&loaded.manifest).map_err(json_err)?;
 
-    // Same-as-the-index rule (§ 3.5 step 7): the package must say what the signed manifest says it is. Everything is
-    // checked before the first write so a mismatch cannot leave half a bundle in the catalog.
+    // Same-as-the-index rule (§ 3.5 step 7): check every package identity before staging any bytes.
+    let mut scans = BTreeMap::new();
     for p in &manifest.packages {
         let bytes = &loaded.packages[&p.sha256];
-        let scanned = scan::scan(bytes);
+        let scanned = scans.entry(p.sha256.clone()).or_insert_with(|| scan::scan(bytes));
         let reason = match (&scanned.manifest, scanned.ok()) {
             (_, false) => Some(format!("{}@{} did not pass the package scan", p.app_id, p.version)),
             (Some(m), true) if m.id == p.app_id && m.version == p.version => None,
             _ => Some(format!("catalog_mismatch: the package named {}@{} says it is something else", p.app_id, p.version)),
         };
         if let Some(reason) = reason {
-            let refused = ImportResult { outcome: Outcome::PackageDigestMismatch, reason, ..result.clone() };
-            record_result(s, &refused).await?;
-            return Ok(refused);
+            let refused = ImportResult { outcome: Outcome::PackageDigestMismatch, reason, ..result };
+            return s.store.write(move |tx| record_result(tx, refused)).await;
         }
     }
 
-    let mut next = state;
-    for p in &manifest.packages {
-        let (id, version) = (p.app_id.clone(), p.version.clone());
-        let already = s.store.read(move |tx| Ok(tx.version(&id, &version)?.map(|v| v.sha256))).await?;
-        if already.as_deref() != Some(p.sha256.as_str()) {
-            let input = PublishIn { scope_kind: ScopeKind::Public, scope_id: None, availability: Availability::Available };
-            publish_bytes(s, operator, loaded.packages[&p.sha256].clone(), input).await?;
+    // Persist all bytes before exposing any version. Staged blobs can be reused by retries or concurrent uploads.
+    let blobs = s.blobs.clone();
+    let scans = blocking(move || {
+        for digest in scans.keys() {
+            store_package_blob(&blobs, digest, &loaded.packages[digest])
+                .map_err(|e| MiniError::internal(format!("cannot store package {digest}: {e}")))?;
         }
-        let raw = serde_json::to_string(&result.origin).map_err(json_err)?;
-        let key = origin_key(&p.app_id, &p.version);
-        s.store.write(move |tx| tx.put_portal_setting(&key, &raw)).await?;
-        next.known.insert((p.app_id.clone(), p.version.clone()), p.sha256.clone());
-    }
-    next.highest_imported = Some(manifest.bundle_version);
-    next.last_verified_at = Some(result.checked_at);
-    let raw = serde_json::to_string(&StoredState::from_import_state(&next)).map_err(json_err)?;
-    s.store.write(move |tx| tx.put_portal_setting(STATE_KEY, &raw)).await?;
+        Ok::<_, MiniError>(scans)
+    })
+    .await??;
 
-    let done = ImportResult { reason: format!("imported {} package(s) from {}", manifest.packages.len(), manifest.source), ..result };
-    record_result(s, &done).await?;
-    Ok(done)
+    let operator_id = operator.id.clone();
+    s.store
+        .write(move |tx| {
+            let operator = tx
+                .user_by_id(&operator_id)?
+                .filter(|u| u.is_operator)
+                .ok_or_else(|| MiniError::forbidden("Only the portal operator can import a catalog bundle."))?;
+            let mut result = result;
+            let mut next = load_state(tx)?;
+            // Another importer may have advanced the floors while we were staging the blobs.
+            result.checked_at = next.checked_at(now);
+            if let Some((outcome, reason)) = next.refusal(&manifest, result.checked_at) {
+                return record_result(tx, ImportResult { outcome, reason, ..result });
+            }
+
+            let origin = serde_json::to_string(&result.origin).map_err(json_err)?;
+            for p in &manifest.packages {
+                publish_package(tx, &operator, p, &scans[&p.sha256])?;
+                tx.put_portal_setting(&origin_key(&p.app_id, &p.version), &origin)?;
+                next.known.insert((p.app_id.clone(), p.version.clone()), p.sha256.clone());
+            }
+            next.highest_imported = Some(manifest.bundle_version);
+            next.last_verified_at = Some(result.checked_at);
+            let state = serde_json::to_string(&StoredState::from_import_state(&next)).map_err(json_err)?;
+            tx.put_portal_setting(STATE_KEY, &state)?;
+            result.reason = format!("imported {} package(s) from {}", manifest.packages.len(), manifest.source);
+            record_result(tx, result)
+        })
+        .await
 }
 
 /// `mini portal import-bundle <dir> --trusted-key HEX --operator EMAIL`: opens the data directory locally, so it works

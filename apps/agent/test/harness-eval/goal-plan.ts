@@ -7,7 +7,7 @@ export const scenarios: Scenario[] = [
   { name: "goal / premature completion needs evidence", run: async e => {
     const p = new FakePlatform({ script: [
       [tool("premature", "goal_complete", {}), done("tool_use")],
-      req => { expect(toolResult(req, "premature")).toMatchObject({ isError: true }); return [tool("evidence", "goal_update", { criteria: [{ id: "check", met: true, evidence: "Release tests: 18 passed" }] }), done("tool_use")]; },
+      req => { expect(toolResult(req, "premature")).toMatchObject({ isError: true }); return [tool("evidence", "goal_update", { criteria: [{ id: "check", met: true, answer: true, evidence: "Release tests: 18 passed" }] }), done("tool_use")]; },
       [tool("complete", "goal_complete", {}), done("tool_use")], [text("Verified."), done()],
     ] });
     await seed(p, { goal: goal() });

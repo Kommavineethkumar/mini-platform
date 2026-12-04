@@ -1,0 +1,216 @@
+/* Mini mock — Shapes.
+   An ultramarine wall with one sheet of paper on it. The wall holds where you can go; the paper holds what you
+   came for. Three colours carry meaning and nothing else does: ultramarine is you, coral is the Agent working,
+   butter is something new. */
+
+:root {
+  --ultra: #2a33c9; --coral: #ff6a48; --butter: #ffd84d; --navy: #12133a;
+  --me: #2a33c9; /* your own messages */
+  --m-bg: #fbfaf5; --m-ink: #12133a; --m-ink2: #4b4d78; --m-ink3: #6f7196;
+  --m-fill: #ecedfb; --m-line: rgba(18, 19, 58, .12);
+  --m-accent: #2a33c9; --m-on-accent: #fff;
+  --m-pop: #fff; --m-pop-shadow: 0 0 0 1px rgba(18, 19, 58, .08), 0 20px 56px rgba(18, 19, 58, .22);
+  --m-find: #ffd84d; --m-on-find: #12133a;
+  --m-r: 18px; --m-top: 28px; --m-bottom: 72px;
+  --clover: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M8 8a4 4 0 0 1 8 0 4 4 0 0 1 0 8 4 4 0 0 1-8 0 4 4 0 0 1 0-8z'/%3E%3C/svg%3E");
+}
+[data-theme="dark"] {
+  --ultra: #1c2286; --me: #3640d8;
+  --m-bg: #0c0d1f; --m-ink: #eeeeff; --m-ink2: #a9abd6; --m-ink3: #8083b2;
+  --m-fill: #191b3b; --m-line: rgba(238, 238, 255, .12);
+  --m-accent: #8d95ff; --m-on-accent: #0c0d1f;
+  --m-pop: #1a1c40; --m-pop-shadow: 0 0 0 1px rgba(238, 238, 255, .1), 0 20px 56px rgba(0, 0, 0, .6);
+}
+/* a dark site colour would vanish on the dark sheet, so its shape gets a lighter line */
+[data-theme="dark"] .stage .sh { --edge: color-mix(in srgb, var(--c) 45%, #fff); }
+
+body { background: var(--ultra); transition: background .3s; }
+#app { height: 100%; }
+.shell { display: grid; grid-template-columns: 272px minmax(0, 1fr); height: 100%; }
+
+/* a shape: an outline until something fills it. --c is a site's colour, --edge the line round it once filled. */
+.sh { --edge: var(--c); fill: none; stroke: currentColor; stroke-width: 1.8; overflow: visible; transition: transform .45s var(--m-spring), fill .2s, stroke .2s, opacity .2s; }
+
+/* ───────────── the wall ───────────── */
+.side { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding-top: 14px; color: #fff; }
+.side :focus-visible { outline-color: #fff; }
+
+.apps { display: grid; grid-template-columns: repeat(6, 1fr); margin-bottom: 14px; padding: 0 14px; }
+.app { display: grid; place-items: center; height: 44px; border-radius: 14px; color: #fff; }
+.app > svg { grid-area: 1 / 1; }
+.app .sh { width: 38px; height: 38px; stroke-width: 1.3; opacity: .5; }
+.app > svg:not(.sh) { width: 15px; height: 15px; stroke-width: 2; transition: color .2s; }
+.app:hover .sh { transform: rotate(14deg) scale(1.08); opacity: 1; }
+.app[data-open] .sh { fill: rgba(255, 255, 255, .22); opacity: 1; }
+.app[aria-current] .sh { fill: #fff; stroke: #fff; opacity: 1; }
+.app[aria-current] > svg:not(.sh) { color: var(--ultra); }
+[data-working] .app[data-arg="agent"] .sh { stroke: var(--coral); opacity: 1; animation: m-spin 2.4s linear infinite; }
+[data-working] .app[data-arg="agent"][aria-current] .sh { fill: #fff; }
+
+.scroll { flex: 1; min-height: 0; padding: 0 10px 12px; overflow: auto; scrollbar-width: none; }
+.sec + .sec { margin-top: 16px; }
+.sec header { display: flex; align-items: center; justify-content: space-between; height: 36px; padding: 0 4px 0 12px; }
+.sec h2 { margin: 0; font-size: 13px; font-weight: 500; color: rgba(255, 255, 255, .72); }
+.add { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; color: #fff; transition: background .15s; }
+.add:hover { background: rgba(255, 255, 255, .16); }
+.add svg { width: 16px; height: 16px; stroke-width: 2; }
+.sec ul { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+
+.row { display: flex; align-items: center; min-width: 0; border-radius: 999px; transition: background .15s; }
+.row:hover { background: rgba(255, 255, 255, .11); }
+.hit { flex: 1; display: flex; align-items: center; gap: 12px; min-width: 0; height: 40px; padding: 0 14px 0 12px; border-radius: 999px; color: rgba(255, 255, 255, .88); text-align: left; }
+.hit span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hit em { flex: none; font-style: normal; font-size: 12px; color: rgba(255, 255, 255, .72); }
+.hit .sh { width: 18px; height: 18px; }
+.row:hover .sh { transform: rotate(14deg) scale(1.12); }
+.x { flex: none; display: none; place-items: center; width: 28px; height: 28px; margin-right: 6px; border-radius: 50%; color: inherit; }
+.x svg { width: 14px; height: 14px; stroke-width: 2; }
+.row:hover .x, .row:focus-within .x { display: grid; }
+.x:hover { background: rgba(255, 255, 255, .16); }
+/* where you are: the row turns to paper and its shape fills */
+.row[data-on] { background: #fff; color: var(--navy); }
+.row[data-on] .hit { color: var(--navy); font-weight: 500; }
+.row[data-on] .hit em { color: #4b4d78; }
+.row[data-on] .sh { fill: var(--c, var(--ultra)); stroke: var(--c, var(--ultra)); }
+.row[data-on] .x:hover { background: rgba(18, 19, 58, .08); }
+/* a chat's clover, in the list and beside the chat's name */
+:is(.row, .tm)[data-st="working"] .sh { fill: var(--coral); stroke: var(--coral); animation: m-spin 2.4s linear infinite; }
+:is(.row, .tm)[data-st="new"] .sh { fill: var(--butter); stroke: var(--butter); }
+
+.foot { display: flex; align-items: center; gap: 8px; padding: 8px 14px 14px; }
+.me { flex: 1; display: flex; align-items: center; gap: 10px; min-width: 0; height: 44px; padding: 0 12px 0 6px; border-radius: 999px; color: #fff; text-align: left; transition: background .15s; }
+.me:hover { background: rgba(255, 255, 255, .11); }
+.av { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--butter); color: var(--navy); font: 700 14px/1 var(--m-font); }
+.me span { display: grid; min-width: 0; font-size: 14px; font-weight: 500; line-height: 1.25; }
+.me small { font-size: 12px; font-weight: 400; color: rgba(255, 255, 255, .72); }
+.key { flex: none; height: 30px; padding: 0 11px; border-radius: 999px; background: rgba(255, 255, 255, .14); color: #fff; font-size: 12px; font-weight: 500; transition: background .15s; }
+.key:hover { background: rgba(255, 255, 255, .24); }
+
+/* ───────────── the paper ───────────── */
+.stage { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; min-height: 0; margin: 10px 10px 10px 0; overflow: hidden; border-radius: 28px; background: var(--m-bg); transition: background .3s; }
+[data-split] .stage { grid-template-columns: minmax(0, calc(var(--m-split) * 100%)) 1px minmax(0, 1fr); }
+.seam { position: relative; z-index: 2; background: var(--m-line); }
+html:not([data-split]) .seam { display: none; }
+.seam::before { content: ""; position: absolute; inset: 0 -7px; }
+.seam::after { content: ""; position: absolute; top: calc(50% - 22px); left: -2px; width: 5px; height: 44px; border-radius: 3px; background: var(--m-accent); opacity: 0; transition: opacity .15s; }
+.seam:hover::after, .seam:focus-visible::after, [data-dragging] .seam::after { opacity: 1; }
+.seam:focus-visible { outline: 0; }
+
+.pane { container: pane / inline-size; display: grid; grid-template: "ttl well tools" 64px "view view view" minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 480px) minmax(max-content, 1fr); align-items: center; column-gap: 12px; min-width: 0; min-height: 0; }
+/* The "low" row is empty and has no height until a side is narrow; then the address moves down into it. */
+.pane[data-app="browser"] { grid-template: "nav well tools" 64px "low low low" auto "view view view" minmax(0, 1fr) / minmax(max-content, 1fr) minmax(0, 560px) minmax(max-content, 1fr); }
+.pane[data-app="agent"] { grid-template: "ttl tools" 64px "view view" minmax(0, 1fr) "well well" auto / minmax(0, 1fr) auto; --m-bottom: 24px; }
+/* a narrow side: the buttons keep the first row and the address takes the next, at full width */
+@container pane (max-width: 540px) {
+  .pane[data-app="browser"] .well { grid-area: low; margin: 0 14px 8px; }
+  .status span { display: none; }
+  .status { padding: 0 9px; }
+}
+.nav { grid-area: nav; display: flex; gap: 2px; margin-left: 14px; }
+.ttl { grid-area: ttl; display: flex; align-items: center; gap: 12px; min-width: 0; margin: 0 0 0 22px; font-size: 16px; font-weight: 600; letter-spacing: -.005em; }
+.well { grid-area: well; }
+.tools { grid-area: tools; justify-self: end; display: flex; align-items: center; gap: 2px; margin-right: 14px; }
+.view { grid-area: view; align-self: stretch; }
+.pane[data-app="browser"] .ttl, .pane:not([data-app="browser"]) :is(.nav, .lead, .star), .pane:not([data-app="agent"]) :is(.clip, .model, .go) { display: none; }
+
+.ttl [data-ttl] { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tm { flex: none; display: grid; }
+.tm .sh { width: 20px; height: 20px; fill: var(--m-accent); stroke: var(--m-accent); }
+/* side by side: only the side you are on has a filled shape */
+.pane:not([data-focus]) :is(.tm, .lead) .sh { fill: none; }
+
+.ib { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; color: var(--m-ink2); transition: background .15s, color .15s; }
+.ib:hover:not(:disabled) { background: var(--m-fill); color: var(--m-ink); }
+.ib[aria-pressed="true"] { background: var(--m-fill); color: var(--m-accent); }
+
+.status { display: flex; align-items: center; gap: 8px; height: 36px; margin-right: 6px; padding: 0 14px 0 10px; border-radius: 999px; background: var(--m-fill); font-size: 13px; font-weight: 500; white-space: nowrap; }
+.status .sh { width: 18px; height: 18px; fill: var(--coral); stroke: var(--coral); animation: m-spin 2.4s linear infinite; }
+html:not([data-working]) .status, .pane[data-app="agent"] .status { display: none; }
+
+/* the one place you type */
+.well { display: flex; align-items: center; gap: 4px; min-width: 0; height: 44px; padding: 0 6px 0 16px; border-radius: 999px; background: var(--m-fill); transition: background .15s, box-shadow .15s; }
+/* The well wears the ring for its field, so the field does not draw a second one inside it. */
+.well:has(input:focus) { background: var(--m-pop); box-shadow: 0 0 0 2px var(--m-accent); }
+.well input { flex: 1; align-self: stretch; min-width: 0; text-overflow: ellipsis; outline: 0; }
+.lead { flex: none; display: grid; margin-right: 8px; }
+.lead .sh { width: 18px; height: 18px; fill: var(--c, var(--m-accent)); stroke: var(--edge, var(--m-accent)); }
+.lead .sh:not([style]) { stroke: var(--m-accent); }
+.in { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; color: var(--m-ink2); transition: background .15s, color .15s; }
+.in:hover { background: var(--m-line); color: var(--m-ink); }
+.in svg { width: 18px; height: 18px; }
+.star[aria-pressed="true"] { color: var(--m-ink); }
+.star[aria-pressed="true"] svg { fill: var(--butter); }
+.model { flex: none; height: 32px; padding: 0 12px; border-radius: 999px; font-size: 13px; font-weight: 500; color: var(--m-ink2); transition: background .15s, color .15s; }
+.model:hover { background: var(--m-line); color: var(--m-ink); }
+
+/* the Agent's field sits under the chat, and its button is a circle to send and a coral square to stop */
+.pane[data-app="agent"] .well { justify-self: center; width: min(100% - 32px, 720px); height: 56px; margin-bottom: 18px; padding: 0 8px 0 10px; border-radius: 28px; }
+.pane[data-app="agent"] .well input { padding-left: 6px; }
+.go { flex: none; display: grid; place-items: center; width: 40px; height: 40px; margin-left: 4px; border-radius: 50%; background: var(--m-accent); color: var(--m-on-accent); transition: border-radius .35s var(--m-spring), background .2s, opacity .2s, transform .15s; }
+.go:active { transform: scale(.94); }
+.go svg { stroke-width: 2.2; }
+.go svg + svg { display: none; fill: currentColor; }
+.pane:not([data-typed]):not([data-busy]) .go { opacity: .35; }
+.pane[data-busy]:not([data-typed]) .go { border-radius: 13px; background: var(--coral); color: var(--navy); }
+.pane[data-busy]:not([data-typed]) .go svg { display: none; }
+.pane[data-busy]:not([data-typed]) .go svg + svg { display: block; }
+
+@container pane (max-width: 620px) {
+  .status { padding: 0 9px; }
+  .status span { display: none; }
+  .pane:not([data-app="agent"]) [data-ttl] { display: none; }
+}
+@container pane (max-width: 400px) { .model { display: none; } }
+
+/* ───────────── what the paper shows ───────────── */
+.m-me { background: var(--me); color: #fff; }
+.m-fav { border-radius: 50%; }
+.m-row .sh { width: 18px; height: 18px; fill: var(--c, var(--m-accent)); stroke: var(--edge, var(--m-accent)); }
+button.m-row:hover .sh { transform: rotate(14deg) scale(1.12); }
+/* the step in progress is a turning clover */
+.m-step[data-s="doing"] .m-mark { border: 0; border-radius: 0; background: var(--coral); -webkit-mask: var(--clover) center / contain no-repeat; mask: var(--clover) center / contain no-repeat; animation: m-spin 2.4s linear infinite; }
+.m-step[data-s="doing"] em { color: var(--m-ink); }
+.m-step[data-s="done"] .m-mark { border-color: var(--m-accent); background: var(--m-accent); color: var(--m-on-accent); }
+
+.m-start { width: min(100% - 48px, 760px); }
+.m-start h1 { font-size: 44px; letter-spacing: -.03em; }
+.sites { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 4px; margin: 0 -6px 40px; }
+.site { display: grid; justify-items: center; gap: 10px; min-width: 0; padding: 12px 2px 10px; border-radius: 20px; font-size: 12.5px; color: var(--m-ink2); white-space: nowrap; transition: color .15s; }
+.site:hover { color: var(--m-ink); }
+.big { display: grid; place-items: center; }
+.big > * { grid-area: 1 / 1; }
+.big .sh { width: 60px; height: 60px; fill: var(--c); stroke: var(--edge); stroke-width: 1; }
+.big i { position: relative; color: #fff; font: 700 13px/1 var(--m-font); letter-spacing: .02em; }
+.site:hover .sh { transform: rotate(14deg) scale(1.08); }
+.site:active .sh { transform: rotate(14deg) scale(.96); }
+
+.hi { display: grid; width: 56px; margin-bottom: 20px; }
+.hi .sh { width: 56px; height: 56px; fill: var(--m-accent); stroke: var(--m-accent); stroke-width: 1; }
+.hi:hover .sh { transform: rotate(45deg); }
+
+@container (max-width: 560px) {
+  .m-start h1 { font-size: 30px; }
+  .sites { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+/* the toast stands clear of the Agent's field, in the middle of the paper */
+.m-toast { left: calc(272px + (100vw - 282px) / 2); bottom: 92px; }
+
+/* ───────────── a narrow window: the wall folds to a rail of shapes ───────────── */
+@media (max-width: 860px) {
+  .shell { grid-template-columns: 64px minmax(0, 1fr); }
+  .apps { grid-template-columns: 1fr; margin-bottom: 8px; padding: 0 10px; }
+  .app[data-tip]::after { top: 50%; left: calc(100% + 8px); translate: -4px -50%; }
+  .app[data-tip]:hover::after, .app[data-tip]:focus-visible::after { translate: 0 -50%; }
+  .scroll { padding: 0 10px 10px; }
+  .sec header { justify-content: center; padding: 0; }
+  .sec h2 { display: none; }
+  .sec header:not(:has(.add)) { height: 1px; margin: 4px 8px 10px; background: rgba(255, 255, 255, .2); }
+  .add[data-tip]::after { content: none; }
+  .hit { justify-content: center; padding: 0; }
+  .hit span, .hit em, .row .x, .row:hover .x, .row:focus-within .x { display: none; } /* closing a tab is in More */
+  .foot { flex-direction: column; padding: 8px 0 12px; }
+  .me { flex: none; padding: 0 6px; }
+  .me span, .key { display: none; }
+  .m-toast { left: calc(64px + (100vw - 74px) / 2); }
+}

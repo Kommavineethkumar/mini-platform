@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const store = new Map<string, unknown>();
 const request = vi.fn(async (_m: string, _p: string, _b?: unknown): Promise<any> => ({}));
 const clearStore = vi.fn(async (s: string) => ({ store: s, cleared: ["system"] }));
+const cap = vi.fn(async (_capability: string, _op: string, _args: unknown) => ({}));
 const closePage = vi.fn(async () => {});
 vi.mock("./webview", () => ({ wv: { clearStore } }));
 vi.mock("./pages", () => ({ closePage, ensurePage: vi.fn(async () => {}), hidePageNow: vi.fn(), navigate: vi.fn(), restoreScrollOnLoad: vi.fn(), scrollOf: vi.fn(async () => undefined), sleepTab: vi.fn() }));
@@ -16,6 +17,7 @@ vi.mock("./mini", () => ({
   openBrowserView: vi.fn(),
   mini: {
     on: () => () => {},
+    cap,
     request,
     kv: {
       get: async (k: string) => store.get(k),
@@ -37,7 +39,7 @@ const acme = { key: "prj-acme-1", projectId: "prj_acme", name: "Acme", createdAt
 const beta = { key: "prj-beta-1", projectId: "prj_beta", name: "Beta", createdAt: 2 };
 
 beforeEach(async () => {
-  store.clear(); request.mockClear(); clearStore.mockClear(); closePage.mockClear();
+  store.clear(); request.mockClear(); clearStore.mockClear(); closePage.mockClear(); cap.mockClear();
   store.set(KV.profiles, [acme, beta]);
   await P.loadProfiles();
   S.tabs.value = { tabs: [], groups: [], activeId: null, rev: 0 };
@@ -98,6 +100,22 @@ describe("clearing one project profile", () => {
   it("refuses anything that is not a project key", async () => {
     await expect(P.clearProfile("../personal")).rejects.toThrow(/not a project profile/);
     expect(clearStore).not.toHaveBeenCalled();
+  });
+
+  it("leaves tabs, history and the profile alone when clearing is unsupported", async () => {
+    const storeName = `project-${acme.key}`;
+    const tab = await openTab("https://site.test/", { profile: storeName });
+    const history = [{ url: "https://site.test/", title: "", visitedAt: 1, by: "you", profile: storeName }];
+    store.set(KV.history, history);
+    cap.mockRejectedValueOnce(new Error("Clearing a project profile is unavailable on this system."));
+
+    await expect(P.clearProfile(acme.key, { remove: true })).rejects.toThrow(/unavailable/);
+    expect(cap).toHaveBeenCalledWith("host.webview", "clearStore.check", { store: storeName });
+    expect(S.tabs.value.tabs.map((t) => t.id)).toContain(tab);
+    expect(closePage).not.toHaveBeenCalled();
+    expect(clearStore).not.toHaveBeenCalled();
+    expect(store.get(KV.history)).toEqual(history);
+    expect(store.get(KV.profiles)).toEqual([acme, beta]);
   });
 });
 

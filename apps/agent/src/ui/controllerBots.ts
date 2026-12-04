@@ -3,7 +3,10 @@ import { nextRun, scheduleExpression } from "../core/scheduler";
 // (Recipes routines) and schedule suggestion, their working state, and Save as recipe. The controller owns the chat and
 // run state these share and exposes each action under the same name (controller.ts).
 import type { Mini } from "@mini/sdk";
-import { BOT_LIMITS, isValidTimeZone } from "../core/bot-limits";
+import { type Drafted, type DraftedBot, type DraftModel, draftBotWith, draftInstructionsWith } from "../core/bot-drafting";
+import { type BotVersion, readBotHistory, recordBotVersion, restorePatch } from "../core/bot-history";
+import { BOT_LIMITS, BOT_NAME_MAX, isValidTimeZone, portableBotIdentity } from "../core/bot-limits";
+import { parseModelKey } from "../platform/common";
 import { clearBotState, readBotState } from "../core/bot-state";
 import {
   admitDeadLetterRetry, claimDeadLetterRetry, countLegacyDeadLetters, discardDeadLetter, getDeadLetter, importLegacyDeadLetters, listDeadLetters, listPendingTriggerIdempotency, parseTriggerPayload, reconcileDeadLetterRetry,
@@ -12,18 +15,27 @@ import {
 } from "../core/bot-engine";
 import { errMessage, type TurnResult } from "../core/loop";
 import { type AgentStore, K, convSummary, titleFrom } from "../core/store";
-import type { BotHandoffRule, BotTrigger, Conversation, DeadLetterEntry, KvStore, Recipe, Run, RunOptions } from "../core/types";
+import type { BotHandoffRule, BotIdentity, BotPastChat, BotPastChatSummary, BotTrigger, Conversation, DeadLetterEntry, KvStore, Recipe, Run, RunOptions, RunSummary } from "../core/types";
 import { DEFAULT_CHECKIN_PROMPT, LOCK_QUIET_MS, MAX_SHOWN_RECONCILE, botExtras, lockAt, routinesFor, scheduleSuggestion, scheduleArgsFromHint, type BotConfig, type BotExtrasInput, type BotStatus } from "./bot";
+import { freshRefusalText } from "./bots/pastChatWords";
+import { HANDOFF_SOURCE } from "./bots/startedWork";
 import { toast } from "./common";
+import { botPictureSrc, readBotPicture } from "./images";
 import { registerBotSchedules } from "./controllerSchedules";
 import { zoneOffsetMinutes as zoneOffset } from "../core/bot-schedules";
-import type { RoutinesState, SavedRecipe, UiState } from "./uiState";
+import type { BotPicture, RoutinesState, SavedRecipe, StartedRun, UiState } from "./uiState";
 
 /** The person's words a release may need (see `AgentStore.recoverBotLock`). */
+/** What a retry of an undelivered run came to: the run went through, it failed again, or what it did is not known. */
+export type RetryOutcome = { status: "delivered" } | { status: "failed" | "unknown"; reason: string };
+
+/** What making a schedule came to. `field` names the input at fault when the failure is about one of them. */
+export type ScheduleOutcome = { status: "created" | "waiting"; message: string } | { status: "failed"; message: string; field?: "timeZone" };
+
 export type RecoverBotOptions = { holderStopped?: boolean; resolvedRequests?: readonly string[]; reconciled?: boolean };
 
 type BotExtras = BotExtrasInput;
-const V2_KEYS = ["persona", "fallbackModel", "thinking", "maxSteps", "tokenBudget", "maxRunsPerHour", "circuitThreshold", "skills", "triggers", "handoffs"] as const satisfies readonly (keyof BotConfig)[];
+const V2_KEYS = ["persona", "fallbackModel", "thinking", "maxSteps", "tokenBudget", "maxRunsPerHour", "circuitThreshold", "skills", "triggers", "handoffs", "identity"] as const satisfies readonly (keyof BotConfig)[];
 
 /** The Recipes id of a run's recipe: its title as a slug and a short tag of the run, so saving the run again updates it. */
 export function recipeIdFor(runId: string, title: string): string {
@@ -32,6 +44,8 @@ export function recipeIdFor(runId: string, title: string): string {
   for (const ch of runId) h = (Math.imul(h, 31) + ch.charCodeAt(0)) >>> 0;
   return `${slug}-${h.toString(36)}`.slice(0, 48);
 }
+
+/** How a run names the bot that handed it over: this prefix, then that bot's id. */
 
 /** What the bot actions use of the view's controller. */
 export interface BotHost {
@@ -49,6 +63,8 @@ export interface BotHost {
   patchConv(id: string, patch: Parameters<AgentStore["updateConversation"]>[1]): Promise<void>;
   /** Run one turn in a bot's chat with the view's run options (and `extra` over them), outside the chat's session. */
   runBotTurn(convId: string, text: string, extra: Partial<RunOptions>, onRun?: (run: Run) => void, signal?: AbortSignal): Promise<TurnResult>;
+  /** The app's one-off model call (no run, no tools, nothing saved): what a draft is asked through. */
+  complete: DraftModel["complete"];
 }
 
 /** Minutes a time zone is ahead of UTC right now. The device's own offset when the zone cannot be read. */
@@ -60,6 +76,11 @@ export class BotActions {
   private playAbort: AbortController | undefined;
   /** The bot whose dead letters were loaded last (undefined: every bot's). */
   private deadLetterScope: string | undefined;
+  /** Bots whose picture is being read right now, so a list that changes twice does not read it twice. */
+  private picturesLoading = new Set<string>();
+  /** The read of handed-over runs that is going, and whether another was asked for meanwhile. */
+  private startedLoading: Promise<void> | undefined;
+  private startedAgain = false;
 
   constructor(private readonly h: BotHost) {}
 
@@ -79,12 +100,12 @@ export class BotActions {
   /**
    * A bot is a named persistent conversation, using the same permissions and agent runtime as chat. `extras` sets how much
    * it may do (never more than the person's agent mode allows), the model it runs with (and the fast one for scheduled
-   * check-ins) and the actions it may use.
+   * check-ins) and the actions it may use. Opens the new bot's chat and returns its id.
    */
   async createBot(name: string, role = "Assistant", instructions = "", extras: BotExtras & { suggest?: { when: string; prompt: string } } = {}) {
     const { h } = this;
     const title = name.trim();
-    if (!title || title.length > 80) throw new Error("Enter a name of up to 80 characters.");
+    if (!title || title.length > BOT_NAME_MAX) throw new Error(`Enter a name of up to ${BOT_NAME_MAX} characters.`);
     if (role.length > BOT_LIMITS.role || instructions.length > BOT_LIMITS.instructions) throw new Error("Role or instructions are too long.");
     const now = Date.now();
     const conv: Conversation = { id: `conv_${crypto.randomUUID()}`, bot: true, botRole: role.trim(), botInstructions: instructions.trim(), title, titleSet: true, createdAt: now, updatedAt: now, items: [], history: [], ...botExtras(extras) };
@@ -97,13 +118,268 @@ export class BotActions {
     h.set({ convs: await h.store.listConversations(), ...(extras.suggest ? { botSuggestion: { convId: conv.id, ...extras.suggest } } : {}) });
     await h.open(conv.id);
     h.announce();
+    return conv.id;
   }
 
   async configureBot(id: string, role: string, instructions: string, extras?: BotExtras) {
     if (role.length > BOT_LIMITS.role || instructions.length > BOT_LIMITS.instructions) throw new Error("Role or instructions are too long.");
-    const prior = extras && "triggers" in extras ? (await this.h.store.getConversation(id))?.botTriggers : undefined;
-    await this.h.patchConv(id, { botRole: role.trim(), botInstructions: instructions.trim(), ...(extras ? botExtras(extras, true, prior) : {}) });
+    const was = await this.h.store.getConversation(id);
+    const prior = extras && "triggers" in extras ? was?.botTriggers : undefined;
+    await this.saveKept(id, was, { botRole: role.trim(), botInstructions: instructions.trim(), ...(extras ? botExtras(extras, true, prior) : {}) });
     this.h.announce();
+  }
+
+  /**
+   * Write a change to who a bot is or how it behaves, then keep the version (core/bot-history.ts). `was` is the bot as
+   * read just before. The save is what the person asked for, so history failing never fails it: the next save finds
+   * the bot ahead of the list and puts this one in then.
+   */
+  private async saveKept(id: string, was: Conversation | undefined, patch: Parameters<BotHost["patchConv"]>[1], restoredFrom?: number): Promise<void> {
+    await this.h.patchConv(id, patch);
+    if (!was?.bot) return;
+    try {
+      const now = await this.h.store.getConversation(id);
+      if (now) this.showHistory(id, await recordBotVersion(this.h.kv, id, was, now, Date.now(), restoredFrom));
+    } catch { /* the save stands; see above */ }
+  }
+
+  /** Put a bot's kept versions in the view, so every screen that lists them follows a save made anywhere. */
+  private showHistory(id: string, list: readonly BotVersion[]): void {
+    this.h.set({ botHistory: { ...this.h.state.botHistory, [id]: list } });
+  }
+
+  /** Read a bot's kept versions into the view, newest first. Throws when they cannot be read, so the list can say so. */
+  async loadBotHistory(id: string): Promise<void> {
+    this.showHistory(id, await readBotHistory(this.h.kv, id));
+  }
+
+  /**
+   * Put a kept version back: its name and every setting a version holds, in one write. The restore is itself a new
+   * version, so it can be undone. The picture, schedules, triggers and handoffs stay as they are now.
+   */
+  async restoreBotVersion(id: string, at: number): Promise<void> {
+    const was = await this.h.store.getConversation(id);
+    if (!was?.bot) throw new Error("Only a bot has a history.");
+    const version = (await readBotHistory(this.h.kv, id)).find((v) => v.at === at);
+    if (!version) throw new Error("That version is no longer kept. Nothing was changed.");
+    await this.saveKept(id, was, restorePatch(version, !!was.botIdentity?.look?.picture), version.at);
+    this.h.announce();
+  }
+
+  // ---------------------------------------------------------------- a bot's past chats ("Start fresh")
+
+  /** Put a bot's filed chats in the view, so the profile's list follows a fresh start made from the header. */
+  private showPast(id: string, list: readonly BotPastChatSummary[]): void {
+    this.h.set({ botPast: { ...this.h.state.botPast, [id]: list } });
+  }
+
+  /** Read a bot's filed chats into the view, newest first. Throws when they cannot be read, so the list can say so. */
+  async loadBotPastChats(id: string): Promise<void> {
+    this.showPast(id, await this.h.store.listBotPastChats(id));
+  }
+
+  /**
+   * File a bot's chat and leave it an empty one (`AgentStore.startBotFresh`). The bot stays the bot it was: one id, its
+   * settings, identity, memory, schedules and mail. Throws with the reason in words when the bot cannot be started
+   * fresh now (a run of its own here counts, before storage is asked); nothing is changed then.
+   */
+  async startBotFresh(id: string): Promise<BotPastChatSummary> {
+    const { h } = this;
+    const name = h.state.convs.find((x) => x.id === id)?.title.trim() || "This bot";
+    if (h.state.sessions[id]?.running) throw new Error(freshRefusalText("running", name));
+    const r = await h.store.startBotFresh(id);
+    if (!r.ok) throw new Error(freshRefusalText(r.reason, name));
+    h.set({ convs: await h.store.listConversations() });
+    // The chat is filed whether or not its list can be read back now; the profile reads it again when it opens.
+    await this.loadBotPastChats(id).catch(() => undefined);
+    if (h.state.conv?.id === id) await h.open(id);
+    h.announce();
+    return r.past;
+  }
+
+  /** One filed chat in full, with the runs its thread names, for reading. Undefined when it is no longer kept. */
+  async readBotPastChat(id: string, pastId: string): Promise<{ chat: BotPastChat; runs: Record<string, Run> } | undefined> {
+    const chat = await this.h.store.getBotPastChat(id, pastId);
+    if (!chat) return undefined;
+    const ids = chat.items.flatMap((it) => (it.kind === "run" ? [it.runId] : []));
+    const runs: Record<string, Run> = {};
+    for (let i = 0; i < ids.length; i += 8) {
+      await Promise.all(ids.slice(i, i + 8).map(async (runId) => {
+        const run = await this.h.store.getRun(runId);
+        if (run) runs[runId] = run;
+      }));
+    }
+    return { chat, runs };
+  }
+
+  /** Delete one filed chat with its runs and file copies. One that is already gone only leaves the list. */
+  async deleteBotPastChat(id: string, pastId: string): Promise<void> {
+    await this.h.store.deleteBotPastChat(id, pastId);
+    await this.loadBotPastChats(id);
+    this.h.announce();
+  }
+
+  /**
+   * Save a bot's profile: its name and its identity (tagline, about, first words, look) in one write, so a refusal
+   * leaves both as they were. The identity is replaced whole, except for whether the bot has a picture: that stays as
+   * its record says, because the picture has its own actions.
+   */
+  async saveBotProfile(id: string, name: string, identity: BotIdentity): Promise<void> {
+    const title = name.replace(/\s+/g, " ").trim();
+    if (!title || title.length > BOT_NAME_MAX) throw new Error(`Enter a name of up to ${BOT_NAME_MAX} characters.`);
+    const conv = await this.h.store.getConversation(id);
+    if (!conv?.bot) throw new Error("Only a bot has a profile.");
+    const kept = portableBotIdentity(identity, !!conv.botIdentity?.look?.picture) ?? {};
+    await this.saveKept(id, conv, { title, titleSet: true, ...botExtras({ identity: kept }, true) });
+    this.h.announce();
+  }
+
+  // ---------------------------------------------------------------- a bot's own picture
+
+  /**
+   * Give a bot a picture of its own, drawn in place of its artwork. The file is cut square and made small here
+   * (`readBotPicture`), kept under the bot's picture key, and the bot's record only says it has one. The record is
+   * changed like any other Studio edit, so a bot in the middle of a run refuses; then the key is put back as it was
+   * and nothing is half done.
+   */
+  async setBotPicture(id: string, file: Blob): Promise<void> {
+    if (!(await this.h.store.getConversation(id))?.bot) throw new Error("Only a bot can be given a picture.");
+    await this.keepBotPicture(id, await readBotPicture(file));
+  }
+
+  /**
+   * Give bot `to` a copy of bot `from`'s picture, under `to`'s own key, so each bot's picture is deleted with that bot
+   * alone. False, and nothing is changed, when `from` has no picture that can be shown.
+   */
+  async copyBotPicture(from: string, to: string): Promise<boolean> {
+    const src = botPictureSrc(await this.h.kv.get<unknown>(K.botPicture(from)));
+    if (!src) return false;
+    await this.keepBotPicture(to, src);
+    return true;
+  }
+
+  /** Store `src` as a bot's picture and have its record say so; the key is put back as it was if the record refuses. */
+  private async keepBotPicture(id: string, src: string): Promise<void> {
+    const { h } = this;
+    const conv = await h.store.getConversation(id);
+    if (!conv?.bot) throw new Error("Only a bot can be given a picture.");
+    const key = K.botPicture(id);
+    const before = await h.kv.get<unknown>(key);
+    await h.kv.set(key, src);
+    try {
+      if (!conv.botIdentity?.look?.picture) await h.patchConv(id, { botIdentity: portableBotIdentity(conv.botIdentity ?? {}, true) });
+      if (!(await h.store.getConversation(id))?.botIdentity?.look?.picture) throw new Error("That bot is no longer here.");
+    } catch (e) {
+      await (before === undefined ? h.kv.delete?.(key) : h.kv.set(key, before))?.catch(() => undefined);
+      throw e;
+    }
+    h.set({ botPictures: { ...h.state.botPictures, [id]: { src } } });
+    h.announce();
+  }
+
+  /** Take a bot's picture away: its record stops saying it has one, then the picture is deleted. Its artwork is drawn again. */
+  async clearBotPicture(id: string): Promise<void> {
+    const { h } = this;
+    const conv = await h.store.getConversation(id);
+    if (conv?.botIdentity?.look?.picture) await h.patchConv(id, { botIdentity: portableBotIdentity(conv.botIdentity) });
+    await h.kv.delete?.(K.botPicture(id));
+    this.forgetBotPicture(id);
+    h.announce();
+  }
+
+  /** A bot left this view (deleted): its picture goes with it. */
+  forgetBotPicture(id: string): void {
+    if (!(id in this.h.state.botPictures)) return;
+    const { [id]: _gone, ...rest } = this.h.state.botPictures;
+    this.h.set({ botPictures: rest });
+  }
+
+  /** The model a draft is asked of: the one named (a bot's own), else the composer's. None when no model is set up. */
+  private draftModel(key: string | undefined): DraftModel | undefined {
+    const k = key?.trim() || this.h.state.model;
+    return k ? { ...parseModelKey(k), complete: this.h.complete } : undefined;
+  }
+
+  /** "Describe your bot": the create form's fields from a sentence or two. One model call; nothing is saved. */
+  draftBot(description: string, o: { model?: string; signal?: AbortSignal } = {}): Promise<Drafted<DraftedBot>> {
+    return draftBotWith(this.draftModel(o.model), description, o.signal);
+  }
+
+  /** "Write the instructions for me": full instructions from a role or a goal. One model call; nothing is saved. */
+  draftInstructions(about: Parameters<typeof draftInstructionsWith>[1], o: { model?: string; signal?: AbortSignal } = {}): Promise<Drafted<string>> {
+    return draftInstructionsWith(this.draftModel(o.model), about, o.signal);
+  }
+
+  /**
+   * Read the runs bots handed to other bots, grouped by the bot that handed them over. A run still marked as going
+   * is read whole for its owner's last report, so a view can tell one that nobody is running any more. The view's
+   * list is replaced only when it differs, so a quiet poll redraws nothing. Nothing is read while the list has no bot,
+   * and a call made while one is reading waits for that one and reads once more after it.
+   */
+  loadBotStarted(): Promise<void> {
+    if (this.startedLoading) { this.startedAgain = true; return this.startedLoading; }
+    const once = async (): Promise<void> => {
+      do { this.startedAgain = false; await this.readBotStarted(); } while (this.startedAgain && !this.disposed);
+    };
+    const loading = once().finally(() => { this.startedLoading = undefined; });
+    this.startedLoading = loading;
+    return loading;
+  }
+
+  private async readBotStarted(): Promise<void> {
+    const { h } = this;
+    if (!h.state.convs.some((c) => c.bot)) {
+      if (Object.keys(h.state.botStarted).length) h.set({ botStarted: {} });
+      return;
+    }
+    const listed = (await h.store.listRuns().catch((): RunSummary[] => [])).filter((r) => !r.dryRun && r.triggerSource?.startsWith(HANDOFF_SOURCE));
+    const read = await Promise.all(listed.map(async (r): Promise<[string, StartedRun]> => {
+      const going = r.status === "running" || r.status === "waiting";
+      const whole = going ? await h.store.getRun(r.id).catch(() => undefined) : undefined;
+      const beatAt = whole?.resume?.heartbeatAt;
+      return [(r.triggerSource ?? "").slice(HANDOFF_SOURCE.length), {
+        id: r.id, conversationId: r.conversationId, title: r.title, status: whole?.status ?? r.status, startedAt: r.startedAt,
+        ...((whole?.endedAt ?? r.endedAt) !== undefined ? { endedAt: whole?.endedAt ?? r.endedAt } : {}),
+        ...(beatAt !== undefined ? { beatAt } : {}),
+      }];
+    }));
+    if (this.disposed) return;
+    const botStarted: Record<string, StartedRun[]> = {};
+    for (const [from, run] of read) botStarted[from] = [...(botStarted[from] ?? []), run];
+    if (JSON.stringify(botStarted) !== JSON.stringify(h.state.botStarted)) h.set({ botStarted });
+  }
+
+  /**
+   * Read the pictures of the listed bots whose record says they have one and this view has not read yet (`again`: read
+   * them all once more, for a picture changed in another view), and drop those of bots that no longer have one. A
+   * picture that cannot be read right now keeps what the view had.
+   */
+  async loadBotPictures(again = false): Promise<void> {
+    const { h } = this;
+    const marked = () => new Set(h.state.convs.filter((c) => c.bot && c.botIdentity?.look?.picture).map((c) => c.id));
+    const wanted = [...marked()].filter((id) => !this.picturesLoading.has(id) && (again || !(id in h.state.botPictures)));
+    for (const id of wanted) this.picturesLoading.add(id);
+    const read = await Promise.all(wanted.map(async (id) => {
+      try {
+        return { id, src: botPictureSrc(await h.kv.get<unknown>(K.botPicture(id))) };
+      } catch {
+        return { id, failed: true };
+      } finally {
+        this.picturesLoading.delete(id);
+      }
+    }));
+    if (this.disposed) return;
+    const still = marked();
+    const next: Record<string, BotPicture> = {};
+    for (const [id, pic] of Object.entries(h.state.botPictures)) if (still.has(id)) next[id] = pic;
+    for (const r of read) {
+      if (!still.has(r.id) || r.failed) continue;
+      if (r.src) next[r.id] = { src: r.src };
+      else delete next[r.id];
+    }
+    const had = h.state.botPictures;
+    const same = Object.keys(next).length === Object.keys(had).length && Object.entries(next).every(([id, pic]) => had[id]?.src === pic.src);
+    if (!same) h.set({ botPictures: next });
   }
 
   /**
@@ -212,14 +488,17 @@ export class BotActions {
 
   // ---------------------------------------------------------------- what a bot keeps between check-ins (`bot_state_set`)
 
-  /** The open bot's saved working state (cursors, what it already reported), or undefined when it has none. */
+  /**
+   * The open bot's saved working state (cursors, what it already reported), or undefined when it has none. Throws when
+   * the state cannot be read or is not readable as JSON: that is not the same as having none.
+   */
   async getBotState(convId: string): Promise<Record<string, unknown> | undefined> {
-    const raw = await readBotState(this.h.kv, convId).catch(() => undefined);
+    const raw = await readBotState(this.h.kv, convId);
     let v: unknown;
     try {
       v = raw === undefined ? undefined : JSON.parse(raw);
     } catch {
-      return undefined;
+      throw new Error("What it keeps is saved in a form Mini cannot read.");
     }
     return v && typeof v === "object" && !Array.isArray(v) && Object.keys(v).length ? (v as Record<string, unknown>) : undefined;
   }
@@ -327,19 +606,23 @@ export class BotActions {
 
   /**
    * Give a bot a schedule made in Bot Studio (`scheduleFromDraft`): a Recipes routine that messages it. Without Recipes
-   * the schedule is kept on the bot as a trigger and runs through the in-app scheduler. False (with the reason in the
-   * responsibilities' error when the bot is open) when neither worked.
+   * the schedule is kept on the bot as a trigger and runs through the in-app scheduler. It answers with what happened
+   * (`ScheduleOutcome`): made, waiting for the host's approval, or failed with the reason (also in the responsibilities'
+   * error when the bot is open).
    */
-  async createCustomSchedule(convId: string, args: Record<string, unknown>, whenLabel: string, prompt: string, timeZone?: string): Promise<boolean> {
+  async createCustomSchedule(convId: string, args: Record<string, unknown>, whenLabel: string, prompt: string, timeZone?: string): Promise<ScheduleOutcome> {
     const { h } = this;
     // A schedule read in a named zone: Recipes takes that zone's offset now, and the trigger keeps the zone's name.
-    const tz = timeZone?.trim() && isValidTimeZone(timeZone) ? timeZone.trim() : undefined;
+    // A zone Mini does not know is refused here, before anything is made, never swapped for this device's zone.
+    const askedZone = timeZone?.trim();
+    if (askedZone && !isValidTimeZone(askedZone)) return { status: "failed", message: `Mini does not know the time zone "${askedZone}". Pick one from the list, or use this device's time zone.`, field: "timeZone" };
+    const tz = askedZone || undefined;
     const tzOffsetMinutes = tz ? zoneOffsetMinutes(tz) : -new Date().getTimezoneOffset();
     const open = h.state.conv;
     const conv = open?.id === convId ? open : await h.store.getConversation(convId).catch(() => undefined);
-    if (!conv?.bot) return false;
+    if (!conv?.bot) return { status: "failed", message: "That bot is no longer here." };
     const mine = () => (h.state.routines?.convId === convId ? h.state.routines : undefined);
-    if (mine()?.busy) return false;
+    if (mine()?.busy) return { status: "failed", message: "Wait for the other change to this bot's schedules to finish." };
     const when = whenLabel.replace(/\s+/g, " ").trim().slice(0, 80) || "Custom schedule";
     const text = prompt.trim() || DEFAULT_CHECKIN_PROMPT;
     const base: RoutinesState = mine() ?? { convId, loading: false, available: true, list: [] };
@@ -350,11 +633,14 @@ export class BotActions {
     let notice: string | undefined;
     let error: string | undefined;
     let noRecipes = false;
+    let waiting = false;
     try {
       const res = await h.mini.invoke("recipes.routine.create.v1", { label: conv.title, conversationId: conv.id, prompt: text, mode: conv.botMode ?? "ask", tzOffsetMinutes, ...(tz ? { timeZone: tz } : {}), ...args });
       if (res.status === "ok") notice = `Schedule on: ${when}. ${conv.title} checks in on its own while Mini is open.`;
-      else if (res.status === "pending") notice = "Waiting for your OK in Requests to turn on the schedule.";
-      else if (res.error?.code === "not_found") noRecipes = true;
+      else if (res.status === "pending") {
+        waiting = true;
+        notice = "Waiting for your OK in Requests to turn on the schedule.";
+      } else if (res.error?.code === "not_found") noRecipes = true;
       else error = res.error?.message ?? "Recipes did not allow that.";
     } catch (e) {
       if ((e as { code?: string })?.code === "not_found") noRecipes = true;
@@ -376,7 +662,8 @@ export class BotActions {
     say({ busy: undefined, notice, error });
     if (!noRecipes) await this.loadRoutines(convId);
     if (notice) toast(h, notice);
-    return !error;
+    if (error) return { status: "failed", message: error };
+    return { status: waiting ? "waiting" : "created", message: notice ?? "" };
   }
 
   // ---------------------------------------------------------------- playground, circuit breaker, dead letters
@@ -452,11 +739,16 @@ export class BotActions {
    */
   async loadDeadLetters(convId?: string): Promise<void> {
     this.deadLetterScope = convId;
+    let unreadable: string | undefined;
     const [list, legacy] = await Promise.all([
-      listDeadLetters(this.h.kv, { ...(convId ? { conversationId: convId } : {}), limit: 200 }).catch((): DeadLetterEntry[] => []),
+      listDeadLetters(this.h.kv, { ...(convId ? { conversationId: convId } : {}), limit: 200 }).catch((e): DeadLetterEntry[] | undefined => {
+        unreadable = errMessage(e);
+        return undefined;
+      }),
       countLegacyDeadLetters(this.h.kv).catch(() => this.h.state.legacyDeadLetters ?? 0),
     ]);
-    if (this.deadLetterScope === convId) this.h.set({ deadLetters: list, legacyDeadLetters: legacy });
+    // A list that could not be read keeps what was last loaded and says why (`deadLettersError`); it is never taken for none.
+    if (this.deadLetterScope === convId) this.h.set({ ...(list ? { deadLetters: list } : {}), deadLettersError: unreadable, legacyDeadLetters: legacy });
   }
 
   /**
@@ -495,9 +787,10 @@ export class BotActions {
    * Send a failed bot run's message to its bot again, once: the entry is claimed for this retry atomically (another view
    * or worker retrying it at the same time is refused), fenced to the run under the bot's claim, and settled only while
    * this retry still owns it (a discard meanwhile stands). Resolved only when the run ended well; a stopped or failed
-   * run waits again; a run whose outcome is unknown stays `retrying` for the person to reconcile.
+   * run waits again; a run whose outcome is unknown stays `retrying` for the person to reconcile. It says which of
+   * those happened (`RetryOutcome`), so a retry that failed again is never reported as delivered.
    */
-  async retryDeadLetter(id: string): Promise<void> {
+  async retryDeadLetter(id: string): Promise<RetryOutcome> {
     const { h } = this;
     const entry = await getDeadLetter(h.kv, id);
     if (!entry) throw new Error("That failed run is no longer kept.");
@@ -518,6 +811,7 @@ export class BotActions {
     };
     let result: TurnResult | undefined;
     let failure: unknown;
+    let outcome: RetryOutcome = { status: "failed", reason: "The run did not start." };
     try {
       result = await h.runBotTurn(entry.conversationId, entry.prompt, { triggerSource: `deadletter:${entry.id}`, admission });
     } catch (e) {
@@ -532,6 +826,7 @@ export class BotActions {
         const unknown = result?.botOutcomeUnknown === true || (failure as { botAmbiguous?: boolean } | undefined)?.botAmbiguous === true;
         const reason = failure ? errMessage(failure) : run?.status === "stopped" ? "The retry was stopped before it finished." : run?.error ?? `The run ended as ${run?.status ?? "failed"}.`;
         const runInfo = run ? { lastRunId: run.id } : {};
+        outcome = unknown ? { status: "unknown", reason } : !failure && run?.status === "done" ? { status: "delivered" } : { status: "failed", reason };
         await settleRetryingDeadLetter(h.kv, id, unknown
           ? { attempts: entry.attempts + 1, ...runInfo, outcomeUnknown: { at: Date.now(), ...(run ? { runId: run.id } : {}), error: reason.slice(0, 2000) } }
           : !failure && run?.status === "done"
@@ -543,6 +838,7 @@ export class BotActions {
       h.announce();
     }
     if (failure) throw failure;
+    return outcome;
   }
 
   async discardDeadLetter(id: string): Promise<void> {

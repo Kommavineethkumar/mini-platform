@@ -44,16 +44,35 @@ const listeners = new Set<(p: MotionPref) => void>();
 /** Called whenever a preference is applied. Returns an unsubscribe function. */
 export function onMotion(f: (p: MotionPref) => void): () => void { listeners.add(f); return () => listeners.delete(f); }
 
-// Apply the stored preference at load, and follow the shell's `{type: "motion", motion}` message in app frames.
+/**
+ * Mark this document as hidden (<html data-frame="hidden">) or shown, so tokens.css can stop loops nobody can see.
+ * A frame the shell keeps alive off screen still reports itself visible, so the shell's word is needed too.
+ */
+export function applyFrameHidden(hidden: boolean, doc: Document | undefined = typeof document === "undefined" ? undefined : document): void {
+  let el: HTMLElement | undefined;
+  try { el = doc?.documentElement; } catch { el = undefined; }
+  if (!el || typeof el.setAttribute !== "function") return;
+  if (hidden) el.setAttribute("data-frame", "hidden"); else el.removeAttribute("data-frame");
+}
+
+// Apply the stored preference at load, and follow the shell's `{type: "motion", motion}` and
+// `{type: "visibility", visible}` messages in app frames.
 // Guarded so importing the kit never touches a missing or stubbed DOM (tests, workers, SSR).
 function init(): void {
   if (typeof window === "undefined" || typeof document === "undefined" || typeof window.addEventListener !== "function") return;
   try {
     applyMotion(getMotion());
+    // Hidden when the shell says so, or when the whole window is (a background tab, a minimised window).
+    let shellHidden = false;
+    const mark = () => applyFrameHidden(shellHidden || document.visibilityState === "hidden");
     window.addEventListener("message", (e: MessageEvent) => {
-      const d = e.data as { type?: string; motion?: unknown } | null;
-      if (d && d.type === "motion" && isPref(d.motion) && e.source === window.parent && window.parent !== window) applyMotion(d.motion);
+      const d = e.data as { type?: string; motion?: unknown; visible?: unknown } | null;
+      if (!d || e.source !== window.parent || window.parent === window) return;
+      if (d.type === "motion" && isPref(d.motion)) applyMotion(d.motion);
+      else if (d.type === "visibility" && typeof d.visible === "boolean") { shellHidden = !d.visible; mark(); }
     });
+    if (typeof document.addEventListener === "function") document.addEventListener("visibilitychange", mark);
+    mark();
   } catch { /* no usable DOM: the preference is applied when the shell calls setMotion */ }
 }
 init();

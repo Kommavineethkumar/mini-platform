@@ -3,14 +3,20 @@ import { Button, Checkbox, Icon, IconButton, Pill, Popover, Skeleton, ago } from
 import { createPortal } from "preact/compat";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Conversation, ConversationSummary, ConvItem, RunCheckpoint } from "../core/types";
-import { readSettings } from "../core/settings";
 import { MAIN_BRANCH_ID } from "../core/branch";
-import type { ChatFilter, Controller, DeletePreview, RestoreFilesResult, UiState } from "./controller";
-import { botWorking } from "./bot";
-import { BotAvatar, BotPresence, BotSettingsSheet, BotStudioModal, NewBotSheet, QuietChecks, RecoveryBanner, Responsibilities } from "./BotStudio";
+import type { ChatFilter, Controller, RestoreFilesResult, UiState } from "./controller";
+import { BotFace } from "./BotFace";
+import { BotSettingsSheet, BotStudioModal, QuietChecks, RecoveryBanner, Responsibilities } from "./BotStudio";
+import { BotCreateSheet } from "./bots/Create";
+import { BotsHome, HeroBots } from "./bots/Home";
+import { BotHeader } from "./bots/Header";
+import { BotProfileModal } from "./bots/ProfileSheet";
+import { BotWorking } from "./bots/Working";
+import { BotTurn, BotWelcome, botActor, botName } from "./bots/Thread";
 import { CommandPalette } from "./CommandPalette";
 import { inShell } from "./common";
 import { IMODE_INFO, type HeroStarter } from "./Composer";
+import { DeleteConfirm } from "./DeleteConfirm";
 import { DitherBackdrop } from "./DitherBackdrop";
 import { Inspector } from "./Inspector";
 import { imageSrc } from "./images";
@@ -217,9 +223,8 @@ type RowMenuState = { id: string; kind: "menu" | "project" | "delete" } | undefi
 
 function RowMenu({ c, s, cv, kind, onKind, onClose, running, anchor }: { c: Controller; s: UiState; cv: ConversationSummary; kind: "menu" | "project" | "delete"; onKind: (k: "menu" | "project" | "delete") => void; onClose: () => void; running: boolean; anchor: HTMLDivElement | null }) {
   const ref = useRef<HTMLDivElement>(null);
-  const [preview, setPreview] = useState<DeletePreview | undefined>();
-  const [forgetMemory, setForgetMemory] = useState(readSettings(c.mini.settings).memoryConfig.forgetWithChat);
-  const [deleteFiles, setDeleteFiles] = useState(false);
+  // Counts the delete confirmation's loads: what it lists changes its height, so the menu is placed again.
+  const [loaded, setLoaded] = useState(0);
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el || !anchor) return;
@@ -227,7 +232,7 @@ function RowMenu({ c, s, cv, kind, onKind, onClose, running, anchor }: { c: Cont
     const box = el.getBoundingClientRect();
     el.style.left = `${Math.max(4, Math.min(window.innerWidth - box.width - 4, a.right - box.width))}px`;
     el.style.top = `${Math.max(4, Math.min(window.innerHeight - box.height - 4, a.bottom))}px`;
-  }, [anchor, kind, preview, s.contexts]);
+  }, [anchor, kind, loaded, s.contexts]);
   useEffect(() => {
     (ref.current?.querySelector("button, input") as HTMLElement | null)?.focus();
     const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -236,28 +241,10 @@ function RowMenu({ c, s, cv, kind, onKind, onClose, running, anchor }: { c: Cont
   }, [kind]);
   useEffect(() => {
     if (kind === "project" && s.contexts === null) void c.loadContexts();
-    if (kind === "delete") void c.deletePreview(cv.id).then(setPreview).catch(() => setPreview({ learned: [], removable: [], kept: [] }));
   }, [kind]);
   const done = (fn: () => unknown) => () => {
     void fn();
     onClose();
-  };
-  const del = async () => {
-    onClose();
-    let r: Awaited<ReturnType<Controller["remove"]>>;
-    try { r = await c.remove(cv.id, { forgetMemory, deleteFiles }); }
-    catch (e) {
-      c.mini.ui.toast(`Could not delete chat: ${e instanceof Error ? e.message : String(e)}. Retry deletion if cleanup started.`);
-      return;
-    }
-    const bits = [r.forgotten ? `forgot ${r.forgotten} note${r.forgotten === 1 ? "" : "s"}` : "", r.filesDeleted ? `deleted ${r.filesDeleted} file${r.filesDeleted === 1 ? "" : "s"}` : "", r.filesAsked ? `${r.filesAsked} file deletion${r.filesAsked === 1 ? " needs" : "s need"} your OK in Requests` : ""].filter(Boolean);
-    if (bits.length) {
-      try {
-        c.mini.ui.toast(`Chat deleted: ${bits.join(", ")}.`);
-      } catch {
-        // outside the shell
-      }
-    }
   };
   const choices = s.contexts ?? [];
   return createPortal(
@@ -293,32 +280,7 @@ function RowMenu({ c, s, cv, kind, onKind, onClose, running, anchor }: { c: Cont
             {cv.project && <button type="button" role="menuitem" class="mrow" onClick={done(() => c.setProject(cv.id, null))}><span class="l">No project</span></button>}
           </div>
         )}
-        {kind === "delete" && (
-          <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: 8 }} role="alertdialog" aria-label="Delete chat">
-            <div style={{ fontWeight: 650, fontSize: 13 }}>Delete this chat?</div>
-            <div class="muted" style={{ fontSize: 12 }}>
-              This deletes its messages, attachments, run traces, usage counts, unsent draft and finished-task records. {running ? "The run going in it stops first." : ""}
-            </div>
-            {preview && preview.learned.length > 0 && (
-              <label class="muted" style={{ fontSize: 12, display: "flex", gap: 6, alignItems: "flex-start" }}>
-                <input type="checkbox" checked={forgetMemory} onChange={(e) => setForgetMemory((e.target as HTMLInputElement).checked)} />
-                <span>Forget the {preview.learned.length} thing{preview.learned.length === 1 ? "" : "s"} only this chat taught the agent</span>
-              </label>
-            )}
-            {preview && preview.removable.length > 0 && cv.bot && <div class="muted" style={{ fontSize: 12 }}>Bot-created files are kept; delete them separately if needed.</div>}
-            {preview && preview.removable.length > 0 && !cv.bot && (
-              <label class="muted" style={{ fontSize: 12, display: "flex", gap: 6, alignItems: "flex-start" }}>
-                <input type="checkbox" checked={deleteFiles} onChange={(e) => setDeleteFiles((e.target as HTMLInputElement).checked)} />
-                <span>Also delete the {preview.removable.length} file{preview.removable.length === 1 ? "" : "s"} the agent made ({preview.removable.slice(0, 3).map((f) => f.title).join(", ")}{preview.removable.length > 3 ? ", …" : ""})</span>
-              </label>
-            )}
-            {preview && preview.kept.length > 0 && <div class="muted" style={{ fontSize: 12 }}>{preview.kept.length} file{preview.kept.length === 1 ? "" : "s"} the agent wrote stay where {preview.kept.length === 1 ? "it is" : "they are"}: they replaced something or can't be removed from here.</div>}
-            <div style={{ display: "flex", gap: 6 }}>
-              <Button size="sm" kind="danger" onClick={() => void del()}>Delete chat</Button>
-              <Button size="sm" onClick={onClose}>Cancel</Button>
-            </div>
-          </div>
-        )}
+        {kind === "delete" && <DeleteConfirm c={c} cv={cv} running={running} onClose={onClose} onLoaded={() => setLoaded((n) => n + 1)} />}
       </div>
     </>, document.body
   );
@@ -352,7 +314,7 @@ function ConvRow({ c, s, cv, onPicked }: { c: Controller; s: UiState; cv: Conver
         </form>
       ) : (
         <button type="button" class="conv-open" onClick={() => { void c.open(cv.id); onPicked?.(); }} style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 8, border: 0, background: "transparent", padding: "0 0 0 8px", textAlign: "left" }}>
-          {cv.bot ? <BotAvatar name={cv.title} working={botWorking(s, cv)} /> : cv.pinned ? <Icon name="pin" size={12} color="var(--muted)" /> : <Icon name="agent" size={13} color="var(--agent)" />}
+          {cv.bot ? <BotFace s={s} bot={cv} /> : cv.pinned ? <Icon name="pin" size={12} color="var(--muted)" /> : <Icon name="agent" size={13} color="var(--agent)" />}
           <span class="t">{cv.title}</span>
           {cv.forkOf && <span class="ag-fork-badge" role="img" aria-label={`Forked from ${cv.forkOf.title}${cv.worktree ? " · shares worktree" : ""}`} title={`Forked from ${cv.forkOf.title}${cv.worktree ? " · shares worktree" : ""}`}><Icon name="split" size={10} /></span>}
           {branchCount > 1 && <span class="ag-fork-badge" role="img" aria-label={`${branchCount} branches`} title={`${branchCount} branches`}><Icon name="branch" size={10} />{branchCount}</span>}
@@ -452,11 +414,12 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
           )
         ) : (
           <>
-            {s.convs.length === 0 && <div class="muted" style={{ fontSize: 12.5, padding: "6px 14px" }}>No chats yet.</div>}
-            {s.convs.length > 0 && filter !== "all" && active.length + archived.length === 0 && (
-              <div class="muted" role="status" style={{ fontSize: 12.5, padding: "6px 14px" }}>
+            {s.convs.length === 0 && filter !== "bots" && <div class="muted ag-list-empty">No chats yet.</div>}
+            {filter !== "all" && active.length + archived.length === 0 && (s.convs.length > 0 || filter === "bots") && (
+              <div class="muted ag-list-empty" role="status">
                 {filter === "bots" ? "No bots yet." : filter === "running" ? "Nothing is running." : "Nothing unread."}{" "}
-                <button type="button" class="lnk" onClick={() => c.setChatFilter("all")}>Show all chats</button>
+                {filter === "bots" && onNewBot && <><button type="button" class="lnk" aria-haspopup="dialog" onClick={onNewBot}>New bot</button>{" "}</>}
+                {s.convs.length > 0 && <button type="button" class="lnk" onClick={() => c.setChatFilter("all")}>Show all chats</button>}
               </div>
             )}
             {section("Pinned", pinned)}
@@ -529,15 +492,17 @@ export function Chat({ c }: { c: Controller }) {
   const roomy = useWide(1080);
   const [showList, setShowList] = useState<boolean | null>(null);
   const listOpen = showList ?? (hosted ? false : wide);
-  const [page, setPage] = useState<"chat" | "tasks" | "mail" | "work" | "playbooks">("chat");
-  // Bot Studio sheets: making a bot, and the open bot's settings.
-  const [studio, setStudio] = useState<"new" | "settings" | null>(null);
+  const [page, setPage] = useState<"chat" | "tasks" | "mail" | "work" | "playbooks" | "bots">("chat");
+  // The one bot sheet the chat owns: making a bot (blank, or from a template), or the settings of one bot, shown while
+  // that bot's chat is open.
+  const [studio, setStudio] = useState<{ make: string | undefined } | { settings: string } | null>(null);
+  const settingsOf = studio && "settings" in studio ? studio.settings : undefined;
   const [worktreeOpen, setWorktreeOpen] = useState(false);
   // The palette and ⌘⇧W ask for this dialog through the controller.
   useEffect(() => { if (s.worktreeDialog) { setWorktreeOpen(true); c.set({ worktreeDialog: false }); } }, [s.worktreeDialog]);
   const convId = s.conv?.id;
   useEffect(() => setPage("chat"), [convId]);
-  useEffect(() => { if (studio === "settings") setStudio(null); }, [convId]);
+  useEffect(() => { if (settingsOf && settingsOf !== convId) setStudio(null); }, [convId]);
   const conv = s.conv;
   const currentRun = conv?.lastRunId ? s.runs[conv.lastRunId] : undefined;
   const liveRun = s.session.running && s.session.conversationId === conv?.id ? s.runs[s.session.runId ?? ""] : undefined;
@@ -551,7 +516,6 @@ export function Chat({ c }: { c: Controller }) {
   // frame around the conversation, its text on smoked-glass cushions (`.ag-art-thread` in agent.css).
   const hero = page === "chat" && s.ready && !conv && !noModels;
   const title = page === "tasks" ? "Tasks" : page === "mail" ? "Mail" : conv?.title || "New chat";
-  const hasBots = s.convs.some((x) => x.bot);
   useEffect(() => {
     // The shell's top band shows this next to the app's name, for every view and not only a chat that was just opened.
     if (!s.ready) return;
@@ -564,6 +528,15 @@ export function Chat({ c }: { c: Controller }) {
   // Over the artwork the header is only its buttons, in the ink that reads on it.
   const onArt = hero ? "var(--on-art-2)" : undefined;
   const fail = (e: unknown) => c.set({ error: e instanceof Error ? e.message : String(e) });
+  /** Opens a bot's settings, in its own chat: another bot's chat is opened first, and nothing is left waiting if it cannot be. */
+  const editBot = (id: string) => {
+    setStudio({ settings: id });
+    if (id === convId) return;
+    const drop = () => setStudio((cur) => (cur && "settings" in cur && cur.settings === id ? null : cur));
+    void c.open(id).then((found) => { if (!found) drop(); }, (e) => { drop(); fail(e); });
+  };
+  // A bot's turns are shown as its own: its avatar and name before them, its state on the working row.
+  const actor = conv?.bot ? botActor(s, conv) : undefined;
   const imode = s.interactionMode ?? "act";
   const branchCount = conv?.branches?.length ?? 0;
   const activeBranch = branchCount > 1 ? conv!.branches!.find((b) => b.id === (conv!.activeBranchId ?? MAIN_BRANCH_ID)) : undefined;
@@ -571,7 +544,7 @@ export function Chat({ c }: { c: Controller }) {
 
   return (
     <div class={`ag-shell ag-workspace${drawer ? " list-drawer" : ""}`}>
-      {listOpen && <ConvList c={c} s={s} onTasks={() => { setPage(page === "tasks" ? "chat" : "tasks"); closeDrawer(); }} tasksOpen={page === "tasks"} onNewBot={() => { setStudio("new"); closeDrawer(); }} onPicked={closeDrawer} onNewWorktree={() => { setWorktreeOpen(true); closeDrawer(); }} />}
+      {listOpen && <ConvList c={c} s={s} onTasks={() => { setPage(page === "tasks" ? "chat" : "tasks"); closeDrawer(); }} tasksOpen={page === "tasks"} onNewBot={() => { setStudio({ make: undefined }); closeDrawer(); }} onPicked={closeDrawer} onNewWorktree={() => { setWorktreeOpen(true); closeDrawer(); }} />}
       {drawer && <div class="ag-list-scrim" aria-hidden="true" onClick={() => setShowList(false)} />}
       <main class={`ag-main${hero ? " ag-hero" : page === "chat" ? " ag-art-thread" : ""}`} data-mini-region="main" data-mini-region-label="Chat area">
         {page === "chat" && <DitherBackdrop key={hero ? "hero" : "thread"} variant={hero ? "hero" : "thread"} />}
@@ -603,13 +576,14 @@ export function Chat({ c }: { c: Controller }) {
               pressed={s.followRemote !== false}
               title={s.followRemote !== false ? "Following: a prompt from Remote opens its chat here. Click to stay on this chat" : "Not following: prompts from Remote stay in their own chats. Click to follow them"}
               onClick={() => c.toggleFollowRemote()}>
-              {s.followRemote !== false ? "Following" : "Follow"}
+              <span class="ag-follow-word">{s.followRemote !== false ? "Following" : "Follow"}</span>
             </Button>
           )}
           {!listOpen && <IconButton icon="list" label="Tasks" active={page === "tasks"} pressed={page === "tasks"} color={onArt} onClick={() => setPage(page === "tasks" ? "chat" : "tasks")} />}
           <IconButton icon="book" label="Playbooks" active={page === "playbooks"} pressed={page === "playbooks"} color={onArt} onClick={() => setPage(page === "playbooks" ? "chat" : "playbooks")} />
-          {hasBots && <IconButton icon="mail" label="Bot mail" active={page === "mail"} pressed={page === "mail"} color={onArt} onClick={() => setPage(page === "mail" ? "chat" : "mail")} />}
-          {hasBots && <IconButton icon="kanban" label="Bot work" active={page === "work"} pressed={page === "work"} color={onArt} onClick={() => setPage(page === "work" ? "chat" : "work")} />}
+          <IconButton icon="agent" label="Bots" active={page === "bots"} pressed={page === "bots"} color={onArt} onClick={() => setPage(page === "bots" ? "chat" : "bots")} />
+          <IconButton icon="mail" label="Bot mail" active={page === "mail"} pressed={page === "mail"} color={onArt} onClick={() => setPage(page === "mail" ? "chat" : "mail")} />
+          <IconButton icon="kanban" label="Bot work" active={page === "work"} pressed={page === "work"} color={onArt} onClick={() => setPage(page === "work" ? "chat" : "work")} />
           {page === "chat" && s.session.running && <Button size="sm" icon="stop" onClick={() => c.stop()}>Stop</Button>}
           {v2 && <IconButton icon="search" label="Command palette" haspopup="dialog" expanded={!!s.paletteOpen} color={onArt} onClick={() => c.togglePalette()} />}
           {currentRun && <IconButton icon="history" label="Open run inspector" onClick={() => openRun(c, currentRun.id)} />}
@@ -617,9 +591,11 @@ export function Chat({ c }: { c: Controller }) {
           <IconButton icon="note" label="Memory" color={onArt} onClick={() => void c.openMemory()} active={s.memory.open} pressed={s.memory.open} />
           {!hero && <IconButton icon="edit" label="New chat" onClick={() => { c.newChat(); setPage("chat"); }} />}
         </header>
-        {page === "tasks" ? <Tasks c={c} onOpenChat={() => setPage("chat")} /> : page === "playbooks" ? <PlaybooksPage c={c} onOpenChat={() => setPage("chat")} /> : page === "mail" ? <MailView c={c} s={s} /> : page === "work" ? <WorkView c={c} s={s} /> : <>
+        {page === "tasks" ? <Tasks c={c} onOpenChat={() => setPage("chat")} /> : page === "playbooks" ? <PlaybooksPage c={c} onOpenChat={() => setPage("chat")} /> : page === "mail" ? <MailView c={c} s={s} onNewBot={() => setStudio({ make: undefined })} /> : page === "work" ? <WorkView c={c} s={s} onNewBot={() => setStudio({ make: undefined })} />
+          : page === "bots" ? <BotsHome c={c} s={s} onOpen={(id) => { setPage("chat"); if (id !== convId) void c.open(id).catch(fail); }} onNew={(template) => setStudio({ make: template })} /> : <>
         {conv && <BranchBar c={c} s={s} conv={conv} />}
-        {conv?.bot && <BotPresence c={c} s={s} conv={conv} onTasks={() => setPage("tasks")} onSettings={() => setStudio("settings")} />}
+        {conv?.bot && <BotHeader c={c} s={s} conv={conv} onEdit={() => editBot(conv.id)} />}
+        {conv?.bot && <BotWorking key={`work-${conv.id}`} c={c} s={s} conv={conv} />}
         {conv?.bot && <RecoveryBanner key={`rec-${conv.id}`} c={c} s={s} conv={conv} />}
         {conv?.bot && <Responsibilities c={c} s={s} conv={conv} />}
         {s.session.error && <div role="alert" class="ag-session-error" data-mini-region="session-error" data-mini-region-label="Run error">{s.session.error} Check the run before resending: {s.session.text}</div>}
@@ -630,13 +606,16 @@ export function Chat({ c }: { c: Controller }) {
             <NoModels c={c} />
           ) : !conv ? null : (
             <div class="ag-thread" aria-live="polite">
+              {conv.bot && !conv.items.length && <BotWelcome s={s} conv={conv} locked={noModels || !!s.failedSend} onSend={(text) => void c.send(text).catch(fail)} onProfile={() => c.openBotProfile(conv.id)} />}
               {conv.items.map((it, i) =>
                 it.kind === "user" ? (
                   <div key={it.id} data-item={it.id} style={{ display: "contents" }}><UserMessage c={c} it={it} canEdit={editable(c, s, conv)} versions={v2 ? turnBranches(conv, it.id, i) : undefined} busy={!!s.sessions[conv.id]?.running} /></div>
                 ) : it.kind === "note" ? (
                   <div class="note-line" key={it.id} data-item={it.id} role="status"><span>{it.text}</span></div>
                 ) : s.runs[it.runId] ? (
-                  <div key={it.id} data-item={it.id} style={{ display: "contents" }}><RunBody run={s.runs[it.runId]} c={c}
+                  <div key={it.id} data-item={it.id} style={{ display: "contents" }}>
+                    {actor && conv.items[i - 1]?.kind !== "run" && <BotTurn s={s} conv={conv} onProfile={() => c.openBotProfile(conv.id)} />}
+                    <RunBody run={s.runs[it.runId]} c={c} by={actor}
                     {...(v2 && it.runId === conv.lastRunId && !s.session.running ? {
                       onApprovePlan: (_r, mode) => void c.approvePlan(mode).catch(fail),
                       onRevisePlan: (_r, feedback) => void c.revisePlan(feedback).catch(fail),
@@ -653,16 +632,17 @@ export function Chat({ c }: { c: Controller }) {
           )}
         </div>
         {conv?.bot && <QuietChecks conv={conv} />}
-        <Composer key={convId ?? `new-${s.newChatKey}`} c={c} s={s} onTasks={() => setPage("tasks")} hero={hero ? { tagline: heroTagline(s), starters: heroStarters(s) } : undefined} />
+        <Composer key={convId ?? `new-${s.newChatKey}`} c={c} s={s} to={conv?.bot ? botName(conv) : undefined} onTasks={() => setPage("tasks")} hero={hero ? { tagline: heroTagline(s), starters: heroStarters(s), below: <HeroBots c={c} s={s} onOpen={(id) => void c.open(id).catch(fail)} onAll={() => setPage("bots")} /> } : undefined} />
         </>}
         <MemorySheet c={c} s={s} />
       </main>
       {v2 && page === "chat" && <Inspector c={c} s={s} sheet={!roomy} />}
       {v2 && <CommandPalette c={c} s={s} onTasks={() => setPage("tasks")} />}
       {v2 && <BotStudioModal c={c} s={s} />}
-      {studio === "new" && <NewBotSheet c={c} s={s} onClose={() => setStudio(null)} />}
+      {studio && "make" in studio && <BotCreateSheet c={c} s={s} template={studio.make} onClose={() => setStudio(null)} onCreated={() => setPage("chat")} />}
       {worktreeOpen && <WorktreeDialog c={c} onClose={() => setWorktreeOpen(false)} />}
-      {studio === "settings" && conv?.bot && <BotSettingsSheet key={conv.id} c={c} s={s} conv={conv} onClose={() => setStudio(null)} />}
+      {conv?.bot && settingsOf === conv.id && <BotSettingsSheet key={conv.id} c={c} s={s} conv={conv} onClose={() => setStudio(null)} />}
+      <BotProfileModal c={c} s={s} onEdit={editBot} />
     </div>
   );
 }

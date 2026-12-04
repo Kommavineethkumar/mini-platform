@@ -31,6 +31,20 @@ const assert = require('node:assert/strict');
  assert.equal(await page.locator('.list').isVisible(), true);
  const colors=[]; for(const dark of [false,true]) { await page.evaluate(d=>document.documentElement.classList.toggle('dark',d),dark); colors.push(await page.locator('.list').evaluate(e=>getComputedStyle(e).backgroundColor)); }
  assert.notEqual(colors[0],colors[1]); console.log('light/dark list:',...colors);
+ await page.setViewportSize({width:375,height:700});
+ await page.getByRole('button',{name:/Beta/}).click();
+ const positions=await page.locator('.editor .bar').first().locator('button').evaluateAll(bs=>bs.map(b=>({label:b.getAttribute('aria-label')||b.textContent.trim(),top:b.getBoundingClientRect().top})));
+ assert.ok(positions.every(b=>Math.abs(b.top-positions[0].top)<3),`compact editor actions should fit on one row: ${JSON.stringify(positions)}`);
+ const cdp=await page.context().newCDPSession(page);
+ await cdp.send('Emulation.setTouchEmulationEnabled',{enabled:true});
+ assert.equal(await page.evaluate(()=>matchMedia('(pointer: coarse)').matches),true);
+ for(const width of [320,375]) {
+   await page.setViewportSize({width,height:700});
+   const actions=await page.locator('.editor-actions button').evaluateAll(bs=>bs.map(b=>{const r=b.getBoundingClientRect();return {label:b.getAttribute('aria-label'),x:r.x,right:r.right,top:r.top,width:r.width,height:r.height}}));
+   assert.ok(actions.length>=4 && actions.every(b=>b.width>=44 && b.height>=44 && b.x>=0 && b.right<=width),`usable touch targets: ${JSON.stringify(actions)}`);
+   assert.ok(actions.every(b=>Math.abs(b.top-actions[0].top)<3),`touch actions stay together: ${JSON.stringify(actions)}`);
+ }
+ await cdp.detach();
  assert.deepEqual(errors,[]); console.log('UI mock checks passed');
  await browser.close();
 })().catch(e=>{console.error(e);process.exit(1)});

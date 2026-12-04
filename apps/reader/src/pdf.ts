@@ -11,18 +11,61 @@
 // `startPdf()`/`openPdf()` and never at startup. Only types and small helpers are in the startup bundle.
 import { MIB, type RangeSource } from "./ranged";
 
-export interface PdfViewport { width: number; height: number; scale: number }
-export interface PdfTextContent { items: ({ str?: string; transform?: number[]; width?: number; dir?: string; fontName?: string })[]; styles: Record<string, { fontFamily?: string }> }
+/** `rotation`: the total rotation drawn, in degrees (the page's own /Rotate plus whatever was asked for). */
+export interface PdfViewport {
+  width: number; height: number; scale: number; rotation: number;
+  /** A PDF user-space rectangle in viewport pixels; under rotation its corners may come back in either order. */
+  convertToViewportRectangle(rect: [number, number, number, number]): [number, number, number, number];
+}
+export interface PdfTextContent { items: ({ str?: string; transform?: number[]; width?: number; dir?: string; fontName?: string; hasEOL?: boolean })[]; styles: Record<string, { fontFamily?: string }> }
+/** One page's pdf.js text items in order (items whose `str` is undefined left out), and whether a line ends after each. */
+export interface PageItems { strs: string[]; eol: boolean[] }
+/**
+ * A page's text items in the form find reads them. The text layer makes one span for every item whose `str` is not
+ * undefined, so exactly those are kept, in order, and `strs[i]` is the text of span `i`; a `str` that is not a string
+ * is kept as "" to hold its place. The content comes from the PDF: nothing here throws, a malformed object gives what
+ * could be read before the fault.
+ */
+export function pageItemsOf(tc: PdfTextContent): PageItems {
+  const strs: string[] = [], eol: boolean[] = [];
+  try {
+    const items: unknown = (tc as { items?: unknown } | null | undefined)?.items;
+    if (!Array.isArray(items)) return { strs, eol };
+    for (const it of items as unknown[]) {
+      if (typeof it !== "object" || it === null) continue;
+      const { str, hasEOL } = it as { str?: unknown; hasEOL?: unknown };
+      if (str === undefined) continue;
+      strs.push(typeof str === "string" ? str : "");
+      eol.push(hasEOL === true);
+    }
+  } catch { /* a getter that throws: keep the items read so far */ }
+  return { strs, eol };
+}
 export interface PdfRenderTask { promise: Promise<void>; cancel(): void }
 export interface PdfPage {
   pageNumber: number;
+  /** The page's own /Rotate in degrees (0, 90, 180 or 270); `getViewport` applies it when no rotation is passed. */
+  readonly rotate: number;
   getViewport(o: { scale: number; rotation?: number }): PdfViewport;
   getTextContent(): Promise<PdfTextContent>;
-  streamTextContent(): ReadableStream;
+  /** The page's annotations; untrusted, so read only through `linksOf`. */
+  getAnnotations(): Promise<PdfAnnotation[]>;
   render(o: { canvasContext: CanvasRenderingContext2D; viewport: PdfViewport; transform?: number[] }): PdfRenderTask;
-  commonObjs: { has(id: string): boolean; get(id: string): { name?: string } };
+  /** Parses the page's drawing operators without drawing; this is what loads its fonts into `commonObjs`. */
+  getOperatorList(): Promise<unknown>;
+  /** Document-wide objects (fonts) by id. `get(id, callback)` waits for the object and calls back once it is resolved. */
+  commonObjs: {
+    has(id: string): boolean;
+    get(id: string): { name?: string };
+    get(id: string, callback: (data: { name?: string } | string | null) => void): null;
+  };
   cleanup(): void;
 }
+/** One of a page's annotations as pdf.js gives it (only what links read). It comes from the PDF, so nothing in it is
+ *  promised: every field is `unknown` and the reader checks each one. pdf.js means `subtype` (`"Link"`...), `rect` (four
+ *  numbers), `unsafeUrl` (the raw URI), `url` (the URI pdf.js accepted and repaired), `action` (a named action such as
+ *  `NextPage`) and `dest` (an explicit destination array or a named one). */
+export interface PdfAnnotation { subtype: unknown; rect: unknown; url?: unknown; unsafeUrl?: unknown; dest?: unknown; action?: unknown }
 export interface PdfOutlineEntry { title: string; dest: string | unknown[] | null; items?: PdfOutlineEntry[] }
 export interface PdfDocument {
   numPages: number;
@@ -35,7 +78,11 @@ export interface PdfDocument {
   getMetadata(): Promise<{ info?: Record<string, unknown> }>;
   destroy(): Promise<void>;
 }
-export interface TextLayerCtor { new (o: { textContentSource: ReadableStream | PdfTextContent; container: HTMLElement; viewport: PdfViewport }): { render(): Promise<void>; cancel(): void } }
+/** `textDivs`: one span per text item whose `str` is not undefined, in item order (a span for "" is never shown). */
+export interface TextLayerCtor {
+  new (o: { textContentSource: ReadableStream | PdfTextContent; container: HTMLElement; viewport: PdfViewport }):
+    { readonly textDivs: HTMLElement[]; render(): Promise<void>; cancel(): void };
+}
 /** pdf.js's `PDFDataRangeTransport`: it asks `requestDataRange` for bytes and is answered with `onDataRange`. */
 export interface RangeTransportBase { onDataRange(begin: number, chunk: Uint8Array): void; requestDataRange(begin: number, end: number): void; abort(): void }
 export type RangeTransportCtor = new (length: number, initialData: Uint8Array | null, progressiveDone?: boolean, filename?: string | null) => RangeTransportBase;
@@ -133,7 +180,16 @@ export async function openPdf(input: Uint8Array | RangeSource, password?: string
       : { ...base, rangeChunkSize: RANGE_CHUNK, range: new SourceTransport(input, (e) => { failRead(e); onReadError?.(e); }) };
     const task = pdfjs.getDocument(params);
     try { return await Promise.race([task.promise, readFailed, ...(portFailed ? [portFailed] : [])]); }
-    catch (e) { void task.destroy().catch(() => {}); throw e; }
+    catch (e) {
+      // The next attempt must not start while this worker is still going away; but a destroy that never answers must not hang the open.
+      // This is a loading task, not a document: the session's one release() function only holds finished documents, and this
+      // task never reached the session. So it keeps its own bounded wait, and says so when the limit runs out.
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const expired = await Promise.race([task.destroy().then(() => false, () => false), new Promise<true>((r) => { timer = setTimeout(() => r(true), 3000); })]);
+      clearTimeout(timer);
+      if (expired) console.warn("Reader: the loading task did not close within 3 s; trying the next attempt anyway.");
+      throw e;
+    }
   };
   try { return await attempt(); }
   catch (e) {

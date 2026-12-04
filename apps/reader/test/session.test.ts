@@ -6,7 +6,8 @@ import { openFixture } from "./pdf-node";
 const h = vi.hoisted(() => ({
   files: new Map<string, string>(),
   saved: [] as unknown[],
-  library: [] as { path: string; page: number; pages: number }[],
+  library: [] as { path: string; page: number; pages: number; rotation?: number }[],
+  libraryFails: false,
   openPdf: vi.fn(),
   cap: vi.fn(),
   stat: undefined as number | undefined,
@@ -15,21 +16,34 @@ vi.mock("@mini/sdk", () => ({ mini: { cap: (...a: unknown[]) => h.cap(...a), fs:
   stat: async (p: string) => ({ kind: "file", size: h.stat ?? Math.floor((h.files.get(p)?.length ?? 0) * 0.75), mtime: 1 }),
   read: async (p: string) => { if (!h.files.has(p)) throw Object.assign(new Error("file not found"), { code: "not_found" }); return h.files.get(p)!; },
 }, typed: () => ({ call: async (name: string, a: unknown) => {
-  if (name === "reader.library.list.v1") return { documents: h.library };
+  if (name === "reader.library.list.v1") { if (h.libraryFails) throw new Error("library down"); return { documents: h.library }; }
   if (name === "reader.progress.save.v1") { h.saved.push(a); return { saved: a }; }
   throw new Error(name);
 } }) } }));
-vi.mock("../src/pdf", () => {
+vi.mock("../src/pdf", async (importOriginal) => {
+  const { pageItemsOf } = await importOriginal<typeof import("../src/pdf")>();
   class PdfPasswordError extends Error { constructor(readonly retry: boolean) { super("password"); } }
-  return { openPdf: h.openPdf, PdfPasswordError, decodeBase64: (b: string) => Uint8Array.from(Buffer.from(b, "base64")) };
+  return { openPdf: h.openPdf, PdfPasswordError, decodeBase64: (b: string) => Uint8Array.from(Buffer.from(b, "base64")), pageItemsOf };
 });
-import { ReaderSession } from "../src/session";
+// The real find, wrapped so a test can count how many page scans a search costs.
+vi.mock("../src/view/find", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../src/view/find")>();
+  return { ...real, findInItems: vi.fn(real.findInItems) };
+});
+// The real opener, wrapped so a test can hand the session a fake range source.
+vi.mock("../src/ranged", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../src/ranged")>();
+  return { ...real, openWorkspaceBytes: vi.fn(real.openWorkspaceBytes) };
+});
+import { MAX_PAGE_HITS, ReaderSession } from "../src/session";
 import { PdfPasswordError } from "../src/pdf";
+import { openWorkspaceBytes, SLICE_BYTES, type RangeSource } from "../src/ranged";
+import { findInItems } from "../src/view/find";
 
 const fixture = (name: string) => readFileSync(resolve(import.meta.dirname, "fixtures", name)).toString("base64");
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
-beforeEach(() => { h.cap.mockReset(); h.stat = undefined; h.files.clear(); h.saved.length = 0; h.library.length = 0; h.openPdf.mockReset(); });
+beforeEach(() => { h.cap.mockReset(); h.stat = undefined; h.files.clear(); h.saved.length = 0; h.library.length = 0; h.libraryFails = false; h.openPdf.mockReset(); });
 
 describe("ReaderSession", () => {
   it("opens a workspace PDF, builds the reading model in the background and saves the position", async () => {
@@ -95,12 +109,21 @@ describe("ReaderSession", () => {
     h.stat = 28 * MIB;
     h.cap.mockImplementation(async (_c: string, _op: string, a: { length: number }) => ({ content: Buffer.alloc(a.length, 1).toString("base64") }));
     let report: ((e: unknown) => void) | undefined;
-    h.openPdf.mockImplementation((_src: unknown, _pw: unknown, onErr: (e: unknown) => void) => { report = onErr; return openFixture("structured-fixture.pdf"); });
+    let destroys = 0;
+    h.openPdf.mockImplementation(async (_src: unknown, _pw: unknown, onErr: (e: unknown) => void) => {
+      report = onErr; const doc = await openFixture("structured-fixture.pdf");
+      return Object.assign(Object.create(doc), { destroy: async () => { destroys++; } });
+    });
     const s = new ReaderSession();
     await s.openPath("books/grokking.pdf");
     report!(Object.assign(new Error("no such file"), { code: "not_found" }));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(destroys).toBe(1); // released once when the read failed
     expect(s.state).toMatchObject({ status: "error" });
     expect(s.state.error).toMatch(/not in the workspace any more/);
+    await s.openPath("books/grokking.pdf"); // would destroy the failed document a second time if it were still held
+    await new Promise((r) => setTimeout(r, 0));
+    expect(destroys).toBe(1);
   });
 
   it("asks for a password, accepts a retry, and reports a wrong one as a retry", async () => {
@@ -154,4 +177,604 @@ describe("ReaderSession", () => {
     // (timers of earlier sessions in this file may still fire: look only for this document)
     expect((h.saved as { path: string }[]).filter((x) => x.path === "" || x.path === "local.pdf")).toEqual([]);
   }, 10_000);
+
+  it("remembers a rotation per document: restored on open, saved after the delay, reset by a different document", async () => {
+    h.files.set("${workspace}/a.pdf", fixture("structured-fixture.pdf"));
+    h.files.set("${workspace}/b.pdf", fixture("two-column-fixture.pdf"));
+    h.openPdf.mockImplementationOnce(() => openFixture("structured-fixture.pdf")).mockImplementationOnce(() => openFixture("two-column-fixture.pdf"));
+    h.library.push({ path: "a.pdf", page: 1, pages: 1, rotation: 90 });
+    const s = new ReaderSession();
+    await s.openPath("a.pdf");
+    expect(s.state.rotation).toBe(90);
+    h.saved.length = 0;
+    s.setRotation(180);
+    expect(s.state.rotation).toBe(180);
+    await new Promise((r) => setTimeout(r, 1500));
+    expect(h.saved.at(-1)).toMatchObject({ path: "a.pdf", rotation: 180 });
+    await s.openPath("b.pdf"); // b has its own (absent) rotation
+    expect(s.state.rotation).toBe(0);
+  }, 10_000);
+
+  it("does not send a rotation it does not know: a failed library lookup leaves the stored one alone until the person rotates", async () => {
+    h.files.set("${workspace}/a.pdf", fixture("two-column-fixture.pdf"));
+    h.openPdf.mockImplementation(() => openFixture("two-column-fixture.pdf"));
+    h.libraryFails = true;
+    const s = new ReaderSession();
+    await s.openPath("a.pdf");
+    await new Promise((r) => setTimeout(r, 20)); // the first save after opening
+    expect(h.saved.at(-1)).toBeDefined();
+    expect(h.saved.at(-1)).not.toHaveProperty("rotation");
+    h.saved.length = 0;
+    s.setRotation(90);
+    await new Promise((r) => setTimeout(r, 1500));
+    expect(h.saved.at(-1)).toMatchObject({ path: "a.pdf", rotation: 90 });
+  }, 10_000);
+});
+
+/**
+ * A fake document whose page n has the lines `pages[n - 1]`. Until `release(n)` is called, page n's text read waits,
+ * so a test decides how far extraction has got. Every page is let through from the start unless `held`.
+ */
+function textDoc(pages: string[][], opts: { held?: boolean } = {}) {
+  const open = new Set<number>(opts.held ? [] : pages.map((_, i) => i + 1));
+  const waiting = new Map<number, () => void>();
+  const reads: number[] = [];
+  const page = (n: number) => ({
+    pageNumber: n, rotate: 0,
+    commonObjs: { has: () => false, get: () => ({}) },
+    getViewport: () => ({ width: 612, height: 792, scale: 1, rotation: 0 }),
+    getTextContent: async () => {
+      if (!open.has(n)) await new Promise<void>((r) => waiting.set(n, r));
+      reads.push(n);
+      return { items: pages[n - 1]!.map((str, i) => ({ str, transform: [12, 0, 0, 12, 72, 700 - 14 * i], width: 6 * str.length, fontName: "f", hasEOL: true })), styles: {} };
+    },
+    cleanup: () => {},
+  });
+  const doc = { numPages: pages.length, getPage: async (n: number) => page(n), getPageLabels: async () => null, getOutline: async () => null, getMetadata: async () => ({ info: {} }), destroy: async () => {} };
+  const release = (...ns: number[]) => { for (const n of ns) { open.add(n); waiting.get(n)?.(); waiting.delete(n); } };
+  return { doc, reads, release };
+}
+const any: { matchCase: boolean; wholeWord: boolean } = { matchCase: false, wholeWord: false };
+const openDoc = async (doc: unknown, name = "doc.pdf") => {
+  h.openPdf.mockImplementationOnce(async () => doc);
+  const s = new ReaderSession();
+  await s.openFile({ name, arrayBuffer: async () => new ArrayBuffer(8) } as unknown as File);
+  return s;
+};
+/** Waits (bounded) until `n` pages have their text recorded; the empty query reads `searched` without scanning. */
+const untilSearched = async (s: ReaderSession, n: number) => {
+  for (let i = 0; i < 200 && s.findInPages("", any).searched < n; i++) await tick();
+  expect(s.findInPages("", any).searched).toBe(n);
+};
+/** `count` pages of `per` matches of "needle" each: one line per match, so a page's matches are its lines. */
+const needlePages = (count: number, per: number) => Array.from({ length: count }, (_, p) => Array.from({ length: per }, (_, i) => `needle ${p + 1}.${i}`));
+const scans = () => vi.mocked(findInItems).mock.calls.length;
+
+describe("ReaderSession.findInPages", () => {
+  beforeEach(() => vi.mocked(findInItems).mockClear());
+
+  it("finds a query in the pages read, in page order then match order, and says how many pages were searched", async () => {
+    const { doc } = textDoc([["Alpha needle one"], ["nothing here"], ["needle two", "and a Needle again"]]);
+    const s = await openDoc(doc);
+    await s.ensureModel();
+    const r = s.findInPages("needle", any);
+    expect(r).toMatchObject({ searched: 3, total: 3, truncated: false });
+    expect(r.hits.map((x) => [x.page, x.ordinal])).toEqual([[1, 0], [3, 0], [3, 1]]);
+    expect(r.hits[0]!.snippet).toContain("needle");
+  });
+
+  it("passes match case and whole word on to the page search", async () => {
+    const { doc } = textDoc([["needles and a Needle"]]);
+    const s = await openDoc(doc);
+    await s.ensureModel();
+    expect(s.findInPages("needle", any).hits).toHaveLength(2);
+    expect(s.findInPages("needle", { matchCase: true, wholeWord: false }).hits).toHaveLength(1);
+    expect(s.findInPages("needle", { matchCase: false, wholeWord: true }).hits).toHaveLength(1);
+    expect(s.findInPages("Needle", { matchCase: true, wholeWord: true }).hits.map((x) => x.ordinal)).toEqual([0]);
+  });
+
+  it("answers with nothing when no document is open, and nothing once the document is closed", async () => {
+    expect(new ReaderSession().findInPages("needle", any)).toEqual({ hits: [], searched: 0, total: 0, truncated: false });
+    const { doc } = textDoc([["needle"]]);
+    const s = await openDoc(doc);
+    await s.ensureModel();
+    expect(s.findInPages("needle", any).hits).toHaveLength(1);
+    s.close();
+    expect(s.findInPages("needle", any)).toEqual({ hits: [], searched: 0, total: 0, truncated: false });
+  });
+
+  it("reports the pages searched while the book is still being read", async () => {
+    const { doc, release } = textDoc([["needle"], ["needle"], ["needle"]], { held: true });
+    const s = await openDoc(doc);
+    release(1);
+    await untilSearched(s, 1);
+    expect(s.findInPages("needle", any)).toMatchObject({ searched: 1, total: 3, hits: [{ page: 1, ordinal: 0 }] });
+    release(2, 3);
+    await s.ensureModel();
+    expect(s.findInPages("needle", any).hits.map((x) => x.page)).toEqual([1, 2, 3]);
+  });
+
+  it("returns 500 hits untruncated for 500 matches, and 500 truncated for 501", async () => {
+    expect(MAX_PAGE_HITS).toBe(500);
+    const exact = await openDoc(textDoc(needlePages(5, 100)).doc);
+    await exact.ensureModel();
+    const r500 = exact.findInPages("needle", any);
+    expect(r500.hits).toHaveLength(500);
+    expect(r500.truncated).toBe(false);
+    const over = await openDoc(textDoc([...needlePages(5, 100), ["needle"]]).doc);
+    await over.ensureModel();
+    const r501 = over.findInPages("needle", any);
+    expect(r501.hits).toHaveLength(500);
+    expect(r501.truncated).toBe(true);
+    expect(r501.hits.at(-1)).toMatchObject({ page: 5, ordinal: 99 });
+  });
+
+  it("finds nothing for an empty or all-space query but still says how far reading got, and never throws", async () => {
+    const s = await openDoc(textDoc([["needle"], ["needle"]]).doc);
+    await s.ensureModel();
+    for (const q of ["", " ", "\t\n  "]) expect(s.findInPages(q, any)).toEqual({ hits: [], searched: 2, total: 2, truncated: false });
+    expect(scans()).toBe(0);
+    for (const [q, o] of [[null, any], [undefined, any], [42, any], ["needle", null], ["needle", undefined], ["needle", { matchCase: "yes" }]] as const) {
+      expect(() => s.findInPages(q as unknown as string, o as unknown as typeof any)).not.toThrow();
+    }
+    expect(s.findInPages("needle", null as unknown as typeof any).hits).toHaveLength(2);
+  });
+
+  it("gives hits in page order when pages are read out of order", async () => {
+    // Saved at page 4 of 5, so extraction does not read 1..5 (it starts at 4).
+    h.files.set("${workspace}/b.pdf", Buffer.from("%PDF-").toString("base64"));
+    h.library.push({ path: "b.pdf", page: 4, pages: 5 });
+    const { doc, reads } = textDoc(needlePages(5, 2));
+    h.openPdf.mockImplementationOnce(async () => doc);
+    const s = new ReaderSession();
+    await s.openPath("b.pdf");
+    await s.ensureModel();
+    expect(reads).not.toEqual([1, 2, 3, 4, 5]);
+    expect(s.findInPages("needle", any).hits.map((x) => `${x.page}.${x.ordinal}`)).toEqual(["1.0", "1.1", "2.0", "2.1", "3.0", "3.1", "4.0", "4.1", "5.0", "5.1"]);
+  });
+
+  it("asked again with the same query, scans only the pages recorded since, and their hits take their place in page order", async () => {
+    h.files.set("${workspace}/c.pdf", Buffer.from("%PDF-").toString("base64"));
+    h.library.push({ path: "c.pdf", page: 3, pages: 4 }); // reads 3, 2, 4, 1
+    const { doc, release } = textDoc(needlePages(4, 1), { held: true });
+    h.openPdf.mockImplementationOnce(async () => doc);
+    const s = new ReaderSession();
+    await s.openPath("c.pdf");
+    release(3, 2);
+    await untilSearched(s, 2);
+    expect(s.findInPages("needle", any).hits.map((x) => x.page)).toEqual([2, 3]);
+    expect(scans()).toBe(2);
+    expect(s.findInPages("needle", any).hits.map((x) => x.page)).toEqual([2, 3]);
+    expect(scans()).toBe(2); // nothing new: nothing scanned
+    release(4, 1);
+    await s.ensureModel();
+    expect(s.findInPages("needle", any).hits.map((x) => x.page)).toEqual([1, 2, 3, 4]);
+    expect(scans()).toBe(4); // only pages 4 and 1
+  });
+
+  it("starts again for a different query or different options", async () => {
+    const s = await openDoc(textDoc(needlePages(3, 1)).doc);
+    await s.ensureModel();
+    s.findInPages("needle", any);
+    expect(scans()).toBe(3);
+    s.findInPages("needle", { matchCase: true, wholeWord: false });
+    expect(scans()).toBe(6);
+    s.findInPages("needle", { matchCase: true, wholeWord: true });
+    expect(scans()).toBe(9);
+    s.findInPages("needl", { matchCase: true, wholeWord: true });
+    expect(scans()).toBe(12);
+    s.findInPages("needl", { matchCase: true, wholeWord: true });
+    expect(scans()).toBe(12);
+  });
+
+  it("stops scanning once the cap is passed, and keeps only what could still be returned", async () => {
+    // 10 pages of 100 matches: 600 matches are known after page 6, so pages 7 to 10 are never scanned.
+    const s = await openDoc(textDoc(needlePages(10, 100)).doc);
+    await s.ensureModel();
+    const r = s.findInPages("needle", any);
+    expect(r).toMatchObject({ searched: 10, total: 10, truncated: true });
+    expect(r.hits).toHaveLength(500);
+    expect(scans()).toBe(6);
+    expect(s.findInPages("needle", any).hits).toEqual(r.hits);
+    expect(scans()).toBe(6);
+    const kept = (s as unknown as { findMemo: { pages: Map<number, { count: number; hits: unknown[] }> } }).findMemo.pages;
+    expect([...kept.keys()]).toEqual([1, 2, 3, 4, 5, 6]);
+    expect([...kept.values()].reduce((n, p) => n + p.hits.length, 0)).toBe(500);
+    expect(kept.get(6)!.hits).toHaveLength(0);
+  });
+
+  it("drops what it kept of pages beyond the stop page when an earlier page arrives and passes the cap", async () => {
+    // Saved at page 3 of 4, so pages are read 3, 2, 4, 1. Page 1 holds 400 matches, the others 100 each.
+    h.files.set("${workspace}/k.pdf", Buffer.from("%PDF-").toString("base64"));
+    h.library.push({ path: "k.pdf", page: 3, pages: 4 });
+    const { doc, release } = textDoc([...needlePages(1, 400), ...needlePages(4, 100).slice(1)], { held: true });
+    h.openPdf.mockImplementationOnce(async () => doc);
+    const s = new ReaderSession();
+    await s.openPath("k.pdf");
+    release(3, 2, 4);
+    await untilSearched(s, 3);
+    expect(s.findInPages("needle", any).truncated).toBe(false);
+    const memo = () => (s as unknown as { findMemo: { pages: Map<number, unknown> } }).findMemo.pages;
+    expect([...memo().keys()]).toEqual([2, 3, 4]);
+    release(1);
+    await s.ensureModel();
+    expect(s.findInPages("needle", any)).toMatchObject({ truncated: true });
+    // 400 + 100 + 100 passes 500 at page 3: page 4 can never be returned, so what was kept of it goes.
+    expect([...memo().keys()]).toEqual([1, 2, 3]);
+  });
+
+  it("does not hold every match of a one-letter query on a long book", async () => {
+    // Pages of 600 lines "needle p.i": "e" matches 3 times a line, 1 800 times a page, so page 1 alone passes the cap.
+    const s = await openDoc(textDoc(needlePages(3, 600)).doc);
+    await s.ensureModel();
+    const r = s.findInPages("e", any);
+    expect(r.truncated).toBe(true);
+    expect(r.hits).toHaveLength(500);
+    const kept = (s as unknown as { findMemo: { pages: Map<number, { hits: unknown[] }> } }).findMemo.pages;
+    expect([...kept.values()].reduce((n, p) => n + p.hits.length, 0)).toBe(500);
+    expect(scans()).toBe(1);
+  });
+
+  it("never shows a first document's hits for a second one, even while the first is still being read", async () => {
+    const first = textDoc([["needle from the first"], ["alpha needle from the first"]], { held: true });
+    const second = textDoc([["needle from the second"]]);
+    h.openPdf.mockImplementationOnce(async () => first.doc).mockImplementationOnce(async () => second.doc);
+    const s = new ReaderSession();
+    await s.openFile({ name: "one.pdf", arrayBuffer: async () => new ArrayBuffer(8) } as unknown as File);
+    first.release(1);
+    await untilSearched(s, 1);
+    expect(s.findInPages("needle", any).hits[0]!.snippet).toContain("first");
+    await s.openFile({ name: "two.pdf", arrayBuffer: async () => new ArrayBuffer(8) } as unknown as File);
+    first.release(2); // the first document's extraction resumes after the second opened
+    await s.ensureModel();
+    for (let i = 0; i < 5; i++) await tick();
+    expect(s.findInPages("alpha", any)).toEqual({ hits: [], searched: 1, total: 1, truncated: false });
+    const r = s.findInPages("needle", any);
+    expect(r.hits).toHaveLength(1);
+    expect(r.hits[0]!.snippet).toContain("second");
+  });
+});
+
+/** A promise the test settles. */
+function deferred<T>() {
+  let resolve!: (v: T) => void, reject!: (e: unknown) => void;
+  const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej; });
+  return { promise, resolve, reject };
+}
+/** A fake document whose metadata and pages answer as the test says; `textDoc`'s otherwise. */
+function propsDoc(over: { getMetadata?: () => Promise<{ info?: Record<string, unknown> }>; getPage?: (n: number) => Promise<unknown> } = {}) {
+  const { doc } = textDoc([["one"], ["two"]]);
+  return { ...doc, ...over };
+}
+const rejection = async (p: Promise<unknown>) => { try { await p; } catch (e) { return e; } throw new Error("expected a rejection"); };
+
+describe("ReaderSession: what the Properties sheet reads", () => {
+  it("size() is the whole file's length, a ranged file's length, and null with no document open", async () => {
+    const s = await openDoc(textDoc([["one"]]).doc);
+    expect(s.size()).toBe(8);
+    s.close();
+    expect(s.size()).toBeNull();
+    expect(new ReaderSession().size()).toBeNull();
+
+    const MIB = 1024 * 1024;
+    h.stat = 28 * MIB;
+    h.cap.mockImplementation(async (_c: string, _op: string, a: { length: number }) => ({ content: Buffer.alloc(a.length, 1).toString("base64") }));
+    h.openPdf.mockImplementation(() => openFixture("structured-fixture.pdf"));
+    const r = new ReaderSession();
+    await r.openPath("books/big.pdf");
+    expect(r.state.transfer).toBe("ranged");
+    expect(r.size()).toBe(28 * MIB);
+  });
+
+  it("properties() reads the info dictionary", async () => {
+    const s = await openDoc(propsDoc({ getMetadata: async () => ({ info: { Title: "  On\u0000Reading ", Author: "Ann", PDFFormatVersion: "1.7", CreationDate: "D:2024" } }) }));
+    expect(await s.properties()).toEqual({ title: "On Reading", author: "Ann", subject: "", keywords: "", creator: "", producer: "", created: new Date(Date.UTC(2024, 0, 1)), modified: null, pdfVersion: "1.7" });
+  });
+
+  it("properties() is all-empty when the metadata cannot be read", async () => {
+    const s = await openDoc(propsDoc({ getMetadata: async () => { throw new Error("broken trailer"); } }));
+    expect(s.state.status).toBe("ready");
+    expect(await s.properties()).toEqual({ title: "", author: "", subject: "", keywords: "", creator: "", producer: "", created: null, modified: null, pdfVersion: "" });
+  });
+
+  it("properties() rejects with an AbortError when another document opened before the answer, and rejects with none open", async () => {
+    const late = deferred<{ info?: Record<string, unknown> }>();
+    let calls = 0;
+    const s = await openDoc(propsDoc({ getMetadata: () => (++calls === 1 ? Promise.resolve({ info: {} }) : late.promise) })); // the first call is the title read at open
+    const asked = s.properties();
+    h.openPdf.mockImplementationOnce(async () => propsDoc());
+    await s.openFile({ name: "two.pdf", arrayBuffer: async () => new ArrayBuffer(8) } as unknown as File);
+    late.resolve({ info: { Title: "the first document's" } });
+    expect(await rejection(asked)).toMatchObject({ name: "AbortError" });
+
+    const closed = deferred<{ info?: Record<string, unknown> }>();
+    calls = 0;
+    const t = await openDoc(propsDoc({ getMetadata: () => (++calls === 1 ? Promise.resolve({ info: {} }) : closed.promise) }));
+    const asked2 = t.properties();
+    t.close();
+    closed.resolve({ info: {} });
+    expect(await rejection(asked2)).toMatchObject({ name: "AbortError" });
+
+    expect(await rejection(new ReaderSession().properties())).toBeInstanceOf(Error);
+  });
+
+  it("pageSize() is the page's size in points with its own /Rotate applied", async () => {
+    h.openPdf.mockImplementationOnce(() => openFixture("viewer-fixture.pdf"));
+    const s = new ReaderSession();
+    await s.openFile({ name: "viewer.pdf", arrayBuffer: async () => new ArrayBuffer(8) } as unknown as File);
+    expect(await s.pageSize(1)).toEqual({ w: 612, h: 792 });
+    expect(await s.pageSize(2)).toEqual({ w: 792, h: 612 });
+    expect(await s.pageSize(3)).toEqual({ w: 792, h: 612 }); // a 612 × 792 page with /Rotate 90
+    s.setRotation(90); // the reader's turn is a view setting, not the page's size
+    expect(await s.pageSize(1)).toEqual({ w: 612, h: 792 });
+  });
+
+  it("pageSize() is null for a page that cannot be read, and with no document open", async () => {
+    const s = await openDoc(propsDoc({ getPage: async () => { throw new Error("bad page"); } }));
+    expect(await s.pageSize(1)).toBeNull();
+    expect(await new ReaderSession().pageSize(1)).toBeNull();
+  });
+
+  it("pageSize() rejects with an AbortError when another document opened before the answer", async () => {
+    const late = deferred<unknown>();
+    const s = await openDoc(propsDoc({ getPage: () => late.promise }));
+    const asked = s.pageSize(1);
+    h.openPdf.mockImplementationOnce(async () => propsDoc());
+    await s.openFile({ name: "two.pdf", arrayBuffer: async () => new ArrayBuffer(8) } as unknown as File);
+    late.resolve(await propsDoc().getPage(1)); // a whole page, so the first document's background read can finish too
+    expect(await rejection(asked)).toMatchObject({ name: "AbortError" });
+  });
+});
+
+/**
+ * A range source over known bytes whose reads wait until the test settles them (or settle at once with `auto`). `fail`
+ * makes the reads reject with that error; `short` drops that many bytes from the end of the last slice.
+ */
+function fakeSource(length: number) {
+  const data = new Uint8Array(length);
+  for (let i = 0; i < length; i++) data[i] = (i * 31 + 7) & 255;
+  const asks: { begin: number; end: number; settle: () => void }[] = [];
+  const f = { data, asks, auto: false, fail: null as unknown, short: 0, inFlight: 0, maxInFlight: 0, source: null as unknown as RangeSource };
+  f.source = {
+    length, initial: data.subarray(0, SLICE_BYTES), reads: 0,
+    read(begin: number, end: number) {
+      const e = Math.min(end, length);
+      f.inFlight++; f.maxInFlight = Math.max(f.maxInFlight, f.inFlight);
+      return new Promise<Uint8Array>((resolve, reject) => {
+        const settle = () => {
+          f.inFlight--;
+          if (f.fail) reject(f.fail); else resolve(data.slice(begin, e === length ? e - f.short : e));
+        };
+        asks.push({ begin, end: e, settle });
+        if (f.auto) settle();
+      });
+    },
+  };
+  return f;
+}
+const openRanged = async (f: ReturnType<typeof fakeSource>) => {
+  vi.mocked(openWorkspaceBytes).mockResolvedValueOnce({ kind: "ranged", source: f.source });
+  h.stat = f.source.length;
+  h.openPdf.mockImplementationOnce(async () => propsDoc());
+  const s = new ReaderSession();
+  await s.openPath("books/big.pdf");
+  expect(s.state.transfer).toBe("ranged");
+  return s;
+};
+/** Settles the pending read and lets the session go on to its next step. */
+const settle = async (f: ReturnType<typeof fakeSource>, i: number) => { f.asks[i]!.settle(); await tick(); };
+
+describe("ReaderSession.bytes: every byte of the open file", () => {
+  const TOTAL = Math.floor(2.5 * SLICE_BYTES);
+
+  it("a file read whole resolves with the bytes it holds and one onProgress(total, total); none open rejects", async () => {
+    const held = Uint8Array.from([37, 80, 68, 70, 45, 49, 46, 55, 10]);
+    h.openPdf.mockImplementationOnce(async () => propsDoc());
+    const s = new ReaderSession();
+    await s.openBytes(held, "held.pdf");
+    const progress: [number, number][] = [];
+    expect(await s.bytes({ onProgress: (d, t) => progress.push([d, t]) })).toBe(held);
+    expect(progress).toEqual([[9, 9]]);
+    expect(await rejection(new ReaderSession().bytes())).toBeInstanceOf(Error);
+    s.close();
+    expect(await rejection(s.bytes())).toBeInstanceOf(Error);
+  });
+
+  it("a file read whole with an already-aborted signal rejects with an AbortError and calls no onProgress", async () => {
+    h.openPdf.mockImplementationOnce(async () => propsDoc());
+    const s = new ReaderSession();
+    await s.openBytes(Uint8Array.from([37, 80, 68, 70]), "held.pdf");
+    const progress = vi.fn();
+    expect(await rejection(s.bytes({ signal: AbortSignal.abort(), onProgress: progress }))).toMatchObject({ name: "AbortError" });
+    expect(progress).not.toHaveBeenCalled();
+  });
+
+  it("a ranged file is read one slice at a time, in order, with progress from (0, total) to (total, total)", async () => {
+    const f = fakeSource(TOTAL);
+    const s = await openRanged(f);
+    const progress: [number, number][] = [];
+    const all = s.bytes({ onProgress: (d, t) => progress.push([d, t]) });
+    await tick();
+    expect(f.asks.map((a) => [a.begin, a.end])).toEqual([[0, SLICE_BYTES]]); // the second is not asked for yet
+    expect(progress).toEqual([[0, TOTAL]]);
+    await settle(f, 0);
+    expect(f.asks).toHaveLength(2);
+    await settle(f, 1);
+    expect(f.asks).toHaveLength(3);
+    await settle(f, 2);
+    const out = await all;
+    expect(f.asks.map((a) => [a.begin, a.end])).toEqual([[0, SLICE_BYTES], [SLICE_BYTES, 2 * SLICE_BYTES], [2 * SLICE_BYTES, TOTAL]]);
+    expect(f.maxInFlight).toBe(1);
+    expect(out.length).toBe(TOTAL);
+    expect(Buffer.compare(Buffer.from(out), Buffer.from(f.data))).toBe(0);
+    expect(progress).toEqual([[0, TOTAL], [SLICE_BYTES, TOTAL], [2 * SLICE_BYTES, TOTAL], [TOTAL, TOTAL]]);
+  });
+
+  it("an already-aborted signal rejects with an AbortError and makes no read", async () => {
+    const f = fakeSource(TOTAL);
+    const s = await openRanged(f);
+    const progress = vi.fn();
+    expect(await rejection(s.bytes({ signal: AbortSignal.abort(), onProgress: progress }))).toMatchObject({ name: "AbortError" });
+    expect(f.asks).toHaveLength(0);
+    expect(progress).not.toHaveBeenCalled();
+  });
+
+  it("an abort during the second read rejects with an AbortError, with no third read and no later progress", async () => {
+    const f = fakeSource(TOTAL);
+    const s = await openRanged(f);
+    const ctrl = new AbortController();
+    const progress: [number, number][] = [];
+    const stopped = rejection(s.bytes({ signal: ctrl.signal, onProgress: (d, t) => progress.push([d, t]) }));
+    await tick();
+    await settle(f, 0);
+    expect(f.asks).toHaveLength(2);
+    ctrl.abort();
+    await settle(f, 1);
+    expect(await stopped).toMatchObject({ name: "AbortError" });
+    expect(f.asks).toHaveLength(2);
+    expect(progress).toEqual([[0, TOTAL], [SLICE_BYTES, TOTAL]]);
+  });
+
+  it("another document opened, or the PDF closed, during a read rejects with an AbortError and reads no further", async () => {
+    const f = fakeSource(TOTAL);
+    const s = await openRanged(f);
+    const stopped = rejection(s.bytes());
+    await tick();
+    h.openPdf.mockImplementationOnce(async () => propsDoc());
+    await s.openFile({ name: "two.pdf", arrayBuffer: async () => new ArrayBuffer(8) } as unknown as File);
+    await settle(f, 0);
+    expect(await stopped).toMatchObject({ name: "AbortError" });
+    expect(f.asks).toHaveLength(1);
+
+    const g = fakeSource(TOTAL);
+    const t = await openRanged(g);
+    const stopped2 = rejection(t.bytes());
+    await tick();
+    t.close();
+    await settle(g, 0);
+    expect(await stopped2).toMatchObject({ name: "AbortError" });
+    expect(g.asks).toHaveLength(1);
+  });
+
+  it("a slice that cannot be read rejects with its error, and a later call succeeds once the source reads again", async () => {
+    const f = fakeSource(TOTAL);
+    const s = await openRanged(f);
+    f.auto = true;
+    const broken = new Error("host.fs read failed");
+    f.fail = broken;
+    expect(await rejection(s.bytes())).toBe(broken);
+    f.fail = null;
+    const out = await s.bytes();
+    expect(Buffer.compare(Buffer.from(out), Buffer.from(f.data))).toBe(0);
+  });
+
+  it("a source whose bytes come out short of its length rejects", async () => {
+    const f = fakeSource(TOTAL);
+    const s = await openRanged(f);
+    f.auto = true;
+    f.short = 1;
+    expect(await rejection(s.bytes())).toBeInstanceOf(Error);
+  });
+});
+
+describe("ReaderSession: a document opened over one that is still closing", () => {
+  it("waits for the old document to finish closing, so opening a shared revision from the open file works (Task 15)", async () => {
+    // pdf.js refuses a new document while its worker is still being destroyed ("PDFWorker.fromPort - the worker is being destroyed").
+    let closing = 0;
+    h.openPdf.mockImplementation(async () => {
+      if (closing > 0) throw new Error("PDFWorker.fromPort - the worker is being destroyed.");
+      const doc = await openFixture("structured-fixture.pdf");
+      return Object.assign(Object.create(doc), { destroy: async () => { closing++; await new Promise((r) => setTimeout(r, 15)); closing--; } });
+    });
+    const s = new ReaderSession();
+    await s.openBytes(Uint8Array.from(Buffer.from(fixture("structured-fixture.pdf"), "base64")), "mine.pdf");
+    expect(s.state.status).toBe("ready");
+    // What sharing does: the Portal's copy of the same file is opened straight away.
+    await s.openBytes(Uint8Array.from(Buffer.from(fixture("structured-fixture.pdf"), "base64")), "mine.pdf", 1);
+    expect(s.state).toMatchObject({ status: "ready", pages: 1 });
+  });
+});
+
+describe("ReaderSession: closing documents never overlaps the next open", () => {
+  const bytes = () => Uint8Array.from(Buffer.from(fixture("structured-fixture.pdf"), "base64"));
+  /** pdf.js refuses to open a document while a worker is still being destroyed. */
+  function strictEngine(destroyMs: number, opts: { hang?: boolean; hangFirstOnly?: boolean } = {}) {
+    const state = { closing: 0, opens: 0, refused: 0, destroyed: 0 };
+    h.openPdf.mockImplementation(async () => {
+      state.opens++;
+      if (state.closing > 0) { state.refused++; throw new Error("PDFWorker.fromPort - the worker is being destroyed."); }
+      const doc = await openFixture("structured-fixture.pdf");
+      if (state.closing > 0) { state.refused++; throw new Error("PDFWorker.fromPort - the worker is being destroyed."); } // a worker destroyed while this one was being made
+      return Object.assign(Object.create(doc), { destroy: async () => {
+        state.destroyed++;
+        if (opts.hang && (!opts.hangFirstOnly || state.destroyed === 1)) return new Promise<void>(() => {}); // never answers
+        state.closing++;
+        await new Promise((r) => setTimeout(r, destroyMs)); state.closing--;
+      } });
+    });
+    return state;
+  }
+
+  it("three opens in a row: only the last is opened, and nothing is refused", async () => {
+    const e = strictEngine(15);
+    const s = new ReaderSession();
+    await s.openBytes(bytes(), "first.pdf");
+    const [a, b, c] = [s.openBytes(bytes(), "a.pdf"), s.openBytes(bytes(), "b.pdf"), s.openBytes(bytes(), "c.pdf")];
+    await Promise.all([a, b, c]);
+    expect(e.refused).toBe(0);
+    expect(s.state).toMatchObject({ status: "ready", name: "c.pdf" });
+  });
+
+  it("an open while a stale load is being discarded waits for that discard", async () => {
+    const e = strictEngine(15);
+    const s = new ReaderSession();
+    let release!: () => void;
+    const slow = h.openPdf.getMockImplementation() as typeof h.openPdf;
+    h.openPdf.mockImplementationOnce(async (...a: Parameters<typeof h.openPdf>) => { const doc = await slow(...a); await new Promise<void>((r) => { release = r; }); return doc; }); // made, then held back
+    const first = s.openBytes(bytes(), "slow.pdf");
+    await tick();
+    const second = s.openBytes(bytes(), "second.pdf"); // the first load is now stale and still being read
+    release();
+    await Promise.all([first, second]);
+    expect(e.refused).toBe(0);
+    expect(e.destroyed).toBeGreaterThanOrEqual(1); // the stale document was destroyed
+    expect(s.state).toMatchObject({ status: "ready", name: "second.pdf" });
+  });
+
+  it("a destroy that never finishes holds the next open for a few seconds, then it goes ahead and says so", async () => {
+    vi.useFakeTimers();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      strictEngine(0, { hang: true });
+      const s = new ReaderSession();
+      await s.openBytes(bytes(), "first.pdf");
+      const next = s.openBytes(bytes(), "next.pdf");
+      await vi.advanceTimersByTimeAsync(100);
+      expect(s.state.status).toBe("loading"); // still waiting for the old document
+      await vi.advanceTimersByTimeAsync(6000);
+      await next;
+      expect(warn).toHaveBeenCalledWith(expect.stringMatching(/did not close/));
+    } finally { warn.mockRestore(); vi.useRealTimers(); }
+  });
+
+  it("after a destroy that never finishes, later opens do not wait for it again", async () => {
+    vi.useFakeTimers();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      strictEngine(0, { hang: true, hangFirstOnly: true }); // only the first document's destroy hangs
+      const s = new ReaderSession();
+      await s.openBytes(bytes(), "first.pdf");
+      const second = s.openBytes(bytes(), "second.pdf");
+      await vi.advanceTimersByTimeAsync(6000); // gives up on the hung destroy once
+      await second;
+      const third = s.openBytes(bytes(), "third.pdf");
+      await vi.advanceTimersByTimeAsync(50);
+      await third;
+      expect(s.state).toMatchObject({ status: "ready", name: "third.pdf" }); // no second 4 s wait
+      const fourth = s.openBytes(bytes(), "fourth.pdf");
+      await vi.advanceTimersByTimeAsync(50);
+      await fourth;
+      expect(s.state).toMatchObject({ status: "ready", name: "fourth.pdf" });
+    } finally { warn.mockRestore(); vi.useRealTimers(); }
+  });
 });

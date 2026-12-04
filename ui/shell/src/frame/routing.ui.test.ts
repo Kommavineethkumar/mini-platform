@@ -95,10 +95,12 @@ describe("multiple Browser panes", () => {
   });
   it("routes a TopBand action through the host and into focused pane B", async () => {
     focusedId.value = "b";
+    const context = { workspace: "local:browser-test" };
+    for (const registration of registrations) registration.ctx.context = context;
     const call = vi.spyOn(bridge, "callFrame").mockResolvedValue({ output: { tabId: "new" } });
     const result = vi.spyOn(api, "uiResult").mockResolvedValue({} as never);
     vi.spyOn(api, "invoke").mockImplementation(async () => {
-      await runUiInvoke({ type: "action.ui_invoke", at: 1, invocation: "invoke1", appId, action: "browser.new", input: {} });
+      await runUiInvoke({ type: "action.ui_invoke", at: 1, invocation: "invoke1", appId, action: "browser.new", input: {}, context });
       return { status: "completed", output: {} } as never;
     });
     await pressTopbarAction(appId, { id: "new", title: "New tab", action: "browser.new", icon: "plus" });

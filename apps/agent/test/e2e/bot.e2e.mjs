@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // Real host + linked Agent/Recipes + scripted local model; uses an isolated profile.
 // MINI_HOST_BIN=/path/to/headless/mini CHROME=/path/to/chrome node apps/agent/test/e2e/bot.e2e.mjs
+// The gate runs it as tools/e2e/bot.e2e.mjs and names the binary in MINI_E2E_BINARY. It needs the built Agent,
+// Recipes and Notes (`pnpm build`).
 // The profile is printed and deliberately retained for inspection/owner-directed cleanup.
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
@@ -17,7 +19,7 @@ const agentVersion = JSON.parse(readFileSync(resolve(root, "apps/agent/dist/mani
 const { chromium } = createRequire(root + "/package.json")("playwright-core");
 const base = process.env.TMPDIR || resolve(homedir(), ".hermes/cache/scratch");
 const profile = mkdtempSync(base + "/bot-host-");
-const bin = process.env.MINI_HOST_BIN || resolve(root, "target/debug/mini");
+const bin = process.env.MINI_HOST_BIN || process.env.MINI_E2E_BINARY || resolve(root, "target/debug/mini");
 const port = await new Promise((r) => {
   const s = createNetServer();
   s.listen(0, "127.0.0.1", () => {
@@ -110,9 +112,17 @@ try {
   await f.getByRole("button", { name: "Show chats" }).click();
   await f.getByRole("button", { name: "New bot" }).click({ timeout: 15000 });
   console.log("after click", await f.locator("body").innerText());
+  // The create flow is four steps (Start, Identity, Behaviour, First words):
+  // the name is asked for on Identity, the role and instructions on Behaviour,
+  // and the bot can be created from any step after the first.
+  const next = f.getByRole("button", { name: "Next", exact: true });
+  await next.click();
   await f.getByLabel("Bot name").fill("Scout");
-  await f.getByLabel("Bot role").fill("Field researcher");
-  await f.getByLabel("Bot instructions").fill("Always respond concisely");
+  await next.click();
+  await f.getByLabel("Role", { exact: true }).fill("Field researcher");
+  await f
+    .getByLabel("Instructions", { exact: true })
+    .fill("Always respond concisely");
   await f.getByRole("button", { name: "Create bot" }).click();
   await sleep(1000);
   console.log("UI body", await f.locator("body").innerText());
@@ -331,6 +341,10 @@ try {
     .getByText("Scout", { exact: true })
     .first()
     .click({ timeout: 15000 });
+  // A hand-off is for the chat that is open: wait until the reopened chat has settled before handing one in.
+  await f2.locator("#ag-input").waitFor({ timeout: 15000 });
+  await f2.getByText("Responsibility check", { exact: true }).first().waitFor({ timeout: 15000 });
+  await sleep(1000);
   await p2.evaluate(() => document.querySelector("#f").contentWindow.postMessage({ mini: 1, type: "command", name: "view.params", args: { params: { attachments: [{ kind: "terminal", label: "Crash attachment", text: "private crash context" }] } } }, "*"));
   await f2.getByText("Crash attachment", { exact: true }).first().waitFor();
   await f2.locator("#ag-input").fill("Crash during model call");
@@ -422,14 +436,14 @@ try {
     );
     throw e;
   }
-  await f3.getByText(/A message to .* wasn't confirmed/).waitFor();
-  await f3.getByRole("button", { name: "Restore to composer" }).click();
-  for (let i = 0; i < 100 && await f3.locator("#ag-input").inputValue() !== "Crash during model call"; i++) await sleep(50);
-  if (await f3.locator("#ag-input").inputValue() !== "Crash during model call") throw Error("recovery did not restore composer");
-  await f3.getByText("Crash attachment", { exact: true }).first().waitFor();
+  // The run had started when the host was killed, so the message may have reached the bot: Mini keeps it, does not
+  // send it again, and only gives it back once the hold is released and the person says it was not sent.
+  await f3.getByText(/A message to .* may already have been sent/).waitFor();
+  const restore = f3.getByRole("button", { name: "Not sent: restore to composer" });
+  if (!(await restore.isDisabled())) throw Error("restore offered while the bot is still held");
   if (model.calls.length !== callsBeforeRestart) throw Error("recovery replayed message");
   await f3.getByText(/is still marked as busy/).waitFor();
-  await f3.getByRole("checkbox", { name: /I checked what this bot already changed/ }).check();
+  await f3.getByRole("checkbox", { name: /I know what held .* has stopped/ }).check();
   await f3.getByRole("button", { name: "Release hold" }).click();
   await f3.getByText(/Hold released\./).waitFor();
   if (
@@ -446,6 +460,13 @@ try {
   console.log(
     "SIGKILL retained claim; explicit recovery UI cleared observed claim",
   );
+  await f3.getByRole("checkbox", { name: /I checked: it was not sent/ }).check();
+  await restore.click();
+  for (let i = 0; i < 100 && await f3.locator("#ag-input").inputValue() !== "Crash during model call"; i++) await sleep(50);
+  if (await f3.locator("#ag-input").inputValue() !== "Crash during model call") throw Error("recovery did not restore composer");
+  await f3.getByText("Crash attachment", { exact: true }).first().waitFor();
+  if (model.calls.length !== callsBeforeRestart) throw Error("recovery replayed message");
+  console.log("kept message restored to the composer with its attachment, not sent again");
   console.log("PASS");
 } finally {
   if (browser) await browser.close();

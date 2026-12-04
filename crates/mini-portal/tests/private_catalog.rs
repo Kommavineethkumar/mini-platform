@@ -6,11 +6,13 @@ mod common;
 
 use common::*;
 use ed25519_dalek::{Signer, SigningKey};
-use mini_portal::catalog_bundle::import::{import_bundle, last_result, origin_of};
-use mini_portal::catalog_bundle::{BundleManifest, BundlePackage, Outcome};
+use mini_contract::{ErrorCode, MiniResult, ScopeKind};
+use mini_portal::catalog_bundle::import::{import_bundle, last_result, origin_of, RESULT_KEY};
+use mini_portal::catalog_bundle::{BundleManifest, BundlePackage, ImportResult, Outcome};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::path::Path;
+use std::time::Duration;
 
 const NOW: i64 = 1_800_000_000_000;
 const DAY: i64 = 86_400_000;
@@ -75,10 +77,10 @@ fn catalog_ids(p: &TestPortal, token: &str) -> Vec<String> {
     out
 }
 
-async fn run(p: &TestPortal, dir: &Path, key: &SigningKey, host: &str, now: i64) -> mini_portal::catalog_bundle::ImportResult {
+async fn run(p: &TestPortal, dir: &Path, key: &SigningKey, host: &str, now: i64) -> MiniResult<ImportResult> {
     let s = p.portal.as_ref().unwrap().state().clone();
     let op = s.store.read(|tx| Ok(tx.user_by_email("admin@acme.test")?.unwrap().0)).await.unwrap();
-    import_bundle(&s, &op, dir, &key.verifying_key(), &semver::Version::parse(host).unwrap(), now).await.unwrap()
+    import_bundle(&s, &op, dir, &key.verifying_key(), &semver::Version::parse(host).unwrap(), now).await
 }
 
 #[test]
@@ -91,7 +93,7 @@ fn a_signed_bundle_fills_a_private_catalog_and_every_failure_leaves_it_alone() {
     assert!(catalog_ids(&p, &member).is_empty(), "a fresh private portal has nothing from the bundle");
 
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
-    let go = |b: &Bundle, k: &SigningKey, host: &str, now: i64| rt.block_on(run(&p, b.dir.path(), k, host, now));
+    let go = |b: &Bundle, k: &SigningKey, host: &str, now: i64| rt.block_on(run(&p, b.dir.path(), k, host, now)).unwrap();
     let state = p.portal.as_ref().unwrap().state().clone();
 
     // The five refusals, each against an empty catalog, then the catalog must still be empty.
@@ -137,6 +139,152 @@ fn a_signed_bundle_fills_a_private_catalog_and_every_failure_leaves_it_alone() {
     let newer = write_bundle(&key, 6, NOW + 30 * DAY, "0.2.0", &[("com.acme.notes", "1.0.0"), ("com.acme.board", "2.0.0")], false, false);
     assert_eq!(go(&newer, &key, "0.4.0", NOW).outcome, Outcome::Valid);
     assert_eq!(catalog_ids(&p, &member), vec!["com.acme.board".to_string(), "com.acme.notes".to_string()]);
+}
+
+#[test]
+fn importing_an_existing_private_artifact_adds_one_public_listing() {
+    let p = start();
+    let (op, _) = p.register("admin@acme.test", "Admin", None);
+    let (member, _) = p.register("sam@acme.test", "Sam", None);
+    let key = SigningKey::from_bytes(&[7; 32]);
+    let id = "com.acme.notes";
+    let version = "1.0.0";
+    let bytes = pkg(id, version);
+    let download = format!("/packages/{id}/versions/{version}/download");
+    let upload = p.ok(p.upload(&op, &bytes, &[("scopeKind", "user")]));
+    assert_eq!(p.get(&download, &member).0, 404);
+
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    let go = |bundle: &Bundle| rt.block_on(run(&p, bundle.dir.path(), &key, "0.4.0", NOW)).unwrap();
+    let first = write_bundle(&key, 1, NOW + DAY, "0.2.0", &[(id, version)], false, false);
+    assert_eq!(go(&first).outcome, Outcome::Valid);
+    assert_eq!(p.get(&download, &member).0, 200);
+    assert_eq!(go(&first).outcome, Outcome::Superseded);
+    let newer = write_bundle(&key, 2, NOW + DAY, "0.2.0", &[(id, version)], false, false);
+    assert_eq!(go(&newer).outcome, Outcome::Valid);
+
+    let s = p.portal.as_ref().unwrap().state();
+    let listings = rt.block_on(s.store.read(move |tx| tx.listings_for_package(id))).unwrap();
+    assert_eq!(listings.len(), 2);
+    assert!(listings.iter().any(|l| l.scope_kind == ScopeKind::User && upload["listing"]["id"] == l.id));
+    assert_eq!(listings.iter().filter(|l| l.scope_kind == ScopeKind::Public).count(), 1);
+}
+
+#[test]
+fn a_late_rollout_conflict_keeps_the_entire_verified_bundle_out_of_the_catalog() {
+    let p = start();
+    let w = world(&p);
+    let (outsider, _) = p.register("sam@acme.test", "Sam", None);
+    let key = SigningKey::from_bytes(&[7; 32]);
+    let fresh = "com.acme.fresh";
+    let held = "com.acme.held";
+    let version = "1.0.0";
+    p.ok(p.upload(&w.op, &pkg(held, version), &[("scopeKind", "org"), ("scopeId", &w.org)]));
+    p.ok(p.post(&format!("/orgs/{}/rollouts", w.org), &w.op, json!({
+        "subject": {"kind": "app", "id": held}, "toVersion": version, "pilotWorkspaces": [w.eng]
+    })));
+
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    let go = |bundle: &Bundle| rt.block_on(run(&p, bundle.dir.path(), &key, "0.4.0", NOW));
+    let prior = write_bundle(&key, 1, NOW + DAY, "0.2.0", &[("com.acme.prior", version)], false, false);
+    assert_eq!(go(&prior).unwrap().outcome, Outcome::Valid);
+    let before = p.ok(p.get("/catalog/bundle", &w.op));
+    let bundle = write_bundle(&key, 2, NOW + DAY, "0.2.0", &[(fresh, version), (held, version)], false, false);
+    let err = go(&bundle).unwrap_err();
+    assert_eq!(err.code, ErrorCode::Conflict);
+    assert!(err.message.contains("staged rollout"), "{err}");
+    assert_eq!(catalog_ids(&p, &outsider), vec!["com.acme.prior"]);
+    assert_eq!(p.get(&format!("/packages/{held}/versions/{version}/download"), &outsider).0, 404);
+    assert_eq!(p.ok(p.get("/catalog/bundle", &w.op)), before);
+
+    let s = p.portal.as_ref().unwrap().state();
+    rt.block_on(s.store.read(move |tx| {
+        assert!(tx.package_by_id(fresh)?.is_none());
+        assert!(origin_of(tx, fresh, version)?.is_none());
+        assert!(origin_of(tx, held, version)?.is_none());
+        Ok(())
+    })).unwrap();
+}
+
+#[test]
+fn blob_and_status_write_errors_leave_a_verified_bundle_retryable() {
+    let data = tempfile::tempdir().unwrap();
+    let p = start_at(data.path(), false, vec![]);
+    let (op, _) = p.register("admin@acme.test", "Admin", None);
+    let key = SigningKey::from_bytes(&[7; 32]);
+    let id = "com.acme.notes";
+    let version = "1.0.0";
+    let bundle = write_bundle(&key, 1, NOW + DAY, "0.2.0", &[("com.acme.board", version), (id, version)], false, false);
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    let go = || rt.block_on(run(&p, bundle.dir.path(), &key, "0.4.0", NOW));
+    let before = p.ok(p.get("/catalog/bundle", &op));
+    let assert_unpublished = || {
+        assert!(catalog_ids(&p, &op).is_empty());
+        assert_eq!(p.ok(p.get("/catalog/bundle", &op)), before);
+    };
+
+    let s = p.portal.as_ref().unwrap().state();
+    let blob = s.blobs.join(hex::encode(Sha256::digest(pkg(id, version))));
+    std::fs::write(&blob, b"corrupt blob").unwrap();
+    let err = go().unwrap_err();
+    assert_eq!(err.code, ErrorCode::Internal);
+    assert!(err.message.contains("cannot store package"), "{err}");
+    assert_unpublished();
+    std::fs::remove_file(&blob).unwrap();
+
+    let db = rusqlite::Connection::open(data.path().join("portal.db")).unwrap();
+    db.execute_batch(&format!(
+        "CREATE TRIGGER fail_bundle_result BEFORE INSERT ON portal_settings
+         WHEN NEW.key = '{RESULT_KEY}' BEGIN SELECT RAISE(ABORT, 'bundle status unavailable'); END;"
+    )).unwrap();
+    let err = go().unwrap_err();
+    assert_eq!(err.code, ErrorCode::Conflict, "{err}");
+    assert_eq!(std::fs::read(&blob).unwrap(), pkg(id, version));
+    assert_unpublished();
+    assert!(rt.block_on(s.store.read(move |tx| origin_of(tx, id, version))).unwrap().is_none());
+
+    db.execute_batch("DROP TRIGGER fail_bundle_result").unwrap();
+    assert_eq!(go().unwrap().outcome, Outcome::Valid);
+    assert_eq!(catalog_ids(&p, &op), vec!["com.acme.board", id]);
+}
+
+#[test]
+fn concurrent_imports_recheck_the_bundle_version_after_staging() {
+    let data = tempfile::tempdir().unwrap();
+    let p = start_at(data.path(), false, vec![]);
+    let (op, _) = p.register("admin@acme.test", "Admin", None);
+    let key = SigningKey::from_bytes(&[7; 32]);
+    let ids = ["com.acme.notes", "com.acme.board"];
+    let version = "1.0.0";
+    let [a, b] = ids.map(|id| write_bundle(&key, 1, NOW + DAY, "0.2.0", &[(id, version)], false, false));
+    let s = p.portal.as_ref().unwrap().state();
+    let blobs = ids.map(|id| s.blobs.join(hex::encode(Sha256::digest(pkg(id, version)))));
+
+    // Block commits until both imports have verified against the same empty bundle state.
+    let db = rusqlite::Connection::open(data.path().join("portal.db")).unwrap();
+    db.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let unlock = async {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while !blobs.iter().all(|path| path.exists()) {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        }).await.expect("both bundles staged their blobs");
+        db.execute_batch("COMMIT").unwrap();
+    };
+    let (a, b, ()) = p.rt.block_on(async {
+        tokio::join!(run(&p, a.dir.path(), &key, "0.4.0", NOW), run(&p, b.dir.path(), &key, "0.4.0", NOW), unlock)
+    });
+    let outcomes = [a.unwrap().outcome, b.unwrap().outcome];
+    let winner = match outcomes {
+        [Outcome::Valid, Outcome::Superseded] => ids[0],
+        [Outcome::Superseded, Outcome::Valid] => ids[1],
+        _ => panic!("expected one accepted bundle and one superseded bundle, got {outcomes:?}"),
+    };
+    assert_eq!(catalog_ids(&p, &op), vec![winner]);
+    let status = p.ok(p.get("/catalog/bundle", &op));
+    assert_eq!(status["highestBundleVersion"], 1);
+    assert_eq!(status["origins"].as_object().unwrap().len(), 1);
+    assert_eq!(status["lastImport"]["outcome"], "superseded");
 }
 
 #[test]

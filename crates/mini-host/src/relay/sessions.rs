@@ -1,5 +1,6 @@
 //! One-use pairing grants and bounded, expiring remote sessions. No credential is persisted.
 use super::devices;
+use crate::grants::{Grants, Package};
 use crate::state::{hash_token, random_token, S};
 use mini_contract::{now_ms, Event};
 use mini_store::TokenKind;
@@ -9,6 +10,40 @@ use std::collections::HashMap;
 
 const PAIR_TTL: i64 = 5 * 60 * 1000;
 const SESSION_TTL: i64 = 12 * 60 * 60 * 1000;
+pub(crate) const MAX_SESSIONS: usize = 32;
+// Every session's full share of asset grants fits the shared table, so none evicts another's.
+const _: () = assert!(MAX_SESSIONS * crate::grants::MAX_GRANTS_PER_OWNER <= crate::grants::MAX_GRANTS);
+const FULL: &str = "Too many remote sessions. Revoke a device before pairing another.";
+const UNAVAILABLE: &str = "Your computer could not reach its storage. Try again in a moment.";
+
+/// Why a code or a remembered device was not exchanged for a session. Only `Denied` means the credential itself is
+/// no good; the other two pass, and a client must not forget its credential over them.
+#[derive(Debug)]
+pub enum ExchangeError {
+    /// Wrong, spent, expired or forgotten credential, or a limit only the person at this computer can lift.
+    Denied(String),
+    /// Every session slot is taken (`MAX_SESSIONS`).
+    Full,
+    /// Storage failed. The cause is logged here, never sent to the peer.
+    Unavailable,
+}
+
+impl std::fmt::Display for ExchangeError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ExchangeError::Denied(why) => f.write_str(why),
+            ExchangeError::Full => f.write_str(FULL),
+            ExchangeError::Unavailable => f.write_str(UNAVAILABLE),
+        }
+    }
+}
+
+impl std::error::Error for ExchangeError {}
+
+fn unavailable(error: impl std::fmt::Display) -> ExchangeError {
+    tracing::warn!("a relay session exchange could not use storage: {error}");
+    ExchangeError::Unavailable
+}
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
@@ -45,7 +80,8 @@ pub struct Session {
 pub struct Sessions {
     pairs: HashMap<String, (i64, Scope, bool)>,
     sessions: HashMap<String, Session>,
-    assets: HashMap<String, (String, String)>,
+    /// App file grants (`/_relay/assets/{grant}/...`), each owned by a session's token hash.
+    assets: Grants<String>,
 }
 
 impl Sessions {
@@ -76,25 +112,48 @@ impl Sessions {
         pair: &str,
         device_name: Option<&str>,
         user_agent: Option<&str>,
-    ) -> anyhow::Result<(Session, Option<devices::Issued>)> {
+    ) -> Result<(Session, Option<devices::Issued>), ExchangeError> {
         self.prune(state);
-        anyhow::ensure!(self.sessions.len() < 32, "Too many remote sessions. Revoke a device before pairing another.");
+        if self.sessions.len() >= MAX_SESSIONS {
+            return Err(ExchangeError::Full);
+        }
         let (expires, scope, remember) = self.pairs.remove(&hash_token(pair)).unwrap_or((0, Scope::default(), false));
-        anyhow::ensure!(expires > now_ms(), "Pairing code expired or already used.");
+        if expires <= now_ms() {
+            return Err(ExchangeError::Denied("Pairing code expired or already used.".into()));
+        }
         let label = device_label(device_name, user_agent);
         // The code is spent either way. If remembering fails (limit, storage) the whole exchange fails, so a device never
         // ends up signed in without the credential the person at this computer chose to give it, or the reverse.
-        let issued = if remember { Some(devices::issue(state, &label, scope)?) } else { None };
-        let session = self.mint(state, scope, label, issued.as_ref().map(|d| d.id.clone()))?;
+        let issued = if remember {
+            if !devices::has_room(state).map_err(unavailable)? {
+                return Err(ExchangeError::Denied(devices::FULL.into()));
+            }
+            Some(devices::issue(state, &label, scope).map_err(unavailable)?)
+        } else {
+            None
+        };
+        let session = self.mint(state, scope, label, issued.as_ref().map(|d| d.id.clone())).map_err(unavailable)?;
         Ok((session, issued))
     }
 
-    /// A remembered device opens a new session without a pairing code.
-    pub fn exchange_device(&mut self, state: &S, secret: &str) -> anyhow::Result<Session> {
+    /// A remembered device opens a new session without a pairing code. With every slot taken, the device's own oldest
+    /// session makes room (a device that reconnects at each launch must not lock itself out); other sessions never do.
+    pub fn exchange_device(&mut self, state: &S, secret: &str) -> Result<Session, ExchangeError> {
         self.prune(state);
-        anyhow::ensure!(self.sessions.len() < 32, "Too many remote sessions. Revoke a device before pairing another.");
-        let device = devices::redeem(state, secret)?.ok_or_else(|| anyhow::anyhow!("This device is no longer remembered. Pair again with a new code."))?;
-        self.mint(state, device.scope, device.label, Some(device.id))
+        let device = devices::redeem(state, secret)
+            .map_err(unavailable)?
+            .ok_or_else(|| ExchangeError::Denied("This device is no longer remembered. Pair again with a new code.".into()))?;
+        if self.sessions.len() >= MAX_SESSIONS {
+            let oldest = self
+                .sessions
+                .iter()
+                .filter(|(_, s)| s.device.as_deref() == Some(device.id.as_str()))
+                .min_by(|(_, a), (_, b)| a.metadata.created_at.cmp(&b.metadata.created_at).then_with(|| a.metadata.id.cmp(&b.metadata.id)))
+                .map(|(_, s)| s.metadata.id.clone());
+            let Some(oldest) = oldest else { return Err(ExchangeError::Full) };
+            self.end(state, &oldest).map_err(unavailable)?;
+        }
+        self.mint(state, device.scope, device.label, Some(device.id)).map_err(unavailable)
     }
 
     fn mint(&mut self, state: &S, scope: Scope, label: String, device: Option<String>) -> anyhow::Result<Session> {
@@ -129,7 +188,7 @@ impl Sessions {
     fn prune(&mut self, state: &S) {
         // A transient storage error must not orphan a live credential from management.
         self.sessions.retain(|hash, s| s.metadata.expires_at > now_ms() && !matches!(state.store.token_lookup(hash), Ok(None)));
-        self.assets.retain(|_, (owner, _)| self.sessions.contains_key(owner));
+        self.assets.retain(|owner| self.sessions.contains_key(owner));
     }
 
     pub fn get(&mut self, state: &S, token: &str) -> Option<Session> {
@@ -156,20 +215,47 @@ impl Sessions {
     }
 
     pub fn revoke(&mut self, state: &S, id: &str) -> anyhow::Result<bool> {
+        // Signing a device out must also end its ability to sign itself back in.
+        if let Some(device) = self.sessions.values().find(|s| s.metadata.id == id).and_then(|s| s.device.clone()) {
+            devices::revoke(state, &device)?;
+        }
+        self.end(state, id)
+    }
+
+    /// Ends one session exactly as `revoke` does, but leaves the device it came from remembered. Used when a device
+    /// replaces its own oldest session; everything else signs out through `revoke`.
+    pub(super) fn end(&mut self, state: &S, id: &str) -> anyhow::Result<bool> {
         let Some(hash) = self.sessions.iter().find(|(_, s)| s.metadata.id == id).map(|(hash, _)| hash.clone()) else {
             return Ok(false);
         };
-        // Signing a device out must also end its ability to sign itself back in.
-        if let Some(device) = self.sessions.get(&hash).and_then(|s| s.device.clone()) {
-            devices::revoke(state, &device)?;
-        }
         state.store.token_delete(&hash).map_err(|e| anyhow::anyhow!(e.message))?;
+        state.token_changed.notify_waiters();
         self.sessions.remove(&hash);
-        self.assets.retain(|_, (owner, _)| owner != &hash);
+        self.assets.retain(|owner| owner != &hash);
         state.remote.remove_relay_session(id);
         // No token/hash in the event. Existing socket listeners recheck their own credential.
         state.emit(Event::new("relay.sessions.changed", json!({})));
         Ok(true)
+    }
+
+    /// Forgetting a remembered device also signs out every session it opened, exactly as revoking each one would.
+    /// False (and nobody signed out) when the device is not remembered.
+    pub fn forget_device(&mut self, state: &S, device: &str) -> anyhow::Result<bool> {
+        // The device goes first, so it cannot redeem a new session while its old ones are ended. The caller holds the
+        // sessions lock throughout, which keeps a concurrent redeem out as well.
+        if !devices::revoke(state, device)? {
+            return Ok(false);
+        }
+        let ids: Vec<String> =
+            self.sessions.values().filter(|s| s.device.as_deref() == Some(device)).map(|s| s.metadata.id.clone()).collect();
+        // Try every session even if one fails, so a storage error cannot leave the others signed in.
+        let mut failed = None;
+        for id in ids {
+            if let Err(e) = self.revoke(state, &id) {
+                failed.get_or_insert(e);
+            }
+        }
+        failed.map_or(Ok(true), Err)
     }
 
     pub fn count(&self) -> usize {
@@ -181,24 +267,21 @@ impl Sessions {
         if !self.sessions.contains_key(&owner) {
             return None;
         }
-        if let Some((grant, _)) = self.assets.iter().find(|(_, (s, p))| s == &owner && p == package) {
-            return Some(grant.clone());
-        }
-        if self.assets.len() >= 1024 {
-            return None;
-        }
-        let grant = random_token("masset");
-        self.assets.insert(grant.clone(), (owner, package.into()));
-        Some(grant)
+        let package = Package::of_prefix(package)?;
+        Some(self.assets.mint_for(owner, package, now_ms()))
     }
 
+    #[cfg(test)]
+    pub(crate) fn asset_count(&self) -> usize {
+        self.assets.len()
+    }
+
+    /// Whether `grant` is live, covers `path` (segment-exact, see [`Package::contains`]) and its
+    /// session is still signed in. Each successful use renews the grant.
     pub fn asset_allowed(&mut self, state: &S, grant: &str, path: &str) -> bool {
-        let Some((owner, package)) = self.assets.get(grant) else { return false };
-        if !path.starts_with(package) {
-            return false;
-        }
-        let Some(session) = self.sessions.get_mut(owner) else { return false };
-        if session.metadata.expires_at <= now_ms() || crate::auth::live_token(state, owner).is_err() {
+        let Some(owner) = self.assets.open(grant, path, now_ms()).cloned() else { return false };
+        let Some(session) = self.sessions.get_mut(&owner) else { return false };
+        if session.metadata.expires_at <= now_ms() || crate::auth::live_token(state, &owner).is_err() {
             return false;
         }
         session.metadata.last_seen_at = now_ms();
@@ -213,6 +296,7 @@ impl Sessions {
                 tracing::warn!("could not delete an invalidated relay session row");
             }
         }
+        state.token_changed.notify_waiters();
         self.sessions.clear();
         self.pairs.clear();
         self.assets.clear();

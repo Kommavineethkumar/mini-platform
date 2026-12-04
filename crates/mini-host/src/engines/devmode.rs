@@ -24,7 +24,7 @@ pub const REASON_LOCKED: &str = "developer_mode_locked";
 
 /// The raw setting (what the person chose), without the organisation's say.
 pub fn setting_on(state: &HostState) -> bool {
-    state.store.setting_get(SETTING).ok().flatten().and_then(|v| v.as_bool()).unwrap_or(false)
+    state.setting_cached(SETTING).ok().flatten().and_then(|v| v.as_bool()).unwrap_or(false)
 }
 
 /// May developer mode be on in `ctx`? (`devices.allowDeveloperMode`.)

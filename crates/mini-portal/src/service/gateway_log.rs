@@ -68,23 +68,21 @@ fn org_of(tx: &mut dyn Tx, org_key: &str) -> Option<String> {
 /// Refuses a retry whose key already has a waiting or allowed request in this org for this user.
 pub fn check_duplicate(tx: &mut dyn Tx, route: &ProxyRoute, key: Option<&str>) -> MiniResult<()> {
     let Some(key) = key else { return Ok(()) };
-    let filter = GatewayRequestFilter { user_id: Some(route.user_id.clone()), client_request_id: Some(key.to_string()), limit: 20, ..Default::default() };
     let now = now_ms();
-    let mut rows = tx.gateway_requests(&route.org_id, &filter)?;
-    for r in rows.iter_mut().filter(|r| r.state == "waiting" && now - r.at > STALE_WAITING_MS) {
-        // Not billed (nothing was read back), but said plainly: the provider may have charged for it.
-        tx.gateway_request_finish(&r.id, "failed", Some("outcome_unknown"), &UsageTotals::default(), now)?;
-        r.state = "failed".into();
-    }
-    if let Some(first) = rows.into_iter().find(|r| r.state == "waiting" || r.state == "allowed") {
+    for (id, state, at) in tx.gateway_idempotency_candidates(&route.org_id, &route.user_id, key)? {
+        if state == "waiting" && at < now - STALE_WAITING_MS {
+            // Not billed (nothing was read back), but said plainly: the provider may have charged for it.
+            tx.gateway_request_finish(&id, "failed", Some("outcome_unknown"), &UsageTotals::default(), now)?;
+            continue;
+        }
         // Still waiting and already answered are refused alike (never sent or paid twice) but said apart.
-        let (reason, message) = if first.state == "allowed" {
+        let (reason, message) = if state == "allowed" {
             ("already_answered", "This request was already answered and charged; it is not sent or paid for twice.")
         } else {
             ("duplicate_request", "This request is still waiting for its reply; it is not sent or paid for twice.")
         };
         return Err(MiniError::new(ErrorCode::Conflict, message).with_detail(json!({
-            "code": "duplicate_request", "reason": reason, "requestId": first.id, "state": first.state,
+            "code": "duplicate_request", "reason": reason, "requestId": id, "state": state,
             "nextStep": next_step(reason, None),
         })));
     }
@@ -276,21 +274,18 @@ pub fn reconcile(tx: &mut dyn Tx, user: &User, org_key: &str, body: &Value) -> M
     }
     let filter = GatewayRequestFilter { user_id: if admin { for_user } else { Some(user.id.clone()) }, run_id: Some(run.clone()), limit: 1000, ..Default::default() };
     let rows = tx.gateway_requests(&org.id, &filter)?;
+    let members = tx.gateway_run_totals(&org.id, &run, filter.user_id.as_deref())?;
     let mut booked = UsageTotals::default();
     let (mut waiting, mut declined, mut failed, mut estimated) = (0, 0, 0, 0);
-    for r in &rows {
-        match r.state.as_str() {
-            "allowed" => {
-                booked.input_tokens += r.usage.input_tokens;
-                booked.output_tokens += r.usage.output_tokens;
-                booked.cost_micros += r.usage.cost_micros;
-                booked.requests += 1;
-                estimated += i64::from(r.reason.as_deref() == Some("usage_estimated"));
-            }
-            "waiting" => waiting += 1,
-            "declined" => declined += 1,
-            _ => failed += 1,
-        }
+    for totals in &members {
+        booked.input_tokens += totals.usage.input_tokens;
+        booked.output_tokens += totals.usage.output_tokens;
+        booked.cost_micros += totals.usage.cost_micros;
+        booked.requests += totals.usage.requests;
+        waiting += totals.waiting;
+        declined += totals.declined;
+        failed += totals.failed;
+        estimated += totals.estimated;
     }
     let mut diffs = Vec::new();
     for (name, reported, portal) in [("inputTokens", input, booked.input_tokens), ("outputTokens", output, booked.output_tokens), ("requests", requests, booked.requests)] {
@@ -298,10 +293,7 @@ pub fn reconcile(tx: &mut dyn Tx, user: &User, org_key: &str, body: &Value) -> M
             diffs.push(json!({"field": name, "run": rep, "portal": portal}));
         }
     }
-    let mut members: Vec<&str> = rows.iter().map(|r| r.user_id.as_str()).collect();
-    members.sort_unstable();
-    members.dedup();
-    let verdict = if rows.is_empty() {
+    let verdict = if members.is_empty() {
         "unknown_run"
     } else if members.len() > 1 {
         diffs.clear();
@@ -330,10 +322,10 @@ pub fn reconcile(tx: &mut dyn Tx, user: &User, org_key: &str, body: &Value) -> M
     }
     let by_member = if members.len() > 1 {
         let mut v = Vec::with_capacity(members.len());
-        for uid in &members {
-            let mine = rows.iter().filter(|r| r.user_id == *uid && r.state == "allowed");
-            let (n, i, o, c) = mine.fold((0, 0, 0, 0), |(n, i, o, c), r| (n + 1, i + r.usage.input_tokens, o + r.usage.output_tokens, c + r.usage.cost_micros));
-            v.push(json!({"user": user_brief(tx, uid)?, "requests": n, "inputTokens": i, "outputTokens": o, "costMicros": c}));
+        for totals in &members {
+            let usage = &totals.usage;
+            v.push(json!({"user": user_brief(tx, &totals.user_id)?, "requests": usage.requests,
+                "inputTokens": usage.input_tokens, "outputTokens": usage.output_tokens, "costMicros": usage.cost_micros}));
         }
         Some(v)
     } else {
@@ -344,6 +336,7 @@ pub fn reconcile(tx: &mut dyn Tx, user: &User, org_key: &str, body: &Value) -> M
         "portal": {"inputTokens": booked.input_tokens, "outputTokens": booked.output_tokens, "costMicros": booked.cost_micros, "requests": booked.requests,
                    "waiting": waiting, "declined": declined, "failed": failed, "estimated": estimated},
         "requests": list,
+        "requestDetailsTruncated": booked.requests + waiting + declined + failed > rows.len() as i64,
     }))
 }
 

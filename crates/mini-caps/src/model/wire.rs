@@ -31,13 +31,15 @@ impl SseDecoder {
     pub fn push(&mut self, bytes: &[u8]) -> Vec<SseEvent> {
         self.buf.extend_from_slice(bytes);
         let mut out = Vec::new();
-        while let Some(nl) = self.buf.iter().position(|b| *b == b'\n') {
-            let mut line: Vec<u8> = self.buf.drain(..=nl).collect();
-            line.pop();
-            if line.last() == Some(&b'\r') {
-                line.pop();
+        let mut start = 0usize;
+        while let Some(rel) = self.buf[start..].iter().position(|b| *b == b'\n') {
+            let mut end = start + rel;
+            let next = end + 1;
+            if end > start && self.buf[end - 1] == b'\r' {
+                end -= 1;
             }
-            let line = String::from_utf8_lossy(&line).into_owned();
+            let line = String::from_utf8_lossy(&self.buf[start..end]);
+            start = next;
             if line.is_empty() {
                 if !self.data.is_empty() || self.event.is_some() {
                     out.push(SseEvent {
@@ -53,13 +55,16 @@ impl SseDecoder {
             }
             let (field, value) = match line.split_once(':') {
                 Some((f, v)) => (f, v.strip_prefix(' ').unwrap_or(v)),
-                None => (line.as_str(), ""),
+                None => (line.as_ref(), ""),
             };
             match field {
                 "event" => self.event = Some(value.to_string()),
                 "data" => self.data.push(value.to_string()),
                 _ => {}
             }
+        }
+        if start > 0 {
+            self.buf.drain(..start);
         }
         out
     }
@@ -82,16 +87,22 @@ impl LineDecoder {
     pub fn push(&mut self, bytes: &[u8]) -> Vec<String> {
         self.buf.extend_from_slice(bytes);
         let mut out = Vec::new();
-        while let Some(nl) = self.buf.iter().position(|b| *b == b'\n') {
-            let mut line: Vec<u8> = self.buf.drain(..=nl).collect();
-            line.pop();
-            if line.last() == Some(&b'\r') {
-                line.pop();
+        let mut start = 0usize;
+        while let Some(rel) = self.buf[start..].iter().position(|b| *b == b'\n') {
+            let mut end = start + rel;
+            let next = end + 1;
+            if end > start && self.buf[end - 1] == b'\r' {
+                end -= 1;
             }
-            let s = String::from_utf8_lossy(&line).trim().to_string();
-            if !s.is_empty() {
-                out.push(s);
+            let s = String::from_utf8_lossy(&self.buf[start..end]);
+            let trimmed = s.trim();
+            if !trimmed.is_empty() {
+                out.push(trimmed.to_string());
             }
+            start = next;
+        }
+        if start > 0 {
+            self.buf.drain(..start);
         }
         out
     }
@@ -676,6 +687,9 @@ pub struct Request {
     pub task: Option<String>,
     pub system: Option<String>,
     pub messages: Vec<Message>,
+    /// Text that changes every turn (goal state, a correction). It goes after the whole conversation and after the
+    /// cache breakpoint, so neither the system prompt nor the cached prefix changes with it.
+    pub tail: Option<String>,
     pub tools: Vec<Tool>,
     pub max_tokens: Option<u64>,
     pub temperature: Option<f64>,
@@ -742,6 +756,18 @@ fn tool_result_content(v: &Value) -> MiniResult<(String, Vec<ImageData>)> {
     Ok((blocks_text(v), images))
 }
 
+/// First line of a failed tool result on providers whose tool message has no error field (OpenAI-style, Ollama).
+pub const TOOL_FAILED_MARKER: &str =
+    "[TOOL CALL FAILED - the action did not happen; do not report it as done]";
+
+fn marked_error(content: &str, is_error: bool) -> String {
+    if !is_error || content.starts_with(TOOL_FAILED_MARKER) {
+        content.to_string()
+    } else {
+        format!("{TOOL_FAILED_MARKER}\n{content}")
+    }
+}
+
 impl Request {
     pub fn parse(args: &Value) -> MiniResult<Request> {
         let s = |k: &str| args.get(k).and_then(Value::as_str).map(String::from);
@@ -762,6 +788,7 @@ impl Request {
                 .filter(|v| !v.is_null())
                 .map(blocks_text)
                 .filter(|t| !t.is_empty()),
+            tail: args.get("tail").and_then(Value::as_str).filter(|t| !t.is_empty()).map(String::from),
             max_tokens: args.get("maxTokens").and_then(Value::as_u64),
             temperature: args.get("temperature").and_then(Value::as_f64),
             ..Default::default()
@@ -1042,6 +1069,15 @@ pub fn anthropic_body_with(req: &Request, model: &str, style: AnthropicThinking)
             block["cache_control"] = ephemeral();
         }
     }
+    // The tail goes after the breakpoint: into the last user message (after its tool results, which must come
+    // first), or as a new user message when the conversation ends on the assistant.
+    if let Some(t) = &req.tail {
+        let block = json!({ "type": "text", "text": t });
+        match body["messages"].as_array_mut().and_then(|m| m.last_mut()) {
+            Some(m) if m["role"] == "user" && m["content"].is_array() => m["content"].as_array_mut().unwrap().push(block),
+            _ => body["messages"].as_array_mut().unwrap().push(json!({ "role": "user", "content": [block] })),
+        }
+    }
     // Sampling settings are refused while thinking is on.
     if let (Some(t), false) = (req.temperature, thinking_on) {
         body["temperature"] = json!(t);
@@ -1092,9 +1128,10 @@ pub fn openai_body(req: &Request, model: &str, official: bool) -> Value {
                         tool_use_id,
                         content,
                         images,
-                        ..
+                        is_error,
                     } = b
                     {
+                        let content = &marked_error(content, *is_error);
                         let result_content = if images.is_empty() {
                             json!(content)
                         } else {
@@ -1134,6 +1171,9 @@ pub fn openai_body(req: &Request, model: &str, official: bool) -> Value {
                 }
             }
         }
+    }
+    if let Some(t) = &req.tail {
+        messages.push(json!({ "role": "user", "content": t }));
     }
     let mut body = json!({
         "model": model,
@@ -1177,7 +1217,9 @@ pub fn openai_fallback(body: &Value) -> Option<Value> {
     (removed > 0).then_some(b)
 }
 
-pub fn ollama_body(req: &Request, model: &str) -> Value {
+/// `num_ctx` is the context window the provider list gives for this model. Ollama loads a model with a small default
+/// window and drops the start of a longer prompt without saying so, which is where the system prompt and its rules are.
+pub fn ollama_body(req: &Request, model: &str, num_ctx: Option<u64>) -> Value {
     // (thinking blocks from earlier replies are text the model already saw as part of the answer; none are sent back)
     let mut tool_names: BTreeMap<String, String> = BTreeMap::new();
     let mut messages: Vec<Value> = Vec::new();
@@ -1231,10 +1273,11 @@ pub fn ollama_body(req: &Request, model: &str) -> Value {
                     tool_use_id,
                     content,
                     images,
-                    ..
+                    is_error,
                 } = b
                 {
-                    let mut o = json!({ "role": "tool", "content": content });
+                    let mut o =
+                        json!({ "role": "tool", "content": marked_error(content, *is_error) });
                     if let Some(n) = tool_names.get(tool_use_id) {
                         o["tool_name"] = json!(n);
                     }
@@ -1253,6 +1296,9 @@ pub fn ollama_body(req: &Request, model: &str) -> Value {
             }
         }
     }
+    if let Some(t) = &req.tail {
+        messages.push(json!({ "role": "user", "content": t }));
+    }
     let mut body = json!({ "model": model, "messages": messages, "stream": true });
     // `think` makes models that can reason send it separately as `message.thinking`.
     if req.thinking.is_on() {
@@ -1264,6 +1310,9 @@ pub fn ollama_body(req: &Request, model: &str) -> Value {
     }
     if let Some(n) = req.max_tokens {
         options.insert("num_predict".into(), json!(n));
+    }
+    if let Some(n) = num_ctx {
+        options.insert("num_ctx".into(), json!(n));
     }
     if !options.is_empty() {
         body["options"] = Value::Object(options);
@@ -1308,7 +1357,7 @@ mod image_tests {
             "type": "image_url", "image_url": { "url": "data:image/png;base64,aW1hZ2U=" }
         }));
 
-        let ollama = ollama_body(&req, "llama");
+        let ollama = ollama_body(&req, "llama", None);
         assert_eq!(ollama["messages"][0]["images"], json!(["aW1hZ2U="]));
     }
 
@@ -1336,7 +1385,7 @@ mod image_tests {
         let openai = openai_body(&req, "gpt", false);
         assert_eq!(openai["messages"][1]["content"][1]["image_url"]["url"], "data:image/webp;base64,d2VicA==");
 
-        let ollama = ollama_body(&req, "llama");
+        let ollama = ollama_body(&req, "llama", None);
         assert_eq!(ollama["messages"][1]["images"], json!(["d2VicA=="]));
     }
 
@@ -1350,5 +1399,51 @@ mod image_tests {
             { "type": "image", "mediaType": "image/svg+xml", "data": "eA==" }
         ] }] }));
         assert!(invalid.is_err());
+    }
+
+    #[test]
+    fn failed_tool_results_are_marked_where_the_format_has_no_error_field() {
+        let req = Request::parse(&json!({ "messages": [
+            { "role": "assistant", "content": [{ "type": "tool_use", "id": "c1", "name": "run", "input": {} }] },
+            { "role": "user", "content": [{ "type": "tool_result", "toolUseId": "c1", "content": "Denied (policy): no", "isError": true }] },
+            { "role": "assistant", "content": [{ "type": "tool_use", "id": "c2", "name": "run", "input": {} }] },
+            { "role": "user", "content": [{ "type": "tool_result", "toolUseId": "c2", "content": "fine" }] }
+        ] })).unwrap();
+        let marked = format!("{TOOL_FAILED_MARKER}\nDenied (policy): no");
+        let openai = openai_body(&req, "gpt", false);
+        let ollama = ollama_body(&req, "llama", None);
+        let tool_texts = |b: &Value| {
+            b["messages"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|m| m["role"] == "tool")
+                .map(|m| m["content"].as_str().unwrap().to_string())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            tool_texts(&openai),
+            vec![marked.clone(), "fine".to_string()]
+        );
+        assert_eq!(tool_texts(&ollama), vec![marked, "fine".to_string()]);
+        assert_eq!(
+            marked_error(&format!("{TOOL_FAILED_MARKER}\nx"), true),
+            format!("{TOOL_FAILED_MARKER}\nx")
+        );
+    }
+
+    #[test]
+    fn ollama_is_given_the_context_window_only_when_one_is_known() {
+        let mut req = request_with(json!("hi"));
+        assert_eq!(ollama_body(&req, "llama", None).get("options"), None);
+        assert_eq!(
+            ollama_body(&req, "llama", Some(32_768))["options"],
+            json!({ "num_ctx": 32_768 })
+        );
+        req.max_tokens = Some(512);
+        assert_eq!(
+            ollama_body(&req, "llama", Some(32_768))["options"],
+            json!({ "num_predict": 512, "num_ctx": 32_768 })
+        );
     }
 }

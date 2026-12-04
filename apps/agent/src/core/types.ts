@@ -47,6 +47,8 @@ export interface CompleteRequest {
   model?: string;
   system: string;
   messages: ModelMessage[];
+  /** Text that changes every turn (goal state, corrections). Sent after the history and its cache breakpoint. */
+  tail?: string;
   tools?: ToolSpec[];
   maxTokens?: number;
   /** Reasoning effort; the host picks the provider's way (adaptive, budget, `reasoning_effort`). */
@@ -78,6 +80,10 @@ export type ModelChunk =
   | { type: "tool_use_delta"; id?: string; index?: number; partialJson?: string; inputJson?: string }
   | { type: "done"; stopReason?: string; usage?: Partial<Usage> & Record<string, unknown> }
   | { type: "error"; error?: MiniError | string; message?: string }
+  /** A local agent's report on one of its own tool calls. A later report with the same id carries only what changed. */
+  | { type: "agent_tool"; id: string; title?: string; kind?: string; status?: string; text?: string }
+  /** A local agent's plan for the turn. Each one replaces the one before it. */
+  | { type: "agent_plan"; entries: { text: string; status: string }[] }
   | { type: string; [k: string]: unknown };
 
 export interface ModelInfo {
@@ -112,8 +118,10 @@ export interface Source {
 
 export interface Step {
   id: string;
-  kind: "tool" | "model";
-  /** Action id (`notes.create.v1`) for tools; model id for model turns. */
+  /** `agent` is a local agent's report on its own tool call or plan. The agent did that work with its own access:
+   * Mini did not run it and cannot check, count, undo or replay it, so it is never a `tool` step. */
+  kind: "tool" | "model" | "agent";
+  /** Action id (`notes.create.v1`) for tools; model id for model turns; `local_agent.<kind>` for an agent's report. */
   action?: string;
   toolUseId?: string;
   title: string;
@@ -150,6 +158,8 @@ export interface Step {
   simulated?: boolean;
   /** The Browser did nothing because a page dialog is open (`blocked_by_dialog`); it does not count against the step limit. */
   blocked?: boolean;
+  /** The action answered `settled: false` or `outcome: "unknown"`: it was started, and whether it took effect is not known. */
+  unsettled?: boolean;
   /** For an ask step: what it waits for (sign-in, MFA, captcha) and the question. `questions` carries several at once. */
   ask?: { prompt: string; choices?: { id: string; label: string }[]; allowText?: boolean; waitFor?: WaitFor; questions?: AskQuestionPart[] };
   /** How risky the call is, as classified before it ran. */
@@ -213,7 +223,14 @@ export interface GoalCriterion {
   id: string;
   text: string;
   met: boolean;
+  /** Written note. Goals stored before steps were tied to criteria hold only this. */
   evidence?: string;
+  /** The step of this run the harness found for the tool the model named when it marked the criterion met. */
+  evidenceStep?: string;
+  /** Action id of that step. */
+  evidenceAction?: string;
+  /** Declared on a criterion that only a written reply can show; it is met by `evidence` alone. */
+  answer?: boolean;
 }
 
 export interface Goal {
@@ -510,10 +527,15 @@ export interface Conversation {
   botTriggers?: BotTrigger[];
   botHandoffs?: BotHandoffRule[];
   botHealth?: BotHealth;
+  /** When the bot's chat was last started fresh (`AgentStore.startBotFresh`). The chat open now may hold no run, but the
+   * bot has had one before it, filed under Past chats. */
+  freshAt?: number;
   /** Optional JSON Schema describing structured output expected from this bot. */
   botOutputSchema?: Record<string, unknown>;
   /** Saved Test Bench cases & assertions for regression-testing this bot in Bot Studio. */
   botTestCases?: BotTestCase[];
+  /** Tagline, about, greeting, starters and look (absent: the look comes from the bot's id). */
+  botIdentity?: BotIdentity;
 }
 
 export interface ConversationSummary {
@@ -547,7 +569,13 @@ export interface ConversationSummary {
   worktree?: WorktreeInfo;
   botPersona?: BotPersonaPreset;
   botHealth?: BotHealth;
+  /** The bot's chat was started fresh at this time: it has run before, whatever its open chat holds. */
+  freshAt?: number;
   botTriggersCount?: number;
+  /** The bot has triggers and every one is turned off, so nothing starts it by itself: it is drawn as switched off. */
+  botTriggersOff?: boolean;
+  /** What a row draws of the bot's identity. The about, greeting and starters stay with the bot, out of the list. */
+  botIdentity?: Pick<BotIdentity, "tagline" | "look">;
 }
 
 export interface RunSummary {
@@ -779,6 +807,34 @@ export interface BranchInfo {
 
 export type BotPersonaPreset = "concise" | "thorough" | "friendly" | "skeptical" | "custom";
 export type BotTriggerKind = "schedule" | "event" | "webhook" | "heartbeat" | "mention";
+
+/** How a bot's avatar is drawn. Every part is optional: a bot with none gets its look from its id. */
+export interface BotLook {
+  /** What the generated artwork is drawn from; the bot's id when absent. "Shuffle" writes a new one. */
+  seed?: string;
+  /** 0-359; taken from the seed when absent. */
+  hue?: number;
+  /** One character or emoji drawn in place of the generated artwork. */
+  glyph?: string;
+  /** A picture is stored under the bot's picture key (never inline, and never in a pack). */
+  picture?: boolean;
+}
+
+/**
+ * Who a bot is to the person meeting it: replaced whole on save (core/bot-limits.ts `parseBotIdentity`). Display only:
+ * none of it is shown to the model.
+ */
+export interface BotIdentity {
+  /** One line under the name; the bot's role stands in when absent. */
+  tagline?: string;
+  /** A short paragraph for the profile. */
+  about?: string;
+  /** The bot's first words in an empty chat. */
+  greeting?: string;
+  /** Suggested first messages. */
+  starters?: string[];
+  look?: BotLook;
+}
 
 export interface BotTrigger {
   id: string;
@@ -1463,6 +1519,8 @@ export interface BotPackBotSpec {
   starterState?: Record<string, unknown>;
   samplePayload?: Record<string, unknown>;
   testCases?: BotTestCase[];
+  /** Absent in packs made before bots had one. The picture never travels: `look.picture` is not exported or imported. */
+  identity?: BotIdentity;
 }
 
 export interface BotPackV2 {
@@ -1675,3 +1733,38 @@ export interface AgentPlatform { work?: WorkAssignPort }
 
 /** Prompt 35: what a run that went through a context review actually sent, left out, or why it did not start. */
 export interface Run { consumedContext?: import("./context-review").ConsumedContext }
+
+/** Changes a finished run tried and that did not happen (`Send mail (denied)`), so its reply cannot pass them off as done. */
+export interface Run { unresolved?: string[] }
+
+/**
+ * A bot's earlier chat, filed by "Start fresh" (`AgentStore.startBotFresh`): what its list shows. A filed chat is
+ * read-only, is stored under the bot's id beside its record (never in it), and is deleted with the bot.
+ */
+export interface BotPastChatSummary {
+  id: string;
+  /** The first thing the person wrote, cut short; empty when the chat had no message of theirs. */
+  title: string;
+  filedAt: number;
+  /** When its first and last items were written. */
+  startedAt: number;
+  endedAt: number;
+  /** The person's messages and the bot's turns on the thread that was open. */
+  messages: number;
+  runs: number;
+}
+
+/** A filed chat in full: the thread, its kept branches (their items only), and the checkpoints whose file copies it now holds. */
+export interface BotPastChat extends BotPastChatSummary {
+  items: ConvItem[];
+  branches?: { id: string; label: string; items: ConvItem[] }[];
+  checkpoints?: RunCheckpoint[];
+}
+
+/**
+ * Why a bot was not started fresh: it has a run that is going, waiting or interrupted (`running`), messages saved to send
+ * (`unsent`), work queued for it (`queued`), a deletion begun (`deleting`), as many past chats as it may keep (`full`),
+ * or nothing in its chat (`empty`).
+ */
+export type StartFreshRefusal = "not_found" | "not_a_bot" | "empty" | "running" | "unsent" | "queued" | "deleting" | "full";
+export type StartFreshResult = { ok: true; past: BotPastChatSummary; conversation: Conversation } | { ok: false; reason: StartFreshRefusal };

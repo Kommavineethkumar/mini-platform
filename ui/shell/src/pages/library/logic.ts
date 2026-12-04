@@ -33,7 +33,12 @@ export const KIND_CHIPS: { value: KindFilter; label: string }[] = [
 ];
 export const KIND_LABEL: Record<AppKind, string> = { app: "App", plugin: "Add-on", service: "Service", pack: "Pack", extension: "Extension" };
 export const kindOf = (e: { kind?: AppKind | null }): AppKind => e.kind ?? "app";
-export const kindLabel = (e: { kind?: AppKind | null }) => KIND_LABEL[kindOf(e)];
+/** What a pack carries, by `pack.type` in its manifest. A type this shell does not know is shown as a plain "Pack". */
+export const PACK_TYPE_LABEL: Record<string, string> = { theme: "Theme pack", engine: "Engine pack", language: "Language pack", skills: "Skills pack" };
+export const kindLabel = (e: { kind?: AppKind | null; manifest?: { pack?: { type?: string } } | null }) => {
+  const kind = kindOf(e);
+  return (kind === "pack" && PACK_TYPE_LABEL[e.manifest?.pack?.type ?? ""]) || KIND_LABEL[kind];
+};
 export const matchesKind = (e: { kind?: AppKind | null }, f: KindFilter) => f === "all" || kindOf(e) === f;
 export function kindCounts(entries: { kind?: AppKind | null }[]): Record<KindFilter, number> {
   const c: Record<KindFilter, number> = { all: entries.length, app: 0, plugin: 0, service: 0, pack: 0, extension: 0 };

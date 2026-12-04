@@ -19,21 +19,23 @@ export class SSEParser {
     }
     this.buf += chunk;
     const out: SSEEvent[] = [];
-    for (;;) {
+    const len = this.buf.length;
+    let pos = 0;
+    while (pos < len) {
       let i = -1;
-      for (let k = 0; k < this.buf.length; k++) {
+      for (let k = pos; k < len; k++) {
         const c = this.buf.charCodeAt(k);
         if (c === 10 || c === 13) { i = k; break; }
       }
       if (i < 0) break;
       // A lone \r at the very end might be the first half of \r\n: wait for more input.
-      if (this.buf.charCodeAt(i) === 13 && i === this.buf.length - 1) break;
-      const line = this.buf.slice(0, i);
-      const skip = this.buf.charCodeAt(i) === 13 && this.buf.charCodeAt(i + 1) === 10 ? 2 : 1;
-      this.buf = this.buf.slice(i + skip);
+      if (this.buf.charCodeAt(i) === 13 && i === len - 1) break;
+      const line = this.buf.slice(pos, i);
+      pos = i + (this.buf.charCodeAt(i) === 13 && this.buf.charCodeAt(i + 1) === 10 ? 2 : 1);
       const ev = this.line(line);
       if (ev) out.push(ev);
     }
+    if (pos > 0) this.buf = pos === len ? "" : this.buf.slice(pos);
     return out;
   }
 

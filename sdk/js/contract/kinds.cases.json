@@ -24,6 +24,7 @@
     {"name": "apps/sysmon", "file": "apps/sysmon/manifest.json", "kind": "app"},
     {"name": "apps/teamboard", "file": "apps/teamboard/manifest.json", "kind": "app"},
     {"name": "apps/terminal", "file": "apps/terminal/manifest.json", "kind": "app"},
+    {"name": "apps/theme-dusk", "file": "apps/theme-dusk/manifest.json", "kind": "pack"},
     {"name": "apps/vault", "file": "apps/vault/manifest.json", "kind": "app"},
     {"name": "apps/voice-island", "file": "apps/voice-island/manifest.json", "kind": "app"},
     {"name": "apps/voice", "file": "apps/voice/manifest.json", "kind": "app"},

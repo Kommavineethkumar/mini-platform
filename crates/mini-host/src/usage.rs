@@ -39,7 +39,7 @@ const MAX_ID: usize = 120;
 
 /// Is usage counting on? An absent setting is on; only an explicit `false` turns it off.
 pub fn enabled(state: &HostState) -> bool {
-    state.store.setting_get(SETTING).ok().flatten().and_then(|v| v.as_bool()) != Some(false)
+    state.setting_cached(SETTING).ok().flatten().and_then(|v| v.as_bool()) != Some(false)
 }
 
 fn id_ok(s: &str) -> bool {

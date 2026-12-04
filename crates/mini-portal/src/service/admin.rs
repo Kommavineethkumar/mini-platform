@@ -536,10 +536,9 @@ pub fn overview(tx: &mut dyn Tx, user: &User, org_key: &str) -> MiniResult<Value
         .count();
     let days = 14;
     let since = (now.div_euclid(DAY_MS) - (days - 1)) * DAY_MS;
-    let rows = tx.audit(&AuditQuery { org_id: Some(org.id.clone()), since: Some(since), limit: 100_000, ..Default::default() })?;
     let mut per_day: BTreeMap<String, i64> = (0..days).map(|i| (day_string(since + i * DAY_MS), 0)).collect();
-    for r in rows {
-        *per_day.entry(day_string(r.at)).or_default() += 1;
+    for (day_bucket, count) in tx.audit_day_counts(&org.id, since)? {
+        *per_day.entry(day_string(day_bucket * DAY_MS)).or_default() += count;
     }
     Ok(json!({
         "orgId": org.id,

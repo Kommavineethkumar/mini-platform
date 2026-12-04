@@ -1,0 +1,180 @@
+/* Mini mock — Spine.
+   White paper, black ink, no boxes. A ruler runs down the left edge and holds everything open. Lines are the
+   only furniture: a hairline under the place you type, a mark for each thing on the ruler. One blue says where
+   you are, and the only thing that moves is a mark blinking while the Agent works. */
+
+:root {
+  --pale: #c8c8cd; /* a resting mark */
+  --m-bg: #fff; --m-ink: #0c0c0d; --m-ink2: #55555c; --m-ink3: #6e6e76;
+  --m-fill: #f3f3f5; --m-line: #e4e4e8;
+  --m-accent: #1c2cff; --m-on-accent: #fff;
+  --m-pop: #fff; --m-pop-shadow: 0 0 0 1px rgba(12, 12, 13, .1), 0 18px 50px rgba(12, 12, 13, .16);
+  --m-find: #ffe24d; --m-on-find: #0c0c0d;
+  --m-r: 6px; --m-top: 32px; --m-bottom: 80px;
+  --spine: 56px; --spine-open: 300px;
+}
+[data-theme="dark"] {
+  --pale: #55555e;
+  --m-bg: #0b0b0c; --m-ink: #f2f2f3; --m-ink2: #b0b0b8; --m-ink3: #8f8f98;
+  --m-fill: #18181b; --m-line: #26262b;
+  --m-accent: #8b95ff; --m-on-accent: #0b0b0c;
+  --m-pop: #151517; --m-pop-shadow: 0 0 0 1px rgba(255, 255, 255, .1), 0 18px 50px rgba(0, 0, 0, .6);
+  --m-find: #ffe24d; --m-on-find: #0c0c0d;
+}
+
+body { transition: background .3s; }
+#app { height: 100%; }
+.shell { position: relative; height: 100%; }
+@keyframes sp-blink { 50% { opacity: 0; } }
+
+/* ───────────── the ruler ───────────── */
+.spine { position: absolute; inset: 0 auto 0 0; z-index: 5; display: flex; flex-direction: column; width: var(--spine); overflow: hidden; background: var(--m-bg); transition: width .28s var(--m-ease) .06s, box-shadow .28s, background .3s; }
+/* It opens for the pointer and for the keyboard, but not for a press: after a click it folds away again. */
+.spine:hover, .spine:has(:focus-visible) { width: var(--spine-open); box-shadow: 1px 0 0 var(--m-line), 40px 0 80px -40px rgba(0, 0, 0, .2); }
+.spine > * { flex: none; width: var(--spine-open); }
+.spine .run { flex: 1; min-height: 0; padding-top: 6px; overflow-y: auto; scrollbar-width: none; }
+.spine .base { padding-bottom: 8px; }
+.spine ul { margin: 0; padding: 0; list-style: none; }
+
+.spine h3 { display: flex; align-items: center; justify-content: space-between; height: 28px; margin: 8px 0 0; padding: 0 8px 0 var(--spine); font-size: 12px; font-weight: 500; color: var(--m-ink3); opacity: 0; transition: opacity .2s; }
+.spine:hover h3, .spine:has(:focus-visible) h3 { opacity: 1; }
+.add { display: grid; place-items: center; width: 28px; height: 28px; color: var(--m-ink3); transition: color .15s; }
+.add:hover { color: var(--m-ink); }
+.add svg { width: 16px; height: 16px; stroke-width: 2; }
+
+/* a mark and its name. --w is the mark's length, --m is how near the pointer is, from 0 to 1 */
+.tk { display: flex; align-items: center; height: 28px; }
+.hit { flex: 1; display: flex; align-items: center; min-width: 0; height: 100%; text-align: left; }
+.hit i { position: relative; flex: none; align-self: stretch; width: var(--spine); }
+.hit i::before { content: ""; position: absolute; left: 18px; top: calc(50% - 1px); width: calc(var(--w, 16px) + 12px * var(--m, 0)); height: 2px; border-radius: 1px; background: var(--pale); transition: background .2s; }
+.hit span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(13px + 4px * var(--m, 0)); font-weight: calc(400 + 200 * var(--m, 0)); letter-spacing: -.01em; color: var(--m-ink2); opacity: 0; transition: opacity .2s, color .15s; }
+.hit em { flex: none; max-width: 110px; padding: 0 12px 0 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-style: normal; color: var(--m-ink3); opacity: 0; }
+.spine:hover .hit span, .spine:has(:focus-visible) .hit span { opacity: 1; }
+.spine:hover .hit em, .spine:has(:focus-visible) .hit em { opacity: calc(var(--m, 0) * var(--m, 0)); }
+.hit:focus-visible { outline-offset: -2px; }
+
+.tk:hover .hit span, .hit:focus-visible span { color: var(--m-ink); }
+.tk:hover .hit i::before, .tk[data-st="new"] .hit i::before, .tk[data-st="open"] .hit i::before { background: var(--m-ink); }
+.tk[data-on] .hit i::before { top: calc(50% - 1.5px); height: 3px; background: var(--m-accent); }
+.tk[data-on] .hit span { color: var(--m-accent); font-weight: 600; }
+.tk[data-st="new"] .hit em, .tk[data-st="working"] .hit em { color: var(--m-ink); }
+.tk[data-st="working"] .hit i::before, [data-working] .tk[data-app="agent"] .hit i::before { background: var(--m-accent); animation: sp-blink 1.1s steps(1) infinite; }
+
+.x { flex: none; display: none; place-items: center; width: 28px; height: 28px; margin-right: 8px; color: var(--m-ink3); }
+.x svg { width: 14px; height: 14px; stroke-width: 2; }
+.x:hover { color: var(--m-ink); }
+.tk:hover .x, .tk:focus-within .x { display: grid; }
+.tk:has(.x):hover em, .tk:has(.x):focus-within em { display: none; }
+
+.foot { display: flex; align-items: center; justify-content: space-between; height: 44px; margin-top: 6px; padding-right: 14px; }
+.me { display: flex; align-items: center; min-width: 0; height: 44px; text-align: left; }
+.av { flex: none; display: grid; place-items: center; width: 28px; height: 28px; margin: 0 14px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--pale); font: 600 13px/1 var(--m-font); transition: box-shadow .15s; }
+.me:hover .av { box-shadow: inset 0 0 0 1.5px var(--m-ink); }
+.me span { display: grid; min-width: 0; font-size: 13.5px; font-weight: 500; line-height: 1.25; }
+.me small { font-size: 12px; font-weight: 400; color: var(--m-ink3); }
+.key { flex: none; height: 32px; font-size: 12.5px; color: var(--m-ink3); transition: color .15s; }
+.key:hover { color: var(--m-ink); }
+
+/* ───────────── the paper ───────────── */
+.stage { position: absolute; inset: 0 0 0 var(--spine); display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; min-height: 0; }
+[data-split] .stage { grid-template-columns: minmax(0, calc(var(--m-split) * 100%)) 1px minmax(0, 1fr); }
+.seam { position: relative; z-index: 2; background: var(--m-line); }
+html:not([data-split]) .seam { display: none; }
+/* A narrow window has no room for two columns, so the second side goes under the first. */
+@media (max-width: 720px) {
+  [data-split] .stage { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) 1px minmax(0, 1fr); }
+  [data-split] .seam { pointer-events: none; }
+  [data-split] .seam::before, [data-split] .seam::after { inset: 0; }
+}
+.seam::before { content: ""; position: absolute; inset: 0 -7px; }
+.seam::after { content: ""; position: absolute; inset: 0 -1px; background: var(--m-accent); opacity: 0; transition: opacity .15s; }
+.seam:hover::after, .seam:focus-visible::after, [data-dragging] .seam::after { opacity: 1; }
+.seam:focus-visible { outline: 0; }
+
+.pane { container: pane / inline-size; display: grid; grid-template: "ttl line tools" 56px "view view view" minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 420px) max-content; align-items: center; column-gap: 16px; min-width: 0; min-height: 0; }
+/* The "low" row is empty and has no height until a side is narrow; then the address moves down into it. */
+.pane[data-app="browser"] { grid-template: "nav line tools" 56px "low low low" auto "view view view" minmax(0, 1fr) / max-content minmax(0, 1fr) max-content; }
+.pane[data-app="agent"] { grid-template: "ttl tools" 56px "view view" minmax(0, 1fr) "line line" auto / minmax(0, 1fr) max-content; --m-bottom: 24px; }
+.nav { grid-area: nav; display: flex; margin-left: 12px; }
+.ttl { grid-area: ttl; display: flex; align-items: baseline; gap: 8px; min-width: 0; margin: 0 0 0 24px; font-size: 14px; font-weight: 600; white-space: nowrap; }
+.line { grid-area: line; }
+.tools { grid-area: tools; justify-self: end; display: flex; align-items: center; margin-right: 12px; }
+.view { grid-area: view; align-self: stretch; }
+.pane[data-app="browser"] .ttl, .pane:not([data-app="browser"]) :is(.nav, .star, .line > .dot), .pane:not([data-app="agent"]) :is(.clip, .model, .go) { display: none; }
+
+.crumb, .sl { font-weight: 400; color: var(--m-ink3); }
+.sl { color: var(--pale); }
+.ttl [data-ttl] { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ttl [data-ttl]:empty, .sl:has(+ [data-ttl]:empty) { display: none; }
+.pane[data-focus] .ttl [data-ttl] { color: var(--m-ink); }
+
+.ib { display: grid; place-items: center; width: 36px; height: 36px; color: var(--m-ink3); transition: color .15s; }
+.ib svg { width: 18px; height: 18px; }
+.ib:hover:not(:disabled) { color: var(--m-ink); }
+.ib[aria-pressed="true"] { color: var(--m-accent); }
+
+.status { display: flex; align-items: center; gap: 8px; height: 36px; margin-right: 10px; font-size: 13px; font-weight: 500; white-space: nowrap; }
+.status:hover span { text-decoration: underline; text-underline-offset: 4px; }
+.caret { flex: none; width: 7px; height: 15px; background: var(--m-accent); animation: sp-blink 1.1s steps(1) infinite; }
+html:not([data-working]) .status, .pane[data-app="agent"] .status { display: none; }
+
+/* the one place you type: a line, not a box */
+.line { display: flex; align-items: center; gap: 2px; min-width: 0; height: 36px; border-bottom: 1px solid var(--m-line); transition: border-color .15s, box-shadow .15s; }
+.pane[data-app="browser"] .line { max-width: 620px; }
+.line:hover { border-color: var(--pale); }
+/* The line wears the focus for its field, so the field does not draw a ring of its own. */
+.line:has(input:focus) { border-color: var(--m-accent); box-shadow: 0 1px 0 var(--m-accent); }
+.line input { flex: 1; align-self: stretch; min-width: 0; text-overflow: ellipsis; outline: 0; }
+.dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--c, var(--pale)); }
+.line > .dot { margin: 0 10px 0 2px; }
+[data-theme="dark"] .dot { box-shadow: 0 0 0 1px var(--pale); }
+.in { flex: none; display: grid; place-items: center; width: 32px; height: 32px; color: var(--m-ink3); transition: color .15s; }
+.in:hover { color: var(--m-ink); }
+.in svg { width: 18px; height: 18px; }
+.star[aria-pressed="true"] { color: var(--m-accent); }
+.star[aria-pressed="true"] svg { fill: currentColor; }
+.model { flex: none; height: 32px; padding: 0 8px; font-size: 13px; color: var(--m-ink3); transition: color .15s; }
+.model:hover { color: var(--m-ink); text-decoration: underline; text-underline-offset: 4px; }
+
+/* the Agent's line sits under the chat. Its button is an arrow to send and a square to stop. */
+.pane[data-app="agent"] .line { justify-self: center; width: min(100% - 48px, 680px); height: 52px; margin-bottom: 22px; font-size: 16px; }
+.go { flex: none; display: grid; place-items: center; width: 36px; height: 36px; color: var(--m-accent); transition: opacity .2s, transform .15s; }
+.go:active { transform: scale(.9); }
+.go svg { width: 22px; height: 22px; stroke-width: 2.2; }
+.go svg + svg { display: none; fill: currentColor; }
+.pane:not([data-typed]):not([data-busy]) .go { color: var(--m-ink3); opacity: .5; }
+.pane[data-busy]:not([data-typed]) .go svg { display: none; }
+.pane[data-busy]:not([data-typed]) .go svg + svg { display: block; }
+
+/* a narrow side: the buttons keep the first row and the address takes the next, at full width */
+@container pane (max-width: 540px) {
+  .pane[data-app="browser"] .line { grid-area: low; max-width: none; margin: 0 16px 8px; }
+  .status span { display: none; }
+  .crumb, .ttl .sl { display: none; }
+}
+@container pane (max-width: 400px) { .model { display: none; } }
+
+/* ───────────── what the paper shows ───────────── */
+.m-start h1, .m-hello h1 { margin-bottom: .12em; font-size: clamp(40px, 9cqi, 96px); font-weight: 400; line-height: 1; letter-spacing: -.05em; }
+.m-start { width: min(100% - 48px, 820px); }
+.words { display: flex; flex-wrap: wrap; gap: 6px 30px; margin: 36px 0 48px; }
+.word { display: flex; align-items: center; gap: 10px; min-height: 36px; font-size: 21px; font-weight: 500; letter-spacing: -.015em; }
+.word:hover { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 6px; }
+.m-row .dot { margin: 0 5px; }
+button.m-row:hover { background: none; }
+button.m-row:hover span { text-decoration: underline; text-underline-offset: 4px; }
+
+/* your own words are set off by a blue rule, not a bubble */
+.m-me { align-self: stretch; max-width: 62ch; padding: 0 0 0 14px; border-radius: 0; border-left: 2px solid var(--m-accent); background: none; font-weight: 500; }
+.m-chips { flex-direction: column; align-items: flex-start; gap: 0; }
+.m-chip { min-height: 40px; padding: 0; border-radius: 0; box-shadow: none; color: var(--m-ink2); }
+.m-chip:hover { background: none; color: var(--m-ink); text-decoration: underline; text-underline-offset: 4px; }
+.m-step[data-s="doing"] .m-mark { border-color: var(--m-accent); animation: sp-blink 1.1s steps(1) infinite; }
+
+/* the toast stands in the middle of the paper, clear of the Agent's line */
+.m-toast { left: calc(var(--spine) + (100vw - var(--spine)) / 2); bottom: 92px; border-radius: 6px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .caret, .tk .hit i::before, .m-step .m-mark { animation: none !important; }
+  .spine { transition: none; }
+}

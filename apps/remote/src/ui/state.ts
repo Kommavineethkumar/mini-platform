@@ -2,7 +2,7 @@
 // feedback, and the stores that persist the person's choices (app storage inside Mini, the browser on a phone).
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Mini } from "@mini/sdk";
-import type { ConnState, RemoteSource } from "../client";
+import { displayedActionContext, type ConnState, type RemoteSource } from "../client";
 import type { PairingStatus, RemoteActionSchema, RemoteCommand, RemoteCommandResult, RemoteSnapshot } from "../protocol";
 import { REMOTE_APP_ID } from "../protocol";
 import {
@@ -140,7 +140,13 @@ export function useRemote({ source, store, slot: initialSlot = null, settings: i
   const [visible, setVisible] = useState(true);
   const [feedback, setFeedback] = useState<Record<string, Feedback>>({});
   const [notice, setNotice] = useState<Notice | null>(null);
-  const [sheet, setSheet] = useState<SheetRequest | null>(null);
+  const actionContext = useMemo(() => displayedActionContext(snapshot), [snapshot]);
+  const contextKey = JSON.stringify(actionContext);
+  const [draft, setDraft] = useState<{ request: SheetRequest; contextKey: string } | null>(null);
+  const sheet = draft?.contextKey === contextKey ? draft.request : null;
+  const setSheet = useCallback((request: SheetRequest | null) => {
+    setDraft(request ? { request, contextKey } : null);
+  }, [contextKey]);
 
   // In Mini the settings come from the shell; on a phone, from Remote's own entry in the snapshot.
   const settings = useMemo(() => readSettings(rawSettings ?? snapshot.apps.find((a) => a.id === REMOTE_APP_ID)?.settingsValues), [rawSettings, snapshot]);
@@ -202,6 +208,13 @@ export function useRemote({ source, store, slot: initialSlot = null, settings: i
     timers.current.set("notice", setTimeout(() => setNotice(null), 3500));
   }, []);
 
+  useEffect(() => {
+    if (draft && !sheet) {
+      setDraft((current) => current === draft ? null : current);
+      say("The desktop workspace or project changed. Open the action again.", "err");
+    }
+  }, [draft, sheet, say]);
+
   const mark = useCallback((key: string | undefined, f: Feedback | null) => {
     if (!key) return;
     setFeedback((m) => { const n = { ...m }; if (f) n[key] = f; else delete n[key]; return n; });
@@ -218,7 +231,7 @@ export function useRemote({ source, store, slot: initialSlot = null, settings: i
   const send = useCallback(async (cmd: RemoteCommand, key?: string) => {
     setCommandLifecycle("sending");
     mark(key, "run");
-    const r = await source.send(cmd);
+    const r = await source.send(cmd, actionContext);
     setCommandLifecycle(r.ok ? "completed" : "failed");
     if (r.ok) {
       mark(key, "ok");
@@ -226,9 +239,10 @@ export function useRemote({ source, store, slot: initialSlot = null, settings: i
     } else {
       mark(key, "err");
       say(r.error?.message ?? "That did not work.", "err");
+      if (cmd.op === "invoke_action" && r.error?.code === "conflict") void source.refresh();
     }
     return r;
-  }, [source, mark, say]);
+  }, [source, mark, say, actionContext]);
 
   const run = useCallback((_appId: string, actionId: string, input?: unknown, key?: string) => {
     haptic();

@@ -355,7 +355,6 @@ async fn org_policy_is_cached_enforced_in_the_org_and_team_skills_are_listed() {
     });
     *state.skills.lock().unwrap() = json!([{"name": "release-notes", "description": "How we write release notes", "version": 3, "bytes": 12, "body": "# Notes\nBe brief.", "publishedBy": {"id": "u0", "name": "Admin"}, "publishedAt": 1}]);
     let (portal_url, stop_portal) = fake_portal(state.clone()).await;
-    let agent = t.agent().await;
     t.shop().await;
 
     // local workspace first: no org, no policy
@@ -369,6 +368,7 @@ async fn org_policy_is_cached_enforced_in_the_org_and_team_skills_are_listed() {
     let ws = format!("{acct_id}/ws_e");
     let (st, r) = t.sh("PUT", "/api/v1/contexts/active", Some(json!({"account": acct_id, "org": "org_1", "workspace": ws}))).await;
     assert_eq!(st, 200, "{r}");
+    let agent = t.agent().await;
 
     let (st, p) = t.sh("GET", "/api/v1/policy?context=current", None).await;
     assert_eq!(st, 200, "{p}");
@@ -541,11 +541,11 @@ async fn agent_in_org(role: &str, policy: Value) -> (T, String, tokio::sync::one
     *state.policy.lock().unwrap() = policy;
     *state.role.lock().unwrap() = role.to_string();
     let (portal_url, stop_portal) = fake_portal(state).await;
-    let agent = t.agent().await;
     t.shop().await;
     let (_, acct) = t.sh("POST", "/api/v1/accounts", Some(json!({"portalUrl": portal_url, "email": "ada@acme.test", "password": "right"}))).await;
     let acct_id = acct["id"].as_str().unwrap().to_string();
     t.sh("PUT", "/api/v1/contexts/active", Some(json!({"account": acct_id, "org": "org_1", "workspace": format!("{acct_id}/ws_e")}))).await;
+    let agent = t.agent().await;
     t.sh("PUT", "/api/v1/settings", Some(json!({"agent.mode": "full"}))).await;
     (t, agent, stop_portal)
 }
@@ -570,6 +570,56 @@ async fn modes_the_org_switched_off_step_down_to_the_next_one() {
         let _ = s.send(());
         t.host.stop().await.unwrap();
     }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_persons_always_allow_rule_does_not_lift_the_orgs_full_ceiling() {
+    // Full is off for the org: a rule the person made ("always allow") must not run the agent's action without asking
+    let (t, agent, stop) = agent_in_org("member", json!({"agent": pol(json!({"allowFull": false}))})).await;
+    let (st, _) = t.sh("POST", "/api/v1/rules", Some(json!({"actorKind": "agent", "actionPattern": "shop.note.v1", "where": "*", "decision": "allow"}))).await;
+    assert_eq!(st, 200);
+    assert!(pending(&visit_as_agent(&t, &agent).await), "the org's ceiling still asks");
+    let _ = stop.send(());
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_persons_broader_deny_still_decides_when_the_ceiling_sets_their_allow_aside() {
+    // the specific Allow would beat the broader Deny; the ceiling drops the Allow, so the Deny must decide
+    let (t, agent, stop) = agent_in_org("member", json!({"agent": pol(json!({"allowFull": false}))})).await;
+    for (pat, d) in [("shop.note.v1", "allow"), ("shop.*", "deny")] {
+        let (st, _) = t.sh("POST", "/api/v1/rules", Some(json!({"actorKind": "agent", "actionPattern": pat, "where": "*", "decision": d}))).await;
+        assert_eq!(st, 200);
+    }
+    let r = visit_as_agent(&t, &agent).await;
+    assert_eq!(r["status"], "denied", "the person's own Deny is not skipped: {r}");
+    let _ = stop.send(());
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_org_that_allows_read_only_refuses_a_side_effect_whatever_the_persons_allow_rule_says() {
+    let (t, agent, stop) = agent_in_org("member", json!({"agent": pol(json!({"allowAsk": false, "allowFull": false, "allowRead": true}))})).await;
+    let (st, _) = t.sh("POST", "/api/v1/rules", Some(json!({"actorKind": "agent", "actionPattern": "shop.note.v1", "where": "*", "decision": "allow"}))).await;
+    assert_eq!(st, 200);
+    let r = visit_as_agent(&t, &agent).await;
+    assert_eq!(r["status"], "denied", "{r}");
+    let _ = stop.send(());
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn without_an_organisation_a_persons_allow_rule_still_runs_the_action_unasked() {
+    // unchanged: no organisation, no ceiling. Without the rule the same action asks.
+    let t = T::start().await;
+    let agent = t.agent().await;
+    t.shop().await;
+    t.sh("PUT", "/api/v1/settings", Some(json!({"agent.mode": "ask"}))).await;
+    assert!(pending(&visit_as_agent(&t, &agent).await), "no rule: asks");
+    let (st, _) = t.sh("POST", "/api/v1/rules", Some(json!({"actorKind": "agent", "actionPattern": "shop.note.v1", "where": "*", "decision": "allow"}))).await;
+    assert_eq!(st, 200);
+    assert_eq!(visit_as_agent(&t, &agent).await["status"], "ok");
+    t.host.stop().await.unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

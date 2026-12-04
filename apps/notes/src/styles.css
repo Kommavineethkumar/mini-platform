@@ -44,6 +44,7 @@ body { overflow: hidden; background: var(--ground); }
 .notes .bar .grow { flex: 1; min-width: 0; color: var(--ink); font-weight: 600; font-size: 13px; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .notes .bar .ib { width: 28px; height: 28px; border-radius: 6px; }
 .notes .bar .ib:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
+.notes .editor-actions { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 2px; max-width: 100%; }
 .notes.in-shell .bar { padding-left: 8px; }
 
 .notes textarea.body { flex: 1; min-height: 0; resize: none; border: 0; outline: none; background: transparent; color: var(--ink); padding: 28px max(28px, calc((100% - 720px) / 2)) 40px; font-family: var(--font); font-size: 14.5px; line-height: 1.7; font-kerning: normal; font-feature-settings: var(--font-features); letter-spacing: -0.003em; tab-size: 2; caret-color: var(--ink); }
@@ -58,6 +59,8 @@ body { overflow: hidden; background: var(--ground); }
 .notes .skel { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; }
 
 .notes .hist-toggle { gap: 5px; margin-right: 2px; color: var(--ink2); border-radius: 6px; }
+.notes.compact .hist-toggle { width: 28px; min-width: 28px; padding: 0; justify-content: center; }
+.notes.compact .hist-label { display: none; }
 .notes .hist-toggle.on { background: var(--sel); color: var(--ink); box-shadow: none; }
 .notes .history { flex: none; padding: 10px 14px; border-bottom: 1px solid var(--hair); background: var(--wash); }
 .notes .history-load, .notes .history-empty { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
@@ -95,6 +98,8 @@ body { overflow: hidden; background: var(--ground); }
 }
 @media (pointer: coarse) {
   .notes button { min-height: 44px; min-width: 44px; }
+  .notes.compact .editor-actions button { min-width: 44px; min-height: 44px; }
+  .notes.compact .hist-toggle { width: 44px; }
 }
 
 /* ---- Notes 2.0: tag pills, Trash, Write / Split / Preview, rendered Markdown, backlinks */

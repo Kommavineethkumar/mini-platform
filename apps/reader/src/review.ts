@@ -119,15 +119,22 @@ export function locate(model: ReadingModel | null, ref: ReviewRef): { page: numb
 }
 
 /** One line a person can read about where a note stands, without the note ever moving. */
-export function noteStatus(n: Pick<Note, "revision" | "anchor" | "onLatest">): string {
+export function noteStatus(n: Pick<Note, "revision" | "anchor" | "onLatest">, latestPages?: number): string {
   const at = `revision ${n.revision}, page ${n.anchor.page}`;
   const L = n.onLatest;
   const list = (p: number[]) => (p.length === 1 ? `page ${p[0]}` : `pages ${p.join(", ")}`);
+  const count = (k: number) => `${k} page${k === 1 ? "" : "s"}`;
   switch (L.state) {
     case "current": return `On ${at}.`;
     case "same_page": return `Written on ${at}. Revision ${L.revision} still has it on ${list(L.pages)}.`;
     case "moved": return `Written on ${at}. In revision ${L.revision} it is on ${list(L.pages)}.`;
-    case "not_found": return `Written on ${at}. Revision ${L.revision} no longer has this ${n.anchor.kind === "passage" ? "passage" : "page"}.`;
+    case "not_found": {
+      if (n.anchor.kind === "passage") return `Written on ${at}. Revision ${L.revision} no longer has this passage.`;
+      // A page note is matched by the page's text: "not found" is either a page that is gone or a page whose text changed.
+      if (latestPages === undefined) return `Written on ${at}. Revision ${L.revision} has no page with the text this note was written on.`;
+      if (n.anchor.page > latestPages) return latestPages >= 2 ? `Written on ${at}. Revision ${L.revision} has no page ${n.anchor.page}: it has ${count(latestPages)}.` : `Written on ${at}. Revision ${L.revision} has only ${count(latestPages)}, so this page is gone.`;
+      return `Written on ${at}. Revision ${L.revision} still has a page ${n.anchor.page}, but its text is different, so the note is not matched to it.`;
+    }
     default: return `Written on ${at}. ${L.reason === "no_text_layer" ? "This PDF has no text layer, so" : "The latest copy cannot be read, so"} where it is in revision ${L.revision} cannot be told.`;
   }
 }

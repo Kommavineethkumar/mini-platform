@@ -2,7 +2,7 @@
 
 use crate::backends::{PtyApi, VaultApi};
 use mini_contract::{
-    new_id, now_ms, ActivityEvent, Actor, Capability, Context, Event, MiniError, MiniResult, WorkerExecutor,
+    new_id, now_ms, ActivityEvent, Actor, Capability, Context, Event, Grant, InstalledApp, MiniError, MiniResult, Rule, WorkerExecutor,
 };
 use mini_store::{LocalWorkspace, Store, TokenKind, TokenRow};
 use rand::RngCore;
@@ -11,7 +11,7 @@ use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU16, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::Instant;
 use tokio::sync::{broadcast, oneshot};
 
@@ -48,7 +48,32 @@ pub struct Frame {
     pub text: axum::extract::ws::Utf8Bytes,
 }
 
+/// The settings cache: the store revision it was read at, and the settings.
+type CachedSettings = Option<(u64, Arc<serde_json::Map<String, Value>>)>;
+/// The rules cache: the store revision it was read at, the rules, and when the earliest one expires.
+type CachedRules = Option<(u64, Arc<Vec<Rule>>, Option<i64>)>;
+
+/// Versioned in-memory read-through caches on `HostState`, automatically invalidated by `Store`'s atomic revision counters.
+#[derive(Default)]
+pub struct HostCaches {
+    pub apps: RwLock<Option<(u64, Arc<Vec<InstalledApp>>)>>,
+    pub settings: RwLock<CachedSettings>,
+    pub active: RwLock<Option<(u64, Context)>>,
+    pub rules: RwLock<CachedRules>,
+    #[allow(clippy::type_complexity)]
+    pub grants: RwLock<(u64, HashMap<(String, String), (Arc<Vec<Grant>>, Option<i64>)>)>,
+    #[allow(clippy::type_complexity)]
+    pub tokens: RwLock<(u64, u64, HashMap<String, (crate::auth::Caller, Option<i64>, Instant)>)>,
+    pub agent_touch: Mutex<HashMap<String, Instant>>,
+    /// `(app_revision, (app_id, version) -> (canonical_root, csp_header, sha256, is_dev))`
+    #[allow(clippy::type_complexity)]
+    pub app_assets: RwLock<(u64, HashMap<(String, String), (PathBuf, String, String, bool)>)>,
+}
+
 pub struct HostState {
+    /// This state's own `Arc`, for code reached through `&HostState` that must hand an owned `S` on (the data migration of an
+    /// update gives the worker a `HostEnv`, Task 13). Set once at construction; upgrading fails only while the host shuts down.
+    pub me: std::sync::Weak<HostState>,
     pub store: Arc<Store>,
     /// Keyring, lock state and the migration of sealed data (protect.rs).
     pub protection: Arc<crate::protect::DataProtection>,
@@ -76,11 +101,15 @@ pub struct HostState {
     pub ui_pending: Mutex<HashMap<String, PendingUi>>,
     pub reviews: Mutex<HashMap<String, PendingReview>>,
     pub ended_tasks: Mutex<HashSet<String>>,
+    /// Apps whose stored data is being moved to a new version or put back (Task 13): other writes to it are refused meanwhile.
+    pub moving: crate::apps::migrate::Moving,
     /// Sessions apps publish with `notify/sessions` (chats, runs, anything with a view to reopen): app id → rows. In memory only: a
     /// session is a thing that is happening now, and an app republishes when it starts.
     pub app_sessions: Mutex<HashMap<String, Vec<Value>>>,
     /// Task id → owner (`app:<id>` or `external:<agentId>`), first agentic user wins (CR: endTask).
     pub task_owners: Mutex<HashMap<String, String>>,
+    /// ACP agents kept for the next turn of their conversations (acp_session.rs).
+    pub(crate) acp_sessions: crate::acp_session::Sessions,
     pub shell_token: String,
     pub cli_token: String,
     pub ui_dir: Option<PathBuf>,
@@ -100,6 +129,8 @@ pub struct HostState {
     pub remote: crate::remote::Hub,
     pub event_sync_started: std::sync::atomic::AtomicBool,
     pub watching_orgs: Mutex<HashSet<(String, String)>>,
+    pub token_changed: tokio::sync::Notify,
+    pub caches: HostCaches,
 }
 
 pub fn random_token(prefix: &str) -> String {
@@ -117,6 +148,11 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
 }
 
 impl HostState {
+    /// This state as an owned `S`; `None` only while the host is being dropped.
+    pub fn arc(&self) -> Option<S> {
+        self.me.upgrade()
+    }
+
     pub fn port(&self) -> u16 {
         self.port.load(Ordering::Relaxed)
     }
@@ -129,6 +165,12 @@ impl HostState {
         if event.kind == FRAME_EVENT {
             self.send_frame(&event);
             return;
+        }
+        if matches!(
+            event.kind.as_str(),
+            "relay.status" | "relay.sessions" | "relay.sessions.changed" | "apps.changed" | "agents.changed"
+        ) {
+            self.token_changed.notify_waiters();
         }
         let _ = self.events.send(event);
     }
@@ -222,9 +264,90 @@ impl HostState {
         });
     }
 
+    /// Cached full app list, invalidated automatically on any app mutation in `Store`.
+    pub fn cached_apps(&self) -> MiniResult<Arc<Vec<InstalledApp>>> {
+        let rev = self.store.app_revision();
+        if let Ok(g) = self.caches.apps.read() {
+            if let Some((r, ref list)) = *g {
+                if r == rev {
+                    return Ok(list.clone());
+                }
+            }
+        }
+        let mut apps = self.store.app_list()?;
+        for app in &mut apps {
+            if app.enabled && crate::apps::legacy_package_mismatch(self, app) {
+                app.enabled = false;
+            }
+        }
+        let list = Arc::new(apps);
+        if let Ok(mut g) = self.caches.apps.write() {
+            *g = Some((rev, list.clone()));
+        }
+        Ok(list)
+    }
+
+    /// Cached core settings map, invalidated automatically on any setting mutation in `Store`.
+    pub fn cached_settings(&self) -> MiniResult<Arc<serde_json::Map<String, Value>>> {
+        let rev = self.store.settings_revision();
+        if let Ok(g) = self.caches.settings.read() {
+            if let Some((r, ref map)) = *g {
+                if r == rev {
+                    return Ok(map.clone());
+                }
+            }
+        }
+        let map = Arc::new(self.store.settings_all()?);
+        if let Ok(mut g) = self.caches.settings.write() {
+            *g = Some((rev, map.clone()));
+        }
+        Ok(map)
+    }
+
+    pub fn setting_cached(&self, key: &str) -> MiniResult<Option<Value>> {
+        Ok(self.cached_settings()?.get(key).cloned())
+    }
+
+    /// Cached live grants for `app_id × capability`, invalidated on grant mutations or earliest expiry.
+    pub fn cached_grants_for(&self, app_id: &str, capability: &str) -> MiniResult<Arc<Vec<Grant>>> {
+        let rev = self.store.grants_revision();
+        let now = now_ms();
+        if let Ok(g) = self.caches.grants.read() {
+            if g.0 == rev {
+                if let Some((list, exp)) = g.1.get(&(app_id.to_string(), capability.to_string())) {
+                    if exp.is_none_or(|e| now < e) {
+                        return Ok(list.clone());
+                    }
+                }
+            }
+        }
+        let list = self.store.grants_for(app_id, capability)?;
+        let earliest_exp = list.iter().filter_map(|x| x.expires_at).min();
+        let arc = Arc::new(list);
+        if let Ok(mut g) = self.caches.grants.write() {
+            if g.0 != rev || g.1.len() > 512 {
+                g.0 = rev;
+                g.1.clear();
+            }
+            g.1.insert((app_id.to_string(), capability.to_string()), (arc.clone(), earliest_exp));
+        }
+        Ok(arc)
+    }
+
     /// The active context; creates the first local workspace ("Personal") on a fresh profile.
     pub fn current_context(&self) -> MiniResult<Context> {
+        let rev = self.store.active_revision();
+        if let Ok(g) = self.caches.active.read() {
+            if let Some((r, ref ctx)) = *g {
+                if r == rev {
+                    return Ok(ctx.clone());
+                }
+            }
+        }
         if let Some(c) = self.store.active_get()? {
+            if let Ok(mut g) = self.caches.active.write() {
+                *g = Some((rev, c.clone()));
+            }
             return Ok(c);
         }
         let list = self.store.workspace_list()?;
@@ -234,6 +357,10 @@ impl HostState {
         };
         let ctx = Context { workspace: ws.id, ..Default::default() };
         self.store.active_set(&ctx)?;
+        let rev2 = self.store.active_revision();
+        if let Ok(mut g) = self.caches.active.write() {
+            *g = Some((rev2, ctx.clone()));
+        }
         Ok(ctx)
     }
 
@@ -287,7 +414,7 @@ impl HostState {
     }
 
     pub fn agent_mode(&self) -> String {
-        match self.store.setting_get("agent.mode") {
+        match self.setting_cached("agent.mode") {
             Ok(Some(Value::String(s))) if matches!(s.as_str(), "ask" | "full" | "read") => s,
             _ => "ask".into(),
         }

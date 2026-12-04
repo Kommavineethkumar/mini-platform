@@ -2,6 +2,7 @@
 //! same trait later. SQL in the SQLite backend is kept portable (TEXT ids, INTEGER unix-ms, TEXT JSON).
 
 pub mod doc_review;
+pub mod knowledge;
 pub mod check_digest;
 pub mod escalation;
 pub mod external_review;
@@ -10,7 +11,7 @@ pub mod sqlite;
 use crate::events::EventHub;
 use crate::model::*;
 use crate::tasks::{Board, TaskComment, TaskRow};
-use mini_contract::{MiniError, MiniResult, ScopeKind};
+use mini_contract::{ErrorCode, MiniError, MiniResult, ScopeKind};
 use std::sync::Arc;
 
 /// A portfolio: the projects a program lead coordinates, and who may look in as a limited viewer.
@@ -64,7 +65,7 @@ pub struct PortfolioReview {
 
 /// One unit of work inside a database transaction. All methods are synchronous; [`Store`] runs them
 /// on the blocking thread pool so the async runtime is never blocked.
-pub trait Tx: escalation::EscalationTx + check_digest::CheckDigestTx + external_review::ExternalReviewTx + doc_review::DocReviewTx {
+pub trait Tx: escalation::EscalationTx + check_digest::CheckDigestTx + external_review::ExternalReviewTx + doc_review::DocReviewTx + knowledge::KnowledgeTx {
     // users
     fn user_count(&mut self) -> MiniResult<i64>;
     fn insert_user(&mut self, u: &User, password_hash: &str) -> MiniResult<()>;
@@ -88,6 +89,7 @@ pub trait Tx: escalation::EscalationTx + check_digest::CheckDigestTx + external_
     fn insert_token(&mut self, t: &TokenRow, token_hash: &str) -> MiniResult<()>;
     fn token_by_hash(&mut self, token_hash: &str) -> MiniResult<Option<TokenRow>>;
     fn touch_token(&mut self, id: &str, now: i64, expires_at: i64) -> MiniResult<()>;
+    fn touch_device(&mut self, id: &str, now: i64) -> MiniResult<()>;
     fn delete_token(&mut self, id: &str) -> MiniResult<()>;
     fn delete_user_tokens(&mut self, user_id: &str) -> MiniResult<u64>;
     fn delete_device_tokens(&mut self, device_id: &str) -> MiniResult<u64>;
@@ -141,6 +143,12 @@ pub trait Tx: escalation::EscalationTx + check_digest::CheckDigestTx + external_
         &mut self,
         workspace_id: &str,
     ) -> MiniResult<Vec<ProjectUpdate>>;
+    /// Edges from project tasks in this workspace, or just the given project, to same-org blockers.
+    fn project_summary_dependency_edges(
+        &mut self,
+        workspace_id: &str,
+        project_id: Option<&str>,
+    ) -> MiniResult<Vec<(String, String)>>;
     fn update_project(&mut self, p: &Project) -> MiniResult<()>;
     fn delete_project(&mut self, id: &str) -> MiniResult<()>;
     fn milestones_for_workspace(&mut self, workspace_id: &str) -> MiniResult<Vec<Milestone>>;
@@ -476,6 +484,11 @@ pub trait Tx: escalation::EscalationTx + check_digest::CheckDigestTx + external_
     fn insert_board_template(&mut self, t: &BoardTemplateRow) -> MiniResult<()>;
     fn delete_board_template(&mut self, id: &str) -> MiniResult<()>;
 
+    // batched read fast paths
+    fn scope_roles_for_user(&mut self, user_id: &str) -> MiniResult<Vec<(MemberScope, String, String)>>;
+    fn snapshots_for_project_search(&mut self, org_id: &str, project_id: &str) -> MiniResult<Vec<SnapshotRow>>;
+    fn audit_day_counts(&mut self, org_id: &str, since: i64) -> MiniResult<Vec<(i64, i64)>>;
+
     // shared snapshots
     fn insert_snapshot(&mut self, s: &SnapshotRow) -> MiniResult<()>;
     fn snapshot_by_id(&mut self, id: &str) -> MiniResult<Option<SnapshotRow>>;
@@ -542,11 +555,14 @@ pub trait Tx: escalation::EscalationTx + check_digest::CheckDigestTx + external_
     fn gateway_request_insert(&mut self, row: &GatewayRequestRow) -> MiniResult<()>;
     /// Moves a `waiting` request to its final `state` with what it cost. A request that is no longer `waiting` is left alone.
     fn gateway_request_finish(&mut self, id: &str, state: &str, reason: Option<&str>, usage: &UsageTotals, at: i64) -> MiniResult<bool>;
+    /// `(id, state, at)` of the member's `waiting` and `allowed` attempts for this key, newest first.
+    fn gateway_idempotency_candidates(&mut self, org_id: &str, user_id: &str, key: &str) -> MiniResult<Vec<(String, String, i64)>>;
     /// Sum of the admission estimates (`cost_micros`) of calls still `waiting` since `since` (ms), narrowed to a workspace
     /// and/or member when given. Counts calls in flight against the budgets before they are booked.
     fn gateway_inflight_micros(&mut self, org_id: &str, workspace_id: Option<&str>, user_id: Option<&str>, since: i64) -> MiniResult<i64>;
     /// Decided requests of one org, newest first.
     fn gateway_requests(&mut self, org_id: &str, filter: &GatewayRequestFilter) -> MiniResult<Vec<GatewayRequestRow>>;
+    fn gateway_run_totals(&mut self, org_id: &str, run_id: &str, user_id: Option<&str>) -> MiniResult<Vec<GatewayRunMemberTotals>>;
 
     // shared team bots
     fn bots_for_org(&mut self, org_id: &str) -> MiniResult<Vec<BotRow>>;
@@ -626,8 +642,8 @@ pub trait Tx: escalation::EscalationTx + check_digest::CheckDigestTx + external_
     /// Every copy of the conversation that started at `origin`: `(conversation, org)`.
     fn fed_copies(&mut self, origin: &str) -> MiniResult<Vec<(String, String)>>;
     fn fed_copy_origin(&mut self, conversation_id: &str) -> MiniResult<Option<String>>;
-    /// A message that came from elsewhere, under its `<origin>/<message id>`.
-    fn fed_message_insert(&mut self, conversation_id: &str, key: &str, message_id: &str) -> MiniResult<()>;
+    /// Records a received message, its unresolved parent key if any, and links replies waiting for this message.
+    fn fed_message_insert(&mut self, conversation_id: &str, key: &str, message_id: &str, pending_parent: Option<&str>) -> MiniResult<()>;
     fn fed_message_by_key(&mut self, conversation_id: &str, key: &str) -> MiniResult<Option<String>>;
     fn fed_message_key(&mut self, message_id: &str) -> MiniResult<Option<String>>;
     fn fed_notice_insert(&mut self, message_id: &str, detail: &serde_json::Value) -> MiniResult<()>;
@@ -667,6 +683,11 @@ pub trait Tx: escalation::EscalationTx + check_digest::CheckDigestTx + external_
     /// The shared compute pool's tables (`crate::compute_pool`).
     fn pool(&mut self) -> &mut dyn crate::compute_pool::store::PoolTx;
     fn take_audit_log(&mut self) -> Vec<AuditRow>;
+    /// Whether this transaction mutated auth (tokens/devices/users) or permission/membership state.
+    /// Defaults to `(true, true)` for fail-closed invalidation on non-SQLite backends.
+    fn dirty_flags(&mut self) -> (bool, bool) {
+        (true, true)
+    }
 
     // stats
     fn table_count(&mut self, table: CountTable) -> MiniResult<i64>;
@@ -687,20 +708,389 @@ pub trait Backend: Send + Sync + 'static {
     fn run(&self, write: bool, f: &mut dyn FnMut(&mut dyn Tx) -> MiniResult<()>) -> MiniResult<()>;
 }
 
-/// Async front of a [`Backend`]: closures run on tokio's blocking pool.
+const CACHE_SHARDS: usize = 64;
+const AUTH_SHARD_MAX: usize = 4096; // 64 * 4096 = 262,144 cached Mini clients
+const VIS_SHARD_MAX: usize = 4096;
+
+#[derive(Clone)]
+struct CachedAuth {
+    caller: crate::service::Caller,
+    expires_at: i64,
+    last_used_at: i64,
+    auth_ver: u64,
+}
+
+#[derive(Clone)]
+struct TouchEntry {
+    device_id: Option<String>,
+    at: i64,
+}
+
+fn shard_idx<K: std::hash::Hash + ?Sized>(key: &K) -> usize {
+    use std::hash::Hasher;
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    key.hash(&mut h);
+    (h.finish() as usize) & (CACHE_SHARDS - 1)
+}
+
+type DbJob = Box<dyn FnOnce() + Send + 'static>;
+
+pub(crate) const WRITE_BACKLOG: usize = 64;
+const READ_BACKLOG: usize = 256;
+
+struct Queue {
+    jobs: std::sync::Mutex<(std::collections::VecDeque<DbJob>, bool)>,
+    cv: std::sync::Condvar,
+    capacity: usize,
+}
+
+impl Queue {
+    fn new(capacity: usize) -> Arc<Self> {
+        Arc::new(Self {
+            jobs: std::sync::Mutex::new((std::collections::VecDeque::new(), false)),
+            cv: std::sync::Condvar::new(),
+            capacity,
+        })
+    }
+    fn push(&self, job: DbJob) -> MiniResult<()> {
+        let mut g = self.jobs.lock().unwrap_or_else(|e| e.into_inner());
+        if g.0.len() >= self.capacity {
+            return Err(MiniError::new(ErrorCode::RateLimited, "The Portal database is busy. Try again shortly.")
+                .with_detail(serde_json::json!({"code": "database_busy", "retryAfterMs": 1000})));
+        }
+        g.0.push_back(job);
+        self.cv.notify_one();
+        Ok(())
+    }
+    fn close(&self) {
+        let mut g = self.jobs.lock().unwrap_or_else(|e| e.into_inner());
+        g.1 = true;
+        self.cv.notify_all();
+    }
+}
+
+/// Dedicated OS worker threads for SQLite read/write transactions so long-running Tokio
+/// `spawn_blocking` tasks (e.g. 30-minute streaming LLM gateway proxy calls or Argon2)
+/// can never starve or deadlock database access.
+struct DbPool {
+    write_q: Arc<Queue>,
+    read_q: Arc<Queue>,
+}
+
+impl DbPool {
+    fn new(reader_threads: usize) -> Self {
+        let write_q = Queue::new(WRITE_BACKLOG);
+        let read_q = Queue::new(READ_BACKLOG);
+        Self::spawn_worker("portal-db-w", write_q.clone());
+        let readers = reader_threads.clamp(2, 32);
+        for i in 0..readers {
+            Self::spawn_worker(&format!("portal-db-r{i}"), read_q.clone());
+        }
+        Self { write_q, read_q }
+    }
+
+    fn spawn_worker(name: &str, q: Arc<Queue>) {
+        let _ = std::thread::Builder::new().name(name.into()).spawn(move || loop {
+            let job = {
+                let mut g = q.jobs.lock().unwrap_or_else(|e| e.into_inner());
+                loop {
+                    if let Some(j) = g.0.pop_front() {
+                        break Some(j);
+                    }
+                    if g.1 {
+                        break None;
+                    }
+                    g = q.cv.wait(g).unwrap_or_else(|e| e.into_inner());
+                }
+            };
+            match job {
+                Some(j) => j(),
+                None => break,
+            }
+        });
+    }
+}
+
+impl Drop for DbPool {
+    fn drop(&mut self) {
+        self.write_q.close();
+        self.read_q.close();
+    }
+}
+
+/// One shard of the visibility cache: who asked, about what, for which audience, to the revision and the answer.
+type VisShard = std::collections::HashMap<(String, String, crate::events::Audience), (u64, bool)>;
+
+struct StoreCaches {
+    auth: Vec<std::sync::RwLock<std::collections::HashMap<String, CachedAuth>>>,
+    vis: Vec<std::sync::RwLock<VisShard>>,
+    touches: Vec<std::sync::Mutex<std::collections::HashMap<String, TouchEntry>>>,
+    touch_flushing: std::sync::atomic::AtomicBool,
+}
+
+impl StoreCaches {
+    fn new() -> Self {
+        Self {
+            auth: (0..CACHE_SHARDS)
+                .map(|_| std::sync::RwLock::new(std::collections::HashMap::new()))
+                .collect(),
+            vis: (0..CACHE_SHARDS)
+                .map(|_| std::sync::RwLock::new(std::collections::HashMap::new()))
+                .collect(),
+            touches: (0..CACHE_SHARDS)
+                .map(|_| std::sync::Mutex::new(std::collections::HashMap::new()))
+                .collect(),
+            touch_flushing: std::sync::atomic::AtomicBool::new(false),
+        }
+    }
+}
+
+/// Async front of a [`Backend`]: closures run on dedicated DB worker threads, isolated from
+/// Tokio's `spawn_blocking` pool.
 #[derive(Clone)]
 pub struct Store {
     backend: Arc<dyn Backend>,
+    db_pool: Arc<DbPool>,
     events: Arc<EventHub>,
     health: Arc<crate::health::HealthBoard>,
+    /// Incremented after any write transaction that changed tokens/devices/users (0ms revocation).
+    auth_version: Arc<std::sync::atomic::AtomicU64>,
+    /// Incremented after any write transaction that changed auth/membership/role/policy/conversation state.
+    perm_version: Arc<std::sync::atomic::AtomicU64>,
+    caches: Arc<StoreCaches>,
 }
 
 impl Store {
     pub fn new(backend: Arc<dyn Backend>) -> Self {
+        Self::with_readers(backend, 4)
+    }
+
+    pub fn with_readers(backend: Arc<dyn Backend>, reader_threads: usize) -> Self {
         Self {
             backend,
+            db_pool: Arc::new(DbPool::new(reader_threads)),
             events: Arc::new(EventHub::new()),
             health: Arc::new(crate::health::HealthBoard::default()),
+            auth_version: Arc::new(std::sync::atomic::AtomicU64::new(0)),
+            perm_version: Arc::new(std::sync::atomic::AtomicU64::new(0)),
+            caches: Arc::new(StoreCaches::new()),
+        }
+    }
+
+    pub fn auth_version(&self) -> u64 {
+        self.auth_version.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    pub fn perm_version(&self) -> u64 {
+        self.perm_version.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// Authenticate a pre-hashed bearer token using the sharded, `auth_version`-gated cache.
+    /// Any token revocation, logout, device status change, or operator flip bumps `auth_version`
+    /// synchronously on commit, guaranteeing 0 ms revocation lag.
+    pub async fn authenticate_hash_cached(
+        &self,
+        token_hash: &str,
+    ) -> MiniResult<(crate::service::Caller, bool, i64)> {
+        let ver = self.auth_version();
+        let now = mini_contract::now_ms();
+        let idx = shard_idx(token_hash);
+        if let Ok(g) = self.caches.auth[idx].read() {
+            if let Some(entry) = g.get(token_hash) {
+                if entry.auth_ver == ver && entry.expires_at > now {
+                    let stale = now - entry.last_used_at > crate::service::TOKEN_TOUCH_MS;
+                    let caller = entry.caller.clone();
+                    let expires_at = entry.expires_at;
+                    drop(g);
+                    if stale {
+                        if let Ok(mut wg) = self.caches.auth[idx].write() {
+                            if let Some(e) = wg.get_mut(token_hash) {
+                                e.last_used_at = now;
+                                e.expires_at = now + crate::service::TOKEN_TTL_MS;
+                            }
+                        }
+                        self.enqueue_touch(&caller, now);
+                    }
+                    return Ok((caller, stale, expires_at));
+                }
+            }
+        }
+        let hash_owned = token_hash.to_string();
+        let (caller, stale, expires_at, last_used_at) = self
+            .read(move |tx| crate::service::authenticate_hash(tx, &hash_owned))
+            .await?;
+        if ver == self.auth_version() {
+            if let Ok(mut wg) = self.caches.auth[idx].write() {
+                if wg.len() >= AUTH_SHARD_MAX {
+                    wg.retain(|_, e| e.auth_ver == ver && e.expires_at > now);
+                    if wg.len() >= AUTH_SHARD_MAX {
+                        wg.clear();
+                    }
+                }
+                wg.insert(
+                    token_hash.to_string(),
+                    CachedAuth {
+                        caller: caller.clone(),
+                        expires_at: if stale { now + crate::service::TOKEN_TTL_MS } else { expires_at },
+                        last_used_at: if stale { now } else { last_used_at },
+                        auth_ver: ver,
+                    },
+                );
+            }
+        }
+        if stale {
+            self.enqueue_touch(&caller, now);
+        }
+        Ok((caller, stale, expires_at))
+    }
+
+    /// Authenticate a raw bearer token using the sharded cache + batched sliding expiry refresh.
+    pub async fn authenticate_cached(
+        &self,
+        raw: &str,
+    ) -> MiniResult<(crate::service::Caller, i64)> {
+        if raw.is_empty() || raw.len() > 200 {
+            return Err(MiniError::new(
+                mini_contract::ErrorCode::Unauthenticated,
+                "Sign in again: your session is missing or expired.",
+            ));
+        }
+        let hash = crate::service::hash_token(raw);
+        let (caller, _, expires_at) = self.authenticate_hash_cached(&hash).await?;
+        Ok((caller, expires_at))
+    }
+
+    /// Check cached audience visibility for `(org_id, user_id, audience)` gated by `perm_version`.
+    pub fn get_vis_cached(
+        &self,
+        org_id: &str,
+        user_id: &str,
+        audience: &crate::events::Audience,
+    ) -> Option<bool> {
+        let ver = self.perm_version();
+        let key = (org_id.to_string(), user_id.to_string(), audience.clone());
+        let idx = shard_idx(&key);
+        let g = self.caches.vis[idx].read().ok()?;
+        let &(cached_ver, vis) = g.get(&key)?;
+        (cached_ver == ver).then_some(vis)
+    }
+
+    pub fn put_vis_cached(
+        &self,
+        org_id: &str,
+        user_id: &str,
+        audience: crate::events::Audience,
+        ver: u64,
+        visible: bool,
+    ) {
+        if ver != self.perm_version() {
+            return;
+        }
+        let key = (org_id.to_string(), user_id.to_string(), audience);
+        let idx = shard_idx(&key);
+        if let Ok(mut wg) = self.caches.vis[idx].write() {
+            if wg.len() >= VIS_SHARD_MAX {
+                wg.retain(|_, (v, _)| *v == ver);
+                if wg.len() >= VIS_SHARD_MAX {
+                    wg.clear();
+                }
+            }
+            wg.insert(key, (ver, visible));
+        }
+    }
+
+    /// Enqueue a sliding-expiry touch to be flushed in a single batched write transaction,
+    /// eliminating per-request writer contention across 100k+ connected Minis.
+    pub fn enqueue_touch(&self, caller: &crate::service::Caller, now: i64) {
+        let idx = shard_idx(&caller.token_id);
+        {
+            let mut g = self.caches.touches[idx]
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            g.insert(
+                caller.token_id.clone(),
+                TouchEntry {
+                    device_id: caller.device_id.clone(),
+                    at: now,
+                },
+            );
+        }
+        if self
+            .caches
+            .touch_flushing
+            .compare_exchange(
+                false,
+                true,
+                std::sync::atomic::Ordering::AcqRel,
+                std::sync::atomic::Ordering::Acquire,
+            )
+            .is_ok()
+        {
+            let store = self.clone();
+            if let Ok(handle) = tokio::runtime::Handle::try_current() {
+                handle.spawn(async move {
+                    loop {
+                        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                        let mut batch = Vec::new();
+                        for shard in &store.caches.touches {
+                            let mut g = shard.lock().unwrap_or_else(|e| e.into_inner());
+                            if !g.is_empty() {
+                                for (token_id, entry) in g.drain() {
+                                    batch.push((token_id, entry));
+                                }
+                            }
+                        }
+                        if !batch.is_empty() {
+                            for chunk in batch.chunks(2000) {
+                                let items: Vec<(String, Option<String>, i64)> = chunk
+                                    .iter()
+                                    .map(|(tid, e)| (tid.clone(), e.device_id.clone(), e.at))
+                                    .collect();
+                                let _ = store
+                                    .write(move |tx| {
+                                        for (tid, dev, at) in items {
+                                            let _ = tx.touch_token(
+                                                &tid,
+                                                at,
+                                                at + crate::service::TOKEN_TTL_MS,
+                                            );
+                                            if let Some(d) = dev {
+                                                let _ = tx.touch_device(&d, at);
+                                            }
+                                        }
+                                        Ok(())
+                                    })
+                                    .await;
+                            }
+                        }
+                        store
+                            .caches
+                            .touch_flushing
+                            .store(false, std::sync::atomic::Ordering::Release);
+                        let any_left = store.caches.touches.iter().any(|s| {
+                            !s.lock().unwrap_or_else(|e| e.into_inner()).is_empty()
+                        });
+                        if !any_left
+                            || store
+                                .caches
+                                .touch_flushing
+                                .compare_exchange(
+                                    false,
+                                    true,
+                                    std::sync::atomic::Ordering::AcqRel,
+                                    std::sync::atomic::Ordering::Acquire,
+                                )
+                                .is_err()
+                        {
+                            break;
+                        }
+                    }
+                });
+            } else {
+                self.caches
+                    .touch_flushing
+                    .store(false, std::sync::atomic::Ordering::Release);
+            }
         }
     }
 
@@ -709,7 +1099,7 @@ impl Store {
         &self.health
     }
 
-    /// The real-time event hub fed by committed audit rows.
+    /// The real-time event hub for this store.
     pub fn events(&self) -> &Arc<EventHub> {
         &self.events
     }
@@ -720,7 +1110,7 @@ impl Store {
         T: Send + 'static,
         F: FnOnce(&mut dyn Tx) -> MiniResult<T> + Send + 'static,
     {
-        self.run(false, f).await
+        self.run(false, f, |_, out| out).await
     }
 
     /// Write (immediate) transaction; everything inside commits or rolls back together.
@@ -729,23 +1119,55 @@ impl Store {
         T: Send + 'static,
         F: FnOnce(&mut dyn Tx) -> MiniResult<T> + Send + 'static,
     {
-        self.run(true, f).await
+        self.write_after_commit(f, |_, out| out).await
     }
 
-    async fn run<T, F>(&self, write: bool, f: F) -> MiniResult<T>
+    /// On a successful commit, run `after_commit` on the write worker after publishing audit events
+    /// and before sending the result. Dropping an already queued write's future leaves its callback in place.
+    pub(crate) async fn write_after_commit<T, U, F, C>(&self, f: F, after_commit: C) -> MiniResult<U>
     where
         T: Send + 'static,
+        U: Send + 'static,
         F: FnOnce(&mut dyn Tx) -> MiniResult<T> + Send + 'static,
+        C: FnOnce(&EventHub, T) -> U + Send + 'static,
+    {
+        self.run(true, f, after_commit).await
+    }
+
+    async fn run<T, U, F, C>(&self, write: bool, f: F, after_commit: C) -> MiniResult<U>
+    where
+        T: Send + 'static,
+        U: Send + 'static,
+        F: FnOnce(&mut dyn Tx) -> MiniResult<T> + Send + 'static,
+        C: FnOnce(&EventHub, T) -> U + Send + 'static,
     {
         let backend = self.backend.clone();
         let hub = self.events.clone();
-        tokio::task::spawn_blocking(move || {
-            let (out, audit) = backend_run(&*backend, write, f)?;
-            hub.publish_audit(&audit);
-            Ok(out)
-        })
-        .await
-        .map_err(|e| MiniError::internal(format!("database task failed: {e}")))?
+        let auth_ver = self.auth_version.clone();
+        let perm_ver = self.perm_version.clone();
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let q = if write {
+            &self.db_pool.write_q
+        } else {
+            &self.db_pool.read_q
+        };
+        q.push(Box::new(move || {
+            let res = backend_run(&*backend, write, f).map(|(out, audit, (a_dirty, p_dirty))| {
+                if write {
+                    if a_dirty {
+                        auth_ver.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    }
+                    if p_dirty || a_dirty {
+                        perm_ver.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    }
+                }
+                hub.publish_audit(&audit);
+                after_commit(&hub, out)
+            });
+            let _ = tx.send(res);
+        }))?;
+        rx.await
+            .map_err(|_| MiniError::internal("database worker cancelled"))?
     }
 
     /// Synchronous variant for use inside blocking code.
@@ -753,28 +1175,40 @@ impl Store {
     where
         F: FnOnce(&mut dyn Tx) -> MiniResult<T>,
     {
-        let (out, audit) = backend_run(&*self.backend, true, f)?;
+        let (out, audit, (a_dirty, p_dirty)) = backend_run(&*self.backend, true, f)?;
+        if a_dirty {
+            self.auth_version.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
+        if p_dirty || a_dirty {
+            self.perm_version.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
         self.events.publish_audit(&audit);
         Ok(out)
     }
 }
 
 /// Runs `f` in one transaction. The audit rows it wrote are returned only when the transaction committed.
-fn backend_run<T, F>(backend: &dyn Backend, write: bool, f: F) -> MiniResult<(T, Vec<AuditRow>)>
+fn backend_run<T, F>(
+    backend: &dyn Backend,
+    write: bool,
+    f: F,
+) -> MiniResult<(T, Vec<AuditRow>, (bool, bool))>
 where
     F: FnOnce(&mut dyn Tx) -> MiniResult<T>,
 {
     let mut f = Some(f);
     let mut out = None;
     let mut audit = Vec::new();
+    let mut dirty = (false, false);
     backend.run(write, &mut |tx| {
         let f = f
             .take()
             .ok_or_else(|| MiniError::internal("transaction closure ran twice"))?;
         out = Some(f(tx)?);
         audit = tx.take_audit_log();
+        dirty = tx.dirty_flags();
         Ok(())
     })?;
     let out = out.ok_or_else(|| MiniError::internal("transaction produced no result"))?;
-    Ok((out, audit))
+    Ok((out, audit, dirty))
 }

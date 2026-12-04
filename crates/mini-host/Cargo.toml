@@ -53,11 +53,14 @@ tracing-subscriber = { workspace = true }
 libc = "0.2"
 # host.metrics: Mini's own process table, memory and CPU on every OS (MIT; "system" feature only, no rayon, disks, network, users).
 sysinfo = { version = "0.40", default-features = false, features = ["system", "disk", "network"] }
-# host.service WebSocket proxy to helpers (client side; already in the tree via axum's ws feature).
-tokio-tungstenite = { version = "0.29", default-features = false, features = ["handshake"] }
+# host.service WebSocket proxy to helpers, the link's loopback WebSocket streams and its client dial (already in the
+# tree via axum's ws feature; rustls and webpki roots already in the tree via reqwest and hickory).
+tokio-tungstenite = { version = "0.29", default-features = false, features = ["handshake", "connect", "rustls-tls-webpki-roots"] }
 hickory-net = { version = "0.26.3", default-features = false, features = ["tokio", "https-ring", "h3-ring", "webpki-roots"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "http2", "stream", "json"] }
 flate2 = "1"
+# relay/link/frame.rs: payload buffers for the link wire frames (already in the tree via axum).
+bytes = "1"
 tar = "0.4"
 aes-gcm = "0.11.1"
 time = { version = "0.3", features = ["parsing"] }
@@ -66,5 +69,5 @@ tempfile = { workspace = true }
 [dev-dependencies]
 mini-host = { path = ".", features = ["bundled-catalog-from-disk"] }
 tracing-subscriber = { workspace = true }
-# Already in the tree through axum's ws feature; used by tests as a WebSocket client.
-tokio-tungstenite = { version = "0.29", default-features = false, features = ["connect"] }
+# Paused virtual time for the link multiplexer's liveness and flow-control tests.
+tokio = { workspace = true, features = ["test-util"] }

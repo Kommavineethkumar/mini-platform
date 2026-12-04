@@ -33,8 +33,30 @@ try {
       assert.equal(await page.evaluate(() => window.messages.filter((m) => m.type === 'link.hello' && m.role === 'consumer').length), 1);
     } else {
       await frame.locator('.pill.idle').waitFor();
+      // The pill is a glass capsule under Liquid Glass: nothing is reported in Classic, then one 32 px capsule with a drop shadow.
+      assert.equal(await page.evaluate(() => window.messages.filter((m) => m.type === 'glass.panels').length), 0);
+      const send = (material) => page.evaluate((material) => document.querySelector('iframe').contentWindow.postMessage({ mini: 1, type: 'theme', theme: 'light', ...(material ? { material } : {}) }, '*'), material);
+      await send('liquid');
+      await page.waitForFunction(() => window.messages.some((m) => m.type === 'glass.panels' && m.panels.length === 1));
+      const [capsule] = await page.evaluate(() => window.messages.filter((m) => m.type === 'glass.panels' && m.panels.length === 1).at(-1).panels);
+      assert.deepEqual({ id: capsule.id, h: capsule.h, radius: capsule.radius, depth: capsule.depth }, { id: 'pill', h: 32, radius: 16, depth: 1 });
+      const idle = await frame.locator('.pill.idle').evaluate((el) => ({ color: getComputedStyle(el).color, ink: getComputedStyle(document.documentElement).getPropertyValue('--ink').trim(), bg: getComputedStyle(el.parentElement).backgroundColor }));
+      assert.equal(idle.bg, 'rgba(0, 0, 0, 0)', 'the glass is the capsule surface');
+      const probe = await frame.locator('.pill.idle').evaluate((el, ink) => { const p = document.createElement('i'); p.style.color = ink; el.append(p); const c = getComputedStyle(p).color; p.remove(); return c; }, idle.ink);
+      assert.equal(idle.color, probe, 'the resting label is written in the full ink');
+      await send();
+      await page.waitForFunction(() => window.messages.filter((m) => m.type === 'glass.panels').at(-1).panels.length === 0);
       await page.evaluate(() => document.querySelector('iframe').contentWindow.postMessage({ mini: 1, type: 'island.state', v: 1, now: Date.now(), items: [{ key: 'test/a', id: 'a', appId: 'test', appName: 'Test', kind: 'progress', title: 'Downloading file', subtitle: 'Two of five', progress: .4, priority: 'normal', stale: false, seq: 1, actions: [{ id: 'pause', label: 'Pause' }] }], reduceMotion: false }, '*'));
+      await page.evaluate(() => { document.querySelector('iframe').style.width = '140px'; });
       await frame.getByRole('button', { name: /Open activity/ }).click();
+      await page.waitForFunction(() => window.messages.some((m) => m.type === 'island.dock' && m.w >= 420 && m.h > 48));
+      await page.evaluate(() => { document.querySelector('iframe').style.width = '359px'; });
+      const horizontal = await frame.locator('.card').evaluate((card) => {
+        const frameWidth = innerWidth;
+        const box = card.getBoundingClientRect();
+        return box.left >= 0 && box.right <= frameWidth && [...card.querySelectorAll('.act, .x')].every((button) => { const r = button.getBoundingClientRect(); return r.left >= 0 && r.right <= frameWidth; });
+      });
+      assert.ok(horizontal, 'expanded activity controls fit when the shell clamps the frame to a narrow window');
       const dimensions = await frame.locator('.card').evaluate((card) => {
         const c = card.getBoundingClientRect();
         const a = card.querySelector('.act').getBoundingClientRect();
@@ -43,6 +65,11 @@ try {
       assert.ok(dimensions.actionBottom <= dimensions.cardBottom, 'action must fit inside the expanded card');
       await frame.getByRole('button', { name: 'Pause' }).click();
       await page.waitForFunction(() => window.messages.some((m) => m.type === 'island.act' && m.op === 'action' && m.action === 'pause'));
+      await page.waitForFunction(() => { const reports = window.messages.filter((m) => m.type === 'island.dock'); return reports.at(-1)?.h <= 48 && reports.at(-1)?.w < 420; });
+      await page.evaluate(() => document.querySelector('iframe').contentWindow.postMessage({ mini: 1, type: 'island.state', v: 1, now: Date.now(), items: [{ key: 'test/long', id: 'long', appId: 'test', appName: 'Test', kind: 'progress', title: 'Long activity title '.repeat(30), priority: 'normal', stale: false, seq: 2 }], reduceMotion: false }, '*'));
+      await frame.getByRole('button', { name: /Open activity/ }).click();
+      await frame.getByRole('button', { name: /Close activity/ }).click();
+      await page.waitForFunction(() => { const reports = window.messages.filter((m) => m.type === 'island.dock'); return reports.at(-1)?.h <= 48 && reports.at(-1)?.w > 359; });
     }
   }
   console.log('Island browser regressions passed');

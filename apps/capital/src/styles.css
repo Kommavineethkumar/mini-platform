@@ -16,7 +16,7 @@ h2 { margin-top: 0; }
 .sections {
   display: flex;
   gap: 2px;
-  overflow: auto;
+  flex-wrap: wrap;
   margin: 0 0 18px;
   padding: 3px;
   width: fit-content;

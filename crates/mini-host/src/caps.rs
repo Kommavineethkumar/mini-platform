@@ -5,13 +5,32 @@ use crate::dispatch::{self, Verdict};
 use crate::state::S;
 use crate::{apps, portal};
 use mini_contract::{
-    now_ms, Actor, CapCall, CapOutput, Context, ErrorCode, Event, InvokeRequest, MiniError, MiniResult, RequestKind,
-    RequestStatus, SideEffect,
+    now_ms, Actor, CapCall, CapOutput, Context, ErrorCode, Event, InstalledApp, InvokeRequest, MiniError, MiniResult, RequestKind,
+    RequestStatus, Scope, SideEffect,
 };
 use serde_json::{json, Value};
 
 const BUILTIN: &[&str] = &["actions.invoke", "shell.views", "activity.read", "portal.api", "browser.data"];
 const CAP_WAIT_MS: u64 = 120_000;
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub(crate) struct ViewAuthority {
+    pub context: Context,
+    pub scope: Scope,
+    pub sha256: String,
+    pub installed_at: i64,
+}
+
+impl ViewAuthority {
+    pub(crate) fn app(&self, state: &crate::state::HostState, app_id: &str) -> MiniResult<InstalledApp> {
+        if dispatch::known_context(state, &self.context)?.as_ref() != Some(&self.context) {
+            return Err(MiniError::forbidden("This view's workspace or project is no longer available."));
+        }
+        apps::visible_app(state, &self.context, app_id)?
+            .filter(|app| app.enabled && app.scope == self.scope && app.sha256 == self.sha256 && app.installed_at == self.installed_at)
+            .ok_or_else(|| MiniError::forbidden("This view's installation changed. Reopen the view to continue."))
+    }
+}
 
 fn builtin_side_effect(cap: &str, op: &str) -> SideEffect {
     match (cap, op) {
@@ -54,10 +73,10 @@ fn process_context(state: &S, ctx: &Context, app_id: &str, args: &Value) -> Mini
 
 /// The checked capability path, shared by the HTTP route and `HostEnv::cap` (workers).
 pub async fn call(state: &S, actor: Actor, app_id: String, ctx: Option<Context>, cap: &str, op: &str, args: Value) -> MiniResult<CapOutput> {
-    call_in(state, actor, app_id, ctx, cap, op, args, None).await
+    call_in(state, actor, app_id, ctx, cap, op, args, None, None).await
 }
 
-pub async fn call_in(
+pub(crate) async fn call_in(
     state: &S,
     actor: Actor,
     app_id: String,
@@ -66,8 +85,13 @@ pub async fn call_in(
     op: &str,
     args: Value,
     relay_session: Option<&str>,
+    view: Option<&ViewAuthority>,
 ) -> MiniResult<CapOutput> {
-    let ctx = dispatch::effective_context(state, &actor, ctx.as_ref())?;
+    let ctx = if let Some(view) = view {
+        view.context.clone()
+    } else {
+        dispatch::effective_context(state, &actor, ctx.as_ref())?
+    };
     // A process, and the skills a run lists or reads (CONTRACT § 3.9), may name the run's own workspace and project:
     // checked like any context, so a run never lists the skills of a project the person cannot see.
     let ctx = if cap == "host.process" && matches!(op, "run" | "start") || cap == "actions.invoke" && matches!(op, "skills" | "skill") {
@@ -76,13 +100,22 @@ pub async fn call_in(
     if !mini_contract::CAPABILITIES.contains(&cap) {
         return Err(MiniError::not_found(format!("Unknown capability {cap}.")));
     }
-    let app = match apps::visible_app(state, &ctx, &app_id)? {
-        Some(a) => a,
-        None => apps::find_app(state, &app_id)?.ok_or_else(|| MiniError::forbidden("This app is not installed."))?,
+    let app = if let Some(view) = view {
+        if ctx != view.context {
+            return Err(MiniError::forbidden("This view cannot use that workspace or project."));
+        }
+        view.app(state, &app_id)?
+    } else {
+        match apps::visible_app(state, &ctx, &app_id)? {
+            Some(a) => a,
+            None => apps::find_app(state, &app_id)?.ok_or_else(|| MiniError::forbidden("This app is not installed."))?,
+        }
     };
     if !app.enabled {
         return Err(MiniError::forbidden(format!("{} is turned off.", app.manifest.name)));
     }
+    // A copy that reads an older shape of data than the data is in does not run (Task 13, ruling 29).
+    apps::migrate::check_open(state, &app)?;
     // `host.git` runs this computer's git in the app's granted folders: like the terminals, it only exists where Mini
     // runs on a computer (a phone has no work trees to inspect).
     if cap == "host.git" && state.role == "mobile" {
@@ -153,7 +186,7 @@ pub async fn call_in(
         env: crate::env::host_env(state),
     };
     let result = match cap {
-        "actions.invoke" => actions_invoke(state, call).await,
+        "actions.invoke" => actions_invoke(state, &app, call).await,
         "shell.views" => shell_views(state, &app, call, relay_session),
         "activity.read" => activity_read(state, call),
         "portal.api" => portal::cap_request(state, call).await,
@@ -301,7 +334,7 @@ async fn ask_for_capability(
     }
 }
 
-async fn actions_invoke(state: &S, call: CapCall) -> MiniResult<CapOutput> {
+async fn actions_invoke(state: &S, app: &InstalledApp, call: CapCall) -> MiniResult<CapOutput> {
     match call.op.as_str() {
         "invoke" => {
             let action = call.args.get("action").and_then(|v| v.as_str()).ok_or_else(|| MiniError::invalid("action is required"))?;
@@ -322,7 +355,7 @@ async fn actions_invoke(state: &S, call: CapCall) -> MiniResult<CapOutput> {
                 _ => Actor::App { app_id: call.app_id.clone().unwrap_or_default() },
             };
             let mode = call.args.get("mode").and_then(|m| m.as_str()).map(String::from);
-            let resp = Box::pin(dispatch::invoke_with_mode(state, actor, req, mode)).await?;
+            let resp = Box::pin(dispatch::invoke_from_app(state, actor, req, mode, app)).await?;
             Ok(CapOutput::Json(serde_json::to_value(resp).map_err(|e| MiniError::internal(e.to_string()))?))
         }
         "list" => {
@@ -354,7 +387,7 @@ async fn actions_invoke(state: &S, call: CapCall) -> MiniResult<CapOutput> {
         // A question inside a task (CONTRACT § 4): agent runs only; the caller waits with `wait`.
         "ask" => {
             let task = call.args.get("task").and_then(|v| v.as_str()).ok_or_else(|| MiniError::invalid("task is required"))?;
-            let actor = dispatch::effective_actor(state, call.actor.clone(), Some(task))?;
+            let actor = dispatch::effective_actor(state, call.actor.clone(), Some(task), Some(app))?;
             let r = dispatch::ask_question(state, &actor, &call.args)?;
             Ok(CapOutput::Json(json!({ "request": r.id, "expiresAt": r.expires_at })))
         }
@@ -516,6 +549,7 @@ pub fn open_view_in(
     if !app.enabled {
         return Err(MiniError::forbidden(format!("{} is turned off.", app.manifest.name)));
     }
+    apps::migrate::check_open(state, &app)?;
     let view_id = args
         .get("viewId")
         .or_else(|| args.get("view"))

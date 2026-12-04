@@ -1,8 +1,14 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import manifest from "../manifest.json";
 import worker from "../src/worker";
-import { CHECKPOINT_PREFIX } from "../src/core";
+import { CHECKPOINT_PREFIX, MAX_CHECKPOINTS, SNAPSHOT_PREFIX, contentHash, type Checkpoint } from "../src/core";
 import { fakeCtx } from "./fake-ctx";
+
+function deferred() {
+  let resolve = () => {};
+  const promise = new Promise<void>((done) => { resolve = done; });
+  return { promise, resolve };
+}
 
 describe("worker and manifest", () => {
   it("implements all and only the declared worker actions with accurate side effects", () => {
@@ -82,6 +88,98 @@ describe("Files actions", () => {
     const first = await worker["files.checkpoint.create.v1"]({ path: "notes.txt" }, ctx);
     store.set(first.checkpoint.contentKey, "different content");
     await expect(worker["files.checkpoint.create.v1"]({ path: "notes.txt" }, ctx)).rejects.toThrow(/hash collision/);
+  });
+  it("keeps both checkpoints restorable when pruning runs between snapshot write and publication", async () => {
+    const written = deferred();
+    const pause = deferred();
+    const path = "notes.txt";
+    const { ctx, files } = fakeCtx({ [path]: "first" }, async (_key, value) => {
+      if (value !== "first") return;
+      written.resolve();
+      await pause.promise;
+    });
+    const first = worker["files.checkpoint.create.v1"]({ path }, ctx);
+    await written.promise;
+    files.set(path, { content: "second", kind: "file", mtime: 101 });
+    const second = await Promise.resolve(worker["files.checkpoint.create.v1"]({ path }, ctx))
+      .finally(pause.resolve);
+    const { checkpoint } = await first;
+    await worker["files.checkpoint.restore.v1"]({ id: checkpoint.id }, ctx);
+    expect(files.get(path)?.content).toBe("first");
+    await worker["files.checkpoint.restore.v1"]({ id: second.checkpoint.id }, ctx);
+    expect(files.get(path)?.content).toBe("second");
+  });
+  it("reclaims an abandoned snapshot and prevents its delayed publisher from committing", async () => {
+    const written = deferred();
+    const pause = deferred();
+    const { ctx, store } = fakeCtx({ "old.txt": "abandoned", "new.txt": "keep" }, async (_key, value) => {
+      if (value !== "abandoned") return;
+      written.resolve();
+      await pause.promise;
+    });
+    const first = worker["files.checkpoint.create.v1"]({ path: "old.txt" }, ctx);
+    await written.promise;
+    const rejected = expect(first).rejects.toThrow(/expired before it could be saved/);
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 2 * 60 * 60 * 1000);
+    try {
+      expect((await worker["files.checkpoint.list.v1"]({}, ctx)).checkpoints).toEqual([]);
+      const { checkpoint } = await worker["files.checkpoint.create.v1"]({ path: "new.txt" }, ctx);
+      expect([...store.keys()].sort()).toEqual([CHECKPOINT_PREFIX + checkpoint.id, checkpoint.contentKey].sort());
+    } finally {
+      pause.resolve();
+      clock.mockRestore();
+    }
+    await rejected;
+  });
+  it("reports the serialized size limit before replacing the pre-edit file", async () => {
+    const path = "notes.txt";
+    const before = '"'.repeat(512 * 1024);
+    const { ctx, files, calls } = fakeCtx({ [path]: before });
+    await expect(worker["files.checkpoint.create.v1"]({ path }, ctx)).rejects.toThrow(/1 MiB.*JSON/);
+    await expect(worker["files.write.v1"]({ path, content: "new" }, ctx)).rejects.toThrow(/1 MiB.*JSON/);
+    expect(files.get(path)?.content).toBe(before);
+    expect(calls.some((call) => call.op === "set" || call.op === "write")).toBe(false);
+  });
+  it("accepts a snapshot at exactly 1 MiB of JSON-encoded UTF-8", async () => {
+    const path = "notes.txt";
+    const content = "é".repeat(512 * 1024 - 1);
+    const { ctx, store } = fakeCtx({ [path]: content });
+    const { checkpoint } = await worker["files.checkpoint.create.v1"]({ path }, ctx);
+    expect(checkpoint.size).toBe(1024 * 1024 - 2);
+    expect(store.get(checkpoint.contentKey)).toBe(content);
+  });
+  it("keeps the current file when a restore safety checkpoint is too large", async () => {
+    const path = "notes.txt";
+    const before = "x".repeat(1024 * 1024 + 1);
+    const { ctx, files } = fakeCtx({ [path]: "original" });
+    const { checkpoint } = await worker["files.checkpoint.create.v1"]({ path }, ctx);
+    expect(await worker["files.write.v1"]({ path, content: before, checkpoint: false }, ctx))
+      .toEqual({ path, bytes: before.length });
+    await expect(worker["files.checkpoint.restore.v1"]({ id: checkpoint.id }, ctx)).rejects.toThrow(/1 MiB.*JSON/);
+    expect(files.get(path)?.content).toBe(before);
+    expect((await worker["files.checkpoint.list.v1"]({}, ctx)).checkpoints).toEqual([checkpoint]);
+  });
+  it("retains shared historical content until the last referencing checkpoint expires", async () => {
+    const { ctx, files, store } = fakeCtx({ "keep.txt": "edited", "new.txt": "new" });
+    function seed(id: string, path: string, content: string, createdAt: number) {
+      const hash = contentHash(content);
+      const checkpoint: Checkpoint = { id, path, hash, size: content.length, contentKey: SNAPSHOT_PREFIX + hash, createdAt, label: "Historical" };
+      store.set(CHECKPOINT_PREFIX + id, checkpoint);
+      store.set(checkpoint.contentKey, content);
+      return checkpoint;
+    }
+    const evicted = seed("cp_oldest", "old.txt", "shared", 1);
+    const historical = seed("cp_historical", "keep.txt", "shared", 2);
+    for (let i = 2; i < MAX_CHECKPOINTS; i++) seed(`cp_${i}`, `f${i}.txt`, String(i), i + 1);
+
+    await worker["files.checkpoint.create.v1"]({ path: "new.txt" }, ctx);
+    expect(store.has(CHECKPOINT_PREFIX + evicted.id)).toBe(false);
+    expect(store.get(historical.contentKey)).toBe("shared");
+    expect((await worker["files.checkpoint.diff.v1"]({ id: historical.id }, ctx)).diff).toContain("-shared");
+    const restored = await worker["files.checkpoint.restore.v1"]({ id: historical.id }, ctx);
+    expect(restored.safetyCheckpointId).toBeTruthy();
+    expect(files.get(historical.path)?.content).toBe("shared");
+    expect(store.has(historical.contentKey)).toBe(false);
   });
   it("prunes least-recent checkpoints and their unreferenced snapshots at the count cap", async () => {
     const files: Record<string, string> = {};

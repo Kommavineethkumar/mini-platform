@@ -20,10 +20,10 @@ describe("runTurn", () => {
     expect(r.text).toContain("kept repeating successful tool calls");
     expect(p.invocations).toHaveLength(6);
     expect(p.requests).toHaveLength(6);
-    expect(p.requests[2].system).not.toContain("You are repeating successful tool calls");
+    expect(p.requests[2].tail ?? "").not.toContain("You are repeating successful tool calls");
     for (const req of p.requests.slice(3)) {
-      expect(req.system.split("You are repeating successful tool calls")).toHaveLength(2);
-      expect(req.system).toContain("change approach or give a final answer");
+      expect((req.tail ?? "").split("You are repeating successful tool calls")).toHaveLength(2);
+      expect(req.tail).toContain("change approach or give a final answer");
     }
   });
 

@@ -1,19 +1,35 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button, Icon, inShell, Spinner } from "@mini/kit";
+import { Button, Icon, inShell, Kbd, Spinner, Toggle } from "@mini/kit";
 import { api, explain } from "./api";
-import { Appearance, Bar, Sidebar } from "./Chrome";
+import { Appearance, Bar, Menu, Sidebar } from "./Chrome";
+import { Presentation } from "./view/Presentation";
 import { cleanPrefs, DEFAULT_PREFS, effectiveMode, effectiveView, FONT_STEP, nextLineHeight, ZOOM_MAX, ZOOM_MIN, type DocRecord, type Prefs } from "./core";
 import { makeHandlers } from "./handlers";
-import { PageList, pageAt } from "./PageList";
 import { isPdfPath, openTarget } from "./policy";
 import { chapterAt, citation, searchModel, type SearchHit } from "./reading/queries";
 import { Reflow, reflowPageAt, useReflowScroll } from "./Reflow";
+import { ariaKeys, matchKey, shownKeys, type CommandId } from "./keys";
 import { ReaderSession } from "./session";
+import { Properties } from "./Properties";
+import { Shortcuts } from "./Shortcuts";
 import { ReviewPanel, type ActiveReview, type ProjectChoice } from "./ReviewPanel";
 import { explainReview, fetchRevision, locate, pageTexts, ReviewClient, reviewTarget, type Note, type ReviewRef, type ReviewView } from "./review";
+import type { PdfDocument } from "./pdf";
+import { makeFollower, type Follow, type FollowDeps } from "./view/follow";
+import type { LinkTarget } from "./view/links";
+import { PageScroller, type PageScrollerHandle, type ScrollerFind } from "./view/PageScroller";
+import { usePageFind } from "./view/usePageFind";
+import { useSaveCopy } from "./view/useSaveCopy";
+import { usePrint } from "./view/usePrint";
+import { PrintDialog } from "./view/PrintDialog";
+import type { DocProperties } from "./view/docinfo";
+import { stepPage } from "./view/layout";
+import { RenderQueue } from "./view/renderQueue";
+import { Thumbnails } from "./view/Thumbnails";
+import { rotated, spreadsAllowed, viewOf } from "./view/viewState";
 
-export const session = new ReaderSession();
+const session = new ReaderSession();
 
 /** Re-render when the session changes. */
 function useSession() {
@@ -45,23 +61,42 @@ export function App() {
   const [prefs, setPrefs] = useState<Prefs>(DEFAULT_PREFS);
   const [miniTheme, setMiniTheme] = useState<"light" | "dark">(mini.theme === "dark" ? "dark" : "light");
   const [width, setWidth] = useState(0);
+  const [height, setHeight] = useState(0);
   const [chrome, setChrome] = useState(true);
   const [sidebar, setSidebar] = useState(false);
-  const [tab, setTab] = useState<"outline" | "results">("outline");
+  const [tab, setTab] = useState<"outline" | "pages" | "results">("outline");
   const [findOpen, setFindOpen] = useState(false);
+  // Presentation (Task 18): the generation of the document being presented, or null. It is the document's own, so a closed
+  // or replaced document ends the presentation without a second state to keep in step.
+  const [presentGen, setPresentGen] = useState<number | null>(null);
   const [query, setQuery] = useState("");
-  const [popover, setPopover] = useState<"" | "appearance" | "more">("");
+  const [popover, setPopover] = useState<"" | "appearance" | "more" | "zoom" | "view">("");
+  // The bar's percent as PageScroller last measured it (box.scale / CSS_PER_PT), tagged with the document generation it was
+  // measured in. Display only: the zoom itself lives in prefs.
+  const [measuredZoom, setMeasuredZoom] = useState<{ gen: number; zoom: number } | null>(null);
   const [recent, setRecent] = useState<DocRecord[]>([]);
   const [notice, setNotice] = useState("");
   const [announce, setAnnounce] = useState("");
   const [dragging, setDragging] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
+  /** The document generation the Properties sheet was opened for: another document, or closing the PDF, closes it. */
+  const [propertiesFor, setPropertiesFor] = useState<number | null>(null);
+  const [printFor, setPrintFor] = useState<number | null>(null);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  /** What the sheet has read, tagged with the document (and page) it was read for, so an earlier one's never shows. */
+  const [readProps, setReadProps] = useState<{ gen: number; value: DocProperties | null } | null>(null);
+  const [readSize, setReadSize] = useState<{ gen: number; page: number; value: { w: number; h: number } | null } | null>(null);
   const [review, setReview] = useState<ActiveReview | null>(null);
   const pendingRef = useRef<ReviewRef | null>(null);
   /** The last text the person selected in the document (typing a comment moves focus and drops the live selection). */
   const [picked, setPicked] = useState("");
   const rootRef = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLElement | null>(null);
+  /** The page view's scroller, while it is mounted. */
+  const pagesHandle = useRef<PageScrollerHandle | null>(null);
+  const setPagesHandle = useCallback((h: PageScrollerHandle | null) => { pagesHandle.current = h; }, []);
+  /** One render queue for the app's lifetime: the page view and the thumbnails now, print later. */
+  const [queue] = useState(() => new RenderQueue());
   const findRef = useRef<HTMLInputElement>(null);
   const pageInput = useRef<HTMLInputElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -77,6 +112,86 @@ export function App() {
   /** The reading view may show a preview while a long book is still being read; search and the agent wait for the full model. */
   const reflowModel = model ?? s.preview;
   const ready = s.status === "ready";
+  const presenting = ready && presentGen === s.generation && view === "page";
+
+  // ---- the Properties sheet ------------------------------------------------------------------------------------
+  const propertiesOpen = ready && propertiesFor === s.generation;
+  // Each answer is kept only while this effect still stands for its document (and page); a late one for an earlier document
+  // also rejects with an AbortError, which is dropped. Any other failure shows the rows as absent, not as an error.
+  useEffect(() => {
+    if (!propertiesOpen) return;
+    const gen = s.generation;
+    let live = true;
+    session.properties().then((value) => { if (live) setReadProps({ gen, value }); },
+      (e: unknown) => { if (live && (e as Error | null)?.name !== "AbortError") setReadProps({ gen, value: null }); });
+    return () => { live = false; };
+  }, [propertiesOpen, s.generation]);
+  useEffect(() => {
+    if (!propertiesOpen) return;
+    const gen = s.generation, page = s.page;
+    let live = true;
+    session.pageSize(page).then((value) => { if (live) setReadSize({ gen, page, value }); },
+      (e: unknown) => { if (live && (e as Error | null)?.name !== "AbortError") setReadSize({ gen, page, value: null }); });
+    return () => { live = false; };
+  }, [propertiesOpen, s.generation, s.page]);
+  // ---- the Print dialog --------------------------------------------------------------------------------------
+  // Modal like the sheets; one at a time. Closing it stops any job in flight and clears the job's state.
+  const printOpen = ready && printFor === s.generation;
+  const print = usePrint({ doc: session.doc, generation: s.generation, rotation: s.rotation, onDone: () => { layers.current.print = false; setPrintFor(null); } });
+  const closePrint = useCallback(() => { layers.current.print = false; setPrintFor(null); print.cancel(); print.reset(); }, [print.cancel, print.reset]);
+  const closeProperties = useCallback(() => { layers.current.properties = false; setPropertiesFor(null); }, []);
+
+  // ---- the Keyboard shortcuts sheet --------------------------------------------------------------------------
+  // Modal as Properties is, and open with or without a document: opening or closing one leaves it open.
+  const closeShortcuts = useCallback(() => { layers.current.shortcuts = false; setShortcutsOpen(false); }, []);
+
+  // One sheet at a time (ruling 17c-l): the sheets have no scrim, so a mouse can reach the other sheet's menu item while one
+  // is open. Opening either closes the other first, so there is never more than one aria-modal dialog or Escape target.
+  const openProperties = () => { setPopover(""); closeShortcuts(); closePrint(); layers.current.properties = true; setPropertiesFor(session.state.generation); };
+  const openShortcuts = () => { setPopover(""); closeProperties(); closePrint(); layers.current.shortcuts = true; setShortcutsOpen(true); };
+
+  const openPrint = () => {
+    if (session.state.status !== "ready" || layers.current.print) return;
+    setPopover(""); closeProperties(); closeShortcuts();
+    layers.current.print = true; setPrintFor(session.state.generation);
+  };
+
+  // ---- Presentation ----------------------------------------------------------------------------------------
+  // Entering closes the menus and the find bar; the sidebar keeps its state and is simply not drawn. On leaving, focus goes
+  // back to the More button if the presentation was opened from it, otherwise to the stage, where the reader keeps it.
+  const presentFrom = useRef<"more" | "key">("key");
+  const present = (from: "more" | "key") => {
+    const L = layers.current;
+    if (session.state.status !== "ready" || ui.current.view() !== "page" || L.properties || L.shortcuts) return;
+    L.popover = ""; setPopover("");
+    L.findOpen = false; setFindOpen(false); setFindText("");
+    L.presenting = true; presentFrom.current = from;
+    setPresentGen(session.state.generation);
+  };
+  const leavePresenting = () => { layers.current.presenting = false; setPresentGen(null); };
+  useEffect(() => {
+    layers.current.presenting = presenting;
+    // The document closed, another opened, or the view changed under the presentation.
+    if (!presenting && presentGen !== null) setPresentGen(null);
+  }, [presenting, presentGen]);
+  const wasPresenting = useRef(false);
+  useEffect(() => {
+    const was = wasPresenting.current;
+    wasPresenting.current = presenting;
+    if (!was || presenting) return;
+    // The page view's scroller is a new one: it starts at the top unless it is told where the reader is, which is the page
+    // the presenter reached. (A closed or replaced document has its own jump waiting, and this one is then a no-op.)
+    if (session.state.status === "ready") pagesHandle.current?.scrollToPage(session.state.page);
+    const more = presentFrom.current === "more" ? document.querySelector<HTMLElement>('button[aria-label="More"]') : null;
+    (more ?? scroller.current)?.focus();
+  }, [presenting]);
+
+  // ---- Save a copy ------------------------------------------------------------------------------------------
+  const copy = useSaveCopy({
+    read: (opts) => session.bytes(opts), name: s.name, ranged: s.transfer === "ranged", generation: s.generation,
+    onStarted: (name) => mini.ui.toast(`Download started: ${name}`), onFailed: () => setNotice("Could not save a copy."),
+  });
+  const saveACopy = () => { setPopover(""); copy.start(); };
 
   // ---- preferences ------------------------------------------------------------------------------------------
   /** Changes compose against the latest value (not the last render), so a held key or a fast double press never drops a step. */
@@ -103,10 +218,10 @@ export function App() {
 
   // ---- boot: preferences, library, theme, size, params -------------------------------------------------------
   useEffect(() => {
-    void api.prefs().then((r) => setPrefs(r.prefs)).catch(() => {});
+    void api.prefs().then((r) => setPrefs(cleanPrefs(r.prefs))).catch(() => {});
     void api.library().then((r) => setRecent(r.documents)).catch(() => {});
     const offTheme = mini.on("theme", (t) => setMiniTheme(t === "dark" ? "dark" : "light"));
-    const ro = new ResizeObserver(([e]) => setWidth(Math.round(e?.contentRect.width ?? 0)));
+    const ro = new ResizeObserver(([e]) => { setWidth(Math.round(e?.contentRect.width ?? 0)); setHeight(Math.round(e?.contentRect.height ?? 0)); });
     if (rootRef.current) ro.observe(rootRef.current);
     const openParams = (p: unknown) => {
       const ref = reviewTarget(p);
@@ -126,7 +241,12 @@ export function App() {
   const ui = useRef({
     pickFile: () => fileInput.current?.click(),
     // The results panel opens beside the text only when there is room; on a phone it would cover what is being searched.
-    focusFind: () => { setFindOpen(true); if (widthRef.current >= 760) { setTab("results"); setSidebar(true); } setTimeout(() => { findRef.current?.focus(); findRef.current?.select(); }, 0); },
+    focusFind: () => {
+      const L = layers.current;
+      L.findOpen = true; setFindOpen(true);
+      if (widthRef.current >= 760) { setTab("results"); L.sidebar = true; setSidebar(true); }
+      setTimeout(() => { findRef.current?.focus(); findRef.current?.select(); }, 0);
+    },
     toggleReflow: () => change({ view: effectiveView(prefsRef.current.view, widthRef.current) === "reflow" ? "page" : "reflow" }),
     selectionText,
     gotoBlock: (id: string) => { blockTarget.current = id; return true; },
@@ -134,6 +254,7 @@ export function App() {
     mode: () => effectiveMode(prefsRef.current.mode, miniThemeRef.current),
   });
   const widthRef = useRef(width); widthRef.current = width;
+  const heightRef = useRef(height); heightRef.current = height;
   const miniThemeRef = useRef(miniTheme); miniThemeRef.current = miniTheme;
   useEffect(() => {
     const handlers = makeHandlers(session, ui.current);
@@ -150,17 +271,32 @@ export function App() {
   // ---- going to a page (the view scrolls; scrolling reports the page back) -----------------------------------
   const seq = session.gotoSeq;
   const lastSeq = useRef(-1);
-  useEffect(() => {
-    if (!ready || view !== "page" || seq === lastSeq.current) return;
+  const lastGen = useRef(-1);
+  // A new document's jobs never wait behind the last one's. A layout effect, so it runs before the new pages ask for theirs.
+  useLayoutEffect(() => { queue.reset(); }, [queue, s.generation]);
+  // A newly opened document counts as a jump too, so it opens at its remembered page (the scroller holds the jump until it
+  // has a layout). A layout effect: the page view shares the pane with the reading view, so it mounts on whatever scroll
+  // position that left, and its first frame reports that page unless a jump is already waiting.
+  useLayoutEffect(() => {
+    if (!ready || view !== "page" || (seq === lastSeq.current && s.generation === lastGen.current)) return;
     lastSeq.current = seq;
-    const el = scroller.current?.querySelector<HTMLElement>(`.page[data-page="${s.page}"]`);
-    if (el && scroller.current) scroller.current.scrollTop = el.offsetTop - 12;
-  }, [ready, view, seq, s.page, s.generation, model]);
-  useReflowScroll(scroller, ready && view === "reflow" && !!reflowModel, seq, s.page, blockTarget);
+    lastGen.current = s.generation;
+    pagesHandle.current?.scrollToPage(s.page);
+  }, [ready, view, seq, s.page, s.generation]);
+  const reflowOn = ready && view === "reflow" && !!reflowModel;
+  useReflowScroll(scroller, reflowOn, seq, s.page, blockTarget);
+  // The last jump the reading view has placed. Declared after `useReflowScroll`, so in each flush this runs after the hook
+  // has written the jump's first placement: while `session.gotoSeq` is ahead of it, a jump is still waiting to be placed.
+  const placedSeq = useRef(-1);
+  useEffect(() => { if (reflowOn) placedSeq.current = seq; }, [reflowOn, seq]);
 
-  // After a layout switch, land on the same page in the new view.
-  useEffect(() => { if (ready) session.goto(session.state.page); }, [view]);
+  // After a layout switch, land on the same page in the new view. In the same commit as the switch, before the new view
+  // can report where the pane happens to be: the page read here is still the one the old view showed.
+  useLayoutEffect(() => { if (ready) session.goto(session.state.page); }, [view]);
 
+  // The reading view's page, reported from its scroll events and from its content moving (below); the page view reports
+  // its own through `PageScroller`'s `onPage`. Never while a jump waits for its first placement: the pane still sits where
+  // the last view or position left it, and that report would replace the page the jump is about to place.
   const onScroll = useMemo(() => {
     let raf = 0;
     return () => {
@@ -168,11 +304,35 @@ export function App() {
       raf = requestAnimationFrame(() => {
         raf = 0;
         const el = scroller.current;
-        if (!el || session.state.status !== "ready") return;
-        session.observe(el.querySelector(".reflow") ? reflowPageAt(el) : pageAt(el));
+        if (!el || session.state.status !== "ready" || session.gotoSeq !== placedSeq.current || !el.querySelector(".reflow")) return;
+        session.observe(reflowPageAt(el));
       });
     };
   }, []);
+  // Sections not yet laid out stand in at 900 px and take their real size when Chrome first lays them out, often frames
+  // after the last scroll event: the content under the pane moves with no scroll. Each size change of the article reports
+  // again, through the same function. Its deliveries and the hold's (`useReflowScroll` makes a new observer per jump) come
+  // in no set order, and need none: a delivery here only schedules a frame, and that frame reports only if it passes the
+  // guard above, so it reads the pane after the placement, or not at all while a jump waits for its first one. A report
+  // re-renders the app but never resizes the article, so it cannot feed itself. Follows a new article for a new model.
+  useEffect(() => {
+    const article = reflowOn ? scroller.current?.querySelector(".reflow") : null;
+    if (!article) return;
+    const observer = new ResizeObserver(onScroll);
+    observer.observe(article);
+    return () => observer.disconnect();
+  }, [reflowOn, reflowModel, onScroll]);
+  const observePage = useCallback((n: number) => { if (session.state.status === "ready") session.observe(n); }, []);
+  // A settled zoom gesture: its zoom is against actual size, whatever fit it started from.
+  // A presentation shows the page as fitted and writes no preference, so a zoom the scroller reports under it is dropped.
+  const zoomTo = useCallback((zoom: number) => { if (!layers.current.presenting) change({ fit: "actual", zoom }); }, [change]);
+  const showZoom = useCallback((zoom: number) => {
+    const gen = session.state.generation;
+    // The same measure again keeps the state as it is, so it re-renders nothing.
+    setMeasuredZoom((prev) => (prev?.gen === gen && prev.zoom === zoom ? prev : { gen, zoom }));
+  }, []);
+  // No percent ("—") unless the pages are on screen and have measured the document open now.
+  const shownZoom = view === "page" && measuredZoom?.gen === s.generation ? measuredZoom.zoom : null;
 
   const go = useCallback((n: number) => session.goto(n), []);
 
@@ -244,13 +404,59 @@ export function App() {
     setCursor(next); jumpHit(found.hits[next]!);
     say(`Match ${next + 1} of ${found.total}, page ${found.hits[next]!.label}`);
   };
+  // Another document starts with no query.
+  useEffect(() => { setFindText(""); setQuery(""); }, [s.generation]);
+
+  // Page view finds in the pages' own text as they are read, and marks the hits on the pages. Its options are not saved.
+  const [matchCase, setMatchCase] = useState(false);
+  const [wholeWord, setWholeWord] = useState(false);
+  const pageFindOn = ready && view === "page" && findOpen;
+  const searchPages = useCallback((q: string, o: { matchCase: boolean; wholeWord: boolean }) => session.findInPages(q, o), []);
+  const pf = usePageFind({ search: searchPages, on: pageFindOn, query, matchCase, wholeWord, extracted: s.extracted, pages: s.pages, generation: s.generation, page: s.page });
+  const findOpts = useMemo(() => ({ matchCase, wholeWord }), [matchCase, wholeWord]);
+  const hitAt = pf.current ? { page: pf.current.page, ordinal: pf.current.ordinal } : null;
+  const scrollerFind = useMemo<ScrollerFind | null>(() => (pageFindOn && query ? { query, opts: findOpts, hit: hitAt } : null),
+    [pageFindOn, query, findOpts, hitAt?.page, hitAt?.ordinal]); // the hit by value: `hitAt` is new each render
+  const pageHits = useMemo(() => pf.hits.map((h) => ({ ...h, label: String(h.page) })), [pf.hits]);
+  // Going to a hit is a jump, as a link's is: its own scroll is not reported, so the page is reported here.
+  useEffect(() => {
+    const g = pf.go;
+    if (!g || !pageFindOn) return;
+    pagesHandle.current?.showMark?.(g.page);
+    observePage(g.page);
+  }, [pf.go]);
+  const stepFind = (dir: 1 | -1) => {
+    if (view !== "page") { stepHit(dir); return; }
+    const r = pf.step(dir);
+    if (r) say(`Match ${r.n} of ${r.of}${r.atLeast ? "+" : ""}, page ${r.hit.page}`);
+  };
 
   // ---- actions -----------------------------------------------------------------------------------------------
+  // Keys run these, and two presses can arrive before the next render: they read the view, prefs and what is open as
+  // they are now (`ui.current.view()`, `prefsRef`, `layers`), never this render's values.
   const sizeStep = (dir: 1 | -1) => {
-    if (view === "reflow") { change((p) => ({ fontPx: p.fontPx + dir * FONT_STEP })); say(`Text size ${prefsRef.current.fontPx}`); }
+    if (ui.current.view() === "reflow") { change((p) => ({ fontPx: p.fontPx + dir * FONT_STEP })); say(`Text size ${prefsRef.current.fontPx}`); }
     else { change((p) => ({ zoom: Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, p.zoom * (dir > 0 ? 1.15 : 1 / 1.15))) })); say(`Zoom ${Math.round(prefsRef.current.zoom * 100)} percent`); }
   };
-  const toggleView = () => { change({ view: view === "reflow" ? "page" : "reflow" }); say(view === "reflow" ? "Page view" : "Reading view"); };
+  const toggleView = () => {
+    const to = ui.current.view() === "reflow" ? "page" : "reflow";
+    change({ view: to });
+    // The zoom and View menus belong to the page view; leaving it closes them rather than keeping the bar up with nothing open.
+    const L = layers.current;
+    if (L.popover === "zoom" || L.popover === "view") { L.popover = ""; setPopover(""); }
+    say(to === "page" ? "Page view" : "Reading view");
+  };
+  // Rotation is per document, so it lives in the session (saved with the reading position), not in prefs.
+  const rotate = (dir: 1 | -1) => { const r = rotated(session.state.rotation, dir); session.setRotation(r); say(`Rotated to ${r} degrees`); };
+  /** Where next (`1`) or previous (`-1`) goes from the page now: by the rows on screen in the page view's one-page mode,
+   *  one page otherwise (`stepPage`). The rows are the effective view's, derived as the page view's are (`viewOf`: a
+   *  narrow pane shows one page a row whatever spread is saved), from the live prefs, session and pane size, so a press
+   *  between renders steps from where the previous one left. The keys and the bar's buttons both ask this. */
+  const stepTo = (dir: 1 | -1): number => {
+    const v = viewOf(prefsRef.current, session.state, { w: widthRef.current, h: heightRef.current }, false);
+    // The reading view scrolls continuously, so it steps as a scrolling mode does.
+    return stepPage(v.page, dir, v.pages, ui.current.view() === "page" ? v.scroll : "vertical", v.spread);
+  };
   const cycleMode = () => { const order = ["auto", "light", "dark", "sepia"] as const; change((p) => ({ mode: order[(order.indexOf(p.mode) + 1) % order.length]! })); say(`${prefsRef.current.mode} mode`); };
 
   const openFromInput = async (file?: File | null) => {
@@ -284,50 +490,113 @@ export function App() {
   };
 
   // ---- keyboard ----------------------------------------------------------------------------------------------
+  // A key acts on the state the previous key left, whether or not a render came between them, so nothing here reads this
+  // render's values: the page and status are the session's, the view and prefs `prefsRef`'s, what is open `layers`'.
+  // Each is up to date the moment it changes.
+  const commands: Record<CommandId, () => void> = {
+    next: () => go(stepTo(1)),
+    prev: () => go(stepTo(-1)),
+    first: () => go(1),
+    last: () => go(session.state.pages),
+    gotoPage: () => { reveal(true); pageInput.current?.focus(); },
+    toggleView,
+    cycleMode,
+    toggleHdr: () => { change((p) => ({ hdr: !p.hdr })); say(prefsRef.current.hdr ? "HDR on" : "HDR off"); },
+    sizeUp: () => sizeStep(1),
+    sizeDown: () => sizeStep(-1),
+    zoomReset: () => { change({ zoom: 1 }); say("Zoom reset"); },
+    rotateRight: () => rotate(1),
+    rotateLeft: () => rotate(-1),
+    // The same flip as the View menu's item, announced as HDR's is.
+    toggleHand: () => { change((p) => ({ tool: p.tool === "hand" ? "select" : "hand" })); say(prefsRef.current.tool === "hand" ? "Hand tool on" : "Hand tool off"); },
+    lineHeight: () => change((p) => ({ lineHeight: nextLineHeight(p.lineHeight) })),
+    toggleSidebar: () => { const L = layers.current; L.sidebar = !L.sidebar; setSidebar(L.sidebar); },
+    find: () => ui.current.focusFind(),
+    present: () => present("key"),
+    print: openPrint,
+    properties: openProperties,
+    saveCopy: saveACopy,
+    shortcuts: openShortcuts,
+    escape: () => {
+      const L = layers.current;
+      if (L.presenting) leavePresenting();
+      else if (L.popover) { L.popover = ""; setPopover(""); } else if (L.findOpen) { L.findOpen = false; setFindOpen(false); setFindText(""); } else if (L.sidebar) { L.sidebar = false; setSidebar(false); }
+    },
+  };
+  const keyCommands = useRef(commands);
+  keyCommands.current = commands;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const mod = e.metaKey || e.ctrlKey;
-      if (mod && e.key.toLowerCase() === "f") { e.preventDefault(); ui.current.focusFind(); setFindOpen(true); return; }
-      if (e.key === "Escape") {
-        const L = layers.current;
-        if (L.popover) { L.popover = ""; setPopover(""); } else if (L.findOpen) { L.findOpen = false; setFindOpen(false); setFindText(""); } else if (L.sidebar) { L.sidebar = false; setSidebar(false); }
+      // The Properties and Keyboard shortcuts sheets are modal: the reader's keys do nothing under them. A sheet's own focus
+      // scope takes Escape (and stops it before it gets here), so one press closes the sheet and nothing under it.
+      if (layers.current.print) {
+        // The dialog is modal: its own Escape closes it; the browser's own print dialog never opens under it.
+        if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "p") e.preventDefault();
         return;
       }
-      if (isTyping(e.target) || mod || e.altKey || !ready) return;
-      const k = e.key;
-      if (k === "n" || k === "]" || k === "ArrowRight") go(s.page + 1);
-      else if (k === "p" || k === "[" || k === "ArrowLeft") go(s.page - 1);
-      else if (k === "Home") go(1);
-      else if (k === "End") go(s.pages);
-      else if (k === "g") { e.preventDefault(); reveal(true); pageInput.current?.focus(); }
-      else if (k === "r") toggleView();
-      else if (k === "+" || k === "=") sizeStep(1);
-      else if (k === "-" || k === "_") sizeStep(-1);
-      else if (k === "t") cycleMode();
-      else if (k === "h") { change((p) => ({ hdr: !p.hdr })); say(prefsRef.current.hdr ? "HDR on" : "HDR off"); }
-      else if (k === "s") setSidebar((v) => !v);
-      else if (k === "l") change((p) => ({ lineHeight: nextLineHeight(p.lineHeight) }));
-      else if (k === "Enter" && findOpen && document.activeElement === findRef.current) stepHit(e.shiftKey ? -1 : 1);
-      else return;
-      if (k !== "Enter") e.preventDefault();
+      if (layers.current.properties || layers.current.shortcuts) return;
+      const id = matchKey(e, { ready: session.state.status === "ready", typing: isTyping(e.target), view: ui.current.view(), presenting: layers.current.presenting });
+      if (!id) return;
+      if (id !== "escape") e.preventDefault();
+      keyCommands.current[id]();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  // ---- links on a page ---------------------------------------------------------------------------------------
+  // The follower decides; this only gives it the Reader's side effects. Each opened document gets its own, so a send
+  // pending in one holds nothing back in the next, and a destination still being resolved when another document opens
+  // does not move the new one.
+  const follower = useRef<{ doc: PdfDocument; follow: Follow } | null>(null);
+  const onLink = (t: LinkTarget) => {
+    const doc = session.doc;
+    if (!doc) return;
+    if (follower.current?.doc !== doc) follower.current = { doc, follow: makeFollower(linkDeps(doc)) };
+    void follower.current.follow(t);
+  };
+  const linkDeps = (doc: PdfDocument): FollowDeps => ({
+    doc,
+    current: () => session.doc === doc,
+    now: () => performance.now(), // monotonic: a wall-clock change does not stretch the hold window
+    rotation: () => session.state.rotation,
+    // A jump's own scroll is not reported (it lands on the scroller's pin), so the page is reported here, as the
+    // wheel's page turn does. Through `session.goto` the point on the page would be lost.
+    goto: (page, pos) => {
+      if (session.doc !== doc || !pagesHandle.current) return;
+      pagesHandle.current.scrollToPage(page, pos);
+      observePage(page);
+    },
+    run: (action) => keyCommands.current[action](),
+    openUrl: (url) => mini.intents.send({ intent: "open.url", data: { url } }),
+    copy: (text) => navigator.clipboard.writeText(text),
+    toast: (text) => mini.ui.toast(text),
+    notice: setNotice,
   });
 
   // ---- drag a PDF in --------------------------------------------------------------------------------------
   const onDrop = (e: DragEvent) => { e.preventDefault(); setDragging(false); void openFromInput(e.dataTransfer?.files?.[0]); };
 
-  // What Escape closes, innermost first. Mutated as it closes, so two quick presses close two layers.
-  const layers = useRef({ popover: "", findOpen: false, sidebar: false });
-  layers.current = { popover, findOpen, sidebar };
+  // What is open, innermost first (the order Escape closes it in). Mutated as a key opens or closes a layer, so the next
+  // key sees it before the render does: two quick Escapes close two layers, and Escape right after S closes the sidebar.
+  const layers = useRef({ popover: "", findOpen: false, sidebar: false, properties: false, shortcuts: false, print: false, presenting: false });
+  layers.current = { popover, findOpen, sidebar, properties: propertiesOpen, shortcuts: shortcutsOpen, print: printOpen, presenting: layers.current.presenting };
   const chapter = chapterAt(s.outline, s.page);
   const progress = s.extracted < s.pages ? `Reading the text… ${s.extracted} of ${s.pages} pages` : "";
+  const narrowClose = () => { if (width < 700) setSidebar(false); };
+  const onSidePage = (n: number) => { go(n); narrowClose(); };
+  // Both views share the Pages panel; it is mounted only while its tab is open. Page labels are not read yet.
+  const pagesPanel = session.doc
+    ? <Thumbnails doc={session.doc} pages={s.pages} current={s.page} labels={null} rotation={s.rotation} queue={queue} gen={s.generation} onPick={onSidePage} />
+    : undefined;
+  const side = {
+    tab, onTab: setTab, outline: s.outline, chapter, query, textReady: !!model || s.textless, progress: progress || "Reading the text…",
+    onPage: onSidePage, onClose: () => setSidebar(false), pagesPanel,
+  };
   const barHidden = !chrome && ready && !popover && !sidebar && !findOpen;
-  const fitWidth = Math.max(240, Math.min(width - (sidebar && width > 760 ? 300 : 0) - 24, 1100));
 
   const stageBody = () => {
-    if (s.status === "idle") return <Empty recent={recent} notice={notice} onPick={() => fileInput.current?.click()} onOpen={openByPath} />;
+    if (s.status === "idle") return <Empty recent={recent} notice={notice} onPick={() => fileInput.current?.click()} onOpen={openByPath} onShortcuts={openShortcuts} />;
     if (s.status === "loading") return <div class="center" role="status"><Spinner size={18} /><p>Opening {s.name}…</p></div>;
     if (s.status === "error") return <div class="center err" role="alert"><Icon name="warn" size={22} /><p>{s.error}</p><Button onClick={() => session.close()}>Back</Button></div>;
     if (s.status === "password") return <PasswordForm name={s.name} retry={s.passwordRetry} onSubmit={(pw) => void session.submitPassword(pw)} onCancel={() => session.close()} />;
@@ -336,7 +605,12 @@ export function App() {
       if (s.textless) return <div class="center"><Icon name="doc" size={22} /><p><b>No selectable text.</b> This PDF looks like a scan, and the Reader does not run OCR, so there is nothing to reflow.</p><Button onClick={() => change({ view: "page" })}>Show the pages</Button></div>;
       return <div class="center" role="status"><Spinner size={18} /><p>{progress || "Preparing readable text…"}</p></div>;
     }
-    return s.status === "ready" && session.doc ? <PageList doc={session.doc} pages={s.pages} fitWidth={fitWidth} zoom={prefs.zoom} scroller={scroller} /> : null;
+    if (s.status !== "ready" || !session.doc) return null;
+    const pageView = viewOf(prefs, { page: s.page, pages: s.pages, rotation: s.rotation }, { w: width, h: height }, presenting);
+    const scrollerEl = <PageScroller doc={session.doc} view={pageView} labels={null} gen={s.generation} queue={queue} onPage={observePage} onZoom={zoomTo} onShownZoom={showZoom} onLink={onLink} find={scrollerFind} handle={setPagesHandle} />;
+    return presenting
+      ? <Presentation page={s.page} pages={s.pages} onGo={go} onExit={leavePresenting}>{scrollerEl}</Presentation>
+      : scrollerEl;
   };
 
   return (
@@ -344,41 +618,58 @@ export function App() {
       onPointerMove={(e) => { if (ready && e.clientY - (rootRef.current?.getBoundingClientRect().top ?? 0) < 90) reveal(); }}
       onDragOver={(e) => { e.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)} onDrop={onDrop}>
       <input ref={fileInput} type="file" accept="application/pdf,.pdf" class="sr" tabIndex={-1} aria-hidden="true" onChange={(e) => { const i = e.currentTarget as HTMLInputElement; void openFromInput(i.files?.[0]); i.value = ""; }} />
-      {ready && <div class="reveal" onPointerEnter={() => reveal()} aria-hidden="true" />}
-      {ready && (
+      {ready && !presenting && <div class="reveal" onPointerEnter={() => reveal()} aria-hidden="true" />}
+      {ready && !presenting && (
         <Bar hidden={barHidden} page={s.page} pages={s.pages} view={view} prefs={prefs} effective={reading} sidebar={sidebar} findOpen={findOpen} appearanceOpen={popover === "appearance"} moreOpen={popover === "more"}
-          canReflow={!s.textless} onPage={go} onSidebar={() => setSidebar((v) => !v)} onFind={() => (findOpen ? (setFindOpen(false), setFindText("")) : ui.current.focusFind())}
+          zoomOpen={popover === "zoom"} viewOpen={popover === "view"} shownZoom={shownZoom} spreadsAllowed={spreadsAllowed({ w: width, h: height }, false)} onZoomMenu={() => setPopover(popover === "zoom" ? "" : "zoom")}
+          onViewMenu={() => setPopover(popover === "view" ? "" : "view")} onChange={change} onRotate={rotate} canReflow={!s.textless} onPage={go} stepTo={stepTo} onSidebar={() => setSidebar((v) => !v)} onFind={() => (findOpen ? (setFindOpen(false), setFindText("")) : ui.current.focusFind())}
           onAppearance={() => setPopover(popover === "appearance" ? "" : "appearance")} onMore={() => setPopover(popover === "more" ? "" : "more")} onView={toggleView}
           onSizeStep={sizeStep} onHdr={() => change((p) => ({ hdr: !p.hdr }))} onOpen={() => fileInput.current?.click()} pageInput={pageInput} />
       )}
-      {ready && findOpen && (
+      {ready && !presenting && findOpen && (
         <div class="lg findbar" role="search" data-mini-region="find-bar" data-mini-region-label="Find bar"><span class="lg-filter" aria-hidden="true" /><span class="lg-overlay" aria-hidden="true" /><span class="lg-specular" aria-hidden="true" />
           <div class="lg-body">
             <Icon name="search" size={14} />
-            <input ref={findRef} value={findText} placeholder={model ? "Find in PDF" : progress || "Preparing text…"} aria-label="Find in PDF" disabled={!model && !s.textless} onInput={(e) => setFindText((e.currentTarget as HTMLInputElement).value)} />
-            <span class="count" aria-live="polite">{query && model ? (found.total ? `${cursor + 1} of ${found.total}` : "No matches") : ""}</span>
-            <button type="button" class="tool plain" aria-label="Previous match" onClick={() => stepHit(-1)} disabled={!found.hits.length}><Icon name="up" size={14} /></button>
-            <button type="button" class="tool plain" aria-label="Next match" onClick={() => stepHit(1)} disabled={!found.hits.length}><Icon name="down" size={14} /></button>
+            <input ref={findRef} value={findText} placeholder={model || view === "page" ? "Find in PDF" : progress || "Preparing text…"} aria-label="Find in PDF" disabled={view !== "page" && !model && !s.textless}
+              onInput={(e) => setFindText((e.currentTarget as HTMLInputElement).value)}
+              onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); stepFind(e.shiftKey ? -1 : 1); } }} />
+            {view === "page"
+              ? <span class="count" aria-live="polite" aria-busy={pf.searching ? "true" : undefined}>{pf.count}</span>
+              : <span class="count" aria-live="polite">{query && model ? (found.total ? `${cursor + 1} of ${found.total}` : "No matches") : ""}</span>}
+            <button type="button" class="tool plain" aria-label="Previous match" onClick={() => stepFind(-1)} disabled={!(view === "page" ? pf.hits : found.hits).length}><Icon name="up" size={14} /></button>
+            <button type="button" class="tool plain" aria-label="Next match" onClick={() => stepFind(1)} disabled={!(view === "page" ? pf.hits : found.hits).length}><Icon name="down" size={14} /></button>
             <button type="button" class="tool plain" aria-label="Close find" onClick={() => { setFindOpen(false); setFindText(""); }}><Icon name="x" size={14} /></button>
+            {view === "page" && <div class="opts">
+              <label class="opt"><Toggle on={matchCase} onChange={setMatchCase} label="Match case" /><span aria-hidden="true">Match case</span></label>
+              <label class="opt"><Toggle on={wholeWord} onChange={setWholeWord} label="Whole words" /><span aria-hidden="true">Whole words</span></label>
+              {/* Outside the count's live region: progress is not announced as it goes. */}
+              {pf.searching && <span class="searching">{pf.searching}</span>}
+            </div>}
           </div>
         </div>
       )}
-      {ready && popover === "appearance" && <Appearance prefs={prefs} view={view} onChange={change} onClose={() => setPopover("")} />}
-      {ready && popover === "more" && (
-        <div class="lg pop more" role="menu" aria-label="More"><span class="lg-filter" aria-hidden="true" /><span class="lg-overlay" aria-hidden="true" /><span class="lg-specular" aria-hidden="true" />
-          <div class="lg-body col">
-            <button type="button" role="menuitem" onClick={() => { setPopover(""); fileInput.current?.click(); }}><Icon name="folder" size={14} />Open file…</button>
-            <button type="button" role="menuitem" disabled={!model} onClick={() => void sendToAgent()}><Icon name="agent" size={14} />Ask the Agent about this {selectionText().trim() ? "selection" : "page"}</button>
-            <button type="button" role="menuitem" disabled={!model} onClick={() => void sendToNotes()}><Icon name="note" size={14} />Save {selectionText().trim() ? "selection" : "page"} to Notes</button>
-            <button type="button" role="menuitem" disabled={!model} onClick={() => void copyCitation()}><Icon name="copy" size={14} />Copy citation</button>
-            <button type="button" role="menuitem" onClick={() => { setPopover(""); setReviewOpen(true); }}><Icon name="send" size={14} />{activeReview ? "Review comments" : "Share for review…"}</button>
-            <button type="button" role="menuitem" onClick={() => { setPopover(""); setReview(null); session.close(); }}><Icon name="x" size={14} />Close PDF</button>
-          </div>
-        </div>
+      {ready && !presenting && popover === "appearance" && <Appearance prefs={prefs} view={view} onChange={change} onClose={() => setPopover("")} />}
+      {ready && !presenting && popover === "more" && (
+        <Menu name="more" label="More" opener='button[aria-label="More"]'>
+          <button type="button" role="menuitem" onClick={() => { setPopover(""); fileInput.current?.click(); }}><Icon name="folder" size={14} />Open file…</button>
+          <button type="button" role="menuitem" disabled={!model} onClick={() => void sendToAgent()}><Icon name="agent" size={14} />Ask the Agent about this {selectionText().trim() ? "selection" : "page"}</button>
+          <button type="button" role="menuitem" disabled={!model} onClick={() => void sendToNotes()}><Icon name="note" size={14} />Save {selectionText().trim() ? "selection" : "page"} to Notes</button>
+          <button type="button" role="menuitem" disabled={!model} onClick={() => void copyCitation()}><Icon name="copy" size={14} />Copy citation</button>
+          {view === "page" && <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys("present")} onClick={() => present("more")}><Icon name="play" size={14} />Present</button>}
+          <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys("properties")} onClick={openProperties}><Icon name="info" size={14} />Properties</button>
+          <button type="button" role="menuitem" disabled={!ready} aria-keyshortcuts={ariaKeys("print")} onClick={openPrint}><Icon name="file" size={14} />Print</button>
+          <button type="button" role="menuitem" disabled={copy.preparing !== null} onClick={saveACopy}><Icon name="download" size={14} />{copy.preparing !== null ? "Preparing copy…" : "Save a copy"}</button>
+          <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys("shortcuts")} onClick={openShortcuts}><Icon name="keyboard" size={14} />Keyboard shortcuts</button>
+          <button type="button" role="menuitem" onClick={() => { setPopover(""); setReviewOpen(true); }}><Icon name="send" size={14} />{activeReview ? "Review comments" : "Share for review…"}</button>
+          <button type="button" role="menuitem" onClick={() => { setPopover(""); setReview(null); session.close(); }}><Icon name="x" size={14} />Close PDF</button>
+        </Menu>
       )}
-      {ready && sidebar && (
-        <Sidebar tab={tab} onTab={setTab} outline={s.outline} chapter={chapter} hits={found.hits} totalHits={found.total} query={query} textReady={!!model || s.textless} progress={progress || "Reading the text…"}
-          onPage={(n) => { go(n); if (width < 700) setSidebar(false); }} onHit={(h) => { jumpHit(h); if (width < 700) setSidebar(false); }} onClose={() => setSidebar(false)} />
+      {ready && !presenting && sidebar && (
+        view === "page"
+          // Page hits come in as pages are read: the list shows them, and how far the search has got, from the start.
+          ? <Sidebar {...side} textReady={tab === "results" || side.textReady} hits={pageHits} totalHits={pageHits.length} atLeast={pf.truncated} searching={pf.searching}
+              onHit={(h) => { pf.pick(h); narrowClose(); }} />
+          : <Sidebar {...side} hits={found.hits} totalHits={found.total} onHit={(h) => { jumpHit(h); narrowClose(); }} />
       )}
       {reviewOpen && (
         <ReviewPanel client={reviewClient()} unavailable="Reviews need this workspace to be connected to a Portal, and Reader to be allowed to reach it (app settings). Reading PDFs works without either."
@@ -387,20 +678,38 @@ export function App() {
           projects={projectChoices} selection={() => picked} onOpen={(r) => void openReview(r)} onGoto={gotoNote}
           onChanged={(v) => (activeReview ? reviewChanged(v) : sharedNow(v))} onClose={() => setReviewOpen(false)} />
       )}
+      {propertiesOpen && (
+        <Properties name={s.name} size={session.size()} pages={s.pages} page={s.page}
+          properties={readProps?.gen === s.generation ? readProps.value : null}
+          pageSize={readSize?.gen === s.generation && readSize.page === s.page ? readSize.value : null}
+          loaded={readProps?.gen === s.generation && readSize?.gen === s.generation && readSize.page === s.page}
+          onClose={closeProperties} />
+      )}
+      {shortcutsOpen && <Shortcuts onClose={closeShortcuts} />}
+      {printOpen && <PrintDialog page={s.page} pages={s.pages} state={print.state} onPrint={print.start} onCancel={closePrint} onClose={closePrint} onSaveCopy={() => { closePrint(); copy.start(); }} onRetry={print.reset} />}
       <main class="stage" data-mini-region="document" data-mini-region-label="Document" ref={scroller as never} tabIndex={0} aria-label={ready ? `${s.title}, ${view === "reflow" ? "reading view" : "pages"}` : "Reader"} onScroll={onScroll}
         onClick={(e) => { if (ready && !(e.target as HTMLElement).closest("a,button,input")) { if (barHidden) reveal(); else if ((e.target as HTMLElement).closest(".reflow, .pages") && width < 700) reveal(); } }}>
         {ready && view === "page" && !s.textless && <button type="button" class="sr skip" onClick={() => change({ view: "reflow" })}>Switch to the reading view, which works with screen readers</button>}
         {stageBody()}
       </main>
       {ready && progress && view === "page" && <div class="extract" role="status" data-mini-region="progress-note" data-mini-region-label="Progress note"><Spinner size={10} />{progress}</div>}
-      {notice && s.status !== "idle" && <div class="notice" role="alert">{notice}<button type="button" class="tool plain" aria-label="Dismiss" onClick={() => setNotice("")}><Icon name="x" size={12} /></button></div>}
+      {/* The copy strip and an alert stack, the strip above, so Cancel stays reachable while an alert shows. */}
+      {((ready && copy.preparing !== null) || (notice && s.status !== "idle")) && (
+        <div class="notices">
+          {ready && copy.preparing !== null && (
+            <div class="notice copying" role="status">Preparing copy…<span class="pct" aria-hidden="true">{copy.preparing}%</span>
+              <Button kind="ghost" size="sm" onClick={copy.cancel}>Cancel</Button></div>
+          )}
+          {notice && s.status !== "idle" && <div class="notice" role="alert">{notice}<button type="button" class="tool plain" aria-label="Dismiss" onClick={() => setNotice("")}><Icon name="x" size={12} /></button></div>}
+        </div>
+      )}
       {dragging && <div class="drop" aria-hidden="true">Drop a PDF to open it</div>}
       <div class="sr" role="status" aria-live="polite">{announce}</div>
     </div>
   );
 }
 
-export const APP_NAME = "Reader";
+const APP_NAME = "Reader";
 
 /** The shell title band: the open document, with the app name and reading position as the subtitle. */
 export function readerTitle(ready: boolean, title: string, page: number, pages: number): [title: string, subtitle: string | undefined] {
@@ -408,7 +717,7 @@ export function readerTitle(ready: boolean, title: string, page: number, pages: 
 }
 
 /** The open-a-PDF screen. Hosted in Mini's shell, which already shows the Reader's icon and name, it drops that banner. */
-export function Empty({ recent, notice, onPick, onOpen }: { recent: DocRecord[]; notice: string; onPick: () => void; onOpen: (path: string) => void }) {
+export function Empty({ recent, notice, onPick, onOpen, onShortcuts }: { recent: DocRecord[]; notice: string; onPick: () => void; onOpen: (path: string) => void; onShortcuts?: () => void }) {
   const [path, setPath] = useState("");
   const shell = inShell();
   return (
@@ -431,7 +740,7 @@ export function Empty({ recent, notice, onPick, onOpen }: { recent: DocRecord[];
           <ul class="recent">{recent.map((d) => <li key={d.path}><button type="button" onClick={() => onOpen(d.path)}><span class="doc-badge" aria-hidden="true"><Icon name="doc" size={15} /></span><span class="rbody"><span class="rt">{d.title}</span><span class="rm">{d.path} · page {d.page} of {d.pages}</span><span class="bar" aria-hidden="true"><i style={{ width: `${Math.round(d.progress * 100)}%` }} /></span></span><span class="pct" aria-hidden="true">{Math.round(d.progress * 100)}%</span></button></li>)}</ul>
         </section>
       )}
-      <p class="keys">Shortcuts: <kbd>N</kbd> <kbd>P</kbd> pages · <kbd>R</kbd> reading view · <kbd>T</kbd> mode · <kbd>H</kbd> HDR · <kbd>+</kbd> <kbd>−</kbd> size · <kbd>Ctrl F</kbd> find · <kbd>G</kbd> go to page</p>
+      {onShortcuts && <button type="button" class="shortcuts-open" onClick={onShortcuts}>Keyboard shortcuts{shownKeys("shortcuts").map((k) => <Kbd key={k}>{k}</Kbd>)}</button>}
     </div>
   );
 }

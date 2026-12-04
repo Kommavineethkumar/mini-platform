@@ -80,31 +80,31 @@ describe("Bot Studio: older version's dead letters", () => {
     const { c, data, id } = await setup();
     data.set("bot-dlq", [dl("dlq_old", id)]);
     await open(c, id);
-    const [row] = rows("Dead-letter queue");
+    const [row] = rows("Undelivered runs");
     expect(row!.dataset.legacy).toBe("true");
     expect(row!.textContent).toContain("Older version");
     expect(row!.textContent).toContain("Read only");
     expect(btn("Retry now", row)).toBeUndefined();
     expect(btn("Discard", row)).toBeUndefined();
 
-    const group = root.querySelector<HTMLElement>('[role="group"][aria-label="Import older dead letters"]')!;
+    const group = root.querySelector<HTMLElement>('[role="group"][aria-label="Import older undelivered runs"]')!;
     expect(group.textContent).toContain("every older version of the agent has stopped");
-    const importBtn = btn("Import older dead letters", group)!;
+    const importBtn = btn("Import older undelivered runs", group)!;
     expect(importBtn.disabled).toBe(true);
     const spy = vi.spyOn(c, "importLegacyDeadLetters");
     await tick(group.querySelector<HTMLInputElement>('input[type="checkbox"]')!);
-    expect(btn("Import older dead letters", group)!.disabled).toBe(false);
-    await click(btn("Import older dead letters", group));
+    expect(btn("Import older undelivered runs", group)!.disabled).toBe(false);
+    await click(btn("Import older undelivered runs", group));
     expect(spy).toHaveBeenCalledWith(true);
     expect(data.get("bot-dlq")).toEqual([]);
     expect((data.get(K.botDlq) as DeadLetterEntry[]).map((e) => e.id)).toEqual(["dlq_old"]);
     // Now it is this version's: actionable, and the import panel is gone.
-    const [after] = rows("Dead-letter queue");
+    const [after] = rows("Undelivered runs");
     expect(after!.dataset.legacy).toBeUndefined();
     expect(btn("Retry now", after!)).toBeTruthy();
     expect(btn("Discard", after!)).toBeTruthy();
-    expect(card("Dead-letter queue").textContent).toContain("Imported 1.");
-    expect(root.querySelector('[aria-label="Import older dead letters"]')).toBeNull();
+    expect(card("Undelivered runs").textContent).toContain("Imported 1.");
+    expect(root.querySelector('[aria-label="Import older undelivered runs"]')).toBeNull();
   });
 
   it("the controller refuses an import without the acknowledgement and writes nothing; a legacy retry is refused plainly", async () => {
@@ -129,11 +129,11 @@ describe("Bot Studio: older version's dead letters", () => {
     data.set(K.botDlq, [dl("dlq_new", id)]);
     data.set("bot-dlq", [dl("dlq_old", id)]);
     await open(c, id);
-    expect(rows("Dead-letter queue")).toHaveLength(2);
+    expect(rows("Undelivered runs")).toHaveLength(2);
     // The bot's deletion started (either version writes this tombstone first and never removes it once started).
     data.set(K.outbox(id), { deleted: true, id: "del", started: true });
     await act(async () => { await c.loadDeadLetters(id); });
-    expect(rows("Dead-letter queue")).toHaveLength(0);
+    expect(rows("Undelivered runs")).toHaveLength(0);
     await expect(c.retryDeadLetter("dlq_new")).rejects.toThrow("no longer kept");
   });
 });

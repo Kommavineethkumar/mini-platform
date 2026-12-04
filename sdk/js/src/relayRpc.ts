@@ -8,6 +8,8 @@ type State =
   | { kind: "disabled" };
 type Result = { kind: "response"; response: Response } | { kind: "http" } | { kind: "disconnected" } | { kind: "error"; error: unknown };
 
+const ENCODER = new TextEncoder();
+
 /** Opportunistic Relay JSON transport. `http` must perform the original request, including its signal and overrides. */
 export class RelayRpc {
   private state: State = { kind: "idle", retryAt: 0 };
@@ -58,7 +60,7 @@ export class RelayRpc {
         wire = json === undefined ? envelope : `${envelope.slice(0, -1)},"body":${json}}`;
       }
     } catch { return http(); }
-    if (wire === undefined || new TextEncoder().encode(wire).byteLength > state.maxBody) return http();
+    if (wire === undefined || ENCODER.encode(wire).byteLength > state.maxBody) return http();
     // A user-supplied toJSON can abort, renew a token, or make another request.
     if (signal?.aborted) throw signal.reason;
     if (this.state !== state || this.pending.size >= state.maxInFlight) return http();

@@ -13,6 +13,10 @@ pub enum Perm {
     ManageMembers,
     /// Org settings (name, logo, colour) and deleting workspaces.
     ManageOrg,
+    /// See the organisation knowledge repository at all. Any active member (what a folder shows is decided by its `ACCESS` file).
+    ReadKnowledge,
+    /// Connect, disconnect and sync the organisation knowledge repository. Org owners and admins.
+    ManageKnowledge,
     CreateWorkspace,
     ViewWorkspace,
     /// Rename a workspace, replace its members.
@@ -139,9 +143,10 @@ pub fn allowed(r: &Roles, perm: Perm) -> bool {
     let t = r.target;
     match perm {
         Perm::Operate => op,
-        Perm::ReadOrg => org_member,
+        Perm::ReadOrg | Perm::ReadKnowledge => org_member,
         Perm::ManageMembers
         | Perm::ManageOrg
+        | Perm::ManageKnowledge
         | Perm::CreateWorkspace
         | Perm::EditTemplates
         | Perm::EditPolicies => org_admin,
@@ -234,13 +239,15 @@ pub fn collab_role(r: &Roles) -> &'static str {
 
 /// Resolves the caller's roles for `target` and checks `perm`.
 pub fn can(tx: &mut dyn Tx, user: &User, perm: Perm, target: &Target) -> MiniResult<bool> {
-    let roles = resolve(tx, user, target)?;
+    let need_policy = matches!(perm, Perm::Publish | Perm::Approve);
+    let roles = resolve_with(tx, user, target, need_policy, true)?;
     Ok(allowed(&roles, perm))
 }
 
 /// Like [`can`], but returns `forbidden` (or `not_found` when the caller cannot even see it).
 pub fn require(tx: &mut dyn Tx, user: &User, perm: Perm, target: &Target) -> MiniResult<()> {
-    let roles = resolve(tx, user, target)?;
+    let need_policy = matches!(perm, Perm::Publish | Perm::Approve);
+    let roles = resolve_with(tx, user, target, need_policy, true)?;
     if allowed(&roles, perm) {
         return Ok(());
     }
@@ -271,6 +278,16 @@ fn hidden(tx: &mut dyn Tx, user: &User, target: &Target) -> MiniError {
 }
 
 pub fn resolve(tx: &mut dyn Tx, user: &User, target: &Target) -> MiniResult<Roles> {
+    resolve_with(tx, user, target, true, false)
+}
+
+fn resolve_with(
+    tx: &mut dyn Tx,
+    user: &User,
+    target: &Target,
+    need_policy: bool,
+    skip_scopes_for_admin: bool,
+) -> MiniResult<Roles> {
     let mut r = Roles {
         user_id: user.id.clone(),
         is_operator: user.is_operator,
@@ -309,7 +326,8 @@ pub fn resolve(tx: &mut dyn Tx, user: &User, target: &Target) -> MiniResult<Role
     };
     r.target = kind;
     if let Some(org_id) = &org_id {
-        if tx.org_by_id(org_id)?.is_none() {
+        // Workspace and Project rows already reference a valid org via FK; only Org targets need an existence check.
+        if kind == TargetKind::Org && tx.org_by_id(org_id)?.is_none() {
             return Err(MiniError::not_found("Organization not found."));
         }
         if let Some(m) = tx.org_member(org_id, &user.id)? {
@@ -317,9 +335,12 @@ pub fn resolve(tx: &mut dyn Tx, user: &User, target: &Target) -> MiniResult<Role
                 r.org = Some(m.role);
             }
         }
-        r.policy = org_policy(tx, org_id)?;
+        if need_policy {
+            r.policy = org_policy(tx, org_id)?;
+        }
     }
-    if r.org.is_some() || r.is_operator {
+    let is_org_admin = r.is_operator || r.org.is_some_and(|o| o.is_admin());
+    if (r.org.is_some() || r.is_operator) && !(skip_scopes_for_admin && is_org_admin) {
         if let Some(ws) = &ws_id {
             r.workspace = tx
                 .scope_member_role(MemberScope::Workspace, ws, &user.id)?
@@ -376,6 +397,8 @@ mod tests {
             let r = roles(TargetKind::Org, Some(*role), None, None);
             let admin = matches!(role, OrgRole::Owner | OrgRole::Admin);
             assert_eq!(allowed(&r, Perm::ManageMembers), admin, "{role}");
+            // `events::Audience::OrgAdmin` (checked as `ManageDevices`) also routes the invite list's events
+            assert_eq!(allowed(&r, Perm::ManageDevices), allowed(&r, Perm::ManageMembers), "{role}");
             assert_eq!(allowed(&r, Perm::CreateWorkspace), admin, "{role}");
             assert_eq!(allowed(&r, Perm::EditTemplates), admin, "{role}");
             assert_eq!(allowed(&r, Perm::EditPolicies), admin, "{role}");
@@ -396,6 +419,16 @@ mod tests {
             &roles(TargetKind::Org, None, None, None),
             Perm::ReadOrg
         ));
+    }
+
+    #[test]
+    fn knowledge_permissions_follow_org_read_and_manage() {
+        let member = roles(TargetKind::Org, Some(OrgRole::Member), None, None);
+        let admin = roles(TargetKind::Org, Some(OrgRole::Admin), None, None);
+        assert!(allowed(&member, Perm::ReadKnowledge));
+        assert!(!allowed(&member, Perm::ManageKnowledge));
+        assert!(allowed(&admin, Perm::ManageKnowledge));
+        assert!(!allowed(&roles(TargetKind::Org, None, None, None), Perm::ReadKnowledge));
     }
 
     #[test]

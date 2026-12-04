@@ -12,6 +12,7 @@ pub mod automation;
 pub mod autoshared;
 pub mod autostate;
 pub mod background;
+pub mod binding;
 pub mod cap;
 pub mod clipboard;
 pub mod cookies;

@@ -61,10 +61,10 @@ export function People() {
   const [q, setQ] = useState("");
   const [role, setRole] = useState("");
   const dq = useDebounced(q);
-  const res = useResource(() => api.members(org, { q: dq, role }), [org, dq, role]);
+  // Both lists follow member and workspace changes live (the Portal announces them to whoever may read the list).
+  const res = useResource(() => api.members(org, { q: dq, role }), [org, dq, role], false, ["members", "tree"]);
   // The directory carries titles, managers and teams (`null` from a portal without it); a guest gets names only.
-  const dir = useResource(() => (guest ? Promise.resolve(null) : api.people(org)), [org, guest]);
-  useLive(["members", "tree"], () => Promise.all([res.reload(), dir.reload()]));
+  const dir = useResource(() => (guest ? Promise.resolve(null) : api.people(org)), [org, guest], false, ["members", "tree"]);
   const [openId, setOpenId] = useState<string | null>(null);
   const people = useMemo(() => dir.data ?? [], [dir.data]);
   const chart = useMemo(() => buildChart(people), [people]);

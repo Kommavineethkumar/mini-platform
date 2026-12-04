@@ -1,6 +1,7 @@
 // The omni-search providers: notes, files, board tasks, recipes and bots, each from its app's read-only action.
-import { describe, expect, it, vi } from "vitest";
-import type { ActionInfo, InvokeRequest, InvokeResponse } from "@mini/types";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { BOT_PICTURE_ACTION, type ActionInfo, type InvokeRequest, type InvokeResponse } from "@mini/types";
+import { botPictures, clearBotPictures, loadBotPictures } from "./botPictures";
 import { EDITOR_APP, botTriggerInput, crossSearch, hitTarget, hitsFromBots, hitsFromFiles, hitsFromNotes, hitsFromRecipes, hitsFromTasks, type CrossHit } from "./crossSearch";
 
 const act = (id: string, appId: string, sideEffect = "none", input: unknown = {}): ActionInfo => ({ id, appId, appName: appId, title: id, sideEffect, input } as unknown as ActionInfo);
@@ -51,9 +52,75 @@ describe("providers", () => {
     expect(hits.map((h) => h.ref)).toEqual(["b1", "b2"]);
     expect(hits[0]).toMatchObject({ kind: "bot", title: "Roadmap bot", sub: "researcher · auto" });
     expect(hits[0]).not.toHaveProperty("blocked");
-    expect(hits[1]).toMatchObject({ sub: "pm · ask · Paused · 2 failed", blocked: true });
+    expect(hits[1]).toMatchObject({ sub: "pm · ask · Paused · 2 undelivered", blocked: true });
     expect(hitsFromBots({ bots: [{ id: "x", title: "Roadmap", enabled: false }] }, "roadmap", "a")[0]).toMatchObject({ sub: "Off", blocked: true });
-    expect(hitsFromBots({ bots: [{ id: "x", title: "Roadmap", circuitState: "open" }] }, "roadmap", "a")[0]).toMatchObject({ sub: "Circuit open", blocked: true });
+    expect(hitsFromBots({ bots: [{ id: "x", title: "Roadmap", circuitState: "open" }] }, "roadmap", "a")[0]).toMatchObject({ sub: "Stopped after repeated failures", blocked: true });
+  });
+  it("carry what a bot's avatar is drawn from and the state it is in, and say its tagline", () => {
+    const hits = hitsFromBots({ bots: [
+      { id: "b1", title: "Roadmap bot", tagline: "Keeps the roadmap honest", role: "researcher", mode: "auto", look: { seed: "s1", hue: 210, glyph: "R", picture: true } },
+      { id: "b2", title: "Roadmap old", role: "pm" },
+      { id: "b3", title: "Roadmap off", enabled: false },
+      { id: "b4", title: "Roadmap stuck", circuitState: "open", look: { seed: 7, hue: "red", glyph: 3 } },
+      { id: "b5", title: "Quiet one", tagline: "Reads the roadmap aloud" },
+    ] }, "roadmap", "a");
+    expect(hits.map((h) => h.ref)).toEqual(["b1", "b2", "b3", "b4", "b5"]);
+    expect(hits[0]).toMatchObject({ look: { seed: "s1", hue: 210, glyph: "R" }, state: "idle", sub: "Keeps the roadmap honest · auto" });
+    // The list only says the bot has a picture; its bytes are asked for separately (`loadBotPictures`).
+    expect(hits[0]?.look).toEqual({ seed: "s1", hue: 210, glyph: "R", picture: true });
+    // An older Agent sends no look: the bot's id is the seed, as it is everywhere else.
+    expect(hits[1]).toMatchObject({ look: { seed: "b2" }, state: "idle", sub: "pm" });
+    expect(hits[2]?.state).toBe("paused");
+    expect(hits[3]).toMatchObject({ look: { seed: "b4" }, state: "trouble" });
+    expect(hits[3]?.look).toEqual({ seed: "b4" });
+  });
+});
+
+describe("the pictures of bot hits", () => {
+  const PNG = "data:image/png;base64,iVBORw0KGgo=";
+  const hit = (ref: string, picture?: true): CrossHit => ({ id: `bot:a:${ref}`, kind: "bot", title: ref, sub: "Bot", appId: "a", ref, look: { seed: ref, ...(picture ? { picture } : {}) } });
+  const actions = [act(BOT_PICTURE_ACTION, "a")];
+  beforeEach(() => clearBotPictures());
+
+  it("asks for a picture only of a bot that has one, with its id", async () => {
+    const invoke = vi.fn(async (r: InvokeRequest) => ok({ picture: PNG, from: r.input }));
+    await loadBotPictures([hit("b1", true), hit("b2")], actions, invoke);
+    expect(invoke.mock.calls.map((c) => c[0])).toEqual([{ action: BOT_PICTURE_ACTION, input: { botId: "b1" } }]);
+    expect(botPictures.value).toEqual({ b1: PNG });
+  });
+  it("asks again for nothing it has already read, however often the list is searched", async () => {
+    const invoke = vi.fn(async (_r: InvokeRequest) => ok({ picture: PNG }));
+    await loadBotPictures([hit("b1", true)], actions, invoke);
+    await loadBotPictures([hit("b1", true), hit("b3", true)], actions, invoke);
+    expect(invoke.mock.calls.map((c) => c[0].input)).toEqual([{ botId: "b1" }, { botId: "b3" }]);
+  });
+  it("leaves the generated face when the read fails or answers something that is not a picture", async () => {
+    const answers: Record<string, () => Promise<InvokeResponse>> = {
+      b1: async () => { throw new Error("down"); },
+      b2: async () => ({ status: "error", error: { code: "x", message: "no" }, invocation: "i" }) as unknown as InvokeResponse,
+      b3: async () => ok({ picture: "https://example.com/a.png" }),
+      b4: async () => ok({ picture: PNG }),
+    };
+    const invoke = vi.fn(async (r: InvokeRequest) => (answers[(r.input as { botId: string }).botId] ?? (async () => ok({})))());
+    await loadBotPictures(["b1", "b2", "b3", "b4"].map((r) => hit(r, true)), actions, invoke);
+    expect(botPictures.value).toEqual({ b4: PNG });
+  });
+  it("asks nothing when the Agent offers no picture action, or only one that changes things", async () => {
+    const invoke = vi.fn(async () => ok({ picture: PNG }));
+    await loadBotPictures([hit("b1", true)], [], invoke);
+    await loadBotPictures([hit("b1", true)], [act(BOT_PICTURE_ACTION, "a", "local")], invoke);
+    expect(invoke).not.toHaveBeenCalled();
+  });
+  it("drops the picture of a bot whose look no longer says it has one", async () => {
+    const invoke = vi.fn(async () => ok({ picture: PNG }));
+    await loadBotPictures([hit("b1", true)], actions, invoke);
+    await loadBotPictures([hit("b1")], actions, invoke);
+    expect(botPictures.value).toEqual({});
+  });
+  it("does not make the caller wait on a slow picture to have the hits", () => {
+    const invoke = vi.fn(() => new Promise<InvokeResponse>(() => {}));
+    void loadBotPictures([hit("b1", true)], actions, invoke);
+    expect(botPictures.value).toEqual({});
   });
 });
 

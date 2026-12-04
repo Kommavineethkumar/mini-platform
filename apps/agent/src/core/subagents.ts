@@ -9,6 +9,7 @@ import type { RunGuard } from "./guard";
 import type { TurnInput, TurnResult } from "./loop";
 import { SNAPSHOT_SINKS, type SnapshotRecorder } from "./snapshots";
 import type { AgentPlatform, Mode, PermissionRule, RoleSpec, Run, RunContext, RunOptions, Thinking } from "./types";
+import { unresolvedSentences } from "./unresolved";
 
 /** A sub-agent's report is cut at this length before it goes back to the parent model. */
 export const MAX_REPORT_CHARS = 12_000;
@@ -124,6 +125,23 @@ export interface ChildRunHooks {
   onProgress?: (run: Run) => void;
 }
 
+const FINISHED = "Status: finished.";
+
+/** A report as one display line. A plain "finished" says nothing a done step does not, so it is left out. */
+export function reportSummary(report: string, max: number): string {
+  const body = report.startsWith(`${FINISHED}\n`) ? report.slice(FINISHED.length) : report;
+  return body.replace(/\s+/g, " ").trim().slice(0, max);
+}
+
+/** How the child really ended, in plain words: the first line of its report, so no cut can remove it. */
+function outcomeLine(run: Run): string {
+  const why = run.reason ?? run.status;
+  if (run.status === "error") return `Status: failed: ${run.error || why || "the sub-agent failed"}`;
+  // `done` is a finished run whatever word the provider gave for its stop: a cut-off or declined reply ends `stopped`.
+  if (run.status === "done") return run.unresolved?.length ? `${FINISHED} ${unresolvedSentences(run.unresolved, "These actions did not happen", run.unresolved.length)}` : FINISHED;
+  return `Status: stopped early (${why})${run.error ? `: ${run.error}` : ""}. The work below may be incomplete.`;
+}
+
 /**
  * Run one sub-agent turn: a guard forked with the child's mode (it can only get stricter), the parent's snapshot
  * recorder, no memory, a budget that is a hard stop (a child never asks the person to go on) and the parent's rules.
@@ -187,10 +205,12 @@ export async function runChildTurn(host: ChildRunHost, spec: SubAgentSpec, paren
     });
     // An observer that fails or times out never costs the parent the child's report or its token accounting.
     const stopped = await boundedHook(() => host.options.hooks?.onEvent?.("SubagentStop", { mode: host.guard.mode, run: result.run, report: result.text }), host.signal, 30000).catch(() => undefined);
-    if (stopped?.decision === "deny" || stopped?.decision === "ask") result.text = stopped.reason || "Child report blocked by a hook.";
+    const blocked = stopped?.decision === "deny" || stopped?.decision === "ask";
+    if (blocked) result.text = stopped.reason || "Child report blocked by a hook.";
     finalizedWorktree = true;
     const worktreeReport = await isolation.finish();
     if (worktreeReport) result.text = `${worktreeReport.trim()}\n\n${result.text}`;
+    result.text = `${outcomeLine(result.run)}${blocked ? " Its report was blocked by a hook." : ""}\n\n${result.text}`;
     return result;
   } finally {
     control.dispose();

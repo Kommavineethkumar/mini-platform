@@ -1,7 +1,11 @@
 // What a bot's settings may hold, the same wherever a bot is made or edited: Bot Studio (ui/bot.ts), the worker's
 // `agent.bot.create.v1`, and team bots added from the Portal (apps/portal/src/bots.ts, which the Portal server caps
 // tighter). Editing a bot made anywhere else must never drop one of its scopes or cut its role.
-import type { BotHandoffRule, BotPersonaPreset, BotTrigger, BotTriggerKind } from "./types";
+import { BOT_HUES, BOT_IDENTITY_LIMITS, firstGrapheme } from "@mini/types";
+import type { BotHandoffRule, BotIdentity, BotLook, BotPersonaPreset, BotTrigger, BotTriggerKind } from "./types";
+
+/** How long a bot's name may be. */
+export const BOT_NAME_MAX = 80;
 
 export const BOT_LIMITS = {
   role: 500,
@@ -34,6 +38,8 @@ export const BOT_LIMITS = {
   /** An IANA time zone name (`America/Los_Angeles`). */
   timeZone: 64,
   id: 100,
+  /** A bot's identity (tagline, about, greeting, starters, look seed): the numbers the Builder and the Portal also check against. */
+  ...BOT_IDENTITY_LIMITS,
 } as const;
 
 /** Inclusive numeric bounds of a bot's run settings. */
@@ -279,4 +285,134 @@ export function parseBotHandoffs(v: unknown, newId: (prefix: string) => string):
     });
   }
   return { ok: true, value: out };
+}
+
+/** The shared rule for a look's mark, under the name this app's forms and tests already use. */
+export { firstGrapheme };
+
+const HUES = BOT_HUES;
+const IDENTITY_TEXTS = [["tagline", BOT_LIMITS.tagline], ["about", BOT_LIMITS.about], ["greeting", BOT_LIMITS.greeting]] as const;
+
+/** `look` with nothing absent or empty left in it; undefined when that leaves nothing. */
+function tidyLook(look: BotLook): BotLook | undefined {
+  const out: BotLook = {
+    ...(look.seed ? { seed: look.seed } : {}),
+    ...(look.hue !== undefined ? { hue: look.hue } : {}),
+    ...(look.glyph ? { glyph: look.glyph } : {}),
+    ...(look.picture ? { picture: true } : {}),
+  };
+  return Object.keys(out).length ? out : undefined;
+}
+
+/** `identity` with nothing absent or empty left in it; undefined when that leaves nothing. */
+function tidyIdentity(identity: BotIdentity): BotIdentity | undefined {
+  const look = identity.look ? tidyLook(identity.look) : undefined;
+  const out: BotIdentity = {
+    ...(identity.tagline ? { tagline: identity.tagline } : {}),
+    ...(identity.about ? { about: identity.about } : {}),
+    ...(identity.greeting ? { greeting: identity.greeting } : {}),
+    ...(identity.starters?.length ? { starters: identity.starters } : {}),
+    ...(look ? { look } : {}),
+  };
+  return Object.keys(out).length ? out : undefined;
+}
+
+function parseBotLook(v: unknown): Parsed<BotLook | undefined> {
+  if (v === undefined || v === null) return { ok: true, value: undefined };
+  if (!isObj(v)) return { ok: false, error: "identity.look must be an object" };
+  const seed = optStr(v, "seed", BOT_LIMITS.lookSeed);
+  if (!seed.ok) return { ok: false, error: `identity.look.${seed.error}` };
+  const { hue, glyph, picture } = v;
+  if (hue !== undefined && hue !== null && !(typeof hue === "number" && Number.isInteger(hue) && hue >= 0 && hue < HUES))
+    return { ok: false, error: `identity.look.hue must be a whole number from 0 to ${HUES - 1}` };
+  if (glyph !== undefined && glyph !== null && typeof glyph !== "string")
+    return { ok: false, error: "identity.look.glyph must be one character or emoji" };
+  const mark = typeof glyph === "string" ? glyph.trim() : "";
+  if (mark && firstGrapheme(mark) !== mark) return { ok: false, error: "identity.look.glyph must be one character or emoji" };
+  if (picture !== undefined && picture !== null && typeof picture !== "boolean")
+    return { ok: false, error: "identity.look.picture must be true or false" };
+  return {
+    ok: true,
+    value: tidyLook({
+      seed: seed.value,
+      hue: typeof hue === "number" ? hue : undefined,
+      glyph: mark || undefined,
+      picture: picture === true,
+    }),
+  };
+}
+
+/**
+ * A bot's identity as given by a caller: known fields only, every text trimmed and bounded, nothing empty kept. An
+ * identity with nothing in it is no identity (`value` undefined), which is how a bot's identity is cleared.
+ */
+export function parseBotIdentity(v: unknown): Parsed<BotIdentity | undefined> {
+  if (v === undefined || v === null) return { ok: true, value: undefined };
+  if (!isObj(v)) return { ok: false, error: "identity must be an object" };
+  const out: BotIdentity = {};
+  for (const [key, max] of IDENTITY_TEXTS) {
+    const text = optStr(v, key, max);
+    if (!text.ok) return { ok: false, error: `identity.${text.error}` };
+    out[key] = text.value;
+  }
+  if (v.starters !== undefined && v.starters !== null) {
+    const list = v.starters;
+    const bad = `identity.starters must be a list of at most ${BOT_LIMITS.starters} messages of at most ${BOT_LIMITS.starter} characters`;
+    if (!Array.isArray(list) || list.length > BOT_LIMITS.starters) return { ok: false, error: bad };
+    const starters: string[] = [];
+    for (const raw of list) {
+      if (typeof raw !== "string" || raw.length > BOT_LIMITS.starter) return { ok: false, error: bad };
+      const s = raw.trim();
+      if (s && !starters.includes(s)) starters.push(s);
+    }
+    out.starters = starters;
+  }
+  const look = parseBotLook(v.look);
+  if (!look.ok) return look;
+  out.look = look.value;
+  return { ok: true, value: tidyIdentity(out) };
+}
+
+/**
+ * A stored or imported identity made safe to show: what is too long is cut, what is the wrong shape is dropped. For
+ * reading; `parseBotIdentity` is for writing, and the two agree on anything already within the limits.
+ */
+export function clampBotIdentity(v: unknown): BotIdentity | undefined {
+  if (!isObj(v)) return undefined;
+  const text = (x: unknown, max: number) => (typeof x === "string" ? x.trim().slice(0, max).trim() || undefined : undefined);
+  const out: BotIdentity = {};
+  for (const [key, max] of IDENTITY_TEXTS) out[key] = text(v[key], max);
+  if (Array.isArray(v.starters)) {
+    const starters: string[] = [];
+    for (const raw of v.starters) {
+      const s = text(raw, BOT_LIMITS.starter);
+      if (s && !starters.includes(s) && starters.length < BOT_LIMITS.starters) starters.push(s);
+    }
+    out.starters = starters;
+  }
+  if (isObj(v.look)) {
+    const { hue, glyph, picture } = v.look;
+    out.look = {
+      seed: text(v.look.seed, BOT_LIMITS.lookSeed),
+      // Any finite angle is a hue: 400.7 is 40 degrees, -30 is 330.
+      hue: typeof hue === "number" && Number.isFinite(hue) ? ((Math.floor(hue) % HUES) + HUES) % HUES : undefined,
+      glyph: typeof glyph === "string" ? firstGrapheme(glyph.trim()) || undefined : undefined,
+      picture: picture === true,
+    };
+  }
+  return tidyIdentity(out);
+}
+
+/**
+ * `identity` as it leaves one bot for another (in a pack): a copy that does not say a picture is stored, because the
+ * picture stays with the bot it was given to. `picture` puts that back for a bot that has a picture of its own.
+ */
+export function portableBotIdentity(identity: BotIdentity | undefined, picture = false): BotIdentity | undefined {
+  if (!identity) return undefined;
+  const { picture: _stays, ...look } = identity.look ?? {};
+  return tidyIdentity({
+    ...identity,
+    ...(identity.starters ? { starters: [...identity.starters] } : {}),
+    look: { ...look, ...(picture ? { picture: true } : {}) },
+  });
 }

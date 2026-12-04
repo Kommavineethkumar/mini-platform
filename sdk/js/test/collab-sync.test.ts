@@ -1,12 +1,38 @@
 // Design § 8, specs 20-24: convergence, the offline queue, resync, presence, status throttling.
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { WireOp } from "@mini/types";
 import { createCollabRoom } from "../src/collab";
-import { CollabConflictError } from "../src/errors";
+import { CollabConflictError, MiniApiError } from "../src/errors";
 import { fakeCollabDriver, fakeCollabHost, fakeCollabRelay, fakeKv, fakePortal, teamScope, tick } from "./harness";
 
 type Card = { title: string };
 const TEAM_KEY = "j:acc_1/org_1/ws_1/prj_1";
+const OLD_QUEUE = `collab/v1/t/${TEAM_KEY}/board/q`;
+const SLOTS = `${OLD_QUEUE}2/`;
+const storedOps = (kv: ReturnType<typeof fakeKv>) => kv.keys(SLOTS)
+  .map((key) => kv.store.get(key) as { id: string; op: WireOp })
+  .sort((a, b) => a.id < b.id ? -1 : 1)
+  .map(({ op }) => op);
 afterEach(() => { vi.useRealTimers(); });
+
+function deltaPortal() {
+  const portal = fakePortal();
+  const cursors: number[] = [];
+  const request = (method: string, path: string, body?: unknown) => {
+    const since = Number(new URL(path, "http://mini.test").searchParams.get("since"));
+    if (portal.up && method === "GET" && since > 0 && since <= portal.head) {
+      cursors.push(since);
+      // The portal stores the latest row per key, so overwritten sequence numbers can be absent.
+      const ops = Object.entries(portal.entries)
+        .filter(([, row]) => row.seq > since)
+        .map(([id, row]) => ({ op: "set", id, ...row }))
+        .sort((a, b) => a.seq - b.seq);
+      return Promise.resolve({ head: portal.head, since, ops });
+    }
+    return portal.request(method, path, body);
+  };
+  return { portal, request, cursors };
+}
 
 describe("sync", () => {
   it("#20 two rooms on a shared relay converge after interleaved ops from both", async () => {
@@ -57,7 +83,7 @@ describe("sync", () => {
     expect(room.entries().map((e) => [e.id, e.pending])).toEqual([["a", true], ["b", true], ["c", true]]);
     expect(portal.opsPosted()).toEqual([]);
     await tick();
-    expect((kv.store.get(`collab/v1/t/${TEAM_KEY}/board/q`) as any[]).map((o) => o.id ?? o.key)).toEqual(["b", "order", "c", "a"]);
+    expect(storedOps(kv).map((op) => op.op === "arr" ? op.key : op.id)).toEqual(["b", "order", "c", "a"]);
 
     // The queue survives a reload of the app while still offline.
     room.close();
@@ -79,10 +105,195 @@ describe("sync", () => {
     expect(again.entries().some((e) => e.pending)).toBe(false);
     expect(again.arrangement()).toEqual({ order: ["a", "b"] });
     expect(status).toContain("live");
-    expect(kv.store.get(`collab/v1/t/${TEAM_KEY}/board/q`)).toEqual([]);
+    expect(storedOps(kv)).toEqual([]);
     // Flushed ops were echoed to this app's other windows under the team key.
     expect(h.postsOf("collab.local").some((p) => p.payload.scopeKey === TEAM_KEY && p.payload.payload.k === "ops")).toBe(true);
     again.close();
+  });
+
+  it("keeps drafts from two windows and drains the shared queue only once", async () => {
+    const portal = fakePortal();
+    const kv = fakeKv("ws_1");
+    const left = fakeCollabHost(teamScope(), { kv, request: portal.request });
+    const right = fakeCollabHost(teamScope(), { kv, request: portal.request });
+    const open = (host: typeof left.host) => createCollabRoom<Card>(host, "board", { presenceMs: 0 });
+    portal.up = false;
+    const a = await open(left.host), b = await open(right.host);
+    try {
+      await expect(a.update("left", { title: "left" })).resolves.toMatchObject({ pending: true });
+      await expect(b.update("right", { title: "right" })).resolves.toMatchObject({ pending: true });
+      const order = storedOps(kv).map((op) => op.op === "arr" ? op.key : op.id);
+      expect([...order].sort()).toEqual(["left", "right"]);
+      const reopened = await open(left.host);
+      try {
+        expect(reopened.entries().map(({ id }) => id).sort()).toEqual(["left", "right"]);
+      } finally { reopened.close(); }
+
+      // Forward the shell relay between the two windows, including receipts for the other window's drafts.
+      for (const [from, to] of [[left, right], [right, left]]) {
+        const post = from.host.post;
+        from.host.post = (type, payload) => {
+          post?.(type, payload);
+          if (type === "collab.local") to.local(String(payload.room), String(payload.scopeKey), payload.payload);
+        };
+      }
+      portal.up = true;
+      left.hostEmit("portal.resync", { orgId: "org_1" });
+      right.hostEmit("portal.resync", { orgId: "org_1" });
+      await vi.waitFor(() => expect(storedOps(kv)).toEqual([]));
+      expect(portal.opsPosted().map(({ id }) => id)).toEqual(order);
+      expect(a.get("left")?.pending).toBeUndefined();
+      expect(b.get("right")?.pending).toBeUndefined();
+    } finally { a.close(); b.close(); }
+  });
+
+  it("persists more than one MiB of drafts and reports an individual storage failure", async () => {
+    const kv = fakeKv("ws_1");
+    const set = kv.set, compare = kv.compareExchange;
+    kv.set = async (key, value, ws) => {
+      if (new TextEncoder().encode(JSON.stringify(value)).length > 1024 * 1024 || key.startsWith(SLOTS) && JSON.stringify(value).includes('"id":"unwritable"')) {
+        throw new Error("Disk or KV limit reached");
+      }
+      await set(key, value, ws);
+    };
+    kv.compareExchange = async (key, expected, replacement, ws) => {
+      if (key.startsWith(SLOTS) && JSON.stringify(replacement)?.includes('"title":"replacement"')) throw new Error("Disk full");
+      return compare(key, expected, replacement, ws);
+    };
+    const h = fakeCollabHost(teamScope(), { kv });
+    const open = () => createCollabRoom<Card>(h.host, "board", { presenceMs: 0 });
+    const room = await open();
+    try {
+      const title = "a".repeat(32_000);
+      await room.batch(Array.from({ length: 35 }, (_, i) => ({ op: "set", id: `large-${i}`, value: { title } })));
+      await expect(room.update("unwritable", { title: "failed" })).rejects.toThrow("Could not save the offline change");
+      await expect(room.update("large-0", { title: "replacement" })).rejects.toThrow("Disk full");
+      expect(room.get("unwritable")).toBeUndefined();
+      expect(room.get("large-0")).toMatchObject({ value: { title }, pending: true });
+      expect(storedOps(kv)).toHaveLength(35);
+      expect(kv.store.has(OLD_QUEUE)).toBe(false);
+    } finally { room.close(); }
+    const reopened = await open();
+    try {
+      expect(reopened.entries()).toHaveLength(35);
+      expect(reopened.entries().every(({ pending }) => pending)).toBe(true);
+    } finally { reopened.close(); }
+  });
+
+  it("keeps a newer same-slot edit when the old POST is acknowledged", async () => {
+    const portal = fakePortal();
+    const kv = fakeKv("ws_1");
+    const releases: (() => void)[] = [];
+    const h = fakeCollabHost(teamScope(), { kv, async request(method, path, body) {
+      if (method === "POST" && portal.up) await new Promise<void>((resolve) => { releases.push(resolve); });
+      return portal.request(method, path, body);
+    } });
+    portal.up = false;
+    const room = await createCollabRoom<Card>(h.host, "board", { presenceMs: 0 });
+    try {
+      const { value: base } = await room.update("entry", { title: "first" });
+      portal.up = true;
+      h.hostEmit("portal.resync", { orgId: "org_1" });
+      await vi.waitFor(() => expect(releases).toHaveLength(1));
+      const key = kv.keys(SLOTS)[0];
+      await expect(room.update("entry", { title: "newer" }, { base })).resolves.toMatchObject({ pending: true });
+      expect(kv.keys(SLOTS)).toEqual([key]);
+      const replacement = kv.store.get(key);
+      releases[0]();
+      await vi.waitFor(() => expect(releases).toHaveLength(2));
+      expect(kv.store.get(key)).toEqual(replacement);
+      releases[1]();
+      await vi.waitFor(() => expect(storedOps(kv)).toEqual([]));
+      expect(room.get("entry")).toMatchObject({ value: { title: "newer" }, seq: 2 });
+    } finally { room.close(); for (const release of releases) release(); }
+  });
+
+  it("uses a peer receipt that arrives before the writer receives its KV response", async () => {
+    const portal = fakePortal();
+    portal.up = false;
+    const kv = fakeKv("ws_1");
+    const writer = fakeCollabHost(teamScope(), { kv, request: portal.request });
+    const peer = fakeCollabHost(teamScope(), { kv, request: portal.request });
+    const a = await createCollabRoom<Card>(writer.host, "board", { presenceMs: 0 });
+    const b = await createCollabRoom<Card>(peer.host, "board", { presenceMs: 0 });
+    const post = peer.host.post;
+    peer.host.post = (type, payload) => {
+      post?.(type, payload);
+      if (type === "collab.local") writer.local(String(payload.room), String(payload.scopeKey), payload.payload);
+    };
+    const set = kv.set;
+    let release: (() => void) | undefined;
+    kv.set = async (key, value, ws) => {
+      await set(key, value, ws);
+      if (key.startsWith(SLOTS)) await new Promise<void>((resolve) => { release = resolve; });
+    };
+    const saved = a.update("entry", { title: "fast receipt" });
+    try {
+      await vi.waitFor(() => expect(release).toBeTypeOf("function"));
+      portal.up = true;
+      peer.hostEmit("portal.resync", { orgId: "org_1" });
+      await vi.waitFor(() => expect(peer.postsOf("collab.local").some(({ payload }) => payload.payload.k === "queue-result")).toBe(true));
+      release?.();
+      await expect(saved).resolves.toMatchObject({ seq: 1, value: { title: "fast receipt" } });
+      expect(a.get("entry")?.pending).toBeUndefined();
+      expect(storedOps(kv)).toEqual([]);
+    } finally { release?.(); a.close(); b.close(); await saved.catch(() => {}); }
+  });
+
+  it("retries only the persisted draft omitted from a receipt", async () => {
+    vi.useFakeTimers();
+    const portal = fakePortal();
+    const kv = fakeKv("ws_1");
+    let first = true;
+    const h = fakeCollabHost(teamScope(), { kv, async request(method, path, body) {
+      if (method === "POST" && portal.up && first) {
+        first = false;
+        const part = body as { session: string; ops: WireOp[] };
+        return portal.request(method, path, { ...part, ops: part.ops.slice(0, 1) });
+      }
+      return portal.request(method, path, body);
+    } });
+    portal.up = false;
+    const room = await createCollabRoom<Card>(h.host, "board", { presenceMs: 0 });
+    try {
+      await room.update("a", { title: "one" });
+      await room.update("b", { title: "two" });
+      portal.up = true;
+      h.hostEmit("portal.resync", { orgId: "org_1" });
+      await vi.advanceTimersByTimeAsync(499);
+      expect(storedOps(kv)).toMatchObject([{ id: "b" }]);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(storedOps(kv)).toEqual([]);
+      expect(portal.opsPosted().slice(-2).map(({ id }) => id)).toEqual(["a", "b"]);
+    } finally { room.close(); }
+  });
+
+  it("imports an old queue once after an interrupted import and two concurrent opens", async () => {
+    const portal = fakePortal();
+    const kv = fakeKv("ws_1");
+    kv.store.set(OLD_QUEUE, ["first", "second"].map((id) => ({ op: "set", id, value: { title: id } })));
+    const compare = kv.compareExchange;
+    let blocked = true, attempts = 0;
+    kv.compareExchange = async (key, expected, replacement, ws) => {
+      if (key === `${SLOTS}0-000000000000001` && blocked) { attempts++; throw new MiniApiError("internal", "Storage unavailable", 503); }
+      return compare(key, expected, replacement, ws);
+    };
+    const h = fakeCollabHost(teamScope(), { kv, request: portal.request });
+    const open = () => createCollabRoom<Card>(h.host, "board", { presenceMs: 0 });
+    const first = await open();
+    try {
+      await vi.waitFor(() => expect(attempts).toBe(1));
+      expect(kv.store.has(OLD_QUEUE)).toBe(true);
+      expect(storedOps(kv)).toMatchObject([{ id: "first" }]);
+      expect(portal.opsPosted()).toEqual([]);
+    } finally { first.close(); }
+    blocked = false;
+    const [a, b] = await Promise.all([open(), open()]);
+    try {
+      await vi.waitFor(() => expect(portal.opsPosted().map(({ id }) => id)).toEqual(["first", "second"]));
+      await vi.waitFor(() => expect(storedOps(kv)).toEqual([]));
+      expect(kv.store.has(OLD_QUEUE)).toBe(false);
+    } finally { a.close(); b.close(); }
   });
 
   it("#21b a host without the collab routes (404) reads from the cache and keeps working", async () => {
@@ -101,6 +312,215 @@ describe("sync", () => {
     // An ifSeq write lost while it sat in the queue comes back as a CollabConflictError-shaped event, not a throw.
     expect(CollabConflictError).toBeDefined();
     offline.close();
+  });
+
+  it("hides a room on explicit access removal and reloads before sending its retained drafts", async () => {
+    const portal = fakePortal();
+    portal.set("shared", { title: "cached" });
+    const scope = teamScope();
+    let removed = false;
+    const h = fakeCollabHost(scope, { async request(method, path, body) {
+      if (removed) throw new MiniApiError("not_found", "Access removed.", 404, { code: "access_removed" });
+      return portal.request(method, path, body);
+    } });
+    const open = () => createCollabRoom<Card, string[]>(h.host, "board", { presenceMs: 0 });
+    const live = await open();
+    try {
+      await live.arrange({ order: ["shared"] });
+      await live.personal.set("shared", { title: "overlay" });
+      await live.personal.arrange({ personal: ["shared"] });
+      const changes: string[] = [], layouts: unknown[] = [];
+      live.subscribe("change", (e) => changes.push(...e.removed));
+      live.subscribe("arrange", (e) => layouts.push(e.patch));
+      removed = true;
+      await expect(live.update("draft", { title: "local" })).rejects.toMatchObject({ collabCode: "collab_forbidden" });
+      expect(live.status).toBe("access-removed");
+      expect(live.capabilities).toMatchObject({ canRead: false, canWrite: false, canArrange: false });
+      expect(live.view()).toEqual({ entries: [], arrangement: {} });
+      expect(live.get("shared")).toBeUndefined();
+      expect(live.versions("shared")).toEqual({});
+      expect(changes).toContain("shared");
+      expect(layouts).toContainEqual({ order: null, personal: null });
+      expect(storedOps(h.kv)).toMatchObject([{ id: "draft" }]);
+    } finally { live.close(); }
+
+    const denied = await open();
+    try {
+      expect(denied.status).toBe("access-removed");
+      expect(denied.entries()).toEqual([]);
+    } finally { denied.close(); }
+
+    removed = false;
+    portal.up = false;
+    const offline = await open();
+    try {
+      expect(offline.status).toBe("access-removed");
+      expect(offline.view()).toEqual({ entries: [], arrangement: {} });
+      const calls = h.requests.length;
+      h.hostEmit("hello"); h.hostEmit("events.lagged");
+      await tick();
+      expect(h.requests).toHaveLength(calls);
+
+      portal.up = true;
+      portal.set("shared", { title: "fresh" });
+      h.hostEmit("portal.resync", { orgId: scope.orgId });
+      await vi.waitFor(() => expect(offline.get("draft")).toMatchObject({ value: { title: "local" }, seq: 4 }));
+      expect(offline.get("draft")?.pending).toBeUndefined();
+      expect(offline.status).toBe("live");
+      expect(offline.get("shared")?.value).toEqual({ title: "fresh" });
+      expect(h.requests.slice(calls).map(({ method }) => method)).toEqual(["GET", "POST"]);
+    } finally { offline.close(); }
+  });
+
+  it("uses a fresh snapshot to reopen a room after the same scope regains read access", async () => {
+    const portal = fakePortal();
+    portal.set("shared", { title: "cached" });
+    const scope = teamScope();
+    const h = fakeCollabHost(scope, { request: portal.request });
+    const room = await createCollabRoom<Card>(h.host, "board", { presenceMs: 0 });
+    try {
+      h.setScope({ ...scope, capabilities: { ...scope.capabilities, canRead: false } });
+      expect(room.status).toBe("access-removed");
+      expect(room.get("shared")).toBeUndefined();
+      portal.up = false;
+      h.setScope(scope);
+      await tick();
+      expect(room.status).toBe("access-removed");
+      expect(room.get("shared")).toBeUndefined();
+      portal.up = true;
+      portal.set("shared", { title: "fresh" });
+      h.setScope(scope);
+      await vi.waitFor(() => expect(room.get("shared")?.value).toEqual({ title: "fresh" }));
+      expect(room.status).toBe("live");
+    } finally { room.close(); }
+  });
+
+  it("fills an unannounced gap from the confirmed cursor on host hello and lag", async () => {
+    const { portal, request, cursors } = deltaPortal();
+    portal.set("initial", { title: "initial" });
+    const h = fakeCollabHost(teamScope("member"), { request });
+    const room = await createCollabRoom<Card>(h.host, "board", { presenceMs: 0 });
+    try {
+      for (const [index, type] of ["hello", "events.lagged"].entries()) {
+        portal.set(type, { title: type });
+        h.hostEmit(type);
+        await vi.waitFor(() => expect(room.get(type)?.value).toEqual({ title: type }));
+        expect(cursors.at(-1)).toBe(index + 1);
+      }
+      expect(portal.gets()).toBe(1);
+    } finally { room.close(); }
+  });
+
+  it("recovers a peer write whose head-only event is delivered after a higher local receipt", async () => {
+    const { portal, request, cursors } = deltaPortal();
+    portal.set("initial", { title: "initial" });
+    const h = fakeCollabHost(teamScope("member"), { request });
+    const room = await createCollabRoom<Card>(h.host, "board", { presenceMs: 0 });
+    try {
+      portal.set("peer", { title: "peer" });
+      await expect(room.update("local", { title: "local" })).resolves.toMatchObject({ seq: 3 });
+      expect(cursors).toEqual([1]);
+      h.hostEmit("portal.collab.ops", { room: "board", scopeKey: TEAM_KEY, data: { head: 2, session: "peer" } });
+      await tick();
+
+      expect(cursors).toEqual([1]);
+      expect(room.get("peer")).toMatchObject({ value: { title: "peer" }, seq: 2 });
+      expect(room.get("local")).toMatchObject({ value: { title: "local" }, seq: 3 });
+    } finally { room.close(); }
+  });
+
+  it("checks gaps in inline events and advances through a compacted delta", async () => {
+    const { portal, request, cursors } = deltaPortal();
+    portal.set("initial", { title: "initial" });
+    const h = fakeCollabHost(teamScope("member"), { request });
+    const room = await createCollabRoom<Card>(h.host, "board", { presenceMs: 0 });
+    const event = (head: number, ops?: unknown[]) => h.hostEmit("portal.collab.ops", { room: "board", scopeKey: TEAM_KEY, data: { head, session: "peer", ops } });
+    try {
+      const old = portal.set("edited", { title: "old" });
+      portal.set("missed", { title: "missed" });
+      const latest = portal.set("edited", { title: "latest" });
+      event(4, [{ op: "set", id: "edited", ...latest }]);
+      event(2, [{ op: "set", id: "edited", ...old }]);
+      await tick();
+
+      expect(cursors).toEqual([1]);
+      expect(room.get("missed")?.seq).toBe(3);
+      expect(room.get("edited")).toMatchObject({ value: { title: "latest" }, seq: 4 });
+
+      const adjacent = portal.set("next", { title: "next" });
+      event(5, [{ op: "set", id: "next", ...adjacent }]);
+      portal.set("head-only", { title: "head-only" });
+      event(6);
+      await tick();
+
+      expect(cursors).toEqual([1, 5]);
+      expect(room.get("head-only")?.seq).toBe(6);
+    } finally { room.close(); }
+  });
+
+  it("rechecks coverage for an inline write delivered during a snapshot read", async () => {
+    const { portal, request, cursors } = deltaPortal();
+    portal.set("initial", { title: "initial" });
+    let pauseSnapshot = false;
+    let markRead = () => {};
+    let releaseSnapshot = () => {};
+    const snapshotRead = new Promise<void>((resolve) => { markRead = resolve; });
+    const snapshotPaused = new Promise<void>((resolve) => { releaseSnapshot = resolve; });
+    const h = fakeCollabHost(teamScope("member"), {
+      async request(method, path, body) {
+        const result = await request(method, path, body);
+        if (pauseSnapshot && method === "GET" && !path.includes("since=")) {
+          markRead();
+          await snapshotPaused;
+        }
+        return result;
+      },
+    });
+    const room = await createCollabRoom<Card>(h.host, "board", { presenceMs: 0 });
+    try {
+      pauseSnapshot = true;
+      h.hostEmit("portal.resync", { orgId: "org_1" });
+      await snapshotRead;
+      const row = portal.set("raced", { title: "raced" });
+      h.hostEmit("portal.collab.ops", { room: "board", scopeKey: TEAM_KEY, data: { head: 2, session: "peer", ops: [{ op: "set", id: "raced", ...row }] } });
+      expect(room.get("raced")?.seq).toBe(2);
+      expect(cursors).toEqual([]);
+
+      releaseSnapshot();
+      await tick();
+      expect(cursors).toEqual([1]);
+      expect(room.get("raced")?.seq).toBe(2);
+    } finally { releaseSnapshot(); room.close(); }
+  });
+
+  it("uses the restored snapshot head for subsequent deltas and offline reads", async () => {
+    const { portal, request, cursors } = deltaPortal();
+    portal.set("initial", { title: "initial" });
+    const backup = portal.backup();
+    portal.set("rolled-back", { title: "rolled back" });
+    portal.set("edited", { title: "rolled back" });
+    const h = fakeCollabHost(teamScope("member"), { request });
+    const room = await createCollabRoom<Card>(h.host, "board", { presenceMs: 0 });
+    try {
+      portal.restore(backup);
+      h.hostEmit("portal.resync", { orgId: "org_1" });
+      await tick();
+      expect(room.get("rolled-back")).toBeUndefined();
+
+      portal.set("edited", { title: "restored timeline" });
+      h.hostEmit("portal.collab.ops", { room: "board", scopeKey: TEAM_KEY, data: { head: 2, session: "peer" } });
+      await tick();
+      expect(cursors).toEqual([1]);
+      expect(room.get("edited")).toMatchObject({ value: { title: "restored timeline" }, seq: 2 });
+
+      portal.up = false;
+      const offline = await createCollabRoom<Card>(h.host, "board", { presenceMs: 0 });
+      try {
+        expect(offline.status).toBe("offline");
+        expect(offline.get("rolled-back")).toBeUndefined();
+        expect(offline.get("edited")).toMatchObject({ value: { title: "restored timeline" }, seq: 2 });
+      } finally { offline.close(); }
+    } finally { room.close(); }
   });
 
   it("#22 resync triggers a full reload", async () => {

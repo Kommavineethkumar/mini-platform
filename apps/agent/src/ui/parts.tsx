@@ -3,10 +3,12 @@ import { costLabel } from "../core/pricing";
 // lives in Composer.tsx, the question and request cards in AskCard.tsx, the small helpers in common.tsx; all are
 // re-exported here so older imports keep working.
 import { Button, Empty, ErrorNote, Icon, IconButton, IconSwapButton, Pill, Spinner } from "@mini/kit";
-import type { JSX } from "preact";
+import { BotFaceOf } from "./BotFace";
+import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import type { FanoutChild, Mode, Run, Source, Step } from "../core/types";
 import { AskCard, RequestCard, RiskPill } from "./AskCard";
+import { pieceState, starterLive, type StartedState } from "./bots/startedWork";
 import { dur, kTokens, openInEditor, openModelSettings, openRun } from "./common";
 import type { Controller } from "./controller";
 import { copyText, replyText } from "./copy";
@@ -256,31 +258,49 @@ function shownChars(step: Step, family: ReturnType<typeof stepFamily>): number {
   return Math.min(asText(step.output).length, typeof step.output === "string" ? RESULT_TEXT_CHARS : RESULT_JSON_CHARS);
 }
 
-const SUB_STATUS: Record<Step["status"], string> = { running: "running", waiting: "waiting", ok: "done", error: "error", denied: "stopped", stopped: "stopped" };
+/** A piece's state as the status pill names it. A lost piece has no pill of its own: it is said in words. */
+const SUB_PILL: Record<Exclude<StartedState, "lost">, string> = { running: "running", waiting: "waiting", done: "done", failed: "error", stopped: "stopped", interrupted: "interrupted" };
+const SUB_LOST = "The run that started it ended before it reported back.";
 const SUB_SHOWN = 3;
 
 /** A sub-agent (or the bot a task was handed to): who it is, how it is going, its last steps, and a way to its trace. */
-function SubagentCard({ step, sub, c, all }: { step: Step; sub?: Run; c?: Controller; all?: boolean }) {
+export function SubagentCard({ step, sub, c, all }: { step: Step; sub?: Run; c?: Controller; all?: boolean }) {
   const steps = (sub?.steps ?? []).filter((x) => x.kind === "tool");
   const shown = all ? steps : steps.slice(-SUB_SHOWN);
-  const status = sub?.status ?? SUB_STATUS[step.status] ?? "stopped";
+  // The engine never corrects a child's record when its process dies, so the piece is going only while the run that
+  // started it is. That run is read once when it is not in memory; until it is known the piece's own record stands.
+  const starterId = sub?.parentRunId;
+  const starter = starterId ? c?.state.runs[starterId] : undefined;
+  const [looked, setLooked] = useState<string>();
+  useEffect(() => {
+    if (!starterId || !c || starter || typeof c.loadRun !== "function") return;
+    let live = true;
+    void c.loadRun(starterId).catch(() => undefined).then(() => { if (live) setLooked(starterId); });
+    return () => { live = false; };
+  }, [starterId, !!starter]);
+  const known = !!starter || !starterId || looked === starterId || !c;
+  const state = pieceState(known && c ? starterLive(c.state, starter, Date.now()) : true, step.status, sub?.status);
+  const going = state === "running" || state === "waiting";
   const name = sub?.title ?? step.title;
   const t = sub?.tokens;
   return (
     <div class="sub-card" role="group" aria-label={`${step.virtual === "handoff" ? "Handed to" : "Sub-task"}: ${step.subBotTitle ?? name}`}
       style={{ margin: "2px 0 6px 26px", padding: "8px 10px", borderRadius: 10, border: "1px solid var(--agent-line)", background: "var(--raised)", display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }}>
       <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 6, minWidth: 0, fontSize: "var(--fs-meta)" }}>
-        <Icon name={step.virtual === "handoff" ? "agent" : "users"} size={13} color="var(--agent)" />
+        {step.virtual === "handoff" && c
+          ? <BotFaceOf s={c.state} id={step.subBotId} otherwise={<Icon name="agent" size={13} color="var(--agent)" />} />
+          : <Icon name={step.virtual === "handoff" ? "agent" : "users"} size={13} color="var(--agent)" />}
         {step.subRole && <Pill kind="agent">{step.subRole}</Pill>}
         {step.subBotTitle && <b style={{ fontWeight: 600 }}>{step.subBotTitle}</b>}
-        <StatusPill status={status} />
-        <span class="muted"><LiveDur from={sub?.startedAt ?? step.startedAt} to={sub?.endedAt ?? step.endedAt} live={status === "running" || status === "waiting"} /></span>
+        {state === "lost" ? <Pill kind="danger">Lost</Pill> : <StatusPill status={SUB_PILL[state]} />}
+        <span class="muted"><LiveDur from={sub?.startedAt ?? step.startedAt} to={sub?.endedAt ?? step.endedAt ?? (going ? undefined : starter?.endedAt)} live={going} /></span>
         {steps.length > 0 && <span class="muted num">{steps.length} step{steps.length === 1 ? "" : "s"}</span>}
         {t && t.inputTokens + t.outputTokens > 0 && <span class="muted num">{kTokens(t.inputTokens + t.outputTokens)} tokens</span>}
         <span style={{ flex: 1 }} />
-        {step.subRunId && c && (status === "running" || status === "waiting") && <button type="button" class="lnk" onClick={() => void c.requestStop(step.subRunId!)}>Cancel child</button>}
+        {step.subRunId && c && going && <button type="button" class="lnk" onClick={() => void c.requestStop(step.subRunId!)}>Cancel child</button>}
         {step.subRunId && c && <button type="button" class="lnk" aria-label={`Open trace of ${name}`} onClick={() => openRun(c, step.subRunId!)}>Open trace</button>}
       </div>
+      {state === "lost" && <div class="muted sub-lost" style={{ fontSize: "var(--fs-meta)" }}>{SUB_LOST}</div>}
       {steps.length > shown.length && <div class="muted" style={{ fontSize: "var(--fs-meta)" }}>{steps.length - shown.length} earlier step{steps.length - shown.length === 1 ? "" : "s"}</div>}
       {shown.length > 0 && (
         <div class="sub-steps" role="group" aria-label={`Steps of the sub-task: ${name}`}>
@@ -552,8 +572,14 @@ function RunFooter({ run, c, onForkFromRun }: { run: Run; c: Controller; onForkF
   );
 }
 
-/** One run as it appears in the thread: steps blocks, request card, streamed text, sources, and Retry / Continue when it ended. */
-export function RunBody({ run, c, compact, onApprovePlan, onRevisePlan, onApplyFix, onForkFromRun }: { run: Run; c: Controller; compact?: boolean } & RunHooks) {
+/** Who a run is shown as coming from when it is a bot's: its name, its avatar as it is now, and its state in words. */
+export interface RunActor { name: string; face: ComponentChildren; line: string }
+
+/**
+ * One run as it appears in the thread: steps blocks, request card, streamed text, sources, and Retry / Continue when it
+ * ended. With `by` (a bot's run) the working row is the bot's avatar and what it is doing, and a failure names it.
+ */
+export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onApplyFix, onForkFromRun }: { run: Run; c: Controller; compact?: boolean; by?: RunActor } & RunHooks) {
   const groups = groupSegments(run);
   const live = isLiveRun(run);
   const lastIsText = groups.length > 0 && groups[groups.length - 1].kind === "text";
@@ -584,7 +610,7 @@ export function RunBody({ run, c, compact, onApprovePlan, onRevisePlan, onApplyF
       )}
       {!compact && run.review && <ReviewCard review={run.review} busy={live} onApplyFix={onApplyFix && ((prompt) => onApplyFix(run, prompt))} />}
       {run.status === "running" && !lastIsText && (
-        <div style={{ display: "flex", alignItems: "center", gap: 8, color: "var(--muted)", fontSize: 13 }}><Spinner /> {groups.length ? "Working…" : "Thinking…"}{!compact && <RunClock run={run} />}</div>
+        <div class="run-working" role="status">{by ? by.face : <Spinner />} {by ? `${by.line}…` : groups.length ? "Working…" : "Thinking…"}{!compact && <RunClock run={run} />}</div>
       )}
       {!compact && run.status === "waiting" && <div class="run-waiting muted" role="status" style={{ display: "flex", alignItems: "center", gap: 8, fontSize: "var(--fs-meta)" }}><Icon name="clock" size={12} />Waiting for you<RunClock run={run} /></div>}
       {run.status === "interrupted" && (
@@ -604,7 +630,7 @@ export function RunBody({ run, c, compact, onApprovePlan, onRevisePlan, onApplyF
       )}
       {run.status === "error" && (
         <div class="run-failed">
-          <ErrorNote error={`The run failed: ${run.error ?? "unknown error"}`} />
+          <ErrorNote error={`${by ? `${by.name}'s run` : "The run"} failed: ${run.error ?? "unknown error"}`} />
           {acts.can && <Button size="sm" icon="refresh" onClick={retry}>Retry</Button>}
         </div>
       )}

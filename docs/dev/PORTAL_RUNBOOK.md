@@ -27,7 +27,7 @@ Evidence: every step below was run against a disposable portal on port 7434 with
 | Case | Result |
 |---|---|
 | Unknown invite token | 404 "This invite link is not valid." |
-| Expired invite | 400 "This invite is expired." |
+| Expired invite | 400 "This invite has expired. Ask the person who invited you to send a new one." (`tests/api.rs` `an_expired_invite_is_refused_in_plain_words`; it names no team or person) |
 | Revoked invite | 400 "This invite is revoked." |
 | Invite used by a different email | 403 "sent to a different email address" |
 | Same person replays an accepted link | **200, same answer** (fixed in this branch; nothing is re-granted, no second audit row) |
@@ -40,31 +40,40 @@ Evidence: every step below was run against a disposable portal on port 7434 with
 
 ## 4. Backup / restore
 
-The whole portal is one directory (`<dir>`, SQLite `portal.db` plus package blobs).
-Backup: stop the portal, then run `python3 tools/portal-drill/backup.py <dir> <copy>` (a plain copy of `<dir>` that also writes `<dir>/backup-report.json`; this is the step the Server screen's backup health reads, and `drill.py` uses the same step). A hand-made `cp -r` works as a backup but records nothing, so the console keeps reading backup health `unknown` until `backup.py` has been run. Restore: stop, replace `<dir>` with the copy, start with the same `--data` and `--public-url`.
+**Cold backup.** Stop the portal and run `python3 tools/portal-drill/backup.py DATA_DIR BACKUP_DIR` to copy the whole data directory.
+Run the helper as the portal account. Both modes require a new backup directory outside the data directory. After a successful copy, the helper writes
+`DATA_DIR/backup-report.json` with the backup time for the Server screen's backup health check.
 
 **VERIFIED (cold copy)** by `tools/portal-drill/drill.py` (19/19): after deleting the data dir and restoring the copy, the portal starts,
 the operator's old token and members survive, data written after the backup is gone (expected), a connected client's
 `POST /api/v1/accounts/{id}/refresh` succeeds with no re-login, and a teammate can sign in.
 
-**Online backup (supported; portal keeps running).** Copy the database first, then the blobs:
+**Online backup.** Keep the portal running and use the same helper:
 
 ```sh
-sqlite3 <dir>/portal.db ".backup '<backup>/portal.db'"
-cp -R <dir>/blobs <backup>/blobs
-sqlite3 <backup>/portal.db "PRAGMA integrity_check"   # must print: ok
+python3 tools/portal-drill/backup.py --online DATA_DIR BACKUP_DIR
 ```
 
-This works because the portal runs SQLite in WAL mode, so `.backup` gives a consistent point-in-time copy and doesn't block writers.
-Blobs are write-once and content-addressed, and the portal never deletes them. A blob copy taken *after* the database copy therefore
-holds every blob that copy refers to; any extra blobs are harmless. Restore exactly like a cold copy: put `portal.db` and `blobs/`
-in an empty `<dir>` and start the portal.
-**VERIFIED** by `drill.py --mode live-backup` (10/10). `.backup` ran while a writer posted a task comment every 20 ms. The writer got
-no errors and kept going during the copy. The copy passed `integrity_check` and `foreign_key_check`. The restored portal then
-accepted the operator's sign-in, and members, audit and every comment acknowledged before the backup started were present.
-Tested with sqlite3 3.54 on a small database under light load only. On a large database under heavy writes, `.backup` may restart
-and take longer. If that matters, use a cold copy. Don't copy `portal.db` with `cp` while the portal runs: that skips the `-wal`
-file and can tear pages.
+The helper uses SQLite's online backup API for a consistent `portal.db` snapshot in WAL mode and runs `PRAGMA integrity_check`
+on the snapshot. It then copies `blobs/`, `federation-keys.json`, `knowledge/local/`, `knowledge/keys/` and
+`knowledge/known_hosts` when present. The database contains the Knowledge connection settings and index. The Portal can rebuild
+`knowledge/clones/` from the configured repositories. Copying the write-once blobs after the database snapshot includes the blobs
+it references. SQLite may retry the snapshot under sustained writes. Use a cold backup if that takes too long.
+
+The filesystem inputs are copied after the database snapshot. Pause federation key changes, Knowledge connection changes,
+local repository writes and SSH key or host trust changes until the copy completes. Store these inputs in the data directory.
+Links inside copied trees must be relative and stay within the tree. Keep local Git repositories self-contained, including
+their Git metadata and object store.
+
+**Restore.** Stop the portal and copy the backup into an empty data directory, preserving ownership for the portal account
+and file permissions. Start with the same `--data`, `--public-url` and federation settings. The helper creates the backup
+directory with mode `0700` and removes group and other permissions from copied files. Keep the restore directory and the
+backup private. Both contain credentials, including federation signing keys or Knowledge SSH keys when configured.
+
+**VERIFIED** by `drill.py --mode live-backup` (19/19) with local fixtures and Git 2.31 or newer. The copy passed `integrity_check` and
+`foreign_key_check`, kept comments acknowledged before the backup and excluded a comment created afterward. The restored
+Portal published the same federation identity and public keys, indexed a new commit from the restored local repository,
+and retained the SSH connection settings, key file and `known_hosts`.
 
 ## 5. Upgrade
 
@@ -166,7 +175,7 @@ else saved after the backup must be redone (see the list in 5a).
 | Upgrade that adds a migration | **works**: shared task, audit and members survive | `migrate` 25/25 |
 | Downgrade, new → binary with the guard | **guarded**: refuses to start, data untouched | `downgrade --expect-refuse` 5/5 |
 | Downgrade, new → `main` 0.1.0 | **runs silently** (pre-guard binary); restore the backup instead | `downgrade` (refusal check fails, as expected) |
-| Live `sqlite3 .backup` + restore | **works** (section 4) | `live-backup` 10/10 |
+| Online backup + restore | **works** with federation and Knowledge fixtures (section 4) | `live-backup` 19/19 |
 
 The fallback in docs/design/portal-collaboration-and-pm.md is confirmed for these flows: the newer client never needed an
 endpoint the old portal lacked. Still untested: Team Board, Projects and roadmap UIs in a real browser against an older portal

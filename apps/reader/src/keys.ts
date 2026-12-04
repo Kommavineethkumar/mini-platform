@@ -1,0 +1,122 @@
+// The Reader's keyboard shortcuts, in one table. App.tsx matches a key event against it and runs the command.
+// Key strings are `[Mod+][Shift+][Alt+]<key>`; `Mod` means Ctrl or ⌘. A `Mod` chord needs Shift and Alt exactly as it
+// names them, so Ctrl+Shift+I (the browser's developer tools) is not Ctrl+I. A plain key lets Shift through (plain "+"
+// needs Shift on most keyboards) and is blocked by Alt, Ctrl or ⌘.
+import { formatShortcut, isApplePlatform, platformKind, type PlatformKind } from "@mini/kit";
+
+export type CommandId =
+  | "next" | "prev" | "first" | "last" | "gotoPage" | "toggleView" | "cycleMode" | "toggleHdr"
+  | "sizeUp" | "sizeDown" | "zoomReset" | "rotateRight" | "rotateLeft" | "toggleHand" | "lineHeight" | "toggleSidebar" | "find" | "escape"
+  | "present" | "properties" | "print" | "saveCopy" | "shortcuts";
+export type KeyGroup = "Navigate" | "View" | "Find" | "Tools";
+export interface KeyBinding {
+  id: CommandId;
+  keys: string[];
+  label: string;
+  group: KeyGroup;
+  view?: "page" | "reflow";
+  /** Live on the start screen and while a document opens, not only once one is ready. */
+  noDocument?: true;
+}
+export interface KeyContext { ready: boolean; typing: boolean; view: "page" | "reflow"; presenting: boolean }
+export interface KeyLike { key: string; shiftKey: boolean; altKey: boolean; ctrlKey: boolean; metaKey: boolean }
+
+export const BINDINGS: readonly KeyBinding[] = [
+  { id: "next", keys: ["n", "]", "ArrowRight"], label: "Next page", group: "Navigate" },
+  { id: "prev", keys: ["p", "[", "ArrowLeft"], label: "Previous page", group: "Navigate" },
+  { id: "first", keys: ["Home"], label: "First page", group: "Navigate" },
+  { id: "last", keys: ["End"], label: "Last page", group: "Navigate" },
+  { id: "gotoPage", keys: ["g"], label: "Go to page", group: "Navigate" },
+  { id: "toggleView", keys: ["r"], label: "Reading view", group: "View" },
+  { id: "cycleMode", keys: ["t"], label: "Next appearance mode", group: "View" },
+  { id: "toggleHdr", keys: ["h"], label: "HDR contrast", group: "View" },
+  { id: "sizeUp", keys: ["+", "="], label: "Zoom in, or larger text", group: "View" },
+  { id: "sizeDown", keys: ["-", "_"], label: "Zoom out, or smaller text", group: "View" },
+  { id: "zoomReset", keys: ["0"], label: "Reset zoom", group: "View", view: "page" },
+  // Plain R is the reading view, so rotating takes Shift.
+  { id: "rotateRight", keys: ["Shift+R"], label: "Rotate right", group: "View", view: "page" },
+  { id: "rotateLeft", keys: [], label: "Rotate left", group: "View", view: "page" },
+  // Plain H is HDR contrast, so the hand tool takes Shift.
+  { id: "toggleHand", keys: ["Shift+H"], label: "Hand tool", group: "View", view: "page" },
+  // Shift+P: plain P is the previous page.
+  { id: "present", keys: ["Shift+P"], label: "Present", group: "View", view: "page" },
+  { id: "lineHeight", keys: ["l"], label: "Line spacing", group: "View" },
+  { id: "toggleSidebar", keys: ["s"], label: "Contents and search results", group: "Tools" },
+  { id: "find", keys: ["Mod+f"], label: "Find in PDF", group: "Find", noDocument: true },
+  { id: "properties", keys: ["Mod+i"], label: "Properties", group: "Tools" },
+  { id: "print", keys: ["Mod+p"], label: "Print", group: "Tools" },
+  { id: "saveCopy", keys: [], label: "Save a copy", group: "Tools" },
+  { id: "shortcuts", keys: ["?"], label: "Keyboard shortcuts", group: "Tools", noDocument: true },
+  { id: "escape", keys: ["Escape"], label: "Close the open menu, find bar or sidebar", group: "Tools", noDocument: true },
+];
+
+interface Parsed { mod: boolean; shift: boolean; alt: boolean; key: string }
+
+function parse(spec: string): Parsed {
+  const parts = spec.split("+");
+  // A bare "+" key splits into two empty strings; it is the key itself.
+  const key = spec.endsWith("++") || spec === "+" ? "+" : parts[parts.length - 1]!;
+  const flags = spec.endsWith("+") ? parts.slice(0, -2) : parts.slice(0, -1);
+  return { mod: flags.includes("Mod"), shift: flags.includes("Shift"), alt: flags.includes("Alt"), key };
+}
+
+const PARSED = BINDINGS.map((b) => ({ b, specs: b.keys.map(parse) }));
+
+// While typing, a `Mod` chord stays live (it types nothing) and a plain key does not; Escape is always live and ignores
+// modifiers. With no document ready, only a binding marked `noDocument` is.
+export function matchKey(e: KeyLike, ctx: KeyContext): CommandId | null {
+  const mod = e.metaKey || e.ctrlKey;
+  for (const { b, specs } of PARSED) {
+    if (b.view && b.view !== ctx.view) continue;
+    if (ctx.presenting && b.id !== "escape") continue;
+    if (!ctx.ready && !b.noDocument) continue;
+    for (const s of specs) {
+      if (b.id === "escape") { if (e.key === s.key) return b.id; continue; }
+      if (s.mod !== mod) continue;
+      if (ctx.typing && !s.mod) continue;
+      if (s.mod ? e.shiftKey !== s.shift || e.altKey !== s.alt : e.altKey || (s.shift && !e.shiftKey)) continue;
+      if (s.mod ? e.key.toLowerCase() === s.key.toLowerCase() : e.key === s.key) return b.id;
+    }
+  }
+  return null;
+}
+
+/** The `aria-keyshortcuts` value for a command, e.g. find → "Control+F Meta+F". */
+export function ariaKeys(id: CommandId): string {
+  const b = BINDINGS.find((x) => x.id === id);
+  if (!b) return "";
+  const out: string[] = [];
+  for (const spec of b.keys) {
+    const s = parse(spec);
+    const key = s.key.length === 1 ? s.key.toUpperCase() : s.key;
+    const pre = `${s.shift ? "Shift+" : ""}${s.alt ? "Alt+" : ""}`;
+    if (s.mod) out.push(`Control+${pre}${key}`, `Meta+${pre}${key}`);
+    else out.push(`${pre}${key}`);
+  }
+  return out.join(" ");
+}
+
+/** A command's keys as the platform writes them (⌘F on Apple devices, Ctrl+F elsewhere): the shortcuts sheet's and the
+ *  toolbar tooltips' one source. */
+export function shownKeys(id: CommandId, platform?: PlatformKind): string[] {
+  return (BINDINGS.find((x) => x.id === id)?.keys ?? []).map((spec) => formatShortcut(spec, platform));
+}
+
+// Keys a screen reader would say badly or not at all as written, in words.
+const SPOKEN: Record<string, string> = {
+  ArrowRight: "Right arrow", ArrowLeft: "Left arrow", ArrowUp: "Up arrow", ArrowDown: "Down arrow",
+  Home: "Home", End: "End", Escape: "Escape", PageUp: "Page up", PageDown: "Page down", Enter: "Enter", " ": "Space",
+  "+": "plus", "=": "equals", "-": "minus", _: "underscore", "?": "question mark", "[": "left bracket", "]": "right bracket", "/": "slash",
+};
+
+/** The keys of a command in words a screen reader can say, in table order: "Shift R", "Right arrow", "Command F".
+ *  One entry per entry of `shownKeys(id, platform)`; the sheet hides the drawn keys and reads these instead. */
+export function spokenKeys(id: CommandId, platform: PlatformKind = platformKind()): string[] {
+  const apple = isApplePlatform(platform);
+  return (BINDINGS.find((x) => x.id === id)?.keys ?? []).map((spec) => {
+    const s = parse(spec);
+    const key = SPOKEN[s.key] ?? (s.key.length === 1 ? s.key.toUpperCase() : s.key);
+    const mods = [s.mod && (apple ? "Command" : "Control"), s.alt && (apple ? "Option" : "Alt"), s.shift && "Shift"];
+    return [...mods.filter(Boolean), key].join(" ");
+  });
+}

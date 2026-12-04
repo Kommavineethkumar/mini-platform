@@ -16,7 +16,8 @@ export function macTreeRss(output, rootPid) {
   let total = 0, rendererKb = 0, renderers = 0, chromeProcesses = 0, headlessShell = false;
   const walk = (pid) => {
     for (const row of children.get(pid) ?? []) {
-      if (/\/(?:Google Chrome(?: Helper(?: \(.*?\))?)?|chrome-headless-shell|headless_shell)$/.test(row.command)) {
+      // "Google Chrome" and "Google Chrome for Testing" name their processes after themselves.
+      if (/\/(?:Google Chrome(?: for Testing)?(?: Helper(?: \(.*?\))?)?|chrome-headless-shell|headless_shell)$/.test(row.command)) {
         chromeProcesses++;
         total += row.rss;
         if (/\/(?:chrome-headless-shell|headless_shell)$/.test(row.command)) headlessShell = true;

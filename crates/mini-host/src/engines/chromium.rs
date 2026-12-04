@@ -20,6 +20,7 @@ use serde_json::{json, Map, Value};
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::process::Stdio;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncBufReadExt, BufReader};
@@ -73,13 +74,30 @@ struct Browser {
     inspector: Mutex<Option<super::devmode::Broker>>,
     launch: Launch,
     last_used: Mutex<Instant>,
+    /// Set once a stop has been asked for: the process may live on for its grace time, but no new page may use it.
+    stopping: AtomicBool,
     kill: Mutex<Option<oneshot::Sender<bool>>>,
     done: watch::Receiver<bool>,
 }
 
 impl Browser {
     fn running(&self) -> bool {
-        !*self.done.borrow() && !self.cdp.is_closed()
+        !*self.done.borrow() && !self.cdp.is_closed() && !self.stopping()
+    }
+    fn stopping(&self) -> bool {
+        self.stopping.load(Ordering::SeqCst)
+    }
+    /// Wait (bounded) for the process to have exited, so a successor does not race it for the profile folder.
+    async fn exited(&self) {
+        let mut done = self.done.clone();
+        let _ = tokio::time::timeout(STOP_GRACE * 3, async {
+            while !*done.borrow() {
+                if done.changed().await.is_err() {
+                    break;
+                }
+            }
+        })
+        .await;
     }
     fn touch(&self) {
         *self.last_used.lock().unwrap() = Instant::now();
@@ -382,9 +400,14 @@ impl Chromium {
             return Ok(b);
         }
         let _guard = self.starting.lock().await;
-        if let Some(b) = self.browsers.lock().unwrap().get(&key).cloned().filter(|b| b.running()) {
+        let current = self.browsers.lock().unwrap().get(&key).cloned();
+        if let Some(b) = current.as_ref().filter(|b| b.running()) {
             b.touch();
-            return Ok(b);
+            return Ok(b.clone());
+        }
+        // One that is being stopped still holds the profile: let it go first.
+        if let Some(old) = current.filter(|b| b.stopping()) {
+            old.exited().await;
         }
         let b = match self.launch(launch, store).await {
             Ok(b) => b,
@@ -635,6 +658,7 @@ impl Chromium {
             inspector: Mutex::new(None),
             launch: launch.clone(),
             last_used: Mutex::new(Instant::now()),
+            stopping: AtomicBool::new(false),
             kill: Mutex::new(Some(kill_tx)),
             done: done_rx,
         });
@@ -716,18 +740,11 @@ impl Chromium {
     }
 
     async fn stop_browser(&self, b: &Arc<Browser>, hard: bool) {
+        b.stopping.store(true, Ordering::SeqCst);
         if let Some(tx) = b.kill.lock().unwrap().take() {
             let _ = tx.send(hard);
         }
-        let mut done = b.done.clone();
-        let _ = tokio::time::timeout(STOP_GRACE * 3, async {
-            while !*done.borrow() {
-                if done.changed().await.is_err() {
-                    break;
-                }
-            }
-        })
-        .await;
+        b.exited().await;
     }
 
     /// Stop the browsers of one pack (uninstall, artifact deleted). Returns how many ran.
@@ -777,15 +794,23 @@ impl Chromium {
     /// Stop browsers that have had no pages for the idle time.
     pub async fn reap_idle(&self) -> usize {
         let idle = self.idle();
-        let busy: Vec<(String, Store)> = self.tabs.lock().unwrap().values().map(|t| (t.pack.clone(), t.store)).collect();
-        let list: Vec<Arc<Browser>> = self
-            .browsers
-            .lock()
-            .unwrap()
-            .iter()
-            .filter(|(k, b)| !busy.contains(k) && b.last_used.lock().unwrap().elapsed() >= idle)
-            .map(|(_, b)| b.clone())
-            .collect();
+        // Choose and mark under the tabs lock: `open_tab` registers a page under it and refuses a stopping browser.
+        let list: Vec<Arc<Browser>> = {
+            let tabs = self.tabs.lock().unwrap();
+            let busy: Vec<(String, Store)> = tabs.values().map(|t| (t.pack.clone(), t.store)).collect();
+            let list: Vec<Arc<Browser>> = self
+                .browsers
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|(k, b)| !busy.contains(k) && !b.stopping() && b.last_used.lock().unwrap().elapsed() >= idle)
+                .map(|(_, b)| b.clone())
+                .collect();
+            for b in &list {
+                b.stopping.store(true, Ordering::SeqCst);
+            }
+            list
+        };
         for b in &list {
             tracing::info!(pack = %b.pack, store = b.store.as_str(), "stopping an idle engine");
             self.stop_browser(b, false).await;
@@ -996,55 +1021,68 @@ impl Chromium {
         let r = b.cdp.send("Target.attachToTarget", json!({ "targetId": target, "flatten": true }), None).await?;
         let session = r["sessionId"].as_str().ok_or_else(|| upstream("The engine did not attach to the page."))?.to_string();
         let nonce: String = new_id("n").chars().filter(|c| c.is_ascii_alphanumeric()).rev().take(14).collect();
-        self.tabs.lock().unwrap().insert(
-            id.clone(),
-            Tab {
-                adopted: false,
-                adopt_fence: 0,
-                owner_gen: 0,
-                app_id: app.to_string(),
-                view_instance,
-                context: ctx,
-                store,
-                pack,
-                target: target.clone(),
-                session: session.clone(),
-                url: "about:blank".into(),
-                title: String::new(),
-                loading: false,
-                visible: false,
-                width: size.0,
-                height: size.1,
-                scale,
-                quality,
-                seq: 0,
-                generation: 0,
-                stream_started_at: Instant::now(),
-                stream_lock: Arc::new(tokio::sync::Mutex::new(())),
-                resting: None,
-                last_frame: None,
-                shot: None,
-                frame_size: None,
-                title_job: None,
-                deferred: None,
-                sent: None,
-                rested: false,
-                cursor: String::new(),
-                muted: false,
-                audio: HashMap::new(),
-                media_scripts: HashMap::new(),
-                media_hooks: HashMap::new(),
-                mute_seq: 0,
-                can_go_back: false,
-                can_go_forward: false,
-                acked: 0,
-                held_ack: Vec::new(),
-                main_frame: None,
-                streaming: None,
-                restarting: false,
-                auto: Arc::new(PageAuto::new(&nonce)),
-            },
-        );
+        // `reap_idle` marks a browser stopping under this same lock, so a page lands either before (and keeps the
+        // browser busy) or after (and is refused here, and `create` retries on a fresh browser), never inside a stop.
+        let registered = {
+            let mut tabs = self.tabs.lock().unwrap();
+            let open = !b.stopping();
+            if open {
+                tabs.insert(
+                    id.clone(),
+                    Tab {
+                        adopted: false,
+                        adopt_fence: 0,
+                        owner_gen: 0,
+                        app_id: app.to_string(),
+                        view_instance,
+                        context: ctx,
+                        store,
+                        pack,
+                        target: target.clone(),
+                        session: session.clone(),
+                        url: "about:blank".into(),
+                        title: String::new(),
+                        loading: false,
+                        visible: false,
+                        width: size.0,
+                        height: size.1,
+                        scale,
+                        quality,
+                        seq: 0,
+                        generation: 0,
+                        stream_started_at: Instant::now(),
+                        stream_lock: Arc::new(tokio::sync::Mutex::new(())),
+                        resting: None,
+                        last_frame: None,
+                        shot: None,
+                        frame_size: None,
+                        title_job: None,
+                        deferred: None,
+                        sent: None,
+                        rested: false,
+                        cursor: String::new(),
+                        muted: false,
+                        audio: HashMap::new(),
+                        media_scripts: HashMap::new(),
+                        media_hooks: HashMap::new(),
+                        mute_seq: 0,
+                        can_go_back: false,
+                        can_go_forward: false,
+                        acked: 0,
+                        held_ack: Vec::new(),
+                        main_frame: None,
+                        streaming: None,
+                        restarting: false,
+                        auto: Arc::new(PageAuto::new(&nonce)),
+                    },
+                );
+            }
+            open
+        };
+        if !registered {
+            b.cdp.post("Target.closeTarget", json!({ "targetId": target }), None);
+            return Err(upstream("The engine was stopping."));
+        }
         let setup = async {
             let s = Some(session.as_str());
             b.cdp.send("Page.enable", json!({}), s).await?;

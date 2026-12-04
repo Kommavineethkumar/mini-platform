@@ -8,7 +8,7 @@ export const MEMORY_TYPES: MemoryType[] = ["fact", "preference", "episode", "pro
 export type ScopeKind = "person" | "workspace" | "project" | "chat";
 export const SCOPE_KINDS: ScopeKind[] = ["person", "workspace", "project", "chat"];
 
-/** `person`: typed in the sheet. `agent`: written by the model while it worked. `external`: another agent through the CLI or MCP. `dream`: reserved for the Dream pass (D18). `import`: wave 6 memory.md and task records. */
+/** `person`: typed in the sheet. `agent`: written by the model while it worked. `external`: another agent through the CLI or MCP. `dream`: written by the tidy pass (D40). `import`: wave 6 memory.md and task records. */
 export type Author = "person" | "agent" | "dream" | "external" | "import";
 
 /** `proposed` items wait for the person; `dormant` ones faded and are found only by an explicit recall; `superseded` ones were replaced and are never injected. */
@@ -65,6 +65,33 @@ export interface MemoryItem {
   /** An episode kept 90 days instead of 30. */
   kept?: boolean;
   expiresAt?: number;
+  /** Other words someone might search this by (8 at most, 40 characters each). Indexed, never shown to the model as text. */
+  aliases?: string[];
+  /** What the item is about: files group by it. */
+  about?: About;
+  /** A roll-up of finished tasks. `parts` is the source of `text`, so one part can be removed and the text rebuilt. */
+  digest?: Digest;
+}
+
+/** The person, organisation or decision an item is about. */
+export interface About {
+  kind: "person" | "org" | "decision";
+  name: string;
+}
+export const ABOUT_KINDS: About["kind"][] = ["person", "org", "decision"];
+
+export interface DigestPart {
+  /** The episode this line came from. */
+  id: string;
+  chats: string[];
+  text: string;
+}
+
+export interface Digest {
+  period: "day" | "week";
+  from: number;
+  to: number;
+  parts: DigestPart[];
 }
 
 /** What the current chat knows about where it is. `org` is set in an organisation's workspace. */
@@ -86,6 +113,8 @@ export interface Who {
   flagged?: boolean;
   /** Sites the run read. */
   web?: string[];
+  /** Save it as a proposal whatever the settings say, with this as the reason shown (a Dream pass that only proposes). */
+  hold?: string;
 }
 
 export interface SaveRequest {
@@ -100,6 +129,9 @@ export interface SaveRequest {
   aboutMe?: boolean;
   pinned?: boolean;
   kept?: boolean;
+  /** Other words to find it by; cleaned and screened like the text. */
+  aliases?: string[];
+  about?: About;
 }
 
 export interface SaveResult {
@@ -118,11 +150,43 @@ export interface SaveResult {
 export interface LogEntry {
   id: string;
   at: number;
-  op: "add" | "edit" | "supersede" | "forget" | "pin" | "accept" | "decline" | "fade" | "revive" | "expire";
+  op: "add" | "edit" | "supersede" | "forget" | "pin" | "accept" | "decline" | "fade" | "revive" | "expire" | "alias" | "retire" | "digest";
   itemId: string;
   by: Author;
-  /** Kept only for edit and supersede, so they can be undone. Never for forget. */
+  /** Kept only for edit, supersede, alias and retire, so they can be undone. Never for forget. */
   before?: MemoryItem;
+  /** The Dream pass that made this change, so one pass can be undone as a whole. */
+  run?: string;
+}
+
+/** The one-pager a Dream pass wrote for a scope. `basis` maps item id to its `updatedAt` when the page was written. */
+export interface Page {
+  text: string;
+  at: number;
+  by: "dream";
+  basis: Record<string, number>;
+  /** The pass that wrote it, so taking the pass back takes the page with it. */
+  run?: string;
+}
+
+/** One change a Dream pass asks for. Every one is checked by `vetDream` before the engine applies it. */
+export type DreamOp =
+  /** Several notes that say one thing become one note; the old ones are kept as history. */
+  | { op: "merge"; ids: string[]; text: string; aliases?: string[] }
+  /** The same note, said shorter or cleaner. */
+  | { op: "rewrite"; id: string; text: string; aliases?: string[]; why?: string }
+  /** A broader note drawn from several; the sources stay. Saved like anything the agent learns (D17). */
+  | { op: "generalise"; from: string[]; text: string; type: "preference" | "fact" | "procedure"; aliases?: string[] }
+  | { op: "alias"; id: string; aliases: string[] }
+  | { op: "about"; id: string; about: About }
+  /** No longer worth showing: fades to dormant, still found by an explicit recall. */
+  | { op: "retire"; id: string; why?: string };
+
+export type PageScope = "person" | "workspace" | "project";
+
+export interface DreamPlan {
+  ops: DreamOp[];
+  pages: Partial<Record<PageScope, string>>;
 }
 
 export interface Shard {
@@ -133,4 +197,9 @@ export interface Shard {
   sweptAt?: number;
   /** Texts the person declined, so they are not proposed again for a while: `[normalized text, until]`. */
   declined?: [string, number][];
+  /** When a Dream pass last tidied this shard. */
+  dreamedAt?: number;
+  page?: Page;
+  /** Tasks before `day` and daily digests before `week` have been rolled into digests, so each is rolled once. */
+  rolled?: { day: number; week: number };
 }

@@ -1,0 +1,442 @@
+// Theme packs, tier 1 (ui/mock/THEME-FORMAT.md, ui/mock/TOKEN-MAP.md): a `theme.json` gives colours for the kit's existing
+// tokens in light and in dark, one radius scale, and whether its ground is solid. Nothing in a pack is CSS or script: every
+// value is checked by type here, the stylesheet is written by this module, and a pack that is hard to read is refused with
+// the failing pair named.
+//
+// "Theme" already means light or dark in the shell (`themePref`), and a Look (state/looks.ts) is a set of existing settings.
+// A pack is neither: it changes what the tokens are. It leaves three things to the person:
+//   - the accent: a pack's accent is a default, used only while Settings › Appearance has the accent on System;
+//   - Increase contrast: the kit's stronger greys win over the pack's `muted` and `faint`;
+//   - Liquid Glass: a pack that says `"material": "any"` keeps its surfaces out of the way of the glass.
+// Leaf module: it imports no store, so the store can import it.
+import { computed, signal } from "@preact/signals";
+import { blendOver, contrastRatio, parseColor, relativeLuminance, type Rgb } from "@mini/kit";
+import { sanitizePackStyle } from "./packStyle";
+import dial from "../themes/dial/theme.json";
+import night from "../themes/night/theme.json";
+import pearl from "../themes/pearl/theme.json";
+import pencil from "../themes/pencil/theme.json";
+import poster from "../themes/poster/theme.json";
+import shapes from "../themes/shapes/theme.json";
+import spine from "../themes/spine/theme.json";
+
+export type PackMode = "light" | "dark";
+export type PackMaterial = "solid" | "any";
+/** One mode's colours, as they are after reading: every surface is present (given or derived), `x` holds the pack's own. */
+export interface PackPalette {
+  ground: string; raised: string; raised2: string; desk: string; side: string; wash: string; field: string;
+  ink: string; ink2: string; muted: string; faint: string;
+  accent: string | null; onAccent: string | null;
+  x: Record<string, string>;
+}
+/**
+ * Tier 2, first part: where the shell's own pieces sit, said in the choices Settings already offers. A pack names only the
+ * ones it cares about. They are applied once, when a person chooses the pack (state/packLayout.ts), and stay theirs to change.
+ */
+export interface PackLayout { sidebar?: PackSidebar; density?: PackDensity; switcher?: PackSwitcher; field?: PackField; working?: PackWorking; narrow?: PackNarrow; lists?: PackLists }
+export const PACK_SIDEBARS = ["full", "rail", "hidden"] as const;
+export type PackSidebar = (typeof PACK_SIDEBARS)[number];
+/**
+ * Where the sidebar's rail is drawn: down the side, or as a dock along the bottom edge. Unlike `sidebar` and `density` this
+ * has no setting of its own, so it holds for as long as the pack is on, and only while the sidebar is a rail: the full
+ * sidebar and the hidden one are drawn as ever, and the person's own choice of those still wins.
+ */
+export const PACK_SWITCHERS = ["side", "dock", "island", "strip", "fan"] as const;
+export type PackSwitcher = (typeof PACK_SWITCHERS)[number];
+/**
+ * Where an app puts its main field (the Browser's address bar, the Agent's message box). The shell draws neither, so it
+ * only passes the word on in the `pack` message (CONTRACT § 5) and each app that has such a field follows it in its own
+ * stylesheet. Left out, every app keeps its own place for it. `island` is `bottom` drawn as a floating capsule.
+ */
+export const PACK_FIELDS = ["top", "bottom", "island"] as const;
+export type PackField = (typeof PACK_FIELDS)[number];
+/**
+ * Where the shell shows that an app is working, beside the activity pill in the top band (which stays, as it also carries
+ * "needs you" and the way to the activity list). `pill` adds nothing; `dot` and `mark` sit on the app's button in the
+ * switcher; `banner` is a line along the top edge of the app's pane. Drawn by the shell (sidebar.css).
+ */
+export const PACK_WORKINGS = ["pill", "dot", "banner", "mark"] as const;
+export type PackWorking = (typeof PACK_WORKINGS)[number];
+/**
+ * What the sidebar becomes in a window under 800 px. `drawer` is Mini's own rule: it hides and slides over from the side.
+ * `sheet` hides it the same way and brings it up from the bottom edge. `strip` keeps the rail on screen (with a dock or
+ * island switcher that is a bar along the bottom). A person's own "hide the sidebar" still wins over all three.
+ */
+/** How the lists (tabs, chats, bookmarks, everything in the sidebar) open over the page from a rail, dock, island,
+ *  strip or fan. `drawer` is Mini's own: the full sidebar slides in from the side. `card` is a floating card in the
+ *  bottom corner, `shelf` a wide low panel along the bottom edge. It is the same sheet with the same scrim, Escape
+ *  and focus handling, drawn in sidebar.css. */
+export const PACK_LISTS = ["drawer", "card", "shelf"] as const;
+export type PackLists = (typeof PACK_LISTS)[number];
+
+export const PACK_NARROWS = ["drawer", "sheet", "strip"] as const;
+export type PackNarrow = (typeof PACK_NARROWS)[number];
+export const PACK_DENSITIES = ["comfortable", "compact"] as const;
+export type PackDensity = (typeof PACK_DENSITIES)[number];
+export interface ThemePack { id: string; name: string; material: PackMaterial; radius: number; layout: PackLayout; /** The pack’s own stylesheet as written (tier 3), already checked; "" for none. */ style: string; light: PackPalette; dark: PackPalette }
+export type PackResult = { ok: true; pack: ThemePack } | { ok: false; errors: string[] };
+
+export const PACK_ID = /^[a-z][a-z0-9-]{1,30}$/;
+export const PACK_NAME_MAX = 40;
+export const PACK_RADIUS_MAX = 1.5;
+/** A pack's own tokens: `x-lamp` becomes `--x-lamp`. At most this many per mode. */
+export const PACK_OWN = /^x-[a-z][a-z0-9-]{0,30}$/;
+export const PACK_OWN_MAX = 24;
+/** Text a person reads (4.5:1) and marks they only need to find (3:1), as the kit's own contrast tests ask. */
+export const PACK_TEXT_MIN = 4.5;
+export const PACK_MARK_MIN = 3;
+
+const REQUIRED = ["ground", "raised", "ink", "muted", "faint"] as const;
+const OPTIONAL = ["raised2", "desk", "side", "wash", "field", "accent", "on-accent"] as const;
+const KNOWN = new Set<string>([...REQUIRED, ...OPTIONAL]);
+// Only plain hex: it cannot carry a `url()`, a `var()` or a closing brace into the stylesheet.
+const OPAQUE = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
+const WITH_ALPHA = /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+/** The kit's radii in px (ui/kit/src/tokens.css), which a pack's one `radius` number scales. */
+const RADII: readonly (readonly [string, number])[] = [["xs", 4], ["sm", 6], ["md", 8], ["lg", 10], ["xl", 12], ["2xl", 14]];
+
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+const rgb = (hex: string): Rgb => { const c = parseColor(hex); if (!c) throw new Error(`${hex} is not a colour`); return c.rgb; };
+const hex = (c: Rgb): string => `#${c.map((n) => Math.round(n * 255).toString(16).padStart(2, "0")).join("")}`; // the kit's channels run 0 to 1
+/** `a` moved `t` of the way towards `b`. */
+const mix = (a: string, b: string, t: number): string => hex(blendOver(rgb(b), t, rgb(a)));
+
+function readPalette(raw: unknown, mode: PackMode, errors: string[]): PackPalette | null {
+  if (!isObj(raw)) { errors.push(`tokens.${mode} is missing`); return null; }
+  const before = errors.length;
+  const given: Record<string, string> = {};
+  const x: Record<string, string> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    const own = PACK_OWN.test(k);
+    if (!own && !KNOWN.has(k)) { errors.push(`tokens.${mode}.${k} is not a token a pack can set`); continue; }
+    if (typeof v !== "string" || !(own ? WITH_ALPHA : OPAQUE).test(v)) { errors.push(`tokens.${mode}.${k} must be a hex colour${own ? "" : " with no transparency"}`); continue; }
+    if (own) x[k] = v.toLowerCase(); else given[k] = v.toLowerCase();
+  }
+  for (const k of REQUIRED) if (!(k in raw)) errors.push(`tokens.${mode}.${k} is missing`);
+  if (Object.keys(x).length > PACK_OWN_MAX) errors.push(`tokens.${mode} has more than ${PACK_OWN_MAX} tokens of its own`);
+  if (("accent" in given) !== ("on-accent" in given)) errors.push(`tokens.${mode} must give accent and on-accent together`);
+  if (errors.length > before) return null;
+  const { ground, raised, ink, muted, faint } = given as Record<(typeof REQUIRED)[number], string>;
+  return {
+    ground, raised, ink, muted, faint,
+    raised2: given.raised2 ?? mix(raised, ink, 0.03),
+    desk: given.desk ?? mix(ground, ink, 0.08),
+    side: given.side ?? mix(ground, ink, 0.04),
+    wash: given.wash ?? mix(ground, ink, 0.04),
+    field: given.field ?? raised,
+    ink2: mix(ink, ground, 0.08),
+    accent: given.accent ?? null, onAccent: given["on-accent"] ?? null,
+    x,
+  };
+}
+
+/** Every pair a person has to read, checked on every surface it can sit on. */
+function checkContrast(p: PackPalette, mode: PackMode, errors: string[]): void {
+  const surfaces: (keyof PackPalette)[] = ["ground", "raised", "raised2", "desk", "side", "wash", "field"];
+  const need = (fg: string, fgName: string, bg: string, bgName: string, min: number) => {
+    const r = contrastRatio(fg, bg);
+    if (r < min) errors.push(`${mode}: ${fgName} ${fg} on ${bgName} ${bg} is ${r.toFixed(2)}:1, and it needs ${min}:1`);
+  };
+  const dark = relativeLuminance(rgb(p.ground)) < relativeLuminance(rgb(p.ink));
+  if (dark !== (mode === "dark")) errors.push(`${mode}: the ground must be ${mode === "dark" ? "darker" : "lighter"} than the ink`);
+  for (const s of surfaces) {
+    const bg = p[s] as string;
+    need(p.ink, "ink", bg, s, PACK_TEXT_MIN);
+    need(p.ink2, "ink2", bg, s, PACK_TEXT_MIN);
+    need(p.muted, "muted", bg, s, PACK_TEXT_MIN);
+    need(p.faint, "faint", bg, s, PACK_MARK_MIN);
+  }
+  if (p.accent && p.onAccent) {
+    need(p.onAccent, "on-accent", p.accent, "accent", PACK_TEXT_MIN);
+    need(p.accent, "accent", p.ground, "ground", PACK_MARK_MIN);
+    need(p.accent, "accent", p.raised, "raised", PACK_MARK_MIN);
+  }
+}
+
+/** Read a `theme.json`. Anything unknown is an error, not ignored: a pack that is accepted does all it says. */
+export function parseThemePack(raw: unknown): PackResult {
+  const errors: string[] = [];
+  if (!isObj(raw) || raw.kind !== "pack" || !isObj(raw.theme)) return { ok: false, errors: ['a theme file is { "kind": "pack", "theme": { … } }'] };
+  const t = raw.theme;
+  for (const k of Object.keys(t)) if (!["id", "name", "material", "radius", "layout", "style", "tokens"].includes(k)) errors.push(`theme.${k} is not part of a theme file`);
+  const layout = readLayout(t.layout, errors);
+  const id = typeof t.id === "string" && PACK_ID.test(t.id) ? t.id : null;
+  const style = t.style === undefined ? "" : t.style;
+  if (style !== "") { const r = sanitizePackStyle(style, styleScope(id ?? "x")); if (!r.ok) errors.push(...r.errors.map((e) => `style: ${e}`)); }
+  if (!id) errors.push("theme.id must be lower-case letters, digits and hyphens, starting with a letter");
+  const name = typeof t.name === "string" ? t.name.trim() : "";
+  if (!name || name.length > PACK_NAME_MAX) errors.push(`theme.name must be 1 to ${PACK_NAME_MAX} characters`);
+  const material = t.material === undefined ? "solid" : t.material;
+  if (material !== "solid" && material !== "any") errors.push('theme.material must be "solid" or "any"');
+  const radius = t.radius === undefined ? 1 : t.radius;
+  if (typeof radius !== "number" || !Number.isFinite(radius) || radius < 0 || radius > PACK_RADIUS_MAX) errors.push(`theme.radius must be a number from 0 to ${PACK_RADIUS_MAX}`);
+  const tokens = isObj(t.tokens) ? t.tokens : {};
+  for (const k of Object.keys(tokens)) if (k !== "light" && k !== "dark") errors.push(`tokens.${k} is not a mode; give light and dark`);
+  const light = readPalette(tokens.light, "light", errors);
+  const dark = readPalette(tokens.dark, "dark", errors);
+  if (light) checkContrast(light, "light", errors);
+  if (dark) checkContrast(dark, "dark", errors);
+  if (errors.length || !id || !light || !dark) return { ok: false, errors };
+  return { ok: true, pack: { id, name, material: material as PackMaterial, radius: radius as number, layout, style: style as string, light, dark } };
+}
+
+function readLayout(raw: unknown, errors: string[]): PackLayout {
+  if (raw === undefined) return {};
+  if (!isObj(raw)) { errors.push("theme.layout must be an object"); return {}; }
+  const out: PackLayout = {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (k === "sidebar") { if ((PACK_SIDEBARS as readonly unknown[]).includes(v)) out.sidebar = v as PackSidebar; else errors.push(`layout.sidebar must be one of ${PACK_SIDEBARS.join(", ")}`); }
+    else if (k === "density") { if ((PACK_DENSITIES as readonly unknown[]).includes(v)) out.density = v as PackDensity; else errors.push(`layout.density must be one of ${PACK_DENSITIES.join(", ")}`); }
+    else if (k === "switcher") { if ((PACK_SWITCHERS as readonly unknown[]).includes(v)) out.switcher = v as PackSwitcher; else errors.push(`layout.switcher must be one of ${PACK_SWITCHERS.join(", ")}`); }
+    else if (k === "working") { if ((PACK_WORKINGS as readonly unknown[]).includes(v)) out.working = v as PackWorking; else errors.push(`layout.working must be one of ${PACK_WORKINGS.join(", ")}`); }
+    else if (k === "narrow") { if ((PACK_NARROWS as readonly unknown[]).includes(v)) out.narrow = v as PackNarrow; else errors.push(`layout.narrow must be one of ${PACK_NARROWS.join(", ")}`); }
+    else if (k === "lists") { if ((PACK_LISTS as readonly unknown[]).includes(v)) out.lists = v as PackLists; else errors.push(`layout.lists must be one of ${PACK_LISTS.join(", ")}`); }
+    else if (k === "field") { if ((PACK_FIELDS as readonly unknown[]).includes(v)) out.field = v as PackField; else errors.push(`layout.field must be one of ${PACK_FIELDS.join(", ")}`); }
+    else errors.push(`layout.${k} is not a part a pack can place`);
+  }
+  return out;
+}
+
+/** True only while this pack is on: the scope its own stylesheet is rebuilt under. */
+const styleScope = (id: string) => `:root[data-theme-pack="${id}"]`;
+
+const decl = (o: Record<string, string>) => Object.entries(o).map(([k, v]) => `--${k}:${v}`).join(";");
+
+const radii = (pack: ThemePack): Record<string, string> =>
+  Object.fromEntries(RADII.map(([k, px]) => [`r-${k}`, `${Math.round(px * pack.radius * 100) / 100}px`]));
+const surfaces = (p: PackPalette): Record<string, string> =>
+  ({ ground: p.ground, raised: p.raised, raised2: p.raised2, desk: p.desk, side: p.side, wash: p.wash, field: p.field });
+
+/**
+ * A pack's tokens for one app frame (the `pack` message, CONTRACT § 5), under the same three rules as the stylesheet below:
+ * the surfaces are left out under Liquid Glass unless the pack is solid, the two greys are left out under Increase contrast,
+ * and the accent is not here at all (it travels in the `accent` message, see `packAccent`).
+ */
+export function packTokens(pack: ThemePack, mode: PackMode, opts: { liquid: boolean; contrastMore: boolean }): Record<string, string> {
+  const p = pack[mode];
+  return {
+    ...radii(pack),
+    ...(opts.liquid && pack.material === "any" ? {} : surfaces(p)),
+    ink: p.ink, ink2: p.ink2,
+    ...(opts.contrastMore ? {} : { muted: p.muted, faint: p.faint }),
+    ...p.x,
+  };
+}
+
+/** A pack's accent for one mode, in the shape of the `accent` message, or null when the pack names none. */
+export function packAccent(pack: ThemePack, mode: PackMode): { accent: string; onAccent: string } | null {
+  const p = pack[mode];
+  return p.accent && p.onAccent ? { accent: p.accent, onAccent: p.onAccent } : null;
+}
+
+/**
+ * The stylesheet for a pack. Every rule is keyed on `data-theme-pack` on the root, so it does nothing until the pack is on,
+ * and each rule out-ranks the kit's own (`:root`, `.dark`) without `!important`.
+ */
+export function themePackCss(pack: ThemePack): string {
+  const on = `[data-theme-pack="${pack.id}"]`;
+  const glass = pack.material === "any" ? ':not([data-material="liquid"])' : "";
+  const rules: string[] = [];
+  rules.push(`:root${on}{${decl(radii(pack))}}`);
+  for (const mode of ["light", "dark"] as const) {
+    const p = pack[mode];
+    const root = mode === "dark" ? `:root.dark${on}` : `:root:not(.dark)${on}`;
+    rules.push(`${root}${glass}{${decl(surfaces(p))}}`);
+    rules.push(`${root}{${decl({ ink: p.ink, ink2: p.ink2, ...p.x })}}`);
+    rules.push(`${root}:not([data-contrast="more"]){${decl({ muted: p.muted, faint: p.faint })}}`);
+    if (p.accent && p.onAccent) rules.push(`${root}:not([data-accent]){${decl({ "sys-accent": p.accent, "on-accent": p.onAccent })}}`);
+  }
+  // The pack’s own rules last, rebuilt from part names (state/packStyle.ts). Checked when the pack was read; a pack whose
+  // text no longer passes (the dialect narrowed since it was saved) keeps its colours and loses its rules.
+  const own = pack.style ? sanitizePackStyle(pack.style, styleScope(pack.id)) : null;
+  if (own?.ok) rules.push(own.css);
+  return rules.join("\n");
+}
+
+export const PACK_STYLE_ID = "mini-theme-pack";
+
+/** Put a pack on the page, or take it off with `null`. */
+export function applyThemePack(pack: ThemePack | null, doc: Document | undefined = typeof document === "undefined" ? undefined : document): void {
+  const root = doc?.documentElement;
+  if (!doc || !root || typeof root.setAttribute !== "function" || typeof doc.getElementById !== "function") return; // a stubbed DOM (node tests, workers): nothing to mark
+  let style = doc.getElementById(PACK_STYLE_ID);
+  if (!pack) { style?.remove(); for (const a of ["data-theme-pack", "data-pack-switcher", "data-pack-working", "data-pack-narrow", "data-pack-lists"]) root.removeAttribute(a); return; }
+  if (!style) { style = doc.createElement("style"); style.id = PACK_STYLE_ID; doc.head.appendChild(style); }
+  style.textContent = themePackCss(pack);
+  root.setAttribute("data-theme-pack", pack.id);
+  // The placements the shell draws itself (sidebar.css) read this; "side" is how it is drawn with no mark at all.
+  if (pack.layout.switcher && pack.layout.switcher !== "side") root.setAttribute("data-pack-switcher", pack.layout.switcher);
+  else root.removeAttribute("data-pack-switcher");
+  // Each is left off for the value that is Mini's own drawing ("pill", "drawer"), so the plain shell carries no mark.
+  if (pack.layout.working && pack.layout.working !== "pill") root.setAttribute("data-pack-working", pack.layout.working);
+  else root.removeAttribute("data-pack-working");
+  if (pack.layout.narrow && pack.layout.narrow !== "drawer") root.setAttribute("data-pack-narrow", pack.layout.narrow);
+  else root.removeAttribute("data-pack-narrow");
+  if (pack.layout.lists && pack.layout.lists !== "drawer") root.setAttribute("data-pack-lists", pack.layout.lists);
+  else root.removeAttribute("data-pack-lists");
+}
+
+function builtin(raw: unknown, file: string): ThemePack {
+  const r = parseThemePack(raw);
+  if (!r.ok) throw new Error(`${file}: ${r.errors.join("; ")}`);
+  return r.pack;
+}
+/** The packs that ship with Mini, in the order the picker lists them. A file that fails its checks stops the build's tests. */
+export const BUILTIN_PACKS: readonly ThemePack[] = [
+  builtin(night, "themes/night/theme.json"),
+  builtin(shapes, "themes/shapes/theme.json"),
+  builtin(spine, "themes/spine/theme.json"),
+  builtin(pearl, "themes/pearl/theme.json"),
+  builtin(dial, "themes/dial/theme.json"),
+  builtin(pencil, "themes/pencil/theme.json"),
+  builtin(poster, "themes/poster/theme.json"),
+];
+
+/** A pack as a `theme.json` again: what Export writes, and how a person's own packs are kept. Reading it back gives the same pack. */
+export function packFile(pack: ThemePack): { kind: "pack"; theme: Record<string, unknown> } {
+  const mode = (p: PackPalette): Record<string, string> => ({
+    ground: p.ground, raised: p.raised, raised2: p.raised2, desk: p.desk, side: p.side, wash: p.wash, field: p.field,
+    ink: p.ink, muted: p.muted, faint: p.faint,
+    ...(p.accent && p.onAccent ? { accent: p.accent, "on-accent": p.onAccent } : {}),
+    ...p.x,
+  });
+  return { kind: "pack", theme: { id: pack.id, name: pack.name, material: pack.material, radius: pack.radius, ...(Object.keys(pack.layout).length ? { layout: pack.layout } : {}), ...(pack.style ? { style: pack.style } : {}), tokens: { light: mode(pack.light), dark: mode(pack.dark) } } };
+}
+
+/** Kept on this device only for now: the host has no core setting for it yet. */
+export const PACK_LS = "mini.themePack";
+/** A person's own packs, as theme files. Each is checked again on every read, so a file edited by hand cannot skip the checks. */
+export const USER_PACKS_LS = "mini.themePacks";
+export const USER_PACKS_MAX = 24;
+
+function readUserPacks(): ThemePack[] {
+  try {
+    const v: unknown = JSON.parse(localStorage.getItem(USER_PACKS_LS) ?? "[]");
+    if (!Array.isArray(v)) return [];
+    const out: ThemePack[] = [];
+    for (const raw of v.slice(0, USER_PACKS_MAX)) {
+      const r = parseThemePack(raw);
+      if (r.ok && !BUILTIN_PACKS.some((p) => p.id === r.pack.id) && !out.some((p) => p.id === r.pack.id)) out.push(r.pack);
+    }
+    return out;
+  } catch { return []; }
+}
+/** The packs a person has added on this device. */
+export const userPacks = signal<readonly ThemePack[]>(readUserPacks());
+/** What the shell needs of an installed app to read a theme pack out of it. */
+export interface PackSource { id: string; enabled?: boolean; manifest: { pack?: { type?: string; theme?: unknown } } }
+/**
+ * The theme packs among the installed apps: a package of kind pack whose `pack.type` is `theme` carries the theme
+ * block in its manifest (`pack.theme`, data only), so it is read with the same checks as a file. A package that is
+ * switched off, fails a check, or reuses the id of a built-in or of an earlier package is left out.
+ */
+export function readInstalledPacks(apps: readonly PackSource[]): ThemePack[] {
+  const out: ThemePack[] = [];
+  for (const a of apps) {
+    if (a.enabled === false || a.manifest.pack?.type !== "theme") continue;
+    const r = parseThemePack({ kind: "pack", theme: a.manifest.pack.theme });
+    if (r.ok && !BUILTIN_PACKS.some((p) => p.id === r.pack.id) && !out.some((p) => p.id === r.pack.id)) out.push(r.pack);
+  }
+  return out;
+}
+/** Kept on this device so the chosen pack is drawn at start, before the host has answered with the installed apps. */
+export const INSTALLED_PACKS_LS = "mini.themePacks.installed";
+function readInstalledCache(): ThemePack[] {
+  try {
+    const v: unknown = JSON.parse(localStorage.getItem(INSTALLED_PACKS_LS) ?? "[]");
+    return Array.isArray(v) ? readInstalledPacks(v.map((theme, i) => ({ id: String(i), manifest: { pack: { type: "theme", theme: (theme as { theme?: unknown })?.theme } } }))) : [];
+  } catch { return []; }
+}
+/** The packs that came as installed packages (Library, kind Pack). Set by the store each time the installed apps are read. */
+export const installedPacks = signal<readonly ThemePack[]>(readInstalledCache());
+export function setInstalledPacks(apps: readonly PackSource[]): void {
+  const next = readInstalledPacks(apps);
+  installedPacks.value = next;
+  try { localStorage.setItem(INSTALLED_PACKS_LS, JSON.stringify(next.map(packFile))); } catch { /* private mode: read again at the next start */ }
+}
+/** Every pack the picker lists: the built-ins, the installed packages, then the person's own (which win an id they share). */
+export const allPacks = computed<readonly ThemePack[]>(() => [
+  ...BUILTIN_PACKS,
+  ...installedPacks.value.filter((p) => !userPacks.value.some((u) => u.id === p.id)),
+  ...userPacks.value,
+]);
+export const packById = (id: string | null): ThemePack | null => allPacks.value.find((p) => p.id === id) ?? null;
+export const isUserPack = (id: string | null): boolean => userPacks.value.some((p) => p.id === id);
+
+function readChoice(): string | null {
+  try { const v: unknown = JSON.parse(localStorage.getItem(PACK_LS) ?? "null"); return typeof v === "string" && packById(v) ? v : null; } catch { return null; }
+}
+/** The chosen pack's id, or null for Mini's own colours. */
+export const themePackPref = signal<string | null>(readChoice());
+/** The chosen pack's rule for a narrow window (`layout.narrow`), or null for Mini's own. */
+export const packNarrowRule = computed<PackNarrow | null>(() => {
+  const id = themePackPref.value;
+  return (id ? allPacks.value.find((p) => p.id === id)?.layout.narrow : undefined) ?? null;
+});
+/** Where the chosen pack places an app's main field (`layout.field`), or null when it leaves each app its own place. */
+export const packFieldPlace = computed<PackField | null>(() => {
+  const id = themePackPref.value;
+  return (id ? allPacks.value.find((p) => p.id === id)?.layout.field : undefined) ?? null;
+});
+
+function saveUserPacks(next: readonly ThemePack[]): void {
+  userPacks.value = next;
+  try { localStorage.setItem(USER_PACKS_LS, JSON.stringify(next.map(packFile))); } catch { /* private mode: kept for this window only */ }
+}
+
+/**
+ * A mod: a theme file that says `"extends": "night"` and gives only what it changes. The pack it names (one that ships
+ * with Mini, or one already added) is written out as a file and the mod's fields are laid over it: `tokens.light`,
+ * `tokens.dark` and `layout` name by name, every other field whole. What comes out is an ordinary theme file with no
+ * `extends`, so it goes through every check, and a later change to the pack it came from does not reach it. The
+ * surfaces the first pack left Mini to work out are fixed values by then: a mod that moves `ground` gives the others too.
+ */
+export function extendPack(raw: unknown): { ok: true; file: unknown } | { ok: false; errors: string[] } {
+  if (!isObj(raw) || !isObj(raw.theme) || raw.theme.extends === undefined) return { ok: true, file: raw };
+  const { extends: from, ...given } = raw.theme;
+  const base = typeof from === "string" ? packById(from) : null;
+  if (!base) return { ok: false, errors: [`theme.extends must name a pack you have: ${allPacks.value.map((p) => p.id).join(", ")}`] };
+  if (given.id === base.id) return { ok: false, errors: [`theme.id must differ from the pack it extends ("${base.id}")`] };
+  const b = packFile(base).theme;
+  const over = (a: unknown, c: unknown): unknown => (c === undefined ? a : isObj(a) && isObj(c) ? { ...a, ...c } : c);
+  const bt = isObj(b.tokens) ? b.tokens : {};
+  const gt = given.tokens;
+  const tokens = gt === undefined ? bt : isObj(gt) ? { ...gt, light: over(bt.light, gt.light), dark: over(bt.dark, gt.dark) } : gt;
+  return { ok: true, file: { kind: raw.kind, theme: { ...b, ...given, layout: over(b.layout, given.layout), tokens } } };
+}
+
+/**
+ * Add a person's own pack from a theme file. It passes the same checks as a built-in. A file with the id of a pack already
+ * added replaces that pack; the id of a built-in is refused, so a mod is always its own entry.
+ */
+export function addUserPack(file: unknown): PackResult {
+  const ext = extendPack(file);
+  if (!ext.ok) return ext;
+  const raw = ext.file;
+  const r = parseThemePack(raw);
+  if (!r.ok) return r;
+  if (BUILTIN_PACKS.some((p) => p.id === r.pack.id)) return { ok: false, errors: [`theme.id "${r.pack.id}" is a pack that ships with Mini; give your pack another id`] };
+  const rest = userPacks.value.filter((p) => p.id !== r.pack.id);
+  if (rest.length >= USER_PACKS_MAX) return { ok: false, errors: [`you can keep ${USER_PACKS_MAX} packs of your own; take one out first`] };
+  saveUserPacks([...rest, r.pack]);
+  return r;
+}
+
+/** Take out one of a person's own packs. If it was the one in use, Mini goes back to its own colours. */
+export function dropUserPack(id: string): boolean {
+  if (!isUserPack(id)) return false;
+  if (themePackPref.value === id) setThemePack(null);
+  saveUserPacks(userPacks.value.filter((p) => p.id !== id));
+  return true;
+}
+
+/** For tests: read the person's packs and the choice from storage again. */
+export function reloadThemePacksForTests(): void { userPacks.value = readUserPacks(); installedPacks.value = readInstalledCache(); themePackPref.value = readChoice(); }
+
+/** Choose a pack, or `null` for none. An id that is not a pack changes nothing. */
+export function setThemePack(id: string | null): boolean {
+  if (id !== null && !packById(id)) return false;
+  themePackPref.value = id;
+  try { if (id === null) localStorage.removeItem(PACK_LS); else localStorage.setItem(PACK_LS, JSON.stringify(id)); } catch { /* private mode */ }
+  return true;
+}

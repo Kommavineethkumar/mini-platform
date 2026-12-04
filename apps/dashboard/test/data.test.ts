@@ -49,4 +49,37 @@ describe("privacy marks and glance (AK9)", () => {
     expect(d.items!.map((i) => i.private)).toEqual([true, undefined, false]);
     expect(normalizeWidgetData({ kind: "metric", value: 1, glance: { tint: "nope" } }).glance).toBeUndefined();
   });
+  describe("a row's avatar", () => {
+    const row = (avatar: unknown) => normalizeWidgetData({ kind: "list", items: [{ title: "Ada", avatar }] }).items?.[0];
+    it("keeps a good avatar", () => {
+      expect(row({ seed: "ada", hue: 120, glyph: "A" })?.avatar).toEqual({ seed: "ada", hue: 120, glyph: "A" });
+      expect(row({ seed: "ada" })?.avatar).toEqual({ seed: "ada" });
+    });
+    it("drops an avatar with no usable seed and keeps the row", () => {
+      for (const bad of [null, 5, "ada", [], {}, { seed: "" }, { seed: 7 }, { seed: "x".repeat(65) }]) {
+        const r = row(bad);
+        expect(r?.title).toBe("Ada");
+        expect(r?.avatar).toBeUndefined();
+      }
+      expect(row({ seed: "x".repeat(64) })?.avatar?.seed).toHaveLength(64);
+    });
+    it("counts a seed's length the way the host does, in characters", () => {
+      // 64 emoji are 128 UTF-16 units; the host lets them through, so the row keeps its face here too.
+      expect(row({ seed: "😀".repeat(64) })?.avatar?.seed).toBe("😀".repeat(64));
+      expect(row({ seed: "😀".repeat(65) })?.avatar).toBeUndefined();
+    });
+    it("wraps a hue into 0 to 359 and leaves out one that is not a number", () => {
+      expect(row({ seed: "a", hue: 400 })?.avatar?.hue).toBe(40);
+      expect(row({ seed: "a", hue: -30 })?.avatar?.hue).toBe(330);
+      expect(row({ seed: "a", hue: "red" })?.avatar).toEqual({ seed: "a" });
+      expect(row({ seed: "a", hue: Number.NaN })?.avatar).toEqual({ seed: "a" });
+    });
+    it("cuts a glyph to its first character", () => {
+      expect(row({ seed: "a", glyph: "AB" })?.avatar?.glyph).toBe("A");
+      expect(row({ seed: "a", glyph: "👩‍🚀x" })?.avatar?.glyph).toBe("👩‍🚀");
+    });
+    it("never keeps a picture", () => {
+      expect(row({ seed: "a", picture: true, src: "data:image/png;base64,AA" })?.avatar).toEqual({ seed: "a" });
+    });
+  });
 });

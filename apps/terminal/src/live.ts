@@ -16,7 +16,7 @@ import { xtermOptions, type OsKind, type TermSettings } from "./settings";
 import type { Rect } from "./layout";
 import { CommandMarks, findFileLinks, jumpTarget, parseOsc133, parseOsc7, type FileLink } from "./shellint";
 import { findColors, schemeIsDark, schemeTheme, type SchemeId } from "./theme";
-import type { PtyLink } from "./ptylink";
+import type { CloseReason, PtyLink } from "./ptylink";
 
 export interface LiveHooks {
   onSelection(text: string): void;
@@ -112,6 +112,117 @@ const realDeps: RendererDeps = {
   clearTimeout: (id) => clearTimeout(id as ReturnType<typeof setTimeout>),
 };
 
+/** Reattach backoff: first retry after 250 ms, doubling up to a 4 s cap. */
+export const RETRY_FIRST_MS = 250;
+export const RETRY_MAX_MS = 4000;
+/** An attempt that has neither opened nor closed by now is given up on and counted as a failure. */
+export const ATTEMPT_TIMEOUT_MS = 10_000;
+/** A reattached link that has delivered no data this long after opening has nothing to replay. */
+export const REPLAY_GRACE_MS = 250;
+
+export interface ReconnectHooks {
+  /** A new link to the same session (not yet open). */
+  open(): PtyLink;
+  /** Whether the host still lists the session. Rejects when the host cannot be asked (unreachable). */
+  exists(): Promise<boolean>;
+  /** The connection to a live link was lost; waiting to retry. */
+  lost(): void;
+  /** A new link has opened: swap it in. */
+  attach(link: PtyLink): void;
+  /** The host answered and the session is no longer there: stop for good. */
+  gone(): void;
+}
+
+/**
+ * Keeps one session's connection alive: when the live link is lost (not ended) it opens a replacement, one attempt at a
+ * time, backing off between failures. A browser WebSocket cannot read the status of a refused upgrade, so after a failed
+ * attempt it asks the host's session list: listed means "retry", absent means "gone", unanswered means "unreachable".
+ */
+export class Reconnector {
+  private delay = RETRY_FIRST_MS;
+  private stopped = false;
+  private current: PtyLink | null = null;
+  private offClose: (() => void) | null = null;
+  private timer: ReturnType<typeof setTimeout> | null = null;
+  private abandon: ReturnType<typeof setTimeout> | null = null;
+  private attempt: PtyLink | null = null;
+  private checking = false;
+  private checkTimer: ReturnType<typeof setTimeout> | null = null;
+
+  constructor(private readonly h: ReconnectHooks) {}
+
+  /** Watch the live link; a loss that is not an exit starts the retries. */
+  watch(link: PtyLink): void {
+    this.offClose?.();
+    this.current = link;
+    this.offClose = link.onClose((reason: CloseReason) => {
+      if (this.stopped || this.current !== link || reason === "exit") return;
+      this.offClose?.(); this.offClose = null; this.current = null;
+      // A link that carried traffic was a real connection: the next loss starts over from the short delay.
+      if (link.messages > 0) this.delay = RETRY_FIRST_MS;
+      this.h.lost();
+      this.schedule();
+    });
+  }
+
+  stop(): void {
+    this.stopped = true;
+    this.offClose?.(); this.offClose = null; this.current = null;
+    if (this.timer !== null) { clearTimeout(this.timer); this.timer = null; }
+    if (this.abandon !== null) { clearTimeout(this.abandon); this.abandon = null; }
+    if (this.checkTimer !== null) { clearTimeout(this.checkTimer); this.checkTimer = null; }
+    const a = this.attempt; this.attempt = null;
+    if (a) { try { a.close(); } catch { /* ignore */ } }
+  }
+
+  private schedule(): void {
+    if (this.stopped || this.timer !== null || this.attempt || this.checking) return;
+    const wait = this.delay;
+    this.delay = Math.min(wait * 2, RETRY_MAX_MS);
+    this.timer = setTimeout(() => { this.timer = null; this.try(); }, wait);
+  }
+
+  private try(): void {
+    if (this.stopped || this.attempt) return;
+    const link = this.h.open();
+    this.attempt = link;
+    let settled = false;
+    const finish = (): boolean => {
+      if (settled) return false;
+      settled = true;
+      if (this.abandon !== null) { clearTimeout(this.abandon); this.abandon = null; }
+      if (this.attempt === link) this.attempt = null;
+      return true;
+    };
+    const failed = (): void => { if (finish() && !this.stopped) void this.check(); };
+    const off = link.onClose(failed);
+    this.abandon = setTimeout(() => { this.abandon = null; if (!settled) { failed(); try { link.close(); } catch { /* ignore */ } } }, ATTEMPT_TIMEOUT_MS);
+    link.ready.then(() => {
+      if (!finish()) return;
+      off();
+      if (this.stopped) { try { link.close(); } catch { /* ignore */ } return; }
+      this.h.attach(link);
+      this.watch(link);
+    }, failed);
+  }
+
+  private async check(): Promise<void> {
+    this.checking = true;
+    let listed = true;
+    try {
+      listed = await Promise.race([
+        this.h.exists(),
+        new Promise<boolean>((res) => { this.checkTimer = setTimeout(() => res(true), ATTEMPT_TIMEOUT_MS); }),
+      ]);
+    } catch { listed = true; }
+    if (this.checkTimer !== null) { clearTimeout(this.checkTimer); this.checkTimer = null; }
+    this.checking = false;
+    if (this.stopped) return;
+    if (!listed) { this.stop(); this.h.gone(); return; }
+    this.schedule();
+  }
+}
+
 export class LiveSession {
   readonly term: Terminal;
   readonly fit = new FitAddon();
@@ -123,6 +234,13 @@ export class LiveSession {
   ended = false;
   exitCode: number | null = null;
   private offs: (() => void)[] = [];
+  /** Listeners on the current link only; replaced when the session reattaches. */
+  private connOffs: (() => void)[] = [];
+  private reconnector: Reconnector | null = null;
+  private offline = false;
+  /** The reattached link whose replay is still being waited for; the only link that may end the offline state. */
+  private settling: { link: PtyLink; grace: ReturnType<typeof setTimeout> | null } | null = null;
+  private notice: HTMLDivElement | null = null;
   private settings: TermSettings;
   private visible = false;
   private dark: boolean;
@@ -256,7 +374,7 @@ export class LiveSession {
   setScheme(id: SchemeId): void { this.scheme = id; this.setTheme(this.dark); }
 
   /** Write raw input as if typed (broadcast from another pane, snippets). */
-  type(data: string): void { if (!this.ended && data) this.conn?.send(data); }
+  type(data: string): void { if (!this.ended && !this.offline && data) this.conn?.send(data); }
 
   /** All of the scrollback as plain text (for export). */
   fullText(): string { return bufferTail(this.term.buffer.active, this.term.buffer.active.length); }
@@ -339,22 +457,107 @@ export class LiveSession {
   /** Clear the screen and the scrollback, keeping the current prompt line. */
   clear(): void { this.term.clear(); this.search.clearDecorations(); }
 
-  /** Connect the output/input streams. The host replays scrollback to a new connection, so this works for reattach too. */
-  bind(id: string, conn: PtyLink): void {
-    this.id = id; this.conn = conn;
-    const d = this.term.onData((s) => { conn.send(s); this.track(s); this.o.hooks.onInput?.(s, this.id); });
-    const b = this.term.onBinary((s) => conn.send(Uint8Array.from(s, (c) => c.charCodeAt(0))));
-    const r = this.term.onResize(({ cols, rows }) => conn.resize(cols, rows));
+  /**
+   * Connect the output/input streams. The host replays scrollback to a new connection, so this works for reattach too.
+   * With `recover`, a connection that is lost (as opposed to ended) is reopened by itself until the session is closed.
+   */
+  bind(id: string, conn: PtyLink, recover?: { open(): PtyLink; exists(): Promise<boolean> }): void {
+    this.id = id;
+    const d = this.term.onData((s) => { if (this.offline) return; this.conn?.send(s); this.track(s); this.o.hooks.onInput?.(s, this.id); });
+    const b = this.term.onBinary((s) => { if (!this.offline) this.conn?.send(Uint8Array.from(s, (c) => c.charCodeAt(0))); });
+    const r = this.term.onResize(({ cols, rows }) => this.conn?.resize(cols, rows));
     this.offs.push(() => d.dispose(), () => b.dispose(), () => r.dispose());
+    this.wire(conn, false);
+    if (recover) {
+      this.reconnector = new Reconnector({
+        open: recover.open,
+        exists: recover.exists,
+        lost: () => { this.cancelSettling(); this.offline = true; this.showNotice("Reconnecting…"); },
+        attach: (link) => this.reattach(link),
+        gone: () => this.finish(null, "This session ended while disconnected."),
+      });
+      this.reconnector.watch(conn);
+    }
+  }
+
+  /** Swap in a new link to the same session. The host replays scrollback on it; the screen is replaced by the replay. */
+  reattach(link: PtyLink): void {
+    const old = this.conn;
+    this.wire(link, true);
+    if (old && old !== link) old.close();
+  }
+
+  private wire(conn: PtyLink, replaced: boolean): void {
+    this.connOffs.forEach((f) => { try { f(); } catch { /* ignore */ } });
+    this.connOffs = [];
+    this.conn = conn;
+    let replay = replaced;
+    // The first message of a new link ends the "Reconnecting…" state once it has been applied (so the person sees the
+    // replayed screen before the notice goes and before keys are sent again). A live session with no scrollback sends
+    // no data frame at all (ws.rs sends only the flow `hello`, which this class cannot see), so after `REPLAY_GRACE_MS`
+    // with nothing received the link counts as settled; an `exit` inside that window is "ended while disconnected".
+    let fresh = replaced; // nothing but possibly a hello has arrived: an exit now is the first message
+    this.cancelSettling();
+    if (replaced) {
+      const st: NonNullable<LiveSession["settling"]> = { link: conn, grace: null };
+      st.grace = setTimeout(() => { st.grace = null; fresh = false; this.settle(conn); }, REPLAY_GRACE_MS);
+      this.settling = st;
+    }
     // xterm queues writes and parses them in time slices; the callback fires once a chunk is parsed, which is when the
     // host may send more (conn.processed → ack). Nothing else runs per chunk.
-    this.offs.push(conn.onData((bytes) => this.term.write(bytes, () => conn.processed(bytes.length))));
-    this.offs.push(conn.onExit((code) => {
-      this.ended = true; this.exitCode = code;
-      this.term.write(`\r\n\x1b[2m[process exited${code !== null ? ` with code ${code}` : ""}]\x1b[0m\r\n`);
-      this.o.hooks.onExit(code, this.id);
+    this.connOffs.push(conn.onData((bytes) => {
+      // Only once the replay really arrives is the old screen dropped, so a person keeps it while disconnected.
+      if (replay) { replay = false; this.term.reset(); this.search.clearDecorations(); }
+      fresh = false;
+      // Data is arriving: the grace period (for an empty replay) is over, and only the parsed write ends the notice.
+      if (this.settling?.link === conn && this.settling.grace !== null) { clearTimeout(this.settling.grace); this.settling.grace = null; }
+      this.term.write(bytes, () => { conn.processed(bytes.length); this.settle(conn); });
+    }));
+    this.connOffs.push(conn.onExit((code) => {
+      this.finish(code, fresh ? "This session ended while disconnected." : null);
     }));
     conn.ready.then(() => { this.safeFit(); conn.resize(this.term.cols, this.term.rows); }).catch(() => {});
+  }
+
+  /** Drop the wait for a replay (its timer too); used when its link is lost, replaced or the session is over. */
+  private cancelSettling(): void {
+    if (this.settling?.grace != null) clearTimeout(this.settling.grace);
+    this.settling = null;
+  }
+
+  /** The one place that ends "Reconnecting…" and accepts keys again, and only for the link still being waited on. */
+  private settle(link: PtyLink): void {
+    if (this.settling?.link !== link || this.conn !== link) return;
+    this.cancelSettling();
+    this.offline = false;
+    this.showNotice(null);
+  }
+
+  /** The shell is over: a notice in the screen's own text, and the tab is told. */
+  private finish(code: number | null, message: string | null): void {
+    this.cancelSettling();
+    this.reconnector?.stop();
+    this.showNotice(null);
+    this.offline = false;
+    if (this.ended) return;
+    this.ended = true; this.exitCode = code;
+    const text = message ?? `process exited${code !== null ? ` with code ${code}` : ""}`;
+    this.term.write(`\r\n\x1b[2m[${text}]\x1b[0m\r\n`);
+    this.o.hooks.onExit(code, this.id);
+  }
+
+  /** One line over the bottom of the screen; its text is set as text, never as markup. `null` removes it. */
+  private showNotice(text: string | null): void {
+    if (text === null) { this.notice?.remove(); this.notice = null; return; }
+    if (!this.notice) {
+      const n = document.createElement("div");
+      n.className = "reconnect-notice";
+      n.setAttribute("role", "status");
+      n.style.cssText = "position:absolute;left:0;right:0;bottom:0;padding:2px 12px;font-size:12px;opacity:.85;pointer-events:none;background:var(--surface,rgba(0,0,0,.6));color:var(--muted,inherit)";
+      this.el.appendChild(n);
+      this.notice = n;
+    }
+    this.notice.textContent = text;
   }
 
   safeFit(): void {
@@ -423,6 +626,10 @@ export class LiveSession {
     this.scheduleFit.cancel();
     this.offs.forEach((f) => { try { f(); } catch { /* ignore */ } });
     this.offs = [];
+    this.cancelSettling();
+    this.reconnector?.stop();
+    this.connOffs.forEach((f) => { try { f(); } catch { /* ignore */ } });
+    this.connOffs = [];
     this.conn?.close();
     this.renderer.dispose();
     this.term.dispose();
