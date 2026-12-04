@@ -92,6 +92,8 @@ export interface Manifest {
    * data is in is refused, and an older install elsewhere does not open until updated. See developer/manifest.md § Moving your
    * data to a new shape. */
   dataVersion?: number;
+  /** Supported Mini versions (Rust semver requirement). */
+  hostApi?: string;
   /** Settings org admins configure for the app (org → workspace → project); see PORTAL_API § App configuration. */
   orgSettings?: OrgSettingDef[];
   /** Widgets for the Dashboard (CONTRACT § 3.7). */

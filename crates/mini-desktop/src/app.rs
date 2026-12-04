@@ -624,10 +624,11 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
                 s.register("palette", palette_accel);
                 native.resize_main();
                 // The pop-outs that were open in this workspace at the last quit come back.
+                let reopen = finisher.running.as_ref().is_some_and(|host| host.reopen_windows_and_tabs());
                 if let Some(ws) = &launch_workspace {
-                    native.set_pop_workspace(target, ws);
+                    native.set_pop_workspace(target, ws, reopen);
                 }
-                native.restore_pops(target);
+                native.restore_pops(target, reopen);
                 // The main window (on local until then) goes back to its remembered environment in the background.
                 native.start_main_restore();
             }
@@ -1051,7 +1052,7 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
                 native.sync_island(target);
                 bgrt.apply(snap);
             }
-            Event::UserEvent(UserEvent::WorkspaceChanged(ws)) => native.set_pop_workspace(target, &ws),
+            Event::UserEvent(UserEvent::WorkspaceChanged(ws)) => native.set_pop_workspace(target, &ws, finisher.running.as_ref().is_some_and(|host| host.reopen_windows_and_tabs())),
             Event::UserEvent(UserEvent::OpenRequest) => bgrt.open(&native, target),
             // macOS: the app was opened again (Spotlight, Launchpad, the Dock) while it had no window on screen.
             #[cfg(target_os = "macos")]

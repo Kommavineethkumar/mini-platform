@@ -728,6 +728,10 @@ pub fn router(state: PortalState) -> Router {
 
     Router::new()
         .route("/", get(crate::relay::landing))
+        .route("/invite/{token}", get(crate::invite_page::landing)
+            .route_layer(middleware::from_fn_with_state((state.clone(), Class::InvitePreview), rate_limit))
+            .layer(middleware::map_response(crate::invite_page::private_response)))
+        .route("/invite/assets/app.js", get(crate::invite_page::script))
         .nest("/portal/v1", api)
         .merge(crate::relay::ui_routes())
         .merge(crate::review_page::routes())

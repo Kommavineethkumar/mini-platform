@@ -31,6 +31,10 @@ fn bad(msg: impl Into<String>) -> MiniError {
 
 /// Verify archive structure and the manifest. Does not touch disk.
 pub fn parse_package(bytes: Vec<u8>) -> MiniResult<ParsedPackage> {
+    parse_package_manifest(bytes).map(|(pkg, _)| pkg)
+}
+
+pub(crate) fn parse_package_manifest(bytes: Vec<u8>) -> MiniResult<(ParsedPackage, Vec<u8>)> {
     if bytes.len() > MAX_PACKAGE_BYTES {
         return Err(bad("Package is larger than 50 MB."));
     }
@@ -109,8 +113,34 @@ pub fn parse_package(bytes: Vec<u8>) -> MiniResult<ParsedPackage> {
     // The syntax of `minHost` and `maxHost` only. Whether this Mini is inside the range is `check_host_range`, called by the install,
     // update and link entries: publishing and `mini app check` must work for an app aimed at another Mini.
     manifest.host_range()?;
+    if let Some(range) = &manifest.host_api {
+        parse_host_api(range)?;
+    }
     let sha256 = sha256_hex(&bytes);
-    Ok(ParsedPackage { manifest, sha256, bytes })
+    Ok((ParsedPackage { manifest, sha256, bytes }, raw))
+}
+
+fn parse_host_api(range: &str) -> MiniResult<semver::VersionReq> {
+    semver::VersionReq::parse(range)
+        .map_err(|_| bad(format!("Invalid hostApi requirement '{range}'. Use a semver requirement.")))
+}
+
+fn check_host_api(range: &str, version: &semver::Version) -> MiniResult<()> {
+    if !parse_host_api(range)?.matches(version) {
+        return Err(bad(format!("This app supports Mini {range}; this is Mini {version}.")));
+    }
+    Ok(())
+}
+
+pub(crate) fn check_manifest_fields(raw: &[u8], source: &str) -> MiniResult<()> {
+    if !is_first_party_source(source) {
+        let fields: std::collections::BTreeMap<String, serde::de::IgnoredAny> =
+            serde_json::from_slice(raw).map_err(|e| bad(format!("manifest.json is not valid: {e}")))?;
+        if let Some(field) = fields.keys().find(|k| !mini_contract::schema::KNOWN_FIELDS.contains(&k.as_str())) {
+            return Err(bad(format!("Unknown top-level manifest field '{field}'.")));
+        }
+    }
+    Ok(())
 }
 
 /// The one check of the Mini versions an app declares (`minHost` and `maxHost`, both inclusive, by semver precedence: build
@@ -119,6 +149,12 @@ pub fn parse_package(bytes: Vec<u8>) -> MiniResult<ParsedPackage> {
 /// The message names the app, the range it declares and this Mini, and nothing has been written when it fires.
 pub fn check_host_range(manifest: &Manifest, host: &str) -> MiniResult<()> {
     let (min, max) = manifest.host_range()?;
+    if let Some(range) = &manifest.host_api {
+        parse_host_api(range)?;
+        if let Ok(version) = semver::Version::parse(host) {
+            check_host_api(range, &version)?;
+        }
+    }
     if min.is_none() && max.is_none() {
         return Ok(());
     }
@@ -926,10 +962,11 @@ pub fn begin_install_with_options(
     auto_accept: bool,
     options: InstallOptions,
 ) -> MiniResult<InstallOutcome> {
-    let pkg = parse_package(bytes)?;
+    let (pkg, raw) = parse_package_manifest(bytes)?;
     check_host_range(&pkg.manifest, env!("CARGO_PKG_VERSION"))?;
     let trusted_bundle = options.trust_first_party && source == "local" && is_bundled_package(&pkg.sha256);
     let source = &resolve_source(state, &pkg, source);
+    check_manifest_fields(&raw, source)?;
     check_namespace_in(state, &pkg.manifest, source, false)?;
     check_action_ids(state, &pkg.manifest)?;
     let replaces = takeover_of(state, &pkg.manifest, source)?;
@@ -1577,6 +1614,9 @@ fn app_settings_inner(state: &HostState, app: &InstalledApp, mask_secrets: bool)
             out.insert(def.key.clone(), v);
         }
     }
+    if app.id == "dev.mini.editor" {
+        out.insert(crate::REOPEN_SETTING.into(), json!(crate::reopen_windows_and_tabs(state)?));
+    }
     Ok(Value::Object(out))
 }
 
@@ -1736,6 +1776,59 @@ mod sweep_tests {
         assert_eq!(sweep_step(Ok(3), Sweep::Report, "a", "x").unwrap(), 3);
     }
 }
+#[cfg(test)]
+mod host_api_merge_tests {
+    use super::*;
+    use std::io::Write;
+
+    fn manifest(version: &str, range: &str) -> Value {
+        json!({"schema":"mini.app/v1", "id":"dev.test.hostapi", "name":"Host API", "version":version,
+            "publisher":{"id":"test", "name":"Test"}, "entry":{"ui":"index.html"},
+            "views":[{"id":"main", "title":"Main", "slots":["pane"]}], "hostApi":range})
+    }
+
+    fn package(version: &str, range: &str) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        {
+            let mut zip = zip::ZipWriter::new(Cursor::new(&mut bytes));
+            let opts = zip::write::SimpleFileOptions::default();
+            zip.start_file("manifest.json", opts).unwrap();
+            zip.write_all(manifest(version, range).to_string().as_bytes()).unwrap();
+            zip.start_file("index.html", opts).unwrap();
+            zip.write_all(b"screen").unwrap();
+            zip.finish().unwrap();
+        }
+        bytes
+    }
+
+    #[test]
+    fn parser_checks_syntax_without_enforcing_host() {
+        assert!(parse_package(package("1.0.0", ">=99.0.0")).is_ok());
+        assert!(parse_package(package("1.0.0", "banana")).is_err());
+    }
+
+    #[test]
+    fn install_update_refresh_and_dev_link_enforce_host_api() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).ui_dir(None).build().unwrap();
+        let state = &host.state;
+        let scope = Scope { kind: ScopeKind::User, id: None };
+        let incompatible = package("1.0.0", ">=99.0.0");
+        let expected = format!("This app supports Mini >=99.0.0; this is Mini {}.", env!("CARGO_PKG_VERSION"));
+        assert_eq!(begin_install(state, incompatible.clone(), scope.clone(), "local", false, true).err().unwrap().message, expected);
+        let InstallOutcome::Installed(app) = begin_install(state, package("1.0.0", ">=0.1.1-beta.1"), scope.clone(), "local", false, true).unwrap() else { panic!("install") };
+        assert_eq!(crate::updates::begin_update(state, package("2.0.0", ">=99.0.0"), scope.clone(), "local", false).err().unwrap().message, expected);
+        assert!(refresh_one(state, *app, incompatible).is_none());
+        let folder = dir.path().join("dev");
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(folder.join("manifest.json"), manifest("2.0.0", ">=99.0.0").to_string()).unwrap();
+        assert_eq!(dev_link(state, &folder).unwrap_err().message, expected);
+        std::fs::write(folder.join("manifest.json"), manifest("2.0.0", "banana").to_string()).unwrap();
+        assert_eq!(dev_link(state, &folder).unwrap_err().message, "Invalid hostApi requirement 'banana'. Use a semver requirement.");
+        assert_eq!(state.store.app_get("dev.test.hostapi", &scope).unwrap().unwrap().version, "1.0.0");
+    }
+}
+
 #[cfg(test)]
 mod host_range_tests;
 #[cfg(test)]

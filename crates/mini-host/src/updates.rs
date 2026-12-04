@@ -14,13 +14,13 @@ use crate::apps;
 use crate::state::{HostState, PendingReview, S};
 use crate::{policy, portal};
 use mini_contract::{new_id, now_ms, Actor, Context, ErrorCode, Event, Grant, InstalledApp, MiniError, MiniResult, Scope, AUTO_GRANTED};
+pub(crate) use mini_store::PROBATION_NS;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
 pub const POLICY_NS: &str = "core:update-policy";
 const SEEN_NS: &str = "core:update-seen";
 const HISTORY_NS: &str = "core:update-history";
-pub(crate) const PROBATION_NS: &str = "core:update-probation";
 const ROLLOUT_ROLLBACK_NS: &str = "core:rollout-rollback";
 const ERROR_NS: &str = "core:update-error";
 
@@ -546,7 +546,8 @@ pub enum UpdateOutcome {
 /// Install the new package over the installed one in `scope`, or open the review when it adds permissions.
 /// `auto`: the host is updating on its own (`auto-safe`): an update that needs the review is never installed.
 pub fn begin_update(state: &HostState, bytes: Vec<u8>, scope: Scope, source: &str, auto: bool) -> MiniResult<UpdateOutcome> {
-    let pkg = apps::parse_package(bytes)?;
+    let (pkg, raw) = apps::parse_package_manifest(bytes)?;
+    apps::check_manifest_fields(&raw, source)?;
     apps::check_host_range(&pkg.manifest, env!("CARGO_PKG_VERSION"))?;
     // Mini's namespace only updates from a first-party source, whatever the package says about its publisher.
     apps::check_namespace(&pkg.manifest, source, true)?;
@@ -747,7 +748,7 @@ fn last_error(state: &HostState, app_id: &str) -> Option<Value> {
     state.store.kv_get(ERROR_NS, app_id).ok().flatten()
 }
 
-fn probation_key(app_id: &str, scope: &Scope) -> String {
+pub(crate) fn probation_key(app_id: &str, scope: &Scope) -> String {
     format!("{app_id}|{}", apps::scope_label(scope))
 }
 
@@ -872,10 +873,10 @@ fn probation_list(state: &HostState) -> Vec<Value> {
 }
 
 /// End probation; portal workspace updates retain their snapshot for rollout rollback.
-fn finalise(state: &HostState, key: &str, rec: &Value) {
+fn finalise(state: &HostState, key: &str, rec: &Value) -> MiniResult<()> {
     if let Ok(prev) = serde_json::from_value::<InstalledApp>(rec["previous"].clone()) {
         if prev.source.starts_with("portal:") && prev.scope.kind == mini_contract::ScopeKind::Workspace && retain_rollout_record(state, key, rec).is_err() {
-            return;
+            return Err(MiniError::internal("Could not retain rollout rollback record."));
         }
     }
     if matches!(state.store.kv_compare_exchange(PROBATION_NS, key, Some(rec), None), Ok(true)) {
@@ -883,6 +884,7 @@ fn finalise(state: &HostState, key: &str, rec: &Value) {
             apps::remove_unused_dir(state, std::path::Path::new(dir));
         }
     }
+    Ok(())
 }
 
 /// End probations older than a day.
@@ -898,7 +900,7 @@ pub fn sweep(state: &HostState, now: i64) {
     }
     for (k, r) in probation_records(state) {
         if now - r["at"].as_i64().unwrap_or(0) >= PROBATION_MS {
-            finalise(state, &k, &r);
+            let _ = finalise(state, &k, &r);
         }
     }
 }
@@ -955,9 +957,12 @@ fn rollback_locked(state: &HostState, failed: &InstalledApp, key: &str, rec: &Va
     // its worker calls have been stopped and its terminals asked to close all the same.
     let current_grants: Vec<Grant> = state.store.grant_list(Some(app_id))?.into_iter().filter(|g| &g.scope == scope).collect();
     let mut grants: Vec<Grant> = serde_json::from_value(rec["grants"].clone()).map_err(|_| MiniError::internal("The previous grants could not be read."))?;
+    let candidate_grants: Option<Vec<(String, String)>> = serde_json::from_value(rec["candidateGrants"].clone()).ok();
+    let matching_candidate = rec["sha256"].as_str() == Some(failed.sha256.as_str()) && rec["installedAt"].as_i64() == Some(failed.installed_at);
     for grant in &mut grants {
         let matches: Vec<_> = current_grants.iter().filter(|g| g.capability == grant.capability).collect();
-        if matches.is_empty() { grant.decision = mini_contract::RuleDecision::Deny; }
+        let removed_by_update = matching_candidate && candidate_grants.as_ref().is_some_and(|gs| !gs.iter().any(|(_, cap)| cap == &grant.capability));
+        if matches.is_empty() && !removed_by_update { grant.decision = mini_contract::RuleDecision::Deny; }
         for current in matches {
             if current.constraints != grant.constraints || current.decision == mini_contract::RuleDecision::Deny { grant.decision = mini_contract::RuleDecision::Deny; }
             else if current.decision == mini_contract::RuleDecision::Ask && grant.decision == mini_contract::RuleDecision::Allow { grant.decision = mini_contract::RuleDecision::Ask; }

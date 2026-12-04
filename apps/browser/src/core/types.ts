@@ -103,7 +103,7 @@ export const KV = {
   /** Tiny page thumbnails by tab (Stacks piles). */
   thumbs: "browser.thumbs",
   /** Remembered permission answers by origin. */
-  sitePerms: "browser.sitePerms",
+  sitePerms: "browser.sitePerms.v2",
   /** Recently closed tabs, newest first (B1b), for Shift+Cmd+T. Never from private or agent tabs. */
   closed: "browser.closed",
   /** The engine Mini browsed with when this view last looked (the host's core setting `browser.engine` is not readable by apps). */

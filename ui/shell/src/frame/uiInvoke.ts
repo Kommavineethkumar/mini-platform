@@ -3,7 +3,9 @@
 // and the next one is tried. Only when none handled it is a hidden instance of the handler view mounted.
 import type { Context, ErrorCode, MiniEvent } from "@mini/types";
 import { api, explain } from "../api/client";
-import { appById, contexts, focused, hiddenFrames, hooks, layout } from "../state/store";
+import { appById, contexts, focused, hiddenFrames, hooks, layout, openView } from "../state/store";
+import { columnSlots } from "../state/layout";
+import { visibleFrames } from "../state/frames";
 import { hiddenViewFor, isNoHandler, orderFrames } from "../state/uiFrames";
 import { callFrame, frameById, framesOf, waitReady, type FrameCtx } from "./bridge";
 
@@ -26,13 +28,16 @@ function locate(appId: string) {
 async function mountHidden(appId: string, viewId: string): Promise<{ ctx: FrameCtx | null; hiddenId: string }> {
   const id = `h_${Date.now().toString(36)}${++n}`;
   hiddenFrames.value = [...hiddenFrames.value, { id, appId, viewId }];
-  // The AppFrame registers itself after it mounts: poll briefly.
+  return { ctx: await readyFrame(id), hiddenId: id };
+}
+
+async function readyFrame(id: string, requireVisible = false): Promise<FrameCtx | null> {
   for (let i = 0; i < 160; i++) {
-    const c = frameById(id);
-    if (c) return { ctx: (await waitReady(c, 8000)) ? c : null, hiddenId: id };
+    const ctx = frameById(id);
+    if (ctx && (!requireVisible || visibleFrames.value.has(id))) return (await waitReady(ctx, 8000)) ? ctx : null;
     await new Promise((r) => setTimeout(r, 50));
   }
-  return { ctx: null, hiddenId: id };
+  return null;
 }
 
 type Meta = { actor?: unknown; context?: unknown };
@@ -51,6 +56,25 @@ async function answer(appId: string, action: string, input: unknown, task: strin
   const viewIds = views.map((v) => v.id);
   const handlerView = (app?.manifest.actions.find((a) => a.id === action) as { view?: string } | undefined)?.view;
   const opts = { handlerView, mainView: hiddenViewFor(viewIds), preferredInstance: focused.value?.appId === appId ? focused.value.id : undefined };
+  if (action === "editor.open.v1" && input && typeof input === "object" && "review" in input) {
+    if (!sameContext(contexts.value?.active, requested)) throw new Error("Open the action's workspace or project before running it.");
+    const viewId = hiddenViewFor(viewIds, handlerView);
+    const candidates = layout.value.items.filter((item) => item.appId === appId && item.viewId === viewId);
+    const visible = candidates.find((item) => item.id === opts.preferredInstance && visibleFrames.value.has(item.id))
+      ?? candidates.find((item) => visibleFrames.value.has(item.id));
+    // A pane already in a column may still be mounting when a second review arrives.
+    const pane = columnSlots(layout.value).find((item) => item?.appId === appId && item.viewId === viewId);
+    const id = visible?.id ?? pane?.id ?? openView({
+      appId, viewId, slot: "pane", placement: "beside",
+      newInstance: candidates.some((item) => item.slot === "pane"),
+    });
+    const ctx = id && await readyFrame(id, true);
+    if (!ctx || !visibleFrames.value.has(ctx.itemId)) throw new Error("The Editor review pane is not visible.");
+    if (!sameContext(ctx.context, requested)) throw new Error("The workspace changed before the app could run the action.");
+    const res = await callFrame(ctx, action, input, 30_000, task, meta);
+    if (!res.error && !visibleFrames.value.has(ctx.itemId)) throw new Error("The Editor review pane is no longer visible.");
+    return { res };
+  }
   const tried = new Set<string>();
   let refused: Answer | undefined;
   for (;;) {

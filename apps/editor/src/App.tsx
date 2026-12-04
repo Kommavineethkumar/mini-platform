@@ -256,7 +256,7 @@ export function App() {
     const seq = contextSeq.current;
     const before = tabsRef.current.length;
     try {
-      const s = await openTabs.load(wsRef.current); // host kv: async, may fail (then nothing is restored)
+      const s = await openTabs.load(wsRef.current, mini.settings?.["general.reopenWindowsAndTabs"] !== false); // host kv: async, may fail (then nothing is restored)
       if (!s || seq !== contextSeq.current) return;
       // Tabs the user opened while the read was out stay as they are, and in front.
       if (tabsRef.current.length > before) keepFront = true;

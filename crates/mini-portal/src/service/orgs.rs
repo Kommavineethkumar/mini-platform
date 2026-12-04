@@ -710,6 +710,9 @@ pub fn accept_invite(tx: &mut dyn Tx, user: &User, token: &str) -> MiniResult<Va
         let Some(ws) = tx.workspace_by_id(w)? else {
             continue;
         };
+        if replay && !perm::can(tx, user, Perm::ViewWorkspace, &Target::Workspace(ws.id.clone()))? {
+            continue;
+        }
         if !replay
             && tx
                 .scope_member_role(MemberScope::Workspace, &ws.id, &user.id)?
@@ -729,6 +732,9 @@ pub fn accept_invite(tx: &mut dyn Tx, user: &User, token: &str) -> MiniResult<Va
         let Some(p) = tx.project_by_id(p)?.filter(|p| p.org_id == org.id) else {
             continue;
         };
+        if replay && !perm::can(tx, user, Perm::ViewProject, &Target::Project(p.id.clone()))? {
+            continue;
+        }
         if !replay && tx.scope_member_role(MemberScope::Project, &p.id, &user.id)?.is_none() {
             tx.set_scope_member(MemberScope::Project, &p.id, &user.id, ProjectRole::Member.as_str())?;
         }
@@ -754,8 +760,12 @@ pub fn accept_invite(tx: &mut dyn Tx, user: &User, token: &str) -> MiniResult<Va
             json!({"role": member.role}),
         )?;
     }
-    let first_ws = inv.workspace_ids.first().cloned();
-    let installs = admin::effective_template(tx, user, &org.id, first_ws.as_deref())?;
+    let first_ws = if replay {
+        workspaces.first().and_then(|w| w["id"].as_str())
+    } else {
+        inv.workspace_ids.first().map(String::as_str)
+    };
+    let installs = admin::effective_template(tx, user, &org.id, first_ws)?;
     Ok(json!({
         "org": org_json(&org, Some(member.role)),
         "membership": {"role": member.role, "status": member.status, "joinedAt": member.joined_at},

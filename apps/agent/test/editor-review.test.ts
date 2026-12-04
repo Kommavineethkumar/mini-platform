@@ -80,6 +80,11 @@ describe("sendReviewToEditor", () => {
     expect(invoke).toHaveBeenCalledWith("editor.open.v1", { path: "notes.md", review: { id: "change-set:1", runId: "run-1", path: "notes.md", diff: DIFF } });
   });
 
+  it.each(["hidden", "queued", undefined])("requires an explicit display confirmation (%s)", async (status) => {
+    expect(await sendReviewToEditor(ctl(async () => ({ status: "ok", output: { review: status } })), review))
+      .toEqual({ ok: false, error: expect.stringContaining("did not confirm") });
+  });
+
   it("reports a duplicate", async () => {
     expect(await sendReviewToEditor(ctl(async () => ({ status: "ok", output: { review: "duplicate" } })), review)).toEqual({ ok: true, status: "duplicate" });
   });

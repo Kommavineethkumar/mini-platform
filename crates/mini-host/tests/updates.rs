@@ -4,16 +4,17 @@
 //! hours and never adds a permission; the organisation's `apps.autoUpdate` and pins override the person; a version that cannot
 //! start is not installed (or is rolled back); a package with too many or too large screenshots is refused.
 
+use mini_host::{HostBuilder, RunningHost};
+use serde_json::{json, Value};
 use axum::extract::Path as AxPath;
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::routing::get;
 use axum::{Json, Router};
-use mini_host::{HostBuilder, RunningHost};
-use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
+use std::sync::Mutex;
 use std::io::Write;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 
 const ID: &str = "dev.test.board";
@@ -414,6 +415,18 @@ async fn the_organisation_policy_and_pins_override_the_person() {
 }
 
 // ---------------------------------------------------------------- rollback
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn rollback_restores_grant_removed_by_candidate() {
+    let t = T::start().await;
+    t.install("1.0.0").await;
+    assert_eq!(T::grant(&t.app().await, "net.fetch").as_deref(), Some("allow"));
+    t.publish(package("1.0.1", json!([{"id": "storage.kv"}]), "export default {};", &[]));
+    assert_eq!(t.sh("POST", &format!("/api/v1/apps/{ID}/update"), Some(json!({}))).await.0, 200);
+    assert_eq!(T::grant(&t.app().await, "net.fetch"), None);
+    assert_eq!(t.failed_to_start().await.0, 200);
+    assert_eq!(T::grant(&t.app().await, "net.fetch").as_deref(), Some("allow"));
+}
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_version_that_cannot_start_is_not_installed_and_one_that_fails_later_is_rolled_back() {

@@ -335,6 +335,10 @@
       "maxItems": 16,
       "type": "array"
     },
+    "hostApi": {
+      "description": "Supported Mini versions (Rust semver requirement).",
+      "type": "string"
+    },
     "icon": {
       "description": "Path of a 16-pixel-grid stroke icon inside the package, for example icon.svg.",
       "type": "string"
