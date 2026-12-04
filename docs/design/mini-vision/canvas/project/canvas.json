@@ -40,7 +40,7 @@
       "x": 0,
       "y": 0,
       "w": 1440,
-      "h": 1672,
+      "h": 1862,
       "title": "Shell",
       "page": "concepts"
     },
@@ -48,7 +48,7 @@
       "x": 1520,
       "y": 0,
       "w": 1440,
-      "h": 1194,
+      "h": 1384,
       "title": "Sidebar",
       "page": "concepts"
     },
@@ -56,21 +56,21 @@
       "x": 3040,
       "y": 0,
       "w": 1440,
-      "h": 1194,
+      "h": 1384,
       "title": "Start",
       "page": "concepts"
     },
     "concepts/Agent.dc.html": {
       "x": 0,
-      "y": 1792,
+      "y": 1982,
       "w": 1440,
-      "h": 1672,
+      "h": 1862,
       "title": "Agent",
       "page": "concepts"
     },
     "concepts/Command.dc.html": {
       "x": 1520,
-      "y": 1792,
+      "y": 1982,
       "w": 1440,
       "h": 1672,
       "title": "Command",
@@ -78,47 +78,47 @@
     },
     "concepts/Browse.dc.html": {
       "x": 3040,
-      "y": 1792,
+      "y": 1982,
       "w": 1440,
-      "h": 1672,
+      "h": 1862,
       "title": "Browse",
       "page": "concepts"
     },
     "concepts/Apps.dc.html": {
       "x": 0,
-      "y": 3584,
+      "y": 3964,
       "w": 1440,
-      "h": 1672,
+      "h": 1862,
       "title": "Apps",
       "page": "concepts"
     },
     "concepts/Portal.dc.html": {
       "x": 1520,
-      "y": 3584,
+      "y": 3964,
       "w": 1440,
-      "h": 1194,
+      "h": 1384,
       "title": "Portal",
       "page": "concepts"
     },
     "concepts/Settings.dc.html": {
       "x": 3040,
-      "y": 3584,
+      "y": 3964,
       "w": 1440,
-      "h": 1194,
+      "h": 1820,
       "title": "Settings",
       "page": "concepts"
     },
     "concepts/Beyond.dc.html": {
       "x": 0,
-      "y": 5376,
+      "y": 5946,
       "w": 1440,
-      "h": 2210,
+      "h": 2646,
       "title": "Beyond",
       "page": "concepts"
     },
     "concepts/Specs.dc.html": {
       "x": 1520,
-      "y": 5376,
+      "y": 5946,
       "w": 1440,
       "h": 2539,
       "title": "Specs",
@@ -356,7 +356,7 @@
     },
     "n_beyond": {
       "x": 0,
-      "y": 5153,
+      "y": 5723,
       "text": "Beyond the nine areas, and the build specs",
       "kind": "title1",
       "maxW": 2960,
