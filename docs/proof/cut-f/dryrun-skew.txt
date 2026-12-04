@@ -1,0 +1,24 @@
+docker build -f /workspace/mini-platform/packaging/docker/Dockerfile --target runtime --build-arg BIN_SOURCE=prebuilt --build-arg RUNTIME_BASE=ubuntu:24.04 -t mini-d4-cd39ab3be8c4:old /tmp/cut-f-plan/skew/drill/build-old
+docker build -f /workspace/mini-platform/packaging/docker/Dockerfile --target runtime --build-arg BIN_SOURCE=prebuilt --build-arg RUNTIME_BASE=ubuntu:24.04 -t mini-d4-cd39ab3be8c4:new /tmp/cut-f-plan/skew/drill/build-new
+docker network create mini-d4-cd39ab3be8c4
+docker create --name mini-d4-cd39ab3be8c4-proxy --network mini-d4-cd39ab3be8c4 -p 127.0.0.1:7504:443 -v /tmp/cut-f-plan/skew/drill/Caddyfile:/etc/caddy/Caddyfile:ro -v /tmp/cut-f-plan/skew/drill/leaf.pem:/tls/leaf.pem:ro -v /tmp/cut-f-plan/skew/drill/leaf.key:/tls/leaf.key:ro caddy:2.8-alpine
+docker start mini-d4-cd39ab3be8c4-proxy
+Portal TLS https://portal.mini.test:7504; OLD host plain-HTTP side port http://127.0.0.1:7490
+docker create --name mini-d4-cd39ab3be8c4-portal --network mini-d4-cd39ab3be8c4 --network-alias portal --user 1000:1000 -p 127.0.0.1:7490:7420 -v /tmp/cut-f-plan/skew/drill/data:/data -e MINI_PORTAL_PUBLIC_URL=https://portal.mini.test:7504 mini-d4-cd39ab3be8c4:old --closed
+docker start mini-d4-cd39ab3be8c4-portal
+docker inspect -f '{{.State.Status}}' mini-d4-cd39ab3be8c4-portal
+docker logs mini-d4-cd39ab3be8c4-portal
+docker stop --signal SIGINT mini-d4-cd39ab3be8c4-portal
+docker logs mini-d4-cd39ab3be8c4-portal
+docker rm -fv mini-d4-cd39ab3be8c4-portal
+Portal TLS https://portal.mini.test:7504; OLD host plain-HTTP side port http://127.0.0.1:7490
+docker create --name mini-d4-cd39ab3be8c4-portal --network mini-d4-cd39ab3be8c4 --network-alias portal --user 1000:1000 -p 127.0.0.1:7490:7420 -v /tmp/cut-f-plan/skew/drill/data:/data -e MINI_PORTAL_PUBLIC_URL=https://portal.mini.test:7504 mini-d4-cd39ab3be8c4:new --closed
+docker start mini-d4-cd39ab3be8c4-portal
+docker inspect -f '{{.State.Status}}' mini-d4-cd39ab3be8c4-portal
+docker logs mini-d4-cd39ab3be8c4-portal
+docker stop --signal SIGINT mini-d4-cd39ab3be8c4-portal
+docker logs mini-d4-cd39ab3be8c4-portal
+docker rm -fv mini-d4-cd39ab3be8c4-portal
+docker logs mini-d4-cd39ab3be8c4-proxy
+docker rm -fv mini-d4-cd39ab3be8c4-proxy
+docker network rm mini-d4-cd39ab3be8c4

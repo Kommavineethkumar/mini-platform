@@ -4,6 +4,8 @@
 
 Base path `/portal/v1`. Auth: `Authorization: Bearer <portal token>` (from login). Errors as CONTRACT.md § 8. Every mutating call writes an audit row.
 
+Set `MINI_PORTAL_CA_FILE` on the host to a PEM file containing one or more private CA certificates to trust alongside the default roots for Portal connections, including event streams. Browser traffic uses its own trust settings. Restart the host after changing the file or its path.
+
 ## Roles
 
 * Portal: `operator` (first user; approves public listings, manages orgs on hosted servers).
@@ -100,6 +102,8 @@ Single objects are wrapped under their name and lists under the plural name; the
 | `GET /admin/health/export` (operator only) | the health report plus `{kind: "portal-health-export", redacted: true, portalVersion, note}`; state and times only, no transcript, secret, member or organisation data; never sent anywhere automatically |
 
 The invite `token` and `url` are returned **once**, by `POST /orgs/{o}/invites`; later reads (`GET …/invites`) never include them.
+
+Opening `/invite/{token}` previews the invited organization and workspaces. The recipient can register there or sign in with an existing account to accept, then use **Settings → Accounts and organisations → Connect a portal → Sign in** in Mini. Forward both the invite page (including its assets) and Portal API through the public reverse proxy, and omit invite URLs from proxy access logs.
 
 Org join policy (`invite_only`, `domain_auto_join`, `domain_request`) and SSO provider metadata (OIDC/SAML configuration; full OAuth redirect handshake remains external) are managed at `GET/PUT /orgs/{o}/access` (§ Org access & SSO). First-time sign-up without an invite is `POST /auth/register` without `inviteToken` (open on a self-serve portal, refused when `MINI_PORTAL_CLOSED=1`; the first user becomes the operator).
 

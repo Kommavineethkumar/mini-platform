@@ -82,14 +82,16 @@ export const grantFor = (tabId: string, origin: string, permission: string) => {
 export const clearPermits = () => { permits.value = {}; };
 export const dropExpiredPrompts = (now = Date.now()) => { const next = dropExpired(prompts.value, now); if (next !== prompts.value) prompts.value = next; };
 export const dropTabPrompts = (tabId: string) => { if (prompts.value.some((p) => p.tabId === tabId)) prompts.value = dropForTab(prompts.value, tabId); };
-export const rememberedAnswer = (origin: string, permission: string) => remembered(sitePerms.value, origin, permission);
-export function rememberAnswer(origin: string, permission: string, decision: "allow" | "deny") {
-  sitePerms.value = remember(sitePerms.value, origin, permission, decision);
+// Personal entries use the origin. Project entries use an unambiguous (profile, origin) pair.
+export const permissionSiteKey = (origin: string, profile?: string) => profile ? JSON.stringify([profile, origin]) : origin;
+export const rememberedAnswer = (origin: string, permission: string, profile?: string) => remembered(sitePerms.value, permissionSiteKey(origin, profile), permission);
+export function rememberAnswer(origin: string, permission: string, decision: "allow" | "deny", profile?: string) {
+  sitePerms.value = remember(sitePerms.value, permissionSiteKey(origin, profile), permission, decision);
   void mini.kv.set(KV.sitePerms, sitePerms.value).catch(() => {});
 }
 /** Take back one remembered answer; the page is asked again next time. */
-export function forgetAnswer(origin: string, permission: string) {
-  sitePerms.value = forgetOne(sitePerms.value, origin, permission);
+export function forgetAnswer(origin: string, permission: string, profile?: string) {
+  sitePerms.value = forgetOne(sitePerms.value, permissionSiteKey(origin, profile), permission);
   void mini.kv.set(KV.sitePerms, sitePerms.value).catch(() => {});
 }
 export async function loadSitePerms() {

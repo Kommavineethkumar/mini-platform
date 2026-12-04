@@ -6,6 +6,8 @@
 //! `(account, org)`, keeps the cursor, and turns what it reads into host events (`portal.event`, `portal.invalidate`, ...) so the
 //! shell and the team apps stay live. [`spawn_event_sync`] runs it for every connected org in the background.
 
+mod tls;
+
 use crate::apps;
 use crate::backends::portal_token_item;
 use crate::state::{random_token, S};
@@ -96,18 +98,16 @@ impl PortalResponse {
 pub const STATUS_PENDING: &str = "pending_approval";
 
 /// Pooled clients: a fresh `ureq::Agent` per call would rebuild its connection / TLS pool every time.
-fn agent() -> ureq::Agent {
-    static AGENT: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
-    AGENT
-        .get_or_init(|| ureq::Agent::config_builder().http_status_as_error(false).timeout_global(Some(Duration::from_secs(30))).build().into())
-        .clone()
+fn agent() -> MiniResult<ureq::Agent> {
+    static AGENT: OnceLock<MiniResult<ureq::Agent>> = OnceLock::new();
+    AGENT.get_or_init(|| tls::build_agent(ureq::Agent::config_builder()
+        .http_status_as_error(false).timeout_global(Some(Duration::from_secs(30))).build())).clone()
 }
 
-fn sse_agent() -> ureq::Agent {
-    static AGENT: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
-    AGENT
-        .get_or_init(|| ureq::Agent::config_builder().http_status_as_error(false).timeout_connect(Some(Duration::from_secs(30))).build().into())
-        .clone()
+fn sse_agent() -> MiniResult<ureq::Agent> {
+    static AGENT: OnceLock<MiniResult<ureq::Agent>> = OnceLock::new();
+    AGENT.get_or_init(|| tls::build_agent(ureq::Agent::config_builder()
+        .http_status_as_error(false).timeout_connect(Some(Duration::from_secs(30))).build())).clone()
 }
 
 pub fn normalize_url(u: &str) -> MiniResult<String> {
@@ -119,7 +119,7 @@ pub fn normalize_url(u: &str) -> MiniResult<String> {
 }
 
 fn blocking_request(method: &str, url: &str, token: Option<&str>, body: Option<(Vec<u8>, String)>) -> MiniResult<PortalResponse> {
-    let a = agent();
+    let a = agent()?;
     let auth = token.map(|t| format!("Bearer {t}"));
     let upstream = |e: ureq::Error| MiniError::new(ErrorCode::UpstreamError, format!("Could not reach the portal: {e}"));
     let resp = match method {
@@ -1196,6 +1196,13 @@ fn take_sse_frames(buffer: &mut Vec<u8>) -> Vec<SseFrame> {
     frames
 }
 
+/// Open the authenticated Portal SSE response on a blocking thread.
+pub fn request_event_stream(url: &str, authorization: &str, cursor: Option<u64>) -> MiniResult<ureq::http::Response<ureq::Body>> {
+    sse_agent()?.get(url).header("Authorization", authorization).header("Accept", "text/event-stream")
+        .header("Last-Event-ID", &cursor.map(|n| n.to_string()).unwrap_or_default()).call()
+        .map_err(|e| MiniError::new(ErrorCode::UpstreamError, format!("Could not reach the portal: {e}")))
+}
+
 async fn open_event_stream(state: &S, acct: &AccountRow, org: &str, cursor: Option<u64>) -> MiniResult<Option<tokio::sync::mpsc::Receiver<Vec<u8>>>> {
     let auth = format!("Bearer {}", token(state, acct)?);
     let mut path = format!("orgs/{}/events", enc(org));
@@ -1204,11 +1211,9 @@ async fn open_event_stream(state: &S, acct: &AccountRow, org: &str, cursor: Opti
     let (chunks_tx, chunks_rx) = tokio::sync::mpsc::channel(8);
     let (headers_tx, headers_rx) = tokio::sync::oneshot::channel();
     tokio::task::spawn_blocking(move || {
-        let response = sse_agent().get(&url).header("Authorization", &auth).header("Accept", "text/event-stream")
-            .header("Last-Event-ID", &cursor.map(|n| n.to_string()).unwrap_or_default()).call();
-        let mut response = match response {
+        let mut response = match request_event_stream(&url, &auth, cursor) {
             Ok(response) => response,
-            Err(e) => { let _ = headers_tx.send(Err(MiniError::new(ErrorCode::UpstreamError, format!("Could not reach the portal: {e}")))); return; }
+            Err(e) => { let _ = headers_tx.send(Err(e)); return; }
         };
         let status = response.status().as_u16();
         let content_type = response.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("").to_ascii_lowercase();

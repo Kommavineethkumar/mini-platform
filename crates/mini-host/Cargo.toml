@@ -45,6 +45,8 @@ semver = { workspace = true }
 include_dir = { workspace = true }
 mime_guess = { workspace = true }
 ureq = { workspace = true }
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
+webpki-roots = "1"
 glob = { workspace = true }
 tracing = { workspace = true }
 # logfile.rs: the rotating, scrubbed log file layer (already in the tree through `mini`).
@@ -64,6 +66,7 @@ time = { version = "0.3", features = ["parsing"] }
 tempfile = { workspace = true }
 
 [dev-dependencies]
+mini-portal = { path = "../mini-portal" }
 mini-host = { path = ".", features = ["bundled-catalog-from-disk"] }
 tracing-subscriber = { workspace = true }
 # Already in the tree through axum's ws feature; used by tests as a WebSocket client.
