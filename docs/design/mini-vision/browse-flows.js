@@ -4,6 +4,18 @@
 const e = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const CSS = `
 .bxw{display:flex;flex-direction:column;min-height:400px;--bad:light-dark(#b3261e,#ff8a80);--bad-wash:light-dark(rgba(179,38,30,.1),rgba(255,138,128,.14))}
+.bxw,.ex-root{--guest:light-dark(#6d4fd6,#b9a2ff);--guest-w:light-dark(rgba(109,79,214,.12),rgba(185,162,255,.16))}
+.ex-hole{display:inline-flex;align-items:center;gap:4px;height:26px;min-width:30px;padding:0 7px;border-radius:7px;border:1.5px dashed var(--hair-2);color:var(--muted);font-size:11px;font-weight:600;flex:none;white-space:nowrap;max-width:46%;overflow:hidden}
+.ex-hole.fill{border-style:solid;border-color:var(--ground-ink);color:var(--ground-ink);background:var(--ground-wash)}
+.ex-hole.guest{border-style:solid;border-color:var(--guest);color:var(--guest);background:var(--guest-w)}
+.ex-card{display:grid;gap:8px;padding:12px 14px;border-radius:12px;border:1px solid var(--hair);background:var(--surface);font-size:13px;text-align:left}
+.ex-card.guest{border-color:var(--guest);box-shadow:inset 3px 0 0 var(--guest)}.ex-card h5{margin:0;font-size:13.5px;letter-spacing:-.01em}.ex-card p{margin:0;color:var(--ink-2)}
+.ex-one{font-size:15px;line-height:1.4;color:var(--ink)!important;font-weight:550}
+.ex-alt{display:grid;gap:4px;padding:8px 10px;border-radius:10px;background:var(--ground-wash)}.ex-alt b{color:var(--ground-ink)}
+.ex-cmp{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:8px}.ex-cmp ul{margin:0;padding-left:18px;color:var(--ink-2);display:grid;gap:2px}
+.ex-gl{color:var(--guest);font-weight:650}.ex-touch{display:grid;gap:5px}.ex-touch label{display:flex;gap:8px;align-items:center;font-size:12.5px}
+.ex-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+
 .bx{flex:1;display:flex;flex-direction:column;position:relative;font-size:13px;min-height:360px;background:var(--win-bg);color:var(--ink)}
 .bx-foot{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 12px;border-top:1px solid var(--hair);background:var(--surface-2);font-size:12px;color:var(--muted)}
 .e-w{--eng:light-dark(#2f6fe4,#6ea0ff)}.e-c{--eng:light-dark(#c2410c,#ffa766)}.e-b{--eng:light-dark(#1b8a52,#4fc58a)}
@@ -117,7 +129,7 @@ const bar = (o = {}) => {
   const u = o.input != null ? `<input class="u" data-k="q" aria-label="Address and search" value="${e(o.input)}" placeholder="Search or enter address" style="border:0;background:transparent;color:var(--ink);font:inherit;height:24px;padding:0;outline:0">` : o.typing != null ? `<span class="u">${e(o.typing)}<span style="border-left:1.5px solid var(--accent);margin-left:1px"></span></span>` : `<span class="u"><b>${e(host)}</b><i>${e(rest)}</i></span>`;
   return `<div class="bx-bar e-${eng}"><span class="ib ${o.back === false ? 'dim' : ''}" aria-hidden="true">‹</span><span class="ib ${o.fwd ? '' : 'dim'}" aria-hidden="true">›</span><span class="ib" aria-hidden="true">${o.loading ? '✕' : '↻'}</span>
   <div class="bx-url ${o.priv ? 'priv' : ''}"><span aria-hidden="true">${o.priv ? '◐' : o.insecure ? '!' : '◉'}</span>${u}${o.priv ? '<span class="chip acc">Private</span>' : ''}${o.zoom ? `<span class="chip">${e(o.zoom)}</span>` : ''}${o.perm ? `<span class="chip ok" title="Site permission">${e(o.perm)}</span>` : ''}${o.shield != null ? `<span class="chip ${o.shield === 'off' ? 'warn' : 'ok'}">⛨ ${e(o.shield === 'off' ? 'off' : o.shield)}</span>` : ''}<span class="chip eng ${o.engHide ? 'hide' : ''}">${ENG[eng]}</span></div>
-  <span class="ib ${o.reader ? 'on' : ''}" aria-hidden="true">Aa</span><span class="ib ${o.star ? 'on' : ''}" aria-hidden="true">${o.star ? '★' : '☆'}</span><span class="ib ${o.dl ? 'on' : ''}" aria-hidden="true">⤓</span><span class="ib ${o.more ? 'on' : ''}" aria-hidden="true">⋯</span>
+  <span class="ib ${o.reader ? 'on' : ''}" aria-hidden="true">Aa</span><span class="ib ${o.star ? 'on' : ''}" aria-hidden="true">${o.star ? '★' : '☆'}</span><span class="ib ${o.dl ? 'on' : ''}" aria-hidden="true">⤓</span>${o.ext || ''}<span class="ib ${o.more ? 'on' : ''}" aria-hidden="true">⋯</span>
   ${o.load != null ? `<div class="bx-load" style="width:${o.load}%"></div>` : ''}${o.sug ? sug(o.sug) : ''}</div>`;
 };
 const sug = rows => `<div class="bx-menu" style="left:8px;right:8px;top:38px;width:auto" role="listbox">${rows.map(r => r[3] ? `<button type="button" class="mi hot" data-flow-next>${e(r[0])}<small>${e(r[1])}</small></button>` : `<span class="mi">${e(r[0])}<small>${e(r[1])}</small></span>`).join('')}</div>`;
@@ -202,6 +214,9 @@ const F = (id, scenes) => {
   };
   R[id] = render;
 };
+const PZ = '<svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4.5h2.3a1.4 1.4 0 1 1 2.6 0h2.3v2.3a1.4 1.4 0 1 1 0 2.6v2.3h-7.2z"/></svg>';
+const exHole = (st, label) => `<span class="ex-hole ${st || ''}" title="${e(label || 'Extension-shaped hole')}">${PZ}${label ? e(label) : ''}</span>`;
+window.BROWSE_EXT = { PZ, exHole, c4 };
 const set = (k, v, label, cls, adv) => `<button type="button" class="btn ${cls || ''}" data-set="${k}=${v}" ${adv ? 'data-flow-next' : ''}>${e(label)}</button>`;
 
 // =============== ENG: browser engines ===============
@@ -395,12 +410,12 @@ F('BRW-18', [
   () => br({ url: 'mini://history', ov: card('Delete history', `<div class="seg" style="display:flex"><button class="on">This entry</button><button>Last hour</button><button>Today</button></div><p>Removes 1 entry. Agent visits are removed too.</p>`, nx('Delete') + BK('Cancel')) })
 ]);
 F('BRW-19', [
-  () => [br({ url: 'mini://extensions', pageHtml: `<div class="main"><b>Extensions</b><span class="hint">None installed · Chromium pack required for Chrome-style extensions</span><span class="chip acc" style="width:fit-content">Add extension</span></div>` }), 'Open Add'],
-  () => br({ url: 'mini://extensions', ov: card('Add extension', `<div class="seg" style="display:flex"><button class="on">From file</button><button>From store</button></div><div class="fl"><span class="ficon">CRX</span><div class="g"><b>link-saver-1.4.crx</b><span class="hint">Selected from Downloads</span></div></div>`, nx('Review') + BK('Cancel')) }),
-  () => br({ url: 'mini://extensions', eng: 'c', ov: card('Link Saver wants to', `<ul style="margin:0;padding-left:18px;color:var(--ink-2)"><li>Read and change data on <b>harbourline.example</b></li><li>See your tabs and their titles</li><li>Show notifications</li></ul><p class="hint">It cannot run on private tabs.</p>`, nx('Grant') + BK('Cancel')) }),
-  () => br({ url: 'mini://extensions', eng: 'c', toast: toast('Link Saver installed'), pageHtml: `<div class="main"><span class="rw"><span class="mark mk3">L</span><div class="g"><b>Link Saver 1.4</b><span>Granted: harbourline.example, tabs</span></div><span class="chip ok">On</span></span></div>` }),
-  () => br({ eng: 'c', zoom: null, pop: pop('top:4px;right:10px', 150, '<h4>Link Saver</h4><p>Toolbar button added next to the address.</p>') }),
-  () => br({ url: 'mini://extensions', eng: 'c', pageHtml: `<div class="main"><span class="rw"><span class="mark mk3">L</span><div class="g"><b>Link Saver 1.4</b><span>For agents: the agent can see and use this extension</span></div><label class="row"><input type="checkbox" aria-label="For agents"> For agents</label></span><p class="hint">Off by default. Turn on to let the agent click its toolbar button.</p></div>` })
+  () => [br({ url: 'mini://extensions', ext: exHole(), pageHtml: `<div class="main"><b>Extensions</b><div class="ex-card"><p class="ex-one">Mini doesn’t run browser extensions yet.</p><p>Paste or open a store link and Mini says, in one sentence, what that extension does, then offers the built-in or a recipe that does the job. The dashed piece in the toolbar is the hole an extension would fill.</p></div><span class="hint">Coming later: extensions as guests, under the same card as everything else.</span></div>` }), 'Paste a store link'],
+  () => br({ url: 'chromewebstore.google.com/detail/link-saver', ext: exHole(), pageHtml: `<div class="main"><div class="ex-card"><h5>Link Saver · from the Chrome Web Store</h5><p class="ex-one">Link Saver saves the page you are on to a reading list, with tags.</p><div class="ex-alt"><b>Mini already does this: Reading list</b><span>Press ⌘D, pick Reading list, add tags. Built in, on this Mac.</span></div><div class="bx-acts">${nx('Compare')}</div></div></div>` }),
+  () => br({ url: 'chromewebstore.google.com/detail/link-saver', ext: exHole(), pageHtml: `<div class="main"><div class="ex-cmp"><div class="ex-card"><h5>Link Saver would need</h5><ul><li>Read and change data on every site</li><li>See your tabs and their titles</li><li>Updates from its developer, any time</li></ul></div><div class="ex-card"><h5>Reading list needs</h5><ul><li>Nothing new: it is part of Mini</li><li>Stays on this Mac</li><li>Same undo as bookmarks: 30 days</li></ul></div></div><div class="bx-acts">${nx('Use the built-in')}${BK('Back')}</div></div>` }),
+  () => br({ url: 'chromewebstore.google.com/detail/link-saver', ext: exHole('fill', 'Reading list'), pageHtml: `<div class="main"><div class="ex-card"><h5>Nothing to grant</h5><p>A built-in needs no permission: it already lives inside Mini’s rules. Reading list is on, and the hole in the toolbar is filled with its button.</p></div></div>`, toast: toast('Reading list is in the toolbar · ⌘D saves this page') }),
+  () => br({ ext: exHole('fill', 'Reading list'), pop: pop('top:4px;right:40px', 200, `<h4>Save to Reading list</h4><p>Where the extension’s button would have been. Tags: ferry, history.</p><div class="row">${nx('Save', 'primary')}</div>`) }),
+  (S) => br({ url: 'mini://extensions', ext: exHole(S.g === 'ok' ? 'guest' : '', S.g === 'ok' ? 'Link Saver · guest' : ''), pageHtml: `<div class="main"><span class="chip" style="width:fit-content;color:var(--guest)">Later: v2 shape</span><div class="ex-card guest"><h5><span class="ex-gl">Link Saver</span> wants to come in as a guest</h5>${c4('Run Link Saver 1.4 in this profile', 'harbourline.example only; never private windows or Vault', 'It can read and change those pages', 'Remove it any time; pages it changed stay changed')}<div class="ex-touch"><b style="font-size:12px">What it can touch</b><label><input type="checkbox" checked aria-label="harbourline.example"> harbourline.example</label><label><input type="checkbox" aria-label="All sites"> All sites</label><label><input type="checkbox" aria-label="For agents: let the agent press its button"> For agents: let the agent press its button</label></div><span class="hint">Ends in 30 days, like every grant on the Earned leash; renewing is a new card.</span><div class="row">${S.g ? `<span class="chip ${S.g === 'ok' ? 'acc' : ''}">${S.g === 'ok' ? 'Allowed once · ends in 30 days' : 'Not allowed'}</span>` : set('g', 'ok', 'Allow once', 'primary') + set('g', 'no', 'Don’t allow')}</div></div></div>` })
 ]);
 F('BRW-20', [
   () => [br({ shield: 7 }), 'Press the shield'],

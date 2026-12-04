@@ -99,19 +99,61 @@
   .mac5{display:grid;grid-template-columns:1fr 1fr;gap:10px}.mac5>div{border:1px solid var(--hair);border-radius:12px;background:var(--surface);padding:10px 12px;font-size:12.5px}.mac5 h5{font:600 10.5px/1 var(--mono);letter-spacing:.07em;text-transform:uppercase;color:var(--muted);margin:0 0 6px}.mac5 li{margin:3px 0}.mac5 .new{background:var(--accent-wash);border-radius:5px;padding:1px 4px}.mac5 ul{margin:0;padding-left:16px}
   .wv{display:flex;gap:3px;align-items:center;height:30px;justify-content:center}.wv i{width:4px;height:8px;border-radius:2px;background:var(--wild);animation:wvf 1s ease-in-out infinite}.wv i:nth-child(2n){animation-delay:.2s}.wv i:nth-child(3n){animation-delay:.4s}@keyframes wvf{50%{height:26px}}
   .mic{width:72px;height:72px;border-radius:50%;border:0;background:var(--accent);color:var(--on-accent);font:700 13px var(--font);cursor:pointer;justify-self:center}.mic[aria-pressed=true]{background:var(--wild);color:#fff}
-  .cam6{position:absolute;inset:0;z-index:2;background:radial-gradient(100% 70% at 50% 35%,#2a2f3a,#0d0f13);color:#fff;display:flex;flex-direction:column;padding:56px 14px 30px}
-  .cam6[data-light=glare] .mac6{filter:blur(3px) brightness(2.2) contrast(.5)}
-  .mac6{margin:34px auto 0;width:318px;border-radius:10px;background:var(--win-bg);color:var(--ink);padding:8px;display:grid;grid-template-columns:1fr 1fr;gap:6px;transform:perspective(800px) rotateY(-9deg) rotateX(3deg);box-shadow:0 20px 40px -14px #000}
-  .mp{position:relative;min-height:112px;border-radius:7px;border:1px solid var(--hair-2);background:var(--surface);text-align:left;padding:9px;font-size:11.5px;color:var(--ink);cursor:pointer;display:grid;align-content:start;gap:4px}.mp b{font-size:12.5px}.mp span{color:var(--muted)}
-  .mp.sel{outline:3px solid #ffa766;outline-offset:2px}.mp.held{opacity:.35}.mp.vl{background:repeating-linear-gradient(45deg,var(--surface-2) 0 6px,var(--surface) 6px 12px)}
-  .mac6[data-mark=on] .mp::before,.mac6[data-mark=on] .mp::after{content:"";position:absolute;width:10px;height:10px;border:2px solid #ffa766}
-  .mac6[data-mark=on] .mp::before{left:-3px;top:-3px;border-right:0;border-bottom:0}.mac6[data-mark=on] .mp::after{right:-3px;bottom:-3px;border-left:0;border-top:0}
-  .hud{text-align:center;font-size:13px;color:#d6d9e0;margin-top:14px;min-height:2.6em}
-  .tray6{margin-top:auto;display:grid;gap:10px;color:var(--ink)}.tray6>div{background:var(--glass);border-radius:20px;padding:14px;display:grid;gap:8px}
+  /* wave 5: remote hand (trackpad) */
+  .rh-pair{display:grid;gap:12px;align-content:start;padding:18px 16px}
+  .rh-f{display:grid;gap:6px;font-size:13px;color:var(--ink-2)}
+  .rh-f input{min-height:52px;border-radius:12px;border:1px solid var(--hair-2);background:var(--surface);color:var(--ink);font:600 26px/1 var(--mono);letter-spacing:.4em;text-align:center;padding:0 8px}
+  .rh-padw{flex:1;min-height:0;display:flex;flex-direction:column;gap:10px;padding:12px 14px 30px}
+  .rh-pad{flex:1;min-height:0;border-radius:22px;background:var(--surface-2);border:1px solid var(--hair-2);display:grid;place-items:center;text-align:center;color:var(--muted);font-size:13px;touch-action:none;cursor:crosshair;user-select:none;padding:12px}
+  .rh-pad:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+  .rh-pad.on{background:var(--accent-wash);border-color:var(--accent)}
+  .rh-desk{position:relative;aspect-ratio:16/10;width:100%;border-radius:12px;overflow:hidden;background:var(--win-bg);border:1px solid var(--hair-2);box-shadow:0 14px 34px -18px rgba(0,0,0,.5);font-size:12px}
+  .rh-desk .z{position:absolute;border-radius:7px;padding:4px 7px;overflow:hidden;line-height:1.25}
+  .rh-desk .pn{background:var(--surface);border:1px solid var(--hair)}
+  .rh-desk .pn h5{font:600 9.5px/1 var(--mono);letter-spacing:.07em;text-transform:uppercase;color:var(--muted);margin:2px 0 0}
+  .rh-desk .tg2{border:1px dashed transparent}.rh-desk .tg2.hit{border-color:var(--accent);background:var(--accent-wash)}
+  .rh-desk .tg2.caret{box-shadow:inset 3px 0 0 var(--accent)}
+  .rh-desk .bt{display:grid;place-items:center;font-weight:650;border:1px solid var(--hair-2);background:var(--surface-2)}
+  .rh-desk .bt.pri{background:var(--wild);color:#fff;border-color:transparent}
+  .rh-desk .card{background:var(--surface);border:1px solid var(--hair-2);border-left:3px solid var(--wild)}
+  .rh-desk .card small{display:block;font:600 9px/1.2 var(--mono);letter-spacing:.05em;text-transform:uppercase;color:var(--wild)}
+  .rh-cur{position:absolute;z-index:4;pointer-events:none;display:flex;align-items:flex-start;gap:2px;transform:translate(-2px,-2px);transition:left .12s,top .12s}
+  .rh-cur em{font:600 10px/1 var(--font);font-style:normal;padding:3px 6px;border-radius:6px;background:var(--accent);color:var(--on-accent);white-space:nowrap;margin-top:12px}
+  .rh-cur.ms em{background:var(--ink);color:var(--bg)}
+  .rh-cur svg{color:var(--accent)}.rh-cur.ms svg{color:var(--ink)}
+  .rh-tip{position:absolute;z-index:5;left:42%;right:3%;top:58%;padding:6px 8px;border-radius:8px;background:var(--ink);color:var(--bg);font-size:11px;line-height:1.3}
+  @media (max-width:560px){.rh-desk{font-size:10px}.rh-desk .pn h5{font-size:8.5px}}
+  .rh-code{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:13px;color:var(--ink-2)}.rh-code b{font:700 15px/1 var(--mono);letter-spacing:.2em;color:var(--ink)}
+  /* wave 5: phone-sized shell */
+  .ps-home{flex:1;min-height:0;padding:10px 16px;display:grid;gap:10px;align-content:start;overflow:hidden}
+  .ps-home h4{font:600 11px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:4px 0 0}
+  .ps-rl{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .ps-rl li{display:grid;gap:6px;align-content:start}
+  .ps-open{display:grid;gap:7px;width:100%;text-align:left;border:1px solid var(--hair-2);border-radius:16px;background:var(--surface);padding:10px;cursor:pointer;color:var(--ink);font:inherit;min-height:44px}
+  .ps-open b{font-size:14px}.ps-open small{color:var(--muted);font-size:12px}
+  .ps-mm{display:grid;gap:3px;height:62px;border-radius:9px;padding:4px;background:var(--surface-2)}
+  .ps-mm i{border-radius:5px;background:var(--hair-2);display:grid;place-items:center;font:600 8.5px/1 var(--mono);color:var(--ink-2);font-style:normal;text-transform:uppercase;letter-spacing:.04em}
+  .ps-mm i.off{background:repeating-linear-gradient(45deg,var(--surface) 0 4px,var(--surface-2) 4px 8px);color:var(--muted)}
+  .ps-mm[data-l=two]{grid-template-columns:1fr 1fr}
+  .ps-mm[data-l=three]{grid-template-columns:1.3fr 1fr;grid-template-rows:1fr 1fr}.ps-mm[data-l=three] i:first-child{grid-row:1/3}
+  .ps-stone{border-radius:12px;padding:8px 10px;background:var(--accent-wash);font-size:12px;display:grid;gap:6px;color:var(--ink)}
+  .ps-stone.kept{background:var(--ground-wash)}.ps-stone small{color:var(--ink-2);font-size:11.5px}
+  .ps-stone .rw{display:flex;flex-wrap:wrap;gap:4px}
+  .ps-stone button{min-height:36px;border-radius:9px;border:1px solid var(--hair-2);background:var(--surface);color:var(--ink);font:600 11.5px var(--font);padding:0 8px;cursor:pointer}
+  .ps-strip{display:flex;gap:6px;justify-content:center;padding:8px 10px;flex:none;flex-wrap:wrap}
+  .ps-strip button{min-height:32px;padding:0 11px;border-radius:99px;border:1px solid var(--hair);background:var(--surface);font:600 12px var(--font);color:var(--muted);cursor:pointer}
+  .ps-strip button[aria-selected=true]{background:var(--accent);color:var(--on-accent);border-color:transparent}
+  .ps-view{flex:1;min-height:0;overflow:hidden;position:relative;touch-action:pan-y;cursor:grab}
+  .ps-view:focus-visible{outline:3px solid var(--accent);outline-offset:-3px}
+  .ps-track{display:flex;height:100%;transition:transform .28s cubic-bezier(.3,.7,.2,1)}
+  .ps-track.drag{transition:none}
+  .ps-pane{flex:0 0 100%;min-width:0;padding:12px 16px;display:grid;gap:10px;align-content:start}
+  .ps-left{margin:0 16px;padding:8px 10px;border-radius:10px;border:1px dashed var(--hair-2);font-size:12px;color:var(--ink-2)}
+  .ps-bar{display:flex;gap:8px;align-items:center;padding:8px 14px 26px;border-top:1px solid var(--hair);background:var(--surface-2);flex:none;font-size:12.5px;color:var(--muted)}
+  .ps-bar .sp{margin-left:auto}
   .arc{position:absolute;inset:0;z-index:5}.arc button{position:absolute;width:132px;min-height:44px;border-radius:22px;border:1px solid var(--hair-2);background:var(--surface);color:var(--ink);font:600 13px/1.15 var(--font);padding:4px 10px;cursor:pointer;box-shadow:0 8px 20px -10px rgba(0,0,0,.5)}
   .kk{position:absolute;z-index:6;width:56px;height:56px;border-radius:50%;border:0;background:var(--ink);color:var(--bg);font:700 15px var(--font);cursor:pointer;box-shadow:0 10px 24px -8px rgba(0,0,0,.55)}.kk[aria-expanded=true]{background:var(--accent);color:var(--on-accent)}
   /* wave 3 */
-  .tag.parked{background:transparent;color:var(--muted);border:1px dashed var(--hair-2)}
   .tag.super{background:var(--surface-2);color:var(--ink-2)}
   .note-card{margin:14px 0 0;padding:14px 16px;border-radius:12px;border:1px solid var(--hair-2);background:var(--surface);font-size:14px;color:var(--ink-2);max-width:78ch}
   .note-card b{color:var(--ink)}
@@ -170,7 +212,7 @@
   <div class="page-head">
     <div class="eyebrow">Area &middot; Mobile and tablet</div>
     <h1>Mini on phone and tablet</h1>
-    <p class="lede">Open question 9 asks whether to design a full mobile Mini or only the Remote companion. Both are drawn here so you can touch them, then nine concepts (one of them superseded), then the phone flows step by step. Two are new and meant to surprise: Cairn, which replaces automatic continuity with a two-line stone Mini drafts when you leave and you keep with one press, and Ink commands, where a pen stroke wires or cuts a live cable between panes. The repo has a spec and the Remote app; it has no iOS or Android host.</p>
+    <p class="lede">Open question 9 asks whether to design a full mobile Mini or only the Remote companion. Both are drawn here so you can touch them, then ten concepts (one of them superseded), then the phone flows step by step. The answer is both, in order: the Companion first, then the phone-sized shell on the same native host. Three are meant to surprise: the phone shell, where a Room is the unit and you swipe through its panes like film; Cairn, which replaces automatic continuity with a two-line stone Mini drafts when you leave and you keep with one press; and Ink commands, where a pen stroke wires or cuts a live cable between panes. The repo has a spec and the Remote app; it has no iOS or Android host.</p>
   </div>
   <nav class="toc" aria-label="Concepts"></nav>
 
@@ -240,13 +282,52 @@
     </div>
     <div class="rec">
       <h3>Recommendation</h3>
-      <p><b>Design the Companion in full, add the tablet shell, and park the phone-sized shell.</b></p>
+      <p><b>Companion first, the phone-sized shell next. Both are designed; build them in that order.</b></p>
       <ul>
-        <li><b>The value is in moments.</b> Approving, glancing at a run, picking up a pane and capturing a thought all use OS surfaces (lock screen, island, share sheet) that Option B does not own either.</li>
-        <li><b>The only thing that can ship is A.</b> Remote and pairing exist; a phone host is a spec. Mocking B at phone size designs a product with no builder yet.</li>
-        <li><b>A phone is never a weaker way in.</b> With A the phone holds one grant and the Mac decides; with B the phone is a second place to get policy, vault and sealed storage right.</li>
-        <li><b>A tablet is different.</b> At 640 to 1024 px the existing shell already fits two panes, so concept 4 is cheap and earns its place. Keep SYN-18 as spec and revisit the phone stack once M1 boots a shell.</li>
+        <li><b>The value starts in moments.</b> Approving, glancing at a run, picking up a pane and capturing a thought all use OS surfaces (lock screen, island, share sheet), so the Companion ships first on top of Remote and pairing, which exist.</li>
+        <li><b>The Companion&rsquo;s host is the shell&rsquo;s first floor.</b> The thin native shell the Companion needs for push, Live Activity and share is the same host the <a href="#phone-shell">phone-sized shell</a> grows from. Building A builds the floor B stands on, so B is next, not parked.</li>
+        <li><b>The phone shell is not a small desktop.</b> It carries Rooms, one pane at a time, and reuses the Companion&rsquo;s four-cell card and Cairn stones as native parts. It is judged as its own thing, not as a thin copy of the Mac.</li>
+        <li><b>A phone is never a weaker way in.</b> Paired, the phone holds one grant and the Mac decides; on its own it keeps its own vault and asks with Face ID or a fingerprint for every Allow.</li>
+        <li><b>A tablet sits between.</b> At 640 to 1024 px the existing shell already fits two panes, so Rooms on a tablet and Ink commands come with the phone shell.</li>
       </ul>
+    </div>
+  </section>
+
+  <section class="concept" id="phone-shell">
+    <div class="concept-head"><h2>Phone-sized shell: a Room is the unit</h2><span class="tag wild">Wild</span><span class="lives">Lives in: Full Mini (phone)</span></div>
+    <p class="sub">On a phone Mini opens to the Rooms miniature: each Room drawn as the arrangement it makes on your Mac. Open one and you see one pane at a time; swipe across the Room&rsquo;s panes like frames of film, and the strip says where you are. The four-cell card arrives as a native sheet over whichever pane you are in, and leaving a Room drafts a Cairn stone on its card. Open a Room, swipe (or focus the panes and use <span class="kbd">&larr;</span> <span class="kbd">&rarr;</span>), let the agent ask, then go back to Rooms with <span class="kbd">Esc</span>.</p>
+    <div class="stage"><div class="pc-grid">
+      <div class="pcol"><div class="pf" id="ps" data-w="390">
+        <div class="fx app">
+          <div class="apb"><span id="ps-title">Rooms</span><span class="sp chip ok" id="ps-link">studio-mac &middot; paired</span></div>
+          <div class="ps-home" id="ps-home"><h4>Your Rooms, by shape</h4><ul class="ps-rl" id="ps-rl" aria-label="Rooms"></ul><p class="b" id="ps-hn"></p></div>
+          <div class="fx" id="ps-room" hidden>
+            <div class="ps-strip" id="ps-strip" role="tablist" aria-label="Panes in this Room"></div>
+            <p class="ps-left" id="ps-left" hidden></p>
+            <div class="ps-view" id="ps-view" tabindex="0" role="group" aria-roledescription="pane film" aria-label="Panes in this Room. Left and right arrows move between panes, Escape goes back to Rooms."><div class="ps-track" id="ps-track"></div></div>
+            <div class="ps-bar"><button type="button" class="pb" id="ps-home-b" style="min-height:40px">Rooms</button><span id="ps-pos" aria-live="polite"></span><span class="sp">Swipe for the next pane</span></div>
+          </div>
+        </div>
+        <div class="scrim" id="ps-scrim" hidden></div>
+        <div class="sheet" id="ps-sheet" hidden role="dialog" aria-label="Agent request"></div>
+      </div></div>
+      <div class="ctl2">
+        <label class="tg" for="ps-pair"><input type="checkbox" id="ps-pair" checked> Paired with studio-mac</label>
+        <div class="cg"><span class="cl" aria-hidden="true">The agent asks to</span><div class="seg" id="ps-ask" role="group" aria-label="The agent asks to"><button type="button" data-k="edit" aria-pressed="true">Edit a file</button><button type="button" data-k="send" aria-pressed="false">Send the fares</button></div></div>
+        <div><button type="button" class="btn" id="ps-req">Let the agent ask now</button></div>
+        <span class="k-cap" style="font-size:12.5px;color:var(--muted)">In a Room: <span class="kbd">&larr;</span> <span class="kbd">&rarr;</span> move between panes, <span class="kbd">Esc</span> goes back to Rooms. Pointer: drag the pane sideways.</span>
+        <p class="say" id="ps-say" aria-live="polite"></p>
+        <div><button type="button" class="btn ghost" id="ps-reset">Start over</button></div>
+      </div>
+    </div></div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>People who live in two or three Rooms on the Mac and want the same arrangement in a pocket, on a train, without a second set of tabs or apps to manage.</p></div>
+      <div><h4>Why it surprises</h4><p>A phone browser gives you a pile of tabs and a phone OS gives you a pile of apps. Here the unit is the Room you already built: its panes become a strip you swipe through in order, and home is a picture of every Room&rsquo;s shape, so you choose by layout and land exactly where that work lives.</p></div>
+      <div><h4>Why nobody has this</h4><p>Mobile Safari and Chrome sync tab lists; iPad Stage Manager and Samsung DeX keep windows, not arrangements; Arc&rsquo;s spaces stop at the desktop. None carries a saved multi-pane arrangement to a phone as a sequence of whole-screen panes, with the same approval card and continuity stones as native parts.</p></div>
+      <div><h4>Why it was parked, and how this answers it</h4><p>Parked because no phone host exists and a phone Mini would be judged as a thin desktop. Now it is sequenced after the Companion on the same native host, and it is designed as its own shape (one pane at a time inside a Room), not as a shrunken Mac.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>One pane at a time means no side-by-side reading; a two-pane Room is two frames, and that is the point</li><li>Terminal and Files stay on a computer: unpaired, they are left out of the strip and the Room says so (SYN-17)</li><li>Rooms made on the Mac fold well; a Room made on the phone is a list until you open it on a wider screen</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">L</span> The phone host (mobile spec M0 to M5), the Room model from the sidebar, a horizontal pane strip, and the native sheet for the four-cell card. Cairn and the card are shared with the Companion, so the second build is smaller than the first.</p></div>
+      <div><h4>Platforms</h4><p>iPhone: the strip sits clear of the island; the back swipe from the left edge goes to Rooms only on the first pane, so it never fights pane swipes. Android: system back returns to Rooms; predictive back previews the miniature. Both: Face ID or a fingerprint on every Allow, none on Don&rsquo;t allow.</p></div>
     </div>
   </section>
 
@@ -455,38 +536,50 @@
 
   <section class="concept" id="remote-hand">
     <div class="concept-head"><h2>Phone as a remote hand</h2><span class="tag wild">Wild</span><span class="lives">Lives in: Companion</span></div>
-    <p class="sub">Point the phone at the Mac and tap the pane you want in your hand. The Mac draws corner marks only for a paired phone, so the camera knows which screen it is. Try the glare, a stranger&rsquo;s Mac, and the sealed Vault.</p>
+    <p class="sub">Pair once with the code your desktop shows, and the phone becomes a trackpad for your own desktop session. Its pointer appears inside Mini as your own second cursor, in your colour (blue, never a guest&rsquo;s violet), labelled with the phone it comes from. It can point, click and place a caret; it can refuse an agent request, but it can never approve a send, a payment or a delete. Type the code, drag on the pad (or focus it: arrow keys move, <span class="kbd">Enter</span> clicks), then try pressing Allow once on the agent&rsquo;s send card.</p>
     <div class="stage"><div class="pc-grid">
       <div class="pcol"><div class="pf" id="c6" data-w="390">
-        <div class="cam6" id="c6-cam" data-light="bright">
-          <div class="hud" id="c6-hud" aria-live="polite"></div>
-          <div class="mac6" id="c6-mac" data-mark="on">
-            <button type="button" class="mp" data-pane="notes"><b>Notes</b><span>Weekly plan</span></button>
-            <button type="button" class="mp" data-pane="browser"><b>Browser</b><span>Ferry timetable</span></button>
-            <button type="button" class="mp" data-pane="terminal"><b>Terminal</b><span>pomodoro-app</span></button>
-            <button type="button" class="mp vl" data-pane="vault"><b>Vault</b><span>sealed</span></button>
+        <div class="fx app"><div class="apb"><span>Remote hand</span><span class="sp chip" id="c6-st">not paired</span></div>
+          <div class="rh-pair" id="c6-pair">
+            <p class="b">studio-mac is showing a four-digit code in Settings › Devices. Pair once; after that the pad opens straight away until you unpair.</p>
+            <label class="rh-f" for="c6-code">Code from your desktop<input id="c6-code" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="0000"></label>
+            <button type="button" class="pb pri" id="c6-go">Pair</button>
+            <div class="kf" id="c6-perr" hidden><dl><div><dt>What happened</dt><dd>That code does not match the one on studio-mac.</dd></div><div><dt>What is safe</dt><dd>Nothing paired; the desktop is unchanged.</dd></div><div><dt>One thing to do</dt><dd>Check the four digits in Settings › Devices and type them again.</dd></div></dl></div>
           </div>
-          <div class="tray6">
-            <div data-v="sel"><b id="c6-lab"></b><span class="b" style="color:var(--ink-2)" id="c6-sub"></span><button type="button" class="pb pri" id="c6-grab">Grab this pane</button></div>
-            <div data-v="got"><b id="c6-got"></b><span class="b" id="c6-gsub" style="color:var(--ink-2)"></span><div class="acts" style="margin:0"><button type="button" class="pb pri" id="c6-open">Open here</button><button type="button" class="pb" id="c6-throw">Throw back</button></div></div>
-            <div data-v="err"><div class="kf" style="background:transparent;border:0;padding:0"><dl id="c6-err"></dl></div></div>
+          <div class="rh-padw" id="c6-padw" hidden>
+            <div class="rh-pad" id="c6-pad" tabindex="0" role="group" aria-label="Trackpad for studio-mac. Arrow keys move your phone cursor, Shift moves further, Enter or Space clicks." aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight Enter Space"><span>Drag to move your second cursor<br>Tap to click</span></div>
+            <div class="acts" style="margin:0"><button type="button" class="pb" id="c6-unpair">Unpair this phone</button></div>
           </div>
         </div>
       </div></div>
       <div class="ctl2">
-        <div class="cg"><span class="cl" aria-hidden="true">Light</span><div class="seg" id="c6-light" role="group" aria-label="Light"><button type="button" data-k="bright" aria-pressed="true">Good light</button><button type="button" data-k="glare" aria-pressed="false">Glare</button></div></div>
-        <div class="cg"><span class="cl" aria-hidden="true">Whose Mac</span><div class="seg" id="c6-whose" role="group" aria-label="Whose Mac"><button type="button" data-k="mine" aria-pressed="true">My paired Mac</button><button type="button" data-k="other" aria-pressed="false">A stranger&rsquo;s</button></div></div>
-        <div class="cg"><span class="cl">Without the camera</span><button type="button" class="btn" id="c6-list">List the panes instead</button></div>
+        <div class="cg"><span class="cl" aria-hidden="true">studio-mac</span>
+          <div class="rh-desk" id="c6-desk" role="img" aria-label="studio-mac desktop: Notes, Browser and an agent card asking to send two fares to Priya">
+            <div class="z pn" style="left:2%;top:4%;width:44%;height:92%"><h5>Notes &middot; Weekly plan</h5></div>
+            <div class="z tg2" data-t="l14" style="left:4%;top:24%;width:40%;height:12%">Line 14: review the Dusk contrast</div>
+            <div class="z tg2" data-t="l15" style="left:4%;top:40%;width:40%;height:12%">Line 15: book the harbour venue</div>
+            <div class="z pn" style="left:50%;top:4%;width:48%;height:40%"><h5>Browser &middot; Ferry timetable</h5></div>
+            <div class="z tg2" data-t="sail" style="left:52%;top:20%;width:30%;height:12%">Next sailing: 9:40</div>
+            <div class="z card" id="c6-card" style="left:50%;top:48%;width:48%;height:48%"><small>Agent &middot; Sends</small>Send 2 fares to priya@harbour.example. Can&rsquo;t be undone.</div>
+            <div class="z bt" data-t="deny" id="c6-deny" style="left:52%;top:80%;width:21%;height:12%">Don&rsquo;t allow</div>
+            <div class="z bt pri" data-t="allow" id="c6-allow" style="left:75%;top:80%;width:21%;height:12%">Allow once</div>
+            <div class="rh-tip" id="c6-tip" hidden></div>
+            <span class="rh-cur ms" style="left:18%;top:72%" aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14"><path d="M2 1l11 6-5 1.5L6 14z" fill="currentColor" stroke="var(--surface)" stroke-width="1"/></svg><em>Your mouse</em></span>
+            <span class="rh-cur" id="c6-cur" hidden aria-hidden="true"><svg viewBox="0 0 16 16" width="14" height="14"><path d="M2 1l11 6-5 1.5L6 14z" fill="currentColor" stroke="var(--surface)" stroke-width="1"/></svg><em>Your phone</em></span>
+          </div></div>
+        <p class="rh-code" id="c6-codeline"></p>
         <p class="say" id="c6-say" aria-live="polite"></p>
+        <div><button type="button" class="btn ghost" id="c6-reset">Start over</button></div>
       </div>
     </div></div>
     <div class="rationale">
-      <div><h4>Who it's for</h4><p>People with a Mac and a phone on the same desk; presenters; anyone demoing.</p></div>
-      <div><h4>Why it surprises</h4><p>The camera is a pointer, not a recorder. Marks keyed to the pairing mean a photo of someone else&rsquo;s screen grabs nothing, and nothing the camera sees is kept.</p></div>
-      <div><h4>Open app &amp; split panes</h4><p>Each pane grabs separately. Grabbing one from a split closes the gap on the Mac, and Throw back reopens it where it was. Sealed panes (Vault, locked) cannot be grabbed; Presenting hides the marks.</p></div>
-      <div><h4>Trade-offs</h4><ul><li>Needs camera permission and decent light</li><li>Marks must stay subtle on the Mac</li><li>Slower than a Cairn stone, so it is a delight, not the main road; a plain list of panes is always there</li></ul></div>
-      <div><h4>Build cost</h4><p><span class="cost">L</span> Mark rendering in the shell, on-device recognition, pairing-bound keys. The transfer reuses Cairn&rsquo;s paired channel.</p></div>
-      <div><h4>Platforms</h4><p>iPhone and Android alike; Windows and Linux hosts draw the same marks. Marks appear only while a paired phone has the camera open.</p></div>
+      <div><h4>Who it's for</h4><p>People with the Mac across the room: on the sofa with the Mac on the TV, presenting from a lectern, or reaching a laptop on a stand without leaning over it.</p></div>
+      <div><h4>Why it surprises</h4><p>Your phone gets a second cursor of its own on the desktop, labelled and in your colour, so you and everyone watching can tell the phone&rsquo;s hand from the mouse. It is a pointer, never a key: it can say no to the agent, but a send, a payment or a delete has to be approved on the Mac or in the Companion with Face ID.</p></div>
+      <div><h4>Why nobody has this</h4><p>Remote Mouse and Unified Remote turn a phone into a trackpad, but they drive the system cursor with full power: whatever the phone taps, the computer does. Here the phone&rsquo;s cursor is a separate, labelled cursor inside Mini, and approvals know where a click came from and refuse it for the risky verbs.</p></div>
+      <div><h4>Why it was parked, and how this answers it</h4><p>Cut as a camera trick that was slower than Cairn and needed good light. It no longer uses the camera: pair once with a code, then it is a trackpad that works anywhere, and because it cannot approve send, pay or delete, a lost phone is a pointer, not a key.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>The second cursor works inside Mini only, not in other apps, so no Accessibility permission is needed</li><li>A trackpad on glass is less precise than a real one: targets near the cursor grow slightly while it moves</li><li>Two cursors at once can confuse; the phone&rsquo;s fades after 5 seconds still</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">M</span> A pointer stream over the paired channel (SYN-14), a second-cursor overlay in the shell drawn above web content, and an origin tag on clicks that the approval card checks.</p></div>
+      <div><h4>Platforms</h4><p>iPhone and Android alike. macOS, Windows and Linux hosts draw the same labelled cursor inside Mini. Pairing is per desktop and revoked from either side.</p></div>
     </div>
   </section>
 
@@ -545,9 +638,10 @@
     <ol>
       <li><b>Lock-screen approvals with the four-cell card</b>, then <b><a href="#cairn">Cairn</a></b> beside them on the same lock screen. They are the Companion&rsquo;s reason to exist, they reuse Remote&rsquo;s Needs You, and they need no phone shell.</li>
       <li><b>The run as a Live Activity</b> with Stop and one-chip Steer, on the same bridge.</li>
-      <li><b><a href="#ink-commands">Ink commands</a></b> as the tablet headline, with <b>Rooms on a tablet</b> underneath as the supporting arrangement layer because the shell already has the breakpoints. Park the phone-sized shell until a host boots on a simulator.</li>
+      <li><b><a href="#ink-commands">Ink commands</a></b> as the tablet headline, with <b>Rooms on a tablet</b> underneath as the supporting arrangement layer because the shell already has the breakpoints. </li>
+      <li><b>Then the <a href="#phone-shell">phone-sized shell</a></b> on the Companion&rsquo;s native host: Rooms as the unit, one pane at a time, with the card and Cairn stones it already has. The <a href="#remote-hand">remote hand</a> rides on the same pairing as a small extra.</li>
     </ol>
-    <p style="margin-top:10px">Superseded: Pick up where you were (by Cairn). Cut: phone as a remote hand (keep it as a delight experiment). Try: Pocket Mini inside the Companion&rsquo;s own command bar first.</p>
+    <p style="margin-top:10px">Superseded: Pick up where you were (by Cairn). Order: Companion first, phone shell next; both are designed. Try: Pocket Mini inside the Companion&rsquo;s own command bar first.</p>
   </div>
 
   <footer class="hub-foot"><span>Mini design hub &middot; fictional sample content</span><a href="index.html">Back to index</a></footer>
@@ -824,8 +918,8 @@ fit(); window.addEventListener('resize', fit); if (window.ResizeObserver) new Re
   });
   $('#c8-stack').addEventListener('click', e => { const b = e.target.closest('button[data-s]'); if (!b) return; open = stones.find(x => x.id === b.getAttribute('data-s')); msg('Picked up the stone: ' + P[open.pane].n + ' at ' + open.pos + '. ' + (link === 'off' ? 'Offline: edits will wait on the phone.' : P[open.pane].d) + ' It dissolves when you act on it.'); render(); });
   $('#c8-back').addEventListener('click', () => { open = null; msg('Back on the lock screen. You have not acted on the stone, so it is still on the cairn until it fades or you take it down.'); render(); });
-  $('#c8-act').addEventListener('click', () => { const x = open; stones = stones.filter(y => y !== x); open = null; msg('You picked it up: ' + x.next + '. The stone dissolved because you acted on it. Nothing is left to take down.'); render(); });
-  $('#c8-leave').addEventListener('click', () => { const t = draft(open.pane, 'phone'); open = null; msg(t); render(); });
+  $('#c8-act').addEventListener('click', () => { if (!open) return; const x = open; stones = stones.filter(y => y !== x); open = null; msg('You picked it up: ' + x.next + '. The stone dissolved because you acted on it. Nothing is left to take down.'); render(); });
+  $('#c8-leave').addEventListener('click', () => { if (!open) return; const t = draft(open.pane, 'phone'); open = null; msg(t); render(); });
   $('#c8-down').addEventListener('click', () => { removed = open; stones = stones.filter(x => x !== open); open = null; msg('Took the stone down. Undo for 10 min puts it back.'); render(); });
   $('#c8-undo').addEventListener('click', () => { if (removed) { stones.push(removed); removed = null; msg('Put the stone back.'); render(); } });
   $('#c8-fl').addEventListener('click', e => { const b = e.target.closest('button[data-ph]'); if (!b) return; const x = stones.find(y => y.id === b.getAttribute('data-ph')); stones = stones.filter(y => y !== x); msg('Opened ' + P[x.pane].n + ' on the Mac at the place you marked on the phone. The stone dissolved.'); render(); });
@@ -998,36 +1092,151 @@ fit(); window.addEventListener('resize', fit); if (window.ResizeObserver) new Re
   load(); render();
 }
 
-// ---- 6 · phone as a remote hand ----
+// ---- 6 · phone as a remote hand: a trackpad that drives your own second cursor ----
 {
-  const root = $('#c6'), cam = $('#c6-cam'), mac = $('#c6-mac'); let v = 'aim', sel = null, held = null, light = 'bright', whose = 'mine', msg = '';
-  const PN = { notes: ['Notes · Weekly plan', 'line 14'], browser: ['Browser · Ferry timetable', 'tab 2 of 5, scroll 62 %'], terminal: ['Terminal · pomodoro-app', 'runs on studio-mac'], vault: ['Vault', 'sealed'] };
-  const ERR = {
-    glare: ['The camera cannot read the corner marks.', 'Nothing was grabbed and your Mac is unchanged.', 'Tilt the phone or move closer, or list the panes instead.'],
-    other: ['This screen is not your Mac.', 'The marks are keyed to your pairing, so nothing was grabbed.', 'If you own that Mac, pair this phone in Settings › Devices.'],
-    vault: ['The Vault stays on the Mac.', 'It is sealed. Nothing was grabbed and nothing left the Mac.', 'Unlock it on the Mac, or open the item you need as its own pane.']
-  };
+  const pad = $('#c6-pad'), cur = $('#c6-cur'), tip = $('#c6-tip'), desk = $('#c6-desk'), card = $('#c6-card');
+  const CODES = ['4127', '5830', '2964'], CARD0 = card.innerHTML;
+  const BOX = { l14: [4, 24, 40, 12], l15: [4, 40, 40, 12], sail: [52, 20, 30, 12], deny: [52, 80, 21, 12], allow: [75, 80, 21, 12] };
+  const NAME = { l14: 'Line 14', l15: 'Line 15', sail: 'Next sailing: 9:40', deny: 'Don’t allow', allow: 'Allow once' };
+  const T = $$('[data-t]', desk);
+  let ci = 0, paired = false, x = 30, y = 62, sent = false, caret = null, drag = null;
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const hitAt = () => { for (const k in BOX) { if (sent && (k === 'deny' || k === 'allow')) continue; const b = BOX[k]; if (x >= b[0] && x <= b[0] + b[2] && y >= b[1] && y <= b[1] + b[3]) return k; } return null; };
+  const showTip = t => { tip.textContent = t; tip.hidden = !t; };
   function render() {
-    cam.setAttribute('data-light', light); mac.setAttribute('data-mark', light === 'bright' && whose === 'mine' ? 'on' : 'off');
-    $$('.mp', mac).forEach(b => { const k = b.getAttribute('data-pane'); b.classList.toggle('sel', v === 'sel' && sel === k); b.classList.toggle('held', held === k); });
-    $('#c6-hud').textContent = v !== 'aim' ? '' : light === 'glare' ? 'Too much glare: the marks are lost.' : whose === 'other' ? 'A screen is in view, but its marks are not for this phone.' : 'Point at your Mac. Corner marks show the panes you can grab.';
-    if (sel) { $('#c6-lab').textContent = PN[sel][0]; $('#c6-sub').textContent = PN[sel][1]; $('#c6-got').textContent = 'In your hand: ' + PN[sel][0]; $('#c6-gsub').textContent = sel === 'terminal' ? 'It still runs on studio-mac. This phone shows the stream.' : 'The Mac pane dims and says it is on your phone.'; }
-    if (v === 'err') { const e = ERR[msg]; $('#c6-err').innerHTML = [['What happened', e[0]], ['What is safe', e[1]], ['One thing to do', e[2]]].map(r => '<div><dt>' + r[0] + '</dt><dd>' + esc(r[1]) + '</dd></div>').join(''); }
-    sync(root, { v });
-    say('c6-say', { aim: 'Aim at the Mac and tap a pane. Marks and the pane names are drawn by the Mac only while this phone is paired and the camera is open.', sel: 'The pane is outlined. Nothing has moved yet.', got: 'The pane is in your hand. Open it here, or throw it back where it was.', err: 'A kind failure: what happened, what is safe, one thing to do.' }[v]);
+    $('#c6-pair').hidden = paired; $('#c6-padw').hidden = !paired; cur.hidden = !paired;
+    const st = $('#c6-st'); st.textContent = paired ? 'paired · studio-mac' : 'not paired'; st.className = 'sp chip' + (paired ? ' ok' : '');
+    $('#c6-codeline').innerHTML = paired ? 'Settings › Devices on studio-mac: “Your phone · remote hand” is paired. Revoke it there or here.' : 'Settings › Devices on studio-mac shows <b>' + CODES[ci] + '</b>. It works once, for five minutes.';
+    cur.style.left = Math.round(x) + '%'; cur.style.top = Math.round(y) + '%';
+    const h = paired ? hitAt() : null;
+    T.forEach(el => { const k = el.getAttribute('data-t'); el.classList.toggle('hit', h === k); el.classList.toggle('caret', caret === k); el.hidden = sent && (k === 'deny' || k === 'allow'); });
+    card.innerHTML = sent ? '<small>Agent · Sends</small>Not sent. You said Don’t allow from your phone; the agent was told.' : CARD0;
   }
-  mac.addEventListener('click', e => {
-    const b = e.target.closest('button'); if (!b || v === 'got') return; const k = b.getAttribute('data-pane');
-    if (light === 'glare') { v = 'err'; msg = 'glare'; } else if (whose === 'other') { v = 'err'; msg = 'other'; } else if (k === 'vault') { v = 'err'; msg = 'vault'; } else { sel = k; v = 'sel'; }
+  function click() {
+    const k = hitAt(); showTip('');
+    if (k === 'l14' || k === 'l15') { caret = k; say('c6-say', 'Clicked from your phone: the caret is at ' + NAME[k].toLowerCase() + ' in Notes. Your mouse did not move.'); }
+    else if (k === 'sail') say('c6-say', 'Clicked from your phone: the Browser opened the 9:40 sailing.');
+    else if (k === 'deny') { sent = true; say('c6-say', 'Don’t allow works from the phone: saying no is always safe. Nothing was sent.'); }
+    else if (k === 'allow') { showTip('Not from the remote hand. Approve on studio-mac with Touch ID, or in Needs You with Face ID.'); say('c6-say', 'Refused. The remote hand is a pointer, not a key: it never approves a send, a payment or a delete. The card stays open on the Mac.'); }
+    else say('c6-say', 'Clicked the empty desk from your phone. Nothing there.');
     render();
+  }
+  const hint = () => { const k = hitAt(); say('c6-say', k ? 'Your phone cursor is over “' + NAME[k] + '”. Tap the pad or press Enter to click.' : 'Your phone cursor moved; the mouse cursor stayed where it was.'); };
+  pad.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY, m: 0 }; pad.classList.add('on'); try { pad.setPointerCapture(e.pointerId); } catch (er) { /* not supported */ } });
+  pad.addEventListener('pointermove', e => { if (!drag) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.m += Math.abs(dx) + Math.abs(dy); drag.x = e.clientX; drag.y = e.clientY; x = clamp(x + dx * .35, 1, 97); y = clamp(y + dy * .5, 1, 95); render(); });
+  pad.addEventListener('pointerup', () => { if (!drag) return; const tap = drag.m < 5; drag = null; pad.classList.remove('on'); if (tap) click(); else hint(); });
+  pad.addEventListener('pointercancel', () => { drag = null; pad.classList.remove('on'); });
+  pad.addEventListener('keydown', e => {
+    const s = e.shiftKey ? 12 : 4, M = { ArrowLeft: [-s, 0], ArrowRight: [s, 0], ArrowUp: [0, -s], ArrowDown: [0, s] }[e.key];
+    if (M) { e.preventDefault(); x = clamp(x + M[0], 1, 97); y = clamp(y + M[1], 1, 95); render(); hint(); }
+    else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); click(); }
   });
-  $('#c6-grab').addEventListener('click', () => { held = sel; v = 'got'; render(); });
-  $('#c6-throw').addEventListener('click', () => { held = null; sel = null; v = 'aim'; render(); say('c6-say', 'Thrown back: the pane is where it was on studio-mac.'); });
-  $('#c6-open').addEventListener('click', () => sel && say('c6-say', 'Opened ' + PN[sel][0] + ' on the phone where you stopped (see Pick up where you were).'));
-  $('#c6-list').addEventListener('click', () => say('c6-say', 'Panes on studio-mac: Notes, Browser, Terminal, Vault (sealed). Choose one from this list when you cannot aim.'));
-  seg($('#c6-light'), k => { light = k; if (v !== 'got') { v = 'aim'; sel = null; } render(); });
-  seg($('#c6-whose'), k => { whose = k; if (v !== 'got') { v = 'aim'; sel = null; } render(); });
-  render();
+  const pair = () => {
+    const v = $('#c6-code').value.replace(/\D/g, '');
+    if (v === CODES[ci]) { paired = true; $('#c6-perr').hidden = true; render(); say('c6-say', 'Paired once. The pad now drives your own second cursor on studio-mac, in your colour. Drag on it, or focus it and use the arrow keys.'); pad.focus(); }
+    else { $('#c6-perr').hidden = false; say('c6-say', 'That code does not match. Nothing paired.'); }
+  };
+  $('#c6-go').addEventListener('click', pair);
+  $('#c6-code').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); pair(); } });
+  $('#c6-unpair').addEventListener('click', () => { paired = false; ci = (ci + 1) % CODES.length; $('#c6-code').value = ''; showTip(''); render(); say('c6-say', 'Unpaired. studio-mac forgot this phone and shows a new code; the old one never works again.'); $('#c6-code').focus(); });
+  $('#c6-reset').addEventListener('click', () => { paired = false; ci = 0; sent = false; caret = null; x = 30; y = 62; $('#c6-code').value = ''; $('#c6-perr').hidden = true; showTip(''); render(); say('c6-say', 'Type the code studio-mac shows to pair.'); });
+  render(); say('c6-say', 'Type the code studio-mac shows to pair.');
+}
+
+// ---- 0 · phone-sized shell: a Room is the unit ----
+{
+  const root = $('#ps'), view = $('#ps-view'), track = $('#ps-track'), strip = $('#ps-strip'), sheet = $('#ps-sheet'), scrim = $('#ps-scrim'), list = $('#ps-rl');
+  const P = {
+    notes: ['Notes', 'Weekly plan', '<div class="doc"><h4>Weekly plan</h4><p>Ship the rail contrast fix.</p><p class="cur">Line 14: review the Dusk contrast</p><p>Book the harbour venue.</p></div>', ['review the Dusk contrast', 'book the harbour venue']],
+    agent: ['Agent', 'Run 14', '<div class="xp" style="box-shadow:none;border:1px solid var(--hair)"><div class="nh"><span class="ico">M</span><span>Run 14</span><span class="sp">step 3 of 5</span></div><div class="t">Check contrast at 100 %</div><div class="pbar"><i style="width:60%"></i></div><div class="b">Leash: Ask before send. Its questions arrive as a card over any pane.</div></div>', ['answer run 14’s next question', 'read the contrast report']],
+    browser: ['Browser', 'Ferry timetable', '<div class="doc"><h4>Ferry timetable</h4><p>Harbour line, 8:10 and 9:40.</p><p class="cur">Fares: 14 and 17</p></div>', ['compare the 14 and 17 fares', 'check the 9:40 sailing']],
+    fnotes: ['Notes', 'Ferry notes', '<div class="doc"><h4>Ferry notes</h4><p class="cur">Ask Priya which sailing</p><p>Bikes go free before 9.</p></div>', ['ask Priya which sailing', 'note the bike rule']],
+    term: ['Terminal', 'contrast check', '<span class="chip ac" style="width:fit-content">runs on studio-mac ⇄</span><div class="term">$ npm run contrast\n✓ rail 7.1:1\n✗ tab label 3.9:1</div>', ['fix the tab label contrast', 'rerun the contrast check']],
+    dbrowser: ['Browser', 'Dusk preview', '<div class="doc"><h4>Dusk preview</h4><p>Plum ground, teal accent.</p><p class="cur">Tab label reads 3.9:1</p></div>', ['check the tab label on Dusk', 'compare Dusk with Classic']],
+    dnotes: ['Notes', 'Dusk fixes', '<div class="doc"><h4>Dusk fixes</h4><p class="cur">Raise the tab label to 4.5:1</p><p>Re-check the island.</p></div>', ['raise the tab label to 4.5:1', 're-check the island']]
+  };
+  const R = [{ id: 'plan', n: 'Weekly plan', l: 'two', p: ['notes', 'agent'] }, { id: 'ferry', n: 'Ferry research', l: 'two', p: ['browser', 'fnotes'] }, { id: 'dusk', n: 'Dusk review', l: 'three', p: ['term', 'dbrowser', 'dnotes'] }];
+  let at = 'home', room = null, idx = 0, paired = true, ask = 'edit', stones = {}, drag = null, open = false;
+  const vis = r => r.p.filter(k => k !== 'term' || paired), rOf = id => R.find(r => r.id === id);
+  const sc = () => { try { return parseFloat(root.style.getPropertyValue('--s')) || 1; } catch (er) { return 1; } };
+  const setX = px => { track.style.transform = 'translateX(calc(' + (-idx * 100) + '% + ' + Math.round(px) + 'px))'; };
+  const guess = s => P[s.pk][3][s.alt ? 1 : 0];
+  function home() {
+    list.innerHTML = R.map(r => {
+      const st = stones[r.id], n = vis(r).length;
+      const stone = !st ? '' : '<div class="ps-stone' + (st.kept ? ' kept' : '') + '"><span><b>' + (st.kept ? 'Kept stone' : 'Draft stone') + '</b> · ' + esc(st.where) + '</span><small>About to: ' + esc(guess(st)) + '</small>' + (st.kept ? '<small>' + (paired ? 'On studio-mac’s cairn too.' : 'On this phone only: no computer paired.') + '</small>' : '<span class="rw"><button type="button" data-st="keep" data-room="' + r.id + '">Keep</button><button type="button" data-st="not" data-room="' + r.id + '">Not what I was doing</button></span>') + '</div>';
+      return '<li><button type="button" class="ps-open" data-room="' + r.id + '"><span class="ps-mm" data-l="' + r.l + '" aria-hidden="true">' + r.p.map(k => '<i class="' + (k === 'term' && !paired ? 'off' : '') + '">' + P[k][0] + '</i>').join('') + '</span><b>' + esc(r.n) + '</b><small>' + n + ' pane' + (n > 1 ? 's' : '') + (n < r.p.length ? ', 1 needs a computer' : '') + '</small></button>' + stone + '</li>';
+    }).join('');
+  }
+  function inRoom() {
+    const r = rOf(room), v = vis(r); idx = Math.max(0, Math.min(idx, v.length - 1));
+    strip.innerHTML = v.map((k, i) => '<button type="button" role="tab" data-i="' + i + '" aria-selected="' + (i === idx) + '" tabindex="' + (i === idx ? 0 : -1) + '" aria-label="' + P[k][0] + ', pane ' + (i + 1) + ' of ' + v.length + '">' + P[k][0] + '</button>').join('');
+    track.innerHTML = v.map((k, i) => '<section class="ps-pane" aria-label="' + P[k][0] + ' · ' + P[k][1] + '"' + (i === idx ? '' : ' aria-hidden="true"') + '>' + P[k][2] + '</section>').join('');
+    setX(0);
+    const left = r.p.length - v.length, lf = $('#ps-left'); lf.hidden = !left; lf.textContent = left ? 'Terminal is left out of this Room here: it needs a computer. Pair one in Settings › Devices.' : '';
+    $('#ps-pos').textContent = P[v[idx]][0] + ' · ' + (idx + 1) + ' of ' + v.length;
+  }
+  function render() {
+    $('#ps-home').hidden = at !== 'home'; $('#ps-room').hidden = at !== 'room';
+    $('#ps-title').textContent = at === 'home' ? 'Rooms' : rOf(room).n;
+    const l = $('#ps-link'); l.textContent = paired ? 'studio-mac · paired' : 'this phone only'; l.className = 'sp chip' + (paired ? ' ok' : '');
+    $('#ps-hn').textContent = 'Each card is drawn as the arrangement the Room makes on your Mac. Open one to swipe through its panes.';
+    if (at === 'home') home(); else inRoom();
+  }
+  const openRoom = id => {
+    const st = stones[id], r = rOf(id); let m = 'Opened ' + r.n + ': one pane at a time, in the Room’s order.'; idx = 0;
+    if (st) { const i = vis(r).indexOf(st.pk); if (i >= 0) idx = i; m += st.kept ? ' You acted on its kept stone, so it dissolved' + (paired ? ' on both devices' : '') + ', and you are back at ' + P[st.pk][0] + '.' : ' Its draft stone was dropped; nothing left this phone.'; delete stones[id]; }
+    room = id; at = 'room'; render(); say('ps-say', m); view.focus();
+  };
+  const leave = () => {
+    if (at !== 'room') return; const r = rOf(room), k = vis(r)[idx], was = room;
+    stones[was] = { pk: k, where: r.n + ' · ' + P[k][0] + ', ' + P[k][1], kept: false, alt: false };
+    at = 'home'; render(); say('ps-say', 'Back at Rooms. Mini drafted a stone on ' + r.n + ': where you were and what you were about to do. It stays on this phone until you keep it.');
+    const b = $('.ps-open[data-room="' + was + '"]', list); if (b) b.focus();
+  };
+  const go = (i, how) => {
+    const v = vis(rOf(room));
+    if (i < 0 || i >= v.length) { setX(0); say('ps-say', i < 0 ? 'First pane of the Room. On iPhone the edge swipe here goes back to Rooms.' : 'Last pane of the Room. The film stops here.'); return; }
+    idx = i; inRoom(); say('ps-say', how + ' to ' + P[v[i]][0] + ' · ' + P[v[i]][1] + ', pane ' + (i + 1) + ' of ' + v.length + '.');
+  };
+  list.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return; const id = b.getAttribute('data-room'), k = b.getAttribute('data-st');
+    if (!k) { openRoom(id); return; }
+    const s = stones[id]; if (!s) return;
+    if (k === 'keep') { s.kept = true; render(); say('ps-say', paired ? 'Kept. The stone now sits on studio-mac’s cairn too, and dissolves when you act on it on either device.' : 'Kept on this phone. With no computer paired it goes nowhere else.'); const f = $('.ps-open[data-room="' + id + '"]', list); if (f) f.focus(); }
+    else { s.alt = !s.alt; render(); say('ps-say', 'Corrected. Mini’s other guess: about to ' + guess(s) + '. You can also type your own line.'); const f = $('[data-st="not"][data-room="' + id + '"]', list); if (f) f.focus(); }
+  });
+  strip.addEventListener('click', e => { const b = e.target.closest('button'); if (b) go(+b.getAttribute('data-i'), 'Jumped'); });
+  view.addEventListener('pointerdown', e => { if (open || (e.target.closest && e.target.closest('button,a,input'))) return; drag = { x0: e.clientX, dx: 0 }; track.classList.add('drag'); try { view.setPointerCapture(e.pointerId); } catch (er) { /* not supported */ } });
+  view.addEventListener('pointermove', e => { if (!drag) return; drag.dx = (e.clientX - drag.x0) / sc(); setX(drag.dx); });
+  const end = () => { if (!drag) return; const dx = drag.dx; drag = null; track.classList.remove('drag'); if (dx < -40) go(idx + 1, 'Swiped'); else if (dx > 40) go(idx - 1, 'Swiped'); else setX(0); };
+  view.addEventListener('pointerup', end); view.addEventListener('pointercancel', end);
+  root.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { if (open) close('Closed the card without an answer. It waits in Needs You.'); else if (at === 'room') leave(); else return; e.preventDefault(); return; }
+    if (at !== 'room' || open || (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft')) return;
+    const inStrip = strip.contains(e.target); if (e.target !== view && !inStrip) return;
+    e.preventDefault(); go(idx + (e.key === 'ArrowRight' ? 1 : -1), 'Moved'); if (inStrip) { const b = $$('button', strip)[idx]; if (b) b.focus(); }
+  });
+  $('#ps-home-b').addEventListener('click', leave);
+  const card = () => ask === 'send'
+    ? { t: 'Send 2 fares to Priya', who: 'Agent · Run 14 · Sends', c: [['What', 'Email, 41 words, 2 fares'], ['Where', 'priya@harbour.example'], ['Cost', 'Free'], ['Undo', 'Can’t be undone']], b: [['deny', 'Don’t allow'], ['once', 'Allow once', 'pri']], note: 'A send never offers “for this task” or “Always”.' }
+    : { t: 'Edit sidebar.css', who: 'Agent · Run 14 · Changes in Mini', c: [['What', '12 lines in the rail'], ['Where', (paired ? 'studio-mac' : 'This phone') + ' · sidebar.css'], ['Cost', 'Free, 8 s'], ['Undo', 'Undo for 10 minutes']], b: [['deny', 'Don’t allow'], ['once', 'Allow once', 'pri'], ['task', 'Allow for this task'], ['always', 'Always for this folder…']] };
+  const close = m => { open = false; sheet.hidden = true; scrim.hidden = true; say('ps-say', m); $('#ps-req').focus(); };
+  $('#ps-req').addEventListener('click', () => {
+    const c = card(); open = true;
+    sheet.innerHTML = '<div class="nh"><span class="ico">M</span><span>' + esc(c.who) + '</span><span class="sp">over ' + (at === 'room' ? esc(P[vis(rOf(room))[idx]][0]) : 'Rooms') + '</span></div><h4>' + esc(c.t) + '</h4><div class="fc">' + c.c.map(x => '<div><b>' + x[0] + '</b>' + esc(x[1]) + '</div>').join('') + '</div>' + (c.note ? '<p class="b">' + esc(c.note) + '</p>' : '') + '<div class="acts" style="flex-wrap:wrap">' + c.b.map(x => '<button type="button" class="pb ' + (x[2] || '') + '" data-a="' + x[0] + '" style="flex:1 1 45%">' + esc(x[1]) + '</button>').join('') + '</div>';
+    sheet.hidden = false; scrim.hidden = false; say('ps-say', 'The four-cell card arrived as a native sheet over the pane you are in. Nothing else moved.');
+    const f = $('[data-a="once"]', sheet); if (f) f.focus();
+  });
+  sheet.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return; const a = b.getAttribute('data-a'), both = paired ? ' The card closed on studio-mac too: the first answer wins.' : '';
+    close({ deny: 'Don’t allow. Saying no needs no Face ID; the run skips this step and says so.' + both, once: 'Allowed once with Face ID.' + both, task: 'Allowed for this task with Face ID: run 14 may edit sidebar.css again until it ends. The grant is on the Trust ledger with that end date.' + both, always: 'Always for this folder… opens the scope picker next. Every Always has an end date on the Trust ledger, 30 days at most.' }[a]);
+  });
+  scrim.addEventListener('click', () => close('Closed the card without an answer. It waits in Needs You.'));
+  seg($('#ps-ask'), k => { ask = k; say('ps-say', k === 'send' ? 'Next request: a send. It will offer only Allow once and Don’t allow.' : 'Next request: an edit, with all four verbs.'); });
+  $('#ps-pair').addEventListener('change', e => { paired = e.target.checked; render(); say('ps-say', paired ? 'Paired. Terminal panes come back and run on studio-mac; kept stones reach its cairn.' : 'Unpaired. Terminal is left out of Rooms on this phone, and the Room says so instead of showing a broken pane.'); });
+  $('#ps-reset').addEventListener('click', () => { at = 'home'; room = null; idx = 0; paired = true; ask = 'edit'; stones = {}; $('#ps-pair').checked = true; pressed($('#ps-ask'), 'edit'); if (open) { open = false; sheet.hidden = true; scrim.hidden = true; } render(); say('ps-say', 'Pick a Room by its shape.'); });
+  render(); say('ps-say', 'Pick a Room by its shape.');
 }
 
 // ---- 7 · pocket Mini ----
@@ -1080,14 +1289,15 @@ fit(); window.addEventListener('resize', fit); if (window.ResizeObserver) new Re
   const RT = ['Controls', 'Needs You', 'Topbar', 'Apps'];
   const FL = [
     { id: 'SYN-14', page: 'settings.html', tab: 'SYN-14 Pair as host', name: 'Pair a phone as a full host', meta: 'New · mobile spec § 5.2', steps: [
-      { c: 'Desktop Settings › Devices shows a QR code. It works once, for five minutes.', t: 'Mini · Welcome', b: [['note', 'Pair with your computer, or use this phone on its own.'], ['btn', 'Scan the code on your Mac']] },
+      { c: 'Desktop Settings › Devices shows a QR code and a four-digit code. Either works once, for five minutes.', t: 'Mini · Welcome', b: [['note', 'Pair with your computer, or use this phone on its own. Your Rooms come with the pairing.'], ['btn', 'Scan the code on your Mac']] },
       { c: 'The phone scans, and shows which computer it is about to trust.', t: 'Pair', b: [['qr'], ['row', 'Studio Mac', 'Code 4127 · fingerprint 7F2A'], ['btn', 'Pair']] },
       { c: 'A Noise XX handshake bound to the code: no trust on first use, end to end even over Relay.', t: 'Secure handshake', b: [['row', '✓ Code checked'], ['row', '✓ Keys exchanged', 'No trust on first use'], ['row', '✓ Channel up', 'End to end, even over Relay']] },
-      { c: 'The Mac records a device grant for this phone. Revoking it there cuts the channel at once.', t: 'Devices', b: [['row', 'Vinny’s iPhone', 'device:iph-3b90 · acts for you'], ['fc', [['Can use', 'Terminal and files on the Mac'], ['Still asks', 'Every request, always']]], ['strip', ['Revoke from the Mac']]] }
+      { c: 'The Mac records a device grant for this phone. Revoking it there cuts the channel at once.', t: 'Devices', b: [['row', 'Vinny’s iPhone', 'device:iph-3b90 · acts for you'], ['fc', [['Can use', 'Terminal and files on the Mac'], ['Still asks', 'Every request, always']]], ['strip', ['Revoke from the Mac']]] },
+      { c: 'Home is the Rooms miniature: each Room drawn as the arrangement it makes on the Mac.', t: 'Rooms', b: [['row', 'Weekly plan', 'Notes | Agent · 2 panes'], ['row', 'Ferry research', 'Browser | Notes · 2 panes'], ['row', 'Dusk review', 'Terminal | Browser | Notes · 3 panes'], ['note', 'The same pairing lets the phone be a remote hand: a second cursor of your own, never a key.']] }
     ] },
     { id: 'SYN-15', page: 'settings.html', tab: 'SYN-15 Route to a Mac', name: 'Phone routes a capability to a paired desktop', meta: 'New · mobile spec § 5.2 to 5.3', steps: [
       { c: 'The phone needs a terminal. It cannot run one, so it offers the paired Mac.', t: 'Terminal', b: [['kf', 'Terminal needs a computer.', 'Nothing on this phone changed.', 'Run it on studio-mac, which is paired and online.'], ['btn', 'Run on studio-mac']] },
-      { c: 'The pane header says where it runs, with a link glyph.', t: 'Terminal · on studio-mac ⇄', b: [['chip', 'on studio-mac · linked', 'ac'], ['term', '$ '], ['btn', 'Run a command']] },
+      { c: 'Inside the Dusk review Room the Terminal pane is one frame of the film, and its header says where it runs.', t: 'Terminal · on studio-mac ⇄', b: [['chip', 'on studio-mac · linked', 'ac'], ['term', '$ '], ['btn', 'Run a command']] },
       { c: 'Output streams over the paired channel. Requests show on both devices; the first answer wins.', t: 'Terminal · on studio-mac ⇄', b: [['term', '$ npm test\n✓ 212 passed'], ['note', 'Streamed over the paired channel.']] }
     ] },
     { id: 'SYN-16', page: 'settings.html', tab: 'SYN-16 Org runner', name: 'Org workspace runner', meta: 'New · mobile spec § 5.2 point 4', steps: [
@@ -1097,14 +1307,14 @@ fit(); window.addEventListener('resize', fit); if (window.ResizeObserver) new Re
     ] },
     { id: 'SYN-17', page: 'settings.html', tab: 'SYN-17 Hide, don’t break', name: 'Hide, don’t break on an unsupported platform', meta: 'New · mobile spec § 5.3', steps: [
       { c: 'On the phone the palette leaves out what it cannot do. Nothing is greyed.', t: 'Palette', b: [['row', 'New note'], ['row', 'Open Browser'], ['row', 'Ask the agent'], ['note', '3 commands are left out here: Terminal, Run process, Reveal in Finder.']] },
-      { c: 'Open Terminal anyway, from a pane or a link, and the view says what is missing in plain words.', t: 'Terminal', b: [['kf', 'Terminal needs your Mac.', 'Nothing on this phone is affected.', 'Open Mini on your Mac, or pair a computer in Settings › Devices.'], ['btn', 'Pair a computer']] },
+      { c: 'A Room with a Terminal pane leaves that pane out of the strip and says so; open Terminal from a link and the view says what is missing.', t: 'Terminal', b: [['kf', 'Terminal needs your Mac.', 'Nothing on this phone is affected.', 'Open Mini on your Mac, or pair a computer in Settings › Devices.'], ['btn', 'Pair a computer']] },
       { c: 'Pairing follows SYN-14: scan the code the Mac shows.', t: 'Pair a computer', b: [['qr'], ['note', 'On your Mac: Settings › Devices › Pair a phone, then scan.']] }
     ] },
-    { id: 'SYN-18', page: 'settings.html', tab: 'SYN-18 Touch shell', name: 'Mobile touch shell', meta: 'New · mobile spec § 4', steps: [
-      { c: 'Under 640 px the shell is a phone stack: one surface at a time.', t: 'Breakpoints', b: [['row', '1024 px and up', 'Desktop panes'], ['row', '640 to 1024 px', 'Tablet: two panes at most'], ['row', 'Under 640 px', 'Phone stack: one surface']] },
-      { c: 'Touch density and safe areas apply: 44 px targets, clear of the notch and home bar.', t: 'Notes', b: [['row', 'Weekly plan'], ['row', 'Relay copy'], ['note', 'Targets are 44 px; hover-only controls stay visible.']], tb: [['Notes', 'Browser', 'Agent', 'More'], 0] },
-      { c: 'The sidebar becomes a bottom sheet over the surface.', t: 'Notes', b: [['chip', 'Bottom sheet', 'ac'], ['row', 'Dashboard'], ['row', 'Browser'], ['row', 'Notes', 'open now'], ['row', 'Agent']] },
-      { c: 'The composer rises with the keyboard, which pushes content up instead of covering it.', t: 'Agent', b: [['bub', 'How can I help?'], ['bub', 'Also run the check at 200 % text.', 1], ['kb']] }
+    { id: 'SYN-18', page: 'settings.html', tab: 'SYN-18 Touch shell', name: 'Mobile touch shell: a Room is the unit', meta: 'New · mobile spec § 4 · designed in Phone-sized shell', steps: [
+      { c: 'Under 640 px the shell opens to the Rooms miniature. You choose a Room by its shape, not an app or a tab.', t: 'Rooms', b: [['chip', 'studio-mac · paired', 'ok'], ['row', 'Weekly plan', 'Notes | Agent'], ['row', 'Ferry research', 'Browser | Notes'], ['row', 'Dusk review', 'Terminal | Browser | Notes']] },
+      { c: 'Inside a Room, one pane at a time. Swipe sideways through its panes like film; the strip says where you are. Targets are 44 px, clear of the notch and home bar.', t: 'Weekly plan', b: [['strip', ['Notes', 'Agent']], ['row', 'Line 14: review the Dusk contrast', 'Notes · pane 1 of 2'], ['note', 'Swipe left for Agent. Back goes to Rooms.']] },
+      { c: 'The four-cell card arrives as a native sheet over whichever pane you are in. A send offers only Allow once and Don’t allow.', t: 'Weekly plan', b: [['fc', [['What', 'Email, 41 words'], ['Where', 'priya@harbour.example'], ['Cost', 'Free'], ['Undo', 'Can’t be undone']]], ['strip', ['Don’t allow', 'Allow once']]] },
+      { c: 'Leave the Room and Mini drafts a Cairn stone on its card. It reaches the Mac only once you keep it.', t: 'Rooms', b: [['row', 'Draft stone · Weekly plan', 'Agent, run 14 · about to answer its next question'], ['strip', ['Not what I was doing', 'Keep']]] }
     ] },
     { id: 'APP-REMOTE-08', page: 'browse.html', tab: 'APP-REMOTE-08 Phone remote', name: 'Phone remote (the Remote app’s phone view)', meta: 'Built · apps/remote/src/ui/Mobile.tsx', steps: [
       { c: 'Open the link on the phone. The token in the link pairs it.', t: 'Mini Remote', b: [['note', 'Opening the link…'], ['chip', 'Connecting', 'w']] },

@@ -14,7 +14,6 @@
     --sticky:light-dark(#ffe58a,#7a6416); --sticky-ink:light-dark(#3d3000,#fff3c4);
     --amber:light-dark(#9a5b00,#f2b84b); --amber-w:light-dark(rgba(200,130,0,.14),rgba(242,184,75,.16));
   }
-  .tag.parked{background:transparent;color:var(--muted);border:1px dashed var(--hair-2)}
   .tag.super{background:var(--surface-2);color:var(--ink-2)}
   .note-card{margin:14px 0 0;padding:14px 16px;border-radius:12px;border:1px solid var(--hair-2);background:var(--surface);font-size:14px;color:var(--ink-2);max-width:78ch}
   .note-card b{color:var(--ink)}
@@ -160,15 +159,36 @@
 
   /* 6 Creatures */
   .cr{padding:16px;display:grid;gap:12px}
-  .cr-pond{display:flex;flex-wrap:wrap;gap:14px 22px;align-items:flex-end;justify-content:center;min-height:230px;padding:18px;border-radius:14px;background:radial-gradient(120% 100% at 50% 0%,var(--water),var(--water-2))}
-  .cr-c{display:grid;justify-items:center;gap:6px;border:0;background:transparent;cursor:pointer;color:var(--ink);padding:4px;border-radius:12px;font-size:12px}
+  .cr-pond{position:relative;display:flex;flex-wrap:wrap;gap:14px 22px;align-items:flex-end;justify-content:center;min-height:230px;padding:18px 18px 64px;border-radius:14px;background:radial-gradient(120% 100% at 50% 0%,var(--water),var(--water-2));transition:min-height .3s}
+  .cr.alarm .cr-pond{min-height:0;padding:10px 12px 52px;gap:8px 14px;opacity:.7}
+  .cr-c{display:grid;justify-items:center;gap:6px;border:0;background:transparent;cursor:grab;color:var(--ink);padding:4px;border-radius:12px;font-size:12px;touch-action:none;position:relative}
   .cr-c[aria-pressed=true]{background:rgba(255,255,255,.25);outline:2px solid var(--accent)}
+  .cr-c.drag{z-index:4;cursor:grabbing}
+  .cr-c.thr .cr-body{box-shadow:inset 0 -8px 14px rgba(0,0,0,.15),0 0 0 3px var(--surface),0 0 0 5px var(--buoy)}
+  .cr-c .thr-t{font:700 10px/1 var(--mono);color:var(--buoy)}
   .cr-body{display:grid;place-items:center;border-radius:46% 54% 50% 50%/55% 50% 50% 45%;background:var(--cc);transition:width .8s,height .8s;animation:pulse var(--dur,3s) ease-in-out infinite;box-shadow:inset 0 -8px 14px rgba(0,0,0,.15)}
   .cr-c.zz .cr-body{animation:none;opacity:.75}
   @keyframes pulse{50%{transform:scale(1.07)}}
   .cr-eyes{display:flex;gap:30%;width:50%;justify-content:center}.cr-eyes i{width:22%;aspect-ratio:1;border-radius:50%;background:#101820;display:block}
   .cr-c.zz .cr-eyes i{height:2px;aspect-ratio:auto;width:26%;border-radius:2px;margin-top:5px}
-  .cr-t{width:100%;border-collapse:collapse;font-size:13px}.cr-t th,.cr-t td{padding:6px 8px;border-bottom:1px solid var(--hair);text-align:left}
+  .cr-gap{display:grid;place-items:center;min-width:64px;min-height:54px;border:1.5px dashed var(--hair-2);border-radius:12px;font-size:11px;color:var(--ink-2);padding:4px 8px;text-align:center}
+  .cr-drain{position:absolute;right:12px;bottom:10px;display:flex;align-items:center;gap:8px;padding:6px 12px 6px 6px;border-radius:999px;background:color-mix(in srgb,var(--surface) 70%,transparent);font-size:11.5px;color:var(--ink-2)}
+  .cr-drain i{width:30px;height:30px;border-radius:50%;background:repeating-radial-gradient(circle,var(--water-2) 0 3px,var(--ink-2) 3px 4px);opacity:.7}
+  .cr-drain.over{outline:3px solid var(--accent);outline-offset:2px}
+  .cr-shelf{position:absolute;left:12px;bottom:10px;display:flex;gap:6px;flex-wrap:wrap;align-items:center;font-size:11.5px;color:var(--ink-2);max-width:60%}
+  .cr-alarm{display:grid;grid-template-columns:auto minmax(0,1fr);gap:14px 18px;align-items:center;padding:14px 16px;border-radius:14px;border:2px solid var(--bad);background:color-mix(in srgb,var(--bad) 8%,var(--surface))}
+  .cr-alarm .cr-big{font-size:clamp(19px,2.6vw,24px);font-weight:700;letter-spacing:-.015em;line-height:1.25;color:var(--ink)}
+  .cr-alarm p{margin:4px 0 0;color:var(--ink-2);font-size:13.5px}
+  .cr-lift{display:grid;justify-items:center;gap:4px;font-size:12px;text-align:center}
+  .cr-lift .cr-body{animation:none}
+  .cr-lift b{font-size:13px}.cr-lift .mono{color:var(--bad);font-weight:700}
+  .cr-quiz{display:grid;gap:10px;padding:16px;border-radius:14px;border:1px dashed var(--hair-2);background:var(--surface);text-align:center;justify-items:center}
+  .cr-quiz .cr-big{font-size:18px;font-weight:650}
+  .cr-t{width:100%;border-collapse:collapse;font-size:13px}.cr-t th,.cr-t td{padding:6px 8px;border-bottom:1px solid var(--hair);text-align:left;vertical-align:middle}
+  .cr-t tr.bad td{background:color-mix(in srgb,var(--bad) 8%,transparent)}.cr-t .mono{white-space:nowrap}
+  .cr-tw{overflow-x:auto}
+  .cr .btn.sm{min-height:28px;padding:0 10px;font-size:12px}
+  @media (max-width:560px){.cr-alarm{grid-template-columns:1fr}.cr-shelf{position:static;max-width:none;flex-basis:100%;justify-content:center}}
 
   /* 7 Capital sentences */
   .cp{display:grid;grid-template-columns:230px 1fr;min-height:340px}
@@ -423,29 +443,31 @@
     </div>
   </section>
 
-  <!-- parked -->
   <!-- 6 -->
   <section class="concept" id="creatures">
-    <div class="concept-head"><h2>System Monitor as a pond</h2><span class="tag parked">Parked</span></div>
-    <p class="note-card"><b>Parked.</b> Creatures are charming and slow to read when something is actually wrong. Keep the plain sentence and the numbers; drop the pond. <a href="language.html#cut">Why it was cut</a>. The mock stays for reference.</p>
-    <p class="sub">Each Mini app is a creature. Size is its memory, pulse speed is its processor use. Select one to read it in a plain sentence, lull the noisy one, or switch to plain numbers.</p>
+    <div class="concept-head"><h2>System Monitor as a pond</h2><span class="tag wild">Wild</span></div>
+    <p class="sub">Each Mini app is a creature: size is its memory, pulse speed its processor use. Calm, it is a pond you notice from the corner of your eye. The instant something is wrong the pond steps aside and the sentence comes first, with the culprit lifted out and labelled. Creatures are controls: drag one to the drain to suspend or quit it, press and hold one to throttle it. List shows the same creatures as a plain keyboard list. Try &ldquo;Make Notes leak&rdquo;, then the one-second test.</p>
     <div class="stage">
       <div class="win" style="max-width:900px;margin:0 auto">
         <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">System Monitor</span></div>
-        <div class="cr">
-          <div class="row"><div class="seg" role="group" aria-label="View"><button aria-pressed="true" data-cv="pond">Pond</button><button aria-pressed="false" data-cv="table">Plain numbers</button></div><button class="btn" id="cr-lull">Lull selected</button><button class="btn ghost" id="cr-wake">Wake all</button></div>
-          <div id="cr-main"></div>
-          <div class="rv-msg" id="cr-msg" aria-live="polite"></div>
+        <div class="cr" id="cr" role="group" aria-label="System Monitor">
+          <div class="row"><div class="seg" role="group" aria-label="View"><button type="button" aria-pressed="true" data-cv="pond">Pond</button><button type="button" aria-pressed="false" data-cv="table">List</button></div><button type="button" class="btn" id="cr-leak" aria-pressed="false">Make Notes leak</button><button type="button" class="btn ghost" id="cr-test">One-second test</button></div>
+          <div class="cr-alarm" id="cr-alarm" role="alert" hidden></div>
+          <div id="cr-main" role="group" aria-label="Mini apps"></div>
+          <div class="cr-quiz" id="cr-quiz" role="group" aria-label="One-second test" hidden></div>
+          <div class="rv-msg" id="cr-msg" role="status" aria-live="polite"></div>
         </div>
       </div>
     </div>
     <div class="rationale">
-      <div><h4>Who it's for</h4><p>People who never read a chart but notice when something in the corner of their eye is breathing hard.</p></div>
-      <div><h4>Why it surprises</h4><p>A graph asks you to interpret; a creature asks you to notice. Sleeping apps close their eyes.</p></div>
-      <div><h4>Open app &amp; split panes</h4><p>Compact sidebar view shows three creatures sorted by size; the full pane shows the pond and the numbers beside it.</p></div>
-      <div><h4>Trade-offs</h4><ul><li>Cute can read as flippant when something is wrong: errors drop the cute and use text</li><li>Always keep the numbers one click away</li></ul></div>
-      <div><h4>Build cost</h4><p><span class="cost">M</span> Uses the groups snapshot already published; SVG renderer only.</p></div>
-      <div><h4>Platforms</h4><p>Same everywhere. Reduced motion freezes pulses and shows numbers only. It still only ever watches Mini.</p></div>
+      <div><h4>Who it's for</h4><p>People who never read a chart but notice when something in the corner of their eye is breathing hard, and anyone who needs the answer in one second when the laptop fan starts.</p></div>
+      <div><h4>Why it surprises</h4><p>The picture is the control: the creature you see swelling is the one you drag down the drain or hold still. And when it matters, the pond gets out of the way of a sentence.</p></div>
+      <div><h4>Why nobody has this</h4><p>Activity Monitor and Task Manager are sortable tables with an End task button; iStat and widgets add sparklines. None turns the process itself into the thing you drag, and none switches from ambient to a plain sentence the moment a value leaves its usual range.</p></div>
+      <div><h4>Why it was parked, and how this answers it</h4><p>Parked as charming but slow to read when something is wrong; now wrong is never shown as a creature first: a sentence leads (&ldquo;Notes is using 1.2 GB, more than usual&rdquo;), the culprit is lifted out and labelled, and the one-second test checks it.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>The compact sidebar view shows three creatures sorted by size; when something is wrong it shows only the sentence. The full pane has the pond, the drain and the list.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>&ldquo;More than usual&rdquo; needs a week of each app&rsquo;s own history; until then it compares against Mini&rsquo;s shipped defaults and says so</li><li>Quitting the agent mid-run can&rsquo;t be undone, so the drain says that before you choose</li><li>It only ever watches Mini&rsquo;s own apps, never the rest of the computer</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">M</span> Uses the groups snapshot already published, a per-app baseline, and suspend and throttle hooks the plugin host has for background tabs.</p></div>
+      <div><h4>Platforms</h4><p>Same everywhere. Reduced motion freezes pulses and the drift; size and the sentence still carry the meaning. Touch: drag works, and a long press throttles. Keyboard: List, or Delete on a creature opens the drain choice.</p></div>
     </div>
   </section>
 
@@ -747,21 +769,93 @@
     draw();
   }
 
-  /* 6 Creatures */
+  /* 6 Creatures: calm is a pond, wrong is a sentence; drag to the drain, hold to throttle */
   {
-    let apps = [['Browser', 612, 9, '#7aa7ff'], ['Agent', 240, 22, '#ffb067'], ['Moldable', 120, 12, '#c79bff'], ['Dashboard', 96, 4, '#6fd9a0'], ['Team board', 64, 1, '#ff9ec2'], ['Terminal', 55, 2, '#ffd86b'], ['Notes', 38, 0.4, '#8fe3e0']].map(a => ({ n: a[0], m: a[1], c: a[2], col: a[3], lull: 0 }));
-    let sel = 0, view = 'pond';
-    const sentence = a => a.n + ' uses ' + Math.round(a.m) + ' MB' + (a === apps.slice().sort((x, y) => y.m - x.m)[0] ? ', the most of any Mini app' : '') + ' and ' + (a.c < 1 ? 'is asleep.' : 'is using ' + a.c.toFixed(1) + '% of one processor core.') + (a.lull ? ' Lulled: its widgets are paused until you wake it.' : '');
+    const apps = [
+      ['Browser', 612, 9, '#7aa7ff', 600, 'Undo for 10 minutes: it reopens its tabs, but text you typed and did not send is lost.'],
+      ['Agent', 240, 22, '#ffb067', 220, 'Can’t be undone: the run stops now. Its last checkpoint is kept.'],
+      ['Moldable', 120, 12, '#c79bff', 120, 'Undo for 10 minutes: it reopens with your last saved view.'],
+      ['Dashboard', 96, 4, '#6fd9a0', 90, 'Undo for 10 minutes: its widgets reload.'],
+      ['Team board', 64, 1, '#ff9ec2', 60, 'Undo for 10 minutes: the board reopens, nothing unsynced is lost.'],
+      ['Terminal', 55, 2, '#ffd86b', 50, 'Undo for 10 minutes: the shells reopen, but commands that were running stop.'],
+      ['Notes', 38, 0.4, '#8fe3e0', 40, 'Undo for 10 minutes: notes save as you type, so it reopens with nothing lost.']
+    ].map(a => ({ n: a[0], m: a[1], c: a[2], col: a[3], u: a[4], q: a[5], st: 'run', thr: false, why: '' }));
+    const NOTES = apps[6], cr = $('cr'), main = $('cr-main'), alarm = $('cr-alarm'), msg = $('cr-msg'), quizBox = $('cr-quiz'), leakB = $('cr-leak');
+    let sel = 6, view = 'pond', drain = null, undo = null, pd = null, swallow = false, quiz = null, leak = false, round = 0;
+    const mb = m => m >= 1000 ? (m / 1000).toFixed(1) + ' GB' : Math.round(m) + ' MB';
+    const cpu = a => a.thr ? Math.min(a.c, 5) : a.c;
+    const memBad = a => a.m > Math.max(300, a.u * 3), wrong = a => a.st === 'run' && (memBad(a) || cpu(a) > 60);
+    const usual = a => 'usually about ' + mb(a.u);
+    const size = a => Math.round(Math.min(150, 30 + Math.sqrt(a.m) * 3.1));
+    const body = (a, sz) => `<span class="cr-body" style="--cc:${a.col};width:${sz}px;height:${Math.round(sz * .86)}px;--dur:${a.thr ? 6 : Math.max(.7, 3.4 - cpu(a) / 8).toFixed(2)}s"><span class="cr-eyes"><i></i><i></i></span></span>`;
+    const sentence = a => a.st === 'susp' ? `${a.n} is suspended: it uses no processor and its memory is moved to disk. Wake it and it carries on where it was.` : a.st === 'quit' ? `${a.n} is not running.` :
+      `${a.n} uses ${mb(a.m)} (${usual(a)}) and ${cpu(a) < 1 ? 'is resting.' : 'is using ' + cpu(a).toFixed(1) + '% of one processor core.'}${a.thr ? ' Held to 5% until you let it run.' : ''}`;
+    const headline = a => memBad(a) ? `${a.n} is using ${mb(a.m)}, more than usual.` : `${a.n} is using ${Math.round(cpu(a))}% of a processor core, more than usual.`;
+    const acts = (a, i) => a.st === 'run' ? `<button type="button" class="btn sm" data-thr="${i}" aria-pressed="${a.thr}">${a.thr ? 'Let it run' : 'Throttle'}</button> <button type="button" class="btn sm" data-drain="${i}">Drain…</button>` : a.st === 'susp' ? `<button type="button" class="btn sm" data-wake="${i}">Wake</button>` : `<button type="button" class="btn sm" data-open="${i}">Open</button>`;
+    const pond = bad => `<div class="cr-pond">${apps.map((a, i) => a.st !== 'run' ? '' : bad.includes(a) ? `<span class="cr-gap">${a.n}<br>lifted out</span>` :
+      `<button type="button" class="cr-c${cpu(a) < 1 ? ' zz' : ''}${a.thr ? ' thr' : ''}" aria-pressed="${i === sel}" data-i="${i}" aria-keyshortcuts="Delete" aria-label="${esc(a.n + ', ' + mb(a.m) + ', ' + cpu(a).toFixed(1) + '% processor' + (a.thr ? ', throttled' : '') + '. Delete opens the drain.')}">${body(a, Math.round(size(a) * (bad.length ? .6 : 1)))}<span>${a.n}</span><span class="mono">${mb(a.m)}</span>${a.thr ? '<span class="thr-t">held to 5%</span>' : ''}</button>`).join('')}
+      <div class="cr-shelf">${apps.some(a => a.st === 'susp') ? 'Resting:' : ''}${apps.map((a, i) => a.st === 'susp' ? `<button type="button" class="btn sm" data-wake="${i}">Wake ${a.n}</button>` : '').join('')}</div><div class="cr-drain" id="cr-drain" aria-hidden="true"><i></i>Drain</div></div>`;
+    const list = bad => `<div class="cr-tw"><table class="cr-t" aria-label="Mini apps, the same creatures as the pond"><thead><tr><th scope="col">App</th><th scope="col">Memory</th><th scope="col">Processor</th><th scope="col">State</th><th scope="col">Actions</th></tr></thead><tbody>${apps.map((a, i) => ({ a, i })).sort((x, y) => (bad.includes(y.a) - bad.includes(x.a)) || y.a.m - x.a.m).map(({ a, i }) =>
+      `<tr class="${bad.includes(a) ? 'bad' : ''}"><th scope="row"><button type="button" class="btn ghost sm" data-i="${i}" aria-pressed="${i === sel}">${a.n}</button></th><td class="mono">${a.st === 'quit' ? '&mdash;' : mb(a.m)} <span class="small">(${usual(a)})</span></td><td class="mono">${a.st === 'run' ? cpu(a).toFixed(1) + '%' : '&mdash;'}</td><td>${bad.includes(a) ? '<b style="color:var(--bad)">More than usual</b>' : a.st === 'susp' ? 'Suspended' : a.st === 'quit' ? 'Not running' : a.thr ? 'Throttled' : 'Fine'}</td><td>${acts(a, i)}</td></tr>`).join('')}</tbody></table></div>`;
+    const alarmHtml = bad => { const a = bad[0], i = apps.indexOf(a);
+      return `<div class="cr-lift">${body(a, Math.min(118, size(a)))}<b>${a.n}</b><span class="mono">${mb(a.m)}${memBad(a) ? '' : ' · ' + Math.round(cpu(a)) + '%'}</span><span class="small">${usual(a)}</span></div><div><div class="cr-big">${headline(a)}</div><p>${a.why || 'It started climbing a few minutes ago.'} ${bad.length > 1 ? `${bad.length - 1} more app${bad.length > 2 ? 's are' : ' is'} also above usual, in the list.` : 'Everything else is calm.'}</p><div class="row" style="margin-top:10px"><button type="button" class="btn primary sm" data-susp="${i}">Suspend ${a.n}</button><button type="button" class="btn sm" data-thr="${i}" aria-pressed="${a.thr}">${a.thr ? 'Let it run' : 'Throttle to 5%'}</button><button type="button" class="btn sm" data-quit="${i}">Quit ${a.n}</button><button type="button" class="btn ghost sm" data-ok="${i}">It&rsquo;s expected</button></div></div>`; };
     const draw = () => {
-      if (view === 'pond') $('cr-main').innerHTML = '<div class="cr-pond">' + apps.map((a, i) => { const sz = Math.round(30 + Math.sqrt(a.m) * 3.1), dur = Math.max(.7, 3.4 - a.c / 8).toFixed(2); return '<button class="cr-c' + (a.c < 1 ? ' zz' : '') + '" aria-pressed="' + (i === sel) + '" data-i="' + i + '" aria-label="' + esc(a.n + ', ' + Math.round(a.m) + ' MB, ' + a.c.toFixed(1) + '% processor') + '"><span class="cr-body" style="--cc:' + a.col + ';width:' + sz + 'px;height:' + Math.round(sz * .86) + 'px;--dur:' + dur + 's"><span class="cr-eyes"><i></i><i></i></span></span><span>' + a.n + '</span><span class="mono">' + Math.round(a.m) + ' MB</span></button>'; }).join('') + '</div>';
-      else $('cr-main').innerHTML = '<table class="cr-t"><thead><tr><th>App</th><th>Memory</th><th>Processor</th></tr></thead><tbody>' + apps.map((a, i) => '<tr><td><button class="btn ghost" data-i="' + i + '" aria-pressed="' + (i === sel) + '">' + a.n + '</button></td><td>' + Math.round(a.m) + ' MB</td><td>' + a.c.toFixed(1) + '%</td></tr>').join('') + '</tbody></table>';
-      $('cr-msg').textContent = sentence(apps[sel]);
+      const bad = apps.filter(wrong), asking = quiz && quiz.stage !== 'look';
+      cr.classList.toggle('alarm', bad.length > 0);
+      alarm.hidden = !bad.length || asking; alarm.innerHTML = bad.length ? alarmHtml(bad) : '';
+      main.hidden = asking; main.innerHTML = view === 'pond' ? pond(bad) : list(bad);
+      quizBox.hidden = !asking;
+      if (drain != null) { const d = apps[drain]; msg.innerHTML = `<b>Drain ${d.n}?</b> <span class="row" style="margin-top:6px"><button type="button" class="btn sm" data-susp="${drain}">Suspend</button><button type="button" class="btn sm" data-quit="${drain}">Quit</button><button type="button" class="btn ghost sm" data-back="1">Put it back</button></span><span class="small" style="display:block;margin-top:6px">Suspend: wake it any time; after 1 day Mini quits it to free the disk. Quit: ${esc(d.q)}</span>`; }
+      else if (undo) msg.innerHTML = esc(undo.t) + (undo.f ? ` <button type="button" class="btn sm" data-undo="1">${esc(undo.l)}</button>` : '');
+      else msg.textContent = sentence(apps[sel]);
+      leakB.setAttribute('aria-pressed', String(leak)); leakB.textContent = leak ? 'Stop the leak' : 'Make Notes leak';
     };
-    $('cr-main').addEventListener('click', e => { const b = e.target.closest('[data-i]'); if (b) { sel = +b.dataset.i; draw(); } });
+    const focus = s => { const f = cr.querySelector(s); if (f && f.focus) f.focus(); };
+    const setLeak = on => { leak = on; if (on) { Object.assign(NOTES, { st: 'run', m: 1210, c: 34, thr: false, why: 'It started climbing 6 minutes ago, after the Field notes import.' }); sel = 6; } else Object.assign(NOTES, { m: NOTES.u, c: 0.4, why: '' }); };
+    const act = (k, i) => { const a = apps[i]; drain = null; sel = i;
+      if (k === 'thr') { a.thr = !a.thr; undo = null; }
+      else if (k === 'susp') { a.st = 'susp'; a.thr = false; undo = { t: `${a.n} is suspended. Wake it any time; after 1 day Mini quits it to free the disk.`, l: 'Wake ' + a.n, f: () => { a.st = 'run'; } }; }
+      else if (k === 'quit') { const can = !/^Can.t/.test(a.q); a.st = 'quit'; a.thr = false; if (a === NOTES) leak = false; undo = { t: `${a.n} quit. ${a.q}`, l: 'Reopen ' + a.n, f: can ? () => { a.st = 'run'; a.m = a.u; a.c = Math.min(a.c, 3); a.why = ''; } : null }; }
+      else if (k === 'wake') { a.st = 'run'; undo = null; }
+      else if (k === 'open') { a.st = 'run'; a.m = a.u; a.why = ''; undo = null; }
+      else if (k === 'ok') { const prev = a.u; a.u = Math.ceil(Math.max(a.m, a.u) * 1.1); if (!memBad(a) && cpu(a) > 60) a.c = 60; undo = { t: `Got it. Mini treats up to ${mb(a.u)} as usual for ${a.n} today, then goes back to its own history.`, l: 'Undo', f: () => { a.u = prev; } }; }
+      draw();
+    };
+    cr.addEventListener('click', e => {
+      if (swallow) { swallow = false; return; }
+      const b = e.target.closest('button'); if (!b || !cr.contains(b)) return; const d = b.dataset;
+      if (d.cv || b.id) return;
+      if (d.i != null && !d.thr) { sel = +d.i; drain = null; undo = null; draw(); focus(`[data-i="${sel}"]`); return; }
+      if (d.drain != null) { drain = +d.drain; sel = drain; undo = null; draw(); focus('#cr-msg [data-susp]'); return; }
+      if (d.back) { const i = drain; drain = null; draw(); focus(`[data-i="${i}"]`); return; }
+      if (d.undo) { if (undo && undo.f) undo.f(); undo = null; draw(); focus(`[data-i="${sel}"]`); return; }
+      if (d.q != null) { const right = d.q === quiz.ans; quiz.stage = 'done'; quizBox.innerHTML = `<div class="cr-big">${right ? 'Right, in one second.' : 'Not quite.'}</div><p class="small">${quiz.line}</p><button type="button" class="btn" data-qback="1">Back to the monitor</button>`; focus('[data-qback]'); return; }
+      if (d.qback) { quiz = null; draw(); focus('#cr-test'); return; }
+      for (const k of ['thr', 'susp', 'quit', 'wake', 'open', 'ok']) if (d[k] != null) { act(k, +d[k]); for (const f of [`[data-${k}="${d[k]}"]`, `[data-i="${d[k]}"]`, '[data-undo]', '#cr-test']) { const el = cr.querySelector(f); if (el && el.focus) { el.focus(); break; } } return; }
+    });
+    main.addEventListener('keydown', e => { const b = e.target.closest && e.target.closest('.cr-c'); if (!b || (e.key !== 'Delete' && e.key !== 'Backspace')) return; e.preventDefault(); drain = +b.dataset.i; sel = drain; undo = null; draw(); focus('#cr-msg [data-susp]'); });
+    const overDrain = (x, y) => { const r = $('cr-drain') && $('cr-drain').getBoundingClientRect(); return !!r && r.width > 0 && x >= r.left - 10 && x <= r.right + 10 && y >= r.top - 10 && y <= r.bottom + 10; };
+    main.addEventListener('pointerdown', e => { const b = e.target.closest('.cr-c'); if (!b || e.button) return; const p = { b, i: +b.dataset.i, x: e.clientX, y: e.clientY, on: false, held: false }; pd = p;
+      p.t = setTimeout(() => { if (pd !== p || p.on) return; p.held = true; const a = apps[p.i]; a.thr = !a.thr; sel = p.i; undo = null; drain = null; draw(); msg.textContent = a.thr ? `Held: ${a.n} is throttled to 5% of a core. Hold it again to let it run.` : `${a.n} runs freely again.`; }, 650); });
+    addEventListener('pointermove', e => { if (!pd || pd.held) return; const dx = e.clientX - pd.x, dy = e.clientY - pd.y; if (!pd.on && Math.hypot(dx, dy) < 6) return; if (!pd.on) { pd.on = true; clearTimeout(pd.t); pd.b.classList.add('drag'); } pd.b.style.transform = `translate(${dx}px,${dy}px)`; const dr = $('cr-drain'); if (dr) dr.classList.toggle('over', overDrain(e.clientX, e.clientY)); });
+    const up = (e, cancel) => { if (!pd) return; const p = pd; pd = null; clearTimeout(p.t); if (p.held) { swallow = true; setTimeout(() => { swallow = false; }, 0); return; } if (!p.on) return;
+      swallow = true; setTimeout(() => { swallow = false; }, 0); p.b.classList.remove('drag'); p.b.style.transform = '';
+      if (!cancel && overDrain(e.clientX, e.clientY)) { drain = p.i; sel = p.i; undo = null; draw(); focus('#cr-msg [data-susp]'); } else { const dr = $('cr-drain'); if (dr) dr.classList.remove('over'); } };
+    addEventListener('pointerup', e => up(e, false)); addEventListener('pointercancel', e => up(e, true));
     document.querySelectorAll('[data-cv]').forEach(b => b.addEventListener('click', () => { view = b.dataset.cv; document.querySelectorAll('[data-cv]').forEach(x => x.setAttribute('aria-pressed', String(x === b))); draw(); }));
-    $('cr-lull').addEventListener('click', () => { const a = apps[sel]; if (!a.lull) { a.lull = 1; a.pc = a.c; a.pm = a.m; a.c = 0.2; a.m = a.m * 0.55; } draw(); });
-    $('cr-wake').addEventListener('click', () => { apps.forEach(a => { if (a.lull) { a.lull = 0; a.c = a.pc; a.m = a.pm; } }); draw(); });
-    setInterval(() => { if (document.hidden || (window.hub && hub.reduced)) return; apps.forEach(a => { if (!a.lull) { a.c = Math.max(0.3, a.c + (Math.random() - .5) * 2); a.m = Math.max(20, a.m + (Math.random() - .5) * 8); } }); if (!document.activeElement || !document.activeElement.closest || !document.activeElement.closest('#cr-main')) draw(); else { $('cr-msg').textContent = sentence(apps[sel]); } }, 2000);
+    leakB.addEventListener('click', () => { setLeak(!leak); undo = null; drain = null; draw(); });
+    const TESTS = [['Moldable', a => { a.c = 78; a.why = 'A formula in the Q4 view is recalculating in a loop.'; }], ['Notes', a => { a.m = 1230; a.c = 34; a.why = 'It started climbing 6 minutes ago, after the Field notes import.'; }], ['Team board', a => { a.m = 880; a.c = 12; a.why = 'It is holding 3,000 card images from the archive board.'; }]];
+    $('cr-test').addEventListener('click', () => {
+      apps.forEach(a => { a.st = 'run'; a.thr = false; a.m = Math.min(a.m, a.u * 1.2); a.c = Math.min(a.c, 25); a.why = ''; }); leak = false; drain = null; undo = null;
+      const [n, f] = TESTS[round++ % TESTS.length], a = apps.find(x => x.n === n); f(a); sel = apps.indexOf(a);
+      quiz = { ans: n, stage: 'look', line: headline(a) + ' ' + a.why }; draw();
+      setTimeout(() => { if (!quiz || quiz.stage !== 'look') return; quiz.stage = 'ask'; quizBox.innerHTML = `<div class="cr-big">You had one second. Which app was wrong?</div><div class="row" style="justify-content:center">${['Notes', 'Moldable', 'Team board', 'Browser'].map(x => `<button type="button" class="btn" data-q="${x}">${x}</button>`).join('')}<button type="button" class="btn ghost" data-q="none">Nothing was wrong</button></div>`; draw(); focus('[data-q]'); }, 1000);
+    });
+    setInterval(() => {
+      if (document.hidden || (window.hub && hub.reduced) || pd || quiz) return;
+      apps.forEach(a => { if (a.st !== 'run') return; if (a === NOTES && leak) { a.m = Math.min(1900, a.m + 18); return; } if (wrong(a)) return; a.c = Math.max(0.3, Math.min(30, a.c + (Math.random() - .5) * 2)); a.m = Math.max(a.u * .7, Math.min(a.u * 1.4, a.m + (Math.random() - .5) * 8)); });
+      if (drain == null && !cr.contains(document.activeElement)) draw();
+    }, 2000);
     draw();
   }
 

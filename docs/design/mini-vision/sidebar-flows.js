@@ -246,26 +246,59 @@ function lanes(o = {}) {
   }
   return `<div class="x-rmh"><span class="x-rmt">Lanes</span><span class="m">${o.zip && n > 1 ? 'zipped' : n + (n > 1 ? ' lanes' : ' lane')}</span><span class="x-grow"></span>${n > 1 ? `<button type="button" class="x-tgl" aria-pressed="${!!o.zip}" ${o.zipA || ''} data-zip>${ic('lanes', 12)}${o.zip ? 'Unzip' : 'Zip'}</button>` : ''}</div><div class="x-lanes" style="grid-template-columns:${cols}">${inner}</div>`;
 }
+/* Journal, finished: Mini drafts a diary from what you did, on this Mac only. Every entry is a control; nothing is kept unless kept. */
+const JE = [
+  { id: 'j1', t: '1:50 – now', room: 'sidebar', ks: ['pr', 'tsx', 'dn'], p: c => `Since 1:50 you have been on <b>Sidebar redesign</b>: ${c('pr')} beside ${c('tsx')}. You started ${c('dn')}.`, redo: 'Redone: PR #212 and Sidebar.tsx are side by side again, at the lines you had.' },
+  { id: 'j2', t: '11:25', room: 'audit', ks: ['es', 'ad'], p: c => `You left <b>Audit queue</b> mid-thought, with ${c('es')} and ${c('ad')} open. You had searched “bulk retry 429”.`, redo: 'Redone: “bulk retry 429” searched again in the left pane.' },
+  { id: 'j3', t: 'Morning', room: 'webkit', ks: ['wk', 'wry', 'cb'], p: c => `The Linux build took 11:30 to 12:30: ${c('wk')}, ${c('wry')}, then ${c('cb')}.`, redo: 'Redone: “cargo build --release” is back in the terminal, typed but not run.' }
+];
+const JRET = ['1 day', '7 days', '30 days'];
 function journal(o = {}) {
-  const chip = (k, txt) => `<button type="button" class="x-chip${o.on === k ? ' on' : ''}${k === 'run2' ? ' needs' : ''}" ${o.a ? o.a(k) : `data-chip="${k}"`}>${fv(T[k])}<span class="t">${E(txt || T[k].t)}</span></button>`;
-  const ps = [
-    ['1:50 – now', `Since 1:50 you have been on <b>Sidebar redesign</b>: ${chip('pr')} on the left, ${chip('tsx')} on the right. The agent is ${chip('run1', 'summarising 6 PRs')}, 60% in. You also wrote ${chip('dn')}.`, 'lit'],
-    ['11:25', `You left <b>Audit queue</b> mid-thought. The agent needs a yes to ${chip('run2', 'push audit-batch')}. Still open: ${chip('es')} and ${chip('ad')}.`, ''],
-    ['Morning', `The Linux build took 11:30 to 12:30: ${chip('wk')} and ${chip('wry')}, then two problems from ${chip('ts')}.`, 'dim']
-  ];
-  let h = `<div class="x-rmh"><span class="x-rmt">Journal</span><span class="m">today</span><span class="x-grow"></span><button type="button" class="x-tgl" aria-pressed="${!!o.every}" ${o.everyA || 'data-every'}>${ic('list', 12)}Everything</button></div>`;
-  if (o.every) h += sec('Every chip, in order') + ['pr', 'tsx', 'run1', 'dn', 'run2', 'es', 'ad', 'wk', 'wry', 'ts'].map(k => row(k, { dot: 1, a: o.a ? o.a(k) : `data-chip="${k}"`, sel: o.on === k })).join('');
-  else h += ps.map(([t, p, c]) => `<div class="x-jp ${c}"><span class="x-jt">${t}</span><p>${p}</p></div>`).join('') + (o.margin || '');
-  return h;
+  const st = o.st || {}, kept = st.kept || {}, gone = st.gone || {}, ret = st.ret || '7 days', A = o.a || ((id, act) => `data-j="${act}:${id}"`);
+  const chip = k => `<button type="button" class="x-chip${o.on === k ? ' on' : ''}" ${o.chipA ? o.chipA(k) : `data-chip="${k}"`}>${fv(T[k])}<span class="t">${E(T[k].t)}</span></button>`;
+  let h = `<div class="x-rmh"><span class="x-rmt">Journal</span>${pill('This Mac only', 'ok')}<span class="x-grow"></span><button type="button" class="x-tgl" aria-pressed="${!!o.every}" ${o.everyA || 'data-every'}>${ic('list', 12)}Everything</button></div>`;
+  h += `<div class="x-jctl"><button type="button" class="x-tgl" aria-pressed="${!!st.keepAll}" ${o.keepAllA || 'data-keepall'}>${ic('check', 12)}Keep my entries</button><button type="button" class="x-tgl" aria-pressed="${!!st.priv}" ${o.privA || 'data-priv'}>${ic('lock', 12)}Private window</button><label class="x-jret">Kept entries last <select ${o.retA || 'data-ret'}>${JRET.map(v => `<option${v === ret ? ' selected' : ''}>${v}</option>`).join('')}</select></label></div>`;
+  const live = JE.filter(e => !gone[e.id]);
+  if (o.every) return h + sec('Every tab and note in your entries') + live.flatMap(e => e.ks).map(k => row(k, { dot: 1, a: o.chipA ? o.chipA(k) : `data-chip="${k}"`, sel: o.on === k })).join('');
+  const ent = e => {
+    if (e.priv) return `<div class="x-jp priv"><span class="x-jt">${e.t}</span><p>Private window. Nothing recorded, nothing drafted.</p></div>`;
+    if (gone[e.id]) return '';
+    const k = kept[e.id] || st.keepAll;
+    const acts = [['reopen', 'Reopen', 'grid'], ['redo', 'Redo', 'refresh'], ['note', 'Into a note', 'edit']].map(([a, l, i]) => `<button type="button" class="x-b" ${A(e.id, a)}>${ic(i, 11)}${l}</button>`).join('');
+    return `<div class="x-jp ${k ? 'kept' : 'draft'}${o.lit === e.id ? ' lit' : ''}" data-entry="${e.id}"><span class="x-jt">${e.t}</span><div class="x-jx"><p>${e.p(chip)}</p><div class="x-ja" role="group" aria-label="Entry at ${e.t}">${acts}${k ? '' : `<button type="button" class="x-b acc" ${A(e.id, 'keep')}>Keep</button>`}<button type="button" class="x-b" ${A(e.id, 'not')}>Not this</button></div><span class="x-jk">${k ? 'Kept on this Mac · ' + ret : 'Draft · dissolves tonight unless kept'}</span></div></div>`;
+  };
+  const list = (st.priv ? [{ priv: 1, t: '2:41 – now' }] : []).concat([JE[0], { priv: 1, t: '12:40 – 1:05' }, JE[1], JE[2]]);
+  h += `<div class="x-jl">${list.map(ent).join('')}</div>`;
+  const rules = st.rules || [];
+  if (rules.length) h += sec('Not drafting about') + rules.map(r => `<div class="x-jrule"><span class="t">${E(RM[r].n)}</span><button type="button" class="x-b" ${o.ruleA ? o.ruleA(r) : `data-unrule="${r}"`}>Draft again</button></div>`).join('');
+  return h + `<p class="x-jfoot">Drafted from rooms, titles and times, never page text. Nothing leaves this Mac, and nothing stays past tonight unless you keep it.</p>`;
 }
+/* Tape, finished: records structure (layout, addresses, scroll, selection), never page content. Pixels only for pinned pages. Folded, it is the time ribbon. */
+const FR = [
+  { t: '2:38 PM', room: 'sidebar', panes: [['pr', .35, 1], ['tsx', .6]] },
+  { t: '2:12 PM', room: 'sidebar', panes: [['arc', .2], ['tsx', .3]] },
+  { t: '1:50 PM', room: 'sidebar', panes: [['dn', 0]] },
+  { t: '1:05 PM', priv: 1, span: '12:40 – 1:05 PM' },
+  { t: '12:28 PM', room: 'webkit', panes: [['wk', .55, 1], ['cb', 1]] },
+  { t: '11:25 AM', room: 'audit', panes: [['es', .7], ['ad', .4], ['run2', 0]], pin: 'es' },
+  { t: '10:50 AM', room: 'audit', panes: [['rb', .5], ['ad', .1]] },
+  { t: '9:35 AM', room: 'prep', panes: [['ts', .3, 1]] }
+];
+const hostOf = u => String(u || '').replace(/^[a-z]+:\/\//, '').split('/')[0];
 function tape(o = {}) {
-  const bands = [['sidebar', ['pr', 'tsx', 'arc', 'dn']], ['webkit', ['wk', 'wry', 'lp']], ['audit', ['es', 'rb', 'ad']], ['prep', ['ts', 'bfs']]];
-  const frame = (k, s) => { const t = T[k], a = APPS[t.a]; return `<div class="x-tf${o.sel === k ? ' sel' : ''}${o.sliver && t.a !== o.sliver ? ' sl' : ''}" role="button" tabindex="0" data-k="${k}" data-t="${t.m}" ${o.a ? o.a(k) : ''} style="--fc:${t.c};--ac:${a.v};--sc:${SC(s)}" aria-label="${E(t.t)}, ${t.m}"><span class="x-sn"><i class="hr"></i><i></i><i></i></span><span class="x-ft"><span class="t">${E(t.t)}</span><span class="m">${t.m.replace(' ', '')}</span></span></div>`; };
-  const body = o.sheet ? `<div class="x-tg">${bands.flatMap(([s, ks]) => ks.map(k => frame(k, s))).join('')}</div>` : bands.map(([s, ks]) => `<section class="x-tb" style="--sc:${SC(s)}"><div class="x-tl"><span class="t">${ST[s].n}</span><span class="m">${ks.length}</span></div>${ks.map(k => frame(k, s)).join('')}</section>`).join('');
-  return `<div class="x-rmh"><span class="x-rmt">Tape</span><span class="m">${o.sheet ? 'contact sheet' : '12 frames'}</span><span class="x-grow"></span><button type="button" class="x-tgl" aria-pressed="${!!o.sheet}" ${o.sheetA || 'data-sheet'}>${ic('grid', 12)}Sheet</button></div><div class="x-tape" ${o.sheet ? '' : 'data-tape'}>${body}</div>`;
+  const fr = (f, i) => {
+    if (f.priv) return `<div class="x-tf2 priv" role="button" tabindex="0" data-fr="${i}" data-t="${f.t}" ${o.a ? o.a(i) : ''} aria-label="${f.span}: private window, not recorded"><span>Private window · ${f.span}<br>not recorded</span></div>`;
+    const r = RM[f.room], n = f.panes.length;
+    const cells = f.panes.map(([k, sc, sel]) => { const t = T[k], a = APPS[t.a], px = f.pin === k; return `<i class="x-tc${px ? ' px' : ''}" style="--ac:${a.v};--fc:${t.c}"><b style="top:${Math.round(10 + sc * 75)}%"></b>${sel ? '<u></u>' : ''}</i>`; }).join('');
+    return `<div class="x-tf2${o.sel === i ? ' sel' : ''}${o.live === i ? ' live' : ''}" role="button" tabindex="0" data-fr="${i}" data-t="${f.t}" ${o.a ? o.a(i) : ''} style="--sc:${scol(r.c)}" aria-label="${f.t}, ${E(r.n)}: ${n} pane${n > 1 ? 's' : ''}, structure only${f.pin ? ', one pinned page kept as pixels' : ''}"><span class="x-tfm" aria-hidden="true">${cells}</span><span class="x-ft2"><span class="t">${E(f.panes.map(p => hostOf(T[p[0]].u)).join(' · '))}</span><span class="m">${f.t.replace(' ', '')}</span></span>${f.pin ? `<span class="x-tpin">${ic('pin', 10)}pixels</span>` : ''}</div>`;
+  };
+  return `<div class="x-rmh"><span class="x-rmt">Tape</span><span class="m">${FR.length} frames · structure</span><span class="x-grow"></span><button type="button" class="x-tgl" aria-pressed="false" ${o.foldA || 'data-fold'}>${ic('down', 12)}Fold to ribbon</button></div><div class="x-tlg"><span><b>On the film</b>layout · addresses · scroll · selection</span><span><b>Never</b>page content · typing · private windows</span><span>${ic('pin', 10)} pixels only for pages you pinned</span></div><div class="x-tape" data-tape>${FR.map(fr).join('')}</div>`;
 }
+const tribbon = (sel, o = {}) => `<div class="x-rbn"><span class="x-rbl">${ic('clock', 11)}<span>${o.label || 'Time ribbon'}</span><b>${E(FR[sel].t)}</b>${o.extra || ''}</span><input type="range" class="x-rbr" min="0" max="${FR.length - 1}" step="1" value="${FR.length - 1 - sel}" aria-label="Time ribbon: scrub the desk back through today" aria-valuetext="${E(FR[sel].t)}" ${o.a || ''}></div>`;
+const tprev = i => { const f = FR[i]; return f.priv ? `<div class="x-prevov" data-prev><span class="x-pill">${f.span}</span><b>Private window</b><span class="m">Nothing was recorded, so there is nothing to step back into.</span></div>` : `<div class="x-prevov" data-prev><span class="x-pill">Preview · structure only</span><b>${f.t} · ${E(RM[f.room].n)}</b><span class="m">Stepping in reloads these addresses at their scroll and selection. Nothing was stored from inside the pages${f.pin ? ' except the one you pinned' : ''}.</span><button type="button" class="x-b acc" data-stepin>Step in</button></div>`; };
+const tpanes = (i, prev) => { const f = FR[i]; if (f.priv) return [{ k: 'pr', f: true, over: tprev(i) }, { k: 'tsx' }]; return f.panes.map(([k], j) => ({ k, w: 1, f: j === 0, over: prev && j === 0 ? tprev(i) : '' })); };
 
-window.SBX = { E, ic, T, RM, APPS, ST, SC, scol, FAVS, LOOSE, tmin, fv, kb, mark, row, runRow, sec, fan, pill, hint, menu, sheet, toast, pane, main, rp, mini, roomRow, hall, later, roomRows, roomsBody, side, screen, scene, thread, stacksLens, tabsLens, ribbon, lanes, journal, tape, pins, lensSeg, searchPill, pageBody, pageTitleOf, OPEN_AT };
+window.SBX = { E, ic, T, RM, APPS, ST, SC, scol, FAVS, LOOSE, tmin, fv, kb, mark, row, runRow, sec, fan, pill, hint, menu, sheet, toast, pane, main, rp, mini, roomRow, hall, later, roomRows, roomsBody, side, screen, scene, thread, stacksLens, tabsLens, ribbon, lanes, journal, tape, JE, FR, tribbon, tprev, tpanes, pins, lensSeg, searchPill, pageBody, pageTitleOf, OPEN_AT };
 
 /* =====================  FLOWS  ===================== */
 const R = {};
@@ -538,32 +571,33 @@ R['TAB-19'] = c => {
   ]);
 };
 
-/* TAB-20 Journal */
+/* TAB-20 Journal (finished: drafted by Mini, local only, every entry a control, kept only when kept) */
 R['TAB-20'] = c => {
-  const s = c.state; if (!s.chip) s.chip = 'es'; if (s.reply == null) s.reply = 'Remind me to review #212 tomorrow morning';
-  const chipWire = () => wire(c, '[data-chip]', e => { s.chip = e.getAttribute('data-chip'); c.go(c.index); });
+  const s = c.state; if (!s.st) s.st = { kept: {}, gone: {}, rules: [], ret: '7 days' }; if (!s.chip) s.chip = 'es';
   const JS = o => scene({ side: { search: false }, body: o.body, panes: o.panes || rp('sidebar', 0), hint: o.hint, toast: o.toast });
-  const note = () => `<div class="x-jp note"><span class="x-jt">you</span><p>${E(s.reply)}</p></div><div class="x-jp note ag"><span class="x-jt">agent</span><p>Noted. I moved <span class="x-ci">${fv(T.pr)}PR #212</span> to Later until 9:00 AM tomorrow.</p></div>`;
-  if (s.every == null) s.every = false;
+  const jw = () => {
+    wire(c, '[data-chip]', e => { s.chip = e.getAttribute('data-chip'); s.panes = [{ k: s.chip, f: true }, { k: 'tsx' }]; c.go(c.index); });
+    wire(c, '[data-j]', e => { const [act, id] = e.getAttribute('data-j').split(':'), en = JE.find(x => x.id === id); if (act === 'reopen') { s.panes = rp(en.room, 0); s.msg = 'Reopened ' + RM[en.room].n + ' as it was at ' + en.t + '.'; } else if (act === 'keep') { s.st.kept[id] = 1; s.msg = 'Kept on this Mac for ' + s.st.ret + '.'; } else if (act === 'not') { s.st.gone[id] = 1; s.st.rules.push(en.room); s.msg = 'Removed. Mini won’t draft about ' + RM[en.room].n + ' again.'; } else s.msg = act === 'redo' ? en.redo : 'Dropped into “Day + Stacks notes” as a quote with its links.'; if (!e.hasAttribute('data-flow-next')) c.go(c.index); });
+  };
   return S(c, [
-    () => JS({ body: journal({}), hint: hint('The Agent writes the sidebar as a diary of your day. Every tab and note is a chip inside a sentence.', 'Click a chip') }),
-    () => { chipWire(); return JS({ body: journal({ on: s.chip }), panes: [{ k: s.chip, f: true }, { k: 'tsx' }], hint: hint(`Clicking a chip opens it: “${E(T[s.chip].t)}” is in the left pane.`, 'Talk back') }); },
-    () => { c.after(r => { const i = r.querySelector('.x-jm input'); if (i) i.addEventListener('input', () => { s.reply = i.value; }); }); return JS({ body: journal({ on: s.chip, margin: `<div class="x-jm"><input aria-label="Reply in the margin" value="${E(s.reply)}" data-flow-enter><button type="button" class="x-b acc" data-flow-next>Send</button></div>` }), hint: hint('Talk back in the margin; the Agent answers in the diary.', null) }); },
-    () => { wire(c, '[data-every]', () => { s.every = !s.every; c.go(c.index); }); return JS({ body: journal({ on: s.chip, every: s.every, margin: s.every ? '' : note() }), hint: hint(s.every ? 'Everything: every chip as a plain row, newest first.' : 'Your reply and the Agent’s answer sit in the margin. Press Everything for plain rows.', 'Finish') }); }
+    () => JS({ body: journal({ st: s.st, lit: 'j1' }), hint: hint('Mini drafts the sidebar as a diary of your day, on this Mac, from rooms, titles and times. Dashed entries are drafts: nothing is kept unless you keep it.', 'Click a chip') }),
+    () => { jw(); return JS({ body: journal({ st: s.st, on: s.chip, chipA: k => `data-chip="${k}"`, a: (id, act) => `data-j="${act}:${id}"${id === 'j3' && act === 'not' ? ' data-flow-next' : ''}` }), panes: s.panes || [{ k: s.chip, f: true }, { k: 'tsx' }], toast: s.msg ? toast(E(s.msg)) : '', hint: hint('A chip opens that tab. Reopen puts back the whole room as it was; Redo repeats the step; Into a note quotes the entry with its links. Press Not this on the morning entry.', null) }); },
+    () => { s.st.gone.j3 = 1; if (!s.st.rules.includes('webkit')) s.st.rules.push('webkit'); jw(); wire(c, '[data-unrule-flow],[data-unrule]', () => { delete s.st.gone.j3; s.st.rules = s.st.rules.filter(r => r !== 'webkit'); s.msg = 'Undone: the morning entry is back.'; c.go(1); }); return JS({ body: journal({ st: s.st, a: (id, act) => `data-j="${act}:${id}"${id === 'j2' && act === 'keep' ? ' data-flow-next' : ''}` }), panes: s.panes, toast: toast('Removed. Mini won’t draft about WebKitGTK build again.', `<button type="button" class="x-b" data-unrule-flow>Undo · 10 seconds</button>`), hint: hint('Not this is the reply: it removes the entry and teaches Mini what not to draft. Now keep the 11:25 entry.', null) }); },
+    () => { s.st.kept.j2 = 1; wire(c, '[data-every]', () => { s.every = !s.every; c.go(c.index); }); wire(c, '[data-ret]', e => { s.st.ret = e.value; c.go(c.index); }, 'change'); wire(c, '[data-keepall]', () => { s.st.keepAll = !s.st.keepAll; c.go(c.index); }); return JS({ body: journal({ st: s.st, every: s.every }), panes: s.panes, hint: hint(s.every ? 'Everything: every tab and note in your entries as plain rows.' : `Kept entries last ${s.st.ret} on this Mac, on the undo ladder (1 day, 7 days, 30 days). Keep my entries is the opt-in that keeps every draft. Everything shows plain rows.`, 'Finish') }); }
   ]);
 };
 
-/* TAB-21 Tape */
+/* TAB-21 Tape (finished: structure, not pixels; folded, it is the time ribbon) */
 R['TAB-21'] = c => {
-  const s = c.state; if (!s.hov) s.hov = 'es';
-  const TP = (o, h, pov) => scene({ side: { search: false }, bodyCls: 'col', body: tape(o), panes: pov || rp('sidebar', 0), hint: h, sOver: o.chip ? `<div class="x-tpt" aria-hidden="true"><b>${o.chip}</b></div>` : '' });
-  const pv = k => [{ k: 'pr', f: true, over: `<div class="x-prevov" data-prev><span class="x-pill">Preview · not opened</span><b>${E(T[k].t)}</b><span class="m">${E(T[k].u)}</span></div>` }, { k: 'tsx' }];
+  const s = c.state; if (s.sel == null) s.sel = 5;
+  const ribW = () => c.after(r => { const rg = r.querySelector('.x-rbr'), rl = r.querySelector('.x-rbl b'), b = r.querySelector('.x-tpt b'); if (!rg) return; rg.addEventListener('input', () => { s.sel = FR.length - 1 - +rg.value; rl.textContent = FR[s.sel].t; if (b) b.textContent = FR[s.sel].t; rg.setAttribute('aria-valuetext', FR[s.sel].t); r.querySelectorAll('.x-tf2').forEach((f, i) => f.classList.toggle('sel', i === s.sel)); }); });
+  const TP = (o, h, panes, extra) => { ribW(); return scene({ side: { search: false, bodyCls: 'col' }, body: tape(o), panes, hint: h, toast: extra && extra.toast, sOver: (o.chip ? `<div class="x-tpt" aria-hidden="true"><b>${o.chip}</b></div>` : '') + tribbon(o.sel == null ? 0 : o.sel, extra && extra.rib) }); };
   return S(c, [
-    () => TP({}, hint('The sidebar is a vertical film strip of page snapshots, in bands coloured by stack.', 'Scrub time')),
-    () => { c.after(r => { const t = r.querySelector('[data-tape]'), b = r.querySelector('.x-tpt b'); if (!t || !b) return; t.addEventListener('scroll', () => { const fs = t.querySelectorAll('.x-tf'); let hit = fs[0]; fs.forEach(f => { if (f.offsetTop - t.scrollTop < 8) hit = f; }); if (hit) b.textContent = hit.getAttribute('data-t'); }); }); return TP({ chip: '2:38 PM' }, hint('Scrolling the strip scrubs time: the chip on the edge shows the hour you are passing.', 'Hover a frame')); },
-    () => { c.after(r => { const p = r.querySelector('[data-prev]'); r.querySelectorAll('.x-tf').forEach(f => f.addEventListener('mouseenter', () => { const k = f.getAttribute('data-k'); s.hov = k; if (p) { p.querySelector('b').textContent = T[k].t; p.querySelector('.m').textContent = T[k].u; } })); }); return TP({ sel: null, a: k => '' }, hint('Hover a frame and the pane behind previews that page, without opening it.', 'Release on one'), pv(s.hov)); },
-    () => TP({ sel: s.hov, a: k => (k === s.hov ? '' : '') }, hint('Let go and you are there: the pane shows the page and the frame is selected.', 'Pinch'), [{ k: s.hov, f: true, cls: 'new' }, { k: 'tsx' }]),
-    () => TP({ sheet: true, sel: s.hov }, hint('Pinch (or the Sheet button) turns the tape into a contact sheet of every frame.', 'Finish'))
+    () => TP({ live: 0 }, hint('Tape records structure, not pixels: which panes, which addresses, how far down and what was selected. The legend on the film says so; page content is never stored.', 'Scrub time'), rp('sidebar', 0)),
+    () => { c.after(r => { const t = r.querySelector('[data-tape]'), b = r.querySelector('.x-tpt b'); if (t && b) t.addEventListener('scroll', () => { const fs = t.querySelectorAll('.x-tf2'); let hit = fs[0]; fs.forEach(f => { if (f.offsetTop - t.scrollTop < 8) hit = f; }); if (hit) b.textContent = hit.getAttribute('data-t'); }); }); return TP({ chip: FR[s.sel].t, sel: s.sel, live: 0 }, hint('Scroll the film, or drag the hairline at the foot: the chip shows the hour you are passing.', 'Hover a frame'), rp('sidebar', 0)); },
+    () => { c.after(r => { const p = r.querySelector('[data-prev]'); r.querySelectorAll('.x-tf2:not(.priv)').forEach(f => { const show = () => { const f2 = FR[+f.getAttribute('data-fr')]; if (p) { p.querySelector('b').textContent = f2.t + ' · ' + RM[f2.room].n; } }; f.addEventListener('mouseenter', show); f.addEventListener('focus', show); }); const b = r.querySelector('[data-stepin]'); if (b) b.setAttribute('data-flow-next', ''); r.querySelectorAll('.x-tf2:not(.priv)').forEach(f => f.addEventListener('click', () => { s.sel = +f.getAttribute('data-fr'); c.go(c.index); })); }); return TP({ sel: s.sel, live: 0 }, hint('Hover a frame and the pane behind previews that desk: the panes it had, their addresses and scroll. It is a diagram until you step in.', null), tpanes(s.sel, true)); },
+    () => { if (FR[s.sel].priv) s.sel = 5; return TP({ sel: s.sel, live: s.sel }, hint('Stepped in: the room is rebuilt and each page reloads live at its address, scroll and selection. It shares Rewind the desk’s undo.', 'Fold to ribbon'), tpanes(s.sel, false).map((p, i) => Object.assign(p, i === 0 ? { cls: 'new' } : {})), { toast: toast(`Back at ${FR[s.sel].t}. Pages reloaded live.`, `<button type="button" class="x-b"${GO(2)}>Undo · 10 minutes</button>`) }); },
+    () => { ribW(); return scene({ room: FR[s.sel].room || 'sidebar', side: { search: false }, sOver: tribbon(s.sel, { label: 'Tape, folded' }), hint: hint('Fold the tape and it becomes the time ribbon: a hairline at the sidebar foot, always there, that you grab to scrub the desk. Same film, same rules.', 'Finish') }); }
   ]);
 };
 

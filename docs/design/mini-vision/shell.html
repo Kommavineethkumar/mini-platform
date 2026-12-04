@@ -18,7 +18,6 @@
   .panel ol,.panel ul{margin:0;padding-left:18px;display:grid;gap:5px}
   .panel b{color:var(--ink)}
 
-  .tag.parked{background:transparent;color:var(--muted);box-shadow:inset 0 0 0 1px var(--hair-2);border:1px dashed var(--hair-2)}
   .tag.super{background:var(--surface-2);color:var(--ink-2)}
   .note-card{margin:14px 0 0;padding:14px 16px;border-radius:12px;border:1px solid var(--hair-2);background:var(--surface);font-size:14px;color:var(--ink-2);max-width:78ch}
   .note-card b{color:var(--ink)}
@@ -95,23 +94,41 @@
   .rw-win{position:relative}.rw-win.past .sx{filter:saturate(.55);outline:2px dashed var(--accent);outline-offset:3px}
   .rw-pop{position:absolute;right:10px;bottom:10px;z-index:6;padding:6px 10px;border-radius:9px;background:var(--surface);box-shadow:0 0 0 1px var(--wild),0 8px 20px -6px rgba(0,0,0,.35);font-size:12px}
 
-  /* 4 chrome on demand */
-  .cd{position:relative;touch-action:none;outline-offset:4px}
-  .cd .sx{cursor:default}
-  .cd-glow{position:absolute;inset:0;z-index:12;pointer-events:none;border-radius:12px;padding:3px;opacity:0;transition:opacity .2s;background:radial-gradient(150px 150px at var(--x,50%) var(--y,0),var(--accent),transparent 70%);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude}
-  .cd.hot .cd-glow{opacity:.95}
-  .cd-cluster{position:absolute;z-index:14;display:flex;gap:2px;padding:3px;border-radius:999px;background:color-mix(in srgb,var(--surface) 88%,transparent);backdrop-filter:blur(12px);box-shadow:0 0 0 .5px var(--hair-2),0 8px 22px -6px rgba(0,0,0,.4);transform:translate(-50%,0) scale(.9);opacity:0;transition:opacity .15s,transform .15s;pointer-events:none}
-  .cd-cluster.on{opacity:1;transform:translate(-50%,0) scale(1);pointer-events:auto}
-  .cd-cluster button{display:inline-flex;gap:5px;align-items:center;height:26px;padding:0 9px;border:0;border-radius:99px;background:transparent;font-size:12px;cursor:pointer;color:var(--ink)}
-  .cd-cluster button:hover{background:var(--accent);color:var(--on-accent)}
-  .cd-corner{position:absolute;z-index:13;top:9px;display:flex;gap:7px;align-items:center;transition:opacity .2s,transform .2s;opacity:.35}
-  .cd-corner.mac{left:12px}.cd-corner.win,.cd-corner.linux{right:10px;gap:0}
-  .cd-corner i{width:9px;height:9px;border-radius:50%;background:var(--hair-2);transition:all .2s}
-  .cd.corner .cd-corner{opacity:1}.cd.corner .cd-corner.mac i{width:12px;height:12px}
-  .cd.corner .cd-corner.mac i:nth-child(1){background:#ff5f57}.cd.corner .cd-corner.mac i:nth-child(2){background:#febc2e}.cd.corner .cd-corner.mac i:nth-child(3){background:#28c840}
-  .cd-corner.win b,.cd-corner.linux b{width:34px;height:3px;border-radius:2px;background:var(--hair-2);margin-left:2px;transition:all .2s;display:grid;place-items:center;font-size:0}
-  .cd.corner .cd-corner.win b{height:26px;border-radius:0;font-size:11px;background:var(--hair);color:var(--ink)}
-  .cd-corner.linux b{width:14px;height:14px;border-radius:50%;margin-left:6px}.cd.corner .cd-corner.linux b{width:20px;height:20px;background:var(--hair-2)}
+  /* 4 chrome on demand: the band steps aside, the caption buttons never do */
+  .cd{position:relative}
+  .cd .sx-band{opacity:calc(1 - var(--settle,0)*.5)}
+  .cd .cd-seam{display:none}
+  .cd.thin .sx-band{display:none}
+  .cd.thin .cd-seam{display:flex}
+  .cd-seam{position:relative;z-index:5;flex:none;height:8px;justify-content:center;align-items:flex-start;background:var(--win-bar);border-bottom:1px solid var(--hair);animation:cd-in .25s ease-out}
+  @keyframes cd-in{from{height:36px}to{height:8px}}
+  .cd-grip{position:relative;width:76px;height:18px;margin:0;padding:0;border:0;border-radius:0 0 10px 10px;background:var(--win-bar);box-shadow:0 1px 0 var(--hair);display:grid;place-items:center;cursor:pointer;touch-action:none}
+  .cd-grip i{display:block;width:34px;height:4px;border-radius:2px;background:var(--hair-2)}
+  .cd-grip:hover i,.cd-grip:focus-visible i{background:var(--accent)}
+  .cd-tab{position:absolute;top:0;display:flex;align-items:center;gap:8px;height:26px;padding:0 10px;background:var(--win-bar);box-shadow:0 1px 0 var(--hair)}
+  .cd-tab.l{left:0;border-radius:0 0 10px 0}.cd-tab.r{right:0;border-radius:0 0 0 10px}
+  .cd-li{width:12px;height:12px;border-radius:50%;border:0;padding:0;cursor:pointer;box-shadow:inset 0 0 0 .5px rgba(0,0,0,.2)}
+  .cd-li.r{background:#ff5f57}.cd-li.y{background:#febc2e}.cd-li.g{background:#28c840}
+  .cd-tab.win{padding:0;gap:0;height:28px}
+  .cd-tab.win button{width:40px;height:28px;border:0;background:transparent;color:var(--ink);display:grid;place-items:center;cursor:pointer}
+  .cd-tab.win button:hover,.cd-tab.win button:focus-visible{background:var(--hair)}.cd-tab.win button.x:hover{background:#c42b1c;color:#fff}
+  .cd-tab.lin{gap:6px}.cd-tab.lin button{width:20px;height:20px;border-radius:50%;border:0;background:var(--hair-2);color:var(--ink);display:grid;place-items:center;cursor:pointer;padding:0}
+  .cd-snap{position:absolute;top:32px;z-index:7;display:grid;grid-template-columns:repeat(2,minmax(0,auto));gap:6px;padding:8px;border-radius:10px;background:var(--surface);box-shadow:0 0 0 .5px var(--hair-2),0 10px 26px -8px rgba(0,0,0,.4)}
+  .cd-snap.l{left:6px}.cd-snap.r{right:6px}
+  .cd-snap b{grid-column:1/-1;font:600 10.5px/1.2 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+  .cd-snap button{display:grid;gap:3px;justify-items:center;padding:5px 6px;border:0;border-radius:7px;background:transparent;color:var(--ink);font-size:11px;cursor:pointer}
+  .cd-snap button:hover,.cd-snap button:focus-visible{background:var(--accent-wash)}
+  .cd-snap svg{display:block}
+  .cd-ta{flex:1;width:100%;resize:none;border:0;background:transparent;color:var(--ink);font:13px/1.55 var(--font);padding:0;border-radius:4px}
+  .cd-art{flex:1;overflow:auto;font-size:12.5px;line-height:1.6;color:var(--ink-2);padding-right:4px;border-radius:4px}
+  .cd-art p{margin:0 0 8px}.cd-art h5{margin:0 0 6px;font-size:14px;color:var(--ink);text-transform:none;letter-spacing:0;font-family:var(--font)}
+  .cd-meter{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin-top:10px;font-size:12.5px;color:var(--ink-2)}
+  .cd-meter .bar{flex:none;width:120px;height:4px;border-radius:2px;background:var(--hair);overflow:hidden}.cd-meter .bar i{display:block;height:100%;width:0;background:var(--accent);transition:width .2s}
+  .cd-set{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:10px;margin-top:12px}
+  .cd-row{display:grid;gap:4px;padding:10px 12px;border-radius:12px;border:1px solid var(--hair);background:var(--surface);font-size:13px;color:var(--ink-2)}
+  .cd-row.f{border-color:var(--accent)}.cd-row label{color:var(--ink)}
+  .cd-row input{width:100%;accent-color:var(--accent)}
+  .cd-row output{font:600 12px var(--mono);color:var(--ink)}
   .cd-note{margin-top:10px;font-size:12.5px;color:var(--ink-2);min-height:3.2em}
 
   /* 5 zoom to the desk */
@@ -155,7 +172,7 @@
   <div class="page-head">
     <div class="eyebrow">Area &middot; Shell</div>
     <h1>The shell is a desk</h1>
-    <p class="lede">Window chrome, panes, seams, pop-outs, the strip and the lock are one idea: a desk you arrange. First the one demo nobody else can give: two panes joined by a live cable you can cut. Then the desk learns what you are doing, remembers how it looked and shows what crossed between panes. Focus has moved to Shutter, and the vanishing chrome is parked.</p>
+    <p class="lede">Window chrome, panes, seams, pop-outs, the strip and the lock are one idea: a desk you arrange. First the one demo nobody else can give: two panes joined by a live cable you can cut. Then the desk learns what you are doing, remembers how it looked and shows what crossed between panes. Focus has moved to Shutter, and the band steps aside while you read or type without ever taking the window&rsquo;s own buttons with it.</p>
   </div>
   <nav class="toc" aria-label="Concepts"></nav>
 
@@ -307,21 +324,24 @@
 
   <!-- 4 -->
   <section class="concept" id="chrome-on-demand">
-    <div class="concept-head"><h2>Chrome on demand</h2><span class="tag parked">Parked</span></div>
-    <p class="note-card"><b>Parked.</b> Windows needs the maximize button on screen for Snap Layouts, and people who cannot hover cannot find anything, so the vanishing act is cut and the quiet band stays. <a href="language.html#cut">Why it was cut</a>. The mock stays for reference.</p>
-    <p class="sub">No visible chrome. Controls condense around the pointer and the window edge glows where the action is. Move over the top, the left edge, a seam, a pane corner or a window corner. Keyboard: focus the window and press the arrow keys.</p>
+    <div class="concept-head"><h2>Chrome on demand</h2><span class="tag wild">Wild</span></div>
+    <p class="sub">The band steps aside while you work and never takes the window&rsquo;s own buttons with it. After sustained typing or reading in a pane, the band settles into a thin seam; the caption buttons stay in a small corner tab exactly where the OS expects them, so the maximize button that Snap Layouts hangs from is always there. A visible grip, a tap of <span class="kbd">Alt</span> (Windows and Linux) or <span class="kbd">F6</span>, the pointer at the top edge, or a swipe down on the grip brings the band back. How soon it settles is set per pane. Type in Notes or scroll the article until the band steps aside, then bring it back any of those ways.</p>
     <div class="stage">
-      <div class="ctl"><div class="seg" role="group" aria-label="Platform" id="cd-plat"><button type="button" data-v="mac" aria-pressed="true">macOS</button><button type="button" data-v="win" aria-pressed="false">Windows</button><button type="button" data-v="linux" aria-pressed="false">Linux</button></div><div class="seg" role="group" aria-label="Chrome" id="cd-mode"><button type="button" data-v="demand" aria-pressed="true">On demand</button><button type="button" data-v="pinned" aria-pressed="false">Pinned</button></div></div>
-      <div class="cd" id="cd" tabindex="0" role="group" aria-label="Window with chrome on demand. Arrow keys reveal controls, Escape hides them."><div id="cd-win"></div><div class="cd-glow" id="cd-glow"></div><div class="cd-corner mac" id="cd-corner" aria-hidden="true"></div><div class="cd-cluster" id="cd-cluster" role="toolbar" aria-label="Contextual controls"></div></div>
+      <div class="ctl"><div class="seg" role="group" aria-label="Platform" id="cd-plat"><button type="button" data-v="mac" aria-pressed="true">macOS</button><button type="button" data-v="win" aria-pressed="false">Windows</button><button type="button" data-v="linux" aria-pressed="false">Linux</button></div><button type="button" class="btn ghost" id="cd-reset">Reset</button></div>
+      <div class="cd" id="cd" role="group" aria-label="Window whose band steps aside. Type in Notes or scroll the article. F6 brings the band back."><div id="cd-win"></div></div>
+      <div class="cd-meter"><span class="bar" aria-hidden="true"><i id="cd-bar"></i></span><span id="cd-meter-t" aria-live="polite"></span></div>
+      <div class="cd-set" id="cd-set"></div>
       <p class="cd-note" id="cd-note" aria-live="polite"></p>
     </div>
     <div class="rationale">
-      <div><h4>Who it's for</h4><p>Writers and readers who want the page, and anyone on a small laptop screen.</p></div>
-      <div><h4>Why it surprises</h4><p>A window with nothing on it that still has everything. The controls are where your hand already is, and the glowing edge says what that spot can do.</p></div>
-      <div><h4>Open app &amp; split panes</h4><p>Zones are per pane: pane actions bloom at that pane's corner, a seam offers resize and swap, and the top edge swaps in the focused app's own actions.</p></div>
-      <div><h4>Trade-offs</h4><ul><li>Discoverability: a Pinned mode and a keyboard virtual pointer are mandatory</li><li>No hover on touch; screen readers always get the full band in the accessibility tree</li><li>Easy to overdo: cap it at one cluster at a time</li></ul></div>
-      <div><h4>Build cost</h4><p><span class="cost">L</span> A hit-test layer, per-app action condensation and platform caption rules.</p></div>
-      <div><h4>Platforms</h4><p>macOS: lights shrink to dots that bloom near the corner. Windows keeps a thin caption strip because Snap Layouts needs the maximize hover. Linux follows the compositor: GNOME buttons stay faint on the right, KDE follows the configured side; no vibrancy means a solid cluster.</p></div>
+      <div><h4>Who it's for</h4><p>Writers and readers on a laptop screen who want the band&rsquo;s 36 px back while they work, and anyone who has lost a window&rsquo;s buttons to a full-screen mode.</p></div>
+      <div><h4>Why it surprises</h4><p>The band leaves only once you are clearly busy, at a pace you set for each pane, and the window keeps its buttons the whole time. Quiet without being a puzzle: there is always a visible way back.</p></div>
+      <div><h4>Why nobody has this</h4><p>Safari&rsquo;s compact tabs and Arc&rsquo;s hidden toolbar are one global switch; Chrome&rsquo;s full screen reveals on hover and hides the caption buttons with everything else. None settle on sustained activity, per pane, while leaving the OS its buttons and offering four ways back.</p></div>
+      <div><h4>Why it was parked, and how this answers it</h4><p>Parked because Snap Layouts needs the maximize button and people who cannot hover could not find the chrome; now the caption buttons and the Snap target never hide, and the band returns on a visible grip, Alt, F6 or a swipe, so nothing needs a hover.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>The setting lives on the pane, not the window: a Notes pane can settle after 8 seconds of typing while a Browser pane beside it keeps the band. Focus moves the rule with it, and the seam is one window-wide line however many panes there are.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>&ldquo;Sustained&rdquo; must be tuned: too eager feels jumpy, so the default is Never until a person sets it</li><li>Screen readers always get the full band in the accessibility tree; only the paint compresses</li><li>The corner tab still covers about 26 px of the page&rsquo;s corner</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">M</span> An activity timer per pane, a seam and corner-tab state in the band, and the per-pane setting; caption buttons stay the platform&rsquo;s own.</p></div>
+      <div><h4>Platforms</h4><p>macOS: the three lights stay in the corner tab and the green light keeps its tiling menu. Windows: minimize, maximize and close stay at full size on the right and Snap Layouts opens from maximize as it always does. Linux: the compositor&rsquo;s buttons stay on the configured side (GNOME right, KDE as set); without blur the tab is a solid surface.</p></div>
     </div>
   </section>
 
@@ -499,27 +519,71 @@
 
   // ---------------------------------------------------------------- 4 chrome on demand
   {
-    const cd = $('#cd'), cl = $('#cd-cluster'), cor = $('#cd-corner'), note = $('#cd-note');
-    let plat = 'mac', mode = 'demand', zone = null;
-    const ZONES = {
-      top: ['Harbour Lane', 'Layouts', 'Search', 'Inbox'], left: ['Favourites', 'Apps', 'Pinned layouts'], seam: ['Resize', 'Swap panes', 'Pop out right'], bottom: ['Show dock', 'Terminal'], pane: ['Pop out', 'Dock pane', 'More ⋯'], none: []
+    const cd = $('#cd'), note = $('#cd-note'), bar = $('#cd-bar'), mt = $('#cd-meter-t'), setBox = $('#cd-set');
+    const AFTER = [null, 20, 8, 3], AL = ['Never: the band stays', 'After 20 s', 'After 8 s', 'After 3 s'];
+    const PANE = { notes: { n: 'Notes', verb: 'typing', set: 2 }, browser: { n: 'Browser', verb: 'reading', set: 1 } };
+    const SNAP = [['left', 'Left half', [0, 0, 12, 16]], ['right', 'Right half', [12, 0, 12, 16]], ['thirds', 'Two thirds', [0, 0, 16, 16]], ['fill', 'Fill', [0, 0, 24, 16]]];
+    const BACK = { grip: 'Back by the grip: one press, no hover needed.', swipe: 'Back by a swipe down on the grip, the touch way.', top: 'Back because the pointer reached the top edge.', f6: 'Back by F6, which also moves focus into the band on every platform.', alt: 'Back by a tap of Alt. A tap only: holding ⌥ stays with Copy as call.', never: 'Back because this pane is now set to Never.' };
+    let plat = 'mac', foc = 'notes', acc = 0, thin = false, swipe = null, altAt = 0, lastTop = 0;
+    const say = t => { note.textContent = t; };
+    const sub = k => AFTER[PANE[k].set] ? 'settles after ' + AFTER[PANE[k].set] + ' s' : 'band stays';
+    const shape = r => `<svg width="30" height="20" viewBox="0 0 26 18" aria-hidden="true"><rect x=".5" y=".5" width="25" height="17" rx="2.5" fill="none" stroke="currentColor" stroke-opacity=".45"/><rect x="${r[0] + 1}" y="${r[1] + 1}" width="${r[2]}" height="${r[3]}" rx="1.5" fill="var(--accent)" fill-opacity=".55"/></svg>`;
+    const snapHtml = side => `<div class="cd-snap ${side}" id="cd-snap" role="group" aria-label="${plat === 'win' ? 'Snap Layouts' : 'Move and resize'}" hidden><b>${plat === 'win' ? 'Snap Layouts' : 'Move &amp; resize'}</b>${SNAP.map(([v, l, r]) => `<button type="button" data-snap="${v}">${shape(r)}${l}</button>`).join('')}</div>`;
+    const tab = () => plat === 'mac' ? `<span class="cd-tab l"><button type="button" class="cd-li r" data-cap="close" aria-label="Close window"></button><button type="button" class="cd-li y" data-cap="min" aria-label="Minimize"></button><button type="button" class="cd-li g" data-cap="max" aria-label="Full screen. Focus or hover for tiling" aria-expanded="false" aria-controls="cd-snap"></button></span>${snapHtml('l')}`
+      : plat === 'win' ? `<span class="cd-tab r win"><button type="button" data-cap="min" aria-label="Minimize">${K.ic('min', 11)}</button><button type="button" data-cap="max" aria-label="Maximize. Focus or hover for Snap Layouts" aria-expanded="false" aria-controls="cd-snap">${K.ic('max', 11)}</button><button type="button" class="x" data-cap="close" aria-label="Close">${K.ic('x', 11)}</button></span>${snapHtml('r')}`
+      : `<span class="cd-tab r lin"><button type="button" data-cap="min" aria-label="Minimize">${K.ic('min', 9)}</button><button type="button" data-cap="max" aria-label="Maximize">${K.ic('max', 9)}</button><button type="button" data-cap="close" aria-label="Close">${K.ic('x', 9)}</button></span>`;
+    const seam = () => `<div class="cd-seam" role="group" aria-label="Band, stepped aside">${tab()}<button type="button" class="cd-grip" id="cd-grip" aria-label="Bring the band back (F6)"><i></i></button></div>`;
+    const ta = 'Launch brief\n\nGoal: ship the harbour timetable page by Friday.\n\nOpen questions\n- Do we show the winter timetable early?\n- ';
+    const art = `<h5>Why the ferry still runs on the half hour</h5>${['When the crossing reopened, the committee kept the old half-hour rhythm because the bakery, the school run and the night shift had all grown around it.', 'A faster boat could have run every twenty minutes. Nobody wanted it: the timetable had become the town clock.', 'The winter schedule drops to hourly after nine, and the last boat waits for the late train when it is less than ten minutes behind.', 'Locals still say “the twenty past” for a meeting time, though no boat has left at twenty past since 1998.', 'The harbour master keeps a paper timetable pinned by the ramp, and updates it in pencil when the tide tables change.'].map(t => `<p>${E(t)}</p>`).join('')}`;
+    const build = () => {
+      const html = K.shell({ band: { title: 'Launch brief', plat, ws: 'Harbour Lane' }, side: false, h: 330, cols: [
+        { k: 'notes', w: 1, f: foc === 'notes' ? 1 : 0, acts: false, sub: sub('notes'), body: `<textarea class="cd-ta" id="cd-ta" aria-label="Notes: Launch brief">${E(ta)}</textarea>` },
+        { k: 'browser', w: 1, f: foc === 'browser' ? 1 : 0, acts: false, sub: sub('browser'), body: `<div class="cd-art" id="cd-art" tabindex="0" role="region" aria-label="Article: Why the ferry still runs on the half hour">${art}</div>` }] });
+      $('#cd-win').innerHTML = html.replace(/^(<div class="sx[^"]*" style="[^"]*">)/, '$1' + seam());
+      cd.classList.toggle('thin', thin);
+      const a = $('#cd-art'); lastTop = 0;
+      a.addEventListener('scroll', () => { const d = Math.abs(a.scrollTop - lastTop); lastTop = a.scrollTop; if (d) activity('browser', d / 40); });
+      const mx = $('[data-cap="max"]', cd), sn = $('#cd-snap'), tb = $('.cd-tab', cd);
+      if (mx && sn) {
+        const open = v => { sn.hidden = !v; mx.setAttribute('aria-expanded', String(v)); };
+        mx.addEventListener('mouseenter', () => open(true)); mx.addEventListener('focus', () => open(true));
+        [tb, sn].forEach(el => el.addEventListener('mouseleave', ev => { if (!(ev.relatedTarget && (tb.contains(ev.relatedTarget) || sn.contains(ev.relatedTarget)))) open(false); }));
+        [mx, sn].forEach(el => el.addEventListener('focusout', ev => { if (!(ev.relatedTarget && (mx === ev.relatedTarget || sn.contains(ev.relatedTarget)))) open(false); }));
+        sn.addEventListener('keydown', ev => { if (ev.key === 'Escape') { ev.stopPropagation(); open(false); mx.focus(); } });
+      }
+      paint();
     };
-    const NOTE = {
-      top: 'Top edge: the band condenses to a cluster under your pointer. The edge glows where you are.', left: 'Left edge: the sidebar waits behind it. Click an app to open it in the focused pane.', seam: 'The seam: resize with detents, swap the two panes, or pop one out.', bottom: 'Bottom edge: the dock. Nothing shows until you ask.', pane: 'Pane corner: pane actions for this pane only.', none: 'In the middle of a pane the window is just content. Nothing is drawn.'
+    const rows = () => { setBox.innerHTML = Object.keys(PANE).map(k => { const p = PANE[k]; return `<div class="cd-row${k === foc ? ' f' : ''}" data-k="${k}"><label for="cd-r-${k}">${p.n} pane: band steps aside after ${p.verb}</label><input type="range" id="cd-r-${k}" min="0" max="3" step="1" value="${p.set}" aria-valuetext="${AL[p.set]}"><output for="cd-r-${k}" id="cd-o-${k}">${AL[p.set]}</output></div>`; }).join(''); };
+    const paint = () => {
+      const p = PANE[foc], lim = AFTER[p.set], f = lim ? Math.min(1, acc / lim) : 0;
+      cd.style.setProperty('--settle', thin ? 1 : f.toFixed(2)); bar.style.width = (thin ? 100 : f * 100) + '%';
+      mt.textContent = thin ? `Stepped aside after ${lim} s of ${p.verb} in ${p.n}. The caption buttons stayed.` : lim ? `${p.n} · ${p.verb} for ${Math.floor(acc)} s of ${lim} s` : `${p.n} · set to Never, so the band stays`;
+      $$('.sx-pane[data-k]', cd).forEach(el => { el.classList.toggle('f', el.dataset.k === foc); const em = $('em', el); if (em && PANE[el.dataset.k]) em.textContent = sub(el.dataset.k); });
+      $$('.cd-row', setBox).forEach(el => el.classList.toggle('f', el.dataset.k === foc));
     };
-    const PN = { mac: 'macOS: the lights are three quiet dots that bloom to full size when the pointer nears the corner. Fullscreen, minimise and close keep their native behaviour.', win: 'Windows: a thin caption strip stays, because Snap Layouts needs the maximize button to hover. The three buttons grow when you near the corner.', linux: 'Linux: client-side buttons stay faint on the right (GNOME). KDE follows the configured side, and a compositor without blur gets a solid cluster.' };
-    const build = () => { $('#cd-win').innerHTML = K.shell({ noband: mode === 'demand', band: { title: 'Launch brief', plat: mode === 'pinned' ? plat : 'none', ws: 'Harbour Lane' }, side: mode === 'pinned', cols: [{ k: 'notes', w: 1, f: 1, acts: false }, { k: 'browser', w: 1, acts: false }], h: 320, sideO: { on: 'notes' } });
-      cor.className = 'cd-corner ' + plat; cor.hidden = mode === 'pinned'; cor.innerHTML = plat === 'mac' ? '<i></i><i></i><i></i>' : '<b>–</b><b>▢</b><b>✕</b>'; show(null); };
-    const show = (z, x, y) => { zone = z; cd.classList.toggle('hot', !!z && z !== 'none' && mode === 'demand'); if (mode === 'pinned') { cl.classList.remove('on'); note.textContent = PN[plat] + ' Pinned mode keeps the full band visible: nothing is hidden.'; return; }
-      if (!z || z === 'none') { cl.classList.remove('on'); note.textContent = (z === 'none' ? NOTE.none + ' ' : 'Move the pointer to an edge, a seam or a corner. ') + PN[plat]; return; }
-      cl.innerHTML = ZONES[z].map(t => `<button type="button">${E(t)}</button>`).join(''); const r = cd.getBoundingClientRect(); const px = Math.max(80, Math.min(r.width - 80, x)), py = z === 'top' ? 8 : z === 'bottom' ? r.height - 44 : Math.max(30, Math.min(r.height - 60, y));
-      cl.style.left = (z === 'left' ? 90 : px) + 'px'; cl.style.top = py + 'px'; cl.classList.add('on'); cd.style.setProperty('--x', x + 'px'); cd.style.setProperty('--y', y + 'px'); note.textContent = NOTE[z] + ' ' + PN[plat]; };
-    const at = (x, y) => { const r = cd.getBoundingClientRect(), W = r.width, H = r.height; cd.classList.toggle('corner', mode === 'demand' && ((plat === 'mac' && x < 80 && y < 50) || (plat !== 'mac' && x > W - 110 && y < 50)));
-      if (y < 40) return 'top'; if (x < 36) return 'left'; if (y > H - 36) return 'bottom'; if (Math.abs(x - W / 2) < 16) return 'seam'; if (y < 80 && (x < 90 || Math.abs(x - W / 2) < 100 && x > W / 2)) return 'pane'; return 'none'; };
-    cd.addEventListener('pointermove', e => { if (mode !== 'demand') return; const r = cd.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; show(at(x, y), x, y); });
-    cd.addEventListener('pointerleave', () => { cd.classList.remove('corner'); if (!cl.matches(':hover')) show(null); });
-    cd.addEventListener('keydown', e => { if (e.target !== cd || mode !== 'demand') return; const r = cd.getBoundingClientRect(), m = { ArrowUp: ['top', r.width / 2, 8], ArrowLeft: ['left', 12, r.height / 2], ArrowDown: ['bottom', r.width / 2, r.height - 12], ArrowRight: ['seam', r.width / 2, r.height / 2], Escape: [null] }[e.key]; if (m) { e.preventDefault(); show(...m); } });
-    segOn($('#cd-plat'), v => { plat = v; build(); }); segOn($('#cd-mode'), v => { mode = v; build(); }); build();
+    const setFoc = k => { if (k === foc || !PANE[k]) return; foc = k; acc = 0; paint(); };
+    const stepAside = () => { thin = true; cd.classList.add('thin'); say(`The band settled into a seam. ${plat === 'win' ? 'Minimize, maximize and close stayed full size, so Snap Layouts still opens from maximize.' : plat === 'mac' ? 'The lights stayed in the corner, and the green one still offers tiling.' : 'The compositor’s buttons stayed on their side.'} Bring it back with the grip, ${plat === 'mac' ? '' : 'a tap of Alt, '}F6, the pointer at the top edge, or a swipe down.`); };
+    const back = how => { if (!thin) return; thin = false; acc = 0; cd.classList.remove('thin'); say(BACK[how] + ' Keep working and it steps aside again at this pane’s pace.'); paint(); };
+    const activity = (k, secs) => { setFoc(k); if (thin) return; const lim = AFTER[PANE[k].set]; acc = Math.min(acc + secs, 99); if (lim && acc >= lim) stepAside(); paint(); };
+    cd.addEventListener('input', e => { if (e.target.id === 'cd-ta') activity('notes', 1); });
+    cd.addEventListener('focusin', e => { const p = e.target.closest('.sx-pane[data-k]'); if (p) setFoc(p.dataset.k); });
+    cd.addEventListener('pointerdown', e => { const p = e.target.closest('.sx-pane[data-k]'); if (p) setFoc(p.dataset.k); if (e.target.closest('#cd-grip')) swipe = e.clientY; });
+    cd.addEventListener('pointermove', e => { if (swipe != null && e.clientY - swipe > 14) { swipe = null; back('swipe'); return; } if (!thin) return; const r = cd.getBoundingClientRect(); if (e.clientY - r.top < 6 && !e.target.closest('.cd-tab,.cd-snap')) back('top'); });
+    cd.addEventListener('pointerup', () => { swipe = null; });
+    cd.addEventListener('click', e => {
+      if (e.target.closest('#cd-grip')) { back('grip'); const t = $('#cd-ta'); if (t && foc === 'notes') t.focus(); return; }
+      const sn = e.target.closest('[data-snap]'); if (sn) { const l = SNAP.find(x => x[0] === sn.dataset.snap)[1]; $('#cd-snap').hidden = true; say(`${l}: the window snapped from the seam exactly as it would from a full band, because the ${plat === 'win' ? 'maximize button' : 'green light'} never moved.`); return; }
+      const c = e.target.closest('[data-cap]'); if (c) say({ close: 'Close works from the corner tab as always (the mock keeps the window open).', min: plat === 'mac' ? 'Minimize to the Dock works from the corner tab.' : 'Minimize to the taskbar works from the corner tab.', max: plat === 'win' ? 'Maximize works with a click; hover or focus it for Snap Layouts.' : plat === 'mac' ? 'Full screen works with a click; hover or focus it for tiling.' : 'Maximize works from the corner tab.' }[c.dataset.cap]);
+    });
+    cd.addEventListener('keydown', e => {
+      if (e.key === 'F6') { e.preventDefault(); if (thin) back('f6'); else say('F6 moves focus between the band, the sidebar and the panes. The band is already showing.'); }
+      else if (e.key === 'Alt') altAt = Date.now(); else altAt = 0;
+    });
+    cd.addEventListener('keyup', e => { if (e.key === 'Alt' && altAt && Date.now() - altAt < 500 && plat !== 'mac') { altAt = 0; back('alt'); } });
+    setBox.addEventListener('input', e => { const r = e.target.closest('input[type=range]'); if (!r) return; const k = r.id.replace('cd-r-', ''), v = +r.value; PANE[k].set = v; r.setAttribute('aria-valuetext', AL[v]); $('#cd-o-' + k).textContent = AL[v]; if (k === foc) { if (!AFTER[v] && thin) back('never'); else if (!thin && AFTER[v] && acc >= AFTER[v]) stepAside(); } say((AFTER[v] ? `${PANE[k].n} pane: the band steps aside after ${AFTER[v]} s of ${PANE[k].verb}.` : `${PANE[k].n} pane: the band stays${k === foc ? ', and it is back' : ''}.`) + ' The setting belongs to the pane, so it travels with it into any room.'); paint(); });
+    segOn($('#cd-plat'), v => { plat = v; build(); say(v === 'win' ? 'Windows: the maximize button stays, because Snap Layouts opens from it.' : v === 'mac' ? 'macOS: the lights stay; the green one keeps its tiling menu.' : 'Linux: the compositor’s buttons stay on their configured side.'); });
+    $('#cd-reset').addEventListener('click', () => { thin = false; acc = 0; foc = 'notes'; PANE.notes.set = 2; PANE.browser.set = 1; rows(); build(); say('In this mock a keystroke counts as a second of typing and a short scroll as a second of reading. Type in Notes to begin.'); });
+    rows(); build(); say('In this mock a keystroke counts as a second of typing and a short scroll as a second of reading. Type in Notes to begin.');
   }
 
   // ---------------------------------------------------------------- 5 zoom to the desk

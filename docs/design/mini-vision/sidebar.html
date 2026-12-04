@@ -233,25 +233,42 @@ section.x-ln.f .x-lh{color:var(--ink);background:color-mix(in srgb,var(--ac) 16%
 .x-lr{display:flex;align-items:center;gap:6px;height:28px;padding:0 5px 0 7px;border-radius:6px;font-size:12px;white-space:nowrap;position:relative;cursor:pointer}
 .x-lr::before{content:"";position:absolute;left:1px;top:3px;bottom:3px;width:2px;border-radius:1px;background:var(--sc)}
 .x-lr:hover{background:var(--s-fill)}.x-lr.sel{background:var(--s-sel);font-weight:600}.x-lr .t{flex:1;overflow:hidden;text-overflow:ellipsis}.x-lr .x-fv{width:14px;height:14px;font-size:8.5px;border-radius:4px}
-/* journal */
-.x-jp{display:grid;grid-template-columns:44px minmax(0,1fr);padding:6px 6px 6px 0;border-radius:0 10px 10px 0}.x-jp.lit{background:var(--s-fill)}.x-jp.dim{opacity:.6}
-.x-jt{padding:3px 8px 0 0;text-align:right;font-size:10.5px;color:var(--muted);white-space:nowrap}
-.x-jp p{margin:0;font-size:12.5px;line-height:1.95;color:var(--ink-2)}.x-jp.lit p{color:var(--ink)}.x-jp.note p{font-size:12px;font-style:italic;color:var(--muted)}.x-jp.ag p{color:var(--ink-2);font-style:normal}
+/* journal (finished: drafts by Mini, kept only when kept) */
+.x-jctl{display:flex;flex-wrap:wrap;gap:4px;align-items:center;padding:0 2px 6px}
+.x-jret{display:inline-flex;align-items:center;gap:4px;font-size:11px;color:var(--muted)}
+.x-jret select{height:22px;border:0;border-radius:6px;background:var(--s-fill2);color:var(--ink);font:inherit;font-size:11px;padding:0 4px}
+.x-jl{display:grid;gap:4px}
+.x-jp{display:grid;grid-template-columns:40px minmax(0,1fr);padding:6px 4px 6px 0;border-radius:0 10px 10px 0}.x-jp.lit{background:var(--s-fill)}
+.x-jt{padding:2px 6px 0 0;text-align:right;font-size:10.5px;color:var(--muted);white-space:nowrap}
+.x-jx{display:grid;gap:5px;min-width:0;padding-left:8px;border-left:2px dashed var(--hair-2)}.x-jp.kept .x-jx{border-left:2px solid var(--s-acc)}
+.x-jp p{margin:0;font-size:12.5px;line-height:1.9;color:var(--ink-2)}.x-jp.kept p{color:var(--ink)}
+.x-jp.priv p{font-size:11.5px;line-height:1.5;font-style:italic;color:var(--muted);padding:6px 8px;border-radius:8px;background:repeating-linear-gradient(135deg,transparent 0 6px,var(--s-fill2) 6px 8px)}
+.x-ja{display:flex;flex-wrap:wrap;gap:4px}.x-jk{font-size:10.5px;color:var(--muted)}
+.x-jrule{display:flex;align-items:center;gap:6px;padding:2px 8px;font-size:12px}.x-jrule .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.x-jfoot{margin:8px 4px 0;font-size:11px;line-height:1.45;color:var(--muted)}
 .x-chip{display:inline-flex;align-items:center;gap:5px;max-width:100%;height:22px;margin:0 1px;padding:0 8px 0 3px;border:0;border-radius:99px;background:var(--s-fill2);box-shadow:inset 0 0 0 1px var(--hair);color:var(--ink);font:inherit;font-size:12px;font-weight:500;vertical-align:middle;white-space:nowrap;cursor:pointer}
-.x-chip:hover{background:var(--s-sel)}.x-chip .t{overflow:hidden;text-overflow:ellipsis}.x-chip .x-fv{border-radius:99px;width:16px;height:16px}.x-chip.on{box-shadow:inset 0 0 0 1.5px var(--s-acc);background:var(--accent-wash)}.x-chip.needs{color:var(--accent);font-weight:600}
-.x-ci{display:inline-flex;align-items:center;gap:4px;padding:0 6px 0 2px;border-radius:99px;background:var(--s-fill2);font-style:normal;font-size:11.5px}.x-ci .x-fv{width:14px;height:14px;border-radius:99px}
-.x-jm{display:flex;gap:6px;padding:8px 4px 4px}.x-jm input{flex:1;height:30px;border:0;border-radius:9px;background:var(--s-fill2);box-shadow:inset 0 0 0 1px var(--hair);padding:0 10px;font:inherit;color:var(--ink)}
-/* tape */
-.x-tape{overflow:auto;flex:1;min-height:0;padding-right:4px}
-.x-tb{position:relative;margin:0 0 6px 6px;padding-left:9px}.x-tb::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;border-radius:2px;background:var(--sc)}
-.x-tl{position:sticky;top:0;z-index:2;display:flex;gap:6px;height:22px;align-items:center;padding:0 6px;margin-left:-9px;padding-left:9px;font-size:11px;font-weight:650;color:var(--ink-2);background:var(--surface-2);border-radius:0 6px 6px 0}.x-tl .t{flex:1}
-.x-tf{position:relative;height:60px;margin:0 0 4px;border-radius:8px;background:var(--s-panel);box-shadow:0 0 0 .5px var(--hair-2),0 1px 2px rgba(0,0,0,.08);overflow:hidden;cursor:pointer;transition:height .3s}
-.x-tf:hover{box-shadow:0 0 0 .5px var(--hair-2),0 0 0 1.5px color-mix(in srgb,var(--ac) 55%,transparent)}.x-tf.sel{box-shadow:0 0 0 1.5px var(--ac)}.x-tf.sl{height:12px}.x-tf.sl:hover{height:60px}
-.x-sn{position:absolute;inset:0;padding:0 7px;display:flex;flex-direction:column;gap:4px}
-.x-sn::before{content:"";flex:none;height:8px;margin:0 -7px 2px;background:color-mix(in srgb,var(--fc) 22%,var(--s-fill2))}
-.x-sn i{display:block;flex:none;height:5px;border-radius:3px;background:color-mix(in srgb,var(--fc) 34%,var(--s-fill2))}.x-sn i.hr{height:14px;border-radius:4px;background:color-mix(in srgb,var(--fc) 52%,var(--s-fill))}
-.x-ft{position:absolute;left:0;right:0;bottom:0;display:flex;gap:6px;align-items:center;padding:10px 7px 3px;font-size:11px;background:linear-gradient(transparent,var(--s-panel) 58%)}.x-ft .t{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:550}.x-ft .m{font-size:10px}
-.x-tg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding-left:2px}.x-tg .x-tf{margin:0}
+.x-chip:hover{background:var(--s-sel)}.x-chip .t{overflow:hidden;text-overflow:ellipsis}.x-chip .x-fv{border-radius:99px;width:16px;height:16px}.x-chip.on{box-shadow:inset 0 0 0 1.5px var(--s-acc);background:var(--accent-wash)}
+/* tape (finished: structure on the film, pixels only when pinned; folded, the time ribbon) */
+.x-tape{overflow:auto;flex:1;min-height:0;padding:2px 4px 6px 0}
+.x-tlg{display:grid;gap:2px;margin:0 2px 6px;padding:6px 8px;border-radius:8px;background:var(--s-fill);font-size:10.5px;line-height:1.35;color:var(--ink-2)}.x-tlg b{color:var(--ink);font-weight:650;margin-right:5px}.x-tlg .x-ic{display:inline;vertical-align:-1px}
+.x-tf2{position:relative;display:grid;gap:3px;margin:0 2px 5px 4px;padding:5px 6px 4px 10px;border-radius:8px;background:var(--s-panel);box-shadow:0 0 0 .5px var(--hair-2);cursor:pointer}
+.x-tf2::before{content:"";position:absolute;left:3px;top:5px;bottom:5px;width:3px;border-radius:2px;background:var(--sc)}
+.x-tf2:hover{box-shadow:0 0 0 .5px var(--hair-2),0 0 0 1.5px color-mix(in srgb,var(--sc) 55%,transparent)}.x-tf2.sel{box-shadow:0 0 0 1.5px var(--s-acc)}.x-tf2.live .x-ft2 .m::after{content:" · now on screen";color:var(--s-acc)}
+.x-tfm{display:flex;gap:3px;height:30px}
+.x-tc{position:relative;flex:1;border-radius:4px;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ac) 55%,var(--hair-2));background:color-mix(in srgb,var(--ac) 7%,transparent);overflow:hidden}
+.x-tc b{position:absolute;right:2px;width:3px;height:8px;margin-top:-4px;border-radius:2px;background:var(--ac)}
+.x-tc u{position:absolute;left:4px;right:9px;top:42%;height:5px;border-radius:2px;background:color-mix(in srgb,var(--s-acc) 45%,transparent)}
+.x-tc.px{background:linear-gradient(color-mix(in srgb,var(--fc) 40%,var(--s-fill2)) 0 6px,transparent 6px),repeating-linear-gradient(transparent 0 4px,color-mix(in srgb,var(--fc) 26%,var(--s-fill2)) 4px 7px)}
+.x-ft2{display:flex;gap:6px;font-size:10.5px;min-width:0}.x-ft2 .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink-2)}
+.x-tpin{position:absolute;right:6px;top:6px;display:inline-flex;gap:2px;align-items:center;padding:0 5px;border-radius:99px;background:var(--s-toast);color:var(--s-toastink);font-size:9.5px;line-height:14px}
+.x-tf2.priv{place-items:center;height:42px;text-align:center;font-size:10.5px;line-height:1.3;color:var(--muted);cursor:default;background:repeating-linear-gradient(135deg,transparent 0 6px,var(--s-fill2) 6px 8px);box-shadow:inset 0 0 0 1px var(--hair)}.x-tf2.priv::before{display:none}
+.x-rbn{flex:none;display:grid;gap:1px;margin:0 -8px;padding:5px 10px 7px;border-top:1px solid var(--hair);background:var(--surface-2)}
+.x-rbl{display:flex;gap:5px;align-items:center;font-size:11px;color:var(--muted)}.x-rbl>span{flex:1;min-width:0}.x-rbl b{color:var(--ink);font-weight:650}
+.x-rbr{-webkit-appearance:none;appearance:none;width:100%;height:16px;margin:0;background:transparent;cursor:ew-resize}
+.x-rbr::-webkit-slider-runnable-track{height:1px;background:var(--ink-2)}.x-rbr::-moz-range-track{height:1px;background:var(--ink-2)}
+.x-rbr::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:11px;height:11px;margin-top:-5px;border-radius:50%;background:var(--s-acc);box-shadow:0 0 0 2px var(--surface-2)}.x-rbr::-moz-range-thumb{width:11px;height:11px;border:0;border-radius:50%;background:var(--s-acc)}
+.x-rbr:focus-visible{outline:2px solid var(--s-acc);outline-offset:2px;border-radius:4px}
+.x-prevov .m{max-width:36ch;flex:initial}
 .x-tpt{position:absolute;right:6px;top:118px;z-index:5;pointer-events:none}.x-tpt b{display:block;padding:0 8px;border-radius:99px;background:var(--s-toast);color:var(--s-toastink);font-size:11px;line-height:18px}
 .x-prevov{position:absolute;inset:32px 0 0;display:grid;place-content:center;gap:6px;justify-items:center;text-align:center;background:color-mix(in srgb,var(--win-bg) 82%,transparent);backdrop-filter:blur(6px);padding:12px;font-size:12.5px;z-index:3}
 .x-dz2{position:absolute;inset:32px 8px 8px;z-index:3;display:grid;place-items:center;border:2px dashed var(--s-acc);border-radius:12px;background:var(--accent-wash);color:var(--accent);font-weight:600;cursor:pointer;text-align:center;padding:8px}
@@ -341,7 +358,7 @@ section.x-ln.f .x-lh{color:var(--ink);background:color-mix(in srgb,var(--ac) 16%
   <div class="page-head">
     <div class="eyebrow">Area &middot; Sidebar</div>
     <h1>The sidebar is a small copy of your screen</h1>
-    <p class="lede">Tabs, stacks, pins, history, snooze and Tidy, redrawn so the sidebar stops being a list and starts being a map: rooms you can walk back into, trails that follow your panes, a diary the Agent keeps, a tape you can scrub, and three new ideas that make tabs behave like things you own.</p>
+    <p class="lede">Tabs, stacks, pins, history, snooze and Tidy, redrawn so the sidebar stops being a list and starts being a map: rooms you can walk back into, trails that follow your panes, a diary Mini drafts and you keep, a tape of the desk&rsquo;s structure you can scrub (folded, it is the time ribbon), and three new ideas that make tabs behave like things you own.</p>
   </div>
   <div class="ctx">
     <div class="card"><h3>What is built</h3><p>Thread + Lens: a Day spine with a Now marker, a Stacks lens, a flat Tabs lens, adaptive to the open app and to split panes. Flows about it say so on screen.</p></div>
@@ -382,31 +399,35 @@ section.x-ln.f .x-lh{color:var(--ink);background:color-mix(in srgb,var(--ac) 16%
 
   <section class="concept" id="journal">
     <div class="concept-head"><h2>Journal</h2><span class="tag wild">Wild</span></div>
-    <p class="sub">The Agent keeps the sidebar as a short running diary of your day. Your tabs and notes are chips inside plain sentences. Click a chip to open it; talk back in the margin.</p>
+    <p class="sub">Mini drafts the sidebar as a short diary of your day, on this Mac only, from rooms, titles and times. Every entry is a control: Reopen puts that moment&rsquo;s room back, Redo repeats the step, Into a note quotes it with its links. Entries are dashed drafts that dissolve tonight unless you press Keep (or turn on Keep my entries, the same opt-in as Cairn&rsquo;s stones). Not this removes an entry and teaches Mini not to draft about that room. Private windows leave a gap, never a line. Try Reopen on the 11:25 entry, then Not this on the morning one.</p>
     <div class="stage"><div class="win st-win"><div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">Mini · Journal</span></div><div id="st-journal"></div></div></div>
-    <p class="st-top" style="margin-top:12px"><span class="cap"><a class="mocklink" href="sidebar-mocks.html#journal">Open the full mock</a></span></p>
+    <p class="st-top" style="margin-top:12px"><span class="cap" id="jr-say" aria-live="polite">Nothing is kept yet. Drafts dissolve at midnight.</span></p>
     <div class="rationale">
-      <div><h4>Who it's for</h4><p>People who lose the thread between meetings and want to be told where they were, in words.</p></div>
-      <div><h4>Why it surprises</h4><p>A sidebar you read, not scan. The warmest of the four.</p></div>
-      <div><h4>Open app &amp; split panes</h4><p>The paragraph about the focused app is lit and reworded for it; chips show which pane holds them.</p></div>
-      <div><h4>Trade-offs</h4><ul><li>Depends on the Agent being right</li><li>Costs model calls; needs a quiet, cached summary</li><li>Everything toggle is the escape hatch</li></ul></div>
-      <div><h4>Build cost</h4><p><span class="cost">L</span> Summary pipeline, chip rendering, margin replies that become rules.</p></div>
-      <div><h4>Platforms</h4><p>Same everywhere. Text size follows the OS setting; chips never truncate below a minimum width.</p></div>
+      <div><h4>Who it's for</h4><p>People who lose the thread between meetings and want to be told where they were, in words, and taken back there in one press.</p></div>
+      <div><h4>Why it surprises</h4><p>A diary you can act on. Each sentence is a door back into the moment it describes, and the diary forgets by default: you keep the lines worth keeping.</p></div>
+      <div><h4>Why nobody has this</h4><p>Edge Journeys and Rewind-style recaps summarise for you and keep everything; none make each line a control, none dissolve unkept drafts, and none learn from a single &ldquo;Not this&rdquo;.</p></div>
+      <div><h4>Why it was parked, and how this answers it</h4><p>Deferred because stored history needed a retention and a redaction rule and leaned on a model; now drafts are built locally from structure, nothing outlives the day unless kept, kept lines sit on the undo ladder (1 day, 7 days, 30 days), Not this is the redaction rule, and private windows record nothing.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>An entry remembers its room, so Reopen rebuilds the split, not one tab; chips open in the focused pane. Lanes can show one diary per pane.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Template sentences are plainer than a model&rsquo;s; a model can reword them, locally, when one is set up</li><li>Every press of Keep is one more thing on disk, so Keep my entries is off by default</li><li>A room you said Not this to stays silent until you press Draft again</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">M</span> Entries come from room snapshots Rooms already needs; the store, the ladder and the Not-this rules are small and local.</p></div>
+      <div><h4>Platforms</h4><p>Same everywhere and local everywhere. Text size follows the OS setting; chips never truncate below a minimum width.</p></div>
     </div>
   </section>
 
   <section class="concept" id="tape">
     <div class="concept-head"><h2>Tape</h2><span class="tag wild">Wild</span></div>
-    <p class="sub">Time as a thing you scrub. The sidebar is a vertical film strip of page snapshots in stack bands. Scrolling scrubs time; hovering a frame previews that page in the pane behind it; let go to go there. Press Sheet for a contact sheet.</p>
+    <p class="sub">Time as a film of your desk. Tape records structure, not pixels: which panes, which addresses, how far down each page was and what was selected. The legend on the film says what is and is not on it. Pixels are kept only for pages you pinned. Hover or press a frame and the panes behind become a diagram of that moment; Step in rebuilds the room and reloads each page at its place. Fold the tape and it becomes the time ribbon: a hairline at the sidebar foot you grab to scrub. Drag the hairline, press a frame, then Step in.</p>
     <div class="stage"><div class="win st-win"><div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">Mini · Tape</span></div><div id="st-tape"></div></div></div>
-    <p class="st-top" style="margin-top:12px"><span class="cap"><a class="mocklink" href="sidebar-mocks.html#tape">Open the full mock</a></span></p>
+    <p class="st-top" style="margin-top:12px"><span class="cap" id="tp-say" aria-live="polite">On screen now: 2:38 PM. Arrow keys move between frames; Enter previews, Enter again steps in, Escape comes back.</span></p>
     <div class="rationale">
-      <div><h4>Who it's for</h4><p>Visual thinkers who remember a page by how it looked, not its title.</p></div>
-      <div><h4>Why it surprises</h4><p>Hover previews the page in your pane without opening it; releasing commits.</p></div>
-      <div><h4>Open app &amp; split panes</h4><p>Frames of apps not on screen thin to slivers; the preview lands in the pane under the pointer's row.</p></div>
-      <div><h4>Trade-offs</h4><ul><li>Heavy: live snapshots per tab</li><li>Memory and privacy of stored images</li><li>Titles get less room</li></ul></div>
-      <div><h4>Build cost</h4><p><span class="cost">L</span> Snapshot capture and cache per engine, encrypted at rest, plus the scrub surface.</p></div>
-      <div><h4>Platforms</h4><p>macOS first for capture (WKWebView snapshots). Windows and Linux capture through the engine's compositor; frames can be favicon tiles where capture is unavailable.</p></div>
+      <div><h4>Who it's for</h4><p>People who remember where they were by the shape of the desk: the PR on the left, the notes on the right, scrolled halfway.</p></div>
+      <div><h4>Why it surprises</h4><p>You scrub your desk like film and step back into any frame, and the film tells you on its face what it kept: layout and places, never what you read.</p></div>
+      <div><h4>Why nobody has this</h4><p>Rewind.ai and Recall keep screenshots of everything; Safari and Arc previews are per tab. Nobody records the arrangement and the reading position without the content, and lets you step back into it.</p></div>
+      <div><h4>Why it was parked, and how this answers it</h4><p>Cut because it needed snapshots of everything you read; now it keeps only structure (layout, addresses, scroll, selection), takes pixels only of pages you pinned, and stepping in reloads the live page.</p></div>
+      <div><h4>The time ribbon, finished</h4><p>The time ribbon was dropped for Rewind the desk. It returns as Tape&rsquo;s folded form: one hairline at the sidebar foot, the same film underneath, the same step in and undo as Rewind the desk. Press Fold to ribbon to see it.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>A reloaded page may have changed since; the frame says &ldquo;reloads live&rdquo;, and Look again can show what moved</li><li>Pages behind a sign-in may ask again on step in</li><li>Frames are diagrams, so recognising a page leans on its address</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">M</span> A structure snapshot per pane change (Rooms and Pins as places already store most of it), the film and ribbon surfaces, and step in through Rewind the desk.</p></div>
+      <div><h4>Platforms</h4><p>Same everywhere: no capture API is needed. Pinned-page pixels use WKWebView snapshots on macOS and the engine compositor on Windows and Linux; private windows are never recorded.</p></div>
     </div>
   </section>
 
@@ -510,34 +531,77 @@ const E = X.E, T = X.T, RM = X.RM;
 
 /* ---- Journal ---- */
 {
-  const host = $('#st-journal'), st = { on: 'pr', every: false, notes: [] };
-  const draw = focus => {
-    const notes = st.notes.map(n => `<div class="x-jp note"><span class="x-jt">${n.w}</span><p>${n.html}</p></div>`).join('');
-    const margin = notes + `<form class="x-jm" id="jm"><input aria-label="Talk back in the margin" placeholder="Talk back in the margin…"><button class="x-b acc" type="submit">Send</button></form>`;
-    host.innerHTML = X.scene({ side: { search: false }, body: X.journal({ on: st.on, every: st.every, margin: st.every ? '' : margin }), panes: [{ k: st.on, f: true }, { k: 'tsx' }] });
-    const f = $('#jm', host); if (f) { f.addEventListener('submit', ev => { ev.preventDefault(); const v = f.querySelector('input').value.trim(); if (!v) return; st.notes.push({ w: 'you', html: E(v) }, { w: 'agent', html: 'Noted. I will keep that in the sidebar summary and mention it at 9 tomorrow.' }); draw(true); }); if (focus) f.querySelector('input').focus(); }
+  const host = $('#st-journal'), say = t => { $('#jr-say').textContent = t; };
+  const st = { kept: {}, gone: {}, rules: [], keepAll: false, ret: '7 days', priv: false }, ui = { panes: X.rp('sidebar', 0), every: false, lit: 'j1', on: null, toast: '', undo: null };
+  const draw = focusSel => {
+    host.innerHTML = X.scene({ side: { search: false }, body: X.journal({ st, every: ui.every, lit: ui.lit, on: ui.on }), panes: ui.panes, toast: ui.toast ? X.toast(E(ui.toast), ui.undo ? '<button type="button" class="x-b" data-undo>Undo · 10 seconds</button>' : '') : '' });
+    if (focusSel) { const f = $(focusSel, host); if (f) f.focus(); }
   };
+  const tell = (t, undo) => { ui.toast = t; ui.undo = undo || null; say(t); };
   host.addEventListener('click', e => {
-    const c = e.target.closest('[data-chip]'), ev = e.target.closest('[data-every]');
-    if (c) { st.on = c.getAttribute('data-chip'); draw(); } else if (ev) { st.every = !st.every; draw(); }
+    const j = e.target.closest('[data-j]'), c = e.target.closest('[data-chip]');
+    if (j) {
+      const [act, id] = j.getAttribute('data-j').split(':'), en = X.JE.find(x => x.id === id), rn = RM[en.room].n; ui.lit = id;
+      if (act === 'reopen') { ui.panes = X.rp(en.room, 0); tell(`Reopened ${rn} as it was at ${en.t}: ${RM[en.room].panes.length} panes, same split.`); }
+      else if (act === 'redo') tell(en.redo);
+      else if (act === 'note') tell(`Dropped into “Day + Stacks notes” as a quote of the ${en.t} entry, with its links.`);
+      else if (act === 'keep') { st.kept[id] = 1; tell(`Kept on this Mac for ${st.ret}. It stays here: nothing in the Journal leaves this Mac.`); }
+      else if (act === 'not') { st.gone[id] = 1; if (!st.rules.includes(en.room)) st.rules.push(en.room); tell(`Removed, and Mini won’t draft about ${rn} again.`, { id, room: en.room }); draw('[data-undo]'); return; }
+      draw(`[data-j="${act}:${id}"]`); return;
+    }
+    if (c) { const k = c.getAttribute('data-chip'); ui.on = k; ui.panes = [{ k, f: true }, { k: T[k].a === 'editor' ? 'pr' : 'tsx' }]; tell(`Opened “${T[k].t}” in the left pane.`); draw(`[data-chip="${k}"]`); return; }
+    if (e.target.closest('[data-undo]') && ui.undo) { const u = ui.undo; delete st.gone[u.id]; st.rules = st.rules.filter(r => r !== u.room); tell('Undone: the entry is back and Mini may draft about ' + RM[u.room].n + ' again.'); draw(`[data-j="not:${u.id}"]`); return; }
+    const ur = e.target.closest('[data-unrule]'); if (ur) { const r = ur.getAttribute('data-unrule'); st.rules = st.rules.filter(x => x !== r); X.JE.forEach(x => { if (x.room === r) delete st.gone[x.id]; }); tell(`Mini may draft about ${RM[r].n} again.`); draw(); return; }
+    if (e.target.closest('[data-every]')) { ui.every = !ui.every; ui.toast = ''; draw('[data-every]'); return; }
+    if (e.target.closest('[data-keepall]')) { st.keepAll = !st.keepAll; tell(st.keepAll ? `Keep my entries is on: every draft is kept for ${st.ret}. Private windows still record nothing.` : 'Keep my entries is off: drafts dissolve tonight unless you press Keep.'); draw('[data-keepall]'); return; }
+    if (e.target.closest('[data-priv]')) { st.priv = !st.priv; tell(st.priv ? 'A private window is open: the diary shows a gap for it and drafts nothing.' : 'Private window closed. Nothing from it was recorded.'); draw('[data-priv]'); }
   });
+  host.addEventListener('change', e => { if (e.target.matches('[data-ret]')) { st.ret = e.target.value; tell(`Kept entries now last ${st.ret} on this Mac, then dissolve.`); draw('[data-ret]'); } });
+  host.addEventListener('keydown', e => { if (e.key === 'Escape' && ui.toast) { ui.toast = ''; ui.undo = null; draw(); } });
   draw();
 }
 
-/* ---- Tape ---- */
+/* ---- Tape (and the time ribbon, its folded form) ---- */
 {
-  const host = $('#st-tape'), st = { sel: 'pr', sheet: false };
-  const draw = () => {
-    host.innerHTML = X.scene({ side: { search: false, bodyCls: 'col' }, body: X.tape({ sel: st.sel, sheet: st.sheet }), sOver: `<div class="x-tpt" aria-hidden="true"><b id="tp-t">2:38 PM</b></div>`, panes: [{ k: st.sel, f: true, over: `<div class="x-prevov" id="tp-prev" hidden><span class="x-pill">Preview · not opened</span><b></b></div>` }, { k: 'tsx' }] });
-    const tape = $('[data-tape]', host), t = $('#tp-t', host), pv = $('#tp-prev', host);
-    if (tape) tape.addEventListener('scroll', () => { const fs = $$('.x-tf', tape); let hit = fs[0]; fs.forEach(f => { if (f.offsetTop - tape.scrollTop < 8) hit = f; }); if (hit) t.textContent = hit.getAttribute('data-t'); });
-    $$('.x-tf', host).forEach(f => { f.addEventListener('mouseenter', () => { pv.hidden = false; $('b', pv).textContent = T[f.getAttribute('data-k')].t; }); f.addEventListener('mouseleave', () => { pv.hidden = true; }); f.addEventListener('focus', () => { pv.hidden = false; $('b', pv).textContent = T[f.getAttribute('data-k')].t; }); });
+  const host = $('#st-tape'), FR = X.FR, say = t => { $('#tp-say').textContent = t; };
+  const st = { sel: 0, live: 0, fold: false, flat: false, toast: '', back: null };
+  const prev = () => st.sel !== st.live;
+  const fold = () => `<button type="button" class="x-tgl" aria-pressed="${st.fold}" data-fold>${X.ic(st.fold ? 'up' : 'down', 12)}${st.fold ? 'Unfold' : 'Fold'}</button>`;
+  const mainHtml = () => X.main(X.tpanes(prev() ? st.sel : st.live, prev())).replace(/^<section[^>]*>|<\/section>$/g, '');
+  const draw = focusSel => {
+    const room = FR[st.live].room || 'sidebar';
+    const body = st.fold ? X.roomsBody({ room, focus: 0, flat: st.flat, flatA: '' }) : X.tape({ sel: st.sel, live: st.live });
+    host.innerHTML = X.scene({ side: { search: false, bodyCls: st.fold ? '' : 'col' }, body, sOver: (st.fold ? '' : `<div class="x-tpt" aria-hidden="true"><b id="tp-t">${FR[st.sel].t}</b></div>`) + X.tribbon(st.sel, { label: st.fold ? 'Tape, folded' : 'Time ribbon', extra: st.fold ? fold() : '' }), panes: X.tpanes(prev() ? st.sel : st.live, prev()), toast: st.toast ? X.toast(E(st.toast), st.back != null ? '<button type="button" class="x-b" data-tback>Undo</button>' : '') : '' });
+    const tp = $('[data-tape]', host), t = $('#tp-t', host);
+    if (tp && t) tp.addEventListener('scroll', () => { const fs = $$('.x-tf2', tp); let hit = fs[0]; fs.forEach(f => { if (f.offsetTop - tp.scrollTop < 8) hit = f; }); if (hit) t.textContent = hit.getAttribute('data-t'); });
+    if (focusSel) { const f = $(focusSel, host); if (f) f.focus(); }
   };
+  const paint = () => {
+    const m = $('.sbx-main', host); if (m) m.innerHTML = mainHtml();
+    $$('.x-tf2', host).forEach(f => f.classList.toggle('sel', +f.getAttribute('data-fr') === st.sel));
+    const lb = $('.x-rbl b', host), rg = $('.x-rbr', host), t = $('#tp-t', host); if (lb) lb.textContent = FR[st.sel].t; if (t) t.textContent = FR[st.sel].t;
+    if (rg) { rg.value = String(FR.length - 1 - st.sel); rg.setAttribute('aria-valuetext', FR[st.sel].t); }
+    const f = FR[st.sel];
+    say(!prev() ? `On screen now: ${FR[st.live].t}.` : f.priv ? `${f.span}: a private window. Nothing was recorded, so there is nothing to step into.` : `Previewing ${f.t}, ${RM[f.room].n}: ${f.panes.length} pane${f.panes.length > 1 ? 's' : ''} as a diagram. Step in to rebuild it; Escape comes back.`);
+  };
+  const pick = i => { st.sel = Math.max(0, Math.min(FR.length - 1, i)); paint(); };
+  const stepIn = () => { const f = FR[st.sel]; if (f.priv || !prev()) return; st.back = st.live; st.live = st.sel; st.toast = `Back at ${f.t}. Pages reloaded live at their places. Undo for 10 minutes`; draw(); say(`Stepped into ${f.t}: ${RM[f.room].n} is rebuilt and each page reloaded at its address, scroll and selection.`); };
+  host.addEventListener('input', e => { if (e.target.matches('.x-rbr')) pick(FR.length - 1 - +e.target.value); });
+  host.addEventListener('mouseover', e => { const f = e.target.closest('.x-tf2'); if (f && +f.getAttribute('data-fr') !== st.sel) pick(+f.getAttribute('data-fr')); });
   host.addEventListener('click', e => {
-    const f = e.target.closest('.x-tf'), s = e.target.closest('[data-sheet]');
-    if (f) { st.sel = f.getAttribute('data-k'); draw(); } else if (s) { st.sheet = !st.sheet; draw(); }
+    const f = e.target.closest('.x-tf2');
+    if (f) { const i = +f.getAttribute('data-fr'); if (i === st.sel && prev()) stepIn(); else pick(i); return; }
+    if (e.target.closest('[data-stepin]')) { stepIn(); return; }
+    if (e.target.closest('[data-tback]') && st.back != null) { st.live = st.sel = st.back; st.back = null; st.toast = ''; draw(); say('Undone: back to the desk you stepped out of.'); return; }
+    if (e.target.closest('[data-fold]')) { st.fold = !st.fold; st.toast = ''; draw('[data-fold]'); say(st.fold ? 'Folded: the tape is now the time ribbon, a hairline at the sidebar foot. Drag it to scrub; the panes preview as before.' : 'Unfolded: the full film is back.'); return; }
+    if (e.target.closest('[data-flat]')) { st.flat = !st.flat; draw('[data-flat]'); }
   });
-  host.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.x-tf')) { e.preventDefault(); e.target.click(); } });
+  host.addEventListener('keydown', e => {
+    const f = e.target.closest('.x-tf2');
+    if (f && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); const n = +f.getAttribute('data-fr') + (e.key === 'ArrowDown' ? 1 : -1), g = $(`.x-tf2[data-fr="${n}"]`, host); if (g) { g.focus(); pick(n); } }
+    else if (f && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); const i = +f.getAttribute('data-fr'); if (i === st.sel && prev()) { stepIn(); const g = $(`.x-tf2[data-fr="${i}"]`, host); if (g) g.focus(); } else pick(i); }
+    else if (e.key === 'Escape' && prev()) { st.sel = st.live; paint(); }
+  });
   draw();
 }
 

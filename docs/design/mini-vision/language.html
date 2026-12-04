@@ -122,7 +122,7 @@
   <div class="page-head">
     <div class="eyebrow">Design language</div>
     <h1>One Mini design language</h1>
-    <p class="lede">Nine pages, designed apart, kept repeating themselves. These are the eight rules they agreed on, the three decisions that settle where they used to disagree, the six parts they all drew the same way, and the six ideas I would not build or have parked.</p>
+    <p class="lede">Nine pages, designed apart, kept repeating themselves. These are the eight rules they agreed on, the three decisions that settle where they used to disagree, the six parts they all drew the same way, and the fourteen parked ideas, now finished.</p>
   </div>
   <nav class="toc" aria-label="Sections"></nav>
 
@@ -189,14 +189,14 @@
       <div class="cap" id="mat-cap"></div></div>
     <table class="tbl2" style="margin-top:14px"><thead><tr><th>Material</th><th>Feel</th><th class="hide-s">Fallback</th></tr></thead><tbody>
       <tr><td>Paper</td><td>Warm off-white, a hairline grain. The default light.</td><td class="hide-s">None needed</td></tr>
-      <tr><td>Glass (parked)</td><td>Blur and saturation behind chrome only. Not offered yet.</td><td class="hide-s">macOS 26 vibrancy; Mica on Windows; solid on Linux</td></tr>
+      <tr><td>Glass</td><td>Blur and saturation behind chrome only. Each machine is told exactly what it gets, and the glass fogs when text would fail contrast.</td><td class="hide-s">macOS 26 vibrancy; Mica on Windows; solid on Linux</td></tr>
       <tr><td>Slate</td><td>Cool dark, quiet hairlines.</td><td class="hide-s">None needed</td></tr>
       <tr><td>Linen</td><td>Cross-hatch weave, olive accent.</td><td class="hide-s">Texture drops to flat colour when paint is tight</td></tr>
     </tbody></table>
     <div class="rationale">
       <div><h4>Classic</h4><p>The built look: sidebar, band, panes. Always one tap away: &ldquo;Back to Classic&rdquo;.</p></div>
       <div><h4>Dusk</h4><p>The sidebar becomes a rail of Rooms miniatures, the band lifts into a pill. Plum ground with a teal accent, never amber (amber means waiting for you). Plain CSS, works everywhere.</p></div>
-      <div><h4>Glass</h4><p>Parked, and shown as parked: not an offered swatch. It returns only where the platform supports it, with the reason when it does not. A photo theme must pass contrast (4.5:1 text) before it applies. <a href="#cut">Why it is parked</a>.</p></div>
+      <div><h4>Glass</h4><p>Glass where it&rsquo;s real: the swatch knows this machine and previews what you will actually get (true glass on macOS 26, Mica on Windows 11, a labelled tinted solid elsewhere). It fogs on its own when text over a busy wallpaper would drop below 4.5:1, with a contrast meter you can watch. <a href="settings.html#looks">Try it in Settings</a>.</p></div>
     </div>
   </section>
 
@@ -216,8 +216,8 @@
   </section>
 
   <section class="concept" id="cut">
-    <div class="concept-head"><h2>What to cut</h2></div>
-    <p class="sub">Good ideas I would still not build now, or have parked. Each costs more than it gives, or stands on something that does not exist yet.</p>
+    <div class="concept-head"><h2>Parked, now finished</h2></div>
+    <p class="sub">Every idea that was parked, cut, deferred or demoted is now a finished design. Each one answers the reason it was parked, in the design itself.</p>
     <div class="cuts" id="cut-list"></div>
   </section>
 
@@ -388,9 +388,9 @@
   // ---------- materials ----------
   { const w = $('mat-win'), cap = $('mat-cap'); let m = 'paper', look = 'classic';
     const paint = () => { w.dataset.mat = m; w.dataset.sb = look === 'dusk' ? 'rail' : ''; w.querySelectorAll('.bandp').forEach(x => x.remove()); if (look === 'dusk') { const p = mk('div', 'bandp', 'Launch brief · Notes'); w.append(p); }
-      cap.textContent = look === 'dusk' ? 'Dusk changes structure: the sidebar becomes a rail, the band lifts into a pill.' : `Classic with ${m}: the chrome takes the material, the content keeps its tokens.`; };
-    seg($('mat-seg'), [['paper', 'Paper'], ['slate', 'Slate'], ['linen', 'Linen']], m, v => { m = v; paint(); }); { const g = mk('button', null, 'Glass · parked'); g.type = 'button'; g.disabled = true; g.title = 'Parked: see What to cut'; $('mat-seg').append(g); }
-    seg($('look-seg'), [['classic', 'Classic'], ['dusk', 'Dusk']], look, v => { look = v; paint(); }); { const g = mk('button', null, 'Glass look · parked'); g.type = 'button'; g.disabled = true; g.title = 'Parked: see What to cut'; $('look-seg').append(g); } paint(); }
+      cap.textContent = look === 'dusk' ? 'Dusk changes structure: the sidebar becomes a rail, the band lifts into a pill.' : m === 'glass' ? 'Glass on this machine: true glass on macOS 26, Mica on Windows 11, a labelled tinted solid elsewhere; it fogs when text would fail contrast.' : `Classic with ${m}: the chrome takes the material, the content keeps its tokens.`; };
+    seg($('mat-seg'), [['paper', 'Paper'], ['slate', 'Slate'], ['linen', 'Linen'], ['glass', 'Glass']], m, v => { m = v; paint(); }); 
+    seg($('look-seg'), [['classic', 'Classic'], ['dusk', 'Dusk']], look, v => { look = v; paint(); });  paint(); }
 
   // ---------- platforms ----------
   { let plat = 'mac'; const notch = $('notch'), cap = $('plat-cap');
@@ -405,15 +405,23 @@
 
   // ---------- what to cut ----------
   const CUT = [
-    ['Chrome on demand', 'shell.html#chrome-on-demand', 'No visible chrome is lovely in a still and hostile in use. Windows needs the maximize button on screen for Snap Layouts, and people who cannot hover cannot find anything. Keep the quiet band; cut the vanishing act.'],
-    ['Tape', 'sidebar.html#tape', 'A scrubbable film of page snapshots needs us to keep snapshots of everything you read. The storage, the privacy review and the redaction rules cost more than the delight. Rewind the desk gives the same time travel for layouts.'],
-    ['Hand-off: a visible thread', 'settings.html#handoff', 'Superseded by Cairn (mobile.html#cairn). It needed a phone host and the repo has none; Cairn is a two-line stone Mini drafts when you leave a pane or close the laptop, which reaches your other device only once you keep it, and it needs only the Remote companion.'],
-    ['System Monitor as a pond', 'apps.html#creatures', 'Creatures are charming and slow to read when something is actually wrong. Keep the plain sentence (“Notes is using 1.2 GB, more than usual”) and the numbers; drop the pond.'],
-    ['The org at a glance', 'portal.html#floor', 'A floor plan for admins who live in tables is a large build for a screenshot. Ship Dry-run the past and the people views first, and let the floor plan earn its place if admins ask.'],
-    ['Glass look and material', 'settings.html#looks', 'Real vibrancy only exists on macOS 26 and Mica on some Windows machines; everywhere else it is solid. Showing it as a swatch promises what most people cannot get. Parked until the platform support is real, and shown as parked.']
+    ['Chrome on demand', 'shell.html#chrome-on-demand', 'Parked because Windows Snap needs the maximize button and hover is not for everyone. Now the band thins to a seam only while you read or type, per pane, and the caption buttons and Snap target stay in the seam. A grip, Alt, F6 or a swipe brings it back.'],
+    ['Journal', 'sidebar.html', 'Deferred as a diary of everything. Now Mini only drafts entries, local only, and keeps none you did not keep. Each entry reopens that moment, redoes it or drops into a note; private windows are gaps.'],
+    ['Tape and the time ribbon', 'sidebar.html', 'Cut because it needed snapshots of everything you read. Now Tape records structure, not pixels: layout, address, scroll and selection. Pixels only for pages you pinned. The time ribbon is its folded form at the sidebar foot.'],
+    ['Fifteen seconds', 'start.html', 'Demoted as a better first question. Now each answer rearranges the real window behind the question, undoable for 10 seconds, so setup is felt, not filled in.'],
+    ['Moving day', 'start.html', 'Passwords and cookies waited for the vault story. Now passwords stay sealed and each unpacks the first time you visit its site, so consent is per site and stale logins never leave the box. Cookies move only for sites you pick.'],
+    ['Extensions', 'browse.html#extensions', 'Out of scope for v1. Now v1 answers a store link with one sentence and the built-in or recipe that does the job, and v2 runs an extension as a guest under the four-cell card with an end date.'],
+    ['System Monitor as a pond', 'apps.html#creatures', 'Parked because creatures are slow to read when something is wrong. Now the sentence leads the instant anything is wrong, the culprit is lifted out and labelled, and you drag it to the drain to suspend or quit.'],
+    ['The org at a glance', 'portal.html#floor', 'Parked as a big build for a screenshot. Now the floor plan is a view over the same table, and you drop a draft rule on a team to dry-run it against the past. Counts by team only.'],
+    ['Glass look and material', 'settings.html#looks', 'Parked because real vibrancy exists on few machines. Now Glass tells each machine what it really gets and fogs when text would fail contrast.'],
+    ['Hand-off: a visible thread', 'settings.html#handoff', 'Superseded by Cairn. Now it is Cairn’s home: the line your kept stones travelled between devices, with Keep my stones, triggers per device and revoke.'],
+    ['Hyper key and a Shortcuts page', 'settings.html#hyper', 'Research only. Now a Shortcuts page built from the bar’s actions, and a Hyper key with per-OS notes, live conflicts, and hold Hyper to light every chord on the window.'],
+    ['Phone-sized shell', 'mobile.html#phone-shell', 'Parked for the Companion. Now designed next after it: a room is the unit, one pane at a time, swipe across the room, with the card and stones as native sheets.'],
+    ['Phone as a remote hand', 'mobile.html#remote-hand', 'Cut to a delight experiment. Now you pair once with a code and the phone is a trackpad for your own second cursor. It can never approve send, pay or delete.'],
+    ['Remote channels', 'agent.html#channels', 'Deferred. Now Slack, Telegram and Discord can start, watch and refuse a run with the same card verbs, and send, pay and delete always open Mini or the Companion to approve.'],
   ];
   const cl = $('cut-list');
-  CUT.forEach(c => { const d = mk('div', 'card'); d.innerHTML = '<h3></h3><p></p><p><a></a></p>'; d.querySelector('h3').textContent = c[0]; d.querySelectorAll('p')[0].textContent = c[2]; const a = d.querySelector('a'); a.href = c[1]; a.textContent = 'See the parked concept'; cl.append(d); });
+  CUT.forEach(c => { const d = mk('div', 'card'); d.innerHTML = '<h3></h3><p></p><p><a></a></p>'; d.querySelector('h3').textContent = c[0]; d.querySelectorAll('p')[0].textContent = c[2]; const a = d.querySelector('a'); a.href = c[1]; a.textContent = 'See the finished concept'; cl.append(d); });
 }
 </script>
 </body>

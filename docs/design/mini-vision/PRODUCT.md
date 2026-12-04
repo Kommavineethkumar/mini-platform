@@ -98,21 +98,37 @@ Ask from where it asked (S), Look again (M), Shutter (M), Intent tiling (M), Mis
 
 The large and wild ones: Living seams and its Wild form Patch cables (the single "nobody has this" demo, `shell.html#demo-nobody`), Moldable by talking, X-ray, Cue sheet, Ink commands, A street not a store, One surface, Copy as call, Rehearsed update, Materials and Theme from a photo. `language.html` lists five ideas I would not build at all.
 
+## Parked, now finished (Dec 4)
+
+Vinny asked to finish every parked idea. Each one is now a full concept with a working mock, and each answers the reason it was parked in the design itself (the list with reasons is in `language.html#cut`):
+
+- **Shell:** Chrome on demand (the band thins to a seam per pane; caption buttons and the Snap target never hide).
+- **Sidebar:** Journal (Mini drafts, you keep), Tape with the time ribbon as its folded form (structure, not pixels).
+- **Start:** Fifteen seconds (each answer rearranges the real window), Moving day with "unpack on visit" passwords.
+- **Browse:** Extensions (the v1 answer and the v2 guest).
+- **Apps:** System Monitor as a pond (the sentence leads when anything is wrong; drag to the drain).
+- **Portal:** The org at a glance (a floor plan over the same table; drop a draft rule on a team to dry-run it).
+- **Settings:** Glass where it is real, Hand-off as Cairn's home, the Hyper key and a Shortcuts page.
+- **Mobile:** the phone shell (a room is the unit) and the phone as a remote hand.
+- **Agent:** chat channels (Slack, Telegram, Discord).
+
+Superseded concepts (Quiet focus, Focus dims the world, The next thing, Policy you can read, Kind failures, Pick up where you were, the island) stay superseded: better ideas replaced them, so they were not parked.
+
 ## Decisions that are Vinny's
 
 These are the 18 open questions at the end of `FLOWS.md`, each with a recommendation, plus two more (19 and 20).
 
 1. **Count: 640 flows against a brief of 150 to 260.** Recommend: keep 640 as the inventory and add a priority column. Priority one is the 31 flows marked new plus the flows behind the five picks; then the first flow of every area.
 2. **Sidebar page name.** Recommend: confirm `sidebar.html`. Nothing to build.
-3. **Import from other browsers (ONB-19, ONB-20).** Recommend: v1 imports bookmarks and history from Chrome, Safari and Firefox and keeps the Netscape-HTML file as the fallback. Passwords and cookies wait; Moving day's locked box stays a design until the vault story is settled.
+3. **Import from other browsers (ONB-19, ONB-20).** Recommend: v1 imports bookmarks and history from Chrome, Safari and Firefox and keeps the Netscape-HTML file as the fallback. Passwords and cookies are now designed as Moving day's "unpack on visit": passwords stay sealed and each unpacks the first time you visit its site; cookies move only for sites you pick. Build it after the vault story is settled.
 4. **Per-site engine (ENG-07).** Recommend: build it. It is a small rule store plus the lens ring, and it shares per-site memory with Ask from where it asked, so do it right after.
-5. **Extensions (BRW-19).** Recommend: mark out of scope for v1 and say so, because nothing in the browser app or the Chromium pack handles them.
-6. **Flows only in the original Mini or the parity plan** (picture in picture, content blocking, lasso, passkey handoff, default-browser prompt, first-run hints, research mode, watchers, remote channels, computer use). Recommend: keep the mocks; build content blocking first because X-ray needs it; put research mode, watchers and computer use behind the Leash so autonomy stays visible; defer remote channels.
-7. **Which sidebar concepts to take forward (Rooms, Lanes, Journal, Tape, the time ribbon).** Recommend: Rooms, Pins as places and Gravity; keep Lanes as a view of Rooms; defer Journal and Tape; drop the time ribbon in favour of Rewind the desk.
+5. **Extensions (BRW-19).** Recommend: no extension engine in v1, but ship the designed v1 answer (`browse.html#extensions`): a store link gets one sentence on what it does and the built-in or recipe that does the job. The v2 shape, an extension as a guest under the four-cell card with an end date, is designed for when the Chromium pack can host them.
+6. **Flows only in the original Mini or the parity plan** (picture in picture, content blocking, lasso, passkey handoff, default-browser prompt, first-run hints, research mode, watchers, remote channels, computer use). Recommend: keep the mocks; build content blocking first because X-ray needs it; put research mode, watchers and computer use behind the Leash so autonomy stays visible. Remote channels are now designed (`agent.html#channels`): a chat can start, watch and refuse a run, and send, pay and delete always open Mini or the Companion to approve; build them after the trust card.
+7. **Which sidebar concepts to take forward (Rooms, Lanes, Journal, Tape, the time ribbon).** Recommend: Rooms, Pins as places and Gravity; keep Lanes as a view of Rooms; Journal and Tape are now finished designs that answer why they were parked (Journal keeps only entries you keep; Tape records structure, not pixels, and the time ribbon is its folded form); build them after Rewind the desk, which they share.
 8. **Mini updating itself (UPD-04, UPD-05).** Recommend: keep the designs, but a signed self-update is distribution work that must land before any organisation rollout. Polish manual update first.
-9. **Mobile and tablet (SYN-14 to SYN-18).** Recommend: only the Remote companion for the next year. Mock a full mobile shell after Rooms exists, because a room is the natural mobile unit.
-10. **Hyper key and a Shortcuts page (SET-04).** Recommend: ship a general Shortcuts page as a by-product of the bar (the action catalog already lists the verbs). Hyper key stays research.
-11. **Liquid Glass.** Recommend: keep it parked. It is mocked as one look (Classic, Dusk, Glass) so the decision is cheap to reverse; it must pass the contrast check to return.
+9. **Mobile and tablet (SYN-14 to SYN-18).** Recommend: only the Remote companion for the next year. The phone shell is now designed (`mobile.html#phone-shell`), with a room as the unit; build it after the Companion and after Rooms exists.
+10. **Hyper key and a Shortcuts page (SET-04).** Recommend: ship a general Shortcuts page as a by-product of the bar (the action catalog already lists the verbs). The Hyper key is now designed (`settings.html#hyper`) with per-OS notes, live conflicts and hold-Hyper to light every chord; ship the Shortcuts page first and the Hyper key once the OS permissions are tested.
+11. **Liquid Glass.** Recommend: offer it as designed (`settings.html#looks`): Glass tells each machine what it really gets (true glass, Mica or a labelled tinted solid) and fogs when text would fail contrast. Ship it behind the contrast meter.
 12. **Hub assignments that differ from where code lives.** Recommend: keep them, since they follow the brief, and add cross-links. Note that Quick Style is shell chrome owned elsewhere.
 13. **The managed onboarding step (ACC-04).** Recommend: confirm it shows required apps, suggested apps, organisation policy and The door's can manage, can see, never see statement. The Portal owner signs off the copy.
 14. **Sign-in.** Recommend: no stand-alone sign-in screen. Keep it in Settings, Accounts and the onboarding account step, and let The door carry the organisation side. A personal Mini account stays out of v1.

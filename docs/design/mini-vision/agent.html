@@ -92,6 +92,26 @@
   .nb-s{grid-column:2;color:var(--muted);font-size:12px}.nb-a{grid-row:1;grid-column:3;display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end}
   .mini-btn{border:1px solid var(--hair-2);background:var(--surface-2);border-radius:7px;padding:2px 8px;font-size:11.5px;cursor:pointer}
   @media (max-width:720px){.nb-i{grid-template-columns:1fr auto}.nb-ty{grid-column:1/-1}.nb-s{grid-column:1}}
+  /* 8 remote channels */
+  .ch{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);background:var(--win-bg)}
+  .ch-chat{display:flex;flex-direction:column;min-height:420px;border-right:1px solid var(--hair)}
+  .ch-hd{display:flex;gap:8px;align-items:center;padding:10px 14px;border-bottom:1px solid var(--hair);font-weight:650;font-size:13px}.ch-hd .a-chip{margin-left:auto}
+  .ch-log{flex:1;min-height:0;max-height:420px;overflow:auto;display:flex;flex-direction:column;gap:8px;padding:12px 14px}
+  .ch-m{max-width:94%;padding:8px 11px;border-radius:12px;font-size:12.5px;display:grid;gap:6px;background:var(--surface);border:1px solid var(--hair)}
+  .ch-m.me{align-self:flex-end;background:var(--accent-wash);border-color:transparent}
+  .ch-m.other{background:var(--surface-2)}
+  .ch-m>b{font-size:11px;color:var(--muted);font-weight:600}
+  .ch-4{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--hair);border:1px solid var(--hair);border-radius:9px;overflow:hidden}
+  .ch-4>div{background:var(--surface);padding:6px 8px;display:grid;gap:2px}.ch-4 span{font:600 9.5px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+  .ch-4 .red{color:var(--a-red)}
+  .ch-b{display:flex;flex-wrap:wrap;gap:5px}.ch-b .btn{min-height:30px;padding:0 10px;font-size:12px}
+  .ch-comp{display:flex;gap:6px;padding:10px 14px;border-top:1px solid var(--hair);align-items:flex-end}
+  .ch-comp label{flex:1;display:grid;gap:3px;font-size:11px;color:var(--muted)}
+  .ch-comp input{min-height:34px;border-radius:9px;border:1px solid var(--hair-2);background:var(--surface);color:var(--ink);padding:0 10px;font:inherit;font-size:13px;width:100%}
+  .ch-mini{display:grid;gap:10px;align-content:start;padding:12px 14px;background:var(--surface-2)}
+  .ch-mini h5{margin:0;font:600 10.5px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+  .ch-led{list-style:none;margin:0;padding:0;display:grid;gap:4px;font-size:12px;color:var(--ink-2)}.ch-led li{padding:5px 8px;border-radius:7px;background:var(--surface)}
+  @media (max-width:720px){.ch{grid-template-columns:1fr}.ch-chat{border-right:0;border-bottom:1px solid var(--hair);min-height:0}.ch-log{max-height:340px}}
 </style>
 </head>
 <body>
@@ -328,6 +348,36 @@
     </div>
   </section>
 
+  <!-- 8 REMOTE CHANNELS -->
+  <section class="concept" id="channels">
+    <div class="concept-head"><h2>Remote channels: a chat is a remote, never a key</h2><span class="tag wild">Wild</span></div>
+    <p class="sub">Pair Slack, Telegram or Discord, then send Mini a task from the chat. Status and the four-cell card come back as messages with the same verbs, but a yes typed or pressed in a chat only covers what a chat may approve: send, pay and delete always open Mini on your Mac or the Companion on your phone. Pair, send the task, answer the edit in chat, then try the send.</p>
+    <div class="stage">
+      <div class="row-ctl" style="margin:0 auto 12px;max-width:820px"><span class="a-mut">Channel:</span><div class="seg" id="ch-net" role="group" aria-label="Channel"><button type="button" data-k="slack" aria-pressed="true">Slack</button><button type="button" data-k="telegram" aria-pressed="false">Telegram</button><button type="button" data-k="discord" aria-pressed="false">Discord</button></div><button type="button" class="btn" id="ch-other">Someone else in the channel asks</button><button type="button" class="btn ghost" id="ch-reset">Start over</button></div>
+      <div class="win">
+        <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title" id="ch-wt">Slack · #finance-ops | Mini on studio-mac</span></div>
+        <div class="ch">
+          <div class="ch-chat">
+            <div class="ch-hd"><span id="ch-name">#finance-ops</span><span class="a-chip" id="ch-st">Mini app · not paired</span></div>
+            <div class="ch-log" id="ch-log" role="log" aria-label="Chat messages" aria-live="polite"></div>
+            <div class="ch-comp"><label for="ch-in">Message as @riley (you)<input id="ch-in" autocomplete="off"></label><button type="button" class="btn primary" id="ch-send">Send</button></div>
+          </div>
+          <div class="ch-mini" id="ch-mini" aria-label="Mini on studio-mac"></div>
+        </div>
+      </div>
+      <p class="stage-note" id="ch-msg" role="status"></p>
+    </div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>People who live in a team chat and want to hand Mini an errand from their phone without opening it, and teams who want a Mini run to report where the work is discussed.</p></div>
+      <div><h4>Why it surprises</h4><p>The chat gets the real card, not a summary: the same four cells and the same verbs. But the buttons it draws are only the ones a chat may press. A send arrives as &ldquo;Open Mini to approve&rdquo;, so a stolen chat account can start errands and say no, never send, pay or delete.</p></div>
+      <div><h4>Why nobody has this</h4><p>Slack and Discord bots for agents either ask nothing or put a bare Approve button in the channel, so whoever holds the chat account holds the key. Here approval power depends on where the yes came from: the chat is a remote with a short reach, and the risky verbs hand off to a device you unlock.</p></div>
+      <div><h4>Why it was parked, and how this answers it</h4><p>Deferred (PRODUCT decision 6) because a chat account is a weaker key than your Mac. The design stops the chat being a key at all: it can start, watch and refuse, but every yes for send, pay or delete has to be given in Mini or the Companion.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Two places to answer: the chat for small yeses, Mini for risky ones; the chat says which, every time</li><li>&ldquo;Always for this&hellip;&rdquo; also opens Mini, because a standing rule needs its scope and end date read on a screen you trust</li><li>Only the paired account can give tasks; everyone else in the channel sees status but gets a polite no</li><li>Messages pass through Slack, Telegram or Discord, so file contents never go into the chat, only names and counts</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">M</span> A bot per network, a pairing code with a Connect card, and an origin tag on each answer that the approval policy checks. Grants given from chat land on the Trust ledger with their source and an end date, like Earned leash.</p></div>
+      <div><h4>Platforms</h4><p>Slack: Block Kit buttons in a DM or channel thread. Telegram: inline keyboard under the bot&rsquo;s message. Discord: message components in a server channel or DM. Mini itself is the same on macOS, Windows and Linux; the handoff opens the Mac or the Companion, whichever you reach first.</p></div>
+    </div>
+  </section>
+
   <section class="concept" id="flows">
     <div class="concept-head"><h2>Every flow on this page</h2></div>
     <p class="sub">All 79 agent flows, clickable end to end. They use the same visual language: the orange hand and leash glyph for the agent, violet for guests, and the four-cell approval. The Pi and Codex variants of AGT-57 and AGT-59 are switchable inside the screens.</p>
@@ -337,7 +387,7 @@
   <div class="verdict">
     <h3>What I'd build first</h3>
     <p>The <b>Trust ledger</b>, with the four-cell approval card it depends on. It is small, safe and grounded in rules and requests that already exist, it fixes the biggest trust gap (forgotten "always allow" decisions), and every other concept here reuses the same card.</p>
-    <ol><li>Four-cell approval (what, where, cost, undo) with the four verbs, in AskCard, the shell dialog and the external-agent request.</li><li>Trust ledger with expiry, then <a href="#earned-leash">Earned leash</a> as its living edge (the tick record that proposes a longer leash as a card you accept, with an end date, and shortens it at once on a rewind or a refusal).</li><li>Visible hands: trail and drag-to-steer on the browser overlay that already exists.</li><li>Replay, then Leash, then Recipes by doing.</li></ol>
+    <ol><li>Four-cell approval (what, where, cost, undo) with the four verbs, in AskCard, the shell dialog and the external-agent request.</li><li>Trust ledger with expiry, then <a href="#earned-leash">Earned leash</a> as its living edge (the tick record that proposes a longer leash as a card you accept, with an end date, and shortens it at once on a rewind or a refusal).</li><li>Visible hands: trail and drag-to-steer on the browser overlay that already exists.</li><li>Replay, then Leash, then Recipes by doing.</li><li><a href="#channels">Remote channels</a> once the Companion ships, because their handoff for send, pay and delete lands in its Needs You.</li></ol>
   </div>
 
   <footer class="hub-foot"><span>Mini design hub &middot; fictional sample content</span><a href="index.html">Back to index</a></footer>
@@ -610,6 +660,85 @@ const mk = (t, c, h) => { const n = document.createElement(t); if (c) n.classNam
   sg.addEventListener('click', e => { const b = e.target.closest('button[data-a]'); if (!b) return; if (b.dataset.a === 'accept') { I.push({ id: 9, ty: 'Fact', t: sug.t, s: 'You accepted a suggestion · just now', sc: 'Workspace' }); msg.textContent = 'Added, with the page as its source.'; } else msg.textContent = 'Dismissed. It is gone and was never used.'; sug = null; render(); });
   $('#nb-used').onclick = e => { showUsed = !showUsed; e.currentTarget.setAttribute('aria-checked', String(showUsed)); render(); };
   render();
+}
+
+// ---------- 8 remote channels ----------
+{
+  const NET = { slack: ['Slack', '#finance-ops', 'Mini app'], telegram: ['Telegram', 'Mini bot', 'Mini bot'], discord: ['Discord', '#ops', 'Mini'] };
+  const CODE = 'MINI-4F2K', TASK = 'Check Q3 invoices and draft a note for Northwind';
+  const log = $('#ch-log'), mini = $('#ch-mini'), inp = $('#ch-in'), note = $('#ch-msg');
+  let net, paired, stage, msgs, ledger, seq;
+  const N = () => NET[net][0], B = () => NET[net][2];
+  const btn = (l, a, k) => `<button type="button" class="btn ${k || ''}" data-a="${a}">${l}</button>`;
+  const me = t => msgs.push({ k: 'me', h: '<b>@riley (you)</b><span>' + UI.esc(t) + '</span>' });
+  const bot = h => msgs.push({ k: '', h: '<b>' + B() + '</b><span>' + h + '</span>' });
+  const cells = c => `<div class="ch-4">${c.map(x => `<div><span>${x[0]}</span><b class="${x[2] || ''}">${x[1]}</b></div>`).join('')}</div>`;
+  const cardMsg = (id, t, c, bs, extra) => msgs.push({ k: '', id, t, c, bs, extra, ans: null });
+  const ansOf = id => { for (let i = msgs.length - 1; i >= 0; i--) if (msgs[i].id === id) return msgs[i]; return null; };
+  function reset(k) { net = k || 'slack'; paired = false; stage = 'idle'; msgs = []; ledger = []; seq = 15; inp.value = ''; }
+  function render(focus) {
+    const [n, ch, b] = NET[net];
+    $('#ch-wt').textContent = n + ' · ' + ch + ' | Mini on studio-mac'; $('#ch-name').textContent = ch;
+    const st = $('#ch-st'); st.textContent = b + (paired ? ' · paired with @riley' : ' · not paired'); st.className = 'a-chip ' + (paired ? 'ok' : '');
+    log.innerHTML = msgs.length ? msgs.map(m => `<div class="ch-m ${m.k}">${m.id ? `<b>${b}</b><span>${m.t}</span>${cells(m.c)}${m.extra ? `<span class="a-mut">${m.extra}</span>` : ''}${m.ans ? `<span>${UI.chip(m.ans[0], m.ans[1])}</span>` : `<div class="ch-b">${m.bs.join('')}</div>`}` : m.h}</div>`).join('') : `<p class="a-mut">No messages yet. Pair ${n} in Mini first.</p>`;
+    log.scrollTop = log.scrollHeight;
+    const row = paired ? `<div class="a-card"><b>${n} · ${ch}</b><span class="a-mut">Paired with @riley only. Others in the channel see status, never give tasks.</span><div class="a-acts">${btn('Unpair', 'unpair')}</div></div>`
+      : stage === 'code' ? `<div class="a-card agent"><b>Send this code from ${n}</b><div class="a-stat"><b class="mono">${CODE}</b><span>Works once, for 9 minutes</span></div><span class="a-mut">It is already in the chat composer: press Send there.</span></div>`
+      : stage === 'connect' ? UI.appr({ title: `Connect ${n} account @riley`, why: `Someone sent code ${CODE} from ${n}.`, what: `Let @riley send tasks to Mini from ${n}`, where: `${n} · ${ch}`, cost: 'Free', undo: 'Unpair any time', u: 'y', risk: 'med', k: 'cred', btns: btn('Don’t connect', 'nocon') + btn('Connect', 'con', 'primary') })
+      : `<div class="a-card"><b>${n}</b><span class="a-mut">Not paired.</span><div class="a-acts">${btn('Pair ' + n, 'pair', 'primary')}</div></div>`;
+    const need = stage === 'handoff' ? `<h5>Needs You on studio-mac</h5>${UI.appr({ title: 'Send the Northwind note', why: `Asked from ${n}. A chat cannot approve a send.`, what: '1 email, 86 words', where: 'accounts@northwind.example', cost: 'Free', u: 'n', risk: 'high', k: 'send', btns: btn('Don’t allow', 'm-deny') + btn('Allow once with Touch ID', 'm-allow', 'primary') })}<span class="a-mut">Also waiting in Needs You on your phone, with Face ID. The first answer wins.</span>` : '';
+    mini.innerHTML = `<h5>Settings › Connected channels</h5>${row}${need}<h5>Trust ledger · from chat</h5>${ledger.length ? `<ul class="ch-led">${ledger.map(l => `<li>${l}</li>`).join('')}</ul>` : '<span class="a-mut">Nothing allowed from a chat yet.</span>'}`;
+    const f = focus && ($(`[data-a="${focus}"]`, mini) || $(`[data-a="${focus}"]`, log) || (focus === 'in' ? inp : null)); if (f) f.focus();
+  }
+  function startRun() {
+    bot(`On it · Run ${seq} · step 1 of 4: reading q3-invoices.csv and Vendor budgets.`);
+    bot('Step 2 of 4: 3 vendors are over budget. Northwind Print is £1,240 over.');
+    cardMsg('edit', 'Step 3 of 4 wants to <b>draft a note in Notes</b>: “Northwind over budget”.', [['What', 'New note, 120 words'], ['Where', 'Notes · Finance'], ['Cost', 'Free'], ['Undo', 'Undo for 10 minutes']], [btn('Allow once', 'e-once', 'primary'), btn('Allow for this task', 'e-task'), btn('Always for this…', 'e-always'), btn('Don’t allow', 'e-deny')]);
+    stage = 'edit';
+  }
+  function sendMsg() {
+    const t = inp.value.trim(); if (!t) { note.textContent = 'Type a message first.'; return; }
+    me(t); inp.value = '';
+    if (stage === 'code') { if (t.toUpperCase() === CODE) { bot('Code received. Approve the pairing in Mini on studio-mac.'); stage = 'connect'; note.textContent = 'The Connect card is waiting in Mini, on the right.'; render('con'); return; } bot('That isn’t the pairing code. Nothing was paired.'); }
+    else if (!paired) bot(`I’m not paired with this ${N()} account. Pair me in Mini › Settings › Connected channels.`);
+    else if (/^stop$/i.test(t) && stage !== 'paired') { bot(`Stopped run ${seq}. What it did so far stays; undo it in Mini for 10 minutes.`); msgs.forEach(m => { if (m.id && !m.ans) m.ans = ['Stopped', 'amb']; }); stage = 'paired'; seq++; }
+    else if (stage === 'paired') startRun();
+    else bot(`Run ${seq} is still going and waiting on you above. Reply “stop” to stop it.`);
+    render('in');
+  }
+  const act = a => {
+    const n = N(), e = ansOf('edit'), s = ansOf('send');
+    if ((/^e-/.test(a) && (!e || e.ans)) || (/^[sm]-/.test(a) && !s)) return null;
+    if (a === 'pair') { stage = 'code'; inp.value = CODE; note.textContent = `Pairing starts in Mini. The code goes back through ${n} so Mini knows the account is yours.`; return 'in'; }
+    if (a === 'con') { paired = true; stage = 'paired'; bot('Paired. I take tasks from @riley only. Small yeses work here; send, pay and delete open Mini.'); inp.value = TASK; note.textContent = 'Connected. Now send a task from the chat.'; return 'in'; }
+    if (a === 'nocon') { stage = 'idle'; note.textContent = 'Not connected. The code no longer works.'; return 'pair'; }
+    if (a === 'unpair') { paired = false; stage = 'idle'; bot('Unpaired from Mini. I can’t start anything now.'); ledger.push(`Unpaired: every grant from ${n} ended`); note.textContent = `Unpaired from ${n}.`; return 'pair'; }
+    if (a === 'e-always') { note.textContent = '“Always for this…” opens Mini on studio-mac: a standing rule’s scope and end date are set on a screen you unlock, never from a chat. The card here stays open.'; bot('Opened Mini to set that rule. Until you do, this answer is still open.'); return 'e-once'; }
+    if (a === 'e-once' || a === 'e-task') {
+      e.ans = [a === 'e-once' ? `Allowed once from ${n}` : `Allowed for this task from ${n}`, 'ok'];
+      ledger.push(a === 'e-once' ? `${n} · @riley · Allow once: draft a note · used` : `${n} · @riley · Allow for this task: edit Notes · ends when run ${seq} ends`);
+      bot('Drafted “Northwind over budget” in Notes. Undo for 10 minutes in Mini.');
+      cardMsg('send', `Step 4 of 4 wants to <b>send the note</b> to Northwind.`, [['What', '1 email, 86 words'], ['Where', 'accounts@northwind.example'], ['Cost', 'Free'], ['Undo', 'Can’t be undone', 'red']], [btn('Open Mini to approve', 's-open', 'primary'), btn('Don’t allow', 's-deny')], 'A chat can’t approve a send, a payment or a delete. Approve in Mini on studio-mac, or in the Companion on your phone.');
+      stage = 'send'; note.textContent = `A yes from ${n} covered the edit. The send needs Mini.`; return 's-open';
+    }
+    if (a === 'e-deny') { e.ans = ['Not allowed', 'red']; bot(`Skipped the note. Run ${seq} finished with nothing changed.`); stage = 'paired'; seq++; note.textContent = 'Saying no works from any chat.'; return 'in'; }
+    if (a === 's-open') { s.ans = ['Waiting in Mini', 'amb']; bot('Opened Needs You in Mini on studio-mac and on your phone. Approve there.'); stage = 'handoff'; note.textContent = 'Handed off: the send card is in Mini, on the right, with the same four cells.'; return 'm-allow'; }
+    if (a === 's-deny') { s.ans = ['Not sent', 'red']; bot(`Not sent. Run ${seq} finished without sending.`); stage = 'paired'; seq++; note.textContent = `Don’t allow works from ${n}: refusing is always safe.`; return 'in'; }
+    if (a === 'm-allow' || a === 'm-deny') {
+      s.ans = a === 'm-allow' ? ['Approved in Mini', 'ok'] : ['Not sent', 'red'];
+      bot(a === 'm-allow' ? `Sent. Approved in Mini on studio-mac with Touch ID at 10:14. Run ${seq} finished.` : 'Not sent. You said no in Mini.');
+      if (a === 'm-allow') ledger.push('studio-mac · Allow once: send to accounts@northwind.example · used');
+      stage = 'paired'; seq++; note.textContent = a === 'm-allow' ? `The chat heard back. The yes came from Mini, not from ${n}.` : 'The chat heard back.'; return 'in';
+    }
+    return null;
+  };
+  $('#channels').addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (!b || !b.closest('.ch')) return; const f = act(b.getAttribute('data-a')); render(f); });
+  $('#ch-send').onclick = sendMsg;
+  inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); sendMsg(); } });
+  $('#ch-other').onclick = () => { msgs.push({ k: 'other', h: '<b>@sam</b><span>@Mini delete the old invoices folder</span>' }); bot(paired ? 'Only @riley can give me tasks here, so nothing happened. @riley can ask me instead.' : `I’m not paired in this ${N()} channel, so nothing happened.`); note.textContent = 'Only the paired account gives tasks; everyone else gets a polite no.'; render(); };
+  $('#ch-net').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; $('#ch-net').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); reset(b.getAttribute('data-k')); note.textContent = `Switched to ${N()}. Each network pairs on its own.`; render(); });
+  $('#ch-reset').onclick = () => { reset(net); note.textContent = 'Start by pairing in Mini, on the right.'; render(); };
+  reset('slack'); note.textContent = 'Start by pairing in Mini, on the right.'; render();
 }
 
 // ---------- flows ----------

@@ -160,6 +160,15 @@
   .x-hint{position:absolute;left:50%;top:10px;transform:translateX(-50%);z-index:6;font-size:12px;padding:4px 12px;border-radius:999px;background:var(--ink);color:var(--bg)}
   .k-hold{touch-action:none;user-select:none}
   .k-cap{font-size:12.5px;color:var(--muted)}
+  /* extensions: the extension-shaped hole (v1) and the guest (v2) */
+  .ex-top{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--hair);background:var(--surface-2)}
+  .ex-addr{flex:1;min-width:0;display:flex;align-items:center;gap:6px;height:32px;padding:0 4px 0 12px;border-radius:17px;background:var(--surface);box-shadow:0 0 0 1.5px var(--hair-2)}
+  .ex-addr input{flex:1;min-width:0;height:100%;border:0;background:transparent;color:var(--ink);font:inherit;font-size:13px}
+  .ex-addr .btn{min-height:26px;height:26px;font-size:12px;border-radius:13px}
+  .ex-try{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:8px 12px;font-size:12px;color:var(--muted)}
+  .ex-try button{min-height:28px;padding:0 10px;border-radius:14px;border:1px solid var(--hair-2);background:var(--surface);color:var(--ink);font:inherit;font-size:12px;cursor:pointer}
+  .ex-body{display:grid;gap:10px;padding:12px;min-height:240px;align-content:start;background:var(--surface)}
+  .ex-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
   @media (max-width:720px){
     .k-body{grid-template-columns:1fr}.k-side{border-right:0;border-bottom:1px solid var(--hair)}#l-sites{grid-template-columns:1fr 1fr 1fr}
     .d-wrap{grid-template-columns:1fr}.d-fs{border-left:0;border-top:1px solid var(--hair)}
@@ -179,7 +188,7 @@
   <div class="page-head">
     <div class="eyebrow">Area &middot; Browse, engines and work apps</div>
     <h1>The browser that shows its work</h1>
-    <p class="lede">Mini's browser is the one app that talks to every site, every engine and every permission. These eight ideas make that visible. The one to look at first changes what the address bar does: it knows what a page said when you left. The others show which engine runs a page, who is asking, where a download went, and what a page is doing behind your back.</p>
+    <p class="lede">Mini's browser is the one app that talks to every site, every engine and every permission. These nine ideas make that visible, and the ninth answers the one thing it does not run yet: extensions. The one to look at first changes what the address bar does: it knows what a page said when you left. The others show which engine runs a page, who is asking, where a download went, and what a page is doing behind your back.</p>
   </div>
   <nav class="toc" aria-label="Concepts"></nav>
 
@@ -398,6 +407,29 @@
       <div><h4>Trade-offs</h4><ul><li>Needs network and script inspection hooks per engine</li><li>Heavy pages draw many threads, so it groups by company</li><li>A showpiece; shield counts cover daily use</li></ul></div>
       <div><h4>Build cost</h4><p><span class="cost">L</span> Request graph, storage inspector and a canvas overlay in the page host.</p></div>
       <div><h4>Platforms</h4><p>Chromium gives the richest request data first; WebKit follows with content-rule events. Same overlay on Windows and Linux.</p></div>
+    </div>
+  </section>
+
+  <!-- 8 EXTENSIONS -->
+  <section class="concept" id="extensions">
+    <div class="concept-head"><h2>Extensions: the extension-shaped hole</h2><span class="tag wild">Wild</span></div>
+    <p class="sub">Mini does not run browser extensions in v1, and it says so in a useful way. Paste or open a Chrome Web Store link and Mini reads the listing, says in one sentence what the extension does, and offers the built-in or a recipe that does the same job; a dashed piece in the toolbar is the hole the extension would fill, and the built-in fills it. Switch to v2 to see the shape after that: an extension comes in as a guest, drawn in violet, under the same four-cell card, with What it can touch and an end date. Pick a store link below or paste one, press Open, then fill the hole.</p>
+    <div class="stage"><div class="win ex-root" style="max-width:860px;margin:0 auto">
+      <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title" id="ex-title">Browser</span></div>
+      <div class="ex-top"><div class="seg" role="group" aria-label="Which version" id="ex-ver"><button type="button" data-v="1" aria-pressed="true">v1: the hole</button><button type="button" data-v="2" aria-pressed="false">v2: a guest</button></div><span class="k-cap" id="ex-cap">v1 ships with nothing that runs extension code.</span></div>
+      <div class="k-bar"><span class="k-ib" aria-hidden="true">&lsaquo;</span><span class="k-ib" aria-hidden="true">&rsaquo;</span><form class="ex-addr" id="ex-form"><label class="ex-sr" for="ex-in">Address</label><input id="ex-in" type="text" autocomplete="off" spellcheck="false" placeholder="Paste a Chrome Web Store link"><button type="submit" class="btn">Open</button></form><span id="ex-slot"></span></div>
+      <div class="ex-try" role="group" aria-label="Example store links">Try: <button type="button" data-ex="link-saver">Link Saver</button><button type="button" data-ex="tab-corral">Tab Corral</button><button type="button" data-ex="quote-clip">Quote Clip</button><button type="button" data-ex="coupon-hawk">Coupon Hawk</button></div>
+      <div class="ex-body" id="ex-body" role="group" aria-label="What Mini read from the listing" aria-live="polite"></div>
+    </div></div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>People arriving from Chrome with a handful of extensions they rely on, who need to know on day one what replaces each, and admins who want no unreviewed code in the browser.</p></div>
+      <div><h4>Why it surprises</h4><p>&ldquo;Not supported&rdquo; becomes an answer: paste the thing you miss and Mini tells you what it did and hands you the part of Mini that does it. Later, an extension is not a permanent resident with broad rights; it is a guest with an end date.</p></div>
+      <div><h4>Why nobody has this</h4><p>Browsers without extensions (Orion&rsquo;s early days, mobile Safari before 15) just say no; Chrome and Firefox install with a one-shot permission list and no end date. Nobody reads the listing to point you at a built-in, and nobody treats an extension as a guest under the same card as an agent.</p></div>
+      <div><h4>Why it was parked, and how this answers it</h4><p>Out of scope for v1 because nothing in the browser app or the Chromium pack runs extensions; v1 still runs none, it reads the store listing and fills the hole with a built-in or a recipe, and v2 is drawn so the guest model is settled before any code runs.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>The hole lives in the toolbar of the pane that opened the link. In v2 a guest is per profile and its violet mark shows in every pane it can touch, so you can see where it is working.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Reading a listing is a fetch of the store page; it says so and never installs anything</li><li>The map from extension to built-in is curated: unknown ones get &ldquo;no built-in yet&rdquo;</li><li>v2 needs the Chromium pack&rsquo;s extension host and a review story</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">S</span> for v1: listing reader, a curated map of the top 200 extensions, recipe links. <span class="cost">L</span> for v2: extension host per engine, guest grants with end dates, What it can touch.</p></div>
+      <div><h4>Platforms</h4><p>Same on all three. In v2, Chromium-engine panes host extensions first; WebKit panes show the guest as not running there rather than pretending.</p></div>
     </div>
   </section>
 
@@ -747,6 +779,53 @@
   }
 
   /* ---- flows ---- */
+
+  /* ---- 8 Extensions: v1 the extension-shaped hole, v2 a guest ---- */
+  {
+    const XK = window.BROWSE_EXT, body = $('#ex-body'), slot = $('#ex-slot'), inp = $('#ex-in');
+    const EXT = {
+      'link-saver': { n: 'Link Saver', does: 'saves the page you are on to a reading list, with tags', perms: ['Read and change data on every site', 'See your tabs and their titles'], kind: 'built', alt: ['Reading list', 'Press ⌘D, pick Reading list, add tags. Built in, on this Mac.', 'Reading list'] },
+      'tab-corral': { n: 'Tab Corral', does: 'groups your open tabs by site and puts old ones to sleep', perms: ['See your tabs', 'Read your browsing history'], kind: 'built', alt: ['Rooms and Gravity', 'The sidebar keeps tabs in rooms, and tabs you ignore sink to Later on their own.', 'Rooms'] },
+      'quote-clip': { n: 'Quote Clip', does: 'copies the text you selected with a link back to where it came from', perms: ['Read and change data on every site', 'Write to the clipboard'], kind: 'recipe', alt: ['Recipe: Copy with source', '⌘⇧C copies the selection plus “from <page title>, <address>”. A two-step recipe you can open and edit.', 'Copy with source'] },
+      'coupon-hawk': { n: 'Coupon Hawk', does: 'tries coupon codes on checkout pages', perms: ['Read and change data on every site', 'Fill in forms on checkout pages'], kind: 'none' }
+    };
+    const st = { ver: 1, id: null, filled: {}, guest: {}, touch: { site: true, all: false, agent: false }, ends: '30 days' };
+    const say = t => { $('#ex-cap').textContent = t; };
+    const hole = () => { const x = EXT[st.id]; slot.innerHTML = st.id && st.guest[st.id] === 'ok' ? XK.exHole('guest', x.n + ' · guest') : st.id && st.filled[st.id] ? XK.exHole('fill', x.alt[2]) : XK.exHole(''); };
+    const draw = () => {
+      hole(); const x = EXT[st.id];
+      $('#ex-title').textContent = x ? x.n + ' · Chrome Web Store' : 'Browser';
+      if (!x) { body.innerHTML = `<div class="ex-card"><p class="ex-one">No extensions run in Mini ${st.ver === 1 ? 'yet' : 'without a guest card'}.</p><p>Paste a store link, or pick one above. The dashed piece in the toolbar is the hole an extension would fill.</p></div>`; return; }
+      const one = `<p class="ex-one">${esc(x.n)} ${esc(x.does)}.</p>`;
+      if (st.ver === 1) {
+        const offer = x.kind === 'none' ? `<div class="ex-card"><h5>No built-in for this, and no recipe</h5><p>Mini won’t make a recipe that types codes into checkout pages for you. In v2 it could come in as a guest, under the card, if you choose.</p></div>`
+          : `<div class="ex-alt"><b>${x.kind === 'recipe' ? 'A recipe does this' : 'Mini already does this'}: ${esc(x.alt[0])}</b><span>${esc(x.alt[1])}</span></div><div class="ex-row">${st.filled[st.id] ? `<span class="chip ok">${esc(x.alt[2])} is in the toolbar</span><button type="button" class="btn" data-x="unfill">Take it out</button>` : `<button type="button" class="btn primary" data-x="fill">${x.kind === 'recipe' ? 'Make the recipe' : 'Use the built-in'}</button>`}</div>`;
+        body.innerHTML = `<div class="ex-card"><h5>${esc(x.n)} · read from its store listing</h5>${one}${offer}</div><div class="ex-cmp"><div class="ex-card"><h5>${esc(x.n)} would need</h5><ul>${x.perms.map(p => `<li>${esc(p)}</li>`).join('')}<li>Updates from its developer, any time</li></ul></div><div class="ex-card"><h5>${x.kind === 'none' ? 'Mini offers' : esc(x.alt[0]) + ' needs'}</h5><ul>${x.kind === 'none' ? '<li>Nothing for now</li><li>The v2 guest, with an end date</li>' : '<li>Nothing new: it is part of Mini</li><li>Stays on this Mac</li><li>Undo for 30 days</li>'}</ul></div></div>`;
+      } else {
+        const g = st.guest[st.id];
+        body.innerHTML = `<div class="ex-card guest"><h5><span class="ex-gl">${esc(x.n)}</span> wants to come in as a guest</h5>${one}${XK.c4('Run ' + esc(x.n) + ' in this profile', st.touch.all ? 'Every site; never private windows or Vault' : 'harbourline.example only; never private windows or Vault', st.touch.all ? 'It can read and change every page you open' : 'It can read and change pages on that site', 'Remove it any time; pages it changed stay changed')}
+          <div class="ex-touch" role="group" aria-label="What it can touch"><b style="font-size:12px">What it can touch</b><label><input type="checkbox" id="ex-t-site" ${st.touch.site ? 'checked' : ''} ${g ? 'disabled' : ''}> harbourline.example</label><label><input type="checkbox" id="ex-t-all" ${st.touch.all ? 'checked' : ''} ${g ? 'disabled' : ''}> All sites</label><label><input type="checkbox" id="ex-t-agent" ${st.touch.agent ? 'checked' : ''} ${g ? 'disabled' : ''}> For agents: let the agent press its button</label></div>
+          <div class="ex-row"><span class="k-cap">Ends after</span><div class="seg" role="group" aria-label="Ends after" id="ex-ends">${['7 days', '30 days'].map(v => `<button type="button" data-v="${v}" aria-pressed="${st.ends === v}" ${g ? 'disabled' : ''}>${v}</button>`).join('')}</div><span class="k-cap">Every grant ends; renewing is a new card.</span></div>
+          <div class="ex-row">${g ? `<span class="chip ${g === 'ok' ? 'acc' : ''}">${g === 'ok' ? 'Allowed once · a guest until ' + (st.ends === '7 days' ? '11 Dec' : '3 Jan') : 'Not allowed · nothing installed'}</span><button type="button" class="btn" data-x="reset">${g === 'ok' ? 'Remove the guest' : 'Ask again'}</button>` : `<button type="button" class="btn primary" data-x="allow">Allow once</button><button type="button" class="btn" data-x="deny">Don’t allow</button>`}</div></div>`;
+      }
+    };
+    const open = id => { st.id = id; inp.value = 'chromewebstore.google.com/detail/' + id; draw(); const x = EXT[id]; say(st.ver === 1 ? `Read the listing for ${x.n}: nothing was installed.` : `${x.n} as a v2 guest: the card says what, where, cost and undo before anything runs.`); };
+    $('#ex-form').addEventListener('submit', ev => { ev.preventDefault(); const v = inp.value.trim().toLowerCase(), id = Object.keys(EXT).find(k => v.includes(k)); if (id) open(id); else { st.id = null; draw(); say(v ? 'This mock knows four listings: try one of the links below. Mini itself reads any store page you open.' : 'Paste a store link first.'); } });
+    document.querySelector('.ex-try').addEventListener('click', ev => { const b = ev.target.closest('[data-ex]'); if (b) open(b.dataset.ex); });
+    $('#ex-ver').addEventListener('click', ev => { const b = ev.target.closest('button'); if (!b) return; st.ver = +b.dataset.v; $$('#ex-ver button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); draw(); say(st.ver === 1 ? 'v1 ships with nothing that runs extension code.' : 'v2: an extension is a guest, violet, under the four-cell card, with an end date.'); });
+    body.addEventListener('click', ev => {
+      const b = ev.target.closest('[data-x]'), x = EXT[st.id]; if (!b || !x) { const e2 = ev.target.closest('#ex-ends button'); if (e2) { st.ends = e2.dataset.v; draw(); $(`#ex-ends [data-v="${st.ends}"]`).focus(); } return; }
+      const a = b.dataset.x;
+      if (a === 'fill') { st.filled[st.id] = 1; say(`${x.alt[2]} fills the hole in the toolbar. Undo for 30 days.`); }
+      else if (a === 'unfill') { delete st.filled[st.id]; say('The hole is empty again.'); }
+      else if (a === 'allow') { st.guest[st.id] = 'ok'; say(`${x.n} is a guest until ${st.ends === '7 days' ? '11 Dec' : '3 Jan'}, on ${st.touch.all ? 'every site' : 'harbourline.example'} only${st.touch.agent ? ', and the agent may press its button' : ''}.`); }
+      else if (a === 'deny') { st.guest[st.id] = 'no'; say(`${x.n} was not allowed. Nothing was installed.`); }
+      else if (a === 'reset') { delete st.guest[st.id]; say('Removed. The guest and what it stored are gone.'); }
+      draw(); const f = body.querySelector('[data-x]'); if (f) f.focus();
+    });
+    body.addEventListener('change', ev => { const t = ev.target; if (!t.id || !t.id.startsWith('ex-t-')) return; st.touch[t.id.slice(5)] = t.checked; if (t.id === 'ex-t-all' && t.checked) st.touch.site = true; draw(); const f = $('#' + t.id); if (f) f.focus(); });
+    draw();
+  }
   if (window.hub && window.hub.flows) window.hub.flows.mount($('#flows-mount'), { page: 'browse.html', renderers: window.BROWSE_RENDERERS || {} });
 }
 </script>

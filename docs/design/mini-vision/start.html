@@ -168,6 +168,38 @@ button.s-srow{cursor:pointer}.s-chkrow{padding:7px 4px}.s-chkrow.ok{color:var(--
 .mi-also{display:flex;gap:6px;flex-wrap:wrap}
 .mi-rule{display:grid;gap:8px;padding:10px 12px;border:1px solid var(--s-a);border-radius:12px;background:var(--surface)}.mi-rl-h{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13px}.mi-chip{background:var(--s-aw);color:var(--s-a);border-radius:999px;padding:2px 10px;font-weight:600;font-size:12.5px}.mi-opens{margin:0;padding:0;list-style:none;display:grid;gap:4px}.mi-opens li{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:4px 8px;border-radius:8px;background:var(--surface-2);font-size:12.5px}.mi-opens em{font-style:normal;color:var(--muted);font-size:11.5px}.mi-drop{display:grid;place-items:center;text-align:center;min-height:44px;padding:6px 10px;border:1.5px dashed var(--hair-2);border-radius:10px;color:var(--muted);font-size:12.5px}.mi-drop.over{border-color:var(--s-a);color:var(--ink);background:var(--s-aw)}.mi-desk{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.mi-desk .s-fine{flex-basis:100%}.mi-desk [draggable=true]{cursor:grab}.mi-rl-f{display:flex;flex-wrap:wrap;gap:10px;align-items:center;font-size:12.5px}.mi-st{font-size:11.5px;color:var(--muted)}.mi-st.ok{color:var(--s-ok)}.mi-act{display:flex;gap:6px;flex-wrap:wrap}
 @media (max-width:640px){.mi-split{grid-template-columns:1fr}}
+/* Fifteen seconds, finished: each answer rearranges the real window behind the question */
+.fq-sx{flex-direction:row}
+.fq-main{position:relative;justify-content:flex-start;padding-bottom:16px;gap:10px}
+.fq-desk{display:grid;grid-template-columns:var(--cols,1fr);gap:8px;min-height:150px}
+@media (max-width:560px){.fq-desk{grid-template-columns:1fr}}
+.fq-p{display:grid;align-content:start;gap:6px;min-width:0;padding:10px 12px;border-radius:12px;border:1px solid var(--hair-2);background:var(--surface);animation:s-in .35s ease both}
+.fq-p header{display:flex;gap:8px;align-items:center;font-size:12.5px;font-weight:650;min-width:0}.fq-p header span.t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fq-p .ln{height:6px;border-radius:3px;background:var(--hair)}.fq-p .ln.s{width:60%}.fq-p .ln.m{width:80%}
+.fq-p.agent{border-color:light-dark(#c2410c,#fb923c)}.fq-p.agent header{color:light-dark(#c2410c,#fb923c)}
+.fq-p.off{border-style:dashed;color:var(--muted)}
+.fq-q{display:grid;gap:8px;padding:14px 16px;border-radius:14px;background:color-mix(in srgb,var(--surface) 92%,transparent);box-shadow:0 0 0 1px var(--hair-2),0 14px 34px -12px rgba(0,0,0,.35)}
+.fq-h{margin:0;font-size:clamp(17px,2.6vw,22px);font-weight:700;letter-spacing:-.01em}
+.fq-opts{display:flex;flex-wrap:wrap;gap:6px}
+.fq-opts button{min-height:34px;padding:0 12px;border-radius:999px;border:1px solid var(--hair-2);background:var(--surface);color:var(--ink);font:inherit;font-size:13.5px;cursor:pointer}
+.fq-opts button[aria-pressed=true]{background:var(--s-a);border-color:var(--s-a);color:var(--on-accent);font-weight:600}
+.fq-foot{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}.fq-foot .s-sp{flex:1}
+.fq-said{font-size:12.5px;color:var(--ink-2);flex-basis:100%;min-height:1.4em}
+.fq-done{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:12px 14px;border-radius:12px;background:var(--s-aw);font-size:13px}
+.s-row.dim{opacity:.5}
+/* Moving day, finished: passwords unpack on visit, cookies stay unless a site asks for them */
+.mv-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:12px;align-items:start}
+.mv-visit{display:grid;gap:8px;padding:12px 14px;border-radius:12px;border:1px solid var(--hair);background:var(--surface)}
+.mv-visit[aria-disabled=true]{opacity:.6}
+.mv-sites{display:flex;flex-wrap:wrap;gap:6px}
+.mv-sites button{min-height:32px;padding:0 10px;border-radius:8px;border:1px solid var(--hair-2);background:var(--surface-2);color:var(--ink);font:inherit;font-size:12.5px;cursor:pointer}
+.mv-sites button[aria-pressed=true]{border-color:var(--s-a);box-shadow:0 0 0 1px var(--s-a)}
+.mv-sites button.done::after{content:" ✓";color:var(--s-ok)}
+.mv-bar{display:grid;gap:8px;padding:10px 12px;border-radius:10px;background:var(--s-aw);font-size:13px}
+.mv-bar .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.mv-bar label{display:flex;gap:8px;align-items:flex-start;font-size:12.5px}.mv-bar input{margin-top:2px;width:16px;height:16px}
+.mv-left{margin:0;padding-left:18px;font-size:12.5px;color:var(--ink-2);display:grid;gap:3px}
+.s-box .s-bs.unpack{opacity:.9}
 </style>
 </head>
 <body>
@@ -181,7 +213,7 @@ button.s-srow{cursor:pointer}.s-chkrow{padding:7px 4px}.s-chkrow.ok{color:var(--
   <div class="page-head">
     <div class="eyebrow">Area &middot; Start, accounts and onboarding</div>
     <h1>Where Mini begins, and who it belongs to</h1>
-    <p class="lede">First launch, the new tab, sign-in, profiles, workspaces and joining an organisation. Four live ideas: a new tab that opens the result already prepared, a profile as a season, the desk at this hour and a company as a building you can see before you walk in. Two demoted ones (Fifteen seconds and Moving day) and one superseded one (The next thing) sit at the end.</p>
+    <p class="lede">First launch, the new tab, sign-in, profiles, workspaces and joining an organisation. Four live ideas: a new tab that opens the result already prepared, a profile as a season, the desk at this hour and a company as a building you can see before you walk in. Then two first-hour ideas, Fifteen seconds (setup answered by doing) and Moving day (logins that unpack on visit), and one superseded one (The next thing) at the end.</p>
   </div>
   <nav class="toc" aria-label="Concepts"></nav>
 
@@ -300,50 +332,57 @@ button.s-srow{cursor:pointer}.s-chkrow{padding:7px 4px}.s-chkrow.ok{color:var(--
     </div>
   </section>
   <section class="concept" id="fifteen">
-    <div class="concept-head"><h2>Fifteen seconds</h2><span class="pill">Demoted: polish</span></div>
-    <p class="sub">First run is one sentence you finish. Choose the two blanks and the window assembles itself around your answer. This is Quick start with a better question: the same express path, nothing installs until you press Begin.</p>
-    <p class="sub"><b>Demoted.</b> This is a better first question on the express path (ONB-03), not a new idea: Arc and most first-run flows ask the same fill-in-the-blank. Ship it as copy and a live preview after the headline concepts, and nothing more.</p>
+    <div class="concept-head"><h2>Fifteen seconds</h2><span class="tag wild">Wild</span></div>
+    <p class="sub">First run is one question you answer by doing. The real window sits behind the question, and every answer rearranges it on the spot: pick &ldquo;shipping software&rdquo; and Editor and Terminal slide in side by side; pick &ldquo;no model yet&rdquo; and the Agent pane steps out. Each change can be undone for 10 seconds, so you feel your way to a setup instead of filling one in. Nothing installs until you press That&rsquo;s it.</p>
     <div class="stage"><div class="win c-win">
-      <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">Welcome to Mini</span></div>
-      <div class="sx" data-season="work" id="f-sx">
-        <aside class="s-side" id="f-side" aria-label="Your sidebar, as it will be"></aside>
-        <div class="sx-main f-pane">
-          <p class="f-sentence">I’m here for <label class="f-blank"><span class="sr" style="position:absolute;left:-9999px">What you are here for</span><select id="f-for"><option value="ship">shipping software</option><option value="team">running a team</option><option value="write">writing and research</option><option value="look">just looking around</option></select></label> with <label class="f-blank"><span style="position:absolute;left:-9999px">Which model</span><select id="f-with"><option value="ollama">Ollama on this Mac</option><option value="key">my Anthropic key</option><option value="none">no model yet</option></select></label>.</p>
-          <p class="s-fine" id="f-note" aria-live="polite"></p>
-          <div class="f-wid" id="f-wid"></div>
-          <div class="s-row-b"><button type="button" class="btn primary" id="f-go">Begin</button><span class="f-clock" id="f-eta" aria-live="polite"></span></div>
+      <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title" id="f-title">Welcome to Mini</span></div>
+      <div class="sx fq-sx" data-season="work" id="f-sx">
+        <aside class="s-side" id="f-side" aria-label="Your sidebar, live"></aside>
+        <div class="sx-main fq-main">
+          <div class="fq-desk" id="f-desk" role="group" aria-label="The window, as your answers arrange it"></div>
+          <div class="fq-q" id="f-q" role="group" aria-label="First question">
+            <p class="fq-h" id="f-h1">I&rsquo;m here for&hellip;</p>
+            <div class="fq-opts" id="f-for" role="group" aria-labelledby="f-h1"><button type="button" data-v="ship" aria-pressed="false">shipping software</button><button type="button" data-v="team" aria-pressed="false">running a team</button><button type="button" data-v="write" aria-pressed="false">writing and research</button><button type="button" data-v="look" aria-pressed="false">just looking around</button></div>
+            <p class="fq-h" id="f-h2">with&hellip;</p>
+            <div class="fq-opts" id="f-with" role="group" aria-labelledby="f-h2"><button type="button" data-v="ollama" aria-pressed="false">Ollama on this Mac</button><button type="button" data-v="key" aria-pressed="false">my Anthropic key</button><button type="button" data-v="none" aria-pressed="false">no model yet</button></div>
+            <div class="fq-foot"><button type="button" class="btn" id="f-undo" hidden>Undo</button><span class="s-sp"></span><span class="f-clock" id="f-eta"></span><button type="button" class="btn primary" id="f-go" disabled>That&rsquo;s it</button><span class="fq-said" id="f-said" aria-live="polite"></span></div>
+          </div>
+          <div class="fq-done" id="f-done" hidden><b id="f-done-t"></b><span class="s-sp"></span><button type="button" class="btn" id="f-again">Ask again</button></div>
         </div>
       </div>
     </div></div>
     <div class="rationale">
-      <div><h4>Who it's for</h4><p>Anyone opening Mini for the first time who would rather answer one question than read a bento of three.</p></div>
-      <div><h4>Why it surprises</h4><p>Onboarding is a sentence, not a form. The sidebar, the Dashboard widgets and the agent's state change as you pick, so you see the result before you commit.</p></div>
-      <div><h4>Open app &amp; split panes</h4><p>The answer is stored as a starting layout: it chooses which app opens first and whether a split with the Agent is offered. Later it becomes the first season of the Seasons concept.</p></div>
-      <div><h4>Trade-offs</h4><ul><li>Four purposes can't cover everyone: keep “just looking around”</li><li>Needs the same silent model discovery as Quick start</li></ul></div>
-      <div><h4>Build cost</h4><p><span class="cost">S</span> A new Welcome card over the existing <code>EXPRESS</code> flow and starter-pack presets.</p></div>
-      <div><h4>Platforms</h4><p>macOS first. Identical on Windows and Linux; only the traffic lights move to the right caption buttons.</p></div>
+      <div><h4>Who it's for</h4><p>Anyone opening Mini for the first time who would rather see what an answer does than read about it.</p></div>
+      <div><h4>Why it surprises</h4><p>The answers are not stored somewhere for later; they move the window you are looking at, and you can take each one back. Setup is felt, not filled in.</p></div>
+      <div><h4>Why nobody has this</h4><p>Arc, Chrome and most first-run flows ask fill-in-the-blank questions over a splash screen and apply the result after you finish. None arrange the live window behind the question per answer, with an undo per answer.</p></div>
+      <div><h4>Why it was parked, and how this answers it</h4><p>It was demoted as &ldquo;a better first question, not a new idea&rdquo;; now the question is answered by doing: each pick visibly rearranges the real window behind it, live and undoable for 10 seconds.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>The answer is a starting room: which panes, in which split, and whether the Agent docks beside them. Later it becomes the first season in Seasons.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Four purposes can&rsquo;t cover everyone: keep &ldquo;just looking around&rdquo;</li><li>Moving panes under a reader is a lot at once, so each change is one step and named in a line of text</li><li>Needs the same silent model discovery as Quick start</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">S</span> A Welcome sheet over the existing <code>EXPRESS</code> flow, starter-pack presets as room layouts, and the shell&rsquo;s own layout undo.</p></div>
+      <div><h4>Platforms</h4><p>Same everywhere; on Windows and Linux the caption buttons sit on the right. Reduced motion swaps the slide for a cut and keeps the line of text.</p></div>
     </div>
   </section>
   <section class="concept" id="moving">
-    <div class="concept-head"><h2>Moving day</h2><span class="pill">Demoted: polish</span></div>
-    <p class="sub">Import as a house move. Your old browser's things arrive in labelled boxes: unpack the ones you want, leave the rest sealed. Passwords and cookies come in a separate locked box that opens only on purpose.</p>
-    <p class="sub"><b>Demoted.</b> Every browser has an import wizard; the sealed boxes make consent literal but are a skin on ONB-18 to ONB-20. Ship it as the wizard's copy plus the separate locked box for passwords, after the headline concepts.</p>
+    <div class="concept-head"><h2>Moving day</h2><span class="tag wild">Wild</span></div>
+    <p class="sub">Import as a house move, finished with one new rule: logins unpack on visit. Bookmarks and history unpack at once. Your passwords come as one sealed box, opened with Touch ID once when it moves in; after that each login stays sealed until the first time you visit its site, and unpacks only if you say yes there. Logins for sites you never visit again never leave the box. Cookies never move by default; a site can bring its own when you visit it. Move in, then visit a few sites.</p>
     <div class="stage"><div class="win c-win">
       <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">Moving in</span></div>
       <div class="sx" data-season="personal"><div class="sx-main top">
         <div class="m-bar"><div><div class="s-eye">Moving in from</div></div><div class="seg" id="m-src" role="group" aria-label="Old browser"><button type="button" aria-pressed="true" data-v="chrome">Chrome</button><button type="button" aria-pressed="false" data-v="arc">Arc</button><button type="button" aria-pressed="false" data-v="safari">Safari</button></div></div>
         <div class="s-boxes" id="m-boxes"></div>
-        <div class="m-detail" id="m-detail" aria-live="polite"></div>
+        <div class="mv-grid"><div class="m-detail" id="m-detail" aria-live="polite"></div><div class="mv-visit" id="m-visit"></div></div>
         <div class="s-row-b"><span class="s-count" id="m-sum"></span><span class="s-sp"></span><button type="button" class="btn primary" id="m-go">Move in</button></div>
       </div></div>
     </div></div>
     <div class="rationale">
-      <div><h4>Who it's for</h4><p>People leaving Chrome, Arc or Safari who worry about what comes along, and what doesn't.</p></div>
-      <div><h4>Why it surprises</h4><p>The consent is physical: a sealed box is a promise nothing moves. Passwords and cookies sit behind Touch ID and two separate switches, both off.</p></div>
-      <div><h4>Open app &amp; split panes</h4><p>Opens as a sheet over the Browser; the manifest ends in a Browser pane with the imported folder selected. Passwords land in Vault, not in the browser.</p></div>
-      <div><h4>Trade-offs</h4><ul><li>Cute metaphor, so keep labels literal</li><li>Safari and some Chromium builds lock their stores: the box says so and points to an export</li><li>Extensions cannot come; we list them</li></ul></div>
-      <div><h4>Build cost</h4><p><span class="cost">L</span> Per-browser profile readers (PARITY B13, PW6) are the real work; the boxes are a thin view.</p></div>
-      <div><h4>Platforms</h4><p>macOS reads Chrome, Arc, Safari (with Full Disk Access). Windows reads Chrome, Edge, Brave and Firefox from AppData; Linux from <code>~/.config</code>. Safari is macOS only.</p></div>
+      <div><h4>Who it's for</h4><p>People leaving Chrome, Arc or Safari who have years of logins they half remember and don&rsquo;t want all of them following them in.</p></div>
+      <div><h4>Why it surprises</h4><p>Consent is per site and happens where it makes sense: on the site, the first time you go back. Stale logins stay behind on their own; nobody has to sort 186 rows.</p></div>
+      <div><h4>Why nobody has this</h4><p>Every import wizard copies the whole password store in one go, cookies included, and leaves you with every stale login. None keep the import sealed and unpack it a site at a time on visit.</p></div>
+      <div><h4>Why it was parked, and how this answers it</h4><p>It was demoted as a skin on the import wizard, with passwords and cookies &ldquo;waiting&rdquo; and the locked box &ldquo;a design&rdquo;; now the box is the mechanism: sealed in Vault behind one OS check, unpacked per site on first visit, cookies opt-in per site, so the vault question has an answer.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>Opens as a sheet over the Browser. The unpack bar appears in the pane that visits the site, above its sign-in field, and fills it once you say yes.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>The sealed box sits in Vault until you shred it; the box itself asks after 30 days whether to shred what is left</li><li>A login you need on a site you reach by an unusual address may not match: Vault search can unpack it by hand</li><li>Safari keeps logins in iCloud Keychain: the box is made from an exported CSV instead</li><li>Extensions cannot come; the box points to what each one did</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">L</span> Per-browser profile readers (PARITY B13, PW6) are the real work; the sealed store is Vault&rsquo;s, and unpack-on-visit is a lookup on navigation.</p></div>
+      <div><h4>Platforms</h4><p>The once-per-box check is Touch ID on macOS, Windows Hello on Windows and the system keyring password on Linux. macOS reads Chrome, Arc and Safari (with Full Disk Access); Windows and Linux read Chromium browsers and Firefox.</p></div>
     </div>
   </section>
   <section class="concept" id="next">
@@ -360,7 +399,7 @@ button.s-srow{cursor:pointer}.s-chkrow{padding:7px 4px}.s-chkrow.ok{color:var(--
 
   <div class="verdict">
     <h3>What I'd build first</h3>
-    <p><b><a href="#mise">Mise en place</a>.</b> A new tab is the most-seen screen in Mini, it needs only local data that exists today, it works with no model, and it teaches people what the product knows about their day by doing the arranging for them, read-only and one press back. The door can ship right behind it, and the demoted Fifteen seconds and Moving day are copy changes on flows that already exist.</p>
+    <p><b><a href="#mise">Mise en place</a>.</b> A new tab is the most-seen screen in Mini, it needs only local data that exists today, it works with no model, and it teaches people what the product knows about their day by doing the arranging for them, read-only and one press back. The door can ship right behind it, Fifteen seconds (S) is the cheapest way to make the first minute feel like Mini, and Moving day follows once Vault&rsquo;s sealed store exists.</p>
   </div>
 
   <footer class="hub-foot"><span>Mini design hub &middot; fictional sample content</span><a href="index.html">Back to index</a></footer>
@@ -375,73 +414,109 @@ button.s-srow{cursor:pointer}.s-chkrow{padding:7px 4px}.s-chkrow.ok{color:var(--
   const U = window.START_UI, esc = U.esc, $ = id => document.getElementById(id);
   const tileRow = (n, i) => `<div class="s-row f-row" style="animation-delay:${i * 60}ms">${U.tile(n)}<span class="s-t">${esc(n)}</span></div>`;
 
-  // ---------- 1 Fifteen seconds ----------
-  const FOR = { ship: ['Editor', 'Terminal', 'Browser', 'Agent', 'Team Board'], team: ['Team Board', 'Notes', 'Agent', 'Dashboard', 'Browser'], write: ['Notes', 'Browser', 'Reader', 'Agent', 'Files'], look: ['Browser', 'Dashboard', 'Agent'] };
-  const WID = { ship: ['Build status', 'Open PRs', 'Agent runs'], team: ['My week', 'Standup', 'Blocked cards'], write: ['Reading list', 'Drafts', 'Notes today'], look: ['Recent sites', 'Weather', 'Tips'] };
-  const WITH = { ollama: 'Found Ollama on this Mac with 3 models. The agent can answer on first open.', key: 'Found ANTHROPIC_API_KEY in your environment. It goes into Vault and is never shown.', none: 'Everything works without a model. Connect one later from the Setup checklist.' };
-  let began = false;
-  const fRender = () => {
-    const a = FOR[$('f-for').value];
-    $('f-side').innerHTML = `<div class="s-ws">${U.mos('Personal')}<b class="s-t">Personal</b></div>` + a.map(tileRow).join('') + `<div class="s-row" style="opacity:.6">${U.tile('Dashboard')}<span class="s-t">Dashboard</span></div>`;
-    $('f-wid').innerHTML = WID[$('f-for').value].map((w, i) => `<div class="f-w" style="animation-delay:${i * 80}ms"><b>${esc(w)}</b><span class="s-fine">${$('f-with').value === 'none' && w === 'Agent runs' ? 'Needs a model' : 'Sample'}</span></div>`).join('');
-    $('f-note').textContent = WITH[$('f-with').value];
-    began = false; $('f-go').textContent = 'Begin'; $('f-eta').textContent = 'Ready in about ' + (4 + a.length * 2) + ' seconds';
-  };
-  ['f-for', 'f-with'].forEach(id => $(id).addEventListener('change', fRender));
-  $('f-go').addEventListener('click', () => {
-    const a = FOR[$('f-for').value];
-    if (began) { fRender(); return; }
-    began = true; $('f-go').textContent = 'Start over';
-    const rows = [...$('f-side').querySelectorAll('.s-row')];
-    const set = (r, t) => { r.style.opacity = t ? '.55' : '1'; };
-    rows.forEach(r => set(r, true));
-    let i = 0, t0 = 0;
-    const step = () => {
-      const batch = rows.slice(i, i + 3);
-      batch.forEach(r => { r.style.opacity = '1'; });
-      i += 3; t0 += 3.4;
-      $('f-eta').textContent = i < rows.length ? `Installing ${Math.min(i, rows.length)} of ${rows.length} apps…` : `Dashboard open · ${Math.round(4 + a.length * 1.6)} seconds`;
-      if (i < rows.length) setTimeout(step, window.hub.reduced ? 0 : 520);
+  // ---------- 1 Fifteen seconds: each answer rearranges the live window, undoable for 10 seconds ----------
+  {
+    const FOR = { ship: ['Editor', 'Terminal', 'Browser', 'Agent', 'Team Board'], team: ['Team Board', 'Notes', 'Agent', 'Dashboard', 'Browser'], write: ['Notes', 'Browser', 'Reader', 'Agent', 'Files'], look: ['Browser', 'Dashboard', 'Agent'] };
+    const PANES = { ship: [['Editor', 2, 'harbour/src/timetable.ts'], ['Terminal', 1, '~/harbour · pnpm dev']], team: [['Team Board', 2, 'Sprint 42 · 3 blocked'], ['Notes', 1, 'Standup notes']], write: [['Notes', 1, 'Draft: The ferry essay'], ['Browser', 1, 'Reading list · 6']], look: [['Browser', 1, 'Start page']] };
+    const SAY = { ship: 'Editor and Terminal side by side, Editor wider.', team: 'Team Board with Notes beside it.', write: 'Notes and Browser at equal width.', look: 'One Browser pane, nothing else.' };
+    const WITH = { ollama: ['Agent · ready', 'Ollama on this Mac, 3 models', 'The Agent docked on the right, ready on first open.'], key: ['Agent · ready', 'Key found and sealed in Vault, never shown', 'The Agent docked on the right; your key went into Vault.'], none: ['', '', 'No Agent pane: everything works without a model, and Agent waits in the sidebar.'] };
+    const st = { for: null, with: null }; let prev = null, undoT = null, tick = null, t0 = 0;
+    const desk = $('f-desk'), side = $('f-side'), say = t => { $('f-said').textContent = t; };
+    const pane = (n, sub, cls) => `<section class="fq-p${cls ? ' ' + cls : ''}"><header>${U.tile(n)}<span class="t">${esc(n)}</span></header><span class="s-fine">${esc(sub)}</span><i class="ln m"></i><i class="ln"></i><i class="ln s"></i></section>`;
+    const draw = () => {
+      const ps = st.for ? PANES[st.for] : [['Dashboard', 1, 'Empty until you answer']], ag = st.with && st.with !== 'none';
+      const cols = ps.map(p => p[1] + 'fr').concat(ag ? ['1fr'] : []).join(' ');
+      desk.style.setProperty('--cols', cols);
+      desk.innerHTML = ps.map(p => pane(p[0], p[2], st.for ? '' : 'off')).join('') + (ag ? pane('Agent', WITH[st.with][1], 'agent') : '');
+      const apps = st.for ? FOR[st.for] : ['Dashboard', 'Browser'];
+      side.innerHTML = `<div class="s-ws">${U.mos('Personal')}<b class="s-t">Personal</b></div>` + apps.map((n, i) => `<div class="s-row f-row${i === 0 ? ' lit' : ''}${n === 'Agent' && st.with === 'none' ? ' dim' : ''}" style="animation-delay:${i * 50}ms">${U.tile(n)}<span class="s-t">${esc(n)}</span></div>`).join('');
+      ['for', 'with'].forEach(k => $('f-' + k).querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === st[k]))));
+      $('f-go').disabled = !st.for;
     };
-    step();
-  });
-  fRender();
+    const stopUndo = () => { clearTimeout(undoT); clearInterval(tick); $('f-undo').hidden = true; prev = null; };
+    const armUndo = () => {
+      clearTimeout(undoT); clearInterval(tick); const u = $('f-undo'); let left = 10; u.hidden = false; u.textContent = 'Undo · 10 s';
+      if (!window.hub.reduced) tick = setInterval(() => { left -= 1; u.textContent = 'Undo · ' + Math.max(left, 0) + ' s'; }, 1000);
+      undoT = setTimeout(stopUndo, 10000);
+    };
+    const answer = (k, v) => {
+      if (st[k] === v) return; if (!t0) t0 = Date.now();
+      prev = { for: st.for, with: st.with }; st[k] = v; draw(); armUndo();
+      say('Rearranged: ' + (k === 'for' ? SAY[v] : WITH[v][2]) + ' Undo puts it back for the next 10 seconds.');
+      $('f-eta').textContent = st.for && st.with ? 'About ' + Math.max(1, Math.round((Date.now() - t0) / 1000)) + ' s so far' : '';
+    };
+    ['for', 'with'].forEach(k => $('f-' + k).addEventListener('click', e => { const b = e.target.closest('button'); if (b) answer(k, b.dataset.v); }));
+    $('f-undo').addEventListener('click', () => { if (!prev) return; Object.assign(st, prev); draw(); stopUndo(); say('Put back as it was.'); const first = $('f-for').querySelector('[aria-pressed=true]') || $('f-for').querySelector('button'); first.focus(); });
+    $('f-go').addEventListener('click', () => {
+      if (!st.for) return; stopUndo(); $('f-q').hidden = true; $('f-done').hidden = false;
+      const n = FOR[st.for].length, secs = t0 ? Math.max(1, Math.round((Date.now() - t0) / 1000)) : 1;
+      $('f-done-t').textContent = `Done in ${secs} s. This window is your first room; ${n} apps install in the background now${st.with === 'none' ? ', and the Agent waits for a model' : ''}.`;
+      $('f-title').textContent = 'Mini · ' + PANES[st.for].map(p => p[0]).join(' + '); $('f-again').focus();
+    });
+    $('f-again').addEventListener('click', () => { $('f-q').hidden = false; $('f-done').hidden = true; $('f-title').textContent = 'Welcome to Mini'; say('Change any answer: the window moves again.'); ($('f-for').querySelector('[aria-pressed=true]') || $('f-for').querySelector('button')).focus(); });
+    draw(); say('Pick an answer and watch the window behind the question.');
+  }
 
-  // ---------- 2 Moving day ----------
-  const MV = {
-    chrome: { bm: ['412', 'in 14 folders'], hist: ['9,840', 'visits, last 90 days'], tabs: ['14', 'tabs in 2 windows'], ext: ['9', 'extensions'], pw: '186 logins', ck: '3,204 cookies from 61 sites' },
-    arc: { bm: ['388', 'in 11 folders, plus pinned'], hist: ['7,210', 'visits, last 90 days'], tabs: ['22', 'tabs across 3 Spaces'], ext: ['6', 'extensions'], pw: '171 logins', ck: '2,980 cookies from 54 sites', note: 'Arc Spaces become Mini workspaces: Work, Home and Reading.' },
-    safari: { bm: ['301', 'in 9 folders'], hist: ['11,420', 'visits, last 90 days'], tabs: ['9', 'tabs in 1 window'], ext: ['3', 'extensions'], pw: '0 readable', ck: '1,844 cookies from 40 sites', note: 'Safari keeps logins in iCloud Keychain. Export a CSV from Passwords and import it into Vault instead.' }
-  };
-  const SAMPLE = { bm: ['Reading list · 38', 'Work · 121', 'Recipes · 44', 'Hardware · 31'], hist: ['rust-lang.org · 312 visits', 'github.com · 1,204 visits', 'figma.com · 88 visits'], tabs: ['Atlas board', 'PR #482', 'The Rust Book: traits'], ext: ['uBlock Origin', 'A password manager', 'React DevTools'] };
-  const LBL = { bm: 'Bookmarks', hist: 'History', tabs: 'Open tabs', ext: 'Extensions' };
-  const ms = { src: 'chrome', bring: { bm: true, hist: true }, sel: 'bm', locked: true, pw: false, ck: false, done: false };
-  const mRender = () => {
-    const d = MV[ms.src];
-    $('m-boxes').innerHTML = ['bm', 'hist', 'tabs', 'ext'].map(k => `<button type="button" class="s-box ${ms.bring[k] ? 'open' : ''}" data-k="${k}" aria-label="${LBL[k]}, ${d[k][0]} ${esc(d[k][1])}, ${ms.bring[k] ? 'bringing' : 'sealed'}" ${ms.sel === k ? 'aria-current="true"' : ''}><span class="s-tape"></span><span class="s-bl"><b>${LBL[k]}</b><em>${d[k][0]}</em></span><span class="s-bs">${k === 'ext' ? 'Can’t come' : ms.bring[k] ? 'Bringing' : 'Sealed'}</span></button>`).join('') + `<button type="button" class="s-box lock" data-k="lock" aria-label="Passwords and cookies, locked box" ${ms.sel === 'lock' ? 'aria-current="true"' : ''}><span class="s-tape"></span>${U.ic('lock', 15)}<span class="s-bl"><b>Passwords and cookies</b><em>${ms.locked ? 'locked' : 'unlocked'}</em></span><span class="s-bs">${ms.locked ? 'Locked' : (ms.pw || ms.ck) ? 'Bringing' : 'Sealed'}</span></button>`;
-    const k = ms.sel; let h;
-    if (k === 'lock') {
-      h = ms.locked ? `<b>Passwords and cookies</b><span class="s-fine">${esc(d.pw)} · ${esc(d.ck)}. These open only on purpose.${d.note && ms.src === 'safari' ? ' ' + esc(d.note) : ''}</span><div><button type="button" class="btn primary" id="m-unlock">${U.ic('lock', 13)} Open with Touch ID</button></div>`
-        : `<b>Passwords and cookies</b><span class="s-fine">Both are off. Turn on only what you will use.</span><div class="m-sw"><input type="checkbox" id="m-pw" ${ms.pw ? 'checked' : ''} ${ms.src === 'safari' ? 'disabled' : ''} aria-label="Bring passwords"><div><b>Passwords</b><span class="s-fine">${esc(d.pw)}. They are sealed in Vault, never in the browser.</span></div></div><div class="m-sw"><input type="checkbox" id="m-ck" ${ms.ck ? 'checked' : ''} aria-label="Bring cookies"><div><b>Cookies</b><span class="s-fine">${esc(d.ck)}. You stay signed in. Move with care: a cookie is a sign-in.</span></div></div>`;
-    } else if (k === 'ext') h = `<b>Extensions · can’t come</b><span class="s-fine">Mini does not run browser extensions yet. We list them so you can find replacements.</span><span class="s-fine">${SAMPLE.ext.map(esc).join(' · ')}</span>`;
-    else h = `<b>${LBL[k]} · ${d[k][0]} ${esc(d[k][1])}</b><span class="s-fine">${SAMPLE[k].map(esc).join(' · ')}</span>${d.note && k === 'tabs' ? `<span class="s-fine">${esc(d.note)}</span>` : ''}<div><button type="button" class="btn ${ms.bring[k] ? '' : 'primary'}" id="m-tog">${ms.bring[k] ? 'Leave sealed' : 'Bring this box'}</button></div>`;
-    if (ms.done) h = `<b>${U.ic('check', 14)} Moved in</b><span class="s-fine">${summary()} ${ms.src === 'chrome' ? 'Chrome' : ms.src === 'arc' ? 'Arc' : 'Safari'} was not changed. Anything left sealed can still move later.</span><div><button type="button" class="btn" id="m-reset">Start over</button></div>`;
-    $('m-detail').innerHTML = h;
-    $('m-sum').textContent = summary(); $('m-go').disabled = ms.done || !(Object.values(ms.bring).some(Boolean) || ms.pw || ms.ck);
-    wireM();
-  };
-  const summary = () => { const n = Object.entries(ms.bring).filter(e => e[1]).length + (ms.pw ? 1 : 0) + (ms.ck ? 1 : 0); return `Bringing ${n} ${n === 1 ? 'thing' : 'things'} · ${5 - n} stay sealed`; };
-  const wireM = () => {
-    $('m-boxes').querySelectorAll('.s-box').forEach(b => b.addEventListener('click', () => { ms.sel = b.dataset.k; ms.done = false; mRender(); }));
-    const t = $('m-tog'); if (t) t.addEventListener('click', () => { ms.bring[ms.sel] = !ms.bring[ms.sel]; mRender(); });
-    const u = $('m-unlock'); if (u) u.addEventListener('click', () => { u.textContent = 'Checking…'; setTimeout(() => { ms.locked = false; mRender(); }, window.hub.reduced ? 0 : 600); });
-    const pw = $('m-pw'); if (pw) pw.addEventListener('change', () => { ms.pw = pw.checked; mRender(); });
-    const ck = $('m-ck'); if (ck) ck.addEventListener('change', () => { ms.ck = ck.checked; mRender(); });
-    const r = $('m-reset'); if (r) r.addEventListener('click', () => { Object.assign(ms, { bring: { bm: true, hist: true }, locked: true, pw: false, ck: false, done: false, sel: 'bm' }); mRender(); });
-  };
-  $('m-src').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; ms.src = b.dataset.v; ms.done = false; ms.locked = true; ms.pw = ms.ck = false; $('m-src').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); mRender(); });
-  $('m-go').addEventListener('click', () => { ms.done = true; mRender(); });
-  mRender();
+  // ---------- 2 Moving day: bookmarks and history unpack now, logins unpack on visit, cookies per site ----------
+  {
+    const MV = {
+      chrome: { n: 'Chrome', bm: ['412', 'in 14 folders'], hist: ['9,840', 'visits, last 90 days'], tabs: ['14', 'tabs in 2 windows'], pw: 186, ck: '3,204 cookies from 61 sites' },
+      arc: { n: 'Arc', bm: ['388', 'in 11 folders, plus pinned'], hist: ['7,210', 'visits, last 90 days'], tabs: ['22', 'tabs across 3 Spaces'], pw: 171, ck: '2,980 cookies from 54 sites', note: 'Arc Spaces become Mini workspaces: Work, Home and Reading.' },
+      safari: { n: 'Safari', bm: ['301', 'in 9 folders'], hist: ['11,420', 'visits, last 90 days'], tabs: ['9', 'tabs in 1 window'], pw: 0, ck: '1,844 cookies from 40 sites', note: 'Safari keeps logins in iCloud Keychain. Export a CSV from Passwords and the box is made from that file instead.' }
+    };
+    const SITES = [['github.com', 'ana@fieldwork.studio', 'daily'], ['figma.com', 'ana@fieldwork.studio', 'weekly'], ['bank.example', 'ana.ruiz', 'monthly'], ['forum.oldcamera.example', 'ana', 'last used 2019']];
+    const SAMPLE = { bm: ['Reading list · 38', 'Work · 121', 'Recipes · 44', 'Hardware · 31'], hist: ['rust-lang.org · 312 visits', 'github.com · 1,204 visits', 'figma.com · 88 visits'], tabs: ['Atlas board', 'PR #482', 'The Rust Book: traits'] };
+    const LBL = { bm: 'Bookmarks', hist: 'History', tabs: 'Open tabs' };
+    const fresh = () => ({ bring: { bm: true, hist: true, tabs: false }, sel: 'bm', pw: true, authed: false, moved: false, asking: false, at: null, unpacked: {}, left: {}, cookies: {} });
+    let src = 'chrome', ms = fresh();
+    const d = () => MV[src], sealed = () => d().pw - Object.keys(ms.unpacked).length;
+    const box = (k, label, n, stt, extra) => `<button type="button" class="s-box ${stt}" data-k="${k}" aria-label="${esc(label)}, ${esc(n)}, ${esc(extra)}" ${ms.sel === k ? 'aria-current="true"' : ''}><span class="s-tape"></span><span class="s-bl"><b>${label}</b><em>${n}</em></span>${k === 'pw' || k === 'ck' ? U.ic('lock', 15) : ''}<span class="s-bs">${esc(extra)}</span></button>`;
+    const render = () => {
+      const D = d();
+      $('m-boxes').innerHTML = ['bm', 'hist', 'tabs'].map(k => box(k, LBL[k], D[k][0], ms.bring[k] ? 'open' : 'sealed', ms.moved && ms.bring[k] ? 'Unpacked' : ms.bring[k] ? 'Unpack now' : 'Sealed')).join('')
+        + box('pw', 'Passwords', D.pw ? String(D.pw) : 'from a CSV', 'lock' + (ms.pw && D.pw ? ' open' : ''), !D.pw ? 'Export first' : !ms.pw ? 'Stays behind' : ms.moved ? sealed() + ' sealed' : 'Unpacks on visit')
+        + box('ck', 'Cookies', 'per site', 'lock', Object.keys(ms.cookies).length ? Object.keys(ms.cookies).length + ' site' + (Object.keys(ms.cookies).length > 1 ? 's' : '') : 'Stay behind');
+      const k = ms.sel; let h;
+      if (ms.moved && !ms.asking && ms.sel === 'done') h = `<b>${U.ic('check', 14)} Moved in</b><span class="s-fine">${summary()}. ${esc(D.n)} was not changed.${ms.pw && D.pw ? ' Now visit a site.' : ''}</span><div><button type="button" class="btn" id="m-reset">Start over</button></div>`;
+      else if (ms.asking) h = `<b>${U.ic('lock', 14)} Seal the password box</b><span class="s-fine">Touch ID once, so Mini can read ${esc(D.n)}’s logins and seal them in Vault. You won’t be asked again for this box. On Windows this is Windows Hello; on Linux, your keyring password.</span><div><button type="button" class="btn primary" id="m-auth">Seal with Touch ID</button> <button type="button" class="btn ghost" id="m-skip">Leave passwords behind</button></div>`;
+      else if (k === 'pw') h = !D.pw ? `<b>Passwords · from a file</b><span class="s-fine">${esc(D.note)}</span>` : `<b>Passwords · ${D.pw} logins, one sealed box</b><span class="s-fine">The box moves in sealed. Each login stays sealed until the first time you visit its site, and unpacks there only if you say yes. Logins for sites you never visit again never leave the box.</span><div class="m-sw"><input type="checkbox" id="m-pw" ${ms.pw ? 'checked' : ''} ${ms.moved ? 'disabled' : ''}><div><label for="m-pw"><b>Bring the sealed box</b></label><span class="s-fine">Touch ID once when it moves in.</span></div></div>`;
+      else if (k === 'ck') h = `<b>Cookies · ${esc(D.ck)}</b><span class="s-fine">Cookies never move by default: they would sign you in everywhere at once, including places you have forgotten. When you visit a site, you can bring that one site’s cookies so you stay signed in.</span>`;
+      else h = `<b>${LBL[k]} · ${D[k][0]} ${esc(D[k][1])}</b><span class="s-fine">${SAMPLE[k].map(esc).join(' · ')}</span>${D.note && k === 'tabs' && src === 'arc' ? `<span class="s-fine">${esc(D.note)}</span>` : ''}<span class="s-fine">${ms.bring[k] ? 'Unpacks at once when you move in.' : 'Left sealed. It can move later.'}</span><div><button type="button" class="btn ${ms.bring[k] ? '' : 'primary'}" id="m-tog" ${ms.moved ? 'disabled' : ''}>${ms.bring[k] ? 'Leave sealed' : 'Unpack this box'}</button></div>`;
+      $('m-detail').innerHTML = h;
+      renderVisit();
+      $('m-sum').textContent = summary(); $('m-go').disabled = ms.moved || ms.asking;
+      wireM();
+    };
+    const summary = () => { const D = d(), n = Object.values(ms.bring).filter(Boolean).length; return ms.moved ? `${n} box${n === 1 ? '' : 'es'} unpacked${ms.pw && D.pw ? ` · ${sealed()} of ${D.pw} logins still sealed` : ''}${Object.keys(ms.cookies).length ? ` · cookies for ${Object.keys(ms.cookies).join(', ')}` : ''}` : `${n} box${n === 1 ? '' : 'es'} to unpack now${ms.pw && D.pw ? ' · passwords sealed, unpack on visit' : ''} · cookies stay`; };
+    const renderVisit = () => {
+      const D = d(), v = $('m-visit'), on = ms.moved && ms.pw && D.pw;
+      v.setAttribute('aria-disabled', String(!on));
+      const never = SITES.filter(x => !ms.unpacked[x[0]] && !ms.left[x[0]]);
+      let bar = '';
+      if (on && ms.at) {
+        const [host, user] = SITES.find(x => x[0] === ms.at);
+        bar = ms.unpacked[host] ? `<div class="mv-bar" role="status"><b>${U.ic('check', 14)} ${esc(host)}: login unpacked into Vault and filled.</b><span class="s-fine">${ms.cookies[host] ? 'Cookies for this site came too, so you stay signed in.' : 'Cookies stayed in ' + esc(D.n) + '.'} ${sealed()} logins still sealed.</span></div>`
+          : ms.left[host] ? `<div class="mv-bar" role="status"><b>${esc(host)}: left in the box.</b><span class="s-fine">It won’t ask again on this site. Vault can unpack it by hand.</span></div>`
+          : `<div class="mv-bar" role="group" aria-label="First visit to ${esc(host)}"><b>First visit to ${esc(host)} since moving in</b><span class="s-fine">Your ${esc(D.n)} login for ${esc(host)} (${esc(user)}) is in the sealed box.</span><label><input type="checkbox" id="m-ck1" ${ms.ckPick ? 'checked' : ''}> <span>Also bring ${esc(host)}’s cookies, so I stay signed in</span></label><div class="row"><button type="button" class="btn primary" id="m-unpack">Unpack this login</button><button type="button" class="btn" id="m-leave">Leave it sealed</button></div></div>`;
+      }
+      v.innerHTML = `<b>After moving in: visit a site</b><span class="s-fine">${on ? 'Each login unpacks the first time you visit its site, and only on your yes.' : ms.moved ? 'Passwords stayed behind, so there is nothing to unpack.' : 'Move in first; then the sites you visit unpack one at a time.'}</span><div class="mv-sites" role="group" aria-label="Sites to visit">${SITES.map(([h2]) => `<button type="button" data-site="${h2}" aria-pressed="${ms.at === h2}" class="${ms.unpacked[h2] ? 'done' : ''}" ${on ? '' : 'disabled'}>${esc(h2)}</button>`).join('')}</div>${bar}${on ? `<span class="s-fine">Still sealed, never visited since moving:</span><ul class="mv-left">${never.map(x => `<li>${esc(x[0])} · ${esc(x[2])}</li>`).join('')}<li>and ${Math.max(0, sealed() - never.length)} more</li></ul>` : ''}`;
+    };
+    const wireM = () => {
+      $('m-boxes').querySelectorAll('.s-box').forEach(b => b.addEventListener('click', () => { ms.sel = b.dataset.k; render(); $('m-boxes').querySelector(`[data-k="${ms.sel}"]`).focus(); }));
+      const t = $('m-tog'); if (t) t.addEventListener('click', () => { ms.bring[ms.sel] = !ms.bring[ms.sel]; render(); $('m-tog').focus(); });
+      const pw = $('m-pw'); if (pw) pw.addEventListener('change', () => { ms.pw = pw.checked; render(); $('m-pw').focus(); });
+      const au = $('m-auth'); if (au) au.addEventListener('click', () => { au.textContent = 'Checking…'; setTimeout(() => { ms.authed = true; ms.asking = false; ms.moved = true; ms.sel = 'done'; render(); $('m-visit').querySelector('[data-site]').focus(); }, window.hub.reduced ? 0 : 500); });
+      const sk = $('m-skip'); if (sk) sk.addEventListener('click', () => { ms.pw = false; ms.asking = false; ms.moved = true; ms.sel = 'done'; render(); });
+      $('m-visit').querySelectorAll('[data-site]').forEach(b => b.addEventListener('click', () => { ms.at = b.dataset.site; ms.ckPick = false; render(); const f = $('m-unpack') || $('m-visit').querySelector(`[data-site="${ms.at}"]`); f.focus(); }));
+      const c1 = $('m-ck1'); if (c1) c1.addEventListener('change', () => { ms.ckPick = c1.checked; });
+      const up = $('m-unpack'); if (up) up.addEventListener('click', () => { ms.unpacked[ms.at] = 1; if (ms.ckPick) ms.cookies[ms.at] = 1; render(); $('m-visit').querySelector(`[data-site="${ms.at}"]`).focus(); });
+      const lv = $('m-leave'); if (lv) lv.addEventListener('click', () => { ms.left[ms.at] = 1; render(); $('m-visit').querySelector(`[data-site="${ms.at}"]`).focus(); });
+      const r = $('m-reset'); if (r) r.addEventListener('click', () => { ms = fresh(); render(); });
+    };
+    $('m-src').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; src = b.dataset.v; ms = fresh(); if (!MV[src].pw) ms.pw = false; $('m-src').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); render(); });
+    $('m-go').addEventListener('click', () => { if (ms.pw && d().pw && !ms.authed) { ms.asking = true; render(); $('m-auth').focus(); return; } ms.moved = true; ms.sel = 'done'; render(); });
+    render();
+  }
 
   // ---------- 3 Seasons ----------
   const SE = {

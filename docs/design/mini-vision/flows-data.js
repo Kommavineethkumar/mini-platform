@@ -277,10 +277,10 @@ window.MINI_FLOWS = [
 "steps": [
 "Offer on first run or Settings",
 "pick Chrome, Brave, Edge, Arc, Vivaldi, Firefox or Safari",
-"pick items (bookmarks, history, cookies)",
+"bookmarks and history unpack at once; cookies only for sites you pick",
 "read-only preview",
-"import",
-"summary of what moved and what was skipped"
+"import; passwords stay sealed",
+"summary of what moved and what stays boxed"
 ],
 "where": "new (PARITY B13 is missing; only HTML bookmark import exists)",
 "isNew": true,
@@ -293,10 +293,10 @@ window.MINI_FLOWS = [
 "steps": [
 "Vault",
 "Import",
-"choose CSV or password-manager export",
-"preview with duplicates",
-"import into Vault",
-"file shredded prompt"
+"choose a browser or password-manager export",
+"passwords go into a sealed box (OS authentication once)",
+"each unpacks the first time you visit its site; stale ones stay boxed",
+"shred the export file"
 ],
 "where": "new (PARITY_PLAN PW6)",
 "isNew": true,
@@ -1118,14 +1118,14 @@ window.MINI_FLOWS = [
 {
 "id": "BRW-19",
 "area": "Browsing",
-"name": "Install a browser extension",
+"name": "Extensions: the v1 answer and the v2 guest",
 "steps": [
-"Extensions page",
-"Add from file or store",
-"permission review",
-"grant",
-"toolbar button",
-"For agents switch"
+"Paste or open a store link",
+"Mini says in one sentence what it does",
+"offers the built-in or a recipe for the job",
+"v2: the extension arrives as a guest",
+"four-cell card with What it can touch",
+"every grant has an end date"
 ],
 "where": "new (PARITY B14 not built on this engine path)",
 "isNew": true,
@@ -1209,7 +1209,7 @@ window.MINI_FLOWS = [
 "steps": [
 "Page menu",
 "Live walkthrough…",
-"create room, invite teammates",
+"start the walkthrough, invite teammates",
 "Share this page",
 "teammates follow",
 "remove anyone",
@@ -1617,10 +1617,10 @@ window.MINI_FLOWS = [
 "area": "Tabs, stacks, pins, history, the time ribbon, snooze and Tidy",
 "name": "Concept: Journal",
 "steps": [
-"Agent writes the sidebar as a diary of the day with chips for tabs and notes",
-"click chip opens",
-"reply in margin",
-"Everything toggle"
+"Mini drafts entries from what you did, local only",
+"each entry offers Reopen, Redo and Into a note",
+"Keep or Not this; nothing unkept stays",
+"retention on the undo ladder; private windows are gaps"
 ],
 "where": "new (direction H)",
 "isNew": true,
@@ -1631,11 +1631,11 @@ window.MINI_FLOWS = [
 "area": "Tabs, stacks, pins, history, the time ribbon, snooze and Tidy",
 "name": "Concept: Tape",
 "steps": [
-"Vertical film strip of page snapshots in stack bands",
-"scroll scrubs time",
-"hover previews in the pane behind",
-"release to go",
-"pinch for contact sheet"
+"Film of desk frames: layout, address, scroll and selection, never page content",
+"scrub with arrows or hover",
+"legend shows what is and isn't recorded",
+"Step in restores the frame",
+"fold to the time ribbon at the sidebar foot"
 ],
 "where": "new (direction I)",
 "isNew": true,
@@ -4075,10 +4075,10 @@ window.MINI_FLOWS = [
 "area": "The agent",
 "name": "Agent over Slack, Telegram, Discord",
 "steps": [
-"Pair a channel",
-"approve pairing",
-"send task from chat",
-"status and approvals mirror back"
+"Pair Slack, Telegram or Discord with a code (Connect / Don't connect)",
+"send a task from chat",
+"status and the four-cell card mirror back with the same verbs",
+"send, pay and delete open Mini or the Companion to approve"
 ],
 "where": "new (PARITY H27)",
 "isNew": true,
@@ -7738,14 +7738,14 @@ window.MINI_FLOWS = [
 {
 "id": "SET-10",
 "area": "Settings: general, appearance, quick style, privacy and system",
-"name": "Look: Classic or Liquid Glass",
+"name": "Look: Classic, Dusk or Glass",
 "steps": [
 "Appearance",
 "Look",
-"Classic (default) or Liquid Glass",
-"glass group appears only when supported"
+"Classic (default), Dusk or Glass",
+"Glass previews what this machine really gets and fogs when contrast would fail"
 ],
-"where": "ui/shell/src/pages/settings/LiquidGlass.tsx (glass parked, branch wip)",
+"where": "ui/shell/src/pages/settings/LiquidGlass.tsx (glass finished in design, branch wip)",
 "isNew": false,
 "page": "settings.html"
 },
@@ -8417,12 +8417,12 @@ window.MINI_FLOWS = [
 {
 "id": "SYN-18",
 "area": "Sync, continuity, Relay and remote environments",
-"name": "Mobile touch shell",
+"name": "Phone shell: a room is the unit",
 "steps": [
-"Open Mini under tablet or phone breakpoint",
-"touch density and safe areas apply",
-"sidebar becomes bottom sheet",
-"composer rises with keyboard"
+"Open Mini on a phone",
+"home is the Rooms miniature",
+"one pane at a time; swipe across a room's panes",
+"four-cell card and Cairn stones are native sheets"
 ],
 "where": "new (mobile § 4)",
 "isNew": true,

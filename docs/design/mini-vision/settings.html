@@ -66,7 +66,6 @@
   .mt-sw{height:78px;border-radius:12px;border:1px solid var(--hair-2);cursor:grab;display:flex;align-items:flex-end;padding:8px 10px;font-weight:650;font-size:12.5px;text-align:left;position:relative;box-shadow:0 6px 14px -8px rgba(0,0,0,.4)}
   .mt-sw[aria-pressed=true]{outline:3px solid var(--accent);outline-offset:2px}.mt-sw:active{cursor:grabbing}
   .mt-sw[data-m=paper]{background:#fbf8f1;color:#2a2620;background-image:repeating-linear-gradient(0deg,rgba(120,90,40,.07) 0 1px,transparent 1px 3px)}
-  .mt-sw.parked{background:transparent;border:1.5px dashed var(--hair-2);color:var(--muted);cursor:not-allowed;box-shadow:none}
   .mt-sw[data-m=slate]{background:#242932;color:#e8ecf3}
   .mt-sw[data-m=linen]{background:#efebe3;color:#2b2a27;background-image:repeating-linear-gradient(45deg,rgba(90,80,60,.1) 0 1px,transparent 1px 4px),repeating-linear-gradient(-45deg,rgba(90,80,60,.1) 0 1px,transparent 1px 4px)}
   .mt-photo{margin-top:16px;display:grid;grid-template-columns:auto 1fr;gap:16px;align-items:start}
@@ -93,6 +92,89 @@
   .lk-tabs{display:grid;gap:10px}.lk-row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
   .lk-set{border:1px solid var(--hair);border-radius:12px;background:var(--surface);padding:10px 12px;display:grid;gap:8px;font-size:12.5px}.lk-set h4{font:600 10.5px/1 var(--mono);letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
   .lkx{display:grid;grid-template-columns:260px 1fr;gap:18px;align-items:start}@media (max-width:900px){.lkx{grid-template-columns:1fr}}
+
+  /* 3b · glass where it's real */
+  .lk-sel{min-height:30px;padding:0 8px;border-radius:8px;border:1px solid var(--hair-2);background:var(--surface);color:var(--ink);font:inherit;font-size:12.5px}
+  .lk-get{margin:0;font-size:12.5px;color:var(--ink-2)}.lk-get b{color:var(--ink)}
+  .lk-meter{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center}
+  .lk-mbar{position:relative;height:10px;border-radius:5px;background:var(--surface-2);box-shadow:inset 0 0 0 1px var(--hair)}
+  .lk-mbar i{position:absolute;left:0;top:0;bottom:0;border-radius:5px;background:var(--ground-ink);transition:width .4s}
+  .lk-meter.low .lk-mbar i{background:light-dark(#b3261e,#ff8a80)}
+  .lk-mneed{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--ink);left:calc(3.5 / 19 * 100%)}
+  .lk-meter.low #lk-mtxt{color:light-dark(#b3261e,#ff8a80);font-weight:700}
+  .lk-row input[type=range]{flex:1;min-width:90px}
+  .lk-win[data-look=glass]{--lb:transparent;--ls:transparent;--li:#15161b;--lm:#3b3e48;--lh:rgba(255,255,255,.45);--la:#2f6fe4;--ga:.3;--gb:12px;background:var(--wall);transition:background .6s}
+  .lk-win[data-wp=calm]{--wall:linear-gradient(160deg,#cfe0f5,#e9d8ef 60%,#f6e6d4)}
+  .lk-win[data-wp=busy]{--wall:repeating-linear-gradient(115deg,#1d2a44 0 18px,#f2c14e 18px 30px,#e8eef7 30px 44px,#7a2e4a 44px 58px)}
+  .lk-win[data-wp=night]{--wall:radial-gradient(circle at 18% 30%,#ffcf6b 0 5%,transparent 6%),radial-gradient(circle at 12% 70%,#6bd3ff 0 4%,transparent 5%),radial-gradient(circle at 60% 20%,#ff7ab0 0 4%,transparent 5%),linear-gradient(180deg,#0e1424,#2a1d3a)}
+  .lk-win[data-look=glass] .lk-side,.lk-win[data-look=glass] .lk-band{background:rgba(255,255,255,var(--ga));-webkit-backdrop-filter:blur(var(--gb)) saturate(1.6);backdrop-filter:blur(var(--gb)) saturate(1.6);border-color:rgba(255,255,255,.5)}
+  .lk-win[data-look=glass][data-mat=glass] .lk-side{margin:8px 0 8px 8px;border-radius:14px;border:1px solid rgba(255,255,255,.7);box-shadow:inset 0 1px 0 rgba(255,255,255,.9),0 8px 24px -12px rgba(0,0,0,.4)}
+  .lk-win[data-look=glass][data-mat=mica] .lk-side,.lk-win[data-look=glass][data-mat=mica] .lk-band,.lk-win[data-look=glass][data-mat=solid] .lk-side,.lk-win[data-look=glass][data-mat=solid] .lk-band{background:var(--tint);-webkit-backdrop-filter:none;backdrop-filter:none}
+  .lk-win[data-look=glass][data-mat=mica] .lk-main,.lk-win[data-look=glass][data-mat=solid] .lk-main{background:var(--tint)}
+  .lk-win[data-look=glass] .lk-card{background:rgba(255,255,255,.9);border-color:rgba(0,0,0,.08)}
+  .lk-win[data-look=glass] .lk-band span.c{background:rgba(255,255,255,.5)}
+  .lk-badge{position:absolute;right:10px;bottom:10px;z-index:2;font:600 10.5px/1 var(--mono);letter-spacing:.04em;padding:5px 8px;border-radius:6px;background:rgba(20,22,28,.82);color:#fff}
+
+  /* 7 · hand-off thread */
+  .ho{padding:14px 16px;display:grid;gap:12px;font-size:13px}
+  .ho-top{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center}.ho-top .hint{font-size:12px;color:var(--muted)}
+  .ho-map{display:grid;grid-template-columns:150px minmax(0,1fr);gap:8px 0;align-items:stretch}
+  .ho-mac{grid-row:1/span 9;border:1px solid var(--hair-2);border-radius:12px;background:var(--surface-2);padding:10px;display:grid;gap:4px;align-content:center;font-size:12.5px}.ho-mac b{font-size:13px}
+  .ho-dev{display:grid;grid-template-columns:minmax(40px,1fr) minmax(0,220px);align-items:center}
+  .ho-th{position:relative;height:34px;display:flex;justify-content:flex-end;align-items:center;gap:4px;padding:0 8px}
+  .ho-th::before{content:"";position:absolute;left:0;right:0;top:50%;border-top:2px solid var(--accent);opacity:.55}
+  .ho-dev.off .ho-th::before{border-top-style:dashed;border-color:var(--hair-2);opacity:1}
+  .ho-dev.sel .ho-th::before{opacity:1;border-top-width:3px}
+  .ho-b{position:relative;z-index:1;width:20px;height:16px;border-radius:50% 50% 46% 46%/58% 58% 42% 42%;border:1px solid var(--hair-2);background:var(--surface);cursor:pointer;padding:0;box-shadow:0 2px 4px -2px rgba(0,0,0,.4);transition:transform .9s cubic-bezier(.3,.7,.2,1)}
+  .ho-b.wait{background:var(--accent);border-color:var(--accent)}.ho-b.done{background:transparent;border-style:dashed}
+  .ho-b[aria-pressed=true]{outline:2px solid var(--ink);outline-offset:2px}
+  .ho-b.fly{transform:translateX(-260px)}
+  .ho-card{border:1px solid var(--hair);border-radius:10px;background:var(--surface);padding:7px 10px;display:grid;gap:3px;font-size:12px}
+  .ho-card b{font-size:12.5px}.ho-card .r{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;justify-content:space-between}.ho-card .btn{min-height:26px;padding:0 9px;font-size:11.5px}
+  .ho-dev.off .ho-card{opacity:.6}
+  .ho-draft{border:1.5px dashed var(--wild);border-radius:12px;padding:10px 12px;background:var(--wild-wash);display:grid;gap:8px}
+  .ho-draft .r{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  .ho-draft select,.ho-draft input[type=text]{min-height:30px;padding:0 8px;border-radius:8px;border:1px solid var(--hair-2);background:var(--surface);color:var(--ink);font:inherit;font-size:12.5px}
+  .ho-draft input[type=text]{flex:1 1 220px}
+  .ho-list{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+  .ho-list li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;align-items:center;padding:7px 10px;border-radius:9px;border:1px solid var(--hair);background:var(--surface)}
+  .ho-list li.sel{border-color:var(--accent);background:var(--accent-wash)}.ho-list li.done{opacity:.6}
+  .ho-list small{display:block;color:var(--muted);font-size:11.5px}.ho-list .btn{min-height:26px;padding:0 9px;font-size:11.5px}
+  .ho-msg{margin:0;min-height:1.4em;font-size:12.5px;color:var(--ink-2)}.ho-msg .btn{min-height:26px;padding:0 9px;font-size:11.5px;margin-left:6px}
+  @media (max-width:620px){.ho-map{grid-template-columns:1fr}.ho-mac{grid-row:auto}.ho-dev{grid-template-columns:minmax(30px,.5fr) minmax(0,1fr)}}
+
+  /* 8 · hyper key and shortcuts */
+  .hy{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:18px;align-items:start}@media (max-width:900px){.hy{grid-template-columns:1fr}}
+  .hy-pad{padding:12px 14px;display:grid;gap:10px;font-size:13px}
+  .hy-row{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:space-between}
+  .hy-lab{font:600 10.5px/1 var(--mono);letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
+  .hy-in{flex:1 1 180px;min-height:32px;padding:0 10px;border-radius:8px;border:1px solid var(--hair-2);background:var(--surface);color:var(--ink);font:inherit;font-size:13px}
+  .hy-note{margin:0;font-size:12px;color:var(--ink-2);padding:8px 10px;border-radius:9px;background:var(--surface-2)}
+  .hy-tw{overflow-x:auto}.hy-t{width:100%;border-collapse:collapse;font-size:12.5px}
+  .hy-t th,.hy-t td{padding:6px 6px;border-bottom:1px solid var(--hair);text-align:left;vertical-align:middle}
+  .hy-t thead th{font:600 10px/1 var(--mono);letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
+  .hy-t .grp td{font:600 10.5px/1 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted);background:var(--surface-2)}
+  .hy-t .btn{min-height:26px;padding:0 9px;font-size:11.5px}
+  .hy-t tr.rec td{background:var(--accent-wash)}
+  .hy-cap{display:inline-flex;align-items:center;min-height:28px;min-width:130px;padding:0 8px;border-radius:8px;border:2px solid var(--accent);background:var(--surface);color:var(--ink);font:12px var(--mono)}
+  .hy-conf{display:grid;gap:8px;font-size:12.5px}.hy-conf:empty{display:none}
+  .hy-conf>div{padding:10px 12px;border-radius:10px;border:1px solid var(--hair-2);background:var(--surface)}
+  .hy-conf .warn{border-color:light-dark(#9a5b00,#f2b84b);background:light-dark(rgba(214,128,0,.1),rgba(242,184,75,.12))}
+  .hy-conf .r{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.hy-conf .btn{min-height:28px;font-size:12px}
+  .hy-side{display:grid;gap:10px}
+  .hy-m{display:flex;gap:8px;padding:10px;min-height:200px;font-size:12px}
+  .hy-mm{flex:1;display:grid;gap:8px;grid-template-rows:auto 1fr;min-width:0}
+  .hy-part{position:relative;border:1px solid var(--hair-2);border-radius:8px;background:var(--surface);padding:8px;color:var(--ink-2)}
+  .hy-rooms{width:72px;flex:none}
+  .hy-band{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:6px 8px}.hy-band .hy-part{padding:2px 8px;border-radius:99px}.hy-mic{margin-left:auto}
+  .hy-panes{display:grid;grid-template-columns:1fr 1fr;gap:8px}.hy-panes .hy-part{min-height:90px}
+  .hy-ag{border-color:var(--wild)}
+  .hy-ks{position:absolute;z-index:2;right:4px;top:-9px;display:flex;flex-wrap:wrap;gap:3px;justify-content:flex-end;max-width:calc(100% - 8px)}
+  .hy-k{font:600 10.5px/1.4 var(--mono);padding:1px 6px;border-radius:6px;background:var(--accent);color:var(--on-accent);white-space:nowrap;box-shadow:0 2px 6px -2px rgba(0,0,0,.4)}
+  .hy-map.lit .hy-part{border-color:var(--accent)}
+  .hy-hold{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center}
+  #hy-hold[aria-pressed=true]{background:var(--accent);color:var(--on-accent);border-color:transparent}
+  .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 
   /* 4 · accessibility preview */
   .ax{display:grid;grid-template-columns:270px 1fr;gap:18px;align-items:start}@media (max-width:900px){.ax{grid-template-columns:1fr}}
@@ -151,7 +233,7 @@
   <div class="page-head">
     <div class="eyebrow">Area &middot; Settings, looks and continuity</div>
     <h1>Settings that come to you</h1>
-    <p class="lede">143 settings is too many to browse and too few to ignore. These concepts take settings to the thing you are pointing at, make looks physical, make failures arrive already mended, show what Mini kept, and leave carrying your work between devices to Cairn on the phone.</p>
+    <p class="lede">143 settings is too many to browse and too few to ignore. These concepts take settings to the thing you are pointing at, make looks physical, make failures arrive already mended, show what Mini kept, give Cairn&rsquo;s stones a visible thread between your devices, and open a Hyper layer of keys you can see.</p>
   </div>
   <nav class="toc" aria-label="Concepts"></nav>
 
@@ -199,7 +281,7 @@
   <!-- 2 -->
   <section class="concept" id="materials">
     <div class="concept-head"><h2>Materials, not themes</h2><span class="tag wild">Wild</span></div>
-    <p class="sub">Quick Style as a tray of physical swatches. Drag paper, slate or linen onto the window (Glass is shown as parked, not offered), or drop a photo and let Mini derive a theme that has been checked for contrast before it applies.</p>
+    <p class="sub">Quick Style as a tray of physical swatches. Drag paper, slate or linen onto the window, or drop a photo and let Mini derive a theme that has been checked for contrast before it applies.</p>
     <div class="stage">
       <div class="mt">
         <div class="mt-win cwin" id="mt-win" data-mat="paper" aria-label="Preview window">
@@ -210,11 +292,10 @@
           <h3>Drag onto the window</h3>
           <div class="mt-swg">
             <button type="button" class="mt-sw" data-m="paper" draggable="true" aria-pressed="true">Paper</button>
-            <button type="button" class="mt-sw parked" disabled aria-disabled="true" title="Parked: it needs real vibrancy, which only some platforms have">Glass · parked</button>
             <button type="button" class="mt-sw" data-m="slate" draggable="true" aria-pressed="false">Slate</button>
             <button type="button" class="mt-sw" data-m="linen" draggable="true" aria-pressed="false">Linen</button>
           </div>
-          <p class="hint" style="font-size:12px;color:var(--muted)">Or press a swatch. Glass is parked until the platform support is real: see What to cut in the design language.</p>
+          <p class="hint" style="font-size:12px;color:var(--muted)">Or press a swatch. Glass is a look, not a material: it lives under <a href="#looks">Look</a>, where it previews what this machine can draw.</p>
         </div>
       </div>
       <div class="card mt-photo" style="margin-top:18px">
@@ -229,26 +310,38 @@
       <div><h4>Who it's for</h4><p>People who want Mini to feel like a place, not a set of hex values, and anyone who tires of choosing between Light and Dark.</p></div>
       <div><h4>Why it surprises</h4><p>You pick a thing and put it on the window. A photo becomes a whole theme in one drop, and the check runs first: Mini shows each pair it nudged and why.</p></div>
       <div><h4>Open app &amp; split panes</h4><p>A material colours Mini's chrome: sidebar, band, pane frames. App content keeps tokens and the accent, so every pane stays legible. A pane's per-app accent still overrides.</p></div>
-      <div><h4>Trade-offs</h4><ul><li>Textures cost paint; Glass is parked because it needs real blur</li><li>Contrast fixes can mute a photo's colour</li><li>Materials are a second axis beside Light and Dark</li></ul></div>
+      <div><h4>Trade-offs</h4><ul><li>Textures cost paint; see-through Glass is a look of its own because it needs real blur</li><li>Contrast fixes can mute a photo's colour</li><li>Materials are a second axis beside Light and Dark</li></ul></div>
       <div><h4>Build cost</h4><p><span class="cost">L</span> Material tokens, a validated derivation, texture assets and per-material fallbacks.</p></div>
-      <div><h4>Platforms</h4><p>Paper, slate and linen look the same everywhere. Glass is parked (real vibrancy only on macOS 26, Mica on some Windows machines, solid on Linux). Drag and drop uses HTML5 events with a click fallback for touch.</p></div>
+      <div><h4>Platforms</h4><p>Paper, slate and linen look the same everywhere; Glass, which differs per machine, is under <a href="#looks">Look</a>. Drag and drop uses HTML5 events with a click fallback for touch.</p></div>
     </div>
   </section>
 
   <!-- 3 -->
   <section class="concept" id="looks">
-    <div class="concept-head"><h2>Look: Classic and Dusk</h2><span class="tag grounded">Grounded</span></div>
-    <p class="sub">Dusk as a full alternative look: it changes structure, not only colour. Its sidebar is the same Rooms miniature as Classic, drawn as a rail. Liquid Glass is parked and shown as parked, never offered as a choice.</p>
+    <div class="concept-head"><h2>Look: Classic, Dusk and Glass</h2><span class="tag wild">Wild</span></div>
+    <p class="sub">Three looks, one choice. Dusk changes structure, not only colour. Glass is a normal choice too, but it only promises what this machine can draw: the preview shows true glass on macOS 26, the frosted sidebar on older macOS, Mica on Windows 11 and a tinted solid everywhere else, and labels which. And glass fogs: when text over a busy wallpaper would fall below 4.5:1 it thickens by itself, and the meter shows the ratio as it happens. Pick Glass, then try the busy wallpaper or the slideshow.</p>
     <div class="stage">
       <div class="lkx">
         <div class="lk-tabs">
           <div class="lk-set"><h4>Appearance › Look</h4>
-            <div class="lk-row"><span>Look</span><div class="seg" id="lk-seg" role="group" aria-label="Look"><button type="button" data-l="classic" aria-pressed="true">Classic</button><button type="button" data-l="dusk" aria-pressed="false">Dusk</button><button type="button" disabled aria-disabled="true" title="Parked: see What to cut in the design language">Glass · parked</button></div></div>
+            <div class="lk-row"><span>Look</span><div class="seg" id="lk-seg" role="group" aria-label="Look"><button type="button" data-l="classic" aria-pressed="true">Classic</button><button type="button" data-l="dusk" aria-pressed="false">Dusk</button><button type="button" data-l="glass" aria-pressed="false">Glass</button></div></div>
             <p id="lk-why" style="margin:0;font-size:12px;color:var(--muted)" aria-live="polite">Classic is the default.</p>
+          </div>
+          <div class="lk-set"><h4>Glass on this machine</h4>
+            <div class="lk-row"><label for="lk-os">This machine</label><select id="lk-os" class="lk-sel"><option value="mac26">macOS 26</option><option value="mac14">macOS 14</option><option value="win11">Windows 11</option><option value="win10">Windows 10</option><option value="linux">Linux (GNOME)</option></select></div>
+            <p class="lk-get" id="lk-get" aria-live="polite"></p>
+            <div class="lk-row"><span>Wallpaper</span><div class="seg" id="lk-wp" role="group" aria-label="Wallpaper"><button type="button" data-w="calm" aria-pressed="true">Calm</button><button type="button" data-w="busy" aria-pressed="false">Busy</button><button type="button" data-w="show" aria-pressed="false">Slideshow</button></div></div>
+            <button type="button" class="btn" id="lk-next" hidden>Next picture</button>
+            <label class="tg"><input type="checkbox" id="lk-rt"> Reduce transparency (system setting)</label>
+            <div class="lk-meter" id="lk-meter" role="meter" aria-label="Sidebar text contrast" aria-valuemin="1" aria-valuemax="21" aria-valuenow="7"><div class="lk-mbar"><i id="lk-mfill"></i><b class="lk-mneed" aria-hidden="true"></b></div><span id="lk-mtxt" class="mono"></span></div>
+            <div class="lk-row"><label for="lk-fog">Fog</label><input type="range" id="lk-fog" min="0" max="100" value="0"><output id="lk-fogo" class="mono" for="lk-fog">0</output></div>
+            <label class="tg"><input type="checkbox" id="lk-auto" checked> Thicken by itself when text would get hard to read</label>
+            <p id="lk-fogmsg" style="margin:0;font-size:12px;color:var(--ink-2)" role="status"></p>
           </div>
           <div class="lk-set"><h4>Dusk changes</h4><ul style="margin:0;padding-left:18px;color:var(--ink-2)"><li>Sidebar becomes a floating rail of Rooms miniatures</li><li>Top band becomes a pill</li><li>Plum ground with a teal accent, in both themes. Never amber: amber means waiting for you</li></ul></div>
         </div>
-        <div class="lk-win" id="lk-win" data-look="classic" aria-label="Preview window">
+        <div class="lk-win" id="lk-win" data-look="classic" data-wp="calm" aria-label="Preview window">
+          <span class="lk-badge" id="lk-badge" hidden></span>
           <div class="lk-side" aria-label="Sidebar: rooms"><div class="on" title="Room: Weekly plan"><i></i>Weekly plan</div><div title="Room: Docs"><i></i>Docs</div><div title="Room: Release"><i></i>Release</div><div title="Room: Mail"><i></i>Mail</div></div>
           <div class="lk-main"><div class="lk-band"><strong>Notes</strong><span class="sp"><span class="c">Search ⌘K</span><span class="c">● Relay · 1</span></span></div>
             <div class="lk-body"><div class="lk-card"><strong>Weekly plan</strong><p>Pairing copy for Relay. Dusk rail review on Tuesday.</p></div><div class="lk-card"><strong>Agent run 14</strong><p>Checking contrast at 200 % text.</p></div></div></div>
@@ -256,12 +349,14 @@
       </div>
     </div>
     <div class="rationale">
-      <div><h4>Who it's for</h4><p>People who want a whole different feel, not another accent colour, and the team that has to say what a theme pack may change.</p></div>
-      <div><h4>Why it surprises</h4><p>A look reaches structure. Dusk swaps the sidebar for a rail of Rooms and lifts the band into a pill, and keeps the signal colours (blue you, orange agent, violet guest, amber waiting) for their jobs. Glass is parked and says so.</p></div>
-      <div><h4>Open app &amp; split panes</h4><p>The rail shows the rooms as small diagrams of their splits, current one on top; split panes keep their own headers.</p></div>
-      <div><h4>Trade-offs</h4><ul><li>Layout-changing packs can break muscle memory: ship a "Back to Classic" in Quick Style</li><li>Glass is parked; it must pass the contrast check and have real platform support to return</li></ul></div>
-      <div><h4>Build cost</h4><p><span class="cost">M</span> Pack schema gains a layout block for sidebar mode and band shape; Glass stays parked.</p></div>
-      <div><h4>Platforms</h4><p>Dusk works everywhere because it uses plain CSS. Glass is parked (macOS 26 only, Mica on some Windows, solid on Linux).</p></div>
+      <div><h4>Who it's for</h4><p>People who want a whole different feel, not another accent colour; people on older or non-Mac machines who were tired of screenshots promising a look their computer can&rsquo;t draw; and anyone whose wallpaper is a photo.</p></div>
+      <div><h4>Why it surprises</h4><p>A look that tells the truth about your machine, and glass that notices it is getting hard to read and fogs up by itself, with the ratio on screen while it does.</p></div>
+      <div><h4>Why nobody has this</h4><p>macOS 26&rsquo;s Liquid Glass and Windows 11&rsquo;s Mica are each one platform&rsquo;s material, and themes elsewhere fake them with a screenshot. None previews what this particular machine will draw, and none raises its own opacity when text over the wallpaper drops below a contrast ratio.</p></div>
+      <div><h4>Why it was parked, and how this answers it</h4><p>Parked for promising what most machines can&rsquo;t get; now the choice previews exactly this machine&rsquo;s result (glass, frosted, Mica or a tinted solid, labelled), and fog keeps text at 4.5:1 or better wherever it is see-through.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>Glass and fog apply to Mini&rsquo;s chrome (sidebar, band, pane frames); pane content stays on solid surfaces, so a document is never read through glass. Each pane frame fogs on its own over its own patch of wallpaper.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Real blur costs battery: on battery saver glass turns to a tinted solid and says so</li><li>Fog is measured on the busiest spot behind the sidebar, so it can thicken more than a calm corner needs</li><li>Layout-changing looks can break muscle memory: Quick Style keeps a &ldquo;Back to Classic&rdquo;</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">M</span> Pack schema gains a layout block (Dusk) and a material block (Glass) with per-platform fallbacks; fog samples the wallpaper behind the sidebar at low resolution once a second.</p></div>
+      <div><h4>Platforms</h4><p>macOS 26: Liquid Glass. macOS 14 and 15: the system sidebar vibrancy, without refraction. Windows 11: Mica, sampled from the wallpaper, not see-through. Windows 10 and Linux: a solid tinted from the wallpaper. Reduce transparency always wins and turns every case solid.</p></div>
     </div>
   </section>
 
@@ -351,15 +446,80 @@
     </div>
   </section>
 
-  <!-- 7 parked -->
+  <!-- 7 -->
   <section class="concept" id="handoff">
-    <div class="concept-head"><h2>Hand-off: a visible thread</h2><span class="pill">Parked</span></div>
-    <p class="sub"><b>Parked. Superseded by <a href="mobile.html#cairn">mobile.html#cairn</a> (Cairn).</b> The visible thread needed a phone host that the repo does not have; Cairn is a two-line stone: when you leave a pane or close the laptop, Mini drafts it (where you were, what you were about to do), and it reaches your other device only once you keep it, with one press on the draft or automatically if you turned on &ldquo;Keep my stones&rdquo;. You can correct it (&ldquo;Not what I was doing&rdquo;), give it a trigger (&ldquo;bring this back when Priya replies&rdquo;, &ldquo;at 9 tomorrow&rdquo;), and it dissolves when acted on. Mini never sends a stone you didn&rsquo;t keep. It needs only the Remote companion. The reason it is parked is on <a href="language.html#cut">What to cut</a>; its flows are still in the player below.</p>
+    <div class="concept-head"><h2>Hand-off: a visible thread</h2><span class="tag grounded">Grounded</span></div>
+    <p class="sub">Cairn&rsquo;s home in Settings. The thread is the path your kept stones took between devices: here you see each device, each stone that travelled and where it waits, and you decide where a trigger may ring. A draft stone stays on this Mac until you keep it; keep it and watch it travel. Revoke a device and its thread is cut. The stones themselves are designed on the phone page: <a href="mobile.html#cairn">Cairn</a>.</p>
+    <div class="stage">
+      <div class="win cwin">
+        <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">Settings › Devices › Hand-off</span></div>
+        <div class="ho" id="ho">
+          <div class="ho-top"><label class="tg"><input type="checkbox" id="ho-keep"> Keep my stones</label><span class="hint" id="ho-keepn"></span></div>
+          <div class="ho-map" id="ho-map" role="group" aria-label="This Mac, your devices and the stones that reached them"></div>
+          <div class="ho-draft" id="ho-draft" role="group" aria-label="Draft stone on this Mac"></div>
+          <ul class="ho-list" id="ho-list" aria-label="Stones that travelled"></ul>
+          <p class="ho-msg" id="ho-msg" role="status"></p>
+          <p class="hint" style="margin:0">Private windows never draft a stone. Mini never sends a stone you didn&rsquo;t keep.</p>
+        </div>
+      </div>
+    </div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>People with a phone, a tablet and a work PC who want to know what of theirs is out there, and to cut a lost device off in one press.</p></div>
+      <div><h4>Why it surprises</h4><p>Continuity usually happens invisibly. Here it leaves a trail you can read: each stone is a bead on the thread to the device that holds it, and a draft visibly stays home until you keep it.</p></div>
+      <div><h4>Why nobody has this</h4><p>Apple&rsquo;s Handoff and Chrome&rsquo;s tab sync have a device list and a switch; neither shows what actually went to which device, lets a device be the only place a trigger may ring, or keeps drafts at home by default.</p></div>
+      <div><h4>Why it was parked, and how this answers it</h4><p>Parked because the thread needed a phone host and Cairn superseded it; now it is Cairn&rsquo;s settings: the thread draws only stones you kept, over the Remote companion that already exists, so it needs no new host.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>A stone is drafted per pane when you leave it, so a split room can leave two; each names its pane. Keeping one never sends the others.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>&ldquo;Keep my stones&rdquo; is off by default, so most stones need a press</li><li>Revoking takes effect on the device&rsquo;s next connection; until then it holds what it already had, and the row says so</li><li>Kept stones are end-to-end encrypted through Relay; the relay sees sizes and times, not words</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">S</span> A Settings page over the paired-devices list and the stone log the Companion already keeps.</p></div>
+      <div><h4>Platforms</h4><p>Same on macOS, Windows and Linux; phones and tablets reach it through the Remote companion. Reduced motion places a kept stone at its device without the travel.</p></div>
+    </div>
+  </section>
+
+  <!-- 8 -->
+  <section class="concept" id="hyper">
+    <div class="concept-head"><h2>Hyper key and the Shortcuts page</h2><span class="tag wild">Wild</span></div>
+    <p class="sub">A Shortcuts page built from the bar&rsquo;s own action catalog, so anything you can search for has a key you can set. Turn Caps Lock into Hyper (⌃⌥⇧⌘ at once) and a layer of chords opens that almost nothing else uses. Record a chord and its conflict is resolved while you press it. Hold Hyper (Caps Lock, or press and hold the button) and every Hyper chord lights up on a map of this window, on the thing it acts on.</p>
+    <div class="stage">
+      <div class="hy">
+        <div class="win hy-set">
+          <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">Settings › Shortcuts</span></div>
+          <div class="hy-pad">
+            <div class="hy-row"><label for="hy-q" class="hy-lab">Find an action</label><input id="hy-q" class="hy-in" type="search" placeholder="e.g. pane, agent, room"></div>
+            <div class="hy-row"><label class="tg"><input type="checkbox" id="hy-on"> Caps Lock is Hyper (⌃⌥⇧⌘)</label><div class="seg" id="hy-os" role="group" aria-label="Show for"><button type="button" data-os="mac" aria-pressed="true">macOS</button><button type="button" data-os="win" aria-pressed="false">Windows</button><button type="button" data-os="linux" aria-pressed="false">Linux</button></div></div>
+            <p class="hy-note" id="hy-note"></p>
+            <div class="hy-tw"><table class="hy-t" aria-label="Actions from the bar's catalog"><thead><tr><th scope="col">Action</th><th scope="col">Chord</th><th scope="col">Hyper</th><th scope="col"><span class="sr">Record</span></th></tr></thead><tbody id="hy-rows"></tbody></table></div>
+            <div class="hy-conf" id="hy-conf" role="status" aria-live="polite"></div>
+          </div>
+        </div>
+        <div class="hy-side">
+          <div class="win hy-map" id="hy-map" aria-label="Map of the current window">
+            <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">Weekly plan</span></div>
+            <div class="hy-m">
+              <div class="hy-part hy-rooms" data-at="rooms">Rooms</div>
+              <div class="hy-mm"><div class="hy-part hy-band" data-at="band">Search the bar<span class="hy-part hy-mic" data-at="mic">Mic</span><span class="hy-part hy-qs" data-at="qs">Style</span></div>
+                <div class="hy-panes"><div class="hy-part" data-at="p1">Notes · pane 1</div><div class="hy-part hy-ag" data-at="p2">Agent · pane 2</div></div></div>
+            </div>
+          </div>
+          <div class="hy-hold"><button type="button" class="btn" id="hy-hold" aria-pressed="false" aria-describedby="hy-holdn">Hold Hyper</button><label class="tg"><input type="checkbox" id="hy-lit"> Keep the map lit</label></div>
+          <p class="hint" id="hy-holdn" role="status">Press and hold the button, or hold Caps Lock while this area has focus.</p>
+        </div>
+      </div>
+    </div>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>Keyboard people who ran out of free chords years ago, and everyone else who has never seen a list of what Mini&rsquo;s keys are.</p></div>
+      <div><h4>Why it surprises</h4><p>Holding one key turns the window into its own cheat sheet: each chord appears on the part it moves. And a conflict is fixed in the moment you press the keys, not discovered a week later.</p></div>
+      <div><h4>Why nobody has this</h4><p>Hyper exists today through Karabiner-Elements, Hyperkey or AutoHotkey scripts, outside the app and with no map; VS Code&rsquo;s keybinding editor lists conflicts but never shows them on the window. No browser ships a Hyper layer of its own.</p></div>
+      <div><h4>Why it was parked, and how this answers it</h4><p>Kept as research because each OS needs something different to read Caps Lock; now the page says exactly what each OS needs (Input Monitoring, a keyboard hook, an XKB option or the GlobalShortcuts portal) and works without Hyper when that isn&rsquo;t granted.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>The map is the current window, so pane chords land on the panes you have; in a three-pane room Hyper+3 appears. Apps add their own actions to the catalog and the page lists them under the app.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Caps Lock users lose caps; a tap alone can still toggle it, or send Escape</li><li>Mini never changes another app&rsquo;s keys, so some conflicts can only be explained, not fixed</li><li>Holding ⌥ is never used here: it belongs to Copy as call</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">M</span> The catalog already exists for the bar; add a binding store, per-OS capture (event tap, hook, portal) and the map overlay.</p></div>
+      <div><h4>Platforms</h4><p>macOS: Input Monitoring, asked once. Windows: a keyboard hook, no admin; ⌘ is the Windows key. Linux: XKB on X11, the GlobalShortcuts portal on Wayland, in-window only without it. The page shows each platform&rsquo;s own key names.</p></div>
+    </div>
   </section>
 
   <section class="concept" id="flows">
     <div class="concept-head"><h2>Every flow on this page</h2></div>
-    <p class="sub">104 flows, Hand-off's included (parked): settings, Quick Style, accessibility, privacy, Relay and remote environments, updates, and every error, offline, empty, crash and policy-blocked state. Pick one and step through it.</p>
+    <p class="sub">104 flows, Hand-off's included: settings, Quick Style, accessibility, privacy, Relay and remote environments, updates, and every error, offline, empty, crash and policy-blocked state. Pick one and step through it.</p>
     <div id="flows-mount"></div>
   </section>
 
@@ -507,12 +667,53 @@ const seg = (root, attr, fn) => { root.addEventListener('click', ev => { const b
   dz.addEventListener('drop', ev => { ev.preventDefault(); dz.classList.remove('over'); fromFile(ev.dataTransfer.files && ev.dataTransfer.files[0]); });
 }
 
-// ---------------------------------------------------------------- 3 · looks
+// ---------------------------------------------------------------- 3 · looks: Classic, Dusk and Glass where it's real
 {
-  const win = $('#lk-win'), why = $('#lk-why'); let look = 'classic';
-  const sync = () => { win.dataset.look = look; $$('#lk-seg button[data-l]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.l === look))); };
-  seg($('#lk-seg'), 'l', v => { look = v; why.textContent = v === 'dusk' ? 'Dusk: a rail of Rooms, a floating band, plum with a teal accent. No amber: amber is for “waiting for you”.' : 'Classic is the default.'; sync(); });
-  sync();
+  const win = $('#lk-win'), why = $('#lk-why'), osSel = $('#lk-os'), fog = $('#lk-fog'), fogO = $('#lk-fogo'), auto = $('#lk-auto'), rt = $('#lk-rt'), meter = $('#lk-meter'), next = $('#lk-next');
+  let look = 'classic', wp = 'calm', show = 0, fogV = 0;
+  const h2r = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+  const mix = (a, b, t) => { const x = h2r(a), y = h2r(b); return '#' + x.map((v, i) => Math.round(v + (y[i] - v) * t).toString(16).padStart(2, '0')).join(''); };
+  const lum = h => { const [r, g, b] = h2r(h).map(v => { v /= 255; return v <= .03928 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); }); return .2126 * r + .7152 * g + .0722 * b; };
+  const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + .05) / (Math.min(x, y) + .05); };
+  const WP = { calm: { n: 'calm gradient', dark: '#c9d6ea', avg: '#e2dcea' }, busy: { n: 'busy stripes', dark: '#1d2a44', avg: '#8c8a8e' }, night: { n: 'night city', dark: '#0e1424', avg: '#2a2338' } };
+  const SHOW = ['calm', 'busy', 'night'];
+  const MAT = { mac26: ['glass', 'True glass', 'Liquid Glass: live blur and refraction of what is behind the window.'], mac14: ['frosted', 'Frosted', 'the frosted sidebar macOS has had for years: live blur, no refraction.'], win11: ['mica', 'Mica', 'Mica: a tint sampled from your wallpaper. Not see-through, so nothing behind can hurt the text.'], win10: ['solid', 'Tinted solid', 'a solid tinted from your wallpaper. Windows 10 can&rsquo;t give apps glass that stays on when the window is inactive.'], linux: ['solid', 'Tinted solid', 'a solid tinted from your wallpaper. GNOME doesn&rsquo;t share blur with apps.'] };
+  const INK = '#15161b', NEED = 4.5, OSNAME = { mac26: 'macOS 26', mac14: 'macOS 14', win11: 'Windows 11', win10: 'Windows 10', linux: 'Linux (GNOME)' };
+  const curWp = () => wp === 'show' ? SHOW[show % 3] : wp;
+  const mat = () => rt.checked ? 'solid' : MAT[osSel.value][0];
+  const seeThrough = () => look === 'glass' && (mat() === 'glass' || mat() === 'frosted');
+  const layer = f => ({ a: .28 + f * .0062, b: 10 + f * .3 });
+  const bgAt = f => { const w = WP[curWp()], L = layer(f); return mix(mix(w.dark, w.avg, Math.min(1, L.b / 48)), '#ffffff', L.a); };
+  const tint = () => mix(WP[curWp()].avg, mat() === 'mica' ? '#f3f3f3' : '#ffffff', mat() === 'mica' ? .82 : .9);
+  const needFog = () => { for (let f = 0; f <= 100; f += 2) if (ratio(INK, bgAt(f)) >= NEED) return f; return 100; };
+  const draw = () => {
+    if (seeThrough() && auto.checked) fogV = needFog();
+    const m = mat(), w = WP[curWp()], L = layer(fogV), r = look === 'glass' ? ratio(INK, seeThrough() ? bgAt(fogV) : tint()) : 0;
+    win.dataset.look = look; win.dataset.wp = curWp(); win.dataset.mat = m;
+    win.style.setProperty('--ga', L.a.toFixed(3)); win.style.setProperty('--gb', L.b.toFixed(0) + 'px'); win.style.setProperty('--tint', tint());
+    $$('#lk-seg button[data-l]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.l === look)));
+    $$('#lk-wp button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.w === wp)));
+    next.hidden = wp !== 'show';
+    const lab = rt.checked ? ['solid', 'Tinted solid', 'a tinted solid, because Reduce transparency is on. It always wins.'] : MAT[osSel.value];
+    $('#lk-get').innerHTML = `Here you get: <b>${lab[1]}</b>, ${lab[2]}`;
+    const badge = $('#lk-badge'); badge.hidden = look !== 'glass'; badge.textContent = lab[1] + ' · ' + OSNAME[osSel.value];
+    fog.value = String(fogV); fogO.textContent = String(fogV); fog.disabled = !seeThrough(); auto.disabled = !seeThrough();
+    const low = look === 'glass' && r < NEED;
+    meter.classList.toggle('low', low); meter.setAttribute('aria-valuenow', look === 'glass' ? r.toFixed(1) : '0');
+    meter.setAttribute('aria-valuetext', look === 'glass' ? `${r.toFixed(1)} to 1, needs ${NEED} to 1` : 'Only Glass is measured');
+    $('#lk-mfill').style.width = look === 'glass' ? Math.min(100, (r - 1) / 19 * 100).toFixed(1) + '%' : '0%';
+    $('#lk-mtxt').textContent = look === 'glass' ? `${r.toFixed(1)}:1 · needs ${NEED}:1` : 'Glass only';
+    $('#lk-fogmsg').textContent = look !== 'glass' ? 'Pick Glass to measure the sidebar text against the wallpaper.' : !seeThrough() ? `${lab[1]} is opaque, so fog has nothing to fix here. Sidebar text is ${r.toFixed(1)}:1.` : auto.checked ? (fogV ? `Fogged to ${fogV} so sidebar text stays ${r.toFixed(1)}:1 over the ${w.n}.` : `Clear: the ${w.n} leaves sidebar text at ${r.toFixed(1)}:1, no fog needed.`) : low ? `Below ${NEED}:1 over the ${w.n}. Turn the automatic fog back on, or raise Fog to ${needFog()}.` : `Fog set by hand to ${fogV}; text is ${r.toFixed(1)}:1.`;
+    why.textContent = look === 'dusk' ? 'Dusk: a rail of Rooms, a floating band, plum with a teal accent. No amber: amber is for “waiting for you”.' : look === 'glass' ? 'Glass: the sidebar and band show the wallpaper through them where this machine can, and fog up when text would get hard to read.' : 'Classic is the default.';
+  };
+  seg($('#lk-seg'), 'l', v => { look = v; draw(); });
+  seg($('#lk-wp'), 'w', v => { wp = v; draw(); });
+  osSel.addEventListener('change', draw); rt.addEventListener('change', draw);
+  auto.addEventListener('change', draw);
+  fog.addEventListener('input', () => { fogV = +fog.value; if (auto.checked) auto.checked = false; draw(); });
+  next.addEventListener('click', () => { show++; draw(); });
+  setInterval(() => { if (wp !== 'show' || document.hidden || (window.hub && hub.reduced)) return; show++; draw(); }, 3500);
+  draw();
 }
 
 // ---------------------------------------------------------------- 4 · accessibility preview
@@ -639,6 +840,145 @@ const seg = (root, attr, fn) => { root.addEventListener('click', ev => { const b
     else if (b.dataset.a === 'leave') { z.msg = 'Left as it is. The error stays, and the fix stays staged here.'; }
     draw();
   });
+  draw();
+}
+
+// ---------------------------------------------------------------- 7 · hand-off: the visible thread of kept stones
+{
+  const DEV = [{ id: 'ph', n: 'Vinny’s iPhone', k: 'Phone · Remote companion', seen: 'seen 2 min ago', trig: true, on: true }, { id: 'pad', n: 'Studio iPad', k: 'Tablet · Remote companion', seen: 'seen yesterday', trig: true, on: true }, { id: 'pc', n: 'Work PC', k: 'Windows · Mini', seen: 'seen 3 days ago', trig: false, on: true }];
+  const ST = [{ id: 's1', to: 'ph', t: 'Weekly plan', l: 'Was rewriting the Relay pairing copy; next, the QR line.', st: 'done', when: 'Kept 08:12, opened on the phone at 08:40, dissolved' },
+    { id: 's2', to: 'pad', t: 'Release room', l: 'About to review PR 214.', st: 'wait', trig: 'when CI passes', when: 'Kept yesterday 18:05' },
+    { id: 's3', to: 'ph', t: 'Mail', l: 'Reply to Priya about the Dusk rail.', st: 'wait', trig: 'at 9 tomorrow', when: 'Kept 17:30' }];
+  const TRIG = [['', 'No trigger'], ['when Sam replies', 'When Sam replies'], ['at 9 tomorrow', 'At 9 tomorrow'], ['when I open the laptop', 'When I next open the laptop']];
+  const map = $('#ho-map'), draftBox = $('#ho-draft'), list = $('#ho-list'), msg = $('#ho-msg'), keepB = $('#ho-keep');
+  let draft = { t: 'Notes · Weekly plan', l: 'Was checking Dusk contrast; next, send the numbers to Sam.', to: 'ph', trig: '', fix: false }, sel = null, n = 3, flying = null, undoDev = null;
+  const dev = id => DEV.find(d => d.id === id);
+  const drawMap = () => {
+    map.innerHTML = `<div class="ho-mac"><b>This Mac</b><span>Studio MacBook</span><span class="hint" style="font-size:11.5px;color:var(--muted)">Drafts stay here until kept.</span></div>` + DEV.map(d => { const ss = ST.filter(s => s.to === d.id);
+      return `<div class="ho-dev${d.on ? '' : ' off'}${sel && ss.some(s => s.id === sel) ? ' sel' : ''}"><div class="ho-th">${ss.map(s => `<button type="button" class="ho-b ${s.st}${flying === s.id ? ' fly' : ''}" data-s="${s.id}" aria-pressed="${sel === s.id}" aria-label="Stone: ${s.t}, ${s.st === 'done' ? 'dissolved' : 'waiting on ' + d.n}"></button>`).join('')}</div>
+        <div class="ho-card"><div class="r"><b>${d.n}</b>${d.on ? `<button type="button" class="btn" data-rv="${d.id}">Revoke</button>` : '<span class="hint" style="font-size:11.5px;color:var(--muted)">Revoked</span>'}</div><span style="color:var(--muted)">${d.k} · ${d.on ? d.seen : 'gets no new stones; the ' + ss.filter(s => s.st === 'wait').length + ' it holds dissolve on its next connect'}</span>${d.on ? `<label class="tg"><input type="checkbox" data-tr="${d.id}"${d.trig ? ' checked' : ''}> Triggers can ring here</label>` : ''}</div></div>`; }).join('');
+  };
+  const drawDraft = () => {
+    const live = DEV.filter(d => d.on);
+    if (!draft) { draftBox.innerHTML = `<b>No draft right now.</b><span class="hint" style="font-size:12px;color:var(--ink-2)">Leave a pane and Mini drafts the next one here.</span><div class="r"><button type="button" class="btn" data-d="leave">Leave the Notes pane (demo)</button></div>`; return; }
+    draftBox.innerHTML = `<b>Draft stone · not kept · only on this Mac</b><span><b>${draft.t}</b></span>${draft.fix ? `<div class="r"><label for="ho-fix" class="hint" style="font-size:12px">What were you doing?</label><input type="text" id="ho-fix" value="${esc(draft.l)}"><button type="button" class="btn" data-d="save">Save</button></div>` : `<span>${esc(draft.l)}</span>`}
+      <div class="r"><label class="hint" for="ho-to" style="font-size:12px">Send to</label><select id="ho-to">${live.map(d => `<option value="${d.id}"${d.id === draft.to ? ' selected' : ''}>${d.n}</option>`).join('')}</select><label class="hint" for="ho-trig" style="font-size:12px">Bring it back</label><select id="ho-trig">${TRIG.map(([v, l]) => `<option value="${v}"${v === draft.trig ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
+      <div class="r"><button type="button" class="btn primary" data-d="keep"${live.length ? '' : ' disabled'}>Keep this stone</button><button type="button" class="btn" data-d="fix">Not what I was doing</button><button type="button" class="btn ghost" data-d="drop">Let it go</button></div>`;
+  };
+  const drawList = () => { list.innerHTML = ST.slice().reverse().map(s => `<li class="${s.st}${sel === s.id ? ' sel' : ''}"><div><b>${s.t}</b> → ${dev(s.to).n}<small>${esc(s.l)}</small><small>${s.when}${s.trig && s.st === 'wait' ? ' · comes back ' + s.trig + (dev(s.to).trig ? '' : ' (triggers are off on that device, so it waits quietly)') : ''}</small></div><div>${s.st === 'wait' ? `<button type="button" class="btn" data-act="${s.id}">Act on it (demo)</button>` : '<span class="hint" style="font-size:11.5px;color:var(--muted)">Dissolved</span>'}</div></li>`).join(''); };
+  const draw = () => { drawMap(); drawDraft(); drawList(); $('#ho-keepn').textContent = keepB.checked ? 'On: a stone you would have kept travels when you leave a pane. Drafts you let go still stay here.' : 'Off: every stone waits for your press.'; };
+  const say = (t, undo) => { msg.textContent = t; if (undo) { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn'; b.textContent = undo[0]; b.addEventListener('click', () => { undo[1](); msg.textContent = 'Undone.'; draw(); }); msg.append(b); } };
+  const focus = s => { const f = $(s); if (f && f.focus) f.focus(); };
+  const keep = () => {
+    const to = draft.to, d = dev(to), s = { id: 's' + (++n), to, t: draft.t, l: draft.l, st: 'wait', trig: draft.trig, when: 'Kept just now' + (keepB.checked ? ' (Keep my stones)' : '') };
+    ST.push(s); draft = null; sel = s.id;
+    if (!(window.hub && hub.reduced)) { flying = s.id; draw(); setTimeout(() => { flying = null; const b = $(`.ho-b[data-s="${s.id}"]`); if (b) b.classList.remove('fly'); }, 30); } else draw();
+    say(`Kept. It travelled to ${d.n}${s.trig ? ` and comes back ${s.trig}${d.trig ? '' : '; triggers are off there, so it waits quietly'}` : ''}. It dissolves when you act on it.`); focus(`.ho-b[data-s="${s.id}"]`);
+  };
+  draftBox.addEventListener('change', e => { if (!draft) return; if (e.target.id === 'ho-to') draft.to = e.target.value; if (e.target.id === 'ho-trig') draft.trig = e.target.value; });
+  draftBox.addEventListener('click', e => { const b = e.target.closest('button[data-d]'); if (!b) return; const k = b.dataset.d;
+    if (k === 'keep') keep();
+    else if (k === 'fix') { draft.fix = true; draw(); focus('#ho-fix'); }
+    else if (k === 'save') { const v = ($('#ho-fix').value || '').trim(); if (v) draft.l = v; draft.fix = false; draw(); say('Thanks. Mini drafts this pane that way from now on.'); focus('[data-d="keep"]'); }
+    else if (k === 'drop') { draft = null; draw(); say('Let go. It never left this Mac.'); focus('[data-d="leave"]'); }
+    else if (k === 'leave') { draft = { t: 'Notes · Weekly plan', l: 'Was checking Dusk contrast; next, send the numbers to Sam.', to: (DEV.find(d => d.on) || DEV[0]).id, trig: '', fix: false }; if (keepB.checked && DEV.some(d => d.on)) keep(); else { draw(); say('You left the pane. Mini drafted a stone; it stays here until you keep it.'); focus('[data-d="keep"]'); } }
+  });
+  map.addEventListener('change', e => { const c = e.target.closest('[data-tr]'); if (!c) return; const d = dev(c.dataset.tr); d.trig = c.checked; draw(); say(c.checked ? `Triggers can ring on ${d.n}.` : `Triggers won’t ring on ${d.n}; its stones wait quietly until you open it.`); focus(`[data-tr="${d.id}"]`); });
+  map.addEventListener('click', e => {
+    const b = e.target.closest('[data-s]'); if (b) { sel = sel === b.dataset.s ? null : b.dataset.s; draw(); focus(`[data-s="${b.dataset.s}"]`); return; }
+    const r = e.target.closest('[data-rv]'); if (!r) return; const d = dev(r.dataset.rv); d.on = false; if (draft && draft.to === d.id) { const o = DEV.find(x => x.on); if (o) draft.to = o.id; } draw();
+    say(`${d.n} is revoked. It gets no new stones, and the ones it holds dissolve on its next connect. Undo for 10 minutes:`, ['Undo revoke', () => { d.on = true; }]); focus('#ho-msg .btn');
+  });
+  list.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (!b) return; const s = ST.find(x => x.id === b.dataset.act); s.st = 'done'; s.when += ', acted on just now, dissolved'; sel = s.id; draw(); say(`“${s.t}” dissolved: you acted on it, so it is gone from every device.`); focus('#ho-list [data-act], #ho-draft button'); });
+  keepB.addEventListener('change', () => { draw(); say(keepB.checked ? 'Keep my stones is on. Stones travel when you leave a pane; you can still let one go first.' : 'Keep my stones is off. Each stone waits for your press.'); });
+  draw();
+}
+
+// ---------------------------------------------------------------- 8 · hyper key and the shortcuts page
+{
+  const CAT = [
+    { id: 'pal', g: 'Bar', n: 'Open the bar', k: '⌘K', h: 'Space', at: 'band' }, { id: 'pt', g: 'Bar', n: 'Change it by pointing', k: '⌘,', h: ',', at: 'p1' },
+    { id: 'talk', g: 'Voice', n: 'Talk to Mini (hold)', k: '⌘⇧Space', h: 'V', at: 'mic' }, { id: 'qs', g: 'Looks', n: 'Quick Style', k: '⌘⇧L', h: 'L', at: 'qs' },
+    { id: 'p1', g: 'Panes', n: 'Focus pane 1', k: '⌘1', h: '1', at: 'p1' }, { id: 'p2', g: 'Panes', n: 'Focus pane 2', k: '⌘2', h: '2', at: 'p2' }, { id: 'split', g: 'Panes', n: 'Split right', k: '⌘\\', h: '\\', at: 'p1' },
+    { id: 'room', g: 'Rooms', n: 'Next room', k: '⌃Tab', h: 'R', at: 'rooms' }, { id: 'agent', g: 'Agent', n: 'Ask the agent about this pane', k: '⌘J', h: 'A', at: 'p2' }, { id: 'stone', g: 'Cairn', n: 'Keep a stone for this pane', k: '', h: 'C', at: 'rooms' }];
+  const OSK = { mac: { '⌘Space': 'Spotlight', '⌘Tab': 'the app switcher', '⌃Space': 'switching input source', '⌘⇧3': 'screenshots', '⌘Q': 'quitting Mini', '⌘H': 'hiding Mini' },
+    win: { '⌘L': 'locking the screen', '⌘D': 'showing the desktop', '⌘Space': 'switching keyboard layout', '⌘Tab': 'Task view', '⌥F4': 'closing the window' },
+    linux: { '⌘Space': 'the activities search', '⌘L': 'locking the screen', '⌥Tab': 'switching apps', '⌃⌥T': 'opening a terminal' } };
+  const OTHER = { 'Hyper+Space': 'Launcher Pro' };
+  const NOTE = { mac: '<b>macOS:</b> needs Input Monitoring (System Settings › Privacy &amp; Security), asked once when you turn Hyper on. Caps Lock tapped alone can still toggle caps, or send Escape.',
+    win: '<b>Windows:</b> a keyboard hook while Mini runs, no admin rights. It can&rsquo;t see keys while an app running as administrator is in front unless Mini runs as administrator too. ⌘ is the Windows key here, so Win+L stays the lock screen.',
+    linux: '<b>Linux:</b> on X11 Mini sets the XKB option caps:hyper for your session, no permission needed. On Wayland the desktop owns keys, so Mini asks through the GlobalShortcuts portal; without it Hyper works only while a Mini window is in front, and this page says so.' };
+  const OSN = { mac: 'macOS', win: 'Windows', linux: 'Linux' };
+  let os = 'mac', hyOn = false, q = '', rec = null, pending = null, held = false, lit = false, saved = null;
+  const rows = $('#hy-rows'), conf = $('#hy-conf'), mapEl = $('#hy-map'), holdB = $('#hy-hold'), holdN = $('#hy-holdn');
+  const fmt = c => { if (!c) return ''; if (c.startsWith('Hyper+')) return 'Hyper ' + c.slice(6); if (os === 'mac') return c; const M = { '⌃': 'Ctrl+', '⌥': 'Alt+', '⇧': 'Shift+', '⌘': os === 'win' ? 'Win+' : 'Super+' }; return c.replace(/[⌃⌥⇧⌘]/g, m => M[m]); };
+  const K = c => c ? `<span class="kbd">${esc(fmt(c))}</span>` : '<span style="color:var(--muted)">none</span>';
+  const act = id => CAT.find(a => a.id === id);
+  const drawRows = () => {
+    const ql = q.trim().toLowerCase(), vis = CAT.filter(a => !ql || (a.n + ' ' + a.g).toLowerCase().includes(ql)); let g = '';
+    rows.innerHTML = vis.map(a => { const head = a.g !== g ? `<tr class="grp"><td colspan="4">${(g = a.g)}</td></tr>` : '';
+      return head + `<tr${rec === a.id ? ' class="rec"' : ''}><th scope="row">${a.n}</th><td>${rec === a.id ? `<span class="hy-cap" tabindex="0" role="textbox" aria-label="Press the new shortcut for ${a.n}. Escape cancels." data-cap="${a.id}">Press the keys…</span>` : K(a.k)}</td><td>${hyOn ? K(a.h ? 'Hyper+' + a.h : '') : '<span style="color:var(--muted)">off</span>'}</td><td><button type="button" class="btn" data-rec="${a.id}">${rec === a.id ? 'Cancel' : 'Record'}</button></td></tr>`; }).join('') || '<tr><td colspan="4" style="color:var(--muted)">No action matches. The catalog is the same one the bar searches.</td></tr>';
+  };
+  const drawConf = () => {
+    if (saved) { conf.innerHTML = `<div>${saved.t} <button type="button" class="btn" data-res="undo">Undo</button></div>`; return; }
+    if (!pending) { conf.innerHTML = ''; return; }
+    const p = pending, a = act(p.id), o = p.other && act(p.other), btns = l => `<div class="r">${l.map(([r, t, pr]) => `<button type="button" class="btn${pr ? ' primary' : ''}" data-res="${r}">${t}</button>`).join('')}</div>`;
+    conf.innerHTML = `<div class="warn">${p.kind === 'nomod' ? `<b>${esc(fmt(p.chord))}</b> has no modifier, so it would type a character. Add ⌘, ⌃, ⌥ or ⇧, or use Hyper.${btns([['again', 'Record again', 1]])}` :
+      p.kind === 'mini' ? `<b>${esc(fmt(p.chord))}</b> is already <b>${o.n}</b>.${btns([['swap', `Swap: ${o.n} gets ${p.chord.startsWith('Hyper+') ? 'Hyper ' + a.h : fmt(a.k) || 'no key'}`, 1], ['take', `Use it here, leave ${o.n} without a key`], ['again', 'Pick another']])}` :
+      p.kind === 'os' ? `<b>${esc(fmt(p.chord))}</b> is ${OSN[os]}&rsquo;s key for ${OSK[os][p.chord]}. ${OSN[os]} gets it first, so Mini would never see it. Mini doesn&rsquo;t change system keys.${btns([['hyper', `Use Hyper ${a.h} instead`, 1], ['again', 'Pick another']])}` :
+      `<b>${esc(fmt(p.chord))}</b> is also ${OTHER[p.chord]}&rsquo;s. Whichever app starts first gets it, and Mini won&rsquo;t change ${OTHER[p.chord]}&rsquo;s keys.${btns([['move', `Move mine to Hyper K`, 1], ['keep', 'Keep both, knowing that'], ['again', 'Pick another']])}`}</div>`;
+  };
+  const drawMap = () => {
+    const on = (held || lit) && hyOn; mapEl.classList.toggle('lit', on);
+    $$('.hy-ks', mapEl).forEach(x => x.remove());
+    if (on) $$('[data-at]', mapEl).forEach(p => { const ks = CAT.filter(a => a.at === p.dataset.at && a.h); if (!ks.length) return; const s = document.createElement('span'); s.className = 'hy-ks'; s.innerHTML = ks.map(a => `<span class="hy-k" title="${esc(a.n)}">Hyper ${esc(a.h)}</span>`).join(''); p.appendChild(s); });
+    holdB.setAttribute('aria-pressed', String(held));
+    holdN.textContent = !hyOn ? 'Turn on “Caps Lock is Hyper” first; then holding it shows every Hyper chord here.' : on ? `${CAT.length} Hyper chords, each on the part it acts on. Let go to hide them.` : 'Press and hold the button, or hold Caps Lock while this area has focus.';
+  };
+  const draw = () => { drawRows(); drawConf(); drawMap(); $('#hy-note').innerHTML = NOTE[os] + (hyOn ? '' : ' Hyper is off; every chord below still works without it.'); $$('#hy-os button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.os === os))); };
+  const focus = s => { const f = $(s); if (f && f.focus) f.focus(); };
+  const assign = (id, chord, t) => { const a = act(id), prev = { k: a.k, h: a.h }; if (chord.startsWith('Hyper+')) a.h = chord.slice(6); else a.k = chord; rec = null; pending = null; saved = { t: t || `Saved: ${a.n} is ${fmt(chord)}.`, f: () => { a.k = prev.k; a.h = prev.h; } }; draw(); focus('#hy-conf [data-res="undo"]'); };
+  const decide = (id, chord) => {
+    saved = null; const a = act(id);
+    if (!chord.startsWith('Hyper+') && !/[⌃⌥⇧⌘]/.test(chord) && !/^F\d+$/.test(chord)) pending = { id, chord, kind: 'nomod' };
+    else if (chord.startsWith('Hyper+')) { if (OTHER[chord]) pending = { id, chord, kind: 'other' }; else { const o = CAT.find(x => x.id !== id && 'Hyper+' + x.h === chord); if (o) pending = { id, chord, kind: 'mini', other: o.id }; else return assign(id, chord); } }
+    else if (OSK[os][chord]) pending = { id, chord, kind: 'os' };
+    else { const o = CAT.find(x => x.id !== id && x.k === chord); if (o) pending = { id, chord, kind: 'mini', other: o.id }; else return assign(id, chord); }
+    rec = null; draw(); focus('#hy-conf [data-res]');
+  };
+  rows.addEventListener('click', e => { const b = e.target.closest('[data-rec]'); if (!b) return; const id = b.dataset.rec; rec = rec === id ? null : id; pending = null; saved = null; draw(); if (rec) focus(`[data-cap="${id}"]`); else focus(`[data-rec="${id}"]`); });
+  let capsDown = false;
+  $('#hyper').addEventListener('keydown', e => {
+    if (e.key === 'CapsLock') { capsDown = true; if (!held) { held = true; drawMap(); } return; }
+    const cap = e.target.closest && e.target.closest('[data-cap]'); if (!cap) return;
+    if (e.key === 'Escape') { e.preventDefault(); const id = rec; rec = null; draw(); focus(`[data-rec="${id}"]`); return; }
+    if (!e.key || /^(Shift|Control|Alt|Meta|Tab|CapsLock|OS|Hyper)$/.test(e.key)) return;
+    e.preventDefault();
+    const key = e.key === ' ' ? 'Space' : e.key.length === 1 ? e.key.toUpperCase() : e.key, all = e.ctrlKey && e.altKey && e.shiftKey && e.metaKey;
+    const chord = (hyOn && (capsDown || all)) ? 'Hyper+' + key : [e.ctrlKey && '⌃', e.altKey && '⌥', e.shiftKey && '⇧', e.metaKey && '⌘'].filter(Boolean).join('') + key;
+    decide(cap.dataset.cap, chord);
+  });
+  $('#hyper').addEventListener('keyup', e => { if (e.key === 'CapsLock') { capsDown = false; held = false; drawMap(); } });
+  conf.addEventListener('click', e => { const b = e.target.closest('[data-res]'); if (!b) return; const r = b.dataset.res;
+    if (r === 'undo') { if (saved) saved.f(); saved = null; draw(); focus('#hy-q'); return; }
+    const p = pending; if (!p) return; const a = act(p.id), o = p.other && act(p.other);
+    if (r === 'again') { pending = null; rec = p.id; draw(); focus(`[data-cap="${p.id}"]`); }
+    else if (r === 'swap') { if (p.chord.startsWith('Hyper+')) { o.h = a.h; } else o.k = a.k; assign(p.id, p.chord, `Swapped: ${a.n} is ${fmt(p.chord)}, ${o.n} took its old key.`); }
+    else if (r === 'take') { if (p.chord.startsWith('Hyper+')) o.h = ''; else o.k = ''; assign(p.id, p.chord, `${a.n} is ${fmt(p.chord)}; ${o.n} has no key now.`); }
+    else if (r === 'hyper') { if (!hyOn) { hyOn = true; $('#hy-on').checked = true; } pending = null; decide(p.id, 'Hyper+' + (a.h || p.chord.replace(/[⌃⌥⇧⌘]/g, ''))); }
+    else if (r === 'move') { assign(p.id, 'Hyper+K', `${a.n} moved to Hyper K, clear of ${OTHER[p.chord]}.`); }
+    else if (r === 'keep') { assign(p.id, p.chord, `Kept Hyper ${p.chord.slice(6)} for ${a.n}. If ${OTHER[p.chord]} starts first, it wins.`); }
+  });
+  $('#hy-on').addEventListener('change', e => { hyOn = e.target.checked; saved = null; pending = hyOn && act('pal').h === 'Space' ? { id: 'pal', chord: 'Hyper+Space', kind: 'other' } : null; draw(); });
+  $('#hy-q').addEventListener('input', e => { q = e.target.value; rec = null; drawRows(); });
+  $('#hy-os').addEventListener('click', e => { const b = e.target.closest('button[data-os]'); if (!b) return; os = b.dataset.os; pending = null; draw(); });
+  $('#hy-lit').addEventListener('change', e => { lit = e.target.checked; drawMap(); });
+  const setHeld = v => { if (held === v) return; held = v; drawMap(); };
+  holdB.addEventListener('pointerdown', e => { if (e.button) return; setHeld(true); });
+  ['pointerup', 'pointerleave', 'pointercancel'].forEach(t => holdB.addEventListener(t, () => setHeld(false)));
+  holdB.addEventListener('keydown', e => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); setHeld(true); } });
+  holdB.addEventListener('keyup', e => { if (e.key === ' ' || e.key === 'Enter') setHeld(false); });
+  holdB.addEventListener('blur', () => setHeld(false));
   draw();
 }
 
