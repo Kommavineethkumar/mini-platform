@@ -30,7 +30,9 @@ crates/
   mini-store      Local SQLite store (host): schema, migrations, repositories.
   mini-caps       Capability providers: storage.kv, host.fs, host.pty, host.process, net.fetch, vault, model, notify.
   mini-host       Local host service: HTTP API + WebSocket events, package manager, catalog, dispatch, grants,
-                  requests (approvals), activity, layout, auth tokens, static serving of shell and app assets.
+                  requests (approvals), activity, layout, auth tokens, static serving of shell and app assets,
+                  plus browser engines, the relay service, remote environments, the widget runtime and the
+                  built-in agent runtimes (see the sections below).
   mini-runtime    Headless JS worker runtime (QuickJS via rquickjs) for app actions (worker.js).
   mini-mcp        MCP server (stdio + streamable HTTP) for external agents.
   mini-portal     Portal server: users, orgs, workspaces, projects, roles, invites, packages, listings,
@@ -87,6 +89,29 @@ tools/            pack-apps.mjs, create-app.mjs, e2e-demo.py, shell-shots.mjs, e
 
 * `mini-desktop` opens a Tao window with a WRY webview on the shell URL (shell token injected by an initialization script, never in the URL).
 * `host.webview`: the Browser app asks for native webviews; the shell reports the app iframe's rectangle; the desktop places child WKWebViews (macOS) / WebKitGTK views (Linux) over it and forwards navigation events. In `mini serve` (any browser), the SDK falls back to an iframe.
+
+## Browser engines
+
+* The built-in ("system") engine is the desktop's native webview provider. Downloadable **engine packs** (Chromium) sit behind the same `host.webview` op set, so an app cannot tell which engine renders a page (CONTRACT § 3.6).
+* `Engines` is the registry: `GET /api/v1/engines`, artifact downloads (`POST|DELETE /api/v1/engines/{id}/download`), `POST /api/v1/engines/switch`, and lifecycle (idle stop, pack uninstall, quit). `WebviewRouter` routes pages of engine packs to the Chromium provider and everything else to the system engine.
+
+## Relay
+
+* A host-owned relay service (`mini-host/src/relay`) keeps a Mini client and a Mini server connected. The link is one multiplexed WebSocket with per-message deflate contexts; the gateway serves the exact host router behind a session boundary, so streaming and upgrades stay native Axum.
+* Devices, DNS resolution and credentials are owned by the relay; UI removal cannot stop or remove it.
+
+## Remote environments
+
+* `mini-host/src/environments` models "the Mini desktops this one is the client of". A record per environment lives in the profile (`environments.json`); the device credential that lets this computer reconnect without a pairing code lives only in the OS keystore.
+
+## Widgets
+
+* Widgets are **data, not frames** (CONTRACT § 3.7). An app declares widgets, each backed by one of its own actions with side effect `none` that returns `WidgetData`; the shell (sidebar, top bar, tray) and the Dashboard draw them with Mini's own components. `widgetrt` enforces the manifest contract at query time, so an app with twenty widgets costs zero frames.
+
+## Built-in agent runtimes
+
+* The host embeds three agent runtimes behind one actor model: **Claude Code** (stream-JSON transport; its tool calls are asked of the person before use), **Codex** (app server; runs in a read-only sandbox and asks when it needs more), and **Pi** (RPC mode; started without tools because Pi cannot ask first). Each runtime's tool calls and plans are passed on for the run to show, under the same dispatch and approval rules as any other actor.
+* **ACP agents** (`acp_registry`, `acp_session`, `acp_turn`) are discovered from the official catalog and kept between turns of one conversation, so a kept agent sends only what is new instead of the whole conversation as text. Kept agents are bounded by an idle timeout and a maximum count.
 
 ## External agents
 
