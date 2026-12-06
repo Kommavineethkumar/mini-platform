@@ -159,6 +159,10 @@ jobs:
       - name: Build the mini binary
         run: cargo build --release -p mini
 
+      # Binary size budget (docs/PARITY_PLAN.md F3): the release binary must stay within 25 MiB.
+      - name: Binary budget check
+        run: node tools/binary-budget.mjs --strict
+
       # Starts its own Xvfb: the real window (WRY + WebKitGTK), a native page in the Browser pane, a pop-up over it.
       - name: Desktop window check (Xvfb)
         if: runner.os == 'Linux'
