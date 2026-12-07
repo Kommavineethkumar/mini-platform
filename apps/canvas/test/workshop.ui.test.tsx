@@ -224,7 +224,7 @@ function Harness(p: { room: WorkshopRoom; me: Person; kv: Parameters<typeof Work
 /** One person's device: their own `mini.collab` and `mini.kv`, and the panel open on the workshop room. */
 async function join(net: Relay, role: CollabRole, me: Person, request?: PortalRequest, deviceDrafts?: ReturnType<typeof fakeKv>, fixture?: { workspace: string; people: Person[] }) {
   const c = fakeCollab(teamScope(role, me, fixture?.workspace), net);
-  const room = await c.collab.room<WorkshopEntry, never>(WORKSHOP_ROOM, { validate: validEntry, presenceMs: 0 });
+  const room = await c.collab.room<WorkshopEntry, never>(WORKSHOP_ROOM, { validate: validEntry, presenceMs: 0, notifySetConfirmation: true });
   rooms.push(room);
   return mountWorkshop(room, deviceDrafts ?? c.kv, me, request, fixture?.people);
 }
@@ -500,7 +500,7 @@ describe.skipIf(!packagedWorkshop)("workshops on installed Canvas", () => {
           return track(runtime.appRequest(method, route.slice("/api/v1".length), body));
         },
       };
-      const room = await createCollabRoom<WorkshopEntry, never>(bridge, WORKSHOP_ROOM, { validate: validEntry, presenceMs: 0 });
+      const room = await createCollabRoom<WorkshopEntry, never>(bridge, WORKSHOP_ROOM, { validate: validEntry, presenceMs: 0, notifySetConfirmation: true });
       rooms.push(room);
       // A test-triggered reconnect notice makes the SDK reload the real Portal snapshot.
       return { kv, room, resync: () => { for (const fn of resync) fn({ type: "portal.resync", at: Date.now(), data: { orgId } }); } };
@@ -899,6 +899,41 @@ describe("a facilitated workshop", () => {
       expect.objectContaining({ text: "Carl's own idea", author: carl }),
     ]));
     expect(entries).toHaveLength(2);
+  });
+
+  it("does not show optimistic selections as shared voting totals", async () => {
+    const net = relay();
+    const { a, b } = await startWorkshop(net);
+    await a.addIdea("Write a shorter guide");
+    await a.click("Open review and vote");
+    await vi.waitFor(() => expect(b.ideas()).toEqual(["Write a shorter guide"]));
+    const workshop = net.room(WORKSHOP_ROOM);
+    const session = must(sessionIn(net), "voting session");
+    const totals = (member: typeof a) => member.host.querySelector('section[aria-labelledby="wk-ideas"]')?.textContent ?? "";
+    workshop.pause();
+    try {
+      await b.click("Vote for: Write a shorter guide");
+      await vi.waitFor(() => expect(workshop.waiting).toBe(1));
+      expect(b.room.get(ballotId(session.id, ben.id))?.pending).toBe(true);
+      expect(b.button("Remove your vote for: Write a shorter guide")?.getAttribute("aria-pressed")).toBe("true");
+      expect(totals(b)).toContain("Waiting for Portal to confirm your ballot.");
+      expect(totals(b)).not.toContain("voted so far");
+      expect(totals(b)).not.toContain("Asha · 1 vote");
+      expect(totals(a)).toContain("0 teammates voted so far");
+      expect(workshop.entries.has(ballotId(session.id, ben.id))).toBe(false);
+    } finally {
+      await act(() => { workshop.resume(); });
+    }
+    await vi.waitFor(() => expect(totals(b)).toContain("1 teammate voted so far"));
+    expect(totals(b)).not.toContain("Waiting for Portal");
+    expect(totals(a)).toContain("1 teammate voted so far");
+    expect(workshop.log.filter(op => op.op === "set" && op.id === ballotId(session.id, ben.id))).toHaveLength(1);
+    workshop.refuseAfter(0);
+    await b.click("Remove your vote for: Write a shorter guide");
+    expect(b.text()).toContain("Your vote was not saved");
+    expect(totals(b)).toContain("1 teammate voted so far");
+    expect(totals(a)).toContain("1 teammate voted so far");
+
   });
 
   it("distinguishes my saved ballot from the frozen totals after a late change and reconnect", async () => {

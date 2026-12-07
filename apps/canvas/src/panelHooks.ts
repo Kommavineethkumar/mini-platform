@@ -205,7 +205,7 @@ export function useWorkshopRoom(collab: MiniCollab | undefined, canvas: CanvasRo
     setRoom(null); setError(null);
     if (!collab || !canvas || canvas.scope.kind === "personal") return;
     let live = true, opened: WorkshopRoom | null = null;
-    collab.room<WorkshopEntry, never>(WORKSHOP_ROOM, { validate: validEntry, presenceMs: 0 }).then(
+    collab.room<WorkshopEntry, never>(WORKSHOP_ROOM, { validate: validEntry, presenceMs: 0, notifySetConfirmation: true }).then(
       (r) => { if (live) { opened = r; setRoom(r); } else r.close(); },
       (e) => { if (live) setError(`The workshop could not be opened: ${explain(e)}`); },
     );

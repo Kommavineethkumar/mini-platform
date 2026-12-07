@@ -419,6 +419,14 @@ function Vote(p: { room: WorkshopRoom; state: WorkshopState; session: Session; m
   const counts = new Map<string, number>();
   for (const picks of all.values()) for (const i of picks) counts.set(i, (counts.get(i) ?? 0) + 1);
   const left = LIMITS.votes - mine.length;
+  // The SDK overlays a pending ballot over its last saved version. Don't present that overlay as the shared tally.
+  const unsettled = hasPendingVoteEntries(s, p.state.entries);
+  const ownPending = p.state.entries.some(entry => entry.id === ballotId(s.id, me.id) && "pending" in entry && entry.pending === true);
+  const showTotals = p.state.status === "live" && !unsettled;
+  const tallyNote = showTotals ? `${plural(all.size, "teammate")} voted so far.`
+    : ownPending ? "Waiting for Portal to confirm your ballot."
+    : p.state.status !== "live" ? "Reconnect to see the current voting totals."
+    : "Waiting for Portal to confirm pending workshop ideas.";
   const vote = async (idea: string) => {
     const next = toggleVote(mine, idea);
     if (!next) { p.onProblem(`You have used your ${LIMITS.votes} votes. Take one back to vote for this.`); return; }
@@ -429,7 +437,7 @@ function Vote(p: { room: WorkshopRoom; state: WorkshopState; session: Session; m
   return (
     <section class="wk-section" aria-labelledby="wk-ideas">
       <h3 id="wk-ideas">Ideas</h3>
-      <p class="chat-note" role="status">{p.readOnly ? "" : `${left > 0 ? `${plural(left, "vote")} left` : "All your votes are used"}; `}{plural(all.size, "teammate")} voted so far.</p>
+      <p class="chat-note" role="status">{p.readOnly ? "" : `${left > 0 ? `${plural(left, "vote")} left` : "All your votes are used"}; `}{tallyNote}</p>
       {ideas.length === 0 && <p class="chat-note">No ideas have been shared yet.</p>}
       <ul class="wk-list" aria-label="Ideas to vote on">
         {ideas.map((i) => {
@@ -438,7 +446,7 @@ function Vote(p: { room: WorkshopRoom; state: WorkshopState; session: Session; m
             <li key={i.id} class="wk-item">
               <div class="wk-idea">
                 <span class="chat-body">{i.text}</span>
-                <span class="chat-meta">{i.author.id === me.id ? "You" : i.author.name} · {plural(n, "vote")}</span>
+                <span class="chat-meta">{i.author.id === me.id ? "You" : i.author.name}{showTotals && <> · {plural(n, "vote")}</>}</span>
               </div>
               {!p.readOnly && <Button size="sm" kind={on ? "primary" : "ghost"} pressed={on} label={`${on ? "Remove your vote for" : "Vote for"}: ${i.text}`}
                 onClick={() => void vote(i.id)}>{on ? "Voted" : "Vote"}</Button>}
