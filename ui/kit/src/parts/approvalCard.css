@@ -1,0 +1,108 @@
+/* ApprovalCard (parts/approvalCard.tsx): the four-cell approval card. Tokens only: colours, sizes, radii, spacing, widths,
+   and opacities all come from tokens.css, so light/dark, the text scale, density, a finger (pointer: coarse grows --hit)
+   and [data-material="liquid"] (translucent --raised, its own --card-shadow, inks pulled to 4.5:1) all follow without
+   rules here. Text sits only on inks the liquid block adjusts (--ink, --ink2, --muted, --agent-ink and the status inks);
+   --private is a fill, so the guest badge uses --ink2 on the private wash and the violet stays in the ring.
+   The verbs keep the kit's .btn motion (tokens.css), which already shortens under reduced motion; nothing here animates.
+   Who asks and the risk are never colour alone: the badge says Agent or Guest, the risk edge has a word label, and
+   every Undo state is a glyph and words. */
+
+.mini-approval {
+  --approval-edge: transparent;
+  container-type: inline-size;
+  display: grid; gap: var(--sp-25); box-sizing: border-box; min-width: 0; max-width: 100%;
+  padding: var(--sp-3); border-radius: var(--r-xl);
+  background: var(--raised); color: var(--ink);
+  box-shadow: inset var(--bw-strong) 0 0 0 var(--approval-edge), var(--card-shadow);
+  font-size: var(--fs-body); line-height: var(--lh);
+}
+.mini-approval[data-risk="low"] { --approval-edge: var(--ok-ink); }
+.mini-approval[data-risk="medium"] { --approval-edge: var(--warn-ink); }
+.mini-approval[data-risk="high"] { --approval-edge: var(--danger-ink); }
+.mini-approval[data-who="guest"] { box-shadow: inset var(--bw-strong) 0 0 0 var(--approval-edge), 0 0 0 var(--bw-md) var(--private), var(--card-shadow); }
+
+.mini-approval-head { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.mini-approval-badge, .mini-approval-risk {
+  display: inline-flex; align-items: center; min-width: 0; box-sizing: border-box; min-height: var(--sp-5);
+  padding: 0 var(--sp-2); border-radius: var(--r-pill);
+  font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: var(--lh-flat);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.mini-approval-badge { max-width: 100%; font-family: var(--mono); background: var(--agent-wash); color: var(--agent-ink); }
+.mini-approval[data-who="guest"] .mini-approval-badge { background: var(--private-wash); color: var(--ink2); }
+.mini-approval-who { text-transform: uppercase; }
+.mini-approval-risk { flex: none; padding: 0; }
+.mini-approval-risk[data-risk="low"] { color: var(--ok-ink); }
+.mini-approval-risk[data-risk="medium"] { color: var(--warn-ink); }
+.mini-approval-risk[data-risk="high"] { color: var(--danger-ink); }
+.mini-approval-expires { flex: none; margin-inline-start: auto; color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
+
+.mini-approval-title {
+  display: flex; align-items: flex-start; gap: var(--sp-15); margin: 0;
+  font-family: var(--font); font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: var(--lh-tight);
+  letter-spacing: var(--track-title); overflow-wrap: anywhere;
+}
+.mini-approval-title svg { flex: none; margin-top: var(--sp-05); color: var(--muted); }
+.mini-approval[data-kind="delete"] .mini-approval-title svg, .mini-approval[data-kind="pay"] .mini-approval-title svg { color: var(--danger-ink); }
+
+.mini-approval-because {
+  margin: 0; padding-left: var(--sp-25); border-left: var(--bw-strong) solid var(--accent);
+  color: var(--ink2); font-size: var(--fs-sm); line-height: var(--lh);
+}
+
+/* Four cells, two by two; a hairline between them is drawn by each cell's own edge, so a translucent --raised (liquid)
+   never shows a hairline-coloured backing through it. One column when the card is narrow. */
+.mini-approval-cells {
+  display: grid; grid-template-columns: 1fr 1fr; margin: 0; min-width: 0;
+  border: var(--bw) solid var(--hair); border-radius: var(--r-lg); overflow: hidden;
+}
+.mini-approval-cell { min-width: 0; padding: var(--sp-2) var(--sp-25); }
+.mini-approval-cell:nth-child(odd) { border-inline-end: var(--bw) solid var(--hair); }
+.mini-approval-cell:nth-child(-n+2) { border-bottom: var(--bw) solid var(--hair); }
+.mini-approval-cell dt { display: block; margin-bottom: var(--sp-1); font-size: var(--fs-micro); }
+.mini-approval-cell dd { display: flex; align-items: flex-start; gap: var(--sp-1); margin: 0; font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+.mini-approval-cell dd svg { flex: none; margin-top: var(--sp-05); color: var(--muted); }
+.mini-approval-val { display: grid; gap: var(--sp-05); min-width: 0; }
+.mini-approval-sub { color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-regular); }
+.mini-approval-cell[data-undo="partly"] dd svg { color: var(--warn-ink); }
+.mini-approval-cell[data-undo="no"] { background: var(--danger-wash); }
+.mini-approval-cell[data-undo="no"] dd, .mini-approval-cell[data-undo="no"] dd svg { color: var(--danger-ink); }
+@container (max-width: 280px) {
+  .mini-approval-cells { grid-template-columns: 1fr; }
+  .mini-approval-cell:nth-child(odd) { border-inline-end: 0; }
+  .mini-approval-cell:not(:last-child) { border-bottom: var(--bw) solid var(--hair); }
+}
+
+/* Compact (the thread form): the cells as label-value lines, no grid of boxes. */
+.mini-approval[data-variant="compact"] { gap: var(--sp-2); }
+.mini-approval[data-variant="compact"] .mini-approval-cells { grid-template-columns: 1fr; gap: var(--sp-05); border: 0; border-radius: 0; }
+.mini-approval[data-variant="compact"] .mini-approval-cell { display: flex; align-items: baseline; gap: var(--sp-2); padding: 0; border: 0; }
+.mini-approval[data-variant="compact"] .mini-approval-cell dt { flex: none; margin: 0; }
+
+.mini-approval-preview { min-width: 0; max-height: calc(var(--row) * 6); overflow: auto; border-radius: var(--r-md); background: var(--wash); }
+
+.mini-approval-verbs { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.mini-approval-verbs .btn { min-height: var(--hit); }
+/* Inert verbs (busy, or a grant inside the click-through guard) are aria-disabled so they keep focus; they look disabled
+   and do not press or lift. */
+.mini-approval .mini-approval-verbs .btn[aria-disabled="true"] { opacity: var(--op-disabled); cursor: default; transform: none; filter: none; }
+.mini-approval .mini-approval-verbs .btn[aria-busy="true"] { opacity: var(--op-soft); cursor: progress; }
+
+/* The result line takes focus when the verbs go (tabIndex -1): no ring for a pointer, the kit ring for the keyboard. */
+.mini-approval-status:focus { outline: none; }
+.mini-approval-status:focus-visible { outline: var(--bw-md) solid var(--focus-ring); outline-offset: var(--sp-05); border-radius: var(--r-sm); }
+.mini-approval-status[data-result] { display: flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.mini-approval-status[data-result="allow"] { color: var(--ok-ink); }
+.mini-approval-status[data-result="deny"] { color: var(--muted); }
+.mini-approval-error { display: flex; align-items: flex-start; gap: var(--sp-15); color: var(--danger-ink); font-size: var(--fs-meta); }
+.mini-approval-error svg { flex: none; margin-top: var(--sp-05); }
+.mini-approval-note { margin: 0; color: var(--muted); font-size: var(--fs-meta); line-height: var(--lh); }
+
+@media (forced-colors: active) {
+  .mini-approval { border: var(--bw) solid CanvasText; }
+  .mini-approval[data-who="guest"] { border-width: var(--bw-strong); }
+  .mini-approval-badge, .mini-approval-cells { border: var(--bw) solid CanvasText; }
+  .mini-approval-because { border-left-color: Highlight; }
+  .mini-approval-cell[data-undo="no"] dd, .mini-approval-cell[data-undo="no"] dd svg { color: CanvasText; }
+  .mini-approval .mini-approval-verbs .btn[aria-disabled="true"] { color: GrayText; }
+}

@@ -1,0 +1,93 @@
+/* LinkButton (linkButton.tsx): a kit `.btn` <button> drawn as a link. Every rule is `.btn.mini-linkbtn…` so it outranks the
+   push-button rules in tokens.css (.btn, .btn:hover:not(:disabled), .btn:active:not(:disabled), forced colours) whatever the
+   load order. Tokens only: colours follow light, dark and [data-material="liquid"] through --link / --muted / --ink /
+   --danger-ink; the standalone sizes take their height from --hit-sm, which the pointer blocks grow under a finger.
+   ButtonLink (`.btn.mini-btnlink`): an <a> with the push-button look; only what an anchor adds is undone here. */
+
+.btn.mini-linkbtn {
+  min-height: var(--hit-sm);
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: transparent;
+  box-shadow: none;
+  justify-content: flex-start;
+  gap: var(--sp-1);
+  color: var(--link);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+  line-height: var(--lh-tight);
+  text-align: start;
+  text-decoration-line: underline;
+  text-decoration-color: currentColor;
+  text-decoration-thickness: var(--bw);
+  text-underline-offset: var(--sp-05);
+  transition: color var(--t-quick) var(--e-quick), text-decoration-color var(--t-quick) var(--e-quick), opacity var(--t-quick) var(--e-quick);
+}
+
+/* Sizes. A <button> is always an atomic inline box (HTML treats display:inline on it as inline-block), so the inline size says
+   so: it sits on the sentence's baseline in the sentence's font, and a long label wraps inside its own box. */
+.btn.mini-linkbtn.mini-linkbtn-md { font-size: var(--fs-body); }
+.btn.mini-linkbtn.mini-linkbtn-inline {
+  display: inline-block;
+  max-width: 100%;
+  min-height: 0;
+  font: inherit;
+  letter-spacing: inherit;
+  white-space: normal;
+  vertical-align: baseline;
+}
+/* No flex gap in the inline size: the icons take margins on the side that faces the text, keyed on which icon they are
+   (mini-linkbtn-lead / -trail on the button), not on element order, so a lone trailing icon is still spaced from the text. */
+.btn.mini-linkbtn.mini-linkbtn-inline > svg { display: inline; vertical-align: text-bottom; }
+.btn.mini-linkbtn.mini-linkbtn-inline.mini-linkbtn-lead > svg:first-child { margin-inline-end: var(--sp-1); }
+.btn.mini-linkbtn.mini-linkbtn-inline.mini-linkbtn-trail > svg:last-child { margin-inline-start: var(--sp-1); }
+
+/* Tones. */
+.btn.mini-linkbtn.mini-linkbtn-muted { color: var(--muted); }
+.btn.mini-linkbtn.mini-linkbtn-danger { color: var(--danger-ink); }
+.btn.mini-linkbtn.mini-linkbtn-inherit { color: inherit; }
+
+/* Underline on hover only: the line is there but transparent, so nothing shifts when it appears. */
+.btn.mini-linkbtn.mini-linkbtn-ul-hover { text-decoration-color: transparent; }
+
+/* Hover: the line thickens (and appears for ul-hover); muted rises to ink. No surface, no shadow. */
+.btn.mini-linkbtn:hover:not(:disabled) { box-shadow: none; background: transparent; text-decoration-color: currentColor; text-decoration-thickness: var(--bw-md); }
+.btn.mini-linkbtn.mini-linkbtn-muted:hover:not(:disabled) { color: var(--ink); }
+
+/* Press: a dip in strength instead of the push button's scale. */
+.btn.mini-linkbtn:active:not(:disabled) { transform: none; opacity: var(--op-strong); }
+
+/* Keyboard focus: the kit ring, hugging the text. */
+.btn.mini-linkbtn:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: var(--sp-05); text-decoration-color: currentColor; }
+
+/* On (a pressed toggle, the current item): plain ink, semibold, no line. Weight and line change as well as colour, so on and
+   off differ by more than colour in every tone (WCAG 1.4.1). Tripled class so it beats the tone and hover rules. */
+.btn.mini-linkbtn.mini-linkbtn.mini-linkbtn[aria-pressed="true"],
+.btn.mini-linkbtn.mini-linkbtn.mini-linkbtn[aria-current]:not([aria-current="false"]) { color: var(--ink); font-weight: var(--fw-semibold); text-decoration-color: transparent; }
+
+.btn.mini-linkbtn.mini-linkbtn:disabled { opacity: var(--op-disabled); text-decoration-color: transparent; }
+
+/* ButtonLink: an anchor keeps the push-button look; drop the UA underline, and stand in for :disabled. */
+.btn.mini-btnlink { text-decoration-line: none; }
+.btn.mini-btnlink[aria-disabled="true"] { opacity: var(--op-disabled); pointer-events: none; }
+
+/* Reduced motion: colour and line changes land at once. */
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .btn.mini-linkbtn { transition: none; }
+}
+:root[data-motion="reduced"] .btn.mini-linkbtn { transition: none; }
+
+/* Forced colours: a link, not a bordered button, in every tone. The UA drops author colours (--muted, --danger-ink) but keeps
+   system colours, so each tone and the hover state are set to LinkText explicitly, with selectors that outrank the tone,
+   underline and hover rules above; disabled and on are bumped once more so they win over it. The on state keeps its
+   semibold weight and loses its line, so it is not told apart by colour alone here either. */
+@media (forced-colors: active) {
+  .btn.mini-linkbtn.mini-linkbtn.mini-linkbtn,
+  .btn.mini-linkbtn.mini-linkbtn.mini-linkbtn:hover:not(:disabled) { border: 0; color: LinkText; text-decoration-color: currentColor; }
+  .btn.mini-linkbtn.mini-linkbtn.mini-linkbtn.mini-linkbtn:disabled { color: GrayText; text-decoration-color: transparent; }
+  .btn.mini-linkbtn.mini-linkbtn.mini-linkbtn.mini-linkbtn[aria-pressed="true"],
+  .btn.mini-linkbtn.mini-linkbtn.mini-linkbtn.mini-linkbtn[aria-current]:not([aria-current="false"]) { color: CanvasText; text-decoration-color: transparent; }
+  .btn.mini-btnlink[aria-disabled="true"] { color: GrayText; }
+}

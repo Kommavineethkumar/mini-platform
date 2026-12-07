@@ -61,6 +61,7 @@ export const ICONS: Record<string, string> = {
  "edit": "<path d=\"M10.6 2.6l2.8 2.8-7.8 7.8H2.8v-2.8z\"></path>",
  "copy": "<rect x=\"5\" y=\"5\" width=\"8.6\" height=\"8.6\" rx=\"1.6\"></rect><path d=\"M11 5V3.4a1 1 0 0 0-1-1H3.4a1 1 0 0 0-1 1V10a1 1 0 0 0 1 1H5\"></path>",
  "warn": "<path d=\"M8 2l6.4 11.2H1.6z\"></path><path d=\"M8 6.4v3M8 11.2v.2\"></path>",
+ "danger": "<path d=\"M5.6 1.8h4.8l3.8 3.8v4.8l-3.8 3.8H5.6l-3.8-3.8V5.6z\"></path><path d=\"M8 4.8v3.8M8 11v.2\"></path>",
  "info": "<circle cx=\"8\" cy=\"8\" r=\"6\"></circle><path d=\"M8 7.2v4M8 5v.2\"></path>",
  "server": "<rect x=\"2.2\" y=\"2.4\" width=\"11.6\" height=\"4.6\" rx=\"1.2\"></rect><rect x=\"2.2\" y=\"9\" width=\"11.6\" height=\"4.6\" rx=\"1.2\"></rect><path d=\"M4.6 4.7h.2M4.6 11.3h.2\"></path>",
  "laptop": "<rect x=\"3\" y=\"3\" width=\"10\" height=\"7.4\" rx=\"1.2\"></rect><path d=\"M1.4 12.8h13.2\"></path>",

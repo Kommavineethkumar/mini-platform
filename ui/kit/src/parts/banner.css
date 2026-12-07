@@ -1,0 +1,54 @@
+/* Banner (parts/banner.tsx): a tone's wash, a glyph of its own shape in the tone's ink, the text in ink.
+   Colour comes from tokens only; the tone is never colour alone (the glyph's shape, and a word for screen readers).
+   Size follows density through --icon-hit: with an action or a dismiss button the text is padded to the controls'
+   height, so its first line sits centred on them whether the pointer is a mouse (26 px), compact (24 px) or a finger (40 px).
+   Motion is opacity and transform only, and stops under reduced motion. */
+
+.mini-banner {
+  display: flex; align-items: flex-start; gap: var(--sp-25); box-sizing: border-box; min-width: 0;
+  padding: var(--sp-2) var(--sp-3); border-radius: var(--r-lg);
+  background: var(--info-wash); color: var(--ink); box-shadow: inset 0 0 0 var(--bw) var(--hair);
+  font-size: var(--fs-sm); line-height: var(--lh); text-align: start;
+  animation: mini-line-in var(--dur-enter) var(--ease) both;
+}
+.mini-banner[data-controls] { padding-block: var(--sp-1); }
+
+.mini-banner-glyph { flex: none; display: flex; align-items: center; height: calc(var(--fs-sm) * var(--lh)); color: var(--info-ink); }
+.mini-banner-text { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.mini-banner[data-controls] > .mini-banner-glyph, .mini-banner[data-controls] > .mini-banner-text { padding-block: calc((var(--icon-hit) - var(--fs-sm) * var(--lh)) / 2); }
+.mini-banner-title { display: block; font-weight: var(--fw-semibold); color: var(--ink); }
+.mini-banner-title + .mini-banner-body { margin-top: var(--sp-05); }
+.mini-banner-body { color: var(--ink2); }
+.mini-banner-body > :first-child { margin-top: 0; }
+.mini-banner-body > :last-child { margin-bottom: 0; }
+.mini-banner-body ul, .mini-banner-body ol { padding-inline-start: var(--sp-5); }
+
+.mini-banner-actions { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-15); max-width: 50%; }
+.mini-banner-dismiss { flex: none; display: flex; margin-inline-end: calc(-1 * var(--sp-1)); }
+
+/* Tones: wash behind, the tone's ink on the glyph. The glyph is the tone's non-colour signal, so it needs 3:1 on the wash
+   (WCAG 1.4.11); only the -ink shades are tuned for that, and pulled further under Liquid Glass (tokens.css). */
+.mini-banner[data-tone="ok"] { background: var(--ok-wash); }
+.mini-banner[data-tone="ok"] .mini-banner-glyph { color: var(--ok-ink); }
+.mini-banner[data-tone="warn"] { background: var(--warn-wash); }
+.mini-banner[data-tone="warn"] .mini-banner-glyph { color: var(--warn-ink); }
+.mini-banner[data-tone="danger"] { background: var(--danger-wash); }
+.mini-banner[data-tone="danger"] .mini-banner-glyph { color: var(--danger-ink); }
+
+/* Bleed: edge to edge under a toolbar or pane header, square, a hairline below; title and body read as one sentence. */
+.mini-banner[data-layout="bleed"] {
+  width: 100%; padding-inline: var(--sp-35); border-radius: 0; box-shadow: none; border-bottom: var(--bw) solid var(--hair);
+}
+.mini-banner[data-layout="bleed"] .mini-banner-title, .mini-banner[data-layout="bleed"] .mini-banner-body { display: inline; }
+.mini-banner[data-layout="bleed"] .mini-banner-title { margin-inline-end: var(--sp-1); }
+.mini-banner[data-layout="bleed"] .mini-banner-title + .mini-banner-body { margin-top: 0; }
+
+:root[data-motion="reduced"] .mini-banner { animation: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .mini-banner { animation: none; } }
+
+/* Forced colours remove the wash and the inset rim: a system-coloured border keeps the edge, the glyph keeps its shape. */
+@media (forced-colors: active) {
+  .mini-banner { border: 1px solid CanvasText; }
+  .mini-banner[data-layout="bleed"] { border-width: 0 0 1px; }
+  .mini-banner-glyph, .mini-banner-body, .mini-banner-title { color: CanvasText; }
+}

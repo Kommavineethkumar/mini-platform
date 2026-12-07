@@ -1,0 +1,140 @@
+# Kit parts
+
+Eleven composed parts in `ui/kit/src/parts`, exported from `ui/kit/src/index.ts`. Each part has its CSS next to it
+(`parts/<name>.css`) and a test (`parts/<name>.test.tsx`). All of them are shown, with their main variants and states,
+in the kit gallery (`ui/shell/lab/kit/main.tsx`, sections `parts-*`).
+
+Shared rules for every part:
+
+- Tone is never colour alone: each tone has its own glyph shape, and warn/danger/error also say their tone in words to
+  a screen reader (WCAG 1.4.1).
+- Values come from tokens (`ui/kit/src/tokens.css`); no literal colours, sizes or radii.
+- Extra DOM attributes go through `attrs` (or `class`), never by forking the part.
+
+---
+
+## Banner
+
+**Purpose.** One line (or a short block) of page- or region-level news: info, success, warning, error.
+
+**Props.** `tone` (`info` default · `ok` · `warn` · `danger`), `title`, `children`, `action`, `onDismiss`,
+`returnFocus`, `dismissLabel` (default "Dismiss"), `layout` (`inline` · `bleed`), `icon`, `role`
+(`status` · `alert` · `note`; default follows the tone: danger is `alert`, the rest `status`), `attrs`.
+
+**Variants.** Four tones; `inline` (rounded box inside content) or `bleed` (edge-to-edge strip at the top of a pane).
+Danger draws the kit's `danger` octagon icon, warn the triangle.
+
+**When to use.** Any hand-written notice/alert strip. Not for a failure with a recovery story (use FailureCard) or an
+empty region (use EmptyState).
+
+## FailureCard
+
+**Purpose.** Explains one failure in a fixed order: what happened, what is safe, the one thing to do; optionally what
+is already staged, details and a staged diff.
+
+**Props.** `title`, `happened`, `safe`, `todo`, `staged`, `details`, `diff` (`FailureDiffLine[]`), `tone`
+(`error` · `warn` · `info` · `ok` · `blocked`), `icon`, `toneLabel`, `action` / `secondary` (`FailureAction`),
+`attrs`.
+
+**Variants.** Five tones; error and blocked are `alert`, the rest `status`. Error uses the shared `danger` icon.
+
+**When to use.** A failed run, sync, install or request where the user must know what survived and what to do next.
+
+## EmptyState (`EmptyPanel`)
+
+**Purpose.** A region with nothing to show yet, still loading, failed or offline.
+
+**Props.** `kind` (`StateKind`: `empty` · `loading` · `error` · `offline`), `size` (`full` · `compact` · `inline`),
+`title`, `body`, `icon` (`null` hides it), `action` (`EmptyAction`), `announce`, `attrs`.
+
+**Variants.** Four kinds × three sizes. Icon and live-region role per kind come from `STATE_ICON` / `STATE_ROLE`,
+exported by `statePanel.tsx` and shared with `StatePanel`.
+
+**When to use.** Every hand-written "No items", "Nothing matches", "Couldn't load" block.
+
+## Chip / ChipGroup
+
+**Purpose.** A short label or tag: status, owner, category.
+
+**Props.** `Chip`: `children`, `tone` (`neutral` · `ok` · `agent` · `warn` · `danger` · `progress` · `private`),
+`size` (`sm` · `md`), `icon`, `lead`. `ChipGroup`: `children`, `label` or `labelledBy`, `id`.
+
+**When to use.** Hand-rolled tag/pill spans. Not for buttons (chips are not interactive) or filter toggles.
+
+## LinkButton / ButtonLink
+
+**Purpose.** An action that should read as a link inside text or a dense row ("Show details", "Open docs").
+
+**Props.** `children`, `onClick`, `tone` (`accent` · `muted` · `danger` · `inherit`), `size` (`sm` · `md` ·
+`inline`), `underline` (`always` · `hover`; muted defaults to hover), `icon`, `trailingIcon`, `label`, `disabled`,
+`type`, `pressed`, `current`, `busy`, `expanded`, `haspopup`. `ButtonLink` is the `<a href>` twin (`href`, `target`,
+`rel`; `noopener noreferrer` is added for `_blank`). `linkButtonClass()` gives the classes for custom elements.
+
+**When to use.** `<button class="link">`-style call sites. Navigation to a URL uses `ButtonLink`, actions use
+`LinkButton`.
+
+## Toolbar / ToolbarButton / ToolbarGroup / ToolbarSeparator
+
+**Purpose.** A row (or column) of commands with roving focus (one tab stop, arrow keys move).
+
+**Props.** `Toolbar`: `children`, `label` or `labelledBy`, `orientation` (`horizontal` · `vertical`), `loop`,
+`surface`, `toolbarRef`, `onKeyDown`. `ToolbarButton`: `label`, `icon`, `glyph`, `kind` (`ghost` · `plain` ·
+`primary` · `danger`), `size`, `iconSize`, `pressed`, `checked`, `expanded`, `haspopup`, `badge`, `badgeLabel`.
+`ToolbarGroup`: `label`. Helpers: `useToolbarItem`, `useToolbarOverflow`, `toolbarFit`.
+
+**When to use.** Raw `<div class="toolbar">` rows of buttons. One Toolbar per command row; groups split related
+commands.
+
+## ListRow
+
+**Purpose.** One row of a list: lead icon, title, sub-line, meta and trailing content.
+
+**Props.** `title`, `sub`, `lead` or `icon`, `meta`, `trail`, `actions`, `size` (`ListRowSize`), `selected`,
+`current`, `active`, `disabled`, `danger`, `wrap`, `level`, `tip`, and one of `href` (link row, with `target`/`rel`),
+`onClick` (button row) or neither (static row); `role` for listbox/menu use; `rowRef`, `onKeyDown`, `onMouseDown`.
+
+**When to use.** Hand-built list items in sidebars, pickers and results.
+
+## ApprovalCard
+
+**Purpose.** Asks the user to approve one agent or guest action, with risk, scope and undo told up front.
+
+**Props.** `who` (`agent` · `guest`), `kind` (`read` · `change` · `send` · `pay` · `delete`), `risk` (`low` ·
+`medium` · `high`; derived from kind if omitted), `undoState` (`undoable` · `partly` · `no`), `title`, `source`, the four cells `what` / `where` / `cost` / `undo`, `because`, `riskLabel`, `alwaysScope`, `taskScope`,
+`taskLabel`, `decisions`, `onDecide(decision)`, `decided`, `busy`, `error`, `expires` / `expiresAt`, `variant`,
+`note`, `onReview` + `reviewLabel`.
+
+**Variants.** `full` and `compact`. Decisions offered depend on risk: high-risk or irreversible actions never offer
+"always" (`approvalDecisions`). Decisions are guarded by `GUARD_MS` against double clicks.
+
+**When to use.** Every permission prompt raised by an agent or a guest.
+
+## BecauseLine
+
+**Purpose.** One line that says why something is shown or happened ("Because you opened Atlas 3 times").
+
+**Props.** `children`, `source` (`you` · `work` · `agent` · `org`), `variant` (`inline` · `rule` · `block`),
+`lead`, `mark`, `detail` (expandable; `open` / `defaultOpen` / `onOpenChange`), `onNotThis` + `notThisLabel`, `rule`,
+`locked` / `lockedBy`.
+
+**When to use.** Under suggestions, automatic actions and ranked results.
+
+## PaneMark / PanePositionMark
+
+**Purpose.** Shows who owns a pane and its state; `PanePositionMark` shows where a pane sits in a split.
+
+**Props.** `PaneMark`: `label`, `owner` (`PANE_MARK_OWNERS`: `you` · `agent` · `guest` · `private`), `state`
+(`PANE_MARK_STATES`: `lit` · `dim` · `held` · `wait`), `detail`, `count`, `dot`, `onClick` (makes it a button; with `expanded`, `haspopup`). `PanePositionMark`: `position`
+(`left` · `middle` · `right` · `dock`), `panes`, `focused`.
+
+**When to use.** Pane headers and tabs in the shell's split layout.
+
+## PermissionMark
+
+**Purpose.** A compact mark of a permission's state.
+
+**Props.** `state` (`granted` · `once` · `limited` · `denied` · `expiring`), `label`, `icon`, `detail`, `variant`
+(`pill` · `mark`), `compact`, `onClick`, `expanded`, `haspopup`, `describedBy`. Glyph and word per state come from
+`PERMISSION_GLYPH` / `PERMISSION_WORD`; `permissionText()` gives the spoken text.
+
+**When to use.** Settings and app-detail rows that show what an app or agent may do.
