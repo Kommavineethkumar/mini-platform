@@ -9,7 +9,7 @@ import { Screenshots } from "./Screenshots";
 import { AppWidgets } from "../widgets/Gallery";
 import { entryByline, entryStatus, insideApp, kindLabel, sourceFrom, worksWith, type RichEntry } from "./logic";
 
-interface VersionRow { version: string; createdAt?: number; sha256?: string }
+interface VersionRow { version: string; createdAt?: number; sha256?: string; blockedAt?: number }
 
 function useVersions(e: RichEntry) {
   return useLoad<VersionRow[]>(async () => {
@@ -17,7 +17,7 @@ function useVersions(e: RichEntry) {
     try {
       const v = await api.portal<any>(sourceFrom(e.source), "GET", `/packages/${encodeURIComponent(e.packageId)}/versions`);
       const arr: any[] = Array.isArray(v) ? v : Array.isArray(v?.versions) ? v.versions : [];
-      const rows = arr.map((x) => ({ version: String(x.version), createdAt: x.createdAt ?? x.created_at, sha256: x.sha256 })).filter((x) => x.version);
+      const rows = arr.map((x) => ({ version: String(x.version), createdAt: x.createdAt ?? x.created_at, sha256: x.sha256, blockedAt: typeof x.blockedAt === "number" ? x.blockedAt : undefined })).filter((x) => x.version);
       return rows.length ? rows : [{ version: e.version }];
     } catch {
       return [{ version: e.version }];
@@ -31,6 +31,7 @@ export function AppDetail(props: {
   const e = props.entry;
   const status = entryStatus(e, props.tree);
   const versions = useVersions(e);
+  const blockedHere = (versions.data ?? []).find((v) => v.version === e.version && v.blockedAt !== undefined);
   const caps = e.capabilities ?? [];
   const rel = worksWith(e, props.all ?? []);
   const manifest = (e as { manifest?: Parameters<typeof insideApp>[0] }).manifest;
@@ -40,8 +41,11 @@ export function AppDetail(props: {
       footer={<>
         {e.installed && <Button onClick={props.onSettings}>Settings</Button>}
         {e.updateAvailable && <Button kind="primary" onClick={props.onUpdate}>Update to {e.version}</Button>}
-        {!e.installed && <Button kind="primary" onClick={props.onGet}>Install</Button>}
+        {!e.installed && !blockedHere && <Button kind="primary" onClick={props.onGet}>Install</Button>}
       </>}>
+      {blockedHere && <div role="status" style={{ display: "flex", gap: "var(--sp-2)", padding: "var(--sp-2) var(--sp-3)", borderRadius: "var(--r-lg)", background: "var(--danger-wash)", fontSize: "var(--fs-sm)" }}>
+        Version {blockedHere.version} was blocked by the portal operator{blockedHere.blockedAt ? ` on ${new Date(blockedHere.blockedAt).toLocaleDateString()}` : ""}. {e.installed ? "Your copy keeps working, but it can’t be reinstalled or updated to this version." : "It can’t be installed."} Ask your admin for the reason.
+      </div>}
       <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
         <AppIcon icon={e.icon} appId={e.installed ? e.packageId : undefined} name={e.name} category={e.category} size={48} />
         <div style={{ flex: 1 }}>
@@ -102,6 +106,7 @@ export function AppDetail(props: {
                 <div style={{ display: "flex", gap: 8, fontSize: textPx(12.5) }}>
                   <span class="num" style={{ fontWeight: 600 }}>{v.version}</span>
                   {v.version === e.version && <span class="muted">latest</span>}
+                  {v.blockedAt !== undefined && <Pill kind="danger">Blocked</Pill>}
                   {v.createdAt && <span class="muted" style={{ marginLeft: "auto" }}>{new Date(v.createdAt).toLocaleDateString()}</span>}
                 </div>
               ))}

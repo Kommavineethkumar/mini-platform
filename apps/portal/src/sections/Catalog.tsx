@@ -110,10 +110,19 @@ function ReviewSheet({ listing, onClose, onDecided }: { listing: Listing; onClos
     return run({ done: `${name} ${label}` }, () => api.decideListing(listing.id, { decision, note: note.trim() || undefined, availability: decision === "approve" && canRequire ? availability : undefined }), onDecided);
   });
 
+  const unblock = () => wrap(async () => {
+    if (!(await confirmDialog({ title: `Unblock ${name} ${listing.version}?`, body: "Members can install and update to this version again wherever it is still approved.", confirmLabel: "Unblock version" }))) return;
+    return run({ done: `${name} ${listing.version} unblocked` }, () => api.unblockVersion(listing.packageId, listing.version), onDecided);
+  });
+
   return (
     <Sheet title={pending ? "Review request" : "Listing"} sub={`Catalog › ${name}`} width={460} onClose={onClose}
       footer={pending ? <><Button kind="danger" disabled={busy} onClick={() => decide("block")}>Block</Button><Button disabled={busy} onClick={() => decide("reject")}>Reject</Button><Button kind="primary" disabled={busy} onClick={() => decide("approve")}>Approve for {scopeName.replace(/^.* · /, "")}</Button></>
         : listing.status === "approved" ? <Button kind="danger" disabled={busy} onClick={() => decide("block")}>Block</Button> : undefined}>
+      {listing.versionBlockedAt ? <Note icon="lock" tone="err">
+        <div>Version {listing.version} is blocked on this whole portal since {fmtDate(listing.versionBlockedAt)}. Nobody can install or update to it.{s.isOperator ? "" : " Only the portal operator can unblock it."}</div>
+        {s.isOperator && <div style={{ marginTop: "var(--sp-2)" }}><Button size="sm" disabled={busy} onClick={() => void unblock()}>Unblock version</Button></div>}
+      </Note> : null}
       <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
         <Tile icon="box" size={36} svg={listing.icon ?? undefined} />
         <div style={{ flex: 1, minWidth: 0 }}>
