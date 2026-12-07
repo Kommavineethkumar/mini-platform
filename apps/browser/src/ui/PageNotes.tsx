@@ -1,11 +1,14 @@
-import { EmptyPanel } from "@mini/kit";
+import { Button, EmptyPanel } from "@mini/kit";
 
 /** A card over the page area: the page failed to open, or another Browser view holds it. */
 export function PageNote({ icon, title, children, action, secondary }: { icon: string; title: string; children?: unknown; action?: { label: string; run(): void }; secondary?: { label: string; run(): void } }) {
   return (
     <div class="int page-note">
       <EmptyPanel fill icon={icon} title={title} body={children as any}
-        action={action && { label: action.label, onClick: action.run }} secondary={secondary && { label: secondary.label, onClick: secondary.run }} />
+        actions={(action || secondary) && <>
+          {secondary && <Button onClick={secondary.run}>{secondary.label}</Button>}
+          {action && <Button kind={secondary ? "primary" : undefined} onClick={action.run}>{action.label}</Button>}
+        </>} />
     </div>
   );
 }
