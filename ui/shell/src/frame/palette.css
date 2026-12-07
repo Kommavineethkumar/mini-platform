@@ -77,3 +77,14 @@
   background: var(--accent);
   opacity: 0.78;
 }
+
+/* The focused pane the palette acts on ("in Notes"). */
+.pal-anchor {
+  flex: none;
+  padding: var(--sp-05) var(--sp-2);
+  border-radius: var(--r-pill);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+}

@@ -12,7 +12,7 @@ import { framesOf, post } from "./bridge";
 import { KIND_TITLE, groupByKind, pinCommandTitleMatch, rankItems, recentItems, usageCounts, type PaletteItem, type Scope } from "../state/rank";
 import { coerceInput, initialValues, isReady, schemaToFields, type Field, type FormValues } from "../state/schema";
 import { getPages } from "../state/pages";
-import { activeWorkspaceId, agentApp, appById, catalogVersion, contexts, launchable, navigate, openView, paletteOpen, paletteSeed, refreshRequests, reviewRequestId, toast, apps } from "../state/store";
+import { activeWorkspaceId, agentApp, appById, catalogVersion, contexts, focused, itemTitle, launchable, navigate, openView, paletteOpen, paletteSeed, refreshRequests, reviewRequestId, toast, apps } from "../state/store";
 import { isPinned, launcherApps, togglePin } from "../state/launcher";
 import { occlude } from "../state/occlusion";
 import { paletteCommands, runCommand } from "./commands";
@@ -742,12 +742,17 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     </div>
   );
 
+  // The palette is a lens on the focused pane (vision, command screen 07): the head names the pane it acts on.
+  const pane = standalone ? null : focused.value;
+  const anchor = pane ? itemTitle(pane).app : "";
+
   return (
     <>
       {!standalone && <div class="pal-scrim" aria-hidden="true" onClick={close} />}
       <div ref={root} class={`palette${standalone ? " standalone" : ""}`} role="dialog" aria-modal="true" aria-label="Command palette">
         <div class="pal-head">
           <Icon name="search" size={17} color="var(--muted)" />
+          {anchor && <span class="pal-anchor" title={`Acts on the focused pane: ${anchor}`}>in {anchor}</span>}
           <input ref={input} value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} onKeyDown={onKey as any} placeholder="Search apps, actions, clipboard, or ask" aria-label="Search, open or ask"
             role="combobox" aria-haspopup="listbox" aria-expanded={flat.length > 0} aria-controls="pal-list" aria-activedescendant={cur ? optionId(cur.id) : undefined} aria-autocomplete="list" aria-describedby="pal-hints" autocomplete="off" spellcheck={false} />
           <div class="scopes"><Segmented items={SCOPES} value={scope} onChange={setScope} label="Scope" /></div>
