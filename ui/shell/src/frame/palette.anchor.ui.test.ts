@@ -33,7 +33,7 @@ describe("palette anchor", () => {
     expect(anchor()).toBeNull();
   });
 
-  it("names the focused pane, and follows focus", async () => {
+  const openPanes = () => {
     const notes: ViewItem = { id: "n1", appId: "dev.mini.notes", viewId: "main", slot: "pane" };
     const term: ViewItem = { id: "t1", appId: "dev.mini.terminal", viewId: "main", slot: "pane" };
     apps.value = [
@@ -42,13 +42,18 @@ describe("palette anchor", () => {
     ] as never;
     layout.value = { mode: 1, items: [notes, term] } as never;
     focusedId.value = "n1";
+  };
+
+  it("names the focused pane, and follows focus", async () => {
+    openPanes();
     act(() => render(h(Palette, {}), root)); await flush();
     expect(anchor()?.textContent).toBe("in Notes");
     act(() => { focusedId.value = "t1"; });
     expect(anchor()?.textContent).toBe("in Terminal");
   });
 
-  it("is never shown in the standalone palette window", async () => {
+  it("is never shown in the standalone palette window, even with a focused pane", async () => {
+    openPanes();
     act(() => render(h(Palette, { standalone: true }), root)); await flush();
     expect(anchor()).toBeNull();
   });
