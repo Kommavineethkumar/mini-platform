@@ -47,6 +47,20 @@ it("selects real sites and keeps hostless entries accessible", () => {
 });
 
 
+it("collapses the chosen site to its heading and count, then opens it again", () => {
+  sidebarEntries.value = [entry("First", { url: "https://a.example/" }), entry("Other", { url: "https://a.example/x" })];
+  act(() => render(h(SitesList, { onMenu: vi.fn() }), root));
+  const head = () => root.querySelector<HTMLButtonElement>("button.sb-sites-heading")!;
+  expect(head().getAttribute("aria-expanded")).toBe("true");
+  act(() => head().click());
+  expect(head().getAttribute("aria-expanded")).toBe("false");
+  expect(head().textContent).toContain("2 tabs");
+  expect(root.textContent).not.toContain("First");
+  act(() => head().click());
+  expect(head().getAttribute("aria-expanded")).toBe("true");
+  expect(root.textContent).toContain("First");
+});
+
 it("offers direct Done only for supported open entries", () => {
   const tab = entry("Tab");
   sidebarEntries.value = [tab, entry("Task", { kind: "task" }), entry("Later tab", { snoozedUntil: 1000 })];
