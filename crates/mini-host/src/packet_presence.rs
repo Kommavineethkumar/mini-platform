@@ -1,5 +1,5 @@
 //! Private send-check facts explicitly written by their owning apps, not journal discovery.
-//! The fact joins the same guarded CAS as the held send. Dashboard reads only this fixed projection.
+//! The fact joins the same guarded CAS as the preparation or held send. Dashboard reads only this fixed projection.
 use crate::{apps, dispatch, portal, state::S};
 use mini_contract::{Actor, CapCall, CapOutput, Context, InstalledApp, MiniError, MiniResult, RuleDecision};
 use serde_json::{json, Value};
@@ -58,7 +58,8 @@ pub(crate) fn append_fact(state: &S, app: &InstalledApp, call: &mut CapCall) -> 
         .find(|s| trusted(app, &call.actor, s.app()) && call.args.get(s.field()).is_some())
     else { return Ok(()) };
     let Some(fact) = call.args.get(sender.field()).and_then(Value::as_object) else { return Ok(()) };
-    if fact.len() != 3 {
+    let preparation = matches!(sender, Sender::Browser) && fact.get("stage").and_then(Value::as_str) == Some("preparation");
+    if fact.len() != (if preparation { 4 } else { 3 }) || (fact.contains_key("stage") && !preparation) {
         return Ok(());
     }
     let (Some(project), Some(author), Some(pending)) = (
@@ -75,9 +76,11 @@ pub(crate) fn append_fact(state: &S, app: &InstalledApp, call: &mut CapCall) -> 
     }
     let fact_key = key(sender, &target, author);
     let Some(entries) = call.args.get_mut("entries").and_then(Value::as_object_mut) else { return Ok(()) };
-    entries.insert(fact_key, json!({
-        "pending": pending, "sha256": app.sha256, "installedAt": app.installed_at,
-    }));
+    let mut projection = json!({ "pending": pending, "sha256": app.sha256, "installedAt": app.installed_at });
+    if preparation && pending {
+        projection["stage"] = json!("preparation");
+    }
+    entries.insert(fact_key, projection);
     Ok(())
 }
 
@@ -122,12 +125,14 @@ fn read_facts(state: &S, app: &InstalledApp, call: &CapCall, owner_kind: Sender,
             }
             Err(error) => return Err(error),
         };
-        let valid = found.as_object().is_some_and(|o| o.len() == 3)
+        let preparation = matches!(sender, Sender::Browser) && found["stage"].as_str() == Some("preparation");
+        let valid = found.as_object().is_some_and(|o| o.len() == (if preparation { 4 } else { 3 })
+            && (preparation || !o.contains_key("stage")))
             && found["sha256"].as_str() == Some(owner.sha256.as_str())
             && found["installedAt"].as_i64() == Some(owner.installed_at);
         match (valid, found["pending"].as_bool()) {
-            (true, Some(true)) => return answer("pending"),
-            (true, Some(false)) if matches!(sender, Sender::Browser) => return answer("clear"),
+            (true, Some(true)) => return answer(if preparation { "preparation" } else { "pending" }),
+            (true, Some(false)) if matches!(sender, Sender::Browser) && !preparation => return answer("clear"),
             _ => {}
         }
     }

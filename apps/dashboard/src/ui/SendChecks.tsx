@@ -50,7 +50,7 @@ const sources = [
   } },
 ] as const;
 type Source = typeof sources[number]["kind"];
-type Status = keyof (typeof sources)[number]["copy"];
+type Status = keyof (typeof sources)[number]["copy"] | "preparation";
 
 function CheckStatuses({ nav, ownerScope }: { nav: Navigation; ownerScope: string }) {
   const [active, setActive] = useState(false);
@@ -71,7 +71,8 @@ function CheckStatuses({ nav, ownerScope }: { nav: Navigation; ownerScope: strin
         .then(reply => {
           if (!current()) return;
           const result = reply?.status;
-          update(kind, result === "pending" || result === "clear" || result === "unknown" ? result : "unavailable");
+          update(kind, result === "pending" || result === "clear" || result === "unknown"
+            || (kind === "browser" && result === "preparation") ? result : "unavailable");
         }, (error: { code?: string } | null) => {
           if (!current()) return;
           if (error?.code === "not_found") unsupported.current.add(kind);
@@ -82,7 +83,11 @@ function CheckStatuses({ nav, ownerScope }: { nav: Navigation; ownerScope: strin
   }, [active, nav, ownerScope, refresh]);
 
   return <div>
-    {sources.map(({ kind, copy }) => <p key={kind} class="muted" role="status">{copy[status[kind]]}</p>)}
+    {sources.map(({ kind, copy }) => {
+      const value = status[kind];
+      return <p key={kind} class="muted" role="status">{value === "preparation"
+        ? "A saved Browser packet preparation needs a check." : copy[value]}</p>;
+    })}
     {sources.some(({ kind }) => status[kind] !== "unsupported") && <Button size="sm"
       disabled={!active || sources.some(({ kind }) => status[kind] === "loading")}
       onClick={() => setRefresh(n => n + 1)}>Refresh check status</Button>}

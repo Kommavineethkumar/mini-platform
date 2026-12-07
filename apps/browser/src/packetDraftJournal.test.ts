@@ -192,11 +192,18 @@ it("journals the exact preparation without payload, supports one promotion, and 
   expect(JSON.stringify(marker)).not.toMatch(/Original private title|rollback|https:|excerpt/);
   expect(await readDraftPreparation(host.kv, { ...fresh, author: "bob" })).toBeUndefined();
   expect(await readDraftPreparation(host.kv, fresh)).toEqual(marker);
+  expect(host.calls.at(-1)).toMatchObject({
+    packetCheckFact: { author: fresh.author, project: fresh.projectId, pending: true, stage: "preparation" },
+  });
   expect(await readPacketSend(host.kv, fresh)).toBeUndefined();
   expect(await beginDraftPreparation(host, fresh, draft, { ...request, prepareKey: "second-prepare-identity" })).toBeUndefined();
   expect(await reservePacketDraftSend(host, fresh, draft, address)).toBe(false);
   expect(await holdPreparedDraftSend(host, fresh, marker, draft, { ...receipt, prepareKey: "another-prepare-identity" })).toBe(false);
   expect(await holdPreparedDraftSend(host, fresh, marker, draft, receipt)).toBe(true);
+  expect(host.calls.at(-1)).toMatchObject({
+    packetCheckFact: { author: fresh.author, project: fresh.projectId, pending: true },
+  });
+  expect(host.calls.at(-1)).not.toHaveProperty("packetCheckFact.stage");
   expect(await readDraftPreparation(host.kv, fresh)).toBeUndefined();
   expect(await readPacketSend(host.kv, fresh)).toEqual(address);
   expect(await holdPreparedDraftSend(host, fresh, marker, draft, receipt)).toBe(false);
@@ -220,6 +227,9 @@ it("preserves newer notes and rejects a late prepare reply after explicit discar
   expect(await discardDraftPreparation(host, { ...fresh, author: "bob" }, marker)).toBe(false);
   expect(await readDraftPreparation(host.kv, fresh)).toEqual(marker);
   expect(await discardDraftPreparation(host, fresh, marker)).toBe(true);
+  expect(host.calls.at(-1)).toMatchObject({
+    packetCheckFact: { author: fresh.author, project: fresh.projectId, pending: false, stage: "preparation" },
+  });
   expect(await holdPreparedDraftSend(host, fresh, marker, first, receipt)).toBe(false);
   expect(await readPacketSend(host.kv, fresh)).toBeUndefined();
   expect(await readPacketDraft(host.kv, fresh)).toEqual(newest);

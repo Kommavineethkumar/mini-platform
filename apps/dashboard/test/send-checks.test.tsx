@@ -279,3 +279,19 @@ function need<T>(v: T | null | undefined, what: string): T {
   if (v == null) throw new Error(`missing ${what}`);
   return v;
 }
+
+it("P168 distinguishes a private packet preparation from a send and discards a stale project reply", async () => {
+  let status: unknown = { status: "preparation", packetTitle: "private title" };
+  const { nav, open, changed } = await mounted({ read: () => status });
+  await vi.waitFor(() => expect(root.textContent).toContain("A saved Browser packet preparation needs a check."));
+  expect(root.textContent).not.toMatch(/private title|needs a send check/);
+  expect(open).not.toHaveBeenCalled();
+  let reply!: (value: unknown) => void;
+  status = new Promise(resolve => { reply = resolve; });
+  await click("Refresh check status");
+  status = { status: "unknown" };
+  await act(async () => { nav.context.project = "another-project"; changed(); });
+  await act(async () => reply({ status: "preparation" }));
+  await vi.waitFor(() => expect(root.textContent).toContain("No status yet"));
+  expect(root.textContent).not.toContain("preparation needs a check");
+});

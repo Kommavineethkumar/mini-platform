@@ -155,11 +155,11 @@ function matchesAddress(scope: PacketDraftScope, address: PacketAddress): boolea
 }
 async function atomicDraftSend(
   host: AtomicDraftStore, scope: PacketDraftScope, pending: boolean,
-  checks: Record<string, unknown>, entries: Record<string, unknown>, deleteKeys: string[], announce = true,
+  checks: Record<string, unknown>, entries: Record<string, unknown>, deleteKeys: string[], stage?: "preparation",
 ): Promise<boolean> {
   const result = await host.cap<{ swapped?: unknown }>("storage.kv", "compareExchangeMany", {
     expectedWorkspace: scope.workspace, checks, entries, deleteKeys,
-    ...(announce ? { packetCheckFact: { author: scope.author, project: scope.projectId, pending } } : {}),
+    packetCheckFact: { author: scope.author, project: scope.projectId, pending, ...(stage ? { stage } : {}) },
   });
   if (typeof result?.swapped !== "boolean") throw new Error("This version of Mini could not safely reserve or finish this saved draft.");
   return result.swapped;
@@ -202,9 +202,9 @@ export async function beginDraftPreparation(
   if (!saved || !requestForDraft(binding, request)) throw fail();
   const marker = { scope: binding, digest: await draftDigest(saved), request: { ...request } };
   const prepared = preparationKey(binding);
-  const written = await atomicDraftSend(host, binding, false, {
+  const written = await atomicDraftSend(host, binding, true, {
     [await key(binding)]: expectation(saved), [packetSendKey(binding)]: expectation(undefined), [prepared]: expectation(undefined),
-  }, { [prepared]: marker }, [], false);
+  }, { [prepared]: marker }, [], "preparation");
   return written ? marker : undefined;
 }
 
@@ -215,7 +215,7 @@ export async function discardDraftPreparation(host: AtomicDraftStore, owner: Dra
   const prepared = preparationKey(owner);
   return atomicDraftSend(host, marker.scope, false, {
     [prepared]: expectation(marker), [packetSendKey(owner)]: expectation(undefined),
-  }, {}, [prepared], false);
+  }, {}, [prepared], "preparation");
 }
 
 /** Promote only the exact reviewed draft. The marker and held send cannot both authorize dispatch. */
