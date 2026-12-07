@@ -1683,12 +1683,13 @@ const tintTabbables = (page) => page.evaluate(() => {
     const region = side?.contains(el) ? 0 : (() => { const i = order.findIndex((s) => s.contains(el)); return i < 0 ? -1 : i + 1; })();
     if (region < 0) return;
     const r = el.getBoundingClientRect();
-    out.push({ dom, region, top: r.top, left: r.left, name: `${el.tagName.toLowerCase()}[${(el.getAttribute('aria-label') || el.textContent || '').trim().slice(0, 24)}]` });
+    out.push({ dom, region, top: r.top + r.height / 2, left: r.left, name: `${el.tagName.toLowerCase()}[${(el.getAttribute('aria-label') || el.textContent || '').trim().slice(0, 24)}]` });
   });
   return out;
 });
 
-/** Regions must come in order with no interleaving; within one region each element sits at or after the one before (top, then left, ±2). */
+/** Regions must come in order with no interleaving; within one region each element sits at or after the one before (vertical centre, then left, ±2;
+ * centres, because a row centres controls of different heights, such as the 30px strip buttons and the smaller padlock). */
 const tintOrderProblems = (list) => {
   const problems = [];
   let seen = -1;
@@ -2028,9 +2029,10 @@ const installChromeFinder = (chrome) => {
   });
 };
 
-const labUrl = ({ pack, dark = false, panes, working = false, material }) => {
+const labUrl = ({ pack, dark = false, panes, working = false, material, mac = false }) => {
   const q = new URLSearchParams();
   if (pack) q.set('pack', pack);
+  if (mac) q.set('mac', '1');
   if (dark) q.set('dark', '1');
   if (panes !== undefined) q.set('panes', String(panes));
   if (working) q.set('working', '1');
@@ -2425,6 +2427,10 @@ async function visitPack(browser, { pack, frame }) {
     failures.push(`${pack} ${frame}: no case registered for frame ${frame}`);
     console.log(`FAIL ${pack} ${frame} no case registered for frame ${frame}`);
   }
+  const fsWhere = `${pack} 1280 light`;
+  await visit(fsWhere, browser, { width: 1280 }, async (page) => {
+    await checksOn(fsWhere, page, { pack }, 1280)('full screen releases the window buttons\' room', (p) => fullScreenReleasesRoom(p, pack));
+  });
   for (const width of WIDTHS) {
     for (const mode of ['light', 'dark']) {
       const where = `${pack} ${width} ${mode}`;
@@ -2498,6 +2504,99 @@ async function visitPack(browser, { pack, frame }) {
   }
 }
 
+// ------------------------------------------------------------------ full screen
+/**
+ * macOS hides its window buttons in full screen, so the room kept for them is released there. The lab's `mac=1` makes the shell
+ * believe it runs in the macOS desktop (it keeps the room: `.shell.traffic`, `[data-traffic]`); `__lab.fullScreen(on)` is the
+ * receiver the desktop calls (`__MINI_SHELL__.fullScreen`, state/fullScreen.ts). Fails when, in full screen, the shell is not
+ * laid out exactly as with no window buttons at all (the lab without mac=1): a `.traffic` or `[data-traffic]` mark left, a
+ * non-zero --frame-traffic-left/top, or the stage or any part in the shell's top two levels in another box or with another
+ * padding; when a frame kept no room to begin with (no mark, both insets 0px: the check would prove nothing); or when leaving
+ * full screen does not take the room back. Motion is reduced so no transition is caught half-way.
+ */
+async function layoutSnapshot(page) {
+  // The stage still settles for a few hundred ms after the lab loads (measured: 49px to 44px under Night, even with motion
+  // reduced), so a reading counts only once a second one 120ms later agrees; after 3s the last one is used and a diff will show.
+  let last = await layoutReading(page);
+  for (const end = Date.now() + 3000; Date.now() < end;) {
+    await page.waitForTimeout(120);
+    const next = await layoutReading(page);
+    if (JSON.stringify(next) === JSON.stringify(last)) return next;
+    last = next;
+  }
+  return last;
+}
+
+async function layoutReading(page) {
+  await twoFrames(page);
+  return page.evaluate(() => {
+    const shell = document.querySelector('.shell');
+    const cs = getComputedStyle(shell);
+    const box = (el) => { const b = el.getBoundingClientRect(); const s = getComputedStyle(el); return `${Math.round(b.left)},${Math.round(b.top)} ${Math.round(b.width)}x${Math.round(b.height)} pad ${s.paddingTop} ${s.paddingLeft}`; };
+    const parts = {};
+    const walk = (el, path, depth) => {
+      [...el.children].forEach((c, i) => {
+        const key = `${path}>${c.tagName.toLowerCase()}${typeof c.className === 'string' && c.className ? '.' + c.className.trim().split(/\s+/)[0] : ''}[${i}]`;
+        parts[key] = box(c);
+        if (depth < 2) walk(c, key, depth + 1);
+      });
+    };
+    walk(shell, '.shell', 1);
+    const main = shell.querySelector('.main');
+    return {
+      traffic: shell.classList.contains('traffic'),
+      marks: document.querySelectorAll('[data-traffic]').length,
+      left: cs.getPropertyValue('--frame-traffic-left').trim() || '0px',
+      top: cs.getPropertyValue('--frame-traffic-top').trim() || '0px',
+      main: main ? box(main) : '',
+      parts,
+    };
+  });
+}
+
+/**
+ * Box strings compared number by number, allowing 1px: two panes splitting an odd stage width round their halves either way
+ * (513.5px reads 513 or 514 from one layout to the next). The room the window buttons take is 40px or more, so this cannot
+ * hide a release that did not happen.
+ */
+const sameBox = (a, b) => {
+  if (a === b) return true;
+  if (a === undefined || b === undefined) return false;
+  const na = a.match(/-?\d+(\.\d+)?/g) ?? [], nb = b.match(/-?\d+(\.\d+)?/g) ?? [];
+  return na.length === nb.length && na.every((v, i) => Math.abs(Number(v) - Number(nb[i])) <= 1);
+};
+
+function layoutDiff(a, b) {
+  const out = [];
+  if (!sameBox(a.main, b.main)) out.push(`stage ${a.main} vs ${b.main}`);
+  for (const k of new Set([...Object.keys(a.parts), ...Object.keys(b.parts)])) if (!sameBox(a.parts[k], b.parts[k])) out.push(`${k}: ${a.parts[k]} vs ${b.parts[k]}`);
+  return out;
+}
+
+async function fullScreenReleasesRoom(page, pack) {
+  const problems = [];
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await openLab(page, { pack });
+  const plain = await layoutSnapshot(page);
+  await openLab(page, { pack, mac: true });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const mac = await layoutSnapshot(page);
+  if (!mac.traffic) problems.push('mac=1 did not mark the shell .traffic (the lab did not simulate macOS)');
+  if (pack && mac.marks === 0 && mac.left === '0px' && mac.top === '0px') problems.push('on macOS the frame keeps no room for the window buttons, so releasing it proves nothing');
+  await page.evaluate(() => window.__lab.fullScreen(true));
+  const full = await layoutSnapshot(page);
+  if (full.traffic) problems.push('full screen: the shell is still marked .traffic');
+  if (full.marks) problems.push(`full screen: ${full.marks} element(s) still carry data-traffic`);
+  if (full.left !== '0px' || full.top !== '0px') problems.push(`full screen: --frame-traffic-left/top are ${full.left}/${full.top}, not 0px`);
+  const off = layoutDiff(full, plain);
+  if (off.length) problems.push(`full screen is not laid out as with no window buttons: ${off.slice(0, 4).join('; ')}`);
+  await page.evaluate(() => window.__lab.fullScreen(false));
+  const back = await layoutSnapshot(page);
+  const lost = layoutDiff(back, mac);
+  if (!back.traffic || back.marks !== mac.marks || lost.length) problems.push(`leaving full screen did not take the room back: ${[`traffic ${back.traffic}`, `marks ${back.marks}/${mac.marks}`, ...lost].slice(0, 4).join('; ')}`);
+  return problems;
+}
+
 const selftest = process.env.FRAME_SELFTEST === '1' && process.env.FRAME_SKIP_SELFTEST !== '1';
 let frames = [];
 await withBrowser(selftest ? 'lab probe and classic self-test' : 'lab probe', async (browser) => {
@@ -2510,6 +2609,9 @@ await withBrowser(selftest ? 'lab probe and classic self-test' : 'lab probe', as
       await openLab(page, {});
       const check = checksOn('selftest classic 1280', page, {}, 1280);
       for (const [name, fn] of SHARED.filter(([n]) => n === 'no horizontal page scroll' || n === 'zero open views renders')) await check(name, fn);
+    });
+    await visit('selftest classic 1280 light', browser, { width: 1280 }, async (page) => {
+      await checksOn('selftest classic 1280 light', page, {}, 1280)('full screen releases the window buttons\' room', (p) => fullScreenReleasesRoom(p, undefined));
     });
   }
 });

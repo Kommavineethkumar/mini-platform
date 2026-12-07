@@ -1,4 +1,5 @@
 import { receiveGlance, receiveGlanceResult, receiveIslandShape } from "./state/glancePresenter";
+import { receiveFullScreen } from "./state/fullScreen";
 import { render } from "preact";
 import "@mini/kit";
 import "./styles.css";
@@ -66,6 +67,7 @@ function bootShell() {
       glance(m: unknown): boolean;
       glanceResult(m: unknown): boolean;
       islandShape(m: unknown): boolean;
+      fullScreen(on: unknown): boolean;
     };
   }).__MINI_SHELL__ = {
     command: runCommandSoon, // before the command list has loaded: taken (true), and run once it has
@@ -99,6 +101,8 @@ function bootShell() {
     glance: receiveGlance,
     glanceResult: receiveGlanceResult,
     islandShape: receiveIslandShape,
+    // The window entered or left full screen (state/fullScreen.ts): the room kept for macOS's window buttons follows.
+    fullScreen: receiveFullScreen,
   };
 
   // The shell's own console warnings and errors reach the desktop's log file (docs/dev/LOGS.md).

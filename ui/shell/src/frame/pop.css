@@ -14,6 +14,8 @@
 
 /* macOS: glass behind a transparent title bar, the traffic lights at the left, the view as a card like a pane. */
 html.mini-macos .pop-bar { padding-left: 78px; border-bottom: 0; }
+/* In full screen macOS hides the lights (they slide in with the menu bar): the bar starts at its own padding (state/fullScreen.ts). */
+html.mini-macos.mini-fullscreen .pop-bar { padding-left: var(--sp-3); }
 html.mini-vibrant .pop:not(.shell) { background: transparent; }
 html.mini-vibrant .pop > .pbody { margin: 0 var(--sp-25) var(--sp-25); border-radius: var(--pane-r, 14px); background: var(--ground); box-shadow: var(--canvas-shadow); flex: 1; }
 html.mini-vibrant .pop > .pbody > iframe { border-radius: var(--pane-r, 14px); }

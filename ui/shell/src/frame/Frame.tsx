@@ -31,7 +31,7 @@ import { FrameLayer } from "./layer/FrameLayer";
 import { sidebarWidthPx, useSidebarWidthVar } from "./sidebar/widthVar";
 import { Sidebar } from "./Sidebar";
 import { frameDef } from "./frames/registry";
-import { trafficLights } from "./frames/actions";
+import { trafficLights, trafficRoom } from "./frames/actions";
 import { packFrame } from "../state/themePack";
 import { SIDEBAR_DRAG } from "./sidebar/dnd";
 import { TopBand, toggleSidebar } from "./TopBand";
@@ -59,7 +59,8 @@ import { LayoutEditHost } from "./layoutEdit/LayoutEditHost";
 
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 const desktop = !!(window as any).__MINI__?.token;
-/** macOS draws its traffic lights over the top-left corner of the window; Windows and Linux keep a native title bar. */
+/** macOS draws its traffic lights over the top-left corner of the window; Windows and Linux keep a native title bar. The room
+ * kept for them (`.traffic`) is trafficRoom(), read at render: it is released in full screen, where they are hidden. */
 const traffic = trafficLights();
 /** Windows draws no native frame: the shell draws the caption buttons (WindowCaption.tsx). */
 const frameless = desktop && (window as any).__MINI__?.platform === "windows";
@@ -277,7 +278,7 @@ export function Frame() {
   }), []);
 
   return (
-    <div ref={shell} class={`shell ${mode === "rail" ? "rail" : mode === "hidden" ? "nosb" : ""}${desktop ? " desktop" : ""}${traffic ? " traffic" : ""}${frameless ? " frameless" : ""}${dragging.value ? " is-dragging" : ""}${dragging.value?.startsWith(SIDEBAR_DRAG) ? " sb-dragging" : ""}${(interacting && !dragging.value) || bandDockResizing.value ? " is-resizing" : ""}${lm !== "shell" ? " focus-mode" : ""}${sidebarResizing.value ? " sb-live" : ""}${stageHostResize.value ? " host-stage" : ""}${soloPane.value ? " solo-pane" : ""}`} data-tint={sidebarTint.value} data-layout-mode={lm} data-stage={stage} data-skin={shellSkin.value} data-focus-col={focusCol}
+    <div ref={shell} class={`shell ${mode === "rail" ? "rail" : mode === "hidden" ? "nosb" : ""}${desktop ? " desktop" : ""}${trafficRoom() ? " traffic" : ""}${frameless ? " frameless" : ""}${dragging.value ? " is-dragging" : ""}${dragging.value?.startsWith(SIDEBAR_DRAG) ? " sb-dragging" : ""}${(interacting && !dragging.value) || bandDockResizing.value ? " is-resizing" : ""}${lm !== "shell" ? " focus-mode" : ""}${sidebarResizing.value ? " sb-live" : ""}${stageHostResize.value ? " host-stage" : ""}${soloPane.value ? " solo-pane" : ""}`} data-tint={sidebarTint.value} data-layout-mode={lm} data-stage={stage} data-skin={shellSkin.value} data-focus-col={focusCol}
       style={def ? undefined : { "--sbw": mode === "full" ? sidebarWidthPx() : mode === "rail" ? "68px" : "0px" }}>
       <a class="skip" href="#main" onClick={(e) => { e.preventDefault(); const id = focused.value?.id; (document.querySelector<HTMLElement>(id ? `iframe[data-item="${CSS.escape(id)}"]` : ".pane") ?? document.querySelector<HTMLElement>(".pane"))?.focus(); }}>Skip to content</a>
       {def ? <def.Chrome /> : (
@@ -313,7 +314,7 @@ export function Frame() {
  *  so their text gets the same legibility floor (glassBridge.ts) instead of sitting on the bare wallpaper. */
 export function Gate() {
   return (
-    <div class={`shell setup${desktop ? " desktop" : ""}${traffic ? " traffic" : ""}${frameless ? " frameless" : ""}`} data-tint={sidebarTint.value}
+    <div class={`shell setup${desktop ? " desktop" : ""}${trafficRoom() ? " traffic" : ""}${frameless ? " frameless" : ""}`} data-tint={sidebarTint.value}
       style={{ "--sbw": `${sidebarWidth.value}px` }}>
       <Sidebar locked />
       {/* The locked sidebar takes no pointer, so this strip over its header drags the window in its place. */}

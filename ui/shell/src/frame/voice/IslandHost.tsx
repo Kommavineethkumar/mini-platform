@@ -25,9 +25,10 @@ import { isDown, isUp, nativeAccelerator, readShortcut, shortcutLabel } from "./
 import { dock, globalShortcut, ISLAND_ITEM_ID, markRegistered, pillW, SESSION_ITEM_ID, shortcut, takeover, watchShortcut } from "./hostState";
 import { pressVoice, releaseVoice, startVoice, voiceAvailable, voiceCommand, voiceFrame } from "./start";
 import { routeEnv } from "./routeEnv";
+import { fullScreen } from "../../state/fullScreen";
 import { checkMigration } from "./migration";
 
-/** The geometry's `desktop`: the native window draws traffic lights over the top left, which only macOS does. */
+/** The geometry's `desktop` (outside full screen, where they are hidden): the native window draws traffic lights over the top left, which only macOS does. */
 const desktop = !!(window as any).__MINI__?.token && (window as any).__MINI__?.platform === "macos";
 const reduced = () => !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
@@ -43,7 +44,7 @@ export function currentGeometry(): Geometry {
   const sbw = m === "full" ? sidebarWidth.value : m === "rail" ? 68 : 0;
   // Voice takes over the full top band across from the sidebar (never clipped on the left by `keep`). Under Liquid Glass it floats
   // like the panels around it instead of running edge to edge against them.
-  return geometry({ winW: winW.value, winH: winH.value, sbw, desktop, sidebarFull: m === "full", keep: 0, float: effectiveLook.value === "liquid" ? LIQUID_FLOAT : undefined });
+  return geometry({ winW: winW.value, winH: winH.value, sbw, desktop: desktop && !fullScreen.value, sidebarFull: m === "full", keep: 0, float: effectiveLook.value === "liquid" ? LIQUID_FLOAT : undefined });
 }
 
 /** The DOM half of the mode change: place the wrapper, run the animation, report where it got to. */

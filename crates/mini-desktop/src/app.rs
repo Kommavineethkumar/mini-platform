@@ -922,7 +922,11 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
                         ShellIpc::AppStopped { app_id } => native.close_pages_for_app(&app_id),
                         ShellIpc::Window(WindowOp::Title(t)) => native.set_pop_title(&win, &t),
                         ShellIpc::Window(WindowOp::Float(on)) => native.set_pop_float(&win, on),
-                        ShellIpc::Windows => native.push_windows(Some(&win)),
+                        ShellIpc::Windows => {
+                            native.push_windows(Some(&win));
+                            // A shell that has just loaded (or reloaded in full screen) learns the window's state too.
+                            native.push_full_screen(&win, true);
+                        }
                         // System-wide shortcuts belong to the main window's shell (the voice island lives there).
                         ShellIpc::Shortcut(_) if win != MAIN_WINDOW => tracing::debug!("a pop-out asked for a system-wide shortcut"),
                         ShellIpc::Shortcut(op) => {
