@@ -13,14 +13,14 @@ import { visibleInterval } from "../../state/visibleInterval";
 import { orgName } from "../common/scopes";
 import { ErrorState, Loading, Page } from "../common/ui";
 import type { PageProps } from "../common/shell";
-import { KIND_META, PASSWORD_NOTE, QUESTION_TEXT_MAX, RISK_META, answerText, buildAnswer, buildLimits, chain, decidable, decidedGroups, decisionsFor, detailView, looksSecret, questionOf, rowTitle, siteOf, statusPill, taskSite, waiting, type LimitChoice } from "./logic";
+import { KIND_META, PASSWORD_NOTE, QUESTION_TEXT_MAX, RISK_META, answerText, buildAnswer, buildLimits, chain, decidable, decidedGroups, decisionsFor, routeRequestId, detailView, looksSecret, questionOf, rowTitle, siteOf, statusPill, taskSite, waiting, type LimitChoice } from "./logic";
 
 export function RequestsPage(props: PageProps) {
   const list = useLoad(() => api.requests("all"), [pendingRequests.value]);
   const apps = useApps();
   const tree = useContexts();
   const [tab, setTab] = useState<"waiting" | "decided">("waiting");
-  const routeId = typeof props.params?.id === "string" && props.params.id ? (props.params.id as string) : typeof props.params?.sub === "string" && props.params.sub ? (props.params.sub as string) : undefined;
+  const routeId = routeRequestId(props.params);
   const [sel, setSel] = useState<string | undefined>(routeId);
 
   // Live: the shell store refreshes `pendingRequests` on request.created / request.decided events, which
