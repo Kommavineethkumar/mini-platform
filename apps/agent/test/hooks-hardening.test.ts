@@ -290,6 +290,29 @@ describe("hook review fixes", () => {
     const r = await runTurn(p, { text: "go", options: opts({ mode: "full", context: { workspace: "account/workspace" } }) });
     expect(r.run.steps.find(s => s.action === "files.write.v1")?.error).toMatch(/Could not read \.mini\/hooks\.json/);
   });
+  it.each(["refused", "malformed"] as const)("keeps personal restrictions when the project hooks are %s", async (failure) => {
+    const p = new FakePlatform({
+      actions: [action("editor.read.v1"), action("notes.read.v1"), action("notes.list.v1"), action("notes.create.v1", "local")],
+      invoke: (id, input) => {
+        if (id === "editor.read.v1" && (input as { path?: string }).path === ".mini/hooks.json") {
+          if (failure === "refused") {
+            return { status: "denied", invocation: "hooks-read", error: { code: "forbidden", message: "Reading project configuration was refused." } };
+          }
+          return { status: "ok", invocation: "hooks-read", output: { content: "{broken json" } };
+        }
+        return { status: "ok", invocation: "fixture-read", output: {} };
+      },
+      script: [[tool("a", "notes__create__v1", {}), tool("b", "notes__read__v1", {}), tool("c", "notes__list__v1", {}), done("tool_use")], [done()]],
+    });
+    Object.assign(p, { hookSettings: async () => ({ version: 1, events: {
+      PreToolUse: [{ id: "keep-note-private", actionPattern: "notes.read.v1", handler: { kind: "builtin", name: "deny" } }],
+    } }) });
+    const r = await runTurn(p, { text: "review notes", options: opts({ mode: "full", context: { workspace: "local:fixture" } }) });
+    expect(r.run.steps.find(s => s.action === "notes.create.v1")?.error).toMatch(/hooks configuration could not be loaded/);
+    expect(r.run.steps.find(s => s.action === "notes.read.v1")?.error).toMatch(/deny builtin/);
+    expect(r.run.steps.find(s => s.action === "notes.list.v1")?.status).toBe("ok");
+    expect(p.invocations.filter(i => i.action.startsWith("notes.")).map(i => i.action)).toEqual(["notes.list.v1"]);
+  });
   it("keeps a turn read-only while project hooks need approval and still runs personal hooks", async () => {
     const calls = { hookRead: 0 };
     const p = new FakePlatform({
