@@ -354,6 +354,124 @@ export function tokenizeText(text, tokens) {
   return { text: out, replacements, skipped, off };
 }
 
+// ---------------------------------------------------------------------------------------- one TS/TSX file
+
+/** Same length as `text`; comments, and the contents of strings and templates, blanked (quotes kept). */
+function maskTs(text) {
+  const out = text.split('');
+  const blank = (a, b) => {
+    for (let k = a; k < b; k++) if (out[k] !== '\n') out[k] = ' ';
+  };
+  let i = 0;
+  while (i < text.length) {
+    const c = text[i];
+    if (c === '/' && text[i + 1] === '/') {
+      const end = text.indexOf('\n', i);
+      const e = end === -1 ? text.length : end;
+      blank(i, e);
+      i = e;
+    } else if (c === '/' && text[i + 1] === '*') {
+      const end = text.indexOf('*/', i + 2);
+      const e = end === -1 ? text.length : end + 2;
+      blank(i, e);
+      i = e;
+    } else if (c === '"' || c === "'" || c === '`') {
+      let j = i + 1;
+      while (j < text.length && text[j] !== c && !(c !== '`' && text[j] === '\n')) j += text[j] === '\\' ? 2 : 1;
+      blank(i + 1, Math.min(j, text.length));
+      i = j + 1;
+    } else i++;
+  }
+  return out.join('');
+}
+
+/** Index of the `}` closing the `{` at `open` in masked text, or -1. */
+function closeBrace(masked, open) {
+  let d = 0;
+  for (let i = open; i < masked.length; i++) {
+    if (masked[i] === '{') d++;
+    else if (masked[i] === '}' && --d === 0) return i;
+  }
+  return -1;
+}
+
+/**
+ * Style object literals: the inner object of `style={{ ... }}`, and an object literal assigned to or returned as a
+ * `CSSProperties` (`const s: CSSProperties = {`, `Record<string, CSSProperties> = {`, `): CSSProperties => ({`).
+ */
+function styleRegions(masked) {
+  const regions = [];
+  const starts = [];
+  for (const m of masked.matchAll(/\bstyle=\{\s*\{/g)) starts.push(m.index + m[0].length - 1);
+  for (const m of masked.matchAll(/\bCSSProperties\b[\s>\]\[]*(?:=>?)\s*\(?\s*\{/g)) starts.push(m.index + m[0].length - 1);
+  for (const open of starts.sort((a, b) => a - b)) {
+    if (regions.some(([a, b]) => open > a && open < b)) continue;
+    const close = closeBrace(masked, open);
+    if (close !== -1) regions.push([open, close]);
+  }
+  return regions;
+}
+
+const TS_NUMBER = /^-?(?:\d+(?:\.\d+)?|\.\d+)(?![\w.])/;
+const TS_STRING = /^(["'])([^"'\\\n]*)\1/;
+
+/**
+ * Pure. Rewrites the literal style values of one .ts/.tsx file's style objects (see styleRegions). Only a whole
+ * `key: <number | "string">` property directly followed by `,` or `}` is read; anything computed is left alone.
+ * A unitless number means px, except for fontWeight. Same result shape as tokenizeText.
+ */
+export function tokenizeTsText(text, tokens) {
+  const masked = maskTs(text);
+  const lineOf = makeLineOf(text);
+  let exempt = null;
+  const edits = [];
+  const replacements = [];
+  const off = [];
+  const skipped = { optOut: {} };
+  for (const [open, close] of styleRegions(masked)) {
+    const keyRe = /(?<![\w$.])([a-zA-Z]+)\s*:\s*/g;
+    keyRe.lastIndex = open + 1;
+    let m;
+    while ((m = keyRe.exec(masked)) && m.index < close) {
+      const before = masked.slice(open, m.index).trimEnd();
+      if (!/[{,]$/.test(before)) continue; // a ternary or a type annotation, not an object key
+      const prop = m[1].replace(/[A-Z]/g, (x) => `-${x.toLowerCase()}`);
+      const at = m.index + m[0].length;
+      const rest = text.slice(at, close);
+      const num = TS_NUMBER.exec(rest);
+      const str = num ? null : TS_STRING.exec(rest);
+      if (!num && !str) continue;
+      const litEnd = at + (num ?? str)[0].length;
+      if (!/^\s*[,}]/.test(masked.slice(litEnd, close + 1))) continue; // part of an expression
+      let value;
+      if (num) {
+        if (prop === 'font-weight') value = num[0];
+        else if (prop === 'font-size' || prop.endsWith('radius') || SPACING_PROP.test(prop)) value = `${num[0]}px`;
+        else continue;
+      } else value = str[2];
+      const plan = planDeclaration(prop, value, tokens);
+      if (!plan || (plan.edits.length === 0 && plan.off.length === 0)) continue;
+      exempt ??= exemptLines(text, lineOf);
+      if (exempt.has(lineOf(m.index))) {
+        skipped.optOut[plan.rule] = (skipped.optOut[plan.rule] ?? 0) + plan.edits.length;
+        continue;
+      }
+      for (const v of plan.off) off.push({ rule: plan.rule, family: familyOf(prop), value: num && prop !== 'font-weight' ? num[0] : v });
+      if (plan.edits.length === 0) continue;
+      let next = value;
+      for (const e of [...plan.edits].sort((a, b) => b.start - a.start)) next = next.slice(0, e.start) + e.to + next.slice(e.end);
+      const q = str ? str[1] : '"';
+      edits.push({ start: at, end: litEnd, to: `${q}${next}${q}` });
+      for (const e of plan.edits) {
+        replacements.push({ rule: plan.rule, prop, decl: m.index, line: lineOf(m.index), from: num ? num[0] : e.from, token: e.token, to: e.to });
+      }
+    }
+  }
+  let out = text;
+  for (const e of edits.sort((a, b) => b.start - a.start)) out = out.slice(0, e.start) + e.to + out.slice(e.end);
+  return { text: out, replacements, skipped, off };
+}
+
 // ---------------------------------------------------------------------------------------- tree
 
 function walk(dir, rootDir, out) {
@@ -367,13 +485,18 @@ function walk(dir, rootDir, out) {
     const p = path.join(dir, e.name);
     if (e.isDirectory()) {
       if (!SKIP_DIRS.has(e.name)) walk(p, rootDir, out);
-    } else if (e.isFile() && e.name.endsWith('.css') && !SKIP_FILE.test(e.name)) {
+    } else if (e.isFile() && SCAN_EXT.test(e.name) && !SKIP_FILE.test(e.name) && !GENERATED_FILE.test(e.name)) {
       out.push(path.relative(rootDir, p).split(path.sep).join('/'));
     }
   }
 }
 
-/** The CSS files this codemod may touch: lint-style's scope minus tokens.css, the lint allowlist and EXCLUDED_FILES. */
+const SCAN_EXT = /\.(css|ts|tsx)$/;
+const GENERATED_FILE = /(?:\.gen|\.generated|-generated)\.[a-z]+$/;
+/** TS/TSX under these share the fixed geometry of EXCLUDED_FILES, so their inline styles are left alone too. */
+export const EXCLUDED_TS_DIRS = ['apps/island/src', 'ui/shell/src/pages/island'];
+
+/** The CSS and TS/TSX files this codemod may touch: lint-style's scope minus tokens.css, the lint allowlist, EXCLUDED_FILES and EXCLUDED_TS_DIRS. */
 export function listFiles({ rootDir = root, allowPath = ALLOW_PATH, only = [] } = {}) {
   const files = [];
   for (const r of SCAN_ROOTS) walk(path.join(rootDir, r), rootDir, files);
@@ -382,6 +505,7 @@ export function listFiles({ rootDir = root, allowPath = ALLOW_PATH, only = [] } 
   const prefixes = only.map((o) => o.replace(/^\.\//, '').replace(/\/+$/, ''));
   return files
     .filter((f) => f !== TOKENS_REL && !excluded.has(f) && !allow.some((a) => a.re.test(f)))
+    .filter((f) => f.endsWith('.css') || !EXCLUDED_TS_DIRS.some((d) => f.startsWith(`${d}/`)))
     .filter((f) => prefixes.length === 0 || prefixes.some((p) => f === p || f.startsWith(`${p}/`)))
     .sort();
 }
@@ -400,7 +524,7 @@ export function run({ rootDir = root, allowPath = ALLOW_PATH, only = [], write =
   for (const rel of files) {
     const abs = path.join(rootDir, rel);
     const before = fs.readFileSync(abs, 'utf8');
-    const r = tokenizeText(before, tokens);
+    const r = rel.endsWith('.css') ? tokenizeText(before, tokens) : tokenizeTsText(before, tokens);
     for (const x of r.replacements) {
       stats[x.rule].replaced++;
       stats[x.rule].decls.add(`${rel}:${x.decl}`);
@@ -441,7 +565,7 @@ export function main({ argv = process.argv.slice(2), out = console, rootDir = ro
     out.error(`tokenize-style: ${String(e.message ?? e).split('\n')[0]}`);
     return 2;
   }
-  out.log(`tokenize-style ${write ? '--write' : '(dry run)'}: ${res.files.length} CSS files in scope${only.length ? ` (--only ${only.join(' ')})` : ''}, ${res.changedFiles.size} ${write ? 'changed' : 'would change'}`);
+  out.log(`tokenize-style ${write ? '--write' : '(dry run)'}: ${res.files.length} CSS/TS files in scope${only.length ? ` (--only ${only.join(' ')})` : ''}, ${res.changedFiles.size} ${write ? 'changed' : 'would change'}`);
   for (const p of res.problems) out.log(`  warning: ${p}`);
   out.log('rule         replacements  declarations  skipped(style-ok)');
   for (const rule of RULES) {

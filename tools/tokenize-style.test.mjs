@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readTokens, tokenizeText, listFiles, run, main, EXCLUDED_FILES, TOKENS_REL } from './tokenize-style.mjs';
+import { readTokens, tokenizeText, tokenizeTsText, listFiles, run, main, EXCLUDED_FILES, TOKENS_REL } from './tokenize-style.mjs';
 import { scanTree, readAllowlist, ALLOW_PATH } from './lint-style.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -205,7 +205,7 @@ test('scope: kit/shell/apps css only; never tokens.css, the lint allowlist, excl
     'crates/x/y.css': css,
   });
   const allowPath = path.join(dir, 'allow.json');
-  assert.deepEqual(listFiles({ rootDir: dir, allowPath }), ['apps/foo/src/styles.css', 'ui/kit/src/widgets.css']);
+  assert.deepEqual(listFiles({ rootDir: dir, allowPath }), ['apps/foo/src/styles.css', 'ui/kit/src/widgets.css', 'ui/shell/src/code.tsx']);
   assert.deepEqual(listFiles({ rootDir: dir, allowPath, only: ['apps'] }), ['apps/foo/src/styles.css']);
   assert.deepEqual(listFiles({ rootDir: dir, allowPath, only: ['ui/kit/src/widgets.css'] }), ['ui/kit/src/widgets.css']);
   assert.deepEqual(listFiles({ rootDir: dir, allowPath, only: ['ui/k'] }), [], 'a prefix matches whole path segments');
@@ -252,4 +252,75 @@ test('every excluded file exists and carries a reason', () => {
     assert.ok(fs.existsSync(path.join(root, e.path)), e.path);
     assert.ok(e.reason.length > 20, e.path);
   }
+});
+
+// ---------------------------------------------------------------- TS/TSX inline styles
+
+const fixTs = (s) => tokenizeTsText(s, T).text;
+const v = (map, n) => `"var(${map.get(n)})"`;
+
+test('ts: style={{}} literals move onto tokens; unitless numbers are px, fontWeight stays a weight', () => {
+  assert.equal(
+    fixTs('<div style={{ fontSize: 13, fontWeight: 600, borderRadius: 8, gap: 8 }} />'),
+    `<div style={{ fontSize: ${v(T.fs, 13)}, fontWeight: ${v(T.fw, 600)}, borderRadius: ${v(T.r, 8)}, gap: ${v(T.sp, 8)} }} />`,
+  );
+  assert.equal(
+    fixTs('<div style={{ padding: "8px 12px", margin: \'4px 0\' }} />'),
+    `<div style={{ padding: "var(${T.sp.get(8)}) var(${T.sp.get(12)})", margin: 'var(${T.sp.get(4)}) 0' }} />`,
+  );
+});
+
+test('ts: CSSProperties objects are rewritten; other objects are not', () => {
+  assert.equal(fixTs('const s: CSSProperties = { gap: 8 };'), `const s: CSSProperties = { gap: ${v(T.sp, 8)} };`);
+  assert.equal(
+    fixTs('const s: Record<string, JSX.CSSProperties> = { a: { padding: 4 } };'),
+    `const s: Record<string, JSX.CSSProperties> = { a: { padding: ${v(T.sp, 4)} } };`,
+  );
+  assert.equal(fixTs('const box = (): CSSProperties => ({ gap: 8 });'), `const box = (): CSSProperties => ({ gap: ${v(T.sp, 8)} });`);
+  for (const src of ['const layout = { gap: 8, padding: 12 };', 'ctx.font = "12px sans";', '<text fontSize={12} />', 'h("div", { style: { gap: 8 } })']) {
+    assert.equal(fixTs(src), src);
+  }
+});
+
+test('ts: computed, off-scale, zero, unitless and non-style keys are left alone', () => {
+  const same = [
+    '<div style={{ gap: size }} />',
+    '<div style={{ gap: 8 * scale }} />',
+    '<div style={{ gap: on ? 8 : 4 }} />',
+    '<div style={{ padding: `${p}px` }} />',
+    '<div style={{ fontSize: 12.5, fontWeight: 650, gap: 5 }} />',
+    '<div style={{ margin: 0, padding: "0" }} />',
+    '<div style={{ lineHeight: 1.4, opacity: 0.5, flex: 1, zIndex: 8, width: 8 }} />',
+    '<div style={{ gap: 1, padding: "calc(8px + 1px)" }} />',
+    '<div style={{ /* gap: 8, */ fontSize: "var(--fs-body)" }} />',
+  ];
+  for (const src of same) assert.equal(fixTs(src), src, src);
+  const r = tokenizeTsText('<div style={{ fontSize: 12.5, gap: 5 }} />', T);
+  assert.deepEqual(r.off.map((o) => [o.family, o.value]), [['font-size', '12.5'], ['gap', '5']]);
+});
+
+test('ts: style-ok exempts the line and is counted; re-running changes nothing', () => {
+  const src = '<div style={{\n  gap: 8, // style-ok: matches the native toolbar\n  padding: 8,\n}} />';
+  const r = tokenizeTsText(src, T);
+  assert.equal(r.text, `<div style={{\n  gap: 8, // style-ok: matches the native toolbar\n  padding: ${v(T.sp, 8)},\n}} />`);
+  assert.equal(r.skipped.optOut.spacing, 1);
+  assert.equal(fixTs(r.text), r.text);
+});
+
+test('ts: run() rewrites .tsx, skips tests, generated files and the island dirs', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tokenize-ts-'));
+  const put = (rel, body) => {
+    fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+    fs.writeFileSync(path.join(dir, rel), body);
+  };
+  const allowPath = path.join(dir, 'allow.json');
+  fs.writeFileSync(allowPath, JSON.stringify({ version: 1, allow: [] }));
+  put(TOKENS_REL, TOKENS_CSS);
+  const src = '<div style={{ gap: 8 }} />';
+  for (const rel of ['apps/foo/src/a.tsx', 'apps/foo/src/a.test.tsx', 'apps/foo/src/b.gen.ts', 'apps/island/src/c.tsx', 'ui/shell/src/pages/island/d.tsx']) put(rel, src);
+  const res = run({ rootDir: dir, allowPath, write: true });
+  assert.deepEqual([...res.changedFiles.keys()], ['apps/foo/src/a.tsx']);
+  assert.equal(fs.readFileSync(path.join(dir, 'apps/foo/src/a.tsx'), 'utf8'), `<div style={{ gap: ${v(T.sp, 8)} }} />`);
+  assert.equal(fs.readFileSync(path.join(dir, 'apps/island/src/c.tsx'), 'utf8'), src);
+  fs.rmSync(dir, { recursive: true, force: true });
 });
