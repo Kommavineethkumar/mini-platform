@@ -1,5 +1,5 @@
 import { useMemo } from "preact/hooks";
-import { Icon, Pill } from "@mini/kit";
+import { EmptyPanel, Icon, Pill } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { assigneeName, dueInfo, labelKind } from "./core";
 import type { Column, FieldDef, Milestone, Person, Task } from "./core";
@@ -85,7 +85,7 @@ export function TableView(p: {
           })}
         </tbody>
       </table>
-      {rows.length === 0 && <div class="tv-none">{p.filtered && p.total > 0 ? "No tasks match the filters." : "No tasks yet."}</div>}
+      {rows.length === 0 && <EmptyPanel size="compact" icon={null} title={p.filtered && p.total > 0 ? "No tasks match the filters." : "No tasks yet."} />}
     </div>
   );
 }

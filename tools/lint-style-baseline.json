@@ -452,9 +452,6 @@
     "apps/teamboard/src/BoardSettings.tsx": {
       "color": 1
     },
-    "apps/teamboard/src/TaskSheet.tsx": {
-      "fontSize": 1
-    },
     "apps/teamboard/src/core.ts": {
       "color": 9
     },
@@ -463,9 +460,9 @@
     },
     "apps/teamboard/src/styles.css": {
       "color": 1,
-      "fontSize": 25,
+      "fontSize": 24,
       "radius": 10,
-      "spacing": 48,
+      "spacing": 47,
       "shadow": 15,
       "zIndex": 8
     },

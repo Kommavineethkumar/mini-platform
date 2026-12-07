@@ -2,7 +2,7 @@ import type { ComponentType } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { userAddress } from "@mini/types";
-import { Badge, Button, Dialog, Empty, ErrorNote, Icon, IconButton, Kbd, PageHead, Pill, Segmented, Skeleton, inShell } from "@mini/kit";
+import { Badge, Button, Dialog, Empty, EmptyPanel, ErrorNote, Icon, IconButton, Kbd, PageHead, Pill, Segmented, Skeleton, inShell } from "@mini/kit";
 import { FILTERABLE, GROUPABLE, agentNames, assignedUserId, assigneeName, bare, canForce, inOrganisation, isBotTask, applyFieldFilter, applyFilter, cardFieldDefs, dayString, dueInfo, explain, fieldChoices, fieldsPatch, groupByColumn, groupTasks, indexFromY, isEmptyValue, labelKind, missingRequired, moveLocal, valueWords, visibleFields } from "./core";
 import type { BlockedBy, BoardData, Column, Ctx, FieldDef, FieldValues, Filter, Milestone, Person, Task, TaskGroup } from "./core";
 import { apiFor, whoAmI } from "./api";
@@ -1180,7 +1180,7 @@ function ColumnView(p: {
       </div>
       <div class="col-body">
         {items}
-        {p.tasks.length === 0 && p.dropIndex === null && !p.adding && <div class="col-empty">{p.filtered && p.total > 0 ? "None match the filter" : "No tasks"}</div>}
+        {p.tasks.length === 0 && p.dropIndex === null && !p.adding && <EmptyPanel size="inline" icon={null} title={p.filtered && p.total > 0 ? "None match the filter" : "No tasks"} />}
         {p.adding && <QuickAdd column={p.column.name} defs={p.requiredDefs} people={p.people} agents={p.agents} meId={p.meId} onSubmit={p.onQuickAdd} onClose={p.onCloseAdd} />}
       </div>
     </section>
