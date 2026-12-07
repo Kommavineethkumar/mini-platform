@@ -531,6 +531,7 @@ pub fn router(state: PortalState) -> Router {
         .route("/rollouts/{id}", get(get_rollout))
         .route("/rollouts/{id}/checks", post(report_rollout_check))
         .route("/rollouts/{id}/promotion-receipt", get(read_rollout_promotion_receipt))
+        .route("/rollouts/{id}/promotion-attempt", get(read_rollout_promotion_attempt).post(close_rollout_promotion_attempt))
         .route("/rollouts/{id}/{action}", post(change_rollout_stage))
         .route(
             "/orgs/{org}/templates",
@@ -2414,6 +2415,20 @@ async fn read_rollout_promotion_receipt(
     Q(query): Q<rollouts::PromotionReceiptQuery>,
 ) -> Response {
     private_json_response(s.store.read(move |tx| rollouts::read_promotion_receipt(tx, &c.user, &id, query)).await)
+}
+
+async fn read_rollout_promotion_attempt(
+    State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>,
+    Q(query): Q<rollouts::PromotionAttemptReview>,
+) -> Response {
+    private_json_response(s.store.read(move |tx| rollouts::promotion_attempt_outcome(tx, &c.user, &id, query, false)).await)
+}
+
+async fn close_rollout_promotion_attempt(
+    State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>,
+    JsonIn(input): JsonIn<rollouts::PromotionAttemptReview>,
+) -> Response {
+    private_json_response(s.store.write(move |tx| rollouts::promotion_attempt_outcome(tx, &c.user, &id, input, true)).await)
 }
 
 /// `promote`, `pause`, `resume`, `stop` or `rollback`, with an optional `{"note": ...}`.

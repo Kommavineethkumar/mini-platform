@@ -7,6 +7,7 @@
 //! the app's data (mini-host `updates::rollback`).
 
 use super::*;
+use crate::store::RolloutPromotionOutcome;
 use mini_contract::ScopeKind;
 use std::collections::{HashMap, HashSet};
 
@@ -79,6 +80,7 @@ fn rollout_json(tx: &mut dyn Tx, user: &User, r: &Rollout, view: &View) -> MiniR
     }
     if matches!(view, View::Manage) {
         report["promotionReceiptSupported"] = json!(true);
+        report["promotionAttemptClosureSupported"] = json!(true);
     }
     if ready && matches!(view, View::Manage) {
         if let Some(binding) = promotion_review(r) {
@@ -303,6 +305,8 @@ pub struct StageIn {
     #[serde(default)]
     pub expected_review: Option<String>,
     #[serde(default)]
+    pub attempt_id: Option<String>,
+    #[serde(default)]
     pub note: Option<String>,
 }
 
@@ -337,10 +341,69 @@ pub fn read_promotion_receipt(
     Ok(json!({"promotionReceipt":promotion_receipt_view(&r, &review, &version, at)}))
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PromotionAttemptReview {
+    pub attempt_id: String,
+    pub expected_review: String,
+    pub to_version: String,
+}
+
+fn review_digest(s: &str) -> bool {
+    s.len() == 64 && s.bytes().all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
+}
+
+fn attempt_id(s: &str) -> bool {
+    let bytes = s.as_bytes();
+    bytes.len() == 36 && bytes[14] == b'4' && matches!(bytes[19], b'8' | b'9' | b'a' | b'b')
+        && s.bytes().enumerate().all(|(i,b)| if matches!(i, 8 | 13 | 18 | 23) { b == b'-' }
+            else { b.is_ascii_digit() || matches!(b, b'a'..=b'f') })
+}
+
+pub fn promotion_attempt_outcome(
+    tx: &mut dyn Tx, user: &User, id: &str, input: PromotionAttemptReview, close: bool,
+) -> MiniResult<Value> {
+    let missing = || MiniError::not_found("This exact promotion attempt is unavailable.");
+    let (r, view) = find(tx, user, id)?;
+    if !matches!(view, View::Manage) || r.portal_requirement.is_none()
+        || !attempt_id(&input.attempt_id) || !review_digest(&input.expected_review) || r.to_version != input.to_version
+    {
+        return Err(missing());
+    }
+    let mut outcome = tx.rollout_promotion_outcome(&r.id, &user.id, &input.attempt_id)?;
+    if let Some(row) = outcome.as_ref() {
+        if row.review != input.expected_review || row.version != input.to_version { return Err(missing()); }
+    } else if close {
+        if tx.count_closed_rollout_promotion_attempts(&r.id, &user.id)? >= 16 {
+            return Err(MiniError::new(ErrorCode::RateLimited, "This rollout reached your attempt closure limit."));
+        }
+        let row = RolloutPromotionOutcome {
+            review: input.expected_review.clone(), version: input.to_version.clone(), recorded: false, decided_at: now_ms(),
+        };
+        tx.insert_rollout_promotion_outcome(&r.id, &user.id, &input.attempt_id, &row)?;
+        outcome = Some(row);
+    }
+    let state = match outcome.as_ref().map(|row| row.recorded) {
+        None => "unknown", Some(true) => "recorded", Some(false) => "closed",
+    };
+    Ok(json!({"attempt":{
+        "rolloutId":r.id, "orgId":r.org_id, "attemptId":input.attempt_id, "expectedReview":input.expected_review,
+        "toVersion":input.to_version, "state":state, "decidedAt":outcome.as_ref().map(|row| row.decided_at),
+    }}))
+}
+
 /// The stage changes an approver may make: `promote`, `pause`, `resume`, `stop`, `rollback`.
 pub fn change_stage(tx: &mut dyn Tx, user: &User, id: &str, action: &str, input: StageIn) -> MiniResult<Value> {
     let (mut r, _) = find(tx, user, id)?;
     perm::require(tx, user, Perm::Approve, &Target::Org(r.org_id.clone()))?;
+    if let Some(attempt) = input.attempt_id.as_deref() {
+        if action != "promote" || !attempt_id(attempt) || !input.expected_review.as_deref().is_some_and(review_digest) {
+            return Err(MiniError::invalid("A promotion attempt needs an ID and an exact review."));
+        }
+        if tx.rollout_promotion_outcome(&r.id, &user.id, attempt)?.is_some() {
+            return Err(MiniError::new(ErrorCode::Conflict, "This promotion attempt already has an outcome. Check it without resending."));
+        }
+    }
     use RolloutStage::*;
     let conflict = |r: &Rollout| MiniError::new(ErrorCode::Conflict, format!("A rollout that is {} cannot {action}.", r.stage));
     let next = match (action, r.stage) {
@@ -386,6 +449,11 @@ pub fn change_stage(tx: &mut dyn Tx, user: &User, id: &str, action: &str, input:
     let mut reply = json!({"rollout": rollout_json(tx, user, &r, &View::Manage)?});
     if let Some(review) = input.expected_review.as_deref().filter(|_| action == "promote") {
         tx.insert_rollout_promotion_receipt(&r.id, &user.id, review, &r.to_version, now)?;
+        if let Some(attempt) = input.attempt_id.as_deref() {
+            tx.insert_rollout_promotion_outcome(&r.id, &user.id, attempt, &RolloutPromotionOutcome {
+                review: review.into(), version: r.to_version.clone(), recorded: true, decided_at: now,
+            })?;
+        }
         reply["promotionReceipt"] = promotion_receipt_view(&r, review, &r.to_version, now);
     }
     Ok(reply)

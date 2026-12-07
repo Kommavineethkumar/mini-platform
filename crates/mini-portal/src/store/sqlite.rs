@@ -10,7 +10,7 @@ mod p93_review_coverage;
 mod p106_service_rehearsals;
 mod p59_escalation;
 
-use super::{Backend, CountTable, OrgTaskQuery, PacketReservation, PacketRevision, PreparedPacket, PlaybookRef, PlaybookRow, PlaybookSuccessor, PortfolioDependency, PortfolioReview, PortfolioRow, PortfolioShare, Tx};
+use super::{Backend, CountTable, OrgTaskQuery, PacketReservation, PacketRevision, PreparedPacket, PlaybookRef, PlaybookRow, PlaybookSuccessor, PortfolioDependency, PortfolioReview, PortfolioRow, PortfolioShare, RolloutPromotionOutcome, Tx};
 use crate::model::*;
 use super::review_coverage::{CoverageScope, ReviewCoverageTx};
 use crate::tasks::{Board, Column, TaskComment, TaskRow};
@@ -1462,6 +1462,20 @@ CREATE TABLE IF NOT EXISTS rollout_reviewed_promotion_receipts (
 CREATE TRIGGER IF NOT EXISTS rollout_reviewed_promotion_receipt_immutable
 BEFORE UPDATE ON rollout_reviewed_promotion_receipts
 BEGIN SELECT RAISE(ABORT, 'reviewed rollout promotion receipt is immutable'); END;
+"# },
+    Migration { name: "rollout_promotion_attempt_outcomes", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS rollout_promotion_attempt_outcomes (
+    rollout_id TEXT NOT NULL REFERENCES rollouts(id) ON DELETE CASCADE,
+    actor_id TEXT NOT NULL, attempt_id TEXT NOT NULL, expected_review TEXT NOT NULL,
+    offered_version TEXT NOT NULL, recorded INTEGER NOT NULL CHECK(recorded IN (0,1)),
+    decided_at INTEGER NOT NULL CHECK(decided_at > 0),
+    PRIMARY KEY(rollout_id, actor_id, attempt_id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS one_recorded_rollout_promotion_attempt
+ON rollout_promotion_attempt_outcomes(rollout_id) WHERE recorded=1;
+CREATE TRIGGER IF NOT EXISTS rollout_promotion_attempt_outcome_immutable
+BEFORE UPDATE ON rollout_promotion_attempt_outcomes
+BEGIN SELECT RAISE(ABORT, 'rollout promotion attempt outcome is immutable'); END;
 "# },
 ];
 
@@ -3385,6 +3399,24 @@ impl Tx for SqliteTx<'_> {
         self.exec("INSERT INTO rollout_reviewed_promotion_receipts(rollout_id,actor_id,expected_review,offered_version,promoted_at) VALUES (?1,?2,?3,?4,?5)",
             params![id,actor,review,version,at])?;
         Ok(())
+    }
+
+    fn rollout_promotion_outcome(&mut self, rollout: &str, actor: &str, attempt: &str) -> MiniResult<Option<RolloutPromotionOutcome>> {
+        self.one("SELECT expected_review,offered_version,recorded,decided_at FROM rollout_promotion_attempt_outcomes WHERE rollout_id=?1 AND actor_id=?2 AND attempt_id=?3",
+            params![rollout,actor,attempt], |row| Ok(RolloutPromotionOutcome {
+                review: row.get(0)?, version: row.get(1)?, recorded: row.get(2)?, decided_at: row.get(3)?,
+            }))
+    }
+
+    fn insert_rollout_promotion_outcome(&mut self, rollout: &str, actor: &str, attempt: &str, outcome: &RolloutPromotionOutcome) -> MiniResult<()> {
+        self.exec("INSERT INTO rollout_promotion_attempt_outcomes(rollout_id,actor_id,attempt_id,expected_review,offered_version,recorded,decided_at) VALUES (?1,?2,?3,?4,?5,?6,?7)",
+            params![rollout,actor,attempt,outcome.review,outcome.version,outcome.recorded,outcome.decided_at])?;
+        Ok(())
+    }
+
+    fn count_closed_rollout_promotion_attempts(&mut self, rollout: &str, actor: &str) -> MiniResult<i64> {
+        Ok(self.one("SELECT COUNT(*) FROM rollout_promotion_attempt_outcomes WHERE rollout_id=?1 AND actor_id=?2 AND recorded=0",
+            params![rollout,actor], |r| r.get(0))?.unwrap_or(0))
     }
 
     fn put_rollout(&mut self, r: &Rollout) -> MiniResult<()> {

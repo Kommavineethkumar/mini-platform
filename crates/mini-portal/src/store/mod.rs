@@ -18,6 +18,14 @@ use std::sync::Arc;
 /// `(request id, state, decided-at, stored reason)` of a recent request with the same idempotency key.
 pub type GatewayIdempotencyCandidate = (String, String, i64, Option<String>);
 
+/// Immutable result of one explicitly reviewed rollout promotion attempt.
+pub struct RolloutPromotionOutcome {
+    pub review: String,
+    pub version: String,
+    pub recorded: bool,
+    pub decided_at: i64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PlaybookRef {
@@ -208,6 +216,9 @@ pub trait Tx: escalation::EscalationTx + check_digest::CheckDigestTx + external_
     /// actor, reviewed binding, offered version, promotion time. Not part of public rollout history.
     fn rollout_promotion_receipt(&mut self, id: &str) -> MiniResult<Option<(String, String, String, i64)>>;
     fn insert_rollout_promotion_receipt(&mut self, id: &str, actor: &str, review: &str, version: &str, at: i64) -> MiniResult<()>;
+    fn rollout_promotion_outcome(&mut self, rollout: &str, actor: &str, attempt: &str) -> MiniResult<Option<RolloutPromotionOutcome>>;
+    fn insert_rollout_promotion_outcome(&mut self, rollout: &str, actor: &str, attempt: &str, outcome: &RolloutPromotionOutcome) -> MiniResult<()>;
+    fn count_closed_rollout_promotion_attempts(&mut self, rollout: &str, actor: &str) -> MiniResult<i64>;
     fn all_orgs(&mut self) -> MiniResult<Vec<Org>>;
     fn orgs_for_user(&mut self, user_id: &str) -> MiniResult<Vec<(Org, OrgMember)>>;
     fn upsert_org_member(&mut self, m: &OrgMember) -> MiniResult<()>;

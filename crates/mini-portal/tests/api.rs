@@ -1783,16 +1783,21 @@ fn staged_rollout_approver_needs_org_policy_and_deleted_pilot_blocks_promotion()
 
 #[test]
 fn staged_rollout_requires_the_named_portal_workflow_observation_before_promotion() {
-    portal_workflow_rollout(false);
+    portal_workflow_rollout(false, false);
 }
 
 #[test]
 #[ignore = "requires Corepack and Portal JS dependencies"]
 fn rendered_portal_workflow_rollout() {
-    portal_workflow_rollout(true);
+    portal_workflow_rollout(true, false);
 }
 
-fn portal_workflow_rollout(render: bool) {
+#[test]
+fn closes_an_exact_reviewed_rollout_attempt_without_changing_the_offer() {
+    portal_workflow_rollout(false, true);
+}
+
+fn portal_workflow_rollout(render: bool, close_attempts: bool) {
     let dir = tempfile::tempdir().unwrap();
     let p = start_at(dir.path(), false, vec![]);
     let w = world(&p);
@@ -1913,6 +1918,45 @@ fn portal_workflow_rollout(render: bool) {
         let expected = p.ok(p.get(&route, &w.op))["rollout"]["promotionReview"].as_str().unwrap().to_owned();
         let receipt = format!("{route}/promotion-receipt?expectedReview={expected}");
         assert_eq!(p.get(&receipt, &w.op).0, 404, "an unrecorded review cannot be inferred");
+        if close_attempts {
+            let first = "4be6b57e-beb1-4cb7-855e-3754de3dc526";
+            let fresh = "2e191f5b-016c-4c94-9d60-cc28b439b124";
+            let endpoint = format!("{route}/promotion-attempt");
+            let target = |attempt: &str| json!({"attemptId":attempt,"expectedReview":expected,"toVersion":"2.0.0"});
+            let read = |attempt: &str| format!("{endpoint}?attemptId={attempt}&expectedReview={expected}&toVersion=2.0.0");
+            let send = |attempt: &str| json!({"attemptId":attempt,"expectedReview":expected});
+            assert_eq!(p.ok(p.get(&route, &w.op))["rollout"]["promotionAttemptClosureSupported"], true);
+            assert!(p.ok(p.get(&route, &pilot))["rollout"].get("promotionAttemptClosureSupported").is_none());
+            assert_eq!(p.ok(p.get(&read(first), &w.op))["attempt"]["state"], "unknown");
+            assert_eq!(p.get(&read(first), &pilot).0, 404);
+            assert_eq!(p.post(&endpoint, &w.op, target(first)).0, 200); // Ignore the close reply.
+            assert_eq!(p.ok(p.get(&read(first), &manager))["attempt"]["state"], "unknown");
+            drop(p);
+            let p = start_at(dir.path(), false, vec![]);
+            let closed = p.ok(p.get(&read(first), &w.op));
+            assert_eq!(closed["attempt"]["state"], "closed");
+            assert_eq!(p.ok(p.post(&endpoint, &w.op, target(first))), closed);
+            assert_eq!(p.get(&read(first).replace(&expected, &previous_review), &w.op).0, 404);
+            assert_eq!(p.post(&format!("{route}/promote"), &w.op, send(first)).0, 409);
+            assert_eq!(p.get(&receipt, &w.op).0, 404);
+            assert_eq!(catalog_entry(&p, &other, &outside, id).unwrap()["version"], "1.0.0");
+
+            assert_eq!(p.post(&format!("{route}/promote"), &w.op, send(fresh)).0, 200); // Ignore the promotion reply.
+            let recorded = p.ok(p.post(&endpoint, &w.op, target(fresh)));
+            assert_eq!(recorded["attempt"]["state"], "recorded");
+            assert_eq!(p.ok(p.get(&read(first), &w.op)), closed);
+            assert_eq!(p.ok(p.get(&read(fresh), &manager))["attempt"]["state"], "unknown");
+            assert_eq!(p.ok(p.get(&receipt, &w.op))["promotionReceipt"]["expectedReview"], expected);
+            assert_eq!(catalog_entry(&p, &other, &outside, id).unwrap()["version"], "2.0.0");
+            drop(p);
+            let p = start_at(dir.path(), false, vec![]);
+            assert_eq!(p.ok(p.get(&read(fresh), &w.op)), recorded);
+            assert_eq!(p.ok(p.get(&read(first), &w.op)), closed);
+            let db = rusqlite::Connection::open(dir.path().join("portal.db")).unwrap();
+            assert_eq!(db.query_row("SELECT COUNT(*) FROM rollout_reviewed_promotion_receipts", [], |r| r.get::<_,i64>(0)).unwrap(), 1);
+            assert_eq!(db.query_row("SELECT COUNT(*) FROM rollout_promotion_attempt_outcomes", [], |r| r.get::<_,i64>(0)).unwrap(), 2);
+            return;
+        }
         // Lose the response from the exact reviewed write; every later check is only a read.
         assert_eq!(p.post(&format!("{route}/promote"), &w.op, json!({"expectedReview":expected})).0, 200);
         assert_eq!(p.ok(p.get(&route, &manager))["rollout"]["stage"], "broad");
