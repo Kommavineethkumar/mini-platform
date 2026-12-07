@@ -1084,7 +1084,7 @@ if (process.env.MINI_P121_COMPOSER_PHASE) it("uses the installed Browser compose
   const host = loopback(process.env.MINI_P121_HOST);
   const { MINI_P121_TOKEN: token, MINI_P121_ACCOUNT: account, MINI_P121_WORKSPACE: workspace,
     MINI_P121_ORG: org, MINI_P121_PROJECT: project } = process.env;
-  if (!token || !account || !workspace || !org || !project || !["prepare", "recover", "restore_missing", "drop_publication", "restore_publication"].includes(phase ?? "")) {
+  if (!token || !account || !workspace || !org || !project || !["prepare", "check_preparation", "recover", "restore_missing", "drop_publication", "restore_publication"].includes(phase ?? "")) {
     throw new Error("Missing disposable installed Browser context.");
   }
   client.context = { account, workspace, org, project };
@@ -1144,6 +1144,23 @@ if (process.env.MINI_P121_COMPOSER_PHASE) it("uses the installed Browser compose
       expect(writes).toHaveLength(1);
       expect(writes[0]).toMatch(/\/reservations$/);
       expect(exactReads).toHaveLength(0);
+    } else if (phase === "check_preparation") {
+      const me = await call("GET", `/api/v1/portal/${encodeURIComponent(account)}/me`) as unknown as { user: { id: string } };
+      const saved = need(await readDraftPreparation(client.kv, { account, workspace, author: me.user.id }), "original preparation");
+      const { scope, request: original } = saved;
+      const draft = await readPacketDraft(client.kv, scope);
+      await act(async () => render(null, root));
+      await act(async () => render(h(PacketSendChecks, { onClose: undefined }), root));
+      await vi.waitFor(() => expect(root.textContent).toContain("A saved packet preparation needs a check"));
+      expect(root.textContent).not.toMatch(/Newer rendered composer draft|This exact newer note/);
+      expect(exactReads).toEqual([]);
+      await click("Check preparation");
+      await vi.waitFor(() => expect(root.textContent).toContain("Portal confirmed the preparation. Nothing was sent."));
+      expect(exactReads).toEqual([`/projects/${encodeURIComponent(project)}/research-packets/${encodeURIComponent(original.packetId)}/reservations/${encodeURIComponent(original.prepareKey)}`]);
+      expect(writes).toEqual([]);
+      expect(sendReads).toEqual([]);
+      expect(await readDraftPreparation(client.kv, scope)).toEqual(saved);
+      expect(await readPacketDraft(client.kv, scope)).toEqual(draft);
     } else if (phase === "restore_publication") {
       const { readPacketSend } = await import("../packetSendJournal");
       const held = await readPacketSend(client.kv, { account, workspace });

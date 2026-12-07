@@ -22,6 +22,7 @@
 //   Use a test-only Mini binary with local provider discovery disabled.
 //   Optional --browser-release-test <mini-host test executable> performs the private signed rollout on the same stopped author profile.
 //   Add --installed-packet-composer with --managed-packet-closure to run the rendered composer across a lost prepare reply.
+//   Combine it with --packet-check-presence to check Dashboard's private preparation status and Browser's read-only recovery.
 //   Add --restore-before-preparation or --restore-before-publication with --installed-packet-composer
 //   to restore a real backup before checking the corresponding lost reply.
 //   Add --managed-packet-closure with --versioned-packets and a Browser package to rehearse the current Portal closure protocol.
@@ -980,6 +981,10 @@ try {
         const edited = await makePacketDraft(aliceDraftScope, "Newer rendered composer draft", [
           { url: "https://example.com/a", note: "This exact newer note needed a fresh review" },
         ]);
+        if (presenceTest) {
+          await readPresence(recoveryHost, PROJ, "preparation");
+          await readPresence(carol, PROJ, "unknown");
+        }
         let held, sentHold, originalSnapshot;
         if (restoreBeforePreparation || restoreBeforePublication) {
           const committed = await lookupPacketPreparation(api(recoveryHost), account, prepared.request);
@@ -1024,6 +1029,17 @@ try {
         must(isDeepStrictEqual(await readDraftPreparation(finalStore, aliceDraftScope), restoreBeforePublication ? undefined : prepared)
           && isDeepStrictEqual(await readPacketDraft(finalStore, aliceDraftScope), edited)
           && await readDraftPreparation(reader, carolDraftScope) === undefined, "preparation did not reopen privately with exact original identity");
+        if (presenceTest && !restoreBeforePreparation && !restoreBeforePublication) {
+          await readPresence(finalHost, PROJ, "preparation");
+          await readPresence(carol, PROJ, "unknown");
+          await runComposer(finalHost, "check_preparation");
+          must(isDeepStrictEqual(await readShared(), beforeComposer)
+            && isDeepStrictEqual(await readPacketDraft(finalStore, aliceDraftScope), edited)
+            && isDeepStrictEqual(await readDraftPreparation(finalStore, aliceDraftScope), prepared)
+            && await readPacketSend(finalStore, aliceDraftScope) === undefined,
+          "read-only Browser check changed the shared history or the original private state");
+          managedEvidence.readOnlyPreparationCheck = { reopenedAuthor: true, teammateHidden: true, exactReceipt: true, noWrites: true };
+        }
         if (restoreBeforePublication) {
           const recoveredPreparation = await lookupPacketPreparation(api(finalHost), account, prepared.request);
           must(isDeepStrictEqual(recoveredPreparation.address, held), "the backup did not retain the original preparation");
@@ -1054,6 +1070,7 @@ try {
           const result = JSON.parse((await carol.pok("GET", `/snapshots/${enc(publishedByComposer[0].id)}`)).content);
           must(result.title === edited.title && result.entries[0].note === "This exact newer note needed a fresh review",
             "the recipient did not see the exact newly reviewed note");
+          if (presenceTest) await readPresence(finalHost, PROJ, "clear");
           managedEvidence.renderedComposerRecoverAfterRestart = true;
         }
       }
