@@ -66,6 +66,7 @@ fn main() -> anyhow::Result<()> {
                                 ),
                                 "The rehearsal did not stay in its single hidden window"
                             );
+                            verify_inspectors_stay_disabled(&ready).await?;
                             open_main_frame(&ready).await?;
                             return match agent_sha.as_deref() {
                                 Some(sha) => open_packaged_agent(&ready, sha).await,
@@ -99,6 +100,43 @@ fn main() -> anyhow::Result<()> {
         );
     } else {
         println!("PASS: packaged shell and three native page occlusion cycles in a hidden window");
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+async fn verify_inspectors_stay_disabled(ready: &mini_desktop::Ready) -> anyhow::Result<()> {
+    use mini_contract::{Actor, CapCall, ErrorCode};
+    use serde_json::json;
+    // Only the rehearsal Host's own port and an inert page identifier.
+    let port = ready.host_url.rsplit(':').next().unwrap_or_default();
+    let address = format!(
+        "{}/devtools/inspector.html?ws=127.0.0.1:{port}/devtools/page/A0",
+        ready.host_url
+    );
+    for (op, args) in [
+        ("devtools.mode", json!({"enabled":true})),
+        (
+            "devtools.window",
+            json!({"url":address,"title":"Rehearsal inspector"}),
+        ),
+    ] {
+        let reply = ready
+            .capability
+            .call(CapCall {
+                actor: Actor::System,
+                app_id: None,
+                context: Default::default(),
+                op: op.into(),
+                args,
+                constraints: json!({}),
+                env: ready.env.clone(),
+            })
+            .await;
+        anyhow::ensure!(
+            matches!(reply, Err(e) if e.code == ErrorCode::Forbidden),
+            "The hidden desktop rehearsal did not refuse {op}"
+        );
     }
     Ok(())
 }

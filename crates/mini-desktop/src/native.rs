@@ -1119,6 +1119,9 @@ impl Native {
     /// Show the engine's inspector page in its own window (`devtools.window`, from the host only). The address was
     /// validated by the capability; it is checked again here because this is what loads it.
     pub fn open_inspector(&mut self, target: &EventLoopWindowTarget<UserEvent>, url: &str, title: &str, page_id: Option<String>, origin_window: Option<String>) -> MiniResult<Value> {
+        if !self.desktop_services {
+            return Err(MiniError::forbidden("Inspector windows are unavailable in a hidden desktop rehearsal."));
+        }
         let port = automation::validate_inspector_url(url)?;
         let origin_window = origin_window.or_else(|| self.windows.iter().find(|(_, w)| w.window.is_focused()).map(|(id, _)| id.clone()));
         if let Some(w) = self.inspectors.values_mut().find(|w| match &page_id {
@@ -3643,6 +3646,9 @@ impl Native {
             NativeCmd::Inspect { id, mode, point } => {
                 inspect_view(self.child(&id)?, mode.as_deref(), point)?;
                 Ok(json!({}))
+            }
+            NativeCmd::SetDeveloperMode { enabled: true } if !self.desktop_services => {
+                Err(MiniError::forbidden("Developer tools are unavailable in a hidden desktop rehearsal."))
             }
             NativeCmd::SetDeveloperMode { enabled } => {
                 self.set_developer_mode(enabled);
