@@ -102,8 +102,8 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
         });
         const data = (await r.json().catch(() => null)) as Record<string, unknown> | null;
         if (data && (data.status === "ok" || data.status === "pending" || data.status === "denied")) return data as unknown as InvokeResponse;
-        const err = (data?.error ?? {}) as { code?: string; message?: string };
-        throw Object.assign(new Error(err.message ?? `Request failed (${r.status})`), { code: err.code ?? "upstream_error" });
+        const err = (data?.error ?? {}) as { code?: string; message?: string; detail?: unknown };
+        throw Object.assign(new Error(err.message ?? `Request failed (${r.status})`), { code: err.code ?? "upstream_error", detail: err.detail });
       }
       // The run's mode goes with the call: the host applies it as a downgrade only (CR A4), which is how a run that a
       // page pushed to Ask stays in Ask. The SDK's invoke has no `mode`, so this goes through the capability.

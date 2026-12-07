@@ -203,3 +203,13 @@ describe("a pending side-effect approval whose wait 404s", () => {
     expect(held!.unresolvedRequests).toBeUndefined();
   });
 });
+
+it("preserves the host's typed local-folder reason for scoped hook reads", async () => {
+  const error = { code: "forbidden", message: "no folder is available",
+    detail: { detail: { reason: "no_workspace_folder", unboundWorkspace: "account/workspace" } } };
+  const f = scriptedFetch([{ status: 403, body: { error } }]);
+  globalThis.fetch = f.fn as never;
+  await expect(uiPlatform().invoke("editor.read.v1", { path: ".mini/hooks.json" }, "fixture", "full",
+    { workspace: "account/workspace", project: "project" })).rejects.toMatchObject(error);
+  expect(f.urls).toEqual(["http://host/api/v1/actions/invoke"]);
+});

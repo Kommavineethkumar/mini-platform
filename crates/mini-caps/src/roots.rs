@@ -100,8 +100,8 @@ impl Roots {
             }
         };
         let mut roots = Vec::new();
-        for r in list {
-            let Some(p) = expand(&r, env, ctx) else {
+        for r in &list {
+            let Some(p) = expand(r, env, ctx) else {
                 continue;
             };
             if !p.is_absolute() {
@@ -114,10 +114,19 @@ impl Roots {
             }
         }
         if roots.is_empty() {
+            let mut detail = serde_json::json!({ "reason": "no_workspace_folder" });
+            // A Portal context with only the workspace root and no folder has no local file to inspect.
+            // Do not certify absence for a local workspace or a missing/inaccessible explicit grant root.
+            if ctx.account.is_some() && !ctx.workspace.starts_with("local:")
+                && list.iter().map(String::as_str).eq(["${workspace}"])
+                && env.workspace_folder(ctx).is_none()
+            {
+                detail["unboundWorkspace"] = Value::String(ctx.workspace.clone());
+            }
             return Err(MiniError::forbidden(
                 "no folder is available for this app (the workspace has no folder, or the granted folders do not exist)",
             )
-            .with_detail(serde_json::json!({ "reason": "no_workspace_folder" })));
+            .with_detail(detail));
         }
         let write = constraints.get("mode").and_then(Value::as_str) == Some("rw");
         Ok(Some(Roots { roots, write }))

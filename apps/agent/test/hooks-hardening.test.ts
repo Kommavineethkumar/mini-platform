@@ -241,6 +241,38 @@ describe("hook review fixes", () => {
     expect(step?.status).toBe("denied");
     expect(step?.error).toMatch(/hooks\.json/);
   });
+  it.each(["returned", "thrown"] as const)("uses personal hooks when the Portal workspace has no local folder (%s error)", async (transport) => {
+    const reader = { ...action("editor.read.v1"), appId: "dev.mini.editor" };
+    const portalContext = { workspace: "fixture-account/workspace", project: "fixture-project" };
+    const error = { code: "forbidden" as const, message: "no folder is available for this app",
+      detail: { detail: { reason: "no_workspace_folder", unboundWorkspace: portalContext.workspace } } };
+    const p = new FakePlatform({
+      actions: [reader, action("notes.create.v1", "local"), action("notes.edit.v1", "local")],
+      invoke: (id, input) => {
+        if (id === reader.id && (input as { path: string }).path === ".mini/hooks.json") {
+          if (transport === "thrown") throw Object.assign(new Error(error.message), error);
+          return { status: "denied", invocation: "hooks-read", error };
+        }
+        return { status: "ok", invocation: "notes-write", output: {} };
+      },
+      script: [[tool("a", "notes__create__v1", {}), tool("b", "notes__edit__v1", {}), done("tool_use")], [done()]],
+    });
+    Object.assign(p, { hookSettings: async () => ({ version: 1, events: {
+      PreToolUse: [{ id: "no-edits", actionPattern: "notes.edit.v1", handler: { kind: "builtin", name: "deny" } }],
+    } }) });
+    const r = await runTurn(p, { text: "go", options: opts({ mode: "full", context: portalContext }) });
+    expect(r.run.steps.find(s => s.action === "notes.create.v1")?.status).toBe("ok");
+    expect(r.run.steps.find(s => s.action === "notes.edit.v1")?.error).toMatch(/deny builtin/);
+  });
+  it.each([undefined, "other/workspace"])("blocks writes without proof for this workspace (%s)", async (unboundWorkspace) => {
+    const p = withRead(() => Object.assign(new Error("no folder is available for this app"), {
+      code: "forbidden", detail: { detail: { reason: "no_workspace_folder", unboundWorkspace } },
+    }));
+    const actions = await p.listTools();
+    actions[0]!.appId = "dev.mini.files";
+    const r = await runTurn(p, { text: "go", options: opts({ mode: "full", context: { workspace: "account/workspace" } }) });
+    expect(r.run.steps.find(s => s.action === "files.write.v1")?.error).toMatch(/Could not read \.mini\/hooks\.json/);
+  });
   it("cuts each command to the time left in the sequence", async () => {
     const timeouts: number[] = [];
     let t = 0;

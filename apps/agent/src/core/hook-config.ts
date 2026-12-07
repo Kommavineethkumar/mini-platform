@@ -87,6 +87,14 @@ export function configuredHooks(entries: SourcedHook[], p: AgentPlatform, contex
     afterToolResult: async (ctx) => { await boundedHook(() => existing?.afterToolResult?.(ctx), context.signal); await dispatch("PostToolUse", ctx); },
   };
 }
+/** An absent local binding is not the same as a refused read of an existing workspace. */
+function unboundWorkspace(error: unknown, workspace: string): boolean {
+  if (!record(error) || error.code !== "forbidden" || !record(error.detail)) return false;
+  // An Editor/Files worker wraps the original host.fs detail with diagnostic metadata.
+  const detail = record(error.detail.detail) ? error.detail.detail : error.detail;
+  return detail.reason === "no_workspace_folder" && detail.unboundWorkspace === workspace;
+}
+
 export async function loadHooks(p: AgentPlatform, context: Parameters<typeof configuredHooks>[2], existing?: AgentHooks): Promise<AgentHooks | undefined> {
   const userRaw = await p.hookSettings?.();
   const user = userRaw === undefined || userRaw === null || userRaw === "" ? undefined : parseHookConfig(userRaw);
@@ -95,10 +103,13 @@ export async function loadHooks(p: AgentPlatform, context: Parameters<typeof con
     const reader = (await p.listTools()).find((a) => ["editor.read.v1", "files.read.v1"].includes(a.id));
     const decision = reader ? evaluatePermissionRules(context.rules, { action: reader.id, input: { path: ".mini/hooks.json" } }).decision : undefined;
     if (reader && decision !== "deny") {
-      // Only a file that is not there means "no project hooks"; any other failure to read it fails closed (the caller
-      // then blocks non-read tools), so a flaky read never silently drops a project's restrictions.
+      // A missing file or confirmed absence of a local binding means there is no local project hook file.
+      // Other read errors fail closed so a flaky read never drops a project's restrictions.
       const missing = (e: unknown) => {
         const code = (e as { code?: unknown } | undefined)?.code;
+        const builtinReader = (reader.id === "editor.read.v1" && reader.appId === "dev.mini.editor")
+          || (reader.id === "files.read.v1" && reader.appId === "dev.mini.files");
+        if (builtinReader && context.scope?.workspace && !context.scope.workspace.startsWith("local:") && unboundWorkspace(e, context.scope.workspace)) return true;
         return code === "not_found" || /not found|does not exist|no such file/i.test(String((e as { message?: unknown } | undefined)?.message ?? ""));
       };
       let res: Awaited<ReturnType<AgentPlatform["invoke"]>> | undefined;
