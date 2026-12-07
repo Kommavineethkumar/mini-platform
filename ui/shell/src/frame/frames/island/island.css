@@ -62,18 +62,18 @@
 
 /* The bar: the pearl, the hosted field's navigation, the well (its address and page items, or the view's title) and the tools. */
 :root[data-frame="island"] .is-bar {
-  display: grid; grid-template: "orb well tools" 44px / auto minmax(0, 1fr) auto; align-items: center; column-gap: 4px; padding: 6px 8px;
+  display: grid; grid-template: "orb well tools" 44px / auto minmax(0, 1fr) auto; align-items: center; column-gap: var(--sp-1); padding: var(--sp-15) var(--sp-2);
 }
 :root[data-frame="island"] .is-bar:has(.is-nav) { grid-template: "orb nav well tools" 44px / auto auto minmax(0, 1fr) auto; }
 
 /* the pearl: grey at rest, turning with colour while an app works */
-:root[data-frame="island"] .is-orb { grid-area: orb; --hit: 44px; border-radius: 50%; }
+:root[data-frame="island"] .is-orb { grid-area: orb; --hit: 44px; border-radius: var(--r-round); }
 :root[data-frame="island"] .is-orb i {
-  position: relative; width: 28px; height: 28px; border-radius: 50%; overflow: hidden; background: var(--is-orb); box-shadow: var(--is-orb-shadow);
+  position: relative; width: 28px; height: 28px; border-radius: var(--r-round); overflow: hidden; background: var(--is-orb); box-shadow: var(--is-orb-shadow);
   transition: scale .35s var(--is-ease), box-shadow .2s;
 }
 :root[data-frame="island"] .is-orb i::before {
-  content: ""; position: absolute; inset: 0; border-radius: 50%; opacity: 0; transition: opacity .5s;
+  content: ""; position: absolute; inset: 0; border-radius: var(--r-round); opacity: 0; transition: opacity .5s;
   background: radial-gradient(circle at 32% 26%, color-mix(in srgb, var(--x-orb1) 95%, transparent) 0, transparent 46%), var(--is-pearl);
 }
 :root[data-frame="island"] .is-isle[data-working] .is-orb i::before { opacity: 1; animation: is-turn 3s linear infinite; }
@@ -84,7 +84,7 @@
 /* round tools, 36px drawn */
 :root[data-frame="island"] .is-tools { grid-area: tools; display: flex; justify-self: end; }
 :root[data-frame="island"] .is-ib { --hit: 36px; --draw: 36px; color: var(--faint); transition: color .15s; }
-:root[data-frame="island"] .is-ib::after { border-radius: 50%; transition: background .15s; }
+:root[data-frame="island"] .is-ib::after { border-radius: var(--r-round); transition: background .15s; }
 :root[data-frame="island"] .is-ib:hover:not(:disabled), :root[data-frame="island"] .is-ib[aria-pressed="true"] { color: var(--ink); }
 :root[data-frame="island"] .is-ib:hover:not(:disabled)::after, :root[data-frame="island"] .is-ib[aria-pressed="true"]::after { background: var(--is-fill); }
 
@@ -98,12 +98,12 @@
 }
 /* back, forward and reload: round, beside the well and outside its fill */
 :root[data-frame="island"] .is-nav { grid-area: nav; display: flex; align-items: center; }
-:root[data-frame="island"] .is-nav .bb-left { gap: 4px; }
-:root[data-frame="island"] .is-nav .bb-left > button { width: 36px; height: 36px; border-radius: 50%; color: var(--faint); }
+:root[data-frame="island"] .is-nav .bb-left { gap: var(--sp-1); }
+:root[data-frame="island"] .is-nav .bb-left > button { width: 36px; height: 36px; border-radius: var(--r-round); color: var(--faint); }
 /* The hosted well: one filled pill 44px tall with the mock's padding, holding the address and, at its right end, the page items
    (the star); its focus is worn by the fill. The address inside is bare and takes the free width. */
 :root[data-frame="island"] .is-field {
-  grid-area: well; display: flex; align-items: center; gap: 4px; min-width: 0; height: 44px; padding: 0 6px 0 18px; border-radius: 22px;
+  grid-area: well; display: flex; align-items: center; gap: var(--sp-1); min-width: 0; height: 44px; padding: 0 var(--sp-15) 0 18px; border-radius: 22px;
   background: var(--is-fill); --frame-field-grow: 1;
 }
 :root[data-frame="island"] .is-field:focus-within { box-shadow: inset 0 0 0 1.5px var(--ink); }
@@ -111,7 +111,7 @@
 :root[data-frame="island"] .is-field .bb-pill {
   max-width: none; height: 44px; margin-left: 0; padding: 0; color: var(--ink); font-size: calc(14px * var(--text-scale, 1));
 }
-:root[data-frame="island"] .is-field .bb-right > button, :root[data-frame="island"] .is-field .bb-right .bb-btn { border-radius: 50%; }
+:root[data-frame="island"] .is-field .bb-right > button, :root[data-frame="island"] .is-field .bb-right .bb-btn { border-radius: var(--r-round); }
 
 /* ───────────── the shelf: tabs, chats, the app's lists and apps, folded into the island until the pearl opens it ───────────── */
 :root[data-frame="island"] .is-shelf {
@@ -120,80 +120,80 @@
 }
 :root[data-frame="island"] .is-isle[data-open] .is-shelf { grid-template-rows: 1fr; visibility: visible; opacity: 1; transition-delay: 0s; }
 :root[data-frame="island"] .is-rows { min-height: 0; overflow: hidden; }
-:root[data-frame="island"] .is-rows nav { padding-top: 10px; }
+:root[data-frame="island"] .is-rows nav { padding-top: var(--sp-25); }
 :root[data-frame="island"] .is-row {
-  display: grid; grid-template-columns: 84px minmax(0, 1fr) 32px; align-items: center; column-gap: 4px; height: 44px; padding: 0 10px 0 20px;
+  display: grid; grid-template-columns: 84px minmax(0, 1fr) 32px; align-items: center; column-gap: var(--sp-1); height: 44px; padding: 0 var(--sp-25) 0 var(--sp-5);
 }
 :root[data-frame="island"] .is-row h3 {
-  margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(12px * var(--text-scale, 1)); font-weight: 500; color: var(--faint);
+  margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(12px * var(--text-scale, 1)); font-weight: var(--fw-medium); color: var(--faint);
 }
 :root[data-frame="island"] .is-row ul {
-  display: flex; gap: 6px; min-width: 0; margin: 0; padding: 6px 28px 6px 3px; overflow-x: auto; list-style: none; scrollbar-width: none;
+  display: flex; gap: var(--sp-15); min-width: 0; margin: 0; padding: var(--sp-15) 28px var(--sp-15) 3px; overflow-x: auto; list-style: none; scrollbar-width: none;
   -webkit-mask: linear-gradient(to right, var(--ink) calc(100% - 28px), transparent); mask: linear-gradient(to right, var(--ink) calc(100% - 28px), transparent);
 }
 :root[data-frame="island"] .is-row ul::-webkit-scrollbar { display: none; }
 :root[data-frame="island"] .is-add { --hit: 32px; --draw: 32px; color: var(--faint); }
-:root[data-frame="island"] .is-add::after { border-radius: 50%; transition: background .15s; }
+:root[data-frame="island"] .is-add::after { border-radius: var(--r-round); transition: background .15s; }
 :root[data-frame="island"] .is-add:hover { color: var(--ink); }
 :root[data-frame="island"] .is-add:hover::after { background: var(--is-fill); }
 
 /* a pill: 32px drawn; its button reaches 6px above and below it, into the run's padding, for a 44px target */
 :root[data-frame="island"] .is-pl {
-  position: relative; flex: none; display: flex; align-items: center; max-width: 220px; height: 32px; border-radius: 16px;
+  position: relative; flex: none; display: flex; align-items: center; max-width: 220px; height: 32px; border-radius: var(--r-3xl);
   background: var(--is-fill); color: var(--ink); transition: background .15s, color .15s;
 }
 :root[data-frame="island"] .is-pl:hover { background: var(--hair); }
 :root[data-frame="island"] .is-hit {
-  display: flex; align-items: center; gap: 8px; min-width: 0; height: 44px; margin: -6px 0; padding: 0 13px; border: 0; border-radius: 16px;
-  background: none; color: inherit; font: inherit; font-size: calc(13px * var(--text-scale, 1)); font-weight: 500; cursor: pointer;
+  display: flex; align-items: center; gap: var(--sp-2); min-width: 0; height: 44px; margin: -6px 0; padding: 0 13px; border: 0; border-radius: var(--r-3xl);
+  background: none; color: inherit; font: inherit; font-size: calc(13px * var(--text-scale, 1)); font-weight: var(--fw-medium); cursor: pointer;
 }
 :root[data-frame="island"] .is-hit span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 :root[data-frame="island"] .is-pl[data-on] { background: var(--ink); color: var(--on-accent); }
 /* an app that is open on the other side */
 :root[data-frame="island"] .is-pl[data-st="open"] { box-shadow: inset 0 0 0 1.5px var(--faint); }
-:root[data-frame="island"] .is-pd { flex: none; width: 8px; height: 8px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px currentColor; opacity: .5; }
+:root[data-frame="island"] .is-pd { flex: none; width: 8px; height: 8px; border-radius: var(--r-round); box-shadow: inset 0 0 0 1.5px currentColor; opacity: .5; }
 :root[data-frame="island"] .is-pl:is([data-on], [data-st="new"]) .is-pd { background: currentColor; opacity: 1; }
 :root[data-frame="island"] .is-pl[data-st="working"] .is-pd {
   width: 10px; height: 10px; background: var(--is-pearl); box-shadow: none; opacity: 1; animation: is-spin 1.6s linear infinite;
 }
 :root[data-frame="island"] .is-x { --hit: 24px; --draw: 24px; display: none; margin: var(--is-x-margin, 0 4px 0 -9px); color: inherit; opacity: .7; }
-:root[data-frame="island"] .is-x::after { border-radius: 50%; }
+:root[data-frame="island"] .is-x::after { border-radius: var(--r-round); }
 :root[data-frame="island"] .is-x:hover { opacity: 1; }
 :root[data-frame="island"] .is-x:hover::after { background: var(--is-fill); }
 :root[data-frame="island"] .is-pl[data-on] .is-x:hover::after { background: color-mix(in srgb, var(--faint) 35%, transparent); }
 :root[data-frame="island"] .is-pl:is(:hover, :focus-within) .is-x { display: grid; }
 @media (hover: none) { :root[data-frame="island"] .is-pl .is-x { display: grid; } }
-:root[data-frame="island"] .is-upd { flex: none; margin-right: 6px; }
+:root[data-frame="island"] .is-upd { flex: none; margin-right: var(--sp-15); }
 
 /* the foot: the profile and the search key */
 :root[data-frame="island"] .is-foot {
-  display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 6px 14px 0; padding: 8px 0 4px; border-top: 1px solid var(--hair);
+  display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); margin: var(--sp-15) var(--sp-35) 0; padding: var(--sp-2) 0 var(--sp-1); border-top: 1px solid var(--hair);
 }
 :root[data-frame="island"] :is(.is-me, .is-key) {
   border: 0; background: none; color: inherit; font: inherit; cursor: pointer; transition: background .15s;
 }
-:root[data-frame="island"] .is-me { display: flex; align-items: center; gap: 10px; min-width: 0; height: 40px; padding: 0 12px 0 6px; border-radius: 20px; text-align: left; }
+:root[data-frame="island"] .is-me { display: flex; align-items: center; gap: var(--sp-25); min-width: 0; height: 40px; padding: 0 var(--sp-3) 0 var(--sp-15); border-radius: 20px; text-align: left; }
 :root[data-frame="island"] :is(.is-me, .is-key):hover { background: var(--is-fill); }
 :root[data-frame="island"] .is-av {
-  flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--is-bead); box-shadow: 0 0 0 1px var(--hair);
-  font-size: calc(12px * var(--text-scale, 1)); font-weight: 600; line-height: 1;
+  flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: var(--r-round); background: var(--is-bead); box-shadow: 0 0 0 1px var(--hair);
+  font-size: calc(12px * var(--text-scale, 1)); font-weight: var(--fw-semibold); line-height: 1;
 }
-:root[data-frame="island"] .is-me span { display: grid; min-width: 0; font-size: calc(13px * var(--text-scale, 1)); font-weight: 500; line-height: 1.25; }
-:root[data-frame="island"] .is-me small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(12px * var(--text-scale, 1)); font-weight: 400; color: var(--faint); }
+:root[data-frame="island"] .is-me span { display: grid; min-width: 0; font-size: calc(13px * var(--text-scale, 1)); font-weight: var(--fw-medium); line-height: 1.25; }
+:root[data-frame="island"] .is-me small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(12px * var(--text-scale, 1)); font-weight: var(--fw-regular); color: var(--faint); }
 :root[data-frame="island"] .is-key {
-  flex: none; display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px; border-radius: 18px; font-size: calc(13px * var(--text-scale, 1)); color: var(--muted);
+  flex: none; display: flex; align-items: center; gap: var(--sp-2); height: 36px; padding: 0 var(--sp-3); border-radius: 18px; font-size: calc(13px * var(--text-scale, 1)); color: var(--muted);
 }
-:root[data-frame="island"] .is-key kbd { font-family: inherit; font-size: calc(12px * var(--text-scale, 1)); font-weight: 500; color: var(--faint); }
+:root[data-frame="island"] .is-key kbd { font-family: inherit; font-size: calc(12px * var(--text-scale, 1)); font-weight: var(--fw-medium); color: var(--faint); }
 
 /* ───────────── a pane head: the tag, on its own row of the page gradient ───────────── */
 :root[data-frame="island"] .is-head { display: grid; place-items: center; height: 52px; min-width: 0; }
 :root[data-frame="island"] .is-tag {
-  position: relative; display: flex; align-items: center; gap: 8px; max-width: calc(100% - 32px); height: 28px; margin: 0; padding: 0 12px;
-  border: 0; border-radius: 14px; background: var(--is-glass); -webkit-backdrop-filter: blur(22px) saturate(1.7); backdrop-filter: blur(22px) saturate(1.7);
-  box-shadow: var(--is-edge); font: inherit; font-size: calc(12px * var(--text-scale, 1)); font-weight: 500; white-space: nowrap; color: var(--faint);
+  position: relative; display: flex; align-items: center; gap: var(--sp-2); max-width: calc(100% - 32px); height: 28px; margin: 0; padding: 0 var(--sp-3);
+  border: 0; border-radius: var(--r-2xl); background: var(--is-glass); -webkit-backdrop-filter: blur(22px) saturate(1.7); backdrop-filter: blur(22px) saturate(1.7);
+  box-shadow: var(--is-edge); font: inherit; font-size: calc(12px * var(--text-scale, 1)); font-weight: var(--fw-medium); white-space: nowrap; color: var(--faint);
 }
 :root[data-frame="island"] button.is-tag { cursor: pointer; }
-:root[data-frame="island"] .is-tag .is-dot { display: none; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--ink); }
+:root[data-frame="island"] .is-tag .is-dot { display: none; flex: none; width: 6px; height: 6px; border-radius: var(--r-round); background: var(--ink); }
 :root[data-frame="island"] .is-tag[aria-current="true"] .is-dot { display: block; }
 :root[data-frame="island"] .is-tag .is-tt { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 :root[data-frame="island"] .is-tag[aria-current="true"] .is-tt { color: var(--ink); }
@@ -214,7 +214,7 @@
   height: 44px; isolation: isolate; background: none; -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none;
 }
 :root[data-frame="island"][data-pointer="coarse"] .is-tag::before {
-  content: ""; position: absolute; inset: 8px 0; z-index: -1; border-radius: 14px; background: var(--is-glass);
+  content: ""; position: absolute; inset: 8px 0; z-index: -1; border-radius: var(--r-2xl); background: var(--is-glass);
   -webkit-backdrop-filter: blur(22px) saturate(1.7); backdrop-filter: blur(22px) saturate(1.7); box-shadow: var(--is-edge);
 }
 :root[data-frame="island"][data-pointer="coarse"][data-fo-glass="false"] .is-tag::before {
@@ -226,10 +226,10 @@
   :root[data-frame="island"] { --is-gap: 12px; --is-h: 100px; }
   :root[data-frame="island"][data-pointer="coarse"] { --is-h: 104px; }
   :root[data-frame="island"] .is-isle { width: calc(100% - 16px); }
-  :root[data-frame="island"] .is-bar { grid-template: "well well well" 44px "orb . tools" 40px / auto minmax(0, 1fr) auto; row-gap: 4px; }
+  :root[data-frame="island"] .is-bar { grid-template: "well well well" 44px "orb . tools" 40px / auto minmax(0, 1fr) auto; row-gap: var(--sp-1); }
   :root[data-frame="island"] .is-bar:has(.is-nav) { grid-template: "well well well well" 44px "orb nav . tools" 40px / auto auto minmax(0, 1fr) auto; }
   :root[data-frame="island"][data-pointer="coarse"] .is-bar { grid-template-rows: 44px 44px; }
-  :root[data-frame="island"] .is-row { grid-template-columns: 64px minmax(0, 1fr) 32px; padding-left: 16px; }
+  :root[data-frame="island"] .is-row { grid-template-columns: 64px minmax(0, 1fr) 32px; padding-left: var(--sp-4); }
   :root[data-frame="island"][data-pointer="coarse"] .is-row { grid-template-columns: 64px minmax(0, 1fr) 44px; }
   :root[data-frame="island"] .is-rows { max-height: calc(100 * var(--dvh) - 190px); overflow-y: auto; }
 }
