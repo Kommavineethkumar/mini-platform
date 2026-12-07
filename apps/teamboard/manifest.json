@@ -629,6 +629,13 @@
       "type": "string"
     },
     {
+      "description": "Require one named reviewer to move a task from Review to Done, using stable column ids.",
+      "key": "reviewWorkflow",
+      "title": "Review workflow",
+      "levels": ["project"],
+      "type": "json"
+    },
+    {
       "default": false,
       "description": "Set once an admin has chosen (or kept) a template, which hides the 'Choose a template for your boards' card.",
       "key": "onboarded",

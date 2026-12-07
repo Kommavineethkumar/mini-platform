@@ -1,11 +1,11 @@
 // Typed client for the host API (docs/HOST_API.md). Shared by the shell frame and pages.
 // Owner: shell-frame agent (pages agent may request additions in docs/CHANGE_REQUESTS.md).
 import type {
-  AccountNode, ActionInfo, ActivityEvent, ApprovalRequest, OrgPolicyInfo, QuestionAnswer, CatalogEntry, Context, ContextsTree, Decision, Grant, InstalledApp,
+  AccountNode, ActionDef, ActionInfo, ActivityEvent, ApprovalRequest, CapabilityId, Manifest, OrgPolicyInfo, QuestionAnswer, CatalogEntry, Context, ContextsTree, Decision, Grant, InstalledApp,
   InvokeRequest, InvokeResponse, Layout, MiniError, Rule, AppSurfaces, StatusData, SurfaceInfo, WidgetInfo, WidgetState, WidgetUsage, RunningList, RunningRow,
 } from "@mini/types";
 import type { McpServer, McpServersResponse } from "../pages/settings/mcpServersModel";
-import { RelayRpc } from "@mini/sdk";
+import { RelayRpc } from "@mini/sdk/relay-rpc";
 import type { RelayConfig, RelayDevice, RelayLink, RelayPair, RelayScope, RelaySession, RelaySnapshot, RelayTest, RelayWarpTest } from "../pages/relay/model";
 
 /** `GET /usage`: Mini's own suggestion counters, and whether suggestions are allowed at all (`proactive`: the organization's `dashboard.proactive`). */
@@ -59,9 +59,20 @@ export function invalidateCoreSettingsCache(): void {
   coreSettingsInFlight = null;
 }
 
+let entryUrls = false;
+/**
+ * True when `appToken` is expected to name the app's granted entry (`entryUrl`), so a frame waits for its token and opens
+ * on that path, with no redirect. Known from `GET /api/v1/bootstrap`: a host that has it names the entry for a shell that
+ * reaches it directly (not over Relay). False on any other host: a frame there opens on the public name at once.
+ */
+export const expectsEntryUrl = (): boolean => entryUrls;
+/** A token came without `entryUrl`: frames go back to opening on the public name without waiting for their token. */
+export function entryUrlMissing(): void { entryUrls = false; }
+
 /** Resolve host URL + shell token: desktop injects window.__MINI__; `mini serve --dev` exposes /api/v1/dev/shell-token. */
 export async function bootstrap(): Promise<{ hostUrl: string; token: string }> {
   invalidateCoreSettingsCache();
+  entryUrls = false;
   const injected = (window as any).__MINI__ as { token: string; hostUrl: string } | undefined;
   if (injected?.token) {
     base = injected.hostUrl ?? location.origin; token = injected.token;
@@ -158,7 +169,7 @@ export type UpdatePolicyValue = "click" | "auto-safe" | "off";
 export interface UpdatePolicy { value: UpdatePolicyValue; source: "person" | "org" | "default"; locked: boolean }
 /** One update on offer (`GET /updates`). */
 export interface UpdateOfferWire {
-  appId: string; name: string; kind?: string; installedVersion: string; version: string; source?: string;
+  appId: string; name: string; kind?: string; installedVersion: string; version: string; source?: string; sha256?: string;
   permissionsAdded: AddedPermission[]; whatsNew?: string | null; policy: UpdatePolicy; pinned?: string | null;
   error?: { message: string; at?: number; version?: string } | null; firstSeenAt?: number | null;
 }
@@ -184,7 +195,7 @@ export interface AcpRegistration {
   status: AcpStatus | null;
   history: AcpUsageSample[];
 }
-export interface ModelProvider { id: string; kind: "anthropic" | "openai" | "ollama" | "openai_compatible"; baseUrl?: string; apiKeyItem?: string; models: string[]; default?: string }
+export interface ModelProvider { id: string; kind: "anthropic" | "openai" | "ollama" | "openai_compatible"; baseUrl?: string; apiKeyItem?: string; models: string[]; default?: string; speech?: { transcribe?: string; speak?: string; voice?: string } }
 
 
 /** Cancel work without removing an installed runtime; only old hosts use DELETE as a fallback. */
@@ -379,8 +390,68 @@ export type EnvironmentView = {
   link: LinkState;
 };
 
+export interface HostStatus { version: string; role: string; profile: string; uptimeMs: number; relaySession?: string | null; portals: { id: string; url: string; status: string }[] }
+
+/**
+ * `GET /api/v1/bootstrap`: what the shell reads for its first paint, in one round trip. Each part has the shape of its own
+ * endpoint, for the active context (`requests` are the pending ones). Every part is optional here: the caller checks what
+ * it got, and reads a part the host left out from that part's endpoint.
+ */
+export interface BootstrapPayload {
+  status?: HostStatus;
+  settings?: Record<string, unknown>;
+  contexts?: ContextsTree;
+  /** Slim rows (`?apps=slim`); an older host sends full ones, which have every slim field. */
+  apps?: ShellApp[];
+  layout?: Layout | null;
+  requests?: ApprovalRequest[];
+  sessions?: SessionInfo[];
+  sidebar?: { entries?: unknown[] };
+}
+
+/**
+ * An action as a slim app row carries it: no `description` or `output`, and `input` reduced to `{ required }` (typed as the
+ * full action types it, so a full manifest is also a slim one).
+ */
+export type SlimAction = Pick<ActionDef, "id" | "title" | "input" | "sideEffect" | "handler" | "timeoutMs" | "view" | "reads">;
+/** A capability as a slim app row carries it: its id and constraints (`privacy`, `hosts`, ...), no `reason`. */
+export type SlimCapability = { id: CapabilityId; [constraint: string]: unknown };
+/**
+ * The manifest in a slim app row (`GET /apps?view=slim`, `GET /bootstrap?apps=slim`): what the shell reads from its `apps`
+ * list. The rest (settings, roles, schemas, ...) comes from `GET /apps/{id}` (`api.app`), and action input schemas from
+ * `GET /actions` (`api.actions`). A host without slim rows sends the full manifest, which has all of this.
+ */
+export type SlimManifest = Pick<
+  Manifest,
+  "id" | "name" | "version" | "publisher" | "description" | "icon" | "category" | "audience" | "entry" | "views" | "widgets" | "intents" | "provides" | "consumes" | "kind" | "pack" | "surfaces" | "topbar"
+> & { actions: SlimAction[]; capabilities: SlimCapability[] };
+/** An app in the shell's `apps` list: an installed app row with a slim manifest. */
+export type ShellApp = Omit<InstalledApp, "manifest"> & { manifest: SlimManifest; manifestView?: "slim" };
+
+export interface CatalogWithStatus {
+  entries: CatalogEntry[];
+  /** Installed apps whose recorded Portal did not return a checked catalogue. Absent on older hosts. */
+  uncheckedUpdates?: { id: string; name: string }[];
+}
+
 export const api = {
-  status: () => req<{ version: string; role: string; profile: string; uptimeMs: number; relaySession?: string | null; portals: { id: string; url: string; status: string }[] }>("GET", "/api/v1/status"),
+  status: () => req<HostStatus>("GET", "/api/v1/status"),
+  /**
+   * The whole first load in one request (a host without the endpoint answers 404: the caller then reads each part). The
+   * `settings` part also fills the `coreSettings` cache, unless the settings changed while the request was in flight.
+   */
+  bootstrap: async (): Promise<BootstrapPayload> => {
+    const gen = coreSettingsGen;
+    const key = `${base}\0${token}`;
+    const r = await req<BootstrapPayload>("GET", "/api/v1/bootstrap?apps=slim");
+    const settings = r?.settings;
+    const st = r?.status;
+    entryUrls = !!st && typeof st === "object" && typeof st.version === "string" && !st.relaySession;
+    if (token && coreSettingsGen === gen && settings && typeof settings === "object" && !Array.isArray(settings)) {
+      coreSettingsCache = { key, value: settings, at: Date.now() };
+    }
+    return r;
+  },
 
   // context
   contexts: () => req<ContextsTree>("GET", "/api/v1/contexts"),
@@ -392,7 +463,7 @@ export const api = {
 
   // accounts
   accounts: () => req<any[]>("GET", "/api/v1/accounts"),
-  connectAccount: (b: { portalUrl: string; email: string; password: string; inviteToken?: string; name?: string; register?: boolean; setupCode?: string }, init?: RequestInit) => req<any>("POST", "/api/v1/accounts", b, init),
+  connectAccount: (b: { portalUrl: string; email: string; password: string; inviteToken?: string; name?: string; register?: boolean; setupCode?: string; recoveryCode?: string }, init?: RequestInit) => req<any>("POST", "/api/v1/accounts", b, init),
   removeAccount: (id: string) => req("DELETE", `/api/v1/accounts/${id}`),
   /** Re-read the account's organisations and workspaces from its portal (after something was created there). */
   refreshAccount: (id: string) => req<AccountNode>("POST", `/api/v1/accounts/${id}/refresh`),
@@ -425,8 +496,18 @@ export const api = {
 
   // apps and catalog
   apps: () => req<InstalledApp[]>("GET", "/api/v1/apps?context=current"),
+  /** Slim app rows for `context` (default: the active one): the shell's `apps` list. */
+  shellApps: (context: URLSearchParams = new URLSearchParams({ context: "current" })) => {
+    const q = new URLSearchParams(context);
+    q.set("view", "slim");
+    return req<ShellApp[]>("GET", `/api/v1/apps?${q}`);
+  },
   app: (id: string) => req<InstalledApp & { grants: Grant[]; settings: Record<string, unknown>; storageBytes?: number }>("GET", `/api/v1/apps/${id}`),
   catalog: (search?: string) => req<CatalogEntry[]>("GET", `/api/v1/catalog${q({ context: "current", q: search })}`),
+  catalogWithStatus: async (): Promise<CatalogWithStatus> => {
+    const catalog = await req<CatalogWithStatus | CatalogEntry[]>("GET", "/api/v1/catalog?context=current&includeStatus=1");
+    return Array.isArray(catalog) ? { entries: catalog } : catalog;
+  },
   // widgets (AK8, AK19): the lightweight runtime draws them in the shell; no app frame is involved
   /** `GET /widgets` answers `{widgets: [...]}`. */
   widgets: async (): Promise<WidgetInfo[]> => { const r = await req<{ widgets?: WidgetInfo[] } | WidgetInfo[] | null>("GET", "/api/v1/widgets?context=current"); return Array.isArray(r) ? r : Array.isArray(r?.widgets) ? r.widgets : []; },
@@ -456,7 +537,7 @@ export const api = {
   confirmInstall: (reviewId: string, grants: string[]) => req<{ status: "installed"; app: InstalledApp }>("POST", "/api/v1/apps/install/confirm", { reviewId, grants }),
   // updates (AK6): the offers, one click to update, the per-app policy, and the shell's report that the new version started.
   updates: () => req<UpdatesPayload>("GET", `/api/v1/updates${q({ context: "current" })}`),
-  updateApp: async (id: string, o: { version?: string; scope?: { kind: string; id?: string } } = {}): Promise<{ status: "updated"; app: InstalledApp } | { status: "review"; review: InstallReview }> => {
+  updateApp: async (id: string, o: { version?: string; scope?: { kind: string; id?: string }; expectedSource?: string; expectedSha256?: string } = {}): Promise<{ status: "updated"; app: InstalledApp } | { status: "review"; review: InstallReview }> => {
     const r = await req<any>("POST", `/api/v1/apps/${encodeURIComponent(id)}/update`, o);
     return r?.status === "review" ? { status: "review", review: normalizeReview(r.review) } : r;
   },
@@ -474,9 +555,13 @@ export const api = {
   enable: (id: string, on: boolean) => req("POST", `/api/v1/apps/${id}/${on ? "enable" : "disable"}`),
   settings: (id: string) => req<Record<string, unknown>>("GET", `/api/v1/apps/${id}/settings`),
   saveSettings: (id: string, s: Record<string, unknown>) => req("PUT", `/api/v1/apps/${id}/settings`, s),
-  /** Token an app iframe uses to call the host as that app (handed over in the bridge `init` message). */
+  /**
+   * Token an app iframe uses to call the host as that app (handed over in the bridge `init` message). A local host also
+   * names where the app's entry is served under a fresh file grant (`entryUrl`, `/_grant/{grant}/apps/{id}/{selector}/{entry}`,
+   * with its `grant` and `selector`); an older host, and a host reached over Relay, leaves them out.
+   */
   appToken: (id: string, view?: { id: string; instance: string; surface?: string; context?: Context; install?: Pick<InstalledApp, "scope" | "sha256" | "installedAt"> }) =>
-    req<{ token: string; expiresAt?: number; context?: Context }>("POST", `/api/v1/apps/${id}/token`, view ? {
+    req<{ token: string; expiresAt?: number; context?: Context; entryUrl?: string; selector?: string; grant?: string }>("POST", `/api/v1/apps/${id}/token`, view ? {
       view: view.id, instance: view.instance, surface: view.surface, context: view.context, install: view.install,
     } : {}),
   /** Surfaces (CONTRACT § 3.14): every enabled app's surfaces with the person's choice applied. */

@@ -545,6 +545,16 @@ if (withUi) {
   const { chromium } = await import("playwright-core");
   const openMembers = async (browser) => {
     const page = await browser.newPage({ viewport: { width: 1280, height: 860 } });
+    const memberRequests = [];
+    const memberResponses = [];
+    const isList = (url) => {
+      const u = new URL(url);
+      return u.pathname.startsWith("/api/v1/portal/") && u.pathname.endsWith(`/orgs/${org}/members`);
+    };
+    page.on("request", (req) => { if (req.method() === "GET" && isList(req.url())) memberRequests.push(new URL(req.url()).search); });
+    page.on("response", (res) => {
+      if (isList(res.url()) && res.ok()) memberResponses.push(res.text().then((body) => ({ bytes: Buffer.byteLength(body), rows: JSON.parse(body).members.length })).catch(() => null));
+    });
     const t0 = Date.now(), step = (m) => { if (process.env.MINI_UI_DEBUG) say(`  ui +${Date.now() - t0}ms ${m}`); };
     await page.goto(hosts.A.url);
     step("loaded");
@@ -563,7 +573,7 @@ if (withUi) {
     });
     step("members nav");
     for (let i = 0; (await nav.getAttribute("aria-current", { timeout: 5000 }).catch(() => null)) !== "page" && i < 6; i++) { await nav.click({ timeout: 15000 }).catch(() => {}); await sleep(400); }
-    return { page, f };
+    return { page, f, memberRequests, memberResponses };
   };
   // Everything slow happens before Chrome starts: system Chrome is sent SIGTERM about 30 s after launch on this Mac.
   await check("ui setup: the operator's host has the org's Eng workspace active and Portal installed", async () => {
@@ -691,6 +701,39 @@ if (withUi) {
       await f.getByText("Nobody removed").first().waitFor({ timeout: 15000 });
       const t = await bodyText(f);
       must(/stay here for 30 days/.test(t) && /brings back their membership and role only/.test(t) && await f.getByRole("button", { name: "Restore" }).count() === 0, "the empty state lacks its sentence or still offers Restore");
+    });
+  });
+  await check("ui: sign-in and Members do not fetch a full roster; a later-page role edit uses the exact id", async () => {
+    // Only this disposable database is written. The accounts never sign in.
+    const sameName = "Paging Fixture";
+    const fixtures = Array.from({ length: 53 }, (_, i) => `zz_p77_${String(i).padStart(3, "0")}`);
+    sql(`BEGIN; ${fixtures.map((id) => `
+      INSERT INTO users(id,email,name,password_hash,created_at) VALUES('${id}','${id}@example.test','${sameName}','unused',0);
+      INSERT INTO org_members(org_id,user_id,role,status,joined_at) VALUES('${org}','${id}','member','active',0);`).join("")} COMMIT;`);
+    return withChrome(async (b) => {
+      const { page, f, memberRequests, memberResponses } = await openMembers(b);
+      const search = f.getByPlaceholder("Search by name or email");
+      await search.fill(sameName);
+      await f.getByText("zz_p77_000@example.test", { exact: true }).waitFor();
+      await f.getByRole("button", { name: "Next page" }).click();
+      const target = f.getByRole("row", { name: /zz_p77_051@example.test/ });
+      await target.waitFor();
+      const refreshed = page.waitForResponse((res) => {
+        const u = new URL(res.url());
+        return res.ok() && res.request().method() === "GET" && u.pathname.endsWith(`/orgs/${org}/members`) &&
+          u.searchParams.get("q") === sameName && u.searchParams.has("cursor");
+      }, { timeout: 10000 });
+      await target.locator("select").selectOption("developer");
+      await refreshed;
+      await until("the exact later-page member changed, neighbor did not", async () => {
+        const rows = (await api("GET", `/orgs/${org}/members?q=zz_p77_05&limit=10`, who.op.token)).members;
+        return rows.find((m) => m.userId === fixtures[51])?.role === "developer" &&
+          rows.find((m) => m.userId === fixtures[52])?.role === "member";
+      });
+      must(memberRequests.length >= 2 && memberRequests.every((q) => new URLSearchParams(q).get("limit") === "50"), "sign-in or Members requested an unbounded roster", memberRequests);
+      const measured = (await Promise.all(memberResponses)).filter(Boolean);
+      must(measured.length >= 2 && measured.every((x) => x.rows <= 50), "a roster response exceeded the page size", measured);
+      return { rosterRequests: memberRequests.length, responses: measured };
     });
   });
 }

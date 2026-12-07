@@ -54,12 +54,15 @@ fn credential_path(path: &std::path::Path) -> bool {
     parts.windows(2).any(|w| matches!((w[0].as_str(), w[1].as_str()), (".config", "gcloud" | "gh" | "azure") | (".docker", "config.json")))
 }
 
-fn decode_content(args: &Value) -> MiniResult<Vec<u8>> {
+/// The bytes to write: UTF-8 content is borrowed straight from the request (no copy of up to 10 MB),
+/// base64 is decoded into a fresh buffer.
+fn decode_content(args: &Value) -> MiniResult<std::borrow::Cow<'_, [u8]>> {
     let content = arg_str(args, "content")?;
     match opt_str(args, "encoding").unwrap_or("utf8") {
-        "utf8" | "utf-8" => Ok(content.as_bytes().to_vec()),
+        "utf8" | "utf-8" => Ok(std::borrow::Cow::Borrowed(content.as_bytes())),
         "base64" => base64::engine::general_purpose::STANDARD
             .decode(content)
+            .map(std::borrow::Cow::Owned)
             .map_err(|_| MiniError::invalid("`content` is not valid base64")),
         _ => Err(MiniError::invalid(
             "`encoding` must be \"utf8\" or \"base64\"",
@@ -283,26 +286,29 @@ fn run(call: CapCall) -> MiniResult<Value> {
                     io_err(e, "folder")
                 }
             })?;
-            let mut entries: Vec<(String, &'static str, u64, Option<i64>)> = Vec::new();
+            let mut entries: Vec<(String, String, &'static str, u64, Option<i64>)> = Vec::new();
             for ent in rd {
                 let Ok(ent) = ent else { continue };
                 let Ok(md) = ent.metadata() else { continue };
+                let name = ent.file_name().to_string_lossy().into_owned();
+                let lower = name.to_lowercase();
                 entries.push((
-                    ent.file_name().to_string_lossy().into_owned(),
+                    name,
+                    lower,
                     kind_of(md.file_type()),
                     md.len(),
                     ms(md.modified()),
                 ));
             }
             entries.sort_by(|a, b| {
-                (a.1 != "dir")
-                    .cmp(&(b.1 != "dir"))
-                    .then_with(|| a.0.to_lowercase().cmp(&b.0.to_lowercase()))
+                (a.2 != "dir")
+                    .cmp(&(b.2 != "dir"))
+                    .then_with(|| a.1.cmp(&b.1))
                     .then_with(|| a.0.cmp(&b.0))
             });
             let entries: Vec<Value> = entries
                 .into_iter()
-                .map(|(name, kind, size, mtime)| json!({ "name": name, "kind": kind, "size": size, "mtime": mtime }))
+                .map(|(name, _, kind, size, mtime)| json!({ "name": name, "kind": kind, "size": size, "mtime": mtime }))
                 .collect();
             Ok(json!({ "entries": entries }))
         }

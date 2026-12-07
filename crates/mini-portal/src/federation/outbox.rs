@@ -136,6 +136,9 @@ pub struct Pass {
     pub failed: usize,
     /// Not tried: an earlier row for the same portal did not get through in this pass.
     pub deferred: usize,
+    /// Tried (or deferred), but what came of it could not be written. Such a row is as it was before the pass, so it
+    /// is still due and the next pass takes it up again; it is in none of the other counts.
+    pub unrecorded: usize,
 }
 
 impl Pass {
@@ -145,6 +148,7 @@ impl Pass {
         self.refused += o.refused;
         self.failed += o.failed;
         self.deferred += o.deferred;
+        self.unrecorded += o.unrecorded;
     }
 }
 
@@ -165,8 +169,9 @@ pub async fn deliver_local(state: &PortalState, now: i64) -> MiniResult<Pass> {
     let rows = state.store.read(move |tx| tx.fed_outbox_due(now, BATCH, BATCH, true)).await?;
     let mut pass = Pass::default();
     for row in rows {
-        let drafts = deliver(state, row, now, &mut pass).await?;
-        publish(state, drafts);
+        let id = row.id.clone();
+        let recorded = deliver(state, row, now, &mut pass).await;
+        settle(state, &id, recorded, &mut pass);
     }
     sweep(state, now).await?;
     Ok(pass)
@@ -175,6 +180,20 @@ pub async fn deliver_local(state: &PortalState, now: i64) -> MiniResult<Pass> {
 fn publish(state: &PortalState, drafts: Vec<MessageDraft>) {
     for d in drafts {
         state.events().publish_message_created(d);
+    }
+}
+
+/// Ends one row's turn in a pass: publishes what recording it wrote, or, when the write failed (a busy database, say),
+/// logs it and counts the row as [`Pass::unrecorded`]. One row's failed write does not end the pass for the others:
+/// each is its own transaction, and the row that was not written is unchanged and due again at the next pass. A
+/// delivery that did reach its receiver is sent a second time then, which the receiver takes as the same message.
+fn settle(state: &PortalState, row_id: &str, recorded: MiniResult<Vec<MessageDraft>>, pass: &mut Pass) {
+    match recorded {
+        Ok(drafts) => publish(state, drafts),
+        Err(e) => {
+            pass.unrecorded += 1;
+            tracing::warn!(row = %row_id, error = %e.message, "federation: a delivery's outcome was not recorded; the row stays due");
+        }
     }
 }
 
@@ -250,7 +269,7 @@ async fn start_hosts(state: &PortalState, now: i64, read: BTreeMap<Peer, Vec<Out
             drop(guard);
             // A full batch that all got through: that portal may have more waiting, so the next pass starts now rather than
             // at the next send or tick.
-            if full && done.as_ref().is_ok_and(|p| p.retried + p.deferred + p.failed == 0) {
+            if full && done.as_ref().is_ok_and(|p| p.retried + p.deferred + p.failed + p.unrecorded == 0) {
                 state.federation().wake_remote();
             }
             done
@@ -284,11 +303,15 @@ async fn host_rows(state: &PortalState, rows: Vec<OutboxRow>, now: i64) -> MiniR
                 let until = next_try(row.created_at, row.attempts + 1, now, *after, base).unwrap_or(now + base);
                 stalled = Some(stalled.map_or((until, why.clone()), |(u, w)| (u.min(until), w)));
             }
-            publish(state, record_now(state, row, outcome, now, &mut pass).await?);
+            let id = row.id.clone();
+            let recorded = record_now(state, row, outcome, now, &mut pass).await;
+            settle(state, &id, recorded, &mut pass);
         }
         if let Some((until, why)) = stalled {
             for row in rest {
-                publish(state, defer(state, row, until, &why, now, &mut pass).await?);
+                let id = row.id.clone();
+                let recorded = defer(state, row, until, &why, now, &mut pass).await;
+                settle(state, &id, recorded, &mut pass);
             }
             return Ok(pass);
         }
@@ -300,9 +323,9 @@ async fn defer(state: &PortalState, row: OutboxRow, until: i64, why: &str, now: 
     if now >= deadline(row.created_at) {
         return record_now(state, row, Outcome::Retry(why.to_string(), None), now, pass).await;
     }
-    pass.deferred += 1;
     let (id, attempts, at, why) = (row.id.clone(), row.attempts, until.min(deadline(row.created_at)), format!("not tried: {why}"));
     state.store.write(move |tx| tx.fed_outbox_update(&id, OutboxState::Pending, attempts, at, Some(&why))).await?;
+    pass.deferred += 1;
     Ok(Vec::new())
 }
 
@@ -318,13 +341,18 @@ async fn attempt_remote(state: &PortalState, row: &OutboxRow, now: i64) -> Outco
     tokio::task::spawn_blocking(move || post(&fed_state, &host, d, now)).await.unwrap_or_else(|e| Outcome::Retry(format!("delivery task failed: {e}"), None))
 }
 
-/// Old nonces and finished rows go; a pass runs on every send, so once a minute is enough.
+/// Old nonces and finished rows go; a pass runs on every send, so once a minute is enough. A read asks
+/// first whether there is anything to delete, so a portal with no federation traffic never takes the
+/// writer for this.
 async fn sweep(state: &PortalState, now: i64) -> MiniResult<()> {
     let fed = state.federation();
     if now - fed.swept_at.load(std::sync::atomic::Ordering::Relaxed) >= 60_000 {
         fed.swept_at.store(now, std::sync::atomic::Ordering::Relaxed);
         let nonces = now - 2 * super::sign::MAX_SKEW_SECS * 1000;
-        state.store.write(move |tx| tx.fed_sweep(nonces, now - GIVE_UP_MS)).await?;
+        let done = now - GIVE_UP_MS;
+        if state.store.read(move |tx| tx.fed_sweep_due(nonces, done)).await? {
+            state.store.write(move |tx| tx.fed_sweep(nonces, done)).await?;
+        }
     }
     Ok(())
 }
@@ -384,17 +412,21 @@ fn code_of(e: &mini_contract::MiniError) -> String {
 }
 
 async fn record_now(state: &PortalState, row: OutboxRow, outcome: Outcome, now: i64, pass: &mut Pass) -> MiniResult<Vec<MessageDraft>> {
+    // Counted once the row is written: a row whose write fails is `unrecorded`, not delivered or retried.
+    let mut done = Pass::default();
     match &outcome {
-        Outcome::Delivered(_) => pass.delivered += 1,
-        Outcome::Refused(..) => pass.refused += 1,
-        Outcome::Retry(..) if now >= deadline(row.created_at) => pass.failed += 1,
-        Outcome::Retry(..) => pass.retried += 1,
+        Outcome::Delivered(_) => done.delivered += 1,
+        Outcome::Refused(..) => done.refused += 1,
+        Outcome::Retry(..) if now >= deadline(row.created_at) => done.failed += 1,
+        Outcome::Retry(..) => done.retried += 1,
     }
     if let Outcome::Retry(e, _) | Outcome::Refused(_, e) = &outcome {
         tracing::info!(dest = %row.dest, message = %row.message_id, attempts = row.attempts + 1, error = %e, "federation: delivery not done");
     }
     let base = state.federation().config().retry_base_ms;
-    state.store.write(move |tx| record(tx, &row, outcome, now, base)).await
+    let drafts = state.store.write(move |tx| record(tx, &row, outcome, now, base)).await?;
+    pass.add(done);
+    Ok(drafts)
 }
 
 /// A refusal's code as this portal knows it: what a receiver sends is matched against these, so its own words never
@@ -449,6 +481,12 @@ pub fn record(tx: &mut dyn Tx, row: &OutboxRow, outcome: Outcome, now: i64, base
         },
     };
     tx.fed_outbox_update(&row.id, state, attempts, next_at, error.as_deref())?;
+    // Partner proposals are single-recipient DMs, so a validated recipient refusal is final
+    // even if the peer acknowledged the batch. Keep this separate from generic outbox metrics.
+    if state != OutboxState::Pending {
+        let delivery = if state == OutboxState::Delivered && !bounce.is_empty() { "refused" } else { state.as_str() };
+        tx.record_partner_proposal_delivery(&row.message_id, delivery)?;
+    }
     Ok(notice(tx, row, &bounce, now)?.into_iter().collect())
 }
 
@@ -638,6 +676,68 @@ mod tests {
         });
     }
 
+    /// Recording one row's outcome failing (a busy database, say) used to end the pass with that error, and the rows
+    /// after it waited for another pass.
+    #[test]
+    fn a_row_whose_outcome_cannot_be_written_does_not_stop_the_rest_of_the_pass() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::open_state(dir.path(), None, Some(false)).unwrap();
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let host = Peer::parse("busy.test").unwrap();
+        let t0 = mini_contract::now_ms();
+        rt.block_on(async {
+            let h = host.clone();
+            state
+                .store
+                .write(move |tx| {
+                    tx.insert_user(&User { id: "u".into(), email: "u@acme.test".into(), name: "U".into(), is_operator: false, created_at: t0 }, "x")?;
+                    let org = Org { id: "o".into(), slug: "acme".into(), name: "Acme".into(), logo_svg: None, color: None, created_at: t0, created_by: "u".into(), shared_bots: None };
+                    tx.insert_org(&org)?;
+                    for (i, m) in ["m1", "m2", "m3"].into_iter().enumerate() {
+                        // Not a delivery: a try is refused at once, with no request made.
+                        let row = OutboxRow {
+                            id: format!("ob-{m}"), org_id: "o".into(), conversation_id: "c".into(), message_id: m.into(), sender_id: "u".into(), dest: h.clone(),
+                            payload: "not a delivery".into(), attempts: 0, created_at: t0 + i as i64, next_at: t0, state: OutboxState::Pending, last_error: None,
+                        };
+                        tx.fed_outbox_insert(&row)?;
+                    }
+                    Ok(())
+                })
+                .await
+                .unwrap();
+            // The first row of the pass is the one that cannot be written.
+            let db = rusqlite::Connection::open(dir.path().join("portal.db")).unwrap();
+            db.busy_timeout(std::time::Duration::from_secs(5)).unwrap();
+            db.execute_batch("CREATE TRIGGER m1_fails BEFORE UPDATE ON fed_outbox WHEN OLD.id = 'ob-m1' BEGIN SELECT RAISE(ABORT, 'made to fail'); END;").unwrap();
+            let read = due_remote(&state, t0 + 10).await.unwrap();
+            assert_eq!(read[&host].iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), ["ob-m1", "ob-m2", "ob-m3"]);
+            let (tasks, _) = start_hosts(&state, t0 + 10, read).await.unwrap();
+            let mut pass = Pass::default();
+            for t in tasks {
+                pass.add(t.await.unwrap().expect("the pass goes on"));
+            }
+            assert_eq!(pass, Pass { refused: 2, unrecorded: 1, ..Pass::default() });
+            let row = |m: &'static str| {
+                let store = state.store.clone();
+                async move { store.read(move |tx| tx.fed_outbox_for_message(m)).await.unwrap().remove(0) }
+            };
+            let m1 = row("m1").await;
+            assert_eq!((m1.state, m1.attempts, m1.next_at), (OutboxState::Pending, 0, t0), "m1 is as it was, and still due");
+            for m in ["m2", "m3"] {
+                assert_eq!(row(m).await.state, OutboxState::Refused, "{m}");
+            }
+            // Once the write works again, the next pass records it.
+            db.execute_batch("DROP TRIGGER m1_fails;").unwrap();
+            let read = due_remote(&state, t0 + 10).await.unwrap();
+            let (tasks, _) = start_hosts(&state, t0 + 10, read).await.unwrap();
+            let mut pass = Pass::default();
+            for t in tasks {
+                pass.add(t.await.unwrap().unwrap());
+            }
+            assert_eq!(pass, Pass { refused: 1, ..Pass::default() });
+            assert_eq!(row("m1").await.state, OutboxState::Refused);
+        });
+    }
     #[test]
     fn retries_back_off_from_a_minute_to_an_hour_and_stop_after_five_days() {
         let t0 = 1_000_000;

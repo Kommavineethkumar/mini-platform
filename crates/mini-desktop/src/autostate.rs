@@ -165,11 +165,35 @@ pub struct PageLogs {
     /// `false`: only resource timing is available (no method or status for subresources).
     pub network_complete: bool,
     last_error_event: Option<Instant>,
+    /// Until when a `watch` (a pending wait) accepts the page's DOM-change notices.
+    watch_until: Option<Instant>,
+    last_dom_event: Option<Instant>,
 }
+
+/// Least time between two `domChanged` events of one page (the page side holds 50 ms; this is the host's own cap).
+pub const DOM_EVENT_GAP: std::time::Duration = std::time::Duration::from_millis(40);
+/// Longest `watch` lease.
+pub const WATCH_MAX: std::time::Duration = std::time::Duration::from_secs(120);
 
 impl PageLogs {
     pub fn new(network_complete: bool) -> PageLogs {
-        PageLogs { console: Ring::default(), network: Ring::default(), network_complete, last_error_event: None }
+        PageLogs { console: Ring::default(), network: Ring::default(), network_complete, last_error_event: None, watch_until: None, last_dom_event: None }
+    }
+
+    /// Arm (`Some(lease)`, capped at [`WATCH_MAX`]) or disarm (`None`) the page's DOM-change notices.
+    pub fn watch(&mut self, lease: Option<std::time::Duration>, now: Instant) {
+        self.watch_until = lease.map(|l| now + l.min(WATCH_MAX));
+    }
+
+    /// A DOM-change notice arrived: whether to send a `domChanged` event (the page is armed and the last event is at
+    /// least [`DOM_EVENT_GAP`] old). Notices of a page nobody is waiting on are dropped.
+    pub fn dom_notice(&mut self, now: Instant) -> bool {
+        let armed = self.watch_until.is_some_and(|u| now < u);
+        let emit = armed && self.last_dom_event.is_none_or(|t| now.duration_since(t) >= DOM_EVENT_GAP);
+        if emit {
+            self.last_dom_event = Some(now);
+        }
+        emit
     }
 
     /// Add a console entry; returns its seq and whether a `console` event should be sent (errors only, at
@@ -240,6 +264,8 @@ pub enum HookEvent {
     Net(NetEntry),
     /// The person pressed the mouse (or a pen, a finger) in the page.
     Press,
+    /// The top document changed while a wait was pending (the agent's `watch`).
+    Dom,
 }
 
 /// Parse a hook message. Messages without the right nonce, or malformed, yield nothing; the page can send
@@ -277,6 +303,8 @@ pub fn parse_hook_message(body: &str, nonce: &str) -> Vec<HookEvent> {
                 }));
             }
             Some("p") => out.push(HookEvent::Press),
+            // One per message counts: a batch of them says no more than one.
+            Some("d") if !out.contains(&HookEvent::Dom) => out.push(HookEvent::Dom),
             _ => {}
         }
     }
@@ -658,6 +686,30 @@ mod tests {
         let msg = json!({"n": "secret", "b": [{"k": "p", "ts": 5}, {"k": "p"}]}).to_string();
         assert_eq!(parse_hook_message(&msg, "secret"), vec![HookEvent::Press, HookEvent::Press]);
         assert!(parse_hook_message(&msg, "guess").is_empty(), "a page cannot close the shell's menus without the nonce");
+    }
+
+    #[test]
+    fn dom_notices_need_the_nonce_and_count_once_per_message() {
+        let msg = json!({"n": "secret", "b": [{"k": "d", "ts": 5}, {"k": "d"}, {"k": "p"}, {"k": "d", "junk": [1, 2]}]}).to_string();
+        assert_eq!(parse_hook_message(&msg, "secret"), vec![HookEvent::Dom, HookEvent::Press]);
+        assert!(parse_hook_message(&msg, "guess").is_empty());
+    }
+
+    #[test]
+    fn dom_notices_reach_the_app_only_while_armed_and_at_most_every_40_ms() {
+        let t0 = Instant::now();
+        let mut logs = PageLogs::new(false);
+        assert!(!logs.dom_notice(t0), "nobody is waiting: dropped");
+        logs.watch(Some(Duration::from_secs(5)), t0);
+        assert!(logs.dom_notice(t0));
+        assert!(!logs.dom_notice(t0 + Duration::from_millis(10)), "inside the gap");
+        assert!(logs.dom_notice(t0 + DOM_EVENT_GAP));
+        assert!(!logs.dom_notice(t0 + Duration::from_secs(5)), "the lease ran out");
+        logs.watch(Some(Duration::from_secs(3600)), t0);
+        assert!(!logs.dom_notice(t0 + WATCH_MAX + Duration::from_millis(1)), "a lease is capped");
+        logs.watch(Some(Duration::from_secs(5)), t0);
+        logs.watch(None, t0);
+        assert!(!logs.dom_notice(t0 + Duration::from_secs(1)), "disarmed");
     }
 
     #[test]

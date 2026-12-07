@@ -66,6 +66,7 @@ const USAGE: &str = "Usage:
                                                      (MINI_PORTAL_FEDERATION=1); other portals need an https --public-url.
                                                      --federation-insecure-local also allows plain HTTP and local peers
                                                      (tests on one machine only).
+  mini portal recover-account EMAIL [--data DIR]   issue a recovery code after identity verification (server console only)
   mini portal setup-code --rotate [--data DIR]       print a fresh setup code (run on the server; only while there is no operator)
   mini portal import-bundle DIR --trusted-key HEX --operator EMAIL [--data DIR]
                                                      put a signed catalog bundle (bundle.json, bundle.json.sig, packages/) into the
@@ -174,7 +175,7 @@ fn run() -> Result<()> {
 
 /// `mini --licenses`: the same embedded files About > Licences shows (docs/LICENSING.md).
 fn print_licenses(out: &mut impl Write) -> Result<()> {
-    let v: Value = serde_json::from_str(mini_host::THIRD_PARTY_JSON).context("embedded third-party-licenses.json is invalid")?;
+    let v: Value = serde_json::from_str(&mini_host::THIRD_PARTY_JSON).context("embedded third-party-licenses.json is invalid")?;
     writeln!(out, "{}\n\n{}\n", mini_host::LICENSE_TEXT.trim_end(), mini_host::NOTICE_TEXT.trim_end())?;
     writeln!(out, "Third-party software ({} components)\n", v["components"].as_array().map_or(0, Vec::len))?;
     for c in v["components"].as_array().into_iter().flatten() {
@@ -222,11 +223,7 @@ fn serve(mut p: lexopt::Parser) -> Result<()> {
     let profile = profile.unwrap_or_else(mini_host::default_profile_dir);
     runtime()?.block_on(async move {
         // Register before starting the host so signals received during startup stay pending until shutdown.
-        #[cfg(unix)]
-        let (mut interrupt, mut terminate) = {
-            use tokio::signal::unix::{signal, SignalKind};
-            (signal(SignalKind::interrupt()).context("listen for SIGINT")?, signal(SignalKind::terminate()).context("listen for SIGTERM")?)
-        };
+        let mut signals = StopSignals::listen()?;
         let worker: Arc<dyn mini_contract::WorkerExecutor> = Arc::new(mini_runtime::QuickJsExecutor::default());
         let host = host_builder(&profile, worker).port(port).dev(dev).role("server").build()?;
         let running = host.serve().await?;
@@ -235,19 +232,71 @@ fn serve(mut p: lexopt::Parser) -> Result<()> {
             println!("dev mode: shell token at {}/api/v1/dev/shell-token", running.url());
         }
         let stop = running.shutdown.clone();
-        tokio::spawn(async move {
-            #[cfg(unix)]
-            tokio::select! {
-                _ = interrupt.recv() => {},
-                _ = terminate.recv() => {},
-            }
-            #[cfg(not(unix))]
-            let _ = tokio::signal::ctrl_c().await;
-            tracing::info!("shutting down");
-            stop.shutdown();
-        });
-        running.wait().await
+        let stopped = running.wait();
+        tokio::pin!(stopped);
+        tokio::select! {
+            result = &mut stopped => return result,
+            _ = signals.recv() => {}
+        }
+        tracing::info!("shutting down");
+        stop.shutdown();
+        tokio::select! {
+            result = &mut stopped => result,
+            why = forced_stop(&mut signals) => exit_without_waiting(why),
+        }
     })
+}
+
+/// How long a graceful stop may take after the first SIGINT or SIGTERM.
+const STOP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// SIGINT and SIGTERM (Ctrl-C where there are no Unix signals).
+struct StopSignals {
+    #[cfg(unix)]
+    interrupt: tokio::signal::unix::Signal,
+    #[cfg(unix)]
+    terminate: tokio::signal::unix::Signal,
+}
+
+impl StopSignals {
+    fn listen() -> Result<Self> {
+        #[cfg(unix)]
+        {
+            use tokio::signal::unix::{signal, SignalKind};
+            Ok(Self {
+                interrupt: signal(SignalKind::interrupt()).context("listen for SIGINT")?,
+                terminate: signal(SignalKind::terminate()).context("listen for SIGTERM")?,
+            })
+        }
+        #[cfg(not(unix))]
+        Ok(Self {})
+    }
+
+    /// The next stop signal.
+    async fn recv(&mut self) {
+        #[cfg(unix)]
+        tokio::select! {
+            _ = self.interrupt.recv() => {},
+            _ = self.terminate.recv() => {},
+        }
+        #[cfg(not(unix))]
+        let _ = tokio::signal::ctrl_c().await;
+    }
+}
+
+/// Resolves when a graceful stop should be given up: [`STOP_TIMEOUT`] passed, or a second signal came.
+async fn forced_stop(signals: &mut StopSignals) -> &'static str {
+    tokio::select! {
+        _ = tokio::time::sleep(STOP_TIMEOUT) => "shutdown did not finish in time",
+        _ = signals.recv() => "second stop signal",
+    }
+}
+
+/// Leave now, without waiting for whatever the graceful stop was still doing.
+fn exit_without_waiting(why: &str) -> ! {
+    tracing::warn!("{why}; exiting without waiting");
+    eprintln!("mini: {why}; exiting without waiting");
+    std::process::exit(1)
 }
 
 /// The standard host: built-in capabilities, QuickJS workers and the MCP endpoint at `/mcp`.
@@ -284,6 +333,7 @@ fn portal(mut p: lexopt::Parser) -> Result<()> {
     let mut seed_demo = false;
     let mut closed: Option<bool> = None;
     let mut setup_code = false;
+    let mut recover_account: Option<String> = None;
     let mut fed_key = false;
     let mut rotate = false;
     let mut revoke: Option<String> = None;
@@ -299,6 +349,7 @@ fn portal(mut p: lexopt::Parser) -> Result<()> {
             Value(v) if v == "federation-key" && !setup_code && !fed_key => fed_key = true,
             Value(v) if v == "import-bundle" && !setup_code && !fed_key && !import_bundle => import_bundle = true,
             Value(v) if import_bundle && bundle_dir.is_none() => bundle_dir = Some(v.into()),
+            Value(v) if v == "recover-account" && !setup_code && !fed_key => recover_account = Some(p.value()?.string()?),
             Long("trusted-key") if import_bundle => trusted_key = Some(p.value()?.string()?),
             Long("operator") if import_bundle => operator = Some(p.value()?.string()?),
             Long("rotate") if setup_code || fed_key => rotate = true,
@@ -331,6 +382,17 @@ fn portal(mut p: lexopt::Parser) -> Result<()> {
     }
     init_logging(mini_host::logfile::Kind::Portal);
     let data = data.unwrap_or_else(|| mini_host::default_profile_dir().join("portal"));
+    if let Some(email) = recover_account {
+        if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() { bail!("Recovery requires an interactive server console."); }
+        eprint!("Confirm you independently verified the identity of {email}. Type VERIFIED: ");
+        std::io::stderr().flush()?;
+        let mut answer = String::new();
+        std::io::stdin().read_line(&mut answer)?;
+        if answer.trim() != "VERIFIED" { bail!("Recovery cancelled; no code issued."); }
+        let code = mini_portal::issue_recovery_code(&data, &email)?;
+        println!("One-time recovery code: {code}\nExpires in 15 minutes. Share only with the verified account holder over a trusted private channel.");
+        return Ok(());
+    }
     if fed_key {
         if let Some(id) = revoke {
             match mini_portal::revoke_federation_key(&data, &id)? {
@@ -391,11 +453,14 @@ fn portal(mut p: lexopt::Parser) -> Result<()> {
         .await?;
         println!("Mini portal running at {}  (data {})", running.url(), data.display());
         let url = running.url().to_string();
+        // Listen only once the portal is up: a signal during startup still ends the process at once.
+        let mut signals = StopSignals::listen()?;
+        signals.recv().await;
+        tracing::info!("shutting down portal at {url}");
         tokio::select! {
-            _ = running.wait() => {}
-            _ = tokio::signal::ctrl_c() => tracing::info!("shutting down portal at {url}"),
+            _ = running.shutdown() => Ok(()),
+            why = forced_stop(&mut signals) => exit_without_waiting(why),
         }
-        Ok(())
     })
 }
 
@@ -458,7 +523,11 @@ fn mcp(mut p: lexopt::Parser) -> Result<()> {
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("warn"));
     let _ = tracing_subscriber::fmt().with_env_filter(filter).with_writer(std::io::stderr).with_target(false).try_init();
     let profile = profile.unwrap_or_else(mini_host::default_profile_dir);
-    runtime()?.block_on(mini_mcp::run_mcp_command(&profile, &name))
+    let rt = runtime()?;
+    let result = rt.block_on(mini_mcp::run_mcp_command(&profile, &name));
+    // Stdio has drained. A blocking host request may still be in flight after the client closes stdin.
+    rt.shutdown_timeout(Duration::from_secs(1));
+    result
 }
 
 // ---------------------------------------------------------------- HTTP client helpers

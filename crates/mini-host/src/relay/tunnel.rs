@@ -11,7 +11,7 @@ use std::io::{Read, Write};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use zeroize::Zeroizing;
 
@@ -21,6 +21,10 @@ pub use bootstrap::ensure_cloudflared;
 
 const MAX_LINE: usize = 8192;
 const LOG_LINES: usize = 64;
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(90);
+/// The supervisor sleeps until an exit, a phase change, a stop, a retry or the connect deadline wakes it; this only
+/// bounds how stale it can get if a wake were ever lost (on Windows, which has no exit watcher, it is the poll).
+const SUPERVISE_BACKSTOP: Duration = Duration::from_secs(if cfg!(unix) { 5 } else { 1 });
 
 #[derive(Clone, Copy, Debug, Default, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -72,7 +76,10 @@ pub enum TunnelPhase {
 impl TunnelPhase {
     /// The connector is up or coming up (not stopped or failed).
     pub fn is_up(self) -> bool {
-        matches!(self, TunnelPhase::Starting | TunnelPhase::Running | TunnelPhase::Reconnecting)
+        matches!(
+            self,
+            TunnelPhase::Starting | TunnelPhase::Running | TunnelPhase::Reconnecting
+        )
     }
 }
 
@@ -93,7 +100,71 @@ struct State {
     logs: VecDeque<String>,
     secret: Zeroizing<String>,
     origin: String,
+    wake: Arc<Wake>,
 }
+
+/// Wakes the supervisor thread when something it acts on happens (the child exited, the phase or address changed,
+/// the manager stopped), and tells the relay's status loop, once it listens, that the tunnel's status moved.
+#[derive(Default)]
+struct Wake {
+    pending: Mutex<bool>,
+    ready: Condvar,
+    status: OnceLock<Arc<tokio::sync::Notify>>,
+    /// Tests only: how many times the supervisor woke.
+    #[cfg(test)]
+    wakes: std::sync::atomic::AtomicU64,
+}
+
+impl Wake {
+    fn signal(&self) {
+        *self.pending.lock().unwrap() = true;
+        self.ready.notify_one();
+        if let Some(status) = self.status.get() {
+            status.notify_one();
+        }
+    }
+
+    /// Sleep until signalled or `timeout`; holds no lock but its own while asleep.
+    fn wait(&self, timeout: Duration) {
+        let pending = self.pending.lock().unwrap();
+        let (mut pending, _) = self
+            .ready
+            .wait_timeout_while(pending, timeout, |p| !*p)
+            .unwrap();
+        *pending = false;
+    }
+}
+
+/// Block, holding no lock, until `pid` exits; leave it for `Child::try_wait` to reap, then wake the supervisor.
+#[cfg(unix)]
+fn watch_exit(pid: u32, wake: std::sync::Weak<Wake>) {
+    // If the thread cannot start, the supervisor's backstop still notices the exit.
+    let _ = std::thread::Builder::new()
+        .name("relay-exit".into())
+        .spawn(move || {
+            loop {
+                // SAFETY: waitid only writes the zeroed siginfo_t it is given; WNOWAIT leaves the child unreaped.
+                let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+                let r = unsafe {
+                    libc::waitid(
+                        libc::P_PID,
+                        pid as libc::id_t,
+                        &mut info,
+                        libc::WEXITED | libc::WNOWAIT,
+                    )
+                };
+                if r == 0 || std::io::Error::last_os_error().raw_os_error() != Some(libc::EINTR) {
+                    break;
+                }
+            }
+            if let Some(wake) = wake.upgrade() {
+                wake.signal();
+            }
+        });
+}
+
+#[cfg(not(unix))]
+fn watch_exit(_pid: u32, _wake: std::sync::Weak<Wake>) {}
 
 pub struct TunnelManager {
     child: Arc<Mutex<Child>>,
@@ -157,7 +228,10 @@ impl TunnelManager {
                 logs: VecDeque::new(),
                 secret: Zeroizing::new(secret),
                 origin,
+                wake: Arc::default(),
             }));
+            let wake = state.lock().unwrap().wake.clone();
+            watch_exit(child.id(), Arc::downgrade(&wake));
             let manager = Self {
                 child: Arc::new(Mutex::new(child)),
                 state: state.clone(),
@@ -172,81 +246,20 @@ impl TunnelManager {
             }
             let child = Arc::downgrade(&manager.child);
             let state = Arc::downgrade(&manager.state);
-            let log_state = Arc::downgrade(&manager.state);
             std::thread::Builder::new()
                 .name("relay-watch".into())
-                .spawn(move || {
-                    let mut started = Instant::now();
-                    let mut restarts = 0u32;
-                    let mut retry_at: Option<Instant> = None;
-                    loop {
-                        let (Some(child), Some(state)) = (child.upgrade(), state.upgrade()) else {
-                            break;
-                        };
-                        let mut child = child.lock().unwrap();
-                        let mut state = state.lock().unwrap();
-                        if matches!(state.view.phase, TunnelPhase::Stopped | TunnelPhase::Failed) {
-                            let _ = kill_wait(&mut child);
-                            state.view.pid = None;
-                            break;
-                        }
-                        match child.try_wait() {
-                            Ok(Some(status)) => {
-                                state.view.pid = None;
-                                if restarts >= 3 {
-                                    state.view.phase = TunnelPhase::Failed;
-                                    state.view.error = Some(format!("cloudflared exited ({status}); restart limit reached. Start Relay again."));
-                                    break;
-                                }
-                                state.view.phase = TunnelPhase::Reconnecting;
-                                state.connected.clear();
-                                let due = retry_at.get_or_insert_with(|| Instant::now() + Duration::from_secs(1 << restarts));
-                                if Instant::now() >= *due {
-                                    restarts += 1;
-                                    retry_at = None;
-                                    match command.spawn() {
-                                        Ok(mut next) => {
-                                            if let Some(shared) = log_state.upgrade() {
-                                                for reader in [next.stdout.take().map(|r| Box::new(r) as Box<dyn Read + Send>), next.stderr.take().map(|r| Box::new(r) as Box<dyn Read + Send>)].into_iter().flatten() {
-                                                    let shared = shared.clone();
-                                                    let _ = std::thread::Builder::new().name("relay-log".into()).spawn(move || read_logs(reader, shared));
-                                                }
-                                            }
-                                            state.view.pid = Some(next.id());
-                                            state.view.phase = TunnelPhase::Starting;
-                                            state.view.error = Some(format!("Reconnecting, attempt {restarts} of 3"));
-                                            *child = next;
-                                            started = Instant::now();
-                                        }
-                                        Err(error) => { state.view.error = Some(format!("Could not restart cloudflared: {error}")); }
-                                    }
-                                }
-                            }
-                            Err(_) => {
-                                state.view.phase = TunnelPhase::Failed;
-                                state.view.error =
-                                    Some("could not observe cloudflared process".into());
-                            }
-                            Ok(None) => {}
-                        }
-                        if state.view.phase == TunnelPhase::Starting
-                            && started.elapsed() > Duration::from_secs(90)
-                        {
-                            state.view.phase = TunnelPhase::Failed;
-                            state.view.error =
-                                Some("cloudflared did not connect within 90 seconds".into());
-                        }
-                        drop(state);
-                        drop(child);
-                        std::thread::sleep(Duration::from_millis(50));
-                    }
-                })?;
+                .spawn(move || supervise(child, state, wake, command))?;
             Ok(manager)
         })();
         if result.is_err() {
             let _ = std::fs::remove_dir_all(&run_dir);
         }
         result
+    }
+
+    /// Notify `status` whenever the phase or public address changes (the relay's status loop waits on it).
+    pub fn notify_status(&self, status: Arc<tokio::sync::Notify>) {
+        let _ = self.state.lock().unwrap().wake.status.set(status);
     }
 
     pub fn snapshot(&self) -> TunnelSnapshot {
@@ -271,6 +284,7 @@ impl TunnelManager {
                 state.view.phase = TunnelPhase::Reconnecting;
                 state.view.pid = None;
                 state.view.error = Some(format!("cloudflared exited ({status}); reconnecting"));
+                state.wake.signal();
             }
         }
         state
@@ -286,6 +300,7 @@ impl TunnelManager {
             state.view.phase = TunnelPhase::Stopped;
             state.view.pid = None;
             state.connected.clear();
+            state.wake.signal();
             Ok(())
         })
         .await??;
@@ -300,7 +315,139 @@ impl Drop for TunnelManager {
         let mut state = self.state.lock().unwrap();
         state.view.phase = TunnelPhase::Stopped;
         state.view.pid = None;
+        state.wake.signal();
         let _ = std::fs::remove_dir_all(&self.run_dir);
+    }
+}
+
+/// The supervisor: restarts an exited connector (up to 3 times, backing off), fails one that never connects, and
+/// kills the child once the phase is stopped or failed. It sleeps until woken; it never holds the child or state
+/// lock while it waits or while it spawns.
+fn supervise(
+    child: std::sync::Weak<Mutex<Child>>,
+    state: std::sync::Weak<Mutex<State>>,
+    wake: Arc<Wake>,
+    mut command: Command,
+) {
+    let mut started = Instant::now();
+    let mut restarts = 0u32;
+    let mut retry_at: Option<Instant> = None;
+    // `None`: look again at once (a decision above changed what to do next).
+    let mut sleep = Some(SUPERVISE_BACKSTOP);
+    loop {
+        if let Some(timeout) = sleep {
+            wake.wait(timeout);
+        }
+        #[cfg(test)]
+        wake.wakes
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let (Some(child), Some(state)) = (child.upgrade(), state.upgrade()) else {
+            break;
+        };
+        let mut respawn = false;
+        {
+            let mut child = child.lock().unwrap();
+            let mut state = state.lock().unwrap();
+            let before = (state.view.phase, state.view.public_url.is_some());
+            if matches!(state.view.phase, TunnelPhase::Stopped | TunnelPhase::Failed) {
+                // Kill without waiting under the lock: the exit wakes this thread again to reap it.
+                let _ = child.kill();
+                if !matches!(child.try_wait(), Ok(None)) {
+                    state.view.pid = None;
+                    break;
+                }
+                sleep = Some(SUPERVISE_BACKSTOP);
+                continue;
+            }
+            match child.try_wait() {
+                Ok(Some(status)) => {
+                    state.view.pid = None;
+                    if restarts >= 3 {
+                        state.view.phase = TunnelPhase::Failed;
+                        state.view.error = Some(format!("cloudflared exited ({status}); restart limit reached. Start Relay again."));
+                        state.wake.signal();
+                        break;
+                    }
+                    state.view.phase = TunnelPhase::Reconnecting;
+                    state.connected.clear();
+                    let due = *retry_at
+                        .get_or_insert_with(|| Instant::now() + Duration::from_secs(1 << restarts));
+                    if Instant::now() >= due {
+                        restarts += 1;
+                        retry_at = None;
+                        respawn = true;
+                    }
+                }
+                Err(_) => {
+                    state.view.phase = TunnelPhase::Failed;
+                    state.view.error = Some("could not observe cloudflared process".into());
+                }
+                Ok(None) => {}
+            }
+            if state.view.phase == TunnelPhase::Starting && started.elapsed() > CONNECT_TIMEOUT {
+                state.view.phase = TunnelPhase::Failed;
+                state.view.error = Some("cloudflared did not connect within 90 seconds".into());
+            }
+            if (state.view.phase, state.view.public_url.is_some()) != before {
+                state.wake.signal();
+            }
+            let now = Instant::now();
+            let mut next = SUPERVISE_BACKSTOP;
+            if let Some(due) = retry_at {
+                next = next.min(due.saturating_duration_since(now));
+            }
+            if state.view.phase == TunnelPhase::Starting {
+                next = next.min((started + CONNECT_TIMEOUT).saturating_duration_since(now));
+            }
+            sleep =
+                (!respawn && !matches!(state.view.phase, TunnelPhase::Failed) && !next.is_zero())
+                    .then_some(next);
+        }
+        if !respawn {
+            continue;
+        }
+        // Spawn with no lock held; the new child replaces the old one only if nothing stopped the tunnel meanwhile.
+        match command.spawn() {
+            Ok(mut next) => {
+                let readers = [
+                    next.stdout
+                        .take()
+                        .map(|r| Box::new(r) as Box<dyn Read + Send>),
+                    next.stderr
+                        .take()
+                        .map(|r| Box::new(r) as Box<dyn Read + Send>),
+                ];
+                let pid = next.id();
+                let mut held = child.lock().unwrap();
+                let mut shared = state.lock().unwrap();
+                if matches!(
+                    shared.view.phase,
+                    TunnelPhase::Stopped | TunnelPhase::Failed
+                ) {
+                    drop((held, shared));
+                    let _ = kill_wait(&mut next);
+                    continue;
+                }
+                shared.view.pid = Some(pid);
+                shared.view.phase = TunnelPhase::Starting;
+                shared.view.error = Some(format!("Reconnecting, attempt {restarts} of 3"));
+                shared.wake.signal();
+                *held = next;
+                drop((held, shared));
+                started = Instant::now();
+                watch_exit(pid, Arc::downgrade(&wake));
+                for reader in readers.into_iter().flatten() {
+                    let state = state.clone();
+                    let _ = std::thread::Builder::new()
+                        .name("relay-log".into())
+                        .spawn(move || read_logs(reader, state));
+                }
+            }
+            Err(error) => {
+                state.lock().unwrap().view.error =
+                    Some(format!("Could not restart cloudflared: {error}"));
+            }
+        }
     }
 }
 
@@ -388,10 +535,7 @@ fn read_logs(mut reader: impl Read, state: Arc<Mutex<State>>) {
                 for byte in &chunk[..n] {
                     if *byte == b'\n' {
                         if !oversized {
-                            observe_line(
-                                &mut state.lock().unwrap(),
-                                &String::from_utf8_lossy(&line),
-                            );
+                            observe(&state, &line);
                         }
                         line.clear();
                         oversized = false;
@@ -405,7 +549,17 @@ fn read_logs(mut reader: impl Read, state: Arc<Mutex<State>>) {
         }
     }
     if !oversized && !line.is_empty() {
-        observe_line(&mut state.lock().unwrap(), &String::from_utf8_lossy(&line));
+        observe(&state, &line);
+    }
+}
+
+/// [`observe_line`], waking the supervisor and the relay when the line moved the phase or the public address.
+fn observe(state: &Mutex<State>, line: &[u8]) {
+    let mut state = state.lock().unwrap();
+    let before = (state.view.phase, state.view.public_url.is_some());
+    observe_line(&mut state, &String::from_utf8_lossy(line));
+    if (state.view.phase, state.view.public_url.is_some()) != before {
+        state.wake.signal();
     }
 }
 

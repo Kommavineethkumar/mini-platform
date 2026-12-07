@@ -9,7 +9,7 @@
 import "./onboarding.css";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Breath, Button, Dialog, Empty, ErrorNote, Field, Icon, Pill, ProgressLine, Segmented, Spinner, StatePanel, Stepper, Tile, textPx } from "@mini/kit";
-import type { CatalogEntry } from "@mini/types";
+import type { AccountNode, CatalogEntry } from "@mini/types";
 import { api, type DataProtectionStatus, type DetectedState, type DetectedView, type EnvProvider, type InstallReview, type ProviderDiscovery } from "../../api/client";
 import { apps as appsSignal, clearSetupDraft, contexts as contextsSignal, patchSetupDraft, refreshApps, refreshContexts, switchContext } from "../../state";
 import { onboarded, relaySessionId } from "../../state/store";
@@ -33,8 +33,8 @@ import { RecoveryBody, acknowledgeRecovery } from "./Recovery";
 import { needsRecovery } from "./recoveryModel";
 import {
   DEFAULT_LISTEN, DEFAULT_WORKSPACE, NO_MODEL_APPS, PROGRESS_KEY, ROW_TEXT, askCount, autoConnectName, batches, dashboardId, defaultSelection, envKeySub, envKeyState, flowOf,
-  agentSummary, foundSummary, groupAgents, groupSummary, hasModel, isConnected, listenProblem, pendingEnvKeys, shownEnvKeys, usableEnvKeys, localEntries, nameProblem, newAccountId, nextStep, parseProgress, pendingApps, pendingAgents, pickAutoConnect, portalCommand, portalUrlOf, prevStep, runtimeLabel, usableAgents,
-  settledCount, sortFirstParty, stepInfo, workspacePlan, type AgentGroup, type AutoConnect, type RowState, type Start, type Step,
+  agentSummary, destinationKey, foundSummary, groupAgents, groupSummary, hasModel, isConnected, listenProblem, pendingEnvKeys, shownEnvKeys, usableEnvKeys, localEntries, nameProblem, newAccountId, nextStep, parseProgress, pendingApps, pendingAgents, pickAutoConnect, portalCommand, portalUrlOf, prevStep, runtimeLabel, usableAgents,
+  settledCount, sortFirstParty, stepInfo, workspacePlan, teamDestinations, type JoinedDestination, type AgentGroup, type AutoConnect, type RowState, type Start, type Step,
 } from "./logic";
 
 const readProgress = () => { try { return parseProgress(JSON.parse(localStorage.getItem(PROGRESS_KEY) ?? "null")); } catch { return undefined; } };
@@ -105,10 +105,12 @@ export function OnboardingPage(props: PageProps) {
   const [express, setExpress] = useState<boolean>(saved?.express ?? false);
   const [picked, setPicked] = useState<string[] | undefined>(saved?.apps);
   const [name, setName] = useState<string>(saved?.name ?? DEFAULT_WORKSPACE);
+  const [connectedAccount, setConnectedAccount] = useState(saved?.connectedAccount);
+  const [joinedDestination, setJoinedDestination] = useState(saved?.joinedDestination);
   const [quickNote, setQuickNote] = useState<string | undefined>();
   const [portal, setPortal] = useState<{ initialPortal: string; setupCode?: string }>();
   const dir = useRef<1 | -1>(1);
-  useEffect(() => { writeProgress({ v: 1, start, step, apps: picked, ...(express ? { express: true } : {}), name }); }, [start, step, picked, express, name]);
+  useEffect(() => { writeProgress({ v: 1, start, step, apps: picked, ...(express ? { express: true } : {}), name, ...(start !== "me" && connectedAccount ? { connectedAccount, joinedDestination } : {}) }); }, [start, step, picked, express, name, connectedAccount, joinedDestination]);
   const go = (s: Step, d: 1 | -1) => { dir.current = d; setStep(s); };
   const next = () => go(nextStep(start, step, express), 1);
   const back = () => { const p = prevStep(start, step, express); if (p) go(p, -1); };
@@ -191,12 +193,13 @@ export function OnboardingPage(props: PageProps) {
           <div key={step} ref={stepRef} tabIndex={-1} class={`onb-step ${dir.current > 0 ? "fwd" : "back"}`} aria-label={label}>
             {step === "welcome" && <Welcome {...ctx} next={begin} onQuick={quickStart} note={quickNote} />}
             {step === "workspace" && <Workspace {...ctx} name={name} onName={setName} />}
-            {step === "team" && <Team {...ctx} value={start} onChange={setStart} />}
+            {step === "team" && <Team {...ctx} value={start} onChange={(value) => { if (value !== start) { setConnectedAccount(undefined); setJoinedDestination(undefined); } setStart(value); }} />}
             {step === "engine" && <BrowserEngine {...ctx} />}
             {step === "apps" && <Apps {...ctx} picked={picked} onPick={setPicked} />}
             {step === "model" && <ModelStep {...ctx} />}
-            {step === "account" && <Account {...ctx} {...(start === "portal" ? portal : undefined)} />}
-            {step === "managed" && <Managed {...ctx} />}
+            {step === "account" && <Account {...ctx} {...(start === "portal" ? portal : undefined)} onConnected={(id, destination) => { setConnectedAccount(id); setJoinedDestination(destination); }} />}
+            {step === "managed" && <Managed {...ctx} accountId={connectedAccount} joinedDestination={joinedDestination}
+              onChoose={(id, dest) => { setConnectedAccount(id); setJoinedDestination(dest); }} />}
             {step === "portal" && <PortalHelp {...ctx} initialLocation={portal?.initialPortal === "" ? "server" : "local"} onConnect={(initialPortal, setupCode) => { setPortal({ initialPortal, setupCode }); next(); }} />}
             {step === "done" && <Done {...ctx} picked={picked} express={express} onRows={setRows} />}
           </div>
@@ -656,7 +659,7 @@ function PasteInvite({ onPaste }: { onPaste: (text: string) => boolean }) {
   return <div style={{ display: "flex", gap: 8, alignItems: "center" }}><Button kind="" icon="copy" onClick={() => void click()}>Paste invite link</Button>{note && <span role="status" class="muted">{note}</span>}</div>;
 }
 
-function Account(c: Ctx & { initialPortal?: string; setupCode?: string }) {
+function Account(c: Ctx & { initialPortal?: string; setupCode?: string; onConnected(id: string, destination?: JoinedDestination): void }) {
   const [busyAfter, setBusyAfter] = useState(false);
   const [problem, setProblem] = useState<string | undefined>();
   const [offline, setOffline] = useState(typeof navigator !== "undefined" && navigator.onLine === false);
@@ -671,13 +674,27 @@ function Account(c: Ctx & { initialPortal?: string; setupCode?: string }) {
     try {
       const tree = await api.contexts();
       const rid = (res as any)?.id as string | undefined;
-      const id = rid && tree.accounts.some((a) => a.id === rid) ? rid : newAccountId(before, tree.accounts, (res as any)?.portalUrl);
-      const acct = tree.accounts.find((a) => a.id === id);
-      const org = acct?.orgs[0]; const ws = org?.workspaces[0];
+      const id = rid ?? newAccountId(before, tree.accounts, (res as { portalUrl?: string } | null | undefined)?.portalUrl);
+      const acct = tree.accounts.find((a) => a.id === id && a.status !== "signed_out");
+      if (!acct) throw new Error("Mini could not identify the connected account. Verify the Portal account before continuing.");
+      const destinations = teamDestinations(acct);
+      const only = !portalUnavailable(acct) && destinations.length === 1 ? destinations[0] : undefined;
       await refreshContexts();
-      // The host applies the organisation's template (required apps) when the context switches.
-      if (acct && org && ws) await switchContext({ account: acct.id, org: org.id, workspace: ws.id });
-      await refreshApps();
+      // A context switch can apply required apps. Recheck the account and the same sole destination at that boundary.
+      let opened: JoinedDestination | undefined;
+      if (only) {
+        let requested = false;
+        await switchContext((latest) => {
+          const current = latest.accounts.find((a) => a.id === acct.id && a.user.id === acct.user.id && a.status !== "signed_out");
+          if (!current || portalUnavailable(current)) return undefined;
+          const available = teamDestinations(current);
+          if (available.length !== 1 || !available[0] || destinationKey(available[0]) !== destinationKey(only)) return undefined;
+          requested = true;
+          return { account: acct.id, org: only.org, workspace: only.workspace };
+        });
+        if (requested && inDestination(acct.id, only)) { await refreshApps(); opened = only; }
+      }
+      c.onConnected(acct.id, opened);
       c.next();
     } catch (e) { setProblem(humanError(e)); } finally { setBusyAfter(false); }
   });
@@ -694,31 +711,143 @@ function Account(c: Ctx & { initialPortal?: string; setupCode?: string }) {
 }
 
 // ------------------------------------------------------------------ managed (Join)
-function Managed(c: Ctx) {
+function inDestination(account: string, dest: JoinedDestination): boolean {
+  const now = contextsSignal.value?.active;
+  return now?.account === account && now.org === dest.org && now.workspace === dest.workspace;
+}
+
+function portalUnavailable(account: AccountNode): "offline" | "pending_approval" | undefined {
+  return account.status === "offline" || account.status === "pending_approval" ? account.status : undefined;
+}
+
+function ManagedConnection({ c, account, status }: { c: Ctx; account: AccountNode; status: "offline" | "pending_approval" }) {
+  const act = useAction();
+  const pending = status === "pending_approval";
+  const retry = () => act.run(async () => {
+    try { await api.refreshAccount(account.id); } finally { await refreshContexts(); }
+  });
+  return <Frame title={pending ? "Waiting for device approval" : "Your Portal is offline"}
+    sub={pending ? "Ask an organisation administrator to approve this device in Portal → Devices → Waiting for approval. Then choose Check Portal again."
+      : "Mini can’t confirm this Portal’s workspaces right now. Your current workspace stays open."}
+    left={stepText(c)} right={<><Button kind="ghost" disabled={act.busy} onClick={c.back}>Back</Button>
+      <Button kind="primary" disabled={act.busy} onClick={() => void retry()}>{act.busy ? "Checking…" : "Check Portal again"}</Button></>}>
+    <p>{account.user.email} · {account.portalUrl.replace(/^https?:\/\//, "")}</p>
+    <ErrorNote error={act.error} />
+  </Frame>;
+}
+
+function Managed(c: Ctx & {
+  accountId?: string; joinedDestination?: JoinedDestination;
+  onChoose(account: string, dest: JoinedDestination): void;
+}) {
   const tree = contextsSignal.value;
-  const acct = tree?.accounts.find((a) => a.id === tree.active.account) ?? tree?.accounts[tree.accounts.length - 1];
-  const org = acct?.orgs.find((o) => o.id === tree?.active.org) ?? acct?.orgs[0];
-  const required = appsSignal.value.filter((a) => a.required);
-  const rules = useLoad(() => api.rules(), []);
+  // Older progress did not save an account. Only resume it when there is exactly one possible account.
+  const eligible = tree?.accounts.filter((a) => a.status !== "signed_out") ?? [];
+  const acct = c.accountId ? eligible.find((a) => a.id === c.accountId) : eligible.length === 1 ? eligible[0] : undefined;
+  const status = acct && portalUnavailable(acct);
+  if (acct && status) return <ManagedConnection key={acct.id} c={c} account={acct} status={status} />;
+  const destinations = acct ? teamDestinations(acct) : [];
+  // A sole remaining workspace is not consent to replace a saved workspace or to leave the active context.
+  const destination = c.joinedDestination ?? (destinations.length === 1 ? destinations[0] : undefined);
+  const known = destination && destinations.some((d) => destinationKey(d) === destinationKey(destination));
+  if (acct && destinations.length > 0 && (!destination || !known || !inDestination(acct.id, destination))) {
+    return <WorkspaceDestination key={acct.id} {...c} account={acct} destinations={destinations} />;
+  }
+  return <ManagedSummary {...c} acct={acct} key={JSON.stringify([acct?.id, acct?.user.id, tree?.active.account, tree?.active.org, tree?.active.workspace, tree?.active.project])} />;
+}
+
+function WorkspaceDestination(c: Ctx & {
+  account: AccountNode; destinations: ReturnType<typeof teamDestinations>;
+  onChoose(account: string, dest: JoinedDestination): void;
+}) {
+  const [picked, setPicked] = useState("");
+  const act = useAction();
+  const closing = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const pickedDestination = c.destinations.find((d) => destinationKey(d) === picked);
+  const open = async () => {
+    if (!pickedDestination || closing.current) return;
+    const { id: account, user: { id: person } } = c.account;
+    const lookedAt = (row: AccountNode | undefined) => row?.id === account && row.user.id === person
+      && row.status !== "signed_out" && !portalUnavailable(row)
+      ? teamDestinations(row).find(dest => destinationKey(dest) === picked) : undefined;
+    closing.current = true;
+    try {
+      await act.run(async () => {
+        // The picker can outlive a Portal membership change. Reading the cached tree alone cannot verify access.
+        const fresh = await api.refreshAccount(account).catch(async error => {
+          await refreshContexts();
+          throw error;
+        });
+        if (!mounted.current) return;
+        if (!lookedAt(fresh)) {
+          await refreshContexts();
+          throw new Error("That workspace did not open. Portal access changed; choose an available workspace.");
+        }
+        let requested = false;
+        await switchContext((tree) => {
+          if (!mounted.current) return undefined;
+          const dest = lookedAt(tree.accounts.find(x => x.id === account));
+          if (!dest) return undefined;
+          requested = true;
+          return { account, org: dest.org, workspace: dest.workspace };
+        });
+        if (!requested || !inDestination(account, pickedDestination)) throw new Error("That workspace did not open. Check your access and try again.");
+        c.onChoose(account, { org: pickedDestination.org, workspace: pickedDestination.workspace });
+      });
+    } finally { closing.current = false; }
+  };
+  return <Frame title="Choose your team workspace" sub="Select where to start. Mini will only apply that workspace’s apps and settings." left={stepText(c)}
+    right={<><Button kind="ghost" disabled={act.busy} onClick={c.back}>Back</Button>
+      <Button kind="primary" disabled={!pickedDestination || act.busy} onClick={() => void open()}>{act.busy ? "Opening…" : "Open workspace"}</Button></>}>
+    <p>{c.account.user.email} · {c.account.portalUrl.replace(/^https?:\/\//, "")}</p>
+    <label>Team workspace
+      <select value={pickedDestination ? picked : ""} disabled={act.busy} onChange={(e) => setPicked(e.currentTarget.value)}>
+        <option value="">Choose a workspace</option>
+        {c.destinations.map((d) => <option key={destinationKey(d)} value={destinationKey(d)}>{d.label}</option>)}
+      </select>
+    </label>
+    <ErrorNote error={act.error} />
+  </Frame>;
+}
+
+function ManagedSummary(c: Ctx & { acct?: AccountNode }) {
+  const tree = contextsSignal.value;
+  const acct = c.acct;
+  const active = tree?.active;
+  const activeAccount = !!acct && active?.account === acct.id;
+  const org = (activeAccount ? acct.orgs.find((o) => o.id === active?.org) : undefined) ?? acct?.orgs[0];
+  const openedWorkspace = acct && activeAccount && active?.workspace && !active.workspace.startsWith(`${acct.id}/`)
+    ? `${acct.id}/${active.workspace}` : active?.workspace;
+  const openedDestination = acct && activeAccount ? teamDestinations(acct).find(d =>
+    d.org === active?.org && d.workspace === openedWorkspace) : undefined;
+  const activeWorkspace = !!openedDestination;
+  const required = activeWorkspace ? appsSignal.value.filter((a) => a.required) : [];
+  const rules = useLoad(() => activeWorkspace ? api.rules() : Promise.resolve([]),
+    [acct?.id, acct?.user.id, openedDestination?.org, openedDestination?.workspace]);
   const orgRules = (rules.data ?? []).filter((r) => r.source !== "local");
+  const ruleSummary = rules.loading ? "Checking organisation rules…" : rules.error ? "Could not check organisation rules."
+    : orgRules.length ? `${orgRules.length} ${orgRules.length === 1 ? "rule" : "rules"}` : "No organisation rules yet";
   const act = useAction();
   // Signed in with nowhere to work: a new portal's operator has no team yet, and an invite may have named no workspace.
-  const gap = teamGaps(tree).find((g) => g.account.id === acct?.id);
+  const gap = teamGaps(tree).find((g) => g.account.id === acct?.id && (g.kind === "no-org" || g.org.id === org?.id));
   const noTeam = gap?.kind === "no-org";
   return (
-    <Frame title={noTeam ? "Set up your team" : org ? `${org.name} manages a few things` : "Your organisation"}
-      sub={noTeam ? "Your portal is ready. Create the team and its first workspace so there is somewhere to work together." : "These are set by your organisation and show a lock wherever they appear."} left={stepText(c)}
-      right={<><Button kind="ghost" onClick={c.back}>Back</Button><Button kind="primary" onClick={c.next}>Continue</Button></>}>
+    <Frame title={noTeam ? "Set up your team" : org ? activeWorkspace ? `${org.name} manages a few things` : `Connected to ${org.name}` : "Your organisation"}
+      sub={noTeam ? "Your portal is ready. Create the team and its first workspace so there is somewhere to work together." : activeWorkspace ? "These are set by your organisation and show a lock wherever they appear." : "Your personal workspace and any other connected team stay as they are."} left={stepText(c)}
+      right={<><Button kind="ghost" onClick={c.back}>Back</Button><Button kind="primary" disabled={!acct} onClick={c.next}>Continue</Button></>}>
       {!acct ? <Empty icon="org" title="No organisation connected" sub="Go back and connect a portal first." />
         : (
           <>
-            {!gap && <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}><Pill kind="ok" dot>Connected</Pill><span class="ell" style={{ fontSize: "var(--fs-body)" }}>{acct.user.email} · {acct.portalUrl.replace(/^https?:\/\//, "")}</span></div>}
+            <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}><Pill kind="ok" dot>Connected</Pill><span class="ell" style={{ fontSize: "var(--fs-body)" }}>{acct.user.email} · {acct.portalUrl.replace(/^https?:\/\//, "")}</span></div>
             {gap && <TeamWorkspace gap={gap} />}
-            {!noTeam && <div class="onb-list">
+            {openedDestination && <p>Workspace in use: <strong>{openedDestination.label}</strong></p>}
+            {!activeWorkspace && !!org?.workspaces.length && <p>Available workspaces: {org.workspaces.map((w) => w.name).join(", ")}</p>}
+            {activeWorkspace && <div class="onb-list">
               {[
-                { icon: "shield", title: "Agent rules", sub: orgRules.length ? `${orgRules.length} ${orgRules.length === 1 ? "rule" : "rules"}` : "No organisation rules yet" },
+                { icon: "shield", title: "Agent rules", sub: ruleSummary },
                 { icon: "grid", title: "Required apps", sub: required.length ? required.map((a) => a.manifest.name).join(", ") : "None installed yet" },
-                { icon: "layers", title: "Workspaces", sub: org ? org.workspaces.map((w) => w.name).join(", ") || "None yet" : "" },
               ].map((r) => (
                 <div class="onb-prov">
                   <span style={{ color: "var(--muted)", display: "flex", width: 30, justifyContent: "center" }}><Icon name={r.icon} size={15} /></span>
@@ -727,10 +856,14 @@ function Managed(c: Ctx) {
                 </div>
               ))}
             </div>}
-            {!noTeam && required.length === 0 && (
+            {activeWorkspace && (required.length === 0 || rules.error) && (
               <div style={{ display: "flex", gap: 10, alignItems: "center", fontSize: textPx(12.5) }}>
-                <span class="muted" style={{ flex: 1 }}>Required apps are installed when you open the organisation's workspace.</span>
-                <Button size="sm" onClick={() => void act.run(async () => { await refreshApps(); await rules.reload(); })} disabled={act.busy}>Check again</Button>
+                <span class="muted" style={{ flex: 1 }}>{rules.error ? "Try checking the workspace again."
+                  : "Required apps are installed when you open the organisation’s workspace."}</span>
+                <Button size="sm" onClick={() => void act.run(async () => {
+                  if (rules.error) await rules.reload();
+                  else { await refreshApps(); await rules.reload(); }
+                })} disabled={act.busy || rules.loading}>Check again</Button>
               </div>
             )}
           </>

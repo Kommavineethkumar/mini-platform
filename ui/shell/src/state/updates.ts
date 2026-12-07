@@ -3,6 +3,7 @@ import { signal } from "@preact/signals";
 import { api, explain, type InstallReview } from "../api/client";
 import { claimInstallReview, eventTaps, toast } from "./store";
 import { parseOffers, type UpdateOffer } from "./updatesModel";
+import { visibleInterval } from "./visibleInterval";
 
 export { UPDATE_TIP } from "./updatesModel";
 
@@ -28,7 +29,8 @@ export function wireUpdates() {
   eventTaps.add((ev) => { if (ev.type === "apps.changed" || ev.type === "catalog.changed" || ev.type === "portal.status" || ev.type === "contexts.changed" || ev.type === "app.update.failed") later(); });
   if (typeof window !== "undefined") {
     window.addEventListener("focus", later);
-    setInterval(() => void refreshUpdates(), 10 * 60_000);
+    // No host call while the window is hidden; one at once on showing it if ten minutes have passed.
+    visibleInterval(() => void refreshUpdates(), 10 * 60_000);
   }
 }
 
@@ -36,16 +38,18 @@ const mark = (id: string, on: boolean) => { const s = new Set(updatingApps.value
 const fail = (id: string, msg: string | undefined) => { const f = { ...updateFailures.value }; if (msg) f[id] = msg; else delete f[id]; updateFailures.value = f; };
 
 /** Click on an update icon: install now, or open the review when the new version asks for more. */
-export async function startUpdate(appId: string, name = appId): Promise<void> {
+export async function startUpdate(appId: string, offer: UpdateOffer): Promise<void> {
   if (updatingApps.value.has(appId)) return;
   mark(appId, true);
   fail(appId, undefined);
   try {
-    const r = await api.updateApp(appId);
+    const r = await api.updateApp(appId, { version: offer.to,
+      ...(offer.source ? { expectedSource: offer.source } : {}), ...(offer.sha256 ? { expectedSha256: offer.sha256 } : {}),
+    });
     if (r.status === "review") {
       claimInstallReview(r.review.reviewId);
       updateReview.value = { review: r.review, appId };
-    } else toast(`${name} updated`);
+    } else toast(`${offer.name} updated`);
   } catch (e) {
     fail(appId, explain(e));
   } finally {

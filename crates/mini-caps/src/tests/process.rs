@@ -259,3 +259,65 @@ async fn background_app_capacity() {
     assert!(other["taskId"].is_string());
     for id in ids { bg(&env,&cap,"a","kill",json!({"taskId":id})).await.unwrap(); settled(&env,&cap,&id).await; }
 }
+
+/// Whether `pid` disappears (or becomes unsignalable) within ~3 s.
+#[cfg(unix)]
+async fn gone(pid: i32) -> bool {
+    for _ in 0..60 {
+        if unsafe { libc::kill(pid, 0) } != 0 {
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    false
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn cancelled_run_kills_the_process_group() {
+    let env = FakeEnv::temp();
+    let tmp = tempfile::tempdir().unwrap();
+    let pid_file = tmp.path().join("pid");
+    let script = format!("sleep 30 & echo $! > '{}'; sleep 30", pid_file.display());
+    let call = run(&env, json!({"command": "sh", "args": ["-c", script]}), json!(["sh"]));
+    // Drop the run future once the grandchild has started (a cancelled caller).
+    let watch = async {
+        loop {
+            if let Some(pid) = std::fs::read_to_string(&pid_file).ok().and_then(|s| s.trim().parse::<i32>().ok()) {
+                return pid;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    let pid = tokio::select! {
+        _ = call => panic!("the run should still be going"),
+        pid = watch => pid,
+    };
+    assert!(gone(pid).await, "grandchild {pid} survived a cancelled run");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn normal_exit_cleans_up_the_group_and_returns_output_promptly() {
+    let env = FakeEnv::temp();
+    let t = Instant::now();
+    // The grandchild keeps stdout open after `sh` exits.
+    let r = run(&env, json!({"command": "sh", "args": ["-c", "sleep 30 & echo $!"]}), json!(["sh"])).await.unwrap();
+    let pid: i32 = r["stdout"].as_str().unwrap().trim().parse().expect("pid on stdout");
+    assert_eq!(r["code"], 0);
+    assert!(t.elapsed() < Duration::from_millis(1500), "took {:?}", t.elapsed());
+    assert!(gone(pid).await, "grandchild {pid} survived the run");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn escaped_grandchild_holding_the_pipe_still_returns_partial_output() {
+    let env = FakeEnv::temp();
+    // The perl grandchild moves to its own process group, out of reach of the group kill, and keeps stdout open.
+    let script = "echo partial; perl -e 'setpgrp(0, 0); sleep 30' & echo $!; sleep 0.3";
+    let r = run(&env, json!({"command": "sh", "args": ["-c", script]}), json!(["sh"])).await.unwrap();
+    let out = r["stdout"].as_str().unwrap();
+    let pid: i32 = out.lines().nth(1).and_then(|l| l.trim().parse().ok()).expect("pid on stdout");
+    unsafe { libc::kill(pid, libc::SIGKILL) };
+    assert!(out.starts_with("partial\n"), "stdout: {out:?}");
+}

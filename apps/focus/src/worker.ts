@@ -40,11 +40,15 @@ async function record(c: WorkerCtx, s: Session, completedAt: string, i: Input) {
   } catch { /* the digest is best effort; never fail a completion for it */ }
 }
 async function digests(c: WorkerCtx) { return [...(await get<Digest[]>(c, LOG_KEY) ?? [])].sort((a, b) => Date.parse(b.completedAt) - Date.parse(a.completedAt)); }
-/** Complete an overdue active block exactly once; returns the completed session if this call did it. */
-async function settle(c: WorkerCtx) {
+/** Complete an overdue active block exactly once; returns the current session and the completed session if this call settled it. */
+async function settle(c: WorkerCtx): Promise<{ session: Session | undefined; settled: Session | undefined }> {
   const s = await get<Session>(c, "focus.session");
-  if (s?.status === "active" && remaining(s) === 0) return finish(c, s, { expectedWorkspace: c.context.workspace });
-  return undefined;
+  if (s?.status === "active" && remaining(s) === 0) {
+    const done = await finish(c, s, { expectedWorkspace: c.context.workspace });
+    if (done) return { session: done, settled: done };
+    return { session: await get<Session>(c, "focus.session"), settled: undefined };
+  }
+  return { session: s, settled: undefined };
 }
 async function finish(c: WorkerCtx, s: Session, i: Input) {
  const now = new Date().toISOString();
@@ -65,20 +69,26 @@ async function finish(c: WorkerCtx, s: Session, i: Input) {
  return next;
 }
 async function status(c: WorkerCtx, completeExpired = true) {
- if (completeExpired) await settle(c);
- const session = await get<Session>(c,"focus.session");
+ const today = new Date().toLocaleDateString();
+ let session: Session | undefined;
+ let digestRows: Digest[];
+ let count: number | undefined;
+ if (completeExpired) {
+  ({ session } = await settle(c));
+  [digestRows, count] = await Promise.all([digests(c), get<number>(c,`focus.count.${today}`)]);
+ } else {
+  [session, digestRows, count] = await Promise.all([get<Session>(c,"focus.session"), digests(c), get<number>(c,`focus.count.${today}`)]);
+ }
  const ms = session && (session.status === "active" || session.status === "paused") ? remaining(session) : 0;
  const active = !!session && (session.status === "active" || session.status === "paused") && ms > 0;
- const last=(await digests(c))[0];
- const today = new Date().toLocaleDateString();
- const count = await get<number>(c,`focus.count.${today}`) ?? 0;
- return {status: active ? session!.status : "idle", session, remainingSeconds:Math.ceil(ms/1000), progress:session ? Math.min(1,Math.max(0,1-ms/(session.durationMin*60000))) : 0, todayCount:count, ...(last?{lastDigest:last}:{})};
+ const last=digestRows[0];
+ return {status: active ? session!.status : "idle", session, remainingSeconds:Math.ceil(ms/1000), progress:session ? Math.min(1,Math.max(0,1-ms/(session.durationMin*60000))) : 0, todayCount:count ?? 0, ...(last?{lastDigest:last}:{})};
 }
 async function update(i: Input,c: WorkerCtx, op: "pause"|"resume"|"complete"|"cancel") {
  guard(i,c);
- const settled=await settle(c);
+ const {session: s, settled}=await settle(c);
  if (settled) { if (op === "complete") return {session:settled}; throw new Error("No active focus block"); }
- const s=await get<Session>(c,"focus.session"); if (!s || (s.status !== "active" && s.status !== "paused")) throw new Error("No active focus block");
+ if (!s || (s.status !== "active" && s.status !== "paused")) throw new Error("No active focus block");
  const ms=remaining(s); let next: Session;
  if(op === "pause") { if(s.status !== "active" || !ms) throw new Error("Cannot pause this block"); next={...s,status:"paused",remainingMs:ms}; }
  else if(op === "resume") { if(s.status !== "paused") throw new Error("Block is not paused"); next={...s,status:"active",endsAt:new Date(Date.now()+ms).toISOString(),remainingMs:undefined}; }
@@ -111,16 +121,17 @@ async function digest(i: Input, c: WorkerCtx) {
  const log=await digests(c);
  const now=Date.now(); const keys:string[]=[]; for (let n=raw-1;n>=0;n--) keys.push(dayKey(now-n*86400000));
  const days=keys.map(date=>({date,completed:0,focusedMinutes:0}));
+ const byDay=new Map(days.map(d=>[d.date,d]));
  const byCat=new Map<string,{category:string;count:number;minutes:number}>();
+ const recent:Digest[]=[];
  for (const e of log) {
-  const d=days.find(x=>x.date===dayKey(Date.parse(e.completedAt))); if(!d) continue;
+  const d=byDay.get(dayKey(Date.parse(e.completedAt))); if(!d) continue;
+  if (recent.length < 5) recent.push(e);
   d.completed++; d.focusedMinutes+=e.focusedMin;
   const cat=e.category || "Uncategorised"; const row=byCat.get(cat) ?? {category:cat,count:0,minutes:0}; row.minutes+=e.focusedMin; row.count++; byCat.set(cat,row);
  }
  const completed=days.reduce((n,d)=>n+d.completed,0), focusedMinutes=days.reduce((n,d)=>n+d.focusedMinutes,0);
  let streakDays=0; for (let n=days.length-1;n>=0;n--) { if(days[n]!.completed>0) streakDays++; else if(n===days.length-1) continue; else break; }
- const inRange=new Set(keys);
- const recent=log.filter(e=>inRange.has(dayKey(Date.parse(e.completedAt)))).slice(0,5);
  return {rangeDays:raw,days,totals:{completed,focusedMinutes,averageMinutes:completed?Math.round(focusedMinutes/completed):0},categories:[...byCat.values()].sort((a,b)=>b.minutes-a.minutes),streakDays,recent};
 }
 export default defineWorker<Actions>({

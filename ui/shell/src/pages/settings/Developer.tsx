@@ -1,8 +1,7 @@
 // Developer: install from file, link a dev app folder, host status and versions.
 import { useState } from "preact/hooks";
 import { Button, ErrorNote, Field, KV, Pill, Table, Toggle, textPx } from "@mini/kit";
-import type { InstalledApp } from "@mini/types";
-import { api } from "../../api/client";
+import { api, type ShellApp } from "../../api/client";
 import { apps as appsSignal, status as statusSignal } from "../../state";
 import { InstallFlow, type InstallTarget } from "../library/InstallFlow";
 import { validateFolderPath, validatePackagePath } from "../library/paths";
@@ -109,7 +108,7 @@ export function Developer(props: PageProps) {
       </SettingGroup>
       <SettingGroup id="installed-versions" title="Installed versions" sub="What is installed in this context">
         <div style={{ padding: "4px 0 14px" }}>
-          <Table<InstalledApp> rows={apps} compact
+          <Table<ShellApp> rows={apps} compact
             empty={<div class="muted" style={{ fontSize: textPx(12.5) }}>No apps installed.</div>}
             onRowClick={(a) => props.navigate("library", { appId: a.id })}
             columns={[

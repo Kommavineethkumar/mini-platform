@@ -269,3 +269,37 @@ describe("collab and announce messages", () => {
     expect(m("announce", { text: "Hi", priority: "loud" })).toBeNull();
   });
 });
+
+describe("selection", () => {
+  const sel = (over: Record<string, unknown>) => ok({ mini: 1, type: "selection", text: "hi", ...over });
+  it("needs a string text and cuts it to 4000 characters", () => {
+    expect(sel({ text: 5 })).toBeNull();
+    expect(ok({ mini: 1, type: "selection" })).toBeNull();
+    expect(sel({})).toEqual({ type: "selection", text: "hi" });
+    expect((sel({ text: "a".repeat(5000) }) as { text: string }).text.length).toBe(4000);
+    expect(sel({ text: "" })).toEqual({ type: "selection", text: "" });
+  });
+  it("keeps a rect only when all four are finite and the size is not negative", () => {
+    expect(sel({ rect: { x: 1, y: 2, w: 3, h: 4 } })).toEqual({ type: "selection", text: "hi", rect: { x: 1, y: 2, w: 3, h: 4 } });
+    expect(sel({ rect: { x: 1, y: 2, w: 0, h: 0 } })).toMatchObject({ rect: { x: 1, y: 2, w: 0, h: 0 } });
+    expect(sel({ rect: { x: 1, y: 2, w: -3, h: 4 } })).toEqual({ type: "selection", text: "hi" });
+    expect(sel({ rect: { x: 1, y: 2, w: 3 } })).toEqual({ type: "selection", text: "hi" });
+    expect(sel({ rect: { x: "1", y: 2, w: 3, h: 4 } })).toEqual({ type: "selection", text: "hi" });
+    expect(sel({ rect: { x: Infinity, y: 2, w: 3, h: 4 } })).toEqual({ type: "selection", text: "hi" });
+  });
+  it("keeps url only when it is a short http(s) address, and cuts title to 300", () => {
+    expect(sel({ url: "https://a.example/p?q=1" })).toMatchObject({ url: "https://a.example/p?q=1" });
+    expect(sel({ url: "javascript:alert(1)" })).toEqual({ type: "selection", text: "hi" });
+    expect(sel({ url: "file:///etc/passwd" })).toEqual({ type: "selection", text: "hi" });
+    expect(sel({ url: "not a url" })).toEqual({ type: "selection", text: "hi" });
+    expect(sel({ url: `https://a.example/${"x".repeat(2048)}` })).toEqual({ type: "selection", text: "hi" });
+    expect((sel({ title: "t".repeat(400) }) as { title: string }).title.length).toBe(300);
+  });
+  it("keeps editable only when boolean", () => {
+    expect(sel({ editable: true })).toMatchObject({ editable: true });
+    expect(sel({ editable: "yes" })).toEqual({ type: "selection", text: "hi" });
+  });
+  it("forces the text empty when private", () => {
+    expect(sel({ text: "secret", private: true, url: "https://a.example" })).toEqual({ type: "selection", text: "", url: "https://a.example", private: true });
+  });
+});

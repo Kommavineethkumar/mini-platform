@@ -54,13 +54,21 @@ async fn drain<R: AsyncRead + Unpin>(mut reader: R, tasks: std::sync::Arc<std::s
     let mut buf = [0; 8192];
     while let Ok(n) = reader.read(&mut buf).await {
         if n == 0 { break; }
-        let mut table = tasks.lock().unwrap();
+        let mut table = lock(&tasks);
         let Some(task) = table.get_mut(&id) else { break };
-        for b in tag.iter().chain(buf[..n].iter()) {
-            task.bytes.push_back(*b);
-            task.cursor += 1;
-            if task.bytes.len() > MAX_OUTPUT { task.bytes.pop_front(); }
-        }
+        append_capped(&mut task.bytes, &mut task.cursor, tag, &buf[..n]);
+    }
+}
+
+/// Append `tag` then `data` to a ring capped at [`MAX_OUTPUT`] bytes (oldest bytes dropped), advancing `cursor` by
+/// every byte appended. Bulk copies instead of a push per byte.
+fn append_capped(bytes: &mut std::collections::VecDeque<u8>, cursor: &mut u64, tag: &[u8], data: &[u8]) {
+    for part in [tag, data] {
+        *cursor += part.len() as u64;
+        let part = &part[part.len().saturating_sub(MAX_OUTPUT)..];
+        let excess = (bytes.len() + part.len()).saturating_sub(MAX_OUTPUT);
+        bytes.drain(..excess.min(bytes.len()));
+        bytes.extend(part);
     }
 }
 
@@ -72,27 +80,18 @@ fn allowed(constraints: &Value, command: &str) -> bool {
         .unwrap_or(false)
 }
 
-async fn read_capped<R: AsyncRead + Unpin>(mut r: R) -> (Vec<u8>, bool) {
-    let mut out = Vec::new();
-    let mut truncated = false;
+/// Read `r` to EOF into `out`, keeping at most [`MAX_OUTPUT`] bytes and draining the rest so the writer never
+/// blocks on a full pipe. Bytes read so far stay in `out` if this future is dropped.
+async fn read_capped<R: AsyncRead + Unpin>(mut r: R, out: &mut Vec<u8>, truncated: &mut bool) {
     let mut buf = [0u8; 16 * 1024];
-    loop {
-        match r.read(&mut buf).await {
-            Ok(0) | Err(_) => break,
-            Ok(n) => {
-                let room = MAX_OUTPUT.saturating_sub(out.len());
-                if n > room {
-                    truncated = true;
-                }
-                out.extend_from_slice(&buf[..n.min(room)]);
-                // keep draining so the child never blocks on a full pipe
-            }
-        }
+    while let Ok(n @ 1..) = r.read(&mut buf).await {
+        let room = MAX_OUTPUT.saturating_sub(out.len());
+        *truncated |= n > room;
+        out.extend_from_slice(&buf[..n.min(room)]);
     }
-    (out, truncated)
 }
 
-fn kill_group(pid: Option<u32>) {
+pub(crate) fn kill_group(pid: Option<u32>) {
     #[cfg(unix)]
     if let Some(pid) = pid {
         unsafe {
@@ -119,7 +118,7 @@ impl Capability for ProcessCap {
             let owner = call.app_id.clone().ok_or_else(|| MiniError::forbidden("Process tasks require an app"))?;
             if matches!(call.op.as_str(), "status" | "read" | "kill") {
                 let id = arg_str(&call.args, "taskId")?;
-                let mut table = tasks.lock().unwrap();
+                let mut table = lock(&tasks);
                 let task = table.get_mut(id).filter(|t| t.owner == owner).ok_or_else(|| MiniError::not_found("Unknown process task"))?;
                 return match call.op.as_str() {
                     "status" => json(json!({"state": task.state, "exitCode": task.code, "startedAt": task.started, "endedAt": task.ended})),
@@ -233,10 +232,17 @@ impl Capability for ProcessCap {
             }
             #[cfg(unix)]
             cmd.process_group(0);
-            // Reserve capacity and spawn under one lock so simultaneous starts cannot exceed the cap.
+            // A background start reserves its slot (a placeholder counted as running) under the lock, then spawns
+            // without it: simultaneous starts still cannot exceed the cap, and a slow fork/exec does not stall
+            // every other task's status/read/kill. The placeholder is finalized after the spawn or removed if it fails.
+            let lifetime = if call.op == "start" {
+                opt_u64(args, "timeoutMs")?.unwrap_or(7_200_000).clamp(1, 7_200_000)
+            } else {
+                0
+            };
             let (mut child, pid) = {
-                let mut reservation = if call.op == "start" {
-                    let mut table = tasks.lock().unwrap();
+                let reservation = if call.op == "start" {
+                    let mut table = lock(&tasks);
                     if table.values().filter(|t| t.owner == owner && t.state == "running").count() >= 8 {
                         return Err(MiniError::forbidden("At most 8 background tasks per app"));
                     }
@@ -244,22 +250,28 @@ impl Capability for ProcessCap {
                         let oldest = table.iter().filter(|(_,t)| t.owner == owner && t.state != "running").min_by_key(|(_,t)| t.started).map(|(id,_)| id.clone());
                         if let Some(id) = oldest { table.remove(&id); }
                     }
-                    Some(table)
+                    let id = format!("bg-{}", rand::random::<u128>());
+                    table.insert(id.clone(), Task { owner: owner.clone(), state: "running", started: now_ms(), ended: None, code: None, bytes: Default::default(), cursor: 0, kill: None });
+                    Some(id)
                 } else { None };
-                let mut child = cmd.spawn().map_err(|e| match e.kind() {
+                let spawned = cmd.spawn().map_err(|e| match e.kind() {
                     std::io::ErrorKind::NotFound => {
                         MiniError::not_found(format!("`{command}` is not installed"))
                     }
                     _ => io_err(e, "command"),
-                })?;
+                });
+                let mut child = match spawned {
+                    Ok(c) => c,
+                    Err(e) => {
+                        if let Some(id) = &reservation { lock(&tasks).remove(id); }
+                        return Err(e);
+                    }
+                };
                 let pid = child.id();
-                if let Some(mut table) = reservation.take() {
-                    let id = format!("bg-{}", rand::random::<u128>());
+                if let Some(id) = reservation {
                     let (kill, killed) = tokio::sync::oneshot::channel();
-                    table.insert(id.clone(), Task { owner, state: "running", started: now_ms(), ended: None, code: None, bytes: Default::default(), cursor: 0, kill: Some(kill) });
-                    drop(table);
+                    if let Some(t) = lock(&tasks).get_mut(&id) { t.kill = Some(kill); }
                     let task_id = id.clone();
-                    let lifetime = opt_u64(args, "timeoutMs")?.unwrap_or(7_200_000).clamp(1, 7_200_000);
                     let tasks = tasks.clone();
                     tokio::spawn(async move {
                         let mut group = GroupGuard(child.id());
@@ -278,7 +290,7 @@ impl Capability for ProcessCap {
                         let mut so = so; let mut se = se;
                         if tokio::time::timeout(Duration::from_secs(2), &mut so).await.is_err() { so.abort(); }
                         if tokio::time::timeout(Duration::from_secs(2), &mut se).await.is_err() { se.abort(); }
-                        if let Some(t) = tasks.lock().unwrap().get_mut(&id) {
+                        if let Some(t) = lock(&tasks).get_mut(&id) {
                             t.state = state; t.code = status.and_then(|s| s.code()); t.ended = Some(now_ms()); t.kill = None;
                         }
                     });
@@ -287,22 +299,39 @@ impl Capability for ProcessCap {
                 (child, pid)
             };
 
-            if let (Some(data), Some(mut si)) = (stdin_data, child.stdin.take()) {
-                tokio::spawn(async move {
-                    let _ = si.write_all(&data).await;
-                    let _ = si.shutdown().await;
-                });
-            }
-            let so = tokio::spawn(read_capped(child.stdout.take().expect("piped")));
-            let se = tokio::spawn(read_capped(child.stderr.take().expect("piped")));
-
+            // Dropping this future (a cancelled caller) kills the whole process group, not just `sh`.
+            let mut group = GroupGuard(pid);
+            let (mut stdout, mut out_trunc, mut stderr, mut err_trunc) = (Vec::new(), false, Vec::new(), false);
             let mut timed_out = false;
-            let status =
-                match tokio::time::timeout(Duration::from_millis(timeout_ms), child.wait()).await {
-                    Ok(r) => r.ok(),
-                    Err(_) => {
+            let status = {
+                let (si, so, se) = (child.stdin.take(), child.stdout.take(), child.stderr.take());
+                let feed = async move {
+                    if let (Some(data), Some(mut si)) = (stdin_data, si) {
+                        let _ = si.write_all(&data).await;
+                        let _ = si.shutdown().await;
+                    }
+                };
+                let so = read_capped(so.expect("piped"), &mut stdout, &mut out_trunc);
+                let se = read_capped(se.expect("piped"), &mut stderr, &mut err_trunc);
+                let deadline = tokio::time::sleep(Duration::from_millis(timeout_ms));
+                tokio::pin!(feed, so, se, deadline);
+                let (mut fed, mut so_done, mut se_done) = (false, false, false);
+                let exited = loop {
+                    tokio::select! {
+                        r = child.wait() => break Some(r.ok()),
+                        _ = &mut feed, if !fed => fed = true,
+                        _ = &mut so, if !so_done => so_done = true,
+                        _ = &mut se, if !se_done => se_done = true,
+                        _ = &mut deadline => break None,
+                    }
+                };
+                // Exited or timed out, nothing the command started outlives the run.
+                kill_group(pid);
+                group.0 = None;
+                let status = match exited {
+                    Some(status) => status,
+                    None => {
                         timed_out = true;
-                        kill_group(pid);
                         let _ = child.start_kill();
                         tokio::time::timeout(Duration::from_secs(2), child.wait())
                             .await
@@ -310,14 +339,15 @@ impl Capability for ProcessCap {
                             .and_then(|r| r.ok())
                     }
                 };
-            // A daemonized grandchild may keep the pipes open; do not wait for it forever.
-            let (stdout, out_trunc) = match tokio::time::timeout(Duration::from_secs(2), so).await {
-                Ok(Ok(r)) => r,
-                _ => (Vec::new(), false),
-            };
-            let (stderr, err_trunc) = match tokio::time::timeout(Duration::from_secs(2), se).await {
-                Ok(Ok(r)) => r,
-                _ => (Vec::new(), false),
+                // A grandchild that left the group may keep the pipes open: keep what was read so far.
+                let rest = async {
+                    tokio::join!(
+                        async { if !so_done { (&mut so).await } },
+                        async { if !se_done { (&mut se).await } },
+                    )
+                };
+                let _ = tokio::time::timeout(Duration::from_secs(2), rest).await;
+                status
             };
             #[cfg(unix)]
             let signal = {
@@ -335,5 +365,28 @@ impl Capability for ProcessCap {
                 "truncated": { "stdout": out_trunc, "stderr": err_trunc },
             }))
         })
+    }
+}
+
+#[cfg(test)]
+mod ring_tests {
+    use super::{append_capped, MAX_OUTPUT};
+    use std::collections::VecDeque;
+
+    #[test]
+    fn append_capped_keeps_the_newest_bytes_and_counts_every_byte() {
+        let mut ring = VecDeque::new();
+        let mut cursor = 0;
+        append_capped(&mut ring, &mut cursor, b"[o] ", b"abc");
+        assert_eq!(ring.iter().copied().collect::<Vec<u8>>(), b"[o] abc");
+        assert_eq!(cursor, 7);
+        let big = vec![b'x'; MAX_OUTPUT + 10];
+        append_capped(&mut ring, &mut cursor, b"", &big);
+        assert_eq!(ring.len(), MAX_OUTPUT);
+        assert!(ring.iter().all(|&b| b == b'x'));
+        assert_eq!(cursor, 7 + MAX_OUTPUT as u64 + 10);
+        append_capped(&mut ring, &mut cursor, b"T", b"yz");
+        assert_eq!(ring.len(), MAX_OUTPUT);
+        assert_eq!(ring.iter().rev().take(3).copied().collect::<Vec<u8>>(), b"zyT");
     }
 }

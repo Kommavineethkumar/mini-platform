@@ -1,4 +1,26 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment happy-dom
+import { describe, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { request as http } from "node:http";
+import { act } from "preact/test-utils";
+import { SessionProvider, useBoot, type Session } from "./session";
+import { BlockedEscalation } from "./sections/BlockedEscalation";
+import { setAccount } from "./portal";
+
+const { request, listeners } = vi.hoisted(() => ({
+  request: vi.fn(), listeners: new Map<string, (value: unknown) => void>(),
+}));
+vi.mock("./host", async (original) => ({
+  ...await original<typeof import("./host")>(),
+  hostStatus: async () => ({}),
+  mini: {
+    activeInterval: () => () => {}, onActive: () => () => {}, portal: { request },
+    on: (type: string, fn: (value: unknown) => void) => {
+      listeners.set(type, fn);
+      return () => { if (listeners.get(type) === fn) listeners.delete(type); };
+    },
+  },
+}));
 import { actionsFor, ackWords, blockedWhy, escStatus, normDecision, normDecisions, rejectionWords, resolutionWords, routedWords, sortDecisions, waitingOnMe } from "./escalation";
 
 const DEADLINE = 1_000_000;
@@ -98,3 +120,107 @@ describe("lists", () => {
     expect(waitingOnMe([routed], "u_fiona")).toEqual([]);
   });
 });
+
+it("loads the displayed account and drops earlier blocked-job rows on account or work-order switch", async () => {
+  const root = document.createElement("div");
+  document.body.append(root);
+  const flush = () => act(async () => { await new Promise((ok) => setTimeout(ok, 0)); });
+  const mount = async (account: string, workOrderId?: string) => {
+    // The session in this view controls the account, not the ambient API default.
+    setAccount("ambient-fixture");
+    const org = { id: "same-org", name: "Fixture org", role: "member", workspaces: [] };
+    const noop = async () => {};
+    const session: Session = {
+      account, org, me: { user: { id: account, email: "fixture@example.test", name: "Fixture" }, orgs: [org] },
+      role: "member", isAdmin: false, seesAdmin: false, isOperator: false, portalHost: "fixture.invalid",
+      people: [], nameOf: () => "Fixture", badges: { approvals: 0, catalog: 0, devices: 0, members: 0, invited: 0 },
+      nav: { section: "home", params: {} }, go: () => {}, switchOrg: () => {},
+      reloadMe: noop, reloadOrg: noop, reloadPeople: noop, refreshBadges: noop, liveOn: true, liveAt: 0,
+    };
+    await act(async () => { render(h(SessionProvider, { session, children: h(BlockedEscalation, { org: org.id, workOrderId }) }), root); });
+    await flush();
+  };
+  let finish!: (result: unknown) => void;
+  const delayed = new Promise((ok) => { finish = ok; });
+  request.mockReset()
+    .mockResolvedValueOnce({ decisions: [raw({ decisionRef: "First fixture decision" })] })
+    .mockReturnValueOnce(delayed)
+    .mockResolvedValueOnce({ decisions: [raw({ decisionRef: "Exact second work order", workOrderId: "wo_2" })] });
+  try {
+    await mount("alpha");
+    expect(root.textContent).toContain("First fixture decision");
+    await mount("bravo");
+    expect(root.textContent).not.toContain("First fixture decision");
+    expect(root.querySelector('[aria-label="Loading"]')).not.toBeNull();
+    await mount("bravo", "wo_2");
+    expect(root.textContent).toContain("Exact second work order");
+    await act(async () => { finish({ decisions: [raw({ decisionRef: "Late fixture decision" })] }); });
+    await flush();
+    expect(root.textContent).not.toContain("Late fixture decision");
+    expect(root.textContent).toContain("Exact second work order");
+    expect(request.mock.calls).toEqual([
+      ["alpha", "GET", "/orgs/same-org/blocked-decisions", undefined],
+      ["bravo", "GET", "/orgs/same-org/blocked-decisions", undefined],
+      ["bravo", "GET", "/orgs/same-org/blocked-decisions?workOrderId=wo_2", undefined],
+    ]);
+  } finally {
+    render(null, root);
+    root.remove();
+  }
+});
+
+it.skipIf(!process.env.MINI_P59_LIVE)("renders a real host escalation in an already-open view and records only acknowledgement", async () => {
+  const account = process.env.MINI_P22_ACCOUNT ?? "", org = process.env.MINI_P22_ORG ?? "";
+  function call<T>(base: string | undefined, path: string, method: string, body?: unknown, token?: string): Promise<T> {
+    const url = new URL(path, base);
+    if (url.protocol !== "http:" || url.hostname !== "127.0.0.1") throw new Error("Not a loopback fixture");
+    return new Promise((ok, fail) => {
+      const req = http(url, {
+        method, headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      }, (res) => {
+        let text = "";
+        res.setEncoding("utf8");
+        res.on("data", (part) => { text += part; });
+        res.on("end", () => {
+          if (res.statusCode !== 200) { fail(new Error(`Fixture endpoint ${url.pathname} returned ${res.statusCode}`)); return; }
+          try { ok(JSON.parse(text) as T); } catch (e) { fail(e); }
+        });
+      });
+      req.on("error", fail);
+      req.setTimeout(18_000, () => req.destroy(new Error("Fixture endpoint timed out")));
+      req.end(body == null ? undefined : JSON.stringify(body));
+    });
+  }
+  request.mockReset().mockImplementation((shown, method, path, body) => {
+    expect(shown).toBe(account);
+    return call(process.env.MINI_P22_HOST, `/api/v1/portal/${shown}${path}`, method, body, process.env.MINI_P22_APP_TOKEN);
+  });
+  function View() {
+    const { boot } = useBoot(account, org, { section: "home", params: {} }, () => {});
+    return boot.state === "ready" ? h(SessionProvider, { session: boot.session, children: h(BlockedEscalation, { org, routedToMe: true }) }) : null;
+  }
+  const root = document.createElement("div");
+  document.body.append(root);
+  try {
+    await act(async () => { render(h(View, {}), root); });
+    await vi.waitFor(() => expect(root.textContent).toContain("No decisions are waiting on a deadline."));
+    const { event, ref } = await call<{ event: { type: string }; ref: string }>(process.env.MINI_P22_BRIDGE, "/send", "POST");
+    expect(event.type).toBe("portal.invalidate");
+    const onEvent = listeners.get(event.type);
+    expect(onEvent).toBeDefined();
+    await act(async () => { onEvent?.(event); });
+    await vi.waitFor(() => expect(root.textContent).toContain(ref), { timeout: 4_000 });
+    expect(root.textContent).toContain("Not acknowledged yet.");
+    const ack = [...root.querySelectorAll("button")].find((button) => button.textContent === "Acknowledge");
+    if (!ack) throw new Error("The named recipient is missing the acknowledgement control");
+    await act(async () => { ack.click(); });
+    await vi.waitFor(() => expect(root.textContent).toContain("Acknowledged by Recipient. This is not a decision."));
+    expect(await call(process.env.MINI_P22_BRIDGE, "/observe", "POST")).toEqual({ acknowledged: true, status: "pending" });
+    expect(request.mock.calls.filter(([, method]) => method === "POST").map(([, , path]) => path)).toEqual([
+      expect.stringMatching(/^\/blocked-decisions\/[^/]+\/acknowledge$/),
+    ]);
+  } finally {
+    render(null, root);
+    root.remove();
+  }
+}, 22_000);

@@ -7,6 +7,7 @@ export const UPDATE_TIP = "Update available - click to update";
 /** What an update icon needs to know about one app. */
 export interface UpdateOffer {
   appId: string; name: string; from: string; to: string;
+  source?: string; sha256?: string;
   added: AddedPermission[];
   policy: UpdatePolicyValue;
   locked: boolean;
@@ -30,6 +31,7 @@ export function parseOffers(p: UpdatesPayload | undefined | null): Record<string
 export function offerOf(u: UpdateOfferWire): UpdateOffer {
   return {
     appId: u.appId, name: u.name || u.appId, from: u.installedVersion, to: u.version,
+    ...(u.source ? { source: u.source } : {}), ...(u.sha256 ? { sha256: u.sha256 } : {}),
     added: Array.isArray(u.permissionsAdded) ? u.permissionsAdded : [],
     policy: policyValue(u.policy?.value), locked: u.policy?.locked === true,
     whatsNew: typeof u.whatsNew === "string" && u.whatsNew ? u.whatsNew : undefined,
@@ -39,12 +41,13 @@ export function offerOf(u: UpdateOfferWire): UpdateOffer {
 
 /** An offer from a catalogue entry (the Library card), for entries the `/updates` list does not cover yet. */
 export function offerFromEntry(e: {
-  packageId: string; name: string; version: string; installedVersion?: string | null; updateAvailable?: boolean; installed?: boolean;
+  packageId: string; name: string; version: string; source?: string; sha256?: string; installedVersion?: string | null; updateAvailable?: boolean; installed?: boolean;
   permissionsAdded?: AddedPermission[]; updatePolicy?: { value?: string; source?: string; locked?: boolean }; updateError?: { message?: string } | null; whatsNew?: string | null;
 }): UpdateOffer | undefined {
   if (!e.installed || !e.updateAvailable) return undefined;
   return {
     appId: e.packageId, name: e.name, from: e.installedVersion ?? "", to: e.version,
+    ...(e.source ? { source: e.source } : {}), ...(e.sha256 ? { sha256: e.sha256 } : {}),
     added: e.permissionsAdded ?? [], policy: policyValue(e.updatePolicy?.value), locked: e.updatePolicy?.locked === true,
     whatsNew: e.whatsNew || undefined, error: e.updateError?.message || undefined,
   };

@@ -1,5 +1,5 @@
 // First-run logic (pure, unit tested in tests/flows.test.ts and tests/onboarding.express.ui.test.ts).
-import type { CatalogEntry } from "@mini/types";
+import type { AccountNode, CatalogEntry } from "@mini/types";
 import type { DetectedAgent, DetectedState, DetectedView, EnvProvider, InstallReview, LocalPortalStatus, ModelProvider, ProviderDiscovery } from "../../api/client";
 
 export type Start = "me" | "org" | "portal";
@@ -37,7 +37,8 @@ export const prevStep = (start: Start, step: Step, express = false): Step | unde
 
 // ---------------------------------------------------------------- resume after a quit
 /** What first run remembers between launches: the path, the step, quick start or not, the apps and the workspace name. */
-export interface Progress { start: Start; step: Step; apps?: string[]; express?: boolean; name?: string; v: 1 }
+export interface JoinedDestination { org: string; workspace: string }
+export interface Progress { start: Start; step: Step; apps?: string[]; express?: boolean; name?: string; connectedAccount?: string; joinedDestination?: JoinedDestination; v: 1 }
 export const PROGRESS_KEY = "mini.onboarding.progress";
 const STARTS: Start[] = ["me", "org", "portal"];
 /** Steps of older builds that are gone now: resume at the first step after Welcome instead of starting over. */
@@ -59,8 +60,40 @@ export function parseProgress(raw: unknown): Progress | undefined {
   const out: Progress = { v: 1, start, step, apps };
   if (express) out.express = true;
   if (name !== undefined) out.name = name;
+  if (start !== "me" && typeof p.connectedAccount === "string" && p.connectedAccount.length > 0 && p.connectedAccount.length <= 256) out.connectedAccount = p.connectedAccount;
+  const dest = p.joinedDestination;
+  if (out.connectedAccount && dest && typeof dest.org === "string" && dest.org.length > 0 && dest.org.length <= 256
+    && typeof dest.workspace === "string" && dest.workspace.length > 0 && dest.workspace.length <= 256) {
+    out.joinedDestination = { org: dest.org, workspace: dest.workspace };
+  }
   return out;
 }
+
+/** Only destinations offered inside the connected Portal account. Labels are not used as identifiers. */
+export function teamDestinations(account: AccountNode) {
+  const prefix = `${account.id}/`;
+  const slug = (value?: string) => value && /^[a-z0-9][a-z0-9-]*$/.test(value) ? value : "";
+  const rows = account.orgs.flatMap((org) => org.workspaces.map((workspace) => ({
+    org: org.id,
+    workspace: workspace.id.startsWith(prefix) ? workspace.id : prefix + workspace.id,
+    label: `${org.name.trim()} · ${workspace.name.trim()}`,
+    path: slug(org.slug) && slug(workspace.slug) ? `${org.slug}/${workspace.slug}` : "",
+  })));
+  const group = (label: string) => label.normalize("NFC").toLowerCase();
+  return rows.map(({ path, ...row }) => {
+    const matches = rows.filter(other => group(other.label) === group(row.label));
+    if (matches.length === 1) return row;
+    if (path && matches.filter(other => other.path === path).length === 1) return { ...row, label: `${row.label} · ${path}` };
+    // Older hosts may not include slugs. Use only enough of the workspace reference to distinguish this choice.
+    const id = row.workspace.slice(prefix.length);
+    let length = 6;
+    while (length < id.length && matches.some(other => other.workspace !== row.workspace &&
+      other.workspace.slice(prefix.length).slice(-length) === id.slice(-length))) length++;
+    return { ...row, label: `${row.label} · ref ${id.slice(-length)}` };
+  });
+}
+
+export const destinationKey = (d: JoinedDestination) => JSON.stringify([d.org, d.workspace]);
 
 // ---------------------------------------------------------------- workspace name
 export const DEFAULT_WORKSPACE = "Personal";
@@ -139,9 +172,9 @@ export const askCount = (reviews: InstallReview[]) => reviews.reduce((n, r) => n
 /** Which account was just connected: the newest one that was not there before. */
 export function newAccountId(before: string[], after: { id: string; portalUrl: string }[], portalUrl?: string): string | undefined {
   const fresh = after.filter((a) => !before.includes(a.id));
-  if (fresh.length) return fresh[fresh.length - 1]!.id;
   const norm = (u: string) => u.replace(/\/+$/, "").toLowerCase();
-  return portalUrl ? after.find((a) => norm(a.portalUrl) === norm(portalUrl))?.id : after[after.length - 1]?.id;
+  const matches = portalUrl ? after.filter((a) => norm(a.portalUrl) === norm(portalUrl)) : fresh;
+  return matches.length === 1 ? matches[0]?.id : undefined;
 }
 
 // ---------------------------------------------------------------- zero-config models

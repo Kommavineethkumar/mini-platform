@@ -48,10 +48,19 @@ export default defineWorker<Actions>({
   async "checkin.post.v1"(input, ctx) { return { update: await post(clientFor(ctx), ctx.context as Context, { done: input.done ?? "", next: input.next ?? "", blockers: input.blockers ?? "", health: input.health }) }; },
   async "checkin.widget.latest.v1"(_input, ctx) {
     const c = ctx.context as Context, client = clientFor(ctx);
-    const list = await updates(client, c);
+    const [list, ms, boardRes] = await Promise.all([
+      updates(client, c),
+      milestones(client, c),
+      board(client, c).then(value => ({ ok: true as const, value }), error => ({ ok: false as const, error })),
+    ]);
     const items = list.slice(0, 4).map(u => ({ title: u.title || u.author?.name || "Check-in", subtitle: healthLabel(u.health) }));
-    const ms = await milestones(client, c);
-    if (ms[0]) { const b = await board(client, c); const tasks = personal(c) ? b.tasks : b.tasks.filter(t => t.milestoneId === ms[0]!.id); const r = readiness(tasks, await signs(client, c, ms[0].id), b.doneColumn); items.push({ title: ms[0].title, subtitle: r.ready ? "Ready for release" : `${r.done} of ${r.total} tasks complete` }); }
+    if (ms[0]) {
+      if (!boardRes.ok) throw boardRes.error;
+      const b = boardRes.value;
+      const tasks = personal(c) ? b.tasks : b.tasks.filter(t => t.milestoneId === ms[0]!.id);
+      const r = readiness(tasks, await signs(client, c, ms[0].id), b.doneColumn);
+      items.push({ title: ms[0].title, subtitle: r.ready ? "Ready for release" : `${r.done} of ${r.total} tasks complete` });
+    }
     return { kind: "list", title: "Team check-ins", items };
   },
 });

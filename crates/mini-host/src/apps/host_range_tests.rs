@@ -183,3 +183,103 @@ fn precedence_ignores_build_metadata_and_puts_prereleases_below_their_release() 
     assert!(check_host_range(&m(Some("0.1.1-beta.1"), None), "0.1.0").is_err());
     assert!(m(Some("0.1.1-beta.1"), None).host_range().is_ok(), "the parser accepts the example");
 }
+
+#[test]
+fn a_preexisting_out_of_range_install_is_temporarily_blocked_without_changing_its_stored_state() {
+    for range in [json!({"minHost": "99.0.0"}), json!({"maxHost": "0.0.1"})] {
+        let (_dir, host) = new_host();
+        let state = &host.state;
+        let InstallOutcome::Installed(mut app) = begin_install(state, pkg("1.0.0", json!({})), user(), "local", false, true).unwrap() else { panic!("install") };
+        state.store.kv_set("app:dev.test.ranged:user", "item", &json!({"keep": 7})).unwrap();
+        let original_dir = app.dir.clone();
+        let ranged = parse_package(pkg("1.0.0", range)).unwrap().manifest;
+        app.manifest = ranged;
+        state.store.app_upsert(&app).unwrap();
+        let ctx = state.current_context().unwrap();
+        let blocked = visible_app(state, &ctx, ID).unwrap().unwrap();
+        assert!(!blocked.enabled, "existing app is blocked on this host");
+        let notice = list_json(state, &ctx).unwrap().into_iter().find(|a| a["id"] == ID).unwrap();
+        assert_eq!(notice["notices"][0]["kind"], "host_range");
+        assert_eq!(notice["notices"][0]["keepSlot"], true);
+        assert!(notice["notices"][0]["message"].as_str().unwrap().contains("data are kept"));
+        app.enabled = false;
+        state.store.app_upsert(&app).unwrap();
+        let disabled = list_json(state, &ctx).unwrap().into_iter().find(|a| a["id"] == ID).unwrap();
+        assert_eq!(disabled["notices"][0]["keepSlot"], false, "do not restore an intentionally disabled app");
+        app.enabled = true;
+        state.store.app_upsert(&app).unwrap();
+        let stored = state.store.app_get(ID, &user()).unwrap().unwrap();
+        assert!(stored.enabled, "the stored enabled flag must be unchanged");
+        assert_eq!(stored.dir, original_dir);
+        assert_eq!(state.store.kv_get("app:dev.test.ranged:user", "item").unwrap(), Some(json!({"keep": 7})));
+
+        // Simulate switching back to a compatible host without changing the stored flag.
+        app.manifest = parse_package(pkg("1.0.0", json!({"minHost": HOST, "maxHost": HOST}))).unwrap().manifest;
+        state.store.app_upsert(&app).unwrap();
+        assert!(visible_app(state, &ctx, ID).unwrap().unwrap().enabled, "compatible copy resumes");
+        app.enabled = false;
+        state.store.app_upsert(&app).unwrap();
+        assert!(!visible_app(state, &ctx, ID).unwrap().unwrap().enabled, "intentional disable stays disabled");
+    }
+}
+
+#[test]
+fn host_compatibility_respects_existing_scope_winner_rules() {
+    let (_dir, host) = new_host();
+    let state = &host.state;
+    let InstallOutcome::Installed(mut personal) = begin_install(state, pkg("1.0.0", json!({})), user(), "local", false, true).unwrap() else { panic!("install") };
+    let ctx = state.current_context().unwrap();
+    let mut scoped = personal.clone();
+    scoped.scope = Scope { kind: ScopeKind::Workspace, id: Some(ctx.workspace.clone()) };
+    scoped.manifest = parse_package(pkg("2.0.0", json!({"minHost": "99.0.0"}))).unwrap().manifest;
+    scoped.version = "2.0.0".into();
+    state.store.app_upsert(&scoped).unwrap();
+
+    let visible = visible_app(state, &ctx, ID).unwrap().unwrap();
+    assert_eq!(visible.scope, scoped.scope, "previously enabled workspace install stays selected despite host block");
+    assert!(!visible.enabled, "selected incompatible workspace install cannot execute");
+    let row = list_json(state, &ctx).unwrap().into_iter().find(|a| a["id"] == ID).unwrap();
+    assert_eq!(row["notices"][0]["keepSlot"], true, "blocked selected workspace install keeps its slot");
+    assert!(state.store.app_get(ID, &scoped.scope).unwrap().unwrap().enabled, "guard does not change persisted flag");
+
+    scoped.enabled = false;
+    state.store.app_upsert(&scoped).unwrap();
+    let fallback = visible_app(state, &ctx, ID).unwrap().unwrap();
+    assert_eq!(fallback.scope, personal.scope, "intentional disable may fall back to a compatible personal install");
+    assert!(fallback.enabled);
+
+    personal.enabled = false;
+    state.store.app_upsert(&personal).unwrap();
+    let selected = visible_app(state, &ctx, ID).unwrap().unwrap();
+    assert!(!selected.enabled, "neither intentionally disabled copy may run");
+    let row = list_json(state, &ctx).unwrap().into_iter().find(|a| a["id"] == ID).unwrap();
+    assert_eq!(row["notices"][0]["keepSlot"], false, "an intentionally disabled copy does not gain a slot");
+}
+
+#[tokio::test]
+async fn host_blocked_background_work_never_schedules_or_runs_manually() {
+    let (_dir, host) = new_host();
+    let state = &host.state;
+    let InstallOutcome::Installed(mut app) = begin_install(state, pkg("1.0.0", json!({})), user(), "local", false, true).unwrap() else { panic!("install") };
+    let mut m = manifest("1.0.0", json!({"minHost":"99.0.0"}));
+    m["entry"]["worker"] = json!("worker.js");
+    m["actions"] = json!([{"id":"ranged.run.v1","title":"Run","input":{"type":"object"},"output":{"type":"object"},"sideEffect":"local","handler":"worker"}]);
+    m["background"] = json!({"triggers":[{"id":"boot","on":"startup","action":"ranged.run.v1"},{"id":"interval","on":"interval","everySec":60,"action":"ranged.run.v1"}]});
+    app.manifest = serde_json::from_value(m.clone()).unwrap();
+    state.store.app_upsert(&app).unwrap();
+    state.store.kv_set(crate::bgwork::NAMESPACE, ID, &json!({"enabled":true})).unwrap();
+    let now = mini_contract::now_ms();
+    assert!(crate::bgwork::tick(state, now).is_empty(), "no startup work may be scheduled while host-blocked");
+    assert!(crate::bgwork::tick(state, now + 61_000).is_empty(), "no interval work may be scheduled while host-blocked");
+    assert!(crate::bgwork::run_now(state, ID, None, true).await.is_err(), "manual run must also be refused");
+    assert_eq!(state.store.kv_get(crate::bgwork::NAMESPACE, ID).unwrap().unwrap()["enabled"], true, "user's saved choice remains on");
+    m.as_object_mut().unwrap().remove("minHost");
+    app.manifest = serde_json::from_value(m).unwrap();
+    state.store.app_upsert(&app).unwrap();
+    let handles = crate::bgwork::tick(state, now);
+    assert_eq!(handles.len(), 1, "control: compatible host actually schedules enabled startup work");
+    for h in handles { let _ = h.await; }
+    let handles = crate::bgwork::tick(state, now + 61_000);
+    assert_eq!(handles.len(), 1, "control: compatible host actually schedules the due interval");
+    for h in handles { let _ = h.await; }
+}

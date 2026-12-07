@@ -71,7 +71,7 @@ export function VoiceSurface({ feed, modes, call, openSettings }: VoiceProps) {
       } else if (e.phase === "end") sc.settleFold(e.mode === "stage" ? 0 : 1);
     };
     const info = modes.state.info;
-    if (info) follow({ ...info, phase: "end", mode: modes.state.mode });
+    if (info) follow(modes.state.moving ? info : { ...info, phase: "end", mode: modes.state.mode });
     const offEv = modes.events(follow);
     const offMode = modes.subscribe(() => tick());
     const offFeed = feed.subscribe(() => { tick(); sc.wake(); });

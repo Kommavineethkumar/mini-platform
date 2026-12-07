@@ -26,7 +26,7 @@ export function channelScope(scope: Pick<CollabScope, "kind" | "workspaceId" | "
 
 export type CanvasChannel = { conversation: Conversation; canWrite: boolean } | { conversation: null; canWrite: false };
 
-const isReadOnly = (e: unknown): boolean => {
+export const isChatReadOnly = (e: unknown): boolean => {
   const x = e as { status?: unknown; detail?: { code?: unknown } } | null;
   return x?.status === 403 && x.detail?.code === "read_only";
 };
@@ -35,14 +35,14 @@ const isReadOnly = (e: unknown): boolean => {
  * Joins (or starts) the room's channel. A guest or viewer cannot join: they read it once someone who may edit adds or
  * mentions them, and until then there is no channel for them (`conversation: null`).
  */
-export async function openCanvasChannel(api: Pick<MiniMessages, "create" | "conversations" | "get">, scope: Pick<CollabScope, "kind" | "workspaceId" | "projectId">, room: string): Promise<CanvasChannel | null> {
+export async function openCanvasChannel(api: Pick<MiniMessages, "create" | "conversations" | "get">, scope: Pick<CollabScope, "kind" | "workspaceId" | "projectId">, room: string, from?: Address): Promise<CanvasChannel | null> {
   const where = channelScope(scope);
   if (!where) return null;
   const title = channelTitle(room);
   try {
-    return { conversation: await api.create({ kind: "channel", title, scope: where, members: [], open: true }), canWrite: true };
+    return { conversation: await api.create({ kind: "channel", title, scope: where, members: [], open: true, ...(from ? { from } : {}) }), canWrite: true };
   } catch (e) {
-    if (!isReadOnly(e)) throw e;
+    if (!isChatReadOnly(e)) throw e;
   }
   const found = (await api.conversations({ kind: "channel" })).find((c) => c.open && c.title === title && c.scope.kind === where.kind && c.scope.id === where.id);
   return found ? { conversation: await api.get(found.id), canWrite: false } : { conversation: null, canWrite: false };

@@ -4,7 +4,8 @@
 // it (replaced by another app, a column dropped by a layout change, a workspace switch) is *parked*: its iframe
 // stays alive, hidden. At most `limit` parked frames are kept (least recently used first out), except views
 // whose manifest says `keepAlive: true`. A parked frame can be reused in its context and install generation.
-import type { Context, InstalledApp } from "@mini/types";
+import type { Context } from "@mini/types";
+import type { ShellApp } from "../api/client";
 import type { FrameCtx } from "../frame/bridge";
 import type { ViewItem } from "./layout";
 
@@ -21,7 +22,7 @@ export interface Parked {
   lastActive: number;
 }
 
-export function frameIdentity(context: Context | undefined, app: InstalledApp): string {
+export function frameIdentity(context: Context | undefined, app: ShellApp): string {
   return JSON.stringify([
     context?.account || "", context?.org || "", context?.workspace || "", context?.project || "",
     app.id, app.version, app.scope?.kind, app.scope?.id || "", app.sha256, app.installedAt,

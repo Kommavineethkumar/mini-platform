@@ -20,21 +20,35 @@ export interface LifecycleWindow {
 
 let latest: LifecycleState = "active";
 
+/** One entry per attached listener: tells it the current state. */
+const attached = new Set<() => void>();
+
 /** The last state the shell sent ("active" until it says otherwise). */
 export const lifecycleState = (): LifecycleState => latest;
+
+/** Take the state a 1-shot `init` carries in place of a `lifecycle` message. Returns false, and changes nothing, for anything that is not a state. */
+export function setLifecycle(state: unknown): boolean {
+  if (typeof state !== "string" || !STATES.has(state)) return false;
+  latest = state as LifecycleState;
+  return true;
+}
+
+/** Tell every attached listener the current state, as a `lifecycle` message would. */
+export function notifyLifecycle(): void {
+  for (const tell of [...attached]) tell();
+}
 
 /** Listen for the shell's `lifecycle` messages. Returns an unsubscribe function. */
 export function onLifecycle(cb: (info: LifecycleInfo) => void, win: LifecycleWindow | undefined = (globalThis as { window?: LifecycleWindow }).window): () => void {
   if (!win || win.parent === win) return () => {};
+  const tell = () => { try { cb({ state: latest }); } catch (err) { console.error("[mini] lifecycle listener failed", err); } };
   const h = (e: { data: unknown; source: unknown }) => {
     if (e.source !== win.parent || !isEnvelope(e.data) || e.data.type !== "lifecycle") return;
-    const state = (e.data as { state?: unknown }).state;
-    if (typeof state !== "string" || !STATES.has(state)) return;
-    latest = state as LifecycleState;
-    try { cb({ state: latest }); } catch (err) { console.error("[mini] lifecycle listener failed", err); }
+    if (setLifecycle((e.data as { state?: unknown }).state)) tell();
   };
   win.addEventListener("message", h);
-  return () => win.removeEventListener("message", h);
+  attached.add(tell);
+  return () => { attached.delete(tell); win.removeEventListener("message", h); };
 }
 
 type LifecycleOn = (event: "lifecycle", cb: (info: LifecycleInfo) => void) => () => void;

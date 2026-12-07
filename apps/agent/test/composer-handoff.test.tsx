@@ -125,3 +125,34 @@ describe("a hand-off draft in a new chat and a starter", () => {
     c.dispose();
   });
 });
+
+
+it("can remove just one of two same-URL excerpts before sending the draft", async () => {
+  const { mini, requests } = stubMini();
+  const c = new Controller(mini as never, { settings: {}, token: "t", hostUrl: "http://h", app: { id: "dev.mini.agent", version: "1" }, view: { id: "main", instance: "i", slot: "pane" }, context: { workspace: "local:w" }, theme: "light" } as never);
+  try {
+    await c.load({ openLast: false });
+    await act(async () => { render(<View c={c} />, root); });
+    const handoff = (excerpt: string) => c.applyLaunch(parseLaunch({ prompt: "Compare evidence", page: { url: "https://fixture.invalid/notes", title: "Release notes", text: excerpt } }));
+    await act(async () => {
+      handoff("ALPHA-PASSAGE");
+      handoff("BRAVO-PASSAGE");
+      handoff("ALPHA-PASSAGE");
+    });
+    await settle(c);
+    expect(requests).toHaveLength(0);
+    expect(c.state.attachments.map((a) => a.excerpt)).toEqual(["ALPHA-PASSAGE", "BRAVO-PASSAGE"]);
+    const names = [...root.querySelectorAll<HTMLButtonElement>("button[aria-label]")];
+    const remove = names.find((b) => /^Remove Release notes.*ALPHA-PASSAGE/.test(b.getAttribute("aria-label") ?? ""));
+    expect(remove).toBeDefined();
+    expect(root.textContent).toContain("BRAVO-PASSAGE");
+    await act(async () => { remove?.click(); });
+    expect(c.state.attachments.map((a) => a.excerpt)).toEqual(["BRAVO-PASSAGE"]);
+    await act(async () => { root.querySelector("textarea")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+    await settle(c);
+    expect(requests).toHaveLength(1);
+    expect(lastUser(requests[0])).toContain("URL: https://fixture.invalid/notes");
+    expect(lastUser(requests[0])).toContain("BRAVO-PASSAGE");
+    expect(lastUser(requests[0])).not.toContain("ALPHA-PASSAGE");
+  } finally { c.dispose(); }
+});

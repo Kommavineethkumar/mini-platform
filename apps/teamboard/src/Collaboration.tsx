@@ -2,6 +2,7 @@ import { useEffect, useState } from "preact/hooks";
 import { mini, type CollabRoom } from "@mini/sdk";
 import { notificationWords, type OrgNotification } from "@mini/types";
 import { CollabAvatarStack, CollabStatusPill, useCollabRoom } from "@mini/kit";
+import { onTaskChanges } from "./taskRefresh";
 
 export function useBoardPresence(enabled: boolean, selected: string | null) {
   const [room, setRoom] = useState<CollabRoom<unknown, unknown> | null>(null);
@@ -173,7 +174,7 @@ export function BoardMentions({
   useEffect(() => {
     if (!open) return;
     void refresh();
-    return mini.on("portal.invalidate", () => void refresh());
+    return onTaskChanges(() => void refresh(), { account, org });
   }, [open, account, org]);
   return (
     <details onToggle={(e) => setOpen(e.currentTarget.open)}>

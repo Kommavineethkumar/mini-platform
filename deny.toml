@@ -54,6 +54,9 @@ exceptions = [
   # Mozilla's CA root list as data (the TLS trust anchors). Permissive, attribution only (the text is in the notices).
   # Not a general allow: other data licences should get their own review.
   { allow = ["CDLA-Permissive-2.0"], crate = "webpki-roots" },
+  # bzip2 in Rust (unpacks the speech engine and models Mini downloads on request). Permissive: keep the
+  # notice, do not misrepresent the origin, mark altered versions (the text is in the notices).
+  { allow = ["bzip2-1.0.6"], crate = "libbz2-rs-sys" },
 ]
 
 # Mini's own crates are `publish = false` and mostly declare no licence of their own (the workspace says Apache-2.0).

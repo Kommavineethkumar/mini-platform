@@ -42,6 +42,7 @@ pub const OPS: &[&str] = &[
     "holdPrompt",
     "inspect",
     "overlay",
+    "watch",
     "setStorePolicy",
     // Prompt 33: delete every bit of site data of one project profile (the Browser, for the person)
     "clearStore",

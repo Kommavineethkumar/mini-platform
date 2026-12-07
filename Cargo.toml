@@ -2,6 +2,8 @@
 resolver = "2"
 members = [
   "crates/mini-contract",
+  "crates/mini-trust",
+
   "crates/mini-store",
   "crates/mini-seal",
   "crates/mini-caps",
@@ -69,16 +71,47 @@ codegen-units = 1
 strip = "symbols"
 panic = "abort"
 
-# Parallelize codegen for the three largest workspace crates while keeping fat LTO + codegen-units = 1
-# on the final `mini` binary and all third-party dependencies so binary size stays under the 25 MB budget.
-[profile.release.package.mini-portal]
-codegen-units = 8
+# Size budget: `target/release/mini` <= 25 MiB = 26,214,400 bytes (docs/ARCHITECTURE.md, checked by
+# tools/binary-budget.mjs). Every workspace crate builds with codegen-units = 1 (no per-crate override): with fat LTO
+# a crate split into 8 units still cost 585 KB, because each unit is optimised alone before the merge. Measured on
+# one source snapshot, 2026-12-05, macOS arm64 (docs/research/browser-perf-2026-12-05/impl-binary-size.md):
+#   before (desktop 3, host/portal/desktop at 8 units)                   27,502,464
+#   + `log` off (crates/mini/Cargo.toml) + codegen-units = 1 everywhere  26,884,576
+#   + only *.minipkg embedded (crates/mini-host/build.rs)                 26,422,224
+#   + mini-store and mini-runtime back to "z" (this file)                 25,944,704   <- current settings
+# The live tree measured 26,011,392 with these settings. Not taken: mini-desktop "s" instead of 3 (-893 KB),
+# mini-desktop 2 (+132 KB, larger than 3), rquickjs-sys "z" (-461 KB), flate2/miniz_oxide/argon2 at "z" (no change).
 
-[profile.release.package.mini-host]
-codegen-units = 8
-
+# mini-desktop carries the browser's per-event paths (IPC parsing, page-hook batches, automation, the shell protocol),
+# so it builds at opt-level = 3 (docs/research/browser-perf-2026-12-05, #11). mini-host and mini-portal stay at "z".
+# Fat LTO (`lto = true` above) stays: it is stronger than "thin".
 [profile.release.package.mini-desktop]
-codegen-units = 8
+opt-level = 3
+
+# Hot inner-loop crates (AEAD sealing/unsealing, SHA-256, Argon2, deflate/gzip, the QuickJS interpreter): opt-level = 3
+# unlocks SIMD/unrolling/inlining. mini-store and mini-runtime are back at "z": together they cost 478 KB at 3, and
+# the work under them (SQLite's C, built at -Os by libsqlite3-sys, and the QuickJS interpreter below) does not depend
+# on their opt-level.
+[profile.release.package.chacha20poly1305]
+opt-level = 3
+
+[profile.release.package.sha2]
+opt-level = 3
+
+[profile.release.package.argon2]
+opt-level = 3
+
+[profile.release.package.flate2]
+opt-level = 3
+
+[profile.release.package.miniz_oxide]
+opt-level = 3
+
+[profile.release.package.rquickjs-sys]
+opt-level = 3
+
+[profile.release.package.mini-seal]
+opt-level = 3
 
 [profile.dev]
 debug = 1

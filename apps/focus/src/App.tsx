@@ -29,17 +29,17 @@ function setTitle(title: string): void {
 }
 
 const DIAL = 204, CX = DIAL / 2, R = 88, C = 2 * Math.PI * R;
-const TICKS = Array.from({ length: 12 }, (_, i) => i);
+const TICKS = Array.from({ length: 12 }, (_, i) => {
+  const a = (i / 12) * 2 * Math.PI, r1 = 94, r2 = 99;
+  return { x1: CX + r1 * Math.sin(a), y1: CX - r1 * Math.cos(a), x2: CX + r2 * Math.sin(a), y2: CX - r2 * Math.cos(a) };
+});
 
 function Dial(props: { fraction: number; time: string; caption: string; state: "idle" | "active" | "paused" }) {
   const f = Math.min(1, Math.max(0, props.fraction));
   return <div class={`dial ${props.state}`}>
     <svg viewBox={`0 0 ${DIAL} ${DIAL}`} aria-hidden="true" focusable="false">
       <g class="ticks">
-        {TICKS.map(i => {
-          const a = (i / 12) * 2 * Math.PI, r1 = 94, r2 = 99;
-          return <line x1={CX + r1 * Math.sin(a)} y1={CX - r1 * Math.cos(a)} x2={CX + r2 * Math.sin(a)} y2={CX - r2 * Math.cos(a)} />;
-        })}
+        {TICKS.map((t, i) => <line key={i} x1={t.x1} y1={t.y1} x2={t.x2} y2={t.y2} />)}
       </g>
       <circle class="track" cx={CX} cy={CX} r={R} />
       <circle class="arc" cx={CX} cy={CX} r={R} stroke-dasharray={`${C} ${C}`} stroke-dashoffset={C * (1 - f)} transform={`rotate(-90 ${CX} ${CX})`} />
@@ -51,6 +51,35 @@ function Dial(props: { fraction: number; time: string; caption: string; state: "
   </div>;
 }
 
+function TimerDial(props: {
+  paused: boolean;
+  deadline: number | undefined;
+  syncedAt: number;
+  remainingSeconds: number;
+  durationMin: number | undefined;
+  baseProgress: number;
+  onExpire: () => void;
+}) {
+  const [now, setNow] = useState(() => props.syncedAt);
+  useEffect(() => {
+    setNow(props.syncedAt);
+  }, [props.syncedAt]);
+  useEffect(() => {
+    if (props.paused || props.deadline === undefined) return;
+    // No ticks while the shell has this frame parked; showing it again redraws at once if a second has passed.
+    const stopTick = mini.activeInterval(() => setNow(Date.now()), 1000);
+    const settlement = setTimeout(() => { setNow(Date.now()); props.onExpire(); }, Math.max(0, props.deadline - Date.now()));
+    return () => { stopTick(); clearTimeout(settlement); };
+  }, [props.paused, props.deadline]);
+  const effectiveNow = Math.max(now, props.syncedAt);
+  const seconds = !props.paused && props.deadline !== undefined ? Math.max(0, Math.ceil((props.deadline - effectiveNow) / 1000)) : props.remainingSeconds;
+  const progress = !props.paused && props.durationMin ? Math.min(1, Math.max(0, 1 - seconds / (props.durationMin * 60))) : props.baseProgress;
+  return <>
+    <Dial state={props.paused ? "paused" : "active"} fraction={1 - progress} time={clock(seconds)} caption={props.paused ? "Paused" : "Remaining"} />
+    <progress class="sr-only" aria-label="Focus progress" value={progress} max={1} />
+  </>;
+}
+
 export function App() {
   const [state, setState] = useState<Status>(), [title, setTitleInput] = useState(""), [error, setError] = useState(""), [announcement, setAnnouncement] = useState("");
   const [presets, setPresets] = useState<Preset[]>([]), [presetTitle, setPresetTitle] = useState(""), [presetMinutes, setPresetMinutes] = useState("25");
@@ -58,11 +87,10 @@ export function App() {
   const [chosen, setChosen] = useState<number>();
   const workspace = useRef(mini.context?.workspace);
   const shell = inShell();
-  const [now, setNow] = useState(Date.now());
+  const [syncedAt, setSyncedAt] = useState(() => Date.now());
   const [deadline, setDeadline] = useState<number>();
   const invalidate = useRef<() => void>(() => {});
   const alive = useRef(true);
-  const shown = useRef(true);
   const generation = useRef(0);
   async function loadDigest() {
     const version = generation.current;
@@ -81,7 +109,7 @@ export function App() {
       if (!alive.current || version !== generation.current || at !== workspace.current || at !== mini.context?.workspace) return;
       const received = Date.now();
       setDeadline(s.status === "active" && s.remainingSeconds > 0 ? received + s.remainingSeconds * 1000 : undefined);
-      setNow(received);
+      setSyncedAt(received);
       setState(previous => {
         if (previous?.status === "active" && s.session?.status === "completed") {
           const line = s.lastDigest?.summary ?? "Your focus block is complete.";
@@ -125,26 +153,36 @@ export function App() {
   }
   useEffect(() => {
     alive.current = true;
-    let running = false, pending = false;
-    const request = () => {
-      pending = true;
+    let running = false, needStatus = false, needPresets = false, needDigests = false;
+    const request = (opts: { status?: boolean; presets?: boolean; digests?: boolean } = { status: true, presets: true, digests: true }) => {
+      if (opts.status) needStatus = true;
+      if (opts.presets) needPresets = true;
+      if (opts.digests) needDigests = true;
       if (running) return;
       running = true;
       queueMicrotask(async () => {
-        while (pending && alive.current) {
-          pending = false;
-          await Promise.all([refresh(), loadPresets(), loadDigest()]);
+        while ((needStatus || needPresets || needDigests) && alive.current) {
+          const tasks: Promise<void>[] = [];
+          if (needStatus) { needStatus = false; tasks.push(refresh()); }
+          if (needPresets) { needPresets = false; tasks.push(loadPresets()); }
+          if (needDigests) { needDigests = false; tasks.push(loadDigest()); }
+          await Promise.all(tasks);
         }
         running = false;
       });
     };
-    invalidate.current = request;
+    invalidate.current = () => request();
     const offStorage = mini.on("storage.changed", event => {
-      if (event.appId === "dev.mini.focus" && event.workspace === workspace.current && typeof event.key === "string" && (event.key === "focus.session" || event.key === "focus.digests" || event.key === "focus.presets" || event.key.startsWith("focus.count."))) request();
+      if (event.appId !== "dev.mini.focus" || event.workspace !== workspace.current || typeof event.key !== "string") return;
+      // The host sends events to a parked frame too. Nothing is read for one nobody sees: showing the app asks for everything again (the visibility handlers below).
+      if (mini.visible === false) return;
+      if (event.key === "focus.session" || event.key.startsWith("focus.count.")) request({ status: true });
+      else if (event.key === "focus.digests") request({ digests: true });
+      else if (event.key === "focus.presets") request({ presets: true });
     });
-    const offHello = mini.on("hello", request);
-    const offLag = mini.on("events.lagged", request);
-    const offVis = mini.on("visibility", (v: boolean) => { shown.current = v; if (v) request(); });
+    const offHello = mini.on("hello", () => request());
+    const offLag = mini.on("events.lagged", () => request());
+    const offVis = mini.on("visibility", (v: boolean) => { if (v) request(); });
     const offContext = mini.on("context", () => {
       if (workspace.current !== mini.context?.workspace) {
         workspace.current = mini.context?.workspace; generation.current++;
@@ -153,26 +191,20 @@ export function App() {
     });
     const onVisibility = () => { if (!document.hidden) request(); };
     document.addEventListener("visibilitychange", onVisibility);
-    const fallback = setInterval(() => { if (shown.current && !document.hidden) request(); }, 60_000);
+    // The safety-net poll keeps no timer while parked; the two visibility handlers above already ask again on show.
+    const stopFallback = mini.activeInterval(() => request(), 60_000, { resume: "never" });
     let midnight: ReturnType<typeof setTimeout>;
     const armMidnight = () => {
       const next = new Date(); next.setHours(24, 0, 0, 0);
       midnight = setTimeout(() => { request(); armMidnight(); }, next.getTime() - Date.now());
     };
     armMidnight(); request();
-    return () => { alive.current = false; invalidate.current = () => {}; offStorage(); offHello(); offLag(); offVis(); offContext(); document.removeEventListener("visibilitychange", onVisibility); clearInterval(fallback); clearTimeout(midnight); };
+    return () => { alive.current = false; invalidate.current = () => {}; offStorage(); offHello(); offLag(); offVis(); offContext(); document.removeEventListener("visibilitychange", onVisibility); stopFallback(); clearTimeout(midnight); };
   }, []);
-  useEffect(() => {
-    if (state?.status !== "active" || deadline === undefined) return;
-    const tick = setInterval(() => { if (shown.current && !document.hidden) setNow(Date.now()); }, 1000);
-    const settlement = setTimeout(() => { setNow(Date.now()); invalidate.current(); }, Math.max(0, deadline - Date.now()));
-    return () => { clearInterval(tick); clearTimeout(settlement); };
-  }, [state?.status, deadline]);
   const heading = focusTitle(state);
   useEffect(() => { setTitle(heading); }, [heading]);
 
-  const paused = state?.status === "paused", active = state?.status === "active" || paused, seconds = state?.status === "active" && deadline !== undefined ? Math.max(0, Math.ceil((deadline - now) / 1000)) : state?.remainingSeconds ?? 0;
-  const progress = state?.status === "active" && state.session?.durationMin ? Math.min(1, Math.max(0, 1 - seconds / (state.session.durationMin * 60))) : state?.progress ?? 0;
+  const paused = state?.status === "paused", active = state?.status === "active" || paused;
   const preferred = presets.findIndex(p => p.minutes === 25);
   const index = chosen !== undefined && chosen < presets.length ? chosen : preferred >= 0 ? preferred : 0;
   const preset = presets[index];
@@ -190,8 +222,15 @@ export function App() {
     <p class="sr-only" aria-live="polite">{announcement}</p>
     {active ? <section class="stage-card timer" data-mini-region="session" data-mini-region-label="Focus session" tabIndex={0} aria-label="Focus timer" onKeyDown={e => { if (e.code === "Space" && e.target === e.currentTarget) { e.preventDefault(); toggle(); } }}>
       <h2 class="intent">{state?.session?.title || "Focus block"}</h2>
-      <Dial state={paused ? "paused" : "active"} fraction={1 - progress} time={clock(seconds)} caption={paused ? "Paused" : "Remaining"} />
-      <progress class="sr-only" aria-label="Focus progress" value={progress} max={1} />
+      <TimerDial
+        paused={paused}
+        deadline={deadline}
+        syncedAt={syncedAt}
+        remainingSeconds={state?.remainingSeconds ?? 0}
+        durationMin={state?.session?.durationMin}
+        baseProgress={state?.progress ?? 0}
+        onExpire={() => invalidate.current()}
+      />
       <div class="actions">
         <button type="button" class="cta" onClick={toggle}><Icon name={paused ? "play" : "pause"} size={14} stroke={1.6} />{paused ? "Resume" : "Pause"}</button>
         <button type="button" class="sec-btn" onClick={() => void act("complete")}><Icon name="check" size={13} />Finish early</button>

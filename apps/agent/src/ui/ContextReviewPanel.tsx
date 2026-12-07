@@ -4,7 +4,10 @@
  * consumed record, never re-derived).
  */
 import { Button, ErrorNote, Pill } from "@mini/kit";
-import type { ConsumedContext, ContextItem, ContextItemKind, ContextProblem, LeftOutReason } from "../core/context-review";
+import { useEffect, useState } from "preact/hooks";
+import { attachmentKey, attachmentRevision, contextItemId,
+  type ConsumedContext, type ContextItem, type ContextItemKind, type ContextProblem, type LeftOutReason } from "../core/context-review";
+import { redactSecrets } from "../core/memory/safety";
 import type { DraftItemState } from "../core/context-preview";
 import type { Controller, UiState } from "./controller";
 
@@ -51,7 +54,42 @@ function destinationText(d: { provider?: string; model?: string; fallbackModel?:
   return d.fallbackModel ? `${main} (falls back to ${d.fallbackModel})` : main;
 }
 
-function ItemRow({ c, item, removed, state }: { c: Controller; item: ContextItem; removed: boolean; state?: DraftItemState }) {
+type CapturePreview = { revision: string; source: string; excerpt: string };
+
+function captureSource(url: string): string {
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === "http:" || parsed.protocol === "https:"
+      ? redactSecrets((parsed.host + parsed.pathname).slice(0, 240)).text : "";
+  } catch { return ""; }
+}
+
+function useCapturePreviews(review: UiState["contextReview"]) {
+  const [result, show] = useState<{ review: NonNullable<typeof review>; captures: Map<string, CapturePreview> }>();
+  useEffect(() => {
+    if (!review || (review.recheck && (review.recheck.scopeChanged || review.recheck.destinationChanged))) return;
+    let active = true;
+    const revisions = new Map(review.preview.items.map(item => [item.id, item.revision]));
+    const captures = review.attachments.map(async (a, i) => {
+      if (a.kind !== "page") return undefined;
+      const id = contextItemId("attachment", review.preview.scope, attachmentKey(a, i));
+      const revision = await attachmentRevision(a);
+      if (revision !== revisions.get(id)) return undefined;
+      const excerpt = redactSecrets(a.excerpt ?? "").text;
+      const source = a.url ? captureSource(a.url) : "";
+      return source || excerpt ? [id, { revision, source, excerpt }] as const : undefined;
+    });
+    void Promise.all(captures).then(rows => {
+      if (active) show({ review, captures: new Map(rows.filter(row => row !== undefined)) });
+    }).catch(() => { /* No matched preview is safer than showing unchecked text. */ });
+    return () => { active = false; };
+  }, [review]);
+  return result?.review === review ? result?.captures : undefined;
+}
+
+function ItemRow({ c, item, removed, state, capture }: {
+  c: Controller; item: ContextItem; removed: boolean; state?: DraftItemState; capture?: CapturePreview;
+}) {
   const bad = state && state !== "unchanged";
   const labelId = `ctx-review-${item.id.replace(/[^a-zA-Z0-9_-]/g, "_")}`;
   return (
@@ -67,6 +105,12 @@ function ItemRow({ c, item, removed, state }: { c: Controller; item: ContextItem
         <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>
           {item.reason} · revision <code>{item.revision.slice(0, 8)}</code> · {where(item.scope)}
         </div>
+        {!bad && capture?.revision === item.revision && <details style={{ marginBlockStart: 4 }}>
+          <summary>Captured page{capture.source ? `: ${capture.source}` : ""}</summary>
+          {capture.excerpt ? <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: 180, overflow: "auto" }}>
+            {capture.excerpt}
+          </pre> : <p>No excerpt was attached.</p>}
+        </details>}
       </div>
       <Button size="sm" kind="ghost" describedBy={labelId} pressed={removed} onClick={() => void c.toggleReviewItem(item.id)}>
         {removed ? "Put back" : "Remove"}
@@ -78,6 +122,7 @@ function ItemRow({ c, item, removed, state }: { c: Controller; item: ContextItem
 /** The review of what the next run will read, shown above the composer while a review is open. */
 export function ContextReviewPanel({ c, s, onLaunched }: { c: Controller; s: UiState; onLaunched?: (text: string) => void }) {
   const r = s.contextReview;
+  const captures = useCapturePreviews(r);
   if (!r) return null;
   const removed = new Set(r.removed);
   const rows = r.recheck
@@ -101,7 +146,7 @@ export function ContextReviewPanel({ c, s, onLaunched }: { c: Controller; s: UiS
       {rows.length === 0
         ? <p class="muted" style={{ margin: "6px 0" }}>This run reads nothing beyond your message.</p>
         : <ul aria-label="Items" style={{ listStyle: "none", margin: 0, padding: 0 }}>
-            {rows.map((x) => <ItemRow key={x.item.id} c={c} item={x.item} removed={x.removed} state={x.state} />)}
+            {rows.map((x) => <ItemRow key={x.item.id} c={c} item={x.item} removed={x.removed} state={x.state} capture={captures?.get(x.item.id)} />)}
           </ul>}
       {r.preview.denied.length > 0 && (
         <div style={{ marginTop: 6 }}>

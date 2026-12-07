@@ -21,6 +21,54 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 const EVENT_MEMORY: usize = 500;
+const REVIEWED_EVENT_ID_MAX_BYTES: usize = 128;
+const PREPARED_PREFIX: &str = "idp_review_";
+const PREPARE_WINDOW_MS: i64 = 2 * 60 * 1000;
+const MAX_ACTIVE_PREPARATIONS: usize = 128;
+const PREPARATION_HISTORY_MS: i64 = 24 * 60 * 60 * 1000;
+const MAX_RETAINED_PREPARATIONS: usize = 512;
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PreparedApply {
+    actor: String,
+    event_id: String,
+    review_binding: String,
+    expires_at: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    closed_at: Option<i64>,
+}
+
+impl PreparedApply {
+    fn active(&self, now: i64) -> bool {
+        self.closed_at.is_none() && self.expires_at > now
+    }
+
+    fn retained(&self, now: i64) -> bool {
+        now < self.expires_at.max(self.closed_at.unwrap_or(0)).saturating_add(PREPARATION_HISTORY_MS)
+    }
+
+    fn status(&self, now: i64) -> Value {
+        let state = if self.closed_at.is_some() { "closed" }
+            else if self.active(now) { "prepared" }
+            else { "window-elapsed" };
+        json!({"eventId":self.event_id,"reviewBinding":self.review_binding,
+            "expiresAt":self.expires_at,"state":state,"closedAt":self.closed_at})
+    }
+}
+
+#[derive(PartialEq, Eq)]
+enum ApplyMode { Provider, Reviewed, Prepared }
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ReviewedApplyReceipt {
+    actor: String,
+    event_id: String,
+    review_binding: String,
+    recorded_at: i64,
+}
+
 
 /// Provider group name to the subjects in it.
 type Groups = BTreeMap<String, Vec<String>>;
@@ -336,30 +384,211 @@ fn outage() -> Value {
     })
 }
 
+/// Bind both the submitted snapshot and normalized membership effects to this administrator.
+fn review_binding(org: &Org, user: &User, groups: &Groups, p: &Plan) -> String {
+    hash_token(&json!(["idp-reviewed-snapshot-v1", org.id, user.id, groups, plan_json(p), p.next_grants]).to_string())
+}
+
 /// `POST …/idp/preview {groups}`: what a reconcile would do. Writes nothing.
 pub fn preview(tx: &mut dyn Tx, user: &User, org_key: &str, body: Value) -> MiniResult<Value> {
     let (org, groups) = snapshot(tx, user, org_key, &body)?;
     let Some(groups) = groups else {
         return Ok(outage());
     };
-    let mut v = plan_json(&plan(tx, &org, &groups)?);
+    let planned = plan(tx, &org, &groups)?;
+    let mut v = plan_json(&planned);
     v["applied"] = json!(false);
+    v["reviewBinding"] = json!(review_binding(&org, user, &groups, &planned));
+    v["preparedApply"] = json!(true);
     Ok(v)
 }
 
 /// `POST …/idp/apply {eventId, groups}`: reconciles workspace access to the snapshot.
 pub fn apply(tx: &mut dyn Tx, user: &User, org_key: &str, body: Value) -> MiniResult<Value> {
+    apply_snapshot(tx, user, org_key, &body, ApplyMode::Provider)
+}
+
+/// Interactive apply has a distinct route; an older Portal cannot silently ignore a review binding.
+pub fn apply_reviewed(tx: &mut dyn Tx, user: &User, org_key: &str, body: Value) -> MiniResult<Value> {
+    apply_snapshot(tx, user, org_key, &body, ApplyMode::Reviewed)
+}
+
+fn exact_review_binding(body: &Value) -> MiniResult<&str> {
+    body.get("reviewBinding").and_then(Value::as_str)
+        .filter(|s| s.len() == 64 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
+        .ok_or_else(|| MiniError::invalid("Preview and review the exact group snapshot before applying it."))
+}
+
+fn changed_review() -> MiniError {
+    conflict("The group snapshot's impact changed. Preview it again before applying.")
+        .with_detail(json!({"reason":"idp_review_changed"}))
+}
+
+pub fn prepare_reviewed(tx: &mut dyn Tx, user: &User, org_key: &str, body: Value) -> MiniResult<Value> {
     let (org, groups) = snapshot(tx, user, org_key, &body)?;
+    let groups = groups.ok_or_else(|| MiniError::invalid("Group data is missing. Get a current snapshot before preparing."))?;
+    let binding = exact_review_binding(&body)?;
+    if binding != review_binding(&org, user, &groups, &plan(tx, &org, &groups)?) {
+        return Err(changed_review());
+    }
+    let now = now_ms();
+    let mut active: Vec<PreparedApply> = load(tx, "reviewed_preparations", &org.id)?;
+    active.retain(|r| r.retained(now));
+    let address = |r: &PreparedApply| json!({
+        "eventId": r.event_id, "reviewBinding": r.review_binding, "expiresAt": r.expires_at,
+    });
+    if let Some(existing) = active.iter().find(|r| r.actor == user.id && r.active(now)) {
+        if existing.review_binding != binding {
+            return Err(conflict("An earlier reviewed group application is still prepared. Check it before preparing another."));
+        }
+        // The same review returns its original address and deadline, not a renewed hold.
+        return Ok(address(existing));
+    }
+    if active.iter().filter(|r| r.active(now)).count() >= MAX_ACTIVE_PREPARATIONS {
+        return Err(conflict("Too many reviewed group applications are prepared. Check after an earlier one expires."));
+    }
+    if active.len() >= MAX_RETAINED_PREPARATIONS {
+        return Err(conflict("Too many recent preparations. Check after the retained history expires."));
+    }
+    let next = PreparedApply {
+        actor: user.id.clone(),
+        event_id: new_id("idp_review"),
+        review_binding: binding.to_owned(),
+        expires_at: now + PREPARE_WINDOW_MS,
+        closed_at: None,
+    };
+    let result = address(&next);
+    active.push(next);
+    save(tx, "reviewed_preparations", &org.id, &active)?;
+    Ok(result)
+}
+
+pub fn commit_reviewed(tx: &mut dyn Tx, user: &User, org_key: &str, body: Value) -> MiniResult<Value> {
+    apply_snapshot(tx, user, org_key, &body, ApplyMode::Prepared)
+}
+
+fn recorded_apply(tx: &mut dyn Tx, actor: &str, org: &str, event_id: &str) -> MiniResult<Option<ReviewedApplyReceipt>> {
+    let events: Vec<String> = load(tx, "events", org)?;
+    if !events.iter().any(|id| id == event_id) {
+        return Ok(None);
+    }
+    Ok(load::<ReviewedApplyReceipt>(tx, "reviewed_receipts", org)?
+        .into_iter().find(|r| r.actor == actor && r.event_id == event_id))
+}
+fn receipt_json(receipt: &ReviewedApplyReceipt) -> Value {
+    json!({"eventId":receipt.event_id,"reviewBinding":receipt.review_binding,"recordedAt":receipt.recorded_at})
+}
+
+fn find_preparation(actor: &str, event_id: &str, now: i64, records: &[PreparedApply]) -> MiniResult<usize> {
+    records.iter().position(|r| r.actor == actor && r.event_id == event_id && r.retained(now))
+        .ok_or_else(|| MiniError::not_found("No matching reviewed group preparation is recorded."))
+}
+
+/// Report a historical apply without reading the snapshot, recalculating roles, or attempting the write again.
+pub fn reviewed_apply_receipt(tx: &mut dyn Tx, user: &User, org_key: &str, event_id: &str) -> MiniResult<Value> {
+    let org = find_org(tx, org_key)?;
+    perm::require(tx, user, Perm::ManageMembers, &Target::Org(org.id.clone()))?;
+    recorded_apply(tx, &user.id, &org.id, event_id)?.map(|r| receipt_json(&r))
+        .ok_or_else(|| MiniError::not_found("No matching reviewed group application is recorded."))
+}
+
+pub fn prepared_status(tx: &mut dyn Tx, user: &User, org_key: &str, event_id: &str) -> MiniResult<Value> {
+    let org = find_org(tx, org_key)?;
+    perm::require(tx, user, Perm::ManageMembers, &Target::Org(org.id.clone()))?;
+    if event_id.starts_with(PREPARED_PREFIX) {
+        if let Some(receipt) = recorded_apply(tx, &user.id, &org.id, event_id)? {
+            let mut view = receipt_json(&receipt);
+            view["state"] = json!("applied");
+            return Ok(view);
+        }
+    }
+    let records: Vec<PreparedApply> = load(tx, "reviewed_preparations", &org.id)?;
+    let now = now_ms();
+    let i = find_preparation(&user.id, event_id, now, &records)?;
+    Ok(records[i].status(now))
+}
+
+pub fn close_prepared(tx: &mut dyn Tx, user: &User, org_key: &str, event_id: &str, body: Value) -> MiniResult<Value> {
+    let org = find_org(tx, org_key)?;
+    perm::require(tx, user, Perm::ManageMembers, &Target::Org(org.id.clone()))?;
+    let binding = exact_review_binding(&body)?;
+    if event_id.starts_with(PREPARED_PREFIX) {
+        if let Some(receipt) = recorded_apply(tx, &user.id, &org.id, event_id)? {
+            if receipt.review_binding != binding {
+                return Err(changed_review());
+            }
+            let mut view = receipt_json(&receipt);
+            view["state"] = json!("applied");
+            return Ok(view);
+        }
+    }
+    let now = now_ms();
+    let mut records: Vec<PreparedApply> = load(tx, "reviewed_preparations", &org.id)?;
+    let i = find_preparation(&user.id, event_id, now, &records)?;
+    let current = &mut records[i];
+    if current.review_binding != binding {
+        return Err(changed_review());
+    }
+    if current.active(now) {
+        return Err(conflict("The reviewed group preparation can still be submitted. Check again after its deadline."));
+    }
+    if current.closed_at.is_some() {
+        return Ok(current.status(now));
+    }
+    current.closed_at = Some(now);
+    let view = current.status(now);
+    save(tx, "reviewed_preparations", &org.id, &records)?;
+    Ok(view)
+}
+
+fn apply_snapshot(tx: &mut dyn Tx, user: &User, org_key: &str, body: &Value, mode: ApplyMode) -> MiniResult<Value> {
+    let (org, groups) = snapshot(tx, user, org_key, body)?;
+    let reviewed = mode != ApplyMode::Provider;
+    let binding = reviewed.then(|| exact_review_binding(body)).transpose()?;
     let event_id = body.get("eventId").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty());
     let event_id = event_id.ok_or_else(|| MiniError::invalid("eventId is required, so a replayed event can be recognised."))?;
+    if reviewed && event_id.len() > REVIEWED_EVENT_ID_MAX_BYTES {
+        return Err(MiniError::invalid("A reviewed group event ID is at most 128 bytes."));
+    }
+    if event_id.starts_with(PREPARED_PREFIX) != (mode == ApplyMode::Prepared) {
+        return Err(MiniError::invalid("A prepared event ID can only be used on the prepared commit route."));
+    }
+    let prepared = if mode == ApplyMode::Prepared {
+        let active: Vec<PreparedApply> = load(tx, "reviewed_preparations", &org.id)?;
+        let now = now_ms();
+        let r = &active[find_preparation(&user.id, event_id, now, &active)?];
+        if r.closed_at.is_some() {
+            return Err(conflict("The reviewed group preparation was closed.")
+                .with_detail(json!({"reason":"idp_preparation_closed"})));
+        }
+        if !r.active(now) {
+            return Err(conflict("The reviewed group preparation expired.")
+                .with_detail(json!({"reason":"idp_preparation_expired"})));
+        }
+        if binding != Some(r.review_binding.as_str()) {
+            return Err(changed_review());
+        }
+        Some(active)
+    } else {
+        None
+    };
     let mut events: Vec<String> = load(tx, "events", &org.id)?;
     if events.iter().any(|e| e == event_id) {
+        if reviewed {
+            return Err(conflict("That group event ID is already in use. Check the current membership before applying again."));
+        }
         return Ok(json!({"applied": false, "duplicate": true, "reason": "This event was already applied; nothing changed."}));
     }
     let Some(groups) = groups else {
+        if reviewed {
+            return Err(MiniError::invalid("Group data is missing. Get a current snapshot before applying."));
+        }
         return Ok(outage());
     };
     let p = plan(tx, &org, &groups)?;
+    if binding.is_some_and(|binding| binding != review_binding(&org, user, &groups, &p)) {
+        return Err(changed_review());
+    }
     for c in p.gains.iter().chain(&p.changes) {
         let role = c.to.as_deref().unwrap_or_default();
         tx.set_scope_member(MemberScope::Workspace, &c.workspace_id, &c.user_id, role)?;
@@ -380,11 +609,33 @@ pub fn apply(tx: &mut dyn Tx, user: &User, org_key: &str, body: Value) -> MiniRe
     }
     let next: Vec<Grant> = p.next_grants.iter().cloned().collect();
     save(tx, "managed", &org.id, &next)?;
+    // Receipts share the replay window. Applying again after expiry cannot inherit old evidence.
     events.push(event_id.to_string());
-    if events.len() > EVENT_MEMORY {
+    let evicted = events.len() > EVENT_MEMORY;
+    if evicted {
         events.drain(..events.len() - EVENT_MEMORY);
     }
+    if binding.is_some() || evicted {
+        let mut receipts: Vec<ReviewedApplyReceipt> = load(tx, "reviewed_receipts", &org.id)?;
+        let previous_len = receipts.len();
+        receipts.retain(|r| r.event_id != event_id && events.contains(&r.event_id));
+        if let Some(binding) = binding {
+            receipts.push(ReviewedApplyReceipt {
+                actor: user.id.clone(),
+                event_id: event_id.to_owned(),
+                review_binding: binding.to_owned(),
+                recorded_at: now_ms(),
+            });
+        }
+        if binding.is_some() || receipts.len() != previous_len {
+            save(tx, "reviewed_receipts", &org.id, &receipts)?;
+        }
+    }
     save(tx, "events", &org.id, &events)?;
+    if let Some(mut active) = prepared {
+        active.retain(|r| r.event_id != event_id);
+        save(tx, "reviewed_preparations", &org.id, &active)?;
+    }
     let mut v = plan_json(&p);
     v["applied"] = json!(true);
     v["duplicate"] = json!(false);

@@ -42,12 +42,13 @@ export function Dock(p: DockProps) {
   const top = shown[0];
   const rest = shown.slice(1);
 
-  useEffect(() => {
-    if (!needsTick(all)) { setNow(Date.now()); return; }
-    const t = setInterval(() => setNow(Date.now()), 1000);
-    setNow(Date.now());
-    return () => clearInterval(t);
-  }, [all]);
+  // `visible` turns false while the voice surface hides the dock (its `hidden` wrapper takes this box away; the ResizeObserver
+  // below sees it). The clock ticks only while something on screen counts time, and is armed on that boolean, not on every new
+  // list: a list change refreshes `now` once, and showing the dock again refreshes it at once (`immediate`).
+  const [visible, setVisible] = useState(true);
+  const tick = visible && needsTick(all);
+  useEffect(() => { setNow(Date.now()); }, [all]);
+  useEffect(() => (tick ? mini.activeInterval(() => setNow(Date.now()), 1000, { immediate: true, resume: "always" }) : undefined), [tick]);
   useEffect(() => { p.collapse.current = () => setOpen(false); return () => { p.collapse.current = null; }; }, []);
   useEffect(() => { if (!all.length) setOpen(false); }, [all.length]);
   // The card is a dialog: Escape closes it (a click outside is the shell's `island.collapse`). A layout effect, so the key is
@@ -67,6 +68,7 @@ export function Dock(p: DockProps) {
     let raf = 0, last = "";
     const report = () => {
       raf = 0;
+      setVisible(el.getClientRects().length > 0);
       const r = el.getBoundingClientRect();
       const sz = empty ? { w: 0, h: 0 } : dockSize(open ? Math.max(r.width, DOCK.cardW) : r.width, r.height);
       const key = `${sz.w}x${sz.h}`;

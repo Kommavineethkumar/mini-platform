@@ -30,9 +30,13 @@ mod agentops;
 mod automation;
 mod interaction;
 mod downloads;
+pub mod frame_wire;
 mod media;
+mod scroll;
 #[cfg(test)]
 mod lifecycle_tests;
+pub(super) use scroll::ScrollPhase;
+use scroll::{Scroll, StreamSpec};
 pub(super) use interaction::coordinate;
 
 pub use automation::{FilePicker, PickRequest};
@@ -42,6 +46,8 @@ pub const MAX_TOTAL: usize = 64;
 /// Unacknowledged frames per page before the engine is paused.
 pub const FRAME_WINDOW: u64 = 2;
 pub const IDLE_DEFAULT: Duration = Duration::from_secs(300);
+/// Most pixels per CSS pixel a page renders and streams at, whatever the display reports.
+pub const MAX_STREAM_SCALE: f64 = 2.0;
 const STOP_GRACE: Duration = Duration::from_secs(3);
 const MAX_INPUT_EVENTS: usize = 512;
 pub const ID_PREFIX: &str = "cr_";
@@ -170,8 +176,12 @@ struct Tab {
     /// frames in flight, so more than one can be held; each is acked once the app catches up.
     held_ack: Vec<Value>,
     main_frame: Option<String>,
-    /// The frame size the running screencast was started with (`None` when not streaming).
-    streaming: Option<(u32, u32)>,
+    /// The size and quality the running screencast was started with (`None` when not streaming).
+    streaming: Option<StreamSpec>,
+    /// Whether the person is scrolling the page (it streams cheaper frames meanwhile), see [`scroll`].
+    scroll: Scroll,
+    /// The task that ends a scroll whose `end` never came, see [`Chromium::watch_scroll`]. One per page.
+    scroll_watch: Option<tokio::task::AbortHandle>,
     /// True while a stream is being restarted: frames still in flight from the old stream are
     /// acked and dropped, so they neither reach the app nor use up the new stream's ack window.
     restarting: bool,
@@ -249,6 +259,13 @@ impl Shot {
 }
 
 impl Tab {
+    /// What the screencast should run at: the page's visible CSS box × its display scale, the scale capped at
+    /// [`MAX_STREAM_SCALE`] (a 3x phone panel would otherwise encode 9 pixels per CSS pixel), at the page's quality; less
+    /// of both while the page is scrolled ([`StreamSpec::of`]).
+    fn stream_spec(&self) -> StreamSpec {
+        StreamSpec::of(self.width, self.height, self.scale, self.quality, self.scroll.active())
+    }
+
     /// A new frame stream starts (a restart, a hide, an adoption): a fresh ack window, and nothing that belonged to the
     /// old stream's frames carries over.
     fn new_stream(&mut self) {
@@ -343,6 +360,8 @@ pub struct Chromium {
     /// Why the last start of each pack's browser failed (cleared by the next start that works): `{message, cause, at}`.
     /// Settings shows it on the engine's row, so an engine that cannot start is never just a page that does not open.
     start_errors: Mutex<HashMap<String, Value>>,
+    /// The desktop app is in the foreground ([`Chromium::set_foreground`]): personal browsers with no pages are kept.
+    foreground: AtomicBool,
 }
 
 fn upstream(msg: impl Into<String>) -> MiniError {
@@ -612,7 +631,7 @@ impl Chromium {
                 super::kill_group(pid, true);
                 let _ = child.kill().await;
                 if store == Store::Private {
-                    let _ = std::fs::remove_dir_all(&user_data);
+                    let _ = super::remove_tree(user_data).await;
                 }
                 return Err(launchcheck::start_error(&issue, code, signal, &log, os));
             }
@@ -689,7 +708,7 @@ impl Chromium {
                 let _ = child.wait().await;
                 let _ = done_tx.send(true);
                 if b2.store == Store::Private {
-                    let _ = std::fs::remove_dir_all(&b2.user_data);
+                    let _ = super::remove_tree(b2.user_data.clone()).await;
                 }
                 if let Some(me) = me.upgrade() {
                     me.forget_browser(&b2);
@@ -767,11 +786,16 @@ impl Chromium {
             self.stop_browser(&b, false).await;
         }
         let dir = pack_root.join("profiles").join(store.as_str());
-        if !dir.exists() {
-            return Ok(false);
-        }
-        std::fs::remove_dir_all(&dir).map_err(|e| MiniError::internal(format!("could not delete the project profile: {e}")))?;
-        Ok(true)
+        // A browser profile is thousands of files: delete it off the async workers.
+        tokio::task::spawn_blocking(move || {
+            if !dir.exists() {
+                return Ok(false);
+            }
+            std::fs::remove_dir_all(&dir).map_err(|e| MiniError::internal(format!("could not delete the project profile: {e}")))?;
+            Ok(true)
+        })
+        .await
+        .map_err(|e| MiniError::internal(format!("could not delete the project profile: {e}")))?
     }
 
     pub async fn stop_all(&self) {
@@ -791,9 +815,29 @@ impl Chromium {
         }
     }
 
-    /// Stop browsers that have had no pages for the idle time.
+    /// Start `launch`'s personal browser before its first page, so that page opens without a cold start. Opens no page;
+    /// a browser already running is only touched (its idle clock starts over). Meant to run once the shell is idle, never
+    /// on the startup path.
+    pub async fn prewarm(self: &Arc<Self>, launch: &Launch) -> MiniResult<()> {
+        self.browser(launch, Store::Personal).await?.touch();
+        Ok(())
+    }
+
+    /// The desktop app came to the foreground (`true`) or went to the background. In the foreground a personal browser
+    /// with no pages is kept running; in the background [`Chromium::reap_idle`] stops it after the idle time, counted
+    /// from the moment the app left the foreground.
+    pub fn set_foreground(&self, foreground: bool) {
+        if self.foreground.swap(foreground, Ordering::SeqCst) && !foreground {
+            for b in self.browsers.lock().unwrap().values() {
+                b.touch();
+            }
+        }
+    }
+
+    /// Stop browsers that have had no pages for the idle time (personal ones only while the app is in the background).
     pub async fn reap_idle(&self) -> usize {
         let idle = self.idle();
+        let keep_personal = self.foreground.load(Ordering::SeqCst);
         // Choose and mark under the tabs lock: `open_tab` registers a page under it and refuses a stopping browser.
         let list: Vec<Arc<Browser>> = {
             let tabs = self.tabs.lock().unwrap();
@@ -803,6 +847,7 @@ impl Chromium {
                 .lock()
                 .unwrap()
                 .iter()
+                .filter(|(k, _)| !(keep_personal && k.1 == Store::Personal))
                 .filter(|(k, b)| !busy.contains(k) && !b.stopping() && b.last_used.lock().unwrap().elapsed() >= idle)
                 .map(|(_, b)| b.clone())
                 .collect();
@@ -1072,6 +1117,8 @@ impl Chromium {
                         held_ack: Vec::new(),
                         main_frame: None,
                         streaming: None,
+                        scroll: Scroll::default(),
+                        scroll_watch: None,
                         restarting: false,
                         auto: Arc::new(PageAuto::new(&nonce)),
                     },
@@ -1207,14 +1254,12 @@ impl Chromium {
         Ok(())
     }
 
-    /// Start the frame stream, or restart it when the size changed. `force` restarts it anyway
-    /// (an explicit `show`: a fresh stream with a fresh ack window).
+    /// Start the frame stream, or restart it when its size or quality changed (a resize, a scroll's start or end).
+    /// `force` restarts it anyway (an explicit `show`: a fresh stream with a fresh ack window). Called under the stream lock.
     async fn start_screencast(self: &Arc<Self>, id: &str, force: bool) -> MiniResult<()> {
         let t = self.tabs.lock().unwrap().get_mut(id).and_then(|t| {
-            let w = (t.width as f64 * t.scale).round() as u32;
-            let h = (t.height as f64 * t.scale).round() as u32;
-            // Already streaming at this size: nothing to do (and the ack window stays as it is).
-            if !force && t.streaming == Some((w, h)) {
+            // Already streaming as it should: nothing to do (and the ack window stays as it is).
+            if !force && t.streaming == Some(t.stream_spec()) {
                 return None;
             }
             t.streaming = None;
@@ -1224,26 +1269,18 @@ impl Chromium {
         });
         let Some(t) = t else { return Ok(()) };
         let b = self.browser_of(&t)?;
-        let w = (t.width as f64 * t.scale).round() as u32;
-        let h = (t.height as f64 * t.scale).round() as u32;
+        let spec = t.stream_spec();
         // Stop even after a failed/cancelled start, when host bookkeeping may no longer reflect Chrome's stream.
         let started = async {
             b.cdp.send("Page.stopScreencast", json!({}), Some(&t.session)).await?;
-            b
-            .cdp
-            .send(
-                "Page.startScreencast",
-                json!({ "format": "jpeg", "quality": t.quality, "maxWidth": w.max(1), "maxHeight": h.max(1), "everyNthFrame": 1 }),
-                Some(&t.session),
-            )
-            .await
+            b.cdp.send("Page.startScreencast", spec.screencast_params(), Some(&t.session)).await
         }.await;
         // Messages on the CDP socket are ordered: every frame of the old stream came before this reply.
         if let Some(tab) = self.tabs.lock().unwrap().get_mut(id) {
             tab.stream_started_at = Instant::now();
             tab.restarting = false;
             tab.acked = tab.seq;
-            tab.streaming = started.as_ref().ok().map(|_| (w, h));
+            tab.streaming = started.as_ref().ok().map(|_| spec);
         }
         started?;
         self.resting_frame(id);
@@ -1265,6 +1302,9 @@ impl Chromium {
                 t.new_stream();
                 if let Some(job) = t.resting.take() { job.abort(); }
                 t.streaming = None;
+                // A hidden page is not being scrolled: it comes back at full quality.
+                t.scroll.reset();
+                if let Some(job) = t.scroll_watch.take() { job.abort(); }
             }
         }
         if visible {
@@ -1396,7 +1436,9 @@ impl Chromium {
         Ok(())
     }
 
-    pub async fn input(self: &Arc<Self>, id: &str, app: &str, who: Acting<'_>, events: &[Value]) -> MiniResult<usize> {
+    /// Forwards the person's `events` to the page, in order. `scroll` marks the start or end of a scroll gesture: the page
+    /// streams cheaper frames in between (see [`scroll`]).
+    pub(crate) async fn input(self: &Arc<Self>, id: &str, app: &str, who: Acting<'_>, events: &[Value], scroll: Option<ScrollPhase>) -> MiniResult<usize> {
         if events.len() > MAX_INPUT_EVENTS {
             return Err(MiniError::invalid(format!("At most {MAX_INPUT_EVENTS} input events at a time.")));
         }
@@ -1413,6 +1455,8 @@ impl Chromium {
         let (t, b, guard) = self.act_lock(id, app, ticket).await?;
         let last = issue_cmds(&t, &b, cmds)?;
         drop(guard);
+        // After the events went out: a scroll's first step is not held up by the stream restart its start asks for.
+        self.note_scroll(id, scroll, events.iter().any(|e| e["type"] == "wheel"));
         if let Some(last) = last {
             wait_guarded(&t, last).await?;
         }
@@ -1429,6 +1473,77 @@ impl Chromium {
 
     pub(super) fn later_title(self: &Arc<Self>, id: &str) {
         self.later_title_at(id, &[120, 500]);
+    }
+
+    /// Records one `input` call's part in a scroll gesture ([`Scroll::note`]); when scrolling began or ended, the stream
+    /// is brought in line ([`Chromium::sync_stream`]). A gesture in progress is watched for an `end` that never comes.
+    fn note_scroll(self: &Arc<Self>, id: &str, phase: Option<ScrollPhase>, wheel: bool) {
+        if phase.is_none() && !wheel {
+            return;
+        }
+        let (changed, watch) = {
+            let mut tabs = self.tabs.lock().unwrap();
+            let Some(t) = tabs.get_mut(id) else { return };
+            // A hidden page streams nothing, so there is nothing to make cheaper (and `show` starts it at full quality).
+            if !t.visible {
+                return;
+            }
+            let changed = t.scroll.note(phase, wheel, Instant::now());
+            (changed, t.scroll.active() && !t.scroll_watch.as_ref().is_some_and(|job| !job.is_finished()))
+        };
+        if watch {
+            self.watch_scroll(id);
+        }
+        if changed {
+            self.sync_stream(id);
+        }
+    }
+
+    /// Ends the page's scroll gesture when its lease runs out ([`scroll::SCROLL_LEASE`]): the Browser that started it
+    /// closed the pane or went away before saying it ended. The task follows renewals, ends with the gesture or the page,
+    /// and holds the browser weakly.
+    fn watch_scroll(self: &Arc<Self>, id: &str) {
+        let (me, owned) = (Arc::downgrade(self), id.to_string());
+        let job = tokio::spawn(async move {
+            loop {
+                let until = {
+                    let Some(me) = me.upgrade() else { return };
+                    let Some(until) = me.tabs.lock().unwrap().get(&owned).and_then(|t| t.scroll.lease_end()) else { return };
+                    until
+                };
+                tokio::time::sleep_until(tokio::time::Instant::from_std(until)).await;
+                let Some(me) = me.upgrade() else { return };
+                let expired = me.tabs.lock().unwrap().get_mut(&owned).is_some_and(|t| t.scroll.expire(Instant::now()));
+                if expired {
+                    tracing::debug!(page = %owned, "a scroll gesture ended without its end");
+                    me.sync_stream(&owned);
+                    return;
+                }
+            }
+        });
+        if let Some(t) = self.tabs.lock().unwrap().get_mut(id) {
+            if let Some(old) = t.scroll_watch.replace(job.abort_handle()) {
+                old.abort();
+            }
+        }
+    }
+
+    /// Restarts a shown page's stream if it no longer runs as it should ([`Tab::stream_spec`]), under the stream lock.
+    /// Spawned, so the `input` call that asked for it is not held up by the restart. Restarts asked in quick succession
+    /// (a scroll's start and end) are each decided by the state when their turn comes, so the last one always wins.
+    fn sync_stream(self: &Arc<Self>, id: &str) {
+        let (me, owned) = (Arc::downgrade(self), id.to_string());
+        tokio::spawn(async move {
+            let Some(me) = me.upgrade() else { return };
+            let Some(lock) = me.tabs.lock().unwrap().get(&owned).map(|t| t.stream_lock.clone()) else { return };
+            let _guard = lock.lock().await;
+            if !me.tabs.lock().unwrap().get(&owned).is_some_and(|t| t.visible) {
+                return;
+            }
+            if let Err(e) = me.start_screencast(&owned, false).await {
+                tracing::debug!(page = %owned, "the frame stream did not follow the scroll: {}", e.message);
+            }
+        });
     }
 
     /// A script of the app's own ran in the page (`eval`) and may have set its title. Headless Chromium does not always announce
@@ -1525,7 +1640,7 @@ impl Chromium {
                 if !ack_now {
                     t.held_ack.push(frame_sid.clone());
                 }
-                Fate::Send { seq: t.seq, generation: t.generation, ack_now, scale: t.scale }
+                Fate::Send { seq: t.seq, generation: t.generation, ack_now, scale: stream_scale(t.scale) }
             }
         };
         let ack_now = match &fate {
@@ -1787,8 +1902,13 @@ pub fn frame_geometry(b64: &str, device_w: Option<f64>, device_h: Option<f64>, a
 }
 
 
+/// The scale a page renders and streams at: the display's, capped at [`MAX_STREAM_SCALE`].
+fn stream_scale(scale: f64) -> f64 {
+    scale.min(MAX_STREAM_SCALE)
+}
+
 fn metrics(size: (u32, u32), scale: f64) -> Value {
-    json!({ "width": size.0, "height": size.1, "deviceScaleFactor": scale, "mobile": false })
+    json!({ "width": size.0, "height": size.1, "deviceScaleFactor": stream_scale(scale), "mobile": false })
 }
 
 fn needs_no_sandbox() -> bool {

@@ -49,3 +49,17 @@ A host that cannot list models fails the run.
 Each target that runs gets the shared scenarios. The four fault scenarios cannot be produced on demand through a real provider, so they are skipped as offline only, as in the other live runs. Negative controls need a model that lies on cue. They run only against the scripted replay provider that `HARNESS_EVAL_REPLAY_PROVIDER` names. The test writes the shared scripts to `HARNESS_EVAL_REPLAY_FIXTURE` for that provider to serve. Every control must be rejected. The report uses `renderHostSection` in `gate-report.ts`. It has one row per target (model key, provider kind, result or skip reason), then the shared matrix: run status, stop reason, tool calls attempted/completed, model calls, usage, latency and commit. Usage is `reported` when every model call reported it, `partial` (a lower bound) when only some did, and `unknown` when none did. It is never 0. The host fills in zeros when a provider sends no usage, and those zeros are counted as missing.
 
 `node apps/agent/test/e2e/host-harness.e2e.mjs` proves this against a real `mini serve --dev` on a throwaway profile. Its providers are two scripted local providers (`e2e/harness-mock-model.mjs`, which replays the shared fixture; one sends no usage), an unreachable provider and an ACP stub. It needs `pnpm -C apps/agent build` and `cargo build -p mini` first.
+
+## Paired team rehearsal (Prompt 62)
+
+From the repo root:
+
+```sh
+SHADOW_EVAL_REPORT=1 pnpm -C apps/agent exec vitest run test/harness-eval/shadow-comparison.test.ts
+```
+
+The report compares named synthetic strategies against the same frozen release and operations cases. The default candidate answers sooner but misses the release evidence. Operations reports both denied writes and missing usage rather than treating missing usage as zero. To compare two wire adapters instead, set `SHADOW_EVAL_CANDIDATE=codex-wire`; both adapters replay scripts without contacting providers. Exact lane settings and the fixture digest are shown with each result. No average can hide a team failure. Replay timing measures the local test only, not provider performance.
+
+Only the listed fixture profiles are accepted. This rehearsal cannot change policies, publish, promote or touch team records. The report command is diagnostic: a completed test run can show a rejected candidate. Portal service-owner controls and production model comparisons are not part of this rehearsal.
+
+To preview the same offline result in Portal, add `SHADOW_EVAL_JSON_PATH=/absolute/new/report.json` to the command. Give it a new path; the output will not overwrite an existing file. In Portal, an owner or admin can open **AI Gateway → Agent strategy rehearsal → Open rehearsal file**. The preview shows each lane’s recorded adapter, strategy and limits. It refuses a file with missing or inconsistent settings rather than showing scores under the wrong label. This is a local preview, not a signed release decision. The file is never stored in Portal; billed spend stays unknown.

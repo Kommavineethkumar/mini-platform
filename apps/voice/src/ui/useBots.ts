@@ -12,6 +12,8 @@ export interface Bots {
   setTarget(id: string): void;
 }
 
+const REFRESH_COOLDOWN_MS = 300;
+
 /** `shown` adds a wake-up of its own (the shell showing a parked view); it returns its unsubscribe. */
 export function useBots(platform: Pick<Platform, "bots" | "target" | "botPictures">, shown?: (fn: () => void) => () => void): Bots {
   const [bots, setBots] = useState<BotTarget[]>([]);
@@ -21,7 +23,11 @@ export function useBots(platform: Pick<Platform, "bots" | "target" | "botPicture
   useEffect(() => {
     let live = true;
     let latest = 0;
-    const refresh = () => {
+    let lastAt = -Infinity;
+    const refresh = (force = false) => {
+      const now = Date.now();
+      if (!force && now - lastAt < REFRESH_COOLDOWN_MS) return;
+      lastAt = now;
       const mine = ++latest;
       void Promise.all([platform.bots?.().catch(() => []) ?? [], platform.target?.().catch(() => "") ?? ""]).then(([rows, id]) => {
         if (!live || mine !== latest) return; // an older look that answered late
@@ -35,14 +41,15 @@ export function useBots(platform: Pick<Platform, "bots" | "target" | "botPicture
         });
       });
     };
-    const onVisible = () => { if (document.visibilityState !== "hidden") refresh(); };
-    refresh();
-    window.addEventListener("focus", refresh);
+    const onWake = () => refresh(false);
+    const onVisible = () => { if (document.visibilityState !== "hidden") refresh(false); };
+    refresh(true);
+    window.addEventListener("focus", onWake);
     document.addEventListener("visibilitychange", onVisible);
-    const offShown = shown?.(refresh);
+    const offShown = shown?.(onWake);
     return () => {
       live = false;
-      window.removeEventListener("focus", refresh);
+      window.removeEventListener("focus", onWake);
       document.removeEventListener("visibilitychange", onVisible);
       offShown?.();
     };

@@ -180,7 +180,8 @@ export function statusLine(s: RepoStatus, _now: number): { text: string; kind: "
   if (s.lastError && (s.lastSyncAt === null || s.lastError.at > s.lastSyncAt)) return { text: s.lastError.message.trim() === "" ? "The last sync failed." : s.lastError.message, kind: "danger" };
   const look = s.faults.length + s.unattached.length;
   if (look > 0) return { text: `Synced, with ${plural(look, "thing")} to look at.`, kind: "warn" };
-  return { text: s.lastSyncAt === null ? "Up to date." : `Up to date as of ${fmtTime(s.lastSyncAt)}.`, kind: "ok" };
+  if (s.lastSyncAt === null) return { text: "Waiting for the first sync.", kind: "neutral" };
+  return { text: `Last recorded sync ${fmtTime(s.lastSyncAt)}.`, kind: "ok" };
 }
 
 export interface RepoForm { url: string; branch: string; username: string; auth: "token" | "sshKey" | "none"; token: string; sshKey: string }
@@ -232,9 +233,9 @@ export function mergeLabels(labels: Record<string, string>, folders: { path: str
   return out;
 }
 
-/** The line above an entry or folder when the last fetch is old; null when there is nothing to say. */
+/** Show the index timestamp when it is old. Unchanged scheduled checks leave this time as it was. */
 export function staleNote(stamp: Stamp, now: number): string | null {
-  return freshness(stamp, now) === "stale" && stamp.syncedAt !== null ? `Last fetched ${fmtTime(stamp.syncedAt)}. This may be out of date.` : null;
+  return freshness(stamp, now) === "stale" && stamp.syncedAt !== null ? `Last recorded sync ${fmtTime(stamp.syncedAt)}.` : null;
 }
 
 /** The tags shown beside an entry, in order. */

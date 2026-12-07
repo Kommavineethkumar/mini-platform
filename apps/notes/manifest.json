@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.notes",
   "name": "Notes",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -621,6 +621,10 @@
       "reason": "Keep your notes on this device"
     },
     {
+      "id": "storage.docs",
+      "reason": "Search a local index of your own notes in this workspace"
+    },
+    {
       "id": "shell.sidebar",
       "reason": "Show your pinned notes in Mini's sidebar",
       "privacy": "private"
@@ -642,5 +646,5 @@
     "desktop",
     "server"
   ],
-  "minHost": "0.1.0"
+  "minHost": "0.1.1-beta.2"
 }

@@ -1,6 +1,7 @@
 //! Small native requests from the shell (`window.ipc.postMessage(JSON.stringify(msg))`).
 
 use crate::glass::{GlassIpc, GlassPanel, Reflection, MAX_COORD, MAX_PANELS};
+use crate::occlusion::{OverlayBox, Rect, Region};
 use crate::ops::validate_external_url;
 use crate::registry::{WindowInfo, MAIN_WINDOW};
 use crate::window_state::EnvironmentId;
@@ -110,13 +111,15 @@ fn parse_window_id(v: &Value, key: &str) -> MiniResult<String> {
 
 fn parse_edge(v: &Value, default: Option<AbsorbEdge>) -> MiniResult<AbsorbEdge> {
     match v.get("edge") {
-        None | Some(Value::Null) => default.ok_or_else(|| MiniError::invalid("edge must be left, right, dock or auto.")),
+        None | Some(Value::Null) => default.ok_or_else(|| MiniError::invalid("edge must be left, right, dock, side, top or auto.")),
         Some(e) => match e.as_str() {
             Some("left") => Ok(AbsorbEdge::Left),
             Some("right") => Ok(AbsorbEdge::Right),
             Some("dock") => Ok(AbsorbEdge::Dock),
+            Some("side") => Ok(AbsorbEdge::Side),
+            Some("top") => Ok(AbsorbEdge::Top),
             Some("auto") => Ok(AbsorbEdge::Auto),
-            _ => Err(MiniError::invalid("edge must be left, right, dock or auto.")),
+            _ => Err(MiniError::invalid("edge must be left, right, dock, side, top or auto.")),
         },
     }
 }
@@ -282,6 +285,8 @@ pub enum WindowOp {
     Stage(StageOp),
     /// Make the window wider at one edge by `by` logical pixels, as far as its screen allows.
     Grow { edge: GrowEdge, by: f64 },
+    /// A pop-out only: keep the window above other windows (`true`), or let it take its normal place again.
+    Float(bool),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -302,6 +307,10 @@ pub enum AbsorbEdge {
     Left,
     Right,
     Dock,
+    /// The target's sidebar panel (one view; the target shell refuses when it is taken or the view cannot sit there).
+    Side,
+    /// The strip under the main window's top bar (one view; refused when it already holds one).
+    Top,
     Auto,
 }
 
@@ -311,6 +320,8 @@ impl AbsorbEdge {
             AbsorbEdge::Left => "left",
             AbsorbEdge::Right => "right",
             AbsorbEdge::Dock => "dock",
+            AbsorbEdge::Side => "side",
+            AbsorbEdge::Top => "top",
             AbsorbEdge::Auto => "auto",
         }
     }
@@ -384,10 +395,15 @@ pub enum ShellIpc {
     /// to every window whenever a pop-out opens or closes.
     Windows,
     OpenExternal(String),
-    /// CONTRACT § 5 "Pop-ups over native pages": hold (`on`, repeated as a heartbeat) or release occlusion.
-    Occlude { on: bool },
+    /// CONTRACT § 5 "Pop-ups over native pages": hold (`on`, repeated as a heartbeat) or release occlusion. `lift`:
+    /// every open overlay can be drawn over live pages, so the window may lift its shell instead of taking snapshots
+    /// (absent from older shells: snapshots).
+    Occlude { on: bool, lift: bool },
     /// The shell painted the snapshots of generation `seq`.
     OcclusionPainted { seq: u64 },
+    /// `{type:"overlayRects", seq, rects:[{x,y,w,h,r}], modal, keyboard}`: where the overlays of lifted generation
+    /// `seq` are (CSS px), whether a backdrop catches every click, and whether an overlay holds the keyboard focus.
+    OverlayRects { seq: u64, region: Region },
     /// The shell's viewport in CSS pixels (`innerWidth`, `innerHeight`), sent on load and on resize.
     Viewport { w: f64, h: f64 },
     /// `{type:"shortcut.register", name, accelerator}` / `{type:"shortcut.unregister", name}`: a system-wide shortcut (CR IS1).
@@ -474,6 +490,7 @@ pub fn allowed_in_remote(msg: &ShellIpc) -> bool {
         | ShellIpc::OpenExternal(_)
         | ShellIpc::Occlude { .. }
         | ShellIpc::OcclusionPainted { .. }
+        | ShellIpc::OverlayRects { .. }
         | ShellIpc::Viewport { .. }
         | ShellIpc::Glass(_)
         | ShellIpc::AppMenuSync { .. }
@@ -531,6 +548,7 @@ pub fn kind_of(msg: &ShellIpc) -> &'static str {
         ShellIpc::OpenExternal(_) => "openExternal",
         ShellIpc::Occlude { .. } => "occlude",
         ShellIpc::OcclusionPainted { .. } => "occlusionPainted",
+        ShellIpc::OverlayRects { .. } => "overlayRects",
         ShellIpc::Viewport { .. } => "viewport",
         ShellIpc::Shortcut(_) => "shortcut",
         ShellIpc::PaletteClose => "palette.close",
@@ -851,6 +869,39 @@ fn parse_glass(v: &Value) -> MiniResult<GlassIpc> {
     }
 }
 
+/// The most overlay boxes one `overlayRects` may carry.
+pub const MAX_OVERLAY_BOXES: usize = 64;
+
+/// `{type:"overlayRects", seq, rects:[{x,y,w,h,r?}], modal, keyboard}`. Strict: a lifted shell's mask and hit region
+/// come from it, so a bad box is refused rather than guessed.
+fn parse_overlay_rects(v: &Value) -> MiniResult<ShellIpc> {
+    let seq = v.get("seq").and_then(|o| o.as_u64()).ok_or_else(|| MiniError::invalid("seq must be a whole number."))?;
+    let flag = |k: &str| match v.get(k) {
+        None => Ok(false),
+        Some(o) => o.as_bool().ok_or_else(|| MiniError::invalid(format!("{k} must be true or false."))),
+    };
+    let (modal, keyboard) = (flag("modal")?, flag("keyboard")?);
+    let rects = v.get("rects").and_then(|o| o.as_array()).ok_or_else(|| MiniError::invalid("rects must be a list."))?;
+    if rects.len() > MAX_OVERLAY_BOXES {
+        return Err(MiniError::invalid(format!("At most {MAX_OVERLAY_BOXES} overlay boxes.")));
+    }
+    let coord = |r: &Value, k: &str, min: f64| r.get(k).and_then(|x| x.as_f64()).filter(|x| x.is_finite() && *x >= min && x.abs() <= MAX_COORD);
+    let boxes = rects
+        .iter()
+        .map(|r| match (coord(r, "x", -MAX_COORD), coord(r, "y", -MAX_COORD), coord(r, "w", 0.0), coord(r, "h", 0.0)) {
+            (Some(x), Some(y), Some(w), Some(h)) => {
+                let radius = match r.get("r") {
+                    None => 0.0,
+                    Some(_) => coord(r, "r", 0.0).ok_or_else(|| MiniError::invalid("r must be a radius."))?,
+                };
+                Ok(OverlayBox { rect: Rect { x, y, w, h }, radius })
+            }
+            _ => Err(MiniError::invalid("Each overlay box needs x, y, w and h.")),
+        })
+        .collect::<MiniResult<Vec<_>>>()?;
+    Ok(ShellIpc::OverlayRects { seq, region: Region { boxes, modal, keyboard } })
+}
+
 /// Parse one message: `{"type":"window","op":"minimize|zoom|close|startDrag|moveBack"}`,
 /// `{"type":"window","op":"title","value":"…"}`, `{"type":"window.open","appId","viewId","params"?,"title"?,"nonce"}`,
 /// `{"type":"window","op":"appearance","value":"system|light|dark"}`, `{"type":"openExternal","url":"https://…"}`,
@@ -905,6 +956,10 @@ pub fn parse(body: &str) -> MiniResult<ShellIpc> {
                 let by = v.get("by").and_then(|x| x.as_f64()).filter(|x| x.is_finite() && *x > 0.0 && *x <= MAX_STEP).ok_or_else(|| MiniError::invalid("by must be a positive number."))?;
                 Ok(ShellIpc::Window(WindowOp::Grow { edge, by }))
             }
+            Some("float") => {
+                let on = v.get("value").and_then(|x| x.as_bool()).ok_or_else(|| MiniError::invalid("value must be true or false."))?;
+                Ok(ShellIpc::Window(WindowOp::Float(on)))
+            }
             _ => Err(MiniError::invalid("Unknown window operation.")),
         },
         Some("log") => {
@@ -928,10 +983,13 @@ pub fn parse(body: &str) -> MiniResult<ShellIpc> {
         Some("runtime.pull") => Ok(ShellIpc::RuntimePull { window_id: parse_window_id(&v, "windowId")?, edge: parse_edge(&v, Some(AbsorbEdge::Auto))? }),
         Some("view.closed") => Ok(ShellIpc::ViewClosed { view_instance: parse_instance_id(&v, "viewInstance")? }),
         Some("app.stopped") => Ok(ShellIpc::AppStopped { app_id: parse_app_id(&v, "appId")? }),
-        Some("occlude") => match v.get("on").and_then(|o| o.as_bool()) {
-            Some(on) => Ok(ShellIpc::Occlude { on }),
-            None => Err(MiniError::invalid("on must be true or false.")),
+        Some("occlude") => match (v.get("on").and_then(|o| o.as_bool()), v.get("lift").map(|o| o.as_bool())) {
+            (Some(on), None) => Ok(ShellIpc::Occlude { on, lift: false }),
+            (Some(on), Some(Some(lift))) => Ok(ShellIpc::Occlude { on, lift }),
+            (None, _) => Err(MiniError::invalid("on must be true or false.")),
+            (Some(_), Some(None)) => Err(MiniError::invalid("lift must be true or false.")),
         },
+        Some("overlayRects") => parse_overlay_rects(&v),
         Some("occlusionPainted") => match v.get("seq").and_then(|o| o.as_u64()) {
             Some(seq) => Ok(ShellIpc::OcclusionPainted { seq }),
             None => Err(MiniError::invalid("seq must be a whole number.")),
@@ -1042,15 +1100,19 @@ pub fn open_envelope(body: &str, nonce: &str) -> Option<String> {
     if body.len() > MAX_ENVELOPE || nonce.is_empty() {
         return None;
     }
-    let v: Value = serde_json::from_str(body).ok()?;
-    let n = v.get("n")?.as_str()?;
-    let m = v.get("m")?.as_str()?;
+    #[derive(Deserialize)]
+    struct Envelope<'a> {
+        #[serde(borrow)]
+        n: std::borrow::Cow<'a, str>,
+        m: String,
+    }
+    let env: Envelope<'_> = serde_json::from_str(body).ok()?;
     // Constant-time compare.
-    let (a, b) = (n.as_bytes(), nonce.as_bytes());
+    let (a, b) = (env.n.as_bytes(), nonce.as_bytes());
     if a.len() != b.len() || a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) != 0 {
         return None;
     }
-    Some(m.to_string())
+    Some(env.m)
 }
 
 /// Program and arguments that open `url` in the system browser. `url` must already be validated.
@@ -1122,6 +1184,15 @@ mod tests {
         }
         assert!(parse(r#"{"type":"window","op":"fullscreen"}"#).is_err());
         assert!(parse(r#"{"type":"window"}"#).is_err());
+    }
+
+    #[test]
+    fn window_float_parses_a_boolean_only() {
+        assert_eq!(parse(r#"{"type":"window","op":"float","value":true}"#).unwrap(), ShellIpc::Window(WindowOp::Float(true)));
+        assert_eq!(parse(r#"{"type":"window","op":"float","value":false}"#).unwrap(), ShellIpc::Window(WindowOp::Float(false)));
+        for bad in [r#"{"type":"window","op":"float"}"#, r#"{"type":"window","op":"float","value":"yes"}"#, r#"{"type":"window","op":"float","value":1}"#] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]
@@ -1199,10 +1270,28 @@ mod tests {
 
     #[test]
     fn occlusion_and_viewport_messages_parse() {
-        assert_eq!(parse(r#"{"type":"occlude","on":true}"#).unwrap(), ShellIpc::Occlude { on: true });
-        assert_eq!(parse(r#"{"type":"occlude","on":false}"#).unwrap(), ShellIpc::Occlude { on: false });
+        assert_eq!(parse(r#"{"type":"occlude","on":true}"#).unwrap(), ShellIpc::Occlude { on: true, lift: false });
+        assert_eq!(parse(r#"{"type":"occlude","on":false}"#).unwrap(), ShellIpc::Occlude { on: false, lift: false });
         assert!(parse(r#"{"type":"occlude","on":"yes"}"#).is_err());
         assert!(parse(r#"{"type":"occlude"}"#).is_err());
+        assert_eq!(parse(r#"{"type":"occlude","on":true,"lift":true}"#).unwrap(), ShellIpc::Occlude { on: true, lift: true });
+        assert!(parse(r#"{"type":"occlude","on":true,"lift":1}"#).is_err());
+        let msg = parse(r#"{"type":"overlayRects","seq":2,"rects":[{"x":-4,"y":10,"w":200,"h":80.5,"r":12},{"x":0,"y":0,"w":10,"h":10}],"modal":true,"keyboard":true}"#).unwrap();
+        let boxes = vec![OverlayBox { rect: Rect { x: -4.0, y: 10.0, w: 200.0, h: 80.5 }, radius: 12.0 }, OverlayBox { rect: Rect { x: 0.0, y: 0.0, w: 10.0, h: 10.0 }, radius: 0.0 }];
+        assert_eq!(msg, ShellIpc::OverlayRects { seq: 2, region: Region { boxes, modal: true, keyboard: true } });
+        assert_eq!(parse(r#"{"type":"overlayRects","seq":1,"rects":[]}"#).unwrap(), ShellIpc::OverlayRects { seq: 1, region: Region::default() });
+        for bad in [
+            r#"{"type":"overlayRects","rects":[]}"#,
+            r#"{"type":"overlayRects","seq":1}"#,
+            r#"{"type":"overlayRects","seq":1,"rects":[{"x":0,"y":0,"w":-1,"h":1}]}"#,
+            r#"{"type":"overlayRects","seq":1,"rects":[{"x":0,"y":0,"w":1}]}"#,
+            r#"{"type":"overlayRects","seq":1,"rects":[{"x":0,"y":0,"w":1,"h":1,"r":"8px"}]}"#,
+            r#"{"type":"overlayRects","seq":1,"rects":[],"modal":"yes"}"#,
+        ] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
+        let many = format!(r#"{{"type":"overlayRects","seq":1,"rects":[{}]}}"#, vec![r#"{"x":0,"y":0,"w":1,"h":1}"#; MAX_OVERLAY_BOXES + 1].join(","));
+        assert!(parse(&many).is_err());
         assert_eq!(parse(r#"{"type":"occlusionPainted","seq":3}"#).unwrap(), ShellIpc::OcclusionPainted { seq: 3 });
         assert!(parse(r#"{"type":"occlusionPainted","seq":-1}"#).is_err());
         assert_eq!(parse(r#"{"type":"viewport","w":1280,"h":772.5}"#).unwrap(), ShellIpc::Viewport { w: 1280.0, h: 772.5 });
@@ -1362,7 +1451,7 @@ mod tests {
         let min = parse(r#"{"type":"runtime.send","to":"win_12","edge":"auto","nonce":"n","views":[{"appId":"a","viewId":"v"}]}"#).unwrap();
         let ShellIpc::RuntimeSend(r) = min else { panic!("not a send") };
         assert_eq!((r.to.as_str(), r.edge, r.close_source, r.views.len()), ("win_12", AbsorbEdge::Auto, false, 1));
-        for edge in ["left", "right", "dock", "auto"] {
+        for edge in ["left", "right", "dock", "side", "top", "auto"] {
             let ShellIpc::RuntimeSend(r) = parse(&format!(r#"{{"type":"runtime.send","to":"main","edge":"{edge}","nonce":"n","views":[{{"appId":"a","viewId":"v"}}]}}"#)).unwrap() else { panic!() };
             assert_eq!(r.edge.as_str(), edge);
         }
@@ -1377,7 +1466,7 @@ mod tests {
             format!(r#"{{"type":"runtime.send","to":3,"edge":"auto","nonce":"n","views":[{v}]}}"#),
             // bad edge
             format!(r#"{{"type":"runtime.send","to":"main","nonce":"n","views":[{v}]}}"#),
-            format!(r#"{{"type":"runtime.send","to":"main","edge":"top","nonce":"n","views":[{v}]}}"#),
+            format!(r#"{{"type":"runtime.send","to":"main","edge":"up","nonce":"n","views":[{v}]}}"#),
             format!(r#"{{"type":"runtime.send","to":"main","edge":1,"nonce":"n","views":[{v}]}}"#),
             // missing or bad nonce
             format!(r#"{{"type":"runtime.send","to":"main","edge":"auto","views":[{v}]}}"#),
@@ -1456,7 +1545,7 @@ mod tests {
             r#"{"type":"runtime.focus","windowId":3}"#,
             r#"{"type":"runtime.pull"}"#,
             r#"{"type":"runtime.pull","windowId":"win_x"}"#,
-            r#"{"type":"runtime.pull","windowId":"win_3","edge":"top"}"#,
+            r#"{"type":"runtime.pull","windowId":"win_3","edge":"up"}"#,
             r#"{"type":"runtime.nonsense"}"#,
         ] {
             assert!(parse(bad).is_err(), "{bad}");
@@ -1721,7 +1810,8 @@ mod tests {
             ShellIpc::Window(WindowOp::Close),
             ShellIpc::Window(WindowOp::Title("t".into())),
             ShellIpc::Windows,
-            ShellIpc::Occlude { on: true },
+            ShellIpc::Occlude { on: true, lift: true },
+            ShellIpc::OverlayRects { seq: 1, region: Region::default() },
             ShellIpc::Viewport { w: 10.0, h: 10.0 },
             ShellIpc::Log { error: false, text: "x".into() },
             ShellIpc::ViewClosed { view_instance: "v_1".into() },
@@ -1771,6 +1861,7 @@ mod tests {
             WindowOp::ShowMain,
             WindowOp::Stage(StageOp::Full),
             WindowOp::Grow { edge: GrowEdge::Right, by: 10.0 },
+            WindowOp::Float(true),
         ]
         .into_iter()
         .map(ShellIpc::Window)
@@ -1794,7 +1885,8 @@ mod tests {
             ShellIpc::AppStopped { app_id: "notes".into() },
             ShellIpc::Windows,
             ShellIpc::OpenExternal("https://example.com/".into()),
-            ShellIpc::Occlude { on: true },
+            ShellIpc::Occlude { on: true, lift: false },
+            ShellIpc::OverlayRects { seq: 1, region: Region::default() },
             ShellIpc::OcclusionPainted { seq: 1 },
             ShellIpc::Viewport { w: 10.0, h: 10.0 },
             ShellIpc::Shortcut(ShortcutIpc::Register { name: "voice".into(), accelerator: "Alt+Space".into() }),

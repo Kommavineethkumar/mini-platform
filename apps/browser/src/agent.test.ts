@@ -43,6 +43,13 @@ vi.mock("./mini", () => ({
     cap: vi.fn(async () => ({})),
   },
 }));
+// The real action code, behind a gate the lazy-load test holds shut while its first calls wait.
+const load = vi.hoisted(() => ({ calls: 0, hold: null as Promise<void> | null }));
+vi.mock("./agentActions", async (real) => {
+  load.calls++;
+  await load.hold;
+  return real();
+});
 
 const P = await import("./pages");
 const S = await import("./state");
@@ -67,6 +74,39 @@ beforeEach(async () => {
   P.setContainer(el);
   stop = P.startPageEffects();
   A.registerAgentActions();
+});
+
+// Must stay the first test in this file: it checks the very first load of the action code.
+describe("lazy agent action code", () => {
+  it("registers every name at once, and the first calls wait for the code and return their own result or error", async () => {
+    let release = () => {};
+    load.hold = new Promise<void>((r) => { release = r; });
+    expect(load.calls).toBe(0);
+    expect([...handlers.keys()]).toEqual(expect.arrayContaining([...A.AGENT_ACTION_NAMES]));
+
+    const settled: string[] = [];
+    const outcome = (name: string, p: Promise<unknown>) =>
+      p.then((value) => ({ value }), (error: unknown) => ({ error })).finally(() => settled.push(name));
+    const nav = outcome("navigate", call("browser.navigate.v1", { url: "example.com/first" }));
+    const read = outcome("read", call("browser.read.v1", { tabId: "nope" }));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(settled).toEqual([]);
+    expect(load.calls).toBe(1);
+    expect(wv.create).not.toHaveBeenCalled();
+
+    release();
+    expect(await nav).toMatchObject({ value: { ok: true, url: "https://example.com/first" } });
+    expect(await read).toMatchObject({ error: { code: "not_found" } });
+    expect(load.calls).toBe(1);
+  });
+
+  it("registers exactly the loaded actions, all of them UI-handled in the manifest", async () => {
+    const { WRAPPED } = await import("./agentActions");
+    const manifest = (await import("../manifest.json")).default as { actions: { id: string; handler?: string }[] };
+    const ui = new Set(manifest.actions.filter((a) => a.handler === "ui").map((a) => a.id));
+    expect([...A.AGENT_ACTION_NAMES].sort()).toEqual(Object.keys(WRAPPED).sort());
+    for (const name of A.AGENT_ACTION_NAMES) expect(ui.has(name), name).toBe(true);
+  });
 });
 
 describe("browser.navigate.v1", () => {

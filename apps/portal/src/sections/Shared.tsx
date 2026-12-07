@@ -10,7 +10,11 @@ import { bare, fmtTime, plural } from "../util";
 import type { Skill, SkillScope, SnapshotMeta } from "../types";
 import { packetOf, type PacketView, type ReviewView } from "../collab";
 import type { Session } from "../session";
+import { PacketHistory } from "./PacketHistory";
+import { PacketCorrections } from "./PacketCorrections";
+import { mini } from "../host";
 import { OpenPartnerShare, PartnerShares, ShareWithPartner } from "./PartnerReview";
+import { PartnerWorkOrders } from "./PartnerWorkOrders";
 
 type Tab = "snapshots" | "partners" | "skills";
 const isTab = (t: string | undefined): t is Tab => t === "snapshots" || t === "partners" || t === "skills";
@@ -34,6 +38,7 @@ function Partners({ initial }: { initial?: string }) {
     <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
       <OpenPartnerShare initial={initial} Body={({ view }) => <SnapshotBody view={view} />} />
       <PartnerShares />
+      <PartnerWorkOrders />
     </div>
   );
 }
@@ -116,15 +121,15 @@ function Snapshots() {
           </>
         )}
       </Async>
-      {openId && <SnapshotSheet id={openId} onClose={() => setOpenId(null)} onDelete={remove} />}
+      {openId && <SnapshotSheet key={JSON.stringify([s.account, org, openId])} id={openId} onOpen={setOpenId} onClose={() => setOpenId(null)} onDelete={remove} />}
     </div>
   );
 }
 
-function SnapshotSheet({ id, onClose, onDelete }: { id: string; onClose: () => void; onDelete: (m: SnapshotMeta) => Promise<boolean> }) {
+export function SnapshotSheet({ id, onOpen, onClose, onDelete }: { id: string; onOpen: (id: string) => void; onClose: () => void; onDelete: (m: SnapshotMeta) => Promise<boolean> }) {
   const s = useSession();
-  const res = useResource(() => api.snapshot(id), [id]);
-  const snap = res.data;
+  const res = useResource(() => api.snapshot(id, s.account), [id, s.account], false, ["snapshots"]);
+  const snap = res.error ? undefined : res.data;
   const packet = snap ? packetOf(snap.body) : null;
   const reviews = useResource(() => (packet && snap?.projectId ? api.packetReviews(s.org.id, snap.projectId, id) : Promise.resolve(new Map<number, ReviewView[]>())), [id, snap?.projectId, !!packet]);
   const [sharing, setSharing] = useState(false);
@@ -151,6 +156,16 @@ function SnapshotSheet({ id, onClose, onDelete }: { id: string; onClose: () => v
             ]} />
             <Note icon="eye">A read-only copy of what was shared. Changes to the original do not show here.</Note>
             <SnapshotBody view={viewOfSnapshot(snap.body)} reviews={reviews.data} />
+            {packet && snap.projectId && snap.packetLineage && snap.packetCorrectionVersion === 1 &&
+              <PacketCorrections key={JSON.stringify([s.account,s.org.id,s.me.user.id,snap.projectId,snap.id])}
+                account={s.account} person={s.me.user.id} author={snap.authorId}
+                authorName={snap.authorName ?? s.nameOf(snap.authorId)} title={snap.title} expiresAt={snap.expiresAt} onOpen={onOpen}
+                scope={{ projectId:bare(snap.projectId), snapshotId:snap.id, ...snap.packetLineage }} />}
+            {packet && snap.projectId && snap.packetLineage && <PacketHistory account={s.account} project={snap.projectId}
+              lineage={snap.packetLineage} opened={id} onOpen={onOpen} onRevise={bare(snap.authorId) === bare(s.me.user.id) ? () => mini.ui.openView({
+                app: "dev.mini.browser", view: "main", slot: "pane", newInstance: true,
+                params: { revisePacket: { account: s.account, projectId: bare(snap.projectId), snapshotId: snap.id, ...snap.packetLineage } },
+              }) : undefined} />}
           </>
         )}
     </Sheet>

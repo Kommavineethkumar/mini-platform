@@ -6,6 +6,7 @@ import { Button, ErrorNote, Pill, textPx } from "@mini/kit";
 import type { RunningRow } from "@mini/types";
 import { api } from "../../api/client";
 import { eventTaps, runningTick, scheduleTick } from "../../state/store";
+import { visibleInterval } from "../../state/visibleInterval";
 import { useAction, useLoad, useWatch } from "../common/hooks";
 import type { PageProps } from "../common/shell";
 import { SectionHead, Setting, SettingGroup } from "./SettingsUi";
@@ -16,10 +17,11 @@ export function Running(props: { toast: PageProps["toast"] }) {
   const act = useAction();
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
-    const t = setInterval(() => { setNow(Date.now()); void load.reload(); }, 5000);
+    // Not while the window is hidden; on show it asks at once if a period went by, so "next run" is honest again.
+    const stop = visibleInterval(() => { setNow(Date.now()); void load.reload(); }, 5000);
     const tap = (ev: { type: string }) => { if (ev.type === "settings.changed") void load.reload(); };
     eventTaps.add(tap as never);
-    return () => { clearInterval(t); eventTaps.delete(tap as never); };
+    return () => { stop(); eventTaps.delete(tap as never); };
   }, []);
   // running.changed, service.exited, schedule.fired and schedule.paused (and a resync after missed events) bump these.
   useWatch(() => [runningTick.value, scheduleTick.value], () => { void load.reload(); });

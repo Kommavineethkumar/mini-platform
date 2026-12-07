@@ -2,8 +2,7 @@
 // order they were pinned; absent until the person pins or unpins something), recents kept on this device, the open state, and
 // what the sidebar should draw. The model and its tests are in launcherModel.ts.
 import { computed, effect, signal } from "@preact/signals";
-import type { InstalledApp } from "@mini/types";
-import { api } from "../api/client";
+import { api, type ShellApp } from "../api/client";
 import { CORE } from "./layout";
 import { dedupedApps } from "./appListStore";
 import { createLauncherState, groupApps, pinSlots, sidebarApps, type InstallLike, type LauncherStorage } from "./launcherModel";
@@ -37,10 +36,10 @@ export const launcherOpen = launcher.open;
 
 const CATEGORY_ICON: Record<string, string> = { browser: "globe", agent: "agent", developer: "term", productivity: "note", communication: "mail", data: "db", admin: "org", other: "box" };
 /** The icon an app gets before its own icon.svg loads (or when it has none). */
-export const categoryIcon = (a: InstalledApp) => CATEGORY_ICON[a.manifest.category ?? ""] ?? "box";
+export const categoryIcon = (a: ShellApp) => CATEGORY_ICON[a.manifest.category ?? ""] ?? "box";
 
 /** Bring an app's view to the front if it is open, otherwise open it. From the launcher strip this attaches the stage. */
-export function openApp(app: InstalledApp) {
+export function openApp(app: ShellApp) {
   openOnStage(() => {
     const it = layout.value.items.find((i) => i.appId === app.id && i.slot !== "sidebar-panel") ?? layout.value.items.find((i) => i.appId === app.id);
     if (it && appById.value.get(app.id)?.enabled) focusView(it.id);
@@ -58,13 +57,13 @@ export const launcherDrag = signal<LauncherDrag | null>(null);
 export const arrangeFor = signal<string | null>(null);
 
 /** The four arrange targets for `app` in this window, now. */
-export function arrangeOptionsFor(app: InstalledApp): ArrangeOption[] {
+export function arrangeOptionsFor(app: ShellApp): ArrangeOption[] {
   return arrangeOptions(app, { paneCount: columns(layout.value).length, maxPanes: maxPanes.value, slots: appSlotsOf(app), windows: !isDesktop() || windowsSupported() });
 }
 
 const ARRANGED: Record<ArrangeTarget, string> = { "attach-right": "opened to the right", split: "opened in a split", "dock-bottom": "docked at the bottom", window: "opened in its own window" };
 /** Open `app` at `target`. False (with the reason said) when the target is not available. */
-export function arrangeApp(app: InstalledApp, target: ArrangeTarget): boolean {
+export function arrangeApp(app: ShellApp, target: ArrangeTarget): boolean {
   const current = appById.value.get(app.id);
   const name = (current ?? app).manifest.name;
   const opt = current && arrangeOptionsFor(current).find((o) => o.id === target);
@@ -86,7 +85,7 @@ export function arrangeApp(app: InstalledApp, target: ArrangeTarget): boolean {
 }
 
 /** Move `app` to `toIndex` among the pins (pinning it there when it is not pinned), and say where it went. */
-export function reorderPin(app: InstalledApp, toIndex: number): void {
+export function reorderPin(app: ShellApp, toIndex: number): void {
   const before = pinnedNow.value;
   const was = before.includes(app.id);
   const next = launcher.reorderPin(app.id, toIndex, before);
@@ -96,7 +95,7 @@ export function reorderPin(app: InstalledApp, toIndex: number): void {
   announce(`${was ? "" : "Pinned "}${name}, position ${at + 1} of ${next.length}`);
 }
 /** One place earlier or later among the pins (Alt+Shift+Arrow). */
-export function movePin(app: InstalledApp, dir: -1 | 1): void {
+export function movePin(app: ShellApp, dir: -1 | 1): void {
   const at = pinnedNow.value.indexOf(app.id);
   if (at >= 0) reorderPin(app, at + dir);
 }
@@ -111,10 +110,10 @@ export function toggleLauncher() { if (launcher.open.value) launcher.hide(); els
  */
 const entries = computed(() => dedupedApps(contexts.value ?? undefined));
 export const installsById = computed<ReadonlyMap<string, readonly InstallLike[]>>(() => new Map(entries.value.map((e) => [e.id, e.installs])));
-export const launcherApps = computed<InstalledApp[]>(() => {
+export const launcherApps = computed<ShellApp[]>(() => {
   const by = new Map(entries.value.map((e) => [e.id, e.app]));
   const seen = new Set<string>();
-  const out: InstalledApp[] = [];
+  const out: ShellApp[] = [];
   for (const a of launchable.value) { // launchable keeps the usual order (Browser, Agent, Terminal …)
     if (seen.has(a.id)) continue;
     seen.add(a.id);
@@ -134,7 +133,7 @@ export const pinnedNow = computed(() => sidebarAppSet.value.pinned.map((a) => a.
 export const isPinned = (id: string) => pinnedNow.value.includes(id);
 
 /** Pin or unpin an app, with a toast that says where it went. */
-export function togglePin(app: InstalledApp) {
+export function togglePin(app: ShellApp) {
   const now = launcher.togglePin(app.id, pinnedNow.value);
   toast(now ? `${app.manifest.name} is pinned to the sidebar.` : `${app.manifest.name} is not pinned. Find it under All apps.`, { icon: "check" });
 }

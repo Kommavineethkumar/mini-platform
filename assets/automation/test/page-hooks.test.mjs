@@ -1,0 +1,115 @@
+// Unit tests for assets/automation/page-hooks.js against a DOM shim (happy-dom).
+//   node --test assets/automation/test/
+// Checks the cost rules: entries go to an in-page ring with no IPC per event, posts are batched, the attach event
+// switches to the short delay, and errors are posted soon even when nothing is attached.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const SRC = fs.readFileSync(path.join(here, '..', 'page-hooks.js'), 'utf8');
+const root = path.join(here, '..', '..', '..');
+const ATTACH = 'mini-hooks-test';
+
+function loadHappyDom() {
+  for (const base of [root, path.join(root, 'apps', 'browser'), path.join(root, 'ui', 'shell')]) {
+    try { return createRequire(path.join(base, 'package.json'))('happy-dom'); } catch { /* try the next */ }
+  }
+  throw new Error('happy-dom is not installed (pnpm install)');
+}
+const { Window } = loadHappyDom();
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** A page with the hooks installed (console only) and a stand-in for wry's `window.ipc`. */
+function page() {
+  const w = new Window({ url: 'https://shop.test/' });
+  const posts = [];
+  w.ipc = { postMessage: (s) => posts.push(JSON.parse(s)) };
+  w.eval(SRC.replace(/__MINI_NONCE__/g, 'n1').replace(/__MINI_ATTACH__/g, ATTACH)
+    .replace(/__MINI_CONSOLE__/g, 'true').replace(/__MINI_NETWORK__/g, 'false'));
+  const entries = () => posts.flatMap((p) => p.b);
+  return { w, posts, entries };
+}
+
+test('log entries are buffered: no post per event, one batched post later', async () => {
+  const { w, posts, entries } = page();
+  for (let i = 0; i < 5; i++) w.console.log('line', i);
+  assert.equal(posts.length, 0, 'nothing is posted synchronously');
+  await sleep(1200);
+  assert.equal(posts.length, 1, 'one message for the whole batch');
+  assert.equal(posts[0].n, 'n1', 'the nonce rides on every message');
+  assert.deepEqual(entries().map((e) => e.t), ['line 0', 'line 1', 'line 2', 'line 3', 'line 4']);
+  w.happyDOM.abort();
+});
+
+test('attach switches to the short delay', async () => {
+  const { w, posts, entries } = page();
+  w.dispatchEvent(new w.Event(ATTACH));
+  w.console.info('hello');
+  await sleep(250);
+  assert.equal(posts.length, 1);
+  assert.equal(entries()[0].l, 'info');
+  w.happyDOM.abort();
+});
+
+test('an error is posted soon even when nothing is attached', async () => {
+  const { w, posts, entries } = page();
+  w.console.error('boom');
+  await sleep(250);
+  assert.equal(posts.length, 1);
+  assert.equal(entries()[0].l, 'error');
+  w.happyDOM.abort();
+});
+
+test('the ring keeps the newest entries', async () => {
+  const { w, entries } = page();
+  for (let i = 0; i < 260; i++) w.console.log(String(i));
+  await sleep(1200);
+  const got = entries().map((e) => e.t);
+  assert.ok(got.length <= 200, `at most the ring size, got ${got.length}`);
+  assert.equal(got[got.length - 1], '259', 'the newest entry survives');
+  w.happyDOM.abort();
+});
+
+test("the agent's DOM-change event is forwarded with the nonce, at most every 50 ms, in the top document only", async () => {
+  const { w, posts } = page();
+  w.dispatchEvent(new w.Event(`${ATTACH}:dom`));
+  w.dispatchEvent(new w.Event(`${ATTACH}:dom`));
+  assert.equal(posts.length, 1, 'posted at once, the burst dropped');
+  assert.equal(posts[0].n, 'n1');
+  assert.equal(posts[0].b.length, 1);
+  assert.equal(posts[0].b[0].k, 'd');
+  await sleep(60);
+  w.dispatchEvent(new w.Event(`${ATTACH}:dom`));
+  assert.equal(posts.length, 2);
+  w.dispatchEvent(new w.Event('mini-hooks-other:dom'));
+  assert.equal(posts.length, 2, 'another name is ignored');
+  w.happyDOM.abort();
+});
+
+test('the DOM-change forward is there when no log is wanted, and absent in sub-frames', () => {
+  const w = new Window({ url: 'https://shop.test/' });
+  const posts = [];
+  w.ipc = { postMessage: (s) => posts.push(JSON.parse(s)) };
+  w.eval(SRC.replace(/__MINI_NONCE__/g, 'n1').replace(/__MINI_ATTACH__/g, ATTACH)
+    .replace(/__MINI_CONSOLE__/g, 'false').replace(/__MINI_NETWORK__/g, 'false'));
+  w.dispatchEvent(new w.Event(`${ATTACH}:dom`));
+  assert.equal(posts.length, 1);
+  w.happyDOM.abort();
+
+  const top = new Window({ url: 'https://shop.test/' });
+  top.document.write('<iframe srcdoc="<p>x</p>"></iframe>');
+  const sub = top.document.querySelector('iframe').contentWindow;
+  if (!sub || sub.top === sub) { top.happyDOM.abort(); return; } // the shim gives no nested browsing context
+  const subPosts = [];
+  sub.ipc = { postMessage: (s) => subPosts.push(JSON.parse(s)) };
+  sub.eval(SRC.replace(/__MINI_NONCE__/g, 'n1').replace(/__MINI_ATTACH__/g, ATTACH)
+    .replace(/__MINI_CONSOLE__/g, 'true').replace(/__MINI_NETWORK__/g, 'false'));
+  sub.dispatchEvent(new sub.Event(`${ATTACH}:dom`));
+  assert.equal(subPosts.length, 0, 'sub-frames do not forward it');
+  top.happyDOM.abort();
+});

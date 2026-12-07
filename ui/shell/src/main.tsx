@@ -3,21 +3,26 @@ import { render } from "preact";
 import "@mini/kit";
 import "./styles.css";
 import "./sidebar.css";
-import { App } from "./App";
-import { handlePaletteDispatch, runCommand } from "./frame/commands";
-import { focusView, openView, receivePopParams } from "./state/store";
+import { App, preloadWindow } from "./App";
+import { focusView, init, isAuxiliaryWindow, isRuntimeWindow, openView, receivePopParams } from "./state/store";
 import { parsePopBack, receiveWindowResult, receiveWindows } from "./state/popWindows";
 import { receiveMagnet } from "./state/magnet";
 import { receiveRuntimeAbsorb, receiveRuntimeSendAll, receiveRuntimeSent } from "./state/runtimeBus";
 import { desktopLogPost, installConsoleLog } from "./state/consoleLog";
 import { installViewport } from "./frame/viewport";
 import { startAutoLookWhenReady } from "./state/autoLookBoot";
+import { whenIdle } from "./state/idle";
+import { loadCommands, runCommandSoon, withCommands } from "./frame/commandsLoader";
 import {
   receiveAppMenuCommand, receiveClipboardHistory, receiveGlanceDispatch, receiveGlanceWatch, receiveMenubarShown,
   receivePaletteDispatch, receivePaletteShown, receiveSystemApps, setPaletteDispatchHandler,
 } from "./state/desktopBridge";
 
-setPaletteDispatchHandler(handlePaletteDispatch);
+// The command list (frame/commands.ts) reaches most of the frame, so it is not part of the entry or the first frame
+// (frame/commandsLoader.ts): a main or runtime window fetches it once idle, and an auxiliary window (palette, menu bar
+// popover, notch island) only if it is ever asked to run a command. A call that arrives before the list has loaded runs
+// as soon as it has, in the order it came.
+setPaletteDispatchHandler((payload) => { withCommands((m) => { m.handlePaletteDispatch(payload); }); });
 
 // Commands the native window (menu bar, shortcuts) can run in the shell: mini-desktop evaluates
 // `window.__MINI_SHELL__.command(name)`. The list is frame/commands.ts (the palette uses it too).
@@ -46,7 +51,7 @@ setPaletteDispatchHandler(handlePaletteDispatch);
     islandShape(m: unknown): boolean;
   };
 }).__MINI_SHELL__ = {
-  command: runCommand,
+  command: runCommandSoon, // before the command list has loaded: taken (true), and run once it has
   nativePageFocus: focusView,
   // Windows (CONTRACT § 5): the desktop's answer to a `window.open` request, and a pop-out asking to move back here.
   windowResult: receiveWindowResult,
@@ -88,5 +93,19 @@ installViewport();
 
 // The Look's Auto rules (docs/design/quick-style/DESIGN.md): main window only, once the core settings are read.
 startAutoLookWhenReady();
+
+// This window's own code (the frame for a main or runtime window, one small chunk for an auxiliary one) and the host
+// bootstrap both start now, before Preact mounts <App />: the downloads and the HTTP calls overlap the first render.
+preloadWindow();
+if (!isAuxiliaryWindow) {
+  whenIdle(() => {
+    void loadCommands().catch(() => {}); // after the first frame; a failure is reported when a command is asked for
+    // The palette (Mod+K, frame/FrameOverlays.tsx): the same module, so the same chunk, so the first press does not wait on
+    // the network. A press before this has finished waits on the same request; a failure shows when the palette is opened.
+    void import("./frame/Palette").catch(() => {});
+  });
+  if (isRuntimeWindow) void import("./frame/PopWindow").catch(() => {}); // the runtime window's panes, one hop sooner
+}
+void init();
 
 render(<App />, document.getElementById("root")!);

@@ -28,9 +28,8 @@ export function App() {
   // The list sorts by what is on now, so it needs the time; a minute is fine for that.
   useEffect(() => {
     if (open) return;
-    setNow(Date.now());
-    const t = setInterval(() => setNow(Date.now()), 60_000);
-    return () => clearInterval(t);
+    // Active means the shell shows this frame and the document is visible; a parked frame keeps no timer.
+    return mini.activeInterval(() => setNow(Date.now()), 60_000, { immediate: true, resume: "always" });
   }, [open]);
 
   useEffect(() => {
@@ -52,7 +51,7 @@ export function App() {
   return (
     <>
       {refused && <p class="creative-app notice error" role="alert">The session you were sent to could not be opened: its link is not one Creative understands.</p>}
-      <Home room={index.room} error={index.error} now={now} onOpen={setOpen} />
+      <Home room={index.room} state={list} error={index.error} now={now} onOpen={setOpen} />
     </>
   );
 }

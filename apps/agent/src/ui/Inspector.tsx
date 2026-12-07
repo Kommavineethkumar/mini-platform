@@ -1,3 +1,5 @@
+/// <reference types="vite/client" />
+import { GraphHandoffOffer } from "./GraphHandoffOffer";
 import { costLabel } from "../core/pricing";
 import { runTrace } from "./trace-export";
 import { downloadText } from "./export";
@@ -16,6 +18,9 @@ import { TimelinePane } from "./TimelinePane";
 import { PlanCard } from "./PlanReviewCards";
 import { ConsumedContextView } from "./ContextReviewPanel";
 import { TaskGraphCard } from "./TaskGraphCard";
+import { GraphProgressPreview } from "./GraphProgressPreview";
+import { SavedAgentProgress } from "./SavedAgentProgress";
+import { GraphProgressSenderReview } from "./GraphProgressSenderReview";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const RUN_STATUS: Record<string, [string, "agent" | "ok" | "neutral" | "danger"]> = { running: ["Working", "agent"], waiting: ["Waiting for you", "agent"], done: ["Done", "ok"], stopped: ["Stopped", "neutral"], error: ["Failed", "danger"] };
@@ -133,36 +138,94 @@ function GoalCard({ goal, c }: { goal: Goal; c: Controller }) {
   );
 }
 
+const TERMINAL_NODE_STATUSES = new Set(["done", "approved", "rejected", "skipped"]);
+
 function PlanTab({ c, s, conv }: { c: Controller; s: UiState; conv?: Conversation }) {
   const plan = conv?.activePlan;
   const goal = conv?.goal;
   const todo = c.todoItems();
   const fail = (e: unknown) => c.set({ error: errText(e) });
   const graphId = conv?.activeGraphId;
-  useEffect(() => { void c.loadTaskGraph(graphId).catch(fail); }, [graphId]);
   const graph = s.taskGraph?.id === graphId ? s.taskGraph : undefined;
-  if (!plan && !todo.length && !goal && !graph) {
+  const ownsGraph = !!graph && c.ownsTaskGraph(graph.id);
+  const terminalGraph = !!graph && !graph.owner && !graph.handoffDraft?.offering && graph.nodes.length > 0 && graph.nodes.every((n) => TERMINAL_NODE_STATUSES.has(n.status));
+  const [unreadableGraph, setUnreadableGraph] = useState<string>();
+  const unreadable = !!graphId && unreadableGraph === graphId;
+  useEffect(() => {
+    if (!graphId) return;
+    let active = true, loading = false;
+    let timer: ReturnType<typeof setInterval> | undefined;
+    const refresh = async () => {
+      if (!active || loading || document.visibilityState === "hidden") return;
+      loading = true;
+      try {
+        await c.loadTaskGraph(graphId, { readOnly: true });
+        if (active) setUnreadableGraph(undefined);
+      } catch {
+        if (active) setUnreadableGraph(graphId);
+      } finally { loading = false; }
+    };
+    const syncTimer = () => {
+      if (timer !== undefined) { clearInterval(timer); timer = undefined; }
+      if (!active || terminalGraph || document.visibilityState === "hidden") return;
+      // Start watching before another pane claims the graph, not only after we know it owns it.
+      timer = setInterval(() => { void refresh(); }, 1500);
+    };
+    const onVis = () => {
+      if (document.visibilityState !== "hidden") void refresh();
+      syncTimer();
+    };
+    void refresh();
+    syncTimer();
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      active = false;
+      if (timer !== undefined) clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVis);
+    };
+  }, [c, graphId, terminalGraph]);
+  const progressEnabled = import.meta.env.VITE_MINI_AGENT_PROGRESS_PREVIEW === "1" && c.canPreviewTaskGraphProgress();
+  const savedProgress = progressEnabled ? <>
+    <SavedAgentProgress c={c} />
+    {(!graph || unreadable) && <GraphProgressSenderReview c={c} />}
+  </> : null;
+  if (!plan && !todo.length && !goal && !graph && !unreadable) {
     return (
       <>
         {empty("No plan in this chat. Switch to Plan and the agent investigates read-only, then proposes steps for you to approve.")}
         {s.interactionMode !== "plan" && <Button size="sm" icon="list" onClick={() => c.setInteractionMode("plan")} style={{ alignSelf: "flex-start" }}>Switch to Plan</Button>}
+        {savedProgress}
       </>
     );
   }
   return (
     <>
       {goal && <GoalCard goal={goal} c={c} />}
+      {unreadable && empty("Could not refresh this plan. It may have changed in another pane.")}
       {graph && (
         <TaskGraphCard
+          key={graph.id}
           graph={graph}
-          running={s.taskGraphRunning}
-          busy={s.session.running}
-          onRun={() => void c.runTaskGraph().catch(fail)}
-          onStop={() => c.stopTaskGraph()}
-          onDecide={(id, d) => void c.decideTaskGraphNode(id, d).catch(fail)}
-          onRetry={(id) => void c.retryTaskGraphNode(id).catch(fail)}
+          running={ownsGraph}
+          busy={s.session.running || s.taskGraphRunning || unreadable}
+          onRun={() => void c.runTaskGraph(graph).catch(fail)}
+          onStop={() => c.stopTaskGraph(graph.id)}
+          onInspect={() => c.inspectTaskGraph(graph.id)}
+          onDecide={(id, d) => void c.decideTaskGraphNode(id, d, graph).catch(fail)}
+          onRetry={(id) => void c.retryTaskGraphNode(id, graph).catch(fail)}
+          onPark={(id) => void c.parkTaskGraphForHandoff(graph, id).catch(fail)}
+          onReturnToReview={(draftId) => void c.returnTaskGraphToReview(graph.id, draftId).catch(fail)}
+          handoffOffer={graph.handoffDraft?.scope && <GraphHandoffOffer key={graph.handoffDraft.id}
+            mini={c.mini} store={c.store.kv} graph={graph} onSaved={(saved) => {
+              if (c.state.conv?.activeGraphId === saved.id) c.set({ taskGraph: saved });
+            }} />}
         />
       )}
+      {progressEnabled && graph && !unreadable && (
+          <GraphProgressPreview c={c} key={JSON.stringify([conv?.id, graph.id, c.mini.context.account, c.mini.context.org,
+            c.mini.context.workspace, c.mini.context.project])} observe={() => c.previewTaskGraphProgress(graph.id)} />
+      )}
+      {savedProgress}
       {plan && <PlanCard plan={plan} busy={s.session.running} onApprovePlan={(mode) => void c.approvePlan(mode).catch(fail)} onRevisePlan={(feedback) => void c.revisePlan(feedback).catch(fail)} />}
       {todo.length > 0 && <div>{head("Checklist")}<TodoList items={todo} /></div>}
     </>

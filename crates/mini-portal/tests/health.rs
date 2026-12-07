@@ -337,3 +337,25 @@ fn the_diagnostic_export_is_operator_only_and_leaks_nothing() {
         assert!(!text.contains(needle), "export leaked {needle}");
     }
 }
+
+/// Run the rendered export scope test against two separate disposable Portal instances.
+#[test]
+#[ignore = "requires Corepack and Portal JS dependencies"]
+fn rendered_diagnostics_export_scope() {
+    let first = start();
+    let second = start();
+    let a = crew(&first);
+    let b = crew(&second);
+    // Small offsets prevent exact-hour flooring from making the fixture flaky.
+    board(&first).record_backup(now() - 72 * HOUR - MIN, now());
+    board(&second).record_backup(now() - 2 * HOUR - MIN, now());
+    let status = std::process::Command::new("corepack")
+        .args(["pnpm", "--filter", "@mini-app/portal", "exec", "vitest", "run", "src/server-health-ui.test.ts", "-t", "two real Portals"])
+        .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+        .env("MINI_P49_EXPORT_FIRST", &first.base)
+        .env("MINI_P49_EXPORT_FIRST_TOKEN", &a.w.op)
+        .env("MINI_P49_EXPORT_SECOND", &second.base)
+        .env("MINI_P49_EXPORT_SECOND_TOKEN", &b.w.op)
+        .status().unwrap();
+    assert!(status.success());
+}

@@ -6,12 +6,17 @@ import type { Tab } from "../core/types";
 
 // Only the address bar is real; state, tab actions and the site tile are stubs.
 const tabs = signal<unknown>({ tabs: [], groups: [] });
-const history = signal<unknown>({ items: [] });
+const history = signal<unknown>([]);
 const bookmarks = signal<unknown>({ items: [], folders: [] });
 const settings = signal<unknown>({ searchEngine: "web" });
 vi.mock("../state", () => ({ tabs, history, bookmarks, settings }));
 vi.mock("../tabActions", () => ({ useOcclusion: vi.fn() }));
 vi.mock("./common", () => ({ SiteTile: () => null }));
+const suggestCalls: string[] = [];
+vi.mock("../core/suggest", async (orig) => {
+  const real = await orig<typeof import("../core/suggest")>();
+  return { ...real, suggest: (q: string, inp: Parameters<typeof real.suggest>[1]) => { suggestCalls.push(q); return real.suggest(q, inp); } };
+});
 const { Omnibox } = await import("./Omnibox");
 
 let root: HTMLDivElement;
@@ -21,9 +26,11 @@ const input = () => {
   return el;
 };
 const noop = () => {};
-const show = async (url: string) => {
-  await act(async () => render(h(Omnibox, { tab: { id: "a", url, title: "A", lastActive: 1 } as unknown as Tab, onGo: noop, onBeside: noop, onAsk: noop, onSwitch: noop, onSite: noop }), root));
+const show = async (url: string, onGo: (url: string) => void = noop) => {
+  await act(async () => render(h(Omnibox, { tab: { id: "a", url, title: "A", lastActive: 1 } as unknown as Tab, onGo, onBeside: noop, onAsk: noop, onSwitch: noop, onSite: noop }), root));
 };
+const type = async (text: string) => { await act(async () => { input().value = text; input().dispatchEvent(new Event("input", { bubbles: true })); }); };
+const shownRows = () => [...root.querySelectorAll(".sug-row .t > span:first-child")].map((e) => e.textContent);
 
 beforeEach(() => { root = document.createElement("div"); document.body.append(root); });
 afterEach(() => { render(null, root); root.remove(); });
@@ -36,5 +43,32 @@ describe("Omnibox focus", () => {
     expect(input().value).toBe("https://example.com/path");
     expect(input().selectionStart).toBe(0);
     expect(input().selectionEnd).toBe("https://example.com/path".length);
+  });
+});
+
+describe("Omnibox typing", () => {
+  const visits = Array.from({ length: 50 }, (_, i) => ({ url: `https://github.com/org/repo${i}`, title: `Repo ${i}`, visitedAt: 1000 + i, by: "you" }));
+  beforeEach(() => { history.value = visits; suggestCalls.length = 0; vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); history.value = []; });
+
+  it("searches a burst of keystrokes at its first and last key, and ends on what was typed", async () => {
+    await show("https://example.com/path");
+    await act(async () => { input().focus(); });
+    for (const t of ["g", "gi", "git", "gith", "githu", "github", "github.com/org/repo4"]) { await type(t); await act(async () => { vi.advanceTimersByTime(15); }); }
+    await act(async () => { vi.advanceTimersByTime(500); });
+    console.log(`[measure] suggest() runs for 7 keys typed 15 ms apart: ${suggestCalls.length}`);
+    expect(suggestCalls.length).toBeLessThanOrEqual(3);
+    expect(suggestCalls.at(-1)).toBe("github.com/org/repo4");
+    expect(shownRows()[0]).toBe("Repo 4");
+  });
+
+  it("goes to the pick for the text typed last, even before the list catches up", async () => {
+    const onGo = vi.fn();
+    await show("https://example.com/path", onGo);
+    await act(async () => { input().focus(); });
+    await type("r");
+    await type("repo 49");
+    await act(async () => { input().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+    expect(onGo).toHaveBeenCalledWith("https://github.com/org/repo49");
   });
 });

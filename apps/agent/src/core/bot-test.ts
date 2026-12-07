@@ -9,7 +9,7 @@ import { parseTriggerPayload, previewBotHandoffs, selectTrigger } from "./bot-en
 import { botMemoryKey, botStateKey, flattenBotMemory, readBotMemoryDoc } from "./bot-state";
 import { runAnswerText } from "./bot-ledger";
 import { stricterMode } from "./guard";
-import { runTurn } from "./loop";
+import { loadEngine } from "./session";
 import { classifyActionRisk, simulateDryRunTool } from "./permissions";
 import { AgentStore, K } from "./store";
 import type {
@@ -26,7 +26,7 @@ import type {
   RunOptions,
   Step,
 } from "./types";
-import { BOT_STATE_SET, ESCALATE_MODEL, FINISH_QUIET_CHECK } from "./virtual";
+import { BOT_STATE_SET, ESCALATE_MODEL, FINISH_QUIET_CHECK } from "./virtual-names";
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const copy = <T>(v: T): T => (v === undefined ? v : (JSON.parse(JSON.stringify(v)) as T));
@@ -214,7 +214,7 @@ export async function runBotSandboxTest(p: AgentPlatform, conv: Conversation, in
   let history: ModelMessage[] = [];
   let error: string | undefined;
   try {
-    const r = await runTurn(sandbox, { text: selected.renderedPrompt, conversationId: conv.id, mustExist: true, options, signal });
+    const r = await (await loadEngine()).runTurn(sandbox, { text: selected.renderedPrompt, conversationId: conv.id, mustExist: true, options, signal });
     run = r.run;
     text = r.text ?? runAnswerText(r.run);
     history = r.conversation.history.slice(historyStart);

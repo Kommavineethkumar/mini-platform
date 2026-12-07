@@ -184,6 +184,18 @@ define_class!(
         fn quit(&self, _sender: Option<&AnyObject>) {
             self.post(UserEvent::Quit);
         }
+
+        /// A window became covered or uncovered: the loop re-decides what it wakes up for.
+        #[unsafe(method(miniOcclusionChanged:))]
+        fn occlusion_changed(&self, _note: Option<&AnyObject>) {
+            self.post(UserEvent::Screen { activated: false });
+        }
+
+        /// Mini became the active app: the clipboard is looked at once (something may have been copied elsewhere).
+        #[unsafe(method(miniAppActivated:))]
+        fn app_activated(&self, _note: Option<&AnyObject>) {
+            self.post(UserEvent::Screen { activated: true });
+        }
     }
 );
 
@@ -302,6 +314,8 @@ fn submenu(mtm: MainThreadMarker, title: &str, items: &[Retained<NSMenuItem>]) -
 /// Install the menu bar. The returned controller must stay alive as long as the menu is in use.
 pub fn install(mtm: MainThreadMarker, proxy: EventLoopProxy<UserEvent>, app_name: &str, dev: bool) -> MenuController {
     let target = MenuTarget::new(mtm, proxy);
+    observe(&target, sel!(miniOcclusionChanged:), "NSWindowDidChangeOcclusionStateNotification");
+    observe(&target, sel!(miniAppActivated:), "NSApplicationDidBecomeActiveNotification");
     // Menu items hold their target weakly; `Retained<MenuTarget>` derefs to NSObject.
     let t: &AnyObject = &target;
     let cmd = NSEventModifierFlags::Command;
@@ -548,10 +562,11 @@ use crate::ops::Bounds;
 use objc2_app_kit::{
     NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSAutoresizingMaskOptions, NSBitmapImageFileType,
     NSBitmapImageRep, NSImage, NSUserInterfaceItemIdentification, NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState,
-    NSVisualEffectView, NSWindow, NSWindowButton, NSWindowOrderingMode, NSWindowStyleMask,
+    NSVisualEffectView, NSWindow, NSWindowButton, NSWindowOcclusionState, NSWindowOrderingMode, NSWindowStyleMask,
 };
 use objc2_foundation::{NSDictionary, NSError, NSPoint, NSRect, NSSize};
-use objc2_web_kit::{WKContentMode, WKWebView};
+use objc2_foundation::NSNumber;
+use objc2_web_kit::{WKContentMode, WKSnapshotConfiguration, WKWebView};
 use tao::platform::macos::WindowExtMacOS;
 use tao::window::Window;
 
@@ -563,6 +578,30 @@ pub const LIGHTS_X: f64 = 16.0;
 /// A pop-out window's slim title bar is 38 pt tall (`.pop-bar` in the shell): the lights are centred in it.
 pub const POP_LIGHTS_CENTRE_Y: f64 = 19.0;
 pub const POP_LIGHTS_X: f64 = 14.0;
+
+/// Have the default notification center call `action` on `target` for every `name` notification (from any object).
+/// The center holds the observer weakly and drops it when the target goes (macOS 10.11+).
+fn observe(target: &MenuTarget, action: Sel, name: &str) {
+    let name = NSString::from_str(name);
+    let none: Option<&AnyObject> = None;
+    unsafe {
+        let center: *mut AnyObject = msg_send![objc2::class!(NSNotificationCenter), defaultCenter];
+        if let Some(center) = center.as_ref() {
+            let _: () = msg_send![center, addObserver: target, selector: action, name: &*name, object: none];
+        }
+    }
+}
+
+/// Whether `window` is entirely covered (another window, another Space, the screen off). AppKit reports a shown,
+/// unminimized window as covered only when none of it can be seen.
+pub fn window_occluded(window: &Window) -> bool {
+    ns_window(window).is_some_and(|w| !w.occlusionState().contains(NSWindowOcclusionState::Visible))
+}
+
+/// Whether Mini is the active application.
+pub fn app_active() -> bool {
+    MainThreadMarker::new().is_some_and(|mtm| NSApplication::sharedApplication(mtm).isActive())
+}
 
 fn ns_window(window: &Window) -> Option<&NSWindow> {
     let ptr = window.ns_window() as *const NSWindow;
@@ -661,6 +700,12 @@ pub fn set_appearance(window: &Window, appearance: Appearance) {
     win.setAppearance(ap.as_deref());
 }
 
+/// Give `to` the appearance `from` has now (an auxiliary window built after the shell last chose its theme).
+pub fn copy_appearance(from: &Window, to: &Window) {
+    let (Some(from), Some(to)) = (ns_window(from), ns_window(to)) else { return };
+    to.setAppearance(from.appearance().as_deref());
+}
+
 /// WebKit adjusts a webview's content insets for a full-size content view title bar, which would put the
 /// shell's CSS `y = 0` below the title bar while the pages are placed from the window's top. Switch it off
 /// (the selectors are checked first; when they are missing the shell's viewport report corrects for it).
@@ -700,11 +745,17 @@ impl ChildContainer {
             if let Some(layer) = layer {
                 let _: () = msg_send![&*layer, setMasksToBounds: true];
             }
-            if let Some(parent) = wk.superview() {
+            container.setIdentifier(Some(ns_string!(crate::lift::PAGE_ID)));
+            let parent = wk.superview();
+            if let Some(parent) = &parent {
                 parent.addSubview(&container);
             }
             wk.removeFromSuperview();
             container.addSubview(wk);
+            // Added on top: back under the shell if it is lifted over an open overlay right now.
+            if let Some(parent) = &parent {
+                crate::lift::restack_parent(parent);
+            }
         }
         wk.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable);
         container.setHidden(!shown);
@@ -758,32 +809,182 @@ pub fn frame_of(wk: &WKWebView) -> (Bounds, bool) {
     (b, !wk.isHiddenOrHasHiddenAncestor())
 }
 
-/// `takeSnapshotWithConfiguration:completionHandler:` → PNG (via the bitmap representation) → base64.
-pub fn snapshot(wk: &WKWebView, done: Box<dyn FnOnce(Result<String, String>) + 'static>) {
+/// `takeSnapshotWithConfiguration:completionHandler:` → JPEG (via the bitmap representation) → base64. On the main
+/// thread only the image's `CGImage` is retained (no copy, no encoding; the TIFF bytes when it has none of the right
+/// size); the JPEG encoding and the base64 run on a short-lived thread, and `done` is called back on the main thread.
+pub fn snapshot(wk: &WKWebView, done: SnapDone) {
     use block2::RcBlock;
     let slot = std::cell::RefCell::new(Some(done));
     let handler = RcBlock::new(move |image: *mut NSImage, error: *mut NSError| {
         let Some(done) = slot.borrow_mut().take() else { return };
         // SAFETY: WebKit passes either a live image or an error for the duration of the call.
         match unsafe { image.as_ref() } {
-            Some(img) => done(png_base64(img)),
+            Some(img) => match snapshot_cg_image(img) {
+                Some(cg) => encode_elsewhere(SnapSource::Image(cg), done),
+                None => match img.TIFFRepresentation() {
+                    Some(tiff) => encode_elsewhere(SnapSource::Tiff(tiff.to_vec()), done),
+                    None => done(Err("the snapshot has no image data".into())),
+                },
+            },
             None => {
                 let msg = unsafe { error.as_ref() }.map(|e| e.localizedDescription().to_string()).unwrap_or_else(|| "no image".into());
                 done(Err(msg))
             }
         }
     });
-    unsafe { wk.takeSnapshotWithConfiguration_completionHandler(None, &handler) };
+    // The snapshot is only a dimmed stand-in that the shell stretches over the view's bounds, so one pixel per point
+    // is plenty. WebKit multiplies `snapshotWidth` (points) by the backing scale, so asking for width / scale gives a
+    // 1× bitmap: on Retina a quarter of the pixels to capture, convert and encode on the main thread.
+    let config = MainThreadMarker::new().map(|mtm| {
+        let config = unsafe { WKSnapshotConfiguration::new(mtm) };
+        let scale = wk.window().map(|w| w.backingScaleFactor()).filter(|s| s.is_finite() && *s > 1.0);
+        let width = wk.bounds().size.width;
+        if let Some(scale) = scale.filter(|_| width.is_finite() && width >= 1.0) {
+            let points = NSNumber::new_f64((width / scale).max(1.0));
+            unsafe { config.setSnapshotWidth(Some(&points)) };
+        }
+        config
+    });
+    unsafe { wk.takeSnapshotWithConfiguration_completionHandler(config.as_deref(), &handler) };
 }
 
-fn png_base64(image: &NSImage) -> Result<String, String> {
-    use base64::Engine as _;
-    let tiff = image.TIFFRepresentation().ok_or("the snapshot has no image data")?;
+type SnapDone = Box<dyn FnOnce(Result<String, String>) + 'static>;
+
+thread_local! {
+    /// Snapshots being encoded elsewhere, by ticket: their (main-thread) callbacks.
+    static ENCODING: RefCell<std::collections::HashMap<u64, SnapDone>> = RefCell::new(std::collections::HashMap::new());
+}
+static NEXT_ENCODING: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// A snapshot's pixels on their way to the encoding thread.
+enum SnapSource {
+    Image(CgImage),
+    Tiff(Vec<u8>),
+}
+
+/// Encode a snapshot off the main thread; `done` gets the result back on the main thread (the main operation queue,
+/// which the event loop serves).
+fn encode_elsewhere(src: SnapSource, done: SnapDone) {
+    let ticket = NEXT_ENCODING.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    ENCODING.with(|m| m.borrow_mut().insert(ticket, done));
+    let spawned = std::thread::Builder::new().name("mini-snapshot".into()).spawn(move || {
+        let data = objc2::rc::autoreleasepool(|_| match &src {
+            SnapSource::Image(cg) => cg_jpeg_base64(cg),
+            SnapSource::Tiff(tiff) => jpeg_base64(tiff),
+        });
+        on_main(move || finish_encoding(ticket, data));
+    });
+    if let Err(e) = spawned {
+        finish_encoding(ticket, Err(format!("could not encode the snapshot: {e}")));
+    }
+}
+
+fn finish_encoding(ticket: u64, data: Result<String, String>) {
+    if let Some(done) = ENCODING.with(|m| m.borrow_mut().remove(&ticket)) {
+        done(data);
+    }
+}
+
+/// Run `f` on the main thread, from any thread (`NSOperationQueue.mainQueue`).
+fn on_main(f: impl FnOnce() + Send + 'static) {
+    let slot = std::cell::Cell::new(Some(f));
+    let block = block2::RcBlock::new(move || {
+        if let Some(f) = slot.take() {
+            f();
+        }
+    });
+    unsafe {
+        let queue: *mut AnyObject = msg_send![objc2::class!(NSOperationQueue), mainQueue];
+        if let Some(queue) = queue.as_ref() {
+            let _: () = msg_send![queue, addOperationWithBlock: &*block];
+        }
+    }
+}
+
+/// TIFF bytes → JPEG → base64. Uses no main-thread-only AppKit (an image representation made and used on one thread).
+fn jpeg_base64(tiff: &[u8]) -> Result<String, String> {
+    let tiff = objc2_foundation::NSData::with_bytes(tiff);
     let rep = NSBitmapImageRep::imageRepWithData(&tiff).ok_or("could not read the snapshot")?;
-    let props = NSDictionary::new();
-    // SAFETY: an empty property dictionary of the right key type.
-    let png = unsafe { rep.representationUsingType_properties(NSBitmapImageFileType::PNG, &props) }.ok_or("could not encode the snapshot")?;
-    Ok(base64::engine::general_purpose::STANDARD.encode(png.to_vec()))
+    rep_jpeg_base64(&rep)
+}
+
+/// A bitmap → JPEG at [`crate::occlusion::JPEG_QUALITY`] → base64 (any thread: the representation is made and used
+/// on this one).
+fn rep_jpeg_base64(rep: &NSBitmapImageRep) -> Result<String, String> {
+    use base64::Engine as _;
+    let quality = objc2_foundation::NSNumber::new_f64(crate::occlusion::JPEG_QUALITY);
+    let value: &AnyObject = &quality;
+    // SAFETY: an AppKit constant, valid for the life of the process.
+    let key = unsafe { objc2_app_kit::NSImageCompressionFactor };
+    let props = NSDictionary::from_slices(&[key], &[value]);
+    // SAFETY: the compression factor is an `NSNumber`, the type AppKit documents for that key.
+    let jpeg = unsafe { rep.representationUsingType_properties(NSBitmapImageFileType::JPEG, &props) }.ok_or("could not encode the snapshot")?;
+    Ok(base64::engine::general_purpose::STANDARD.encode(jpeg.to_vec()))
+}
+
+/// Core Graphics' opaque image (`CGImageRef`), reached through AppKit's messages (no Core Graphics image bindings).
+#[repr(C)]
+struct CGImage {
+    _private: [u8; 0],
+}
+
+// SAFETY: `CGImageRef` is a pointer to the `CGImage` struct, as AppKit's method signatures encode it.
+unsafe impl objc2::encode::RefEncode for CGImage {
+    const ENCODING_REF: objc2::encode::Encoding = objc2::encode::Encoding::Pointer(&objc2::encode::Encoding::Struct("CGImage", &[]));
+}
+
+#[link(name = "CoreGraphics", kind = "framework")]
+unsafe extern "C" {
+    fn CGImageRetain(image: *mut CGImage) -> *mut CGImage;
+    fn CGImageRelease(image: *mut CGImage);
+    fn CGImageGetWidth(image: *mut CGImage) -> usize;
+    fn CGImageGetHeight(image: *mut CGImage) -> usize;
+}
+
+/// A retained `CGImage`, released on drop (also when the encoding thread could not start), and the size in points of
+/// the representation it came from (so the JPEG records the same resolution as the TIFF path's).
+struct CgImage(std::ptr::NonNull<CGImage>, NSSize);
+
+// SAFETY: a `CGImage` is immutable once made, and Core Graphics' retain and release are thread-safe.
+unsafe impl Send for CgImage {}
+
+impl Drop for CgImage {
+    fn drop(&mut self) {
+        // SAFETY: this holds one retain of a live image.
+        unsafe { CGImageRelease(self.0.as_ptr()) }
+    }
+}
+
+/// The snapshot's pixels as a retained `CGImage` (WebKit's image wraps one, so nothing is drawn, copied or encoded):
+/// main-thread work of a retain. `None` unless it has exactly the pixel size of the image's representation, the size
+/// the TIFF path would encode, so either way the shell gets the same picture.
+fn snapshot_cg_image(img: &NSImage) -> Option<CgImage> {
+    let rep = img.representations().firstObject()?;
+    let (w, h) = (usize::try_from(rep.pixelsWide()).ok()?, usize::try_from(rep.pixelsHigh()).ok()?);
+    if w == 0 || h == 0 {
+        return None;
+    }
+    // One point per pixel, no context: the image's own bitmap when it is that size, not a resampled one.
+    let mut rect = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(w as f64, h as f64));
+    // SAFETY: `CGImageForProposedRect:context:hints:` takes a rect pointer and two optional objects, and returns an
+    // image owned by `img` (retained here before it can go).
+    let cg: *mut CGImage = unsafe { msg_send![img, CGImageForProposedRect: &mut rect as *mut NSRect, context: None::<&AnyObject>, hints: None::<&AnyObject>] };
+    let cg = std::ptr::NonNull::new(cg)?;
+    // SAFETY: a live image; the retain is released by `CgImage`'s drop.
+    let image = CgImage(unsafe { std::ptr::NonNull::new_unchecked(CGImageRetain(cg.as_ptr())) }, rep.size());
+    // SAFETY: a live, retained image.
+    let size = unsafe { (CGImageGetWidth(image.0.as_ptr()), CGImageGetHeight(image.0.as_ptr())) };
+    (size == (w, h)).then_some(image)
+}
+
+/// A `CGImage` → JPEG → base64, on the encoding thread.
+fn cg_jpeg_base64(image: &CgImage) -> Result<String, String> {
+    use objc2::AnyThread as _;
+    // SAFETY: `initWithCGImage:` retains the live image it is given.
+    let rep: Option<Retained<NSBitmapImageRep>> = unsafe { msg_send![NSBitmapImageRep::alloc(), initWithCGImage: image.0.as_ptr()] };
+    let rep = rep.ok_or("could not read the snapshot")?;
+    rep.setSize(image.1);
+    rep_jpeg_base64(&rep)
 }
 
 
@@ -1031,4 +1232,157 @@ pub fn switch_off_script_clipboard(view: &wry::WebView) -> EngineClipboard {
         }
     }
     off
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use objc2::AnyThread as _;
+
+    /// A 1×1 8-bit grey uncompressed TIFF (little-endian), as WebKit's image would hand over.
+    fn tiny_tiff() -> Vec<u8> {
+        let entries: [(u16, u16, u32); 8] = [(256, 3, 1), (257, 3, 1), (258, 3, 8), (259, 3, 1), (262, 3, 1), (273, 4, 110), (278, 3, 1), (279, 4, 1)];
+        let mut b = b"II*\0".to_vec();
+        b.extend_from_slice(&8u32.to_le_bytes());
+        b.extend_from_slice(&(entries.len() as u16).to_le_bytes());
+        for (tag, kind, value) in entries {
+            b.extend_from_slice(&tag.to_le_bytes());
+            b.extend_from_slice(&kind.to_le_bytes());
+            b.extend_from_slice(&1u32.to_le_bytes());
+            b.extend_from_slice(&value.to_le_bytes());
+        }
+        b.extend_from_slice(&0u32.to_le_bytes());
+        assert_eq!(b.len(), 110);
+        b.push(0x80);
+        b
+    }
+
+    #[test]
+    fn a_snapshot_is_encoded_off_the_main_thread() {
+        let tiff = tiny_tiff();
+        let jpeg = std::thread::spawn(move || objc2::rc::autoreleasepool(|_| jpeg_base64(&tiff))).join().unwrap().unwrap();
+        assert_eq!(jpeg_dimensions(&jpeg), Some((1, 1)));
+        assert_eq!(std::thread::spawn(|| jpeg_base64(b"not an image")).join().unwrap(), Err("could not read the snapshot".to_string()));
+    }
+
+    /// A `w`×`h` 8-bit grey uncompressed TIFF with a gradient (every row and column differ).
+    fn grey_tiff(w: u16, h: u16) -> Vec<u8> {
+        let (w32, h32) = (u32::from(w), u32::from(h));
+        let entries: [(u16, u16, u32); 8] =
+            [(256, 3, w32), (257, 3, h32), (258, 3, 8), (259, 3, 1), (262, 3, 1), (273, 4, 110), (278, 3, h32), (279, 4, w32 * h32)];
+        let mut b = b"II*\0".to_vec();
+        b.extend_from_slice(&8u32.to_le_bytes());
+        b.extend_from_slice(&(entries.len() as u16).to_le_bytes());
+        for (tag, kind, value) in entries {
+            b.extend_from_slice(&tag.to_le_bytes());
+            b.extend_from_slice(&kind.to_le_bytes());
+            b.extend_from_slice(&1u32.to_le_bytes());
+            b.extend_from_slice(&value.to_le_bytes());
+        }
+        b.extend_from_slice(&0u32.to_le_bytes());
+        assert_eq!(b.len(), 110);
+        b.extend((0..h32).flat_map(|y| (0..w32).map(move |x| ((x * 7 + y * 3) % 256) as u8)));
+        b
+    }
+
+    /// What WebKit hands the snapshot handler: an image wrapping a `CGImage`, at 2× (its size in points is half its
+    /// pixels).
+    fn webkit_like_image(w: u16, h: u16) -> Retained<NSImage> {
+        let data = objc2_foundation::NSData::with_bytes(&grey_tiff(w, h));
+        let rep = NSBitmapImageRep::imageRepWithData(&data).unwrap();
+        let cg: *mut CGImage = unsafe { msg_send![&*rep, CGImage] };
+        assert!(!cg.is_null());
+        let size = NSSize::new(f64::from(w) / 2.0, f64::from(h) / 2.0);
+        unsafe { msg_send![NSImage::alloc(), initWithCGImage: cg, size: size] }
+    }
+
+    #[test]
+    fn a_snapshot_keeps_its_pixels_without_tiff_on_the_main_thread_and_encodes_the_same_size() {
+        let (w, h) = (640u16, 400u16);
+        let img = webkit_like_image(w, h);
+        // The TIFF path, as before: the JPEG it makes.
+        let tiff = img.TIFFRepresentation().unwrap().to_vec();
+        let before = std::thread::spawn(move || objc2::rc::autoreleasepool(|_| jpeg_base64(&tiff))).join().unwrap().unwrap();
+        // The new path: only a retained CGImage crosses to the encoding thread.
+        let cg = snapshot_cg_image(&img).expect("a CGImage of the representation's pixel size");
+        drop(img);
+        let after = std::thread::spawn(move || objc2::rc::autoreleasepool(|_| cg_jpeg_base64(&cg))).join().unwrap().unwrap();
+        let px = (u32::from(w), u32::from(h));
+        assert_eq!(jpeg_dimensions(&before), Some(px));
+        assert_eq!(jpeg_dimensions(&after), Some(px));
+        let (pb, pa) = (decoded(&before), decoded(&after));
+        assert_eq!(pa.0, pb.0, "same layout (width, height, bits per pixel)");
+        assert!(pa.1 == pb.1, "the same pixels either way");
+        assert_eq!(after, before, "and the same JPEG, resolution included");
+    }
+
+    fn bytes_of(b64: &str) -> Vec<u8> {
+        use base64::Engine as _;
+        base64::engine::general_purpose::STANDARD.decode(b64).unwrap()
+    }
+
+    /// The pixel size in a JPEG's frame header (SOF0..SOF15 except DHT, JPG and DAC), or `None` if it is not a JPEG.
+    fn jpeg_dimensions(b64: &str) -> Option<(u32, u32)> {
+        let b = bytes_of(b64);
+        if b.get(..2) != Some(&[0xFF, 0xD8]) {
+            return None;
+        }
+        let mut at = 2;
+        while at + 9 <= b.len() {
+            if b[at] != 0xFF {
+                return None;
+            }
+            let marker = b[at + 1];
+            let len = u16::from_be_bytes([b[at + 2], b[at + 3]]) as usize;
+            if (0xC0..=0xCF).contains(&marker) && ![0xC4, 0xC8, 0xCC].contains(&marker) {
+                let h = u16::from_be_bytes([b[at + 5], b[at + 6]]);
+                let w = u16::from_be_bytes([b[at + 7], b[at + 8]]);
+                return Some((u32::from(w), u32::from(h)));
+            }
+            at += 2 + len;
+        }
+        None
+    }
+
+    /// A picture decoded by AppKit: (width, height, bits per pixel) and its rows, without row padding.
+    fn decoded(b64: &str) -> ((isize, isize, isize), Vec<u8>) {
+        let data = objc2_foundation::NSData::with_bytes(&bytes_of(b64));
+        let rep = NSBitmapImageRep::imageRepWithData(&data).unwrap();
+        let (w, h, bpp, row) = (rep.pixelsWide(), rep.pixelsHigh(), rep.bitsPerPixel(), rep.bytesPerRow() as usize);
+        let used = (w * bpp / 8) as usize;
+        let base = rep.bitmapData();
+        assert!(!base.is_null());
+        let rows = (0..h as usize).flat_map(|y| unsafe { std::slice::from_raw_parts(base.add(y * row), used) }.to_vec()).collect();
+        ((w, h, bpp), rows)
+    }
+
+    #[test]
+    fn an_image_without_a_representation_falls_back_to_tiff() {
+        let empty: Retained<NSImage> = unsafe { msg_send![NSImage::alloc(), initWithSize: NSSize::new(10.0, 10.0)] };
+        assert!(snapshot_cg_image(&empty).is_none());
+    }
+
+    /// Main-thread work per snapshot, before (TIFF + copy) and after (retain the CGImage), on a 1280×800 1× bitmap
+    /// (a 2560×1600 Retina window at one pixel per point). `cargo test -p mini-desktop --lib -- --ignored --nocapture
+    /// snapshot_main_thread_cost`.
+    #[test]
+    #[ignore]
+    fn snapshot_main_thread_cost() {
+        const N: u32 = 40;
+        let images: Vec<_> = (0..2 * N).map(|_| webkit_like_image(1280, 800)).collect();
+        let t = std::time::Instant::now();
+        let mut bytes = 0;
+        for img in &images[..N as usize] {
+            bytes += img.TIFFRepresentation().unwrap().to_vec().len();
+        }
+        let tiff = t.elapsed() / N;
+        let t = std::time::Instant::now();
+        let mut kept = 0;
+        for img in &images[N as usize..] {
+            kept += usize::from(snapshot_cg_image(img).is_some());
+        }
+        let cg = t.elapsed() / N;
+        assert_eq!(kept, N as usize);
+        println!("main thread per snapshot: TIFF {tiff:?} ({} KiB copied), CGImage {cg:?}", bytes / N as usize / 1024);
+    }
 }

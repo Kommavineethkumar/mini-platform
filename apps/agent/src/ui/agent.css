@@ -141,6 +141,7 @@ a.chip:hover { background: var(--sel); color: var(--ink); }
 .think[open] summary { color: var(--ink); }
 .think-body { margin: 4px 0 2px 10px; padding: 2px 0 2px 12px; border-left: 2px solid var(--hair2); white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; max-height: 280px; overflow: auto; }
 
+.ag-earlier { display: flex; justify-content: center; padding: 4px 0 8px; }
 .note-line { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12px; }
 .note-line::before, .note-line::after { content: ""; flex: 1; height: 1px; background: var(--hair); }
 

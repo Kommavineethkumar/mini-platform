@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Pill } from "@mini/kit";
 import * as api from "../portal";
 import { Note, toast } from "../kitx";
@@ -7,40 +7,62 @@ import { CHANGE_LABEL, FRESHNESS_TEXT, canPublishThrough, describeDecision, desc
 
 const KIND: Record<Change, "danger" | "ok" | "warn" | "neutral"> = { becomes_blocked: "danger", newly_allowed: "ok", approver_changed: "warn", unchanged: "neutral" };
 
-/** What the Agent policy draft would change: which cases get blocked, allowed or sent elsewhere, and which rule decided. */
-export function PolicyImpact({ org, draftKey, onClose, onPublished }: { org: string; draftKey: string; onClose: () => void; onPublished: () => Promise<void> }) {
+type Props = { account: string; person: string; org: string; draftKey: string; onClose: () => void; onPublished: () => Promise<void> };
+
+/** A report only belongs to the account, reviewer and saved draft that opened it. */
+export function PolicyImpact(props: Props) {
+  return <Review key={JSON.stringify([props.account, props.person, props.org, props.draftKey])} {...props} />;
+}
+
+function Review({ account, person, org, onClose, onPublished }: Props) {
   const [preview, setPreview] = useState<Preview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const live = useRef(false);
+  const locked = useRef(false);
+  const request = useMemo(() => api.policyImpactFor(account), [account]);
+  const current = () => live.current && api.getAccount() === account;
 
   const load = async () => {
-    setBusy(true); setError(null); setNotice(null);
-    try { setPreview(await api.policyImpact.create(org, "agent")); }
-    catch (e) { setError(toPortalError(e).message); }
-    finally { setBusy(false); }
+    if (locked.current || !current()) return;
+    locked.current = true;
+    setBusy(true); setPreview(null); setError(null); setNotice(null);
+    try {
+      const next = await request.create(org, "agent");
+      if (!current()) return;
+      if (!next?.preview?.id || next.preview.orgId !== org || next.preview.area !== "agent" ||
+          next.preview.createdBy !== person || !next.report) throw new Error("Portal did not confirm a preview for this reviewer and organisation.");
+      setPreview(next);
+    } catch (e) { if (current()) setError(toPortalError(e).message); }
+    finally { locked.current = false; if (current()) setBusy(false); }
   };
-  // Run once on open, and again whenever the saved draft changes underneath the dialog.
-  useEffect(() => { void load(); }, [org, draftKey]);
+  useEffect(() => {
+    live.current = true;
+    void load();
+    return () => { live.current = false; };
+  }, []);
 
   const view = useMemo(() => (preview ? viewOf(preview.report) : null), [preview]);
   const stale = isStale(preview);
 
   const publish = async () => {
-    if (!preview || !canPublishThrough(preview)) return;
-    setBusy(true);
+    if (locked.current || !current() || !preview || !canPublishThrough(preview)) return;
+    locked.current = true; setBusy(true);
     try {
-      const r = await api.policyImpact.publish(org, preview.preview.id, "agent");
+      const r = await request.publish(org, preview.preview.id, "agent");
+      if (!current()) return;
       toast("Agent policy published. " + recheckSummary(r.freshAuthorizationRequired), "ok");
       await onPublished();
-      onClose();
+      if (current()) onClose();
     } catch (e) {
+      if (!current()) return;
       const f = publishFailure(e);
       if (f.stale) {
         setNotice(f.message);
         setPreview({ ...preview, preview: { ...preview.preview, stale: true, freshness: "draft_changed" } });
       } else toast(f.message, "error");
-    } finally { setBusy(false); }
+    } finally { locked.current = false; if (current()) setBusy(false); }
   };
 
   return (

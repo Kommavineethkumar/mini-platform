@@ -309,7 +309,17 @@ pub(crate) fn run_git(dir: &Path, args: &[String]) -> MiniResult<GitOut> {
     run_git_input(dir, args, None)
 }
 
+/// git processes started (counted in tests to measure spawns per op).
+#[cfg(test)]
+static GIT_SPAWNS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 fn run_git_input(dir: &Path, args: &[String], input: Option<Vec<u8>>) -> MiniResult<GitOut> {
+    run_git_timeout(dir, args, input, TIMEOUT)
+}
+
+fn run_git_timeout(dir: &Path, args: &[String], input: Option<Vec<u8>>, timeout: Duration) -> MiniResult<GitOut> {
+    #[cfg(test)]
+    GIT_SPAWNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let mut cmd = Command::new("git");
     cmd.arg("-C").arg(dir)
         .args(["-c", "core.fsmonitor=false", "-c", "core.quotepath=off", "-c", "color.ui=false", "-c", "diff.external=", "-c", "core.pager=cat"])
@@ -322,38 +332,55 @@ fn run_git_input(dir: &Path, args: &[String], input: Option<Vec<u8>>) -> MiniRes
         if let Some(v) = std::env::var_os(k) { cmd.env(k, v); }
     }
     cmd.env("GIT_LITERAL_PATHSPECS", "1").env("GIT_TERMINAL_PROMPT", "0").env("GIT_PAGER", "cat").env("GIT_OPTIONAL_LOCKS", "0").env("GIT_ASKPASS", "").env("SSH_ASKPASS", "");
+    // Its own process group, so a timeout also stops hooks, ssh and credential helpers git started.
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
     let mut child = cmd.spawn().map_err(|e| match e.kind() {
         std::io::ErrorKind::NotFound => MiniError::not_found("git is not installed on this computer"),
         _ => io_err(e, "git"),
     })?;
     if let Some(bytes) = input {
         let mut stdin = child.stdin.take().expect("piped");
+        // Ends when git (and its group) exit and the pipe closes.
         std::thread::spawn(move || { let _ = stdin.write_all(&bytes); });
     }
-    let so = child.stdout.take().expect("piped");
-    let se = child.stderr.take().expect("piped");
-    let t_out = std::thread::spawn(move || read_capped(so));
-    let t_err = std::thread::spawn(move || read_capped(se));
-    let start = Instant::now();
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(s)) => break Some(s),
-            Ok(None) if start.elapsed() > TIMEOUT => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(MiniError::new(ErrorCode::Timeout, "git took too long and was stopped"));
+    // Both pipes are read to EOF on their own threads, which report back here: EOF on both is the normal end.
+    let (tx, rx) = std::sync::mpsc::channel();
+    let (so, se) = (child.stdout.take().expect("piped"), child.stderr.take().expect("piped"));
+    let tx_err = tx.clone();
+    std::thread::spawn(move || { let _ = tx.send((0, read_capped(so))); });
+    std::thread::spawn(move || { let _ = tx_err.send((1, read_capped(se))); });
+    let mut outs: [Option<(Vec<u8>, bool)>; 2] = [None, None];
+    let collect = |outs: &mut [Option<(Vec<u8>, bool)>; 2], until: Instant| {
+        while outs.iter().any(Option::is_none) {
+            match rx.recv_timeout(until.saturating_duration_since(Instant::now())) {
+                Ok((i, out)) => outs[i] = Some(out),
+                Err(_) => return false,
             }
-            Ok(None) => std::thread::sleep(Duration::from_millis(5)),
-            Err(_) => break None,
         }
+        true
     };
-    let (stdout, t1) = t_out.join().unwrap_or_default();
-    let (stderr, _) = t_err.join().unwrap_or_default();
+    let status = if collect(&mut outs, Instant::now() + timeout) {
+        child.wait().ok()
+    } else {
+        let exited = child.try_wait().ok().flatten();
+        crate::process::kill_group(Some(child.id()));
+        let _ = child.kill();
+        let status = child.wait().ok();
+        // The group is gone, so the pipes close and the readers end (bounded in case a helper left the group).
+        collect(&mut outs, Instant::now() + Duration::from_secs(2));
+        if exited.is_none() {
+            return Err(MiniError::new(ErrorCode::Timeout, "git took too long and was stopped"));
+        }
+        // git itself finished; only something it started held the pipes open.
+        status
+    };
+    let [out, err] = outs.map(Option::unwrap_or_default);
     Ok(GitOut {
         code: status.and_then(|s| s.code()),
-        stdout: String::from_utf8_lossy(&stdout).into_owned(),
-        stderr: String::from_utf8_lossy(&stderr).into_owned(),
-        truncated: t1,
+        stdout: String::from_utf8_lossy(&out.0).into_owned(),
+        stderr: String::from_utf8_lossy(&err.0).into_owned(),
+        truncated: out.1,
     })
 }
 
@@ -379,6 +406,40 @@ struct Repo {
     top: PathBuf,
 }
 
+/// Canonical top levels already found, by canonical folder: `rev-parse --show-toplevel` costs a process per call.
+static TOPLEVELS: std::sync::Mutex<Option<std::collections::HashMap<PathBuf, PathBuf>>> = std::sync::Mutex::new(None);
+const TOPLEVELS_MAX: usize = 256;
+
+/// The canonical top level of the work tree holding `dir` (an existing canonical folder), or `None` outside a repository.
+fn toplevel(dir: &Path) -> MiniResult<Option<PathBuf>> {
+    let cached = lock(&TOPLEVELS).as_ref().and_then(|m| m.get(dir).cloned());
+    if let Some(top) = cached {
+        if still_toplevel(dir, &top) {
+            return Ok(Some(top));
+        }
+    }
+    let out = run_git(dir, &[s("rev-parse"), s("--show-toplevel")])?;
+    let mut cache = lock(&TOPLEVELS);
+    let map = cache.get_or_insert_with(Default::default);
+    if out.code != Some(0) {
+        map.remove(dir);
+        return Ok(None);
+    }
+    let top = PathBuf::from(out.stdout.trim()).canonicalize().map_err(|e| io_err(e, "repository"))?;
+    if map.len() >= TOPLEVELS_MAX {
+        map.clear();
+    }
+    map.insert(dir.to_path_buf(), top.clone());
+    Ok(Some(top))
+}
+
+/// A cached top level holds while it keeps its `.git` and no folder from `dir` up to it has become a repository.
+fn still_toplevel(dir: &Path, top: &Path) -> bool {
+    dir.starts_with(top)
+        && top.join(".git").exists()
+        && dir.ancestors().take_while(|a| *a != top).all(|a| !a.join(".git").exists())
+}
+
 fn open_repo(call: &CapCall) -> MiniResult<Repo> {
     let env = call.env.as_ref();
     let ctx = &call.context;
@@ -398,11 +459,9 @@ fn open_repo(call: &CapCall) -> MiniResult<Repo> {
     if !dir.is_dir() {
         return Err(MiniError::invalid("`repo` is not a folder"));
     }
-    let out = run_git(&dir, &[s("rev-parse"), s("--show-toplevel")])?;
-    if out.code != Some(0) {
+    let Some(top) = toplevel(&dir)? else {
         return Err(MiniError::new(ErrorCode::NotFound, "that folder is not inside a git repository").with_detail(json!({ "reason": "not_a_repository" })));
-    }
-    let top = PathBuf::from(out.stdout.trim()).canonicalize().map_err(|e| io_err(e, "repository"))?;
+    };
     if !roots.contains(&top) {
         return Err(MiniError::forbidden("that repository reaches outside the folders this app may use"));
     }
@@ -1040,5 +1099,84 @@ mod tests {
         *env.workspace.lock().unwrap() = Some(tmp.path().to_path_buf());
         let e = git(&env, "status", json!({})).await.unwrap_err();
         assert_eq!(e.code, ErrorCode::NotFound);
+    }
+
+    #[test]
+    fn toplevel_cache_follows_the_repository() {
+        let (_env, dir, _tmp) = repo();
+        let sub = dir.join("sub");
+        std::fs::create_dir_all(&sub).unwrap();
+        let cached = |d: &Path| lock(&TOPLEVELS).as_ref().and_then(|m| m.get(d).cloned());
+        assert_eq!(toplevel(&sub).unwrap(), Some(dir.clone()));
+        assert_eq!(cached(&sub), Some(dir.clone()));
+        assert_eq!(toplevel(&sub).unwrap(), Some(dir.clone()));
+        // A repository created in between takes over.
+        sh(&sub, &["init", "-q"]);
+        assert_eq!(toplevel(&sub).unwrap(), Some(sub.clone()));
+        std::fs::remove_dir_all(sub.join(".git")).unwrap();
+        assert_eq!(toplevel(&sub).unwrap(), Some(dir.clone()));
+        // A repository that is gone is not served from the cache.
+        std::fs::remove_dir_all(dir.join(".git")).unwrap();
+        assert_eq!(toplevel(&sub).unwrap(), None);
+        assert_eq!(cached(&sub), None);
+    }
+
+    #[cfg(unix)]
+    /// Install hook `name` that starts `body` in the background (waiting for it if `wait`) and records its pid.
+    fn hook(dir: &Path, name: &str, body: &str, wait: bool) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let pid_file = dir.join(format!("{name}.pid"));
+        let path = dir.join(".git/hooks").join(name);
+        std::fs::write(&path, format!("#!/bin/sh\n{body} &\necho $! > '{}'\n{}\n", pid_file.display(), if wait { "wait" } else { "" })).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        pid_file
+    }
+
+    #[cfg(unix)]
+    fn gone(pid: i32) -> bool {
+        (0..60).any(|_| unsafe { libc::kill(pid, 0) } != 0 || { std::thread::sleep(Duration::from_millis(50)); false })
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn timeout_stops_everything_git_started() {
+        let (_env, dir, _tmp) = repo();
+        let pid_file = hook(&dir, "pre-commit", "sleep 30", true);
+        let t = Instant::now();
+        let r = run_git_timeout(&dir, &[s("commit"), s("-q"), s("--allow-empty"), s("-m"), s("x")], None, Duration::from_millis(500));
+        assert_eq!(r.err().map(|e| e.code), Some(ErrorCode::Timeout));
+        assert!(t.elapsed() < Duration::from_secs(3), "took {:?}", t.elapsed());
+        let pid: i32 = std::fs::read_to_string(pid_file).unwrap().trim().parse().unwrap();
+        assert!(gone(pid), "hook child {pid} survived the timeout");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn finished_git_is_not_a_timeout_when_a_helper_holds_the_pipe() {
+        let (_env, dir, _tmp) = repo();
+        // Detached into its own group, so only the timeout's wait bounds it; git itself exits at once.
+        let pid_file = hook(&dir, "post-commit", "perl -e 'setpgrp(0, 0); sleep 30'", false);
+        let out = run_git_timeout(&dir, &[s("commit"), s("-q"), s("--allow-empty"), s("-m"), s("x")], None, Duration::from_millis(500)).unwrap();
+        let pid: i32 = std::fs::read_to_string(pid_file).unwrap().trim().parse().unwrap();
+        unsafe { libc::kill(pid, libc::SIGKILL) };
+        assert_eq!(out.code, Some(0));
+    }
+
+    /// Spawns per `status` and its p50 over 20 runs. Run alone: `cargo test -p mini-caps --lib measure_status -- --ignored --nocapture`.
+    #[tokio::test]
+    #[ignore]
+    async fn measure_status() {
+        let (env, _dir, _tmp) = repo();
+        git(&env, "status", json!({})).await.unwrap();
+        let before = GIT_SPAWNS.load(std::sync::atomic::Ordering::Relaxed);
+        let mut times = Vec::new();
+        for _ in 0..20 {
+            let t = Instant::now();
+            git(&env, "status", json!({})).await.unwrap();
+            times.push(t.elapsed());
+        }
+        let spawns = GIT_SPAWNS.load(std::sync::atomic::Ordering::Relaxed) - before;
+        times.sort();
+        println!("MEASURE git status: {} spawns / 20 ops, p50 {:?}", spawns, times[10]);
     }
 }

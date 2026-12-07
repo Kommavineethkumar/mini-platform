@@ -4,7 +4,7 @@ import type { GitStatus, GitWorktreeAdded } from "@mini/types";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { asSkillBody, asSkills, skillContext } from "../core/skills";
 import type { AgentPlatform, CompleteRequest, InvokeResponse, Mode, ModelChunk, Run, WaitResult, RunContext } from "../core/types";
-import { answerOf, askAndWait, asActions, asWaitStatus, islandText } from "./common";
+import { answerOf, askAndWait, asActions, asWaitStatus, batchKvReader, islandText } from "./common";
 
 /** Host-side wait for a person's decision per invoke (the runtime caps the whole call at the action timeout). */
 const INVOKE_WAIT_MS = 120_000;
@@ -67,6 +67,9 @@ export function createWorkerPlatform(ctx: WorkerCtx, o: { invokeWaitMs?: number 
         return [];
       }
     },
+    async listSkillsForResume(context) {
+      return asSkills(await ctx.cap("actions.invoke", "skillsForResume", skillContext(context)));
+    },
     async readSkill(id, context) {
       return asSkillBody(await ctx.cap("actions.invoke", "skill", { id, ...skillContext(context) }));
     },
@@ -111,6 +114,10 @@ export function createWorkerPlatform(ctx: WorkerCtx, o: { invokeWaitMs?: number 
         const r = await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key });
         return (r?.value ?? undefined) as never;
       },
+      getMany: batchKvReader(
+        (keys) => ctx.cap("storage.kv", "getMany", { keys }),
+        async (key) => (await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key }))?.value ?? undefined,
+      ),
       async set(key, value) {
         await ctx.cap("storage.kv", "set", { key, value });
       },

@@ -1,6 +1,6 @@
 import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
-import { BOOKMARK_KEY, CHECKPOINT_PREFIX, MAX_CHECKPOINTS, MAX_CHECKPOINT_TOTAL, MAX_FILE_BYTES, MAX_PREVIEW_BYTES, RECENT_KEY, SNAPSHOT_PREFIX, type Checkpoint, type FileEntry, formatBytes, isPdf, previewOf, contentHash, unifiedDiff } from "./core";
+import { BOOKMARK_KEY, CHECKPOINT_PREFIX, MAX_CHECKPOINTS, MAX_CHECKPOINT_TOTAL, MAX_FILE_BYTES, MAX_PREVIEW_BYTES, RECENT_KEY, SNAPSHOT_PREFIX, type Checkpoint, type FileEntry, formatBytes, isImage, isPdf, previewOf, contentHash, unifiedDiff } from "./core";
 import { joinPath, parentPath, pathSafety, requireLeafName, requireSafePath, WORKSPACE } from "./policy";
 
 export type FilesActions = {
@@ -23,10 +23,11 @@ export type FilesActions = {
 
 type EntryWire = { name: string; kind: string; size: number; mtime?: number | null };
 type StoredCheckpoint = Checkpoint & { pending?: true };
-const MAX_SEARCH_DEPTH = 8, MAX_SEARCH_FILES = 2000, MAX_FILE_SCAN = 100_000;
+const MAX_SEARCH_DEPTH = 8, MAX_SEARCH_FILES = 2000, MAX_FILE_SCAN = 100_000, SEARCH_CONCURRENCY = 8;
 const MAX_KV_VALUE_BYTES = 1024 * 1024;
 const CHECKPOINT_SIZE_ERROR = "This file is too large to checkpoint. The 1 MiB storage limit includes JSON quotes and escapes.";
 const ABANDONED_CHECKPOINT_MS = 60 * 60 * 1000;
+const encoder = new TextEncoder();
 
 const kv = {
   get: async <T>(ctx: WorkerCtx, key: string): Promise<T | null> => (await ctx.cap<{ value?: T | null }>("storage.kv", "get", { key }))?.value ?? null,
@@ -40,6 +41,14 @@ const listWire = async (ctx: WorkerCtx, path: string) => (await ctx.cap<{ entrie
 const readWire = async (ctx: WorkerCtx, path: string) => ctx.cap<{ content: string; size?: number }>("host.fs", "read", { path: hostPath(path) });
 
 async function checkpointRows(ctx: WorkerCtx): Promise<StoredCheckpoint[]> {
+  try {
+    const res = await ctx.cap<{ entries?: Array<{ key: string; value?: StoredCheckpoint | null }> }>("storage.kv", "getPrefix", { prefix: CHECKPOINT_PREFIX });
+    if (res && Array.isArray(res.entries)) {
+      return res.entries.map((e) => e?.value).filter((value): value is StoredCheckpoint => value !== null && value !== undefined);
+    }
+  } catch {
+    // Fall back to list + get when the host/mock does not support getPrefix.
+  }
   const keys = await kv.keys(ctx, CHECKPOINT_PREFIX);
   const records = await Promise.all(keys.map((key) => kv.get<StoredCheckpoint>(ctx, key)));
   return records.filter((value): value is StoredCheckpoint => value !== null);
@@ -73,15 +82,15 @@ async function makeCheckpoint(ctx: WorkerCtx, path: string, label: string) {
   if (!r.exists || r.kind !== "file") throw new Error(`${path} is not an existing file to checkpoint.`);
   if ((r.size ?? 0) > MAX_KV_VALUE_BYTES) throw new Error(CHECKPOINT_SIZE_ERROR);
   const { content } = await readWire(ctx, path);
-  const encoder = new TextEncoder();
   if (encoder.encode(JSON.stringify(content)).byteLength > MAX_KV_VALUE_BYTES) throw new Error(CHECKPOINT_SIZE_ERROR);
   const hash = contentHash(content);
-  const records = await allCheckpoints(ctx);
+  const existingRows = await checkpointRows(ctx);
+  const records = committedCheckpoints(existingRows);
   const existing = records.find((c) => c.path === path && c.hash === hash);
   if (existing) {
     const stored = await kv.get<string>(ctx, existing.contentKey);
     if (stored !== null && stored !== content) throw new Error("A checkpoint hash collision was detected; the file was not snapshotted.");
-    if (stored === content && await kv.get<Checkpoint>(ctx, CHECKPOINT_PREFIX + existing.id)) {
+    if (stored === content) {
       return { checkpoint: existing, deduplicated: true };
     }
   }
@@ -100,15 +109,21 @@ async function makeCheckpoint(ctx: WorkerCtx, path: string, label: string) {
   if (!await exchangePendingCheckpoint(ctx, pending, checkpoint)) {
     throw new Error("The checkpoint expired before it could be saved. Try again.");
   }
-  await prune(ctx);
-  return { checkpoint: await getCheckpoint(ctx, id), deduplicated: false };
+  await prune(ctx, [...existingRows, checkpoint]);
+  return { checkpoint, deduplicated: false };
 }
 
-async function prune(ctx: WorkerCtx) {
+async function prune(ctx: WorkerCtx, knownRows?: StoredCheckpoint[]) {
   // Enumerate blobs first so every candidate's reservation predates the row scan.
   // Historical blobs may have multiple references. New checkpoints never add references to those blobs.
   const snapshots = await kv.keys(ctx, SNAPSHOT_PREFIX);
-  const rows = await checkpointRows(ctx);
+  let rows: StoredCheckpoint[];
+  if (knownRows) {
+    const knownKeys = new Set(knownRows.map((row) => row.contentKey));
+    rows = snapshots.every((key) => knownKeys.has(key)) ? knownRows : await checkpointRows(ctx);
+  } else {
+    rows = await checkpointRows(ctx);
+  }
   const records = committedCheckpoints(rows);
   let count = records.length;
   let bytes = records.reduce((total, record) => total + record.size, 0);
@@ -164,29 +179,57 @@ export default defineWorker<FilesActions>({
     const todo = [{ path: start, depth: 0 }];
     const results: { path: string; kind: string; size: number; snippet?: string; match: "name" | "text" }[] = [];
     let bytesScanned = 0, filesScanned = 0, truncated = false;
-    while (todo.length && filesScanned < MAX_SEARCH_FILES && bytesScanned < budget) {
-      const dir = todo.pop()!;
+    while (todo.length && filesScanned < MAX_SEARCH_FILES && bytesScanned < budget && results.length < 200) {
+      const dir = todo.pop();
+      if (!dir) break;
       let entries: EntryWire[];
       try { if (dir.path) { const folder = await stat(ctx, dir.path); if (!folder.exists || folder.kind !== "dir") continue; } entries = await listWire(ctx, dir.path); } catch { continue; }
+      const toRead: { rel: string; entry: EntryWire }[] = [];
       for (const entry of entries) {
+        if (filesScanned >= MAX_SEARCH_FILES || results.length >= 200) { truncated = true; break; }
         const rel = dir.path ? `${dir.path}/${entry.name}` : entry.name;
         if (pathSafety(rel).blocked || (!input.includeHidden && entry.name.startsWith(".")) || entry.name === ".git") continue;
         if (entry.kind === "dir") { if (dir.depth < depthLimit) todo.push({ path: rel, depth: dir.depth + 1 }); continue; }
         if (entry.kind !== "file") continue;
         filesScanned++;
         const nameHit = entry.name.toLowerCase().includes(query);
-        let snippet: string | undefined;
-        if (!nameHit && entry.size <= MAX_FILE_SCAN && bytesScanned + entry.size <= budget) {
-          try {
-            const meta = await stat(ctx, rel);
-            if (!meta.exists || meta.kind !== "file") continue;
-            const { content } = await readWire(ctx, rel);
-            bytesScanned += new TextEncoder().encode(content).byteLength;
-            if (!content.includes("\0")) { const at = content.toLowerCase().indexOf(query); if (at >= 0) snippet = content.slice(Math.max(0, at - 50), Math.min(content.length, at + query.length + 90)).replace(/\s+/g, " "); }
-          } catch { /* Binary, oversized and unreadable files are skipped. */ }
-        } else if (!nameHit) truncated = true;
-        if (nameHit || snippet) results.push({ path: rel, kind: entry.kind, size: entry.size, ...(snippet ? { snippet } : {}), match: nameHit ? "name" : "text" });
-        if (results.length >= 200) { truncated = true; break; }
+        if (nameHit) {
+          results.push({ path: rel, kind: entry.kind, size: entry.size, match: "name" });
+          if (results.length >= 200) { truncated = true; break; }
+        } else if (entry.size <= MAX_FILE_SCAN && bytesScanned + entry.size <= budget) {
+          toRead.push({ rel, entry });
+        } else {
+          truncated = true;
+        }
+      }
+      let idx = 0;
+      while (idx < toRead.length && results.length < 200 && bytesScanned < budget) {
+        const batch: { rel: string; entry: EntryWire }[] = [];
+        let plannedBytes = bytesScanned;
+        while (idx < toRead.length && batch.length < SEARCH_CONCURRENCY) {
+          const item = toRead[idx++];
+          if (!item) break;
+          if (plannedBytes + item.entry.size > budget) { truncated = true; continue; }
+          plannedBytes += item.entry.size;
+          batch.push(item);
+        }
+        if (!batch.length) break;
+        const reads = await Promise.all(batch.map(async (item) => {
+          try { return { item, content: (await readWire(ctx, item.rel)).content }; }
+          catch { return null; }
+        }));
+        for (const read of reads) {
+          if (!read) continue;
+          bytesScanned += encoder.encode(read.content).byteLength;
+          if (!read.content.includes("\0")) {
+            const at = read.content.toLowerCase().indexOf(query);
+            if (at >= 0) {
+              const snippet = read.content.slice(Math.max(0, at - 50), Math.min(read.content.length, at + query.length + 90)).replace(/\s+/g, " ");
+              results.push({ path: read.item.rel, kind: read.item.entry.kind, size: read.item.entry.size, snippet, match: "text" });
+              if (results.length >= 200) { truncated = true; break; }
+            }
+          }
+        }
       }
     }
     if (todo.length || filesScanned >= MAX_SEARCH_FILES || bytesScanned >= budget) truncated = true;
@@ -200,15 +243,13 @@ export default defineWorker<FilesActions>({
     if (!meta.exists) throw new Error(`${path} no longer exists.`);
     if (meta.kind !== "file") throw new Error(`${path} is not a regular file.`);
     const size = meta.size ?? 0;
-    if (isPdf(path)) { await noteRecent(ctx, path, size, meta.mtime ?? Date.now()); return { path, size, preview: previewOf(path, "", size) }; }
+    if (isPdf(path) || isImage(path)) { await noteRecent(ctx, path, size, meta.mtime ?? Date.now()); return { path, size, preview: previewOf(path, "", size) }; }
     if (size > maxBytes) return { path, size, preview: { kind: "oversize", size, summary: `Preview limited to ${formatBytes(maxBytes)}.` } };
     try {
       const { content } = await readWire(ctx, path);
       await noteRecent(ctx, path, size, meta.mtime ?? Date.now());
       return { path, size, preview: previewOf(path, content, size, maxBytes) };
     } catch {
-      const image = previewOf(path, "", size); // an image is not text, but it is still an image, not "unreadable"
-      if (image.kind === "image") return { path, size, preview: image };
       return { path, size, preview: { kind: "binary", size, summary: `Binary or unreadable file · ${formatBytes(size)}` } };
     }
   },
@@ -216,7 +257,7 @@ export default defineWorker<FilesActions>({
   async "files.write.v1"(input, ctx) {
     const path = requireSafePath(input?.path);
     if (typeof input?.content !== "string") throw new Error('"content" must be text.');
-    const bytes = new TextEncoder().encode(input.content).byteLength;
+    const bytes = encoder.encode(input.content).byteLength;
     if (bytes > MAX_FILE_BYTES) throw new Error(`Writes are limited to ${formatBytes(MAX_FILE_BYTES)}.`);
     const before = await stat(ctx, path);
     if (before.exists && before.kind !== "file") throw new Error(`${path} is not a regular file and cannot be written here.`);
@@ -232,7 +273,7 @@ export default defineWorker<FilesActions>({
     const name = requireLeafName(path.split("/").at(-1));
     const content = input.content ?? "";
     if (typeof content !== "string") throw new Error('"content" must be text.');
-    const bytes = new TextEncoder().encode(content).byteLength;
+    const bytes = encoder.encode(content).byteLength;
     if (bytes > MAX_FILE_BYTES) throw new Error(`Files are limited to ${formatBytes(MAX_FILE_BYTES)}.`);
     const folder = parentPath(path);
     if (folder) {
@@ -267,13 +308,24 @@ export default defineWorker<FilesActions>({
     }
     // Bookmarks, Recent and checkpoints follow a renamed file or folder (and anything inside it).
     const moved = (p: string) => p === from ? to : p.startsWith(`${from}/`) ? to + p.slice(from.length) : p;
-    const bookmarks = await kv.get<string[]>(ctx, BOOKMARK_KEY) ?? [];
-    if (bookmarks.some((p) => moved(p) !== p)) await kv.set(ctx, BOOKMARK_KEY, bookmarks.map(moved));
-    const recent = await kv.get<{ path: string; size: number; mtime: number }[]>(ctx, RECENT_KEY) ?? [];
-    if (recent.some((r) => moved(r.path) !== r.path)) await kv.set(ctx, RECENT_KEY, recent.map((r) => ({ ...r, path: moved(r.path) })));
-    for (const row of await checkpointRows(ctx)) {
-      if (moved(row.path) !== row.path) await kv.set(ctx, CHECKPOINT_PREFIX + row.id, { ...row, path: moved(row.path) });
+    const [bookmarks, recent, rows] = await Promise.all([
+      kv.get<string[]>(ctx, BOOKMARK_KEY),
+      kv.get<{ path: string; size: number; mtime: number }[]>(ctx, RECENT_KEY),
+      checkpointRows(ctx),
+    ]);
+    const writes: Promise<unknown>[] = [];
+    if (bookmarks?.some((p) => moved(p) !== p)) {
+      writes.push(kv.set(ctx, BOOKMARK_KEY, bookmarks.map(moved)));
     }
+    if (recent?.some((r) => moved(r.path) !== r.path)) {
+      writes.push(kv.set(ctx, RECENT_KEY, recent.map((r) => ({ ...r, path: moved(r.path) }))));
+    }
+    for (const row of rows) {
+      if (moved(row.path) !== row.path) {
+        writes.push(kv.set(ctx, CHECKPOINT_PREFIX + row.id, { ...row, path: moved(row.path) }));
+      }
+    }
+    if (writes.length) await Promise.all(writes);
     return { path: to, from };
   },
 

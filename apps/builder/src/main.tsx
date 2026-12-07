@@ -9,8 +9,7 @@ import "./styles.css";
 import "./stage.css";
 import "./studio.css";
 import { applyVisual, visualOf } from "./core/visual";
-import { openWorkshop, type ScopeLike } from "./core/workshopStore";
-import { templateById } from "./core/workshopTemplates";
+import type { ScopeLike, WorkshopStore } from "./core/workshopStore";
 import type { InstalledAction } from "./core/visual";
 
 const root = document.getElementById("app")!;
@@ -32,9 +31,7 @@ function teamScope(): ScopeLike | null {
   try { return mini.collab.scope() as ScopeLike; } catch { return null; }
 }
 
-async function boot() {
-  const inside = await connect();
-  const store = new Store(inside ? (mini.kv as unknown as KvLike) : null);
+async function openInitialDraft(inside: boolean, store: Store) {
   let draft = draftOf(DEFAULT_BLUEPRINT);
   try { draft = await store.open(); } catch { /* the studio opens on the first blueprint */ }
   if (inside) {
@@ -46,17 +43,35 @@ async function boot() {
       await store.save(draft);
     }
   }
-  let actions: InstalledAction[] = [];
-  if (inside) {
-    try {
-      const result: unknown = await mini.request("GET", "/api/v1/actions?context=current");
-      const rows = Array.isArray(result) ? result : result && typeof result === "object" && "actions" in result && Array.isArray(result.actions) ? result.actions : [];
-      actions = rows.filter(a => a && typeof a.id === "string").map(a => ({ id: a.id, title: String(a.title ?? a.id), appName: String(a.appName ?? a.appId ?? "Mini"), sideEffect:String(a.sideEffect??"local"), ...(a.input && typeof a.input === "object" ? { input: a.input } : {}) }));
-    } catch { /* The visual studio works without connected actions. */ }
-  }
+  return draft;
+}
+
+async function fetchInstalledActions(inside: boolean): Promise<InstalledAction[]> {
+  if (!inside) return [];
+  try {
+    const result: unknown = await mini.request("GET", "/api/v1/actions?context=current");
+    const rows = Array.isArray(result) ? result : result && typeof result === "object" && "actions" in result && Array.isArray(result.actions) ? result.actions : [];
+    return rows.filter(a => a && typeof a.id === "string").map(a => ({ id: a.id, title: String(a.title ?? a.id), appName: String(a.appName ?? a.appId ?? "Mini"), sideEffect:String(a.sideEffect??"local"), ...(a.input && typeof a.input === "object" ? { input: a.input } : {}) }));
+  } catch { /* The visual studio works without connected actions. */ return []; }
+}
+
+async function boot() {
+  const inside = await connect();
+  const store = new Store(inside ? (mini.kv as unknown as KvLike) : null);
+  const [draft, actions] = await Promise.all([openInitialDraft(inside, store), fetchInstalledActions(inside)]);
   let themeNow: "light" | "dark" = inside && mini.theme === "dark" ? "dark" : document.documentElement.classList.contains("dark") ? "dark" : "light";
   const listeners: Array<(t: "light" | "dark") => void> = [];
   if (inside) mini.on("theme", (t) => { themeNow = t === "dark" ? "dark" : "light"; listeners.forEach((f) => f(themeNow)); });
+  let workshopPromise: Promise<WorkshopStore> | null = null;
+  const loadWorkshop = () => (workshopPromise ??= Promise.all([
+    import("./core/workshopStore"),
+    import("./core/workshopTemplates"),
+  ]).then(([{ openWorkshop }, { templateById }]) => openWorkshop({
+    scope: inside ? teamScope() : null,
+    kv: inside ? (mini.kv as unknown as KvLike) : null,
+    request: inside ? (method, path, body) => mini.request(method, path, body) : null,
+    fixtures: (appId) => templateById(appId)?.fixture,
+  })));
   const host: Host = {
     store,
     actions,
@@ -73,12 +88,7 @@ async function boot() {
       : null,
     setTitle: (t, s) => { if (inside) { try { mini.ui?.setTitle?.(t, s); } catch { /* not hosted */ } } else document.title = s ? `${t} · ${s}` : t; },
     embedded: inShell(),
-    workshop: await openWorkshop({
-      scope: inside ? teamScope() : null,
-      kv: inside ? (mini.kv as unknown as KvLike) : null,
-      request: inside ? (method, path, body) => mini.request(method, path, body) : null,
-      fixtures: (appId) => templateById(appId)?.fixture,
-    }),
+    loadWorkshop,
   };
   render(h(App, { initial: draft, host }), root);
 }

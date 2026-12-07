@@ -25,17 +25,202 @@ const filters: [Filter, string][] = [["all", "All"], ["login", "Logins"], ["api_
 const labels: Record<Group, string> = { lower: "a–z", upper: "A–Z", digits: "0–9", symbols: "Symbols" };
 const groupOrder: Group[] = ["lower", "upper", "digits", "symbols"];
 
-export function App() {
-  const embedded = inShell();
-  const [vault, setVault] = useState<VaultState>({ status: "connecting", items: [] });
-  const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<Filter>("all");
+interface GeneratedStore {
+  secret: string;
+  rating: string;
+  listeners: Set<() => void>;
+}
+
+function UseGeneratedButton({ store, onUse }: { store: GeneratedStore; onUse: (secret: string) => void }) {
+  const [, bump] = useState(0);
+  useEffect(() => {
+    const fn = () => bump(n => n + 1);
+    store.listeners.add(fn);
+    return () => { store.listeners.delete(fn); };
+  }, [store]);
+  return <button type="button" class="use-generated" disabled={!store.secret} onClick={() => onUse(store.secret)}>Use generated · {store.rating}</button>;
+}
+
+function TotpCard({ itemId, waitingOn, onCopy, onMessage }: {
+  itemId: string;
+  waitingOn: <T>(work: Promise<T>) => Promise<T>;
+  onCopy: (text: string) => Promise<boolean>;
+  onMessage: (text: string) => void;
+}) {
+  const [liveCode, setLiveCode] = useState<LiveCode | null>(null);
+  const refreshingCode = useRef(false);
+  const mounted = useRef(true);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!liveCode || document.visibilityState === "hidden") return;
+    let active = true;
+    const timer = setInterval(() => {
+      if (!active) return;
+      const now = Date.now();
+      if (now >= liveCode.hideAt) { setLiveCode(null); return; }
+      const remaining = Math.max(0, Math.ceil((liveCode.expiresAt - now) / 1000));
+      if (remaining <= 0) {
+        if (refreshingCode.current) return;
+        refreshingCode.current = true;
+        void mini.vault.totpCode(itemId).then(code => {
+          if (active) setLiveCode(current => current ? { ...current, code: code.code, period: code.period, secondsRemaining: code.secondsRemaining, expiresAt: Date.now() + code.secondsRemaining * 1000 } : null);
+        }).catch(() => { if (active) setLiveCode(null); }).finally(() => { refreshingCode.current = false; });
+      } else setLiveCode(current => current ? { ...current, secondsRemaining: remaining } : null);
+    }, 1000);
+    return () => { active = false; clearInterval(timer); };
+  }, [liveCode?.expiresAt, liveCode?.hideAt, itemId]);
+
+  async function showCode() {
+    setLiveCode(null);
+    try {
+      const code = await waitingOn(mini.vault.totpCode(itemId));
+      if (mounted.current) {
+        setLiveCode({ code: code.code, period: code.period, secondsRemaining: code.secondsRemaining, expiresAt: Date.now() + code.secondsRemaining * 1000, hideAt: Date.now() + code.period * 2000 });
+      }
+    } catch (error) {
+      if (mounted.current) onMessage(refusalMessage(error, "Could not read a 2FA code. Check that the vault is unlocked and try again."));
+    }
+  }
+
+  const formattedCode = liveCode?.code.length === 8 ? `${liveCode.code.slice(0, 4)} ${liveCode.code.slice(4)}` : liveCode ? `${liveCode.code.slice(0, 3)} ${liveCode.code.slice(3)}` : "";
+
+  return <div class="totp-card">
+    <div class="totp-heading">
+      <strong>Two-factor code</strong>
+      {liveCode?.code && <ProgressRing done={liveCode.secondsRemaining} total={liveCode.period} size={34} label={`${liveCode.secondsRemaining} seconds remaining`} />}
+    </div>
+    {liveCode?.code ? <>
+      <div class="totp-code" aria-live="polite">{formattedCode}</div>
+      <div class="totp-actions">
+        <span>{liveCode.secondsRemaining}s remaining</span>
+        <IconSwapButton icon="copy" activeIcon="check" label="Copy 2FA code" activeLabel="Copied" kind="ghost" onClick={() => onCopy(liveCode.code)}>Copy code</IconSwapButton>
+      </div>
+    </> : <button type="button" class="secondary-button" onClick={() => void showCode()}>Show 2FA code</button>}
+  </div>;
+}
+
+function PasswordGenerator({ store, hideSignal, onCopy, onMessage }: {
+  store: GeneratedStore;
+  hideSignal: number;
+  onCopy: (text: string) => Promise<boolean>;
+  onMessage: (text: string) => void;
+}) {
   const [mode, setMode] = useState<"password" | "phrase">("password");
   const [length, setLength] = useState(20);
   const [count, setCount] = useState(6);
   const [selected, setSelected] = useState<Group[]>(["lower", "upper", "digits", "symbols"]);
   const [secret, setSecret] = useState("");
   const [visible, setVisible] = useState(false);
+  const hadError = useRef(false);
+
+  const bits = mode === "password" ? entropy(length, selected.reduce((sum, group) => sum + groups[group].length, 0)) : passphraseEntropy(count);
+  const rating = strength(bits);
+
+  const publish = (nextSecret: string, nextRating: string) => {
+    store.secret = nextSecret;
+    store.rating = nextRating;
+    for (const fn of store.listeners) fn();
+  };
+
+  useEffect(() => {
+    try {
+      const next = mode === "password" ? generatePassword(length, selected) : generatePassphrase(count);
+      setSecret(next);
+      publish(next, rating);
+      if (hadError.current) { hadError.current = false; onMessage(""); }
+    } catch {
+      setSecret("");
+      publish("", rating);
+      hadError.current = true;
+      onMessage("Secure randomness is unavailable in this environment.");
+    }
+    setVisible(false);
+  }, [mode, length, count, selected]);
+
+  useEffect(() => {
+    if (hideSignal > 0) setVisible(false);
+  }, [hideSignal]);
+
+  useEffect(() => {
+    if (!visible) return;
+    const timer = setTimeout(() => setVisible(false), 15_000);
+    return () => clearTimeout(timer);
+  }, [visible, secret]);
+
+  function regenerate() {
+    try {
+      const next = mode === "password" ? generatePassword(length, selected) : generatePassphrase(count);
+      setSecret(next);
+      publish(next, rating);
+      setVisible(false);
+      if (hadError.current) { hadError.current = false; onMessage(""); }
+    } catch {
+      setSecret("");
+      publish("", rating);
+      hadError.current = true;
+      onMessage("Secure randomness is unavailable in this environment.");
+    }
+  }
+
+  function toggle(group: Group) {
+    setSelected(current => current.includes(group) ? (current.length === 1 ? current : current.filter(g => g !== group)) : [...current, group]);
+  }
+
+  return <aside class="studio" aria-labelledby="studio-title">
+    <div class="studio-head">
+      <h2 id="studio-title">Password generator</h2>
+      <div class="segments" role="group" aria-label="Generator type">
+        <button type="button" class={mode === "password" ? "active" : ""} aria-pressed={mode === "password"} onClick={() => setMode("password")}>Password</button>
+        <button type="button" class={mode === "phrase" ? "active" : ""} aria-pressed={mode === "phrase"} onClick={() => setMode("phrase")}>Passphrase</button>
+      </div>
+    </div>
+
+    <div class="secret-box">
+      <input aria-label="Generated secret" readOnly value={visible ? secret : "••••••••••••"} />
+      <div class="secret-inline-actions">
+        <button type="button" class="inline-btn" onClick={() => setVisible(!visible)} aria-label={visible ? "Hide generated secret" : "Reveal generated secret"}>{visible ? "Hide" : "Show"}</button>
+        <button type="button" class="inline-btn" onClick={regenerate} title="Generate again"><Icon name="refresh" size={12} /> Generate again</button>
+        <IconSwapButton icon="copy" activeIcon="check" label="Copy generated secret" activeLabel="Copied" kind="ghost" disabled={!secret} onClick={() => onCopy(secret)}>Copy</IconSwapButton>
+      </div>
+    </div>
+
+    <div class="studio-controls">
+      <div class="control">
+        <div class="control-head">
+          <label for="length">{mode === "password" ? "Password length" : "Words"}</label>
+          <output for="length">{mode === "password" ? length : count}</output>
+        </div>
+        <input id="length" type="range" min={mode === "password" ? 8 : 3} max={mode === "password" ? 64 : 10} value={mode === "password" ? length : count} onInput={e => mode === "password" ? setLength(Number(e.currentTarget.value)) : setCount(Number(e.currentTarget.value))} />
+      </div>
+
+      {mode === "password" && <fieldset class="char-sets">
+        <legend class="sr-only">Include characters</legend>
+        <div class="checks">
+          {groupOrder.map(group => <label key={group}>
+            <input type="checkbox" checked={selected.includes(group)} disabled={selected.length === 1 && selected.includes(group)} onChange={() => toggle(group)} />
+            <span>{labels[group]}</span>
+          </label>)}
+        </div>
+      </fieldset>}
+
+      <div class="strength">
+        <span class="mono">{bits.toFixed(1)} bits</span>
+        <span class={`strength-badge${rating === "Excellent" || rating === "Strong" ? " ok" : ""}`}>{rating}</span>
+      </div>
+    </div>
+  </aside>;
+}
+
+export function App() {
+  const embedded = inShell();
+  const [vault, setVault] = useState<VaultState>({ status: "connecting", items: [] });
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<Filter>("all");
   const [message, setMessage] = useState("");
   const [detail, setDetail] = useState<Item | null>(null);
   const [formOpen, setFormOpen] = useState(false);
@@ -44,12 +229,10 @@ export function App() {
   const [formError, setFormError] = useState("");
   const [saving, setSaving] = useState(false);
   const [deleteId, setDeleteId] = useState("");
-  const [liveCode, setLiveCode] = useState<LiveCode | null>(null);
-  const [liveCodeItemId, setLiveCodeItemId] = useState("");
+  const [hideSignal, setHideSignal] = useState(0);
+  const generatedStore = useRef<GeneratedStore>({ secret: "", rating: "", listeners: new Set() }).current;
   const request = useRef(0);
-  const refreshingCode = useRef(false);
   const items = useMemo(() => filterItems(vault.items, query, filter), [vault.items, query, filter]);
-  const bits = mode === "password" ? entropy(length, selected.reduce((sum, group) => sum + groups[group].length, 0)) : passphraseEntropy(count);
 
   // Mini holds a vault call until the person answers its approval request, and says nothing meanwhile: after a
   // short delay a call still running is shown as waiting for that answer.
@@ -83,60 +266,36 @@ export function App() {
   useEffect(() => {
     let stops: Array<() => void> = [];
     let active = true;
+    let bridgeVisible = true;
+    let docVisible = document.visibilityState !== "hidden";
+    let wasVisible = bridgeVisible && docVisible;
     // Leaving the app hides what it shows and drops every code; coming back reads the vault again, so a lock or
     // unlock made in Mini Settings in the meantime shows at once.
-    const leave = () => { request.current++; setDetail(null); setLiveCode(null); setVault({ status: "connecting", items: [] }); setVisible(false); };
+    const leave = () => { request.current++; setDetail(null); setVault({ status: "connecting", items: [] }); setHideSignal(n => n + 1); };
     const back = () => void refresh();
+    const syncVisibility = () => {
+      const next = bridgeVisible && docVisible;
+      if (next === wasVisible) return;
+      wasVisible = next;
+      if (next) back(); else leave();
+    };
     void mini.ready().then(() => {
       if (!active) return;
       stops = [
         // The bridge's own signal: the shell hides a view without the document ever seeing `visibilitychange`.
-        mini.on("visibility", (shown) => { if (shown) back(); else leave(); }),
+        mini.on("visibility", (shown) => { bridgeVisible = !!shown; syncVisibility(); }),
       ];
     }).catch(() => {});
-    void refresh();
-    const onVisibility = () => { if (document.visibilityState === "hidden") leave(); else back(); };
+    if (wasVisible) void refresh();
+    const onVisibility = () => { docVisible = document.visibilityState !== "hidden"; syncVisibility(); };
     document.addEventListener("visibilitychange", onVisibility);
     return () => { active = false; request.current++; for (const stop of stops) stop(); document.removeEventListener("visibilitychange", onVisibility); };
   }, []);
-
-  useEffect(() => {
-    try { setSecret(mode === "password" ? generatePassword(length, selected) : generatePassphrase(count)); setMessage(""); }
-    catch { setSecret(""); setMessage("Secure randomness is unavailable in this environment."); }
-    setVisible(false);
-  }, [mode, length, count, selected]);
-  useEffect(() => { if (!visible) return; const timer = setTimeout(() => setVisible(false), 15_000); return () => clearTimeout(timer); }, [visible, secret]);
-  useEffect(() => {
-    if (!liveCode || !detail || detail.id !== liveCodeItemId || document.visibilityState === "hidden") return;
-    let active = true;
-    const timer = setInterval(() => {
-      if (!active) return;
-      const now = Date.now();
-      if (now >= liveCode.hideAt) { setLiveCode(null); return; }
-      const remaining = Math.max(0, Math.ceil((liveCode.expiresAt - now) / 1000));
-      if (remaining <= 0) {
-        if (refreshingCode.current) return;
-        refreshingCode.current = true;
-        void mini.vault.totpCode(detail.id).then(code => {
-          if (active) setLiveCode(current => current ? { ...current, code: code.code, period: code.period, secondsRemaining: code.secondsRemaining, expiresAt: Date.now() + code.secondsRemaining * 1000 } : null);
-        }).catch(() => { if (active) setLiveCode(null); }).finally(() => { refreshingCode.current = false; });
-      } else setLiveCode(current => current ? { ...current, secondsRemaining: remaining } : null);
-    }, 1000);
-    return () => { active = false; clearInterval(timer); };
-  }, [liveCode?.expiresAt, liveCode?.hideAt, liveCodeItemId, detail?.id]);
 
   async function copyAndReport(text: string): Promise<boolean> {
     const ok = await copyText(text);
     setMessage(ok ? "" : "Could not copy to the clipboard. Select the text and copy it by hand.");
     return ok;
-  }
-
-  async function showCode(id: string) {
-    setLiveCode(null); setLiveCodeItemId(id);
-    try {
-      const code = await waitingOn(mini.vault.totpCode(id));
-      setLiveCode({ code: code.code, period: code.period, secondsRemaining: code.secondsRemaining, expiresAt: Date.now() + code.secondsRemaining * 1000, hideAt: Date.now() + code.period * 2000 });
-    } catch (error) { setMessage(refusalMessage(error, "Could not read a 2FA code. Check that the vault is unlocked and try again.")); }
   }
 
   async function saveItem(e: Event) {
@@ -166,23 +325,16 @@ export function App() {
     try {
       await waitingOn(mini.vault.delete(id));
       setVault(current => current.status === "unlocked" ? { ...current, items: current.items.filter(item => item.id !== id) } : current);
-      if (detail?.id === id) { setDetail(null); setLiveCode(null); }
+      if (detail?.id === id) setDetail(null);
       setDeleteId(""); setMessage("");
     } catch (error) { setMessage(refusalMessage(error, "Could not delete this item. Check that the vault is unlocked and try again.")); }
   }
 
-  function regenerate() {
-    try { setSecret(mode === "password" ? generatePassword(length, selected) : generatePassphrase(count)); setVisible(false); setMessage(""); }
-    catch { setSecret(""); setMessage("Secure randomness is unavailable in this environment."); }
-  }
-  function toggle(group: Group) { setSelected(current => current.includes(group) ? (current.length === 1 ? current : current.filter(g => g !== group)) : [...current, group]); }
   function startCreate() { setForm(blankForm()); setFormError(""); setNewKind("login"); setFormOpen(true); }
 
   const stateLabel = vault.status === "connecting" ? (waiting ? "Waiting for approval" : "Connecting") : vault.status === "unlocked" ? "Vault unlocked" : vault.status === "locked" ? "Vault locked" : vault.status === "declined" ? "Not allowed" : "Preview mode";
   const activeTitle = detail ? detail.name : formOpen ? "New item" : filters.find(([value]) => value === filter)?.[1] ?? "All";
   useEffect(() => { try { mini.ui?.setTitle?.(activeTitle, "Vault"); } catch { /* not hosted */ } }, [activeTitle]);
-  const formattedCode = liveCode?.code.length === 8 ? `${liveCode.code.slice(0, 4)} ${liveCode.code.slice(4)}` : liveCode ? `${liveCode.code.slice(0, 3)} ${liveCode.code.slice(3)}` : "";
-  const rating = strength(bits);
 
   const notice = vault.status === "locked" ? { title: "Your vault is locked", body: "Unlock it in Mini Settings → Vault, then refresh here." }
     : vault.status === "declined" ? { title: vault.expired ? "Nobody answered in Mini" : "Mini didn't open your vault", body: vault.expired ? "Mini asked before Vault could read your items, and the request timed out." : "You didn't allow Vault to read your items. Try again and choose Allow when Mini asks." }
@@ -234,7 +386,7 @@ export function App() {
             <input type="search" placeholder="Search items…" value={query} onInput={e => setQuery(e.currentTarget.value)} />
           </label>
           <div class="filters" role="group" aria-label="Filter vault items">
-            {filters.map(([value, label]) => <button type="button" class={`filter-chip${filter === value ? " active" : ""}`} aria-pressed={filter === value} onClick={() => setFilter(value)}>{label}</button>)}
+            {filters.map(([value, label]) => <button key={value} type="button" class={`filter-chip${filter === value ? " active" : ""}`} aria-pressed={filter === value} onClick={() => setFilter(value)}>{label}</button>)}
           </div>
         </div>
 
@@ -256,7 +408,7 @@ export function App() {
               <label class="field">Password
                 <div class="input-action">
                   <input required type="password" autoComplete="new-password" value={form.password} onInput={e => setForm(current => ({ ...current, password: e.currentTarget.value }))} />
-                  <button type="button" class="use-generated" disabled={!secret} onClick={() => setForm(current => ({ ...current, password: secret }))}>Use generated · {rating}</button>
+                  <UseGeneratedButton store={generatedStore} onUse={password => setForm(current => ({ ...current, password }))} />
                 </div>
               </label>
               <label class="field">2FA TOTP secret <span class="optional">Optional</span><input type="password" autoComplete="off" value={form.totpSecret} onInput={e => setForm(current => ({ ...current, totpSecret: e.currentTarget.value }))} placeholder="Base32 or otpauth://totp/..." /><small>Paste a Base32 secret or a complete otpauth://totp/ URI.</small></label>
@@ -277,8 +429,8 @@ export function App() {
 
         <div class={`browse${detail ? " with-detail" : ""}`}>
           {vault.status === "unlocked" && (items.length ? <div class="item-list">
-            {items.map(item => <div class={`item-row${detail?.id === item.id ? " selected" : ""}`}>
-              <button type="button" class="item" onClick={() => { setDetail(item); setLiveCode(null); setLiveCodeItemId(""); setDeleteId(""); }}>
+            {items.map(item => <div key={item.id} class={`item-row${detail?.id === item.id ? " selected" : ""}`}>
+              <button type="button" class="item" onClick={() => { setDetail(item); setDeleteId(""); }}>
                 <span class="item-icon"><Icon name={item.kind === "login" ? "globe" : item.kind === "api_key" ? "key" : "note"} size={15} /></span>
                 <span class="item-text">
                   <strong>{item.name}</strong>
@@ -297,7 +449,7 @@ export function App() {
 
           {detail && <section class="detail" aria-label="Item details">
             <span class="sr-only">ITEM DETAILS</span>
-            <button type="button" class="close" aria-label="Close item details" onClick={() => { setDetail(null); setLiveCode(null); setLiveCodeItemId(""); setDeleteId(""); }}>×</button>
+            <button type="button" class="close" aria-label="Close item details" onClick={() => { setDetail(null); setDeleteId(""); }}>×</button>
             <div class="detail-head">
               <span class="item-icon lg" aria-hidden="true"><Icon name={detail.kind === "login" ? "globe" : detail.kind === "api_key" ? "key" : "note"} size={16} /></span>
               <div class="detail-title">
@@ -322,19 +474,7 @@ export function App() {
               </div>
             </dl>
             <p class="metadata-note"><Icon name="shield" size={13} /> Secrets stay in the vault; only metadata and short-lived 2FA codes are read here.</p>
-            {detail.kind === "login" && detail.hasTotp && <div class="totp-card">
-              <div class="totp-heading">
-                <strong>Two-factor code</strong>
-                {liveCode?.code && liveCodeItemId === detail.id && <ProgressRing done={liveCode.secondsRemaining} total={liveCode.period} size={34} label={`${liveCode.secondsRemaining} seconds remaining`} />}
-              </div>
-              {liveCode?.code && liveCodeItemId === detail.id ? <>
-                <div class="totp-code" aria-live="polite">{formattedCode}</div>
-                <div class="totp-actions">
-                  <span>{liveCode.secondsRemaining}s remaining</span>
-                  <IconSwapButton icon="copy" activeIcon="check" label="Copy 2FA code" activeLabel="Copied" kind="ghost" onClick={() => copyAndReport(liveCode.code)}>Copy code</IconSwapButton>
-                </div>
-              </> : <button type="button" class="secondary-button" onClick={() => void showCode(detail.id)}>Show 2FA code</button>}
-            </div>}
+            {detail.kind === "login" && detail.hasTotp && <TotpCard key={detail.id} itemId={detail.id} waitingOn={waitingOn} onCopy={copyAndReport} onMessage={setMessage} />}
             <div class="delete-area">
               {deleteId === detail.id
                 ? <><span>Delete this item permanently?</span><button type="button" class="danger-button" onClick={() => void removeItem()}>Confirm delete</button><button type="button" class="ghost-button" onClick={() => setDeleteId("")}>Cancel</button></>
@@ -344,49 +484,7 @@ export function App() {
         </div>
       </section>
 
-      <aside class="studio" aria-labelledby="studio-title">
-        <div class="studio-head">
-          <h2 id="studio-title">Password generator</h2>
-          <div class="segments" role="group" aria-label="Generator type">
-            <button type="button" class={mode === "password" ? "active" : ""} aria-pressed={mode === "password"} onClick={() => setMode("password")}>Password</button>
-            <button type="button" class={mode === "phrase" ? "active" : ""} aria-pressed={mode === "phrase"} onClick={() => setMode("phrase")}>Passphrase</button>
-          </div>
-        </div>
-
-        <div class="secret-box">
-          <input aria-label="Generated secret" readOnly value={visible ? secret : "••••••••••••"} />
-          <div class="secret-inline-actions">
-            <button type="button" class="inline-btn" onClick={() => setVisible(!visible)} aria-label={visible ? "Hide generated secret" : "Reveal generated secret"}>{visible ? "Hide" : "Show"}</button>
-            <button type="button" class="inline-btn" onClick={regenerate} title="Generate again"><Icon name="refresh" size={12} /> Generate again</button>
-            <IconSwapButton icon="copy" activeIcon="check" label="Copy generated secret" activeLabel="Copied" kind="ghost" disabled={!secret} onClick={() => copyAndReport(secret)}>Copy</IconSwapButton>
-          </div>
-        </div>
-
-        <div class="studio-controls">
-          <div class="control">
-            <div class="control-head">
-              <label for="length">{mode === "password" ? "Password length" : "Words"}</label>
-              <output for="length">{mode === "password" ? length : count}</output>
-            </div>
-            <input id="length" type="range" min={mode === "password" ? 8 : 3} max={mode === "password" ? 64 : 10} value={mode === "password" ? length : count} onInput={e => mode === "password" ? setLength(Number(e.currentTarget.value)) : setCount(Number(e.currentTarget.value))} />
-          </div>
-
-          {mode === "password" && <fieldset class="char-sets">
-            <legend class="sr-only">Include characters</legend>
-            <div class="checks">
-              {groupOrder.map(group => <label>
-                <input type="checkbox" checked={selected.includes(group)} disabled={selected.length === 1 && selected.includes(group)} onChange={() => toggle(group)} />
-                <span>{labels[group]}</span>
-              </label>)}
-            </div>
-          </fieldset>}
-
-          <div class="strength">
-            <span class="mono">{bits.toFixed(1)} bits</span>
-            <span class={`strength-badge${rating === "Excellent" || rating === "Strong" ? " ok" : ""}`}>{rating}</span>
-          </div>
-        </div>
-      </aside>
+      <PasswordGenerator store={generatedStore} hideSignal={hideSignal} onCopy={copyAndReport} onMessage={setMessage} />
     </div>
   </main>;
 }

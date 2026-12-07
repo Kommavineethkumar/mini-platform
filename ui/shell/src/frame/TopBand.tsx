@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Icon, IconButton, MenuItem, MenuSep, Popover, formatShortcut } from "@mini/kit";
-import { setMode, sidebarMode, sidebarSheet, sidebarCollapsed, sidebarHidden, layout, focused, activeLabel, toggleAgentPanel, agentApp, connection, maxPanes, paletteOpen, soloPane, islandEntries, islandOpen, peerWindows, winW } from "../state/store";
+import { setMode, sidebarMode, sidebarSheet, sidebarCollapsed, sidebarHidden, layout, focused, activeLabel, toggleAgentPanel, agentApp, connection, maxPanes, soloPane, islandEntries, islandOpen, peerWindows, winW } from "../state/store";
 import { hasActivities } from "../state/islandActivities";
 import { micActive } from "./micRuntime";
 import { PaneHeader, startSoloMove } from "./Panes";
@@ -173,7 +173,6 @@ export function TopBand() {
   const sub = focused.value ? "" : workspace;
   const mode = Math.min(layout.value.mode, maxPanes.value);
   const agentOpen = agentApp.value ? columns(layout.value).some((c) => c.appId === agentApp.value!.id) : false;
-  void paletteOpen.value;
   // While Voice Island owns the band it covers it: nothing underneath may take focus (it is also hidden from screen readers).
   // The strip and a view/sidebar skin hide the band (styles.css): it must not take focus or be read there either.
   const skin = shellSkin.value;
@@ -195,7 +194,7 @@ export function TopBand() {
     visibility();
     return () => document.removeEventListener("visibilitychange", visibility);
   }, []);
-  const relay = useRelayStatus(lockedNow.value || !windowVisible || covered || voiceUp, { idlePollMs: 30_000 });
+  const relay = useRelayStatus(lockedNow.value || !windowVisible || covered || voiceUp, { idlePollMs: 60_000 });
   // Idle Relay moves into Controls; the chip and menu share the band's single status request.
   const relayIdle = !lockedNow.value && !relay.unavailable && !relay.error
     && relay.data?.status.state === "running" && !(relay.data.status.sessions && relay.data.status.sessions > 0);

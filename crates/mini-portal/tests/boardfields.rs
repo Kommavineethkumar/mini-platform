@@ -510,7 +510,7 @@ fn the_migration_pins_existing_boards_and_adds_task_fields() {
         let c = rusqlite::Connection::open(dir.path().join("portal.db")).unwrap();
         c.execute_batch(
             "DROP TABLE org_access; DROP TABLE org_bots; DROP TABLE org_gateway_usage; DROP TABLE org_gateway_config; DROP TABLE snapshots; DROP TABLE setup_code; DROP TABLE skills; DROP TABLE app_config; DROP TABLE board_templates; ALTER TABLE tasks DROP COLUMN fields_json; \
-             DROP INDEX tasks_assignee; ALTER TABLE tasks DROP COLUMN assignee; ALTER TABLE tasks DROP COLUMN assignee_label; \
+             DROP INDEX tasks_org_assignee_created; DROP INDEX tasks_assignee; ALTER TABLE tasks DROP COLUMN assignee; ALTER TABLE tasks DROP COLUMN assignee_label; \
              ALTER TABLE tasks ADD COLUMN assignee_kind TEXT NULL; ALTER TABLE tasks ADD COLUMN assignee_id TEXT NULL; \
              DROP INDEX org_members_manager; ALTER TABLE org_members DROP COLUMN title; ALTER TABLE org_members DROP COLUMN manager_user_id; \
              ALTER TABLE workspaces DROP COLUMN description; ALTER TABLE workspaces DROP COLUMN lead_user_id; ALTER TABLE invites DROP COLUMN project_ids_json; \

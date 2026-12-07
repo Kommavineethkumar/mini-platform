@@ -77,8 +77,8 @@ fn task_last_columns<'a>(
             &task.workspace_id,
             task.project_id.as_deref(),
         )?;
-        if let Some(column) = cfg.columns.last() {
-            last.insert(task.board_id.clone(), column.id.clone());
+        if let Some(column) = cfg.done_column() {
+            last.insert(task.board_id.clone(), column.to_string());
         }
     }
     Ok(last)

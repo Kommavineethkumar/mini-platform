@@ -6,6 +6,10 @@ license.workspace = true
 publish = false
 description = "Mini Portal server: orgs, workspaces, projects, roles, invites, packages, listings, approvals, templates, policies, devices, audit."
 
+[features]
+# Local contract rehearsals only. Keep off until the reviewed sender flow and host authority are wired.
+agent-progress-checkpoints = []
+
 [dependencies]
 mini-contract = { workspace = true }
 serde = { workspace = true }
@@ -29,6 +33,7 @@ semver = { workspace = true }
 tracing = { workspace = true }
 # Upstream calls of the org model gateway proxy (`gateway_proxy`).
 ureq = { workspace = true }
+url = "2.5.9"
 
 [dev-dependencies]
 tempfile = { workspace = true }

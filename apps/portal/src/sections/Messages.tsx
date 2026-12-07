@@ -13,6 +13,7 @@ import { confirmDialog, toast, useWidth } from "../kitx";
 import { useSession, type Session } from "../session";
 import { bare } from "../util";
 import { findReference } from "../partnerShare";
+import { ReceivedPartnerProposal } from "./ReceivedPartnerProposal";
 import "./messages.css";
 import {
   KIND_LABEL, PAGE, addressLabel, byRecent, canWrite, conversationTitle, encodeMentions, filterConversations, lastLine, latestSeq,
@@ -105,14 +106,20 @@ export function Messages() {
     const todo = convs.filter((c) => c.kind !== "mail" && c.head > 0 && fetched.current.get(c.id) !== c.head).slice(0, PREVIEWS);
     void (async () => {
       for (let i = 0; i < todo.length && live; i += 4) {
+        const batch: Record<string, ChatMessage> = {};
+        let count = 0;
         await Promise.all(todo.slice(i, i + 4).map(async (c) => {
           fetched.current.set(c.id, c.head);
           const h = msgs.open(c.id);
           try {
             const page = (await h.history(Math.max(0, c.head - 1), 1)).filter((m) => !m.pending);
-            if (live && page.length) setPreviews((p) => ({ ...p, [c.id]: page[page.length - 1] }));
+            if (live && page.length) {
+              batch[c.id] = page[page.length - 1]!;
+              count++;
+            }
           } catch { fetched.current.delete(c.id); } finally { h.close(); }
         }));
+        if (live && count > 0) setPreviews((p) => ({ ...p, ...batch }));
       }
     })();
     return () => { live = false; };
@@ -392,7 +399,7 @@ function Thread({ id, summary, msgs, me, names, learn, directory, focus, onFocus
         {status === "ready" && more && <div class="msg-more"><Button size="sm" disabled={older} onClick={() => void loadOlder()}>{older ? "Loading…" : "Show earlier messages"}</Button></div>}
         {status === "ready" && !items.length && <p class="msg-note">No messages yet. {member ? "Write the first one below." : ""}</p>}
         <ol class="msg-items">
-          {items.map((m) => <Row key={rowKey(m)} m={m} me={me} names={names} kind={kind} failed={m.pending ? failed[m.clientId] : undefined} highlight={!m.pending && m.id === highlight} onDm={onDm} />)}
+          {items.map((m) => <Row key={rowKey(m)} m={m} conversationId={id} me={me} names={names} kind={kind} failed={m.pending ? failed[m.clientId] : undefined} highlight={!m.pending && m.id === highlight} onDm={onDm} />)}
         </ol>
       </div>
       {status === "ready" && conv && (member
@@ -404,7 +411,7 @@ function Thread({ id, summary, msgs, me, names, learn, directory, focus, onFocus
   );
 }
 
-function Row({ m, me, names, kind, failed, highlight, onDm }: { m: ChatMessage; me: Address; names: Names; kind?: ConversationKind; failed?: string; highlight: boolean; onDm: (a: Address) => void }) {
+function Row({ m, conversationId, me, names, kind, failed, highlight, onDm }: { m: ChatMessage; conversationId: string; me: Address; names: Names; kind?: ConversationKind; failed?: string; highlight: boolean; onDm: (a: Address) => void }) {
   // The portal's own line ("not delivered"): never shown as something a person wrote.
   if (m.notice) {
     return (
@@ -430,6 +437,7 @@ function Row({ m, me, names, kind, failed, highlight, onDm }: { m: ChatMessage; 
       {kind === "mail" && m.subject && <div class="msg-subject">{m.subject}</div>}
       <Body text={m.body} names={names} me={me} onDm={onDm} />
       {!m.pending && <ShareRef text={m.body} />}
+      <ReceivedPartnerProposal message={m} conversationId={conversationId} kind={kind} me={me} />
     </li>
   );
 }

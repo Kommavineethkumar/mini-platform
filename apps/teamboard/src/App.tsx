@@ -1,11 +1,29 @@
+import type { ComponentType } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { Button, Empty } from "@mini/kit";
 import { inOrganisation } from "./core";
 import type { Ctx } from "./core";
 import { Board } from "./Board";
-import { MyTasks } from "./MyTasks";
-import { Portfolio } from "./Portfolio";
+
+function lazyView<P extends object>(load: () => Promise<ComponentType<P>>): ComponentType<P> {
+  let cached: ComponentType<P> | null = null;
+  let pending: Promise<ComponentType<P>> | null = null;
+  return function LazyView(props: P) {
+    const [Comp, setComp] = useState<ComponentType<P> | null>(() => cached);
+    useEffect(() => {
+      if (cached) { setComp(() => cached); return; }
+      let live = true;
+      pending ??= load().then((c) => { cached = c; return c; }, (err) => { pending = null; throw err; });
+      pending.then((c) => { if (live) setComp(() => c); }, () => {});
+      return () => { live = false; };
+    }, []);
+    return Comp ? <Comp {...props} /> : null;
+  };
+}
+
+const MyTasks = lazyView(() => import("./MyTasks").then((m) => m.MyTasks));
+const Portfolio = lazyView(() => import("./Portfolio").then((m) => m.Portfolio));
 
 export function App() {
   const [ctx, setCtx] = useState<Ctx>(mini.context as Ctx);

@@ -51,7 +51,7 @@ fn semver(v: &str, what: &str) -> MiniResult<semver::Version> {
 }
 
 /// The rollout as `view` may see it: pilot workspaces, their checks and `waitingOn` are cut down to the visible pilots.
-fn rollout_json(tx: &mut dyn Tx, r: &Rollout, view: &View) -> MiniResult<Value> {
+fn rollout_json(tx: &mut dyn Tx, user: &User, r: &Rollout, view: &View) -> MiniResult<Value> {
     let shown = |w: &String| match view {
         View::Manage => true,
         View::Pilots(seen) => seen.contains(w),
@@ -60,28 +60,59 @@ fn rollout_json(tx: &mut dyn Tx, r: &Rollout, view: &View) -> MiniResult<Value> 
     for w in r.pilot_workspaces.iter().filter(|w| shown(w)) {
         let name = tx.workspace_by_id(w)?.map(|w| w.name);
         let check = r.checks.iter().find(|c| &c.workspace_id == w);
-        pilots.push(json!({"workspaceId": w, "name": name, "check": check}));
+        let can_report = matches!(r.stage, RolloutStage::Pilot | RolloutStage::Paused)
+            && perm::can(tx, user, Perm::WriteTasks, &Target::Workspace(w.clone()))?;
+        pilots.push(json!({"workspaceId": w, "name": name, "check": check, "canReport": can_report}));
     }
     let checks: Vec<&RolloutCheck> = r.checks.iter().filter(|c| shown(&c.workspace_id)).collect();
     let (ready, waiting) = readiness(r);
     let waiting: Vec<String> = waiting.into_iter().filter(|w| shown(w)).collect();
-    Ok(json!({
+    let mut report = json!({
         "id": r.id, "orgId": r.org_id, "subject": r.subject, "fromVersion": r.from_version, "toVersion": r.to_version,
         "stage": r.stage, "pilots": pilots, "checks": checks, "history": r.history,
         "readyToPromote": ready && r.stage == RolloutStage::Pilot, "waitingOn": waiting,
         "createdBy": r.created_by, "createdAt": r.created_at, "updatedAt": r.updated_at,
+    });
+    if let Some(requirement) = r.portal_requirement {
+        report["portalRequirement"] = json!(requirement);
+        report["portalWaitingOn"] = json!(portal_waiting(r).into_iter().filter(|w| shown(w)).collect::<Vec<_>>());
+    }
+    if ready && matches!(view, View::Manage) {
+        if let Some(binding) = promotion_review(r) {
+            report["promotionReview"] = json!(binding);
+        }
+    }
+    Ok(report)
+}
+
+fn portal_ready(r: &Rollout, workspace: &str) -> bool {
+    r.portal_requirement.is_none_or(|required| r.checks.iter().any(|c| {
+        c.workspace_id == workspace && c.revision.is_some() && c.portal_observation.as_ref().is_some_and(|o|
+            o.capability == required && o.status == RolloutPortalStatus::Supported)
     }))
 }
 
-/// Whether every pilot workspace's latest check passed, and the workspaces still missing a passing check.
+fn portal_waiting(r: &Rollout) -> Vec<String> {
+    r.pilot_workspaces.iter().filter(|w| !portal_ready(r, w)).cloned().collect()
+}
+
+/// Both the latest functional check and any explicitly required Portal observation must pass.
 fn readiness(r: &Rollout) -> (bool, Vec<String>) {
-    let waiting: Vec<String> = r
-        .pilot_workspaces
-        .iter()
-        .filter(|w| !r.checks.iter().any(|c| &c.workspace_id == *w && c.ok))
+    let waiting: Vec<String> = r.pilot_workspaces.iter()
+        .filter(|w| !r.checks.iter().any(|c| &c.workspace_id == *w && c.ok) || !portal_ready(r, w))
         .cloned()
         .collect();
     (waiting.is_empty(), waiting)
+}
+
+/// Match the exact reports the approver saw, not just whether a newer set also passes.
+fn promotion_review(r: &Rollout) -> Option<String> {
+    if r.stage != RolloutStage::Pilot || r.portal_requirement.is_none() {
+        return None;
+    }
+    let mut checks = r.checks.iter().map(|check| (&check.workspace_id, check.revision)).collect::<Vec<_>>();
+    checks.sort();
+    Some(hash_token(&json!([r.id, r.to_version, r.history.len(), checks]).to_string()))
 }
 
 // ---------------------------------------------------------------- create, list
@@ -94,6 +125,8 @@ pub struct CreateIn {
     #[serde(default)]
     pub from_version: Option<String>,
     pub pilot_workspaces: Vec<String>,
+    #[serde(default)]
+    pub portal_requirement: Option<RolloutPortalCapability>,
     #[serde(default)]
     pub note: Option<String>,
 }
@@ -164,6 +197,7 @@ pub fn create(tx: &mut dyn Tx, user: &User, org_key: &str, input: CreateIn) -> M
         subject: RolloutSubject { kind: input.subject.kind, id: pkg },
         from_version: input.from_version,
         to_version: input.to_version,
+        portal_requirement: input.portal_requirement,
         pilot_workspaces: pilots,
         stage: RolloutStage::Pilot,
         checks: Vec::new(),
@@ -174,9 +208,9 @@ pub fn create(tx: &mut dyn Tx, user: &User, org_key: &str, input: CreateIn) -> M
     };
     tx.put_rollout(&r)?;
     audit(tx, Some(&org.id), Some(user), "rollout.create", "rollout", &r.id, json!({
-        "subject": r.subject, "fromVersion": r.from_version, "toVersion": r.to_version, "pilots": r.pilot_workspaces,
+        "subject": r.subject, "fromVersion": r.from_version, "toVersion": r.to_version, "pilots": r.pilot_workspaces, "portalRequirement":r.portal_requirement,
     }))?;
-    Ok(json!({"rollout": rollout_json(tx, &r, &View::Manage)?}))
+    Ok(json!({"rollout": rollout_json(tx, user, &r, &View::Manage)?}))
 }
 
 pub fn list(tx: &mut dyn Tx, user: &User, org_key: &str) -> MiniResult<Value> {
@@ -185,7 +219,7 @@ pub fn list(tx: &mut dyn Tx, user: &User, org_key: &str) -> MiniResult<Value> {
     let mut out = Vec::new();
     for r in tx.rollouts_in_org(&org.id)? {
         if let Some(v) = view(tx, user, &r)? {
-            out.push(rollout_json(tx, &r, &v)?);
+            out.push(rollout_json(tx, user, &r, &v)?);
         }
     }
     Ok(json!({"rollouts": out}))
@@ -193,7 +227,7 @@ pub fn list(tx: &mut dyn Tx, user: &User, org_key: &str) -> MiniResult<Value> {
 
 pub fn get(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
     let (r, v) = find(tx, user, id)?;
-    Ok(json!({"rollout": rollout_json(tx, &r, &v)?}))
+    Ok(json!({"rollout": rollout_json(tx, user, &r, &v)?}))
 }
 
 // ---------------------------------------------------------------- checks and stage changes
@@ -205,6 +239,10 @@ pub struct CheckIn {
     pub ok: bool,
     #[serde(default)]
     pub note: Option<String>,
+    #[serde(default)]
+    pub portal_observation: Option<RolloutPortalObservation>,
+    #[serde(default)]
+    pub expected_check_revision: Option<u32>,
 }
 
 /// A pilot workspace reports how the new version went. Its latest report counts. Only someone who may write in that
@@ -219,21 +257,48 @@ pub fn report_check(tx: &mut dyn Tx, user: &User, id: &str, input: CheckIn) -> M
     if !matches!(r.stage, RolloutStage::Pilot | RolloutStage::Paused) {
         return Err(MiniError::new(ErrorCode::Conflict, format!("This rollout is {} and takes no more reports.", r.stage)));
     }
+    if let Some(observation) = &input.portal_observation {
+        if Some(observation.capability) != r.portal_requirement {
+            return Err(MiniError::invalid("Report the Portal capability this rollout requires."));
+        }
+        if observation.portal_version.len() > 48 {
+            return Err(MiniError::invalid("The reported Portal version is too long."));
+        }
+        semver(&observation.portal_version, "The reported Portal version")?;
+    }
+    let revision = if r.portal_requirement.is_some() {
+        // Capture this workspace's revision before the tester exercises the feature. A
+        // delayed result must not replace a newer check, even if both share a timestamp.
+        let expected = input.expected_check_revision
+            .ok_or_else(|| MiniError::invalid("Read the pilot check before testing and provide expectedCheckRevision."))?;
+        let current = r.checks.iter().find(|c| c.workspace_id == input.workspace_id)
+            .and_then(|c| c.revision).unwrap_or(0);
+        if expected != current {
+            return Err(MiniError::new(ErrorCode::Conflict, "The pilot check changed. Refresh and recheck the Portal workflow.")
+                .with_detail(json!({"currentCheckRevision":current})));
+        }
+        Some(current.checked_add(1)
+            .ok_or_else(|| MiniError::new(ErrorCode::Conflict, "The pilot check has reached its revision limit."))?)
+    } else {
+        None
+    };
     let note = input.note.map(|n| n.trim().chars().take(2000).collect::<String>()).filter(|n| !n.is_empty());
     let now = now_ms();
     r.checks.retain(|c| c.workspace_id != input.workspace_id);
-    r.checks.push(RolloutCheck { workspace_id: input.workspace_id.clone(), by: user.id.clone(), ok: input.ok, note, at: now });
+    r.checks.push(RolloutCheck { workspace_id: input.workspace_id.clone(), by: user.id.clone(), ok: input.ok, note, at: now, revision, portal_observation: input.portal_observation.clone() });
     r.updated_at = now;
     tx.put_rollout(&r)?;
     audit(tx, Some(&r.org_id), Some(user), "rollout.check", "rollout", &r.id, json!({
-        "workspaceId": input.workspace_id, "ok": input.ok,
+        "workspaceId": input.workspace_id, "ok": input.ok, "checkRevision":revision, "portalObservation": input.portal_observation,
     }))?;
-    Ok(json!({"rollout": rollout_json(tx, &r, &v)?}))
+    Ok(json!({"rollout": rollout_json(tx, user, &r, &v)?}))
 }
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StageIn {
+    #[serde(default)]
+    pub expected_review: Option<String>,
     #[serde(default)]
     pub note: Option<String>,
 }
@@ -250,8 +315,18 @@ pub fn change_stage(tx: &mut dyn Tx, user: &User, id: &str, action: &str, input:
             if !ready {
                 let failed: Vec<&String> =
                     r.checks.iter().filter(|c| !c.ok).map(|c| &c.workspace_id).collect();
-                return Err(MiniError::new(ErrorCode::Conflict, "Every pilot workspace must report that the new version works first.")
-                    .with_detail(json!({"waitingOn": waiting, "failed": failed})));
+                let portal = portal_waiting(&r);
+                let message = if portal.is_empty() { "Every pilot workspace must report that the new version works first." }
+                    else { "Every pilot workspace must report that the required Portal feature works before promotion." };
+                let mut detail = json!({"waitingOn": waiting, "failed": failed});
+                if let Some(required) = r.portal_requirement {
+                    detail["portalRequirement"] = json!(required);
+                    detail["portalWaitingOn"] = json!(portal);
+                }
+                return Err(MiniError::new(ErrorCode::Conflict, message).with_detail(detail));
+            }
+            if input.expected_review.as_ref().is_some_and(|expected| promotion_review(&r).as_ref() != Some(expected)) {
+                return Err(MiniError::new(ErrorCode::Conflict, "The pilot checks changed. Review the latest reports before promoting."));
             }
             Broad
         }
@@ -274,7 +349,7 @@ pub fn change_stage(tx: &mut dyn Tx, user: &User, id: &str, action: &str, input:
     r.updated_at = now;
     tx.put_rollout(&r)?;
     audit(tx, Some(&r.org_id), Some(user), &format!("rollout.{action}"), "rollout", &r.id, json!({"stage": next}))?;
-    Ok(json!({"rollout": rollout_json(tx, &r, &View::Manage)?}))
+    Ok(json!({"rollout": rollout_json(tx, user, &r, &View::Manage)?}))
 }
 
 // ---------------------------------------------------------------- gating

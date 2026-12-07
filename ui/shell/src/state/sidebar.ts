@@ -7,6 +7,7 @@ import { api, req } from "../api/client";
 import { audienceContext } from "./audience";
 import { activeWorkspaceId, appById, apps, boot, eventTaps, focused, readSetting, sessions } from "./store";
 import { isLayout, keyOf, type SbEntry, type SidebarLayout } from "./sidebarModel";
+import { visibleInterval } from "./visibleInterval";
 
 const store = {
   get<T>(s: Storage | undefined, k: string, d: T): T { try { const v = s?.getItem(k); return v == null ? d : (JSON.parse(v) as T); } catch { return d; } },
@@ -93,6 +94,28 @@ export async function refreshSidebar() {
   } finally {
     if (my === seq) sidebarLoaded.value = true;
   }
+}
+
+/** How long entries that came with the first load stand in for the first `GET /api/v1/sidebar`. */
+const SEED_FRESH_MS = 10_000;
+let seeded: { workspace: string; at: number } | null = null;
+/**
+ * The entries `GET /api/v1/bootstrap` carried for `workspace` (the host's active one), in the shape of `GET /api/v1/sidebar`.
+ * The read that follows the shell becoming ready is skipped while they are fresh and that workspace is still the active one.
+ */
+export function seedSidebar(body: { entries?: unknown }, workspace: string) {
+  ++seq; // a read already in flight is older than this
+  sidebarEntries.value = Array.isArray(body.entries) ? (body.entries as SbEntry[]) : [];
+  hidden.value = new Set();
+  snoozed.value = {};
+  sidebarLoaded.value = true;
+  seeded = { workspace, at: Date.now() };
+}
+/** True once, for the first read after a seed that still describes `workspace`. */
+function takeSeed(workspace: string | undefined): boolean {
+  const s = seeded;
+  seeded = null;
+  return !!s && s.workspace === workspace && Date.now() - s.at < SEED_FRESH_MS;
 }
 
 /** Running PTYs from GET /sessions, for apps that do not publish their own session entries (older Terminal). */
@@ -182,16 +205,19 @@ export function wireSidebar() {
   // Refetch when the workspace or the set of apps changes (and once the shell is ready).
   effect(() => {
     if (boot.value.state !== "ready") return;
-    void activeWorkspaceId.value;
+    const workspace = activeWorkspaceId.value;
     void apps.value;
     chosenPile.value = store.get<string | null>(local, pileKey(), null);
     chosenSite.value = store.get<string | null>(session, siteKey(), null);
-    soon(0);
+    // The first load may have brought this workspace's entries with it (`seedSidebar`); every later run reads them.
+    if (!takeSeed(workspace)) soon(0);
   });
   void readDefault();
-  setInterval(() => { now.value = Date.now(); }, 30_000);
+  // Both clocks pause while the window is hidden. The first catches up as soon as it is shown, so an entry whose snooze
+  // ended meanwhile is back at once even when the second's one-minute look-back has passed it.
+  visibleInterval(() => { now.value = Date.now(); }, 30_000);
   // Snoozed entries come back on time even if the app does not republish.
-  setInterval(() => {
+  visibleInterval(() => {
     const t = Date.now();
     if (sidebarEntries.value.some((e) => e.snoozedUntil && e.snoozedUntil <= t && e.snoozedUntil > t - 60_000)) now.value = t;
   }, 15_000);

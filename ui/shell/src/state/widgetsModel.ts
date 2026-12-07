@@ -2,8 +2,9 @@
 // (docs/design/app-kinds.md §§ 7.0, 7.1, 7.6; AK8, AK19). No signals, no DOM: unit-tested (widgetsModel.test.ts).
 import {
   patchWidgetStyle, placementsOf, PLACEMENT_LABEL, storableWidgetStyle, supportsPlacement, updatedAgo, WIDGET_BUDGET,
-  type CatalogEntry, type CatalogWidget, type InstalledApp, type RedactedWidget, type WidgetData, type WidgetInfo, type WidgetPlacement, type WidgetSize, type WidgetState, type WidgetStyle,
+  type CatalogEntry, type CatalogWidget, type RedactedWidget, type WidgetData, type WidgetInfo, type WidgetPlacement, type WidgetSize, type WidgetState, type WidgetStyle,
 } from "@mini/types";
+import type { ShellApp } from "../api/client";
 import { GLANCE_WIDGETS_MAX } from "./glanceModel";
 
 /** The core setting that keeps the person's sidebar widgets (per person, in the order shown). */
@@ -53,7 +54,7 @@ const requiresInput = (schema: unknown): boolean => {
  * installed apps that are switched off, and the widgets of Library apps that are not installed (`CatalogEntry.widgets`), each with
  * its preview. Sorted by app name, then widget title. Nothing here calls an action.
  */
-export function galleryWidgets(apps: InstalledApp[], listed: WidgetInfo[], catalog: CatalogEntry[]): GalleryWidget[] {
+export function galleryWidgets(apps: ShellApp[], listed: WidgetInfo[], catalog: CatalogEntry[]): GalleryWidget[] {
   const out: GalleryWidget[] = [];
   const have = new Set<string>();
   for (const w of listed) {
@@ -290,6 +291,6 @@ export function statusLine(s: Pick<WidgetState, "status" | "updatedAt" | "reason
 }
 
 /** Whether a widget button may call this action: only the app's own declared actions (a widget cannot call an undeclared one). */
-export function buttonAllowed(app: InstalledApp | undefined, actionId: string): boolean {
+export function buttonAllowed(app: ShellApp | undefined, actionId: string): boolean {
   return !!app && (app.manifest.actions ?? []).some((a) => a.id === actionId);
 }

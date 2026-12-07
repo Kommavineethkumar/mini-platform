@@ -559,3 +559,87 @@ fn every_decision_is_recorded_for_the_organization() {
     assert_eq!(publish["detail"]["snapshotId"], landed(&p, &t, &t.c.w.project)[0]["id"]);
     assert!(!audit.to_string().contains("Forty tickets"), "the report's text stays out of the audit log");
 }
+
+#[test]
+fn quota_refusal_does_not_publish_or_record_a_success() {
+    let p = start(); let t = teams(&p);
+    let org = &t.c.w.org; let op = &t.c.w.op;
+    p.ok(p.put(&format!("/orgs/{org}/policies/data"), op, json!({"snapshotPayloadLimitBytes": 2})));
+    p.ok(p.post(&format!("/orgs/{org}/policies/data/publish"), op, json!({})));
+    let id = id_of(&propose(&p, &t)); let r = approve_both(&p, &t, &id);
+    let refusal = p.post(&step(&id, "publish"), &t.omar, binding_of(&r));
+    assert_eq!(refusal.0, 409, "{}", refusal.1);
+    assert_eq!(refusal.1["error"]["detail"]["code"], "snapshot_storage_limit");
+    assert_ne!(read(&p, &id, &t.sam)["status"], "published");
+    assert!(landed(&p, &t, &t.c.w.project).is_empty());
+    let audit = p.ok(p.get(&format!("/orgs/{org}/audit?action=snapshot&limit=100"), op));
+    assert!(audit["audit"].as_array().unwrap().iter().all(|a| a["action"] != "snapshot.create"));
+}
+
+#[test]
+fn shared_timeline_shows_approval_standing_without_exposing_release_content() {
+    let p = start();
+    let t = teams(&p);
+    let proposed = propose(&p, &t);
+    let id = id_of(&proposed);
+    let view = || p.ok(p.get(&format!("/work-orders/{}/timeline", t.order), &t.c.rahul));
+    assert_eq!(view()["coverage"]["approvalReleases"], "retained_history");
+    p.ok(p.post(&step(&id, "approve"), &t.sam, binding_of(&proposed)));
+    let approval = |r: &Value| r["events"].as_array().unwrap().iter()
+        .find(|e| e["recordId"] == id && e["step"] == "release_producer_approved").unwrap().clone();
+    let original = approval(&view());
+    assert_eq!(original["state"], "approval_current");
+
+    let revised = p.ok(p.post(&step(&id, "revise"), &t.omar, json!({"content": "PRIVATE-REVISED-REPORT"})))["release"].clone();
+    assert_ne!(revised["binding"], proposed["binding"]);
+    let stale = approval(&view());
+    assert_eq!(stale["id"], original["id"]);
+    assert_eq!(stale["state"], "approval_stale");
+    let ready = approve_both(&p, &t, &id);
+    let published = p.ok(p.post(&step(&id, "publish"), &t.sam, binding_of(&ready)))["release"].clone();
+    let finished = view();
+    let events = finished["events"].as_array().unwrap();
+    assert!(events.iter().any(|e| e["id"] == original["id"] && e["state"] == "approval_historical"));
+    assert_eq!(events.iter().filter(|e| e["state"] == "approval_used").count(), 2);
+    assert!(events.iter().any(|e| e["recordId"] == id && e["step"] == "release_published"));
+    assert_eq!(finished, p.ok(p.get(&format!("/work-orders/{}/timeline", t.order), &t.omar)));
+    assert_eq!(p.get(&format!("/work-orders/{}/timeline", t.order), &t.nadia).0, 404);
+    for private in ["Refund tickets, 1.4", "PRIVATE-REVISED-REPORT", &t.c.w.project,
+        published["published"]["snapshotId"].as_str().unwrap(), ready["binding"].as_str().unwrap()] {
+        assert!(!finished.to_string().contains(private), "found unshared timeline detail {private}");
+    }
+
+    let second = propose(&p, &t);
+    let cancelled = id_of(&second);
+    p.ok(p.post(&step(&cancelled, "veto"), &t.c.priya, json!({"reason":"PRIVATE-STOP-DETAIL"})));
+    let stopped = view();
+    assert!(stopped["events"].as_array().unwrap().iter().any(|e| e["recordId"] == cancelled && e["step"] == "release_stopped"));
+    assert!(!stopped.to_string().contains("PRIVATE-STOP-DETAIL"));
+}
+
+#[test]
+fn trimmed_release_history_keeps_retained_approval_timeline_ids_stable() {
+    let p = start();
+    let t = teams(&p);
+    let release = propose(&p, &t);
+    let id = id_of(&release);
+    let begin = mini_contract::now_ms();
+    let key = id.clone();
+    as_user(&p, &t.omar, move |tx, user| {
+        for n in 1..=199 {
+            br::step_at(tx, user, &key, "revise", StepIn { content: Some(format!("Fixture report {n}")), ..StepIn::default() }, begin + n)?;
+        }
+        Ok(())
+    }).unwrap();
+
+    let path = format!("/work-orders/{}/timeline", t.order);
+    let retained = |doc: &Value| doc["events"].as_array().unwrap().iter().rev()
+        .find(|e| e["step"] == "release_terms_changed").unwrap().clone();
+    let before = p.ok(p.get(&path, &t.c.rahul));
+    let previous = retained(&before);
+    step_at(&p, &t.omar, &id, "revise", StepIn { content: Some("Fixture report 200".into()), ..StepIn::default() }, begin + 200).unwrap();
+    let after = p.ok(p.get(&path, &t.c.rahul));
+    assert_eq!(after["earlierEventsOmitted"].as_u64(), Some(before["earlierEventsOmitted"].as_u64().unwrap() + 1));
+    assert!(after["events"].as_array().unwrap().contains(&previous));
+    assert_ne!(retained(&after)["id"], previous["id"]);
+}

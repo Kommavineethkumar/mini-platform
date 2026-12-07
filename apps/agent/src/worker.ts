@@ -1,6 +1,6 @@
 import { ChildControl } from "./core/child-control";
 // Headless actions: external agents and the CLI delegate to Mini's agent through these.
-import type { WorkerCtx } from "@mini/sdk/worker";
+import { indexedSearchKeys, type WorkerCtx } from "@mini/sdk/worker";
 import { forkConversation } from "./core/branch";
 import {
   admitDeadLetterRetry,
@@ -2440,7 +2440,9 @@ export default {
     const q = searchQuery(input);
     if (input?.includeBots !== undefined && typeof input.includeBots !== "boolean") throw invalid("includeBots must be true or false");
     const store = new AgentStore(createWorkerPlatform(ctx).store);
-    const conversations = q ? await store.fullTextSearch(q, { limit: clampInt(input?.limit, 1, MAX_SEARCH_LIMIT, DEFAULT_SEARCH_LIMIT), includeBots: input?.includeBots !== false }) : [];
+    // The host's index narrows chat reads when it has an answer. A scan can recheck a cold index as it goes.
+    const candidateKeys = (words: readonly string[]) => indexedSearchKeys(ctx, "conversations", words);
+    const conversations = q ? await store.fullTextSearch(q, { limit: clampInt(input?.limit, 1, MAX_SEARCH_LIMIT, DEFAULT_SEARCH_LIMIT), includeBots: input?.includeBots !== false, candidateKeys }) : [];
     return { conversations, results: conversations };
   },
 

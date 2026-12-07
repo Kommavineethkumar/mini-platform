@@ -468,6 +468,45 @@ async fn an_adoption_whose_stream_restart_fails_still_reports_the_rebinding() {
 }
 
 #[tokio::test]
+async fn a_scroll_gesture_restarts_the_stream_cheaper_and_its_end_restores_it() {
+    let f=Fixture::new().await;
+    let (id,_)=f.create("about:blank").await;
+    f.lifecycle("show",&id,Some("pane-1")).await.unwrap();
+    let tab=f.cr.tab_of(&id,"app").unwrap();
+    let (session,full)=(tab.session.clone(),tab.quality);
+    assert!(full>scroll::SCROLL_QUALITY,"the test needs a page quality above the scroll quality");
+    let wheel=json!({"type":"wheel","x":10,"y":10,"deltaX":0,"deltaY":40,"modifiers":0});
+    // Waits until the page streams at `quality` and returns the qualities of the screencasts started since `start`.
+    let settle=|start:usize,quality:u8| { let (f,id,session)=(&f,id.clone(),session.clone()); async move {
+        for _ in 0..200 {
+            if f.cr.tab_of(&id,"app").unwrap().streaming.is_some_and(|s| s.quality==quality) {
+                return sent_on(f,start,&session,"Page.startScreencast").await.into_iter().map(|(_,p)| p["quality"].as_u64().unwrap()).collect::<Vec<_>>();
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        panic!("the page never streamed at quality {quality}");
+    }};
+
+    // Wheel steps without a start stream as before.
+    let start=f.commands.lock().unwrap().len();
+    f.cr.input(&id,"app",Acting::Trusted,std::slice::from_ref(&wheel),None).await.unwrap();
+    assert!(sent_on(&f,start,&session,"Page.startScreencast").await.is_empty());
+
+    let start=f.commands.lock().unwrap().len();
+    f.cr.input(&id,"app",Acting::Trusted,std::slice::from_ref(&wheel),Some(ScrollPhase::Start)).await.unwrap();
+    assert_eq!(settle(start,scroll::SCROLL_QUALITY).await,vec![u64::from(scroll::SCROLL_QUALITY)]);
+    // More steps within the gesture leave the stream alone.
+    let start=f.commands.lock().unwrap().len();
+    f.cr.input(&id,"app",Acting::Trusted,std::slice::from_ref(&wheel),None).await.unwrap();
+    assert!(sent_on(&f,start,&session,"Page.startScreencast").await.is_empty());
+
+    let start=f.commands.lock().unwrap().len();
+    f.cr.input(&id,"app",Acting::Trusted,&[],Some(ScrollPhase::End)).await.unwrap();
+    assert_eq!(settle(start,full).await,vec![u64::from(full)]);
+    assert!(!f.cr.tab_of(&id,"app").unwrap().scroll.active());
+}
+
+#[tokio::test]
 async fn initial_navigation_error_keeps_target_and_emits_load_error() {
     let f=Fixture::new().await;
     let mut events=f.host.state.events.subscribe();
@@ -477,7 +516,7 @@ async fn initial_navigation_error_keeps_target_and_emits_load_error() {
     assert!(error.contains("ERR_CONNECTION_REFUSED"));
     assert!(!f.cr.tab_of(&id,"app").unwrap().loading);
     let event=loop {let ev=events.try_recv().unwrap();if ev.payload["event"]=="loadError" {break ev;}};
-    assert_eq!(Value::Object(event.payload),json!({"id":id,"event":"loadError","url":url,"error":error}));
+    assert_eq!(Value::Object(event.payload.clone()),json!({"id":id,"event":"loadError","url":url,"error":error}));
     f.lifecycle("close",&id,None).await.unwrap();
 }
 
@@ -1237,7 +1276,7 @@ fn screencast_frame_event(data: &str, css: (u32, u32)) -> CdpEvent {
 async fn resting_page(f: &Fixture, last: &str) -> String {
     let (id,_)=f.create("about:blank").await;
     f.cr.update(&id,|t| {
-        t.visible=true; t.loading=false; t.restarting=false; t.streaming=Some((400,300));
+        t.visible=true; t.loading=false; t.restarting=false; t.streaming=Some(StreamSpec{width:400,height:300,quality:t.quality});
         t.stream_started_at=Instant::now()-Duration::from_secs(10);
         t.last_frame=Some(frame_fingerprint(&json!({"data":last}))); t.rested=true;
         t.frame_size=Some((400.0,300.0));
@@ -1680,4 +1719,42 @@ async fn reap_idle_marks_every_chosen_browser_stopping_before_it_waits_for_the_f
     a_done.send(true).unwrap();
     b_done.send(true).unwrap();
     assert_eq!(tokio::time::timeout(Duration::from_secs(5), reap).await.expect("the stops end on exit").unwrap(), 2);
+}
+
+/// Perf phase: while the app is in the foreground the personal browser stays up with no pages (the next page opens
+/// warm); other stores are still reaped. Back in the background, the personal one is reaped like the rest.
+#[tokio::test]
+async fn reap_idle_keeps_the_personal_browser_only_while_in_the_foreground() {
+    let f = Fixture::new().await;
+    *f.cr.idle.lock().unwrap() = Some(Duration::ZERO);
+    let (a, a_done) = controlled_browser(&f, Store::Personal, false);
+    let (b, b_done) = controlled_browser(&f, Store::Agent, false);
+    f.cr.set_foreground(true);
+    b_done.send(true).unwrap();
+    let reaped = tokio::time::timeout(Duration::from_secs(5), f.cr.reap_idle()).await.expect("the agent stop ends on exit");
+    assert_eq!(reaped, 1, "only the agent browser is reaped in the foreground");
+    assert!(!a.stopping() && b.stopping(), "the personal browser is kept while the app is in the foreground");
+
+    f.cr.set_foreground(false);
+    a_done.send(true).unwrap();
+    let reaped = tokio::time::timeout(Duration::from_secs(5), f.cr.reap_idle()).await.expect("the personal stop ends on exit");
+    assert_eq!(reaped, 1, "the personal browser is reaped once the app is in the background");
+    assert!(a.stopping());
+}
+
+#[tokio::test]
+async fn clear_store_deletes_only_that_project_profile() {
+    let dir = tempfile::tempdir().unwrap();
+    let host = crate::HostBuilder::new(dir.path()).memory_keystore().ui_dir(None).build().unwrap();
+    let cr = host.engines.chromium.clone();
+    let root = dir.path().join("pack");
+    let acme = Store::parse("project-acme").unwrap();
+    std::fs::create_dir_all(root.join("profiles/project-acme/Default")).unwrap();
+    std::fs::write(root.join("profiles/project-acme/Default/Cookies"), b"x").unwrap();
+    std::fs::create_dir_all(root.join("profiles/personal")).unwrap();
+    assert!(cr.clear_store(&root, "pack", acme).await.unwrap());
+    assert!(!root.join("profiles/project-acme").exists());
+    assert!(root.join("profiles/personal").exists(), "other profiles stay");
+    assert!(!cr.clear_store(&root, "pack", acme).await.unwrap(), "nothing left to clear");
+    assert!(cr.clear_store(&root, "pack", Store::Personal).await.is_err());
 }

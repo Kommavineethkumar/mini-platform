@@ -1,6 +1,8 @@
 // Mini worker `Intl`: QuickJS ships without the Intl object, so the worker environment provides this
-// English-only one. It is evaluated at the top of the prelude module (see PRELUDE in lib.rs), takes the
-// two private time-zone bridges off the global object and keeps them in its closure.
+// English-only one. It is its own module, compiled once and evaluated in a worker context only when the
+// worker first touches `Intl` or one of the methods below (see the prelude and INTL in lib.rs): most calls never
+// do, and then it costs nothing. The prelude hands it the two private time-zone bridges and puts what it
+// returns behind the `Intl` global and the five prototype methods.
 //
 // What it covers (and nothing more; see docs/CONTRACT.md "Worker globals"):
 //   Intl.DateTimeFormat  en-US / en-GB, any IANA `timeZone` (bundled tz database), year/month/day/weekday/
@@ -13,13 +15,12 @@
 // RangeError naming the option: never a silently different answer. Intl.Segmenter, PluralRules,
 // RelativeTimeFormat and ListFormat are deliberately absent so feature detection stays honest.
 // Any locale other than en-US / en-GB / en formats as en-US and resolvedOptions().locale says "en-US".
-(() => {
-  const g = globalThis;
-  const tzBridge = g.__mini_tz;
-  const tzDefaultBridge = g.__mini_tz_default;
-  delete g.__mini_tz;
-  delete g.__mini_tz_default;
-  if (typeof tzBridge !== "function" || typeof tzDefaultBridge !== "function") return;
+export default function installIntl(tzBridge, tzDefaultBridge) {
+  // The prototype methods, by "Owner.name": the prelude's own functions on the prototypes call these.
+  const routes = {};
+  const route = (owner, name, fn) => {
+    routes[`${owner}.${name}`] = fn;
+  };
 
   const hide = (target, name, value) =>
     Object.defineProperty(target, name, { value, writable: true, configurable: true, enumerable: false });
@@ -319,9 +320,9 @@
     return joinParts(partsFor(dateTimeSlots(locales, options, required, defaults), toTime(ms)));
   };
   // biome-ignore lint/suspicious/noShadowRestrictedNames: the function is named like the built-in it replaces, so its `name` reads "toLocaleString"
-  hide(Date.prototype, "toLocaleString", function toLocaleString(locales, options) { return formatDate(thisDate(this), locales, options, "any", "all"); });
-  hide(Date.prototype, "toLocaleDateString", function toLocaleDateString(locales, options) { return formatDate(thisDate(this), locales, options, "date", "date"); });
-  hide(Date.prototype, "toLocaleTimeString", function toLocaleTimeString(locales, options) { return formatDate(thisDate(this), locales, options, "time", "time"); });
+  route("Date", "toLocaleString", function toLocaleString(locales, options) { return formatDate(thisDate(this), locales, options, "any", "all"); });
+  route("Date", "toLocaleDateString", function toLocaleDateString(locales, options) { return formatDate(thisDate(this), locales, options, "date", "date"); });
+  route("Date", "toLocaleTimeString", function toLocaleTimeString(locales, options) { return formatDate(thisDate(this), locales, options, "time", "time"); });
   function thisDate(d) {
     if (!(d instanceof Date)) throw new TypeError("this is not a Date object.");
     return d;
@@ -466,7 +467,7 @@
   hide(NumberFormat, "supportedLocalesOf", supportedLocalesOf);
   Object.defineProperty(NumberFormat.prototype, Symbol.toStringTag, { value: "Intl.NumberFormat", configurable: true });
   // biome-ignore lint/suspicious/noShadowRestrictedNames: the function is named like the built-in it replaces, so its `name` reads "toLocaleString"
-  hide(Number.prototype, "toLocaleString", function toLocaleString(locales, options) {
+  route("Number", "toLocaleString", function toLocaleString(locales, options) {
     if (typeof this !== "number" && !(this instanceof Number)) throw new TypeError("Number.prototype.toLocaleString requires that 'this' be a Number");
     return numberParts(numberSlots(locales, options), Number(this)).map((p) => p.value).join("");
   });
@@ -600,7 +601,7 @@
   Object.defineProperty(Collator.prototype, Symbol.toStringTag, { value: "Intl.Collator", configurable: true });
 
   const defaultCollator = collatorSlots(undefined, undefined);
-  hide(String.prototype, "localeCompare", function localeCompare(that, locales, options) {
+  route("String", "localeCompare", function localeCompare(that, locales, options) {
     if (this === undefined || this === null) throw new TypeError("String.prototype.localeCompare called on null or undefined");
     const slots = locales === undefined && options === undefined ? defaultCollator : collatorSlots(locales, options);
     return collate(slots, String(this), String(that));
@@ -613,5 +614,5 @@
   hide(IntlObject, "Collator", Collator);
   hide(IntlObject, "getCanonicalLocales", (locales) => requested(locales));
   Object.defineProperty(IntlObject, Symbol.toStringTag, { value: "Intl", configurable: true });
-  hide(g, "Intl", IntlObject);
-})();
+  return { Intl: IntlObject, routes };
+}

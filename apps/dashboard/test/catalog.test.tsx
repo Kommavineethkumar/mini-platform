@@ -240,6 +240,7 @@ describe("Edit widget", () => {
     const s = await mount([{ id: "t", ref: { t: "app", app: "dev.mini.agent", widget: "runs" }, size: "m" }, { id: "u", ref: { t: "app", app: "dev.mini.notes", widget: "pinned" }, size: "m" }]);
     const tile = root.querySelector<HTMLElement>('section.w[data-id="t"]')!;
     await act(async () => { tile.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 300, clientY: 200 })); });
+    await vi.waitFor(() => { expect(document.querySelector('[data-testid="edit-widget"]')).not.toBeNull(); });
     const pop = document.querySelector('[data-testid="edit-widget"]')!;
     expect(pop).not.toBeNull();
     const sizeSeg = [...pop.querySelectorAll('[role="tablist"], [role="radiogroup"], .mini-seg')][0]!;

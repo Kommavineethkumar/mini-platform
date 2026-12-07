@@ -101,11 +101,11 @@ export function reviewScopeLabel(r: Pick<AccessReview, "scopeKind" | "scopeId">,
 export interface IdpMapping { group: string; workspaceId: string; role: string }
 export interface IdpChange { userId: string; email: string; group: string; workspaceId: string; from: string | null; to: string | null; reason: string }
 export interface IdpPlan {
-  applied: boolean; duplicate?: boolean; reason?: string;
+  applied: boolean; duplicate?: boolean; reason?: string; reviewBinding?: string; preparedApply?: boolean;
   gain: IdpChange[]; change: IdpChange[]; lose: IdpChange[];
   removeFromOrganization: string[];
   removalEffects: { revokes: string; keeps: string } | null;
-  protected: string[]; protectedNotes: { userId: string; email: string; reason: string }[]; pendingSignIn: unknown[]; skippedGroups: unknown[];
+  protected: string[]; protectedNotes: { userId: string; email: string; reason: string }[]; pendingSignIn: unknown[]; skippedGroups: { group: string; reason: string }[];
 }
 
 /** A row is complete when it names a provider group, a workspace and a workspace role; a group maps to one workspace once. */

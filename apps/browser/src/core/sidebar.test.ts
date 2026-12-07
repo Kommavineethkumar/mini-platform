@@ -90,6 +90,18 @@ describe("diffing against what the host holds", () => {
     expect(d2.remove).toEqual(["b"]);
     expect(diffEntries(d2.json, buildEntries(s, { now: 1 })).upsert).toEqual([]);
   });
+
+  it("keeps the thumbnail out of the serialised body and still sends an entry whose thumbnail changed", () => {
+    const s = open(emptyTabs(), "a");
+    const thumbA = `data:image/jpeg;base64,${"A".repeat(2000)}`;
+    const d1 = diffEntries(new Map(), buildEntries(s, { now: 1, thumbs: { a: thumbA } }));
+    const sent = d1.json.get("a");
+    expect(sent?.thumb).toBe(thumbA);
+    expect(sent?.body).not.toContain("base64");
+    expect(diffEntries(d1.json, buildEntries(s, { now: 1, thumbs: { a: thumbA } })).upsert).toEqual([]);
+    const d2 = diffEntries(d1.json, buildEntries(s, { now: 1, thumbs: { a: `data:image/jpeg;base64,${"B".repeat(2000)}` } }));
+    expect(d2.upsert.map((e) => e.id)).toEqual(["a"]);
+  });
 });
 
 describe("sidebar commands", () => {

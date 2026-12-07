@@ -62,9 +62,8 @@ export const api = {
   },
 
   routines: async (): Promise<RoutineRow[]> => {
-    const [{ routines }, sched] = await Promise.all([recipes.call("recipes.routines.list.v1", {}), schedules().catch(() => null)]);
-    const byId = new Map((sched ?? []).map((s) => [s.id, s]));
-    return routines.map((r) => ({ ...r, host: byId.get(r.id) }));
+    const { routines } = await recipes.call("recipes.routines.list.v1", {});
+    return routines as RoutineRow[];
   },
 
   /**
@@ -131,11 +130,6 @@ function hostSchedule(r: Routine) {
     enabled: r.enabled,
     pauseAfterFailures: PAUSE_AFTER_FAILURES,
   };
-}
-
-async function schedules(): Promise<HostSchedule[]> {
-  const r = await mini.cap<{ schedules?: HostSchedule[] }>("schedule", "list", {});
-  return r?.schedules ?? [];
 }
 
 /** Open Mini's agent with the recipe's prompt (apps/agent/src/core/launch.ts reads these params). */

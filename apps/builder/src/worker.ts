@@ -9,13 +9,18 @@ export type BuilderActions = {
 };
 
 const get = async (ctx: WorkerCtx, key: string): Promise<unknown> => (await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key }))?.value ?? null;
+/** The drafts in one round trip (the host answers `{ values }`, leaving out keys it has nothing for). */
+const getMany = async (ctx: WorkerCtx, keys: string[]): Promise<Record<string, unknown>> =>
+  keys.length ? ((await ctx.cap<{ values?: Record<string, unknown> }>("storage.kv", "getMany", { keys }))?.values ?? {}) : {};
 
 export default defineWorker<BuilderActions>({
   async "builder.widget.drafts.v1"(_input, ctx) {
     const rows = projectRows(await get(ctx, PROJECTS_KEY));
     const shown = rows.slice(0, MAX_ROWS);
+    // A failed read leaves every summary out, as a failed `get` did for its own row: the list itself still shows.
+    const values = await getMany(ctx, shown.map((r) => projectKey(r.id))).catch((): Record<string, unknown> => ({}));
     const drafts: Record<string, unknown> = {};
-    await Promise.all(shown.map(async (r) => { drafts[r.id] = await get(ctx, projectKey(r.id)).catch(() => null); }));
+    for (const r of shown) drafts[r.id] = values[projectKey(r.id)] ?? null;
     return draftsWidget(rows, drafts);
   },
 });

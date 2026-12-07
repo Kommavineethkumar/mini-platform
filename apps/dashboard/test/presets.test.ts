@@ -151,8 +151,10 @@ describe("Store: presets and the Today briefing", () => {
       async requests() { return { ok: true, requests: [{ id: "q", kind: "action", summary: "Send", risk: "low", createdAt: 1 }] }; },
       async invokeRead(action) { h.calls.push(action); return action === "agent.runs.list.v1" ? { runs: [{ id: "r", status: "waiting", title: "T" }] } : { kind: "list", items: [{ title: action }] }; },
     });
-    const s = new Store({ host: h, kv: memory() }); await s.load();
+    let now = 1_000_000;
+    const s = new Store({ host: h, kv: memory(), now: () => now }); await s.load();
     h.calls.length = 0;
+    now += 3_000;
     const d = (await s.loadBuiltin("today")) as any;
     // The dashboard's own cards may still be loading alongside, so only what the briefing must have asked for is checked.
     expect(h.calls).toEqual(expect.arrayContaining(["agent.runs.list.v1", "agent.widget.bots.v1", "focus.widget.active.v1", "recipes.widget.next.v1", "teamboard.widget.due.v1"]));
@@ -168,8 +170,10 @@ describe("Store: presets and the Today briefing", () => {
       async requests() { throw new Error("boom"); },
       async invokeRead(action) { h.calls.push(action); if (action === "teamboard.widget.due.v1") throw new Error("Team board is offline"); if (action === "agent.runs.list.v1") throw new Error("Runs are offline"); return { kind: "list", items: [{ title: "x" }] }; },
     });
-    const s = new Store({ host: h, kv: memory() }); await s.load();
+    let now = 1_000_000;
+    const s = new Store({ host: h, kv: memory(), now: () => now }); await s.load();
     h.calls.length = 0;
+    now += 3_000;
     const d = (await s.loadBuiltin("today")) as any;
     expect(h.calls).not.toContain("recipes.widget.next.v1");
     expect(h.calls).not.toContain("focus.widget.active.v1");

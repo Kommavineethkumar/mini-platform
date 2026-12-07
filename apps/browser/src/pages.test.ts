@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const store = new Map<string, unknown>();
 let roleNow: string | null = null;
 let handler: ((e: any) => void) | null = null;
+const emit = (e: unknown) => { if (!handler) throw new Error("no webview handler"); handler(e); };
 let n = 0;
 const wv = {
   create: vi.fn(async (_a: any) => ({ id: `wv${++n}` })),
@@ -113,7 +114,7 @@ describe("native webview placement", () => {
     await flush();
     expect(wv.create).not.toHaveBeenCalled();
     await open("a", "https://a.example/");
-    await vi.waitFor(() => expect(P.pages.value["a"]?.wvId).toBe("wv1"));
+    await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv1"));
     await S.dispatch({ type: "close", id: "a" });
     await vi.waitFor(() => expect(wv.close).toHaveBeenCalledWith("wv1"));
   });
@@ -128,18 +129,31 @@ describe("native webview placement", () => {
 
   it("sleeping closes the webview; activating wakes it with a new one", async () => {
     await open("a", "https://a.example/");
-    await vi.waitFor(() => expect(P.pages.value["a"]?.wvId).toBe("wv1"));
+    await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv1"));
     await open("b", "https://b.example/");
-    await vi.waitFor(() => expect(P.pages.value["b"]?.wvId).toBe("wv2"));
+    await vi.waitFor(() => expect(P.pages.value.b?.wvId).toBe("wv2"));
     await P.sleepTab("a");
     expect(wv.close).toHaveBeenCalledWith("wv1");
     expect(S.tabs.value.tabs.find((t) => t.id === "a")!.sleeping).toBe(true);
     await S.dispatch({ type: "activate", id: "a", now: Date.now() });
-    await vi.waitFor(() => expect(P.pages.value["a"]?.wvId).toBe("wv3"));
+    await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv3"));
   });
 });
 
 describe("webview events", () => {
+  it("marks same-address load completion without treating fragment navigation as a completed load", async () => {
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv1"));
+    emit({ type: "webview.event", id: "wv1", event: "loaded", url: "https://a.example/" });
+    const first = P.pages.value.a;
+    emit({ type: "webview.event", id: "wv1", event: "navigated", loading: false, url: "https://a.example/#summary" });
+    await flush();
+    expect(P.pages.value.a.loadCompletion).toBe(first.loadCompletion);
+    emit({ type: "webview.event", id: "wv1", event: "loaded", url: "https://a.example/#summary" });
+    expect(P.pages.value.a.loadStart).toBe(first.loadStart);
+    expect(P.pages.value.a.loadCompletion).not.toBe(first.loadCompletion);
+  });
+
   it.each(["navigate", "back", "forward", "reload"] as const)("waits for the delayed load after idle %s", async (op) => {
     wv.list.mockResolvedValue({ webviews: [{ id: "wv1", loading: false }] } as never);
     await open("a", "https://a.example/");
@@ -151,8 +165,8 @@ describe("webview events", () => {
     const idle = P.waitLoaded("a", 500).then((result) => { done = true; return result; });
     await flush();
     expect(done).toBe(false);
-    handler!({ type: "webview.event", id: "wv1", event: "loading" });
-    handler!({ type: "webview.event", id: "wv1", event: "loaded" });
+    emit({ type: "webview.event", id: "wv1", event: "loading" });
+    emit({ type: "webview.event", id: "wv1", event: "loaded" });
     expect(await idle).toBe(true);
   });
 
@@ -192,7 +206,7 @@ describe("webview events", () => {
     await flush();
     expect(P.pages.value.a?.loading).toBe(true);
     expect(completed).toBe(false);
-    handler!({ type: "webview.event", id: "wv1", event: "loaded" });
+    emit({ type: "webview.event", id: "wv1", event: "loaded" });
     expect(await next).toBe(true);
   });
 
@@ -234,8 +248,8 @@ describe("webview events", () => {
     resolve({ webviews: [{ id: "wv1", loading: false }] });
     await flush();
     expect(P.pages.value.a?.loading).toBe(true);
-    handler!({ type: "webview.event", id: "wv1", event: "loading" });
-    handler!({ type: "webview.event", id: "wv1", event: "loaded" });
+    emit({ type: "webview.event", id: "wv1", event: "loading" });
+    emit({ type: "webview.event", id: "wv1", event: "loaded" });
     expect(P.pages.value.a?.loading).toBe(false);
   });
 
@@ -253,8 +267,8 @@ describe("webview events", () => {
     await flush();
     expect(done).toBe(false);
     expect(P.pages.value.a?.loading).toBe(true);
-    handler!({ type: "webview.event", id: "wv1", event: "loading" });
-    handler!({ type: "webview.event", id: "wv1", event: "loaded" });
+    emit({ type: "webview.event", id: "wv1", event: "loading" });
+    emit({ type: "webview.event", id: "wv1", event: "loaded" });
     expect(await idle).toBe(true);
   });
 
@@ -276,7 +290,7 @@ describe("webview events", () => {
     await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv1"));
     const control = P.control("a", op);
     await vi.waitFor(() => expect(resolve).toBeTypeOf("function"));
-    handler!({ type: "webview.event", id: "wv1", event: "loading" });
+    emit({ type: "webview.event", id: "wv1", event: "loading" });
     resolve({ webviews: [{ id: "wv1", loading: false }] });
     await control;
     expect(P.pages.value.a?.loading).toBe(true);
@@ -302,7 +316,7 @@ describe("webview events", () => {
     wv.list.mockImplementation(() => new Promise((r) => { resolve = r; }) as never);
     await open("a", "https://a.example/");
     await vi.waitFor(() => expect(resolve).toBeTypeOf("function"));
-    handler!({ type: "webview.event", id: "wv1", event: "progress", progress: 0.5 });
+    emit({ type: "webview.event", id: "wv1", event: "progress", progress: 0.5 });
     resolve({ webviews: [{ id: "wv1", loading: false }] });
     await flush();
     expect(P.pages.value.a?.loading).toBe(false);
@@ -314,7 +328,7 @@ describe("webview events", () => {
     await open("a", "https://a.example/");
     await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv1"));
     const stopping = P.control("a", "stop");
-    handler!({ type: "webview.event", id: "wv1", event: "loading" });
+    emit({ type: "webview.event", id: "wv1", event: "loading" });
     resolve();
     await stopping;
     expect(P.pages.value.a?.loading).toBe(true);
@@ -325,7 +339,7 @@ describe("webview events", () => {
     wv.back.mockResolvedValueOnce({ navigated: false });
     await open("a", "https://a.example/");
     await vi.waitFor(() => expect(handler).toBeTruthy());
-    handler!({ type: "webview.event", id: "wv1", event: "loaded" });
+    emit({ type: "webview.event", id: "wv1", event: "loaded" });
     await P.control("a", "back");
     expect(P.pages.value.a?.loading).toBe(false);
   });
@@ -335,19 +349,19 @@ describe("webview events", () => {
     await open("a", "https://a.example/", { private: true });
     await vi.waitFor(() => expect(resolve).toBeTypeOf("function"));
     P.visible.value = false;
-    handler!({ type: "webview.event", id: "wv1", event: "loading" });
+    emit({ type: "webview.event", id: "wv1", event: "loading" });
     resolve({ webviews: [{ id: "wv1", loading: false }] });
     await flush();
     expect(P.pages.value.a?.loading).toBe(true);
-    handler!({ type: "webview.event", id: "wv1", event: "loaded" });
+    emit({ type: "webview.event", id: "wv1", event: "loaded" });
     expect(P.pages.value.a?.loading).toBe(false);
   });
   it("navigated updates the tab and records history; title patches it", async () => {
     await open("a", "https://a.example/");
     await vi.waitFor(() => expect(handler).toBeTruthy());
-    handler!({ type: "webview.event", id: "wv1", event: "navigated", url: "https://a.example/next" });
+    emit({ type: "webview.event", id: "wv1", event: "navigated", url: "https://a.example/next" });
     await vi.waitFor(() => expect(S.tabs.value.tabs[0]!.url).toBe("https://a.example/next"));
-    handler!({ type: "webview.event", id: "wv1", event: "title", url: "https://a.example/next", title: "Next page" });
+    emit({ type: "webview.event", id: "wv1", event: "title", url: "https://a.example/next", title: "Next page" });
     await vi.waitFor(() => expect(S.tabs.value.tabs[0]!.title).toBe("Next page"));
     await S.flushHistory();
     expect(S.history.value.map((h) => [h.url, h.title])).toContainEqual(["https://a.example/next", "Next page"]);
@@ -356,8 +370,8 @@ describe("webview events", () => {
   it("private tabs never reach history", async () => {
     await open("p", "https://secret.example/", { private: true });
     await vi.waitFor(() => expect(handler).toBeTruthy());
-    handler!({ type: "webview.event", id: "wv1", event: "navigated", url: "https://secret.example/x" });
-    handler!({ type: "webview.event", id: "wv1", event: "title", title: "Secret" });
+    emit({ type: "webview.event", id: "wv1", event: "navigated", url: "https://secret.example/x" });
+    emit({ type: "webview.event", id: "wv1", event: "title", title: "Secret" });
     await flush();
     await S.flushHistory();
     // The page address lives only in the session-scoped private key, never in history or the shared tab list.
@@ -369,7 +383,7 @@ describe("webview events", () => {
   it("agent tabs are recorded as agent visits", async () => {
     await open("g", "https://g.example/", { agent: true, activate: true });
     await vi.waitFor(() => expect(handler).toBeTruthy());
-    handler!({ type: "webview.event", id: "wv1", event: "navigated", url: "https://g.example/" });
+    emit({ type: "webview.event", id: "wv1", event: "navigated", url: "https://g.example/" });
     await S.flushHistory();
     expect(S.history.value[0]).toMatchObject({ by: "agent" });
   });
@@ -377,18 +391,18 @@ describe("webview events", () => {
   it("loading/loaded drive the loading flag and release waiters", async () => {
     await open("a", "https://a.example/");
     await vi.waitFor(() => expect(handler).toBeTruthy());
-    handler!({ type: "webview.event", id: "wv1", event: "loading" });
-    expect(P.pages.value["a"]!.loading).toBe(true);
+    emit({ type: "webview.event", id: "wv1", event: "loading" });
+    expect(P.pages.value.a!.loading).toBe(true);
     const done = P.waitLoaded("a", 1000);
-    handler!({ type: "webview.event", id: "wv1", event: "loaded" });
+    emit({ type: "webview.event", id: "wv1", event: "loaded" });
     expect(await done).toBe(true);
-    expect(P.pages.value["a"]!.loading).toBe(false);
+    expect(P.pages.value.a!.loading).toBe(false);
   });
 
   it("newWindow opens a tab next to the source, as an agent tab when the source is one", async () => {
     await open("g", "https://g.example/", { agent: true, activate: true });
     await vi.waitFor(() => expect(handler).toBeTruthy());
-    handler!({ type: "webview.event", id: "wv1", event: "newWindow", url: "https://popup.example/" });
+    emit({ type: "webview.event", id: "wv1", event: "newWindow", url: "https://popup.example/" });
     await vi.waitFor(() => expect(S.tabs.value.tabs.some((t) => t.url === "https://popup.example/")).toBe(true));
     expect(S.tabs.value.tabs.find((t) => t.url === "https://popup.example/")).toMatchObject({ agent: true });
   });
@@ -396,7 +410,7 @@ describe("webview events", () => {
   it("ignores events of unknown webviews", async () => {
     await open("a", "https://a.example/");
     await vi.waitFor(() => expect(handler).toBeTruthy());
-    handler!({ type: "webview.event", id: "nope", event: "navigated", url: "https://evil.example/" });
+    emit({ type: "webview.event", id: "nope", event: "navigated", url: "https://evil.example/" });
     await flush();
     expect(S.tabs.value.tabs[0]!.url).toBe("https://a.example/");
   });
@@ -405,7 +419,7 @@ describe("webview events", () => {
 describe("controls, find, eval, reader", () => {
   it("navigate uses webview.navigate; controls map to ops; zoom is clamped and stored", async () => {
     await open("a", "https://a.example/");
-    await vi.waitFor(() => expect(P.pages.value["a"]?.wvId).toBe("wv1"));
+    await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv1"));
     await P.navigate("a", "https://a.example/other");
     expect(wv.navigate).toHaveBeenCalledWith("wv1", "https://a.example/other");
     await P.control("a", "back"); await P.control("a", "reload");
@@ -417,7 +431,7 @@ describe("controls, find, eval, reader", () => {
 
   it("findIn calls webview.find and counts through eval", async () => {
     await open("a", "https://a.example/");
-    await vi.waitFor(() => expect(P.pages.value["a"]?.wvId).toBe("wv1"));
+    await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv1"));
     wv.eval.mockResolvedValueOnce({ count: 12 });
     expect(await P.findIn("a", "memory")).toEqual({ found: true, count: 12 });
     expect(wv.find).toHaveBeenCalledWith("wv1", "memory", false);
@@ -425,7 +439,7 @@ describe("controls, find, eval, reader", () => {
 
   it("fetchArticle evals the snapshot script and extracts the article", async () => {
     await open("a", "https://a.example/post");
-    await vi.waitFor(() => expect(P.pages.value["a"]?.wvId).toBe("wv1"));
+    await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv1"));
     const p = "Calm software asks for attention only when it matters, and gives it back quickly, which is rare. ";
     wv.eval.mockResolvedValueOnce({ url: "https://a.example/post", html: `<html><head><title>Calm</title></head><body><article><p>${p.repeat(2)}</p><p>Second paragraph, with its own words and commas, so it stays. ${p}</p></article></body></html>` });
     const a = await P.fetchArticle("a");
@@ -458,16 +472,36 @@ describe("iframe fallback", () => {
     wv.create.mockRejectedValue(new MiniApiError("unsupported_role", "no desktop"));
     await open("a", "https://a.example/");
     await vi.waitFor(() => expect(P.mode.value).toBe("iframe"));
-    await vi.waitFor(() => expect(P.iframeSrc.value["a"]).toBe("https://a.example/"));
+    await vi.waitFor(() => expect(P.iframeSrc.value.a).toBe("https://a.example/"));
     await open("b", "https://b.example/");
-    await vi.waitFor(() => expect(P.iframeSrc.value["b"]).toBe("https://b.example/"));
+    await vi.waitFor(() => expect(P.iframeSrc.value.b).toBe("https://b.example/"));
     expect(wv.show).not.toHaveBeenCalled();
+  });
+
+  it("restores lazily: background tabs get a frame only when first activated, not when the view falls back to iframes", async () => {
+    wv.create.mockRejectedValue(new MiniApiError("unsupported_role", "no desktop"));
+    const now = Date.now();
+    // A restored session: one active tab and two background records, none with a page yet.
+    await S.dispatch(
+      { type: "open", id: "b", url: "https://b.example/", activate: false, now },
+      { type: "open", id: "c", url: "https://c.example/", activate: false, now },
+      { type: "open", id: "a", url: "https://a.example/", now },
+    );
+    await vi.waitFor(() => expect(P.iframeSrc.value.a).toBe("https://a.example/"));
+    // Let every queued ensurePage (ownership, engine settle) run to the end before checking nothing else opened.
+    for (let i = 0; i < 20; i++) await flush();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(P.iframeSrc.value.b).toBeUndefined();
+    expect(P.iframeSrc.value.c).toBeUndefined();
+    await S.dispatch({ type: "activate", id: "b", now: Date.now() });
+    await vi.waitFor(() => expect(P.iframeSrc.value.b).toBe("https://b.example/"));
+    expect(P.iframeSrc.value.c).toBeUndefined();
   });
 
   it("a server host (role from /status) gets iframes without ever asking for a native view", async () => {
     roleNow = "server";
     await open("a", "https://a.example/");
-    await vi.waitFor(() => expect(P.iframeSrc.value["a"]).toBe("https://a.example/"));
+    await vi.waitFor(() => expect(P.iframeSrc.value.a).toBe("https://a.example/"));
     expect(P.mode.value).toBe("iframe");
     expect(wv.create).not.toHaveBeenCalled();
   });
@@ -475,7 +509,7 @@ describe("iframe fallback", () => {
   it("other failures are shown on the page, not swallowed into a fallback", async () => {
     wv.create.mockRejectedValue(new MiniApiError("upstream_error", "The desktop refused."));
     await open("a", "https://a.example/");
-    await vi.waitFor(() => expect(P.pages.value["a"]?.failed).toBe("The desktop refused."));
+    await vi.waitFor(() => expect(P.pages.value.a?.failed).toBe("The desktop refused."));
     expect(P.mode.value).toBe("unknown");
   });
 
@@ -483,9 +517,9 @@ describe("iframe fallback", () => {
     roleNow = "server";
     await open("a", "https://a.example/");
     await P.navigate("a", "https://a.example/two");
-    expect(P.iframeSrc.value["a"]).toBe("https://a.example/two");
+    expect(P.iframeSrc.value.a).toBe("https://a.example/two");
     P.onFrameLoad("a");
-    expect(P.pages.value["a"]?.loading).toBe(false);
+    expect(P.pages.value.a?.loading).toBe(false);
   });
 
   it("does not create a frame when another view owns the page", async () => {
@@ -502,29 +536,29 @@ describe("role detection: the desktop window never falls back to an iframe", () 
   it("role desktop means native pages from the first tab on", async () => {
     roleNow = "desktop";
     await open("a", "https://a.example/");
-    await vi.waitFor(() => expect(P.pages.value["a"]?.wvId).toBe("wv1"));
+    await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv1"));
     expect(P.mode.value).toBe("native");
-    expect(P.iframeSrc.value["a"]).toBeUndefined();
+    expect(P.iframeSrc.value.a).toBeUndefined();
   });
 
   it("a refused create in the desktop is shown as an error with a way to retry, not as an iframe", async () => {
     roleNow = "desktop";
     wv.create.mockRejectedValue(new MiniApiError("capability_not_granted", "not granted"));
     await open("a", "https://a.example/");
-    await vi.waitFor(() => expect(P.pages.value["a"]?.failed).toMatch(/allowed the Browser to show web pages/));
+    await vi.waitFor(() => expect(P.pages.value.a?.failed).toMatch(/allowed the Browser to show web pages/));
     expect(P.mode.value).toBe("native");
-    expect(P.iframeSrc.value["a"]).toBeUndefined();
+    expect(P.iframeSrc.value.a).toBeUndefined();
     wv.create.mockImplementation(async () => ({ id: `wv${++n}` }));
     await P.retryPage("a");
-    await vi.waitFor(() => expect(P.pages.value["a"]?.wvId).toBeTruthy());
-    expect(P.pages.value["a"]?.failed).toBeUndefined();
+    await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBeTruthy());
+    expect(P.pages.value.a?.failed).toBeUndefined();
   });
 
   it("without a role, only unsupported_role switches to iframes (not capability_not_granted)", async () => {
     roleNow = null;
     wv.create.mockRejectedValue(new MiniApiError("capability_not_granted", "not granted"));
     await open("a", "https://a.example/");
-    await vi.waitFor(() => expect(P.pages.value["a"]?.failed).toBeTruthy());
+    await vi.waitFor(() => expect(P.pages.value.a?.failed).toBeTruthy());
     expect(P.mode.value).toBe("unknown");
   });
 });
@@ -533,11 +567,11 @@ describe("several Browser views never place the same page twice", () => {
   it("a tab held by another live view is not created here; taking it moves it", async () => {
     store.set("browser.owners", { a: { instance: "other", at: Date.now() } });
     await open("a", "https://a.example/");
-    await vi.waitFor(() => expect(P.pages.value["a"]?.elsewhere).toBe(true));
+    await vi.waitFor(() => expect(P.pages.value.a?.elsewhere).toBe(true));
     expect(wv.create).not.toHaveBeenCalled();
     await P.takePage("a");
     await vi.waitFor(() => expect(wv.create).toHaveBeenCalledTimes(1));
-    expect(P.pages.value["a"]?.elsewhere).toBe(false);
+    expect(P.pages.value.a?.elsewhere).toBe(false);
     expect((store.get("browser.owners") as any).a.instance).toBe("i1");
   });
 
@@ -550,14 +584,14 @@ describe("several Browser views never place the same page twice", () => {
   it("the heartbeat gives up a page another view took over, and keeps what it still holds", async () => {
     await open("a", "https://a.example/");
     await open("b", "https://b.example/");
-    await vi.waitFor(() => expect(P.pages.value["a"]?.wvId).toBeTruthy());
+    await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBeTruthy());
     await S.dispatch({ type: "activate", id: "b", now: Date.now() });
-    await vi.waitFor(() => expect(P.pages.value["b"]?.wvId).toBeTruthy());
+    await vi.waitFor(() => expect(P.pages.value.b?.wvId).toBeTruthy());
     const o = store.get("browser.owners") as Record<string, { instance: string; at: number }>;
     store.set("browser.owners", { ...o, a: { instance: "other", at: Date.now() } });
     await P.ownershipBeat();
     expect(wv.close).toHaveBeenCalledWith("wv1");
-    expect(P.pages.value["a"]).toMatchObject({ elsewhere: true });
+    expect(P.pages.value.a).toMatchObject({ elsewhere: true });
     expect((store.get("browser.owners") as any).b.instance).toBe("i1");
   });
 });
@@ -569,7 +603,7 @@ describe("pop-ups, downloads, prompts", () => {
     live.toasts.value = [];
     await open("a", "https://a.example/");
     await vi.waitFor(() => expect(handler).toBeTruthy());
-    handler!({ type: "webview.event", id: "wv1", event: "newWindow", url: "https://pop.example/x" });
+    emit({ type: "webview.event", id: "wv1", event: "newWindow", url: "https://pop.example/x" });
     await vi.waitFor(() => expect(S.tabs.value.tabs.some((t) => t.url === "https://pop.example/x")).toBe(true));
     const pop = S.tabs.value.tabs.find((t) => t.url === "https://pop.example/x")!;
     expect(pop.parentId).toBe("a");
@@ -583,8 +617,8 @@ describe("pop-ups, downloads, prompts", () => {
     await open("a", "https://a.example/");
     await vi.waitFor(() => expect(handler).toBeTruthy());
     await open("b", "https://b.example/");
-    await vi.waitFor(() => expect(P.pages.value["b"]?.wvId).toBe("wv2"));
-    handler!({ type: "webview.event", id: "wv1", event: "newWindow", url: "https://bg.example/" });
+    await vi.waitFor(() => expect(P.pages.value.b?.wvId).toBe("wv2"));
+    emit({ type: "webview.event", id: "wv1", event: "newWindow", url: "https://bg.example/" });
     await vi.waitFor(() => expect(S.tabs.value.tabs.some((t) => t.url === "https://bg.example/")).toBe(true));
     expect(S.tabs.value.activeId).toBe("b");
     expect(live.toasts.value.at(-1)!.text).toMatch(/in the background/);
@@ -595,9 +629,9 @@ describe("pop-ups, downloads, prompts", () => {
     live.downloads.value = [];
     await open("a", "https://a.example/");
     await vi.waitFor(() => expect(handler).toBeTruthy());
-    handler!({ type: "webview.event", id: "wv1", event: "download", state: "started", url: "https://a.example/f.zip", filename: "f.zip", path: "/dl/f.zip" });
+    emit({ type: "webview.event", id: "wv1", event: "download", state: "started", url: "https://a.example/f.zip", filename: "f.zip", path: "/dl/f.zip" });
     expect(live.downloads.value[0]).toMatchObject({ name: "f.zip", state: "started" });
-    handler!({ type: "webview.event", id: "wv1", event: "download", state: "completed", url: "https://a.example/f.zip", path: "/dl/f.zip" });
+    emit({ type: "webview.event", id: "wv1", event: "download", state: "completed", url: "https://a.example/f.zip", path: "/dl/f.zip" });
     expect(live.downloads.value[0]).toMatchObject({ name: "f.zip", state: "completed", path: "/dl/f.zip" });
     expect(live.downloads.value).toHaveLength(1);
   });
@@ -607,12 +641,12 @@ describe("pop-ups, downloads, prompts", () => {
     live.prompts.value = []; live.sitePerms.value = {};
     await open("a", "https://a.example/");
     await vi.waitFor(() => expect(handler).toBeTruthy());
-    handler!({ type: "webview.event", id: "wv1", event: "permission", requestId: "r1", permission: "geolocation", origin: "https://a.example" });
+    emit({ type: "webview.event", id: "wv1", event: "permission", requestId: "r1", permission: "geolocation", origin: "https://a.example" });
     expect(live.prompts.value).toEqual([expect.objectContaining({ kind: "permission", tabId: "a", requestId: "r1" })]);
     live.prompts.value = [];
     live.rememberAnswer("https://a.example", "geolocation", "deny");
     (wv as any).answerPermission = vi.fn(async () => ({}));
-    handler!({ type: "webview.event", id: "wv1", event: "permission", requestId: "r2", permission: "geolocation", origin: "https://a.example" });
+    emit({ type: "webview.event", id: "wv1", event: "permission", requestId: "r2", permission: "geolocation", origin: "https://a.example" });
     expect(live.prompts.value).toEqual([]);
     expect((wv as any).answerPermission).toHaveBeenCalledWith("wv1", "r2", false);
   });
@@ -622,27 +656,27 @@ describe("pop-ups, downloads, prompts", () => {
     live.prompts.value = [];
     await open("a", "https://a.example/");
     await vi.waitFor(() => expect(handler).toBeTruthy());
-    handler!({ type: "webview.event", id: "wv1", event: "authRequest", requestId: "u1", host: "a.example", realm: "Staging" });
+    emit({ type: "webview.event", id: "wv1", event: "authRequest", requestId: "u1", host: "a.example", realm: "Staging" });
     expect(live.prompts.value[0]).toMatchObject({ kind: "auth", realm: "Staging" });
-    handler!({ type: "webview.event", id: "wv1", event: "navigated", url: "https://a.example/elsewhere" });
+    emit({ type: "webview.event", id: "wv1", event: "navigated", url: "https://a.example/elsewhere" });
     await vi.waitFor(() => expect(live.prompts.value).toEqual([]));
   });
 
   it("navigated carries back/forward availability and progress events are kept", async () => {
     await open("a", "https://a.example/");
     await vi.waitFor(() => expect(handler).toBeTruthy());
-    handler!({ type: "webview.event", id: "wv1", event: "navigated", url: "https://a.example/", canGoBack: false, canGoForward: true });
-    expect(P.pages.value["a"]).toMatchObject({ canBack: false, canForward: true });
-    handler!({ type: "webview.event", id: "wv1", event: "loading", loading: true });
-    handler!({ type: "webview.event", id: "wv1", event: "progress", progress: 0.4 });
-    expect(P.pages.value["a"]!.progress).toBe(0.4);
-    handler!({ type: "webview.event", id: "wv1", event: "loaded" });
-    expect(P.pages.value["a"]!.progress).toBeUndefined();
+    emit({ type: "webview.event", id: "wv1", event: "navigated", url: "https://a.example/", canGoBack: false, canGoForward: true });
+    expect(P.pages.value.a).toMatchObject({ canBack: false, canForward: true });
+    emit({ type: "webview.event", id: "wv1", event: "loading", loading: true });
+    emit({ type: "webview.event", id: "wv1", event: "progress", progress: 0.4 });
+    expect(P.pages.value.a!.progress).toBe(0.4);
+    emit({ type: "webview.event", id: "wv1", event: "loaded" });
+    expect(P.pages.value.a!.progress).toBeUndefined();
   });
 
   it("find uses the host's count and index when it sends them", async () => {
     await open("a", "https://a.example/");
-    await vi.waitFor(() => expect(P.pages.value["a"]?.wvId).toBe("wv1"));
+    await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv1"));
     wv.find.mockResolvedValueOnce({ found: true, count: 7, index: 3 } as any);
     expect(await P.findIn("a", "x")).toEqual({ found: true, count: 7, index: 3 });
     expect(wv.eval).not.toHaveBeenCalled();
@@ -687,7 +721,7 @@ describe("live tab adoption", () => {
 describe("authoritative navigation", () => {
   it("replays completion delivered before create returns", async () => {
     wv.create.mockImplementationOnce(async () => {
-      handler!({ id: "early", event: "loaded" }); return { id: "early" };
+      emit({ id: "early", event: "loaded" }); return { id: "early" };
     });
     await open("a", "https://a.example/"); await P.ensurePage(S.tabs.value.tabs[0]!);
     expect(P.pages.value.a).toMatchObject({ wvId: "early", loading: false });
@@ -697,22 +731,22 @@ describe("authoritative navigation", () => {
     wv.back.mockResolvedValueOnce({ navigated: false, canGoBack: false });
     await P.control("a", "back");
     expect(P.pages.value.a).toMatchObject({ loading: false, canBack: false });
-    handler!({ id: P.pages.value.a!.wvId, event: "loading", loading: true });
+    emit({ id: P.pages.value.a?.wvId, event: "loading", loading: true });
     const stopping = P.control("a", "stop");
     expect(P.pages.value.a?.loading).toBe(false); await stopping;
   });
   it("clears loading on BFCache and ignores stale load completions", async () => {
     await open("a", "https://a.example/"); await P.ensurePage(S.tabs.value.tabs[0]!);
     const id = P.pages.value.a!.wvId;
-    handler!({ id, event: "loading", loading: true, loadVersion: 5 });
-    handler!({ id, event: "loaded", loadVersion: 4 });
+    emit({ id, event: "loading", loading: true, loadVersion: 5 });
+    emit({ id, event: "loaded", loadVersion: 4 });
     expect(P.pages.value.a?.loading).toBe(true);
-    handler!({ id, event: "navigated", loading: false, loadVersion: 5, canGoForward: true });
+    emit({ id, event: "navigated", loading: false, loadVersion: 5, canGoForward: true });
     expect(P.pages.value.a).toMatchObject({ loading: false, canForward: true });
   });
   it("surfaces a crashed page with its engine for recovery", async () => {
     await open("a", "https://a.example/"); await P.ensurePage(S.tabs.value.tabs[0]!);
-    handler!({ id: P.pages.value.a!.wvId, event: "closed", reason: "Renderer crashed" });
+    emit({ id: P.pages.value.a?.wvId, event: "closed", reason: "Renderer crashed" });
     expect(P.pages.value.a).toMatchObject({ failed: "Renderer crashed", loading: false });
     expect(P.pages.value.a?.wvId).toBeUndefined();
     await P.retryPage("a"); expect(P.pages.value.a?.wvId).toBeTruthy();
@@ -794,7 +828,7 @@ describe("project profiles (Prompt 33)", () => {
     await open("a", "https://site.example/", { profile: "project-prj-acme" });
     await vi.waitFor(() => expect(handler).toBeTruthy());
     await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv1"));
-    handler!({ type: "webview.event", id: "wv1", event: "newWindow", url: "https://site.example/popup" });
+    emit({ type: "webview.event", id: "wv1", event: "newWindow", url: "https://site.example/popup" });
     await vi.waitFor(() => expect(S.tabs.value.tabs.length).toBe(2));
     expect(S.tabs.value.tabs[1]).toMatchObject({ url: "https://site.example/popup", profile: "project-prj-acme", parentId: "a" });
   });
@@ -829,5 +863,46 @@ describe("project profiles (Prompt 33)", () => {
     await open("a", "https://site.example/", { profile: "project-prj-acme" });
     await vi.waitFor(() => expect(P.pages.value.a?.failed).toMatch(/Project profiles need/));
     expect(P.iframeSrc.value.a).toBeUndefined();
+  });
+});
+
+describe("host events do not replace pages when nothing shows (perf plan #3)", () => {
+  it("samePageInfo compares fields shallowly, a missing field counting as undefined", () => {
+    expect(P.samePageInfo({ wvId: "w", loading: false }, { wvId: "w", loading: false, failed: undefined })).toBe(true);
+    expect(P.samePageInfo({ wvId: "w", loading: false }, { wvId: "w", loading: true })).toBe(false);
+    expect(P.samePageInfo({ wvId: "w", loading: false }, { wvId: "w", loading: false, failed: "offline" })).toBe(false);
+  });
+
+  it("a repeated event leaves the pages record as it was", async () => {
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv1"));
+    const nav = { type: "webview.event", id: "wv1", event: "navigated", loading: false, url: "https://a.example/", canGoBack: true, canGoForward: false };
+    emit(nav);
+    await flush();
+    const before = P.pages.value;
+    expect(before.a?.canBack).toBe(true); // the first one did write
+    emit(nav);
+    await flush();
+    expect(P.pages.value).toBe(before);
+  });
+
+  it("progress below one step is not written, and the shell's selectors ignore progress", async () => {
+    const Sel = await import("./pageSelectors");
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv1"));
+    emit({ type: "webview.event", id: "wv1", event: "loading" });
+    emit({ type: "webview.event", id: "wv1", event: "progress", progress: 0.3 });
+    await vi.waitFor(() => expect(P.pages.value.a?.progress).toBe(0.3));
+    await new Promise((r) => setTimeout(r, 40)); // let the gate's frame pass
+    const before = P.pages.value;
+    emit({ type: "webview.event", id: "wv1", event: "progress", progress: 0.31 });
+    expect(P.pages.value).toBe(before);
+    const page = Sel.activeShellPage.value, load = Sel.activeLoad.value;
+    expect(page?.wvId).toBe("wv1"); // the selector looks at this tab, so its identity below means something
+    emit({ type: "webview.event", id: "wv1", event: "progress", progress: 0.6 });
+    expect(P.pages.value.a?.progress).toBe(0.6);
+    expect(Sel.activeShellPage.value).toBe(page);
+    expect(Sel.activeLoad.value).not.toBe(load);
+    expect(Sel.activeLoad.value.progress).toBe(0.6);
   });
 });

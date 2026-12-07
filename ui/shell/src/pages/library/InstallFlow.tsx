@@ -1,8 +1,8 @@
 // Install flow: pick a scope, call api.install, show the review (L2) when permissions need consent, confirm.
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import type { CapabilityRequest, ContextsTree, InstalledApp, Scope } from "@mini/types";
 import { Badge, Button, Checkbox, Dialog, ErrorNote, Icon, Pill, Radio, textPx } from "@mini/kit";
-import { api, type ExistingApp, type InstallReview } from "../../api/client";
+import { api, HostError, type ExistingApp, type InstallReview, type ShellApp } from "../../api/client";
 import { capabilityInfo } from "../common/capabilities";
 import { useAction } from "../common/hooks";
 import { firstEnabled, installScopes, scopeLabel } from "../common/scopes";
@@ -16,12 +16,13 @@ export interface InstallTarget {
   category?: string;
   appId?: string;
   /** Set when updating: the install keeps its scope and new permissions are marked. */
-  updating?: InstalledApp;
+  updating?: ShellApp;
+  updateOffer?: { version: string; expectedSource?: string; expectedSha256?: string };
 }
 
 export function InstallFlow(props: {
   target: InstallTarget; tree: ContextsTree | undefined;
-  onDone: (app: InstalledApp) => void; onClose: () => void; toast: (t: string) => void;
+  onDone: (app: InstalledApp) => void; onCheckUpdates?: () => void; onClose: () => void; toast: (t: string) => void;
 }) {
   const { target, tree } = props;
   const opts = installScopes(tree);
@@ -40,17 +41,14 @@ export function InstallFlow(props: {
   const start = (replace = false) => act.run(async () => {
     const scope = fixed ?? opts.find((o) => o.value === pick)?.scope ?? { kind: "user" };
     let res: Awaited<ReturnType<typeof api.install>> | Awaited<ReturnType<typeof api.updateApp>>;
-    try { res = target.updating && target.appId ? await api.updateApp(target.appId, { scope }) : await api.install(target.source, scope, replace); }
+    try { res = target.updating && target.appId ? await api.updateApp(target.appId, { scope, ...target.updateOffer }) : await api.install(target.source, scope, replace); }
     catch (e) { const t = takenBy(e); if (t) { setTaken(t); return; } throw e; }
     setTaken(undefined);
     if (res.status === "installed" || res.status === "updated") return finish(res.app);
     setReview({ r: res.review, lines: reviewLines(res.review, target.updating?.manifest) });
   });
 
-  const confirm = (lines: ReviewLine[]) => act.run(async () => {
-    const res = await api.confirmInstall(review!.r.reviewId, acceptedIds(lines));
-    finish(res.app);
-  });
+  const confirmation = useReviewConfirmation(review?.r.reviewId, Boolean(target.updating), finish);
 
   // Updates keep their scope, so go straight to the permission review.
   useEffect(() => { if (fixed) void start(); }, []);
@@ -69,8 +67,9 @@ export function InstallFlow(props: {
   }
 
   if (review) {
-    return <ReviewDialog target={target} review={review.r} lines={review.lines} tree={tree} busy={act.busy} error={act.error}
-      updating={Boolean(target.updating)} onChange={(lines) => setReview({ r: review.r, lines })} onConfirm={confirm} onClose={props.onClose} />;
+    return <ReviewDialog target={target} review={review.r} lines={review.lines} tree={tree} busy={confirmation.busy} error={confirmation.error}
+      updating={Boolean(target.updating)} onChange={(lines) => setReview({ r: review.r, lines })} onConfirm={confirmation.confirm}
+      onCheckUpdates={confirmation.stale ? props.onCheckUpdates ?? props.onClose : undefined} onClose={props.onClose} />;
   }
 
   return (
@@ -139,11 +138,38 @@ export function PermissionLines({ lines, onToggle }: { lines: ReviewLine[]; onTo
   );
 }
 
+/** A refused Portal offer consumes the review. Its permission choices cannot be reused. */
+export function useReviewConfirmation(reviewId: string | undefined, updating: boolean, onDone: (app: InstalledApp) => void) {
+  const act = useAction();
+  const [staleId, setStaleId] = useState<string>();
+  const stale = reviewId !== undefined && staleId === reviewId;
+  const confirm = (lines: ReviewLine[]) => {
+    if (!reviewId || stale) return;
+    return act.run(async () => {
+      let res: Awaited<ReturnType<typeof api.confirmInstall>>;
+      try {
+        res = await api.confirmInstall(reviewId, acceptedIds(lines));
+      } catch (e) {
+        if (updating && e instanceof HostError && (e.detail as { reason?: string } | undefined)?.reason === "update_review_offer_changed") {
+          setStaleId(reviewId);
+          return;
+        }
+        throw e;
+      }
+      onDone(res.app);
+    });
+  };
+  return { busy: act.busy, error: act.error, stale, confirm };
+}
+
 export function ReviewDialog(props: {
   target: InstallTarget; review: InstallReview; lines: ReviewLine[]; tree: ContextsTree | undefined; updating: boolean; busy: boolean; error?: string;
-  onChange: (l: ReviewLine[]) => void; onConfirm: (l: ReviewLine[]) => void; onClose: () => void;
+  onChange: (l: ReviewLine[]) => void; onConfirm: (l: ReviewLine[]) => void; onCheckUpdates?: () => void; onClose: () => void;
 }) {
   const { review, lines, target } = props;
+  const stale = Boolean(props.onCheckUpdates);
+  const recovery = useRef<HTMLSpanElement>(null);
+  useEffect(() => { if (stale) recovery.current?.querySelector("button")?.focus(); }, [stale]);
   const toggle = (id: string, on: boolean) => props.onChange(lines.map((l) => (l.id === id ? { ...l, accepted: on } : l)));
   const asking = lines.filter((l) => !l.autoGranted);
   const hasNew = lines.some((l) => l.isNew);
@@ -156,8 +182,9 @@ export function ReviewDialog(props: {
       footer={<>
         <span class="muted" style={{ marginRight: "auto", fontSize: "var(--fs-sm)" }}>Installs for {scopeLabel(scope, props.tree)}</span>
         <Button onClick={props.onClose} disabled={props.busy}>Not now</Button>
-        {props.updating && hasNew && <Button onClick={() => props.onConfirm(newOff)} disabled={props.busy}>Update without new permission</Button>}
-        <Button kind={replaces ? "danger" : "primary"} onClick={() => props.onConfirm(lines)} disabled={props.busy}>{props.busy ? "Working..." : replaces ? "Replace and install" : props.updating ? "Update and allow" : n ? "Install and allow" : "Install"}</Button>
+        {props.updating && hasNew && <Button onClick={() => props.onConfirm(newOff)} disabled={props.busy || stale}>Update without new permission</Button>}
+        <Button kind={replaces ? "danger" : "primary"} onClick={() => props.onConfirm(lines)} disabled={props.busy || stale}>{props.busy ? "Working..." : replaces ? "Replace and install" : props.updating ? "Update and allow" : n ? "Install and allow" : "Install"}</Button>
+        {stale && <span ref={recovery}><Button kind="primary" onClick={props.onCheckUpdates}>Check for updates</Button></span>}
       </>}>
       {(replaces || review.warning) && (
         <div role="alert" data-testid="replace-warning" style={{ borderRadius: 10, background: "var(--danger-wash)", color: "var(--danger-ink)", padding: "10px 12px", fontSize: textPx(12.5), display: "flex", flexDirection: "column", gap: 4 }}>
@@ -175,7 +202,7 @@ export function ReviewDialog(props: {
       </div>
       <div>
         <div class="cap">Permissions</div>
-        {lines.length ? <PermissionLines lines={lines} onToggle={toggle} /> : <div class="muted" style={{ padding: "10px 0", fontSize: textPx(12.5) }}>It asks for no permissions.</div>}
+        {lines.length ? <PermissionLines lines={lines} onToggle={stale ? undefined : toggle} /> : <div class="muted" style={{ padding: "10px 0", fontSize: textPx(12.5) }}>It asks for no permissions.</div>}
       </div>
       {review.background && (
         <div data-testid="background-review">
@@ -185,7 +212,7 @@ export function ReviewDialog(props: {
           </ul>
         </div>
       )}
-      <ErrorNote error={props.error} />
+      <ErrorNote error={stale ? "This update offer changed. Nothing was installed. Check for updates to see what’s available now." : props.error} />
     </Dialog>
   );
 }

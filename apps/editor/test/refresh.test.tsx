@@ -19,7 +19,10 @@ let disk: Record<string, { text: string; mtime: number }>;
 const flush = async () => { await act(async () => { await new Promise((r) => setTimeout(r, 10)); }); };
 const click = async (selector: string) => { const el = root.querySelector<HTMLElement>(selector); expect(el).toBeTruthy(); await act(async () => { el!.click(); }); await flush(); };
 const emit = (event: string, data: unknown) => act(async () => { listeners.get(event)?.(data); });
-const comeBack = async () => { await emit("visibility", true); await act(async () => { window.dispatchEvent(new Event("focus")); }); await flush(); };
+const comeBack = async () => {
+  await emit("visibility", true);
+  await act(async () => { window.dispatchEvent(new Event("focus")); });
+};
 const view = () => EditorView.findFromDOM(root.querySelector(".cm-editor")!)!;
 const calls = (fn: typeof mocks.stat) => fn.mock.calls.length;
 const deferred = <T,>() => { let resolve!: (v: T) => void; const promise = new Promise<T>((r) => { resolve = r; }); return { promise, resolve }; };
@@ -35,17 +38,26 @@ function setupDisk() {
 beforeEach(async () => {
   localStorage.clear(); listeners.clear(); vi.clearAllMocks(); setupDisk();
   root = document.createElement("div"); document.body.appendChild(root);
-  await act(async () => { render(<App />, root); }); await flush();
+  await act(async () => { render(<App />, root); });
+  await vi.waitFor(() => expect(root.querySelector('.trow[title="a.txt"]')).toBeTruthy());
   await click('.trow[title="a.txt"]'); await click('.trow[title="b.txt"]');
   await click('.trow[title="d1"]'); await click('.trow[title="d2"]');
+  await vi.waitFor(() => {
+    expect(root.querySelector('[role="tab"][title="a.txt"]')).toBeTruthy();
+    expect(root.querySelector('[role="tab"][title="b.txt"]')).toBeTruthy();
+    expect(root.querySelector('.trow[title="d1/x.txt"]')).toBeTruthy();
+    expect(root.querySelector('.trow[title="d2/y.txt"]')).toBeTruthy();
+  });
   vi.clearAllMocks(); setupDisk();
 });
 afterEach(() => { act(() => render(null, root)); root.remove(); });
 
 it("one return to the app probes each open file once and lists each shown folder once", async () => {
   await comeBack();
-  expect(calls(mocks.stat)).toBe(2);
-  expect(calls(mocks.list)).toBe(3); // the folder itself and the two expanded ones
+  await vi.waitFor(() => {
+    expect(calls(mocks.stat)).toBe(2);
+    expect(calls(mocks.list)).toBe(3); // the folder itself and the two expanded ones
+  });
 });
 
 it("returns while a probe is still running share it instead of piling up", async () => {
@@ -54,7 +66,7 @@ it("returns while a probe is still running share it instead of piling up", async
   await emit("visibility", true);
   await act(async () => { window.dispatchEvent(new Event("focus")); window.dispatchEvent(new Event("focus")); });
   await emit("visibility", true);
-  expect(calls(mocks.stat)).toBe(1); // only the first open file's probe is waiting
+  expect(calls(mocks.stat)).toBe(2); // both open files' probes run in parallel once, shared across extra returns
   await act(async () => { gate.resolve({ kind: "file", size: 1, mtime: 1 }); }); await flush();
   expect(calls(mocks.stat)).toBe(2);
 });
@@ -74,10 +86,10 @@ it("reloads a clean file changed outside and flags a dirty one without touching 
   act(() => { view().dispatch({ changes: { from: 1, insert: "!" } }); }); await flush();
   disk["a.txt"] = { text: "theirs", mtime: 2 }; disk["b.txt"] = { text: "bee", mtime: 2 };
   await comeBack();
+  await vi.waitFor(() => expect(root.querySelector(".ext[role=alert]")?.textContent).toContain("changed on disk"));
   expect(view().state.doc.toString()).toBe("a!");
-  expect(root.textContent).toMatch(/changed (on disk|outside)|disk/i);
   await click('.trow[title="b.txt"]');
-  expect(view().state.doc.toString()).toBe("bee");
+  await vi.waitFor(() => expect(view().state.doc.toString()).toBe("bee"));
 });
 
 it("keeps what was typed while the probe was in flight", async () => {
@@ -115,6 +127,7 @@ it("drops a listing that finishes after the workspace changed", async () => {
   await act(async () => { slow.resolve([{ name: "old-ws.txt", kind: "file" }]); }); await flush();
   expect(root.querySelector('.trow[title="other.txt"]')).toBeTruthy();
   expect(root.querySelector('.trow[title="old-ws.txt"]')).toBeNull();
+  const listed = calls(mocks.list);
   await comeBack(); // the new workspace is not stuck behind the old one's work
-  expect(calls(mocks.list)).toBeGreaterThan(1);
+  await vi.waitFor(() => expect(calls(mocks.list)).toBeGreaterThan(listed));
 });

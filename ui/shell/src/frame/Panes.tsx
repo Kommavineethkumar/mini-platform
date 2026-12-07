@@ -322,7 +322,7 @@ export function gridTracks(l: ShellLayout, n: Mode): { cols: string; rows: strin
 }
 
 /**
- * Pointer moves coalesced to one layout write per animation frame: `push` keeps the latest event, the frame applies it,
+ * Pointer moves coalesced to one grid write per animation frame: `push` keeps the latest event, the frame applies it,
  * and `flush` (pointer up) applies a pending one at once. Each write lays the grid out and places the frames in the same
  * frame (`syncFrameLayerNow`), so iframes move in lockstep with their panes.
  */
@@ -343,9 +343,16 @@ function frameCoalescer(apply: (ev: PointerEvent) => void) {
   };
 }
 
-/** Write the grid's tracks now (Preact writes the same values on its next render) and place the frames over them. */
-function layOutNow(host: HTMLElement, n: Mode) {
-  const t = gridTracks(layout.value, n);
+/**
+ * A grip drag's arrangement while the pointer is down. Each frame draws it on the grid and nothing else: the store's
+ * layout is written once, when the drag ends, so a drag re-renders no component, restarts no save timer and sends
+ * nothing to the other windows until then. `next` is applied to the layout of that moment, so a change that arrived
+ * during the drag (a view opened, a pane closed) is kept.
+ */
+interface GripDraft { next: ((l: ShellLayout) => ShellLayout) | null }
+/** Write the grid's tracks for `l` now (Preact writes the same values once `l` is the layout) and place the frames over them. */
+function layOutNow(host: HTMLElement, n: Mode, l: ShellLayout) {
+  const t = gridTracks(l, n);
   host.style.gridTemplateColumns = t.cols;
   host.style.gridTemplateRows = t.rows;
   syncFrameLayerNow();
@@ -425,7 +432,7 @@ export function Panes() {
     };
   };
 
-  const trackResize = (e: PointerEvent, grip: HTMLElement, frames: ReturnType<typeof frameCoalescer>, snap: ReturnType<typeof snapper>) => {
+  const trackResize = (e: PointerEvent, grip: HTMLElement, frames: ReturnType<typeof frameCoalescer>, snap: ReturnType<typeof snapper>, draft: GripDraft) => {
     let ended = false;
     const finish = (commit: boolean) => {
       if (ended) return;
@@ -436,6 +443,10 @@ export function Panes() {
       grip.removeEventListener("pointercancel", cancel);
       grip.removeEventListener("lostpointercapture", cancel);
       if (commit) frames.flush(); else frames.cancel();
+      // The drag's one layout write. A drag that lost its pointer keeps what it had drawn (only the queued move is dropped).
+      const next = draft.next?.(layout.peek());
+      draft.next = null;
+      if (next) setLayout(next);
       grip.classList.remove("on"); resizing.value = false; snap.end();
       try { grip.releasePointerCapture(e.pointerId); } catch { /* already released */ }
     };
@@ -465,10 +476,11 @@ export function Panes() {
     grip.classList.add("on");
     ticks.value = points.length ? { axis: "x", at: points.map((p) => ({ f: p.f, pos: before + p.px + PANE_GAP / 2 })), on: null } : null;
     try { grip.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+    const draft: GripDraft = { next: null };
     const apply = (w: number[]) => {
       const slotW = new Map<string, number>();
       slots.forEach((c, k) => { if (c && k < w.length) slotW.set(c.id, w[k]!); });
-      setLayout(applyWidths(layout.value, allCols.map((c, k) => slotW.get(c.id) ?? ws[k]!)));
+      draft.next = (l) => applyWidths(l, allCols.map((c, k) => slotW.get(c.id) ?? ws[k]!));
     };
     const host = grip.parentElement as HTMLElement;
     const frames = frameCoalescer((ev) => {
@@ -478,9 +490,9 @@ export function Panes() {
       if (ev.altKey || !points.length) { st = { held: null }; snap.set(null); }
       else { const r = magnetizePoints(raw, points, MIN_PANE, pair - MIN_PANE, st); st = r.state; pos = r.pos; snap.set(r.at); }
       apply(resizePair(widths, i, pos - base));
-      layOutNow(host, n);
+      layOutNow(host, n, draft.next!(layout.peek()));
     });
-    trackResize(e, grip, frames, snap);
+    trackResize(e, grip, frames, snap, draft);
   };
 
   // ---- dock grip
@@ -498,15 +510,17 @@ export function Panes() {
     resizing.value = true; grip.classList.add("on");
     ticks.value = points.length ? { axis: "y", at: points.map((p) => ({ f: p.f, pos: total - p.px - PANE_GAP / 2 })), on: null } : null;
     try { grip.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+    const draft: GripDraft = { next: null };
     const frames = frameCoalescer((ev) => {
       const raw = h0 - (ev.clientY - sy);
       let pos = raw;
       if (ev.altKey || !points.length) { st = { held: null }; snap.set(null); }
       else { const r = magnetizePoints(raw, points, lo, hi, st); st = r.state; pos = r.pos; snap.set(r.at); }
-      setLayout(setDockHeight(layout.value, clampDock(pos, total)));
-      layOutNow(host, n);
+      const height = clampDock(pos, total);
+      draft.next = (l) => setDockHeight(l, height);
+      layOutNow(host, n, draft.next(layout.peek()));
     });
-    trackResize(e, grip, frames, snap);
+    trackResize(e, grip, frames, snap, draft);
   };
 
   // ---- grips from the keyboard: Arrow 24 px, Shift+Arrow next snap, Home/End, Enter lists the snaps, Escape restores

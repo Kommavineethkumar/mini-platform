@@ -156,7 +156,9 @@ impl Chromium {
         let s = Some(session);
         let r = b.cdp.send("Page.createIsolatedWorld", json!({ "frameId": frame, "worldName": WORLD_NAME, "grantUniveralAccess": false }), s).await?;
         let ctx = r["executionContextId"].as_i64().ok_or_else(|| upstream("The engine did not create a script world."))?;
-        let has = b.cdp.send("Runtime.evaluate", json!({ "expression": "typeof globalThis.__miniAutomation", "contextId": ctx, "returnByValue": true }), s).await?;
+        // The `watch` forwarder rides along with the check, so a world never runs the agent without it.
+        let check = format!("{},typeof globalThis.__miniAutomation", autoplan::watch_forwarder_js(&t.auto.watch_bind, &t.auto.watch_event));
+        let has = b.cdp.send("Runtime.evaluate", json!({ "expression": check, "contextId": ctx, "returnByValue": true }), s).await?;
         if has["result"]["value"].as_str() != Some("object") {
             let r = b.cdp.send("Runtime.evaluate", json!({ "expression": PAGE_AGENT_JS, "contextId": ctx }), s).await?;
             if r.get("exceptionDetails").is_some() {
@@ -366,6 +368,38 @@ impl Chromium {
         };
         self.agent_call(&t, &b, &session, &frame, "overlay", &[o]).await?;
         Ok(json!({}))
+    }
+
+    /// `watch {id, ms}`: arm (or extend) the top document's DOM-change notices for a pending wait, or stop them
+    /// (`ms: 0`). Each notice becomes a `domChanged` page event, at most one per [`crate::engines::autostate::DOM_EVENT_GAP`]; the
+    /// host arms first so the first notice is not dropped, and disarms when the page cannot watch.
+    pub async fn watch_op(&self, id: &str, app: &str, args: &Value) -> MiniResult<Value> {
+        let ms = autoplan::parse_watch(args)?;
+        let (t, b) = self.owned(id, app)?;
+        let event = json!(t.auto.watch_event);
+        if ms == 0 {
+            let armed = t.auto.watched(Instant::now());
+            t.auto.watch(None, Instant::now());
+            if let Some((s, f)) = armed {
+                // Best effort: the page agent's own lease ends the observer when this does not reach it.
+                let _ = self.agent_call(&t, &b, &s, &f, "watch", &[json!(0), event]).await;
+            }
+            return Ok(json!({ "ok": true, "armed": false }));
+        }
+        let (session, frame) = match t.main_frame.clone() {
+            Some(f) => (t.session.clone(), f),
+            None => {
+                let frames = self.collect_frames(&t, &b).await?;
+                let m = self.main_of(&t, &frames)?;
+                (m.session.clone(), m.id.clone())
+            }
+        };
+        t.auto.watch(Some((&session, &frame, Duration::from_millis(ms))), Instant::now());
+        let r = self.agent_call(&t, &b, &session, &frame, "watch", &[json!(ms), event]).await;
+        if !r.as_ref().is_ok_and(|v| v["armed"].as_bool() == Some(true)) {
+            t.auto.watch(None, Instant::now());
+        }
+        r
     }
 
     /// The address of the page's inspector, served by the browser's own debugging port. The caller (the router) has

@@ -10,7 +10,7 @@ import { addressParts, type BotAddress } from "@mini/types";
 import type { Conversation, KvStore, RunStatus, WorkTrigger } from "./types";
 import { checkBotRateLimit } from "./bot-engine";
 import { sha256Hex } from "./store";
-import { TASK_ASSIGN_TOOL } from "./virtual";
+import { TASK_ASSIGN_TOOL } from "./virtual-names";
 import { ownBotId, reportBody, resolveRules, startsNow, taskGate, taskPrompt, type WorkError, type WorkState, type WorkTask, type WorkWait } from "./work";
 
 /** The portal, as the bot's owner: only their own bots' tasks. */

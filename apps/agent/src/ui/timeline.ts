@@ -47,9 +47,9 @@ export function chatTimeline(conv: Conversation, runs: Record<string, Run | unde
       }
       if (s.kind !== "tool") continue;
       if (s.request || (s.status === "waiting" && s.virtual !== "ask")) {
-        out.push({ id: `${r.id}:${s.id}`, kind: "approval", at: s.startedAt, itemId: it.id, runId: r.id, live: s.status === "waiting", label: `${s.status === "waiting" ? "Needs your OK" : s.status === "denied" ? "Denied" : "Allowed"}: ${clip(s.title, 70)}` });
+        out.push({ id: `${r.id}:${s.id}`, kind: "approval", at: s.startedAt, itemId: it.id, runId: r.id, live: s.status === "waiting", label: `${s.status === "waiting" ? "Needs your OK" : s.status === "denied" ? "Denied" : s.status === "stopped" ? "Stopped" : "Allowed"}: ${clip(s.title, 70)}` });
       } else if (s.virtual === "ask") {
-        out.push({ id: `${r.id}:${s.id}`, kind: "question", at: s.startedAt, itemId: it.id, runId: r.id, live: s.status === "waiting", label: `${s.status === "waiting" ? "Asked you" : "You answered"}: ${clip(s.title, 70)}` });
+        out.push({ id: `${r.id}:${s.id}`, kind: "question", at: s.startedAt, itemId: it.id, runId: r.id, live: s.status === "waiting", label: `${s.status === "waiting" ? "Asked you" : s.status === "stopped" ? "Stopped" : "You answered"}: ${clip(s.title, 70)}` });
       } else if (s.status === "error") {
         out.push({ id: `${r.id}:${s.id}`, kind: "error", at: s.startedAt, itemId: it.id, runId: r.id, label: `Failed: ${clip(s.title, 60)}`, ...(s.error ? { detail: clip(s.error, 120) } : {}) });
       }

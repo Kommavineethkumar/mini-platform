@@ -10,14 +10,30 @@ type Result = { kind: "response"; response: Response } | { kind: "http" } | { ki
 
 const ENCODER = new TextEncoder();
 
+function isRelayEligible(hostUrl: string): boolean {
+  if (!hostUrl.startsWith("https://")) return false;
+  try {
+    const url = new URL(hostUrl);
+    if (url.protocol !== "https:" || url.username || url.password) return false;
+    const hostname = url.hostname.toLowerCase().replace(/\.$/, "");
+    if (hostname === "localhost" || hostname.endsWith(".localhost") || /^127\./.test(hostname)
+      || hostname === "[::1]" || hostname.startsWith("[::ffff:7f") || hostname === "0.0.0.0") return false;
+    return true;
+  } catch { return false; }
+}
+
 /** Opportunistic Relay JSON transport. `http` must perform the original request, including its signal and overrides. */
 export class RelayRpc {
-  private state: State = { kind: "idle", retryAt: 0 };
+  private state: State;
+  private eligible: boolean;
   private failures = 0;
   private nextId = 0;
   private pending = new Map<string, (result: Result) => void>();
 
-  constructor(private hostUrl: string, private token: string, private instance?: string) {}
+  constructor(private hostUrl: string, private token: string, private instance?: string) {
+    this.eligible = isRelayEligible(hostUrl);
+    this.state = this.eligible ? { kind: "idle", retryAt: 0 } : { kind: "disabled" };
+  }
 
   /** A socket authenticates once. Never send a renewed identity over the old socket. */
   setToken(token: string): void {
@@ -25,7 +41,7 @@ export class RelayRpc {
     this.dispose();
     this.token = token;
     this.failures = 0;
-    this.state = { kind: "idle", retryAt: 0 };
+    this.state = this.eligible ? { kind: "idle", retryAt: 0 } : { kind: "disabled" };
   }
 
   dispose(): void {
@@ -38,6 +54,8 @@ export class RelayRpc {
   async request(method: string, path: string, body: unknown, init: RequestInit | undefined, http: () => Promise<Response>): Promise<Response> {
     const signal = init?.signal;
     if (signal?.aborted) throw signal.reason;
+    // Fast path for local loopback / disabled RelayRpc: skip URL parsing, Reflect.ownKeys, and regex checks on every request.
+    if (this.state.kind === "disabled") return http();
     // Any extra fetch semantics (headers, credentials, redirect, body, etc.) belong to HTTP.
     if (init && ((Object.getPrototypeOf(init) !== Object.prototype && Object.getPrototypeOf(init) !== null)
       || Reflect.ownKeys(init).some((key) => key !== "signal"))) return http();

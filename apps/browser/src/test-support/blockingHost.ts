@@ -18,7 +18,10 @@ const SCRIPT_ACTIONS = new Set(["fill", "select", "check", "uncheck", "focus"]);
 
 export function createHost(engine: EngineKind, opts: { scriptTimeoutMs?: number } = {}) {
   const timeoutMs = opts.scriptTimeoutMs ?? 300;
-  let events: ((e: any) => void) | null = null;
+  type HostEventListener = (e: Record<string, unknown>) => void;
+  let events: HostEventListener | null = null;
+  // Every subscriber hears each event, as with the real wv.onEvent (pages, and a wait's DOM-change listener).
+  const listeners = new Set<HostEventListener>();
   let seq = 0;
   let made = 0;
   const st = {
@@ -98,7 +101,8 @@ export function createHost(engine: EngineKind, opts: { scriptTimeoutMs?: number 
     answerPermission: vi.fn(async (_id: string, requestId: string, allow: boolean) => { st.answers.push({ kind: "permission", requestId, allow }); return {}; }),
     answerFileChooser: vi.fn(async (_id: string, requestId: string, a: any) => { st.answers.push({ kind: "file", requestId, ...a }); return {}; }),
     answerAuth: vi.fn(async (_id: string, requestId: string, a: any) => { st.answers.push({ kind: "auth", requestId, ...a }); return {}; }),
-    onEvent: vi.fn((fn: any) => { events = fn; return () => {}; }),
+    onEvent: vi.fn((fn: HostEventListener) => { listeners.add(fn); events = (e) => { for (const l of [...listeners]) l(e); }; return () => { listeners.delete(fn); }; }),
+    watch: vi.fn(async (_id: string, _ms: number): Promise<{ ok: boolean; armed: boolean }> => ({ ok: true, armed: true })),
   };
 
   return { wv, st, emit, openDialog, setPage: (p: any) => { st.page = p; }, hasHandler: () => !!events };

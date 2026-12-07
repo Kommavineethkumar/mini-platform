@@ -61,7 +61,7 @@ function Bar({ settings }: { settings: { current: Record<string, unknown> } }) {
   const surface = modes.state.target !== "rest";
   return (
     <>
-      <div class="surface" hidden={!surface}>{<VoiceSurface feed={feed} modes={modes} call={call} openSettings={() => mini.ui.openView({ app: "core", view: "settings", params: { section: "models" } })} />}</div>
+      <div class="surface" hidden={!surface}>{surface && <VoiceSurface feed={feed} modes={modes} call={call} openSettings={() => mini.ui.openView({ app: "core", view: "settings", params: { section: "models" } })} />}</div>
       <div class="docked" hidden={surface}>
         <Dock items={items} max={max} voiceUp={voiceUp} voiceButton={vb} onStartVoice={() => call("start", { source: "button" })} collapse={collapse} />
       </div>

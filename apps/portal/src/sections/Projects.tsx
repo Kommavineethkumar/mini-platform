@@ -6,7 +6,7 @@ import { Button, Pill, Segmented, Select, SegBar, Stat } from "@mini/kit";
 import * as api from "../portal";
 import { mini, plainError } from "../host";
 import { ImportProjectDialog } from "./ProjectMove";
-import { EmptyState, LoadingRows, Note, Page, SearchBox, toast, useResource, PageHead } from "../kitx";
+import { EmptyState, LoadingRows, Note, Page, SearchBox, toast, useDebounced, useResource, PageHead } from "../kitx";
 import { useSession, type Session } from "../session";
 import { HEALTH_KIND, HEALTH_LABEL, STATUS_KIND, STATUS_LABEL, boardContext, dueText, filterRows, isoDay, rollupProjects, sortRows, summaryMap, tasksOf, totals, type ProjectRow, type RowScope, type RowSort } from "../projects";
 import { bare, fmtDate, plural } from "../util";
@@ -56,6 +56,7 @@ export function Projects() {
   }, [org, wsKey], false, ["tasks", "tree"]);
 
   const [q, setQ] = useState("");
+  const typed = useDebounced(q); // the list follows the search box 250 ms after the last keystroke
   const [scope, setScope] = useState<RowScope>("all");
   const [ws, setWs] = useState(s.nav.params.workspace ?? "");
   const [sort, setSort] = useState<RowSort>("attention");
@@ -64,7 +65,7 @@ export function Projects() {
 
   const all = useMemo(() => rollupProjects({ workspaces: s.org.workspaces, tasks: tasks.data ?? [], meId: s.me.user.id, today, orgAdmin: s.isAdmin, orgRole: s.role, extra: extra.data, summaries: summaries.data }),
     [s.org.workspaces, tasks.data, extra.data, summaries.data, s.me.user.id, today, s.isAdmin, s.role]);
-  const rows = useMemo(() => sortRows(filterRows(all, { q, workspace: ws, scope }), sort), [all, q, ws, scope, sort]);
+  const rows = useMemo(() => sortRows(filterRows(all, { q: typed, workspace: ws, scope }), sort), [all, typed, ws, scope, sort]);
   const sum = totals(all);
   const open = all.find((r) => r.key === openKey?.key) ?? null;
   const loadingCounts = tasks.data === undefined && !tasks.error && summaries.data === undefined;

@@ -7,6 +7,8 @@ export interface FakeOpts {
   invoke?: (action: string, input: any) => unknown | Promise<unknown>;
   /** `schedule` capability: absent grant, a host without the `run` op, or what `run` does (default: reports started). */
   schedule?: { missing?: boolean; noRun?: boolean; onRun?: (args: any) => unknown | Promise<unknown> };
+  /** A host without storage.kv `getPrefix` / `getMany` (they throw as undeclared ops do). */
+  noBulkKv?: boolean;
 }
 
 /** In-memory storage.kv, actions.invoke/list, activity.read/list and notify behind a fake worker ctx. */
@@ -35,6 +37,19 @@ export function fakeCtx(o: FakeOpts = {}) {
           case "set": store.set(args.key, clone(args.value)); return {} as any;
           case "delete": store.delete(args.key); return {} as any;
           case "list": return { keys: [...store.keys()].filter((k) => k.startsWith(args.prefix ?? "")).sort() } as any;
+        }
+        // As the host (crates/mini-caps/src/kv.rs): key order, `limit` defaults to 500 and is clamped to 1–2000; `getMany`
+        // takes at most 500 keys and omits missing ones.
+        if (!o.noBulkKv && op === "getPrefix") {
+          const limit = Math.min(2000, Math.max(1, Math.floor(args.limit ?? 500)));
+          const keys = [...store.keys()].filter((k) => k.startsWith(args.prefix ?? "")).sort().slice(0, limit);
+          return { entries: keys.map((key) => ({ key, value: clone(store.get(key)) ?? null })) } as never;
+        }
+        if (!o.noBulkKv && op === "getMany") {
+          if (args.keys.length > 500) throw new Error("`keys` may contain at most 500 items");
+          const values: Record<string, unknown> = {};
+          for (const key of args.keys) if (store.has(key)) values[key] = clone(store.get(key));
+          return { values } as never;
         }
       }
       if (capability === "actions.invoke" && op === "list") return { actions: o.actions ?? [] } as any;

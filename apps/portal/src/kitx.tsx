@@ -2,6 +2,7 @@
 import { ComponentChildren } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { Badge, Button, Dialog, Empty, ErrorNote, Icon, PageHead as KitPageHead, Pill, Skeleton, Toast, inShell, textPx } from "@mini/kit";
+import { mini } from "@mini/sdk";
 import { PortalError, plainText, toPortalError } from "./host";
 import type { LiveScope } from "./live";
 import { avatarLook, initialsOf } from "./avatar";
@@ -157,7 +158,8 @@ export async function run<T>(what: { doing?: string; done: string | ((r: T) => s
 /** Re-render on an interval (countdowns). */
 export function useNow(ms = 30_000): number {
   const [now, setNow] = useState(Date.now());
-  useEffect(() => { const t = setInterval(() => setNow(Date.now()), ms); return () => clearInterval(t); }, [ms]);
+  // A frame the shell has parked ticks nothing; becoming visible again re-renders at once, then resumes.
+  useEffect(() => mini.activeInterval(() => setNow(Date.now()), ms, { resume: "always" }), [ms]);
   return now;
 }
 

@@ -2,6 +2,7 @@ import { computed, effect, signal, type ReadonlySignal, type Signal } from "@pre
 import { api, type EnvironmentView, type LinkState } from "../api/client";
 import { mini, type MiniEnvironment } from "./mini";
 import { isDesktop, postDesktop } from "./popWindows";
+import { visibleInterval } from "./visibleInterval";
 
 const LOCAL: MiniEnvironment = { id: "local", name: "This Mac", kind: "local" };
 /** Poll period while a remote exists or the menu is open, and while the current environment is not connected. */
@@ -47,7 +48,10 @@ const pollMs = computed<number | null>(() => {
 });
 
 let polling = false;
-/** Start the poll loop (once). It follows `pollMs`: it stops when nothing needs fresh data and never runs off the desktop. */
+/**
+ * Start the poll loop (once). It follows `pollMs`: it stops when nothing needs fresh data and never runs off the desktop.
+ * It also stops while the window is hidden, and refreshes at once on return if a period has passed.
+ */
 function startPolling(): void {
   if (polling || typeof window === "undefined") return;
   polling = true;
@@ -55,8 +59,7 @@ function startPolling(): void {
     const ms = pollMs.value;
     if (ms === null) return;
     void refreshEnvironments();
-    const timer = setInterval(() => void refreshEnvironments(), ms);
-    return () => clearInterval(timer);
+    return visibleInterval(() => void refreshEnvironments(), ms);
   });
 }
 startPolling();

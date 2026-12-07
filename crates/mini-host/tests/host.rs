@@ -936,6 +936,26 @@ async fn ui_actions_connect_flow_and_misc() {
     let (st, prov) = t.post("/api/v1/models/providers", &t.shell, json!({ "id": "claude", "kind": "anthropic", "apiKey": "sk-test-123", "models": ["claude-x"] })).await;
     assert_eq!(st, 200, "{prov}");
     assert_eq!(prov["hasKey"], true);
+    // declared speech models: stored trimmed with blanks dropped, kept by a save that leaves them out,
+    // cleared by null, and refused on a provider kind with no speech endpoints
+    let local = json!({ "id": "ear", "kind": "openai_compatible", "baseUrl": "http://127.0.0.1:8080/v1" });
+    let with = |extra: Value| { let mut b = local.clone(); b.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone()); b };
+    let (st, ear) = t.post("/api/v1/models/providers", &t.shell, with(json!({ "speech": { "transcribe": " ggml-base.en ", "speak": "", "voice": null } }))).await;
+    assert_eq!(st, 200, "{ear}");
+    assert_eq!(ear["speech"], json!({ "transcribe": "ggml-base.en" }));
+    assert_eq!(ear["default"], false, "a speech-only provider is never the chat default");
+    let (_, ear) = t.post("/api/v1/models/providers", &t.shell, with(json!({ "name": "Ear" }))).await;
+    assert_eq!(ear["speech"]["transcribe"], "ggml-base.en");
+    let (_, ear) = t.post("/api/v1/models/providers", &t.shell, with(json!({ "speech": null }))).await;
+    assert!(ear.get("speech").is_none(), "{ear}");
+    for bad in [json!({ "speech": "whisper" }), json!({ "speech": { "listen": "x" } }), json!({ "speech": { "speak": 3 } }), json!({ "speech": { "speak": "x".repeat(101) } })] {
+        let (st, _) = t.post("/api/v1/models/providers", &t.shell, with(bad)).await;
+        assert_eq!(st, 400);
+    }
+    let (st, _) = t.post("/api/v1/models/providers", &t.shell, json!({ "id": "claude", "kind": "anthropic", "models": ["claude-x"], "speech": { "speak": "tts-1" } })).await;
+    assert_eq!(st, 400);
+    let (st, _) = t.delete("/api/v1/models/providers/ear", &t.shell).await;
+    assert_eq!(st, 200);
     assert!(!prov.to_string().contains("sk-test-123"), "keys never come back");
     let (_, items) = t.get("/api/v1/vault/items", &t.shell).await;
     let item = items.as_array().unwrap().iter().find(|i| i["kind"] == "api_key").unwrap().clone();
@@ -2511,5 +2531,33 @@ async fn uninstall_teardown_is_scope_aware() {
     wait_pty_ended(&t, &pty4_id, pty4_pid).await;
     assert_eq!(t.get(&format!("/api/v1/apps/{APP}/settings"), &tk_ws2).await.0, 401);
 
+    t.host.stop().await.unwrap();
+}
+
+/// `POST /api/v1/apps/{id}/token` hands a local shell its frame's grant path (`entryUrl`), so the frame loads the
+/// entry with no `307` hop: the path names exactly the installed `version~sha256`, serves the page, and a grant for
+/// one package opens nothing of another selector.
+#[tokio::test]
+async fn an_app_token_carries_a_grant_entry_url_that_opens_without_a_redirect() {
+    let t = start(false).await;
+    let installed = t.install(&notes_pkg(&t.pkgs), json!({ "kind": "user" }), &[]).await;
+    let sha = installed["sha256"].as_str().unwrap().to_owned();
+    let (st, r) = t.post("/api/v1/apps/dev.test.notes/token", &t.shell, json!({ "instance": "i1" })).await;
+    assert_eq!(st, 200, "{r}");
+    let entry = r["entryUrl"].as_str().expect("a local shell gets an entryUrl").to_owned();
+    let public = format!("/apps/dev.test.notes/1.0.0~{sha}/ui/index.html");
+    assert!(entry.starts_with("/_grant/") && entry.ends_with(&public), "{entry}");
+
+    let (status, location, policy) = ask_local_once(&t, &entry, &[]).await;
+    assert_eq!(status, 200, "{location:?}");
+    assert_eq!(location, None);
+    let own = entry.strip_suffix("ui/index.html").unwrap();
+    assert!(policy.unwrap().contains(own));
+
+    // Each token mints its own grant, and the grant covers only its package.
+    let (_, again) = t.post("/api/v1/apps/dev.test.notes/token", &t.shell, json!({ "instance": "i2" })).await;
+    assert_ne!(again["entryUrl"], r["entryUrl"]);
+    let elsewhere = entry.replace(&format!("1.0.0~{sha}"), "1.0.0");
+    assert_eq!(ask_local_once(&t, &elsewhere, &[]).await.0, 403);
     t.host.stop().await.unwrap();
 }

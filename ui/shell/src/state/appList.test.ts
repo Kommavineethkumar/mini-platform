@@ -29,6 +29,18 @@ describe("one entry per app id", () => {
     expect(e!.installs).toHaveLength(2);
     expect(e!.installs[1]).toMatchObject({ label: "Personal", version: "1.1.0", enabled: false, active: false });
   });
+  it("keeps a temporarily blocked copy selected without describing the other copy as active", () => {
+    const row = {
+      ...app("dev.x", org, "1.3.0", {
+        enabled: false,
+        installs: [{ scope: org, version: "1.3.0", enabled: false, required: false, active: true }, { scope: personal, version: "1.2.0", enabled: true, required: false, active: false }],
+      }),
+      notices: [{ kind: "host_range", scope: org, keepSlot: true, message: "Update Mini." }],
+    };
+    const [e] = dedupeApps([row], tree);
+    expect(e!.app.scope).toEqual(org);
+    expect(e!.installs.map((i) => [i.label, i.enabled, i.active])).toEqual([["Organisation Acme", false, true], ["Personal", true, false]]);
+  });
   it("lists a single install once, with no duplicate when the host repeats it", () => {
     const row = app("dev.x", personal, "1.0.0", { installs: [{ scope: personal, version: "1.0.0", enabled: true, required: false }] });
     expect(dedupeApps([row, row], tree)[0]!.installs).toHaveLength(1);

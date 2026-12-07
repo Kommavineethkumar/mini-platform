@@ -51,15 +51,15 @@ async function copyText(text: string): Promise<boolean> {
 type JsonBudget = { nodes: number; truncated: boolean };
 function jsonNode(value: unknown, label: string, depth: number, budget: JsonBudget): JSX.Element | null {
   if (++budget.nodes > 500 || depth > 8) { budget.truncated = true; return null; }
-  if (value === null || typeof value !== "object") return <div class="json-leaf" role="treeitem"><span class="json-label">{label}</span><code>{JSON.stringify(value)}</code></div>;
+  if (value === null || typeof value !== "object") return <div key={label} class="json-leaf" role="treeitem"><span class="json-label">{label}</span><code>{JSON.stringify(value)}</code></div>;
   const isArray = Array.isArray(value);
   const entries: [string, unknown][] = isArray
     ? value.slice(0, 200).map((item, index) => [String(index), item])
     : Object.entries(value as Record<string, unknown>).slice(0, 200);
   const clipped = (isArray ? value.length : Object.keys(value).length) > entries.length;
   const kind = `${isArray ? "Array" : "Object"} · ${entries.length}${clipped ? "+" : ""}`;
-  if (!entries.length) return <div class="json-leaf" role="treeitem"><span class="json-label">{label}</span><code>{isArray ? "[]" : "{}"}</code></div>;
-  return <details class="json-node" role="treeitem" open={depth === 0}>
+  if (!entries.length) return <div key={label} class="json-leaf" role="treeitem"><span class="json-label">{label}</span><code>{isArray ? "[]" : "{}"}</code></div>;
+  return <details key={label} class="json-node" role="treeitem" open={depth === 0}>
     <summary><span class="json-label">{label}</span><span class="json-kind">{kind}</span></summary>
     <div class="json-children" role="group">{entries.map(([key, child]) => jsonNode(child, key, depth + 1, budget))}{(clipped || budget.truncated) && <span class="json-truncated">More values omitted for safety</span>}</div>
   </details>;
@@ -88,7 +88,7 @@ export function App() {
   const [diffText, setDiffText] = useState("");
   const [inspectId, setInspectId] = useState<string>(CURRENT_ID);
   const [restoreTarget, setRestoreTarget] = useState<Checkpoint | null>(null);
-  const [width, setWidth] = useState(1000);
+  const [isNarrowWidth, setIsNarrowWidth] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
   const [pendingNav, setPendingNav] = useState<(() => void) | null>(null);
   const [nameDialog, setNameDialog] = useState<{ mode: "create" | "rename"; target: string } | null>(null);
@@ -101,7 +101,7 @@ export function App() {
   const rootRef = useRef<HTMLDivElement>(null);
   const checkpointAction = useRef<() => Promise<void>>(async () => {});
   const previewRequest = useRef(0);
-  const narrow = width < 620 || mini.view.slot === "sidebar-panel";
+  const narrow = isNarrowWidth || mini.view.slot === "sidebar-panel";
 
   const dirty = edit && !!preview && draft !== (rawText(preview) ?? "");
   dirtyRef.current = dirty;
@@ -142,7 +142,10 @@ export function App() {
     });
     void api.recent().then((r) => setRecent((r.items ?? []).map((i: any) => i.id))).catch(() => {});
     void api.bookmarks().then((r) => setBookmarks(r.bookmarks)).catch(() => {});
-    const ro = new ResizeObserver(([entry]) => setWidth(entry?.contentRect.width ?? 1000));
+    const ro = new ResizeObserver(([entry]) => {
+      const next = (entry?.contentRect.width ?? 1000) < 620;
+      setIsNarrowWidth((prev) => (prev === next ? prev : next));
+    });
     if (rootRef.current) ro.observe(rootRef.current);
     const offFind = mini.handle("files.find.open.v1", async () => { filterRef.current?.focus(); filterRef.current?.select(); return { focused: true }; });
     const offNewCheckpoint = mini.handle("files.checkpoint.create.open.v1", async () => { await checkpointAction.current(); return { started: true }; });
@@ -159,13 +162,28 @@ export function App() {
     return () => { ro.disconnect(); offFind(); offNewCheckpoint(); offCheckpoints(); offParams(); };
   }, []);
   useEffect(() => { try { mini.ui?.setTitle?.(...filesTitle(path, selection)); } catch { /* not hosted */ } }, [path, selection]);
+  // A content search reads up to 2000 files in the worker and cannot be stopped once it started, so one runs at a time:
+  // a query that settles while a scan runs waits, only the latest waiting one runs next, and a superseded scan's
+  // results or error are dropped.
+  const searchFlight = useRef<{ running: boolean; next: (() => void) | null }>({ running: false, next: null });
   useEffect(() => {
-    if (!query.trim()) { setResults(null); return; }
+    if (!query.trim()) { setResults(null); searchFlight.current.next = null; return; }
     let live = true;
-    const timer = window.setTimeout(() => { api.search(query, path).then((r) => live && setResults(r.results)).catch((e) => live && setError(explain(e))); }, 180);
-    return () => { live = false; window.clearTimeout(timer); };
+    const flight = searchFlight.current;
+    const run = () => {
+      flight.running = true;
+      api.search(query, path).then((r) => live && setResults(r.results)).catch((e) => live && setError(explain(e))).finally(() => {
+        flight.running = false;
+        const next = flight.next;
+        flight.next = null;
+        next?.();
+      });
+    };
+    const timer = window.setTimeout(() => { if (flight.running) flight.next = run; else run(); }, 300);
+    return () => { live = false; window.clearTimeout(timer); if (flight.next === run) flight.next = null; };
   }, [query, path]);
 
+  const recentSet = useMemo(() => new Set(recent), [recent]);
   const shown = useMemo(() => {
     const source = results ?? entries.filter((e) => !e.hidden || e.blocked);
     if (results) return source;
@@ -173,10 +191,10 @@ export function App() {
       case "files": return entries.filter((e) => e.kind === "file" && (!e.hidden || e.blocked));
       case "folders": return entries.filter((e) => e.kind === "dir" && (!e.hidden || e.blocked));
       case "blocked": return entries.filter((e) => e.blocked);
-      case "recent": return entries.filter((e) => recent.includes(e.path));
+      case "recent": return entries.filter((e) => recentSet.has(e.path));
       default: return source;
     }
-  }, [entries, filter, recent, results]);
+  }, [entries, filter, recentSet, results]);
   const selectEntry = (entry: FileEntry | { path: string; kind: string; size: number; snippet?: string }) => {
     if ((entry as FileEntry).blocked) { setError((entry as FileEntry).blockReason ?? "This credential path is blocked."); return; }
     if (entry.kind === "dir") { previewRequest.current++; setQuery(""); setResults(null); setFilter("all"); void loadFolder(entry.path); setSelection(null); setPreview(null); return; }
@@ -234,7 +252,7 @@ export function App() {
   const askRestore = (id: string) => { const cp = checkpointRows.find((row) => row.id === id); if (cp) setRestoreTarget(cp); };
   const timeline = useMemo(() => rewindItems(checkpointRows, selection), [checkpointRows, selection]);
   const copyPath = () => (selection ? copyText(selection) : false);
-  const openCheckpoints = () => { setCheckpointOpen(true); void loadCheckpointList(selection ?? undefined); };
+  const openCheckpoints = useCallback(() => { setCheckpointOpen(true); void loadCheckpointList(selection ?? undefined); }, [loadCheckpointList, selection]);
   const toggleBookmark = async () => {
     try { const result = bookmarks.includes(path) ? await api.removeBookmark(path) : await api.addBookmark(path); setBookmarks(result.bookmarks); }
     catch (e) { setError(explain(e)); }
@@ -257,7 +275,7 @@ export function App() {
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  });
+  }, [checkpointOpen, openCheckpoints]);
 
   /** Hand a PDF to whichever app opens PDFs (`open.file`, then `open.pdf`): the Reader. Files never names or requires it. */
   const openInReader = async (file: string) => {
@@ -270,16 +288,16 @@ export function App() {
     if (!preview) return <div class="preview-empty"><Spinner /> <span>Reading {basename(selection)}</span></div>;
     if (preview.kind === "pdf") return <div class="preview-empty" role="group" aria-label="PDF document"><span class="empty-icon" aria-hidden="true"><Icon name="file" size={20} /></span><strong>{basename(selection)}</strong><span>{preview.summary}</span><Button kind="primary" icon="reader" onClick={() => void openInReader(selection)}>Open in Reader</Button><span>Open in Reader for page view, reflow, search, and citations.</span></div>;
     if (["image", "binary", "oversize"].includes(preview.kind)) return <div class="preview-empty"><span class="empty-icon" aria-hidden="true"><Icon name={preview.kind === "image" ? "image" : "file"} size={20} /></span><strong>{basename(selection)}</strong><span>{preview.summary}</span>{preview.kind === "image" && <span>Image previews are metadata only.</span>}</div>;
-    if (preview.kind === "csv") return <div class="csv-wrap"><table><tbody>{(preview.rows ?? []).map((row, ri) => <tr>{row.map((cell) => ri === 0 ? <th scope="col">{cell}</th> : <td>{cell}</td>)}</tr>)}</tbody></table></div>;
+    if (preview.kind === "csv") return <div class="csv-wrap"><table><tbody>{(preview.rows ?? []).map((row, ri) => <tr key={ri}>{row.map((cell, ci) => ri === 0 ? <th key={ci} scope="col">{cell}</th> : <td key={ci}>{cell}</td>)}</tr>)}</tbody></table></div>;
     const content = edit ? draft : preview.kind === "html" ? preview.content ?? "" : preview.content ?? "";
     if (preview.kind === "json" && !edit && preview.tree !== undefined) return <div class="json-tree" role="tree" aria-label="JSON preview">{jsonNode(preview.tree, "root", 0, { nodes: 0, truncated: false })}</div>;
-    return <div class="text-preview">{preview.outline?.length ? <nav aria-label="Markdown outline" class="outline">{preview.outline.map((item) => <span>{item}</span>)}</nav> : null}{edit ? <textarea aria-label={`Edit ${basename(selection)}`} value={draft} onInput={(e) => setDraft((e.currentTarget as HTMLTextAreaElement).value)} /> : preview.kind === "markdown" ? <pre class="markdown">{content}</pre> : <div class="numbered-code" role="group" aria-label="Code preview with line numbers"><pre class="line-numbers" aria-hidden="true">{content.split("\n").map((_, index) => index + 1).join("\n")}</pre><pre class="code">{content}</pre></div>}</div>;
+    return <div class="text-preview">{preview.outline?.length ? <nav aria-label="Markdown outline" class="outline">{preview.outline.map((item, idx) => <span key={`${idx}:${item}`}>{item}</span>)}</nav> : null}{edit ? <textarea aria-label={`Edit ${basename(selection)}`} value={draft} onInput={(e) => setDraft((e.currentTarget as HTMLTextAreaElement).value)} /> : preview.kind === "markdown" ? <pre class="markdown">{content}</pre> : <div class="numbered-code" role="group" aria-label="Code preview with line numbers"><pre class="line-numbers" aria-hidden="true">{content.split("\n").map((_, index) => index + 1).join("\n")}</pre><pre class="code">{content}</pre></div>}</div>;
   };
 
   const shell = inShell();
-  const rootSwitch = <label class="root-switch"><Icon name="folder" size={14} /><select aria-label="Workspace folder" value={bookmarks.includes(path) ? path : ""} onChange={(e) => { const next = e.currentTarget.value; void loadFolder(next); }}><option value="">Active workspace</option>{bookmarks.map((b) => <option value={b}>{b || "Workspace root"}</option>)}</select></label>;
+  const rootSwitch = <label class="root-switch"><Icon name="folder" size={14} /><select aria-label="Workspace folder" value={bookmarks.includes(path) ? path : ""} onChange={(e) => { const next = e.currentTarget.value; void loadFolder(next); }}><option value="">Active workspace</option>{bookmarks.map((b) => <option key={b} value={b}>{b || "Workspace root"}</option>)}</select></label>;
   const folderActions = <><IconButton icon="plus" label="New file" onClick={() => guard(() => openNameDialog("create", ""))} />{selection && <IconButton icon="edit" label="Rename file" onClick={() => openNameDialog("rename", selection)} />}{path && <IconButton icon="folder" label="Rename folder" onClick={() => openNameDialog("rename", path)} />}{selection && <IconButton icon="history" label="Create checkpoint" onClick={() => void createCheckpoint()} />}<IconButton icon="clock" label="Open checkpoints" onClick={openCheckpoints} /><IconButton icon="star" label={bookmarks.includes(path) ? "Remove folder bookmark" : "Bookmark this folder"} active={bookmarks.includes(path)} onClick={() => void toggleBookmark()} /></>;
-  const crumbs = <><Button icon="chevron-left" label="Go to parent folder" size="sm" onClick={goBack} disabled={!path} /><nav aria-label="Breadcrumbs"> <button onClick={() => void loadFolder("")}>Workspace</button>{path.split("/").filter(Boolean).map((part, index, all) => { const to = all.slice(0, index + 1).join("/"); return <span class="crumb"><span aria-hidden="true">/</span><button onClick={() => void loadFolder(to)}>{part}</button></span>; })}</nav></>;
+  const crumbs = <><Button icon="chevron-left" label="Go to parent folder" size="sm" onClick={goBack} disabled={!path} /><nav aria-label="Breadcrumbs"> <button onClick={() => void loadFolder("")}>Workspace</button>{path.split("/").filter(Boolean).map((part, index, all) => { const to = all.slice(0, index + 1).join("/"); return <span key={to} class="crumb"><span aria-hidden="true">/</span><button onClick={() => void loadFolder(to)}>{part}</button></span>; })}</nav></>;
   const count = <span class="location-count">{shown.length} items</span>;
   return <main class={`files${narrow ? " narrow" : ""}${shell ? " in-shell" : ""}`} ref={rootRef}>
     {shell
@@ -290,14 +308,14 @@ export function App() {
     <div class="browser-body" data-mini-region="browser" data-mini-region-label="Browser">
       <section class={`file-column ${narrow && showPreview ? "hidden-narrow" : ""}`} aria-label="Workspace files" data-mini-region="file-column" data-mini-region-label="Files">
         <div class="search-row" data-mini-region="file-column/search" data-mini-region-label="Filter"><Icon name="search" size={14}/><input ref={filterRef} value={query} onInput={(e) => setQuery(e.currentTarget.value)} onKeyDown={onListKey} placeholder="Filter files…" aria-label="Filter and search workspace files"/><kbd>⌘P</kbd></div>
-        <div class="quick-filters" role="group" aria-label="Quick filters" data-mini-region="file-column/filters" data-mini-region-label="Quick filters">{(["all", "files", "folders", "recent", "blocked"] as Filter[]).map((f) => <button type="button" class={`filter-chip${filter === f ? " active" : ""}`} aria-pressed={filter === f} onClick={() => { setFilter(f); setQuery(""); }}>{f === "all" ? "All" : f[0]!.toUpperCase() + f.slice(1)}</button>)}</div>
+        <div class="quick-filters" role="group" aria-label="Quick filters" data-mini-region="file-column/filters" data-mini-region-label="Quick filters">{(["all", "files", "folders", "recent", "blocked"] as Filter[]).map((f) => <button key={f} type="button" class={`filter-chip${filter === f ? " active" : ""}`} aria-pressed={filter === f} onClick={() => { setFilter(f); setQuery(""); }}>{f === "all" ? "All" : f[0]!.toUpperCase() + f.slice(1)}</button>)}</div>
         {error && <div class="error-note" role="alert"><Icon name="warn" size={13}/>{error}<IconButton icon="x" label="Dismiss message" onClick={() => setError("")} /></div>}
         {busy && !entries.length ? <div class="loading"><Spinner/> Loading workspace</div> : <div class="file-list" role="listbox" aria-label="Files and folders" data-mini-region="file-column/list" data-mini-region-label="File list" tabIndex={0} onKeyDown={onListKey}>
           {shown.map((entry) => {
             const name = entry.path.split("/").at(-1) || entry.path;
             const blocked = "blocked" in entry && entry.blocked;
             const selected = selection === entry.path;
-            return <button role="option" aria-selected={selected} class={`file-row ${selected ? "selected" : ""} ${blocked ? "blocked" : ""}`} onClick={() => selectEntry(entry)} title={blocked ? (entry as FileEntry).blockReason : entry.path}>
+            return <button key={entry.path} role="option" aria-selected={selected} class={`file-row ${selected ? "selected" : ""} ${blocked ? "blocked" : ""}`} onClick={() => selectEntry(entry)} title={blocked ? (entry as FileEntry).blockReason : entry.path}>
               <span class={`ficon tone-${blocked ? "blocked" : fileTone({ kind: entry.kind, name })}`} aria-hidden="true"><Icon name={blocked ? "lock" : fileIcon({ kind: entry.kind, name })} size={14}/></span><span class="file-name">{name}</span>{blocked ? <Badge kind="warn">Blocked</Badge> : entry.kind === "dir" ? <span class="row-meta">Folder</span> : <span class="row-meta mono">{formatBytes(entry.size)}</span>}
             </button>;
           })}
@@ -315,7 +333,7 @@ export function App() {
     {nameDialog && <Dialog title={nameDialog.mode === "create" ? "New file" : `Rename ${nameDialog.target.split("/").at(-1)}`} sub={nameDialog.mode === "create" ? `Created in ${path || "the workspace root"}.` : "Enter a new name; it stays in the same folder."} onClose={() => setNameDialog(null)} footer={<><Button onClick={() => setNameDialog(null)}>Cancel</Button><Button kind="primary" onClick={() => void submitName()}>{nameDialog.mode === "create" ? "Create file" : "Rename"}</Button></>}><input class="name-input" aria-label="Name" value={nameValue} ref={nameRef} onInput={(e) => { setNameValue(e.currentTarget.value); setNameError(""); }} onKeyDown={(e) => { if (e.key === "Enter") void submitName(); }} />{nameError && <div class="error-note" role="alert"><Icon name="warn" size={13} />{nameError}</div>}</Dialog>}
     {checkpointOpen && <Sheet title="Checkpoints / Rewind" sub={selection ? basename(selection) : "Workspace snapshots"} onClose={() => setCheckpointOpen(false)} footer={selection ? <Button kind="primary" icon="plus" onClick={() => void createCheckpoint()}>Create checkpoint</Button> : undefined}>
       {timeline.length > 0 && <div class="rewind-wrap"><RewindScrubber items={timeline} value={inspectId} onChange={(id) => void inspectCheckpoint(id)} onRestore={askRestore} label={selection ? `Checkpoints of ${basename(selection)}` : "Workspace checkpoints"} restoreLabel="Restore" /></div>}
-      <div class="checkpoint-list">{checkpointRows.map((cp) => <article class={`checkpoint-card${inspectId === cp.id ? " inspected" : ""}`}><button class="checkpoint-main" aria-pressed={inspectId === cp.id} onClick={() => void inspectCheckpoint(cp.id)}><Icon name="history"/><span><strong>{cp.label}</strong><small>{cp.path} · {formatBytes(cp.size)} · {new Date(cp.createdAt).toLocaleString()}</small></span></button><Button size="sm" onClick={() => setRestoreTarget(cp)}>Restore</Button></article>)}{!checkpointRows.length && <div class="empty-list"><span class="empty-icon" aria-hidden="true"><Icon name="history" size={20}/></span><strong>No checkpoints yet</strong><span>Create one before changing a file. Files also checkpoints automatically before writes.</span></div>}</div>
+      <div class="checkpoint-list">{checkpointRows.map((cp) => <article key={cp.id} class={`checkpoint-card${inspectId === cp.id ? " inspected" : ""}`}><button class="checkpoint-main" aria-pressed={inspectId === cp.id} onClick={() => void inspectCheckpoint(cp.id)}><Icon name="history"/><span><strong>{cp.label}</strong><small>{cp.path} · {formatBytes(cp.size)} · {new Date(cp.createdAt).toLocaleString()}</small></span></button><Button size="sm" onClick={() => setRestoreTarget(cp)}>Restore</Button></article>)}{!checkpointRows.length && <div class="empty-list"><span class="empty-icon" aria-hidden="true"><Icon name="history" size={20}/></span><strong>No checkpoints yet</strong><span>Create one before changing a file. Files also checkpoints automatically before writes.</span></div>}</div>
       {diffText && <section class="diff-panel" aria-label="Checkpoint difference"><strong>Checkpoint comparison</strong><pre>{diffText}</pre></section>}
     </Sheet>}
     {restoreTarget && <Dialog title="Restore this checkpoint?" sub={`${restoreTarget.path} will be replaced with the saved version. The current file will be checkpointed first.`} onClose={() => setRestoreTarget(null)} footer={<><Button onClick={() => setRestoreTarget(null)}>Cancel</Button><Button kind="danger" onClick={() => { const target = restoreTarget; if (dirtyRef.current) { setRestoreTarget(null); guard(() => void restoreNow(target)); } else void restoreNow(target); }}>Restore file</Button></>}><p class="restore-copy">You can compare or restore this file snapshot from the Checkpoints panel.</p></Dialog>}

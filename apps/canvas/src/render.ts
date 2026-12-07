@@ -52,7 +52,11 @@ const layouts = new Map<string, string[]>();
 function layout(g: CanvasRenderingContext2D, text: string, width: number): string[] {
   const key = `${g.font}|${Math.round(width)}|${text}`;
   const hit = layouts.get(key);
-  if (hit) return hit;
+  if (hit) {
+    layouts.delete(key);
+    layouts.set(key, hit);
+    return hit;
+  }
   const lines: string[] = [];
   for (const para of text.split("\n")) {
     let line = "";
@@ -62,7 +66,13 @@ function layout(g: CanvasRenderingContext2D, text: string, width: number): strin
     }
     lines.push(line);
   }
-  if (layouts.size > 2000) layouts.clear();
+  if (layouts.size >= 2000) {
+    let drop = Math.max(1, Math.floor(layouts.size * 0.25));
+    for (const k of layouts.keys()) {
+      layouts.delete(k);
+      if (--drop <= 0) break;
+    }
+  }
   layouts.set(key, lines);
   return lines;
 }

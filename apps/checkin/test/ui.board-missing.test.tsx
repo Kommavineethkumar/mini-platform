@@ -26,6 +26,15 @@ it.each([
   const text = host.textContent ?? "";
   expect(text).toContain("Shipped the saved check-in");
   expect(text).not.toContain("No check-ins yet");
-  // The board problem is said, not swallowed.
-  expect(host.querySelector('[role="alert"]')?.textContent ?? text).toMatch(/teamboard\.tasks\.list\.v1|Team board is unavailable/);
+  // Board data is lazy-loaded only when switching to Release gates; the board problem is reported there, not swallowed.
+  expect(mocks.call).not.toHaveBeenCalled();
+  const gates = need([...host.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(b => b.textContent?.trim() === "Release gates"), "[...host.querySelectorAll<HTMLElement>('.viewbar b");
+  await act(async () => { gates.click(); });
+  await settle();
+  expect(host.querySelector('[role="alert"]')?.textContent ?? host.textContent ?? "").toMatch(/teamboard\.tasks\.list\.v1|Team board is unavailable/);
 });
+
+function need<T>(v: T | null | undefined, what: string): T {
+  if (v == null) throw new Error(`missing ${what}`);
+  return v;
+}

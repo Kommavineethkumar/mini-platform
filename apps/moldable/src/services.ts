@@ -7,6 +7,7 @@ export type Cap = <T = any>(capability: string, op: string, args?: unknown) => P
 /** Persistence (storage.kv). Keys: `page:<id>`, `tool:<id>`, and small UI preferences (`pref:*`, `nb:page`, `play:source`, `coach`). */
 export interface Store {
   get<T>(key: string): Promise<T | undefined>;
+  getPrefix?<T>(prefix: string, limit?: number): Promise<{ key: string; value: T }[]>;
   set(key: string, value: unknown): Promise<void>;
   delete(key: string): Promise<void>;
   list(prefix: string): Promise<string[]>;

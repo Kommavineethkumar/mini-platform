@@ -2,12 +2,19 @@
 //
 // Native pages (host.webview) are drawn above the shell's HTML. Any shell overlay that can sit over
 // them — menus, the palette, dialogs, sheets, the voice stage — calls `occlude(reason)` while it is
-// open and the returned function when it closes. The desktop then swaps the native pages for
-// snapshots until the last overlay closes. Outside the desktop window this is a no-op.
+// open and the returned function when it closes. Outside the desktop window this is a no-op.
+//
+// Two ways to show an overlay above live pages, chosen by the desktop:
+// - lifted (macOS): the shell's webview goes above the pages and is masked to the gaps between them plus the
+//   overlay boxes the shell reports; clicks outside those boxes go to the pages, which keep painting.
+// - snapshots (Linux, Windows, or an overlay that cannot be lifted): the desktop swaps the pages for pictures.
 //
 // Wire protocol (desktop IPC, `window.ipc.postMessage`):
-//   shell → desktop  {type:"occlude", on:true}      first hold, then every HEARTBEAT_MS while held (a lease)
-//   desktop → shell  __MINI_SHELL__.occlusion({seq, pages:[{id,x,y,w,h,png}]})   snapshots, CSS px of the shell
+//   shell → desktop  {type:"occlude", on:true, lift?:true}   first hold, then every HEARTBEAT_MS while held (a
+//                    lease); again at once when `lift` changes. `lift` = every holder is a box `measureOverlays` finds
+//   desktop → shell  __MINI_SHELL__.occlusion({seq, lifted:true, pages:[]})      lifted: no pictures, overlays may show
+//   shell → desktop  {type:"overlayRects", seq, rects:[{x,y,w,h,r}], modal, keyboard}   while lifted, on every change
+//   desktop → shell  __MINI_SHELL__.occlusion({seq, format?, pages:[{id,x,y,w,h,png}]})   snapshots, CSS px of the shell
 //   shell → desktop  {type:"occlusionPainted", seq}  after the pictures are on screen; the desktop hides the views
 //   shell → desktop  {type:"occlude", on:false}     last overlay closed (after RELEASE_DELAY_MS, so menu → dialog does not flicker)
 //   desktop → shell  __MINI_SHELL__.occlusion({seq, pages:[], done:true})        views are back; drop the pictures
@@ -22,6 +29,13 @@ export const occluded = computed(() => holders.value.size > 0);
 
 /** Reasons currently holding occlusion (for debugging and tests). */
 export const occlusionReasons = computed(() => [...holders.value.values()]);
+
+/** Holders whose surface is one of the boxes [`measureOverlays`] finds, so the shell can be lifted for them. Anything
+ *  else (an app's own overlay, layout editing, drags) draws over whole panes and needs snapshots. */
+export const LIFTABLE_REASONS: ReadonlySet<string> = new Set(["menu", "dialog", "sheet", "palette", "toast"]);
+
+/** True while something holds occlusion and every holder can be drawn above live pages. */
+export const liftable = computed(() => holders.value.size > 0 && [...holders.value.values()].every((r) => LIFTABLE_REASONS.has(r)));
 
 // ---------------------------------------------------------------- "are the pictures up yet?"
 
@@ -88,8 +102,15 @@ export function occlude(reason: string): () => void {
 
 // ---------------------------------------------------------------- snapshots painted by the shell
 
-export interface SnapshotPage { id: string; x: number; y: number; w: number; h: number; png: string }
-export interface OcclusionMsg { seq: number; pages: SnapshotPage[]; done?: boolean }
+/** How the desktop encoded a message's pictures. A message without `format` is PNG (desktops from before the field). */
+export type SnapshotFormat = "image/png" | "image/jpeg";
+const SNAPSHOT_FORMATS: readonly SnapshotFormat[] = ["image/png", "image/jpeg"];
+/** One picture: where the page is (CSS px), its encoding and its base64 bytes (`png` on the wire, whatever the format). */
+export interface SnapshotPage { id: string; x: number; y: number; w: number; h: number; format: SnapshotFormat; data: string }
+export interface OcclusionMsg { seq: number; pages: SnapshotPage[]; done?: boolean; lifted?: boolean }
+
+/** The `<img src>` of a picture. */
+export const snapshotSrc = (p: Pick<SnapshotPage, "format" | "data">): string => `data:${p.format};base64,${p.data}`;
 
 /** The pictures standing in for hidden native pages (rendered by `<OcclusionLayer/>`). */
 export const snapshots = signal<{ seq: number; pages: SnapshotPage[] } | null>(null);
@@ -103,6 +124,8 @@ export function parseOcclusionMsg(raw: unknown): OcclusionMsg | null {
   const m = raw as Record<string, unknown>;
   const seq = num(m.seq);
   if (seq === null || !Array.isArray(m.pages) || m.pages.length > MAX_PAGES) return null;
+  const format = m.format === undefined ? "image/png" : SNAPSHOT_FORMATS.find((f) => f === m.format);
+  if (!format) return null;
   const pages: SnapshotPage[] = [];
   for (const p of m.pages as unknown[]) {
     if (!p || typeof p !== "object") return null;
@@ -110,9 +133,49 @@ export function parseOcclusionMsg(raw: unknown): OcclusionMsg | null {
     const [x, y, w, h] = [num(r.x), num(r.y), num(r.w), num(r.h)];
     if (typeof r.id !== "string" || typeof r.png !== "string" || x === null || y === null || w === null || h === null) return null;
     if (!/^[A-Za-z0-9+/=]*$/.test(r.png.slice(0, 64))) return null;
-    pages.push({ id: r.id, x, y, w: Math.max(0, w), h: Math.max(0, h), png: r.png });
+    pages.push({ id: r.id, x, y, w: Math.max(0, w), h: Math.max(0, h), format, data: r.png });
   }
-  return { seq, pages, done: m.done === true };
+  const lifted = m.lifted === true;
+  // A lifted shell has no pictures: a message claiming both is not one the desktop sends.
+  if (lifted && pages.length > 0) return null;
+  return { seq, pages, done: m.done === true, lifted };
+}
+
+/** The generation the shell is lifted for (macOS), or `null`. */
+export const lifted = signal<number | null>(null);
+
+// ---------------------------------------------------------------- overlay boxes (while lifted)
+
+/** The surfaces a lifted shell shows over live pages, one box each. */
+export const OVERLAY_BOX_SELECTOR = ".mini-menu, .mini-dialog, .mini-sheet, .palette:not(.standalone), .mini-toast, .collab-pop";
+/** Backdrops that catch every click while their overlay is open (outside clicks close it rather than reach a page). */
+export const OVERLAY_MODAL_SELECTOR = ".mini-menu-backdrop, .mini-scrim, .mini-sheet-scrim, .pal-scrim";
+const MAX_BOXES = 64;
+
+export interface OverlayBox { x: number; y: number; w: number; h: number; r: number }
+export interface OverlayRegion { rects: OverlayBox[]; modal: boolean; keyboard: boolean }
+
+const round = (v: number) => Math.round(v * 100) / 100;
+
+/** Where the open overlays are (CSS px), whether a backdrop catches every click, and whether an overlay holds the
+ *  keyboard (a backdrop, or the focus inside a box). Empty boxes (closed, `display: none`) are left out. */
+export function measureOverlays(root: ParentNode, active: Element | null): OverlayRegion {
+  const rects: OverlayBox[] = [];
+  let focused = false;
+  for (const el of root.querySelectorAll<HTMLElement>(OVERLAY_BOX_SELECTOR)) {
+    const b = el.getBoundingClientRect();
+    if (!(b.width > 0 && b.height > 0)) continue;
+    if (rects.length < MAX_BOXES) {
+      const r = Number.parseFloat(getComputedStyle(el).borderTopLeftRadius);
+      rects.push({ x: round(b.left), y: round(b.top), w: round(b.width), h: round(b.height), r: Number.isFinite(r) && r > 0 ? round(r) : 0 });
+    }
+    if (active && el.contains(active)) focused = true;
+  }
+  const modal = [...root.querySelectorAll<HTMLElement>(OVERLAY_MODAL_SELECTOR)].some((el) => {
+    const b = el.getBoundingClientRect();
+    return b.width > 0 && b.height > 0;
+  });
+  return { rects, modal, keyboard: modal || focused };
 }
 
 // ---------------------------------------------------------------- the link to the desktop (testable)
@@ -128,20 +191,25 @@ export interface LinkDeps {
   clearInterval(t: unknown): void;
 }
 
-/** Turns "is anything held" into the IPC conversation: on (+ heartbeat), a short-delayed off. */
+/** Turns "is anything held" (and "can it be lifted") into the IPC conversation: on (+ heartbeat), a short-delayed
+ *  off. A change of `lift` while held is sent at once rather than at the next beat. */
 export function createLink(d: LinkDeps) {
   let on = false;
+  let lifting = false;
   let beat: unknown = null;
   let pendingOff: unknown = null;
+  const hold = () => d.post(lifting ? { type: "occlude", on: true, lift: true } : { type: "occlude", on: true });
   return {
     get on() { return on; },
-    set(held: boolean) {
+    set(held: boolean, lift = false) {
       if (held) {
         if (pendingOff !== null) { d.clearTimeout(pendingOff); pendingOff = null; }
-        if (on) return;
+        if (on && lift === lifting) return;
+        const first = !on;
         on = true;
-        d.post({ type: "occlude", on: true });
-        beat = d.setInterval(() => d.post({ type: "occlude", on: true }), HEARTBEAT_MS);
+        lifting = lift;
+        hold();
+        if (first) beat = d.setInterval(hold, HEARTBEAT_MS);
         return;
       }
       if (!on || pendingOff !== null) return;
@@ -183,9 +251,18 @@ export function receiveOcclusion(raw: unknown): boolean {
   if (!m) return false;
   if (m.done) {
     if (!snapshots.value || snapshots.value.seq <= m.seq) snapshots.value = null;
+    if (lifted.value !== null && lifted.value <= m.seq) lifted.value = null;
     readiness.release();
     return true;
   }
+  if (m.lifted) {
+    // The pages stay live under the shell: nothing to paint first, the overlays may show now.
+    snapshots.value = null;
+    lifted.value = m.seq;
+    readiness.paint();
+    return true;
+  }
+  if (lifted.value !== null && lifted.value <= m.seq) lifted.value = null;
   snapshots.value = { seq: m.seq, pages: m.pages };
   // Wait for the DOM to have the images (the layer renders on the next microtask/frame).
   requestAnimationFrame(() => { void acknowledge(m.seq, m.pages); });
@@ -201,6 +278,47 @@ export function moveSnapshot(raw: unknown): boolean {
   if (!cur || r.seq !== cur.seq || typeof r.id !== "string" || x === null || y === null || ww === null || h === null) return false;
   snapshots.value = { seq: cur.seq, pages: cur.pages.map((p) => (p.id === r.id ? { ...p, x, y, w: ww, h } : p)) };
   return true;
+}
+
+/** While lifted: report the overlay boxes whenever the DOM, the window size or an animation may have moved them, at
+ *  most once a frame and only when they changed. Marks the root so materials over live pages get a stronger tint. */
+function installRegionReports(): void {
+  let observer: MutationObserver | null = null;
+  let raf = 0;
+  let last = "";
+  let seq: number | null = null;
+  const report = () => {
+    raf = 0;
+    if (seq === null) return;
+    const region = measureOverlays(document, document.activeElement);
+    const key = JSON.stringify(region);
+    if (key === last) return;
+    last = key;
+    postDesktop({ type: "overlayRects", seq, ...region });
+  };
+  const schedule = () => { if (!raf && seq !== null) raf = requestAnimationFrame(report); };
+  const events = ["resize", "transitionend", "animationend", "focusin", "focusout"] as const;
+  effect(() => {
+    const next = lifted.value;
+    if (next === seq) return;
+    seq = next;
+    last = "";
+    const root = document.documentElement;
+    if (next === null) {
+      observer?.disconnect();
+      observer = null;
+      for (const e of events) window.removeEventListener(e, schedule, true);
+      root.removeAttribute("data-overlays-lifted");
+      return;
+    }
+    root.setAttribute("data-overlays-lifted", "");
+    if (!observer) {
+      observer = new MutationObserver(schedule);
+      observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["class", "style", "data-ready", "hidden"] });
+      for (const e of events) window.addEventListener(e, schedule, true);
+    }
+    schedule();
+  });
 }
 
 let installed = false;
@@ -226,7 +344,8 @@ export function installOcclusion(): void {
     setInterval: (f, ms) => setInterval(f, ms),
     clearInterval: (t) => clearInterval(t as ReturnType<typeof setInterval>),
   });
-  effect(() => link.set(occluded.value));
+  effect(() => link.set(occluded.value, liftable.value));
+  installRegionReports();
   // The desktop learns the shell's viewport (CSS px) to check that CSS y = 0 is the window's top.
   let raf = 0;
   const viewport = () => { raf = 0; postDesktop({ type: "viewport", w: window.innerWidth, h: window.innerHeight }); };

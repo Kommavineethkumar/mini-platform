@@ -12,10 +12,17 @@ export function guardedInvoke(
   now: () => number = Date.now,
 ): Client["invoke"] {
   let known: { ids: Set<string>; at: number } | null = null;
+  let inflight: Promise<{ ids: Set<string>; at: number } | null> | null = null;
   return async <T,>(action: string, input: unknown): Promise<T> => {
     if (!known || now() - known.at > 5000) {
-      const r = await Promise.resolve().then(listActions).catch(() => null);
-      known = r && Array.isArray(r.actions) ? { ids: new Set(r.actions.map((a) => String(a.id))), at: now() } : null;
+      if (!inflight) {
+        inflight = Promise.resolve().then(listActions).catch(() => null).then((r) => {
+          known = r && Array.isArray(r.actions) ? { ids: new Set(r.actions.map((a) => String(a.id))), at: now() } : null;
+          inflight = null;
+          return known;
+        });
+      }
+      await inflight;
     }
     // An unreadable list says nothing: try the call, as before.
     if (known && !known.ids.has(action)) throw new Error(`No installed app provides ${action} here.`);

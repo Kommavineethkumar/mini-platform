@@ -5,7 +5,7 @@ import { costLabel } from "../core/pricing";
 import { Button, Empty, ErrorNote, Icon, IconButton, IconSwapButton, Pill, Spinner } from "@mini/kit";
 import { BotFaceOf } from "./BotFace";
 import type { ComponentChildren, JSX } from "preact";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useReducer, useState } from "preact/hooks";
 import type { FanoutChild, Mode, Run, Source, Step } from "../core/types";
 import { AskCard, RequestCard, RiskPill } from "./AskCard";
 import { pieceState, starterLive, type StartedState } from "./bots/startedWork";
@@ -16,14 +16,12 @@ import { DiffView } from "./DiffView";
 import { imageFromOutput } from "./images";
 import { Markdown } from "./markdown";
 import { PlanCard, ReviewCard } from "./PlanReviewCards";
-import { exploreCounts, familySummary, groupSegments, groupSteps, stepFamily, stepsSpan, type StepGroup } from "./run/model";
-import { OutputViewer, truncationLabel } from "./run/OutputViewer";
+import { exploreCounts, familySummary, groupSegments, groupSteps, stepFamily, stepsSpan, truncationLabel, type StepGroup } from "./run/model";
 import { LiveDur, RunClock, isLiveRun } from "./run/RunClock";
 
 export { TodoList, TodoStrip, attIcon, dur, kTokens, openInEditor, openModelSettings, openRequests, openRun, openView, toast, todoProgress, useCtl } from "./common";
 export { chatMarkdown, runMarkdown } from "./export";
-export { exploreCounts, familySummary, groupSegments, groupSteps, isExplore, stepFamily, type StepFamily, type StepGroup, type TimelineItem } from "./run/model";
-export { OutputViewer, truncationLabel } from "./run/OutputViewer";
+export { exploreCounts, familySummary, groupSegments, groupSteps, isExplore, stepFamily, truncationLabel, type StepFamily, type StepGroup, type TimelineItem } from "./run/model";
 export { LiveDur, RunClock, useNow } from "./run/RunClock";
 export { AskCard, RequestCard, RiskPill } from "./AskCard";
 export { BudgetCard, Composer, ContextMeter, ENSEMBLE_INFO, IMODE_INFO, InteractionModeSeg, Queue, ensembleText, mentionItems, unknownSlash } from "./Composer";
@@ -123,19 +121,28 @@ function Clip({ text, lines, more = "Show more", term }: { text: string; lines: 
 
 /**
  * Says how much of a step's output is on screen when it was shortened ("Showing first X of Y chars") and, when the
- * whole output was kept out of band, opens it in full.
+ * whole output was kept out of band, opens it in full. The viewer's code is fetched when the button is pressed, not
+ * with the chat. The button stays in place and enabled while that happens, so the viewer hands focus back to it on
+ * close, and pressing it again after a failed fetch tries once more.
  */
 export function OutputNote({ step, shown, c }: { step: Step; shown: number; c?: Controller }) {
-  const [open, setOpen] = useState(false);
+  // undefined: closed. "loading" and "failed": the fetch of the viewer's code. Otherwise the viewer, open.
+  const [view, setView] = useState<{ Viewer: typeof import("./run/OutputViewer").OutputViewer } | "loading" | "failed" | undefined>();
   const kv = c?.store?.kv;
   const label = truncationLabel(shown, step.outputChars);
   const ref = kv ? step.outputRef : undefined;
   if (!label && !ref) return null;
+  const open = () => {
+    if (view && view !== "failed") return;
+    setView("loading");
+    import("./run/OutputViewer").then((m) => setView({ Viewer: m.OutputViewer }), () => setView("failed"));
+  };
   return (
     <div class="out-note" style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 8, fontSize: "var(--fs-meta)" }}>
       {label && <span class="out-trunc muted" role="note" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}><Icon name="info" size={11} />{label}</span>}
-      {ref && <button type="button" class="lnk out-full" aria-haspopup="dialog" onClick={() => setOpen(true)}>View full output</button>}
-      {open && ref && kv && <OutputViewer store={kv} outputRef={ref} title={step.title} totalChars={step.outputChars} onClose={() => setOpen(false)} />}
+      {ref && <button type="button" class="lnk out-full" aria-haspopup="dialog" aria-busy={view === "loading"} onClick={open}>{view === "loading" ? "Opening…" : "View full output"}</button>}
+      {view === "failed" && <span role="alert" style={{ color: "var(--danger)" }}>The full output could not be opened. Try again.</span>}
+      {typeof view === "object" && ref && kv && <view.Viewer store={kv} outputRef={ref} title={step.title} totalChars={step.outputChars} onClose={() => setView(undefined)} />}
     </div>
   );
 }
@@ -579,6 +586,15 @@ export interface RunActor { name: string; face: ComponentChildren; line: string 
  * One run as it appears in the thread: steps blocks, request card, streamed text, sources, and Retry / Continue when it
  * ended. With `by` (a bot's run) the working row is the bot's avatar and what it is doing, and a failure names it.
  */
+/** A run in the chat that draws its own streamed tokens: it listens to just this run (`subscribeRun`), so a token redraws
+ * this message and not the thread, the chat list or the composer around it. */
+export function LiveRunBody({ runId, c, ...rest }: { runId: string; c: Controller; compact?: boolean; by?: RunActor } & RunHooks) {
+  const [, redraw] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => c.subscribeRun(runId, () => redraw(undefined)), [c, runId]);
+  const run = c.state.runs[runId];
+  return run ? <RunBody run={run} c={c} {...rest} /> : null;
+}
+
 export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onApplyFix, onForkFromRun }: { run: Run; c: Controller; compact?: boolean; by?: RunActor } & RunHooks) {
   const groups = groupSegments(run);
   const live = isLiveRun(run);

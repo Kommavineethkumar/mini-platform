@@ -6,23 +6,19 @@
 //! each request leaves, so the session token (which changes on renewal) never reaches the window.
 //! Immutable shell and app files may come from a local cache without a token.
 
+mod forward;
+
 use super::{Environment, LinkClient, LinkState};
-use crate::relay::link::{
-    head_too_large,
-    server::{forwarded, head_headers, pump, Reassembly},
-    LinkError, LinkStream, ReqHead,
-};
+use crate::relay::link::server::Reassembly;
 use axum::{
-    body::{Body, Bytes},
-    extract::{
-        ws::{Message, WebSocket, WebSocketUpgrade},
-        FromRequestParts, Request, State,
-    },
-    http::{header, request::Parts, HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Uri},
+    body::Body,
+    extract::{Request, State},
+    http::{header, HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Uri},
     response::{IntoResponse, Response},
     Router,
 };
-use futures_util::{future::BoxFuture, Sink, SinkExt, Stream, StreamExt};
+use forward::{forward, response_headers};
+use futures_util::future::BoxFuture;
 use rand::RngCore;
 use std::{
     fmt, io,
@@ -36,7 +32,6 @@ use tokio::{
     task::JoinHandle,
     time::{timeout, Instant},
 };
-use tokio_tungstenite::tungstenite;
 use tower::ServiceExt;
 
 /// How long a request waits for a live link (and a session) before it gets `504`.
@@ -502,11 +497,11 @@ async fn answer(inner: Arc<Inner>, mut request: Request, sandboxed: bool) -> Res
     if under(path, DEV_PREFIX) {
         return (StatusCode::NOT_FOUND, DEV_REFUSED).into_response();
     }
-    // An app's sandboxed frame has no token for the shared fonts. They are the same public bytes in every Mini, so
-    // they are answered from this computer's copy; the window's own request for them goes on to the server.
+    // An app's sandboxed frame has no token for shared kit assets. Serve this computer's public copy;
+    // the window's own request for the asset goes on to the server.
     if sandboxed && *request.method() == Method::GET {
-        if let Some(font) = crate::assets::shared_font_at(path) {
-            return font;
+        if let Some(asset) = crate::assets::shared_asset_at(path, request.headers()) {
+            return asset;
         }
     }
     let websocket = is_websocket(&request);
@@ -830,323 +825,16 @@ fn same_token(presented: &str, window: &str) -> bool {
     std::hint::black_box(difference) == 0
 }
 
-/// The answer for a link that could not carry the request. No error text: it is the link's.
-fn link_failure(error: LinkError) -> Response {
-    match error {
-        LinkError::Timeout => (
-            StatusCode::GATEWAY_TIMEOUT,
-            "The environment is not connected.",
-        )
-            .into_response(),
-        LinkError::Closed | LinkError::Reset(_) => (
-            StatusCode::BAD_GATEWAY,
-            "The link to the environment failed.",
-        )
-            .into_response(),
-    }
-}
-
-fn too_large() -> Response {
-    (
-        StatusCode::REQUEST_HEADER_FIELDS_TOO_LARGE,
-        "The request's headers are too large for the link.",
-    )
-        .into_response()
-}
-
-/// Forwards the request as one link stream, carrying `token` (or, for the window token, the
-/// session's) as its bearer.
-async fn forward(inner: Arc<Inner>, request: Request, token: String, websocket: bool) -> Response {
-    // One bound for the whole wait on the link: for the session and then for the stream.
-    let deadline = Instant::now() + inner.open_wait;
-    let (mut parts, body) = request.into_parts();
-    let upgrade = if websocket {
-        match WebSocketUpgrade::from_request_parts(&mut parts, &()).await {
-            Ok(upgrade) => Some(upgrade),
-            Err(rejection) => return rejection.into_response(),
-        }
-    } else {
-        None
-    };
-    let Some(mut head) = head(&parts, websocket) else {
-        return (
-            StatusCode::BAD_REQUEST,
-            "The request target cannot be read.",
-        )
-            .into_response();
-    };
-    head.headers
-        .push(("authorization".to_owned(), format!("Bearer {token}")));
-    // Before waiting for the link: a head over a frame cannot be sent however long it waits.
-    if head_too_large(&head) {
-        return too_large();
-    }
-    let mut secrets = vec![inner.window_token.clone()];
-    if same_token(&token, &inner.window_token) {
-        let session = match inner.link.session_by(deadline).await {
-            Ok(session) => session,
-            Err(error) => return link_failure(error),
-        };
-        if let Some(bearer) = head.headers.last_mut() {
-            bearer.1 = format!("Bearer {session}");
-        }
-        if head_too_large(&head) {
-            return too_large();
-        }
-        secrets.push(session);
-    }
-    let mut stream = match inner.link.open_by(head, deadline).await {
-        Ok(stream) => stream,
-        Err(error) => return link_failure(error),
-    };
-    if let Some(upgrade) = upgrade {
-        return socket(inner, stream, upgrade, &secrets).await;
-    }
-    if upload(&mut stream, body).await.is_err() {
-        return (
-            StatusCode::BAD_REQUEST,
-            "The request body could not be read.",
-        )
-            .into_response();
-    }
-    respond(&inner, stream, &secrets).await
-}
-
-/// The link head for a request: its method, target and headers, less the endpoint's own.
-fn head(parts: &Parts, websocket: bool) -> Option<ReqHead> {
-    let path = if websocket {
-        target_without_token(&parts.uri)?
-    } else {
-        parts.uri.path_and_query().map_or_else(
-            || parts.uri.path().to_owned(),
-            |target| target.as_str().to_owned(),
-        )
-    };
-    let headers = head_headers(&parts.headers)
-        .into_iter()
-        .filter(|(name, _)| !LOCAL_HEADERS.contains(&name.as_str()))
-        .collect();
-    Some(ReqHead {
-        method: parts.method.as_str().to_owned(),
-        path,
-        headers,
-        ws: websocket,
-    })
-}
-
-/// The window's request body failed part-way; the stream has been reset.
-struct BodyUnreadable;
-
-/// Streams the request body onto the link, then ends the stream's request side. A body the
-/// server stops taking ends the upload; the response (or the link's failure) says why.
-async fn upload(stream: &mut LinkStream, body: Body) -> Result<(), BodyUnreadable> {
-    let mut body = body.into_data_stream();
-    loop {
-        match body.next().await {
-            Some(Ok(bytes)) => {
-                if stream.send(bytes).await.is_err() {
-                    return Ok(());
-                }
-            }
-            Some(Err(_)) => {
-                stream.reset("the window's request body failed");
-                return Err(BodyUnreadable);
-            }
-            None => {
-                stream.end();
-                return Ok(());
-            }
-        }
-    }
-}
-
-/// The server's response, its body streamed from the link as the window reads it.
-async fn respond(inner: &Inner, mut stream: LinkStream, secrets: &[String]) -> Response {
-    let head = match stream.response().await {
-        Ok(head) => head,
-        Err(error) => return link_failure(error),
-    };
-    let Some(status) = StatusCode::from_u16(head.status)
-        .ok()
-        .filter(|status| !status.is_informational())
-    else {
-        return (
-            StatusCode::BAD_GATEWAY,
-            "The environment's answer was malformed.",
-        )
-            .into_response();
-    };
-    let mut response = Response::new(response_body(stream, inner.stop.clone()));
-    *response.status_mut() = status;
-    *response.headers_mut() = response_headers(inner, head.headers, secrets);
-    response
-}
-
-/// The response headers the window may see: the connection's and `Set-Cookie` dropped, the
-/// server's origins in `Content-Security-Policy` and `Location` made this endpoint's, and any
-/// header that would carry a token dropped.
-fn response_headers(
-    inner: &Inner,
-    headers: Vec<(String, String)>,
-    secrets: &[String],
-) -> HeaderMap {
-    let mut map = HeaderMap::new();
-    for (name, value) in headers {
-        if !forwarded(&name) || name.eq_ignore_ascii_case("set-cookie") {
-            continue;
-        }
-        if secrets.iter().any(|secret| value.contains(secret.as_str())) {
-            continue;
-        }
-        let rewritten = name.eq_ignore_ascii_case("content-security-policy")
-            || name.eq_ignore_ascii_case("location");
-        let value = if rewritten {
-            inner.rewrite(&value)
-        } else {
-            value
-        };
-        if let (Ok(name), Ok(value)) = (
-            HeaderName::from_bytes(name.as_bytes()),
-            HeaderValue::from_str(&value),
-        ) {
-            map.append(name, value);
-        }
-    }
-    map
-}
-
-/// A response stream being read. Dropped before the server ended it (the window went away, or
-/// the endpoint stopped), it resets the stream so the server stops sending.
-struct Reading {
-    stream: LinkStream,
-    ended: bool,
-}
-
-impl Drop for Reading {
-    fn drop(&mut self) {
-        if !self.ended {
-            self.stream.reset("the window stopped reading");
-        }
-    }
-}
-
-/// The body the window reads, pulled from the link one chunk at a time (the link's credit is the
-/// back-pressure). It ends cleanly only on the server's end: a reset, a dropped link or the
-/// endpoint stopping fails it, so the window never takes a cut body for a whole one.
-fn response_body(stream: LinkStream, stop: watch::Receiver<bool>) -> Body {
-    let reading = Reading {
-        stream,
-        ended: false,
-    };
-    let state = Some((reading, Box::pin(stopped(stop))));
-    Body::from_stream(futures_util::stream::unfold(state, |state| async move {
-        let (mut reading, mut stop) = state?;
-        tokio::select! {
-            chunk = reading.stream.recv() => match chunk {
-                Some(Ok(bytes)) => Some((Ok::<Bytes, io::Error>(bytes), Some((reading, stop)))),
-                Some(Err(_)) => Some((Err(io::Error::other("the link to the environment failed")), None)),
-                None => {
-                    reading.ended = true;
-                    None
-                }
-            },
-            () = &mut stop => Some((Err(io::Error::other("the endpoint closed")), None)),
-        }
-    }))
-}
-
-/// Answers a socket stream: the server's refusal as it is, or the upgrade, after which messages
-/// are pumped both ways until either side closes or the endpoint stops.
-async fn socket(
-    inner: Arc<Inner>,
-    mut stream: LinkStream,
-    upgrade: WebSocketUpgrade,
-    secrets: &[String],
-) -> Response {
-    let head = match stream.response().await {
-        Ok(head) => head,
-        Err(error) => return link_failure(error),
-    };
-    if head.status != StatusCode::SWITCHING_PROTOCOLS.as_u16() {
-        let Some(status) = StatusCode::from_u16(head.status)
-            .ok()
-            .filter(|status| !status.is_informational())
-        else {
-            return (
-                StatusCode::BAD_GATEWAY,
-                "The environment's answer was malformed.",
-            )
-                .into_response();
-        };
-        stream.end();
-        let mut response = Response::new(response_body(stream, inner.stop.clone()));
-        *response.status_mut() = status;
-        *response.headers_mut() = response_headers(&inner, head.headers, secrets);
-        return response;
-    }
-    let protocol = head
-        .headers
-        .iter()
-        .find(|(name, _)| name.eq_ignore_ascii_case("sec-websocket-protocol"))
-        .map(|(_, protocol)| protocol.clone());
-    let upgrade = match protocol {
-        Some(protocol) => upgrade.protocols([protocol]),
-        None => upgrade,
-    };
-    // A failed upgrade drops the stream unended, which resets it.
-    upgrade.on_upgrade(move |window| async move {
-        let stop = inner.stop.clone();
-        tokio::select! {
-            () = pump(adapt(window), stream, &inner.budget) => {}
-            () = stopped(stop) => {}
-        }
-    })
-}
-
-/// The window's socket, speaking the messages [`pump`] relays.
-fn adapt(
-    window: WebSocket,
-) -> impl Sink<tungstenite::Message, Error = axum::Error>
-       + Stream<Item = Result<tungstenite::Message, axum::Error>>
-       + Send {
-    window
-        .with(|message| futures_util::future::ready(to_window(message)))
-        .map(|message| message.map(from_window))
-}
-
-fn to_window(message: tungstenite::Message) -> Result<Message, axum::Error> {
-    Ok(match message {
-        tungstenite::Message::Text(text) => Message::Text(text.as_str().into()),
-        tungstenite::Message::Binary(bytes) => Message::Binary(bytes),
-        tungstenite::Message::Ping(bytes) => Message::Ping(bytes),
-        tungstenite::Message::Pong(bytes) => Message::Pong(bytes),
-        tungstenite::Message::Close(_) => Message::Close(None),
-        tungstenite::Message::Frame(_) => {
-            return Err(axum::Error::new("raw frames are not relayed"))
-        }
-    })
-}
-
-fn from_window(message: Message) -> tungstenite::Message {
-    match message {
-        Message::Text(text) => tungstenite::Message::Text(text.as_str().into()),
-        Message::Binary(bytes) => tungstenite::Message::Binary(bytes),
-        Message::Ping(bytes) => tungstenite::Message::Ping(bytes),
-        Message::Pong(bytes) => tungstenite::Message::Pong(bytes),
-        Message::Close(_) => tungstenite::Message::Close(None),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::environments::{LinkState, Store};
     use crate::relay::{
         device_tests::{gateway_app, pair, revoke_session},
-        link::FRAME_MAX,
+        link::{ReqHead, FRAME_MAX},
         sessions::Scope,
     };
-    use axum::{body::Body, response::IntoResponse, routing::get, Router};
+    use axum::{body::Body, response::IntoResponse, routing::{get, post}, Router};
     use futures_util::{SinkExt, StreamExt};
     use mini_seal::osstore::MemoryKeyStore;
     use std::{
@@ -1198,6 +886,10 @@ mod tests {
         let hold = signals.clone();
         let headers = signals;
         Router::new()
+            .route(
+                "/api/v1/test-reject-upload",
+                post(|| async { (StatusCode::PAYLOAD_TOO_LARGE, "upload declined") }),
+            )
             .route(
                 "/api/v1/test-events",
                 get(move || {
@@ -1500,6 +1192,25 @@ mod tests {
         assert_eq!(response.status(), 200);
         let body: serde_json::Value = serde_json::from_str(&text(response).await).unwrap();
         assert_eq!(body["shellBuild"], crate::assets::shell_build_id());
+    }
+
+    #[tokio::test]
+    async fn an_early_response_does_not_wait_for_the_window_to_finish_uploading() {
+        use futures_util::StreamExt;
+
+        let w = window().await;
+        let body = futures_util::stream::once(async { Ok::<_, std::io::Error>("first chunk") })
+            .chain(futures_util::stream::pending());
+        let request = w
+            .http
+            .post(w.url("/api/v1/test-reject-upload"))
+            .bearer_auth(w.endpoint.window_token())
+            .body(reqwest::Body::wrap_stream(body));
+        let response = bounded("an early answer to an unfinished upload", request.send())
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::PAYLOAD_TOO_LARGE);
+        assert_eq!(text(response).await, "upload declined");
     }
 
     #[tokio::test]
@@ -2982,6 +2693,13 @@ mod tests {
         assert_eq!(response.bytes().await.unwrap().as_ref(), crate::assets::FONT_MONO);
         assert!(files.asked.lock().unwrap().is_empty());
         let other = get_sending(&w, "/shared/v1/fonts/other.woff2", FOREIGN_REQUESTS[0]).await;
+        assert_ne!(other.status(), 200);
+        let css = get_sending(&w, "/shared/v1/kit.css", FOREIGN_REQUESTS[0]).await;
+        assert_eq!(css.status(), 200);
+        assert_eq!(css.headers()["content-type"], "text/css; charset=utf-8");
+        assert!(css.text().await.unwrap().contains("url(\"/shared/v1/fonts/"));
+        assert!(files.asked.lock().unwrap().is_empty());
+        let other = get_sending(&w, "/shared/v1/other.css", FOREIGN_REQUESTS[0]).await;
         assert_ne!(other.status(), 200);
     }
 

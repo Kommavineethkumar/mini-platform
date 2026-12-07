@@ -4,12 +4,9 @@ import "./ui/agent.css";
 import { render } from "preact";
 import { Chat } from "./ui/Chat";
 import { hasLaunch, parseLaunch } from "./core/launch";
-import { installShortcuts } from "./ui/CommandPalette";
+import { installShortcuts } from "./ui/shortcuts";
 import { Controller } from "./ui/controller";
 import { bindViewLifecycle } from "./ui/lifecycle";
-import { Panel } from "./ui/Panel";
-import { RunView } from "./ui/RunView";
-import { Tasks } from "./ui/Tasks";
 import { publishSidebar } from "./ui/sidebar";
 
 const root = document.getElementById("app")!;
@@ -25,13 +22,40 @@ async function boot() {
     render(<Empty icon="agent" title="Open the Agent inside Mini" sub={`This page talks to Mini through the shell. ${(e as Error)?.message ?? ""}`} />, root);
     return;
   }
+  const view = init.view?.id ?? viewParam ?? "main";
+  // A deliberately inert view: opening an accepted handoff never initializes a chat/controller or starts any work.
+  if (view === "handoff-preview") {
+    const { HandoffPreview } = await import("./ui/HandoffPreview");
+    render(<HandoffPreview mini={mini} params={init.view?.params} />, root);
+    return;
+  }
+  if (view === "agent-send-checks") {
+    const { AgentSendChecks } = await import("./ui/AssignedTaskPlan");
+    render(<AgentSendChecks mini={mini} />, root);
+    return;
+  }
+  if (view === "playbook-checks") {
+    const { AgentPlaybookChecks } = await import("./ui/Playbooks");
+    render(<AgentPlaybookChecks mini={mini} />, root);
+    return;
+  }
+  if (view === "assigned-task-plan") {
+    const { AssignedTaskPlan } = await import("./ui/AssignedTaskPlan");
+    render(<AssignedTaskPlan mini={mini} params={init.view?.params} />, root);
+    return;
+  }
+  if (view === "task-proposal") {
+    const { TaskProposalDraft } = await import("./ui/TaskProposalDraft");
+    render(<TaskProposalDraft mini={mini} params={init.view?.params} />, root);
+    return;
+  }
   const c = new Controller(mini, init);
   // Every view writes what it has unsent when hidden and lets go of it when the page goes (reload, close, a pane removed).
   bindViewLifecycle(c);
-  const view = init.view?.id ?? viewParam ?? "main";
   const params = (init.view?.params ?? {}) as { runId?: string; conversationId?: string };
   const launch = parseLaunch(init.view?.params);
   if (view === "run") {
+    const { RunView } = await import("./ui/RunView");
     render(<RunView c={c} runId={params.runId ?? new URLSearchParams(location.search).get("runId") ?? undefined} />, root);
     await c.load();
     return;
@@ -45,11 +69,17 @@ async function boot() {
         // outside the shell
       }
     };
+    const { Tasks } = await import("./ui/Tasks");
     render(<div class="ag-main" style={{ height: "100%" }}><Tasks c={c} onOpenChat={openChat} /></div>, root);
     await c.load();
     return;
   }
-  render(view === "panel" ? <Panel c={c} /> : <Chat c={c} />, root);
+  if (view === "panel") {
+    const { Panel } = await import("./ui/Panel");
+    render(<Panel c={c} />, root);
+  } else {
+    render(<Chat c={c} />, root);
+  }
   // ⌘K palette, ⌘/ shortcuts, ⌘I inspector, ⌘⇧B Bot Studio, ⌘⇧M memory, ⌘. stop. All need ⌘ or Ctrl, so typing is never taken.
   installShortcuts(c);
   // Opened by another view with a prompt or context (Browser "Ask the agent", Terminal hand-off, the palette): start a fresh chat for it.

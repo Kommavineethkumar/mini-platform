@@ -41,35 +41,46 @@ export interface PinnedWidget {
 
 export const APP_ID = "dev.mini.notes";
 
-/** The pinned notes as a widget list, most recently edited first. */
-export function pinnedWidget(notes: Note[], limit = 5, now = Date.now()): PinnedWidget {
+/**
+ * The pinned notes as a widget list, most recently edited first. `total` is how many pinned notes there are when
+ * `notes` holds only the newest of them (an indexed read); the footer counts the rest from it.
+ */
+export function pinnedWidget(notes: Note[], limit = 5, now = Date.now(), total?: number): PinnedWidget {
   const pinned = notes.filter((n) => n.pinned).sort((a, b) => b.updatedAt - a.updatedAt);
   if (!pinned.length) return { kind: "empty", title: "Pinned notes", updatedAt: now, empty: { text: "No pinned notes yet. Pin a note to keep it here." } };
   const items = pinned.slice(0, limit).map((n) => {
     const sub = previewOf(n.text, 80);
     return { id: n.id, title: titleOf(n.text), ...(sub ? { subtitle: sub } : {}), time: n.updatedAt, icon: "pin", open: { app: APP_ID, view: "main", params: { noteId: n.id } } };
   });
-  const rest = pinned.length - items.length;
+  const rest = Math.max(total ?? 0, pinned.length) - items.length;
   return { kind: "list", title: "Pinned notes", updatedAt: now, items, footer: { text: rest > 0 ? `${rest} more pinned` : "All notes", open: { app: APP_ID, view: "main" } } };
 }
 
-/** The most recently edited notes (pinned or not) as a widget list: what a sidebar glance needs (AK8). */
-export function recentWidget(notes: Note[], limit = 5, now = Date.now()): PinnedWidget {
+/**
+ * The most recently edited notes (pinned or not) as a widget list: what a sidebar glance needs (AK8). `total` is
+ * how many notes there are when `notes` holds only the newest of them.
+ */
+export function recentWidget(notes: Note[], limit = 5, now = Date.now(), total?: number): PinnedWidget {
   const recent = [...notes].sort((a, b) => b.updatedAt - a.updatedAt);
   if (!recent.length) return { kind: "empty", title: "Recent notes", updatedAt: now, empty: { text: "No notes yet. Write one and it shows up here." } };
   const items = recent.slice(0, limit).map((n) => {
     const sub = previewOf(n.text, 80);
     return { id: n.id, title: titleOf(n.text), ...(sub ? { subtitle: sub } : {}), time: n.updatedAt, icon: n.pinned ? "pin" : "note", open: { app: APP_ID, view: "main", params: { noteId: n.id } } };
   });
-  const rest = recent.length - items.length;
+  const rest = Math.max(total ?? 0, recent.length) - items.length;
   return { kind: "list", title: "Recent notes", updatedAt: now, items, footer: { text: rest > 0 ? `${rest} more` : "All notes", open: { app: APP_ID, view: "main" } } };
 }
 
 /** First non-empty line, minus markdown heading/list markers. */
 export function titleOf(text: string): string {
-  for (const raw of text.split("\n")) {
+  let start = 0;
+  for (;;) {
+    const end = text.indexOf("\n", start);
+    const raw = end < 0 ? text.slice(start) : text.slice(start, end);
     const line = raw.replace(/^\s*(#{1,6}\s+|[-*+]\s+|>\s+|\d+\.\s+)/, "").trim();
     if (line) return line.length > 80 ? `${line.slice(0, 79)}…` : line;
+    if (end < 0) break;
+    start = end + 1;
   }
   return "Untitled";
 }
@@ -105,10 +116,18 @@ export function buildAgentActionPrompt(noteTitle: string, items: string[], conte
 
 /** Text after the title line, flattened, for list previews. */
 export function previewOf(text: string, max = 110): string {
-  const lines = text.split("\n");
-  const i = lines.findIndex((l) => l.trim() !== "");
-  const rest = (i < 0 ? [] : lines.slice(i + 1)).join(" ").replace(/\s+/g, " ").trim();
-  return rest.length > max ? `${rest.slice(0, max - 1)}…` : rest;
+  const start = text.search(/\S/);
+  const end = start < 0 ? -1 : text.indexOf("\n", start);
+  if (end < 0) return max < 0 ? "…" : "";
+  const words = /\S+/g;
+  words.lastIndex = end + 1;
+  let preview = "";
+  for (let word = words.exec(text); word; word = words.exec(text)) {
+    if (preview) preview += " ";
+    preview += word[0];
+    if (max > 0 && preview.length > max) break;
+  }
+  return preview.length > max ? `${preview.slice(0, max - 1)}…` : preview;
 }
 
 /** Distinct inline `#tags` in a note (not Markdown headings, which need a space after `#`), lowercased, in order of first use. */
@@ -124,13 +143,19 @@ export function tagsOf(text: string, max = 3): string[] {
 
 export const view = (n: Note): NoteView => ({ ...n, title: titleOf(n.text) });
 
+/**
+ * The order of the list, as a comparison. `title` reads a row's title, so a caller that kept each note's title
+ * and not its text (the worker, ranking a library it does not hold) orders by the same rule as `sortNotes`.
+ */
+export const noteOrder = <T extends Pick<Note, "id" | "pinned" | "updatedAt">>(by: "recent" | "title", title: (n: T) => string) => (a: T, b: T): number => {
+  if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+  if (by === "title") return title(a).localeCompare(title(b), undefined, { sensitivity: "base" }) || b.updatedAt - a.updatedAt;
+  return b.updatedAt - a.updatedAt || a.id.localeCompare(b.id);
+};
+
 /** Pinned first; then by `recent` (updatedAt desc) or `title` (A–Z). */
 export function sortNotes<T extends Note>(notes: T[], by: "recent" | "title" = "recent"): T[] {
-  return [...notes].sort((a, b) => {
-    if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
-    if (by === "title") return titleOf(a.text).localeCompare(titleOf(b.text), undefined, { sensitivity: "base" }) || b.updatedAt - a.updatedAt;
-    return b.updatedAt - a.updatedAt || a.id.localeCompare(b.id);
-  });
+  return [...notes].sort(noteOrder<T>(by, (n) => titleOf(n.text)));
 }
 
 export const words = (q: string) => q.toLowerCase().split(/\s+/).filter(Boolean);
@@ -153,22 +178,73 @@ export function snippetFor(text: string, ws: string[], radius = 48): string {
   return `${from > 0 ? "…" : ""}${flat.slice(from, to)}${to < flat.length ? "…" : ""}`;
 }
 
+function scoreNote(note: Note, terms: readonly string[]): number | undefined {
+  const body = note.text.toLowerCase();
+  let score = note.pinned ? 2 : 0;
+  for (const term of terms) {
+    let from = 0;
+    let count = 0;
+    while (count < 5) {
+      const at = body.indexOf(term, from);
+      if (at < 0) break;
+      from = at + term.length;
+      count++;
+    }
+    if (count === 0) return undefined;
+    score += count;
+  }
+  const title = titleOf(note.text).toLowerCase();
+  for (const term of terms) {
+    if (title.includes(term)) score += 10;
+    if (title.startsWith(term)) score += 3;
+  }
+  return score;
+}
+
 /** Notes containing every word of the query (title or text); title matches rank first, then pinned, then recency. */
 export function searchNotes(notes: Note[], query: string, limit = 50): SearchHit[] {
   const ws = words(query);
   if (!ws.length) return [];
   const scored: { n: Note; score: number }[] = [];
   for (const n of notes) {
-    const title = titleOf(n.text).toLowerCase();
-    const body = n.text.toLowerCase();
-    if (!ws.every((w) => body.includes(w))) continue;
-    let score = 0;
-    for (const w of ws) { if (title.includes(w)) score += 10; if (title.startsWith(w)) score += 3; score += Math.min(5, body.split(w).length - 1); }
-    if (n.pinned) score += 2;
-    scored.push({ n, score });
+    const score = scoreNote(n, ws);
+    if (score !== undefined) scored.push({ n, score });
   }
   scored.sort((a, b) => b.score - a.score || b.n.updatedAt - a.n.updatedAt);
-  return scored.slice(0, limit).map(({ n }) => ({ ...view(n), snippet: snippetFor(n.text, ws) }));
+  return scored.slice(0, limit).map(({ n }) => searchHit(n, ws));
+}
+
+const searchHit = (n: Note, terms: string[]): SearchHit => ({ ...view(n), snippet: snippetFor(n.text, terms) });
+
+/** A match's rank and text length, kept while the library streams past. */
+export interface SearchPick { key: string; score: number; updatedAt: number; chars: number }
+
+/**
+ * The best `limit` matches among notes offered one at a time, in the order `searchNotes` gives the same notes as one
+ * array. Offer them in storage (key) order: a note goes in after the ones it ties with, as a stable sort leaves it.
+ */
+export function searchRanker(terms: string[], limit: number) {
+  const picks: SearchPick[] = [];
+  return {
+    picks,
+    offer(key: string, note: Note): void {
+      const score = scoreNote(note, terms);
+      if (score === undefined) return;
+      let at = picks.length;
+      for (; at > 0; at--) {
+        const above = picks[at - 1];
+        if (!above || !((score - above.score || note.updatedAt - above.updatedAt) > 0)) break;
+      }
+      if (at >= limit) return;
+      picks.splice(at, 0, { key, score, updatedAt: note.updatedAt, chars: note.text.length });
+      if (picks.length > limit) picks.pop();
+    },
+    /** The reply row for `pick` from a later read of its note; undefined when that read no longer ranks or sizes as it did. */
+    confirm(pick: SearchPick, note: Note | null | undefined): SearchHit | undefined {
+      if (!note || isTrashed(note) || note.updatedAt !== pick.updatedAt || note.text.length !== pick.chars || scoreNote(note, terms) !== pick.score) return undefined;
+      return searchHit(note, terms);
+    },
+  };
 }
 
 export function newId(now = Date.now(), rnd = Math.random): string {
@@ -233,11 +309,11 @@ export function revisionId(now = Date.now(), rnd = Math.random): string {
 
 /**
  * The history after a save replaced `prev` with `nextText`, or null when nothing needs storing. The previous text is set
- * aside unless the change is only whitespace, it is already the newest revision, or the newest revision is from the
- * same editing burst (`force` skips that last check, for restores). At most MAX_REVISIONS, oldest dropped first.
+ * aside for meaningful edits outside the last editing burst. An explicit restore (`force`) keeps any different
+ * text so it can be undone. An exact copy already at the head needs no new version. Keep the newest MAX_REVISIONS.
  */
 export function recordRevision(list: Revision[] | null | undefined, prev: Pick<Note, "text" | "updatedAt">, nextText: string, now = Date.now(), opts: { force?: boolean; rnd?: () => number } = {}): Revision[] | null {
-  if (!meaningfulChange(prev.text, nextText)) return null;
+  if (opts.force ? prev.text === nextText : !meaningfulChange(prev.text, nextText)) return null;
   const revs = Array.isArray(list) ? list : [];
   const newest = revs[revs.length - 1];
   if (newest && newest.text === prev.text) return null;
@@ -276,8 +352,10 @@ export function requireRevisionId(v: unknown): string {
 export const isTrashed = (n: Pick<Note, "trashedAt">): boolean => typeof n.trashedAt === "number";
 /** The notes a person sees: everything not in Trash. Lists, search, widgets and the sidebar all start from this. */
 export const liveNotes = <T extends Note>(notes: T[]): T[] => notes.filter((n) => !isTrashed(n));
+/** The order of Trash, as a comparison (see `noteOrder`). */
+export const trashOrder = (a: Pick<Note, "id" | "trashedAt">, b: Pick<Note, "id" | "trashedAt">): number => (b.trashedAt ?? 0) - (a.trashedAt ?? 0) || a.id.localeCompare(b.id);
 /** What is in Trash, most recently deleted first. */
-export const trashedNotes = <T extends Note>(notes: T[]): T[] => notes.filter(isTrashed).sort((a, b) => (b.trashedAt ?? 0) - (a.trashedAt ?? 0) || a.id.localeCompare(b.id));
+export const trashedNotes = <T extends Note>(notes: T[]): T[] => notes.filter(isTrashed).sort(trashOrder);
 
 // ---------------------------------------------------------------- markdown structure: fences, checklists, #tags, [[wiki links]]
 

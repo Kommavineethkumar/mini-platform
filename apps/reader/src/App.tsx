@@ -1,9 +1,9 @@
+import type { ComponentType } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { Button, Icon, inShell, Kbd, Spinner, Toggle } from "@mini/kit";
 import { api, explain } from "./api";
 import { Appearance, Bar, Menu, Sidebar } from "./Chrome";
-import { Presentation } from "./view/Presentation";
 import { cleanPrefs, DEFAULT_PREFS, effectiveMode, effectiveView, FONT_STEP, nextLineHeight, ZOOM_MAX, ZOOM_MIN, type DocRecord, type Prefs } from "./core";
 import { makeHandlers } from "./handlers";
 import { isPdfPath, openTarget } from "./policy";
@@ -11,9 +11,7 @@ import { chapterAt, citation, searchModel, type SearchHit } from "./reading/quer
 import { Reflow, reflowPageAt, useReflowScroll } from "./Reflow";
 import { ariaKeys, matchKey, shownKeys, type CommandId } from "./keys";
 import { ReaderSession } from "./session";
-import { Properties } from "./Properties";
-import { Shortcuts } from "./Shortcuts";
-import { ReviewPanel, type ActiveReview, type ProjectChoice } from "./ReviewPanel";
+import type { ActiveReview, ProjectChoice } from "./ReviewPanel";
 import { explainReview, fetchRevision, locate, pageTexts, ReviewClient, reviewTarget, type Note, type ReviewRef, type ReviewView } from "./review";
 import type { PdfDocument } from "./pdf";
 import { makeFollower, type Follow, type FollowDeps } from "./view/follow";
@@ -22,12 +20,34 @@ import { PageScroller, type PageScrollerHandle, type ScrollerFind } from "./view
 import { usePageFind } from "./view/usePageFind";
 import { useSaveCopy } from "./view/useSaveCopy";
 import { usePrint } from "./view/usePrint";
-import { PrintDialog } from "./view/PrintDialog";
 import type { DocProperties } from "./view/docinfo";
 import { stepPage } from "./view/layout";
 import { RenderQueue } from "./view/renderQueue";
 import { Thumbnails } from "./view/Thumbnails";
 import { rotated, spreadsAllowed, viewOf } from "./view/viewState";
+
+/** Defer secondary modal/panel chunks until first open; subsequent opens render synchronously from cache. */
+function lazyPanel<P extends object>(load: () => Promise<ComponentType<P>>): ComponentType<P> {
+  let cached: ComponentType<P> | null = null;
+  let pending: Promise<ComponentType<P>> | null = null;
+  return function LazyPanel(props: P) {
+    const [Comp, setComp] = useState<ComponentType<P> | null>(() => cached);
+    useEffect(() => {
+      if (cached) { setComp(() => cached); return; }
+      let live = true;
+      pending ??= load().then((c) => { cached = c; return c; }, (err) => { pending = null; throw err; });
+      pending.then((c) => { if (live) setComp(() => c); }, () => {});
+      return () => { live = false; };
+    }, []);
+    return Comp ? <Comp {...props} /> : null;
+  };
+}
+
+const Presentation = lazyPanel(() => import("./view/Presentation").then((m) => m.Presentation));
+const PrintDialog = lazyPanel(() => import("./view/PrintDialog").then((m) => m.PrintDialog));
+const Properties = lazyPanel(() => import("./Properties").then((m) => m.Properties));
+const Shortcuts = lazyPanel(() => import("./Shortcuts").then((m) => m.Shortcuts));
+const ReviewPanel = lazyPanel(() => import("./ReviewPanel").then((m) => m.ReviewPanel));
 
 const session = new ReaderSession();
 
@@ -86,8 +106,9 @@ export function App() {
   /** What the sheet has read, tagged with the document (and page) it was read for, so an earlier one's never shows. */
   const [readProps, setReadProps] = useState<{ gen: number; value: DocProperties | null } | null>(null);
   const [readSize, setReadSize] = useState<{ gen: number; page: number; value: { w: number; h: number } | null } | null>(null);
-  const [review, setReview] = useState<ActiveReview | null>(null);
-  const pendingRef = useRef<ReviewRef | null>(null);
+  const [review, setReview] = useState<(ActiveReview & { account?: string; workspace?: string }) | null>(null);
+  const [, refreshReviewContext] = useState(0);
+  const pendingReview = useRef<symbol | null>(null);
   /** The last text the person selected in the document (typing a comment moves focus and drops the live selection). */
   const [picked, setPicked] = useState("");
   const rootRef = useRef<HTMLDivElement>(null);
@@ -221,6 +242,7 @@ export function App() {
     void api.prefs().then((r) => setPrefs(cleanPrefs(r.prefs))).catch(() => {});
     void api.library().then((r) => setRecent(r.documents)).catch(() => {});
     const offTheme = mini.on("theme", (t) => setMiniTheme(t === "dark" ? "dark" : "light"));
+    const offContext = mini.on("context", () => refreshReviewContext(n => n + 1));
     const ro = new ResizeObserver(([e]) => { setWidth(Math.round(e?.contentRect.width ?? 0)); setHeight(Math.round(e?.contentRect.height ?? 0)); });
     if (rootRef.current) ro.observe(rootRef.current);
     const openParams = (p: unknown) => {
@@ -234,7 +256,7 @@ export function App() {
     if (initial) openParams({ intent: initial.intent, data: initial.data });
     const offIntent = mini.on("intent", (d) => openParams({ intent: d.intent, data: d.data }));
     const offCmd = mini.on("command", ({ name, args }) => { if (name === "view.params") openParams(args); });
-    return () => { offTheme(); ro.disconnect(); offIntent(); offCmd(); };
+    return () => { pendingReview.current = null; offTheme(); offContext(); ro.disconnect(); offIntent(); offCmd(); };
   }, []);
 
   // ---- the agent's actions ---------------------------------------------------------------------------------
@@ -263,6 +285,19 @@ export function App() {
   }, []);
 
   // ---- title, announcements, reading position ---------------------------------------------------------------
+  useEffect(() => {
+    const off = mini.on("lifecycle", ({ state }) => {
+      if (state !== "active") session.flushSave();
+    });
+    const visibility = () => {
+      if (document.hidden) session.flushSave();
+    };
+    document.addEventListener("visibilitychange", visibility);
+    return () => {
+      off();
+      document.removeEventListener("visibilitychange", visibility);
+    };
+  }, []);
   useEffect(() => { try { mini.ui?.setTitle?.(...readerTitle(ready, s.title, s.page, s.pages)); } catch { /* not hosted */ } }, [ready, s.title, s.page, s.pages]);
   const announceTimer = useRef<ReturnType<typeof setTimeout>>();
   const say = useCallback((text: string) => { clearTimeout(announceTimer.current); announceTimer.current = setTimeout(() => setAnnounce(text), 250); }, []);
@@ -339,25 +374,34 @@ export function App() {
   // ---- reviews (Prompt 32) -----------------------------------------------------------------------------------
   /** Open the revision a review link names, its bytes checked against the recorded hash, at the page and passage. */
   async function openReview(ref: ReviewRef) {
+    const request = Symbol();
+    pendingReview.current = request;
+    const account = mini.context?.account;
+    const workspace = mini.context?.workspace;
+    let generation = session.state.generation;
+    const current = () => pendingReview.current === request && session.state.generation === generation
+      && mini.context?.account === account && mini.context?.workspace === workspace;
     const client = reviewClient();
     setReviewOpen(true);
+    setNotice("");
     if (!client) { setNotice("This review is in a Portal this Reader cannot reach. Connect the workspace to the Portal to open it."); return; }
     try {
       const [rev, view] = await Promise.all([fetchRevision(client, ref), client.view(ref.reviewId)]);
-      pendingRef.current = ref;
+      if (!current()) return;
       setPicked("");
-      await session.openBytes(rev.bytes, rev.meta.fileName, ref.page);
-      if (pendingRef.current !== ref) return;
-      // Tied to this document: opening any other file (picker, drop, path, intent) leaves the review behind.
-      setReview({ view, revision: ref.revision, pages: rev.pages, textLayer: rev.textLayer, inexact: null, generation: session.state.generation });
+      const opening = session.openBytes(rev.bytes, rev.meta.fileName, ref.page);
+      generation = session.state.generation; // openBytes starts a new document synchronously.
+      await opening;
+      if (!current()) return;
+      setReview({ view, revision: ref.revision, pages: rev.pages, textLayer: rev.textLayer, inexact: null, generation, account, workspace });
       const model = await session.ensureModel();
-      if (pendingRef.current !== ref) return;
+      if (!current()) return;
       const at = locate(model, ref);
       if (at.blockId) blockTarget.current = at.blockId;
       session.goto(at.page);
       if (!at.exact || at.reason) setReview((r) => (r ? { ...r, inexact: { page: at.page, reason: at.reason ?? "no_text" } } : r));
       say(at.exact ? `Opened revision ${ref.revision}, page ${at.page}` : `Opened revision ${ref.revision}, page ${at.page}. The passage is shown as text in the review panel.`);
-    } catch (e) { setNotice(explainReview(e)); }
+    } catch (e) { if (current()) setNotice(explainReview(e)); }
   }
   // Remember what was selected in the document, so a comment can quote it after focus moves to the comment box.
   useEffect(() => {
@@ -672,8 +716,10 @@ export function App() {
           : <Sidebar {...side} hits={found.hits} totalHits={found.total} onHit={(h) => { jumpHit(h); narrowClose(); }} />
       )}
       {reviewOpen && (
-        <ReviewPanel client={reviewClient()} unavailable="Reviews need this workspace to be connected to a Portal, and Reader to be allowed to reach it (app settings). Reading PDFs works without either."
+        <ReviewPanel client={activeReview && (review?.account !== mini.context?.account || review?.workspace !== mini.context?.workspace) ? null : reviewClient()} unavailable="Reviews need this workspace to be connected to a Portal, and Reader to be allowed to reach it (app settings). Reading PDFs works without either."
           active={activeReview} page={s.page}
+          draftKv={mini.kv} draftWorkspace={mini.context?.workspace ?? undefined}
+          isDraftScopeCurrent={(account, workspace) => mini.context?.account === account && mini.context?.workspace === workspace}
           local={ready && !activeReview ? { name: s.name, bytes: session.wholeBytes(), texts: pageTexts(model, s.pages), title: s.title, textReady } : null}
           projects={projectChoices} selection={() => picked} onOpen={(r) => void openReview(r)} onGoto={gotoNote}
           onChanged={(v) => (activeReview ? reviewChanged(v) : sharedNow(v))} onClose={() => setReviewOpen(false)} />

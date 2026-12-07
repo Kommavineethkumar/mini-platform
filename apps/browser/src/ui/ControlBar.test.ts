@@ -2,13 +2,29 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
+import { options, type VNode } from "preact";
 
 const agent = {
   pauseAgent: vi.fn(async (_id: string) => {}), takeOver: vi.fn(async (_id: string) => {}), resume: vi.fn(async (_id: string) => {}), stopAgent: vi.fn(async (_id: string) => {}),
 };
 const toast = vi.fn();
 vi.mock("../agent", () => agent);
-vi.mock("../mini", () => ({ standalone: false, mini: { ui: { toast }, kv: { get: async () => undefined, set: async () => {}, delete: async () => {} }, cap: vi.fn(async () => ({})) } }));
+// The SDK's `activeInterval`, small: a timer only while the frame is active, and on return one run at once if it is due.
+let active = true;
+const watchers = new Set<(a: boolean) => void>();
+const setActive = (a: boolean) => { active = a; for (const w of [...watchers]) w(a); };
+function activeInterval(fn: () => void, ms: number) {
+  let t: ReturnType<typeof setInterval> | undefined;
+  let last = Date.now();
+  const run = () => { last = Date.now(); fn(); };
+  const w = (a: boolean) => {
+    if (!a) { clearInterval(t); t = undefined; return; }
+    if (t === undefined) { t = setInterval(run, ms); if (Date.now() - last >= ms) run(); }
+  };
+  watchers.add(w); w(active);
+  return () => { watchers.delete(w); clearInterval(t); };
+}
+vi.mock("../mini", () => ({ standalone: false, mini: { activeInterval, ui: { toast }, kv: { get: async () => undefined, set: async () => {}, delete: async () => {} }, cap: vi.fn(async () => ({})) } }));
 
 const { ControlBar, AccessBar, PersonalTabBar } = await import("./ControlBar");
 const Live = await import("../live");
@@ -93,3 +109,52 @@ describe("the activity line", () => {
   });
 });
 
+describe("re-renders", () => {
+  let renders = 0;
+  const prev = options.diffed;
+  beforeEach(() => {
+    vi.useFakeTimers(); renders = 0;
+    options.diffed = (v: VNode) => { if (v.type === ControlBar || v.type === PersonalTabBar) renders++; prev?.(v); };
+  });
+  afterEach(() => { options.diffed = prev; setActive(true); vi.useRealTimers(); });
+  const tenMinutes = async () => { for (let i = 0; i < 600; i++) await act(() => { vi.advanceTimersByTime(1000); }); };
+
+  it("none while the frame is parked, and the line is current at once on return", async () => {
+    Live.setAgentStep("ag", "Click: Checkout");
+    await show(h(ControlBar, { tab: tab() }));
+    renders = 0;
+    await act(() => { setActive(false); });
+    await tenMinutes();
+    console.log(`[measure] ControlBar renders, 10 min parked: ${renders}`);
+    expect(renders).toBe(0);
+    await act(() => { setActive(true); });
+    expect(root.textContent).toContain("Deciding what to do next · last: Click: Checkout");
+  });
+
+  it("only when what it says changes while shown", async () => {
+    Live.setAgentStep("ag", "Click: Checkout");
+    Live.failAgentStep("ag", "The button moved");
+    await show(h(ControlBar, { tab: tab() }));
+    renders = 0;
+    await tenMinutes();
+    console.log(`[measure] ControlBar renders, 10 min shown, one step: ${renders}`);
+    // The step turns old at 6 s and its error is dropped at 30 s.
+    expect(renders).toBeLessThanOrEqual(2);
+    expect(root.textContent).toContain("Deciding what to do next");
+    expect(root.textContent).not.toContain("The button moved");
+  });
+
+  it("the take-back bar goes once the agent's step is old, and not before", async () => {
+    Acc.grants.value = { r1: Date.now() };
+    Live.setAgentStep("mine", "Read the page");
+    await show(h(PersonalTabBar, { tab: tab({ id: "mine", agent: false, control: undefined }) }));
+    expect(root.textContent).toContain("Take back access");
+    renders = 0;
+    await act(() => { vi.advanceTimersByTime(12_000); });
+    expect(root.textContent).toContain("Take back access");
+    await tenMinutes();
+    console.log(`[measure] PersonalTabBar renders, 10 min shown: ${renders}`);
+    expect(renders).toBeLessThanOrEqual(1);
+    expect(root.textContent).not.toContain("Take back access");
+  });
+});

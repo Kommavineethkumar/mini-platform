@@ -558,7 +558,13 @@ async fn a_sandboxed_frame_loads_the_shared_fonts_through_the_gateway_without_a_
     assert_eq!(font.headers()["content-type"], "font/woff2");
     assert_eq!(font.headers()["access-control-allow-origin"], "*");
     assert_eq!(font.bytes().await.unwrap().as_ref(), crate::assets::FONT_SANS);
-    for path in ["/shared/v1/fonts/other.woff2", "/shared/v1/fonts/", "/shared/v1/fonts/../../api/v1/status"] {
+    let css = t.get("/shared/v1/kit.css")
+        .header("origin", "null").header("sec-fetch-site", "cross-site").send().await.unwrap();
+    assert_eq!(css.status(), 200);
+    assert_eq!(css.headers()["content-type"], "text/css; charset=utf-8");
+    assert_eq!(css.headers()["access-control-allow-origin"], "*");
+    assert!(css.text().await.unwrap().contains("url(\"/shared/v1/fonts/"));
+    for path in ["/shared/v1/fonts/other.woff2", "/shared/v1/fonts/", "/shared/v1/fonts/../../api/v1/status", "/shared/v1/other.css"] {
         let other = t.get(path).header("origin", "null").send().await.unwrap();
         assert_eq!(other.status(), 401, "{path}");
     }

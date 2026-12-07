@@ -62,8 +62,35 @@ class BackupCompletenessTest(unittest.TestCase):
                 for name in (old.name, new.name, "unreferenced"):
                     self.assertEqual((self.dest / "blobs" / name).read_bytes(), (self.blobs / name).read_bytes())
                 expected = {"portal.db", "blobs"} if online else source_names
-                self.assertEqual({p.name for p in self.dest.iterdir()}, expected)
+                self.assertEqual({p.name for p in self.dest.iterdir()}, expected | {portal_backup.BACKUP_MANIFEST})
                 shutil.rmtree(self.dest)
+
+    def test_backs_up_an_exact_identity_and_checks_a_portable_copy(self):
+        blob = self.add_version("1.0.0", b"valid package")
+        portal_backup.backup(self.data, self.dest, online=True)
+        report = json.loads(self.report.read_text())
+        self.assertEqual(portal_backup.verify_backup_identity(self.dest), report)
+        copied = self.root / "copied"
+        shutil.copytree(self.dest, copied)
+        self.assertEqual(portal_backup.verify_backup_identity(copied), report)
+        (copied / "blobs" / blob.name).write_bytes(b"changed package")
+        with self.assertRaisesRegex(ValueError, "do not match"):
+            portal_backup.verify_backup_identity(copied)
+        self.assertEqual(portal_backup.verify_backup_identity(self.dest), report)
+        self.assertIsNone(portal_backup.verify_backup_identity(self.data))
+
+    def test_new_backup_does_not_inherit_a_restored_identity_file(self):
+        self.add_version("1.0.0", b"valid package")
+        (self.data / portal_backup.BACKUP_MANIFEST).write_text("old manifest")
+        portal_backup.backup(self.data, self.dest)
+        one = portal_backup.verify_backup_identity(self.dest)
+        second = self.root / "second"
+        portal_backup.backup(self.data, second)
+        two = portal_backup.verify_backup_identity(second)
+        self.assertIsNotNone(one)
+        self.assertIsNotNone(two)
+        self.assertNotEqual(one["backupId"], two["backupId"])
+        self.assertEqual((self.data / portal_backup.BACKUP_MANIFEST).read_text(), "old manifest")
 
     def test_rejects_older_version_if_its_blob_is_missing_or_corrupt(self):
         original = b"old blob"

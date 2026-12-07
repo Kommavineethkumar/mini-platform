@@ -13,7 +13,8 @@ import {
   recoverTriggerIdempotency, releaseDeadLetterRetry, resetBotCircuit, settleRetryingDeadLetter, triggerEventBlock,
   type IdempotencyEntry, type IdempotencyRecovery, type LegacyDeadLetterImport,
 } from "../core/bot-engine";
-import { errMessage, type TurnResult } from "../core/loop";
+import { errMessage } from "../core/session";
+import type { TurnResult } from "../core/loop";
 import { type AgentStore, K, convSummary, titleFrom } from "../core/store";
 import type { BotHandoffRule, BotIdentity, BotPastChat, BotPastChatSummary, BotTrigger, Conversation, DeadLetterEntry, KvStore, Recipe, Run, RunOptions, RunSummary } from "../core/types";
 import { DEFAULT_CHECKIN_PROMPT, LOCK_QUIET_MS, MAX_SHOWN_RECONCILE, botExtras, lockAt, routinesFor, scheduleSuggestion, scheduleArgsFromHint, type BotConfig, type BotExtrasInput, type BotStatus } from "./bot";

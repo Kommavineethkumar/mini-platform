@@ -34,21 +34,29 @@ export function App() {
   const client = useMemo(() => clientFor(ctx.account), [ctx.account]);
   const reload = useCallback(async () => {
     const seq = ++generation.current;
-    // Each source loads on its own: the board comes from another app (Team board in a personal workspace), and a
-    // board that cannot be read must not hide the check-ins this app saved itself (Task 10, ruling 23).
-    const [fu, fm, fb] = await Promise.allSettled([updates(client, ctx), milestones(client, ctx), board(client, ctx)]);
-    if (generation.current !== seq) return;
-    if (fu.status === "fulfilled") {
-      const u = fu.value;
-      setFeed(u);
-      // Opening the project's updates here counts as seeing them (Prompt 34); the portal ignores the author's own.
-      if (!personal(ctx) && ctx.project) for (const x of u) if (!seenSent.current.has(x.id)) { seenSent.current.add(x.id); void client.request("POST", `project-updates/${encodeURIComponent(x.id)}/seen`, {}).catch(() => seenSent.current.delete(x.id)); }
+    if (mode === "check") { setError(null); return; }
+    if (mode === "checkins") {
+      try {
+        const u = await updates(client, ctx);
+        if (generation.current !== seq) return;
+        setFeed(u);
+        setError(null);
+        // Opening the project's updates here counts as seeing them (Prompt 34); the portal ignores the author's own.
+        if (!personal(ctx) && ctx.project) for (const x of u) if (!seenSent.current.has(x.id)) { seenSent.current.add(x.id); void client.request("POST", `project-updates/${encodeURIComponent(x.id)}/seen`, {}).catch(() => seenSent.current.delete(x.id)); }
+      } catch (e) {
+        if (generation.current === seq) setError(explain(e));
+      }
+      return;
     }
+    // Lazy-load Release gates data only when `mode === "gates"`; each source loads independently so a missing board
+    // does not hide milestones or saved check-ins (Task 10, ruling 23).
+    const [fm, fb] = await Promise.allSettled([milestones(client, ctx), board(client, ctx)]);
+    if (generation.current !== seq) return;
     if (fm.status === "fulfilled") { const m = fm.value; setList(m); setSelected(s => m.some(x => x.id === s) ? s : m[0]?.id ?? ""); }
     if (fb.status === "fulfilled") { setTasks(fb.value.tasks); setDoneColumn(fb.value.doneColumn); }
-    const failed = [fu, fm, fb].find((r): r is PromiseRejectedResult => r.status === "rejected");
+    const failed = [fm, fb].find((r): r is PromiseRejectedResult => r.status === "rejected");
     setError(failed ? explain(failed.reason) : null);
-  }, [client, ctx.org, ctx.workspace, ctx.project]);
+  }, [client, ctx.org, ctx.workspace, ctx.project, mode]);
   useEffect(() => { void reload(); return () => { generation.current++; }; }, [reload]);
   useEffect(() => {
     const a = mini.on("context", c => { setForm(empty); setHealth("on_track"); setSelected(""); setChecklist([]); setGathered(null); setPicked(new Set()); setMoved({}); setHealthTouched(false); setCtx(c as Context); });
@@ -56,7 +64,16 @@ export function App() {
     const d = mini.on("portal.invalidate", () => { if (visible.current) void reload(); });
     return () => { a(); b(); d(); };
   }, [reload]);
-  useEffect(() => { let active = true; setChecklist([]); setLoadingSigns(!!selected); if (selected) void signs(client, ctx, selected).then(s => { if (active) { setChecklist(s); setLoadingSigns(false); } }).catch(e => { if (active) setError(explain(e)); }); return () => { active = false; }; }, [client, selected, ctx.workspace, ctx.project]);
+  useEffect(() => {
+    if (mode !== "gates" || !selected) { setChecklist([]); setLoadingSigns(false); return; }
+    let active = true;
+    setChecklist([]);
+    setLoadingSigns(true);
+    void signs(client, ctx, selected)
+      .then(s => { if (active) { setChecklist(s); setLoadingSigns(false); } })
+      .catch(e => { if (active) { setError(explain(e)); setLoadingSigns(false); } });
+    return () => { active = false; };
+  }, [client, mode, selected, ctx.workspace, ctx.project]);
   const run = async (fn: () => Promise<void>) => { setBusy(true); setError(null); setNotice(""); try { await fn(); } catch (e) { setError(explain(e)); } finally { setBusy(false); } };
   const saveSigns = async (next: Signoff[]) => { await client.set(key(ctx, `signoffs:${selected}`), next); setChecklist(next); };
   const viewerName = async () => {

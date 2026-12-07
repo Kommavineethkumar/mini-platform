@@ -81,7 +81,11 @@ export class PtyLink {
     this.dataCbs.forEach((cb) => cb(u));
   }
 
-  private raw(x: string | ArrayBufferLike | ArrayBufferView): void { if (this.ws.readyState === 1) this.ws.send(x); }
+  private raw(x: string | ArrayBufferLike | ArrayBufferView): boolean {
+    if (this.ws.readyState !== 1) return false;
+    this.ws.send(x);
+    return true;
+  }
 
   /** Output bytes. Data that arrived before the first listener is replayed to it (this is how scrollback shows on reattach). */
   onData(cb: (d: Uint8Array) => void): () => void {
@@ -93,7 +97,7 @@ export class PtyLink {
   private closeReason(): CloseReason { return this.exited ? "exit" : "lost"; }
   onClose(cb: (reason: CloseReason) => void): () => void { this.closeCbs.add(cb); return () => { this.closeCbs.delete(cb); }; }
 
-  send(data: string | Uint8Array): void { this.raw(typeof data === "string" ? this.enc.encode(data) : data); }
+  send(data: string | Uint8Array): boolean { return this.raw(typeof data === "string" ? this.enc.encode(data) : data); }
   resize(cols: number, rows: number): void { this.raw(JSON.stringify({ type: "resize", cols, rows })); }
 
   /** Whether the host asked for acknowledgements. */
@@ -118,7 +122,6 @@ export class PtyLink {
 
   close(): void {
     if (this.idle !== null) { clearTimeout(this.idle); this.idle = null; }
-    this.ws.onclose = () => this.closeCbs.forEach((cb) => cb(this.closeReason()));
     try { this.ws.close(); } catch { /* ignore */ }
   }
 }

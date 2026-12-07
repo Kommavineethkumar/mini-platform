@@ -1,0 +1,91 @@
+import { Button, ErrorNote, Field, Section } from "@mini/kit";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import type { PlaybookRevision } from "../core/playbooks";
+import type { PlaybookActions, SharedPlaybookSelection } from "./controllerPlaybooks";
+import type { FixtureRehearsal, FixtureRunReceipt } from "./playbookFixtureRehearsal";
+
+export function SharedActionRehearsal({ actions, shared, revision }: {
+  actions: PlaybookActions; shared: SharedPlaybookSelection; revision: PlaybookRevision;
+}) {
+  const api = useMemo(() => actions.fixtureRehearsal(shared, revision), [actions, shared, revision]);
+  const [input, setInput] = useState("");
+  const [review, setReview] = useState<Awaited<ReturnType<FixtureRehearsal["preview"]>>>();
+  const [result, setResult] = useState<FixtureRunReceipt>();
+  const [pending, setPending] = useState(false);
+  const [ready, setReady] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [missing, setMissing] = useState(false);
+  const [discard, setDiscard] = useState(false);
+  const [error, setError] = useState<string>();
+  const active = useRef(false);
+  const running = useRef(false);
+  const errorText = (e: unknown) => e instanceof Error ? e.message : String(e);
+
+  useEffect(() => {
+    active.current = true;
+    let live = true;
+    api?.pending().then(saved => {
+      if (live) { setPending(!!saved); setReady(true); }
+    }, e => { if (live) setError(errorText(e)); });
+    return () => { live = false; active.current = false; };
+  }, [api]);
+
+  const perform = async (task: () => Promise<void>) => {
+    if (running.current || !active.current) return;
+    running.current = true; setBusy(true); setError(undefined);
+    try { await task(); }
+    catch (e) { if (active.current) setError(errorText(e)); }
+    finally { running.current = false; if (active.current) setBusy(false); }
+  };
+
+  if (!api) return <p>This Mini can display the action pin but cannot rehearse this contract.</p>;
+  return <Section title="Rehearse the pinned action" sub="Reads one synthetic record. It does not run a model or start the playbook.">
+    <ErrorNote error={error} />
+    {result && <p role="status">Action revision {result.revision} · {api.contract.output}: {result.value} · rehearsal {result.runId}</p>}
+    {pending ? <>
+      <p>Check the previous rehearsal before submitting another. Checking does not run the action again.</p>
+      <Button size="sm" disabled={busy} onClick={() => void perform(async () => {
+        const saved = await api.check();
+        if (!active.current) return;
+        if (saved) { setPending(false); setMissing(false); setDiscard(false); setResult(saved); }
+        else setMissing(true);
+      })}>Check rehearsal result</Button>
+      {missing && <p role="status">No result is recorded yet. The original confirmation could still arrive.</p>}
+      {missing && !discard && <Button size="sm" disabled={busy} onClick={() => setDiscard(true)}>Dismiss local check</Button>}
+      {discard && <>
+        <p>This only removes the check from this device. It does not cancel the original confirmation.</p>
+        <Button size="sm" disabled={busy} onClick={() => setDiscard(false)}>Keep checking</Button>
+        <Button size="sm" disabled={busy} onClick={() => void perform(async () => {
+          const saved = await api.dismiss();
+          if (active.current) {
+            setPending(false); setMissing(false); setDiscard(false);
+            if (saved) setResult(saved);
+          }
+        })}>Confirm local dismissal</Button>
+      </>}
+    </> : ready && <>
+      <Field label="Synthetic record ID" placeholder="example-service" disabled={busy} value={input} onInput={value => {
+        setInput(value); setReview(undefined); setResult(undefined);
+      }} />
+      <Button size="sm" disabled={busy || !/^[a-z][a-z0-9-]{0,31}$/.test(input)} onClick={() => void perform(async () => {
+        setReview(undefined); setResult(undefined);
+        const found = await api.preview(input);
+        if (active.current) setReview(found);
+      })}>Review fixture read</Button>
+      {review && <fieldset style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }} aria-label="Review exact fixture read">
+        <p>Revision {revision.sharedAction?.revision} will read <strong>{input}</strong> ({api.contract.input}).</p>
+        <p>Approve only {api.contract.scope} for this rehearsal. This does not grant access to any other tool or run.</p>
+        <Button size="sm" kind="primary" disabled={busy} onClick={() => void perform(async () => {
+          setReview(undefined);
+          try {
+            const outcome = await api.run(review);
+            if (active.current) setResult(outcome);
+          } catch (e) {
+            if (active.current) setPending(!!await api.pending());
+            throw e;
+          }
+        })}>Approve and rehearse</Button>
+      </fieldset>}
+    </>}
+  </Section>;
+}

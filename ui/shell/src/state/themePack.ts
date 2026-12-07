@@ -281,16 +281,33 @@ function builtin(raw: unknown, file: string): ThemePack {
   if (!r.ok) throw new Error(`${file}: ${r.errors.join("; ")}`);
   return r.pack;
 }
-/** The packs that ship with Mini, in the order the picker lists them. A file that fails its checks stops the build's tests. */
-export const BUILTIN_PACKS: readonly ThemePack[] = [
-  builtin(night, "themes/night/theme.json"),
-  builtin(shapes, "themes/shapes/theme.json"),
-  builtin(spine, "themes/spine/theme.json"),
-  builtin(pearl, "themes/pearl/theme.json"),
-  builtin(dial, "themes/dial/theme.json"),
-  builtin(pencil, "themes/pencil/theme.json"),
-  builtin(poster, "themes/poster/theme.json"),
+const BUILTIN_FILES: readonly (readonly [raw: unknown, file: string])[] = [
+  [night, "themes/night/theme.json"],
+  [shapes, "themes/shapes/theme.json"],
+  [spine, "themes/spine/theme.json"],
+  [pearl, "themes/pearl/theme.json"],
+  [dial, "themes/dial/theme.json"],
+  [pencil, "themes/pencil/theme.json"],
+  [poster, "themes/poster/theme.json"],
 ];
+/**
+ * The packs that ship with Mini, in the order the picker lists them. A file that fails its checks stops the build's tests.
+ *
+ * Each one is checked when it is first read, not when this module loads: a check is some sixty contrast computations,
+ * and a window with no pack chosen (the default) never reads one. It is an ordinary array to its readers; its entries
+ * are getters that keep their pack.
+ */
+export const BUILTIN_PACKS: readonly ThemePack[] = (() => {
+  const packs: ThemePack[] = [];
+  BUILTIN_FILES.forEach(([raw, file], i) => {
+    let pack: ThemePack | undefined;
+    Object.defineProperty(packs, i, { enumerable: true, get: () => (pack ??= builtin(raw, file)) });
+  });
+  return packs;
+})();
+/** The ids of the packs that ship with Mini, read from their files without checking them. */
+const BUILTIN_IDS: ReadonlySet<unknown> = new Set(BUILTIN_FILES.map(([raw]) => (raw as { theme?: { id?: unknown } }).theme?.id));
+const isBuiltinId = (id: string): boolean => BUILTIN_IDS.has(id);
 
 /** A pack as a `theme.json` again: what Export writes, and how a person's own packs are kept. Reading it back gives the same pack. */
 export function packFile(pack: ThemePack): { kind: "pack"; theme: Record<string, unknown> } {
@@ -316,7 +333,7 @@ function readUserPacks(): ThemePack[] {
     const out: ThemePack[] = [];
     for (const raw of v.slice(0, USER_PACKS_MAX)) {
       const r = parseThemePack(raw);
-      if (r.ok && !BUILTIN_PACKS.some((p) => p.id === r.pack.id) && !out.some((p) => p.id === r.pack.id)) out.push(r.pack);
+      if (r.ok && !isBuiltinId(r.pack.id) && !out.some((p) => p.id === r.pack.id)) out.push(r.pack);
     }
     return out;
   } catch { return []; }
@@ -335,7 +352,7 @@ export function readInstalledPacks(apps: readonly PackSource[]): ThemePack[] {
   for (const a of apps) {
     if (a.enabled === false || a.manifest.pack?.type !== "theme") continue;
     const r = parseThemePack({ kind: "pack", theme: a.manifest.pack.theme });
-    if (r.ok && !BUILTIN_PACKS.some((p) => p.id === r.pack.id) && !out.some((p) => p.id === r.pack.id)) out.push(r.pack);
+    if (r.ok && !isBuiltinId(r.pack.id) && !out.some((p) => p.id === r.pack.id)) out.push(r.pack);
   }
   return out;
 }
@@ -360,7 +377,8 @@ export const allPacks = computed<readonly ThemePack[]>(() => [
   ...installedPacks.value.filter((p) => !userPacks.value.some((u) => u.id === p.id)),
   ...userPacks.value,
 ]);
-export const packById = (id: string | null): ThemePack | null => allPacks.value.find((p) => p.id === id) ?? null;
+/** The pack with this id. No pack chosen (`null`) is answered without reading the list, so the built-ins stay unchecked. */
+export const packById = (id: string | null): ThemePack | null => (id === null ? null : allPacks.value.find((p) => p.id === id) ?? null);
 export const isUserPack = (id: string | null): boolean => userPacks.value.some((p) => p.id === id);
 
 function readChoice(): string | null {
@@ -415,7 +433,7 @@ export function addUserPack(file: unknown): PackResult {
   const raw = ext.file;
   const r = parseThemePack(raw);
   if (!r.ok) return r;
-  if (BUILTIN_PACKS.some((p) => p.id === r.pack.id)) return { ok: false, errors: [`theme.id "${r.pack.id}" is a pack that ships with Mini; give your pack another id`] };
+  if (isBuiltinId(r.pack.id)) return { ok: false, errors: [`theme.id "${r.pack.id}" is a pack that ships with Mini; give your pack another id`] };
   const rest = userPacks.value.filter((p) => p.id !== r.pack.id);
   if (rest.length >= USER_PACKS_MAX) return { ok: false, errors: [`you can keep ${USER_PACKS_MAX} packs of your own; take one out first`] };
   saveUserPacks([...rest, r.pack]);

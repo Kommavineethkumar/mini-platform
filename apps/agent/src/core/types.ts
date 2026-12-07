@@ -637,6 +637,8 @@ export interface PlaybookRef {
   title: string;
   revision: number;
   hash: string;
+  /** Portal-authenticated publisher for a shared revision; absent on local runs. */
+  portalPublisherId?: string;
 }
 
 export interface ReviewFinding {
@@ -981,6 +983,8 @@ export interface QueuedMessage {
 export interface KvStore {
   compareExchange?(key: string, expected: unknown | undefined, replacement: unknown | undefined): Promise<boolean>;
   get<T = unknown>(key: string): Promise<T | undefined>;
+  /** Several keys in one round trip, in `keys`' order (missing keys are `undefined`). Optional: callers fall back to `get`. */
+  getMany?(keys: readonly string[]): Promise<unknown[]>;
   /** `aboutMe` only matters for the person-wide store: the host refuses writes from an organisation's context without it (D19). */
   set(key: string, value: unknown, o?: { aboutMe?: boolean }): Promise<void>;
   delete?(key: string): Promise<void>;
@@ -1041,6 +1045,8 @@ export interface AgentPlatform {
    * `context` lists them for a run's own workspace and project instead of the active one.
    */
   listSkills?(context?: RunContext): Promise<SkillInfo[]>;
+  /** The current Portal-backed catalog, never an offline fallback. */
+  listSkillsForResume?(context: RunContext): Promise<SkillInfo[]>;
   readSkill?(id: string, context?: RunContext): Promise<SkillBody | undefined>;
   /** Ask the person whether a run that reached its token budget may go on. Headless platforms omit it: the run stops. */
   askBudget?(q: BudgetQuestion, signal?: AbortSignal): Promise<"continue" | "stop">;

@@ -2,6 +2,9 @@
 
 export const MANIFEST_SCHEMA = "mini.app/v1";
 
+// Offline Agent replay artifact shared by the evaluator and the Portal preview.
+export * from "./agent-rehearsal";
+
 // App kinds, the `pack` block and `extends` (docs/design/app-kinds.md; AK1, AK13): derivation and validation in ./kinds.
 import type { AppKind, Extends, PackBlock } from "./kinds";
 export * from "./kinds";
@@ -72,7 +75,7 @@ export interface SettingDef { key: string; type: "string" | "number" | "boolean"
 export type CapabilityId =
   | "storage.kv" | "host.fs" | "host.git" | "host.pty" | "host.process" | "net.fetch" | "host.webview" | "vault" | "model"
   | "actions.invoke" | "notify" | "portal.api" | "shell.views" | "activity.read" | "browser.data"
-  | "schedule" | "device.microphone" | "shell.sidebar" | "host.service" | "host.metrics" | "system.read" | "collab.messages";
+  | "schedule" | "speech" | "device.microphone" | "shell.sidebar" | "host.service" | "host.metrics" | "system.read" | "collab.messages";
 
 export interface Manifest {
   schema: "mini.app/v1";
@@ -381,8 +384,8 @@ export type HostEvent<K extends keyof HostEventMap = keyof HostEventMap> = MiniE
 
 // Contexts tree (GET /api/v1/contexts)
 export interface ProjectNode { id: string; name: string; role: string }
-export interface WorkspaceNode { id: string; name: string; role: string; projects: ProjectNode[] }
-export interface OrgNode { id: string; name: string; role: string; workspaces: WorkspaceNode[] }
+export interface WorkspaceNode { id: string; name: string; slug?: string; role: string; projects: ProjectNode[] }
+export interface OrgNode { id: string; name: string; slug?: string; role: string; workspaces: WorkspaceNode[] }
 export interface AccountNode { id: string; portalUrl: string; user: { id: string; email: string; name: string }; orgs: OrgNode[]; status?: string }
 export interface ContextsTree { local: { id: string; name: string; folder?: string }[]; accounts: AccountNode[]; active: Context }
 
@@ -479,6 +482,8 @@ export type BridgeMessage =
   | { mini: 1; type: "commandResult"; re: string; output?: unknown; error?: MiniError }
   // App → shell: pop-up room over native pages (CONTRACT § 5, "Pop-ups over native pages").
   | { mini: 1; type: "occlude"; on: boolean }
+  // App → shell: the text selected in the app and where it is, in the app viewport's CSS pixels (`mini.ui.reportSelection`, CONTRACT § 5). Empty text: cleared; `private`: never carries text.
+  | { mini: 1; type: "selection"; text: string; rect?: { x: number; y: number; w: number; h: number }; editable?: boolean; url?: string; title?: string; private?: boolean }
   // App → shell: Liquid Glass, the app's `data-glass` elements in its viewport's CSS pixels (`mini.glass.track`, CONTRACT § 5). At most 32;
   // ids `[A-Za-z0-9][A-Za-z0-9._-]{0,47}`, unique; `depth` the drop shadow, an integer 0..=2 (absent: 1); `group` an id of
   // the same pattern, panels sharing it blend natively (per app). List order is draw order. The shell answers nothing.

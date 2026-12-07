@@ -166,6 +166,7 @@ impl Shared {
         let pressed = events.iter().any(|e| matches!(e, HookEvent::Press));
         let now = Instant::now();
         let mut errors = Vec::new();
+        let mut dom = false;
         self.registry.with_logs(page, |logs| {
             for ev in events {
                 match ev {
@@ -179,10 +180,17 @@ impl Shared {
                         logs.push_network(n);
                     }
                     HookEvent::Press => {}
+                    HookEvent::Dom => dom = logs.dom_notice(now),
                 }
             }
         });
         self.announce_errors(page, &errors);
+        if dom {
+            // A pending wait checks again at once (the Browser's `browser.wait_for`).
+            if let Some(em) = self.emitter(page) {
+                em.emit("domChanged", json!({}));
+            }
+        }
         pressed
     }
 
@@ -337,6 +345,22 @@ mod tests {
         assert_eq!(events[0]["level"], "error");
         let c = reg.with_logs("wv_1", |l| l.console_result(None, &[], 10)).unwrap();
         assert_eq!(c["entries"].as_array().unwrap().len(), 2, "both entries are kept");
+    }
+
+    #[test]
+    fn dom_notices_become_events_only_for_a_watched_page() {
+        let (s, sink, reg) = shared();
+        let msg = r#"{"n":"N","b":[{"k":"d","ts":1}]}"#;
+        let count = || sink.0.lock().unwrap().iter().filter(|e| serde_json::to_value(e).unwrap()["event"] == "domChanged").count();
+        s.hook("wv_1", msg, "N");
+        assert_eq!(count(), 0, "nobody is waiting on this page");
+        reg.with_logs("wv_1", |l| l.watch(Some(std::time::Duration::from_secs(5)), Instant::now()));
+        s.hook("wv_1", msg, "wrong nonce");
+        assert_eq!(count(), 0, "a forged notice is dropped");
+        s.hook("wv_1", msg, "N");
+        s.hook("wv_1", msg, "N");
+        assert_eq!(count(), 1, "one event, then the gap holds");
+        assert!(!s.hook("wv_1", msg, "N"), "a notice is not a press");
     }
 
     #[test]

@@ -1,0 +1,545 @@
+// @vitest-environment happy-dom
+import { request as http } from "node:http";
+import { writeFileSync } from "node:fs";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { HealthReport, RestoreReceipt } from "./portal";
+
+const shellViews = vi.hoisted(() => ({ cbs: new Set<(v: boolean) => void>(), drive: (_visible: boolean): void => {} }));
+/** What the shell does when it parks or shows this frame: tells `mini.on("visibility")` listeners and the SDK's own frame state. */
+const setShown = (visible: boolean) => { shellViews.drive(visible); for (const cb of [...shellViews.cbs]) cb(visible); };
+const fixture = vi.hoisted(() => ({
+  account: "first", operator: true, health: vi.fn(), stats: vi.fn(), orgs: vi.fn(), export: vi.fn(), record: vi.fn(), download: vi.fn(),
+}));
+vi.mock("@mini/sdk", async (orig) => {
+  const real = await orig<typeof import("@mini/sdk")>();
+  const on = (type: string, cb: (v: boolean) => void) => {
+    if (type !== "visibility") return () => {};
+    shellViews.cbs.add(cb); return () => { shellViews.cbs.delete(cb); };
+  };
+  // The real `activeInterval` on a mini whose shell is this test, so a park reaches it as a `visibility` message.
+  const listeners = new Set<(d: unknown, fromParent: boolean) => void>();
+  const deliver = (m: Record<string, unknown>) => { for (const cb of [...listeners]) cb({ mini: 1, ...m }, true); };
+  const init = { hostUrl: "http://127.0.0.1:7410", token: "tok_0123456789abcdef", app: { id: "dev.test.portal", version: "0.0.0" },
+    view: { id: "main", instance: "i1", slot: "pane", params: {} }, context: { workspace: "local:ws_1" }, theme: "dark", settings: {} };
+  const shell = real.createMini({
+    bridge: {
+      parent: { postMessage: (m) => { if ((m as { type?: string })?.type === "hello") queueMicrotask(() => deliver({ type: "init", ...init })); } },
+      isTop: false,
+      listen: (cb) => { listeners.add(cb); return () => { listeners.delete(cb); }; },
+    },
+    fetch: async () => new Response("{}"),
+    root: null,
+    document,
+  });
+  await shell.ready();
+  shellViews.drive = (visible) => deliver({ type: "visibility", visible });
+  const driven = new Set<PropertyKey>(["visible", "onActive", "activeInterval"]);
+  return { ...real, mini: new Proxy(real.mini, {
+    get: (target, key, recv) => key === "on" ? on : driven.has(key) ? Reflect.get(shell, key) : Reflect.get(target, key, recv),
+  }) };
+});
+vi.mock("./session", async (orig) => ({
+  ...(await orig<typeof import("./session")>()),
+  useSession: () => ({ account: fixture.account, me: { user: { id: "operator" } }, portalHost: "Fixture Portal", isOperator: fixture.operator }),
+}));
+vi.mock("./portal", async (orig) => ({
+  ...(await orig<typeof import("./portal")>()),
+  getAccount: () => fixture.account, adminHealth: fixture.health, adminStats: fixture.stats, adminOrgs: fixture.orgs, adminHealthExport: fixture.export, recordRestoreReceipt: fixture.record,
+}));
+vi.mock("./kitx", async (orig) => ({
+  ...(await orig<typeof import("./kitx")>()), downloadText: fixture.download,
+}));
+const { Server } = await import("./sections/Server");
+const root = document.createElement("div");
+document.body.append(root);
+const health = () => root.querySelector('section[aria-label="Service health"]');
+const refresh = () => [...root.querySelectorAll("button")].find((b) => b.textContent === "Refresh health");
+const settle = async () => { for (let i = 0; i < 4; i++) await act(async () => { await Promise.resolve(); }); };
+const sample = (label: string, ttl = 60_000): HealthReport => ({
+  generatedAt: 1_800_000_000_000, freshWithinMs: ttl, overall: "healthy", attention: [],
+  components: [{ id: "test", label, affectedWorkflow: "Service", status: "healthy", observedAt: 1_800_000_000_000,
+    ageMs: 0, detail: "Test component is healthy.", nextCheck: "Check again" }],
+});
+beforeEach(() => {
+  shellViews.cbs.clear();
+  fixture.account = "first"; fixture.operator = true;
+  fixture.health.mockReset(); fixture.stats.mockResolvedValue({}); fixture.orgs.mockResolvedValue([]); fixture.export.mockReset(); fixture.record.mockReset(); fixture.download.mockReset().mockReturnValue(true);
+});
+afterEach(() => { render(null, root); vi.useRealTimers(); vi.restoreAllMocks(); });
+const open = async () => { await act(async () => { render(h(Server, {}), root); }); await settle(); };
+
+it("polls after 30 seconds, expires an old healthy report during a held refresh, and never overlaps", async () => {
+  vi.useFakeTimers();
+  let finish: (v: HealthReport) => void = () => {};
+  fixture.health.mockResolvedValueOnce(sample("Original signal", 45_000)).mockImplementationOnce(() => new Promise((r) => { finish = r; }));
+  await open();
+  expect(health()?.textContent).toContain("Original signal");
+  await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+  expect(fixture.health).toHaveBeenCalledTimes(2);
+  await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+  expect(fixture.health).toHaveBeenCalledTimes(2);
+  expect(health()?.textContent).toContain("Last report (not current)");
+  expect(health()?.textContent).toContain("stale report");
+  finish(sample("Fresh signal"));
+  await settle();
+  expect(health()?.textContent).not.toContain("stale report");
+  expect(health()?.textContent).toContain("Fresh signal");
+  expect(fixture.export).not.toHaveBeenCalled();
+});
+
+it("does not show the previous account's late report or keep data after operator access is refused", async () => {
+  let finish: (v: HealthReport) => void = () => {};
+  fixture.health.mockImplementation((account) => account === "first" ? new Promise((r) => { finish = r; }) : Promise.resolve(sample("Second Portal")));
+  await open();
+  fixture.account = "second";
+  await open();
+  finish(sample("Old Portal"));
+  await settle();
+  expect(health()?.textContent).toContain("Second Portal");
+  expect(health()?.textContent).not.toContain("Old Portal");
+  fixture.health.mockRejectedValueOnce({ status: 403, code: "forbidden" });
+  await act(async () => { refresh()?.click(); });
+  await settle();
+  expect(health()?.textContent).toContain("No current health report.");
+  expect(health()?.textContent).not.toContain("Second Portal");
+});
+
+it("does not poll a hidden view and refreshes promptly when it becomes visible", async () => {
+  vi.useFakeTimers();
+  const vis = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+  const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+  fixture.health.mockResolvedValue(sample("Current Portal"));
+  await open();
+  expect(fixture.health).toHaveBeenCalledTimes(1);
+  vis.mockReturnValue("hidden"); hidden.mockReturnValue(true);
+  await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+  expect(fixture.health).toHaveBeenCalledTimes(1);
+  vis.mockReturnValue("visible"); hidden.mockReturnValue(false);
+  await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+  expect(fixture.health).toHaveBeenCalledTimes(2);
+});
+
+it("keeps no poll timer while the shell has the frame parked (document.hidden stays false), and reads once when it is shown", async () => {
+  vi.useFakeTimers();
+  fixture.health.mockResolvedValue(sample("Current Portal"));
+  await open();
+  expect(fixture.health).toHaveBeenCalledTimes(1);
+  await act(async () => { setShown(false); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(10 * 60_000); });
+  expect(document.hidden).toBe(false);
+  expect(fixture.health).toHaveBeenCalledTimes(1); // the old gate polled 20 more times here
+  await act(async () => { setShown(true); });
+  expect(fixture.health).toHaveBeenCalledTimes(2);
+  await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+  expect(fixture.health).toHaveBeenCalledTimes(3);
+});
+
+it("does not query server endpoints for a non-operator", async () => {
+  fixture.operator = false;
+  await open();
+  expect(fixture.health).not.toHaveBeenCalled();
+  expect(fixture.stats).not.toHaveBeenCalled();
+  expect(fixture.orgs).not.toHaveBeenCalled();
+});
+
+it.skipIf(!process.env.MINI_P49_PORTAL_BASE)("reflects changing backup evidence on the same screen against a real Portal", async () => {
+  const request = (): Promise<HealthReport> => new Promise((resolve, reject) => {
+    const url = new URL("/portal/v1/admin/health", process.env.MINI_P49_PORTAL_BASE);
+    if (url.protocol !== "http:" || url.hostname !== "127.0.0.1") { reject(new Error("Not a loopback fixture")); return; }
+    const req = http(url, { headers: { Authorization: `Bearer ${process.env.MINI_P49_OPERATOR_TOKEN ?? ""}` } }, (res) => {
+      let body = "";
+      res.on("data", (s) => { body += String(s); });
+      res.on("end", () => {
+        if (res.statusCode !== 200) reject(new Error(`Fixture Portal returned ${res.statusCode}`));
+        else { try { resolve(JSON.parse(body) as HealthReport); } catch (e) { reject(e); } }
+      });
+    });
+    req.on("error", reject);
+    req.setTimeout(5000, () => req.destroy(new Error("Fixture Portal timed out")));
+    req.end();
+  });
+  const backup = process.env.MINI_P49_BACKUP_PATH;
+  if (!backup) throw new Error("No synthetic backup report path");
+  fixture.health.mockImplementation(request);
+  await open();
+  await vi.waitFor(() => expect(health()?.textContent).toContain("No backup has been recorded."));
+  writeFileSync(backup, JSON.stringify({ takenAt: Date.now() - 48 * 60 * 60 * 1000 }));
+  await act(async () => { refresh()?.click(); });
+  await vi.waitFor(() => expect(health()?.textContent).toContain("The last backup is 48 h old"));
+  expect(health()?.textContent).toContain("stale");
+  writeFileSync(backup, JSON.stringify({ takenAt: Date.now() }));
+  await act(async () => { refresh()?.click(); });
+  await vi.waitFor(() => expect(health()?.textContent).toContain("The last backup is 0 h old"));
+  expect(fixture.health.mock.calls).toEqual([["first"], ["first"], ["first"]]);
+  expect(fixture.export).not.toHaveBeenCalled();
+});
+
+it.skipIf(!process.env.MINI_P49_PORTAL_BASE)("distinguishes a stopped subscriber from an outage and recovers on the same screen", async () => {
+  const url = (path: string) => {
+    const value = new URL(`/portal/v1${path}`, process.env.MINI_P49_PORTAL_BASE);
+    if (value.hostname !== "127.0.0.1" || value.protocol !== "http:") throw new Error("Not a loopback fixture");
+    return value;
+  };
+  const operator = process.env.MINI_P49_OPERATOR_TOKEN ?? "";
+  const member = process.env.MINI_P49_MEMBER_TOKEN ?? "";
+  const org = process.env.MINI_P49_ORG ?? "";
+  const request = (token: string): Promise<{ status: number; body: HealthReport }> => new Promise((resolve, reject) => {
+    const conn = http(url("/admin/health"), { headers: { Authorization: `Bearer ${token}` } }, (res) => {
+      let body = "";
+      res.on("data", (s) => { body += String(s); });
+      res.on("end", () => {
+        try { resolve({ status: res.statusCode ?? 500, body: JSON.parse(body) as HealthReport }); }
+        catch (e) { reject(e); }
+      });
+    });
+    conn.on("error", reject);
+    conn.setTimeout(5000, () => conn.destroy(new Error("Health request timed out")));
+    conn.end();
+  });
+  const subscribe = (): Promise<() => void> => new Promise((resolve, reject) => {
+    const conn = http(url(`/orgs/${org}/events`), { headers: { Authorization: `Bearer ${member}`, Accept: "text/event-stream" } }, (res) => {
+      if (res.statusCode !== 200) { res.destroy(); reject(new Error("Fixture subscriber could not connect")); return; }
+      let opening = "";
+      res.on("data", (s) => {
+        opening += String(s);
+        if (opening.includes("ready")) {
+          opening = "";
+          conn.setTimeout(0);
+          resolve(() => { res.destroy(); conn.destroy(); });
+        }
+      });
+    });
+    conn.on("error", reject);
+    conn.setTimeout(5000, () => conn.destroy(new Error("Event stream did not become ready")));
+    conn.end();
+  });
+  expect((await request(member)).status).toBe(403);
+  fixture.health.mockImplementation(async () => {
+    const r = await request(operator);
+    if (r.status !== 200) throw new Error("Fixture operator could not read health");
+    return r.body;
+  });
+  const events = () => [...(health()?.querySelectorAll("tbody tr") ?? [])].find((r) => r.textContent?.includes("Collaboration events"));
+  const reload = async () => { await act(async () => { refresh()?.click(); }); };
+  let stream = await subscribe();
+  try {
+    await open();
+    await vi.waitFor(() => expect(events()?.textContent).toContain("open and delivering"));
+    stream();
+    await vi.waitFor(async () => {
+      await reload(); await settle();
+      expect(events()?.textContent).toContain("No client is subscribed");
+    }, { interval: 350, timeout: 23000 });
+    expect(events()?.textContent).toContain("stale");
+    expect(events()?.textContent).not.toContain("down");
+    stream = await subscribe();
+    await reload();
+    await vi.waitFor(() => expect(events()?.textContent).toContain("open and delivering"));
+    expect(events()?.textContent).toContain("healthy");
+    expect(fixture.export).not.toHaveBeenCalled();
+  } finally { stream(); }
+}, 29000);
+
+const restore = () => root.querySelector('section[aria-label="Restore rehearsal"]');
+const receipt = {
+  backupId: "a".repeat(32), checkedAt: 1_800_000_000_000, outcome: "passed" as const,
+  portalBinarySha256: "1".repeat(64), checks: ["archive_identity", "point_in_time_task"],
+};
+
+it("does not count an older verified backup or a timestamp-only report as restore evidence", async () => {
+  const base = sample("Backup freshness");
+  fixture.health.mockResolvedValueOnce(base).mockResolvedValueOnce({
+    ...base, restoreProof: { status: "neverRehearsed", currentBackupId: "b".repeat(32), lastRehearsal: receipt, freshWithinMs: 60_000 },
+  });
+  await open();
+  expect(restore()?.textContent).toContain("Restore not verified");
+  await act(async () => { refresh()?.click(); });
+  await settle();
+  expect(restore()?.textContent).toContain("Current backup not rehearsed");
+  expect(restore()?.textContent).toContain("Latest rehearsal was for a different backup");
+  expect(restore()?.textContent).not.toContain("Restore verified");
+  expect(restore()?.textContent).toContain(receipt.backupId);
+});
+
+it("does not attach a passing rehearsal to different contents with the same backup ID", async () => {
+  fixture.health.mockResolvedValue({ ...sample("Backup checks"), restoreProof: {
+    status: "neverRehearsed", currentBackupId: receipt.backupId, lastRehearsal: receipt, freshWithinMs: 60_000,
+  } });
+  await open();
+  expect(restore()?.textContent).toContain("Current backup not rehearsed");
+  expect(restore()?.textContent).toContain("Latest rehearsal does not match the current backup");
+  expect(restore()?.textContent).toContain("does not verify every team’s work");
+});
+
+it("distinguishes stale diagnostics, expired verification and a failed rehearsal", async () => {
+  vi.useFakeTimers();
+  const base = sample("Backup freshness", 5000);
+  const proof = { currentBackupId: receipt.backupId, lastRehearsal: receipt, freshWithinMs: 60_000 };
+  fixture.health.mockResolvedValueOnce({ ...base, restoreProof: { ...proof, status: "verified" } })
+    .mockResolvedValueOnce({ ...base, restoreProof: { ...proof, status: "stale" } })
+    .mockResolvedValueOnce({ ...base, restoreProof: {
+      ...proof, status: "failed", lastRehearsal: { ...receipt, outcome: "failed" },
+    } });
+  await open();
+  expect(restore()?.textContent).toContain("Restore verified");
+  expect(restore()?.textContent).toContain("The saved task version was restored");
+  await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+  expect(restore()?.textContent).toContain("Last report only");
+  expect(restore()?.textContent).not.toContain("Restore verified");
+  await act(async () => { refresh()?.click(); });
+  await settle();
+  expect(restore()?.textContent).toContain("Restore verification expired");
+  await act(async () => { refresh()?.click(); });
+  await settle();
+  expect(restore()?.textContent).toContain("Restore rehearsal failed");
+});
+
+it.skipIf(!process.env.MINI_P84_PORTAL_BASE)("shows a real Portal restore receipt, then the same screen shows a newer unrehearsed backup", async () => {
+  const url = new URL("/portal/v1/admin/health", process.env.MINI_P84_PORTAL_BASE);
+  if (url.protocol !== "http:" || url.hostname !== "127.0.0.1") throw new Error("Not a loopback fixture");
+  const next = process.env.MINI_P84_NEXT_BACKUP_REPORT;
+  const reportPath = process.env.MINI_P84_BACKUP_REPORT;
+  if (!next || !reportPath) throw new Error("Missing synthetic backup files");
+  fixture.health.mockImplementation(() => new Promise((resolve, reject) => {
+    const req = http(url, { headers: { Authorization: `Bearer ${process.env.MINI_P84_OPERATOR_TOKEN ?? ""}` } }, (res) => {
+      let body = "";
+      res.setEncoding("utf8");
+      res.on("data", (v) => { body += v; });
+      res.on("end", () => {
+        if (res.statusCode !== 200) reject(new Error(`Fixture gave ${res.statusCode}`));
+        else { try { resolve(JSON.parse(body)); } catch (e) { reject(e); } }
+      });
+      res.on("error", reject);
+    });
+    req.setTimeout(5000, () => req.destroy(new Error("Fixture request timed out")));
+    req.on("error", reject);
+    req.end();
+  }));
+  await open();
+  await vi.waitFor(() => expect(restore()?.textContent).toContain("Restore verified"));
+  expect(restore()?.textContent).toContain("The saved task version was restored");
+  expect(restore()?.textContent).toContain(process.env.MINI_P84_REHEARSED_ID);
+  writeFileSync(reportPath, next);
+  await act(async () => { refresh()?.click(); });
+  await vi.waitFor(() => expect(restore()?.textContent).toContain("Current backup not rehearsed"));
+  expect(restore()?.textContent).toContain("Latest rehearsal was for a different backup");
+  expect(restore()?.textContent).not.toContain("Restore verified");
+  expect(fixture.health.mock.calls).toEqual([["first"], ["first"]]);
+});
+
+const clickNamed = async (name: string) => {
+  const button = [...root.querySelectorAll("button")].find((b) => b.textContent === name);
+  if (!button || button.disabled) throw new Error(`Button unavailable: ${name}`);
+  await act(async () => { button.click(); });
+  await settle();
+};
+const diagnostic = (label: string) => ({ ...sample(label), kind: "portal-health-export", redacted: true });
+
+it.each(["account", "operator role"])("discards a held diagnostic export when the %s changes", async (switching) => {
+  fixture.health.mockResolvedValue(sample("Visible health"));
+  let finish!: (v: ReturnType<typeof diagnostic>) => void;
+  fixture.export.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }))
+    .mockResolvedValueOnce(diagnostic("Second Portal"));
+  await open();
+  await clickNamed("Save diagnostic report");
+  expect(fixture.export).toHaveBeenCalledExactlyOnceWith("first");
+  if (switching === "account") fixture.account = "second"; else fixture.operator = false;
+  await open();
+  await act(async () => { finish(diagnostic("First Portal")); });
+  await settle();
+  expect(fixture.download).not.toHaveBeenCalled();
+
+  if (switching === "account") {
+    await clickNamed("Save diagnostic report");
+    expect(fixture.export.mock.calls).toEqual([["first"], ["second"]]);
+    expect(fixture.download).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/^portal-health-.*\.json$/), expect.stringContaining("Second Portal"), "application/json");
+  }
+});
+
+it("does not save an unmarked report or claim that a refused download was saved", async () => {
+  fixture.health.mockResolvedValue(sample("Visible health"));
+  fixture.export.mockResolvedValueOnce(sample("Not a redacted export")).mockResolvedValueOnce(diagnostic("Ready to save"));
+  await open();
+  await clickNamed("Save diagnostic report");
+  expect(fixture.download).not.toHaveBeenCalled();
+  expect(root.textContent).toContain("Portal did not confirm a redacted diagnostic report");
+  fixture.download.mockReturnValueOnce(false);
+  await clickNamed("Save diagnostic report");
+  expect(root.textContent).toContain("Could not start the diagnostic download");
+  expect(root.textContent).not.toContain("Saved the diagnostic report");
+});
+
+const enterReceipt = async (text: string) => {
+  const field = root.querySelector<HTMLTextAreaElement>("textarea");
+  if (!field) throw new Error("Receipt field not open");
+  await act(async () => { field.value = text; field.dispatchEvent(new Event("input", { bubbles: true })); });
+  await settle();
+};
+const reviewReceipt: RestoreReceipt = {
+  schemaVersion: 1, backupId: "c".repeat(32), contentSha256: "c".repeat(64),
+  checkedAt: 1_800_000_000_000, portalBinarySha256: "b".repeat(64), outcome: "passed",
+  checks: ["archive_identity", "isolated_start", "teammate_session", "point_in_time_task"],
+};
+
+it("reviews locally, rejects extra fields, and discards a confirmation on account switch", async () => {
+  fixture.health.mockResolvedValue({ ...sample("Backup checks"), restoreProof: {
+    status: "neverRehearsed", currentBackupId: reviewReceipt.backupId, lastRehearsal: null, freshWithinMs: 60_000,
+  } });
+  await open();
+  await clickNamed("Review restore receipt");
+  await enterReceipt(JSON.stringify({ ...reviewReceipt, privateNote: "Do not transfer" }));
+  await clickNamed("Preview receipt");
+  expect(root.textContent).toContain("Use a supported restore receipt");
+  expect(fixture.record).not.toHaveBeenCalled();
+  await enterReceipt(JSON.stringify({ ...reviewReceipt, backupId: "d".repeat(32) }));
+  await clickNamed("Preview receipt");
+  expect(root.textContent).toContain("This receipt is not for the current backup.");
+  expect([...root.querySelectorAll("button")].find((b) => b.textContent === "Record reviewed receipt")?.disabled).toBe(true);
+  await enterReceipt(JSON.stringify(reviewReceipt));
+  await clickNamed("Preview receipt");
+  expect(root.querySelector('[aria-label="Restore receipt preview"]')?.textContent).toContain("Teammate session still worked");
+  expect(fixture.record).not.toHaveBeenCalled();
+  fixture.account = "second";
+  await open();
+  expect(root.querySelector('[aria-label="Restore receipt preview"]')).toBeNull();
+  expect(fixture.record).not.toHaveBeenCalled();
+});
+
+it.each(["id", "contents"])("waits for refreshed backup %s before letting the operator record a receipt", async (changed) => {
+  const reportFor = (backupId: string, currentBackupContentSha256: string): HealthReport => ({ ...sample("Backup checks"), restoreProof: {
+    status: "neverRehearsed", currentBackupId: backupId, currentBackupContentSha256, lastRehearsal: null, freshWithinMs: 60_000,
+  } });
+  let finish = (_report: HealthReport) => {};
+  const refreshed = new Promise<HealthReport>((resolve) => { finish = resolve; });
+  const nextId = changed === "id" ? "d".repeat(32) : reviewReceipt.backupId;
+  const nextDigest = "d".repeat(64);
+  fixture.health.mockResolvedValue(reportFor(nextId, nextDigest))
+    .mockResolvedValueOnce(reportFor(reviewReceipt.backupId, reviewReceipt.contentSha256)).mockReturnValueOnce(refreshed);
+  fixture.record.mockResolvedValue({ changed: true });
+  await open();
+  await clickNamed("Review restore receipt");
+  await enterReceipt(JSON.stringify(reviewReceipt));
+  await clickNamed("Preview receipt");
+  await clickNamed("Refresh health");
+  try {
+    const record = [...root.querySelectorAll("button")].find((b) => b.textContent === "Record reviewed receipt");
+    expect(record?.disabled).toBe(true);
+    await act(async () => { record?.click(); });
+    expect(fixture.record).not.toHaveBeenCalled();
+  } finally {
+    finish(reportFor(nextId, nextDigest));
+    await settle();
+  }
+  expect(root.textContent).toContain("This receipt is not for the current backup.");
+  expect(fixture.record).not.toHaveBeenCalled();
+  const nextReceipt = { ...reviewReceipt, backupId: nextId, contentSha256: nextDigest };
+  await enterReceipt(JSON.stringify(nextReceipt));
+  await clickNamed("Preview receipt");
+  await clickNamed("Record reviewed receipt");
+  expect(fixture.record).toHaveBeenCalledExactlyOnceWith("first", nextReceipt);
+});
+
+it.skipIf(!process.env.MINI_P84_REVIEW_RECEIPT)("records an actual restore receipt only after review and explicit confirmation", async () => {
+  const base = process.env.MINI_P84_PORTAL_BASE;
+  const token = process.env.MINI_P84_OPERATOR_TOKEN;
+  const doc = JSON.parse(process.env.MINI_P84_REVIEW_RECEIPT ?? "{}") as RestoreReceipt;
+  const request = <T,>(method: string, route: string, body?: RestoreReceipt): Promise<T> => new Promise((resolve, reject) => {
+    const url = new URL(`/portal/v1${route}`, base);
+    if (url.hostname !== "127.0.0.1" || url.protocol !== "http:") throw new Error("Not a loopback fixture");
+    const req = http(url, { method, headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" } }, (res) => {
+      let data = "";
+      res.setEncoding("utf8");
+      res.on("data", (c) => { data += c; });
+      res.on("end", () => {
+        if (res.statusCode !== 200) reject({ status: res.statusCode, code: "fixture_refused" });
+        else { try { resolve(JSON.parse(data) as T); } catch (e) { reject(e); } }
+      });
+      res.on("error", reject);
+    });
+    req.setTimeout(5000, () => req.destroy(new Error("Receipt fixture timed out")));
+    req.on("error", reject);
+    req.end(body ? JSON.stringify(body) : undefined);
+  });
+  fixture.health.mockImplementation(() => request<HealthReport>("GET", "/admin/health"));
+  fixture.record.mockImplementation((account, body: RestoreReceipt) => {
+    expect(account).toBe("first");
+    return request<{ changed: boolean }>("POST", "/admin/health/restore-proof", body);
+  });
+  await open();
+  await vi.waitFor(() => expect(restore()?.textContent).toContain("Current backup not rehearsed"));
+  await clickNamed("Review restore receipt");
+  await enterReceipt(JSON.stringify(doc));
+  await clickNamed("Preview receipt");
+  expect(restore()?.textContent).not.toContain("Restore verified");
+  expect(fixture.record).not.toHaveBeenCalled();
+  await clickNamed("Cancel receipt");
+  expect(fixture.record).not.toHaveBeenCalled();
+
+  await clickNamed("Review restore receipt");
+  await enterReceipt(JSON.stringify(doc));
+  await clickNamed("Preview receipt");
+  expect(root.querySelector('[aria-label="Restore receipt preview"]')?.textContent).toContain(doc.backupId);
+  await clickNamed("Record reviewed receipt");
+  await vi.waitFor(() => expect(restore()?.textContent).toContain("Restore verified"));
+  expect(fixture.record.mock.calls).toEqual([["first", doc]]);
+  expect(root.textContent).toContain("Restore receipt recorded.");
+});
+
+if (process.env.MINI_P49_EXPORT_FIRST && process.env.MINI_P49_EXPORT_SECOND) {
+  it("saves only the current operator’s report across two real Portals", async () => {
+    let ready!: () => void;
+    let release!: () => void;
+    const arrived = new Promise<void>(resolve => { ready = resolve; });
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const reports: Record<string, HealthReport & { kind: string; redacted: boolean }> = {};
+    fixture.health.mockResolvedValue(sample("Synthetic panel health"));
+    fixture.export.mockImplementation(async (account: string) => {
+      const first = account === "first";
+      const base = first ? process.env.MINI_P49_EXPORT_FIRST : process.env.MINI_P49_EXPORT_SECOND;
+      const token = first ? process.env.MINI_P49_EXPORT_FIRST_TOKEN : process.env.MINI_P49_EXPORT_SECOND_TOKEN;
+      const endpoint = new URL("/portal/v1/admin/health/export", base);
+      if (endpoint.protocol !== "http:" || endpoint.hostname !== "127.0.0.1" || !endpoint.port || !token) throw new Error("Not a loopback fixture");
+      const report = await new Promise<(typeof reports)[string]>((resolve, reject) => {
+        const req = http(endpoint, { headers: { Authorization: `Bearer ${token}` } }, res => {
+          let bytes = "";
+          res.setEncoding("utf8"); res.on("data", part => { bytes += part; });
+          res.on("end", () => {
+            try { res.statusCode === 200 ? resolve(JSON.parse(bytes)) : reject(new Error("Portal refused the export")); }
+            catch (e) { reject(e); }
+          });
+        });
+        req.setTimeout(2000, () => req.destroy(new Error("Loopback report timed out")));
+        req.on("error", reject); req.end();
+      });
+      reports[account] = report;
+      if (first) { ready(); await held; }
+      return report;
+    });
+
+    await open();
+    await clickNamed("Save diagnostic report");
+    await arrived;
+    try {
+      expect(fixture.download).not.toHaveBeenCalled();
+      expect([...root.querySelectorAll("button")].find(b => b.textContent === "Preparing report…")?.disabled).toBe(true);
+      fixture.account = "second";
+      await open();
+    } finally {
+      await act(async () => { release(); });
+    }
+    await settle();
+    expect(fixture.download).not.toHaveBeenCalled();
+    await clickNamed("Save diagnostic report");
+    await vi.waitFor(() => expect(fixture.download).toHaveBeenCalledTimes(1));
+    const saved = JSON.parse(fixture.download.mock.calls[0]?.[1]);
+    expect(saved).toEqual(reports.second);
+    expect(saved).toMatchObject({ kind: "portal-health-export", redacted: true });
+    expect(saved.components.find((component: { id: string }) => component.id === "backup").detail).toContain("2 h old");
+    expect(reports.first?.components.find(component => component.id === "backup")?.detail).toContain("72 h old");
+    expect(fixture.export.mock.calls).toEqual([["first"], ["second"]]);
+    expect(root.textContent).toContain("Diagnostic download started.");
+  });
+}

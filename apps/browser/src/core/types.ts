@@ -66,6 +66,8 @@ export interface Settings {
   searchEngine: SearchEngine;
   homePage: string;
   sleepAfterMinutes: number;
+  /** Most background pages kept open at once (tabManager.ts); the least recently used beyond it sleep. 0 = no limit. */
+  maxLiveTabs: number;
   blockThirdPartyCookies: boolean;
   /** Compact tab strip inside the Browser: `auto` shows it only while Mini's own sidebar is hidden. */
   tabStrip: TabStripMode;
@@ -77,6 +79,7 @@ export const DEFAULT_SETTINGS: Settings = {
   searchEngine: "duckduckgo",
   homePage: "mini://newtab",
   sleepAfterMinutes: 30,
+  maxLiveTabs: 8,
   blockThirdPartyCookies: true,
   tabStrip: "auto",
   askBeforeEngineSwitch: true,

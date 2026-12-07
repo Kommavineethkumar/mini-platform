@@ -41,8 +41,8 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
   }, [load]);
   // polling stays as the safety net: slower while live events flow, and idle while the panel is hidden
   useEffect(() => {
-    const poll = window.setInterval(() => { if (document.visibilityState === "visible") void load(true); }, live ? POLL_LIVE_MS : POLL_PLAIN_MS);
-    return () => window.clearInterval(poll);
+    // No timer at all while the shell has this pane parked; the resume handlers above reload once when it is shown, then the cadence resumes.
+    return mini.activeInterval(() => void load(true), live ? POLL_LIVE_MS : POLL_PLAIN_MS, { resume: "never" });
   }, [load, live]);
 
   const today = dayString(new Date());

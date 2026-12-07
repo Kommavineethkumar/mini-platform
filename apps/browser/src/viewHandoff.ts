@@ -5,6 +5,7 @@ import { isWebUrl } from "./core/url";
 import { ownerOf } from "./core/ownership";
 import { mini, openBrowserView, viewInstance } from "./mini";
 import { beginTransition, hostKv, storedOwners, type AtomicKv } from "./handoffClaim";
+import { elementView, validSelector } from "./elementView";
 
 /**
  * Which delivery this is (the SDK's `ViewHandoff`). `id`: a pop-out window's id for the hand-off; it can arrive again
@@ -69,9 +70,39 @@ async function applyOnce(params: Record<string, unknown>, opts: HandoffMeta) {
   await recordHandoff(opts.id);
 }
 
+/**
+ * A window opened to show one element of a page (elementPop.ts). It always gets a tab of its own, even though the tab
+ * it was picked from has the same address. A later document of the view finds that tab again by owner and address.
+ *
+ * The element code loads only here, before a tab is opened, so a load that fails opens nothing and a redelivery
+ * starts clean. From the moment there is an element to show, the bars are hidden (only a pop-out sends these
+ * params, so showing them would just flash); if it cannot be shown, they come back rather than leaving a bare window.
+ */
+async function applyElementPop(url: string, selector: string, opts: HandoffMeta) {
+  let tabId: string | undefined;
+  if (opts.resume) {
+    const me = typeof viewInstance === "function" ? viewInstance() : undefined;
+    tabId = tabs.value.tabs.find((t) => t.url === url && !t.private && !t.agent && ownerOf(owners.value, t.id, Date.now()) === me)?.id;
+    if (!tabId) return;
+  }
+  const wasElementView = elementView.peek();
+  elementView.value = true;
+  try {
+    const { showElementOnly } = await import("./elementPop");
+    if (tabId) await activate(tabId); else tabId = await openTab(url);
+    showElementOnly(tabId, selector);
+  } catch (e) {
+    if (!wasElementView) elementView.value = false;
+    throw e;
+  }
+}
+
 async function applyViewParams(params: Record<string, unknown>, opts: HandoffMeta) {
   await refreshTabs();
-  const tab = typeof params.tabId === "string"
+  if (typeof params.tabId !== "string" && typeof params.url === "string" && isWebUrl(params.url) && validSelector(params.popElement)) {
+    return applyElementPop(params.url, params.popElement, opts);
+  }
+  const tab =typeof params.tabId === "string"
     ? tabs.value.tabs.find((t) => t.id === params.tabId)
     : tabs.value.tabs.find((t) => t.url === params.url && !t.private && !t.agent);
   if (!tab) {

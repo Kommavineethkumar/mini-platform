@@ -155,9 +155,11 @@ export async function gatherOverlays(client: OverlayClient, shown: Shown): Promi
   const [board, focus, capital] = await Promise.all([
     attempt("board", async () => boardOverlays(await client.invoke("teamboard.tasks.list.v1", { limit: 500 }))),
     attempt("focus", async () => {
-      const digests = await client.invoke("focus.digest.list.v1", { sinceDays: 60, limit: 100 });
       // The running session is a bonus: Focus answering the first question and not this one is still Focus.
-      const status = await client.invoke("focus.session.status.v1", {}).catch(() => undefined);
+      const [digests, status] = await Promise.all([
+        client.invoke("focus.digest.list.v1", { sinceDays: 60, limit: 100 }),
+        client.invoke("focus.session.status.v1", {}).catch(() => undefined),
+      ]);
       return focusOverlays(digests, status);
     }),
     attempt("capital", async () => capitalOverlays(await client.invoke("capital.hour.list.v1", { limit: 300 }))),

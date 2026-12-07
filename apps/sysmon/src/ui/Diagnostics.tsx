@@ -1,7 +1,6 @@
 // The full Diagnostics page: tiles, live charts (processor and memory by part of Mini), disk by folder with the two actions for
 // caches Mini can rebuild, a process table, health numbers, and "Copy diagnostics". Everything here is about Mini only.
-import { useState } from "preact/hooks";
-import { inShell } from "@mini/kit";
+import { useMemo, useState } from "preact/hooks";
 import type { MetricsDiskCategory, MetricsGroup } from "../core/types";
 import { appName, ago, bytes, clock, cpu as pct, duration, plural } from "../core/format";
 import { groupName, seriesFor, type Series } from "../core/model";
@@ -20,6 +19,9 @@ export interface Actions {
 }
 
 const nameOf = (g: MetricsGroup) => groupName(g, appName);
+const inShell = () => {
+  try { return typeof window !== "undefined" && window.parent !== window; } catch { return false; }
+};
 
 function Tile({ label, value, caption, spark }: { label: string; value: string; caption: string; spark?: { values: number[]; max: number } }) {
   return (
@@ -79,18 +81,39 @@ export function Diagnostics({ live, actions, appVersion }: { live: Live; actions
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [manual, setManual] = useState<string | null>(null);
+  const hist = live.hist;
+  const derived = useMemo(() => {
+    if (!snap) return null;
+    const times = hist.map((p) => p.t);
+    const cpuSeries = seriesFor(hist, snap, live.colors, 0, nameOf);
+    const memSeries = seriesFor(hist, snap, live.colors, 1, nameOf);
+    const tail = hist.slice(-40);
+    let cpuPeak = 0, rssPeak = 0;
+    const cpuVals: number[] = [];
+    const rssVals: number[] = [];
+    for (const p of tail) {
+      cpuVals.push(p.cpu);
+      rssVals.push(p.rss);
+      if (p.cpu > cpuPeak) cpuPeak = p.cpu;
+      if (p.rss > rssPeak) rssPeak = p.rss;
+    }
+    const memRows: BarRow[] = [...snap.groups].sort((a, b) => b.rssBytes - a.rssBytes).map((g) => ({
+      id: g.id, label: nameOf(g), value: g.rssBytes, display: bytes(g.rssBytes), note: `${plural(g.processes, "process", "processes")} · ${pct(g.cpu)} processor`,
+    }));
+    return {
+      times,
+      cpuSeries,
+      memSeries,
+      cpuSpark: { values: cpuVals, max: Math.max(10, cpuPeak * 1.1) },
+      memSpark: { values: rssVals, max: Math.max(1, rssPeak * 1.15) },
+      memRows,
+    };
+  }, [hist, snap, live.colors]);
 
-  if (!snap) {
+  if (!snap || !derived) {
     return <main class="sm page">{live.error ? <p class="banner" role="alert">{live.error}</p> : <p class="empty muted" role="status">Reading how much Mini uses…</p>}</main>;
   }
-  const times = live.hist.map((p) => p.t);
-  const cpuSeries = seriesFor(live.hist, snap, live.colors, 0, nameOf);
-  const memSeries = seriesFor(live.hist, snap, live.colors, 1, nameOf);
-  const tail = live.hist.slice(-40);
-  const peak = (f: (p: (typeof tail)[number]) => number) => tail.reduce((m, p) => Math.max(m, f(p)), 0);
-  const memRows: BarRow[] = [...snap.groups].sort((a, b) => b.rssBytes - a.rssBytes).map((g) => ({
-    id: g.id, label: nameOf(g), value: g.rssBytes, display: bytes(g.rssBytes), note: `${plural(g.processes, "process", "processes")} · ${pct(g.cpu)} processor`,
-  }));
+  const { times, cpuSeries, memSeries, cpuSpark, memSpark, memRows } = derived;
   const disk = snap.disk;
   const caches = disk.categories.find((c) => c.id === "caches");
 
@@ -130,8 +153,8 @@ export function Diagnostics({ live, actions, appVersion }: { live: Live; actions
       )}
 
       <div class="tiles">
-        <Tile label="Processor" value={pct(snap.totals.cpu)} caption={`of one core · ${plural(snap.host.cores, "core")} in this computer`} spark={{ values: tail.map((p) => p.cpu), max: Math.max(10, peak((p) => p.cpu) * 1.1) }} />
-        <Tile label="Memory" value={bytes(snap.totals.rssBytes)} caption={`${plural(snap.totals.processes, "process", "processes")} · of ${bytes(snap.host.totalMemoryBytes)}`} spark={{ values: tail.map((p) => p.rss), max: Math.max(1, peak((p) => p.rss) * 1.15) }} />
+        <Tile label="Processor" value={pct(snap.totals.cpu)} caption={`of one core · ${plural(snap.host.cores, "core")} in this computer`} spark={cpuSpark} />
+        <Tile label="Memory" value={bytes(snap.totals.rssBytes)} caption={`${plural(snap.totals.processes, "process", "processes")} · of ${bytes(snap.host.totalMemoryBytes)}`} spark={memSpark} />
         <Tile label="Disk" value={disk.scannedAt ? bytes(disk.totalBytes) : "Measuring"} caption="Mini's own folders" />
         <Tile label="Health" value={`${snap.health.eventLoopLagMs} ms`} caption={`event loop lag · ${plural(snap.health.websockets.events + snap.health.websockets.terminals + snap.health.websockets.helpers, "open connection")}`} />
       </div>

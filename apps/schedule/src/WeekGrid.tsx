@@ -43,13 +43,16 @@ export interface WeekGridProps {
   onChange: (id: string, value: ScheduleEvent) => void;
 }
 
-const dayName = (ts: number) => new Date(ts).toLocaleDateString(undefined, { weekday: "short" });
-const dayLabel = (ts: number) => new Date(ts).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
+const dayNameFmt = new Intl.DateTimeFormat(undefined, { weekday: "short" });
+const dayLabelFmt = new Intl.DateTimeFormat(undefined, { weekday: "long", month: "long", day: "numeric" });
+const dayName = (ts: number) => dayNameFmt.format(ts);
+const dayLabel = (ts: number) => dayLabelFmt.format(ts);
 const px = (minutes: number) => (minutes / 60) * HOUR_PX;
 
 export function WeekGrid({ days, entries, overlays, now, hour12, readOnly, onOpen, onOpenItem, onCreate, onChange }: WeekGridProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const columns = useRef<HTMLDivElement>(null);
+  const boxRef = useRef<DOMRect | null>(null);
   const [gesture, setGesture] = useState<Gesture | null>(null);
   const live = useRef<Gesture | null>(null);
   const today = startOfDay(now);
@@ -65,17 +68,18 @@ export function WeekGrid({ days, entries, overlays, now, hour12, readOnly, onOpe
   }, [firstDay, days.length]);
 
   /** The day column and the minute under a pointer, or null when the days are not laid out. */
-  const locate = (x: number, y: number): { day: number; minute: number } | null => {
-    const el = columns.current;
-    if (!el || !days.length) return null;
-    const box = el.getBoundingClientRect();
-    if (box.width <= 0) return null;
+  const locate = (x: number, y: number, cached?: DOMRect | null): { day: number; minute: number } | null => {
+    if (!days.length) return null;
+    const box = cached ?? columns.current?.getBoundingClientRect();
+    if (!box || box.width <= 0) return null;
     const index = Math.min(days.length - 1, Math.max(0, Math.floor(((x - box.left) / box.width) * days.length)));
     const minute = Math.min(DAY_MINUTES, Math.max(0, ((y - box.top) / HOUR_PX) * 60));
-    return { day: days[index]!, minute };
+    const day = days[index];
+    if (day === undefined) return null;
+    return { day, minute };
   };
 
-  const begin = (g: Gesture) => { live.current = g; setGesture(g); };
+  const begin = (g: Gesture, box: DOMRect | null) => { boxRef.current = box; live.current = g; setGesture(g); };
 
   // A layout effect, not a passive one: a passive effect runs after the next paint, and a quick click releases before
   // then, so its pointerup was never heard (the event did not open and the drag stayed armed).
@@ -86,20 +90,27 @@ export function WeekGrid({ days, entries, overlays, now, hour12, readOnly, onOpe
       if (!g) return;
       const far = g.live || Math.hypot(e.clientX - g.x, e.clientY - g.y) >= SLOP;
       if (!far) return;
-      const at = locate(e.clientX, e.clientY);
+      const at = locate(e.clientX, e.clientY, boxRef.current);
       if (!at) return;
       let next: Gesture;
       if (g.kind === "move") {
         const start = atMinute(at.day, Math.round(at.minute)) - g.grab;
-        next = { ...g, live: true, value: moved(g.base, startOfDay(start), minuteOfDay(start), STEP) };
+        const value = moved(g.base, startOfDay(start), minuteOfDay(start), STEP);
+        if (g.live && value.start === g.value.start && value.end === g.value.end) return;
+        next = { ...g, live: true, value };
       } else if (g.kind === "resize") {
         // The end is counted from the day the event starts, so it can be dragged into the next days but not before its start.
         const startDay = startOfDay(g.base.start);
         const daysOn = Math.max(0, Math.round((at.day - startDay) / (DAY_MINUTES * MINUTE)));
-        next = { ...g, live: true, value: daysOn === 0 ? resized(g.base, at.minute, STEP) : { ...g.base, end: atMinute(addDays(startDay, daysOn), snap(at.minute, STEP)) } };
+        const value = daysOn === 0 ? resized(g.base, at.minute, STEP) : { ...g.base, end: atMinute(addDays(startDay, daysOn), snap(at.minute, STEP)) };
+        if (g.live && value.start === g.value.start && value.end === g.value.end) return;
+        next = { ...g, live: true, value };
       } else {
         const m = snap(at.minute, STEP);
-        next = { ...g, live: true, from: Math.min(g.anchor, m), to: Math.max(g.anchor, m) };
+        const from = Math.min(g.anchor, m);
+        const to = Math.max(g.anchor, m);
+        if (g.live && from === g.from && to === g.to) return;
+        next = { ...g, live: true, from, to };
       }
       live.current = next;
       setGesture(next);
@@ -107,6 +118,7 @@ export function WeekGrid({ days, entries, overlays, now, hour12, readOnly, onOpe
     const finish = (commit: boolean) => {
       const g = live.current;
       live.current = null;
+      boxRef.current = null;
       setGesture(null);
       if (!g || !commit) return;
       if (g.kind === "draw") {
@@ -125,6 +137,7 @@ export function WeekGrid({ days, entries, overlays, now, hour12, readOnly, onOpe
     window.addEventListener("pointercancel", cancel);
     window.addEventListener("keydown", key);
     return () => {
+      boxRef.current = null;
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", cancel);
@@ -139,11 +152,16 @@ export function WeekGrid({ days, entries, overlays, now, hour12, readOnly, onOpe
     return entries.map((e) => (e.id === gesture.id ? { ...e, value: gesture.value } : e));
   }, [entries, gesture]);
 
-  /** A day's events and its timed items from other apps, laid out together so that none covers another. */
-  const cellsOn = (d: number): Entry<Cell>[] => [
-    ...shown.map((o) => ({ id: o.id, value: { start: o.value.start, end: o.value.end, occ: o } })),
-    ...overlaysOnDay(overlays, d).timed.map((it) => ({ id: it.id, value: { start: it.start, end: it.end, item: it } })),
-  ];
+  const overlaysByDay = useMemo(() => days.map((d) => overlaysOnDay(overlays, d)), [days, overlays]);
+  const allDay = useMemo(() => overlaysByDay.map((x) => x.allDay), [overlaysByDay]);
+  const anyAllDay = useMemo(() => allDay.some((x) => x.length > 0), [allDay]);
+  const layouts = useMemo(() => {
+    const shownCells: Entry<Cell>[] = shown.map((o) => ({ id: o.id, value: { start: o.value.start, end: o.value.end, occ: o } }));
+    return days.map((d, i) => {
+      const timedCells: Entry<Cell>[] = (overlaysByDay[i]?.timed ?? []).map((it) => ({ id: it.id, value: { start: it.start, end: it.end, item: it } }));
+      return layoutDay([...shownCells, ...timedCells], d);
+    });
+  }, [days, shown, overlaysByDay]);
 
   const nudge = (e: KeyboardEvent, entry: Entry<ScheduleEvent>, locked: boolean) => {
     if (locked || !e.altKey) return;
@@ -166,7 +184,8 @@ export function WeekGrid({ days, entries, overlays, now, hour12, readOnly, onOpe
 
   const block = (b: Block<Cell>, day: number) => {
     if (b.value.item) return itemBlock(b as Block<Cell> & { value: Cell & { item: OverlayItem } }, day);
-    const occ = b.value.occ!;
+    const occ = b.value.occ;
+    if (!occ) return null;
     const v = occ.value;
     const locked = occ.readOnly;
     const status = statusOf(v, now);
@@ -193,10 +212,11 @@ export function WeekGrid({ days, entries, overlays, now, hour12, readOnly, onOpe
           onPointerDown={(e) => {
             if (e.button !== 0) return;
             if (locked) return;
-            const at = locate(e.clientX, e.clientY);
+            const box = columns.current?.getBoundingClientRect() ?? null;
+            const at = locate(e.clientX, e.clientY, box);
             // How far into the event it was grabbed (in ms), so it does not jump to the pointer, on whichever day of it.
             const grab = at ? Math.max(0, atMinute(at.day, Math.round(at.minute)) - v.start) : 0;
-            begin({ kind: "move", id: occ.id, base: v, grab, x: e.clientX, y: e.clientY, live: false, value: v });
+            begin({ kind: "move", id: occ.id, base: v, grab, x: e.clientX, y: e.clientY, live: false, value: v }, box);
           }}
           onClick={(e) => { if (locked || e.detail === 0) onOpen(occ.id); }}
           onKeyDown={(e) => nudge(e, entry, locked)}
@@ -221,7 +241,8 @@ export function WeekGrid({ days, entries, overlays, now, hour12, readOnly, onOpe
             onPointerDown={(e) => {
               if (e.button !== 0) return;
               e.stopPropagation();
-              begin({ kind: "resize", id: occ.id, base: v, x: e.clientX, y: e.clientY, live: true, value: v });
+              const box = columns.current?.getBoundingClientRect() ?? null;
+              begin({ kind: "resize", id: occ.id, base: v, x: e.clientX, y: e.clientY, live: true, value: v }, box);
             }}
           />
         )}
@@ -234,7 +255,8 @@ export function WeekGrid({ days, entries, overlays, now, hour12, readOnly, onOpe
     const it = b.value.item;
     const height = Math.max(px(b.to - b.from), 22);
     const size = height < 40 ? "xs" : height < 72 ? "sm" : "md";
-    const time = rangeLabel(it.start!, it.end!, hour12);
+    if (it.start === undefined || it.end === undefined) return null;
+    const time = rangeLabel(it.start, it.end, hour12);
     return (
       <div
         key={`${it.id}@${day}`}
@@ -253,9 +275,6 @@ export function WeekGrid({ days, entries, overlays, now, hour12, readOnly, onOpe
   const itemLabel = (it: OverlayItem, when: string) =>
     `${it.title}, from ${OVERLAY_APP[it.source]}${it.detail ? `, ${it.detail}` : ""}, ${when}, not an event of this schedule. Opens in ${OVERLAY_APP[it.source]}`;
 
-  const allDay = days.map((d) => overlaysOnDay(overlays, d).allDay);
-  const anyAllDay = allDay.some((x) => x.length > 0);
-
   return (
     <div class="grid" role="group" aria-label="Week">
       <div class="grid-head">
@@ -272,7 +291,7 @@ export function WeekGrid({ days, entries, overlays, now, hour12, readOnly, onOpe
           <div class="gutter"><span class="allday-label">All day</span></div>
           {days.map((d, i) => (
             <div key={d} class="allday-cell">
-              {allDay[i]!.map((it) => (
+              {(allDay[i] ?? []).map((it) => (
                 <button key={it.id} type="button" class={`ov-chip ${it.source}`} aria-label={itemLabel(it, dayLabel(d))} title={`Open in ${OVERLAY_APP[it.source]}`} onClick={() => onOpenItem(it)}>
                   <Icon name={OVERLAY_ICON[it.source]} size={11} /><span class="t">{it.title}</span>
                 </button>
@@ -287,7 +306,7 @@ export function WeekGrid({ days, entries, overlays, now, hour12, readOnly, onOpe
             {HOURS.map((h) => h > 0 && <span key={h} class="hour" style={{ top: px(h * 60) }}>{clock(atMinute(today, h * 60), hour12)}</span>)}
           </div>
           <div class={`cols${gesture?.live ? " busy" : ""}`} ref={columns} style={{ gridTemplateColumns: `repeat(${days.length}, minmax(0, 1fr))` }}>
-            {days.map((d) => (
+            {days.map((d, i) => (
               <div
                 key={d}
                 class={`col${d === today ? " today" : ""}`}
@@ -295,13 +314,14 @@ export function WeekGrid({ days, entries, overlays, now, hour12, readOnly, onOpe
                 aria-label={dayLabel(d)}
                 onPointerDown={(e) => {
                   if (readOnly || e.button !== 0 || e.target !== e.currentTarget) return;
-                  const at = locate(e.clientX, e.clientY);
+                  const box = columns.current?.getBoundingClientRect() ?? null;
+                  const at = locate(e.clientX, e.clientY, box);
                   if (!at) return;
                   const anchor = snap(at.minute, STEP);
-                  begin({ kind: "draw", day: d, anchor, x: e.clientX, y: e.clientY, live: false, from: anchor, to: anchor });
+                  begin({ kind: "draw", day: d, anchor, x: e.clientX, y: e.clientY, live: false, from: anchor, to: anchor }, box);
                 }}
               >
-                {layoutDay(cellsOn(d), d).map((b) => block(b, d))}
+                {(layouts[i] ?? []).map((b) => block(b, d))}
                 {gesture?.kind === "draw" && gesture.live && gesture.day === d && (
                   <div class="ev ghost" style={{ top: px(gesture.from), height: Math.max(px(gesture.to - gesture.from), 14), left: 0, width: "100%" }}>
                     <span class="ev-time">{rangeLabel(atMinute(d, gesture.from), atMinute(d, Math.max(gesture.to, gesture.from + STEP)), hour12)}</span>

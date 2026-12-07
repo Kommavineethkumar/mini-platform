@@ -40,7 +40,7 @@
      readable over any page (tokens.test.ts), and all of them turn opaque when transparency is reduced (the end of this
      file). Use: background: var(--mat-regular); backdrop-filter: var(--mat-regular-filter); box-shadow: var(--mat-rim), var(--pop-shadow). */
   --mat-thin:rgba(250,250,252,.8); --mat-regular:rgba(250,250,252,.88); --mat-chrome:rgba(250,250,252,.92);
-  --mat-thin-filter:blur(26px) saturate(1.7); --mat-regular-filter:blur(30px) saturate(1.8); --mat-chrome-filter:blur(20px) saturate(1.4);
+  --mat-thin-filter:blur(14px) saturate(1.5); --mat-regular-filter:blur(16px) saturate(1.6); --mat-chrome-filter:blur(12px) saturate(1.3);
   --mat-rim:inset 0 1px 0 var(--highlight),inset 0 0 0 .5px rgba(255,255,255,.4);
   --float-bg:var(--mat-thin);
   --accent:var(--sys-accent); --on-accent:#ffffff; --link:#1f5fd1; --ink-fill:#111216; --on-ink:#ffffff;
@@ -66,7 +66,7 @@
      the active row card, and two accents (coral for the agent, emerald for live and done). Use: background: var(--ns-glass);
      backdrop-filter: var(--ns-glass-filter); border: 1px solid var(--ns-glass-border). Turns opaque with the materials. */
   --ns-glass:rgba(250,250,252,.82); --ns-glass-pill:rgba(255,255,255,.76); --ns-glass-border:rgba(0,0,0,.10);
-  --ns-glass-filter:blur(28px) saturate(1.5);
+  --ns-glass-filter:blur(16px) saturate(1.4);
   --ns-row-active:#e9e9ec; --ns-coral:#e2531a; --ns-emerald:#12924a;
   --ns-card-rim:0 0 0 .5px rgba(0,0,0,.11),0 8px 24px -10px rgba(0,0,0,.07),inset 0 1px 0 rgba(255,255,255,.8);
   --ns-composer-bg:rgba(255,255,255,.88);
@@ -218,10 +218,10 @@
   :root:not([data-pointer="fine"]) { --hit: 44px; --hit-sm: 40px; --hit-lg: 48px; --icon-hit: 40px; --row: 40px; --field-h: 44px; --menu-row: 40px; --seg-h: 40px; --field-fs: max(16px, var(--fs-body)); --code-cell-w: 44px; --code-cell-h: 56px; }
 }
 :root[data-pointer="coarse"] { --hit: 44px; --hit-sm: 40px; --hit-lg: 48px; --icon-hit: 40px; --row: 40px; --field-h: 44px; --menu-row: 40px; --seg-h: 40px; --field-fs: max(16px, var(--fs-body)); --code-cell-w: 44px; --code-cell-h: 56px; }
-html, body { margin: 0; height: 100%; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; text-rendering: optimizeLegibility; font-optical-sizing: auto; }
+html, body { margin: 0; height: 100%; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; text-rendering: auto; font-optical-sizing: auto; }
 body, .mini-root {
   font-family: var(--font); font-size: var(--fs-body); line-height: var(--lh); letter-spacing: var(--track-body);
-  color: var(--ink); -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; text-rendering: optimizeLegibility; font-optical-sizing: auto;
+  color: var(--ink); -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; text-rendering: auto; font-optical-sizing: auto;
   font-kerning: normal; font-feature-settings: var(--font-features);
 }
 body { background: var(--ground); }
@@ -247,7 +247,7 @@ button, input, textarea, select {
    fast 120 ms (hover, colour), base 150 ms (small state changes), layout 280 ms (panes, sheets, grids),
    entrance 400 ms. One easing family: a fast-out, soft-landing curve; a small overshoot only for pops. */
 :root {
-  --dur-fast: 120ms; --dur-base: 150ms; --dur-layout: 280ms; --dur-enter: 400ms; --dur-exit: 160ms;
+  --dur-fast: 70ms; --dur-base: 100ms; --dur-layout: 140ms; --dur-enter: 170ms; --dur-exit: 100ms;
   --ease: cubic-bezier(.2,.8,.2,1); --ease-pop: cubic-bezier(.3,1.2,.5,1); --ease-exit: cubic-bezier(.4,0,1,1); --ease-linear: linear;
   /* older names (F3 · Motion), mapped onto the new scale; apps use them */
   --t-swap: 0ms; --t-quick: var(--dur-fast); --t-move: var(--dur-layout); --t-exit: var(--dur-exit); --t-glide: 950ms; --t-settle: var(--dur-base); --t-stagger: 14ms;

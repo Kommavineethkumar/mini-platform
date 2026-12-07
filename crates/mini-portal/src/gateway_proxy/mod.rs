@@ -10,7 +10,7 @@ pub mod pricing;
 pub mod usage;
 
 use crate::model::User;
-use crate::service::gateway::{proxy_preflight, proxy_settle, ProxyRoute, Wire};
+use crate::service::gateway::{proxy_preflight, proxy_settle, ProxyAsk, ProxyRoute, Wire, MAX_MICROS, MAX_TOKENS};
 use crate::service::gateway_log::{self, Ask};
 use crate::store::Store;
 use axum::body::{Body, Bytes};
@@ -23,7 +23,7 @@ use std::io::Read;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 use tokio::sync::{mpsc, oneshot, OwnedSemaphorePermit, Semaphore};
-use usage::{StreamScanner, Usage};
+use usage::{StreamScanner, Usage, UsageEvidence};
 
 const ANTHROPIC_VERSION: &str = "2023-06-01";
 /// Upper bound for one non-streaming reply held in memory.
@@ -275,26 +275,28 @@ fn header_of(resp: &ureq::http::Response<ureq::Body>, name: &str) -> Option<Stri
     resp.headers().get(name).and_then(|v| v.to_str().ok()).map(String::from)
 }
 
-/// What the tokens cost: the reply's own count, or (when the provider reported none) a deliberate over-estimate from sizes.
-/// The third value says the count was estimated: the decision log marks such requests.
+/// Price provider counters where known; estimate incomplete counters from sizes and mark the result accordingly.
 /// Output assumed for a call that does not cap it, when holding its estimate against the budgets.
 const DEFAULT_MAX_OUTPUT: u64 = 4096;
 /// Caps the output held for one call, so an absurd `max_tokens` cannot block a whole org on its own.
 const MAX_OUTPUT_HELD: u64 = 1_000_000;
 
-/// What an admitted call may cost at most: its request size as input (the same 3-bytes-a-token rule as [`priced`]) and
+/// What an admitted call is estimated to cost: its request size as input (the same 3-bytes-a-token rule as [`priced`]) and
 /// all the output it may ask for. Held against the budgets while the call is in flight.
 fn admission_estimate(model: &str, sent: usize, max_output: u64) -> i64 {
     let u = Usage { input: sent.div_ceil(3) as u64, output: max_output.min(MAX_OUTPUT_HELD), ..Default::default() };
     pricing::cost_micros(model, &u)
 }
 
-fn priced(model: &str, mut u: Usage, sent: usize, received: usize) -> (Usage, i64, bool) {
-    let estimated = u.is_empty() && (sent > 0 || received > 0);
-    if estimated {
-        u = Usage { input: sent.div_ceil(3) as u64, output: received.div_ceil(3) as u64, ..Default::default() };
+fn priced(model: &str, report: UsageEvidence, sent: usize, received: usize) -> (Usage, i64, bool) {
+    let mut u = report.counts;
+    if !report.input_reported {
+        u.input = u.input.max(sent.div_ceil(3) as u64);
     }
-    (u, pricing::cost_micros(model, &u), estimated)
+    if !report.output_reported {
+        u.output = u.output.max(received.div_ceil(3) as u64);
+    }
+    (u, pricing::cost_micros(model, &u), !report.complete)
 }
 
 /// Ends a request's decision-log row as failed (a no-op once it was settled).
@@ -311,13 +313,20 @@ fn record_provider_error(store: &Store, request_id: &str, error: MiniError) -> M
 }
 
 /// Books usage and settles the decision log in one transaction.
-fn settle(store: &Store, route: &ProxyRoute, request_id: &str, u: Usage, cost: i64, estimated: bool) -> MiniResult<()> {
+fn settle(store: &Store, route: &ProxyRoute, request_id: &str, u: Usage, cost: i64, estimated: bool, provider_reference: Option<&str>) -> MiniResult<()> {
     // The upstream permit bounds these writes even when the ordinary write queue is full.
-    let (input, output) = (u.input as i64, u.output as i64);
+    let totals = crate::model::UsageTotals {
+        input_tokens:u.input.min(MAX_TOKENS as u64) as i64,
+        output_tokens:u.output.min(MAX_TOKENS as u64) as i64,
+        cost_micros:cost.clamp(0, MAX_MICROS), requests:1,
+    };
     store
         .write_blocking(|tx| {
-            proxy_settle(tx, route, input, output, cost)?;
-            gateway_log::settled(tx, request_id, input, output, cost, estimated)
+            let settled_at = mini_contract::now_ms();
+            if gateway_log::settled(tx, request_id, &totals, estimated, settled_at, provider_reference)? {
+                proxy_settle(tx, route, totals.input_tokens, totals.output_tokens, totals.cost_micros, settled_at)?;
+            }
+            Ok(())
         })
         .inspect_err(|e| {
             tracing::error!(error = %e.message, org = %route.org_id, request_id, "gateway usage could not be booked");
@@ -347,11 +356,21 @@ pub(crate) async fn handle(store: Store, admission: Admission, user: User, org: 
         let (ask, id, user) = (ask.clone(), request_id.clone(), user.clone());
         store
             .write(move |tx| {
-                let route = proxy_preflight(tx, &user, &ask.org_key, ask.workspace.as_deref(), wire, ask.model.as_deref(), kind_hint.as_deref())?;
-                gateway_log::check_duplicate(tx, &route, ask.client_request_id.as_deref())?;
+                let route = proxy_preflight(
+                    tx,
+                    &user,
+                    wire,
+                    &ProxyAsk {
+                        org_key: &ask.org_key,
+                        workspace: ask.workspace.as_deref(),
+                        model: ask.model.as_deref(),
+                        kind_hint: kind_hint.as_deref(),
+                        client_request_id: ask.client_request_id.as_deref(),
+                    },
+                    |model| admission_estimate(model, sent_bytes, max_output),
+                )?;
                 let permit = admission.acquire(&route.org_id)?;
-                let held = admission_estimate(&route.model, sent_bytes, max_output);
-                gateway_log::admitted(tx, &id, &route, &ask, held)?;
+                gateway_log::admitted(tx, &id, &route, &ask, route.held_micros)?;
                 Ok((route, permit))
             })
             .await
@@ -404,25 +423,67 @@ async fn forward(store: Store, route: ProxyRoute, wire: Wire, headers: HeaderMap
 
 fn once(store: Store, route: ProxyRoute, wire: Wire, up: Upstream, request_id: String) -> MiniResult<Response> {
     let sent = up.payload.len();
-    let reply = send(&up).and_then(|mut resp| {
-        let status = resp.status().as_u16();
-        let limit = if status >= 400 { MAX_ERROR_BODY } else { MAX_REPLY };
-        let bytes = resp.body_mut().with_config().limit(limit).read_to_vec().map_err(|_| MiniError::new(ErrorCode::UpstreamError, "The model provider's reply could not be read."))?;
-        Ok((status, header_of(&resp, "content-type"), header_of(&resp, "retry-after"), bytes))
-    });
-    observe(&store, reply.as_ref().ok().map(|r| (r.0, r.3.as_slice())));
-    let (status, ctype, retry_after, bytes) = reply.map_err(|e| record_provider_error(&store, &request_id, e))?;
+    let mut resp = send(&up).map_err(|e| {
+        observe(&store, None);
+        record_provider_error(&store, &request_id, e)
+    })?;
+    let status = resp.status().as_u16();
+    let success = (200..300).contains(&status);
+    let provider_reference = success.then(|| usage_review_reference(wire, resp.headers(), &route.secret)).flatten();
+    let limit = if status >= 400 { MAX_ERROR_BODY } else { MAX_REPLY };
+    let body = resp.body_mut().with_config().limit(limit).read_to_vec();
+    if success && !body.as_ref().is_ok_and(|bytes| !bytes.is_empty()) {
+        // Provider acceptance is known even though the reply was empty, truncated or unreadable.
+        observe(&store, Some((status, &[])));
+        if keep_usage_unconfirmed(&store, &request_id, provider_reference.as_deref()).is_err() {
+            return Err(MiniError::new(ErrorCode::UpstreamError,
+                "The provider accepted the request, but Portal couldn’t verify its budget hold. Do not resend before checking the request.")
+                .with_detail(json!({"reason":"usage_hold_not_saved","requestId":request_id})));
+        }
+        return Err(gateway_log::explain(MiniError::new(ErrorCode::UpstreamError,
+            "The provider accepted the request, but its reply could not be read. Portal retained the budget hold.")
+            .with_detail(json!({"reason":"usage_unconfirmed"})), &request_id));
+    }
+    let bytes = body.map_err(|_| {
+        observe(&store, None);
+        record_provider_error(&store, &request_id, MiniError::new(ErrorCode::UpstreamError, "The model provider's reply could not be read."))
+    })?;
+    observe(&store, Some((status, &bytes)));
+    let (ctype, retry_after) = (header_of(&resp, "content-type"), header_of(&resp, "retry-after"));
     if status >= 400 {
         return failed_reply(&store, status, ctype, retry_after, bytes, &request_id, &route.secret);
     }
     let (u, cost, estimated) = priced(&route.model, usage::from_body(wire, &bytes), sent, bytes.len());
-    settle(&store, &route, &request_id, u, cost, estimated)?;
+    settle(&store, &route, &request_id, u, cost, estimated, provider_reference.as_deref())?;
     let mut r = Response::new(Body::from(bytes));
     let h = r.headers_mut();
     h.insert(header::CONTENT_TYPE, ctype.and_then(|c| HeaderValue::from_str(&c).ok()).unwrap_or(HeaderValue::from_static("application/json")));
     set_id(h, &request_id);
     set_remaining(h, route.remaining_micros, cost);
     Ok(r)
+}
+
+fn usage_review_reference(wire: Wire, headers: &HeaderMap, secret: &str) -> Option<String> {
+    let name = match wire { Wire::Anthropic => "request-id", Wire::OpenAi => "x-request-id" };
+    let mut values = headers.get_all(name).iter();
+    let value = values.next()?.to_str().ok()?;
+    if values.next().is_some() || !value.starts_with("req_") || !(8..=128).contains(&value.len())
+        || !value.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+    {
+        return None;
+    }
+    let lower = value.to_ascii_lowercase();
+    if lower.contains("sk-") || lower.contains("sk_")
+        || (!secret.is_empty() && lower.contains(&secret.to_ascii_lowercase()))
+    {
+        return None;
+    }
+    Some(value.to_owned())
+}
+
+fn keep_usage_unconfirmed(store: &Store, request_id: &str, provider_reference: Option<&str>) -> MiniResult<()> {
+    store.write_blocking(|tx| tx.gateway_note_usage_unconfirmed(request_id, mini_contract::now_ms(), provider_reference))
+        .inspect_err(|error| tracing::error!(%error.message, %request_id, "gateway could not preserve unconfirmed provider usage"))
 }
 
 /// The first thing a streaming worker learns: the reply's status line, or why there is none.
@@ -477,12 +538,15 @@ async fn stream(store: Store, route: ProxyRoute, wire: Wire, up: Upstream, reque
             }
         }
         drop(tx);
+        let provider_reference = (200..300).contains(&status)
+            .then(|| usage_review_reference(wire, resp.headers(), &w_route.secret)).flatten();
         if received == 0 {
-            mark_failed(&w_store, &w_id, "provider_sent_nothing");
+            // A 2xx provider response already accepted the call. An empty stream is not proof of zero cost.
+            let _ = keep_usage_unconfirmed(&w_store, &w_id, provider_reference.as_deref());
             return;
         }
         let (u, cost, estimated) = priced(&w_route.model, scanner.finish(), sent, received);
-        let _ = settle(&w_store, &w_route, &w_id, u, cost, estimated);
+        let _ = settle(&w_store, &w_route, &w_id, u, cost, estimated, provider_reference.as_deref());
     });
     let head = head_rx.await.map_err(|_| MiniError::internal("the gateway worker stopped"))??;
     match head {

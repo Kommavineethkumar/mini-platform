@@ -77,6 +77,10 @@ export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => 
   out.push({ id: "chat.new", label: "New chat", group: "Chats", icon: "plus", run: () => c.newChat() });
   out.push({ id: "bot.new", label: "New bot…", group: "Bots", icon: "agent", words: "create bot studio", run: () => c.openBotStudio() });
   out.push({ id: "tasks", label: "Open Tasks", group: "Workspace", icon: "list", words: "runs usage", run: () => (o.onTasks ? o.onTasks() : openView(c, { view: "tasks", slot: "full-page" })) });
+  out.push({ id: "send.checks", label: "Agent send checks", group: "Workspace", icon: "clock", words: "recover pending receipt needs a check",
+    run: () => openView(c, { view: "agent-send-checks", slot: "pane" }) });
+  out.push({ id: "playbook.checks", label: "Playbook checks", group: "Workspace", icon: "clock",
+    words: "saved publication action rehearsal receipt", run: () => openView(c, { view: "playbook-checks", slot: "pane" }) });
   out.push({ id: "memory", label: "Open memory", group: "Workspace", icon: "note", keys: "mod+shift+m", run: () => c.openMemory() });
   out.push({ id: "inspector", label: s.inspectorOpen ? "Hide the inspector" : "Show the inspector", group: "Workspace", icon: "sidebar", keys: "mod+i", words: "run plan files context", run: () => c.toggleInspector() });
   out.push({ id: "inspector.changes", label: "Show the changes", group: "Workspace", icon: "branch", keys: "mod+shift+d", words: "git diff status stage commit files", run: () => c.toggleInspector(true, "files") });
@@ -229,50 +233,4 @@ export function CommandPalette({ c, s, onTasks }: { c: Controller; s: UiState; o
   );
 }
 
-/** What a key press asks of the workspace, if anything (all need ⌘ or Ctrl, so typing is never taken). */
-export type WorkspaceShortcut =
-  | "palette" | "shortcuts" | "inspector" | "studio" | "memory" | "stop" | "mode" | "export" | "branch-prev" | "branch-next"
-  | "chat-prev" | "chat-next" | "chat-new" | "worktree" | "changes" | "timeline" | "review";
-
-export function shortcutFor(e: Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "shiftKey" | "altKey" | "isComposing">): WorkspaceShortcut | undefined {
-  if (e.isComposing || !(e.metaKey || e.ctrlKey)) return undefined;
-  const k = e.key.toLowerCase();
-  // ⌘⌥↑ / ⌘⌥↓ (Ctrl+Alt elsewhere) walk the chat list; no other chord uses Alt, so typing with AltGr is never taken.
-  if (e.altKey) return !e.shiftKey && k === "arrowup" ? "chat-prev" : !e.shiftKey && k === "arrowdown" ? "chat-next" : undefined;
-  if (e.shiftKey) {
-    return k === "b" ? "studio" : k === "m" ? "memory" : k === "y" ? "mode" : k === "e" ? "export" : k === "[" || k === "{" ? "branch-prev" : k === "]" || k === "}" ? "branch-next"
-      : k === "o" ? "chat-new" : k === "w" ? "worktree" : k === "d" ? "changes" : k === "l" ? "timeline" : k === "enter" ? "review" : undefined;
-  }
-  return k === "k" ? "palette" : k === "/" ? "shortcuts" : k === "i" ? "inspector" : k === "." ? "stop" : undefined;
-}
-
-/** Listen for the workspace's shortcuts. Returns a function that stops listening. */
-export function installShortcuts(c: Controller, target: Pick<Document, "addEventListener" | "removeEventListener"> = document): () => void {
-  const on = (ev: Event) => {
-    const e = ev as KeyboardEvent;
-    const what = shortcutFor(e);
-    if (!what) return;
-    if (what === "stop" && !c.state.session.running) return;
-    if ((what === "export" || what === "branch-prev" || what === "branch-next") && !c.state.conv) return;
-    if (what === "review" && !c.waitingRequest()) return;
-    if (what === "worktree" && !c.mini.git) return;
-    e.preventDefault();
-    if (what === "palette") c.togglePalette();
-    else if (what === "shortcuts") c.toggleShortcuts();
-    else if (what === "inspector") c.toggleInspector();
-    else if (what === "studio") c.openBotStudio(c.state.conv?.bot ? c.state.conv.id : undefined);
-    else if (what === "memory") void c.openMemory();
-    else if (what === "mode") c.cycleInteractionMode();
-    else if (what === "export") void exportChat(c, "copy");
-    else if (what === "branch-prev" || what === "branch-next") void c.stepChatBranch(what === "branch-next" ? 1 : -1);
-    else if (what === "chat-prev" || what === "chat-next") void c.stepChat(what === "chat-next" ? 1 : -1);
-    else if (what === "chat-new") c.newChat();
-    else if (what === "worktree") c.set({ worktreeDialog: true });
-    else if (what === "changes") c.toggleInspector(true, "files");
-    else if (what === "timeline") c.toggleInspector(true, "timeline");
-    else if (what === "review") c.reviewWaitingRequest();
-    else c.stop();
-  };
-  target.addEventListener("keydown", on);
-  return () => target.removeEventListener("keydown", on);
-}
+export { installShortcuts, shortcutFor, type WorkspaceShortcut } from "./shortcuts";

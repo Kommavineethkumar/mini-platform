@@ -1,23 +1,23 @@
 // The whole output of a step whose result was too long to keep inline. It is read in pages from where the loop spilled
 // it (`out:<runId>:<stepId>`), can be searched across everything that was kept, and says plainly how much is shown.
+// Nothing imports this file eagerly: OutputNote (parts.tsx) loads it when "View full output" is pressed.
 import { Button, Icon, IconButton, IconSwapButton, Pill, Sheet, Spinner } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { readStepOutput, type ReadOutputResult } from "../../core/output-spill";
+import type { ReadOutputResult } from "../../core/output-spill";
 import type { KvStore } from "../../core/types";
 import { copyText } from "../copy";
+import { truncationLabel } from "./model";
 
 /** Characters read per page (the most `readStepOutput` returns at once). */
 export const OUTPUT_PAGE_CHARS = 20_000;
 const SEARCH_DEBOUNCE_MS = 150;
 
-const num = (n: number) => n.toLocaleString("en-US");
+/** The spill reader pulls in the prompt serializer; load it only when someone opens an output. */
+const readStepOutput: typeof import("../../core/output-spill").readStepOutput = (...args) =>
+  import("../../core/output-spill").then((m) => m.readStepOutput(...args));
 
-/** "Showing first 2,000 of 48,213 chars": how much of an output is on screen. Empty when all of it is. */
-export function truncationLabel(shown: number, total: number | undefined): string {
-  if (!total || shown >= total) return "";
-  return `Showing first ${num(shown)} of ${num(total)} chars`;
-}
+const num = (n: number) => n.toLocaleString("en-US");
 
 /** `text` with every occurrence of `query` (case-insensitive, as typed) marked. */
 export function highlight(text: string, query: string): ComponentChildren {

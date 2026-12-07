@@ -217,3 +217,101 @@ fn a_project_move_leaves_document_reviews_whole_on_the_source() {
     let row = pv["excluded"].as_array().unwrap().iter().find(|e| e["what"] == "Document reviews (revisions, notes and replies)").expect("exclusion row");
     assert_eq!(row["count"], 1);
 }
+
+#[test]
+fn quota_refusal_does_not_create_a_pdf_review_or_snapshot() {
+    let p = start(); let c = crew(&p); let org = &c.w.org; let op = &c.w.op;
+    p.ok(p.put(&format!("/orgs/{org}/policies/data"), op, json!({"snapshotPayloadLimitBytes": 2})));
+    p.ok(p.post(&format!("/orgs/{org}/policies/data/publish"), op, json!({})));
+    let mut body = upload("release-plan.pdf", &pdf("v1"), &V1); body["title"] = json!("Release plan");
+    let refused = p.post(&format!("/projects/{}/document-reviews", c.w.project), &c.rahul, body);
+    assert_eq!(refused.0, 409, "{}", refused.1);
+    assert_eq!(refused.1["error"]["detail"]["code"], "snapshot_storage_limit");
+    let snaps = p.ok(p.get(&format!("/orgs/{org}/snapshots"), op));
+    assert!(snaps["snapshots"].as_array().unwrap().is_empty());
+    let audit = p.ok(p.get(&format!("/orgs/{org}/audit?action=snapshot&limit=100"), op));
+    assert!(audit["audit"].as_array().unwrap().iter().all(|a| a["action"] != "snapshot.create"));
+}
+
+/// The rendered Reader runs the two-revision workflow against this disposable Portal.
+#[test]
+#[ignore = "requires the offline Reader JS test dependencies"]
+fn rendered_reader_keeps_comment_on_its_reviewed_passage() {
+    let p = start();
+    let c = crew(&p);
+    let (id, _) = share(&p, &c);
+    let mut next = upload("release-plan-revised.pdf", &pdf("v2"), &V2);
+    next["baseRevision"] = json!(1);
+    p.ok(p.post(&format!("/document-reviews/{id}/revisions"), &c.rahul, next));
+    let input = json!({"base":p.base,"reviewId":id,"author":c.priya,"teammate":c.rahul,
+        "authorEmail":"priya@acme.test","teammateEmail":"rahul@acme.test","password":"correct horse",
+        "org":c.w.org,"workspace":c.w.eng});
+    let status = std::process::Command::new("corepack")
+        .args(["pnpm", "--filter", "@mini-app/reader", "exec", "vitest", "run",
+            "test/review-panel.test.tsx", "-t", "P105 real Portal"])
+        .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+        .env("MINI_P105_REVIEW_FIXTURE", input.to_string())
+        .status().unwrap();
+    assert!(status.success(), "rendered Reader comment draft pinning failed");
+}
+
+#[test]
+fn a_comment_receipt_distinguishes_identical_earlier_and_unsent_actions() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = start_at(dir.path(), false, vec![]);
+    let c = crew(&p);
+    let (id, _) = share(&p, &c);
+    let route = format!("/document-reviews/{id}");
+    let make = |request_id: &str| json!({
+        "requestId": request_id, "revision": 1, "contentHash": sha(&pdf("v1")),
+        "page": 2, "quote": "two percent", "suffix": " after", "body": "Which version measured this?"
+    });
+    let first_key = "first-fixture-request";
+    let new_key = "second-fixture-request";
+    let absent_key = "absent-fixture-request";
+    let first = p.ok(p.post(&format!("{route}/comments"), &c.priya, make(first_key)));
+    let first_id = first["comment"]["id"].as_str().unwrap().to_string();
+    assert_eq!(first["requestId"], first_key);
+    assert_eq!(first["created"], true);
+    let saved_but_reply_lost = p.ok(p.post(&format!("{route}/comments"), &c.priya, make(new_key)));
+    let second_id = saved_but_reply_lost["comment"]["id"].as_str().unwrap().to_string();
+    assert_ne!(first_id, second_id, "equal text is not the same user action");
+    drop(p);
+
+    let p = start_at(dir.path(), false, vec![]);
+    let lookup = |key: &str, token: &str| p.get(&format!("{route}/comment-requests/{key}"), token);
+    assert_eq!(p.ok(lookup(first_key, &c.priya))["commentId"], first_id);
+    assert_eq!(p.ok(lookup(new_key, &c.priya)), json!({
+        "requestId": new_key, "commentId": second_id, "revision": 1, "contentHash": sha(&pdf("v1")), "page": 2
+    }));
+    for (request, expected_status) in [(new_key, 200), (absent_key, 404)] {
+        let response = p.agent.get(format!("{}{route}/comment-requests/{request}", p.base))
+            .header("Authorization", format!("Bearer {}", c.priya)).call().unwrap();
+        assert_eq!(response.status().as_u16(), expected_status);
+        assert_eq!(response.headers().get("Cache-Control").unwrap(), "no-store");
+    }
+    let missing = lookup(absent_key, &c.priya);
+    assert_eq!(missing.0, 404);
+    assert_eq!(missing.1["error"]["message"], "Review comment request not found.");
+    assert_eq!(lookup(new_key, &c.rahul).0, 404, "a teammate sees the comment, not its private receipt");
+    assert_eq!(lookup(new_key, &c.outsider).0, 404, "access is checked at lookup");
+    assert_eq!(p.ok(p.get(&route, &c.rahul))["comments"].as_array().unwrap().len(), 2);
+    let again = p.ok(p.post(&format!("{route}/comments"), &c.priya, make(new_key)));
+    assert_eq!(again["created"], false);
+    assert_eq!(again["comment"]["id"], second_id);
+    let mut changed = make(new_key);
+    changed["body"] = json!("A genuinely different comment");
+    let reused = p.post(&format!("{route}/comments"), &c.priya, changed);
+    assert_eq!((reused.0, reused.1["error"]["detail"]["code"].as_str()), (409, Some("comment_request_conflict")));
+    let invalid = p.post(&format!("{route}/comments"), &c.priya, make("invalid"));
+    assert_eq!(invalid.0, 400);
+
+    let visible = p.ok(p.get(&route, &c.rahul));
+    assert_eq!(visible["commentReceipts"], 1);
+    let notes = visible["comments"].as_array().unwrap();
+    assert_eq!(notes.len(), 2);
+    assert!(notes.iter().any(|x| x["id"] == first_id) && notes.iter().any(|x| x["id"] == second_id));
+    assert!(!visible.to_string().contains(new_key));
+    let events = p.ok(p.get(&format!("/orgs/{}/audit?action=document_review.comment&limit=50", c.w.org), &c.w.op));
+    assert_eq!(events["audit"].as_array().unwrap().len(), 2, "lookups and exact retries must not write or audit");
+}

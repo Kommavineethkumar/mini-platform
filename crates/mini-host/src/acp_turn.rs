@@ -5,6 +5,7 @@
 //! An agent is kept between the turns of a conversation (see `acp_session`), whichever of the four
 //! protocols it speaks. This module holds what they share and ACP itself; the other three are in
 //! `claude_runtime`, `codex_runtime` and `pi_runtime`.
+use crate::acp_registration::proc_guard::{self, HostKey, ProbeGroup};
 use crate::acp_registration::{rpc, Protocol, Registration};
 use crate::acp_session::{Place, Sessions};
 use mini_contract::{BoxFuture, LocalTurn};
@@ -240,8 +241,10 @@ pub(crate) async fn run(
         permit: permit.as_ref(),
         tx,
     };
+    // The agents this turn starts belong to the host whose sessions keep them, and end with its shutdown.
+    let work = kept_turn(kept, account, &registration, model, turn, tx, &asker);
     tokio::select! {
-        result = kept_turn(kept, account, &registration, model, turn, tx, &asker) => result,
+        result = proc_guard::on_behalf(HostKey::of(kept), work) => result,
         _ = limit.spent() => Err("The runtime did not complete the turn within three minutes."),
     }
 }
@@ -373,9 +376,11 @@ fn start(
     protocol: Protocol,
     cwd: &Path,
     model: &str,
-) -> Result<(Child, ChildStdin, Output), &'static str> {
+) -> Result<(Child, ProbeGroup, ChildStdin, Output), &'static str> {
     let mut command = registration.command();
     command.current_dir(cwd);
+    // The agent leads its own process group, so the tools and helpers it starts end with it.
+    proc_guard::lead_group(&mut command);
     match protocol {
         Protocol::Pi => crate::pi_runtime::configure(&mut command),
         Protocol::Claude => {
@@ -389,17 +394,20 @@ fn start(
     let mut child = command
         .spawn()
         .map_err(|_| "Could not start the registered runtime. Check its executable and profile.")?;
+    let group = proc_guard::track(child.id());
     let input = child.stdin.take().ok_or("Could not open runtime input.")?;
     let stdout = child
         .stdout
         .take()
         .ok_or("Could not open runtime output.")?;
-    Ok((child, input, BufReader::new(stdout).take(OUTPUT_LIMIT)))
+    Ok((child, group, input, BufReader::new(stdout).take(OUTPUT_LIMIT)))
 }
 
-/// A started agent with one open conversation. Its process and working directory end with it.
+/// A started agent with one open conversation. Its process group and working directory end with it.
 pub(crate) struct Session {
     child: Child,
+    /// Ends the agent's whole process tree when the session is dropped (a stopped, failed or ended conversation).
+    _group: ProbeGroup,
     input: ChildStdin,
     output: Output,
     _workdir: TempDir,
@@ -506,7 +514,7 @@ impl Session {
         let protocol = registration.protocol();
         let workdir = workdir()?;
         let cwd = workdir.path();
-        let (child, mut input, mut output) = start(registration, protocol, cwd, model)?;
+        let (child, group, mut input, mut output) = start(registration, protocol, cwd, model)?;
         let id = match protocol {
             Protocol::Acp => acp_open(&mut input, &mut output, cwd, model).await?,
             Protocol::Codex => {
@@ -523,6 +531,7 @@ impl Session {
         };
         Ok(Self {
             child,
+            _group: group,
             input,
             output,
             _workdir: workdir,
@@ -878,5 +887,44 @@ mod tests {
         let outcome =
             tokio::select! { outcome = turn => outcome, _ = limit.spent() => "out of time" };
         assert_eq!(outcome, "out of time");
+    }
+
+    /// A stopped turn ends the agent's whole process tree: the fake runtime forks a `sleep 20` while it works on the
+    /// prompt, and once the person stops the turn no descendant is left. Before, only the agent itself was killed.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_stopped_turn_leaves_none_of_the_agents_descendants() {
+        use crate::acp_registration::proc_guard::tests::{alive, gone_within, read_pid};
+        let dir = tempfile::tempdir().unwrap();
+        let pid_file = dir.path().join("tool.pid");
+        let script = r#"while IFS= read -r line; do
+  case "$line" in
+    *'"initialize"'*) printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}' ;;
+    *'"session/new"'*) printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s1"}}' ;;
+    *'"session/prompt"'*) /bin/sleep 20 >/dev/null 2>&1 & echo $! > "$1" ;;
+  esac
+done"#;
+        let registration = Registration {
+            name: "Fake".into(),
+            command: "/bin/sh".into(),
+            args: vec!["-c".into(), script.into(), "fake".into(), pid_file.display().to_string()],
+            profile: None,
+            allow_turns: true,
+        };
+        let kept = Sessions::default();
+        let turn = LocalTurn { prompt: "hello".into(), ..LocalTurn::default() };
+        let (tx, rx) = mpsc::channel(8);
+        let stop = async {
+            let pid = read_pid(&pid_file).await;
+            drop(rx); // the person stops the turn
+            pid
+        };
+        let (result, pid) = tokio::join!(run(&kept, "acct", registration, "default", &turn, &tx, None), stop);
+        assert!(result.is_err(), "a stopped turn does not finish");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        eprintln!("agent descendants alive 100 ms after the stopped turn: {}", u8::from(alive(pid)));
+        let gone = gone_within(pid, proc_guard::GRACE + Duration::from_secs(3)).await;
+        unsafe { libc::kill(pid, libc::SIGKILL) };
+        assert!(gone, "the agent's tool outlived the stopped turn");
     }
 }

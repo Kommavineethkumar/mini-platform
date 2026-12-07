@@ -158,8 +158,13 @@ fn resumed(e: &Event) -> bool {
     e.kind == "settings.changed" && e.payload["keys"].as_array().is_some_and(|k| k.iter().any(|k| k == "background.pausedUntil"))
 }
 
-/// This host's name on a claim: made once and kept, so a restart still recognises its own claims.
+/// This host's name on a claim: made once and kept, so a restart still recognises its own claims. Read from the store
+/// once per process.
 pub fn host_id(state: &S) -> String {
+    state.caches.bot_host_id.get_or_init(|| stored_host_id(state)).clone()
+}
+
+fn stored_host_id(state: &S) -> String {
     if let Ok(Some(v)) = state.store.kv_get(NS, "host") {
         if let Some(id) = v.as_str() {
             return id.to_string();
@@ -568,6 +573,26 @@ mod tests {
 
     fn ev(action: &str, detail: Value) -> OrgEvent {
         OrgEvent::parse(&json!({"seq": 1, "action": action, "actorId": "u2", "workspaceId": "w", "detail": detail})).unwrap()
+    }
+
+    /// The id is stored once and then served from memory; another profile has its own, and a restart reads the stored one.
+    #[test]
+    fn the_host_id_is_made_once_per_profile_and_kept() {
+        let build = |p: &std::path::Path| crate::HostBuilder::new(p).memory_keystore().port(0).ui_dir(None).build().unwrap().state;
+        let (d1, d2) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let (a, b) = (build(d1.path()), build(d2.path()));
+        let id = host_id(&a);
+        assert!(id.starts_with("hst"));
+        assert_eq!(a.store.kv_get(NS, "host").unwrap(), Some(json!(id)));
+        let rev = a.store.kv_core_revision();
+        assert_eq!(host_id(&a), id);
+        assert_eq!(a.store.kv_core_revision(), rev, "no second write");
+        assert_ne!(host_id(&b), id, "per profile, not per process");
+        // A stored id (an earlier run's) is adopted, not replaced.
+        let d3 = tempfile::tempdir().unwrap();
+        let fresh = build(d3.path());
+        fresh.store.kv_set(NS, "host", &json!("hst_earlier")).unwrap();
+        assert_eq!(host_id(&fresh), "hst_earlier");
     }
 
     #[test]

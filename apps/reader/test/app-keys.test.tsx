@@ -5,13 +5,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { useLayoutEffect } from "preact/hooks";
 import { act } from "preact/test-utils";
+import type { LifecycleInfo } from "@mini/sdk";
 import { cleanPrefs, DEFAULT_PREFS, FONT_STEP, type Prefs } from "../src/core";
+import type { ReaderSession } from "../src/session";
 import type { PageScrollerHandle } from "../src/view/PageScroller";
 import type { LinkTarget } from "../src/view/links";
 import type { PdfDocument } from "../src/pdf";
 
 const h = vi.hoisted(() => ({
-  sessions: [] as { state: { page: number; pages: number; status: string }; doc: PdfDocument | null; goto(n: number): void; setRotation(r: 0 | 90 | 180 | 270): void }[],
+  sessions: [] as ReaderSession[],
+  lifecycle: undefined as ((info: LifecycleInfo) => void) | undefined,
   saved: [] as Prefs[],
   /** Every `scrollToPage` the page view was sent, in order. */
   jumps: [] as number[],
@@ -27,11 +30,14 @@ const h = vi.hoisted(() => ({
   onLink: null as ((t: LinkTarget) => void) | null,
 }));
 
-// Mini's shell, as the browser suite mocks it: nothing arrives, handlers register and go.
 vi.mock("@mini/sdk", () => ({
   mini: {
     theme: "light", view: { params: {}, slot: "full-page" },
-    on: () => () => {},
+    on: (name: string, cb: (info: LifecycleInfo) => void) => {
+      if (name !== "lifecycle") return () => {};
+      h.lifecycle = cb;
+      return () => { h.lifecycle = undefined; };
+    },
     handle: () => () => {},
     ui: { setTitle: () => {}, toast: (t: string) => { h.toasts.push(t); } },
     intents: { initial: () => null, send: () => h.send() },
@@ -103,6 +109,35 @@ beforeEach(async () => {
   h.jumps.length = 0; h.points.length = 0;
 });
 afterEach(async () => { await act(async () => { render(null, host); }); });
+
+it("flushes reading progress when the Shell parks the view or the document hides", async () => {
+  const flush = vi.spyOn(session(), "flushSave");
+  const hidden = vi.spyOn(document, "hidden", "get");
+  try {
+    const notify = h.lifecycle;
+    if (!notify) throw new Error("Reader did not subscribe to the frame lifecycle");
+    notify({ state: "active" });
+    hidden.mockReturnValue(false);
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(flush).not.toHaveBeenCalled();
+
+    notify({ state: "hidden" });
+    expect(flush).toHaveBeenCalledTimes(1);
+    notify({ state: "discarding" });
+    expect(flush).toHaveBeenCalledTimes(2);
+    hidden.mockReturnValue(true);
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(flush).toHaveBeenCalledTimes(3);
+
+    await act(async () => { render(null, host); });
+    expect(h.lifecycle).toBeUndefined();
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(flush).toHaveBeenCalledTimes(3);
+  } finally {
+    hidden.mockRestore();
+    flush.mockRestore();
+  }
+});
 
 describe("App keys act on the state the previous key left", () => {
   it("r pressed twice with no render in between ends in the starting view", async () => {

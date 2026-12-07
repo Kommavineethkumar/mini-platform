@@ -58,8 +58,10 @@ export function OffboardSheet({ member, onClose, onDone }: { member: Member; onC
   const s = useSession();
   const org = bare(s.org.id);
   const options = useMemo(() => whenOptions(), []);
-  const candidates = s.people.filter((p) => p.status === "active" && p.userId !== member.userId);
-  const [to, setTo] = useState(candidates.find((p) => p.userId === s.me.user.id)?.userId ?? candidates[0]?.userId ?? "");
+  const roster = useResource(() => api.members(org), [org], s.people.length > 0, ["members", "tree"]);
+  const candidates = (s.people.length ? s.people : roster.data ?? []).filter((p) => p.status === "active" && p.userId !== member.userId);
+  const [chosen, setTo] = useState<string>();
+  const to = chosen !== undefined ? (candidates.some((p) => p.userId === chosen) ? chosen : "") : candidates.find((p) => p.userId === s.me.user.id)?.userId ?? candidates[0]?.userId ?? "";
   const [when, setWhen] = useState(options[2]?.value ?? "now");
   const [custom, setCustom] = useState("");
   const [busy, wrap] = useBusy();
@@ -67,7 +69,7 @@ export function OffboardSheet({ member, onClose, onDone }: { member: Member; onC
   const at = when === "custom" ? (custom ? new Date(custom).getTime() : NaN) : options.find((o) => o.value === when)?.at ?? Date.now();
   const bad = !to || Number.isNaN(at) || (when === "custom" && at < Date.now() - 60_000);
   const sooner = at - Date.now() < 90_000;
-  const toName = s.people.find((p) => p.userId === to)?.name ?? "";
+  const toName = candidates.find((p) => p.userId === to)?.name ?? "";
 
   const submit = async () => {
     if (!(await confirmDialog({ title: `Offboard ${member.name}?`, body: sooner ? `${member.name} loses access now, and their work moves to ${toName}.` : `${member.name} keeps access until ${fmtTime(at)}. Then their access ends and their work moves to ${toName}.`, confirmLabel: sooner ? "Offboard now" : "Schedule offboarding" }))) return;
@@ -82,6 +84,7 @@ export function OffboardSheet({ member, onClose, onDone }: { member: Member; onC
         <Who name={member.name} sub={member.email} size={36} />
       </div>
       <KV rows={[["Role", ROLE_LABEL[member.role as OrgRole] ?? member.role], ["Joined", member.joinedAt ? new Date(member.joinedAt).toLocaleDateString() : "—"]]} keyWidth={80} />
+      {roster.error && !s.people.length && <Note icon="info">{roster.error.message} <Button size="sm" onClick={roster.reload}>Try again</Button></Note>}
       <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
         <div class="cap">What happens</div>
         {[

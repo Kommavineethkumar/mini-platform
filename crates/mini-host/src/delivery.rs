@@ -795,6 +795,8 @@ struct Core {
     /// Open [`RemoteReader`]s: event streams of clients that raise this host's `notification.shown` themselves.
     readers: AtomicUsize,
     probe: Mutex<Option<DndProbe>>,
+    /// Re-arms the runtime's timer when a sink or reader attaches (its deadline is otherwise recomputed after each event).
+    wake: tokio::sync::Notify,
 }
 
 /// One client's event stream that receives `notification.shown` (a Relay session; `ws::reads_notices`), held for
@@ -880,6 +882,7 @@ impl Delivery {
                 out,
                 readers: AtomicUsize::new(0),
                 probe: Mutex::new(None),
+                wake: tokio::sync::Notify::new(),
             }),
         }
     }
@@ -891,12 +894,15 @@ impl Delivery {
     /// The desktop subscribes once. Without a subscriber or a [`RemoteReader`] nothing is decided (no rate limit is
     /// spent, nothing is remembered).
     pub fn subscribe(&self) -> broadcast::Receiver<Outgoing> {
-        self.core.out.subscribe()
+        let rx = self.core.out.subscribe();
+        self.core.wake.notify_one();
+        rx
     }
 
     /// Count a client's event stream as a reader of `notification.shown` until the returned guard is dropped.
     pub(crate) fn remote_reader(&self) -> RemoteReader {
         self.core.readers.fetch_add(1, Ordering::Relaxed);
+        self.core.wake.notify_one();
         RemoteReader { core: self.core.clone() }
     }
 
@@ -912,7 +918,7 @@ impl Delivery {
     }
 
     /// Host events (for tests and tools: a click shows up as `view.open`).
-    pub fn events(&self) -> broadcast::Receiver<Event> {
+    pub fn events(&self) -> broadcast::Receiver<Arc<Event>> {
         self.core.state.events.subscribe()
     }
 
@@ -1107,27 +1113,42 @@ impl Delivery {
     }
 
     /// Spawn the runtime: one task that follows host events and ticks twice a second while anything is waiting.
+    /// When the runtime must next run [`Delivery::tick`]: the earliest settle time of a waiting candidate or the
+    /// earliest held live update's release, and only while something decides (a sink or a remote reader). `None` means
+    /// sleep until the next event or attach.
+    fn next_wake(&self) -> Option<i64> {
+        if !self.decides() {
+            return None;
+        }
+        let i = self.inner();
+        let waiting = i.waiting.iter().map(|(t, _)| *t).min();
+        [waiting, i.engine.next_flush_at()].into_iter().flatten().min()
+    }
+
+    /// Spawn the runtime: one task that follows host events and runs [`Delivery::tick`] exactly when something
+    /// settles. Event-driven: no timer at all while nothing is waiting or nothing is attached.
     pub fn spawn(&self, mut stop: watch::Receiver<bool>) {
         let d = self.clone();
         let mut events = self.core.state.events.subscribe();
         tokio::spawn(async move {
-            let mut tick = tokio::time::interval(std::time::Duration::from_millis(500));
-            tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             loop {
+                let sleep = d.next_wake().map(|at| std::time::Duration::from_millis((at - now_ms()).max(0) as u64));
                 tokio::select! {
                     r = events.recv() => match r {
                         Ok(ev) => d.handle_event(&ev),
                         Err(broadcast::error::RecvError::Lagged(_)) => {}
                         Err(broadcast::error::RecvError::Closed) => break,
                     },
-                    _ = tick.tick() => {
-                        // Avoid spawning blocking tasks twice a second when nothing is waiting or no sink is attached.
-                        let active = d.core.out.receiver_count() > 0 && !d.inner().waiting.is_empty();
-                        if active {
-                            let d2 = d.clone();
-                            // The probe may run a process (Linux): off the runtime's threads.
-                            let _ = tokio::task::spawn_blocking(move || d2.tick()).await;
+                    _ = d.core.wake.notified() => {}
+                    _ = async {
+                        match sleep {
+                            Some(dur) => tokio::time::sleep(dur).await,
+                            None => std::future::pending::<()>().await,
                         }
+                    } => {
+                        let d2 = d.clone();
+                        // The probe may run a process (Linux): off the runtime's threads.
+                        let _ = tokio::task::spawn_blocking(move || d2.tick()).await;
                     }
                     _ = stop.changed() => break,
                 }
@@ -1158,6 +1179,10 @@ impl Engine {
     /// Is any live notification waiting for its update?
     pub fn live_held(&self) -> bool {
         self.live.values().any(|l| l.held)
+    }
+    /// When the earliest held live update may go out (`flush` releases it then), if any is held.
+    pub fn next_flush_at(&self) -> Option<i64> {
+        self.live.values().filter(|l| l.held).map(|l| l.last_at + MIN_UPDATE_GAP_MS).min()
     }
 }
 

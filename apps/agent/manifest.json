@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.agent",
   "name": "Agent",
-  "version": "1.9.0",
+  "version": "1.10.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -43,6 +43,36 @@
         "full-page"
       ],
       "default": "full-page"
+    },
+    {
+      "id": "assigned-task-plan",
+      "title": "Assigned task plan",
+      "slots": ["pane", "full-page"],
+      "default": "pane"
+    },
+    {
+      "id": "agent-send-checks",
+      "title": "Agent send checks",
+      "slots": ["pane", "full-page"],
+      "default": "pane"
+    },
+    {
+      "id": "playbook-checks",
+      "title": "Playbook checks",
+      "slots": ["pane", "full-page"],
+      "default": "pane"
+    },
+    {
+      "id": "task-proposal",
+      "title": "Task proposal",
+      "slots": ["pane", "full-page"],
+      "default": "pane"
+    },
+    {
+      "id": "handoff-preview",
+      "title": "Run handoff",
+      "slots": ["pane", "full-page"],
+      "default": "pane"
     },
     {
       "id": "tasks",
@@ -3022,6 +3052,10 @@
       "reason": "Keep conversations, runs and recipes."
     },
     {
+      "id": "storage.docs",
+      "reason": "Search a local index of your own chats in this workspace"
+    },
+    {
       "id": "storage.person",
       "reason": "Keep what you tell the agent about yourself across your personal workspaces. Never shared with an organization."
     },
@@ -3283,5 +3317,5 @@
     "desktop",
     "server"
   ],
-  "minHost": "0.1.0"
+  "minHost": "0.1.1-beta.2"
 }

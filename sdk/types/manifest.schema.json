@@ -203,6 +203,7 @@
           "id": {
             "enum": [
               "storage.kv",
+              "storage.docs",
               "storage.person",
               "host.fs",
               "host.git",
@@ -219,6 +220,7 @@
               "activity.read",
               "browser.data",
               "schedule",
+              "speech",
               "device.microphone",
               "shell.sidebar",
               "host.service",

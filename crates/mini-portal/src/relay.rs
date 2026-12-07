@@ -39,14 +39,38 @@ pub use pages::landing;
 use pages::status_page;
 
 pub const MAX_SESSIONS: usize = 1024;
+/// Live sessions one caller may hold: an account when signed in, else a client address. One host holds one session;
+/// the room above that is for a person's other machines and for sessions a host that crashed left to expire. It
+/// keeps one caller from taking every slot of [`MAX_SESSIONS`] (and 4 MiB of interface files with each).
+pub const MAX_SESSIONS_PER_CALLER: usize = 32;
 const SWEEP_INTERVAL_MS: i64 = 30_000;
 
-fn max_sessions() -> usize {
-    std::env::var("MINI_PORTAL_MAX_RELAY_SESSIONS")
+fn env_limit(name: &str, default: usize) -> usize {
+    std::env::var(name)
         .ok()
         .and_then(|v| v.parse::<usize>().ok())
         .filter(|&n| n >= 1)
-        .unwrap_or(MAX_SESSIONS)
+        .unwrap_or(default)
+}
+
+fn max_sessions() -> usize {
+    env_limit("MINI_PORTAL_MAX_RELAY_SESSIONS", MAX_SESSIONS)
+}
+
+fn max_sessions_per_caller() -> usize {
+    env_limit("MINI_PORTAL_MAX_RELAY_SESSIONS_PER_CALLER", MAX_SESSIONS_PER_CALLER)
+}
+
+/// Whom a new session is counted against: the account when the caller is signed in, else the client address (the
+/// peer, or what a trusted proxy reports, as for the sign-in rate limits).
+struct SessionOwner(String);
+
+impl axum::extract::FromRequestParts<PortalState> for SessionOwner {
+    type Rejection = Infallible;
+    async fn from_request_parts(parts: &mut axum::http::request::Parts, state: &PortalState) -> Result<Self, Infallible> {
+        let trust_proxy = state.inner.limiter.trust_proxy();
+        Ok(Self(format!("addr:{}", crate::http::client_key_of(&parts.headers, &parts.extensions, trust_proxy))))
+    }
 }
 pub const MAX_SESSION_ASSET_BYTES: usize = 4 * 1024 * 1024;
 pub const DEFAULT_SESSION_TTL_MS: i64 = 4 * 3600 * 1000;
@@ -135,6 +159,8 @@ struct SessionInner {
 
 struct RelaySession {
     id: String,
+    /// Whom the session counts against in [`RelayHub::admit`]; set when it is created and never changed.
+    owner: String,
     inner: Mutex<SessionInner>,
     host_notify: Notify,
     updates: broadcast::Sender<String>,
@@ -182,6 +208,38 @@ impl RelayHub {
                 true
             }
         });
+    }
+
+    /// Adds `session`, unless the portal already holds `max_total` live sessions or the session's owner `max_owner`
+    /// of them: then `rate_limited` (429), with how long until the first of the counted sessions expires.
+    ///
+    /// Ended and expired sessions are swept first, so they never count, and the count and the insert happen under
+    /// the one lock, so two requests cannot both take the last slot.
+    fn admit(&self, session: Arc<RelaySession>, now: i64, max_total: usize, max_owner: usize) -> Result<(), ApiError> {
+        let mut map = self.sessions.lock().unwrap_or_else(|e| e.into_inner());
+        Self::sweep_locked(&mut map, now);
+        self.last_sweep.store(now, Ordering::Relaxed);
+        let refused = if map.len() >= max_total {
+            Some(("Too many active relay sessions on this portal. Try again later.", false))
+        } else if map.values().filter(|s| s.owner == session.owner).count() >= max_owner {
+            Some(("You have too many active relay sessions. End one, or try again when one expires.", true))
+        } else {
+            None
+        };
+        let Some((message, own)) = refused else {
+            map.insert(session.id.clone(), session);
+            return Ok(());
+        };
+        let retry_after_ms = map
+            .values()
+            .filter(|s| !own || s.owner == session.owner)
+            .map(|s| s.inner.lock().unwrap_or_else(|e| e.into_inner()).expires_at - now)
+            .min()
+            .unwrap_or(0)
+            .max(1_000);
+        Err(ApiError(
+            MiniError::new(ErrorCode::RateLimited, message).with_detail(json!({ "retryAfterMs": retry_after_ms })),
+        ))
     }
 
     fn maybe_sweep_locked(&self, map: &mut HashMap<String, Arc<RelaySession>>, now: i64) {
@@ -347,6 +405,7 @@ fn verify_client_token(
 async fn create_session(
     State(state): State<PortalState>,
     MaybeAuth(caller): MaybeAuth,
+    SessionOwner(address): SessionOwner,
     Json(body): Json<CreateSessionBody>,
 ) -> ApiResult {
     if !state.self_serve && caller.is_none() {
@@ -390,8 +449,10 @@ async fn create_session(
     let host_secret = random_prefixed("rhs");
     let (updates, _) = broadcast::channel(64);
 
+    let owner = caller.as_ref().map_or(address, |c| format!("user:{}", c.user.id));
     let session = Arc::new(RelaySession {
         id: session_id.clone(),
+        owner,
         inner: Mutex::new(SessionInner {
             host_secret_hash: sha256_hex(host_secret.as_bytes()),
             pair_code_hash: body.pair_code_hash.to_ascii_lowercase(),
@@ -414,18 +475,7 @@ async fn create_session(
         updates,
     });
 
-    {
-        let mut map = state.inner.relay.sessions.lock().unwrap_or_else(|e| e.into_inner());
-        RelayHub::sweep_locked(&mut map, now);
-        state.inner.relay.last_sweep.store(now, Ordering::Relaxed);
-        if map.len() >= max_sessions() {
-            return Err(ApiError(MiniError::new(
-                ErrorCode::Conflict,
-                "Too many active relay sessions on this portal.",
-            )));
-        }
-        map.insert(session_id.clone(), session);
-    }
+    state.inner.relay.admit(session, now, max_sessions(), max_sessions_per_caller())?;
 
     Ok(Json(json!({
         "sessionId": session_id,
@@ -702,7 +752,7 @@ async fn client_events(
         serde_json::to_string(&device_snapshot(&inner, &device_id)).unwrap_or_else(|_| "{}".into())
     };
 
-    let stream = async_stream(session, device_id, token_hash, initial, rx);
+    let stream = async_stream(session, device_id, token_hash, initial, rx, state.events().closed_signal());
     Ok(Response::builder()
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, "text/event-stream")
@@ -718,6 +768,7 @@ fn async_stream(
     token_hash: String,
     initial: String,
     mut rx: broadcast::Receiver<String>,
+    mut shutdown: tokio::sync::watch::Receiver<bool>,
 ) -> futures_util::stream::BoxStream<'static, Result<axum::body::Bytes, Infallible>> {
     let (tx, out_rx) = tokio::sync::mpsc::channel::<axum::body::Bytes>(32);
     tokio::spawn(async move {
@@ -730,6 +781,9 @@ fn async_stream(
         loop {
             tokio::select! {
                 _ = tx.closed() => break,
+                // The server is shutting down: a stream that stayed open would hold the graceful stop
+                // until the client hung up, since nothing else ends it.
+                _ = async { let _ = shutdown.wait_for(|closed| *closed).await; } => break,
                 _ = keepalive.tick() => {
                     let valid = {
                         let inner = session.inner.lock().unwrap_or_else(|e| e.into_inner());

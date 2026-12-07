@@ -4,6 +4,7 @@ import { useEffect } from "preact/hooks";
 import { Button, Pill, Section, Table, textPx } from "@mini/kit";
 import type { WidgetUsageRow } from "@mini/types";
 import { api } from "../../api/client";
+import { visibleInterval } from "../../state/visibleInterval";
 import { bytes } from "../common/format";
 import { useAction, useLoad } from "../common/hooks";
 import { usageRows } from "./widgetCostsModel";
@@ -11,7 +12,8 @@ import { usageRows } from "./widgetCostsModel";
 export function WidgetCosts() {
   const usage = useLoad(() => api.widgetUsage(), []);
   const resume = useAction();
-  useEffect(() => { const t = setInterval(() => void usage.reload(), 5000); return () => clearInterval(t); }, []);
+  // Not while the window is hidden; on show it asks at once if a period went by.
+  useEffect(() => visibleInterval(() => void usage.reload(), 5000), []);
   const rows = usageRows(usage.data);
   const act = async (r: WidgetUsageRow) => { await resume.run(() => api.widgetResume(r.appId, r.widget)); void usage.reload(); };
   const lim = usage.data?.limits;

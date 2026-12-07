@@ -87,17 +87,24 @@ export async function discardReview(h: ContextReviewHost): Promise<void> {
   if (r) await clearContextDraft(h.platform, r.convId).catch(() => undefined);
 }
 
-/** A chat was opened: its saved draft comes back, re-checked against what a run would read now. */
-export async function restoreReview(h: ContextReviewHost, convId: string | undefined): Promise<void> {
+/**
+ * A chat was opened: its saved draft comes back, re-checked against what a run would read now. Nothing is written.
+ * `saved` is the draft when the caller has already read and checked it (the controller does, so a chat without one never
+ * loads this module); `live` says whether the opening this belongs to is still the one on screen.
+ */
+export async function restoreReview(h: ContextReviewHost, convId: string | undefined, saved?: ContextDraft, live: () => boolean = () => true): Promise<void> {
   if (h.state.contextReview?.convId !== convId) h.set({ contextReview: undefined });
-  const draft = await loadContextDraft(h.platform, convId).catch(() => undefined);
-  if (!draft || openId(h) !== convId) return;
+  const draft = saved ?? await loadContextDraft(h.platform, convId).catch(() => undefined);
+  const gone = () => !live() || openId(h) !== convId;
+  if (!draft || gone()) return;
   const conv = h.state.conv?.id === convId ? h.state.conv : undefined;
   try {
     const fresh = await previewContext(h.platform, { text: draft.text, attachments: draft.attachments, conversation: conv, options: h.runOptions(convId) });
-    if (openId(h) !== convId) return;
+    if (gone()) return;
     h.set({ contextReview: { convId, text: draft.text, attachments: draft.attachments, preview: draft.preview, removed: draft.removed, recheck: recheckDraft(draft, fresh) } });
   } catch (e) {
+    // A check that failed for a chat since left says nothing about the one now shown.
+    if (gone()) return;
     h.set({ contextReview: { convId, text: draft.text, attachments: draft.attachments, preview: draft.preview, removed: draft.removed, error: `Could not check the saved review: ${errText(e)}` } });
   }
 }

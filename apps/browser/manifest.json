@@ -25,6 +25,12 @@
         "sidebar-panel"
       ],
       "default": "pane"
+    },
+    {
+      "id": "packet-send-checks",
+      "title": "Browser packet send checks",
+      "slots": ["pane", "full-page"],
+      "default": "pane"
     }
   ],
   "actions": [
@@ -1976,6 +1982,13 @@
       "title": "Sleep tabs after (minutes)",
       "description": "Idle tabs free their memory and wake when you click them. 0 turns this off.",
       "default": 30
+    },
+    {
+      "key": "maxLiveTabs",
+      "type": "number",
+      "title": "Open tabs kept in memory",
+      "description": "Beyond this many open pages, the least recently used background tabs sleep and reload when you click them. Pinned tabs, agent tabs and tabs playing sound stay. 0 turns this off.",
+      "default": 8
     },
     {
       "key": "blockThirdPartyCookies",

@@ -10,6 +10,37 @@ export type Theme = "light" | "dark";
 /** The shell's surface material. Only Liquid Glass is named; absent means Classic. */
 export type Material = "liquid";
 
+/**
+ * What a shell may add to `init` so a view's first frame is already final (a 1-shot `init`). Each field is the payload of
+ * the message it stands in for and is checked the same way; a field the shell leaves out changes nothing, so an older shell,
+ * which sends none of them and posts each message right behind `init`, works as before. The separate messages stay: they
+ * carry every later change.
+ */
+export interface InitBundle {
+  /** The `accent` message's fields: a colour, or null for the system accent. */
+  accent?: string | null;
+  onAccent?: string | null;
+  /** The `contrast` message's `contrast`. */
+  contrast?: "more" | null;
+  /** The `pack` message's `tokens` and `layout`. `packLayout` is read only beside `packTokens`. */
+  packTokens?: Record<string, string> | null;
+  packLayout?: { field?: string };
+  /** The `sidebar` message's `visible`. */
+  sidebarVisible?: boolean;
+  /** The `audience` message's `audience`. */
+  audience?: Record<string, unknown>;
+  /** The `visibility` message's `visible`. */
+  visible?: boolean;
+  /** The `events.status` message's `connected` (read when `eventMux` is on). */
+  eventsConnected?: boolean;
+  /** The `lifecycle` message's `state`. */
+  lifecycle?: "active" | "hidden" | "discarding";
+  /** The `motion` message's `motion`. */
+  motion?: "system" | "full" | "reduced";
+  /** The `layoutEdit.apply` message's `overrides`. */
+  layoutOverrides?: unknown;
+}
+
 export interface InitInfo {
   hostUrl: string;
   token: string;

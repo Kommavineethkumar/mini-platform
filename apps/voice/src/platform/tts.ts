@@ -2,7 +2,14 @@
 import { chunkSpeech, estimateSpeechMs } from "../core/speechText";
 
 export interface VoiceInfo { name: string; lang: string; default: boolean }
-export interface SpeakOptions { voice: string; rate: number; lang?: string }
+export interface SpeakOptions {
+  /** Browser voice name; "" is the device default. */
+  voice: string;
+  rate: number;
+  lang?: string;
+  /** A provider id to speak through `model/speak` instead of the browser's voice (servertts.ts). */
+  provider?: string;
+}
 export type DoneReason = "end" | "cancel" | "error";
 
 export interface Tts {

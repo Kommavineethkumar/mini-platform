@@ -185,20 +185,37 @@ describe("2 · Parallel sub-agents and the checklist", () => {
 });
 
 describe("3 · Full output viewer", () => {
-  it("loads the spilled output, searches all of it, and says honestly what was cut", async () => {
+  const VIEWER = "../src/ui/run/OutputViewer";
+  const viewer = () => byLabel("Full output of Run tests");
+  /** Waits for what arrives with fetched code: the viewer's module is loaded on the first press, not with the thread. */
+  async function until<T>(get: () => T | null | undefined): Promise<T> {
+    for (let i = 0; i < 300; i++) {
+      const v = get();
+      if (v) return v;
+      await settle(10);
+    }
+    throw new Error("it never arrived");
+  }
+  /** An expanded step whose output was kept out of band; returns its "View full output" button. */
+  async function spilled(text: string, chars = text.length) {
     const { c } = await setup();
-    const text = Array.from({ length: 3000 }, (_, i) => (i === 2499 ? "the needle here" : `line ${i + 1}`)).join("\n");
-    await c.store.kv.set("out:r1:c1", { v: 1, action: "terminal.run.v1", text, chars: 400_000, truncated: true });
-    const step = tool("c1", "terminal.run.v1", { title: "Run tests", input: { command: "pnpm test" }, output: { stdout: "line 1\nline 2" }, outputRef: "out:r1:c1", outputChars: 400_000 });
-    expect(truncationLabel(2000, 48213)).toBe("Showing first 2,000 of 48,213 chars");
-    expect(truncationLabel(10, 10)).toBe("");
+    await c.store.kv.set("out:r1:c1", { v: 1, action: "terminal.run.v1", text, chars, truncated: chars > text.length });
+    const step = tool("c1", "terminal.run.v1", { title: "Run tests", input: { command: "pnpm test" }, output: { stdout: "line 1\nline 2" }, outputRef: "out:r1:c1", outputChars: chars });
     await act(() => render(<StepRow step={step} c={c} />, root));
     await click(root.querySelector("button.step"));
+    return root.querySelector<HTMLButtonElement>(".out-full")!;
+  }
+  afterEach(() => { vi.doUnmock(VIEWER); });
+
+  it("loads the spilled output, searches all of it, and says honestly what was cut", async () => {
+    const text = Array.from({ length: 3000 }, (_, i) => (i === 2499 ? "the needle here" : `line ${i + 1}`)).join("\n");
+    expect(truncationLabel(2000, 48213)).toBe("Showing first 2,000 of 48,213 chars");
+    expect(truncationLabel(10, 10)).toBe("");
+    const open = await spilled(text, 400_000);
     expect(root.querySelector(".out-trunc")!.textContent).toMatch(/^Showing first [\d,]+ of 400,000 chars$/);
-    await click(root.querySelector(".out-full"));
-    await settle(30);
-    const sheet = byLabel("Full output of Run tests")!;
-    expect(sheet).toBeTruthy();
+    await click(open);
+    const sheet = await until(viewer);
+    await until(() => sheet.querySelector(".out-text"));
     expect(sheet.querySelector(".out-text")!.textContent!.startsWith("line 1\nline 2\n")).toBe(true);
     expect(sheet.querySelector(".out-count")!.textContent).toBe("Showing first 20,000 of 400,000 chars");
     expect(sheet.querySelector(".notice")!.textContent).toBe(`Only the first ${text.length.toLocaleString("en-US")} of 400,000 chars of this output were kept.`);
@@ -216,6 +233,58 @@ describe("3 · Full output viewer", () => {
     await type(byLabel<HTMLInputElement>("Search the full output", sheet)!, "nothing-like-this");
     await settle(250);
     expect(sheet.querySelector(".out-search")!.textContent).toContain("No matches");
+  });
+
+  it("fetches the viewer on the press: the button says so and stays put, and takes focus back on Close and on Escape", async () => {
+    let arrive = () => {};
+    const fetched = new Promise<void>((r) => { arrive = r; });
+    vi.doMock(VIEWER, async () => { await fetched; return vi.importActual(VIEWER); });
+    const open = await spilled("all of it");
+    open.focus();
+    await click(open);
+    expect(open.textContent).toBe("Opening…");
+    expect(open.getAttribute("aria-busy")).toBe("true");
+    expect(open.disabled).toBe(false);
+    expect(viewer()).toBeNull();
+    await click(open); // a second press while it is on its way opens nothing more
+    arrive();
+    const sheet = await until(viewer);
+    expect(document.querySelectorAll('[role="dialog"]').length).toBe(1);
+    expect(root.querySelector(".out-full")).toBe(open);
+    expect(open.textContent).toBe("View full output");
+    expect(open.getAttribute("aria-busy")).toBe("false");
+    expect(sheet.contains(document.activeElement)).toBe(true);
+    expect((await until(() => sheet.querySelector(".out-text"))).textContent).toBe("all of it");
+    await click(btn("Close", sheet));
+    expect(viewer()).toBeNull();
+    expect(document.activeElement).toBe(open);
+    await click(open);
+    const again = await until(viewer);
+    expect(again.contains(document.activeElement)).toBe(true);
+    await key(document, "Escape");
+    expect(viewer()).toBeNull();
+    expect(document.activeElement).toBe(open);
+  });
+
+  it("says when the viewer could not be fetched, and the same button tries again", async () => {
+    vi.doMock(VIEWER, () => { throw new Error("offline"); });
+    const open = await spilled("all of it");
+    open.focus();
+    await click(open);
+    const alert = await until(() => root.querySelector('[role="alert"]'));
+    expect(alert.textContent).toBe("The full output could not be opened. Try again.");
+    expect(viewer()).toBeNull();
+    expect(root.querySelector(".out-full")).toBe(open);
+    expect(open.textContent).toBe("View full output");
+    expect(open.getAttribute("aria-busy")).toBe("false");
+    expect(document.activeElement).toBe(open);
+    vi.doUnmock(VIEWER);
+    await click(open);
+    const sheet = await until(viewer);
+    expect(root.querySelector('[role="alert"]')).toBeNull();
+    expect((await until(() => sheet.querySelector(".out-text"))).textContent).toBe("all of it");
+    await click(btn("Close", sheet));
+    expect(document.activeElement).toBe(open);
   });
 });
 

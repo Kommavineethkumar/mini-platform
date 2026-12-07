@@ -67,7 +67,11 @@ export function TableView(p: {
                 </td>
                 <td class="tv-c-status">
                   {p.canWrite
-                    ? <select class="inp sm tv-status" aria-label={`Status of ${t.title}`} value={t.column} onChange={(e) => p.onStatus(t, (e.target as HTMLSelectElement).value)}>
+                    ? <select class="inp sm tv-status" aria-label={`Status of ${t.title}`} value={t.column} onChange={(e) => {
+                        const next = e.currentTarget.value;
+                        e.currentTarget.value = t.column; // A selection is a request; keep showing the board's current status.
+                        p.onStatus(t, next);
+                      }}>
                         {p.columns.map((c) => <option value={c.id}>{c.name}</option>)}
                       </select>
                     : <span>{colName(t.column)}</span>}

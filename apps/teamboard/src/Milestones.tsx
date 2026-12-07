@@ -4,18 +4,9 @@ import { explain } from "./core";
 import type { Milestone, Task } from "./core";
 import type { BoardApi } from "./portal";
 import { isDay, milestoneProgress, orderMilestones, shortDay } from "./plan";
-import { focusOnMount } from "./parts";
+import { focusOnMount, ProgressMark } from "./parts";
 
-/** Done out of total, with a thin bar. The bar grows with `transform`, never with layout. */
-export function ProgressMark({ done, total }: { done: number; total: number }) {
-  const frac = total > 0 ? Math.min(1, done / total) : 0;
-  return (
-    <span class="ms-prog" role="img" aria-label={`${done} of ${total} tasks done`}>
-      <span class="num">{done}/{total}</span>
-      <span class="ms-bar" aria-hidden="true"><i style={{ transform: `scaleX(${frac})` }} /></span>
-    </span>
-  );
-}
+export { ProgressMark };
 
 /**
  * Milestones of the board, in one sheet: the list, and a form to add or change one. `focus` opens a milestone (or "new")

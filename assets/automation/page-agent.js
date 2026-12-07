@@ -42,6 +42,9 @@
  *   overlay(args)             -> {ok}  {cursor?:{x,y}, highlight?:ref, label?:string, frame?:"agent"|"person"|null,
  *                                clear?:true}. Drawn inside a closed shadow root, ignores pointer events, is
  *                                removed with the document (navigation) or by `clear`.
+ *   watch(leaseMs, event)     -> {ok, armed}  while a wait is pending: a MutationObserver (only while armed) that
+ *                                dispatches the DOM event `event` (a host secret) at most every 50 ms, coalesced;
+ *                                disarms after `leaseMs` (max 120000), by watch(0), or with the document.
  *   metrics()                 -> {ok, innerW,innerH, scrollW,scrollH, scrollX,scrollY, dpr, url, title, documentId}
  *
  * REFS   "<docTag>-<n>". `docTag` is random per document (per evaluation of this file). A ref whose tag is not
@@ -51,7 +54,7 @@
  *        one instance. A host that runs one instance per frame (CDP out-of-process frames) prefixes them.
  * NOTE   Written in plain ES2019 (no optional chaining) so every engine's oldest supported version runs it.
  */
-(function () {
+(() => {
   'use strict';
   if (typeof globalThis === 'undefined' || globalThis.__miniAutomation) return;
 
@@ -67,10 +70,10 @@
       var a = new Uint32Array(2);
       crypto.getRandomValues(a);
       s = a[0].toString(36) + a[1].toString(36);
-    } catch (e) {
+    } catch (_e) {
       s = Math.random().toString(36).slice(2) + Date.now().toString(36);
     }
-    return (s + 'xxxxx').slice(0, 5);
+    return (`${s}xxxxx`).slice(0, 5);
   }
   var TAG = randTag();
   var counter = 0;
@@ -84,25 +87,25 @@
   function weak(el) {
     try {
       if (typeof WeakRef === 'function') return new WeakRef(el);
-    } catch (e) { /* fall through */ }
-    return { deref: function () { return el; } };
+    } catch (_e) { /* fall through */ }
+    return { deref: () => el };
   }
   function fail(code, message) { return { ok: false, code: code, message: message }; }
   function norm(s) { return String(s == null ? '' : s).replace(/\s+/g, ' ').trim(); }
-  function clip(s, n) { s = String(s); return s.length > n ? s.slice(0, n - 1) + '…' : s; }
+  function clip(s, n) { s = String(s); return s.length > n ? `${s.slice(0, n - 1)}…` : s; }
   function lower(s) { return String(s || '').toLowerCase(); }
   function attr(el, n) { return el.getAttribute ? el.getAttribute(n) : null; }
   function hasAttr(el, n) { return el.hasAttribute ? el.hasAttribute(n) : false; }
   function tagOf(el) { return lower(el.localName || el.tagName); }
   function isEl(n) { return !!n && n.nodeType === 1; }
-  function safe(fn, fallback) { try { return fn(); } catch (e) { return fallback; } }
-  function win(el) { return (el && el.ownerDocument && el.ownerDocument.defaultView) || globalThis; }
+  function safe(fn, fallback) { try { return fn(); } catch (_e) { return fallback; } }
+  function win(el) { return (el?.ownerDocument?.defaultView) || globalThis; }
   function round1(n) { return Math.round(n * 10) / 10; }
 
   function newRef(el) {
     var r = refOf.get(el);
     if (r) return r;
-    r = TAG + '-' + (++counter);
+    r = `${TAG}-${++counter}`;
     refOf.set(el, r);
     byRef.set(r, weak(el));
     return r;
@@ -112,17 +115,17 @@
   function lookup(ref) {
     if (typeof ref !== 'string') return fail('bad_args', 'ref must be a string.');
     var m = /^([a-z0-9]{5})-(\d+)$/.exec(ref);
-    if (!m) return fail('not_found', 'No such ref: ' + clip(ref, 40) + '.');
+    if (!m) return fail('not_found', `No such ref: ${clip(ref, 40)}.`);
     if (m[1] !== TAG) return fail('stale_ref', 'The page changed since this ref was issued. Take a new snapshot.');
     var w = byRef.get(ref);
-    if (!w) return fail('not_found', 'No such ref: ' + ref + '.');
+    if (!w) return fail('not_found', `No such ref: ${ref}.`);
     var el = w.deref();
-    if (!el || !el.isConnected) return fail('stale_ref', 'That element is no longer on the page. Take a new snapshot.');
+    if (!el?.isConnected) return fail('stale_ref', 'That element is no longer on the page. Take a new snapshot.');
     return { ok: true, el: el };
   }
 
   // ------------------------------------------------------------------------------------ visibility
-  function styleOf(el) { return safe(function () { return win(el).getComputedStyle(el); }, null); }
+  function styleOf(el) { return safe(() => win(el).getComputedStyle(el), null); }
 
   /** True when the element and its whole subtree are not exposed (display:none, hidden, aria-hidden, inert). */
   function subtreeHidden(el) {
@@ -159,10 +162,10 @@
     'menuitemcheckbox menuitemradio meter navigation none note option paragraph presentation progressbar radio ' +
     'radiogroup region row rowgroup rowheader scrollbar search searchbox separator slider spinbutton status strong ' +
     'subscript superscript switch tab table tablist tabpanel term textbox time timer toolbar tooltip tree treegrid ' +
-    'treeitem').split(' ').forEach(function (r) { VALID_ROLES[r] = true; });
+    'treeitem').split(' ').forEach((r) => { VALID_ROLES[r] = true; });
   var NAME_FROM_CONTENT = {};
   ('button cell checkbox columnheader gridcell heading link menuitem menuitemcheckbox menuitemradio option radio ' +
-    'rowheader switch tab tooltip treeitem term').split(' ').forEach(function (r) { NAME_FROM_CONTENT[r] = true; });
+    'rowheader switch tab tooltip treeitem term').split(' ').forEach((r) => { NAME_FROM_CONTENT[r] = true; });
   var CHECKED_ROLES = { checkbox: 1, radio: 1, switch: 1, menuitemcheckbox: 1, menuitemradio: 1, option: 1, treeitem: 1 };
   var VALUE_ROLES = { textbox: 1, searchbox: 1, combobox: 1, slider: 1, spinbutton: 1, listbox: 0 };
 
@@ -247,9 +250,9 @@
   function idText(el, ids, seen) {
     var root = el.getRootNode ? el.getRootNode() : el.ownerDocument;
     var out = [];
-    ids.split(/\s+/).forEach(function (id) {
+    ids.split(/\s+/).forEach((id) => {
       if (!id) return;
-      var t = root && root.getElementById ? root.getElementById(id) : el.ownerDocument.getElementById(id);
+      var t = root?.getElementById ? root.getElementById(id) : el.ownerDocument.getElementById(id);
       if (t) {
         var s = nameFrom(t, true, seen, true);
         if (s) out.push(s);
@@ -260,12 +263,12 @@
 
   function labelsOf(el) {
     var out = [];
-    var labels = safe(function () { return el.labels; }, null);
-    if (labels && labels.length) {
+    var labels = safe(() => el.labels, null);
+    if (labels?.length) {
       for (var i = 0; i < labels.length; i++) out.push(nameFrom(labels[i], false, [], true));
     } else if (el.id) {
       var root = el.getRootNode ? el.getRootNode() : el.ownerDocument;
-      var all = safe(function () { return root.querySelectorAll('label[for]'); }, []);
+      var all = safe(() => root.querySelectorAll('label[for]'), []);
       for (var j = 0; j < all.length; j++) if (attr(all[j], 'for') === el.id) out.push(nameFrom(all[j], false, [], true));
       if (!out.length) {
         var p = el.closest ? el.closest('label') : null;
@@ -285,7 +288,7 @@
       else if (isEl(n)) {
         if (subtreeHidden(n)) continue;
         var s = nameFrom(n, true, seen, false);
-        if (s) out.push(' ' + s + ' ');
+        if (s) out.push(` ${s} `);
       }
     }
     return norm(out.join(''));
@@ -357,19 +360,19 @@
   function childNodesOf(el) {
     var t = tagOf(el);
     if (t === 'slot') {
-      var a = safe(function () { return el.assignedNodes({ flatten: true }); }, []);
-      if (a && a.length) return a;
+      const a = safe(() => el.assignedNodes({ flatten: true }), []);
+      if (a?.length) return a;
     }
     if (el.shadowRoot) return Array.prototype.slice.call(el.shadowRoot.childNodes);
     return Array.prototype.slice.call(el.childNodes);
   }
 
-  function frameDoc(iframe) { return safe(function () { return iframe.contentDocument || null; }, null); }
+  function frameDoc(iframe) { return safe(() => iframe.contentDocument || null, null); }
 
   function frameIdOf(iframe) {
     var id = frameIds.get(iframe);
     if (!id) {
-      id = 'f' + (++frameCounter);
+      id = `f${++frameCounter}`;
       frameIds.set(iframe, id);
       frameEls.set(id, weak(iframe));
     }
@@ -377,18 +380,18 @@
   }
 
   function originOf(urlStr) {
-    try { var o = new URL(urlStr).origin; return o === 'null' ? 'null' : o; } catch (e) { return 'null'; }
+    try { var o = new URL(urlStr).origin; return o === 'null' ? 'null' : o; } catch (_e) { return 'null'; }
   }
 
   function frameInfo(iframe, parentId, parentOrigin) {
     var d = frameDoc(iframe);
     var url, origin;
     if (d) {
-      url = safe(function () { return d.URL; }, '') || 'about:blank';
-      origin = safe(function () { return d.defaultView.origin; }, '') || originOf(url);
+      url = safe(() => d.URL, '') || 'about:blank';
+      origin = safe(() => d.defaultView.origin, '') || originOf(url);
       if (url === 'about:blank' || url === 'about:srcdoc') origin = parentOrigin;
     } else {
-      url = safe(function () { return iframe.src; }, '') || attr(iframe, 'src') || 'about:blank';
+      url = safe(() => iframe.src, '') || attr(iframe, 'src') || 'about:blank';
       origin = originOf(url);
     }
     var info = { frameId: frameIdOf(iframe), url: url, origin: origin, crossOrigin: !d || origin !== parentOrigin };
@@ -435,7 +438,7 @@
     var w = doc.defaultView;
     var guard = 0;
     while (w && w !== globalThis && guard++ < 16) {
-      var fe = safe(function () { return w.frameElement; }, null);
+      var fe = safe(() => w.frameElement, null);
       if (!fe) break;
       var r = fe.getBoundingClientRect();
       x += r.left + (fe.clientLeft || 0);
@@ -456,7 +459,7 @@
     var guard = 0;
     while (a && (tagOf(a) === 'iframe' || tagOf(a) === 'frame') && guard++ < 16) {
       var d = frameDoc(a);
-      if (!d || !d.activeElement) break;
+      if (!d?.activeElement) break;
       a = d.activeElement;
     }
     return a;
@@ -540,7 +543,7 @@
       node.level = parseInt(attr(el, 'aria-level'), 10) || undefined;
     }
     if (tagOf(el) === 'a' || tagOf(el) === 'area') {
-      var h = safe(function () { return el.href; }, '');
+      const h = safe(() => el.href, '');
       if (h) node.href = clip(h, 500);
     }
     var ph = attr(el, 'placeholder');
@@ -550,7 +553,7 @@
     return node;
   }
 
-  function overlayHost() { return overlayState && overlayState.host; }
+  function overlayHost() { return overlayState?.host; }
 
   var LEAF_ROLES = { textbox: 1, searchbox: 1, spinbutton: 1, slider: 1, img: 1, separator: 1, progressbar: 1, meter: 1, math: 1 };
   var textRefs = [];
@@ -564,8 +567,8 @@
     if (opts.frameId && opts.frameId !== 'f0') {
       listFrames(); // assigns ids
       var w = frameEls.get(String(opts.frameId));
-      var fe = w && w.deref();
-      if (!fe) return fail('not_found', 'No such frame: ' + clip(String(opts.frameId), 40) + '.');
+      var fe = w?.deref();
+      if (!fe) return fail('not_found', `No such frame: ${clip(String(opts.frameId), 40)}.`);
       rootDoc = frameDoc(fe);
       if (!rootDoc) return fail('unsupported', 'That frame is cross-origin; this engine cannot read inside it.');
     }
@@ -578,7 +581,7 @@
       var txt = norm(run);
       if (!txt) return;
       if (nodes.length >= max) { truncated = true; return; }
-      var ref = TAG + '-' + (++counter);
+      var ref = `${TAG}-${++counter}`;
       byRef.set(ref, weak(parentEl || rootDoc.documentElement));
       textRefs.push(ref);
       nodes.push({ ref: ref, role: 'text', name: clip(txt, MAX_NAME) });
@@ -618,7 +621,7 @@
       var mine = [];
       if (isFrame) {
         var d = frameDoc(n);
-        if (d && d.documentElement) visit(d.documentElement, mine, false);
+        if (d?.documentElement) visit(d.documentElement, mine, false);
       } else if (NAME_FROM_CONTENT[role]) {
         // The text is the name. Nested widgets (a link inside a heading, a button inside a cell) stay visible.
         var kids = childNodesOf(n);
@@ -633,8 +636,8 @@
     if (rootDoc.documentElement) visit(rootDoc.documentElement, top, false);
     return {
       ok: true,
-      url: rootDoc === document ? location.href : safe(function () { return rootDoc.URL; }, ''),
-      title: safe(function () { return rootDoc.title; }, '') || '',
+      url: rootDoc === document ? location.href : safe(() => rootDoc.URL, ''),
+      title: safe(() => rootDoc.title, '') || '',
       documentId: TAG,
       frames: listFrames(),
       nodes: nodes,
@@ -643,11 +646,11 @@
   }
 
   function snapshot(opts) {
-    try { return buildSnapshot(opts && typeof opts === 'object' ? opts : {}); } catch (e) { return fail('internal', 'snapshot failed: ' + (e && e.message)); }
+    try { return buildSnapshot(opts && typeof opts === 'object' ? opts : {}); } catch (e) { return fail('internal', `snapshot failed: ${e?.message}`); }
   }
 
   function frames() {
-    try { return { ok: true, frames: listFrames() }; } catch (e) { return fail('internal', String(e && e.message)); }
+    try { return { ok: true, frames: listFrames() }; } catch (e) { return fail('internal', String(e?.message)); }
   }
 
   // ------------------------------------------------------------------------------------ geometry
@@ -672,9 +675,9 @@
     return el;
   }
   function hitTest(el, c) {
-    var h = safe(function () { return deepElementFromPoint(c.cx, c.cy); }, null);
+    var h = safe(() => deepElementFromPoint(c.cx, c.cy), null);
     if (!h) return false;
-    return h === el || el.contains(h) || (h.contains && h.contains(el)) || (h.getRootNode && h.getRootNode() !== h.ownerDocument && h.getRootNode().host && el.contains(h.getRootNode().host));
+    return h === el || el.contains(h) || (h.contains?.(el)) || (h.getRootNode && h.getRootNode() !== h.ownerDocument && h.getRootNode().host && el.contains(h.getRootNode().host));
   }
   function rectResult(el) {
     var c = centerOf(el);
@@ -684,22 +687,22 @@
   function withEl(ref, fn) {
     var r = lookup(ref);
     if (!r.ok) return r;
-    try { return fn(r.el); } catch (e) { return fail('internal', String(e && e.message || e)); }
+    try { return fn(r.el); } catch (e) { return fail('internal', String(e?.message || e)); }
   }
 
   function scrollIntoView(ref) {
-    return withEl(ref, function (el) {
-      try { el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' }); } catch (e) { el.scrollIntoView(); }
+    return withEl(ref, (el) => {
+      try { el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' }); } catch (_e) { el.scrollIntoView(); }
       return rectResult(el);
     });
   }
   function rect(ref) { return withEl(ref, rectResult); }
   function resolve(ref) {
-    return withEl(ref, function (el) { var role = roleOf(el); return { ok: true, role: role, name: clip(nameFrom(el, false, []), MAX_NAME), tag: tagOf(el) }; });
+    return withEl(ref, (el) => { var role = roleOf(el); return { ok: true, role: role, name: clip(nameFrom(el, false, []), MAX_NAME), tag: tagOf(el) }; });
   }
   function focus(ref) {
-    return withEl(ref, function (el) {
-      try { el.focus({ preventScroll: true }); } catch (e) { el.focus(); }
+    return withEl(ref, (el) => {
+      try { el.focus({ preventScroll: true }); } catch (_e) { el.focus(); }
       return { ok: true, focused: el === activeDeep() || el.contains(activeDeep()) };
     });
   }
@@ -707,8 +710,8 @@
     var de = document.documentElement || {};
     return {
       ok: true, innerW: globalThis.innerWidth, innerH: globalThis.innerHeight,
-      scrollW: Math.max(de.scrollWidth || 0, (document.body && document.body.scrollWidth) || 0),
-      scrollH: Math.max(de.scrollHeight || 0, (document.body && document.body.scrollHeight) || 0),
+      scrollW: Math.max(de.scrollWidth || 0, (document.body?.scrollWidth) || 0),
+      scrollH: Math.max(de.scrollHeight || 0, (document.body?.scrollHeight) || 0),
       scrollX: globalThis.scrollX || 0, scrollY: globalThis.scrollY || 0, dpr: globalThis.devicePixelRatio || 1,
       url: location.href, title: document.title || '', documentId: TAG
     };
@@ -718,7 +721,7 @@
   function nativeSetter(el) {
     var proto = tagOf(el) === 'textarea' ? win(el).HTMLTextAreaElement.prototype : tagOf(el) === 'select' ? win(el).HTMLSelectElement.prototype : win(el).HTMLInputElement.prototype;
     var d = Object.getOwnPropertyDescriptor(proto, 'value');
-    return d && d.set;
+    return d?.set;
   }
   function setNativeValue(el, v) {
     var set = nativeSetter(el);
@@ -731,7 +734,7 @@
     init.bubbles = init.bubbles !== false;
     init.composed = true;
     if (type === 'input' || type === 'beforeinput') {
-      try { ev = new w.InputEvent(type, init); } catch (e) { ev = new w.Event(type, init); }
+      try { ev = new w.InputEvent(type, init); } catch (_e) { ev = new w.Event(type, init); }
     } else {
       ev = new w.Event(type, init);
     }
@@ -748,27 +751,27 @@
 
   function doFill(el, text, clear) {
     text = String(text == null ? '' : text);
-    if (el.disabled || el.readOnly) return fail('bad_args', 'That field is ' + (el.disabled ? 'disabled' : 'read-only') + '.');
-    try { el.focus({ preventScroll: true }); } catch (e) { /* ignore */ }
+    if (el.disabled || el.readOnly) return fail('bad_args', `That field is ${el.disabled ? 'disabled' : 'read-only'}.`);
+    try { el.focus({ preventScroll: true }); } catch (_e) { /* ignore */ }
     if (isTextField(el)) {
       var next = clear === false ? String(el.value || '') + text : text;
       var max = parseInt(attr(el, 'maxlength') || '', 10);
       if (max > 0 && next.length > max) next = next.slice(0, max);
       setNativeValue(el, next);
-      try { var n = el.value.length; el.setSelectionRange(n, n); } catch (e) { /* not supported by this type */ }
+      try { var n = el.value.length; el.setSelectionRange(n, n); } catch (_e) { /* not supported by this type */ }
       fire(el, 'input', { data: text, inputType: clear === false ? 'insertText' : 'insertReplacementText' });
       fire(el, 'change');
       return { ok: true, value: lower(attr(el, 'type')) === 'password' ? undefined : clip(el.value, MAX_VALUE) };
     }
     if (el.isContentEditable) {
-      var sel = win(el).getSelection && win(el).getSelection();
+      var sel = win(el).getSelection?.();
       if (clear !== false) {
-        try { win(el).document.execCommand('selectAll', false, null); } catch (e) { /* ignore */ }
-      } else if (sel && sel.rangeCount) {
-        try { sel.collapseToEnd(); } catch (e) { /* ignore */ }
+        try { win(el).document.execCommand('selectAll', false, null); } catch (_e) { /* ignore */ }
+      } else if (sel?.rangeCount) {
+        try { sel.collapseToEnd(); } catch (_e) { /* ignore */ }
       }
       var done = false;
-      try { done = win(el).document.execCommand('insertText', false, text); } catch (e) { done = false; }
+      try { done = win(el).document.execCommand('insertText', false, text); } catch (_e) { done = false; }
       if (!done) {
         el.textContent = clear === false ? (el.textContent || '') + text : text;
         fire(el, 'input', { data: text, inputType: 'insertText' });
@@ -777,7 +780,7 @@
     }
     return fail('bad_args', 'That element cannot be filled. Use click, select or check instead.');
   }
-  function fillFn(ref, text, clear) { return withEl(ref, function (el) { return doFill(el, text, clear); }); }
+  function fillFn(ref, text, clear) { return withEl(ref, (el) => doFill(el, text, clear)); }
 
   function doSelect(el, values) {
     if (tagOf(el) !== 'select') return fail('unsupported', 'Only a <select> can be set with select; click the options of a custom menu instead.');
@@ -787,23 +790,23 @@
     var picked = [];
     for (var i = 0; i < values.length; i++) {
       var want = String(values[i]);
-      var o = opts.filter(function (x) { return x.value === want; })[0] ||
-        opts.filter(function (x) { return norm(x.label || x.text) === norm(want); })[0] ||
-        opts.filter(function (x) { return lower(norm(x.label || x.text)) === lower(norm(want)); })[0];
-      if (!o) return fail('bad_args', 'No option matches "' + clip(want, 60) + '".');
-      if (o.disabled) return fail('bad_args', 'The option "' + clip(want, 60) + '" is disabled.');
+      var o = opts.filter((x) => x.value === want)[0] ||
+        opts.filter((x) => norm(x.label || x.text) === norm(want))[0] ||
+        opts.filter((x) => lower(norm(x.label || x.text)) === lower(norm(want)))[0];
+      if (!o) return fail('bad_args', `No option matches "${clip(want, 60)}".`);
+      if (o.disabled) return fail('bad_args', `The option "${clip(want, 60)}" is disabled.`);
       picked.push(o);
       if (!el.multiple) break;
     }
     if (!el.multiple && values.length > 1) return fail('bad_args', 'This menu allows one choice.');
-    if (el.multiple) opts.forEach(function (o) { o.selected = picked.indexOf(o) >= 0; });
+    if (el.multiple) opts.forEach((o) => { o.selected = picked.indexOf(o) >= 0; });
     else picked[0].selected = true, el.selectedIndex = opts.indexOf(picked[0]);
-    try { el.focus({ preventScroll: true }); } catch (e) { /* ignore */ }
+    try { el.focus({ preventScroll: true }); } catch (_e) { /* ignore */ }
     fire(el, 'input');
     fire(el, 'change');
-    return { ok: true, selected: picked.map(function (o) { return o.value; }) };
+    return { ok: true, selected: picked.map((o) => o.value) };
   }
-  function selectFn(ref, values) { return withEl(ref, function (el) { return doSelect(el, values); }); }
+  function selectFn(ref, values) { return withEl(ref, (el) => doSelect(el, values)); }
 
   function doSetChecked(el, on) {
     var role = roleOf(el);
@@ -822,12 +825,12 @@
     }
     return fail('bad_args', 'That element is not a checkbox, radio button or switch.');
   }
-  function setCheckedFn(ref, on) { return withEl(ref, function (el) { return doSetChecked(el, on); }); }
+  function setCheckedFn(ref, on) { return withEl(ref, (el) => doSetChecked(el, on)); }
 
   // ------------------------------------------------------------------------------------ untrusted input
   function modsOf(list) {
     var m = { ctrlKey: false, shiftKey: false, altKey: false, metaKey: false };
-    (list || []).forEach(function (x) {
+    (list || []).forEach((x) => {
       var k = lower(x);
       if (k === 'control' || k === 'ctrl') m.ctrlKey = true;
       else if (k === 'shift') m.shiftKey = true;
@@ -865,7 +868,7 @@
   }
   var FOCUSABLE = 'a[href],area[href],button,input:not([type=hidden]),select,textarea,summary,iframe,[tabindex],[contenteditable=""],[contenteditable="true"]';
   function isFocusable(el) {
-    if (!el.matches || !el.matches(FOCUSABLE)) return false;
+    if (!el.matches?.(FOCUSABLE)) return false;
     if (el.disabled) return false;
     var ti = attr(el, 'tabindex');
     if (ti != null && parseInt(ti, 10) < 0 && !el.matches('a[href],area[href],button,input,select,textarea,summary')) return true; // programmatically focusable
@@ -887,8 +890,8 @@
       var md = mouse(el, 'mousedown', x, y, { button: button, buttons: buttons, detail: i, mods: mods });
       if (md !== false || down !== false) {
         var f = focusableAncestor(el);
-        if (f) { try { f.focus({ preventScroll: true }); } catch (e) { /* ignore */ } }
-        else if (win(el).document.activeElement && win(el).document.activeElement !== win(el).document.body) { try { win(el).document.activeElement.blur(); } catch (e) { /* ignore */ } }
+        if (f) { try { f.focus({ preventScroll: true }); } catch (_e) { /* ignore */ } }
+        else if (win(el).document.activeElement && win(el).document.activeElement !== win(el).document.body) { try { win(el).document.activeElement.blur(); } catch (_e) { /* ignore */ } }
       }
       mouse(el, 'pointerup', x, y, { button: button, buttons: 0, detail: i, mods: mods });
       mouse(el, 'mouseup', x, y, { button: button, buttons: 0, detail: i, mods: mods });
@@ -926,14 +929,14 @@
     var parts = s.split('+');
     var key = parts.pop();
     if (key === '' && parts.length) { key = '+'; parts.pop(); }
-    var mods = parts.map(function (p) { var k = KEY_ALIASES[lower(p)]; return k && (k === 'Control' || k === 'Shift' || k === 'Alt' || k === 'Meta') ? k : null; });
-    if (mods.some(function (m) { return !m; })) return null;
+    var mods = parts.map((p) => { var k = KEY_ALIASES[lower(p)]; return k && (k === 'Control' || k === 'Shift' || k === 'Alt' || k === 'Meta') ? k : null; });
+    if (mods.some((m) => !m)) return null;
     var kk = KEY_ALIASES[lower(key)] || (key.length === 1 ? key : key);
     return { key: kk, mods: mods };
   }
   function codeOf(key) {
-    if (/^[a-z]$/i.test(key)) return 'Key' + key.toUpperCase();
-    if (/^[0-9]$/.test(key)) return 'Digit' + key;
+    if (/^[a-z]$/i.test(key)) return `Key${key.toUpperCase()}`;
+    if (/^[0-9]$/.test(key)) return `Digit${key}`;
     if (key === ' ') return 'Space';
     return key;
   }
@@ -954,7 +957,7 @@
     if (!el.dispatchEvent(before)) return;
     if (el.isContentEditable && !isTextField(el)) {
       var ok = false;
-      try { ok = win(el).document.execCommand('insertText', false, text); } catch (e) { ok = false; }
+      try { ok = win(el).document.execCommand('insertText', false, text); } catch (_e) { ok = false; }
       if (!ok) { el.textContent = (el.textContent || '') + text; fire(el, 'input', { data: text, inputType: 'insertText' }); }
       return;
     }
@@ -964,38 +967,38 @@
     try {
       var s = el.selectionStart, e = el.selectionEnd;
       if (s != null && e != null) { el.setRangeText(text, s, e, 'end'); done = true; }
-    } catch (err) { done = false; }
+    } catch (_err) { done = false; }
     if (!done) setNativeValue(el, String(el.value || '') + text);
     fire(el, 'input', { data: text, inputType: 'insertText' });
   }
   function deleteBack(el, forward) {
     if (!isEditable(el)) return;
     if (el.isContentEditable && !isTextField(el)) {
-      try { win(el).document.execCommand(forward ? 'forwardDelete' : 'delete', false, null); } catch (e) { /* ignore */ }
+      try { win(el).document.execCommand(forward ? 'forwardDelete' : 'delete', false, null); } catch (_e) { /* ignore */ }
       return;
     }
     var s = el.selectionStart, e = el.selectionEnd;
     if (s == null) { setNativeValue(el, String(el.value || '').slice(0, -1)); fire(el, 'input', { inputType: 'deleteContentBackward' }); return; }
     if (s === e) { if (forward) e = Math.min(e + 1, el.value.length); else s = Math.max(s - 1, 0); }
     if (s === e) return;
-    try { el.setRangeText('', s, e, 'end'); } catch (err) { setNativeValue(el, el.value.slice(0, s) + el.value.slice(e)); }
+    try { el.setRangeText('', s, e, 'end'); } catch (_err) { setNativeValue(el, el.value.slice(0, s) + el.value.slice(e)); }
     fire(el, 'input', { inputType: forward ? 'deleteContentForward' : 'deleteContentBackward' });
   }
   function focusOrder(doc) {
-    var list = Array.prototype.slice.call(doc.querySelectorAll(FOCUSABLE)).filter(function (e) {
+    var list = Array.prototype.slice.call(doc.querySelectorAll(FOCUSABLE)).filter((e) => {
       if (e.disabled || e.hidden) return false;
       var ti = attr(e, 'tabindex');
       if (ti != null && parseInt(ti, 10) < 0) return false;
       var cs = styleOf(e);
       return !(cs && (cs.display === 'none' || cs.visibility === 'hidden'));
     });
-    var pos = list.filter(function (e) { return parseInt(attr(e, 'tabindex') || '0', 10) > 0; }).sort(function (a, b) { return parseInt(attr(a, 'tabindex'), 10) - parseInt(attr(b, 'tabindex'), 10); });
-    var zero = list.filter(function (e) { return !(parseInt(attr(e, 'tabindex') || '0', 10) > 0); });
+    var pos = list.filter((e) => parseInt(attr(e, 'tabindex') || '0', 10) > 0).sort((a, b) => parseInt(attr(a, 'tabindex'), 10) - parseInt(attr(b, 'tabindex'), 10));
+    var zero = list.filter((e) => !(parseInt(attr(e, 'tabindex') || '0', 10) > 0));
     return pos.concat(zero);
   }
   function pressKey(target, chord) {
     var c = parseChord(chord);
-    if (!c) return fail('bad_args', 'Unknown key "' + clip(String(chord), 40) + '". Use a key name such as Enter, Tab or Control+a.');
+    if (!c) return fail('bad_args', `Unknown key "${clip(String(chord), 40)}". Use a key name such as Enter, Tab or Control+a.`);
     var mods = modsOf(c.mods);
     var key = c.key;
     var isMod = key === 'Control' || key === 'Shift' || key === 'Alt' || key === 'Meta';
@@ -1015,7 +1018,7 @@
     var tg = tagOf(t);
     if (printable) { insertText(t, key); return; }
     if (mods.ctrlKey || mods.metaKey) {
-      if (lower(key) === 'a' && isTextField(t)) { try { t.select(); } catch (e) { /* ignore */ } }
+      if (lower(key) === 'a' && isTextField(t)) { try { t.select(); } catch (_e) { /* ignore */ } }
       return;
     }
     if (key === 'Backspace') deleteBack(t, false);
@@ -1038,7 +1041,7 @@
       if (!order.length) return;
       var i = order.indexOf(t);
       var n = mods.shiftKey ? (i <= 0 ? order.length - 1 : i - 1) : (i + 1) % order.length;
-      try { order[n].focus(); } catch (e) { /* ignore */ }
+      try { order[n].focus(); } catch (_e) { /* ignore */ }
     } else if (key === 'Escape') {
       if (tg === 'dialog' && t.open && t.close) t.close();
     }
@@ -1062,12 +1065,12 @@
       if (!r.ok) return r;
       var c = centerOf(r.el);
       if (!inViewportNow(c)) {
-        try { r.el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' }); } catch (e) { r.el.scrollIntoView(); }
+        try { r.el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' }); } catch (_e) { r.el.scrollIntoView(); }
         c = centerOf(r.el);
       }
       return { ok: true, el: r.el, x: c.cx, y: c.cy };
     }
-    if (args && args.point && isFinite(args.point.x) && isFinite(args.point.y)) {
+    if (args?.point && isFinite(args.point.x) && isFinite(args.point.y)) {
       var el = deepElementFromPoint(args.point.x, args.point.y);
       if (!el) return fail('not_found', 'Nothing is at that point.');
       return { ok: true, el: el, x: args.point.x, y: args.point.y };
@@ -1090,7 +1093,7 @@
         }
         case 'focus': {
           t = targetOf(args); if (!t.ok) return t;
-          try { t.el.focus({ preventScroll: true }); } catch (e) { t.el.focus(); }
+          try { t.el.focus({ preventScroll: true }); } catch (_e) { t.el.focus(); }
           return { ok: true, trusted: false };
         }
         case 'fill': {
@@ -1113,7 +1116,7 @@
           var tgt = isEditable(el) ? el : (activeDeep() || el);
           if (args.clear === true && isEditable(tgt)) {
             if (isTextField(tgt)) { setNativeValue(tgt, ''); fire(tgt, 'input', { inputType: 'deleteContentBackward' }); }
-            else { try { win(tgt).document.execCommand('selectAll', false, null); win(tgt).document.execCommand('delete', false, null); } catch (e) { /* ignore */ } }
+            else { try { win(tgt).document.execCommand('selectAll', false, null); win(tgt).document.execCommand('delete', false, null); } catch (_e) { /* ignore */ } }
           }
           var chars = Array.from(args.text);
           for (var i = 0; i < chars.length; i++) {
@@ -1130,7 +1133,7 @@
         }
         case 'press': {
           var pt = null;
-          if (args.ref != null) { var pr = lookup(args.ref); if (!pr.ok) return pr; pt = pr.el; try { pt.focus({ preventScroll: true }); } catch (e) { /* ignore */ } }
+          if (args.ref != null) { var pr = lookup(args.ref); if (!pr.ok) return pr; pt = pr.el; try { pt.focus({ preventScroll: true }); } catch (_e) { /* ignore */ } }
           var chord = args.key;
           if (mods.ctrlKey || mods.shiftKey || mods.altKey || mods.metaKey) {
             var names = [];
@@ -1138,7 +1141,7 @@
             if (mods.altKey) names.push('Alt');
             if (mods.shiftKey) names.push('Shift');
             if (mods.metaKey) names.push('Meta');
-            chord = names.join('+') + '+' + chord;
+            chord = `${names.join('+')}+${chord}`;
           }
           return pressKey(pt, chord);
         }
@@ -1149,7 +1152,7 @@
           return out.ok ? { ok: true, trusted: false } : out;
         }
         case 'check': case 'uncheck': {
-          if (args.ref == null) return fail('bad_args', action + ' needs a ref.');
+          if (args.ref == null) return fail('bad_args', `${action} needs a ref.`);
           var rc = lookup(args.ref); if (!rc.ok) return rc;
           var oc = doSetChecked(rc.el, action === 'check');
           return oc.ok ? { ok: true, trusted: false } : oc;
@@ -1170,17 +1173,17 @@
         case 'drag': {
           t = targetOf(args); if (!t.ok) return t;
           var dest = args.to ? targetOf(args.to) : null;
-          if (!dest || !dest.ok) return dest || fail('bad_args', 'drag needs a `to` target.');
+          if (!dest?.ok) return dest || fail('bad_args', 'drag needs a `to` target.');
           var a = localPoint(t.el, t.x, t.y), b = localPoint(dest.el, dest.x, dest.y);
           mouse(t.el, 'pointerdown', a.x, a.y, { button: 0, buttons: 1, mods: mods });
           mouse(t.el, 'mousedown', a.x, a.y, { button: 0, buttons: 1, mods: mods });
           var dt = null;
-          try { dt = new (win(t.el).DataTransfer)(); } catch (e) { dt = null; }
-          var dnd = function (el, type, p) {
+          try { dt = new (win(t.el).DataTransfer)(); } catch (_e) { dt = null; }
+          var dnd = (el, type, p) => {
             var ev = new (win(el).DragEvent || win(el).MouseEvent)(type, { bubbles: true, cancelable: true, composed: true, clientX: p.x, clientY: p.y, dataTransfer: dt, view: win(el) });
             return el.dispatchEvent(ev);
           };
-          if (win(t.el).DragEvent && t.el.closest && t.el.closest('[draggable=true]')) {
+          if (win(t.el).DragEvent && t.el.closest?.('[draggable=true]')) {
             dnd(t.el, 'dragstart', a); dnd(t.el, 'drag', a);
             dnd(dest.el, 'dragenter', b); dnd(dest.el, 'dragover', b); dnd(dest.el, 'drop', b); dnd(t.el, 'dragend', b);
           }
@@ -1191,17 +1194,17 @@
           return { ok: true, trusted: false };
         }
         default:
-          return fail('bad_args', 'Unknown input action "' + clip(String(action), 40) + '".');
+          return fail('bad_args', `Unknown input action "${clip(String(action), 40)}".`);
       }
     } catch (e) {
-      return fail('internal', String(e && e.message || e));
+      return fail('internal', String(e?.message || e));
     }
   }
 
   // ------------------------------------------------------------------------------------ overlay
   var SVG_NS = 'http://www.w3.org/2000/svg';
   function ensureOverlay() {
-    if (overlayState && overlayState.host.isConnected) return overlayState;
+    if (overlayState?.host.isConnected) return overlayState;
     var root = document.documentElement;
     if (!root) return null;
     var host = document.createElement('div');
@@ -1231,12 +1234,12 @@
   }
   function placeHighlight() {
     var s = overlayState;
-    if (!s || !s.ref) return;
+    if (!s?.ref) return;
     var r = lookup(s.ref);
     if (!r.ok) { s.hl.style.display = 'none'; return; }
     var b = boundsOf(r.el);
     s.hl.style.display = 'block';
-    s.hl.style.left = b.x + 'px'; s.hl.style.top = b.y + 'px'; s.hl.style.width = b.w + 'px'; s.hl.style.height = b.h + 'px';
+    s.hl.style.left = `${b.x}px`; s.hl.style.top = `${b.y}px`; s.hl.style.width = `${b.w}px`; s.hl.style.height = `${b.h}px`;
     s.lb.className = b.y < 28 ? 'lb low' : 'lb';
   }
   function onViewChange() { placeHighlight(); }
@@ -1247,7 +1250,7 @@
       globalThis.removeEventListener('scroll', onViewChange, true);
       globalThis.removeEventListener('resize', onViewChange, true);
     }
-    try { s.host.remove(); } catch (e) { /* ignore */ }
+    try { s.host.remove(); } catch (_e) { /* ignore */ }
     overlayState = null;
   }
   function overlay(args) {
@@ -1258,8 +1261,8 @@
       if (!s) return fail('unsupported', 'The page has no document to draw on yet.');
       if (args.cursor && isFinite(args.cursor.x) && isFinite(args.cursor.y)) {
         s.cu.style.display = 'block';
-        s.cu.style.left = (args.cursor.x - 3) + 'px';
-        s.cu.style.top = (args.cursor.y - 2) + 'px';
+        s.cu.style.left = `${args.cursor.x - 3}px`;
+        s.cu.style.top = `${args.cursor.y - 2}px`;
       } else if (args.cursor === null) {
         s.cu.style.display = 'none';
       }
@@ -1283,11 +1286,78 @@
         s.lb.textContent = clip(args.label, 80);
         s.lb.style.display = s.lb.textContent ? 'block' : 'none';
       }
-      if (args.frame === 'agent' || args.frame === 'person') s.fr.className = 'fr ' + args.frame;
+      if (args.frame === 'agent' || args.frame === 'person') s.fr.className = `fr ${args.frame}`;
       else if (args.frame === null) s.fr.className = 'fr';
       return { ok: true };
     } catch (e) {
-      return fail('internal', String(e && e.message || e));
+      return fail('internal', String(e?.message || e));
+    }
+  }
+
+  // ------------------------------------------------------------------------------------ watch
+  // The change signal of a pending wait: a MutationObserver that exists only while armed. Its notice is a DOM event
+  // whose name is a per-launch secret the host passes in; page-hooks.js (page world) forwards it over the
+  // nonce-checked channel. The first change of a quiet stretch goes at once, later ones within WATCH_GAP_MS are
+  // coalesced into one trailing notice. The lease disarms it by itself when the host never does.
+  var WATCH_GAP_MS = 50;
+  var WATCH_MAX_MS = 120000;
+  // Attributes that can show, hide or relabel content; others (data-*, most of ARIA) churn without changing what a
+  // wait looks for.
+  var WATCH_ATTRS = ['class', 'style', 'hidden', 'open', 'disabled', 'value', 'checked', 'selected', 'aria-hidden', 'aria-expanded', 'aria-busy', 'aria-label'];
+  var watchState = null;
+
+  function unwatch() {
+    var s = watchState;
+    if (!s) return;
+    watchState = null;
+    try { s.mo.disconnect(); } catch (_e) { /* ignore */ }
+    clearTimeout(s.timer);
+    clearTimeout(s.lease);
+  }
+  // Records of the agent's own overlay (its host element; its closed shadow root is not observed at all).
+  function ownRecord(r) {
+    var host = overlayHost();
+    if (!host) return false;
+    if (r.target === host) return true;
+    var moved = Array.prototype.slice.call(r.addedNodes || []).concat(Array.prototype.slice.call(r.removedNodes || []));
+    return moved.length > 0 && moved.every((n) => n === host);
+  }
+  function notify(s) {
+    s.timer = 0;
+    s.sent = Date.now();
+    try { globalThis.dispatchEvent(new Event(s.event)); } catch (_e) { /* ignore */ }
+  }
+  function onMutations(records) {
+    var s = watchState;
+    if (!s || s.timer) return;
+    var mine = true;
+    for (let i = 0; i < records.length; i++) if (!ownRecord(records[i])) { mine = false; break; }
+    if (mine) return;
+    var wait = s.sent + WATCH_GAP_MS - Date.now();
+    if (wait <= 0) notify(s);
+    else s.timer = setTimeout(() => { if (watchState === s) notify(s); }, wait);
+  }
+  /** watch(leaseMs, event): arm (or extend) the observer for `leaseMs`; watch(0) disarms. -> {ok, armed} */
+  function watch(leaseMs, event) {
+    try {
+      if (!leaseMs) { unwatch(); return { ok: true, armed: false }; }
+      if (typeof leaseMs !== 'number' || !(leaseMs > 0) || typeof event !== 'string' || !event || event.length > 200) {
+        return fail('bad_args', 'watch takes a lease in ms and an event name.');
+      }
+      var doc = globalThis.document;
+      if (!doc || typeof MutationObserver !== 'function') return fail('unsupported', 'This document cannot be watched.');
+      if (watchState && watchState.event !== event) unwatch();
+      if (!watchState) {
+        var mo = new MutationObserver(onMutations);
+        mo.observe(doc, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: WATCH_ATTRS });
+        watchState = { mo: mo, event: event, timer: 0, lease: 0, sent: 0 };
+      }
+      clearTimeout(watchState.lease);
+      watchState.lease = setTimeout(unwatch, Math.min(leaseMs, WATCH_MAX_MS));
+      return { ok: true, armed: true };
+    } catch (e) {
+      unwatch();
+      return fail('internal', String(e?.message || e));
     }
   }
 
@@ -1305,11 +1375,12 @@
     setChecked: setCheckedFn,
     scriptInput: scriptInput,
     overlay: overlay,
+    watch: watch,
     metrics: metrics
   };
   try {
     Object.defineProperty(globalThis, '__miniAutomation', { value: Object.freeze(api), writable: false, configurable: false, enumerable: false });
-  } catch (e) {
+  } catch (_e) {
     globalThis.__miniAutomation = api;
   }
 })();

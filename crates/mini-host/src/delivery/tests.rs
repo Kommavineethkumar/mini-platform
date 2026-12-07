@@ -432,7 +432,7 @@ async fn a_shown_notification_is_announced_with_its_route_and_raises_nothing_mor
     .await
     .expect("it is announced");
     assert_eq!(announced.app_id, None, "not addressed to an app (ws::visible keeps it to user callers)");
-    let p = Value::Object(announced.payload);
+    let p = Value::Object(announced.payload.clone());
     assert_eq!(p["id"], json!(shown.id));
     assert_eq!((p["title"].clone(), p["body"].clone()), (json!(shown.title), json!(shown.body)));
     assert_eq!((p["urgent"].clone(), p["count"].clone(), p["group"].clone()), (json!(false), json!(1), json!(shown.group)));
@@ -474,7 +474,7 @@ fn delivered_toast() -> Event {
 }
 
 /// The `notification.shown` events on `events` so far.
-fn announced(events: &mut broadcast::Receiver<Event>) -> Vec<Event> {
+fn announced(events: &mut broadcast::Receiver<Arc<Event>>) -> Vec<Arc<Event>> {
     std::iter::from_fn(|| events.try_recv().ok()).filter(|e| e.kind == SHOWN_EVENT).collect()
 }
 
@@ -602,4 +602,45 @@ fn a_headless_host_with_no_reader_does_nothing() {
     assert!(d.inner().waiting.is_empty(), "nothing waits");
     d.tick_at(now_ms() + SETTLE_MS);
     assert!(announced(&mut events).is_empty());
+}
+
+#[test]
+fn the_runtime_has_no_timer_until_something_waits_and_a_reader_or_sink_decides() {
+    let (_dir, d) = delivery_on("server");
+    assert_eq!(d.next_wake(), None, "idle: no timer");
+    d.handle_event(&delivered_toast());
+    assert_eq!(d.next_wake(), None, "nothing decides: nothing waits, no timer");
+    let reader = d.remote_reader();
+    let before = now_ms();
+    d.handle_event(&delivered_toast());
+    let at = d.next_wake().expect("a remote reader alone arms the timer (headless relay hosts deliver)");
+    assert!(at >= before + SETTLE_MS && at <= now_ms() + SETTLE_MS, "exactly when the candidate settles");
+    d.tick_at(at);
+    assert_eq!(d.next_wake(), None, "settled: back to no timer");
+    drop(reader);
+}
+
+#[test]
+fn a_held_live_update_arms_the_timer_for_its_release() {
+    let mut e = Engine::new();
+    assert_eq!(e.next_flush_at(), None);
+    shown(e.decide(&approval("1", 1), &on(), &away(T0)));
+    assert_eq!(e.next_flush_at(), None, "shown, nothing held");
+    assert_eq!(e.decide(&approval("2", 2), &on(), &away(T0 + 2_000)), Decision::Hold);
+    let at = e.next_flush_at().expect("held: the runtime must wake for it even if nothing else arrives");
+    assert_eq!(at, T0 + MIN_UPDATE_GAP_MS, "one gap after the last shown update");
+    assert!(e.flush(&on(), &away(at - 1)).is_empty());
+    assert_eq!(e.flush(&on(), &away(at)).len(), 1, "flush releases it exactly then");
+    assert_eq!(e.next_flush_at(), None);
+}
+
+#[tokio::test]
+async fn attaching_a_sink_or_reader_wakes_the_runtime() {
+    let (_dir, d) = delivery_on("server");
+    let wait = || tokio::time::timeout(std::time::Duration::from_millis(200), d.core.wake.notified());
+    assert!(wait().await.is_err(), "idle");
+    let _rx = d.subscribe();
+    assert!(wait().await.is_ok(), "subscribe pokes");
+    let _reader = d.remote_reader();
+    assert!(wait().await.is_ok(), "a remote reader pokes");
 }

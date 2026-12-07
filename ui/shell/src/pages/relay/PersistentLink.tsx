@@ -1,7 +1,6 @@
-import { useEffect } from "preact/hooks";
 import { Button, ErrorNote, Pill, Section, Toggle } from "@mini/kit";
 import { api } from "../../api/client";
-import { useAction, useLoad } from "../common/hooks";
+import { useAction, useLoad, useVisiblePoll } from "../common/hooks";
 import { Code } from "../common/ui";
 import { linkStatus } from "./model";
 
@@ -12,11 +11,7 @@ export function RelayPersistentLink({ relayRunning, disabled, toast }: { relayRu
   const data = load.data;
   const enabled = !!data?.enabled;
   // Follow publishing → published while the link is on; stop entirely when it is off.
-  useEffect(() => {
-    if (!enabled) return;
-    const timer = setInterval(() => void load.reload(), 3000);
-    return () => clearInterval(timer);
-  }, [enabled, load.reload]);
+  useVisiblePoll(load.reload, 3000, enabled);
   // A remote session or an older host has no link endpoint: show nothing rather than an error.
   if (!data) return null;
   const status = linkStatus(data, relayRunning);

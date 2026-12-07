@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "preact/hooks";
 import { api, HostError } from "../../api/client";
 import { eventTaps } from "../../state/store";
-import { useLoad } from "../common/hooks";
+import { useLoad, useVisiblePoll } from "../common/hooks";
 import type { RelaySnapshot } from "./model";
 
 const ACTIVE_POLL_MS = 2000;
@@ -11,7 +11,7 @@ const ACTIVE_POLL_MS = 2000;
  * stopped permanently after a remote/unsupported shell refuses management.
  * Callers like the ambient TopBand pass a longer `idlePollMs` when Relay is `stopped`.
  */
-export function useRelayStatus(paused = false, opts?: { idlePollMs?: number }) {
+export function useRelayStatus(paused = false, opts?: { activePollMs?: number; idlePollMs?: number }) {
   // A refusal must block requests immediately, including a resume before the next render.
   const refused = useRef(false);
   const request = useRef<Promise<RelaySnapshot> | null>(null);
@@ -26,7 +26,8 @@ export function useRelayStatus(paused = false, opts?: { idlePollMs?: number }) {
   }, [paused]);
   const unavailable = refused.current;
   const idleStopped = !load.error && load.data?.status.state === "stopped";
-  const pollMs = idleStopped ? (opts?.idlePollMs ?? ACTIVE_POLL_MS) : ACTIVE_POLL_MS;
+  const activeMs = opts?.activePollMs ?? ACTIVE_POLL_MS;
+  const pollMs = idleStopped ? (opts?.idlePollMs ?? activeMs) : activeMs;
   useEffect(() => {
     if (paused || unavailable) return;
     const tap = (ev: { type?: string }) => {
@@ -37,16 +38,7 @@ export function useRelayStatus(paused = false, opts?: { idlePollMs?: number }) {
     eventTaps.add(tap);
     return () => { eventTaps.delete(tap); };
   }, [paused, unavailable, load.reload]);
-  useEffect(() => {
-    if (paused || unavailable || load.loading) return;
-    let live = true;
-    let timer: ReturnType<typeof setTimeout>;
-    const poll = async () => {
-      await load.reload();
-      if (live) timer = setTimeout(poll, pollMs);
-    };
-    timer = setTimeout(poll, pollMs);
-    return () => { live = false; clearTimeout(timer); };
-  }, [paused, unavailable, load.loading, load.reload, pollMs]);
+  // Serial, and only while the window can be seen; the WebSocket wakeup above covers changes in between.
+  useVisiblePoll(load.reload, pollMs, !paused && !unavailable && !load.loading);
   return { ...load, unavailable };
 }

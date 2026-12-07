@@ -410,7 +410,25 @@ fn draft(tx: &mut dyn Tx, user: &User, work_order_id: &str, input: GrantIn, now:
     Ok((g, p))
 }
 
-fn status(tx: &mut dyn Tx, p: &Parties, g: &Grant, now: i64) -> MiniResult<Status> {
+#[derive(Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum SourceState {
+    Shared,
+    Revoked,
+    Expired,
+    Unavailable,
+}
+
+fn source_state(tx: &mut dyn Tx, g: &Grant, now: i64) -> MiniResult<SourceState> {
+    Ok(match tx.snapshot_lifecycle_dates(&g.source.snapshot_id)? {
+        Some((_, Some(_))) => SourceState::Revoked,
+        Some((expires, None)) if expires <= now => SourceState::Expired,
+        Some(_) => SourceState::Shared,
+        None => SourceState::Unavailable,
+    })
+}
+
+fn status(tx: &mut dyn Tx, p: &Parties, g: &Grant, now: i64, source: SourceState) -> MiniResult<Status> {
     if g.state == State::Revoked {
         return Ok(Status::Revoked);
     }
@@ -420,7 +438,7 @@ fn status(tx: &mut dyn Tx, p: &Parties, g: &Grant, now: i64) -> MiniResult<Statu
     if !workable(p.order.status) {
         return Ok(Status::Closed);
     }
-    if !tx.snapshot_by_id(&g.source.snapshot_id)?.is_some_and(|s| snapshots::live(&s, now)) {
+    if source != SourceState::Shared {
         return Ok(Status::SourceGone);
     }
     let lender_still_there = match tx.user_by_id(&g.granted_by)? {
@@ -453,9 +471,20 @@ fn recall(g: &Grant) -> Value {
     json!({"possible": g.read_count == 0, "note": note})
 }
 
+fn retention_view(stored: bool, source: SourceState, status: Status) -> Value {
+    json!({
+        "sourceState": source,
+        "excerptRead": if status == Status::Active { "grant_scoped" } else { "unavailable" },
+        "grantRecordRetained": stored,
+        "priorReadsCanBeRecalled": false,
+        "derivedCopiesTracked": false
+    })
+}
+
 fn view(tx: &mut dyn Tx, user: &User, p: &Parties, g: &Grant, updated_at: i64, now: i64) -> MiniResult<Value> {
     let stored = !g.id.is_empty();
-    let status = status(tx, p, g, now)?;
+    let source = source_state(tx, g, now)?;
+    let status = status(tx, p, g, now, source)?;
     let owner = g.granted_by == user.id;
     let mut recent = Vec::with_capacity(g.reads.len());
     for r in &g.reads {
@@ -465,8 +494,13 @@ fn view(tx: &mut dyn Tx, user: &User, p: &Parties, g: &Grant, updated_at: i64, n
         Some(r) => json!({"at": r.at, "by": person(tx, &r.by)?, "reason": r.reason}),
         None => Value::Null,
     };
-    // Only the lender sees the text here. The borrowing team gets it from a read, which is checked and recorded.
-    let evidence = if owner { json!({"content": g.excerpt, "modelContext": model_context(g, &p.lender.name)}) } else { Value::Null };
+    // An inactive grant is a lifecycle record, not a way to reopen its old excerpt. Active
+    // borrowers must use the checked, audited read; only the original lender gets this preview.
+    let evidence = if owner && status == Status::Active {
+        json!({"content": g.excerpt, "modelContext": model_context(g, &p.lender.name)})
+    } else {
+        Value::Null
+    };
     Ok(json!({
         "id": if stored { json!(g.id) } else { Value::Null },
         "workOrderId": g.work_order_id,
@@ -487,6 +521,7 @@ fn view(tx: &mut dyn Tx, user: &User, p: &Parties, g: &Grant, updated_at: i64, n
         "revoked": revoked,
         "reads": {"count": g.read_count, "firstAt": g.first_read_at, "recent": recent},
         "recall": recall(g),
+        "retention": retention_view(stored, source, status),
         // What the Portal checks on every read, and what it has no way to check.
         "enforced": {"reader": true, "run": true, "expiry": true, "revocation": true, "recallAfterRead": false, "derivedOutput": false},
         "evidence": evidence,
@@ -496,6 +531,36 @@ fn view(tx: &mut dyn Tx, user: &User, p: &Parties, g: &Grant, updated_at: i64, n
             "revoke": stored && g.state == State::Active && (owner || p.leads_lender),
         },
     }))
+}
+
+/// Add lifecycle metadata only. Reading the timeline does not read an excerpt or increase its use count.
+pub(super) fn append_timeline(
+    tx: &mut dyn Tx, user: &User, work_order_id: &str, events: &mut Vec<super::work_orders::timeline::Event>,
+) -> MiniResult<usize> {
+    use super::work_orders::timeline::{Event, Source};
+    let order = order_for(tx, user, work_order_id)?;
+    let mut retained = 0;
+    for row in tx.evidence_grants_for_work_order(&order.id)? {
+        let grant = decode(&row)?;
+        let party = Parties::of(tx, user, order.clone(), &grant.lender_workspace_id, &grant.borrower_workspace_id)?;
+        if !party.sees_lender && !party.sees_borrower { continue; }
+        retained += 1;
+        let mut record = |at, step, actor, phase| events.push(Event {
+            at, source: Source::EvidenceGrant, record: grant.id.clone(), actor, step,
+            sequence: 0, revision: None, phase, certainty: "recorded", state: None,
+        });
+        record(grant.granted_at, "evidence_granted", Some(grant.granted_by.clone()), 0);
+        if let Some(at) = grant.first_read_at {
+            // If a grant's older reads were trimmed, don't attribute the first read to a later reader.
+            let actor = (grant.read_count == grant.reads.len() as u64)
+                .then(|| grant.reads.first().filter(|reading| reading.at == at).map(|reading| reading.by.clone())).flatten();
+            record(at, "first_evidence_read", actor, 1);
+        }
+        if let Some(revocation) = grant.revoked {
+            record(revocation.at, "evidence_revoked", Some(revocation.by), 2);
+        }
+    }
+    Ok(retained)
 }
 
 /// `GET /work-orders/{id}/evidence-grants` - every grant made on the order, newest first.
@@ -511,10 +576,105 @@ pub fn list(tx: &mut dyn Tx, user: &User, work_order_id: &str) -> MiniResult<Val
     Ok(json!({"grants": out}))
 }
 
+fn report_reference_terms(g: &Grant, order: &str, borrower: &str, run: &str) -> bool {
+    g.work_order_id == order && g.borrower_workspace_id == borrower && g.run_id == run && g.share_back && g.read_count > 0
+}
+
+pub(super) fn report_reference_choices(
+    tx: &mut dyn Tx, user: &User, order: &WorkOrderRow, borrower: &str, run: &str, now: i64,
+) -> MiniResult<Vec<Value>> {
+    let mut choices = Vec::new();
+    for row in tx.evidence_grants_for_work_order(&order.id)? {
+        let g = decode(&row)?;
+        if !report_reference_terms(&g, &order.id, borrower, run) { continue; }
+        let parties = Parties::of(tx, user, order.clone(), &g.lender_workspace_id, &g.borrower_workspace_id)?;
+        if !parties.writes_borrower { continue; }
+        let source = source_state(tx, &g, now)?;
+        if status(tx, &parties, &g, now, source)? == Status::Active {
+            choices.push(json!({"id":g.id,"sourceTitle":g.source.title,"expiresAt":g.expires_at}));
+        }
+    }
+    Ok(choices)
+}
+
+/// Recording a reference cannot open the grant or extend its term. It is a declared report
+/// reference for a grant that actually has a prior checked read, not proof the model used it.
+pub(super) fn validate_report_reference(
+    tx: &mut dyn Tx, user: &User, order: &str, borrower: &str, id: &str, run: &str, now: i64,
+) -> MiniResult<()> {
+    let unavailable = || conflict("A cited grant is no longer available for this report. Review the evidence references and submit again.");
+    let (g, _, parties) = match load(tx, user, id) {
+        Ok(grant) => grant,
+        Err(error) if error.code == mini_contract::ErrorCode::NotFound => return Err(unavailable()),
+        Err(error) => return Err(error),
+    };
+    if !report_reference_terms(&g, order, borrower, run) {
+        return Err(unavailable());
+    }
+    let source = source_state(tx, &g, now)?;
+    if status(tx, &parties, &g, now, source)? != Status::Active {
+        return Err(unavailable());
+    }
+    Ok(())
+}
+
+/// Live access status for only the grant IDs already stored with a selected report.
+pub(super) fn report_reference_status(
+    tx: &mut dyn Tx, user: &User, order: &str, ids: &[String], now: i64,
+) -> MiniResult<Vec<Value>> {
+    ids.iter().map(|id| {
+        let absent = || json!({"id":id,"sourceState":"unavailable","excerptRead":"unavailable","recordedReads":null});
+        let (grant, _, parties) = match load(tx, user, id) {
+            Ok(row) => row,
+            Err(error) if error.code == mini_contract::ErrorCode::NotFound => return Ok(absent()),
+            Err(error) => return Err(error),
+        };
+        if grant.work_order_id != order { return Ok(absent()); }
+        let source = source_state(tx, &grant, now)?;
+        let active = status(tx, &parties, &grant, now, source)? == Status::Active;
+        Ok(json!({
+            "id":id,"sourceState":source,"excerptRead":if active { "grant_scoped" } else { "unavailable" },
+            "recordedReads":grant.read_count
+        }))
+    }).collect()
+}
+
+/// Metadata-only view of a work order's evidence, including active grants without their excerpts.
+pub fn lifecycle(tx: &mut dyn Tx, user: &User, work_order_id: &str) -> MiniResult<Value> {
+    let order = order_for(tx, user, work_order_id)?;
+    let now = now_ms();
+    let accepted = if order.status == WorkOrderStatus::Delivered {
+        super::deliverable::accepted_evidence_references(tx, &order.id)?
+    } else { None };
+    let mut rows = Vec::new();
+    for row in tx.evidence_grants_for_work_order(&order.id)? {
+        let g = decode(&row)?;
+        let parties = Parties::of(tx, user, order.clone(), &g.lender_workspace_id, &g.borrower_workspace_id)?;
+        if !parties.sees_lender && !parties.sees_borrower { continue; }
+        let source = source_state(tx, &g, now)?;
+        let status = status(tx, &parties, &g, now, source)?;
+        let mut summary = json!({
+            "id":g.id, "sourceTitle":g.source.title, "status":status.as_str(), "expiresAt":g.expires_at,
+            "recordedReads":g.read_count, "retention":retention_view(true, source, status)
+        });
+        if let Some(report) = accepted.as_ref().filter(|r| r.grant_ids.contains(&g.id)) {
+            summary["retainedReport"] = json!({
+                "deliverableId":report.id,"revision":report.revision,"relationship":"declared_and_accepted"
+            });
+        }
+        rows.push(summary);
+    }
+    Ok(json!({"workOrderId":order.id,"grants":rows,"supportsRetainedReportReferences":true}))
+}
+
 /// `GET /evidence-grants/{id}`
 pub fn get(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
+    get_at(tx, user, id, now_ms())
+}
+
+pub fn get_at(tx: &mut dyn Tx, user: &User, id: &str, now: i64) -> MiniResult<Value> {
     let (g, row, p) = load(tx, user, id)?;
-    Ok(json!({"grant": view(tx, user, &p, &g, row.updated_at, now_ms())?}))
+    Ok(json!({"grant": view(tx, user, &p, &g, row.updated_at, now)?}))
 }
 
 /// `POST /work-orders/{id}/evidence-grants/preview` - what a grant would hand over, without making one.
@@ -568,7 +728,8 @@ pub fn read_at(tx: &mut dyn Tx, user: &User, id: &str, input: ReadIn, now: i64) 
     if input.run_id.trim() != g.run_id {
         return Err(MiniError::forbidden("This evidence was lent to a different run."));
     }
-    let status = status(tx, &p, &g, now)?;
+    let source = source_state(tx, &g, now)?;
+    let status = status(tx, &p, &g, now, source)?;
     if status != Status::Active {
         return Err(conflict(status.refusal()).with_detail(json!({"status": status.as_str()})));
     }

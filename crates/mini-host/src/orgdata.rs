@@ -74,6 +74,27 @@ impl OrgEntry {
 #[derive(Default)]
 pub struct OrgCache {
     map: HashMap<String, Arc<OrgEntry>>,
+    /// The merged gateway summary per `acct/org` ([`crate::portal_gateway::augment`]; `None`: there is none), with the store
+    /// revisions (core kv, accounts) it was read at. Any `core:` write or account change makes it stale.
+    gateway: HashMap<String, (GatewayRev, Option<Arc<Value>>)>,
+}
+
+/// (core kv revision, account revision).
+type GatewayRev = (u64, u64);
+
+/// The revisions a cached gateway summary is valid for.
+pub fn gateway_rev(state: &HostState) -> (u64, u64) {
+    (state.store.kv_core_revision(), state.store.account_revision())
+}
+
+/// The cached gateway summary of `acct/org` if it was read at `rev` (`Some(None)`: known to be absent).
+pub fn gateway_cached(state: &HostState, acct: &str, org: &str, rev: (u64, u64)) -> Option<Option<Arc<Value>>> {
+    let cache = state.org_cache.lock().unwrap();
+    cache.gateway.get(&key(acct, org)).filter(|(r, _)| *r == rev).map(|(_, v)| v.clone())
+}
+
+pub fn gateway_put(state: &HostState, acct: &str, org: &str, rev: (u64, u64), entry: Option<Arc<Value>>) {
+    state.org_cache.lock().unwrap().gateway.insert(key(acct, org), (rev, entry));
 }
 
 fn key(acct: &str, org: &str) -> String {
@@ -101,11 +122,13 @@ pub fn put(state: &HostState, acct: &str, org: &str, entry: OrgEntry) {
 /// Forget everything cached for an account (sign out).
 pub fn forget_account(state: &HostState, acct: &str) {
     let prefix = format!("{acct}/");
-    state.org_cache.lock().unwrap().map.retain(|k, _| !k.starts_with(&prefix));
+    {
+        let mut cache = state.org_cache.lock().unwrap();
+        cache.map.retain(|k, _| !k.starts_with(&prefix));
+        cache.gateway.retain(|k, _| !k.starts_with(&prefix));
+    }
     if let Ok(keys) = state.store.kv_list(NS, &prefix) {
-        for k in keys {
-            let _ = state.store.kv_delete(NS, &k);
-        }
+        let _ = state.store.kv_delete_many(NS, &keys);
     }
 }
 
@@ -196,4 +219,25 @@ pub fn parse_skills(v: &Value) -> Vec<TeamSkill> {
 pub async fn refresh_all(state: &S) -> MiniResult<()> {
     portal::refresh_all(state).await;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Sign-out forgets the account's cached orgs, stored and in memory, in one write, and leaves other accounts' alone.
+    #[test]
+    fn forgetting_an_account_drops_only_its_orgs() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::HostBuilder::new(dir.path()).memory_keystore().port(0).ui_dir(None).build().unwrap().state;
+        for (a, o) in [("acct_1", "org_a"), ("acct_1", "org_b"), ("acct_1", "org_c"), ("acct_10", "org_a"), ("acct_2", "org_a")] {
+            put(&state, a, o, OrgEntry::default());
+        }
+        let before = state.store.kv_core_revision();
+        forget_account(&state, "acct_1");
+        assert_eq!(state.store.kv_core_revision() - before, 1, "one batched delete");
+        assert_eq!(state.store.kv_list(NS, "").unwrap(), vec!["acct_10/org_a".to_string(), "acct_2/org_a".to_string()]);
+        assert!(get(&state, "acct_1", "org_a").is_none());
+        assert!(get(&state, "acct_10", "org_a").is_some());
+    }
 }

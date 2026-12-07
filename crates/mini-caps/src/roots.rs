@@ -6,7 +6,10 @@
 use crate::util::{home_dir, io_err};
 use mini_contract::{Context, HostEnv, MiniError, MiniResult};
 use serde_json::Value;
+use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 pub(crate) struct Roots {
     roots: Vec<PathBuf>,
@@ -37,6 +40,35 @@ pub(crate) fn expand(s: &str, env: &dyn HostEnv, ctx: &Context) -> Option<PathBu
         return home_dir().map(|b| join(b, &s[1..]));
     }
     Some(PathBuf::from(s))
+}
+
+/// How long a canonicalized root is reused. Every `host.fs` / `host.pty` / `host.process` call rebuilds its roots,
+/// so a burst of calls would otherwise canonicalize the same folders again and again. Only the roots are cached:
+/// every path an app names is still canonicalized and checked against them on each call.
+const ROOT_TTL: Duration = Duration::from_secs(2);
+const ROOT_CACHE_MAX: usize = 64;
+
+/// `p.canonicalize()` when it is a folder, remembered for [`ROOT_TTL`]. Misses are not remembered, so a folder
+/// created a moment ago is found at once.
+fn canonical_dir(p: PathBuf) -> Option<PathBuf> {
+    static CACHE: OnceLock<Mutex<HashMap<PathBuf, (PathBuf, Instant)>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(Mutex::default);
+    let now = Instant::now();
+    if let Some((c, at)) = crate::util::lock(cache).get(&p) {
+        if now.duration_since(*at) < ROOT_TTL {
+            return Some(c.clone());
+        }
+    }
+    let c = p.canonicalize().ok().filter(|c| c.is_dir())?;
+    let mut map = crate::util::lock(cache);
+    if map.len() >= ROOT_CACHE_MAX {
+        map.retain(|_, (_, at)| now.duration_since(*at) < ROOT_TTL);
+        if map.len() >= ROOT_CACHE_MAX {
+            map.clear();
+        }
+    }
+    map.insert(p, (c.clone(), now));
+    Some(c)
 }
 
 impl Roots {
@@ -75,8 +107,8 @@ impl Roots {
             if !p.is_absolute() {
                 continue;
             }
-            if let Ok(c) = p.canonicalize() {
-                if c.is_dir() && !roots.contains(&c) {
+            if let Some(c) = canonical_dir(p) {
+                if !roots.contains(&c) {
                     roots.push(c);
                 }
             }

@@ -14,7 +14,7 @@ export function alertCount(s: RemoteSnapshot): number {
 }
 
 export function ActivityRow({ ctl, a, compact }: { ctl: RemoteCtl; a: RemoteLiveActivity; compact?: boolean }) {
-  const now = useNow(!!a.endsAt, 1000);
+  const now = useNow(ctl.visible && !!a.endsAt, 1000);
   const fb = (k: string) => ctl.feedback[`actv:${a.key}:${k}`];
   const pct = typeof a.progress === "number" ? Math.max(0, Math.min(1, a.progress)) : null;
   const left = a.endsAt ? a.endsAt - now : null;

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ComponentChildren, VNode } from "preact";
-import { isMarkdownPath, parseInline, parseMarkdown, renderMarkdown, safeHref } from "../src/markdown";
+import { parseInline, parseMarkdown, renderMarkdown, safeHref } from "../src/markdown";
+import { isMarkdownPath } from "../src/paths";
 
 /** The vnode tree as markup, text escaped, with only the attributes the tests care about. */
 function html(node: ComponentChildren): string {

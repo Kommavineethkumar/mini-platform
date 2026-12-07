@@ -9,6 +9,7 @@ import { announce } from "./announce";
 import { arrivalSentence, arrivals, applyPresence, markRead, mergeOrg, onlineIn, pruneBook, sameWork, targetOf, toItems, unreadCount, type InboxItem, type PresenceBook, type PresenceEvent } from "./inboxLogic";
 import { resolveContext, sameContext } from "./contextSwitch";
 import { contexts, eventTaps, openView, toast } from "./store";
+import { visibleInterval } from "./visibleInterval";
 
 export const inboxOpen = signal(false);
 export const inboxItems = signal<InboxItem[]>([]);
@@ -134,7 +135,8 @@ export function wireInbox(): void {
     if (!team) inboxOpen.value = false;
     if (team) void refreshInbox();
   });
-  setInterval(() => {
+  // Presence ages out only for someone looking at it: paused while the window is hidden, caught up when it is shown.
+  visibleInterval(() => {
     now.value = Date.now();
     const pruned = pruneBook(book.peek(), now.value);
     if (pruned !== book.peek()) book.value = pruned;

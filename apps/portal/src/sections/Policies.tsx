@@ -21,15 +21,24 @@ export function Policies() {
       <PageHead title="Policies" sub="Apply to organisation workspaces on members' devices. A change stays a draft until you publish it." />
       <Tabs value={area} onChange={setArea} items={AREAS.map((x) => ({ value: x.id, label: x.label }))} />
       <div class="muted" style={{ fontSize: 12.5, marginTop: -8 }}>{a.blurb}</div>
+      {editable && area === "data" && <SnapshotStorage key={org} org={org} />}
       {!editable && <Note icon="lock">Only owners and admins can edit policies. You are seeing what is in force.</Note>}
       <Async res={res} rows={5}>
         {(rows) => {
           const mine = rows.filter((r) => r.area === area).map<PolicyRow & { id?: string }>((r) => ({ version: r.version, isDraft: r.isDraft, json: r.json, publishedAt: r.publishedAt, publishedBy: r.publishedBy }));
-          return <PolicyEditor key={area + ":" + mine.map((r) => `${r.version}${r.isDraft ? "d" : "p"}`).join(",")} area={area} rows={mine} editable={editable} onChanged={async () => { await res.reload(); }} />;
+          return <PolicyEditor key={JSON.stringify([s.account, s.me.user.id, org, area, mine.map(r => [r.version, r.isDraft])])} area={area} rows={mine} editable={editable} onChanged={async () => { await res.reload(); }} />;
         }}
       </Async>
     </Page>
   );
+}
+
+function SnapshotStorage({ org }: { org: string }) {
+  const storage = useResource(() => api.snapshotStorage(org), [org]);
+  if (storage.error) return <Note icon="warn">Snapshot storage usage could not be loaded. Check the Portal version or try again.</Note>;
+  if (!storage.data) return <Note icon="info">Loading snapshot storage usage…</Note>;
+  const { usedBytes, limitBytes, remainingBytes } = storage.data;
+  return <Note icon="info">Retained snapshot payload: {usedBytes.toLocaleString()} bytes. {limitBytes === null ? "No limit." : `${remainingBytes?.toLocaleString()} of ${limitBytes.toLocaleString()} bytes remaining.`} Revoked and expired payloads count while retained; changing the limit does not delete them.</Note>;
 }
 
 function PolicyEditor({ area, rows, editable, onChanged }: { area: PolicyArea; rows: PolicyRow[]; editable: boolean; onChanged: () => Promise<void> }) {
@@ -94,7 +103,7 @@ function PolicyEditor({ area, rows, editable, onChanged }: { area: PolicyArea; r
         {FIELDS[area].map((f, i) => <FieldRow key={f.key} area={area} f={f} first={i === 0} value={values[f.key]} onChange={(v) => set(f.key, v)} error={showErrors ? errors[f.key] : undefined} disabled={!editable} />)}
       </div>
 
-      {impact && draft && <PolicyImpact org={org} draftKey={JSON.stringify(draft.json)} onClose={() => setImpact(false)} onPublished={onChanged} />}
+      {impact && draft && <PolicyImpact account={s.account} person={s.me.user.id} org={org} draftKey={JSON.stringify(draft.json)} onClose={() => setImpact(false)} onPublished={onChanged} />}
 
       {publishing && (
         <PublishDialog area={area} version={nextVersion} changes={changes} first={!published} members={s.badges.members || s.people.length} onClose={() => setPublishing(false)}

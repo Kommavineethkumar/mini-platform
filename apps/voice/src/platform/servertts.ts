@@ -1,0 +1,127 @@
+// Spoken output through a provider (`model/speak`): the host returns the audio, Web Audio plays it. Sits in front of the
+// browser's own voice (tts.ts) behind the same interface, so the controller does not know which one is speaking.
+import { chunkSpeech } from "../core/speechText";
+import type { DoneReason, SpeakOptions, Tts } from "./tts";
+
+/** Audio as the host returns it: base64 and its media type. */
+export interface Clip { audio: string; mime: string }
+export type FetchClip = (text: string, o: { provider: string; speed: number }) => Promise<Clip>;
+export interface Playing { done: Promise<void>; stop(): void }
+export type Play = (clip: Clip) => Promise<Playing>;
+
+/** Characters per request. Well under the host's 4,096 limit; short enough that the first sound comes quickly. */
+export const SPEAK_CHUNK = 600;
+
+export interface RoutedOptions {
+  browser: Tts | null;
+  fetchClip: FetchClip;
+  play: Play | null;
+  /** The provider to use when none was picked and this browser has no voice of its own. */
+  spareProvider?: () => string | undefined;
+  /** Told once when a provider fails and the browser's voice takes over (or nothing can). */
+  onFail?: (message: string) => void;
+}
+
+/** A provider's voice when one is asked for, the browser's otherwise. Null when neither can make a sound. */
+export function createRoutedTts({ browser, fetchClip, play, spareProvider, onFail }: RoutedOptions): Tts | null {
+  if (!browser && !play) return null;
+  let token = 0;
+  let current: Playing | null = null;
+  let finish: ((r: DoneReason) => void) | null = null;
+
+  const end = (r: DoneReason) => {
+    const f = finish;
+    finish = null;
+    f?.(r);
+  };
+
+  const viaProvider = (provider: string, text: string, o: SpeakOptions, playClip: Play) => {
+    const mine = ++token;
+    const parts = chunkSpeech(text, SPEAK_CHUNK);
+    const get = (part: string) => fetchClip(part, { provider, speed: o.rate });
+    // The rest of the reply in the browser's voice; the caller's `done` moves over with it.
+    const fail = (i: number, e: unknown) => {
+      onFail?.(e instanceof Error && e.message ? e.message : "The voice provider could not speak.");
+      if (!browser) return end("error");
+      const f = finish;
+      finish = null;
+      browser.speak(parts.slice(i).join(" "), { ...o, provider: undefined }, (r) => f?.(r));
+    };
+    void (async () => {
+      // Each piece is asked for while the one before it plays, so there is no gap between them.
+      const ask = (i: number) => {
+        const part = parts[i];
+        if (part === undefined) return null;
+        const clip = get(part);
+        clip.catch(() => {}); // reported when it is awaited; a cancelled reply never awaits it
+        return clip;
+      };
+      let next = ask(0);
+      for (let i = 0; next; i++) {
+        try {
+          const clip = await next;
+          if (mine !== token) return;
+          next = ask(i + 1);
+          const playing = await playClip(clip);
+          if (mine !== token) return playing.stop();
+          current = playing;
+          await playing.done;
+        } catch (e) {
+          if (mine === token) fail(i, e);
+          return;
+        }
+        if (mine !== token) return;
+      }
+      current = null;
+      end("end");
+    })();
+  };
+
+  return {
+    speak(text, o, done) {
+      this.cancel();
+      const provider = o.provider || (browser ? undefined : spareProvider?.());
+      if (provider && play) {
+        finish = done;
+        return viaProvider(provider, text, o, play);
+      }
+      if (browser) return browser.speak(text, o, done);
+      done("error");
+    },
+    cancel() {
+      token++;
+      current?.stop();
+      current = null;
+      browser?.cancel();
+      end("cancel");
+    },
+    voices: () => browser?.voices() ?? [],
+    onVoices: (cb) => browser?.onVoices(cb) ?? (() => {}),
+  };
+}
+
+/** Plays a clip with Web Audio (no media element, so the app's content policy does not come into it). */
+export function createPlayer(win: Window = window): Play | null {
+  const w = win as unknown as { AudioContext?: typeof AudioContext; webkitAudioContext?: typeof AudioContext };
+  const Ctx = w.AudioContext ?? w.webkitAudioContext;
+  if (typeof Ctx !== "function") return null;
+  let shared: AudioContext | null = null;
+  return async (clip) => {
+    shared ??= new Ctx();
+    const ctx = shared;
+    if (ctx.state === "suspended") await ctx.resume().catch(() => {});
+    const bytes = Uint8Array.from(win.atob(clip.audio), (c) => c.charCodeAt(0));
+    const buffer = await ctx.decodeAudioData(bytes.buffer);
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.connect(ctx.destination);
+    let timer = 0;
+    const done = new Promise<void>((resolve) => {
+      source.onended = () => resolve();
+      // A context the browser keeps suspended never reports the end: do not stay "speaking" forever.
+      timer = win.setTimeout(resolve, buffer.duration * 1000 + 2000);
+    }).finally(() => win.clearTimeout(timer));
+    source.start();
+    return { done, stop: () => { try { source.stop(); } catch { /* already stopped */ } } };
+  };
+}

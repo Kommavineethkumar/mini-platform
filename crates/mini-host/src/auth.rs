@@ -236,7 +236,7 @@ pub(crate) fn read_only_route_allowed(method: &axum::http::Method, path: &str) -
         return false;
     }
     matches!(path,
-        "status" | "contexts" | "apps" | "layout" | "sessions" | "sidebar" | "widgets"
+        "status" | "bootstrap" | "contexts" | "apps" | "layout" | "sessions" | "sidebar" | "widgets"
         | "settings" | "settings/core" | "policy" | "actions" | "grants" | "rules"
         | "requests" | "activity" | "activity/stats" | "events" | "surfaces" | "remote/state"
     ) || matches!(parts.as_slice(),
@@ -272,26 +272,134 @@ impl<'a> LiveCheck<'a> {
     }
 }
 
-/// Wait until `hash` is revoked or expired. Wakes immediately on token/session/app/agent lifecycle events
-/// via `state.token_changed` (without subscribing to or cloning every event on the global bus), and re-checks
-/// the database periodically as a fallback for external connection deletions the store's revision cannot see.
-pub(crate) async fn wait_until_invalid(state: &S, hash: &str) {
-    let mut check = LiveCheck::new(state, hash);
-    // The first tick is one period away. Nothing is awaited before the loop: awaiting an interval's immediate first
-    // tick here could leave this future pending before it had registered below, and a revocation in that moment was
-    // then seen only when the timer fired.
-    let period = std::time::Duration::from_millis(1200);
-    let mut tick = tokio::time::interval_at(tokio::time::Instant::now() + period, period);
+/// How often the host-wide watcher asks SQLite whether another connection committed (another `mini` process
+/// deleting a token behind the host's back). One watcher per store serves every socket, so this no longer scales
+/// with the number of open sockets; a revocation made elsewhere reaches every socket within one period plus
+/// [`BUSY_RETRIES`] x [`BUSY_RETRY`], well inside the 1.2 s promise.
+const EXTERNAL_POLL: std::time::Duration = std::time::Duration::from_millis(500);
+/// While this process's writer is busy the version cannot be read without queueing behind it: try again shortly,
+/// then fail closed (every socket re-checks its token through the reader pool).
+const BUSY_RETRY: std::time::Duration = std::time::Duration::from_millis(25);
+const BUSY_RETRIES: u32 = 4;
+
+/// The host-wide watcher of one store's external commits. Its value is a generation that moves whenever an
+/// external commit may have deleted a token; sockets hold receivers and re-check when it moves.
+struct ExternalWatch {
+    generation: tokio::sync::watch::Sender<u64>,
+    #[cfg(test)]
+    polls: std::sync::atomic::AtomicU64,
+}
+
+/// Live watchers, keyed by store. Weak both ways: a watcher never keeps a store open, and an entry whose task has
+/// ended (no subscribers left, its store closed, or its runtime shut down) is replaced by the next subscriber.
+type WatchEntry = (std::sync::Weak<mini_store::Store>, std::sync::Weak<ExternalWatch>);
+static EXTERNAL_WATCHES: std::sync::Mutex<Vec<WatchEntry>> = std::sync::Mutex::new(Vec::new());
+
+/// Subscribe to `store`'s external commits, starting its watcher if none is running. A new watcher reads its
+/// baseline version before this returns, so a commit after subscription is never folded into the baseline.
+fn external_changes(store: &std::sync::Arc<mini_store::Store>) -> tokio::sync::watch::Receiver<u64> {
+    let mut watches = EXTERNAL_WATCHES.lock().unwrap_or_else(|p| p.into_inner());
+    watches.retain(|(s, w)| s.strong_count() > 0 && w.strong_count() > 0);
+    let existing = watches
+        .iter()
+        .find(|(s, _)| std::ptr::eq(s.as_ptr(), std::sync::Arc::as_ptr(store)))
+        .and_then(|(_, w)| w.upgrade());
+    if let Some(watch) = existing {
+        return watch.generation.subscribe();
+    }
+    let (generation, rx) = tokio::sync::watch::channel(0);
+    let watch = std::sync::Arc::new(ExternalWatch {
+        generation,
+        #[cfg(test)]
+        polls: Default::default(),
+    });
+    watches.push((std::sync::Arc::downgrade(store), std::sync::Arc::downgrade(&watch)));
+    tokio::spawn(watch_external(std::sync::Arc::downgrade(store), watch, store.try_external_data_version()));
+    rx
+}
+
+/// Whether a poll means "something may have changed outside": a different version than last time, a first
+/// readable version after an unreadable baseline, or no readable version at all (fail closed).
+fn external_moved(last: &mut Option<i64>, polled: Option<i64>) -> bool {
+    match polled {
+        Some(v) if *last == Some(v) => false,
+        Some(v) => {
+            *last = Some(v);
+            true
+        }
+        None => true,
+    }
+}
+
+async fn watch_external(store: std::sync::Weak<mini_store::Store>, watch: std::sync::Arc<ExternalWatch>, mut last: Option<i64>) {
+    let mut tick = tokio::time::interval_at(tokio::time::Instant::now() + EXTERNAL_POLL, EXTERNAL_POLL);
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
+        tick.tick().await;
+        if watch.generation.receiver_count() == 0 {
+            return;
+        }
+        let Some(store) = store.upgrade() else { return };
+        let mut polled = store.try_external_data_version();
+        for _ in 0..BUSY_RETRIES {
+            if polled.is_some() {
+                break;
+            }
+            tokio::time::sleep(BUSY_RETRY).await;
+            polled = store.try_external_data_version();
+        }
+        drop(store);
+        #[cfg(test)]
+        watch.polls.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        if external_moved(&mut last, polled) {
+            watch.generation.send_modify(|g| *g = g.wrapping_add(1));
+        }
+    }
+}
+
+#[cfg(test)]
+static SOCKET_WAKEUPS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Wait until `hash` is revoked or expired. Wakes immediately on token/session/app/agent lifecycle events
+/// via `state.token_changed` (without subscribing to or cloning every event on the global bus), and on the
+/// store's host-wide external-commit watcher for deletions the store's revision cannot see. An idle socket
+/// is never woken by a timer of its own.
+pub(crate) async fn wait_until_invalid(state: &S, hash: &str) {
+    // Subscribe before the first check: a deletion after it either moves the generation or is read by the check.
+    let mut external = external_changes(&state.store);
+    let mut check = LiveCheck::new(state, hash);
+    loop {
+        #[cfg(test)]
+        SOCKET_WAKEUPS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         // Register interest before checking validity so a revocation cannot fall between check and wait.
         let notified = state.token_changed.notified();
+        external.borrow_and_update();
         if !check.is_live() {
             return;
         }
+        let expiry_sleep = check.live.and_then(|(_, _, exp)| exp).map(|exp| {
+            let wait_ms = (exp - mini_contract::now_ms()).max(0) as u64 + 5;
+            tokio::time::sleep(std::time::Duration::from_millis(wait_ms))
+        });
         tokio::select! {
             _ = notified => {},
-            _ = tick.tick() => { check.live = None; }
+            _ = async {
+                if let Some(s) = expiry_sleep {
+                    s.await;
+                } else {
+                    std::future::pending::<()>().await;
+                }
+            } => {
+                check.live = None;
+            }
+            changed = external.changed() => {
+                // The cached answer cannot see an external deletion: ask the database again.
+                check.live = None;
+                if changed.is_err() {
+                    // The watcher ended (its runtime shut down): join or start a live one, then re-check.
+                    external = external_changes(&state.store);
+                }
+            }
         }
     }
 }
@@ -435,11 +543,10 @@ pub fn says_own_page(headers: &axum::http::HeaderMap) -> bool {
 /// name instead, which the gateway has already checked (it marks such a request, see
 /// `relay::gateway::Relayed`). Any other name is a page rebound to 127.0.0.1 (DNS rebinding).
 pub fn names_this_server(host: Option<&str>, port: u16) -> bool {
-    host.is_some_and(|host| {
-        ["127.0.0.1", "localhost", "[::1]"]
-            .iter()
-            .any(|name| host.eq_ignore_ascii_case(&format!("{name}:{port}")))
-    })
+    let Some(host) = host else { return false };
+    let Some((name, p)) = host.rsplit_once(':') else { return false };
+    p.parse::<u16>() == Ok(port)
+        && (name == "127.0.0.1" || name == "[::1]" || name.eq_ignore_ascii_case("localhost"))
 }
 
 /// The one value of header `name`: `Ok(None)` when absent, `Err` when sent more than once or not text.
@@ -638,9 +745,126 @@ mod live_check_tests {
         assert!(check.is_live(), "a cached answer does not query the database");
         check.live = None;
         assert!(!check.is_live());
-        tokio::time::timeout(std::time::Duration::from_secs(3), wait_until_invalid(&state, &hash))
+        tokio::time::timeout(std::time::Duration::from_millis(1200), wait_until_invalid(&state, &hash))
             .await
-            .expect("the timer re-reads the database");
+            .expect("the external-commit watcher re-reads the database within 1.2 s");
+    }
+
+    /// The store's watcher, if one is running: `(subscribers, polls)`.
+    fn watcher(state: &S) -> Option<(usize, u64)> {
+        let watches = EXTERNAL_WATCHES.lock().unwrap();
+        let (_, w) = watches.iter().find(|(s, _)| std::ptr::eq(s.as_ptr(), std::sync::Arc::as_ptr(&state.store)))?;
+        let w = w.upgrade()?;
+        Some((w.generation.receiver_count(), w.polls.load(std::sync::atomic::Ordering::Relaxed)))
+    }
+
+    #[test]
+    fn a_poll_moves_the_generation_on_change_on_a_late_baseline_and_when_the_writer_stays_busy() {
+        let mut last = Some(7);
+        assert!(!external_moved(&mut last, Some(7)), "no external commit");
+        assert!(external_moved(&mut last, Some(8)) && last == Some(8), "an external commit");
+        assert!(external_moved(&mut last, None) && last == Some(8), "unreadable: fail closed, keep the baseline");
+        let mut unread = None;
+        assert!(external_moved(&mut unread, Some(3)) && unread == Some(3), "no baseline: assume a change once");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn idle_sockets_share_one_watcher_that_stops_with_the_last_of_them() {
+        let (_dir, state) = host();
+        let sockets: Vec<_> = (0..20)
+            .map(|_| {
+                let (state, hash) = (state.clone(), mint(&state, TokenKind::Shell, json!({}), None));
+                tokio::spawn(async move { wait_until_invalid(&state, &hash).await })
+            })
+            .collect();
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        let (subscribers, before) = watcher(&state).expect("the first socket started the watcher");
+        assert_eq!(subscribers, 20, "one watcher for every socket on this store");
+        tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+        let (_, after) = watcher(&state).unwrap();
+        // Was one writer-connection PRAGMA per socket every 1.2 s: 20 sockets, 16.7/s. Now 2/s whatever the count.
+        assert_eq!(after - before, 120, "one poll per period for all 20 sockets");
+        assert!(sockets.iter().all(|t| !t.is_finished()), "no live token was cut off");
+        for socket in &sockets {
+            socket.abort();
+        }
+        tokio::time::sleep(EXTERNAL_POLL * 2).await;
+        assert!(watcher(&state).is_none(), "the watcher stops when no socket is left");
+    }
+
+    /// Before/after numbers, alone so no other test's sockets count:
+    /// `cargo test -p mini-host --lib live_check_tests::idle_cost -- --ignored --nocapture`
+    #[tokio::test(start_paused = true)]
+    #[ignore]
+    async fn idle_cost() {
+        let (_dir, state) = host();
+        let sockets: Vec<_> = (0..20)
+            .map(|_| {
+                let (state, hash) = (state.clone(), mint(&state, TokenKind::Shell, json!({}), None));
+                tokio::spawn(async move { wait_until_invalid(&state, &hash).await })
+            })
+            .collect();
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        let (w0, p0) = (SOCKET_WAKEUPS.load(std::sync::atomic::Ordering::Relaxed), watcher(&state).unwrap().1);
+        tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+        let (w1, p1) = (SOCKET_WAKEUPS.load(std::sync::atomic::Ordering::Relaxed), watcher(&state).unwrap().1);
+        println!("20 idle sockets over 60 s: socket wakeups {}/s, writer PRAGMA data_version {}/s (was 16.7/s and 16.7/s)", (w1 - w0) as f64 / 60.0, (p1 - p0) as f64 / 60.0);
+        sockets.iter().for_each(|t| t.abort());
+    }
+
+    #[tokio::test]
+    async fn an_external_revocation_ends_every_waiting_socket_within_1_2_s() {
+        let (dir, state) = host();
+        let hashes: Vec<String> = (0..20).map(|_| mint(&state, TokenKind::Shell, json!({}), None)).collect();
+        let sockets: Vec<_> = hashes
+            .iter()
+            .map(|hash| {
+                let (state, hash) = (state.clone(), hash.clone());
+                tokio::spawn(async move { wait_until_invalid(&state, &hash).await })
+            })
+            .collect();
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        // Another process (a second connection) revokes them all; the host's own revision cannot move.
+        let other = mini_store::Store::open(&dir.path().join("mini.db")).unwrap();
+        let revision = state.store.token_revision();
+        let revoked = std::time::Instant::now();
+        for hash in &hashes {
+            assert!(other.token_delete(hash).unwrap());
+        }
+        assert_eq!(state.store.token_revision(), revision);
+        for socket in sockets {
+            tokio::time::timeout(std::time::Duration::from_millis(1200).saturating_sub(revoked.elapsed()), socket)
+                .await
+                .expect("cut off within 1.2 s")
+                .unwrap();
+        }
+        println!("20 sockets cut off {:?} after an external revocation", revoked.elapsed());
+    }
+
+    #[test]
+    fn a_watcher_left_behind_by_an_ended_runtime_is_replaced() {
+        let (dir, state) = host();
+        let hash = mint(&state, TokenKind::Shell, json!({}), None);
+        let first = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        first.block_on(async {
+            let state = state.clone();
+            let hash = hash.clone();
+            tokio::spawn(async move { wait_until_invalid(&state, &hash).await });
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        });
+        assert!(watcher(&state).is_some());
+        drop(first);
+        assert!(watcher(&state).is_none(), "its watcher ended with the runtime");
+        let second = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        second.block_on(async {
+            let waiting = tokio::spawn({
+                let (state, hash) = (state.clone(), hash.clone());
+                async move { wait_until_invalid(&state, &hash).await }
+            });
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            assert!(mini_store::Store::open(&dir.path().join("mini.db")).unwrap().token_delete(&hash).unwrap());
+            tokio::time::timeout(std::time::Duration::from_millis(1200), waiting).await.expect("a fresh watcher").unwrap();
+        });
     }
 
     /// `cargo test -p mini-host --lib live_check_tests::cost -- --ignored --nocapture`

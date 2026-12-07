@@ -18,6 +18,7 @@ import {
 } from "./suggestionsModel";
 import { placeWidget, sidebarWidgets, topbarWidgets, DASHBOARD_APP } from "./widgets";
 import { galleryWidgets } from "./widgetsModel";
+import { visibleInterval } from "./visibleInterval";
 
 export const suggestionState = signal<SuggestionState>(emptyState());
 /** The minute clock the shelf reads, so an expiry takes a card away without a click. */
@@ -212,13 +213,14 @@ export function wireSuggestions(): void {
   });
   // The Dashboard's frame hears every change; one that loads later asks (`suggestions.watch`).
   effect(() => { void cards.value; postToDashboard(); });
-  // A shelf on screen looks again when it opens (below) and every ten minutes; the clock also expires cards.
-  setInterval(() => {
+  // A shelf on screen looks again when it opens (below) and every ten minutes; the clock also expires cards. Both stop while
+  // the window is hidden and run at once on show if a period went by, so expiry and the Do Not Disturb check catch up then.
+  visibleInterval(() => {
     clock.value = Date.now();
     suggestionState.value = expire(suggestionState.peek(), clock.value);
     // A timed Do Not Disturb ends by itself: ask the host again while it is on.
     if (usageInfo.peek()?.focus) void loadUsage();
   }, 60_000);
-  setInterval(() => { if (shelvesOpen.peek() > 0 || dashboardWatching.peek()) void refreshSuggestions(); }, 10 * 60_000);
+  visibleInterval(() => { if (shelvesOpen.peek() > 0 || dashboardWatching.peek()) void refreshSuggestions(); }, 10 * 60_000);
 }
 

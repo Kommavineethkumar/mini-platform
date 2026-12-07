@@ -1,6 +1,6 @@
 import { Button, Icon, Pill } from "@mini/kit";
 import { mini } from "@mini/sdk";
-import { useCallback, useEffect, useState } from "preact/hooks";
+import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type Recipe, type RunRecord, type StepResult, AGENT_APP, appInfo, formatWhen, deviceTzOffset } from "../core";
 import { type ActionInfo, type RoutineRow, api, explain } from "./api";
 
@@ -11,28 +11,53 @@ export function useData() {
   const [routines, setRoutines] = useState<RoutineRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [routineError, setRoutineError] = useState<string | null>(null);
+  const inflightRef = useRef<Promise<void> | null>(null);
+  const lastWakeRef = useRef(0);
+  /** An event asked for a refresh that has not run yet (the frame was parked, or a refresh was running). */
+  const owedRef = useRef(false);
 
   const refresh = useCallback(async () => {
-    const [r, a, ro] = await Promise.allSettled([api.list(), api.actions(), api.routines()]);
-    if (r.status === "fulfilled") { setRecipes(r.value); setError(null); } else { setRecipes((c) => c ?? []); setError(explain(r.reason)); }
-    if (a.status === "fulfilled") setActions(a.value);
-    if (ro.status === "fulfilled") { setRoutines(ro.value); setRoutineError(null); } else { setRoutines((c) => c ?? []); setRoutineError(explain(ro.reason)); }
+    const p = (async () => {
+      const [r, a, ro] = await Promise.allSettled([api.list(), api.actions(), api.routines()]);
+      if (r.status === "fulfilled") { setRecipes(r.value); setError(null); } else { setRecipes((c) => c ?? []); setError(explain(r.reason)); }
+      if (a.status === "fulfilled") setActions(a.value);
+      if (ro.status === "fulfilled") { setRoutines(ro.value); setRoutineError(null); } else { setRoutines((c) => c ?? []); setRoutineError(explain(ro.reason)); }
+    })();
+    inflightRef.current = p;
+    try { await p; } finally { if (inflightRef.current === p) inflightRef.current = null; }
   }, []);
 
   useEffect(() => {
     void refresh();
-    const offVis = mini.on("visibility", (v) => { if (v) void refresh(); });
-    const offCtx = mini.on("context", () => void refresh());
+    // Run an owed refresh once the frame is on screen and no refresh is running (then right after it ends).
+    let live = true;
+    const payOwed = () => {
+      if (!live || !owedRef.current || !mini.visible) return;
+      const running = inflightRef.current;
+      if (running) { void running.then(payOwed); return; }
+      owedRef.current = false;
+      void refresh();
+    };
+    const owe = () => { owedRef.current = true; payOwed(); };
+    const refreshOnWake = () => {
+      const now = Date.now();
+      if (inflightRef.current || now - lastWakeRef.current < 300) { payOwed(); return; }
+      lastWakeRef.current = now;
+      owedRef.current = false;
+      void refresh();
+    };
+    const offVis = mini.on("visibility", (v) => { if (v) refreshOnWake(); });
+    const offActive = mini.onActive((a) => { if (a) payOwed(); });
+    const offCtx = mini.on("context", owe);
     let offFired = () => {};
-    try { offFired = mini.on("schedule.fired" as never, () => void refresh()); } catch { /* events socket unavailable */ }
-    const onFocus = () => void refresh();
-    window.addEventListener("focus", onFocus);
+    try { offFired = mini.on("schedule.fired" as never, owe); } catch { /* events socket unavailable */ }
+    window.addEventListener("focus", refreshOnWake);
     // No polling (every list call is an action, logged in Activity): the host's `schedule.fired` event, focus and
-    // visibility refresh it.
-    return () => { offVis(); offCtx(); offFired(); window.removeEventListener("focus", onFocus); };
+    // visibility refresh it. A parked frame keeps those events as one owed refresh; a burst during a refresh adds one.
+    return () => { live = false; offVis(); offActive(); offCtx(); offFired(); window.removeEventListener("focus", refreshOnWake); };
   }, [refresh]);
 
-  const installed = new Set(actions.map((a) => a.appId));
+  const installed = useMemo(() => new Set(actions.map((a) => a.appId)), [actions]);
   return { recipes, actions, routines, error, routineError, refresh, installed };
 }
 

@@ -172,3 +172,66 @@ fn inbox_brings_together_assignment_review_and_mention_once_per_work() {
     assert!(p.get(&format!("/orgs/{other}/notifications"), &c.priya).0 >= 400);
     assert!(p.ok(p.get(&format!("/orgs/{other}/notifications"), &c.rahul))["notifications"].as_array().unwrap().is_empty());
 }
+
+#[test]
+fn reviewed_checklist_rejects_the_other_team_and_preserves_a_fresh_merge() {
+    let p = start();
+    let c = crew(&p);
+    let config = format!("/workspaces/{}/apps/dev.mini.teamboard/config", c.w.eng);
+    p.ok(p.put(&config, &c.w.op, json!({"values":{"fields":[{"id":"qa","name":"QA notes","type":"text"}]}})));
+    let id = p.ok(p.post(&format!("/workspaces/{}/tasks", c.w.eng), &c.priya,
+        json!({"title":"Release checklist","notes":"Before review","fields":{"qa":"Pending"}})))["task"]["id"]
+        .as_str().unwrap().to_owned();
+    let path = format!("/tasks/{id}");
+    let a = p.ok(p.get(&path, &c.priya))["reviewedRevision"].clone();
+    let b = p.ok(p.get(&path, &c.rahul))["reviewedRevision"].clone();
+    assert_eq!(
+        p.patch(&path, &c.rahul, json!({"title":"Not my review","reviewedRevision":a})).0,
+        409
+    );
+    let first = p.ok(p.patch(&path, &c.priya, json!({"title":"Reviewed release checklist","reviewedRevision":a})));
+    assert_eq!(first["task"]["title"], "Reviewed release checklist");
+    let stale = p.patch(&path, &c.rahul, json!({"notes":"New QA evidence","reviewedRevision":b}));
+    assert_eq!(stale.0, 409);
+    assert_eq!(stale.1["error"]["detail"]["reason"], "reviewed_task_changed");
+    assert_eq!(p.ok(p.get(&path, &c.rahul))["task"]["notes"], "Before review");
+    let fresh = p.ok(p.get(&path, &c.rahul))["reviewedRevision"].clone();
+    let merged = p.ok(p.patch(&path, &c.rahul, json!({"notes":"New QA evidence","reviewedRevision":fresh})));
+    assert_eq!(merged["task"]["title"], "Reviewed release checklist");
+    assert_eq!(merged["task"]["notes"], "New QA evidence");
+    let replay = p.patch(&path, &c.rahul, json!({"notes":"New QA evidence","reviewedRevision":fresh}));
+    assert_eq!(replay.0, 409);
+    let before_removed = p.ok(p.get(&path, &c.rahul))["reviewedRevision"].clone();
+    p.ok(p.put(&config, &c.w.op, json!({"values":{"fields":[]}})));
+    assert_eq!(p.patch(&path, &c.rahul, json!({"fields":{"qa":"Passed"},"reviewedRevision":before_removed})).0, 409);
+    let before_loss = p.ok(p.get(&path, &c.rahul))["reviewedRevision"].clone();
+    p.ok(p.delete(&format!("/workspaces/{}/members/{}", c.w.eng, c.rahul_id), &c.w.op));
+    assert!(matches!(p.patch(&path, &c.rahul, json!({"notes":"No longer entitled","reviewedRevision":before_loss})).0, 403 | 404));
+    assert_eq!(p.ok(p.get(&path, &c.priya))["task"]["notes"], "New QA evidence");
+}
+
+#[test]
+fn simultaneous_reviewed_saves_do_not_overwrite_the_winner() {
+    let p = start();
+    let c = crew(&p);
+    let task = p.ok(p.post(&format!("/workspaces/{}/tasks", c.w.eng), &c.priya,
+        json!({"title":"Shared release checklist"})));
+    let path = format!("/tasks/{}", task["task"]["id"].as_str().unwrap());
+    let a = p.ok(p.get(&path, &c.priya))["reviewedRevision"].clone();
+    let b = p.ok(p.get(&path, &c.rahul))["reviewedRevision"].clone();
+    let start = std::sync::Barrier::new(2);
+    let results = std::thread::scope(|s| {
+        let x = s.spawn(|| {
+            start.wait();
+            p.patch(&path, &c.priya, json!({"notes":"Release approved","reviewedRevision":a}))
+        });
+        let y = s.spawn(|| {
+            start.wait();
+            p.patch(&path, &c.rahul, json!({"notes":"Release blocked","reviewedRevision":b}))
+        });
+        [x.join().unwrap(), y.join().unwrap()]
+    });
+    assert_eq!(results.iter().filter(|r| r.0 == 409).count(), 1);
+    let winner = results.iter().find(|r| r.0 == 200).unwrap();
+    assert_eq!(p.ok(p.get(&path, &c.priya))["task"]["notes"], winner.1["task"]["notes"]);
+}

@@ -481,3 +481,379 @@ fn lending_reading_and_revoking_are_recorded_without_the_text() {
     assert_eq!(revoked["detail"]["reads"], 1, "the record says a read had already happened");
     assert!(!audit.to_string().contains("double charges"), "the audit names the excerpt by hash, never by its text");
 }
+
+#[test]
+fn shared_order_timeline_reports_grant_milestones_without_reading_the_excerpt() {
+    let p = start();
+    let t = teams(&p);
+    let snap = notes(&p, &t);
+    let grant = lend_as(&p, &t, &t.c.rahul, &snap);
+    let id = id_of(&grant);
+    let path = format!("/work-orders/{}/timeline", t.order);
+    assert_eq!(p.get(&path, &t.nadia).0, 404);
+    let before = p.ok(p.get(&path, &t.omar));
+    assert!(before["events"].as_array().unwrap().iter().any(|e| e["step"] == "evidence_granted" && e["recordId"] == id));
+    assert_eq!(seen(&p, &id, &t.c.rahul)["reads"]["count"], 0);
+
+    p.ok(p.post(&read_path(&id), &t.omar, run()));
+    p.ok(p.post(&revoke_path(&id), &t.c.rahul, json!({"reason":"PRIVATE-REVOCATION-NOTE"})));
+    let view = p.ok(p.get(&path, &t.omar));
+    let events = view["events"].as_array().unwrap();
+    let read = events.iter().find(|e| e["step"] == "first_evidence_read").unwrap();
+    assert_eq!(read["actor"]["id"], t.omar_id);
+    assert_eq!(read["recordId"], id);
+    assert!(events.iter().any(|e| e["step"] == "evidence_revoked" && e["recordId"] == id));
+    for text in ["PRIVATE-REVOCATION-NOTE", "Refund notes", "modelContext", "snapshotId", RUN] {
+        assert!(!view.to_string().contains(text), "unexpected timeline detail: {text}");
+    }
+    assert_eq!(p.ok(p.get(&path, &t.c.rahul)), view);
+    assert_eq!(seen(&p, &id, &t.c.rahul)["reads"]["count"], 1);
+}
+
+#[test]
+fn a_retained_first_evidence_read_does_not_borrow_a_later_readers_identity() {
+    let p = start();
+    let t = teams(&p);
+    let snap = notes(&p, &t);
+    let grant = lend_as(&p, &t, &t.c.rahul, &snap);
+    let id = id_of(&grant);
+    let first_at = grant["grantedAt"].as_i64().unwrap() + 100;
+    read_at(&p, &t.omar, &id, first_at).unwrap();
+    let path = format!("/work-orders/{}/timeline", t.order);
+    let event = |v: Value| v["events"].as_array().unwrap().iter()
+        .find(|e| e["step"] == "first_evidence_read").unwrap().clone();
+    let before = event(p.ok(p.get(&path, &t.c.rahul)));
+    assert_eq!(before["actor"]["id"], t.omar_id);
+    // The bounded recent-read list has 50 slots; the durable first time and identity of the milestone remain.
+    for offset in 1..=50 {
+        read_at(&p, &t.sam, &id, first_at + offset).unwrap();
+    }
+    let after = event(p.ok(p.get(&path, &t.c.rahul)));
+    assert_eq!(after["id"], before["id"]);
+    assert_eq!(after["at"], first_at);
+    assert_eq!(after["actor"], Value::Null);
+    assert_eq!(after["certainty"], "recorded");
+    assert_eq!(seen(&p, &id, &t.c.rahul)["reads"]["count"], 51);
+}
+
+#[test]
+fn expired_evidence_preserves_lifecycle_metadata_without_returning_excerpt() {
+    let p = start();
+    let t = teams(&p);
+    let snap = notes(&p, &t);
+    let g = lend_as(&p, &t, &t.c.rahul, &snap);
+    let id = id_of(&g);
+    let deadline = g["expiresAt"].as_i64().unwrap();
+    let owner_view = |now| {
+        let id = id.clone();
+        as_user(&p, &t.c.rahul, move |tx, u| eg::get_at(tx, u, &id, now)).unwrap()["grant"].clone()
+    };
+    let active = owner_view(deadline - 1);
+    assert_eq!(active["evidence"]["content"], EXCERPT);
+    assert_eq!(active["retention"]["excerptRead"], "grant_scoped");
+    let read = p.ok(p.post(&read_path(&id), &t.omar, run()));
+    assert_eq!(read["evidence"]["content"], EXCERPT);
+    let expired = owner_view(deadline);
+    assert_eq!(expired["status"], "expired");
+    assert!(expired["evidence"].is_null());
+    assert_eq!(expired["hash"], g["hash"]);
+    assert_eq!(expired["reads"]["count"], 1);
+    assert_eq!(expired["retention"]["excerptRead"], "unavailable");
+    assert_eq!(expired["retention"]["grantRecordRetained"], true);
+    assert_eq!(expired["retention"]["priorReadsCanBeRecalled"], false);
+    assert_eq!(expired["retention"]["derivedCopiesTracked"], false);
+    assert!(!expired.to_string().contains(EXCERPT));
+    let source_deadline = as_user(&p, &t.c.rahul, {
+        let snap = snap.clone();
+        move |tx, _| Ok(tx.snapshot_by_id(&snap)?.unwrap().expires_at)
+    }).unwrap();
+    assert_eq!(owner_view(source_deadline)["retention"]["sourceState"], "expired");
+    assert_eq!(read_at(&p, &t.omar, &id, deadline).unwrap_err().code, ErrorCode::Conflict);
+
+    p.ok(p.delete(&format!("{}/{snap}", snaps(&t)), &t.c.rahul));
+    assert_eq!(owner_view(deadline)["retention"]["sourceState"], "revoked");
+    assert_eq!(owner_view(deadline)["status"], "expired", "source and grant lifecycles are separate");
+    let listed = p.ok(p.get(&grants(&t.order), &t.c.rahul))["grants"][0].clone();
+    assert_eq!(listed["retention"]["sourceState"], "revoked");
+    assert_eq!(listed["status"], "source_gone");
+    assert!(listed["evidence"].is_null());
+    assert!(seen(&p, &id, &t.omar)["evidence"].is_null());
+    assert_eq!(refused(&p, &id, &t.omar), "source_gone");
+    assert_eq!(seen(&p, &id, &t.c.rahul)["reads"]["count"], 1);
+    for (url, token) in [(grant(&id), &t.c.rahul), (grants(&t.order), &t.c.rahul), (grant(&id), &t.nadia)] {
+        let resp = p.agent.get(format!("{}{}", p.base, url)).header("Authorization", format!("Bearer {token}")).call().unwrap();
+        assert_eq!(resp.headers().get("Cache-Control").unwrap(), "no-store");
+    }
+}
+
+#[test]
+#[ignore = "requires Portal JS dependencies and Corepack"]
+fn rendered_work_order_evidence_lifecycle_is_read_only_for_both_teams() {
+    let p = start();
+    let t = teams(&p);
+    let snap = notes(&p, &t);
+    let id = id_of(&lend_as(&p, &t, &t.c.rahul, &snap));
+    p.ok(p.post(&read_path(&id), &t.omar, run()));
+    let route = format!("/work-orders/{}/evidence-lifecycle", t.order);
+    for actor in [&t.c.rahul, &t.omar, &t.nadia] {
+        let resp = p.agent.get(format!("{}{}", p.base, route)).header("Authorization", format!("Bearer {actor}")).call().unwrap();
+        assert_eq!(resp.headers().get("Cache-Control").unwrap(), "no-store");
+    }
+    assert_eq!(p.get(&route, &t.nadia).0, 404);
+    render_lifecycle(&p, &t, &snap, None);
+    assert_eq!(seen(&p, &id, &t.c.rahul)["reads"]["count"], 1);
+}
+
+fn render_lifecycle(p: &TestPortal, t: &Teams, snap: &str, report: Option<(&str, u32)>) {
+    let mut command = std::process::Command::new("corepack");
+    command
+        .args(["pnpm","--filter","@mini-app/portal","exec","vitest","run","src/work-order-evidence-lifecycle.test.ts"])
+        .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+        .env("MINI_P68_FIXTURE", &p.base)
+        .env("MINI_P68_SENDER", &t.c.rahul)
+        .env("MINI_P68_REVIEWER", &t.omar)
+        .env("MINI_P68_FROM", &t.c.w.eng)
+        .env("MINI_P68_TO", &t.c.w.support)
+        .env("MINI_P68_ORDER", &t.order)
+        .env("MINI_P68_SNAPSHOT_PATH", format!("{}/{snap}", snaps(t)))
+        .env_remove("MINI_P68_EXPIRY_RESTART")
+        .env_remove("MINI_P68_RETAINED_REPORT")
+        .env_remove("MINI_P68_RETAINED_REVISION");
+    if let Some((id, revision)) = report {
+        command.env("MINI_P68_RETAINED_REPORT", id).env("MINI_P68_RETAINED_REVISION", revision.to_string());
+    }
+    assert!(command.status().unwrap().success());
+}
+
+#[test]
+#[ignore = "requires Portal JS dependencies and Corepack"]
+fn rendered_both_teams_see_only_the_declared_accepted_report_after_withdrawal() {
+    let p = start();
+    let t = teams(&p);
+    let snap = notes(&p, &t);
+    let mut grant_input = ask(&snap);
+    grant_input["shareBack"] = json!(true);
+    let id = id_of(&p.ok(p.post(&grants(&t.order), &t.c.rahul, grant_input.clone()))["grant"]);
+    // An additional grant for the same run must not get a report label.
+    grant_input["snapshotId"] = json!(notes(&p, &t));
+    let unrelated = id_of(&p.ok(p.post(&grants(&t.order), &t.c.rahul, grant_input))["grant"]);
+    p.ok(p.post(&read_path(&id), &t.omar, run()));
+    p.ok(p.post(&read_path(&unrelated), &t.omar, run()));
+    let reviewer = p.ok(p.get("/me", &t.c.rahul))["user"]["id"].clone();
+    let delivery = format!("/work-orders/{}/deliverable", t.order);
+    p.ok(p.post(&format!("{delivery}/propose"), &t.c.rahul, json!({
+        "outputType":"report","reviewer":reviewer,"checks":[{"name":"Findings","kind":"section","value":"Findings"}]
+    })));
+    p.ok(p.post(&format!("{delivery}/agree"), &t.sam, json!({"version":1})));
+    let submitted = p.ok(p.post(&format!("{delivery}/submit"), &t.sam, json!({
+        "title":"Fixture findings","sections":[{"heading":"Findings","body":"Independent fixture result"}],
+        "evidenceGrantIds":[id],"run":{"id":RUN,"status":"succeeded"}
+    })));
+    let binding = submitted["deliverable"]["revisions"][0]["binding"].clone();
+    let accepted = p.ok(p.post(&format!("{delivery}/accept"), &t.c.rahul, json!({"binding":binding})));
+    render_lifecycle(&p, &t, &snap, Some((accepted["deliverable"]["id"].as_str().unwrap(),1)));
+    assert_eq!(seen(&p, &id, &t.c.rahul)["reads"]["count"], 1);
+    assert_eq!(seen(&p, &unrelated, &t.c.rahul)["reads"]["count"], 1);
+}
+
+#[test]
+fn only_the_accepted_report_retains_its_explicit_share_back_reference() {
+    let p = start();
+    let t = teams(&p);
+    let order = &t.order;
+    let delivery = format!("/work-orders/{order}/deliverable");
+    let reviewer = p.ok(p.get("/me", &t.c.rahul))["user"]["id"].clone();
+    p.ok(p.post(&format!("{delivery}/propose"), &t.c.rahul, json!({
+        "outputType":"report","reviewer":reviewer,"checks":[{"name":"Findings","kind":"section","value":"Findings"}]
+    })));
+    p.ok(p.post(&format!("{delivery}/agree"), &t.sam, json!({"version":1})));
+    let lifecycle = format!("/work-orders/{order}/evidence-lifecycle");
+    assert_eq!(p.ok(p.get(&lifecycle, &t.c.rahul))["supportsRetainedReportReferences"], true);
+    let references = |g: &str| {
+        p.ok(p.get(&lifecycle, &t.c.rahul))["grants"].as_array().unwrap().iter()
+            .find(|row| row["id"] == g).unwrap()["retainedReport"].clone()
+    };
+    let give = |source: &str| {
+        let mut request = ask(source);
+        request["shareBack"] = json!(true);
+        id_of(&p.ok(p.post(&grants(order), &t.c.rahul, request))["grant"])
+    };
+    let no_share = id_of(&lend_as(&p, &t, &t.c.rahul, &notes(&p, &t)));
+    let first_snap = notes(&p, &t);
+    let first = give(&first_snap);
+    let other = give(&notes(&p, &t));
+    let retained_source = notes(&p, &t);
+    let retained = give(&retained_source);
+    let body = |refs: Vec<&str>| json!({
+        "title":"Fixture derived findings","sections":[{"heading":"Findings","body":"Independent test conclusion."}],
+        "run":{"id":RUN,"status":"succeeded"},"evidenceGrantIds":refs
+    });
+    for grant in [&no_share, &first, &other, &retained] {
+        assert!(references(grant).is_null(), "an evidence grant alone is not a retained report");
+    }
+    assert_eq!(p.post(&format!("{delivery}/submit"), &t.sam, body(vec![&first])).0, 409, "no recorded read yet");
+    for grant in [&no_share, &first, &other, &retained] {
+        p.ok(p.post(&read_path(grant), &t.omar, run()));
+    }
+    assert_eq!(p.post(&format!("{delivery}/submit"), &t.sam, body(vec![&no_share])).0, 409, "sharing back was not allowed");
+    let other_order = submit(&p, &t.c, "Separate work order using the same fixture run label");
+    p.ok(p.post(&format!("/work-orders/{other_order}/accept"), &t.sam, json!({})));
+    let mut other_grant = ask(&notes(&p, &t));
+    other_grant["shareBack"] = json!(true);
+    let foreign = id_of(&p.ok(p.post(&grants(&other_order), &t.c.rahul, other_grant))["grant"]);
+    p.ok(p.post(&read_path(&foreign), &t.omar, run()));
+    assert_eq!(p.post(&format!("{delivery}/submit"), &t.sam, body(vec![&foreign])).0, 409, "a grant from another order does not qualify");
+    let mut wrong_run = body(vec![&first]);
+    wrong_run["run"]["id"] = json!("same-report-other-run");
+    assert_eq!(p.post(&format!("{delivery}/submit"), &t.sam, wrong_run).0, 409);
+    assert_eq!(p.post(&format!("{delivery}/submit"), &t.sam, body(vec![&first,&first])).0, 400);
+    let first_send = p.ok(p.post(&format!("{delivery}/submit"), &t.sam, body(vec![&first])));
+    let rev1 = first_send["deliverable"]["revisions"][0].clone();
+    assert_eq!(rev1["artifact"]["evidenceGrantIds"], json!([first]));
+    assert!(references(&first).is_null(), "submission is not acceptance");
+
+    p.ok(p.delete(&format!("{}/{first_snap}", snaps(&t)), &t.c.rahul));
+    assert_eq!(p.post(&format!("{delivery}/accept"), &t.c.rahul, json!({"binding":rev1["binding"]})).0, 409);
+    assert!(references(&first).is_null());
+    let submitted = p.ok(p.post(&format!("{delivery}/submit"), &t.sam, body(vec![&retained])));
+    let rev2 = &submitted["deliverable"]["revisions"][1];
+    assert_ne!(rev1["binding"], rev2["binding"]);
+    assert_eq!(rev2["artifact"]["evidenceGrantIds"], json!([retained]));
+    assert_eq!(p.post(&format!("{delivery}/accept"), &t.c.rahul, json!({"binding":rev1["binding"]})).0, 409);
+    let accepted = p.ok(p.post(&format!("{delivery}/accept"), &t.c.rahul, json!({"binding":rev2["binding"]})));
+    let expected = json!({"deliverableId":accepted["deliverable"]["id"],"revision":2,"relationship":"declared_and_accepted"});
+    assert_eq!(references(&retained), expected);
+    assert!(references(&first).is_null());
+    assert!(references(&other).is_null(), "a grant for the same run is not automatically a reference");
+    assert!(references(&no_share).is_null());
+
+    p.ok(p.delete(&format!("{}/{retained_source}", snaps(&t)), &t.c.rahul));
+    assert_eq!(references(&retained), expected, "the accepted declaration remains after the source is withdrawn");
+    let borrower = p.ok(p.get(&lifecycle, &t.omar));
+    let record = borrower["grants"].as_array().unwrap().iter().find(|row| row["id"] == retained).unwrap();
+    assert_eq!(record["retainedReport"], expected);
+    assert_eq!(record["retention"]["sourceState"], "revoked");
+    assert_eq!(record["retention"]["excerptRead"], "unavailable");
+    assert_eq!(record["recordedReads"], 1);
+    assert!(!borrower.to_string().contains(EXCERPT));
+    assert_eq!(p.get(&lifecycle, &t.nadia).0, 404);
+    assert_eq!(p.ok(p.post(&format!("{delivery}/submit"), &t.sam, body(vec![&retained])))["repeated"], true,
+        "a historical exact retry does not create another retained declaration");
+}
+
+#[test]
+fn two_accepted_evidence_references_keep_distinct_source_states_after_portal_restart() {
+    two_source_report_after_restart(false);
+}
+
+#[test]
+#[ignore = "requires Portal JS dependencies and Corepack"]
+fn rendered_two_source_report_after_portal_restart() {
+    two_source_report_after_restart(true);
+}
+
+fn two_source_report_after_restart(render: bool) {
+    let dir = tempfile::tempdir().unwrap();
+    let initial = start_at(dir.path(), false, vec![]);
+    let t = teams(&initial);
+    let delivery = format!("/work-orders/{}/deliverable", t.order);
+    let lifecycle = format!("/work-orders/{}/evidence-lifecycle", t.order);
+    let reviewer = initial.ok(initial.get("/me", &t.c.rahul))["user"]["id"].clone();
+    initial.ok(initial.post(&format!("{delivery}/propose"), &t.c.rahul, json!({
+        "outputType":"report","reviewer":reviewer,"checks":[{"name":"Findings","kind":"section","value":"Findings"}]
+    })));
+    initial.ok(initial.post(&format!("{delivery}/agree"), &t.sam, json!({"version":1})));
+
+    let snippets = ["Independent fixture notes alpha.", "Independent fixture notes beta."];
+    let create = |title: &str, excerpt: &str| {
+        let source = id_of(&share(&initial, &t, &t.c.rahul, json!({
+            "title":title,"kind":"note","content":excerpt,"workspaceId":t.c.w.eng,
+        })));
+        let id = id_of(&initial.ok(initial.post(&grants(&t.order), &t.c.rahul, json!({
+            "snapshotId":source,"runId":RUN,"shareBack":true,
+        })))["grant"]);
+        initial.ok(initial.post(&read_path(&id), &t.omar, run()));
+        (source, id)
+    };
+    let (source, expiring) = create("First fixture source", snippets[0]);
+    let (_, staying) = create("Second fixture source", snippets[1]);
+    let report = initial.ok(initial.post(&format!("{delivery}/submit"), &t.sam, json!({
+        "title":"Two-source findings","sections":[{"heading":"Findings","body":"A separate synthetic finding."}],
+        "run":{"id":RUN,"status":"succeeded"},"evidenceGrantIds":[expiring,staying],
+    })));
+    let original = report["deliverable"]["revisions"][0].clone();
+    let accepted = initial.ok(initial.post(&format!("{delivery}/accept"), &t.c.rahul, json!({"binding":original["binding"]})));
+    let expected = json!({"deliverableId":accepted["deliverable"]["id"],"revision":1,"relationship":"declared_and_accepted"});
+    let before = initial.ok(initial.get(&lifecycle, &t.c.rahul));
+    for row in before["grants"].as_array().unwrap() {
+        assert_eq!(row["retention"]["sourceState"], "shared");
+        assert_eq!(row["retainedReport"], expected);
+    }
+    let addr = initial.portal.as_ref().unwrap().addr();
+    drop(initial);
+    assert!(std::net::TcpStream::connect(addr).is_err(), "the original fixture listener stopped");
+
+    // Move only the first disposable source and its matching grant to a past deadline while the fixture is stopped.
+    // This models crossing that cutoff without making the checked-in test sleep or changing a process-wide clock.
+    {
+        let mut db = rusqlite::Connection::open(dir.path().join("portal.db")).unwrap();
+        let tx = db.transaction().unwrap();
+        let deadline = now_ms() - 1;
+        assert_eq!(tx.execute("UPDATE snapshots SET expires_at = ?1 WHERE id = ?2 AND expires_at > ?1",
+            rusqlite::params![deadline, source]).unwrap(), 1);
+        assert_eq!(tx.execute("UPDATE evidence_grants SET body = json_set(body, '$.expires_at', ?1) WHERE id = ?2 AND json_extract(body, '$.expires_at') > ?1",
+            rusqlite::params![deadline, expiring]).unwrap(), 1);
+        tx.commit().unwrap();
+    }
+
+    let reopened = start_at(dir.path(), false, vec![]);
+    for actor in [&t.c.rahul, &t.omar] {
+        let after = reopened.ok(reopened.get(&lifecycle, actor));
+        let rows = after["grants"].as_array().unwrap();
+        assert_eq!(rows.len(), 2);
+        for (id, source_state, grant_status) in [(&expiring, "expired", "expired"), (&staying, "shared", "closed")] {
+            let row = rows.iter().find(|row| row["id"] == *id).unwrap();
+            assert_eq!(row["status"], grant_status);
+            assert_eq!(row["retention"]["sourceState"], source_state);
+            assert_eq!(row["retention"]["excerptRead"], "unavailable");
+            assert_eq!(row["retention"]["priorReadsCanBeRecalled"], false);
+            assert_eq!(row["retainedReport"], expected);
+            assert_eq!(row["recordedReads"], 1);
+            assert!(seen(&reopened, id, actor)["evidence"].is_null());
+        }
+        let exact = reopened.ok(reopened.get(&format!("{delivery}/revisions/1"), actor));
+        assert_eq!(exact["revision"]["hash"], original["hash"]);
+        assert_eq!(exact["revision"]["verdict"]["decision"], "accepted");
+        assert_eq!(exact["revision"]["artifact"]["evidenceGrantIds"], json!([expiring,staying]));
+        for excerpt in snippets {
+            assert!(!after.to_string().contains(excerpt));
+            assert!(!exact.to_string().contains(excerpt));
+        }
+    }
+    assert_eq!(reopened.get(&lifecycle, &t.nadia).0, 404);
+    assert_eq!(refused(&reopened, &expiring, &t.omar), "expired");
+    assert_eq!(refused(&reopened, &staying, &t.omar), "closed");
+    for id in [&expiring, &staying] {
+        let denied = reopened.post(&read_path(id), &t.omar, json!({"runId":"different-fixture-run"}));
+        assert_eq!(denied.0, 403);
+        assert!(denied.1.get("evidence").is_none());
+    }
+
+    if render {
+        let status = std::process::Command::new("corepack")
+            .args(["pnpm","--filter","@mini-app/portal","exec","vitest","run","src/work-order-evidence-lifecycle.test.ts","-t","retains both exact"])
+            .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+            .env("MINI_P68_FIXTURE", &reopened.base)
+            .env("MINI_P68_SENDER", &t.c.rahul)
+            .env("MINI_P68_REVIEWER", &t.omar)
+            .env("MINI_P68_FROM", &t.c.w.eng)
+            .env("MINI_P68_TO", &t.c.w.support)
+            .env("MINI_P68_ORDER", &t.order)
+            .env("MINI_P68_EXPIRY_RESTART", expected["deliverableId"].as_str().unwrap())
+            .status().unwrap();
+        assert!(status.success());
+    }
+    for id in [&expiring, &staying] {
+        assert_eq!(seen(&reopened, id, &t.omar)["reads"]["count"], 1);
+    }
+}

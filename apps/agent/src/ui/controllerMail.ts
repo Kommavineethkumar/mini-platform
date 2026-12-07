@@ -5,7 +5,7 @@
 import type { Mini } from "@mini/sdk";
 import { listBotMail, mailThreadChat, mailThreadId, syncThreadSettings } from "../core/mail";
 import { MailWatcher } from "../core/mail-watch";
-import { runTurn } from "../core/loop";
+import { loadEngine } from "../core/session";
 import type { AgentStore } from "../core/store";
 import type { AgentPlatform, Conversation, RunOptions } from "../core/types";
 import type { BotMailPort } from "../platform/mail";
@@ -54,7 +54,7 @@ export class ControllerMail {
         // with it; the rules are the thread chat's copy of the bot's.
         const { pinnedContext: _pins, activePlan: _plan, worktree: _tree, permissionRules: _rules, ...base } = h.runOptions(botId);
         const options: RunOptions = { ...base, interactionMode: "act", memory: false, rememberTasks: false, triggerSource: `mail:${trigger.messageId}`, mail: trigger, ...(trigger.hops ? { handoffDepth: trigger.hops } : {}) };
-        const r = await runTurn(h.platform, { text: prompt, conversationId: id, mustExist: true, options, onRun: (run) => onRun(run.id) });
+        const r = await (await loadEngine()).runTurn(h.platform, { text: prompt, conversationId: id, mustExist: true, options, onRun: (run) => onRun(run.id) });
         if (h.state.conv?.id === id && !h.disposed) await h.reload(id).catch(() => undefined);
         h.announce();
         return { runId: r.run.id, status: r.run.status };

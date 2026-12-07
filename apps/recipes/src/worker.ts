@@ -74,34 +74,60 @@ const kv = {
     const r = await ctx.cap<{ keys?: string[] }>("storage.kv", "list", { prefix });
     return r?.keys ?? [];
   },
+  /**
+   * The values under `prefix`, in key order, in one `getPrefix`. A host without it, or a full page (the host caps it at
+   * PREFIX_LIMIT rows, so more may exist), takes `list` + one `get` per key, 8 at a time.
+   */
+  async values<T>(ctx: WorkerCtx, prefix: string): Promise<T[]> {
+    try {
+      const entries = (await ctx.cap<{ entries?: { value?: T | null }[] }>("storage.kv", "getPrefix", { prefix, limit: PREFIX_LIMIT }))?.entries;
+      if (Array.isArray(entries) && entries.length < PREFIX_LIMIT) return entries.flatMap((e) => (e?.value ? [e.value] : []));
+    } catch { /* list + get */ }
+    const out: T[] = [];
+    const keys = await kv.keys(ctx, prefix);
+    for (let i = 0; i < keys.length; i += 8) {
+      for (const value of await Promise.all(keys.slice(i, i + 8).map((key) => kv.get<T>(ctx, key)))) if (value) out.push(value);
+    }
+    return out;
+  },
+  /** The stored values of `keys` (missing ones absent): `getMany` per 500 keys, or one `get` each, 8 at a time. */
+  async many<T>(ctx: WorkerCtx, keys: string[]): Promise<Map<string, T>> {
+    const out = new Map<string, T>();
+    try {
+      for (let i = 0; i < keys.length; i += 500) {
+        const values = (await ctx.cap<{ values?: Record<string, T | null> }>("storage.kv", "getMany", { keys: keys.slice(i, i + 500) }))?.values ?? {};
+        for (const key of Object.keys(values)) { const v = values[key]; if (v != null) out.set(key, v); }
+      }
+      return out;
+    } catch { out.clear(); }
+    for (let i = 0; i < keys.length; i += 8) {
+      await Promise.all(keys.slice(i, i + 8).map(async (key) => { const v = await kv.get<T>(ctx, key); if (v !== null) out.set(key, v); }));
+    }
+    return out;
+  },
 };
+/** The most rows the host's `getPrefix` returns (crates/mini-caps/src/kv.rs). */
+const PREFIX_LIMIT = 2000;
 
 async function allRecipes(ctx: WorkerCtx): Promise<Recipe[]> {
-  const hidden = (await kv.get<string[]>(ctx, KEY.hidden)) ?? [];
-  const stored: Recipe[] = [];
-  const keys = await kv.keys(ctx, KEY.recipe);
-  for (let i = 0; i < keys.length; i += 8) {
-    const batch = await Promise.all(keys.slice(i, i + 8).map((key) => kv.get<Recipe>(ctx, key)));
-    for (const recipe of batch) if (recipe) stored.push(recipe);
-  }
+  const [hiddenIds, stored] = await Promise.all([kv.get<string[]>(ctx, KEY.hidden), kv.values<Recipe>(ctx, KEY.recipe)]);
+  const hidden = hiddenIds ?? [];
   const byId = new Map(stored.map((r) => [r.id, r]));
   const out: Recipe[] = BUILTIN.filter((b) => !hidden.includes(b.id)).map((b) => ({ ...b, ...(byId.get(b.id) ?? {}), builtin: true }));
   const mine = stored.filter((r) => !BUILTIN.some((b) => b.id === r.id)).sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
   return [...out, ...mine];
 }
 
-async function listRoutines(ctx: WorkerCtx): Promise<(Routine & { history: RunRecord[] })[]> {
-  const routines: (Routine & { history: RunRecord[] })[] = [];
-  const keys = await kv.keys(ctx, KEY.routine);
-  for (let i = 0; i < keys.length; i += 8) {
-    const batch = await Promise.all(keys.slice(i, i + 8).map(async (k) => {
-      const r = await kv.get<Routine>(ctx, k);
-      return r ? { ...r, history: ((await kv.get<RunRecord[]>(ctx, KEY.history + r.id)) ?? []).slice(0, 10) } : null;
-    }));
-    for (const routine of batch) if (routine) routines.push(routine);
-  }
+async function listRoutinesOnly(ctx: WorkerCtx): Promise<Routine[]> {
+  const routines = await kv.values<Routine>(ctx, KEY.routine);
   routines.sort((a, b) => a.createdAt - b.createdAt);
   return routines;
+}
+
+async function listRoutines(ctx: WorkerCtx): Promise<(Routine & { history: RunRecord[] })[]> {
+  const routines = await listRoutinesOnly(ctx);
+  const history = await kv.many<RunRecord[]>(ctx, routines.map((r) => KEY.history + r.id));
+  return routines.map((r) => ({ ...r, history: (history.get(KEY.history + r.id) ?? []).slice(0, 10) }));
 }
 
 // ---------------------------------------------------------------- routines and the host's scheduler
@@ -544,7 +570,17 @@ async function findRoutine(ctx: WorkerCtx, id: unknown): Promise<Routine> {
 }
 
 async function findRecipe(ctx: WorkerCtx, id: string): Promise<Recipe | undefined> {
-  return (await allRecipes(ctx)).find((r) => r.id === id);
+  if (!id) return undefined;
+  const builtin = BUILTIN.find((b) => b.id === id);
+  if (builtin) {
+    const [stored, hidden] = await Promise.all([
+      kv.get<Recipe>(ctx, KEY.recipe + id),
+      kv.get<string[]>(ctx, KEY.hidden),
+    ]);
+    if (hidden?.includes(id)) return undefined;
+    return { ...builtin, ...(stored ?? {}), builtin: true };
+  }
+  return (await kv.get<Recipe>(ctx, KEY.recipe + id)) ?? undefined;
 }
 
 /** Side-effect classes of the actions installed here (to apply the recipe's mode before a step runs). */
@@ -745,7 +781,7 @@ export default defineWorker<RecipesActions>({
     const event = typeof input?.event === "string" ? input.event.trim() : "";
     if (!event) throw new Error("An event is required.");
     const records: RunRecord[] = [];
-    for (const routine of await listRoutines(ctx)) {
+    for (const routine of await listRoutinesOnly(ctx)) {
       if (!routine.enabled || routine.triggerOnEvent !== event || (input.conversationId && routine.heartbeat?.conversationId !== input.conversationId)) continue;
       const key = `event-cooldown:${routine.id}`;
       const now = Date.now();
@@ -907,17 +943,19 @@ export default defineWorker<RecipesActions>({
   async "recipes.routine.delete.v1"(input, ctx) {
     const r = await findRoutine(ctx, input?.id);
     await ctx.cap("schedule", "remove", { id: r.id }).catch((e) => { if (errCode(e) !== "not_found") throw e; });
-    await kv.del(ctx, KEY.routine + r.id);
-    await kv.del(ctx, KEY.history + r.id);
-    await kv.del(ctx, KEY.manual + r.id);
-    await clearDeferral(ctx, r.id);
+    await Promise.all([
+      kv.del(ctx, KEY.routine + r.id),
+      kv.del(ctx, KEY.history + r.id),
+      kv.del(ctx, KEY.manual + r.id),
+      clearDeferral(ctx, r.id),
+    ]);
     return { deleted: true };
   },
 
   async "recipes.widget.next.v1"(input, ctx) {
-    const routines = await reconciledRoutines(ctx);
-    const recipes = await allRecipes(ctx);
-    return nextRoutinesWidget(routines, (id) => recipes.find((r) => r.id === id)?.title, input);
+    const [routines, recipes] = await Promise.all([reconciledRoutines(ctx), allRecipes(ctx)]);
+    const titles = new Map(recipes.map((r) => [r.id, r.title]));
+    return nextRoutinesWidget(routines, (id) => titles.get(id), input);
   },
 
   async "recipes.activity.v1"(input, ctx) {

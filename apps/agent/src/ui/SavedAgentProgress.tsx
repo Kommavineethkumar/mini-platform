@@ -1,0 +1,99 @@
+import { Button } from "@mini/kit";
+import { useEffect, useRef, useState } from "preact/hooks";
+import type { GraphProgressObservation } from "../core/task-graph";
+import { progressStatusLabel } from "./GraphProgressPreview";
+import type { Controller } from "./controller";
+import { RevokeAgentProgressAccess } from "./RevokeAgentProgressAccess";
+
+export type SavedProgress = GraphProgressObservation & { sharedAt: number; expiresAt: number; canRevoke: boolean };
+
+function Stamp({ ms }: { ms: number }) {
+  const at = new Date(ms);
+  return <time dateTime={at.toISOString()}>{at.toLocaleString()}</time>;
+}
+
+/** Checking a supplied receipt is read only. No state is saved or rechecked for the person. */
+export function SavedAgentProgress({ c }: { c: Controller }) {
+  const sequence = useRef(0);
+  const pending = useRef(false);
+  const [input, setInput] = useState("");
+  const [receipt, setReceipt] = useState<SavedProgress & {id:string; sequence:number}>();
+  const [phase, setPhase] = useState<"idle" | "reading" | "unavailable" |
+    "checking-revocation" | "revoked" | "not-recorded" | "revocation-unavailable">("idle");
+  const clear = () => { sequence.current++; pending.current = false; setReceipt(undefined); setPhase("idle"); };
+  useEffect(() => {
+    const context = () => { clear(); setInput(""); };
+    const visibility = () => { if (document.visibilityState === "hidden") clear(); };
+    const off = c.mini.on("context", context);
+    window.addEventListener("focus", clear);
+    document.addEventListener("visibilitychange", visibility);
+    return () => {
+      sequence.current++;
+      off();
+      window.removeEventListener("focus", clear);
+      document.removeEventListener("visibilitychange", visibility);
+    };
+  }, [c]);
+  useEffect(() => {
+    if (!receipt) return;
+    // Only local visibility changes at expiry; this does not call Portal.
+    const timeout = setTimeout(clear, Math.max(0, Math.min(2_147_483_647, receipt.expiresAt - Date.now())));
+    return () => clearTimeout(timeout);
+  }, [receipt]);
+  if (!c.canPreviewTaskGraphProgress()) return null;
+  const id = input.trim();
+  const valid = /^agp_[a-f0-9]{32}$/.test(id);
+  const open = async () => {
+    if (!valid || pending.current) return;
+    const seq = ++sequence.current;
+    pending.current = true;
+    setReceipt(undefined); setPhase("reading");
+    try {
+      const saved = await c.readSavedAgentProgress(id);
+      if (seq === sequence.current && c.canPreviewTaskGraphProgress()) { setReceipt({...saved,id,sequence:seq}); setPhase("idle"); }
+    } catch {
+      if (seq === sequence.current && c.canPreviewTaskGraphProgress()) setPhase("unavailable");
+    } finally {
+      if (seq === sequence.current) pending.current = false;
+    }
+  };
+  const checkRevocation = async () => {
+    if (!valid || pending.current || (phase !== "unavailable" && phase !== "revocation-unavailable")) return;
+    const seq = ++sequence.current;
+    const active = () => seq === sequence.current && c.canPreviewTaskGraphProgress();
+    pending.current = true;
+    setPhase("checking-revocation");
+    try {
+      const revoked = await c.checkAgentProgressRevocation(id,active);
+      if (active()) setPhase(revoked ? "revoked" : "not-recorded");
+    } catch {
+      if (active()) setPhase("revocation-unavailable");
+    } finally {
+      if (seq === sequence.current) pending.current = false;
+    }
+  };
+  const display = receipt && <div role="status">
+    <p>{progressStatusLabel[receipt.status]} · Sender-reported status, not live progress.</p>
+    <p>Observed <Stamp ms={receipt.observedAt} /> · Shared <Stamp ms={receipt.sharedAt} /> · Expires <Stamp ms={receipt.expiresAt} /></p>
+  </div>;
+  return <section aria-label="Saved Agent progress">
+    <form onSubmit={event => { event.preventDefault(); void open(); }}>
+      <label>Progress checkpoint ID <input type="text" value={input} maxLength={48} autoComplete="off"
+        onInput={event => { clear(); setInput(event.currentTarget.value); }} /></label>
+      <Button type="submit" disabled={!valid || phase === "reading" || phase === "checking-revocation"} size="sm">Check saved status</Button>
+    </form>
+    {phase === "reading" && <p role="status">Checking the saved status…</p>}
+    {phase === "unavailable" && <p role="status">This checkpoint is unavailable or could not be verified here.</p>}
+    {phase === "checking-revocation" && <p role="status">Checking whether Portal recorded revocation…</p>}
+    {phase === "revoked" && <p role="status">Portal recorded revocation for this checkpoint.</p>}
+    {phase === "not-recorded" && <p role="status">Portal has not recorded revocation for this checkpoint.</p>}
+    {phase === "revocation-unavailable" && <p role="status">Revocation status is unavailable or could not be verified here.</p>}
+    {(phase === "unavailable" || phase === "revocation-unavailable") &&
+      <Button size="sm" onClick={() => void checkRevocation()}>If you shared it, check revocation</Button>}
+    {receipt?.canRevoke ? <RevokeAgentProgressAccess key={receipt.id} c={c} checkpointId={receipt.id}
+      current={() => receipt.sequence === sequence.current}>
+      {display}
+      <p>You shared this checkpoint.</p>
+    </RevokeAgentProgressAccess> : display}
+  </section>;
+}

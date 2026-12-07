@@ -80,7 +80,7 @@ export const PACKET_TITLE_MAX = 120;
 export interface PacketCandidate {
   url: string; title?: string; note?: string; excerpt?: string; addedAt?: number; private?: boolean;
   /** Evidence review (optional): what the saved text is, a fingerprint of the page text it came from (`pageFingerprint`) and who wrote an Agent summary. */
-  kind?: EvidenceKind; pageHash?: string; by?: string;
+  kind?: EvidenceKind; capturedAt?: number; pageHash?: string; by?: string;
 }
 /** `kind`, `capturedAt`, `pageHash` and `by` are additive (Prompt 25): packets without them stay valid and render as before. */
 export interface PacketEntry {
@@ -163,7 +163,7 @@ export function buildPacket(
     const addedAt = c.addedAt ?? now;
     entries.push({
       url: data.url, title: (data.title ?? data.url).slice(0, 200), ...(note ? { note } : {}), ...(excerpt ? { excerpt } : {}), addedAt,
-      ...(kind ? { kind, capturedAt: now } : {}), ...(pageHash ? { pageHash } : {}), ...(by ? { by } : {}),
+      ...(kind ? { kind, capturedAt: c.capturedAt ?? now } : {}), ...(pageHash ? { pageHash } : {}), ...(by ? { by } : {}),
     });
   }
   const title = squash(opts.title, PACKET_TITLE_MAX) || "Research packet";

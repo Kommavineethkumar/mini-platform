@@ -460,9 +460,10 @@ const paramsKey = (p: unknown) => { try { return JSON.stringify(p ?? null); } ca
  * Add transferred views at an edge. Fills free columns up to `maxCols`, then the dock if it is empty; the rest is
  * refused. Never closes an existing view. A view that is already open here (same app, view and params) is accepted
  * and not duplicated. `left` inserts before column 0 (keeping the transfers' order), `right` and `auto` append,
- * `dock` only fills an empty dock. `makeId` names the new items (a runtime window names them after itself).
+ * `dock` only fills an empty dock, `side` only an empty sidebar panel (one view; the caller checks the view declares
+ * that slot). `makeId` names the new items (a runtime window names them after itself).
  */
-export function absorb(l: ShellLayout, views: readonly ViewTransfer[], edge: "left" | "right" | "dock" | "auto", maxCols: Mode, makeId: () => string = newId): AbsorbResult {
+export function absorb(l: ShellLayout, views: readonly ViewTransfer[], edge: "left" | "right" | "dock" | "side" | "auto", maxCols: Mode, makeId: () => string = newId): AbsorbResult {
   const cap = Math.max(1, Math.min(3, maxCols));
   const hadSizes = columns(l).some((c) => typeof c.size === "number" && c.size > 0);
   const size = hadSizes ? Math.round(average(weights(columns(l))) * 10) / 10 : undefined;
@@ -472,10 +473,14 @@ export function absorb(l: ShellLayout, views: readonly ViewTransfer[], edge: "le
   const accepted: number[] = [], ids: string[] = [];
   views.forEach((v, k) => {
     if (!v || typeof v.appId !== "string" || typeof v.viewId !== "string") return;
-    const open = [...cols, ...rest].find((i) => i.appId === v.appId && i.viewId === v.viewId && paramsKey(i.params) === paramsKey(v.params));
+    // Docking in the sidebar panel is a request for that place: the same view in a column does not count as "already here".
+    const open = [...cols, ...rest].find((i) => (edge !== "side" || i.slot === "sidebar-panel") && i.appId === v.appId && i.viewId === v.viewId && paramsKey(i.params) === paramsKey(v.params));
     if (open) { accepted.push(k); ids.push(open.id); return; }
     const base = { id: makeId(), appId: v.appId, viewId: v.viewId, ...(v.params !== undefined ? { params: v.params } : {}) };
-    if (edge !== "dock" && cols.length < cap) {
+    if (edge === "side") {
+      if (rest.some((i) => i.slot === "sidebar-panel")) return;
+      rest = [...rest, { ...base, slot: "sidebar-panel" }];
+    } else if (edge !== "dock" && cols.length < cap) {
       const item: ViewItem = { ...base, slot: "pane", size };
       cols = edge === "left" ? [...cols.slice(0, left), item, ...cols.slice(left)] : [...cols, item];
       if (edge === "left") left++;

@@ -2,37 +2,19 @@
 // the canvas room. With one frame selected it shows that frame's threads and a composer; otherwise every thread,
 // those whose frame was removed marked as such. Read-only members see everything and are told why they cannot add.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { isCollabPermissionError, type CollabRoom, type MiniCollab } from "@mini/sdk";
+import { isCollabPermissionError, mini, type Kv } from "@mini/sdk";
 import { Button, ErrorNote, IconButton, Pill, Spinner, type CollabRoomState } from "@mini/kit";
 import { COLLAB_LIMITS } from "@mini/types";
-import type { CanvasRoom } from "./collab";
 import {
-  FEEDBACK_ROOM, MAX_COMMENT, newReply, newThread, noteId, resolution, roomHas, textProblem, validNote,
+  MAX_COMMENT, newReply, newThread, noteId, resolution, roomHas, textProblem,
   type Author, type Note, type ThreadId, type ThreadView,
 } from "./feedback";
 import type { ShapeId } from "./model";
-
-export type FeedbackRoom = CollabRoom<Note, never>;
+import { feedbackDraftKey, useFeedbackDraft } from "./frameDraft";
+import { useFeedbackRoom, type FeedbackRoom } from "./panelHooks";
+export { useFeedbackRoom, type FeedbackRoom };
 
 const explain = (e: unknown): string => (e instanceof Error ? e.message : String(e));
-
-/** The feedback room of whichever canvas room is open: opened with it, closed when it goes. */
-export function useFeedbackRoom(collab: MiniCollab | undefined, canvas: CanvasRoom | null): { room: FeedbackRoom | null; error: string | null } {
-  const [room, setRoom] = useState<FeedbackRoom | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    setRoom(null); setError(null);
-    if (!collab || !canvas) return;
-    let live = true, opened: FeedbackRoom | null = null;
-    // Presence is the canvas room's: a second heartbeat would only count everyone twice.
-    collab.room<Note, never>(FEEDBACK_ROOM, { validate: validNote, presenceMs: 0 }).then(
-      (r) => { if (live) { opened = r; setRoom(r); } else r.close(); },
-      (e) => { if (live) setError(`Comments could not be opened: ${explain(e)}`); },
-    );
-    return () => { live = false; opened?.close(); };
-  }, [collab, canvas]);
-  return { room, error };
-}
 
 export interface FeedbackProps {
   room: FeedbackRoom | null;
@@ -41,6 +23,7 @@ export interface FeedbackProps {
   views: readonly ThreadView[];
   /** The one frame selected, if exactly one frame is: the panel shows its threads and offers to add one. */
   focus: ShapeId | null;
+  draftStorage?: { kv: Kv; workspace: string };
   frameName(id: ShapeId): string;
   me: Author;
   /** Bumped by "Comment on frame": the composer takes the focus. */
@@ -59,10 +42,25 @@ export function FeedbackPanel(p: FeedbackProps) {
   const { room, state, views, focus, me } = p;
   const readOnly = !room || state.readOnly;
   const [problem, setProblem] = useState<string | null>(null);
-  const [draft, setDraft] = useState("");
+  const [drafts, setDrafts] = useState<{ room: FeedbackRoom; frames: Map<ShapeId, string> } | null>(null);
+  const draft = room && drafts?.room === room && focus ? drafts.frames.get(focus) ?? "" : "";
+  const setDraft = (text: string, sentDraft?: string) => {
+    if (!room || !focus) return;
+    setDrafts((previous) => {
+      const current = previous?.room === room ? previous.frames : undefined;
+      // A delayed send can clear its own unchanged draft, not a newer edit or another room's drafts.
+      if (sentDraft !== undefined && current?.get(focus) !== sentDraft) return previous;
+      const frames = new Map(current);
+      if (text) frames.set(focus, text); else frames.delete(focus);
+      return { room, frames };
+    });
+  };
   const [replying, setReplying] = useState<ThreadId | null>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
   const roomFull = !roomHas(state.entries.length);
+  const draftStorage = room && p.draftStorage && (room.scope.kind === "personal" || room.scope.self?.id === me.id)
+    ? p.draftStorage : undefined;
+  const draftKey = room && focus && draftStorage ? feedbackDraftKey(room, me.id, focus, "frame") : undefined;
 
   useEffect(() => { if (p.composeRequest && composer.current) composer.current.focus(); }, [p.composeRequest, focus]);
   useEffect(() => { setReplying(null); setProblem(null); }, [focus]);
@@ -108,6 +106,7 @@ export function FeedbackPanel(p: FeedbackProps) {
           <ol aria-label="Threads">
             {ordered.map((v) => (
               <ThreadItem key={v.id} view={v} overview={!focus} frameName={p.frameName} me={me} readOnly={readOnly} replying={replying === v.id}
+                {...(draftStorage && room ? { localReply: { room, storage: draftStorage } } : {})}
                 onReplying={(on) => setReplying(on ? v.id : null)} onReply={(t) => addReply(v.id, t)} onResolve={(done) => setResolved(v, done)} onShow={() => p.onShow(v.value.frame)} />
             ))}
           </ol>
@@ -115,21 +114,119 @@ export function FeedbackPanel(p: FeedbackProps) {
       )}
       {room && readOnly && <p class="chat-note" role="note">You can read these comments but not add to them: your access to this canvas is view only.</p>}
       {room && !readOnly && focus && roomFull && <p class="chat-note" role="note">This canvas holds the most comments it can ({COLLAB_LIMITS.roomEntries}). Older threads stay; nothing new can be added.</p>}
-      {room && !readOnly && focus && !roomFull && (
-        <Composer inputRef={composer} label={`Comment on ${p.frameName(focus)}`} draft={draft} setDraft={setDraft} submit="Comment"
-          onSubmit={async (t) => { if (await addThread(t)) setDraft(""); }} />
+      {room && focus && !roomFull && (
+        draftKey && draftStorage
+          ? <SavedFeedbackComposer key={JSON.stringify([draftStorage.workspace, draftKey])} storageKey={draftKey} storage={draftStorage} room={room}
+              target={{ kind: "frame", id: focus }} me={me}
+              inputRef={composer} label={`Comment on ${p.frameName(focus)}`}
+              copyLabel={readOnly ? `Saved draft for ${p.frameName(focus)}` : undefined} />
+          : !readOnly && <Composer inputRef={composer} label={`Comment on ${p.frameName(focus)}`} draft={draft} setDraft={setDraft} submit="Comment"
+              onSubmit={async (t) => { if (await addThread(t)) setDraft("", draft); }} />
       )}
       {room && !readOnly && !focus && views.length > 0 && <p class="chat-note">Select a frame to add a comment.</p>}
     </aside>
   );
 }
 
+type DraftTarget = { kind: "frame"; id: ShapeId } | { kind: "reply"; id: ThreadId };
+
+/** Frame comments and thread replies share the same private draft and exact-receipt checks. */
+function SavedFeedbackComposer(p: {
+  storageKey: string; storage: { kv: Kv; workspace: string }; room: FeedbackRoom; target: DraftTarget; me: Author;
+  inputRef?: { current: HTMLTextAreaElement | null }; label: string; onCancel?(): void; visible?: boolean; copyLabel?: string | undefined;
+}) {
+  const d = useFeedbackDraft(p.storage.kv, p.storage.workspace, p.storageKey);
+  const { kind, id: targetId } = p.target;
+  const [waiting, setWaiting] = useState(false);
+  const [discardText, confirmDiscard] = useState<string>();
+  const discardVisible = d.canDiscard && feedbackDraftKey(p.room, p.room.scope.self?.id ?? p.me.id, targetId, kind) === p.storageKey;
+  useEffect(() => { confirmDiscard(undefined); }, [p.visible, p.storageKey, d.text]);
+  useEffect(() => {
+    const id = d.sending;
+    if (!id) { setWaiting(false); return; }
+    const matches = (value: Note | undefined) => value?.author.id === p.me.id && value.text === d.text.trim()
+      && (kind === "frame" ? value.kind === "thread" && value.frame === targetId : value.kind === "reply" && value.thread === targetId);
+    const inspect = () => {
+      const entry = p.room.get(id);
+      const sameTarget = matches(entry?.value);
+      setWaiting(!!(sameTarget && entry?.pending && p.room.status === "offline"));
+      if (sameTarget && entry && !entry.pending) d.acknowledge(id);
+    };
+    // A refusal is evidence only for the exact submission. If the server already has the same note,
+    // treat it as acknowledged (a create-only replay can conflict after its first write was stored).
+    const unsubscribe = p.room.subscribe("conflict", (event) => {
+      if (event.id !== id || !matches(event.mine)) return;
+      if (event.theirs.seq > 0 && !event.theirs.pending && matches(event.theirs.value)) d.acknowledge(id);
+      else if (p.room.scope.self?.id === p.me.id) d.reject(id);
+    });
+    inspect();
+    // The SDK can acknowledge an optimistic write without emitting another change for the same text. Only while the frame is
+    // on screen: a hidden one looks once more as soon as it is shown again.
+    const stop = mini.activeInterval(inspect, 500, { resume: "always" });
+    return () => { unsubscribe(); stop(); };
+  }, [d.sending, d.text, p.room, targetId, kind, p.me.id]);
+  // The reply form can close without unsubscribing from delivery for the still-mounted thread.
+  if (p.visible === false || (p.copyLabel && (!d.ready || !d.text))) return null;
+  return <>
+    {d.problem && <ErrorNote error={d.problem} />}
+    {p.copyLabel
+      ? <div class="chat-compose">
+          <label class="chat-input">{p.copyLabel}<textarea rows={2} value={d.text} readOnly /></label>
+          {p.onCancel && <Button size="sm" kind="ghost" onClick={p.onCancel}>Close reply</Button>}
+        </div>
+      : <Composer {...(p.inputRef ? { inputRef: p.inputRef } : {})} {...(p.onCancel ? { onCancel: p.onCancel, cancelLabel: "Close reply", autoFocus: true } : {})}
+        label={p.label} draft={d.text} setDraft={d.edit} submit={kind === "reply" ? "Reply" : "Comment"}
+        readOnly={!d.ready || !!d.sending || d.discarding} onSubmit={async (text) => {
+          const target = p.target;
+          const id = noteId(target.kind === "reply" ? "r" : "t");
+          const verify = () => {
+            if (feedbackDraftKey(p.room, p.room.scope.self?.id ?? p.me.id, target.id, target.kind) !== p.storageKey || p.room.readOnly) {
+              throw new Error("The comment was not submitted because the canvas or your access changed.");
+            }
+            if (target.kind === "reply") {
+              const thread = p.room.get(target.id)?.value;
+              if (thread?.kind !== "thread" || thread.resolved) throw new Error("This thread is no longer open for replies.");
+            }
+          };
+          await d.submit(id, verify, async () => {
+            const now = Date.now();
+            const note = target.kind === "reply" ? newReply(target.id, p.me, text, now) : newThread(target.id, p.me, text, now);
+            const entry = await p.room.update(id, note, { ifSeq: 0 });
+            if (!entry.pending) d.acknowledge(id);
+          });
+        }} />}
+    {discardVisible && <div class="chat-note">
+      {discardText === d.text ? <>
+        <p>Discard this unsent draft from this device?</p>
+        <Button size="sm" kind="ghost" onClick={() => confirmDiscard(undefined)}>Keep draft</Button>
+        <Button size="sm" kind="danger" onClick={() => {
+          if (discardVisible && discardText === d.text) void d.discard();
+          confirmDiscard(undefined);
+        }}>Discard local copy</Button>
+      </> : <Button size="sm" kind="ghost" onClick={() => confirmDiscard(d.text)}>Discard draft…</Button>}
+    </div>}
+    <p class="chat-note" role="status">{d.sending
+      ? waiting ? "Waiting to send when Canvas reconnects. No need to send it again."
+        : "Delivery not confirmed. Mini won't send this comment again from the draft."
+      : !d.ready ? "Reading your local draft…" : d.saving ? "Saving on this device…"
+        : d.refused ? "Portal refused this submission. Your draft is kept on this device and won't be retried automatically."
+          : d.text && !d.problem ? "Draft saved on this device only." : ""}</p>
+  </>;
+}
+
 function ThreadItem(p: {
   view: ThreadView; overview: boolean; frameName(id: ShapeId): string; me: Author; readOnly: boolean; replying: boolean;
+  localReply?: { room: FeedbackRoom; storage: { kv: Kv; workspace: string } };
   onReplying(on: boolean): void; onReply(text: string): Promise<boolean>; onResolve(done: boolean): Promise<boolean>; onShow(): void;
 }) {
   const { view: v } = p;
   const [draft, setDraft] = useState("");
+  const localKey = p.localReply && feedbackDraftKey(p.localReply.room, p.me.id, v.id, "reply");
+  const editorKey = localKey && p.localReply && JSON.stringify([p.localReply.storage.workspace, localKey]);
+  const showReply = !p.readOnly && p.replying && !v.value.resolved;
+  const showSavedReply = !!editorKey && p.replying && !showReply;
+  const [openedKey, setOpenedKey] = useState<string>();
+  useEffect(() => { if (showReply && editorKey) setOpenedKey(editorKey); }, [showReply, editorKey]);
   const name = (a: Author) => (a.id === p.me.id ? "You" : a.name || "Someone");
   return (
     <li class="fb-thread" data-resolved={v.value.resolved ? "" : undefined} data-orphan={v.orphan ? "" : undefined}>
@@ -159,17 +256,20 @@ function ThreadItem(p: {
           <Button size="sm" kind="ghost" onClick={() => void p.onResolve(!v.value.resolved)}>{v.value.resolved ? "Reopen" : "Resolve"}</Button>
         </div>
       )}
-      {!p.readOnly && p.replying && (
-        <Composer label={`Reply to ${name(v.value.author)}`} draft={draft} setDraft={setDraft} submit="Reply" autoFocus
-          onCancel={() => p.onReplying(false)} onSubmit={async (t) => { if (await p.onReply(t)) { setDraft(""); p.onReplying(false); } }} />
-      )}
+      {editorKey && localKey && p.localReply
+        ? (showReply || showSavedReply || openedKey === editorKey) && <SavedFeedbackComposer key={editorKey} storageKey={localKey}
+            storage={p.localReply.storage} room={p.localReply.room} target={{ kind: "reply", id: v.id }} me={p.me}
+            visible={showReply || showSavedReply} label={`Reply to ${name(v.value.author)}`}
+            copyLabel={showSavedReply ? `Saved reply to ${name(v.value.author)}` : undefined} onCancel={() => p.onReplying(false)} />
+        : showReply && <Composer label={`Reply to ${name(v.value.author)}`} draft={draft} setDraft={setDraft} submit="Reply" autoFocus
+            onCancel={() => p.onReplying(false)} onSubmit={async (t) => { if (await p.onReply(t)) { setDraft(""); p.onReplying(false); } }} />}
     </li>
   );
 }
 
 function Composer(p: {
   label: string; draft: string; setDraft(s: string): void; submit: string; onSubmit(text: string): Promise<void>;
-  onCancel?(): void; autoFocus?: boolean; inputRef?: { current: HTMLTextAreaElement | null };
+  readOnly?: boolean; onCancel?(): void; cancelLabel?: string; autoFocus?: boolean; inputRef?: { current: HTMLTextAreaElement | null };
 }) {
   const [busy, setBusy] = useState(false);
   const own = useRef<HTMLTextAreaElement>(null);
@@ -177,22 +277,22 @@ function Composer(p: {
   useEffect(() => { if (p.autoFocus) ref.current?.focus(); }, []);
   const go = async () => {
     const text = p.draft.trim();
-    if (busy || textProblem(text)) return;
+    if (p.readOnly || busy || textProblem(text)) return;
     setBusy(true);
     try { await p.onSubmit(text); } finally { setBusy(false); }
   };
   return (
     <form class="chat-compose" aria-label={p.label} onSubmit={(e) => { e.preventDefault(); void go(); }}>
       <div class="chat-input">
-        <textarea ref={ref} rows={2} aria-label={p.label} placeholder={p.label} value={p.draft} maxLength={MAX_COMMENT}
+        <textarea ref={ref} rows={2} aria-label={p.label} placeholder={p.label} value={p.draft} readOnly={p.readOnly} maxLength={MAX_COMMENT}
           onInput={(e) => p.setDraft((e.currentTarget as HTMLTextAreaElement).value)}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); void go(); }
             else if (e.key === "Escape" && p.onCancel) { e.preventDefault(); e.stopPropagation(); p.onCancel(); }
           }} />
       </div>
-      {p.onCancel && <Button size="sm" kind="ghost" onClick={p.onCancel}>Cancel</Button>}
-      <Button type="submit" kind="primary" size="sm" disabled={busy || !p.draft.trim()}>{p.submit}</Button>
+      {p.onCancel && <Button size="sm" kind="ghost" onClick={p.onCancel}>{p.cancelLabel ?? "Cancel"}</Button>}
+      <Button type="submit" kind="primary" size="sm" disabled={p.readOnly || busy || !p.draft.trim()}>{p.submit}</Button>
     </form>
   );
 }

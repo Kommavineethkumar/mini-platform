@@ -28,6 +28,16 @@ export function toHostBody(v: { url: string; title?: string; at: number; by: "yo
   };
 }
 
+// `urlKey` per entry: a merge runs on every visit while the History page is open, and all but the new entry were keyed before.
+const keys = new WeakMap<HistoryEntry, { url: string; key: string }>();
+function keyOf(e: HistoryEntry): string {
+  const k = keys.get(e);
+  if (k && k.url === e.url) return k.key;
+  const key = urlKey(e.url);
+  keys.set(e, { url: e.url, key });
+  return key;
+}
+
 /** Same page, close in time: the Browser's own list folds revisits into one entry, the host keeps every visit. */
 const SAME_VISIT_MS = 30 * 60_000;
 
@@ -40,9 +50,31 @@ export function mergeHistory(local: HistoryEntry[], remote: HistoryEntry[]): His
   if (!remote.length) return local;
   const byKey = new Map<string, number[]>();
   for (const r of remote) {
-    const k = urlKey(r.url);
+    const k = keyOf(r);
     (byKey.get(k) ?? byKey.set(k, []).get(k)!).push(r.visitedAt);
   }
-  const keep = local.filter((l) => !(byKey.get(urlKey(l.url)) ?? []).some((t) => Math.abs(t - l.visitedAt) < SAME_VISIT_MS));
-  return [...keep, ...remote].sort((a, b) => a.visitedAt - b.visitedAt);
+  const keep = local.filter((l) => !(byKey.get(keyOf(l)) ?? []).some((t) => Math.abs(t - l.visitedAt) < SAME_VISIT_MS));
+  return mergeByTime(keep, remote);
+}
+
+const ordered = (list: readonly HistoryEntry[]) => {
+  let last = -Infinity;
+  for (const e of list) { if (e.visitedAt < last) return false; last = e.visitedAt; }
+  return true;
+};
+
+/**
+ * Two lists, each oldest first, as one oldest-first list in one pass (no re-sort of the whole history per visit). Ties
+ * keep the local entry first, as the stable sort did. A list out of order (a clock change) falls back to the sort.
+ */
+export function mergeByTime(a: readonly HistoryEntry[], b: readonly HistoryEntry[]): HistoryEntry[] {
+  if (!ordered(a) || !ordered(b)) return [...a, ...b].sort((x, y) => x.visitedAt - y.visitedAt);
+  const out: HistoryEntry[] = [];
+  let j = 0;
+  for (const x of a) {
+    for (let y = b[j]; y && y.visitedAt < x.visitedAt; y = b[++j]) out.push(y);
+    out.push(x);
+  }
+  for (; j < b.length; j++) { const y = b[j]; if (y) out.push(y); }
+  return out;
 }

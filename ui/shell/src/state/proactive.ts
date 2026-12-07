@@ -4,6 +4,7 @@
 import { computed, signal } from "@preact/signals";
 import { api, explain } from "../api/client";
 import { eventTaps, toast } from "./store";
+import { visibleInterval } from "./visibleInterval";
 import {
   ALERTS_KEY, alertsOf, dndOn, dndPatch, dndUntil, overviewOf, patchApp, withTrigger,
   type AppAlerts, type Overview,
@@ -54,5 +55,6 @@ export function wireProactive(): void {
   const load = async () => { const cs = await api.coreSettings().catch(() => null); if (cs) applyProactiveSettings(cs); };
   void load();
   eventTaps.add((ev) => { if (ev.type === "settings.changed") void load(); });
-  setInterval(() => { dndNow.value = Date.now(); }, 30_000);
+  // Only the chip reads this clock (the host enforces Do Not Disturb): paused while hidden, caught up when shown.
+  visibleInterval(() => { dndNow.value = Date.now(); }, 30_000);
 }

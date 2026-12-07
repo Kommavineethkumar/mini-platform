@@ -257,6 +257,26 @@ pub fn summary_for_task(tx: &mut dyn Tx, task: &str) -> MiniResult<Option<Value>
     Ok(Some(link_json(&src, &l)))
 }
 
+/// Minimal, read-only mirror for a task reviewer. The caller has already checked task access.
+pub fn completion_reference(tx: &mut dyn Tx, user: &User, project: Option<&str>, task: &str) -> MiniResult<Option<Value>> {
+    let Some(project) = project else { return Ok(None) };
+    let Some(link) = tx.review_link_by_task(task)?.filter(|link| link.project_id == project) else { return Ok(None) };
+    let Some(source) = tx.review_source(&link.source_id)?.filter(|source| source.project_id == project) else { return Ok(None) };
+    let availability = state_of(&source, &link);
+    let item = &link.mirror;
+    let mut reference = json!({"availability": availability});
+    if availability == "current" {
+        reference["item"] = json!({
+            "provider": source.provider, "kind": item.kind, "number": item.number, "title": item.title,
+            "state": item.state, "updatedAt": item.updated_at,
+        });
+    }
+    // A check that changed only the sync timestamp does not change what was shown to the reviewer.
+    let revision = super::hash_token(&json!(["task-completion-reference-v1", user.id, task, link.id, link.version, reference]).to_string());
+    reference["revision"] = json!(revision);
+    Ok(Some(reference))
+}
+
 // ---------------------------------------------------------------- helpers
 
 fn typed(code: ErrorCode, tag: &str, message: &str) -> MiniError {

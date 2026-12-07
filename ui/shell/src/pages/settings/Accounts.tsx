@@ -106,7 +106,8 @@ export function useConnect(initial: Partial<ConnectForm> | undefined, onDone: (m
   const set = (patch: Partial<ConnectForm>) => {
     setF((x) => {
       const next = { ...x, ...patch };
-      if (next.portal !== x.portal) delete next.setupCode;
+      if (next.portal !== x.portal) { delete next.setupCode; delete next.recoveryCode; }
+      if (next.mode !== x.mode) delete next.recoveryCode;
       return next;
     });
     setErrs({});
@@ -126,23 +127,32 @@ export function useConnect(initial: Partial<ConnectForm> | undefined, onDone: (m
     try {
       const res = await api.connectAccount(body, abort ? { signal: abort.signal } : undefined);
       if (attempt.current.id !== id) return;
-      setF((x) => ({ ...x, password: "" }));
+      setF((x) => ({ ...x, password: "", recoveryCode: "" }));
       onDone(connectDoneText(f.mode), res);
     } catch (err) {
       if (attempt.current.id === id) {
         const failed = connectError(err);
-        setFailure(failed);
+        // The one-time code may already have been consumed if a response was lost.
+        // Never send it again automatically; offer an ordinary sign-in first.
+        if (f.mode === "recover") {
+          setF((x) => ({ ...x, recoveryCode: "" }));
+          setFailure({ ...failed, message: `${failed.message} If the reset may have completed, choose Sign in and try your new password. Otherwise ask the operator for a new code.` });
+        } else setFailure(failed);
         if (failed.field) askFocus(failed.field);
       }
     } finally {
       if (attempt.current.id === id) setBusy(false);
     }
   };
-  /** Stop waiting. The form keeps everything, password included. */
+  /** Stop waiting; this cannot undo a recovery that already reached Portal. */
   const cancel = () => {
     attempt.current.abort?.abort();
     attempt.current = { id: attempt.current.id + 1 };
     setBusy(false);
+    if (f.mode === "recover") {
+      setF((x) => ({ ...x, recoveryCode: "" }));
+      setFailure({ message:"Stopped waiting. The reset may still have completed. Choose Sign in and try your new password before requesting another code." });
+    }
     askFocus("first");
   };
   // Escape while the portal is being checked is Cancel, and nothing else: it must not close the dialog or skip onboarding.
@@ -184,15 +194,16 @@ export function ConnectFields({ c }: { c: ReturnType<typeof useConnect> }) {
   const inv = parseInvite(f.invite);
   return (
     <div ref={c.root} style={{ display: "contents" }}>
-      <Segmented<ConnectForm["mode"]> label="How to connect" value={f.mode} onChange={(m) => set({ mode: m })} items={[{ value: "signin", label: "Sign in" }, { value: "invite", label: "I have an invite" }, { value: "create", label: "Create an account" }]} />
+      <Segmented<ConnectForm["mode"]> label="How to connect" value={f.mode} onChange={(m) => set({ mode: m })} items={[{ value: "signin", label: "Sign in" }, { value: "invite", label: "I have an invite" }, { value: "create", label: "Create an account" }, { value: "recover", label: "Recover account" }]} />
       {f.mode === "invite" && <Field label="Invite link or token" name="invite" invalid={c.atFault.includes("invite")} describedBy={CONNECT_ERROR_ID} onEnter={go} value={f.invite} onInput={(v) => { const p = parseInvite(v); set({ invite: v, ...(p?.portalUrl ? { portal: p.portalUrl } : {}) }); }} placeholder="https://acme.mini.host/invite/..." error={errs.invite} mono autoFocus />}
       <Field label="Portal address" name="portal" invalid={c.atFault.includes("portal")} describedBy={CONNECT_ERROR_ID} onEnter={go} value={f.portal} onInput={(v) => set({ portal: v })} placeholder="acme.mini.host" error={errs.portal} mono autoFocus={f.mode !== "invite"}
         hint={inv?.portalUrl ? "Taken from your invite link." : normalisePortalUrl(f.portal) ? `Mini connects to ${normalisePortalUrl(f.portal)}` : undefined} />
-      {f.mode !== "signin" && <Field label="Your name" name="name" onEnter={go} value={f.name} onInput={(v) => set({ name: v })} error={errs.name} />}
+      {(f.mode === "create" || f.mode === "invite") && <Field label="Your name" name="name" onEnter={go} value={f.name} onInput={(v) => set({ name: v })} error={errs.name} />}
       <Field label="Email" name="email" invalid={c.atFault.includes("email")} describedBy={CONNECT_ERROR_ID} type="email" onEnter={go} value={f.email} onInput={(v) => set({ email: v })} error={errs.email} />
       <Field label={f.mode === "signin" ? "Password" : "Choose a password"} name="password" invalid={c.atFault.includes("password")} describedBy={CONNECT_ERROR_ID} type="password" value={f.password} onInput={(v) => set({ password: v })} onEnter={go} error={errs.password}
         hint={<span style={{ display: "inline-flex", gap: 5, alignItems: "center" }}><Icon name="lock" size={12} />Your portal token is kept in the vault.</span>} />
-      {f.mode === "signin" && <div class="hint" data-testid="forgot-password">Forgot your password? The portal cannot reset it. Ask the person who runs your portal to invite you again with a different email address.</div>}
+      {f.mode === "signin" && <div class="hint" data-testid="forgot-password">Forgot your local portal password? Ask the server operator to verify your identity and issue a one-time recovery code, then choose Recover account. For single sign-on, contact your identity provider.</div>}
+      {f.mode === "recover" && <Field label="One-time recovery code" name="recoveryCode" type="password" value={f.recoveryCode ?? ""} onInput={(v) => set({ recoveryCode: v })} onEnter={go} error={errs.recoveryCode} hint="The operator gives this to you privately. It expires in 15 minutes. If sign-in fails after a reset, sign in with your new password instead of retrying the code." />}
       {f.mode === "create" && <Field label="Setup code (optional)" name="setupCode" type="password" value={f.setupCode ?? ""} onInput={(v) => set({ setupCode: v })} onEnter={go}
         hint="Creating the first operator account? Enter the setup code printed in the terminal where the portal started (it works once and expires after 24 hours). For open sign-up, leave this blank. If sign-up is closed, ask for an invite." />}
       {c.busy && <ConnectProgress onCancel={c.cancel} />}

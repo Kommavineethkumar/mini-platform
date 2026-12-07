@@ -1,4 +1,4 @@
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useMemo, useState } from "preact/hooks";
 import { Icon, IconButton, Segmented, Tabs } from "@mini/kit";
 import { draftToManifest, skillName } from "../core/generate";
 import { previewTabs, type PreviewTab } from "../core/preview";
@@ -10,14 +10,19 @@ import { WidgetSimulator } from "./WidgetTile";
 
 const TAB_LABEL: Record<PreviewTab, string> = { view: "View", widget: "Widget Preview", command: "Command", alert: "Alert", skill: "Skill", simulator: "Bot conversation & flow simulator" };
 
-export function PreviewPane({ draft, theme, onTheme }: { draft: Draft; theme: "light" | "dark"; onTheme: (t: "light" | "dark") => void }) {
+export function PreviewPane({ draft, theme, onTheme, active = true }: { draft: Draft; theme: "light" | "dark"; onTheme: (t: "light" | "dark") => void; active?: boolean }) {
   const [endpointUp, setEndpointUp] = useState(true);
   const tabs = previewTabs(draft);
   const [tab, setTab] = useState<PreviewTab>(tabs[0] ?? "skill");
   useEffect(() => { if (!tabs.includes(tab)) setTab(tabs[0] ?? "skill"); }, [tabs.join(",")]);
-  const p = usePreview(draft, theme, endpointUp);
+  const p = usePreview(draft, theme, endpointUp, active);
   const usesNet = draft.capabilities.some((c) => c.id === "net.fetch");
-  const manifest = draftToManifest(draft) as Manifest;
+  // Typing in a file swaps `files` on every key; the manifest reads none of the files but the worker (a visual project keeps the
+  // blueprint actions its worker still defines), so it is rebuilt only when what it reads changes.
+  const manifest = useMemo(
+    () => draftToManifest(draft) as Manifest,
+    [draft.blueprint, draft.tailor, draft.surfaces, draft.visual, draft.visual ? draft.files.worker : "", draft.id, draft.name, draft.version, draft.description, draft.publisherId, draft.publisherName, draft.capabilities],
+  );
 
   return (
     <section class="preview" aria-label="Live preview">
@@ -36,7 +41,7 @@ export function PreviewPane({ draft, theme, onTheme }: { draft: Draft; theme: "l
 
       {tab === "widget" && <WidgetSimulator widgets={manifest.widgets ?? []} run={p.run} />}
       {tab === "command" && <CommandStage manifest={manifest} run={p.run} view={draft.surfaces.includes("main")} />}
-      {tab === "alert" && <AlertStage manifest={manifest} run={p.run} up={endpointUp} setUp={setEndpointUp} draft={draft} />}
+      {tab === "alert" && <AlertStage manifest={manifest} run={p.run} up={endpointUp} setUp={setEndpointUp} />}
       {tab === "skill" && <SkillStage md={draft.files.skill} />}
       {tab === "simulator" && <BotSimulator draft={draft} />}
 
@@ -97,10 +102,10 @@ function CommandStage({ manifest, run, view }: { manifest: Manifest; run: Run; v
   );
 }
 
-function AlertStage({ manifest, run, up, setUp, draft }: { manifest: Manifest; run: Run; up: boolean; setUp: (v: boolean) => void; draft: Draft }) {
+function AlertStage({ manifest, run, up, setUp }: { manifest: Manifest; run: Run; up: boolean; setUp: (v: boolean) => void }) {
   const act = manifest.topbar?.activities?.[0];
   const [res, setRes] = useState<RunResult | null>(null);
-  const bg = (draftToManifest(draft) as any).background?.triggers?.find((t: any) => t.on === "schedule" || t.on === "startup");
+  const bg = (manifest as any).background?.triggers?.find((t: any) => t.on === "schedule" || t.on === "startup");
   if (!act) return <p class="muted pad">No alert yet. Turn on the background check.</p>;
   const failed = res && !res.ok;
   const go = async () => setRes(await run(bg?.action ?? manifest.actions?.[0]?.id ?? ""));

@@ -494,12 +494,37 @@ impl Capability for WebviewCap {
     }
 }
 
-/// Close the pages of apps that were uninstalled, disabled or lost the capability. The host has no
-/// public event subscription for capability providers, so this asks the host's own checked path
-/// (`env.cap` → `list`) which fails with `forbidden` for such apps. Runs only while pages exist.
-pub async fn janitor(core: Arc<Core>, env: Arc<dyn HostEnv>, every: Duration) {
+/// Host events after which an app may no longer be allowed `host.webview`: installs and removals, a revoked grant (logged
+/// as activity), org rules and policy.
+pub(crate) fn janitor_wakes(e: &mini_contract::Event) -> bool {
+    matches!(e.kind.as_str(), "apps.changed" | "rules.changed" | "context.changed" | "contexts.changed")
+        || (e.kind == "activity.appended"
+            && e.payload.get("activity").and_then(|a| a.get("kind")).and_then(Value::as_str).is_some_and(|k| k.starts_with("grant.")))
+}
+
+/// Close the pages of apps that were uninstalled, disabled or lost the capability. Checks after a host event that can
+/// change that ([`janitor_wakes`]; a burst is one check) and, in case one was missed, every `every`. Asks the host's own
+/// checked path (`env.cap` → `list`), which fails with `forbidden` for such apps; with no pages a check costs nothing.
+pub async fn janitor(core: Arc<Core>, env: Arc<dyn HostEnv>, mut events: tokio::sync::broadcast::Receiver<Arc<mini_contract::Event>>, every: Duration) {
+    use tokio::sync::broadcast::error::RecvError;
+    let mut live = true;
     loop {
-        tokio::time::sleep(every).await;
+        let at = tokio::time::Instant::now() + every;
+        loop {
+            tokio::select! {
+                r = events.recv(), if live => match r {
+                    Ok(e) if !janitor_wakes(&e) => continue,
+                    Err(RecvError::Closed) => { live = false; continue; }
+                    // A missed event (`Lagged`) may have been one that matters.
+                    _ => {
+                        tokio::time::sleep(Duration::from_millis(100)).await;
+                        while events.try_recv().is_ok() {}
+                        break;
+                    }
+                },
+                _ = tokio::time::sleep_until(at) => break,
+            }
+        }
         for (app, ctx) in core.registry.owners() {
             if let Err(e) = probe(&env, &app, ctx).await {
                 if matches!(e.code, ErrorCode::Forbidden | ErrorCode::CapabilityNotGranted | ErrorCode::CapabilityNotDeclared | ErrorCode::NotFound) {
@@ -1143,12 +1168,136 @@ mod tests {
         let flaky = create(&cap, "flaky", "v").await;
         let fine = create(&cap, "fine", "v").await;
         let env: Arc<dyn HostEnv> = Arc::new(NoEnv);
-        let task = tokio::spawn(janitor(cap.core.clone(), env, Duration::from_millis(20)));
+        // No event at all: the fallback poll still finds it.
+        let (_tx, rx) = tokio::sync::broadcast::channel(8);
+        let task = tokio::spawn(janitor(cap.core.clone(), env, rx, Duration::from_millis(20)));
         tokio::time::sleep(Duration::from_millis(150)).await;
         task.abort();
         assert!(!reg.contains(&gone), "uninstalled app's page must be closed");
         assert!(reg.contains(&flaky), "a transient error must not close pages");
         assert!(reg.contains(&fine));
+    }
+
+    fn host_event(kind: &str, payload: Value) -> Arc<mini_contract::Event> {
+        Arc::new(mini_contract::Event::new(kind, payload))
+    }
+
+    #[test]
+    fn the_janitor_wakes_for_installs_revocations_and_policy_only() {
+        for (kind, payload) in [
+            ("apps.changed", json!({"appId": "gone", "change": "uninstalled"})),
+            ("rules.changed", json!({})),
+            ("contexts.changed", json!({})),
+            ("activity.appended", json!({"activity": {"kind": "grant.revoked"}})),
+        ] {
+            assert!(janitor_wakes(&host_event(kind, payload)), "{kind}");
+        }
+        for (kind, payload) in [
+            ("webview.frame", json!({})),
+            ("request.created", json!({})),
+            ("activity.appended", json!({"activity": {"kind": "action.invoke"}})),
+            ("activity.appended", json!({})),
+        ] {
+            assert!(!janitor_wakes(&host_event(kind, payload)), "{kind}");
+        }
+    }
+
+    /// Counts the checks the janitor makes; `gone` is refused once `uninstalled` is set.
+    struct CountingEnv {
+        checks: std::sync::atomic::AtomicUsize,
+        uninstalled: std::sync::atomic::AtomicBool,
+    }
+
+    impl CountingEnv {
+        fn new() -> Arc<Self> {
+            Arc::new(CountingEnv { checks: Default::default(), uninstalled: Default::default() })
+        }
+        fn checks(&self) -> usize {
+            self.checks.load(std::sync::atomic::Ordering::SeqCst)
+        }
+    }
+
+    impl HostEnv for CountingEnv {
+        fn profile_dir(&self) -> PathBuf {
+            PathBuf::new()
+        }
+        fn workspace_folder(&self, _: &Context) -> Option<PathBuf> {
+            None
+        }
+        fn ask(&self, _: ApprovalRequest, _: u64) -> BoxFuture<'static, MiniResult<ApprovalRequest>> {
+            Box::pin(async { Err(MiniError::internal("unused")) })
+        }
+        fn emit(&self, _: mini_contract::Event) {}
+        fn log_activity(&self, _: ActivityEvent) {}
+        fn kv_get(&self, _: &str, _: &str) -> MiniResult<Option<Value>> {
+            Ok(None)
+        }
+        fn kv_set(&self, _: &str, _: &str, _: &Value) -> MiniResult<()> {
+            Ok(())
+        }
+        fn kv_delete(&self, _: &str, _: &str) -> MiniResult<()> {
+            Ok(())
+        }
+        fn kv_list(&self, _: &str, _: &str) -> MiniResult<Vec<String>> {
+            Ok(vec![])
+        }
+        fn vault_secret(&self, _: &str, _: &str) -> MiniResult<String> {
+            Err(MiniError::forbidden("no"))
+        }
+        fn invoke(&self, _: Actor, _: InvokeRequest) -> BoxFuture<'static, MiniResult<InvokeResponse>> {
+            Box::pin(async { Err(MiniError::internal("unused")) })
+        }
+        fn cap(&self, _: Actor, app_id: String, _: Context, _: String, _: String, _: Value) -> BoxFuture<'static, MiniResult<CapOutput>> {
+            self.checks.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let gone = app_id == "gone" && self.uninstalled.load(std::sync::atomic::Ordering::SeqCst);
+            Box::pin(async move { if gone { Err(MiniError::forbidden("This app is not installed.")) } else { Ok(CapOutput::Json(json!({}))) } })
+        }
+    }
+
+    #[tokio::test]
+    async fn the_janitor_wakes_on_apps_changed() {
+        let (cap, _mock, reg) = setup();
+        let gone = create(&cap, "gone", "v").await;
+        let fine = create(&cap, "fine", "v").await;
+        let counting = CountingEnv::new();
+        let env: Arc<dyn HostEnv> = counting.clone();
+        // Roomy enough not to lag: a lagged receiver wakes the janitor on purpose.
+        let (tx, rx) = tokio::sync::broadcast::channel(64);
+        // A fallback far away: only an event can wake it within this test.
+        let task = tokio::spawn(janitor(cap.core.clone(), env, rx, Duration::from_secs(3600)));
+        counting.uninstalled.store(true, std::sync::atomic::Ordering::SeqCst);
+        for _ in 0..20 {
+            tx.send(host_event("webview.frame", json!({}))).unwrap();
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        assert_eq!(counting.checks(), 0, "unrelated traffic must not wake the janitor");
+        assert!(reg.contains(&gone));
+        tx.send(host_event("apps.changed", json!({"appId": "gone", "change": "uninstalled"}))).unwrap();
+        let t0 = std::time::Instant::now();
+        while reg.contains(&gone) && t0.elapsed() < Duration::from_secs(5) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        task.abort();
+        assert!(!reg.contains(&gone), "the uninstalled app's page closes on apps.changed");
+        assert!(reg.contains(&fine));
+    }
+
+    /// `cargo test -p mini-desktop bench_janitor -- --ignored --nocapture`: checks over 10 idle minutes with one page
+    /// open, time scaled 1000:1 (old: 30 s poll; new: 300 s fallback).
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[ignore]
+    async fn bench_janitor_idle_checks() {
+        for (name, every) in [("before", Duration::from_millis(30)), ("after", Duration::from_millis(300))] {
+            let (cap, _mock, _reg) = setup();
+            let _page = create(&cap, "fine", "v").await;
+            let counting = CountingEnv::new();
+            let env: Arc<dyn HostEnv> = counting.clone();
+            let (_tx, rx) = tokio::sync::broadcast::channel(8);
+            let task = tokio::spawn(janitor(cap.core.clone(), env, rx, every));
+            tokio::time::sleep(Duration::from_millis(610)).await;
+            task.abort();
+            eprintln!("janitor {name}: wake-ups per 10 idle min = {}", counting.checks());
+        }
     }
     #[tokio::test]
     async fn a_command_queued_before_an_aba_handback_is_refused() {

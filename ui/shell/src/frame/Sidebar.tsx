@@ -10,8 +10,7 @@ import { AppSurfaceMenu } from "./AppSurfaceMenu";
 import { wireUpdates } from "../state/updates";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { AppIcon, Avatar, Icon, IconButton, MenuItem, MenuSep, Popover, Spinner, formatShortcut, shortcutTitle, useFocusScope } from "@mini/kit";
-import type { InstalledApp } from "@mini/types";
-import { api } from "../api/client";
+import { api, type ShellApp } from "../api/client";
 import { sidePanelOf } from "../state/layout";
 import {
   activeLabel, askConfirm, badges, closeRuntimeWindow, contexts, isRuntimeWindow, contextFor, dragging, focusView, focused, island, islands, launchable, layout, newWorkspaceOpen, openCore,
@@ -39,7 +38,7 @@ import { SidebarWidgets } from "./sidebar/Widgets";
 import { wireWidgets } from "../state/widgets";
 import { windowDrag } from "./windowDrag";
 import { beginPaneDrag, sbAnnounce } from "./sidebar/dnd";
-import { Grip } from "./sidebar/Grip";
+import { Grip, type GripProps } from "./sidebar/Grip";
 import { sidebarDetent } from "../state/sidebarDetents";
 import { PinnedLayouts } from "./sidebar/PinnedLayouts";
 import { WorkspaceMenuItem, WorkspaceMosaic } from "./sidebar/WorkspaceMosaic";
@@ -172,7 +171,7 @@ function SidePanel() {
   );
 }
 
-function AppButton({ a, big, rail }: { a: InstalledApp; big?: boolean; rail?: boolean }) {
+function AppButton({ a, big, rail }: { a: ShellApp; big?: boolean; rail?: boolean }) {
   const focusApp = focused.value?.appId;
   const n = badges.value[a.id];
   const [ctx, setCtx] = useState<{ x: number; y: number } | null>(null);
@@ -209,6 +208,10 @@ function PendingAppButton({ a, big }: { a: SetupApp; big?: boolean }) {
 // ---------------------------------------------------------------- the sidebar
 type Menu = { kind: "ctx" | "acct" | "layout"; x: number; y: number } | null;
 
+/** The resize grip at the width it shows. A component of its own: a drag sets one width per frame, and that renders this, not the sidebar. */
+function WidthGrip(props: Omit<GripProps, "width">) {
+  return <Grip width={sidebarWidth.value} {...props} />;
+}
 export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, onPeekBlur, detachedAppIds, locked }: { /** Set by a detached window: the apps open in it (frame/PopWindow.tsx). */ detachedAppIds?: readonly string[]; sheet?: boolean; peek?: boolean; onPeekEnter?: () => void; onPeekCancel?: () => void; onPeekLeave?: (event: MouseEvent, menuFocused?: boolean) => void; onPeekBlur?: (event: FocusEvent) => void; /** First-run setup (frame/Frame.tsx `Gate`): shown in full and inert, so it reacts to setup but takes no input. */ locked?: boolean }) {
   useEffect(() => { wireSidebar(); wireLauncher(); wireUpdates(); wireWidgets(); wireStageMode(); }, []);
   const detached = detachedAppIds !== undefined;
@@ -412,7 +415,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
       </div>
 
       {!sheet && !rail && !strip && (
-        <Grip width={sidebarWidth.value} registerCancel={(fn) => { cancelResize.current = fn; }}
+        <WidthGrip registerCancel={(fn) => { cancelResize.current = fn; }}
           onStart={() => { resizeFrom.current = sidebarWidth.peek(); sidebarResizing.value = true; }}
           onPreview={(w) => { sidebarWidth.value = w; }}
           onCommit={(action) => batch(() => { if (action === "hide") { sidebarWidth.value = resizeFrom.current; sidebarHidden.value = true; } sidebarResizing.value = false; })}

@@ -208,11 +208,27 @@ function PageStatus() {
   return h("div", {}, h(RelayIndicator, { load }), h("button", { onClick: load.reload }, "Refresh status"));
 }
 it("keeps default page polling and manual refresh independent of band visibility and lock", async () => {
-  await visibility("hidden"); locked.value = true; enterStrip();
+  locked.value = true; enterStrip();
   await act(() => render(h(PageStatus, {}), root)); await tick(0);
   expect(api.relay).toHaveBeenCalledOnce();
   await tick(2100);
   expect(api.relay).toHaveBeenCalledTimes(2);
   await act(() => root.querySelector<HTMLButtonElement>("button")!.click()); await tick(0);
   expect(api.relay).toHaveBeenCalledTimes(3);
+});
+
+it("pauses the page poll while the window is hidden, keeps manual refresh, and catches up on return", async () => {
+  await visibility("hidden");
+  await act(() => render(h(PageStatus, {}), root)); await tick(0);
+  expect(api.relay).toHaveBeenCalledOnce();
+  await tick(60_000);
+  expect(api.relay).toHaveBeenCalledOnce();
+  const refresh = [...root.querySelectorAll("button")].find((b) => b.textContent === "Refresh status");
+  await act(() => refresh?.click()); await tick(0);
+  expect(api.relay).toHaveBeenCalledTimes(2);
+  await tick(2100);
+  await visibility("visible");
+  expect(api.relay).toHaveBeenCalledTimes(3);
+  await tick(2100);
+  expect(api.relay).toHaveBeenCalledTimes(4);
 });

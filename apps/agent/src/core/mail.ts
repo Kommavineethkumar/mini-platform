@@ -7,7 +7,7 @@ import { MESSAGE_LIMITS, addressOwner, botAddress, isLocalAddress, noticeText, p
 import { K, updateKvAtomic } from "./store";
 import { BOT_THREAD_FIELDS } from "./bot-fields";
 import type { Conversation, KvStore, MailTrigger, Mode } from "./types";
-import { MAIL_SEND_TOOL } from "./virtual";
+import { MAIL_SEND_TOOL } from "./virtual-names";
 import { attr, isOwnAddress, untrustedBlock } from "./work";
 
 export { isOwnAddress, mailStartsBot } from "./work";

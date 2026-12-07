@@ -1,7 +1,10 @@
+import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Card, Pill, Stat, Table } from "@mini/kit";
+import { mini } from "@mini/sdk";
 import * as api from "../portal";
-import { Async, EmptyState, Note, Page, downloadText, run, useResource, PageHead } from "../kitx";
-import { useSession } from "../session";
+import { Async, EmptyState, Note, Page, downloadText, LoadingRows, useResource, PageHead } from "../kitx";
+import { useSession, type Session } from "../session";
+import { toPortalError } from "../host";
 import { fmtDate, fmtTime } from "../util";
 
 const LABELS: Record<string, string> = { users: "Users", orgs: "Organisations", organisations: "Organisations", packages: "Packages", listings: "Listings", devices: "Devices", invites: "Invites", audit: "Audit events", blobBytes: "Package storage", packageBytes: "Package storage", auditRows: "Audit events", versions: "Package versions" };
@@ -13,43 +16,263 @@ function fmtValue(k: string, v: number): string {
 
 const HEALTH_KIND: Record<api.HealthStatus, "ok" | "warn" | "danger" | "neutral"> = { healthy: "ok", degraded: "warn", stale: "warn", down: "danger", unknown: "neutral" };
 
-function Health() {
-  const h = useResource(() => api.adminHealth(), []);
+const HEALTH_POLL_MS = 30_000;
+const DEFAULT_FRESH_MS = 5 * 60_000;
+
+const RESTORE_CHECK_LABELS = new Map([
+  ["archive_identity", "Backup contents matched"],
+  ["isolated_start", "Portal started in isolation"],
+  ["teammate_session", "Teammate session still worked"],
+  ["point_in_time_task", "The saved task version was restored"],
+]);
+
+function RestoreRehearsal({ proof, oldReport }: { proof?: api.RestoreProof; oldReport: boolean }) {
+  const current = proof?.currentBackupId;
+  const rehearsal = proof?.lastRehearsal;
+  const sameBackup = Boolean(current && rehearsal?.backupId === current && proof?.status !== "neverRehearsed");
+  const state = sameBackup ? proof?.status : undefined;
+  const verified = state === "verified" && rehearsal?.outcome === "passed";
+  const label = oldReport ? "Last report only" : !current
+    ? "Restore not verified"
+    : verified ? "Restore verified"
+    : state === "failed" ? "Restore rehearsal failed"
+    : state === "stale" ? "Restore verification expired"
+    : "Current backup not rehearsed";
   return (
-    <Async res={h} rows={4}>
-      {(d) => (
-        <Table rows={d.components} columns={[
-          { key: "c", title: "Service", render: (c: api.HealthComponent) => <><b style={{ fontWeight: 600 }}>{c.label}</b><div class="muted">{c.affectedWorkflow}</div></> },
-          { key: "s", title: "State", width: 110, render: (c: api.HealthComponent) => <Pill kind={HEALTH_KIND[c.status]} dot>{c.status}</Pill> },
-          { key: "o", title: "Observed", width: 150, render: (c: api.HealthComponent) => <span class="muted">{c.observedAt ? fmtTime(c.observedAt) : "never observed"}</span> },
-          { key: "d", title: "What we know", render: (c: api.HealthComponent) => c.detail },
-          { key: "n", title: "Next check", render: (c: api.HealthComponent) => c.status === "healthy" ? <span class="muted">—</span> : c.nextCheck },
-        ]} />
-      )}
-    </Async>
+    <section aria-label="Restore rehearsal">
+      <h3>Restore rehearsal</h3>
+      <p class="muted">A recent backup does not mean it has been restored and tested. A rehearsal checks the listed steps only; it does not verify every team’s work after a restore.</p>
+      <Pill kind={oldReport || state === "stale" ? "warn" : verified ? "ok" : state === "failed" ? "danger" : "neutral"}>{label}</Pill>
+      {current && <p>{oldReport ? "Last reported backup" : "Current backup"}: <code>{current}</code></p>}
+      {!current && <p>No identified backup in this report. A backup with only a timestamp is not restore evidence.</p>}
+      {rehearsal && <>
+        <p>{sameBackup ? "Latest rehearsal" : current === rehearsal.backupId
+          ? "Latest rehearsal does not match the current backup" : "Latest rehearsal was for a different backup"}: {rehearsal.outcome === "passed" ? "Passed" : "Failed"} on {new Date(rehearsal.checkedAt).toLocaleString()}.</p>
+        {!sameBackup && <p>Rehearsed backup: <code>{rehearsal.backupId}</code></p>}
+        <details>
+          <summary>What the rehearsal checked</summary>
+          <p style={{ overflowWrap: "anywhere" }}>Tested Portal binary (SHA-256): <code>{rehearsal.portalBinarySha256}</code></p>
+          {rehearsal.checks.length > 0 && <ul>{rehearsal.checks.map((check) => <li key={check}>{RESTORE_CHECK_LABELS.get(check) ?? check}</li>)}</ul>}
+        </details>
+      </>}
+    </section>
+  );
+}
+
+const RECEIPT_LIMIT = 4096;
+const RECEIPT_KEYS = ["schemaVersion", "backupId", "contentSha256", "checkedAt", "portalBinarySha256", "outcome", "checks"];
+
+function parseReceipt(text: string): api.RestoreReceipt {
+  if (text.length > RECEIPT_LIMIT) throw new Error("The restore receipt is too long.");
+  const v: unknown = JSON.parse(text);
+  if (!v || typeof v !== "object" || Array.isArray(v)) throw new Error();
+  const record = v as Record<string, unknown>;
+  if (Object.keys(record).length !== RECEIPT_KEYS.length || !RECEIPT_KEYS.every((key) => Object.hasOwn(record, key))) throw new Error();
+  const { schemaVersion, backupId, contentSha256, checkedAt, portalBinarySha256, outcome, checks } = record;
+  if (schemaVersion !== 1 || typeof backupId !== "string" || !/^[a-f0-9]{32}$/.test(backupId)
+    || typeof contentSha256 !== "string" || !/^[a-f0-9]{64}$/.test(contentSha256)
+    || typeof portalBinarySha256 !== "string" || !/^[a-f0-9]{64}$/.test(portalBinarySha256)
+    || typeof checkedAt !== "number" || !Number.isSafeInteger(checkedAt) || checkedAt < 1 || checkedAt > 8.64e15
+    || (outcome !== "passed" && outcome !== "failed")
+    || !Array.isArray(checks) || checks.length > RESTORE_CHECK_LABELS.size
+    || !checks.every((key) => typeof key === "string" && RESTORE_CHECK_LABELS.has(key))
+    || new Set(checks).size !== checks.length || (outcome === "passed" && checks.length !== RESTORE_CHECK_LABELS.size)) throw new Error();
+  return { schemaVersion, backupId, contentSha256, checkedAt, portalBinarySha256, outcome, checks };
+}
+
+function RestoreReceiptReview({ account, proof, stale, refreshing, onRecorded }: {
+  account: string; proof: api.RestoreProof; stale: boolean; refreshing: boolean; onRecorded(): void;
+}) {
+  const [opened, setOpened] = useState(false);
+  const [text, setText] = useState("");
+  const [review, setReview] = useState<api.RestoreReceipt>();
+  const [error, setError] = useState<string>();
+  const [notice, setNotice] = useState<string>();
+  const [saving, setSaving] = useState(false);
+  const inFlight = useRef(false);
+  const live = useRef(true);
+  useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
+  const reset = () => { setText(""); setReview(undefined); setError(undefined); };
+  const preview = () => {
+    setError(undefined); setNotice(undefined);
+    try { setReview(parseReceipt(text)); }
+    catch { setReview(undefined); setError("Use a supported restore receipt containing only the version, backup identity, tested binary, time, outcome and checks."); }
+  };
+  const wrongBackup = review && (review.backupId !== proof.currentBackupId
+    || (!!proof.currentBackupContentSha256 && review.contentSha256 !== proof.currentBackupContentSha256));
+  const record = async () => {
+    if (!review || wrongBackup || stale || refreshing || inFlight.current) return;
+    inFlight.current = true; setSaving(true); setError(undefined);
+    try {
+      const result = await api.recordRestoreReceipt(account, review);
+      if (!live.current) return;
+      if (typeof result?.changed !== "boolean") throw new Error();
+      reset(); setOpened(false);
+      setNotice(result.changed ? "Restore receipt recorded." : "This receipt was already recorded.");
+      onRecorded();
+    } catch (e) {
+      if (!live.current) return;
+      const p = toPortalError(e);
+      if (p.status === 401 || p.status === 403) {
+        reset(); setOpened(false);
+        setError("This account is not allowed to record restore receipts.");
+        onRecorded();
+      } else if (p.status === 409 || p.code === "conflict") {
+        setError("Portal did not record this receipt. Check the current backup and latest rehearsal before trying again.");
+        onRecorded();
+      } else setError("Portal did not confirm recording this receipt. Refresh health before trying again.");
+    } finally {
+      inFlight.current = false;
+      if (live.current) setSaving(false);
+    }
+  };
+  return <section aria-label="Record restore receipt">
+    {notice && <p role="status">{notice}</p>}
+    {error && <p role="alert">{error}</p>}
+    {!opened ? <Button size="sm" disabled={!proof.currentBackupId || stale || refreshing} onClick={() => { setNotice(undefined); reset(); setOpened(true); }}>Review restore receipt</Button> : <>
+      <p>Paste a receipt from an isolated restore rehearsal. Recording it does not start a restore.</p>
+      <label>Restore receipt JSON
+        <textarea rows={4} maxLength={RECEIPT_LIMIT} value={text} disabled={saving}
+          onInput={(e) => { setText(e.currentTarget.value); setReview(undefined); setError(undefined); }} />
+      </label>
+      <Button size="sm" disabled={!text.trim() || saving} onClick={preview}>Preview receipt</Button>
+      <Button size="sm" kind="ghost" disabled={saving} onClick={() => { reset(); setOpened(false); }}>Cancel receipt</Button>
+      {review && <section aria-label="Restore receipt preview">
+        <p>{review.outcome === "passed" ? "Passed" : "Failed"} on {new Date(review.checkedAt).toLocaleString()}</p>
+        <p>Backup: <code>{review.backupId}</code></p>
+        <p style={{ overflowWrap: "anywhere" }}>Backup digest: <code>{review.contentSha256}</code></p>
+        <p style={{ overflowWrap: "anywhere" }}>Tested Portal binary: <code>{review.portalBinarySha256}</code></p>
+        <ul>{review.checks.map((key) => <li key={key}>{RESTORE_CHECK_LABELS.get(key)}</li>)}</ul>
+        {wrongBackup && <p role="status">This receipt is not for the current backup.</p>}
+        {refreshing ? <p role="status">Checking which backup is current before recording.</p>
+          : stale && <p role="status">Refresh health to check the current backup before recording.</p>}
+        <Button disabled={!!wrongBackup || stale || refreshing || saving} size="sm" onClick={() => void record()}>{saving ? "Recording…" : "Record reviewed receipt"}</Button>
+      </section>}
+    </>}
+  </section>;
+}
+
+function Health({ account }: { account: string }) {
+  const [report, setReport] = useState<api.HealthReport>();
+  const [loading, setLoading] = useState(true);
+  const [stale, setStale] = useState(false);
+  const [error, setError] = useState<string>();
+  const refresh = useRef<() => void>(() => {});
+  const refreshRecorded = useRef<() => void>(() => {});
+  useEffect(() => {
+    let live = true, inFlight = false, reread = false;
+    let expiry: ReturnType<typeof setTimeout> | undefined;
+    const load = async () => {
+      if (!live || inFlight || document.visibilityState === "hidden") return;
+      inFlight = true; setLoading(true);
+      try {
+        const value = await api.adminHealth(account);
+        if (!live) return;
+        if (!Number.isFinite(value?.generatedAt) || !Array.isArray(value?.components)) throw new Error("Missing health report");
+        setReport(value); setStale(false); setError(undefined);
+        clearTimeout(expiry);
+        const freshFor = value.freshWithinMs;
+        const duration = typeof freshFor === "number" && Number.isFinite(freshFor) && freshFor > 0 ? Math.min(freshFor, DEFAULT_FRESH_MS) : DEFAULT_FRESH_MS;
+        expiry = setTimeout(() => { if (live) setStale(true); }, duration);
+      } catch (e) {
+        if (!live) return;
+        const p = toPortalError(e);
+        if (p.status === 401 || p.status === 403 || p.code === "unauthenticated" || p.code === "forbidden") setReport(undefined);
+        setStale(true);
+        setError("Could not refresh service health. Check your connection and try again.");
+      } finally {
+        inFlight = false;
+        if (live) {
+          setLoading(false);
+          if (reread) { reread = false; void load(); }
+        }
+      }
+    };
+    const tick = () => { void load(); };
+    refresh.current = tick;
+    refreshRecorded.current = () => { if (inFlight) reread = true; else tick(); };
+    // Polls only while the shell shows this frame; becoming visible reads once at once, then resumes the cadence.
+    const stopPoll = mini.activeInterval(tick, HEALTH_POLL_MS, { immediate: true, resume: "always" });
+    return () => {
+      live = false;
+      stopPoll();
+      clearTimeout(expiry);
+    };
+  }, [account]);
+  return (
+    <section aria-label="Service health">
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+        <span role="status">{report
+          ? `${stale ? "Last report (not current)" : "Last report"}: ${fmtTime(report.generatedAt)}`
+          : loading ? "Checking Portal…" : "No current health report."}</span>
+        <Button size="sm" disabled={loading} onClick={() => refresh.current()}>{loading ? "Checking…" : "Refresh health"}</Button>
+      </div>
+      {error && <div role="alert">{error}</div>}
+      {!report && loading && <LoadingRows rows={4} />}
+      {report && <Table rows={report.components} columns={[
+        { key: "c", title: "Service", render: (c: api.HealthComponent) => <><b style={{ fontWeight: 600 }}>{c.label}</b><div class="muted">{c.affectedWorkflow}</div></> },
+        { key: "s", title: "State", width: 110, render: (c: api.HealthComponent) => stale
+          ? <Pill kind="warn" dot>stale report</Pill> : <Pill kind={HEALTH_KIND[c.status]} dot>{c.status}</Pill> },
+        { key: "o", title: "Observed", width: 150, render: (c: api.HealthComponent) => <span class="muted">{c.observedAt ? fmtTime(c.observedAt) : "never observed"}</span> },
+        { key: "d", title: "What we know", render: (c: api.HealthComponent) => stale ? `Last reported ${c.status}. ${c.detail}` : c.detail },
+        { key: "n", title: "Next check", render: (c: api.HealthComponent) => stale ? "Refresh Portal health." : c.status === "healthy" ? <span class="muted">—</span> : c.nextCheck },
+      ]} />}
+      {report && <RestoreRehearsal proof={report.restoreProof} oldReport={stale} />}
+      {report?.restoreProof && <RestoreReceiptReview account={account} proof={report.restoreProof}
+        stale={stale} refreshing={loading} onRecorded={() => refreshRecorded.current()} />}
+    </section>
   );
 }
 
 export function Server() {
   const s = useSession();
+  if (!s.isOperator) return <Page><Note icon="lock">The Server section is for the portal operator.</Note></Page>;
+  return <OperatorServer key={JSON.stringify([s.account, s.me.user.id])} session={s} />;
+}
+
+function DiagnosticExport({ account }: { account: string }) {
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState<{ message: string; error?: boolean }>();
+  const live = useRef(false);
+  const exporting = useRef(false);
+  useEffect(() => {
+    live.current = true;
+    return () => { live.current = false; };
+  }, [account]);
+  const current = () => live.current && api.getAccount() === account;
+  const save = async () => {
+    if (exporting.current || !current()) return;
+    exporting.current = true; setBusy(true); setStatus(undefined);
+    try {
+      const report = await api.adminHealthExport(account);
+      if (!current()) return;
+      if (report?.kind !== "portal-health-export" || report.redacted !== true || !Array.isArray(report.components)) {
+        throw new Error("Portal did not confirm a redacted diagnostic report.");
+      }
+      const started = downloadText(`portal-health-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(report, null, 2), "application/json");
+      if (!started) throw new Error("Could not start the diagnostic download. Check whether this view allows downloads.");
+      setStatus({ message: "Diagnostic download started." });
+    } catch (e) {
+      if (current()) setStatus({ message: toPortalError(e).message, error: true });
+    } finally { exporting.current = false; if (current()) setBusy(false); }
+  };
+  return <div>
+    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+      <div style={{ fontWeight: 650, fontSize: 13.5 }}>Service health</div>
+      <Button disabled={busy} onClick={() => void save()}>{busy ? "Preparing report…" : "Save diagnostic report"}</Button>
+    </div>
+    {status && <p role={status.error ? "alert" : "status"}>{status.message}</p>}
+  </div>;
+}
+
+function OperatorServer({ session: s }: { session: Session }) {
   const stats = useResource(() => api.adminStats(), []);
   const orgs = useResource(() => api.adminOrgs(), []);
-  if (!s.isOperator) return <Page><Note icon="lock">The Server section is for the portal operator.</Note></Page>;
   return (
     <Page>
       <PageHead title="Server" sub={`${s.portalHost || "This portal"} · every organisation it holds stays isolated`} />
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-        <div style={{ fontWeight: 650, fontSize: 13.5 }}>Service health</div>
-        <Button
-          onClick={() => run({ done: "Saved the diagnostic report. It holds no transcripts, secrets or member data." }, async () => {
-            const r = await api.adminHealthExport();
-            downloadText(`portal-health-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(r, null, 2), "application/json");
-          })}
-        >
-          Save diagnostic report
-        </Button>
-      </div>
-      <Health />
+      <DiagnosticExport account={s.account} />
+      <Health account={s.account} />
       <Async res={stats} rows={2}>
         {(d) => {
           const tiles = Object.entries(d).filter(([, v]) => typeof v === "number" || typeof v === "string");

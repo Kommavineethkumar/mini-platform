@@ -12,13 +12,13 @@ export type ScheduleActions = {
 async function readEvents(ctx: WorkerCtx): Promise<Stored[]> {
   const listed = await ctx.cap<{ keys?: string[] }>("storage.kv", "list", { prefix: "collab/v1/" });
   const keys = listed?.keys ?? [];
-  const out: Stored[] = [];
-  for (const room of scheduleRooms(keys, ctx.context).slice(0, 3)) {
+  const rooms = scheduleRooms(keys, ctx.context).slice(0, 3);
+  const perRoom = await Promise.all(rooms.map(async (room) => {
     const entryKeys = keys.filter((k) => k.startsWith(`${room.prefix}/e/`)).slice(0, READ_CAP);
     const read = await Promise.all(entryKeys.map(async (k) => ({ id: k.slice(room.prefix.length + 3), record: (await ctx.cap<{ value?: unknown }>("storage.kv", "get", { key: k }))?.value ?? null })));
-    out.push(...storedEvents(read, room.private));
-  }
-  return out;
+    return storedEvents(read, room.private);
+  }));
+  return perRoom.flat();
 }
 
 export default defineWorker<ScheduleActions>({

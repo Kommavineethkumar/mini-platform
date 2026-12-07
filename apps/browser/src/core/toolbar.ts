@@ -81,6 +81,7 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   if (!i.standalone) m.push({ id: "menu:share", label: "Share page…", icon: "send", disabled: !i.canShare });
   if (!i.standalone) m.push({ id: "menu:walkthrough", label: "Live walkthrough…", icon: "users", disabled: i.walkthroughOn });
   m.push({ id: "menu:openSystem", label: "Open in system browser", icon: "popout" });
+  if (i.web && !i.standalone) m.push({ id: "menu:popElement", label: "Pop out part of page…", icon: "popout" });
   m.push({ id: "menu:find", label: "Find in page", icon: "search", shortcut: "Mod+F" });
   if (i.web) for (const [id, icon, label] of PAGE_ACTIONS) m.push({ id: `page:${id}`, label, icon });
   if (i.inspectable) {

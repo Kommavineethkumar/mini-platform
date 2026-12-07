@@ -75,6 +75,15 @@ describe("UI platform waitRequest: a missing or inaccessible request is not an e
     expect(w.status).toBe("pending");
   });
 
+  it("does not start an HTTP wait after the stop signal has already fired", async () => {
+    const abort = new AbortController();
+    abort.abort();
+    const f = scriptedFetch([{ status: 404 }]);
+    globalThis.fetch = f.fn as never;
+    await expect(uiPlatform().waitRequest("req_1", abort.signal)).resolves.toEqual({ status: "pending" });
+    expect(f.urls).toEqual([]);
+  });
+
   it.each([403, 500, 502])("reports HTTP %i as still pending", async (status) => {
     globalThis.fetch = scriptedFetch([{ status }]).fn as never;
     expect((await settle(uiPlatform().waitRequest("req_1"))).status).toBe("pending");

@@ -16,6 +16,95 @@ const MAX_SIZE: f64 = 16_000.0;
 pub const STRIP_MIN_WIDTH: f64 = 200.0;
 pub const STRIP_DEFAULT_WIDTH: f64 = 300.0;
 
+/// Writes state files off the main thread. Each write is atomic (a temporary file, then a rename); writes queued for
+/// the same file before the thread gets to them collapse into the newest. [`Saver::flush`] waits until everything
+/// queued so far is on disk (at quit). Without a thread (it could not start, or [`Saver::inline`]) it writes at once.
+#[derive(Clone)]
+pub struct Saver {
+    tx: Option<std::sync::mpsc::Sender<SaveJob>>,
+}
+
+enum SaveJob {
+    Write { path: PathBuf, body: Vec<u8>, what: &'static str },
+    Flush(std::sync::mpsc::Sender<()>),
+}
+
+impl Saver {
+    /// A saver with its own thread, which ends when the last clone is dropped.
+    pub fn spawn() -> Saver {
+        let (tx, rx) = std::sync::mpsc::channel::<SaveJob>();
+        let started = std::thread::Builder::new().name("mini-state-saver".into()).spawn(move || {
+            while let Ok(first) = rx.recv() {
+                // Everything already queued goes in one pass; the newest body for a file wins.
+                let mut writes: Vec<(PathBuf, Vec<u8>, &'static str)> = Vec::new();
+                let mut acks = Vec::new();
+                for job in std::iter::once(first).chain(std::iter::from_fn(|| rx.try_recv().ok())) {
+                    match job {
+                        SaveJob::Write { path, body, what } => match writes.iter_mut().find(|w| w.0 == path) {
+                            Some(w) => w.1 = body,
+                            None => writes.push((path, body, what)),
+                        },
+                        SaveJob::Flush(ack) => acks.push(ack),
+                    }
+                }
+                for (path, body, what) in writes {
+                    write_atomic(&path, &body, what);
+                }
+                for ack in acks {
+                    let _ = ack.send(());
+                }
+            }
+        });
+        match started {
+            Ok(_) => Saver { tx: Some(tx) },
+            Err(e) => {
+                tracing::debug!("could not start the state saver, saving on the caller's thread: {e}");
+                Saver::inline()
+            }
+        }
+    }
+
+    /// A saver that writes on the caller's thread.
+    pub fn inline() -> Saver {
+        Saver { tx: None }
+    }
+
+    pub fn save<T: Serialize>(&self, path: PathBuf, value: &T, what: &'static str) {
+        let body = match serde_json::to_vec_pretty(value) {
+            Ok(body) => body,
+            Err(e) => return tracing::debug!("could not save {what}: {e}"),
+        };
+        let job = SaveJob::Write { path, body, what };
+        let Some(tx) = &self.tx else { return run_inline(job) };
+        if let Err(std::sync::mpsc::SendError(job)) = tx.send(job) {
+            run_inline(job);
+        }
+    }
+
+    /// Wait (at most `timeout`) until every write queued before this call is on disk.
+    pub fn flush(&self, timeout: std::time::Duration) {
+        let Some(tx) = &self.tx else { return };
+        let (ack, done) = std::sync::mpsc::channel();
+        if tx.send(SaveJob::Flush(ack)).is_ok() && done.recv_timeout(timeout).is_err() {
+            tracing::debug!("the state saver did not finish in time");
+        }
+    }
+}
+
+fn run_inline(job: SaveJob) {
+    if let SaveJob::Write { path, body, what } = job {
+        write_atomic(&path, &body, what);
+    }
+}
+
+fn write_atomic(path: &Path, body: &[u8], what: &str) {
+    let tmp = path.with_extension("json.tmp");
+    let result = std::fs::write(&tmp, body).and_then(|_| std::fs::rename(&tmp, path));
+    if let Err(e) = result {
+        tracing::debug!("could not save {what}: {e}");
+    }
+}
+
 /// Pop-out windows (a single app view) may be much smaller than the main window.
 pub const POP_MIN_WIDTH: f64 = 420.0;
 pub const POP_MIN_HEIGHT: f64 = 280.0;
@@ -123,15 +212,12 @@ impl WindowState {
 
     /// Write atomically; failures are only logged (losing the window size is not worth an error).
     pub fn save(&self, profile: &Path) {
-        let path = Self::path(profile);
-        let tmp = path.with_extension("json.tmp");
-        let result = serde_json::to_vec_pretty(self)
-            .map_err(std::io::Error::other)
-            .and_then(|body| std::fs::write(&tmp, body))
-            .and_then(|_| std::fs::rename(&tmp, &path));
-        if let Err(e) = result {
-            tracing::debug!("could not save the window state: {e}");
-        }
+        Saver::inline().save(Self::path(profile), self, "the window state");
+    }
+
+    /// [`Self::save`] on the saver's thread: serialized now, written (atomically) off the caller's thread.
+    pub fn save_with(&self, profile: &Path, saver: &Saver) {
+        saver.save(Self::path(profile), self, "the window state");
     }
 
     /// Clamp the size and bring saved positions back onto the current displays.
@@ -217,15 +303,12 @@ impl PopStates {
 
     /// Atomic like [`WindowState::save`]; failures are only logged.
     pub fn save(&self, profile: &Path) {
-        let path = Self::path(profile);
-        let tmp = path.with_extension("json.tmp");
-        let result = serde_json::to_vec_pretty(self)
-            .map_err(std::io::Error::other)
-            .and_then(|body| std::fs::write(&tmp, body))
-            .and_then(|_| std::fs::rename(&tmp, &path));
-        if let Err(e) = result {
-            tracing::debug!("could not save the pop-out window state: {e}");
-        }
+        Saver::inline().save(Self::path(profile), self, "the pop-out window state");
+    }
+
+    /// [`Self::save`] on the saver's thread: serialized now, written (atomically) off the caller's thread.
+    pub fn save_with(&self, profile: &Path, saver: &Saver) {
+        saver.save(Self::path(profile), self, "the pop-out window state");
     }
 
     pub fn get(&self, key: &str) -> Option<WindowState> {
@@ -318,15 +401,12 @@ impl OpenPops {
 
     /// Atomic like [`WindowState::save`]; failures are only logged.
     pub fn save(&self, profile: &Path) {
-        let path = Self::path(profile);
-        let tmp = path.with_extension("json.tmp");
-        let result = serde_json::to_vec_pretty(self)
-            .map_err(std::io::Error::other)
-            .and_then(|body| std::fs::write(&tmp, body))
-            .and_then(|_| std::fs::rename(&tmp, &path));
-        if let Err(e) = result {
-            tracing::debug!("could not save the open pop-out windows: {e}");
-        }
+        Saver::inline().save(Self::path(profile), self, "the open pop-out windows");
+    }
+
+    /// [`Self::save`] on the saver's thread: serialized now, written (atomically) off the caller's thread.
+    pub fn save_with(&self, profile: &Path, saver: &Saver) {
+        saver.save(Self::path(profile), self, "the open pop-out windows");
     }
 
     pub fn get(&self, workspace: &str) -> &[OpenPop] {
@@ -467,6 +547,21 @@ mod tests {
     use super::*;
 
     const SCREEN: MonitorRect = (0.0, 0.0, 1920.0, 1080.0);
+
+    #[test]
+    fn saver_writes_off_thread_keeps_the_newest_and_flushes() {
+        let dir = tempfile::tempdir().unwrap();
+        let saver = Saver::spawn();
+        for x in 0..20 {
+            WindowState { x: Some(f64::from(x)), ..WindowState::default() }.save_with(dir.path(), &saver);
+        }
+        saver.flush(std::time::Duration::from_secs(5));
+        assert_eq!(WindowState::load(dir.path()).x, Some(19.0));
+        assert!(!WindowState::path(dir.path()).with_extension("json.tmp").exists());
+        // A saver without a thread writes before it returns.
+        WindowState { x: Some(7.0), ..WindowState::default() }.save_with(dir.path(), &Saver::inline());
+        assert_eq!(WindowState::load(dir.path()).x, Some(7.0));
+    }
 
     fn open_pop(app: &str, x: Option<f64>, y: Option<f64>) -> OpenPop {
         OpenPop {

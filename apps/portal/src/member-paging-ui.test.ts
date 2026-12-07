@@ -1,0 +1,149 @@
+// @vitest-environment happy-dom
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { Members } from "./sections/Members";
+import { SessionProvider, useBoot } from "./session";
+
+const state = vi.hoisted(() => ({
+  requests: [] as { path: string; method: string; body: unknown }[],
+  hold: new Map<string, (value: unknown) => void>(),
+}));
+
+vi.mock("./host", async (orig) => {
+  const real = await orig<typeof import("./host")>();
+  const row = (id: string) => ({ userId: id, email: `${id}@example.test`, name: "Same Name", role: "member", status: "active" });
+  return {
+    ...real,
+    hostStatus: async () => ({ portals: [] }),
+    mini: {
+      on: () => () => {},
+      visible: true,
+      onActive: (cb: (active: boolean) => void) => { cb(true); return () => {}; },
+      activeInterval: () => () => {},
+      ui: { island: () => {} },
+      portal: {
+        async request(_: string, method: string, path: string, body: unknown) {
+          state.requests.push({ path, method, body });
+          if (path === "/me") return { user: { id: "owner", name: "Owner" }, orgs: [
+            { id: "alpha", name: "Alpha", role: "owner", workspaces: [] },
+            { id: "beta", name: "Beta", role: "owner", workspaces: [] },
+          ] };
+          const u = new URL(path, "https://test.invalid");
+          if (u.pathname.endsWith("/members/home-author")) return { member: { ...row("home-author"), name: "Resolved author" } };
+          if (method === "GET" && u.pathname.endsWith("/members")) {
+            const q = u.searchParams.get("q") ?? "";
+            const org = u.pathname.split("/")[2];
+            if (q === "slow" || q === "switch") return new Promise((resolve) => state.hold.set(`${org}:${q}`, resolve));
+            if (!u.searchParams.has("limit")) return { members: [row(`${org}-picker`)] };
+            if (q === "legacy") return { members: [row("old-server")] };
+            if (u.searchParams.has("cursor") && q === "slow-page") return new Promise((resolve) => state.hold.set("slow-page", resolve));
+            if (u.searchParams.has("cursor") && q === "broken-page") throw { status: 503, message: "Page temporarily unavailable" };
+            if (u.searchParams.has("cursor")) return { members: [row(`${org}-second`)], nextCursor: null };
+            return { members: [row(org + (q ? `-${q}` : "-first"))], nextCursor: "first" };
+          }
+          return {};
+        },
+      },
+    },
+  };
+});
+
+function need<T>(v: T | null | undefined, what: string): T { if (v == null) throw new Error(`missing ${what}`); return v; }
+const root = document.createElement("div");
+const findText = async (text: string) => vi.waitFor(() => expect(root.textContent).toContain(text));
+const button = (label: string) => [...root.querySelectorAll("button")].find((b) => b.textContent === label);
+const click = (label: string) => act(() => need(button(label), label).click());
+const search = (value: string) => act(() => {
+  const input = need(root.querySelector<HTMLInputElement>("[placeholder='Search by name or email']"), "search input");
+  input.value = value;
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+});
+const ignoreNav = () => {};
+function Harness() {
+  const { boot } = useBoot("acct", "alpha", { section: "home", params: {} }, ignoreNav);
+  if (boot.state !== "ready") return null;
+  const s = boot.session;
+  return h(SessionProvider, { session: s },
+    h("button", { onClick: () => s.go("members") }, "Open members"),
+    h("button", { onClick: () => { s.switchOrg("beta"); s.go("members"); } }, "Switch org"),
+    h("button", { onClick: () => s.go("audit") }, "Open audit"),
+    s.nav.section === "home" && h("p", {}, s.nameOf("home-author")),
+    s.nav.section === "members" && h(Members, {}),
+    s.nav.section === "audit" && h("p", {}, s.people.map((p) => p.email).join(",")));
+}
+beforeEach(() => {
+  state.requests.length = 0;
+  state.hold.clear();
+  document.body.append(root);
+  act(() => render(h(Harness, {}), root));
+});
+afterEach(() => { act(() => render(null, root)); root.remove(); });
+
+it("does not fetch a roster at boot, pages Members, and loads complete options only on a picker view", async () => {
+  await findText("Open members");
+  await findText("Resolved author");
+  expect(state.requests.some(({ path }) => path.endsWith("/members"))).toBe(false);
+  click("Open members");
+  await findText("alpha-first@example.test");
+  click("Next page");
+  await findText("alpha-second@example.test");
+  expect(root.textContent).not.toContain("alpha-first@example.test");
+  const select = need(root.querySelector<HTMLSelectElement>("tbody select"), "role select");
+  act(() => { select.value = "developer"; select.dispatchEvent(new Event("change")); });
+  await vi.waitFor(() => expect(state.requests).toContainEqual({ method: "PATCH", path: "/orgs/alpha/members/alpha-second", body: { role: "developer" } }));
+  expect(state.requests.filter((r) => r.method === "GET" && r.path.split("?")[0].endsWith("/members")).every(({ path }) => path.includes("limit=50"))).toBe(true);
+  click("Open audit");
+  await findText("alpha-picker@example.test");
+});
+
+it("never displays late results from an old search or org, and accepts an older unpaged server", async () => {
+  await findText("Open members");
+  click("Open members");
+  await findText("alpha-first@example.test");
+  search("slow");
+  await vi.waitFor(() => expect(state.hold.has("alpha:slow")).toBe(true));
+  expect(root.textContent).not.toContain("alpha-first@example.test");
+  search("fast");
+  await findText("alpha-fast@example.test");
+  await act(async () => state.hold.get("alpha:slow")?.({ members: [{ name: "Stale filter" }], nextCursor: null }));
+  expect(root.textContent).not.toContain("Stale filter");
+  search("legacy");
+  await findText("old-server@example.test");
+  expect(button("Next page")).toBeUndefined();
+  search("switch");
+  await vi.waitFor(() => expect(state.hold.has("alpha:switch")).toBe(true));
+  click("Switch org");
+  await vi.waitFor(() => expect(state.hold.has("beta:switch")).toBe(true));
+  await act(async () => state.hold.get("alpha:switch")?.({ members: [{ name: "Stale org" }], nextCursor: null }));
+  expect(root.textContent).not.toContain("old-server@example.test");
+  expect(root.textContent).not.toContain("Stale org");
+  search("beta");
+  await findText("beta-beta@example.test");
+});
+
+it("can go back to the previous member page while the next page is slow or unavailable", async () => {
+  await findText("Open members");
+  await click("Open members");
+  await findText("alpha-first@example.test");
+  await search("slow-page");
+  await findText("alpha-slow-page@example.test");
+  await click("Next page");
+  await vi.waitFor(() => expect(state.hold.has("slow-page")).toBe(true));
+  expect(button("Previous page")?.disabled).toBe(false);
+  expect(button("Next page")?.disabled).toBe(true);
+  await click("Previous page");
+  await findText("alpha-slow-page@example.test");
+  const finish = state.hold.get("slow-page");
+  if (!finish) throw new Error("Next page was not requested");
+  await act(async () => finish({ members: [{ name: "Late next page" }], nextCursor: null }));
+  expect(root.textContent).not.toContain("Late next page");
+
+  await search("broken-page");
+  await findText("alpha-broken-page@example.test");
+  await click("Next page");
+  await findText("Page temporarily unavailable");
+  expect(button("Previous page")?.disabled).toBe(false);
+  await click("Previous page");
+  await findText("alpha-broken-page@example.test");
+});

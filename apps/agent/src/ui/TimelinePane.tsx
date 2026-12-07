@@ -4,22 +4,14 @@ import { Button, Icon } from "@mini/kit";
 import { useMemo } from "preact/hooks";
 import type { Controller, UiState } from "./controller";
 import { openRun } from "./common";
+import { scrollToItem } from "./scrollItem";
 import { chatTimeline, dayLabel, waitingEvents, type TimelineKind } from "./timeline";
 
 const ICON: Record<TimelineKind, string> = {
   message: "user", run: "agent", approval: "shield", question: "info", error: "warn", checkpoint: "history", branch: "branch", fork: "split", worktree: "folder", note: "note",
 };
 
-/** Scroll the thread to an item (`data-item` on its row, see Chat.tsx). */
-export function scrollToItem(itemId: string): boolean {
-  const el = document.querySelector(`[data-item="${CSS.escape(itemId)}"]`) as HTMLElement | null;
-  const target = (el && (el.firstElementChild as HTMLElement | null)) ?? el;
-  if (!target) return false;
-  target.scrollIntoView({ block: "center", behavior: "smooth" });
-  target.classList.add("ag-flash");
-  setTimeout(() => target.classList.remove("ag-flash"), 1200);
-  return true;
-}
+export { REVEAL_ITEM, scrollToItem } from "./scrollItem";
 
 export function TimelinePane({ c, s }: { c: Controller; s: UiState }) {
   const conv = s.conv;

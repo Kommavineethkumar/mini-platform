@@ -7,11 +7,15 @@ use crate::background::{self, CloseDecision, Closing};
 use crate::login::{self, LoginStatus};
 use crate::native::Native;
 use crate::tray::{self, Tray};
-use mini_host::background::{Background, Snapshot};
+use mini_contract::Event as HostEvent;
+use mini_host::background::{Background, Glance, Snapshot};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tao::event_loop::{EventLoopProxy, EventLoopWindowTarget};
+use tokio::sync::broadcast::{self, error::RecvError};
+use tokio::sync::watch;
+use tokio::time::Instant;
 
 /// What this computer can do, shared between the main thread (the icon) and the watcher (the login item).
 pub(crate) struct Facts {
@@ -59,43 +63,138 @@ fn sync_login(paths: &Paths, want: bool) -> Option<(String, LoginStatus)> {
 /// The watcher: re-reads the snapshot when the host says something changed (and every few seconds, for counts nobody announces),
 /// sends changes to the main thread, keeps the login item in step with its setting, and turns second-launch requests into
 /// `UserEvent::OpenRequest`. Runs on the host's runtime until the process ends.
-pub(crate) async fn watch(bg: Background, proxy: EventLoopProxy<UserEvent>, facts: SharedFacts, paths: Paths) {
+pub(crate) async fn watch(bg: Background, proxy: EventLoopProxy<UserEvent>, facts: SharedFacts, paths: Paths, shown: watch::Receiver<bool>) {
     let proxy = Mutex::new(proxy);
     let send = |e: UserEvent| {
         let _ = proxy.lock().unwrap_or_else(|p| p.into_inner()).send_event(e);
     };
-    let mut events = bg.events();
-    let mut opens = bg.open_requests();
+    let mut wait = Wait::new(bg.events(), bg.open_requests(), shown, LIVE);
     let mut last: Option<Snapshot> = None;
     let mut login_wanted: Option<bool> = None;
     loop {
         let snap = bg.snapshot();
-        if login_wanted != Some(snap.prefs.start_at_login) {
-            login_wanted = Some(snap.prefs.start_at_login);
-            let (p, want) = (paths.clone(), snap.prefs.start_at_login);
+        let at = Instant::now() + wait.poll(snap.glance.paused_until, mini_contract::now_ms());
+        let want = snap.prefs.start_at_login;
+        // The icon and the lock state first: the login item below waits on the OS.
+        if last.as_ref() != Some(&snap) {
+            last = Some(snap.clone());
+            send(UserEvent::Background(snap));
+        }
+        if login_wanted != Some(want) {
+            login_wanted = Some(want);
+            let p = paths.clone();
             if let Ok(found) = tokio::task::spawn_blocking(move || sync_login(&p, want)).await {
                 facts.lock().unwrap_or_else(|p| p.into_inner()).login = found;
             }
             facts.lock().unwrap_or_else(|p| p.into_inner()).report(&bg);
         }
-        if last.as_ref() != Some(&snap) {
-            last = Some(snap.clone());
-            send(UserEvent::Background(snap));
-        }
-        tokio::select! {
-            r = events.recv() => {
-                if let Err(tokio::sync::broadcast::error::RecvError::Closed) = r { return; }
-                // A burst of events is one re-read.
-                tokio::time::sleep(Duration::from_millis(150)).await;
-                while events.try_recv().is_ok() {}
-            }
-            r = opens.recv() => {
-                if let Err(tokio::sync::broadcast::error::RecvError::Closed) = r { return; }
-                send(UserEvent::OpenRequest);
-            }
-            _ = tokio::time::sleep(Duration::from_secs(5)) => {}
+        if !wait.until_read(at, &|| send(UserEvent::OpenRequest)).await {
+            return;
         }
     }
+}
+
+/// How often the watcher reads with nobody asking, and how long a burst of host events is gathered into one read.
+#[derive(Clone, Copy)]
+pub(crate) struct Pace {
+    /// While the icon or a window is on screen (they show the counts).
+    pub shown: Duration,
+    /// While nothing is.
+    pub hidden: Duration,
+    pub burst: Duration,
+}
+
+pub(crate) const LIVE: Pace = Pace { shown: Duration::from_secs(30), hidden: Duration::from_secs(60), burst: Duration::from_millis(150) };
+
+/// Can a host event change the snapshot: the settings and the org's say (`prefs`), the lock, or a count (approvals,
+/// services, routines, background work, the pause)? Services, schedules and background work announce themselves with one
+/// `background.changed`; the other kinds below are the ones that carry the rest (the pause is a setting, an app turned off
+/// or removed takes its work with it, the workspace decides which routines count). Anything else (webview frames, models,
+/// runs starting and ending, the activity log) neither reads nor moves the poll. A kind missing here, or a lagged
+/// receiver, is still caught: a lag reads at once, and the poll catches the rest at most one poll late.
+pub(crate) fn moves_snapshot(e: &HostEvent) -> bool {
+    let k = e.kind.as_str();
+    matches!(
+        k,
+        mini_host::background::CHANGED_EVENT
+            | "settings.changed"
+            | "apps.changed"
+            | "resume"
+            | "vault.status"
+            | "dataProtection.changed"
+            | "rules.changed"
+            | "context.changed"
+            | "contexts.changed"
+    ) || k.starts_with("request.")
+}
+
+/// What the watcher waits on between two reads of the snapshot.
+pub(crate) struct Wait {
+    events: broadcast::Receiver<Arc<HostEvent>>,
+    opens: broadcast::Receiver<()>,
+    /// Is the icon or a window on screen? Sent by the main thread (`BgRuntime::sync_shown`).
+    shown: watch::Receiver<bool>,
+    /// False once the main thread is gone: then only events and the poll wake the watcher.
+    shown_live: bool,
+    pace: Pace,
+    /// [`moves_snapshot`]; a field so the benches can replay the old "every event" rule.
+    moves: fn(&HostEvent) -> bool,
+}
+
+impl Wait {
+    pub fn new(events: broadcast::Receiver<Arc<HostEvent>>, opens: broadcast::Receiver<()>, shown: watch::Receiver<bool>, pace: Pace) -> Self {
+        Wait { events, opens, shown, shown_live: true, pace, moves: moves_snapshot }
+    }
+
+    /// How long until the next read nobody asked for: sooner when a pause runs out first.
+    pub fn poll(&self, paused_until: Option<i64>, now: i64) -> Duration {
+        let every = if self.shown_live && *self.shown.borrow() { self.pace.shown } else { self.pace.hidden };
+        match paused_until {
+            Some(until) => Duration::from_millis((until - now).clamp(100, every.as_millis() as i64) as u64),
+            None => every,
+        }
+    }
+
+    /// Wait until the snapshot is worth reading again: a host event that can change it (a burst is one read), or the
+    /// poll at `at`. Requests to show a window go to `open` meanwhile. `false`: the host is gone.
+    pub async fn until_read(&mut self, at: Instant, open: &(dyn Fn() + Sync)) -> bool {
+        loop {
+            tokio::select! {
+                r = self.events.recv() => match r {
+                    Err(RecvError::Closed) => return false,
+                    // Unrelated traffic neither reads nor moves the poll.
+                    Ok(e) if !(self.moves)(&e) => {}
+                    // A missed event (`Lagged`) may have been one that matters.
+                    _ => {
+                        tokio::time::sleep(self.pace.burst).await;
+                        while self.events.try_recv().is_ok() {}
+                        return true;
+                    }
+                },
+                r = self.opens.recv() => match r {
+                    Err(RecvError::Closed) => return false,
+                    _ => open(),
+                },
+                // Something came on screen: show fresh counts rather than the ones from up to a hidden poll ago.
+                r = self.shown.changed(), if self.shown_live => match r {
+                    Err(_) => self.shown_live = false,
+                    Ok(()) => {
+                        if *self.shown.borrow_and_update() {
+                            return true;
+                        }
+                    }
+                },
+                _ = tokio::time::sleep_until(at) => return true,
+            }
+        }
+    }
+}
+
+/// What the main thread knows at launch without reading the counts: the settings (enough for `start_hidden` and closing
+/// the window), and "locked" until the watcher's first full snapshot says otherwise, so nothing shows or watches what it
+/// should not in between.
+pub(crate) fn startup_snapshot(bg: &Background) -> Snapshot {
+    Snapshot { prefs: bg.prefs(), glance: Glance { locked: true, ..Default::default() } }
 }
 
 /// The main-thread side. One per process.
@@ -110,11 +209,29 @@ pub(crate) struct BgRuntime {
     /// macOS: is the Dock icon shown now?
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     dock_shown: bool,
+    /// Is the icon or a window on screen? The watcher reads less often while nothing is.
+    shown: watch::Sender<bool>,
 }
 
 impl BgRuntime {
     pub fn new(proxy: EventLoopProxy<UserEvent>, bg: Background, facts: SharedFacts, snap: Snapshot) -> Self {
-        BgRuntime { proxy, bg, facts, snap, tray: None, mark: Default::default(), dock_shown: true }
+        BgRuntime { proxy, bg, facts, snap, tray: None, mark: Default::default(), dock_shown: true, shown: watch::channel(true).0 }
+    }
+
+    /// The last snapshot applied (at launch: the settings only, see `startup_snapshot`).
+    pub fn snapshot(&self) -> &Snapshot {
+        &self.snap
+    }
+
+    /// For the watcher: whether anything that shows the counts is on screen.
+    pub fn shown_watch(&self) -> watch::Receiver<bool> {
+        self.shown.subscribe()
+    }
+
+    /// Tell the watcher whether the icon or a window is on screen. Cheap; called once per pass of the event loop.
+    pub fn sync_shown(&self, native: &Native) {
+        let now = self.icon_shown() || native.main_visible() || native.pop_count() > 0;
+        self.shown.send_if_modified(|v| std::mem::replace(v, now) != now);
     }
 
     /// The main shell's glance model changed what is waiting: redraw the icon's mark.
@@ -240,4 +357,169 @@ pub(crate) fn launched_by_login_item(facts: &SharedFacts) -> bool {
 #[cfg(not(target_os = "macos"))]
 pub(crate) fn launched_by_login_item(_facts: &SharedFacts) -> bool {
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn ev(kind: &str, payload: serde_json::Value) -> Arc<HostEvent> {
+        Arc::new(HostEvent::new(kind, payload))
+    }
+
+    fn activity(kind: &str) -> Arc<HostEvent> {
+        ev("activity.appended", json!({ "activity": { "kind": kind } }))
+    }
+
+    const SLOW: Pace = Pace { shown: Duration::from_secs(30), hidden: Duration::from_secs(60), burst: Duration::from_millis(5) };
+
+    fn wait(pace: Pace) -> (Wait, broadcast::Sender<Arc<HostEvent>>, broadcast::Sender<()>, watch::Sender<bool>) {
+        let (etx, erx) = broadcast::channel(256);
+        let (otx, orx) = broadcast::channel(4);
+        let (stx, srx) = watch::channel(true);
+        (Wait::new(erx, orx, srx, pace), etx, otx, stx)
+    }
+
+    #[test]
+    fn ignores_unrelated_kinds() {
+        // Before: the watcher read on `schedule.*`/`service.*` log wording and on every run starting or ending.
+        for e in [
+            ev("webview.frame", json!({})),
+            ev("models.changed", json!({})),
+            ev("storage.changed", json!({})),
+            activity("action.invoke"),
+            ev("activity.appended", json!({})),
+            activity("schedule.set"),
+            activity("schedule.removed"),
+            activity("service.start"),
+            ev("schedule.fired", json!({})),
+            ev("running.changed", json!({})),
+        ] {
+            assert!(!moves_snapshot(&e), "{}", e.kind);
+        }
+        for e in [
+            ev(mini_host::background::CHANGED_EVENT, json!({ "what": "schedule" })),
+            ev("background.changed", json!({ "what": "service" })),
+            ev("settings.changed", json!({})),
+            ev("apps.changed", json!({})),
+            ev("request.created", json!({})),
+            ev("request.decided", json!({})),
+            ev("vault.status", json!({ "locked": true })),
+            ev("dataProtection.changed", json!({ "state": "locked" })),
+            ev("contexts.changed", json!({})),
+        ] {
+            assert!(moves_snapshot(&e), "{}", e.kind);
+        }
+    }
+
+    #[tokio::test]
+    async fn re_reads_on_settings_changed_and_not_on_unrelated_traffic() {
+        let (mut w, etx, _otx, _stx) = wait(SLOW);
+        let at = Instant::now() + Duration::from_secs(30);
+        // Unrelated traffic: no read.
+        for _ in 0..20 {
+            etx.send(ev("webview.frame", json!({}))).unwrap();
+        }
+        assert!(tokio::time::timeout(Duration::from_millis(100), w.until_read(at, &|| ())).await.is_err());
+        etx.send(ev("settings.changed", json!({ "keys": ["background.keepRunning"] }))).unwrap();
+        let r = tokio::time::timeout(Duration::from_secs(5), w.until_read(at, &|| ())).await;
+        assert_eq!(r.ok(), Some(true));
+    }
+
+    #[tokio::test]
+    async fn a_missed_event_still_reads_and_a_gone_host_ends_the_watcher() {
+        let (etx, erx) = broadcast::channel(1);
+        let (otx, orx) = broadcast::channel(1);
+        let (_stx, srx) = watch::channel(true);
+        let mut w = Wait::new(erx, orx, srx, SLOW);
+        let at = Instant::now() + Duration::from_secs(30);
+        // Two unrelated events into a channel of one: the receiver lags, and a lagged event may have mattered.
+        etx.send(ev("webview.frame", json!({}))).unwrap();
+        etx.send(ev("webview.frame", json!({}))).unwrap();
+        assert_eq!(tokio::time::timeout(Duration::from_secs(5), w.until_read(at, &|| ())).await.ok(), Some(true));
+        drop((etx, otx));
+        assert_eq!(tokio::time::timeout(Duration::from_secs(5), w.until_read(at, &|| ())).await.ok(), Some(false));
+    }
+
+    #[tokio::test]
+    async fn polls_slower_while_nothing_is_on_screen_and_reads_when_something_shows() {
+        let (mut w, _etx, _otx, stx) = wait(SLOW);
+        assert_eq!(w.poll(None, 0), Duration::from_secs(30));
+        // A pause that runs out first still wins.
+        assert_eq!(w.poll(Some(2_000), 0), Duration::from_secs(2));
+        stx.send(false).unwrap();
+        let at = Instant::now() + Duration::from_secs(30);
+        // Going off screen is not a reason to read.
+        assert!(tokio::time::timeout(Duration::from_millis(50), w.until_read(at, &|| ())).await.is_err());
+        assert_eq!(w.poll(None, 0), Duration::from_secs(60));
+        assert_eq!(w.poll(Some(2_000), 0), Duration::from_secs(2));
+        stx.send(true).unwrap();
+        assert_eq!(tokio::time::timeout(Duration::from_secs(5), w.until_read(at, &|| ())).await.ok(), Some(true));
+        assert_eq!(w.poll(None, 0), Duration::from_secs(30));
+        // The main thread gone: hidden pace, and its closed channel does not spin the loop.
+        drop(stx);
+        assert!(tokio::time::timeout(Duration::from_millis(50), w.until_read(at, &|| ())).await.is_err());
+        assert_eq!(w.poll(None, 0), Duration::from_secs(60));
+    }
+
+    #[tokio::test]
+    async fn open_requests_still_pass_through_while_waiting() {
+        let (mut w, _etx, otx, _stx) = wait(SLOW);
+        let opened = std::sync::atomic::AtomicUsize::new(0);
+        otx.send(()).unwrap();
+        let at = Instant::now() + Duration::from_millis(100);
+        let open = || {
+            opened.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        };
+        assert!(w.until_read(at, &open).await);
+        assert_eq!(opened.load(std::sync::atomic::Ordering::Relaxed), 1);
+    }
+
+    /// Reads over `span` with nothing but the poll and `feed` (time scaled: 1 ms here is 1 s live).
+    async fn count_reads(mut w: Wait, span: Duration, feed: impl std::future::Future<Output = ()> + Send + 'static) -> usize {
+        let feeder = tokio::spawn(feed);
+        let end = Instant::now() + span;
+        let mut reads = 0;
+        loop {
+            let at = Instant::now() + w.poll(None, 0);
+            match tokio::time::timeout_at(end, w.until_read(at, &|| ())).await {
+                Ok(true) => reads += 1,
+                _ => break,
+            }
+        }
+        feeder.abort();
+        reads
+    }
+
+    /// `cargo test -p mini-desktop bench_watcher -- --ignored --nocapture`. Live paces scaled 1000:1 (10 min = 600 ms).
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[ignore]
+    async fn bench_watcher_reads() {
+        let scaled = |p: Pace| Pace { shown: p.shown / 1000, hidden: p.hidden / 1000, burst: Duration::from_millis(1) };
+        let old = scaled(Pace { shown: Duration::from_secs(30), hidden: Duration::from_secs(30), burst: LIVE.burst });
+        let new = scaled(LIVE);
+        for (name, pace, legacy) in [("before", old, true), ("after", new, false)] {
+            // Idle for 10 min with nothing on screen.
+            let (mut w, _etx, _otx, stx) = wait(pace);
+            if legacy {
+                w.moves = |_| true;
+            }
+            stx.send(false).unwrap();
+            let idle = count_reads(w, Duration::from_millis(600), async {}).await;
+            // 100 unrelated events, each its own burst, with the poll out of the way.
+            let (mut w, etx, _otx, _stx2) = wait(Pace { shown: Duration::from_secs(60), ..pace });
+            if legacy {
+                w.moves = |_| true;
+            }
+            let feed = async move {
+                for _ in 0..100 {
+                    let _ = etx.send(ev("webview.frame", json!({})));
+                    tokio::time::sleep(Duration::from_millis(4)).await;
+                }
+            };
+            let unrelated = count_reads(w, Duration::from_millis(600), feed).await;
+            eprintln!("watcher {name}: idle reads per 10 min (hidden) = {idle}, reads per 100 unrelated events = {unrelated}");
+        }
+    }
 }

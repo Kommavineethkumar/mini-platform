@@ -1,3 +1,4 @@
+import { bare, boardDoneColumn, reviewMoveReason } from "./core";
 import { Fragment } from "preact";
 import { mini, type CollabRoom } from "@mini/sdk";
 import { viewClient } from "./api";
@@ -16,11 +17,17 @@ import { blockedByServer } from "./triage";
 import { FieldControl, FieldReadout } from "./fields";
 import { BlockedMoveDialog, DependencyPicker } from "./Blocked";
 import { DecisionRecordPanel, WorkDecisionsPanel } from "./DecisionPanel";
+import { ReviewedTaskEdits } from "./ReviewedTaskEdits";
+import { ReviewCoverage } from "./ReviewCoverage";
+import { coveragePending } from "./coveragePending";
+import { onTaskChanges } from "./taskRefresh";
+import { TaskProposals } from "./TaskProposals";
+import { proposalPending } from "./proposalPending";
 import { RISKS, agentGate, approvalError, approverName, blockedGate, milestoneOption, milestoneProgress, orderMilestones } from "./plan";
 
 const NEW_AGENT = "agent:+new";
 
-export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, agents, milestones = [], canApprove = false, onClose, onSaved, onCommented, onDeleted, onRunWithAgent, onBotAssigned, onStartWork, heldReport, onPostReport, onDeclineWork, onOpenTask }: {
+export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, agents, milestones = [], canApprove = false, onClose, onSaved, onReviewCompletion, onCommented, onDeleted, onRunWithAgent, onBotAssigned, onStartWork, heldReport, onPostReport, onDeclineWork, onOpenTask }: {
   presenceRoom?: CollabRoom<unknown, unknown> | null;
   task: Task; data: BoardData; meId: string; api: BoardApi; today: string; agents: string[];
   /** The board's milestones, for the picker. */
@@ -28,6 +35,7 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
   /** Whether to offer "Approve for Agent" on a high risk task (admins, managers, approvers). The portal still decides. */
   canApprove?: boolean;
   onClose: () => void; onSaved: (t: Task) => void; onCommented: (id: string) => void; onDeleted: (id: string) => void;
+  onReviewCompletion?: (column: string) => void;
   /** "Run with Agent": hands the task as it is saved to the Agent. */
   onRunWithAgent?: (t: Task) => void;
   /** A personal board: start a bot's task that waits for its owner (an app or an agent wrote it). */
@@ -46,11 +54,23 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
   const baseTask = base.current;
   const presence = useCollabRoom(presenceRoom);
   useEffect(() => () => presenceRoom?.setPresence({editing:null}), [presenceRoom]);
+  const account = mini.context?.account, workspace = mini.context?.workspace;
+  const coverageReceipt = useMemo(() => {
+    if (!account || !workspace || !task.projectId || !meId || !mini.kv) return null;
+    return coveragePending(mini.kv, { account, workspace, project:task.projectId, sender:meId, task:task.id });
+  }, [account, workspace, task.projectId, meId, task.id]);
+  const mergeReceipt = useMemo(() => {
+    if (!account || !workspace || !task.projectId || !meId || !mini.kv) return null;
+    return proposalPending(mini.kv, {account, workspace, project:task.projectId, actor:meId, task:task.id});
+  }, [account, workspace, task.projectId, meId, task.id]);
   const canEdit = data.can.write;
   const canDelete = canEdit && (task.createdBy.id === meId || data.can.delete);
   const [title, setTitle] = useState(task.title);
   const [notes, setNotes] = useState(task.notes);
   const [column, setColumn] = useState(task.column);
+  const [workflowRevision] = useState(data.board.reviewWorkflow?.revision);
+  const completionAuthority = task.projectId && data.board.reviewWorkflow?.requireExactReview ? "pending" : undefined;
+  const moveReason = reviewMoveReason(data.board, task.column, column, meId, completionAuthority);
   const [assignee, setAssignee] = useState(assigneeValue(task));
   const [bots, setBots] = useState<BotInfo[]>([]);
   const [pictures, setPictures] = useState<Record<string, string>>({});
@@ -79,6 +99,9 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [discard, setDiscard] = useState(false);
+  const [showProposals, setShowProposals] = useState(false);
+  const [reviewDraft, setReviewDraft] = useState<Pick<TaskPatch, "title" | "notes">>();
+  useEffect(() => { if (!canEdit) setReviewDraft(undefined); }, [canEdit]);
   const [comments, setComments] = useState<Comment[] | null>(null);
   const [replyTo,setReplyTo] = useState<string | null>(null);
   const [text, setText] = useState("");
@@ -105,8 +128,8 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
     let live = true;
     const refresh=()=>api.comments(task.id).then(c=>{if(live)setComments(c);}).catch(e=>{if(live){setComments([]);setError(explain(e));}});
     void refresh();
-    const off=mini.on("portal.invalidate",()=>{if(!data.board.personal)void refresh();});
-    return () => { live = false; off(); };
+    const off=data.board.personal?undefined:onTaskChanges(()=>void refresh());
+    return () => { live = false; off?.(); };
   }, [task.id,task.commentCount]);
 
   // everything that is not "unchanged" goes into one patch
@@ -134,15 +157,23 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
   const toggleDecision = () => setLabels(withDecisionLabel(parseLabels(labels), !decision).join(", "));
   const reviewDate = decision ? parseReviewDate(notes) : null;
   const dirty = Object.keys(patch).length > 0;
+  const canReview = !data.board.personal && !!api.readTaskReview && dirty && Object.keys(patch).every(k => k === "title" || k === "notes");
   // a required value can be changed but not cleared (tasks made before the field existed may lack it and still be edited)
   const cleared = shownFields.filter((d) => d.required && d.type !== "checkbox" && patch.fields?.[d.id] === null);
-  const invalid = !title.trim() || (assignee === NEW_AGENT && !agentName.trim()) || cleared.length > 0;
+  const doneColumn = data.board.reviewWorkflow?.doneColumn;
+  const completingReview = doneColumn !== undefined && patch.column === doneColumn;
+  const unsavedCompletionEdits = completingReview && Object.keys(patch).some((key) => key !== "column");
+  const invalid = !!moveReason || !title.trim() || (assignee === NEW_AGENT && !agentName.trim()) || cleared.length > 0;
 
   const save = async (force = false) => {
-    if (!dirty || invalid || saving) return;
+    if (!dirty || invalid || saving || reviewDraft || showProposals) return;
+    if (completingReview) {
+      if (!unsavedCompletionEdits && doneColumn !== undefined) onReviewCompletion?.(doneColumn);
+      return;
+    }
     setSaving(true); setError(null); setHeld(null);
     try {
-      const t = await api.updateTask(task.id, { ...patch, ...(!data.board.personal ? {base:baseTask}:{}), ...(force?{force:true}:{}) });
+      const t = await api.updateTask(task.id, { ...patch, ...(patch.column ? { workflowRevision } : {}), ...(!data.board.personal ? {base:baseTask}:{}), ...(force?{force:true}:{}) });
       onSaved(t);
       // Assigning a bot only queues its work: its owner's device and the work gate decide whether and when it runs.
       if (patch.assignee !== undefined && t.work?.state === "queued") onBotAssigned?.(t);
@@ -168,7 +199,7 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
     } catch (e) { setError(approvalError(e, step)); }
     finally { setDeciding(false); }
   };
-  const close = () => { if (dirty && canEdit && !discard) setDiscard(true); else onClose(); };
+  const close = () => { if (reviewDraft || showProposals) return; if (dirty && canEdit && !discard) setDiscard(true); else onClose(); };
   const remove = async () => {
     setConfirmDelete(false);
     try { await api.deleteTask(task.id); onDeleted(task.id); } catch (e) { setError(explain(e)); }
@@ -205,10 +236,10 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
   ];
   const colName = data.board.columns.find((c) => c.id === task.column)?.name ?? task.column;
   const ready = orderMilestones(milestones.filter((m) => m.status === "open" || m.id === task.milestoneId));
-  const msProgress = (m: Milestone) => milestoneProgress(m, data.tasks, data.board.columns[data.board.columns.length - 1]?.id);
+  const msProgress = (m: Milestone) => milestoneProgress(m, data.tasks, boardDoneColumn(data.board));
   // a high risk task needs an approver's yes before an agent or bot runs it (organisation boards only)
   const run = gate === "open"
-    ? (onRunWithAgent ? <Button icon="agent" onClick={() => onRunWithAgent(task)} title={dirty ? "Uses the task as last saved" : undefined}>Run with Agent</Button> : null)
+    ? (onRunWithAgent ? <Button icon="agent" onClick={() => onRunWithAgent(task)} title={dirty ? "Uses the task as last saved" : undefined}>{!data.board.personal && assignedUserId(task) ? "Plan with Agent" : "Run with Agent"}</Button> : null)
     : canApprove
       ? (
         <>
@@ -236,15 +267,27 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
               <span class="grow" />
               {run}
               <Button onClick={close}>{dirty ? "Cancel" : "Close"}</Button>
-              <Button kind="primary" onClick={() => void save()} disabled={!dirty || invalid || saving}>{saving ? "Saving…" : "Save"}</Button>
+              {canReview && <Button size="sm" disabled={invalid || saving || !!reviewDraft} onClick={() => setReviewDraft({ title: patch.title, notes: patch.notes })}>Review edits</Button>}
+              <Button kind="primary" onClick={() => void save()} disabled={!dirty || invalid || saving || !!reviewDraft || unsavedCompletionEdits || (completingReview && !onReviewCompletion)}>
+                {saving ? "Saving…" : completingReview ? "Review completion" : "Save"}</Button>
             </>
           ) : (
             <><span class="grow muted"><Icon name="lock" size={12} /> You can read this task but not change it.</span>{run}<Button onClick={onClose}>Close</Button></>
           )
         }>
         <div class="sheet-body" onFocusCapture={e => { const el=e.target; if(el instanceof HTMLElement)presenceRoom?.setPresence({editing:`${task.id}:${el.getAttribute("aria-label")??el.id}`,selection:[task.id]}); }} onBlurCapture={()=>presenceRoom?.setPresence({editing:null})}>
+          {unsavedCompletionEdits && <p class="gate-p" role="status">Save your edits in Review before marking this task done. Select the review status to save without closing the task.</p>}
           <CollabAvatarStack peers={presence.peers.filter(p=>p.selection?.includes(task.id))}/>
           <CollabFieldLock peers={presence.peers} field={`${task.id}:ts-notes`} />
+          {!personal && task.projectId && canEdit && gate === "open" && <Button size="sm" disabled={dirty || saving} onClick={() => {
+            const ctx = mini.context;
+            if (!ctx?.account || !ctx.org || !ctx.project || bare(ctx.project) !== task.projectId) return;
+            mini.ui.openView({ app: "dev.mini.agent", view: "task-proposal", slot: "pane",
+              params: { account: ctx.account, org: bare(ctx.org), project: bare(ctx.project), taskId: task.id } });
+          }}>Draft proposal with Agent</Button>}
+          {!personal && task.projectId && api.proposals && <Button size="sm" disabled={dirty || saving} onClick={() => setShowProposals(true)}>
+            Compare proposals
+          </Button>}
           {(task.labels.length > 0 || blockedByServer(task)) && (
             <div class="t-labels">
               <BlockedPill task={task} />
@@ -263,11 +306,21 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
               {note && <span class="approval-note">{note}</span>}
             </div>
           )}
+          {!personal && task.projectId && api.reviewCoverage && api.readTaskReview && (
+            <ReviewCoverage key={JSON.stringify([account, workspace, task.projectId, meId, task.id, data.board.reviewWorkflow?.revision, task.column])}
+              task={task} meId={meId} workflow={data.board.reviewWorkflow?.revision ?? ""} reviewColumn={data.board.reviewWorkflow?.reviewColumn ?? ""}
+              enabled={!!data.board.reviewWorkflow?.requireExactReview && data.board.reviewWorkflow.reviewColumn === task.column}
+              people={data.people} defaultReviewer={data.board.reviewWorkflow?.reviewerId} manage={data.can.levels?.project === true}
+              controls={api.reviewCoverage} readTask={api.readTaskReview} receiptStore={coverageReceipt} writable={canEdit && !dirty && !saving} />
+          )}
           <DependencyPicker task={task} tasks={data.tasks} api={api} canEdit={canEdit} onChanged={onSaved} {...(onOpenTask ? { onOpenTask } : {})} />
           <div class="kv">
             <label for="ts-col">Status</label>
             <select id="ts-col" class="inp" value={column} disabled={!canEdit} onChange={(e) => setColumn((e.target as HTMLSelectElement).value)}>
-              {data.board.columns.map((c) => <option value={c.id}>{c.name}</option>)}
+              {data.board.columns.map((c) => {
+                const reason = reviewMoveReason(data.board, task.column, c.id, meId, completionAuthority);
+                return <option value={c.id} disabled={!!reason}>{c.name}{reason ? ` · ${reason}` : ""}</option>;
+              })}
             </select>
             <span class="k">Assignee</span>
             <div class="stack">
@@ -381,6 +434,11 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
           </div>
         </div>
       </Sheet>
+      {showProposals && api.proposals && <TaskProposals key={JSON.stringify([account,workspace,task.projectId,meId,task.id])}
+        id={task.id} tools={api.proposals} writable={canEdit} receiptStore={mergeReceipt}
+        onClose={() => setShowProposals(false)} onApplied={(saved) => { setShowProposals(false); onSaved(saved); onClose(); }} />}
+      {reviewDraft && canEdit && <ReviewedTaskEdits key={task.id} api={api} base={baseTask} draft={reviewDraft}
+        onClose={() => setReviewDraft(undefined)} onSaved={(saved) => { setReviewDraft(undefined); onSaved(saved); onClose(); }} />}
       {held && (
         <BlockedMoveDialog title={task.title} columnName={data.board.columns.find((c) => c.id === column)?.name ?? column} blockers={held}
           onCancel={() => setHeld(null)} onConfirm={canForce(data.can) && !forceRefused ? () => void save(true) : undefined} />

@@ -83,6 +83,8 @@ impl Chromium {
             c.send("Fetch.enable", json!({ "handleAuthRequests": true, "patterns": [{ "urlPattern": "*" }] }), s),
             c.send("Page.setInterceptFileChooserDialog", json!({ "enabled": true }), s),
             c.send("Runtime.addBinding", json!({ "name": auto.bind }), s),
+            // `watch` notices: exposed only to the page agent's isolated worlds, never to page script.
+            c.send("Runtime.addBinding", json!({ "name": auto.watch_bind, "executionContextName": WORLD_NAME }), s),
         );
         self.media_setup(b,session).await;
         let hook = permission_hook_js(&auto.bind, &auto.done);
@@ -211,7 +213,7 @@ impl Chromium {
                 true
             }
             "Runtime.bindingCalled" => {
-                if !self.media_binding(pack,store,sess,p) { self.on_binding(pack, store, sess, p); }
+                if !self.media_binding(pack,store,sess,p) && !self.watch_binding(pack, store, sess, p) { self.on_binding(pack, store, sess, p); }
                 true
             }
             "Target.attachedToTarget" => {
@@ -245,6 +247,10 @@ impl Chromium {
                     }
                     let main = p["frame"].get("parentId").is_none_or(|v| v.is_null()) && sess == Some(t.session.as_str());
                     if main {
+                        // The watched document is gone; the Browser re-arms for the new one if it still waits.
+                        if let Some(fid) = p["frame"]["id"].as_str() {
+                            t.auto.disarm_frame(fid);
+                        }
                         self.revoke_once(pack, store, &t, p["frame"]["securityOrigin"].as_str().unwrap_or(""));
                     }
                 }
@@ -342,6 +348,21 @@ impl Chromium {
             me.page_event(&t.app_id, &id, "fileChooser", json!({ "requestId": request, "multiple": multiple, "accept": accept }));
             me.arm_expiry(&id, &t, &request, PromptKind::FileChooser);
         });
+    }
+
+    /// A `watch` notice from a page agent's world: becomes a `domChanged` page event when the page is armed, the notice
+    /// comes from the armed world and the last event is old enough ([`PageAuto::dom_notice`]). `true`: it was a
+    /// notice (handled or dropped), not a call for another binding.
+    fn watch_binding(&self, pack: &str, store: Store, sess: Option<&str>, p: &Value) -> bool {
+        let Some((id, t)) = self.tab_any_session(pack, store, sess) else { return false };
+        if p["name"].as_str() != Some(t.auto.watch_bind.as_str()) {
+            return false;
+        }
+        let (Some(s), Some(ctx)) = (sess, p["executionContextId"].as_i64()) else { return true };
+        if p["payload"].as_str() == Some(crate::engines::autoplan::WATCH_NOTICE) && t.auto.dom_notice(s, ctx, Instant::now()) {
+            self.page_event(&t.app_id, &id, "domChanged", json!({}));
+        }
+        true
     }
 
     /// The page-world hook asked to use a powerful API.

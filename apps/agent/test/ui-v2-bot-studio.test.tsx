@@ -94,6 +94,16 @@ const panel = (t: string) => root.querySelector<HTMLElement>(`.bs-panel[data-tab
 const stored = (data: Map<string, unknown>, id: string) => data.get(`conv:${id}`) as any;
 
 describe("Bot Studio v2: master-detail shell", () => {
+  it("does not create a bot if the view closes while the actions are loading", async () => {
+    const { mini, data } = stub();
+    const c = new Controller(mini as never, init);
+    await c.load();
+    const result = expect(c.createBot("Late bot", "Researcher")).rejects.toThrow("This Agent view has closed.");
+    await c.dispose();
+    await result;
+    expect([...data.keys()].some((key) => key.startsWith("conv:"))).toBe(false);
+  });
+
   it("lists every bot with a health dot, the eight templates, and five accessible tabs", async () => {
     const { c, id } = await setup();
     await act(() => { c.openBotStudio(id); });
@@ -507,7 +517,8 @@ describe("Bot Studio dead-letter retries are fenced", () => {
     const { c, data, id } = await setup();
     data.set("bot-dlq:v2", [dl(id)]);
     // The run seam: admitted under its claim, then it ends stopped (a budget or a stop ended it before it finished).
-    const h = (c as unknown as { bots: { h: { runBotTurn: (...a: any[]) => Promise<unknown> } } }).bots.h;
+    // The bot actions load on first use: load them, then reach their host.
+    const h = (await (c as unknown as { loadBots: () => Promise<{ h: { runBotTurn: (...a: any[]) => Promise<unknown> } }> }).loadBots()).h;
     h.runBotTurn = async (_conv: string, _text: string, extra: { admission: { admit: (runId: string) => Promise<void> } }) => {
       await extra.admission.admit("run_s");
       return { run: { id: "run_s", status: "stopped", steps: [] }, conversation: {} };

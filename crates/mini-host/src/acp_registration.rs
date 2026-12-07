@@ -5,6 +5,8 @@ use std::{process::Stdio, time::Duration};
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
 
+pub(crate) mod proc_guard;
+
 /// The protocol a registered runtime speaks on its standard input and output.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Protocol {
@@ -195,9 +197,12 @@ impl Registration {
             Protocol::Pi => crate::pi_runtime::configure(&mut command),
             Protocol::Codex | Protocol::Acp => {}
         }
+        proc_guard::lead_group(&mut command);
         let mut child = command.spawn().map_err(|_| {
             "Could not start the ACP executable. Check that it is installed and on the host's PATH."
         })?;
+        // Ends the runtime's whole process tree when the probe returns or is cancelled.
+        let _group = proc_guard::track(child.id());
         let mut input = child.stdin.take().ok_or("Could not open ACP input.")?;
         let stdout = child.stdout.take().ok_or("Could not open ACP output.")?;
         let mut output = BufReader::new(stdout).take(4 * 1024 * 1024);

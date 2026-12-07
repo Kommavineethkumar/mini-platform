@@ -68,6 +68,28 @@ auto-approved at upload and the version is visible org-wide until a rollout is c
 from non-pilots. Anyone who fetched it in that window keeps what they installed. To avoid the window, have a
 non-approver publish (the listing then waits as pending) or stage it immediately.
 
+## Checking a Portal-dependent workflow
+
+A host version and a Portal feature are different release checks. Before creating a rollout that depends on a Portal
+operation, check that the connected account advertises `rolloutPortalChecks: 2` in `GET /me`. Specify one
+`portalRequirement` at creation: `canvasWorkshopPublicationV1` or `browserPacketRevisionsV1`. Verify the response
+echoes the requirement before opening the pilot; an older Portal cannot enforce it.
+
+For each pilot, read its current check before exercising the workflow on the Portal that workspace uses. Send
+the pilot's check `revision` as `expectedCheckRevision` (0 when no revision exists). If the revision changes while
+testing, refresh and exercise the workflow again; don't resubmit the old result. Reports saved before revision
+checks were introduced need a fresh check. Ungated rollouts don't require a check revision. The latest check can include
+`portalObservation`: the named `capability`, a `status` of `supported` or `unsupported`, and the observed
+`portalVersion`. This is the pilot's report, not a version range or a server-generated attestation. An app check can
+pass while required Portal support is missing. Both must pass per workspace before promotion. Reporting another
+feature does not satisfy the gate, and replacing a report without an observation puts the workspace back in waiting.
+
+In Catalog, an approver can review promotion for a ready Portal-dependent release. Portal binds that review to
+the exact pilot check revisions. If a check changes, even to another pass, the reviewed promotion must be opened
+again. Promotion updates the eligible offers; it does not install the release on a device. API-only integrations
+can send the returned `promotionReview` as `expectedReview`; clients without that field retain the existing
+current-readiness behavior.
+
 ## App and workspace state
 
 The Portal never touches an installed copy. A host that sees `rollout.rollBack` (or a version it has that the catalog no
@@ -81,5 +103,5 @@ and keeps the app's data (`apps.notes` etc.). Workspace settings and other apps 
   "which version does this context get" lookup for kits.
 * **Host automation**: the host does not yet read `rollout.rollBack` and roll back by itself; the rollback path it would
   call (`updates::rollback`) exists and is exercised by `tools/apps-release-pilot.mjs`.
-* **UI**: no Portal screen for rollouts; the HTTP API is `POST/GET /orgs/{org}/rollouts`, `GET /rollouts/{id}`,
+* **UI**: Portal Catalog shows checks and supports pause/resume. Creating staged rollouts, reporting checks, and promoting them use the HTTP API: `POST/GET /orgs/{org}/rollouts`, `GET /rollouts/{id}`,
   `POST /rollouts/{id}/checks`, `POST /rollouts/{id}/{promote|pause|resume|stop|rollback}`.

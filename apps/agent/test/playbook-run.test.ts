@@ -91,6 +91,16 @@ describe("playbook hooks", () => {
   it("denies an unpinned app action with a side effect", async () => {
     expect((await hooks.beforeToolCall!(ctx("mail.send.v1", "external")))?.decision).toBe("deny");
   });
+  it("keeps Portal runs within pinned app reads and leaves research and personal memory disabled", async () => {
+    const local = prepared();
+    const shared = { ...local, playbook: { ...local.playbook, portalPublisherId: "publisher" } };
+    const plan = playbookHooks(shared, CATALOG);
+    if (!plan.beforeToolCall) throw new Error("no beforeToolCall hook");
+    expect((await plan.beforeToolCall(ctx("other.read.v1", "read")))?.decision).toBe("deny");
+    expect(await plan.beforeToolCall(ctx("docs.read.v1", "read"))).toBeUndefined();
+    const input = playbookTurnInput(shared, { catalog: CATALOG, base: { research: true, memory: true, maxSteps: 8, model: "fixture" } });
+    expect(input.options).toMatchObject({ research: false, memory: false });
+  });
   it("leaves reads and the loop's own read tools alone", async () => {
     expect(await hooks.beforeToolCall!(ctx("docs.read.v1", "read"))).toBeUndefined();
     expect(await hooks.beforeToolCall!(ctx("agent.todo.v1", "read"))).toBeUndefined();

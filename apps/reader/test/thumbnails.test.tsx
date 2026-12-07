@@ -320,17 +320,18 @@ describe("Thumbnails", () => {
     expect(asked.filter((n) => n === 2)).toHaveLength(2);
   });
 
-  it("keeps at most 120 pictures, releasing those furthest from the current page, never a near one", async () => {
-    const { doc } = fakeDoc(Array(130).fill(LETTER), { auto: true });
-    await show({ doc, current: 130 });
+  it("keeps at most MAX_THUMBS pictures, releasing those furthest from the current page, never a near one", async () => {
+    const total = MAX_THUMBS + 10;
+    const { doc } = fakeDoc(Array(total).fill(LETTER), { auto: true });
+    await show({ doc, current: total });
     await flush();
-    await act(() => { io().report(range(1, 130), true); });
-    for (let i = 0; i < 140 && pics().length < 130; i++) { await queue.idle(); await flush(); }
+    await act(() => { io().report(range(1, total), true); });
+    for (let i = 0; i < total + 10 && pics().length < total; i++) { await queue.idle(); await flush(); }
     // All near: none may go.
-    expect(pics()).toHaveLength(130);
+    expect(pics()).toHaveLength(total);
     const first = pic(1)!;
     await near(range(1, 20), false);
-    expect(pics()).toEqual(range(11, 130));
+    expect(pics()).toEqual(range(11, total));
     expect(first.isConnected).toBe(false);
     expect(first.width).toBe(0);
     // A released item that comes near again is drawn again.

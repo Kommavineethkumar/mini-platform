@@ -120,6 +120,7 @@ fn the_door_every_install_goes_through_holds_the_rule_even_when_a_review_was_ope
         required: false,
         created_at: now_ms(),
         update: None,
+        portal_update: None,
     };
     state.reviews.lock().unwrap().insert(review.id.clone(), review);
     let err = confirm_install(state, "rev_x", &[]).unwrap_err();

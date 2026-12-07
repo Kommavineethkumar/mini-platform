@@ -75,6 +75,7 @@ portal-refresh-cost.e2e.mjs
 portal-live.e2e.mjs
 portfolio.e2e.mjs
 private-catalog.e2e.mjs
+pop-dock.e2e.mjs
 project-move.e2e.mjs
 project-search.e2e.mjs
 projecthome.e2e.mjs

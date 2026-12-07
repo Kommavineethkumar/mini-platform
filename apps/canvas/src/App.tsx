@@ -1,12 +1,10 @@
 // Canvas: shapes, frames and text on one shared board. The document is the room's entries; the pointer is one state
 // machine (tools.ts); drawing happens at most once per animation frame, and only when something changed.
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabConflictError, mini, type Kv, type MiniCollab, type MiniMessages } from "@mini/sdk";
 import { Badge, Button, CollabStatusPill, ErrorNote, IconButton, PeerCursor, Pill, PresenceStack, Segmented, Spinner, Toast, useCollabRoom } from "@mini/kit";
-import { ChatPanel, useCanvasChat } from "./ChatPanel";
+import { useCanvasChat, useFeedbackRoom, useWorkshopRoom } from "./panelHooks";
 import { wantsChat } from "./chat";
-import { FeedbackPanel, useFeedbackRoom } from "./FeedbackPanel";
-import { WorkshopPanel, useWorkshopRoom } from "./WorkshopPanel";
 import { readSession, type Session, type WorkshopEntry } from "./workshop";
 import type { PortalRequest } from "./workshopIo";
 import { tally, threads, type Note } from "./feedback";
@@ -44,12 +42,40 @@ const TOOLS: { value: Tool; label: string; key: string }[] = [
   { value: "text", label: "Text", key: "t" }, { value: "frame", label: "Frame", key: "f" },
 ];
 const KIND_NAME: Record<ShapeKind, string> = { rect: "Rectangle", ellipse: "Ellipse", text: "Text", frame: "Frame" };
+const STATUS_LOADING = { kind: "neutral" as const, text: "Loading" };
 const STATUS: Record<string, { kind: "ok" | "warn" | "neutral"; text: string }> = {
-  live: { kind: "ok", text: "Live" }, offline: { kind: "warn", text: "Offline" }, loading: { kind: "neutral", text: "Loading" }, closed: { kind: "neutral", text: "Closed" },
+  live: { kind: "ok", text: "Live" }, offline: { kind: "warn", text: "Offline" }, loading: STATUS_LOADING, closed: { kind: "neutral", text: "Closed" },
 };
+const loadChatPanel = () => import("./ChatPanel");
+const loadFeedbackPanel = () => import("./FeedbackPanel");
+const loadWorkshopPanel = () => import("./WorkshopPanel");
+const panelCache = new WeakMap<() => Promise<unknown>, unknown>();
+const panelInflight = new WeakMap<() => Promise<unknown>, Promise<unknown>>();
+
+function useLazyPanel<T>(load: () => Promise<T>, open: boolean): T | null {
+  const cached = panelCache.get(load) as T | undefined;
+  const [mod, setMod] = useState<T | null>(() => cached ?? null);
+  useEffect(() => {
+    if (!open || mod) return;
+    const hit = panelCache.get(load) as T | undefined;
+    if (hit) { setMod(() => hit); return; }
+    let cancelled = false;
+    let p = panelInflight.get(load) as Promise<T> | undefined;
+    if (!p) {
+      p = load().then((m) => { panelCache.set(load, m); panelInflight.delete(load); return m; });
+      panelInflight.set(load, p);
+    }
+    void p.then((m) => { if (!cancelled) setMod(() => m); });
+    return () => { cancelled = true; };
+  }, [open, load, mod]);
+  return cached ?? mod;
+}
+
 const ZOOM_MIN = 0.1, ZOOM_MAX = 8, HOME: Viewport = { x: -40, y: -40, zoom: 1 };
+const VP_DEBOUNCE_MS = 100;
+const CURSOR_THROTTLE_MS = 60;
 const round = (r: Rect): Rect => ({ x: Math.round(r.x), y: Math.round(r.y), w: Math.max(1, Math.round(r.w)), h: Math.max(1, Math.round(r.h)) });
-const layerName = (s: Shape) => (s.kind === "text" && s.text?.trim() ? `Text: ${s.text.trim().split("\n")[0]!.slice(0, 40)}` : KIND_NAME[s.kind]);
+const layerName = (s: Shape) => (s.kind === "text" && s.text?.trim() ? `Text: ${(s.text.trim().split("\n")[0] ?? "").slice(0, 40)}` : KIND_NAME[s.kind]);
 
 export function App() {
   const [room, setRoom] = useState<CanvasRoom | null>(null);
@@ -101,6 +127,11 @@ export function App() {
   const palette = useRef<Palette | null>(null);
   const frameReq = useRef(0);
   const dirty = useRef(true);
+  const vpTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const canvasRect = useRef<DOMRect | null>(null);
+  const cursorThrottle = useRef<{ last: number; timer: ReturnType<typeof setTimeout> | null; pending: { x: number; y: number } | null }>({
+    last: 0, timer: null, pending: null,
+  });
 
   const readOnly = !room || rs.readOnly;
   const team = !!room && room.scope.kind !== "personal";
@@ -109,10 +140,12 @@ export function App() {
   const [collab] = useState(collabApi);
   const feedback = useFeedbackRoom(collab, room);
   const fs = useCollabRoom<Note, never>(feedback.room);
-  // Every render: a frame removed or brought back (any canvas change renders) moves its threads in or out of "removed".
-  const views = threads(fs.entries, (id) => store.current.doc.get(id)?.kind === "frame");
-  const pins = tally(views);
-  const openThreads = views.reduce((n, v) => n + (v.value.resolved ? 0 : 1), 0);
+  const views = useMemo(
+    () => threads(fs.entries, (id) => store.current.doc.get(id)?.kind === "frame"),
+    [fs.entries, rs.entries],
+  );
+  const pins = useMemo(() => tally(views), [views]);
+  const openThreads = useMemo(() => views.reduce((n, v) => n + (v.value.resolved ? 0 : 1), 0), [views]);
   const me = { id: room?.scope.self?.id ?? "me", name: room?.scope.self?.name ?? "You" };
   const workshop = useWorkshopRoom(collab, room);
   const ws = useCollabRoom<WorkshopEntry, never>(workshop.room);
@@ -120,6 +153,12 @@ export function App() {
   const [portal] = useState(portalApi);
   const account = room?.scope.account;
   const request: PortalRequest | undefined = portal && account ? (method, path, body) => portal.request(account, method, path, body) : undefined;
+  const chatMod = useLazyPanel(loadChatPanel, chatOpen && chat.status !== "off");
+  const chatDraftKey = room && chat.me && chat.conversation
+    ? `canvas-chat-draft:v1:${JSON.stringify([room.scope.key, chat.me, chat.conversation.id])}` : undefined;
+  const draftWorkspace = mini.context?.workspace;
+  const feedbackMod = useLazyPanel(loadFeedbackPanel, feedbackOpen && !!room);
+  const workshopMod = useLazyPanel(loadWorkshopPanel, workshopOpen && team);
 
   // Drawing: at most once per animation frame, and only when something changed.
   const peers = () => roomRef.current?.presence() ?? [];
@@ -128,7 +167,9 @@ export function App() {
     const layout = store.current, { doc, tree } = layout, changes = new Map<ShapeId, Shape>();
     const shift = (ids: ShapeId[], dx: number, dy: number) => {
       for (const id of topLevel(tree, ids.filter((i) => doc.has(i)))) {
-        const s = doc.get(id)!, by = applyLinear(invert(layout.space(tree.parents.get(id)!)), { x: dx, y: dy });
+        const s = doc.get(id), parent = tree.parents.get(id);
+        if (!s || parent == null) continue;
+        const by = applyLinear(invert(layout.space(parent)), { x: dx, y: dy });
         changes.set(id, { ...s, x: s.x + by.x, y: s.y + by.y });
       }
     };
@@ -183,27 +224,38 @@ export function App() {
   paintRef.current = paint;
   const invalidate = () => { dirty.current = true; if (!frameReq.current) frameReq.current = raf(() => paintRef.current()); };
   // A marker just rendered is placed before it is shown, not on the next paint.
-  useLayoutEffect(() => placePins(moved()));
+  useLayoutEffect(() => placePins(moved()), [pins, vp, rs.entries]);
 
-  const setViewport = (v: Viewport) => {
+  const setViewport = (v: Viewport, immediate = false) => {
     const zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, v.zoom));
     vpRef.current = { ...v, zoom };
-    setVp(vpRef.current);
     invalidate();
+    if (vpTimer.current !== null) {
+      clearTimeout(vpTimer.current);
+      vpTimer.current = null;
+    }
+    if (immediate) {
+      setVp(vpRef.current);
+    } else {
+      vpTimer.current = setTimeout(() => {
+        vpTimer.current = null;
+        setVp(vpRef.current);
+      }, VP_DEBOUNCE_MS);
+    }
   };
-  const zoomAt = (p: Pt, factor: number) => {
+  const zoomAt = (p: Pt, factor: number, immediate = false) => {
     const v = vpRef.current, zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, v.zoom * factor));
-    setViewport({ zoom, x: v.x + p.x / v.zoom - p.x / zoom, y: v.y + p.y / v.zoom - p.y / zoom });
+    setViewport({ zoom, x: v.x + p.x / v.zoom - p.x / zoom, y: v.y + p.y / v.zoom - p.y / zoom }, immediate);
   };
-  const zoomBy = (factor: number) => { const s = stageRef.current; zoomAt({ x: (s?.clientWidth ?? 0) / 2, y: (s?.clientHeight ?? 0) / 2 }, factor); };
+  const zoomBy = (factor: number) => { const s = stageRef.current; zoomAt({ x: (s?.clientWidth ?? 0) / 2, y: (s?.clientHeight ?? 0) / 2 }, factor, true); };
   const fit = () => {
     const s = stageRef.current, layout = store.current;
     const w = s?.clientWidth ?? 0, h = s?.clientHeight ?? 0;
-    if (!layout.doc.size || !w || !h) { setViewport(HOME); return; }
+    if (!layout.doc.size || !w || !h) { setViewport(HOME, true); return; }
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-    for (const id of layout.doc.keys()) { const b = layout.bounds(id)!; x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h); }
+    for (const id of layout.doc.keys()) { const b = layout.bounds(id); if (!b) continue; x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h); }
     const zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.min((w - 80) / Math.max(1, x1 - x0), (h - 80) / Math.max(1, y1 - y0), 1)));
-    setViewport({ zoom, x: (x0 + x1) / 2 - w / 2 / zoom, y: (y0 + y1) / 2 - h / 2 / zoom });
+    setViewport({ zoom, x: (x0 + x1) / 2 - w / 2 / zoom, y: (y0 + y1) / 2 - h / 2 / zoom }, true);
   };
 
   const setSelection = (ids: ShapeId[]) => {
@@ -319,28 +371,71 @@ export function App() {
     if (mode.current.kind === "editingText" && mode.current.id === id) dispatch({ type: "editDone" });
   };
 
-  const local = (e: MouseEvent): Pt => { const b = canvasRef.current!.getBoundingClientRect(); return { x: e.clientX - b.left, y: e.clientY - b.top }; };
+  const readCanvasRect = () => {
+    if (!canvasRect.current) {
+      const el = canvasRef.current;
+      if (!el) throw new Error("The canvas is not mounted.");
+      canvasRect.current = el.getBoundingClientRect();
+    }
+    return canvasRect.current;
+  };
+  const local = (e: MouseEvent): Pt => { const b = readCanvasRect(); return { x: e.clientX - b.left, y: e.clientY - b.top }; };
   const toWorld = (p: Pt): Pt => { const v = vpRef.current; return { x: v.x + p.x / v.zoom, y: v.y + p.y / v.zoom }; };
+  const sendCursor = (cursor: { x: number; y: number } | null) => {
+    const ct = cursorThrottle.current;
+    if (cursor === null) {
+      if (ct.timer !== null) { clearTimeout(ct.timer); ct.timer = null; }
+      ct.pending = null;
+      ct.last = 0;
+      roomRef.current?.setPresence({ cursor: null });
+      return;
+    }
+    const now = performance.now();
+    const wait = CURSOR_THROTTLE_MS - (now - ct.last);
+    if (ct.last === 0 || wait <= 0) {
+      if (ct.timer !== null) { clearTimeout(ct.timer); ct.timer = null; }
+      ct.pending = null;
+      ct.last = now;
+      roomRef.current?.setPresence({ cursor });
+    } else {
+      ct.pending = cursor;
+      if (ct.timer === null) {
+        ct.timer = setTimeout(() => {
+          ct.timer = null;
+          if (ct.pending) {
+            ct.last = performance.now();
+            const next = ct.pending;
+            ct.pending = null;
+            roomRef.current?.setPresence({ cursor: next });
+          }
+        }, wait);
+      }
+    }
+  };
   const onPointerDown = (e: PointerEvent) => {
     if (e.button === 2) return;
     canvasRef.current?.setPointerCapture?.(e.pointerId);
     canvasRef.current?.focus();
+    const canvasEl = canvasRef.current;
+    if (!canvasEl) return;
+    canvasRect.current = canvasEl.getBoundingClientRect();
     const screen = local(e), at = toWorld(screen), z = vpRef.current.zoom;
     const layout = store.current, sel = selRef.current;
-    const one = sel.length === 1 ? layout.bounds(sel[0]!) : undefined;
+    const only = sel.length === 1 ? sel[0] : undefined;
+    const one = only === undefined ? undefined : layout.bounds(only);
     const handle = one && !readOnly ? handleAt(one, at.x, at.y, 6 / z) : null;
     dispatch({ type: "down", at, screen, hit: hitTest(layout, at.x, at.y, 3 / z), handle, shift: e.shiftKey, pan: e.button === 1 || spaceDown.current });
   };
   const onPointerMove = (e: PointerEvent) => {
     const screen = local(e), at = toWorld(screen);
-    roomRef.current?.setPresence({ cursor: { x: Math.round(at.x), y: Math.round(at.y) } });
+    sendCursor({ x: Math.round(at.x), y: Math.round(at.y) });
     if (mode.current.kind !== "idle" && mode.current.kind !== "editingText") dispatch({ type: "move", at, screen });
   };
   const onDblClick = (e: MouseEvent) => {
     if (readOnly) return;
     const at = toWorld(local(e)), layout = store.current;
     const hit = hitTest(layout, at.x, at.y, 3 / vpRef.current.zoom);
-    if (hit && layout.doc.get(hit)!.kind === "text") dispatch({ type: "edit", id: hit });
+    if (hit && layout.doc.get(hit)?.kind === "text") dispatch({ type: "edit", id: hit });
   };
   const onWheel = (e: WheelEvent) => {
     e.preventDefault();
@@ -368,7 +463,8 @@ export function App() {
       if (mod || e.altKey) return;
       const by = e.shiftKey ? 10 : 1;
       const arrows: Record<string, [number, number]> = { ArrowLeft: [-by, 0], ArrowRight: [by, 0], ArrowUp: [0, -by], ArrowDown: [0, by] };
-      if (arrows[e.key] && selRef.current.length) { e.preventDefault(); a.nudge(...arrows[e.key]!); return; }
+      const arrow = arrows[e.key];
+      if (arrow && selRef.current.length) { e.preventDefault(); a.nudge(...arrow); return; }
       if ((e.key === "Delete" || e.key === "Backspace") && selRef.current.length) { e.preventDefault(); a.removeSelection(); return; }
       if (e.key === "]") { a.reorderSelection("front"); return; }
       if (e.key === "[") { a.reorderSelection("back"); return; }
@@ -384,14 +480,17 @@ export function App() {
   // A new scope key is another room: open it again (the old one closes itself).
   useEffect(() => {
     const c = collabApi();
+    let opened: { key: string; person?: string; role: string } | undefined;
     const open = async () => {
       const gen = ++openGen.current;
       if (!c) { setError("This version of Mini cannot open a shared canvas. Update Mini and try again."); return; }
       roomRef.current?.close();
+      setRoom(null);
       try {
         const r = await c.room<Shape, Coords>(CANVAS_ROOM, { validate: validShape });
         if (gen !== openGen.current) { r.close(); return; }
         roomRef.current = r;
+        opened = { key: r.scope.key, person: r.scope.self?.id, role: r.scope.role };
         // Before reading: the conversion shows at once, and nothing listens yet to hear it.
         convert(r);
         store.current = new Layout(reread(r));
@@ -405,7 +504,9 @@ export function App() {
       } catch (e) { if (gen === openGen.current) setError(explain(e)); }
     };
     void open();
-    const off = c?.onScope((s) => { const r = roomRef.current; if (!r || r.status === "closed" || s.key !== r.scope.key) void open(); });
+    const off = c?.onScope((s) => {
+      if (!opened || roomRef.current?.status === "closed" || s.key !== opened.key || s.self?.id !== opened.person || s.role !== opened.role) void open();
+    });
     return () => { off?.(); openGen.current++; roomRef.current?.close(); roomRef.current = null; if (frameReq.current) unraf(frameReq.current); };
   }, []);
 
@@ -455,13 +556,23 @@ export function App() {
   useEffect(() => {
     const stage = stageRef.current;
     if (!stage) return;
-    const ro = typeof ResizeObserver === "function" ? new ResizeObserver(() => invalidate()) : null;
+    const clearRect = () => { canvasRect.current = null; };
+    const ro = typeof ResizeObserver === "function" ? new ResizeObserver(() => { clearRect(); invalidate(); }) : null;
     ro?.observe(stage);
+    window.addEventListener("resize", clearRect);
+    window.addEventListener("scroll", clearRect, true);
     // The theme lives in classes and attributes on <html>: read its colours again when they change.
     const mo = new MutationObserver(() => { palette.current = null; invalidate(); });
     mo.observe(document.documentElement, { attributes: true });
     invalidate();
-    return () => { ro?.disconnect(); mo.disconnect(); };
+    return () => {
+      ro?.disconnect();
+      mo.disconnect();
+      window.removeEventListener("resize", clearRect);
+      window.removeEventListener("scroll", clearRect, true);
+      if (vpTimer.current !== null) { clearTimeout(vpTimer.current); vpTimer.current = null; }
+      if (cursorThrottle.current.timer !== null) { clearTimeout(cursorThrottle.current.timer); cursorThrottle.current.timer = null; }
+    };
   }, []);
 
   useEffect(() => {
@@ -471,7 +582,7 @@ export function App() {
   }, [toast]);
 
   const count = rs.entries.length, cap = capacity(count);
-  const status = STATUS[rs.status] ?? STATUS.loading!;
+  const status = STATUS[rs.status] ?? STATUS_LOADING;
   const editShape = editing ? store.current.rectOf(editing) : undefined;
   const hasSel = selection.length > 0 && !readOnly;
   const order = store.current.tree.order;
@@ -479,7 +590,8 @@ export function App() {
   const frameNo = new Map<ShapeId, number>();
   for (const id of order) if (store.current.doc.get(id)?.kind === "frame") frameNo.set(id, frameNo.size + 1);
   const frameName = (id: ShapeId) => (frameNo.has(id) ? `Frame ${frameNo.get(id)}` : "a removed frame");
-  const focus = selection.length === 1 && frameNo.has(selection[0]!) ? selection[0]! : null;
+  const onlySelected = selection.length === 1 ? selection[0] : undefined;
+  const focus = onlySelected !== undefined && frameNo.has(onlySelected) ? onlySelected : null;
   const canComment = !!feedback.room && !fs.readOnly;
   const commentOnFrame = () => { setFeedbackOpen(true); setComposeRequest((n) => n + 1); };
   return (
@@ -530,10 +642,13 @@ export function App() {
         <div ref={stageRef} class="stage" data-mini-region="off">
           <canvas ref={canvasRef} tabIndex={0} role="img" aria-label={`Canvas with ${count} ${count === 1 ? "shape" : "shapes"}${selection.length ? `, ${selection.length} selected` : ""}`}
             onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={() => dispatch({ type: "up" })} onPointerCancel={() => dispatch({ type: "cancel" })}
-            onPointerLeave={() => roomRef.current?.setPresence({ cursor: null })} onDblClick={onDblClick} onWheel={onWheel} />
-          {rs.peers.map((p) => p.cursor && Number.isFinite(p.cursor.x) && Number.isFinite(p.cursor.y)
-            ? <PeerCursor key={p.session ?? p.id} peer={p} x={(p.cursor.x! - vp.x) * vp.zoom} y={(p.cursor.y! - vp.y) * vp.zoom} />
-            : null)}
+            onPointerLeave={() => sendCursor(null)} onDblClick={onDblClick} onWheel={onWheel} />
+          {rs.peers.map((p) => {
+            const cx = p.cursor?.x, cy = p.cursor?.y;
+            return typeof cx === "number" && typeof cy === "number" && Number.isFinite(cx) && Number.isFinite(cy)
+              ? <PeerCursor key={p.session ?? p.id} peer={p} x={(cx - vp.x) * vp.zoom} y={(cy - vp.y) * vp.zoom} />
+              : null;
+          })}
           <div ref={pinsRef} class="fb-pins">
             {[...pins].map(([id, t]) => (
               <button key={id} type="button" class="fb-pin" data-frame={id} data-resolved={t.open ? undefined : ""} aria-pressed={feedbackOpen && focus === id}
@@ -556,7 +671,8 @@ export function App() {
         {layersOpen && (
           <ul ref={layersRef} class="layers" aria-label="Layers" data-mini-region="layers" data-mini-region-label="Layers">
             {[...order].reverse().map((id) => {
-              const s = store.current.doc.get(id)!;
+              const s = store.current.doc.get(id);
+              if (!s) return null;
               const on = selection.includes(id);
               return (
                 <li key={id} style={{ paddingLeft: 8 + depth(store.current.tree, id) * 12 }}>
@@ -566,14 +682,18 @@ export function App() {
             })}
           </ul>
         )}
-        {chatOpen && chat.status !== "off" && <ChatPanel chat={chat} peers={rs.peers} onClose={() => setChatOpen(false)} />}
-        {feedbackOpen && room && (
-          <FeedbackPanel room={feedback.room} state={fs} error={feedback.error} views={views} focus={focus} frameName={frameName} me={me}
+        {chatOpen && chat.status !== "off" && chatMod && <chatMod.ChatPanel key={JSON.stringify([chat.identity, chatDraftKey, draftWorkspace])} chat={chat} peers={rs.peers}
+          draftStorage={kv?.compareExchange && draftWorkspace && chatDraftKey ? { kv, workspace: draftWorkspace, key: chatDraftKey } : undefined}
+          onClose={() => setChatOpen(false)} />}
+        {feedbackOpen && room && feedbackMod && (
+          <feedbackMod.FeedbackPanel room={feedback.room} state={fs} error={feedback.error} views={views} focus={focus} frameName={frameName} me={me}
+            draftStorage={kv?.compareExchange ? { kv, workspace: mini.context.workspace } : undefined}
             composeRequest={composeRequest} onShow={(id) => setSelection(id ? [id] : [])} onClose={() => setFeedbackOpen(false)} />
         )}
-        {workshopOpen && team && (
-          <WorkshopPanel room={workshop.room} state={ws} error={workshop.error} me={me} people={workshopPeople(me, rs.peers, readSession(ws.entries))}
-            kv={kv} request={request} onClose={() => setWorkshopOpen(false)} />
+        {workshopOpen && team && workshopMod && (
+          <workshopMod.WorkshopPanel room={workshop.room} state={ws} error={workshop.error} me={me} people={workshopPeople(me, rs.peers, readSession(ws.entries))}
+            kv={kv} storageWorkspace={mini.context?.workspace} request={request} roomRequest={(method, path, body) => mini.request(method, path, body)}
+            onClose={() => setWorkshopOpen(false)} />
         )}
       </div>
       {toast && <div class="toast-wrap"><Toast icon="warn" text={toast} onDismiss={() => setToast(null)} /></div>}

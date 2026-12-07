@@ -1,5 +1,5 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { applyMotion, getMotion, onMotion, reducedMotion, setMotion } from "./motion";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { applyFrameHidden, applyMotion, frameHidden, getMotion, onFrameHidden, onMotion, reducedMotion, setMotion } from "./motion";
 
 const attrs = new Map<string, string>();
 const g = globalThis as any;
@@ -40,5 +40,37 @@ describe("motion preference", () => {
     expect(seen).toEqual(["reduced"]);
     g.localStorage.setItem("mini.motion", "{bad");
     expect(getMotion()).toBe("system");
+  });
+});
+
+describe("frame hidden", () => {
+  it("reads the mark and tells listeners only when it changes", () => {
+    const seen: boolean[] = [];
+    const off = onFrameHidden((h) => seen.push(h));
+    expect(frameHidden()).toBe(false);
+    applyFrameHidden(true);
+    applyFrameHidden(true);
+    expect(frameHidden()).toBe(true);
+    applyFrameHidden(false);
+    off();
+    applyFrameHidden(true);
+    expect(seen).toEqual([true, false]);
+  });
+  it("a frame the shell starts parked (`init` with visible: false) stays hidden when the window's visibility changes", async () => {
+    const parent = {};
+    const on = new Map<string, (e: unknown) => void>();
+    g.window = { parent, addEventListener: (t: string, f: (e: unknown) => void) => on.set(t, f) };
+    g.document.visibilityState = "visible";
+    g.document.addEventListener = (t: string, f: (e: unknown) => void) => on.set(`doc:${t}`, f);
+    try {
+      vi.resetModules();
+      const fresh = await import("./motion");
+      on.get("message")?.({ source: parent, data: { type: "init", visible: false } });
+      expect(fresh.frameHidden()).toBe(true);
+      on.get("doc:visibilitychange")?.({});
+      expect(fresh.frameHidden()).toBe(true);
+      on.get("message")?.({ source: parent, data: { type: "visibility", visible: true } });
+      expect(fresh.frameHidden()).toBe(false);
+    } finally { delete g.window; }
   });
 });

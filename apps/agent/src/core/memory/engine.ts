@@ -11,6 +11,7 @@
 // mem2.h.<project>), which loses every line about a note in the same write that drops the note. Everything is
 // written through kv, so the sealing of kv values (data protection DP3) covers it without a change here.
 import type { KvStore } from "../types";
+import { KEY } from "./keys";
 import { dropParts, rollDigests, shadowed } from "./digest";
 import { vetDream, type Dropped } from "./dream";
 import { BM25_MIN, BM25_REL_MIN, MAX_DETAIL, MAX_TEXT, cleanAbout, cleanAliases, cleanText, guessType, mergeAliases, newItemId, normalize, retentionScore, scopeBoost, scopeLabel, searchText } from "./helpers";
@@ -33,18 +34,7 @@ export class MemoryError extends Error {
   }
 }
 
-export const KEY = {
-  person: "mem2.person",
-  ws: "mem2.ws",
-  project: (id: string) => `mem2.p.${id.slice(0, 120)}`,
-  chat: (id: string) => `mem2.c.${id.slice(0, 120)}`,
-  index: "mem2.index",
-  migrated: "mem2.migrated",
-  /** Never written: reading it asks whether the person's store answers at all, without fetching their notes. */
-  probe: "mem2.probe",
-  hist: "mem2.hist",
-  projectHist: (id: string) => `mem2.h.${id.slice(0, 120)}`,
-};
+export { KEY };
 
 const MAX_LOG = 100;
 const MAX_SHARD_BYTES = 800_000;

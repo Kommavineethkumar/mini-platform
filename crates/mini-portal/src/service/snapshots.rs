@@ -115,6 +115,17 @@ impl Retention {
 /// exactly this text for exactly this project are the authority, so the publisher's own reach into the project is
 /// not asked for. The text must already be clean: what lands has to be what was approved, so nothing is rewritten.
 pub(super) fn publish_report(tx: &mut dyn Tx, publisher: &User, project: &Project, title: &str, content: &str, now: i64) -> MiniResult<SnapshotRow> {
+    publish_project_report(tx, publisher, project, title, "report", content, now)
+}
+
+pub(crate) const TASK_PROPOSAL_KIND: &str = "task_edit_proposal";
+
+/// Written only by the task proposal route after checking the author's reviewed task revision.
+pub(crate) fn publish_project_proposal(tx: &mut dyn Tx, author: &User, project: &Project, content: &str, now: i64) -> MiniResult<SnapshotRow> {
+    publish_project_report(tx, author, project, "Task edit proposal", TASK_PROPOSAL_KIND, content, now)
+}
+
+fn publish_project_report(tx: &mut dyn Tx, publisher: &User, project: &Project, title: &str, kind: &str, content: &str, now: i64) -> MiniResult<SnapshotRow> {
     let title = clean_title(title)?;
     let found: Vec<(&str, redact::Finding)> =
         redact::scan(&title).into_iter().map(|f| ("title", f)).chain(redact::scan(content).into_iter().map(|f| ("content", f))).collect();
@@ -127,7 +138,7 @@ pub(super) fn publish_report(tx: &mut dyn Tx, publisher: &User, project: &Projec
         // An org-visible snapshot is opened by id; no link is ever handed out for this one.
         token_hash: super::hash_token(&random_token()),
         title,
-        kind: "report".into(),
+        kind: kind.into(),
         content: content.to_string(),
         visibility: "org".into(),
         workspace_id: Some(project.workspace_id.clone()),
@@ -343,6 +354,17 @@ pub fn list(tx: &mut dyn Tx, user: &User, org_key: &str) -> MiniResult<Value> {
     Ok(json!({"snapshots": out}))
 }
 
+/// Retained payload bytes, including expired and revoked rows, are visible only to policy administrators.
+pub fn storage_usage(tx: &mut dyn Tx, user: &User, org_key: &str) -> MiniResult<Value> {
+    let org = find_org(tx, org_key)?;
+    perm::require(tx, user, Perm::EditPolicies, &Target::Org(org.id.clone()))?;
+    let used = tx.snapshot_payload_bytes(&org.id)?;
+    let limit = tx.policy_published(&org.id, PolicyArea::Data)?
+        .and_then(|p| p.json.get("snapshotPayloadLimitBytes").and_then(Value::as_u64))
+        .filter(|n| *n > 0);
+    Ok(json!({"usedBytes": used, "limitBytes": limit, "remainingBytes": limit.map(|n| n.saturating_sub(used))}))
+}
+
 /// `GET /snapshots/{token}`: the snapshot, when it is live and `viewer` may open it.
 pub fn open(tx: &mut dyn Tx, viewer: Option<&User>, token: &str) -> MiniResult<Value> {
     let gone = || MiniError::not_found("This snapshot link is expired, revoked or does not exist.");
@@ -364,7 +386,17 @@ pub fn open(tx: &mut dyn Tx, viewer: Option<&User>, token: &str) -> MiniResult<V
             return Err(gone());
         }
     }
-    Ok(json!({"snapshot": meta(tx, &s)?, "content": s.content, "readOnly": true}))
+    let mut metadata = meta(tx, &s)?;
+    // Identity comes from a stored Portal revision, never from a title or the snapshot's user-written body.
+    if s.kind == "report" && s.visibility == "org" {
+        if let Some(project) = &s.project_id {
+            if let Some((packet, revision)) = tx.packet_lineage(project, &s.id)? {
+                metadata["packetLineage"] = json!({"packetId": packet, "revision": revision});
+                metadata["packetCorrectionVersion"] = json!(1);
+            }
+        }
+    }
+    Ok(json!({"snapshot": metadata, "content": s.content, "readOnly": true}))
 }
 
 /// `DELETE /orgs/{org}/snapshots/{id}`: the creator or an org owner/admin revokes it at once.

@@ -153,42 +153,64 @@ export function makeGlass(deps: GlassDeps): MiniGlass {
     function schedule() { if (!stopped && !raf) raf = win!.requestAnimationFrame(run); }
     const IGNORED_PROPS = new Set(["color", "background-color", "border-color", "fill", "stroke", "box-shadow", "outline-color", "text-decoration-color", "opacity"]);
     const follow = (e: Event) => {
+      if (!liquid()) return;
       if ("propertyName" in e && IGNORED_PROPS.has((e as TransitionEvent).propertyName)) return;
       const t = e.target;
       if (t instanceof Element) {
         if (t.classList.contains("mini-spin") || t.classList.contains("mini-skel")) return;
-        if (!t.closest("[data-glass]") && !t.querySelector("[data-glass]")) return;
+        // Only transitions on a glass element itself or an ancestor containing one can move glass geometry.
+        if (!t.hasAttribute("data-glass") && !t.querySelector("[data-glass]")) return;
       }
       followUntil = Math.max(followUntil, performance.now() + FOLLOW_MS);
       schedule();
     };
 
-    // Elements coming and going, glass attributes changing, and the shell switching the Look (`data-material`).
-    const mo = typeof win.MutationObserver === "function" ? new win.MutationObserver(() => schedule()) : null;
-    mo?.observe(doc.documentElement, {
-      subtree: true, childList: true, attributes: true,
-      attributeFilter: ["data-glass", "data-glass-id", "data-glass-radius", "data-glass-depth", "data-glass-group", "data-material", "class", "style", "hidden"],
-    });
     const motion = ["transitionrun", "transitionend", "animationstart", "animationend"] as const;
-    win.addEventListener("resize", schedule);
-    win.addEventListener("scroll", schedule, { capture: true, passive: true });
-    for (const ev of motion) doc.addEventListener(ev, follow, true);
-    schedule();
+    let active = false;
+    const mo = typeof win.MutationObserver === "function" ? new win.MutationObserver(() => schedule()) : null;
+    const attach = () => {
+      if (active || stopped) return;
+      active = true;
+      mo?.observe(doc.documentElement, {
+        subtree: true, childList: true, attributes: true,
+        attributeFilter: ["data-glass", "data-glass-id", "data-glass-radius", "data-glass-depth", "data-glass-group", "hidden"],
+      });
+      win.addEventListener("resize", schedule);
+      win.addEventListener("scroll", schedule, { capture: true, passive: true });
+      for (const ev of motion) doc.addEventListener(ev, follow, true);
+      schedule();
+    };
+    const detach = () => {
+      if (!active) return;
+      active = false;
+      mo?.disconnect();
+      ro?.disconnect();
+      observed.clear();
+      win.removeEventListener("resize", schedule);
+      win.removeEventListener("scroll", schedule, { capture: true });
+      for (const ev of motion) doc.removeEventListener(ev, follow, true);
+      send([]);
+    };
+
+    // Always watch only `data-material` on `<html>` (zero subtree cost in Classic mode); attach full glass tracking
+    // only while Liquid Glass is actually active.
+    const matObs = typeof win.MutationObserver === "function"
+      ? new win.MutationObserver(() => { if (liquid()) attach(); else detach(); })
+      : null;
+    matObs?.observe(doc.documentElement, { attributes: true, attributeFilter: ["data-material"] });
+    if (liquid()) attach();
 
     const stop = () => {
       if (stopped) return;
       stopped = true;
       if (raf) win.cancelAnimationFrame(raf);
-      mo?.disconnect();
-      ro?.disconnect();
-      win.removeEventListener("resize", schedule);
-      win.removeEventListener("scroll", schedule, { capture: true });
-      for (const ev of motion) doc.removeEventListener(ev, follow, true);
+      matObs?.disconnect();
+      detach();
       if (last !== "[]") deps.post([]);
       if (stopCurrent === stop) { stopCurrent = null; refreshCurrent = null; }
     };
     stopCurrent = stop;
-    refreshCurrent = schedule;
+    refreshCurrent = () => { if (liquid()) { attach(); schedule(); } else detach(); };
     return stop;
   }
 

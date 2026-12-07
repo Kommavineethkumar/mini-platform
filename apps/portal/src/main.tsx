@@ -16,6 +16,11 @@ async function start() {
       render(<IslandView />, root);
       return;
     }
+    if (init.view.id === "invite-batch-checks") {
+      const { InviteChecks } = await import("./InviteChecks");
+      render(<InviteChecks />, root);
+      return;
+    }
     const params = (init.view.params ?? {}) as { section?: string };
     const { App } = await import("./app");
     render(<App initialSection={params.section} />, root);

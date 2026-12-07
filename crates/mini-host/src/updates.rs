@@ -72,8 +72,25 @@ impl EffectivePolicy {
     }
 }
 
+/// Store reads made by this module (counted in tests only: the `/catalog` and `/updates` read bench).
+#[cfg(test)]
+static KV_READS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+/// Work done per catalogue request (counted in tests only, read by the bench): entries decorated, `kind_of` derivations and
+/// typed manifests converted to JSON.
+#[cfg(test)]
+static DECORATED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+#[cfg(test)]
+static KINDS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+#[cfg(test)]
+static MANIFEST_TO_JSON: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+fn kv_read(state: &HostState, ns: &str, key: &str) -> MiniResult<Option<Value>> {
+    #[cfg(test)]
+    KV_READS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    state.store.kv_get(ns, key)
+}
+
 pub fn person_policy(state: &HostState, app_id: &str) -> Option<Policy> {
-    state.store.kv_get(POLICY_NS, app_id).ok().flatten().and_then(|v| v.as_str().and_then(Policy::parse))
+    kv_read(state, POLICY_NS, app_id).ok().flatten().and_then(|v| v.as_str().and_then(Policy::parse))
 }
 
 pub fn set_person_policy(state: &HostState, app_id: &str, p: Policy) -> MiniResult<()> {
@@ -87,12 +104,48 @@ pub fn set_person_policy(state: &HostState, app_id: &str, p: Policy) -> MiniResu
 }
 
 pub fn effective_policy(state: &HostState, eff: &policy::Effective, app_id: &str) -> EffectivePolicy {
+    effective_with(eff, || person_policy(state, app_id))
+}
+
+/// [`effective_policy`] with the person's choice from `person` (read only when the organisation does not decide).
+fn effective_with(eff: &policy::Effective, person: impl FnOnce() -> Option<Policy>) -> EffectivePolicy {
     if let Some(org) = policy::apps_auto_update(eff).and_then(|s| Policy::parse(&s)) {
         return EffectivePolicy { value: org, source: "org", locked: true };
     }
-    match person_policy(state, app_id) {
+    match person() {
         Some(p) => EffectivePolicy { value: p, source: "person", locked: false },
         None => EffectivePolicy { value: Policy::Click, source: "default", locked: false },
+    }
+}
+
+/// The per-app rows [`decorate`] reads, loaded for a whole catalogue in two prefix reads instead of two reads per entry.
+/// `None` (the read failed, e.g. one row does not open) falls back to reading each key, which tolerates a bad row.
+#[derive(Default)]
+struct Known {
+    policies: Option<std::collections::HashMap<String, Value>>,
+    errors: Option<std::collections::HashMap<String, Value>>,
+}
+
+impl Known {
+    fn load(state: &HostState) -> Known {
+        let all = |ns| {
+            #[cfg(test)]
+            KV_READS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            state.store.kv_get_prefix(ns, "").ok().map(|rows| rows.into_iter().collect())
+        };
+        Known { policies: all(POLICY_NS), errors: all(ERROR_NS) }
+    }
+    fn policy(&self, state: &HostState, app_id: &str) -> Option<Policy> {
+        match &self.policies {
+            Some(m) => m.get(app_id).and_then(|v| v.as_str().and_then(Policy::parse)),
+            None => person_policy(state, app_id),
+        }
+    }
+    fn error(&self, state: &HostState, app_id: &str) -> Option<Value> {
+        match &self.errors {
+            Some(m) => m.get(app_id).cloned(),
+            None => last_error(state, app_id),
+        }
     }
 }
 
@@ -147,7 +200,7 @@ pub(crate) fn added_for(prev: &InstalledApp, next: &Value) -> Vec<Value> {
         added.retain(|a| a["id"] != mini_contract::topbar_activities::CONSENT_ID);
         return added;
     }
-    if let Ok(m) = serde_json::from_value::<mini_contract::Manifest>(next.clone()) {
+    if let Ok(m) = mini_contract::Manifest::deserialize(next) {
         let alerts = mini_contract::topbar_activities::CONSENT_ID;
         let had_alerts = mini_contract::topbar_activities::has_triggers(&prev.manifest);
         if had_alerts && crate::apps::alerts_new_or_changed(Some(&prev.manifest), &m) && !added.iter().any(|a| a["id"] == alerts) {
@@ -191,6 +244,8 @@ pub fn permissions_added(prev: &Value, next: &Value) -> Vec<Value> {
 /// below is the fallback for a manifest it cannot read (a portal entry with a partial manifest): a declared `kind` wins, then
 /// `webExtension`, `pack`/`engine`, `extends`, a top-level view, and last "service".
 pub fn kind_of(manifest: &Value) -> &'static str {
+    #[cfg(test)]
+    KINDS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     match mini_contract::kind_of_json(manifest) {
         Some(k) => k.as_str(),
         None => kind_fallback(manifest),
@@ -249,27 +304,30 @@ fn with_urls(package_id: &str, l: &Value) -> Value {
     })
 }
 
-/// The entries of the catalogue bundled with Mini: works with no network.
-pub fn local_entries() -> Vec<Value> {
-    apps::local_catalog()
+/// The entries of the catalogue bundled with Mini, as they were built before the cache: works with no network.
+fn local_entries() -> Vec<Value> {
+    apps::parse_local_catalog()
         .into_iter()
-        .map(|l| {
+        .map(|p| {
+            #[cfg(test)]
+            MANIFEST_TO_JSON.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let l = p.listing;
             let mut v = json!({
                 "packageId": l.package_id,
                 "version": l.version,
-                "name": l.manifest.name,
-                "publisher": l.manifest.publisher.name,
-                "description": l.manifest.description,
+                "name": p.manifest.name,
+                "publisher": p.manifest.publisher.name,
+                "description": p.manifest.description,
                 "icon": format!("/api/v1/apps/{}/icon", l.package_id),
-                "category": l.manifest.category,
+                "category": p.manifest.category,
                 "scopeKind": "public",
                 "scopeId": null,
                 "availability": "available",
                 "sha256": l.sha256,
-                "manifest": l.manifest,
+                "manifest": p.manifest,
                 "source": "local",
             });
-            if let Some(listing) = &l.listing {
+            if let Some(listing) = &p.library {
                 v["listing"] = with_urls(&l.package_id, listing);
             }
             v
@@ -277,38 +335,72 @@ pub fn local_entries() -> Vec<Value> {
         .collect()
 }
 
-/// Local entries plus the connected portals' (fail-soft per portal).
-pub async fn catalogue(state: &S, ctx: &Context, q: Option<&str>) -> Vec<Value> {
-    let mut out = local_entries();
-    for mut v in portal::catalog(state, ctx, q).await {
+/// The bundled entries with everything that does not depend on the request or the context, built once per process: the
+/// manifest as JSON, the listing with its screenshot URLs, `kind`, `extends` and the flattened listing fields. Installed
+/// state, pins, policy, suggestions, errors and widgets are added per request (`decorate_flat`), on a clone.
+fn local_prepared() -> &'static [Value] {
+    static CACHE: std::sync::OnceLock<Vec<Value>> = std::sync::OnceLock::new();
+    CACHE.get_or_init(|| {
+        let mut entries = local_entries();
+        entries.iter_mut().for_each(flatten_listing);
+        entries
+    })
+}
+
+/// The connected portals' entries (fail-soft per portal), with the screenshot URLs filled in. Never cached: they depend on
+/// the network, the account and the context.
+async fn portal_entries(state: &S, ctx: &Context, q: Option<&str>) -> Vec<Value> {
+    let mut read = portal::catalog(state, ctx, q).await;
+    add_listing_urls(&mut read.entries);
+    read.entries
+}
+
+fn add_listing_urls(out: &mut [Value]) {
+    for v in out {
         if let Some(l) = v.get("listing").cloned().filter(Value::is_object) {
             let pid = v["packageId"].as_str().unwrap_or_default().to_string();
             v["listing"] = with_urls(&pid, &l);
         }
-        out.push(v);
     }
-    out
 }
 
 /// Flatten `listing` into the fields of a catalogue entry (`summary`, `keywords`, `screenshots`, `whatsNew`) and add `kind` and
-/// `extends` (`or_insert`: a value mini-contract already put there wins).
+/// `extends` when the entry has no such key (a value mini-contract already put there wins, even `null`). Reads the manifest in
+/// place: indexing a missing key yields `null` and inserts nothing.
 fn flatten_listing(v: &mut Value) {
-    let manifest = v["manifest"].clone();
-    let l = v.get("listing").cloned().unwrap_or(Value::Null);
     let obj = v.as_object_mut().expect("entry is an object");
-    obj.entry("kind").or_insert_with(|| json!(kind_of(&manifest)));
-    obj.entry("extends").or_insert_with(|| manifest["extends"].clone());
-    obj.insert("summary".into(), l["summary"].clone());
-    obj.insert("keywords".into(), if l["keywords"].is_array() { l["keywords"].clone() } else { json!([]) });
-    obj.insert("screenshots".into(), if l["screenshots"].is_array() { l["screenshots"].clone() } else { json!([]) });
-    obj.insert("whatsNew".into(), l["whatsNew"].clone());
+    let null = Value::Null;
+    let manifest = obj.get("manifest").unwrap_or(&null);
+    let kind = (!obj.contains_key("kind")).then(|| json!(kind_of(manifest)));
+    let extends = (!obj.contains_key("extends")).then(|| manifest["extends"].clone());
+    let l = obj.get("listing").unwrap_or(&null);
+    let summary = l["summary"].clone();
+    let keywords = if l["keywords"].is_array() { l["keywords"].clone() } else { json!([]) };
+    let screenshots = if l["screenshots"].is_array() { l["screenshots"].clone() } else { json!([]) };
+    let whats_new = l["whatsNew"].clone();
+    if let Some(k) = kind {
+        obj.insert("kind".into(), k);
+    }
+    if let Some(e) = extends {
+        obj.insert("extends".into(), e);
+    }
+    obj.insert("summary".into(), summary);
+    obj.insert("keywords".into(), keywords);
+    obj.insert("screenshots".into(), screenshots);
+    obj.insert("whatsNew".into(), whats_new);
 }
 
 /// Add what the Library needs to one catalogue entry for this context: installed state, the update on offer (with the org's
 /// pin applied), the permissions it adds, the policy in force, `kind`, `extends`, screenshots and `whatsNew`.
 pub fn decorate(state: &HostState, eff: &policy::Effective, visible: &[InstalledApp], suggested: bool, mut v: Value) -> Value {
-    let pid = v["packageId"].as_str().unwrap_or_default().to_string();
     flatten_listing(&mut v);
+    decorate_flat(state, eff, visible, suggested, v, &Known::default())
+}
+/// [`decorate`] for an entry that `flatten_listing` already ran on (a clone of a cached local entry, or a portal entry).
+fn decorate_flat(state: &HostState, eff: &policy::Effective, visible: &[InstalledApp], suggested: bool, mut v: Value, known: &Known) -> Value {
+    #[cfg(test)]
+    DECORATED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let pid = v["packageId"].as_str().unwrap_or_default().to_string();
     let installed = visible.iter().find(|a| a.id == pid);
     v["installed"] = json!(installed.is_some());
     v["installedVersion"] = json!(installed.map(|a| a.version.clone()));
@@ -334,7 +426,7 @@ pub fn decorate(state: &HostState, eff: &policy::Effective, visible: &[Installed
     v["firstPartyMirror"] = json!(mirror);
     v["updateAvailable"] = json!(newer && allowed);
     v["pinned"] = json!(pin);
-    let pol = effective_policy(state, eff, &pid);
+    let pol = effective_with(eff, || known.policy(state, &pid));
     v["updatePolicy"] = pol.to_json();
     let added = match installed {
         Some(a) if newer && allowed => added_for(a, &v["manifest"]),
@@ -343,7 +435,7 @@ pub fn decorate(state: &HostState, eff: &policy::Effective, visible: &[Installed
     v["permissionsAdded"] = json!(added);
     // The widgets an app offers, with previews, so the Widget Gallery can show them before install (AK8).
     v["widgets"] = json!(mini_contract::widgets::catalog_widgets(&v["manifest"]));
-    let failed = last_error(state, &pid).filter(|e| e["version"] == v["version"]);
+    let failed = known.error(state, &pid).filter(|e| e["version"] == v["version"]);
     v["updateError"] = failed.map(|e| json!({ "message": e["message"], "at": e["at"] })).unwrap_or(Value::Null);
     v
 }
@@ -352,6 +444,12 @@ pub fn decorate(state: &HostState, eff: &policy::Effective, visible: &[Installed
 
 /// One entry per installed app that the catalogue has a newer version of (the newest of local and portal entries).
 pub fn offers(state: &HostState, eff: &policy::Effective, entries: &[Value]) -> Vec<Value> {
+    let _ = eff;
+    let seen = kv_read(state, SEEN_NS, "all").ok().flatten().unwrap_or(json!({}));
+    offers_seen(entries, &seen)
+}
+/// [`offers`] with `firstSeenAt` taken from `seen` (the `core:update-seen` map).
+fn offers_seen(entries: &[Value], seen: &Value) -> Vec<Value> {
     let mut best: Vec<&Value> = Vec::new();
     for e in entries.iter().filter(|e| e["installed"] == json!(true) && e["updateAvailable"] == json!(true)) {
         match best.iter().position(|b| b["packageId"] == e["packageId"]) {
@@ -363,8 +461,6 @@ pub fn offers(state: &HostState, eff: &policy::Effective, entries: &[Value]) -> 
             None => best.push(e),
         }
     }
-    let _ = eff;
-    let seen = state.store.kv_get(SEEN_NS, "all").ok().flatten().unwrap_or(json!({}));
     best.into_iter()
         .map(|e| {
             let pid = e["packageId"].as_str().unwrap_or_default();
@@ -388,9 +484,9 @@ pub fn offers(state: &HostState, eff: &policy::Effective, entries: &[Value]) -> 
 }
 
 /// Remember when each offered version was first seen (the 12-hour delay of `auto-safe` counts from there) and forget what is no
-/// longer on offer.
-pub fn record_seen(state: &HostState, offers: &[Value], now: i64) {
-    let mut seen = state.store.kv_get(SEEN_NS, "all").ok().flatten().and_then(|v| v.as_object().cloned()).unwrap_or_default();
+/// longer on offer. Returns the map as written.
+pub fn record_seen(state: &HostState, offers: &[Value], now: i64) -> Value {
+    let mut seen = kv_read(state, SEEN_NS, "all").ok().flatten().and_then(|v| v.as_object().cloned()).unwrap_or_default();
     let before = Value::Object(seen.clone());
     let mut next = Map::new();
     for o in offers {
@@ -402,35 +498,97 @@ pub fn record_seen(state: &HostState, offers: &[Value], now: i64) {
     if after != before {
         let _ = state.store.kv_set(SEEN_NS, "all", &after);
     }
+    after
+}
+
+/// What is on offer, recorded as seen, with `firstSeenAt` including the versions seen just now: one read of the seen map
+/// (and a write when it changed). Also returns that map.
+fn offers_recorded(state: &HostState, entries: &[Value], now: i64) -> (Vec<Value>, Value) {
+    let mut list = offers_seen(entries, &Value::Null);
+    let seen = record_seen(state, &list, now);
+    for o in &mut list {
+        let at = seen[o["appId"].as_str().unwrap_or_default()]["at"].clone();
+        o["firstSeenAt"] = at;
+    }
+    (list, seen)
 }
 
 /// `GET /api/v1/updates`: what is on offer now, and the new versions still on probation.
 pub async fn list(state: &S, ctx: &Context) -> MiniResult<Value> {
     let now = now_ms();
     sweep(state, now);
-    let entries = prepared_entries(state, ctx, None).await?;
-    let eff = policy::effective(state, ctx);
-    let list = offers(state, &eff, &entries);
-    record_seen(state, &list, now);
-    // `firstSeenAt` for versions seen just now.
-    let list = offers(state, &eff, &entries);
+    let entries = prepared(state, ctx, None, Want::Installed).await?;
+    let (list, _) = offers_recorded(state, &entries, now);
     Ok(json!({ "updates": list, "probation": probation_list(state), "checkedAt": now }))
 }
 
-/// The catalogue decorated for `ctx` (what `/catalog` serves, before its text filter).
+/// Which catalogue entries a caller needs. Applied before an entry is cloned or decorated.
+enum Want {
+    /// `/catalog`.
+    All,
+    /// `/updates` and `auto_tick`: entries of apps installed (visible) here. The callers keep only installed entries anyway.
+    Installed,
+    /// One app's entries (applying its update).
+    Id(String),
+}
+
+/// The catalogue decorated for `ctx` (what `/catalog` serves, before its text filter): the bundled entries, then the portals'.
 pub async fn prepared_entries(state: &S, ctx: &Context, q: Option<&str>) -> MiniResult<Vec<Value>> {
+    prepared(state, ctx, q, Want::All).await
+}
+/// Update coverage for the visible installed apps, measured by the same catalogue reads that supply offers.
+pub(crate) async fn prepared_entries_with_status(state: &S, ctx: &Context, q: Option<&str>) -> MiniResult<(Vec<Value>, Vec<Value>)> {
+    let mut read = portal::catalog(state, ctx, q).await;
+    add_listing_urls(&mut read.entries);
+    let (state, ctx) = (state.clone(), ctx.clone());
+    tokio::task::spawn_blocking(move || {
+        let visible = apps::visible_apps(&state, &ctx)?;
+        let unchecked = visible.iter().filter(|app| {
+            app.source.strip_prefix("portal:").is_some_and(|account| !read.checked_accounts.contains(account))
+        }).map(|app| json!({"id": app.id, "name": app.manifest.name})).collect();
+        let entries = decorate_visible(&state, &ctx, read.entries, &Want::All, &visible)?;
+        Ok((entries, unchecked))
+    }).await.map_err(|e| MiniError::new(ErrorCode::Internal, e.to_string()))?
+}
+/// [`prepared_entries`], keeping only what `want` asks for. The portal requests run here; the store reads, the clones of the
+/// cached local entries and the decoration run on the blocking pool, not on a tokio worker.
+async fn prepared(state: &S, ctx: &Context, q: Option<&str>, want: Want) -> MiniResult<Vec<Value>> {
+    let portal = portal_entries(state, ctx, q).await;
+    let (state, ctx) = (state.clone(), ctx.clone());
+    tokio::task::spawn_blocking(move || decorate_all(&state, &ctx, portal, &want)).await.map_err(|e| MiniError::new(ErrorCode::Internal, e.to_string()))?
+}
+fn decorate_all(state: &HostState, ctx: &Context, portal: Vec<Value>, want: &Want) -> MiniResult<Vec<Value>> {
     let visible = apps::visible_apps(state, ctx)?;
-    let suggestions = state.store.kv_get("core:suggestions", &ctx.workspace)?.unwrap_or(json!([]));
+    decorate_visible(state, ctx, portal, want, &visible)
+}
+fn decorate_visible(state: &HostState, ctx: &Context, portal: Vec<Value>, want: &Want, visible: &[InstalledApp]) -> MiniResult<Vec<Value>> {
+    let suggestions = kv_read(state, "core:suggestions", &ctx.workspace)?.unwrap_or(json!([]));
     let eff = policy::effective(state, ctx);
-    let raw = catalogue(state, ctx, q).await;
-    Ok(raw
-        .into_iter()
-        .map(|v| {
-            let pid = v["packageId"].as_str().unwrap_or_default().to_string();
-            let suggested = suggestions.as_array().map(|a| a.iter().any(|x| x["packageId"] == pid)).unwrap_or(false);
-            decorate(state, &eff, &visible, suggested, v)
-        })
-        .collect())
+    Ok(decorate_entries(state, &eff, visible, &suggestions, local_prepared(), portal, want))
+}
+/// Decorate the cached `local` entries that `want` keeps (each cloned once, then decorated) and the `portal` entries it keeps
+/// (flattened, then decorated), in that order.
+fn decorate_entries(state: &HostState, eff: &policy::Effective, visible: &[InstalledApp], suggestions: &Value, local: &[Value], portal: Vec<Value>, want: &Want) -> Vec<Value> {
+    let known = Known::load(state);
+    let keep = |v: &Value| {
+        let pid = v["packageId"].as_str().unwrap_or_default();
+        match want {
+            Want::All => true,
+            Want::Installed => visible.iter().any(|a| a.id == pid),
+            Want::Id(id) => v["packageId"].as_str() == Some(id.as_str()),
+        }
+    };
+    let decorate = |v: Value| {
+        let pid = v["packageId"].as_str().unwrap_or_default().to_string();
+        let suggested = suggestions.as_array().map(|a| a.iter().any(|x| x["packageId"] == pid)).unwrap_or(false);
+        decorate_flat(state, eff, visible, suggested, v, &known)
+    };
+    let mut out: Vec<Value> = local.iter().filter(|v| keep(v)).map(|v| decorate(v.clone())).collect();
+    out.extend(portal.into_iter().filter(|v| keep(v)).map(|mut v| {
+        flatten_listing(&mut v);
+        decorate(v)
+    }));
+    out
 }
 
 // ---------------------------------------------------------------- applying an update
@@ -449,9 +607,33 @@ pub enum UpdateOutcome {
     Review(Value),
 }
 
+pub struct PortalUpdateReview {
+    pub context: Context,
+    previous_sha256: String,
+    previous_installed_at: i64,
+}
+
+pub(crate) fn stale_portal_review() -> MiniError {
+    MiniError::new(ErrorCode::Conflict, "This update can’t be confirmed. The offer, workspace, or installed app changed. Check for updates and open a new review.")
+        .with_detail(json!({ "reason": "update_review_offer_changed" }))
+}
+
+impl PortalUpdateReview {
+    pub(crate) fn matches_install(&self, previous: &InstalledApp) -> bool {
+        previous.sha256 == self.previous_sha256 && previous.installed_at == self.previous_installed_at
+    }
+}
+
+
 /// Install the new package over the installed one in `scope`, or open the review when it adds permissions.
 /// `auto`: the host is updating on its own (`auto-safe`): an update that needs the review is never installed.
 pub fn begin_update(state: &HostState, bytes: Vec<u8>, scope: Scope, source: &str, auto: bool) -> MiniResult<UpdateOutcome> {
+    begin_update_in_context(state, bytes, scope, source, auto, None)
+}
+
+fn begin_update_in_context(
+    state: &HostState, bytes: Vec<u8>, scope: Scope, source: &str, auto: bool, context: Option<Context>,
+) -> MiniResult<UpdateOutcome> {
     let pkg = apps::parse_package(bytes)?;
     apps::check_host_range(&pkg.manifest, env!("CARGO_PKG_VERSION"))?;
     // Mini's namespace only updates from a first-party source, whatever the package says about its publisher.
@@ -493,6 +675,9 @@ pub fn begin_update(state: &HostState, bytes: Vec<u8>, scope: Scope, source: &st
         required: prev.required,
         created_at: now_ms(),
         update: Some(UpdateInfo { from: prev.version.clone(), added, via: "review".into() }),
+        portal_update: context.filter(|_| source.starts_with("portal:")).map(|context| PortalUpdateReview {
+            context, previous_sha256: prev.sha256, previous_installed_at: prev.installed_at,
+        }),
     };
     Ok(UpdateOutcome::Review(apps::store_review(state, review)))
 }
@@ -503,8 +688,24 @@ async fn fetch_update(state: &S, ctx: &Context, app: &InstalledApp, want: Option
     if policy::apps_auto_update(&eff).as_deref() == Some("off") {
         return Err(MiniError::new(ErrorCode::DeniedByRule, "Your organisation has turned app updates off."));
     }
-    let entries = prepared_entries(state, ctx, None).await?;
-    let pin = pin_of(&eff, &app.id);
+    let only = Want::Id(app.id.clone());
+    let entries = if let Some(account) = app.source.strip_prefix("portal:") {
+        let portal = portal::catalog_for_update(state, ctx, account).await?;
+        let (state, ctx, origin) = (state.clone(), ctx.clone(), app.source.clone());
+        tokio::task::spawn_blocking(move || {
+            let mut rows = decorate_all(&state, &ctx, portal, &only)?;
+            rows.retain(|row| row["source"].as_str() == Some(origin.as_str()));
+            Ok::<_, MiniError>(rows)
+        }).await.map_err(|e| MiniError::new(ErrorCode::Internal, e.to_string()))??
+    } else {
+        prepared(state, ctx, None, only).await?
+    };
+    fetch_update_from(state, &eff, &entries, app, want).await
+}
+/// [`fetch_update`] from catalogue entries already decorated for this context (they must include `app`'s), once the
+/// organisation's "updates off" has been checked.
+async fn fetch_update_from(state: &S, eff: &policy::Effective, entries: &[Value], app: &InstalledApp, want: Option<&str>) -> MiniResult<(Vec<u8>, String, String)> {
+    let pin = pin_of(eff, &app.id);
     let mut cands: Vec<&Value> = entries.iter().filter(|e| e["packageId"] == json!(app.id) && e["updateAvailable"] == json!(true)).collect();
     cands.sort_by(|a, b| {
         let (a, b) = (a["version"].as_str().unwrap_or(""), b["version"].as_str().unwrap_or(""));
@@ -534,8 +735,36 @@ async fn fetch_update(state: &S, ctx: &Context, app: &InstalledApp, want: Option
     Ok((bytes, source, version))
 }
 
+/// Confirm against the current Portal offer without using the package or permissions shown by a different review.
+pub(crate) async fn recheck_portal_review(state: &S, review: &PendingReview) -> MiniResult<()> {
+    let Some(tracking) = &review.portal_update else { return Ok(()) };
+    if state.current_context()? != tracking.context {
+        return Err(stale_portal_review());
+    }
+    let installed = state.store.app_get(&review.manifest.id, &review.scope)?
+        .filter(|app| tracking.matches_install(app) && app.source == review.source)
+        .ok_or_else(stale_portal_review)?;
+    let (bytes, origin, version) = fetch_update(state, &tracking.context, &installed, Some(&review.manifest.version)).await
+        .map_err(|e| if matches!(e.code, ErrorCode::Conflict | ErrorCode::NotFound | ErrorCode::DeniedByRule) {
+            stale_portal_review()
+        } else { e })?;
+    if origin != review.source || version != review.manifest.version || crate::state::sha256_hex(&bytes) != review.sha256 {
+        return Err(stale_portal_review());
+    }
+    Ok(())
+}
+
 /// `POST /api/v1/apps/{id}/update`: the person clicked the update icon or the Update button.
-pub async fn update_now(state: &S, ctx: &Context, app_id: &str, scope: Option<Scope>, want: Option<&str>) -> MiniResult<(UpdateOutcome, String)> {
+pub async fn update_now(
+    state: &S, ctx: &Context, app_id: &str, scope: Option<Scope>, want: Option<&str>,
+    expected_source: Option<&str>, expected_sha256: Option<&str>,
+) -> MiniResult<(UpdateOutcome, String)> {
+    if (expected_source.is_some() || expected_sha256.is_some()) && want.is_none() {
+        return Err(MiniError::invalid("An exact update offer requires a version."));
+    }
+    if expected_sha256.is_some_and(|digest| digest.len() != 64 || !digest.bytes().all(|b| b.is_ascii_hexdigit())) {
+        return Err(MiniError::invalid("The update offer did not contain a valid package checksum."));
+    }
     let app = match &scope {
         Some(s) => state.store.app_get(app_id, s)?,
         None => apps::visible_app(state, ctx, app_id)?,
@@ -545,10 +774,17 @@ pub async fn update_now(state: &S, ctx: &Context, app_id: &str, scope: Option<Sc
         return Err(MiniError::new(ErrorCode::Conflict, "This is a development build linked from a folder. Rebuild it there.").with_detail(json!({ "reason": "dev_build" })));
     }
     let (bytes, source, version) = fetch_update(state, ctx, &app, want).await?;
+    if expected_source.is_some_and(|expected| expected != source)
+        || expected_sha256.is_some_and(|expected| !crate::state::sha256_hex(&bytes).eq_ignore_ascii_case(expected))
+    {
+        return Err(MiniError::new(ErrorCode::Conflict, "This update offer changed. Check for updates before trying again.")
+            .with_detail(json!({ "reason": "update_offer_changed" })));
+    }
     let s2 = state.clone();
     let scope = app.scope.clone();
     let name = app.manifest.name.clone();
-    let out = tokio::task::spawn_blocking(move || begin_update(&s2, bytes, scope, &source, false))
+    let context = ctx.clone();
+    let out = tokio::task::spawn_blocking(move || begin_update_in_context(&s2, bytes, scope, &source, false, Some(context)))
         .await
         .map_err(|e| MiniError::internal(e.to_string()))?;
     match out {
@@ -574,11 +810,11 @@ pub async fn update_now(state: &S, ctx: &Context, app_id: &str, scope: Option<Sc
 pub async fn auto_tick(state: &S, now: i64) -> Vec<String> {
     let Ok(ctx) = state.current_context() else { return Vec::new() };
     sweep(state, now);
-    let Ok(entries) = prepared_entries(state, &ctx, None).await else { return Vec::new() };
+    let Ok(entries) = prepared(state, &ctx, None, Want::Installed).await else { return Vec::new() };
+    let (list, seen) = offers_recorded(state, &entries, now);
     let eff = policy::effective(state, &ctx);
-    let list = offers(state, &eff, &entries);
-    record_seen(state, &list, now);
-    let seen = state.store.kv_get(SEEN_NS, "all").ok().flatten().unwrap_or(json!({}));
+    // The organisation turned updates off: nothing is fetched (`fetch_update` refuses).
+    let off = policy::apps_auto_update(&eff).as_deref() == Some("off");
     let mut done = Vec::new();
     for o in &list {
         let pid = o["appId"].as_str().unwrap_or_default().to_string();
@@ -588,11 +824,11 @@ pub async fn auto_tick(state: &S, now: i64) -> Vec<String> {
         let failed = o["error"].is_object();
         let Ok(Some(app)) = apps::visible_app(state, &ctx, &pid) else { continue };
         let big = app.manifest.engine.is_some() || o["kind"] == json!("pack");
-        if !(ready && policy_ok && no_new && !failed && !big) || app.source == "dev" {
+        if off || !(ready && policy_ok && no_new && !failed && !big) || app.source == "dev" {
             continue;
         }
         let version = o["version"].as_str().unwrap_or_default().to_string();
-        let got = fetch_update(state, &ctx, &app, Some(&version)).await;
+        let got = fetch_update_from(state, &eff, &entries, &app, Some(&version)).await;
         let Ok((bytes, source, _)) = got else { continue };
         let s2 = state.clone();
         let scope = app.scope.clone();
@@ -650,7 +886,7 @@ pub(crate) fn record_failure(state: &HostState, app_id: &str, version: &str, mes
 }
 
 fn last_error(state: &HostState, app_id: &str) -> Option<Value> {
-    state.store.kv_get(ERROR_NS, app_id).ok().flatten()
+    kv_read(state, ERROR_NS, app_id).ok().flatten()
 }
 
 fn probation_key(app_id: &str, scope: &Scope) -> String {
@@ -907,7 +1143,7 @@ pub fn app_extras(state: &HostState, ctx: &Context, app: &InstalledApp) -> Value
     let mut listing = installed_listing(app);
     if listing.is_null() {
         // Installed from the bundled catalogue before screenshots were added to it: the catalogue's listing is the same material.
-        listing = local_entries().into_iter().find(|e| e["packageId"] == json!(app.id)).map(|e| e["listing"].clone()).unwrap_or(Value::Null);
+        listing = local_prepared().iter().find(|e| e["packageId"].as_str() == Some(app.id.as_str())).map(|e| e["listing"].clone()).unwrap_or(Value::Null);
     }
     json!({
         "kind": kind_of(&manifest),
@@ -924,6 +1160,396 @@ pub fn app_extras(state: &HostState, ctx: &Context, app: &InstalledApp) -> Value
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::Ordering::Relaxed;
+
+    fn host() -> (tempfile::TempDir, S) {
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::HostBuilder::new(dir.path()).memory_keystore().port(0).ui_dir(None).build().unwrap().state;
+        (dir, state)
+    }
+    /// What `decorate` reads per app, so a comparison sees it: person policies, an update error for the listed version and
+    /// a stale one, and a suggestion.
+    fn seed(state: &HostState, ctx: &Context) {
+        let local = local_entries();
+        let id = |i: usize| local[i]["packageId"].as_str().unwrap().to_string();
+        set_person_policy(state, &id(0), Policy::AutoSafe).unwrap();
+        set_person_policy(state, &id(1), Policy::Off).unwrap();
+        state.store.kv_set(ERROR_NS, &id(2), &json!({ "version": local[2]["version"], "message": "did not start", "at": 5 })).unwrap();
+        state.store.kv_set(ERROR_NS, &id(3), &json!({ "version": "0.0.1", "message": "old", "at": 6 })).unwrap();
+        state.store.kv_set("core:suggestions", &ctx.workspace, &json!([{ "packageId": id(4) }])).unwrap();
+    }
+
+    /// Installs up to `n` bundled apps for the person and puts the first back to an old version, so one update is on offer.
+    fn install_some(state: &HostState, n: usize) -> Vec<String> {
+        let user = Scope { kind: mini_contract::ScopeKind::User, id: None };
+        let mut ids = Vec::new();
+        for l in apps::local_catalog() {
+            if ids.len() == n {
+                break;
+            }
+            let Ok(bytes) = apps::local_package_bytes(&l.package_id) else { continue };
+            let done = match apps::begin_install(state, bytes, user.clone(), "local", false, true) {
+                Ok(apps::InstallOutcome::Installed(_)) => true,
+                Ok(apps::InstallOutcome::Review(r)) => {
+                    let caps: Vec<String> = r["capabilities"].as_array().into_iter().flatten().filter_map(|c| c["id"].as_str().map(String::from)).collect();
+                    apps::confirm_install(state, r["id"].as_str().unwrap_or_default(), &caps).is_ok()
+                }
+                Err(_) => false,
+            };
+            if done {
+                ids.push(l.package_id.clone());
+            }
+        }
+        let mut old = state.store.app_get(&ids[0], &user).unwrap().unwrap();
+        old.version = "0.0.1".into();
+        old.manifest.version = "0.0.1".into();
+        state.store.app_upsert(&old).unwrap();
+        ids
+    }
+
+    /// `CATALOG_SNAPSHOT=<file> cargo test -p mini-host --lib snapshot_catalogue -- --ignored`: writes what `/catalog`, `/updates`
+    /// and the `GET /apps/{id}` extras serve (clock fields zeroed), with no installs and with 4 (one update on offer that adds
+    /// permissions), so two builds can be compared with `cmp`.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[ignore = "snapshot"]
+    async fn snapshot_catalogue_output() {
+        let Ok(path) = std::env::var("CATALOG_SNAPSHOT") else { return };
+        let mask = |mut v: Value| {
+            v["checkedAt"] = json!(0);
+            for u in v["updates"].as_array_mut().into_iter().flatten() {
+                u["firstSeenAt"] = json!(0);
+            }
+            v
+        };
+        let (_dir, state) = host();
+        let ctx = state.current_context().unwrap();
+        let mut out = vec![json!(prepared_entries(&state, &ctx, None).await.unwrap()), mask(list(&state, &ctx).await.unwrap())];
+        let ids = install_some(&state, 4);
+        seed(&state, &ctx);
+        let user = Scope { kind: mini_contract::ScopeKind::User, id: None };
+        let mut old = state.store.app_get(&ids[0], &user).unwrap().unwrap();
+        old.manifest.capabilities.retain(|c| AUTO_GRANTED.contains(&c.id.as_str()));
+        state.store.app_upsert(&old).unwrap();
+        out.push(json!(prepared_entries(&state, &ctx, None).await.unwrap()));
+        out.push(mask(list(&state, &ctx).await.unwrap()));
+        for id in &ids {
+            let app = apps::visible_app(&state, &ctx, id).unwrap().unwrap();
+            out.push(app_extras(&state, &ctx, &app));
+        }
+        std::fs::write(path, serde_json::to_vec_pretty(&out).unwrap()).unwrap();
+    }
+
+    /// Resident set of this process in KiB (`ps`), for the cache's memory cost.
+    fn rss_kib() -> i64 {
+        let out = std::process::Command::new("ps").args(["-o", "rss=", "-p", &std::process::id().to_string()]).output().unwrap();
+        String::from_utf8_lossy(&out.stdout).trim().parse().unwrap_or(0)
+    }
+
+    fn median_us(mut v: Vec<u128>) -> u128 {
+        v.sort_unstable();
+        v[v.len() / 2]
+    }
+
+    /// `cargo test -p mini-host --lib bench_catalog -- --ignored --nocapture` (alone: the read counter is process-wide).
+    /// Seeds 4 installs (one with an update on offer), so `/updates` measures real decoration and `added_for`.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[ignore = "bench"]
+    async fn bench_catalog_and_updates_reads() {
+        let rss0 = rss_kib();
+        let t = std::time::Instant::now();
+        let listings = apps::local_catalog().len();
+        let entries_now = local_prepared().len();
+        let cold_us = t.elapsed().as_micros();
+        let rss_cache = rss_kib() - rss0;
+        let (_dir, state) = host();
+        let ctx = state.current_context().unwrap();
+        let installed = install_some(&state, 4);
+        seed(&state, &ctx);
+        let counters = [&KV_READS, &DECORATED, &KINDS, &MANIFEST_TO_JSON];
+        let snap = || counters.map(|c| c.load(Relaxed));
+        let delta = |a: [usize; 4], b: [usize; 4]| format!("kv_reads={} decorated={} kind_of={} manifest_to_json={}", b[0] - a[0], b[1] - a[1], b[2] - a[2], b[3] - a[3]);
+        let n = snap();
+        let got = prepared_entries(&state, &ctx, None).await.unwrap();
+        let catalog_work = delta(n, snap());
+        let bytes = serde_json::to_vec(&got).unwrap().len();
+        let n = snap();
+        let offered = list(&state, &ctx).await.unwrap()["updates"].as_array().map(Vec::len).unwrap_or(0);
+        let updates_work = delta(n, snap());
+        const N: usize = 200;
+        let mut cat = Vec::with_capacity(N);
+        for _ in 0..N {
+            let t = std::time::Instant::now();
+            prepared_entries(&state, &ctx, None).await.unwrap();
+            cat.push(t.elapsed().as_micros());
+        }
+        let mut upd = Vec::with_capacity(N);
+        for _ in 0..N {
+            let t = std::time::Instant::now();
+            list(&state, &ctx).await.unwrap();
+            upd.push(t.elapsed().as_micros());
+        }
+        let (cat_mean, upd_mean) = (cat.iter().sum::<u128>() / N as u128, upd.iter().sum::<u128>() / N as u128);
+        println!(
+            "BENCH listings={listings} entries={} installed={} offered={offered} bytes={bytes} cold_us={cold_us} cold_rss_kib={rss_cache} (local_prepared={entries_now})",
+            got.len(),
+            installed.len()
+        );
+        println!("BENCH catalog {catalog_work} median_us={} mean_us={cat_mean}", median_us(cat));
+        println!("BENCH updates {updates_work} median_us={} mean_us={upd_mean}", median_us(upd));
+    }
+
+    /// Golden: the batched decoration serialises byte for byte like decorating each entry with its own reads.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn batched_catalogue_is_byte_identical_to_per_entry_decoration() {
+        let (_dir, state) = host();
+        let ctx = state.current_context().unwrap();
+        seed(&state, &ctx);
+        let got = prepared_entries(&state, &ctx, None).await.unwrap();
+        let visible = apps::visible_apps(&state, &ctx).unwrap();
+        let suggestions = kv_read(&state, "core:suggestions", &ctx.workspace).unwrap().unwrap_or(json!([]));
+        let eff = policy::effective(&state, &ctx);
+        let want: Vec<Value> = local_entries()
+            .into_iter()
+            .chain(portal_entries(&state, &ctx, None).await)
+            .map(|v| {
+                let pid = v["packageId"].as_str().unwrap_or_default().to_string();
+                let suggested = suggestions.as_array().map(|a| a.iter().any(|x| x["packageId"] == pid)).unwrap_or(false);
+                decorate(&state, &eff, &visible, suggested, v)
+            })
+            .collect();
+        assert!(got.len() > 5);
+        assert_eq!(serde_json::to_string(&got).unwrap(), serde_json::to_string(&want).unwrap());
+    }
+
+    // ------------------------------------------------ the cached catalogue against the construction it replaced
+
+    /// The local entries as built before the cache (`local_entries` over `local_catalog()`'s typed rows), kept verbatim.
+    fn old_local_entries() -> Vec<Value> {
+        apps::parse_local_catalog()
+            .into_iter()
+            .map(|p| {
+                let l = p.listing;
+                let mut v = json!({
+                    "packageId": l.package_id,
+                    "version": l.version,
+                    "name": p.manifest.name,
+                    "publisher": p.manifest.publisher.name,
+                    "description": p.manifest.description,
+                    "icon": format!("/api/v1/apps/{}/icon", l.package_id),
+                    "category": p.manifest.category,
+                    "scopeKind": "public",
+                    "scopeId": null,
+                    "availability": "available",
+                    "sha256": l.sha256,
+                    "manifest": p.manifest,
+                    "source": "local",
+                });
+                if let Some(listing) = &p.library {
+                    v["listing"] = with_urls(&l.package_id, listing);
+                }
+                v
+            })
+            .collect()
+    }
+
+    /// `flatten_listing` as it was before the cache, verbatim.
+    fn old_flatten_listing(v: &mut Value) {
+        let manifest = v["manifest"].clone();
+        let l = v.get("listing").cloned().unwrap_or(Value::Null);
+        let obj = v.as_object_mut().expect("entry is an object");
+        obj.entry("kind").or_insert_with(|| json!(kind_of(&manifest)));
+        obj.entry("extends").or_insert_with(|| manifest["extends"].clone());
+        obj.insert("summary".into(), l["summary"].clone());
+        obj.insert("keywords".into(), if l["keywords"].is_array() { l["keywords"].clone() } else { json!([]) });
+        obj.insert("screenshots".into(), if l["screenshots"].is_array() { l["screenshots"].clone() } else { json!([]) });
+        obj.insert("whatsNew".into(), l["whatsNew"].clone());
+    }
+
+    /// The uncached decoration: every entry rebuilt, flattened the old way and decorated, local then portal.
+    fn uncached(state: &HostState, eff: &policy::Effective, visible: &[InstalledApp], suggestions: &Value, portal: &[Value]) -> Vec<Value> {
+        let known = Known::load(state);
+        old_local_entries()
+            .into_iter()
+            .chain(portal.iter().cloned())
+            .map(|mut v| {
+                let pid = v["packageId"].as_str().unwrap_or_default().to_string();
+                let suggested = suggestions.as_array().map(|a| a.iter().any(|x| x["packageId"] == pid)).unwrap_or(false);
+                old_flatten_listing(&mut v);
+                decorate_flat(state, eff, visible, suggested, v, &known)
+            })
+            .collect()
+    }
+
+    /// Portal-shaped entries the bundled catalogue never has: a mirror of an installed bundled app with a newer version (the
+    /// pin path), a partial manifest, a declared `kind: null`, a declared `extends`, a listing that is not an object, listing
+    /// fields of the wrong type, no manifest, no package id.
+    fn portal_fixtures(installed: &str) -> Vec<Value> {
+        let shot = json!({ "file": "a.png", "alt": "A", "surface": "pane" });
+        vec![
+            json!({ "packageId": installed, "version": "99.0.0", "sha256": "ab", "source": "portal:acct1", "whatsNew": "new",
+                    "manifest": { "id": installed, "views": [{ "slots": ["pane"] }] }, "listing": with_urls(installed, &json!({ "summary": "s", "screenshots": [shot] })) }),
+            json!({ "packageId": "com.acme.notes", "version": "1.0.0", "source": "portal:acct1", "manifest": { "name": "Notes", "webExtension": { "x": 1 } } }),
+            json!({ "packageId": "com.acme.kind", "version": "1.0.0", "source": "portal:acct1", "kind": null, "manifest": { "views": [{ "slots": ["pane"] }] } }),
+            json!({ "packageId": "com.acme.ext", "version": "1.0.0", "source": "portal:acct1", "extends": [{ "app": "x" }], "manifest": { "extends": [{ "app": "y" }] } }),
+            json!({ "packageId": "com.acme.text", "version": "1.0.0", "source": "portal:acct1", "listing": "text", "manifest": null }),
+            json!({ "packageId": "com.acme.types", "version": "1.0.0", "source": "portal:acct1", "listing": { "keywords": "a", "screenshots": { "x": 1 }, "summary": 3, "whatsNew": ["w"] } }),
+            json!({ "version": "1.0.0", "source": "portal:acct2", "manifest": { "engine": { "family": "chromium" } } }),
+        ]
+    }
+
+    /// Two decoration contexts over one host: the person's installs with an org pinning two of them, a portal and a
+    /// suggestion; and no installs, no org, another suggestion.
+    fn two_contexts(state: &HostState, ctx: &Context, ids: &[String]) -> [(policy::Effective, Vec<InstalledApp>, Value); 2] {
+        let local = local_prepared();
+        let version = |id: &str| local.iter().find(|e| e["packageId"] == id).unwrap()["version"].clone();
+        let mut areas = Map::new();
+        areas.insert("apps".into(), json!({ "pins": [format!("{}@99.0.0", ids[1]), format!("{}@{}", ids[0], version(&ids[0]).as_str().unwrap())] }));
+        let pinned = policy::Effective { org: Some("o1".into()), account: Some("a1".into()), role: Some("member".into()), fetched_at: Some(1), areas };
+        let visible = apps::visible_apps(state, ctx).unwrap();
+        [(pinned, visible, json!([{ "packageId": ids[2] }])), (policy::Effective::default(), Vec::new(), json!([{ "packageId": ids[3] }]))]
+    }
+
+    /// Golden (audit test a, b): the cached entries decorated per request serialise byte for byte like the uncached build, in two
+    /// contexts with different installs, pins, policies and suggestions, decorated alternately from the same cache.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn cached_catalogue_is_byte_identical_to_the_uncached_build_in_every_context() {
+        let (_dir, state) = host();
+        let ctx = state.current_context().unwrap();
+        let ids = install_some(&state, 4);
+        assert_eq!(ids.len(), 4);
+        seed(&state, &ctx);
+        let portal = portal_fixtures(&ids[1]);
+        let contexts = two_contexts(&state, &ctx, &ids);
+        let cache_before = serde_json::to_string(local_prepared()).unwrap();
+        let mut seen = Vec::new();
+        for (eff, visible, suggestions) in [&contexts[0], &contexts[1], &contexts[0], &contexts[1]] {
+            let got = decorate_entries(&state, eff, visible, suggestions, local_prepared(), portal.clone(), &Want::All);
+            let want = uncached(&state, eff, visible, suggestions, &portal);
+            assert_eq!(got.len(), local_prepared().len() + portal.len());
+            assert_eq!(serde_json::to_string(&got).unwrap(), serde_json::to_string(&want).unwrap());
+            seen.push(serde_json::to_string(&got).unwrap());
+        }
+        assert_ne!(seen[0], seen[1], "the contexts decorate differently");
+        assert_eq!((&seen[0], &seen[1]), (&seen[2], &seen[3]), "no context bleeds into the next");
+        assert_eq!(serde_json::to_string(local_prepared()).unwrap(), cache_before, "decoration never writes to the cache");
+        let first = decorate_entries(&state, &contexts[0].0, &contexts[0].1, &contexts[0].2, local_prepared(), portal.clone(), &Want::All);
+        let by_id = |id: &str| first.iter().find(|e| e["packageId"] == id && e["source"] == "local").unwrap().clone();
+        assert_eq!((by_id(&ids[0])["updateAvailable"].clone(), by_id(&ids[0])["installedVersion"].clone()), (json!(true), json!("0.0.1")));
+        assert_eq!(by_id(&ids[1])["pinned"], json!("99.0.0"));
+        assert_eq!(first.iter().filter(|e| e["installed"] == json!(true)).count(), 4 + 1, "four bundled installs and their portal mirror");
+        // The whole path, portal half included (no account here): what `/catalog` serves is the uncached build.
+        let (eff, visible) = (policy::effective(&state, &ctx), apps::visible_apps(&state, &ctx).unwrap());
+        let suggestions = kv_read(&state, "core:suggestions", &ctx.workspace).unwrap().unwrap_or(json!([]));
+        let served = prepared_entries(&state, &ctx, None).await.unwrap();
+        assert_eq!(serde_json::to_string(&served).unwrap(), serde_json::to_string(&uncached(&state, &eff, &visible, &suggestions, &[])).unwrap());
+    }
+
+    /// Audit test c: the `Installed` and `Id` filters keep exactly what the unfiltered list keeps after the callers' own filters
+    /// (`offers` for `/updates` and `auto_tick`, the app's entries for an update).
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn installed_and_id_filters_match_the_unfiltered_catalogue() {
+        let (_dir, state) = host();
+        let ctx = state.current_context().unwrap();
+        let ids = install_some(&state, 4);
+        seed(&state, &ctx);
+        let portal = portal_fixtures(&ids[1]);
+        for (eff, visible, suggestions) in &two_contexts(&state, &ctx, &ids) {
+            let run = |want: &Want| decorate_entries(&state, eff, visible, suggestions, local_prepared(), portal.clone(), want);
+            let all = run(&Want::All);
+            let installed = run(&Want::Installed);
+            let want: Vec<&Value> = all.iter().filter(|e| e["installed"] == json!(true)).collect();
+            assert_eq!(installed.iter().collect::<Vec<_>>(), want);
+            assert_eq!(offers_seen(&installed, &Value::Null), offers_seen(&all, &Value::Null));
+            for id in ids.iter().map(String::as_str).chain(["com.acme.notes", "nope", ""]) {
+                let one = run(&Want::Id(id.to_string()));
+                assert_eq!(one.iter().collect::<Vec<_>>(), all.iter().filter(|e| e["packageId"] == json!(id)).collect::<Vec<_>>(), "{id}");
+            }
+        }
+        let all = prepared_entries(&state, &ctx, None).await.unwrap();
+        let installed = prepared(&state, &ctx, None, Want::Installed).await.unwrap();
+        assert_eq!(installed.iter().collect::<Vec<_>>(), all.iter().filter(|e| e["installed"] == json!(true)).collect::<Vec<_>>());
+        assert_eq!(offers_seen(&installed, &Value::Null).len(), 1);
+    }
+
+    /// The new `flatten_listing` writes what the old one wrote, for every entry shape, and adds nothing when re-run on a
+    /// cached entry.
+    #[test]
+    fn flatten_listing_matches_the_old_one_for_every_shape() {
+        let mut shapes = portal_fixtures("dev.mini.agent");
+        shapes.extend([json!({}), json!({ "manifest": { "extends": [{ "app": "a" }] } }), json!({ "kind": "app", "extends": null })]);
+        shapes.extend(old_local_entries());
+        for v in shapes {
+            let (mut old, mut new) = (v.clone(), v.clone());
+            old_flatten_listing(&mut old);
+            flatten_listing(&mut new);
+            assert_eq!(serde_json::to_string(&new).unwrap(), serde_json::to_string(&old).unwrap(), "{v}");
+            assert_eq!(new.get("manifest").is_some(), v.get("manifest").is_some(), "reading the manifest inserts nothing");
+        }
+        for e in local_prepared() {
+            let mut again = e.clone();
+            flatten_listing(&mut again);
+            assert_eq!(&again, e);
+        }
+    }
+
+    /// The cache holds nothing about installs: an install, an update and an uninstall each show on the very next request.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn installs_updates_and_uninstalls_show_on_the_next_request() {
+        let (_dir, state) = host();
+        let ctx = state.current_context().unwrap();
+        let user = Scope { kind: mini_contract::ScopeKind::User, id: None };
+        let state_of = |es: Vec<Value>, id: &str| {
+            let e = es.into_iter().find(|e| e["packageId"] == id).unwrap();
+            (e["installed"].clone(), e["installedVersion"].clone(), e["updateAvailable"].clone())
+        };
+        let offered = |v: Value| v["updates"].as_array().unwrap().iter().map(|u| u["appId"].clone()).collect::<Vec<_>>();
+        let first = local_prepared()[0]["packageId"].as_str().unwrap().to_string();
+        assert_eq!(state_of(prepared_entries(&state, &ctx, None).await.unwrap(), &first).0, json!(false));
+        let id = install_some(&state, 1).remove(0);
+        let current = local_prepared().iter().find(|e| e["packageId"] == id.as_str()).unwrap()["version"].clone();
+        assert_eq!(state_of(prepared_entries(&state, &ctx, None).await.unwrap(), &id), (json!(true), json!("0.0.1"), json!(true)));
+        assert_eq!(offered(list(&state, &ctx).await.unwrap()), vec![json!(id)]);
+        let mut app = state.store.app_get(&id, &user).unwrap().unwrap();
+        app.version = current.as_str().unwrap().into();
+        app.manifest.version = app.version.clone();
+        state.store.app_upsert(&app).unwrap();
+        assert_eq!(state_of(prepared_entries(&state, &ctx, None).await.unwrap(), &id), (json!(true), current, json!(false)));
+        assert!(offered(list(&state, &ctx).await.unwrap()).is_empty());
+        apps::uninstall(&state, &id, &user, true).unwrap();
+        assert_eq!(state_of(prepared_entries(&state, &ctx, None).await.unwrap(), &id), (json!(false), Value::Null, json!(false)));
+        assert!(offered(list(&state, &ctx).await.unwrap()).is_empty());
+    }
+
+    /// Golden: one pass of `offers_recorded` gives what `offers`, `record_seen`, `offers` again gave, and writes the same map.
+    #[test]
+    fn offers_recorded_matches_offers_twice() {
+        let entry = |id: &str, v: &str| {
+            json!({ "packageId": id, "name": id, "kind": "app", "installed": true, "updateAvailable": true, "version": v,
+                    "installedVersion": "1.0.0", "source": "local", "sha256": format!("h{v}"), "permissionsAdded": [],
+                    "whatsNew": null, "updatePolicy": { "value": "click" }, "pinned": null, "updateError": null })
+        };
+        let mut entries = vec![entry("a", "1.1.0"), entry("a", "1.2.0"), entry("b", "2.0.0"), entry("c", "3.0.0")];
+        entries.push(json!({ "packageId": "d", "installed": false, "updateAvailable": true, "version": "9.0.0" }));
+        let seen = json!({ "b": { "version": "2.0.0", "sha256": "h2.0.0", "at": 7 }, "c": { "version": "2.9.0", "sha256": "x", "at": 8 },
+                           "gone": { "version": "1", "sha256": "y", "at": 9 } });
+        let ((_d1, old), (_d2, new)) = (host(), host());
+        for s in [&old, &new] {
+            s.store.kv_set(SEEN_NS, "all", &seen).unwrap();
+        }
+        let eff = policy::effective(&old, &old.current_context().unwrap());
+        let first = offers(&old, &eff, &entries);
+        record_seen(&old, &first, 100);
+        let want = offers(&old, &eff, &entries);
+        let (got, map) = offers_recorded(&new, &entries, 100);
+        assert_eq!(serde_json::to_string(&got).unwrap(), serde_json::to_string(&want).unwrap());
+        let stored = |s: &HostState| kv_read(s, SEEN_NS, "all").unwrap().unwrap();
+        assert_eq!(stored(&new), stored(&old));
+        assert_eq!(map, stored(&new));
+        assert_eq!(got.len(), 3);
+        assert_eq!(got[0]["version"], json!("1.2.0"));
+        assert_eq!(got[1]["firstSeenAt"], json!(7));
+        assert_eq!(got[2]["firstSeenAt"], json!(100));
+    }
 
     #[test]
     fn added_permissions_are_new_capabilities_and_wider_limits() {

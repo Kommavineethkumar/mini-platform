@@ -385,6 +385,26 @@ impl Answer {
     }
 }
 
+/// `watch {id, ms}`: the lease in milliseconds, capped at `WATCH_MAX` (0 stops watching).
+pub fn parse_watch(a: &Value) -> MiniResult<u64> {
+    let ms = a.get("ms").and_then(Value::as_u64).ok_or_else(|| err::bad_args("ms must be a whole number of milliseconds (0 stops watching)."))?;
+    Ok(ms.min(crate::engines::autostate::WATCH_MAX.as_millis() as u64))
+}
+
+/// The binding payload of a `watch` notice: one fixed letter, so a notice carries nothing from the page.
+pub const WATCH_NOTICE: &str = "d";
+
+/// Run in the page agent's isolated world (idempotent): forward the agent's `watch` event `event` to the binding
+/// `bind` as a [`WATCH_NOTICE`]. The binding exists only in that world, and the listener reads it at call time, so a
+/// world made before the binding was added still forwards once it is. Both names are JSON-quoted into the script.
+pub fn watch_forwarder_js(bind: &str, event: &str) -> String {
+    let (b, e, n) = (json!(bind), json!(event), json!(WATCH_NOTICE));
+    format!(
+        "(function(){{var g=globalThis,e={e},b={b},k=e+\"_f\";if(g[k])return;try{{Object.defineProperty(g,k,{{value:true}});}}catch(x){{return;}}\
+g.addEventListener(e,function(){{var f=g[b];if(typeof f===\"function\")try{{f({n});}}catch(x){{}}}});}})()"
+    )
+}
+
 /// Overlay arguments normalised for `__miniAutomation.overlay`.
 pub fn parse_overlay(a: &Value) -> MiniResult<Value> {
     let mut o = Map::new();
@@ -505,5 +525,24 @@ mod tests {
         assert_eq!(Target::parse(&json!({ "point": { "x": 1, "y": 2 } }), "t").unwrap(), Some(Target::Point(Point { x: 1.0, y: 2.0 })));
         assert!(Target::parse(&json!({ "ref": "a", "point": { "x": 1, "y": 2 } }), "t").is_err());
         assert_eq!(Target::parse(&json!({}), "t").unwrap(), None);
+    }
+
+    #[test]
+    fn watch_args_are_capped() {
+        assert_eq!(parse_watch(&json!({ "ms": 0 })).unwrap(), 0);
+        assert_eq!(parse_watch(&json!({ "ms": 5000 })).unwrap(), 5000);
+        assert_eq!(parse_watch(&json!({ "ms": 10_000_000 })).unwrap(), 120_000);
+        assert!(parse_watch(&json!({ "ms": -1 })).is_err());
+        assert!(parse_watch(&json!({ "ms": 1.5 })).is_err());
+        assert!(parse_watch(&json!({})).is_err());
+    }
+
+    #[test]
+    fn the_watch_forwarder_quotes_its_names_and_sends_only_the_fixed_notice() {
+        let js = watch_forwarder_js("__mw_x", "evt\"});alert(1);//");
+        assert!(js.contains("b=\"__mw_x\""));
+        assert!(js.contains(r#"e="evt\"});alert(1);//""#), "the event name is JSON-quoted: {js}");
+        assert!(js.contains("f(\"d\")") && WATCH_NOTICE == "d");
+        assert!(js.contains("defineProperty"), "installed once per world");
     }
 }

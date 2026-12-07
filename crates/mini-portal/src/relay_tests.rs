@@ -3,10 +3,15 @@ use super::*;
 mod common;
 
 fn session(scope: AccessScope) -> Arc<RelaySession> {
+    owned_session("test", "test", scope)
+}
+/// A session `id` counted against `owner`, live for a minute.
+fn owned_session(id: &str, owner: &str, scope: AccessScope) -> Arc<RelaySession> {
     let now = now_ms();
     let (updates, _) = broadcast::channel(64);
     Arc::new(RelaySession {
-        id: "test".into(),
+        id: id.into(),
+        owner: owner.into(),
         inner: Mutex::new(SessionInner {
             host_secret_hash: sha256_hex(b"host"),
             pair_code_hash: sha256_hex(b"code"),
@@ -39,6 +44,38 @@ fn session(scope: AccessScope) -> Arc<RelaySession> {
         host_notify: Notify::new(),
         updates,
     })
+}
+/// One caller used to be able to take every session slot of the portal; the portal-wide refusal was a 409.
+#[test]
+fn session_creation_is_capped_per_caller_and_portal_wide_and_expired_sessions_do_not_count() {
+    let hub = RelayHub::default();
+    let now = now_ms();
+    let add = |id: &str, owner: &str, max_total: usize, max_owner: usize| {
+        hub.admit(owned_session(id, owner, AccessScope::Full), now, max_total, max_owner)
+    };
+    let live = || hub.sessions.lock().unwrap().len();
+    let refusal = |e: ApiError| (e.0.code, e.0.detail.as_ref().and_then(|d| d["retryAfterMs"].as_i64()).unwrap());
+    // A caller's own cap: the third is refused, another caller is not.
+    assert!(add("a1", "user:a", 10, 2).is_ok());
+    assert!(add("a2", "user:a", 10, 2).is_ok());
+    let (code, retry) = refusal(add("a3", "user:a", 10, 2).unwrap_err());
+    assert_eq!(code, ErrorCode::RateLimited);
+    assert!((1_000..=60_000).contains(&retry), "until the caller's first session expires: {retry}");
+    assert!(add("b1", "addr:203.0.113.7", 10, 2).is_ok());
+    assert_eq!(live(), 3, "a refused session is not kept");
+    // The portal's cap, whoever asks.
+    let (code, _) = refusal(add("c1", "user:c", 3, 2).unwrap_err());
+    assert_eq!(code, ErrorCode::RateLimited);
+    assert_eq!(ApiError(MiniError::new(code, "x")).into_response().status(), StatusCode::TOO_MANY_REQUESTS);
+    // An expired session and an ended one are swept before the count: both of the caller's slots are free again.
+    hub.sessions.lock().unwrap()["a1"].inner.lock().unwrap().expires_at = now - 1;
+    hub.sessions.lock().unwrap()["a2"].inner.lock().unwrap().closed = true;
+    assert!(add("a3", "user:a", 3, 2).is_ok());
+    assert!(add("a4", "user:a", 3, 2).is_ok());
+    assert!(add("a5", "user:a", 10, 2).is_err());
+    let mut ids: Vec<String> = hub.sessions.lock().unwrap().keys().cloned().collect();
+    ids.sort();
+    assert_eq!(ids, ["a3", "a4", "b1"]);
 }
 #[test]
 fn scoped_snapshots_hide_unselected_apps_and_host_health_is_independent() {

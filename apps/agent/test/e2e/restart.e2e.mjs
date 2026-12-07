@@ -8,12 +8,12 @@
 //   approval-*     the host is killed while the action waits for approval. Reopening the chat restarts nothing; an
 //                  explicit Resume keeps the run id and asks about the dispatched action; Retry waits on the original
 //                  approval (no second card), which is then allowed (runs once) or denied (never runs).
+//   approval-discard   the interrupted run is discarded while its approval is still unanswered; no call runs.
 //   dispatch-*     the host is killed after the fixture ran but before its outcome came back. Reopening restarts
 //                  nothing; Resume asks about the unknown outcome; "Mark done" settles it without running it again,
 //                  Discard stops the run without running it again.
 // SCENARIOS=normal,dispatch-done picks a subset. KEEP=1 keeps the profile for inspection.
 import { spawn, execFileSync } from "node:child_process";
-import { createServer } from "node:http";
 import { createServer as createNetServer } from "node:net";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -25,10 +25,9 @@ import { startMockModel } from "./mock-model.mjs";
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../../../..");
 const { chromium } = createRequire(root + "/package.json")("playwright-core");
-const agentVersion = JSON.parse(readFileSync(resolve(root, "apps/agent/dist/manifest.json"), "utf8")).version;
-const bin = process.env.MINI_HOST_BIN || resolve(root, "target/debug/mini");
+const bin = process.env.MINI_HOST_BIN || process.env.MINI_E2E_BINARY || resolve(root, "target/debug/mini");
 const CHROME = process.env.CHROME || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
-const ALL = ["normal", "approval-allow", "approval-deny", "dispatch-done", "dispatch-discard"];
+const ALL = ["normal", "approval-allow", "approval-deny", "dispatch-done", "dispatch-discard", "approval-discard"];
 const scenarios = process.env.SCENARIOS ? process.env.SCENARIOS.split(",") : ALL;
 const ACTION = "mcp.fixture.bump";
 // The Agent treats a run whose owner has not written a heartbeat for 30 s (OWNER_TIMEOUT_MS) as interrupted.
@@ -62,8 +61,8 @@ const port = await new Promise((r) => {
   });
 });
 const host = `http://127.0.0.1:${port}`;
-let proc, browser, page, frame, server, model;
-let shellToken, appToken, workspace;
+let proc, browser, page, frame, model;
+let shellToken, appToken;
 const results = [];
 let current; // the scenario in progress, for the failure dump
 
@@ -115,8 +114,19 @@ async function openUi() {
   browser = await chromium.launch({ executablePath: CHROME, args: ["--no-sandbox"] });
   page = await browser.newPage({ viewport: { width: 1300, height: 900 } });
   page.on("pageerror", (e) => log("PAGEERROR", String(e)));
-  await page.goto("http://127.0.0.1:" + server.address().port);
-  frame = page.frameLocator("#f");
+  // Serve the packaged Agent through the actual shell, which owns its embedded page and SDK initialization.
+  await page.goto(host);
+  await page.getByRole("complementary", { name: "Sidebar" }).waitFor({ timeout: 15_000 });
+  const agentFrame = () => page.frames().filter((f) => f !== page.mainFrame() && !f.isDetached() && f.url().includes("/apps/dev.mini.agent/")).at(-1);
+  if (!agentFrame()) {
+    const fav = page.getByRole("toolbar", { name: "Favourites and apps" }).getByRole("button", { name: "Agent", exact: true });
+    if (await fav.count()) await fav.click();
+    else {
+      await page.getByRole("button", { name: /All apps/ }).first().click();
+      await page.getByRole("dialog").getByRole("button", { name: "Agent", exact: true }).first().click();
+    }
+  }
+  frame = await until("Agent frame", agentFrame);
   // The composer renders before the model list loads; a message sent then is refused ("Add a model ... first").
   await frame.locator("#ag-input:not([placeholder^='Add a model'])").waitFor({ timeout: 15_000 });
 }
@@ -143,7 +153,15 @@ async function newChat(prompt) {
 }
 const runOf = (runId) => kv("run:" + runId);
 const convOf = (convId) => kv("conv:" + convId);
-const bumpStep = (run) => run?.steps?.find((s) => s.type === "tool" && (s.action === ACTION || s.tool === ACTION || s.name === "mcp__fixture__bump"));
+const bumpStep = (run) => run?.steps?.findLast((s) => s.kind === "tool" && s.action === ACTION);
+async function receipt(s, toolUseId) {
+  const conv = await convOf(s.convId);
+  const matches = (conv?.history ?? []).flatMap((m) => Array.isArray(m.content) ? m.content : [])
+    .filter((block) => block.type === "tool_result" && block.toolUseId === toolUseId);
+  assert(matches.length === 1, `${s.name}: expected one durable result for the original tool call, saw ${matches.length}`);
+  const result = matches[0];
+  return { isError: !!result.isError, text: typeof result.content === "string" ? result.content : result.content.filter((block) => block.type === "text").map((block) => block.text).join("\n") };
+}
 
 async function decide(req, decision, extra = {}) {
   await api("POST", `/requests/${req.id}/decide`, { decision, ...extra });
@@ -191,6 +209,26 @@ async function resumeInUi(s) {
   await frame.locator(".run-stopped").getByRole("button", { name: "Resume", exact: true }).click({ timeout: 10_000 });
 }
 
+async function discardInUi(s, start, expected) {
+  const conv = await convOf(s.convId);
+  await frame.getByText(conv.title ?? s.prompt).first().click();
+  const callsBefore = model.calls.length;
+  await frame.locator(".run-stopped").getByRole("button", { name: "Discard", exact: true }).click({ timeout: 10_000 });
+  const stopped = await until("discarded run", async () => {
+    const r = await runOf(s.runId);
+    return r?.status === "stopped" ? r : undefined;
+  });
+  await sleep(1500);
+  assert(stopped.id === s.runId && stopped.reason === "discarded", `${s.name}: missing durable discard state`);
+  const step = bumpStep(stopped);
+  assert(step?.status === "stopped", `${s.name}: discarded action still looks ${step?.status}`);
+  assert(expected === 0 ? /check the original approval/i.test(step.error ?? "") : /outcome is unknown/i.test(step.error ?? ""),
+    `${s.name}: discarded action lacked the correct evidence warning`);
+  assert(model.calls.length === callsBefore, `${s.name}: discard called the model`);
+  assert(invocations() === start + expected, `${s.name}: unexpected invocation after discard (${invocations() - start})`);
+  return { ...s, status: stopped.status, invocations: invocations() - start, step: bumpStep(stopped)?.status };
+}
+
 async function scenario(name) {
   const s = { name, prompt: `Bump the counter (${name})` };
   const start = invocations();
@@ -201,12 +239,14 @@ async function scenario(name) {
   current = s;
   Object.assign(s, await newChat(s.prompt));
   log(name, "run", s.runId, "conversation", s.convId);
-  const req = await until("approval request", async () => (await actionRequests("pending"))[0]);
+  const req = await until("approval request", async () => (await actionRequests("pending")).find((r) => r.task === s.runId));
   const waiting = await until("waiting run", async () => {
     const r = await runOf(s.runId);
     return r?.status === "waiting" ? r : undefined;
   });
   assert(invocations() === start, `${name}: the action ran before approval`);
+  const attempted = waiting.resume?.pendingTools?.find((t) => t.action === ACTION);
+  assert(attempted?.toolUseId && !attempted.result, `${name}: expected a durable unresolved action`);
   log(name, "waiting for approval", req.id, "pending tools", JSON.stringify(waiting.resume?.pendingTools?.map((t) => t.state)));
 
   if (name === "normal") {
@@ -217,6 +257,8 @@ async function scenario(name) {
     }, 30_000);
     assert(invocations() === start + 1, `${name}: expected one invocation, saw ${invocations() - start}`);
     assert(!done.resume?.pendingTools?.length, `${name}: tool still pending`);
+    const result = await receipt(s, attempted.toolUseId);
+    assert(!result.isError && /Counter bumped/.test(result.text), `${name}: durable success receipt missing`);
     return { ...s, status: done.status, invocations: invocations() - start, step: bumpStep(done)?.status };
   }
 
@@ -226,6 +268,7 @@ async function scenario(name) {
     const run = await reopen(s);
     const stale = (await actionRequests()).find((q) => q.id === req.id);
     log(name, "original request after restart:", stale?.status);
+    if (name === "approval-discard") return await discardInUi(s, start, 0);
     await resumeInUi(s);
     const q = await recoveryQuestion();
     log(name, "recovery question", q.id, JSON.stringify(q.detail?.choices?.map((c) => c.id) ?? q.choices));
@@ -252,6 +295,10 @@ async function scenario(name) {
     const left = (await actionRequests("pending")).filter((q) => q.task === s.runId);
     assert(left.length === 0, `${name}: ${left.length} approval(s) still waiting after the run finished`);
     assert(done.status === "done", `${name}: final status ${done.status}`);
+    const result = await receipt(s, attempted.toolUseId);
+    assert(name === "approval-deny"
+      ? result.isError && /Denied/.test(result.text)
+      : !result.isError && /Counter bumped/.test(result.text), `${name}: durable result does not match the approval decision`);
     return { ...s, status: done.status, invocations: invocations() - start, step: bumpStep(done)?.status, generation: done.resume?.generation };
   }
 
@@ -266,17 +313,7 @@ async function scenario(name) {
   const run = await reopen(s);
   assert(run.resume.pendingTools?.some((t) => t.state === "dispatched" && !t.result), `${name}: no dispatched tool without a result`);
   if (name === "dispatch-discard") {
-    const conv = await convOf(s.convId);
-    await frame.getByText(conv.title ?? s.prompt).first().click();
-    await frame.locator(".run-stopped").getByRole("button", { name: "Discard", exact: true }).click({ timeout: 10_000 });
-    const stopped = await until("discarded run", async () => {
-      const r = await runOf(s.runId);
-      return r?.status !== "interrupted" ? r : undefined;
-    });
-    await sleep(1500);
-    assert(invocations() === start + 1, `${name}: discard ran the action again (${invocations() - start})`);
-    assert(stopped.status === "stopped", `${name}: final status ${stopped.status}`);
-    return { ...s, status: stopped.status, invocations: invocations() - start, step: bumpStep(stopped)?.status };
+    return await discardInUi(s, start, 1);
   }
   await resumeInUi(s);
   const q = await recoveryQuestion();
@@ -291,8 +328,10 @@ async function scenario(name) {
   }, 30_000);
   await sleep(1500);
   assert(invocations() === start + 1, `${name}: the action ran again (${invocations() - start})`);
-  assert((await actionRequests("pending")).length === 0, `${name}: a new approval was raised`);
+  assert(!(await actionRequests("pending")).some((r) => r.task === s.runId), `${name}: a new approval was raised`);
   assert(done.status === "done", `${name}: final status ${done.status}`);
+  const result = await receipt(s, attempted.toolUseId);
+  assert(!result.isError && /Outcome unknown.*marked it done.*do not repeat/i.test(result.text), `${name}: durable result did not distinguish human confirmation from a host receipt`);
   return { ...s, status: done.status, invocations: invocations() - start, step: bumpStep(done)?.status, generation: done.resume?.generation };
 }
 
@@ -311,14 +350,6 @@ try {
   await api("POST", "/models/providers", { id: "mock", kind: "openai_compatible", baseUrl: `http://127.0.0.1:${model.port}/v1`, models: ["mock-agent-1"], default: true });
   await api("PUT", "/mcp/servers/fixture", { command: process.execPath, args: [join(here, "counter-mcp.mjs"), countFile, holdFile], sideEffect: "local" });
   await api("POST", "/mcp/servers/fixture/start"); // the person's consent to this exact configuration
-  workspace = (await api("GET", "/contexts")).active.workspace;
-  server = createServer((req, res) => {
-    res.writeHead(200, { "content-type": "text/html" });
-    res.end(
-      `<!doctype html><iframe id="f" style="width:1200px;height:850px" sandbox="allow-scripts allow-forms allow-modals" src="${host}/apps/dev.mini.agent/${agentVersion}/ui/index.html?view=main&instance=test"></iframe><script>addEventListener('message',e=>{let m=e.data;if(m?.mini===1&&m.type==='hello')e.source.postMessage({mini:1,type:'init',re:m.id,hostUrl:${JSON.stringify(host)},token:${JSON.stringify(appToken)},app:{id:'dev.mini.agent',version:${JSON.stringify(agentVersion)}},view:{id:'main',instance:'test',slot:'pane'},context:{workspace:${JSON.stringify(workspace)}},theme:'light',settings:{}},'*')})</script>`,
-    );
-  });
-  await new Promise((r) => server.listen(0, "127.0.0.1", r));
   for (const name of scenarios) {
     const res = await scenario(name);
     results.push(res);
@@ -341,7 +372,6 @@ try {
     proc.kill("SIGTERM");
     await proc.exited;
   }
-  server?.close();
   model?.server.close();
   if (process.env.KEEP || failed) log("kept", work);
   else rmSync(work, { recursive: true, force: true });

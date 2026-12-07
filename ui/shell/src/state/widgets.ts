@@ -15,6 +15,7 @@ import {
   addSidebarWidget, addTopbarWidget, instanceKey, moveSidebarWidget, parseSidebarWidgets, parseTopbarWidgets, removeSidebarWidget, serializeSidebarWidgets, setSidebarWidgetStyle,
   SIDEBAR_WIDGETS_KEY, SIDEBAR_WIDGETS_MAX, TOPBAR_WIDGETS_KEY, TOPBAR_WIDGETS_MAX, teamLayoutRef, type GalleryWidget, type SidebarWidget, type Target,
 } from "./widgetsModel";
+import { visibleInterval } from "./visibleInterval";
 
 export const DASHBOARD_APP = "dev.mini.dashboard";
 
@@ -292,7 +293,8 @@ export function wireWidgets(): void {
     // The lists are read untracked: this effect runs when the shell, the workspace or the app list changes, never because a list did.
     untracked(() => { void loadSidebarWidgets(); });
   });
-  setInterval(() => { widgetNow.value = Date.now(); }, 30_000);
+  // Nobody reads "Updated 14 min ago" in a hidden window: the clock stops, and moves at once on show if it is behind.
+  visibleInterval(() => { widgetNow.value = Date.now(); }, 30_000);
 }
 
 export { appById };

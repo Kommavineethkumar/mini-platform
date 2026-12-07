@@ -1,13 +1,25 @@
 // Dynamic native macOS `<App>` menu synchronization and command dispatch (Item 12).
-import type { ActionInfo, InstalledApp } from "@mini/types";
-import { api, explain } from "../api/client";
+import { computed } from "@preact/signals";
+import type { ActionInfo } from "@mini/types";
+import { api, explain, type ShellApp } from "../api/client";
 import type { ViewItem } from "./layout";
-import { closeView, focused, openCore, paletteOpen, paletteSeed, tearOff, toast } from "./store";
+import { appById, closeView, focused, openCore, paletteOpen, paletteSeed, tearOff, toast } from "./store";
 import { openLauncher } from "./launcher";
 import { syncNativeAppMenu, type NativeAppMenuItem } from "./desktopBridge";
 import { notifyView } from "../frame/appCommand";
 
 const MAX_APP_ACTIONS = 8;
+
+/**
+ * The installed apps' actions as `GET /actions` lists them (each enabled app's, in manifest order), read from the slim
+ * app rows the shell already holds: the menu needs only `id`, `title` and `input.required`, so it never downloads every
+ * action's schemas. One row per app id (`appById`, the row the menu is titled from), so an older host's extra per-scope
+ * rows never list an action twice. MCP tools are left out: no app row carries them and the menu lists only the focused
+ * app's actions.
+ */
+export const shellAppActions = computed<ActionInfo[]>(() =>
+  [...appById.value.values()].flatMap((a) => (a.enabled ? (a.manifest.actions ?? []).map((d) => ({ ...d, appId: a.id, appName: a.manifest.name })) : [])),
+);
 
 const BROWSER_MENU_ITEMS: NativeAppMenuItem[] = [
   { id: "browser.newTab", label: "New Tab", shortcut: "t" },
@@ -35,7 +47,7 @@ const BROWSER_MENU_ITEMS: NativeAppMenuItem[] = [
 
 export function buildNativeAppMenu(
   f: ViewItem | null | undefined,
-  app: InstalledApp | undefined,
+  app: ShellApp | undefined,
   actions: readonly ActionInfo[],
 ): { title: string; items: NativeAppMenuItem[] } {
   if (!f || f.appId === "core" || !app) {
@@ -68,7 +80,7 @@ export function buildNativeAppMenu(
 
 export function pushFocusedAppMenu(
   f: ViewItem | null | undefined,
-  app: InstalledApp | undefined,
+  app: ShellApp | undefined,
   actions: readonly ActionInfo[],
 ) {
   const { title, items } = buildNativeAppMenu(f, app, actions);

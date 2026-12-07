@@ -37,12 +37,14 @@ export function App() {
   const [panel, setPanel] = useState<Panel>(params.recipeId ? { kind: "detail", id: params.recipeId, inputs: params.inputs } : params.conversationId ? { kind: "heartbeat", ...botPreset({ ...params, conversationId: params.conversationId }) } : { kind: "none" });
   const [pendingBot, setPendingBot] = useState<BotPreset | null>(null);
   const [open, setOpen] = useState<string | null>(params.routineId ?? null);
-  const [width, setWidth] = useState(9999);
+  const [compact, setCompact] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
-  const compact = width < 640;
 
   useEffect(() => {
-    const ro = new ResizeObserver(([e]) => setWidth(e!.contentRect.width));
+    const ro = new ResizeObserver(([e]) => {
+      const next = e!.contentRect.width < 640;
+      setCompact((prev) => (prev === next ? prev : next));
+    });
     if (rootRef.current) ro.observe(rootRef.current);
     const off = mini.on("command", (c) => {
       const args = (c?.args ?? {}) as Params & { params?: Params };
@@ -69,7 +71,17 @@ export function App() {
   }, []);
 
   // The device's time zone is kept so routines made without one (by the agent, the CLI) still fire at local times.
-  useEffect(() => { void mini.kv.set(KEY.device, { tzOffsetMinutes: deviceTzOffset(), ...(deviceZone() ? { timeZone: deviceZone() } : {}), at: Date.now() }).catch(() => {}); }, []);
+  useEffect(() => {
+    const tzOffsetMinutes = deviceTzOffset();
+    const timeZone = deviceZone();
+    void mini.kv.get<{ tzOffsetMinutes?: number; timeZone?: string }>(KEY.device)
+      .catch(() => null)
+      .then((cur) => {
+        if (cur && cur.tzOffsetMinutes === tzOffsetMinutes && (cur.timeZone ?? undefined) === timeZone) return;
+        return mini.kv.set(KEY.device, { tzOffsetMinutes, ...(timeZone ? { timeZone } : {}), at: Date.now() });
+      })
+      .catch(() => {});
+  }, []);
 
   const routinesByRecipe = useMemo(() => {
     const m = new Map<string, RoutineRow[]>();

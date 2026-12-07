@@ -253,30 +253,67 @@ pub fn wake(tx: &mut dyn Tx, org_id: &str, now: i64) -> MiniResult<Value> {
     let (mut created, mut rerouted) = (Vec::new(), Vec::new());
     for d in tx.esc_due(org_id, now)? {
         let Some(wo) = tx.esc_work_order(org_id, &d.work_order_id)? else { continue };
-        if d.escalated_at.is_none() {
-            let r = choose(tx, &wo, &d.kind);
-            if tx.esc_escalate(&d.id, r.user.as_deref(), r.role, r.reason, now)? {
-                audit(tx, Some(org_id), None, "escalation.created", "blocked_decision", &d.id,
-                    json!({"workOrderId": d.work_order_id, "kind": d.kind, "deadlineAt": d.deadline_at,
-                           "routedTo": r.user, "role": r.role, "reason": r.reason, "requesterWorkspaceId": wo.requester_ws, "deciderWorkspaceId": wo.decider_ws}))?;
-                created.push(d.id.clone());
+        let Some(next) = next_move(tx, &d, &wo) else { continue };
+        match next {
+            Move::Create(r) => {
+                if tx.esc_escalate(&d.id, r.user.as_deref(), r.role, r.reason, now)? {
+                    audit(tx, Some(org_id), None, "escalation.created", "blocked_decision", &d.id,
+                        json!({"workOrderId": d.work_order_id, "kind": d.kind, "deadlineAt": d.deadline_at,
+                               "routedTo": r.user, "role": r.role, "reason": r.reason, "requesterWorkspaceId": wo.requester_ws, "deciderWorkspaceId": wo.decider_ws}))?;
+                    created.push(d.id.clone());
+                }
             }
-        } else if d.ack_at.is_none() {
-            let holder_ok = d.route_user.as_deref().is_some_and(|u| {
-                qualifies(tx, u, &wo, &d.kind) && !(d.route_role.as_deref() == Some("primary") && wo.primary_away)
-            });
-            if holder_ok {
-                continue;
-            }
-            let r = choose(tx, &wo, &d.kind);
-            if r.user != d.route_user && tx.esc_reroute(&d.id, r.user.as_deref(), r.role, r.reason)? {
-                audit(tx, Some(org_id), None, "escalation.rerouted", "blocked_decision", &d.id,
-                    json!({"from": d.route_user, "to": r.user, "role": r.role, "reason": r.reason, "requesterWorkspaceId": wo.requester_ws, "deciderWorkspaceId": wo.decider_ws}))?;
-                rerouted.push(d.id.clone());
+            Move::Reroute(r) => {
+                if tx.esc_reroute(&d.id, r.user.as_deref(), r.role, r.reason)? {
+                    audit(tx, Some(org_id), None, "escalation.rerouted", "blocked_decision", &d.id,
+                        json!({"from": d.route_user, "to": r.user, "role": r.role, "reason": r.reason, "requesterWorkspaceId": wo.requester_ws, "deciderWorkspaceId": wo.decider_ws}))?;
+                    rerouted.push(d.id.clone());
+                }
             }
         }
     }
     Ok(json!({"created": created, "rerouted": rerouted}))
+}
+
+/// What a wake does to one overdue decision.
+enum Move {
+    /// Its one escalation, routed to whoever should hold it.
+    Create(Route),
+    /// An unacknowledged escalation whose holder stopped qualifying, handed to someone else (or to nobody).
+    Reroute(Route),
+}
+
+/// The change a wake would make to one overdue decision, or `None` when it would leave it alone. Reads only, so the
+/// same rule decides both what [`wake`] writes and whether [`wake_due`] asks for a write at all.
+fn next_move(tx: &mut dyn Tx, d: &EscDecision, wo: &EscWorkOrder) -> Option<Move> {
+    if d.escalated_at.is_none() {
+        return Some(Move::Create(choose(tx, wo, &d.kind)));
+    }
+    if d.ack_at.is_some() {
+        return None;
+    }
+    let holder_ok = d.route_user.as_deref().is_some_and(|u| {
+        qualifies(tx, u, wo, &d.kind) && !(d.route_role.as_deref() == Some("primary") && wo.primary_away)
+    });
+    if holder_ok {
+        return None;
+    }
+    let r = choose(tx, wo, &d.kind);
+    (r.user != d.route_user).then_some(Move::Reroute(r))
+}
+
+/// Would [`wake_all`] change anything at `now`? Reads only. An overdue decision stays pending until a person resolves
+/// it, so "something is overdue" is true for as long as it waits; this says whether there is anything left to *do*.
+pub fn wake_due(tx: &mut dyn Tx, now: i64) -> MiniResult<bool> {
+    for org in tx.esc_orgs_due(now)? {
+        for d in tx.esc_due(&org, now)? {
+            let Some(wo) = tx.esc_work_order(&org, &d.work_order_id)? else { continue };
+            if next_move(tx, &d, &wo).is_some() {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
 }
 
 /// The portal's periodic sweep: [`wake`] for every org with something overdue.

@@ -1,5 +1,6 @@
 // The first-run checklist (kit SetupChecklistCard) and the pulse strip (kit MetricExplainer), both near the top of the Dashboard.
 import { MetricExplainer, SetupChecklistCard, type SetupChecklistItem } from "@mini/kit";
+import { mini } from "@mini/sdk";
 import { useEffect } from "preact/hooks";
 import { modal } from "./ctx";
 import { pulseMetrics, setupSteps, type SetupStepId } from "../core/setup";
@@ -7,13 +8,16 @@ import type { Store } from "../store";
 
 const PULSE_EVERY_MS = 60_000;
 
-/** Read the checklist state and the pulse once the Dashboard is on screen; the pulse refreshes while it is visible. */
+/**
+ * Read the checklist state and the pulse once the Dashboard is on screen; the pulse refreshes while it is visible. No timer
+ * runs while parked, and showing it again does not tick at once: the store's resume reloads the pulse itself.
+ */
 export function useSetupAndPulse(store: Store): void {
   useEffect(() => {
     void store.loadSetup();
     void store.loadPulse();
-    const t = setInterval(() => { if (!store.hidden) void store.loadPulse(); }, PULSE_EVERY_MS);
-    return () => clearInterval(t);
+    // `store.hidden` also counts the lifecycle, which the frame's activity does not.
+    return mini.activeInterval(() => { if (!store.hidden) void store.loadPulse(); }, PULSE_EVERY_MS, { resume: "never" });
   }, [store]);
   // Opening the gallery, from anywhere, is the "look through the widgets" step.
   const m = modal.value;

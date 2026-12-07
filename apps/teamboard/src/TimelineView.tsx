@@ -30,7 +30,7 @@ function useNarrow(force: boolean | undefined): boolean {
  * Tasks without a due date sit in "Unscheduled" so none is hidden. On a narrow pane it is a dated list.
  */
 export function TimelineView(p: {
-  tasks: Task[]; milestones: Milestone[]; columns: Column[]; today: string; selected: string | null; filtered?: boolean; total?: number;
+  tasks: Task[]; milestones: Milestone[]; columns: Column[]; today: string; selected: string | null; doneColumn?: string; filtered?: boolean; total?: number;
   onOpen: (t: Task) => void; onOpenMilestone: (m: Milestone) => void;
   /** Forces the narrow (list) or wide (grid) layout; by default the pane's width decides. */
   narrow?: boolean; group?: TimelineGroup; onGroup?: (g: TimelineGroup) => void;
@@ -39,7 +39,7 @@ export function TimelineView(p: {
   const group = p.group ?? ownGroup;
   const setGroup = (g: TimelineGroup) => { setOwnGroup(g); p.onGroup?.(g); };
   const narrow = useNarrow(p.narrow);
-  const doneColumn = p.columns[p.columns.length - 1]?.id;
+  const doneColumn = p.doneColumn ?? p.columns[p.columns.length - 1]?.id;
   const tl = useMemo(() => buildTimeline({ tasks: p.tasks, milestones: p.milestones, columns: p.columns, today: p.today, group, doneColumn }), [p.tasks, p.milestones, p.columns, p.today, group, doneColumn]);
   const agenda = useMemo(() => (narrow ? buildAgenda({ tasks: p.tasks, milestones: p.milestones, today: p.today, doneColumn }) : []), [narrow, p.tasks, p.milestones, p.today, doneColumn]);
   const scheduled = p.tasks.length - tl.unscheduled.length;

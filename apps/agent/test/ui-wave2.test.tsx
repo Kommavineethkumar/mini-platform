@@ -17,8 +17,10 @@ import { BLUEPRINTS, DEFAULT_CHECKIN_PROMPT, accessLine, availableBotScopes, bot
 import { TRIAGE_HINT } from "../src/ui/bots/options";
 import { Chat } from "../src/ui/Chat";
 import { displayModelName } from "../src/ui/Composer";
-import { Controller, recipeIdFor } from "../src/ui/controller";
-import { ORB_SIZE, THREAD_ALPHA_LANE, THREAD_ALPHA_OPEN, paintDither, paintOrb, threadAlpha } from "../src/ui/DitherBackdrop";
+import { Controller } from "../src/ui/controller";
+import { recipeIdFor } from "../src/ui/controllerBots";
+import { DitherBackdrop, HeroOrb, ORB_SIZE } from "../src/ui/DitherBackdrop";
+import { THREAD_ALPHA_LANE, THREAD_ALPHA_OPEN, paintDither, paintOrb, threadAlpha } from "../src/ui/ditherArt";
 import { COMPACT_IMAGE_BYTES, IMAGE_ERRORS, MAX_IMAGES, base64Bytes, imageFromOutput, parseDataUrl, readImage, toBase64 } from "../src/ui/images";
 import { Panel } from "../src/ui/Panel";
 import { RunBody } from "../src/ui/parts";
@@ -27,6 +29,13 @@ import { RunView } from "../src/ui/RunView";
 import { Tasks } from "../src/ui/Tasks";
 import { REFRESH_MIN_MS, UNSENT_EVENT, UnsentStore } from "../src/ui/unsent";
 import { action } from "./fake";
+
+type KvCapArg = { key: string; expected: { present: boolean; value?: unknown }; replacement: { present: boolean; value?: unknown }; context?: { project?: string; [k: string]: unknown } };
+
+function need<T>(v: T | null | undefined, what: string): T {
+  if (v == null) throw new Error(`missing ${what}`);
+  return v;
+}
 
 type Invoke = (action: string, input: any) => any;
 
@@ -47,7 +56,7 @@ function stub(o: { invoke?: Invoke; actions?: unknown[]; settings?: Record<strin
     },
     kv: { get: async (k: string) => data.get(k), set: async (k: string, v: unknown) => void data.set(k, structuredClone(v)), delete: async (k: string) => void data.delete(k) },
     model: { models: async () => [{ id: "fake", provider: "test", default: true }, { id: "deep", name: "Deep", provider: "test" }] },
-    cap: async (cap: string, op: string, arg: any) => {
+    cap: async (cap: string, op: string, arg: KvCapArg): Promise<unknown> => {
       if (cap === "storage.kv" && op === "compareExchange") {
         const expected = arg.expected.present ? arg.expected.value : undefined;
         if (JSON.stringify(data.get(arg.key)) !== JSON.stringify(expected)) return { swapped: false };
@@ -1546,6 +1555,104 @@ describe("new chats, hand-offs and chips stay with the chat they belong to", () 
     expect(c.state.attachments).toMatchObject([handed]);
   });
 
+  it.each(["changed", "missing", "unchanged"] as const)("keeps a slash skill pinned to the composer’s project and version: %s", async scenario => {
+    const skill = { id: "team:acme:project:p_alpha:report", name: "report", description: "", source: "team:acme", version: 1,
+      scope: "project", scopeId: "p_alpha" };
+    const { c, mini, skillCalls } = await setup({ skills: [skill] });
+    await seed(c, chat([user("m1", "Earlier")], [], { projectId: "p_alpha", projectWorkspace: "acct/ws_alpha" }));
+    await c.loadSkills();
+    const cap = mini.cap;
+    const reads: unknown[] = [];
+    mini.cap = async (name, op, arg) => {
+      if (name === "actions.invoke" && op === "skill") {
+        reads.push(arg);
+        if (scenario === "missing") return {};
+        return { ...skill, version: scenario === "changed" ? 2 : 1,
+          body: scenario === "changed" ? "Replacement guidance" : "Original guidance" };
+      }
+      return cap(name, op, arg);
+    };
+    await show(c);
+    const input = need(root.querySelector<HTMLTextAreaElement>("#ag-input"), "#ag-input");
+    const draft = "/report Q3 numbers";
+    await type(input, draft);
+    await act(async () => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+    await idle(c);
+    const saved = need(await c.store.getConversation("conv_1"), "saved conversation");
+    const sent = saved.items.filter(i => i.kind === "user");
+    if (scenario === "unchanged") {
+      expect(sent).toHaveLength(2);
+      expect(sent[1]).toMatchObject({ text: draft, attachments: [{ kind: "skill", label: "report" }] });
+      const item = saved.items.find(i => i.kind === "run");
+      expect(item?.kind === "run" && (await c.store.getRun(item.runId))?.skills).toEqual(
+        expect.arrayContaining([expect.objectContaining({ id: skill.id, version: 1, uses: expect.arrayContaining(["invoked"]) })]),
+      );
+      expect(await c.draftOf("conv_1")).toBe("");
+    } else {
+      expect(sent).toHaveLength(1);
+      expect(await c.draftOf("conv_1")).toBe(draft);
+      expect(input.value).toBe(draft);
+      expect(c.state.error).toMatch(/skill.*(?:changed|no longer available)/i);
+      expect(JSON.stringify(saved)).not.toContain("Replacement guidance");
+    }
+    expect(skillCalls.at(-1)).toEqual({ workspace: "acct/ws_alpha", project: "p_alpha" });
+    expect(reads).toEqual([{ id: skill.id, context: { workspace: "acct/ws_alpha", project: "p_alpha" } }]);
+  });
+
+  it("keeps a team slash draft unsent if its chat moves projects during the skill read", async () => {
+    const skill = { id: "team:acme:project:p_alpha:report", name: "report", description: "", source: "team:acme", version: 1,
+      scope: "project", scopeId: "p_alpha" };
+    const { c, mini } = await setup({ skills: [skill] });
+    await seed(c, chat([user("m1", "Earlier")], [], { projectId: "p_alpha", projectWorkspace: "acct/ws" }));
+    await c.loadSkills();
+    const cap = mini.cap;
+    let started!: () => void;
+    const arrived = new Promise<void>(r => { started = r; });
+    let release!: () => void;
+    const hold = new Promise<void>(r => { release = r; });
+    mini.cap = async (name, op, arg) => {
+      if (name !== "actions.invoke" || op !== "skill") return cap(name, op, arg);
+      started();
+      await hold;
+      return { ...skill, body: "Original guidance" };
+    };
+    const draft = "/report Q3 numbers";
+    c.saveDraft("conv_1", draft);
+    const send = c.send(draft, { fromDraft: true });
+    await arrived;
+    await c.setProject("conv_1", { workspace: "acct/ws", project: "p_beta", name: "Beta" });
+    release();
+    await send;
+    await idle(c);
+    expect(c.state.error).toContain("chat or project changed");
+    const saved = need(await c.store.getConversation("conv_1"), "saved conversation");
+    expect(saved.projectId).toBe("p_beta");
+    expect(saved.items).toHaveLength(1);
+    expect(await c.draftOf("conv_1")).toBe(draft);
+  });
+
+  it("ignores a late starter skill list from the project the composer left", async () => {
+    const { c, mini } = await setup();
+    await seed(c, chat([user("m1", "Alpha chat")], [], { projectId: "p_alpha", projectWorkspace: "acct/ws" }));
+    await seed(c, chat([user("m1", "Beta chat")], [], { id: "conv_beta", projectId: "p_beta", projectWorkspace: "acct/ws" }));
+    const cap = mini.cap;
+    let release!: () => void;
+    const hold = new Promise<void>(r => { release = r; });
+    mini.cap = async (name, op, arg) => {
+      if (name !== "actions.invoke" || op !== "skills") return cap(name, op, arg);
+      const project = arg?.context?.project;
+      if (project === "p_alpha") await hold;
+      return { skills: [{ id: `team:acme:project:${project}:report`, name: "report", source: "team:acme",
+        description: project, version: 1, scope: "project", scopeId: project }] };
+    };
+    await act(async () => { await c.open("conv_1"); });
+    const pending = c.loadSkills();
+    await act(async () => { await c.open("conv_beta"); });
+    expect(c.state.skills.map(s => s.scopeId)).toEqual(["p_beta"]);
+    await act(async () => { release(); await pending; });
+    expect(c.state.skills.map(s => s.scopeId)).toEqual(["p_beta"]);
+  });
+
   it("sends to the chat it was sent from when the person opens another while a skill is still being read", async () => {
     const { c } = await setup();
     await seed(c, chat([user("m1", "Other")], [], { id: "conv_other", title: "Other" }));
@@ -2981,6 +3088,49 @@ describe("the Night Shift backdrop behind a new chat and an open thread", () => 
     await act(() => byLabel<HTMLButtonElement>("Tasks")!.click());
     expect(root.querySelector(".ag-dither")).toBeNull();
     expect(root.querySelector(".ag-main.ag-art-thread")).toBeNull();
+  });
+
+  // happy-dom has no 2D canvas, so no earlier test loads the painters: this is the first mount that does.
+  it("loads the painters once a 2D canvas exists and paints only canvases still mounted, in the variant shown by then", async () => {
+    const puts: ImageData[] = [];
+    const pen = {
+      createImageData: (width: number, height: number) => ({ width, height, data: new Uint8ClampedArray(width * height * 4) }),
+      putImageData: (image: ImageData) => { puts.push(image); },
+    };
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation((() => pen) as unknown as HTMLCanvasElement["getContext"]);
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(400);
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(300);
+    const observed: Element[] = [];
+    let disconnects = 0;
+    vi.stubGlobal("ResizeObserver", class {
+      observe(el: Element) { observed.push(el); }
+      disconnect() { disconnects++; }
+    });
+    const live = document.createElement("div"), gone = document.createElement("div");
+    root.append(live, gone);
+    // Mounted, changed and unmounted synchronously, before the painters' import can settle.
+    act(() => { render(<DitherBackdrop variant="hero" />, live); });
+    act(() => { render(<><DitherBackdrop variant="hero" /><HeroOrb /></>, gone); });
+    act(() => { render(<DitherBackdrop variant="thread" />, live); });
+    act(() => { render(null, gone); });
+    expect(puts).toHaveLength(0);
+    await vi.waitFor(() => expect(puts).toHaveLength(1));
+    for (let i = 0; i < 5; i++) await new Promise((resolve) => setTimeout(resolve, 0));
+    // One paint and one size watcher, both for the backdrop still mounted; the thread it shows by then is what it painted.
+    expect(puts).toHaveLength(1);
+    expect(observed).toEqual([live.querySelector(".ag-dither")]);
+    const thread = new Uint8ClampedArray(100 * 75 * 4);
+    paintDither(thread, 100, 75, "thread");
+    expect([puts[0].width, puts[0].height]).toEqual([100, 75]);
+    expect(puts[0].data).toEqual(thread);
+    // Once loaded, a new canvas paints straight away.
+    act(() => { render(<HeroOrb />, gone); });
+    expect(puts).toHaveLength(2);
+    const orb = new Uint8ClampedArray(ORB_SIZE * ORB_SIZE * 4);
+    paintOrb(orb, ORB_SIZE);
+    expect(puts[1].data).toEqual(orb);
+    await act(() => render(null, live));
+    expect(disconnects).toBe(1);
   });
 });
 

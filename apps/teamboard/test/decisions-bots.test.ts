@@ -25,6 +25,8 @@ const sdk = vi.hoisted(() => {
         return () => handlers.get(type)!.delete(cb);
       },
       sidebar: { on: () => () => {}, set: vi.fn(async () => {}) },
+      // This fake shell always shows the frame, so the SDK's parked-frame gate is a plain interval here.
+      activeInterval: (fn: () => void, ms: number) => { const t = setInterval(fn, ms); return () => clearInterval(t); },
       portal: { request: vi.fn() },
     },
   };
@@ -169,7 +171,7 @@ describe("board", () => {
     const first = host.querySelector("[data-task]") as HTMLElement;
     const firstId = first.dataset.task!, firstTitle = first.querySelector(".t-title")?.textContent;
     await click(first);
-    await flush(2);
+    await vi.waitFor(() => expect(btn("Mark as decision")).toBeDefined());
     await click(btn("Mark as decision"));
     await click(btn("Insert decision template"));
     await click(btn("Save"));
@@ -228,16 +230,18 @@ describe("board", () => {
     expect(labels).toContain("You (you)");
     await whoPick("Bot: Scout · triage · id_two");
     await click(btn("Save"));
-    await flush(8);
+    const saved = await vi.waitFor(() => {
+      const task = boardState().tasks.find((t) => t.assignee === "bot:me/id_two");
+      expect(task).toMatchObject({ assigneeLabel: "Scout", work: { state: "done" }, commentCount: 1 });
+      return task;
+    });
     expect(sdk.mini.call.mock.calls.some((c) => c[0] === "agent.bot.trigger.v1")).toBe(false);
     const work = sdk.mini.call.mock.calls.filter((c) => c[0] === "agent.bot.work.v1");
     expect(work).toHaveLength(1);
-    expect(work[0]![1]).toMatchObject({ op: "personal", botId: "id_two" });
+    expect(work[0]?.[1]).toMatchObject({ op: "personal", botId: "id_two" });
     // the task names the bot; its work went queued, claimed, running, done; the report is a comment from the bot
-    const saved = (boardState().tasks as any[]).find((t) => t.assignee === "bot:me/id_two");
-    expect(saved).toMatchObject({ assigneeLabel: "Scout", work: { state: "done" }, commentCount: 1 });
     expect(boardState().comments.find((c: any) => c.taskId === saved.id)).toMatchObject({ body: "Sorted it.", from: "bot:me/id_two", fromName: "Scout" });
-    expect(host.querySelector(`[data-task="${saved.id}"]`)?.closest(".task-wrap")?.textContent).toContain("Bot done");
+    await vi.waitFor(() => expect(host.querySelector(`[data-task="${saved.id}"]`)?.closest(".task-wrap")?.textContent).toContain("Bot done"));
     // run once: a second look at the board finds nothing queued
     await mount();
     expect(sdk.mini.call.mock.calls.filter((c) => c[0] === "agent.bot.work.v1")).toHaveLength(1);

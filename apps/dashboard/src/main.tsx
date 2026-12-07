@@ -26,6 +26,8 @@ mini.ready().then(async () => {
 
   const portalWatch = watchPortal((type, fn) => mini.on(type, fn), () => void store.portalChanged());
   let minuteTimer: ReturnType<typeof setInterval> | undefined;
+  // Work an event asks for while hidden is owed, not done. Showing the Dashboard again reloads if the workspace changed,
+  // and otherwise pulls the inbox and asks for widgets once (past the throttle when owed), so events here only mark that.
   const setHidden = (reason: string, hidden: boolean) => {
     store.setHidden(reason, hidden);
     portalWatch(!store.hidden);
@@ -41,10 +43,10 @@ mini.ready().then(async () => {
   document.addEventListener("visibilitychange", () => setHidden("document", document.visibilityState === "hidden"));
   window.addEventListener("focus", () => store.focused());
   window.addEventListener("pagehide", () => void store.flush());
-  mini.on("context", () => void store.load());
+  mini.on("context", () => { if (store.hidden) store.oweDecls(); else void store.load(); });
   mini.on("settings", (s) => store.setMine(s as Record<string, unknown>));
-  mini.on("apps.changed", () => void store.refreshDecls());
-  mini.on("activity.appended", (e) => { const a = (e as { activity?: { appId?: string } }).activity; if (a?.appId === "dev.mini.dashboard") void store.pullInbox(); });
+  mini.on("apps.changed", () => { if (store.hidden) store.oweDecls(); else void store.refreshDecls(); });
+  mini.on("activity.appended", (e) => { const a = (e as { activity?: { appId?: string } }).activity; if (a?.appId === "dev.mini.dashboard" && !store.hidden) void store.pullInbox(); });
 
   await store.load();
   if (store.hidden) store.scheduler.pause();

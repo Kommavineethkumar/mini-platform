@@ -187,6 +187,11 @@ export function briefSession(room: BriefRoom, drafts: DraftStore, now = () => Da
     focus(id: string | null) { room.setPresence({ editing: id }); },
     editors: (id: string) => editorsOf(room.presence(), id),
 
+    /** Keep text on this device only, even if the shared section reappears before the click. */
+    async keepLocal(id: string, next: Pick<Section, "heading" | "body">) {
+      await keep(id, { heading: next.heading.slice(0, MAX_HEADING), body: next.body }, reason());
+    },
+
     /** Write a section the editor started from `base` (undefined: a new section). */
     async save(id: string, next: Pick<Section, "heading" | "body">, base: Section | undefined): Promise<SaveResult> {
       const mine = { heading: next.heading.slice(0, MAX_HEADING), body: next.body };
@@ -245,15 +250,27 @@ export function briefSession(room: BriefRoom, drafts: DraftStore, now = () => Da
     },
 
     /**
-     * Settle a draft after comparing it: "mine" writes the author's text over the CURRENT shared text (a deliberate
-     * choice), "both" keeps the shared text then the draft under a divider, "theirs" discards the draft. The draft is
-     * removed only once the write is accepted; if the section changed again meanwhile, the draft stays, refreshed.
+     * Settle the version the author compared. "Mine" replaces it, "both" keeps it before the draft, and "theirs"
+     * discards the local draft. A different shared version must be compared before it can be changed.
      */
-    async recover(id: string, choice: "mine" | "both" | "theirs"): Promise<SaveResult> {
+    async recover(id: string, choice: "mine" | "both" | "theirs", compared?: Draft): Promise<SaveResult> {
       const draft = await drafts.get(id);
       if (!draft) return { ok: true, merged: false };
+      if (compared && (compared.savedAt !== draft.savedAt || !sameText(compared, draft))) {
+        changed();
+        return { ok: false, draft };
+      }
       if (choice === "theirs") { await drafts.remove(id); changed(); return { ok: true, merged: false }; }
       const cur = room.get(id);
+      const reviewed = (compared ?? draft).theirs;
+      const latest = shared(cur);
+      const matches = reviewed && latest ? reviewed.seq === latest.seq && sameText(reviewed, latest) : !reviewed && !latest;
+      if (!matches) {
+        const refreshed: Draft = { ...draft, theirs: latest, reason: reason(), savedAt: now() };
+        await drafts.put(refreshed);
+        changed();
+        return { ok: false, draft: refreshed };
+      }
       const value: Section = choice === "both" && cur
         ? { id, heading: cur.value.heading, body: `${cur.value.body}\n\n---\n\n${draft.body}` }
         : { id, heading: draft.heading, body: draft.body };

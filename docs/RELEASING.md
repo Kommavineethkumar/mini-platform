@@ -67,6 +67,25 @@ gh release create v0.1.1-beta.1 dist/* --draft --prerelease \
 
 Use the candidate's actual tag and title. For a stable release, omit `--prerelease`. After publishing, use the hosted verification page to check the user path from download to signature and filename-specific hash. A failed check or missing signature blocks the official beta.
 
+### Release with scripts/release-local.sh
+
+`scripts/release-local.sh` does the local-machine route above, one command per step. It reads the version from the workspace at the commit (`--commit`, default `HEAD`), builds from `git archive` of that commit so local edits never get in, and refuses a tag that already exists.
+
+```sh
+scripts/release-local.sh check                       # tools, keys, tag free, notices current. Changes nothing.
+scripts/release-local.sh build-mac                   # universal DMG and zip, self-signed in a temporary keychain
+# Build Linux and Windows from ~/.mini-release/<version>/src on those systems, then:
+scripts/release-local.sh build-linux   --linux-dir   /path/to/linux/files
+scripts/release-local.sh build-windows --windows-dir /path/to/windows/files
+scripts/release-local.sh assemble                    # SBOM, installers, notices, SHA256SUMS, minisign, notes, install test
+scripts/release-local.sh draft                       # a draft in the downloads repository; nothing is public
+scripts/release-local.sh publish                     # asks you to type the tag; pushes source/<tag>, publishes, checks the download
+```
+
+Before a release: bump the workspace version, run `cargo update -p mini --offline` and `node tools/third-party-notices.mjs`, commit, and push the commit. The keys live in `~/.local/share/mini-release-keys` (`mini.key`, `mini.pub`, `macos/Mini-signing.p12` and `macos/password`; override with `MINI_KEYS_DIR`). The public key must match the repository variable `MINISIGN_PUBKEY`. `--dry-run` prints the `draft` and `publish` commands without running them.
+
+The script installs the macOS package on the build Mac with the signature required. It does not install the Linux or Windows packages. Test those on their own systems (checklist items 3 and 4) before you run `publish`.
+
 ## Local builds
 
 ```sh

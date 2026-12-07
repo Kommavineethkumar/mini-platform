@@ -130,3 +130,14 @@ export function groupSegments(run: Pick<Run, "segments" | "steps" | "attempts">)
   for (const item of out) if (item.kind === "steps") item.groups = groupSteps(item.steps);
   return out;
 }
+
+const num = (n: number) => n.toLocaleString("en-US");
+
+/**
+ * "Showing first 2,000 of 48,213 chars": how much of an output is on screen. Empty when all of it is. It lives here and
+ * not with the full-output viewer so a step can say it without loading the viewer.
+ */
+export function truncationLabel(shown: number, total: number | undefined): string {
+  if (!total || shown >= total) return "";
+  return `Showing first ${num(shown)} of ${num(total)} chars`;
+}

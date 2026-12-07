@@ -1,4 +1,4 @@
-import { effect, signal, untracked } from "@preact/signals";
+import { computed, effect, signal, untracked, useComputed } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Icon, IconButton, MenuItem, MenuSep, Pill, Spinner } from "@mini/kit";
 import { isReadable, type Article } from "../core/reader";
@@ -6,13 +6,12 @@ import { findBookmark } from "../core/bookmarks";
 
 import { snoozeLabel } from "../core/snooze";
 import { liveTabs } from "../liveTabs";
-import { tabsToSleep } from "../core/tabs";
 import { KV } from "../core/types";
 import { displayUrl, hostOf, isInternal, isWebUrl, internalPage, securityOf } from "../core/url";
 import { openAction } from "../agent";
 import { MiniApiError } from "@mini/sdk";
 import { isVisible, iframeRect, mini, onSidebar, onSlot, sidebarGuess, standalone } from "../mini";
-import { acceptEngine, cover, control, declineEngine, engineInfoOfTab, fetchArticle, findIn, frameRef, iframeSrc, inspectTab, inspectedTabs, owners, mode, onFrameLoad, pages, pageStill, navigate, retryPage, scheduleBounds, setContainer, setZoom, sleepTab, startPageEffects, takePage, useBuiltIn, visible } from "../pages";
+import { acceptEngine, cover, control, declineEngine, engineInfoOfTab, fetchArticle, findIn, frameRef, iframeSrc, inspectTab, owners, mode, onFrameLoad, pages, pageStill, navigate, retryPage, scheduleBounds, setContainer, setZoom, startPageEffects, takePage, useBuiltIn, visible } from "../pages";
 import { badgeFor, shortName, siteOf, usable } from "../engines/model";
 import { automationOf, engineById, engines as engineList, engineBusy } from "../engines/registry";
 import { reportsUnsupported } from "../core/automation";
@@ -22,17 +21,32 @@ import { downloads, downloadsUnseen, dismissToast, forgetAnswer, prompts, queueP
 import { activeTab, bm, bookmarks, dispatch, history, homeUrl, instanceId, mutateBookmarks, ready, refreshTabs, settings, tabs, uid, wakeSnoozed } from "../state";
 import { dropWakeScheduleIfIdle, handleSidebarCommand, registerSidebarCommands, startSidebarPublisher } from "../sidebar";
 import { activate, closeTab, closedCount, copyText, loadClosed, newTab, openTab, reopenClosedTab } from "../tabActions";
+import { elementView } from "../elementView";
 import { BookmarksPage, HistoryPage, StartPage } from "./Pages";
-import { AddProfileDialog, ClearProfileDialog, IdentityChip, IdentityPanel, LinkAskDialog } from "./Identity";
+import { IdentityChip } from "./IdentityChip";
 import { historyFor, identityOf, labelOf, linkOfIntent, type LinkPlan } from "../core/identity";
 import { openIn, planFor, refreshProfiles } from "../profiles";
 import { heldTabs as profileHeld, newTabIdentity, profiles } from "../profileState";
 import { Omnibox, type OmniApi } from "./Omnibox";
-import { DEFAULT_READER, ReaderControls, ReaderView, type ReaderPrefs } from "./Reader";
+import type { ReaderPrefs } from "./Reader";
 import { LoadBar } from "./LoadBar";
-import { DownloadsPopover } from "./Downloads";
-import { PacketDialog } from "./PacketDialog";
-import { WalkthroughBar, WalkthroughDialog, walkthroughOn } from "./Walkthrough";
+import { activeLoad, activeShellPage } from "../pageSelectors";
+import { incomingPacketRevision } from "../packetRevisionLink";
+import { walkthroughOn } from "./walkthroughState";
+import { lazyModule } from "./lazy";
+
+const DEFAULT_READER: ReaderPrefs = { font: "serif", size: 19, theme: "light" };
+const LazyPacketSendChecks = lazyModule(() => import("./PacketSendChecks").then((m) => m.PacketSendChecks));
+const LazyPacketDialog = lazyModule(() => import("./PacketDialog").then((m) => m.PacketDialog));
+const LazyWalkthroughBar = lazyModule(() => import("./Walkthrough").then((m) => m.WalkthroughBar));
+const LazyWalkthroughDialog = lazyModule(() => import("./Walkthrough").then((m) => m.WalkthroughDialog));
+const LazyReaderView = lazyModule(() => import("./Reader").then((m) => m.ReaderView));
+const LazyReaderControls = lazyModule(() => import("./Reader").then((m) => m.ReaderControls));
+const LazyAddProfileDialog = lazyModule(() => import("./Identity").then((m) => m.AddProfileDialog));
+const LazyClearProfileDialog = lazyModule(() => import("./Identity").then((m) => m.ClearProfileDialog));
+const LazyIdentityPanel = lazyModule(() => import("./Identity").then((m) => m.IdentityPanel));
+const LazyLinkAskDialog = lazyModule(() => import("./Identity").then((m) => m.LinkAskDialog));
+const LazyDownloadsPopover = lazyModule(() => import("./Downloads").then((m) => m.DownloadsPopover));
 import { AuthDialog, FileBar, PageDialog, PermissionBar } from "./Prompts";
 import { AccessBar, ControlBar, PersonalTabBar } from "./ControlBar";
 import { FailedNote, PageNote, StartingNote } from "./PageNotes";
@@ -55,11 +69,36 @@ import { popupAt, suggestionRows, toolbarState, type ToolbarInput } from "../cor
 import { postShell } from "../shell";
 import { sharePageAction, type PageAction } from "../integrations";
 
-type ReaderState = { state: "loading" } | { state: "ready"; article: Article & { url: string }; at: string } | { state: "error"; message: string };
+type ReaderSource = { url: string; wvId?: string; loadStart?: number; loadCompletion?: number };
+type ReaderState = { source: ReaderSource } & ({ state: "loading" } | { state: "ready"; article: Article & { url: string } });
 const readers = signal<Record<string, ReaderState>>({});
 const setReader = (id: string, r: ReaderState | null) => {
   const { [id]: _o, ...rest } = readers.value;
   readers.value = r ? { ...rest, [id]: r } : rest;
+};
+const readerFor = (id: string): ReaderState | undefined => {
+  const r = readers.value[id];
+  if (!r) return;
+  const t = tabs.value.tabs.find((tab) => tab.id === id);
+  const p = pages.value[id];
+  if (t && sameDoc(r.source.url, t.url) && !p?.loading && p?.wvId === r.source.wvId
+    && p?.loadStart === r.source.loadStart && p?.loadCompletion === r.source.loadCompletion) return r;
+};
+// Active-tab selectors: Main reads these instead of the whole `pages` / `blockedTabs` / `readers` records, so a change
+// to another tab (or a progress tick) does not re-render the shell. Each keeps its previous value while unchanged.
+const activeReader = computed(() => { const t = activeTab.value; return t ? readerFor(t.id) : undefined; });
+const activeBlocked = computed(() => { const t = activeTab.value; return t ? blockedTabs.value[t.id] : undefined; });
+const activeEngine = computed(() => { const t = activeTab.value; return t ? engineInfoOfTab(t.id) : undefined; });
+
+/** The load bar is the only part of the shell that draws progress, so it alone re-renders on a tick. */
+function ActiveLoadBar({ web }: { web: boolean }) {
+  const { loading, loadStart, progress } = activeLoad.value;
+  return <LoadBar loading={loading && web} start={loadStart} progress={progress} />;
+}
+
+const readerExcerpt = (id: string, limit: number) => {
+  const r = readerFor(id);
+  return r?.state === "ready" ? r.article.text.slice(0, limit) : undefined;
 };
 
 /** Whether Mini's own sidebar is drawn beside this view (null = not known). Decides the compact tab strip. */
@@ -82,6 +121,8 @@ export function Main() {
   const [menu, setMenu] = useState<Menu>(null);
   const [pageMenu, setPageMenu] = useState<PageMenu | null>(null);
   const [packetOpen, setPacketOpen] = useState(false);
+  const [packetChecksOpen, setPacketChecksOpen] = useState(false);
+  const packetRevision = incomingPacketRevision.value;
   // Prompt 33: add a project profile, clear one, or ask where a project link should open.
   const [profileDialog, setProfileDialog] = useState<null | { kind: "add" } | { kind: "clear"; key: string } | { kind: "ask"; url: string; ask: Extract<LinkPlan, { ask: unknown }>["ask"] }>(null);
   const [walkthroughOpen, setWalkthroughOpen] = useState(false);
@@ -95,13 +136,13 @@ export function Main() {
   useEffect(() => { if (find.open) { findInput.current?.focus(); findInput.current?.select(); } }, [find.open]);
 
   const tab = activeTab.value;
-  const info = tab ? pages.value[tab.id] : undefined;
-  const rd = tab ? readers.value[tab.id] : undefined;
+  const info = activeShellPage.value;
+  const rd = activeReader.value;
   const internal = tab ? internalPage(tab.url) : null;
   const web = !!tab && isWebUrl(tab.url);
-  const blockedInfo = tab ? blockedTabs.value[tab.id] : undefined;
+  const blockedInfo = activeBlocked.value;
   const covered = !!internal || !!rd;
-  const engInfo = tab ? engineInfoOfTab(tab.id) : undefined;
+  const engInfo = activeEngine.value;
   const badge = web ? badgeFor(engInfo) : null;
   const offscreenTab = info?.adapter === "offscreen";
   // Inspect Element is offered where the engine can open its inspector; an engine that says it cannot hides it (features.automation).
@@ -115,7 +156,7 @@ export function Main() {
     markMounted(); // hand-offs (subscribed in main.tsx, before the handshake) apply from here on
     stops.push(startSidebarPublisher());
     registerSidebarCommands();
-    stops.push(effect(() => { cover.value = !!(activeTab.value && (isInternal(activeTab.value.url) || readers.value[activeTab.value.id])); }));
+    stops.push(effect(() => { cover.value = !!(activeTab.value && (isInternal(activeTab.value.url) || activeReader.value)); }));
     stops.push(effect(() => {
       const t = activeTab.value;
       const title = (a: string, b: string) => { try { mini.ui?.setTitle?.(a, b); } catch { /* the title is a nicety */ } };
@@ -135,9 +176,9 @@ export function Main() {
       }
     }));
     stops.push(effect(() => {
-      // Reader off when the page moves on.
-      const t = activeTab.value; const r = t && readers.value[t.id];
-      if (t && r && r.state === "ready" && r.article.url !== t.url && !sameDoc(r.article.url, t.url)) setReader(t.id, null);
+      // Invalidate on the first observed move, including background tabs and pending extractions.
+      // Returning to the same URL does not bring the old request or article back.
+      for (const id of Object.keys(readers.value)) if (!readerFor(id)) untracked(() => setReader(id, null));
     }));
     visible.value = isVisible(); // the shell reports visibility right after init, before this view mounted
     const offVis = mini.on("visibility", (v: boolean) => { visible.value = v; if (v) scheduleBounds(); });
@@ -184,12 +225,18 @@ export function Main() {
 
     const me = instanceId();
     let lastInteract = Date.now();
+    let lastFocusWrite = 0;
     const touch = () => { lastInteract = Date.now(); };
     for (const ev of ["pointerdown", "keydown", "focus"]) addEventListener(ev, touch, true);
     // Tell other views which tab this one shows.
     stops.push(effect(() => {
       const id = activeTab.value?.id ?? null;
-      untracked(() => { if (ready.value && visible.value) void mini.kv.set(KV.focus, { instance: me, tabId: id, at: Date.now() }).catch(() => {}); });
+      untracked(() => {
+        if (ready.value && visible.value) {
+          lastFocusWrite = Date.now();
+          void mini.kv.set(KV.focus, { instance: me, tabId: id, at: lastFocusWrite }).catch(() => {});
+        }
+      });
     }));
     const live = liveTabs(async () => {
       await refreshTabs();
@@ -205,26 +252,30 @@ export function Main() {
     const offReturn = mini.on("visibility", (v: boolean) => { if (v) live.invalidate(); });
     stops.push(effect(() => { tabs.value.tabs.map((t) => t.snoozedUntil); live.schedule(); }));
     live.invalidate();
-    const fallback = setInterval(() => { if (visible.value || tabs.value.tabs.some((t) => t.snoozedUntil)) live.invalidate(); }, 60_000);
-    // Presence has a separate freshness contract from tab storage.
+    // Backstop only: tab changes arrive as `storage.changed` (and `hello`/`events.lagged`/`visibility` re-read).
+    const fallback = setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      if (visible.value || tabs.value.tabs.some((t) => t.snoozedUntil)) live.invalidate();
+    }, 60_000);
+    // Presence has a separate freshness contract from tab storage (15s TTL, 5s heartbeat; skipped while hidden).
     const pt = setInterval(async () => {
-      if (!visible.value) return;
+      if (!visible.value || (typeof document !== "undefined" && document.visibilityState === "hidden")) return;
+      const now = Date.now();
+      if (now - lastFocusWrite < 4500 && now - lastInteract >= 5000) return;
       try {
         const f = await mini.kv.get<{ instance: string; at: number }>(KV.focus);
-        if (!f || f.instance === me || Date.now() - f.at > 6000 || Date.now() - lastInteract < 2500) await mini.kv.set(KV.focus, { instance: me, tabId: activeTab.value?.id ?? null, at: Date.now() });
+        if (!f || f.instance === me || now - f.at > 15_000 || now - lastInteract < 5000) {
+          lastFocusWrite = Date.now();
+          await mini.kv.set(KV.focus, { instance: me, tabId: activeTab.value?.id ?? null, at: lastFocusWrite });
+        }
       } catch { /* host busy: next heartbeat */ }
-    }, 2400);
-    const sleepT = setInterval(() => {
-      const mins = settings.value.sleepAfterMinutes;
-      for (const id of tabsToSleep(tabs.value, Date.now(), mins)) {
-        const t = tabs.value.tabs.find((x) => x.id === id);
-        if (t && !inspectedTabs.has(id) && !isInternal(t.url) && (pages.value[id]?.wvId || iframeSrc.value[id])) void sleepTab(id);
-      }
-    }, 30_000);
+    }, 5000);
+    // Idle sleep, the live-page budget and memory-pressure discards run in the tab manager (tabManager.ts, started with
+    // the page effects); it pauses while the document is hidden.
     const onKey = (e: KeyboardEvent) => shortcutRef.current(e);
     addEventListener("keydown", onKey);
     return () => {
-      stops.forEach((s) => s()); offVis(); offRect(); offSlot(); offCmd(); offNewTab(); offHosted(); offTbItem(); offTbSuggest(); offTbCommit(); offReader(); offIntent(); offStatus(); offStorage(); offHello(); offLag(); offReturn(); live.stop(); clearInterval(fallback); clearInterval(pt); clearInterval(sleepT);
+      stops.forEach((s) => s()); offVis(); offRect(); offSlot(); offCmd(); offNewTab(); offHosted(); offTbItem(); offTbSuggest(); offTbCommit(); offReader(); offIntent(); offStatus(); offStorage(); offHello(); offLag(); offReturn(); live.stop(); clearInterval(fallback); clearInterval(pt);
       removeEventListener("resize", onResize); removeEventListener("keydown", onKey);
       for (const ev of ["pointerdown", "keydown", "focus"]) removeEventListener(ev, touch, true);
     };
@@ -324,13 +375,22 @@ export function Main() {
   async function toggleReader() {
     const t = activeTab.value;
     if (!t || !isWebUrl(t.url)) return;
-    if (readers.value[t.id]) { setReader(t.id, null); return; }
-    setReader(t.id, { state: "loading" });
+    if (readerFor(t.id)) { setReader(t.id, null); return; }
+    const p = pages.value[t.id];
+    if (p?.loading) { setNote("Wait for the page to load before opening Reader."); return; }
+    const request: ReaderState = { state: "loading", source: { url: t.url, wvId: p?.wvId, loadStart: p?.loadStart, loadCompletion: p?.loadCompletion } };
+    setReader(t.id, request);
     try {
       const article = await fetchArticle(t.id);
+      if (readerFor(t.id) !== request) return;
+      if (!sameDoc(article.url, t.url)) { setReader(t.id, null); return; }
       if (!isReadable(article)) { setReader(t.id, null); setNote("This page doesn't look like an article, so there's nothing to simplify."); return; }
-      setReader(t.id, { state: "ready", article, at: t.url });
-    } catch (e) { setReader(t.id, null); setNote((e as Error).message); }
+      setReader(t.id, { state: "ready", article, source: request.source });
+    } catch (e) {
+      if (readerFor(t.id) !== request) return;
+      setReader(t.id, null);
+      setNote((e as Error).message);
+    }
   }
 
   function openFind() {
@@ -371,8 +431,7 @@ export function Main() {
   /** "Share page…": hand the page to whichever app the person picks (share.url, CONTRACT § 3.8). */
   async function sharePage() {
     const t = activeTab.value;
-    const r = readers.value[t?.id ?? ""];
-    const data = shareData(t, r && r.state === "ready" ? r.article.text?.slice(0, 2000) : undefined);
+    const data = shareData(t, t ? readerExcerpt(t.id, 2000) : undefined);
     if (!data) { if (t?.private) quietToast("Private pages are not shared with other apps."); return; }
     try {
       const res = await mini.intents.send({ intent: "share.url", data });
@@ -388,10 +447,12 @@ export function Main() {
 
   const zoomed = tab?.zoom ?? 1;
   const agentDriving = !!tab?.agent && tab.control !== "person";
+  // A window showing one element of a page (elementPop.ts) has no bars of its own: the element is the whole window.
+  const onlyElement = elementView.value;
   const hosted = hostedBar.value;
   const stripMode = settings.value.tabStrip;
   const multiplePanes = Object.values(owners.value).some((o) => o.instance !== instanceId() && Date.now() - o.at < 8000);
-  const showStrip = stripMode === "always" || (stripMode === "auto" && !hosted.on && (standalone || shellSidebar.value === false || multiplePanes || slot !== "full-page"));
+  const showStrip = onlyElement ? false : stripMode === "always" || (stripMode === "auto" && !hosted.on && (standalone || shellSidebar.value === false || multiplePanes || slot !== "full-page"));
   const snoozed = tabs.value.tabs.filter((t) => t.snoozedUntil).sort((a, b) => a.snoozedUntil! - b.snoozedUntil!);
   const waiting = tab ? prompts.value.filter((p) => p.tabId === tab.id) : [];
   const perm = waiting.find((p) => p.kind === "permission");
@@ -462,6 +523,7 @@ export function Main() {
         case "menu:share": await sharePage(); break;
         case "menu:walkthrough": if (!walkthroughOn()) setWalkthroughOpen(true); break;
         case "menu:openSystem": if (tab && web) window.open(tab.url, "_blank", "noopener"); break;
+        case "menu:popElement": if (tab) void popElement(tab.id); break;
         case "menu:find": openFind(); break;
         case "menu:inspect": runCommand("browser.inspect"); break;
         case "menu:inspectPick": runCommand("browser.inspectPick"); break;
@@ -476,7 +538,7 @@ export function Main() {
 
   return (
     <div class="br" onDragOver={allowTabDrop} onDrop={(e) => void dropTab(e).catch(toastErr)} onKeyDown={(e) => { if (e.key === "Escape" && find.open && !menu) closeFind(); }}>
-      {!hosted.on && <div class="br-bar" data-mini-region="toolbar" data-mini-region-label="Toolbar">
+      {!hosted.on && !onlyElement && <div class="br-bar" data-mini-region="toolbar" data-mini-region-label="Toolbar">
         {!narrow && <>
           <IconButton icon="left" label="Back" onClick={() => tab && control(tab.id, "back").catch(toastErr)} disabled={!web || info?.canBack === false} />
           <IconButton icon="right" label="Forward" onClick={() => tab && control(tab.id, "forward").catch(toastErr)} disabled={!web || info?.canForward === false} />
@@ -520,7 +582,7 @@ export function Main() {
       {fileAsk && fileAsk.kind === "file" && <FileBar key={fileAsk.requestId} prompt={fileAsk} host={tabHost} />}
 
       <div class={`br-card ${mode.value === "native" ? "native" : ""} ${agentDriving ? "agent" : tab?.agent ? "agent-held" : ""}`} data-mini-region="off">
-        <LoadBar loading={!!info?.loading && web} start={info?.loadStart} progress={info?.progress} />
+        <ActiveLoadBar web={web} />
         <div class="br-page" ref={(el) => setContainer(el)}>
           {mode.value === "iframe" && tabs.value.tabs.filter((t) => iframeSrc.value[t.id] && !t.sleeping && !t.snoozedUntil).map((t) => (
             <iframe key={t.id} ref={frameRef(t.id)} title={titleOf(t)} src={iframeSrc.value[t.id]} onLoad={() => onFrameLoad(t.id)}
@@ -532,7 +594,7 @@ export function Main() {
           {internal === "newtab" && <StartPage privateTab={!!tab?.private} onOpen={go} />}
           {internal === "history" && <HistoryPage onOpen={(u, profile) => void openTab(u, { after: tab?.id, profile: profile ?? null })} />}
           {internal === "bookmarks" && <BookmarksPage onOpen={(u) => void openTab(u, { after: tab?.id })} />}
-          {rd?.state === "ready" && !internal && <ReaderView article={rd.article} prefs={prefs} />}
+          {rd?.state === "ready" && !internal && <LazyReaderView article={rd.article} prefs={prefs} />}
           {rd?.state === "loading" && <div class="int" style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}><Spinner color="var(--muted)" /> <span class="muted">Simplifying the page</span></div>}
           {tab && profileHeld.value[tab.id] && !covered && (
             <PageNote icon="folder" title="This tab is waiting for its project profile"
@@ -594,13 +656,15 @@ export function Main() {
 
       {tab?.agent && <ControlBar tab={tab} />}
       {tab && !tab.agent && <PersonalTabBar tab={tab} />}
-      <WalkthroughBar />
+      {walkthroughOn() && <LazyWalkthroughBar />}
 
-      {profileDialog?.kind === "add" && <AddProfileDialog onClose={() => setProfileDialog(null)} />}
-      {profileDialog?.kind === "clear" && <ClearProfileDialog profileKey={profileDialog.key} onClose={() => setProfileDialog(null)} />}
-      {profileDialog?.kind === "ask" && <LinkAskDialog ask={profileDialog.ask} url={profileDialog.url} onClose={() => setProfileDialog(null)} />}
-      {packetOpen && <PacketDialog excerptOf={(id) => { const r = readers.value[id]; return r && r.state === "ready" ? r.article.text?.slice(0, 1200) : undefined; }} onClose={() => setPacketOpen(false)} />}
-      {walkthroughOpen && !walkthroughOn() && <WalkthroughDialog onClose={() => setWalkthroughOpen(false)} />}
+      {profileDialog?.kind === "add" && <LazyAddProfileDialog onClose={() => setProfileDialog(null)} />}
+      {profileDialog?.kind === "clear" && <LazyClearProfileDialog profileKey={profileDialog.key} onClose={() => setProfileDialog(null)} />}
+      {profileDialog?.kind === "ask" && <LazyLinkAskDialog ask={profileDialog.ask} url={profileDialog.url} onClose={() => setProfileDialog(null)} />}
+      {packetChecksOpen && !packetOpen && !packetRevision && <LazyPacketSendChecks onClose={() => setPacketChecksOpen(false)} />}
+      {(packetOpen || packetRevision) && <LazyPacketDialog key={packetRevision?.snapshotId ?? "new-packet"} revisionLink={packetRevision ?? undefined}
+        excerptOf={(id) => readerExcerpt(id, 1200)} onClose={() => { setPacketOpen(false); incomingPacketRevision.value = null; }} />}
+      {walkthroughOpen && !walkthroughOn() && <LazyWalkthroughDialog onClose={() => setWalkthroughOpen(false)} />}
       {auth && auth.kind === "auth" && <AuthDialog key={auth.requestId} prompt={auth} />}
       {pageDialog && pageDialog.kind === "dialog" && !auth && <PageDialog key={pageDialog.requestId} prompt={pageDialog} host={tabHost} />}
 
@@ -624,9 +688,11 @@ export function Main() {
           )}
           <MenuItem icon="link" onClick={async () => { setMenu(null); if (tab) mini.ui.toast((await copyText(tab.url)) ? "Link copied" : "Couldn't copy the link"); }}>Copy link</MenuItem>
           {!standalone && <MenuItem icon="send" disabled={!shareData(tab)} onClick={() => { setMenu(null); void sharePage(); }}>Share page…</MenuItem>}
-          {!standalone && <MenuItem icon="send" onClick={() => { setMenu(null); setPacketOpen(true); }}>Send research packet…</MenuItem>}
+          {!standalone && <MenuItem icon="send" onClick={() => { setMenu(null); setPacketChecksOpen(false); setPacketOpen(true); }}>Send research packet…</MenuItem>}
+          {!standalone && <MenuItem icon="clock" onClick={() => { setMenu(null); setPacketChecksOpen(true); }}>Packet send checks…</MenuItem>}
           {!standalone && <MenuItem icon="users" disabled={walkthroughOn()} onClick={() => { setMenu(null); setWalkthroughOpen(true); }}>Live walkthrough…</MenuItem>}
           <MenuItem icon="popout" onClick={() => { setMenu(null); if (tab && web) window.open(tab.url, "_blank", "noopener"); }}>Open in system browser</MenuItem>
+          {web && tab && !standalone && !tab.private && !tab.agent && <MenuItem icon="popout" onClick={() => { setMenu(null); void popElement(tab.id); }}>Pop out part of page…</MenuItem>}
           <MenuItem icon="search" shortcut="⌘F" onClick={() => { setMenu(null); openFind(); }}>Find in page</MenuItem>
           {web && tab && <PageActions tabId={tab.id} onDone={() => setMenu(null)} />}
           {inspectable && <>
@@ -661,16 +727,23 @@ export function Main() {
           <EngineItems tab={tab} onDone={() => setMenu(null)} />
         </Popup>
       )}
-      {menu?.kind === "identity" && <IdentityPanel tab={tab ?? undefined} x={menu.x} y={menu.y} onClose={() => setMenu(null)} onAdd={() => setProfileDialog({ kind: "add" })} onClear={(key) => setProfileDialog({ kind: "clear", key })} />}
+      {menu?.kind === "identity" && <LazyIdentityPanel tab={tab ?? undefined} x={menu.x} y={menu.y} onClose={() => setMenu(null)} onAdd={() => setProfileDialog({ kind: "add" })} onClear={(key) => setProfileDialog({ kind: "clear", key })} />}
       {menu?.kind === "site" && tab && <SitePanel tab={tab} x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
       {menu?.kind === "reader" && (
         <Popup label="Reader settings" x={menu.x} y={menu.y} width={280} onClose={() => setMenu(null)}>
-          <ReaderControls prefs={prefs} onChange={setPrefs} onAsk={() => { setMenu(null); if (rd?.state === "ready") ask(`Summarise "${rd.article.title}"`, rd.article); }} />
+          <LazyReaderControls prefs={prefs} onChange={setPrefs} onAsk={() => { setMenu(null); const current = tab && activeTab.value?.id === tab.id ? readerFor(tab.id) : undefined; if (current?.state === "ready") ask(`Summarise "${current.article.title}"`, current.article); }} />
         </Popup>
       )}
-      {menu?.kind === "downloads" && <DownloadsPopover x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
+      {menu?.kind === "downloads" && <LazyDownloadsPopover x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
     </div>
   );
+
+  /** Pick an element on the tab's page and open it in a window of its own. */
+  async function popElement(tabId: string) {
+    // The picker loads on first use; a load that fails reads like any other page that can't be popped out.
+    const outcome = await import("../elementPop").then((m) => m.popOutElement(tabId)).catch((): "unavailable" => "unavailable");
+    if (outcome === "unavailable") mini.ui.toast("This page can't be popped out here.");
+  }
 
   async function openInternal(page: "history" | "bookmarks") {
     const url = `mini://${page}`;
@@ -703,7 +776,8 @@ function SitePanel({ tab, x, y, onClose }: { tab: { id: string; url: string; tit
   const sec = securityOf(tab.url);
   const [logins, setLogins] = useState<{ id: string; title: string; username?: string }[] | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
-  const native = !!pages.value[tab.id]?.wvId;
+  // Only this tab's view id: other tabs' page events must not re-render the panel.
+  const native = useComputed(() => !!pages.value[tab.id]?.wvId).value;
   const origin = (() => { try { return new URL(tab.url).origin; } catch { return ""; } })();
   const remembered = Object.entries(sitePerms.value[origin] ?? {});
   useEffect(() => {

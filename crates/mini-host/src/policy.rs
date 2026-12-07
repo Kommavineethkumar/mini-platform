@@ -228,8 +228,7 @@ pub fn domain_listed(list: &[String], host: &str, plain_includes_subdomains: boo
 pub fn effective(state: &HostState, ctx: &Context) -> Effective {
     let (Some(org), Some(acct)) = (ctx.org.as_deref(), ctx.account.as_deref()) else { return Effective::default() };
     let role = state
-        .store
-        .account_get(acct)
+        .cached_account(acct)
         .ok()
         .flatten()
         .and_then(|a| a.me["orgs"].as_array().and_then(|os| os.iter().find(|o| o["id"].as_str() == Some(org)).and_then(|o| o["role"].as_str().map(String::from))));
@@ -408,7 +407,9 @@ pub fn route_to_admins(state: &S, request: &ApprovalRequest, ctx: &Context, poli
         "routedToRole": role,
         "expiresInMs": (request.expires_at - now_ms()).max(60_000),
     });
+    let mut expires_at = request.expires_at;
     tokio::spawn(async move {
+        let mut decided = st.decided.subscribe();
         let Ok(acct) = portal::account(&st, &account) else { return };
         let bytes = serde_json::to_vec(&body).unwrap_or_default();
         let created = match portal::call(&st, &acct, "POST", &format!("orgs/{}/agent-requests", portal::enc(&org)), Some((bytes, "application/json".into()))).await {
@@ -426,9 +427,9 @@ pub fn route_to_admins(state: &S, request: &ApprovalRequest, ctx: &Context, poli
             let _ = st.store.request_update(&r);
         }
         loop {
-            tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+            wait_for_admins(&mut decided, &id, expires_at).await;
             match st.store.request_get(&id) {
-                Ok(Some(r)) if r.status == RequestStatus::Pending && r.expires_at > now_ms() => {}
+                Ok(Some(r)) if r.status == RequestStatus::Pending && r.expires_at > now_ms() => expires_at = r.expires_at,
                 _ => return,
             }
             let Ok(r) = portal::call(&st, &acct, "GET", &format!("agent-requests/{}", portal::enc(&areq)), None).await else { continue };
@@ -454,9 +455,62 @@ pub fn route_to_admins(state: &S, request: &ApprovalRequest, ctx: &Context, poli
     });
 }
 
+/// How often a request routed to an org's admins asks the portal whether they decided.
+const ADMIN_POLL_MS: i64 = 3_000;
+
+/// Wait before asking the portal again: [`ADMIN_POLL_MS`], or less when the request is decided or expires on this Mac first
+/// (the caller's check then ends the follow-up at once, without another call to the portal).
+async fn wait_for_admins(decided: &mut tokio::sync::broadcast::Receiver<String>, id: &str, expires_at: i64) {
+    let wait = (expires_at - now_ms() + 1).clamp(0, ADMIN_POLL_MS) as u64;
+    let sleep = tokio::time::sleep(std::time::Duration::from_millis(wait));
+    tokio::pin!(sleep);
+    loop {
+        tokio::select! {
+            _ = &mut sleep => return,
+            got = decided.recv() => match got {
+                Ok(changed) if changed != id => {}
+                // Closed: the host is going away; keep the old pace rather than spin.
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => return sleep.await,
+                // This request changed, or some ids were missed (one may be it): look now.
+                _ => return,
+            },
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn the_admin_follow_up_looks_again_at_once_when_its_request_is_decided_here() {
+        let (tx, mut rx) = tokio::sync::broadcast::channel::<String>(8);
+        let far = now_ms() + 3_600_000;
+        let t = tokio::time::Instant::now();
+        // other requests changing do not cut the wait short
+        let _ = tx.send("req_other".into());
+        let waiting = tokio::spawn(async move {
+            wait_for_admins(&mut rx, "req_1", far).await;
+            rx
+        });
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        assert!(!waiting.is_finished());
+        let _ = tx.send("req_1".into());
+        let mut rx = waiting.await.unwrap();
+        assert_eq!(t.elapsed(), std::time::Duration::from_millis(500), "woken by its own decision, not the 3 s poll");
+        // nothing happening: the usual 3 s
+        let t = tokio::time::Instant::now();
+        wait_for_admins(&mut rx, "req_1", far).await;
+        assert_eq!(t.elapsed(), std::time::Duration::from_millis(ADMIN_POLL_MS as u64));
+        // expiring sooner than the next poll: woken at the expiry
+        let t = tokio::time::Instant::now();
+        wait_for_admins(&mut rx, "req_1", now_ms() + 1_000).await;
+        assert!(t.elapsed() <= std::time::Duration::from_millis(1_001), "{:?}", t.elapsed());
+        // already expired: no wait
+        let t = tokio::time::Instant::now();
+        wait_for_admins(&mut rx, "req_1", now_ms() - 5).await;
+        assert_eq!(t.elapsed(), std::time::Duration::ZERO);
+    }
 
     fn eff(role: &str, agent: Value) -> Effective {
         let mut areas = Map::new();

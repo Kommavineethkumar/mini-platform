@@ -1,26 +1,66 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { EditorSelection, EditorState, Text, Transaction } from "@codemirror/state";
-import { gotoLine } from "@codemirror/search";
-import { EditorView } from "@codemirror/view";
-import { mini } from "@mini/sdk";
+import type { EditorState, Text } from "@codemirror/state";
+import type { EditorView } from "@codemirror/view";
+import { type FsEntry, mini } from "@mini/sdk";
 import { Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, inShell, Kbd, MenuItem, Popover, Segmented, Spinner } from "@mini/kit";
 import { ASK_KINDS, askIntent, askPrompt, lineRange, selectionOf, type AskKind, type CodeSelection } from "./ask";
-import { baseExtensions, langCompartment } from "./cm";
 import { collapse, diffLines, diffStats, parseUnified, type DiffRow } from "./diff";
-import { DiffView } from "./DiffView";
 import { DraftSaver, DraftStore, browserStorage, shouldRestore } from "./drafts";
-import { explain, fsx, indexFiles, isNoWorkspace, isNotText, walkFiles } from "./files";
-import { FindInFiles } from "./FindInFiles";
+import { EditorCoreError, loadEditorCore, loadedEditorCore, type EditorCore } from "./editorCoreLazy";
+import { explain, fsx, indexFiles, isNoWorkspace, isNotText, sortEntries, walkFiles } from "./files";
 import { Flights } from "./flights";
 import { loadLang } from "./lang";
-import { isMarkdownPath, renderMarkdown } from "./markdown";
-import { LANG_LABEL, Lang, MAX_OPEN_BYTES, WORKSPACE, basename, dirname, extname, fileUrlPath, join, langOf, looksBinary, relCandidates, relPath, toHostPath } from "./paths";
-import { QuickOpen } from "./QuickOpen";
+import { lazyModule } from "./lazy";
+import { LANG_LABEL, type Lang, MAX_OPEN_BYTES, WORKSPACE, basename, dirname, extname, fileUrlPath, isMarkdownPath, join, langOf, looksBinary, relCandidates, relPath, toHostPath } from "./paths";
 import { Reviews, parseReview, wrongProject, type Review } from "./review";
-import { ReviewPanel } from "./ReviewPanel";
-import { searchWorkspace, type ResultTarget, type SearchOptions } from "./search";
+import type { ResultTarget, SearchOptions } from "./search";
 import { SessionStore, toSession } from "./session";
 import { DirState, Tree } from "./Tree";
+
+const LazyDiffView = lazyModule(() => import("./DiffView").then((m) => m.DiffView));
+const LazyFindInFiles = lazyModule(() => import("./FindInFiles").then((m) => m.FindInFiles));
+const LazyQuickOpen = lazyModule(() => import("./QuickOpen").then((m) => m.QuickOpen));
+const LazyReviewPanel = lazyModule(() => import("./ReviewPanel").then((m) => m.ReviewPanel));
+/** The Markdown renderer serves only Preview and agent answers, so it loads with the first Markdown tab or question, not with the editor. */
+const LazyMarkdown = lazyModule<{ text: string; onLink: (href: string) => void }>(() => import("./markdown").then((m) => function Markdown({ text, onLink }) {
+  const link = useRef(onLink);
+  link.current = onLink;
+  return <>{useMemo(() => m.renderMarkdown(text, { onLink: (href) => link.current(href) }), [text])}</>;
+}));
+interface CursorPosition { line: number; col: number }
+interface CursorTracker {
+  current: CursorPosition;
+  set(line: number, col: number): boolean;
+  subscribe(fn: (pos: CursorPosition) => void): () => void;
+}
+
+function createCursorTracker(): CursorTracker {
+  let current: CursorPosition = { line: 1, col: 1 };
+  const listeners = new Set<(pos: CursorPosition) => void>();
+  return {
+    get current() { return current; },
+    set(line: number, col: number) {
+      if (current.line === line && current.col === col) return false;
+      current = { line, col };
+      for (const fn of listeners) fn(current);
+      return true;
+    },
+    subscribe(fn) {
+      listeners.add(fn);
+      return () => { listeners.delete(fn); };
+    },
+  };
+}
+
+/** Leaf status-bar indicator: updates on cursor movement without re-rendering App or Tree. */
+function CursorPos({ tracker }: { tracker: CursorTracker }) {
+  const [pos, setPos] = useState<CursorPosition>(() => tracker.current);
+  useEffect(() => {
+    setPos(tracker.current);
+    return tracker.subscribe(setPos);
+  }, [tracker]);
+  return <span class="sb num">Ln {pos.line}, Col {pos.col}</span>;
+}
 
 interface Tab { path: string; name: string; lang: Lang; dirty: boolean; mtime: number; kind: "text" | "binary" | "large"; note?: string; external?: boolean; /** When the restored draft was written (ms), while its banner shows. */ restored?: number; draft?: boolean; sourceUrl?: string }
 type Pos = { line?: number; column?: number };
@@ -32,6 +72,13 @@ const toMs = (t: number): number => (t > 0 && t < 1e11 ? t * 1000 : t);
 const clock = (at: number): string => new Date(at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 const wholeNumber = (v: unknown): number | undefined => { const n = typeof v === "string" ? Number(v) : v; return typeof n === "number" && Number.isFinite(n) && n >= 1 ? Math.floor(n) : undefined; };
 const WALK_TTL_MS = 30_000;
+/** Shown again after less than this, the folder listings are left as they are; the open files are checked either way. */
+const RELIST_AFTER_PARKED_MS = 8_000;
+/** The same entries, field for field: a listing that equals the one on screen must not give the tree new props. */
+const sameEntries = (a: FsEntry[] | undefined, b: FsEntry[]): boolean => !!a && a.length === b.length && a.every((x, i) => {
+  const y = b[i] as unknown as Record<string, unknown>, xr = x as unknown as Record<string, unknown>, keys = Object.keys(xr);
+  return keys.length === Object.keys(y).length && keys.every((k) => xr[k] === y[k]);
+});
 
 export function App() {
   const [tabs, setTabs] = useState<Tab[]>([]);
@@ -49,10 +96,11 @@ export function App() {
   const [saveAs, setSaveAs] = useState<{ path: string; name: string; closeAfter: boolean } | null>(null);
   const [creating, setCreating] = useState(false);
   const [confirmClose, setConfirmClose] = useState<string | null>(null);
-  const [pos, setPos] = useState({ line: 1, col: 1 });
+  const cursor = useMemo(() => createCursorTracker(), []);
   const [sel, setSel] = useState<{ from: number; to: number } | null>(null);
   const [saving, setSaving] = useState<Set<string>>(new Set());
-  const [width, setWidth] = useState(9999);
+  // Only which side of 640 px the Editor is on matters: a boolean, so a drag re-renders once per crossing, not every frame.
+  const [compact, setCompact] = useState(false);
   const [showTree, setShowTree] = useState(true);
   const [mode, setMode] = useState<Mode>("edit");
   const [diffBase, setDiffBase] = useState<"saved" | "checkpoint">("saved");
@@ -62,7 +110,7 @@ export function App() {
   const [answer, setAnswer] = useState<{ title: string; text?: string } | null>(null);
   const [review, setReview] = useState<Review | null>(null);
   const reviews = useRef(new Reviews());
-  const compact = width < 640;
+  const compactRef = useRef(compact); compactRef.current = compact;
 
   const host = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -79,6 +127,15 @@ export function App() {
   const lastQuery = useRef("");
   const walked = useRef<{ at: number; ws: string; data: Awaited<ReturnType<typeof walkFiles>> } | null>(null);
   const askSeq = useRef(0);
+  const mounted = useRef(true);
+  /** Counts the times a tab was asked for (a click, an open, a hand-off), so a result that lands late can tell whether it is still the newest wish. */
+  const picks = useRef(0);
+  /** The editor chunk failed while the remembered tabs were coming back: they are still owed, and the stored list is left alone until then. */
+  const restoreOwed = useRef(false);
+  /** Hand-offs that arrived while the editor chunk could not be loaded. Their text exists nowhere else, so they wait here for the next load that works. */
+  const owedDrafts = useRef<unknown[]>([]);
+  /** Whether work begun under workspace sequence `seq` may still change what is shown: not after a workspace switch, nor once the app is gone. */
+  const live = (seq: number): boolean => mounted.current && seq === contextSeq.current;
 
   const store = useMemo(() => new DraftStore(browserStorage()), []);
   const saver = useMemo(() => new DraftSaver(store), [store]);
@@ -110,40 +167,48 @@ export function App() {
     },
     onSelection: (v: EditorView) => {
       const m = v.state.selection.main, l = v.state.doc.lineAt(m.head);
-      setPos({ line: l.number, col: m.head - l.from + 1 });
+      const changed = cursor.set(l.number, m.head - l.from + 1);
+      if (changed && !restoring.current) {
+        openTabs.save(wsRef.current, toSession(tabsRef.current.map((t) => t.path), activeRef.current, { line: cursor.current.line, column: cursor.current.col }));
+      }
       const s = m.empty || !activeRef.current ? null : selectionOf(v.state, activeRef.current);
-      setSel((old) => (s ? (old && old.from === s.startLine && old.to === s.endLine ? old : { from: s.startLine, to: s.endLine }) : null));
+      setSel((old) => (s ? (old && old.from === s.startLine && old.to === s.endLine ? old : { from: s.startLine, to: s.endLine }) : (old === null ? old : null)));
     },
     onSave: () => { void save(); },
     onQuickOpen: () => { void openQuick(); },
   });
 
-  const newState = (doc: string | Text, lang: Lang, path: string): EditorState => {
-    const st = EditorState.create({ doc, extensions: baseExtensions({ ...cbs.current, onSave: () => void save(), onQuickOpen: () => void openQuick() }) });
+  const newState = (core: EditorCore, doc: string | Text, lang: Lang, path: string): EditorState => {
+    const seq = contextSeq.current;
+    const st = core.EditorState.create({ doc, extensions: core.baseExtensions({ ...cbs.current, onSave: () => void save(), onQuickOpen: () => void openQuick() }) });
     void loadLang(lang).then((ext) => {
-      if (!ext) return;
-      const eff = langCompartment.reconfigure(ext);
+      if (!ext || !live(seq)) return;
+      const eff = core.langCompartment.reconfigure(ext);
       if (activeRef.current === path && view.current) view.current.dispatch({ effects: eff });
       else { const s = states.current.get(path); if (s) states.current.set(path, s.update({ effects: eff }).state); }
     });
     return st;
   };
 
-  useEffect(() => {
-    view.current = new EditorView({ parent: host.current!, state: EditorState.create({ doc: "" }) });
-    return () => view.current?.destroy();
-  }, []);
-
   const stash = () => { const p = activeRef.current; if (p && view.current && states.current.has(p)) states.current.set(p, view.current.state); };
 
-  const activate = useCallback((path: string | null, at?: Pos) => {
+  // The view is made with the first buffer (activate), not at mount: an Editor with no file open never loads CodeMirror.
+  // On the way out the front buffer goes back to `states` first, so the draft flush that follows still reads the latest text.
+  useEffect(() => () => { mounted.current = false; stash(); view.current?.destroy(); view.current = null; }, []);
+
+  /** `late`: the result of something begun earlier (a restore, an open that was overtaken) rather than what was asked for just now, so it does not count as a newer wish. */
+  const activate = useCallback((path: string | null, at?: Pos, late = false) => {
+    if (!mounted.current) return;
+    if (!late) picks.current++;
     stash();
     activeRef.current = path; setActive(path); setSel(null);
+    const st = path ? states.current.get(path) : undefined, core = loadedEditorCore();
+    if (!path || !st || !core) return;
+    const shown = view.current;
+    if (shown) shown.setState(st);
+    else if (host.current) view.current = new core.EditorView({ parent: host.current, state: st });
     const v = view.current;
-    if (!path || !v) return;
-    const st = states.current.get(path);
-    if (st) {
-      v.setState(st);
+    if (v) {
       cbs.current.onSelection(v);
       if (at?.line) {
         const line = at.line, column = at.column;
@@ -151,7 +216,7 @@ export function App() {
           if (activeRef.current !== path) return;
           const ln = v.state.doc.line(Math.min(Math.max(1, line), v.state.doc.lines));
           const head = Math.min(ln.to, ln.from + Math.max(0, (column ?? 1) - 1));
-          v.dispatch({ selection: EditorSelection.cursor(head), effects: EditorView.scrollIntoView(head, { y: "center" }) });
+          v.dispatch({ selection: core.EditorSelection.cursor(head), effects: core.EditorView.scrollIntoView(head, { y: "center" }) });
           v.focus();
         };
         // A jump to a line always lands in the editor; when another mode was showing, wait until the editor is laid out again.
@@ -159,6 +224,12 @@ export function App() {
       }
       requestAnimationFrame(() => { if (modeRef.current === "edit") v.focus(); });
     }
+  }, []);
+
+  /** Called once the editor chunk is in: brings back what an earlier failed load left waiting, the hand-offs first and then the remembered tabs, behind whatever is being opened now. */
+  const owed = useCallback(() => {
+    for (const d of owedDrafts.current.splice(0)) act.current.openDraft(d);
+    if (restoreOwed.current) { restoreOwed.current = false; void act.current.restoreTabs(true); }
   }, []);
 
   const openDraft = (input: unknown) => {
@@ -169,9 +240,22 @@ export function App() {
     const name = typeof d.title === "string" && d.title.trim() ? d.title.trim() : "Untitled snippet";
     const lang = typeof d.language === "string" && Object.hasOwn(LANG_LABEL, d.language) ? d.language as Lang : langOf(name);
     const tab: Tab = { path, name, lang, dirty: true, mtime: 0, kind: "text", draft: true, sourceUrl: typeof d.sourceUrl === "string" ? d.sourceUrl : undefined };
-    states.current.set(path, newState(d.text, lang, path));
-    tabsRef.current = [...tabsRef.current, tab]; setTabs(tabsRef.current);
-    activate(path); setQuick(false); setError(null);
+    const text = d.text, seq = contextSeq.current;
+    const add = (core: EditorCore) => {
+      if (!live(seq)) return; // sent to a workspace that has been left, or to an Editor that has closed
+      owed();
+      states.current.set(path, newState(core, text, lang, path));
+      tabsRef.current = [...tabsRef.current, tab]; setTabs(tabsRef.current);
+      activate(path); setQuick(false); setError(null);
+    };
+    const core = loadedEditorCore();
+    if (core) { add(core); return; }
+    // The first buffer of this run: the tab appears with its text, never before it. A failed load keeps the text and asks again with the next thing opened.
+    void loadEditorCore().then(add, (e: unknown) => {
+      if (!live(seq)) return;
+      owedDrafts.current.push(input);
+      setError(explain(e));
+    });
   };
 
   // ------------------------------------------------------------------ tree
@@ -179,11 +263,12 @@ export function App() {
   const loadDir = useCallback((rel: string, fresh = false): Promise<void> => {
     const seq = contextSeq.current;
     return flights.run(`dir:${rel}`, async () => {
-      setDirs((d) => ({ ...d, [rel]: { ...d[rel], loading: true } }));
+      // A folder already on screen keeps showing while it is listed again (the spinner is only for one with nothing yet), so this is no render.
+      setDirs((d) => d[rel]?.entries ? d : { ...d, [rel]: { ...d[rel], loading: true } });
       try {
-        const entries = await fsx.list(rel);
+        const entries = sortEntries(await fsx.list(rel));
         if (seq !== contextSeq.current) return;
-        setDirs((d) => ({ ...d, [rel]: { entries } }));
+        setDirs((d) => sameEntries(d[rel]?.entries, entries) ? d : { ...d, [rel]: { entries } });
         if (rel === "") { setNoWorkspace(false); setFatal(null); }
       } catch (e) {
         if (seq !== contextSeq.current) return;
@@ -203,84 +288,156 @@ export function App() {
   const refreshTree = useCallback(() => reloadTree(true), [reloadTree]);
   const expandedRef = useRef(expanded); expandedRef.current = expanded;
 
+  /** Read and build a single tab from disk (one stat + one read). Returns null when missing/dir in silent mode. */
+  const loadTabRecord = useCallback(async (path: string, seq: number, silent = false): Promise<Tab | null> => {
+    const checkContext = () => { if (!live(seq)) throw new Error("Workspace changed while opening the file."); };
+    const name = basename(path), lang = langOf(name);
+    // The editor chunk travels while the file is looked at and read. Whether it arrived only matters once there is text to show,
+    // so a failure is left for that await below (and a folder, a binary or an oversized file never asks about it).
+    const coreLoad = loadEditorCore();
+    coreLoad.catch(() => {});
+    let st: Awaited<ReturnType<typeof fsx.stat>>;
+    try { st = await fsx.stat(path); } catch (e) { if (silent) return null; throw e; }
+    checkContext();
+    if (st.exists === false) { if (silent) return null; throw new Error(`${path} does not exist.`); }
+    if (st.kind === "dir") { if (silent) return null; throw new Error(`${path} is a folder.`); }
+    if (st.size > MAX_OPEN_BYTES) return { path, name, lang, dirty: false, mtime: st.mtime, kind: "large", note: `${(st.size / 1048576).toFixed(1)} MB is too large to edit here (limit ${MAX_OPEN_BYTES / 1048576} MB).` };
+    // null: the host would not return the bytes as text (not UTF-8), which is a binary file to show as such, not an error.
+    const text = await fsx.read(path).catch((e: unknown) => { if (isNotText(e)) return null; throw e; });
+    checkContext();
+    if (tabsRef.current.some((t) => t.path === path)) return null; // opened twice at once
+    if (text === null || looksBinary(text)) return { path, name, lang, dirty: false, mtime: st.mtime, kind: "binary", note: "This looks like a binary file, so it is not shown." };
+    const core = loadedEditorCore() ?? await coreLoad;
+    // The wait may have outlasted the workspace, the Editor, or another open of this same file: nothing below may run for a stale one.
+    checkContext();
+    if (tabsRef.current.some((t) => t.path === path)) return null;
+    // An unsaved draft from an earlier session comes back when it is newer than the file; an older one is dropped.
+    const ws = wsRef.current, draft = store.load(ws, path);
+    const restore = shouldRestore(draft, { text, mtime: toMs(st.mtime) }) ? draft : null;
+    if (draft && !restore) store.clear(ws, path);
+    const s = newState(core, restore ? restore.text : text, lang, path);
+    const disk = restore ? core.Text.of(text.split(/\r\n?|\n/)) : s.doc;
+    const dirty = !s.doc.eq(disk);
+    states.current.set(path, s); saved.current.set(path, disk);
+    return { path, name, lang, dirty, mtime: st.mtime, kind: "text", ...(dirty && restore ? { restored: restore.at } : {}) };
+  }, [store]);
+
+  const revealInTree = useCallback((path: string) => {
+    const parts = dirname(path).split("/").filter(Boolean);
+    let acc = "";
+    for (const p of parts) {
+      acc = join(acc, p);
+      const a = acc;
+      setExpanded((s) => (s.has(a) ? s : new Set(s).add(a)));
+      setDirs((d) => { if (!d[a]?.entries) void loadDir(a); return d; });
+    }
+  }, [loadDir]);
+
   // ------------------------------------------------------------------ files
   const openFile = useCallback(async (input: string, at?: Pos): Promise<string> => {
     const seq = contextSeq.current;
-    const checkContext = () => { if (seq !== contextSeq.current) throw new Error("Workspace changed while opening the file."); };
     let path: string;
     try { path = relPath(input); if (!path) throw new Error("That is the workspace folder, not a file."); } catch (e) { setError((e as Error).message); throw e; }
     setQuick(false); setFind(null);
     if (tabsRef.current.some((t) => t.path === path)) { activate(path, at); return path; }
+    const pick = ++picks.current;
     try {
-      const name = basename(path), lang = langOf(name);
-      const st = await fsx.stat(path);
-      checkContext();
-      if (st.kind === "dir") throw new Error(`${path} is a folder.`);
-      let tab: Tab;
-      if (st.size > MAX_OPEN_BYTES) tab = { path, name, lang, dirty: false, mtime: st.mtime, kind: "large", note: `${(st.size / 1048576).toFixed(1)} MB is too large to edit here (limit ${MAX_OPEN_BYTES / 1048576} MB).` };
-      else {
-        // null: the host would not return the bytes as text (not UTF-8), which is a binary file to show as such, not an error.
-        const text = await fsx.read(path).catch((e: unknown) => { if (isNotText(e)) return null; throw e; });
-        checkContext();
-        if (tabsRef.current.some((t) => t.path === path)) { activate(path, at); return path; } // opened twice at once
-        if (text === null || looksBinary(text)) tab = { path, name, lang, dirty: false, mtime: st.mtime, kind: "binary", note: "This looks like a binary file, so it is not shown." };
-        else {
-          // An unsaved draft from an earlier session comes back when it is newer than the file; an older one is dropped.
-          const ws = wsRef.current, draft = store.load(ws, path);
-          const restore = shouldRestore(draft, { text, mtime: toMs(st.mtime) }) ? draft : null;
-          if (draft && !restore) store.clear(ws, path);
-          const s = newState(restore ? restore.text : text, lang, path);
-          const disk = restore ? Text.of(text.split(/\r\n?|\n/)) : s.doc;
-          const dirty = !s.doc.eq(disk);
-          tab = { path, name, lang, dirty, mtime: st.mtime, kind: "text", ...(dirty && restore ? { restored: restore.at } : {}) };
-          states.current.set(path, s); saved.current.set(path, disk);
-        }
+      const tab = await loadTabRecord(path, seq, false);
+      if (!live(seq)) throw new Error("Workspace changed while opening the file.");
+      const newest = pick === picks.current;
+      if (loadedEditorCore()) owed();
+      // Two opens of one file can finish back to back, each with a record: the tab goes in once.
+      if (tab && !tabsRef.current.some((t) => t.path === path)) {
+        tabsRef.current = [...tabsRef.current, tab];
+        setTabs(tabsRef.current);
       }
-      setTabs((ts) => [...ts, tab]);
-      tabsRef.current = [...tabsRef.current, tab];
-      activate(path, at);
+      // It comes to the front unless something else was picked while it loaded; then it waits in the strip, and shows only if nothing does.
+      if (newest) activate(path, at);
+      else if (activeRef.current === null) activate(path, at, true);
       setError(null);
-      // reveal in tree
-      const parts = dirname(path).split("/").filter(Boolean); let acc = "";
-      for (const p of parts) { acc = join(acc, p); setExpanded((s) => new Set(s).add(acc)); const a = acc; setDirs((d) => { if (!d[a]?.entries) void loadDir(a); return d; }); }
+      revealInTree(path);
       return path;
-    } catch (e) { if (seq === contextSeq.current) setError(explain(e)); throw e; }
-  }, [activate, loadDir, store]);
+    } catch (e) { if (live(seq)) setError(explain(e)); throw e; }
+  }, [activate, loadTabRecord, owed, revealInTree]);
 
   /**
-   * Reopen the tabs remembered for the current workspace through the normal open path (a newer unsaved draft still comes
-   * back as a draft). A file deleted or turned into a folder since is skipped quietly. With `keepFront`, whatever is in
-   * front now (a draft handed over at launch) stays there; otherwise the remembered file comes forward at its cursor.
+   * Reopen the tabs remembered for the current workspace (a newer unsaved draft still comes back as a draft). A file
+   * deleted or turned into a folder since is skipped quietly. Loads the active tab immediately (one stat+read) and the
+   * remaining tabs concurrently without intermediate activate() calls.
    */
   const restoreTabs = useCallback(async (keepFront: boolean) => {
     const seq = contextSeq.current;
-    const before = tabsRef.current.length;
+    const pick = picks.current;
+    const canActivate = () => !activeRef.current || picks.current === pick;
+    // A file that cannot be read is skipped; an editor that cannot be loaded is not a reason to forget the file.
+    const skip = (e: unknown): null => { if (e instanceof EditorCoreError) throw e; return null; };
     try {
       const s = await openTabs.load(wsRef.current); // host kv: async, may fail (then nothing is restored)
-      if (!s || seq !== contextSeq.current) return;
-      // Tabs the user opened while the read was out stay as they are, and in front.
-      if (tabsRef.current.length > before) keepFront = true;
-      const front = activeRef.current;
-      for (const p of s.paths) {
-        if (seq !== contextSeq.current) return;
-        let st: Awaited<ReturnType<typeof fsx.stat>> | undefined;
-        try { st = await fsx.stat(p); } catch { continue; }
-        if (!st || st.exists === false || st.kind === "dir") continue;
-        await openFile(p).catch(() => {});
+      if (!s || !live(seq)) return;
+      const seen = new Set<string>();
+      const orderedPaths = s.paths.map((p) => { try { return relPath(p); } catch { return ""; } }).filter((p) => { if (!p || seen.has(p)) return false; seen.add(p); return true; });
+      const activeTarget = !keepFront && s.active ? (() => { try { return relPath(s.active); } catch { return ""; } })() : "";
+      const wantActive = activeTarget && orderedPaths.includes(activeTarget) ? activeTarget : null;
+      const loadedByPath = new Map<string, Tab>();
+
+      // Load the active tab first so it becomes interactive immediately without waiting on background tabs.
+      if (wantActive && !tabsRef.current.some((t) => t.path === wantActive)) {
+        const activeTab = await loadTabRecord(wantActive, seq, true).catch(skip);
+        if (!live(seq)) return;
+        if (activeTab && !tabsRef.current.some((t) => t.path === wantActive)) {
+          loadedByPath.set(wantActive, activeTab);
+          tabsRef.current = [...tabsRef.current, activeTab];
+          setTabs(tabsRef.current);
+          if (canActivate()) activate(wantActive, { line: s.line, column: s.column }, true);
+          revealInTree(wantActive);
+        }
       }
-      if (seq !== contextSeq.current) return;
-      if (keepFront && front) activate(front);
-      else if (s.active && tabsRef.current.some((t) => t.path === s.active)) await openFile(s.active, { line: s.line, column: s.column }).catch(() => {});
-    } finally { if (seq === contextSeq.current) { restoring.current = false; setRestored((n) => n + 1); } }
-  }, [activate, openFile, openTabs]);
+
+      // Load remaining tabs concurrently without intermediate activate() calls.
+      const remaining = orderedPaths.filter((p) => p !== wantActive && !tabsRef.current.some((t) => t.path === p));
+      if (remaining.length) {
+        const results = await Promise.all(remaining.map(async (p) => [p, await loadTabRecord(p, seq, true).catch(skip)] as const));
+        if (!live(seq)) return;
+        for (const [p, t] of results) if (t) loadedByPath.set(p, t);
+        if (loadedByPath.size > 0) {
+          const order = new Map(orderedPaths.map((p, i) => [p, i]));
+          const existing = tabsRef.current;
+          const existingPaths = new Set(existing.map((t) => t.path));
+          const additions = orderedPaths.map((p) => loadedByPath.get(p)).filter((t): t is Tab => !!t && !existingPaths.has(t.path));
+          if (additions.length) {
+            // Preserve remembered tab order for restored tabs while keeping any user-opened tabs intact.
+            const merged = [...existing, ...additions];
+            const restoredSet = new Set(orderedPaths);
+            const restoredOrdered = merged.filter((t) => restoredSet.has(t.path)).sort((a, b) => (order.get(a.path) ?? 0) - (order.get(b.path) ?? 0));
+            const others = merged.filter((t) => !restoredSet.has(t.path));
+            tabsRef.current = [...others, ...restoredOrdered];
+            setTabs(tabsRef.current);
+            for (const t of additions) revealInTree(t.path);
+          }
+        }
+      }
+
+      if (!live(seq) || !canActivate()) return;
+      if (wantActive && tabsRef.current.some((t) => t.path === wantActive) && activeRef.current !== wantActive) {
+        activate(wantActive, { line: s.line, column: s.column }, true);
+      } else if (!activeRef.current && tabsRef.current.length) {
+        activate(tabsRef.current[0]!.path, undefined, true);
+      }
+    } catch (e) {
+      if (!(e instanceof EditorCoreError)) throw e;
+      // The remembered files are all still there; only the editor is missing. They stay owed, and the stored list is not
+      // written over with the empty strip (`restoring` stays set) until a later load brings them back.
+      if (live(seq)) { restoreOwed.current = true; setError(explain(e)); }
+    } finally { if (live(seq) && !restoreOwed.current) { restoring.current = false; setRestored((n) => n + 1); } }
+  }, [activate, loadTabRecord, openTabs, revealInTree]);
 
   // Remember the open files, the one in front and its cursor, per workspace (session.ts: debounced, written to host kv).
   // `restored` re-runs this once the restore is over, so tabs opened while the read was out are remembered too.
   const openPaths = tabs.map((t) => t.path).join("\n");
   useEffect(() => {
     if (restoring.current) return;
-    openTabs.save(wsRef.current, toSession(openPaths ? openPaths.split("\n") : [], active, { line: pos.line, column: pos.col }));
-  }, [openPaths, active, pos, openTabs, restored]);
+    openTabs.save(wsRef.current, toSession(openPaths ? openPaths.split("\n") : [], active, { line: cursor.current.line, column: cursor.current.col }));
+  }, [openPaths, active, openTabs, restored, cursor]);
 
   const save = useCallback(async (closeAfter = false) => {
     const p = activeRef.current, v = view.current;
@@ -338,34 +495,34 @@ export function App() {
     const seq = contextSeq.current;
     try {
       const [text, st] = await Promise.all([fsx.read(path), fsx.stat(path)]);
-      if (seq !== contextSeq.current) return;
-      const cur = states.current.get(path); if (!cur) return;
+      if (!live(seq)) return;
+      const cur = states.current.get(path), core = loadedEditorCore(); if (!cur || !core) return;
       if (unlessEdited && isEdited(path)) { patchTab(path, { external: true, mtime: st.mtime }); return; }
       const isActive = activeRef.current === path && view.current;
       const base = isActive ? view.current!.state : cur;
-      const tr = base.update({ changes: { from: 0, to: base.doc.length, insert: text }, annotations: Transaction.addToHistory.of(false) });
+      const tr = base.update({ changes: { from: 0, to: base.doc.length, insert: text }, annotations: core.Transaction.addToHistory.of(false) });
       saved.current.set(path, tr.state.doc);
       if (isActive) view.current!.dispatch(tr); else states.current.set(path, tr.state);
       saver.discard(wsRef.current, path);
       patchTab(path, { dirty: false, mtime: st.mtime, external: false, restored: undefined });
       setRev((r) => r + 1);
-    } catch (e) { if (seq === contextSeq.current) setError(explain(e)); }
+    } catch (e) { if (live(seq)) setError(explain(e)); }
   }, [patchTab, saver]);
 
   /** Pick up edits made outside the editor (agent, terminal): reload clean tabs, flag dirty ones. Asking while a pass is running shares it: one return to the app can raise several events. */
   const checkExternal = useCallback((): Promise<void> => {
     const seq = contextSeq.current;
     return flights.run("external", async () => {
-      for (const t of tabsRef.current) {
-        if (t.kind !== "text" || t.draft) continue;
+      const targets = tabsRef.current.filter((t) => t.kind === "text" && !t.draft);
+      await Promise.all(targets.map(async (t) => {
         try {
           const st = await fsx.stat(t.path);
           if (seq !== contextSeq.current) return;
           const now = tabsRef.current.find((x) => x.path === t.path); // as it is after the wait: saved, edited or closed meanwhile
-          if (!now || st.mtime === now.mtime) continue;
+          if (!now || st.mtime === now.mtime) return;
           if (now.dirty || isEdited(now.path)) patchTab(now.path, { external: true, mtime: st.mtime }); else await reload(now.path, true);
         } catch { /* deleted or unreadable: leave the tab as is */ }
-      }
+      }));
     });
   }, [flights, patchTab, reload]);
 
@@ -445,6 +602,7 @@ export function App() {
     const r = parsed.review;
     const wrong = wrongProject(r, { workspace: wsRef.current, project: mini.context?.project });
     if (wrong) throw new Error(wrong);
+    await LazyReviewPanel.preload();
     const { duplicate } = reviews.current.add(r);
     setReview(r); // a duplicate shows the same single panel again (it may have been closed)
     void openFile(r.path).catch(() => {}); // a new file has nothing to open; the diff still shows
@@ -459,25 +617,28 @@ export function App() {
     setFind(picked && picked.length <= 100 && !picked.includes("\n") ? picked : lastQuery.current);
   };
 
-  const runSearch = (query: string, opts: SearchOptions, cancelled: () => boolean) => searchWorkspace(query, opts, {
-    // The Files app narrows the search to the files that contain the text; anything but a plain answer falls back to scanning here.
-    remote: async (q) => {
-      const r = await mini.invoke("files.search.v1", { query: q, maxDepth: 8, byteBudget: 5_000_000 });
-      if (r.status !== "ok") return null;
-      const out = r.output as { results?: { path?: unknown; kind?: unknown }[]; truncated?: unknown } | null;
-      if (!Array.isArray(out?.results)) return null;
-      return { paths: out.results.filter((x) => x.kind === "file" && typeof x.path === "string").map((x) => x.path as string), truncated: !!out.truncated };
-    },
-    walk: async () => {
-      const w = walked.current, ws = wsRef.current;
-      if (w && w.ws === ws && Date.now() - w.at < WALK_TTL_MS) return w.data;
-      const data = await walkFiles();
-      walked.current = { at: Date.now(), ws, data };
-      return data;
-    },
-    read: (path) => fsx.read(path),
-    buffers: new Map(tabsRef.current.filter((t) => t.kind === "text").flatMap((t) => { const st = stateOf(t.path); return st ? [[t.path, st.doc.toString()] as [string, string]] : []; })),
-  }, cancelled);
+  const runSearch = async (query: string, opts: SearchOptions, cancelled: () => boolean) => {
+    const { searchWorkspace } = await import("./search");
+    return searchWorkspace(query, opts, {
+      // The Files app narrows the search to the files that contain the text; anything but a plain answer falls back to scanning here.
+      remote: async (q) => {
+        const r = await mini.invoke("files.search.v1", { query: q, maxDepth: 8, byteBudget: 5_000_000 });
+        if (r.status !== "ok") return null;
+        const out = r.output as { results?: { path?: unknown; kind?: unknown }[]; truncated?: unknown } | null;
+        if (!Array.isArray(out?.results)) return null;
+        return { paths: out.results.filter((x) => x.kind === "file" && typeof x.path === "string").map((x) => x.path as string), truncated: !!out.truncated };
+      },
+      walk: async () => {
+        const w = walked.current, ws = wsRef.current;
+        if (w && w.ws === ws && Date.now() - w.at < WALK_TTL_MS) return w.data;
+        const data = await walkFiles();
+        walked.current = { at: Date.now(), ws, data };
+        return data;
+      },
+      read: (path) => fsx.read(path),
+      buffers: new Map(tabsRef.current.filter((t) => t.kind === "text").flatMap((t) => { const st = stateOf(t.path); return st ? [[t.path, st.doc.toString()] as [string, string]] : []; })),
+    }, cancelled);
+  };
 
   const pickResult = (t: ResultTarget) => { void openFile(t.path, { line: t.line, column: t.column }).catch(() => {}); };
 
@@ -489,6 +650,7 @@ export function App() {
     const mine = ++askSeq.current;
     const title = `${ASK_KINDS.find((k) => k.kind === kind)!.label} ${lineRange(s.startLine, s.endLine)} of ${basename(s.path)}`;
     setAnswer({ title });
+    void LazyMarkdown.preload().catch(() => {});
     try {
       const out = await mini.call<{ text?: string }>("agent.ask.v1", { prompt: askPrompt(kind, s) });
       if (askSeq.current === mine) setAnswer({ title, text: out?.text?.trim() || "The agent finished without an answer." });
@@ -525,7 +687,16 @@ export function App() {
     else void loadDir("").then(() => act.current.restoreTabs(false)).then(() => act.current.openParams(launch));
     // Nothing is looked at while hidden; showing the app again catches up on everything missed.
     let hidden = false;
-    const offVis = mini.on("visibility", (v) => { hidden = !v; if (v) { void checkExternal(); reloadTree(false); } else { saver.flush(); openTabs.flush(); } });
+    // Open files are always probed on show (a change made while parked must show); the folder listings only when it was parked long enough for them to have moved.
+    let hiddenAt: number | null = null;
+    const offVis = mini.on("visibility", (v) => {
+      hidden = !v;
+      if (!v) { hiddenAt = Date.now(); saver.flush(); openTabs.flush(); return; }
+      const parked = hiddenAt === null ? Infinity : Date.now() - hiddenAt;
+      hiddenAt = null;
+      void checkExternal();
+      if (parked >= RELIST_AFTER_PARKED_MS) reloadTree(false);
+    });
     const onFocus = () => { if (!hidden) void checkExternal(); };
     const onHide = () => { saver.flush(); openTabs.flush(); };
     window.addEventListener("focus", onFocus);
@@ -534,6 +705,7 @@ export function App() {
       saver.flush(); // drafts of the workspace being left, under its own key
       openTabs.flush(); // its open tabs too, still addressed to it (expectedWorkspace) before wsRef moves on
       restoring.current = true; // the cleared tab list below belongs to no workspace: keep it from overwriting either one
+      restoreOwed.current = false; owedDrafts.current = []; // what a failed editor load left waiting belonged to the workspace being left
       contextSeq.current++;
       wsRef.current = ctx?.workspace ?? mini.context.workspace;
       askSeq.current++;
@@ -556,7 +728,7 @@ export function App() {
       const path = await openFile(input.path, { line: wholeNumber(input.line), column: wholeNumber(input.column) });
       return { opened: true, path };
     });
-    const ro = new ResizeObserver(([e]) => setWidth(e!.contentRect.width));
+    const ro = new ResizeObserver(([e]) => { if (e) setCompact(e.contentRect.width < 640); });
     if (rootRef.current) ro.observe(rootRef.current);
     const key = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return; // the editor's own keymap already handled it (avoids a double save)
@@ -564,7 +736,7 @@ export function App() {
       if (!mod || e.altKey) return;
       if (!e.shiftKey && k === "p") { e.preventDefault(); void openQuick(); }
       else if (!e.shiftKey && k === "s") { e.preventDefault(); void save(); }
-      else if (!e.shiftKey && k === "g" && view.current && modeRef.current === "edit") { e.preventDefault(); view.current.focus(); gotoLine(view.current); }
+      else if (!e.shiftKey && k === "g" && view.current && modeRef.current === "edit") { e.preventDefault(); view.current.focus(); loadedEditorCore()?.gotoLine(view.current); }
       else if (e.shiftKey && k === "f") { e.preventDefault(); act.current.openFind(); }
       else if (e.shiftKey && (k === "e" || k === "r" || k === "x") && modeRef.current === "edit" && view.current?.hasFocus) { e.preventDefault(); void act.current.ask(k === "e" ? "explain" : k === "r" ? "review" : "fix"); }
     };
@@ -587,7 +759,7 @@ export function App() {
 
   // The editor is hidden in the other modes, so the buffer cannot change while they show: read it when they open.
   const bufferText = useMemo(() => (isText && shown !== "edit" ? stateOf(tab.path)?.doc.toString() ?? "" : ""), [shown, active, rev, isText]);
-  const preview = useMemo(() => (shown === "preview" ? renderMarkdown(bufferText, { onLink: openLink }) : []), [shown, bufferText]);
+  useEffect(() => { if (isMd) void LazyMarkdown.preload().catch(() => {}); }, [isMd]);
   const unsaved = useMemo(() => (shown === "diff" && tab ? collapse(diffLines(saved.current.get(tab.path)?.toString() ?? "", bufferText)) : []), [shown, bufferText, active]);
 
   // "Last checkpoint": the Files app keeps a copy of a file before it is overwritten there; its diff is against the file on disk.
@@ -610,6 +782,7 @@ export function App() {
   }, [shown, diffBase, active, tab?.mtime]);
 
   const dirtyPaths = useMemo(() => new Set(tabs.filter((t) => t.dirty).map((t) => t.path)), [tabs]);
+  const onTreeOpen = useCallback((p: string) => { void openFile(p).catch(() => {}); if (compactRef.current) setShowTree(false); }, [openFile]);
   const dirtyTab = tab?.dirty;
   const closingName = tabs.find((t) => t.path === confirmClose)?.name ?? "file";
   const crumbs = tab ? (tab.draft ? [tab.name] : tab.path.split("/")) : [];
@@ -632,7 +805,7 @@ export function App() {
             <IconButton icon="plus" label="New file" onClick={() => setNewFile("")} size={14} />
             <IconButton icon="refresh" label="Refresh files" onClick={refreshTree} size={14} />
           </div>
-          {dirs[""]?.entries ? <Tree dirs={dirs} expanded={expanded} active={active} dirty={dirtyPaths} selectedDir={selectedDir} onToggle={toggle} onOpen={(p) => { void openFile(p).catch(() => {}); if (compact) setShowTree(false); }} onSelectDir={setSelectedDir} /> : <div class="tree-note" style={{ padding: 12 }}><Spinner /> Loading files…</div>}
+          {dirs[""]?.entries ? <Tree dirs={dirs} expanded={expanded} active={active} dirty={dirtyPaths} selectedDir={selectedDir} onToggle={toggle} onOpen={onTreeOpen} onSelectDir={setSelectedDir} /> : <div class="tree-note" style={{ padding: 12 }}><Spinner /> Loading files…</div>}
         </aside>
       )}
 
@@ -662,7 +835,7 @@ export function App() {
         )}
 
         {error && <div style={{ padding: "8px 12px 0" }}><ErrorNote error={error} /></div>}
-        {review && <div style={{ maxHeight: "50%", overflow: "auto", flexShrink: 0 }}><ReviewPanel review={review} onOpenFile={() => void openFile(review.path).catch((e) => setError(String(e)))} onClose={() => setReview(null)} /></div>}
+        {review && <div style={{ maxHeight: "50%", overflow: "auto", flexShrink: 0 }}><LazyReviewPanel review={review} onOpenFile={() => void openFile(review.path).catch((e) => setError(String(e)))} onClose={() => setReview(null)} /></div>}
         {tab?.sourceUrl && <div class="ext"><Icon name="link" size={14} /><span style={{ minWidth: 0, overflowWrap: "anywhere" }}>Source: <bdi>{tab.sourceUrl}</bdi></span></div>}
         {tab?.external && (
           <div class="ext" role="alert"><Icon name="warn" size={14} /><span style={{ flex: 1 }}>{tab.name} changed on disk while you have unsaved edits.</span>
@@ -693,7 +866,7 @@ export function App() {
           {tab && shown === "preview" && (
             <div class="pane">
               <div class="pane-body" role="region" aria-label={`Preview of ${tab.name}`} tabIndex={0}>
-                {bufferText.trim() ? <div class="md">{preview}</div> : <div class="center"><Empty icon="doc" title="Nothing to preview" sub="This file is empty." /></div>}
+                {bufferText.trim() ? <div class="md"><LazyMarkdown text={bufferText} onLink={openLink} /></div> : <div class="center"><Empty icon="doc" title="Nothing to preview" sub="This file is empty." /></div>}
               </div>
             </div>
           )}
@@ -708,11 +881,11 @@ export function App() {
               </div>
               <div class="pane-body">
                 {diffBase === "saved" ? (
-                  unsaved.length ? <DiffView rows={unsaved} label={`Unsaved changes in ${tab.name}`} /> : <div class="center"><Empty icon="check" title="No unsaved changes" sub={`${tab.name} matches the saved file.`} /></div>
+                  unsaved.length ? <LazyDiffView rows={unsaved} label={`Unsaved changes in ${tab.name}`} /> : <div class="center"><Empty icon="check" title="No unsaved changes" sub={`${tab.name} matches the saved file.`} /></div>
                 ) : !cp || "loading" in cp ? <div class="center"><Spinner /></div>
                   : "error" in cp ? <div class="center"><Empty icon="warn" title="Can't compare with a checkpoint" sub={`Checkpoints are kept by the Files app. ${cp.error}`} /></div>
                   : "none" in cp ? <div class="center"><Empty icon="history" title="No checkpoint yet" sub={`Files keeps a checkpoint of ${tab.name} before it is overwritten there.`} /></div>
-                  : cp.rows.length ? <DiffView rows={cp.rows} note={cp.note} label={`Changes to ${tab.name} since the last checkpoint`} />
+                  : cp.rows.length ? <LazyDiffView rows={cp.rows} note={cp.note} label={`Changes to ${tab.name} since the last checkpoint`} />
                   : <div class="center"><Empty icon="check" title="No changes since the checkpoint" sub={cp.note ?? `${tab.name} on disk matches ${cp.label}.`} /></div>}
               </div>
             </div>
@@ -725,12 +898,12 @@ export function App() {
             </div>
           )}
 
-          {quick && <QuickOpen files={index.files} open={tabs.map((t) => t.path)} truncated={index.truncated} loading={index.loading} onPick={(p) => void openFile(p).catch(() => {})} onClose={() => { setQuick(false); view.current?.focus(); }} />}
-          {find !== null && <FindInFiles initial={find} run={runSearch} onQuery={(q) => { lastQuery.current = q; }} onPick={pickResult} onClose={() => { setFind(null); view.current?.focus(); }} />}
+          {quick && <LazyQuickOpen files={index.files} open={tabs.map((t) => t.path)} truncated={index.truncated} loading={index.loading} onPick={(p) => void openFile(p).catch(() => {})} onClose={() => { setQuick(false); view.current?.focus(); }} />}
+          {find !== null && <LazyFindInFiles initial={find} run={runSearch} onQuery={(q) => { lastQuery.current = q; }} onPick={pickResult} onClose={() => { setFind(null); view.current?.focus(); }} />}
         </div>
 
         <div class="status" role="status" data-mini-region="status-bar" data-mini-region-label="Status bar">
-          {showEditor ? <><span class="sb num">Ln {pos.line}, Col {pos.col}</span><span class="sb">{tab.lang ? LANG_LABEL[tab.lang] : "Plain text"}</span><span class="sb">UTF-8</span></> : isText ? <span class="sb">{shown === "diff" ? "Diff" : "Preview"} · read-only</span> : <span class="sb">{tabs.length} open</span>}
+          {showEditor ? <><CursorPos tracker={cursor} /><span class="sb">{tab.lang ? LANG_LABEL[tab.lang] : "Plain text"}</span><span class="sb">UTF-8</span></> : isText ? <span class="sb">{shown === "diff" ? "Diff" : "Preview"} · read-only</span> : <span class="sb">{tabs.length} open</span>}
           <span class="grow" />
           {tab && isText && (dirtyTab ? <span class="sb unsaved">Unsaved · draft kept · <Kbd>⌘S</Kbd></span> : <span class="sb saved"><Icon name="check" size={11} />Saved</span>)}
         </div>
@@ -746,7 +919,7 @@ export function App() {
       {answer && (
         <Dialog title={answer.title} sub="Answered by Mini's agent" width={620} onClose={() => { askSeq.current++; setAnswer(null); }}
           footer={<Button kind="primary" onClick={() => { askSeq.current++; setAnswer(null); }}>{answer.text === undefined ? "Stop waiting" : "Done"}</Button>}>
-          {answer.text === undefined ? <div class="asking" role="status"><Spinner /> Asking the agent…</div> : <div class="md answer">{renderMarkdown(answer.text, { onLink: openLink })}</div>}
+          {answer.text === undefined ? <div class="asking" role="status"><Spinner /> Asking the agent…</div> : <div class="md answer"><LazyMarkdown text={answer.text} onLink={openLink} /></div>}
         </Dialog>
       )}
       {newFile !== null && (

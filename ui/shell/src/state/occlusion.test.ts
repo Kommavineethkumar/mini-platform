@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createLink, createReadiness, HEARTBEAT_MS, moveSnapshot, occlude, occluded, occlusionReasons, parseOcclusionMsg, RELEASE_DELAY_MS, snapshots } from "./occlusion";
+import { createLink, createReadiness, HEARTBEAT_MS, liftable, lifted, moveSnapshot, occlude, occluded, occlusionReasons, parseOcclusionMsg, receiveOcclusion, RELEASE_DELAY_MS, snapshots, snapshotSrc } from "./occlusion";
 
 function fakeTimers() {
   let now = 0; let seq = 0;
@@ -61,23 +61,88 @@ describe("desktop link", () => {
     expect(sent.filter((m) => m.on === false)).toEqual([]);
     expect(link.on).toBe(true);
   });
+  it("asks for a lift, says so again at once when that changes, and keeps it in the heartbeat", () => {
+    const t = fakeTimers(); const sent: unknown[] = [];
+    const link = createLink({ ...t.deps, post: (m) => sent.push(m) });
+    link.set(true, true);
+    expect(sent).toEqual([{ type: "occlude", on: true, lift: true }]);
+    link.set(true, true);
+    expect(sent.length).toBe(1); // unchanged: nothing new to say
+    t.advance(HEARTBEAT_MS);
+    expect(sent.at(-1)).toEqual({ type: "occlude", on: true, lift: true });
+    // a non-liftable overlay joined: snapshots from now on, without waiting for the beat
+    link.set(true, false);
+    expect(sent.at(-1)).toEqual({ type: "occlude", on: true });
+    expect(sent.length).toBe(3);
+    t.advance(HEARTBEAT_MS);
+    expect(sent.at(-1)).toEqual({ type: "occlude", on: true });
+    expect(sent.length).toBe(4); // still one heartbeat, not two
+  });
+});
+
+describe("liftable", () => {
+  it("only while every holder is a box the shell can report", () => {
+    expect(liftable.value).toBe(false);
+    const menu = occlude("menu");
+    expect(liftable.value).toBe(true);
+    const edit = occlude("layout-edit");
+    expect(liftable.value).toBe(false);
+    edit();
+    expect(liftable.value).toBe(true);
+    const app = occlude("app");
+    expect(liftable.value).toBe(false);
+    app(); menu();
+    expect(liftable.value).toBe(false);
+  });
 });
 
 describe("messages from the desktop", () => {
   it("accepts well-formed snapshots and rejects junk", () => {
     const ok = parseOcclusionMsg({ seq: 2, pages: [{ id: "wv_1", x: 1, y: 2, w: 3, h: 4, png: "iVBORw0KGgo=" }] });
-    expect(ok?.pages[0]?.id).toBe("wv_1");
+    expect(ok?.pages[0]).toEqual({ id: "wv_1", x: 1, y: 2, w: 3, h: 4, format: "image/png", data: "iVBORw0KGgo=" });
     expect(parseOcclusionMsg({ seq: 3, pages: [], done: true })?.done).toBe(true);
     expect(parseOcclusionMsg({ seq: "2", pages: [] })).toBeNull();
     expect(parseOcclusionMsg({ seq: 2, pages: [{ id: "x", x: 1, y: 2, w: 3, h: 4, png: "<script>" }] })).toBeNull();
     expect(parseOcclusionMsg({ seq: 2, pages: [{ id: 1, x: 1, y: 2, w: 3, h: 4, png: "" }] })).toBeNull();
     expect(parseOcclusionMsg(null)).toBeNull();
   });
+  it("honours the message's format; without one the pictures are PNG", () => {
+    const page = { id: "wv_1", x: 0, y: 0, w: 3, h: 4, png: "/9j/4AAQ" };
+    expect(parseOcclusionMsg({ seq: 1, format: "image/jpeg", pages: [page] })?.pages[0]?.format).toBe("image/jpeg");
+    expect(parseOcclusionMsg({ seq: 1, format: "image/png", pages: [page] })?.pages[0]?.format).toBe("image/png");
+    expect(parseOcclusionMsg({ seq: 1, pages: [page] })?.pages[0]?.format).toBe("image/png");
+    // An end message may carry a format too, and has no pages to apply it to.
+    expect(parseOcclusionMsg({ seq: 2, format: "image/jpeg", pages: [], done: true })?.done).toBe(true);
+    // Anything else is refused rather than guessed: a data URL's type is ours to choose, not the message's.
+    for (const format of ["image/svg+xml", "text/html", "IMAGE/JPEG", "", null, 1]) {
+      expect(parseOcclusionMsg({ seq: 1, format, pages: [page] }), String(format)).toBeNull();
+    }
+  });
+  it("reads a lifted message, which has no pictures", () => {
+    expect(parseOcclusionMsg({ seq: 5, lifted: true, pages: [] })).toEqual({ seq: 5, pages: [], done: false, lifted: true });
+    expect(parseOcclusionMsg({ seq: 5, pages: [] })?.lifted).toBe(false);
+    expect(parseOcclusionMsg({ seq: 5, lifted: true, pages: [{ id: "a", x: 0, y: 0, w: 1, h: 1, png: "iVBO" }] })).toBeNull();
+  });
+  it("a lift drops any pictures, and the end of that generation lowers it", () => {
+    snapshots.value = { seq: 1, pages: [{ id: "a", x: 0, y: 0, w: 1, h: 1, format: "image/jpeg", data: "" }] };
+    expect(receiveOcclusion({ seq: 2, lifted: true, pages: [] })).toBe(true);
+    expect(lifted.value).toBe(2);
+    expect(snapshots.value).toBeNull();
+    // an older generation's end does not lower a newer lift
+    expect(receiveOcclusion({ seq: 1, pages: [], done: true })).toBe(true);
+    expect(lifted.value).toBe(2);
+    expect(receiveOcclusion({ seq: 2, pages: [], done: true })).toBe(true);
+    expect(lifted.value).toBeNull();
+  });
+  it("builds the picture's data URL from its format", () => {
+    expect(snapshotSrc({ format: "image/jpeg", data: "/9j/4AAQ" })).toBe("data:image/jpeg;base64,/9j/4AAQ");
+    expect(snapshotSrc({ format: "image/png", data: "iVBO" })).toBe("data:image/png;base64,iVBO");
+  });
   it("moves a picture only for the current generation", () => {
-    snapshots.value = { seq: 4, pages: [{ id: "a", x: 0, y: 0, w: 10, h: 10, png: "" }] };
+    snapshots.value = { seq: 4, pages: [{ id: "a", x: 0, y: 0, w: 10, h: 10, format: "image/jpeg", data: "" }] };
     expect(moveSnapshot({ seq: 3, id: "a", x: 5, y: 5, w: 10, h: 10 })).toBe(false);
     expect(moveSnapshot({ seq: 4, id: "a", x: 5, y: 6, w: 7, h: 8 })).toBe(true);
-    expect(snapshots.value?.pages[0]).toMatchObject({ x: 5, y: 6, w: 7, h: 8 });
+    expect(snapshots.value?.pages[0]).toMatchObject({ x: 5, y: 6, w: 7, h: 8, format: "image/jpeg" });
     snapshots.value = null;
   });
 });

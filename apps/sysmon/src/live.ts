@@ -45,8 +45,15 @@ export class Live {
   async start() {
     if (this.running) return;
     this.running = true;
-    try { this.hist = merge(this.hist, await this.d.cap<MetricsHistory>("history", {})); } catch { /* the first snapshot reports the problem */ }
-    await this.tick();
+    await Promise.all([
+      this.d.cap<MetricsHistory>("history", {}).then((h) => {
+        if (h?.samples?.length) {
+          this.hist = merge(this.hist, h);
+          if (this.snap) this.notify();
+        }
+      }).catch(() => { /* the first snapshot reports the problem */ }),
+      this.tick(),
+    ]);
   }
 
   stop() {

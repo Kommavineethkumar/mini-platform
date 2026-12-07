@@ -91,7 +91,8 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 /** Tactile permission toggles, each with the sentence a person will read at install. */
 export function Permissions({ draft, set }: { draft: Draft; set: Set }) {
   const used = usedCapabilities(draft.files.worker, draft.files.view);
-  const more = CAPABILITY_IDS.filter((id) => !COMMON.includes(id));
+  // The host associates indexed collections with specific built-in apps.
+  const more = CAPABILITY_IDS.filter((id) => !COMMON.includes(id) && id !== "storage.docs");
   const row = (id: string) => {
     const c = draft.capabilities.find((x) => x.id === id);
     const r = review(c ?? { id });

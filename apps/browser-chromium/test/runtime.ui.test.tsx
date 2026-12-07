@@ -11,11 +11,37 @@ const emit = (name: string, payload: Record<string, unknown> | boolean) => {
   listener(payload);
 };
 const off = vi.hoisted(() => vi.fn());
-vi.mock("@mini/sdk", () => ({ mini: {
-  app: { id: "dev.mini.engine.chromium" }, ready: vi.fn(async () => ({})),
-  hostFetch: vi.fn(), on: vi.fn((name, fn) => { events.set(name, fn); return () => { off(name); events.delete(name); }; }),
-  ui: { setTitle: vi.fn(), engineAction: vi.fn(), openView: vi.fn() },
-} }));
+const shell = vi.hoisted(() => ({ show: (_visible: boolean) => {}, listeners: (): number => 0 }));
+vi.mock("@mini/sdk", async (orig) => {
+  // The real `onActive` / `activeInterval` on a mini whose shell is this test: `shell.show(v)` reaches it as a shell message.
+  const { createMini } = await orig<typeof import("@mini/sdk")>();
+  const bridgeListeners = new Set<(d: unknown, fromParent: boolean) => void>();
+  const deliver = (m: Record<string, unknown>) => { for (const cb of [...bridgeListeners]) cb({ mini: 1, ...m }, true); };
+  const init = { hostUrl: "http://127.0.0.1:7410", token: "tok_0123456789abcdef", app: { id: "dev.mini.engine.chromium", version: "0.0.0" },
+    view: { id: "main", instance: "i1", slot: "full-page", params: {} }, context: { workspace: "local:one" }, theme: "dark", settings: {} };
+  const real = createMini({
+    bridge: {
+      parent: { postMessage: (m) => { if ((m as { type?: string })?.type === "hello") queueMicrotask(() => deliver({ type: "init", ...init })); } },
+      isTop: false,
+      listen: (cb) => { bridgeListeners.add(cb); return () => { bridgeListeners.delete(cb); }; },
+    },
+    fetch: async () => new Response("{}"),
+    root: null,
+    document,
+  });
+  await real.ready();
+  const subs = new Set<() => void>();
+  shell.show = (visible) => deliver({ type: "visibility", visible });
+  shell.listeners = () => subs.size;
+  return { mini: {
+    app: { id: "dev.mini.engine.chromium" }, ready: vi.fn(async () => ({})),
+    hostFetch: vi.fn(), on: vi.fn((name, fn) => { events.set(name, fn); return () => { off(name); events.delete(name); }; }),
+    get visible() { return real.visible; },
+    onActive: (cb: (active: boolean) => void) => { const stop = real.onActive(cb); subs.add(stop); return () => { subs.delete(stop); stop(); }; },
+    activeInterval: real.activeInterval,
+    ui: { setTitle: vi.fn(), engineAction: vi.fn(), openView: vi.fn() },
+  } };
+});
 let root: HTMLElement;
 let engine: Record<string, unknown>;
 const tick = () => act(async () => { await new Promise((r) => setTimeout(r, 15)); });
@@ -30,19 +56,57 @@ beforeEach(async () => {
 });
 afterEach(() => { act(() => render(null, root)); root.remove(); });
 const mount = async () => { await act(async () => render(<App />, root)); await tick(); };
-it("skips periodic engine requests while hidden and refreshes on return", async () => {
+it("skips periodic engine requests while hidden, polls every 5s only while running, and avoids redundant setTitle IPC", async () => {
+  vi.useFakeTimers();
+  try {
+    engine = { ...engine, downloaded: true, running: [{ store: "personal", pages: 1 }] };
+    await act(async () => render(<App />, root));
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    const initial = vi.mocked(mini.hostFetch).mock.calls.length;
+    const titleCalls = vi.mocked(mini.ui.setTitle).mock.calls.length;
+    await act(async () => { shell.show(false); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(12000); });
+    expect(mini.hostFetch).toHaveBeenCalledTimes(initial);
+    await act(async () => { shell.show(true); });
+    expect(mini.hostFetch).toHaveBeenCalledTimes(initial + 1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    expect(mini.hostFetch).toHaveBeenCalledTimes(initial + 2);
+    // Unchanged status line across polls does not re-send setTitle IPC.
+    expect(mini.ui.setTitle).toHaveBeenCalledTimes(titleCalls);
+  } finally { act(() => render(null, root)); vi.useRealTimers(); }
+});
+it("parked by the shell (document.hidden stays false) for ten minutes while running: no engine requests; shown again: one", async () => {
+  vi.useFakeTimers();
+  try {
+    engine = { ...engine, downloaded: true, running: [{ store: "personal", pages: 1 }] };
+    await act(async () => render(<App />, root));
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    const initial = vi.mocked(mini.hostFetch).mock.calls.length;
+    await act(async () => { shell.show(false); });
+    expect(document.hidden).toBe(false);
+    await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(10 * 60_000); });
+    expect(mini.hostFetch).toHaveBeenCalledTimes(initial);
+    await act(async () => { shell.show(true); });
+    await act(async () => { shell.show(true); }); // a repeated "shown" is not a return
+    expect(mini.hostFetch).toHaveBeenCalledTimes(initial + 1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    expect(mini.hostFetch).toHaveBeenCalledTimes(initial + 3);
+    act(() => render(null, root));
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    expect(mini.hostFetch).toHaveBeenCalledTimes(initial + 3);
+  } finally { act(() => render(null, root)); vi.useRealTimers(); }
+});
+it("does not poll periodically when idle (relies on engine.changed / engine.progress)", async () => {
   vi.useFakeTimers();
   try {
     await act(async () => render(<App />, root));
     await act(async () => { await vi.advanceTimersByTimeAsync(0); });
     const initial = vi.mocked(mini.hostFetch).mock.calls.length;
-    await act(async () => { emit("visibility", false); });
-    await act(async () => { await vi.advanceTimersByTimeAsync(6000); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(15000); });
     expect(mini.hostFetch).toHaveBeenCalledTimes(initial);
-    await act(async () => { emit("visibility", true); });
+    await act(async () => { emit("engine.changed", {}); });
     expect(mini.hostFetch).toHaveBeenCalledTimes(initial + 1);
-    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
-    expect(mini.hostFetch).toHaveBeenCalledTimes(initial + 2);
   } finally { act(() => render(null, root)); vi.useRealTimers(); }
 });
 it("downloads through the broker and allows cancellation before the download request settles", async () => {
@@ -65,7 +129,8 @@ it("subscribes to progress, shows phases and percentage, and updates the title",
   expect(root.textContent).toContain("Warming");
   expect(mini.ui.setTitle).toHaveBeenLastCalledWith("Chromium", expect.stringContaining("Warming"));
   act(() => render(null, root));
-  expect(off.mock.calls.map(([name]) => name)).toEqual(["engine.progress", "engine.changed", "visibility"]);
+  expect(off.mock.calls.map(([name]) => name)).toEqual(["engine.progress", "engine.changed"]);
+  expect(shell.listeners()).toBe(0);
 });
 it("shows startup failures, repairs, and delegates Built-in selection to shell confirmation", async () => {
   engine = { ...engine, downloaded: true, startError: { message: "Runtime failed to start" } };
@@ -112,7 +177,7 @@ it("keeps a refused download as a failure with Try Again across polls, until the
   expect(root.textContent).toContain("This app cannot manage another engine.");
   expect(button("Try Again").textContent).toContain("200 MB");
   expect(root.querySelector("progress")).toBeNull();
-  await act(async () => { emit("visibility", true); }); await tick(); // a poll returns the host's unchanged "not downloaded"
+  await act(async () => { emit("engine.changed", {}); }); await tick(); // a re-read returns the host's unchanged "not downloaded"
   expect(root.textContent).toContain("This app cannot manage another engine.");
   expect(button("Try Again")).toBeDefined();
   vi.mocked(mini.ui.engineAction).mockResolvedValue({ ok: true });
