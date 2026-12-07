@@ -63,7 +63,7 @@ export function IconButton({ icon, label, onClick, active, color, size = 16, dis
 export function Pill({ children, kind = "neutral", dot, icon }: { children?: ComponentChildren; kind?: Kind; dot?: boolean; icon?: IconName | string }) {
   const [bg, fg] = KIND[kind];
   return (
-    <span style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: textPx(11.5), lineHeight: 1, padding: "4px 8px", borderRadius: 999, background: bg, color: fg, whiteSpace: "nowrap", flex: "none", fontWeight: 500 }}>
+    <span style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: "var(--fs-meta)", lineHeight: 1, padding: "4px var(--sp-2)", borderRadius: "var(--r-pill)", background: bg, color: fg, boxShadow: kind === "neutral" ? "inset 0 0 0 var(--bw) var(--hair)" : undefined, whiteSpace: "nowrap", flex: "none", fontWeight: "var(--fw-semibold)" }}>
       {dot && <span style={{ width: 6, height: 6, borderRadius: "50%", background: fg }} />}
       {icon && <Icon name={icon} size={11} />}
       {children}
@@ -422,7 +422,7 @@ export function PageHead({ title, sub, right, icon, count }: { title: ComponentC
 
 export function SubNav<T extends string>({ title, items, value, onChange, header, footer, width = 224 }: { title?: string; items: ({ group: string } | { value: T; label: string; icon: IconName | string; right?: ComponentChildren })[]; value: T; onChange: (v: T) => void; header?: ComponentChildren; footer?: ComponentChildren; width?: number }) {
   return (
-    <nav aria-label={title ?? "Sections"} style={{ width, flex: "none", borderRight: "1px solid var(--hair)", display: "flex", flexDirection: "column", paddingBottom: 8, overflow: "auto" }}>
+    <nav aria-label={title ?? "Sections"} style={{ width, flex: "none", borderRight: "var(--bw) solid var(--hair)", background: "var(--wash)", display: "flex", flexDirection: "column", paddingBottom: 8, overflow: "auto" }}>
       {header}
       {title && <div style={{ padding: "25px 14px 8px", fontWeight: 650, fontSize: "var(--fs-title)", letterSpacing: "var(--track-title)" }}>{title}</div>}
       <div style={{ flex: 1 }}>
@@ -431,10 +431,10 @@ export function SubNav<T extends string>({ title, items, value, onChange, header
             <div class="sec" style={{ padding: "12px 12px 4px" }}>{it.group}</div>
           ) : (
             <button type="button" class="row" onClick={() => onChange(it.value)} aria-current={it.value === value ? "page" : undefined}
-              style={{ margin: "0 6px", width: "calc(100% - 12px)", border: 0, textAlign: "left", background: it.value === value ? "var(--sel)" : "transparent", fontWeight: it.value === value ? 600 : 400 }}>
-              <span style={{ color: it.value === value ? "var(--ink)" : "var(--muted)", display: "flex" }}><Icon name={it.icon} size={14} /></span>
+              style={{ margin: "0 6px", width: "calc(100% - 12px)", border: 0, textAlign: "left", fontSize: "var(--fs-sm)", background: it.value === value ? "var(--info-wash)" : "transparent", color: it.value === value ? "var(--accent)" : undefined, fontWeight: it.value === value ? "var(--fw-semibold)" : "var(--fw-regular)" }}>
+              <span style={{ color: it.value === value ? "var(--accent)" : "var(--muted)", display: "flex" }}><Icon name={it.icon} size={14} /></span>
               <span class="t">{it.label}</span>
-              {it.right !== undefined && <span style={{ fontSize: textPx(11.5), color: "var(--muted)" }}>{it.right}</span>}
+              {it.right !== undefined && <span class="num" style={{ fontSize: "var(--fs-micro)", fontWeight: "var(--fw-semibold)", lineHeight: "var(--lh-flat)", padding: "0 var(--sp-15)", borderRadius: "var(--r-pill)", background: "var(--accent)", color: "var(--on-accent)" }}>{it.right}</span>}
             </button>
           ),
         )}

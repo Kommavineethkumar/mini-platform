@@ -349,13 +349,13 @@ it("requires a fresh promotion review when a pilot replaces even a passing repor
   expect(posts()).toHaveLength(0);
   review = "second";
   await act(async () => { button("Refresh rollouts").click(); });
-  await vi.waitFor(() => expect(button("Offer to everyone").disabled).toBe(true));
+  await vi.waitFor(() => expect(button("Release to the rest").disabled).toBe(true));
   expect(posts()).toHaveLength(0);
   await act(async () => { button("Cancel", dialog()).click(); });
   await vi.waitFor(() => expect(button("Review promotion…").disabled).toBe(false));
   await act(async () => { button("Review promotion…").click(); });
   expect(dialog().textContent).toContain("check 2");
-  await act(async () => { button("Offer to everyone").click(); });
+  await act(async () => { button("Release to the rest").click(); });
   await vi.waitFor(() => expect(root.textContent).toContain("Rollout promoted."));
   expect(posts()).toHaveLength(1);
 });
@@ -386,7 +386,7 @@ it("recovers an exact promotion after reopen and rollback without replaying the 
   await mount();
   await vi.waitFor(() => expect(button("Review promotion…")?.disabled).toBe(false));
   await act(async () => { button("Review promotion…").click(); });
-  await act(async () => { button("Offer to everyone").click(); });
+  await act(async () => { button("Release to the rest").click(); });
   await vi.waitFor(() => expect(root.textContent).toContain("Organisation-wide"));
   expect(root.textContent).not.toContain("promotion to 2.0.0 was recorded");
   expect(posts()).toHaveLength(1);
@@ -433,7 +433,7 @@ it("hides a pending promotion and drops a late receipt when the account changes"
   await mount();
   await vi.waitFor(() => expect(button("Review promotion…")?.disabled).toBe(false));
   await act(async () => { button("Review promotion…").click(); });
-  await act(async () => { button("Offer to everyone").click(); });
+  await act(async () => { button("Release to the rest").click(); });
   await vi.waitFor(() => expect(button("Check recorded promotion")?.disabled).toBe(false));
   await act(async () => { button("Check recorded promotion").click(); });
   await vi.waitFor(() => expect(finishCheck).toBeTypeOf("function"));
@@ -465,7 +465,7 @@ it("clears a refused review without automatically promoting the refreshed one", 
   await mount();
   await vi.waitFor(() => expect(button("Review promotion…")?.disabled).toBe(false));
   await act(async () => { button("Review promotion…").click(); });
-  await act(async () => { button("Offer to everyone").click(); });
+  await act(async () => { button("Release to the rest").click(); });
   await vi.waitFor(() => expect(root.textContent).toContain("Pilot checks changed"));
   await vi.waitFor(() => expect(button("Review promotion…")?.disabled).toBe(false));
   expect(fx.kv.size).toBe(0);
@@ -511,11 +511,11 @@ it("closes only the reviewed pending attempt after reopen without blocking anoth
   await mount();
   await vi.waitFor(() => expect(button("Review promotion…", row("first"))?.disabled).toBe(false));
   await act(async () => { button("Review promotion…", row("first")).click(); });
-  await act(async () => { button("Offer to everyone").click(); });
+  await act(async () => { button("Release to the rest").click(); });
   await vi.waitFor(() => expect(button("Check promotion attempt", row("first"))?.disabled).toBe(false));
   expect(button("Review promotion…", row("first")).disabled).toBe(true);
   await act(async () => { button("Review promotion…", row("second")).click(); });
-  await act(async () => { button("Offer to everyone").click(); });
+  await act(async () => { button("Release to the rest").click(); });
   await vi.waitFor(() => expect(row("second").textContent).toContain("Organisation-wide"));
   await act(async () => { render(null, root); });
   await mount();
@@ -538,7 +538,7 @@ it("closes only the reviewed pending attempt after reopen without blocking anoth
   expect(closes).toBe(1);
   expect(posts()).toHaveLength(3);
   await act(async () => { button("Review promotion…", row("first")).click(); });
-  await act(async () => { button("Offer to everyone").click(); });
+  await act(async () => { button("Release to the rest").click(); });
   await vi.waitFor(() => expect(freshAttempt).toMatch(/[a-f0-9-]{36}/));
   expect(freshAttempt).not.toBe(firstAttempt);
   expect(row("second").textContent).toContain("Organisation-wide");
@@ -590,7 +590,7 @@ if (process.env.MINI_P89_PROMOTE_PORTAL) it("promotes the reviewed checks throug
   expect(dialog().textContent).toContain("Canvas workshop publishing");
   expect(dialog().textContent).toContain("check 9");
   expect(posts()).toHaveLength(0);
-  await act(async () => { button("Offer to everyone").click(); });
+  await act(async () => { button("Release to the rest").click(); });
   await vi.waitFor(() => expect(button("Check promotion attempt")?.disabled).toBe(false));
   expect(root.textContent).not.toContain("Organisation-wide");
   expect(reads).toBe(0);
@@ -608,7 +608,7 @@ if (process.env.MINI_P89_PROMOTE_PORTAL) it("promotes the reviewed checks throug
   await vi.waitFor(() => expect(root.textContent).toContain("The offer did not change"));
   expect(forwardedPromotions).toBe(0);
   await act(async () => { button("Review promotion…").click(); });
-  await act(async () => { button("Offer to everyone").click(); });
+  await act(async () => { button("Release to the rest").click(); });
   await vi.waitFor(() => expect(root.textContent).toContain("Organisation-wide"));
   await act(async () => { render(null, root); });
   await mount();

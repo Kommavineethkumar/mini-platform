@@ -40,7 +40,7 @@ export function AppDetail(props: {
       footer={<>
         {e.installed && <Button onClick={props.onSettings}>Settings</Button>}
         {e.updateAvailable && <Button kind="primary" onClick={props.onUpdate}>Update to {e.version}</Button>}
-        {!e.installed && <Button kind="primary" onClick={props.onGet}>Get</Button>}
+        {!e.installed && <Button kind="primary" onClick={props.onGet}>Install</Button>}
       </>}>
       <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
         <AppIcon icon={e.icon} appId={e.installed ? e.packageId : undefined} name={e.name} category={e.category} size={48} />

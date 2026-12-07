@@ -12,7 +12,7 @@ export function Problems({ issues, onFix }: { issues: Issue[]; onFix: (f: Fix) =
   return (
     <section class="problems" aria-label="Manifest check">
       <div class="pb-h">
-        <h3 class="cap-t">Check</h3>
+        <h3 class="cap-t">Problems · {issues.length}</h3>
         <span class={`pb-sum ${c.error ? "bad" : "good"}`} role="status" aria-live="polite">
           <Icon name={c.error ? "x" : "check"} size={13} />
           {c.error ? `${c.error} to fix` : "Valid manifest"}

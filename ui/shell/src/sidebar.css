@@ -279,7 +279,7 @@
 .app-wrap { position: relative; display: flex; flex: none; }
 .sb-pins .app-wrap { min-width: 0; }
 .sb-pins .app-wrap > .app-btn { flex: 1; min-width: 0; }
-.upd-btn { position: relative; width: 16px; height: 16px; padding: 0; border: 0; border-radius: var(--r-round); display: inline-flex; align-items: center; justify-content: center; flex: none; background: var(--progress, #2f6fed); color: var(--on-accent, #fff); cursor: default; transition: transform var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
+.upd-btn { position: relative; width: 16px; height: 16px; padding: 0; border: 0; border-radius: var(--r-round); display: inline-flex; align-items: center; justify-content: center; flex: none; background: var(--accent); color: var(--on-accent, #fff); cursor: default; transition: transform var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
 /* The 16 px badge takes a 24 px press (WCAG 2.5.8), a ring that reaches little into its neighbours. Under a finger it stays
    24 px rather than cover the app button it sits on: the same update is a full-size button in the Library and the app's settings. */
 .upd-btn::before { content: ""; position: absolute; inset: -4px; border-radius: var(--r-round); }

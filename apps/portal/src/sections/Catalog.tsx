@@ -138,7 +138,7 @@ function ReviewSheet({ listing, onClose, onDecided }: { listing: Listing; onClos
         )}
       </div>
 
-      {pending && canRequire && <Select label="Make it" value={availability} options={[{ value: "available", label: "Available (members choose)" }, { value: "required", label: "Required (installed for everyone it covers)" }]} onChange={(v) => setAvailability(v as any)} />}
+      {pending && canRequire && <Select label="Make it" value={availability} options={[{ value: "available", label: "Suggested (members choose)" }, { value: "required", label: "Required (installed for everyone it covers)" }]} onChange={(v) => setAvailability(v as any)} />}
       {!pending && <div class="muted" style={{ fontSize: 12.5 }}>Members get it as: {listing.availability === "required" ? "required" : "available"}.</div>}
       {pending && <TextArea label="Note to the requester (optional)" rows={2} value={note} onInput={setNote} placeholder="Why you decided this" />}
       {!pending && <div class="muted" style={{ fontSize: 12.5 }}>{listing.status === "approved" ? "Approved" : listing.status === "rejected" ? "Rejected" : listing.status === "blocked" ? "Blocked" : "Withdrawn"}{listing.decidedBy ? ` by ${listing.decidedByName ?? s.nameOf(listing.decidedBy)}` : ""}{listing.decidedAt ? ` · ${fmtDate(listing.decidedAt)}` : ""}{listing.note ? ` — “${listing.note}”` : ""}</div>}
@@ -205,7 +205,7 @@ function PublishDialog({ onClose, onDone }: { onClose: () => void; onDone: () =>
         <Select label="Who gets it" value={kind} onChange={(v) => setKind(v as any)} options={[{ value: "user", label: "Only me (private)" }, { value: "project", label: "A project" }, { value: "workspace", label: "A workspace" }, { value: "org", label: `Everyone in ${s.org.name}` }]} />
         {(kind === "workspace" || kind === "project") && <Select label={kind === "workspace" ? "Workspace" : "Project"} value={target} onChange={setTarget} options={targets.length ? targets.map((t) => ({ value: t.id, label: t.name })) : [{ value: "", label: "None available" }]} />}
       </div>
-      {canRequire && <Select label="Make it" value={availability} onChange={(v) => setAvailability(v as any)} options={[{ value: "available", label: "Available (members choose)" }, { value: "required", label: "Required (installed for everyone)" }]} />}
+      {canRequire && <Select label="Make it" value={availability} onChange={(v) => setAvailability(v as any)} options={[{ value: "available", label: "Suggested (members choose)" }, { value: "required", label: "Required (installed for everyone)" }]} />}
       <Note>{kind === "user" ? "Private listings are available to you straight away." : "Project, workspace and organisation listings wait for an approver unless you are allowed to approve that scope yourself."}</Note>
       {err && <div role="alert" style={{ fontSize: 12.5, color: "var(--danger-ink)" }}>{err}</div>}
     </Dialog>

@@ -205,8 +205,8 @@ export function Who({ name, sub, size = 24 }: { name: string; sub?: ComponentChi
 export function StatusPill({ status }: { status: string }) {
   const map: Record<string, ["ok" | "warn" | "danger" | "progress" | "neutral", string]> = {
     active: ["ok", "Active"], approved: ["ok", "Approved"], allowed: ["ok", "Allowed"], pending: ["warn", "Pending"], offboarding: ["warn", "Offboarding"],
-    rejected: ["danger", "Rejected"], blocked: ["danger", "Blocked"], denied: ["danger", "Denied"], revoked: ["danger", "Revoked"], removed: ["neutral", "Removed"],
-    withdrawn: ["neutral", "Withdrawn"], expired: ["neutral", "Expired"], accepted: ["ok", "Accepted"], required: ["progress", "Required"], available: ["neutral", "Available"],
+    rejected: ["danger", "Sent back"], blocked: ["danger", "Blocked"], denied: ["danger", "Denied"], revoked: ["danger", "Revoked"], removed: ["neutral", "Removed"],
+    withdrawn: ["neutral", "Withdrawn"], expired: ["neutral", "Expired"], accepted: ["ok", "Accepted"], required: ["progress", "Required"], available: ["neutral", "Suggested"],
   };
   const [kind, label] = map[status] ?? ["neutral", status.charAt(0).toUpperCase() + status.slice(1)];
   return <Pill kind={kind} dot>{label}</Pill>;
@@ -216,8 +216,12 @@ export function RiskPill({ risk }: { risk: string }) {
   return <Pill kind={risk === "high" ? "danger" : risk === "medium" ? "warn" : "neutral"}>{risk.charAt(0).toUpperCase() + risk.slice(1)}</Pill>;
 }
 
-export function Note({ children, icon = "info" }: { children?: ComponentChildren; icon?: string }) {
-  return <div style={{ display: "flex", gap: 8, alignItems: "flex-start", padding: "9px 12px", borderRadius: 10, background: "var(--wash)", color: "var(--muted)", fontSize: 12.5 }}><Icon name={icon} size={14} /><div style={{ flex: 1 }}>{children}</div></div>;
+const NOTE_TONE = { neutral: ["var(--wash)", "var(--muted)"], info: ["var(--info-wash)", "var(--ink)"], warn: ["var(--warn-wash)", "var(--ink)"], err: ["var(--danger-wash)", "var(--ink)"], ok: ["var(--ok-wash)", "var(--ink)"] } as const;
+
+/** A note. `tone` picks the vision's `.nt` wash: info (accent), warn, err or ok; neutral is the plain wash. */
+export function Note({ children, icon = "info", tone = "neutral" }: { children?: ComponentChildren; icon?: string; tone?: keyof typeof NOTE_TONE }) {
+  const [bg, fg] = NOTE_TONE[tone];
+  return <div role={tone === "warn" || tone === "err" ? "status" : undefined} style={{ display: "flex", gap: 8, alignItems: "flex-start", padding: "9px 12px", borderRadius: 10, background: bg, color: fg, fontSize: 12.5 }}><Icon name={icon} size={14} /><div style={{ flex: 1 }}>{children}</div></div>;
 }
 
 type PageHeadProps = Parameters<typeof KitPageHead>[0];

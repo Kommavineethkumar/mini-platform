@@ -1,7 +1,7 @@
 import { blockedHostNotice } from "../../state/hostCompatibility";
 // Library (L1): catalog of apps, installed apps, updates; install, review, settings, install from file, publish.
 import { useMemo, useState } from "preact/hooks";
-import { Button, Empty, ErrorNote, Field, Icon, PageHead, Pill, Segmented, Select, Table, Toggle, useFieldId, useRovingGrid, textPx } from "@mini/kit";
+import { Button, Empty, ErrorNote, Field, Icon, PageHead, Pill, Select, Table, Tabs, Toggle, useFieldId, useRovingGrid, textPx } from "@mini/kit";
 import type { ContextsTree } from "@mini/types";
 import { api, type ShellApp } from "../../api/client";
 import { useApps, useContexts } from "../common/data";
@@ -118,7 +118,7 @@ export function LibraryPage(props: PageProps) {
             <Button icon="code" onClick={() => props.navigate("settings", { section: "developer" })}>Developer</Button>
           </div>} />
         <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-          <Segmented<LibTab> label="Library sections" value={tab} onChange={setTab} items={[
+          <Tabs<LibTab> label="Library sections" value={tab} onChange={setTab} items={[
             { value: "apps", label: "Apps" },
             { value: "installed", label: `Installed${apps.data ? ` · ${installedAll.length}` : ""}` },
             { value: "updates", label: `Updates${updates.length ? ` · ${updates.length}` : ""}` },

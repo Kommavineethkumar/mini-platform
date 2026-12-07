@@ -75,7 +75,7 @@ describe("Draft with Agent", () => {
     const save = vi.spyOn(store, "save");
     await open("focus", { store });
     await describeIt(PROMPT);
-    await act(async () => { button("Apply to project").click(); });
+    await act(async () => { button("Accept").click(); });
     await settle();
     expect(sheet()).toBeNull();
     expect(picked()).toContain(blueprint("live").title);
@@ -95,11 +95,11 @@ describe("Draft with Agent", () => {
     await editCode("edited while drafting");
     await act(async () => { answer("not a plan"); });
     expect(sheet()!.textContent).toContain("Draft again and review");
-    expect(button("Apply to project").disabled).toBe(true);
+    expect(button("Accept").disabled).toBe(true);
     expect(code().value).toBe("edited while drafting");
     await describeIt(PROMPT);
-    expect(button("Apply to project").disabled).toBe(false);
-    await act(async () => { button("Apply to project").click(); });
+    expect(button("Accept").disabled).toBe(false);
+    await act(async () => { button("Accept").click(); });
     await settle();
     expect(save.mock.calls[0]![0].files.view).toBe("edited while drafting");
     expect(sheet()).toBeNull();
@@ -110,8 +110,8 @@ describe("Draft with Agent", () => {
     await describeIt(PROMPT);
     await editCode("edited after the proposal");
     expect(sheet()!.textContent).toContain("Draft again and review");
-    expect(button("Apply to project").disabled).toBe(true);
-    button("Apply to project").click();
+    expect(button("Accept").disabled).toBe(true);
+    button("Accept").click();
     expect(code().value).toBe("edited after the proposal");
     expect(picked()).toContain(blueprint("focus").title);
   });
@@ -122,12 +122,12 @@ describe("Draft with Agent", () => {
     vi.spyOn(store, "save").mockImplementationOnce(() => new Promise<void>((resolve) => { finishSave = resolve; }));
     await open("focus", { store });
     await describeIt(PROMPT);
-    await act(async () => { button("Apply to project").click(); });
+    await act(async () => { button("Accept").click(); });
     await editCode("edited while saving");
     await act(async () => { finishSave(); });
     expect(code().value).toBe("edited while saving");
     expect(picked()).toContain(blueprint("focus").title);
-    expect(button("Apply to project").disabled).toBe(true);
+    expect(button("Accept").disabled).toBe(true);
     expect(sheet()!.textContent).toContain("Draft again and review");
   });
 
@@ -154,7 +154,7 @@ describe("Draft with Agent", () => {
     expect(sheet()!.querySelector("[data-source]")!.getAttribute("data-source")).toBe("agent");
     expect(sheet()!.textContent).toContain("Drafted with Mini's agent");
     expect(sheet()!.querySelector(".db-title")!.textContent).toContain("Ship list");
-    await act(async () => { button("Apply to project").click(); });
+    await act(async () => { button("Accept").click(); });
     await settle();
     expect((root.querySelector("textarea.code") as HTMLTextAreaElement).value).toContain("ship.items.list.v1");
   });

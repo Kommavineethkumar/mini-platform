@@ -22,7 +22,7 @@ export function ControlRoom() {
   const cur = orders.find((o) => o.id === sel) ?? null;
   return (
     <Page>
-      <PageHead title="Control room" sub="Shared Agent runs you may see. Pause new dispatch for one piece of work, review what is in flight, then resume." />
+      <PageHead title="Run desk" sub="Shared Agent runs you may see. Pause new dispatch for one piece of work, review what is in flight, then resume." />
       <Async res={res} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="zap" title="No active shared runs" sub="Work orders that bots are running appear here, only for work you may read." />}>
         {(rows) => (
           <div style={{ display: "flex", gap: 16, alignItems: "flex-start", flexWrap: "wrap" }}>
