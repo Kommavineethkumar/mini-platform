@@ -8,14 +8,14 @@
 //
 // StatePanel (statePanel.tsx) stays the one-line state of a whole region (loading, empty, error, offline); this card is the
 // longer anatomy for a failure the person needs to understand and recover from. It reuses the kit's Button, Checkbox and Icon.
-// Tone is never colour alone: each tone has its own glyph shape (error is Banner's octagon, warn the triangle) and a word for
+// Tone is never colour alone: each tone has its own glyph shape (error is the kit's "danger" octagon, warn the triangle) and a word for
 // screen readers (Error / Warning / Blocked). Roles follow Banner: error and blocked are an alert, warn, info and ok a status.
 // Only the head and the three sentences are live; the diff, the offer, the actions and the details sit outside it, so a
 // changing offer, a ticked line or opening Details is not announced again. Escape closes open details and gives focus back to
 // their button. CSS in failureCard.css.
 import { ComponentChildren, JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Checkbox, Icon, SvgIcon, useFieldId } from "../components";
+import { Button, Checkbox, Icon, useFieldId } from "../components";
 import type { IconName } from "../icons";
 import type { EmptyAction } from "./emptyState";
 import "./failureCard.css";
@@ -61,12 +61,6 @@ const LABELS: FailureLabels = {
   pass: "Passed", fail: "Failed",
 };
 
-/**
- * The error glyph: Banner's danger octagon with an exclamation mark, so an error is told from a warning (triangle) by shape.
- * Drawn on the icon set's 16-unit grid with its stroke; it belongs in icons.ts as "danger" (until then banner.tsx and this
- * file draw it).
- */
-const DANGER_SVG = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.6 1.8h4.8l3.8 3.8v4.8l-3.8 3.8H5.6l-3.8-3.8V5.6z"></path><path d="M8 4.8v3.8M8 11v.2"></path></svg>';
 
 const GLYPH: Record<Exclude<FailureTone, "error">, IconName> = { warn: "warn", info: "info", ok: "check", blocked: "lock" };
 const ROLE: Record<FailureTone, "alert" | "status"> = { error: "alert", blocked: "alert", warn: "status", info: "status", ok: "status" };
@@ -178,7 +172,7 @@ export function FailureCard({ title, happened, safe, todo, staged, tone = "error
       <div class="mini-fail-say" role={ROLE[tone]}>
         <div class="mini-fail-head">
           <span class="mini-fail-glyph" aria-hidden="true">
-            {icon ? <Icon name={icon} size={14} /> : tone === "error" ? <SvgIcon svg={DANGER_SVG} size={14} /> : <Icon name={GLYPH[tone]} size={14} />}
+            {icon ? <Icon name={icon} size={14} /> : tone === "error" ? <Icon name="danger" size={14} /> : <Icon name={GLYPH[tone]} size={14} />}
           </span>
           <div class="mini-fail-title" id={titleId} role={level ? "heading" : undefined} aria-level={level}>
             {word && <span class="sr-only">{word}: </span>}

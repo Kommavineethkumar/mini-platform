@@ -8,9 +8,8 @@
 //   tone    info (default) · ok · warn · danger. Each has a glyph of its own shape (info circle, check, triangle,
 //           octagon) as well as its colour, and warn/danger also say their tone in words to a screen reader, so the
 //           tone is never colour alone (WCAG 1.4.1).
-//           Known mismatch: ErrorNote (components.tsx) still draws danger with the warn triangle, and icons.ts has no
-//           "danger" glyph yet, so the octagon is drawn here until icons.ts gains one (Banner then uses it on its own)
-//           and ErrorNote switches to it. Until then the same error looks different in ErrorNote and in a Banner.
+//           The octagon is the kit's "danger" icon (icons.ts), shared with FailureCard. Known mismatch: ErrorNote
+//           (components.tsx) still draws danger with the warn triangle.
 //   role    chosen by tone: danger is assertive (announced at once); info, ok and warn are polite. The live region is
 //           the text only (not the glyph or the buttons), stays the same element for the banner's life (a tone change
 //           changes its politeness, never its role), and is mounted empty and filled after the first paint, because
@@ -30,19 +29,14 @@
 // CSS in parts/banner.css (.mini-banner*); colours are the --{tone}-ink and --{tone}-wash tokens.
 import { ComponentChildren, JSX, Ref } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { IconButton, Icon, SvgIcon } from "../components";
-import { ICONS, IconName } from "../icons";
+import { IconButton, Icon } from "../components";
+import { IconName } from "../icons";
 import "./banner.css";
 
 export type BannerTone = "info" | "ok" | "warn" | "danger";
 export type BannerLayout = "inline" | "bleed";
 export type BannerRole = "status" | "alert" | "note";
 
-/**
- * The danger glyph: an octagon with an exclamation mark, so danger is told from warn (triangle) by shape. Drawn on the
- * icon set's 16-unit grid with its stroke. Used only while icons.ts has no "danger" icon; once it has, Banner draws that.
- */
-const DANGER_SVG = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.6 1.8h4.8l3.8 3.8v4.8l-3.8 3.8H5.6l-3.8-3.8V5.6z"></path><path d="M8 4.8v3.8M8 11v.2"></path></svg>';
 
 const GLYPH: Record<Exclude<BannerTone, "danger">, IconName> = { info: "info", ok: "check", warn: "warn" };
 const ROLE: Record<BannerTone, BannerRole> = { info: "status", ok: "status", warn: "status", danger: "alert" };
@@ -131,7 +125,7 @@ export function Banner({ tone = "info", title, children, action, onDismiss, retu
       data-tone={tone} data-layout={layout} data-controls={action || onDismiss ? "" : undefined} onKeyDown={onKeyDown}>
       <span class="mini-banner-glyph">
         {icon ? <Icon name={icon} size={14} /> : tone !== "danger" ? <Icon name={GLYPH[tone]} size={14} />
-          : "danger" in ICONS ? <Icon name="danger" size={14} /> : <SvgIcon svg={DANGER_SVG} size={14} />}
+          : <Icon name="danger" size={14} />}
       </span>
       <div class="mini-banner-text" aria-live={live ? (kind === "alert" ? "assertive" : "polite") : undefined} aria-atomic={live ? "true" : undefined}>
         {filled && word && <span class="sr-only">{word}: </span>}

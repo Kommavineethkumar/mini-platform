@@ -29,7 +29,7 @@ import { ComponentChildren, Fragment, JSX } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Icon, Spinner, useFieldId } from "../components";
 import type { IconName } from "../icons";
-import type { StateAction, StateKind } from "../statePanel";
+import { STATE_ICON, STATE_ROLE, type StateAction, type StateKind } from "../statePanel";
 import "./emptyState.css";
 
 export type EmptySize = "full" | "compact" | "inline";
@@ -42,9 +42,6 @@ export interface EmptyAction extends StateAction {
   haspopup?: "menu" | "dialog" | "listbox" | true;
 }
 
-// Same kind maps as statePanel.tsx, which does not export them yet (follow-up: export there, import here).
-const ICON: Record<Exclude<StateKind, "loading">, IconName> = { empty: "box", error: "warn", offline: "cloudoff" };
-const ROLE: Record<StateKind, "status" | "alert" | undefined> = { loading: "status", empty: undefined, error: "alert", offline: "status" };
 
 export interface EmptyPanelProps {
   title: ComponentChildren;
@@ -101,7 +98,7 @@ export function EmptyPanel(p: EmptyPanelProps) {
   }, [p.focusAction, loading]);
 
   // The live node: mounted empty (keyed by role, so a new role gets a new node), filled after mount.
-  const live = ROLE[kind] ?? (p.announce ? "status" : undefined);
+  const live = STATE_ROLE[kind] ?? (p.announce ? "status" : undefined);
   const [said, setSaid] = useState<{ role?: string; text: string }>({ text: "" });
   useEffect(() => {
     const text = live && textEl.current
@@ -119,7 +116,7 @@ export function EmptyPanel(p: EmptyPanelProps) {
   );
   const hasActions = !loading && !!(p.action || p.secondary || p.actions);
 
-  const icon = p.icon === undefined ? (loading ? null : ICON[kind]) : p.icon;
+  const icon = p.icon === undefined ? (loading ? null : STATE_ICON[kind]) : p.icon;
   const art = loading
     ? <span class="mini-empty-panel-art" data-spinner="" aria-hidden="true"><Spinner color="var(--muted)" /></span>
     : p.art !== undefined
