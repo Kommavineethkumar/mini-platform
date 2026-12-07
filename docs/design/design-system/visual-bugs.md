@@ -1,0 +1,23 @@
+# Visual bugs and regressions found during the design-system work
+
+Running register. Each entry is fixed on the `design-system/foundation` branch in the phase named, or marked as needing an owner decision.
+
+Evidence: **read** = a research agent read the code; **inferred** = follows from what was read but was not checked in a running app. Line numbers come from agent reports and must be re-checked before editing.
+
+| # | Bug | Evidence | Where | Fix in |
+|---|---|---|---|---|
+| 1 | A theme pack does not set `--sheet`, `--pop`, `--mat-*`, `--hair`, `--sel` or `--scrim`, so the palette, dialogs, launcher, menu-bar popover, menus and toasts keep Mini's default colours under any pack. | inferred | `ui/shell/src/state/themePack.ts:207-249` | Theme format |
+| 2 | Pane radius (`--pane-r` 14px) and the palette radius (16px) are literals, so panes and the palette ignore a pack's radius while menus, toasts and dialogs scale. | inferred | `ui/shell/src/styles.css:179,456` | Scales |
+| 3 | Pane radius is defined twice: literal 11px, then `var(--pane-r)` 14px overrides it. | read | `ui/shell/src/styles.css:104,466` | Scales |
+| 4 | No z-index scale. `.sl-modal` 10050, `.lightbox` 3000 and `.upd-tip` 2000 sit above toasts (80) and every other overlay. | read | `frame/shareLayout.css:2`, `styles.css:306`, `sidebar.css:292` | Scales |
+| 5 | Share-layout modal uses a literal scrim (`#000 28%`), literal shadow and radius 12 instead of the kit Dialog and tokens. | read | `ui/shell/src/frame/shareLayout.css:2-3` | Kit adoption |
+| 6 | Top-bar height 48px is a variable and also a literal in four places (`.main` top, `voice/geometry.ts`, `sidebar.css`, `voice.css`). | read | `ui/shell/src/styles.css:11` and callers | Scales |
+| 7 | Rail width 68px is written in both `Frame.tsx` and `styles.css`. | read | `ui/shell/src/frame/Frame.tsx`, `styles.css` | Scales |
+| 8 | `tools/relay-web` carries a 647-line copy of the tokens that has drifted from `ui/kit/src/tokens.css`. | read | `tools/relay-web/public/vendor/mini-tokens.css` | Scales |
+| 9 | Main ships seven built-in packs; Tint and Matte from `ui/mock` are missing (the `theme-frames` branch has all nine). | read | `ui/shell/src/state/themePack.ts:300-311` | Theme frames |
+| 10 | `layer/geometry.ts:72-76` comment says menus are z35; the kit's menu is z70. | read | `ui/shell/src/frame/layer/geometry.ts` | Scales |
+
+## Needs an owner decision
+
+- A `solid` pack (all seven built-ins) paints opaque surfaces over Liquid Glass. May be intended.
+- The notch island background is a literal `#000`. Probably intended, since it has to match the hardware notch.
