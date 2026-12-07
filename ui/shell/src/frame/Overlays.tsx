@@ -127,11 +127,21 @@ export const SHORTCUTS: [string, [string, Keys][]][] = [
   ["Palette", [["Move through results", ["↑", "↓"]], ["Run", sc("Enter")], ["Edit fields", sc("Tab")], ["Ask the agent instead", sc("Mod+Enter")]]],
   ["Arrange", [["Move a view", "Drag its header"], ["Cancel a move", sc("Esc")], ["Resize panes", "Drag a grip, or press ← → on it"], ["Reset sizes", "Double-click a grip"]]],
 ];
+/** The groups whose rows name `query` (case-insensitive); groups with no match drop out. Exported for tests. */
+export function findShortcuts(query: string): [string, [string, Keys][]][] {
+  const q = query.trim().toLowerCase();
+  if (!q) return SHORTCUTS;
+  return SHORTCUTS.map(([g, rows]): [string, [string, Keys][]] => [g, rows.filter(([n]) => n.toLowerCase().includes(q))]).filter(([, rows]) => rows.length > 0);
+}
 export function ShortcutsSheet() {
+  const [query, setQuery] = useState("");
+  const groups = findShortcuts(query);
   return (
     <Dialog title="Keyboard shortcuts" width={520} onClose={() => { shortcutsOpen.value = false; }}>
+      <Field ariaLabel="Find a binding" placeholder="Find a binding" icon="search" value={query} onInput={setQuery} autoFocus />
+      {groups.length === 0 && <p class="muted" role="status">No binding matches. Try “pane” or “sidebar”.</p>}
       <div class="sc-grid">
-        {SHORTCUTS.flatMap(([g, rows]) => [
+        {groups.flatMap(([g, rows]) => [
           <h4 key={g}>{g}</h4>,
           ...rows.flatMap(([n, k]) => [<span key={`${g}${n}`}>{n}</span>, <span key={`${g}${n}k`} class="k">{Array.isArray(k) ? k.map((p) => <Kbd>{p}</Kbd>) : typeof k === "object" ? <Kbd>{formatShortcut(k.sc)}</Kbd> : <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{k}</span>}</span>]),
         ])}
