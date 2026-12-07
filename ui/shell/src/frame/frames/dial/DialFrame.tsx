@@ -347,7 +347,7 @@ export function DialPaneHead({ item, focusedPane, multi, onPointerDown }: PaneHe
   const entry = frameApps.value.find((a) => a.app.id === item.appId);
   const kind = item.appId === BROWSER ? "browser" : item.appId === AGENT ? "agent" : "app";
   return (
-    <div class="dl-head" data-app={kind} data-focused={multi && focusedPane ? "" : undefined} data-mini-region="shell.pane-header" data-mini-region-label="Pane header">
+    <div class="dl-head" data-window-drag="" data-app={kind} data-focused={multi && focusedPane ? "" : undefined} data-mini-region="shell.pane-header" data-mini-region-label="Pane header">
       {multi && (
         <button type="button" class="frame-hit dl-side" aria-current={focusedPane ? "true" : undefined} aria-label={title && title !== app ? `${app}, ${title}` : app}
           title="Drag to move this view" onPointerDown={onPointerDown} onClick={() => focusView(item.id)}>

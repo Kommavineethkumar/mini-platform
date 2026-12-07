@@ -288,7 +288,7 @@ export function IslandPaneHead({ item, focusedPane, multi, onPointerDown }: Pane
   );
   // With two sides each tag focuses its side (a press, or the keyboard) and drags it; alone it only names the view.
   return (
-    <div class="is-head" data-multi={multi ? "" : undefined} data-mini-region="shell.pane-header" data-mini-region-label="Pane header">
+    <div class="is-head" data-window-drag="" data-multi={multi ? "" : undefined} data-mini-region="shell.pane-header" data-mini-region-label="Pane header">
       {multi
         ? (
           <button type="button" class="is-tag" aria-current={focusedPane ? "true" : undefined} aria-label={title && title !== app ? `${app}, ${title}` : app}

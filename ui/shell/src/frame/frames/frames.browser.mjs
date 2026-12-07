@@ -2178,8 +2178,14 @@ async function clearsWindowButtons(page, width) {
   }
 }
 
+/** Off macOS (the lab: no window buttons, so WindowBand is 0px tall) a frame still needs a visible `data-window-drag` area for Windows. */
+async function dragAreaOffMac(page) {
+  const sizes = await page.evaluate(() => [...document.querySelectorAll('.shell [data-window-drag]')].map((el) => { const b = el.getBoundingClientRect(); return b.width >= 8 && b.height >= 8; }));
+  return sizes.some(Boolean) ? [] : [`no visible [data-window-drag] area without the window buttons (${sizes.length} marked, all empty)`];
+}
+
 // "zero open views renders" goes last: it reopens the lab with no panes, so anything after it would cost a reload.
-const SHARED = [['the chrome is live', chromeIsLive], ['no horizontal page scroll', noHorizontalScroll], ['targets big enough', targetsBigEnough], ['narrowing keeps the chrome live', narrowingKeepsChromeLive], ['clears the window buttons', clearsWindowButtons], ['zero open views renders', zeroViewsRender]];
+const SHARED = [['a drag area off macOS', dragAreaOffMac], ['the chrome is live', chromeIsLive], ['no horizontal page scroll', noHorizontalScroll], ['targets big enough', targetsBigEnough], ['narrowing keeps the chrome live', narrowingKeepsChromeLive], ['clears the window buttons', clearsWindowButtons], ['zero open views renders', zeroViewsRender]];
 
 // ------------------------------------------------------------------ running
 

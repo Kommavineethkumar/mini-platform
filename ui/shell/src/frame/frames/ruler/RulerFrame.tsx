@@ -190,7 +190,7 @@ function Ruler() {
   };
 
   return (
-    <nav ref={nav} class="ruler" {...trafficProps()} aria-label="Apps and lists" data-mini-region="shell.sidebar" data-mini-region-label="Apps"
+    <nav ref={nav} class="ruler" data-window-drag="" {...trafficProps()} aria-label="Apps and lists" data-mini-region="shell.sidebar" data-mini-region-label="Apps"
       data-open={open ? "" : undefined} onPointerEnter={onPointerEnter} onPointerLeave={onPointerLeave} onPointerMove={onPointerMove}
       onFocusIn={onFocusIn} onFocusOut={onFocusOut} onKeyDown={onKeyDown}>
       <button ref={cover} type="button" class="ruler-cover" aria-expanded={open} aria-controls={listsId}
