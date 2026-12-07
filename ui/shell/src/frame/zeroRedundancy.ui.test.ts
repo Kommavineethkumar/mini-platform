@@ -134,7 +134,7 @@ it("keeps the continuous shell plane and rounded pane corners for both lone and 
   expect(nativeCss).toMatch(/--shell-vibrant-base:\s*transparent/);
   expect(nativeCss).toMatch(/calc\(100% - var\(--sidebar-transparency\)\)/);
   expect(nativeCss).not.toContain("* 0.34");
-  expect(css).toMatch(/\.kind-chip\s*\{[^}]*gap:\s*6px/);
+  expect(css).toMatch(/\.kind-chip\s*\{[^}]*gap:\s*var\(--sp-15\)/);
 });
 
 it("gives each pane its header back when a second view is on screen", () => {
