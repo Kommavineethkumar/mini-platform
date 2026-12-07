@@ -369,23 +369,33 @@ fn live_presence_is_relayed_within_the_presence_limit_and_never_stored() {
 #[test]
 #[ignore = "requires offline Notes JS test dependencies"]
 fn rendered_notes_keeps_deleted_section_private_until_explicit_restore() {
+    rendered_notes_fixture("MINI_P31_DELETION_FIXTURE", "P31 real Portal");
+}
+
+#[test]
+#[ignore = "requires offline Notes JS test dependencies"]
+fn rendered_notes_keeps_delayed_conflict_private() {
+    rendered_notes_fixture("MINI_P163_SAVE_FIXTURE", "P163 real Portal");
+}
+
+fn rendered_notes_fixture(fixture_env: &str, filter: &str) {
     let p = start();
     let c = crew(&p);
     let room = project_room(&c, "notes.brief").replace(APP, "dev.mini.notes");
     let id = "sec_fixture_goal";
     p.ok(ops(&p, &room, &c.rahul, json!([
-        {"op":"set", "id":id, "value":{"id":id,"heading":"Goal","body":"Before the deletion."}},
+        {"op":"set", "id":id, "value":{"id":id,"heading":"Goal","body":"Original shared goal."}},
         {"op":"set", "id":"sec_fixture_risks", "value":{"id":"sec_fixture_risks","heading":"Risks","body":"None yet."}}
     ])));
     let f = json!({"base":p.base,"org":c.w.org,"workspace":c.w.eng,"project":c.w.project,
         "author":c.rahul,"authorId":c.rahul_id,"teammate":c.priya,"sectionId":id});
     let status = std::process::Command::new("corepack")
         .args(["pnpm", "--filter", "@mini-app/notes", "exec", "vitest", "run",
-            "test/brief.ui.test.tsx", "-t", "P31 real Portal"])
+            "test/brief.ui.test.tsx", "-t", filter])
         .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
-        .env("MINI_P31_DELETION_FIXTURE", f.to_string())
+        .env(fixture_env, f.to_string())
         .status().unwrap();
-    assert!(status.success(), "rendered Notes deletion recovery failed");
+    assert!(status.success(), "rendered Notes fixture failed: {filter}");
 }
 
 #[test]

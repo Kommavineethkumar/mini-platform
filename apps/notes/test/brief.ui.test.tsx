@@ -286,10 +286,10 @@ describe("brief screen", () => {
 });
 
 
-const deletionFixture = process.env.MINI_P31_DELETION_FIXTURE;
-it.skipIf(!deletionFixture)("P31 real Portal leaves a deleted section gone until the author explicitly restores it", async () => {
-  const f = JSON.parse(need(deletionFixture, "deletionFixture")) as { base: string; org: string; workspace: string; project: string;
-    author: string; authorId: string; teammate: string; sectionId: string };
+type PortalBriefFixture = { base: string; org: string; workspace: string; project: string;
+  author: string; authorId: string; teammate: string; sectionId: string };
+
+function realBrief(f: PortalBriefFixture, beforeAuthorWrite?: () => Promise<void>) {
   const origin = new URL(f.base);
   expect(origin.origin).toBe(`http://127.0.0.1:${origin.port}`);
   const route = `/portal/v1/orgs/${f.org}/collab/project/${f.project}/dev.mini.notes/${BRIEF_ROOM}`;
@@ -309,11 +309,12 @@ it.skipIf(!deletionFixture)("P31 real Portal leaves a deleted section gone until
   let catchUp: (() => void) | undefined;
   const driverHost: CollabHost = {
     kv:kv as unknown as CollabHost["kv"], scope:() => scope, onScope:() => () => {},
-    request<R>(method: string, path: string, body?: unknown) {
+    async request<R>(method: string, path: string, body?: unknown) {
       const url = new URL(path, origin);
       const prefix = `/api/v1/collab/project/${f.project}/${BRIEF_ROOM}`;
       if (!url.pathname.startsWith(prefix)) throw new Error("Unexpected fixture room.");
       const action = url.pathname.slice(prefix.length);
+      if (method === "POST" && action === "/ops") await beforeAuthorWrite?.();
       return ask<R>(f.author, method, action + (url.searchParams.has("since") ? `?since=${url.searchParams.get("since")}` : ""), body);
     },
     hostEvent(type, notify) {
@@ -325,6 +326,14 @@ it.skipIf(!deletionFixture)("P31 real Portal leaves a deleted section gone until
     },
   };
   const user = { kv, open:() => createCollabRoom<Section, BriefArrangement>(driverHost, BRIEF_ROOM) };
+  const read = () => ask<{head:number; entries:Record<string, {tomb?:boolean; value?:Section}>}>(f.teammate);
+  return { user, ask, read, catchUp: () => must(catchUp, "SDK catch-up callback")() };
+}
+
+const deletionFixture = process.env.MINI_P31_DELETION_FIXTURE;
+it.skipIf(!deletionFixture)("P31 real Portal leaves a deleted section gone until the author explicitly restores it", async () => {
+  const f = JSON.parse(need(deletionFixture, "deletionFixture")) as PortalBriefFixture;
+  const { user, ask, read, catchUp } = realBrief(f);
   const a = await mount(user);
   const text = "Visible only after I choose to restore.";
   await act(async () => { button(a.host, "Edit Goal").click(); });
@@ -335,12 +344,11 @@ it.skipIf(!deletionFixture)("P31 real Portal leaves a deleted section gone until
     session:"s_fixture_teammate", ops:[{ op:"del", id:f.sectionId, ifSeq:current.seq }],
   });
   expect(result.applied).toHaveLength(1);
-  await act(async () => { must(catchUp, "SDK catch-up callback")(); });
+  await act(async () => { catchUp(); });
   await vi.waitFor(() => expect(a.host.textContent).toContain("This section was deleted"));
   expect(area.value).toBe(text);
   await act(async () => { button(a.host, "Keep local draft").click(); });
   await settle();
-  const read = () => ask<{head:number; entries:Record<string, {tomb?:boolean; value?:Section}>}>(f.teammate);
   const keptPrivate = await read();
   expect(keptPrivate.head).toBe(result.head);
   expect(keptPrivate.entries[f.sectionId]?.tomb).toBe(true);
@@ -354,6 +362,51 @@ it.skipIf(!deletionFixture)("P31 real Portal leaves a deleted section gone until
   await act(async () => { button(dialog, "Restore as shared section").click(); });
   await vi.waitFor(async () => expect((await read()).entries[f.sectionId]?.value?.body).toBe(text));
   await vi.waitFor(() => expect(reopened.host.textContent).not.toContain("Kept drafts"));
+}, 12_000);
+
+const saveFixture = process.env.MINI_P163_SAVE_FIXTURE;
+it.skipIf(!saveFixture)("P163 real Portal preserves the submitted text when a teammate wins the same-line edit", async () => {
+  const f = JSON.parse(need(saveFixture, "saveFixture")) as PortalBriefFixture;
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  let pendingWrites = 0;
+  const { user, ask, read } = realBrief(f, async () => { pendingWrites++; await gate; });
+  const a = await mount(user);
+  await act(() => { button(a.host, "Edit Goal").click(); });
+  const area = must(a.host.querySelector("textarea"), "editor");
+  const mine = "Author's submitted text.";
+  const theirs = "Teammate changed the same line.";
+  const previousSeq = must(a.room().get(f.sectionId), "shared section").seq;
+  await type(area, mine);
+  await key(area, "Enter", { ctrlKey: true });
+  let peerHead = -1;
+  try {
+    expect(area.readOnly).toBe(true);
+    expect(a.host.textContent).toContain("Saving this version");
+    await vi.waitFor(() => expect(pendingWrites).toBe(1));
+    await key(area, "Enter", { ctrlKey: true });
+    expect(pendingWrites).toBe(1);
+    const peer = await ask<{ head: number; applied: unknown[] }>(f.teammate, "POST", "/ops", {
+      session:"s_fixture_teammate", ops:[{ op:"set", id:f.sectionId, ifSeq:previousSeq,
+        value:{id:f.sectionId, heading:"Goal", body:theirs} }],
+    });
+    expect(peer.applied).toHaveLength(1);
+    peerHead = peer.head;
+  } finally { release(); }
+  await vi.waitFor(() => expect(a.host.textContent).toContain("Kept drafts"));
+  await act(() => { button(a.host, "Compare…").click(); });
+  const dialog = must(a.host.querySelector('[role="dialog"]'), "draft comparison");
+  expect(dialog.textContent).toContain(mine);
+  expect(dialog.textContent).toContain(theirs);
+  await act(() => render(null, a.host));
+  const reopened = await mount(user);
+  await act(() => { button(reopened.host, "Compare…").click(); });
+  expect(must(reopened.host.querySelector('[role="dialog"]'), "reopened draft comparison").textContent).toContain(mine);
+  const final = await read();
+  expect(final.head).toBe(peerHead);
+  expect(final.entries[f.sectionId]?.value?.body).toBe(theirs);
+  expect(JSON.stringify(final)).not.toContain(mine);
+  expect(pendingWrites).toBe(1);
 }, 12_000);
 
 function need<T>(v: T | null | undefined, what: string): T {
