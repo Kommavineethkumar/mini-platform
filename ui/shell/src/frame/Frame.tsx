@@ -31,6 +31,7 @@ import { FrameLayer } from "./layer/FrameLayer";
 import { sidebarWidthPx, useSidebarWidthVar } from "./sidebar/widthVar";
 import { Sidebar } from "./Sidebar";
 import { frameDef } from "./frames/registry";
+import { trafficLights } from "./frames/actions";
 import { packFrame } from "../state/themePack";
 import { SIDEBAR_DRAG } from "./sidebar/dnd";
 import { TopBand, toggleSidebar } from "./TopBand";
@@ -59,7 +60,7 @@ import { LayoutEditHost } from "./layoutEdit/LayoutEditHost";
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 const desktop = !!(window as any).__MINI__?.token;
 /** macOS draws its traffic lights over the top-left corner of the window; Windows and Linux keep a native title bar. */
-const traffic = desktop && (window as any).__MINI__?.platform === "macos";
+const traffic = trafficLights();
 /** Windows draws no native frame: the shell draws the caption buttons (WindowCaption.tsx). */
 const frameless = desktop && (window as any).__MINI__?.platform === "windows";
 

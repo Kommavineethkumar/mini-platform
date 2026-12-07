@@ -39,7 +39,7 @@
   padding-top: 14px; color: #fff;
 }
 /* macOS's window buttons sit in the wall's top-left corner: the apps start below them. */
-:root[data-frame="wall"] .shell.traffic .wall { padding-top: 40px; }
+:root[data-frame="wall"] .wall[data-traffic] { padding-top: var(--traffic-h); }
 :root[data-frame="wall"] .wall :focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 /* each place draws a shape at its own size, ahead of the hover and state rules that turn and fill it */
 :root[data-frame="wall"] .wall-hit .wall-sh { flex: none; width: 18px; height: 18px; }

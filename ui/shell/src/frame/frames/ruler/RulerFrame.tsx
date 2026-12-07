@@ -14,7 +14,7 @@ import { categoryIcon, openApp } from "../../../state/launcher";
 import { focused, itemTitle } from "../../../state/store";
 import { UpdateButton } from "../../UpdateButton";
 import { WindowCaption } from "../../WindowCaption";
-import { AccountMenuButton, attention, closeEntry, MoreActionsButton, openPalette, useAppButton, useNewAction, useSplit } from "../actions";
+import { AccountMenuButton, attention, closeEntry, MoreActionsButton, openPalette, trafficProps, useAppButton, useNewAction, useSplit, WindowBand } from "../actions";
 import { FrameField } from "../FrameField";
 import { useIndicator } from "../indicator";
 import { focusedRows, frameApps, frameLists, frameUserName, rowState, viewTitle, type ChromeApp, type ChromeList } from "../model";
@@ -190,7 +190,7 @@ function Ruler() {
   };
 
   return (
-    <nav ref={nav} class="ruler" aria-label="Apps and lists" data-mini-region="shell.sidebar" data-mini-region-label="Apps"
+    <nav ref={nav} class="ruler" {...trafficProps()} aria-label="Apps and lists" data-mini-region="shell.sidebar" data-mini-region-label="Apps"
       data-open={open ? "" : undefined} onPointerEnter={onPointerEnter} onPointerLeave={onPointerLeave} onPointerMove={onPointerMove}
       onFocusIn={onFocusIn} onFocusOut={onFocusOut} onKeyDown={onKeyDown}>
       <button ref={cover} type="button" class="ruler-cover" aria-expanded={open} aria-controls={listsId}
@@ -269,4 +269,9 @@ export function RulerPaneHead({ item, focusedPane, onPointerDown }: PaneHeadProp
   );
 }
 
-export const ruler: FrameDef = { id: "ruler", Chrome: RulerChrome, PaneHead: RulerPaneHead, field: "pane" };
+/** No top bar: the window drags from the band above the stage, which also keeps the stage clear of the window buttons. */
+function RulerFrameChrome() {
+  return <><WindowBand /><RulerChrome /></>;
+}
+
+export const ruler: FrameDef = { id: "ruler", Chrome: RulerFrameChrome, PaneHead: RulerPaneHead, field: "pane" };

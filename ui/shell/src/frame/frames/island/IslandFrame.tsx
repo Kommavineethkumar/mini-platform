@@ -15,7 +15,7 @@ import { focused, focusView, itemTitle, layout } from "../../../state/store";
 import { hostedBands } from "../../../state/toolbar";
 import { UpdateButton } from "../../UpdateButton";
 import { WindowCaption } from "../../WindowCaption";
-import { AccountMenuButton, attention, closeEntry, MoreActionsButton, openPalette, useAppButton, useNewActionOf, useSplit } from "../actions";
+import { AccountMenuButton, attention, closeEntry, MoreActionsButton, openPalette, useAppButton, useNewActionOf, useSplit, WindowBand } from "../actions";
 import { FrameField } from "../FrameField";
 import { focusedRows, frameApps, frameContextName, frameLists, frameUserName, rowState, viewTitle, type ChromeApp, type ChromeList } from "../model";
 import type { FrameDef, PaneHeadProps } from "../registry";
@@ -301,4 +301,9 @@ export function IslandPaneHead({ item, focusedPane, multi, onPointerDown }: Pane
   );
 }
 
-export const island: FrameDef = { id: "island", Chrome: IslandChrome, PaneHead: IslandPaneHead, field: "focused" };
+/** No top bar: the window drags from the band above the stage, which also keeps the stage clear of the window buttons. */
+function IslandFrameChrome() {
+  return <><WindowBand /><IslandChrome /></>;
+}
+
+export const island: FrameDef = { id: "island", Chrome: IslandFrameChrome, PaneHead: IslandPaneHead, field: "focused" };

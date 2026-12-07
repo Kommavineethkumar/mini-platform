@@ -17,9 +17,13 @@ export function windowDrag(event: MouseEvent, region = event.currentTarget) {
   w.ipc.postMessage(JSON.stringify({ type: "window", op }));
 }
 
-// Detached shells use .pop-bar rather than TopBand. Delegate so both runtime and legacy pop-outs
+/** Marks chrome whose bare ground drags the window (a frame's DragRegion, WindowBand, a frame's column): the nearest one holding the press is the region. */
+export const WINDOW_DRAG_ATTR = "data-window-drag";
+
+// Detached shells use .pop-bar rather than TopBand, and frames mark their chrome with data-window-drag. Delegate so both
 // get the same native gestures, including bars mounted after the shared frame module loads.
 document.addEventListener("mousedown", (event) => {
-  const bar = event.target instanceof Element ? event.target.closest(".pop-bar") : null;
+  if (!(event.target instanceof Element)) return;
+  const bar = event.target.closest(`.pop-bar, [${WINDOW_DRAG_ATTR}]`);
   if (bar) windowDrag(event, bar);
 });

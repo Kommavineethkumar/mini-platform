@@ -23,11 +23,22 @@
    What a frame reads:
      --frame-traffic-left, --frame-traffic-top
                                  under macOS's window buttons (.shell.traffic): the room they need from the window's left edge
-                                 (76px) and the frame's top, so the chrome can keep clear of them; 0px everywhere else. */
+                                 (--traffic-w, styles.css) and from the top (the frame's own --frame-top, at least
+                                 --traffic-h), so the chrome can keep clear of them; 0px everywhere else.
+   The window's buttons and its drag (actions.tsx): the element a frame puts at the window's top-left takes `trafficProps()`
+   (data-traffic, on macOS only); a frame with no top bar renders `WindowBand`, which on macOS drops the stage below the
+   buttons and drags the window from the room it leaves. Chrome that drags the window is a `DragRegion` or carries
+   `data-window-drag` (windowDrag.ts): its bare ground drags, a double press zooms, its controls keep their presses. */
 
 /* ───────────── the stage: inset by the frame's chrome, flat panes on one ground ───────────── */
 :root[data-frame]:not([data-frame="classic"]) .shell { --frame-traffic-left: 0px; --frame-traffic-top: 0px; }
-:root[data-frame]:not([data-frame="classic"]) .shell.traffic { --frame-traffic-left: 76px; --frame-traffic-top: var(--frame-top, 0px); }
+:root[data-frame]:not([data-frame="classic"]) .shell.traffic { --frame-traffic-left: var(--traffic-w); --frame-traffic-top: max(var(--frame-top, 0px), var(--traffic-h)); }
+/* WindowBand: the strip above the stage of a frame with no top bar. Under the window buttons it takes their height and the
+   stage starts below it (0,5,0, past any frame's own --frame-top); elsewhere it is 0px tall and the stage keeps the top. */
+:root[data-frame]:not([data-frame="classic"]):has(.frame-band[data-traffic]) { --frame-top: var(--traffic-h); }
+:root[data-frame]:not([data-frame="classic"]) .frame-band {
+  position: absolute; top: 0; left: var(--frame-left, 0px); right: 0; height: var(--frame-top, 0px); z-index: 1;
+}
 /* The resume strip pushes the stage down by its own height. */
 :root[data-frame]:not([data-frame="classic"]) .shell .main.has-resume { --frame-resume: var(--resume-h, 36px); }
 /* Liquid Glass keeps its look under Classic only. Under a frame its stage rule (liquid.css, `:root[data-material="liquid"]

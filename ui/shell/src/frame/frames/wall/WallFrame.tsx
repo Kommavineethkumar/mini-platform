@@ -12,7 +12,7 @@ import { categoryIcon, openApp } from "../../../state/launcher";
 import { apps as installed, focused, itemTitle } from "../../../state/store";
 import { UpdateButton } from "../../UpdateButton";
 import { WindowCaption } from "../../WindowCaption";
-import { AccountMenuButton, attention, closeEntry, MoreActionsButton, openPalette, useAppButton, useNewActionOf, useSplit } from "../actions";
+import { AccountMenuButton, attention, closeEntry, MoreActionsButton, openPalette, trafficProps, useAppButton, useNewActionOf, useSplit } from "../actions";
 import { FrameField } from "../FrameField";
 import { useIndicator } from "../indicator";
 import { focusedRows, frameApps, frameContextName, frameLists, frameUserName, rowState, viewTitle, type ChromeApp, type ChromeList } from "../model";
@@ -131,7 +131,7 @@ function Wall() {
   );
 
   return (
-    <nav class="wall" aria-label="Apps and lists" data-mini-region="shell.sidebar" data-mini-region-label="Apps">
+    <nav class="wall" data-window-drag="" {...trafficProps()} aria-label="Apps and lists" data-mini-region="shell.sidebar" data-mini-region-label="Apps">
       <ul class="wall-apps" aria-label="Apps">
         {apps.map((a) => <AppCell key={a.app.id} entry={a} shape={shapeOf(a.app.id)} />)}
       </ul>

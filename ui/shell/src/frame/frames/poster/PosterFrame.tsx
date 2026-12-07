@@ -13,7 +13,7 @@ import { openApp } from "../../../state/launcher";
 import { focused, itemTitle } from "../../../state/store";
 import { UpdateButton } from "../../UpdateButton";
 import { WindowCaption } from "../../WindowCaption";
-import { AccountMenuButton, attention, closeEntry, MoreActionsButton, openPalette, useAppButton, useNewActionOf, useSplit } from "../actions";
+import { AccountMenuButton, attention, closeEntry, MoreActionsButton, openPalette, trafficProps, useAppButton, useNewActionOf, useSplit } from "../actions";
 import { reduceDrawer, type DrawerEvent } from "../drawer";
 import { FrameField } from "../FrameField";
 import { useIndicator } from "../indicator";
@@ -188,7 +188,7 @@ function Field() {
   const appName = focusedApp?.app.manifest.name ?? "";
 
   return (
-    <nav ref={nav} class="po-field" data-pair={pair(appId)} aria-label="Apps and lists" data-mini-region="shell.sidebar" data-mini-region-label="Apps"
+    <nav ref={nav} class="po-field" data-window-drag="" {...trafficProps()} data-pair={pair(appId)} aria-label="Apps and lists" data-mini-region="shell.sidebar" data-mini-region-label="Apps"
       data-open={narrow && open ? "" : undefined} onFocusOut={focusOut}>
       <span class="po-num" aria-hidden="true">{n === null ? "" : twoDigit(n)}</span>
       <div class="po-head">

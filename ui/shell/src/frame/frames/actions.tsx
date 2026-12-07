@@ -12,7 +12,7 @@ import { stripCapacity } from "../../state/topbarActionsModel";
 import { useMoreActions } from "../MoreActions";
 import { AccountMenu } from "../sidebar/AccountMenu";
 import { sidebarCommand } from "../sidebar/commands";
-import { windowDrag } from "../windowDrag";
+import { WINDOW_DRAG_ATTR } from "../windowDrag";
 import { newAction, plusAction, splitMode } from "./model";
 
 export { attention, useAppButton, type AppButtonHandlers } from "../sidebar/appButton";
@@ -98,8 +98,32 @@ export function MoreActionsButton({ class: cls, children }: { class: string; chi
 /**
  * A piece of chrome whose empty part drags the window (and a double press zooms it), as the default top band does. Rendered as
  * a labelled `header` (a banner landmark) by default; controls inside it keep their own presses (windowDrag skips them).
+ * The press is taken by windowDrag.ts's delegate for `data-window-drag`, which other chrome (a frame's column) can carry too.
  */
 export function DragRegion({ as = "header", label, class: cls, children, ...rest }: { as?: "header" | "div"; label: string; class: string; children: ComponentChildren } & Record<`data-${string}`, string | undefined>) {
   const Tag = as;
-  return <Tag class={cls} aria-label={label} onMouseDown={windowDrag} {...rest}>{children}</Tag>;
+  return <Tag class={cls} aria-label={label} {...{ [WINDOW_DRAG_ATTR]: "" }} {...rest}>{children}</Tag>;
+}
+
+/** Whether macOS draws its window buttons over the shell's top-left corner (Frame.tsx's `.shell.traffic`; not Windows, Linux or a browser). */
+export function trafficLights(): boolean {
+  const mini = (window as Window & { __MINI__?: { token?: string; platform?: string } }).__MINI__;
+  return !!mini?.token && mini.platform === "macos";
+}
+
+/**
+ * Spread on the element a frame puts at the window's top-left: `data-traffic` on macOS, nothing elsewhere. The room itself is
+ * `--traffic-w`/`--traffic-h` (styles.css), read through `--frame-traffic-left`/`--frame-traffic-top` (frames.css).
+ */
+export function trafficProps(): { "data-traffic"?: "" } {
+  return trafficLights() ? { "data-traffic": "" } : {};
+}
+
+/**
+ * The strip above the stage of a frame with no top bar (frames.css `.frame-band`): under macOS's window buttons it is their
+ * height, the stage starts below it, and it drags the window (a double press zooms). Elsewhere it is 0px tall. It lies above
+ * the stage rather than over it, so it takes no press from a tab or a pane.
+ */
+export function WindowBand() {
+  return <div class="frame-band" aria-hidden="true" {...{ [WINDOW_DRAG_ATTR]: "" }} {...trafficProps()} />;
 }

@@ -12,7 +12,7 @@ import { categoryIcon } from "../../../state/launcher";
 import { focused, itemTitle } from "../../../state/store";
 import { UpdateButton } from "../../UpdateButton";
 import { WindowCaption } from "../../WindowCaption";
-import { AccountMenuButton, attention, closeEntry, DragRegion, MoreActionsButton, openPalette, useAppButton, useNewAction, useSplit } from "../actions";
+import { AccountMenuButton, attention, closeEntry, DragRegion, MoreActionsButton, openPalette, trafficProps, useAppButton, useNewAction, useSplit } from "../actions";
 import { FrameField } from "../FrameField";
 import { useIndicator } from "../indicator";
 import { focusedRows, frameApps, frameLists, frameUserName, rowState, viewTitle, type ChromeApp } from "../model";
@@ -47,7 +47,7 @@ function Rail() {
   const apps = frameApps.value.filter((a) => a.app.enabled);
   const name = frameUserName.value;
   return (
-    <nav class="lamp-rail" aria-label="Apps" data-mini-region="shell.sidebar" data-mini-region-label="Apps">
+    <nav class="lamp-rail" {...trafficProps()} aria-label="Apps" data-mini-region="shell.sidebar" data-mini-region-label="Apps">
       <div class="lamp-apps">
         {apps.map((a) => <RailApp key={a.app.id} entry={a} />)}
       </div>
@@ -82,7 +82,7 @@ function Strip() {
   useIndicator(box, lamp, '.lamp-hit[aria-current="true"] > span, .lamp-lone > span', lone ? `lone:${f?.id ?? ""}` : currentKey, { scrollMargin: SCROLL_MARGIN });
 
   return (
-    <DragRegion label="Window" class="lamp-strip" data-working={working ? "" : undefined}>
+    <DragRegion label="Window" class="lamp-strip" {...trafficProps()} data-working={working ? "" : undefined}>
       <div ref={box} class="lamp-tabs">
         <ul class="lamp-tl" aria-label={f ? `${itemTitle(f).app} titles` : "Titles"}>
           {rows.map((e) => {

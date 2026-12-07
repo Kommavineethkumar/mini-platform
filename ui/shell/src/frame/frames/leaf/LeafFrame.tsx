@@ -13,7 +13,7 @@ import { openApp } from "../../../state/launcher";
 import { focused, itemTitle } from "../../../state/store";
 import { UpdateButton } from "../../UpdateButton";
 import { WindowCaption } from "../../WindowCaption";
-import { AccountMenuButton, attention, closeEntry, MoreActionsButton, openPalette, useAppButton, useNewActionOf, useSplit } from "../actions";
+import { AccountMenuButton, attention, closeEntry, MoreActionsButton, openPalette, trafficProps, useAppButton, useNewActionOf, useSplit } from "../actions";
 import { FrameField } from "../FrameField";
 import { useIndicator } from "../indicator";
 import { focusedRows, frameApps, frameContextName, frameLists, frameUserName, rowState, viewTitle, type ChromeApp, type ChromeList } from "../model";
@@ -196,13 +196,13 @@ function Leaf() {
 
   return (
     <>
-      <div class="leaf-strip">
+      <div class="leaf-strip" data-window-drag="" {...trafficProps()}>
         <button ref={strip} type="button" class="frame-hit leaf-ib leaf-cover" aria-expanded={open} aria-controls={leafId}
           aria-label={open ? "Close the list of everything open" : "Open the list of everything open"} onClick={() => send({ type: "toggle" })}>
           <Icon name="grid" size={18} stroke={1.6} />
         </button>
       </div>
-      <nav ref={nav} id={leafId} class="leaf" aria-label="Apps and lists" data-mini-region="shell.sidebar" data-mini-region-label="Apps"
+      <nav ref={nav} id={leafId} class="leaf" data-window-drag="" {...trafficProps()} aria-label="Apps and lists" data-mini-region="shell.sidebar" data-mini-region-label="Apps"
         data-open={narrow && open ? "" : undefined} inert={shut} onFocusOut={focusOut}>
         <button type="button" class="leaf-key" aria-label="Search everything" title={`Search everything (${palette})`} onClick={openPalette}>
           <Icon name="search" size={15} stroke={1.8} />

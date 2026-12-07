@@ -13,7 +13,7 @@ import { focused, layout, openCore } from "../../../state/store";
 import { AppSurfaceMenu } from "../../AppSurfaceMenu";
 import { UpdateButton } from "../../UpdateButton";
 import { WindowCaption } from "../../WindowCaption";
-import { AccountMenuButton, attention, closeEntry, MoreActionsButton, openPalette, useAppButton, useNewActionOf, useSplit } from "../actions";
+import { AccountMenuButton, attention, closeEntry, MoreActionsButton, openPalette, trafficProps, useAppButton, useNewActionOf, useSplit } from "../actions";
 import { FrameField } from "../FrameField";
 import { focusedRows, frameApps, frameContextName, frameLists, frameUserName, rowState, viewTitle, type ChromeApp, type ChromeList } from "../model";
 import type { FrameDef, PaneHeadProps } from "../registry";
@@ -273,10 +273,10 @@ function Side() {
   return (
     <>
       {card && <div class="tint-edge" aria-hidden="true" onPointerEnter={hover("edge-enter")} onPointerLeave={hover("edge-leave")} onPointerCancel={hover("cancel")} />}
-      <nav ref={nav} id={CARD_ID} class="tint-side" aria-label="Apps and lists" data-mini-region="shell.sidebar" data-mini-region-label="Apps"
+      <nav ref={nav} id={CARD_ID} class="tint-side" data-window-drag="" {...trafficProps()} aria-label="Apps and lists" data-mini-region="shell.sidebar" data-mini-region-label="Apps"
         data-open={open ? "" : undefined} inert={card && !open} onFocusOut={focusOut}
         onPointerEnter={hover("card-enter")} onPointerLeave={hover("card-leave")} onPointerCancel={hover("cancel")}>
-        <div class="tint-top">
+        <div class="tint-top window-drag-space">
           {mode === "docked" && <SideButton mode={mode} cls="tint-ib tint-sbtn" />}
         </div>
         <AccountMenuButton class="tint-item tint-ws" label={`${context || "Workspace"}. Account and organisation`} title={context || name}>

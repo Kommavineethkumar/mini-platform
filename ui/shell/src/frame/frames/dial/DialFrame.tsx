@@ -16,7 +16,7 @@ import { focused, focusView, itemTitle } from "../../../state/store";
 import { packById, themePackPref } from "../../../state/themePack";
 import { UpdateButton } from "../../UpdateButton";
 import { WindowCaption } from "../../WindowCaption";
-import { AccountMenuButton, attention, closeEntry, MoreActionsButton, openPalette, useAppButton, useNewActionOf, useSplit } from "../actions";
+import { AccountMenuButton, attention, closeEntry, MoreActionsButton, openPalette, useAppButton, useNewActionOf, useSplit, WindowBand } from "../actions";
 import { FrameField } from "../FrameField";
 import { focusedRows, frameApps, frameContextName, frameLists, frameUserName, rowState, viewTitle, type ChromeApp, type ChromeList } from "../model";
 import type { FrameDef, PaneHeadProps } from "../registry";
@@ -370,4 +370,9 @@ export function DialPaneHead({ item, focusedPane, multi, onPointerDown }: PaneHe
   );
 }
 
-export const dial: FrameDef = { id: "dial", Chrome: DialChrome, PaneHead: DialPaneHead, field: "pane" };
+/** No top bar: the window drags from the band above the stage, which also keeps the stage clear of the window buttons. */
+function DialFrameChrome() {
+  return <><WindowBand /><DialChrome /></>;
+}
+
+export const dial: FrameDef = { id: "dial", Chrome: DialFrameChrome, PaneHead: DialPaneHead, field: "pane" };

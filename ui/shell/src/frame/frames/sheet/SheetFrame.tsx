@@ -19,7 +19,7 @@ import { focused, focusView, itemTitle, layout } from "../../../state/store";
 import { hostedBands } from "../../../state/toolbar";
 import { UpdateButton } from "../../UpdateButton";
 import { WindowCaption } from "../../WindowCaption";
-import { AccountMenuButton, attention, closeEntry, MoreActionsButton, openPalette, useAppButton, useNewActionOf, useSplit } from "../actions";
+import { AccountMenuButton, attention, closeEntry, MoreActionsButton, openPalette, trafficProps, useAppButton, useNewActionOf, useSplit } from "../actions";
 import { FrameField } from "../FrameField";
 import { useIndicator } from "../indicator";
 import { focusedRows, frameApps, frameLists, frameUserName, rowState, viewTitle, type ChromeApp, type ChromeList } from "../model";
@@ -373,7 +373,7 @@ function Sheet() {
       <aside ref={under} class="mt-under" aria-label="Controls" data-mini-region="shell.sidebar" data-mini-region-label="Strip"
         data-open={listShown ? "" : undefined} data-overlay={overlay ? "" : undefined} data-working={apps.some((a) => a.working) ? "" : undefined}
         onPointerEnter={enterUnder} onPointerLeave={leaveUnder}>
-        <div class="mt-strip" onPointerEnter={rest}>
+        <div class="mt-strip" data-window-drag="" {...trafficProps()} onPointerEnter={rest}>
           <button ref={pinKey} type="button" class="mt-key mt-pin" aria-pressed={pinned && !narrow} aria-controls={listId} disabled={!canPin(narrow)}
             aria-label="Keep the list open" title={pinTitle(pinned, narrow)} onClick={() => { stopPeekTimer(); setPinned(!pinned); }}>
             <Icon name="sidebar" size={22} />
@@ -382,7 +382,7 @@ function Sheet() {
             <i ref={lit} class="mt-lit" aria-hidden="true" />
             {apps.map((a) => <AppKey key={a.app.id} entry={a} />)}
           </div>
-          <span class="mt-grow" />
+          <span class="mt-grow window-drag-space" />
           <button type="button" class="mt-key mt-pal" aria-label="Search everything" title={`Search everything (${palette})`} onClick={openPalette}>
             <Icon name="search" size={22} />
           </button>
