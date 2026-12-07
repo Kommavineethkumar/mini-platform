@@ -139,3 +139,18 @@ Still open:
 - **Windows.** The band is 0px tall off macOS, so Ruler, Island and Dial have no drag area under Windows' own caption buttons.
 - Poster's 28px and Sheet's 36px are still per-frame literals (both clear the 32px button bottom); they could read `--traffic-h`.
 - Lamp's strip now starts 36px into the strip (was 32px) and Tint's top row at 80px (was 76px), from the single `--traffic-w`.
+
+## Follow-up pass (commits `8f1f70d2`, `d08cf384`)
+
+Done:
+- **Narrow top-left columns clear the window buttons.** Under `.shell.traffic`, narrow Leaf (≤720px, 44px strip) and narrow Wall (≤860px, 64px rail) now set `--frame-top: var(--traffic-h)`, so the stage starts below the buttons. Tint's top row now pads to the full `--frame-traffic-left` minus `--frame-left`; it used to subtract a hard-coded 10px. New shared lab check "clears the window buttons": for leaf, wall and tint at their narrow widths it turns on `.traffic`, reads `--traffic-w`/`--traffic-h`, and fails if any visible leaf element of `.main` overlaps that box. Before the fix it failed for narrow Leaf (span at 60,19).
+- **Drag area off macOS.** The Ruler column (`nav.ruler`), Island's pane header (`.is-head`) and Dial's pane header (`.dl-head`) now carry `data-window-drag`. New shared lab check "a drag area off macOS" requires a visible marked area of at least 8×8. I removed Dial's attribute to confirm the check fails without it, then put it back.
+
+Checks: `pnpm typecheck` passes. `ui/shell` `pnpm test`: 3160 passed, 10 skipped, 0 failed. Both new browser checks pass for every pack I ran them on (night, spine, pencil, shapes, tint, pearl, dial). The full `pnpm test:browser` did not complete green in this session. The machine's load average was 60–85 (another agent's builds), and packs ran past the runner's 30s unit limit ("browser closed during the unit"). On the earlier unchanged commit the night shard also failed to complete under the same load.
+
+Not done (out of time):
+- Full screen: detect it, release the reserved button space, and apply that to Classic too. I have not checked what `crates/mini-desktop` reports.
+- Token pass on the frame CSS, and comparing each frame's values with its mock.
+- Re-run `pnpm test:browser` on an idle machine.
+
+Unverified without the running app: the real button box under WKWebView, and whether native drag starts from the new regions on Windows.
