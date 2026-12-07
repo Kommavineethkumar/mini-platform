@@ -1319,7 +1319,7 @@ export interface BotDeadLetterInput {
    * the dead letters an older version kept into this version's store, once every older version has stopped
    * (`oldWritersStopped`, `importLegacyDeadLetters`).
    */
-  op?: "list" | "get" | "retry" | "discard" | "reconcile" | "keys" | "recover_key" | "import_legacy";
+  op?: "list" | "get" | "retry" | "discard" | "reconcile" | "inspect_retry" | "keys" | "recover_key" | "import_legacy";
   /** For import_legacy: the caller's word that no older version of the agent writes dead letters any more. */
   oldWritersStopped?: boolean;
   /** For get, retry, discard and reconcile: the entry (looked up directly by id, whatever how many are kept). */
@@ -1333,6 +1333,8 @@ export interface BotDeadLetterInput {
    * work; `pending`: it did not (or repeating it is safe), so it may be retried; `discarded`: drop it.
    */
   decision?: "resolved" | "pending" | "discarded";
+  /** The exact evidence from inspect_retry that the person reviewed. Required with a decision. */
+  reviewedRetry?: { attemptId: string; runId: string; unknownAt: number };
   /** Only this bot's entries. Absent: the whole workspace. */
   conversationId?: string;
   status?: DeadLetterEntry["status"];
@@ -1340,6 +1342,13 @@ export interface BotDeadLetterInput {
 }
 export interface BotDeadLetterOutput {
   entries: DeadLetterEntry[];
+  /** Read-only, exact retry evidence; no prompt, tool args, outputs, or full trace. */
+  retryEvidence?: {
+    available: boolean;
+    binding?: NonNullable<BotDeadLetterInput["reviewedRetry"]>;
+    startedAt?: number;
+    status?: RunStatus;
+  };
   /** After a retry: the run it started. */
   runId?: string;
   status?: RunStatus;

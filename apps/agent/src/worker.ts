@@ -11,7 +11,7 @@ import {
   claimTriggerIdempotency,
   discardDeadLetter,
   listPendingTriggerIdempotency,
-  reconcileDeadLetterRetry,
+  reconcileDeadLetterRetry, deadLetterEvidence, sameDeadLetterEvidence,
   recoverTriggerIdempotency,
   releaseDeadLetterRetry,
   settleRetryingDeadLetter,
@@ -1931,8 +1931,32 @@ export default {
    */
   async "agent.bot.deadletter.v1"(input: BotDeadLetterInput, ctx: WorkerCtx): Promise<BotDeadLetterOutput> {
     const op = input?.op ?? "list";
-    if (!["list", "get", "retry", "discard", "reconcile", "keys", "recover_key", "import_legacy"].includes(op)) throw invalid("op must be list, get, retry, discard, reconcile, keys, recover_key or import_legacy");
+    if (!["list", "get", "retry", "discard", "reconcile", "inspect_retry", "keys", "recover_key", "import_legacy"].includes(op)) throw invalid("op must be list, get, retry, discard, reconcile, inspect_retry, keys, recover_key or import_legacy");
     const kv = createWorkerPlatform(ctx).store;
+    const exactEvidence = async (entry: DeadLetterEntry) => {
+      const binding = deadLetterEvidence(entry);
+      if (entry.legacy || !binding || !binding.attemptId || !binding.runId ||
+        entry.retryAttempt?.runId !== binding.runId ||
+        (entry.outcomeUnknown?.runId && entry.outcomeUnknown.runId !== binding.runId)) return;
+      // Reading this projection must not perform run-store recovery or expose trace contents.
+      const run = await kv.get<Run>(K.run(binding.runId));
+      const current = await getDeadLetter(kv, entry.id, { repairDeleted: false });
+      if (current && !current.legacy && current.conversationId === entry.conversationId && sameDeadLetterEvidence(current, binding) &&
+        run?.id === binding.runId && run.conversationId === entry.conversationId && run.triggerSource === `deadletter:${entry.id}`) {
+        return { binding: { attemptId: binding.attemptId, runId: binding.runId, unknownAt: binding.unknownAt },
+          startedAt: run.startedAt, status: run.status };
+      }
+    };
+    if (op === "inspect_retry") {
+      const id = trimmed(input.id, 200);
+      if (!id) throw invalid("id is required to inspect a retry.");
+      const entry = await getDeadLetter(kv, id, { repairDeleted: false });
+      if (!entry || (input.conversationId !== undefined && entry.conversationId !== input.conversationId)) {
+        throw notFound("That retry is unavailable.");
+      }
+      const evidence = await exactEvidence(entry);
+      return { entries: [], retryEvidence: evidence ? { available: true, ...evidence } : { available: false } };
+    }
     // One entry by id, looked up directly (never through the capped list): kept here, or by an older version (`legacy`).
     if (op === "get") {
       const id = trimmed(input.id, 200);
@@ -1975,7 +1999,7 @@ export default {
     }
     const id = trimmed(input.id, 200);
     if (!id) throw invalid(`id is required to ${op} a dead letter`);
-    const entry = await getDeadLetter(kv, id);
+    const entry = await getDeadLetter(kv, id, { repairDeleted: !(op === "reconcile" && input.decision) });
     if (!entry) throw notFound(`There is no dead letter ${id}.`);
     if (op === "discard") {
       const discarded = await discardDeadLetter(kv, id);
@@ -1983,12 +2007,27 @@ export default {
     }
     if (op === "reconcile") {
       if (input.decision !== undefined && !["resolved", "pending", "discarded"].includes(input.decision)) throw invalid("decision must be resolved, pending or discarded");
-      const r = await reconcileDeadLetterRetry(kv, id, Date.now(), input.decision ? { decision: input.decision } : {});
+      const reviewed = input.reviewedRetry;
+      if (input.decision) {
+        if (!reviewed || typeof reviewed.attemptId !== "string" || !reviewed.attemptId ||
+          typeof reviewed.runId !== "string" || !reviewed.runId || !Number.isSafeInteger(reviewed.unknownAt)) {
+          throw invalid("Inspect and review the exact uncertain retry before recording a decision.");
+        }
+        if (!(await exactEvidence(entry)) || !sameDeadLetterEvidence(entry, reviewed)) {
+          throw Object.assign(new Error("The reviewed retry changed or its exact trace is unavailable. Nothing was changed."), {
+            code: "conflict", detail: { reason: "retry_review_changed", deadLetterId: id },
+          });
+        }
+      }
+      const r = await reconcileDeadLetterRetry(kv, id, Date.now(), input.decision ? { decision: input.decision, reviewed } : {});
+      if (r.status === "changed") throw Object.assign(new Error("The reviewed retry changed. Nothing was changed."), {
+        code: "conflict", detail: { reason: "retry_review_changed", deadLetterId: id },
+      });
       if (r.status === "held") throw Object.assign(new Error("That retry may still be starting, or its run still holds the bot. Wait, or recover the bot in Bot Studio first."), { code: "conflict", detail: { reason: "retry_held", deadLetterId: id } });
       if (!("entry" in r)) throw r.status === "not_found" ? notFound(`There is no dead letter ${id}.`) : invalid("That dead letter is not being retried; there is nothing to reconcile.");
       return {
         entries: [r.entry],
-        ...(r.status === "unknown" ? { needsDecision: "The retry's run ended without recording what it did. Check what it did, then reconcile it with a decision: resolved, pending or discarded." } : {}),
+        ...(r.status === "unknown" ? { needsDecision: "The retry's run ended without recording what it did. Use inspect_retry and have the person review its evidence before passing reviewedRetry with a decision." } : {}),
       };
     }
     // Claimed atomically: of two retries at once, one runs and the other is refused.

@@ -823,6 +823,7 @@
               "retry",
               "discard",
               "reconcile",
+              "inspect_retry",
               "keys",
               "recover_key",
               "import_legacy"
@@ -835,12 +836,23 @@
           },
           "id": {
             "type": "string",
-            "description": "For get, retry, discard and reconcile: the entry, looked up directly by id."
+            "description": "For get, retry, discard, reconcile and inspect_retry: the entry, looked up directly by id."
           },
           "decision": {
             "type": "string",
             "enum": ["resolved", "pending", "discarded"],
             "description": "For reconcile of a retry whose outcome is unknown: resolved (it did the work), pending (retry it) or discarded."
+          },
+          "reviewedRetry": {
+            "type": "object",
+            "description": "Required with a decision. Exact evidence returned by inspect_retry and reviewed by the person.",
+            "required": ["attemptId", "runId", "unknownAt"],
+            "additionalProperties": false,
+            "properties": {
+              "attemptId": { "type": "string" },
+              "runId": { "type": "string" },
+              "unknownAt": { "type": "integer" }
+            }
           },
           "key": {
             "type": "string",
