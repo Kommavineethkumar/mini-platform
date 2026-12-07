@@ -11,6 +11,8 @@
     "test": "pnpm -r test",
     "check:case": "node tools/check-case.mjs",
     "lint": "node tools/lint-ratchet.mjs",
+    "lint:style": "node tools/lint-style.mjs",
+    "test:lint-style": "node --test tools/lint-style.test.mjs",
     "test:browser": "pnpm -r --workspace-concurrency=1 --if-present test:browser"
   },
   "devDependencies": {

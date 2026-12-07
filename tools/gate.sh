@@ -3,7 +3,7 @@
 #
 #   tools/gate.sh [--fast] [--e2e --binary <path>]
 #
-#   --fast           check-case, typecheck, lint (Biome + clippy ratchet), JS tests, cargo test
+#   --fast           check-case, typecheck, lint (Biome + clippy ratchet), lint-style, JS tests, cargo test
 #   (default)        --fast plus the apps' browser suites (`pnpm test:browser`: needs Chrome at
 #                    CHROME_PATH or CHROME, MISSING without it), pnpm build, cargo build,
 #                    cargo deny check bans licenses sources
@@ -121,6 +121,7 @@ else
   add check-case "node tools/check-case.mjs"
   add typecheck "pnpm typecheck"
   add lint "pnpm lint"
+  add lint-style "pnpm lint:style"
   add test "pnpm -r --no-bail test"
   add cargo-test "cargo test --workspace --locked"
   if [ "$fast" -eq 0 ]; then
