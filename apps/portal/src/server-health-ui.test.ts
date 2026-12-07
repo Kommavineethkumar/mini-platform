@@ -542,7 +542,15 @@ it.skipIf(!process.env.MINI_P84_REVIEW_RECEIPT)("records an actual restore recei
     req.on("error", reject);
     req.end(body ? JSON.stringify(body) : undefined);
   });
-  fixture.health.mockImplementation(() => request<HealthReport>("GET", "/admin/health"));
+  const replayFixture = process.env.MINI_P166_HEALTH_REPLAY;
+  const replay = replayFixture ? JSON.parse(replayFixture) as {
+    path: string; nextEvidence: object; nextReceipt: RestoreReceipt;
+  } : undefined;
+  const readHealth = () => request<HealthReport>("GET", "/admin/health");
+  const earlierReport = replay ? await readHealth() : undefined;
+  let replayEarlier = false;
+  fixture.health.mockImplementation(() => replayEarlier && earlierReport ? Promise.resolve(earlierReport) : readHealth());
+  if (earlierReport) fixture.health.mockResolvedValueOnce(earlierReport);
   fixture.record.mockImplementation((account, body: RestoreReceipt) => {
     expect(account).toBe("first");
     return request<{ changed: boolean }>("POST", "/admin/health/restore-proof", body);
@@ -561,9 +569,31 @@ it.skipIf(!process.env.MINI_P84_REVIEW_RECEIPT)("records an actual restore recei
   await enterReceipt(JSON.stringify(doc));
   await clickNamed("Preview receipt");
   expect(root.querySelector('[aria-label="Restore receipt preview"]')?.textContent).toContain(doc.backupId);
+  if (replay && earlierReport) {
+    expect(earlierReport.restoreProof?.currentBackupId).toBe(doc.backupId);
+    writeFileSync(replay.path, JSON.stringify(replay.nextEvidence));
+    expect((await readHealth()).restoreProof?.currentBackupId).toBe(replay.nextReceipt.backupId);
+    // Replay the actual earlier response unchanged. Move only the client clock; Portal keeps real time.
+    const clock = vi.spyOn(Date, "now").mockReturnValue(earlierReport.generatedAt + 6 * 60_000);
+    replayEarlier = true;
+    try {
+      await clickNamed("Refresh health");
+      expect(health()?.textContent).toContain("Last report (not current)");
+      expect(restore()?.textContent).toContain(doc.backupId);
+      expect(healthButton("Record reviewed receipt")?.disabled).toBe(true);
+      await act(async () => healthButton("Record reviewed receipt")?.click());
+      expect(fixture.record).not.toHaveBeenCalled();
+    } finally { replayEarlier = false; clock.mockRestore(); }
+    await clickNamed("Refresh health");
+    await vi.waitFor(() => expect(restore()?.textContent).toContain(replay.nextReceipt.backupId));
+    expect(root.textContent).toContain("This receipt is not for the current backup.");
+    expect(healthButton("Record reviewed receipt")?.disabled).toBe(true);
+    await enterReceipt(JSON.stringify(replay.nextReceipt));
+    await clickNamed("Preview receipt");
+  }
   await clickNamed("Record reviewed receipt");
   await vi.waitFor(() => expect(restore()?.textContent).toContain("Restore verified"));
-  expect(fixture.record.mock.calls).toEqual([["first", doc]]);
+  expect(fixture.record.mock.calls).toEqual([["first", replay?.nextReceipt ?? doc]]);
   expect(root.textContent).toContain("Restore receipt recorded.");
 });
 

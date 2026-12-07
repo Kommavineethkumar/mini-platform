@@ -359,3 +359,43 @@ fn rendered_diagnostics_export_scope() {
         .status().unwrap();
     assert!(status.success());
 }
+
+#[test]
+#[ignore = "requires offline Portal JS test dependencies"]
+fn rendered_server_refuses_a_replayed_backup_report_and_records_only_fresh_evidence() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = start_at(dir.path(), false, vec![]);
+    let c = crew(&p);
+    let path = dir.path().join("backup-report.json");
+    let first = "a".repeat(32);
+    let second = "b".repeat(32);
+    let old_hash = "1".repeat(64);
+    let new_hash = "2".repeat(64);
+    let evidence = |id: &str, hash: &str| json!({"schemaVersion":1,"backupId":id,"contentSha256":hash,"takenAt":now()-1000});
+    let receipt = |id: &str, hash: &str| json!({
+        "schemaVersion":1, "backupId":id, "contentSha256":hash, "checkedAt":now(),
+        "portalBinarySha256":"3".repeat(64), "outcome":"passed",
+        "checks":["archive_identity","isolated_start","teammate_session","point_in_time_task"],
+    });
+    std::fs::write(&path, evidence(&first, &old_hash).to_string()).unwrap();
+    let before = p.ok(p.get("/admin/health", &c.w.op));
+    assert_eq!(before["restoreProof"]["currentBackupId"], first);
+    assert_eq!(before["restoreProof"]["status"], "neverRehearsed");
+    let status = std::process::Command::new("corepack")
+        .args(["pnpm", "--filter", "@mini-app/portal", "exec", "vitest", "run", "src/server-health-ui.test.ts",
+            "-t", "records an actual restore receipt"])
+        .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+        .env("MINI_P84_PORTAL_BASE", &p.base)
+        .env("MINI_P84_OPERATOR_TOKEN", &c.w.op)
+        .env("MINI_P84_REVIEW_RECEIPT", receipt(&first, &old_hash).to_string())
+        .env("MINI_P166_HEALTH_REPLAY", json!({
+            "path":path,"nextEvidence":evidence(&second,&new_hash),"nextReceipt":receipt(&second,&new_hash),
+        }).to_string())
+        .status().unwrap();
+    assert!(status.success(), "rendered Server receipt freshness proof failed");
+    let final_report = p.ok(p.get("/admin/health", &c.w.op));
+    assert_eq!(final_report["restoreProof"]["status"], "verified");
+    assert_eq!(final_report["restoreProof"]["currentBackupId"], second);
+    assert_eq!(final_report["restoreProof"]["lastRehearsal"]["backupId"], second);
+    assert_eq!(final_report["restoreProof"]["currentBackupContentSha256"], new_hash);
+}
