@@ -241,6 +241,23 @@ describe("hook review fixes", () => {
     expect(step?.status).toBe("denied");
     expect(step?.error).toMatch(/hooks\.json/);
   });
+  it.each(["returned", "thrown"] as const)("keeps a structured hooks read refusal read-only (%s error)", async (transport) => {
+    const p = new FakePlatform({
+      actions: [action("editor.read.v1"), action("files.write.v1", "local")],
+      invoke: (_id, input) => {
+        if ((input as { path?: string }).path === ".mini/hooks.json") {
+          const error = { code: "forbidden" as const, message: "Workspace access not found for this read." };
+          if (transport === "thrown") throw Object.assign(new Error(error.message), error);
+          return { status: "denied", invocation: "hooks-read", error };
+        }
+        return { status: "ok", invocation: "write", output: {} };
+      },
+      script: [[tool("w", "files__write__v1", { path: "a", content: "x" }), done("tool_use")], [done()]],
+    });
+    const r = await runTurn(p, { text: "go", options: opts({ mode: "full", context: { project: "p" } }) });
+    expect(r.run.steps.find(s => s.action === "files.write.v1")?.status).toBe("denied");
+    expect(p.invocations.some(i => i.action === "files.write.v1")).toBe(false);
+  });
   it.each(["returned", "thrown"] as const)("uses personal hooks when the Portal workspace has no local folder (%s error)", async (transport) => {
     const reader = { ...action("editor.read.v1"), appId: "dev.mini.editor" };
     const portalContext = { workspace: "fixture-account/workspace", project: "fixture-project" };

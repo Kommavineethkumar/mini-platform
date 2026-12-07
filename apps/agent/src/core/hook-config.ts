@@ -118,7 +118,9 @@ export async function loadHooks(p: AgentPlatform, context: Parameters<typeof con
         const builtinReader = (reader.id === "editor.read.v1" && reader.appId === "dev.mini.editor")
           || (reader.id === "files.read.v1" && reader.appId === "dev.mini.files");
         if (builtinReader && context.scope?.workspace && !context.scope.workspace.startsWith("local:") && unboundWorkspace(e, context.scope.workspace)) return true;
-        return code === "not_found" || /not found|does not exist|no such file/i.test(String((e as { message?: unknown } | undefined)?.message ?? ""));
+        // Only a code-less legacy error can use the message fallback. A typed refusal is never absence.
+        if (code !== undefined) return code === "not_found";
+        return /not found|does not exist|no such file/i.test(String((e as { message?: unknown } | undefined)?.message ?? ""));
       };
       const personalOnly = (reason?: string) => {
         const personal = mergeHookConfigs(user);
