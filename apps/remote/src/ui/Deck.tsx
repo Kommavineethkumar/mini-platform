@@ -3,7 +3,7 @@
 import { LiveOutput } from "./LiveOutput";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Badge, Icon, Toggle, ago } from "@mini/kit";
+import { Badge, EmptyPanel, Icon, Toggle, ago } from "@mini/kit";
 import type { RemoteAppDescriptor, RemoteSettingField } from "../protocol";
 import { AGENT_APP_ID, activeRuns, isFeedAction, isObj, isZeroInput, plural } from "../model";
 import { AppGlyph, FeedbackIcon } from "./bits";
@@ -88,7 +88,7 @@ export function AppRail({ ctl }: { ctl: RemoteCtl }) {
 export function FocusedApp({ ctl, askOpen: askOpenInit = false }: { ctl: RemoteCtl; askOpen?: boolean }) {
   const app = ctl.target.app;
   const [askOpen, setAskOpen] = useState(askOpenInit);
-  if (!app) return <p class="muted empty-line">No app to control yet. Open one in Mini.</p>;
+  if (!app) return <EmptyPanel size="inline" icon={null} title="No app to control yet. Open one in Mini." />;
   const s = ctl.snapshot;
   const relay = s.relayShell ?? null;
   const inRelayMode = ctl.target.source === "relay" && !!relay;
@@ -273,10 +273,8 @@ export function WidgetBody({ ctl, app, d }: { ctl: RemoteCtl; app: RemoteAppDesc
     case "empty":
     default:
       return (
-        <div class="w-empty">
-          <span class="muted">{d.empty?.text ?? "Nothing to show."}</span>
-          {isObj(d.empty?.action) && <button type="button" class="tb-btn sm" onClick={() => launch(ctl, app, d.empty.action.id, { ...(isObj(d.empty.action.input) ? { preset: d.empty.action.input } : {}), title: d.empty.action.label })}>{d.empty.action.label}</button>}
-        </div>
+        <EmptyPanel size="compact" icon={null} title={d.empty?.text ?? "Nothing to show."}
+          action={isObj(d.empty?.action) ? { label: d.empty.action.label, onClick: () => launch(ctl, app, d.empty.action.id, { ...(isObj(d.empty.action.input) ? { preset: d.empty.action.input } : {}), title: d.empty.action.label }) } : undefined} />
       );
   }
 }

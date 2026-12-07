@@ -1,6 +1,6 @@
 // The desktop's top bar, from Remote: live activities (progress, countdowns, buttons), status items, and the
 // system switches (Do Not Disturb, Presenting, Agent mode).
-import { Badge, Icon } from "@mini/kit";
+import { Badge, EmptyPanel, Icon } from "@mini/kit";
 import type { RemoteLiveActivity, RemoteSnapshot, RemoteStatusItem } from "../protocol";
 import { fmtCountdown } from "../model";
 import { FeedbackIcon, useNow } from "./bits";
@@ -102,7 +102,7 @@ export function TopbarList({ ctl, compact }: { ctl: RemoteCtl; compact?: boolean
       <SystemToggles ctl={ctl} compact={compact} />
       {show && activities.map((a) => <ActivityRow key={a.key} ctl={ctl} a={a} compact={compact} />)}
       {show && statusItems.map((it) => <StatusItemRow key={it.appId} ctl={ctl} it={it} />)}
-      {show && !activities.length && !statusItems.length && !compact && <p class="muted empty-line">Nothing live in the top bar.</p>}
+      {show && !activities.length && !statusItems.length && !compact && <EmptyPanel size="inline" icon={null} title="Nothing live in the top bar." />}
     </div>
   );
 }

@@ -2,7 +2,7 @@
 // a scrollable scrubber in the middle, and the top bar, deck and pairing controls on the right. In the dock a
 // control's details replace the strip (like a Touch Bar's expanded control); elsewhere they open below it.
 import { useCallback, useState } from "preact/hooks";
-import { Icon } from "@mini/kit";
+import { EmptyPanel, Icon } from "@mini/kit";
 import type { RemoteActionSchema, RemoteAgentRun, RemoteAppDescriptor } from "../protocol";
 import { AGENT_APP_ID, controllableApps, fmtCountdown, liveStatus, needsConfirm, prettyAction, requiredKeys, type Layout } from "../model";
 import { ActionSheet } from "./ActionSheet";
@@ -227,7 +227,7 @@ export function Scrubber({ ctl, app }: { ctl: RemoteCtl; app: RemoteAppDescripto
   const now = useNow(ctl.visible && !!live?.endsAt, 1000);
   const { topbar, pinned, quick, inputs } = ctl.layout;
   const fb = (k: string) => ctl.feedback[k];
-  if (!app) return <div class="tb-scrub empty"><span class="muted">Open an app in Mini to control it here.</span></div>;
+  if (!app) return <div class="tb-scrub empty"><EmptyPanel size="inline" icon={null} title="Open an app in Mini to control it here." /></div>;
   const btn = (a: RemoteActionSchema, kind: "pin" | "quick" | "input") => (
     <button type="button" class={`tb-btn act ${kind}`} title={a.description ?? a.title} onClick={() => launch(ctl, app, a.id, { action: a })}>
       <FeedbackIcon state={fb(`act:${a.id}`)} icon={kind === "pin" ? "star" : kind === "input" ? "edit" : a.sideEffect === "destructive" ? "trash" : "zap"} size={13} />

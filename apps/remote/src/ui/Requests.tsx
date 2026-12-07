@@ -1,6 +1,6 @@
 // Needs You: approvals and questions, decided from Remote.
 import { useState } from "preact/hooks";
-import { Badge, Button, Icon } from "@mini/kit";
+import { Badge, Button, EmptyPanel, Icon } from "@mini/kit";
 import type { RemotePendingRequest, RemoteRequestDecision } from "../protocol";
 import { fmtCountdown } from "../model";
 import { FeedbackIcon, riskKind, useNow } from "./bits";
@@ -99,7 +99,7 @@ export function RequestCard({ ctl, req, compact }: { ctl: RemoteCtl; req: Remote
 
 export function NeedsList({ ctl, empty = true }: { ctl: RemoteCtl; empty?: boolean }) {
   const reqs = ctl.snapshot.requests;
-  if (!reqs.length) return empty ? <p class="muted empty-line"><Icon name="check" size={14} /> Nothing needs you right now.</p> : null;
+  if (!reqs.length) return empty ? <EmptyPanel size="inline" icon="check" title="Nothing needs you right now." /> : null;
   const focused = ctl.target.app?.id;
   const sorted = [...reqs].sort((a, b) => Number(b.appId === focused) - Number(a.appId === focused) || a.createdAt - b.createdAt);
   return <div class="req-list">{sorted.map((r) => <RequestCard key={r.id} ctl={ctl} req={r} />)}</div>;
