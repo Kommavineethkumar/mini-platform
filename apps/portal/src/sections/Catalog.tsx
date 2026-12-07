@@ -92,7 +92,7 @@ function FindingRow({ f }: { f: ScanFinding }) {
   return <div style={{ display: "flex", gap: "var(--sp-2)", fontSize: 12.5, alignItems: "flex-start" }}><span style={{ color, display: "flex", paddingTop: 1 }}><Icon name={f.level === "info" ? "check" : "warn"} size={13} /></span><span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{f.message.replace(/,?\s*sha256 [0-9a-f]{16,}/i, "")}</span></div>;
 }
 
-function ReviewSheet({ listing, onClose, onDecided }: { listing: Listing; onClose: () => void; onDecided: () => unknown }) {
+export function ReviewSheet({ listing, onClose, onDecided }: { listing: Listing; onClose: () => void; onDecided: () => unknown }) {
   const s = useSession();
   const [availability, setAvailability] = useState<"available" | "required">(listing.availability);
   const [note, setNote] = useState("");
@@ -110,10 +110,19 @@ function ReviewSheet({ listing, onClose, onDecided }: { listing: Listing; onClos
     return run({ done: `${name} ${label}` }, () => api.decideListing(listing.id, { decision, note: note.trim() || undefined, availability: decision === "approve" && canRequire ? availability : undefined }), onDecided);
   });
 
+  const unblock = () => wrap(async () => {
+    if (!(await confirmDialog({ title: `Unblock ${name} ${listing.version}?`, body: "Members can install and update to this version again wherever it is still approved.", confirmLabel: "Unblock version" }))) return;
+    return run({ done: `${name} ${listing.version} unblocked` }, () => api.unblockVersion(listing.packageId, listing.version), onDecided);
+  });
+
   return (
     <Sheet title={pending ? "Review request" : "Listing"} sub={`Catalog › ${name}`} width={460} onClose={onClose}
       footer={pending ? <><Button kind="danger" disabled={busy} onClick={() => decide("block")}>Block</Button><Button disabled={busy} onClick={() => decide("reject")}>Reject</Button><Button kind="primary" disabled={busy} onClick={() => decide("approve")}>Approve for {scopeName.replace(/^.* · /, "")}</Button></>
         : listing.status === "approved" ? <Button kind="danger" disabled={busy} onClick={() => decide("block")}>Block</Button> : undefined}>
+      {listing.versionBlockedAt ? <Note icon="lock" tone="err">
+        <div>Version {listing.version} is blocked on this whole portal since {fmtDate(listing.versionBlockedAt)}. Nobody can install or update to it.{s.isOperator ? "" : " Only the portal operator can unblock it."}</div>
+        {s.isOperator && <div style={{ marginTop: "var(--sp-2)" }}><Button size="sm" disabled={busy} onClick={() => void unblock()}>Unblock version</Button></div>}
+      </Note> : null}
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)" }}>
         <Tile icon="box" size={36} svg={listing.icon ?? undefined} />
         <div style={{ flex: 1, minWidth: 0 }}>
@@ -138,7 +147,7 @@ function ReviewSheet({ listing, onClose, onDecided }: { listing: Listing; onClos
         )}
       </div>
 
-      {pending && canRequire && <Select label="Make it" value={availability} options={[{ value: "available", label: "Available (members choose)" }, { value: "required", label: "Required (installed for everyone it covers)" }]} onChange={(v) => setAvailability(v as any)} />}
+      {pending && canRequire && <Select label="Make it" value={availability} options={[{ value: "available", label: "Suggested (members choose)" }, { value: "required", label: "Required (installed for everyone it covers)" }]} onChange={(v) => setAvailability(v as any)} />}
       {!pending && <div class="muted" style={{ fontSize: 12.5 }}>Members get it as: {listing.availability === "required" ? "required" : "available"}.</div>}
       {pending && <TextArea label="Note to the requester (optional)" rows={2} value={note} onInput={setNote} placeholder="Why you decided this" />}
       {!pending && <div class="muted" style={{ fontSize: 12.5 }}>{listing.status === "approved" ? "Approved" : listing.status === "rejected" ? "Rejected" : listing.status === "blocked" ? "Blocked" : "Withdrawn"}{listing.decidedBy ? ` by ${listing.decidedByName ?? s.nameOf(listing.decidedBy)}` : ""}{listing.decidedAt ? ` · ${fmtDate(listing.decidedAt)}` : ""}{listing.note ? ` — “${listing.note}”` : ""}</div>}
@@ -205,7 +214,7 @@ function PublishDialog({ onClose, onDone }: { onClose: () => void; onDone: () =>
         <Select label="Who gets it" value={kind} onChange={(v) => setKind(v as any)} options={[{ value: "user", label: "Only me (private)" }, { value: "project", label: "A project" }, { value: "workspace", label: "A workspace" }, { value: "org", label: `Everyone in ${s.org.name}` }]} />
         {(kind === "workspace" || kind === "project") && <Select label={kind === "workspace" ? "Workspace" : "Project"} value={target} onChange={setTarget} options={targets.length ? targets.map((t) => ({ value: t.id, label: t.name })) : [{ value: "", label: "None available" }]} />}
       </div>
-      {canRequire && <Select label="Make it" value={availability} onChange={(v) => setAvailability(v as any)} options={[{ value: "available", label: "Available (members choose)" }, { value: "required", label: "Required (installed for everyone)" }]} />}
+      {canRequire && <Select label="Make it" value={availability} onChange={(v) => setAvailability(v as any)} options={[{ value: "available", label: "Suggested (members choose)" }, { value: "required", label: "Required (installed for everyone)" }]} />}
       <Note>{kind === "user" ? "Private listings are available to you straight away." : "Project, workspace and organisation listings wait for an approver unless you are allowed to approve that scope yourself."}</Note>
       {err && <div role="alert" style={{ fontSize: 12.5, color: "var(--danger-ink)" }}>{err}</div>}
     </Dialog>

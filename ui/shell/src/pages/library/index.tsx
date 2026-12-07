@@ -1,7 +1,7 @@
 import { blockedHostNotice } from "../../state/hostCompatibility";
 // Library (L1): catalog of apps, installed apps, updates; install, review, settings, install from file, publish.
 import { useMemo, useState } from "preact/hooks";
-import { Button, Empty, ErrorNote, Field, Icon, PageHead, Pill, Segmented, Select, Table, Toggle, useFieldId, useRovingGrid, textPx } from "@mini/kit";
+import { Button, Empty, ErrorNote, Field, Icon, PageHead, Pill, Select, Table, Tabs, Toggle, useFieldId, useRovingGrid, textPx } from "@mini/kit";
 import type { ContextsTree } from "@mini/types";
 import { api, type ShellApp } from "../../api/client";
 import { useApps, useContexts } from "../common/data";
@@ -118,7 +118,7 @@ export function LibraryPage(props: PageProps) {
             <Button icon="code" onClick={() => props.navigate("settings", { section: "developer" })}>Developer</Button>
           </div>} />
         <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)", flexWrap: "wrap" }}>
-          <Segmented<LibTab> label="Library sections" value={tab} onChange={setTab} items={[
+          <Tabs<LibTab> label="Library sections" value={tab} onChange={setTab} items={[
             { value: "apps", label: "Apps" },
             { value: "installed", label: `Installed${apps.data ? ` · ${installedAll.length}` : ""}` },
             { value: "updates", label: `Updates${updates.length ? ` · ${updates.length}` : ""}` },
@@ -199,7 +199,7 @@ function CatalogCard({ entry: e, tree, installedApp, onOpen, onGet, onUpdate, se
           <div id={`${id}-by`} class="lib-by muted">{entryByline(e, tree)}</div>
         </div>
         <UpdateButton appId={e.packageId} offer={offerFromEntry(e)} tabIndex={tabIndex} />
-        {dev ? <Pill kind="warn">Dev build</Pill>
+        {dev ? <Pill kind="progress">Dev</Pill>
           : e.updateAvailable ? <Button size="sm" kind="primary" label={`Update ${e.name}`} tabIndex={tabIndex} onClick={onUpdate}>Update</Button>
           : status ? <Pill kind={status.kind} dot={status.kind === "ok"}>{status.text}</Pill>
           : <Button size="sm" label={`Get ${e.name}`} tabIndex={tabIndex} onClick={onGet}>Get</Button>}

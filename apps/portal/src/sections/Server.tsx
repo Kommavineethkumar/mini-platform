@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Card, Pill, Stat, Table } from "@mini/kit";
+import { Button, Card, Field, Pill, Stat, Table } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import * as api from "../portal";
-import { Async, EmptyState, Note, Page, downloadText, LoadingRows, useResource, PageHead } from "../kitx";
+import { Async, EmptyState, Note, Page, confirmDialog, downloadText, LoadingRows, run, useBusy, useResource, PageHead } from "../kitx";
 import { useSession, type Session } from "../session";
 import { toPortalError } from "../host";
 import { fmtDate, fmtTime } from "../util";
@@ -292,6 +292,37 @@ function DiagnosticExport({ account }: { account: string }) {
   </div>;
 }
 
+/** Operator form: block a package version everywhere (a yank), or lift that block. The note is kept in the audit log. */
+export function VersionBlock() {
+  const [pkg, setPkg] = useState("");
+  const [version, setVersion] = useState("");
+  const [note, setNote] = useState("");
+  const [busy, wrap] = useBusy();
+  const ready = pkg.trim() !== "" && version.trim() !== "";
+  const act = async (block: boolean) => {
+    if (!ready || busy) return;
+    const id = pkg.trim(), v = version.trim();
+    const ok = await confirmDialog(block
+      ? { title: `Block ${id} ${v}?`, body: "The version is blocked in every organisation on this portal. It can no longer be installed or updated to, and members see it as blocked.", confirmLabel: "Block version", danger: true }
+      : { title: `Unblock ${id} ${v}?`, body: "Members can install and update to this version again wherever it is still approved.", confirmLabel: "Unblock version" });
+    if (!ok) return;
+    await wrap(() => run({ doing: block ? "Blocking…" : "Unblocking…", done: block ? `Blocked ${id} ${v}` : `Unblocked ${id} ${v}` },
+      () => (block ? api.blockVersion : api.unblockVersion)(id, v, note), () => setNote("")));
+  };
+  return <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
+    <div style={{ fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-title)" }}>Block a package version</div>
+    <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
+      <Field label="Package" value={pkg} onInput={setPkg} placeholder="com.example.app" mono disabled={busy} />
+      <Field label="Version" value={version} onInput={setVersion} placeholder="1.0.0" mono disabled={busy} />
+      <Field label="Reason" value={note} onInput={setNote} placeholder="Optional, kept in the audit log" disabled={busy} />
+    </div>
+    <div style={{ display: "flex", gap: "var(--sp-2)" }}>
+      <Button kind="danger" disabled={!ready || busy} onClick={() => void act(true)}>Block version</Button>
+      <Button disabled={!ready || busy} onClick={() => void act(false)}>Unblock version</Button>
+    </div>
+  </div>;
+}
+
 function OperatorServer({ session: s }: { session: Session }) {
   const stats = useResource(() => api.adminStats(), []);
   const orgs = useResource(() => api.adminOrgs(), []);
@@ -300,6 +331,7 @@ function OperatorServer({ session: s }: { session: Session }) {
       <PageHead title="Server" sub={`${s.portalHost || "This portal"} · every organisation it holds stays isolated`} />
       <DiagnosticExport account={s.account} />
       <Health account={s.account} />
+      <VersionBlock />
       <Async res={stats} rows={2}>
         {(d) => {
           const tiles = Object.entries(d).filter(([, v]) => typeof v === "number" || typeof v === "string");

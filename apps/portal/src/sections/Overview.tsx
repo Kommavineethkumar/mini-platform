@@ -9,7 +9,7 @@ import type { ComponentChildren } from "preact";
 function StatCard({ onClick, label, children }: { onClick?: () => void; label: string; children?: ComponentChildren }) {
   return (
     <button type="button" onClick={onClick} aria-label={label} style={{ all: "unset", cursor: onClick ? "pointer" : "default", display: "block", flex: "1 1 170px", minWidth: 170 }}>
-      <Card style={{ padding: "var(--sp-4)", height: "100%", boxSizing: "border-box" }}>{children}</Card>
+      <Card style={{ padding: "var(--sp-25) var(--sp-3)", borderRadius: "var(--r-lg)", boxShadow: "inset 0 0 0 var(--bw) var(--hair)", height: "100%", boxSizing: "border-box" }}>{children}</Card>
     </button>
   );
 }
@@ -63,15 +63,15 @@ export function Overview() {
       <Async res={ov} rows={2}>
         {(d) => (
           <div style={{ display: "flex", gap: "var(--sp-3)", flexWrap: "wrap" }}>
-            <StatCard label="Members" onClick={() => s.go("members")}><Stat n={d.members} label={`members · ${d.invited} invited`} /></StatCard>
+            <StatCard label="Members" onClick={() => s.go("members")}><Stat size={20} n={d.members} label={`members · ${d.invited} invited`} /></StatCard>
             <StatCard label="Devices" onClick={() => s.go("devices")}>
-              <Stat n={d.devices} label={`devices · ${d.devicesWaiting} waiting`} />
+              <Stat size={20} n={d.devices} label={`devices · ${d.devicesWaiting} waiting`} />
               <div style={{ marginTop: "var(--sp-25)" }}><SegBar parts={[[Math.max(0, d.devices - d.devicesWaiting), "var(--ok)"], [d.devicesWaiting, "var(--agent)"]]} height={5} /></div>
             </StatCard>
-            <StatCard label="Activity this week"><Stat n={week} label="audit events this week" /></StatCard>
-            <StatCard label="Approvals waiting" onClick={() => s.go("approvals")}><Stat n={waitingTotal} label={`approvals waiting${listings.data?.length ? ` · ${listings.data.length} in catalog` : ""}`} /></StatCard>
+            <StatCard label="Activity this week"><Stat size={20} n={week} label="audit events this week" /></StatCard>
+            <StatCard label="Approvals waiting" onClick={() => s.go("approvals")}><Stat size={20} n={waitingTotal} label={`approvals waiting${listings.data?.length ? ` · ${listings.data.length} in catalog` : ""}`} /></StatCard>
             <StatCard label="Catalog" onClick={() => s.go("catalog")}>
-              <Stat n={d.listings.approved ?? 0} label={`approved listings · ${d.listings.pending ?? 0} pending`} />
+              <Stat size={20} n={d.listings.approved ?? 0} label={`approved listings · ${d.listings.pending ?? 0} pending`} />
             </StatCard>
           </div>
         )}

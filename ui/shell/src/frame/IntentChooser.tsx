@@ -9,7 +9,7 @@
 // opened with `params: {intent, data}`. The sender only learns the chosen handler's id.
 import { signal } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { AppIcon, Button, Checkbox, Dialog, Kbd } from "@mini/kit";
+import { AppIcon, Button, Dialog, Kbd, Toggle } from "@mini/kit";
 import type { IntentHandler } from "@mini/types";
 import { api, explain, hostUrl, shellToken } from "../api/client";
 import { appById, readSetting, toast } from "../state/store";
@@ -162,7 +162,7 @@ function ChooserDialog({ ask }: { ask: Ask }) {
           ))}
         </div>
         <div class="ic-foot">
-          <Checkbox checked={always} onChange={setAlways} label={`Always use this for ${intentNoun(ask.intent)}`} />
+          <label class="ic-always"><Toggle on={always} onChange={setAlways} label={`Always use this for ${intentNoun(ask.intent)}`} />{`Always use this for ${intentNoun(ask.intent)}`}</label>
           <span style={{ flex: 1 }} />
           <Button size="sm" onClick={() => finish(null)}>Cancel</Button>
           <Button size="sm" kind="primary" onClick={() => finish(ask.handlers[sel] ?? null)}>Send</Button>

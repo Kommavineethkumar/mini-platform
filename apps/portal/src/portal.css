@@ -10,6 +10,16 @@
   min-width: 0;
 }
 
+/* The vision's card, chip and table, scoped to Portal pages so the kit's app-wide .card/.chip/.tbl stay as they are.
+   Values with no token of their own are derived from the nearest ones. */
+.portal-page {
+  --pt-chip-pad-x: calc(var(--sp-25) + var(--sp-05) / 2); /* 11px */
+}
+.portal-page .card { border-radius: var(--r-2xl); box-shadow: inset 0 0 0 1px var(--hair), var(--card-shadow); }
+.portal-page .chip { border-radius: var(--r-pill); font-size: var(--fs-sm); padding: 0 var(--pt-chip-pad-x); }
+.portal-page .tbl th { font-family: var(--mono); font-size: var(--fs-micro); height: auto; padding: var(--sp-2) var(--sp-25); }
+.portal-page .tbl td { height: auto; padding: var(--sp-2) var(--sp-25); }
+
 .portal-home-columns {
   display: grid;
   grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
@@ -27,7 +37,7 @@
 /* Cards that reflow from one column (phone, narrow pane) to as many as fit. */
 .portal-cards {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr));
   gap: var(--sp-25);
 }
 
@@ -63,10 +73,10 @@
   text-align: left;
   border: 0;
   margin: 0;
-  padding: var(--sp-25) var(--sp-3);
-  border-radius: var(--r-lg);
+  padding: var(--sp-3);
+  border-radius: var(--r-xl);
   background: var(--raised);
-  box-shadow: 0 0 0 1px var(--hair);
+  box-shadow: 0 0 0 var(--bw) var(--hair);
   color: var(--ink);
   font: inherit;
   transition: background-color var(--dur-fast) var(--ease);

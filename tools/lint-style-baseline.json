@@ -488,7 +488,7 @@
       "color": 5,
       "fontSize": 7,
       "radius": 1,
-      "spacing": 16
+      "spacing": 15
     },
     "apps/portal/src/sections/PacketHistory.tsx": {
       "spacing": 5
@@ -720,7 +720,7 @@
     },
     "ui/kit/src/components.tsx": {
       "color": 15,
-      "radius": 13,
+      "radius": 12,
       "spacing": 30,
       "shadow": 5
     },
@@ -1147,7 +1147,7 @@
     },
     "ui/shell/src/styles.css": {
       "color": 42,
-      "fontSize": 13,
+      "fontSize": 12,
       "radius": 5,
       "spacing": 19,
       "shadow": 11,

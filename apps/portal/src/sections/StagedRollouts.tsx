@@ -331,7 +331,7 @@ export function StagedRollouts({ org, account }: { org: string; account: string 
         <Dialog title="Promote this rollout?" width={480} onClose={() => { if (!sending.current) reviewPromotion(undefined); }}
           footer={<><Button disabled={busy} onClick={() => reviewPromotion(undefined)}>Cancel</Button>
             <Button kind="primary" disabled={busy || !active() || !hasFreshList || !currentPromotion || blocked(currentPromotion)}
-              onClick={() => void promote()}>Offer to everyone</Button></>}>
+              onClick={() => void promote()}>Release to the rest</Button></>}>
           <p><strong>{promotion.subject.id}</strong> · {promotion.toVersion}</p>
           <p>This offers the new version to all eligible workspaces. It does not change any installed copies.</p>
           <p>Required workflow: {PORTAL_WORKFLOW.get(promotion.portalRequirement ?? "") ?? "Portal workflow"}</p>

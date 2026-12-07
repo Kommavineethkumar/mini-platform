@@ -24,7 +24,7 @@ export function WidgetCosts() {
           { key: "w", title: "Widget", render: (r) => <span><b style={{ fontWeight: "var(--fw-semibold)" }}>{r.title}</b><span class="muted" style={{ display: "block", fontSize: textPx(11.5) }}>{r.appName}</span></span> },
           { key: "s", title: "State", render: (r) => <Pill kind={r.status === "ok" ? "ok" : r.status === "paused" || r.status === "error" ? "warn" : "neutral"}>{r.status === "paused" ? (r.reason ?? "Paused") : r.status === "error" ? "Failing" : r.throttled ? "Slowed down" : r.status === "stale" ? "Out of date" : r.status === "ok" ? "Running" : r.status}</Pill> },
           { key: "r", title: "Refresh", render: (r) => <span class="num">{r.effectiveRefreshSec >= 120 ? `${Math.round(r.effectiveRefreshSec / 60)} min` : `${r.effectiveRefreshSec} s`}</span> },
-          { key: "c", title: "Processor", render: (r) => <span class="num" title={r.throttledBecause ?? r.pausedBecause ?? undefined}>{r.cpuAvgMs} ms avg, {r.cpuMaxMs} ms max</span> },
+          { key: "c", title: "CPU", render: (r) => <span class="num" title={r.throttledBecause ?? r.pausedBecause ?? undefined}>{r.cpuAvgMs} ms avg, {r.cpuMaxMs} ms max</span> },
           { key: "b", title: "Data", render: (r) => <span class="num">{bytes(r.bytes)}</span> },
           { key: "a", title: "", align: "right", render: (r) => r.status === "paused" ? <Button size="sm" disabled={resume.busy} onClick={() => void act(r)}>Resume</Button> : null },
         ]} />

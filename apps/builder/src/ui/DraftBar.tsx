@@ -101,7 +101,7 @@ export function DraftBar({ draft, ask, onApply }: { draft: Draft; ask: Ask | nul
           </p>
           {stale && <p role="status" class="note warn">The project changed since this proposal was requested. Draft again and review the new proposal.</p>}
           <div class="row-gap">
-            <button type="button" class="btn primary" disabled={stale || applying} onClick={apply}>Apply to project</button>
+            <button type="button" class="btn primary" disabled={stale || applying} onClick={apply}>Accept</button>
             <button type="button" class="btn" disabled={applying} onClick={close}>Discard</button>
           </div>
         </section>
