@@ -187,11 +187,22 @@
   --fs-micro: calc(10.5px * var(--text-scale)); --fs-meta: calc(11px * var(--text-scale)); --fs-sm: calc(12px * var(--text-scale));
   --fs-body: calc(13px * var(--text-scale)); --fs-title: calc(14px * var(--text-scale)); --fs-lead: calc(15px * var(--text-scale));
   --fs-head: calc(20px * var(--text-scale));
+  /* Type size scale, the 8 fixed steps: 10.5 11 12 13 14 15 16 20 px (micro meta sm body title lead lg head). --fs-lg is the
+     16 px step; it carries --text-scale like the rest. Every font-size comes from this scale; no hard-coded sizes outside this file. */
+  --fs-lg: calc(16px * var(--text-scale));
+  /* Weight scale, 4 steps. Every font-weight comes from here; no hard-coded weights outside this file. */
+  --fw-regular: 400; --fw-medium: 500; --fw-semibold: 600; --fw-bold: 700;
   /* Tracking: Google Sans is set wider than the system fonts, so headings close up most and titles a little. */
   --tracking-tight: -0.022em; --tracking-ui: -0.011em;
   --track-body: -.004em; --track-title: var(--tracking-ui); --track-head: var(--tracking-tight);
   --lh: 1.45; --lh-tight: 1.25;
+  /* Line height scale, 4 unitless steps: flat 1, tight 1.25, normal 1.45 (--lh), loose 1.65. Every line-height is a ratio from
+     here; no hard-coded line heights outside this file. */
+  --lh-flat: 1; --lh-loose: 1.65;
   --r-xs: 4px; --r-sm: 6px; --r-md: 8px; --r-lg: 10px; --r-xl: 12px; --r-2xl: 14px;
+  /* Radius scale: 2 4 6 8 10 12 14 16 px (2xs xs sm md lg xl 2xl 3xl), plus two shapes: --r-round (a circle) and --r-pill
+     (a capsule). Square is a plain 0. Every border-radius comes from here; no hard-coded radii outside this file. */
+  --r-2xs: 2px; --r-3xl: 16px; --r-round: 50%; --r-pill: 999px;
   --row: 28px;
   --blur: blur(26px) saturate(1.7);
   /* Hit targets: crisp mouse density here (28 px controls, 26 px icon buttons, 24 px menu rows); a finger gets 40 to 48 px
@@ -243,11 +254,23 @@ button, input, textarea, select {
 .t-meta{font-size:var(--fs-meta);color:var(--muted)}
 .ell{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
+/* ---------------------------------------------------------------- stroke, opacity and layer tokens */
+:root {
+  /* Border width scale, 4 steps: a hairline, a selection/emphasis line, a strong line, a heavy line. Rings drawn with
+     box-shadow use the same widths. No hard-coded border or outline widths outside this file. */
+  --bw: 1px; --bw-md: 1.5px; --bw-strong: 2px; --bw-heavy: 3px;
+  /* Opacity scale, 4 dimming steps (0 and 1 stay literal): disabled, dim, soft, strong. No hard-coded dimming outside this file. */
+  --op-disabled: 0.4; --op-dim: 0.55; --op-soft: 0.7; --op-strong: 0.9;
+}
+
 /* ---------------------------------------------------------------- motion tokens
    fast 120 ms (hover, colour), base 150 ms (small state changes), layout 280 ms (panes, sheets, grids),
    entrance 400 ms. One easing family: a fast-out, soft-landing curve; a small overshoot only for pops. */
 :root {
   --dur-fast: 70ms; --dur-base: 100ms; --dur-layout: 140ms; --dur-enter: 170ms; --dur-exit: 100ms;
+  /* Duration scale: the five steps above plus --dur-slow (240 ms, a slow settle), and three looping durations for spinners,
+     pulses and shimmer (--dur-loop-fast 1200 ms, --dur-loop 1600 ms, --dur-loop-slow 2400 ms). No hard-coded durations outside this file. */
+  --dur-slow: 240ms; --dur-loop-fast: 1200ms; --dur-loop: 1600ms; --dur-loop-slow: 2400ms;
   --ease: cubic-bezier(.2,.8,.2,1); --ease-pop: cubic-bezier(.3,1.2,.5,1); --ease-exit: cubic-bezier(.4,0,1,1); --ease-linear: linear;
   /* older names (F3 · Motion), mapped onto the new scale; apps use them */
   --t-swap: 0ms; --t-quick: var(--dur-fast); --t-move: var(--dur-layout); --t-exit: var(--dur-exit); --t-glide: 950ms; --t-settle: var(--dur-base); --t-stagger: 14ms;
@@ -257,6 +280,9 @@ button, input, textarea, select {
   --ease-in-out: cubic-bezier(.45,0,.2,1);
   /* Spacing, 4px base. Not themeable. */
   --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 20px; --sp-6: 24px; --sp-8: 32px; --sp-10: 40px; --sp-12: 48px;
+  /* Spacing scale on a 2px base, 11 steps: 2 4 6 8 10 12 14 16 20 24 32 px. The existing --sp-N are in 4px units, so the
+     2px steps take half names. Every padding, margin and gap comes from here; no hard-coded spacing outside this file. */
+  --sp-05: 2px; --sp-15: 6px; --sp-25: 10px; --sp-35: 14px;
   /* A cell of the segmented code input (codeInput.tsx). */
   --code-cell-w: 40px; --code-cell-h: 52px;
 }
