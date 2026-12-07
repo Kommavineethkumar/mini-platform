@@ -492,6 +492,35 @@ it("requires a fresh backup check after Portal does not confirm recording a rece
   expect(fixture.record).toHaveBeenCalledTimes(1);
 });
 
+it.each(["exact", "different binary", "historical"] as const)("recognizes only an exact current restore receipt in a fresh report (%s)", async (variant) => {
+  const first = reportWithBackup("First report");
+  const report = reportWithBackup("Rechecked backup", first.generatedAt + 1);
+  report.restoreProof!.status = variant === "historical" ? "neverRehearsed" : "verified";
+  report.restoreProof!.lastRehearsal = {
+    backupId: reviewReceipt.backupId, checkedAt: reviewReceipt.checkedAt, outcome: reviewReceipt.outcome,
+    portalBinarySha256: variant === "different binary" ? "f".repeat(64) : reviewReceipt.portalBinarySha256,
+    checks: [...reviewReceipt.checks].sort(),
+  };
+  fixture.health.mockResolvedValueOnce(first).mockResolvedValueOnce(report);
+  fixture.record.mockRejectedValueOnce(new Error("Confirmation interrupted"));
+  await open();
+  await clickNamed("Review restore receipt");
+  await enterReceipt(JSON.stringify(reviewReceipt));
+  await clickNamed("Preview receipt");
+  await clickNamed("Record reviewed receipt");
+  const confirmed = "Portal reports this exact restore receipt was recorded.";
+  if (variant === "exact") {
+    expect(health()?.textContent).toContain(confirmed);
+    expect(health()?.textContent).not.toContain("did not confirm recording");
+    expect(healthButton("Record reviewed receipt")?.disabled).toBe(true);
+    await act(async () => { healthButton("Record reviewed receipt")?.click(); });
+  } else {
+    expect(health()?.textContent).not.toContain(confirmed);
+    expect(health()?.textContent).toContain("did not confirm recording");
+  }
+  expect(fixture.record).toHaveBeenCalledTimes(1);
+});
+
 it("reviews locally, rejects extra fields, and discards a confirmation on account switch", async () => {
   fixture.health.mockResolvedValue({ ...sample("Backup checks"), restoreProof: {
     status: "neverRehearsed", currentBackupId: reviewReceipt.backupId, lastRehearsal: null, freshWithinMs: 60_000,
