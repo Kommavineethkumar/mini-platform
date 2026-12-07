@@ -233,8 +233,8 @@
       "zIndex": 1
     },
     "apps/notes/src/styles.css": {
-      "fontSize": 15,
-      "radius": 6,
+      "fontSize": 14,
+      "radius": 5,
       "spacing": 13,
       "shadow": 2
     },
