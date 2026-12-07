@@ -78,7 +78,7 @@ export interface Settings {
 export const DEFAULT_SETTINGS: Settings = {
   searchEngine: "duckduckgo",
   homePage: "mini://newtab",
-  sleepAfterMinutes: 30,
+  sleepAfterMinutes: 3,
   maxLiveTabs: 8,
   blockThirdPartyCookies: true,
   tabStrip: "auto",

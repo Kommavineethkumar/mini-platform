@@ -22,6 +22,7 @@ import { activeTab, bm, bookmarks, dispatch, history, homeUrl, instanceId, mutat
 import { dropWakeScheduleIfIdle, handleSidebarCommand, registerSidebarCommands, startSidebarPublisher } from "../sidebar";
 import { activate, closeTab, closedCount, copyText, loadClosed, newTab, openTab, reopenClosedTab } from "../tabActions";
 import { elementView } from "../elementView";
+import { BookmarkDialog, bookmarkedToast, type BookmarkChoice } from "./BookmarkDialog";
 import { BookmarksPage, HistoryPage, StartPage } from "./Pages";
 import { IdentityChip } from "./IdentityChip";
 import { historyFor, identityOf, labelOf, linkOfIntent, type LinkPlan } from "../core/identity";
@@ -120,6 +121,7 @@ export function Main() {
   const shortcutRef = useRef<(e: KeyboardEvent) => void>(() => {});
   const [menu, setMenu] = useState<Menu>(null);
   const [pageMenu, setPageMenu] = useState<PageMenu | null>(null);
+  const [bookmarkAsk, setBookmarkAsk] = useState<{ url: string; title: string } | null>(null);
   const [packetOpen, setPacketOpen] = useState(false);
   const [packetChecksOpen, setPacketChecksOpen] = useState(false);
   const packetRevision = incomingPacketRevision.value;
@@ -368,8 +370,15 @@ export function Main() {
     const t = activeTab.value;
     if (!t || !isWebUrl(t.url)) return;
     const ex = findBookmark(bookmarks.value, t.url);
-    await mutateBookmarks((s) => (ex ? bm.remove(s, ex.id) : bm.add(s, { id: uid("b"), url: t.url, title: t.title || hostOf(t.url), at: Date.now() })));
-    mini.ui.toast(ex ? "Bookmark removed" : "Bookmarked");
+    if (!ex) { setBookmarkAsk({ url: t.url, title: t.title || hostOf(t.url) }); return; }
+    await mutateBookmarks((s) => bm.remove(s, ex.id));
+    mini.ui.toast("Bookmark removed");
+  }
+  async function saveBookmark(url: string, choice: BookmarkChoice) {
+    setBookmarkAsk(null);
+    await mutateBookmarks((s) => bm.add(s, { id: uid("b"), url, title: choice.title, folder: choice.folder, at: Date.now() }));
+    const folder = choice.folder ? bookmarks.value.folders.find((f) => f.id === choice.folder)?.name ?? null : null;
+    mini.ui.toast(bookmarkedToast(choice.title, folder));
   }
 
   async function toggleReader() {
@@ -662,6 +671,7 @@ export function Main() {
       {profileDialog?.kind === "clear" && <LazyClearProfileDialog profileKey={profileDialog.key} onClose={() => setProfileDialog(null)} />}
       {profileDialog?.kind === "ask" && <LazyLinkAskDialog ask={profileDialog.ask} url={profileDialog.url} onClose={() => setProfileDialog(null)} />}
       {packetChecksOpen && !packetOpen && !packetRevision && <LazyPacketSendChecks onClose={() => setPacketChecksOpen(false)} />}
+      {bookmarkAsk && <BookmarkDialog title={bookmarkAsk.title} folders={bookmarks.value.folders} onSave={(c) => void saveBookmark(bookmarkAsk.url, c).catch(toastErr)} onClose={() => setBookmarkAsk(null)} />}
       {(packetOpen || packetRevision) && <LazyPacketDialog key={packetRevision?.snapshotId ?? "new-packet"} revisionLink={packetRevision ?? undefined}
         excerptOf={(id) => readerExcerpt(id, 1200)} onClose={() => { setPacketOpen(false); incomingPacketRevision.value = null; }} />}
       {walkthroughOpen && !walkthroughOn() && <LazyWalkthroughDialog onClose={() => setWalkthroughOpen(false)} />}
