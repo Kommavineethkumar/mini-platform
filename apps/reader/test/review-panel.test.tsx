@@ -601,3 +601,74 @@ it.skipIf(!pinnedFixture)("P105 real Portal keeps a draft on the reviewed passag
     await Promise.all([authorHost?.close(), teammateHost?.close()]);
   }
 }, 35_000);
+
+const replyFixture = process.env.MINI_P164_REPLY_FIXTURE;
+it.skipIf(!replyFixture)("P164 real Portal confirms a lost reply on its original thread after Reader reopens", async () => {
+  const f = JSON.parse(must(replyFixture, "reply fixture")) as {
+    base: string; reviewId: string; parentId: string; author: string; authorId: string; teammate: string;
+  };
+  const origin = new URL(f.base);
+  expect(origin.origin).toBe(`http://127.0.0.1:${origin.port}`);
+  const attempts: string[] = [];
+  const checks: string[] = [];
+  let loseReply = true;
+  const request: PortalApi["request"] = async <T,>(account: string, method: string, path: string, body?: unknown): Promise<T> => {
+    if (account !== "author" && account !== "teammate") throw new Error("Unexpected fixture account");
+    const token = account === "author" ? f.author : f.teammate;
+    if (method === "POST") {
+      expect(path).toBe(`/document-reviews/${f.reviewId}/comments/${f.parentId}/replies`);
+      const id = must((body as { requestId?: string }).requestId, "reply request ID");
+      expect(id).toMatch(/^[a-f0-9-]{36}$/);
+      attempts.push(id);
+    }
+    if (path.includes("/reply-requests/")) checks.push(path);
+    const response = await fetch(`${origin.origin}/portal/v1${path}`, { method, headers:{
+      Authorization:`Bearer ${token}`, "Content-Type":"application/json",
+    }, signal:AbortSignal.timeout(4000), ...(body === undefined ? {} : { body:JSON.stringify(body) }) });
+    const data = await response.json();
+    if (!response.ok) throw new MiniApiError(data.error.code, data.error.message, response.status);
+    if (method === "POST" && loseReply) {
+      loseReply = false;
+      throw new Error("Fixture dropped the response after Portal saved it");
+    }
+    return data;
+  };
+  const author = new ReviewClient({ request }, "author");
+  const teammate = new ReviewClient({ request }, "teammate");
+  const device = draftDevice();
+  const display = async (client: ReviewClient, revision: number) => {
+    const [v, copy] = await Promise.all([client.view(f.reviewId), client.revision(f.reviewId, revision)]);
+    expect(v.replyReceipts).toBe(1);
+    await act(() => render(<ReviewPanel {...base} client={client} page={revision === 1 ? 2 : 1}
+      active={active({ view:v, revision, pages:copy.pages, textLayer:copy.textLayer })}
+      selection={() => ""} draftKv={device} draftWorkspace="fixture-workspace" />, host));
+  };
+  const field = () => must(host.querySelector<HTMLInputElement>(".note input"), "reply field");
+  const thread = async () => must((await teammate.view(f.reviewId)).comments.find(n => n.id === f.parentId), "original review thread");
+  await display(author, 1);
+  await vi.waitFor(() => expect(field().readOnly).toBe(false));
+  const body = "Confirmed the figures in the reviewed revision.";
+  await type(field(), body);
+  await submit(must(field().form, "reply form"));
+  await vi.waitFor(() => expect(control("Check reply in Portal")?.disabled).toBe(false));
+  const original = await author.revision(f.reviewId, 1);
+  const first = await thread();
+  expect(first.replies).toMatchObject([{ body, author:{id:f.authorId}, cites:{
+    revision:1, contentHash:original.revision.sha256, page:2, quote:"two percent",
+  } }]);
+  await act(() => render(null, host));
+  await display(teammate, 2);
+  await vi.waitFor(() => expect(field().readOnly).toBe(false));
+  expect(control("Check reply in Portal")).toBeUndefined();
+  await display(author, 2);
+  await press("Check reply in Portal");
+  await vi.waitFor(() => expect(host.textContent).toContain("Portal confirmed this reply"));
+  expect(attempts).toHaveLength(1);
+  expect(checks).toEqual([`/document-reviews/${f.reviewId}/reply-requests/${attempts[0]}`]);
+  expect((await thread()).replies.map(r => r.id)).toEqual(first.replies.map(r => r.id));
+  await act(() => render(null, host));
+  await display(author, 2);
+  await vi.waitFor(() => expect(field().readOnly).toBe(false));
+  expect(control("Check reply in Portal")).toBeUndefined();
+  expect(attempts).toHaveLength(1);
+}, 15_000);

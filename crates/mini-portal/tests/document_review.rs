@@ -246,13 +246,34 @@ fn rendered_reader_keeps_comment_on_its_reviewed_passage() {
     let input = json!({"base":p.base,"reviewId":id,"author":c.priya,"teammate":c.rahul,
         "authorEmail":"priya@acme.test","teammateEmail":"rahul@acme.test","password":"correct horse",
         "org":c.w.org,"workspace":c.w.eng});
+    rendered_reader_fixture("MINI_P105_REVIEW_FIXTURE", "P105 real Portal", input);
+}
+
+#[test]
+#[ignore = "requires the offline Reader JS test dependencies"]
+fn rendered_reader_checks_a_saved_reply_without_reposting() {
+    let p = start();
+    let c = crew(&p);
+    let (id, _) = share(&p, &c);
+    let note = p.ok(p.post(&format!("/document-reviews/{id}/comments"), &c.rahul, json!({
+        "revision":1, "contentHash":sha(&pdf("v1")), "page":2, "quote":"two percent", "body":"Please confirm the measured results."
+    })));
+    let mut next = upload("release-plan-revised.pdf", &pdf("v2"), &V2);
+    next["baseRevision"] = json!(1);
+    p.ok(p.post(&format!("/document-reviews/{id}/revisions"), &c.rahul, next));
+    let input = json!({"base":p.base,"reviewId":id,"parentId":note["comment"]["id"],
+        "author":c.priya,"authorId":p.ok(p.get("/me", &c.priya))["user"]["id"],"teammate":c.rahul});
+    rendered_reader_fixture("MINI_P164_REPLY_FIXTURE", "P164 real Portal", input);
+}
+
+fn rendered_reader_fixture(fixture_env: &str, filter: &str, input: Value) {
     let status = std::process::Command::new("corepack")
         .args(["pnpm", "--filter", "@mini-app/reader", "exec", "vitest", "run",
-            "test/review-panel.test.tsx", "-t", "P105 real Portal"])
+            "test/review-panel.test.tsx", "-t", filter])
         .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
-        .env("MINI_P105_REVIEW_FIXTURE", input.to_string())
+        .env(fixture_env, input.to_string())
         .status().unwrap();
-    assert!(status.success(), "rendered Reader comment draft pinning failed");
+    assert!(status.success(), "rendered Reader fixture failed: {filter}");
 }
 
 #[test]
