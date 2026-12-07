@@ -608,6 +608,9 @@ export class Store {
     try { this.host.openView({ app: t.app, view: t.view ?? "main", params: t.params }); } catch (e) { this.say(asDashError(e).message); }
   }
 
+  /** Settings, Diagnostics, Widgets: where a paused or failing widget is looked into and resumed. */
+  openDiagnostics(): void { this.open({ app: "core", view: "settings", params: { section: "diagnostics" } }); }
+
   /** An item's button: the person pressed it, so approvals are waited for and the widget refreshes after. */
   async runAction(instId: string, a: ActionRef): Promise<boolean> {
     try {

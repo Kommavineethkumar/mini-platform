@@ -138,6 +138,14 @@ describe("Store: presets and the Today briefing", () => {
     s.dispose();
   });
 
+  it("opens Settings at Diagnostics for a paused or failing widget", async () => {
+    const h = host(ALL);
+    const s = new Store({ host: h, kv: memory() }); await s.load();
+    s.openDiagnostics();
+    expect(h.openView).toHaveBeenCalledWith({ app: "core", view: "settings", params: { section: "diagnostics" } });
+    s.dispose();
+  });
+
   it("adds the command center cards once", async () => {
     const s = new Store({ host: host(ALL), kv: memory() }); await s.load();
     const before = s.doc.value!.items.length;
