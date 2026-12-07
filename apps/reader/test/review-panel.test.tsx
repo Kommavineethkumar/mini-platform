@@ -250,6 +250,60 @@ describe("review panel", () => {
     expect(posts()).toHaveLength(1);
   });
 
+  it("keeps an unsent reply privately and restores it only to the original review and comment", async () => {
+    const hash = "a".repeat(64);
+    const note: Note = { id:"note_saved", revision:1, contentHash:hash, body:"Original comment", author:meta.createdBy, createdAt:1,
+      anchor:{ kind:"page", page:2, quote:null, prefix:null, suffix:null }, outdated:false,
+      onLatest:{ revision:2, state:"same_page", pages:[2] },
+      cites:{ revision:1, contentHash:hash, page:2, quote:null, text:"Revision 1, page 2" },
+      reference:{ reviewId:"drv_1", revision:1, page:2 }, replies:[] };
+    const device = draftDevice();
+    const { request } = client();
+    const show = (account = "acct", workspace = "workspace", reviewId = "drv_1", contentHash = hash) => act(() => {
+      const c = new ReviewClient({ request } as unknown as PortalApi, account);
+      const v = { ...view, review:{ ...view.review, id:reviewId }, revisions:[{ ...meta, sha256:contentHash }, must(view.revisions[1])],
+        comments:[{ ...note, contentHash, reference:{ ...note.reference, reviewId } }] };
+      render(<ReviewPanel {...base} client={c} active={active({ view:v })} selection={() => ""}
+        draftKv={device} draftWorkspace={workspace} />, host);
+    });
+    const field = () => must(host.querySelector<HTMLInputElement>('[aria-label="Reply to Rahul"]'));
+    await show();
+    await vi.waitFor(() => expect(field().readOnly).toBe(false));
+    await type(field(), "Only my unsent reply");
+    await press("Keep reply draft");
+    await vi.waitFor(() => expect(control("Restore saved reply")).toBeDefined());
+    expect(field().value).toBe("");
+    expect(request).not.toHaveBeenCalled();
+    await act(() => render(null, host));
+    for (const scope of [
+      ["other", "workspace", "drv_1", hash],
+      ["acct", "other-workspace", "drv_1", hash],
+      ["acct", "workspace", "drv_2", hash],
+      ["acct", "workspace", "drv_1", "b".repeat(64)],
+    ]) {
+      await show(...scope as [string, string, string, string]);
+      expect(control("Restore saved reply")).toBeUndefined();
+      expect(field().value).toBe("");
+    }
+    await show();
+    await vi.waitFor(() => expect(control("Restore saved reply")).toBeDefined());
+    expect(field().value).toBe("");
+    await type(field(), "A newer unsaved reply");
+    expect(control("Restore saved reply")?.disabled).toBe(true);
+    expect(field().value).toBe("A newer unsaved reply");
+    await type(field(), "");
+    await press("Restore saved reply");
+    await vi.waitFor(() => expect(field().value).toBe("Only my unsent reply"));
+    await press("Remove saved reply");
+    await vi.waitFor(() => expect(control("Remove saved reply")).toBeUndefined());
+    expect(field().value).toBe("Only my unsent reply");
+    await act(() => render(null, host));
+    await show();
+    await vi.waitFor(() => expect(field().readOnly).toBe(false));
+    expect(control("Restore saved reply")).toBeUndefined();
+    expect(request).not.toHaveBeenCalled();
+  });
+
   it("P164 checks one exact saved reply after reopening and never posts it again", async () => {
     const hash = "a".repeat(64);
     const note: Note = { id:"note_receipt", revision:1, contentHash:hash, body:"Original figures", author:meta.createdBy, createdAt:1,

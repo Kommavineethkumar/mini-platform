@@ -8,12 +8,55 @@ const validId = (id: unknown): id is string => typeof id === "string" && /^[A-Za
 const sameThread = (a: PendingReply, b: PendingReply) => a.reviewId === b.reviewId && a.commentId === b.commentId;
 const positiveInt = (n: unknown) => typeof n === "number" && Number.isSafeInteger(n) && n > 0;
 
-function isPending(value: unknown): value is PendingReply {
+export type ReplyDraft = Omit<PendingReply, "requestId">;
+export type SavedReply = ReplyDraft & { id: string };
+
+function isDraft(value: unknown): value is ReplyDraft {
   if (!value || typeof value !== "object") return false;
-  const p = value as Partial<PendingReply>;
-  return validId(p.reviewId) && validId(p.commentId) && validId(p.requestId) && p.requestId.length >= 16
+  const p = value as Partial<ReplyDraft>;
+  return validId(p.reviewId) && validId(p.commentId)
     && positiveInt(p.revision) && positiveInt(p.page) && typeof p.contentHash === "string" && /^[a-f0-9]{64}$/.test(p.contentHash)
     && typeof p.body === "string" && p.body.length <= 4000 && !!p.body.trim();
+}
+
+function isPending(value: unknown): value is PendingReply {
+  if (!isDraft(value)) return false;
+  const id = (value as Partial<PendingReply>).requestId;
+  return validId(id) && id.length >= 16;
+}
+
+export const matchesReplyDraft = (a: ReplyDraft, b: Omit<ReplyDraft, "body">) =>
+  a.reviewId === b.reviewId && a.commentId === b.commentId && a.revision === b.revision
+    && a.contentHash === b.contentHash && a.page === b.page;
+
+export function savedReplyStore(kv: DraftKv, account: string, workspace: string) {
+  const key = `reader.saved-reply-drafts.v1:${encodeURIComponent(account)}`;
+  async function read(): Promise<SavedReply[] | undefined> {
+    const rows = await kv.get(key, workspace);
+    if (rows === undefined) return undefined;
+    if (Array.isArray(rows) && rows.length <= MAX_PENDING_REPLIES
+        && rows.every(row => isDraft(row) && validId((row as Partial<SavedReply>).id))) return rows;
+    throw new Error("Reader couldn't read the reply drafts saved on this device.");
+  }
+  async function replace(before: SavedReply[] | undefined, after: SavedReply[]) {
+    if (await kv.compareExchange?.(key, before, after.length ? after : undefined, workspace) !== true) {
+      throw new Error("Saved replies changed in another Reader view. Reopen this panel to check.");
+    }
+  }
+  return {
+    list: async () => (await read()) ?? [],
+    async keep(draft: ReplyDraft) {
+      if (!isDraft(draft)) throw new Error("Reader couldn't save this exact reply draft.");
+      const before = await read(), rows = before ?? [];
+      if (rows.some(row => matchesReplyDraft(row, draft))) throw new Error("A draft for this comment is already saved here.");
+      if (rows.length >= MAX_PENDING_REPLIES) throw new Error("Remove a saved reply before keeping another.");
+      await replace(before, [...rows, { ...draft, id: crypto.randomUUID() }]);
+    },
+    async remove(draft: SavedReply) {
+      const before = await read();
+      if (before?.some(row => row.id === draft.id)) await replace(before, before.filter(row => row.id !== draft.id));
+    },
+  };
 }
 
 export function matchesReply(pending: PendingReply, receipt: ReplyReceipt | undefined) {
