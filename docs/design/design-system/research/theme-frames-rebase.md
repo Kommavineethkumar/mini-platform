@@ -94,3 +94,47 @@ All nine render `WindowCaption` (Windows caption buttons only).
    to lock in `noUnusedImports` 40.
 7. **Review** the `themePackLazy.test.ts` change (`packFieldPlace` → `packFrame`) and the `'self'` CSP with whoever owns the host.
 8. The assessment's open items (unchecked plan boxes, per-frame keyboard and narrow behaviour, the spec's "later" items) still apply.
+
+## Window drag and traffic lights in the frames (commits `e6c17c3c`, `6206ffff`)
+
+Remaining items 1 and 2 above, fixed in code; not checked in the real app (nothing here runs the macOS window).
+
+**Shared mechanism.** Chrome that drags the window carries `data-window-drag` (`DragRegion` now sets it instead of its own
+`onMouseDown`); `windowDrag.ts` delegates `mousedown` for it as it already did for `.pop-bar`, so the rules stay one: bare ground
+or a `.window-drag-space` drags, a double press zooms, controls and `.nodrag` keep their presses. The room for macOS's buttons
+is `--traffic-w: 80px` / `--traffic-h: 40px` in `styles.css` (the native lights cover x 16–70, y 18–32: `macos.rs`
+`LIGHTS_X` 16, `LIGHTS_CENTRE_Y` 25, 14px buttons 20px apart). `frames.css` reads them into `--frame-traffic-left` (was a 76px
+literal) and `--frame-traffic-top` (now at least `--traffic-h`, was `--frame-top`, i.e. 0 for most frames). The element a frame
+puts at the window's top-left spreads `trafficProps()` (`data-traffic`, macOS only, the same test as Frame's `.traffic`, which
+now calls `trafficLights()`). A frame with no top bar renders `WindowBand`: a strip above the stage that on macOS is
+`--traffic-h` tall, drops the stage below it (`:has(.frame-band[data-traffic])`) and drags the window; it lies above the stage,
+not over it, so it takes no press from a tab or pane. Classic keeps its own `80px` literals: three existing tests pin them as text.
+
+| Frame | Drag area | Traffic inset |
+|---|---|---|
+| tint | `.tint-side` bare ground, `.tint-top` row | `.tint-top` from `--frame-traffic-left` (80px) |
+| wall | `.wall` bare ground | `.wall[data-traffic]` pads `--traffic-h` |
+| ruler | `WindowBand` right of the ruler, `.ruler` bare ground | band drops the stage 40px; `.ruler-run` pads 6px + 40px |
+| island | `WindowBand` across the top | band drops the stage 40px |
+| leaf | `.leaf` and `.leaf-strip` bare ground | both pad their top by `--frame-traffic-top` (40px) |
+| lamp | `.lamp-strip` (`DragRegion`) + `.lamp-grow` | unchanged: strip left, rail top |
+| poster | `.po-field` bare ground | unchanged: `--po-traffic` 28px (wide), `--frame-traffic-left` (narrow) |
+| dial | `WindowBand` across the top | band drops the stage 40px |
+| sheet | `.mt-strip` bare ground + `.mt-grow` | unchanged: `--mt-top` 36px |
+
+`frames/frameWindow.ui.test.ts` runs over `FRAMES`: per frame, every `[data-window-drag]` region and its `.window-drag-space`
+posts `startDrag` once (a double press `zoom`), no button, link, tab or `[tabindex]` press posts anything, secondary/modified
+presses and a non-desktop window post nothing, and `data-traffic` is present on macOS and absent on Windows and in a browser.
+A frame added to `FRAMES` without a drag region or `trafficProps` fails it.
+
+Still open:
+- **Not verified in the app or in a real layout.** happy-dom applies no CSS; whether each inset clears the lights is by
+  reading. `pnpm --filter ./ui/shell test:browser` was started; see the commit that follows for its result.
+- **Narrow widths.** Where the column at the top-left is narrower than the lights (leaf's 44px strip, wall's 64px rail, tint's
+  hidden side, which starts the stage at x 8) the lights still overlap the stage's top-left corner. A `WindowBand` (or
+  `--frame-top` on those media queries) would fix it.
+- **Full screen.** macOS hides the lights in full screen (`place_traffic_lights` skips it) but the shell has no full-screen
+  signal, so the inset stays, as Classic's does.
+- **Windows.** The band is 0px tall off macOS, so Ruler, Island and Dial have no drag area under Windows' own caption buttons.
+- Poster's 28px and Sheet's 36px are still per-frame literals (both clear the 32px button bottom); they could read `--traffic-h`.
+- Lamp's strip now starts 36px into the strip (was 32px) and Tint's top row at 80px (was 76px), from the single `--traffic-w`.
