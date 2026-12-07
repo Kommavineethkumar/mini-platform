@@ -8,5 +8,5 @@
 .rk-keyfield[data-shape="ok"] .inp { box-shadow: 0 0 0 1.5px var(--ok); }
 .rk-keyfield[data-shape="ok"] .inp:focus { box-shadow: 0 0 0 1.5px var(--ok), 0 0 0 3.5px var(--focus-ring); }
 .rk-hint { display: flex; gap: 5px; align-items: flex-start; }
-.rk-hint > .ic, .rk-hint > svg { flex: none; margin-top: 2px; color: var(--ok); }
+.rk-hint > .ic, .rk-hint > svg { flex: none; margin-top: var(--sp-05); color: var(--ok); }
 .rk-hint > span { min-width: 0; overflow-wrap: anywhere; }
