@@ -97,7 +97,17 @@ Flags: `--binary PATH` (default `target/debug/mini`, built if missing), `--out D
 
 ## Isolated mini-app builds
 
-For a local package rehearsal, call the Vite build API with
+Stage one app, including a catalogue, archive and receipt with its Git commit and checksum:
+
+```sh
+node tools/stage-app.mjs --app agent --out scratchpad/agent-rehearsal
+```
+
+The output folder must not already exist. The app and shared SDK inputs must be clean.
+Use the output as `MINI_LOCAL_PACKAGES` when building a disposable rehearsal, not when
+building Mini for installation. Read the archive checksum from `receipt.json`.
+
+For a local package rehearsal from JavaScript, call the Vite build API with
 `defineMiniApp({ root, packageDir })` and `configFile: false`. Pass a new or empty
 directory for `packageDir`. It receives the whole app (manifest, UI if present,
 and worker if declared) without clearing or writing the app's normal `dist/`.
