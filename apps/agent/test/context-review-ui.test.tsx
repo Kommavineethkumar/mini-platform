@@ -6,7 +6,7 @@ import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { contextItemId, contextItems, type ConsumedContext, type ContextItem, type ContextReview, type ContextScope } from "../src/core/context-review";
 import type { ContextAttachment, Conversation, Run } from "../src/core/types";
-import { ConsumedContextView, ContextReviewPanel } from "../src/ui/ContextReviewPanel";
+import { ConsumedContextView, ContextReviewPanel, sizeText } from "../src/ui/ContextReviewPanel";
 import * as reviews from "../src/ui/controllerContextReview";
 import type { ContextReviewState, UiState } from "../src/ui/uiState";
 import { FakePlatform, done, opts, text } from "./fake";
@@ -240,3 +240,12 @@ function need<T>(v: T | null | undefined, what: string): T {
   if (v == null) throw new Error(`missing ${what}`);
   return v;
 }
+
+describe("context review sizes", () => {
+  it("says each size as measured, in bytes, KB or MB", () => {
+    expect(sizeText(10)).toBe("10 B");
+    expect(sizeText(9318)).toBe("9.1 KB");
+    expect(sizeText(20 * 1024)).toBe("20 KB");
+    expect(sizeText(3 * 1024 * 1024)).toBe("3.0 MB");
+  });
+});
