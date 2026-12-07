@@ -1,11 +1,11 @@
 // App-owned, read-only discovery for a held private draft shipment. Legacy pending addresses do not identify an author.
 import type { Mini } from "@mini/sdk";
-import { readPacketDraftSendHold, releasePacketDraftSend } from "./packetDraftJournal";
+import { hasDraftPreparation, readDraftPreparation, readPacketDraftSendHold, releasePacketDraftSend, type DraftPreparation } from "./packetDraftJournal";
 import { readPacketSend, type PacketSendScope } from "./packetSendJournal";
-import { closeManagedPacket, isManagedPacketId, lookupManagedPacketOutcome, lookupPacket, type ManagedPacketOutcome, type PacketAddress } from "./portalShare";
+import { closeManagedPacket, isManagedPacketId, lookupManagedPacketOutcome, lookupPacket, lookupPacketPreparation, projectChoices, type ManagedPacketOutcome, type PacketAddress } from "./portalShare";
 
 type Host = Pick<Mini, "kv" | "portal" | "cap">;
-type PacketCheckScope = PacketSendScope & { project?: string };
+type PacketCheckScope = PacketSendScope & { project?: string; org?: string };
 export type OwnedPacketCheck = { address: PacketAddress; author: string; canClose?: true };
 const changed = () => new Error("The Browser workspace or saved check changed.");
 const sameAddress = (a: PacketAddress, b: PacketAddress) =>
@@ -53,4 +53,30 @@ export async function finishOwnedPacketCheck(host: Host, scope: PacketCheckScope
   const result = await settleOwnedPacketCheck(host, scope, expected, current, "check");
   if (result.state !== "published") throw changed();
   return result.receipt;
+}
+
+export async function findOwnedPreparation(host: Host, scope: PacketCheckScope, current: () => boolean): Promise<DraftPreparation | undefined> {
+  if (!current()) throw changed();
+  if (!await hasDraftPreparation(host.kv, scope)) return;
+  if (!current()) throw changed();
+  const choices = await projectChoices(host.portal, scope.account);
+  const author = choices[0]?.draftOwner;
+  if (!current()) throw changed();
+  if (!author) return;
+  const marker = await readDraftPreparation(host.kv, { ...scope, author });
+  if (!current()) throw changed();
+  if (!marker || (scope.project !== undefined && scope.project !== marker.scope.projectId)) return;
+  return choices.some(choice => choice.projectId === marker.scope.projectId
+    && (scope.org === undefined || choice.orgId === scope.org) && choice.recoverablePacketPrepare) ? marker : undefined;
+}
+
+export async function checkOwnedPreparation(host: Host, scope: PacketCheckScope, expected: DraftPreparation, current: () => boolean) {
+  const matches = (marker: DraftPreparation | undefined) => marker?.digest === expected.digest
+    && marker.scope.author === expected.scope.author
+    && marker.request.prepareKey === expected.request.prepareKey
+    && marker.request.projectId === expected.request.projectId && marker.request.packetId === expected.request.packetId
+    && marker.request.baseRevision === expected.request.baseRevision;
+  if (!matches(await findOwnedPreparation(host, scope, current)) || !current()) throw changed();
+  await lookupPacketPreparation(host.portal, scope.account, expected.request);
+  if (!matches(await findOwnedPreparation(host, scope, current)) || !current()) throw changed();
 }

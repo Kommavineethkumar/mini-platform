@@ -1229,3 +1229,62 @@ function need<T>(v: T | null | undefined, what: string): T {
   if (v == null) throw new Error(`missing ${what}`);
   return v;
 }
+
+it("P168 checks a lost preparation outside the composer without changing a newer draft or sending", async () => {
+  versioned = closureSupported = prepareSupported = true;
+  const scope = { ...initialContext, author: "me", projectId: "p-1", base: null };
+  tabs.value = { tabs: [{ id: "one", title: "Fixture A", url: "https://example.com/a", private: false }] };
+  await openDialog();
+  await click("Save draft on this device");
+  await vi.waitFor(() => expect(root.textContent).toContain("Draft saved on this device."));
+  failAction(new Error("Lost the preparation reply"));
+  await click("Prepare saved packet");
+  await vi.waitFor(() => expect(root.textContent).toContain("Check the preparation before sending."));
+  const marker = need(await readDraftPreparation(client.kv, scope), "saved preparation");
+  const draft = await readPacketDraft(client.kv, scope);
+  const newer = await makePacketDraft(scope, "New private title", [{ url: "https://example.com/a", note: "New private note" }]);
+  expect(await replacePacketDraft(client.kv, scope, draft, newer)).toBe(true);
+  const setProject = (project: string) => act(async () => {
+    client.context = { ...initialContext, org: "org-1", project };
+    for (const subscriber of subscribers) subscriber(client.context);
+  });
+  const open = async () => {
+    await act(async () => render(null, root));
+    await act(async () => render(h(PacketSendChecks, { onClose: undefined }), root));
+  };
+  const lookups = () => request.mock.calls.filter(([, method, route]) => method === "GET" && route.includes("/reservations/"));
+  await setProject("p-2");
+  await open();
+  await vi.waitFor(() => expect(root.textContent).toContain("No saved packet send"));
+  expect(root.textContent).not.toContain("Check preparation");
+  await setProject("p-1");
+  fixtureUser = "other";
+  await open();
+  await vi.waitFor(() => expect(root.textContent).toContain("No saved packet send"));
+  expect(root.textContent).not.toContain("Check preparation");
+  fixtureUser = "me";
+  await open();
+  await vi.waitFor(() => expect(root.textContent).toContain("Check preparation"));
+  expect(lookups()).toHaveLength(0);
+  expect(root.textContent).not.toMatch(/New private (title|note)/);
+  const receipt = { ...marker.request, submissionId: "r1.exact-managed-receipt", expiresAt: 900 };
+  let late!: (value: unknown) => void;
+  nextAction = () => new Promise(resolve => { late = resolve; });
+  await click("Check preparation");
+  await vi.waitFor(() => expect(lookups()).toHaveLength(1));
+  await setProject("p-2");
+  await act(async () => late(receipt));
+  expect(root.textContent).not.toContain("Portal confirmed");
+  await setProject("p-1");
+  await open();
+  nextAction = () => ({ ...receipt, prepareKey: "some_other_prepare_key" });
+  await click("Check preparation");
+  await vi.waitFor(() => expect(root.textContent).toContain("couldn’t confirm this preparation"));
+  nextAction = () => receipt;
+  await click("Check preparation");
+  await vi.waitFor(() => expect(root.textContent).toContain("Portal confirmed the preparation. Nothing was sent."));
+  expect(lookups()).toEqual(Array(3).fill(["fixture", "GET", `/projects/p-1/research-packets/${marker.request.packetId}/reservations/${marker.request.prepareKey}`]));
+  expect(posts()).toHaveLength(1);
+  expect(await readPacketDraft(client.kv, scope)).toEqual(newer);
+  expect(await readDraftPreparation(client.kv, scope)).toEqual(marker);
+});

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog } from "@mini/kit";
 import { mini } from "../mini";
-import { findOwnedPacketCheck, settleOwnedPacketCheck, type OwnedPacketCheck } from "../packetChecks";
+import type { DraftPreparation } from "../packetDraftJournal";
+import { checkOwnedPreparation, findOwnedPreparation, findOwnedPacketCheck, settleOwnedPacketCheck, type OwnedPacketCheck } from "../packetChecks";
 import { useOcclusion } from "../tabActions";
 
 export function PacketSendChecks({ onClose }: { onClose?: () => void }) {
@@ -17,6 +18,8 @@ export function PacketSendChecks({ onClose }: { onClose?: () => void }) {
   const confirmed = useRef<HTMLParagraphElement>(null);
   const focusClose = useRef(false);
   const [pending, setPending] = useState<OwnedPacketCheck>();
+  const [preparation, setPreparation] = useState<DraftPreparation>();
+  const [prepared, setPrepared] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
@@ -38,14 +41,17 @@ export function PacketSendChecks({ onClose }: { onClose?: () => void }) {
     const off = mini.on("context", () => {
       if (current()) return;
       live.current = false;
-      setPending(undefined); setRevision(undefined); setClosed(false); setReviewClosure(false); setLoading(false); setBusy(false);
+      setPending(undefined); setPreparation(undefined); setPrepared(false); setRevision(undefined); setClosed(false); setReviewClosure(false); setLoading(false); setBusy(false);
       setStatus("The Browser workspace or project changed. Reopen packet send checks.");
     });
-    const { account, workspace } = context;
+    const { account, workspace, org } = context;
     if (account && workspace) {
-      void findOwnedPacketCheck(mini, { account, workspace, project }, current).then(found => {
-        if (current()) setPending(found);
-      }, () => {
+      const scope = { account, workspace, project, org };
+      void (async () => {
+        const send = await findOwnedPacketCheck(mini, scope, current);
+        const prep = send ? undefined : await findOwnedPreparation(mini, scope, current);
+        if (current()) { setPending(send); setPreparation(prep); }
+      })().catch(() => {
         if (current()) setStatus("Mini couldn’t load packet send checks. Close and reopen to try again.");
       }).finally(() => { if (current()) setLoading(false); });
     } else { setLoading(false); }
@@ -82,7 +88,20 @@ export function PacketSendChecks({ onClose }: { onClose?: () => void }) {
     } finally { checking.current = false; if (current()) setBusy(false); }
   }
 
-  const actions = pending && <>
+  async function checkPreparation() {
+    const { account, workspace, org } = context;
+    if (!account || !workspace || !preparation || !current() || checking.current) return;
+    checking.current = true;
+    setBusy(true); setStatus(""); setPrepared(false);
+    try {
+      await checkOwnedPreparation(mini, { account, workspace, project, org }, preparation, current);
+      if (current()) setPrepared(true);
+    } catch {
+      if (current()) setStatus("Portal couldn’t confirm this preparation. Nothing was sent.");
+    } finally { checking.current = false; if (current()) setBusy(false); }
+  }
+
+  const actions = preparation ? <Button kind="primary" disabled={busy} onClick={() => void checkPreparation()}>Check preparation</Button> : pending && <>
     <Button kind="primary" disabled={busy} onClick={e => void check(e.currentTarget, "check")}>Check packet send</Button>
     {pending.canClose && !mustCheck && (reviewClosure ? <>
       <Button disabled={busy} onClick={() => setReviewClosure(false)}>Keep send check</Button>
@@ -90,9 +109,11 @@ export function PacketSendChecks({ onClose }: { onClose?: () => void }) {
     </> : <Button disabled={busy} onClick={() => setReviewClosure(true)}>Review closing send</Button>)}
   </>;
   const content = <>
-    <p>Check a saved packet send from this {project ? "project" : "workspace"} without opening the composer or sending it again.</p>
+    <p>Check a saved packet send or preparation from this {project ? "project" : "workspace"} without opening the composer or sending it again.</p>
     {loading && <p role="status">Looking for a saved packet check…</p>}
-    {!loading && !status && !pending && revision === undefined && !closed && <p>No saved packet send to check here.</p>}
+    {!loading && !status && !pending && !preparation && revision === undefined && !closed && <p>No saved packet send to check here.</p>}
+    {preparation && <p>{!prepared && "A saved packet preparation needs a check. "}To review the private draft, reopen the packet composer in its original project.</p>}
+    {prepared && <p role="status">Portal confirmed the preparation. Nothing was sent.</p>}
     {revision !== undefined && <p ref={confirmed} tabIndex={-1} role="status">Portal confirmed packet revision {revision}. Nothing was sent again.</p>}
     {closed && <p ref={confirmed} tabIndex={-1} role="status">Portal closed this send without publishing it. Your saved draft was kept.</p>}
     {reviewClosure && <p role="status">Portal can close only this send, and only after its confirmation window ends. An already published packet stays shared. Your private draft stays on this device.</p>}
