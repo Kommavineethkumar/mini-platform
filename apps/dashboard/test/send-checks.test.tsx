@@ -295,3 +295,30 @@ it("P168 distinguishes a private packet preparation from a send and discards a s
   await vi.waitFor(() => expect(root.textContent).toContain("No status yet"));
   expect(root.textContent).not.toContain("preparation needs a check");
 });
+
+it("lets a stalled Browser status expire without hiding Agent or accepting an old result", async () => {
+  vi.useFakeTimers();
+  try {
+    let stale!: (reply: unknown) => void;
+    let send: unknown = new Promise(resolve => { stale = resolve; });
+    const { cap, open } = await mounted({ read: () => send, readAgent: () => ({ status: "pending" }) });
+    expect(root.textContent).toContain("Checking saved Browser status");
+    expect(root.textContent).toContain("An Agent plan needs a send check.");
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
+    expect(root.textContent).toContain("Browser status check timed out.");
+    expect(root.textContent).toContain("An Agent plan needs a send check.");
+    expect(need(button("Refresh check status"), "refresh button").disabled).toBe(false);
+    await act(async () => stale({ status: "preparation" }));
+    expect(root.textContent).not.toContain("preparation needs a check");
+    expect(root.textContent).toContain("Browser status check timed out.");
+    send = { status: "clear" };
+    await click("Refresh check status");
+    expect(root.textContent).toContain("No saved Browser packet needs a send check here.");
+    expect(open).not.toHaveBeenCalled();
+    expect(cap.mock.calls.map(c => c[1])).toEqual([
+      "readPacketCheck", "readAgentCheck", "readPlaybookCheck", "readPacketCheck", "readAgentCheck", "readPlaybookCheck",
+    ]);
+  } finally {
+    vi.useRealTimers();
+  }
+});

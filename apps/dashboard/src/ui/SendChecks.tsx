@@ -28,6 +28,7 @@ const sources = [
     clear: "No saved Browser packet needs a send check here.",
     unknown: "No status yet for saved Browser packets in this project.",
     unavailable: "Saved Browser status is unavailable in this project.",
+    timeout: "Browser status check timed out.",
     unsupported: "This version of Mini can’t show saved Browser status here.",
   } },
   { kind: "agent", op: "readAgentCheck", copy: {
@@ -37,6 +38,7 @@ const sources = [
     clear: "Agent status isn’t known here. Open Agent checks for older sends.",
     unknown: "Agent status isn’t known here. Open Agent checks for older sends.",
     unavailable: "Agent plan status is unavailable in this project.",
+    timeout: "Agent status check timed out.",
     unsupported: "This version of Mini can’t show Agent plan status here.",
   } },
   { kind: "playbooks", op: "readPlaybookCheck", copy: {
@@ -46,6 +48,7 @@ const sources = [
     clear: "Playbook status isn’t known here. Open Playbook checks to see your saved checks.",
     unknown: "Playbook status isn’t known here. Open Playbook checks to see your saved checks.",
     unavailable: "Playbook status is unavailable in this project.",
+    timeout: "Playbook status check timed out.",
     unsupported: "This version of Mini can’t show saved playbook status here.",
   } },
 ] as const;
@@ -64,22 +67,33 @@ function CheckStatuses({ nav, ownerScope }: { nav: Navigation; ownerScope: strin
     let live = true;
     const current = () => live && scope(nav) === ownerScope;
     const update = (source: Source, value: Status) => setStatus(prev => ({ ...prev, [source]: value }));
+    const pending = new Set(sources.filter(({ kind }) => !unsupported.current.has(kind)).map(({ kind }) => kind));
+    if (!pending.size) return;
+    const deadline = setTimeout(() => {
+      if (current()) for (const kind of pending) update(kind, "timeout");
+      pending.clear();
+    }, 5_000);
+    const settled = (kind: Source) => {
+      if (!current() || !pending.delete(kind)) return false;
+      if (!pending.size) clearTimeout(deadline);
+      return true;
+    };
     for (const { kind, op } of sources) {
-      if (unsupported.current.has(kind)) continue;
+      if (!pending.has(kind)) continue;
       update(kind, "loading");
       void nav.cap<{ status?: unknown }>("shell.views", op, { expectedContext: { ...context } })
         .then(reply => {
-          if (!current()) return;
+          if (!settled(kind)) return;
           const result = reply?.status;
           update(kind, result === "pending" || result === "clear" || result === "unknown"
             || (kind === "browser" && result === "preparation") ? result : "unavailable");
         }, (error: { code?: string } | null) => {
-          if (!current()) return;
+          if (!settled(kind)) return;
           if (error?.code === "not_found") unsupported.current.add(kind);
           update(kind, unsupported.current.has(kind) ? "unsupported" : "unavailable");
         });
     }
-    return () => { live = false; };
+    return () => { live = false; clearTimeout(deadline); };
   }, [active, nav, ownerScope, refresh]);
 
   return <div>
