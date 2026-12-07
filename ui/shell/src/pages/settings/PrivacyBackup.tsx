@@ -1,11 +1,11 @@
 // Settings, Privacy and data: encrypted backup and restore (DP8). The file is sealed with a passphrase chosen here or
 // with the recovery key; Mini never stores either. Restore adds to what is on this computer and never overwrites.
 import { useState } from "preact/hooks";
-import { Button, Checkbox, Dialog, ErrorNote, Field, Segmented, textPx } from "@mini/kit";
+import { Button, Checkbox, Dialog, ErrorNote, Field, KV, Pill, Segmented, textPx } from "@mini/kit";
 import { api, type BackupInfo, type RestoreReport } from "../../api/client";
 import { useAction } from "../common/hooks";
 import { Setting, SettingGroup } from "./SettingsUi";
-import { backupFileName, backupNeeds, backupSecretProblem, base64ToBytes, bytesToBase64, restoreSummary, sizeLabel, BACKUP_EXT } from "./privacyModel";
+import { backupFileName, backupNeeds, backupSecretProblem, base64ToBytes, bytesToBase64, restoreRows, restoreSummary, sizeLabel, BACKUP_EXT } from "./privacyModel";
 
 export function downloadBytes(name: string, bytes: Uint8Array, mime = "application/octet-stream") {
   const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: mime }));
@@ -106,6 +106,8 @@ function RestoreBackup({ onClose, onDone }: { onClose: () => void; onDone: (msg:
           </>
         )}
         {report && <div role="status" style={{ fontSize: textPx(12.5) }}>{restoreSummary(report)}</div>}
+        {report && <KV rows={restoreRows(report).map((r) => [r.label, <span>{r.detail} <Pill kind={r.label === "Added" && r.count !== "0" ? "ok" : "neutral"}>{r.count}</Pill></span>])} />}
+        {report && <div class="muted" style={{ fontSize: textPx(12.5) }}>Restore adds, never overwrites.</div>}
         <ErrorNote error={act.error} />
       </div>
     </Dialog>

@@ -19,7 +19,7 @@ import { AppFrame, frameSrc } from "../../frame/AppFrame";
 import { frameById } from "../../frame/bridge";
 import { activityTick, catalogVersion, handleEvent, mcpTick, modelsTick, motionPref, rulesTick, runningTick, scheduleTick, vaultTick } from "../../state/store";
 import { Appearance } from "../settings/Appearance";
-import { ShortcutsSheet } from "../../frame/Overlays";
+import { SHORTCUTS, ShortcutsSheet, findShortcuts } from "../../frame/Overlays";
 import { shortcutLabel } from "../../frame/TopbarActions";
 
 const props = { navigate: () => {}, openApp: () => {}, toast: () => {} };
@@ -298,6 +298,20 @@ describe("shortcuts are written the platform's way", () => {
     expect(text).toContain(formatShortcut("Mod+Shift+A"));
     if (!isApplePlatform()) expect(text).not.toContain("⌘");
     expect(shortcutLabel("Mod+Shift+N")).toBe(formatShortcut("Mod+Shift+N"));
+  });
+
+  it("finds a binding by name and says so when nothing matches", async () => {
+    expect(findShortcuts("").length).toBe(SHORTCUTS.length);
+    expect(findShortcuts("PANE").map(([g]) => g)).toEqual(["Layout", "Arrange"]);
+    await act(() => { render(h(ShortcutsSheet, {}), root); });
+    const input = document.querySelector<HTMLInputElement>('input[aria-label="Find a binding"]')!;
+    expect(input).toBeTruthy();
+    await act(() => { input.value = "sidebar"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    const grid = document.querySelector(".sc-grid")?.textContent ?? "";
+    expect(grid).toContain("Toggle sidebar");
+    expect(grid).not.toContain("Command palette");
+    await act(() => { input.value = "zzz"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(document.querySelector('[role="status"]')?.textContent).toContain("No binding matches");
   });
 });
 
