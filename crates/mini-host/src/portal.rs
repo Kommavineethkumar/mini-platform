@@ -2863,6 +2863,7 @@ mod tests {
             ("POST", "projects/fixture/agent-progress"),
             ("GET", "/projects/fixture/agent-progress/receipt"),
             ("GET", "projects/fixture/agent-progress/requests/key"),
+            ("GET", "projects/fixture/agent-progress/requests/key/terminal"),
             ("POST", "projects/fixture/agent-progress/receipt/revoke"),
             ("GET", "projects/fixture/agent-progress/receipt/revoke"),
         ] {

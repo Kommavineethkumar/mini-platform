@@ -41,12 +41,21 @@ struct Share {
     observed_at: i64,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct TerminalCheckIn {
+    expected_context: Context,
+    request_key: String,
+    witness: String,
+}
+
 enum Operation {
     Read(String),
     Revoke(String),
     CheckRevocation(String),
     Share(Share),
     Check(String),
+    CheckTerminal { key: String, witness: String },
 }
 
 pub(crate) fn is_operation(op: &str) -> bool {
@@ -55,6 +64,7 @@ pub(crate) fn is_operation(op: &str) -> bool {
         "readAgentProgress"
             | "shareAgentProgress"
             | "checkAgentProgressSend"
+            | "checkAgentProgressTerminal"
             | "revokeAgentProgress"
             | "checkAgentProgressRevocation"
     )
@@ -94,6 +104,22 @@ struct Revocation {
     revoked: bool,
     checkpoint_id: String,
     project_id: String,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum TerminalState {
+    Revoked,
+    Expired,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct TerminalReceipt {
+    project_id: String,
+    request_key: String,
+    witness: String,
+    state: TerminalState,
 }
 
 fn stale() -> MiniError {
@@ -136,11 +162,15 @@ fn client() -> MiniResult<&'static reqwest::Client> {
         .map_err(|_| MiniError::internal("Could not initialize the progress transport."))
 }
 
-fn request_key(key: &str) -> bool {
-    key.len() == 32
+fn exact_hex(key: &str, length: usize) -> bool {
+    key.len() == length
         && key
             .bytes()
             .all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
+}
+
+fn request_key(key: &str) -> bool {
+    exact_hex(key, 32)
 }
 
 fn checkpoint_id(id: &str) -> bool {
@@ -187,6 +217,10 @@ pub(crate) async fn request(
             let input: CheckIn = parse(&call)?;
             (input.expected_context, Operation::Check(input.request_key))
         }
+        "checkAgentProgressTerminal" => {
+            let input: TerminalCheckIn = parse(&call)?;
+            (input.expected_context, Operation::CheckTerminal { key: input.request_key, witness: input.witness })
+        }
         _ => return Err(MiniError::not_found("Unknown Agent progress operation.")),
     };
     verify_view(state, app, &call, view, &expected)?;
@@ -218,6 +252,9 @@ pub(crate) async fn request(
         }
         Operation::Check(key) if request_key(key) => {
             client.get(url(&format!("{path}/requests/{key}")))
+        }
+        Operation::CheckTerminal { key, witness } if request_key(key) && exact_hex(witness, 64) => {
+            client.get(url(&format!("{path}/requests/{key}/terminal")))
         }
         Operation::Share(share) => {
             let now = mini_contract::now_ms();
@@ -297,6 +334,15 @@ pub(crate) async fn request(
             serde_json::to_value(reply).map_err(|_| unavailable())?,
         ));
     }
+    if let Operation::CheckTerminal { key, witness } = &operation {
+        let terminal: TerminalReceipt = serde_json::from_slice(&bytes).map_err(|_| unavailable())?;
+        if terminal.project_id != project || &terminal.request_key != key || &terminal.witness != witness {
+            return Err(unavailable());
+        }
+        return Ok(CapOutput::Json(
+            serde_json::to_value(terminal).map_err(|_| unavailable())?,
+        ));
+    }
     let reply: Reply = serde_json::from_slice(&bytes).map_err(|_| unavailable())?;
     let saved = &reply.checkpoint;
     let current_user = current_account.user["id"].as_str().ok_or_else(stale)?;
@@ -306,7 +352,7 @@ pub(crate) async fn request(
                 && (saved.from_user_id == current_user || saved.to_user_id == current_user)
         }
         Operation::Check(_) => saved.from_user_id == current_user,
-        Operation::Revoke(_) | Operation::CheckRevocation(_) => false,
+        Operation::Revoke(_) | Operation::CheckRevocation(_) | Operation::CheckTerminal { .. } => false,
         Operation::Share(share) => {
             saved.from_user_id == current_user
                 && saved.to_user_id == share.to_user_id
@@ -392,6 +438,14 @@ mod tests {
         let seen_revoke_reads = revoke_reads.clone();
         let check_revocation_mode = mode.clone();
         let seen_posts = revocations.clone();
+        let terminal_reads = Arc::new(AtomicUsize::new(0));
+        let seen_terminal = terminal_reads.clone();
+        let terminal_mode = mode.clone();
+        let terminal_entered = entered.clone();
+        let terminal_release = release.clone();
+        let witness = "a".repeat(64);
+        let terminal_answer = json!({"projectId":"prj_fixture","requestKey":request_key,"witness":witness,"state":"revoked"});
+        let terminal_result = terminal_answer.clone();
         let router = Router::new()
             .route(
                 "/portal/v1/projects/prj_fixture/agent-progress",
@@ -418,6 +472,35 @@ mod tests {
                         assert_eq!(sent.load(Ordering::Relaxed), 1);
                         seen.fetch_add(1, Ordering::Relaxed);
                         Json(expected)
+                    }
+                }),
+            )
+            .route(
+                &format!("/portal/v1/projects/prj_fixture/agent-progress/requests/{request_key}/terminal"),
+                get(move |headers: HeaderMap| {
+                    let (mode, seen, entered, release, mut reply) = (
+                        terminal_mode.clone(), seen_terminal.clone(), terminal_entered.clone(),
+                        terminal_release.clone(), terminal_result.clone(),
+                    );
+                    async move {
+                        assert_eq!(headers["authorization"], "Bearer fixture-progress-session");
+                        assert_eq!(headers["x-mini-agent-progress-version"], "1");
+                        seen.fetch_add(1, Ordering::Relaxed);
+                        match mode.load(Ordering::Relaxed) {
+                            7 => reply["witness"] = json!("b".repeat(64)),
+                            8 => reply["projectId"] = json!("prj_other"),
+                            9 => return Redirect::temporary("/unrelated").into_response(),
+                            10 => reply["state"] = json!("available"),
+                            11 => {
+                                entered.notify_one();
+                                release.notified().await;
+                            }
+                            12 => return StatusCode::NOT_FOUND.into_response(),
+                            13 => reply["requestKey"] = json!("fedcba9876543210fedcba9876543210"),
+                            14 => reply["state"] = json!("expired"),
+                            _ => {}
+                        };
+                        Json(reply).into_response()
                     }
                 }),
             )
@@ -770,6 +853,36 @@ mod tests {
             reply == json!({"revoked":true,"checkpointId":checkpoint,"projectId":"prj_fixture"})));
         assert_eq!(revocations.load(Ordering::Relaxed), 2);
         assert_eq!(receipt_reads.load(Ordering::Relaxed), 1);
+        let terminal = "checkAgentProgressTerminal";
+        let terminal_args = |cx: &Context| json!({"expectedContext":cx,"requestKey":request_key,"witness":witness});
+        assert!(matches!(
+            sender(terminal, json!({"expectedContext":ctx,"requestKey":request_key,"witness":"invalid"})).await,
+            Err(e) if e.code == ErrorCode::InvalidInput
+        ));
+        let result = sender(terminal, terminal_args(&ctx)).await.unwrap();
+        assert!(matches!(result, CapOutput::Json(reply) if reply == terminal_answer));
+        denied(sender(terminal, terminal_args(&other)).await);
+        assert_eq!(terminal_reads.load(Ordering::Relaxed), 1);
+        for m in [7, 8, 9, 10, 12, 13] {
+            mode.store(m, Ordering::Relaxed);
+            assert!(matches!(sender(terminal, terminal_args(&ctx)).await,
+                Err(e) if e.code == if m == 12 { ErrorCode::NotFound } else { ErrorCode::UpstreamError }));
+        }
+        mode.store(11, Ordering::Relaxed);
+        let (changed, ()) = tokio::join!(sender(terminal, terminal_args(&ctx)), async {
+            entered.notified().await;
+            state.store.active_set(&other).unwrap();
+            release.notify_one();
+        });
+        denied(changed);
+        state.store.active_set(&ctx).unwrap();
+        mode.store(14, Ordering::Relaxed);
+        assert!(matches!(sender(terminal, terminal_args(&ctx)).await,
+            Ok(CapOutput::Json(reply)) if reply["state"] == "expired"));
+        assert_eq!(terminal_reads.load(Ordering::Relaxed), 9);
+        assert_eq!(posts.load(Ordering::Relaxed), 1);
+        assert_eq!(revocations.load(Ordering::Relaxed), 2);
+        assert_eq!(finalized.load(Ordering::Relaxed), 0);
         server.abort();
     }
 }
