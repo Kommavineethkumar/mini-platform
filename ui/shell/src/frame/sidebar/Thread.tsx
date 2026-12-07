@@ -191,6 +191,7 @@ export function ThreadList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   const selected = list.find((e) => e.selected);
   const sel = selected ? keyOf(selected) : "";
   const [pick, setPick] = useState<{ sel: string; id: string } | null>(null);
+  const [tabQuery, setTabQuery] = useState("");
   const chosen = pick && pick.sel === sel ? pick.id : undefined;
 
   const t = now.value;
@@ -340,9 +341,15 @@ export function ThreadList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
       meta: r.color ? <span class="th-dot" aria-hidden="true" style={{ "--c": r.color }} /> : undefined,
       metaLabel: r.stack ? `in ${r.stack}` : undefined,
     });
+    // Filter by typing: rows that do not match hide; the rest keep their recency order.
+    const q = tabQuery.trim().toLowerCase();
+    const hits = q ? m.rows.filter((r) => r.entry.title.toLowerCase().includes(q)) : m.rows;
     return (
       <>
-        {m.rows.map((r) => rowOf(r.entry, "thread:tabs", dot(r)))}
+        <input type="search" class="sb-filter" aria-label="Filter tabs" placeholder="Filter tabs" value={tabQuery}
+          onInput={(e) => setTabQuery(e.currentTarget.value)} />
+        {q && <div class="sb-sechead" role="status">{hits.length} of {m.rows.length} tabs match</div>}
+        {hits.map((r) => rowOf(r.entry, "thread:tabs", dot(r)))}
         {m.earlier && (
           <>
             <div class="sb-item">
