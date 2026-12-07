@@ -16,6 +16,7 @@ fn ordinary_portal_build_does_not_expose_progress_checkpoint_routes() {
     assert_eq!(p.post(&base, &w.op, json!({})).0, 404);
     assert_eq!(p.get(&format!("{base}/checkpoint"), &w.op).0, 404);
     assert_eq!(p.get(&format!("{base}/checkpoint/revoke"), &w.op).0, 404);
+    assert_eq!(p.get(&format!("{base}/requests/check/terminal"), &w.op).0, 404);
 }
 
 #[cfg(feature = "agent-progress-checkpoints")]
@@ -125,6 +126,7 @@ fn recognizes_only_the_exact_checkpoint_and_named_current_teammate() {
     );
     let request_key = "2c3f503f245e4f80a0dab33bed01106a";
     let receipt = format!("{base}/requests/{request_key}");
+    let terminal = format!("{receipt}/terminal");
     let observed = mini_contract::now_ms();
     let body = json!({"toUserId":reader_id,"requestKey":request_key,"status":"waiting-for-review","observedAt":observed});
 
@@ -318,6 +320,7 @@ fn recognizes_only_the_exact_checkpoint_and_named_current_teammate() {
     assert_eq!(p.progress_get(&read, &reader).0, 404);
     assert_eq!(p.progress_get(&receipt, &author).0, 404);
     assert_eq!(p.progress_post(&base, &author, body.clone()).0, 404);
+    assert_eq!(p.progress_get(&terminal, &author).0, 404, "losing recipient access is not a recorded revoke");
     // Portal may stop serving the recipient for another reason. That alone must not imply revoke.
     assert_eq!(p.ok(p.progress_get(&revoke, &author)), status(id, false));
     // In the second scenario the POST reaches Portal but the UI must not rely on its body.
@@ -325,6 +328,23 @@ fn recognizes_only_the_exact_checkpoint_and_named_current_teammate() {
     drop(p);
     let p = start_at(dir.path(), false, vec![]);
     assert_eq!(p.ok(p.progress_get(&revoke, &author)), status(id, true));
+    // A sender who lost the original receipt only has its request key and witness.
+    let witness = hex::encode(<sha2::Sha256 as sha2::Digest>::digest(
+        json!([request_key, reader_id, "waiting-for-review", observed]).to_string().as_bytes(),
+    ));
+    let result = p.agent.get(format!("{}{terminal}", p.base))
+        .header("Authorization", format!("Bearer {author}"))
+        .header("x-mini-agent-progress-version", "1").call().unwrap();
+    assert_eq!(result.headers().get("Cache-Control").unwrap(), "no-store");
+    let result = p.ok(progress_response(result));
+    assert_eq!(result, json!({"projectId":w.project, "requestKey":request_key, "witness":witness, "state":"revoked"}));
+    for other in [&reader, &unrelated, &w.op] {
+        assert_eq!(p.progress_get(&terminal, other).0, 404);
+    }
+    assert_eq!(p.get(&terminal, &author).0, 404, "ordinary transport is not enabled");
+    assert_eq!(p.progress_get(&format!("{base}/requests/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/terminal"), &author).0, 404);
+    assert_eq!(p.progress_get(&format!("{base}/requests/edb0d332010f4fe4b22a80b38b65ad27/terminal"), &author).0, 404, "another active checkpoint is untouched");
+
     assert_eq!(p.progress_get(&revoke, &reader).0, 404);
     assert_eq!(p.progress_get(&revoke, &unrelated).0, 404);
     assert_eq!(
@@ -345,6 +365,7 @@ fn recognizes_only_the_exact_checkpoint_and_named_current_teammate() {
     );
     p.ok(p.delete(&format!("{members}/{author_id}"), &w.op));
     assert_eq!(p.progress_get(&revoke, &author).0, 404);
+    assert_eq!(p.progress_get(&terminal, &author).0, 404);
 }
 
 #[cfg(feature = "agent-progress-checkpoints")]
@@ -402,6 +423,16 @@ fn bounds_recent_writes_and_sweeps_only_expired_checkpoints() {
     let old_receipt = format!("{base}/requests/{}", key(0));
     let old_body = json!({"toUserId":rid,"requestKey":key(0),"status":"running","observedAt":old});
     assert_eq!(p.progress_get(&old_receipt, &author).0, 404);
+    let terminal_old = format!("{old_receipt}/terminal");
+    let expected = hex::encode(<sha2::Sha256 as sha2::Digest>::digest(
+        json!([key(0), rid, "running", old]).to_string().as_bytes(),
+    ));
+    assert_eq!(
+        p.ok(p.progress_get(&terminal_old, &author)),
+        json!({"projectId":w.project,"requestKey":key(0),"witness":expected,"state":"expired"}),
+    );
+    assert_eq!(p.progress_get(&terminal_old, &reader).0, 404);
+
     assert_eq!(
         p.progress_get(&format!("{base}/expired-0/revoke"), &author)
             .0,
@@ -451,6 +482,7 @@ fn bounds_recent_writes_and_sweeps_only_expired_checkpoints() {
             .agent_progress,
         None
     );
+    assert_eq!(p.progress_get(&terminal_old, &author).0, 404, "a swept row provides no evidence");
     assert_eq!(p.progress_post(&base, &author, old_body).0, 400);
     assert_eq!(
         p.progress_post(&base, &author, next(MAX_RECENT_PER_AUTHOR_PROJECT))

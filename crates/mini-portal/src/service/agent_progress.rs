@@ -7,6 +7,7 @@ use crate::store::Tx;
 use mini_contract::{new_id, now_ms, ErrorCode, MiniError, MiniResult};
 use serde::Deserialize;
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 
 pub const RETENTION_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 pub const MAX_RECENT_PER_AUTHOR_PROJECT: usize = 32;
@@ -179,6 +180,27 @@ pub fn receipt(tx: &mut dyn Tx, user: &User, pid: &str, key: &str) -> MiniResult
         .ok_or_else(hidden)?;
     visible(tx, &row, &project, user)?;
     Ok(view(&row))
+}
+
+/// Terminal evidence for the original sender who only retained the send key and witness.
+/// No current access, unknown or swept rows, and temporary access loss are not terminal evidence.
+pub fn terminal_receipt(tx: &mut dyn Tx, user: &User, pid: &str, key: &str) -> MiniResult<Value> {
+    let project = project(tx, pid)?;
+    if role(tx, &project, &user.id)?.is_none() {
+        return Err(hidden());
+    }
+    let row = tx.agent_progress_receipt(pid, &user.id, key)?.ok_or_else(hidden)?;
+    let state = if row.revoked_at.is_some() {
+        "revoked"
+    } else if expired(&row, now_ms()) {
+        "expired"
+    } else {
+        return Err(hidden());
+    };
+    // Match the sender journal's exact tuple. The response contains none of its original fields.
+    let tuple = json!([row.request_key, row.to_user_id, row.status, row.observed_at]).to_string();
+    let witness = hex::encode(Sha256::digest(tuple.as_bytes()));
+    Ok(json!({"projectId":pid,"requestKey":key,"witness":witness,"state":state}))
 }
 
 fn revocable_checkpoint(

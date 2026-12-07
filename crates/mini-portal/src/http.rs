@@ -4673,6 +4673,7 @@ fn agent_progress_routes() -> Router<PortalState> {
         .route("/projects/{pid}/agent-progress/{id}", get(read_agent_progress))
         .route("/projects/{pid}/agent-progress/{id}/revoke", get(read_agent_progress_revocation).post(revoke_agent_progress))
         .route("/projects/{pid}/agent-progress/requests/{key}", get(agent_progress_receipt))
+        .route("/projects/{pid}/agent-progress/requests/{key}/terminal", get(agent_progress_terminal_receipt))
         .route_layer(middleware::from_fn(require_agent_progress_transport));
     routes
 }
@@ -4709,6 +4710,13 @@ async fn agent_progress_receipt(
     State(s): State<PortalState>, Auth(c): Auth, Path((pid, key)): Path<(String, String)>,
 ) -> Response {
     private_json_response(s.store.read(move |tx| service::agent_progress::receipt(tx, &c.user, &pid, &key)).await)
+}
+
+#[cfg(feature = "agent-progress-checkpoints")]
+async fn agent_progress_terminal_receipt(
+    State(s): State<PortalState>, Auth(c): Auth, Path((pid, key)): Path<(String, String)>,
+) -> Response {
+    private_json_response(s.store.read(move |tx| service::agent_progress::terminal_receipt(tx, &c.user, &pid, &key)).await)
 }
 
 #[cfg(feature = "agent-progress-checkpoints")]
