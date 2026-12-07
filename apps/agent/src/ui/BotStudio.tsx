@@ -2,7 +2,7 @@
 // found nothing, and the calm banner that shows only when something is stuck. Kit sheets, plain words, safe defaults.
 // The Studio itself is a master-detail view: every bot on the left, the picked bot's Profile, Behaviour, Automation,
 // Test and Activity on the right.
-import { Button, Checkbox, Icon, IconButton, Radio, Segmented, Select, Sheet, Spinner, Tabs, Tile, Toggle, useFieldId } from "@mini/kit";
+import { Button, Checkbox, EmptyPanel, Icon, IconButton, Radio, Segmented, Select, Sheet, Spinner, Tabs, Tile, Toggle, useFieldId } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { BOT_BOUNDS, BOT_LIMITS, DEFAULT_CIRCUIT_THRESHOLD, type BotBound } from "../core/bot-limits";
 import { personaPrompt } from "../core/prompt";
@@ -159,7 +159,7 @@ function BotState({ c, conv, running }: { c: Controller; conv: Conversation; run
             <Button size="sm" kind="ghost" icon="trash" disabled={running} title={running ? "Wait for the current run to finish" : undefined} onClick={() => setAsking(true)}>Clear state</Button>
           </div>
         </>
-      ) : <div class="muted">No saved check-in state yet.</div>}
+      ) : <EmptyPanel size="inline" icon={null} title="No saved check-in state yet." />}
       {asking && (
         <Confirm
           title={`Clear what ${conv.title} keeps between runs?`}
@@ -336,7 +336,7 @@ function BuilderTab({ c, s, conv, onSaved, onDirty }: { c: Controller; s: UiStat
           <fieldset class="bs-group">
             <legend class="lbl">Skills</legend>
             {skills.length ? <div class="bs-scopes">{skills.map((k) => <Checkbox key={k.name} checked={picked.includes(k.name)} onChange={(on) => toggleSkill(k.name, on)} label={<span class="bs-scope"><Icon name="puzzle" size={13} /><code>/{k.name}</code></span>} sub={k.sub} />)}</div>
-              : <div class="muted">No skills installed yet.</div>}
+              : <EmptyPanel size="inline" icon={null} title="No skills installed yet." />}
             <div class="hint">{picked.length ? "The bot loads only these skills." : "None ticked: every skill the Agent has."}</div>
           </fieldset>
         </section>
@@ -517,7 +517,7 @@ function TriggersCard({ conv, list, busy, edit }: { conv: Conversation; list: Bo
       <div class="bs-card-title">Event, webhook, check-in &amp; @mention triggers</div>
       {others.length ? others.map((t) => (
         <TriggerRow key={t.id} t={t} conv={conv} busy={busy} edit={edit} />
-      )) : <div class="muted">No triggers yet. Add one so {conv.title} reacts to events, webhooks, a regular check-in or an @mention.</div>}
+      )) : <EmptyPanel size="compact" icon={null} title="No triggers yet." body={<>Add one so {conv.title} reacts to events, webhooks, a regular check-in or an @mention.</>} />}
       <fieldset class="bs-group bs-add">
         <legend class="lbl">Add a trigger</legend>
         <div class="bs-fields">
@@ -545,7 +545,7 @@ function SchedulesCard({ conv, list, busy, edit }: { conv: Conversation; list: B
       <div class="bs-card-title">Schedules</div>
       {schedules.length
         ? schedules.map((t) => <TriggerRow key={t.id} t={t} conv={conv} busy={busy} edit={edit} />)
-        : <div class="muted">No schedules yet. Add one above so {conv.title} checks in on its own.</div>}
+        : <EmptyPanel size="compact" icon={null} title="No schedules yet." body={<>Add one above so {conv.title} checks in on its own.</>} />}
     </section>
   );
 }
@@ -590,7 +590,7 @@ function HandoffsCard({ s, conv, list, busy, edit }: { s: UiState; conv: Convers
           </span>
           <IconButton icon="trash" label={`Delete handoff to ${nameOf(r)}`} disabled={busy} onClick={() => edit((now) => now.filter((x) => x.id !== r.id))} />
         </div>
-      )) : <div class="muted">No handoffs yet. {conv.title} keeps its work to itself.</div>}
+      )) : <EmptyPanel size="compact" icon={null} title="No handoffs yet." body={<>{conv.title} keeps its work to itself.</>} />}
       {others.length ? (
         <fieldset class="bs-group bs-add">
           <legend class="lbl">Add a handoff</legend>
@@ -1098,7 +1098,7 @@ function BotStudioShell({ c, s, botId, tab, given, onSelect, onTab }: { c: Contr
               );
             })}
           </ul>
-        ) : <div class="muted bs-side-empty">No bots yet. Start from a template below.</div>}
+        ) : <EmptyPanel size="compact" icon={null} title="No bots yet." body="Start from a template below." />}
         <div class="lbl bs-tpl-lbl" id="bs-tpl-lbl">Template gallery</div>
         <div class="bs-templates" role="group" aria-labelledby="bs-tpl-lbl">
           {ALL_BLUEPRINTS.map((b) => (
@@ -1377,7 +1377,7 @@ export function Responsibilities({ c, s, conv }: { c: Controller; s: UiState; co
             </span>
           </div>
         ) : (
-          <div class="bd-empty muted">{r && !r.available ? `Install Recipes to give ${conv.title} a schedule.` : `None yet. Give ${conv.title} a schedule so it checks in on its own.`}</div>
+          <EmptyPanel size="inline" icon={null} title={r && !r.available ? `Install Recipes to give ${conv.title} a schedule.` : `None yet. Give ${conv.title} a schedule so it checks in on its own.`} />
         )
       )}
       {r?.notice && <div class="bd-note" role="status">{r.notice}</div>}

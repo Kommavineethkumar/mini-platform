@@ -1,7 +1,7 @@
 // The sandbox Test Bench: fire a bot once against a copy of its world and read what it would do. Which trigger took
 // the event (or why none did), the prompt it was given, the writes it would make, how its working memory would change,
 // the handoffs that would follow, and whether a saved test case's expectations held. Nothing real changes.
-import { Button, Checkbox, Icon, IconButton, Select, Spinner } from "@mini/kit";
+import { Button, Checkbox, EmptyPanel, Icon, IconButton, Select, Spinner } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { BOT_LIMITS } from "../../core/bot-limits";
 import { MAX_BOT_TEST_CASES } from "../../core/bot-pack";
@@ -284,7 +284,7 @@ export function TestBench({ c, s, conv, seed, onChanged }: { c: Controller; s: U
               </li>
             ))}
           </ul>
-        ) : <div class="muted">No test cases yet. Run a test, then save it to check {conv.title} the same way after every change.</div>}
+        ) : <EmptyPanel size="compact" icon={null} title="No test cases yet." body={<>Run a test, then save it to check {conv.title} the same way after every change.</>} />}
       </section>
       {asking && (
         <Confirm

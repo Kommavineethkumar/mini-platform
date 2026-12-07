@@ -1,5 +1,5 @@
 // Fleet Home: every bot's state at a glance, ready-made bots in one click, and packs in and out as `.bot.json`.
-import { Button, Checkbox, Icon, Spinner } from "@mini/kit";
+import { Button, Checkbox, EmptyPanel, Icon, Spinner } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { BOT_ARCHETYPES } from "../../core/bot-pack";
 import type { BotPackV2 } from "../../core/types";
@@ -198,7 +198,7 @@ export function FleetHome({ c, s, onSelect, onStart }: { c: Controller; s: UiSta
               );
             })}
           </ul>
-        ) : <div class="muted">No bots yet. Start with a ready-made one below.</div>}
+        ) : <EmptyPanel size="compact" icon={null} title="No bots yet." body="Start with a ready-made one below." />}
       </section>
       <section class="bs-card" aria-label="Ready-made bots">
         <div class="bs-card-title">Ready-made bots<span class="muted">Triggers, test cases and starter memory included</span></div>

@@ -1,5 +1,5 @@
 // A1 · Agent chat (full page / pane): conversation list, thread, composer.
-import { Button, Checkbox, FailureCard, Icon, IconButton, Pill, Popover, Skeleton, ago } from "@mini/kit";
+import { Button, Checkbox, EmptyPanel, FailureCard, Icon, IconButton, Pill, Popover, Skeleton, ago } from "@mini/kit";
 import { createPortal, memo } from "preact/compat";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Conversation, ConversationSummary, ConvItem, RunCheckpoint } from "../core/types";
@@ -490,13 +490,12 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
           )
         ) : (
           <>
-            {s.convs.length === 0 && filter !== "bots" && <div class="muted ag-list-empty">No chats yet.</div>}
+            {s.convs.length === 0 && filter !== "bots" && <EmptyPanel size="inline" icon={null} title="No chats yet." />}
             {filter !== "all" && active.length + archived.length === 0 && (s.convs.length > 0 || filter === "bots") && (
-              <div class="muted ag-list-empty" role="status">
-                {filter === "bots" ? "No bots yet." : filter === "running" ? "Nothing is running." : "Nothing unread."}{" "}
-                {filter === "bots" && onNewBot && <><button type="button" class="lnk" aria-haspopup="dialog" onClick={onNewBot}>New bot</button>{" "}</>}
-                {s.convs.length > 0 && <button type="button" class="lnk" onClick={() => c.setChatFilter("all")}>Show all chats</button>}
-              </div>
+              <EmptyPanel size="compact" icon={null} announce
+                title={filter === "bots" ? "No bots yet." : filter === "running" ? "Nothing is running." : "Nothing unread."}
+                action={filter === "bots" && onNewBot ? { label: "New bot", haspopup: "dialog", onClick: onNewBot } : s.convs.length > 0 ? { label: "Show all chats", onClick: () => c.setChatFilter("all") } : undefined}
+                secondary={filter === "bots" && onNewBot && s.convs.length > 0 ? { label: "Show all chats", onClick: () => c.setChatFilter("all") } : undefined} />
             )}
             {section("Pinned", pinned)}
             {section("Bots", bots)}
