@@ -126,9 +126,9 @@
     },
     "apps/browser/src/ui/styles.css": {
       "color": 12,
-      "fontSize": 22,
+      "fontSize": 20,
       "radius": 15,
-      "spacing": 34,
+      "spacing": 33,
       "shadow": 11,
       "zIndex": 6
     },
