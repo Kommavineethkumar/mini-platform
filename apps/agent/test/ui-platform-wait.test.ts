@@ -213,3 +213,20 @@ it("preserves the host's typed local-folder reason for scoped hook reads", async
     { workspace: "account/workspace", project: "project" })).rejects.toMatchObject(error);
   expect(f.urls).toEqual(["http://host/api/v1/actions/invoke"]);
 });
+
+it("invalidates the hook approval when the active context changes, not on an identical refresh", () => {
+  const context = { account: "fixture", org: "team", workspace: "fixture/work", project: "a" };
+  let notify!: () => void;
+  const off = vi.fn();
+  const mini = { context, on: (event: string, cb: () => void) => { expect(event).toBe("context"); notify = cb; return off; } } as unknown as Mini;
+  const platform = createUiPlatform({ mini, token: "tok", hostUrl: "http://host/", onEvent: () => {}, onBudget: async () => "stop" });
+  const changed = vi.fn();
+  const stop = platform.watchHookContext?.(changed);
+  notify();
+  expect(changed).not.toHaveBeenCalled();
+  context.project = "b";
+  notify();
+  expect(changed).toHaveBeenCalledOnce();
+  stop?.();
+  expect(off).toHaveBeenCalledOnce();
+});

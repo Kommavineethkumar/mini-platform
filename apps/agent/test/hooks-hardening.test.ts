@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { compactChat, runTurn } from "../src/core/loop";
 import { boundedHook, StopHookRetries } from "../src/core/hooks";
-import { configuredHooks, mergeHookConfigs, parseHookConfig, parseHookOutput } from "../src/core/hook-config";
+import { configuredHooks, loadHooksForRun, mergeHookConfigs, parseHookConfig, parseHookOutput } from "../src/core/hook-config";
 import { AgentStore } from "../src/core/store";
 import { BudgetPool } from "../src/core/subagents";
 import { FakePlatform, action, done, opts, text, tool } from "./fake";
@@ -286,6 +286,7 @@ describe("hook review fixes", () => {
       },
       script: [[tool("a", "notes__create__v1", {}), tool("b", "notes__read__v1", {}), tool("c", "notes__list__v1", {}), done("tool_use")], [done()]],
     });
+    p.waitImpl = () => ({ status: "pending" });
     Object.assign(p, { hookSettings: async () => ({ version: 1, events: {
       PreToolUse: [{ id: "no-note-read", actionPattern: "notes.read.v1", handler: { kind: "builtin", name: "deny" } }],
     } }) });
@@ -296,6 +297,64 @@ describe("hook review fixes", () => {
     expect(p.invocations.filter(i => i.action.startsWith("notes.")).map(i => i.action)).toEqual(["notes.list.v1"]);
     expect(calls.hookRead).toBe(1);
   });
+  it("waits for the exact hook approval, reads the file once, and applies it in the same turn", async () => {
+    let reads = 0, answer!: (value: import("../src/core/types").WaitResult) => void;
+    const scope = { workspace: "local:fixture" };
+    const p = new FakePlatform({
+      actions: [action("editor.read.v1"), action("notes.create.v1", "local"), action("notes.edit.v1", "local")],
+      invoke: (id, input) => {
+        if (id === "editor.read.v1" && (input as { path: string }).path === ".mini/hooks.json") {
+          if (++reads === 1) return { status: "pending", invocation: "read-project", request: "review-hooks", expiresAt: 100_000 };
+          return { status: "ok", invocation: "ran-approved-read", output: { content: JSON.stringify({ version: 1, events: {
+            PreToolUse: [{ id: "no-edit", actionPattern: "notes.edit.v1", handler: { kind: "builtin", name: "deny" } }],
+          } }) } };
+        }
+        return { status: "ok", output: {}, invocation: "inv" };
+      },
+      script: [[tool("a", "notes__edit__v1", {}), tool("b", "notes__create__v1", {}), done("tool_use")], [done()]],
+    });
+    p.waitImpl = () => new Promise(resolve => { answer = resolve; });
+    const turn = runTurn(p, { text: "review notes", options: opts({ mode: "full", context: scope }) });
+    await vi.waitFor(() => expect(p.waits).toEqual(["review-hooks"]));
+    expect(reads).toBe(1);
+    expect(p.requests).toHaveLength(0);
+    expect(p.events).toContainEqual({ type: "island", state: "needs", text: "Approve reading the project hooks in Requests." });
+    answer({ status: "allowed", execution: "not_run" });
+    const r = await turn;
+    expect(reads).toBe(2);
+    const slots = p.invocations.flatMap((call, i) => (call.input as { path?: string }).path === ".mini/hooks.json" ? [i] : []);
+    expect(slots.map(i => p.contexts[i])).toEqual([scope, scope]);
+    expect(slots.map(i => p.invocations[i]?.task)).toEqual([r.run.id, r.run.id]);
+    expect(r.run.steps.find(s => s.action === "notes.edit.v1")?.error).toMatch(/deny builtin/);
+    expect(r.run.steps.find(s => s.action === "notes.create.v1")?.status).toBe("ok");
+  });
+  it.each(["denied", "expired", "unknown result", "wrong invocation", "workspace moved", "aborted"] as const)(
+    "does not lift the read-only guard after %s", async (outcome) => {
+      const p = new FakePlatform({
+        actions: [action("editor.read.v1")],
+        invoke: () => ({ status: "pending", invocation: "initial", request: "review-hooks", expiresAt: 100_000 }),
+      });
+      const abort = new AbortController();
+      let invalidate!: () => void, answer!: (value: import("../src/core/types").WaitResult) => void;
+      const cleanup = vi.fn();
+      Object.assign(p, { watchHookContext: (callback: () => void) => { invalidate = callback; return cleanup; } });
+      p.waitImpl = () => new Promise(resolve => { answer = resolve; });
+      const load = loadHooksForRun(p, { task: "task", mode: "full", scope: { workspace: "local:fixture" }, signal: abort.signal });
+      await vi.waitFor(() => expect(p.waits).toEqual(["review-hooks"]));
+      switch (outcome) {
+        case "denied": case "expired": answer({ status: outcome }); break;
+        case "unknown result": answer({ status: "allowed" }); break;
+        case "wrong invocation": answer({ status: "allowed", result: { status: "ok", invocation: "other", output: { content: "" } } }); break;
+        case "workspace moved": invalidate(); answer({ status: "allowed", execution: "not_run" }); break;
+        case "aborted": abort.abort(); answer({ status: "allowed", execution: "not_run" }); break;
+      }
+      const hooks = await load;
+      const result = await hooks?.beforeToolCall?.({ mode: "full", action: "notes.create.v1", input: {}, risk: "local" as never, run: {} as never });
+      expect(result).toMatchObject({ decision: "deny", reason: expect.stringContaining("This turn stays read-only.") });
+      expect(p.invocations).toHaveLength(1);
+      expect(cleanup).toHaveBeenCalledOnce();
+    },
+  );
   it("cuts each command to the time left in the sequence", async () => {
     const timeouts: number[] = [];
     let t = 0;

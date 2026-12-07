@@ -1059,6 +1059,8 @@ export interface AgentPlatform {
    * `WaitResult.execution`).
    */
   waitRequest(id: string, signal?: AbortSignal): Promise<WaitResult>;
+  /** Invalidate a deferred project-hooks read if its own view changes account, workspace or project. */
+  watchHookContext?(invalidate: () => void): () => void;
   /**
    * Withdraw a pending approval request so the host never runs its action. Resolves with the request's status as the host
    * settled it: only `cancelled`, `denied` or `expired` prove the action never ran; anything else (`allowed`, `pending`,

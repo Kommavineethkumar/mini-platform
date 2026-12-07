@@ -113,6 +113,14 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
     ask(task, q, onRequest, signal) {
       return askAndWait((args) => mini.cap("actions.invoke", "ask", args), (id, s) => this.waitRequest(id, s), task, q, onRequest, signal);
     },
+    watchHookContext(invalidate) {
+      const binding = () => {
+        const c = mini.context;
+        return JSON.stringify([c?.account, c?.org, c?.workspace, c?.project]);
+      };
+      const expected = binding();
+      return mini.on("context", () => { if (binding() !== expected) invalidate(); });
+    },
     async waitRequest(id, signal): Promise<WaitResult> {
       if (signal?.aborted) return { status: "pending" };
       try {
