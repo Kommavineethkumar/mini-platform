@@ -721,6 +721,22 @@ it.skipIf(!replyFixture)("P164 real Portal confirms a lost reply on its original
   await vi.waitFor(() => expect(field().readOnly).toBe(false));
   const body = "Confirmed the figures in the reviewed revision.";
   await type(field(), body);
+  await press("Keep reply draft");
+  await vi.waitFor(() => expect(control("Restore saved reply")?.disabled).toBe(false));
+  expect((await thread()).replies).toEqual([]);
+  expect(attempts).toHaveLength(0);
+  await act(() => render(null, host));
+  await display(teammate, 2);
+  await vi.waitFor(() => expect(field().readOnly).toBe(false));
+  expect(control("Restore saved reply")).toBeUndefined();
+  expect(field().value).toBe("");
+
+  await display(author, 2);
+  await vi.waitFor(() => expect(control("Restore saved reply")?.disabled).toBe(false));
+  await press("Restore saved reply");
+  await vi.waitFor(() => expect(field().value).toBe(body));
+  expect(attempts).toHaveLength(0);
+  expect((await thread()).replies).toEqual([]);
   await submit(must(field().form, "reply form"));
   await vi.waitFor(() => expect(control("Check reply in Portal")?.disabled).toBe(false));
   const original = await author.revision(f.reviewId, 1);
@@ -742,5 +758,6 @@ it.skipIf(!replyFixture)("P164 real Portal confirms a lost reply on its original
   await display(author, 2);
   await vi.waitFor(() => expect(field().readOnly).toBe(false));
   expect(control("Check reply in Portal")).toBeUndefined();
+  expect(control("Restore saved reply")).toBeUndefined();
   expect(attempts).toHaveLength(1);
 }, 15_000);
