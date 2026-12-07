@@ -100,8 +100,8 @@ export function RelayPanel(props: PageProps & { dedicated?: boolean }) {
                   <div key={step.id} style={{ display: "flex", alignItems: "flex-start", gap: 6, minWidth: 0 }}>
                     <span style={{ color, marginTop: 2, flex: "none" }}><Icon name={icon} size={12} /></span>
                     <div style={{ minWidth: 0 }}>
-                      <div style={{ fontSize: "var(--fs-xs)", fontWeight: 600, color: step.state === "pending" ? "var(--muted)" : "var(--ink)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{step.label}</div>
-                      <div style={{ fontSize: "var(--fs-xs)", color: "var(--muted)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{step.detail}</div>
+                      <div style={{ fontSize: "var(--fs-micro)", fontWeight: 600, color: step.state === "pending" ? "var(--muted)" : "var(--ink)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{step.label}</div>
+                      <div style={{ fontSize: "var(--fs-micro)", color: "var(--muted)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{step.detail}</div>
                     </div>
                   </div>
                 );

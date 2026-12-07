@@ -15,7 +15,7 @@
 .lp-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
 .lp-preset { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 7px 2px 5px; border: 0; border-radius: var(--r-md); background: transparent; color: var(--muted); font: inherit; cursor: default;
   transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
-.lp-preset .lp-cap { font-size: var(--fs-xs, 10.5px); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.lp-preset .lp-cap { font-size: var(--fs-micro); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .lp-preset:hover:not(:disabled), .lp-preset:focus-visible { background: var(--ns-row-active, var(--hover)); color: var(--ink); outline: none; }
 .lp-preset:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .lp-preset.on { background: color-mix(in srgb, var(--sys-accent) 14%, transparent); color: var(--sys-accent); }
@@ -34,7 +34,7 @@
 .lp-apply { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; min-height: var(--menu-row, 28px); padding: 0 6px; border: 0; background: transparent; color: var(--ink); font: inherit; text-align: left; border-radius: var(--r-md); cursor: default; }
 .lp-apply:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .lp-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lp-badge { flex: none; font-size: var(--fs-xs, 10.5px); font-weight: 600; padding: 1px 6px; border-radius: 999px; color: var(--muted); box-shadow: inset 0 0 0 1px var(--ns-glass-border, var(--hair)); }
+.lp-badge { flex: none; font-size: var(--fs-micro); font-weight: 600; padding: 1px 6px; border-radius: 999px; color: var(--muted); box-shadow: inset 0 0 0 1px var(--ns-glass-border, var(--hair)); }
 .lp-badge.apps { color: var(--ns-emerald, var(--ok-ink)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ns-emerald, var(--ok)) 40%, transparent); }
 .lp-ib { flex: none; width: var(--hit-sm, 24px); height: var(--hit-sm, 24px); display: grid; place-items: center; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted); opacity: 0; cursor: default; transition: opacity var(--dur-fast) var(--ease); }
 .lp-row:hover .lp-ib, .lp-row:focus-within .lp-ib, .lp-ib.pinned { opacity: 1; }
