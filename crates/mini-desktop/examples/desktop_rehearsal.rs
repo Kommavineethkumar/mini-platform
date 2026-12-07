@@ -1,5 +1,7 @@
 //! Smoke-test the packaged shell and palette over a native page in a hidden window.
 //! Run: cargo run -p mini-desktop --release --features desktop-rehearsal --example desktop_rehearsal
+//! For the Agent check, build with MINI_LOCAL_PACKAGES pointing at a trusted, single-package
+//! Agent catalogue, then pass `--agent-sha <sha256>` to the example. No model runs are started.
 
 #[cfg(target_os = "macos")]
 fn main() -> anyhow::Result<()> {
@@ -8,6 +10,17 @@ fn main() -> anyhow::Result<()> {
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
+    let mut args = std::env::args().skip(1);
+    let agent_sha = match (args.next().as_deref(), args.next(), args.next()) {
+        (None, None, None) => None,
+        (Some("--agent-sha"), Some(sha), None)
+            if sha.len() == 64 && sha.bytes().all(|b| b.is_ascii_hexdigit()) =>
+        {
+            Some(sha.to_ascii_lowercase())
+        }
+        _ => anyhow::bail!("Usage: desktop_rehearsal [--agent-sha <sha256>]"),
+    };
+    let checking_agent = agent_sha.is_some();
     let outcome = Arc::new(Mutex::new(None));
     let report = outcome.clone();
     mini_desktop::run_rehearsal(move |ready| {
@@ -53,7 +66,11 @@ fn main() -> anyhow::Result<()> {
                                 ),
                                 "The rehearsal did not stay in its single hidden window"
                             );
-                            return palette_over_native_page(&ready).await;
+                            open_main_frame(&ready).await?;
+                            return match agent_sha.as_deref() {
+                                Some(sha) => open_packaged_agent(&ready, sha).await,
+                                None => palette_over_native_page(&ready).await,
+                            };
                         }
                     }
                     tokio::time::sleep(Duration::from_millis(150)).await;
@@ -76,20 +93,23 @@ fn main() -> anyhow::Result<()> {
         !NSApplication::sharedApplication(mtm).isActive(),
         "The rehearsal app took focus"
     );
-    println!("PASS: packaged shell and three native page occlusion cycles in a hidden window");
+    if checking_agent {
+        println!(
+            "PASS: the exact packaged Agent initialized and sent its title to the shell in a hidden window"
+        );
+    } else {
+        println!("PASS: packaged shell and three native page occlusion cycles in a hidden window");
+    }
     Ok(())
 }
 
 #[cfg(target_os = "macos")]
-async fn palette_over_native_page(ready: &mini_desktop::Ready) -> anyhow::Result<()> {
-    use anyhow::{Context as _, ensure};
-    use serde_json::json;
-
+async fn open_main_frame(ready: &mini_desktop::Ready) -> anyhow::Result<()> {
     // This WebKit data store is private to the fixture. Skip setup without installing any app.
     ready
         .shell_eval(
             r#"(() => {
-        if (!document.querySelector(".shell.desktop")) {
+        if (!document.querySelector(".shell.desktop:not(.setup)")) {
             localStorage.setItem("mini.onboarded", "true");
             setTimeout(() => location.reload(), 0);
         }
@@ -98,9 +118,19 @@ async fn palette_over_native_page(ready: &mini_desktop::Ready) -> anyhow::Result
         )
         .await;
     wait_for("main desktop frame", || {
-        shell_true(ready, "!!document.querySelector('.shell.desktop')")
+        shell_true(
+            ready,
+            "!!document.querySelector('.shell.desktop:not(.setup)')",
+        )
     })
-    .await?;
+    .await
+}
+
+#[cfg(target_os = "macos")]
+async fn palette_over_native_page(ready: &mini_desktop::Ready) -> anyhow::Result<()> {
+    use anyhow::{Context as _, ensure};
+    use serde_json::json;
+
     let page = native_page(
         ready,
         "create",
@@ -194,6 +224,121 @@ async fn palette_over_native_page(ready: &mini_desktop::Ready) -> anyhow::Result
             .is_some_and(|rows| rows.is_empty()),
         "The fixture native view did not close"
     );
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+async fn open_packaged_agent(ready: &mini_desktop::Ready, sha: &str) -> anyhow::Result<()> {
+    let expected = serde_json::to_string(sha)?;
+    let install = format!(
+        r#"(() => {{
+        const expected = {expected};
+        const token = window.__MINI__.token;
+        const req = async (path, body) => {{
+            const headers = {{Authorization: 'Bearer ' + token}};
+            if (body) headers['Content-Type'] = 'application/json';
+            const r = await fetch(path, {{method: body ? 'POST' : 'GET', headers, body: body && JSON.stringify(body)}});
+            if (!r.ok) throw new Error(path + ' returned ' + r.status);
+            return r.json();
+        }};
+        window.__miniAgentCheck = null;
+        (async () => {{
+            const id = 'dev.mini.agent';
+            const cat = await req('/api/v1/catalog?context=current');
+            if (!cat.some(app => app.packageId === id && app.source === 'local' && app.sha256 === expected))
+                throw new Error('The expected Agent is not in the local catalogue');
+            const providers = await req('/api/v1/models/providers');
+            if (!Array.isArray(providers) || providers.length)
+                throw new Error('The rehearsal Host exposed a model provider');
+            const stage = await req('/api/v1/apps/install', {{
+                source: {{kind:'catalog', from:'local', packageId:id}}, scope:{{kind:'user'}},
+            }});
+            const result = stage.status === 'review'
+                ? await req('/api/v1/apps/install/confirm', {{reviewId:stage.review.id, grants:['storage.kv']}})
+                : stage;
+            if (result.status !== 'installed' || result.app?.id !== id || result.app?.sha256 !== expected)
+                throw new Error('Installed Agent did not match the expected archive');
+            window.__miniAgentCheck = true;
+        }})().catch(error => {{ window.__miniAgentCheck = String(error.message); }});
+        return true;
+    }})()"#
+    );
+    anyhow::ensure!(
+        shell_true(ready, &install).await,
+        "Could not start disposable Agent install"
+    );
+    wait_for("exact Agent install result", || {
+        shell_true(ready, "window.__miniAgentCheck != null")
+    })
+    .await?;
+    let installed = ready.shell_eval("window.__miniAgentCheck").await;
+    anyhow::ensure!(
+        installed.as_deref() == Some("true"),
+        "Disposable Agent install failed: {installed:?}"
+    );
+    // A hidden shell can miss a catalogue refresh while its event stream is suspended. Boot again
+    // from the installed state, without depending on delivery of a live install event.
+    ready
+        .shell_eval("setTimeout(() => location.reload(), 0); true")
+        .await;
+    wait_for("desktop frame after installation", || {
+        shell_true(
+            ready,
+            "window.__miniAgentCheck === undefined && !!document.querySelector('.shell.desktop:not(.setup)')",
+        )
+    })
+    .await?;
+
+    let watch = r##"(() => {
+        window.__miniAgentReady = false;
+        window.__miniAgentMessages = [];
+        const listener = event => {
+            const frame = document.querySelector('iframe[title="Agent"], iframe[title^="Agent · "]');
+            if (frame && event.source === frame.contentWindow && typeof event.data?.type === 'string') {
+                if (window.__miniAgentMessages.length < 20) window.__miniAgentMessages.push(event.data.type);
+                if (event.data.type === 'setTitle' && event.data.subtitle === 'Agent') {
+                    window.__miniAgentReady = true;
+                    window.removeEventListener('message', listener);
+                }
+            }
+        };
+        window.addEventListener('message', listener);
+        return true;
+    })()"##;
+    anyhow::ensure!(
+        shell_true(ready, watch).await,
+        "Could not observe the Agent frame"
+    );
+    const AGENT_FRAME: &str =
+        r#"!!document.querySelector('iframe[title="Agent"], iframe[title^="Agent · "]')"#;
+    const TOGGLE: &str = "window.__MINI_SHELL__.command('toggleAgent')";
+    if shell_true(ready, AGENT_FRAME).await {
+        anyhow::ensure!(
+            shell_true(ready, TOGGLE).await,
+            "The shell did not accept closing the restored Agent pane"
+        );
+        wait_for("restored Agent pane to close", || async {
+            !shell_true(ready, AGENT_FRAME).await
+        })
+        .await?;
+    }
+    anyhow::ensure!(
+        shell_true(ready, TOGGLE).await,
+        "The shell did not accept opening the Agent pane"
+    );
+    if let Err(error) = wait_for("initialized Agent title from its sandboxed iframe", || {
+        shell_true(ready, "window.__miniAgentReady === true")
+    })
+    .await
+    {
+        let state = ready.shell_eval(r#"({
+            frames: [...document.querySelectorAll('iframe')].map(frame => frame.title),
+            messages: window.__miniAgentMessages,
+            alerts: [...document.querySelectorAll('.frame-note[role="alert"], [role="status"]')].map(x => x.textContent?.slice(0, 120)).slice(0, 10),
+            panelButton: !!document.querySelector('[aria-label$="agent panel"]')
+        })"#).await;
+        anyhow::bail!("{error}; disposable shell state: {state:?}");
+    }
     Ok(())
 }
 
