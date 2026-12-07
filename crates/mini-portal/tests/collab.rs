@@ -433,6 +433,12 @@ fn packaged_canvas_workshop_recovers_published_tasks_after_restart() {
     verify_packaged_canvas_workshop_stage("publication");
 }
 
+#[test]
+#[ignore = "requires reusable pinned Canvas host and package fixtures"]
+fn packaged_canvas_workshop_confirms_pending_vote_totals() {
+    verify_packaged_canvas_workshop_stage("open");
+}
+
 fn verify_packaged_canvas_workshop_stage(voting: &str) {
     let p = start();
     let c = crew(&p);

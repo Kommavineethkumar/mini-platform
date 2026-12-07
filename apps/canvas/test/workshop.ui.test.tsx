@@ -748,6 +748,9 @@ describe.skipIf(!packagedWorkshop)("workshops on installed Canvas", () => {
           await a.click(`Vote for: ${baseline}`);
           await vi.waitFor(() => expect(ballotReached).toBe(true));
           expect(a.room.entries().find(e => e.value.kind === "ballot")?.pending).toBe(true);
+          expect(a.text()).toContain("Waiting for Portal to confirm your ballot.");
+          expect(a.text()).not.toContain("teammate voted so far");
+          expect(a.button(`Remove your vote for: ${baseline}`)?.getAttribute("aria-pressed")).toBe("true");
           await a.click("Close voting");
           expect(a.text()).toContain("Wait for Mini to confirm pending ideas or votes before closing.");
           const remote = await device(author);
@@ -758,7 +761,14 @@ describe.skipIf(!packagedWorkshop)("workshops on installed Canvas", () => {
           pauseBallot = undefined;
         }
         const leadBallot = ballotId(session.id, facilitatorId);
-        await vi.waitFor(() => expect(a.room.get(leadBallot)?.pending).not.toBe(true));
+        await vi.waitFor(() => {
+          expect(a.room.get(leadBallot)?.pending).not.toBe(true);
+          expect(a.text()).toContain("1 teammate voted so far");
+        });
+        resumed.resync();
+        await vi.waitFor(() => expect(resumed.text()).toContain("1 teammate voted so far"));
+        expect(leadBallotPosts).toBe(1);
+        expect(authorBallotPosts).toBe(0);
         const original = must(a.room.get(leadBallot), "original counted ballot");
         const revisionPane = await device(lead);
         const changedChoice = must(revisionPane.room.entries().find(e => e.value.kind === "idea" && e.value.text === label), "later choice");
@@ -775,6 +785,8 @@ describe.skipIf(!packagedWorkshop)("workshops on installed Canvas", () => {
             expect(authorBallotPosts).toBe(1);
             expect(ballotReached).toBe(true);
             expect(leadBallotPosts).toBe(2);
+            expect(resumed.text()).toContain("Waiting for Portal to confirm your ballot.");
+            expect(resumed.text()).not.toContain("teammate voted so far");
           });
           await a.click("Close voting");
           await vi.waitFor(() => expect(a.text()).toContain("Mini could not confirm this voting close."));
