@@ -485,9 +485,9 @@
       "fontSize": 1
     },
     "apps/terminal/src/styles.css": {
-      "fontSize": 16,
-      "radius": 5,
-      "spacing": 11,
+      "fontSize": 14,
+      "radius": 4,
+      "spacing": 9,
       "shadow": 2,
       "zIndex": 3
     },
