@@ -23,8 +23,8 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 export const KIT_NEVER_CARRIES = "Never included: sessions and conversations, tab and file paths on this computer, view settings, secrets, commands.";
 
 const Section = ({ title, children }: { title: string; children: preact.ComponentChildren }) => (
-  <section style={{ display: "grid", gap: "6px" }} aria-label={title}>
-    <div style={{ fontSize: "var(--fs-sm)", fontWeight: 600 }}>{title}</div>
+  <section style={{ display: "grid", gap: "var(--sp-15)" }} aria-label={title}>
+    <div style={{ fontSize: "var(--fs-sm)", fontWeight: "var(--fw-semibold)" }}>{title}</div>
     {children}
   </section>
 );
@@ -84,7 +84,7 @@ export function KitPublishDialog() {
       {kit && (
         <>
           <Section title="Included in the kit">
-            <ul style={{ margin: 0, paddingLeft: "18px", display: "grid", gap: "4px" }}>
+            <ul style={{ margin: 0, paddingLeft: "18px", display: "grid", gap: "var(--sp-1)" }}>
               {kit.apps.map((a) => (
                 <li key={a.appId}>
                   <Checkbox checked={optional.has(a.appId)} onChange={(v) => toggleOptional(a.appId, v)} label={`${appName(a.appId)}: teammates may leave it out`} sub={a.required === false ? "Optional" : "Required"} />
@@ -145,14 +145,14 @@ export function KitBrowseDialog() {
         footer={<Button kind="ghost" onClick={close}>Close</Button>}>
         <ErrorNote error={err} />
         {err && <div><Button kind="ghost" onClick={load}>Try again</Button></div>}
-        {!kits && !err && <div role="status" style={{ display: "flex", gap: "8px", alignItems: "center" }}><Spinner /> Loading kits…</div>}
+        {!kits && !err && <div role="status" style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}><Spinner /> Loading kits…</div>}
         {kits && kits.length === 0 && <div role="note">No kits yet. An owner or admin can publish one from the palette: “Publish this workspace as a team kit”.</div>}
         {kits && kits.length > 0 && (
-          <ul aria-label="Team kits" style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: "6px" }}>
+          <ul aria-label="Team kits" style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: "var(--sp-15)" }}>
             {kits.map((k) => (
               <li key={k.name}>
                 <Button kind="ghost" disabled={busy} onClick={() => pick(k.name)} label={`Preview kit ${k.name}, version ${k.version}`}
-                  style={{ width: "100%", justifyContent: "flex-start", textAlign: "left", height: "auto", padding: "8px 10px" }}>
+                  style={{ width: "100%", justifyContent: "flex-start", textAlign: "left", height: "auto", padding: "var(--sp-2) var(--sp-25)" }}>
                   <span style={{ display: "grid" }}>
                     <b>{k.name} <span class="muted">v{k.version}</span></b>
                     <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{k.description || "No description"}{k.publishedBy?.name ? ` · by ${k.publishedBy.name}` : ""}</span>
@@ -181,13 +181,13 @@ export function KitBrowseDialog() {
       footer={<><Button kind="ghost" disabled={busy} onClick={() => { setKit(null); setErr(""); }}>Back</Button><Button kind="primary" disabled={busy || plan.status === "blocked"} onClick={() => void create()}>Create workspace</Button></>}>
       <Field label="New workspace name" value={workspace} onInput={setWorkspace} onEnter={() => plan.status === "ready" && void create()} />
       {plan.status === "blocked" && (
-        <div role="alert" style={{ display: "grid", gap: "4px" }}>
+        <div role="alert" style={{ display: "grid", gap: "var(--sp-1)" }}>
           <b>This kit cannot be applied yet.</b>
           {plan.problems.map((p) => <div key={p}>{p}</div>)}
         </div>
       )}
       <Section title="Apps">
-        <ul style={{ margin: 0, paddingLeft: "18px", display: "grid", gap: "4px" }}>
+        <ul style={{ margin: 0, paddingLeft: "18px", display: "grid", gap: "var(--sp-1)" }}>
           {kit.body.apps.map((a) => {
             const missing = !appById.value.get(a.appId) || appById.value.get(a.appId)?.enabled === false;
             if (a.required !== false) return <li key={a.appId}>{appName(a.appId)}: required{missing ? ", not installed here" : ""}</li>;
@@ -204,7 +204,7 @@ export function KitBrowseDialog() {
       </Section>
       {links.length > 0 && (
         <Section title="Entry links">
-          <ul style={{ margin: 0, paddingLeft: "18px", display: "grid", gap: "4px" }}>
+          <ul style={{ margin: 0, paddingLeft: "18px", display: "grid", gap: "var(--sp-1)" }}>
             {links.map((l) => (
               <li key={l.url}>
                 {l.optional
@@ -271,7 +271,7 @@ export function KitUpdateDialog({ workspace }: { workspace: string }) {
 
   return (
     <Dialog title={title} sub={adoption ? `This workspace was made from version ${adoption.version}.` : undefined} width={560} onClose={close} label={title} footer={footer}>
-      {load.state === "loading" && <div role="status" style={{ display: "flex", gap: "8px", alignItems: "center" }}><Spinner /> Checking for a newer version…</div>}
+      {load.state === "loading" && <div role="status" style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}><Spinner /> Checking for a newer version…</div>}
       {load.state === "error" && <><ErrorNote error={load.message} /><div><Button kind="ghost" onClick={run}>Try again</Button></div></>}
       {load.state === "done" && !update && <div role="status">This workspace was not made from a kit.</div>}
       {update && !live && (
@@ -298,7 +298,7 @@ function UpdateBody({ update, workspace }: { update: KitUpdate; workspace: strin
       <div>Version {latest.version} is available (you have {adoption.version}). Your workspace stays exactly as it is until you adopt it.</div>
       <Section title="What would change">
         {diff && diff.summary.length > 0
-          ? <ul style={{ margin: 0, paddingLeft: "18px", display: "grid", gap: "4px" }}>{diff.summary.map((l) => <li key={l}>{l}</li>)}</ul>
+          ? <ul style={{ margin: 0, paddingLeft: "18px", display: "grid", gap: "var(--sp-1)" }}>{diff.summary.map((l) => <li key={l}>{l}</li>)}</ul>
           : <div>No change to the apps, arrangement or links.</div>}
         {diff?.layout.changed && <div>Arrangement: {diff.layout.from ?? "unknown"} → {diff.layout.to}</div>}
         <div>{activeWorkspaceId.value === workspace ? "The panes on screen are rearranged in place." : "It is rearranged the next time you open it."}</div>
@@ -306,7 +306,7 @@ function UpdateBody({ update, workspace }: { update: KitUpdate; workspace: strin
       {stays.length > 0 && <div role="note">Still left out, as you chose: {stays.join(", ")}.</div>}
       {plan && plan.missingOptional.length > 0 && <div role="note">Not installed here, left out: {names(plan.missingOptional)}.</div>}
       {plan?.status === "blocked" && (
-        <div role="alert" style={{ display: "grid", gap: "4px" }}>
+        <div role="alert" style={{ display: "grid", gap: "var(--sp-1)" }}>
           <b>This update cannot be applied yet.</b>
           {plan.problems.map((p) => <div key={p}>{p}</div>)}
         </div>

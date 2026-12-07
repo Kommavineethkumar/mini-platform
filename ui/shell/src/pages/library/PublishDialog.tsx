@@ -43,7 +43,7 @@ export function PublishDialog(props: { tree: ContextsTree | undefined; initialPa
     const kind = outcome.status === "approved" ? "ok" : outcome.status === "rejected" ? "danger" : "warn";
     return (
       <Dialog title="Publish" width={480} onClose={props.onClose} footer={<Button kind="primary" onClick={props.onClose}>Done</Button>}>
-        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
           <div><Pill kind={kind} dot>{outcome.status === "unknown" ? "Published" : outcome.status[0]!.toUpperCase() + outcome.status.slice(1)}</Pill></div>
           <div style={{ fontSize: "var(--fs-body)" }}>{outcome.text}</div>
           <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Scope: {scope.label}. {outcome.status === "pending" && `Who decides: ${approver.who}`}</div>
@@ -60,10 +60,10 @@ export function PublishDialog(props: { tree: ContextsTree | undefined; initialPa
       <Select label="Portal account" value={account} onChange={(v) => { setAccount(v); setScopeKey("user"); }}
         options={accounts.map((a) => ({ value: a.id, label: `${a.user.email} · ${a.portalUrl.replace(/^https?:\/\//, "")}` }))} />
       <Select label="Who can install it" value={scope.value} onChange={setScopeKey} options={scopes.map((s) => ({ value: s.value, label: s.label }))} hint={scope.hint} />
-      <div style={{ display: "flex", gap: 8, padding: "10px 12px", borderRadius: 10, background: "var(--fill)", fontSize: textPx(12.5) }}>
+      <div style={{ display: "flex", gap: "var(--sp-2)", padding: "var(--sp-25) var(--sp-3)", borderRadius: "var(--r-lg)", background: "var(--fill)", fontSize: textPx(12.5) }}>
         <span style={{ color: "var(--muted)", paddingTop: 1 }}><Icon name={approver.needsApproval && !self ? "clock" : "check"} size={14} /></span>
         <div>
-          <b style={{ fontWeight: 600 }}>{!approver.needsApproval ? "No approval needed." : self ? "You can approve this yourself." : "Needs approval."}</b>{" "}
+          <b style={{ fontWeight: "var(--fw-semibold)" }}>{!approver.needsApproval ? "No approval needed." : self ? "You can approve this yourself." : "Needs approval."}</b>{" "}
           <span class="muted">{!approver.needsApproval ? "It is private to you and available at once." : self ? `It goes live at once. Normally: ${approver.who}` : `Who decides: ${approver.who} It shows as pending until then.`}</span>
         </div>
       </div>

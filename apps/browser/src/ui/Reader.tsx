@@ -29,15 +29,15 @@ export function ReaderControls({ prefs, onChange, onAsk }: { prefs: ReaderPrefs;
     <button type="button" class="swatch" aria-label={label} aria-pressed={prefs.theme === theme} style={{ background: bg }} onClick={() => onChange({ ...prefs, theme })} />
   );
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 12, padding: 8, width: 268 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)", padding: "var(--sp-2)", width: 268 }}>
       <div class="cap">Reader</div>
       <Segmented label="Font" value={prefs.font} onChange={(font) => onChange({ ...prefs, font })} items={[{ value: "sans", label: "Sans" }, { value: "serif", label: "Serif" }, { value: "mono", label: "Mono" }]} />
-      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-        <span style={{ fontSize: 11 }} aria-hidden="true">A</span>
+      <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
+        <span style={{ fontSize: "var(--fs-meta)" }} aria-hidden="true">A</span>
         <input class="rng" type="range" min={14} max={28} step={1} value={prefs.size} aria-label="Text size" onInput={(e) => onChange({ ...prefs, size: Number((e.target as HTMLInputElement).value) })} />
         <span style={{ fontSize: 17 }} aria-hidden="true">A</span>
       </div>
-      <div style={{ display: "flex", gap: 10 }}>{sw("light", "#ffffff", "Light")}{sw("sepia", "#f4ecd8", "Sepia")}{sw("dark", "#17171a", "Dark")}</div>
+      <div style={{ display: "flex", gap: "var(--sp-25)" }}>{sw("light", "#ffffff", "Light")}{sw("sepia", "#f4ecd8", "Sepia")}{sw("dark", "#17171a", "Dark")}</div>
       <Button size="sm" icon="agent" onClick={onAsk}>Ask the agent about this article</Button>
     </div>
   );

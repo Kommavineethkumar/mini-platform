@@ -76,7 +76,7 @@ function ScopedInbox({ s, org }: { s: Session; org: string }) {
       sub="Mentions of you, and tasks assigned to you or your bots, across your organisation."
     >
       {room && (
-        <div style={{ display: "flex", gap: 8, marginBottom: 12 }}>
+        <div style={{ display: "flex", gap: "var(--sp-2)", marginBottom: "var(--sp-3)" }}>
           <CollabStatusPill
             scope={room.scope}
             peers={state.peers}
@@ -167,7 +167,7 @@ function ExternalReviewLine({ review, onRefreshed }: { review: NonNullable<OrgNo
   const [busy, setBusy] = useState(false);
   const color = w.tone === "ok" ? "var(--ok, #1a7f37)" : w.tone === "warn" ? "var(--warn, #9a6700)" : "var(--muted, #6e7781)";
   return (
-    <section class="muted" style={{ marginTop: 4, fontSize: 13 }} aria-label="Linked external review">
+    <section class="muted" style={{ marginTop: "var(--sp-1)", fontSize: "var(--fs-body)" }} aria-label="Linked external review">
       <div>
         {w.label} · {w.upstream} ·{" "}
         {w.href ? <a href={w.href} target="_blank" rel="noopener noreferrer">{w.open} ↗</a> : <span>{w.open}</span>}

@@ -969,7 +969,7 @@ export function App() {
               {tag && <button type="button" class="chip tag-clear" onClick={() => setTag(null)}><Icon name="x" size={10} /> Clear filter</button>}
             </div>
           )}
-          {error && <div class="pad"><ErrorNote error={error} /><div style={{ marginTop: 8 }}><Button size="sm" icon="refresh" onClick={() => { setError(null); void load(); void loadTrash(inTrash); }}>Try again</Button></div></div>}
+          {error && <div class="pad"><ErrorNote error={error} /><div style={{ marginTop: "var(--sp-2)" }}><Button size="sm" icon="refresh" onClick={() => { setError(null); void load(); void loadTrash(inTrash); }}>Try again</Button></div></div>}
           <div class="scroll" data-mini-region="note-list/items" data-mini-region-label="Notes">
             {shown === null || notes === null ? (
               <div class="skel" aria-busy="true" aria-label="Loading notes">{[0, 1, 2, 3].map((i) => <div key={i}><Skeleton width={i % 2 ? "70%" : "55%"} height={11} /><div style={{ height: 6 }} /><Skeleton height={9} /></div>)}</div>

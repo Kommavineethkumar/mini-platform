@@ -43,7 +43,7 @@ function Menu({ children, onClose, label, align = "left", width = 280, below }: 
   return (
     <>
       <div onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 34 }} />
-      <div ref={ref} role="menu" aria-label={label} style={{ position: "absolute", [below ? "top" : "bottom"]: "calc(100% + 6px)", [align]: 0, width, maxHeight: 360, overflow: "auto", borderRadius: 12, background: "var(--pop)", boxShadow: "var(--pop-shadow)", padding: 6, zIndex: 35, display: "flex", flexDirection: "column", gap: 2 }}>
+      <div ref={ref} role="menu" aria-label={label} style={{ position: "absolute", [below ? "top" : "bottom"]: "calc(100% + 6px)", [align]: 0, width, maxHeight: 360, overflow: "auto", borderRadius: "var(--r-xl)", background: "var(--pop)", boxShadow: "var(--pop-shadow)", padding: "var(--sp-15)", zIndex: 35, display: "flex", flexDirection: "column", gap: "var(--sp-05)" }}>
         {children}
       </div>
     </>
@@ -72,7 +72,7 @@ function ModePicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean 
               <span class="s">{MODE_INFO[m].sub}</span>
             </button>
           ))}
-          <div class="s muted" style={{ fontSize: 11.5, padding: "6px 8px" }}>Mini's agent mode setting and your rules decide what is enforced.</div>
+          <div class="s muted" style={{ fontSize: 11.5, padding: "var(--sp-15) var(--sp-2)" }}>Mini's agent mode setting and your rules decide what is enforced.</div>
         </Menu>
       )}
     </span>
@@ -171,9 +171,9 @@ function ModelPicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean
       {open && (
         <Pop label="Model and effort" onClose={() => setOpen(false)} width={300}>
           <ModelEffortSelector models={options} model={s.model} onModelChange={(id) => c.setModel(id)} effort={effort} onEffortChange={(e) => c.setEffort(e)} label="Model and effort" />
-          {!s.models.length && <div class="muted" style={{ fontSize: 12.5, padding: "2px 4px" }}>No models yet. Effort applies once you add one.</div>}
-          <div class="s muted" style={{ fontSize: 11.5, padding: "2px 4px", lineHeight: 1.45 }}>{info.sub} Models without reasoning ignore effort; reasoning shows collapsed in the thread.</div>
-          <div style={{ height: 1, background: "var(--hair)", margin: "2px 0" }} />
+          {!s.models.length && <div class="muted" style={{ fontSize: 12.5, padding: "var(--sp-05) var(--sp-1)" }}>No models yet. Effort applies once you add one.</div>}
+          <div class="s muted" style={{ fontSize: 11.5, padding: "var(--sp-05) var(--sp-1)", lineHeight: 1.45 }}>{info.sub} Models without reasoning ignore effort; reasoning shows collapsed in the thread.</div>
+          <div style={{ height: 1, background: "var(--hair)", margin: "var(--sp-05) 0" }} />
           <button type="button" class="mrow" onClick={() => { setOpen(false); openModelSettings(c); }}>
             <span class="l"><Icon name="gear" size={13} />Model settings…</span>
           </button>
@@ -207,7 +207,7 @@ export function BudgetCard({ c, s }: { c: Controller; s: UiState }) {
       <div style={{ flex: 1, minWidth: 0 }}>
         <div class="q">This run has used {kTokens(q.used)} tokens</div>
         <div class="sub">Its budget is {kTokens(q.limit)}. Continue for another {kTokens(Math.max(1, c.budgetStep()))}, or stop here and keep what it found.</div>
-        <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+        <div style={{ display: "flex", gap: "var(--sp-2)", marginTop: "var(--sp-2)" }}>
           <Button size="sm" kind="primary" onClick={() => c.answerBudget("continue")}>Continue</Button>
           <Button size="sm" onClick={() => c.answerBudget("stop")}>Stop</Button>
         </div>
@@ -233,7 +233,7 @@ function SlashMenu({ items, active, onPick }: { items: SlashSuggestion[]; active
             <div class="menu-head" aria-hidden="true">{title}</div>
             {rows.map((it) => (
               <button type="button" role="option" aria-selected={items.indexOf(it) === active} class="mrow" onMouseDown={(e) => { e.preventDefault(); onPick(it.name); }}>
-                <span class="l"><Icon name={SLASH_ICON[it.kind]} size={12} />/{it.name}{it.argumentHint && <span class="muted" style={{ fontWeight: 400 }}>{it.argumentHint}</span>}</span>
+                <span class="l"><Icon name={SLASH_ICON[it.kind]} size={12} />/{it.name}{it.argumentHint && <span class="muted" style={{ fontWeight: "var(--fw-regular)" }}>{it.argumentHint}</span>}</span>
                 {it.description && <span class="s">{it.description}</span>}
               </button>
             ))}
@@ -304,7 +304,7 @@ export function InteractionModeSeg({ c, s }: { c: Controller; s: UiState }) {
     requestAnimationFrame(() => box.querySelector<HTMLElement>('[aria-checked="true"]')?.focus());
   };
   return (
-    <div class="ag-imode-seg" role="radiogroup" aria-label="Interaction mode" onKeyDown={move} style={{ display: "inline-flex", gap: 2, flex: "none" }}>
+    <div class="ag-imode-seg" role="radiogroup" aria-label="Interaction mode" onKeyDown={move} style={{ display: "inline-flex", gap: "var(--sp-05)", flex: "none" }}>
       {INTERACTION_MODES.map((m) => (
         <button type="button" role="radio" aria-checked={cur === m} tabIndex={cur === m ? 0 : -1} class="pick" title={`${IMODE_INFO[m].label}: ${IMODE_INFO[m].sub}`}
           style={cur === m ? { background: "var(--agent-wash)", color: "var(--agent-ink)" } : undefined} onClick={() => c.setInteractionMode(m)}>
@@ -329,7 +329,7 @@ function AttachPicker({ c, s, sources, onPickImages, onInsert, hero }: { c: Cont
         <Menu label="Add context" onClose={() => { setOpen(false); setAskPath(null); }} width={260} below={hero}>
           <div class="menu-head">Add context</div>
           {askPath ? (
-            <form style={{ display: "flex", gap: 6, padding: 6 }} onSubmit={(e) => { e.preventDefault(); if (path.trim()) { void c.attach(askPath, path.trim()); setOpen(false); setAskPath(null); setPath(""); } }}>
+            <form style={{ display: "flex", gap: "var(--sp-15)", padding: "var(--sp-15)" }} onSubmit={(e) => { e.preventDefault(); if (path.trim()) { void c.attach(askPath, path.trim()); setOpen(false); setAskPath(null); setPath(""); } }}>
               <input class="inp" aria-label="File path" placeholder="~/project/README.md" value={path} onInput={(e) => setPath((e.target as HTMLInputElement).value)} autoFocus />
               <Button type="submit" size="sm" kind="primary">Add</Button>
             </form>
@@ -458,7 +458,7 @@ export function Queue({ c, s }: { c: Controller; s: UiState }) {
   ) : null;
   if (!st.queue.length && !note && !cancel) return null;
   return (
-    <div class="ag-queue-tray" role="group" aria-label={st.queue.length ? `${st.queue.length} queued message${st.queue.length === 1 ? "" : "s"}` : "Run status"} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+    <div class="ag-queue-tray" role="group" aria-label={st.queue.length ? `${st.queue.length} queued message${st.queue.length === 1 ? "" : "s"}` : "Run status"} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
       {note}
       {cancel}
       {st.queue.map((q, i) => {
@@ -893,7 +893,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   }
   return (
     <div class={`composer-wrap${hero ? " hero" : ""}`} data-mini-region="composer" data-mini-region-label="Message box">
-      {(s.schedules ?? []).some(schedule => schedule.chatId === convId) && <section aria-label="Schedules" style={{ padding: 8 }}>
+      {(s.schedules ?? []).some(schedule => schedule.chatId === convId) && <section aria-label="Schedules" style={{ padding: "var(--sp-2)" }}>
         <small>Schedules</small>
         {(s.schedules ?? []).filter(schedule => schedule.chatId === convId).map(schedule => <div key={schedule.id}>
           <span title={schedule.id}>{schedule.id} · {schedule.expression} · {schedule.prompt} · {schedule.enabled ? new Date(schedule.nextRunAt).toLocaleString() : "Paused"} {schedule.lastStatus ? `· ${schedule.lastStatus}` : ""}</span>
@@ -982,7 +982,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
           />
           <input ref={picker} type="file" accept={IMAGE_ACCEPT} multiple hidden aria-hidden="true" tabIndex={-1} class="visually-hidden" data-image-picker
             onChange={(e) => { const el = e.currentTarget; takeImages(imageFiles({ files: el.files }), "Image"); el.value = ""; }} />
-          <div class="bar" style={{ flexWrap: "wrap", rowGap: 4 }} data-mini-region="composer/toolbar" data-mini-region-label="Message box toolbar">
+          <div class="bar" style={{ flexWrap: "wrap", rowGap: "var(--sp-1)" }} data-mini-region="composer/toolbar" data-mini-region-label="Message box toolbar">
             {!compact && !hero && <AttachPicker c={c} s={s} sources={sources} onPickImages={pickImages} onInsert={insert} />}
             {!compact && <InteractionModeSeg c={c} s={s} />}
             <ModePicker c={c} s={s} hero={!!hero} />

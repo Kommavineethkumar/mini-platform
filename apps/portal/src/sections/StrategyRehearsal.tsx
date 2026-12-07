@@ -39,7 +39,7 @@ export function StrategyRehearsal({ onClose }: { onClose: () => void }) {
   };
   return <Dialog title="Agent strategy rehearsal" sub="Open an offline rehearsal file to compare fixture results. Nothing is sent, saved to Portal, or promoted." width={700}
     onClose={onClose} footer={<Button onClick={onClose}>Close</Button>}>
-    <label style={{ display: "grid", gap: 6 }}>
+    <label style={{ display: "grid", gap: "var(--sp-15)" }}>
       Rehearsal JSON file
       <input type="file" accept=".json,application/json" onChange={(e) => {
         const file = e.currentTarget.files?.item(0);
@@ -77,7 +77,7 @@ export function StrategyRehearsal({ onClose }: { onClose: () => void }) {
           </div>)}
         </dl>
       </section>
-      {report.rows.map(r => <section key={r.id} aria-label={`${r.team}: ${r.title}`} style={{ borderTop: "1px solid var(--hair)", marginTop: 10, paddingTop: 6 }}>
+      {report.rows.map(r => <section key={r.id} aria-label={`${r.team}: ${r.title}`} style={{ borderTop: "1px solid var(--hair)", marginTop: "var(--sp-25)", paddingTop: "var(--sp-15)" }}>
         <h3>{r.team}: {r.title}</h3>
         <dl>
           {(["current", "candidate"] as const).map(lane => {

@@ -24,7 +24,7 @@ export function MyRequests() {
         <Async res={subs} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="upload" title="No submissions" sub="Apps you publish to a project, workspace or the organisation wait here for an approver." />}>
           {(rows) => (
             <Table rows={rows} columns={[
-              { key: "app", title: "App", render: (l) => <b style={{ fontWeight: 600 }}>{l.name ?? nameOf(l.packageId)}</b> },
+              { key: "app", title: "App", render: (l) => <b style={{ fontWeight: "var(--fw-semibold)" }}>{l.name ?? nameOf(l.packageId)}</b> },
               { key: "v", title: "Version", width: 90, render: (l) => <span class="mono">{l.version}</span> },
               { key: "scope", title: "For", render: (l) => scopeLabel(s, l.scopeKind, l.scopeId) },
               { key: "status", title: "Status", width: 120, render: (l) => <StatusPill status={l.status} /> },
@@ -43,7 +43,7 @@ export function MyRequests() {
         <Async res={agent} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="agent" title="No agent requests" sub="When your agent needs an admin's approval, the request is routed there and shows up here." />}>
           {(rows) => (
             <Table rows={rows} columns={[
-              { key: "what", title: "Request", render: (r) => <b style={{ fontWeight: 600 }}>{r.summary}</b> },
+              { key: "what", title: "Request", render: (r) => <b style={{ fontWeight: "var(--fw-semibold)" }}>{r.summary}</b> },
               { key: "risk", title: "Risk", width: 90, render: (r) => <RiskPill risk={r.risk} /> },
               { key: "status", title: "Status", width: 120, render: (r) => r.status === "pending" ? <Pill kind="warn" dot>Waiting</Pill> : <StatusPill status={r.status} /> },
               { key: "note", title: "Note from admin", render: (r) => <span class="muted">{r.note ?? ""}</span> },

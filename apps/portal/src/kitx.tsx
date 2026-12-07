@@ -28,7 +28,7 @@ export function ToastHost() {
   const [, tick] = useState(0);
   useEffect(() => { const f = () => tick((n) => n + 1); toastSubs.add(f); return () => { toastSubs.delete(f); }; }, []);
   return (
-    <div aria-live="polite" style={{ position: "fixed", left: 0, right: 0, bottom: 18, display: "flex", flexDirection: "column", alignItems: "center", gap: 8, zIndex: 60, pointerEvents: "none" }}>
+    <div aria-live="polite" style={{ position: "fixed", left: 0, right: 0, bottom: 18, display: "flex", flexDirection: "column", alignItems: "center", gap: "var(--sp-2)", zIndex: 60, pointerEvents: "none" }}>
       {toasts.map((t) => <div key={t.id} style={{ pointerEvents: "auto" }}><Toast text={t.text} icon={t.icon} action={t.undo ? t.undo.label : "Dismiss"} onAction={() => { toasts = toasts.filter((x) => x.id !== t.id); emitToasts(); if (t.undo) void t.undo.run(); }} /></div>)}
     </div>
   );
@@ -58,7 +58,7 @@ export function ConfirmHost() {
   return (
     <Dialog title={r.title} width={440} onClose={() => done(false)}
       footer={<><Button onClick={() => done(false)}>Cancel</Button><Button kind={r.danger ? "danger" : "primary"} onClick={() => done(true)}>{r.confirmLabel}</Button></>}>
-      <div class="muted" style={{ fontSize: 13 }}>{r.body}</div>
+      <div class="muted" style={{ fontSize: "var(--fs-body)" }}>{r.body}</div>
     </Dialog>
   );
 }
@@ -116,7 +116,7 @@ export function Async<T>({ res, children, isEmpty, empty, rows = 4 }: { res: Res
   if (res.data === undefined) return <LoadingRows rows={rows} />;
   return (
     <>
-      {res.error && <div style={{ marginBottom: 10 }}><ErrorState error={res.error} onRetry={res.reload} /></div>}
+      {res.error && <div style={{ marginBottom: "var(--sp-25)" }}><ErrorState error={res.error} onRetry={res.reload} /></div>}
       {isEmpty?.(res.data) && empty ? empty : children(res.data)}
     </>
   );
@@ -124,7 +124,7 @@ export function Async<T>({ res, children, isEmpty, empty, rows = 4 }: { res: Res
 
 export function LoadingRows({ rows = 4 }: { rows?: number }) {
   return (
-    <div role="status" aria-label="Loading" style={{ display: "flex", flexDirection: "column", gap: 14, padding: "6px 2px" }}>
+    <div role="status" aria-label="Loading" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)", padding: "var(--sp-15) var(--sp-05)" }}>
       {Array.from({ length: rows }, (_, i) => <div key={i} style={{ display: "flex", flexDirection: "column", gap: 7 }}><Skeleton width={`${62 - (i % 3) * 14}%`} height={11} /><Skeleton width={`${38 + (i % 2) * 12}%`} height={9} /></div>)}
     </div>
   );
@@ -133,7 +133,7 @@ export function LoadingRows({ rows = 4 }: { rows?: number }) {
 export function ErrorState({ error, onRetry }: { error: PortalError | string; onRetry?: () => void }) {
   const e = typeof error === "string" ? { message: error, code: "" } : error;
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+    <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)" }}>
       <div style={{ flex: 1 }}><ErrorNote error={plainText(e.message)} /></div>
       {onRetry && <Button size="sm" onClick={() => onRetry()}>Try again</Button>}
     </div>
@@ -195,11 +195,11 @@ export function CopyButton({ text, label = "Copy" }: { text: string; label?: str
 /** A person's initials on a colour whose text clears 4.5:1 (the kit's own avatar does not; see ./avatar). */
 export function Avatar({ name, size = 24 }: { name: string; size?: number }) {
   const { bg, fg } = avatarLook(name);
-  return <span aria-hidden="true" style={{ width: size, height: size, flex: "none", borderRadius: "50%", background: bg, color: fg, fontSize: Math.round(size * 0.42), fontWeight: 600, display: "inline-flex", alignItems: "center", justifyContent: "center" }}>{initialsOf(name)}</span>;
+  return <span aria-hidden="true" style={{ width: size, height: size, flex: "none", borderRadius: "var(--r-round)", background: bg, color: fg, fontSize: Math.round(size * 0.42), fontWeight: "var(--fw-semibold)", display: "inline-flex", alignItems: "center", justifyContent: "center" }}>{initialsOf(name)}</span>;
 }
 
 export function Who({ name, sub, size = 24 }: { name: string; sub?: ComponentChildren; size?: number }) {
-  return <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}><Avatar name={name} size={size} /><span style={{ lineHeight: 1.25 }}>{name}{sub && <span class="muted" style={{ fontSize: textPx(11.5), display: "block", lineHeight: 1.2 }}>{sub}</span>}</span></span>;
+  return <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-2)" }}><Avatar name={name} size={size} /><span style={{ lineHeight: 1.25 }}>{name}{sub && <span class="muted" style={{ fontSize: textPx(11.5), display: "block", lineHeight: 1.2 }}>{sub}</span>}</span></span>;
 }
 
 export function StatusPill({ status }: { status: string }) {
@@ -217,7 +217,7 @@ export function RiskPill({ risk }: { risk: string }) {
 }
 
 export function Note({ children, icon = "info" }: { children?: ComponentChildren; icon?: string }) {
-  return <div style={{ display: "flex", gap: 8, alignItems: "flex-start", padding: "9px 12px", borderRadius: 10, background: "var(--wash)", color: "var(--muted)", fontSize: 12.5 }}><Icon name={icon} size={14} /><div style={{ flex: 1 }}>{children}</div></div>;
+  return <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", padding: "9px var(--sp-3)", borderRadius: "var(--r-lg)", background: "var(--wash)", color: "var(--muted)", fontSize: 12.5 }}><Icon name={icon} size={14} /><div style={{ flex: 1 }}>{children}</div></div>;
 }
 
 type PageHeadProps = Parameters<typeof KitPageHead>[0];

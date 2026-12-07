@@ -113,7 +113,7 @@ export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDel
         <Select<Category> label="Category" value={category} onChange={setCategory} options={[{ value: "notes", label: "Notes" }, { value: "browser", label: "Browser" }, { value: "developer", label: "Developer" }, { value: "team", label: "Team" }, { value: "other", label: "Other" }]} />
         <div>
           <div class="lbl">Icon</div>
-          <div style={{ display: "flex", gap: 2, flexWrap: "wrap" }} role="radiogroup" aria-label="Icon">
+          <div style={{ display: "flex", gap: "var(--sp-05)", flexWrap: "wrap" }} role="radiogroup" aria-label="Icon">
             {ICONS.map((n) => <IconButton key={n} icon={n} label={`Icon ${n}`} active={icon === n} onClick={() => setIcon(n)} />)}
           </div>
         </div>
@@ -128,7 +128,7 @@ export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDel
         <div style={{ display: "flex", alignItems: "center" }}><span class="cap" style={{ flex: 1 }}>Inputs</span><Button size="sm" icon="plus" onClick={() => setInputs((c) => [...c, { name: `input${c.length + 1}`, label: "", type: "text" }])} disabled={inputs.length >= 8}>Add input</Button></div>
         {inputs.length === 0 && <div class="rc-sub">No inputs: it runs as is.</div>}
         {inputs.map((i, n) => (
-          <div key={n} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <div key={n} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
             <div class="rc-edit-row">
               <Field label="Name" value={i.name} onInput={(v) => setInput(n, { name: v })} mono />
               <Field label="Label" value={i.label} onInput={(v) => setInput(n, { label: v })} />
@@ -146,8 +146,8 @@ export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDel
         <div class="rc-sub">Deselecting an action covered by a pattern limits that pattern to the currently known actions.</div>
         <div class="rc-checks">
           {byApp.map(([app, list]) => (
-            <div key={app} style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-              <div class="rc-sub" style={{ display: "flex", gap: 6, alignItems: "center" }}><Icon name={appInfo(app).icon} size={12} />{list[0]?.appName ?? appInfo(app).name}</div>
+            <div key={app} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
+              <div class="rc-sub" style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}><Icon name={appInfo(app).icon} size={12} />{list[0]?.appName ?? appInfo(app).name}</div>
               {list.map((a) => <Checkbox key={a.id} checked={allowed(picked, a.id)} label={a.title} sub={`${a.id} · ${a.sideEffect}`} onChange={(v) => setPicked((c) => setAllowedAction(c, a.id, v, [...actions.map((x) => x.id), own.id, ...steps.map((x) => x.action)]))} />)}
             </div>
           ))}
@@ -159,10 +159,10 @@ export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDel
         <div style={{ display: "flex", alignItems: "center" }}><span class="cap" style={{ flex: 1 }}>Steps (run first, in order)</span><Button size="sm" icon="agent" onClick={() => setSteps((c) => [...c, { action: BOT_TRIGGER, label: "", input: "{}", bot: { botId: "", botTitle: "", event: STEP_EVENT, send: [], extra: {} } }])} disabled={steps.length >= 10}>Add Bot trigger</Button><Button size="sm" icon="plus" onClick={() => setSteps((c) => [...c, { action: stepActions[0] ?? "", label: "", input: "{}" }])} disabled={!stepActions.length || steps.length >= 10}>Add step</Button></div>
         {steps.length === 0 && <div class="rc-sub">{stepActions.length ? "No steps: the agent does everything." : "Pick actions above to add steps."}</div>}
         {steps.map((s, n) => s.bot ? (
-          <div key={n} style={{ display: "flex", flexDirection: "column", gap: 6 }} role="group" aria-label={`Step ${n + 1}: trigger a Bot`}>
+          <div key={n} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)" }} role="group" aria-label={`Step ${n + 1}: trigger a Bot`}>
             <div class="rc-step-row">
               <BotPicker label={`Step ${n + 1}: Bot to trigger`} value={s.bot.botId} savedTitle={s.bot.botTitle} onChange={(id, title) => setBot(n, { botId: id, botTitle: title })} />
-              <div style={{ paddingTop: 20 }}><IconButton icon="trash" label={`Remove step ${n + 1}`} onClick={() => setSteps((c) => c.filter((_, j) => j !== n))} /></div>
+              <div style={{ paddingTop: "var(--sp-5)" }}><IconButton icon="trash" label={`Remove step ${n + 1}`} onClick={() => setSteps((c) => c.filter((_, j) => j !== n))} /></div>
             </div>
             <Field label="Event" value={s.bot.event} onInput={(v) => setBot(n, { event: v })} placeholder={STEP_EVENT} mono />
             <Field label="Label" value={s.label} onInput={(v) => setStep(n, { label: v })} placeholder="Optional" />
@@ -170,10 +170,10 @@ export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDel
             {inputs.map((i) => <Checkbox key={i.name} checked={s.bot!.send.includes(i.name)} label={i.label || i.name} sub={`{{${i.name}}}`} onChange={(v) => setBot(n, { send: v ? [...new Set([...s.bot!.send, i.name])] : s.bot!.send.filter((x) => x !== i.name) })} />)}
           </div>
         ) : (
-          <div key={n} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <div key={n} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
             <div class="rc-step-row">
               <Select label={`Step ${n + 1}`} value={s.action} onChange={(v) => setStep(n, { action: v })} options={[...new Set([...stepActions, s.action])].filter(Boolean).map((a) => ({ value: a, label: a }))} />
-              <div style={{ paddingTop: 20 }}><IconButton icon="trash" label={`Remove step ${n + 1}`} onClick={() => setSteps((c) => c.filter((_, j) => j !== n))} /></div>
+              <div style={{ paddingTop: "var(--sp-5)" }}><IconButton icon="trash" label={`Remove step ${n + 1}`} onClick={() => setSteps((c) => c.filter((_, j) => j !== n))} /></div>
             </div>
             <Field label="Label" value={s.label} onInput={(v) => setStep(n, { label: v })} placeholder="Optional" />
             <TextArea label="Input (JSON, templates allowed)" value={s.input} onInput={(v) => setStep(n, { input: v })} rows={3} mono />

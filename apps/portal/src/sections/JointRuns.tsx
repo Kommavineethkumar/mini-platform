@@ -40,7 +40,7 @@ function JointRunsView({ account, person, org }: { account: string; person: stri
       {starting && <Propose account={account} workspaces={wsRes.data ?? []} canSend={proposal.ready && !proposal.pending && !proposal.busy}
         onSubmit={async body => { if (await proposal.send(body)) { setStarting(false); void res.reload(); } }} onCancel={() => setStarting(false)} />}
       <Async res={res} rows={3} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="layers" title="No joint runs" sub="Only the teams involved in a run see it." />}>
-        {(list) => <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>{list.map((r) => <Run key={JSON.stringify([r.id, r.roles.sponsor, r.roles.requester])} account={account} person={person} org={org} r={r} onChanged={() => void res.reload()} />)}</div>}
+        {(list) => <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>{list.map((r) => <Run key={JSON.stringify([r.id, r.roles.sponsor, r.roles.requester])} account={account} person={person} org={org} r={r} onChanged={() => void res.reload()} />)}</div>}
       </Async>
     </Page>
   );
@@ -74,7 +74,7 @@ function Propose({ account, workspaces, canSend, onSubmit, onCancel }: {
   };
   return (
     <Card>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: 14 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: "var(--sp-35)" }}>
         <Select label="Requesting workspace" value={requesting} options={options} onChange={value => {
           setRequesting(value); set("workOrderId")("");
         }} />
@@ -95,7 +95,7 @@ function Propose({ account, workspaces, canSend, onSubmit, onCancel }: {
         <p>No accepted work orders sent by this workspace.</p>}
       {show && (err("requesting") || err("workOrderId") || err("sponsorId")) && <Note icon="warn">{err("requesting") ?? err("workOrderId") ?? err("sponsorId")}</Note>}
       <Note icon="info">Only amounts and references go in. Prompts and customer inputs stay out of the receipt.</Note>
-      <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+      <div style={{ display: "flex", gap: "var(--sp-2)", justifyContent: "flex-end" }}>
         <Button onClick={onCancel}>Cancel</Button>
         <Button kind="primary" disabled={!canSend || !selected} onClick={submit}>Propose</Button>
       </div>
@@ -113,7 +113,7 @@ function Run({ account, person, org, r, onChanged }: { account: string; person: 
   const st = r.statement;
   return (
     <Card>
-      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap" }}>
         <strong style={{ flex: 1 }}>{r.workOrder.id}</strong>
         <Pill kind={r.state === "approved" || r.state === "reconciled" ? "ok" : r.state === "proposed" ? "warn" : "neutral"} dot>{stateLabel(r.state)}</Pill>
       </div>
@@ -165,7 +165,7 @@ function Run({ account, person, org, r, onChanged }: { account: string; person: 
           ))}
         </ul>
       )}
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
+      <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap", justifyContent: "flex-end" }}>
         {can.decline && <Field label="" placeholder="Reason (optional)" value={note} onInput={setNote} />}
         {can.decline && <Button disabled={busy} onClick={() => void wrap(() => run({ done: "Declined. Nobody else pays instead." }, () => api.declineJointRun(account, org, r.id, note), onChanged))}>Decline</Button>}
         {can.approve && <Button kind="primary" disabled={busy || approval.busy || !approval.ready || !!approval.pending || r.capacity?.fits === false} onClick={() => void approval.submit(r).then(ok => { if (ok) onChanged(); })}>Approve and reserve</Button>}

@@ -20,8 +20,8 @@ export function AccessReviews({ org }: { org: string }) {
   if (res.data === null) return <Note icon="info">This portal version does not run access reviews yet. Ask your operator to update it.</Note>;
   const list = [...(res.data ?? [])].sort((a, b) => Number(a.status === "closed") - Number(b.status === "closed") || b.createdAt - a.createdAt);
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap" }}>
         <span class="muted" style={{ flex: 1, fontSize: "var(--fs-sm)", minWidth: 200 }}>Confirm, at least every quarter, that everyone who can reach your data still needs to. Each decision needs a reason for the audit log.</span>
         {scopes.length > 0 && <Button kind="primary" icon="shield" onClick={() => setStarting(true)}>Start access review</Button>}
       </div>
@@ -35,7 +35,7 @@ export function AccessReviews({ org }: { org: string }) {
                 <li key={r.id} class="portal-row">
                   <button type="button" class="portal-rowbtn" onClick={() => setOpenId(r.id)}>
                     <span style={{ flex: 1, minWidth: 0 }}>
-                      <span class="ell" style={{ display: "block", fontWeight: 600 }}>{r.title || reviewScopeLabel(r, s.org)}</span>
+                      <span class="ell" style={{ display: "block", fontWeight: "var(--fw-semibold)" }}>{r.title || reviewScopeLabel(r, s.org)}</span>
                       <span class="muted ell" style={{ display: "block", fontSize: "var(--fs-meta)" }}>
                         {reviewScopeLabel(r, s.org)} · started {ago(r.createdAt)}{r.createdBy?.name ? ` by ${r.createdBy.name}` : ""}{r.dueAt && r.status !== "closed" ? ` · due ${fmtDate(r.dueAt)}` : ""}
                       </span>
@@ -112,7 +112,7 @@ function ReviewSheet({ id, onClose, onChanged }: { id: string; onClose: () => vo
             <div role="img" aria-label={`${p.decided} of ${p.total} decided: ${p.keep} keep, ${p.remove} remove`}>
               <SegBar height={6} parts={[[p.keep, "var(--ok)"], [p.remove, "var(--danger)"], [p.left, "var(--fill2)"]]} />
             </div>
-            <div class="muted num" style={{ fontSize: "var(--fs-meta)", display: "flex", gap: 10 }} aria-hidden="true">
+            <div class="muted num" style={{ fontSize: "var(--fs-meta)", display: "flex", gap: "var(--sp-25)" }} aria-hidden="true">
               <span>{p.keep} keep</span><span>{p.remove} remove</span><span style={{ marginLeft: "auto" }}>{p.decided} of {p.total} decided</span>
             </div>
           </div>
@@ -125,17 +125,17 @@ function ReviewSheet({ id, onClose, onChanged }: { id: string; onClose: () => vo
           {shown.length === 0 ? <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{items.length ? "Everyone here has a decision." : "Nobody has access in this scope."}</div> : (
             <ul class="portal-list" aria-label="People in this review">
               {shown.map((i) => (
-                <li key={i.userId} class="portal-row" style={{ alignItems: "flex-start", flexWrap: "wrap", padding: "8px 0" }}>
-                  <div style={{ flex: "1 1 200px", minWidth: 0, display: "flex", flexDirection: "column", gap: 4 }}>
+                <li key={i.userId} class="portal-row" style={{ alignItems: "flex-start", flexWrap: "wrap", padding: "var(--sp-2) 0" }}>
+                  <div style={{ flex: "1 1 200px", minWidth: 0, display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
                     <Who name={i.name || i.email} sub={`${i.email} · ${ROLE_LABEL[i.role as OrgRole] ?? i.role}`} />
                     {i.decision && (
-                      <span class="muted" style={{ fontSize: "var(--fs-meta)", paddingLeft: 32 }}>
+                      <span class="muted" style={{ fontSize: "var(--fs-meta)", paddingLeft: "var(--sp-8)" }}>
                         <Pill kind={i.decision === "keep" ? "ok" : "danger"}>{i.decision === "keep" ? "Keep" : "Remove"}</Pill> {i.note}{i.decidedBy?.name ? ` · ${i.decidedBy.name}` : ""}
                       </span>
                     )}
                   </div>
                   {open && (
-                    <span style={{ display: "inline-flex", gap: 4, flex: "none" }}>
+                    <span style={{ display: "inline-flex", gap: "var(--sp-1)", flex: "none" }}>
                       <Button size="sm" kind={i.decision === "keep" ? "primary" : undefined} onClick={() => setDeciding({ item: i, decision: "keep" })} label={`Keep ${i.name || i.email}${i.decision === "keep" ? " (chosen)" : ""}`}>Keep</Button>
                       <Button size="sm" kind={i.decision === "remove" ? "danger" : undefined} onClick={() => setDeciding({ item: i, decision: "remove" })} label={`Remove ${i.name || i.email}${i.decision === "remove" ? " (chosen)" : ""}`}>Remove</Button>
                     </span>
@@ -166,7 +166,7 @@ function DecideDialog({ review, item, decision, onClose, onDone }: { review: Acc
     <Dialog title={decision === "keep" ? `Keep ${who}?` : `Remove ${who}?`} sub={decision === "remove" ? "They lose access when the review is closed, not now." : undefined} width={440} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><Button kind={decision === "remove" ? "danger" : "primary"} disabled={busy} onClick={save}>{decision === "keep" ? "Record keep" : "Record removal"}</Button></>}>
       <TextArea label="Reason" rows={3} value={note} onInput={setNote} placeholder={decision === "keep" ? "For example: on the support rota" : "For example: moved to another team"} />
-      <div class="hint" style={{ display: "flex", gap: 8 }}>
+      <div class="hint" style={{ display: "flex", gap: "var(--sp-2)" }}>
         {show && err ? <span role="alert" style={{ color: "var(--danger-ink)" }}>{err}</span> : <span>Kept in the audit log with your name.</span>}
         <span class="num" style={{ marginLeft: "auto" }}>{note.length} of {REVIEW_NOTE_MAX}</span>
       </div>

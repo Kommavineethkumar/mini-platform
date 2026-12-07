@@ -23,7 +23,7 @@ export function WidgetsPage(props: PageProps) {
     <Page>
       <Body max={1180}>
         <PageHead icon="layers" title="Widget gallery" sub="Small, live views from your apps. Add them to the top bar, the sidebar or the Dashboard." />
-        <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)", flexWrap: "wrap" }}>
           <Segmented<Where> label="Where a widget can go" value={where} onChange={setWhere} items={[
             { value: "all", label: "All" }, { value: "topbar", label: "Top bar" }, { value: "sidebar", label: "Sidebar" }, { value: "dashboard", label: "Dashboard" },
           ]} />

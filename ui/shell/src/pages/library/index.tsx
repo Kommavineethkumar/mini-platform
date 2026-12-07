@@ -79,8 +79,8 @@ export function LibraryPage(props: PageProps) {
             empty={<Empty icon="grid" title={query ? "No installed apps match" : "No apps installed yet"} sub="Get an app from the Apps tab, or install one from a file." action={<Button onClick={() => setTab("apps")}>Browse apps</Button>} />}
             onRowClick={(e) => openSettings(e.id)}
             columns={[
-              { key: "app", title: "App", render: ({ app: a }) => <span style={{ display: "inline-flex", alignItems: "center", gap: 10 }}><AppIcon appId={a.id} name={a.manifest.name} category={a.manifest.category} size={28} /><span><b style={{ fontWeight: 600 }}>{a.manifest.name}</b><span class="muted" style={{ display: "block", fontSize: textPx(11.5) }}>{a.manifest.publisher.name}</span></span></span> },
-              { key: "scope", title: "Installed for", render: (e) => <span style={{ display: "inline-flex", gap: 6, flexWrap: "wrap" }}>{e.installs.map((i) => {
+              { key: "app", title: "App", render: ({ app: a }) => <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-25)" }}><AppIcon appId={a.id} name={a.manifest.name} category={a.manifest.category} size={28} /><span><b style={{ fontWeight: "var(--fw-semibold)" }}>{a.manifest.name}</b><span class="muted" style={{ display: "block", fontSize: textPx(11.5) }}>{a.manifest.publisher.name}</span></span></span> },
+              { key: "scope", title: "Installed for", render: (e) => <span style={{ display: "inline-flex", gap: "var(--sp-15)", flexWrap: "wrap" }}>{e.installs.map((i) => {
                 const blocked = i.active && !!blockedHostNotice(e.app);
                 return <span title={blocked ? "Selected, but incompatible with this Mini version" : e.installs.length > 1 ? (i.active && i.enabled ? "This one runs here" : "Installed, but not running here") : undefined}>
                   <Pill kind={blocked ? "warn" : i.active && i.enabled ? "ok" : "neutral"}>{i.label} · <span class="num">{i.version}</span></Pill>
@@ -112,12 +112,12 @@ export function LibraryPage(props: PageProps) {
     <Page>
       <Body max={1180}>
         <PageHead icon="grid" title="Library" sub="Apps you can add to Mini"
-          right={<div style={{ display: "flex", gap: 8 }}>
+          right={<div style={{ display: "flex", gap: "var(--sp-2)" }}>
             <Button icon="upload" onClick={() => setFileDlg(true)}>Install from file...</Button>
             <Button icon="send" onClick={() => setPublishDlg(true)}>Publish...</Button>
             <Button icon="code" onClick={() => props.navigate("settings", { section: "developer" })}>Developer</Button>
           </div>} />
-        <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)", flexWrap: "wrap" }}>
           <Segmented<LibTab> label="Library sections" value={tab} onChange={setTab} items={[
             { value: "apps", label: "Apps" },
             { value: "installed", label: `Installed${apps.data ? ` · ${installedAll.length}` : ""}` },
@@ -132,22 +132,22 @@ export function LibraryPage(props: PageProps) {
             {KIND_CHIPS.map((c) => <button type="button" class="kind-chip" aria-pressed={kind === c.value} onClick={() => setKind(c.value)}>{c.label}<span class="num muted"> {counts[c.value]}</span></button>)}
           </div>
         )}
-        {installedAll.flatMap(({ app: a }) => noticesOf(a).map((n) => <div role="alert" key={`${a.id}:${n.scope?.kind}:${n.scope?.id ?? ""}`} style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", borderRadius: 10, background: "var(--warn-wash)", color: "var(--ink)", fontSize: "var(--fs-body)" }}>
+        {installedAll.flatMap(({ app: a }) => noticesOf(a).map((n) => <div role="alert" key={`${a.id}:${n.scope?.kind}:${n.scope?.id ?? ""}`} style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)", padding: "var(--sp-25) var(--sp-35)", borderRadius: "var(--r-lg)", background: "var(--warn-wash)", color: "var(--ink)", fontSize: "var(--fs-body)" }}>
           <span style={{ color: "var(--warn-ink)", display: "flex" }}><Icon name="warn" size={15} /></span>
           <span>{n.message}</span>
           <span style={{ flex: 1 }} />
           <Button size="sm" onClick={() => openSettings(a.id)}>Open</Button>
         </div>))}
         {tab === "apps" && updates.length > 0 && (
-          <div role="status" style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 14px", borderRadius: 10, background: "var(--progress-wash)", color: "var(--ink)", fontSize: "var(--fs-body)" }}>
+          <div role="status" style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)", padding: "var(--sp-25) var(--sp-35)", borderRadius: "var(--r-lg)", background: "var(--progress-wash)", color: "var(--ink)", fontSize: "var(--fs-body)" }}>
             <span style={{ color: "var(--progress)", display: "flex" }}><Icon name="refresh" size={15} /></span>
-            <span><b style={{ fontWeight: 600 }}>{updates.length} {updates.length === 1 ? "update" : "updates"}.</b> <span class="muted">{updates.slice(0, 2).map((u) => u.name).join(" and ")}{updates.length > 2 ? ` and ${updates.length - 2} more` : ""} can be updated. New permissions are shown first.</span></span>
+            <span><b style={{ fontWeight: "var(--fw-semibold)" }}>{updates.length} {updates.length === 1 ? "update" : "updates"}.</b> <span class="muted">{updates.slice(0, 2).map((u) => u.name).join(" and ")}{updates.length > 2 ? ` and ${updates.length - 2} more` : ""} can be updated. New permissions are shown first.</span></span>
             <span style={{ flex: 1 }} />
             <Button size="sm" onClick={() => setTab("updates")}>Review updates</Button>
           </div>
         )}
         {tab === "updates" && unchecked.length > 0 && (
-          <div role="status" style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 14px", borderRadius: 10, background: "var(--warn-wash)" }}>
+          <div role="status" style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)", padding: "var(--sp-25) var(--sp-35)", borderRadius: "var(--r-lg)", background: "var(--warn-wash)" }}>
             <span style={{ flex: 1 }}>Couldn’t check updates for {uncheckedNames}{unchecked.length > 2 ? ` and ${unchecked.length - 2} more` : ""}. Installed versions are unchanged.</span>
             <Button size="sm" disabled={catalog.loading} onClick={() => void catalog.reload()}>Check again</Button>
           </div>

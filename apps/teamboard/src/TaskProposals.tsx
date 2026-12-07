@@ -178,17 +178,17 @@ export function TaskProposals({ id, tools, writable, receiptStore, onClose, onAp
       {openCurrent && <Button disabled={busy} onClick={() => void run(latest)}>Open latest task</Button>}
       {!pending && writable && supportsReceipts === false && <p>This Portal can apply reviewed edits but cannot recover a lost confirmation.</p>}
       {!busy && !error && items.length === 0 && <p>No current proposals for this task.</p>}
-      <div style={{ display: "grid", gap: 8 }}>
+      <div style={{ display: "grid", gap: "var(--sp-2)" }}>
         <Select label="First proposal" options={options} value={left} disabled={busy || !!pending || openCurrent} onChange={value => select("left", value)} />
         <Select label="Second proposal" options={options} value={right} disabled={busy || !!pending || openCurrent} onChange={value => select("right", value)} />
       </div>
       {a && b && a.createdBy.id === b.createdBy.id && <p>Choose proposals from two different people.</p>}
       {preview && !pending && !openCurrent && <>
-        {preview.conflicts.map(c => <fieldset key={c.field} style={{ minWidth: 0, margin: "12px 0", borderColor: "var(--hair)" }}>
+        {preview.conflicts.map(c => <fieldset key={c.field} style={{ minWidth: 0, margin: "var(--sp-3) 0", borderColor: "var(--hair)" }}>
           <legend>{label(c.field)} conflict</legend>
           {([["left", preview.left.createdBy.name, c.left], ["right", preview.right.createdBy.name, c.right],
             ["keep_current", "Current task", c.current]] as const).map(([key, author, value]) =>
-            <label key={key} style={{ display: "block", marginBottom: 6, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+            <label key={key} style={{ display: "block", marginBottom: "var(--sp-15)", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
               <input type="radio" name={`proposal-${id}-${c.field}`} checked={choices[c.field] === key} disabled={busy} onChange={() => choose(c.field, key)} />
               {" "}{author}: {value || "(empty)"}
             </label>

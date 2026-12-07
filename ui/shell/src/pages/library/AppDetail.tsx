@@ -42,11 +42,11 @@ export function AppDetail(props: {
         {e.updateAvailable && <Button kind="primary" onClick={props.onUpdate}>Update to {e.version}</Button>}
         {!e.installed && <Button kind="primary" onClick={props.onGet}>Get</Button>}
       </>}>
-      <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
+      <div style={{ display: "flex", gap: "var(--sp-3)", alignItems: "center" }}>
         <AppIcon icon={e.icon} appId={e.installed ? e.packageId : undefined} name={e.name} category={e.category} size={48} />
         <div style={{ flex: 1 }}>
           <div style={{ fontSize: "var(--fs-body)", color: "var(--muted)" }}><Pill>{kindLabel(e)}</Pill> <span>Version {e.version}</span></div>
-          {status && <div style={{ marginTop: 4 }}><Pill kind={status.kind} dot={status.kind === "ok"}>{status.text}</Pill></div>}
+          {status && <div style={{ marginTop: "var(--sp-1)" }}><Pill kind={status.kind} dot={status.kind === "ok"}>{status.text}</Pill></div>}
         </div>
       </div>
       <p style={{ margin: 0, fontSize: "var(--fs-body)" }}>{e.summary || e.description || "No description."}</p>
@@ -67,22 +67,22 @@ export function AppDetail(props: {
       {(rel.needs.length > 0 || rel.addOns.length > 0) && (
         <div data-testid="works-with">
           <Cap>Works with</Cap>
-          <ul style={{ margin: "4px 0 0", padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: 4, fontSize: textPx(12.5) }}>
-            {rel.needs.map((n) => <li>Needs <b style={{ fontWeight: 600 }}>{n.name}</b><span class="muted"> · {n.point}{n.installed ? "" : " · not installed"}</span></li>)}
-            {rel.addOns.map((a) => <li>Add-on: <b style={{ fontWeight: 600 }}>{a.name}</b><span class="muted"> · {kindLabel(a)}{a.installed ? " · installed" : ""}</span></li>)}
+          <ul style={{ margin: "var(--sp-1) 0 0", padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: "var(--sp-1)", fontSize: textPx(12.5) }}>
+            {rel.needs.map((n) => <li>Needs <b style={{ fontWeight: "var(--fw-semibold)" }}>{n.name}</b><span class="muted"> · {n.point}{n.installed ? "" : " · not installed"}</span></li>)}
+            {rel.addOns.map((a) => <li>Add-on: <b style={{ fontWeight: "var(--fw-semibold)" }}>{a.name}</b><span class="muted"> · {kindLabel(a)}{a.installed ? " · installed" : ""}</span></li>)}
           </ul>
         </div>
       )}
       {inside.length > 0 && (
         <div data-testid="inside-app">
           <Cap>Inside this app</Cap>
-          <ul style={{ margin: "4px 0 0", paddingLeft: 18, fontSize: textPx(12.5) }}>{inside.map((t) => <li>{t}</li>)}</ul>
+          <ul style={{ margin: "var(--sp-1) 0 0", paddingLeft: 18, fontSize: textPx(12.5) }}>{inside.map((t) => <li>{t}</li>)}</ul>
         </div>
       )}
       {(e.widgets?.length ?? 0) > 0 && (
         <div data-testid="app-widgets">
           <Cap>Widgets</Cap>
-          <div style={{ marginTop: 6 }}><AppWidgets appId={e.packageId} tree={props.tree} /></div>
+          <div style={{ marginTop: "var(--sp-15)" }}><AppWidgets appId={e.packageId} tree={props.tree} /></div>
         </div>
       )}
       {e.slots && e.slots.length > 0 && <div><Cap>Where it can appear</Cap><Chips items={e.slots} /></div>}
@@ -90,17 +90,17 @@ export function AppDetail(props: {
         <Cap>What it can do</Cap>
         {caps.length === 0
           ? <div class="muted" style={{ fontSize: textPx(12.5) }}>{e.capabilities ? "It asks for no permissions." : "Its permissions are listed before it installs. You choose what to allow."}</div>
-          : <ul style={{ margin: "4px 0 0", padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: 6 }}>
-              {caps.map((c) => { const i = capabilityInfo(c.id, c); return <li style={{ fontSize: textPx(12.5) }}><span class="mono" style={{ fontWeight: 600 }}>{c.id}</span><span class="muted"> · {i.sentence}</span></li>; })}
+          : <ul style={{ margin: "var(--sp-1) 0 0", padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
+              {caps.map((c) => { const i = capabilityInfo(c.id, c); return <li style={{ fontSize: textPx(12.5) }}><span class="mono" style={{ fontWeight: "var(--fw-semibold)" }}>{c.id}</span><span class="muted"> · {i.sentence}</span></li>; })}
             </ul>}
       </div>
       <div>
         <Cap>Versions</Cap>
         {versions.loading && !versions.data ? <div class="muted" style={{ fontSize: textPx(12.5) }}>Loading...</div>
-          : <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+          : <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
               {(versions.data ?? []).map((v) => (
-                <div style={{ display: "flex", gap: 8, fontSize: textPx(12.5) }}>
-                  <span class="num" style={{ fontWeight: 600 }}>{v.version}</span>
+                <div style={{ display: "flex", gap: "var(--sp-2)", fontSize: textPx(12.5) }}>
+                  <span class="num" style={{ fontWeight: "var(--fw-semibold)" }}>{v.version}</span>
                   {v.version === e.version && <span class="muted">latest</span>}
                   {v.createdAt && <span class="muted" style={{ marginLeft: "auto" }}>{new Date(v.createdAt).toLocaleDateString()}</span>}
                 </div>

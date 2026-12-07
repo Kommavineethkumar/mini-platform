@@ -28,7 +28,7 @@ function Failed({ detail }: { detail?: string }) {
   return (
     <div class="boot" role="alert">
       <Icon name="warn" size={22} />
-      <div style={{ fontSize: "var(--fs-lead)", fontWeight: 600, color: "var(--ink)" }}>Mini cannot reach its host</div>
+      <div style={{ fontSize: "var(--fs-lead)", fontWeight: "var(--fw-semibold)", color: "var(--ink)" }}>Mini cannot reach its host</div>
       <div style={{ maxWidth: 420 }}>{detail}</div>
       <Button onClick={() => location.reload()}>Try again</Button>
     </div>

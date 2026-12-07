@@ -76,7 +76,7 @@ export function Appearance(props: PageProps) {
         <Setting id="sidebar-color" title="Sidebar color" sub="Tint the glass."
           control={<Select label="Sidebar color" width={180} value={sidebarTint.value} onChange={setSidebarTint} options={[{ value: "clear", label: "Clear" }, { value: "orange", label: "Orange" }, { value: "green", label: "Green" }, { value: "blue", label: "Blue" }]} />} />
         {vibrantMac && <Setting id="sidebar-transparency" title="Sidebar transparency" sub="0% is opaque; 100% removes the overlay." help="The native material may remain opaque, especially with Reduce Transparency turned on in macOS."
-          control={<div style={{ display: "flex", alignItems: "center", gap: 8 }}><input type="range" min="0" max="100" step="1" aria-label="Sidebar transparency" value={transparency} onInput={(e) => setSidebarTransparency(Number(e.currentTarget.value))} /><span>{transparency}%</span></div>} />}
+          control={<div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}><input type="range" min="0" max="100" step="1" aria-label="Sidebar transparency" value={transparency} onInput={(e) => setSidebarTransparency(Number(e.currentTarget.value))} /><span>{transparency}%</span></div>} />}
         <Setting id="detached-sidebar" title="Detached window sidebar" sub="What a detached window's sidebar shows."
           control={<Segmented<DetachedSidebarScope> label="Detached window sidebar" value={detachedSidebarScope.value} onChange={setDetachedSidebarScope} items={[{ value: "app", label: "Current app only" }, { value: "workspace", label: "Full workspace" }]} />} />
       </SettingGroup>

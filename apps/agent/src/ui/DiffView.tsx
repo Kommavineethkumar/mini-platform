@@ -107,8 +107,8 @@ const ROW_STYLE: Record<DiffRowKind, JSX.CSSProperties> = {
 const SIGN: Record<DiffRowKind, string> = { add: "+", del: "−", hunk: "", meta: "", ctx: "" };
 const SPOKEN: Record<DiffRowKind, string> = { add: "added ", del: "removed ", hunk: "", meta: "", ctx: "" };
 
-const numCell: JSX.CSSProperties = { width: "1%", minWidth: 30, padding: "0 6px", textAlign: "right", color: "var(--muted)", userSelect: "none", whiteSpace: "nowrap", verticalAlign: "top", fontVariantNumeric: "tabular-nums", opacity: 0.8 };
-const stat: JSX.CSSProperties = { fontFamily: "var(--mono)", fontSize: "var(--fs-meta)", fontVariantNumeric: "tabular-nums", fontWeight: 600 };
+const numCell: JSX.CSSProperties = { width: "1%", minWidth: 30, padding: "0 var(--sp-15)", textAlign: "right", color: "var(--muted)", userSelect: "none", whiteSpace: "nowrap", verticalAlign: "top", fontVariantNumeric: "tabular-nums", opacity: 0.8 };
+const stat: JSX.CSSProperties = { fontFamily: "var(--mono)", fontSize: "var(--fs-meta)", fontVariantNumeric: "tabular-nums", fontWeight: "var(--fw-semibold)" };
 
 export const DIFF_COLLAPSED_LINES = 24;
 
@@ -118,7 +118,7 @@ export function hunkLine(header: string): number | undefined {
   return h ? Math.max(1, Number(h[3])) : undefined;
 }
 
-const hunkOpen: JSX.CSSProperties = { border: 0, background: "transparent", color: "inherit", padding: "0 4px", marginLeft: 8, cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 4, font: "inherit", verticalAlign: "middle" };
+const hunkOpen: JSX.CSSProperties = { border: 0, background: "transparent", color: "inherit", padding: "0 var(--sp-1)", marginLeft: "var(--sp-2)", cursor: "pointer", display: "inline-flex", alignItems: "center", gap: "var(--sp-1)", font: "inherit", verticalAlign: "middle" };
 
 /**
  * `onOpenInEditor` (given where there is a controller to open the Editor through) puts "Open in Editor" on the file
@@ -138,8 +138,8 @@ export function DiffView({ diff, collapsedLines = DIFF_COLLAPSED_LINES, defaultE
   const copy = diff.unified?.trim() ? diff.unified : diff.afterText ?? "";
   return (
     <div class="diff" role="group" aria-label={`Changes to ${name}: ${additions} added, ${deletions} removed`}
-      style={{ border: "1px solid var(--hair)", borderRadius: 8, background: "var(--raised)", overflow: "hidden", minWidth: 0 }}>
-      <div class="diff-head" style={{ display: "flex", alignItems: "center", gap: 8, padding: "5px 6px 5px 10px", borderBottom: rows.length ? "1px solid var(--hair)" : undefined, background: "var(--wash)", minWidth: 0 }}>
+      style={{ border: "1px solid var(--hair)", borderRadius: "var(--r-md)", background: "var(--raised)", overflow: "hidden", minWidth: 0 }}>
+      <div class="diff-head" style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", padding: "5px var(--sp-15) 5px var(--sp-25)", borderBottom: rows.length ? "1px solid var(--hair)" : undefined, background: "var(--wash)", minWidth: 0 }}>
         <Icon name="file" size={13} color="var(--muted)" />
         <span class="diff-path" title={diff.path} style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontFamily: "var(--mono)", fontSize: "var(--fs-meta)", color: "var(--ink)" }}>
           {name}{diff.title && diff.path && diff.title !== diff.path && <span style={{ color: "var(--muted)" }}> · {diff.path}</span>}
@@ -152,7 +152,7 @@ export function DiffView({ diff, collapsedLines = DIFF_COLLAPSED_LINES, defaultE
         {copy && <IconSwapButton icon="copy" activeIcon="check" label={diff.unified?.trim() ? "Copy diff" : "Copy new text"} activeLabel="Copied" size={13} onClick={() => copyText(copy)} />}
       </div>
       {rows.length === 0 ? (
-        <div class="muted" style={{ padding: "8px 10px", fontSize: "var(--fs-meta)" }}>{diff.complete === false ? "Partial diff: changes may exist beyond the displayed portion." : diff.isNew ? "An empty file." : "No changes to show."}</div>
+        <div class="muted" style={{ padding: "var(--sp-2) var(--sp-25)", fontSize: "var(--fs-meta)" }}>{diff.complete === false ? "Partial diff: changes may exist beyond the displayed portion." : diff.isNew ? "An empty file." : "No changes to show."}</div>
       ) : (
         <div class="diff-scroll" role="region" tabIndex={0} aria-label={`Diff of ${name}`} style={{ overflowX: "auto", maxHeight: expanded ? "60vh" : undefined, overflowY: expanded ? "auto" : undefined }}>
           <table class="diff-table" style={{ borderCollapse: "collapse", width: "100%", fontFamily: "var(--mono)", fontSize: "var(--fs-meta)", lineHeight: 1.5 }}>
@@ -163,7 +163,7 @@ export function DiffView({ diff, collapsedLines = DIFF_COLLAPSED_LINES, defaultE
               {shown.map((r, i) =>
                 r.kind === "hunk" || r.kind === "meta" ? (
                   <tr key={i} class={`diff-row ${r.kind}`} style={ROW_STYLE[r.kind]}>
-                    <td colSpan={3} style={{ padding: "1px 10px", whiteSpace: "pre" }}>
+                    <td colSpan={3} style={{ padding: "1px var(--sp-25)", whiteSpace: "pre" }}>
                       {r.text}
                       {r.kind === "hunk" && onStageHunk && <button type="button" onClick={() => onStageHunk(r.text)}>{hunkAction}</button>}
                       {canOpen && r.kind === "hunk" && hunkLine(r.text) !== undefined && (
@@ -177,8 +177,8 @@ export function DiffView({ diff, collapsedLines = DIFF_COLLAPSED_LINES, defaultE
                   <tr key={i} class={`diff-row ${r.kind}`} style={ROW_STYLE[r.kind]}>
                     <td style={numCell}>{r.oldNo !== undefined && review && onComment ? <button type="button" aria-label={`Comment on old line ${r.oldNo}`} onClick={() => { setComment({side: "old", line: r.oldNo!, excerpt: r.text}); setText(""); }}>{r.oldNo}</button> : r.oldNo ?? ""}</td>
                     <td style={numCell}>{r.newNo !== undefined && review && onComment ? <button type="button" aria-label={`Comment on new line ${r.newNo}`} onClick={() => { setComment({side: "new", line: r.newNo!, excerpt: r.text}); setText(""); }}>{r.newNo}</button> : r.newNo ?? ""}</td>
-                    <td style={{ padding: "0 10px 0 4px", whiteSpace: "pre" }}>
-                      <span aria-hidden="true" style={{ display: "inline-block", width: "1.6ch", userSelect: "none", fontWeight: 600 }}>{SIGN[r.kind]}</span>
+                    <td style={{ padding: "0 var(--sp-25) 0 var(--sp-1)", whiteSpace: "pre" }}>
+                      <span aria-hidden="true" style={{ display: "inline-block", width: "1.6ch", userSelect: "none", fontWeight: "var(--fw-semibold)" }}>{SIGN[r.kind]}</span>
                       {SPOKEN[r.kind] && <span class="visually-hidden">{SPOKEN[r.kind]}</span>}
                       {r.text}
                     </td>
@@ -196,7 +196,7 @@ export function DiffView({ diff, collapsedLines = DIFF_COLLAPSED_LINES, defaultE
       </form>}
       {long && (
         <button type="button" class="lnk diff-more" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}
-          style={{ display: "block", width: "100%", textAlign: "left", padding: "5px 10px", borderTop: "1px solid var(--hair)", fontSize: "var(--fs-meta)" }}>
+          style={{ display: "block", width: "100%", textAlign: "left", padding: "5px var(--sp-25)", borderTop: "1px solid var(--hair)", fontSize: "var(--fs-meta)" }}>
           {expanded ? "Show less" : `Show all ${rows.length} lines`}
         </button>
       )}

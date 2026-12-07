@@ -36,8 +36,8 @@ export function Privacy(_props: PageProps) {
       <SectionHead title="Privacy and data" sub="Encrypted on this computer. Only Mini can open it." />
       {st.error && !s ? <ErrorState error={st.error} onRetry={st.reload} title="Mini cannot read its protection status" />
         : !s ? <Loading rows={4} />
-        : s.state === "needs_setup" ? <SettingGroup id="passphrase-setup" title="Choose a passphrase"><div style={{ padding: "8px 0 14px" }}><PassphraseSetup why={s.why} onDone={() => void st.reload()} /></div></SettingGroup>
-        : s.state === "locked" ? <SettingGroup id="locked" title="Locked"><div style={{ padding: "8px 0 14px" }}><LockedPanel st={s} onUnlocked={() => void st.reload()} /></div></SettingGroup>
+        : s.state === "needs_setup" ? <SettingGroup id="passphrase-setup" title="Choose a passphrase"><div style={{ padding: "var(--sp-2) 0 var(--sp-35)" }}><PassphraseSetup why={s.why} onDone={() => void st.reload()} /></div></SettingGroup>
+        : s.state === "locked" ? <SettingGroup id="locked" title="Locked"><div style={{ padding: "var(--sp-2) 0 var(--sp-35)" }}><LockedPanel st={s} onUnlocked={() => void st.reload()} /></div></SettingGroup>
         : <Ready s={s} reload={() => void st.reload()} />}
     </>
   );
@@ -67,13 +67,13 @@ function Status({ s }: { s: DataProtectionStatus }) {
     <SettingGroup id="privacy-status">
       <Setting id="protection" title="Protection" sub={unlockText(s)}
         control={<Pill kind={level === "Weak" ? "warn" : "ok"} dot>{level}</Pill>} />
-      <div class="muted" style={{ fontSize: "var(--fs-sm)", padding: "0 0 12px" }}>{levelNote(level, s.keystore)}{s.keystore.available ? "" : " The keystore is not available now."}</div>
+      <div class="muted" style={{ fontSize: "var(--fs-sm)", padding: "0 0 var(--sp-3)" }}>{levelNote(level, s.keystore)}{s.keystore.available ? "" : " The keystore is not available now."}</div>
       {m.running || (m.needed && m.state) ? (
-        <div style={{ padding: "0 0 12px" }}>
-          <div style={{ fontSize: "var(--fs-sm)", marginBottom: 4 }}>{m.running ? "Sealing existing data..." : "Sealing existing data is paused."} {m.state ? `${m.state.sealed} of ${m.state.total} values` : ""}</div>
+        <div style={{ padding: "0 0 var(--sp-3)" }}>
+          <div style={{ fontSize: "var(--fs-sm)", marginBottom: "var(--sp-1)" }}>{m.running ? "Sealing existing data..." : "Sealing existing data is paused."} {m.state ? `${m.state.sealed} of ${m.state.total} values` : ""}</div>
           <ProgressLine value={m.state?.fraction ?? 0} />
         </div>
-      ) : m.needed ? <div class="muted" style={{ fontSize: "var(--fs-sm)", padding: "0 0 12px" }}>{m.unsealed} older values are still plain. They are sealed once you have saved your recovery key.</div> : null}
+      ) : m.needed ? <div class="muted" style={{ fontSize: "var(--fs-sm)", padding: "0 0 var(--sp-3)" }}>{m.unsealed} older values are still plain. They are sealed once you have saved your recovery key.</div> : null}
     </SettingGroup>
   );
 }
@@ -97,7 +97,7 @@ function RecoverySection({ s, reload }: { s: DataProtectionStatus; reload: () =>
         <Dialog title="Your new recovery key" sub="Save it now. Mini cannot show it again." width={560} onClose={() => { /* must confirm */ }}
           footer={<Button kind="primary" disabled={!saved || act.busy} onClick={() => void done()}>Done</Button>}>
           <RecoveryKeyBox doc={doc} />
-          <label style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 10, fontWeight: 600, fontSize: textPx(13.5) }}><input type="checkbox" checked={saved} onChange={(e) => setSaved((e.target as HTMLInputElement).checked)} />I saved my recovery key</label>
+          <label style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", marginTop: "var(--sp-25)", fontWeight: "var(--fw-semibold)", fontSize: textPx(13.5) }}><input type="checkbox" checked={saved} onChange={(e) => setSaved((e.target as HTMLInputElement).checked)} />I saved my recovery key</label>
           <ErrorNote error={act.error} />
         </Dialog>
       )}
@@ -115,17 +115,17 @@ function PassphraseSection({ s, reload }: { s: DataProtectionStatus; reload: () 
       <Setting id="passphrase" title="Passphrase" sub={s.hasPassphrase ? "A passphrase also opens your data." : "Optional. Adds a passphrase as another way to open your data."}
         help={s.hasPassphrase && !s.hasOsSlot ? "This computer has no keychain Mini can use, so the passphrase cannot be removed." : "With a passphrase, Mini asks for it (or your recovery key) when your computer cannot unlock Mini by itself."}
         control={!open ? (
-          <div style={{ display: "flex", gap: 8 }}>
+          <div style={{ display: "flex", gap: "var(--sp-2)" }}>
             <Button onClick={() => setOpen(true)}>{s.hasPassphrase ? "Change passphrase" : "Add passphrase"}</Button>
             {s.hasPassphrase && <Button kind="ghost" disabled={act.busy || !s.hasOsSlot} onClick={async () => { if (await act.run(() => api.dpRemovePassphrase())) reload(); }}>Remove passphrase</Button>}
           </div>
         ) : undefined} />
       {open && (
-        <div style={{ display: "flex", flexDirection: "column", gap: 8, maxWidth: 360, padding: "0 0 14px" }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", maxWidth: 360, padding: "0 0 var(--sp-35)" }}>
           <Field label="New passphrase" type="password" value={p} onInput={setP} autoFocus />
           <Field label="Repeat passphrase" type="password" value={p2} onInput={setP2} onEnter={() => void save()} error={p2 ? passphraseProblem(p, p2) : undefined} />
           <ErrorNote error={act.error} />
-          <div style={{ display: "flex", gap: 8 }}><Button kind="primary" disabled={act.busy || !!passphraseProblem(p, p2)} onClick={() => void save()}>{act.busy ? "Working..." : "Save passphrase"}</Button><Button kind="ghost" onClick={() => setOpen(false)}>Cancel</Button></div>
+          <div style={{ display: "flex", gap: "var(--sp-2)" }}><Button kind="primary" disabled={act.busy || !!passphraseProblem(p, p2)} onClick={() => void save()}>{act.busy ? "Working..." : "Save passphrase"}</Button><Button kind="ghost" onClick={() => setOpen(false)}>Cancel</Button></div>
         </div>
       )}
       {!open && <ErrorNote error={act.error} />}
@@ -167,9 +167,9 @@ function RetentionSection() {
   return (
     <SettingGroup id="retention" title="How long Mini keeps things" sub="Older items are deleted once a day. 0 keeps them until you delete them.">
       {d.preview.count > 0 && d.preview.answered === null && (
-        <div style={{ padding: "4px 0 12px" }}>
+        <div style={{ padding: "var(--sp-1) 0 var(--sp-3)" }}>
           <div style={{ fontSize: "var(--fs-body)" }}>{d.preview.count} conversations and saved terminal texts are older than {d.classes.transcripts.days} days and will be deleted soon.</div>
-          <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+          <div style={{ display: "flex", gap: "var(--sp-2)", marginTop: "var(--sp-2)" }}>
             <Button size="sm" onClick={async () => { const v = await act.run(() => api.dpRetentionAnswer("keep")); if (v) r.set(v); }}>Keep them</Button>
             <Button size="sm" kind="danger" onClick={async () => { const v = await act.run(() => api.dpRetentionAnswer("delete")); if (v) r.set(v); }}>Delete them</Button>
           </div>
@@ -183,7 +183,7 @@ function RetentionSection() {
         );
       })}
       <ErrorNote error={act.error} />
-      <div style={{ padding: "4px 0 12px" }}><Button kind="primary" disabled={!changed.length || bad || act.busy} onClick={() => void save()}>{act.busy ? "Saving..." : "Save"}</Button></div>
+      <div style={{ padding: "var(--sp-1) 0 var(--sp-3)" }}><Button kind="primary" disabled={!changed.length || bad || act.busy} onClick={() => void save()}>{act.busy ? "Saving..." : "Save"}</Button></div>
       <ClearHistory />
     </SettingGroup>
   );
@@ -208,9 +208,9 @@ function SealedSection() {
   return (
     <SettingGroup id="sealed" title="What is sealed" sub="Sealed means encrypted on disk and opened only inside Mini.">
       {d.data ? (
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 16, padding: "8px 0 14px" }}>
-          <div><b style={{ fontSize: textPx(12.5) }}>Sealed</b><ul style={{ margin: "4px 0 0", paddingLeft: 18, fontSize: textPx(12.5), lineHeight: 1.6 }}>{d.data.sealed.map((x) => <li>{x.label}</li>)}</ul></div>
-          <div><b style={{ fontSize: textPx(12.5) }}>Not sealed</b><ul style={{ margin: "4px 0 0", paddingLeft: 18, fontSize: textPx(12.5), lineHeight: 1.6 }}>{d.data.visible.map((x) => <li>{x}</li>)}</ul></div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: "var(--sp-4)", padding: "var(--sp-2) 0 var(--sp-35)" }}>
+          <div><b style={{ fontSize: textPx(12.5) }}>Sealed</b><ul style={{ margin: "var(--sp-1) 0 0", paddingLeft: 18, fontSize: textPx(12.5), lineHeight: 1.6 }}>{d.data.sealed.map((x) => <li>{x.label}</li>)}</ul></div>
+          <div><b style={{ fontSize: textPx(12.5) }}>Not sealed</b><ul style={{ margin: "var(--sp-1) 0 0", paddingLeft: 18, fontSize: textPx(12.5), lineHeight: 1.6 }}>{d.data.visible.map((x) => <li>{x}</li>)}</ul></div>
         </div>
       ) : d.error ? <ErrorNote error={d.error} /> : <Loading rows={2} />}
     </SettingGroup>

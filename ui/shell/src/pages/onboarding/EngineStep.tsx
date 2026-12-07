@@ -12,18 +12,18 @@ export function EngineChoice({ card, selected, onPick }: { card: EngineCard; sel
       onClick={() => { if (!card.disabled) onPick(); }}>
       <Tile icon={icon} size={34} radius={10} />
       <span class="onb-engine-tx">
-        <span style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-          <span style={{ fontSize: textPx(13.5), fontWeight: 600 }}>{card.title}</span>
+        <span style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap" }}>
+          <span style={{ fontSize: textPx(13.5), fontWeight: "var(--fw-semibold)" }}>{card.title}</span>
           {card.tag && <Pill kind="ok">{card.tag}</Pill>}
         </span>
         <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{card.sub}</span>
         {card.note && <span style={{ fontSize: "var(--fs-sm)" }}>{card.note}</span>}
-        <span style={{ display: "flex", flexWrap: "wrap", gap: "3px 14px", fontSize: "var(--fs-sm)" }}>
+        <span style={{ display: "flex", flexWrap: "wrap", gap: "3px var(--sp-35)", fontSize: "var(--fs-sm)" }}>
           <Fact icon="download">{card.engine.builtIn ? <><b>0 MB</b> to download</> : <>Download <b>{card.size}</b></>}</Fact>
           <Fact icon="cpu">{card.ram}</Fact>
           {card.downloads && !card.disabled && <Fact icon="refresh">Downloads in the background</Fact>}
         </span>
-        {card.disabled && card.reason && <span role="note" style={{ display: "flex", gap: 6, alignItems: "center", fontSize: textPx(12.5) }}><Icon name="info" size={13} />{card.reason}</span>}
+        {card.disabled && card.reason && <span role="note" style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center", fontSize: textPx(12.5) }}><Icon name="info" size={13} />{card.reason}</span>}
       </span>
       <span class="onb-pick" aria-hidden="true"><Icon name="check" size={12} stroke={2} /></span>
     </button>

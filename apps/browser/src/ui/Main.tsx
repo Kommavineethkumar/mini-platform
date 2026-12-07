@@ -595,7 +595,7 @@ export function Main() {
           {internal === "history" && <HistoryPage onOpen={(u, profile) => void openTab(u, { after: tab?.id, profile: profile ?? null })} />}
           {internal === "bookmarks" && <BookmarksPage onOpen={(u) => void openTab(u, { after: tab?.id })} />}
           {rd?.state === "ready" && !internal && <LazyReaderView article={rd.article} prefs={prefs} />}
-          {rd?.state === "loading" && <div class="int" style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}><Spinner color="var(--muted)" /> <span class="muted">Simplifying the page</span></div>}
+          {rd?.state === "loading" && <div class="int" style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "var(--sp-2)" }}><Spinner color="var(--muted)" /> <span class="muted">Simplifying the page</span></div>}
           {tab && profileHeld.value[tab.id] && !covered && (
             <PageNote icon="folder" title="This tab is waiting for its project profile"
               action={{ label: "Open in Personal", run: () => { void openIn(tab.url, { kind: "personal" }, { after: tab.id }); void closeTab(tab.id); } }}
@@ -682,7 +682,7 @@ export function Main() {
               <span style={{ display: "flex", color: "var(--muted)" }}><Icon name="search" size={14} /></span>
               <span class="t">Zoom</span>
               <IconButton icon="minus" label="Zoom out" onClick={() => tab && void setZoom(tab.id, zoomed - 0.1)} />
-              <button type="button" class="num" aria-label="Reset zoom" onClick={() => tab && void setZoom(tab.id, 1)} style={{ border: 0, background: "transparent", minWidth: 42, fontSize: 12 }}>{Math.round(zoomed * 100)}%</button>
+              <button type="button" class="num" aria-label="Reset zoom" onClick={() => tab && void setZoom(tab.id, 1)} style={{ border: 0, background: "transparent", minWidth: 42, fontSize: "var(--fs-sm)" }}>{Math.round(zoomed * 100)}%</button>
               <IconButton icon="plus" label="Zoom in" onClick={() => tab && void setZoom(tab.id, zoomed + 0.1)} />
             </div>
           )}
@@ -794,18 +794,18 @@ function SitePanel({ tab, x, y, onClose }: { tab: { id: string; url: string; tit
   const status = sec === "secure" ? "Connection is secure" : sec === "insecure" ? "Connection is not secure" : sec === "local" ? "Local address on this device" : "Built-in page";
   return (
     <Popup label="Site information" x={x} y={y} width={300} onClose={onClose}>
-      <div style={{ display: "flex", gap: 10, alignItems: "center", padding: "8px 8px 10px" }}>
+      <div style={{ display: "flex", gap: "var(--sp-25)", alignItems: "center", padding: "var(--sp-2) var(--sp-2) var(--sp-25)" }}>
         <SiteTile url={tab.url} title={tab.title} size={24} />
-        <div style={{ minWidth: 0 }}><div style={{ fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis" }}>{host}</div>
-          <div style={{ fontSize: 12, color: sec === "secure" ? "var(--ok-ink)" : sec === "insecure" ? "var(--warn-ink)" : "var(--muted)" }}>{status}</div></div>
+        <div style={{ minWidth: 0 }}><div style={{ fontWeight: "var(--fw-semibold)", overflow: "hidden", textOverflow: "ellipsis" }}>{host}</div>
+          <div style={{ fontSize: "var(--fs-sm)", color: sec === "secure" ? "var(--ok-ink)" : sec === "insecure" ? "var(--warn-ink)" : "var(--muted)" }}>{status}</div></div>
       </div>
-      <div style={{ borderTop: "1px solid var(--hair)", padding: "10px 8px", display: "flex", flexDirection: "column", gap: 6 }}>
+      <div style={{ borderTop: "1px solid var(--hair)", padding: "var(--sp-25) var(--sp-2)", display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
         <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5 }}><span>Third-party cookies</span><Pill kind={settings.value.blockThirdPartyCookies ? "ok" : "warn"}>{settings.value.blockThirdPartyCookies ? "Blocked" : "Allowed"}</Pill></div>
-        <div class="muted" style={{ fontSize: 12 }}>Change this in the Browser's settings.{tab.private ? " This private tab keeps no cookies after it closes." : ""}</div>
+        <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Change this in the Browser's settings.{tab.private ? " This private tab keeps no cookies after it closes." : ""}</div>
       </div>
       {remembered.length > 0 && (
-        <div style={{ borderTop: "1px solid var(--hair)", padding: "8px 8px 6px" }}>
-          <div class="sec-title" style={{ padding: "0 0 4px" }}>Permissions you answered</div>
+        <div style={{ borderTop: "1px solid var(--hair)", padding: "var(--sp-2) var(--sp-2) var(--sp-15)" }}>
+          <div class="sec-title" style={{ padding: "0 0 var(--sp-1)" }}>Permissions you answered</div>
           {remembered.map(([p, d]) => (
             <div key={p} class="perm-row">
               <span class="t">{permissionName(p)}</span>
@@ -813,27 +813,27 @@ function SitePanel({ tab, x, y, onClose }: { tab: { id: string; url: string; tit
               <Button size="sm" kind="ghost" label={`Ask again for ${permissionName(p)}`} onClick={() => forgetAnswer(origin, p, tab.profile)}>Ask again</Button>
             </div>
           ))}
-          <div class="muted" style={{ fontSize: 11.5, paddingTop: 4 }}>Mini asks again the next time this site wants it.</div>
+          <div class="muted" style={{ fontSize: 11.5, paddingTop: "var(--sp-1)" }}>Mini asks again the next time this site wants it.</div>
         </div>
       )}
       {native && (
-        <div style={{ borderTop: "1px solid var(--hair)", padding: "8px 0 6px" }}>
+        <div style={{ borderTop: "1px solid var(--hair)", padding: "var(--sp-2) 0 var(--sp-15)" }}>
           <div class="sec-title">Saved logins</div>
-          {logins === null && <div class="muted" style={{ padding: "4px 8px", fontSize: 12.5 }}>Looking…</div>}
-          {logins?.length === 0 && <div class="muted" style={{ padding: "4px 8px", fontSize: 12.5 }}>No saved login for {host}.</div>}
+          {logins === null && <div class="muted" style={{ padding: "var(--sp-1) var(--sp-2)", fontSize: 12.5 }}>Looking…</div>}
+          {logins?.length === 0 && <div class="muted" style={{ padding: "var(--sp-1) var(--sp-2)", fontSize: 12.5 }}>No saved login for {host}.</div>}
           {logins?.map((l) => <MenuItem key={l.id} icon="key" sub={l.username} onClick={() => void fill(l.id)}>{l.title}</MenuItem>)}
-          {msg && <div style={{ padding: "4px 8px", fontSize: 12, color: "var(--danger-ink)" }}>{msg}</div>}
+          {msg && <div style={{ padding: "var(--sp-1) var(--sp-2)", fontSize: "var(--fs-sm)", color: "var(--danger-ink)" }}>{msg}</div>}
         </div>
       )}
       {!tab.private && !tab.agent && !!siteOf(tab.url) && engineList.value.filter((e) => e.available).length > 1 && (
-        <div style={{ borderTop: "1px solid var(--hair)", padding: "8px 0 6px" }}>
+        <div style={{ borderTop: "1px solid var(--hair)", padding: "var(--sp-2) 0 var(--sp-15)" }}>
           <div class="sec-title">Engine</div>
           <EngineItems tab={tab} onDone={onClose} />
         </div>
       )}
-      <div style={{ borderTop: "1px solid var(--hair)", padding: "4px 0 0" }}>
+      <div style={{ borderTop: "1px solid var(--hair)", padding: "var(--sp-1) 0 0" }}>
         <MenuItem icon="link" onClick={async () => { onClose(); mini.ui.toast((await copyText(tab.url)) ? "Link copied" : "Couldn't copy the link"); }}>Copy link</MenuItem>
-        <div class="muted" style={{ padding: "4px 8px 6px", fontSize: 11.5, wordBreak: "break-all" }} title={tab.url}>{displayUrl(tab.url)}</div>
+        <div class="muted" style={{ padding: "var(--sp-1) var(--sp-2) var(--sp-15)", fontSize: 11.5, wordBreak: "break-all" }} title={tab.url}>{displayUrl(tab.url)}</div>
       </div>
     </Popup>
   );

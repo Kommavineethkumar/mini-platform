@@ -30,19 +30,19 @@ export function Approvals() {
   return (
     <div style={{ display: "flex", height: "100%", minHeight: 480 }}>
       <div style={{ width: 340, flex: "none", borderRight: "1px solid var(--hair)", overflow: "auto", display: "flex", flexDirection: "column" }}>
-        <div style={{ padding: "20px 16px 12px", display: "flex", flexDirection: "column", gap: 12 }}>
+        <div style={{ padding: "var(--sp-5) var(--sp-4) var(--sp-3)", display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
           <PageHead title="Approvals" count={waiting.length} />
           <Segmented label="Queue" value={tab} onChange={(t) => { setTab(t); setSel(""); }} items={[{ value: "waiting", label: "Waiting" }, { value: "decided", label: "Decided" }]} />
         </div>
         <Async res={res} rows={4} isEmpty={() => list.length === 0} empty={<EmptyState icon={tab === "waiting" ? "check" : "history"} title={tab === "waiting" ? "Nothing waiting" : "Nothing decided yet"} sub={tab === "waiting" ? "Requests your policies route to admins appear here. Catalog requests are under Catalog › Review queue." : "Decisions you and other approvers make appear here."} />}>
           {() => (
-            <div role="list" aria-label="Requests" style={{ display: "flex", flexDirection: "column", padding: "0 8px 12px" }}>
+            <div role="list" aria-label="Requests" style={{ display: "flex", flexDirection: "column", padding: "0 var(--sp-2) var(--sp-3)" }}>
               {list.map((r) => (
                 <button key={r.id} type="button" role="listitem" aria-current={cur?.id === r.id ? "true" : undefined} onClick={() => setSel(r.id)}
-                  style={{ all: "unset", cursor: "pointer", display: "flex", alignItems: "center", gap: 10, padding: "10px 10px", borderRadius: 10, boxShadow: cur?.id === r.id ? "var(--pill-shadow)" : "none", background: cur?.id === r.id ? "var(--raised)" : "transparent" }}>
+                  style={{ all: "unset", cursor: "pointer", display: "flex", alignItems: "center", gap: "var(--sp-25)", padding: "var(--sp-25) var(--sp-25)", borderRadius: "var(--r-lg)", boxShadow: cur?.id === r.id ? "var(--pill-shadow)" : "none", background: cur?.id === r.id ? "var(--raised)" : "transparent" }}>
                   <Who name={(r.user?.name ?? s.nameOf(r.userId))} size={28} />
                   <span style={{ flex: 1, minWidth: 0, lineHeight: 1.25 }}>
-                    <span style={{ display: "block", fontWeight: 600, fontSize: 13, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.summary}</span>
+                    <span style={{ display: "block", fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.summary}</span>
                     <span class="muted" style={{ fontSize: 11.5 }}>{(r.user?.name ?? s.nameOf(r.userId))}'s agent · {r.status === "pending" ? waited(r.createdAt, now) : ago(r.decidedAt ?? r.createdAt)}</span>
                   </span>
                   {r.status === "pending" ? <RiskPill risk={r.risk} /> : <StatusPill status={r.status} />}
@@ -53,7 +53,7 @@ export function Approvals() {
         </Async>
       </div>
       <div style={{ flex: 1, minWidth: 0, overflow: "auto" }}>
-        <div style={{ padding: "20px 20px 0" }}><BlockedEscalation org={org} /></div>
+        <div style={{ padding: "var(--sp-5) var(--sp-5) 0" }}><BlockedEscalation org={org} /></div>
         {cur ? <Detail key={cur.id} r={cur} now={now} onDecided={refresh} /> : (
           <div style={{ height: "100%", display: "grid", placeItems: "center" }}><EmptyState icon="hand" title="Select a request" sub="Pick one from the list to see what the agent wants to do." /></div>
         )}
@@ -78,8 +78,8 @@ function Detail({ r, now, onDecided }: { r: AgentRequest; now: number; onDecided
   });
 
   return (
-    <div style={{ padding: "22px 26px", display: "flex", flexDirection: "column", gap: 16, minHeight: "100%", boxSizing: "border-box" }}>
-      <div style={{ display: "flex", gap: 12, alignItems: "flex-start" }}>
+    <div style={{ padding: "22px 26px", display: "flex", flexDirection: "column", gap: "var(--sp-4)", minHeight: "100%", boxSizing: "border-box" }}>
+      <div style={{ display: "flex", gap: "var(--sp-3)", alignItems: "flex-start" }}>
         <Tile icon="agent" size={36} color="var(--agent-ink)" />
         <div style={{ flex: 1, minWidth: 0 }}>
           <h2 style={{ margin: 0, fontSize: 17, fontWeight: 650 }}>{who}'s agent wants to: {r.summary}</h2>
@@ -88,23 +88,23 @@ function Detail({ r, now, onDecided }: { r: AgentRequest; now: number; onDecided
         {pending ? <Pill kind={sla.level === "ok" ? "neutral" : sla.level === "warn" ? "warn" : "danger"} icon="clock">{sla.label}</Pill> : <StatusPill status={r.status} />}
       </div>
 
-      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", fontSize: 12.5 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap", fontSize: 12.5 }}>
         <Who name={who} sub="Member" /><Icon name="right" size={13} color="var(--muted)" />
         <Pill icon="agent" kind="agent">Agent</Pill><Icon name="right" size={13} color="var(--muted)" />
         <span class="chip">{r.summary}</span>
         <span style={{ flex: 1 }} /><RiskPill risk={r.risk} />
       </div>
 
-      {detail && <pre class="mono" style={{ margin: 0, padding: "12px 14px", borderRadius: 10, background: "var(--wash)", fontSize: 12, overflow: "auto", maxHeight: 260 }}>{detail}</pre>}
+      {detail && <pre class="mono" style={{ margin: 0, padding: "var(--sp-3) var(--sp-35)", borderRadius: "var(--r-lg)", background: "var(--wash)", fontSize: "var(--fs-sm)", overflow: "auto", maxHeight: 260 }}>{detail}</pre>}
 
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-        <div style={{ border: "1px solid var(--hair)", borderRadius: 10, padding: 12 }}>
-          <div class="cap" style={{ marginBottom: 6 }}>Why it came to you</div>
-          <div style={{ fontSize: 13 }}>Your policies route high-risk agent actions to {r.routedToRole === "admin" ? "organisation admins" : "approvers and admins"}.</div>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--sp-3)" }}>
+        <div style={{ border: "1px solid var(--hair)", borderRadius: "var(--r-lg)", padding: "var(--sp-3)" }}>
+          <div class="cap" style={{ marginBottom: "var(--sp-15)" }}>Why it came to you</div>
+          <div style={{ fontSize: "var(--fs-body)" }}>Your policies route high-risk agent actions to {r.routedToRole === "admin" ? "organisation admins" : "approvers and admins"}.</div>
         </div>
-        <div style={{ border: "1px solid var(--hair)", borderRadius: 10, padding: 12 }}>
-          <div class="cap" style={{ marginBottom: 6 }}>Timing</div>
-          <div style={{ fontSize: 13 }}>{pending ? <>Waiting {waited(r.createdAt, now)}. {sla.level === "overdue" ? "It is past its SLA." : `Expires ${fmtTime(r.expiresAt)}.`}</> : <>Decided {r.decidedAt ? fmtTime(r.decidedAt) : ""}{r.decidedBy ? ` by ${s.nameOf(r.decidedBy)}` : ""}.</>}</div>
+        <div style={{ border: "1px solid var(--hair)", borderRadius: "var(--r-lg)", padding: "var(--sp-3)" }}>
+          <div class="cap" style={{ marginBottom: "var(--sp-15)" }}>Timing</div>
+          <div style={{ fontSize: "var(--fs-body)" }}>{pending ? <>Waiting {waited(r.createdAt, now)}. {sla.level === "overdue" ? "It is past its SLA." : `Expires ${fmtTime(r.expiresAt)}.`}</> : <>Decided {r.decidedAt ? fmtTime(r.decidedAt) : ""}{r.decidedBy ? ` by ${s.nameOf(r.decidedBy)}` : ""}.</>}</div>
         </div>
       </div>
 
@@ -112,13 +112,13 @@ function Detail({ r, now, onDecided }: { r: AgentRequest; now: number; onDecided
         <>
           {needsAdmin && <Note icon="lock">This request is routed to admins. An owner or admin needs to decide it.</Note>}
           <TextArea label={`Note to ${who} (optional)`} rows={2} value={note} onInput={setNote} placeholder="They will see your decision and this note." />
-          <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", alignItems: "center", marginTop: "auto" }}>
-            <span class="muted" style={{ fontSize: 12, marginRight: "auto" }}>Decided by you · written to the audit log</span>
+          <div style={{ display: "flex", gap: "var(--sp-2)", justifyContent: "flex-end", alignItems: "center", marginTop: "auto" }}>
+            <span class="muted" style={{ fontSize: "var(--fs-sm)", marginRight: "auto" }}>Decided by you · written to the audit log</span>
             <Button disabled={busy || needsAdmin} onClick={() => decide("deny")}>Deny</Button>
             <Button kind="primary" disabled={busy || needsAdmin} onClick={() => decide("allow")}>Approve</Button>
           </div>
         </>
-      ) : r.note ? <div style={{ fontSize: 13 }}><span class="muted">Note: </span>{r.note}</div> : null}
+      ) : r.note ? <div style={{ fontSize: "var(--fs-body)" }}><span class="muted">Note: </span>{r.note}</div> : null}
     </div>
   );
 }

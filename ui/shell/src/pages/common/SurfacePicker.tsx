@@ -18,11 +18,11 @@ export function SurfacePicker({ appId, toast }: { appId: string; toast?: (t: str
   };
   return (
     <Section title="Where it appears" sub="Choose which of this app's places show up in Mini. Each one can use only what it lists, and turning it off stops it.">
-      <div class="card" style={{ padding: "2px 16px" }} data-testid="surface-picker">
+      <div class="card" style={{ padding: "var(--sp-05) var(--sp-4)" }} data-testid="surface-picker">
         {rows.map((r, i) => (
           <SettingRow key={r.id} first={i === 0} title={r.title}
             sub={<>{r.description ? `${r.description} ` : ""}<span class="muted">{r.where}</span></>}
-            control={<div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            control={<div style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)" }}>
               {r.on && r.placements.length > 1 && (
                 <Select width={150} value={r.placement ?? r.placements[0]} onChange={(v) => change(r.id, { placement: v })} options={r.placements.map((p) => ({ value: p, label: placementLabel(p) }))} />
               )}

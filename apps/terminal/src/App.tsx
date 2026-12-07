@@ -880,7 +880,7 @@ export function App() {
                 {s.ended && <span class="srow-state">Ended</span>}
               </button>
             ))}
-            {empty && <div style={{ padding: "12px 8px", fontSize: "12.5px" }} class="muted">Sessions you start appear here.</div>}
+            {empty && <div style={{ padding: "var(--sp-3) var(--sp-2)", fontSize: "12.5px" }} class="muted">Sessions you start appear here.</div>}
           </div>
         </aside>
       )}

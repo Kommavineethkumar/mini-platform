@@ -235,7 +235,7 @@ export function DeliverySubmission({account,person,workspace,order,onClose}:{
     {context && !pending && !saved && <>
       <p>Agreed contract revision {context.contractVersion}. Preview checks the draft without delivering it.</p>
       <ul aria-label="Delivery contract checks">{context.checks.map((check,i)=><li key={i}>{check.name}</li>)}</ul>
-      <fieldset disabled={busy} style={{display:"grid",gap:8}}>
+      <fieldset disabled={busy} style={{display:"grid",gap:"var(--sp-2)"}}>
         <legend>Report draft</legend>
         <label>Report title <input value={draft.title} maxLength={200} onInput={e=>change(d=>({...d,title:e.currentTarget.value}))}/></label>
         {draft.sections.map((s,i)=><div key={i}>

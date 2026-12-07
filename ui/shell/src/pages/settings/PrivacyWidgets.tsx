@@ -24,7 +24,7 @@ export function WidgetsSection() {
       <Setting id="widget-suggestions" title="Suggest widgets from how I use Mini"
         sub={usage?.proactive === false ? "Your organization has turned widget suggestions off." : usage?.enabled === false ? "Off: nothing is counted." : `${total} ${total === 1 ? "use" : "uses"} counted in the last ${usage?.windowDays ?? 7} days.`}
         help="Mini counts which apps and actions you use, on this computer only: no titles, pages or documents, and nothing is sent anywhere."
-        control={<div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+        control={<div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}>
           {usage?.enabled !== false && total > 0 && <Button size="sm" kind="ghost" onClick={() => void clearUsageCounters()}>Clear counters</Button>}
           <Toggle on={usage?.enabled !== false} label="Suggest widgets from how I use Mini" onChange={(v) => void setUsageSuggestions(v)} />
         </div>} />

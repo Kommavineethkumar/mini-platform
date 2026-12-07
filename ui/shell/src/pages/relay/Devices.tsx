@@ -12,7 +12,7 @@ export function RelayDevices({ sessions }: { sessions: number }) {
   return <Section title="Remembered devices" sub="These devices can sign back in after Relay restarts, without a new pairing code. Forgetting one means it must pair again.">
     <ErrorNote error={load.error} />
     <ErrorNote error={action.error} />
-    {devices.map((device) => <div key={device.id} style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
+    {devices.map((device) => <div key={device.id} style={{ display: "flex", gap: "var(--sp-3)", alignItems: "center", flexWrap: "wrap" }}>
       <div style={{ flex: 1, minWidth: 180 }}>
         <div>{device.label || "Unnamed device"} <Pill>{device.scope === "full" ? "Full access" : "Read-only"}</Pill></div>
         <div class="hint">Remembered {new Date(device.createdAt).toLocaleDateString()} · Last used {new Date(device.lastUsedAt).toLocaleString()}</div>

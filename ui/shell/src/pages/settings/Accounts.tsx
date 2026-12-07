@@ -32,7 +32,7 @@ export function Accounts(props: PageProps) {
       </SettingGroup>
       {!t ? <Loading rows={3} /> : t.accounts.length === 0 ? (
         <SettingGroup id="no-accounts">
-          <div style={{ padding: "14px 0" }}><Empty icon="org" title="Just you, on this Mac" sub="Connect a portal to join an organisation. You get its shared workspaces and apps, and it can manage settings like agent rules." action={<Button kind="primary" onClick={() => setConnect(true)}>Connect a portal</Button>} /></div>
+          <div style={{ padding: "var(--sp-35) 0" }}><Empty icon="org" title="Just you, on this Mac" sub="Connect a portal to join an organisation. You get its shared workspaces and apps, and it can manage settings like agent rules." action={<Button kind="primary" onClick={() => setConnect(true)}>Connect a portal</Button>} /></div>
         </SettingGroup>
       ) : t.accounts.map((a, i) => <AccountCard first={i === 0} acct={a} tree={t} orgRules={(rules.data ?? []).filter((r) => r.source !== "local")} onLeave={() => { act.setError(undefined); setLeaving(a); }} onOpen={(ws) => void switchContext(ws)} />)}
 
@@ -55,14 +55,14 @@ function AccountCard({ first, acct, tree, orgRules, onLeave, onOpen }: { first: 
   return (
     <SettingGroup id={first ? "account" : `account-${acct.id}`} title={acct.user.name || acct.user.email} sub={`${acct.user.email} · ${acct.portalUrl.replace(/^https?:\/\//, "")}`}>
       <Setting id={first ? "account-status" : `account-status-${acct.id}`} title="Signed in" sub={shown.hint ?? (acct.orgs.length === 0 ? "This account is not in an organisation yet." : "Leaving removes this organisation's data from this Mac.")}
-        control={<div style={{ display: "flex", alignItems: "center", gap: 10 }}><Pill kind={shown.kind} dot>{shown.label}</Pill><Button kind="danger" onClick={onLeave}>Leave...</Button></div>} />
+        control={<div style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)" }}><Pill kind={shown.kind} dot>{shown.label}</Pill><Button kind="danger" onClick={onLeave}>Leave...</Button></div>} />
       {acct.orgs.map((o) => (
-        <div style={{ padding: "4px 0 8px" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
-            <Avatar name={o.name} size={22} /><b style={{ fontWeight: 600 }}>{o.name}</b><span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{o.role} · {plural(o.workspaces.length, "workspace")}</span>
+        <div style={{ padding: "var(--sp-1) 0 var(--sp-2)" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", marginBottom: "var(--sp-15)" }}>
+            <Avatar name={o.name} size={22} /><b style={{ fontWeight: "var(--fw-semibold)" }}>{o.name}</b><span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{o.role} · {plural(o.workspaces.length, "workspace")}</span>
           </div>
           {o.workspaces.map((w) => (
-            <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 0 6px 30px", borderTop: "1px solid var(--hair)", fontSize: "var(--fs-body)" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", padding: "var(--sp-15) 0 var(--sp-15) 30px", borderTop: "1px solid var(--hair)", fontSize: "var(--fs-body)" }}>
               <Icon name="layers" size={13} />
               <span style={{ flex: 1 }}>{w.name}{w.projects.length > 0 && <span class="muted"> · {w.projects.map((p) => p.name).join(", ")}</span>}</span>
               {tree.active.workspace === w.id ? <Pill kind="ok">Open</Pill> : <Button size="sm" onClick={() => onOpen({ account: acct.id, org: o.id, workspace: w.id })}>Switch</Button>}
@@ -182,7 +182,7 @@ function ConnectProgress({ onCancel }: { onCancel: () => void }) {
   const [slow, setSlow] = useState(false);
   useEffect(() => { const t = setTimeout(() => setSlow(true), 6000); return () => clearTimeout(t); }, []);
   return (
-    <div role="status" style={{ display: "flex", gap: 8, alignItems: "center" }}>
+    <div role="status" style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}>
       <Spinner size={14} /><span class="muted" style={{ flex: 1 }}>{slow ? "Still waiting for the portal. You can cancel and check the address." : "Checking the portal"}</span>
       <Button kind="ghost" onClick={onCancel}>Cancel</Button>
     </div>

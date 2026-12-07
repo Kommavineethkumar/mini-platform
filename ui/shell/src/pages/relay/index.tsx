@@ -70,7 +70,7 @@ export function RelayPanel(props: PageProps & { dedicated?: boolean }) {
   return <>
     <SectionHead title="Mini Relay" sub="Reach this Mini from another device through a Cloudflare Tunnel."
       right={<Button size="sm" onClick={() => props.navigate(props.dedicated ? "settings" : "relay", props.dedicated ? { section: "relay" } : undefined)}>{props.dedicated ? "Relay settings" : "Open Mini Relay"}</Button>} />
-    <Section title="Choose your connection" sub="Open your full desktop workspace or a focused control deck."><div style={{display:"flex",gap:12,flexWrap:"wrap"}}><Button onClick={() => props.navigate("library")}>Open Full Mini</Button><Button kind="primary" onClick={() => openView({appId:"dev.mini.remote",viewId:"main"})}>Remote Control</Button></div></Section>
+    <Section title="Choose your connection" sub="Open your full desktop workspace or a focused control deck."><div style={{display:"flex",gap:"var(--sp-3)",flexWrap:"wrap"}}><Button onClick={() => props.navigate("library")}>Open Full Mini</Button><Button kind="primary" onClick={() => openView({appId:"dev.mini.remote",viewId:"main"})}>Remote Control</Button></div></Section>
     <Section title="Connection" right={<span role="status" aria-live="polite"><Pill dot kind={status.state === "running" ? "ok" : status.state === "error" ? "danger" : "neutral"}>{({ stopped: "Stopped", starting: "Starting…", running: "Running", error: "Error" })[status.state]}</Pill></span>}>
       <ErrorNote error={load.error ? `Live status could not refresh: ${load.error}` : undefined} />
       <ErrorNote error={status.error ?? undefined} />
@@ -84,23 +84,23 @@ export function RelayPanel(props: PageProps & { dedicated?: boolean }) {
         const prog = deriveRelayProgress(status, config, capabilities);
         if (!prog.visible) return null;
         return (
-          <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: "10px 12px", borderRadius: 10, background: "var(--fill)", border: "1px solid var(--hair)" }}>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, fontSize: "var(--fs-sm)" }}>
-              <span style={{ fontWeight: 500 }}>{prog.summary}</span>
+          <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", padding: "var(--sp-25) var(--sp-3)", borderRadius: "var(--r-lg)", background: "var(--fill)", border: "1px solid var(--hair)" }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "var(--sp-2)", fontSize: "var(--fs-sm)" }}>
+              <span style={{ fontWeight: "var(--fw-medium)" }}>{prog.summary}</span>
               <span class="num muted">{prog.percent}%</span>
             </div>
-            <div role="progressbar" aria-valuenow={prog.percent} aria-valuemin={0} aria-valuemax={100} aria-label="Relay startup progress" style={{ height: 5, borderRadius: 999, background: "var(--hair2)", overflow: "hidden" }}>
-              <div style={{ width: `${prog.percent}%`, height: "100%", borderRadius: 999, background: status.state === "error" ? "var(--danger)" : status.state === "running" ? "var(--ok)" : "var(--accent)", transition: "width 240ms ease" }} />
+            <div role="progressbar" aria-valuenow={prog.percent} aria-valuemin={0} aria-valuemax={100} aria-label="Relay startup progress" style={{ height: 5, borderRadius: "var(--r-pill)", background: "var(--hair2)", overflow: "hidden" }}>
+              <div style={{ width: `${prog.percent}%`, height: "100%", borderRadius: "var(--r-pill)", background: status.state === "error" ? "var(--danger)" : status.state === "running" ? "var(--ok)" : "var(--accent)", transition: "width 240ms ease" }} />
             </div>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: 6 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: "var(--sp-15)" }}>
               {prog.steps.map((step) => {
                 const color = step.state === "done" ? "var(--ok)" : step.state === "error" ? "var(--danger)" : step.state === "active" ? "var(--accent)" : "var(--muted)";
                 const icon = step.state === "done" ? "check" : step.state === "error" ? "x" : step.state === "active" ? "refresh" : "dot";
                 return (
-                  <div key={step.id} style={{ display: "flex", alignItems: "flex-start", gap: 6, minWidth: 0 }}>
-                    <span style={{ color, marginTop: 2, flex: "none" }}><Icon name={icon} size={12} /></span>
+                  <div key={step.id} style={{ display: "flex", alignItems: "flex-start", gap: "var(--sp-15)", minWidth: 0 }}>
+                    <span style={{ color, marginTop: "var(--sp-05)", flex: "none" }}><Icon name={icon} size={12} /></span>
                     <div style={{ minWidth: 0 }}>
-                      <div style={{ fontSize: "var(--fs-micro)", fontWeight: 600, color: step.state === "pending" ? "var(--muted)" : "var(--ink)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{step.label}</div>
+                      <div style={{ fontSize: "var(--fs-micro)", fontWeight: "var(--fw-semibold)", color: step.state === "pending" ? "var(--muted)" : "var(--ink)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{step.label}</div>
                       <div style={{ fontSize: "var(--fs-micro)", color: "var(--muted)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{step.detail}</div>
                     </div>
                   </div>
@@ -110,13 +110,13 @@ export function RelayPanel(props: PageProps & { dedicated?: boolean }) {
           </div>
         );
       })()}
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "var(--sp-25)", flexWrap: "wrap" }}>
+        <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
           {active ? <Button disabled={stopAction.busy} onClick={() => void stop()}>Stop tunnel</Button>
             : <Button kind="primary" disabled={blocked || unsupported || !capabilities.cloudflaredAvailable} onClick={() => void save(true)}>Start tunnel</Button>}
           <Button icon="refresh" disabled={load.loading || stopAction.busy} onClick={() => void load.reload()}>Refresh status</Button>
         </div>
-        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
           <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>Protocol</span>
           <Segmented
             label="Tunnel protocol"
@@ -131,7 +131,7 @@ export function RelayPanel(props: PageProps & { dedicated?: boolean }) {
     </Section>
     <ErrorNote error={act.error} />
     <ErrorNote error={stopAction.error} />
-    <details><summary style={{cursor:"pointer",padding:"12px 0"}}>Advanced connection settings · DNS, WARP and tunnel token</summary>
+    <details><summary style={{cursor:"pointer",padding:"var(--sp-3) 0"}}>Advanced connection settings · DNS, WARP and tunnel token</summary>
     <Section title="Tunnel" sub="Quick tunnels use a temporary address. Named tunnels use your Cloudflare hostname.">
       <Select label="Tunnel mode" value={config.mode} disabled={blocked} options={[{ value: "quick", label: "Quick tunnel" }, { value: "named", label: "Named tunnel" }]}
         onChange={(mode) => { change({ mode }); setToken(""); }} />
@@ -146,8 +146,8 @@ export function RelayPanel(props: PageProps & { dedicated?: boolean }) {
         hint="QUIC and HTTP/2 are tunnel transports. The DNS transport is configured separately below." />
     </Section>
     <Section title="Startup and availability">
-      <label style={{ display: "flex", gap: 10, alignItems: "center" }}><Toggle label="Start Relay when Mini starts" on={config.autoStart} disabled={blocked} onChange={(autoStart) => change({ autoStart })} />Start Relay when Mini starts</label>
-      <label style={{ display: "flex", gap: 10, alignItems: "center" }}><Toggle label="Keep this computer awake while Relay runs" on={config.preventSleep} disabled={blocked || !capabilities.keepAwakeSupported} onChange={(preventSleep) => change({ preventSleep })} />Keep this computer awake while Relay runs</label>
+      <label style={{ display: "flex", gap: "var(--sp-25)", alignItems: "center" }}><Toggle label="Start Relay when Mini starts" on={config.autoStart} disabled={blocked} onChange={(autoStart) => change({ autoStart })} />Start Relay when Mini starts</label>
+      <label style={{ display: "flex", gap: "var(--sp-25)", alignItems: "center" }}><Toggle label="Keep this computer awake while Relay runs" on={config.preventSleep} disabled={blocked || !capabilities.keepAwakeSupported} onChange={(preventSleep) => change({ preventSleep })} />Keep this computer awake while Relay runs</label>
       {!capabilities.keepAwakeSupported && <div class="hint">Keeping this computer awake is not supported on this platform.</div>}
       {status.keepAwakeActive && <div role="status" class="hint">Mini is keeping this computer awake while Relay is active.</div>}
       <ErrorNote error={status.keepAwakeError ? `Could not keep this computer awake: ${status.keepAwakeError}` : undefined} />
@@ -166,7 +166,7 @@ export function RelayPanel(props: PageProps & { dedicated?: boolean }) {
     <Section title="Diagnostics" sub="Test the saved DNS configuration without changing system DNS.">
       <div><Button disabled={blocked || dirty} onClick={() => void act.run(async () => { setDiagnostic(undefined); setDiagnostic(await api.testRelay()); })}>Test connection</Button></div>
       {dirty && <div class="hint">Save your changes before testing.</div>}
-      {diagnostic && <div role="status" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      {diagnostic && <div role="status" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
         <div><Pill kind={diagnostic.ok ? "ok" : "danger"}>{diagnostic.ok ? "DNS test passed" : "DNS test failed"}</Pill></div>
         <div>{diagnostic.protocol} · {diagnostic.elapsedMs} ms</div>
         {!!diagnostic.addresses.length && <Code>{diagnostic.addresses.join("\n")}</Code>}
@@ -174,7 +174,7 @@ export function RelayPanel(props: PageProps & { dedicated?: boolean }) {
       </div>}
       <div><Button disabled={blocked} onClick={() => void act.run(async () => { setWarpDiagnostic(undefined); setWarpDiagnostic(await api.testRelayWarp()); })}>Test WARP endpoint</Button></div>
       <div class="hint">Native connectivity probe only. This does not enable WARP or route cloudflared. Tests 162.159.197.3:443 (engage.cloudflareclient.com).</div>
-      {warpDiagnostic && <div role="status" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      {warpDiagnostic && <div role="status" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
         <div>{warpDiagnostic.endpoint} · {warpDiagnostic.serverName}</div>
         {warpDiagnostic.attempts.map((attempt) => <div key={attempt.protocol}>
           <Pill kind={attempt.transportReachable ? "ok" : "danger"}>{attempt.protocol.toUpperCase()}: {attempt.transportReachable ? "Transport reachable" : "Connection failed"}</Pill>

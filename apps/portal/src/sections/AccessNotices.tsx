@@ -9,12 +9,12 @@ import type { AccessNotice } from "../types";
 
 function NoticeCard({ n }: { n: AccessNotice }) {
   return (
-    <Card style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+    <Card style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
+      <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", flexWrap: "wrap" }}>
         <b style={{ fontSize: 13.5 }}>{n.scopeName}</b>
         <Pill kind="warn">{n.scopeKind === "project" ? "Project" : "Workspace"}</Pill>
       </div>
-      <div style={{ fontSize: 13 }}>{n.message}</div>
+      <div style={{ fontSize: "var(--fs-body)" }}>{n.message}</div>
       <div class="muted" style={{ fontSize: 11.5 }}>{noticeMeta(n)}</div>
     </Card>
   );

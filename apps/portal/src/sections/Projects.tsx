@@ -115,7 +115,7 @@ export function Projects() {
 
 function StatCard({ n, label, loading, tone }: { n: number; label: string; loading: boolean; tone?: "danger" | "warn" }) {
   return (
-    <div class="card" style={{ padding: "10px 14px" }}>
+    <div class="card" style={{ padding: "var(--sp-25) var(--sp-35)" }}>
       <Stat n={<span class="num" style={{ color: tone ? `var(--${tone}-ink)` : undefined }}>{loading ? "–" : n}</span>} label={label} size={22} />
     </div>
   );
@@ -129,7 +129,7 @@ export function Progress({ row }: { row: Pick<ProjectRow, "total" | "done" | "op
       <div role="img" aria-label={words}>
         {row.total ? <SegBar height={6} parts={[[row.done, "var(--ok)"], [Math.max(0, row.open - row.overdue), "var(--progress)"], [row.overdue, "var(--danger)"]]} /> : <div style={{ height: 6, borderRadius: 3, background: "var(--fill2)" }} />}
       </div>
-      <div class="muted" style={{ fontSize: "var(--fs-meta)", display: "flex", gap: 8 }} aria-hidden="true">
+      <div class="muted" style={{ fontSize: "var(--fs-meta)", display: "flex", gap: "var(--sp-2)" }} aria-hidden="true">
         <span class="num">{row.total ? `${row.done} of ${row.total} done` : "No tasks yet"}</span>
         {row.total > 0 && <span class="num" style={{ marginLeft: "auto" }}>{row.pct}%</span>}
       </div>
@@ -139,9 +139,9 @@ export function Progress({ row }: { row: Pick<ProjectRow, "total" | "done" | "op
 
 function ProjectCard({ row, today, loading, onOpen, onBoard }: { row: ProjectRow; today: string; loading: boolean; onOpen: () => void; onBoard: () => void }) {
   return (
-    <article class="card" style={{ padding: 12, display: "flex", flexDirection: "column", gap: 10, height: "100%", boxSizing: "border-box" }} aria-label={row.name}>
-      <div style={{ display: "flex", alignItems: "flex-start", gap: 8, minWidth: 0 }}>
-        <button type="button" class="portal-rowbtn" onClick={onOpen} style={{ padding: "2px 4px", margin: "-2px -4px", flexDirection: "column", alignItems: "flex-start", gap: 1 }}>
+    <article class="card" style={{ padding: "var(--sp-3)", display: "flex", flexDirection: "column", gap: "var(--sp-25)", height: "100%", boxSizing: "border-box" }} aria-label={row.name}>
+      <div style={{ display: "flex", alignItems: "flex-start", gap: "var(--sp-2)", minWidth: 0 }}>
+        <button type="button" class="portal-rowbtn" onClick={onOpen} style={{ padding: "var(--sp-05) var(--sp-1)", margin: "-2px -4px", flexDirection: "column", alignItems: "flex-start", gap: 1 }}>
           <span class="ell" style={{ fontWeight: 650, fontSize: "var(--fs-title)", maxWidth: "100%" }}>{row.name}</span>
           <span class="muted ell" style={{ fontSize: "var(--fs-meta)", maxWidth: "100%" }}>{row.kind === "workspace" ? "Workspace board" : row.workspaceName}{row.targetDate ? ` · Target ${fmtDate(Date.parse(`${row.targetDate}T00:00:00`))}` : ""}{row.leadName ? ` · Lead ${row.leadName}` : ""}</span>
         </button>
@@ -149,7 +149,7 @@ function ProjectCard({ row, today, loading, onOpen, onBoard }: { row: ProjectRow
       </div>
       {row.description && <div class="muted" style={{ fontSize: "var(--fs-sm)", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{row.description}</div>}
       <Progress row={row} />
-      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+      <div style={{ display: "flex", gap: "var(--sp-15)", flexWrap: "wrap" }}>
         {row.status && row.status !== "active" && <Pill kind={STATUS_KIND[row.status]}>{STATUS_LABEL[row.status]}</Pill>}
         {row.overdue > 0 && <Pill kind="danger">{plural(row.overdue, "overdue task")}</Pill>}
         {row.blocked > 0 && <Pill kind="warn">{row.blocked} blocked</Pill>}
@@ -158,7 +158,7 @@ function ProjectCard({ row, today, loading, onOpen, onBoard }: { row: ProjectRow
         {!row.nextMilestone && row.nextDue && row.overdue === 0 && <Pill kind="neutral">{dueText(row.nextDue, today)}</Pill>}
         <Pill kind="neutral">{row.roleLabel}</Pill>
       </div>
-      <div style={{ display: "flex", gap: 6, marginTop: "auto", flexWrap: "wrap" }}>
+      <div style={{ display: "flex", gap: "var(--sp-15)", marginTop: "auto", flexWrap: "wrap" }}>
         <Button size="sm" kind="primary" icon="kanban" onClick={onBoard}>Open board</Button>
         <Button size="sm" onClick={onOpen}>Details</Button>
       </div>

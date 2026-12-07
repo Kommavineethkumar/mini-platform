@@ -259,11 +259,11 @@ function ScopedIdentityGroups({ account, org, editable, scope, workspace }: {
       {notice && <p role="status" class="hint">{notice}</p>}
       <Async res={res} rows={2}>
         {() => saved === null ? <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>This portal does not offer group onboarding yet; ask your operator to update it.</div> : (
-          <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}>
             <div class="hint">People in a mapped group get that role in the workspace the next time the provider sends its groups. Someone not yet signed in is granted at first sign-in.</div>
             {rows.length === 0 && <EmptyState icon="users" title="No groups mapped" sub="Add a row to start." />}
             {rows.map((r, i) => (
-              <div key={i} style={{ display: "flex", gap: 8, alignItems: "flex-end", flexWrap: "wrap" }}>
+              <div key={i} style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-end", flexWrap: "wrap" }}>
                 <input class="inp mono" aria-label="Provider group" placeholder="eng" disabled={!editable} value={r.group} onInput={(e) => set(i, { group: (e.target as HTMLInputElement).value })} />
                 <Select label="Workspace" value={r.workspaceId} disabled={!editable} onChange={(v) => set(i, { workspaceId: v })} options={[{ value: "", label: "Choose…" }, ...workspaces.map((w) => ({ value: w.id, label: w.name }))]} />
                 <Select label="Role" value={r.role} disabled={!editable} onChange={(v) => set(i, { role: v })} options={WS_ROLES.map((x) => ({ value: x, label: x }))} />
@@ -271,7 +271,7 @@ function ScopedIdentityGroups({ account, org, editable, scope, workspace }: {
               </div>
             ))}
             {editable && (
-              <div style={{ display: "flex", gap: 8 }}>
+              <div style={{ display: "flex", gap: "var(--sp-2)" }}>
                 <Button size="sm" onClick={() => { resetReview(); setRows([...rows, { ...BLANK }]); }}>Add mapping</Button>
                 <Button size="sm" kind="primary" disabled={busy || !!error || JSON.stringify(rows) === JSON.stringify(saved)} onClick={save}>Save mappings</Button>
               </div>
@@ -280,7 +280,7 @@ function ScopedIdentityGroups({ account, org, editable, scope, workspace }: {
             {editable && saved.length > 0 && (
               <>
                 <TextArea label="Provider snapshot" rows={5} mono value={text} onInput={(v) => { resetReview(); setText(v); }} hint="Paste the groups and member IDs your provider returned. Leave missing groups out. An empty list means the provider confirmed that group has no members. Preview changes nothing." />
-                <div style={{ display: "flex", gap: 8 }}>
+                <div style={{ display: "flex", gap: "var(--sp-2)" }}>
                   <Button size="sm" disabled={busy} onClick={preview}>Preview</Button>
                   <Button size="sm" kind="primary" disabled={busy || !journalReady || !!pending || !plan || !binding || plan.applied || noMappedGroups} onClick={apply}>Apply</Button>
                 </div>

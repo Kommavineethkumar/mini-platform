@@ -26,7 +26,7 @@ export function AppSettings() {
           const current = apps.find((a) => a.appId === appId) ?? apps[0]!;
           return (
             <div style={{ display: "grid", gridTemplateColumns: "230px minmax(0,1fr)", gap: 26, alignItems: "start" }}>
-              <nav aria-label="Apps with settings" style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+              <nav aria-label="Apps with settings" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
                 {apps.map((a) => <AppRow key={a.appId} app={a} selected={a.appId === current.appId} onPick={() => setAppId(a.appId)} />)}
               </nav>
               <AppEditor key={current.appId} app={current} onChanged={() => res.reload()} />
@@ -42,8 +42,8 @@ function AppRow({ app, selected, onPick }: { app: AppWithSettings; selected: boo
   const n = app.configured.org + app.configured.workspaces + app.configured.projects;
   return (
     <button type="button" onClick={onPick} aria-current={selected ? "true" : undefined}
-      style={{ display: "flex", flexDirection: "column", gap: 3, textAlign: "left", border: 0, borderRadius: 10, padding: "9px 12px", background: selected ? "var(--raised)" : "transparent", color: "var(--ink)", boxShadow: selected ? "0 0 0 1px var(--hair2)" : "none", cursor: "pointer" }}>
-      <span style={{ fontWeight: 600, fontSize: 13 }}>{app.name}</span>
+      style={{ display: "flex", flexDirection: "column", gap: 3, textAlign: "left", border: 0, borderRadius: "var(--r-lg)", padding: "9px var(--sp-3)", background: selected ? "var(--raised)" : "transparent", color: "var(--ink)", boxShadow: selected ? "0 0 0 1px var(--hair2)" : "none", cursor: "pointer" }}>
+      <span style={{ fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>{app.name}</span>
       <span class="muted" style={{ fontSize: 11.5 }}>{app.schema.length} {app.schema.length === 1 ? "setting" : "settings"}{n > 0 ? ` · ${n} ${n === 1 ? "level" : "levels"} customised` : " · defaults only"}</span>
     </button>
   );
@@ -67,22 +67,22 @@ function AppEditor({ app, onChanged }: { app: AppWithSettings; onChanged: () => 
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 18, minWidth: 0 }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)", flexWrap: "wrap" }}>
         <div style={{ minWidth: 0 }}>
-          <div style={{ fontSize: 16, fontWeight: 650 }}>{app.name}</div>
-          <div class="muted" style={{ fontSize: 12 }}>Version {app.version}</div>
+          <div style={{ fontSize: "var(--fs-lg)", fontWeight: 650 }}>{app.name}</div>
+          <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Version {app.version}</div>
         </div>
         <span style={{ flex: 1 }} />
         <Segmented<ConfigLevel> label="Level to edit" value={level} onChange={setLevel}
           items={(["org", "workspace", "project"] as const).map((l) => ({ value: l, label: LEVEL_LABEL[l] }))} />
       </div>
       {level !== "org" && (
-        <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
+        <div style={{ display: "flex", gap: "var(--sp-3)", flexWrap: "wrap" }}>
           <Select<string> label="Workspace" value={wsId} onChange={(v) => { setWsId(v); setProjectId(""); }} width={240}
             options={s.org.workspaces.map((w) => ({ value: bare(w.id), label: w.name }))} />
           {level === "project" && (
             projects.length ? <Select<string> label="Project" value={projectId} onChange={setProjectId} width={240} options={projects.map((p) => ({ value: bare(p.id), label: p.name }))} />
-              : <div class="muted" style={{ alignSelf: "end", fontSize: 12.5, paddingBottom: 8 }}>This workspace has no projects yet.</div>
+              : <div class="muted" style={{ alignSelf: "end", fontSize: 12.5, paddingBottom: "var(--sp-2)" }}>This workspace has no projects yet.</div>
           )}
         </div>
       )}
@@ -142,7 +142,7 @@ function ConfigForm({ app, cfg, scopeName, targetId, onSaved }: { app: AppWithSe
   const inheritedFrom = (key: string) => cfg.sources[key];
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-4)" }}>
       {!writable && (
         <Note icon="lock">
           {level === "org" ? "Only organisation owners and admins can change these." : level === "workspace" ? "Only admins of this workspace (and organisation admins) can change these." : "Only managers of this project (and workspace or organisation admins) can change these."} You are seeing the settings that apply.
@@ -154,17 +154,17 @@ function ConfigForm({ app, cfg, scopeName, targetId, onSaved }: { app: AppWithSe
       )}
 
       <div style={{ display: "flex", flexDirection: "column" }}>
-        {defs.length === 0 && <div class="muted" style={{ padding: 12 }}>This app has no settings for this level.</div>}
+        {defs.length === 0 && <div class="muted" style={{ padding: "var(--sp-3)" }}>This app has no settings for this level.</div>}
         {defs.map((def, i) => {
           const src = sourceWords(inheritedFrom(def.key), level, level === "project" ? (s.org.workspaces.find((w) => w.projects.some((p) => bare(p.id) === targetId))?.name) : undefined);
           const setHere = isSetHere(cfg, def.key);
           const edited = Object.prototype.hasOwnProperty.call(edits, def.key);
           return (
-            <div key={def.key} style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,1.25fr)", gap: 18, padding: "14px 0", borderTop: i === 0 ? "1px solid var(--hair)" : undefined, borderBottom: "1px solid var(--hair)", alignItems: "start" }}>
+            <div key={def.key} style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,1.25fr)", gap: 18, padding: "var(--sp-35) 0", borderTop: i === 0 ? "1px solid var(--hair)" : undefined, borderBottom: "1px solid var(--hair)", alignItems: "start" }}>
               <div style={{ minWidth: 0 }}>
-                <label id={`as-${def.key}-l`} for={`as-${def.key}`} style={{ fontWeight: 600, fontSize: 13 }}>{def.title}</label>
-                {def.description && <div class="muted" style={{ fontSize: 12, marginTop: 2 }}>{def.description}</div>}
-                <div style={{ display: "flex", gap: 6, alignItems: "center", marginTop: 8, flexWrap: "wrap" }}>
+                <label id={`as-${def.key}-l`} for={`as-${def.key}`} style={{ fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>{def.title}</label>
+                {def.description && <div class="muted" style={{ fontSize: "var(--fs-sm)", marginTop: "var(--sp-05)" }}>{def.description}</div>}
+                <div style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center", marginTop: "var(--sp-2)", flexWrap: "wrap" }}>
                   <Pill kind={edited ? "warn" : src.own ? "progress" : "neutral"} dot>{edited ? "Unsaved change" : src.text}</Pill>
                   {setHere && writable && <Button size="sm" kind="ghost" icon="refresh" disabled={busy} onClick={() => void reset(def)}>Reset to inherited</Button>}
                 </div>
@@ -179,10 +179,10 @@ function ConfigForm({ app, cfg, scopeName, targetId, onSaved }: { app: AppWithSe
       </div>
 
       {writable && (
-        <div style={{ display: "flex", gap: 8, alignItems: "center", position: "sticky", bottom: 0, padding: "10px 0", background: "var(--ground)" }}>
+        <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", position: "sticky", bottom: 0, padding: "var(--sp-25) 0", background: "var(--ground)" }}>
           <Button kind="primary" disabled={!dirty || busy} onClick={() => void save()}>{busy ? "Saving…" : `Save for ${scopeName ?? "this scope"}`}</Button>
           <Button disabled={!dirty || busy} onClick={() => { setEdits({}); setProblems({}); }}>Discard changes</Button>
-          {dirty && <span class="muted" style={{ fontSize: 12 }}>{Object.keys(pending).length} {Object.keys(pending).length === 1 ? "change" : "changes"} not saved</span>}
+          {dirty && <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{Object.keys(pending).length} {Object.keys(pending).length === 1 ? "change" : "changes"} not saved</span>}
         </div>
       )}
     </div>
@@ -224,14 +224,14 @@ function JsonControl({ def, value, disabled, onChange }: { def: OrgSetting; valu
     setOpen(false);
   };
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
       <div style={{ fontSize: 12.5 }}>{summarize(def, value)}</div>
       {!open && <div><Button size="sm" kind="ghost" icon="code" disabled={disabled} onClick={show}>Advanced: edit JSON</Button></div>}
       {open && (
         <>
           <TextArea mono rows={10} value={text} onInput={(v) => { setText(v); setProblem(null); }} />
           {problem && <div class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>{problem}</div>}
-          <div style={{ display: "flex", gap: 6 }}><Button size="sm" kind="primary" onClick={apply}>Use this JSON</Button><Button size="sm" onClick={() => setOpen(false)}>Cancel</Button></div>
+          <div style={{ display: "flex", gap: "var(--sp-15)" }}><Button size="sm" kind="primary" onClick={apply}>Use this JSON</Button><Button size="sm" onClick={() => setOpen(false)}>Cancel</Button></div>
         </>
       )}
     </div>
@@ -274,11 +274,11 @@ function TemplatesCard({ cfg, writable, scopeName, targetId, openByDefault, onAp
   const keep = () => run({ done: "Kept the simple default" }, () => api.putAppConfig(level, targetId, "dev.mini.teamboard", { onboarded: true }), onApplied);
 
   return (
-    <section aria-label="Choose a template for your boards" style={{ borderRadius: 12, padding: "14px 16px", background: "var(--raised)", boxShadow: "0 0 0 1px var(--hair2), 0 1px 2px rgba(0,0,0,.04)", display: "flex", flexDirection: "column", gap: 12 }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+    <section aria-label="Choose a template for your boards" style={{ borderRadius: "var(--r-xl)", padding: "var(--sp-35) var(--sp-4)", background: "var(--raised)", boxShadow: "0 0 0 1px var(--hair2), 0 1px 2px rgba(0,0,0,.04)", display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)", flexWrap: "wrap" }}>
         <div style={{ minWidth: 0, flex: 1 }}>
-          <div style={{ fontWeight: 650, fontSize: 14 }}>{cfg.values.onboarded === false ? "Choose a template for your boards" : "Board templates"}</div>
-          <div class="muted" style={{ fontSize: 12.5, marginTop: 2 }}>
+          <div style={{ fontWeight: 650, fontSize: "var(--fs-title)" }}>{cfg.values.onboarded === false ? "Choose a template for your boards" : "Board templates"}</div>
+          <div class="muted" style={{ fontSize: 12.5, marginTop: "var(--sp-05)" }}>
             {cfg.values.onboarded === false
               ? "Pick the columns and fields your teams work with. Everything stays editable in the Team board's settings."
               : <>Boards here use <b>{templateName(current)}</b>. Applying a template replaces the columns and fields set for {where}. Tasks and their values are kept.</>}
@@ -293,16 +293,16 @@ function TemplatesCard({ cfg, writable, scopeName, targetId, openByDefault, onAp
           {writable && level !== "project" && <Checkbox checked={resetBelow} onChange={setResetBelow} label="Also replace setups that individual boards changed" sub="Otherwise boards with their own setup keep it." />}
           <Async res={res} rows={2}>
             {(list) => (
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: 10 }}>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: "var(--sp-25)" }}>
                 {list.map((t) => (
-                  <div key={t.id} style={{ display: "flex", flexDirection: "column", gap: 8, padding: 12, borderRadius: 10, background: "var(--wash)", boxShadow: current === t.id ? "inset 0 0 0 2px var(--ink)" : "inset 0 0 0 1px var(--hair)", minWidth: 0 }}>
-                    <div style={{ display: "flex", gap: 6, alignItems: "center" }}><b style={{ fontSize: 13 }}>{t.name}</b>{!t.builtin && <Pill kind="agent">Yours</Pill>}{current === t.id && <Pill kind="ok">In use</Pill>}</div>
-                    {t.description && <div class="muted" style={{ fontSize: 12 }}>{t.description}</div>}
+                  <div key={t.id} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", padding: "var(--sp-3)", borderRadius: "var(--r-lg)", background: "var(--wash)", boxShadow: current === t.id ? "inset 0 0 0 2px var(--ink)" : "inset 0 0 0 1px var(--hair)", minWidth: 0 }}>
+                    <div style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}><b style={{ fontSize: "var(--fs-body)" }}>{t.name}</b>{!t.builtin && <Pill kind="agent">Yours</Pill>}{current === t.id && <Pill kind="ok">In use</Pill>}</div>
+                    {t.description && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{t.description}</div>}
                     <div style={{ display: "flex", flexWrap: "wrap", gap: 3, alignItems: "center", fontSize: 11.5 }} aria-label="Columns">
                       {t.columns.map((c, i) => <span key={c.id} style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>{i > 0 && <Icon name="right" size={10} color="var(--faint)" />}{c.name}</span>)}
                     </div>
-                    <div style={{ display: "flex", flexWrap: "wrap", gap: 4, flex: 1, alignContent: "flex-start" }} aria-label="Fields">
-                      {t.fields.length ? t.fields.map((f) => <Pill key={f.id}>{f.name}</Pill>) : <span class="muted" style={{ fontSize: 12 }}>No custom fields</span>}
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-1)", flex: 1, alignContent: "flex-start" }} aria-label="Fields">
+                      {t.fields.length ? t.fields.map((f) => <Pill key={f.id}>{f.name}</Pill>) : <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>No custom fields</span>}
                     </div>
                     <Button size="sm" disabled={!writable || busy !== null} onClick={() => void apply(t)}>{busy === t.id ? "Applying…" : "Use this template"}</Button>
                   </div>
@@ -316,8 +316,8 @@ function TemplatesCard({ cfg, writable, scopeName, targetId, openByDefault, onAp
       {ask && (
         <Dialog title="Move tasks to a column that exists?" width={440} onClose={() => setAsk(null)}
           footer={<><Button onClick={() => setAsk(null)}>Cancel</Button><Button kind="primary" disabled={busy !== null} onClick={() => void apply(ask.tpl, true)}>Move tasks and apply</Button></>}>
-          <div style={{ fontSize: 13 }}>{ask.tpl.name} does not have the columns these tasks are in:</div>
-          <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13 }}>{ask.lines.map((l) => <li key={l}>{l}</li>)}</ul>
+          <div style={{ fontSize: "var(--fs-body)" }}>{ask.tpl.name} does not have the columns these tasks are in:</div>
+          <ul style={{ margin: 0, paddingLeft: 18, fontSize: "var(--fs-body)" }}>{ask.lines.map((l) => <li key={l}>{l}</li>)}</ul>
           <div class="muted" style={{ fontSize: 12.5 }}>They move to {ask.first}, keeping their order. Nothing is deleted and field values are kept.</div>
         </Dialog>
       )}

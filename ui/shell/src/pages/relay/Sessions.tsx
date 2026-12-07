@@ -16,7 +16,7 @@ export function RelaySessions({ count, onRevoke }: { count: number; onRevoke: ()
     <ErrorNote error={action.error} />
     {!load.data && !load.error && <div class="muted">Loading paired devices…</div>}
     {load.data?.sessions.length === 0 && <div class="muted">No paired devices.</div>}
-    {load.data?.sessions.map((session) => <div key={session.id} style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
+    {load.data?.sessions.map((session) => <div key={session.id} style={{ display: "flex", gap: "var(--sp-3)", alignItems: "center", flexWrap: "wrap" }}>
       <div style={{ flex: 1, minWidth: 180 }}>
         <div>{session.label || "Unnamed device"} <Pill>{session.scope === "full" ? "Full access" : "Read-only"}</Pill>{session.remembered && <> <Pill kind="ok">Remembered</Pill></>}</div>
         <div class="hint">Paired {new Date(session.createdAt).toLocaleString()} · Last seen {new Date(session.lastSeenAt).toLocaleString()}</div>

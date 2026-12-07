@@ -19,7 +19,7 @@ export function RunHandoffs({ account, org }: { account: string; org: string }) 
 
   return (
     <Section title="Run handoffs" sub="Review what a teammate chose to share before taking responsibility. A decision here does not start an Agent run." gap={12}>
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2)", alignItems: "center" }}>
         <Segmented label="Handoff direction" value={direction} onChange={(d) => { setDirection(d); setOpen(null); }}
           items={[{ value: "received", label: "Received" }, { value: "sent", label: "Sent" }]} />
         <Button kind="ghost" disabled={res.loading} onClick={() => void res.reload()}>Refresh handoffs</Button>
@@ -111,7 +111,7 @@ function Review({ account, offer, now, refreshing, refresh, onEvidence, onReceip
           {offer.nextSteps.length > 0 && <Select label="Next step for later" value={step} disabled={disabled} onChange={setStep}
             options={[{ value: "", label: "No step selected" }, ...offer.nextSteps.map((item) => ({ value: item.id, label: item.title }))]} />}
           {missingEvidence && <Note icon="eye">You can decline, but you need access to the shared evidence before you can accept. Accepting never grants access.</Note>}
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
             <Button disabled={disabled} onClick={() => void decide("decline")}>Decline handoff</Button>
             <Button kind="primary" disabled={disabled || missingEvidence} onClick={() => void decide("accept")}>Accept handoff</Button>
           </div>

@@ -47,7 +47,7 @@ export function ProjectSheet({ row, tasks, today, initialTab, onClose, onChanged
         <Button onClick={onClose}>Close</Button>
         <Button kind="primary" icon="kanban" onClick={() => openBoard(s, row)}>Open board</Button>
       </>}>
-      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap" }}>
         <Pill kind={HEALTH_KIND[row.health]} dot>{HEALTH_LABEL[row.health]}</Pill>
         {row.status && <Pill kind={STATUS_KIND[row.status]}>{STATUS_LABEL[row.status]}</Pill>}
         <span class="muted" style={{ fontSize: "var(--fs-meta)" }}>{HEALTH_FROM_LABEL[row.healthFrom]}</span>
@@ -98,7 +98,7 @@ function Overview({ row, tasks, today }: { row: ProjectRow; tasks: OrgTask[]; to
                     <span class="ell" style={{ display: "block" }}>{t.title}</span>
                     <span class="muted ell" style={{ display: "block", fontSize: "var(--fs-meta)" }}>{t.columnName ?? t.column ?? ""}{t.blockedBy?.length ? " · Blocked" : ""}</span>
                   </span>
-                  <span style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 2, flex: "none", fontSize: "var(--fs-meta)" }}>
+                  <span style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "var(--sp-05)", flex: "none", fontSize: "var(--fs-meta)" }}>
                     {t.assignee || t.assigneeLabel ? <Who name={assigneeName(t)} size={18} /> : <span class="muted">Unassigned</span>}
                     {t.due && <span class="num" style={{ color: isOverdue(t, today) ? "var(--danger-ink)" : "var(--muted)" }}>{dueText(t.due, today)}</span>}
                   </span>
@@ -163,10 +163,10 @@ function EditProject({ row, onClose, onSaved }: { row: ProjectRow; onClose: () =
 function UpdateBody({ u }: { u: ProjectUpdate }) {
   const h = isHealth(u.health) ? u.health : "on_track";
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
+      <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", flexWrap: "wrap" }}>
         <Pill kind={HEALTH_KIND[h]} dot>{HEALTH_LABEL[h]}</Pill>
-        {u.title && <b style={{ fontWeight: 600 }} class="ell">{u.title}</b>}
+        {u.title && <b style={{ fontWeight: "var(--fw-semibold)" }} class="ell">{u.title}</b>}
       </div>
       <p class="portal-prose">{u.body}</p>
     </div>
@@ -187,8 +187,8 @@ function CheckIns({ row, onChanged }: { row: ProjectRow; onChanged: () => Promis
 
   if (missing) return <Note icon="info">This portal does not keep project check-ins yet. Ask your operator to update it.</Note>;
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
         <span class="muted" style={{ flex: 1, fontSize: "var(--fs-sm)" }}>A short status from the team: what moved, what is next, what is in the way.</span>
         {may && <Button kind="primary" icon="plus" size="sm" onClick={() => setWriting(true)}>Post check-in</Button>}
       </div>
@@ -197,8 +197,8 @@ function CheckIns({ row, onChanged }: { row: ProjectRow; onChanged: () => Promis
         {(list) => (
           <ul class="portal-list" aria-label={`Check-ins for ${row.name}`}>
             {list.map((u) => (
-              <li key={u.id} class="portal-row" style={{ alignItems: "flex-start", padding: "10px 0" }}>
-                <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 6 }}>
+              <li key={u.id} class="portal-row" style={{ alignItems: "flex-start", padding: "var(--sp-25) 0" }}>
+                <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
                   <UpdateBody u={u} />
                   <span class="muted" style={{ fontSize: "var(--fs-meta)" }}>{u.author?.name ?? s.nameOf(u.authorId)} · <time dateTime={new Date(u.createdAt).toISOString()}>{fmtTime(u.createdAt)}</time></span>
                 </div>
@@ -252,7 +252,7 @@ function CheckInDialog({ row, onClose, onPosted }: { row: ProjectRow; onClose: (
       <Field label="Title" value={title} onInput={setTitle} placeholder="Optional, for example Beta shipped" error={show ? errors.title : undefined} />
       <div>
         <TextArea label="Update" rows={7} value={body} onInput={(v) => { setBody(v); setSecret(false); }} placeholder={"What moved this week\nWhat is next\nWhat is in the way"} />
-        <div class="hint" style={{ display: "flex", gap: 8 }}>
+        <div class="hint" style={{ display: "flex", gap: "var(--sp-2)" }}>
           {secret ? <span role="alert" style={{ color: "var(--danger-ink)" }}>This looks like it contains a password, token or key. Remove it, then post again.</span>
             : show && errors.body ? <span role="alert" style={{ color: "var(--danger-ink)" }}>{errors.body}</span>
             : <span>Never put passwords, tokens or keys in a check-in.</span>}
@@ -272,7 +272,7 @@ function MilestoneBar({ m }: { m: Milestone }) {
       <div role="img" aria-label={words}>
         {m.totalTasks ? <SegBar height={5} parts={[[m.doneTasks, "var(--ok)"], [Math.max(0, m.totalTasks - m.doneTasks), "var(--fill2)"]]} /> : <div style={{ height: 5, borderRadius: 3, background: "var(--fill2)" }} />}
       </div>
-      <div class="muted" style={{ fontSize: "var(--fs-meta)", display: "flex", gap: 8 }} aria-hidden="true">
+      <div class="muted" style={{ fontSize: "var(--fs-meta)", display: "flex", gap: "var(--sp-2)" }} aria-hidden="true">
         <span class="num">{words}</span>{m.totalTasks > 0 && <span class="num" style={{ marginLeft: "auto" }}>{milestonePct(m)}%</span>}
       </div>
     </div>
@@ -295,8 +295,8 @@ function Milestones({ row, today, onChanged }: { row: ProjectRow; today: string;
 
   if (missing) return <Note icon="info">This portal does not keep milestones yet. Ask your operator to update it.</Note>;
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
         <span class="muted" style={{ flex: 1, fontSize: "var(--fs-sm)" }}>Checkpoints with a due date. Tasks are linked to a milestone on the board.</span>
         {may && <Button kind="primary" icon="plus" size="sm" onClick={() => setEditing({})}>New milestone</Button>}
       </div>
@@ -307,10 +307,10 @@ function Milestones({ row, today, onChanged }: { row: ProjectRow; today: string;
             {sortMilestones(list).map((m) => {
               const late = milestoneOverdue(m, today);
               return (
-                <li key={m.id} class="portal-row" style={{ alignItems: "flex-start", padding: "10px 0" }}>
-                  <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 6 }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, flexWrap: "wrap" }}>
-                      <b class="ell" style={{ fontWeight: 600, textDecoration: m.status === "closed" ? "line-through" : undefined }}>{m.title}</b>
+                <li key={m.id} class="portal-row" style={{ alignItems: "flex-start", padding: "var(--sp-25) 0" }}>
+                  <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", minWidth: 0, flexWrap: "wrap" }}>
+                      <b class="ell" style={{ fontWeight: "var(--fw-semibold)", textDecoration: m.status === "closed" ? "line-through" : undefined }}>{m.title}</b>
                       {m.status === "closed" ? <Pill kind="ok" icon="check">Closed</Pill> : late ? <Pill kind="danger">Overdue</Pill> : null}
                       {m.dueDate && <span class="num muted" style={{ fontSize: "var(--fs-meta)", color: late ? "var(--danger-ink)" : undefined }}>{m.status === "closed" ? `Due ${day(m.dueDate)}` : dueText(m.dueDate, today)}</span>}
                     </div>
@@ -318,7 +318,7 @@ function Milestones({ row, today, onChanged }: { row: ProjectRow; today: string;
                     <MilestoneBar m={m} />
                   </div>
                   {may && (
-                    <span style={{ display: "inline-flex", gap: 4, flex: "none" }}>
+                    <span style={{ display: "inline-flex", gap: "var(--sp-1)", flex: "none" }}>
                       <Button size="sm" disabled={busy} onClick={() => toggle(m)}>{m.status === "closed" ? "Reopen" : "Close"}</Button>
                       <IconButton icon="edit" label={`Edit ${m.title}`} onClick={() => setEditing({ m })} />
                       <IconButton icon="trash" label={`Delete ${m.title}`} onClick={() => void remove(m)} />

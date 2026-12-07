@@ -51,7 +51,7 @@ export function Background(props: { toast: PageProps["toast"] }) {
             control={control(island, "Show the island at the notch", ISLAND_KEY, "The island shows at the notch when Mini has something live.", "The island is off.")} />
         )}
         {paused && (
-          <div class="set-row" style={{ gap: 10, fontSize: "var(--fs-sm)" }}>
+          <div class="set-row" style={{ gap: "var(--sp-25)", fontSize: "var(--fs-sm)" }}>
             <span style={{ flex: 1 }}>{paused}</span>
             <Button onClick={() => void act.run(() => api.backgroundResume()).then(() => load.reload())}>Resume</Button>
           </div>

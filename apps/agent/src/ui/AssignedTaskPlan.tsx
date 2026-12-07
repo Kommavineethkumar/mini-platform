@@ -260,7 +260,7 @@ export function AgentSendChecks({ mini }: { mini: CheckMini }) {
     } finally { busy.current = false; if (live()) setChecking(undefined); }
   }
 
-  return <div class="ag-main" style={{ overflow: "auto", padding: 16 }}>
+  return <div class="ag-main" style={{ overflow: "auto", padding: "var(--sp-4)" }}>
     <Section title="Agent send checks">
       <p>Check sends from this workspace and project without generating or sending another plan.</p>
       {loading && <p role="status">Looking for saved checks…</p>}
@@ -624,12 +624,12 @@ export function AssignedTaskPlan({ mini, params }: { mini: AssignedPlanMini; par
     </div>}
     {revisionEditor}
   </>;
-  if (!state.card && pending?.reviewSend) return <div class="ag-main" style={{ overflow: "auto", padding: 16 }}>
+  if (!state.card && pending?.reviewSend) return <div class="ag-main" style={{ overflow: "auto", padding: "var(--sp-4)" }}>
     <Section title="Plan review receipt">{hold && <p role="status">{hold}</p>}{receiptAction}{sentStatus}</Section>
   </div>;
   if (state.error) return <Empty icon="agent" title="Assignment unavailable" sub={state.error} />;
   if (!state.card) return <div role="status"><Spinner size={16} /> Checking the reviewed assignment…</div>;
-  return <div class="ag-main" style={{ overflow: "auto", padding: 16, gap: 12 }}>
+  return <div class="ag-main" style={{ overflow: "auto", padding: "var(--sp-4)", gap: "var(--sp-3)" }}>
     <Section title="Plan an assigned task">
       <h2>{state.card.title}</h2>
       {state.card.notes && <p style={{ whiteSpace: "pre-wrap" }}>{state.card.notes}</p>}

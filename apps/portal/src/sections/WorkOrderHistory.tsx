@@ -100,7 +100,7 @@ function CompareOrders({ account, orders }: { account: string; orders: WorkOrder
   const a = orders.find(order => order.id === left);
   const b = orders.find(order => order.id === right);
   const choice = (side: "First" | "Second", other: WorkOrderSummary | undefined, value: string, change: (id: string) => void) =>
-    <label style={{ display: "block", margin: "8px 0" }}>{side} work order{" "}
+    <label style={{ display: "block", margin: "var(--sp-2) 0" }}>{side} work order{" "}
       <select aria-label={`${side} work order`} value={value} onChange={event => change(event.currentTarget.value)}>
         <option value="">Select work order</option>
         {orders.filter(order => order.to.id !== other?.to.id).map(order =>
@@ -159,7 +159,7 @@ function RevisionPicker({ account, order, label, value, change }: {
   if (result.error) return <p role="alert">{result.error} <Button size="sm" onClick={reload}>Retry {label.toLowerCase()}</Button></p>;
   const revisions = submittedRevisions(result.data?.events ?? []);
   if (!revisions.length) return <p>No submitted revisions appear in the retained timeline.</p>;
-  return <label style={{ display: "block", margin: "8px 0" }}>{label}{" "}
+  return <label style={{ display: "block", margin: "var(--sp-2) 0" }}>{label}{" "}
     <select aria-label={label} value={value ?? ""} onChange={event => change(Number(event.currentTarget.value) || undefined)}>
       <option value="">Select revision</option>
       {revisions.map(revision => <option key={revision} value={revision}>Revision {revision}</option>)}
@@ -308,7 +308,7 @@ function ComparisonDecision({ initial, account, left, right }: {
           <option value="defer">Defer for more evidence</option>
         </select>
       </label>
-      <label style={{ display: "block", marginBlock: 8 }}>Decision rationale
+      <label style={{ display: "block", marginBlock: "var(--sp-2)" }}>Decision rationale
         <textarea aria-label="Decision rationale" rows={3} maxLength={500} value={reason}
           readOnly={!current || pending || needsCheck} style={{ display: "block", width: "100%" }}
           onInput={event => setReason(event.currentTarget.value)} />
@@ -327,7 +327,7 @@ function ProviderSummaryChooser({ account, left, right, decision }: {
   const [opened, open] = useState("");
   const target = chosen === left.order.id ? left : chosen === right.order.id ? right : undefined;
   return <>
-    <label style={{ display: "block", marginBlock: 8 }}>Provider to preview{" "}
+    <label style={{ display: "block", marginBlock: "var(--sp-2)" }}>Provider to preview{" "}
       <select aria-label="Provider to preview" value={chosen} onChange={e => { choose(e.currentTarget.value); open(""); }}>
         <option value="">Select provider</option>
         {[left, right].map(ref => <option key={ref.order.id} value={ref.order.id}>
@@ -417,7 +417,7 @@ function Orders({ direction, rows, onSelect }: {
   return <section aria-label={`${direction} work orders`}>
     <h3>{direction}</h3>
     {rows.length === 0 ? <p>No {direction.toLowerCase()} work orders.</p> : <ul class="portal-list">
-      {rows.map(order => <li key={order.id} style={{ padding: "8px 0" }}>
+      {rows.map(order => <li key={order.id} style={{ padding: "var(--sp-2) 0" }}>
         <strong>{order.objective}</strong>
         <p>{direction === "Sent" ? `To ${order.to.name}` : `From ${order.from.name}`} · {STATES.get(order.status) ?? "Status not available"}</p>
         {order.acceptanceHold?.scope === "new_acceptance_only" && <p>Acceptance held for goal review.</p>}
@@ -565,7 +565,7 @@ function Timeline({ account, order, receiving, viewer }: { account: string; orde
         </label>
         {focusedRevision !== undefined && <p class="muted">Order-wide milestones are still shown. Other delivery revisions are hidden.</p>}
       </>}
-      {milestones.length ? <ol aria-label="Shared milestones" style={{ paddingInlineStart: 20 }}>
+      {milestones.length ? <ol aria-label="Shared milestones" style={{ paddingInlineStart: "var(--sp-5)" }}>
         {milestones.map(event => <Milestone key={event.id} event={event} />)}
       </ol> : <p>No shared milestones were recorded.</p>}
       <Button size="sm" onClick={reload}>Refresh timeline</Button>
@@ -808,7 +808,7 @@ function Milestone({ event }: { event: WorkOrderTimelineEvent }) {
   const unknown = event.certainty === "unknown";
   const status = event.state ? STATES.get(event.state) : undefined;
   const version = milestoneVersion(event);
-  return <li style={{ padding: "8px 0", borderBottom: "1px solid var(--hair)" }}>
+  return <li style={{ padding: "var(--sp-2) 0", borderBottom: "1px solid var(--hair)" }}>
     <strong>{STEPS.get(event.step) ?? "Shared milestone"}</strong>{" "}
     <Pill kind={unknown ? "warn" : "neutral"}>{unknown ? "Unknown" : reported ? "Team report" : "Recorded by Portal"}</Pill>
     <p class="muted">{fmtTime(event.at)}{event.actor?.name ? ` · ${event.actor.name}` : ""}{version ? ` · ${version}` : ""}</p>

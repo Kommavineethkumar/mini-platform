@@ -49,7 +49,7 @@ function AccessForm({ access, onSaved }: { access: OrgAccess; onSaved: (v: Loade
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
       <Section title="Joining" sub="who can become a member" right={<Button kind="primary" disabled={busy || !dirty} onClick={save}>Save access settings</Button>}>
-        <div role="radiogroup" aria-label="How people join" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+        <div role="radiogroup" aria-label="How people join" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
           {JOIN_MODES.map((m) => <Radio key={m.value} name="join-mode" checked={d.joinMode === m.value} onChange={() => set("joinMode", m.value)} label={m.label} sub={m.sub} />)}
         </div>
         {d.joinMode === "invite_only" ? (
@@ -58,7 +58,7 @@ function AccessForm({ access, onSaved }: { access: OrgAccess; onSaved: (v: Loade
           <div style={{ maxWidth: 560 }}>
             <TextArea label="Allowed email domains" rows={2} mono value={d.domains} onInput={(v) => set("domains", v)} placeholder="acme.com, eng.acme.com" />
             {show && errors.domains ? <div class="hint"><Problem text={errors.domains} /></div> : <div class="hint">Separate with commas or new lines. Public mail providers such as gmail.com are not accepted.</div>}
-            <div style={{ marginTop: 10 }}>
+            <div style={{ marginTop: "var(--sp-25)" }}>
               {d.joinMode === "domain_auto_join"
                 ? <Note icon="warn">This portal does not verify email addresses. Anyone who can register with an address at these domains joins as a member straight away, so use it only for domains where only your people can sign up. People who already have an account are not added; invite them.</Note>
                 : <Note>Requests to join are not collected yet. The setting is recorded, and people still join by invitation.</Note>}
@@ -66,7 +66,7 @@ function AccessForm({ access, onSaved }: { access: OrgAccess; onSaved: (v: Loade
           </div>
         )}
       </Section>
-      {access.updatedAt ? <div class="muted" style={{ fontSize: 12 }}>Last changed {fmtTime(access.updatedAt)}{access.updatedBy?.name ? ` by ${access.updatedBy.name}` : ""}.</div> : null}
+      {access.updatedAt ? <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Last changed {fmtTime(access.updatedAt)}{access.updatedBy?.name ? ` by ${access.updatedBy.name}` : ""}.</div> : null}
     </div>
   );
 }

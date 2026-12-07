@@ -15,7 +15,7 @@ export function ReviewPanel({ review, onOpenFile, onClose }: { review: Review; o
         <Button size="sm" onClick={onOpenFile}>Open file</Button>
         <Button size="sm" kind="ghost" onClick={onClose}>Close</Button>
       </div>
-      <dl class="review-meta" style={{ margin: "4px 12px", fontSize: "var(--fs-meta)" }}>
+      <dl class="review-meta" style={{ margin: "var(--sp-1) var(--sp-3)", fontSize: "var(--fs-meta)" }}>
         {review.sourceUrl && <><dt>Source</dt><dd><bdi>{review.sourceUrl}</bdi></dd></>}
         {review.excerpt && <><dt>Excerpt</dt><dd><blockquote style={{ margin: 0, whiteSpace: "pre-wrap" }}>{review.excerpt}</blockquote></dd></>}
         {(review.project || review.workspace) && <><dt>Project</dt><dd><bdi>{review.project ?? review.workspace}</bdi></dd></>}

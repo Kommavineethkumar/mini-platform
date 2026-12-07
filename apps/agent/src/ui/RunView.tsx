@@ -64,13 +64,13 @@ const ERROR_CLASS: Record<ErrorClass, string> = { transient: "Temporary error", 
 /** Each try of the run: its model, how long it took, why it ended, and whether it compacted or fell back. */
 function Attempts({ attempts }: { attempts: RunAttempt[] }) {
   return (
-    <section class="run-attempts" aria-label="Attempts" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+    <section class="run-attempts" aria-label="Attempts" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
       <span class="cap">Attempts · {attempts.length}</span>
-      <ol style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 6 }}>
+      <ol style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
         {attempts.map((a) => (
           <li key={a.attempt} style={{ display: "flex", flexDirection: "column", gap: 3, fontSize: 12.5 }}>
-            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
-              <b class="num" style={{ fontWeight: 600 }}>Attempt {a.attempt}</b>
+            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-15)" }}>
+              <b class="num" style={{ fontWeight: "var(--fw-semibold)" }}>Attempt {a.attempt}</b>
               <span class="muted num">{[a.model, a.endedAt ? dur(a.endedAt - a.startedAt) : "going"].filter(Boolean).join(" · ")}</span>
               {a.fallback && <Pill kind="warn">Fallback model</Pill>}
               {a.compacted && <Pill kind="neutral">Compacted first</Pill>}
@@ -144,7 +144,7 @@ function RunSkills({ c, run }: { c: Controller; run: Run }) {
   return (
     <>
       <div class="cap">Skills used</div>
-      <ul aria-label="Skills used" style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 6 }}>
+      <ul aria-label="Skills used" style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
         {list.map((sk) => {
           const status = current === null ? undefined : runSkillStatus(sk, current);
           const pill = status ? STATUS_PILL[status] : undefined;
@@ -236,7 +236,7 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
   }, [triggersOf]);
 
   if (!runId) return <Empty icon="list" title="No run selected" sub="Open a run from a chat to inspect it." />;
-  if (run === undefined) return <div style={{ padding: 24, display: "flex", flexDirection: "column", gap: 10 }}><Skeleton width="50%" height={18} /><Skeleton /><Skeleton width="70%" /></div>;
+  if (run === undefined) return <div style={{ padding: "var(--sp-6)", display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}><Skeleton width="50%" height={18} /><Skeleton /><Skeleton width="70%" /></div>;
   if (run === null) return <Empty icon="list" title="This run is gone" sub="It may have been deleted with its chat." />;
   // Whose run this is (when its chat is a bot this view lists) and who started it, in words.
   const bot = s.convs.find((x) => x.id === run.conversationId && x.bot);
@@ -264,11 +264,11 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
   return (
     <div class="run">
       <div class="run-main" data-mini-region="run" data-mini-region-label="Run details">
-        <div style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
+        <div style={{ display: "flex", alignItems: "flex-start", gap: "var(--sp-3)" }}>
           {bot ? <BotFace s={s} bot={bot} size="lg" /> : <Tile icon="agent" size={36} radius={10} color="var(--agent)" />}
           <div style={{ flex: 1, minWidth: 0 }}>
             <span class="muted num">{costLabel(run.cost, run.costBudgetUsd)}</span>
-            <h1 style={{ margin: 0, fontSize: 20, fontWeight: 650, letterSpacing: "-.01em" }}>{run.title}</h1>
+            <h1 style={{ margin: 0, fontSize: "var(--fs-head)", fontWeight: 650, letterSpacing: "-.01em" }}>{run.title}</h1>
             <div class="muted" style={{ fontSize: 12.5, marginTop: 3 }}>
               {bot && <><b class="run-bot">{bot.title.trim() || "This bot"}</b> · </>}{from
                 ? <button type="button" class="lnk run-started" onClick={goBack}>{from.botId && <BotFaceOf s={s} id={from.botId} otherwise={null} />}{from.words}</button>
@@ -286,9 +286,9 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
           <Button onClick={() => openView(c, { view: "main", slot: "full-page", params: { conversationId: chatId } })}>Open chat</Button>
         </div>
 
-        <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
-          <div class="num" style={{ fontSize: 34, fontWeight: 600, lineHeight: 1 }}>
-            {done}<span style={{ fontSize: 15, color: "var(--muted)", fontWeight: 500 }}> of {live ? Math.max(tools.length, done + 1) : tools.length}</span>
+        <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-4)" }}>
+          <div class="num" style={{ fontSize: 34, fontWeight: "var(--fw-semibold)", lineHeight: 1 }}>
+            {done}<span style={{ fontSize: "var(--fs-lead)", color: "var(--muted)", fontWeight: "var(--fw-medium)" }}> of {live ? Math.max(tools.length, done + 1) : tools.length}</span>
           </div>
           <div style={{ flex: 1 }}>{tools.length > 0 && <StepsBar done={done} total={Math.max(tools.length, 1)} current={current >= 0 ? current : undefined} />}</div>
           {live && <span class="muted"><RunClock run={run} /></span>}
@@ -315,9 +315,9 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
         {run.reason === "max_steps" && <div class="muted" style={{ fontSize: 12.5 }}>Stopped at the step limit ({run.maxSteps}).</div>}
 
         <div>
-          {tools.length === 0 ? <div class="muted" style={{ fontSize: 13, padding: "8px 0" }}>No actions used{live ? " yet" : ""}.</div> : <div class="steps run-steps" role="group" aria-label={`${tools.length} steps`}><StepList steps={tools} c={c} trace /></div>}
+          {tools.length === 0 ? <div class="muted" style={{ fontSize: "var(--fs-body)", padding: "var(--sp-2) 0" }}>No actions used{live ? " yet" : ""}.</div> : <div class="steps run-steps" role="group" aria-label={`${tools.length} steps`}><StepList steps={tools} c={c} trace /></div>}
           {tools.some((x) => x.status === "waiting") && (
-            <div style={{ marginTop: 10 }}><Button size="sm" kind="primary" onClick={() => reviewRequest(c, tools.find((x) => x.status === "waiting")?.request)}>Review the request</Button></div>
+            <div style={{ marginTop: "var(--sp-25)" }}><Button size="sm" kind="primary" onClick={() => reviewRequest(c, tools.find((x) => x.status === "waiting")?.request)}>Review the request</Button></div>
           )}
         </div>
 
@@ -326,7 +326,7 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
         <ChangeSetCard c={c} run={run} />
         {run.attempts && (run.attempts.length > 1 || run.attempts.some((a) => a.error || a.errorClass || a.fallback || a.compacted)) && <Attempts attempts={run.attempts} />}
 
-        <section style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+        <section style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
           <div style={{ display: "flex", alignItems: "center" }}>
             <span class="cap">Trace</span>
             <span style={{ flex: 1 }} />
@@ -353,7 +353,7 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
             );
           })}
           {run.grantsUsed.length > 0 && (
-            <button type="button" class="lnk" style={{ marginTop: 8 }} onClick={() => openView(c, { app: "core", view: "settings", params: { section: "permissions" } })}>Manage rules</button>
+            <button type="button" class="lnk" style={{ marginTop: "var(--sp-2)" }} onClick={() => openView(c, { app: "core", view: "settings", params: { section: "permissions" } })}>Manage rules</button>
           )}
         </div>
         {apps.length > 0 && (
@@ -370,9 +370,9 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
             : `${tools.length} action${tools.length === 1 ? "" : "s"} in ${dur(elapsed)}, ${kTokens(run.tokens.inputTokens + run.tokens.outputTokens)} tokens${run.grantsUsed.length ? `, ${run.grantsUsed.length} allowed for this task` : ""}.`}
         </div>
         {events.length > 0 && (
-          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
             {events.slice(0, 8).map((e) => (
-              <div style={{ display: "flex", gap: 8, fontSize: 12 }}>
+              <div style={{ display: "flex", gap: "var(--sp-2)", fontSize: "var(--fs-sm)" }}>
                 <span class="muted num" style={{ flex: "none" }}>{fmtTime(e.at)}</span>
                 <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={e.summary}>{e.summary}</span>
                 <Pill kind={e.result === "ok" ? "ok" : e.result === "denied" || e.result === "error" ? "danger" : "agent"}>{e.result}</Pill>

@@ -53,7 +53,7 @@ export function ExportProjectDialog({ projectId, onClose }: { projectId: string;
           const eligible = eligibleArtifacts(p);
           const blocked = p.artifacts.filter((a) => !a.eligible);
           return (
-            <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}>
               <Section title={`Moves: ${p.project.name}`} sub={countsText(p.counts)}>{null}</Section>
               <Section title="Shared artifacts" sub="Only the ones you tick travel.">
                 {eligible.length === 0 ? <Note>No shared artifacts can travel.</Note> : eligible.map((a) => (
@@ -112,7 +112,7 @@ export function ImportProjectDialog({ org, workspaces, onClose, onImported }: { 
   return (
     <Dialog title="Import project" sub="Nothing is shared until you say who each person becomes here." width={600} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={busy || !map} onClick={submit}>{busy ? "Importing…" : "Import"}</Button></>}>
-      <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}>
         <label class="lbl" for="pm-bundle">Project file (.miniproject.json)</label>
         <input id="pm-bundle" class="inp" type="file" accept=".json,application/json" onChange={(e) => pick((e.target as HTMLInputElement).files?.[0])} />
         {fileErr && <div role="alert" style={{ color: "var(--danger-ink)" }}>{fileErr}</div>}
@@ -145,7 +145,7 @@ export function ImportReceiptDialog({ receipt, onClose }: { receipt: ImportRecei
   return (
     <Dialog title={receipt.alreadyImported ? "Already imported" : "Import receipt"} sub={`Export ${receipt.exportId}`} width={600} onClose={onClose}
       footer={<Button kind="primary" onClick={onClose}>Done</Button>}>
-      <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}>
         <Section title="Moved" sub={s.moved}>
           <Pill kind="ok">Source access carried: none</Pill>
         </Section>

@@ -51,7 +51,7 @@ export function ThemePackSetting() {
       <Setting id="theme-pack" title="Theme pack" sub="Colours for Mini and its apps, and where the sidebar sits."
         help="A pack recolours the sidebar, the top bar, Mini's own pages and the apps, in light and in dark. Your accent colour, Increase contrast and Liquid Glass still apply on top of a pack. Choosing a pack also sets the sidebar the way the pack was drawn, once; you can change it afterwards. To make your own, save a pack as a file, change its id, name and colours, and add it here."
         control={
-          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap", justifyContent: "flex-end" }}>
             <Select<string> label="Theme pack" width={180} value={chosen ?? NO_PACK} onChange={(v) => { setErrors([]); choosePack(v === NO_PACK ? null : v, live); }}
               options={[{ value: NO_PACK, label: "Mini" }, ...BUILTIN_PACKS.map((p) => ({ value: p.id, label: p.name })), ...installedPacks.value.filter((p) => !isUserPack(p.id)).map((p) => ({ value: p.id, label: `${p.name} (installed)` })), ...own.map((p) => ({ value: p.id, label: `${p.name} (yours)` }))]} />
             <Button size="sm" onClick={() => input.current?.click()}>Add a theme file…</Button>
@@ -62,9 +62,9 @@ export function ThemePackSetting() {
           </div>
         } />
       {errors.length > 0 && (
-        <div role="alert" style={{ padding: "0 16px 12px", fontSize: "var(--fs-sm)", color: "var(--danger)" }}>
+        <div role="alert" style={{ padding: "0 var(--sp-4) var(--sp-3)", fontSize: "var(--fs-sm)", color: "var(--danger)" }}>
           The theme file was not added:
-          <ul style={{ margin: "4px 0 0", paddingLeft: 18 }}>{errors.map((e) => <li key={e}>{e}</li>)}</ul>
+          <ul style={{ margin: "var(--sp-1) 0 0", paddingLeft: 18 }}>{errors.map((e) => <li key={e}>{e}</li>)}</ul>
         </div>
       )}
     </>

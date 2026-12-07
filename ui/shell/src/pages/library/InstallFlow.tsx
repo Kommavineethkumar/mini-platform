@@ -81,10 +81,10 @@ export function InstallFlow(props: {
       </>}>
       {fixed && !act.error && <div class="muted" style={{ fontSize: "var(--fs-body)" }}>Checking what changed in this version...</div>}
       {!fixed && (
-        <div role="radiogroup" aria-label="Install for" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+        <div role="radiogroup" aria-label="Install for" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
           {opts.map((o) => (
             <div style={{ opacity: o.disabled ? 0.55 : 1 }}>
-              <Radio name="scope" checked={pick === o.value} onChange={() => !o.disabled && setPick(o.value)} label={<b style={{ fontWeight: 600 }}>{o.label}</b>} sub={o.disabled ?? o.hint} />
+              <Radio name="scope" checked={pick === o.value} onChange={() => !o.disabled && setPick(o.value)} label={<b style={{ fontWeight: "var(--fw-semibold)" }}>{o.label}</b>} sub={o.disabled ?? o.hint} />
             </div>
           ))}
         </div>
@@ -101,7 +101,7 @@ function TakenNote({ existing, name }: { existing: ExistingApp; name: string }) 
       <div style={{ fontSize: textPx(13.5) }}>
         You already have <b>{existingText(existing)}</b>. {name} uses the same app id but comes from someone else, so Mini did not install it over the top.
       </div>
-      <div role="alert" style={{ borderRadius: 10, background: "var(--danger-wash)", color: "var(--danger-ink)", padding: "10px 12px", fontSize: textPx(12.5), display: "flex", flexDirection: "column", gap: 4 }}>
+      <div role="alert" style={{ borderRadius: "var(--r-lg)", background: "var(--danger-wash)", color: "var(--danger-ink)", padding: "var(--sp-25) var(--sp-3)", fontSize: textPx(12.5), display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
         <b>Replacing removes {existing.name} and cannot be undone.</b>
         <span>You lose:</span>
         <ul style={{ margin: 0, paddingLeft: 18 }}>{REPLACE_LOSSES.map((t) => <li key={t}>{t}</li>)}</ul>
@@ -118,10 +118,10 @@ export function PermissionLines({ lines, onToggle }: { lines: ReviewLine[]; onTo
       {lines.map((l, i) => {
         const info = capabilityInfo(l.id, { ...(l.constraints as object), reason: l.reason } as Partial<CapabilityRequest>);
         return (
-          <div style={{ display: "flex", gap: 10, padding: "10px 0", borderTop: i ? "1px solid var(--hair)" : "1px solid var(--hair)" }}>
+          <div style={{ display: "flex", gap: "var(--sp-25)", padding: "var(--sp-25) 0", borderTop: i ? "1px solid var(--hair)" : "1px solid var(--hair)" }}>
             <span style={{ color: info.sensitive ? "var(--warn-ink)" : "var(--muted)", paddingTop: 1 }}><Icon name={info.sensitive ? "warn" : "shield"} size={14} /></span>
             <div style={{ flex: 1, minWidth: 0 }}>
-              <div class="mono" style={{ fontSize: textPx(12.5), fontWeight: 600 }}>{l.id}</div>
+              <div class="mono" style={{ fontSize: textPx(12.5), fontWeight: "var(--fw-semibold)" }}>{l.id}</div>
               <div style={{ fontSize: textPx(12.5) }}>{info.sentence}</div>
               {l.reason && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Why: {l.reason}</div>}
               {l.perUse && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Allowing this only lets the app ask. You decide each time.</div>}
@@ -187,13 +187,13 @@ export function ReviewDialog(props: {
         {stale && <span ref={recovery}><Button kind="primary" onClick={props.onCheckUpdates}>Check for updates</Button></span>}
       </>}>
       {(replaces || review.warning) && (
-        <div role="alert" data-testid="replace-warning" style={{ borderRadius: 10, background: "var(--danger-wash)", color: "var(--danger-ink)", padding: "10px 12px", fontSize: textPx(12.5), display: "flex", flexDirection: "column", gap: 4 }}>
+        <div role="alert" data-testid="replace-warning" style={{ borderRadius: "var(--r-lg)", background: "var(--danger-wash)", color: "var(--danger-ink)", padding: "var(--sp-25) var(--sp-3)", fontSize: textPx(12.5), display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
           <b>{replaces ? `This replaces ${existingText(replaces)}.` : "Read this first."}</b>
           {review.warning && <span>{review.warning}</span>}
           {replaces && <span>You lose: {REPLACE_LOSSES.map((t) => t.charAt(0).toLowerCase() + t.slice(1)).join(", ")}.</span>}
         </div>
       )}
-      <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)" }}>
         <AppIcon icon={target.icon} appId={target.appId ?? review.app.id} name={review.app.name} category={target.category} size={44} />
         <div style={{ flex: 1 }}>
           <div style={{ fontSize: "var(--fs-lead)", fontWeight: 650 }}>{review.app.name} {review.app.version}</div>
@@ -202,12 +202,12 @@ export function ReviewDialog(props: {
       </div>
       <div>
         <div class="cap">Permissions</div>
-        {lines.length ? <PermissionLines lines={lines} onToggle={stale ? undefined : toggle} /> : <div class="muted" style={{ padding: "10px 0", fontSize: textPx(12.5) }}>It asks for no permissions.</div>}
+        {lines.length ? <PermissionLines lines={lines} onToggle={stale ? undefined : toggle} /> : <div class="muted" style={{ padding: "var(--sp-25) 0", fontSize: textPx(12.5) }}>It asks for no permissions.</div>}
       </div>
       {review.background && (
         <div data-testid="background-review">
           <div class="cap">Works in the background</div>
-          <ul style={{ margin: "6px 0 0", paddingLeft: 18, fontSize: textPx(12.5), display: "flex", flexDirection: "column", gap: 3 }}>
+          <ul style={{ margin: "var(--sp-15) 0 0", paddingLeft: 18, fontSize: textPx(12.5), display: "flex", flexDirection: "column", gap: 3 }}>
             {review.background.lines.map((l) => <li key={l}>{l}</li>)}
           </ul>
         </div>

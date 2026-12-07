@@ -30,31 +30,31 @@ export function Devices() {
       <PageHead title="Devices" sub={res.data ? `${plural(all.length, "device")} · ${waiting.length} waiting` : s.org.name} />
       {!manage && <Note icon="lock">Only owners and admins can approve or revoke devices.</Note>}
       <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) 300px", gap: 26, alignItems: "start" }}>
-        <div style={{ display: "flex", flexDirection: "column", gap: 12, minWidth: 0 }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)", minWidth: 0 }}>
           <Segmented label="Filter" value={f} onChange={setF} items={[{ value: "all", label: "All" }, { value: "pending", label: `Waiting · ${waiting.length}` }, { value: "revoked", label: "Revoked" }]} />
           <Async res={res} isEmpty={() => rows.length === 0} empty={<EmptyState icon="laptop" title={f === "all" ? "No devices yet" : "No devices here"} sub="A device appears when someone signs in to this organisation from Mini." />}>
             {() => (
               <Table rows={rows} columns={[
-                { key: "n", title: "Device", render: (d) => <span style={{ display: "inline-flex", gap: 8, alignItems: "center" }}><Icon name="laptop" size={14} /><b style={{ fontWeight: 600 }}>{d.name}</b></span> },
+                { key: "n", title: "Device", render: (d) => <span style={{ display: "inline-flex", gap: "var(--sp-2)", alignItems: "center" }}><Icon name="laptop" size={14} /><b style={{ fontWeight: "var(--fw-semibold)" }}>{d.name}</b></span> },
                 { key: "o", title: "Owner", render: owner },
                 { key: "os", title: "OS", render: (d) => d.os },
                 { key: "v", title: "Mini", width: 80, render: (d) => <span class="mono">{d.miniVersion}</span> },
                 { key: "s", title: "Status", width: 120, render: (d) => <StatusPill status={d.status} /> },
                 { key: "seen", title: "Seen", width: 100, render: (d) => <span class="muted">{d.lastSeenAt ? ago(d.lastSeenAt) : "Never"}</span> },
-                ...(manage ? [{ key: "a", title: "", width: 150, align: "right" as const, render: (d: Device) => d.status === "pending" ? <span style={{ display: "inline-flex", gap: 6 }}><Button size="sm" kind="danger" onClick={() => revoke(d)}>Deny</Button><Button size="sm" kind="primary" onClick={() => approve(d)}>Approve</Button></span> : d.status === "approved" ? <Button size="sm" onClick={() => revoke(d)}>Revoke</Button> : <Button size="sm" onClick={() => approve(d)}>Approve again</Button> }] : []),
+                ...(manage ? [{ key: "a", title: "", width: 150, align: "right" as const, render: (d: Device) => d.status === "pending" ? <span style={{ display: "inline-flex", gap: "var(--sp-15)" }}><Button size="sm" kind="danger" onClick={() => revoke(d)}>Deny</Button><Button size="sm" kind="primary" onClick={() => approve(d)}>Approve</Button></span> : d.status === "approved" ? <Button size="sm" onClick={() => revoke(d)}>Revoke</Button> : <Button size="sm" onClick={() => approve(d)}>Approve again</Button> }] : []),
               ]} />
             )}
           </Async>
         </div>
-        <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-5)" }}>
           <div>
-            <div style={{ fontWeight: 650, fontSize: 13.5, marginBottom: 8 }}>Waiting for approval</div>
+            <div style={{ fontWeight: 650, fontSize: 13.5, marginBottom: "var(--sp-2)" }}>Waiting for approval</div>
             {waiting.length === 0 ? <div class="muted" style={{ fontSize: 12.5 }}>No devices are waiting.</div> : (
-              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
                 {waiting.map((d) => (
-                  <Card key={d.id} style={{ padding: 12, display: "flex", gap: 10, alignItems: "center" }}>
+                  <Card key={d.id} style={{ padding: "var(--sp-3)", display: "flex", gap: "var(--sp-25)", alignItems: "center" }}>
                     <Icon name="laptop" size={16} color="var(--muted)" />
-                    <div style={{ flex: 1, minWidth: 0, lineHeight: 1.25 }}><div style={{ fontWeight: 600, fontSize: 13 }}>{d.name}</div><div class="muted" style={{ fontSize: 11.5 }}>{owner(d)} · {d.os}</div></div>
+                    <div style={{ flex: 1, minWidth: 0, lineHeight: 1.25 }}><div style={{ fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>{d.name}</div><div class="muted" style={{ fontSize: 11.5 }}>{owner(d)} · {d.os}</div></div>
                     {manage && <Button size="sm" kind="primary" onClick={() => approve(d)}>Approve</Button>}
                   </Card>
                 ))}
@@ -62,8 +62,8 @@ export function Devices() {
             )}
           </div>
           <div>
-            <div style={{ fontWeight: 650, fontSize: 13.5, marginBottom: 8 }}>Device rules</div>
-            <div class="muted" style={{ fontSize: 12.5, marginBottom: 8 }}>Minimum Mini version, disk encryption and how new devices are approved are set in the Devices policy.</div>
+            <div style={{ fontWeight: 650, fontSize: 13.5, marginBottom: "var(--sp-2)" }}>Device rules</div>
+            <div class="muted" style={{ fontSize: 12.5, marginBottom: "var(--sp-2)" }}>Minimum Mini version, disk encryption and how new devices are approved are set in the Devices policy.</div>
             <Button onClick={() => s.go("policies", { area: "devices" })}>Open device policy</Button>
           </div>
         </div>

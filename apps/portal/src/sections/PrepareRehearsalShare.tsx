@@ -290,7 +290,7 @@ export function PrepareRehearsalShare({ account, person, workspace, service, tea
     </section>}
     {!validScope ? <p>The service listing changed. Reopen the current listing.</p> : !pending && !published && <>
       <p>Opening a file stays on this device. Preview sends only the synthetic comparison to Portal to check, and does not share it with a teammate.</p>
-      <div style={{ display: "grid", gap: 8 }}>
+      <div style={{ display: "grid", gap: "var(--sp-2)" }}>
         <label>Rehearsal JSON file <input type="file" disabled={shareBusy} accept=".json,application/json" onChange={e => {
           const file = e.currentTarget.files?.item(0); e.currentTarget.value = ""; void read(file ?? undefined);
         }} /></label>

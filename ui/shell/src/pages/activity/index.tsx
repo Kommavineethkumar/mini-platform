@@ -57,24 +57,24 @@ export function ActivityPage(props: PageProps) {
     <Page>
       <Body max={1180}>
         <PageHead icon="chart" title="Activity" sub="Everything people, agents and apps did" right={<Pill>Kept 90 days</Pill>} />
-        <div style={{ display: "grid", gridTemplateColumns: "minmax(300px, 1.3fr) minmax(260px, 1fr) minmax(200px, .7fr)", gap: 12 }}>
-          <div class="card" style={{ padding: 16 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", fontSize: "var(--fs-body)", fontWeight: 600 }}><span>Actions</span><span class="muted" style={{ fontWeight: 400, fontSize: "var(--fs-sm)" }}>Last 20 weeks</span></div>
-            <div style={{ marginTop: 8 }}><Stat n={sum.actions.toLocaleString()} unit="actions" label={busy ? `Busiest weekday: ${busy}` : "No busy weekday yet"} /></div>
-            <div style={{ marginTop: 12, overflow: "hidden" }}>{grid.length ? <HeatGrid days={grid} /> : stats.loading ? <Loading rows={1} /> : <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>Nothing to show yet.</span>}</div>
+        <div style={{ display: "grid", gridTemplateColumns: "minmax(300px, 1.3fr) minmax(260px, 1fr) minmax(200px, .7fr)", gap: "var(--sp-3)" }}>
+          <div class="card" style={{ padding: "var(--sp-4)" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}><span>Actions</span><span class="muted" style={{ fontWeight: "var(--fw-regular)", fontSize: "var(--fs-sm)" }}>Last 20 weeks</span></div>
+            <div style={{ marginTop: "var(--sp-2)" }}><Stat n={sum.actions.toLocaleString()} unit="actions" label={busy ? `Busiest weekday: ${busy}` : "No busy weekday yet"} /></div>
+            <div style={{ marginTop: "var(--sp-3)", overflow: "hidden" }}>{grid.length ? <HeatGrid days={grid} /> : stats.loading ? <Loading rows={1} /> : <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>Nothing to show yet.</span>}</div>
           </div>
-          <div class="card" style={{ padding: 16 }}>
-            <div style={{ fontSize: "var(--fs-body)", fontWeight: 600 }}>Grants decided</div>
-            <div style={{ marginTop: 8 }}><Stat n={total} label={`${sum.allowed} allowed · ${sum.denied} denied`} /></div>
-            <div style={{ marginTop: 14 }}>{total ? <SegBar parts={[[sum.allowed, "var(--ink)"], [sum.denied, "var(--hair2)"]]} /> : <SegBar parts={[[1, "var(--hair2)"]]} />}</div>
+          <div class="card" style={{ padding: "var(--sp-4)" }}>
+            <div style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>Grants decided</div>
+            <div style={{ marginTop: "var(--sp-2)" }}><Stat n={total} label={`${sum.allowed} allowed · ${sum.denied} denied`} /></div>
+            <div style={{ marginTop: "var(--sp-35)" }}>{total ? <SegBar parts={[[sum.allowed, "var(--ink)"], [sum.denied, "var(--hair2)"]]} /> : <SegBar parts={[[1, "var(--hair2)"]]} />}</div>
           </div>
-          <div class="card" style={{ padding: 16 }}>
-            <div style={{ fontSize: "var(--fs-body)", fontWeight: 600 }}>Runs</div>
-            <div style={{ marginTop: 8 }}><Stat n={sum.runs} label="agent runs in this list" /></div>
+          <div class="card" style={{ padding: "var(--sp-4)" }}>
+            <div style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>Runs</div>
+            <div style={{ marginTop: "var(--sp-2)" }}><Stat n={sum.runs} label="agent runs in this list" /></div>
           </div>
         </div>
 
-        <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+        <div style={{ display: "flex", gap: "var(--sp-25)", alignItems: "center", flexWrap: "wrap" }}>
           <Field width={240} icon="search" value={q} onInput={setQ} placeholder="Search activity" />
           <Segmented<ActorFilter> label="Who" value={actor} onChange={setActor} items={[{ value: "all", label: "All" }, { value: "agent", label: "Agent" }, { value: "you", label: "You" }, { value: "app", label: "Apps" }, { value: "system", label: "Mini" }]} />
           <Select width={160} value={app} onChange={setApp} options={appOptions} />
@@ -89,7 +89,7 @@ export function ActivityPage(props: PageProps) {
               empty={<Empty icon="chart" title={all.length ? "No events match" : "No activity yet"} sub={all.length ? "Try a wider time range or clear the search." : "Everything agents and apps do is recorded here."} action={all.length ? <Button onClick={() => { setQ(""); setActor("all"); setApp(""); setRange("90d"); }}>Clear filters</Button> : undefined} />}
               columns={[
                 { key: "t", title: "Time", width: 110, render: (e) => <span class="num muted" title={fullTime(e.at)}>{dayHeading(e.at) === "Today" ? clock(e.at) : `${dayHeading(e.at)} ${clock(e.at)}`}</span> },
-                { key: "who", title: "Who", width: 170, render: (e) => <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}><span style={{ color: actorGroup(e.actor) === "agent" ? "var(--agent)" : "var(--muted)", display: "flex" }}><Icon name={actorIcon(e.actor)} size={14} /></span>{actorLabel(e.actor, names)}</span> },
+                { key: "who", title: "Who", width: 170, render: (e) => <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-2)" }}><span style={{ color: actorGroup(e.actor) === "agent" ? "var(--agent)" : "var(--muted)", display: "flex" }}><Icon name={actorIcon(e.actor)} size={14} /></span>{actorLabel(e.actor, names)}</span> },
                 { key: "what", title: "What", render: (e) => <span title={e.summary}>{e.summary}</span> },
                 { key: "dec", title: "Result", width: 160, render: (e) => { const r = resultView(e); return <Pill kind={r.kind}>{r.text}</Pill>; } },
               ]} />}
@@ -112,8 +112,8 @@ export function ActivityPage(props: PageProps) {
             ...(selected.context?.workspace ? [["Workspace", selected.context.workspace] as [string, any]] : []),
           ]} />
           <div>
-            <div class="cap" style={{ marginBottom: 6 }}>Detail</div>
-            <pre class="mono" style={{ margin: 0, fontSize: textPx(11.5), whiteSpace: "pre-wrap", overflowWrap: "anywhere", background: "var(--field)", borderRadius: 8, boxShadow: "var(--pill-shadow)", padding: 10 }}>{JSON.stringify(redactSecrets(selected.detail ?? {}), null, 2)}</pre>
+            <div class="cap" style={{ marginBottom: "var(--sp-15)" }}>Detail</div>
+            <pre class="mono" style={{ margin: 0, fontSize: textPx(11.5), whiteSpace: "pre-wrap", overflowWrap: "anywhere", background: "var(--field)", borderRadius: "var(--r-md)", boxShadow: "var(--pill-shadow)", padding: "var(--sp-25)" }}>{JSON.stringify(redactSecrets(selected.detail ?? {}), null, 2)}</pre>
           </div>
         </Sheet>
       )}

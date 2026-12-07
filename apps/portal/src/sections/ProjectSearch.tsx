@@ -78,8 +78,8 @@ export function ProjectSearch({ projectId, projectName }: { projectId: string; p
 
   const results = data?.results ?? [];
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-      <div style={{ display: "flex", gap: 8, alignItems: "flex-end" }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
+      <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-end" }}>
         <div style={{ flex: 1 }}>
           <Field ariaLabel={`Search ${projectName}`} icon="search" placeholder="Task titles, notes, research packets" value={q} onInput={setQ} onEnter={() => void search()} autoFocus />
         </div>
@@ -97,7 +97,7 @@ export function ProjectSearch({ projectId, projectName }: { projectId: string; p
         : results.length === 0 ? <EmptyState icon="search" title="Nothing found" sub={data.query ? `No shared task, note or packet in ${data.project.name || projectName} matches "${data.query}".` : "Nothing is shared in this project yet."} />
         : (
           <>
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
               <span class="muted" style={{ fontSize: "var(--fs-meta)" }}>
                 {data.truncated ? `Newest ${results.length} of ${data.total}` : `${results.length} ${results.length === 1 ? "result" : "results"}`} in {data.project.name || projectName}
               </span>
@@ -112,14 +112,14 @@ export function ProjectSearch({ projectId, projectName }: { projectId: string; p
                 const cur = currentOf(r, results);
                 const isPicked = picked.includes(r.id);
                 return (
-                  <li key={`${r.source}:${r.id}`} class="portal-row" style={{ alignItems: "flex-start", gap: 10 }}>
+                  <li key={`${r.source}:${r.id}`} class="portal-row" style={{ alignItems: "flex-start", gap: "var(--sp-25)" }}>
                     <input type="checkbox" aria-label={`Send "${r.title}" to the Agent`} checked={isPicked} disabled={!isPicked && picked.length >= MAX_AGENT_SOURCES}
                       onChange={() => setPicked((p) => togglePick(p, r.id))} style={{ marginTop: 3 }} />
                     <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 3 }}>
-                      <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+                      <div style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center", flexWrap: "wrap" }}>
                         <Pill icon={ICON[r.source]}>{SOURCE_LABEL[r.source]}</Pill>
                         {r.historical ? <Pill kind="warn">Historical</Pill> : r.source !== "task" ? <Pill kind="ok">Current</Pill> : null}
-                        <button type="button" class="portal-linkbtn" style={{ fontWeight: 600 }} onClick={() => void openOne(r)}>{r.title}</button>
+                        <button type="button" class="portal-linkbtn" style={{ fontWeight: "var(--fw-semibold)" }} onClick={() => void openOne(r)}>{r.title}</button>
                       </div>
                       {r.snippet && <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{r.snippet}</span>}
                       <span class="muted" style={{ fontSize: "var(--fs-meta)" }}>

@@ -38,9 +38,9 @@ export function Organisation() {
           <Field label="Name" value={name} disabled={!editable} onInput={setName} error={!name.trim() ? "An organisation needs a name." : undefined} />
           <div>
             <div class="lbl">Colour</div>
-            <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-              {SWATCHES.map((c) => <button key={c} type="button" disabled={!editable} aria-label={`Use ${c}`} aria-pressed={color.toLowerCase() === c} onClick={() => setColor(c)} style={{ width: 24, height: 24, borderRadius: "50%", border: 0, background: c, boxShadow: color.toLowerCase() === c ? "0 0 0 2px var(--ground), 0 0 0 4px var(--ink)" : "inset 0 0 0 1px var(--hair2)" }} />)}
-              <input class="inp mono" aria-label="Colour as hex" placeholder="#1f4fd1" disabled={!editable} value={color} onInput={(e) => setColor((e.target as HTMLInputElement).value.trim())} style={{ width: 110, fontSize: 12, boxShadow: colorBad ? "0 0 0 1.5px var(--danger)" : undefined }} />
+            <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", flexWrap: "wrap" }}>
+              {SWATCHES.map((c) => <button key={c} type="button" disabled={!editable} aria-label={`Use ${c}`} aria-pressed={color.toLowerCase() === c} onClick={() => setColor(c)} style={{ width: 24, height: 24, borderRadius: "var(--r-round)", border: 0, background: c, boxShadow: color.toLowerCase() === c ? "0 0 0 2px var(--ground), 0 0 0 4px var(--ink)" : "inset 0 0 0 1px var(--hair2)" }} />)}
+              <input class="inp mono" aria-label="Colour as hex" placeholder="#1f4fd1" disabled={!editable} value={color} onInput={(e) => setColor((e.target as HTMLInputElement).value.trim())} style={{ width: 110, fontSize: "var(--fs-sm)", boxShadow: colorBad ? "0 0 0 1.5px var(--danger)" : undefined }} />
               {color && editable && <Button size="sm" kind="ghost" onClick={() => setColor("")}>Clear</Button>}
             </div>
             {colorBad && <div class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>Use a hex colour such as #1f4fd1.</div>}
@@ -48,7 +48,7 @@ export function Organisation() {
           <div>
             <TextArea label="Logo (SVG)" rows={5} mono value={logo} onInput={setLogo} placeholder='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">…</svg>' />
             {logoBad ? <div class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>{logoBad}</div> : <div class="hint">Optional. Square works best. Scripts are not allowed.</div>}
-            {logo.trim() && !logoBad && <div style={{ marginTop: 10, display: "flex", alignItems: "center", gap: 10 }}><img alt="Logo preview" width={40} height={40} src={`data:image/svg+xml;utf8,${encodeURIComponent(logo.trim())}`} style={{ borderRadius: 9, background: "var(--raised)", boxShadow: "var(--pill-shadow)", objectFit: "contain" }} /><span class="muted" style={{ fontSize: 12 }}>Preview</span>{editable && <Button size="sm" kind="ghost" onClick={() => setLogo("")}>Remove logo</Button>}</div>}
+            {logo.trim() && !logoBad && <div style={{ marginTop: "var(--sp-25)", display: "flex", alignItems: "center", gap: "var(--sp-25)" }}><img alt="Logo preview" width={40} height={40} src={`data:image/svg+xml;utf8,${encodeURIComponent(logo.trim())}`} style={{ borderRadius: 9, background: "var(--raised)", boxShadow: "var(--pill-shadow)", objectFit: "contain" }} /><span class="muted" style={{ fontSize: "var(--fs-sm)" }}>Preview</span>{editable && <Button size="sm" kind="ghost" onClick={() => setLogo("")}>Remove logo</Button>}</div>}
           </div>
         </div>
 
@@ -58,7 +58,7 @@ export function Organisation() {
           </Section>
         </div>
       </div>
-      <div style={{ display: "flex", flexDirection: "column", gap: 26, maxWidth: 760, borderTop: "1px solid var(--hair)", paddingTop: 20 }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: 26, maxWidth: 760, borderTop: "1px solid var(--hair)", paddingTop: "var(--sp-5)" }}>
         <AccessSettings />
         <BotSharing editable={editable} />
         <FederationSettings />

@@ -119,7 +119,7 @@ export function PacketSendChecks({ onClose }: { onClose?: () => void }) {
     {reviewClosure && <p role="status">Portal can close only this send, and only after its confirmation window ends. An already published packet stays shared. Your private draft stays on this device.</p>}
     {status && <p role="status">{status}</p>}
   </>;
-  if (!onClose) return <section aria-label="Browser packet send checks" style={{ padding: 16, overflow: "auto" }}>
+  if (!onClose) return <section aria-label="Browser packet send checks" style={{ padding: "var(--sp-4)", overflow: "auto" }}>
     <h1>Browser packet send checks</h1>
     {content}{actions}
   </section>;

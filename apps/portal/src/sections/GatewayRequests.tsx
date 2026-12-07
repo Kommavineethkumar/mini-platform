@@ -35,7 +35,7 @@ function RequestLog({ account, person, org, log, onRefresh }: { account: string;
             <EmptyState icon="users" title="Nobody has used the gateway this month" />
           ) : (
             <Table rows={log.byMember.map((m, i) => ({ key: m.user?.id ?? `m${i}`, ...m }))} columns={[
-              { key: "u", title: "Member", render: (m) => <b style={{ fontWeight: 600 }}>{m.user?.name ?? m.user?.email ?? "Former member"}</b> },
+              { key: "u", title: "Member", render: (m) => <b style={{ fontWeight: "var(--fw-semibold)" }}>{m.user?.name ?? m.user?.email ?? "Former member"}</b> },
               { key: "s", title: "Spent", width: 110, align: "right", render: (m) => <span class="num">{formatUsd(m.spentMicros)}</span> },
               { key: "t", title: "Tokens in / out", width: 150, align: "right", render: (m) => <span class="num muted">{formatTokens(m.inputTokens)} / {formatTokens(m.outputTokens)}</span> },
               { key: "r", title: "Requests", width: 90, align: "right", render: (m) => <span class="num muted">{m.requests}</span> },
@@ -72,7 +72,7 @@ function RequestTable({ rows, showUser, onReview }: { rows: GatewayRequest[]; sh
       ...(showUser ? [{ key: "u", title: "Member", width: 140, render: ({ r }: { r: GatewayRequest }) => <span>{r.user?.name ?? r.user?.email ?? "—"}</span> }] : []),
       { key: "s", title: "Decision", width: 150, render: ({ r }) => { const v = r.reason === "usage_hold_released" ? verdictView("released") : requestStateView(r.state); return <Pill kind={v.kind}>{v.label}</Pill>; } },
       { key: "y", title: "Why / next step", render: ({ r }) => (
-        <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-05)" }}>
           <span>{reasonText(r.reason, r.scope) || (r.state === "allowed" ? "Within budget" : "")}</span>
           {r.nextStep && <span class="muted" style={{ fontSize: 12.5 }}>{r.nextStep}</span>}
           {onReview && r.reason === "usage_unconfirmed" && r.state === "waiting" &&
@@ -194,7 +194,7 @@ function Reconcile({ org }: { org: string }) {
   });
   return (
     <Section title="Check a run's usage" sub="Compare the Portal's record with an Agent run outcome">
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "end" }}>
+      <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap", alignItems: "end" }}>
         <input class="inp" aria-label="Run id" placeholder="Run id" value={runId} onInput={(e) => setRunId((e.target as HTMLInputElement).value)} style={{ minWidth: 200 }} />
         {(["inputTokens", "outputTokens", "requests"] as const).map((k) => (
           <input key={k} class="inp num" inputMode="numeric" aria-label={`Run reported ${k}`} placeholder={k === "inputTokens" ? "Tokens in" : k === "outputTokens" ? "Tokens out" : "Requests"}
@@ -203,8 +203,8 @@ function Reconcile({ org }: { org: string }) {
         <Button size="sm" kind="primary" disabled={busy || !runId.trim()} onClick={check}>Compare</Button>
       </div>
       {result && (
-        <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 12 }} aria-live="polite">
-          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", marginTop: "var(--sp-3)" }} aria-live="polite">
+          <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}>
             <Pill kind={verdictView(result.verdict).kind}>{verdictView(result.verdict).label}</Pill>
             <span>{result.explain}</span>
           </div>
