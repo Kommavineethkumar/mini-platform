@@ -167,7 +167,7 @@
   display: flex; align-items: center; gap: 4px; padding: 0 2px; overflow-x: clip; transition: opacity .22s;
 }
 /* the sidebar's own button sits in the first strip only while the sidebar is a card: the strip steps clear of the window buttons */
-:root[data-frame="tint"] .tint-strip:has([data-tint-side-btn]) { padding-left: max(66px, calc(var(--frame-traffic-left, 0px) - 10px)); }
+:root[data-frame="tint"] .tint-strip:has([data-tint-side-btn]) { padding-left: max(66px, calc(var(--frame-traffic-left, 0px) - var(--frame-left, 0px))); }
 /* In a split the strip of the view you are not in is not faded with opacity (.55 takes muted and faint far below 4.5:1):
    only its lead icon goes quiet (the pressed fill, further down), so the title and the field keep their full colours. */
 /* where you are: the app of this view (its icon, lit with the accent) and its name */

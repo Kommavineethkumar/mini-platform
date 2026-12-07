@@ -17,8 +17,12 @@
   --frame-left: var(--leaf-w); --frame-top: 0px;
   --frame-seam: var(--hair, var(--line)); --frame-seam-held: var(--sys-accent); --frame-seam-inset: 0px;
 }
-/* At the narrow width the leaf folds into the strip and the stage starts after it. */
-@media (max-width: 720px) { :root[data-frame="leaf"] { --frame-left: var(--leaf-strip); } }
+/* At the narrow width the leaf folds into the strip and the stage starts after it. The 44px strip is narrower than macOS's
+   window buttons (--traffic-w), so under them the stage also starts below the buttons (--traffic-h). */
+@media (max-width: 720px) {
+  :root[data-frame="leaf"] { --frame-left: var(--leaf-strip); }
+  :root[data-frame="leaf"]:has(.shell.traffic) { --frame-top: var(--traffic-h); }
+}
 /* A finger needs more room than a pointer: rows grow, the drawn marks do not. */
 :root[data-frame="leaf"][data-pointer="coarse"] { --leaf-row: 44px; }
 

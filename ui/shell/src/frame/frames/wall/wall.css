@@ -18,8 +18,12 @@
   --frame-inset: 10px; --frame-radius: 28px; --frame-clip: clip;
   --frame-seam: var(--hair, var(--line)); --frame-seam-held: var(--sys-accent); --frame-seam-inset: 0px;
 }
-/* At the narrow width the wall folds to a rail of shapes. */
-@media (max-width: 860px) { :root[data-frame="wall"] { --frame-left: var(--wall-rail); } }
+/* At the narrow width the wall folds to a rail of shapes. The 64px rail is narrower than macOS's window buttons
+   (--traffic-w), so under them the paper also starts below the buttons (--traffic-h, plus the paper's own 10px inset). */
+@media (max-width: 860px) {
+  :root[data-frame="wall"] { --frame-left: var(--wall-rail); }
+  :root[data-frame="wall"]:has(.shell.traffic) { --frame-top: var(--traffic-h); }
+}
 /* A finger needs more room than a pointer: rows grow, the drawn shapes do not. */
 :root[data-frame="wall"][data-pointer="coarse"] { --wall-row: 44px; }
 

@@ -2143,8 +2143,43 @@ async function narrowingKeepsChromeLive(page, width) {
   }
 }
 
+/**
+ * Frames whose top-left column is narrower than macOS's window buttons at the narrow width (Leaf's 44px strip, Wall's 64px
+ * rail, Tint's hidden side at 8px): with the shell's `.traffic` mark on, no visible content of the stage may sit in the
+ * buttons' box (--traffic-w × --traffic-h from the window's top-left). The lab draws no buttons, so the mark is put on for
+ * the measurement and taken off after.
+ */
+const NARROW_TOP_LEFT = { leaf: 720, wall: 860, tint: 720 };
+async function clearsWindowButtons(page, width) {
+  const frame = await page.evaluate(() => document.documentElement.dataset.frame);
+  if (!(frame in NARROW_TOP_LEFT) || width > NARROW_TOP_LEFT[frame]) return [];
+  await page.evaluate(() => document.querySelector('.shell').classList.add('traffic'));
+  await twoFrames(page);
+  try {
+    const r = await page.evaluate(() => {
+      const root = getComputedStyle(document.documentElement);
+      const tw = parseFloat(root.getPropertyValue('--traffic-w')), th = parseFloat(root.getPropertyValue('--traffic-h'));
+      const hits = [];
+      for (const el of document.querySelectorAll('.shell .main *')) {
+        if (el.closest('svg') && el.tagName.toLowerCase() !== 'svg') continue;
+        const leaf = el.tagName.toLowerCase() === 'svg' || el.children.length === 0;
+        if (!leaf || !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+        const b = el.getBoundingClientRect();
+        if (b.width < 1 || b.height < 1) continue;
+        if (b.left < tw - 0.5 && b.top < th - 0.5 && b.right > 0.5 && b.bottom > 0.5) hits.push(`${el.tagName.toLowerCase()}${el.className && typeof el.className === 'string' ? '.' + el.className.split(' ')[0] : ''} at ${Math.round(b.left)},${Math.round(b.top)}`);
+      }
+      return { tw, th, hits: hits.slice(0, 4) };
+    });
+    if (!(r.tw > 0 && r.th > 0)) return [`--traffic-w/--traffic-h are not set (${r.tw}, ${r.th})`];
+    return r.hits.length ? [`under the window buttons (${r.tw}×${r.th}) at ${width}: ${r.hits.join(', ')}`] : [];
+  } finally {
+    await page.evaluate(() => document.querySelector('.shell').classList.remove('traffic'));
+    await twoFrames(page);
+  }
+}
+
 // "zero open views renders" goes last: it reopens the lab with no panes, so anything after it would cost a reload.
-const SHARED = [['the chrome is live', chromeIsLive], ['no horizontal page scroll', noHorizontalScroll], ['targets big enough', targetsBigEnough], ['narrowing keeps the chrome live', narrowingKeepsChromeLive], ['zero open views renders', zeroViewsRender]];
+const SHARED = [['the chrome is live', chromeIsLive], ['no horizontal page scroll', noHorizontalScroll], ['targets big enough', targetsBigEnough], ['narrowing keeps the chrome live', narrowingKeepsChromeLive], ['clears the window buttons', clearsWindowButtons], ['zero open views renders', zeroViewsRender]];
 
 // ------------------------------------------------------------------ running
 
