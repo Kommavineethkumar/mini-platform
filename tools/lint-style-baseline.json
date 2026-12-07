@@ -413,7 +413,7 @@
     },
     "apps/reader/src/styles.css": {
       "color": 64,
-      "fontSize": 20,
+      "fontSize": 19,
       "radius": 8,
       "spacing": 31,
       "shadow": 8,

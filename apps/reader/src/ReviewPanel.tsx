@@ -2,7 +2,7 @@
 // accessible page-text fallback, and — for a PDF from this device — the explicit "share for review" step that shows what
 // leaves before anything is sent. All Portal calls go through `ReviewClient` (review.ts).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Icon } from "@mini/kit";
+import { EmptyPanel, Icon } from "@mini/kit";
 import { MiniApiError } from "@mini/sdk";
 import { anchorFor, explainReview, noteStatus, sharePlan, uploadBody, type Note, type ReviewClient, type ReviewRef, type ReviewView, type RevisionPages } from "./review";
 import { draftKey, reviewDraftStore, samePassage, type Draft, type DraftKv } from "./reviewDrafts";
@@ -278,14 +278,14 @@ function ReviewPane(p: ReviewPanelProps) {
         <button type="button" class="tool plain" aria-label="Close review" onClick={p.onClose}><Icon name="x" size={14} /></button>
       </div>
       <div class="side-body">
-        {!p.client ? <p class="empty" role="note">{p.unavailable}</p>
+        {!p.client ? <EmptyPanel size="compact" icon={null} title={p.unavailable} attrs={{ role: "note" }} />
           : active && meta ? <Thread key={key} {...p} active={active} meta={meta} draft={draft} mayDraft={mayDraft} setDraft={setDraft}
             keep={storage && ready ? saveLocal : undefined} hasSaved={!!saved} submit={submitComment}
             getReply={getReply} mayEditReply={mayEditReply} editReply={editReply} pendingReply={pendingReply} replyBlock={replyBlock}
             checkReply={checkReply} reply={sendReply} replyMessage={id => replyStatus?.key === replyStatusKey(id) ? replyStatus.message : undefined}
             busy={busy} />
           : p.local ? <Share {...p} local={p.local} client={p.client} busy={busy} run={run} />
-          : <p class="empty">Open a PDF to share it for review, or open a review link.</p>}
+          : <EmptyPanel size="compact" icon={null} title="Open a PDF to share it for review, or open a review link." />}
         {saved && <section aria-label="Saved review draft">
           {saved.state === "pending"
             ? <><p class="note-status" role="status">{busy ? "Waiting for Portal to confirm the send." : "A send was not confirmed. Reader will not send this saved draft again."}</p>
@@ -363,7 +363,7 @@ function Thread(p: ReviewPanelProps & ReplyDrafts & { active: ActiveReview; meta
 }
 
 function NoteList(p: ReviewPanelProps & ReplyDrafts & { notes: Note[]; busy: boolean; reply: (n: Note) => void; replyMessage: (id: string) => string | undefined }) {
-  if (!p.notes.length) return <p class="empty">No comments yet.</p>;
+  if (!p.notes.length) return <EmptyPanel size="compact" icon={null} title="No comments yet." />;
   return (
     <ul class="notes">
       {p.notes.map((n) => {
@@ -424,8 +424,8 @@ function Share(p: ReviewPanelProps & { local: NonNullable<ReviewPanelProps["loca
     setListing(null);
     setProject(next);
   };
-  if (!p.local.textReady) return <p class="empty" role="status">Reading the PDF's text first, so teammates can quote it…</p>;
-  if (!p.local.bytes) return <p class="empty">This PDF was read in slices because it is large, so it cannot be shared for review.</p>;
+  if (!p.local.textReady) return <EmptyPanel size="compact" icon={null} announce title="Reading the PDF's text first, so teammates can quote it…" />;
+  if (!p.local.bytes) return <EmptyPanel size="compact" icon={null} title="This PDF was read in slices because it is large, so it cannot be shared for review." />;
   const bytes = p.local.bytes;
   const plan = sharePlan(p.local.name, bytes.length, p.local.texts);
   const existing = reviews.find((r) => r.id === target);
