@@ -608,6 +608,14 @@ export class Store {
     try { this.host.openView({ app: t.app, view: t.view ?? "main", params: t.params }); } catch (e) { this.say(asDashError(e).message); }
   }
 
+  /** "Install and add" on a widget whose app is not installed: Mini installs the app from its Library, then places the widget. */
+  installAndAdd(e: { appId: string; appName: string; widget: string; title: string }, size: Size): boolean {
+    if (!this.toShell) { this.say(`Install ${e.appName} from Mini's Library first.`); return false; }
+    this.toShell({ target: "gallery", app: e.appId, widget: e.widget, size });
+    this.say(`Installing ${e.appName}. "${e.title}" goes on your Dashboard when it is ready.`);
+    return true;
+  }
+
   /** Settings, Diagnostics, Widgets: where a paused or failing widget is looked into and resumed. */
   openDiagnostics(): void { this.open({ app: "core", view: "settings", params: { section: "diagnostics" } }); }
 

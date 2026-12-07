@@ -146,6 +146,19 @@ describe("Store: presets and the Today briefing", () => {
     s.dispose();
   });
 
+  it("installs an app and adds its widget from the install prompt, or says where to get it outside Mini", async () => {
+    const s = new Store({ host: host(ALL), kv: memory() }); await s.load();
+    const e = { appId: "dev.mini.moldable", appName: "Moldable", widget: "recent", title: "Recent" };
+    expect(s.installAndAdd(e, "m")).toBe(false);
+    expect(s.toastText.value).toBe("Install Moldable from Mini's Library first.");
+    const sent: unknown[] = [];
+    s.toShell = (m) => { sent.push(m); };
+    expect(s.installAndAdd(e, "m")).toBe(true);
+    expect(sent).toEqual([{ target: "gallery", app: "dev.mini.moldable", widget: "recent", size: "m" }]);
+    expect(s.toastText.value).toBe('Installing Moldable. "Recent" goes on your Dashboard when it is ready.');
+    s.dispose();
+  });
+
   it("adds the command center cards once", async () => {
     const s = new Store({ host: host(ALL), kv: memory() }); await s.load();
     const before = s.doc.value!.items.length;
