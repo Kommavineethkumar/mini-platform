@@ -315,3 +315,67 @@ fn a_comment_receipt_distinguishes_identical_earlier_and_unsent_actions() {
     let events = p.ok(p.get(&format!("/orgs/{}/audit?action=document_review.comment&limit=50", c.w.org), &c.w.op));
     assert_eq!(events["audit"].as_array().unwrap().len(), 2, "lookups and exact retries must not write or audit");
 }
+
+#[test]
+fn a_reply_receipt_recovers_one_exact_send_to_its_original_thread() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = start_at(dir.path(), false, vec![]);
+    let c = crew(&p);
+    let (id, shared) = share(&p, &c);
+    let route = format!("/document-reviews/{id}");
+    let parent = |body| {
+        p.ok(p.post(&format!("{route}/comments"), &c.rahul, json!({
+            "revision":1, "contentHash":sha(&pdf("v1")), "page":2, "body":body
+        })))["comment"]["id"].as_str().unwrap().to_string()
+    };
+    let first = parent("First review thread");
+    let other = parent("A different review thread");
+    let reply = |target| format!("{route}/comments/{target}/replies");
+    let body = "I checked the original figures.";
+    // An old reply with identical text must not count as confirmation of a new action.
+    let older = p.ok(p.post(&reply(&first), &c.priya, json!({"body":body})));
+    assert!(older.get("requestId").is_none());
+    let keyed = json!({"body":body, "requestId":"reply-fixture-attempt"});
+    let send = p.post(&reply(&first), &c.priya, keyed.clone());
+    assert_eq!(send.0, 200, "the reviewed send has an exact request ID");
+    let saved = send.1;
+    assert_eq!(shared["replyReceipts"], 1);
+    assert_eq!(saved["created"], true);
+    assert_ne!(older["reply"]["id"], saved["reply"]["id"]);
+    drop(p);
+
+    let p = start_at(dir.path(), false, vec![]);
+    let lookup = |key: &str| format!("{route}/reply-requests/{key}");
+    let check = lookup("reply-fixture-attempt");
+    assert_eq!(p.ok(p.get(&check, &c.priya)), json!({
+        "requestId":"reply-fixture-attempt", "replyId":saved["reply"]["id"], "commentId":first,
+        "revision":1, "contentHash":sha(&pdf("v1")), "page":2
+    }));
+    let missing = lookup("absent-reply-attempt");
+    for (path, token, status) in [
+        (check.as_str(), c.priya.as_str(), 200), (check.as_str(), c.rahul.as_str(), 404),
+        (check.as_str(), c.outsider.as_str(), 404),
+        (missing.as_str(), c.priya.as_str(), 404),
+    ] {
+        let response = p.agent.get(format!("{}{path}", p.base))
+            .header("Authorization", format!("Bearer {token}")).call().unwrap();
+        assert_eq!(response.status().as_u16(), status);
+        assert_eq!(response.headers().get("Cache-Control").unwrap(), "no-store");
+    }
+    assert_eq!(p.get(&format!("{route}/comment-requests/reply-fixture-attempt"), &c.priya).0, 404);
+    let same = p.ok(p.post(&reply(&first), &c.priya, keyed.clone()));
+    assert_eq!(same["created"], false);
+    assert_eq!(same["reply"]["id"], saved["reply"]["id"]);
+    for (target, input) in [
+        (&other, keyed),
+        (&first, json!({"body":"Changed after review.", "requestId":"reply-fixture-attempt"})),
+    ] {
+        let refusal = p.post(&reply(target), &c.priya, input);
+        assert_eq!((refusal.0, refusal.1["error"]["detail"]["code"].as_str()), (409, Some("reply_request_conflict")));
+    }
+    let visible = p.ok(p.get(&route, &c.rahul));
+    assert_eq!(note(&visible, &first)["replies"].as_array().unwrap().len(), 2);
+    assert_eq!(note(&visible, &other)["replies"], json!([]));
+    let events = p.ok(p.get(&format!("/orgs/{}/audit?action=document_review.reply&limit=50", c.w.org), &c.w.op));
+    assert_eq!(events["audit"].as_array().unwrap().len(), 2, "no extra reply or audit for recovery or refusal");
+}

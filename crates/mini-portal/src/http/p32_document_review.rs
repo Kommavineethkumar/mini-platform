@@ -20,6 +20,7 @@ pub(super) fn routes() -> Router<PortalState> {
         .route("/document-reviews/{id}/revisions/{n}", get(revision))
         .route("/document-reviews/{id}/comments", post(comment))
         .route("/document-reviews/{id}/comment-requests/{request}", get(read_comment_request))
+        .route("/document-reviews/{id}/reply-requests/{request}", get(read_reply_request))
         .route("/document-reviews/{id}/comments/{c}/replies", post(reply))
 }
 
@@ -63,6 +64,19 @@ async fn read_comment_request(
     State(s): State<PortalState>, Auth(c): Auth, Path((id, request)): Path<(String, String)>,
 ) -> Response {
     let result = s.store.read(move |tx| svc::read_comment_request(tx, &c.user, &id, &request)).await;
+    let mut response = match result {
+        Ok(value) => Json(value).into_response(),
+        Err(error) => ApiError(error).into_response(),
+    };
+    // In particular, an absent receipt is not cacheable while another request might still be in flight.
+    response.headers_mut().insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
+}
+
+async fn read_reply_request(
+    State(s): State<PortalState>, Auth(c): Auth, Path((id, request)): Path<(String, String)>,
+) -> Response {
+    let result = s.store.read(move |tx| svc::read_reply_request(tx, &c.user, &id, &request)).await;
     let mut response = match result {
         Ok(value) => Json(value).into_response(),
         Err(error) => ApiError(error).into_response(),
