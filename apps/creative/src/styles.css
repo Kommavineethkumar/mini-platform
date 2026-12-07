@@ -62,7 +62,6 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .lane h2, .creative-app .people h2 { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .creative-app .lane .count { color: var(--muted); font-weight: var(--fw-regular); font-variant-numeric: tabular-nums; }
 .creative-app .lane > ul { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--sp-15); }
-.creative-app .lane-empty { flex: 1; color: var(--muted); font-size: var(--fs-sm); }
 .creative-app .lane-add { flex: none; display: flex; align-items: center; gap: var(--sp-1); }
 .creative-app .lane-add > :first-child { flex: 1; min-width: 0; }
 

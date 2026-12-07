@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { liveSession, mini, type LiveSession } from "@mini/sdk";
 import {
-  Button, CollabStatusPill, ErrorNote, Field, Icon, IconButton, LiveBar, LivePeople, liveRefusalText, Pill, PresenceStack, Segmented, Select, Spinner,
+  Button, CollabStatusPill, EmptyPanel, ErrorNote, Field, Icon, IconButton, LiveBar, LivePeople, liveRefusalText, Pill, PresenceStack, Segmented, Select, Spinner,
   useCollabRoom, useLiveSession,
 } from "@mini/kit";
 import {
@@ -96,7 +96,7 @@ function LaneColumn({ view, laneOptions, readonly, spot, canShow, act, onAdd }: 
   return (
     <section class="lane" aria-label={lane.title}>
       <h2>{lane.title}<span class="count">{cards.length}</span></h2>
-      {cards.length === 0 ? <p class="lane-empty">Nothing here yet.</p> : (
+      {cards.length === 0 ? <EmptyPanel size="compact" fill icon={null} title="Nothing here yet." /> : (
         <ul>
           {cards.map((c) => <CardItem key={c.id} view={c} laneOptions={laneOptions} lane={lane} readonly={readonly} onScreen={spot === c.id} canShow={canShow} act={act} />)}
         </ul>
