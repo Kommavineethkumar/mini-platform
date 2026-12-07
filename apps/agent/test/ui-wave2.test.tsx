@@ -789,6 +789,7 @@ describe("6 · Continue, Retry and Edit & resend", () => {
     await act(() => { edits[0]!.click(); });
     const box = byLabel<HTMLTextAreaElement>("Edit your message")!.querySelector?.("textarea") ?? root.querySelector<HTMLTextAreaElement>(".msg-user-edit textarea")!;
     expect(box.value).toBe("first");
+    expect(box.getAttribute("autocorrect")).toBe("off");
     await act(() => { box.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
     expect(root.querySelector(".msg-user-edit")).toBeNull();
     await act(() => { root.querySelectorAll<HTMLButtonElement>('button[aria-label="Edit and resend this message"]')[0]!.click(); });

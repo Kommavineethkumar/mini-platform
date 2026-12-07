@@ -150,7 +150,7 @@ const UserMessage = memo(function UserMessage({ c, it, canEdit, versions, busy: 
   if (editing) {
     return (
       <form class="msg-user-edit" aria-label="Edit your message" onSubmit={(e) => { e.preventDefault(); void save(); }}>
-        <textarea ref={ta} class="inp" aria-label="Edit your message" rows={3} value={text} disabled={busy}
+        <textarea ref={ta} class="inp" autoCorrect="off" aria-label="Edit your message" rows={3} value={text} disabled={busy}
           onInput={(e) => setText(e.currentTarget.value)}
           onKeyDown={(e) => {
             if (e.key === "Escape") { e.preventDefault(); setEditing(false); }
