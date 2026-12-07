@@ -11,6 +11,8 @@
   --wall-ultra: var(--x-ultra, var(--sys-accent)); --wall-coral: var(--x-coral, #ff6a48);
   --wall-butter: var(--x-butter, #ffd84d); --wall-navy: var(--x-navy, #12133a);
   --wall-spring: cubic-bezier(.34, 1.56, .64, 1);
+  /* The mock's app cell is a fixed 14px shape (shapes.css .app), not its --m-r, so it must not scale with the pack radius (--r-2xl would give 21px). */
+  --wall-app-r: 14px;
   /* A working shape turns; reduced motion sets this to none below, so every turning rule stops whatever its weight. */
   --wall-turn: wall-spin 2.4s linear infinite;
   /* frames.css: the paper starts where the wall ends and sits 10px off the window's other edges with round corners. */
@@ -60,7 +62,7 @@
 :root[data-frame="wall"][data-pointer="coarse"] .wall-apps { grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); padding: 0 var(--sp-1); }
 :root[data-frame="wall"] .wall-cell { position: relative; display: grid; min-width: 0; }
 :root[data-frame="wall"] .wall-app {
-  display: grid; place-items: center; height: 44px; min-width: 0; padding: 0; border: 0; border-radius: var(--r-2xl);
+  display: grid; place-items: center; height: 44px; min-width: 0; padding: 0; border: 0; border-radius: var(--wall-app-r);
   background: none; color: #fff; font: inherit; cursor: pointer; transition: transform .15s;
 }
 :root[data-frame="wall"] .wall-app > * { grid-area: 1 / 1; }
@@ -81,7 +83,7 @@
 :root[data-frame="wall"] .wall-sec + .wall-sec { margin-top: var(--sp-4); }
 :root[data-frame="wall"] .wall-h {
   display: flex; align-items: center; justify-content: space-between; height: 36px; margin: 0; padding: 0 var(--sp-1) 0 var(--sp-3);
-  font-size: calc(13px * var(--text-scale, 1)); font-weight: var(--fw-medium); color: rgba(255, 255, 255, .72);
+  font-size: var(--fs-body); font-weight: var(--fw-medium); color: rgba(255, 255, 255, .72);
 }
 :root[data-frame="wall"] .wall-add { --hit: 28px; --draw: 28px; color: #fff; }
 :root[data-frame="wall"][data-pointer="coarse"] .wall-add { --hit: 44px; }
@@ -94,10 +96,10 @@
 :root[data-frame="wall"] .wall-hit {
   flex: 1; display: flex; align-items: center; gap: var(--sp-3); min-width: 0; height: var(--wall-row); padding: 0 var(--sp-35) 0 var(--sp-3);
   border: 0; border-radius: var(--r-pill); background: none; color: rgba(255, 255, 255, .88);
-  font: inherit; font-size: calc(14px * var(--text-scale, 1)); text-align: left; cursor: pointer;
+  font: inherit; font-size: var(--fs-lead); text-align: left; cursor: pointer;
 }
 :root[data-frame="wall"] .wall-lb { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-:root[data-frame="wall"] .wall-hint { flex: none; font-style: normal; font-size: calc(12px * var(--text-scale, 1)); color: rgba(255, 255, 255, .72); }
+:root[data-frame="wall"] .wall-hint { flex: none; font-style: normal; font-size: var(--fs-sm); color: rgba(255, 255, 255, .72); }
 :root[data-frame="wall"] .wall-row:is(:hover, :focus-within) .wall-sh { transform: rotate(14deg) scale(1.12); }
 :root[data-frame="wall"] .wall-x { --hit: 28px; --draw: 28px; display: none; margin-right: var(--sp-15); color: inherit; }
 :root[data-frame="wall"][data-pointer="coarse"] .wall-x { --hit: 44px; margin-right: 0; }
@@ -124,11 +126,11 @@
 :root[data-frame="wall"] .wall-me:is(:hover, :focus-visible) { background: rgba(255, 255, 255, .11); }
 :root[data-frame="wall"] .wall-av {
   flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: var(--r-round);
-  background: var(--wall-butter); color: var(--wall-navy); font-size: calc(14px * var(--text-scale, 1)); font-weight: var(--fw-bold); line-height: 1;
+  background: var(--wall-butter); color: var(--wall-navy); font-size: var(--fs-title); font-weight: var(--fw-bold); line-height: var(--lh-flat);
 }
-:root[data-frame="wall"] .wall-who { display: grid; min-width: 0; font-size: calc(14px * var(--text-scale, 1)); font-weight: var(--fw-medium); line-height: 1.25; }
+:root[data-frame="wall"] .wall-who { display: grid; min-width: 0; font-size: var(--fs-title); font-weight: var(--fw-medium); line-height: var(--lh-tight); }
 :root[data-frame="wall"] .wall-who > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-:root[data-frame="wall"] .wall-ctx { font-size: calc(12px * var(--text-scale, 1)); font-weight: var(--fw-regular); color: rgba(255, 255, 255, .72); }
+:root[data-frame="wall"] .wall-ctx { font-size: var(--fs-sm); font-weight: var(--fw-regular); color: rgba(255, 255, 255, .72); }
 /* The "⌘ K" key: a 30px pill drawn inside a hit box that grows to 44 under a finger. */
 :root[data-frame="wall"] .wall-key {
   --hit: 30px; --draw: 30px; width: auto; padding: 0 calc(11px + (var(--hit) - var(--draw)) / 2); color: #fff;
@@ -136,7 +138,7 @@
 :root[data-frame="wall"][data-pointer="coarse"] .wall-key { --hit: 44px; }
 :root[data-frame="wall"] .wall-key::after { border-radius: var(--r-pill); background: rgba(255, 255, 255, .14); transition: background .15s; }
 :root[data-frame="wall"] .wall-key:is(:hover, :focus-visible)::after { background: rgba(255, 255, 255, .24); }
-:root[data-frame="wall"] .wall-key kbd { font-family: inherit; font-size: calc(12px * var(--text-scale, 1)); font-weight: var(--fw-medium); }
+:root[data-frame="wall"] .wall-key kbd { font-family: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); }
 
 /* ───────────── a narrow window: the wall folds to a rail of shapes, names become tooltips ───────────── */
 @media (max-width: 860px) {
@@ -167,7 +169,7 @@
 :root[data-frame="wall"] .wall-head[data-app="browser"] .wall-top { padding-left: var(--sp-35); }
 :root[data-frame="wall"] .wall-ttl {
   display: flex; align-items: center; gap: var(--sp-3); flex: 0 1 auto; min-width: 0; margin: 0;
-  font-size: calc(16px * var(--text-scale, 1)); font-weight: var(--fw-semibold); letter-spacing: -.005em; color: var(--ink);
+  font-size: var(--fs-lg); font-weight: var(--fw-semibold); letter-spacing: -.005em; color: var(--ink);
 }
 :root[data-frame="wall"] .wall-ttl > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* side by side: only the side you are on has a filled shape */
@@ -182,7 +184,7 @@
 /* the one place you type: the band's address pill drawn as the mock's well */
 :root[data-frame="wall"] .wall-field .bb-pill {
   box-sizing: border-box; height: 44px; max-width: 560px; padding: 0 var(--sp-15) 0 var(--sp-4); border: 0; border-radius: var(--r-pill);
-  background: var(--field); box-shadow: none; transition: background .15s, box-shadow .15s;
+  background: var(--field); color: var(--ink); box-shadow: none; transition: background .15s, box-shadow .15s;
 }
 :root[data-frame="wall"] .wall-field .bb-pill:focus-within { background: var(--raised); box-shadow: 0 0 0 2px var(--sys-accent); }
 
@@ -197,7 +199,7 @@
 :root[data-frame="wall"] .wall-status {
   --hit: 36px; display: flex; align-items: center; gap: var(--sp-2); width: auto; height: 36px; margin-right: var(--sp-15); padding: 0 var(--sp-35) 0 var(--sp-25);
   border-radius: var(--r-pill); background: var(--field); color: var(--ink);
-  font-size: calc(13px * var(--text-scale, 1)); font-weight: var(--fw-medium); white-space: nowrap;
+  font-size: var(--fs-body); font-weight: var(--fw-medium); white-space: nowrap;
 }
 :root[data-frame="wall"][data-pointer="coarse"] .wall-status { --hit: 44px; height: 44px; }
 :root[data-frame="wall"] .wall-spin { animation: var(--wall-turn); }

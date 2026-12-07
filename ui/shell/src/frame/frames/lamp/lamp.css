@@ -62,7 +62,7 @@
 /* An update on offer (UpdateButton, the sidebar's): its button kept, drawn small at the square's bottom right in the light's colour. */
 :root[data-frame="lamp"] .lamp-upd { position: absolute; right: calc(var(--lamp-rb-in) - 3px); bottom: calc(var(--lamp-rb-in) - 3px); width: 14px; height: 14px; background: var(--x-lamp); color: var(--ground); box-shadow: 0 0 0 1.5px var(--ground); }
 :root[data-frame="lamp"] .lamp-upd svg { width: 9px; height: 9px; }
-:root[data-frame="lamp"] .lamp-av { display: grid; place-items: center; width: 22px; height: 22px; border-radius: var(--r-round); background: var(--field); color: var(--ink); font-size: var(--fs-meta); font-weight: var(--fw-semibold); line-height: 1; font-style: normal; }
+:root[data-frame="lamp"] .lamp-av { display: grid; place-items: center; width: 22px; height: 22px; border-radius: var(--r-round); background: var(--field); color: inherit; letter-spacing: normal; font-size: var(--fs-meta); font-weight: var(--fw-semibold); line-height: 1; font-style: normal; }
 :root[data-frame="lamp"] .lamp-me:is(:hover, :focus-visible, [aria-expanded="true"]) .lamp-av { background: var(--lamp-line); }
 
 /* ───────────── the strip: quiet titles, and the lamp that slides under the current one ───────────── */
@@ -77,7 +77,7 @@
 :root[data-frame="lamp"] .lamp-tb { position: relative; display: flex; align-items: center; flex: none; }
 :root[data-frame="lamp"] .lamp-hit {
   display: flex; align-items: center; height: var(--lamp-hit); padding: 0 var(--sp-1) 0 var(--sp-3); border: 0; background: none;
-  font: inherit; font-size: calc(12.5px * var(--text-scale, 1)); color: var(--x-dim); cursor: pointer; transition: color .2s;
+  font: inherit; font-size: calc(12.5px * var(--text-scale, 1)); letter-spacing: normal; color: var(--x-dim); cursor: pointer; transition: color .2s;
 }
 :root[data-frame="lamp"] .lamp-hit > span { display: block; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 :root[data-frame="lamp"] .lamp-hit:is(:hover, :focus-visible, [aria-current="true"], .lamp-lone) { color: var(--ink); }
@@ -125,7 +125,7 @@
 :root[data-frame="lamp"] .pane[data-focus]::before { opacity: 1; transform: none; }
 :root[data-frame="lamp"] .lamp-tag {
   flex: none; align-self: flex-start; display: flex; gap: var(--sp-2); max-width: 100%; height: 28px; align-items: center; padding: 0 var(--sp-4);
-  font-size: var(--fs-sm); color: var(--x-dim); cursor: grab; transition: color .2s; touch-action: none;
+  font-size: var(--fs-sm); color: var(--x-dim); cursor: grab; letter-spacing: normal; transition: color .2s; touch-action: none;
 }
 :root[data-frame="lamp"] .lamp-tag > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 :root[data-frame="lamp"] .lamp-tag [data-crumb] { flex: none; }

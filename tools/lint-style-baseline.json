@@ -626,15 +626,14 @@
     },
     "ui/shell/src/frame/frames/tint/tint.css": {
       "color": 66,
-      "fontSize": 8,
-      "radius": 3,
+      "fontSize": 1,
+      "radius": 1,
       "spacing": 9,
       "shadow": 4,
       "zIndex": 4
     },
     "ui/shell/src/frame/frames/wall/wall.css": {
       "color": 23,
-      "fontSize": 9,
       "spacing": 3,
       "shadow": 1,
       "zIndex": 1

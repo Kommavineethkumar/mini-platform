@@ -18,7 +18,7 @@
   --mt-sheet-shadow: inset 0 1px 0 #fff, 0 0 0 1px rgba(0, 0, 0, .07), -16px 0 32px -16px rgba(0, 0, 0, .22);
   --mt-scrim: rgba(60, 60, 56, .32);
   /* frames.css: no sidebar and no top bar; the stage is the sheet's page, inset in it, flat on the chrome, ending above the bar. */
-  --frame-left: calc(var(--mt-strip) + var(--mt-pull)); --frame-top: var(--mt-top); --frame-inset: 8px; --frame-radius: 26px;
+  --frame-left: calc(var(--mt-strip) + var(--mt-pull)); --frame-top: var(--mt-top); --frame-inset: 8px; --frame-key-radius: 14px; --frame-tile-radius: 8px; --frame-radius: 26px;
   --frame-clip: hidden; --frame-ground: var(--ground); --frame-bottom: 100px; --frame-pane-radius: 0; --frame-field-grow: 1;
   --frame-seam: repeating-linear-gradient(180deg, var(--x-dash) 0 5px, transparent 5px 11px);
   --frame-seam-held: var(--ink); --frame-seam-inset: 26px; --frame-seam-width: 1.5px;
@@ -55,7 +55,7 @@
 
 /* Keys: 44×44, radius 14. */
 :root[data-frame="sheet"] .mt-key {
-  position: relative; z-index: 1; display: grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 0; border: 0; border-radius: var(--r-2xl);
+  position: relative; z-index: 1; display: grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 0; border: 0; border-radius: var(--frame-key-radius);
   background: none; color: var(--muted); cursor: pointer; transition: background .16s, color .16s, transform .12s;
 }
 :root[data-frame="sheet"] .mt-key svg { width: 22px; height: 22px; }
@@ -81,7 +81,7 @@
 :root[data-frame="sheet"] .mt-aw { position: relative; display: block; }
 /* The lit squircle: one element that slides to the current app's key; that key's glyph turns white. */
 :root[data-frame="sheet"] .mt-lit {
-  position: absolute; left: 0; top: 0; z-index: 0; width: 44px; height: var(--i-size, 0); border-radius: var(--r-2xl); background: var(--x-lit);
+  position: absolute; left: 0; top: 0; z-index: 0; width: 44px; height: var(--i-size, 0); border-radius: var(--frame-key-radius); background: var(--x-lit);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .22); pointer-events: none; transform: translateY(var(--i-pos, 0));
   transition: transform .55s var(--mt-spring);
 }
@@ -124,7 +124,7 @@
 :root[data-frame="sheet"] .mt-grp ul { margin: 0; padding: 0; list-style: none; }
 :root[data-frame="sheet"] .mt-rw { position: relative; display: flex; align-items: center; }
 :root[data-frame="sheet"] .mt-row {
-  position: relative; display: flex; align-items: center; gap: 11px; flex: 1; min-width: 0; height: 48px; padding: 0 var(--sp-2) 0 var(--sp-25); border: 0; border-radius: var(--r-2xl);
+  position: relative; display: flex; align-items: center; gap: 11px; flex: 1; min-width: 0; height: 48px; padding: 0 var(--sp-2) 0 var(--sp-25); border: 0; border-radius: var(--frame-key-radius);
   background: none; color: var(--muted); text-align: left; cursor: pointer; transition: background .16s, color .16s;
 }
 :root[data-frame="sheet"] .mt-row:hover { background: var(--x-hover); color: var(--ink); }
@@ -143,7 +143,7 @@
 :root[data-frame="sheet"] .mt-x:hover { background: var(--x-hover); color: var(--ink); }
 :root[data-frame="sheet"] .mt-x svg { width: 15px; height: 15px; }
 :root[data-frame="sheet"] .mt-tile {
-  display: grid; place-items: center; flex: none; width: 26px; height: 26px; border-radius: var(--r-md); background: var(--field); box-shadow: inset 0 0 0 1px var(--x-hover);
+  display: grid; place-items: center; flex: none; width: 26px; height: 26px; border-radius: var(--frame-tile-radius); background: var(--field); box-shadow: inset 0 0 0 1px var(--x-hover);
   color: var(--muted); font-family: var(--font-mono, ui-monospace, monospace); font-size: calc(9.5px * var(--text-scale, 1)); font-style: normal; font-weight: var(--fw-semibold); line-height: 1; letter-spacing: .02em;
 }
 :root[data-frame="sheet"] .mt-row[aria-current="true"] .mt-tile { background: var(--ground); }
@@ -229,7 +229,7 @@
 /* ───────────── a pane head: only when two views share the sheet ───────────── */
 :root[data-frame="sheet"] .mt-head { display: flex; align-items: center; height: 36px; padding: 0 var(--sp-3); }
 :root[data-frame="sheet"] .mt-tag {
-  display: flex; align-items: center; gap: var(--sp-2); min-width: 0; max-width: 100%; height: 28px; padding: 0 var(--sp-25); border: 0; border-radius: var(--r-2xl); background: none; color: var(--ink);
+  display: flex; align-items: center; gap: var(--sp-2); min-width: 0; max-width: 100%; height: 28px; padding: 0 var(--sp-25); border: 0; border-radius: var(--frame-key-radius); background: none; color: var(--ink);
   cursor: grab; touch-action: none; font-size: calc(13px * var(--text-scale, 1)); font-weight: var(--fw-medium);
 }
 :root[data-frame="sheet"] .mt-tag:active { cursor: grabbing; }
