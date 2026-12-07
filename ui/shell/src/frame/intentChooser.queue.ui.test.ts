@@ -49,15 +49,15 @@ it("Escape cancels only the first share; the queued share starts with fresh choi
   await act(async () => { await new Promise((done) => setTimeout(done, 0)); });
   await key("ArrowDown");
   expect(document.activeElement?.textContent).toContain("Send to Agent");
-  const remember = root.querySelector<HTMLInputElement>('input[type="checkbox"]');
-  if (!remember) throw new Error("Missing checkbox");
+  const remember = root.querySelector<HTMLButtonElement>('[role="switch"]');
+  if (!remember) throw new Error("Missing switch");
   act(() => { remember.click(); });
-  expect(remember.checked).toBe(true);
+  expect(remember.getAttribute("aria-checked")).toBe("true");
 
   await key("Escape");
   await first;
   await vi.waitFor(() => expect(root.textContent).toContain("Second reference"));
-  expect(root.querySelector<HTMLInputElement>('input[type="checkbox"]')?.checked).toBe(false);
+  expect(root.querySelector('[role="switch"]')?.getAttribute("aria-checked")).toBe("false");
   expect(document.activeElement).toBe(root.querySelector("#ic-0"));
   expect(reply.mock.calls).toEqual([[expect.objectContaining({ type: "intent.result", re: "first", status: "cancelled" }), "*"]]);
   expect(delivered).toEqual([]);

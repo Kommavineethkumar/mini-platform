@@ -12,6 +12,7 @@
 .ic-title { font-size: calc(13.5px * var(--text-scale)); font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ic-app { font-size: var(--fs-sm); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ic-foot { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-25) var(--sp-2) 0; border-top: 1px solid var(--hair); }
+.ic-always { display: inline-flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); cursor: default; }
 .ic-what { color: var(--ink2); }
 
 .tb-status { display: flex; align-items: center; gap: var(--sp-05); }
