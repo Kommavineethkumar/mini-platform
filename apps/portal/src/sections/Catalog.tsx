@@ -92,7 +92,7 @@ function FindingRow({ f }: { f: ScanFinding }) {
   return <div style={{ display: "flex", gap: 8, fontSize: 12.5, alignItems: "flex-start" }}><span style={{ color, display: "flex", paddingTop: 1 }}><Icon name={f.level === "info" ? "check" : "warn"} size={13} /></span><span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{f.message.replace(/,?\s*sha256 [0-9a-f]{16,}/i, "")}</span></div>;
 }
 
-function ReviewSheet({ listing, onClose, onDecided }: { listing: Listing; onClose: () => void; onDecided: () => unknown }) {
+export function ReviewSheet({ listing, onClose, onDecided }: { listing: Listing; onClose: () => void; onDecided: () => unknown }) {
   const s = useSession();
   const [availability, setAvailability] = useState<"available" | "required">(listing.availability);
   const [note, setNote] = useState("");
