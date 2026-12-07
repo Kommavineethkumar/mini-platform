@@ -238,7 +238,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .row-meta.mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
 
 /* Empty / error states */
-.loading, .empty-list {
+.loading {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -249,9 +249,6 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   text-align: center;
   color: var(--muted);
 }
-.empty-icon { color: var(--faint); margin-bottom: var(--sp-05); }
-.empty-list strong { font-size: var(--fs-body); font-weight: var(--fw-medium); color: var(--ink2); }
-.empty-list span { max-width: 240px; font-size: var(--fs-sm); }
 
 .error-note {
   display: flex;
@@ -301,19 +298,6 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   font-size: 11.5px;
 }
 .preview-content { display: flex; flex: 1; min-width: 0; min-height: 0; overflow: auto; }
-.preview-empty {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: var(--sp-15);
-  padding: var(--sp-6);
-  color: var(--muted);
-  text-align: center;
-  font-size: 12.5px;
-}
-.preview-empty strong { color: var(--ink2); font-size: 13.5px; font-weight: var(--fw-medium); }
 
 .text-preview { display: flex; flex: 1; min-width: 0; min-height: 0; overflow: auto; }
 .text-preview pre { flex: 1; min-width: 0; margin: 0; padding: var(--sp-4) 18px; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); font-size: var(--fs-sm); line-height: 1.65; color: var(--ink2); }

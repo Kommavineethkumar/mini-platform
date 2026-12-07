@@ -200,7 +200,7 @@
       "zIndex": 5
     },
     "apps/files/src/styles.css": {
-      "fontSize": 13,
+      "fontSize": 11,
       "radius": 5,
       "spacing": 16,
       "shadow": 2

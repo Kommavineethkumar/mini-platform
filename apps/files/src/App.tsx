@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { JSX } from "preact";
 import { mini } from "@mini/sdk";
-import { Badge, Button, Dialog, Icon, IconButton, IconSwapButton, inShell, Pill, RewindScrubber, Sheet, Spinner } from "@mini/kit";
+import { Badge, Button, Dialog, EmptyPanel, Icon, IconButton, IconSwapButton, inShell, Pill, RewindScrubber, Sheet, Spinner } from "@mini/kit";
 import type { RewindItem } from "@mini/kit";
 import { api, explain } from "./api";
 import { fileIcon, fileTone, formatBytes, handOffPdf, previewOf, type Checkpoint, type FileEntry, type Preview } from "./core";
@@ -284,10 +284,11 @@ export function App() {
   };
 
   const renderPreview = () => {
-    if (!selection) return <div class="preview-empty"><span class="empty-icon" aria-hidden="true"><Icon name="reader" size={20} /></span><strong>Choose a file to preview</strong><span>Select any file from the workspace list.</span></div>;
-    if (!preview) return <div class="preview-empty"><Spinner /> <span>Reading {basename(selection)}</span></div>;
-    if (preview.kind === "pdf") return <div class="preview-empty" role="group" aria-label="PDF document"><span class="empty-icon" aria-hidden="true"><Icon name="file" size={20} /></span><strong>{basename(selection)}</strong><span>{preview.summary}</span><Button kind="primary" icon="reader" onClick={() => void openInReader(selection)}>Open in Reader</Button><span>Open in Reader for page view, reflow, search, and citations.</span></div>;
-    if (["image", "binary", "oversize"].includes(preview.kind)) return <div class="preview-empty"><span class="empty-icon" aria-hidden="true"><Icon name={preview.kind === "image" ? "image" : "file"} size={20} /></span><strong>{basename(selection)}</strong><span>{preview.summary}</span>{preview.kind === "image" && <span>Image previews are metadata only.</span>}</div>;
+    if (!selection) return <EmptyPanel fill icon="reader" title="Choose a file to preview" body="Select any file from the workspace list." />;
+    if (!preview) return <EmptyPanel fill kind="loading" title={`Reading ${basename(selection)}`} />;
+    if (preview.kind === "pdf") return <EmptyPanel fill icon="file" title={basename(selection)} body={preview.summary} attrs={{ role: "group", "aria-label": "PDF document" }}
+      action={{ label: "Open in Reader", icon: "reader", onClick: () => void openInReader(selection) }}>Open in Reader for page view, reflow, search, and citations.</EmptyPanel>;
+    if (["image", "binary", "oversize"].includes(preview.kind)) return <EmptyPanel fill icon={preview.kind === "image" ? "image" : "file"} title={basename(selection)} body={preview.summary}>{preview.kind === "image" ? "Image previews are metadata only." : undefined}</EmptyPanel>;
     if (preview.kind === "csv") return <div class="csv-wrap"><table><tbody>{(preview.rows ?? []).map((row, ri) => <tr key={ri}>{row.map((cell, ci) => ri === 0 ? <th key={ci} scope="col">{cell}</th> : <td key={ci}>{cell}</td>)}</tr>)}</tbody></table></div>;
     const content = edit ? draft : preview.kind === "html" ? preview.content ?? "" : preview.content ?? "";
     if (preview.kind === "json" && !edit && preview.tree !== undefined) return <div class="json-tree" role="tree" aria-label="JSON preview">{jsonNode(preview.tree, "root", 0, { nodes: 0, truncated: false })}</div>;
@@ -319,7 +320,7 @@ export function App() {
               <span class={`ficon tone-${blocked ? "blocked" : fileTone({ kind: entry.kind, name })}`} aria-hidden="true"><Icon name={blocked ? "lock" : fileIcon({ kind: entry.kind, name })} size={14}/></span><span class="file-name">{name}</span>{blocked ? <Badge kind="warn">Blocked</Badge> : entry.kind === "dir" ? <span class="row-meta">Folder</span> : <span class="row-meta mono">{formatBytes(entry.size)}</span>}
             </button>;
           })}
-          {!shown.length && <div class="empty-list"><span class="empty-icon" aria-hidden="true"><Icon name="folder" size={20}/></span><strong>{query ? "No matches" : filter === "blocked" ? "No blocked paths here" : "Folder is empty"}</strong><span>{query ? "Try a shorter name or phrase." : "Files in this workspace directory will appear here."}</span></div>}
+          {!shown.length && <EmptyPanel size="compact" fill icon="folder" title={query ? "No matches" : filter === "blocked" ? "No blocked paths here" : "Folder is empty"} body={query ? "Try a shorter name or phrase." : "Files in this workspace directory will appear here."} />}
         </div>}
       </section>
       <section class={`preview-column ${narrow && !showPreview ? "hidden-narrow" : ""}`} aria-label="File preview" data-mini-region="preview" data-mini-region-label="Preview">
