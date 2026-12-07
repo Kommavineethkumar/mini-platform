@@ -69,11 +69,11 @@ export function AppSettings(props: {
     <Page>
       <Body max={900}>
         <BackLink label="Library" onClick={props.onBack} />
-        <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-35)" }}>
           <AppIcon appId={a.id} name={m.name} category={m.category} size={48} />
           <div style={{ flex: 1, minWidth: 0 }}>
             <h1 class="t-head" style={{ margin: 0 }}>{m.name}</h1>
-            <div class="muted" style={{ fontSize: textPx(12.5), marginTop: 2 }}>{kindLabel(rich as never)} · {m.publisher.name} · {a.version}{slots.length ? ` · ${slots.join(", ")}` : ""}</div>
+            <div class="muted" style={{ fontSize: textPx(12.5), marginTop: "var(--sp-05)" }}>{kindLabel(rich as never)} · {m.publisher.name} · {a.version}{slots.length ? ` · ${slots.join(", ")}` : ""}</div>
           </div>
           {a.source === "dev" && <Pill kind="warn">Dev build</Pill>}
           {!a.enabled && <Pill>Disabled</Pill>}
@@ -89,7 +89,7 @@ export function AppSettings(props: {
         <SurfacePicker appId={a.id} toast={props.toast} />
 
         <Section title="Updates" sub={policyText(policy)}>
-          <div class="card" style={{ padding: "2px 16px" }}>
+          <div class="card" style={{ padding: "var(--sp-05) var(--sp-4)" }}>
             <SettingRow first title="How this app updates" sub={policy.locked ? "Your organisation decides this." : undefined}
               control={policy.locked ? <Locked text={POLICY_OPTIONS.find((o) => o.value === policy.value)?.label ?? policy.value} />
                 : <Select width={230} value={policy.value} onChange={async (v) => { const ok = await updatePolicy.run(() => api.setUpdatePolicy(a.id, v as never)); if (ok !== undefined) { void app.reload(); void refreshUpdates(); } }} options={POLICY_OPTIONS} />} />
@@ -97,16 +97,16 @@ export function AppSettings(props: {
           <ErrorNote error={updatePolicy.error} />
           {rich.updateError && <div role="alert" class="muted" style={{ fontSize: textPx(12.5) }}>The last update did not work: {rich.updateError.message}</div>}
           <div data-testid="update-history">
-            <div class="cap" style={{ margin: "6px 0" }}>Update history</div>
+            <div class="cap" style={{ margin: "var(--sp-15) 0" }}>Update history</div>
             {history.length === 0 ? <div class="muted" style={{ fontSize: textPx(12.5) }}>No updates yet.</div>
-              : history.map((h, i) => <div style={{ display: "flex", gap: 8, fontSize: textPx(12.5), padding: "4px 0", borderTop: i ? "1px solid var(--hair)" : undefined }}><span style={{ flex: 1 }}>{historyText(h)}</span>{h.at && <span class="muted">{new Date(h.at).toLocaleDateString()}</span>}</div>)}
+              : history.map((h, i) => <div style={{ display: "flex", gap: "var(--sp-2)", fontSize: textPx(12.5), padding: "var(--sp-1) 0", borderTop: i ? "1px solid var(--hair)" : undefined }}><span style={{ flex: 1 }}>{historyText(h)}</span>{h.at && <span class="muted">{new Date(h.at).toLocaleDateString()}</span>}</div>)}
           </div>
         </Section>
 
         <Section title="Granted" sub="Revoking takes effect immediately.">
           <ErrorNote error={revoke.error} />
           <Table
-            empty={<div class="muted" style={{ padding: "10px 2px", fontSize: textPx(12.5) }}>Nothing has been granted yet. It asks when it needs something.</div>}
+            empty={<div class="muted" style={{ padding: "var(--sp-25) var(--sp-05)", fontSize: textPx(12.5) }}>Nothing has been granted yet. It asks when it needs something.</div>}
             rows={a.grants}
             columns={[
               { key: "cap", title: "Capability", render: (g) => <span class="mono" style={{ fontSize: "var(--fs-sm)" }}>{g.capability}</span> },
@@ -119,7 +119,7 @@ export function AppSettings(props: {
 
         {defs.length > 0 && (
           <Section title="Settings" right={<Button kind="primary" size="sm" disabled={save.busy || !settingsChanged(defs, saved, values) && !defs.some((d) => d.type === "secret" && values[d.key])} onClick={doSave}>{save.busy ? "Saving..." : "Save"}</Button>}>
-            <div class="card" style={{ padding: "4px 16px 14px" }}>
+            <div class="card" style={{ padding: "var(--sp-1) var(--sp-4) var(--sp-35)" }}>
               {defs.map((d, i) => <SettingField def={d} first={i === 0} value={values[d.key] ?? ""} error={errors[d.key]} onChange={(v) => setValues({ ...values, [d.key]: v })} />)}
             </div>
             <ErrorNote error={save.error} />
@@ -132,7 +132,7 @@ export function AppSettings(props: {
               {m.actions.map((act, i) => {
                 const acc = agentAccess(act.sideEffect);
                 return (
-                  <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "11px 2px", borderTop: i ? "1px solid var(--hair)" : "1px solid var(--hair)" }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)", padding: "11px var(--sp-05)", borderTop: i ? "1px solid var(--hair)" : "1px solid var(--hair)" }}>
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div class="mono" style={{ fontSize: textPx(12.5) }}>{act.id}</div>
                       <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{act.title}{act.description ? ` · ${act.description}` : ""}</div>
@@ -147,7 +147,7 @@ export function AppSettings(props: {
         </Section>
 
         <Section title="Data">
-          <div class="card" style={{ padding: "2px 16px" }}>
+          <div class="card" style={{ padding: "var(--sp-05) var(--sp-4)" }}>
             <SettingRow first title="Stored on this Mac" sub={a.storageBytes === undefined ? "Size not reported" : `${bytes(a.storageBytes)} in its own space`} />
             <SettingRow title="Installed for" sub={`${scopeLabel(a.scope, props.tree)} · ${a.source === "local" ? "built in" : a.source === "dev" ? "linked dev folder" : a.source === "file" ? "from a file" : "from a portal"}`} />
             <SettingRow title="Enabled" sub={a.enabled ? "Its views and actions are available." : "Turned off. Its data stays."}
@@ -155,15 +155,15 @@ export function AppSettings(props: {
           </div>
           <ErrorNote error={toggle.error} />
         </Section>
-        {m.capabilities.length > 0 && <div><div class="cap" style={{ marginBottom: 6 }}>Declared in its manifest</div><Chips items={m.capabilities.map((c) => c.id)} /></div>}
+        {m.capabilities.length > 0 && <div><div class="cap" style={{ marginBottom: "var(--sp-15)" }}>Declared in its manifest</div><Chips items={m.capabilities.map((c) => c.id)} /></div>}
       </Body>
 
       {confirm && (
         <ConfirmDialog title={`Uninstall ${m.name}?`} sub={uninstallSub(a, props.tree)} confirm="Uninstall" danger busy={uninstall.busy} error={uninstall.error}
           onConfirm={doUninstall} onClose={() => setConfirm(false)}>
-          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-            <Radio name="purge" checked={!purge} onChange={() => setPurge(false)} label={<b style={{ fontWeight: 600 }}>Keep my data</b>} sub="It stays on this Mac for 30 days, so reinstalling brings it back." />
-            <Radio name="purge" checked={purge} onChange={() => setPurge(true)} label={<b style={{ fontWeight: 600 }}>Delete my data now</b>} sub="Notes, settings and storage are erased. This cannot be undone." />
+          <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
+            <Radio name="purge" checked={!purge} onChange={() => setPurge(false)} label={<b style={{ fontWeight: "var(--fw-semibold)" }}>Keep my data</b>} sub="It stays on this Mac for 30 days, so reinstalling brings it back." />
+            <Radio name="purge" checked={purge} onChange={() => setPurge(true)} label={<b style={{ fontWeight: "var(--fw-semibold)" }}>Delete my data now</b>} sub="Notes, settings and storage are erased. This cannot be undone." />
           </div>
         </ConfirmDialog>
       )}
@@ -183,7 +183,7 @@ export function SettingField({ def, value, error, first, onChange }: { def: Sett
   return (
     <div>
       <SettingRow first={first} title={def.title} sub={def.description ?? (def.type === "secret" ? "Stored in the vault. Leave empty to keep the current value." : undefined)} control={control} />
-      {error && def.type === "enum" && <div class="hint" style={{ color: "var(--danger-ink)", marginTop: -8, paddingBottom: 8 }}>{error}</div>}
+      {error && def.type === "enum" && <div class="hint" style={{ color: "var(--danger-ink)", marginTop: -8, paddingBottom: "var(--sp-2)" }}>{error}</div>}
     </div>
   );
 }

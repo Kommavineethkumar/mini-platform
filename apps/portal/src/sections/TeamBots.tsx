@@ -72,8 +72,8 @@ export function BotCard({ bot, scope, onAdd, onEdit, onDelete }: { bot: TeamBot;
   const [open, setOpen] = useState(false);
   const extra = bot.allowedActions.length - MAX_CHIPS;
   return (
-    <Card style={{ display: "flex", flexDirection: "column", gap: 10, height: "100%", boxSizing: "border-box" }}>
-      <div style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
+    <Card style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)", height: "100%", boxSizing: "border-box" }}>
+      <div style={{ display: "flex", alignItems: "flex-start", gap: "var(--sp-2)" }}>
         <BotAvatar {...botFace(bot)} size="lg" />
         <div style={{ flex: 1, minWidth: 0 }}>
           <h3 style={{ margin: 0, fontSize: 14.5, fontWeight: 650, overflowWrap: "anywhere" }}>{bot.name}</h3>
@@ -85,7 +85,7 @@ export function BotCard({ bot, scope, onAdd, onEdit, onDelete }: { bot: TeamBot;
           <IconButton icon="trash" label={`Delete ${bot.name}`} onClick={onDelete} />
         </>}
       </div>
-      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+      <div style={{ display: "flex", gap: "var(--sp-15)", flexWrap: "wrap" }}>
         <Pill kind={bot.defaultMode === "read" ? "neutral" : "agent"} icon={bot.defaultMode === "read" ? "eye" : "hand"}>{modeLabel(bot.defaultMode)}</Pill>
         {bot.scheduleHint && <Pill icon="clock">{bot.scheduleHint}</Pill>}
         {bot.recommendedModel && <Pill icon="cpu"><span class="mono">{bot.recommendedModel}</span></Pill>}
@@ -101,12 +101,12 @@ export function BotCard({ bot, scope, onAdd, onEdit, onDelete }: { bot: TeamBot;
         </div>
       )}
       <div style={{ flex: 1 }} />
-      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
         <span class="muted" style={{ fontSize: 11.5, flex: 1, minWidth: 0 }}>{bot.createdByUser?.name ? `By ${bot.createdByUser.name} · ` : ""}{fmtTime(bot.updatedAt)}</span>
         <Button kind="primary" icon="plus" disabled={busy} label={`Add ${bot.name} to my agent`} onClick={() => wrap(async () => { const r = await onAdd(); if (r) setAdded(r.conversationId ?? ""); })}>Add to My Agent</Button>
       </div>
       {added !== null && (
-        <div role="status" style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+        <div role="status" style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap" }}>
           <span class="muted" style={{ fontSize: 12.5, flex: 1, minWidth: 0 }}>Added to your agent.</span>
           {added && <Button icon="agent" label={`Open ${bot.name} in Agent`} onClick={() => { if (!openInAgent(added, (o) => mini.ui.openView(o))) toast("Open the Agent app to find your new bot.", "error"); }}>Open in Agent</Button>}
         </div>
@@ -136,7 +136,7 @@ export function BotSheet({ org, bot, workspaces, onClose, onSaved }: { org: stri
   return (
     <Sheet title={bot ? "Edit team bot" : "New team bot"} sub={bot ? bot.name : "Published to everyone in the organisation, or one workspace."} width={460} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={busy} onClick={save}>{bot ? "Save bot" : "Publish bot"}</Button></>}>
-      <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}>
         <Field label="Name" value={f.name} autoFocus onInput={(v) => set("name", v)} error={e("name")} hint={hint("name", "Shown on the card and as the bot's title in the agent.")} />
         <Field label="Role" value={f.role} placeholder="Release manager" onInput={(v) => set("role", v)} error={e("role")} hint={hint("role", "One line on what it is for.")} />
         <Field label="Tagline" value={f.tagline} placeholder="One line under the name" onInput={(v) => set("tagline", oneLine(v).slice(0, TEAM_BOT_IDENTITY.tagline))} error={e("tagline")} hint={`${f.tagline.length} / ${TEAM_BOT_IDENTITY.tagline}`} />
@@ -169,7 +169,7 @@ function LookControl({ look, fallbackSeed, onChange, error }: { look: FormLook; 
   const change = (patch: Partial<NonNullable<FormLook>>) => onChange({ seed, ...look, ...patch });
   const row = { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" } as const;
   return (
-    <fieldset style={{ border: 0, margin: 0, padding: 0, minWidth: 0, display: "flex", flexDirection: "column", gap: 8 }}>
+    <fieldset style={{ border: 0, margin: 0, padding: 0, minWidth: 0, display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
       <legend class="lbl" style={{ padding: 0 }}>Face</legend>
       <div style={row}>
         <BotAvatar seed={seed} {...(look?.hue !== undefined ? { hue: look.hue } : {})} {...(look?.glyph ? { glyph: look.glyph } : {})} size="lg" />

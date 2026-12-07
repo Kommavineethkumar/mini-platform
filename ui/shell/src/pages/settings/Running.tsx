@@ -46,13 +46,13 @@ export function Running(props: { toast: PageProps["toast"] }) {
   return (
     <>
       <SectionHead title="Running" sub="Services and background tasks, and what they use." />
-      {banner && <div role="status" data-testid="running-paused" style={{ borderRadius: 10, background: "var(--warn-wash)", padding: "10px 12px", fontSize: textPx(12.5) }}>{banner}</div>}
-      {list && !list.policy.allowThirdParty && <div role="status" data-testid="running-blocked" style={{ borderRadius: 10, background: "var(--warn-wash)", padding: "10px 12px", fontSize: textPx(12.5) }}>Your organization does not allow services from outside Mini.</div>}
+      {banner && <div role="status" data-testid="running-paused" style={{ borderRadius: "var(--r-lg)", background: "var(--warn-wash)", padding: "var(--sp-25) var(--sp-3)", fontSize: textPx(12.5) }}>{banner}</div>}
+      {list && !list.policy.allowThirdParty && <div role="status" data-testid="running-blocked" style={{ borderRadius: "var(--r-lg)", background: "var(--warn-wash)", padding: "var(--sp-25) var(--sp-3)", fontSize: textPx(12.5) }}>Your organization does not allow services from outside Mini.</div>}
       <SettingGroup id="running-list" title="Services and tasks" sub={summaryLine(list)}>
         <Setting id="running-how" title="When they run" sub="While Mini is running. Apps from outside Mini stay off until you turn them on."
           help="They run while Mini is running, even with no window open when you keep Mini in the background, and stop when you quit Mini." />
-        {rows.length === 0 && <div class="muted" style={{ fontSize: "var(--fs-sm)", padding: "4px 0 14px" }}>{list ? "Nothing here works in the background yet. An app that does shows up here after you install it." : "Loading..."}</div>}
-        <div style={{ display: "flex", flexDirection: "column", gap: 10, padding: "4px 0 14px" }}>
+        {rows.length === 0 && <div class="muted" style={{ fontSize: "var(--fs-sm)", padding: "var(--sp-1) 0 var(--sp-35)" }}>{list ? "Nothing here works in the background yet. An app that does shows up here after you install it." : "Loading..."}</div>}
+        <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)", padding: "var(--sp-1) 0 var(--sp-35)" }}>
           {rows.map((r) => <Row key={r.appId} r={r} now={now} paused={paused} busy={act.busy} onPress={(id) => void press(r, id)} />)}
         </div>
         <ErrorNote error={act.error} />
@@ -67,10 +67,10 @@ function Row(props: { r: RunningRow; now: number; paused: boolean; busy: boolean
   const note = offNote(r);
   const buttons = rowButtons(r, props.paused);
   return (
-    <div data-testid={`running-${r.appId}`} style={{ background: "var(--wash)", boxShadow: "inset 0 0 0 1px var(--hair)", borderRadius: "var(--r-md)", padding: "12px 14px", display: "flex", flexDirection: "column", gap: 8 }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+    <div data-testid={`running-${r.appId}`} style={{ background: "var(--wash)", boxShadow: "inset 0 0 0 1px var(--hair)", borderRadius: "var(--r-md)", padding: "var(--sp-3) var(--sp-35)", display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)" }}>
         <div style={{ flex: 1, minWidth: 0 }}>
-          <b style={{ fontWeight: 600 }}>{r.name}</b>
+          <b style={{ fontWeight: "var(--fw-semibold)" }}>{r.name}</b>
           <span class="muted" style={{ display: "block", fontSize: textPx(11.5) }}>{r.publisher}{r.firstParty ? "" : " (not from Mini)"}</span>
         </div>
         <Pill kind={stateKind(r.state)}>{r.state === "paused" || r.state === "error" ? r.stateText : STATE_LABEL[r.state]}</Pill>
@@ -78,7 +78,7 @@ function Row(props: { r: RunningRow; now: number; paused: boolean; busy: boolean
       </div>
       {note && <div class="muted" style={{ fontSize: textPx(12.5) }}>{note}</div>}
       {r.state === "paused" && r.pausedDetail && <div style={{ fontSize: textPx(12.5) }}>{r.pausedDetail} Press Resume to let it try again.</div>}
-      <dl style={{ display: "grid", gridTemplateColumns: "max-content 1fr", gap: "4px 14px", margin: 0, fontSize: textPx(12.5) }}>
+      <dl style={{ display: "grid", gridTemplateColumns: "max-content 1fr", gap: "var(--sp-1) var(--sp-35)", margin: 0, fontSize: textPx(12.5) }}>
         <dt class="muted">Last run</dt><dd data-testid="last-run" style={{ margin: 0 }}>{agoText(r.lastAt, now)}{r.lastAt ? `, ${resultText(r)}` : ""}</dd>
         <dt class="muted">Next run</dt><dd data-testid="next-run" style={{ margin: 0 }}>{r.state === "enabled" || r.state === "running" ? nextText(r.nextAt, now) : "Not scheduled"}</dd>
         <dt class="muted">Runs when</dt>

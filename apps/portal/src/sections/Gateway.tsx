@@ -45,7 +45,7 @@ const capacityUsd = (micros: number) => (micros / 1_000_000).toLocaleString("en-
 });
 
 function CapacityDetail({ capacity }: { capacity: GatewayCapacity }) {
-  return <div class="muted" style={{ fontSize: 12, display: "grid", gap: 3 }}>
+  return <div class="muted" style={{ fontSize: "var(--fs-sm)", display: "grid", gap: 3 }}>
     <strong>{capacity.availableMicros === null ? "No monthly limit" :
       `${capacityUsd(capacity.availableMicros)} available${capacity.limitedByOrganization ? " (organization limit)" : ""}`}</strong>
     <span>Gateway spend {capacityUsd(capacity.bookedMicros)}
@@ -160,7 +160,7 @@ function GatewayBody({ view, account, org, workspaces, onSaved, onRefresh, refre
       {canEdit && (stale || recovery) && <Note icon="warn">
         {recovery === "unknown" ? "Portal did not confirm the save. Your draft was kept. Check the current settings before making another change."
           : "The saved Gateway settings changed. Your draft was kept. Review the current settings before making another change."}
-        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+        <div style={{ display: "flex", gap: "var(--sp-15)", flexWrap: "wrap" }}>
           <Button size="sm" disabled={busy || !view.supportsConditionalSave} onClick={compareCurrent}>Compare with current settings</Button>
           <Button size="sm" disabled={busy} onClick={loadCurrent}>Discard draft and load current settings</Button>
         </div>
@@ -171,7 +171,7 @@ function GatewayBody({ view, account, org, workspaces, onSaved, onRefresh, refre
       {showErrors && hasErrors(errors) && <Note icon="warn">Fix the highlighted fields to save.</Note>}
 
       <div class="portal-split">
-        <div style={{ display: "flex", flexDirection: "column", gap: 24, minWidth: 0 }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-6)", minWidth: 0 }}>
           <Section title="Gateway">
             <SettingRow first title="Turn on the org model gateway" sub={saved.enabled ? "Members' agents can use the organisation's models." : "Off: no one can spend through the portal."}
               control={<Toggle on={draft.enabled} label="Turn on the org model gateway" disabled={!editable} onChange={(v) => set("enabled", v)} />} />
@@ -179,7 +179,7 @@ function GatewayBody({ view, account, org, workspaces, onSaved, onRefresh, refre
           </Section>
 
           {canEdit && <Section title="Agent strategy rehearsal" sub="Compare synthetic team results before trying a new strategy.">
-            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            <div style={{ display: "flex", gap: "var(--sp-15)", flexWrap: "wrap" }}>
               <Button size="sm" onClick={() => setRehearsal(true)}>Open rehearsal file</Button>
               <Button size="sm" disabled={leaveBlocked || rehearsal} onClick={() => {
                 if (!leaveBlocked && !rehearsal && !lock.current && api.getAccount() === account) s.go("workspaces");
@@ -191,7 +191,7 @@ function GatewayBody({ view, account, org, workspaces, onSaved, onRefresh, refre
           </Section>}
 
           <Section title="Budgets" sub="in US dollars · leave empty for no limit">
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: 14 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: "var(--sp-35)" }}>
               <Field label="Monthly budget (USD)" placeholder="No limit" disabled={!editable} value={draft.monthlyUsd} onInput={(v) => set("monthlyUsd", v)} error={err(errors.monthly)}
                 hint={err(errors.monthly) ? <span role="alert" style={{ color: "var(--danger-ink)" }}>{errors.monthly}</span> : "For the whole organisation. Resets on the 1st (UTC)."} />
               <Field label="Per member, per day (USD)" placeholder="No limit" disabled={!editable} value={draft.dailyUsd} onInput={(v) => set("dailyUsd", v)} error={err(errors.daily)}
@@ -212,34 +212,34 @@ function GatewayBody({ view, account, org, workspaces, onSaved, onRefresh, refre
           </Section>
         </div>
 
-        <aside style={{ display: "flex", flexDirection: "column", gap: 20, minWidth: 0 }} aria-label="Usage this month">
-          <Card style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-            <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
+        <aside style={{ display: "flex", flexDirection: "column", gap: "var(--sp-5)", minWidth: 0 }} aria-label="Usage this month">
+          <Card style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
+            <div style={{ display: "flex", alignItems: "baseline", gap: "var(--sp-2)" }}>
               <span class="cap">{orgCapacity ? "Committed" : "Gateway spend"} in {u.month || "this month"}</span>
               <span style={{ flex: 1 }} />
               {month.level === "danger" && <Pill kind="danger">Budget reached</Pill>}
               {month.level === "warn" && <Pill kind="warn">Almost used</Pill>}
             </div>
-            <div style={{ display: "flex", alignItems: "baseline", gap: 6 }}>
+            <div style={{ display: "flex", alignItems: "baseline", gap: "var(--sp-15)" }}>
               <span style={{ fontSize: 26, fontWeight: 650, fontVariantNumeric: "tabular-nums" }}>{orgCapacity ? capacityUsd(orgCapacity.committedMicros) : formatUsd(u.spentMicros)}</span>
-              <span class="muted" style={{ fontSize: 13 }}>{monthly > 0 ? `of ${formatUsd(monthly)}` : "no limit set"}</span>
+              <span class="muted" style={{ fontSize: "var(--fs-body)" }}>{monthly > 0 ? `of ${formatUsd(monthly)}` : "no limit set"}</span>
             </div>
             <Meter pct={month.pct} level={month.level} label={`Monthly budget ${orgCapacity ? "committed" : "recorded Gateway spend"}: ${monthly > 0 ? `${month.pct}%` : "no limit"}`} />
             {orgCapacity ? <><CapacityDetail capacity={orgCapacity} />
               {orgCapacity.bookedEstimatedMicros === undefined && <span class="muted">The booked estimate breakdown isn’t available.</span>}</> :
               <p class="muted">Shared budget availability isn’t available on this Portal. Only recorded Gateway spend is shown.</p>}
-            <div class="muted" style={{ fontSize: 12 }}>{plural(u.requests, "request")} · {formatTokens(u.inputTokens)} in / {formatTokens(u.outputTokens)} out</div>
+            <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{plural(u.requests, "request")} · {formatTokens(u.inputTokens)} in / {formatTokens(u.outputTokens)} out</div>
             <div><Button size="sm" onClick={onRefresh} disabled={refreshing}>Refresh capacity</Button></div>
           </Card>
-          <Card style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          <Card style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
             <span class="cap">Your spend today</span>
-            <div style={{ display: "flex", alignItems: "baseline", gap: 6 }}>
+            <div style={{ display: "flex", alignItems: "baseline", gap: "var(--sp-15)" }}>
               <span style={{ fontSize: 18, fontWeight: 650, fontVariantNumeric: "tabular-nums" }}>{formatUsd(u.myTodayMicros)}</span>
               <span class="muted" style={{ fontSize: 12.5 }}>{saved.perMemberDailyMicros > 0 ? `of ${formatUsd(saved.perMemberDailyMicros)}` : "no daily limit"}</span>
             </div>
             <Meter pct={today.pct} level={today.level} label={`Your daily allowance used: ${saved.perMemberDailyMicros > 0 ? `${today.pct}%` : "no limit"}`} />
           </Card>
-          {saved.updatedAt ? <div class="muted" style={{ fontSize: 12 }}>Last changed {fmtTime(saved.updatedAt)}{saved.updatedBy?.name ? ` by ${saved.updatedBy.name}` : ""}.</div> : null}
+          {saved.updatedAt ? <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Last changed {fmtTime(saved.updatedAt)}{saved.updatedBy?.name ? ` by ${saved.updatedBy.name}` : ""}.</div> : null}
         </aside>
       </div>
 
@@ -248,7 +248,7 @@ function GatewayBody({ view, account, org, workspaces, onSaved, onRefresh, refre
           <EmptyState icon="chart" title="No usage yet" sub="Spend appears here as members' agents use the gateway." />
         ) : (
           <Table rows={[...rows.list.map((r) => ({ key: r.id, id: r.id as string | null, name: r.name, w: r.w, capacity: r.capacity })), ...(rows.none ? [{ key: "none", id: null as string | null, name: "No workspace", w: rows.none, capacity: undefined }] : [])]} columns={[
-            { key: "n", title: "Workspace", render: (r) => <b style={{ fontWeight: 600 }}>{r.name}</b> },
+            { key: "n", title: "Workspace", render: (r) => <b style={{ fontWeight: "var(--fw-semibold)" }}>{r.name}</b> },
             { key: "s", title: "Gateway spend", width: 128, align: "right", render: (r) => <span class="num">{formatUsd(r.w?.spentMicros ?? 0)}</span> },
             { key: "t", title: "Tokens in / out", width: 150, align: "right", render: (r) => <span class="num muted">{formatTokens(r.w?.inputTokens ?? 0)} / {formatTokens(r.w?.outputTokens ?? 0)}</span> },
             { key: "r", title: "Requests", width: 90, align: "right", render: (r) => <span class="num muted">{r.w?.requests ?? 0}</span> },
@@ -258,7 +258,7 @@ function GatewayBody({ view, account, org, workspaces, onSaved, onRefresh, refre
               const limit = r.capacity ? (r.capacity.limitMicros ?? 0) : (saved.workspaceBudgetsMicros[id] ?? 0);
               const used = utilization(r.capacity?.committedMicros ?? r.w?.spentMicros ?? 0, limit);
               return (
-                <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
                   <input class="inp num" aria-label={`Monthly budget for ${r.name}, in dollars`} placeholder="No limit" inputMode="decimal" disabled={!editable} value={draft.workspaceUsd[id] ?? ""}
                     onInput={(e) => set("workspaceUsd", { ...draft.workspaceUsd, [id]: (e.target as HTMLInputElement).value })}
                     style={{ width: 110, boxShadow: err(errors.workspaces?.[id]) ? "0 0 0 1.5px var(--danger)" : undefined }} />
@@ -304,8 +304,8 @@ function Meter({ pct, level, label }: { pct: number; level: string; label: strin
 function ProviderCard({ p, index, editable, error, onChange, onRemove }: { p: ProviderDraft; index: number; editable: boolean; error?: string; onChange: (patch: Partial<ProviderDraft>) => void; onRemove: () => void }) {
   const hasKey = p.keySet && !p.removeKey;
   return (
-    <Card style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+    <Card style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
         <b style={{ fontSize: 13.5 }}>{providerLabel(p.kind)}</b>
         {hasKey ? <Pill kind="ok" dot>Key set {p.keyHint ? <span class="mono">{p.keyHint}</span> : null}</Pill> : p.secret ? <Pill kind="progress">New key</Pill> : <Pill kind="warn">No key</Pill>}
         <span style={{ flex: 1 }} />

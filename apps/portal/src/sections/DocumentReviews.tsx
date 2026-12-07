@@ -48,7 +48,7 @@ function ReviewNotes({ id }: { id: string }) {
   return (
     <Async res={detail} rows={2}>
       {(d) => (
-        <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: "6px 0" }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", padding: "var(--sp-15) 0" }}>
           {/* A review with no notes yet is still openable: the latest revision, page 1 (ruling 30). */}
           <Button size="sm" kind="ghost" onClick={() => void openRef({ reviewId: d.review.id, revision: d.review.latestRevision, page: 1 }, d.review.latestRevision)}>Open in Reader</Button>
           {d.comments.length === 0 && <div class="muted">No notes yet.</div>}
@@ -57,13 +57,13 @@ function ReviewNotes({ id }: { id: string }) {
               <div><b>{n.cites.text}</b></div>
               <div class="muted">{noteWhere(n)}</div>
               <div>{n.author.name}: {n.body}</div>
-              {n.replies.map((r) => <div key={r.id} style={{ paddingLeft: 10 }}>{r.author.name}: {r.body} <span class="muted">{r.cites.text}</span></div>)}
+              {n.replies.map((r) => <div key={r.id} style={{ paddingLeft: "var(--sp-25)" }}>{r.author.name}: {r.body} <span class="muted">{r.cites.text}</span></div>)}
               <Button size="sm" kind="ghost" onClick={() => void openNote(n)}>Open in Reader</Button>
             </div>
           ))}
           {error && <div role="alert" class="muted">{error}</div>}
           {fallback && (
-            <section aria-label={`Text of revision ${fallback.revision}, page ${fallback.view.page}`} style={{ padding: 8, borderRadius: 8, background: "var(--fill2)" }}>
+            <section aria-label={`Text of revision ${fallback.revision}, page ${fallback.view.page}`} style={{ padding: "var(--sp-2)", borderRadius: "var(--r-md)", background: "var(--fill2)" }}>
               <div class="muted">Reader is not installed, so here is the text of revision {fallback.revision}, page {fallback.view.page}.</div>
               {fallback.view.hasText
                 ? <p tabIndex={0} style={{ whiteSpace: "pre-wrap" }}>{fallback.view.before}{fallback.view.quote && <mark>{fallback.view.quote}</mark>}{fallback.view.after}</p>

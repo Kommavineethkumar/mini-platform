@@ -24,7 +24,7 @@ export function Catalog() {
   const refresh = async () => { await pending.reload(); await s.refreshBadges(); };
   const tabs: { value: Tab; label: any }[] = [
     ...(s.isAdmin ? [{ value: "listings" as Tab, label: "Listings" }] : []),
-    { value: "review", label: <>Review queue{(pending.data?.length ?? 0) > 0 && <span class="num" style={{ marginLeft: 6, color: "var(--agent-ink)" }}>{pending.data!.length}</span>}</> },
+    { value: "review", label: <>Review queue{(pending.data?.length ?? 0) > 0 && <span class="num" style={{ marginLeft: "var(--sp-15)", color: "var(--agent-ink)" }}>{pending.data!.length}</span>}</> },
     ...(s.isAdmin ? [{ value: "templates" as Tab, label: "Templates" }] : []),
     ...(s.isAdmin || s.role === "approver" ? [{ value: "rollouts" as Tab, label: "Staged rollouts" }] : []),
   ];
@@ -53,7 +53,7 @@ function ListingTable({ rows, onOpen, bundle }: { rows: Listing[]; onOpen: (l: L
   const nameOf = usePackageNames(rows.filter((r) => !r.name).map((r) => r.packageId));
   return (
     <Table rows={rows} onRowClick={onOpen} columns={[
-      { key: "app", title: "Package", render: (l) => <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}><Tile icon="box" size={26} /><b style={{ fontWeight: 600 }}>{l.name ?? nameOf(l.packageId)}</b></span> },
+      { key: "app", title: "Package", render: (l) => <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-2)" }}><Tile icon="box" size={26} /><b style={{ fontWeight: "var(--fw-semibold)" }}>{l.name ?? nameOf(l.packageId)}</b></span> },
       { key: "v", title: "Version", width: 90, render: (l) => <span class="mono">{l.version}</span> },
       ...(bundle && Object.keys(bundle.origins).length > 0 ? [{ key: "origin", title: "Origin", render: (l: Listing) => <span class="muted">{originLine(bundle, l.packageId, l.version) ?? "Published here"}</span> }] : []),
       { key: "scope", title: "For", render: (l) => scopeLabel(s, l.scopeKind, l.scopeId) },
@@ -89,7 +89,7 @@ function Listings({ onOpen }: { onOpen: (l: Listing) => void }) {
 
 function FindingRow({ f }: { f: ScanFinding }) {
   const color = f.level === "block" ? "var(--danger)" : f.level === "warn" ? "var(--warn-ink)" : "var(--ok)";
-  return <div style={{ display: "flex", gap: 8, fontSize: 12.5, alignItems: "flex-start" }}><span style={{ color, display: "flex", paddingTop: 1 }}><Icon name={f.level === "info" ? "check" : "warn"} size={13} /></span><span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{f.message.replace(/,?\s*sha256 [0-9a-f]{16,}/i, "")}</span></div>;
+  return <div style={{ display: "flex", gap: "var(--sp-2)", fontSize: 12.5, alignItems: "flex-start" }}><span style={{ color, display: "flex", paddingTop: 1 }}><Icon name={f.level === "info" ? "check" : "warn"} size={13} /></span><span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{f.message.replace(/,?\s*sha256 [0-9a-f]{16,}/i, "")}</span></div>;
 }
 
 function ReviewSheet({ listing, onClose, onDecided }: { listing: Listing; onClose: () => void; onDecided: () => unknown }) {
@@ -114,25 +114,25 @@ function ReviewSheet({ listing, onClose, onDecided }: { listing: Listing; onClos
     <Sheet title={pending ? "Review request" : "Listing"} sub={`Catalog › ${name}`} width={460} onClose={onClose}
       footer={pending ? <><Button kind="danger" disabled={busy} onClick={() => decide("block")}>Block</Button><Button disabled={busy} onClick={() => decide("reject")}>Reject</Button><Button kind="primary" disabled={busy} onClick={() => decide("approve")}>Approve for {scopeName.replace(/^.* · /, "")}</Button></>
         : listing.status === "approved" ? <Button kind="danger" disabled={busy} onClick={() => decide("block")}>Block</Button> : undefined}>
-      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)" }}>
         <Tile icon="box" size={36} svg={listing.icon ?? undefined} />
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontWeight: 650, fontSize: 14 }}>{name} <span class="mono muted" style={{ fontSize: 12 }}>{listing.version}</span></div>
-          <div class="muted" style={{ fontSize: 12 }}>{scopeName} · requested by {listing.requestedByName ?? s.nameOf(listing.requestedBy)} · {ago(listing.requestedAt)}</div>
+          <div style={{ fontWeight: 650, fontSize: "var(--fs-title)" }}>{name} <span class="mono muted" style={{ fontSize: "var(--fs-sm)" }}>{listing.version}</span></div>
+          <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{scopeName} · requested by {listing.requestedByName ?? s.nameOf(listing.requestedBy)} · {ago(listing.requestedAt)}</div>
         </div>
         <StatusPill status={listing.status} />
       </div>
-      {listing.description && <div style={{ fontSize: 13 }}>{listing.description}</div>}
+      {listing.description && <div style={{ fontSize: "var(--fs-body)" }}>{listing.description}</div>}
 
-      <div style={{ border: "1px solid var(--hair)", borderRadius: 10, padding: 12, display: "flex", flexDirection: "column", gap: 7 }}>
+      <div style={{ border: "1px solid var(--hair)", borderRadius: "var(--r-lg)", padding: "var(--sp-3)", display: "flex", flexDirection: "column", gap: 7 }}>
         <div class="cap">Scan</div>
         {listing.scan ? (findings.length === 0 ? <FindingRow f={{ level: "info", code: "ok", message: "No findings" }} /> : findings.map((f, i) => <FindingRow key={i} f={f} />)) : <div class="muted" style={{ fontSize: 12.5 }}>Scan details for this version are not available.</div>}
         {listing.sha256 && <div class="muted mono" style={{ fontSize: 11.5 }}>sha256 {listing.sha256.slice(0, 12)}…{listing.sha256.slice(-4)}{listing.size ? ` · ${(listing.size / 1024).toFixed(1)} KB` : ""}</div>}
       </div>
-      <div style={{ border: "1px solid var(--hair)", borderRadius: 10, padding: 12, display: "flex", flexDirection: "column", gap: 8 }}>
+      <div style={{ border: "1px solid var(--hair)", borderRadius: "var(--r-lg)", padding: "var(--sp-3)", display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
         <div class="cap">Permissions it asks for</div>
         {caps.length === 0 ? <div class="muted" style={{ fontSize: 12.5 }}>No capabilities beyond the basics.</div> : (
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-15)" }}>
             {caps.map((c, i) => <span key={i} class="chip mono" title={c.reason}>{c.id}{Array.isArray(c.hosts) && c.hosts.length ? `: ${c.hosts.join(", ")}` : ""}{c.mode ? ` (${c.mode})` : ""}</span>)}
           </div>
         )}
@@ -195,13 +195,13 @@ function PublishDialog({ onClose, onDone }: { onClose: () => void; onDone: () =>
       {mode === "file" ? (
         <div>
           <label class="lbl" for="pkg-file">Package file</label>
-          <input id="pkg-file" class="inp" type="file" accept=".minipkg,application/zip" style={{ height: "auto", padding: "6px 10px" }} onChange={(e) => setFile((e.target as HTMLInputElement).files?.[0] ?? null)} />
+          <input id="pkg-file" class="inp" type="file" accept=".minipkg,application/zip" style={{ height: "auto", padding: "var(--sp-15) var(--sp-25)" }} onChange={(e) => setFile((e.target as HTMLInputElement).files?.[0] ?? null)} />
           <div class="hint">A .minipkg built with “mini app pack”.</div>
         </div>
       ) : (
         <Field label="File path on this computer" mono value={path} placeholder="/path/to/app.minipkg" onInput={setPath} onEnter={submit} hint="Mini reads the file on this computer and uploads it to the portal." />
       )}
-      <div style={{ display: "grid", gridTemplateColumns: kind === "workspace" || kind === "project" ? "1fr 1fr" : "1fr", gap: 14 }}>
+      <div style={{ display: "grid", gridTemplateColumns: kind === "workspace" || kind === "project" ? "1fr 1fr" : "1fr", gap: "var(--sp-35)" }}>
         <Select label="Who gets it" value={kind} onChange={(v) => setKind(v as any)} options={[{ value: "user", label: "Only me (private)" }, { value: "project", label: "A project" }, { value: "workspace", label: "A workspace" }, { value: "org", label: `Everyone in ${s.org.name}` }]} />
         {(kind === "workspace" || kind === "project") && <Select label={kind === "workspace" ? "Workspace" : "Project"} value={target} onChange={setTarget} options={targets.length ? targets.map((t) => ({ value: t.id, label: t.name })) : [{ value: "", label: "None available" }]} />}
       </div>
@@ -226,8 +226,8 @@ function Templates() {
   const targetName = targets.find((t) => t.value === target)?.label ?? "";
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-      <div style={{ display: "flex", gap: 12, alignItems: "flex-end", flexWrap: "wrap" }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}>
+      <div style={{ display: "flex", gap: "var(--sp-3)", alignItems: "flex-end", flexWrap: "wrap" }}>
         <Select label="Template for" width={260} value={target} options={targets} onChange={setTarget} />
         <div class="muted" style={{ fontSize: 12.5, flex: 1, minWidth: 220 }}>Apps installed for members when they join, or when they are added to a workspace. Required apps cannot be removed by members; suggested ones are offered.</div>
       </div>
@@ -250,15 +250,15 @@ function TemplateEditor({ target, targetName, existing, catalog, onSaved }: { ta
   const body = { scopeKind: target === "org" ? "org" : "workspace", scopeId: target === "org" ? org : target, name: existing?.name ?? `${targetName.replace(/ \(everyone\)$/, "")} defaults`, items: items.map((i) => ({ packageId: i.packageId, version: i.version, required: i.required })) };
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
       {items.length === 0 ? <div class="muted" style={{ fontSize: 12.5 }}>{existing ? "This template has no apps." : "No template yet. Add apps below and save to create one."}</div> : (
         <Table rows={items} columns={[
-          { key: "app", title: "App", render: (i) => <span style={{ display: "inline-flex", gap: 8, alignItems: "center" }}><Tile icon="box" size={24} /><b style={{ fontWeight: 600 }}>{nameOf(i.packageId)}</b></span> },
+          { key: "app", title: "App", render: (i) => <span style={{ display: "inline-flex", gap: "var(--sp-2)", alignItems: "center" }}><Tile icon="box" size={24} /><b style={{ fontWeight: "var(--fw-semibold)" }}>{nameOf(i.packageId)}</b></span> },
           { key: "req", title: "Members get it", width: 210, render: (i) => <Segmented label={`${nameOf(i.packageId)} availability`} value={i.required ? "required" : "suggested"} onChange={(v) => setItems(items.map((x) => (x.packageId === i.packageId ? { ...x, required: v === "required" } : x)))} items={[{ value: "required", label: "Required" }, { value: "suggested", label: "Suggested" }]} /> },
           { key: "rm", title: "", width: 50, align: "right", render: (i) => <Button size="sm" kind="ghost" label={`Remove ${nameOf(i.packageId)}`} onClick={() => setItems(items.filter((x) => x.packageId !== i.packageId))}>Remove</Button> },
         ]} />
       )}
-      <div style={{ display: "flex", gap: 8, alignItems: "flex-end", flexWrap: "wrap" }}>
+      <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-end", flexWrap: "wrap" }}>
         <Select label="Add an app" width={260} value={add} disabled={!addable.length} options={[{ value: "", label: addable.length ? "Choose an app" : catalog.length ? "All approved apps are in" : "No approved apps yet" }, ...addable.map((c) => ({ value: c.id, label: c.name }))]} onChange={setAdd} />
         <Button disabled={!add} onClick={() => { setItems([...items, { packageId: add, required: false }]); setAdd(""); }}>Add</Button>
         <span style={{ flex: 1 }} />

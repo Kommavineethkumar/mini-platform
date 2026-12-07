@@ -805,7 +805,7 @@ export function App() {
             <IconButton icon="plus" label="New file" onClick={() => setNewFile("")} size={14} />
             <IconButton icon="refresh" label="Refresh files" onClick={refreshTree} size={14} />
           </div>
-          {dirs[""]?.entries ? <Tree dirs={dirs} expanded={expanded} active={active} dirty={dirtyPaths} selectedDir={selectedDir} onToggle={toggle} onOpen={onTreeOpen} onSelectDir={setSelectedDir} /> : <div class="tree-note" style={{ padding: 12 }}><Spinner /> Loading files…</div>}
+          {dirs[""]?.entries ? <Tree dirs={dirs} expanded={expanded} active={active} dirty={dirtyPaths} selectedDir={selectedDir} onToggle={toggle} onOpen={onTreeOpen} onSelectDir={setSelectedDir} /> : <div class="tree-note" style={{ padding: "var(--sp-3)" }}><Spinner /> Loading files…</div>}
         </aside>
       )}
 
@@ -834,7 +834,7 @@ export function App() {
           </div>
         )}
 
-        {error && <div style={{ padding: "8px 12px 0" }}><ErrorNote error={error} /></div>}
+        {error && <div style={{ padding: "var(--sp-2) var(--sp-3) 0" }}><ErrorNote error={error} /></div>}
         {review && <div style={{ maxHeight: "50%", overflow: "auto", flexShrink: 0 }}><LazyReviewPanel review={review} onOpenFile={() => void openFile(review.path).catch((e) => setError(String(e)))} onClose={() => setReview(null)} /></div>}
         {tab?.sourceUrl && <div class="ext"><Icon name="link" size={14} /><span style={{ minWidth: 0, overflowWrap: "anywhere" }}>Source: <bdi>{tab.sourceUrl}</bdi></span></div>}
         {tab?.external && (

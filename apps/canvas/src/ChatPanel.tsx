@@ -299,7 +299,7 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
               </ul>
             )}
           </div>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-1)" }}>
             <Button type="submit" kind="primary" size="sm" disabled={!editable || !!held || !draft.trim()}>Send</Button>
             {draftStorage && <Button type="button" size="sm" disabled={!editable || !draft.trim()} onClick={() => void saveDraft()}>Save draft on this device</Button>}
             {availableDraft && <Button type="button" size="sm" disabled={!editable} onClick={() => void discardDraft()}>Discard saved draft</Button>}

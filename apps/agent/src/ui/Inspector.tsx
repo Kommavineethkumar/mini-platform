@@ -57,23 +57,23 @@ function RunTab({ c, s, run, conv }: { c: Controller; s: UiState; run?: Run; con
   };
   return (
     <>
-      <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
-        <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontWeight: 600 }} title={run.prompt}>{run.title || run.prompt}</span>
+      <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", minWidth: 0 }}>
+        <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontWeight: "var(--fw-semibold)" }} title={run.prompt}>{run.title || run.prompt}</span>
         <Pill kind={kind} dot={run.status === "running" || run.status === "waiting"}>{label}</Pill>
       </div>
-      <dl style={{ margin: 0, display: "grid", gridTemplateColumns: "max-content 1fr", columnGap: 12, rowGap: 4, fontSize: "var(--fs-sm)" }}>
+      <dl style={{ margin: 0, display: "grid", gridTemplateColumns: "max-content 1fr", columnGap: "var(--sp-3)", rowGap: "var(--sp-1)", fontSize: "var(--fs-sm)" }}>
         {rows.map(([k, v]) => (<><dt class="muted">{k}</dt><dd style={{ margin: 0, overflowWrap: "anywhere" }}>{v}</dd></>))}
       </dl>
       {(run.attempts?.length ?? 0) > 1 && (
         <div>
           {head("Attempts")}
-          <ol style={{ margin: "4px 0 0", paddingLeft: 18, fontSize: "var(--fs-sm)" }}>
+          <ol style={{ margin: "var(--sp-1) 0 0", paddingLeft: 18, fontSize: "var(--fs-sm)" }}>
             {run.attempts!.map((a) => <li>{a.model ?? "model"}{a.fallback ? " (fallback)" : ""}{a.compacted ? ", after a summary" : ""}{a.error ? `: ${a.error}` : ""}</li>)}
           </ol>
         </div>
       )}
       {run.error && <div style={{ color: "var(--danger-ink)", fontSize: "var(--fs-sm)", overflowWrap: "anywhere" }}>{run.error}</div>}
-      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+      <div style={{ display: "flex", gap: "var(--sp-15)", flexWrap: "wrap" }}>
         <Button size="sm" onClick={() => { if (!downloadText(`${run.id}.jsonl`, runTrace(run), "application/x-ndjson")) setNote("Could not export trace."); }}>Export trace</Button>
         <Button size="sm" icon="popout" onClick={() => openRun(c, run.id)}>Open trace</Button>
         {s.session.running && s.session.runId === run.id && <Button size="sm" icon="stop" onClick={() => c.stop()}>Stop run</Button>}
@@ -87,7 +87,7 @@ function RunTab({ c, s, run, conv }: { c: Controller; s: UiState; run?: Run; con
       <div>
         {head("Checkpoints")}
         {cps.length === 0 ? empty("None yet. A checkpoint is kept when a run changes files.") : (
-          <ul class="ag-checkpoint-list" aria-label="Checkpoints" style={{ listStyle: "none", margin: "4px 0 0", padding: 0 }}>
+          <ul class="ag-checkpoint-list" aria-label="Checkpoints" style={{ listStyle: "none", margin: "var(--sp-1) 0 0", padding: 0 }}>
             {cps.map((cp) => (
               <li key={cp.id}>
                 <Icon name="history" size={12} />
@@ -97,7 +97,7 @@ function RunTab({ c, s, run, conv }: { c: Controller; s: UiState; run?: Run; con
             ))}
           </ul>
         )}
-        {note && <div class="muted" role="status" style={{ fontSize: "var(--fs-meta)", marginTop: 4 }}>{note}</div>}
+        {note && <div class="muted" role="status" style={{ fontSize: "var(--fs-meta)", marginTop: "var(--sp-1)" }}>{note}</div>}
       </div>
     </>
   );
@@ -114,22 +114,22 @@ function GoalCard({ goal, c }: { goal: Goal; c: Controller }) {
     `Continuations: ${goal.usage.continuations} / ${goal.limits.maxContinuations}`,
   ];
   return (
-    <section aria-label="Goal" style={{ border: "1px solid var(--agent-line)", borderRadius: 12, background: "var(--raised)", padding: "12px 14px", display: "flex", flexDirection: "column", gap: 10, minWidth: 0 }}>
+    <section aria-label="Goal" style={{ border: "1px solid var(--agent-line)", borderRadius: "var(--r-xl)", background: "var(--raised)", padding: "var(--sp-3) var(--sp-35)", display: "flex", flexDirection: "column", gap: "var(--sp-25)", minWidth: 0 }}>
       {head("Goal")}
-      <div style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
+      <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start" }}>
         <div style={{ flex: 1, fontWeight: 650, overflowWrap: "anywhere" }}>{goal.objective}</div>
         <Pill kind={kind} dot={goal.status === "active"}>{goal.status[0]!.toUpperCase() + goal.status.slice(1)}</Pill>
       </div>
-      {goal.successCriteria.length ? <ul aria-label="Success criteria" style={{ listStyle: "none", padding: 0, margin: 0, display: "flex", flexDirection: "column", gap: 6 }}>
-        {goal.successCriteria.map((criterion) => <li key={criterion.id} style={{ display: "flex", gap: 8, fontSize: "var(--fs-sm)", overflowWrap: "anywhere" }}>
+      {goal.successCriteria.length ? <ul aria-label="Success criteria" style={{ listStyle: "none", padding: 0, margin: 0, display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
+        {goal.successCriteria.map((criterion) => <li key={criterion.id} style={{ display: "flex", gap: "var(--sp-2)", fontSize: "var(--fs-sm)", overflowWrap: "anywhere" }}>
           <span aria-label={criterion.met ? "Met" : "Not met"}>{criterion.met ? "☑" : "☐"}</span>
           <span style={{ flex: 1 }}>{criterion.text}</span>
           {criterion.evidence && <span class="muted" title={criterion.evidence} aria-label={`Evidence: ${criterion.evidence}`}>Evidence</span>}
         </li>)}
       </ul> : empty("The agent has not proposed success criteria yet.")}
-      <div class="muted" style={{ fontSize: "var(--fs-meta)", display: "flex", flexDirection: "column", gap: 2 }}>{usage.map((line) => <div key={line}>{line}</div>)}</div>
+      <div class="muted" style={{ fontSize: "var(--fs-meta)", display: "flex", flexDirection: "column", gap: "var(--sp-05)" }}>{usage.map((line) => <div key={line}>{line}</div>)}</div>
       {reason && <div class="muted" style={{ fontSize: "var(--fs-meta)", overflowWrap: "anywhere" }}>{reason}</div>}
-      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+      <div style={{ display: "flex", gap: "var(--sp-15)", flexWrap: "wrap" }}>
         {goal.status === "active" && <Button size="sm" onClick={() => void c.goalCommand("pause")}>Pause</Button>}
         {(goal.status === "paused" || goal.status === "blocked") && <Button size="sm" onClick={() => void c.goalCommand("resume")}>Resume</Button>}
         <Button size="sm" kind="ghost" onClick={() => void c.goalCommand("clear")}>Clear</Button>
@@ -280,10 +280,10 @@ function FilesTab({ c, s, run, conv }: { c: Controller; s: UiState; run?: Run; c
         const path = st.diff!.path;
         const note = notes[path];
         return (
-          <div key={st.id} class="ag-change" style={{ display: "flex", flexDirection: "column", gap: 4, minWidth: 0 }}>
+          <div key={st.id} class="ag-change" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)", minWidth: 0 }}>
             <DiffView diff={st.diff!} onOpenInEditor={(p, line) => void openInEditor(c, p, line)} />
             {kept(path) && (
-              <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", fontSize: "var(--fs-meta)" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-15)", flexWrap: "wrap", fontSize: "var(--fs-meta)" }}>
                 {note && <span class="ag-change-note" role={note.conflict ? "alert" : "status"} style={{ flex: 1, minWidth: 0, color: note.conflict ? "var(--danger-ink)" : "var(--muted)" }}>{note.text}</span>}
                 {!note && <span style={{ flex: 1 }} />}
                 {note?.conflict
@@ -295,9 +295,9 @@ function FilesTab({ c, s, run, conv }: { c: Controller; s: UiState; run?: Run; c
         );
       })}
       {others.length > 0 && (
-        <ul aria-label="Files this run made or replaced" style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 4, fontSize: "var(--fs-sm)" }}>
+        <ul aria-label="Files this run made or replaced" style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-1)", fontSize: "var(--fs-sm)" }}>
           {others.map((f) => (
-            <li style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
+            <li style={{ display: "flex", alignItems: "center", gap: "var(--sp-15)", minWidth: 0 }}>
               <Icon name="file" size={12} />
               <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>{f.path ?? f.title ?? f.id ?? f.action}</span>
               <Pill kind={f.existed ? "neutral" : "ok"}>{f.existed ? "Replaced" : "New"}</Pill>
@@ -345,16 +345,16 @@ function ContextTab({ c, s, conv }: { c: Controller; s: UiState; conv?: Conversa
         {head("Context")}
         {!m ? empty("Nothing is in the context yet.") : (
           <>
-            <div style={{ fontSize: "var(--fs-sm)", margin: "4px 0" }}>{m.estimated ? "About " : ""}{kTokens(m.used)} of {kTokens(m.window)} tokens ({Math.min(100, Math.round(m.ratio * 100))}%){m.near ? " · older messages are summarized on the next send" : ""}</div>
+            <div style={{ fontSize: "var(--fs-sm)", margin: "var(--sp-1) 0" }}>{m.estimated ? "About " : ""}{kTokens(m.used)} of {kTokens(m.window)} tokens ({Math.min(100, Math.round(m.ratio * 100))}%){m.near ? " · older messages are summarized on the next send" : ""}</div>
             {b ? (
               <>
-                <div class="ag-ctx-bar" role="img" aria-label={CTX_PARTS.filter(([k]) => b[k] > 0).map(([k, l]) => `${l} ${Math.round((b[k] / total) * 100)}%`).join(", ")} style={{ display: "flex", height: 8, borderRadius: 999, overflow: "hidden", background: "var(--wash)" }}>
+                <div class="ag-ctx-bar" role="img" aria-label={CTX_PARTS.filter(([k]) => b[k] > 0).map(([k, l]) => `${l} ${Math.round((b[k] / total) * 100)}%`).join(", ")} style={{ display: "flex", height: 8, borderRadius: "var(--r-pill)", overflow: "hidden", background: "var(--wash)" }}>
                   {CTX_PARTS.map(([k, , color]) => b[k] > 0 && <span style={{ width: `${(b[k] / total) * 100}%`, background: color }} />)}
                 </div>
                 <ul class="ag-ctx-legend" style={{ listStyle: "none", padding: 0 }}>
                   {CTX_PARTS.map(([k, l, color]) => (
-                    <li data-part={k} style={{ display: "flex", alignItems: "center", gap: 6, fontSize: "var(--fs-meta)" }}>
-                      <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: 2, background: color, flex: "none" }} />
+                    <li data-part={k} style={{ display: "flex", alignItems: "center", gap: "var(--sp-15)", fontSize: "var(--fs-meta)" }}>
+                      <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: "var(--r-2xs)", background: color, flex: "none" }} />
                       <span style={{ flex: 1 }}>{l}</span>
                       <span class="muted num">{kTokens(b[k] ?? 0)}</span>
                     </li>
@@ -370,7 +370,7 @@ function ContextTab({ c, s, conv }: { c: Controller; s: UiState; conv?: Conversa
         <div>
           {head("Project instructions")}
           {(conv.projectContext?.files.length ?? 0) === 0 ? empty("No AGENTS.md or .mini/AGENT.md is loaded for this chat.") : (
-            <ul aria-label="Project instruction files" style={{ listStyle: "none", margin: "4px 0 0", padding: 0, display: "flex", flexDirection: "column", gap: 3 }}>
+            <ul aria-label="Project instruction files" style={{ listStyle: "none", margin: "var(--sp-1) 0 0", padding: 0, display: "flex", flexDirection: "column", gap: 3 }}>
               {conv.projectContext!.files.map((f) => (
                 <li key={f.path} class="ag-ctx-file">
                   <Icon name="doc" size={12} />
@@ -385,9 +385,9 @@ function ContextTab({ c, s, conv }: { c: Controller; s: UiState; conv?: Conversa
       )}
       <div>
         {head("Pinned context")}
-        <div class="muted" style={{ fontSize: "var(--fs-meta)", margin: "2px 0 6px" }}>Stays in front of the model even after older messages are summarized.</div>
+        <div class="muted" style={{ fontSize: "var(--fs-meta)", margin: "var(--sp-05) 0 var(--sp-15)" }}>Stays in front of the model even after older messages are summarized.</div>
         {pins.length > 0 && (
-          <ul class="ag-pin-list" aria-label="Pinned context" style={{ listStyle: "none", margin: "0 0 6px", padding: 0 }}>
+          <ul class="ag-pin-list" aria-label="Pinned context" style={{ listStyle: "none", margin: "0 0 var(--sp-15)", padding: 0 }}>
             {pins.map((p) => (
               <li key={p.id} title={p.content}>
                 <Icon name="pin" size={12} />
@@ -398,7 +398,7 @@ function ContextTab({ c, s, conv }: { c: Controller; s: UiState; conv?: Conversa
           </ul>
         )}
         {conv ? (
-          <form style={{ display: "flex", gap: 6 }} onSubmit={(e) => { e.preventDefault(); addPin(); }}>
+          <form style={{ display: "flex", gap: "var(--sp-15)" }} onSubmit={(e) => { e.preventDefault(); addPin(); }}>
             <input class="inp" aria-label="Context to pin" placeholder="A fact, a path, a constraint…" value={pin} disabled={locked} onInput={(e) => setPin(e.currentTarget.value)} style={{ flex: 1, minWidth: 0 }} />
             <Button size="sm" type="submit" disabled={locked || !pin.trim()}>Pin</Button>
           </form>
@@ -406,9 +406,9 @@ function ContextTab({ c, s, conv }: { c: Controller; s: UiState; conv?: Conversa
       </div>
       <div>
         {head("Permission rules")}
-        <div class="muted" style={{ fontSize: "var(--fs-meta)", margin: "2px 0 6px" }}>Allow, ask or deny actions in this {conv?.bot ? "bot" : "chat"}. Mini's own rules still apply on top.</div>
+        <div class="muted" style={{ fontSize: "var(--fs-meta)", margin: "var(--sp-05) 0 var(--sp-15)" }}>Allow, ask or deny actions in this {conv?.bot ? "bot" : "chat"}. Mini's own rules still apply on top.</div>
         {rules.length > 0 && (
-          <ul class="ag-rule-list" aria-label="Permission rules" style={{ listStyle: "none", margin: "0 0 6px", padding: 0 }}>
+          <ul class="ag-rule-list" aria-label="Permission rules" style={{ listStyle: "none", margin: "0 0 var(--sp-15)", padding: 0 }}>
             {rules.map((r) => (
               <li key={r.id}>
                 <Pill kind={r.decision === "allow" ? "ok" : r.decision === "deny" ? "danger" : "neutral"}>{r.decision}</Pill>
@@ -419,7 +419,7 @@ function ContextTab({ c, s, conv }: { c: Controller; s: UiState; conv?: Conversa
           </ul>
         )}
         {conv && (
-          <form style={{ display: "flex", gap: 6, flexWrap: "wrap" }} onSubmit={(e) => { e.preventDefault(); addRule(); }}>
+          <form style={{ display: "flex", gap: "var(--sp-15)", flexWrap: "wrap" }} onSubmit={(e) => { e.preventDefault(); addRule(); }}>
             <select class="inp" aria-label="Decision" value={decision} disabled={locked} onChange={(e) => setDecision(e.currentTarget.value as PermissionDecision)}>
               <option value="allow">Allow</option>
               <option value="ask">Ask</option>
@@ -439,14 +439,14 @@ function BotTab({ c, s, conv }: { c: Controller; s: UiState; conv: Conversation 
   const fail = (e: unknown) => c.set({ error: errText(e) });
   return (
     <>
-      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
         <BotFace s={s} bot={conv} size="md" />
         <b style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{conv.title}</b>
         <Pill kind={h?.circuitOpen ? "danger" : "ok"}>{h?.circuitOpen ? "Stopped itself" : "Healthy"}</Pill>
       </div>
       <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{conv.botRole || "Assistant"}</div>
       {h ? (
-        <dl style={{ margin: 0, display: "grid", gridTemplateColumns: "max-content 1fr", columnGap: 12, rowGap: 4, fontSize: "var(--fs-sm)" }}>
+        <dl style={{ margin: 0, display: "grid", gridTemplateColumns: "max-content 1fr", columnGap: "var(--sp-3)", rowGap: "var(--sp-1)", fontSize: "var(--fs-sm)" }}>
           <dt class="muted">Runs</dt><dd style={{ margin: 0 }}>{h.totalRuns} ({h.successRuns} done, {h.failedRuns} failed)</dd>
           <dt class="muted">Failures in a row</dt><dd style={{ margin: 0 }}>{h.consecutiveFailures}</dd>
           {h.lastRunAt && <><dt class="muted">Last run</dt><dd style={{ margin: 0 }}>{ago(h.lastRunAt)}</dd></>}
@@ -454,7 +454,7 @@ function BotTab({ c, s, conv }: { c: Controller; s: UiState; conv: Conversation 
         </dl>
       ) : empty("No runs yet.")}
       {h?.circuitOpen && <div style={{ color: "var(--danger-ink)", fontSize: "var(--fs-sm)" }}>{h.circuitReason ?? "It failed too many times in a row and no longer runs by itself."}</div>}
-      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+      <div style={{ display: "flex", gap: "var(--sp-15)", flexWrap: "wrap" }}>
         <Button size="sm" icon="wand" onClick={() => c.openBotStudio(conv.id)}>Open Bot Studio</Button>
         {h?.circuitOpen && <Button size="sm" disabled={s.session.running} onClick={() => void c.resetBotCircuitBreaker(conv.id).catch(fail)}>Let it run again</Button>}
       </div>
@@ -492,7 +492,7 @@ export function Inspector({ c, s, sheet }: { c: Controller; s: UiState; sheet?: 
     <>
       {sheet && <div class="ag-list-scrim" aria-hidden="true" style={{ display: "block" }} onClick={() => c.toggleInspector(false)} />}
       <aside class={`ag-inspector${sheet ? " ag-inspector-sheet" : ""}`} aria-label="Inspector" data-mini-region="inspector" data-mini-region-label="Inspector" onKeyDown={(e) => { if (e.key === "Escape" && sheet) { e.stopPropagation(); c.toggleInspector(false); } }}>
-        <div data-mini-region="inspector/tabs" data-mini-region-label="Inspector tabs" style={{ display: "flex", alignItems: "center", gap: 6, padding: "6px 8px 0 10px", flex: "none" }}>
+        <div data-mini-region="inspector/tabs" data-mini-region-label="Inspector tabs" style={{ display: "flex", alignItems: "center", gap: "var(--sp-15)", padding: "var(--sp-15) var(--sp-2) 0 var(--sp-25)", flex: "none" }}>
           <div style={{ flex: 1, minWidth: 0, overflowX: "auto" }}>
             <Tabs label="Inspector sections" items={tabs} value={tab} onChange={(t) => c.toggleInspector(true, t)} />
           </div>

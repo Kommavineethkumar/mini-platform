@@ -66,10 +66,10 @@ function ContextMenu({ x, y, onClose }: { x: number; y: number; onClose: () => v
       {t?.accounts.map((a) => (
         <div key={a.id}>
           <MenuSep />
-          <div class="sb-mh"><span class="grow" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{a.user.email}</span>{a.status && a.status !== "ok" && a.status !== "connected" && <span style={{ color: "var(--warn-ink)", fontWeight: 500 }}>{a.status}</span>}</div>
+          <div class="sb-mh"><span class="grow" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{a.user.email}</span>{a.status && a.status !== "ok" && a.status !== "connected" && <span style={{ color: "var(--warn-ink)", fontWeight: "var(--fw-medium)" }}>{a.status}</span>}</div>
           {a.orgs.map((o) => (
             <div key={o.id}>
-              <div style={{ padding: "6px 8px 2px", fontSize: "var(--fs-sm)", display: "flex", alignItems: "center", gap: 6 }}><Icon name="org" size={13} /><b style={{ fontWeight: 600 }}>{o.name}</b><span class="muted">{o.role}</span></div>
+              <div style={{ padding: "var(--sp-15) var(--sp-2) var(--sp-05)", fontSize: "var(--fs-sm)", display: "flex", alignItems: "center", gap: "var(--sp-15)" }}><Icon name="org" size={13} /><b style={{ fontWeight: "var(--fw-semibold)" }}>{o.name}</b><span class="muted">{o.role}</span></div>
               {o.workspaces.map((w) => (
                 <div key={w.id}>
                   <WorkspaceMenuItem seed={w.id} indent={10} check={act?.workspace === w.id && !act?.project} onClick={go({ account: a.id, org: o.id, workspace: w.id })}>{w.name}</WorkspaceMenuItem>
@@ -147,10 +147,10 @@ function RunCard() {
   const total = 5, done = Math.round((e.progress ?? 0) * total);
   return (
     <button type="button" class="run-card" onClick={() => { const it = layout.value.items.find((i) => i.appId === e.appId); if (it) openOnStage(() => focusView(it.id)); }} aria-label={`Run: ${e.text}`}>
-      <div style={{ display: "flex", alignItems: "center", gap: 7 }}><Spinner /><span style={{ fontWeight: 600, flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{e.text || "Working"}</span><span class="muted num">{e.label ? e.label.replace(" of ", "/") : e.progress !== undefined ? `${Math.round(e.progress * 100)}%` : ""}</span></div>
+      <div style={{ display: "flex", alignItems: "center", gap: 7 }}><Spinner /><span style={{ fontWeight: "var(--fw-semibold)", flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{e.text || "Working"}</span><span class="muted num">{e.label ? e.label.replace(" of ", "/") : e.progress !== undefined ? `${Math.round(e.progress * 100)}%` : ""}</span></div>
       {e.progress !== undefined && (
-        <div aria-hidden="true" style={{ marginTop: 7, display: "flex", gap: 4 }}>
-          {Array.from({ length: total }, (_, i) => <span style={{ flex: 1, height: 4, borderRadius: 2, background: i < done ? "var(--ink)" : i === done ? "var(--agent)" : "var(--hair2)" }} />)}
+        <div aria-hidden="true" style={{ marginTop: 7, display: "flex", gap: "var(--sp-1)" }}>
+          {Array.from({ length: total }, (_, i) => <span style={{ flex: 1, height: 4, borderRadius: "var(--r-2xs)", background: i < done ? "var(--ink)" : i === done ? "var(--agent)" : "var(--hair2)" }} />)}
         </div>
       )}
     </button>

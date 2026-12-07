@@ -248,7 +248,7 @@ export function HandoffPreview({ mini, params }: { mini: Pick<Mini, "context" | 
   const preparation = state.data?.preparation;
   const closedAttempt = state.data?.closedAttempt;
   return (
-    <main style={{ padding: 20, display: "flex", flexDirection: "column", gap: 14, overflowY: "auto" }}>
+    <main style={{ padding: "var(--sp-5)", display: "flex", flexDirection: "column", gap: "var(--sp-35)", overflowY: "auto" }}>
       {state.error ? <><Empty icon="agent" title="Handoff preview unavailable" sub={state.error} /><Button onClick={() => setAttempt((n) => n + 1)}>Check again</Button></>
         : !p ? <Spinner size={18} /> : (
           <Section title={p.task} sub="Accepted handoff · Nothing runs automatically" gap={10}>

@@ -24,7 +24,7 @@ export function Offboarding() {
       <Async res={res}>
         {() => (
           <>
-            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
               <div class="cap">Scheduled</div>
               {scheduled.length === 0 ? <div class="muted" style={{ fontSize: 12.5 }}>Nobody is being offboarded.</div> : (
                 <Table rows={scheduled} columns={[
@@ -35,7 +35,7 @@ export function Offboarding() {
                 ]} />
               )}
             </div>
-            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
               <div class="cap">Members</div>
               {eligible.length === 0 ? <EmptyState icon="users" title="No one else to offboard" sub="You are the only active member." /> : (
                 <Table rows={eligible} columns={[
@@ -80,21 +80,21 @@ export function OffboardSheet({ member, onClose, onDone }: { member: Member; onC
   return (
     <Sheet title={`Offboard ${member.name}`} sub={`Members › ${member.name}`} width={460} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><Button kind="danger" disabled={bad || busy} onClick={submit}>{sooner ? "Offboard now" : "Schedule offboarding"}</Button></>}>
-      <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
+      <div style={{ display: "flex", gap: "var(--sp-3)", alignItems: "center" }}>
         <Who name={member.name} sub={member.email} size={36} />
       </div>
       <KV rows={[["Role", ROLE_LABEL[member.role as OrgRole] ?? member.role], ["Joined", member.joinedAt ? new Date(member.joinedAt).toLocaleDateString() : "—"]]} keyWidth={80} />
       {roster.error && !s.people.length && <Note icon="info">{roster.error.message} <Button size="sm" onClick={roster.reload}>Try again</Button></Note>}
-      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
         <div class="cap">What happens</div>
         {[
           `Ownership moves first, to the person you choose, so nothing is orphaned.`,
           `Their access to ${s.org.name} ends at the time you choose.`,
           `Personal data on their devices is never touched.`,
           `The action is written to the audit log.`,
-        ].map((t) => <div key={t} style={{ display: "flex", gap: 8, fontSize: 13 }}><span style={{ color: "var(--ok)", display: "flex", paddingTop: 2 }}><Icon name="check" size={13} /></span>{t}</div>)}
+        ].map((t) => <div key={t} style={{ display: "flex", gap: "var(--sp-2)", fontSize: "var(--fs-body)" }}><span style={{ color: "var(--ok)", display: "flex", paddingTop: "var(--sp-05)" }}><Icon name="check" size={13} /></span>{t}</div>)}
       </div>
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--sp-3)" }}>
         <Select label="When" value={when} options={options.map((o) => ({ value: o.value, label: o.label }))} onChange={setWhen} />
         <Select label="Transfer to" value={to} disabled={!candidates.length} options={candidates.length ? candidates.map((p) => ({ value: p.userId, label: p.name || p.email })) : [{ value: "", label: "No one available" }]} onChange={setTo} />
       </div>

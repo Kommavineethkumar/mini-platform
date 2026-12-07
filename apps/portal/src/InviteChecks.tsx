@@ -14,7 +14,7 @@ export function InviteChecks() {
   useEffect(() => mini.on("context", setContext), []);
   const { account, org, workspace } = context;
   if (isLocalContext(context) || !account || !org || !workspace) {
-    return <main style={{ padding: 24 }}><h1>Invitation checks</h1><p>Open the original Portal workspace to check a saved batch.</p></main>;
+    return <main style={{ padding: "var(--sp-6)" }}><h1>Invitation checks</h1><p>Open the original Portal workspace to check a saved batch.</p></main>;
   }
   return <ChecksForWorkspace key={JSON.stringify([account, org, workspace])} account={account} org={bare(org)} />;
 }
@@ -33,7 +33,7 @@ function ChecksForWorkspace({ account, org }: { account: string; org: string }) 
     }, e => { if (current) setError(plainError(e)); });
     return () => { current = false; };
   }, [account, org, attempt]);
-  return <main style={{ padding: 24 }}>
+  return <main style={{ padding: "var(--sp-6)" }}>
     <h1>Invitation checks</h1>
     <p>Find the batch saved by this account on this device. This view cannot create or replace invitations.</p>
     {identity ? <InviteFlow s={{ account, ...identity }} checkOnly onClose={() => {}} onSent={() => {}} />

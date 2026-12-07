@@ -239,7 +239,7 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
           ]} />
         </nav>
       </header>
-      <div class="row-gap" style={{padding:"8px 16px"}}><button class="btn" disabled={!history.current.canUndo} onClick={() => { switchSeq.current += 1; const d=history.current.undo();currentDraft.current=d;edited.current=true;setDraft(d); }}>Undo</button><button class="btn" disabled={!history.current.canRedo} onClick={() => { switchSeq.current += 1; const d=history.current.redo();currentDraft.current=d;edited.current=true;setDraft(d); }}>Redo</button><button class="btn" onClick={() => setPane(pane==="code"?"visual":"code")}>Code / Advanced</button></div>
+      <div class="row-gap" style={{padding:"var(--sp-2) var(--sp-4)"}}><button class="btn" disabled={!history.current.canUndo} onClick={() => { switchSeq.current += 1; const d=history.current.undo();currentDraft.current=d;edited.current=true;setDraft(d); }}>Undo</button><button class="btn" disabled={!history.current.canRedo} onClick={() => { switchSeq.current += 1; const d=history.current.redo();currentDraft.current=d;edited.current=true;setDraft(d); }}>Redo</button><button class="btn" onClick={() => setPane(pane==="code"?"visual":"code")}>Code / Advanced</button></div>
       {pane === "visual" && <VisualStudio draft={draft} set={update} store={host.store} actions={host.actions} onPreview={() => setPane("preview")} />}
       <DraftBar draft={draft} ask={host.ask ?? null} onApply={applyDrafted} />
       {!storage.durable && (

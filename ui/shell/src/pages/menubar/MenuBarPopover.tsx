@@ -62,7 +62,7 @@ export function MenuBarPopover() {
         <div class="mb-title">
           <span class={`mb-dot${locked ? " locked" : paused ? " paused" : ""}`} aria-hidden="true" />
           <span>Mini</span>
-          <span class="muted" style={{ fontSize: "var(--fs-sm)", fontWeight: 400 }}>
+          <span class="muted" style={{ fontSize: "var(--fs-sm)", fontWeight: "var(--fw-regular)" }}>
             {locked ? "Locked" : pauseSummary(snap.pausedUntil)}
           </span>
         </div>

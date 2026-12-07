@@ -51,19 +51,19 @@ function Row({ c, texts }: { c: LicenseComponent; texts: Licenses["texts"] }) {
   return (
     <div style={{ borderTop: "1px solid var(--line, rgba(128,128,128,.18))" }} data-name={c.name}>
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}
-        style={{ display: "flex", width: "100%", gap: 10, alignItems: "baseline", border: 0, background: "none", padding: "8px 0", textAlign: "left", color: "inherit", font: "inherit" }}>
-        <span style={{ flex: 1, fontWeight: 600, fontSize: "var(--fs-body)" }}>{c.name} <span class="muted num" style={{ fontWeight: 400 }}>{c.version}</span></span>
+        style={{ display: "flex", width: "100%", gap: "var(--sp-25)", alignItems: "baseline", border: 0, background: "none", padding: "var(--sp-2) 0", textAlign: "left", color: "inherit", font: "inherit" }}>
+        <span style={{ flex: 1, fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>{c.name} <span class="muted num" style={{ fontWeight: "var(--fw-regular)" }}>{c.version}</span></span>
         {c.copyleft?.length ? <span class="muted" style={{ fontSize: textPx(11.5) }}>source available</span> : null}
         <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{c.declaredLicense}</span>
       </button>
       {open && (
-        <div style={{ padding: "0 0 12px", display: "grid", gap: 8, fontSize: textPx(12.5) }}>
+        <div style={{ padding: "0 0 var(--sp-3)", display: "grid", gap: "var(--sp-2)", fontSize: textPx(12.5) }}>
           {c.copyright?.length ? <div>{c.copyright.map((l) => <div>{l}</div>)}</div> : <div class="muted">No copyright line is published for this package.</div>}
           {c.copyleft?.length && link ? <div>{c.copyleft.join(", ")} applies to this package's own files. Unmodified; its source is at <span class="mono">{link}</span>.</div> : link ? <div class="muted mono">{link}</div> : null}
           {(c.texts ?? []).map((id) => texts[id] && (
             <details>
               <summary>{texts[id].license} text</summary>
-              <pre style={{ whiteSpace: "pre-wrap", fontSize: textPx(11.5), margin: "6px 0 0", maxHeight: 280, overflow: "auto" }}>{texts[id].text}</pre>
+              <pre style={{ whiteSpace: "pre-wrap", fontSize: textPx(11.5), margin: "var(--sp-15) 0 0", maxHeight: 280, overflow: "auto" }}>{texts[id].text}</pre>
             </details>
           ))}
         </div>
@@ -79,7 +79,7 @@ export function Licences({ data }: { data: Licenses }) {
   return (
     <>
       <SettingGroup id="third-party" title="Third-party software" sub={`${data.components.length} packages ship inside Mini. Select one for its copyright and licence text.`}>
-        <div style={{ display: "flex", flexDirection: "column", gap: 8, padding: "8px 0 14px" }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", padding: "var(--sp-2) 0 var(--sp-35)" }}>
           <Field value={q} onInput={(v) => { setQ(v); setShown(PAGE); }} placeholder="Search by name or licence" icon="search" name="licence-search" />
           <div class="muted" style={{ fontSize: "var(--fs-sm)" }} role="status">{hits.length === data.components.length ? `${hits.length} packages` : `${hits.length} of ${data.components.length} packages`}</div>
           <div>{hits.slice(0, shown).map((c) => <Row key={`${c.kind}:${c.name}@${c.version}`} c={c} texts={data.texts} />)}</div>
@@ -88,13 +88,13 @@ export function Licences({ data }: { data: Licenses }) {
         </div>
       </SettingGroup>
       <SettingGroup id="engine-packs" title="Engine packs">
-        <div style={{ padding: "8px 0 14px", display: "flex", flexDirection: "column", gap: 6 }}>
+        <div style={{ padding: "var(--sp-2) 0 var(--sp-35)", display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
           <div style={{ fontSize: "var(--fs-body)" }}>{CHROMIUM_NOTICE}</div>
           <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>H.264 and AAC in Chrome for Testing are covered by Google's personal-use notice, which Mini cannot pass on.</div>
         </div>
       </SettingGroup>
       <SettingGroup id="system-components" title="System components">
-        <div style={{ padding: "8px 0 14px", display: "flex", flexDirection: "column", gap: 8 }}>
+        <div style={{ padding: "var(--sp-2) 0 var(--sp-35)", display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
           <div style={{ fontSize: "var(--fs-body)" }}>{SYSTEM_NOTE}</div>
           {data.notBundled.map((n) => (
             <div style={{ fontSize: textPx(12.5) }}><b>{n.name}</b> <span class="muted">({n.license}, {n.where})</span><div class="muted">{n.how}</div></div>
@@ -122,7 +122,7 @@ export function About() {
           control={<Button onClick={() => setShow(show === "license" ? undefined : "license")}>{show === "license" ? "Hide licence" : "Show licence"}</Button>} />
         <Setting id="notice" title="Notice" sub="Credits and attributions that ship with Mini."
           control={<Button onClick={() => setShow(show === "notice" ? undefined : "notice")}>{show === "notice" ? "Hide notice" : "Show notice"}</Button>} />
-        {d && show && <pre style={{ whiteSpace: "pre-wrap", fontSize: textPx(11.5), margin: "0 0 14px", maxHeight: 360, overflow: "auto" }} data-name={show}>{show === "license" ? d.license : d.notice}</pre>}
+        {d && show && <pre style={{ whiteSpace: "pre-wrap", fontSize: textPx(11.5), margin: "0 0 var(--sp-35)", maxHeight: 360, overflow: "auto" }} data-name={show}>{show === "license" ? d.license : d.notice}</pre>}
       </SettingGroup>
       {notices.loading && !d ? <Loading rows={4} /> : null}
       <ErrorNote error={notices.error} />

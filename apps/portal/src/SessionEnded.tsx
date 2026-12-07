@@ -11,14 +11,14 @@ export function openAccountsSettings(open: (o: { app: string; view: string; para
 export function SessionEnded({ onRetry, open }: { onRetry: () => void; open?: Parameters<typeof openAccountsSettings>[0] }) {
   const [failed, setFailed] = useState(false);
   return (
-    <div role="alert" style={{ height: "100%", display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }}>
-      <div style={{ maxWidth: 460, display: "flex", flexDirection: "column", gap: 16 }}>
+    <div role="alert" style={{ height: "100%", display: "flex", alignItems: "center", justifyContent: "center", padding: "var(--sp-6)" }}>
+      <div style={{ maxWidth: 460, display: "flex", flexDirection: "column", gap: "var(--sp-4)" }}>
         <Tile icon="lock" size={44} radius={12} />
         <div>
-          <h1 style={{ margin: 0, fontSize: 20, fontWeight: 650 }}>Your sign-in has ended</h1>
-          <p class="muted" style={{ fontSize: 13.5, margin: "8px 0 0" }}>The portal no longer recognises this session. Sign in again in Settings › Accounts, then come back and choose Try again. You will return to the page you were on.</p>
+          <h1 style={{ margin: 0, fontSize: "var(--fs-head)", fontWeight: 650 }}>Your sign-in has ended</h1>
+          <p class="muted" style={{ fontSize: 13.5, margin: "var(--sp-2) 0 0" }}>The portal no longer recognises this session. Sign in again in Settings › Accounts, then come back and choose Try again. You will return to the page you were on.</p>
         </div>
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
           <Button kind="primary" size="lg" onClick={() => setFailed(!openAccountsSettings(open))}>Open Settings › Accounts</Button>
           <Button size="lg" onClick={onRetry}>Try again</Button>
         </div>

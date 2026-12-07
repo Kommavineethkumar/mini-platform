@@ -69,7 +69,7 @@ function LayerFrame({ id }: { id: string }) {
   if (!m || !app) return null;
   const hidden = !visibleFrames.value.has(id) || discarding.value.has(id);
   const incompatible = blockedHostNotice(app);
-  if (incompatible) return <div role="status" style={{ padding: 20, display: hidden ? "none" : "block" }}>{incompatible}</div>;
+  if (incompatible) return <div role="status" style={{ padding: "var(--sp-5)", display: hidden ? "none" : "block" }}>{incompatible}</div>;
   const handoff = isRuntimeWindow && m.item.appId !== "core" ? popFrameHandoff(m.item.id) : undefined;
   return <AppFrame item={m.item} app={app} hidden={hidden} layered handoff={handoff} />;
 }

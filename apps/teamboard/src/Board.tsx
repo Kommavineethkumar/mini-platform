@@ -925,7 +925,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       </div>
 
       {error && !data && (
-        <div class="tb-pad"><ErrorNote error={error} /><div style={{ marginTop: 10 }}><Button icon="refresh" onClick={() => { setError(null); void load(); }}>Try again</Button></div></div>
+        <div class="tb-pad"><ErrorNote error={error} /><div style={{ marginTop: "var(--sp-25)" }}><Button icon="refresh" onClick={() => { setError(null); void load(); }}>Try again</Button></div></div>
       )}
 
       {data && data.board.onboarded === false && canConfigure && (

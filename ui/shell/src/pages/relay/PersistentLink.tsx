@@ -19,14 +19,14 @@ export function RelayPersistentLink({ relayRunning, disabled, toast }: { relayRu
   const copy = () => act.run(async () => { if (!data.link) return; await navigator.clipboard.writeText(data.link); toast("Persistent link copied"); });
   return <Section title="Persistent link" right={enabled ? <span role="status" aria-live="polite"><Pill dot kind={status.kind}>{status.label}</Pill></span> : undefined}
     sub="One bookmark that always finds this computer, even after a quick tunnel gets a new address.">
-    <label style={{ display: "flex", gap: 10, alignItems: "center" }}>
+    <label style={{ display: "flex", gap: "var(--sp-25)", alignItems: "center" }}>
       <Toggle label="Persistent link" on={enabled} disabled={disabled || act.busy} onChange={(on) => void set({ enabled: on })} />Keep a persistent link for this computer
     </label>
     <ErrorNote error={act.error} />
     {enabled && <ErrorNote error={data.error ?? undefined} />}
     {enabled && data.link && <>
       <Code>{data.link}</Code>
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+      <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
         <Button icon="copy" disabled={act.busy} onClick={() => void copy()}>Copy persistent link</Button>
         <Button icon="refresh" disabled={disabled || act.busy} onClick={() => { if (confirm("Replace the link? Bookmarks to the old one will stop working.")) void set({ enabled: true, rotate: true }); }}>Replace link</Button>
       </div>

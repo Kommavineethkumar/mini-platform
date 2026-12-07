@@ -90,7 +90,7 @@ export function LiveOutput({ ctl }: { ctl: RemoteCtl }) {
             maxHeight: 220,
             overflow: "auto",
             whiteSpace: "pre-wrap",
-            fontSize: 12,
+            fontSize: "var(--fs-sm)",
           }}
           aria-label="Recent session output"
         >

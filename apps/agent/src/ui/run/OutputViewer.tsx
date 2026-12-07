@@ -137,8 +137,8 @@ export function OutputViewer({ store, outputRef, title, totalChars, onClose }: {
         <IconSwapButton icon="copy" activeIcon="check" label={page?.remaining ? "Copy what is loaded" : "Copy output"} activeLabel="Copied" size={14} onClick={() => copyText(text)}>Copy</IconSwapButton>
         <Button onClick={onClose}>Close</Button>
       </>}>
-      <div class="out-viewer" style={{ display: "flex", flexDirection: "column", gap: 8, minWidth: 0 }}>
-        <div class="out-search" role="search" style={{ display: "flex", alignItems: "center", gap: 6 }}>
+      <div class="out-viewer" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", minWidth: 0 }}>
+        <div class="out-search" role="search" style={{ display: "flex", alignItems: "center", gap: "var(--sp-15)" }}>
           <Icon name="search" size={13} color="var(--muted)" />
           <input class="inp" type="search" aria-label="Search the full output" placeholder="Search the full output" value={query} spellcheck={false} autoComplete="off" style={{ flex: 1, minWidth: 0 }}
             onInput={(e) => setQuery(e.currentTarget.value)}
@@ -160,10 +160,10 @@ export function OutputViewer({ store, outputRef, title, totalChars, onClose }: {
         {page === null ? (
           <div class="muted" role="status">This output is no longer kept.</div>
         ) : page === undefined ? (
-          <div class="muted" role="status" style={{ display: "flex", alignItems: "center", gap: 8 }}><Spinner size={11} />Loading…</div>
+          <div class="muted" role="status" style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}><Spinner size={11} />Loading…</div>
         ) : found ? (
           <div ref={body} class="out-matches" role="list" aria-label={`Lines matching ${found.query}`}>
-            {found.total > found.matches.length && found.matches.length > 0 && <div class="muted" style={{ fontSize: "var(--fs-meta)", padding: "2px 0 6px" }}>Showing the first {found.matches.length} of {num(found.total)} matching lines.</div>}
+            {found.total > found.matches.length && found.matches.length > 0 && <div class="muted" style={{ fontSize: "var(--fs-meta)", padding: "var(--sp-05) 0 var(--sp-15)" }}>Showing the first {found.matches.length} of {num(found.total)} matching lines.</div>}
             {found.matches.map((m, i) => (
               <button type="button" role="listitem" key={`${m.line}:${i}`} class="out-match" aria-current={i === active ? "true" : undefined} title={`Show line ${m.line} in the output`} onClick={() => void jump(m.line)}>
                 <span class="muted num n">{m.line}</span>

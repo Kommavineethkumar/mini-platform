@@ -138,7 +138,7 @@ export function TaskProposalDraft({ mini, params }: { mini: Services; params: un
     if (!answer?.proposal?.id || answer.proposal.projectId !== r.project) throw new Error("Portal did not confirm sharing. Check the task's proposals before trying again.");
     setStatus("Proposal shared. The task itself was not changed.");
   });
-  return <main style={{ padding: 20, overflow: "auto" }}>
+  return <main style={{ padding: "var(--sp-5)", overflow: "auto" }}>
     <Section title="Draft a task proposal" sub="Nothing runs or gets shared automatically." gap={10}>
       {!review && !error && <p role="status">Loading the reviewed task…</p>}
       {error && <p role="alert">{error}</p>}

@@ -28,8 +28,8 @@ export function Sidebar() {
       <div class="scroll" data-mini-region="sidebar" data-mini-region-label="Routines and recipes">
         <div class="sec">Routines</div>
         {d.routineError && <div class="rc-err" role="alert">{d.routineError}</div>}
-        {d.routines === null ? <div style={{ padding: 8 }}><Skeleton height={10} /></div> : d.routines.length === 0 ? (
-          !d.routineError && <div class="rc-sub" style={{ padding: "2px 8px 6px" }}>None yet. Make one from a recipe.</div>
+        {d.routines === null ? <div style={{ padding: "var(--sp-2)" }}><Skeleton height={10} /></div> : d.routines.length === 0 ? (
+          !d.routineError && <div class="rc-sub" style={{ padding: "var(--sp-05) var(--sp-2) var(--sp-15)" }}>None yet. Make one from a recipe.</div>
         ) : d.routines.map((r) => (
           <div class="item" key={r.id}>
             <Icon name="clock" size={12} color="var(--muted)" />
@@ -39,7 +39,7 @@ export function Sidebar() {
         ))}
         <div class="sec">Recipes</div>
         {d.error && <div class="rc-err" role="alert">{d.error}</div>}
-        {d.recipes === null ? <div style={{ padding: 8 }}><Skeleton height={10} /></div> : d.recipes.length === 0 ? !d.error && <Empty icon="wand" title="No recipes" /> : d.recipes.map((r) => (
+        {d.recipes === null ? <div style={{ padding: "var(--sp-2)" }}><Skeleton height={10} /></div> : d.recipes.length === 0 ? !d.error && <Empty icon="wand" title="No recipes" /> : d.recipes.map((r) => (
           <div class="item" key={r.id}>
             <Icon name={r.icon || appInfo(r.apps[0] ?? "").icon} size={12} color="var(--muted)" />
             <button type="button" class="t" onClick={() => openMain({ recipeId: r.id })} title={r.description}>{r.title}</button>

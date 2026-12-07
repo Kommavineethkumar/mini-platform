@@ -91,7 +91,7 @@ export function ReviewedTaskEdits({ api, base, draft, onClose, onSaved }: {
     {error && <p role="alert">{error}</p>}
     {rows.map(r => {
       const label = r.field === "title" ? "Title" : "Notes";
-      return <fieldset key={r.field} style={{ minWidth: 0, margin: "0 0 12px", borderColor: "var(--hair)" }}>
+      return <fieldset key={r.field} style={{ minWidth: 0, margin: "0 0 var(--sp-3)", borderColor: "var(--hair)" }}>
         <legend>{label}</legend>
         <Text label="Latest saved" value={r.current} />
         {r.proposed !== undefined && r.proposed !== r.current && <Text label="Your draft" value={r.proposed} />}
@@ -111,7 +111,7 @@ export function ReviewedTaskEdits({ api, base, draft, onClose, onSaved }: {
 }
 
 function Text({ label, value }: { label: string; value: string }) {
-  return <div style={{ marginBottom: 8 }}>
+  return <div style={{ marginBottom: "var(--sp-2)" }}>
     <strong>{label}</strong>
     <div style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{value || <span class="muted">Empty</span>}</div>
   </div>;

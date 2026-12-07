@@ -105,7 +105,7 @@ export function PilotChecks({ account, org, workspace, workspaceName, onClose }:
             : "Mini couldn’t confirm what this Portal supports."}
           {" This checks the server’s advertised capability, not whether the app passed the pilot."}
         </p>}
-        <fieldset disabled={busy || needsRefresh || !draftCurrent} style={{ display: "grid", gap: 8 }}>
+        <fieldset disabled={busy || needsRefresh || !draftCurrent} style={{ display: "grid", gap: "var(--sp-2)" }}>
           <label>App check{" "}<select aria-label="App check" value={draft.result}
             onChange={e => patch({ result: e.currentTarget.value as Draft["result"] })}>
             <option value="">Choose result</option><option value="passed">Passed</option><option value="failed">Failed</option>
@@ -117,7 +117,7 @@ export function PilotChecks({ account, org, workspace, workspaceName, onClose }:
           <label>Observed Portal version{" "}<input aria-label="Observed Portal version" maxLength={48}
             placeholder="0.1.1-beta.2" value={draft.version} onInput={e => patch({ version: e.currentTarget.value })} /></label>
         </fieldset>
-        <label style={{ display: "block", marginBlock: 8 }}>Pilot note (optional)
+        <label style={{ display: "block", marginBlock: "var(--sp-2)" }}>Pilot note (optional)
           <textarea aria-label="Pilot note" maxLength={2000} value={draft.note} readOnly={busy || needsRefresh || !draftCurrent}
             style={{ display: "block", width: "100%" }} onInput={e => patch({ note: e.currentTarget.value })} />
         </label>

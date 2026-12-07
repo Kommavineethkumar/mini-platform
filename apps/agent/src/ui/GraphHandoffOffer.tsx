@@ -29,7 +29,7 @@ export function GraphHandoffOffer({ mini, store, graph, onSaved }: {
 
   const member = members?.find((m) => m.userId === to);
   return (
-    <section aria-label="Teammate handoff offer" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+    <section aria-label="Teammate handoff offer" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
       {offering?.state === "prepared" ? (
         <>
           <p role="status">This offer was prepared locally. It hasn’t been sent.</p>
@@ -63,7 +63,7 @@ export function GraphHandoffOffer({ mini, store, graph, onSaved }: {
           <div><b>{text.task.trim()}</b></div>
           {text.note.trim() && <div style={{ whiteSpace: "pre-wrap" }}>{text.note.trim()}</div>}
           <div><b>Decision:</b> {text.question.trim()}</div>
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
             <Button size="sm" disabled={busy} onClick={() => setReviewing(false)}>Edit offer</Button>
             <Button kind="primary" size="sm" disabled={busy} onClick={() => void work(async () => {
               setReceipt(await sendGraphHandoff(mini, store, graph, to, text, onSaved));

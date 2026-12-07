@@ -265,7 +265,7 @@ export function StagedRollouts({ org, account }: { org: string; account: string 
           : rows.length === 0 ? <EmptyState icon="box" title="No staged rollouts" sub="Pilot app versions appear here once a rollout is staged." />
           : <ul class="portal-list" aria-label="Staged app rollouts">
             {rows.map((r) => (
-              <li key={r.id} style={{ padding: "12px 0", listStyle: "none" }}>
+              <li key={r.id} style={{ padding: "var(--sp-3) 0", listStyle: "none" }}>
                 <h3>{r.subject.id}</h3>
                 <p>{r.fromVersion ? `Previous: ${r.fromVersion} · ` : "No previous version · "}Target: {r.toVersion}</p>
                 <Pill kind="neutral">{Object.hasOwn(STAGE, r.stage) ? STAGE[r.stage] : "Unknown stage"}</Pill>

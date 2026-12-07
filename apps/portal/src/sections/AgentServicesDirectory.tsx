@@ -192,8 +192,8 @@ export function AgentServicesDirectory({ account, person, workspace, workspaceNa
         <Pill kind="neutral">{order.status === "submitted" ? "Awaiting team acceptance" : order.status}</Pill>
       </div> : <>
         {!view && !pending && !error && !busy && !offered.length && <p>No Agent services are offered to this workspace.</p>}
-        {!view && !pending && offered.length > 0 && <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(225px,1fr))", gap: 12 }}>
-          {offered.map(s => <article key={s.id} style={{ padding: 12, border: "1px solid var(--hair)", borderRadius: 8, minWidth: 0 }}>
+        {!view && !pending && offered.length > 0 && <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(225px,1fr))", gap: "var(--sp-3)" }}>
+          {offered.map(s => <article key={s.id} style={{ padding: "var(--sp-3)", border: "1px solid var(--hair)", borderRadius: "var(--r-md)", minWidth: 0 }}>
             <ListingDetails listing={s} />
             <Button size="sm" disabled={busy} onClick={() => void preview(s)}>Review {s.name}</Button>
           </article>)}

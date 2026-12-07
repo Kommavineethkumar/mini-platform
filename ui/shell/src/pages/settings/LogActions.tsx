@@ -22,10 +22,10 @@ export function LogActions() {
   const [note, setNote] = useState("");
   const [dir, setDir] = useState("");
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-      <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
+      <div style={{ display: "flex", gap: "var(--sp-3)", alignItems: "center" }}>
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontSize: "var(--fs-body)", fontWeight: 600 }}>Log files</div>
+          <div style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>Log files</div>
           <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Mini keeps the last 7 days of logs on this computer. Passwords, keys and private text are removed before they are written.{dir ? ` Folder: ${dir}` : ""}</div>
         </div>
         <Button icon="folder" disabled={act.busy} onClick={async () => {

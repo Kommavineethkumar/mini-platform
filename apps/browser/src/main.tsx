@@ -58,7 +58,7 @@ async function start() {
     startOrgPolicy();
     startSiteLayout();
   } catch (e) {
-    render(<div style={{ padding: 16 }}><ErrorNote error={e instanceof MiniApiError ? e : { message: (e as Error).message }} /></div>, root);
+    render(<div style={{ padding: "var(--sp-4)" }}><ErrorNote error={e instanceof MiniApiError ? e : { message: (e as Error).message }} /></div>, root);
   }
 }
 

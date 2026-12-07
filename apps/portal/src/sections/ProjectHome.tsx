@@ -80,7 +80,7 @@ function LinkItemRow({ r }: { r: LinkRow }) {
   return (
     <li class="portal-row">
       <span style={{ flex: 1, minWidth: 0 }}>
-        <span class="ell" style={{ display: "block", fontSize: 13 }}>{linkLine(r)}</span>
+        <span class="ell" style={{ display: "block", fontSize: "var(--fs-body)" }}>{linkLine(r)}</span>
         <span class="muted ell" style={{ display: "block", fontSize: "var(--fs-meta)" }}>
           {r.portfolioName}{r.reasons.length > 0 ? ` · ${r.reasons.join("; ")}` : ""}{r.owner ? ` · Decision: ${r.owner}` : ""}
         </span>
@@ -103,7 +103,7 @@ function NextRow({ n, today, onOpen }: { n: NextItem; today: string; onOpen: (t:
     <li class="portal-row">
       <button type="button" class="portal-rowbtn" onClick={() => onOpen(t)} aria-label={`Open ${t.title} in Team Board`}>
         <span style={{ flex: 1, minWidth: 0 }}>
-          <span class="ell" style={{ display: "block", fontSize: 13 }}>{t.title}</span>
+          <span class="ell" style={{ display: "block", fontSize: "var(--fs-body)" }}>{t.title}</span>
           <span class="muted ell" style={{ display: "block", fontSize: "var(--fs-meta)" }}>
             {t.columnName ?? "To do"} · {n.mine ? "Yours" : t.assigneeLabel || "Unassigned"}
             {t.blockedBy?.length ? ` · Waiting on ${t.blockedBy.length} task${t.blockedBy.length === 1 ? "" : "s"}` : ""}
@@ -122,7 +122,7 @@ function ReviewRow({ r, onOpen }: { r: ReviewItem; onOpen: (t: OrgTask) => void 
     <li class="portal-row">
       <button type="button" class="portal-rowbtn" onClick={() => onOpen(t)} aria-label={`Open ${t.title} in Team Board to review`}>
         <span style={{ flex: 1, minWidth: 0 }}>
-          <span class="ell" style={{ display: "block", fontSize: 13 }}>{t.title}</span>
+          <span class="ell" style={{ display: "block", fontSize: "var(--fs-body)" }}>{t.title}</span>
           <span class="muted ell" style={{ display: "block", fontSize: "var(--fs-meta)" }}>
             {r.kind === "approval" ? "Agent run approval" : `In ${t.columnName ?? "review"}`} · {t.assigneeLabel || "Unassigned"}
             {t.updatedAt ? ` · ${ago(t.updatedAt)}` : ""}
@@ -149,7 +149,7 @@ function Pinned({ row, list, pinned, pinsKnown, onChanged }: { row: ProjectRow; 
   ));
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
       {pinned.length === 0
         ? <div class="muted" style={{ fontSize: 12.5 }}>{list.length === 0
             ? "Nothing has been shared to this project yet. Share a board, run, note or report to the project from its app."
@@ -161,7 +161,7 @@ function Pinned({ row, list, pinned, pinsKnown, onChanged }: { row: ProjectRow; 
                 <button type="button" class="portal-rowbtn" onClick={() => s.go("shared", { tab: "snapshots", snapshot: m.id })} aria-label={`Open ${m.title} in Shared`}>
                   <Tile icon={snapshotIcon(m.kind)} size={26} />
                   <span style={{ flex: 1, minWidth: 0 }}>
-                    <span class="ell" style={{ display: "block", fontSize: 13 }}>{m.title}</span>
+                    <span class="ell" style={{ display: "block", fontSize: "var(--fs-body)" }}>{m.title}</span>
                     <span class="muted ell" style={{ display: "block", fontSize: "var(--fs-meta)" }}>{snapshotLabel(m.kind)} · {m.authorName ?? s.nameOf(m.authorId)} · {ago(m.createdAt)}</span>
                   </span>
                 </button>
@@ -171,7 +171,7 @@ function Pinned({ row, list, pinned, pinsKnown, onChanged }: { row: ProjectRow; 
           </ul>
         )}
       {candidates.length > 0 && pinned.length < HOME_LIMIT && (
-        <div style={{ display: "flex", gap: 8, alignItems: "flex-end" }}>
+        <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-end" }}>
           <Select label="Pin a shared item" width={260} value={pick} options={[{ value: "", label: "Choose…" }, ...candidates.map((m) => ({ value: m.id, label: `${m.title} (${snapshotLabel(m.kind)})` }))]} onChange={setPick} />
           <Button size="sm" disabled={!pick || busy} onClick={() => void setPin(pick, true)}>Pin</Button>
         </div>

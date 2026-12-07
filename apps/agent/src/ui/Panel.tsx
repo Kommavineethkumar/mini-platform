@@ -138,13 +138,13 @@ export function Panel({ c }: { c: Controller }) {
             <Empty icon="agent" title={s.conv?.bot ? `${s.conv.title} is idle` : "Nothing running"} sub={s.conv?.bot ? "Ask it something, or switch to another bot or chat above." : "Ask the agent to do something. Its steps and what it may touch show here."} />
           ) : (
             <>
-              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <span style={{ flex: 1, minWidth: 0, fontSize: 13, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={run.prompt}>{run.prompt}</span>
+              <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
+                <span style={{ flex: 1, minWidth: 0, fontSize: "var(--fs-body)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={run.prompt}>{run.prompt}</span>
                 <StatusPill status={run.status} />
               </div>
               {tools.length > 0 && <StepsBlock steps={tools} run={run} c={c} compact />}
               {waiting && (waiting.virtual === "ask" ? <AskCard key={waiting.id} step={waiting} c={c} /> : <RequestCard key={waiting.id} step={waiting} c={c} />)}
-              <Card style={{ padding: 12, display: "flex", flexDirection: "column", gap: 8 }}>
+              <Card style={{ padding: "var(--sp-3)", display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
                 <div class="cap">Allowed for this task</div>
                 {run.grantsUsed.length ? (
                   <div class="chips">{run.grantsUsed.map((a) => <Pill kind="ok">{a.replace(/\.v\d+$/, "")}</Pill>)}</div>
@@ -154,7 +154,7 @@ export function Panel({ c }: { c: Controller }) {
                 <button type="button" class="lnk" style={{ alignSelf: "flex-start" }} onClick={() => reviewRequest(c, waiting?.request)}>Review requests</button>
               </Card>
               {lastText && (run.status !== "running" || !tools.length) && (
-                <div class="msg-agent" style={{ fontSize: 13 }}><Markdown text={lastText} caret={run.status === "running"} /></div>
+                <div class="msg-agent" style={{ fontSize: "var(--fs-body)" }}><Markdown text={lastText} caret={run.status === "running"} /></div>
               )}
               {run.status === "error" && <div style={{ color: "var(--danger-ink)", fontSize: 12.5 }}>{run.error}</div>}
             </>

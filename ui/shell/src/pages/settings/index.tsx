@@ -176,7 +176,7 @@ export function SettingsPage(props: PageProps) {
           <div ref={body} style={{ flex: 1, minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column" }}>
             <Body max={920} gap={20}>
               {warnings.map((w) => (
-                <div role="status" style={{ display: "flex", gap: 10, padding: "10px 12px", borderRadius: 10, background: "var(--progress-wash)", fontSize: "var(--fs-body)" }}>
+                <div role="status" style={{ display: "flex", gap: "var(--sp-25)", padding: "var(--sp-25) var(--sp-3)", borderRadius: "var(--r-lg)", background: "var(--progress-wash)", fontSize: "var(--fs-body)" }}>
                   <Icon name="org" size={15} /><span>{w.message}</span>
                 </div>
               ))}

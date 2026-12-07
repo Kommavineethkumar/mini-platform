@@ -24,7 +24,7 @@ function inputHint(input: unknown): string {
   return t.length > 90 ? `“${t.slice(0, 89)}…”` : `“${t}”`;
 }
 
-const Dot = () => <span style={{ width: 7, height: 7, borderRadius: "50%", background: "var(--agent)", marginTop: 6, flex: "none" }} />;
+const Dot = () => <span style={{ width: 7, height: 7, borderRadius: "var(--r-round)", background: "var(--agent)", marginTop: "var(--sp-15)", flex: "none" }} />;
 
 // ---------------------------------------------------------------- requests
 
@@ -46,7 +46,7 @@ export function RiskPill({ risk }: { risk?: RiskClass }) {
   return <Pill kind={r.kind} icon={r.kind === "danger" || r.kind === "warn" ? "warn" : undefined}>{r.label}</Pill>;
 }
 
-const previewBox: JSX.CSSProperties = { margin: 0, padding: "6px 8px", borderRadius: 8, background: "var(--raised)", boxShadow: "inset 0 0 0 1px var(--hair)", fontFamily: "var(--mono)", fontSize: "var(--fs-meta)", lineHeight: 1.45, whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: 132, overflow: "auto" };
+const previewBox: JSX.CSSProperties = { margin: 0, padding: "var(--sp-15) var(--sp-2)", borderRadius: "var(--r-md)", background: "var(--raised)", boxShadow: "inset 0 0 0 1px var(--hair)", fontFamily: "var(--mono)", fontSize: "var(--fs-meta)", lineHeight: 1.45, whiteSpace: "pre-wrap", overflowWrap: "anywhere", maxHeight: 132, overflow: "auto" };
 
 function inputPreview(input: unknown): string {
   if (input === undefined || input === null) return "";
@@ -122,13 +122,13 @@ export function RequestCard({ step, c, runId }: { step: Step; c: Controller; run
     <div class="req req-card" role="group" aria-label={`The agent asks to ${what}`}
       onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && e.target === e.currentTarget) { e.preventDefault(); reviewRequest(c, step.request); } }} tabIndex={-1}>
       <Dot />
-      <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 8 }}>
+      <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
         <div>
           <div class="q">Allow {what}?</div>
           <div class="sub">{[inputHint(step.input), `Mini asked you in Requests and the island. ${expiresIn(step.requestExpiresAt)}`].filter(Boolean).join(" ")}</div>
         </div>
         {risk && (
-          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6, fontSize: "var(--fs-meta)", color: "var(--muted)" }}>
+          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-15)", fontSize: "var(--fs-meta)", color: "var(--muted)" }}>
             <RiskPill risk={step.risk} />
             <span>{risk.effect}</span>
           </div>
@@ -226,11 +226,11 @@ function QuestionPart({ q, n, total, picks, texts, busy, onPick, onText }: { q: 
     next.click();
   };
   return (
-    <div class="ask-part" style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }}>
-      <div id={labelId} style={{ fontSize: "var(--fs-sm)", fontWeight: 600, overflowWrap: "anywhere" }}>
-        {total > 1 && <span class="num muted" style={{ fontWeight: 500, marginRight: 6 }}>{n} of {total}</span>}
+    <div class="ask-part" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)", minWidth: 0 }}>
+      <div id={labelId} style={{ fontSize: "var(--fs-sm)", fontWeight: "var(--fw-semibold)", overflowWrap: "anywhere" }}>
+        {total > 1 && <span class="num muted" style={{ fontWeight: "var(--fw-medium)", marginRight: "var(--sp-15)" }}>{n} of {total}</span>}
         {q.prompt}
-        {multi && <span class="muted" style={{ fontWeight: 400 }}> (pick any)</span>}
+        {multi && <span class="muted" style={{ fontWeight: "var(--fw-regular)" }}> (pick any)</span>}
       </div>
       {choices.length > 0 && (
         <div class="ask-choices" role={multi ? "group" : "radiogroup"} aria-labelledby={labelId} onKeyDown={arrows}>
@@ -239,12 +239,12 @@ function QuestionPart({ q, n, total, picks, texts, busy, onPick, onText }: { q: 
             const tab = multi || on || (!picks.length && i === 0) ? 0 : -1;
             return (
               <button key={ch.id} type="button" class="ask-choice ask-option" role={multi ? "checkbox" : "radio"} aria-checked={on} tabIndex={tab} disabled={busy}
-                style={{ ...(on ? picked : {}), ...(ch.description ? { borderRadius: 12, alignItems: "flex-start" } : {}) }} onClick={() => onPick(ch.id)}>
+                style={{ ...(on ? picked : {}), ...(ch.description ? { borderRadius: "var(--r-xl)", alignItems: "flex-start" } : {}) }} onClick={() => onPick(ch.id)}>
                 <span aria-hidden="true" style={{ ...mark, borderRadius: multi ? 3 : "50%", marginTop: ch.description ? 2 : 0 }}>
-                  {on && (multi ? <Icon name="check" size={9} stroke={2} /> : <span style={{ width: 5, height: 5, borderRadius: "50%", background: "currentColor" }} />)}
+                  {on && (multi ? <Icon name="check" size={9} stroke={2} /> : <span style={{ width: 5, height: 5, borderRadius: "var(--r-round)", background: "currentColor" }} />)}
                 </span>
                 <span style={{ display: "flex", flexDirection: "column", gap: 1, minWidth: 0 }}>
-                  <span>{ch.label}{ch.recommended && <span class="ask-rec" style={{ marginLeft: 6, fontSize: "var(--fs-micro)", fontWeight: 600, color: "var(--ok-ink)" }}>(Recommended)</span>}</span>
+                  <span>{ch.label}{ch.recommended && <span class="ask-rec" style={{ marginLeft: "var(--sp-15)", fontSize: "var(--fs-micro)", fontWeight: "var(--fw-semibold)", color: "var(--ok-ink)" }}>(Recommended)</span>}</span>
                   {ch.description && <span class="muted" style={{ fontSize: "var(--fs-meta)", whiteSpace: "normal" }}>{ch.description}</span>}
                 </span>
               </button>
@@ -318,13 +318,13 @@ export function AskCard({ step, c }: { step: Step; c: Controller }) {
   return (
     <div class="req ask-card" role="group" aria-label={`The agent asks: ${ask?.prompt ?? "a question"}`}>
       <Dot />
-      <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 8 }}>
+      <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
         <div>
           <div class="q">{ask?.prompt ?? "The agent has a question"}</div>
           {sub.trim() && <div class="sub">{sub}</div>}
         </div>
         {shellHere && !state.done && multi && (
-          <form class="ask-parts" style={{ display: "flex", flexDirection: "column", gap: 12 }} onSubmit={(e) => { e.preventDefault(); sendAll(); }}>
+          <form class="ask-parts" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }} onSubmit={(e) => { e.preventDefault(); sendAll(); }}>
             {parts.map((q, i) => (
               <QuestionPart key={q.id} q={q} n={i + 1} total={parts.length} picks={picks[q.id] ?? []} texts={texts[q.id] ?? ""} busy={busy} onPick={(id) => pick(q, id)}
                 onText={(t) => { setTexts((prev) => ({ ...prev, [q.id]: t })); clearError(); }} />

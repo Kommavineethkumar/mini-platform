@@ -29,8 +29,8 @@ function Bar({ a }: { a: PresentedActivity }) {
   if (a.progress === undefined) return null;
   const done = Math.round(a.progress * total);
   return (
-    <span role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(a.progress * 100)} aria-label="Progress" style={{ display: "inline-flex", gap: 2, flex: "none" }}>
-      {Array.from({ length: total }, (_, i) => <span style={{ width: 11, height: 3, borderRadius: 2, background: i < done ? "var(--ink)" : i === done ? "var(--agent)" : "var(--hair2)", transition: "background-color var(--dur-layout) var(--ease)" }} />)}
+    <span role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(a.progress * 100)} aria-label="Progress" style={{ display: "inline-flex", gap: "var(--sp-05)", flex: "none" }}>
+      {Array.from({ length: total }, (_, i) => <span style={{ width: 11, height: 3, borderRadius: "var(--r-2xs)", background: i < done ? "var(--ink)" : i === done ? "var(--agent)" : "var(--hair2)", transition: "background-color var(--dur-layout) var(--ease)" }} />)}
     </span>
   );
 }
@@ -40,8 +40,8 @@ const tint = (t?: string) => (t === "ok" ? "var(--ok-ink)" : t === "warn" ? "var
 function Face({ a, now }: { a: PresentedActivity | null; now: number }) {
   if (!a) return <><Icon name="agent" size={13} /><span class="isl-idle-t">Mini</span></>;
   const ls = legacyState(a);
-  if (ls === "needs") return <><NeedsRing><Breath still size={7} /></NeedsRing><span class="tx">{a.title}</span><span style={{ color: "var(--agent-ink)", fontWeight: 500 }}>Review</span></>;
-  if (ls === "listening") return <><span aria-hidden="true" style={{ width: 12, height: 12, borderRadius: "50%", background: "radial-gradient(circle at 35% 35%,#ffd2a8,var(--agent))", flex: "none" }} /><span class="tx">{a.title || "Listening…"}</span></>;
+  if (ls === "needs") return <><NeedsRing><Breath still size={7} /></NeedsRing><span class="tx">{a.title}</span><span style={{ color: "var(--agent-ink)", fontWeight: "var(--fw-medium)" }}>Review</span></>;
+  if (ls === "listening") return <><span aria-hidden="true" style={{ width: 12, height: 12, borderRadius: "var(--r-round)", background: "radial-gradient(circle at 35% 35%,#ffd2a8,var(--agent))", flex: "none" }} /><span class="tx">{a.title || "Listening…"}</span></>;
   if (ls === "done") return <><span style={{ color: "var(--ok-ink)", display: "flex" }}><Icon name="check" size={13} /></span><span class="tx">{a.title || "Done"}</span><span style={{ color: "var(--link)" }}>Open</span></>;
   if (ls === "admin") return <><Icon name="org" size={13} /><span class="tx">{a.title}</span><span class="muted">{nameOf(a.appId)}</span></>;
   if (a.endedAt) return <><span style={{ color: tint(a.tint ?? "ok"), display: "flex" }}><Icon name={a.icon ?? "check"} size={13} /></span><span class="tx">{a.title}</span></>;
@@ -50,10 +50,10 @@ function Face({ a, now }: { a: PresentedActivity | null; now: number }) {
   return (
     <>
       {a.kind === "recording" || a.kind === "call"
-        ? <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: "50%", background: "var(--danger)", flex: "none", animation: "mic-rec 1.4s ease-in-out infinite" }} />
+        ? <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: "var(--r-round)", background: "var(--danger)", flex: "none", animation: "mic-rec 1.4s ease-in-out infinite" }} />
         : a.kind === "progress" || a.kind === "agent" || ls === "working" ? <Breath size={7} /> : <span style={{ color: tint(a.compact?.tint ?? a.tint), display: "flex" }}><Icon name={icon} size={13} /></span>}
       {live(a) && (a.kind === "progress" || a.kind === "agent" || ls === "working")
-        ? <Shimmer style={{ fontWeight: 600, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{a.title}</Shimmer>
+        ? <Shimmer style={{ fontWeight: "var(--fw-semibold)", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{a.title}</Shimmer>
         : <span class="tx" style={a.stale ? { opacity: 0.6 } : undefined}>{a.title}</span>}
       {text && <span class="num" style={{ color: tint(a.compact?.tint ?? a.tint), flex: "none" }}>{text}</span>}
       {a.progress !== undefined && live(a) && <span class="isl-line"><ProgressLine value={a.progress} label="Progress" /></span>}
@@ -75,7 +75,7 @@ function Row({ a, now }: { a: PresentedActivity; now: number }) {
     <div class="isl-act" data-kind={a.kind} data-stale={a.stale || undefined}>
       <button type="button" class="isl-run" onClick={() => act("open", a)} style={{ border: 0, background: "transparent", padding: 0, textAlign: "left", flex: 1, minWidth: 0 }}>
         <span style={{ color: "var(--agent)", display: "flex" }}><AppIcon src={api.iconUrl(a.appId)} size={14} fallback={a.icon ?? KIND_ICON[a.kind]} /></span>
-        <span style={{ fontWeight: 600 }}>{nameOf(a.appId)}</span>
+        <span style={{ fontWeight: "var(--fw-semibold)" }}>{nameOf(a.appId)}</span>
         <Bar a={a} />
         <span class="muted" style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", textAlign: "right" }}>{a.title}{a.subtitle ? ` · ${a.subtitle}` : ""}</span>
         <span style={{ fontSize: textPx(11.5), flex: "none", color: live(a) ? "var(--agent-ink)" : "var(--muted)" }}>{a.stale ? "Out of date" : t || label(a)}</span>
@@ -101,10 +101,10 @@ function Card() {
     <>
       <div class="isl-scrim" aria-hidden="true" onClick={() => { islandOpen.value = false; }} />
       <div ref={ref} tabIndex={-1} class="island-card" role="dialog" aria-label="Activity">
-        <div style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
+        <div style={{ display: "flex", alignItems: "flex-start", gap: "var(--sp-25)" }}>
           <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontSize: "var(--fs-sm)", fontWeight: 600, color: top && live(top) ? "var(--agent-ink)" : "var(--muted)" }}>{top ? label(top) : "All quiet"}</div>
-            <div style={{ fontSize: textPx(13.5), marginTop: 2, letterSpacing: "var(--track-title)" }}>{top ? top.title || nameOf(top.appId) : "Nothing is running. Runs and requests will show up here."}</div>
+            <div style={{ fontSize: "var(--fs-sm)", fontWeight: "var(--fw-semibold)", color: top && live(top) ? "var(--agent-ink)" : "var(--muted)" }}>{top ? label(top) : "All quiet"}</div>
+            <div style={{ fontSize: textPx(13.5), marginTop: "var(--sp-05)", letterSpacing: "var(--track-title)" }}>{top ? top.title || nameOf(top.appId) : "Nothing is running. Runs and requests will show up here."}</div>
           </div>
           <IconButton icon="x" label="Close" onClick={() => { islandOpen.value = false; }} />
         </div>

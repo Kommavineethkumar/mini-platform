@@ -48,7 +48,7 @@ export function PersonSheet({ person, people, onOpen, onClose, onSaved }: { pers
       <KV keyWidth={110} rows={[
         ...(person.email ? [["Email", <span class="ell">{person.email}</span>] as [string, any]] : []),
         ["Reports to", above.length ? <span>{above.map((p, i) => <>{i > 0 && <span class="muted"> › </span>}{link(p)}</>)}</span> : <span class="muted">Nobody</span>],
-        ["Reports", reports.length ? <span style={{ display: "flex", flexWrap: "wrap", gap: "2px 10px" }}>{reports.map(link)}</span> : <span class="muted">None</span>],
+        ["Reports", reports.length ? <span style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-05) var(--sp-25)" }}>{reports.map(link)}</span> : <span class="muted">None</span>],
       ]} />
       <Section title="Teams">
         {(person.teams ?? []).length === 0 ? <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Not in a team you can see.</div> : (

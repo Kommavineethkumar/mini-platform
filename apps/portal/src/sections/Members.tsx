@@ -68,7 +68,7 @@ export function Members() {
   };
   // The request can fail before supplying a page, but the previous cursor is still known.
   const nextCursor = page?.nextCursor;
-  const pager = (page?.paged || cursors.length > 0) ? <section aria-label="Member pages" style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 8 }}>
+  const pager = (page?.paged || cursors.length > 0) ? <section aria-label="Member pages" style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", marginTop: "var(--sp-2)" }}>
     <Button disabled={!cursors.length} onClick={() => setBreadcrumbs({ filter, cursors: cursors.slice(0, -1) })}>Previous page</Button>
     <span role="status">Page {cursors.length + 1}</span>
     <Button disabled={!nextCursor || list.loading} onClick={() => {
@@ -92,7 +92,7 @@ export function Members() {
     ? <Select label="" value={m.role as string} disabled={busy} options={ORG_ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r] }))} onChange={(r) => changeRole(m, r)} />
     : <span>{ROLE_LABEL[m.role as OrgRole] ?? m.role}{m.userId === s.me.user.id ? <span class="muted"> · you</span> : ""}</span>;
   const actions = (m: Member) => m.userId === s.me.user.id ? null : (
-    <span style={{ display: "inline-flex", gap: 4 }}>
+    <span style={{ display: "inline-flex", gap: "var(--sp-1)" }}>
       {m.status === "active" && <Button size="sm" onClick={() => setOffboard(m)}>Offboard</Button>}
       <IconButton icon="trash" label={`Remove ${m.name}`} onClick={async () => {
         if (!(await confirmDialog({ title: `Remove ${m.name} now?`, body: "They lose access straight away. For 30 days you can restore them from the Removed tab. Restoring brings back their membership and role only. Workspace and project seats, sign-ins, devices and the reporting line do not come back. To move their work to someone first, use Offboard instead.", confirmLabel: "Remove now" }))) return;
@@ -111,7 +111,7 @@ export function Members() {
       <PageHead title="Members" sub={manage ? `${pendingInvites.length} invited` : undefined}
         right={manage ? <Button kind="primary" icon="plus" onClick={() => setInviting(true)}>Invite</Button> : undefined} />
       {!manage && <Note icon="lock">Only owners and admins can change members. You can see who is here.</Note>}
-      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+      <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", flexWrap: "wrap" }}>
         {manage && <Segmented label="Members, invitations, removed people or access reviews" value={tab} onChange={pickTab} items={[{ value: "active", label: "Members" }, { value: "invited", label: <>Invited{pendingInvites.length > 0 && <span class="num muted"> {pendingInvites.length}</span>}</> }, { value: "removed", label: "Removed" }, { value: "reviews", label: width > 0 && width < 420 ? "Reviews" : "Access reviews" }]} />}
         {tab === "active" && <>
           <SearchBox value={q} onInput={setQ} placeholder="Search by name or email" />
@@ -131,9 +131,9 @@ export function Members() {
           {() => (
             <Table rows={rows} label="Members" columns={narrow ? [
               { key: "who", title: "Person", render: (m: Member) => (
-                <div style={{ display: "flex", flexDirection: "column", gap: 8, minWidth: 0, padding: "2px 0" }}>
+                <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", minWidth: 0, padding: "var(--sp-05) 0" }}>
                   <Who name={m.name || m.email} sub={m.email} />
-                  <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2)", alignItems: "center" }}>
                     {roleCell(m)}
                     <StatusPill status={m.status} />
                     {actions(m)}
@@ -154,9 +154,9 @@ export function Members() {
             <Note icon="info">{RESTORE_SCOPE}</Note>
             <Table rows={rowsR} label="Removed people" columns={narrow ? [
               { key: "who", title: "Person", render: (m: Member) => (
-                <div style={{ display: "flex", flexDirection: "column", gap: 8, minWidth: 0, padding: "2px 0" }}>
+                <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", minWidth: 0, padding: "var(--sp-05) 0" }}>
                   <Who name={m.name || m.email} sub={m.email} />
-                  <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2)", alignItems: "center" }}>
                     <span>{ROLE_LABEL[m.role as OrgRole] ?? m.role}</span>
                     <span class="muted">{daysLeftText(m)}</span>
                     {restoreButton(m)}
@@ -176,9 +176,9 @@ export function Members() {
           {(rowsI) => (
             <Table rows={rowsI} label="Invitations" columns={narrow ? [
               { key: "email", title: "Email", render: (i: Invite) => (
-                <div style={{ display: "flex", flexDirection: "column", gap: 8, minWidth: 0, padding: "2px 0" }}>
-                  <b style={{ fontWeight: 600, overflowWrap: "anywhere" }}>{i.email}</b>
-                  <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+                <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", minWidth: 0, padding: "var(--sp-05) 0" }}>
+                  <b style={{ fontWeight: "var(--fw-semibold)", overflowWrap: "anywhere" }}>{i.email}</b>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2)", alignItems: "center" }}>
                     <span>{ROLE_LABEL[i.role as OrgRole] ?? i.role}</span>
                     <StatusPill status={i.state ?? "pending"} />
                     {inviteWhen(i) && <span class="muted">{inviteWhen(i)}</span>}
@@ -186,7 +186,7 @@ export function Members() {
                   </div>
                 </div>) },
             ] : [
-              { key: "email", title: "Email", render: (i) => <b style={{ fontWeight: 600 }}>{i.email}</b> },
+              { key: "email", title: "Email", render: (i) => <b style={{ fontWeight: "var(--fw-semibold)" }}>{i.email}</b> },
               { key: "role", title: "Role", width: 110, render: (i) => ROLE_LABEL[i.role as OrgRole] ?? i.role },
               { key: "state", title: "Status", width: 120, render: (i) => <StatusPill status={i.state ?? "pending"} /> },
               { key: "sent", title: "Sent", width: 100, render: (i) => <span class="muted">{i.createdAt ? ago(i.createdAt) : ""}</span> },
@@ -210,9 +210,9 @@ const EXPIRY = [{ value: "1", label: "In 1 day" }, { value: "3", label: "In 3 da
 /** One read-only value with its Copy button. Module-level on purpose: declared inside the dialog it was a new component type on every render, so the input and the button remounted each time the session refreshed and a click on Copy could land on a detached node. */
 export function CodeRow({ label, value }: { label: string; value: string }) {
   return (
-    <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-      <span class="muted" style={{ width: 80, fontSize: 12 }}>{label}</span>
-      <input class="inp mono" readOnly aria-label={label} value={value} onFocus={(e) => (e.target as HTMLInputElement).select()} style={{ fontSize: 12 }} /><CopyButton text={value} />
+    <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}>
+      <span class="muted" style={{ width: 80, fontSize: "var(--fs-sm)" }}>{label}</span>
+      <input class="inp mono" readOnly aria-label={label} value={value} onFocus={(e) => (e.target as HTMLInputElement).select()} style={{ fontSize: "var(--fs-sm)" }} /><CopyButton text={value} />
     </div>
   );
 }
@@ -520,8 +520,8 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
           const email = entry.reviewed.email;
           const status = c?.invite?.status ?? c?.invite?.state;
           const canReplace = !!c?.invite && !c.token && status === "pending" && !entry.replacementFor;
-          return <div key={entry.reviewed.operationId} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-            <div style={{ fontWeight: 600, fontSize: 13 }}>{email}</div>
+          return <div key={entry.reviewed.operationId} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
+            <div style={{ fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>{email}</div>
             {c?.url && <CodeRow label="Invite link" value={c.url} />}
             {c?.token && <CodeRow label="Invite code" value={c.token} />}
             {!c?.token && <div class="muted" style={{ fontSize: 12.5 }}>
@@ -555,9 +555,9 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
       footer={<><Button disabled={busy} onClick={close}>Cancel</Button><Button disabled={busy} onClick={() => void viewSaved()}>Resume saved batch</Button><Button kind="primary" disabled={busy || (!emails.length && !draft.trim())} onClick={send}>{busy ? "Creating…" : pendingCount > 1 ? `Create ${pendingCount} invites` : "Create invite"}</Button></>}>
       <div>
         <label class="lbl" for="invite-emails">People</label>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 6, padding: 6, borderRadius: 8, background: "var(--field)", boxShadow: bad.length ? "0 0 0 1.5px var(--danger)" : "var(--pill-shadow)" }}>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-15)", padding: "var(--sp-15)", borderRadius: "var(--r-md)", background: "var(--field)", boxShadow: bad.length ? "0 0 0 1.5px var(--danger)" : "var(--pill-shadow)" }}>
           {emails.map((e) => <span key={e} class="chip">{e}<button type="button" aria-label={`Remove ${e}`} class="portal-chip-x" onClick={() => setEmails(emails.filter((x) => x !== e))}>×</button></span>)}
-          <input id="invite-emails" style={{ flex: 1, minWidth: 180, border: 0, background: "transparent", outline: "none", fontSize: 13, height: 24 }} placeholder={emails.length ? "" : "Add email or paste a list"} value={draft}
+          <input id="invite-emails" style={{ flex: 1, minWidth: 180, border: 0, background: "transparent", outline: "none", fontSize: "var(--fs-body)", height: 24 }} placeholder={emails.length ? "" : "Add email or paste a list"} value={draft}
             onInput={(e) => { const v = (e.target as HTMLInputElement).value; if (/[\s,;]$/.test(v) || v.includes("\n")) commit(v); else setDraft(v); }}
             onPaste={(e) => { const t = e.clipboardData?.getData("text") ?? ""; if (/[\s,;]/.test(t.trim())) { e.preventDefault(); commit(`${draft} ${t}`); } }}
             onBlur={() => draft.trim() && commit()}
@@ -577,19 +577,19 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
           ))}
         </div>
       </fieldset>
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--sp-35)" }}>
         <Select label="Invite expires" value={days} options={EXPIRY} onChange={setDays} />
       </div>
       <div>
         <div class="lbl">Workspaces</div>
         {wsRes.loading && !wsRes.data ? <div class="muted" style={{ fontSize: 12.5 }}>Loading workspaces…</div> : wsRes.error ? <div class="hint" style={{ color: "var(--danger-ink)" }}>{plainReason(wsRes.error)}</div> : wsList.length === 0 ? <div class="muted" style={{ fontSize: 12.5 }}>No workspaces yet. They join the organisation only.</div> : (
-          <div style={{ display: "flex", flexWrap: "wrap", gap: "8px 18px" }}>{wsList.map((w) => <Checkbox key={w.id} checked={wsIds.includes(bare(w.id))} label={w.name} onChange={(on) => setWsIds(on ? [...wsIds, bare(w.id)] : wsIds.filter((x) => x !== bare(w.id)))} />)}</div>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2) 18px" }}>{wsList.map((w) => <Checkbox key={w.id} checked={wsIds.includes(bare(w.id))} label={w.name} onChange={(on) => setWsIds(on ? [...wsIds, bare(w.id)] : wsIds.filter((x) => x !== bare(w.id)))} />)}</div>
         )}
       </div>
       {offered.length > 0 && (
         <div>
           <div class="lbl">Projects</div>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: "8px 18px" }}>{offered.map((p) => <Checkbox key={p.id} checked={chosen.includes(p.id)} label={p.name} sub={wsIds.length > 1 ? p.ws : undefined} onChange={(on) => setProjectIds(on ? [...chosen, p.id] : chosen.filter((x) => x !== p.id))} />)}</div>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2) 18px" }}>{offered.map((p) => <Checkbox key={p.id} checked={chosen.includes(p.id)} label={p.name} sub={wsIds.length > 1 ? p.ws : undefined} onChange={(on) => setProjectIds(on ? [...chosen, p.id] : chosen.filter((x) => x !== p.id))} />)}</div>
           <div class="hint">They join the projects you tick as a member when they accept.</div>
         </div>
       )}

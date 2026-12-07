@@ -28,7 +28,7 @@ export function PacketHistory({ account, project, lineage, opened, onOpen, onRev
             {page.revisions.map((revision, index) => {
               const current = revision.snapshotId === opened;
               return (
-                <li class="portal-row" key={revision.snapshotId} style={{ padding: "4px 0" }}>
+                <li class="portal-row" key={revision.snapshotId} style={{ padding: "var(--sp-1) 0" }}>
                   <div style={{ flex: 1 }}>
                     <b aria-current={current && revision.readable ? "true" : undefined}>Revision {revision.revision}</b>
                     <div class="muted">{[before === undefined && index === 0 ? "Most recent" : "", fmtTime(revision.publishedAt)].filter(Boolean).join(" · ")}</div>
@@ -48,7 +48,7 @@ export function PacketHistory({ account, project, lineage, opened, onOpen, onRev
       {compare && <PacketComparison key={JSON.stringify([account, project, lineage.packetId, lineage.revision, opened, compare.snapshotId])}
         account={account} project={project} packetId={lineage.packetId}
         first={{ snapshotId: opened, revision: lineage.revision }} second={compare} onClose={() => setCompare(undefined)} />}
-      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+      <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
         {onRevise && before === undefined && !res.loading && !res.error
           && page?.revisions[0]?.snapshotId === opened && page.revisions[0].readable
           && <Button onClick={onRevise}>Revise this packet</Button>}
@@ -134,7 +134,7 @@ function PacketComparison({ account, project, packetId, first, second, onClose }
   }, [expiry, res.reload]);
   const expired = expiry && expiry.at <= Date.now() ? expiry.revision : undefined;
   const result = res.loading || res.error || expired !== undefined ? undefined : res.data;
-  return <section aria-label="Packet revision comparison" style={{ padding: "8px 0" }}>
+  return <section aria-label="Packet revision comparison" style={{ padding: "var(--sp-2) 0" }}>
     <h3>Revision {before.revision} compared with revision {after.revision}</h3>
     <Button size="sm" kind="ghost" onClick={onClose}>Close comparison</Button>
     <Button size="sm" kind="ghost" disabled={res.loading} onClick={() => void res.reload()}>Recheck access</Button>
@@ -175,12 +175,12 @@ function ChangedEntries({ label, revision, rows }: {
   if (!rows.length) return null;
   return <><h4>{label}</h4><ul aria-label={label}>{rows.map(({ entry, position, ambiguous }) => {
     const available = (["note", "excerpt", "evidence", "capturedAt", "by"] as const).filter((key) => entry[key] !== null);
-    return <li key={position} style={{ marginBottom: 8 }}><b>{entry.title}</b> · position {position}
+    return <li key={position} style={{ marginBottom: "var(--sp-2)" }}><b>{entry.title}</b> · position {position}
       <div class="muted" style={{ overflowWrap: "anywhere" }}>{entry.url}</div>
       {ambiguous && <p>Same address appears more than once. Mini did not assume a match.</p>}
       {available.length > 0 && <details>
         <summary>Show saved evidence from revision {revision}, entry {position}</summary>
-        <dl style={{ margin: "4px 0", overflowWrap: "anywhere", whiteSpace: "pre-wrap" }}>
+        <dl style={{ margin: "var(--sp-1) 0", overflowWrap: "anywhere", whiteSpace: "pre-wrap" }}>
           {available.map((key) => <div key={key}><dt><b>{fieldLabel[key]}</b></dt><dd>{entryValue(entry, key)}</dd></div>)}
         </dl>
       </details>}

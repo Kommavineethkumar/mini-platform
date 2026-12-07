@@ -66,7 +66,7 @@ export function Diagnostics(props: PageProps) {
       </SettingGroup>
       <WidgetCosts />
       <SettingGroup id="logs" title="Logs" sub="For when something goes wrong and you want to send support what Mini wrote down.">
-        <div style={{ padding: "4px 0 6px" }}><LogActions /></div>
+        <div style={{ padding: "var(--sp-1) 0 var(--sp-15)" }}><LogActions /></div>
         <VerboseLogs />
       </SettingGroup>
       {flow && <InstallFlow target={flow} tree={tree.data} toast={props.toast} onClose={() => setFlow(undefined)} onDone={() => { setFlow(undefined); catalog.reload(); }} />}

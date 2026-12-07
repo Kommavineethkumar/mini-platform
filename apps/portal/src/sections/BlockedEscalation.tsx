@@ -29,11 +29,11 @@ function ScopedBlockedJobs({ account, meId, org, routedToMe, workOrderId }: {
   const now = useNow();
   const res = useResource(() => blockedDecisions(account, org, { routedToMe, workOrderId }), [], false, ["tasks"]);
   return (
-    <section aria-labelledby="blocked-jobs-h" style={{ marginBottom: 16 }}>
-      <h2 id="blocked-jobs-h" style={{ fontSize: 15, margin: "0 0 8px" }}>Blocked jobs</h2>
+    <section aria-labelledby="blocked-jobs-h" style={{ marginBottom: "var(--sp-4)" }}>
+      <h2 id="blocked-jobs-h" style={{ fontSize: "var(--fs-lead)", margin: "0 0 var(--sp-2)" }}>Blocked jobs</h2>
       <Async res={res} rows={2} isEmpty={(l) => l.length === 0} empty={<p class="muted">No decisions are waiting on a deadline.</p>}>
         {(list) => (
-          <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 10 }}>
+          <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
             {sortDecisions(list).map((d) => (
               <li key={d.id}>
                 <DecisionCard d={d} account={account} meId={meId} now={now} onChanged={() => void res.reload()} />
@@ -63,8 +63,8 @@ function DecisionCard({ d, account, meId, now, onChanged }: { d: EscDecision; ac
     });
   const owners = d.owners;
   return (
-    <article aria-label={`${d.decisionRef}: ${ESC_STATUS_LABEL[status]}`} style={{ border: "1px solid var(--hair)", borderRadius: 10, padding: 12, display: "flex", flexDirection: "column", gap: 6 }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+    <article aria-label={`${d.decisionRef}: ${ESC_STATUS_LABEL[status]}`} style={{ border: "1px solid var(--hair)", borderRadius: "var(--r-lg)", padding: "var(--sp-3)", display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap" }}>
         <b>{d.decisionRef}</b>
         <Pill kind={KIND[status]} dot>{ESC_STATUS_LABEL[status]}</Pill>
         <span class="muted" style={{ fontSize: 12.5 }}>{d.requesterTeam.name} → {d.deciderTeam.name}</span>
@@ -87,7 +87,7 @@ function DecisionCard({ d, account, meId, now, onChanged }: { d: EscDecision; ac
         </p>
       )}
       {(can.acknowledge || can.resolve) && (
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
           {can.acknowledge && (
             <Button size="sm" disabled={busy} onClick={() => void act(() => acknowledgeDecision(account, d.id))}>Acknowledge</Button>
           )}

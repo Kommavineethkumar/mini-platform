@@ -54,10 +54,10 @@ export function Notifications(props: PageProps) {
           sub={info?.dndMirror ? `On: only urgent things come through${info.miniDnd ? " (Do Not Disturb is on now)" : ""}.` : "Off: Mini's Do Not Disturb leaves notifications alone."}
           help={info?.dndMirror ? "While Mini's Do Not Disturb is on, only urgent things come through. Your computer's own Do Not Disturb is always respected." : "Mini's Do Not Disturb does not hold back notifications. Your computer's own Do Not Disturb still does."}
           control={<Toggle label="Follow Do Not Disturb" on={!!info?.dndMirror} disabled={!info || off || act.busy} onChange={(on) => void save(patchFor(DND_MIRROR_KEY, on))} />} />
-        {line && <div style={{ padding: "10px 0 6px", fontSize: textPx(12.5), color: line.tone === "warn" ? "var(--danger, #c0392b)" : undefined }} class={line.tone === "muted" ? "muted" : undefined}>{line.text}</div>}
-        <div class="muted" style={{ padding: "6px 0 14px", fontSize: textPx(12.5) }}>{WHAT_IS_SENT}</div>
+        {line && <div style={{ padding: "var(--sp-25) 0 var(--sp-15)", fontSize: textPx(12.5), color: line.tone === "warn" ? "var(--danger, #c0392b)" : undefined }} class={line.tone === "muted" ? "muted" : undefined}>{line.text}</div>}
+        <div class="muted" style={{ padding: "var(--sp-15) 0 var(--sp-35)", fontSize: textPx(12.5) }}>{WHAT_IS_SENT}</div>
         {info?.supported && info.enabled && (
-          <div style={{ padding: "0 0 14px" }}><Button onClick={() => void test()} disabled={act.busy}>Send a test notification</Button></div>
+          <div style={{ padding: "0 0 var(--sp-35)" }}><Button onClick={() => void test()} disabled={act.busy}>Send a test notification</Button></div>
         )}
       </SettingGroup>
       {info?.supported && rows.length > 0 && (
@@ -66,7 +66,7 @@ export function Notifications(props: PageProps) {
             <Setting key={r.appId} title={r.name}
               sub={r.enabled ? (r.details ? "Notifies, with details" : "Notifies, short line only") : "Off"}
               control={
-                <div style={{ display: "flex", gap: 14, alignItems: "center" }}>
+                <div style={{ display: "flex", gap: "var(--sp-35)", alignItems: "center" }}>
                   <Toggle label={`Details for ${r.name}`} on={r.details} disabled={!r.enabled || !!info.detailsLocked || act.busy} onChange={(on) => void save({ [APPS_KEY]: appsPatch(info.apps, r.appId, { details: on }) })} />
                   <Toggle label={`Notifications from ${r.name}`} on={r.enabled} disabled={act.busy} onChange={(on) => void save({ [APPS_KEY]: appsPatch(info.apps, r.appId, { enabled: on }) })} />
                 </div>

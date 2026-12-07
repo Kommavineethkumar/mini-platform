@@ -237,7 +237,7 @@ function Health({ account }: { account: string }) {
       {error && <div role="alert">{error}</div>}
       {!report && loading && <LoadingRows rows={4} />}
       {report && <Table rows={report.components} columns={[
-        { key: "c", title: "Service", render: (c: api.HealthComponent) => <><b style={{ fontWeight: 600 }}>{c.label}</b><div class="muted">{c.affectedWorkflow}</div></> },
+        { key: "c", title: "Service", render: (c: api.HealthComponent) => <><b style={{ fontWeight: "var(--fw-semibold)" }}>{c.label}</b><div class="muted">{c.affectedWorkflow}</div></> },
         { key: "s", title: "State", width: 110, render: (c: api.HealthComponent) => stale
           ? <Pill kind="warn" dot>stale report</Pill> : <Pill kind={HEALTH_KIND[c.status]} dot>{c.status}</Pill> },
         { key: "o", title: "Observed", width: 150, render: (c: api.HealthComponent) => <span class="muted">{c.observedAt ? fmtTime(c.observedAt) : "never observed"}</span> },
@@ -304,8 +304,8 @@ function OperatorServer({ session: s }: { session: Session }) {
         {(d) => {
           const tiles = Object.entries(d).filter(([, v]) => typeof v === "number" || typeof v === "string");
           return tiles.length ? (
-            <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
-              {tiles.map(([k, v]) => <Card key={k} style={{ flex: "1 1 160px", minWidth: 160, padding: 16 }}><Stat n={typeof v === "number" ? fmtValue(k, v) : String(v)} label={pretty(k)} /></Card>)}
+            <div style={{ display: "flex", gap: "var(--sp-3)", flexWrap: "wrap" }}>
+              {tiles.map(([k, v]) => <Card key={k} style={{ flex: "1 1 160px", minWidth: 160, padding: "var(--sp-4)" }}><Stat n={typeof v === "number" ? fmtValue(k, v) : String(v)} label={pretty(k)} /></Card>)}
             </div>
           ) : <EmptyState icon="server" title="No statistics reported" />;
         }}
@@ -314,7 +314,7 @@ function OperatorServer({ session: s }: { session: Session }) {
       <Async res={orgs} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="org" title="No organisations" sub="Organisations created on this portal appear here." />}>
         {(rows) => (
           <Table rows={rows} columns={[
-            { key: "n", title: "Organisation", render: (o: any) => <b style={{ fontWeight: 600 }}>{o.name}</b> },
+            { key: "n", title: "Organisation", render: (o: any) => <b style={{ fontWeight: "var(--fw-semibold)" }}>{o.name}</b> },
             { key: "s", title: "Short name", render: (o: any) => <span class="mono">{o.slug}</span> },
             { key: "m", title: "Members", width: 100, render: (o: any) => o.memberCount ?? o.members ?? "—" },
             { key: "c", title: "Created", width: 130, render: (o: any) => <span class="muted">{o.createdAt ? fmtDate(o.createdAt) : ""}</span> },

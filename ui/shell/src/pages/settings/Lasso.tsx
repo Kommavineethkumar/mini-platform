@@ -32,7 +32,7 @@ export function LassoSettings(_props: PageProps) {
 
       <SettingGroup id="lasso-shortcuts" title="Shortcuts" sub="They show in this order. A built-in can be edited, switched off or removed.">
         {p.actions.length === 0 ? (
-          <div style={{ padding: "8px 0 14px" }}><Empty icon="wand" title="No shortcuts" sub="Add one, or bring the built-in ones back." /></div>
+          <div style={{ padding: "var(--sp-2) 0 var(--sp-35)" }}><Empty icon="wand" title="No shortcuts" sub="Add one, or bring the built-in ones back." /></div>
         ) : p.actions.map((a, i) => {
           const scope = scopeSummary(a, appName);
           return (
@@ -50,7 +50,7 @@ export function LassoSettings(_props: PageProps) {
             </div>
           );
         })}
-        <div class="set-row" style={{ gap: 8 }}>
+        <div class="set-row" style={{ gap: "var(--sp-2)" }}>
           <Button icon="plus" onClick={() => setEdit({ draft: newAction(p.actions), isNew: true })}>Add shortcut</Button>
           <Button disabled={!missing} onClick={() => save(restoreBuiltins(p))}>Restore built-in shortcuts</Button>
         </div>
@@ -103,14 +103,14 @@ function ShortcutDialog({ start, isNew, onClose, onSave }: { start: LassoAction;
       <Field label="Name" value={d.label} error={labelErr ?? undefined} autoFocus onInput={(v) => setD({ ...d, label: v })} placeholder="Summarize" />
 
       <fieldset style={{ ...block, border: 0, padding: 0, minWidth: 0 }}>
-        <legend style={{ fontWeight: 500, padding: 0 }}>Icon</legend>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+        <legend style={{ fontWeight: "var(--fw-medium)", padding: 0 }}>Icon</legend>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-1)" }}>
           {LASSO_ICONS.map((n) => <IconButton key={n} icon={n} label={`Icon ${n}`} pressed={d.icon === n} active={d.icon === n} onClick={() => setD({ ...d, icon: n })} />)}
         </div>
       </fieldset>
 
       <div style={block}>
-        <div style={{ fontWeight: 500 }}>Works on</div>
+        <div style={{ fontWeight: "var(--fw-medium)" }}>Works on</div>
         <Segmented label="Works on" items={ON_OPTIONS} value={d.on} onChange={(v) => setD({ ...d, on: v })} />
       </div>
 
@@ -124,7 +124,7 @@ function ShortcutDialog({ start, isNew, onClose, onSave }: { start: LassoAction;
             ? <TextArea label="What to ask" value={run.template} rows={4} maxLength={4000} onInput={(v) => setRun({ ...run, template: v })} />
             : <Field label="Link" value={run.template} mono onInput={(v) => setRun({ ...run, template: v })} placeholder="https://example.com/?q={text}" />}
           <div style={sub}>The selection and its page fill these in:</div>
-          <div style={{ display: "flex", gap: 4, flexWrap: "wrap" }}>
+          <div style={{ display: "flex", gap: "var(--sp-1)", flexWrap: "wrap" }}>
             {PLACEHOLDERS.map((t) => <Button key={t} size="sm" label={`Insert ${t}`} onClick={() => pick(t)}>{t}</Button>)}
           </div>
           {preview !== null && <div style={sub}>With a sample selection: <span class="mono">{preview.length > 160 ? `${preview.slice(0, 159)}…` : preview}</span></div>}
@@ -136,7 +136,7 @@ function ShortcutDialog({ start, isNew, onClose, onSave }: { start: LassoAction;
         </div>
       )}
 
-      {run.kind === "copy" && <div style={{ ...sub, marginTop: 8 }}>Copies the selection. Nothing else to set.</div>}
+      {run.kind === "copy" && <div style={{ ...sub, marginTop: "var(--sp-2)" }}>Copies the selection. Nothing else to set.</div>}
 
       {run.kind === "intent" && (() => {
         const handlers = handlersFor(apps.value, run.intent);
@@ -168,13 +168,13 @@ function ShortcutDialog({ start, isNew, onClose, onSave }: { start: LassoAction;
           </div>
         );
       })()}
-      {runErr && <div role="alert" style={{ color: "var(--danger)", fontSize: "var(--fs-sm)", marginTop: 8 }}>{runErr}</div>}
+      {runErr && <div role="alert" style={{ color: "var(--danger)", fontSize: "var(--fs-sm)", marginTop: "var(--sp-2)" }}>{runErr}</div>}
 
       <div style={block}>
         <Select label="Show in" value={mode} onChange={(m) => { setMode(m); setScope(m); }}
           options={[{ value: "all", label: "Everywhere" }, { value: "apps", label: "Only these apps" }, { value: "urls", label: "Only on these sites" }, { value: "both", label: "These apps or these sites" }]} />
         {(mode === "apps" || mode === "both") && (
-          <fieldset style={{ display: "flex", flexDirection: "column", gap: 2, maxHeight: 160, overflowY: "auto", border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+          <fieldset style={{ display: "flex", flexDirection: "column", gap: "var(--sp-05)", maxHeight: 160, overflowY: "auto", border: 0, padding: 0, margin: 0, minWidth: 0 }}>
             <legend class="sr-only">Apps</legend>
             {installed.map((a) => (
               <Checkbox key={a.id} label={a.manifest.name} checked={!!d.scope?.apps?.includes(a.id)}

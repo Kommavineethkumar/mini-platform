@@ -47,7 +47,7 @@ export function SsoSection({ editable }: { editable: boolean }) {
       <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>People sign in with your identity provider, such as Okta, Entra ID or Google Workspace.</div>
       {!editable && <Note icon="lock">Only owners and admins can change single sign-on.</Note>}
       {cfg?.redirectUri && (
-        <KV keyWidth={130} rows={[["Redirect URL", <span style={{ display: "inline-flex", gap: 6, alignItems: "center", minWidth: 0, flexWrap: "wrap" }}><span class="mono ell" style={{ fontSize: "var(--fs-sm)" }}>{cfg.redirectUri}</span><CopyButton text={cfg.redirectUri} /></span>]]} />
+        <KV keyWidth={130} rows={[["Redirect URL", <span style={{ display: "inline-flex", gap: "var(--sp-15)", alignItems: "center", minWidth: 0, flexWrap: "wrap" }}><span class="mono ell" style={{ fontSize: "var(--fs-sm)" }}>{cfg.redirectUri}</span><CopyButton text={cfg.redirectUri} /></span>]]} />
       )}
       <div class="portal-formgrid">
         <Field label="Issuer URL" value={d.issuer} disabled={!editable} onInput={(v) => set("issuer", v)} placeholder="https://login.example.com" error={show ? errors.issuer : undefined} />
@@ -64,7 +64,7 @@ export function SsoSection({ editable }: { editable: boolean }) {
         <SettingRow title="Use single sign-on" sub="Members see Sign in with your organisation on the portal." control={<Toggle on={d.enabled} disabled={!editable} onChange={(v) => set("enabled", v)} label="Use single sign-on" />} />
       </div>
       {editable && (
-        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+        <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", flexWrap: "wrap" }}>
           <Button kind="primary" disabled={busy || !dirty} onClick={save}>Save single sign-on</Button>
           {dirty && <Button kind="ghost" onClick={() => { setD(ssoDraft(cfg)); setShow(false); }}>Discard changes</Button>}
           {cfg?.updatedAt ? <span class="muted" style={{ fontSize: "var(--fs-meta)" }}>Changed {ago(cfg.updatedAt)}</span> : null}
@@ -121,7 +121,7 @@ export function WebhooksSection({ editable }: { editable: boolean }) {
                 </div>
                 {w.failing && <Pill kind="danger" dot>Failing</Pill>}
                 {editable && (
-                  <span style={{ display: "inline-flex", gap: 4 }}>
+                  <span style={{ display: "inline-flex", gap: "var(--sp-1)" }}>
                     <Button size="sm" disabled={testing === w.id} onClick={() => void test(w)}>{testing === w.id ? "Sending…" : "Send test event"}</Button>
                     <IconButton icon="trash" label={`Remove webhook ${w.url}`} onClick={() => void remove(w)} />
                   </span>

@@ -6,7 +6,7 @@
   width: 100vw;
   height: calc(100 * var(--dvh));
   max-height: calc(100 * var(--dvh));
-  border-radius: 14px;
+  border-radius: var(--r-2xl);
   border: 1px solid var(--hair);
   background: color-mix(in srgb, var(--sheet) 88%, transparent);
   box-shadow: none;
@@ -31,8 +31,8 @@
 .pal-lock-banner {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 14px;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-35);
   background: var(--fill);
   border-bottom: 1px solid var(--hair);
   font-size: var(--fs-sm);
@@ -41,16 +41,16 @@
 
 .pal-extra-actions {
   display: flex;
-  gap: 8px;
-  padding: 8px 12px;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
   border-bottom: 1px solid var(--hair);
 }
 
 .pal-snippet-editor {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 12px;
+  gap: var(--sp-2);
+  padding: var(--sp-3);
   border-bottom: 1px solid var(--hair);
 }
 
@@ -66,7 +66,7 @@
   gap: 3px;
   width: 84px;
   height: 54px;
-  padding: 4px;
+  padding: var(--sp-1);
   border-radius: var(--r-md);
   border: 1px solid var(--hair);
   background: var(--fill);

@@ -71,7 +71,7 @@ function RolloutCard({ rollout: r, canManage, canReport, reload }: { rollout: ap
     <Pill kind={r.stage === "broad" ? "ok" : r.stage === "paused" ? "warn" : "neutral"}>{r.stage === "rolledBack" ? "Rolled back" : r.stage}</Pill>
     <p>Earlier version: {r.fromVersion || "None"}. {r.stage === "pilot" ? (r.readyToPromote ? "All pilots passed." : "Waiting for passing reports from all pilots.") : ""}</p>
     <h3>Pilot workspaces</h3>
-    {r.pilots.map((p) => <div key={p.workspaceId} style={{ marginBottom: 12 }}>
+    {r.pilots.map((p) => <div key={p.workspaceId} style={{ marginBottom: "var(--sp-3)" }}>
       <strong>{p.name || p.workspaceId}</strong>: {p.check ? (p.check.ok ? "Passed" : "Failed") : "No report"}
       {p.check && <> · {ago(p.check.at)} by {p.check.by}{p.check.note ? ` · ${p.check.note}` : ""}</>}
       {active && canReport && <div><Button size="sm" disabled={busy} onClick={() => report(p.workspaceId, true)}>Report pass</Button>{" "}<Button size="sm" disabled={busy} onClick={() => report(p.workspaceId, false)}>Report failure</Button></div>}
