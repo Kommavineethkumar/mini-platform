@@ -84,10 +84,34 @@ pub type Notify = Arc<dyn Fn(NativeNote) + Send + Sync>;
 /// Done callback of a snapshot: base64 PNG or an error message.
 type SnapDone = Box<dyn FnOnce(Result<String, String>) + 'static>;
 
+/// Use the snapshot path where AppKit's WebKit observation is incompatible with changing the shell view's class.
+fn window_occlusion_mode() -> Mode {
+    #[cfg(target_os = "macos")]
+    {
+        let version = objc2_foundation::NSProcessInfo::processInfo().operatingSystemVersion();
+        macos_occlusion_mode(version.majorVersion)
+    }
+    #[cfg(not(target_os = "macos"))]
+    Mode::Snapshot
+}
+
+#[cfg(target_os = "macos")]
+fn macos_occlusion_mode(major: isize) -> Mode {
+    if major >= 27 { Mode::Snapshot } else { Mode::Lift }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn macos_27_uses_the_snapshot_path_without_webview_class_swizzling() {
+    assert_eq!(macos_occlusion_mode(26), Mode::Lift);
+    assert_eq!(macos_occlusion_mode(27), Mode::Snapshot);
+    assert_eq!(macos_occlusion_mode(28), Mode::Snapshot);
+    let system = objc2_foundation::NSProcessInfo::processInfo().operatingSystemVersion();
+    assert_eq!(window_occlusion_mode(), macos_occlusion_mode(system.majorVersion));
+}
+
 /// Fixed identifiers of the persistent website data stores on macOS 14+ (older systems share the default store).
 #[cfg(target_os = "macos")]
-/// How windows put the shell's overlays above their pages: lifting the shell on macOS, snapshots elsewhere.
-const OCCLUSION_MODE: Mode = if cfg!(target_os = "macos") { Mode::Lift } else { Mode::Snapshot };
 const SHELL_STORE_ID: [u8; 16] = *b"mini.store.shell";
 #[cfg(target_os = "macos")]
 const PERSONAL_STORE_ID: [u8; 16] = *b"mini.store.perso";
@@ -942,7 +966,7 @@ impl Native {
         let mut windows = BTreeMap::new();
         windows.insert(
             MAIN_WINDOW.to_string(),
-            WinCtx { glass: Default::default(), main, layer, window, kind: WinKind::Main, occlusion: Occlusion::with_mode(OCCLUSION_MODE), viewport: Viewport::default(), full_width: None, binding, remembered: Remembered::new(environment), generation: Generation::default(), refused: HashSet::new() },
+            WinCtx { glass: Default::default(), main, layer, window, kind: WinKind::Main, occlusion: Occlusion::with_mode(window_occlusion_mode()), viewport: Viewport::default(), full_width: None, binding, remembered: Remembered::new(environment), generation: Generation::default(), refused: HashSet::new() },
         );
 
         let shared = Shared::new(profile, registry.clone(), sink.clone());
@@ -1595,7 +1619,7 @@ impl Native {
             state: geometry,
             dirty: false,
         };
-        self.windows.insert(id.clone(), WinCtx { glass: Default::default(), main, layer, window, kind: WinKind::Pop(pop), occlusion: Occlusion::with_mode(OCCLUSION_MODE), viewport: Viewport::default(), full_width: None, binding, remembered, generation: Generation::default(), refused: HashSet::new() });
+        self.windows.insert(id.clone(), WinCtx { glass: Default::default(), main, layer, window, kind: WinKind::Pop(pop), occlusion: Occlusion::with_mode(window_occlusion_mode()), viewport: Viewport::default(), full_width: None, binding, remembered, generation: Generation::default(), refused: HashSet::new() });
         // A new window opens in front.
         self.focused(&id);
         tracing::debug!(window = %id, app = %req.app_id, view = %req.view_id, "pop-out window opened");
@@ -3731,6 +3755,11 @@ impl Native {
         // While its window is occluded a new page starts hidden; it appears when the overlay closes.
         let shown = visible && !w.occlusion.hiding();
         let first = geometry::snap(w.viewport.to_window(bounds), window.scale_factor());
+        #[cfg(target_os = "macos")]
+        let container = crate::macos::ChildContainer::new(&window, first, shown)
+            .ok_or_else(|| MiniError::internal("Could not find the native page container."))?;
+        #[cfg(target_os = "macos")]
+        let first = Bounds { x: 0.0, y: 0.0, ..first };
         // The builder borrows `self.contexts` (Linux); everything else is a clone or a disjoint field.
         let builder = builder_for(&mut self.contexts, store)
             .with_url(url)
@@ -3813,7 +3842,9 @@ impl Native {
             .with_initialization_script_for_main_only(hooks, false)
             .with_ipc_handler(move |req| on_hook(req.body()));
 
-        #[cfg(any(target_os = "macos", windows))]
+        #[cfg(target_os = "macos")]
+        let view = builder.build_as_child(&container);
+        #[cfg(windows)]
         let view = builder.build_as_child(&*window);
         #[cfg(target_os = "linux")]
         let view = build_overlay_child(builder, &layer, id, first, shown);
@@ -3829,7 +3860,7 @@ impl Native {
             crate::macos::configure_browser_page(&view.webview(), SAFARI_USER_AGENT);
         }
         #[cfg(target_os = "macos")]
-        let container = crate::macos::ChildContainer::attach(&view.webview(), shown);
+        container.fit(&view.webview());
         // Prompts, permissions, logins, file choosers and the network log; then the cookie policy.
         #[allow(clippy::let_unit_value)]
         let auto = attach_automation(&view, &shared, id);

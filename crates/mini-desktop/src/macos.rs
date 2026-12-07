@@ -732,10 +732,14 @@ pub fn configure_browser_page(wk: &WKWebView, user_agent: &str) {
 pub struct ChildContainer(Retained<NSView>);
 
 impl ChildContainer {
-    pub fn attach(wk: &WKWebView, shown: bool) -> Self {
-        let mtm = MainThreadMarker::from(wk);
-        let container = NSView::initWithFrame(NSView::alloc(mtm), wk.frame());
-        // `setClipsToBounds:` is available on newer AppKit; layer masking covers older systems.
+    /// Mount the clipping view first and give Wry this handle as its parent. A live WKWebView
+    /// must not be removed from one parent just to be mounted in another: AppKit observes that change.
+    pub fn new(window: &Window, bounds: Bounds, shown: bool) -> Option<Self> {
+        let mtm = MainThreadMarker::new()?;
+        let parent = ns_window(window)?.contentView()?;
+        let (x, y, w, h) = appkit_frame(bounds, parent.bounds().size.height, parent.isFlipped());
+        let container = NSView::initWithFrame(NSView::alloc(mtm), NSRect::new(NSPoint::new(x, y), NSSize::new(w, h)));
+        // SAFETY: these are AppKit view/layer setters on the main thread; the newer clipping selector is checked.
         unsafe {
             if container.respondsToSelector(sel!(setClipsToBounds:)) {
                 let _: () = msg_send![&*container, setClipsToBounds: true];
@@ -745,21 +749,17 @@ impl ChildContainer {
             if let Some(layer) = layer {
                 let _: () = msg_send![&*layer, setMasksToBounds: true];
             }
-            container.setIdentifier(Some(ns_string!(crate::lift::PAGE_ID)));
-            let parent = wk.superview();
-            if let Some(parent) = &parent {
-                parent.addSubview(&container);
-            }
-            wk.removeFromSuperview();
-            container.addSubview(wk);
-            // Added on top: back under the shell if it is lifted over an open overlay right now.
-            if let Some(parent) = &parent {
-                crate::lift::restack_parent(parent);
-            }
         }
-        wk.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable);
+        container.setIdentifier(Some(ns_string!(crate::lift::PAGE_ID)));
         container.setHidden(!shown);
-        Self(container)
+        parent.addSubview(&container);
+        // Added on top: back under the shell if it is lifted over an open overlay right now.
+        crate::lift::restack_parent(&parent);
+        Some(Self(container))
+    }
+
+    pub fn fit(&self, wk: &WKWebView) {
+        wk.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable);
     }
 
     /// Resize the parent only while WebKit owns a split layout inside it.
@@ -774,6 +774,15 @@ impl ChildContainer {
 
     pub fn set_visible(&self, visible: bool) {
         self.0.setHidden(!visible);
+    }
+}
+
+impl wry::raw_window_handle::HasWindowHandle for ChildContainer {
+    fn window_handle(&self) -> Result<wry::raw_window_handle::WindowHandle<'_>, wry::raw_window_handle::HandleError> {
+        use wry::raw_window_handle::{AppKitWindowHandle, RawWindowHandle, WindowHandle};
+        let view = std::ptr::NonNull::from(&*self.0).cast();
+        // SAFETY: the handle borrows self, which retains the NSView on the main thread.
+        Ok(unsafe { WindowHandle::borrow_raw(RawWindowHandle::AppKit(AppKitWindowHandle::new(view))) })
     }
 }
 
