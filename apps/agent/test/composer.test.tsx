@@ -138,6 +138,12 @@ describe("hero starters go through the composer's own submission", () => {
   };
   const click = async (slug: string) => { await act(async () => { chip(slug).click(); await Promise.resolve(); }); };
 
+  it("opts Agent’s prompt field out of native autocorrection", async () => {
+    await show(setup());
+    const field = root.querySelector("#ag-input");
+    expect(field?.getAttribute("autocorrect")).toBe("off");
+  });
+
   it("sends a starter with Ensemble, turns Ensemble off after, and leaves an unsent draft alone", async () => {
     const t = setup({ ensemble: true });
     await show(t);

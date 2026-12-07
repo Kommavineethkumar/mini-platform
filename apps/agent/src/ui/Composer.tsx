@@ -934,6 +934,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
           <label class="visually-hidden" for="ag-input">{to ? `Message ${to}` : "Message the agent"}</label>
           <textarea
             id="ag-input"
+            autoCorrect="off"
             ref={ta}
             rows={1}
             value={text}
