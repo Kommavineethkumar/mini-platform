@@ -3756,7 +3756,7 @@ impl Native {
         let shown = visible && !w.occlusion.hiding();
         let first = geometry::snap(w.viewport.to_window(bounds), window.scale_factor());
         #[cfg(target_os = "macos")]
-        let container = crate::macos::ChildContainer::new(&window, first, shown)
+        let container = crate::macos::mount_page_container(&window, first, shown)
             .ok_or_else(|| MiniError::internal("Could not find the native page container."))?;
         #[cfg(target_os = "macos")]
         let first = Bounds { x: 0.0, y: 0.0, ..first };

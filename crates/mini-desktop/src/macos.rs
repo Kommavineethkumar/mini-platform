@@ -556,7 +556,7 @@ pub fn clear_pasteboard() {
 
 // ---------------------------------------------------------------- window chrome, page frames, snapshots
 
-use crate::geometry::{self, appkit_frame, from_appkit_frame};
+use crate::geometry::{self, from_appkit_frame};
 use crate::ipc::Appearance;
 use crate::ops::Bounds;
 use objc2_app_kit::{
@@ -728,68 +728,17 @@ pub fn configure_browser_page(wk: &WKWebView, user_agent: &str) {
     }
 }
 
-/// Each page owns a clipped sibling space for WebKit's docked inspector.
-pub struct ChildContainer(Retained<NSView>);
+#[path = "macos/page_container.rs"]
+mod page_container;
+pub use page_container::ChildContainer;
 
-impl ChildContainer {
-    /// Mount the clipping view first and give Wry this handle as its parent. A live WKWebView
-    /// must not be removed from one parent just to be mounted in another: AppKit observes that change.
-    pub fn new(window: &Window, bounds: Bounds, shown: bool) -> Option<Self> {
-        let mtm = MainThreadMarker::new()?;
-        let parent = ns_window(window)?.contentView()?;
-        let (x, y, w, h) = appkit_frame(bounds, parent.bounds().size.height, parent.isFlipped());
-        let container = NSView::initWithFrame(NSView::alloc(mtm), NSRect::new(NSPoint::new(x, y), NSSize::new(w, h)));
-        // SAFETY: these are AppKit view/layer setters on the main thread; the newer clipping selector is checked.
-        unsafe {
-            if container.respondsToSelector(sel!(setClipsToBounds:)) {
-                let _: () = msg_send![&*container, setClipsToBounds: true];
-            }
-            container.setWantsLayer(true);
-            let layer: Option<Retained<AnyObject>> = msg_send![&*container, layer];
-            if let Some(layer) = layer {
-                let _: () = msg_send![&*layer, setMasksToBounds: true];
-            }
-        }
-        container.setIdentifier(Some(ns_string!(crate::lift::PAGE_ID)));
-        container.setHidden(!shown);
-        parent.addSubview(&container);
-        // Added on top: back under the shell if it is lifted over an open overlay right now.
-        crate::lift::restack_parent(&parent);
-        Some(Self(container))
-    }
-
-    pub fn fit(&self, wk: &WKWebView) {
-        wk.setAutoresizingMask(NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable);
-    }
-
-    /// Resize the parent only while WebKit owns a split layout inside it.
-    pub fn place(&self, wk: &WKWebView, b: Bounds) {
-        let Some(parent) = (unsafe { self.0.superview() }) else { return };
-        let (x, y, w, h) = appkit_frame(b, parent.bounds().size.height, parent.isFlipped());
-        self.0.setFrame(NSRect::new(NSPoint::new(x, y), NSSize::new(w, h)));
-        if self.0.subviews().count() == 1 {
-            wk.setFrame(NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(w, h)));
-        }
-    }
-
-    pub fn set_visible(&self, visible: bool) {
-        self.0.setHidden(!visible);
-    }
-}
-
-impl wry::raw_window_handle::HasWindowHandle for ChildContainer {
-    fn window_handle(&self) -> Result<wry::raw_window_handle::WindowHandle<'_>, wry::raw_window_handle::HandleError> {
-        use wry::raw_window_handle::{AppKitWindowHandle, RawWindowHandle, WindowHandle};
-        let view = std::ptr::NonNull::from(&*self.0).cast();
-        // SAFETY: the handle borrows self, which retains the NSView on the main thread.
-        Ok(unsafe { WindowHandle::borrow_raw(RawWindowHandle::AppKit(AppKitWindowHandle::new(view))) })
-    }
-}
-
-impl Drop for ChildContainer {
-    fn drop(&mut self) {
-        self.0.removeFromSuperview();
-    }
+pub fn mount_page_container(window: &Window, bounds: Bounds, shown: bool) -> Option<ChildContainer> {
+    MainThreadMarker::new()?;
+    let parent = ns_window(window)?.contentView()?;
+    let container = ChildContainer::new(&parent, bounds, shown, ns_string!(crate::lift::PAGE_ID));
+    // Added on top: back under the shell if it is lifted over an open overlay right now.
+    crate::lift::restack_parent(&parent);
+    Some(container)
 }
 
 /// Is the keyboard responder inside this page (including its internal content view)?
