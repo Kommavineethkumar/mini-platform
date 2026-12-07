@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 62 Chrome on demand</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* Chrome on demand (hub: shell.html#chrome-on-demand). The real band (.topband, height from --band-h on .shell in
+   ui/shell/src/styles.css) settles to a 6 px seam by changing --band-h; its controls only stop painting (they stay in the
+   accessibility tree). The grip and the caption corner tab are kit icon buttons on the --side surface. */
+@media (prefers-reduced-motion: no-preference) { .shell .topband, .shell .main { transition: height var(--dur-base) var(--ease), top var(--dur-base) var(--ease); } .shell .topband > * { transition: opacity var(--dur-fast) var(--ease); } }
+.shell.settled { --band-h: 6px; }
+.shell.settled .topband { overflow: hidden; padding-top: 0; padding-bottom: 0; }
+.shell.settled .topband > * { opacity: 0; pointer-events: none; }
+.cd-grip { position: absolute; z-index: 8; top: 0; left: calc(var(--sbw) + (100% - var(--sbw)) / 2); transform: translateX(-50%); width: 56px; height: 14px; border: 0; border-radius: 0 0 8px 8px; background: var(--side); color: var(--muted); display: none; align-items: center; justify-content: center; cursor: pointer; touch-action: none; }
+.cd-grip::before { content: ""; width: 26px; height: 3px; border-radius: 2px; background: var(--line); }
+.cd-grip:hover::before, .cd-grip:focus-visible::before { background: var(--sys-accent); }
+.shell.settled .cd-grip { display: flex; }
+.cd-caps { display: flex; align-items: center; gap: 0; }
+.cd-caps .ib { width: 40px; border-radius: 0; }
+.cd-corner { position: absolute; z-index: 8; top: 0; right: 0; height: 32px; padding: 0 2px 0 6px; background: var(--side); border-radius: 0 0 0 10px; box-shadow: -1px 1px 0 var(--hair); display: none; align-items: center; }
+.shell.settled .cd-corner[data-show="1"] { display: flex; }
+.cd-hot { position: absolute; z-index: 7; top: 0; height: 6px; left: var(--sbw); right: 0; }
+.cd-bar { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 25; display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 12px; background: var(--sheet); border-radius: var(--r-xl); box-shadow: var(--pop-shadow); font-size: var(--fs-sm); color: var(--muted); }
+.cd-bar .mini-seg button[aria-pressed="true"] { background: var(--raised); box-shadow: var(--pill-shadow); color: var(--ink); }
+.cd-meter { width: 80px; height: 4px; border-radius: 2px; background: var(--fill2); overflow: hidden; }
+.cd-meter i { display: block; height: 100%; width: 0; background: var(--sys-accent); }
+.notes .ed-ta { flex: 1; min-height: 0; width: 100%; border: 0; outline: 0; resize: none; padding: 24px max(28px, calc((100% - 720px) / 2)) 40px; font: 14.5px/1.7 var(--font); background: transparent; color: var(--ink); }
+.cd-word { font-size: calc(11.5px * var(--text-scale)); color: var(--muted); white-space: nowrap; }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+  const RULES = { never: "Never", type8: "After 8 s of typing", read30: "After 30 s of reading" };
+  const rule = { 0: "type8", 1: "read30" };
+  let os = "mac", f, settled = false, typed = 0, scrolled = 0, lastPane = 0;
+  const noteText = "Chapter 3: The estuary in September\n\nThe rain came on the ninth. By the eleventh the upstream sites read half their August salinity, and the boats stayed in.\n\n";
+  const webHtml = `<div class="mk-app"><div class="mk-web" id="cd-web" role="document" aria-label="Web page: Reading the tide"><div class="w-nav"><b>Field Notes</b><span>Essays</span></div><article><div class="w-kicker">Essay</div><h1>Reading the tide</h1><div class="w-by">Harbour Survey Group · 14 min read</div>${Array.from({ length: 14 }, (_, i) => `<p>${["The estuary breathes twice a day, and every sample is a guess about which breath you caught.", "Salt water slides in under the fresh like a wedge; the boundary moves a mile with each tide.", "After heavy rain the wedge retreats, and the upstream sites read like a river for a week.", "We learned to sample on the same hour of the tide, not the same hour of the clock."][i % 4]}</p>`).join("")}</article></div></div>`;
+  const notesHtml = `<div class="mk-app"><div class="notes mini-root in-shell" style="display:flex;flex-direction:column;height:100%"><label for="cd-ta" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Note text</label><textarea id="cd-ta" class="ed-ta">${esc(noteText)}</textarea><div class="foot" role="status">Saved</div></div></div>`;
+  const ruleBtn = (i) => `<button type="button" class="btn sm ghost" data-rule="${i}" aria-haspopup="menu" title="When the band steps aside for this pane"><span class="cd-word">Band: ${esc(RULES[rule[i]])}</span></button>`;
+
+  function build() {
+    f = Mini.frame({
+      sidebar: { workspace: "Writing", user: "Sam Rivera", pins: ["notes", "browser", "files", "reader"],
+        sections: [{ title: "Open", rows: [{ app: "notes", title: "Book: chapter 3", sel: true }, { icon: "globe", title: "Reading the tide", sub: "fieldnotes.example" }] }] },
+      title: "Book: chapter 3",
+      bandRight: os === "mac" ? "" : `<div class="cd-caps nodrag" role="group" aria-label="Window controls">${["minus|Minimise", "lay1|Maximise (Snap Layouts)", "x|Close"].map((s) => { const [ic, l] = s.split("|"); return `<button type="button" class="ib" aria-label="${l}" title="${l}">${I(ic, 14)}</button>`; }).join("")}</div>`,
+      panes: [
+        { app: "notes", title: "Book: chapter 3", html: notesHtml, width: 1.1, actions: ruleBtn(0) },
+        { app: "browser", title: "Reading the tide", html: webHtml, actions: ruleBtn(1) },
+      ],
+      focus: 0,
+    });
+    f.shell.insertAdjacentHTML("beforeend", `<div class="cd-hot" aria-hidden="true"></div><button type="button" class="cd-grip" aria-label="Show the band (F6${os === "mac" ? "" : " or Alt"})" title="Show the band"></button><div class="cd-corner" data-show="${os === "mac" ? "" : "1"}" role="group" aria-label="Window controls, kept">${os === "mac" ? "" : ["minus|Minimise", "lay1|Maximise (Snap Layouts)", "x|Close"].map((s) => { const [ic, l] = s.split("|"); return `<button type="button" class="ib" aria-label="${l}" title="${l}" style="width:40px">${I(ic, 14)}</button>`; }).join("")}</div>`);
+    f.shell.classList.toggle("settled", settled);
+    wire();
+  }
+  function wire() {
+    const ta = f.bodies[0].querySelector("#cd-ta"), web = f.bodies[1].querySelector("#cd-web");
+    ta.addEventListener("input", () => { lastPane = 0; typed++; meter(); if (rule[0] === "type8" && typed >= 30) settle("typing in Notes"); });
+    ta.addEventListener("focus", () => { lastPane = 0; });
+    let lastTop = 0;
+    web.addEventListener("scroll", () => { lastPane = 1; scrolled += Math.abs(web.scrollTop - lastTop); lastTop = web.scrollTop; meter(); if (rule[1] === "read30" && scrolled > 900) settle("reading in Browser"); });
+    f.shell.querySelectorAll("[data-rule]").forEach((b) => b.addEventListener("click", () => {
+      const i = +b.dataset.rule;
+      Mini.menu(b, Object.keys(RULES).map((k) => ({ label: RULES[k], check: rule[i] === k, onClick: () => { rule[i] = k; b.querySelector(".cd-word").textContent = "Band: " + RULES[k]; typed = 0; scrolled = 0; meter(); } })), { label: "Band steps aside", width: 230 });
+    }));
+    const grip = f.shell.querySelector(".cd-grip");
+    grip.addEventListener("click", () => reveal("the grip"));
+    grip.addEventListener("pointerdown", (e) => {
+      const y0 = e.clientY;
+      const mv = (ev) => { if ((ev.clientY - y0) / (Mini.scale || 1) > 12) { up(); reveal("a swipe down"); } };
+      const up = () => { removeEventListener("pointermove", mv); removeEventListener("pointerup", up); };
+      addEventListener("pointermove", mv); addEventListener("pointerup", up);
+    });
+    f.shell.querySelector(".cd-hot").addEventListener("pointerenter", () => { if (settled) reveal("the pointer at the top edge"); });
+  }
+  function meter() {
+    const m = document.querySelector("#cd-m i"); if (!m) return;
+    const p = lastPane === 0 ? (rule[0] === "type8" ? typed / 30 : 0) : (rule[1] === "read30" ? scrolled / 900 : 0);
+    m.style.width = Math.min(100, p * 100) + "%";
+  }
+  function settle(why) {
+    if (settled) return;
+    settled = true; f.shell.classList.add("settled");
+    const st = document.querySelector("#cd-st"); if (st) st.textContent = `Band stepped aside after ${why}. Bring it back: the grip, F6${os === "mac" ? "" : ", a tap of Alt"}, the top edge, or a swipe down.`;
+  }
+  function reveal(how) {
+    if (!settled) return;
+    settled = false; typed = 0; scrolled = 0; meter(); f.shell.classList.remove("settled");
+    const st = document.querySelector("#cd-st"); if (st) st.textContent = `Band back, from ${how}. It steps aside again after more ${lastPane === 0 ? "typing" : "reading"}.`;
+  }
+  // Mock control: which OS draws the window buttons; Reset.
+  const bar = document.createElement("div");
+  function mountBar() {
+    bar.className = "cd-bar"; bar.setAttribute("role", "group"); bar.setAttribute("aria-label", "Mock controls");
+    bar.innerHTML = `<div class="mini-seg" role="group" aria-label="Platform">${[["mac", "macOS"], ["win", "Windows"], ["linux", "Linux"]].map(([v, l]) => `<button type="button" data-os="${v}" aria-pressed="${v === os}">${l}</button>`).join("")}</div><div class="cd-meter" id="cd-m" title="How close the focused pane is to settling"><i></i></div><span id="cd-st" role="status" aria-live="polite" style="max-width:520px">Type in Notes or scroll the essay until the band steps aside.</span><button type="button" class="btn sm" id="cd-reset">Reset</button>`;
+    f.main.appendChild(bar);
+    bar.querySelectorAll("[data-os]").forEach((b) => b.addEventListener("click", () => { os = b.dataset.os; settled = false; typed = 0; scrolled = 0; build(); mountBar(); }));
+    bar.querySelector("#cd-reset").addEventListener("click", () => { settled = false; typed = 0; scrolled = 0; rule[0] = "type8"; rule[1] = "read30"; build(); mountBar(); });
+  }
+  let altAlone = false;
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "F6") { e.preventDefault(); reveal("F6"); }
+    altAlone = e.key === "Alt";
+  });
+  document.addEventListener("keyup", (e) => { if (e.key === "Alt" && altAlone && os !== "mac") reveal("a tap of Alt"); altAlone = false; });
+  build(); mountBar();
+})();
+</script>
+</body>
+</html>

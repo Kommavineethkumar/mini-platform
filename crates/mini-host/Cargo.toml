@@ -52,6 +52,8 @@ semver = { workspace = true }
 include_dir = { workspace = true }
 mime_guess = { workspace = true }
 ureq = { workspace = true }
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
+webpki-roots = "1"
 glob = { workspace = true }
 tracing = { workspace = true }
 # logfile.rs: the rotating, scrubbed log file layer (already in the tree through `mini`).
@@ -75,6 +77,7 @@ tempfile = { workspace = true }
 
 [dev-dependencies]
 ed25519-dalek = { workspace = true }
+mini-portal = { path = "../mini-portal" }
 
 mini-host = { path = ".", features = ["bundled-catalog-from-disk", "first-party-release-review"] }
 tracing-subscriber = { workspace = true }

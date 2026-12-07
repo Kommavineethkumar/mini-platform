@@ -576,8 +576,6 @@ pub trait Tx: escalation::EscalationTx + check_digest::CheckDigestTx + external_
     // OIDC SSO
     fn org_sso(&mut self, org_id: &str) -> MiniResult<Option<SsoRow>>;
     fn upsert_org_sso(&mut self, row: &SsoRow) -> MiniResult<()>;
-    fn insert_oidc_state(&mut self, row: &OidcStateRow) -> MiniResult<()>;
-    fn take_oidc_state(&mut self, state: &str, now: i64) -> MiniResult<Option<OidcStateRow>>;
     fn user_identity(&mut self, org_id: &str, subject: &str) -> MiniResult<Option<UserIdentityRow>>;
     fn upsert_user_identity(&mut self, row: &UserIdentityRow) -> MiniResult<()>;
 

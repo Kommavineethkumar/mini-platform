@@ -372,7 +372,7 @@ export function App() {
     // A file that cannot be read is skipped; an editor that cannot be loaded is not a reason to forget the file.
     const skip = (e: unknown): null => { if (e instanceof EditorCoreError) throw e; return null; };
     try {
-      const s = await openTabs.load(wsRef.current); // host kv: async, may fail (then nothing is restored)
+      const s = await openTabs.load(wsRef.current, mini.settings?.["general.reopenWindowsAndTabs"] !== false); // host kv: async, may fail (then nothing is restored)
       if (!s || !live(seq)) return;
       const seen = new Set<string>();
       const orderedPaths = s.paths.map((p) => { try { return relPath(p); } catch { return ""; } }).filter((p) => { if (!p || seen.has(p)) return false; seen.add(p); return true; });

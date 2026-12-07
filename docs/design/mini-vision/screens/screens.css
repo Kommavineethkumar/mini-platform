@@ -1,0 +1,86 @@
+/* Mock helpers for the full-screen mocks. mini-ui.css (the real app CSS) does the look; this file only adds:
+   1. the 1440×900 stage, scaled by frame.js and letterboxed on --side,
+   2. the floating screen nav (mock chrome, not part of Mini),
+   3. .mk-app, the stand-in for an app's iframe inside a pane, plus per-app rules copied from the real app CSS.
+   Per-screen app CSS goes in each screen's own <style>, with its source file noted. */
+
+/* 1. stage ---------------------------------------------------------------------------------------------------------- */
+html, body.mk-body { margin: 0; height: 100%; overflow: hidden; background: var(--side); }
+.mk-stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; overflow: hidden; contain: layout paint; background: var(--side);
+  /* fixed parts (.shell, menus, toasts, dialogs) are contained by the transformed stage; give the viewport units their window size */
+  --dvh: 9px; --vvh: 900px; }
+
+/* 2. screen nav ----------------------------------------------------------------------------------------------------- */
+.mk-nav { position: fixed; left: 50%; bottom: 10px; transform: translateX(-50%); z-index: 1000; display: flex; align-items: center; gap: 2px;
+  padding: 3px; border-radius: 999px; background: color-mix(in srgb, var(--ink) 82%, transparent); color: var(--on-ink, #fff);
+  font: 500 12px/1 var(--font, system-ui); box-shadow: 0 4px 16px rgba(0,0,0,.18); opacity: .55; transition: opacity .15s; }
+.mk-nav:hover, .mk-nav:focus-within { opacity: 1; }
+.mk-nav[hidden] { display: none; }
+.mk-nav a { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px; border-radius: 999px; color: inherit; text-decoration: none; }
+.mk-nav a:hover { background: rgba(255,255,255,.14); }
+.mk-nav a:focus-visible { outline: 2px solid var(--focus-ring, #6aa0ff); outline-offset: 1px; }
+.mk-nav-n { padding: 0 6px; font-variant-numeric: tabular-nums; opacity: .8; }
+.mk-nav-k { padding: 0 9px 0 4px; opacity: .55; }
+@media (prefers-reduced-motion: reduce) { .mk-nav { transition: none; } }
+
+/* 3. an app inside a pane ------------------------------------------------------------------------------------------- */
+/* In the app each view is an iframe filling .pbody (mini-ui.css `.pane .pbody > iframe`). .mk-app stands in for it.
+   Careful: app class names can collide with shell ones (Notes has its own .panes); scope app rules under the app root. */
+.pane .pbody > .mk-app { position: absolute; inset: 0; overflow: hidden; background: var(--ground); color: var(--ink); font-family: var(--font); font-size: var(--fs-body); }
+.mk-app .panes { position: static; display: flex; } /* Notes' editor .panes, not the shell grid */
+
+/* A fictional web page shown by the Browser (third-party content: its own quiet look, not Mini's). */
+.mk-web { position: absolute; inset: 0; overflow: auto; background: #fff; color: #1d1d1f; font: 15px/1.6 Georgia, "Times New Roman", serif; }
+.dark .mk-web { background: #fff; color: #1d1d1f; color-scheme: light; }
+.mk-web .w-nav { display: flex; align-items: center; gap: 18px; padding: 14px 40px; border-bottom: 1px solid #e6e3dc; font: 600 13px/1 system-ui, sans-serif; color: #444; }
+.mk-web .w-nav b { font: 700 17px/1 Georgia, serif; color: #1d1d1f; margin-right: auto; }
+.mk-web article { max-width: 620px; margin: 0 auto; padding: 36px 32px 60px; }
+.mk-web .w-kicker { font: 600 11px/1 system-ui, sans-serif; letter-spacing: .08em; text-transform: uppercase; color: #a0522d; }
+.mk-web h1 { font-size: 32px; line-height: 1.15; margin: 10px 0 8px; font-weight: 700; letter-spacing: -.01em; }
+.mk-web .w-by { font: 13px/1.4 system-ui, sans-serif; color: #777; margin-bottom: 22px; }
+.mk-web .w-fig { height: 210px; border-radius: 4px; margin: 6px 0 20px; background: linear-gradient(135deg, #cfe0d8, #e9d8bf 55%, #d9c3cf); }
+.mk-web p { margin: 0 0 14px; }
+
+/* Notes (apps/notes/src/styles.css, verbatim except the .mk-app .panes reset above) */
+.notes { display: flex; flex-direction: column; height: 100%; min-width: 0; font-family: var(--font); background: var(--ground); color: var(--ink); }
+.notes .notes-main { flex: 1; display: flex; min-width: 0; min-height: 0; }
+.notes .list { width: 240px; flex: none; display: flex; flex-direction: column; min-height: 0; background: var(--side); border-right: 1px solid var(--hair); }
+.notes .list-head { display: flex; align-items: center; gap: 6px; padding: 8px 10px; flex: none; }
+.notes .list-head .grow { flex: 1; min-width: 0; }
+.notes .list-head .inp { height: 30px; border-radius: 7px; background: var(--fill); box-shadow: inset 0 0 0 1px var(--hair); padding-right: 10px; font-size: 12.5px; }
+.notes .list-head .inp:focus { background: var(--ground); box-shadow: 0 0 0 1px var(--hair3), 0 0 0 3px var(--hover); outline: none; }
+.notes .list-head .ib { width: 28px; height: 28px; border-radius: 7px; }
+.notes .list-head .ib:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
+.notes .scroll { flex: 1; min-height: 0; overflow: auto; padding: 2px 0 10px; }
+.notes .sec { padding: 10px 12px 4px; font-size: 12.5px; font-weight: 600; letter-spacing: -0.005em; text-transform: none; color: var(--muted); }
+.notes .item { position: relative; display: block; width: calc(100% - 12px); margin: 0 6px 1px; padding: 8px 10px; border-radius: 7px; border: 0; background: transparent; box-shadow: none; text-align: left; color: var(--ink); transition: background-color var(--dur-fast) var(--ease); }
+.notes .item:hover { background: var(--hover); }
+.notes .item[aria-current="true"] { background: var(--sel); }
+.notes .item:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.notes .item .top { display: flex; align-items: center; gap: 6px; }
+.notes .item .title { flex: 1; min-width: 0; font-weight: 550; font-size: 13px; letter-spacing: -0.008em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.notes .item .pin { display: inline-flex; color: var(--muted); flex: none; }
+.notes .item .when { font-size: 11px; font-variant-numeric: tabular-nums; color: var(--faint); flex: none; }
+.notes .item .sub { font-size: 12px; line-height: 1.35; color: var(--muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.notes .editor { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; background: var(--ground); }
+.notes .bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 2px; min-height: 38px; padding: 2px 8px 2px 14px; border-bottom: 1px solid var(--hair); background: var(--ground); font-size: 12.5px; }
+.notes .bar .grow { flex: 1; min-width: 0; color: var(--ink); font-weight: 600; font-size: 13px; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.notes .bar .ib { width: 28px; height: 28px; border-radius: 6px; }
+.notes .bar .ib:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
+.notes .editor-actions { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 2px; max-width: 100%; }
+.notes.in-shell .bar { padding-left: 8px; }
+.notes textarea.body { flex: 1; min-height: 0; resize: none; border: 0; outline: none; background: transparent; color: var(--ink); padding: 28px max(28px, calc((100% - 720px) / 2)) 40px; font-family: var(--font); font-size: 14.5px; line-height: 1.7; font-kerning: normal; font-feature-settings: var(--font-features); letter-spacing: -0.003em; tab-size: 2; caret-color: var(--ink); }
+.notes textarea.body::placeholder { color: var(--faint); }
+.notes .foot { flex: none; height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 14px; border-top: 1px solid var(--hair); background: var(--ground); font-size: 11.5px; color: var(--muted); }
+.notes .foot .num { font-family: var(--mono); font-variant-numeric: tabular-nums; color: var(--ink2); }
+.notes .hist-toggle { gap: 5px; margin-right: 2px; color: var(--ink2); border-radius: 6px; }
+.notes .tags { flex: none; display: flex; flex-wrap: wrap; gap: 4px; padding: 0 10px 8px; max-height: 84px; overflow: auto; }
+.notes .tag-pill { border: 0; display: inline-flex; align-items: center; gap: 4px; color: var(--ink2); max-width: 100%; }
+.notes .tag-pill:hover { background: var(--hover); }
+.notes .tag-pill.on { background: var(--agent-wash); color: var(--ink); font-weight: 600; }
+.notes .tag-n { color: var(--faint); font-size: 10.5px; }
+.notes .list-foot { flex: none; display: flex; padding: 6px 8px; border-top: 1px solid var(--hair); }
+.notes .trash-open { gap: 6px; color: var(--muted); }
+.notes .bar .mini-seg { flex: none; margin-right: 4px; }
+.notes .panes { flex: 1; min-height: 0; min-width: 0; display: flex; }
+.notes .panes textarea.body { min-width: 0; }

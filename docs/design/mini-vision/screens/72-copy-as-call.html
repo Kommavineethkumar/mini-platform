@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 72 Copy as call</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* Settings building blocks, verbatim from ui/shell/src/pages/settings/settingsUi.css */
+.set-group { background: var(--raised); border-radius: var(--r-xl); box-shadow: var(--card-shadow); padding: 2px 16px; }
+.set-group-head { padding: 12px 0 2px; }
+.set-group-head .t { font-size: var(--fs-body); font-weight: 600; }
+.set-group-head .s { font-size: var(--fs-sm); color: var(--muted); margin-top: 2px; }
+.set-row { display: flex; align-items: center; gap: 16px; padding: 12px 0; border-top: 1px solid var(--hair); border-radius: var(--r-sm); }
+.set-row:first-child, .set-group-head + .set-row { border-top: 0; }
+.set-row .tx { flex: 1; min-width: 0; }
+.set-row .ti { display: flex; align-items: center; gap: 6px; font-size: var(--fs-body); font-weight: 500; }
+.set-row .su { font-size: var(--fs-sm); color: var(--muted); margin-top: 2px; }
+.set-layout > nav .row { margin: 0 6px; width: calc(100% - 12px); border: 0; text-align: left; background: transparent; }
+.set-layout > nav .row[aria-current] { background: var(--sel); font-weight: 600; }
+.sg-lock { display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-sm); color: var(--muted); }
+/* Agent chat (apps/agent/src/ui/agent.css, scoped under .ag) */
+.ag { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--ground); }
+.ag .ag-scroll { flex: 1; min-height: 0; overflow: auto; }
+.ag .ag-thread { max-width: 760px; margin: 0 auto; padding: 18px 18px 24px; display: flex; flex-direction: column; gap: 12px; }
+.ag .msg-user { align-self: flex-end; max-width: 80%; background: var(--fill2); border-radius: 14px; padding: 9px 14px; font-size: 14px; line-height: 1.45; }
+.ag .msg-agent { font-size: 14px; line-height: 1.55; }
+.ag .md p { margin: 0 0 8px; } .ag .md > :last-child { margin-bottom: 0; }
+.ag .req { border-radius: 12px; background: var(--agent-wash); box-shadow: inset 0 0 0 1px var(--agent-line); padding: 12px 14px; display: flex; gap: 10px; align-items: flex-start; }
+.ag .req .q { font-weight: 650; font-size: 13.5px; }
+.ag .req .sub { color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+.ag .ask-acts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ag .mk-mark { display: inline-flex; align-items: center; gap: 5px; font-size: var(--fs-meta); color: var(--muted); }
+.ag .composer-wrap { flex: none; padding: 0 18px 14px; }
+.ag .composer { background: var(--raised); border-radius: 14px; box-shadow: var(--pill-shadow); padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+/* Four-cell approval card, as in 03-approval.html (TRUST-SPEC.md 5.1) */
+.mk-cells { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0; border-radius: 10px; background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); }
+.mk-cells > div { padding: 9px 12px 10px; min-width: 0; border-left: 1px solid var(--hair); }
+.mk-cells > div:first-child { border-left: 0; }
+.mk-cells dt { font-size: var(--fs-meta); color: var(--muted); font-weight: 500; margin: 0 0 3px; }
+.mk-cells dd { margin: 0; font-size: calc(13px * var(--text-scale)); font-weight: 550; line-height: 1.3; overflow-wrap: anywhere; display: flex; gap: 5px; align-items: flex-start; }
+.mk-cells dd .s { display: block; font-weight: 400; color: var(--muted); font-size: var(--fs-meta); margin-top: 2px; }
+.mk-cells .no { color: var(--danger-ink); } .mk-cells .yes { color: var(--ok-ink); } .mk-cells .part { color: var(--warn-ink); }
+.mk-trust-note { font-size: calc(12px * var(--text-scale)); color: var(--muted); }
+.ag .steps { background: var(--wash); border-radius: 14px; padding: 10px 14px; display: flex; flex-direction: column; gap: 2px; box-shadow: var(--canvas-shadow); }
+.dark .ag .steps { background: rgba(14,16,15,.86); box-shadow: 0 0 0 1px var(--ns-glass-border), inset 0 1px 0 rgba(255,255,255,.04); }
+.ag .steps-head { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); padding: 0 0 4px; }
+.ag .step { display: flex; align-items: center; gap: 10px; min-height: 28px; font-size: 13px; border: 0; background: transparent; width: 100%; text-align: left; padding: 0 4px; border-radius: 6px; color: var(--ink); }
+.ag .step:hover { background: var(--hover); }
+.ag .step .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ag .step .a { font-family: var(--mono); font-feature-settings: var(--mono-features); font-variant-numeric: tabular-nums; letter-spacing: 0; font-size: 11.5px; color: var(--muted); flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ag .step.ok .sicon { color: var(--ok); }
+.ag .step.running .sicon, .ag .step.waiting .sicon { color: var(--agent); }
+.ag .step.denied .t, .ag .step.error .t { color: var(--danger-ink); }
+.ag .sicon { width: 16px; height: 16px; flex: none; display: inline-flex; align-items: center; justify-content: center; }
+.ag .result { background: var(--raised); border-radius: 8px; box-shadow: var(--canvas-shadow); padding: 8px 10px; font-size: 12px; }
+.ag .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+/* Visible hands (copied from 05-visible-hands.html: overlay.ts cursor, outline + label). Orange = the built-in agent. */
+.mk-hands { position: absolute; inset: 0; pointer-events: none; z-index: 20; }
+.mk-hands.framed { box-shadow: inset 0 0 0 2px var(--agent-line); }
+.mk-hl { position: absolute; border-radius: 7px; box-shadow: 0 0 0 2px var(--agent); transition: all .32s var(--ease); }
+.mk-hl .lb { position: absolute; left: -2px; top: -22px; padding: 2px 7px; border-radius: 5px 5px 5px 0; background: var(--agent); color: #fff; font: 600 11px/1.4 var(--font); white-space: nowrap; }
+.mk-cur { position: absolute; left: 0; top: 0; display: flex; align-items: flex-start; gap: 2px; transition: transform .6s cubic-bezier(.3,.7,.2,1); }
+.mk-cur svg { filter: drop-shadow(0 1px 1.5px rgba(0,0,0,.35)); }
+.mk-cur .nm { margin-top: 13px; padding: 2px 7px; border-radius: 999px; background: var(--agent); color: #fff; font: 600 11px/1.4 var(--font); white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) { .mk-cur, .mk-hl { transition: none; } }
+/* Call view: controls tell instead of doing (dashed progress outline, kit tone) */
+.cv-on [data-call] { outline: 1.5px dashed var(--progress); outline-offset: 2px; }
+.cv-line { font-family: var(--mono); font-size: 12px; background: var(--wash); border-radius: 8px; padding: 8px 10px; white-space: pre-wrap; overflow-wrap: anywhere; box-shadow: inset 0 0 0 1px var(--hair); }
+/* Terminal (apps/terminal/src/styles.css look, composed): the screen is a <pre> on --term-bg */
+.tm { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--term-bg); }
+.tm-head { height: 34px; flex: none; display: flex; align-items: center; gap: 7px; padding: 0 12px; background: var(--side); border-bottom: 1px solid var(--hair); font: 12px var(--mono); color: var(--ink); }
+.tm-head .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); }
+.tm pre { flex: 1; min-height: 0; overflow: auto; margin: 0; padding: 10px 12px; font: 12.5px/1.45 var(--mono); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+.tm pre .d { color: var(--muted); } .tm pre .q { color: var(--agent-ink); font-weight: 600; } .tm pre .ok { color: var(--ok-ink); } .tm pre .no { color: var(--danger-ink); }
+.tm form { flex: none; display: flex; gap: 6px; align-items: center; padding: 8px 12px; border-top: 1px solid var(--hair); font: 12.5px var(--mono); }
+.tm form input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--ink); font: inherit; }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+  const PILL = { ok: ["var(--ok-wash)", "var(--ok-ink)"], agent: ["var(--agent-wash)", "var(--agent-ink)"], warn: ["var(--warn-wash)", "var(--warn-ink)"], danger: ["var(--danger-wash)", "var(--danger-ink)"], neutral: ["var(--fill2)", "var(--muted)"] };
+  const pill = (kind, text, icon) => { const [bg, fg] = PILL[kind] || PILL.neutral; return `<span class="mk-pill" style="display:inline-flex;align-items:center;gap:5px;font-size:calc(11.5px * var(--text-scale));line-height:1;padding:4px 8px;border-radius:999px;background:${bg};color:${fg};white-space:nowrap;flex:none;font-weight:500">${icon ? I(icon, 11) : ""}${esc(text)}</span>`; };
+  const UNDO_ICON = { no: "warn", yes: "history", part: "clock" };
+  const cells = (c) => `<dl class="mk-cells" aria-label="What, where, cost, undo">
+    <div><dt>What</dt><dd><span>${c.what}${c.whatSub ? `<span class="s">${c.whatSub}</span>` : ""}</span></dd></div>
+    <div><dt>Where</dt><dd><span>${c.where}${c.whereSub ? `<span class="s">${c.whereSub}</span>` : ""}</span></dd></div>
+    <div><dt>Cost</dt><dd><span>${c.cost}${c.costSub ? `<span class="s">${c.costSub}</span>` : ""}</span></dd></div>
+    <div><dt>Undo</dt><dd class="${c.undoKind || "no"}"><span style="display:flex;padding-top:1px">${I(UNDO_ICON[c.undoKind || "no"], 13)}</span><span>${c.undo}${c.undoSub ? `<span class="s">${c.undoSub}</span>` : ""}</span></dd></div>
+  </dl>`;
+
+  const CALLS = {
+    pin: { line: 'mini call notes.pin --note "Q3 plan"', label: "Pin", ask: false, done: "Pinned Q3 plan" },
+    export: { line: 'mini call notes.export --note "Q3 plan" --as pdf --to ~/Finance', label: "Export PDF", ask: false, done: "Saved ~/Finance/Q3 plan.pdf (84 KB)" },
+    share: { line: 'mini call notes.share --note "Q3 plan" --with priya@harbour.example --read-only', label: "Share…", ask: true, verb: "send", done: "Shared Q3 plan with priya@harbour.example, read only",
+      c: { what: "Share 1 note, read only", whatSub: "Q3 plan", where: "Notes · priya@<b>harbour.example</b>", whereSub: "Inside Harbour Studio", cost: "Free", undo: "1 hour", undoSub: "Unshare; it may have been read", undoKind: "part" } },
+    trash: { line: 'mini call notes.trash --note "Q3 plan"', label: "Delete", ask: true, verb: "delete", done: "Moved Q3 plan to the Bin",
+      c: { what: "Delete 1 note", whatSub: "Q3 plan, 212 words", where: "Notes · Finance", whereSub: "This Mac", cost: "Free", undo: "30 days", undoSub: "From the Bin", undoKind: "yes" } },
+  };
+  const note = `<div class="mk-app"><div class="notes mini-root in-shell" id="nt"><div class="notes-main"><section class="editor" aria-label="Note editor">
+    <div class="bar"><span class="grow">Q3 plan</span><div class="editor-actions">
+      <button type="button" class="btn sm ghost" data-call="pin" aria-pressed="false">${I("pin", 13)}Pin</button><button type="button" class="btn sm ghost" data-call="export">${I("download", 13)}Export PDF</button><button type="button" class="btn sm ghost" data-call="share">${I("users", 13)}Share…</button><button type="button" class="btn sm ghost" data-call="trash">${I("trash", 13)}Delete</button></div></div>
+    <div style="flex:1;overflow:auto;padding:26px 28px;font-size:14.5px;line-height:1.7"><h1 style="font-size:22px;margin:0 0 10px">Q3 plan</h1><p style="margin:0 0 10px">Print, paper and studio costs for July to September.</p><ul style="padding-left:20px;margin:0"><li>Quayside Print · £7,900</li><li>Lumen Paper · £2,400</li><li>Northwind · £640</li></ul></div>
+    <div class="foot" role="status" id="nt-foot">Saved · <span class="num">212</span> words</div></section></div>
+    <div class="mk-hands" id="hands" hidden><div class="mk-hl" id="hl" hidden><span class="lb">Agent</span></div><div class="mk-cur" id="cur"><svg width="18" height="18" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.4 2.6l9 4.2-3.8 1.2-1.6 3.8z" fill="var(--agent)" stroke="#fff" stroke-width="1"/></svg><span class="nm">Agent</span></div></div></div></div>`;
+  const term = `<div class="mk-app"><div class="tm"><div class="tm-head"><span class="dot"></span>mini serve · studio-mac (headless)</div>
+    <pre id="tm-out" aria-live="polite" tabindex="0" aria-label="Terminal output"><span class="d">$</span> mini serve --headless
+<span class="d">Mini host on studio-mac · no window · grant “ci-laptop” (paired device, 7 days)</span>
+<span class="d">Calls ask the same four-cell question as the window. Ctrl-C stops.</span>
+</pre>
+    <form id="tm-f"><span class="d" id="tm-ps">$</span><label class="sr-only" for="tm-in">Terminal command</label><input id="tm-in" autocomplete="off" spellcheck="false" placeholder="mini call …"><button type="submit" class="btn sm">Run</button></form></div></div>`;
+  const f = Mini.frame({
+    sidebar: { workspace: "Harbour Studio", user: "Sam Rivera", pins: ["browser", "notes", "files", "terminal"], sections: [{ title: "Open", rows: [{ app: "notes", title: "Q3 plan", sel: true }, { app: "terminal", title: "mini serve" }] }] },
+    title: "Q3 plan", sub: "Notes",
+    panes: [{ app: "notes", title: "Q3 plan", html: note, width: 1.1, actions: `<button type="button" class="btn sm" id="cv" aria-pressed="false" title="Hold ⌥ for a moment">${I("code", 13)}Call view</button><button type="button" class="btn sm ghost" id="paste">${I("copy", 13)}Paste a line</button>` },
+      { app: "terminal", title: "mini serve", html: term, width: 1 }],
+    focus: 0,
+  });
+  const N = f.bodies[0], T = f.bodies[1], out = T.querySelector("#tm-out"), tin = T.querySelector("#tm-in");
+  const cvBtn = f.panes[0].querySelector("#cv");
+  let cv = false, lastLine = CALLS.share.line, pending = null;
+  const setCv = (on) => { cv = on; N.querySelector("#nt").classList.toggle("cv-on", on); cvBtn.setAttribute("aria-pressed", String(on)); cvBtn.style.background = on ? "var(--progress-wash)" : ""; };
+  cvBtn.addEventListener("click", () => setCv(!cv));
+  document.addEventListener("keydown", (e) => { if (e.key === "Alt" && !cv) { setCv(true); held = true; } });
+  document.addEventListener("keyup", (e) => { if (e.key === "Alt" && held) { held = false; setCv(false); } });
+  let held = false;
+  const print = (html) => { out.insertAdjacentHTML("beforeend", html + "\n"); out.scrollTop = out.scrollHeight; };
+  function doIt(k, from) {
+    const c = CALLS[k];
+    if (k === "pin") { const b = N.querySelector("[data-call=pin]"); const on = b.getAttribute("aria-pressed") !== "true"; b.setAttribute("aria-pressed", String(on)); b.lastChild.textContent = on ? "Pinned" : "Pin"; }
+    N.querySelector("#nt-foot").textContent = c.done + (from ? ` · by ${from}` : "");
+    if (k === "trash") Mini.toast({ text: "Moved to the Bin.", sub: "Q3 plan · 30 days to restore", icon: "trash", undo: () => { N.querySelector("#nt-foot").textContent = "Restored from the Bin"; } });
+  }
+  N.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-call]"); if (!b) return; const k = b.dataset.call;
+    if (!cv) { if (CALLS[k].ask) askCard(k, "you", () => doIt(k)); else doIt(k); return; }
+    e.preventDefault(); lastLine = CALLS[k].line;
+    const p = Mini.popover({ anchor: b, width: 420, label: "The call this control makes", html: `<div style="padding:10px;display:flex;flex-direction:column;gap:8px"><div style="font-size:var(--fs-sm);font-weight:600">${esc(CALLS[k].label)} is this call</div><div class="cv-line">${esc(CALLS[k].line)}</div><div class="mk-trust-note">Acts on pane “Q3 plan”. Run anywhere, it ${CALLS[k].ask ? "asks the same four-cell question" : "runs without asking: it changes nothing outside this note"}.</div><div style="display:flex;gap:6px"><button type="button" class="btn sm primary" data-p="run">Run in Terminal</button><button type="button" class="btn sm" data-p="copy">Copy</button></div></div>` });
+    p.el.querySelector("[data-p=run]").focus();
+    p.el.addEventListener("click", (ev) => { const x = ev.target.closest("[data-p]"); if (!x) return; p.close(); if (x.dataset.p === "copy") return Mini.toast({ text: "Copied the call", sub: "A shared line is a demonstration, not a script.", icon: "copy", ms: 2500 }); tin.value = CALLS[k].line; tin.focus(); });
+  });
+  // ---- terminal
+  T.querySelector("#tm-f").addEventListener("submit", (e) => {
+    e.preventDefault(); const v = tin.value.trim(); tin.value = ""; if (!v) return;
+    if (pending) { print(`<span class="d">?</span> ${esc(v)}`); const ans = v[0].toLowerCase(); const p = pending; pending = null; T.querySelector("#tm-ps").textContent = "$";
+      if (ans === "o" || ans === "t") { doIt(p, "ci-laptop"); print(`<span class="ok">✓ ${esc(CALLS[p].done)}</span> <span class="d">(${ans === "o" ? "allowed once" : "allowed for this task"})</span>`); } else print(`<span class="no">✗ Not allowed. Nothing changed.</span>`);
+      return; }
+    print(`<span class="d">$</span> ${esc(v)}`);
+    const k = Object.keys(CALLS).find((x) => v === CALLS[x].line || v.startsWith(CALLS[x].line.split(" --")[0]));
+    if (!k) return print(`<span class="no">mini: unknown call. Try Call view in the window to copy one.</span>`);
+    const c = CALLS[k];
+    if (!c.ask) { doIt(k, "ci-laptop"); return print(`<span class="ok">✓ ${esc(c.done)}</span>`); }
+    const strip = (s) => String(s).replace(/<[^>]+>/g, "");
+    print(`<span class="q">? ${esc(k === "share" ? "notes.share" : "notes.trash")} wants to:</span>
+  What   ${esc(strip(c.c.what))}
+  Where  ${esc(strip(c.c.where))}
+  Cost   ${esc(c.c.cost)}
+  Undo   ${esc(c.c.undo)} <span class="d">(${esc(c.c.undoSub)})</span>
+  [o] Allow once  [t] Allow for this task  [n] Don't allow   <span class="d">(no Always for ${c.verb === "send" ? "sharing" : "deleting"})</span>`);
+    pending = k; T.querySelector("#tm-ps").textContent = "?"; tin.placeholder = "o, t or n"; tin.focus();
+    Mini.island.set({ kind: "needs", text: "Terminal asks: " + (k === "share" ? "share a note" : "delete a note") });
+  });
+  function askCard(k, who, ok) {
+    const c = CALLS[k];
+    const d = Mini.dialog({ title: `${c.label.replace("…", "")}: Q3 plan`, sub: who === "pasted" ? "From a pasted line · performed by the agent's hand" : "Notes", width: 600,
+      html: `<div style="display:flex;flex-direction:column;gap:12px">${who === "pasted" ? `<div class="cv-line">${esc(c.line)}</div>` : ""}${cells(c.c || { what: c.label + " Q3 plan", where: "Notes · this Mac", cost: "Free", undo: "10 seconds", undoSub: "Press it again", undoKind: "yes" })}${who === "pasted" ? `<div class="mk-trust-note">A pasted line comes from outside Mini, so it always asks, even for a call you could run yourself without asking.</div>` : ""}</div>`,
+      footer: `<span style="flex:1"></span><button type="button" class="btn" data-a="no">Don't allow</button><button type="button" class="btn primary" data-a="once">Allow once</button><button type="button" class="btn" data-a="task">Allow for this task</button>` });
+    d.el.querySelector("[data-a=no]").focus();
+    d.el.addEventListener("click", (e) => { const b = e.target.closest("[data-a]"); if (!b) return; d.close(); endHands(); if (b.dataset.a !== "no") ok(); else Mini.toast({ text: "Not allowed.", sub: "Nothing changed.", icon: "x", ms: 2500 }); });
+  }
+  // ---- paste a line into Mini → visible hands
+  const hands = N.querySelector("#hands"), cur = N.querySelector("#cur"), hl = N.querySelector("#hl");
+  function endHands() { hands.hidden = true; hl.hidden = true; Mini.island.set(null); }
+  f.panes[0].querySelector("#paste").addEventListener("click", (e) => {
+    const p = Mini.popover({ anchor: e.currentTarget, width: 460, label: "Paste a line into Mini", html: `<form style="padding:10px;display:flex;flex-direction:column;gap:8px" id="pf"><label for="pl" style="font-size:var(--fs-sm);font-weight:600">Paste a line: Mini does it with Visible hands</label><input class="inp" id="pl" value="${esc(lastLine)}" style="font-family:var(--mono);font-size:12px;height:30px"><div style="display:flex;gap:6px"><button type="submit" class="btn sm primary">Perform it</button><span class="muted" style="font-size:var(--fs-meta)">It always asks before anything changes.</span></div></form>` });
+    const inp = p.el.querySelector("#pl"); inp.focus();
+    p.el.querySelector("#pf").addEventListener("submit", (ev) => {
+      ev.preventDefault(); const v = inp.value.trim(); p.close();
+      const k = Object.keys(CALLS).find((x) => v.startsWith(CALLS[x].line.split(" --")[0]));
+      if (!k) return Mini.toast({ text: "Mini doesn't know that call.", icon: "warn", ms: 3000 });
+      setCv(false);
+      const btn = N.querySelector(`[data-call=${k}]`), r = Mini.rect(btn), base = Mini.rect(N);
+      hands.hidden = false; hands.classList.add("framed"); Mini.island.set({ kind: "agent", text: `Agent is performing a pasted line: ${CALLS[k].label.replace("…", "")}` });
+      cur.style.transform = `translate(${base.width / 2}px, ${base.height / 2}px)`;
+      setTimeout(() => { cur.style.transform = `translate(${r.left - base.left + r.width / 2}px, ${r.top - base.top + r.height / 2}px)`; }, 30);
+      setTimeout(() => { hl.hidden = false; Object.assign(hl.style, { left: r.left - base.left - 3 + "px", top: r.top - base.top - 3 + "px", width: r.width + 6 + "px", height: r.height + 6 + "px" }); hl.querySelector(".lb").textContent = "Agent · " + CALLS[k].label.replace("…", ""); askCard(k, "pasted", () => doIt(k, "a pasted line")); }, Mini.reduced ? 60 : 700);
+    });
+  });
+
+})();
+</script>
+</body>
+</html>

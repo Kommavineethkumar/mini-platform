@@ -8,6 +8,7 @@ import { audienceContext } from "./audience";
 import { activeWorkspaceId, appById, apps, boot, eventTaps, focused, readSetting, sessions } from "./store";
 import { isLayout, keyOf, type SbEntry, type SidebarLayout } from "./sidebarModel";
 import { visibleInterval } from "./visibleInterval";
+import { defaultLens, isLens, type Lens } from "./threadModel";
 
 const store = {
   get<T>(s: Storage | undefined, k: string, d: T): T { try { const v = s?.getItem(k); return v == null ? d : (JSON.parse(v) as T); } catch { return d; } },
@@ -20,10 +21,12 @@ const session = typeof sessionStorage === "undefined" ? undefined : sessionStora
 
 const WINDOW_KEY = "mini.sidebar.layout";
 const DEFAULT_KEY = "mini.sidebar.layoutDefault";
+/** What a window shows when nobody has picked a layout (Thread, with its Day, Stacks and Tabs lenses). Stored choices win. */
+export const DEFAULT_LAYOUT: SidebarLayout = "thread";
 const windowChoice = store.get<unknown>(session, WINDOW_KEY, null);
 /** The layout this window shows. */
-export const sidebarLayout = signal<SidebarLayout>(isLayout(windowChoice) ? windowChoice : (store.get<unknown>(local, DEFAULT_KEY, "browser") as SidebarLayout));
-if (!isLayout(sidebarLayout.value)) sidebarLayout.value = "browser";
+export const sidebarLayout = signal<SidebarLayout>(isLayout(windowChoice) ? windowChoice : (store.get<unknown>(local, DEFAULT_KEY, DEFAULT_LAYOUT) as SidebarLayout));
+if (!isLayout(sidebarLayout.value)) sidebarLayout.value = DEFAULT_LAYOUT;
 /** True once this window picked its own layout: later default changes from elsewhere leave it alone. */
 let ownChoice = isLayout(windowChoice);
 
@@ -156,6 +159,34 @@ export const entries = computed<SbEntry[]>(() => {
 export function hideOptimistically(e: SbEntry) { hidden.value = new Set([...hidden.value, keyOf(e)]); }
 export function snoozeOptimistically(e: SbEntry, until: number) { snoozed.value = { ...snoozed.value, [keyOf(e)]: until }; }
 export const isSynthetic = (e: SbEntry) => e.id.startsWith("pty:") && !sidebarEntries.value.some((x) => x.appId === e.appId && x.id === e.id);
+
+// ---------------------------------------------------------------- lens (per app)
+
+const LENS_KEY = "mini.sidebar.lensByApp";
+/** The key for "no app in front" (a core page is focused, or nothing is open). */
+const ANY_APP = "*";
+const lensKey = (appId: string | null | undefined) => appId || ANY_APP;
+function readLenses(): Record<string, Lens> {
+  const raw = store.get<unknown>(local, LENS_KEY, {});
+  const out: Record<string, Lens> = {};
+  if (raw && typeof raw === "object" && !Array.isArray(raw)) for (const [k, v] of Object.entries(raw)) if (isLens(v)) out[k] = v;
+  return out;
+}
+/** The lens (Day, Stacks, Tabs) the person picked for each app. An app without a choice follows `defaultLens`. */
+export const lensByApp = signal<Record<string, Lens>>(readLenses());
+/** The lens for an app: the person's choice, else what its entries suggest. Reads signals, so a component using it follows both. */
+export function lensFor(appId: string | null | undefined): Lens {
+  return lensByApp.value[lensKey(appId)] ?? defaultLens(appId, entries.value);
+}
+/** True while the lens is the app's own default ("auto"): the person has not picked one for it. */
+export const lensIsAuto = (appId: string | null | undefined) => lensByApp.value[lensKey(appId)] === undefined;
+/** Keep a lens for an app; `null` goes back to auto. */
+export function setLens(appId: string | null | undefined, lens: Lens | null) {
+  const next = { ...lensByApp.value };
+  if (lens === null) delete next[lensKey(appId)]; else next[lensKey(appId)] = lens;
+  lensByApp.value = next;
+  store.set(local, LENS_KEY, next);
+}
 
 // ---------------------------------------------------------------- folded sections, chosen pile, clock
 

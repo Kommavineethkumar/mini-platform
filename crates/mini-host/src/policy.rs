@@ -752,3 +752,6 @@ mod tests {
         assert!(warnings(&e, "9.0.1").is_empty());
     }
 }
+
+#[cfg(test)]
+mod ac4;

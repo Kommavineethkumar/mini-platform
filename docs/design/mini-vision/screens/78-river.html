@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 78 The day as a river</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* apps/schedule/src/styles.css (the rules 22-schedule.html copies): the app frame, the bar and the four kinds. */
+.schedule-app { display: flex; flex-direction: column; height: 100%; min-width: 0; background: var(--ground); color: var(--ink); font-size: var(--fs-body); }
+.schedule-app .grow { flex: 1; }
+.schedule-app .meeting { --k: var(--progress); --k-wash: var(--progress-wash); --k-ink: var(--progress-ink); }
+.schedule-app .brainstorm { --k: var(--agent); --k-wash: var(--agent-wash); --k-ink: var(--agent-ink); }
+.schedule-app .build { --k: var(--ok); --k-wash: var(--ok-wash); --k-ink: var(--ok-ink); }
+.schedule-app .review { --k: var(--warn-ink); --k-wash: var(--warn-wash); --k-ink: var(--warn-ink); }
+.schedule-app .bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 6px 10px; border-bottom: 1px solid var(--hair); background: var(--side); }
+.schedule-app .bar .group { display: inline-flex; align-items: center; gap: 2px; }
+.schedule-app .range { margin: 0 4px; font: inherit; font-size: var(--fs-head); font-weight: 600; letter-spacing: var(--tracking-tight); white-space: nowrap; }
+.schedule-app .show-row { flex: none; display: flex; align-items: center; gap: 6px; padding: 6px 12px; border-bottom: 1px solid var(--hair); font-size: var(--fs-sm); }
+.schedule-app .show-row .lbl { color: var(--muted); margin-right: 2px; }
+/* The river renderer (new): water is the progress wash, islands are the existing event cards laid on it. */
+.rv { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 18px 22px 16px; gap: 14px; overflow: auto; }
+.rv-sum { display: flex; gap: 22px; align-items: baseline; }
+.rv-sum .big { font-size: 26px; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.rv-sum .muted { font-size: var(--fs-sm); }
+.rv-track { position: relative; height: 230px; }
+.rv-hours { position: absolute; left: 0; right: 0; top: 0; height: 18px; font-size: var(--fs-meta); color: var(--muted); font-variant-numeric: tabular-nums; }
+.rv-hours span { position: absolute; transform: translateX(-50%); }
+.rv-water { position: absolute; left: 0; right: 0; top: 34px; height: 150px; border-radius: 75px / 40px; background: linear-gradient(180deg, var(--progress-wash), color-mix(in srgb, var(--progress) 16%, transparent)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--progress) 18%, transparent); overflow: hidden; }
+.rv-free { position: absolute; top: 34px; height: 150px; border: 0; background: transparent; border-radius: 10px; cursor: crosshair; }
+.rv-free:hover, .rv-free:focus-visible { background: color-mix(in srgb, var(--progress) 8%, transparent); }
+.rv-free .lab { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); font-size: var(--fs-meta); color: var(--progress-ink); white-space: nowrap; font-weight: 600; }
+.rv-isl { position: absolute; top: 58px; height: 102px; display: flex; flex-direction: column; justify-content: center; gap: 2px; padding: 0 10px; border: 1px solid var(--hair); border-left: 3px solid var(--k); border-radius: 22px 14px 20px 12px; background: var(--raised); box-shadow: var(--card-shadow); color: var(--ink); font: inherit; text-align: left; overflow: hidden; min-width: 0; }
+.rv-isl:hover { box-shadow: var(--hover-shadow); }
+.rv-isl .t { font-weight: 600; font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rv-isl .w { font-size: var(--fs-meta); color: var(--muted); font-variant-numeric: tabular-nums; }
+.rv-isl .k { font-size: var(--fs-meta); color: var(--k-ink); display: flex; align-items: center; gap: 4px; }
+.rv-isl.hold { border-style: dashed; border-left-style: solid; background: var(--ok-wash); }
+.rv-buoy { position: absolute; top: 192px; width: 22px; height: 22px; margin-left: -11px; border-radius: 50%; border: 0; background: var(--raised); box-shadow: inset 0 0 0 2px var(--warn-ink), var(--card-shadow); display: grid; place-items: center; color: var(--warn-ink); }
+.rv-buoy.due { box-shadow: inset 0 0 0 2px var(--danger-ink), var(--card-shadow); color: var(--danger-ink); }
+.rv-now { position: absolute; top: 26px; height: 166px; width: 2px; margin-left: -1px; background: var(--danger); border-radius: 1px; pointer-events: none; }
+.rv-now::before { content: ""; position: absolute; top: -4px; left: -3px; width: 8px; height: 8px; border-radius: 50%; background: var(--danger); }
+.rv-past { position: absolute; left: 0; top: 34px; height: 150px; background: color-mix(in srgb, var(--ground) 55%, transparent); pointer-events: none; border-radius: 75px 0 0 75px / 40px 0 0 40px; }
+.rv-ctl { display: flex; align-items: center; gap: 10px; font-size: var(--fs-sm); }
+.rv-ctl input[type=range] { width: 260px; }
+.rv-detail { padding: 12px 14px; border-radius: var(--r-lg); background: var(--raised); box-shadow: var(--card-shadow); font-size: var(--fs-sm); line-height: 1.5; min-height: 56px; }
+@media (prefers-reduced-motion: reduce) { .rv * { transition: none !important; } }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+  const H0 = 8, H1 = 19, span = (H1 - H0) * 60; // minutes on the river
+  const m = (h, mm = 0) => (h - H0) * 60 + mm;
+  const hm = (x) => { const t = H0 * 60 + x; return `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`; };
+  const len = (x) => (x >= 60 ? `${Math.floor(x / 60)} h${x % 60 ? " " + (x % 60) + " min" : ""}` : `${x} min`);
+  const EV = [
+    { id: "e1", t: "Standup", k: "meeting", a: m(9, 30), b: m(9, 45), who: "Atlas team · 6 people" },
+    { id: "e2", t: "Design review: rooms", k: "review", a: m(10, 30), b: m(11, 30), who: "Priya Nair, Noor Haddad" },
+    { id: "e3", t: "Lunch with Ola", k: "meeting", a: m(12, 30), b: m(13, 30), who: "Café on Quay St" },
+    { id: "e4", t: "Atlas sync", k: "meeting", a: m(14, 0), b: m(14, 45), who: "Atlas team" },
+    { id: "e5", t: "Pairing: river renderer", k: "build", a: m(16, 30), b: m(17, 30), who: "Dana Ito" },
+  ];
+  const BUOYS = [
+    { id: "b1", t: "Check-in: weekly update", at: m(11, 45), due: false },
+    { id: "b2", t: "Due: Atlas 2.3 release notes", at: m(17, 0), due: true },
+  ];
+  let now = m(13, 50), sel = null;
+  const pct = (x) => (x / span) * 100;
+  const html = `<div class="mk-app"><main class="schedule-app">
+  <header class="bar">
+    <div class="group"><button type="button" class="ib" aria-label="Previous day" title="Previous day">${I("left", 16)}</button><button type="button" class="ib" aria-label="Next day" title="Next day">${I("right", 16)}</button><button type="button" class="btn sm">Today</button></div>
+    <h1 class="range">Thursday 10 December</h1><span class="grow"></span>
+    <div role="tablist" aria-label="View" class="mini-seg">${[["week", "Week"], ["day", "Day"], ["river", "River"], ["agenda", "Agenda"]].map(([v, l]) => `<button type="button" role="tab" aria-selected="${v === "river"}" tabindex="${v === "river" ? 0 : -1}"${v === "river" ? ' style="background:var(--raised);box-shadow:var(--pill-shadow)"' : ""}>${l}</button>`).join("")}</div>
+    <button type="button" class="btn primary sm" id="rv-clear">${I("clock", 13)}Clear an hour from now</button>
+  </header>
+  <div class="show-row" role="group" aria-label="Show from other apps"><span class="lbl">Show</span><button type="button" class="chip on" aria-pressed="true" data-src="buoy">${I("check", 12)}Check-ins</button><button type="button" class="chip on" aria-pressed="true" data-src="due">${I("check", 12)}Due dates</button></div>
+  <section class="rv" aria-label="The day as a river">
+    <div class="rv-sum"><div><div class="big" id="rv-free">–</div><div class="muted">clear water left today</div></div><div><div class="big" id="rv-long">–</div><div class="muted" id="rv-long-at">longest stretch</div></div></div>
+    <div class="rv-track" id="rv-track"></div>
+    <div class="rv-ctl"><label for="rv-now-in">Time now</label><input type="range" id="rv-now-in" min="0" max="${span}" step="5" value="${now}"><output for="rv-now-in" id="rv-now-out" class="num">${hm(now)}</output><span class="muted">Drag to see the rest of the day. Click open water to hold an hour; click an island to open it.</span></div>
+    <div class="rv-detail" id="rv-detail" aria-live="polite"><span class="muted">Nothing selected.</span></div>
+  </section>
+</main></div>`;
+  const f = Mini.frame({
+    sidebar: { workspace: "Atlas team", user: "Sam Rivera", pins: ["schedule", "checkin", "teamboard", "notes", "browser"], sections: [{ title: "Today", rows: [{ app: "schedule", title: "Thursday", sel: true, meta: "5 events" }, { app: "checkin", title: "Weekly update", meta: "11:45" }] }] },
+    title: "Schedule", island: null,
+    panes: [{ app: "schedule", title: "Thursday", html }],
+  });
+  const root = f.bodies[0], $ = (s) => root.querySelector(s);
+  const show = { buoy: true, due: true };
+  function free() {
+    const busy = EV.slice().sort((x, y) => x.a - y.a); const out = []; let c = Math.max(0, now);
+    busy.forEach((e) => { if (e.b <= c) return; if (e.a > c) out.push([c, e.a]); c = Math.max(c, e.b); });
+    if (c < span) out.push([c, span]);
+    return out.filter(([a, b]) => b - a >= 10);
+  }
+  function draw() {
+    const fr = free();
+    $("#rv-free").textContent = len(fr.reduce((s, [a, b]) => s + b - a, 0));
+    const lg = fr.reduce((x, y) => (y[1] - y[0] > x[1] - x[0] ? y : x), [0, 0]);
+    $("#rv-long").textContent = lg[1] > lg[0] ? len(lg[1] - lg[0]) : "None";
+    $("#rv-long-at").textContent = lg[1] > lg[0] ? `longest stretch, from ${hm(lg[0])}` : "longest stretch";
+    const hours = Array.from({ length: H1 - H0 + 1 }, (_, i) => i).filter((i) => i % 2 === 0).map((i) => `<span style="left:${pct(i * 60)}%">${H0 + i}</span>`).join("");
+    $("#rv-track").innerHTML = `<div class="rv-hours" aria-hidden="true">${hours}</div><div class="rv-water" aria-hidden="true"></div><div class="rv-past" style="width:${pct(now)}%" aria-hidden="true"></div>
+      ${fr.map(([a, b]) => `<button type="button" class="rv-free" data-a="${a}" data-b="${b}" style="left:${pct(a)}%;width:${pct(b - a)}%" aria-label="Clear water ${hm(a)} to ${hm(b)}, ${len(b - a)}. Hold an hour from ${hm(a)}">${b - a >= 50 ? `<span class="lab">${len(b - a)}</span>` : ""}</button>`).join("")}
+      ${EV.map((e) => `<button type="button" class="rv-isl ${e.k}${e.hold ? " hold" : ""}" data-ev="${e.id}" style="left:${pct(e.a)}%;width:calc(${pct(e.b - e.a)}% - 2px)${e.b <= now ? ";opacity:.55" : ""}" aria-label="${esc(e.t)}, ${hm(e.a)} to ${hm(e.b)}"${sel === e.id ? ' aria-pressed="true"' : ""}><span class="k">${I(e.hold ? "clock" : e.k === "build" ? "code" : e.k === "review" ? "eye" : "users", 11)}${e.hold ? "Held" : e.k === "review" ? "Review" : e.k === "build" ? "Build" : "Meeting"}</span><span class="t">${esc(e.t)}</span><span class="w">${hm(e.a)}–${hm(e.b)}</span></button>`).join("")}
+      ${BUOYS.filter((b) => (b.due ? show.due : show.buoy)).map((b) => `<button type="button" class="rv-buoy${b.due ? " due" : ""}" data-buoy="${b.id}" style="left:${pct(b.at)}%" aria-label="${esc(b.t)} at ${hm(b.at)}" title="${esc(b.t)} · ${hm(b.at)}">${I(b.due ? "flag" : "bell", 11)}</button>`).join("")}
+      <div class="rv-now" style="left:${pct(now)}%" aria-hidden="true"></div>`;
+  }
+  function hold(a) {
+    a = Math.max(a, now); a = Math.ceil(a / 15) * 15;
+    const b = Math.min(span, a + 60), clash = EV.filter((e) => e.a < b && e.b > a && !e.hold);
+    if (clash.length) {
+      $("#rv-detail").innerHTML = `<b>${esc(clash[0].t)}</b> is in ${hm(a)}–${hm(b)}. <button type="button" class="btn sm" data-next="${a}">Hold the next clear hour instead</button>`;
+      return;
+    }
+    const e = { id: "h" + Date.now(), t: "Focus", k: "build", a, b, who: "Held by you · shows as busy", hold: true };
+    EV.push(e); draw();
+    $("#rv-detail").innerHTML = `Held <b>${hm(a)}–${hm(b)}</b> for focus. Others see you as busy.`;
+    Mini.toast({ text: `Held ${hm(a)}–${hm(b)} for focus`, sub: "Shows as busy to others.", icon: "clock", ms: 7000, undo: () => { EV.splice(EV.indexOf(e), 1); draw(); $("#rv-detail").innerHTML = `<span class="muted">Hold removed.</span>`; } });
+  }
+  root.addEventListener("click", (ev) => {
+    const w = ev.target.closest(".rv-free");
+    if (w) { const r = w.getBoundingClientRect(), a = +w.dataset.a, b = +w.dataset.b; const x = r.width && ev.clientX ? a + ((ev.clientX - r.left) / r.width) * (b - a) : a; hold(Math.min(x, b - 15)); return; }
+    const i = ev.target.closest(".rv-isl");
+    if (i) { const e = EV.find((x) => x.id === i.dataset.ev); sel = e.id; draw();
+      $("#rv-detail").innerHTML = `<div style="display:flex;gap:10px;align-items:center"><div style="flex:1"><b>${esc(e.t)}</b> · ${hm(e.a)}–${hm(e.b)}<br><span class="muted">${esc(e.who)}</span></div>${e.hold ? `<button type="button" class="btn sm" data-unhold="${e.id}">Remove hold</button>` : `<button type="button" class="btn sm">Open in Day view</button>`}</div>`; return; }
+    const bu = ev.target.closest(".rv-buoy");
+    if (bu) { const b = BUOYS.find((x) => x.id === bu.dataset.buoy); $("#rv-detail").innerHTML = `<b>${esc(b.t)}</b> · ${hm(b.at)}<br><span class="muted">${b.due ? "From Team board" : "From Check-ins: a short update, about 5 minutes"}</span>`; return; }
+    const nx = ev.target.closest("[data-next]"); if (nx) { const fr = free().find(([a, b]) => b - a >= 60 && b > +nx.dataset.next); if (fr) hold(fr[0]); return; }
+    const uh = ev.target.closest("[data-unhold]"); if (uh) { const k = EV.findIndex((x) => x.id === uh.dataset.unhold); if (k >= 0) EV.splice(k, 1); sel = null; draw(); $("#rv-detail").innerHTML = `<span class="muted">Hold removed.</span>`; return; }
+    const c = ev.target.closest("[data-src]"); if (c) { const k = c.dataset.src; show[k] = !show[k]; c.setAttribute("aria-pressed", String(show[k])); c.classList.toggle("on", show[k]); c.innerHTML = (show[k] ? I("check", 12) : "") + (k === "buoy" ? "Check-ins" : "Due dates"); draw(); }
+  });
+  $("#rv-clear").addEventListener("click", () => hold(now));
+  $("#rv-now-in").addEventListener("input", (e) => { now = +e.target.value; $("#rv-now-out").textContent = hm(now); draw(); });
+  draw();
+})();
+</script>
+</body>
+</html>

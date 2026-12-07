@@ -6924,37 +6924,6 @@ impl Tx for SqliteTx<'_> {
         Ok(())
     }
 
-    fn insert_oidc_state(&mut self, row: &OidcStateRow) -> MiniResult<()> {
-        self.exec("DELETE FROM oidc_states WHERE expires_at <= ?1", [row.expires_at - 10 * 60_000])?;
-        self.exec(
-            "INSERT INTO oidc_states(state, org_id, code_verifier, nonce, redirect_uri, expires_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            params![row.state, row.org_id, row.code_verifier, row.nonce, row.redirect_uri, row.expires_at],
-        )?;
-        Ok(())
-    }
-
-    fn take_oidc_state(&mut self, state: &str, now: i64) -> MiniResult<Option<OidcStateRow>> {
-        self.exec("DELETE FROM oidc_states WHERE expires_at <= ?1", [now])?;
-        let found = self.one(
-            "SELECT state, org_id, code_verifier, nonce, redirect_uri, expires_at FROM oidc_states WHERE state = ?1",
-            [state],
-            |r| {
-                Ok(OidcStateRow {
-                    state: r.get(0)?,
-                    org_id: r.get(1)?,
-                    code_verifier: r.get(2)?,
-                    nonce: r.get(3)?,
-                    redirect_uri: r.get(4)?,
-                    expires_at: r.get(5)?,
-                })
-            },
-        )?;
-        if found.is_some() {
-            self.exec("DELETE FROM oidc_states WHERE state = ?1", [state])?;
-        }
-        Ok(found)
-    }
-
     fn user_identity(&mut self, org_id: &str, subject: &str) -> MiniResult<Option<UserIdentityRow>> {
         self.one(
             "SELECT org_id, provider_issuer, subject, user_id, email, created_at FROM user_identities WHERE org_id = ?1 AND subject = ?2",

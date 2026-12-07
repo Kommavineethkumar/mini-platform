@@ -1,16 +1,11 @@
 mod common;
 
-use common::{crew, start, Crew, Resp, TestPortal};
+use common::{crew, start, Crew, TestPortal};
+use mini_portal::model::{MemberStatus, OrgMember, OrgRole, UserIdentityRow};
 use serde_json::{json, Value};
 
 fn sign_in(p: &TestPortal, sub: &str, email: &str) -> String {
-    let s = p.ok(p.post("/auth/oidc/acme/start", "", json!({})));
-    let ex = p.ok(p.post(
-        "/auth/oidc/acme/exchange",
-        "",
-        json!({"state": s["state"], "codeVerifier": s["codeVerifier"], "nonce": s["nonce"], "subject": sub, "email": email, "name": "Maya Lin", "emailVerified": true}),
-    ));
-    ex["token"].as_str().unwrap().to_owned()
+    sign_in_as(p, "acme", sub, email, "Maya Lin")
 }
 
 fn setup(p: &TestPortal, c: &Crew) -> String {
@@ -108,13 +103,42 @@ fn group_route_is_refused_for_non_admins() {
 // ---------------------------------------------------------------- identity, owners, local recovery, missing claims
 
 fn sign_in_as(p: &TestPortal, org: &str, sub: &str, email: &str, name: &str) -> String {
-    let s = p.ok(p.post(&format!("/auth/oidc/{org}/start"), "", json!({})));
-    let ex = p.ok(p.post(
-        &format!("/auth/oidc/{org}/exchange"),
-        "",
-        json!({"state": s["state"], "codeVerifier": s["codeVerifier"], "nonce": s["nonce"], "subject": sub, "email": email, "name": name, "emailVerified": true}),
-    ));
-    ex["token"].as_str().unwrap().to_owned()
+    let org = org.to_owned();
+    let sub = sub.to_owned();
+    let email = email.to_owned();
+    let store = p.portal.as_ref().unwrap().state().store.clone();
+    let lookup_org = org.clone();
+    let lookup_sub = sub.clone();
+    let lookup_email = email.clone();
+    let existing = p.rt.block_on(store.read(move |tx| {
+        let org = mini_portal::service::find_org(tx, &lookup_org)?;
+        let user = match tx.user_identity(&org.id, &lookup_sub)? {
+            Some(identity) => Some(mini_portal::service::find_user(tx, &identity.user_id)?),
+            None => tx.user_by_email(&lookup_email)?.map(|(user, _)| user),
+        };
+        Ok(user)
+    })).unwrap();
+    let (token, user_id, actual_email) = match existing {
+        Some(user) => {
+            let login = p.ok(p.post("/auth/login", "", json!({"email": user.email, "password": "correct horse"})));
+            (login["token"].as_str().unwrap().to_owned(), user.id, user.email)
+        }
+        None => {
+            let (token, response) = p.register(&email, name, None);
+            (token, response["user"]["id"].as_str().unwrap().to_owned(), email)
+        }
+    };
+    p.rt.block_on(store.write(move |tx| {
+        let org = mini_portal::service::find_org(tx, &org)?;
+        let now = mini_contract::now_ms();
+        if tx.org_member(&org.id, &user_id)?.is_none() {
+            tx.upsert_org_member(&OrgMember { org_id: org.id.clone(), user_id: user_id.clone(), role: OrgRole::Guest,
+                status: MemberStatus::Active, joined_at: now, offboard_at: None, transfer_to: None, title: None, manager_user_id: None })?;
+        }
+        tx.upsert_user_identity(&UserIdentityRow { org_id: org.id, provider_issuer: "https://idp.acme.test".into(),
+            subject: sub, user_id, email: actual_email, created_at: now })
+    })).unwrap();
+    token
 }
 
 fn user_id(p: &TestPortal, token: &str) -> String {
@@ -252,41 +276,18 @@ fn a_missing_claim_never_widens_a_role() {
     assert_eq!(ws_role(&p, &c, &maya_id), None);
 }
 
-// ---------------------------------------------------------------- account linking needs a verified email in this organization
-
-fn try_exchange(p: &TestPortal, org: &str, sub: &str, email: &str, verified: Option<bool>) -> Resp {
-    let s = p.ok(p.post(&format!("/auth/oidc/{org}/start"), "", json!({})));
-    let mut body = json!({"state": s["state"], "codeVerifier": s["codeVerifier"], "nonce": s["nonce"], "subject": sub, "email": email, "name": "X"});
-    if let Some(v) = verified {
-        body["emailVerified"] = json!(v);
-    }
-    let r = p.post(&format!("/auth/oidc/{org}/exchange"), "", body);
-    (r.0, r.1)
-}
-
 #[test]
-fn an_existing_account_is_linked_only_by_a_verified_email_of_a_member() {
+fn caller_asserted_identity_cannot_link_an_account() {
     let p = start();
     let c = crew(&p);
     setup(&p, &c);
     let members_before = member_count(&p, &c);
-    // Unverified, or silent about verification: an existing member's account is not handed over.
-    for v in [None, Some(false)] {
-        let r = try_exchange(&p, "acme", "sub-attacker", "rahul@acme.test", v);
-        assert_eq!(r.0, 403, "unverified email must not link: {:?}", r.1);
-        assert!(r.1.to_string().contains("did not verify"), "{:?}", r.1);
+    for verified in [None, Some(false), Some(true)] {
+        let r = p.post("/auth/oidc/acme/exchange", "", json!({"state": "attacker", "codeVerifier": "attacker", "subject": "sub-attacker", "email": "rahul@acme.test", "emailVerified": verified}));
+        assert_eq!(r.0, 404);
+        assert!(r.1.get("token").is_none());
     }
-    // Verified, but the existing account belongs to someone who is not in this organization.
-    // A second organization's person: an account that exists but is not in acme.
-    p.register("stranger@else.test", "Stranger", None);
-    let r = try_exchange(&p, "acme", "sub-stranger", "stranger@else.test", Some(true));
-    assert_eq!(r.0, 403, "{:?}", r.1);
-    assert!(r.1.to_string().contains("does not belong to this organization"), "{:?}", r.1);
-    assert_eq!(member_count(&p, &c), members_before, "a refusal creates nothing");
-    // Verified and a member: linked to the same account.
-    let r = try_exchange(&p, "acme", "sub-rahul", "rahul@acme.test", Some(true));
-    assert_eq!(r.0, 200, "{:?}", r.1);
-    assert_eq!(user_id(&p, r.1["token"].as_str().unwrap()), c.rahul_id);
+    assert_eq!(member_count(&p, &c), members_before);
 }
 
 #[test]

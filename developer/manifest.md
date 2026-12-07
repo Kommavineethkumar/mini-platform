@@ -2,7 +2,7 @@
 
 `manifest.json` sits at the root of the package and declares everything the host needs to know before running a line of your code. The schema id is `mini.app/v1`. The Rust definition in `crates/mini-contract` is the source of truth; `@mini/types` mirrors it, and the tables below are generated from `@mini/types` so they cannot drift.
 
-The Vite preset (`defineMiniApp`) validates the manifest at build time (id, version, publisher, views, actions) and the host validates it again at install. Unknown top-level fields are ignored by both, which is how fields added to a newer host stay harmless on an older one.
+The Vite preset (`defineMiniApp`) validates the manifest at build time (id, version, publisher, views, actions) and the host validates it again at install. Third-party packages must use only top-level fields the target host knows. Install refuses unknown fields by name. Bundled packages ignore them, and `mini app check` reports a warning.
 
 ## A complete example
 
@@ -112,6 +112,7 @@ The Vite preset (`defineMiniApp`) validates the manifest at build time (id, vers
 | `minHost?` | `string` | The oldest Mini this app works with (semver, inclusive). An older Mini refuses the install. |
 | `maxHost?` | `string` | The newest Mini this app works with (semver, inclusive). A newer Mini refuses the install. |
 | `dataVersion?` | `number` | The shape of the stored data this version reads (whole number, default 0). See [Moving your data to a new shape](#moving-your-data-to-a-new-shape). |
+| `hostApi?` | `string` | Supported Mini versions (Rust semver requirement). |
 | `orgSettings?` | `OrgSettingDef[]` | Settings org admins configure for the app (org → workspace → project); see PORTAL_API § App configuration. |
 | `widgets?` | `WidgetDef[]` | Widgets for the Dashboard (CONTRACT § 3.7). |
 | `intents?` | `IntentDef[]` | Intents this app handles (CONTRACT § 3.8). |
@@ -144,6 +145,8 @@ The Vite preset (`defineMiniApp`) validates the manifest at build time (id, vers
 | `roles` | no | Where the app can run: `desktop`, `server`. Default `["desktop"]`. Recorded today; the host does not refuse on it yet |
 | `minHost` | no | The oldest Mini this app works with (semver, inclusive). An older Mini refuses the install and the update: "Name (id) needs Mini X or newer…". |
 | `maxHost` | no | The newest Mini this app works with (semver, inclusive). A newer Mini refuses the install and the update: "Name (id) works with Mini X or older…". Plain versions, not ranges; a value that is not a version, or a `minHost` above the `maxHost`, is a manifest error. Pre-release versions sort below their release and build metadata is ignored. |
+
+| `hostApi` | no | Rust semver requirement checked alongside `minHost` against the running Mini version. For example, `>=0.1.1-beta.1, <0.2.0` admits Mini 0.1.1-beta.1. Install refuses invalid or incompatible ranges. |
 
 A pre-release is below its release: Mini `0.1.1-beta.1` is older than `0.1.1`, so `"minHost": "0.1.1"` refuses it. An app that should also run on pre-releases of that version declares the pre-release itself, for example `"minHost": "0.1.1-beta.1"` (this accepts `0.1.1-beta.1`, `0.1.1-beta.2` and `0.1.1`). The range is checked at install, update, developer-mode link and bundled-copy refresh only. An app that is already installed keeps running when Mini is upgraded past its `maxHost`; it is not checked again until its next update.
 

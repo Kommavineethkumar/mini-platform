@@ -76,6 +76,28 @@ async function readAction(input: { tabId?: string; runId?: string }) {
 
 type PageActionResult = { ok: boolean; reason?: string; detail?: string };
 
+async function comparePageAction(input: { watchId?: string; tabId?: string; runId?: string; reset?: boolean }) {
+  const watchId = typeof input?.watchId === "string" ? input.watchId : "";
+  if (!/^[a-zA-Z0-9_-]{1,80}$/.test(watchId)) throw new MiniApiError("invalid_input", "watchId must be 1 to 80 letters, digits, underscores or hyphens.");
+  const tab = await pickTab(input);
+  if (tab.private) throw new MiniApiError("forbidden", "Private tabs cannot be saved for page comparisons.");
+  const key = `page-watch:${watchId}`;
+  const previous = await mini.kv.get<{ url: string; title: string; text: string; revision?: string }>(key);
+  const page = await readAction({ ...input, tabId: tab.id });
+  const current = tabs.value.tabs.find((t) => t.id === tab.id);
+  if (!current || current.private) throw new MiniApiError("forbidden", "The tab is no longer available for page comparisons.");
+  if (previous && previous.url !== page.url && !input.reset) throw new MiniApiError("conflict", "This watch belongs to a different page. Reset it explicitly to compare this page.");
+  const baseline = !previous || input.reset === true;
+  const changed = !baseline && (previous.title !== page.title || previous.text !== page.text);
+  const result = await mini.cap<{ swapped: boolean }>("storage.kv", "compareExchange", {
+    key,
+    expected: previous == null ? { present: false } : { present: true, value: previous },
+    replacement: { present: true, value: { url: page.url, title: page.title, text: page.text, revision: uid("watch") } },
+  });
+  if (!result.swapped) throw new MiniApiError("conflict", "Another check updated this watch; try again.");
+  return { ...page, baseline, changed };
+}
+
 function pageResult(r: PageActionResult & Record<string, unknown>, what: string) {
   if (r?.ok) return r;
   switch (r?.reason) {
@@ -142,6 +164,7 @@ type ActionHandler = { handle(input: unknown): Promise<unknown> }["handle"];
 const ACTIONS: Record<string, ActionHandler> = {
   "browser.navigate.v1": navigateAction,
   "browser.read.v1": readAction,
+  "browser.page.compare.v1": comparePageAction,
   "browser.click.v1": clickAction,
   "browser.type.v1": typeAction,
   "browser.screenshot.v1": screenshotAction,

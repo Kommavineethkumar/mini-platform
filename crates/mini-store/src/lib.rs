@@ -9,6 +9,8 @@ mod docs_index;
 mod history_index;
 pub mod protect;
 mod restore;
+mod app_update;
+pub use app_update::PROBATION_NS;
 mod sealed;
 pub use docs_index::{DocsBuild, DocsFallback, DocsPrewarm, DocsSearch, NOTE_PREFIX};
 pub use protect::Protection;
@@ -1044,6 +1046,41 @@ impl Store {
             installed_at: at.parse().unwrap_or(0),
             dir: PathBuf::from(dir),
         })
+    }
+
+    pub fn app_rollback_if_unchanged(&self, expected: &InstalledApp, app: &InstalledApp, expected_grants: &[Grant], grants: &[Grant], probation: Option<(&str, &str, &Value)>) -> MiniResult<bool> {
+        let mut conn = self.conn();
+        let tx = conn.transaction().map_err(db_err)?;
+        let sk = scope_kind_str(expected.scope.kind);
+        let sid = expected.scope.id.clone().unwrap_or_default();
+        let mut ids: Vec<String> = {
+            let mut stmt = tx.prepare("SELECT id FROM grants WHERE app_id = ?1 AND scope_kind = ?2 AND scope_id = ?3 ORDER BY id").map_err(db_err)?;
+            let rows = stmt.query_map(params![expected.id, sk, sid], |r| r.get(0)).map_err(db_err)?;
+            rows.collect::<Result<_, _>>().map_err(db_err)?
+        };
+        let mut expected_ids: Vec<_> = expected_grants.iter().map(|g| g.id.clone()).collect();
+        ids.sort();
+        expected_ids.sort();
+        if ids != expected_ids { return Ok(false); }
+        if let Some((namespace, key, expected_record)) = probation {
+            let stored: Option<String> = tx.query_row("SELECT value FROM kv WHERE namespace=?1 AND key=?2", [namespace, key], |r| r.get(0)).optional().map_err(db_err)?;
+            let actual: Option<Value> = stored.map(|s| self.kv_value(namespace, key, &s)).transpose()?;
+            if actual.as_ref() != Some(expected_record) { return Ok(false); }
+        }
+        let n = tx.execute("UPDATE apps SET version=?1, manifest_json=?2, source=?3, sha256=?4, dir=?5, installed_at=?6 WHERE id=?7 AND scope_kind=?8 AND scope_id=?9 AND version=?10 AND sha256=?11 AND source=?12 AND installed_at=?13 AND enabled=?14 AND required=?15",
+            params![app.version, to_json(&app.manifest)?, app.source, app.sha256, app.dir.to_string_lossy(), app.installed_at, expected.id, sk, sid, expected.version, expected.sha256, expected.source, expected.installed_at, expected.enabled as i64, expected.required as i64]).map_err(db_err)?;
+        if n != 1 { return Ok(false); }
+        tx.execute("DELETE FROM grants WHERE app_id = ?1 AND scope_kind = ?2 AND scope_id = ?3", params![expected.id, sk, sid]).map_err(db_err)?;
+        for g in grants {
+            tx.execute("INSERT INTO grants (id, app_id, capability, constraints_json, scope_kind, scope_id, decision, granted_by, created_at, expires_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)", params![g.id, g.app_id, g.capability, to_json(&g.constraints)?, scope_kind_str(g.scope.kind), g.scope.id.clone().unwrap_or_default(), decision_str(g.decision), g.granted_by, g.created_at, g.expires_at]).map_err(db_err)?;
+        }
+        if let Some((namespace, key, _)) = probation {
+            tx.execute("DELETE FROM kv WHERE namespace=?1 AND key=?2", [namespace, key]).map_err(db_err)?;
+        }
+        tx.commit().map_err(db_err)?;
+        self.app_revision.fetch_add(1, Ordering::SeqCst);
+        self.grants_revision.fetch_add(1, Ordering::SeqCst);
+        Ok(true)
     }
 
     pub fn app_upsert(&self, app: &InstalledApp) -> MiniResult<()> {
@@ -3894,6 +3931,23 @@ mod tests {
         );
         assert!(s.app_dir_referenced(&previous.dir, namespace).unwrap());
         assert!(s.kv_get(namespace, "one").unwrap().is_none());
+    }
+
+    #[test]
+    fn rollback_compare_and_swap_consumes_probation_and_invalidates_caches() {
+        let (_dir, s) = store();
+        let previous = InstalledApp { id: "dev.test.notes".into(), version: "1".into(), manifest: manifest(), scope: Scope { kind: ScopeKind::User, id: None }, enabled: true, required: false, source: "file".into(), sha256: "old".into(), installed_at: 1, dir: "/old".into() };
+        let failed = InstalledApp { version: "2".into(), sha256: "new".into(), installed_at: 2, ..previous.clone() };
+        let record = json!({"previous": previous});
+        s.app_install(&failed, &[], Some(("core:update-probation", "key", &record))).unwrap();
+        let (apps, grants) = (s.app_revision(), s.grants_revision());
+        let wrong = json!({});
+        assert!(!s.app_rollback_if_unchanged(&failed, &previous, &[], &[], Some(("core:update-probation", "key", &wrong))).unwrap());
+        assert_eq!(s.kv_get("core:update-probation", "key").unwrap(), Some(record.clone()));
+        assert!(s.app_rollback_if_unchanged(&failed, &previous, &[], &[], Some(("core:update-probation", "key", &record))).unwrap());
+        assert!(s.kv_get("core:update-probation", "key").unwrap().is_none());
+        assert_eq!(s.app_get(&failed.id, &failed.scope).unwrap().unwrap().sha256, "old");
+        assert!(s.app_revision() > apps && s.grants_revision() > grants);
     }
 
     #[test]

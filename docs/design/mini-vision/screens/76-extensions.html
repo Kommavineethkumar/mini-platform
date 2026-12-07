@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 76 Extensions: the extension-shaped hole</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* Four-cell card cells copied from 03-approval.html (.mk-cells, TRUST-SPEC 5.1). A guest is violet: the kit's --private tokens. */
+.mk-cells { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0; border-radius: 10px; background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); }
+.mk-cells > div { padding: 9px 12px 10px; min-width: 0; border-left: 1px solid var(--hair); }
+.mk-cells > div:first-child { border-left: 0; }
+.mk-cells dt { font-size: var(--fs-meta); color: var(--muted); font-weight: 500; margin: 0 0 3px; }
+.mk-cells dd { margin: 0; font-size: calc(13px * var(--text-scale)); font-weight: 550; line-height: 1.3; overflow-wrap: anywhere; }
+.mk-cells dd .s { display: block; font-weight: 400; color: var(--muted); font-size: var(--fs-meta); margin-top: 2px; }
+/* The hole in the band: a dashed toolbar piece the size of an .ib. */
+.ext-hole { width: 28px; height: 28px; border-radius: 7px; border: 1.5px dashed var(--hair3); background: transparent; color: var(--faint); display: inline-flex; align-items: center; justify-content: center; margin-right: 4px; }
+.ext-hole[data-filled="1"] { border-style: solid; border-color: transparent; background: var(--sel); color: var(--ink); }
+.ext-hole[data-guest="1"] { border: 1.5px solid var(--private); background: var(--private-wash); color: var(--private); }
+/* A fictional extension store listing (stand-in page). */
+.st { height: 100%; overflow: auto; background: var(--ground); color: var(--ink); font-size: 14px; }
+.st-top { display: flex; align-items: center; gap: 10px; padding: 12px 28px; border-bottom: 1px solid var(--hair); font-weight: 600; }
+.st-body { max-width: 760px; margin: 0 auto; padding: 26px 28px; }
+.st-hero { display: flex; gap: 16px; align-items: center; }
+.st-logo { width: 56px; height: 56px; border-radius: 14px; background: var(--fill2); display: grid; place-items: center; color: var(--ink2); }
+.st-hero h1 { margin: 0; font-size: 22px; letter-spacing: -0.015em; }
+.st-try { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 4px 0 0; font-size: var(--fs-sm); color: var(--muted); }
+.ext-note { margin: 18px 0 0; padding: 14px 16px; border-radius: var(--r-lg); background: var(--raised); box-shadow: var(--card-shadow); }
+.ext-note .h { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.ext-note p { margin: 6px 0 12px; color: var(--ink2); font-size: 13.5px; line-height: 1.55; }
+.ext-guest { margin-top: 18px; padding: 14px 16px; border-radius: var(--r-lg); background: var(--raised); box-shadow: inset 0 0 0 1.5px var(--private), var(--card-shadow); }
+.ext-guest .h { display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--ink); }
+.ext-guest .tag { font-size: var(--fs-meta); font-weight: 600; color: var(--private); background: var(--private-wash); padding: 2px 7px; border-radius: 6px; }
+.ext-guest ul { margin: 10px 0; padding-left: 18px; font-size: 13px; color: var(--ink2); line-height: 1.6; }
+.ext-acts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.ext-addr { display: flex; gap: 8px; margin-top: 18px; }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+  const EXT = {
+    "link-saver": { name: "Link Saver", by: "Brightfold", icon: "bookmark", does: "Saves the page you are on to a list you read later.", built: "Reading list", how: "Mini does this already: press ⌘D or the bookmark in the address.", fill: "bookmark", touch: ["The address and title of the page you save", "Your reading list"], cost: "Free", undo: "7 days" },
+    "tab-corral": { name: "Tab Corral", by: "Pennywise Labs", icon: "layers", does: "Groups your open tabs and parks the ones you are not using.", built: "Rooms and Tab sleep", how: "Save the arrangement as a Room; Mini sleeps idle tabs by itself.", fill: "layers", touch: ["The addresses of all open tabs", "Tab order and groups"], cost: "Free", undo: "1 day" },
+    "quote-clip": { name: "Quote Clip", by: "Inkwell Tools", icon: "note", does: "Copies a selection with its source link into your notes.", built: "Send to Notes", how: "Select text, then ⇧⌘N sends it to Notes with the link.", fill: "note", touch: ["What you select on a page", "Your Notes"], cost: "Free", undo: "30 days" },
+    "coupon-hawk": { name: "Coupon Hawk", by: "Dealnest", icon: "tag", does: "Reads checkout pages and tries discount codes.", built: null, how: "Mini has no built-in for this. A recipe can look for codes on a shop's own page and ask you before trying one.", fill: "wand", touch: ["Every checkout page you open", "Your cart and its total"], cost: "Free, earns on purchases", undo: "Can't be undone" },
+  };
+  let cur = "link-saver", mode = "v1";
+  const listing = () => { const e = EXT[cur]; return `<div class="st-hero"><div class="st-logo">${I(e.icon, 26)}</div><div><h1>${esc(e.name)}</h1><div class="muted" style="font-size:var(--fs-sm)">${esc(e.by)} · 4.6 · 120,000 users</div></div><span style="flex:1"></span><button type="button" class="btn" disabled title="Mini doesn't run extensions in this version">Add to browser</button></div>`; };
+  const v1 = () => { const e = EXT[cur]; return `<div class="ext-note" role="region" aria-label="What Mini can do instead"><div class="h">${I("puzzle", 15)}Mini doesn't run extensions yet</div><p><b>${esc(e.name)}</b>: ${esc(e.does)} ${esc(e.how)}</p><div class="ext-acts">${e.built ? `<button type="button" class="btn primary sm" data-fill>${I(e.fill, 13)}Use ${esc(e.built)}</button>` : `<button type="button" class="btn primary sm" data-fill>${I("wand", 13)}Make a recipe</button>`}<button type="button" class="btn sm ghost" data-why>Why no extensions</button></div></div>`; };
+  const v2 = () => { const e = EXT[cur], risky = cur === "coupon-hawk"; return `<div class="ext-guest" role="region" aria-label="${esc(e.name)} asks to come in as a guest"><div class="h"><span class="tag">Guest</span>${esc(e.name)} asks to come in<span style="flex:1"></span><span class="muted" style="font-size:var(--fs-meta);font-weight:400">Ends in 30 days unless you renew</span></div>
+    <dl class="mk-cells" style="margin-top:10px"><div><dt>What</dt><dd>Runs ${esc(e.name)}<span class="s">${esc(e.does)}</span></dd></div><div><dt>Where</dt><dd>${risky ? "Checkout pages" : "Pages you choose"}<span class="s">Not on bank or mail sites</span></dd></div><div><dt>Cost</dt><dd>${esc(e.cost)}</dd></div><div><dt>Undo</dt><dd>${esc(e.undo)}<span class="s">${e.undo === "Can't be undone" ? "A code tried at checkout stays tried" : "Remove it and its data"}</span></dd></div></dl>
+    <div style="margin-top:10px;font-size:var(--fs-sm);font-weight:600">What it can touch</div><ul>${e.touch.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>
+    <div class="ext-acts"><button type="button" class="btn" data-g="deny">Don't allow</button><span style="flex:1"></span><button type="button" class="btn primary" data-g="once">Allow once</button><button type="button" class="btn" data-g="task">Allow for this task</button>${risky ? "" : `<button type="button" class="btn" data-g="always">Always for ${esc(e.name)}…</button>`}</div>
+    ${risky ? `<div class="muted" style="font-size:var(--fs-meta);margin-top:8px">Always isn't offered: it pays at checkout, which can't be taken back.</div>` : ""}</div>`; };
+  const page = `<div class="mk-app"><div class="st" id="st"><div class="st-top">${I("box", 16)}Extension shelf<span class="muted" style="font-weight:400;font-size:var(--fs-sm)">extensions.example</span><span style="flex:1"></span>${segH()}</div><div class="st-body">
+    <div id="st-listing">${listing()}</div>
+    <div class="st-try" role="group" aria-label="Try a store link">Try:${Object.keys(EXT).map((k) => `<button type="button" class="chip" data-ext="${k}" aria-pressed="${k === cur}">${esc(EXT[k].name)}</button>`).join("")}</div>
+    <form class="ext-addr" id="ext-form"><label for="ext-url" class="muted" style="align-self:center;font-size:var(--fs-sm)">Or paste a store link</label><input id="ext-url" class="inp" style="flex:1" placeholder="extensions.example/detail/…" autocomplete="off"><button type="submit" class="btn sm">Open</button></form>
+    <div id="st-mini" aria-live="polite">${v1()}</div>
+  </div></div></div>`;
+  function segH() { return `<div role="tablist" aria-label="Version" class="mini-seg" id="ext-mode"><button type="button" role="tab" data-v="v1" aria-selected="true" tabindex="0" style="background:var(--raised);box-shadow:var(--pill-shadow)">v1: the hole</button><button type="button" role="tab" data-v="v2" aria-selected="false" tabindex="-1">v2: a guest</button></div>`; }
+  const f = Mini.frame({
+    sidebar: { workspace: "Personal", user: "Sam Rivera", pins: ["browser", "notes", "files", "recipes"], sections: [{ title: "Tabs", rows: [{ icon: "globe", title: "Link Saver · Extension shelf", sub: "extensions.example", sel: true }, { icon: "globe", title: "Moving from my old browser", sub: "help.mini.example" }] }] },
+    band: { url: "extensions.example/detail/link-saver", secure: true, width: 340 },
+    bandRight: `<button type="button" class="ext-hole nodrag" id="ext-hole" aria-label="Empty toolbar piece: where Link Saver would go" title="The hole Link Saver would fill">${I("puzzle", 14)}</button>`,
+    island: null,
+    panes: [{ app: "browser", title: "Extension shelf", html: page }],
+  });
+  const root = f.bodies[0], $ = (s) => root.querySelector(s), hole = f.band.querySelector("#ext-hole");
+  const filled = {};
+  function draw() {
+    const e = EXT[cur];
+    $("#st-listing").innerHTML = listing();
+    $("#st-mini").innerHTML = mode === "v1" ? v1() : v2();
+    root.querySelectorAll("[data-ext]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.ext === cur)));
+    root.querySelectorAll("#ext-mode [role=tab]").forEach((b) => { const on = b.dataset.v === mode; b.setAttribute("aria-selected", on); b.tabIndex = on ? 0 : -1; b.style.background = on ? "var(--raised)" : ""; b.style.boxShadow = on ? "var(--pill-shadow)" : ""; });
+    const st = filled[cur];
+    hole.dataset.filled = st === "built" ? "1" : "0"; hole.dataset.guest = st === "guest" ? "1" : "0";
+    hole.innerHTML = I(st === "built" ? e.fill : st === "guest" ? e.icon : "puzzle", 14);
+    hole.setAttribute("aria-label", st === "built" ? `${e.built || "Recipe"}, filling the place of ${e.name}` : st === "guest" ? `${e.name}, a guest until 3 January` : `Empty toolbar piece: where ${e.name} would go`);
+    const t = f.band.querySelector(".bb-t"); if (t) t.textContent = `extensions.example/detail/${cur}`;
+    const r = f.sidebar.querySelector(".sb-item .sb-t, .sb-item .t"); if (r) r.textContent = `${e.name} · Extension shelf`;
+  }
+  root.addEventListener("click", (ev) => {
+    const x = ev.target.closest("[data-ext]"); if (x) { cur = x.dataset.ext; draw(); return; }
+    const m = ev.target.closest("#ext-mode [role=tab]"); if (m) { mode = m.dataset.v; draw(); return; }
+    if (ev.target.closest("[data-fill]")) { const e = EXT[cur]; filled[cur] = "built"; draw(); Mini.toast({ text: e.built ? `${e.built} is in the toolbar` : `New recipe: find codes on ${e.name === "Coupon Hawk" ? "the shop's page" : "this page"}`, sub: e.built ? `It does what ${e.name} did. No extension code runs.` : "It asks you before it tries a code.", icon: "check", ms: 7000, undo: () => { delete filled[cur]; draw(); } }); hole.focus(); return; }
+    if (ev.target.closest("[data-why]")) { Mini.popover({ anchor: ev.target.closest("[data-why]"), width: 320, label: "Why no extensions", html: `<div style="padding:10px 12px;font-size:var(--fs-sm);line-height:1.5">Extension code can read every page and every field. In this version nothing runs inside Mini that you or your admin haven't reviewed, so Mini reads the listing and hands you the part of Mini that does the same job.</div>` }); return; }
+    const g = ev.target.closest("[data-g]"); if (g) {
+      const e = EXT[cur], d = g.dataset.g;
+      if (d === "deny") { delete filled[cur]; draw(); Mini.toast({ text: `${e.name} stays outside`, icon: "x", ms: 4000 }); return; }
+      filled[cur] = "guest"; draw();
+      Mini.toast({ text: `${e.name} is a guest`, sub: d === "once" ? "For this page only." : d === "task" ? "Until this task ends." : "Until 3 January. Renew from Settings › Extensions.", icon: "puzzle", kind: "neutral", ms: 7000, undo: () => { delete filled[cur]; draw(); } });
+    }
+  });
+  root.addEventListener("keydown", (ev) => { const t = ev.target.closest("#ext-mode [role=tab]"); if (t && (ev.key === "ArrowRight" || ev.key === "ArrowLeft")) { mode = mode === "v1" ? "v2" : "v1"; draw(); root.querySelector(`#ext-mode [data-v="${mode}"]`).focus(); } });
+  $("#ext-form").addEventListener("submit", (ev) => { ev.preventDefault(); const v = $("#ext-url").value.toLowerCase(); const k = Object.keys(EXT).find((k) => v.includes(k) || v.includes(EXT[k].name.toLowerCase())); if (k) { cur = k; draw(); } else Mini.toast({ text: "Not a listing Mini can read", sub: "Paste a link to an extension's store page.", icon: "info", ms: 5000 }); });
+  hole.addEventListener("click", () => { const e = EXT[cur], st = filled[cur]; Mini.menu(hole, st ? [{ icon: st === "guest" ? e.icon : e.fill, label: st === "guest" ? `${e.name} (guest)` : e.built || "Recipe", sub: st === "guest" ? "Ends 3 Jan" : "Built in" }, "-", { icon: "x", label: st === "guest" ? "Send the guest home" : "Empty this piece", onClick: () => { delete filled[cur]; draw(); } }] : [{ icon: "puzzle", label: `The place ${e.name} would go`, sub: "Empty" }, { icon: e.fill, label: e.built ? `Fill with ${e.built}` : "Fill with a recipe", onClick: () => { filled[cur] = "built"; draw(); } }], { label: "Toolbar piece", width: 280 }); });
+  draw();
+})();
+</script>
+</body>
+</html>

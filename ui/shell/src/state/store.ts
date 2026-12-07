@@ -1168,10 +1168,10 @@ export async function refreshRequests() {
 }
 
 /** What a runtime window shows first: the layout stored for its runtime (a reload, a torn-off group), else its one seed view. */
-function seedRuntimeLayout(): ShellLayout {
+function seedRuntimeLayout(reopen: boolean): ShellLayout {
   const search = new URLSearchParams(location.search);
   const own = desktopWindowId() ?? search.get("window") ?? undefined;
-  const stored = loadRuntimeLayout(runtime.peek().id);
+  const stored = reopen ? loadRuntimeLayout(runtime.peek().id) : null;
   if (stored) {
     // Items are named after the window they are in (native pages are routed by it).
     const mine = (id: string) => !own || id === `pop_${own}` || id.startsWith(`pop_${own}.`);
@@ -1215,15 +1215,15 @@ async function readBootstrap(): Promise<(BootstrapPayload & { status: HostStatus
   return { ...b, status: st, contexts: tree };
 }
 
-export function loadContext(onlyIfChanged = false, prefetchedTree?: ContextsTree, prefetched?: PrefetchedBoot) {
-  const pending = loadActiveContext(++loadSeq, onlyIfChanged, prefetchedTree, prefetched);
+export function loadContext(onlyIfChanged = false, reopen = true, prefetchedTree?: ContextsTree, prefetched?: PrefetchedBoot) {
+  const pending = loadActiveContext(++loadSeq, onlyIfChanged, reopen, prefetchedTree, prefetched);
   contextLoad = pending;
   const clear = () => { if (contextLoad === pending) contextLoad = undefined; };
   void pending.then(clear, clear);
   return pending;
 }
 
-async function loadActiveContext(my: number, onlyIfChanged: boolean, prefetchedTree?: ContextsTree, prefetched?: PrefetchedBoot) {
+async function loadActiveContext(my: number, onlyIfChanged: boolean, reopen: boolean, prefetchedTree?: ContextsTree, prefetched?: PrefetchedBoot) {
   const rawTree = prefetchedTree ?? await api.contexts();
   if (my !== loadSeq) return;
   const tree = { ...rawTree, active: canonicalActive(rawTree) };
@@ -1236,7 +1236,7 @@ async function loadActiveContext(my: number, onlyIfChanged: boolean, prefetchedT
   const pre = prefetched && sameContext(rawTree.active, tree.active) ? prefetched : undefined;
   const [appList, rawLayout, reqs, sess] = await Promise.all([
     pre?.apps ?? appsIn(tree.active),
-    ws && !isRuntimeWindow ? (pre?.layout ? pre.layout.raw : api.layout(ws).catch(() => null)) : Promise.resolve(null),
+    ws && !isRuntimeWindow && reopen ? (pre?.layout ? pre.layout.raw : api.layout(ws).catch(() => null)) : Promise.resolve(null),
     prefetched?.reqs ?? api.requests("pending").catch(() => [] as ApprovalRequest[]),
     prefetched?.sess ?? api.sessions().catch(() => [] as SessionInfo[]),
   ]);
@@ -1254,9 +1254,12 @@ async function loadActiveContext(my: number, onlyIfChanged: boolean, prefetchedT
     const localRelayLayout = rsid && ws ? ls.get<any>(relayLayoutKey(rsid, ws), null) : null;
     const chosenRawLayout = rsid ? (localRelayLayout ?? rawLayout) : rawLayout;
     // A runtime window keeps what it shows (first load: its stored layout, else the view it was opened with).
-    let l = prune(isRuntimeWindow ? (layout.peek().items.length ? layout.peek() : seedRuntimeLayout()) : fromLayout(chosenRawLayout), available);
+    const initialLayout = isRuntimeWindow
+      ? (layout.peek().items.length ? layout.peek() : seedRuntimeLayout(reopen))
+      : fromLayout(reopen ? chosenRawLayout : null);
+    let l = prune(initialLayout, available);
     if (isRuntimeWindow) { if (!runtime.peek().workspace) runtime.value = { ...runtime.peek(), workspace: ws }; }
-    else if (!columns(l).length && !l.items.length) {
+    else if (reopen && !columns(l).length && !l.items.length) {
       // Only a true first run (nothing saved, nothing opened, choice never shown) offers the choice; an empty layout later keeps opening the first app.
       if (!firstRunHandled && !rsid && firstRunOffer.value.length && isTrueFirstRun({ savedPanes: 0, seen: ls.get("mini.firstRunSeen", false), hasRecents: ls.get<unknown[]>(recentsKey(), []).length > 0 })) {
         firstRunChoice.value = true;
@@ -1642,7 +1645,7 @@ export async function init() {
     magneticAttach.value = readSetting<boolean>(settings, "layout.magneticAttach", true) !== false;
     hydrateSidebarPrefs(settings as Record<string, unknown> | null);
     trackOwnInstalls(api as never);
-    await loadContext(false, tree, prefetched);
+    await loadContext(false, readSetting<boolean>(settings, "general.reopenWindowsAndTabs", true), tree, prefetched);
     boot.value = { state: "ready" };
     wireRuntimes();
     // Start page (Settings › General): "restore" keeps the saved layout, otherwise open the chosen page once.

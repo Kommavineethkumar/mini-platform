@@ -2,7 +2,7 @@
 // and "N loose tabs" with a Tidy button that hands them to the Agent app.
 import { Icon } from "@mini/kit";
 import { useState } from "preact/hooks";
-import { buildStacks, keyOf, pileSubtitle, tidyPrompt, type Pile } from "../../state/sidebarModel";
+import { buildStacks, keyOf, pileSubtitle, tidyPrompt, type Pile, type SbEntry } from "../../state/sidebarModel";
 import { appName, choosePile, chosenPile, entries, now } from "../../state/sidebar";
 import { appById, openView, toast } from "../../state/store";
 import { EntryIcon, EntryRow, type MenuAt } from "./rows";
@@ -11,7 +11,7 @@ import { dropOnFolder, leave, overFolder, sbDrop } from "./dnd";
 
 const AGENT = "dev.mini.agent";
 
-function PileThumbs({ p }: { p: Pile }) {
+export function PileThumbs({ p }: { p: Pile }) {
   const th = [...p.thumbs].reverse();
   return (
     <span class="sb-pile" aria-hidden="true">
@@ -24,8 +24,14 @@ function PileThumbs({ p }: { p: Pile }) {
   );
 }
 
+/** Tidy: hand the loose tabs to the Agent app to sort into piles (Stacks and Thread). */
+export function tidyLoose(loose: readonly SbEntry[], piles: readonly Pile[]) {
+  if (!appById.value.get(AGENT)?.enabled) { toast("Install the Agent app to tidy tabs into piles.", { icon: "agent" }); return; }
+  openView({ appId: AGENT, viewId: "panel", params: { prompt: tidyPrompt(loose, piles), send: true, source: "sidebar" } });
+}
+
 /** A pile backed by an app group (`g:<appId>:<groupId>`) takes dropped tabs of that app. */
-function pileDrop(p: Pile) {
+export function pileDrop(p: Pile) {
   const appId = p.entries[0]?.appId;
   if (!appId || !p.id.startsWith(`g:${appId}:`)) return {};
   const groupId = p.id.slice(`g:${appId}:`.length);
@@ -47,10 +53,7 @@ export function StacksList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
     const first = [...p.entries].sort((a, b) => (b.lastActiveAt ?? b.openedAt ?? 0) - (a.lastActiveAt ?? a.openedAt ?? 0))[0];
     if (first && p.id.startsWith("g:")) void sidebarCommand(first, "activate");
   };
-  const tidy = () => {
-    if (!appById.value.get(AGENT)?.enabled) { toast("Install the Agent app to tidy tabs into piles.", { icon: "agent" }); return; }
-    openView({ appId: AGENT, viewId: "panel", params: { prompt: tidyPrompt(s.loose, [...(s.active ? [s.active] : []), ...s.piles]), send: true, source: "sidebar" } });
-  };
+  const tidy = () => tidyLoose(s.loose, [...(s.active ? [s.active] : []), ...s.piles]);
   const top = showLoose && s.loose.length ? null : s.active;
   const piles = top ? s.piles : [...(s.active ? [s.active] : []), ...s.piles];
   const topEntries = top ? top.entries : s.loose;

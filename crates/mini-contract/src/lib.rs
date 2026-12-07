@@ -17,6 +17,7 @@ pub type BoxStream<'a, T> = Pin<Box<dyn futures_core::Stream<Item = T> + Send + 
 
 mod kinds;
 pub mod schema;
+pub mod data_compat;
 pub use kinds::{kind_of_json, AppKind, Extends, PackBlock, PACK_TYPES};
 pub mod surfaces; // AK7, AK7b: the `surfaces` block, per-surface needs, `system.read` fields
 pub use surfaces::SurfaceDef;
@@ -180,6 +181,8 @@ pub struct Manifest {
     /// new version opens; a failure keeps the old version and puts its data back. A version with a lower number is refused.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub data_version: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_api: Option<String>,
     /// Engine packs only: the `engine` block (CONTRACT § 3.6, BROWSER_ENGINES § 4.1). Kept as raw
     /// JSON here; the host parses and checks it (`mini-host/src/engines`).
     #[serde(default, skip_serializing_if = "Option::is_none")]

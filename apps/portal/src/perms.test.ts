@@ -5,7 +5,7 @@ const ids = (role: string, op = false) => sectionsFor(role, op).map((s) => s.id)
 
 describe("sections by role", () => {
   it("members and guests only see the org group", () => {
-    for (const r of ["member", "developer", "guest"]) expect(ids(r)).toEqual(["home", "messages", "projects", "shared", "knowledge", "people", "workspaces", "teambots", "compute", "requests", "controlroom", "jointruns"]);
+    for (const r of ["member", "developer", "guest"]) expect(ids(r)).toEqual(["home", "messages", "projects", "shared", "knowledge", "rollouts", "people", "workspaces", "teambots", "compute", "requests", "controlroom", "jointruns"]);
   });
   it("owner and admin see every admin section but not Server", () => {
     for (const r of ["owner", "admin"]) {
@@ -14,7 +14,7 @@ describe("sections by role", () => {
     }
   });
   it("approvers see only what they can act on", () => {
-    expect(ids("approver")).toEqual(["home", "messages", "projects", "shared", "knowledge", "people", "workspaces", "teambots", "compute", "requests", "controlroom", "jointruns", "overview", "catalog", "approvals", "audit"]);
+    expect(ids("approver")).toEqual(["home", "messages", "projects", "shared", "knowledge", "rollouts", "people", "workspaces", "teambots", "compute", "requests", "controlroom", "jointruns", "overview", "catalog", "approvals", "audit"]);
   });
   it("Knowledge is offered to every role", () => {
     for (const r of ["owner", "admin", "approver", "developer", "member", "guest"]) expect(ids(r)).toContain("knowledge");
@@ -39,7 +39,7 @@ describe("sections by role", () => {
     expect(canOpenSection("gateway", "developer")).toBe(false);
   });
   it("unknown role gets the member view", () => {
-    expect(ids("")).toEqual(["home", "messages", "projects", "shared", "knowledge", "people", "workspaces", "teambots", "compute", "requests", "controlroom", "jointruns"]);
+    expect(ids("")).toEqual(["home", "messages", "projects", "shared", "knowledge", "rollouts", "people", "workspaces", "teambots", "compute", "requests", "controlroom", "jointruns"]);
     expect(canOpenSection("members", undefined)).toBe(false);
     expect(canOpenSection("members", "admin")).toBe(true);
   });

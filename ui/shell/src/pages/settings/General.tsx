@@ -1,5 +1,5 @@
 // General: where Mini opens, how it lays out, quicklinks, running in the background, the welcome tour. (Look and feel: Appearance.)
-import { ErrorNote, Locked, Select, formatShortcut, Button } from "@mini/kit";
+import { ErrorNote, Locked, Select, Toggle, formatShortcut, Button } from "@mini/kit";
 import { apps as installedApps, launchable } from "../../state";
 import { startOptions } from "../../state/startPage";
 import { layoutMode, LAYOUT_MODES, setLayoutMode, type LayoutMode } from "../../state/layoutMode";
@@ -36,6 +36,9 @@ export function General(props: PageProps) {
             control={startLocked
               ? <span style={{ display: "inline-flex", alignItems: "center", gap: 10, fontSize: "var(--fs-body)" }}><span>{startLabel}</span><Locked text="Set by your organization" /></span>
               : <Select width={240} value={start} onChange={(v) => void act.run(() => cs.save("general.startPage", v))} options={startChoices} />} />
+          <Setting id="reopen-windows" title="Reopen windows and tabs" control={
+            <Toggle label="Reopen windows and tabs" on={cs.get("general.reopenWindowsAndTabs", true)} disabled={act.busy}
+              onChange={(on) => void act.run(() => cs.save("general.reopenWindowsAndTabs", on))} />} />
           <Setting id="layout-mode" title="Layout mode" sub={layoutMode.value === "shell" ? "Workspace shows everything." : `${mode?.hint ?? mode?.label}.`}
             help={layoutMode.value === "shell" ? `Workspace shows the sidebar, panes and every app. The others give one app the whole window; ${keys}` : `${mode?.hint}. ${keys}`}
             control={<Select<LayoutMode> label="Layout mode" width={180} value={layoutMode.value} onChange={setLayoutMode}

@@ -58,6 +58,10 @@ pub fn key_code(code: &str) -> Option<u16> {
         "Backquote" => 50,
         "Backspace" => 51,
         "Escape" => 53,
+        "MetaLeft" => 55,
+        "ShiftLeft" => 56,
+        "AltLeft" => 58,
+        "ControlLeft" => 59,
         "NumpadDecimal" => 65,
         "NumpadMultiply" => 67,
         "NumpadAdd" => 69,
@@ -158,6 +162,10 @@ mod tests {
         assert_eq!(key_code("Space"), Some(49));
         assert_eq!(key_code("ArrowUp"), Some(126));
         assert_eq!(key_code("Escape"), Some(53));
+        assert_eq!(key_code("ShiftLeft"), Some(56));
+        assert_eq!(key_code("ControlLeft"), Some(59));
+        assert_eq!(key_code("AltLeft"), Some(58));
+        assert_eq!(key_code("MetaLeft"), Some(55));
         assert_eq!(key_code("F12"), Some(111));
         assert_eq!(key_code("NoSuchKey"), None);
     }

@@ -1,0 +1,492 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>A day with Mini · Mini design hub</title>
+<link rel="stylesheet" href="hub.css">
+<style>
+  :root{--amber:light-dark(#9a5b00,#f2b84b);--amber-w:light-dark(rgba(200,130,0,.14),rgba(242,184,75,.16));--bad:light-dark(#c4302b,#ff8a80);--bad-w:light-dark(rgba(196,48,43,.10),rgba(255,138,128,.14));--ok:var(--ground-ink);--ok-w:var(--ground-wash);--ease:cubic-bezier(.2,.8,.2,1)}
+  .page-head{padding:32px 0 14px}
+  .hint{display:flex;flex-wrap:wrap;gap:8px 14px;margin-top:14px;font-size:13px;color:var(--muted)}
+  /* timeline */
+  .tl{display:grid;gap:6px;margin:6px 0 14px}
+  .tl-top{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 12px}
+  .tl-now{font:700 24px/1.1 var(--mono);letter-spacing:-.02em}
+  .tl-now small{font:500 14px var(--font);letter-spacing:0;color:var(--ink-2);margin-left:10px}
+  .tl-n{font:12px var(--mono);color:var(--muted)}
+  .tl-track{position:relative;height:34px}
+  .tl-bg{position:absolute;left:0;right:0;top:13px;height:8px;border-radius:99px;box-shadow:0 0 0 1px var(--hair-2) inset;background:linear-gradient(90deg,var(--stage-b),var(--stage-a) 38%,var(--stage-c) 72%,var(--stage-a))}
+  .tl-fill{position:absolute;left:11px;top:13px;height:8px;border-radius:99px;background:var(--accent);opacity:.5;width:calc((100% - 22px)*var(--f,0))}
+  .tl-ticks{position:absolute;left:11px;right:11px;top:0;bottom:0;pointer-events:none}
+  .tl-ticks i{position:absolute;top:11px;width:12px;height:12px;margin-left:-6px;border-radius:50%;background:var(--surface);box-shadow:0 0 0 1.5px var(--hair-2)}
+  .tl-ticks i.seen{background:var(--accent);box-shadow:none}
+  .tl input[type=range]{position:absolute;inset:0;width:100%;height:34px;margin:0;background:transparent;-webkit-appearance:none;appearance:none;cursor:pointer}
+  .tl input[type=range]::-webkit-slider-runnable-track{height:34px;background:transparent}
+  .tl input[type=range]::-moz-range-track{height:34px;background:transparent}
+  .tl input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:22px;height:22px;margin-top:6px;border-radius:50%;background:var(--accent);border:2px solid var(--surface);box-shadow:0 0 0 4px var(--accent-wash),0 1px 3px rgba(0,0,0,.3)}
+  .tl input[type=range]::-moz-range-thumb{width:18px;height:18px;border-radius:50%;background:var(--accent);border:2px solid var(--surface);box-shadow:0 0 0 4px var(--accent-wash)}
+  .tl-ends{display:flex;justify-content:space-between;font:11px var(--mono);color:var(--muted)}
+  /* caption card */
+  .cap{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px 24px;align-items:end;margin-top:16px;padding:16px 20px;border:1px solid var(--hair);border-radius:14px;background:var(--surface)}
+  .cap h2{font-size:19px;letter-spacing:-.015em;line-height:1.2}
+  .cap .line{margin-top:6px;color:var(--ink-2);max-width:66ch}
+  .cap .try{margin-top:8px;font-size:13px;color:var(--muted);display:flex;gap:8px;align-items:baseline}
+  .cap .try b{font:600 10.5px/1 var(--mono);letter-spacing:.07em;text-transform:uppercase;color:var(--accent);flex:none}
+  .cap .try.ok b{color:var(--ok)}
+  .cap .links{display:flex;flex-wrap:wrap;gap:6px 10px;margin-top:12px;font-size:13px}
+  .nav{display:flex;gap:8px}
+  .nav .btn{min-height:40px;padding:0 18px}
+  .btn.ready{background:var(--accent);color:var(--on-accent);border-color:transparent}
+  .btn[disabled]{opacity:.45;cursor:not-allowed}
+  .idx{margin:0;padding:0;list-style:none;display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:8px}
+  .idx a{display:flex;gap:10px;align-items:baseline;padding:10px 12px;border:1px solid var(--hair);border-radius:10px;background:var(--surface);color:var(--ink);text-decoration:none;font-size:13.5px}
+  .idx a:hover{border-color:var(--accent)}.idx small{font:11px var(--mono);color:var(--muted);flex:none}
+  /* Mini window */
+  .mwrap{position:relative;max-width:1040px;margin:0 auto}
+  .mini{--sa:var(--accent);--sw:var(--accent-wash);--sb:light-dark(#eef1f8,#1f2330);container-type:inline-size;position:relative;width:100%;border-radius:12px;background:var(--win-bg);box-shadow:var(--win-shadow);overflow:hidden;color:var(--ink);font-size:13px;line-height:1.45}
+  .mini[data-season=weekend]{--sa:var(--wild);--sw:var(--wild-wash);--sb:light-dark(#f6efe6,#26211e)}
+  .mini[data-season=side]{--sa:var(--ok);--sw:var(--ok-w);--sb:light-dark(#edf4ef,#1f2623)}
+  .ghost{position:absolute;left:0;top:0;z-index:5;pointer-events:none;transition:opacity .28s var(--ease)}
+  .ghost.out{opacity:0}
+  .mb{display:flex;align-items:center;gap:12px;height:38px;padding:0 12px;background:var(--win-bar);border-bottom:1px solid var(--hair)}
+  .ttl{flex:1 1 0;font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .isl{display:inline-flex;align-items:center;gap:8px;height:26px;padding:0 12px;border-radius:99px;background:#0b0b0e;color:#fff;font-size:11.5px;white-space:nowrap;max-width:60%;overflow:hidden;text-overflow:ellipsis}
+  .isl .d{width:8px;height:8px;border-radius:50%;flex:none;background:var(--c,#fff)}
+  .kp{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px;border:1px solid var(--hair-2);border-radius:8px;background:var(--surface);font:500 11.5px var(--mono);color:var(--ink-2);cursor:pointer}
+  .kp[disabled]{opacity:.55;cursor:default}
+  .mbody{display:flex;min-height:420px}
+  .ms{width:184px;flex:none;padding:10px;display:flex;flex-direction:column;gap:8px;background:var(--sb);border-right:1px solid var(--hair);transition:background .35s var(--ease)}
+  .ss{display:flex;align-items:center;gap:8px;padding:6px 9px;border-radius:8px;background:var(--sw);color:var(--sa);font-weight:650}
+  .ss .dot{width:8px;height:8px;border-radius:50%;background:var(--sa)}.ss small{margin-left:auto;font-size:11px;font-weight:500;opacity:.8}
+  .rl{display:grid;gap:6px}
+  .rm{display:grid;gap:6px;width:100%;padding:6px;border-radius:9px;border:1px solid transparent;background:transparent;text-align:left;cursor:default}
+  button.rm{cursor:pointer}button.rm:hover{background:var(--surface)}
+  .rm.cur{background:var(--surface);border-color:var(--hair-2);box-shadow:0 1px 2px rgba(0,0,0,.06)}
+  .rm.key{box-shadow:0 0 0 2px var(--sa),0 0 0 5px var(--sw)}
+  .mp{position:relative;display:block;height:30px;border-radius:5px;background:var(--hair)}.rm.cur .mp{height:54px}
+  .mp i{position:absolute;border-radius:3px;background:var(--surface);box-shadow:0 0 0 1px var(--hair-2)}.rm.cur .mp i{background:var(--sw);box-shadow:0 0 0 1px var(--sa)}
+  .rn b{display:block;font-size:12.5px}.rn small{color:var(--muted);font-size:11px}
+  .sf{margin-top:auto;display:flex;align-items:center;gap:8px;font-size:12px;color:var(--ink-2)}
+  .sf i{display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--sa);color:var(--on-accent);font:700 11px var(--mono);font-style:normal}
+  .mmain{flex:1;display:flex;flex-direction:column;min-width:0}
+  .panes{flex:1;display:grid;gap:8px;padding:8px;grid-template-columns:minmax(0,1fr)}
+  .panes[data-l=two]{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+  .panes[data-l=wide]{grid-template-columns:minmax(0,1.5fr) minmax(0,1fr)}
+  .panes[data-l=seam]{grid-template-columns:minmax(0,1fr) 12px minmax(0,1fr);gap:4px}
+  .pn{position:relative;display:flex;flex-direction:column;min-height:0;border-radius:10px;border:1px solid var(--hair);background:var(--surface);overflow:hidden;transition:opacity .4s var(--ease),box-shadow .3s}
+  .pn.lit{box-shadow:0 0 0 2px var(--sa)}
+  .mini[data-dim="1"] .pn:not(.lit){opacity:.34}
+  .pn-h{display:flex;align-items:center;gap:8px;min-height:34px;padding:4px 10px;border-bottom:1px solid var(--hair);background:var(--surface-2);font-size:12px}
+  .pn-h b{font-weight:600;flex:1 1 auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.pn-h .ic{color:var(--sa)}
+  .pn-b{position:relative;flex:1;padding:12px;display:grid;gap:8px;align-content:start}
+  .pn h3{font-size:15px;letter-spacing:-.01em}
+  .pn p{margin:0;color:var(--ink-2)}
+  .b{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:30px;padding:0 12px;border-radius:8px;border:1px solid var(--hair-2);background:var(--surface);cursor:pointer;font-size:12.5px;font-weight:550;color:var(--ink)}
+  .b:hover{background:var(--surface-2)}.b.pri{background:var(--sa);border-color:transparent;color:var(--on-accent)}.b.sm{min-height:26px;padding:0 9px;font-size:12px}
+  .b.key{box-shadow:0 0 0 2px var(--surface),0 0 0 4px var(--sa)}
+  .row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+  .sg{display:inline-flex;padding:2px;gap:2px;border-radius:9px;background:var(--surface-2);border:1px solid var(--hair);max-width:100%}
+  .sg button{border:0;background:transparent;padding:4px 11px;min-height:28px;border-radius:7px;font-size:12px;font-weight:550;color:var(--muted);cursor:pointer;white-space:nowrap}
+  .sg button[aria-pressed=true]{background:var(--surface);color:var(--ink);box-shadow:0 0 0 .5px var(--hair-2)}
+  .sg button.key{box-shadow:0 0 0 2px var(--sa)}
+  .tag2{display:inline-flex;align-items:center;height:20px;padding:0 8px;border-radius:99px;font:600 10.5px var(--mono);background:var(--sw);color:var(--sa)}
+  .tag2.amber{background:var(--amber-w);color:var(--amber)}.tag2.bad{background:var(--bad-w);color:var(--bad)}.tag2.ok{background:var(--ok-w);color:var(--ok)}
+  .note{padding:9px 11px;border-radius:9px;background:var(--sw);border-left:3px solid var(--sa);color:var(--ink)}
+  .url{display:flex;align-items:center;gap:8px;padding:5px 10px;border-radius:99px;background:var(--surface-2);font:11.5px var(--mono);color:var(--ink-2);overflow:hidden;white-space:nowrap}
+  .url .lock{color:var(--ok)}
+  .chk{margin:0;padding:0;list-style:none;display:grid;gap:5px}
+  .chk li{display:flex;gap:8px}.chk li::before{content:"";flex:none;width:14px;height:14px;margin-top:3px;border-radius:4px;box-shadow:0 0 0 1.5px var(--hair-2) inset}
+  .chk li.y::before{background:var(--ok);box-shadow:none}
+  .ln{padding:3px 0;color:var(--ink-2)}.ln.todo{color:var(--ink);font-weight:600;padding:4px 8px;border-radius:6px;background:var(--sw)}
+  .ghosttxt{margin-top:150px;padding:9px 11px;border-radius:9px;border:1.5px dashed var(--sa);color:var(--ink)}
+  /* scene 1 desk */
+  .desk{min-height:380px;background:linear-gradient(light-dark(#fbd9b5,#3a2a3d),light-dark(#fdf1de,#1d2338) 70%);border:0}
+  .desk::after{content:"";position:absolute;left:0;right:0;bottom:0;height:34%;background:light-dark(#b78a5e,#4a3a2c)}
+  .desk .sun{position:absolute;right:12%;top:14%;width:64px;height:64px;border-radius:50%;background:light-dark(#ffb347,#6b5a8a);box-shadow:0 0 60px light-dark(#ffcf8a,#4a3d6a)}
+  .desk .frame{position:absolute;right:6%;top:6%;width:30%;height:44%;border-radius:6px;box-shadow:0 0 0 6px light-dark(#e8dccb,#2f3243),inset 0 0 0 1px var(--hair-2)}
+  .greet{position:absolute;left:18px;top:16px;z-index:2;display:grid;gap:2px;max-width:58%}.greet b{font-size:18px;letter-spacing:-.02em}.greet span{color:var(--ink-2)}
+  .obj{position:absolute;z-index:2;bottom:11%;display:grid;justify-items:center;gap:6px;padding:6px;border:0;border-radius:12px;background:transparent;cursor:pointer;font-size:12px}
+  .obj span{padding:2px 9px;border-radius:99px;background:var(--surface);box-shadow:0 0 0 .5px var(--hair-2)}
+  .obj i{display:block;background:var(--surface);box-shadow:0 0 0 1px var(--hair-2),0 6px 10px -4px rgba(0,0,0,.4)}
+  .obj.mug{left:12%}.obj.mug i{width:30px;height:34px;border-radius:4px 4px 12px 12px;background:var(--wild)}
+  .obj.pad{left:40%}.obj.pad i{width:56px;height:68px;border-radius:3px;background:linear-gradient(var(--surface) 0 70%,var(--sw));transform:rotate(-4deg)}
+  .obj.lap{left:66%}.obj.lap i{width:96px;height:58px;border-radius:5px 5px 2px 2px;background:var(--surface-2)}
+  .obj.key{box-shadow:0 0 0 2px var(--sa),0 0 0 5px var(--sw)}
+  .desk .note{position:absolute;z-index:3;left:18px;right:18px;top:104px;max-width:420px;background:var(--surface)}
+  /* scene 2/3 */
+  .sug{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:9px 11px;border-radius:10px;background:var(--sw);color:var(--ink)}
+  .search{padding:8px 12px;border-radius:99px;border:1px solid var(--hair-2);color:var(--muted);background:var(--surface)}
+  .nxc{display:grid;gap:7px;padding:10px 12px;border-radius:10px;border:1px solid var(--hair);background:var(--surface)}.nxc>b{font-size:14px}
+  .bec{padding-left:10px;border-left:2px solid var(--sa);color:var(--ink-2)}
+  /* bar */
+  .bar{position:absolute;z-index:4;left:8px;right:8px;top:8px;display:grid;gap:8px;padding:10px;border-radius:12px;background:var(--surface);box-shadow:0 0 0 .5px var(--hair-2),0 14px 34px rgba(0,0,0,.3);animation:grow .22s var(--ease);transform-origin:50% 0}
+  @keyframes grow{from{opacity:0;transform:scale(.94)}}
+  .bar-in{display:flex;gap:8px;align-items:center}.bar-in .f{color:var(--muted)}
+  .opts{margin:0;padding:0;list-style:none;display:grid;gap:2px}
+  .opts button{display:flex;gap:8px;width:100%;padding:6px 9px;border:0;border-radius:7px;background:transparent;text-align:left;cursor:pointer;font-size:12.5px}
+  .opts button[aria-selected=true]{background:var(--sw);color:var(--sa);font-weight:600}
+  /* hands, approval */
+  .mail{position:relative;display:grid;gap:6px}
+  .fld{padding:6px 9px;border-radius:7px;border:1px solid var(--hair);min-height:32px;transition:box-shadow .3s}.fld small{display:block;font:600 10px/1.2 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+  .fld.now{box-shadow:0 0 0 2px var(--wild)}.fld.bd{min-height:84px}
+  .hand{position:absolute;z-index:3;left:var(--x);top:var(--y);display:inline-flex;gap:5px;align-items:center;padding:2px 9px 2px 6px;border-radius:99px;background:var(--wild);color:var(--on-accent);font-size:11px;font-weight:650;transition:left .6s var(--ease),top .6s var(--ease);pointer-events:none}
+  .hand::before{content:"";width:0;height:0;border:5px solid transparent;border-left:8px solid var(--on-accent);margin-right:-2px}
+  .trail{position:absolute;left:var(--x);top:var(--y);width:10px;height:10px;border-radius:50%;background:var(--wild);opacity:var(--o);pointer-events:none}
+  .appr{display:grid;gap:9px;padding:12px;border-radius:12px;background:var(--surface);box-shadow:0 0 0 1.5px var(--wild),0 12px 28px -10px rgba(0,0,0,.35);animation:grow .22s var(--ease)}
+  .appr>b{display:flex;gap:8px;align-items:center}.appr>b::before{content:"";width:9px;height:9px;border-radius:50%;background:var(--wild)}
+  .fc4{display:grid;grid-template-columns:1fr 1fr;gap:1px;margin:0;border:1px solid var(--hair);border-radius:9px;overflow:hidden;background:var(--hair)}
+  .fc4>div{background:var(--surface);padding:6px 9px}.fc4 dt{font:600 10px/1 var(--mono);letter-spacing:.07em;text-transform:uppercase;color:var(--muted);margin-bottom:3px}.fc4 dd{margin:0}
+  .fc4 .u dd{color:var(--ok);font-weight:600}
+  .sent{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:9px 11px;border-radius:10px;background:var(--ok-w);color:var(--ink)}
+  /* ledger, tide, failure, touch, receipt rows */
+  .lg{margin:0;padding:0;list-style:none;display:grid;gap:6px}
+  .lg li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;align-items:center;padding:8px 10px;border-radius:9px;border:1px solid var(--hair);background:var(--surface)}
+  .lg li.fresh{border-color:var(--sa);background:var(--sw)}.lg li.stale{border-color:var(--amber)}
+  .lg li small{display:block;color:var(--muted)}
+  .lg li.gone b,.lg li.gone small{text-decoration:line-through;color:var(--muted)}
+  .tide{margin:0 8px 8px}.tide:empty{display:none}
+  .shore{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:12px}
+  .shore i{flex:1;height:calc(2px + var(--n,0)*2px);border-radius:99px;background:linear-gradient(90deg,transparent,var(--sa),transparent);transition:height .6s var(--ease)}
+  .sheet{display:grid;gap:6px;padding:10px;border-radius:12px;background:var(--surface);box-shadow:0 0 0 .5px var(--hair-2),0 -8px 26px -10px rgba(0,0,0,.35);animation:grow .25s var(--ease);transform-origin:50% 100%}
+  .kfd{display:grid;gap:8px;margin:0}.kfd>div{padding:8px 10px;border-radius:9px;background:var(--surface-2)}.kfd dt{font:600 10.5px/1 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin-bottom:3px}.kfd dd{margin:0}
+  .kfd .ag{background:var(--wild-wash)}
+  .raw{padding:14px;border-radius:9px;background:var(--surface-2);font:12px var(--mono);color:var(--ink-2)}
+  .steps{margin:0;padding:0;list-style:none;display:grid;gap:4px}.steps li::before{content:"\2713\00a0";color:var(--ok);font-weight:700}
+  .map{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+  .cell{padding:8px;border-radius:9px;border:1px solid var(--hair);background:var(--surface-2);color:var(--muted);text-align:left;font-size:12px;opacity:.7}
+  .cell b{display:block;font-size:12.5px}
+  .cell.on{opacity:1;background:var(--sw);border-color:var(--sa);color:var(--ink)}.cell.am{opacity:1;background:var(--amber-w);border-color:var(--amber);color:var(--ink)}
+  .cell.off{text-decoration:line-through}button.cell{cursor:pointer}
+  .app{display:flex;gap:10px;align-items:center}.app i{display:grid;place-items:center;width:40px;height:40px;border-radius:10px;background:var(--sa);color:var(--on-accent);font:700 16px var(--mono);font-style:normal}
+  .tile{display:grid;place-items:center;height:70px;border-radius:9px;background:var(--surface-2);color:var(--muted);font-size:12px}.tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+  .askw{position:relative;display:inline-block}
+  .pop{position:absolute;z-index:6;left:0;top:calc(100% + 8px);width:230px;max-width:80vw;display:grid;gap:8px;padding:12px;border-radius:12px;background:var(--surface);box-shadow:0 0 0 .5px var(--hair-2),0 12px 30px rgba(0,0,0,.3);transform-origin:20px 0;animation:grow .25s var(--ease)}
+  .mk{display:inline-grid;place-items:center;width:16px;height:16px;margin-left:6px;border-radius:50%;font:700 10px var(--mono)}.mk.a{background:var(--ok-w);color:var(--ok)}.mk.n{background:var(--bad-w);color:var(--bad)}
+  .shade::after{content:"";position:absolute;inset:0;background:rgba(0,0,0,.2);z-index:2}.shade .askw{z-index:3}
+  .dl{display:flex;gap:8px;align-items:center;padding:7px 10px;border-radius:10px;border:1px solid var(--sa);background:var(--sw);width:100%;text-align:left;cursor:grab}
+  .dl[aria-pressed=true]{box-shadow:0 0 0 2px var(--sa)}
+  .seam{border-radius:99px;background:var(--hair);transition:background .4s,box-shadow .4s}.seam.lit{background:var(--sa);box-shadow:0 0 12px var(--sa)}
+  .fol{display:flex;justify-content:space-between;gap:8px;width:100%;padding:7px 10px;border-radius:8px;border:1px dashed var(--hair-2);background:transparent;text-align:left;cursor:default}
+  button.fol.drop{cursor:pointer;border-color:var(--sa);background:var(--sw)}
+  .phone{justify-self:center;width:190px;min-height:330px;padding:28px 12px 14px;border-radius:30px;background:#0b0b0e;color:#fff;box-shadow:0 0 0 3px light-dark(#cfd0d6,#44464f);display:grid;gap:10px;align-content:start;text-align:center;position:relative}
+  .phone::before{content:"";position:absolute;top:9px;left:50%;width:56px;height:14px;margin-left:-28px;border-radius:99px;background:#1c1c22}
+  .phone .clk{font:700 38px/1 var(--font);letter-spacing:-.03em}
+  .phone .w{padding:9px 10px;border-radius:14px;background:rgba(255,255,255,.14);text-align:left;font-size:12px}.phone .w b{display:block;font-size:12.5px}
+  .stn{display:grid;gap:4px;margin-top:8px;padding:9px 11px;border-radius:12px;background:var(--wild-wash);border:1px solid var(--hair);font-size:12.5px}.stn b{font-size:12px}
+  .phone .w.st{background:rgba(255,255,255,.2)}.phone .w+.b,.phone .b+.b{margin-top:2px}
+  .pmg{display:grid;gap:4px;margin:6px 0 4px}.pml{display:flex;gap:8px;align-items:center;padding:5px 9px;border-radius:8px;border:1px solid var(--hair);background:var(--surface);cursor:pointer}.pml.off{opacity:.55;text-decoration:line-through}.pml code{font:12px var(--mono);min-width:0;overflow-wrap:anywhere}
+  .bec{margin:0 0 6px;color:var(--ink-2);font-size:12.5px}
+  .rc{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;align-items:center;padding:8px 10px;border-radius:9px;border:1px solid var(--hair);background:var(--surface)}
+  .rc small{grid-column:1;color:var(--muted)}.rc.gone b{text-decoration:line-through;color:var(--muted)}.rc.last{border-color:var(--bad);background:var(--bad-w)}
+  @container (max-width:700px){
+    .mbody{flex-direction:column;min-height:0}
+    .ms{width:auto;flex-direction:row;align-items:center;overflow-x:auto;border-right:0;border-bottom:1px solid var(--hair);padding:8px}
+    .ss{flex:none}.rl{display:flex;gap:6px}.rm{flex:none;width:auto;display:flex;align-items:center;gap:8px}.rm .mp,.rm.cur .mp{width:42px;height:26px}.sf,.rn small{display:none}
+    .panes[data-l]{grid-template-columns:minmax(0,1fr)}
+    .panes[data-l=seam] .seam{height:12px}
+    .ttl,.kp{display:none}.isl{max-width:100%}.mb{justify-content:center}
+    .desk{min-height:430px}.greet{max-width:70%}.desk .note{top:136px}.obj.pad{left:36%}.obj.lap{left:62%}.obj.lap i{width:70px;height:46px}
+    .fc4{grid-template-columns:1fr}.map{grid-template-columns:repeat(2,minmax(0,1fr))}
+  }
+  @media (max-width:720px){.cap{grid-template-columns:1fr}.nav .btn{flex:1}.page-head{padding-top:24px}}
+</style>
+</head>
+<body>
+<header class="hub-top">
+  <a class="hub-name" href="index.html" style="text-decoration:none;color:inherit">Mini design hub</a>
+  <a class="hub-back" href="index.html">&larr; All areas</a>
+  <div class="hub-slot"><span data-hub-theme></span></div>
+</header>
+
+<main class="page">
+  <div class="page-head">
+    <div class="eyebrow">Story &middot; all nine areas, one window</div>
+    <h1>A day with Mini</h1>
+    <p class="lede">One fictional Monday for Asha, a product manager at Northwind. Fifteen scenes in a single Mini window, each one a live concept from the hub working with the others (Mise en place, Pre-mended and Cairn among them). Press the ringed control in each scene, then go on.</p>
+    <div class="hint"><span><span class="kbd">&larr;</span> <span class="kbd">&rarr;</span> change scene</span><span><span class="kbd">&#8984;K</span> works in scene 5</span><span>Drag the timeline. Busy minutes get more room.</span></div>
+  </div>
+
+  <section aria-label="The story">
+    <div class="tl">
+      <div class="tl-top"><div class="tl-now" id="tl-now"></div><div class="tl-n" id="tl-n"></div></div>
+      <div class="tl-track" id="tl-track">
+        <div class="tl-bg"></div><div class="tl-fill"></div><div class="tl-ticks" id="tl-ticks" aria-hidden="true"></div>
+        <input type="range" id="tl-range" min="0" max="14" step="1" value="0" aria-label="Day timeline, 07:40 to 23:10">
+      </div>
+      <div class="tl-ends"><span>07:40 &middot; first light</span><span>23:10 &middot; lights out</span></div>
+    </div>
+
+    <div class="stage">
+      <div class="mwrap" id="mwrap">
+        <div class="mini" id="mini" data-season="weekend" data-dim="0" role="region" aria-label="Mini window">
+          <div class="mb"><span class="lights"><i></i><i></i><i></i></span><span class="ttl" id="mb-title"></span><span class="isl" id="isl"></span><button type="button" class="kp" id="kp" data-a="bopen" aria-label="Command bar"><span class="kbd">&#8984;K</span></button></div>
+          <div class="mbody"><aside class="ms" id="ms" aria-label="Sidebar"></aside><div class="mmain"><div class="panes" id="panes"></div><div class="tide" id="tide"></div></div></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="cap" role="group" aria-label="Scene caption">
+      <div>
+        <h2 id="cap-h"></h2>
+        <p class="line" id="cap-line" aria-live="polite"></p>
+        <p class="try" id="cap-try" aria-live="polite"></p>
+        <div class="links" id="cap-links"></div>
+      </div>
+      <div class="nav"><button type="button" class="btn" id="back">&larr; Back</button><button type="button" class="btn" id="next">Next &rarr;</button></div>
+    </div>
+  </section>
+
+  <section class="concept" id="scenes" style="margin-top:56px">
+    <div class="concept-head"><h2>Every scene, and where it comes from</h2></div>
+    <p class="sub">Each scene links to its concept on the area page, where the rationale, trade-offs and build cost live. Jump straight to a scene from here.</p>
+    <ol class="idx" id="idx"></ol>
+  </section>
+
+  <div class="verdict">
+    <h3>What the day shows</h3>
+    <p>Nothing here is a feature in isolation. Light says where to look (focus, tide, rim), asks come from the thing that asked (camera, card, bar), the work is prepared before you ask but never sent (Mise en place), every undo says how long it lasts (10 seconds, 10 minutes, 1 hour, 1 day, 7 days, 30 days, or can’t be undone), a failure arrives with its fix staged (Pre-mended), a stone you keep travels with you (Cairn), and the screen draws itself in miniature (rooms, the map of what an app can touch). <a href="language.html">One Mini design language</a> names those rules.</p>
+  </div>
+  <noscript><p class="sub" style="margin-top:20px">This story needs JavaScript. The concepts it uses are on the area pages linked from <a href="index.html">the index</a>.</p></noscript>
+  <footer class="hub-foot"><span>Mini design hub &middot; fictional sample content</span><a href="index.html">Back to index</a></footer>
+</main>
+
+<script src="hub.js"></script>
+<script>
+{
+  const $ = id => document.getElementById(id);
+  const reduced = () => !!(window.hub && window.hub.reduced);
+  const Z = {};            // story state that carries between scenes
+  const loc = [];          // per-scene state, kept when you come back
+  const Lc = i => loc[i] || (loc[i] = {});
+  let cur = 0, timers = [], pendingFocus = null;
+  const later = (f, ms) => { const id = setTimeout(f, ms); timers.push(id); return id; };
+  const clearT = () => { timers.forEach(clearTimeout); timers = []; };
+
+  // ---------- small builders ----------
+  const btn = (a, label, cls, v, dis) => `<button type="button" class="b ${cls || ''}" data-a="${a}"${v != null && v !== '' ? ` data-v="${v}"` : ''}${dis ? ' disabled' : ''}>${label}</button>`;
+  const seg = (a, items, cur2, keyV) => `<div class="sg" role="group" aria-label="Choose">${items.map(([v, l]) => `<button type="button" data-a="${a}" data-v="${v}" aria-pressed="${v === cur2}"${v === keyV && v !== cur2 ? ' class="key"' : ''}>${l}</button>`).join('')}</div>`;
+  const pane = (title, body, o = {}) => `<section class="pn${o.cls ? ' ' + o.cls : ''}" aria-label="${title}"><header class="pn-h"><span class="ic">&#9638;</span><b>${title}</b>${o.h || ''}</header><div class="pn-b${o.bcls ? ' ' + o.bcls : ''}">${body}</div></section>`;
+  const dot = (c, t) => `<span class="d" style="--c:${c}"></span>${t}`;
+  const brw = (o = {}) => pane('Browser', `<div class="url"><span class="lock">&#9679;</span>${o.url || 'northwind.example/atlas/launch-plan'}</div><h3>Atlas launch plan</h3><ul class="chk"><li class="y">Copy approved by legal</li><li class="y">Pricing page staged</li><li>Revised brief to Maya by noon</li><li>Date: Thursday 10 Dec</li></ul>`, o);
+  const notes = `<p class="ln"><b>Mon</b> Maya asked for the date and the revised brief.</p><p class="ln todo">Reply to Maya</p><p class="ln">Thursday: copy freeze at 17:00</p>`;
+  const edt = (body, o = {}) => pane('Editor &middot; launch-notes.md', body, Object.assign({ cls: 'lit' }, o));
+  const MID = ['maya.ortiz@northwind.example', 'Re: Atlas launch date and brief', 'Hi Maya, Thursday 10 Dec holds. Legal signed off on the copy and the revised brief is attached. Pricing follows at 14:00. Asha'];
+  const compose = (s, hand) => {
+    const X = [74, 52, 52, 40, 70], Y = [4, 6, 30, 58, 88];
+    const f = (i, lab, cls) => `<div class="fld ${cls || ''}${hand && s === i + 1 ? ' now' : ''}"><small>${lab}</small>${s > i ? MID[i] : '&nbsp;'}</div>`;
+    const tr = hand ? [1, 2, 3].filter(k => k < s).map(k => `<i class="trail" style="--x:${X[k] + 10}%;--y:${Y[k] + 4}%;--o:${.5 - (s - k) * .12}"></i>`).join('') : '';
+    return `<div class="mail">${f(0, 'To')}${f(1, 'Subject')}${f(2, 'Message', 'bd')}${tr}${hand ? `<span class="hand" style="--x:${X[s]}%;--y:${Y[s]}%">Claude${s < 4 ? ' · ' + ['reading', 'writing To', 'writing Subject', 'writing message'][s] : ''}</span>` : ''}</div>`;
+  };
+
+  // ---------- sidebar: the screen drawn as a miniature ----------
+  const SEAS = {
+    weekend: ['Weekend', [['start', 'Start', [[0, 0, 100, 100]], 'this morning'], ['rec', 'Recipes', [[0, 0, 55, 100], [57, 0, 43, 100]], 'browser, notes'], ['ph', 'Photos', [[0, 0, 100, 100]], 'one pane']]],
+    side: ['Side project', [['start', 'Start', [[0, 0, 100, 100]], 'this morning'], ['par', 'mini-parser', [[0, 0, 100, 60], [0, 62, 100, 38]], 'editor, terminal']]],
+    work: ['Work', [['start', 'Start', [[0, 0, 100, 100]], 'this morning'], ['atlas', 'Atlas launch', [[0, 0, 58, 100], [60, 0, 40, 100]], 'browser, editor'], ['rev', 'Reviews', [[0, 0, 100, 60], [0, 62, 100, 38]], 'editor, terminal'], ['inb', 'Inbox zero', [[0, 0, 100, 100]], '12 waiting']]]
+  };
+  const side = (season, room, live, keyRoom) => {
+    const S = SEAS[season];
+    return `<div class="ss"><span class="dot"></span><b>${S[0]}</b><small>season</small></div><div class="rl">` + S[1].map(([id, n, lay, sub]) => {
+      const c = id === room;
+      const inner = `<span class="mp">${lay.map(r => `<i style="left:${r[0]}%;top:${r[1]}%;width:${r[2]}%;height:${r[3]}%"></i>`).join('')}</span><span class="rn"><b>${n}</b><small>${sub}</small></span>`;
+      return live ? `<button type="button" class="rm${c ? ' cur' : ''}${id === keyRoom && !c ? ' key' : ''}" data-a="room" data-v="${id}" aria-pressed="${c}">${inner}</button>` : `<div class="rm${c ? ' cur' : ''}"${c ? ' aria-current="true"' : ''}>${inner}</div>`;
+    }).join('') + `</div><div class="sf"><i>A</i><span>Asha &middot; Northwind</span></div>`;
+  };
+
+  // ---------- the fifteen scenes ----------
+  const BAR = [['Make this shorter', 'Trims 148 words to 96. Keeps the date and the ask.'], ['Draft a reply to Maya', 'Opens a reply with the date and the revised brief attached.'], ['Summarise since Friday', 'Five bullets from 12 edits and 2 comments.']];
+  const SEASON_INFO = { weekend: 'Recipes and Photos. Personal profile. The agent remembers the garden and the trip.', side: 'Editor and Terminal. Side-project identity. The agent remembers the mini-parser repo.', work: 'Mail, Editor, Calendar. Northwind identity. The agent remembers Atlas, and that Maya likes briefs by noon.' };
+  const NX = [['Open the Atlas launch room', 'Because the launch is Thursday and you edited the plan three times yesterday.'], ['Reply to Maya', 'Because she wrote at 08:52 and nothing has gone back.'], ['Start a 45 minute block', 'Because your calendar is clear until 11:30.']];
+  const RP = {
+    start: () => ({ l: 'one', html: pane('Start', '<p>Pick a room on the left. Each one is a saved arrangement of panes.</p>', { bcls: '' }) }),
+    atlas: () => ({ l: 'two', html: brw() + edt(notes) }),
+    rev: () => ({ l: 'one', html: pane('Reviews', '<p class="ln todo">Review: pricing page diff</p><p class="ln">2 files changed</p><div class="raw">$ npm test<br>14 passed</div>') }),
+    inb: () => ({ l: 'one', html: pane('Inbox zero', '<p class="ln"><b>Maya Ortiz</b> Launch date?</p><p class="ln"><b>Dev Patel</b> Pricing copy</p><p class="ln">10 more</p>') })
+  };
+  const TOUCH = { Tabs: [0], Files: [0], Notes: [1, 'read'], Calendar: [1, 'read'], Camera: [0], Microphone: [0], Clipboard: [2, 'paste only'], 'Agent memory': [0], Passwords: [0] };
+  const TRI = [['Maya replied: Thursday works', 'Mail'], ['Claude wants to rerun the Atlas tests', 'Agent · because build 1482 flaked once', 1], ['Build 1482 passed', 'Atlas CI'], ['Dev mentioned you in #design', 'Chat']];
+
+  const SC = [
+    { t: '07:40', n: 'The desk at this hour', cap: 'The start page is a scene with the light of the hour. The mug, the notepad and the laptop are the things on Asha’s plate.', tr: 'Open any object on the desk. The notepad is ringed.', ok: 'Every object opens something real. This one noticed it is Monday, not Weekend.', links: [['The desk at this hour', 'start.html#desk']],
+      r: L => ({ l: 'one', room: 'start', title: 'Start · Weekend', isl: dot('var(--wild)', 'Mon 07:40'), html: `<section class="pn desk" aria-label="Start page"><div class="frame"></div><i class="sun"></i><div class="greet"><b>Good morning, Asha.</b><span>Low light, so the desk is quiet. Weekend season, left on since Sunday.</span></div>` +
+        [['mug', 'Mug'], ['pad', 'Notepad'], ['lap', 'Laptop']].map(([v, l]) => `<button type="button" class="obj ${v}${v === 'pad' && !L.obj ? ' key' : ''}" data-a="obj" data-v="${v}"><i></i><span>${l}</span></button>`).join('') +
+        (L.obj ? `<div class="note" role="status">${{ mug: 'Stand-up is at 11:30. Nothing before it.', pad: 'Atlas launch notes: 3 edits yesterday. It is Monday though. Switch the season?', lap: 'Atlas launch review at 10:00, in the Atlas room.' }[L.obj]}</div>` : '') + '</section>' }),
+      a: (a, v, L) => { if (a === 'obj') { L.obj = v; L.done = 1; } } },
+    { t: '07:55', n: 'Season: Work', cap: 'A season is a mode of life, not a menu. Switching changes the light, the apps, the browser identity and what the agent remembers.', tr: 'Press Work in the season switch.', ok: 'The whole window changed season: tint, rooms and memory. It stays Work for the day.', links: [['Seasons', 'start.html#seasons']],
+      r: L => { const s = L.sel || 'weekend'; return { l: 'one', room: 'start', season: s, title: 'Start · ' + SEAS[s][0], isl: dot('var(--sa)', SEAS[s][0] + ' season'), html: pane('Seasons', `<div class="sug"><span>It is Monday 07:55. <b>Switch to Work?</b></span></div>${seg('season', [['weekend', 'Weekend'], ['side', 'Side project'], ['work', 'Work']], s, 'work')}<p class="note" role="status">${SEASON_INFO[s]}</p>`) }; },
+      a: (a, v, L) => { if (a === 'season') { L.sel = v; if (v === 'work') L.done = 1; } } },
+    { t: '08:10', n: 'Mise en place', cap: 'A new tab opens the result, not a menu: the Atlas plan beside the notes, with the open item highlighted, and one line saying why that is also the rule you can edit. It only opens and arranges: nothing is sent or edited, and the web page is prepared, not loaded, until you load it.', tr: 'Press Put it back (or Esc), or Set aside a pane. Either one teaches it.', ok: 'Your old tab is back and a ghost remembers what Mini opened. Undo for 10 minutes, and nothing was sent or edited.', links: [['Mise en place', 'start.html#mise'], ['Rooms', 'sidebar.html#rooms']],
+      r: L => {
+        const as = L.as || (L.as = {}), bk = L.back, PN = { b: 'Atlas launch plan', e: 'launch-notes.md' };
+        const left = ['b', 'e'].filter(k => !as[k]);
+        const why = `<p class="bec"><b>Because</b> the launch is Thursday and you edited this plan three times yesterday. <span class="tag2">Opens and arranges only: nothing sent or edited</span></p>`;
+        const bar = `<div class="row">${btn('putback', bk ? 'Bring it back' : 'Put it back', bk || L.done ? 'sm' : 'sm key')}<span class="tag2">${bk ? 'Kept for 10 minutes' : 'Undo for 10 minutes'}</span></div>`;
+        const ghosts = Object.keys(as).filter(k => as[k]).map(k => `<p class="ln">Set aside: ${PN[k]}. ${btn('restore', 'Bring it back', 'sm', k)}</p>`).join('');
+        if (bk) return { l: 'one', room: 'start', title: 'New tab', isl: dot('var(--sa)', 'Put back'), html: pane('Reviews', '<p class="ln todo">Review: pricing page diff</p><p class="ln">2 files changed</p>' + `<p class="sent" role="status">Put back: your tab is as you left it. Mini had opened ${PN.b} and ${PN.e}. ${btn('putback', 'Bring it back', 'sm')} <small>Kept for 10 minutes</small></p>`) };
+        const parts = [];
+        if (!as.b) parts.push(brw({ h: '<span class="tag2">Prepared, not loaded</span>' + btn('aside', 'Set aside', 'sm', 'b') }));
+        if (!as.e) parts.push(edt((as.b || as.e ? '' : why) + notes + bar + ghosts, { h: btn('aside', 'Set aside', 'sm', 'e') }));
+        if (!left.length) parts.push(pane('New tab', `<div class="search">Search or type a place</div><p class="ln">Everything was set aside. A new tab is just a search field now.</p>${ghosts}${bar}`));
+        return { l: left.length === 2 ? 'two' : 'one', room: 'start', title: 'New tab', isl: dot('var(--sa)', 'Prepared · read-only'), html: parts.join('') };
+      },
+      enter: (L) => { },
+      a: (a, v, L) => { L.as = L.as || {}; if (a === 'putback') { L.back = !L.back; if (L.back) L.done = 1; } if (a === 'esc') { L.back = 1; L.done = 1; } if (a === 'aside') { L.as[v] = 1; L.done = 1; } if (a === 'restore') delete L.as[v]; } },
+    { t: '08:25', n: 'Rooms, from the sidebar', cap: 'A room is a saved arrangement of panes, and the sidebar draws each one as a tiny copy of the screen.', tr: 'Press the Atlas launch room in the sidebar.', ok: 'The whole screen rebuilt as the miniature promised: Browser beside Editor.', links: [['Rooms', 'sidebar.html#rooms'], ['Intent tiling', 'shell.html#intent-tiling']],
+      r: L => { const rm = L.room || 'start'; return Object.assign({ room: rm, live: 1, keyRoom: 'atlas', title: rm === 'start' ? 'Start' : SEAS.work[1].find(x => x[0] === rm)[1], isl: dot('var(--sa)', rm === 'start' ? 'Pick a room' : 'Room: ' + rm) }, RP[rm]()); },
+      a: (a, v, L) => { if (a === 'room') { L.room = v; if (v === 'atlas') { Z.room = 'atlas'; L.done = 1; } } } },
+    { t: '09:05', n: '⌘K knows the pane', cap: 'The bar opens anchored to the Editor, so its first suggestions are Editor verbs, and each one previews in the pane before you commit.', tr: 'Press ⌘K (or Ctrl+K), arrow to a verb, then Run.', ok: 'Run from the pane it was asked in. A preview is not a promise, and this one is committed.', links: [['The bar knows the pane', 'command.html#bar']],
+      r: L => { const sel = L.sel == null ? 1 : L.sel; return { l: 'two', room: 'atlas', k: 1, title: 'Atlas launch', isl: dot('var(--sa)', L.open ? 'Command bar · Editor' : 'Editor focused'), html: brw() + edt((L.open ? `<div class="bar" role="dialog" aria-label="Command bar for Editor"><div class="bar-in"><span class="tag2">Editor</span><span class="f">Type, or pick a verb</span></div><ul class="opts" role="listbox" aria-label="Editor commands">${BAR.map((o, i) => `<li role="presentation"><button type="button" role="option" data-a="bsel" data-v="${i}" aria-selected="${i === sel}">${o[0]}</button></li>`).join('')}</ul><div class="row">${btn('brun', 'Run ↵', 'pri sm')}${btn('bclose', 'Esc', 'sm')}</div></div><div class="ghosttxt" aria-label="Preview"><b>Preview, not committed.</b> ${BAR[sel][1]}</div>` : L.ran != null ? `<p class="sent" role="status">Ran “${BAR[L.ran][0]}” here. ${BAR[L.ran][1]} One undo step.</p>` : '') + notes, { h: L.open ? '' : btn('bopen', '⌘K', 'sm key') }) }; },
+      a: (a, v, L, api) => { if (a === 'bopen') { L.open = 1; if (L.sel == null) L.sel = 1; api.f = '[data-a=bsel][aria-selected=true]'; } if (a === 'bclose' || a === 'esc') L.open = 0; if (a === 'bsel') L.sel = +v; if (a === 'bmove') { L.sel = (L.sel + (+v) + BAR.length) % BAR.length; api.f = `[data-a=bsel][data-v="${L.sel}"]`; } if (a === 'brun') { L.ran = L.sel; L.open = 0; L.done = 1; } } },
+    { t: '09:12', n: 'Visible hands', cap: 'The agent works in the pane with a named cursor and a trail, so you see exactly what it touched. Its status rides the cursor, and folds back into the island at the top when you look away. Grab the hand and it stops.', tr: 'Watch it write, press Grab to pause, then Review and send.', ok: 'Three fields touched, three trail dots, and nothing left the Mac yet.', links: [['Visible hands', 'agent.html#hands'], ['Pointer tail', 'command.html#pointer-tail']],
+      r: L => { const s = L.step || 0, p = L.pause; return { l: 'two', room: 'atlas', title: 'Atlas launch', isl: s < 4 ? dot('var(--wild)', p ? 'Claude · paused' : 'Claude · ' + ['reading', 'writing To', 'writing Subject', 'writing message'][s]) : dot('var(--ok)', 'Draft ready'), html: pane('Browser · Maya’s thread', '<p class="ln"><b>Maya Ortiz</b> 08:52</p><p>Can you confirm the launch date and send the revised brief by noon? Legal signed off on the copy.</p>') + edt(compose(s, 1) + `<div class="row">${s < 4 ? btn('grab', p ? 'Let go' : 'Grab the hand', 'sm key') : btn('send', 'Review and send', 'pri key')}${p ? '<span class="tag2">paused: nothing else touched</span>' : ''}</div>`) }; },
+      enter: (L, api) => { if (L.step >= 4) return; if (reduced()) { L.step = 4; L.done = 1; return; } const tick = () => { if (L.pause || L.step >= 4) return; L.step = (L.step || 0) + 1; if (L.step >= 4) L.done = 1; api.paint(); api.cap(); if (L.step < 4) later(tick, 750); }; later(tick, 600); },
+      a: (a, v, L, api) => { if (a === 'grab') { L.pause = !L.pause; if (!L.pause) { const t = () => { if (L.pause || L.step >= 4) return; L.step = (L.step || 0) + 1; if (L.step >= 4) L.done = 1; api.paint(); api.cap(); if (L.step < 4) later(t, 750); }; later(t, 400); } } if (a === 'send') api.next(); } },
+    { t: '09:13', n: 'The four-cell card', cap: 'Sending is the one step that asks. The card says what, where, cost and undo, in that order, every time, next to the work.', tr: 'Press Allow once, or Allow for this task. Don’t allow is fine too. Sending never offers Always.', ok: 'Answered at the draft. The card shrank into the thing it allowed, with its undo horizon in view.', links: [['Four-cell approval', 'agent.html#leash'], ['The shared part', 'language.html#parts']],
+      r: L => { const a = L.ans; return { l: 'two', room: 'atlas', title: 'Atlas launch', isl: a == null ? dot('var(--amber)', 'Claude is asking') : a === 'no' ? dot('var(--muted)', 'Not sent') : dot('var(--ok)', L.un ? 'Unsent' : 'Sent'), html: pane('Browser · Maya’s thread', '<p class="ln"><b>Maya Ortiz</b> 08:52</p><p>Can you confirm the launch date and send the revised brief by noon?</p>') + edt(compose(4) + (a == null ? `<div class="appr" role="group" aria-label="Approval"><b>Claude wants to send this email</b><dl class="fc4"><div><dt>What</dt><dd>Send 1 email</dd></div><div><dt>Where</dt><dd>Mail, to Maya Ortiz</dd></div><div><dt>Cost</dt><dd>Free, 1 recipient</dd></div><div class="u"><dt>Undo</dt><dd>Undo for 10 seconds</dd></div></dl><div class="row">${btn('allow', 'Allow once', 'pri key', 'once')}${btn('allow', 'Allow for this task', '', 'task')}${btn('no', 'Don’t allow')}</div></div>` : a === 'no' ? `<p class="sent" role="status">Left as a draft. Nothing was sent. ${btn('again', 'Ask again', 'sm')}</p>` : `<p class="sent" role="status">${L.un ? 'Unsent. Back in drafts.' : 'Sent 09:13 to Maya Ortiz.'} ${btn('unsend', L.un ? 'Send again' : 'Unsend (10 seconds)', 'sm')}</p>`)) }; },
+      a: (a, v, L) => { if (a === 'allow') { L.ans = v; Z.grant = v; L.done = 1; } if (a === 'no') { L.ans = 'no'; Z.grant = 'no'; L.done = 1; } if (a === 'again') { L.ans = null; delete Z.grant; } if (a === 'unsend') L.un = !L.un; } },
+    { t: '09:14', n: 'The trust ledger', cap: 'Every yes Asha has given is one line: what, where, for how long. Striking a line takes it back, and sending is never an Always line.', tr: 'Revoke the stale “Run npm test” line.', ok: 'Struck, with an undo. The agent will simply ask again next time.', links: [['Trust ledger', 'agent.html#ledger']],
+      r: L => { const rv = L.rv || (L.rv = {}), g = Z.grant; const rows = []; if (g === 'once' || g === 'task') rows.push(['new', 'Send email to Maya Ortiz', 'Mail · ' + (g === 'task' ? 'this task, ends with the task' : 'once, already used'), 'fresh']); rows.push(['a', 'Read Atlas launch notes', 'Editor · always · since Nov 12', ''], ['b', 'Click and type on northwind.example', 'Browser · this task · expires 17:00', ''], ['c', 'Run npm test in atlas-site', 'Terminal · always for this folder · unused for 61 days', 'stale']);
+        return { l: 'one', room: 'atlas', title: 'Agent · Trust ledger', isl: dot('var(--ok)', 'Ledger · ' + rows.filter(r => !rv[r[0]]).length + ' yes'), html: pane('Agent · Trust ledger', `<ul class="lg">${rows.map(r => `<li class="${r[3]}${rv[r[0]] ? ' gone' : ''}"><div><b>${r[1]}</b><small>${r[2]}${r[3] === 'fresh' ? ' · just now' : ''}</small></div>${btn('rev', rv[r[0]] ? 'Undo' : 'Revoke', r[3] === 'stale' && !rv[r[0]] ? 'sm key' : 'sm', r[0])}</li>`).join('')}</ul>${g === 'no' ? '<p class="note">You chose Don’t allow at 09:13, so nothing was added today.</p>' : ''}`) }; },
+      a: (a, v, L) => { if (a === 'rev') { L.rv[v] = !L.rv[v]; if (L.rv[v]) L.done = 1; } } },
+    { t: '11:30', n: 'Camera, from where it asked', cap: 'The design sync site wants the camera. The question grows out of the exact button that asked, and your answer stays on it as a mark.', tr: 'Press Join with camera, then answer. Camera is not sending or paying, so Always is on offer.', ok: 'Answered at the button and visible in the address pill. Allow once forgets after the call; Always for this site stays on the ledger, so you can take it back any time.', links: [['Ask from where it asked', 'browse.html#ask-where']],
+      r: L => { const a = L.ans; return { l: 'one', room: 'atlas', title: 'Browser · Design sync', isl: dot(a === 'a' ? 'var(--ok)' : 'var(--sa)', a === 'a' ? (L.how === 'site' ? 'Camera allowed here' : 'Camera: once') : 'Design sync 11:30'), html: pane('Browser · Design sync', `<div class="url"><span class="lock">&#9679;</span>huddle.example/design-sync${a ? ` <span class="mk ${a === 'a' ? 'a' : 'n'}">${a === 'a' ? '✓' : '✕'}</span>` : ''}</div><div class="tiles"><div class="tile">Maya</div><div class="tile">Dev</div><div class="tile">${a === 'a' ? 'Asha' : 'Camera off'}</div></div>` +
+        `<div class="${L.pop ? 'shade' : ''}"><span class="askw">${btn('cam', 'Join with camera' + (a ? ` <span class="mk ${a === 'a' ? 'a' : 'n'}">${a === 'a' ? '✓' : '✕'}</span>` : ''), a ? '' : 'pri key')}${L.pop ? `<div class="pop" role="dialog" aria-label="Camera request"><b>Huddle wants to use your camera</b><span>To show your face in the design sync.</span><div class="row">${btn('camyes', 'Allow once', 'pri', 'once')}${btn('camyes', 'Always for this site', '', 'site')}${btn('camno', 'Don’t allow')}</div></div>` : ''}</span></div>`, { cls: L.pop ? 'lit' : '' }) }; },
+      a: (a, v, L, api) => { if (a === 'cam') { L.pop = !L.pop; api.f = '[data-a=camyes]'; } if (a === 'esc') L.pop = 0; if (a === 'camyes' || a === 'camno') { L.ans = a === 'camyes' ? 'a' : 'n'; L.how = a === 'camyes' ? v : ''; Z.camera = L.ans; Z.cameraHow = L.how; L.pop = 0; L.done = 1; api.f = '[data-a=cam]'; } } },
+    { t: '14:20', n: 'A download lands', cap: 'A download is a card, not a row in a list. It is born at the button, rides the pane edge, and you drop it where it belongs.', tr: 'Press Download, pick up the card, then press a Files folder (or drag it).', ok: 'It landed in Files and the seam between the panes lit once, so you can see what crossed.', links: [['Downloads land', 'browse.html#downloads-land'], ['Living seams', 'shell.html#living-seams']],
+      r: L => { const d = L.dl || 0, F = ['Atlas', 'Invoices', 'Downloads']; return { l: 'seam', room: 'atlas', title: 'Browser and Files', isl: d === 3 ? dot('var(--ok)', 'Landed in ' + L.at) : d >= 1 ? dot('var(--sa)', 'invoice-0412.pdf · ready') : dot('var(--sa)', 'Inkwell invoice'), html: pane('Browser · Inkwell Print', `<h3>Invoice 0412</h3><p>$1,280.00 · due Dec 18</p><div>${btn('dl', 'Download PDF', d ? '' : 'pri key')}</div>` + (d === 1 || d === 2 ? `<button type="button" class="dl" draggable="true" data-a="carry" aria-pressed="${d === 2}"><b>invoice-0412.pdf</b><span>212 KB · ${d === 2 ? 'carried, press a folder' : 'press to pick up'}</span></button>` : '')) + `<div class="seam${d === 3 ? ' lit' : ''}" role="img" aria-label="${d === 3 ? 'Seam: 1 item crossed' : 'Seam: nothing crossed'}"></div>` +
+        pane('Files', F.map(f => `<button type="button" class="fol${d === 2 ? ' drop' : ''}" data-a="drop" data-v="${f}"${d === 2 ? '' : ' aria-disabled="true"'}><b>${f}</b><span>${d === 3 && L.at === f ? 'invoice-0412.pdf' : d === 2 ? 'drop here' : ''}</span></button>`).join('') + (d === 3 ? `<p class="note" role="status">Landed in Files › ${L.at}. ${btn('undo', 'Undo', 'sm')}</p>` : '')) }; },
+      a: (a, v, L) => { if (a === 'dl') L.dl = 1; if (a === 'carry') L.dl = L.dl === 2 ? 1 : 2; if (a === 'drop' && L.dl === 2) { L.dl = 3; L.at = v; Z.landed = v; L.done = 1; } if (a === 'undo') { L.dl = 1; delete Z.landed; } } },
+    { t: '15:00', n: 'Focus dims, the tide holds', cap: 'Starting a block lowers the light on everything else. Notifications are held at the shore, then handed back as one tide you triage.', tr: 'Press Focus 45 min, then End block, then clear the tide. The item that needs your OK can’t be swiped to Later: answer it, or snooze it with its wait shown.', ok: 'The tide is flat. Four things waited, none of them interrupted the block, and the one that needed your OK never slipped to Later.', links: [['Focus dims the world', 'apps.html#focus-dim'], ['Tide', 'command.html#tide']],
+      r: L => { const ph = L.ph || 0, h = L.held || 0, tri = L.tri || (L.tri = {}), left = TRI.filter((x, i) => !tri[i] || tri[i] === 'snz');
+        return { l: 'two', room: 'atlas', dim: ph === 1, title: 'Atlas launch · Focus', isl: ph === 1 ? dot('var(--wild)', 'Focus · 44:30 · ' + h + ' held') : dot('var(--sa)', ph === 2 ? 'Block over' : 'Editor focused'), html: brw() + edt(notes, { h: ph === 0 ? btn('fstart', 'Focus 45 min', 'sm pri key') : ph === 1 ? btn('fend', 'End block', 'sm key') : '' }),
+          tide: ph === 1 ? `<div class="shore" style="--n:${h}"><span>Held at the shore</span><i></i><b>${h}</b></div>` : ph === 2 ? `<div class="sheet" role="group" aria-label="Tide">${left.length ? left.map(x => { const i = TRI.indexOf(x); return x[2] ? `<div class="rc"><b>${x[0]} <span class="tag2 amber">Needs your OK</span></b><div class="row">${btn('tri', 'Allow once', 'sm key', i + ':once')}${btn('tri', 'Allow for this task', 'sm', i + ':task')}${btn('tri', 'Don’t allow', 'sm', i + ':no')}${tri[i] === 'snz' ? '' : btn('tri', 'Snooze 1 h', 'sm', i + ':snz')}</div><small>${x[1]}${tri[i] === 'snz' ? ' · snoozed 1 h, still waiting' : ''}</small></div>` : `<div class="rc"><b>${x[0]}</b><div class="row">${btn('tri', 'Done', 'sm key', i + ':done')}${btn('tri', 'Later', 'sm', i + ':later')}</div><small>${x[1]}</small></div>`; }).join('') : '<p class="note" role="status">The tide is flat. Nothing is waiting.</p>'}</div>` : '' }; },
+      a: (a, v, L, api) => { if (a === 'fstart') { L.ph = 1; L.held = 0; const add = () => { L.held++; api.paint(); }; if (reduced()) L.held = TRI.length; else [500, 1100, 1700, 2300].forEach(ms => later(add, ms)); api.f = '[data-a=fend]'; } if (a === 'fend') { L.ph = 2; L.held = TRI.length; clearT(); } if (a === 'tri') { const [i, s] = v.split(':'); if (TRI[i][2] && (s === 'done' || s === 'later')) return; L.tri[i] = s; if (TRI.every((x, k) => L.tri[k] && L.tri[k] !== 'snz')) L.done = 1; } } },
+    { t: '16:40', n: 'Pre-mended', cap: 'The Wi-Fi dropped. The error arrives with the fix already staged as a diff you can cut down, and an undo that says how long it lasts. Nothing is applied until you press Apply.', tr: 'Untick a line, watch Apply, then press Apply the fix. Compare with today’s wording first if you like.', ok: 'Back online, and Claude only changed what you left ticked. Undo for 10 minutes is on the card.', links: [['Pre-mended', 'settings.html#premended'], ['The copy rules', 'settings.html#kind']],
+      r: L => { const v = L.v || 'mini', f = L.fix, on = L.on || (L.on = [true, true]), any = on[0];
+        const LN = [['~', 'Wi-Fi: Northwind-5G → Asha’s iPhone hotspot'], ['~', 'Reload harbor-wiki and restore the scroll position']];
+        const note = !on[0] ? 'Without joining a network the reload can’t work. Tick the first line.' : on[1] ? 'The fix still works with these lines.' : 'The hotspot is joined, but the tab stays as it is. You reload it yourself.';
+        return { l: 'two', room: 'atlas', title: 'Browser · harbor-wiki', isl: f ? dot('var(--ok)', 'Online · hotspot') : dot('var(--bad)', 'Offline since 16:38'), html: pane('Browser · harbor-wiki', (f ? `<div class="url"><span class="lock">&#9679;</span>harbor-wiki.northwind.example</div><h3>Atlas runbook</h3><p>${on[1] ? 'Reloaded where you left it.' : 'Not reloaded: you left that line unticked.'}</p><p class="sent" role="status">Back online at 16:41. ${btn('pmundo', 'Undo for 10 minutes', 'sm')}</p><ul class="steps"><li>Joined “Asha’s iPhone”</li>${on[1] ? '<li>Reloaded harbor-wiki</li><li>Restored your scroll position</li>' : ''}</ul>` : `${seg('kfv', [['mini', 'Pre-mended'], ['today', 'Today']], v)}` + (v === 'today' ? '<div class="raw">This site can’t be reached<br>harbor-wiki.northwind.example’s server IP address could not be found.<br>ERR_NAME_NOT_RESOLVED</div>' : `<dl class="kfd"><div><dt>What happened</dt><dd>Your Wi-Fi, Northwind-5G, dropped at 16:38. harbor-wiki could not load.</dd></div><div><dt>What is safe</dt><dd>launch-notes.md is saved on this Mac. Your 2 open tabs keep their place.</dd></div><div class="ag"><dt>Already staged · not applied yet</dt><dd><small>Because your iPhone hotspot answered 2 minutes ago.</small><span class="pmg" role="group" aria-label="Lines of the fix">${LN.map((l, i) => `<label class="pml${on[i] ? '' : ' off'}"><input type="checkbox" data-a="pmtick" data-v="${i}" ${on[i] ? 'checked' : ''} aria-label="${l[1]}"><span>${l[0]}</span><code>${l[1]}</code></label>`).join('')}</span><small role="status">${note}</small></dd></div><div><dt>Where · Cost · Undo</dt><dd>Settings · Network · Uses mobile data · Undo for 10 minutes</dd></div></dl><div class="row">${btn('fix', 'Apply the fix', 'pri key', '', any ? '' : 'disabled')}${btn('mine', 'I’ll do it')}</div>${L.mine ? '<p class="note" role="status">Fine. Nothing was changed. The tab reloads when a network is back.</p>' : ''}`))) + edt(`<p class="sent">Saved on this Mac ✓</p>${notes}`, { cls: '' }) }; },
+      a: (a, v, L) => { if (a === 'kfv') L.v = v; if (a === 'pmtick') { L.on = L.on || [true, true]; L.on[+v] = !L.on[+v]; } if (a === 'fix') { if (!(L.on || [true])[0]) return; L.fix = 1; Z.fixed = 1; L.done = 1; } if (a === 'pmundo') { L.fix = 0; delete Z.fixed; } if (a === 'mine') L.mine = 1; } },
+    { t: '17:30', n: 'What it can touch', cap: 'A team app from Harbor IT wants in. Consent is drawn as a map of Asha’s Mini: lit is what it reaches, amber is sensitive.', tr: 'Press Install, then revoke an area by pressing it.', ok: 'Installed with eyes open. Revoking an area is one press, and the app will ask when it needs it.', links: [['What it can touch', 'portal.html#touch']],
+      r: L => { const rv = L.rv || (L.rv = {}), ins = Z.installed; return { l: 'two', room: 'atlas', title: 'Portal · Standup Board', isl: ins ? dot('var(--ok)', 'Standup Board installed') : dot('var(--sa)', 'Org approved · Harbor IT'), html: pane('Portal · Standup Board', `<div class="app"><i>S</i><div><b>Standup Board</b><br><small>Harbor IT · approved for Northwind</small></div></div><p>Collects a one-line update from each person before stand-up.</p>${ins ? '<p class="sent" role="status">Installed. Press a lit area to revoke it.</p>' : btn('inst', 'Install for me', 'pri key')}`) + pane('What it can touch', `<div class="map">${Object.keys(TOUCH).map(k => { const t = TOUCH[k], on = t[0] && !rv[k]; return (ins && t[0] ? `<button type="button" class="cell ${on ? (t[0] === 2 ? 'am' : 'on') : 'off'}" data-a="tog" data-v="${k}" aria-pressed="${!!on}">` : `<div class="cell ${t[0] ? (t[0] === 2 ? 'am' : 'on') : ''}">`) + `<b>${k}</b>${t[0] ? (rv[k] ? 'revoked' : t[1]) : 'no access'}` + (ins && t[0] ? '</button>' : '</div>'); }).join('')}</div><p><span class="tag2 amber">amber</span> sensitive. Clipboard is paste-only, never read.</p>`) }; },
+      a: (a, v, L) => { if (a === 'inst') { Z.installed = 1; L.done = 1; } if (a === 'tog') L.rv[v] = !L.rv[v]; } },
+    { t: '21:10', n: 'Cairn: a stone you keep', cap: 'Asha closes the laptop. Mini drafts a two-line stone on the Mac: where she was and what she was about to do. Nothing leaves the Mac until she keeps it. She can correct it, give it a trigger, and it dissolves when she acts on it.', tr: 'Press Close the laptop, then Keep it, then Continue on the phone.', ok: 'Kept with one press, so it reached the phone. Mini never sends a stone you didn’t keep, and the stone dissolves when you act on it.', links: [['Cairn', 'mobile.html#cairn']],
+      r: L => { const go = L.go, kept = L.keep, op = L.open, wr = L.wrong, tr = L.trig || 'none';
+        const TRG = { none: '', reply: 'Comes back when Priya replies', nine: 'Comes back at 9 tomorrow' };
+        const note = wr ? ['Where: launch-notes.md, line 42.', 'About to: (blank, you said that was not it).'] : ['Where: launch-notes.md, line 42, deciding whether the copy freeze moves to Wednesday.', 'About to: ask Dev if the pricing copy is final.'];
+        const stone = `<div class="stn" role="group" aria-label="Stone ${kept ? 'kept' : 'draft'} on the Mac"><b>${kept ? 'Stone kept' : 'Draft stone'} · launch-notes.md</b><span>${note[0]}</span><span>${note[1]}</span>${TRG[tr] ? `<span><i>${TRG[tr]}</i></span>` : ''}</div>`;
+        const draftBar = !go || kept ? '' : `<p class="ln">Nothing has left the Mac. Mini never sends a stone you didn’t keep.</p>${seg('trig', [['none', 'No trigger'], ['reply', 'When Priya replies'], ['nine', 'At 9 tomorrow']], tr)}<div class="row">${btn('keep', 'Keep it', 'pri key')}${btn('macwrong', 'Not what I was doing', 'sm')}</div>`;
+        const mac = edt(`${notes}<p class="ln"><b>42</b> Thursday copy freeze, confirm with Dev</p>${go ? stone + (kept ? '<p class="sent" role="status">Kept at 21:10. It reached Asha’s iPhone.</p>' : '') + draftBar : btn('go', 'Close the laptop', 'pri key')}`);
+        const ph = pane('iPhone · lock screen', `<div class="phone"><div class="clk">21:10</div>${op ? `<div class="w st"><b>Line 42, selected</b>${note[0]}<br>${note[1]}${TRG[tr] ? '<br><i>' + TRG[tr] + '</i>' : ''}</div>${op === 1 ? btn('phwrong', 'Not what I was doing', 'sm') + btn('phact', 'Start the first move', 'pri sm') : '<div class="w">Stone dissolved. You acted on it.</div>'}` : kept ? '<div class="w st"><b>A stone you kept on the Mac</b>launch-notes.md · line 42<br>Tap to pick it up</div>' + btn('phopen', 'Continue', 'pri sm key') : '<div class="w">Nothing waiting</div>'}</div>`);
+        return { l: 'wide', room: 'atlas', title: 'Atlas launch', isl: kept ? dot('var(--ok)', op === 2 ? 'Stone dissolved' : 'Stone kept, on iPhone') : go ? dot('var(--sa)', 'Draft stone: not kept yet') : dot('var(--sa)', 'Editor focused'), html: mac + ph }; },
+      a: (a, v, L) => { if (a === 'go') L.go = 1; if (a === 'trig') L.trig = v; if (a === 'keep') { L.keep = 1; Z.stone = 1; } if (a === 'macwrong') L.wrong = 1; if (a === 'phopen') { L.open = 1; L.done = 1; } if (a === 'phwrong') L.wrong = 1; if (a === 'phact') L.open = 2; } },
+    { t: '23:10', n: 'The data receipt', cap: 'The day ends as a receipt: what Mini kept, where, with one press to forget each line, and the one thing that left the computer.', tr: 'Forget any line. The last line cannot be taken back.', ok: 'Forgotten, and the line says so. Mini started the day with a desk and ended it with a receipt.', links: [['The data receipt', 'settings.html#receipt']],
+      r: L => { const fg = L.fg || (L.fg = {}), g = Z.grant, rows = [['h', 'Kept on this Mac: 14 pages of history', 'Atlas launch plan, Inkwell invoice, harbor-wiki'], ['m', 'Agent memory: 3 lines', 'Maya likes briefs by noon · Atlas ships Thursday · Dev owns pricing copy'], ['c', Z.camera === 'a' ? 'Camera: ' + (Z.cameraHow === 'site' ? 'always for huddle.example, from 11:30' : 'allowed once for huddle.example at 11:30') : Z.camera === 'n' ? 'Camera: huddle.example asked, you chose Don’t allow' : 'Camera: no site asked today', 'Answered at the button'], ['f', Z.landed ? 'invoice-0412.pdf in Files › ' + Z.landed : 'No downloads today', 'From Inkwell Print'], ['a', Z.installed ? 'Standup Board: Calendar, Notes' : 'No team apps installed', 'Harbor IT'], ['s', Z.stone ? 'Cairn stone you kept, on Asha’s iPhone: 2 lines at launch-notes.md, line 42' : 'No stones kept today', 'Dissolves when you act on it']];
+        return { l: 'one', room: 'atlas', title: 'Settings · Data receipt', isl: dot('var(--ok)', 'Monday · receipt'), html: pane('Settings · Data receipt · Monday', rows.map(r => `<div class="rc${fg[r[0]] ? ' gone' : ''}"><b>${r[1]}</b>${btn('fg', fg[r[0]] ? 'Forgotten' : 'Forget', 'sm' + (r[0] === 'h' && !L.done ? ' key' : ''), r[0])}<small>${r[2]}</small></div>`).join('') + `<div class="rc last"><b>${g === 'once' || g === 'task' ? 'Left this computer: 1 email to Maya Ortiz at 09:13' : 'Nothing left this computer today.'}</b><span class="tag2 bad">Can’t be undone</span><small>The only thing that left, and it is yours to see.</small></div><div class="row">${btn('restart', 'Start the day again', 'sm')}<a class="b sm" href="language.html">One design language</a><a class="b sm" href="index.html">All areas</a></div>`) }; },
+      a: (a, v, L) => { if (a === 'fg') { L.fg[v] = !L.fg[v]; if (L.fg[v]) L.done = 1; } } }
+  ];
+
+  // ---------- chrome ----------
+  const mini = $('mini'), panes = $('panes'), mwrap = $('mwrap'), rg = $('tl-range');
+  const api = { f: null, paint: () => paint(), cap: () => syncCap(), next: () => go(cur + 1), later };
+  const fmtNow = () => `${SC[cur].t}<small>${SC[cur].n}</small>`;
+
+  function paint() {
+    const sc = SC[cur], L = Lc(cur), ae = document.activeElement;
+    const keep = pendingFocus || (ae && ae.getAttribute && ae.getAttribute('data-a') && ae.closest && ae.closest('#mini') ? `[data-a="${ae.getAttribute('data-a')}"]` + (ae.getAttribute('data-v') != null ? `[data-v="${ae.getAttribute('data-v')}"]` : '') : null);
+    pendingFocus = null;
+    const o = Object.assign({ l: 'one', room: 'start', title: sc.n, isl: '', dim: 0, tide: '', live: 0, k: 0 }, sc.r(L));
+    mini.setAttribute('data-season', o.season || (cur === 0 ? 'weekend' : cur === 1 ? (L.sel || 'weekend') : 'work'));
+    mini.setAttribute('data-dim', o.dim ? '1' : '0');
+    mini.setAttribute('aria-label', `Mini window, scene ${cur + 1} of ${SC.length}: ${sc.n}`);
+    $('mb-title').textContent = o.title;
+    $('isl').innerHTML = o.isl || dot('#fff', 'Mini');
+    $('kp').disabled = !o.k;
+    $('ms').innerHTML = side(mini.getAttribute('data-season'), o.room, o.live, o.keyRoom);
+    panes.setAttribute('data-l', o.l);
+    panes.innerHTML = o.html;
+    $('tide').innerHTML = o.tide;
+    if (keep) { const el = mini.querySelector(keep) || mini.querySelector(keep.replace(/\[data-v="[^"]*"\]$/, '')); if (el && el.focus) el.focus(); }
+  }
+  function syncCap() {
+    const sc = SC[cur], L = Lc(cur), nx = SC[cur + 1];
+    $('cap-h').textContent = `${cur + 1}. ${sc.n}`;
+    $('cap-line').textContent = sc.cap;
+    $('cap-try').className = 'try' + (L.done ? ' ok' : '');
+    $('cap-try').innerHTML = `<b>${L.done ? 'Done' : 'Try'}</b><span></span>`;
+    $('cap-try').lastChild.textContent = L.done ? sc.ok : sc.tr;
+    $('cap-links').innerHTML = sc.links.map(([l, h], i) => `<a class="${i ? 'pill' : 'btn'}" href="${h}">${i ? '' : 'See the concept: '}${l}</a>`).join('');
+    const nb = $('next');
+    nb.disabled = false;
+    nb.className = 'btn' + (L.done ? ' ready' : '');
+    nb.textContent = nx ? (L.done ? 'Next: ' + nx.n + ' →' : 'Next →') : 'Start over';
+    $('back').disabled = cur === 0;
+  }
+  function syncTl() {
+    $('tl-now').innerHTML = fmtNow();
+    $('tl-n').textContent = `Scene ${cur + 1} of ${SC.length}`;
+    rg.value = String(cur);
+    rg.setAttribute('aria-valuetext', `${SC[cur].t}, ${SC[cur].n}`);
+    const tr = $('tl-track'); tr.style.setProperty('--f', String(cur / (SC.length - 1)));
+    [...$('tl-ticks').children].forEach((e, i) => e.className = i <= cur ? 'seen' : '');
+    try { history.replaceState(null, '', '#s=' + (cur + 1)); } catch (e) { }
+  }
+  function crossfade(fn) {
+    if (reduced()) { fn(); return; }
+    mwrap.querySelectorAll('.ghost').forEach(e => e.remove());
+    const g = mini.cloneNode(true);
+    g.removeAttribute('id'); g.querySelectorAll('[id]').forEach(e => e.removeAttribute('id'));
+    g.className += ' ghost'; g.setAttribute('aria-hidden', 'true'); g.setAttribute('inert', '');
+    g.style.width = mini.offsetWidth ? mini.offsetWidth + 'px' : '100%';
+    mwrap.append(g); fn();
+    requestAnimationFrame(() => requestAnimationFrame(() => g.classList.add('out')));
+    setTimeout(() => g.remove(), 340);
+  }
+  function go(i, instant) {
+    if (i >= SC.length) i = 0;
+    i = Math.max(0, Math.min(SC.length - 1, i));
+    clearT(); cur = i; syncTl();
+    const draw = () => { paint(); syncCap(); const s = SC[cur]; if (s.enter) s.enter(Lc(cur), api); };
+    instant ? draw() : crossfade(draw);
+  }
+
+  // ---------- events ----------
+  const run = (a, v) => {
+    if (a === 'restart') { go(0); return; }
+    const sc = SC[cur], L = Lc(cur);
+    if (sc.a) sc.a(a, v, L, api, Z);
+    if (api.f) { pendingFocus = api.f; api.f = null; }
+    paint(); syncCap();
+  };
+  mini.addEventListener('click', e => {
+    const b = e.target.closest ? e.target.closest('[data-a]') : null;
+    if (b && !b.disabled && b.getAttribute('aria-disabled') !== 'true') run(b.getAttribute('data-a'), b.getAttribute('data-v'));
+  });
+  mini.addEventListener('dragstart', e => { const b = e.target.closest && e.target.closest('[data-a=carry]'); if (b) { if (Lc(cur).dl === 1) run('carry'); if (e.dataTransfer) e.dataTransfer.setData('text/plain', 'invoice-0412.pdf'); } });
+  mini.addEventListener('dragover', e => { if (e.target.closest && e.target.closest('[data-a=drop]')) e.preventDefault(); });
+  mini.addEventListener('drop', e => { const b = e.target.closest && e.target.closest('[data-a=drop]'); if (b) { e.preventDefault(); run('drop', b.getAttribute('data-v')); } });
+  $('back').addEventListener('click', () => go(cur - 1));
+  $('next').addEventListener('click', () => go(cur + 1));
+  rg.addEventListener('input', () => go(+rg.value));
+  document.addEventListener('keydown', e => {
+    const L = Lc(cur), t = e.target, tag = t && t.tagName || '';
+    if (e.key === 'Escape') { if (L.open || L.pop || (cur === 2 && !L.back)) run('esc'); return; }
+    if ((e.metaKey || e.ctrlKey) && String(e.key).toLowerCase() === 'k' && cur === 4) { e.preventDefault(); run('bopen'); return; }
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (cur === 4 && L.open && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); run('bmove', e.key === 'ArrowDown' ? 1 : -1); return; }
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    if (e.key === 'ArrowRight' && cur < SC.length - 1) go(cur + 1);
+    else if (e.key === 'ArrowLeft' && cur > 0) go(cur - 1);
+  });
+
+  // ---------- build ----------
+  $('tl-ticks').innerHTML = SC.map((s, i) => `<i style="left:${i / (SC.length - 1) * 100}%" title="${s.t} ${s.n}"></i>`).join('');
+  $('idx').innerHTML = SC.map((s, i) => `<li><a href="#s=${i + 1}" data-i="${i}"><small>${s.t}</small>${i + 1}. ${s.n}</a></li>`).join('');
+  $('idx').addEventListener('click', e => { const a = e.target.closest && e.target.closest('a[data-i]'); if (a) { e.preventDefault(); go(+a.getAttribute('data-i')); const w = $('tl-track'); if (w.scrollIntoView) w.scrollIntoView({ block: 'center', behavior: reduced() ? 'auto' : 'smooth' }); } });
+  const m = /#s=(\d+)/.exec(location.hash || '');
+  go(m ? +m[1] - 1 : 0, true);
+}
+</script>
+</body>
+</html>

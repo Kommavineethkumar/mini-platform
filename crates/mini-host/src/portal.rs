@@ -9,6 +9,7 @@
 
 #[cfg(feature = "agent-progress-checkpoints")]
 pub(crate) mod agent_progress;
+mod tls;
 
 use crate::apps;
 use crate::backends::portal_token_item;
@@ -135,25 +136,23 @@ impl PortalResponse {
 pub const STATUS_PENDING: &str = "pending_approval";
 
 /// Pooled clients: a fresh `ureq::Agent` per call would rebuild its connection / TLS pool every time.
-fn agent() -> ureq::Agent {
-    static AGENT: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
+fn agent() -> MiniResult<ureq::Agent> {
+    static AGENT: OnceLock<MiniResult<ureq::Agent>> = OnceLock::new();
     AGENT
         .get_or_init(|| {
-            ureq::Agent::config_builder()
-                .http_status_as_error(false)
-                .timeout_global(Some(Duration::from_secs(30)))
-                .build()
-                .into()
+            tls::build_agent(
+                ureq::Agent::config_builder()
+                    .http_status_as_error(false)
+                    .timeout_global(Some(Duration::from_secs(30)))
+                    .build(),
+            )
         })
         .clone()
 }
 
 fn sse_client() -> MiniResult<&'static reqwest::Client> {
-    static CLIENT: OnceLock<Result<reqwest::Client, reqwest::Error>> = OnceLock::new();
-    CLIENT
-        .get_or_init(|| reqwest::Client::builder().connect_timeout(Duration::from_secs(30)).build())
-        .as_ref()
-        .map_err(|e| MiniError::internal(format!("Could not initialize Portal event transport: {e}")))
+    static CLIENT: OnceLock<MiniResult<reqwest::Client>> = OnceLock::new();
+    CLIENT.get_or_init(tls::build_sse_client).as_ref().map_err(Clone::clone)
 }
 
 pub fn normalize_url(u: &str) -> MiniResult<String> {
@@ -249,7 +248,8 @@ pub async fn request(
     body: Option<(Vec<u8>, String)>,
 ) -> MiniResult<PortalResponse> {
     let method = method.to_ascii_uppercase();
-    tokio::task::spawn_blocking(move || blocking_request(&method, &url, token.as_deref(), body, agent()))
+    let a = agent()?;
+    tokio::task::spawn_blocking(move || blocking_request(&method, &url, token.as_deref(), body, a))
         .await
         .map_err(|e| MiniError::internal(e.to_string()))?
 }
@@ -379,8 +379,8 @@ async fn recovery_request_does_not_forward_credentials_to_a_redirect() {
 }
 
 async fn recovery_request(url: String, body: Option<(Vec<u8>, String)>) -> MiniResult<PortalResponse> {
-    let direct = ureq::Agent::config_builder().http_status_as_error(false).max_redirects(0)
-        .timeout_global(Some(Duration::from_secs(30))).build().into();
+    let direct = tls::build_agent(ureq::Agent::config_builder().http_status_as_error(false).max_redirects(0)
+        .timeout_global(Some(Duration::from_secs(30))).build())?;
     let response = tokio::task::spawn_blocking(move || blocking_request("POST", &url, None, body, direct))
         .await.map_err(|e| MiniError::internal(e.to_string()))??;
     if (300..400).contains(&response.status) {
@@ -1193,7 +1193,7 @@ async fn catalog_entries(state: &S, ctx: &Context, q: Option<&str>, only_account
                 .cloned()
                 .or_else(|| it["scope"].get("id").cloned())
                 .unwrap_or(Value::Null);
-            out.entries.push(json!({
+            let mut entry = json!({
                 "packageId": pid,
                 "version": it["version"].as_str().or(manifest["version"].as_str()).unwrap_or_default(),
                 "name": it["name"].as_str().or(manifest["name"].as_str()).unwrap_or(&pid),
@@ -1207,7 +1207,11 @@ async fn catalog_entries(state: &S, ctx: &Context, q: Option<&str>, only_account
                 "sha256": it.get("sha256").cloned().unwrap_or(Value::Null),
                 "manifest": manifest,
                 "source": format!("portal:{}", acct.id),
-            }));
+            });
+            if let Some(rollout) = it.get("rollout") {
+                entry["rollout"] = rollout.clone();
+            }
+            out.entries.push(entry);
         }
     }
     Ok(out)
@@ -2087,6 +2091,34 @@ fn take_sse_frames(buffer: &mut Vec<u8>) -> Vec<SseFrame> {
     frames
 }
 
+/// Start the authenticated Portal SSE response. Bounds connection and headers, not the lifetime of a healthy stream.
+pub async fn request_event_stream(url: &str, authorization: &str, cursor: Option<u64>) -> MiniResult<reqwest::Response> {
+    let request = sse_client()?
+        .get(url)
+        .header("Authorization", authorization)
+        .header("Accept", "text/event-stream")
+        .header("Last-Event-ID", cursor.map(|n| n.to_string()).unwrap_or_default());
+    let upstream = |message: String| MiniError::new(ErrorCode::UpstreamError, message);
+    match tokio::time::timeout(Duration::from_secs(30), request.send()).await {
+        Err(_) => Err(upstream("The Portal event stream did not start in time.".into())),
+        Ok(Err(e)) => Err(upstream(format!("Could not reach the portal: {}", error_chain(&e)))),
+        Ok(Ok(response)) => Ok(response),
+    }
+}
+
+/// An error with its sources, so TLS causes such as `UnknownIssuer` reach the message.
+fn error_chain(e: &dyn std::error::Error) -> String {
+    let mut out = e.to_string();
+    for cause in std::iter::successors(e.source(), |cause| cause.source()) {
+        let cause = cause.to_string();
+        if !out.contains(&cause) {
+            out.push_str(": ");
+            out.push_str(&cause);
+        }
+    }
+    out
+}
+
 async fn open_event_stream(
     state: &S,
     acct: &AccountRow,
@@ -2099,20 +2131,7 @@ async fn open_event_stream(
         path.push_str(&format!("?since={cursor}"));
     }
     let url = api(&acct.portal_url, &path);
-    let request = sse_client()?
-        .get(url)
-        .header("Authorization", auth)
-        .header("Accept", "text/event-stream")
-        .header("Last-Event-ID", cursor.map(|n| n.to_string()).unwrap_or_default());
-    // Bound connection and headers, not the lifetime of a healthy event stream.
-    let mut response = tokio::time::timeout(Duration::from_secs(30), request.send())
-        .await
-        .map_err(|_| "The Portal event stream did not start in time.".to_string())
-        .and_then(|result| result.map_err(|e| format!("Could not reach the portal: {e}")))
-        .map_err(|message| {
-            set_status(state, acct, "offline");
-            MiniError::new(ErrorCode::UpstreamError, message)
-        })?;
+    let mut response = request_event_stream(&url, &auth, cursor).await.inspect_err(|_| set_status(state, acct, "offline"))?;
     let status = response.status().as_u16();
     let content_type = response.headers().get("content-type")
         .and_then(|value| value.to_str().ok()).unwrap_or_default();

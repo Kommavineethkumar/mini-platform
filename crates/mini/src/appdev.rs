@@ -528,11 +528,11 @@ pub fn check(path: &Path) -> Result<CheckReport> {
         bail!("{} is not a folder or a .minipkg file.", path.display());
     };
 
-    // Unknown fields are not errors (an older host ignores what it does not know), but a typo looks the same.
+    // Keep unknown fields advisory in the developer check.
     if let Some(m) = manifest_in(&bytes) {
         if let Some(o) = m.as_object() {
             for k in o.keys().filter(|k| !schema::KNOWN_FIELDS.contains(&k.as_str())) {
-                report.warnings.push(format!("manifest.json has a field this version of Mini does not know: \"{k}\". Hosts ignore it; check the spelling."));
+                report.warnings.push(format!("manifest.json has a field this version of Mini does not know: \"{k}\". Third-party installs refuse this field. Check the spelling."));
             }
             if o.get("icon").is_none() {
                 report.warnings.push("manifest.json has no icon: the app gets a default one.".into());

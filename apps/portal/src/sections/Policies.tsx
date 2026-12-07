@@ -136,7 +136,7 @@ function PublishDialog({ area, version, changes, first, members, onClose, onPubl
   );
 }
 
-function FieldRow({ area, f, first, value, onChange, error, disabled }: { area: PolicyArea; f: FieldSpec; first: boolean; value: Values[string] | undefined; onChange: (v: Values[string]) => void; error?: string; disabled: boolean }) {
+export function FieldRow({ area, f, first, value, onChange, error, disabled }: { area: PolicyArea; f: FieldSpec; first: boolean; value: Values[string] | undefined; onChange: (v: Values[string]) => void; error?: string; disabled: boolean }) {
   const note = <div class="muted" style={{ fontSize: 11.5, marginTop: 2 }} data-enforcement={enforcerOf(area, f.key)}>{enforcementNote(area, f.key)}</div>;
   const sub = <>{f.sub}{note}{error && <div role="alert" style={{ color: "var(--danger-ink)", marginTop: 3 }}>{error}</div>}</>;
   if (f.kind === "rules") return <RulesEditor note={note} f={f} rules={(value as RiskRule[]) ?? []} onChange={onChange} error={error} disabled={disabled} />;

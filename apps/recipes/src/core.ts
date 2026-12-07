@@ -198,6 +198,27 @@ export const MODE_INFO: Record<Mode, { label: string; sub: string }> = {
 
 export const BUILTIN: Recipe[] = [
   {
+    id: "watch-page",
+    title: "Watch a web page",
+    description: "Compare a page's visible text on a schedule. Requires an open Browser view; the first check saves a baseline.",
+    icon: "globe",
+    category: "browser",
+    inputs: [
+      { name: "url", label: "Page address", type: "url", required: true },
+      { name: "watchId", label: "Unique watch ID", type: "text", required: true, placeholder: "Letters, numbers, underscores or hyphens" },
+    ],
+    prompt: "",
+    steps: [
+      { label: "Open page", action: "browser.navigate.v1", input: { url: "{{url}}" } },
+      { label: "Compare page", action: "browser.page.compare.v1", input: { watchId: "{{watchId}}", tabId: "{{steps.0.output.tabId}}" } },
+    ],
+    apps: ["dev.mini.browser"],
+    actions: ["browser.navigate.v1", "browser.page.compare.v1"],
+    mode: "full",
+    builtin: true,
+    suggested: { kind: "daily", at: "09:00" },
+  },
+  {
     id: "summarise-page",
     title: "Summarise this page into a note",
     description: "Read the page in the Browser, boil it down to five bullets and keep them in Notes.",

@@ -1,5 +1,7 @@
-// Pure logic for the core sidebar's three layouts (CONTRACT § 3.4). No signals, no DOM: unit-tested.
+// Pure logic for the core sidebar's layouts (CONTRACT § 3.4). No signals, no DOM: unit-tested.
 //
+//   Thread ("thread"):     the default. Today's stacks hang on a time spine with a Now marker, and one control re-sorts the
+//                          same rows as Stacks or as a flat Tabs list (a "lens"); built in threadModel.ts from the piles below.
 //   Arc-style ("browser"): favourites, the workspace's tabs (folders from `group`, lineage from `parentId`, tabs
 //                          untouched since this part of the day folded into "Earlier today"), then Tasks,
 //                          Sessions, Chats and runs, and one section per app for its items.
@@ -10,8 +12,9 @@
 //
 // Times are local (Date), like the clock the person sees.
 
-export type SidebarLayout = "browser" | "day" | "stacks" | "zero" | "sites";
+export type SidebarLayout = "thread" | "browser" | "day" | "stacks" | "zero" | "sites";
 export const LAYOUTS: { id: SidebarLayout; label: string; hint: string }[] = [
+  { id: "thread", label: "Thread", hint: "Today's stacks on a timeline; Day, Stacks or Tabs in one tap" },
   { id: "browser", label: "Browser", hint: "Favourites, tabs and folders, then your apps' sections" },
   { id: "day", label: "Day", hint: "Today on a timeline, with snoozed items under Later" },
   { id: "stacks", label: "Stacks", hint: "One pile on screen, the rest waiting with thumbnails" },
@@ -97,6 +100,8 @@ export function nowLabel(t: number): string {
 }
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const dayShort = (t: number): string => (DAYS[new Date(t).getDay()] ?? "").slice(0, 3);
+const monthShort = (t: number): string => (MONTHS[new Date(t).getMonth()] ?? "").slice(0, 3);
 /** `Saturday, October 24`. */
 export function dateLabel(t: number): string {
   const d = new Date(t);
@@ -112,8 +117,8 @@ export function snoozeLabel(until: number, now: number): string {
   const days = Math.round((day - today) / (24 * HOUR));
   if (days <= 0) return new Date(until).getHours() >= 17 ? "Tonight" : `Today ${clock(until)}`;
   if (days === 1) return "Tomorrow";
-  if (days < 7) return `${DAYS[new Date(until).getDay()]!.slice(0, 3)} ${clock(until)}`;
-  return `${MONTHS[new Date(until).getMonth()]!.slice(0, 3)} ${new Date(until).getDate()}`;
+  if (days < 7) return `${dayShort(until)} ${clock(until)}`;
+  return `${monthShort(until)} ${new Date(until).getDate()}`;
 }
 
 export interface SnoozeChoice { id: "tonight" | "tomorrow" | "weekend" | "nextweek"; label: string; hint: string; icon: string; until: number }
@@ -132,8 +137,8 @@ export function snoozeChoices(now: number): SnoozeChoice[] {
   return [
     { id: "tonight", label: "Tonight", hint: ampm(tonight), icon: "clock", until: tonight },
     { id: "tomorrow", label: "Tomorrow Morning", hint: ampm(tomorrow), icon: "clock", until: tomorrow },
-    { id: "weekend", label: "This Weekend", hint: DAYS[new Date(weekend).getDay()]!.slice(0, 3), icon: "cal", until: weekend },
-    { id: "nextweek", label: "Next Week", hint: DAYS[new Date(nextweek).getDay()]!.slice(0, 3), icon: "cal", until: nextweek },
+    { id: "weekend", label: "This Weekend", hint: dayShort(weekend), icon: "cal", until: weekend },
+    { id: "nextweek", label: "Next Week", hint: dayShort(nextweek), icon: "cal", until: nextweek },
   ];
 }
 
@@ -171,8 +176,10 @@ export function tree(list: readonly SbEntry[], parents: readonly SbEntry[] = lis
     const seen = new Set([keyOf(e)]);
     let q = p;
     while (q) { if (seen.has(keyOf(q))) { p = undefined; break; } seen.add(keyOf(q)); q = parentOf(q); }
-    const n = nodes.get(keyOf(e))!;
-    if (p && p !== e) nodes.get(keyOf(p))!.children.push(n);
+    const n = nodes.get(keyOf(e));
+    if (!n) continue;
+    const parent = p && p !== e ? nodes.get(keyOf(p)) : undefined;
+    if (parent) parent.children.push(n);
     else roots.push(n);
   }
   return roots;
@@ -199,7 +206,8 @@ export interface ArcModel {
   sections: Section[];
 }
 
-export const SECTION_TITLES: Record<string, string> = { task: "Tasks", session: "Sessions", chat: "Chats and runs" };
+const SECTION_TITLE_BY_KIND = { task: "Tasks", session: "Sessions", chat: "Chats and runs" } as const;
+export const SECTION_TITLES: Record<string, string> = SECTION_TITLE_BY_KIND;
 
 function folderRows(roots: readonly Node[]): TabRow[] {
   const rows: TabRow[] = [];
@@ -235,10 +243,10 @@ export function buildArc(entries: readonly SbEntry[], now: number, appName: (app
 
   const sections: Section[] = [];
   const push = (id: string, title: string, nodes: Node[]) => { if (nodes.length) sections.push({ id, title, nodes, count: flatten(nodes).length }); };
-  push("task", SECTION_TITLES.task!, tree(rest.filter((e) => e.kind === "task")));
-  push("session", SECTION_TITLES.session!, tree(rest.filter((e) => e.kind === "session")));
+  push("task", SECTION_TITLE_BY_KIND.task, tree(rest.filter((e) => e.kind === "task")));
+  push("session", SECTION_TITLE_BY_KIND.session, tree(rest.filter((e) => e.kind === "session")));
   const chats = [...chatsAndRuns].sort((a, b) => (timeOf(b) ?? 0) - (timeOf(a) ?? 0));
-  push("chat", SECTION_TITLES.chat!, tree([...chats, ...chatKids], [...chats, ...chatKids]));
+  push("chat", SECTION_TITLE_BY_KIND.chat, tree([...chats, ...chatKids], [...chats, ...chatKids]));
   const items = rest.filter((e) => e.kind === "item");
   for (const appId of [...new Set(items.map((e) => e.appId))]) push(`item:${appId}`, appName(appId), tree(items.filter((e) => e.appId === appId)));
   return { pins, tabs: folderRows(fresh), earlier, earlierLabel, sections };
@@ -261,11 +269,16 @@ export interface DayModel {
   later: { entry: SbEntry; label: string }[];
 }
 
-export function buildDay(entries: readonly SbEntry[], now: number): DayModel {
-  const later = entries
+/** Snoozed entries, soonest first, with the words for when they come back (Day's and Thread's "Later"). */
+export function laterOf(entries: readonly SbEntry[], now: number): { entry: SbEntry; label: string }[] {
+  return entries
     .filter((e) => isSnoozed(e, now))
     .sort((a, b) => (a.snoozedUntil ?? 0) - (b.snoozedUntil ?? 0))
-    .map((entry) => ({ entry, label: snoozeLabel(entry.snoozedUntil!, now) }));
+    .map((entry) => ({ entry, label: snoozeLabel(entry.snoozedUntil ?? now, now) }));
+}
+
+export function buildDay(entries: readonly SbEntry[], now: number): DayModel {
+  const later = laterOf(entries, now);
   // Pinned tabs stay in the favourites (they are kept every day); everything else sits on the spine.
   const live = present(entries, now).filter((e) => !(e.pinned && e.kind === "tab"));
   const cutoff = foldCutoff(now);
@@ -283,7 +296,7 @@ export function buildDay(entries: readonly SbEntry[], now: number): DayModel {
   const byTime = (a: SbEntry, b: SbEntry) => (timeOf(a) ?? Infinity) - (timeOf(b) ?? Infinity);
   foldedList.sort(byTime);
   current.sort(byTime);
-  const firstFolded = foldedList[0] ? timeOf(foldedList[0])! : now;
+  const firstFolded = foldedList[0] ? (timeOf(foldedList[0]) ?? now) : now;
   const foldName = firstFolded < startOfDay(now) ? "Earlier" : dayPart(firstFolded) === dayPart(cutoff - 1) ? PART_NAME[dayPart(firstFolded)] : "Earlier today";
   return {
     title: "Today",
@@ -308,6 +321,8 @@ export interface Pile {
   /** Up to three, front first: a thumbnail, else a coloured page with the entry's icon. */
   thumbs: { thumbnail?: string; icon?: string; color: string; entry: SbEntry }[];
   noun: string;
+  /** The pile's own colour: the tab group's, else one picked from its id (Thread's beads and ribbon). */
+  color: string;
 }
 export interface StacksModel {
   active: Pile | null;
@@ -321,13 +336,13 @@ export function colorOf(seed: string, named?: string): string {
   if (named) return NAMED[named.toLowerCase()] ?? named;
   let h = 0;
   for (const c of seed) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  return PILE_COLORS[h % PILE_COLORS.length]!;
+  return PILE_COLORS[h % PILE_COLORS.length] ?? "#5e6ad2";
 }
 
 function pile(id: string, title: string, list: SbEntry[], noun: string, appName: (a: string) => string, color?: string): Pile {
   const sites = [...new Set(list.map((e) => (e.kind === "tab" ? prettySite(domainOf(e.url)) : appName(e.appId))).filter(Boolean))].slice(0, 2);
   const front = [...list].sort((a, b) => (timeOf(b) ?? 0) - (timeOf(a) ?? 0)).slice(0, 3);
-  return { id, title, entries: list, sites, noun, thumbs: front.map((e) => ({ thumbnail: e.thumbnail, icon: e.iconUrl ?? e.icon, color: colorOf(domainOf(e.url) || e.appId + e.id, color), entry: e })) };
+  return { id, title, entries: list, sites, noun, color: colorOf(id, color), thumbs: front.map((e) => ({ thumbnail: e.thumbnail, icon: e.iconUrl ?? e.icon, color: colorOf(domainOf(e.url) || e.appId + e.id, color), entry: e })) };
 }
 
 /** `github.com` → `GitHub`-ish: the registrable name, capitalised. Good enough for a subtitle. */
@@ -339,11 +354,10 @@ export function prettySite(domain: string): string {
 }
 
 /**
- * Tab groups become piles; other kinds become category piles (Tasks, Sessions, Chats and runs, each app's items).
- * The active pile is the one the person picked (`chosen`), else the one holding the active tab, else the first.
+ * Tab groups become piles; other kinds become category piles (Tasks, Sessions, Chats and runs, each app's items), and tabs
+ * without a group are "loose". `live` is what is on the list already (not snoozed, no favourites).
  */
-export function buildStacks(entries: readonly SbEntry[], now: number, chosen?: string | null, appName: (appId: string) => string = (a) => a): StacksModel {
-  const live = present(entries, now).filter((e) => !(e.pinned && e.kind === "tab"));
+export function pilesOf(live: readonly SbEntry[], appName: (appId: string) => string = (a) => a): { piles: Pile[]; loose: SbEntry[] } {
   const tabs = live.filter((e) => e.kind === "tab");
   const piles: Pile[] = [];
   const groups = new Map<string, SbEntry[]>();
@@ -356,7 +370,15 @@ export function buildStacks(entries: readonly SbEntry[], now: number, chosen?: s
   cat("k:session", "Sessions", live.filter((e) => e.kind === "session"), "session");
   const items = live.filter((e) => e.kind === "item");
   for (const appId of [...new Set(items.map((e) => e.appId))]) cat(`i:${appId}`, appName(appId), items.filter((e) => e.appId === appId), "item");
+  return { piles, loose };
+}
 
+/**
+ * The active pile is the one the person picked (`chosen`), else the one holding the active tab, else the first.
+ */
+export function buildStacks(entries: readonly SbEntry[], now: number, chosen?: string | null, appName: (appId: string) => string = (a) => a): StacksModel {
+  const live = present(entries, now).filter((e) => !(e.pinned && e.kind === "tab"));
+  const { piles, loose } = pilesOf(live, appName);
   let active = (chosen && piles.find((p) => p.id === chosen)) || piles.find((p) => p.id.startsWith("g:") && p.entries.some((e) => e.state?.active)) || null;
   if (!active && !loose.some((e) => e.state?.active)) active = piles[0] ?? null;
   return { active, piles: piles.filter((p) => p !== active), loose };

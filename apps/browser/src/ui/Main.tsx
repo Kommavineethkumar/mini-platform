@@ -17,7 +17,7 @@ import { automationOf, engineById, engines as engineList, engineBusy } from "../
 import { reportsUnsupported } from "../core/automation";
 import { accessRequests } from "../access";
 import { quietToast } from "../live";
-import { downloads, downloadsUnseen, dismissToast, forgetAnswer, prompts, queuePrompt, sitePerms, toasts } from "../live";
+import { downloads, downloadsUnseen, dismissToast, forgetAnswer, prompts, queuePrompt, permissionSiteKey, sitePerms, toasts } from "../live";
 import { activeTab, bm, bookmarks, dispatch, history, homeUrl, instanceId, mutateBookmarks, ready, refreshTabs, settings, tabs, uid, wakeSnoozed } from "../state";
 import { dropWakeScheduleIfIdle, handleSidebarCommand, registerSidebarCommands, startSidebarPublisher } from "../sidebar";
 import { activate, closeTab, closedCount, copyText, loadClosed, newTab, openTab, reopenClosedTab } from "../tabActions";
@@ -578,7 +578,7 @@ export function Main() {
       )}
 
       {askAccess[0] && <AccessBar key={askAccess[0].id} request={askAccess[0]} extra={askAccess.length - 1} />}
-      {perm && perm.kind === "permission" && <PermissionBar key={perm.requestId} prompt={perm} extra={waiting.length - 1} privateTab={!!tab?.private} canRemember={!tab?.private && !tab?.agent} />}
+      {perm && perm.kind === "permission" && <PermissionBar key={perm.requestId} prompt={perm} extra={waiting.length - 1} privateTab={!!tab?.private} profile={tab?.profile} canRemember={!tab?.private && !tab?.agent} />}
       {fileAsk && fileAsk.kind === "file" && <FileBar key={fileAsk.requestId} prompt={fileAsk} host={tabHost} />}
 
       <div class={`br-card ${mode.value === "native" ? "native" : ""} ${agentDriving ? "agent" : tab?.agent ? "agent-held" : ""}`} data-mini-region="off">
@@ -771,7 +771,7 @@ const permissionName = (p: string) => {
   return names[p] ?? p.replace(/[-_]/g, " ").replace(/^./, (c) => c.toUpperCase());
 };
 
-function SitePanel({ tab, x, y, onClose }: { tab: { id: string; url: string; title: string; private: boolean; agent: boolean }; x: number; y: number; onClose(): void }) {
+function SitePanel({ tab, x, y, onClose }: { tab: { id: string; url: string; title: string; private: boolean; agent: boolean; profile?: string }; x: number; y: number; onClose(): void }) {
   const host = hostOf(tab.url);
   const sec = securityOf(tab.url);
   const [logins, setLogins] = useState<{ id: string; title: string; username?: string }[] | null>(null);
@@ -779,7 +779,7 @@ function SitePanel({ tab, x, y, onClose }: { tab: { id: string; url: string; tit
   // Only this tab's view id: other tabs' page events must not re-render the panel.
   const native = useComputed(() => !!pages.value[tab.id]?.wvId).value;
   const origin = (() => { try { return new URL(tab.url).origin; } catch { return ""; } })();
-  const remembered = Object.entries(sitePerms.value[origin] ?? {});
+  const remembered = tab.private || tab.agent ? [] : Object.entries(sitePerms.value[permissionSiteKey(origin, tab.profile)] ?? {});
   useEffect(() => {
     if (!native) return;
     mini.vault.list({ site: host }).then((arr) => {
@@ -810,7 +810,7 @@ function SitePanel({ tab, x, y, onClose }: { tab: { id: string; url: string; tit
             <div key={p} class="perm-row">
               <span class="t">{permissionName(p)}</span>
               <Pill kind={d === "allow" ? "ok" : "warn"}>{d === "allow" ? "Allowed" : "Blocked"}</Pill>
-              <Button size="sm" kind="ghost" label={`Ask again for ${permissionName(p)}`} onClick={() => forgetAnswer(origin, p)}>Ask again</Button>
+              <Button size="sm" kind="ghost" label={`Ask again for ${permissionName(p)}`} onClick={() => forgetAnswer(origin, p, tab.profile)}>Ask again</Button>
             </div>
           ))}
           <div class="muted" style={{ fontSize: 11.5, paddingTop: 4 }}>Mini asks again the next time this site wants it.</div>

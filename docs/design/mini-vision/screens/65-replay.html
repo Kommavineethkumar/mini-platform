@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 65 Replay</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* Settings building blocks, verbatim from ui/shell/src/pages/settings/settingsUi.css */
+.set-group { background: var(--raised); border-radius: var(--r-xl); box-shadow: var(--card-shadow); padding: 2px 16px; }
+.set-group-head { padding: 12px 0 2px; }
+.set-group-head .t { font-size: var(--fs-body); font-weight: 600; }
+.set-group-head .s { font-size: var(--fs-sm); color: var(--muted); margin-top: 2px; }
+.set-row { display: flex; align-items: center; gap: 16px; padding: 12px 0; border-top: 1px solid var(--hair); border-radius: var(--r-sm); }
+.set-row:first-child, .set-group-head + .set-row { border-top: 0; }
+.set-row .tx { flex: 1; min-width: 0; }
+.set-row .ti { display: flex; align-items: center; gap: 6px; font-size: var(--fs-body); font-weight: 500; }
+.set-row .su { font-size: var(--fs-sm); color: var(--muted); margin-top: 2px; }
+.set-layout > nav .row { margin: 0 6px; width: calc(100% - 12px); border: 0; text-align: left; background: transparent; }
+.set-layout > nav .row[aria-current] { background: var(--sel); font-weight: 600; }
+.sg-lock { display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-sm); color: var(--muted); }
+/* Agent chat (apps/agent/src/ui/agent.css, scoped under .ag) */
+.ag { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--ground); }
+.ag .ag-scroll { flex: 1; min-height: 0; overflow: auto; }
+.ag .ag-thread { max-width: 760px; margin: 0 auto; padding: 18px 18px 24px; display: flex; flex-direction: column; gap: 12px; }
+.ag .msg-user { align-self: flex-end; max-width: 80%; background: var(--fill2); border-radius: 14px; padding: 9px 14px; font-size: 14px; line-height: 1.45; }
+.ag .msg-agent { font-size: 14px; line-height: 1.55; }
+.ag .md p { margin: 0 0 8px; } .ag .md > :last-child { margin-bottom: 0; }
+.ag .req { border-radius: 12px; background: var(--agent-wash); box-shadow: inset 0 0 0 1px var(--agent-line); padding: 12px 14px; display: flex; gap: 10px; align-items: flex-start; }
+.ag .req .q { font-weight: 650; font-size: 13.5px; }
+.ag .req .sub { color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+.ag .ask-acts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ag .mk-mark { display: inline-flex; align-items: center; gap: 5px; font-size: var(--fs-meta); color: var(--muted); }
+.ag .composer-wrap { flex: none; padding: 0 18px 14px; }
+.ag .composer { background: var(--raised); border-radius: 14px; box-shadow: var(--pill-shadow); padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+/* Four-cell approval card, as in 03-approval.html (TRUST-SPEC.md 5.1) */
+.mk-cells { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0; border-radius: 10px; background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); }
+.mk-cells > div { padding: 9px 12px 10px; min-width: 0; border-left: 1px solid var(--hair); }
+.mk-cells > div:first-child { border-left: 0; }
+.mk-cells dt { font-size: var(--fs-meta); color: var(--muted); font-weight: 500; margin: 0 0 3px; }
+.mk-cells dd { margin: 0; font-size: calc(13px * var(--text-scale)); font-weight: 550; line-height: 1.3; overflow-wrap: anywhere; display: flex; gap: 5px; align-items: flex-start; }
+.mk-cells dd .s { display: block; font-weight: 400; color: var(--muted); font-size: var(--fs-meta); margin-top: 2px; }
+.mk-cells .no { color: var(--danger-ink); } .mk-cells .yes { color: var(--ok-ink); } .mk-cells .part { color: var(--warn-ink); }
+.mk-trust-note { font-size: calc(12px * var(--text-scale)); color: var(--muted); }
+.ag .steps { background: var(--wash); border-radius: 14px; padding: 10px 14px; display: flex; flex-direction: column; gap: 2px; box-shadow: var(--canvas-shadow); }
+.dark .ag .steps { background: rgba(14,16,15,.86); box-shadow: 0 0 0 1px var(--ns-glass-border), inset 0 1px 0 rgba(255,255,255,.04); }
+.ag .steps-head { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); padding: 0 0 4px; }
+.ag .step { display: flex; align-items: center; gap: 10px; min-height: 28px; font-size: 13px; border: 0; background: transparent; width: 100%; text-align: left; padding: 0 4px; border-radius: 6px; color: var(--ink); }
+.ag .step:hover { background: var(--hover); }
+.ag .step .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ag .step .a { font-family: var(--mono); font-feature-settings: var(--mono-features); font-variant-numeric: tabular-nums; letter-spacing: 0; font-size: 11.5px; color: var(--muted); flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ag .step.ok .sicon { color: var(--ok); }
+.ag .step.running .sicon, .ag .step.waiting .sicon { color: var(--agent); }
+.ag .step.denied .t, .ag .step.error .t { color: var(--danger-ink); }
+.ag .sicon { width: 16px; height: 16px; flex: none; display: inline-flex; align-items: center; justify-content: center; }
+.ag .result { background: var(--raised); border-radius: 8px; box-shadow: var(--canvas-shadow); padding: 8px 10px; font-size: 12px; }
+.ag .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+/* Replay: the scrubber is a native range; marks under it are composed from the kit's caption text. */
+.rp-scrub { background: var(--raised); border-radius: 12px; box-shadow: var(--card-shadow); padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+.rp-scrub input[type=range] { width: 100%; accent-color: var(--agent); margin: 0; }
+.rp-ticks { position: relative; height: 16px; font-size: var(--fs-meta); color: var(--faint); }
+.rp-ticks span { position: absolute; top: 0; translate: -50% 0; display: inline-flex; }
+.rp-ticks .no { color: var(--danger-ink); }
+.ag .step[aria-current="step"] { background: var(--sel); }
+.ag .step.after .t, .ag .step.after .a { color: var(--faint); }
+.ag .step.rewound .t { text-decoration: line-through; color: var(--muted); }
+.ag .step .flag { color: var(--danger-ink); display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-meta); flex: none; }
+/* The world panel: one quiet box per app the run touched */
+.wd { position: absolute; inset: 0; overflow: auto; background: var(--ground); padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.wd-box { background: var(--raised); border-radius: 12px; box-shadow: var(--card-shadow); overflow: hidden; }
+.wd-h { display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-bottom: 1px solid var(--hair); font-size: var(--fs-sm); font-weight: 600; }
+.wd-h .s { font-weight: 400; color: var(--muted); }
+.wd-b { padding: 8px 12px 10px; font-size: var(--fs-sm); display: flex; flex-direction: column; gap: 3px; }
+.wd-b .ln { display: flex; gap: 8px; align-items: center; min-height: 22px; }
+.wd-b .ln .m { font-family: var(--mono); font-size: 11.5px; }
+.wd-b .chg { background: var(--agent-wash); border-radius: 5px; padding: 0 5px; margin: 0 -5px; }
+.wd-b .gone { color: var(--faint); text-decoration: line-through; }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+  const PILL = { ok: ["var(--ok-wash)", "var(--ok-ink)"], agent: ["var(--agent-wash)", "var(--agent-ink)"], warn: ["var(--warn-wash)", "var(--warn-ink)"], danger: ["var(--danger-wash)", "var(--danger-ink)"], neutral: ["var(--fill2)", "var(--muted)"] };
+  const pill = (kind, text, icon) => { const [bg, fg] = PILL[kind] || PILL.neutral; return `<span class="mk-pill" style="display:inline-flex;align-items:center;gap:5px;font-size:calc(11.5px * var(--text-scale));line-height:1;padding:4px 8px;border-radius:999px;background:${bg};color:${fg};white-space:nowrap;flex:none;font-weight:500">${icon ? I(icon, 11) : ""}${esc(text)}</span>`; };
+  const UNDO_ICON = { no: "warn", yes: "history", part: "clock" };
+  const cells = (c) => `<dl class="mk-cells" aria-label="What, where, cost, undo">
+    <div><dt>What</dt><dd><span>${c.what}${c.whatSub ? `<span class="s">${c.whatSub}</span>` : ""}</span></dd></div>
+    <div><dt>Where</dt><dd><span>${c.where}${c.whereSub ? `<span class="s">${c.whereSub}</span>` : ""}</span></dd></div>
+    <div><dt>Cost</dt><dd><span>${c.cost}${c.costSub ? `<span class="s">${c.costSub}</span>` : ""}</span></dd></div>
+    <div><dt>Undo</dt><dd class="${c.undoKind || "no"}"><span style="display:flex;padding-top:1px">${I(UNDO_ICON[c.undoKind || "no"], 13)}</span><span>${c.undo}${c.undoSub ? `<span class="s">${c.undoSub}</span>` : ""}</span></dd></div>
+  </dl>`;
+
+  // The run: each step has an app, a change and how long it can be taken back.
+  const STEPS = [
+    { app: "files", t: "Renamed 12 invoices by month and client", a: "files.rename ×12", undo: "30 days" },
+    { app: "files", t: "Moved 3 duplicate invoices to the Bin", a: "files.trash ×3", undo: "30 days" },
+    { app: "notes", t: "Added the table Invoices vs budget to Q3 budget", a: "notes.edit", undo: "7 days" },
+    { app: "notes", t: "Marked the catalogue line 12% over", a: "notes.edit", undo: "7 days" },
+    { app: "mail", t: "Sent the summary to finance@harbour.example", a: "mail.send", undo: "Can't be undone", no: true },
+    { app: "schedule", t: "Added Budget review, Thu 10:00", a: "schedule.add", undo: "1 day" },
+  ];
+  const N = STEPS.length;
+  let pos = N; // the world after `pos` steps
+  let rewoundFrom = null; // steps at or after this index were rewound
+
+  const tickHtml = STEPS.map((s, i) => `<span style="left:${((i + 1) / N) * 100}%" class="${s.no ? "no" : ""}" title="${Mini.esc(s.t)}">${s.no ? I("warn", 11) : "·"}</span>`).join("");
+  const stepRow = (s, i) => `<button type="button" class="step ok" data-i="${i + 1}" id="rs-${i}"><span class="sicon">${I("check", 14)}</span><span class="t">${esc(s.t)}</span>${s.no ? `<span class="flag">${I("warn", 11)}Can't be undone</span>` : `<span class="a">${esc(s.a)}</span>`}</button>`;
+
+  const agentHtml = `<div class="mk-app"><div class="ag"><div class="ag-scroll"><div class="ag-thread" style="max-width:820px">
+    <div class="msg-user">Match the Q3 invoices against the budget note, tidy the files, send finance a summary and book a review.</div>
+    <div class="rp-scrub" role="group" aria-label="Replay">
+      <div style="display:flex;align-items:center;gap:8px"><b style="font-size:var(--fs-sm)">Replay</b><span class="muted" style="font-size:var(--fs-sm)" id="rp-where"></span><span style="flex:1"></span>${pill("neutral", "Ran at 09:12 · Full in Files and Notes")}</div>
+      <label class="sr-only" for="rp-r">Scrub the run</label><input type="range" id="rp-r" min="0" max="${N}" step="1" value="${N}">
+      <div class="rp-ticks" aria-hidden="true">${tickHtml}<span style="left:0">Start</span></div>
+      <div style="display:flex;align-items:center;gap:8px"><button type="button" class="btn sm primary" id="rp-go" disabled>Rewind to here</button><span class="muted" style="font-size:var(--fs-sm)" id="rp-sum">Drag back to see the world at any step. ←/→ step through.</span></div>
+    </div>
+    <div class="steps"><div class="steps-head"><b>${N} steps</b><span id="rp-state">· done in 48 s</span></div>
+      <button type="button" class="step" data-i="0" id="rs-start"><span class="sicon">${I("play", 12)}</span><span class="t">Before the run</span><span class="a">09:12</span></button>
+      ${STEPS.map(stepRow).join("")}</div>
+    <div class="msg-agent md"><p>Done. Twelve invoices renamed, three duplicates in the Bin, the budget note has the table, finance has the summary and the review is on Thursday.</p></div>
+  </div></div></div></div>`;
+
+  const worldHtml = `<div class="mk-app"><div class="wd" id="wd" aria-live="polite"></div></div>`;
+
+  const f = Mini.frame({
+    sidebar: {
+      workspace: "Harbour Studio", user: "Sam Rivera", pins: ["browser", "notes", "files", "schedule", "terminal"],
+      sections: [{ title: "Chats and runs", count: 3, rows: [{ icon: "agent", title: "Q3 invoices vs budget", agent: true, sel: true, meta: "Done" }, { icon: "agent", title: "Northwind over budget", meta: "Done" }, { icon: "agent", title: "Tidy the supplier list", meta: "Done" }] }, { title: "Notes", rows: [{ app: "notes", title: "Q3 budget" }] }],
+    },
+    title: "Q3 invoices vs budget", sub: "Agent · Replay",
+    panes: [
+      { app: "agent", title: "Q3 invoices vs budget", word: "Done", html: agentHtml, width: 1.15 },
+      { app: "agent", appName: "Replay", icon: "history", title: "The world at this step", html: worldHtml, width: 1 },
+    ],
+    focus: 0,
+  });
+  const A = f.bodies[0], W = f.bodies[1].querySelector("#wd");
+  const range = A.querySelector("#rp-r"), go = A.querySelector("#rp-go");
+
+  const INV = ["inv-0412.pdf", "inv-0413.pdf", "scan_771.pdf", "inv-0415.pdf"], INV2 = ["2026-07 Northwind.pdf", "2026-07 Quayside Print.pdf", "2026-08 Northwind.pdf", "2026-08 Lumen Paper.pdf"];
+  function world(p) {
+    const live = (k) => p > k && !(rewoundFrom != null && k >= rewoundFrom);
+    const box = (icon, name, sub, body) => `<section class="wd-box"><div class="wd-h">${icon}<span>${name}</span><span class="s">${sub}</span></div><div class="wd-b">${body}</div></section>`;
+    const files = INV.map((n, i) => `<div class="ln"><span style="display:flex;color:var(--muted)">${I("file", 13)}</span><span class="m${live(0) ? " chg" : ""}">${live(0) ? INV2[i] : n}</span></div>`).join("") +
+      ["inv-0412 (1).pdf", "inv-0413 copy.pdf", "scan_771 (2).pdf"].map((n) => `<div class="ln"><span style="display:flex;color:var(--muted)">${I("file", 13)}</span><span class="m${live(1) ? " gone" : ""}">${n}</span>${live(1) ? `<span class="muted" style="font-size:var(--fs-meta)">in the Bin</span>` : ""}</div>`).join("");
+    const notes = `<div class="ln"><b>Q3 budget</b></div><div class="ln">Print spend is over. Tell Northwind before October.</div>` +
+      (live(2) ? `<div class="chg" style="padding:4px 5px"><div class="ln"><b>Invoices vs budget</b></div><div class="ln"><span style="flex:1">Catalogue reprint</span><span class="m">£7,900 / £6,000</span>${live(3) ? pill("warn", "12% over") : ""}</div><div class="ln"><span style="flex:1">Posters</span><span class="m">£3,140 / £3,500</span></div></div>` : "");
+    const mail = live(4) ? `<div class="ln">${I("mail", 13)}<span style="flex:1">To finance@harbour.example · Q3 invoices vs budget</span>${pill("danger", "Sent", "warn")}</div>` : `<div class="ln muted">Nothing sent yet</div>`;
+    const sched = live(5) ? `<div class="ln chg">${I("cal", 13)}<span>Thu 10:00 · Budget review · 30 min</span></div>` : `<div class="ln muted">Thu 10:00 is free</div>`;
+    W.innerHTML = box(Mini.appIcon("files", 16), "Files", "~/Finance/Q3", files) + box(Mini.appIcon("notes", 16), "Notes", "Q3 budget", notes) + box(I("mail", 16), "Mail", "Outbox", mail) + box(Mini.appIcon("schedule", 16), "Schedule", "This week", sched);
+  }
+
+  function setPos(p, from) {
+    pos = p; range.value = p;
+    A.querySelectorAll(".step[data-i]").forEach((b) => { const i = +b.dataset.i; b.classList.toggle("after", i > p); if (i === p) b.setAttribute("aria-current", "step"); else b.removeAttribute("aria-current"); });
+    const later = STEPS.slice(p).filter((s, k) => !(rewoundFrom != null && p + k >= rewoundFrom));
+    const stuck = later.filter((s) => s.no);
+    A.querySelector("#rp-where").textContent = p === 0 ? "Before the run" : `After step ${p} of ${N}`;
+    go.disabled = later.length === 0;
+    A.querySelector("#rp-sum").innerHTML = later.length === 0 ? "Drag back to see the world at any step. ←/→ step through." : `Rewinds ${later.length} step${later.length > 1 ? "s" : ""}.` + (stuck.length ? ` <span style="color:var(--danger-ink);display:inline-flex;gap:4px;align-items:center">${I("warn", 11)}The sent email can only be marked, not taken back.</span>` : "");
+    world(p);
+  }
+  range.addEventListener("input", () => setPos(+range.value));
+  A.addEventListener("click", (e) => { const b = e.target.closest(".step[data-i]"); if (b) { setPos(+b.dataset.i); range.focus(); } });
+
+  go.addEventListener("click", () => {
+    const later = STEPS.map((s, k) => [s, k]).filter(([s, k]) => k >= pos && !(rewoundFrom != null && k >= rewoundFrom));
+    const stuck = later.filter(([s]) => s.no);
+    const c = { what: `Rewind ${later.length} step${later.length > 1 ? "s" : ""}`, whatSub: later.map(([s]) => s.a).join(", "), where: [...new Set(later.map(([s]) => Mini.appName(s.app) || "Mail"))].join(", "), whereSub: "This Mac", cost: "Free", undo: "10 minutes", undoSub: "Redo from the island", undoKind: stuck.length ? "part" : "yes" };
+    const d = Mini.dialog({
+      title: `Rewind to ${pos === 0 ? "before the run" : "after step " + pos}?`, sub: "Replay · Q3 invoices vs budget", width: 620,
+      html: `<div style="display:flex;flex-direction:column;gap:12px">${cells(c)}${stuck.length ? `<div class="req" style="border-radius:10px;background:var(--danger-wash);box-shadow:inset 0 0 0 1px var(--hair);padding:10px 12px;display:flex;gap:8px;font-size:var(--fs-sm)"><span style="color:var(--danger-ink);display:flex">${I("warn", 14)}</span><span>The email to finance@harbour.example was sent at 09:12 and can't be undone. Rewind marks it in the run; it stays in their inbox. You can send a correction afterwards.</span></div>` : ""}</div>`,
+      footer: `<span style="flex:1"></span><button type="button" class="btn" data-x>Don't rewind</button><button type="button" class="btn primary" data-ok>Rewind ${later.length} step${later.length > 1 ? "s" : ""}</button>`,
+    });
+    d.el.querySelector("[data-ok]").focus();
+    d.el.addEventListener("click", (e) => {
+      if (e.target.closest("[data-x]")) return d.close();
+      if (!e.target.closest("[data-ok]")) return;
+      d.close();
+      const prev = rewoundFrom; rewoundFrom = rewoundFrom == null ? pos : Math.min(rewoundFrom, pos);
+      paintRewound(); setPos(N);
+      Mini.island.set({ kind: "done", icon: "history", text: `Rewound ${later.length} step${later.length > 1 ? "s" : ""}` });
+      Mini.toast({ text: `Rewound ${later.length} step${later.length > 1 ? "s" : ""}.`, sub: stuck.length ? "The sent email is marked, not taken back." : "Your files, notes and calendar are back.", icon: "history", undo: () => { rewoundFrom = prev; paintRewound(); setPos(N); Mini.island.set(null); } });
+    });
+  });
+  function paintRewound() {
+    STEPS.forEach((s, k) => {
+      const b = A.querySelector("#rs-" + k); const rw = rewoundFrom != null && k >= rewoundFrom;
+      b.classList.toggle("rewound", rw && !s.no);
+      b.querySelector(".sicon").innerHTML = rw ? (s.no ? I("warn", 13, "var(--danger-ink)") : I("history", 13, "var(--muted)")) : I("check", 14);
+      const a = b.querySelector(".a"); if (a) a.textContent = rw ? "Rewound" : s.a;
+      const fl = b.querySelector(".flag"); if (fl) fl.innerHTML = rw ? `${I("warn", 11)}Sent, marked` : `${I("warn", 11)}Can't be undone`;
+    });
+    A.querySelector("#rp-state").textContent = rewoundFrom == null ? "· done in 48 s" : `· ${N - rewoundFrom} rewound`;
+  }
+  setPos(N);
+
+})();
+</script>
+</body>
+</html>

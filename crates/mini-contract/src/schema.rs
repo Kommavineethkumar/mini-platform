@@ -5,8 +5,8 @@
 //! widgets and views), so a manifest the schema accepts can still fail `mini app check`; the other way round never happens.
 //! The committed copy is `sdk/types/manifest.schema.json`; a test fails when it is stale.
 //!
-//! Top-level and nested objects accept unknown fields on purpose: an older host ignores what it does not know (design principle 1),
-//! and `mini app check` lists unknown top-level fields as warnings.
+//! The schema permits unknown fields. The host checks top-level fields at third-party install,
+//! and `mini app check` reports them as warnings.
 
 use crate::{AppKind, CAPABILITIES, LINKS_MAX, PACK_TYPES, RETENTION_CLASSES, RETENTION_MAX, WIDGET_SIZES};
 use serde_json::{json, Value};
@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 /// Top-level manifest fields this version of Mini knows. `mini app check` warns about any other.
 pub const KNOWN_FIELDS: &[&str] = &[
     "$schema", "schema", "id", "name", "version", "publisher", "description", "icon", "category", "entry", "views", "actions", "capabilities",
-    "settings", "orgSettings", "roles", "minHost", "maxHost", "dataVersion", "engine", "widgets", "surfaces", "intents", "skills", "provides", "consumes", "retention", "kind", "audience",
+    "settings", "orgSettings", "roles", "minHost", "maxHost", "dataVersion", "hostApi", "engine", "widgets", "surfaces", "intents", "skills", "provides", "consumes", "retention", "kind", "audience",
     "extends", "contributes", "webExtension", "pack", "background", "topbar",
 ];
 
@@ -100,6 +100,7 @@ pub fn manifest_json_schema() -> Value {
             "minHost": { "type": "string", "pattern": SEMVER, "description": "The oldest Mini this app works with (inclusive)." },
             "maxHost": { "type": "string", "pattern": SEMVER, "description": "The newest Mini this app works with (inclusive)." },
             "dataVersion": { "type": "integer", "minimum": 0, "description": "The shape of the stored data this version reads. Raising it makes the host call the worker's migrateData before the new version opens; a lower number than the installed one is refused." },
+            "hostApi": string("Supported Mini versions (Rust semver requirement)."),
             "widgets": { "type": "array", "items": {
                 "type": "object", "required": ["id", "title"],
                 "anyOf": [ { "required": ["action"] }, { "required": ["source"] } ],
@@ -229,7 +230,7 @@ mod tests {
         // Adding a field to `Manifest` breaks this destructuring on purpose: add it to the schema and KNOWN_FIELDS too.
         let Manifest {
             schema: _, id: _, name: _, version: _, publisher: _, description: _, icon: _, category: _, entry: _, views: _, actions: _,
-            capabilities: _, settings: _, org_settings: _, roles: _, min_host: _, max_host: _, data_version: _, engine: _, widgets: _, intents: _, skills: _,
+            capabilities: _, settings: _, org_settings: _, roles: _, min_host: _, max_host: _, data_version: _, host_api: _, engine: _, widgets: _, intents: _, skills: _,
             provides: _, consumes: _, retention: _, kind: _, extends: _, contributes: _, web_extension: _, pack: _, background: _, surfaces: _, topbar: _, audience: _,
         } = Manifest::default();
         let schema = manifest_json_schema();
@@ -238,7 +239,7 @@ mod tests {
         props.sort();
         known.sort();
         assert_eq!(props, known);
-        assert_eq!(known.len(), 35, "34 manifest fields plus $schema");
+        assert_eq!(known.len(), 36, "35 manifest fields plus $schema");
     }
 
     #[test]

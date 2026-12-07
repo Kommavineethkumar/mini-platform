@@ -82,18 +82,38 @@ export const grantFor = (tabId: string, origin: string, permission: string) => {
 export const clearPermits = () => { permits.value = {}; };
 export const dropExpiredPrompts = (now = Date.now()) => { const next = dropExpired(prompts.value, now); if (next !== prompts.value) prompts.value = next; };
 export const dropTabPrompts = (tabId: string) => { if (prompts.value.some((p) => p.tabId === tabId)) prompts.value = dropForTab(prompts.value, tabId); };
-export const rememberedAnswer = (origin: string, permission: string) => remembered(sitePerms.value, origin, permission);
-export function rememberAnswer(origin: string, permission: string, decision: "allow" | "deny") {
-  sitePerms.value = remember(sitePerms.value, origin, permission, decision);
+// Personal entries use the origin. Project entries use an unambiguous (profile, origin) pair.
+export const permissionSiteKey = (origin: string, profile?: string) => profile ? JSON.stringify([profile, origin]) : origin;
+export const rememberedAnswer = (origin: string, permission: string, profile?: string) => remembered(sitePerms.value, permissionSiteKey(origin, profile), permission);
+export function rememberAnswer(origin: string, permission: string, decision: "allow" | "deny", profile?: string) {
+  sitePerms.value = remember(sitePerms.value, permissionSiteKey(origin, profile), permission, decision);
   void mini.kv.set(KV.sitePerms, sitePerms.value).catch(() => {});
 }
 /** Take back one remembered answer; the page is asked again next time. */
-export function forgetAnswer(origin: string, permission: string) {
-  sitePerms.value = forgetOne(sitePerms.value, origin, permission);
+export function forgetAnswer(origin: string, permission: string, profile?: string) {
+  sitePerms.value = forgetOne(sitePerms.value, permissionSiteKey(origin, profile), permission);
   void mini.kv.set(KV.sitePerms, sitePerms.value).catch(() => {});
 }
 export async function loadSitePerms() {
-  try { const v = await mini.kv.get<SitePerms>(KV.sitePerms); if (v && typeof v === "object") sitePerms.value = v; } catch { /* none */ }
+  try {
+    const v = await mini.kv.get<SitePerms>(KV.sitePerms);
+    if (v != null) {
+      if (typeof v === "object" && !Array.isArray(v)) sitePerms.value = v;
+      return;
+    }
+    const legacy = await mini.kv.get<unknown>("browser.sitePerms");
+    if (!legacy || typeof legacy !== "object" || Array.isArray(legacy)) return;
+    const migrated: SitePerms = {};
+    for (const [origin, answers] of Object.entries(legacy)) {
+      try { if (new URL(origin).origin !== origin) continue; } catch { continue; }
+      if (!answers || typeof answers !== "object" || Array.isArray(answers)) continue;
+      // Legacy entries have no profile provenance; grants must be requested again.
+      const denies: SitePerms[string] = Object.fromEntries(Object.entries(answers).filter(([, answer]) => answer === "deny") as [string, "deny"][]);
+      if (Object.keys(denies).length) migrated[origin] = denies;
+    }
+    sitePerms.value = migrated;
+    await mini.kv.set(KV.sitePerms, migrated);
+  } catch { /* none */ }
 }
 
 // ---------------------------------------------------------------- quiet toasts (inside the Browser, not the shell's)

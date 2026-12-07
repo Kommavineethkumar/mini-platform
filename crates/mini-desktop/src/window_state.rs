@@ -413,6 +413,10 @@ impl OpenPops {
         self.by_workspace.get(workspace).map(Vec::as_slice).unwrap_or(&[])
     }
 
+    pub fn for_restore(&self, workspace: &str, reopen: bool) -> &[OpenPop] {
+        if reopen { self.get(workspace) } else { &[] }
+    }
+
     /// Replace a workspace's open set (at most [`MAX_POP_WINDOWS`]; an empty set drops the key). False when nothing changed.
     pub fn set(&mut self, workspace: &str, mut pops: Vec<OpenPop>) -> bool {
         pops.truncate(MAX_POP_WINDOWS);
@@ -697,6 +701,14 @@ mod tests {
         assert_eq!((p.app_id.as_str(), p.view_id.as_str(), p.params.as_ref(), p.title.as_str()), ("a", "v", None, ""));
         assert_eq!((p.geometry.width, p.geometry.x, p.geometry.maximized), (640.0, None, false));
         assert_eq!(o.version, 0);
+    }
+
+    #[test]
+    fn disabled_restore_skips_saved_popouts() {
+        let mut pops = OpenPops::default();
+        pops.set("work", vec![open_pop("editor", None, None)]);
+        assert!(pops.for_restore("work", false).is_empty());
+        assert_eq!(pops.for_restore("work", true).len(), 1);
     }
 
     #[test]

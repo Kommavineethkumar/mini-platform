@@ -1,0 +1,1145 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>The frontier · Mini design hub</title>
+<link rel="stylesheet" href="hub.css">
+<style>
+  /* Frontier page. Hub tokens only; every concept prefixes its classes (pp- ov- rw- fm- nc- qh- sp- pc- vd-). */
+  .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+  .ctl{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;margin-bottom:12px}
+  .chk{display:inline-flex;gap:7px;align-items:center;font-size:13px;color:var(--ink-2);min-height:34px;cursor:pointer}
+  .chk input{width:16px;height:16px;accent-color:var(--accent)}
+  .btn[aria-pressed=true]{background:var(--accent-wash);border-color:var(--accent);color:var(--accent)}
+  .btn[disabled]{opacity:.45;cursor:not-allowed}
+  .say{font-size:13.5px;color:var(--ink-2);margin-top:12px;min-height:2.9em;max-width:74ch}
+  .say b{color:var(--ink)}
+  .ledger{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:4px;font-size:12.5px;color:var(--ink-2);max-width:80ch}
+  .ledger li{display:grid;grid-template-columns:44px 1fr;gap:8px;padding:5px 8px;border-radius:7px;background:var(--surface);border:1px solid var(--hair)}
+  .ledger time{font:11.5px/1.6 var(--mono);color:var(--muted)}
+  .bet{margin:16px 0 0;padding:12px 16px;border-left:3px solid var(--wild);background:var(--wild-wash);border-radius:0 10px 10px 0;font-size:14px;color:var(--ink)}
+  .bet b{display:block;margin-bottom:5px;font:600 11px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--wild)}
+  .field{min-height:34px;padding:0 11px;border-radius:9px;border:1px solid var(--hair-2);background:var(--surface);color:var(--ink);font:inherit;font-size:13px;flex:1 1 200px}
+  .mini-h{margin:0 0 6px;font:600 11px/1 var(--mono);letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
+  .dim{color:var(--muted)}
+  .page-head .lede+.lede{margin-top:10px;font-size:15px;color:var(--muted)}
+
+  .tag.super{background:var(--surface-2);color:var(--ink-2)}
+  .note-card{margin:0 0 16px;padding:12px 14px;border-radius:12px;border:1px solid var(--hair-2);background:var(--surface);font-size:13.5px;color:var(--ink-2);max-width:78ch}
+  .note-card b{color:var(--ink)}
+  .ov-card{--bad:light-dark(#b3261e,#ff8a80)}.ov-card .bad{background:color-mix(in srgb,var(--bad) 10%,var(--surface))}
+
+  /* 9 copy as call */
+  .cc{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:14px;align-items:start}
+  .cc-body{padding:14px;display:grid;gap:12px;min-height:240px;position:relative}
+  .cc-item .btn.tgt{outline:2px solid var(--accent);outline-offset:2px}
+  .cc-pf{display:grid;gap:6px;padding-top:10px;border-top:1px solid var(--hair)}
+  .cc-pf .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  .cc-hand{z-index:6}
+  .cc-item{display:grid;gap:5px;justify-items:start}
+  .cc-code{display:block;max-width:100%;font:11.5px/1.5 var(--mono);color:var(--accent);background:var(--accent-wash);padding:3px 8px;border-radius:7px;word-break:break-all}
+  .cc-term{background:#14151a;color:#d7d9e0;font:12.5px/1.6 var(--mono);padding:12px 14px;border-radius:12px 12px 0 0;min-height:210px;max-height:280px;overflow:auto}
+  .cc-l{white-space:pre-wrap;word-break:break-word}.cc-l.pr{color:#7fd6a8}.cc-l.ok{color:#8bd8a8}.cc-l.er{color:#ff9d94}.cc-l.dm{color:#8b8fa3}
+  .cc-f{display:flex;gap:8px;align-items:center;padding:8px 10px;background:#1c1d24;border-radius:0 0 12px 12px;color:#7fd6a8;font:13px var(--mono)}
+  .cc-f .field{background:#14151a;color:#e6e7ec;border-color:rgba(255,255,255,.18);font-family:var(--mono)}
+  .cc-wrap{display:grid;gap:0}
+  @media (max-width:860px){.cc,.ru{grid-template-columns:1fr}}
+
+  /* 10 rehearsed update */
+  .ru{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:14px;align-items:start;--bad:light-dark(#b3261e,#ff8a80)}
+  .ru-list{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+  .ru-row{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:8px;align-items:center;width:100%;text-align:left;padding:6px 10px;border-radius:9px;border:1px solid var(--hair);background:var(--surface);cursor:pointer;font-size:13px;min-height:38px;color:var(--ink)}
+  .ru-row time{font:11.5px var(--mono);color:var(--muted)}
+  .ru-row[aria-pressed=true]{border-color:var(--accent);background:var(--accent-wash)}
+  .ru-row[hidden]{display:none}
+  .ru-chip{display:inline-flex;align-items:center;height:20px;padding:0 8px;border-radius:10px;font:600 10.5px/1 var(--mono);letter-spacing:.04em;text-transform:uppercase;background:var(--ground-wash);color:var(--ground-ink)}
+  .ru-chip.diff{background:var(--accent-wash);color:var(--accent)}
+  .ru-chip.broke{background:color-mix(in srgb,var(--bad) 14%,transparent);color:var(--bad)}
+  .ru-chip.wait{background:var(--surface-2);color:var(--muted)}
+  .ru-side{display:grid;gap:10px}
+  .ru-ba{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .ru-ba>div{padding:9px 11px;border-radius:10px;background:var(--surface);border:1px solid var(--hair);font-size:12.5px;min-height:72px}
+  .ru-ba h6{margin:0 0 4px;font:600 10.5px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+  .ru-ba .af{border-color:var(--accent)}
+  .ru-bad{--bad:light-dark(#b3261e,#ff8a80)}
+  .ru-mig{padding:10px 12px;border-radius:10px;border:1px solid var(--hair);background:var(--surface);font-size:12.5px;display:grid;gap:4px}
+  .ru-mig b{font-size:12.5px}
+  .ru-strip{padding:10px 12px;border-radius:10px;border:1px solid var(--ground-ink);background:var(--ground-wash);color:var(--ground-ink);font-size:13px}
+
+  /* 1 passing paper */
+  .pp{display:grid;grid-template-columns:minmax(0,1fr) 44px minmax(0,1fr);align-items:stretch}
+  .pp-body{padding:12px;min-height:230px;position:relative}
+  .pp-list{display:grid;gap:8px}
+  .pp-gap{display:grid;place-items:center;color:var(--wild);font:700 20px/1 var(--mono)}
+  .pp-card{display:grid;gap:2px;text-align:left;padding:9px 11px;border-radius:9px;border:1px solid var(--hair-2);background:var(--surface);cursor:grab;touch-action:pan-y;font-size:13px;transition:transform .25s,box-shadow .2s}
+  .pp-card b{font-weight:600}.pp-card span{font-size:12px;color:var(--muted)}
+  .pp-card em{font-style:normal;font-size:11.5px;color:var(--wild)}
+  .pp-card[aria-pressed=true]{outline:2px solid var(--accent);outline-offset:1px;box-shadow:0 6px 18px -8px rgba(0,0,0,.35)}
+  .pp-card.ghost{border-style:dashed;background:var(--wild-wash);cursor:pointer}
+  .pp-card.lifting{transition:none;cursor:grabbing;z-index:3;position:relative}
+  .pp-cur{position:absolute;display:flex;gap:5px;align-items:center;font:600 11px/1 var(--mono);color:var(--bg);background:var(--wild);padding:4px 7px 4px 5px;border-radius:3px 9px 9px 9px;pointer-events:none;transition:left 1.1s ease,top 1.1s ease;z-index:4}
+  .pp-cur i{width:0;height:0;border:5px solid transparent;border-bottom-color:var(--bg);transform:rotate(-30deg) translateY(-3px)}
+  @media (max-width:720px){.pp{grid-template-columns:1fr}.pp-gap{height:34px;transform:rotate(90deg)}}
+
+  /* 2 over everything */
+  .ov-desk{position:relative;display:flex;flex-wrap:wrap;gap:12px;padding:14px;border-radius:12px;background:linear-gradient(160deg,var(--stage-a),var(--stage-c)),var(--surface-2);border:2px solid transparent;transition:border-color .3s,box-shadow .3s}
+  .ov-desk.run{border-color:var(--accent);box-shadow:inset 0 0 28px -6px var(--accent)}
+  .ov-desk.frz{border-color:var(--wild);box-shadow:inset 0 0 28px -6px var(--wild)}
+  .ov-win{position:relative;flex:1 1 200px;min-height:150px;border-radius:10px;background:var(--win-bg);box-shadow:var(--win-shadow);overflow:hidden;font-size:12.5px}
+  .ov-win h5{margin:0;padding:7px 10px;background:var(--win-bar);font-size:12px;font-weight:600;border-bottom:1px solid var(--hair)}
+  .ov-win .in{padding:10px;display:grid;gap:4px;font-variant-numeric:tabular-nums}
+  .ov-win .row{display:flex;justify-content:space-between;gap:8px;border-bottom:1px solid var(--hair);padding:2px 0}
+  .ov-win .tot{color:var(--accent);font-weight:700}
+  .ov-veil{position:absolute;inset:30px 0 0;display:grid;place-items:center;text-align:center;padding:10px;font-size:12px;color:var(--ink);background:repeating-linear-gradient(135deg,var(--surface-2) 0 8px,var(--hair) 8px 9px);opacity:.96}
+  .ov-win.lent{outline:2px solid var(--accent);outline-offset:-2px}
+  .ov-win.lent h5::after{content:" · lent";color:var(--accent);font-weight:500}
+  .ov-hand{position:absolute;z-index:6;pointer-events:none;display:flex;align-items:flex-start;gap:4px;transition:left .7s cubic-bezier(.3,.7,.2,1),top .7s cubic-bezier(.3,.7,.2,1),opacity .3s;color:var(--accent)}
+  .ov-hand svg{width:22px;height:22px;fill:currentColor;stroke:var(--bg);stroke-width:1.5}
+  .ov-hand span{margin-top:14px;padding:2px 7px;border-radius:99px;background:var(--accent);color:var(--on-accent);font:600 11px/1.5 var(--mono)}
+  .ov-hand.off{opacity:0}.ov-hand.frz{color:var(--wild)}.ov-hand.frz span{background:var(--wild)}
+  .ov-card{margin-top:12px;display:grid;grid-template-columns:repeat(4,1fr);gap:1px;border-radius:12px;border:1px solid var(--accent);background:var(--hair);overflow:hidden;max-width:640px}
+  .ov-card>div{background:var(--surface);padding:9px 11px;font-size:12.5px}
+  .ov-card h6{margin:0 0 4px;font:600 10.5px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+  .ov-card .act{grid-column:1/-1;display:flex;gap:8px;flex-wrap:wrap}
+  @media (max-width:720px){.ov-card{grid-template-columns:1fr 1fr}}
+
+  /* 3 rewritten for you */
+  .rw{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:16px;align-items:start}
+  .rw-page{background:var(--win-bg);border-radius:12px;box-shadow:var(--win-shadow);padding:16px 18px;font-size:13.5px;min-height:280px}
+  .rw-page h3{font-size:18px;letter-spacing:-.01em;margin-bottom:8px}
+  .rw-page table{width:100%;border-collapse:collapse;margin:6px 0 12px;font-size:13px}
+  .rw-page th,.rw-page td{text-align:left;padding:5px 8px;border-bottom:1px solid var(--hair)}
+  .rw-page th{font:600 10.5px/1 var(--mono);letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
+  .rw-page label{display:flex;gap:8px;align-items:center;padding:3px 0;min-height:30px}
+  .rw-page label input{accent-color:var(--accent);width:16px;height:16px}
+  .rw-page label:has(input:checked) span{text-decoration:line-through;color:var(--muted)}
+  .rw-q{border-bottom:1px dotted var(--ground-ink)}
+  .rw-ed{text-decoration:none;background:var(--accent-wash);color:var(--accent);border-radius:4px;padding:0 4px;font-weight:600}
+  .rw-was{color:var(--muted);font-size:12px;margin-left:4px;text-decoration:line-through}
+  .rw-rest{border:1px dashed var(--wild);border-radius:9px;padding:8px 10px;margin:0 0 10px;background:var(--wild-wash);font-size:12.5px;color:var(--ink-2)}
+  .rw-noise{border-radius:8px;padding:8px 10px;margin:0 0 8px;font-size:12px;border:1px solid var(--hair-2);background:var(--surface-2);color:var(--muted)}
+  .rw-noise.pop{border-color:var(--wild);color:var(--ink)}
+  .rw-blur{height:34px;border-radius:6px;background:repeating-linear-gradient(0deg,var(--hair) 0 6px,transparent 6px 12px);margin:0 0 8px}
+  .rw-diff{background:var(--surface);border:1px solid var(--hair);border-radius:12px;padding:12px 14px;font-size:13px}
+  .rw-diff ul{list-style:none;margin:6px 0 10px;padding:0;display:grid;gap:6px}
+  .rw-diff li{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:6px 8px;border-radius:8px;background:var(--surface-2);font-size:12.5px}
+  .rw-diff li.back{background:var(--wild-wash)}
+  .rw-diff .btn{min-height:28px;padding:0 10px;font-size:12px}
+  .rw-stat{font:600 12px/1.6 var(--mono);color:var(--ground-ink)}
+  @media (max-width:860px){.rw{grid-template-columns:1fr}}
+
+  /* 4 fork the moment */
+  .fm-rail{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-top:6px}
+  .fm-rail button{border:1px solid var(--hair-2);background:var(--surface);border-radius:8px;min-height:32px;font:600 11.5px/1 var(--mono);cursor:pointer;color:var(--ink-2);padding:0 2px}
+  .fm-rail button[aria-pressed=true]{background:var(--accent);color:var(--on-accent);border-color:transparent}
+  .fm-range{width:100%;accent-color:var(--accent);margin:4px 0}
+  .fm-screen{display:flex;gap:6px;min-height:150px;padding:8px;border-radius:12px;background:var(--surface-2);border:2px solid transparent}
+  .fm-screen.in{border-color:var(--wild);background:var(--wild-wash)}
+  .fm-pane{flex:1 1 0;display:grid;grid-template-columns:1fr 6px;gap:6px;padding:8px;border-radius:8px;background:var(--surface);border:1px solid var(--hair);font-size:12px}
+  .fm-pane b{display:block;font-size:12px}.fm-pane em{font-style:normal;font-size:11px;color:var(--muted)}
+  .fm-trk{position:relative;border-radius:4px;background:var(--hair)}.fm-trk i{position:absolute;left:0;right:0;top:0;border-radius:4px;background:var(--accent);transition:height .3s}
+  .fm-info{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0;font-size:13px}
+  .fm-info div{padding:8px 10px;border-radius:9px;background:var(--surface);border:1px solid var(--hair)}
+  .fm-lanes{position:relative;margin-top:10px;padding:8px 0;font-size:12px}
+  .fm-lane{position:relative;height:28px}
+  .fm-lane::before{content:"";position:absolute;left:0;right:0;top:13px;height:2px;background:var(--hair-2)}
+  .fm-lane.fork::before{left:var(--from);background:var(--wild)}
+  .fm-lane .dot{position:absolute;top:8px;width:11px;height:11px;margin-left:-5px;border-radius:50%;background:var(--surface);border:2px solid var(--ink-2)}
+  .fm-lane .dot.cur{background:var(--accent);border-color:var(--accent)}
+  .fm-lane .tag2{position:absolute;left:var(--from);top:0;padding:0 8px;height:26px;display:flex;align-items:center;gap:6px;border-radius:99px;background:var(--wild-wash);color:var(--wild);font-weight:600;max-width:calc(100% - var(--from));overflow:hidden;white-space:nowrap;text-overflow:ellipsis;margin-left:8px}
+  .fm-forks{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:6px}
+  .fm-forks li{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;justify-content:space-between;padding:8px 10px;border-radius:9px;background:var(--surface);border:1px solid var(--hair);font-size:12.5px}
+  @media (max-width:720px){.fm-screen{flex-direction:column}.fm-info{grid-template-columns:1fr}.fm-pane{grid-template-columns:1fr 6px}}
+
+  /* 5 night crew */
+  .nc{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:16px;align-items:start}
+  .nc-agents{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px}
+  .nc-ag{padding:10px 12px;border-radius:10px;background:var(--surface);border:1px solid var(--hair);font-size:12.5px;display:grid;gap:5px}
+  .nc-ag b{font-size:14px}.nc-ag small{color:var(--muted)}
+  .nc-ag.off{opacity:.55}
+  .nc-meter{height:6px;border-radius:99px;background:var(--hair);overflow:hidden}.nc-meter i{display:block;height:100%;background:var(--accent);transition:width .6s}
+  .nc-board{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+  .nc-col{padding:8px;border-radius:10px;background:var(--surface-2);min-height:120px;display:grid;gap:6px;align-content:start}
+  .nc-card{padding:7px 9px;border-radius:8px;background:var(--surface);border:1px solid var(--hair);font-size:12.5px}
+  .nc-card small{display:block;color:var(--muted);margin-top:2px}
+  .nc-card.need{border-color:var(--wild)}
+  .nc-paper{background:var(--surface);border:1px solid var(--hair-2);border-radius:4px 12px 12px 4px;padding:14px 16px;font-size:13px;box-shadow:3px 4px 0 var(--hair);min-height:200px}
+  .nc-paper h5{margin:0 0 8px;font:600 11px/1 var(--mono);letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
+  .nc-paper p{margin:0 0 8px}
+  @media (max-width:860px){.nc{grid-template-columns:1fr}}
+  @media (max-width:560px){.nc-agents,.nc-board{grid-template-columns:1fr}}
+
+  /* 6 quiet hour */
+  .qh{display:grid;grid-template-columns:200px minmax(0,1fr);gap:20px;align-items:start}
+  .qh-watch{width:190px;margin:0 auto;padding:12px;border-radius:44px;background:#16161a;box-shadow:0 0 0 3px #3a3a42,0 18px 36px -14px rgba(0,0,0,.5)}
+  .qh-scr{border-radius:32px;min-height:210px;padding:16px 14px;background:#000;color:#f2f2f5;display:grid;gap:6px;align-content:start;font-size:12.5px;text-align:center}
+  .qh-scr .t{font-size:30px;font-weight:300;letter-spacing:-.02em}
+  .qh-scr .pat{font:700 18px/1 var(--mono);letter-spacing:.2em;color:#ffa766}
+  .qh-scr .row{display:flex;gap:5px;justify-content:center;flex-wrap:wrap}
+  .qh-scr button{border:1px solid #444;background:#1c1c22;color:#f2f2f5;border-radius:99px;padding:4px 10px;font-size:11.5px;min-height:30px;cursor:pointer}
+  .qh-scr button:hover{border-color:#ffa766}
+  .qh-scr .voice{font-style:italic;color:#b9b9c4}
+  .qh-ev{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 12px}
+  .qh-ev button{min-height:32px;font-size:12px}
+  .qh-rules{display:flex;flex-wrap:wrap;gap:4px 16px;margin-bottom:8px}
+  .qh-dig{margin-top:12px;padding:14px 16px;border-radius:12px;background:var(--surface);border:1px solid var(--accent);font-size:13.5px}
+  .qh-dig h5{margin:0 0 6px;font:600 11px/1 var(--mono);letter-spacing:.07em;text-transform:uppercase;color:var(--accent)}
+  .qh-dig ul{margin:6px 0 0;padding-left:18px;display:grid;gap:3px}
+  @media (max-width:720px){.qh{grid-template-columns:1fr}}
+
+  /* 7 standing in the Commons */
+  .sp-scene{position:relative;height:290px;perspective:760px;overflow:hidden;border-radius:12px;background:radial-gradient(90% 60% at 50% 100%,var(--stage-c),transparent),var(--surface-2);touch-action:pan-y;cursor:grab;user-select:none}
+  .sp-ring{position:absolute;inset:0;transform-style:preserve-3d;transition:transform .5s cubic-bezier(.3,.7,.2,1)}
+  .sp-ring.drag{transition:none}
+  .sp-card{position:absolute;left:50%;top:50%;width:156px;height:100px;margin:-56px 0 0 -78px;padding:9px 11px;border-radius:12px;background:var(--surface);border:1px solid var(--hair-2);box-shadow:0 12px 30px -12px rgba(0,0,0,.4);backface-visibility:hidden;font-size:12.5px;text-align:left;cursor:pointer;display:grid;align-content:space-between;transition:box-shadow .3s,border-color .3s}
+  .sp-card b{font-size:13px}.sp-card span{color:var(--muted);font-size:11.5px}
+  .sp-card.focus{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent),0 18px 36px -12px rgba(0,0,0,.45)}
+  .sp-who{position:absolute;left:50%;top:50%;width:46px;height:46px;margin:-23px 0 0 -23px;border-radius:50%;background:var(--wild);color:var(--bg);display:grid;place-items:center;font:700 13px var(--mono);backface-visibility:hidden}
+  .sp-flat{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
+  .sp-flat button{padding:10px 12px;border-radius:10px;border:1px solid var(--hair-2);background:var(--surface);text-align:left;font-size:12.5px;cursor:pointer;display:grid;gap:2px}
+  .sp-flat button.focus{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent)}
+  .sp-flat span{color:var(--muted);font-size:11.5px}
+  .sp-range{width:min(320px,100%);accent-color:var(--accent)}
+
+  /* 8 patch cables */
+  .pc{position:relative;display:grid;grid-template-columns:minmax(0,1fr) minmax(40px,.5fr) minmax(0,1fr);gap:0;padding:6px 0}
+  .pc-col{display:grid;gap:8px;align-content:start;position:relative;z-index:1}
+  .pc-port{display:grid;gap:2px;text-align:left;padding:8px 11px;border-radius:10px;border:1px solid var(--hair-2);background:var(--surface);cursor:pointer;font-size:12.5px;min-height:56px}
+  .pc-port b{font-size:12.5px}.pc-port span{font-size:11.5px;color:var(--muted)}
+  .pc-port[aria-pressed=true]{outline:2px solid var(--accent);background:var(--accent-wash)}
+  .pc-port.ok{border-color:var(--ground-ink)}.pc-port.cv{border-color:var(--wild);border-style:dashed}
+  .pc-svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:0;overflow:visible}
+  .pc-svg path{fill:none;stroke:var(--accent);stroke-width:3;stroke-linecap:round}
+  .pc-svg path.cv{stroke:var(--wild);stroke-dasharray:6 6}
+  .pc-svg path.pulse{stroke-width:5}
+  .pc-sheet{margin-top:12px;padding:10px 12px;border-radius:10px;background:var(--surface);border:1px solid var(--hair);font-size:12.5px;max-width:520px}
+  .pc-sheet table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+  .pc-sheet td,.pc-sheet th{padding:3px 6px;border-bottom:1px solid var(--hair);text-align:left}
+  .pc-sheet td.upd{background:var(--accent-wash);color:var(--accent);font-weight:700}
+  .pc-list{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:5px;font-size:12.5px}
+  .pc-list li{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:6px 10px;border-radius:8px;background:var(--surface);border:1px solid var(--hair)}
+  .pc-list .btn{min-height:28px;font-size:12px;padding:0 10px}
+
+  /* verdict */
+  .vd{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:20px;align-items:start;margin-top:16px}
+  .vd-plot{position:relative;height:340px;border-radius:12px;border:1px solid var(--hair-2);background:var(--surface);margin:0 0 0 22px}
+  .vd-plot::before,.vd-plot::after{content:"";position:absolute;background:var(--hair-2)}
+  .vd-plot::before{left:50%;top:0;bottom:0;width:1px}.vd-plot::after{top:50%;left:0;right:0;height:1px}
+  .vd-q{position:absolute;font:600 10.5px/1.3 var(--mono);letter-spacing:.05em;text-transform:uppercase;color:var(--muted);padding:6px 8px;max-width:45%}
+  .vd-q.tl{left:0;top:0}.vd-q.tr{right:0;top:0;text-align:right;color:var(--accent)}.vd-q.bl{left:0;bottom:0}.vd-q.br{right:0;bottom:0;text-align:right}
+  .vd-ax{position:absolute;font:600 10.5px/1 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+  .vd-ax.x{left:22px;right:0;bottom:-22px;text-align:center}
+  .vd-ax.y{left:-24px;top:50%;writing-mode:vertical-rl;transform:rotate(180deg) translateY(50%)}
+  .vd-dot{position:absolute;width:32px;height:32px;margin:-16px 0 0 -16px;border-radius:50%;border:2px solid var(--wild);background:var(--surface);color:var(--wild);font:700 12px/1 var(--mono);cursor:pointer;display:grid;place-items:center;transition:transform .2s}
+  .vd-dot:hover,.vd-dot:focus-visible,.vd-dot[aria-pressed=true]{transform:scale(1.2);background:var(--wild);color:var(--bg)}
+  .vd-side{display:grid;gap:12px}
+  .vd-rank{margin:0;padding:0;list-style:none;display:grid;gap:5px;counter-reset:r}
+  .vd-rank li{counter-increment:r}
+  .vd-rank button{width:100%;display:grid;grid-template-columns:22px 1fr auto;gap:8px;align-items:center;text-align:left;padding:7px 10px;border-radius:9px;border:1px solid var(--hair-2);background:var(--surface);cursor:pointer;font-size:13px}
+  .vd-rank button::before{content:counter(r);font:700 12px var(--mono);color:var(--accent)}
+  .vd-rank button:hover{border-color:var(--accent)}
+  .vd-rank small{font:11.5px var(--mono);color:var(--muted)}
+  .vd-info{padding:10px 12px;border-radius:10px;background:var(--surface);border:1px solid var(--hair);font-size:13px;min-height:78px}
+  @media (max-width:860px){.vd{grid-template-columns:1fr}.vd-plot{margin-bottom:30px}}
+</style>
+</head>
+<body>
+<header class="hub-top">
+  <a class="hub-name" href="index.html" style="text-decoration:none;color:inherit">Mini design hub</a>
+  <a class="hub-back" href="index.html">&larr; All areas</a>
+  <div class="hub-slot"><span data-hub-theme></span></div>
+</header>
+
+<main class="page">
+  <div class="page-head">
+    <div class="eyebrow">Beyond the areas &middot; Mini in three years</div>
+    <h1>The frontier</h1>
+    <p class="lede">The nine area pages ask how Mini should work. This one asks what Mini could be that no browser has been: a desk two people share, hands that work over native apps, pages that reshape themselves, moments you can fork, a crew that works while you sleep, a quiet hour, a Commons you stand in, panes you wire together, controls that hand you their command, and an update you rehearse first.</p>
+    <p class="lede">Ten bets, all Wild. A Commons is the shared space that two or more desks join; a Room stays a saved pane arrangement (see Sidebar). Each has a stage you can poke and, above the grid, the one technical thing that would have to be true. Nothing here is built. All sample content is fictional. For the grounded versions of nearby ideas see <a href="shell.html#rewind-desk">Shell</a> (Fork the moment, desk scope), <a href="agent.html">Agent</a> (Visible hands, Replay) and <a href="sidebar.html">Sidebar</a> (Rooms).</p>
+  </div>
+  <nav class="toc" aria-label="Concepts"></nav>
+
+  <!-- 1 -->
+  <section class="concept" id="passing-paper">
+    <div class="concept-head"><h2>Passing paper</h2><span class="tag wild">Wild</span></div>
+    <p class="sub">Join a Commons and your teammate's panes, cursor and agent appear beside yours. A pane crosses the gap like a sheet of paper: you choose whether you lend it, give it or hand over a copy. Select a pane, pick how, then press Hand across (or drag it over).</p>
+    <div class="stage">
+      <div class="ctl">
+        <div class="seg" id="pp-mode" role="group" aria-label="How to hand it over"><button type="button" data-v="lend" aria-pressed="true">Lend</button><button type="button" data-v="give" aria-pressed="false">Give</button><button type="button" data-v="copy" aria-pressed="false">Copy</button></div>
+        <label class="chk"><input type="checkbox" id="pp-ctx"> Send my agent's notes with it</label>
+        <label class="chk"><input type="checkbox" id="pp-edit"> They may edit</label>
+        <button class="btn primary" type="button" id="pp-go">Hand across</button>
+        <button class="btn" type="button" id="pp-back">Take it back</button>
+      </div>
+      <div class="pp">
+        <div class="win"><div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">Offsite &middot; your Mini (Vinny)</span></div><div class="pp-body"><div class="pp-list" id="pp-me"></div></div></div>
+        <div class="pp-gap" aria-hidden="true">&rarr;</div>
+        <div class="win"><div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title" id="pp-her-title">Offsite &middot; Priya's Mini</span></div><div class="pp-body" id="pp-herbody"><div class="pp-list" id="pp-her"></div><span class="pp-cur" id="pp-cur" aria-hidden="true"><i></i>Priya</span></div></div>
+      </div>
+      <p class="say" id="pp-say" aria-live="polite"></p>
+      <ol class="ledger" id="pp-log" aria-label="What crossed"></ol>
+    </div>
+    <p class="bet"><b>What would have to be true</b>A pane is a serialisable bundle (URL, scroll, selection, form state, agent notes) that the Portal relays peer to peer. A lent pane is a live view of the owner's bundle with its own capability grant: the receiver gets the page's view, never the owner's cookies or logins.</p>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>Pairs and small teams who now paste screenshots and links into chat to say "look at this, then do that".</p></div>
+      <div><h4>Why it surprises</h4><p>Collaboration is an object you pick up, not a screen share. Lend, give and copy are three different promises, and the ledger says which one you made.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>Any pane can be lent. A lent pane shows as a dashed ghost on the owner's desk and a labelled card on theirs; split-pane layouts travel as arrangements, so "put it beside my Sheet" works on both sides.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Lent web panes cannot carry logged-in sessions</li><li>Two agents in one Commons need a turn-taking rule</li><li>Presence is a privacy surface</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">L</span> The collab layer exists; the hard part is the pane bundle and per-pane grants.</p></div>
+      <div><h4>Platforms</h4><p>Same on macOS, Windows and Linux. On a phone a lent pane opens full-screen with a "from Vinny" strip.</p></div>
+    </div>
+  </section>
+
+  <!-- 2 -->
+  <section class="concept" id="over-everything">
+    <div class="concept-head"><h2>Mini over everything</h2><span class="tag wild">Wild</span></div>
+    <p class="sub">A system-wide layer: the agent, the bar and the trust ledger work over any app on the computer. Windows are lent one at a time, and the agent's hand is a visible cursor you can freeze. Step through a task, then untick a window and try again.</p>
+    <div class="stage">
+      <div class="ctl">
+        <div class="seg" id="ov-task" role="group" aria-label="Task"><button type="button" data-v="a" aria-pressed="true">Total Q4 and mail Tomas</button><button type="button" data-v="b" aria-pressed="false">Check my balance</button></div>
+        <label class="chk"><input type="checkbox" id="ov-num" checked> Lend Numbers</label>
+        <label class="chk"><input type="checkbox" id="ov-mail" checked> Lend Mail</label>
+        <label class="chk"><input type="checkbox" disabled> Bank (never lent)</label>
+      </div>
+      <div class="ctl">
+        <button class="btn primary" type="button" id="ov-step">Step</button>
+        <button class="btn" type="button" id="ov-frz" aria-pressed="false">Freeze hands</button>
+        <button class="btn" type="button" id="ov-reset">Reset</button>
+      </div>
+      <div class="ov-desk" id="ov-desk">
+        <div class="ov-win" id="ov-w-num"><h5>Numbers &middot; Q4 budget</h5><div class="in"><div class="row"><span>Venue hire</span><span>7,800</span></div><div class="row"><span>Hotel</span><span>6,200</span></div><div class="row"><span>Travel</span><span>4,420</span></div><div class="row"><span>Total</span><span class="tot" id="ov-tot">&nbsp;</span></div></div></div>
+        <div class="ov-win" id="ov-w-mail"><h5>Mail &middot; Draft to Tomas</h5><div class="in"><div class="row"><span>To</span><span>tomas@acme.test</span></div><div class="row"><span>Subject</span><span>Q4 spend</span></div><div id="ov-body" class="dim">(empty)</div></div></div>
+        <div class="ov-win" id="ov-w-bank"><h5>Meridian Bank &middot; Accounts</h5><div class="in"><div class="row"><span>Current</span><span>&bull;&bull;&bull;&bull;&bull;&bull;</span></div><div class="row"><span>Savings</span><span>&bull;&bull;&bull;&bull;&bull;&bull;</span></div></div></div>
+        <div class="ov-hand off" id="ov-hand" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 2l16 9-7 2-3 7z"/></svg><span>Mini</span></div>
+      </div>
+      <div class="ov-card" id="ov-ask" hidden>
+        <div><h6>What</h6>Send the mail to tomas@acme.test</div><div><h6>Where</h6>Mail, from vinny@acme.test</div><div><h6>Cost</h6>Nothing. One sentence, no attachment.</div><div><h6>Undo</h6>Undo for 10 seconds: unsend</div>
+        <div class="act"><button class="btn primary" type="button" id="ov-yes">Allow once</button><button class="btn" type="button" id="ov-no">Don&rsquo;t allow</button></div>
+      </div>
+      <p class="say" id="ov-say" aria-live="polite"></p>
+      <ol class="ledger" id="ov-log" aria-label="Trust ledger"></ol>
+    </div>
+    <p class="bet"><b>What would have to be true</b>The agent reads and drives native apps through accessibility trees (macOS AX, Windows UI Automation, AT-SPI), not screenshots, and the OS lets Mini draw a click-through overlay above any window. Per-window lending is enforced in Mini's own input broker, so an unlent window is never even read.</p>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>Anyone whose real work lives in Numbers, Mail, Figma and a terminal rather than in tabs.</p></div>
+      <div><h4>Why it surprises</h4><p>Computer use stops being a leap of faith: you see the hands, you lend windows rather than the whole machine, and some windows (banks, password managers) are structurally off the table.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>Mini's own panes and native windows share one ledger. A native window can be pinned beside a pane as a "viewport" that shows only what you lent.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Per-OS accessibility quality varies wildly</li><li>Apps that block automation stay blind</li><li>An always-on overlay must cost zero idle CPU</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">L</span> Three OS back ends plus an input broker and an overlay.</p></div>
+      <div><h4>Platforms</h4><p>macOS first (AX is strongest). Windows via UI Automation. Linux Wayland has no global overlay, so the hand shows in a Mini-owned frame only.</p></div>
+    </div>
+  </section>
+
+  <!-- 3 -->
+  <section class="concept" id="rewritten-web">
+    <div class="concept-head"><h2>The web, rewritten for you</h2><span class="tag wild">Wild</span></div>
+    <p class="sub">Any site re-laid out into the shape you want: checklist, table or reader. The rewrite only quotes the page. Anything the agent changed is marked as an edit, and everything it dropped sits in a diff you can restore line by line.</p>
+    <div class="stage">
+      <div class="ctl">
+        <div class="seg" id="rw-shape" role="group" aria-label="Shape"><button type="button" data-v="list" aria-pressed="true">Checklist</button><button type="button" data-v="table" aria-pressed="false">Table</button><button type="button" data-v="read" aria-pressed="false">Reader</button></div>
+        <div class="seg" id="rw-serv" role="group" aria-label="Servings"><button type="button" data-v="4" aria-pressed="true">Serves 4</button><button type="button" data-v="2" aria-pressed="false">Serves 2</button></div>
+        <button class="btn" type="button" id="rw-orig" aria-pressed="false">Show original</button>
+      </div>
+      <div class="rw">
+        <div class="rw-page" id="rw-page"></div>
+        <div class="rw-diff"><h5 class="mini-h">Dropped, with the reason</h5><ul id="rw-drops"></ul><p class="rw-stat" id="rw-stat"></p></div>
+      </div>
+      <p class="say" id="rw-say" aria-live="polite"></p>
+    </div>
+    <p class="bet"><b>What would have to be true</b>The agent returns a layout over source spans (node ids and character ranges), never free text. The renderer pulls the words from the real DOM, so a quote cannot drift; only spans tagged "edit" may differ, and the ledger names who asked for them.</p>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>People who cook from recipe sites, compare fares, or read terms and conditions: pages where the content is 10% of the screen.</p></div>
+      <div><h4>Why it surprises</h4><p>Reader mode is one shape chosen by the browser. Here the shape is yours, per task, and it shows its homework: what it kept, what it changed, what it threw away.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>The rewrite is a pane type that watches a source pane. Put the original beside it and scrolling syncs; tick a step and the Sheet pane's shopping list follows.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Publishers will object; the original is one toggle away</li><li>Single-page apps need a settled DOM</li><li>Dropping "noise" is a judgement call, hence the diff</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">M</span> Needs a span-referencing layout schema and a renderer; the agent loop exists.</p></div>
+      <div><h4>Platforms</h4><p>Works wherever Mini renders a page (WebKit or Chromium). Per-site shapes sync as a rule, not as copied content.</p></div>
+    </div>
+  </section>
+
+  <!-- 4 -->
+  <section class="concept" id="fork-moment">
+    <div class="concept-head"><h2>Fork the moment</h2><span class="tag wild">Wild</span></div>
+    <p class="note-card"><b>Owner of the idea.</b> The desk-only version, four hours of layout and panes with no agent context, lives on <a href="shell.html#rewind-desk">Shell as Fork the moment, desk scope</a>. This concept is the whole moment: it also reopens what the agent had read. See also <a href="agent.html#replay">Replay on the Agent page</a>.</p>
+    <p class="sub">Every state of your work is recoverable. Scrub the day, step into a whole moment (panes, scroll positions, what the agent knew), then fork it: the branch re-plans from that moment while your main line carries on.</p>
+    <div class="stage">
+      <input class="fm-range" id="fm-range" type="range" min="0" max="6" step="1" value="6" aria-label="Moment in the day">
+      <div class="fm-rail" id="fm-rail" role="group" aria-label="Moments"></div>
+      <div class="fm-info"><div id="fm-h"></div><div id="fm-ag"></div></div>
+      <div class="fm-screen" id="fm-screen"></div>
+      <div class="ctl" style="margin-top:12px">
+        <button class="btn" type="button" id="fm-in" aria-pressed="false">Step in</button>
+        <button class="btn" type="button" id="fm-now">Back to now</button>
+        <input class="field" id="fm-q" type="text" value="What if Lisbon is out?" aria-label="Instruction for the branch" maxlength="60">
+        <button class="btn primary" type="button" id="fm-fork">Fork from here</button>
+      </div>
+      <div class="fm-lanes" id="fm-lanes" aria-hidden="true"></div>
+      <ul class="fm-forks" id="fm-forks" aria-label="Branches"></ul>
+      <p class="say" id="fm-say" aria-live="polite"></p>
+    </div>
+    <p class="bet"><b>What would have to be true</b>Pane state is checkpointed as content-addressed snapshots (the files and checkpoints store already does this for text). The agent's context is an append-only log, so any moment is just a prefix of it. Live pages are saved as archived copies or marked "will re-fetch"; branches are read-only sandboxes until merged.</p>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>Anyone who has said "I had it open an hour ago" or "the agent was on the right track before I steered it".</p></div>
+      <div><h4>Why it surprises</h4><p>Undo reverses one action. This reopens a whole moment, including what the agent had read, and lets you try a different future without losing the first.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>A moment is a layout plus each pane's state. Stepping in can open it as a ghost beside your live desk, so you can copy one note out without leaving now.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Storage: a day of snapshots is real disk</li><li>Archived pages may differ from live</li><li>Forked agents cost money; the budget is shown</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">L</span> Snapshotting every pane kind is the long pole.</p></div>
+      <div><h4>Platforms</h4><p>Local-first on all desktops. Snapshots sync only if the user opts the desk into it.</p></div>
+    </div>
+  </section>
+
+  <!-- 5 -->
+  <section class="concept" id="night-crew">
+    <div class="concept-head"><h2>The night crew</h2><span class="tag wild">Wild</span></div>
+    <p class="sub">Not one agent but a small team of named colleagues with roles, tools, a shared board and a visible overnight budget. In the morning you read a standup, not a chat log. Set the budget, add a task, run the night.</p>
+    <div class="stage">
+      <div class="ctl">
+        <label class="chk" for="nc-bud">Overnight budget <b id="nc-budv">$4.50</b></label>
+        <input id="nc-bud" type="range" min="1" max="6" step="0.5" value="4.5" aria-label="Overnight budget in dollars" style="accent-color:var(--accent)">
+        <button class="btn primary" type="button" id="nc-run">Run the night</button>
+        <button class="btn" type="button" id="nc-reset">Reset</button>
+      </div>
+      <div class="nc">
+        <div>
+          <div class="nc-agents" id="nc-agents"></div>
+          <div class="nc-board" id="nc-board"></div>
+          <form class="ctl" id="nc-form" style="margin-top:10px"><input class="field" id="nc-new" type="text" placeholder="Add a task: compare, budget, draft..." aria-label="New task" maxlength="70"><button class="btn" type="submit">Add to queue</button></form>
+        </div>
+        <div class="nc-paper" id="nc-paper" aria-live="polite"></div>
+      </div>
+    </div>
+    <p class="bet"><b>What would have to be true</b>Each agent is a harness session with its own tool scope and spend cap enforced by the host, not by the model. The board is a Commons, so humans and agents move the same cards. An agent that reaches its cap must stop at a checkpoint and write why.</p>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>People who already queue work for an agent and want the result to read like a colleague's handover.</p></div>
+      <div><h4>Why it surprises</h4><p>Budgets become a social fact ("Wren has $1.00 left"), roles limit what each can touch, and the output is a one-minute standup with the questions that need you at the top.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>The board is a pane. Click a card and its source panes open beside it; agents never write to a pane you did not lend them.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Names and personalities can feel gimmicky</li><li>Parallel agents multiply cost and noise</li><li>Needs a stop rule that is boring and reliable</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">M</span> Harnesses, Leash and the collab board exist; this composes them.</p></div>
+      <div><h4>Platforms</h4><p>Runs on the host, so a laptop must be awake; a headless <code>mini serve</code> box runs the night for any client.</p></div>
+    </div>
+  </section>
+
+  <!-- 6 -->
+  <section class="concept" id="quiet-hour">
+    <div class="concept-head"><h2>Quiet hour</h2><span class="tag wild">Wild</span></div>
+    <p class="note-card"><b>One dial with Shutter.</b> The break-through list here is the voice and watch half of <a href="apps.html#shutter">Shutter</a>, the focus contract your teammates can see. Setting one sets the other.</p>
+    <p class="sub">No screen at all for an hour. Voice and a watch only; the day is summarised when you come back. Set what may break through, start the hour, then pretend things arrive.</p>
+    <div class="stage">
+      <div class="qh">
+        <div class="qh-watch"><div class="qh-scr" id="qh-scr" aria-live="polite"></div></div>
+        <div>
+          <p class="mini-h">Length</p>
+          <div class="ctl"><div class="seg" id="qh-len" role="group" aria-label="Length"><button type="button" data-v="30" aria-pressed="false">30 min</button><button type="button" data-v="60" aria-pressed="true">60 min</button></div><button class="btn primary" type="button" id="qh-start">Start quiet hour</button><button class="btn" type="button" id="qh-end">I'm back</button></div>
+          <p class="mini-h">May break through</p>
+          <div class="qh-rules"><label class="chk"><input type="checkbox" id="qh-r-person" checked> Priya and Tomas</label><label class="chk"><input type="checkbox" id="qh-r-ask" checked> Agent questions</label><label class="chk"><input type="checkbox" id="qh-r-cal"> Calendar, 5 min before</label></div>
+          <p class="mini-h">Pretend this arrives</p>
+          <div class="qh-ev" id="qh-ev"></div>
+          <p class="say" id="qh-say"></p>
+          <div class="qh-dig" id="qh-dig" hidden></div>
+        </div>
+      </div>
+    </div>
+    <p class="bet"><b>What would have to be true</b>A watch companion that gets the same glance model as the lock screen, haptic patterns that people can learn in a day (one pattern per source, each with a spoken and a visual equivalent), and a host that holds everything else in a queue it can summarise without sending it anywhere.</p>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>Anyone who has tried to think hard next to a laptop that keeps lighting up, and anyone who wants Mini on a walk.</p></div>
+      <div><h4>Why it surprises</h4><p>Every product competes for attention. This one sells an hour of absence and promises a faithful account when you return, including what it chose not to tell you.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>Starting a quiet hour freezes the layout, so you return to the same desk. The digest opens as a pane with each item linking to its source.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>A missed break-through is a trust break</li><li>Needs a watch or phone companion</li><li>Haptics must have non-haptic equivalents</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">M</span> Glance model and Tide exist; the companion is new.</p></div>
+      <div><h4>Platforms</h4><p>Apple Watch first; Wear OS later. Without a watch, the phone's lock screen carries the same four verbs.</p></div>
+    </div>
+  </section>
+
+  <!-- 7 -->
+  <section class="concept" id="standing-room">
+    <div class="concept-head"><h2>Standing in the Commons</h2><span class="tag wild">Wild</span></div>
+    <p class="sub">On a headset or a large display, the Commons is a place and panes are cards you arrange around you. Where you face decides what the agent listens to. Drag the scene or use the slider; switch to the flat fallback to see the same Commons on a laptop.</p>
+    <div class="stage">
+      <div class="ctl">
+        <div class="seg" id="sp-view" role="group" aria-label="View"><button type="button" data-v="space" aria-pressed="true">In the Commons</button><button type="button" data-v="flat" aria-pressed="false">Flat fallback</button></div>
+        <div class="seg" id="sp-arr" role="group" aria-label="Arrangement"><button type="button" data-v="arc" aria-pressed="true">Arc</button><button type="button" data-v="ring" aria-pressed="false">Ring</button><button type="button" data-v="wall" aria-pressed="false">Wall</button></div>
+        <label class="chk"><input type="checkbox" id="sp-pri"> Priya is here</label>
+      </div>
+      <div class="sp-scene" id="sp-scene"><div class="sp-ring" id="sp-ring"></div></div>
+      <div class="sp-flat" id="sp-flat" hidden></div>
+      <div class="ctl" style="margin-top:12px"><label class="chk" for="sp-yaw">Turn</label><input class="sp-range" id="sp-yaw" type="range" min="-180" max="180" value="0" aria-label="Turn left or right"></div>
+      <p class="say" id="sp-say" aria-live="polite"></p>
+    </div>
+    <p class="bet"><b>What would have to be true</b>Panes render to textures at 90 fps without the page knowing, and head pose maps to a single "focus pane" signal the shell already understands (the bar knows the pane). Everything spatial is a view of the same Commons object, so the flat fallback is not a second product.</p>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>Researchers with forty sources, people with a wall of display, and anyone already wearing a headset for the screen.</p></div>
+      <div><h4>Why it surprises</h4><p>Position carries meaning: nearer is louder, behind you is parked, and a colleague's presence is a person at an angle, not a cursor.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>Each pane is a card. A split pane pair is a diptych that turns together. Facing a card sets the focus that ⌘K and voice already respect.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Text legibility and fatigue limit session length</li><li>Headset hardware is a small audience</li><li>Webviews as textures is hard on every OS</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">L</span> A new renderer and an input model; the flat fallback can ship first.</p></div>
+      <div><h4>Platforms</h4><p>visionOS and large displays first. Windows and Linux get the flat fallback, with a 2D map of the same arrangement.</p></div>
+    </div>
+  </section>
+
+  <!-- 8 -->
+  <section class="concept" id="patch-cables">
+    <div class="concept-head"><h2>Patch cables</h2><span class="tag wild">Wild</span></div>
+    <p class="note-card"><b>The Wild form of Living seams.</b> <a href="shell.html#living-seams">Living seams</a> is the near-term form: the join between two neighbouring panes becomes live and visible. Patch cables is what that join grows into when you can wire any pane to any other. The working demo is on <a href="shell.html#demo-nobody">Shell</a>.</p>
+    <p class="sub">Panes have typed ports. Drag a cable from what one pane shows to what another accepts, with no agent in the middle. Where the types do not match, a dashed cable adds one agent step to convert. Pick an output, then an input.</p>
+    <div class="stage">
+      <div class="pc" id="pc-wrap">
+        <svg class="pc-svg" id="pc-svg" aria-hidden="true"></svg>
+        <div class="pc-col" id="pc-out" role="group" aria-label="Outputs"></div>
+        <div></div>
+        <div class="pc-col" id="pc-in" role="group" aria-label="Inputs"></div>
+      </div>
+      <div class="ctl" style="margin-top:12px"><button class="btn" type="button" id="pc-edit">Venue edits price: 82 to 79</button></div>
+      <div class="pc-sheet" id="pc-sheet"></div>
+      <ul class="pc-list" id="pc-list" aria-label="Cables"></ul>
+      <p class="say" id="pc-say" aria-live="polite"></p>
+    </div>
+    <p class="bet"><b>What would have to be true</b>App manifests declare typed outputs (table, text, url-list, image) and typed inputs, and the host mediates every cable like any other capability call, so a cable needs a grant and shows up in the ledger. Cables are live subscriptions, not copies.</p>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>Spreadsheet people, tinkerers and anyone who has copied a table from a page into a sheet three times this week.</p></div>
+      <div><h4>Why it surprises</h4><p>Integration becomes something you can see and cut. Software has had pipes for fifty years; browsers never had them between pages and tools.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>Ports appear only when two panes are open, on the edges that face each other. Closing a pane parks its cables; reopening it plugs them back in.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>Needs a small shared type vocabulary</li><li>Live data flows need rate and privacy limits</li><li>Cable spaghetti on a busy desk</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">M</span> Typed actions exist in the host; ports are a manifest field and a shell overlay.</p></div>
+      <div><h4>Platforms</h4><p>Identical everywhere. On touch, long-press a port and drag; keyboard users pick output then input as here.</p></div>
+    </div>
+  </section>
+
+  <!-- 9 -->
+  <section class="concept" id="copy-as-call">
+    <div class="concept-head"><h2>Copy as call</h2><span class="tag wild">Wild</span></div>
+    <p class="sub">Every control in Mini is a call to the host, so every control can hand you its exact command. Turn on Call view (or hold <span class="kbd">&#8997;</span>) and the controls stop doing and start telling: click one and its line lands in a terminal on a headless Mini, where it runs the same way and asks the same four-cell question. It also works backwards: paste a line into Mini and it performs it with its <a href="agent.html#hands">Visible hands</a> on the real controls, asking that one card where something changes. A shared line is a demonstration, not a script. Click a control in Call view, run the line, answer the card, then paste a line into Mini and watch the hand do it.</p>
+    <div class="stage">
+      <div class="ctl"><label class="chk"><input type="checkbox" id="cc-view"> Call view (hold <span class="kbd">&#8997;</span>)</label><span class="dim" style="font-size:12.5px">The Inspect list below shows every call, from the window and from the terminal.</span></div>
+      <div class="cc">
+        <div class="win"><div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title">Mini &middot; studio-mac</span></div><div class="cc-body"><div id="cc-ctrls" style="display:grid;gap:12px"></div>
+          <form class="cc-pf" id="cc-pf" autocomplete="off"><label class="small dim" for="cc-paste" style="font-size:12.5px">Paste a line into Mini: it does it with <a href="agent.html#hands">Visible hands</a></label><div class="row"><input class="field" id="cc-paste" type="text" spellcheck="false" placeholder="mini call tabs.archive.v1 {&quot;olderThan&quot;:&quot;1d&quot;}"><button class="btn primary" type="submit" id="cc-go">Perform it</button><button class="btn" type="button" id="cc-pc" disabled>Paste the line I copied</button></div></form>
+          <div class="ov-hand off cc-hand" id="cc-hand" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 2l16 9-7 2-3 7z"/></svg><span>Mini</span></div></div></div>
+        <div class="cc-wrap">
+          <div class="cc-term" id="cc-out" role="log" aria-label="Terminal output" tabindex="0"></div>
+          <form class="cc-f" id="cc-form" autocomplete="off"><span aria-hidden="true">$</span><label class="sr" for="cc-in">Terminal command</label><input class="field" id="cc-in" type="text" spellcheck="false" placeholder="mini call --list"><button class="btn primary" type="submit">Run</button></form>
+        </div>
+      </div>
+      <div class="ov-card" id="cc-card" hidden></div>
+      <p class="say" id="cc-say" aria-live="polite"></p>
+      <ol class="ledger" id="cc-log" aria-label="Inspect: calls"></ol>
+    </div>
+    <p class="bet"><b>What would have to be true</b>It needs every control to go through one capability registry (the host already routes typed actions this way), a <span class="mono">mini serve</span> host that runs the same registry with no window, and approvals that carry the four-cell card as data so a terminal can print it and a phone can answer it. Calls from a terminal use a paired-device grant, never your session. A pasted line is run by the in-app agent through the same Visible hands and the same approval card (the agent never gets more than the person would).</p>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>Developers, tinkerers and anyone who has said &ldquo;can I script that?&rdquo; about a button, then given up.</p></div>
+      <div><h4>Why it surprises</h4><p>The interface stops being the only way in. Each button is a sentence you can copy, and the same sentence runs in CI or on a server with no screen, still asking you before it sends anything. Paste it back into Mini and the agent&rsquo;s hand moves to the control and presses it in front of you, so a line someone sent you is shown, not run in the dark.</p></div>
+      <div><h4>Why nobody has this</h4><p>Chrome DevTools offers &ldquo;Copy as cURL&rdquo; for network requests and Puppeteer drives the page, but neither covers the browser&rsquo;s own controls. Raycast and Shortcuts script apps through what each app chooses to expose. Here the registry is the product, so the button and the command are one thing, and a pasted command is performed in view with the same four-cell card, not silently.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>Call view names the pane each call targets, so a copied line says which pane it acts on. A headless Mini has no panes, so pane calls take a pane id or open a scratch one.</p></div>
+      <div><h4>Trade-offs &amp; cost</h4><ul><li><span class="cost">M</span> The registry exists; coverage of every control does not</li><li>Copied lines leak names and paths: Call view hides secrets</li><li>Versioned call names must stay stable</li><li>A pasted line comes from outside Mini, so it always asks, even for a call you could run yourself without asking</li></ul></div>
+      <div><h4>Flows it changes</h4><p>SET-33 (copy the terminal command becomes a mode of the whole UI), SET-39 and SET-40 (<span class="mono">mini serve</span> and <span class="mono">mini call</span>, with the approval card printed), ENG-12 (Inspect gains the call stream).</p></div>
+    </div>
+  </section>
+
+  <!-- 10 -->
+  <section class="concept" id="rehearsed-update">
+    <div class="concept-head"><h2>Rehearsed update</h2><span class="tag wild">Wild</span></div>
+    <p class="sub">Before an update replaces Mini, the new build runs beside the old one on a read-only copy of your desk and replays your last day through itself. You see which of your own actions behaved the same, which changed and which broke, then decide. The rehearsal also runs 1.5&rsquo;s data migrations on the copy, so it knows whether going back is possible before you commit: if any migration cannot be reversed, Undo says &ldquo;Can&rsquo;t be undone&rdquo; instead of promising a way back. Run the rehearsal, open a row that differs, then ask to update at quit (try the one-way migration switch).</p>
+    <div class="stage">
+      <div class="ctl">
+        <button class="btn primary" type="button" id="ru-run">Rehearse on a copy of my last day</button>
+        <label class="chk"><input type="checkbox" id="ru-org"> My organisation pins 1.4</label>
+        <label class="chk"><input type="checkbox" id="ru-one"> 1.5 has a migration that cannot be reversed</label>
+        <button class="btn" type="button" id="ru-hold" disabled>Hold on 1.4 for 7 days</button>
+        <button class="btn" type="button" id="ru-swap" disabled>Update when I quit</button>
+      </div>
+      <p class="dim" style="font-size:13px;margin:0 0 10px" id="ru-sum" role="status" aria-live="polite">Mini 1.5 is downloaded and verified. Nothing has been replaced.</p>
+      <div class="ru">
+        <ul class="ru-list" id="ru-list" aria-label="Your last day, replayed"></ul>
+        <div class="ru-side">
+          <div id="ru-detail" class="ru-bad" aria-live="polite"><p class="dim" style="font-size:13px;margin:0">Select an action to compare 1.4 with 1.5.</p></div>
+          <div id="ru-mig" class="ru-mig" hidden></div>
+          <div class="ov-card" id="ru-card" hidden></div>
+          <div class="ru-strip" id="ru-after" hidden></div>
+        </div>
+      </div>
+      <p class="say" id="ru-say" aria-live="polite"></p>
+    </div>
+    <p class="bet"><b>What would have to be true</b>It needs an append-only log of your own actions as capability calls (the same calls as Copy as call), a second host started from the new binary on a copy of the profile with network and writes frozen, fixtures for time and web pages, and the new build&rsquo;s data migrations run on that copy (each one declares whether it has a reverse). Honest limit: the web itself cannot be replayed, so it compares Mini&rsquo;s own panes, shortcuts and layouts, not what a site did, and a rollback is only as good as the migrations&rsquo; reverses.</p>
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>People who delay updates because the last one moved a shortcut, and orgs that pin versions because nobody can say what a new build will break.</p></div>
+      <div><h4>Why it surprises</h4><p>An update stops being a leap. The test is your own Tuesday, not a stranger&rsquo;s, and the answer is a list of your habits with before and after beside each one.</p></div>
+      <div><h4>Why nobody has this</h4><p>Chrome and Firefox ship Beta and staged rollouts, which test on other people before you, and Windows Update and Homebrew can roll back after the fact. None rehearses your own last day on the new build before it replaces the old one, and none runs the new build&rsquo;s data migrations on a copy first to tell you whether going back is even possible.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>The rehearsal opens the same split layouts you used and replays focus, drag and shortcut actions into them. A pane type whose action cannot be replayed is listed as skipped, not as passing.</p></div>
+      <div><h4>Trade-offs &amp; cost</h4><ul><li><span class="cost">L</span> Needs the action log, a sandbox host and fixtures</li><li>Uses CPU and 82 MB while it runs; it waits for idle</li><li>A clean rehearsal is not a promise about the web</li><li>A one-way migration (an upgraded file format 1.4 cannot read) turns Undo into &ldquo;Can&rsquo;t be undone&rdquo;; Mini says so on the card before you answer and keeps the pre-update copy for 7 days for a manual restore</li></ul></div>
+      <div><h4>Flows it changes</h4><p>UPD-03 and UPD-04 (the update icon offers Rehearse first), UPD-05 (a pinned version can still rehearse, read-only), UPD-06 (the restored-session strip says what changed, as rehearsed).</p></div>
+    </div>
+  </section>
+
+  <div class="verdict" id="bets">
+    <h3>Bets worth placing</h3>
+    <p>Rank by surprise against feasibility. Of the two newest, Copy as call is the cheaper: the registry already exists, so it is a good second place to spend after Patch cables. Rehearsed update waits on an action log that Fork the moment needs too, so build them together. Patch cables, the rewritten web and Quiet hour give the most surprise for the least new foundation, so they are the first three bets. Fork the moment is a large bet that grows out of checkpoints Mini already has. Passing paper waits on per-pane grants. The night crew is the safest, and the least surprising. Mini over everything and Standing in the Commons are real but sit on platforms Mini does not control, so prove them with the flat fallback and the single-window lend first.</p>
+    <div class="vd">
+      <div class="vd-plot" id="vd-plot"><span class="vd-q tl">Dream first, prove later</span><span class="vd-q tr">Place now</span><span class="vd-q bl">Park</span><span class="vd-q br">Safe, less surprising</span><span class="vd-ax x">Feasibility in three years &rarr;</span><span class="vd-ax y">Surprise &rarr;</span></div>
+      <div class="vd-side">
+        <label class="chk" for="vd-w" style="min-height:0">Weigh</label>
+        <div class="ctl" style="margin:0"><span class="dim" style="font-size:12px">Surprise</span><input id="vd-w" type="range" min="0" max="100" value="50" aria-label="Weigh surprise against feasibility" style="accent-color:var(--accent);flex:1"><span class="dim" style="font-size:12px">Feasibility</span></div>
+        <ol class="vd-rank" id="vd-rank"></ol>
+        <div class="vd-info" id="vd-info" aria-live="polite">Click a dot or a name to jump to its concept.</div>
+      </div>
+    </div>
+  </div>
+
+  <footer class="hub-foot"><span>Mini design hub &middot; fictional sample content</span><a href="index.html">Back to index</a></footer>
+</main>
+
+<script src="hub.js"></script>
+<script>
+{
+  const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  const red = () => !!(window.hub && window.hub.reduced);
+  const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+  const segOn = (el, fn) => { if (!el) return; el.addEventListener('click', e => { const b = e.target.closest('button'); if (!b || !el.contains(b)) return; $$('button', el).forEach(x => x.setAttribute('aria-pressed', String(x === b))); fn(b.dataset.v, b); }); };
+  const logTo = (ol, t, html, max = 6) => { const li = document.createElement('li'); li.innerHTML = '<time>' + t + '</time><span>' + html + '</span>'; ol.prepend(li); while (ol.children.length > max) ol.lastChild.remove(); };
+  const money = n => '$' + n.toFixed(2);
+
+  // ---------------------------------------------------------------- 1 passing paper
+  {
+    const P = [
+      { id: 'sheet', t: 'Offsite budget', k: 'Sheet · 3 tabs', o: 'me', to: null, how: null, edit: false },
+      { id: 'venues', t: 'Venue shortlist', k: 'Browser · 6 tabs', o: 'me', to: null, how: null, edit: false },
+      { id: 'invite', t: 'Draft invite', k: 'Notes · 12 names', o: 'me', to: null, how: null, edit: false },
+      { id: 'flights', t: 'Flights to Lisbon', k: 'Browser · 2 tabs', o: 'her', to: null, how: null, edit: false }];
+    const N = { me: 'Vinny', her: 'Priya' };
+    const oth = d => d === 'me' ? 'her' : 'me';
+    let sel = 'venues', mode = 'lend', clock = 0;
+    const find = id => P.find(p => p.id === id);
+    const say = h => { $('#pp-say').innerHTML = h; };
+    const tm = () => { clock += 3; return '10:' + String(20 + clock).padStart(2, '0'); };
+    const tagFor = (p, d) => {
+      if (p.o === d && p.to) return (p.how === 'lend' ? 'lent to ' : 'copy sent to ') + N[p.to] + (p.how === 'lend' ? ' · live' : '');
+      if (p.to === d) return (p.how === 'lend' ? 'from ' + N[p.o] + ' · live, ' + (p.edit ? 'can edit' : 'view and point') : 'copy from ' + N[p.o] + ' · snapshot');
+      return '';
+    };
+    function draw() {
+      ['me', 'her'].forEach(d => {
+        const box = $('#pp-' + d); box.replaceChildren();
+        P.filter(p => p.o === d || p.to === d).forEach(p => {
+          const b = document.createElement('button'); b.type = 'button';
+          b.className = 'pp-card' + (p.o !== d ? ' ghost' : ''); b.dataset.id = p.id;
+          b.setAttribute('aria-pressed', String(p.id === sel));
+          const tg = tagFor(p, d);
+          b.innerHTML = '<b>' + esc(p.t) + '</b><span>' + esc(p.k) + '</span>' + (tg ? '<em>' + esc(tg) + '</em>' : '');
+          b.addEventListener('click', () => { sel = p.id; draw(); say('Selected <b>' + esc(p.t) + '</b>. ' + (p.to ? 'It is already shared; take it back first.' : 'Choose Lend, Give or Copy, then Hand across.')); });
+          wireDrag(b, p);
+          box.appendChild(b);
+        });
+      });
+      const p = find(sel);
+      $('#pp-go').disabled = !p || !!p.to;
+      $('#pp-back').disabled = !p || !p.to;
+    }
+    function wireDrag(el, p) {
+      let st = null;
+      el.addEventListener('pointerdown', e => { if (p.to) return; st = { x: e.clientX, y: e.clientY }; el.classList.add('lifting'); try { el.setPointerCapture(e.pointerId); } catch (x) {} });
+      el.addEventListener('pointermove', e => { if (st) el.style.transform = 'translate(' + (e.clientX - st.x) + 'px,' + (e.clientY - st.y) + 'px) rotate(2deg)'; });
+      const end = e => { if (!st) return; const dx = e.clientX - st.x, dy = e.clientY - st.y; st = null; el.classList.remove('lifting'); el.style.transform = '';
+        const d = Math.abs(dx) >= Math.abs(dy) ? dx : dy; if (Math.abs(d) > 70 && (d > 0) === (p.o === 'me')) { sel = p.id; go(); } };
+      el.addEventListener('pointerup', end); el.addEventListener('pointercancel', () => { st = null; el.classList.remove('lifting'); el.style.transform = ''; });
+    }
+    function go() {
+      const p = find(sel); if (!p || p.to) return;
+      const from = p.o, to = oth(from), ctx = $('#pp-ctx').checked, ed = $('#pp-edit').checked;
+      let line;
+      if (mode === 'lend') { p.to = to; p.how = 'lend'; p.edit = ed; line = 'Lent <b>' + esc(p.t) + '</b> to ' + N[to] + ': they see it live and ' + (ed ? 'may edit' : 'can point but not edit') + '. Their view carries no logins. ' + (ctx ? 'Agent notes went with it.' : 'Your agent notes stayed with you.'); }
+      else if (mode === 'copy') { p.to = to; p.how = 'copy'; line = 'Sent a snapshot of <b>' + esc(p.t) + '</b> to ' + N[to] + '. It will not change when yours does. ' + (ctx ? 'Agent notes are in the copy.' : 'No agent notes.'); }
+      else { p.o = to; p.how = null; line = 'Gave <b>' + esc(p.t) + '</b> to ' + N[to] + ' with its history (14 steps) ' + (ctx ? 'and your agent notes' : 'but not your agent notes') + '. It is no longer on ' + N[from] + "'s desk."; }
+      logTo($('#pp-log'), tm(), line); say(line); draw();
+    }
+    function takeBack() {
+      const p = find(sel); if (!p || !p.to) return;
+      const line = N[p.to] + ' no longer has <b>' + esc(p.t) + '</b>. ' + (p.how === 'copy' ? 'Their snapshot was deleted from their desk.' : 'The live view closed.');
+      p.to = null; p.how = null; logTo($('#pp-log'), tm(), line); say(line); draw();
+    }
+    segOn($('#pp-mode'), v => { mode = v; say({ lend: '<b>Lend</b>: they see it live, you keep it, you can pull it back.', give: '<b>Give</b>: it moves, with its history. You can ask for it back.', copy: '<b>Copy</b>: a frozen snapshot; the two never sync.' }[v]); });
+    $('#pp-go').addEventListener('click', go); $('#pp-back').addEventListener('click', takeBack);
+    // Priya's cursor roams her desk, unless motion is reduced.
+    const spots = [[18, 28], [52, 62], [30, 80], [62, 36]]; let si = 0;
+    const roam = () => { const c = $('#pp-cur'); c.style.left = spots[si][0] + '%'; c.style.top = spots[si][1] + '%'; $('#pp-her-title').textContent = 'Offsite · Priya\'s Mini · looking at ' + (si % 2 ? 'Flights to Lisbon' : 'the fare table'); };
+    roam(); if (!red()) setInterval(() => { si = (si + 1) % spots.length; roam(); }, 2600);
+    draw(); say('Priya\'s cursor is on her desk. Select a pane, then hand it across.');
+  }
+
+  // ---------------------------------------------------------------- 2 over everything
+  {
+    const steps = {
+      a: [
+        { need: 'num', win: 'num', fx: .25, fy: .4, msg: 'Reading D2:D4 in Numbers.', led: 'Read · Numbers · Q4 budget · D2:D4' },
+        { need: 'num', win: 'num', fx: .8, fy: .85, msg: 'Adding them up: 18,420. Worked out on this Mac; nothing left it.', led: 'Computed locally · 18,420', fx2: () => { $('#ov-tot').textContent = '18,420'; } },
+        { need: 'mail', win: 'mail', fx: .3, fy: .8, msg: 'Typing one sentence into your open draft to Tomas.', led: 'Typed · Mail · draft "Q4 spend" · 1 sentence', fx2: () => { const b = $('#ov-body'); b.textContent = 'Q4 offsite spend totals 18,420.'; b.className = ''; } },
+        { ask: true }],
+      b: [{ need: 'bank', win: 'bank', fx: .02, fy: .4, msg: 'The hand stopped at the edge of the bank window.', led: 'Refused · Meridian Bank · financial apps are never lent' }] };
+    let task = 'a', i = 0, frz = false, done = false, n = 0;
+    const lent = () => ({ num: $('#ov-num').checked, mail: $('#ov-mail').checked, bank: false });
+    const say = h => { $('#ov-say').innerHTML = h; };
+    const lg = h => { n++; logTo($('#ov-log'), '09:' + String(40 + n).padStart(2, '0'), h, 7); };
+    const hand = (win, fx, fy, off) => { const h = $('#ov-hand'), w = $('#ov-w-' + win); h.classList.toggle('off', !!off); h.style.left = ((w.offsetLeft || 0) + fx * (w.offsetWidth || 200)) + 'px'; h.style.top = ((w.offsetTop || 0) + fy * (w.offsetHeight || 150)) + 'px'; };
+    const veils = () => { const L = lent(); ['num', 'mail', 'bank'].forEach(k => { const w = $('#ov-w-' + k); w.classList.toggle('lent', L[k]); let v = $('.ov-veil', w); if (!L[k] && !v) { v = document.createElement('div'); v.className = 'ov-veil'; v.textContent = k === 'bank' ? 'Never lent. Mini cannot see this window.' : 'Not lent. Mini cannot see this window.'; w.appendChild(v); } if (L[k] && v) v.remove(); }); };
+    const reset = () => { i = 0; done = false; n = 0; frz = false; $('#ov-ask').hidden = true; $('#ov-tot').innerHTML = '&nbsp;'; const b = $('#ov-body'); b.textContent = '(empty)'; b.className = 'dim'; $('#ov-log').replaceChildren(); $('#ov-desk').className = 'ov-desk'; $('#ov-frz').setAttribute('aria-pressed', 'false'); $('#ov-hand').className = 'ov-hand off'; $('#ov-step').disabled = false; veils(); say('Ready. Press Step to let the hand take one move at a time.'); };
+    function step() {
+      if (frz) { say('Frozen. The hand holds still until you release it.'); return; }
+      if (done || !$('#ov-ask').hidden) return;
+      const s = steps[task][i]; if (!s) return;
+      if (s.ask) { $('#ov-ask').hidden = false; hand('mail', .85, .3); say('<b>Waiting for you.</b> Sending is the one step the hand never takes alone.'); $('#ov-desk').className = 'ov-desk run'; return; }
+      $('#ov-desk').className = 'ov-desk run';
+      if (!lent()[s.need]) {
+        const nm = { num: 'Numbers', mail: 'Mail', bank: 'Meridian Bank' }[s.need];
+        hand(s.win, s.fx, s.fy);
+        if (s.need === 'bank') { lg(s.led); say('<b>Stopped.</b> ' + s.msg + ' Banks and password managers are structurally off the table. Open it yourself; I can read you a statement you download.'); done = true; $('#ov-desk').className = 'ov-desk'; return; }
+        say('<b>Stopped before touching anything.</b> ' + nm + ' is not lent, so Mini cannot see it. Tick "Lend ' + nm + '" and step again, or I leave the text on your clipboard.'); lg('Stopped · ' + nm + ' not lent'); return;
+      }
+      hand(s.win, s.fx, s.fy); if (s.fx2) s.fx2(); say(s.msg); lg(s.led); i++;
+    }
+    $('#ov-step').addEventListener('click', step);
+    $('#ov-frz').addEventListener('click', () => { frz = !frz; $('#ov-frz').setAttribute('aria-pressed', String(frz)); $('#ov-hand').classList.toggle('frz', frz); $('#ov-desk').className = 'ov-desk' + (frz ? ' frz' : ''); say(frz ? '<b>Frozen.</b> Hands stop mid-move and dim. Nothing more happens until you release.' : 'Released. The hand carries on from where it stopped.'); });
+    $('#ov-reset').addEventListener('click', reset);
+    $('#ov-yes').addEventListener('click', () => { $('#ov-ask').hidden = true; lg('Allowed once · Mail · to tomas@acme.test · Undo for 10 seconds'); say('Sent. Undo for 10 seconds unsends it, and after that it can’t be undone. The ledger keeps this yes for this mail only. A send never gets an Always button.'); done = true; $('#ov-desk').className = 'ov-desk'; });
+    $('#ov-no').addEventListener('click', () => { $('#ov-ask').hidden = true; lg('Not allowed · send · draft left unsent'); say('Left the draft unsent. Nothing else will happen.'); done = true; $('#ov-desk').className = 'ov-desk'; });
+    segOn($('#ov-task'), v => { task = v; reset(); });
+    $('#ov-num').addEventListener('change', veils); $('#ov-mail').addEventListener('change', veils);
+    reset();
+  }
+
+  // ---------------------------------------------------------------- 3 rewritten web
+  {
+    const ING = [['Cherry tomatoes', 600, 'g'], ['Spaghetti', 320, 'g'], ['Garlic', 4, 'cloves'], ['Olive oil', 80, 'ml'], ['Chilli flakes', 1, 'tsp'], ['Basil', 1, 'handful']];
+    const STEPS = [['Heat the oven to 160 °C.', '10 min'], ['Toss the tomatoes, garlic, oil and chilli on a tray and roast.', '55 min'], ['Boil the spaghetti in well-salted water.', '9 min'], ['Crush the tomatoes into their oil and toss with the pasta and a ladle of pasta water.', '3 min'], ['Finish with the basil.', '1 min']];
+    const DROP = [
+      { id: 'ad', l: 'Ad: "HelloMeal, 60% off your first box"', why: 'advert', w: 12, rest: 'Sponsored: HelloMeal, 60% off your first box.' },
+      { id: 'pop', l: 'Pop-up: "Join 90,000 readers"', why: 'blocks the page', w: 18, rest: 'Pop-up: join 90,000 readers for weekly recipes.' },
+      { id: 'story', l: 'Backstory: grandmother, Puglia, 1,140 words', why: 'no instructions in it', w: 1140, rest: 'It started in my grandmother\'s kitchen in Puglia, long before anyone owned a food blog... (1,138 more words)' },
+      { id: 'vid', l: 'Autoplay video: "My tomato journey"', why: 'autoplay, 3:42', w: 6, rest: 'Video: My tomato journey (3:42).' },
+      { id: 'com', l: '212 comments', why: 'kept off; ask me for them', w: 340, rest: '212 comments. Top one: "Used less chilli, still great."' }];
+    const back = new Set(); let shape = 'list', serv = 4, orig = false;
+    const fmt = n => n === 0.5 ? '½' : String(n);
+    const amt = (n, u) => { const f = serv === 2 ? n / 2 : n; const a = fmt(f) + ' ' + u; return serv === 2 ? '<ins class="rw-ed" title="Edited by you: servings 4 to 2">' + a + '</ins><span class="rw-was">' + fmt(n) + ' ' + u + '</span>' : '<span class="rw-q" title="Quoted from the page">' + a + '</span>'; };
+    const baseWords = ING.reduce((s, r) => s + r[0].split(' ').length + 2, 0) + STEPS.reduce((s, r) => s + r[0].split(' ').length + 2, 0) + 9;
+    const dropTotal = DROP.reduce((s, d) => s + d.w, 0);
+    const restBlock = () => DROP.filter(d => back.has(d.id)).map(d => '<div class="rw-rest"><b>Restored from the original.</b> ' + esc(d.rest) + '</div>').join('');
+    function result() {
+      if (shape === 'list') return '<h3>Slow-roast tomato pasta</h3>' + restBlock() + '<p class="mini-h">Ingredients</p>' + ING.map(r => '<label><input type="checkbox"><span><b>' + r[0] + '</b> ' + amt(r[1], r[2]) + '</span></label>').join('') + '<p class="mini-h" style="margin-top:10px">Steps</p>' + STEPS.map((s, k) => '<label><input type="checkbox"><span>' + (k + 1) + '. ' + s[0] + ' <span class="dim">(' + s[1] + ')</span></span></label>').join('') + '<p class="dim" style="margin-top:8px">Affiliate link kept and labelled: "Buy the pan we used".</p>';
+      if (shape === 'table') return '<h3>Slow-roast tomato pasta</h3>' + restBlock() + '<table><tr><th>Ingredient</th><th>Amount</th></tr>' + ING.map(r => '<tr><td>' + r[0] + '</td><td>' + amt(r[1], r[2]) + '</td></tr>').join('') + '</table><table><tr><th>#</th><th>Do</th><th>Time</th></tr>' + STEPS.map((s, k) => '<tr><td>' + (k + 1) + '</td><td>' + s[0] + '</td><td>' + s[1] + '</td></tr>').join('') + '</table>';
+      return '<h3>Slow-roast tomato pasta</h3>' + restBlock() + '<p>You need ' + ING.map(r => r[0].toLowerCase() + ' (' + amt(r[1], r[2]) + ')').join(', ') + '.</p><p style="margin-top:8px">' + STEPS.map((s, k) => (k + 1) + '. ' + s[0] + ' ' + s[1] + '.').join(' ') + '</p>';
+    }
+    const source = () => '<div class="rw-noise">Sponsored: HelloMeal, 60% off your first box</div><div class="rw-noise pop">Join 90,000 readers. [Subscribe] [No thanks, I hate food]</div><h3>The BEST slow-roast tomato pasta (you will cry)</h3><p class="mini-h">1,140 words of backstory</p><div class="rw-blur"></div><div class="rw-blur"></div><div class="rw-noise">Autoplay video: "My tomato journey" 3:42</div><p>' + ING.map(r => r[0] + ' ' + r[1] + ' ' + r[2]).join(' / ') + '</p><p style="margin-top:8px">' + STEPS.map((s, k) => (k + 1) + '. ' + s[0]).join(' ') + '</p><div class="rw-noise">212 comments. Buy the pan we used (affiliate link). Keeps 3 days in the fridge.</div>';
+    function draw() {
+      $('#rw-page').innerHTML = orig ? source() : result();
+      $('#rw-orig').setAttribute('aria-pressed', String(orig)); $('#rw-orig').textContent = orig ? 'Show rewrite' : 'Show original';
+      const ul = $('#rw-drops'); ul.replaceChildren();
+      DROP.forEach(d => { const li = document.createElement('li'); li.className = back.has(d.id) ? 'back' : ''; li.innerHTML = '<span>' + esc(d.l) + '<br><small class="dim">' + esc(d.why) + ' · ' + d.w + ' words</small></span>'; const b = document.createElement('button'); b.type = 'button'; b.className = 'btn'; b.textContent = back.has(d.id) ? 'Drop again' : 'Restore'; b.setAttribute('aria-label', (back.has(d.id) ? 'Drop again: ' : 'Restore: ') + d.l); b.addEventListener('click', () => { back.has(d.id) ? back.delete(d.id) : back.add(d.id); draw(); }); li.appendChild(b); ul.appendChild(li); });
+      const gone = DROP.filter(d => !back.has(d.id)).reduce((s, d) => s + d.w, 0);
+      $('#rw-stat').textContent = 'Kept ' + (baseWords + dropTotal - gone) + ' of ' + (baseWords + dropTotal) + ' words · ' + (serv === 2 ? '6 edits (yours)' : '0 words changed');
+      $('#rw-say').innerHTML = orig ? 'This is the page as published, with its noise.' : (serv === 2 ? '<b>Servings 4 to 2.</b> The six amounts are marked as edits with the original beside them. Cooking times were not scaled, because time does not halve; the agent says so rather than guessing.' : 'Every word here is quoted from the page (dotted underline). Switch servings and watch quotes turn into marked edits.');
+    }
+    segOn($('#rw-shape'), v => { shape = v; orig = false; draw(); });
+    segOn($('#rw-serv'), v => { serv = +v; orig = false; draw(); });
+    $('#rw-orig').addEventListener('click', () => { orig = !orig; draw(); });
+    draw();
+  }
+
+  // ---------------------------------------------------------------- 4 fork the moment
+  {
+    const M = [
+      { t: '09:05', h: 'Opened the Offsite Room', ps: [['Notes · Offsite plan', 5, 'a'], ['Browser · Venues index', 0, 'l']], ag: ['No run yet', 0] },
+      { t: '10:20', h: 'Reading venue pages', ps: [['Browser · Casa do Largo', 35, 'a'], ['Notes · Offsite plan', 20, 'a']], ag: ['Run 1 · read 3 pages', 2100] },
+      { t: '11:45', h: 'Budget half built', ps: [['Sheet · Offsite budget', 60, 'a'], ['Browser · Casa do Largo', 80, 'a'], ['Agent · thread', 100, 'a']], ag: ['Run 2 · plan v2, 5 sources', 4100] },
+      { t: '13:10', h: 'After lunch: flights', ps: [['Browser · Flights LIS', 22, 'l'], ['Sheet · Offsite budget', 60, 'a']], ag: ['Run 3 · compared 9 fares', 6800] },
+      { t: '14:30', h: 'The venue call', ps: [['Notes · Venue call', 70, 'a'], ['Agent · thread', 100, 'a']], ag: ['Run 3 idle', 6800] },
+      { t: '15:55', h: 'Invite drafted', ps: [['Notes · Draft invite', 100, 'a'], ['Sheet · Offsite budget', 60, 'a'], ['Mail · Compose', 0, 'l']], ag: ['Run 4 · wrote the draft', 9200] },
+      { t: '16:40', h: 'Now', ps: [['Notes · Draft invite', 100, 'a'], ['Sheet · Offsite budget', 80, 'a'], ['Agent · thread', 100, 'a']], ag: ['Run 4 idle', 9200] }];
+    let idx = 6, inside = false; const forks = [];
+    const say = h => { $('#fm-say').innerHTML = h; };
+    const tok = n => n ? (n / 1000).toFixed(1) + 'k tokens' : 'empty';
+    function draw() {
+      const m = M[idx];
+      $('#fm-range').value = String(idx);
+      $$('button', $('#fm-rail')).forEach((b, k) => b.setAttribute('aria-pressed', String(k === idx)));
+      $('#fm-h').innerHTML = '<b>' + m.t + '</b> · ' + esc(m.h);
+      $('#fm-ag').innerHTML = '<b>Agent knew:</b> ' + esc(m.ag[0]) + ' · ' + tok(m.ag[1]);
+      const sc = $('#fm-screen'); sc.className = 'fm-screen' + (inside ? ' in' : ''); sc.replaceChildren();
+      m.ps.forEach(p => { const d = document.createElement('div'); d.className = 'fm-pane'; d.innerHTML = '<div><b>' + esc(p[0]) + '</b><em>scrolled to ' + p[1] + '%</em><br><em>' + (p[2] === 'a' ? 'archived copy' : 'live page: will re-fetch, may differ') + '</em></div><div class="fm-trk"><i style="height:' + Math.max(6, p[1]) + '%"></i></div>'; sc.appendChild(d); });
+      $('#fm-in').setAttribute('aria-pressed', String(inside)); $('#fm-in').textContent = inside ? 'Stepped in (read-only)' : 'Step in';
+      $('#fm-fork').disabled = forks.length >= 3;
+      lanes(); forkList();
+    }
+    function lanes() {
+      const L = $('#fm-lanes'); L.replaceChildren();
+      const main = document.createElement('div'); main.className = 'fm-lane';
+      M.forEach((m, k) => { const d = document.createElement('i'); d.className = 'dot' + (k === idx ? ' cur' : ''); d.style.left = (k / 6 * 100) + '%'; main.appendChild(d); }); L.appendChild(main);
+      forks.forEach(f => { const r = document.createElement('div'); r.className = 'fm-lane fork'; r.style.setProperty('--from', (f.from / 6 * 100) + '%'); r.innerHTML = '<span class="tag2">' + esc(f.q) + '</span>'; L.appendChild(r); });
+    }
+    function forkList() {
+      const ul = $('#fm-forks'); ul.replaceChildren();
+      forks.forEach((f, k) => { const li = document.createElement('li'); li.innerHTML = '<span><b>Branch ' + (k + 1) + '</b> from ' + M[f.from].t + ' · ' + esc(f.q) + '<br><small class="dim">' + (f.merged ? 'Merged: 2 notes came back. Its mail and sheet writes were discarded.' : 'Sandboxed: reads only, writes held. Re-planning from ' + tok(M[f.from].ag[1]) + '. Spent $0.' + (14 + k * 7) + ' so far.') + '</small></span>'; const b = document.createElement('button'); b.type = 'button'; b.className = 'btn'; b.disabled = f.merged; b.textContent = f.merged ? 'Merged' : 'Bring back 2 notes'; b.addEventListener('click', () => { f.merged = true; say('Merged <b>2 notes</b> from branch ' + (k + 1) + ' into your main line. Anything it tried to send or edit stayed in the sandbox.'); draw(); }); li.appendChild(b); ul.appendChild(li); });
+    }
+    const R = $('#fm-rail');
+    M.forEach((m, k) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = m.t; b.setAttribute('aria-label', 'Go to ' + m.t + ': ' + m.h); b.addEventListener('click', () => { idx = k; inside = false; draw(); say('Moment ' + m.t + '. Step in to open it, or fork it.'); }); R.appendChild(b); });
+    $('#fm-range').addEventListener('input', e => { idx = Math.max(0, Math.min(6, +e.target.value || 0)); inside = false; draw(); });
+    $('#fm-in').addEventListener('click', () => { inside = idx !== 6; draw(); say(idx === 6 ? 'That is now. Scrub back first.' : 'You are inside <b>' + M[idx].t + '</b>. Nothing here is sent; pages marked live re-fetch when you open them, and may have changed.'); });
+    $('#fm-now').addEventListener('click', () => { idx = 6; inside = false; draw(); say('Back at now.'); });
+    $('#fm-fork').addEventListener('click', () => {
+      if (forks.length >= 3) { say('Three branches is the limit; merge or close one first.'); return; }
+      const q = ($('#fm-q').value || '').trim() || 'What if...?';
+      forks.push({ from: idx, q: q.slice(0, 60), merged: false });
+      say('Forked <b>' + M[idx].t + '</b>: "' + esc(q.slice(0, 60)) + '". The branch starts with exactly what the agent knew then; your main line keeps going.'); draw();
+    });
+    draw(); say('Drag the slider or pick a time. The strip shows what was on screen and what the agent knew.');
+  }
+
+  // ---------------------------------------------------------------- 5 night crew
+  {
+    const AG = [
+      { id: 'wren', n: 'Wren', r: 'Researcher', tools: 'Browser, read only', k: 'research', c: 1.2, on: true },
+      { id: 'tally', n: 'Tally', r: 'Bookkeeper', tools: 'Sheet, own tab only', k: 'budget', c: 0.6, on: true },
+      { id: 'ode', n: 'Ode', r: 'Scribe', tools: 'Notes, drafts only, no send', k: 'draft', c: 0.5, on: true }];
+    const seed = () => [
+      { t: 'Compare three Lisbon venues', k: 'research', s: 'queue' }, { t: 'Reconcile the Q4 offsite budget', k: 'budget', s: 'queue' },
+      { t: 'Draft the invite for 12 people', k: 'draft', s: 'queue' }, { t: 'Check train times Lisbon to Sintra', k: 'research', s: 'queue' }];
+    let cards = seed(), B = 4.5, ran = false, spent = {}, night = 0;
+    const ag = k => AG.find(a => a.k === k);
+    const kindOf = t => /research|compare|find|check|train|flight|look/i.test(t) ? 'research' : /budget|sheet|cost|total|reconcile|pay/i.test(t) ? 'budget' : 'draft';
+    function run() {
+      cards.forEach(c => { if (c.s === 'need' && c.cap) { c.s = 'queue'; c.cap = false; c.why = ''; } });
+      const act = AG.filter(a => a.on), cap = act.length ? B / act.length : 0; spent = {}; night++;
+      AG.forEach(a => { spent[a.id] = 0; });
+      cards.filter(c => c.s === 'queue').forEach(c => {
+        const a = ag(c.k);
+        if (!a.on) { c.s = 'need'; c.who = a.n; c.why = a.n + ' is off duty tonight. Nobody else has the ' + a.tools.split(',')[0] + ' tool.'; return; }
+        if (spent[a.id] + a.c <= cap + 1e-9) { spent[a.id] += a.c; c.s = 'done'; c.n = night; c.who = a.n; c.why = 'Finished for about ' + money(a.c); if (c.k === 'draft') cards.push({ t: 'Review and send: ' + c.t.replace(/^Draft /, ''), k: 'draft', s: 'need', who: 'Ode', why: 'Ode can write it but never send it.' }); }
+        else { c.s = 'need'; c.cap = true; c.who = a.n; c.why = 'Stopped at a good point: ' + a.n + "'s " + money(cap) + ' share is used and this job costs about ' + money(a.c) + '.'; }
+      });
+      ran = true; draw();
+    }
+    function draw() {
+      $('#nc-budv').textContent = money(B);
+      const act = AG.filter(a => a.on), cap = act.length ? B / act.length : 0;
+      const A = $('#nc-agents'); A.replaceChildren();
+      AG.forEach(a => { const d = document.createElement('div'); d.className = 'nc-ag' + (a.on ? '' : ' off'); const sp = spent[a.id] || 0; d.innerHTML = '<b>' + a.n + '</b><small>' + a.r + ' · ' + a.tools + '</small><div class="nc-meter"><i style="width:' + (a.on && cap ? Math.min(100, sp / cap * 100) : 0) + '%"></i></div><small>' + (a.on ? money(sp) + ' of ' + money(cap) : 'off duty') + '</small>';
+        const l = document.createElement('label'); l.className = 'chk'; l.innerHTML = '<input type="checkbox"' + (a.on ? ' checked' : '') + ' aria-label="' + a.n + ' on duty"> On duty'; l.querySelector('input').addEventListener('change', e => { a.on = e.target.checked; ran = false; spent = {}; draw(); }); d.appendChild(l); A.appendChild(d); });
+      const Bd = $('#nc-board'); Bd.replaceChildren();
+      [['queue', 'Queue'], ['done', 'Done'], ['need', 'Needs you']].forEach(([s, name]) => { const col = document.createElement('div'); col.className = 'nc-col'; col.innerHTML = '<p class="mini-h">' + name + '</p>'; cards.filter(c => c.s === s).forEach(c => { const d = document.createElement('div'); d.className = 'nc-card' + (s === 'need' ? ' need' : ''); d.innerHTML = esc(c.t) + '<small>' + (c.who ? esc(c.who) + ' · ' : '') + esc(c.why || ag(c.k).n + ' will take it') + '</small>'; col.appendChild(d); }); Bd.appendChild(col); });
+      standup();
+    }
+    function standup() {
+      const P = $('#nc-paper');
+      if (!ran) { P.innerHTML = '<h5>Standup</h5><p class="dim">Written at 07:00, after the night run. Set the budget, switch people on or off, add tasks, then run the night.</p>'; return; }
+      const done = cards.filter(c => c.s === 'done' && c.n === night).length, need = cards.filter(c => c.s === 'need'), tot = Object.values(spent).reduce((s, v) => s + v, 0);
+      P.innerHTML = '<h5>Standup · 07:00</h5><p><b>Overnight: ' + done + ' done, ' + need.length + ' need you.</b> Spent ' + money(tot) + ' of ' + money(B) + '.</p>' +
+        AG.map(a => '<p><b>' + a.n + '</b> (' + a.r.toLowerCase() + '): ' + (a.on ? 'finished ' + cards.filter(c => c.s === 'done' && c.n === night && c.who === a.n && c.k === a.k).length + ', used ' + money(spent[a.id] || 0) + '.' : 'off duty.') + '</p>').join('') +
+        (need.length ? '<p class="mini-h" style="margin-top:8px">Needs you first</p>' + need.map(c => '<p>' + esc(c.t) + '. <span class="dim">' + esc(c.why) + '</span></p>').join('') : '<p>Nothing is waiting on you.</p>');
+    }
+    $('#nc-run').addEventListener('click', run);
+    $('#nc-reset').addEventListener('click', () => { cards = seed(); ran = false; spent = {}; AG.forEach(a => { a.on = true; }); draw(); });
+    $('#nc-bud').addEventListener('input', e => { B = +e.target.value || 4.5; ran = false; spent = {}; draw(); });
+    $('#nc-form').addEventListener('submit', e => { e.preventDefault(); const v = $('#nc-new').value.trim(); if (!v) return; cards.push({ t: v.slice(0, 70), k: kindOf(v), s: 'queue' }); $('#nc-new').value = ''; ran = false; draw(); });
+    draw();
+  }
+
+  // ---------------------------------------------------------------- 6 quiet hour
+  {
+    const EV = [
+      { id: 'pri', cat: 'person', label: 'Priya writes', who: 'Priya', text: 'The venue says yes for 14 May.', pat: '• — •', patw: 'short, long, short', say: 'Priya says the venue says yes for the fourteenth of May.' },
+      { id: 'ask', cat: 'ask', label: 'Agent asks', who: 'Agent', text: 'Invite is drafted. Send it to the 12 people?', pat: '— —', patw: 'two long', ask: true, say: 'Your invite is drafted. Shall I send it to the twelve people?' },
+      { id: 'cal', cat: 'cal', label: 'Stand-up soon', who: 'Calendar', text: 'Stand-up in 5 minutes.', pat: '• • •', patw: 'three short', say: 'Stand-up in five minutes.' },
+      { id: 'news', cat: 'none', label: 'Newsletter', who: 'Digest', text: 'Rustacean Weekly, issue 212.', pat: '', patw: 'none', say: '' },
+      { id: 'fare', cat: 'none', label: 'Fare drops', who: 'Agent', text: 'Lisbon fare fell to 94.', pat: '', patw: 'none', say: '' }];
+    let on = false, len = 60, now = 14 * 60, end = 0, cur = null; const log = [];
+    const hm = m => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+    const rules = () => ({ person: $('#qh-r-person').checked, ask: $('#qh-r-ask').checked, cal: $('#qh-r-cal').checked, none: false });
+    const say = h => { $('#qh-say').innerHTML = h; };
+    function watch() {
+      const S = $('#qh-scr');
+      if (!on) { S.innerHTML = '<span class="t">' + hm(now) + '</span><span>Quiet hour is off</span><span style="color:#8a8a96">Everything arrives as usual.</span>'; return; }
+      if (cur) { const e = cur; S.innerHTML = '<span class="pat" aria-label="Haptic pattern: ' + e.patw + '">' + e.pat + '</span><b>' + esc(e.who) + '</b><span>' + esc(e.text) + '</span><span class="voice" id="qh-voice"></span><div class="row"><button type="button" id="qh-hear">Hear it</button>' + (e.ask ? '<button type="button" id="qh-yes">Allow once</button>' : '') + '<button type="button" id="qh-later">' + (e.ask ? 'Keep waiting' : 'Later') + '</button></div>';
+        $('#qh-hear').addEventListener('click', () => { $('#qh-voice').textContent = '"' + e.say + '"'; e.status = e.status === 'approved' ? e.status : 'heard'; });
+        $('#qh-later').addEventListener('click', () => { if (e.ask) { e.status = 'waiting'; e.at = e.at || now; cur = null; watch(); say('Still waiting for your OK. It is never dropped: the watch shows how long it has waited, and so does the digest.'); } else { e.status = 'held'; cur = null; watch(); say('Held for the digest.'); } });
+        const y = $('#qh-yes'); if (y) y.addEventListener('click', () => { e.status = 'approved'; cur = null; watch(); say('Allowed once. The invite goes to the 12 people with Undo for 10 seconds; the agent notes the time in the ledger.'); }); return; }
+      const held = log.filter(e => e.status === 'held').length, wt = log.filter(e => e.status === 'waiting');
+      S.innerHTML = '<span class="t">' + hm(now) + '</span><span>Quiet until ' + hm(end) + '</span><span>' + held + ' held · ' + log.filter(e => e.status !== 'held' && e.status !== 'waiting').length + ' let through</span>' + (wt.length ? '<span class="pat" style="font-size:12px;letter-spacing:.02em">' + wt.length + ' needs your OK · waiting ' + (now - wt[0].at) + ' min</span>' : '') + '<span style="color:#8a8a96">Raise your wrist to ask "what did I miss?"</span>';
+    }
+    function fire(def) {
+      if (!on) { say('Start the quiet hour first. Outside it, everything arrives as usual.'); return; }
+      const e = Object.assign({}, def); log.push(e); now = Math.min(end, now + 9); e.at = now;
+      if (rules()[e.cat]) { if (cur) cur.status = cur.status || 'held'; cur = e; e.status = 'buzz'; say('<b>' + esc(def.label) + '</b> is allowed through. The watch taps ' + e.patw + ' and shows it.'); }
+      else if (e.ask) { e.status = 'waiting'; e.at = now; say('<b>' + esc(def.label) + '</b> needs your OK, so it is not dropped: it waits, and its wait shows on the watch and in the digest. Nothing buzzed.'); }
+      else { e.status = 'held'; say('<b>' + esc(def.label) + '</b> was held: it is not on your break-through list. Nothing buzzed.'); }
+      watch(); if (now >= end) back();
+    }
+    function back() {
+      if (!on) return; on = false; cur = null; log.forEach(e => { if (e.ask && (e.status === 'buzz' || e.status === 'heard')) e.status = 'waiting'; }); const D = $('#qh-dig'); D.hidden = false;
+      const by = s => log.filter(e => e.status === s), thru = log.filter(e => e.status !== 'held' && e.status !== 'waiting');
+      D.innerHTML = '<h5>Welcome back · ' + (len) + ' min away</h5><p>' + (log.length ? (thru.length ? thru.length + ' thing' + (thru.length > 1 ? 's' : '') + ' came through. ' : 'Nothing came through. ') + (by('held').length ? by('held').length + ' waited quietly and none of them needed you. ' : '') + (by('waiting').length ? by('waiting').length + ' needs your OK and is still waiting, ' + (now - by('waiting')[0].at) + ' min so far.' : '') : 'Nothing happened. That is a good hour.') + '</p><ul>' + log.map(e => '<li><b>' + esc(e.who) + '</b>: ' + esc(e.text) + ' <span class="dim">(' + ({ held: 'held', heard: 'you heard it', approved: 'allowed once', buzz: 'buzzed, no answer', waiting: 'needs your OK, waiting ' + (now - e.at) + ' min' }[e.status] || e.status) + ')</span></li>').join('') + '</ul>';
+      watch(); say('The hour is over. The digest above is the whole account, including what was held.');
+    }
+    EV.forEach(def => { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn'; b.textContent = def.label; b.addEventListener('click', () => fire(def)); $('#qh-ev').appendChild(b); });
+    segOn($('#qh-len'), v => { len = +v; });
+    $('#qh-start').addEventListener('click', () => { on = true; now = 14 * 60; end = now + len; cur = null; log.length = 0; $('#qh-dig').hidden = true; watch(); say('Quiet hour started. The screen is off; only the watch can reach you. Pretend something arrives.'); });
+    $('#qh-end').addEventListener('click', () => { if (!on) { say('Quiet hour is not running.'); return; } back(); });
+    watch(); say('Choose what may break through, then start.');
+  }
+
+  // ---------------------------------------------------------------- 7 standing in the Commons
+  {
+    const C = [['Notes', 'Offsite plan'], ['Browser', 'Casa do Largo'], ['Agent', 'Planning thread'], ['Sheet', 'Offsite budget'], ['Map', 'Lisbon, 4 pins']];
+    const ARR = {
+      arc: C.map((c, i) => ({ a: -80 + i * 40, r: 360, y: 0 })),
+      ring: C.map((c, i) => ({ a: -144 + i * 72, r: 300, y: i % 2 ? 14 : -14 })),
+      wall: C.map((c, i) => ({ a: -28 + i * 14, r: 620, y: 0 }))
+    };
+    let arr = 'arc', yaw = 0, flat = false, drag = null;
+    const wrap = a => { a = ((a + 180) % 360 + 360) % 360 - 180; return a; };
+    const focusIdx = () => { let best = -1, bd = 999; ARR[arr].forEach((p, i) => { const d = Math.abs(wrap(p.a - yaw)); if (d < bd) { bd = d; best = i; } }); return bd <= 24 ? best : -1; };
+    function build() {
+      const ring = $('#sp-ring'); ring.replaceChildren();
+      C.forEach((c, i) => { const p = ARR[arr][i]; const b = document.createElement('button'); b.type = 'button'; b.className = 'sp-card'; b.dataset.i = i; b.setAttribute('aria-label', c[0] + ': ' + c[1]); b.style.transform = 'rotateY(' + p.a + 'deg) translateZ(' + p.r + 'px) translateY(' + p.y + 'px)'; b.innerHTML = '<b>' + c[0] + '</b><span>' + c[1] + '</span>'; b.addEventListener('click', () => { yaw = p.a; update(); }); ring.appendChild(b); });
+      const w = document.createElement('div'); w.className = 'sp-who'; w.id = 'sp-who'; w.textContent = 'PR'; w.hidden = !$('#sp-pri').checked; w.style.transform = 'rotateY(-128deg) translateZ(' + (ARR[arr][0].r + 40) + 'px)'; ring.appendChild(w);
+      const F = $('#sp-flat'); F.replaceChildren();
+      C.forEach((c, i) => { const b = document.createElement('button'); b.type = 'button'; b.innerHTML = '<b>' + c[0] + '</b><span>' + c[1] + '</span>'; b.addEventListener('click', () => { yaw = ARR[arr][i].a; update(); }); F.appendChild(b); });
+      update();
+    }
+    function update() {
+      const r = ARR[arr][0].r, f = focusIdx();
+      $('#sp-ring').style.transform = 'translateZ(-' + r + 'px) rotateY(' + (-yaw) + 'deg)';
+      $$('.sp-card', $('#sp-ring')).forEach((b, i) => b.classList.toggle('focus', i === f));
+      $$('button', $('#sp-flat')).forEach((b, i) => b.classList.toggle('focus', i === f));
+      $('#sp-yaw').value = String(Math.round(wrap(yaw)));
+      $('#sp-scene').hidden = flat; $('#sp-flat').hidden = !flat;
+      const pri = $('#sp-pri').checked, face = Math.abs(wrap(-128 - yaw)) < 30;
+      $('#sp-say').innerHTML = f < 0 ? 'You are between cards. The agent is <b>not listening to any pane</b>; say a command and it asks which one you mean.' : 'Facing <b>' + C[f][0] + ' · ' + esc(C[f][1]) + '</b>. The agent, ⌘K and voice are scoped to it, and the trust ledger shows only its grants.' + (pri ? (face ? ' Priya is in front of you, looking at the same card.' : ' Priya stands at your left shoulder, looking at the Browser.') : '');
+    }
+    segOn($('#sp-arr'), v => { arr = v; build(); });
+    segOn($('#sp-view'), v => { flat = v === 'flat'; update(); });
+    $('#sp-yaw').addEventListener('input', e => { yaw = +e.target.value || 0; update(); });
+    $('#sp-pri').addEventListener('change', () => { const w = $('#sp-who'); if (w) w.hidden = !$('#sp-pri').checked; update(); });
+    const sc = $('#sp-scene');
+    sc.addEventListener('pointerdown', e => { drag = { x: e.clientX, y0: yaw }; $('#sp-ring').classList.add('drag'); try { sc.setPointerCapture(e.pointerId); } catch (x) {} });
+    sc.addEventListener('pointermove', e => { if (!drag) return; yaw = wrap(drag.y0 - (e.clientX - drag.x) * .35); update(); });
+    const up = () => { if (!drag) return; drag = null; $('#sp-ring').classList.remove('drag'); };
+    sc.addEventListener('pointerup', up); sc.addEventListener('pointercancel', up);
+    build();
+  }
+
+  // ---------------------------------------------------------------- 8 patch cables
+  {
+    const OUT = [
+      { id: 'tbl', m: 'Venues page', l: 'prices table', ty: 'table', n: '6 rows' },
+      { id: 'sel', m: 'Venues page', l: 'my selection', ty: 'text', n: 'Casa do Largo, 82 pp' },
+      { id: 'fl', m: 'Flights page', l: 'fare list', ty: 'table', n: '9 fares' }];
+    const IN = [
+      { id: 'rows', m: 'Budget sheet', l: 'rows', ty: 'table' },
+      { id: 'ctx', m: 'Agent', l: 'context', ty: 'any' },
+      { id: 'note', m: 'Notes', l: 'insert', ty: 'text' }];
+    const DATA = { tbl: [['Casa do Largo', 82], ['Quinta Alta', 95], ['Palacio Verde', 118]], fl: [['TAP LIS', 94], ['Ryanair LIS', 71], ['easyJet LIS', 88]], sel: [['Casa do Largo', 82]] };
+    let cab = [{ f: 'tbl', t: 'rows' }], pick = null, edited = false, pulse = null;
+    const get = (L, id) => L.find(x => x.id === id);
+    const kind = (o, i) => (i.ty === 'any' || i.ty === o.ty || (o.ty === 'table' && i.ty === 'text')) ? 'ok' : 'cv';
+    const say = h => { $('#pc-say').innerHTML = h; };
+    function sheet() {
+      const feeds = cab.filter(c => c.t === 'rows'), S = $('#pc-sheet');
+      if (!feeds.length) { S.innerHTML = '<b>Budget sheet</b> · <span class="dim">nothing plugged into "rows"</span>'; return; }
+      let h = '<b>Budget sheet · live</b><table><tr><th>Item</th><th>Amount</th><th>From</th></tr>';
+      feeds.forEach(c => { const o = get(OUT, c.f); DATA[c.f].forEach(r => { const upd = edited && c.f === 'tbl' && r[0] === 'Casa do Largo'; h += '<tr><td>' + r[0] + '</td><td' + (upd ? ' class="upd"' : '') + '>' + (upd ? 79 : r[1]) + '</td><td class="dim">' + esc(o.m) + (kind(o, get(IN, 'rows')) === 'cv' ? ' (converted)' : '') + '</td></tr>'; }); });
+      S.innerHTML = h + '</table>';
+    }
+    function draw() {
+      const O = $('#pc-out'), I = $('#pc-in'); O.replaceChildren(); I.replaceChildren();
+      OUT.forEach(o => { const b = document.createElement('button'); b.type = 'button'; b.id = 'pc-o-' + o.id; b.className = 'pc-port'; b.setAttribute('aria-pressed', String(pick === o.id)); b.innerHTML = '<b>' + o.m + '</b><span>' + o.l + ' · ' + o.ty + ' · ' + esc(o.n) + '</span>'; b.addEventListener('click', () => { pick = pick === o.id ? null : o.id; draw(); say(pick ? 'Picked <b>' + o.m + ' · ' + o.l + '</b>. Solid green outlines take it directly; dashed orange ones need one agent step to convert.' : 'Pick an output.'); }); O.appendChild(b); });
+      IN.forEach(n => { const b = document.createElement('button'); b.type = 'button'; b.id = 'pc-i-' + n.id; const k = pick ? kind(get(OUT, pick), n) : ''; b.className = 'pc-port ' + k; b.innerHTML = '<b>' + n.m + '</b><span>' + n.l + ' · ' + (n.ty === 'any' ? 'anything' : n.ty) + '</span>'; b.addEventListener('click', () => plug(n)); I.appendChild(b); });
+      sheet(); list(); cables();
+    }
+    function plug(n) {
+      if (!pick) { say('Pick an output first (left), then an input (right).'); return; }
+      if (cab.some(c => c.f === pick && c.t === n.id)) { say('Those two are already connected.'); return; }
+      const o = get(OUT, pick), k = kind(o, n); cab.push({ f: pick, t: n.id }); pulse = cab.length - 1; pick = null;
+      say(k === 'ok' ? 'Connected <b>' + o.m + ' · ' + o.l + '</b> to <b>' + n.m + ' · ' + n.l + '</b>. It is live: when the page changes, this changes. The ledger records the cable.' : 'Connected through a converter: a <b>' + o.ty + '</b> is not a <b>' + n.ty + '</b>, so one small agent step reshapes it each time. That is the only place an agent is involved, and it costs a few cents per change.');
+      draw();
+    }
+    function list() {
+      const ul = $('#pc-list'); ul.replaceChildren();
+      cab.forEach((c, k) => { const o = get(OUT, c.f), n = get(IN, c.t); const li = document.createElement('li'); li.innerHTML = '<span>' + o.m + ' · ' + o.l + ' &rarr; ' + n.m + ' · ' + n.l + ' <span class="dim">' + (kind(o, n) === 'ok' ? 'direct' : 'via agent step') + '</span></span>'; const b = document.createElement('button'); b.type = 'button'; b.className = 'btn'; b.textContent = 'Unplug'; b.setAttribute('aria-label', 'Unplug ' + o.l + ' from ' + n.m); b.addEventListener('click', () => { cab.splice(k, 1); say('Unplugged. ' + n.m + ' keeps what it had; nothing new flows.'); draw(); }); li.appendChild(b); ul.appendChild(li); });
+      if (!cab.length) ul.innerHTML = '<li class="dim">No cables. Panes are independent until you connect them.</li>';
+    }
+    function cables() {
+      const svg = $('#pc-svg'), wr = $('#pc-wrap'); svg.innerHTML = '';
+      const W = wr.getBoundingClientRect(); let h = '';
+      cab.forEach((c, k) => { const a = $('#pc-o-' + c.f), b = $('#pc-i-' + c.t); if (!a || !b) return; const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
+        const x1 = ra.right - W.left, y1 = ra.top + ra.height / 2 - W.top, x2 = rb.left - W.left, y2 = rb.top + rb.height / 2 - W.top, dx = Math.max(24, (x2 - x1) / 2);
+        h += '<path class="' + (kind(get(OUT, c.f), get(IN, c.t)) === 'cv' ? 'cv' : '') + (k === pulse && !red() ? ' pulse' : '') + '" d="M' + x1 + ' ' + y1 + ' C' + (x1 + dx) + ' ' + y1 + ' ' + (x2 - dx) + ' ' + y2 + ' ' + x2 + ' ' + y2 + '"></path>'; });
+      svg.innerHTML = h; pulse = null;
+    }
+    $('#pc-edit').addEventListener('click', () => { edited = !edited; sheet(); const fed = cab.some(c => c.f === 'tbl' && c.t === 'rows'); say(fed ? 'The venue changed Casa do Largo to ' + (edited ? '79' : '82') + '. The cable carried it into the sheet without anyone pasting.' : 'The page changed, but no cable leads to the sheet, so the sheet stayed at 82.'); });
+    window.addEventListener('resize', cables);
+    draw(); say('One cable is already plugged in: the prices table feeds the sheet. Try the selection into the sheet to see a converter.');
+  }
+
+  // ---------------------------------------------------------------- 9 copy as call
+  {
+    const C = [
+      { id: 'tabs.archive.v1', label: 'Archive tabs older than a day', args: '{"olderThan":"1d"}', ap: 0, res: '{"ok":true,"archived":7,"undo":"10 min"}', cells: ['Archive 7 tabs older than a day', 'Browser, this window', 'Nothing. Tabs move to the archive.', 'Undo for 10 min'] },
+      { id: 'agent.run.v1', label: 'Summarise this page', args: '{"task":"summarise","pane":"ferry"}', ap: 0, res: '{"ok":true,"run":"r15","leash":"ask-before-edits"}', cells: ['Start a run to summarise the Ferry pane', 'Agent, pane ferry', 'About 8 seconds, no network.', 'Undo for 10 min: stops the run'] },
+      { id: 'files.upload.v1', label: 'Send dist/ to staging', args: '{"path":"dist/","to":"staging"}', ap: 1, send: 1, bad: 1, res: '{"ok":true,"sent":12,"bytes":4400000}', cells: ['Send 12 files in dist/ to staging.harbour.example', 'Files, from studio-mac', 'Sends files off this Mac. 4.2 MB.', 'Can’t be undone: files leave this Mac'] },
+      { id: 'notes.create.v1', label: 'New note: Ferry fares', args: '{"title":"Ferry fares","text":"14 and 17"}', ap: 0, res: '{"ok":true,"id":"n9","undo":"30 days"}', cells: ['Create the note Ferry fares', 'Notes, Weekly plan', 'Nothing. One note.', 'Undo for 30 days'] }];
+    const ctrls = $('#cc-ctrls'), outEl = $('#cc-out'), card = $('#cc-card'), inp = $('#cc-in'); let view = false, pend = null, clk = 14 * 60 + 2, held = false, before = false, lastLine = '';
+    const hm = m => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+    const say = h => { $('#cc-say').innerHTML = h; };
+    const out = (t, cls) => { const d = document.createElement('div'); d.className = 'cc-l' + (cls ? ' ' + cls : ''); d.textContent = t; outEl.appendChild(d); while (outEl.children.length > 40) outEl.firstChild.remove(); outEl.scrollTop = outEl.scrollHeight; };
+    const who0 = o => o === 'term' ? 'terminal' : o === 'paste' ? 'pasted line' : 'window';
+    const note = (who, c, r) => logTo($('#cc-log'), hm(clk++), '<b>' + who + '</b> <span class="mono">' + esc(c.id) + '</span> ' + esc(r), 8);
+    C.forEach((c, i) => { const w = document.createElement('div'); w.className = 'cc-item'; const b = document.createElement('button'); b.type = 'button'; b.className = 'btn'; b.textContent = c.label; b.setAttribute('data-i', i); const k = document.createElement('code'); k.className = 'cc-code'; k.hidden = true; k.textContent = 'mini call ' + c.id + ' ' + c.args; w.appendChild(b); w.appendChild(k); ctrls.appendChild(w); });
+    function setView(on) { view = on; $('#cc-view').checked = on; $$('.cc-code', ctrls).forEach(k => { k.hidden = !on; }); say(on ? 'Call view: controls show their command. Clicking one copies the line into the terminal instead of running it.' : 'Call view is off: controls do their job.'); }
+    const hand = $('#cc-hand');
+    function hideHand() { hand.classList.add('off'); $$('.cc-item .btn', ctrls).forEach(b => b.classList.remove('tgt')); }
+    function moveHand(i) {
+      const b = $('button[data-i="' + i + '"]', ctrls); $$('.cc-item .btn', ctrls).forEach(x => x.classList.toggle('tgt', x === b));
+      if (red()) hand.style.transition = 'none'; else hand.style.transition = '';
+      hand.classList.remove('off'); hand.style.left = ((b.offsetLeft || 0) + (b.offsetWidth || 120) * .6) + 'px'; hand.style.top = ((b.offsetTop || 0) + (b.offsetHeight || 34) * .5) + 'px';
+    }
+    function perform(line) {
+      const t = line.trim(); if (!t) { say('Paste a line first. Click a control in Call view to copy one.'); return; }
+      if (pend) { say('Answer the waiting request first: one card at a time.'); return; }
+      const m = t.match(/^mini call (\S+)(.*)$/); if (!m) { say('That is not a Mini call. It looks like <span class="mono">mini call &lt;name&gt; {json}</span>, so nothing was done.'); return; }
+      const i = C.findIndex(x => x.id === m[1]); if (i < 0) { say('No control has the call <span class="mono">' + esc(m[1]) + '</span> in this Mini, so the hand has nowhere to go. Nothing was done.'); return; }
+      const rest = m[2].replace(/\s--as-agent\b/, '').trim(); if (rest) { try { JSON.parse(rest); } catch (x) { say('The arguments are not valid JSON, so Mini did nothing.'); return; } }
+      const c = C[i]; moveHand(i); out('$ (pasted) ' + t, 'pr');
+      say('Mini&rsquo;s hand moves to <b>' + esc(c.label) + '</b> in this window. You can see every move; nothing is done in the dark.');
+      const go = () => { exec(c, 'paste', true); };
+      if (red()) go(); else setTimeout(go, 750);
+    }
+    $('#cc-pf').addEventListener('submit', e => { e.preventDefault(); const v = $('#cc-paste').value; $('#cc-paste').value = ''; perform(v); });
+    $('#cc-pc').addEventListener('click', () => { if (lastLine) { $('#cc-paste').value = lastLine; $('#cc-paste').focus(); say('Pasted the line you copied. Press Perform it and watch the hand.'); } });
+    function showCard() {
+      const p = pend, c = p.c, v = c.send ? [['once', 'Allow once'], ['no', 'Don’t allow']] : [['once', 'Allow once'], ['task', 'Allow for this task'], ['no', 'Don’t allow']];
+      card.innerHTML = '<div><h6>What</h6>' + esc(c.cells[0]) + '</div><div><h6>Where</h6>' + esc(c.cells[1]) + (p.origin === 'term' ? ', run from the terminal' : p.origin === 'paste' ? ', pasted into Mini and done by the agent’s hand' : ', clicked in the window') + (p.agent && p.origin !== 'paste' ? ', as the agent' : '') + '</div><div><h6>Cost</h6>' + esc(c.cells[2]) + '</div><div' + (c.bad ? ' class="bad"' : '') + '><h6>Undo</h6>' + esc(c.cells[3]) + '</div><div class="act">' + v.map((x, i) => '<button class="btn' + (i === 0 ? ' primary' : '') + '" type="button" data-k="' + x[0] + '">' + x[1] + '</button>').join('') + '</div>' + (c.send ? '<div style="grid-column:1/-1;font-size:12px;color:var(--muted)">A send gets no &ldquo;for this task&rdquo; or Always button.</div>' : '');
+      card.hidden = false; const f = $('.btn', card); if (f && f.focus) f.focus();
+    }
+    function finish(c, origin, how) { out(c.res, 'ok'); hideHand(); note(who0(origin), c, how + ' · ' + c.cells[3]); say('<b>' + esc(c.label) + '</b> ran. ' + esc(c.cells[3]) + '.'); }
+    function exec(c, origin, agent) {
+      if (pend) { say('Answer the waiting request first: one card at a time.'); if (origin === 'term') out('error: a request is waiting. Answer it with o or n, or press a button on the card.', 'er'); return; }
+      if (c.ap || agent) { pend = { c, origin, agent }; showCard(); out('Needs your OK. The card is up in the window and on your phone; answer there or type o' + (c.send ? '' : ', t') + ' or n here.', 'dm'); note(who0(origin), c, 'waiting for your OK'); say('<b>' + esc(c.label) + '</b> needs your OK. Same four cells wherever it was asked from.'); return; }
+      finish(c, origin, 'ran');
+    }
+    function answer(k) {
+      if (!pend) return; const p = pend; pend = null; card.hidden = true;
+      if (k === 'no') { out('error: not allowed (exit 3). The caller is told.', 'er'); hideHand(); note(who0(p.origin), p.c, 'not allowed'); say('Not allowed. Nothing ran.' + (p.origin === 'paste' ? ' The hand put the control back as it found it.' : '')); return; }
+      finish(p.c, p.origin, k === 'task' ? 'allowed for this task' : 'allowed once');
+    }
+    card.addEventListener('click', e => { const b = e.target.closest('[data-k]'); if (b) answer(b.getAttribute('data-k')); });
+    ctrls.addEventListener('click', e => { const b = e.target.closest('button[data-i]'); if (!b) return; const c = C[+b.getAttribute('data-i')]; if (view) { inp.value = 'mini call ' + c.id + ' ' + c.args; lastLine = inp.value; $('#cc-pc').disabled = false; say('Copied: <span class="mono">' + esc(inp.value) + '</span>. It is in the terminal; press Run, or paste it into Mini and watch the hand do it.'); inp.focus(); } else exec(c, 'ui', false); });
+    function term(v) {
+      const t = v.trim(); if (!t) return; out('$ ' + t, 'pr');
+      if (pend && /^[ont]$/i.test(t)) { const k = t.toLowerCase(); if (k === 't' && pend.c.send) { out('error: a send has no "for this task" choice.', 'er'); return; } answer(k === 'o' ? 'once' : k === 't' ? 'task' : 'no'); return; }
+      if (t === 'help') { out('mini serve | mini call --list | mini call <name> [json] [--as-agent]', 'dm'); return; }
+      if (t === 'mini serve') { out('host already up on 127.0.0.1:7410 · headless: no window · ' + C.length + ' capabilities', 'ok'); return; }
+      if (t === 'mini call --list') { C.forEach(c => out('  ' + c.id + '   ' + c.label, 'dm')); return; }
+      const m = t.match(/^mini call (\S+)(.*)$/);
+      if (!m) { out('unknown command. Try: help', 'er'); return; }
+      const c = C.find(x => x.id === m[1]); if (!c) { out('error: no such call "' + m[1] + '". Try: mini call --list', 'er'); return; }
+      const agent = /\s--as-agent\b/.test(m[2]), rest = m[2].replace(/\s--as-agent\b/, '').trim();
+      if (rest) { try { JSON.parse(rest); } catch (x) { out('error: arguments are not valid JSON (exit 2)', 'er'); return; } }
+      exec(c, 'term', agent);
+    }
+    $('#cc-form').addEventListener('submit', e => { e.preventDefault(); const v = inp.value; inp.value = ''; term(v); });
+    $('#cc-view').addEventListener('change', e => setView(e.target.checked));
+    document.addEventListener('keydown', e => { if (e.key === 'Alt' && !held) { held = true; before = view; setView(true); } });
+    document.addEventListener('keyup', e => { if (e.key === 'Alt' && held) { held = false; setView(before); } });
+    out('$ mini serve', 'pr'); out('host up on 127.0.0.1:7410 · headless: no window · ' + C.length + ' capabilities', 'ok'); out('Type help, or turn on Call view and click a control.', 'dm');
+    say('Turn on Call view, click a control, then press Run. Or paste the copied line into Mini and watch the hand. Try the send: it asks.');
+  }
+
+  // ---------------------------------------------------------------- 10 rehearsed update
+  {
+    const A = [
+      { t: '09:02', a: 'Open Notes · Weekly plan', r: 'same' },
+      { t: '09:10', a: 'Split Browser beside Notes', r: 'same' },
+      { t: '09:14', a: 'Drag a tab onto the sidebar', r: 'diff', b: 'The drop target is 38 px tall.', n: 'The drop target is 50 px tall and lights up as you near it.' },
+      { t: '09:30', a: 'Start Run 14', r: 'same' },
+      { t: '09:41', a: '⌘K, type “ferry”', r: 'diff', b: '1 Ferry timetable, 2 Ferry research.', n: '1 Ferry research, 2 Ferry timetable: ranked by your recent use.' },
+      { t: '10:05', a: 'Paste into the Terminal pane', r: 'same' },
+      { t: '10:22', a: 'Clear the Terminal with ⌘K', r: 'broke', b: 'The screen clears.', n: 'Nothing happens. The shortcut is now ⌘L, so ⌘K can open the command bar everywhere.' },
+      { t: '10:40', a: 'Download harbour-report.pdf', r: 'same' },
+      { t: '11:15', a: 'Allow an edit on the four-cell card', r: 'same' },
+      { t: '11:20', a: 'Undo that edit', r: 'same' },
+      { t: '12:02', a: 'Open Fernhill in Reader', r: 'same' },
+      { t: '12:30', a: 'Close your shutter', r: 'same' }];
+    const L = { same: 'Same', diff: 'Changed', broke: 'Broke', wait: 'Waiting' };
+    const MIG = [{ n: 'Tab archive index, v3 to v4', rev: true }, { n: 'Saved layouts, v4 to v5', rev: true }];
+    const migs = () => MIG.map((m, i) => i === 1 && $('#ru-one').checked ? { n: m.n + ' (1.4 cannot read v5)', rev: false } : m);
+    const oneWay = () => migs().some(m => !m.rev);
+    function drawMig() {
+      const el = $('#ru-mig'); el.hidden = shown < A.length; if (el.hidden) { el.innerHTML = ''; return; }
+      const ms = migs(); el.innerHTML = '<b>Migrations run on the copy: ' + ms.length + '</b>' + ms.map(m => '<span>' + esc(m.n) + ': <b>' + (m.rev ? 'reversible' : 'one-way') + '</b></span>').join('') + '<span>' + (oneWay() ? 'Going back to 1.4 would lose what 1.4 cannot read, so Undo will say <b>Can’t be undone</b>.' : 'Both can run backwards, so Undo for 7 days is real.') + '</span>';
+    }
+    let shown = 0, sel = -1, phase = 'idle', tok = 0;
+    const list = $('#ru-list'), det = $('#ru-detail'), card = $('#ru-card'), run = $('#ru-run'), hold = $('#ru-hold'), swap = $('#ru-swap'), org = $('#ru-org');
+    const say = t => { $('#ru-say').textContent = t; };
+    const counts = () => ({ s: A.filter(x => x.r === 'same').length, d: A.filter(x => x.r === 'diff').length, b: A.filter(x => x.r === 'broke').length });
+    function draw() {
+      list.replaceChildren(...A.map((x, i) => { const li = document.createElement('li'), b = document.createElement('button'); b.type = 'button'; b.className = 'ru-row'; b.setAttribute('data-i', i); b.setAttribute('aria-pressed', String(i === sel)); const done = i < shown; b.innerHTML = '<time>' + x.t + '</time><span>' + esc(x.a) + '</span><span class="ru-chip ' + (done ? x.r : 'wait') + '">' + (done ? L[x.r] : 'Waiting') + '</span>'; b.disabled = !done; li.appendChild(b); return li; }));
+      const c = counts(), all = shown >= A.length;
+      $('#ru-sum').textContent = phase === 'idle' ? 'Mini 1.5 is downloaded and verified. Nothing has been replaced.' : all ? 'Replayed 12 of your actions on a copy: ' + c.s + ' same, ' + c.d + ' changed, ' + c.b + ' broke. Nothing was replaced.' : 'Replaying your last day on a copy… ' + shown + ' of 12.';
+      drawMig();
+      hold.disabled = !all || phase === 'swapped' || phase === 'held'; swap.disabled = !all || org.checked || phase === 'swapped';
+      swap.title = org.checked ? 'Managed by your organisation: 1.4 is pinned.' : ''; swap.textContent = phase === 'swapped' ? 'Updated' : 'Update when I quit';
+    }
+    function detail() {
+      if (sel < 0) { det.innerHTML = '<p class="dim" style="font-size:13px;margin:0">Select an action to compare 1.4 with 1.5.</p>'; return; }
+      const x = A[sel]; det.innerHTML = '<h4 class="mini-h">' + esc(x.t + ' · ' + x.a) + '</h4>' + (x.r === 'same' ? '<p style="font-size:13px;margin:0">Same result in both builds.</p>' : '<div class="ru-ba"><div><h6>Mini 1.4</h6>' + esc(x.b) + '</div><div class="af"><h6>Mini 1.5</h6>' + esc(x.n) + '</div></div>');
+    }
+    function step() { if (phase !== 'running') return; shown++; draw(); if (shown >= A.length) { phase = 'done'; draw(); const c = counts(); say(c.b ? c.b + ' of your actions broke on 1.5. You can still update, or hold on 1.4: the choice and the list are yours.' : 'Nothing broke.'); return; } later(step, 110); }
+    const later = (fn, ms) => { if (red()) { fn(); } else setTimeout(fn, ms); };
+    run.addEventListener('click', () => { phase = 'running'; shown = 0; sel = -1; card.hidden = true; $('#ru-after').hidden = true; tok++; detail(); draw(); say(org.checked ? 'Your organisation pins 1.4, so this rehearsal is read-only. It can compare, not replace.' : 'Replaying on a read-only copy, with the network and writes frozen. Your real desk is untouched.'); later(step, 110); });
+    list.addEventListener('click', e => { const b = e.target.closest('button[data-i]'); if (!b || b.disabled) return; sel = +b.getAttribute('data-i'); draw(); detail(); const again = $('button[data-i="' + sel + '"]', list); if (again && again.focus) again.focus(); });
+    hold.addEventListener('click', () => { phase = 'held'; card.hidden = true; draw(); say('Holding on 1.4. Held for 7 days; the rehearsal stays here until then, and Mini will not nag.'); });
+    $('#ru-one').addEventListener('change', () => { drawMig(); say($('#ru-one').checked ? 'One migration is one-way: the update card will say Can’t be undone.' : 'Both migrations can be reversed.'); });
+    org.addEventListener('change', () => { draw(); say(org.checked ? 'Managed by your organisation: 1.4 is pinned, so nothing can be replaced. You can still rehearse.' : 'Not pinned.'); });
+    swap.addEventListener('click', () => {
+      const c = counts(); if (swap.disabled) return;
+      card.innerHTML = '<div><h6>What</h6>Replace Mini 1.4 with 1.5 when you quit</div><div><h6>Where</h6>This Mac only. Mini copies your data first, then migrates it.</div><div><h6>Cost</h6>82 MB, one relaunch.' + (c.b ? ' ' + c.b + ' habit breaks: ⌘K in the Terminal.' : '') + '</div><div' + (oneWay() ? ' class="bad"' : '') + '><h6>Undo</h6>' + (oneWay() ? 'Can’t be undone: 1.5 rewrites your saved layouts and 1.4 cannot read them. The copy from before is kept for 7 days for a manual restore.' : 'Undo for 7 days: 1.4 stays beside it, and the 2 migrations run backwards') + '</div><div class="act"><button class="btn primary" type="button" data-k="once">Allow once</button><button class="btn" type="button" data-k="no">Don’t allow</button></div><div style="grid-column:1/-1;font-size:12px;color:var(--muted)">An update is an install, so there is no &ldquo;Always&rdquo; here, not even for patch releases.</div>';
+      card.hidden = false; const f = $('.btn', card); if (f && f.focus) f.focus(); say('The same four-cell card as any other approval. Nothing is replaced until you answer.');
+    });
+    card.addEventListener('click', e => { const b = e.target.closest('[data-k]'); if (!b) return; card.hidden = true;
+      if (b.getAttribute('data-k') === 'no') { say('Not allowed. Staying on 1.4. The rehearsal stays for 7 days.'); return; }
+      phase = 'swapped'; draw(); const c = counts(), a = $('#ru-after'); a.hidden = false; a.innerHTML = '<b>Mini 1.5 · Restored 4 panes.</b> ' + (c.d + c.b) + ' things differ from 1.4, as rehearsed. ' + (oneWay() ? '<span>Rolling back is not offered: 1.4 cannot read the migrated layouts. The copy from before the update is kept for 7 days.</span>' : '<button class="btn" type="button" id="ru-back">Roll back to 1.4 (undo for 7 days)</button>'); say(oneWay() ? 'Updated at quit. Mini said before you answered that this cannot be undone, and the strip says it again.' : 'Updated at quit. The restored strip says what changed, as rehearsed.');
+      const bk = $('#ru-back'); if (bk) bk.addEventListener('click', () => { phase = 'done'; a.hidden = true; draw(); say('Rolled back to 1.4. Mini ran the 2 migrations backwards and checked your data opens in 1.4. Anything 1.5 saved that 1.4 cannot hold is in a side file, listed in Settings.'); });
+    });
+    draw(); detail();
+  }
+
+  // ---------------------------------------------------------------- verdict 2x2
+  {
+    const B = [
+      { id: 'passing-paper', n: 'Passing paper', cost: 'L', s: 6, f: 6.2, bet: 'A pane is a serialisable bundle with its own grant.' },
+      { id: 'over-everything', n: 'Mini over everything', cost: 'L', s: 8, f: 2.6, bet: 'Accessibility trees plus an input broker on three OSes.' },
+      { id: 'rewritten-web', n: 'The web, rewritten', cost: 'M', s: 6.6, f: 8.2, bet: 'Layouts reference source spans, so quotes cannot drift.' },
+      { id: 'fork-moment', n: 'Fork the moment', cost: 'L', s: 7.6, f: 4.2, bet: 'Content-addressed pane snapshots and an append-only agent log.' },
+      { id: 'night-crew', n: 'The night crew', cost: 'M', s: 5.2, f: 7.6, bet: 'Host-enforced per-agent scopes and spend caps.' },
+      { id: 'quiet-hour', n: 'Quiet hour', cost: 'M', s: 7.2, f: 6.8, bet: 'A watch companion and a learnable haptic vocabulary.' },
+      { id: 'standing-room', n: 'Standing in the Commons', cost: 'L', s: 9.2, f: 1.6, bet: 'Pane textures at 90 fps and head pose as a focus signal.' },
+      { id: 'patch-cables', n: 'Patch cables', cost: 'M', s: 8.4, f: 5.4, bet: 'Typed ports in manifests, mediated by the host like any capability.' },
+      { id: 'copy-as-call', n: 'Copy as call', cost: 'M', s: 6.8, f: 7.4, bet: 'One capability registry behind every control, and a headless host.' },
+      { id: 'rehearsed-update', n: 'Rehearsed update', cost: 'L', s: 7, f: 5.6, bet: 'An action log, a sandbox copy of the profile and fixtures.' }];
+    const plot = $('#vd-plot'); let w = .5, hot = null;
+    B.forEach((b, i) => { const d = document.createElement('button'); d.type = 'button'; d.className = 'vd-dot'; d.id = 'vd-d-' + b.id; d.textContent = String(i + 1); d.style.left = (b.f * 10) + '%'; d.style.top = (100 - b.s * 10) + '%'; d.setAttribute('aria-label', (i + 1) + '. ' + b.n + ': surprise ' + b.s + ', feasibility ' + b.f + '. Jump to concept'); d.setAttribute('aria-pressed', 'false');
+      d.addEventListener('click', () => jump(b)); d.addEventListener('mouseenter', () => info(b)); d.addEventListener('focus', () => info(b)); plot.appendChild(d); });
+    function info(b) { hot = b.id; $('#vd-info').innerHTML = '<b>' + esc(b.n) + '</b> · build ' + b.cost + ' · surprise ' + b.s + '/10 · feasibility ' + b.f + '/10<br><span class="dim">Bet: ' + esc(b.bet) + '</span>'; $$('.vd-dot').forEach(x => x.setAttribute('aria-pressed', String(x.id === 'vd-d-' + b.id))); }
+    function jump(b) {
+      info(b); const s = document.getElementById(b.id); if (!s) return;
+      try { location.hash = '#' + b.id; } catch (e) {}
+      const h = $('h2', s); if (h) { h.setAttribute('tabindex', '-1'); h.focus(); }
+      if (s.scrollIntoView) s.scrollIntoView({ behavior: red() ? 'auto' : 'smooth', block: 'start' });
+    }
+    function rank() {
+      const ol = $('#vd-rank'); ol.replaceChildren();
+      B.map(b => ({ b, sc: w * b.f + (1 - w) * b.s })).sort((x, y) => y.sc - x.sc).forEach(r => { const li = document.createElement('li'); const bt = document.createElement('button'); bt.type = 'button'; bt.innerHTML = '<span>' + esc(r.b.n) + '</span><small>' + r.sc.toFixed(1) + ' · ' + r.b.cost + '</small>'; bt.addEventListener('click', () => jump(r.b)); bt.addEventListener('mouseenter', () => info(r.b)); li.appendChild(bt); ol.appendChild(li); });
+    }
+    $('#vd-w').addEventListener('input', e => { w = Math.max(0, Math.min(1, (+e.target.value || 0) / 100)); rank(); });
+    rank();
+  }
+}
+</script>
+</body>
+</html>

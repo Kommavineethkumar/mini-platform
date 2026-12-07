@@ -2111,7 +2111,7 @@ function onEvent(e: WebviewEvent) {
 function autoAnswer(p: Prompt, tab: Tab): boolean {
   const quiet = (what: Promise<unknown>) => { void what.catch(() => {}); };
   if (p.kind === "permission" && !tab.private && !tab.agent) {
-    const known = rememberedAnswer(p.origin, p.permission);
+    const known = rememberedAnswer(p.origin, p.permission, tab.profile);
     if (known) { quiet(wv.answerPermission(p.wvId, p.requestId, known === "allow")); return true; }
   }
   if (p.kind === "permission" && tab.agent && permitFor(tab.id, p.origin, p.permission)) {

@@ -89,6 +89,7 @@
   "type.Manifest.capabilities": "What the app needs, each with a reason.",
   "type.Manifest.settings": "Per-person options.",
   "type.Manifest.roles": "`desktop`, `server`. Recorded; not enforced yet.",
+  "type.Manifest.hostApi": "Supported Mini versions (Rust semver requirement).",
   "type.Manifest.minHost": "Minimum Mini version.",
   "type.MiniEvent.type": "The event name, for example `apps.changed`.",
   "type.MiniEvent.at": "When it happened, in milliseconds.",

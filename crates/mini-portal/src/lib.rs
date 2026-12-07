@@ -49,6 +49,7 @@ pub mod recovery;
 pub mod release_decision;
 pub mod release_decision_http;
 pub mod relay;
+mod invite_page;
 pub mod review_page;
 pub mod scan;
 pub mod seed;

@@ -10,9 +10,8 @@
 //! when they are set, so [`install`] returns the owners and the page keeps them for its lifetime. The shell and the
 //! inspector get only [`OpenPanelDelegate`] ([`install_open_panel`]): Mini's file panel, everything else wry's.
 //!
-//! Native input builds `NSEvent`s for the view and sends them to it (`mouseDown:`, `keyDown:`…), which WebKit treats as real
-//! input (`isTrusted`). Scrolling, a hidden view and keys with no hardware code are `unsupported`, and the caller falls back to
-//! the page script.
+//! Native input sends synthesized `NSEvent`s to the view. DOM `isTrusted` has not been verified. Hidden views and keys
+//! without a hardware code are unsupported and use the page script.
 //!
 //! Compiled by `cargo check --target aarch64-apple-darwin` only: it has not run on a Mac (see crates/mini-desktop/README.md for
 //! the checks to run there).
@@ -410,8 +409,30 @@ const RIGHT_UP: usize = 4;
 const MOUSE_MOVED: usize = 5;
 const KEY_DOWN: usize = 10;
 const KEY_UP: usize = 11;
+const FLAGS_CHANGED: usize = 12;
 const OTHER_DOWN: usize = 25;
 const OTHER_UP: usize = 26;
+
+#[link(name = "CoreGraphics", kind = "framework")]
+extern "C" {
+    fn CGEventCreateScrollWheelEvent2(source: *const std::ffi::c_void, units: u32, count: u32, vertical: i32, horizontal: i32, third: i32) -> *mut std::ffi::c_void;
+    fn CGEventSetLocation(event: *mut std::ffi::c_void, point: NSPoint);
+    fn CGEventSetFlags(event: *mut std::ffi::c_void, flags: u64);
+}
+
+#[link(name = "CoreFoundation", kind = "framework")]
+extern "C" {
+    fn CFRelease(object: *const std::ffi::c_void);
+}
+
+fn wheel_delta(value: f64) -> Option<i32> {
+    let value = -value;
+    if value.is_finite() && value.fract() == 0.0 && value >= i32::MIN as f64 && value <= i32::MAX as f64 {
+        Some(value as i32)
+    } else {
+        None
+    }
+}
 
 fn uptime() -> f64 {
     // SAFETY: NSProcessInfo is thread-safe.
@@ -430,9 +451,11 @@ fn unsupported(why: &str) -> mini_contract::MiniError {
 pub fn send_input(wk: &AnyObject, events: &[RawEvent]) -> MiniResult<()> {
     for e in events {
         match e {
-            RawEvent::Wheel { .. } => return Err(unsupported("Scrolling by native input is not done on macOS; the page script scrolls instead.")),
+            RawEvent::Wheel { dx, dy, .. } if wheel_delta(*dx).is_none() || wheel_delta(*dy).is_none() => {
+                return Err(unsupported("Native scrolling requires whole pixel deltas."));
+            }
             RawEvent::KeyDown { key, .. } | RawEvent::KeyUp { key, .. } => {
-                if !key.is_modifier() && mackeys::key_code(&key.code).is_none() {
+                if mackeys::key_code(&key.code).is_none() {
                     return Err(unsupported("That key has no hardware code on macOS; the page script types it instead."));
                 }
             }
@@ -453,13 +476,18 @@ pub fn send_input(wk: &AnyObject, events: &[RawEvent]) -> MiniResult<()> {
         unsafe { msg_send![class!(NSEvent), mouseEventWithType: kind, location: at(x, y), modifierFlags: flags, timestamp: uptime(), windowNumber: number, context: None::<&AnyObject>, eventNumber: 0isize, clickCount: count, pressure: 1.0f32] }
     };
     // SAFETY: first responder so keys reach the page.
-    let _: Bool = unsafe { msg_send![&*window, makeFirstResponder: wk] };
+    let focused: Bool = unsafe { msg_send![&*window, makeFirstResponder: wk] };
+    if !focused.as_bool() && events.iter().any(|event| matches!(event, RawEvent::KeyDown { .. } | RawEvent::KeyUp { .. })) {
+        return Err(unsupported("The page cannot receive keyboard focus."));
+    }
     for e in events {
         match e {
             RawEvent::MouseMove { x, y, mods } => {
                 if let Some(ev) = mouse(MOUSE_MOVED, *x, *y, 0, mackeys::modifier_flags(mods.shift, mods.ctrl, mods.alt, mods.meta)) {
                     // SAFETY: NSResponder.mouseMoved: takes the event.
                     unsafe { msg_send![wk, mouseMoved: &*ev] }
+                } else {
+                    return Err(mini_contract::MiniError::internal("Could not create a native mouse event."));
                 }
             }
             RawEvent::MouseDown { x, y, button, count, mods } | RawEvent::MouseUp { x, y, button, count, mods } => {
@@ -484,31 +512,66 @@ pub fn send_input(wk: &AnyObject, events: &[RawEvent]) -> MiniResult<()> {
                             _ => msg_send![wk, otherMouseUp: &*ev],
                         }
                     }
+                } else {
+                    return Err(mini_contract::MiniError::internal("Could not create a native mouse event."));
                 }
             }
             RawEvent::KeyDown { key, mods } | RawEvent::KeyUp { key, mods } => {
-                // Modifier keys travel as flags on the other events.
                 let Some(code) = mackeys::key_code(&key.code) else { continue };
                 let down = matches!(e, RawEvent::KeyDown { .. });
-                let text = key.text.clone().or_else(|| mackeys::special_chars(&key.code).map(String::from)).unwrap_or_default();
+                let text = key.text.clone().or_else(|| mackeys::special_chars(&key.code).map(String::from)).unwrap_or_else(|| if key.is_modifier() { String::new() } else { key.key.clone() });
                 let plain = if mods.shift { text.to_lowercase() } else { text.clone() };
                 let flags = mackeys::modifier_flags(mods.shift, mods.ctrl, mods.alt, mods.meta);
                 // SAFETY: NSEvent's documented key factory.
                 let ev: Option<Retained<AnyObject>> = unsafe {
-                    msg_send![class!(NSEvent), keyEventWithType: if down { KEY_DOWN } else { KEY_UP }, location: at(0.0, 0.0), modifierFlags: flags, timestamp: uptime(), windowNumber: number, context: None::<&AnyObject>, characters: &*NSString::from_str(&text), charactersIgnoringModifiers: &*NSString::from_str(&plain), isARepeat: Bool::NO, keyCode: code]
+                    msg_send![class!(NSEvent), keyEventWithType: if key.is_modifier() { FLAGS_CHANGED } else if down { KEY_DOWN } else { KEY_UP }, location: at(0.0, 0.0), modifierFlags: flags, timestamp: uptime(), windowNumber: number, context: None::<&AnyObject>, characters: &*NSString::from_str(&text), charactersIgnoringModifiers: &*NSString::from_str(&plain), isARepeat: Bool::NO, keyCode: code]
                 };
                 if let Some(ev) = ev {
                     unsafe {
-                        if down {
+                        if key.is_modifier() {
+                            let () = msg_send![wk, flagsChanged: &*ev];
+                        } else if down {
                             let () = msg_send![wk, keyDown: &*ev];
                         } else {
                             let () = msg_send![wk, keyUp: &*ev];
                         }
                     }
+                } else {
+                    return Err(mini_contract::MiniError::internal("Could not create a native key event."));
                 }
             }
-            RawEvent::Wheel { .. } => {}
+            RawEvent::Wheel { x, y, dx, dy, mods } => {
+                // CGEvent locations use a top-left origin on the primary screen.
+                let screen_point: NSPoint = unsafe { msg_send![&*window, convertPointToScreen: at(*x, *y)] };
+                let screens: Retained<AnyObject> = unsafe { msg_send![class!(NSScreen), screens] };
+                let screen: Retained<AnyObject> = unsafe { msg_send![&*screens, firstObject] };
+                let frame: objc2_foundation::NSRect = unsafe { msg_send![&*screen, frame] };
+                let point = NSPoint::new(screen_point.x, frame.size.height - screen_point.y);
+                let cg = unsafe { CGEventCreateScrollWheelEvent2(std::ptr::null(), 0, 2, wheel_delta(*dy).unwrap(), wheel_delta(*dx).unwrap(), 0) };
+                if cg.is_null() {
+                    return Err(mini_contract::MiniError::internal("Could not create a native scroll event."));
+                }
+                unsafe {
+                    CGEventSetLocation(cg, point);
+                    CGEventSetFlags(cg, mackeys::modifier_flags(mods.shift, mods.ctrl, mods.alt, mods.meta) as u64);
+                }
+                let ev: Option<Retained<AnyObject>> = unsafe { msg_send![class!(NSEvent), eventWithCGEvent: cg] };
+                unsafe { CFRelease(cg) };
+                let Some(ev) = ev else { return Err(mini_contract::MiniError::internal("Could not convert a native scroll event.")) };
+                unsafe { let () = msg_send![wk, scrollWheel: &*ev]; }
+            }
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod input_tests {
+    #[test]
+    fn scroll_deltas_reverse_direction_without_rounding() {
+        assert_eq!(super::wheel_delta(120.0), Some(-120));
+        assert_eq!(super::wheel_delta(-25.0), Some(25));
+        assert_eq!(super::wheel_delta(0.5), None);
+        assert_eq!(super::wheel_delta(f64::INFINITY), None);
+    }
 }

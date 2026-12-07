@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 12 Pre-mended</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* Notes' rules are in screens.css (apps/notes/src/styles.css). */
+.notes .md-body { flex: 1; min-height: 0; overflow: auto; padding: 28px max(28px, calc((100% - 720px) / 2)) 40px; font-size: 14.5px; line-height: 1.7; }
+.notes .md-body h1 { font-size: 22px; line-height: 1.25; margin: 0 0 10px; letter-spacing: -0.015em; }
+.notes .md-body ul { margin: 0 0 12px; padding-left: 20px; }
+.notes .md-body p { margin: 0 0 12px; }
+
+/* Pre-mended card: composed from the kit's .card, .mini-check, .btn and the settings rows (ui/shell/src/pages/settings/settingsUi.css).
+   It draws inside the failing pane only, over a quiet scrim, so the other pane keeps working. */
+.pm-scrim { position: absolute; inset: 0; background: color-mix(in srgb, var(--ground) 72%, transparent); display: flex; align-items: flex-start; justify-content: center; padding: 56px 24px 24px; overflow: auto; }
+.pm-card { width: 520px; max-width: 100%; padding: 16px 18px 14px; }
+.pm-head { display: flex; gap: 10px; align-items: flex-start; }
+.pm-head .ic { width: 28px; height: 28px; flex: none; border-radius: 8px; display: grid; place-items: center; background: var(--warn-wash); color: var(--warn-ink); }
+.pm-head .t { font-size: var(--fs-title); font-weight: 600; letter-spacing: var(--track-title); }
+.pm-head .s { font-size: var(--fs-sm); color: var(--muted); margin-top: 2px; line-height: var(--lh); }
+.pm-offer { margin: 12px 0 0; padding: 8px 10px; border-radius: var(--r-md); background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); font-size: var(--fs-sm); color: var(--ink2); line-height: var(--lh); display: flex; gap: 8px; }
+.pm-offer svg { color: var(--agent); margin-top: 2px; }
+.pm-cells { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; margin: 12px 0 0; border-radius: var(--r-md); overflow: hidden; background: var(--hair); box-shadow: inset 0 0 0 1px var(--hair); }
+.pm-cells > div { background: var(--raised); padding: 8px 10px; min-width: 0; }
+.pm-cells .k { font-size: var(--fs-meta); color: var(--muted); font-weight: 500; }
+.pm-cells .v { font-size: var(--fs-sm); font-weight: 600; margin-top: 2px; }
+.pm-cells .v small { display: block; font-weight: 400; color: var(--muted); font-size: var(--fs-meta); }
+.pm-diffh { display: flex; align-items: baseline; gap: 8px; margin: 14px 0 4px; font-size: var(--fs-sm); font-weight: 600; }
+.pm-diffh .grow { flex: 1; }
+.pm-diffh .num { font-weight: 500; color: var(--muted); }
+.pm-diff { list-style: none; margin: 0; padding: 0; border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--hair); }
+.pm-line { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-top: 1px solid var(--hair); font-size: var(--fs-body); }
+.pm-line:first-child { border-top: 0; }
+.pm-line .mini-check { flex: 1; min-width: 0; cursor: pointer; }
+.pm-line .mini-check .box { width: 16px; height: 16px; flex: none; border-radius: 4px; margin-top: 1px; display: inline-flex; align-items: center; justify-content: center; box-shadow: inset 0 0 0 1.5px var(--hair3); transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
+.pm-line .mini-check input:checked + .box { background: var(--accent); color: var(--on-accent); box-shadow: none; }
+.pm-line .mini-check input:not(:checked) + .box svg { visibility: hidden; }
+.pm-line .mini-check input:not(:checked) ~ span .a { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--hair3); }
+.pm-line .a { display: block; }
+.pm-line .b { display: block; font-size: var(--fs-sm); color: var(--muted); }
+.pm-line .size { font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: var(--fs-sm); color: var(--ink2); flex: none; }
+.pm-line .res { width: 64px; flex: none; text-align: right; font-size: var(--fs-meta); color: var(--muted); display: inline-flex; justify-content: flex-end; align-items: center; gap: 4px; }
+.pm-line .res.ok { color: var(--ok-ink); }
+.pm-line .res.bad { color: var(--danger-ink); }
+.pm-never { margin: 8px 0 0; font-size: var(--fs-meta); color: var(--muted); display: flex; gap: 6px; align-items: flex-start; }
+.pm-result { margin: 12px 0 0; min-height: 20px; font-size: var(--fs-sm); display: flex; gap: 8px; align-items: center; }
+.pm-result.ok { color: var(--ok-ink); }
+.pm-result.bad { color: var(--danger-ink); }
+.pm-result.idle { color: var(--muted); }
+.pm-foot { display: flex; align-items: center; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--hair); }
+.pm-foot .grow { flex: 1; }
+.pm-dl { position: absolute; left: 0; right: 0; bottom: 0; display: flex; align-items: center; gap: 10px; padding: 10px 16px; background: var(--raised); box-shadow: 0 -1px 0 var(--hair); font-size: var(--fs-sm); font-family: var(--font); color: var(--ink); }
+.pm-dl .bar { flex: 1; height: 4px; border-radius: 2px; background: var(--fill2); overflow: hidden; }
+.pm-dl .bar i { display: block; height: 100%; width: 38%; background: var(--progress); transition: width .4s var(--ease); }
+@media (prefers-reduced-motion: reduce) { .pm-dl .bar i { transition: none; } }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+
+  const notesHtml = `<div class="mk-app"><div class="notes mini-root in-shell"><div class="notes-main">
+    <section class="editor" aria-label="Note editor">
+      <div class="bar"><span class="grow">Weekly plan</span><div class="editor-actions"><button type="button" class="ib" aria-label="Copy note Markdown" title="Copy note Markdown">${I("copy", 16)}</button></div></div>
+      <div class="md-body" role="document" tabindex="0" aria-label="Note"><h1>Weekly plan</h1><p>Week of 30 November. The survey PDF is downloading in the other pane; I keep writing here while it sorts itself out.</p><ul><li>Read the harbour survey before Thursday's review</li><li>Send Noor the pairing copy</li><li>Book the room for the walk-through</li></ul><p>Questions for the survey: tide data source, the north quay estimate, who signed off the dredging plan.</p></div>
+      <div class="foot" role="status">Saved · <span class="num">71</span> words</div>
+    </section></div></div></div>`;
+
+  const webHtml = `<div class="mk-app"><div class="mk-web" role="document" aria-label="Web page: Harbour survey 2026" aria-hidden="true">
+    <div class="w-nav"><b>Coastline Office</b><span>Surveys</span><span>Data</span><span>Contact</span></div>
+    <article><div class="w-kicker">Survey · Downloads</div><h1>Harbour survey 2026</h1><div class="w-by">Full report with sonar plates · PDF, 2.1 GB</div><div class="w-fig" role="img" aria-label="Illustration"></div><p>The full report includes every sonar plate at print resolution. A summary edition is on the previous page.</p></article>
+  </div><div id="pm-host"></div></div>`;
+
+  const f = Mini.frame({
+    sidebar: {
+      workspace: "Personal", user: "Sam Rivera", pins: ["browser", "notes", "files", "schedule", "terminal"],
+      sections: [
+        { title: "Tabs", rows: [{ icon: "globe", title: "Harbour survey 2026", sel: true, sub: "coastline.example" }, { icon: "globe", title: "Tide tables", sub: "tides.example" }] },
+        { title: "Notes", count: 3, rows: [{ app: "notes", title: "Weekly plan" }, { app: "notes", title: "Reading list" }] },
+      ],
+    },
+    band: { url: "coastline.example/surveys/harbour-2026", secure: true, width: 330 },
+    island: { kind: "plain", icon: "download", text: "Download paused · not enough space", num: "38%" },
+    panes: [
+      { app: "notes", title: "Weekly plan", html: notesHtml, width: 0.9 },
+      { app: "browser", title: "Harbour survey 2026", word: "Paused", html: webHtml, width: 1.1 },
+    ],
+    focus: 1,
+  });
+
+  // The staged fix: caches Mini rebuilds by itself, nothing of yours. Needed: 1.5 GB more (2.1 GB file, 0.6 GB free, 0.1 GB headroom).
+  const NEED = 1.6;
+  const LINES = [
+    { id: "l1", a: "Clear the Browser's page cache", b: "Pages load a little slower the first time", gb: 1.2 },
+    { id: "l2", a: "Remove app updates already installed", b: "Notes 4.2 and Files 3.8 installers", gb: 0.9 },
+    { id: "l3", a: "Clear Reader's offline copies older than 30 days", b: "Mini fetches them again when you open them", gb: 0.5 },
+    { id: "l4", a: "Clear thumbnails in Files", b: "Rebuilt as you browse folders", gb: 0.3 },
+  ];
+  const host = f.bodies[1].querySelector("#pm-host");
+  const fmt = (n) => n.toFixed(1) + " GB";
+  let state = "untried"; // untried | trying | pass | fail
+
+  function render() {
+    host.innerHTML = `<div class="pm-scrim"><section class="card pm-card" role="region" aria-labelledby="pm-t">
+      <div class="pm-head"><span class="ic">${I("warn", 15)}</span><div style="flex:1;min-width:0"><div class="t" id="pm-t">Not enough space to finish the download</div><div class="s">Harbour survey 2026.pdf needs 2.1 GB. This Mac has 0.6 GB free. The download is paused at 38%, nothing is lost.</div></div></div>
+      <div class="pm-offer">${I("agent", 13)}<span>A fix is staged below. It only clears caches Mini rebuilds by itself. Untick anything you want to keep, try it on a copy, then apply.</span></div>
+      <div class="pm-cells" role="group" aria-label="What the fix touches">
+        <div><div class="k">Where</div><div class="v">This Mac's caches<small>Browser pane only</small></div></div>
+        <div><div class="k">Frees</div><div class="v" id="pm-frees">2.9 GB<small>needs 1.6 GB with headroom</small></div></div>
+        <div><div class="k">Undo</div><div class="v">Can't be undone<small>Mini rebuilds these as you go</small></div></div>
+      </div>
+      <div class="pm-diffh"><span class="grow">What Mini would change</span><span class="num" id="pm-count">4 of 4 lines</span></div>
+      <ul class="pm-diff" aria-label="Staged changes">${LINES.map((l) => `<li class="pm-line"><label class="mini-check" for="pm-${l.id}" style="display:flex;gap:8px;align-items:flex-start;position:relative"><input type="checkbox" id="pm-${l.id}" data-l="${l.id}" checked style="position:absolute;opacity:0;width:1px;height:1px"><span class="box" aria-hidden="true">${I("check", 11)}</span><span><span class="a">${esc(l.a)}</span><span class="b">${esc(l.b)}</span></span></label><span class="size">${fmt(l.gb)}</span><span class="res" id="pm-r-${l.id}" aria-live="off"></span></li>`).join("")}</ul>
+      <div class="pm-never">${I("lock", 12)}<span>Never staged: your files, Downloads, the Bin and anything that sends, pays or deletes something of yours.</span></div>
+      <div class="pm-result idle" id="pm-result" role="status" aria-live="polite">Apply turns on once the fix passes on a copy.</div>
+      <div class="pm-foot"><button type="button" class="btn sm ghost" id="pm-dismiss">Not now</button><button type="button" class="btn sm ghost" id="pm-cancel">Cancel download</button><span class="grow"></span><button type="button" class="btn sm" id="pm-try">${I("refresh", 13)}<span style="margin-left:6px">Try it on a copy</span></button><button type="button" class="btn sm primary" id="pm-apply" disabled>Apply</button></div>
+    </section></div>`;
+    host.querySelectorAll('input[type="checkbox"]').forEach((c) => c.addEventListener("change", () => { setState("untried"); recount(); }));
+    host.querySelector("#pm-try").addEventListener("click", tryCopy);
+    host.querySelector("#pm-apply").addEventListener("click", apply);
+    host.querySelector("#pm-dismiss").addEventListener("click", () => { host.innerHTML = ""; Mini.toast({ text: "Fix kept for later", sub: "Download stays paused. Open it again from the island.", icon: "download" }); });
+    host.querySelector("#pm-cancel").addEventListener("click", () => { host.innerHTML = ""; Mini.island.set(null); f.panes[1].querySelector(".phead span[style]") && (f.panes[1].querySelector(".phead span[style]").textContent = ""); Mini.toast({ text: "Download cancelled", sub: "Partial file removed", icon: "x" }); });
+    host.querySelector("#pm-try").focus();
+  }
+  const ticked = () => LINES.filter((l) => host.querySelector("#pm-" + l.id).checked);
+  function recount() {
+    const t = ticked(), gb = t.reduce((a, l) => a + l.gb, 0);
+    host.querySelector("#pm-count").textContent = `${t.length} of ${LINES.length} lines`;
+    host.querySelector("#pm-frees").firstChild.textContent = fmt(gb);
+  }
+  function setState(s, text) {
+    state = s;
+    const r = host.querySelector("#pm-result");
+    r.className = "pm-result " + (s === "pass" ? "ok" : s === "fail" ? "bad" : "idle");
+    r.innerHTML = text || (s === "trying" ? `<span class="mini-spin" aria-hidden="true" style="width:12px;height:12px"></span>Trying the fix on a copy, then resuming the download there…` : "Apply turns on once the fix passes on a copy.");
+    host.querySelector("#pm-apply").disabled = s !== "pass";
+    host.querySelector("#pm-try").disabled = s === "trying";
+    if (s === "untried" || s === "trying") LINES.forEach((l) => { const x = host.querySelector("#pm-r-" + l.id); x.className = "res"; x.innerHTML = ""; });
+  }
+  function tryCopy() {
+    setState("trying");
+    setTimeout(() => {
+      const t = ticked(), gb = t.reduce((a, l) => a + l.gb, 0);
+      LINES.forEach((l) => {
+        const x = host.querySelector("#pm-r-" + l.id), on = t.includes(l);
+        x.className = "res" + (on ? " ok" : "");
+        x.innerHTML = on ? `${I("check", 11)}Freed` : "Skipped";
+      });
+      if (gb >= NEED) setState("pass", `${I("check", 13)}Passed on a copy: the download finished with ${fmt(0.6 + gb - 2.1)} to spare.`);
+      else {
+        setState("fail", `${I("warn", 13)}Failed on a copy: still ${fmt(NEED - gb)} short. Tick another line and try again.`);
+        host.querySelector("#pm-apply").disabled = true;
+      }
+    }, Mini.reduced ? 300 : 1400);
+  }
+  function apply() {
+    const gb = ticked().reduce((a, l) => a + l.gb, 0);
+    host.innerHTML = `<div class="pm-dl" role="status" aria-live="polite">${I("download", 14)}<span>Harbour survey 2026.pdf</span><span class="bar" aria-hidden="true"><i id="pm-bar"></i></span><span class="num" id="pm-pct">38%</span></div>`;
+    Mini.island.set({ kind: "plain", icon: "download", text: "Downloading Harbour survey 2026", num: "38%" });
+    const w = f.panes[1].querySelector(".phead span[style]"); if (w) w.textContent = "Downloading";
+    Mini.toast({ text: `Freed ${fmt(gb)} · download resumed`, sub: "Caches only. Mini rebuilds them as you go.", icon: "check" });
+    let p = 38;
+    const tick = setInterval(() => {
+      p = Math.min(100, p + 9);
+      const bar = host.querySelector("#pm-bar"); if (!bar) return clearInterval(tick);
+      bar.style.width = p + "%"; host.querySelector("#pm-pct").textContent = p + "%";
+      if (p >= 100) { clearInterval(tick); Mini.island.set({ kind: "done", text: "Harbour survey 2026.pdf downloaded" }); if (w) w.textContent = ""; }
+      else Mini.island.set({ kind: "plain", icon: "download", text: "Downloading Harbour survey 2026", num: p + "%" });
+    }, Mini.reduced ? 900 : 500);
+  }
+  render();
+  // The island reopens the fix while the download is paused.
+  f.island.addEventListener("click", (e) => { if (e.target.closest(".island") && !host.querySelector(".pm-card") && !host.querySelector(".pm-dl")) render(); });
+})();
+</script>
+</body>
+</html>

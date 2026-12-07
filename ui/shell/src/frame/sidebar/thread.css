@@ -1,0 +1,98 @@
+/* The Thread layout (frame/sidebar/Thread.tsx; docs/design/sidebar-redesign/DESIGN.md, direction E "Thread + Lens").
+   Builds on sidebar.css: the 44 px time column, the spine (.sb-slot), rows (.sb-item), piles (.sb-pile, .sb-th), the loose tray and Tidy
+   (.sb-loose, .sb-tidy). Only what Thread adds lives here, on the same --sb-* tokens. --th-accent is the open app's accent (set inline
+   by the component; the system accent when the app has none). Sizes that a finger needs read the kit's --hit-sm / --icon-hit, and every
+   type size sits on --text-scale (density.ui.test.ts). */
+
+/* ---- header: the app, the lens, the pane map -------------------------------------------------------------------------------- */
+.th-head { display: flex; flex-direction: column; gap: 6px; }
+.th-app { display: flex; align-items: center; gap: 6px; min-height: var(--hit-sm, 24px); padding: 0 0 0 4px; min-width: 0; }
+.th-app .nm { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: calc(13px * var(--text-scale, 1)); font-weight: 600; letter-spacing: -.005em; }
+.th-app .sb-ib { color: var(--sb-label2); }
+.th-app .sb-ib:hover:not(:disabled) { color: var(--th-accent, var(--sb-accent)); }
+.th-app .sb-ib:disabled { opacity: .5; }
+
+.th-lens { display: flex; align-items: center; gap: 2px; padding: 2px; border-radius: 8px; background: var(--sb-fill2); box-shadow: inset 0 0 0 1px var(--sb-sep); }
+.th-lens [role="radio"] { flex: 1; min-width: 0; min-height: var(--hit-sm, 24px); display: flex; align-items: center; justify-content: center; gap: 5px; padding: 0 6px; border: 0; border-radius: 6px; background: transparent; color: var(--sb-label2); font-size: calc(12px * var(--text-scale, 1)); font-weight: 500; transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
+.th-lens [role="radio"]:hover { color: var(--sb-label); }
+.th-lens [role="radio"][aria-checked="true"] { background: var(--sb-sel); color: var(--sb-label); box-shadow: var(--sb-selshadow); }
+.th-lens .th-reset { width: var(--hit-sm, 24px); height: var(--hit-sm, 24px); flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--sb-label3); }
+.th-lens .th-reset:hover { background: var(--sb-fill2); color: var(--sb-label); }
+/* The choice came from the app, not from the person. */
+.th-auto { width: 5px; height: 5px; border-radius: 50%; flex: none; background: var(--th-accent, var(--sb-accent)); }
+
+/* The split as a small proportional map: a cell per column (its fr weight is inline), the dock as a strip under it. */
+.th-map { display: grid; gap: 3px; padding: 3px; border-radius: 9px; background: var(--sb-fill); box-shadow: inset 0 0 0 1px var(--sb-sep); }
+.th-cell { min-width: 0; display: flex; align-items: center; gap: 5px; min-height: var(--hit-sm, 24px); padding: 0 6px; border: 0; border-radius: 6px; background: var(--sb-fill2); color: var(--sb-label2); font-size: calc(11.5px * var(--text-scale, 1)); text-align: left; transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
+.th-cell:hover { background: var(--sb-fill3); color: var(--sb-label); }
+.th-cell .t { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.th-cell[aria-pressed="true"] { background: var(--sb-sel); color: var(--sb-label); font-weight: 550; box-shadow: var(--sb-selshadow); }
+.th-cell[data-over] { background: var(--sb-sel); box-shadow: inset 0 0 0 1.5px var(--th-accent, var(--sb-accent)); }
+.th-cell[data-dock] { min-height: max(20px, calc(var(--hit-sm, 24px) - 4px)); }
+
+/* ---- the list --------------------------------------------------------------------------------------------------------------- */
+.th-list { position: relative; }
+
+/* Pane mark on a row that is on screen (which column holds it). */
+.th-pane { display: flex; flex: none; color: var(--sb-label3); }
+.sb-item.sel .th-pane { color: var(--th-accent, var(--sb-accent)); }
+
+/* Apps that are not open or on screen step back: lower contrast, never hidden, full strength again on hover, focus or selection. */
+.th-list .sb-item[data-back] .t { color: var(--sb-label3); }
+.th-list .sb-item[data-back] .sb-fw { opacity: .62; }
+.th-list .sb-item[data-back]:hover .t, .th-list .sb-item[data-back]:focus-within .t, .th-list .sb-item[data-back].sel .t { color: var(--sb-label); }
+.th-list .sb-item[data-back]:hover .sb-fw, .th-list .sb-item[data-back]:focus-within .sb-fw, .th-list .sb-item[data-back].sel .sb-fw { opacity: 1; }
+.th-list [data-back] > .th-ghead, .th-list [data-back] .th-card .nm { color: var(--sb-label3); }
+.th-list [data-back] .sb-pile { opacity: .7; }
+
+/* Now: the marker on top of the spine. A button when there is a ribbon to open. */
+.th-day .th-now { width: 100%; height: auto; min-height: var(--hit-sm, 24px); padding: 0; border: 0; background: transparent; color: inherit; text-align: left; }
+.th-day .th-now:is(button):hover .ln { opacity: .75; }
+.th-day .th-now .tm { color: var(--th-accent, var(--sb-accent)); }
+.th-day .th-now .ln { background: var(--th-accent, var(--sb-accent)); }
+.th-day .th-now .ln::before { background: var(--th-accent, var(--sb-accent)); }
+.th-day .th-now .ln::after { content: ""; position: absolute; right: 0; top: 50%; width: 5px; height: 5px; margin-top: -2.5px; border-radius: 50%; background: var(--sb-fill3); transition: transform var(--dur-base) var(--ease); }
+.th-day .th-now[aria-expanded="true"] .ln::after { transform: scale(1.6); background: var(--th-accent, var(--sb-accent)); }
+
+/* The ribbon behind Now: tabs touched per hour, coloured by stack. */
+.th-ribbon { display: flex; align-items: flex-end; gap: 2px; height: 58px; box-sizing: border-box; margin: 2px 12px 8px 50px; padding-bottom: 14px; }
+.th-ribbon .col { position: relative; flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; }
+.th-ribbon .bars { display: flex; flex-direction: column-reverse; border-radius: 2px; overflow: hidden; min-height: 2px; background: var(--sb-sep); }
+.th-ribbon .bars i { display: block; flex-basis: 0; min-height: 2px; background: var(--c); }
+.th-ribbon .bars.none { height: 2px; }
+.th-ribbon .hr { position: absolute; left: 50%; bottom: -14px; transform: translateX(-50%); font-size: calc(9.5px * var(--text-scale, 1)); color: var(--sb-label3); white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+/* A stack: a bead on the spine, its card, and (open) its rows. */
+.th-bead .bd::after { content: ""; position: absolute; left: -4px; top: 13px; width: 9px; height: 9px; border-radius: 50%; background: var(--c, var(--sb-label3)); box-shadow: 0 0 0 2px var(--sb-ring); }
+.th-bead[data-focus] .bd::after { background: var(--th-accent, var(--sb-accent)); }
+.th-bead[data-live] .bd::after { animation: th-pulse 2.2s var(--ease) infinite; }
+@keyframes th-pulse {
+  0%, 100% { box-shadow: 0 0 0 2px var(--sb-ring), 0 0 0 2px transparent; }
+  50% { box-shadow: 0 0 0 2px var(--sb-ring), 0 0 0 6px color-mix(in srgb, var(--agent, var(--sb-accent)) 35%, transparent); }
+}
+:root[data-motion="reduced"] .th-bead[data-live] .bd::after { animation: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .th-bead[data-live] .bd::after { animation: none; } }
+
+.th-card { width: calc(100% - 14px); min-height: max(32px, var(--row, 28px)); display: flex; align-items: center; gap: 8px; margin: 3px 8px 2px 6px; padding: 3px 8px 3px 6px; border: 0; border-radius: 8px; background: transparent; color: var(--sb-label); text-align: left; transition: background-color var(--dur-fast) var(--ease); }
+.th-card:hover { background: var(--sb-fill); }
+.th-card .tx { min-width: 0; flex: 1; display: flex; flex-direction: column; }
+.th-card .nm { font-size: calc(13px * var(--text-scale, 1)); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.th-card .sub { font-size: calc(11px * var(--text-scale, 1)); color: var(--sb-label2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.th-card > svg { color: var(--sb-label3); transition: transform var(--dur-base) var(--ease); }
+.th-bead[data-open] .th-card > svg { transform: rotate(90deg); }
+.th-card:hover .sb-th { left: calc(var(--i) * 7px); }
+.th-card[data-drop="into"], .th-ghead[data-drop="into"] { background: var(--sb-sel); box-shadow: inset 0 0 0 1.5px var(--sys-accent); }
+
+/* Stacks lens: foldable groups with a colour dot. */
+.th-ghead { width: 100%; min-height: max(30px, var(--hit-sm, 24px)); display: flex; align-items: center; gap: 6px; padding: 6px 16px 2px 14px; border: 0; background: transparent; color: var(--sb-label); font-size: calc(12.5px * var(--text-scale, 1)); font-weight: 600; text-align: left; }
+.th-ghead .nm { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.th-ghead > svg { color: var(--sb-label3); transition: transform var(--dur-base) var(--ease); }
+.th-group[data-open] > .th-ghead > svg { transform: rotate(90deg); }
+.th-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--c, var(--sb-label3)); }
+.th-group[data-live] .th-ghead .th-dot { box-shadow: 0 0 0 3px color-mix(in srgb, var(--agent, var(--sb-accent)) 35%, transparent); }
+
+/* Folds (Earlier today, Later) and the loose tray. */
+.th-pill { width: calc(100% - 16px); min-height: max(30px, var(--hit-sm, 24px)); display: flex; align-items: center; gap: 6px; margin: 6px 8px 0; padding: 0 8px; border: 0; border-radius: 8px; background: var(--sb-fill); color: var(--sb-label2); font-size: calc(12px * var(--text-scale, 1)); font-weight: 500; text-align: left; }
+.th-pill:hover { background: var(--sb-fill2); color: var(--sb-label); }
+.th-pill .grow { flex: 1; min-width: 0; }
+.th-list .sb-loose .t[aria-expanded] { cursor: pointer; }
