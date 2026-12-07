@@ -362,3 +362,14 @@ describe("approvalCard.css", () => {
     expect(colours.some((v) => v.includes("--private"))).toBe(false);
   });
 });
+
+describe("ApprovalCard cells without data", () => {
+  it("leaves out a cell the host has no data for and keeps the others in order", () => {
+    const c = mount({ where: undefined, cost: undefined });
+    expect([...c.querySelectorAll(".mini-approval-cell dt")].map((d) => d.textContent)).toEqual(["What", "Undo"]);
+  });
+  it("draws no cell list when no cell has data", () => {
+    const c = mount({ what: undefined, where: undefined, cost: undefined, undo: undefined });
+    expect(c.querySelector(".mini-approval-cells")).toBeNull();
+  });
+});

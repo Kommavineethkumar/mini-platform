@@ -6,7 +6,7 @@
     },
     "apps/agent/src/ui/AskCard.tsx": {
       "radius": 5,
-      "spacing": 9,
+      "spacing": 7,
       "shadow": 1
     },
     "apps/agent/src/ui/AssignedTaskPlan.tsx": {
