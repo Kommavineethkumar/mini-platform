@@ -1,6 +1,6 @@
 // Single-key shortcuts for the board (docs/research/apps/teamboard.md T2). Pure: the view feeds in a key and what has focus.
 
-export type KeyIntent = "search" | "create" | "view" | "next" | "prev" | "undo" | "help";
+export type KeyIntent = "search" | "create" | "view" | "next" | "prev" | "undo" | "help" | "edit";
 
 export interface KeyLike { key: string; ctrlKey?: boolean; metaKey?: boolean; altKey?: boolean; isComposing?: boolean }
 export interface TargetLike { tagName?: string; isContentEditable?: boolean; getAttribute?(name: string): string | null }
@@ -27,6 +27,7 @@ export function keyIntent(e: KeyLike, target: TargetLike | null | undefined, s: 
     case "v": return "view";
     case "j": return "next";
     case "k": return "prev";
+    case "e": return "edit";
     case "z": return s.canUndo ? "undo" : null;
     case "?": return "help";
     default: return null;
@@ -47,6 +48,7 @@ export const SHORTCUTS: { keys: string[]; label: string; write?: boolean }[] = [
   { keys: ["J"], label: "Next task" },
   { keys: ["K"], label: "Previous task" },
   { keys: ["Enter"], label: "Open the focused task" },
+  { keys: ["E"], label: "Edit the focused task" },
   { keys: ["Z"], label: "Undo the last move", write: true },
   { keys: ["Alt", "←", "→"], label: "Move the focused card to another column", write: true },
   { keys: ["Alt", "↑", "↓"], label: "Move the focused card up or down", write: true },

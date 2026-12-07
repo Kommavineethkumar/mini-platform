@@ -19,7 +19,7 @@ import { runPersonalTask, stopPersonalTask } from "./bots";
 import type { KvStore } from "./personal";
 import { agentHandoff, runBlockedReason, sharedHandoffReason } from "./handoff";
 import type { HandoffContext } from "./handoff";
-import { adjustProgress, agentGate, applyMilestone, blockedGate, canApproveRuns, leavesFirstColumnBlocked, milestoneOption, milestoneProgress, orderMilestones } from "./plan";
+import { adjustProgress, agentGate, applyMilestone, blockedGate, canApproveRuns, leavesFirstColumnBlocked, milestoneOption, milestoneProgress, orderMilestones, shortDay } from "./plan";
 import type { AgentGate } from "./plan";
 import { POLL_LIVE_MS, POLL_PLAIN_MS, useLiveSync } from "./live";
 import { QUICK_FILTERS, applyQuick, blockedByServer, openBlockers, quickCounts, searchTasks, toggleQuick } from "./triage";
@@ -429,6 +429,15 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const open = openId ? tasks.find((t) => t.id === openId) ?? null : null;
 
   const reloadMilestones = () => { api.milestones().then(setMilestones).catch(() => {}); };
+  /** A timeline bar dragged to another day: the task's due date moves there. */
+  const reschedule = async (t: Task, due: string) => {
+    if (!data || t.due === due) return;
+    try {
+      const fresh = await api.updateTask(t.id, { due, ...(!data.board.personal ? { base: t } : {}) });
+      replaceTask(fresh);
+      say(`${t.title}: ${t.due ? shortDay(t.due) : "no date"} → ${shortDay(due)}`);
+    } catch (e) { setError(explain(e)); }
+  };
   const afterSave = (t: Task) => {
     const old = tasks.find((x) => x.id === t.id);
     replaceTask(t);
@@ -786,6 +795,11 @@ export function Board({ ctx }: { ctx: Ctx }) {
     else if (intent === "view") chooseView(nextView(view));
     else if (intent === "undo") undoMove();
     else if (intent === "help") setHelpOpen(true);
+    else if (intent === "edit") {
+      // e opens the focused card's sheet, where its fields are edited; with nothing focused it does nothing
+      const id = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>("[data-task]")?.dataset.task;
+      if (id) setOpenId(id);
+    }
     else if (intent === "next" || intent === "prev") {
       const els = [...document.querySelectorAll<HTMLElement>("[data-task]")];
       const cur = els.findIndex((n) => n === document.activeElement || n.contains(document.activeElement));
@@ -955,7 +969,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
 
       {data && !empty && view === "timeline" && (
         <TimelineView doneColumn={doneColumn} tasks={shown} milestones={timelineMs} columns={columns} today={today} selected={openId} filtered={filtering} total={tasks.length}
-          onOpen={(t) => setOpenId(t.id)} onOpenMilestone={(m) => setMsManager({ focus: m.id })} />
+          onOpen={(t) => setOpenId(t.id)} onOpenMilestone={(m) => setMsManager({ focus: m.id })} onReschedule={can.write ? (t, due) => void reschedule(t, due) : undefined} />
       )}
 
       {data && !empty && view === "board" && (

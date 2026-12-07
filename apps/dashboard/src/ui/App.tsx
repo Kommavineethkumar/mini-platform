@@ -94,7 +94,7 @@ export function App({ store }: { store: Store }) {
         </div>
         </div>
         <div class="sr" aria-live="polite" role="status">{store.announce.value}</div>
-        {store.toastText.value && <div class="toast-pos"><Toast text={store.toastText.value} /></div>}
+        {store.toastText.value && <div class="toast-pos"><Toast text={store.toastText.value} {...(store.presetUndo.value ? { action: "Undo", onAction: () => store.undoPreset() } : {})} /></div>}
         <ConfirmTile />
         {m?.t === "gallery" && galleryMod && <galleryMod.Gallery />}
         {m?.t === "builder" && builderMod && <builderMod.Builder edit={m.edit} seedAction={m.seed?.decl?.action} />}

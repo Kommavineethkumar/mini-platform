@@ -117,7 +117,7 @@ const NOOP: Actions = { open: () => {}, run: async () => false };
  */
 export function tileView(store: Store, inst: Instance, st: WState, act: Actions, retry?: () => void): { data?: WgData; body?: ComponentChildren; footer?: ComponentChildren; act?: ReturnType<typeof kitActions> } {
   const doRetry = retry ?? (() => store.refresh(inst.id));
-  const footer = <StateLines st={st} retry={doRetry} />;
+  const footer = <StateLines st={st} retry={doRetry} diagnose={() => store.openDiagnostics()} />;
   if (st.status === "loading" && st.data === undefined) return { body: <WidgetSkeleton /> };
   if (st.status === "error" && st.data === undefined) return { body: <Failed message={st.error ?? "Something went wrong."} retry={doRetry} /> };
   if (inst.ref.t === "builtin") return { body: <BuiltinView inst={inst} state={st} id={inst.ref.id} preview={inst.id === "preview"} />, footer };
@@ -129,11 +129,11 @@ export function tileView(store: Store, inst: Instance, st: WState, act: Actions,
   return { body: <AudienceView data={st.data as WidgetData} privacy={privacy} act={act} size={inst.size} />, footer };
 }
 
-function StateLines({ st, retry }: { st: WState; retry: () => void }) {
+function StateLines({ st, retry, diagnose }: { st: WState; retry: () => void; diagnose: () => void }) {
   return (
     <>
       {st.host?.status === "stale" && st.status !== "error" && <WidgetStateLine icon="clock" text={st.host.updatedAt ? `Out of date. Last updated ${ago(st.host.updatedAt)}.` : "Out of date."} action={{ label: "Refresh", onClick: retry }} />}
-      {st.host?.status === "paused" && <WidgetStateLine icon="pause" tone="muted" text={`${st.host.reason ?? "Paused: used too much"}. Resume it in Settings, Diagnostics.`} />}
+      {st.host?.status === "paused" && <WidgetStateLine icon="pause" tone="muted" text={`${st.host.reason ?? "Paused: used too much"}. Resume it in Settings, Diagnostics.`} action={{ label: "Open Diagnostics", onClick: diagnose }} />}
       {st.status === "error" && st.data !== undefined && <WidgetStateLine icon="warn" tone="danger" role="alert" text={`Couldn't refresh: ${st.error}`} action={{ label: "Retry", onClick: retry }} />}
     </>
   );

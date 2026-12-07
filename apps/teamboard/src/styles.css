@@ -359,6 +359,7 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 .tl-pill { position: absolute; width: calc(var(--day) * 7 - 4px); height: calc(var(--lane) - 6px); margin-top: 3px; display: flex; align-items: center; padding: 0 var(--sp-2); box-sizing: border-box; border: 0; border-radius: var(--r-sm); background: var(--raised); color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: left; box-shadow: 0 0 0 1px var(--hair); }
 .tl-pill:hover { box-shadow: 0 0 0 1px var(--hair2); }
 .tl-pill.sel { box-shadow: 0 0 0 1.5px var(--ink); }
+.tl-pill.dragging { cursor: grabbing; box-shadow: var(--pop-shadow); }
 .tl-pill.overdue { background: var(--danger-wash); color: var(--danger-ink); }
 .tl-pill.blocked { box-shadow: 0 0 0 1px var(--danger); }
 .tl-pill.done { color: var(--muted); text-decoration: line-through; background: var(--fill2); }
