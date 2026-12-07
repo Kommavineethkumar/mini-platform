@@ -9,6 +9,13 @@ export const isDay = (s: string | null | undefined): s is string => !!s && DATE_
 
 // ---------------------------------------------------------------- days
 
+/** Whole days a timeline bar moved when dragged `dx` pixels on a grid `dayPx` wide per day (a small wobble is no move). */
+export function dragDays(dx: number, dayPx: number): number {
+  if (!(dayPx > 0) || !Number.isFinite(dx)) return 0;
+  const n = Math.round(dx / dayPx);
+  return n === 0 ? 0 : n; // never -0
+}
+
 /** The day `n` days after `day` (`YYYY-MM-DD`), counted on the calendar, so daylight saving never shifts it. */
 export function addDays(day: string, n: number): string {
   const [y, m, d] = day.split("-").map(Number);
