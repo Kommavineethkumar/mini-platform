@@ -95,6 +95,12 @@ function unboundWorkspace(error: unknown, workspace: string): boolean {
   return detail.reason === "no_workspace_folder" && detail.unboundWorkspace === workspace;
 }
 
+class ProjectHookApprovalPending extends Error {
+  constructor(readonly personalHooks: AgentHooks | undefined) {
+    super("Approve reading the project hooks in Requests. This turn stays read-only.");
+  }
+}
+
 export async function loadHooks(p: AgentPlatform, context: Parameters<typeof configuredHooks>[2], existing?: AgentHooks): Promise<AgentHooks | undefined> {
   const userRaw = await p.hookSettings?.();
   const user = userRaw === undefined || userRaw === null || userRaw === "" ? undefined : parseHookConfig(userRaw);
@@ -118,6 +124,10 @@ export async function loadHooks(p: AgentPlatform, context: Parameters<typeof con
       } catch (e) {
         if (!missing(e)) throw new Error(`Could not read .mini/hooks.json: ${e instanceof Error ? e.message : String(e)}`);
       }
+      if (res?.status === "pending") {
+        const personal = mergeHookConfigs(user);
+        throw new ProjectHookApprovalPending(personal.length ? configuredHooks(personal, p, context, existing) : existing);
+      }
       if (res?.status === "ok") { const text = contentOf(res.output); if (text?.trim()) project = parseHookConfig(text); }
       else if (res?.status === "denied" && !missing(res.error)) throw new Error(`Could not read .mini/hooks.json: ${res.error?.message ?? "denied"}`);
     }
@@ -134,7 +144,10 @@ export async function loadHooksForRun(p: AgentPlatform, context: Parameters<type
   try {
     return await loadHooks(p, context, existing);
   } catch (e) {
-    const why = `The hooks configuration could not be loaded (${e instanceof Error ? e.message : String(e)}), so only read-only tools run until it is fixed.`;
-    return { ...existing, beforeToolCall: async (ctx) => (ctx.risk === "read" ? existing?.beforeToolCall?.(ctx) : { decision: "deny" as const, reason: why }) };
+    const pending = e instanceof ProjectHookApprovalPending;
+    const hooks = pending ? e.personalHooks : existing;
+    const why = pending ? e.message
+      : `The hooks configuration could not be loaded (${e instanceof Error ? e.message : String(e)}), so only read-only tools run until it is fixed.`;
+    return { ...hooks, beforeToolCall: async (ctx) => (ctx.risk === "read" ? hooks?.beforeToolCall?.(ctx) : { decision: "deny" as const, reason: why }) };
   }
 }
