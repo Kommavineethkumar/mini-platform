@@ -1107,8 +1107,23 @@ export type DeadLetterReconcile =
   /** The retry never reached a run: given back to `pending`. */
   | { status: "released"; entry: DeadLetterEntry }
   /** The retry's run ended without proof of what it did: a person decides. */
+  | { status: "changed" }
   | { status: "unknown"; entry: DeadLetterEntry }
   | { status: "decided"; entry: DeadLetterEntry };
+
+/** The exact uncertain attempt presented to a local operator, not whichever retry a row has now. */
+export type DeadLetterEvidence = { attemptId?: string; runId?: string; unknownAt: number };
+
+export function deadLetterEvidence(entry: DeadLetterEntry): DeadLetterEvidence | undefined {
+  if (entry.status !== "retrying" || !entry.outcomeUnknown) return;
+  return { attemptId: entry.retryAttempt?.id,
+    runId: entry.retryAttempt?.runId ?? entry.outcomeUnknown.runId, unknownAt: entry.outcomeUnknown.at };
+}
+
+export function sameDeadLetterEvidence(entry: DeadLetterEntry, reviewed: DeadLetterEvidence): boolean {
+  const actual = deadLetterEvidence(entry);
+  return !!actual && actual.attemptId === reviewed.attemptId && actual.runId === reviewed.runId && actual.unknownAt === reviewed.unknownAt;
+}
 
 /**
  * Explicit recovery of a dead letter stuck `retrying` (its retry's holder vanished, or its run's outcome is unknown):
@@ -1118,9 +1133,10 @@ export type DeadLetterReconcile =
  * - otherwise what the run did is unknown: only the person's `decision` settles it (`resolved`: it did the work;
  *   `pending`: retry it; `discarded`). Without one it is marked `outcomeUnknown` and stays `retrying`.
  */
-export async function reconcileDeadLetterRetry(store: KvStore, id: string, now: number, o: { decision?: "resolved" | "pending" | "discarded" } = {}): Promise<DeadLetterReconcile> {
+export async function reconcileDeadLetterRetry(store: KvStore, id: string, now: number, o: { decision?: "resolved" | "pending" | "discarded"; reviewed?: DeadLetterEvidence } = {}): Promise<DeadLetterReconcile> {
   const current = entries(await store.get(K.botDlq)).find((e) => e.id === id);
   if (!current) return await refuseLegacy(store, id), { status: "not_found" };
+  if (o.reviewed && !sameDeadLetterEvidence(current, o.reviewed)) return { status: "changed" };
   if (current.status !== "retrying") return { status: "not_retrying" };
   const claim = await store.get<unknown>(K.lock(current.conversationId));
   const attemptId = current.retryAttempt?.id;
@@ -1141,6 +1157,7 @@ export async function reconcileDeadLetterRetry(store: KvStore, id: string, now: 
   let result: DeadLetterReconcile = { status: "not_retrying" };
   await changeDeadLetter(store, id, (e) => {
     // Re-checked in the swap: the entry must still be this attempt's.
+    if (o.reviewed && !sameDeadLetterEvidence(e, o.reviewed)) return (result = { status: "changed" }), undefined;
     if (e.status !== "retrying" || e.retryAttempt?.id !== attemptId || e.retryAttempt?.runId !== runId) return (result = { status: "not_retrying" }), undefined;
     if (!runId && !legacy) {
       const next: DeadLetterEntry = { ...withoutRetry(e), status: "pending" };
@@ -1201,11 +1218,11 @@ export async function listDeadLetters(store: KvStore, filter: { conversationId?:
  * `legacy`), never capped by a listing. `undefined` when there is none, or when its bot's deletion started (by either
  * version): then its entries are dropped here, best effort.
  */
-export async function getDeadLetter(store: KvStore, id: string): Promise<DeadLetterEntry | undefined> {
+export async function getDeadLetter(store: KvStore, id: string, { repairDeleted = true }: { repairDeleted?: boolean } = {}): Promise<DeadLetterEntry | undefined> {
   const found = entries(await store.get(K.botDlq)).find((e) => e.id === id) ?? (await legacyEntries(store)).find((e) => e.id === id);
   if (!found) return undefined;
   if (!(await botDeletionStarted(store, found.conversationId))) return found;
-  await enforceBotDeletion(store, found.conversationId, Date.now(), true);
+  if (repairDeleted) await enforceBotDeletion(store, found.conversationId, Date.now(), true);
   return undefined;
 }
 

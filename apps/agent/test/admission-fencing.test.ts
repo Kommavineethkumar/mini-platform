@@ -152,6 +152,27 @@ describe("dead-letter retry attempts", () => {
     expect(await reconcileDeadLetterRetry(kv, entry.id, 3001, { decision: "resolved" })).toMatchObject({ status: "decided", entry: { status: "resolved", lastRunId: "run_b" } });
     expect((await listDeadLetters(kv))[0]).not.toHaveProperty("retryAttempt");
   });
+
+  it("rejects a decision from a pane that reviewed a different retry of the same row", async () => {
+    const kv = new MemoryKv();
+    const entry = await pendingLetter(kv);
+    const a = await claimDeadLetterRetry(kv, entry.id, 1000);
+    if (!a.ok) throw new Error("claim failed");
+    await admitDeadLetterRetry(kv, entry.id, a.attemptId, "run_a");
+    await settleRetryingDeadLetter(kv, entry.id, { outcomeUnknown: { at: 2000, runId: "run_a", error: "unknown" } }, a.attemptId);
+    const paneOne = { attemptId: a.attemptId, runId: "run_a", unknownAt: 2000 };
+    expect(await reconcileDeadLetterRetry(kv, entry.id, 3000, { decision: "pending", reviewed: paneOne })).toMatchObject({ status: "decided" });
+    const b = await claimDeadLetterRetry(kv, entry.id, 4000);
+    if (!b.ok) throw new Error("claim failed");
+    await admitDeadLetterRetry(kv, entry.id, b.attemptId, "run_b");
+    await settleRetryingDeadLetter(kv, entry.id, { outcomeUnknown: { at: 5000, runId: "run_b", error: "unknown" } }, b.attemptId);
+    expect(await reconcileDeadLetterRetry(kv, entry.id, 6000, { decision: "resolved", reviewed: paneOne })).toEqual({ status: "changed" });
+    expect((await listDeadLetters(kv))[0]).toMatchObject({ status: "retrying", retryAttempt: { id: b.attemptId, runId: "run_b" } });
+    const paneTwo = { attemptId: b.attemptId, runId: "run_b", unknownAt: 5000 };
+    expect(await reconcileDeadLetterRetry(kv, entry.id, 7000, { decision: "resolved", reviewed: paneTwo })).toMatchObject({
+      status: "decided", entry: { status: "resolved", lastRunId: "run_b" },
+    });
+  });
 });
 
 describe("trigger idempotency admission", () => {

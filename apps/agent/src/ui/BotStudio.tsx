@@ -8,7 +8,7 @@ import { BOT_BOUNDS, BOT_LIMITS, DEFAULT_CIRCUIT_THRESHOLD, type BotBound } from
 import { personaPrompt } from "../core/prompt";
 import { parseModelKey } from "../core/tools";
 import { BotFace } from "./BotFace";
-import type { IdempotencyEntry, IdempotencyRecovery } from "../core/bot-engine";
+import { deadLetterEvidence, sameDeadLetterEvidence, type DeadLetterEvidence, type IdempotencyEntry, type IdempotencyRecovery } from "../core/bot-engine";
 import type { ReconcileLogEntry } from "../core/store";
 import type { BotHandoffRule, BotTrigger, BotTriggerKind, Conversation, ConversationSummary, DeadLetterEntry, Mode, RunSummary, Thinking } from "../core/types";
 import { ALL_BLUEPRINTS, MODE_CHOICES, accessLine, configOf, lockChecks, quietLine, reconcileLine, recoveryView, scheduleFromDraft, stampText, whenText, type BotConfig, type ScheduleDraft } from "./bot";
@@ -742,18 +742,43 @@ function DeadLetters({ c, s, conv }: { c: Controller; s: UiState; conv: Conversa
   const [busy, setBusy] = useState("");
   const [note, setNote] = useState("");
   const [asking, setAsking] = useState<DeadLetterEntry | undefined>();
+  const [review, setReview] = useState<{ id: string; scope: string; evidence: DeadLetterEvidence; run?: { id: string; startedAt: number; status: string } }>();
+  const [decision, setDecision] = useState<"resolved" | "pending">();
+  const scope = useRef(conv.id);
+  scope.current = conv.id;
+  useEffect(() => { setReview(undefined); setDecision(undefined); setNote(""); setBusy(""); }, [conv.id]);
   const list = s.deadLetters.filter((d) => d.conversationId === conv.id && (d.status === "pending" || d.status === "retrying"));
   /** Run one action on a run and say what came of it: `fn` answers with the words to show. */
   const act = async (d: DeadLetterEntry, fn: () => Promise<string>) => {
     setBusy(d.id);
     setNote("");
     try {
-      setNote(await fn());
+      const result = await fn();
+      if (scope.current === d.conversationId) setNote(result);
     } catch (e) {
-      setNote(errText(e));
+      if (scope.current === d.conversationId) setNote(errText(e));
     } finally {
-      setBusy("");
+      if (scope.current === d.conversationId) setBusy("");
     }
+  };
+  const reviewedRow = review?.scope === conv.id ? list.find(d => d.id === review.id && sameDeadLetterEvidence(d, review.evidence)) : undefined;
+  const reviewRetry = (entry: DeadLetterEntry) => {
+    const evidence = deadLetterEvidence(entry);
+    if (!evidence || busy) return;
+    setReview(undefined); setDecision(undefined);
+    void act(entry, async () => {
+      try {
+        const run = await c.inspectDeadLetterRetry(entry.id, entry.conversationId, evidence);
+        if (scope.current === entry.conversationId) setReview({
+          id: entry.id, scope: entry.conversationId, evidence,
+          ...(run ? { run: { id: run.id, startedAt: run.startedAt, status: run.status } } : {}),
+        });
+        return "";
+      } catch (e) {
+        if (scope.current === entry.conversationId) await c.loadDeadLetters(entry.conversationId).catch(() => undefined);
+        throw e;
+      }
+    });
   };
   return (
     <section class="bs-card" aria-label="Undelivered runs">
@@ -769,8 +794,21 @@ function DeadLetters({ c, s, conv }: { c: Controller; s: UiState; conv: Conversa
           </span>
           {d.legacy ? null : d.outcomeUnknown ? (
             <>
-              <Button size="sm" kind="primary" label={`It did the work: ${d.prompt.slice(0, 60)}`} disabled={!!busy} onClick={() => void act(d, () => c.reconcileDeadLetter(d.id, "resolved").then(() => "Marked done."))}>It did the work</Button>
-              <Button size="sm" kind="ghost" label={`Retry later: ${d.prompt.slice(0, 60)}`} disabled={!!busy} onClick={() => void act(d, () => c.reconcileDeadLetter(d.id, "pending").then(() => "Waiting to retry."))}>Retry later</Button>
+              <Button size="sm" kind="ghost" label={`Review retry outcome: ${d.prompt.slice(0, 60)}`}
+                disabled={!!busy} onClick={() => reviewRetry(d)}>Review retry outcome</Button>
+              {reviewedRow?.id === d.id && review && (review.run
+                ? <div aria-label="Reviewed retry evidence">
+                    <p>This retry started {stampText(review.run.startedAt)}. Run status: {review.run.status}. The trace alone may not prove the action completed.</p>
+                    <Button size="sm" kind="ghost" disabled={!!busy} onClick={() => void act(d, async () => {
+                      const run = await c.inspectDeadLetterRetry(d.id, d.conversationId, review.evidence);
+                      if (scope.current === d.conversationId && run && run.id === review.run?.id) openRun(c, run.id);
+                      else return "The exact trace is unavailable. Review the retry again.";
+                      return "";
+                    })}>Inspect retry trace</Button>
+                    <Button size="sm" kind="primary" disabled={!!busy} onClick={() => setDecision("resolved")}>Mark work done…</Button>
+                    <Button size="sm" kind="ghost" disabled={!!busy} onClick={() => setDecision("pending")}>Allow retry later…</Button>
+                  </div>
+                : <p role="status">Mini can’t verify a trace for this exact retry. No outcome has been recorded, and Mini won’t retry it.</p>)}
             </>
           ) : d.status === "retrying" ? (
             <Button size="sm" kind="ghost" label={`Check retry: ${d.prompt.slice(0, 60)}`} disabled={!!busy} onClick={() => void act(d, async () => {
@@ -781,9 +819,31 @@ function DeadLetters({ c, s, conv }: { c: Controller; s: UiState; conv: Conversa
           ) : (
             <Button size="sm" kind="primary" label={`Retry now: ${d.prompt.slice(0, 60)}`} disabled={!!busy} onClick={() => void act(d, async () => retryWords(await c.retryDeadLetter(d.id)))}>{busy === d.id ? "Working…" : "Retry now"}</Button>
           )}
-          {!d.legacy && <Button size="sm" kind="ghost" label={`Discard: ${d.prompt.slice(0, 60)}`} disabled={!!busy} onClick={() => setAsking(d)}>Discard</Button>}
+          {!d.legacy && !d.outcomeUnknown && <Button size="sm" kind="ghost" label={`Discard: ${d.prompt.slice(0, 60)}`} disabled={!!busy} onClick={() => setAsking(d)}>Discard</Button>}
         </div>
       )) : <div class="muted">Nothing waiting. Automated runs that fail for good are kept here to retry or discard.</div>}
+      {decision && review?.run && reviewedRow && (
+        <Confirm title={decision === "resolved" ? "Mark this retry’s work done?" : "Allow this retry to be tried again later?"}
+          body={`This applies only to the retry started ${stampText(review.run.startedAt)}. Nothing runs now.`}
+          kind="primary" confirmLabel={decision === "resolved" ? "Mark work done" : "Allow retry later"}
+          onCancel={() => setDecision(undefined)}
+          onConfirm={async () => {
+            const savedDecision = decision;
+            setDecision(undefined); setReview(undefined);
+            await act(reviewedRow, async () => {
+              if (scope.current !== review.scope) return "The bot changed. Nothing was updated.";
+              try {
+                const run = await c.inspectDeadLetterRetry(reviewedRow.id, review.scope, review.evidence);
+                if (!run || scope.current !== review.scope) return "The exact trace is unavailable. Nothing was updated.";
+                await c.reconcileDeadLetter(reviewedRow.id, savedDecision, review.evidence);
+                return savedDecision === "resolved" ? "Marked done." : "Waiting to retry.";
+              } catch (e) {
+                if (scope.current === review.scope) await c.loadDeadLetters(review.scope).catch(() => undefined);
+                throw e;
+              }
+            });
+          }} />
+      )}
       {asking && (
         <Confirm
           title={`Discard the run "${asking.prompt.replace(/\s+/g, " ").slice(0, 60)}"?`}

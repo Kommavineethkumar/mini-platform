@@ -529,17 +529,85 @@ describe("Bot Studio dead-letter retries are fenced", () => {
     expect(entry).not.toHaveProperty("retryAttempt");
   });
 
-  it("a retry left stuck with an unknown outcome is shown for the person to decide, and settled by their choice", async () => {
-    const { c, data, id } = await setup();
-    data.set("bot-dlq:v2", [dl(id, { status: "retrying", retryAttempt: { id: "try_1", at: 1, runId: "run_gone" }, outcomeUnknown: { at: 2, runId: "run_gone", error: "An action's outcome is unknown." } })]);
+  it("reviews and opens only the exact uncertain retry trace, then lets a person confirm its outcome", async () => {
+    const { c, data, id, views, invoked, mini } = await setup();
+    const attempt = { id: "try_1", at: 1, runId: "run_gone" };
+    data.set("bot-dlq:v2", [dl(id, { status: "retrying", retryAttempt: attempt,
+      outcomeUnknown: { at: 2, runId: attempt.runId, error: "An action's outcome is unknown." } })]);
+    data.set("run:run_gone", { id: attempt.runId, conversationId: id, triggerSource: "deadletter:dlq_a", status: "failed", startedAt: 1, steps: [] });
     await act(() => { c.openBotStudio(id, "runs"); });
     await show(c);
     await settle();
     const row = root.querySelector<HTMLElement>(".bs-dlq-row")!;
+    const baselineInvocations = invoked.length;
+    const model = vi.spyOn(mini, "capStream");
     expect(row.textContent).toContain("retry outcome unknown");
     expect(btn("Retry now", row)).toBeUndefined();
-    await act(async () => { btn("Retry later", row)!.click(); await new Promise((r) => setTimeout(r, 30)); });
-    expect((data.get("bot-dlq:v2") as DeadLetterEntry[])[0]).toMatchObject({ status: "pending", lastRunId: "run_gone" });
+    expect(btn("Allow retry later…", row)).toBeUndefined();
+    await act(async () => { btn("Review retry outcome", row)!.click(); });
+    await settle();
+    expect((data.get("bot-dlq:v2") as DeadLetterEntry[])[0]).toMatchObject({ status: "retrying", retryAttempt: attempt });
+    await act(async () => { btn("Inspect retry trace", row)!.click(); });
+    await settle();
+    expect(views.at(-1)).toMatchObject({ view: "run", params: { runId: attempt.runId } });
+    await act(() => { btn("Allow retry later…", row)!.click(); });
+    expect((data.get("bot-dlq:v2") as DeadLetterEntry[])[0].status).toBe("retrying");
+    await act(async () => { btn("Allow retry later")!.click(); });
+    await settle();
+    expect((data.get("bot-dlq:v2") as DeadLetterEntry[])[0]).toMatchObject({ status: "pending", lastRunId: attempt.runId });
     expect((data.get("bot-dlq:v2") as DeadLetterEntry[])[0]).not.toHaveProperty("outcomeUnknown");
+    expect(invoked).toHaveLength(baselineInvocations);
+    expect(model).not.toHaveBeenCalled();
+  });
+
+  it("won’t record a reviewed result after another pane replaces the attempt", async () => {
+    const { c, data, id, mini } = await setup();
+    const first = { id: "try_1", at: 1, runId: "run_a" };
+    const second = { id: "try_2", at: 3, runId: "run_b" };
+    const pending = (attempt: typeof first) => dl(id, { status: "retrying", retryAttempt: attempt,
+      outcomeUnknown: { at: attempt.at + 1, runId: attempt.runId, error: "Unknown." } });
+    data.set("bot-dlq:v2", [pending(first)]);
+    data.set("run:run_a", { id: first.runId, conversationId: id, triggerSource: "deadletter:dlq_a", status: "failed", startedAt: 1, steps: [] });
+    await act(() => { c.openBotStudio(id, "runs"); });
+    await show(c);
+    await settle();
+    const row = root.querySelector<HTMLElement>(".bs-dlq-row")!;
+    const model = vi.spyOn(mini, "capStream");
+    await act(async () => { btn("Review retry outcome", row)!.click(); });
+    await settle();
+    await act(() => { btn("Mark work done…", row)!.click(); });
+    data.set("bot-dlq:v2", [pending(second)]);
+    await act(async () => { btn("Mark work done")!.click(); });
+    await settle();
+    expect(root.textContent).toContain("This retry changed");
+    expect(c.state.deadLetters[0]?.retryAttempt).toEqual(second);
+    expect((data.get("bot-dlq:v2") as DeadLetterEntry[])[0]).toMatchObject({ status: "retrying", retryAttempt: second });
+    expect(model).not.toHaveBeenCalled();
+  });
+
+  it("does not substitute another bot's trace or permit an unverified retry", async () => {
+    const { c, data, id, relay, views, invoked, mini } = await setup();
+    const attempt = { id: "try_1", at: 1, runId: "run_gone" };
+    data.set("bot-dlq:v2", [dl(id, { status: "retrying", retryAttempt: attempt,
+      outcomeUnknown: { at: 2, runId: attempt.runId, error: "Unknown." } })]);
+    data.set("run:run_gone", { id: attempt.runId, conversationId: relay, triggerSource: "deadletter:dlq_a", status: "failed", startedAt: 1, steps: [] });
+    await act(() => { c.openBotStudio(id, "runs"); });
+    await show(c);
+    await settle();
+    const row = root.querySelector<HTMLElement>(".bs-dlq-row")!;
+    const baselineInvocations = invoked.length;
+    const model = vi.spyOn(mini, "capStream");
+    for (const missing of [false, true]) {
+      if (missing) data.delete("run:run_gone");
+      await act(async () => { btn("Review retry outcome", row)!.click(); });
+      await settle();
+      expect(row.textContent).toContain("can’t verify a trace");
+      expect(btn("Inspect retry trace", row)).toBeUndefined();
+      expect(btn("Allow retry later…", row)).toBeUndefined();
+    }
+    expect(views).toHaveLength(0);
+    expect(invoked).toHaveLength(baselineInvocations);
+    expect(model).not.toHaveBeenCalled();
+    expect((data.get("bot-dlq:v2") as DeadLetterEntry[])[0]).toMatchObject({ status: "retrying", retryAttempt: attempt });
   });
 });

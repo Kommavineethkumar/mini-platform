@@ -1237,7 +1237,8 @@ export class Controller {
   loadDeadLetters(convId?: string) { return this.bots((b) => b.loadDeadLetters(convId)); }
   retryDeadLetter(id: string) { return this.bots((b) => b.retryDeadLetter(id)); }
   discardDeadLetter(id: string) { return this.bots((b) => b.discardDeadLetter(id)); }
-  reconcileDeadLetter(id: string, decision?: "resolved" | "pending" | "discarded") { return this.bots((b) => b.reconcileDeadLetter(id, decision)); }
+  inspectDeadLetterRetry(...a: Parameters<BotActions["inspectDeadLetterRetry"]>) { return this.bots((b) => b.inspectDeadLetterRetry(...a)); }
+  reconcileDeadLetter(...a: Parameters<BotActions["reconcileDeadLetter"]>) { return this.bots((b) => b.reconcileDeadLetter(...a)); }
   importLegacyDeadLetters(oldWritersStopped: boolean) { return this.bots((b) => b.importLegacyDeadLetters(oldWritersStopped)); }
   listHeldKeys(convId: string) { return this.bots((b) => b.listHeldKeys(convId)); }
   recoverHeldKey(convId: string, key: string, decision?: "ran" | "rerun") { return this.bots((b) => b.recoverHeldKey(convId, key, decision)); }
