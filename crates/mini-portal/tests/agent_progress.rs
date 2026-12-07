@@ -187,13 +187,14 @@ fn recognizes_only_the_exact_checkpoint_and_named_current_teammate() {
     );
     if std::env::var_os("MINI_P153_READER_HOST").is_some() {
         let sender = std::env::var_os("MINI_P153_SENDER_E2E").is_some();
-        let revoke_on_host = sender && std::env::var_os("MINI_P153_REVOKE_E2E").is_some();
+        let terminal = sender && std::env::var_os("MINI_P165_TERMINAL_E2E").is_some();
+        let revoke_on_host = sender && !terminal && std::env::var_os("MINI_P153_REVOKE_E2E").is_some();
         let reopen = revoke_on_host && std::env::var_os("MINI_P153_REOPEN_E2E").is_some();
         let recover_revocation =
             reopen && std::env::var_os("MINI_P153_REVOKE_RECOVERY_E2E").is_some();
         let exact = &first_result["checkpoint"];
         let fixture = json!({"base":p.base,"org":w.org,"workspace":w.eng,"project":w.project,
-            "id":id,"sender":sender,"revoke":revoke_on_host,"reopen":reopen,"recoverRevocation":recover_revocation,"readerId":reader_id,"observedAt":exact["observedAt"],"sharedAt":exact["sharedAt"],"expiresAt":exact["expiresAt"]});
+            "id":id,"sender":sender,"revoke":revoke_on_host,"reopen":reopen,"recoverRevocation":recover_revocation,"terminal":terminal,"readerId":reader_id,"observedAt":exact["observedAt"],"sharedAt":exact["sharedAt"],"expiresAt":exact["expiresAt"]});
         let child = std::process::Command::new("corepack")
             .args([
                 "pnpm",
@@ -237,11 +238,15 @@ fn recognizes_only_the_exact_checkpoint_and_named_current_teammate() {
                 .unwrap();
             assert_eq!(
                 extra,
-                (1, 1, if revoke_on_host { 1 } else { 0 }),
+                (1, 1, if revoke_on_host || terminal { 1 } else { 0 }),
                 "exactly one new checkpoint for the selected teammate"
             );
-            println!("P153: installed headless Agent sent once, restarted, recovered the opaque ID, and only the named teammate opened it");
-            if recover_revocation {
+            if !terminal {
+                println!("P153: installed headless Agent sent once, restarted, recovered the opaque ID, and only the named teammate opened it");
+            }
+            if terminal {
+                println!("P165: the sender recovered one terminal send after restart, without posting again");
+            } else if recover_revocation {
                 println!("P153: Agent distinguished a lost request from a lost reply, using only exact read-only checks including after restart");
             } else if reopen {
                 println!("P153: the original sender reopened one exact receipt after another Mini restart and revoked it; the named recipient could not reopen");

@@ -1395,7 +1395,7 @@ describe("TaskGraphCard", () => {
 
 if (process.env.MINI_P153_READER_FIXTURE) it("reads a named Agent checkpoint in two installed Mini profiles", async () => {
   const f = JSON.parse(need(process.env.MINI_P153_READER_FIXTURE, "MINI_P153_READER_FIXTURE")) as {
-    base: string; org: string; workspace: string; project: string; id: string; sender?: boolean; revoke?: boolean; reopen?: boolean; recoverRevocation?: boolean; readerId: string;
+    base: string; org: string; workspace: string; project: string; id: string; sender?: boolean; revoke?: boolean; reopen?: boolean; recoverRevocation?: boolean; terminal?: boolean; readerId: string;
     observedAt: number; sharedAt: number; expiresAt: number;
   };
   const binary = process.env.MINI_P153_READER_HOST;
@@ -1478,6 +1478,12 @@ if (process.env.MINI_P153_READER_FIXTURE) it("reads a named Agent checkpoint in 
           }
           return result;
         }
+        if (op === "checkAgentProgressTerminal") {
+          expect(f.terminal).toBe(true);
+          expect(args.requestKey).toBe(requestKey);
+          expect(args.witness).toMatch(/^[a-f0-9]{64}$/);
+          return host.appViewRequest<object>("POST",`/cap/portal.api/${op}`,"p153-fixture-view",active,args);
+        }
         expect(op).toBe("checkAgentProgressSend");
         expect(args.requestKey).toBe(requestKey);
         return host.appViewRequest<object>("POST",`/cap/portal.api/${op}`,"p153-fixture-view",active,args);
@@ -1545,6 +1551,30 @@ if (process.env.MINI_P153_READER_FIXTURE) it("reads a named Agent checkpoint in 
       await renderView(reopened);
       await vi.waitFor(() => expect(root.textContent).toContain("Check sent progress"));
       expect(calls).toEqual(["shareAgentProgress"]);
+      if (f.terminal) {
+        const saved = { ...checkpoint };
+        await readByTeammates(saved);
+        await click("Check if progress share ended");
+        await vi.waitFor(() => expect(root.textContent).toContain("This progress checkpoint is unavailable"));
+        expect(await journal.get(markerKey, active.workspace)).toMatchObject({requestKey});
+
+        // Fixture setup: the original sender revokes the exact checkpoint separately while the
+        // rendered send still lacks its confirmation. The check control must not do the revoke.
+        expect(await host.appViewRequest<object>("POST","/cap/portal.api/revokeAgentProgress","p153-fixture-view",active,
+          {expectedContext:active,checkpointId:saved.id})).toMatchObject({revoked:true,checkpointId:saved.id});
+
+        await click("Check if progress share ended");
+        await vi.waitFor(() => expect(root.textContent).toContain("Portal confirmed the progress share was revoked"));
+        expect(root.textContent).toContain("Nothing was sent again");
+        expect(root.textContent).not.toContain("Copy checkpoint instructions");
+        expect(await journal.get(markerKey, active.workspace)).toBeUndefined();
+        expect(calls).toEqual(["shareAgentProgress","checkAgentProgressTerminal","checkAgentProgressTerminal"]);
+        expect(reopened.requests).toEqual([]);
+        const afterRevoke = await fixtureForApp();
+        try { await visit(afterRevoke,"progress-reader@acme.test",false,saved); }
+        finally { await afterRevoke.close(); }
+        return;
+      }
       await click("Check sent progress");
       const instructions = `In Mini Agent, open Plan, enter ${checkpoint.id}, and choose Check saved status.`;
       await vi.waitFor(() => expect(root.textContent).toContain(instructions));
