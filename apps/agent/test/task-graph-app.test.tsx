@@ -1020,6 +1020,80 @@ describe("task graph in the Agent app", () => {
     }
   });
 
+  it.each(["revoked", "expired"] as const)("clears only a confirmed %s progress send without sending again", async (state) => {
+    const scope = {account:"fixture-account",workspace:"fixture-account/ws",org:"fixture-org",project:"fixture-project"};
+    const otherScope = { ...scope, project:"other-project" };
+    const { c, mini, kv, requests, done } = await make(GRAPH, undefined, mini => { mini.context = scope; });
+    const pendingKey = (project: string) => "agent.progress.pending.v1:" + createHash("sha256")
+      .update(JSON.stringify([scope.account, scope.org, scope.workspace, project])).digest("hex");
+    const marker = { requestKey:"3".repeat(32), witness:"a".repeat(64) };
+    const unrelated = { requestKey:"4".repeat(32), witness:"b".repeat(64) };
+    kv.set(pendingKey(scope.project), marker);
+    kv.set(pendingKey("other-project"), unrelated);
+    const before = requests.length;
+    const calls: string[] = [];
+    let scenario: "mismatch" | "missing" | "switch" | "replace" | "exact" = "mismatch";
+    const baseCap = mini.cap;
+    Object.assign(mini, { cap: async (name: string, op: string, args: unknown) => {
+      if (name !== "portal.api") return baseCap(name, op, args);
+      calls.push(op);
+      expect(op).toBe("checkAgentProgressTerminal");
+      expect(args).toEqual({expectedContext:scope, ...marker});
+      if (scenario === "missing") throw new Error("This progress checkpoint is unavailable.");
+      if (scenario === "switch") mini.context = otherScope;
+      if (scenario === "replace") kv.set(pendingKey(scope.project), unrelated);
+      return {projectId:scope.project, ...marker, state, ...(scenario === "mismatch" ? {witness:unrelated.witness} : {})};
+    }});
+    const root = document.body.appendChild(document.createElement("div"));
+    const button = () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Check if progress share ended");
+    const check = async () => {
+      await vi.waitFor(() => expect(button()?.disabled).toBe(false));
+      await act(async () => { button()?.click(); });
+    };
+    try {
+      vi.stubEnv("VITE_MINI_AGENT_PROGRESS_PREVIEW", "1");
+      c.set({inspectorOpen:true, inspectorTab:"plan"});
+      await act(async () => render(<Inspector c={c} s={c.state} />,root));
+      await vi.waitFor(() => expect(button()?.disabled).toBe(false));
+      expect(calls).toEqual([]);
+      await check();
+      await vi.waitFor(() => expect(root.textContent).toContain("Portal did not confirm this exact share ended"));
+      expect(kv.get(pendingKey(scope.project))).toEqual(marker);
+      scenario = "missing";
+      await check();
+      await vi.waitFor(() => expect(root.textContent).toContain("This progress checkpoint is unavailable"));
+      expect(kv.get(pendingKey(scope.project))).toEqual(marker);
+      scenario = "switch";
+      await check();
+      await vi.waitFor(() => expect(calls).toHaveLength(3));
+      await vi.waitFor(() => expect(button()).toBeUndefined());
+      expect(root.textContent).not.toContain("Portal confirmed the progress share");
+      expect(kv.get(pendingKey(scope.project))).toEqual(marker);
+      expect(kv.get(pendingKey("other-project"))).toEqual(unrelated);
+      await act(() => render(null,root));
+      mini.context = scope;
+      await act(() => render(<Inspector c={c} s={c.state} />,root));
+      scenario = "replace";
+      await check();
+      await vi.waitFor(() => expect(root.textContent).toContain("The saved check changed"));
+      expect(kv.get(pendingKey(scope.project))).toEqual(unrelated);
+      kv.set(pendingKey(scope.project), marker);
+      scenario = "exact";
+      await check();
+      await vi.waitFor(() => expect(root.textContent).toContain(`Portal confirmed the progress share was ${state}`));
+      expect(button()).toBeUndefined();
+      expect(root.textContent).not.toContain("Send progress checkpoint");
+      expect(kv.has(pendingKey(scope.project))).toBe(false);
+      expect(kv.get(pendingKey("other-project"))).toEqual(unrelated);
+      expect(calls).toEqual(Array(5).fill("checkAgentProgressTerminal"));
+      expect(requests).toHaveLength(before);
+    } finally {
+      render(null,root); root.remove();
+      vi.unstubAllEnvs();
+      await done();
+    }
+  });
+
   it("reads one saved progress checkpoint only on request and hides it across a project switch", async () => {
     const scope = {account:"fixture-account",workspace:"fixture-account/ws",org:"fixture-org",project:"fixture-project"};
     const { c, mini, requests, kv, done } = await make(GRAPH, undefined, mini => { mini.context = scope; });

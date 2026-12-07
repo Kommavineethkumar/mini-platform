@@ -15,6 +15,7 @@ export function GraphProgressSenderReview({ c, snapshot }: { c: Controller; snap
   const [error, setError] = useState("");
   const [unconfirmed, setUnconfirmed] = useState<boolean>();
   const [receipt, setReceipt] = useState<string>();
+  const [ended, setEnded] = useState<"revoked" | "expired">();
   const [copyResult, setCopyResult] = useState("");
   const sequence = useRef(0);
   const pending = useRef(false);
@@ -23,7 +24,7 @@ export function GraphProgressSenderReview({ c, snapshot }: { c: Controller; snap
       const seq = ++sequence.current;
       pending.current = false;
       setPeople(undefined); setTo(""); setReviewed(undefined); setBusy(false); setError("");
-      setReceipt(undefined); setCopyResult(""); setUnconfirmed(undefined);
+      setReceipt(undefined); setEnded(undefined); setCopyResult(""); setUnconfirmed(undefined);
       if (!c.canPreviewTaskGraphProgress()) return;
       void c.hasPendingAgentProgressSend().then(active => {
         if (sequence.current === seq && c.canPreviewTaskGraphProgress()) setUnconfirmed(active);
@@ -59,12 +60,19 @@ export function GraphProgressSenderReview({ c, snapshot }: { c: Controller; snap
     }
   };
   const send = (recipient: ProgressRecipient) => {
-    if (!snapshot || unconfirmed !== false) return;
+    if (!snapshot || ended || unconfirmed !== false) return;
     void work(active => c.sendAgentProgress(snapshot, recipient, active), id => { setUnconfirmed(false); setReceipt(id); });
   };
   const check = () => void work(active => c.checkAgentProgressSend(active), id => {
     setUnconfirmed(false); setReceipt(id);
   });
+  const checkEnded = () => void work(active => c.checkAgentProgressTerminal(active), state => {
+    setUnconfirmed(false); setEnded(state);
+  });
+  if (ended) return <section aria-label="Ended progress share">
+    <p role="status">Portal confirmed the progress share was {ended}. Nothing was sent again.</p>
+    <p>Preview current progress before starting a new share.</p>
+  </section>;
   const receiptSequence = sequence.current;
   if (receipt) {
     const instructions = `In Mini Agent, open Plan, enter ${receipt}, and choose Check saved status.`;
@@ -81,6 +89,7 @@ export function GraphProgressSenderReview({ c, snapshot }: { c: Controller; snap
   if (unconfirmed === true) return <section aria-label="Pending progress send">
     <p role="status">This send needs checking. Mini won’t send it again.</p>
     <Button size="sm" disabled={busy} onClick={check}>Check sent progress</Button>
+    <Button size="sm" disabled={busy} onClick={checkEnded}>Check if progress share ended</Button>
     {error && <p role="alert">{error}</p>}
   </section>;
   if (!snapshot || unconfirmed === undefined) return error ? <p role="alert">{error}</p> : null;

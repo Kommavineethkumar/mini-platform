@@ -3106,6 +3106,8 @@ export class Controller {
 
   checkAgentProgressSend(active: () => boolean) { return this.progressJournal(active).check(); }
 
+  checkAgentProgressTerminal(active: () => boolean) { return this.progressJournal(active).checkTerminal(); }
+
   async sendAgentProgress(snapshot: GraphProgressObservation, recipient: ProgressRecipient, active: () => boolean) {
     await this.reviewProgressRecipient(snapshot, recipient);
     return this.progressJournal(active).submit({ status: snapshot.status, observedAt: snapshot.observedAt, toUserId: recipient.userId },
