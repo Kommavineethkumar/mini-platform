@@ -187,7 +187,7 @@ export function useFeedbackRoom(collab: MiniCollab | undefined, canvas: CanvasRo
     setRoom(null); setError(null);
     if (!collab || !canvas) return;
     let live = true, opened: FeedbackRoom | null = null;
-    collab.room<Note, never>(FEEDBACK_ROOM, { validate: validNote, presenceMs: 0 }).then(
+    collab.room<Note, never>(FEEDBACK_ROOM, { validate: validNote, presenceMs: 0, notifySetConfirmation: true }).then(
       (r) => { if (live) { opened = r; setRoom(r); } else r.close(); },
       (e) => { if (live) setError(`Comments could not be opened: ${explain(e)}`); },
     );

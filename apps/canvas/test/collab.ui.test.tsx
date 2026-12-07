@@ -84,7 +84,7 @@ function merge(base: any, mine: any, theirs: any): unknown | null {
 /** One portal for every team room: numbers ops with its ifSeq and merge rules, and passes ops and presence on. */
 type Stored = { value?: unknown; seq: number; by: string; tomb?: true };
 /** Another room in the same workspace (the canvas's comments): its own entries, log and seq. */
-interface OtherRoom { log: WireOp[]; entries: Map<string, Stored>; driver: (ctx: CollabDriverContext) => CollabDriver; pause(): void; resume(): void; readonly waiting: number }
+interface OtherRoom { log: WireOp[]; entries: Map<string, Stored>; driver: (ctx: CollabDriverContext) => CollabDriver; pause(): void; resume(): void; hold(user: string): void; release(user: string): void; status(status: "live" | "offline"): void; readonly waiting: number }
 function relay(name = "canvas") {
   let head = 0, paused = false, allowed = Infinity;
   const rooms = new Map<string, OtherRoom>();
@@ -2150,6 +2150,78 @@ describe("Comments on frames", () => {
     await click(button("Reopen"));
     expect(notes.get(t.id)?.value).toMatchObject({ resolved: null });
     expect(pins()[0]?.dataset.resolved).toBeUndefined();
+  });
+
+  it("refuses a stale resolution after a teammate resolves and reopens the same thread", async () => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    const tid = noteId("t");
+    await notes.update(tid, newThread("asha1:1", ASHA, "Check contrast", 1), { ifSeq: 0 });
+    await notes.update(noteId("r"), newReply(tid, ASHA, "The reply stays attached.", 2), { ifSeq: 0 });
+    await mount(teamScope("member"));
+    await tick(40);
+    await click(need(pins()[0], "feedback pin"));
+    const relay = net.room(FEEDBACK_ROOM);
+    relay.hold("usr_me");
+    try {
+      await notes.patch(tid, resolution(ASHA, 3), need(notes.get(tid), "thread").value);
+      await notes.patch(tid, resolution(null, 4), need(notes.get(tid), "thread").value);
+      const reopened = need(notes.get(tid), "reopened thread");
+      expect(reopened.value).toMatchObject({ resolved: null });
+      const before = relay.log.length;
+      await click(button("Resolve"));
+      expect(relay.log.length).toBe(before);
+      expect(need(notes.get(tid), "unchanged thread").seq).toBe(reopened.seq);
+      expect(document.body.textContent).toContain("This thread changed");
+    } finally { relay.release("usr_me"); }
+    await tick(40);
+    await click(button("Resolve"));
+    expect(notes.get(tid)?.value).toMatchObject({ resolved: { by: { id: "usr_me" } } });
+    expect(notes.entries().map(e => e.value)).toContainEqual(expect.objectContaining({ kind: "reply", text: "The reply stays attached." }));
+  });
+
+  it("does not submit a new thread resolution while offline", async () => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    const tid = noteId("t");
+    await notes.update(tid, newThread("asha1:1", ASHA, "Review font size", 1), { ifSeq: 0 });
+    await mount(teamScope("member"));
+    await tick(40);
+    await click(need(pins()[0], "feedback pin"));
+    const relay = net.room(FEEDBACK_ROOM);
+    const before = relay.log.length;
+    await act(() => relay.status("offline"));
+    expect(button("Resolve")?.disabled).toBe(true);
+    await click(button("Resolve"));
+    expect(relay.log.length).toBe(before);
+    expect(notes.get(tid)?.value).toMatchObject({ resolved: null });
+  });
+
+  it("shows a pending resolution as unconfirmed and prevents a second action", async () => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    const tid = noteId("t");
+    await notes.update(tid, newThread("asha1:1", ASHA, "Verify line spacing", 1), { ifSeq: 0 });
+    await mount(teamScope("member"));
+    await tick(40);
+    await click(need(pins()[0], "feedback pin"));
+    const relay = net.room(FEEDBACK_ROOM);
+    relay.pause();
+    try {
+      await click(button("Resolve"));
+      expect(relay.waiting).toBe(1);
+      expect(document.body.textContent).toContain("Waiting for Canvas to confirm this thread.");
+      expect(document.body.textContent).not.toContain("Resolved by You");
+      expect(button("Reopen")?.disabled).toBe(true);
+      await click(button("Reopen"));
+      expect(relay.waiting).toBe(1);
+    } finally { relay.resume(); }
+    await tick(40);
+    expect(notes.get(tid)?.value).toMatchObject({ resolved: { by: { id: "usr_me" } } });
+    expect(document.body.textContent).toContain("Resolved by You");
   });
 
   it("a marker follows its frame when moved; a deleted frame keeps its thread as frame removed, and undo brings it back", async () => {

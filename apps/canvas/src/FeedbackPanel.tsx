@@ -2,7 +2,7 @@
 // the canvas room. With one frame selected it shows that frame's threads and a composer; otherwise every thread,
 // those whose frame was removed marked as such. Read-only members see everything and are told why they cannot add.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { isCollabPermissionError, mini, type Kv } from "@mini/sdk";
+import { CollabConflictError, isCollabPermissionError, mini, type Kv } from "@mini/sdk";
 import { Button, ErrorNote, IconButton, Pill, Spinner, type CollabRoomState } from "@mini/kit";
 import { COLLAB_LIMITS } from "@mini/types";
 import {
@@ -42,6 +42,8 @@ export function FeedbackPanel(p: FeedbackProps) {
   const { room, state, views, focus, me } = p;
   const readOnly = !room || state.readOnly;
   const [problem, setProblem] = useState<string | null>(null);
+  const liveRoom = useRef(room);
+  liveRoom.current = room;
   const [drafts, setDrafts] = useState<{ room: FeedbackRoom; frames: Map<ShapeId, string> } | null>(null);
   const draft = room && drafts?.room === room && focus ? drafts.frames.get(focus) ?? "" : "";
   const setDraft = (text: string, sentDraft?: string) => {
@@ -63,7 +65,7 @@ export function FeedbackPanel(p: FeedbackProps) {
   const draftKey = room && focus && draftStorage ? feedbackDraftKey(room, me.id, focus, "frame") : undefined;
 
   useEffect(() => { if (p.composeRequest && composer.current) composer.current.focus(); }, [p.composeRequest, focus]);
-  useEffect(() => { setReplying(null); setProblem(null); }, [focus]);
+  useEffect(() => { setReplying(null); setProblem(null); }, [focus, room]);
 
   /** One write. A refusal is said, never swallowed: a view-only member hears why. */
   const write = async (go: (r: FeedbackRoom) => Promise<unknown>): Promise<boolean> => {
@@ -79,12 +81,33 @@ export function FeedbackPanel(p: FeedbackProps) {
     return write((r) => r.update(noteId("t"), newThread(focus, me, text, Date.now())));
   };
   const addReply = (thread: ThreadId, text: string) => write((r) => r.update(noteId("r"), newReply(thread, me, text, Date.now())));
-  const setResolved = (v: ThreadView, done: boolean) => write((r) => r.patch(v.id, resolution(done ? me : null, Date.now()), v.value));
+  const revisions = new Map(state.entries.map(entry => [entry.id, {
+    seq: entry.seq, pending: "pending" in entry && entry.pending === true,
+  }]));
+  const setResolved = async (v: ThreadView, seq: number | undefined, done: boolean) => {
+    if (!room || readOnly || room.status !== "live" || typeof seq !== "number" || !Number.isSafeInteger(seq)) return;
+    setProblem(null);
+    try {
+      const current = room.get(v.id);
+      if (current?.seq !== seq || current?.pending) {
+        setProblem("This thread changed. Review its current state before resolving or reopening it.");
+        return;
+      }
+      // Use exactly the revision rendered with the button, not a merge against a newer copy.
+      await room.update(v.id, { ...v.value, ...resolution(done ? me : null, Date.now()) }, { ifSeq: seq });
+    } catch (e) {
+      if (liveRoom.current !== room) return;
+      setProblem(e instanceof CollabConflictError ? "This thread changed. Review its current state before resolving or reopening it."
+        : isCollabPermissionError(e) ? "Your access to this canvas is view only, so the thread was not updated." : explain(e));
+    }
+  };
 
   const shown = focus ? views.filter((v) => v.value.frame === focus) : views;
   // Open threads first; within each group, oldest first (the order `threads` gives).
   const ordered = [...shown.filter((v) => !v.value.resolved), ...shown.filter((v) => v.value.resolved)];
-  const open = shown.length - shown.filter((v) => v.value.resolved).length;
+  const open = shown.filter((v) => !v.pending && !v.value.resolved).length;
+  const resolved = shown.filter((v) => !v.pending && !!v.value.resolved).length;
+  const unconfirmed = shown.length - open - resolved;
   const title = focus ? `Comments on ${p.frameName(focus)}` : "Comments";
 
   return (
@@ -101,13 +124,16 @@ export function FeedbackPanel(p: FeedbackProps) {
       {room && state.status === "loading" && <p class="chat-note"><Spinner /> Loading comments</p>}
       {room && state.status !== "loading" && (
         <div class="chat-log">
-          {shown.length > 0 && <p class="chat-note" role="status">{open ? plural(open, "open thread") : "Every thread is resolved"}{shown.length > open ? `, ${shown.length - open} resolved` : ""}</p>}
+          {shown.length > 0 && <p class="chat-note" role="status">{unconfirmed ? `${open} open, ${resolved} resolved, ${unconfirmed} awaiting confirmation` : <>{open ? plural(open, "open thread") : "Every thread is resolved"}{resolved ? `, ${resolved} resolved` : ""}</>}</p>}
           {!shown.length && <p class="chat-note">{focus ? "No comments on this frame yet." : "No comments yet. Select a frame to comment on it."}</p>}
           <ol aria-label="Threads">
             {ordered.map((v) => (
               <ThreadItem key={v.id} view={v} overview={!focus} frameName={p.frameName} me={me} readOnly={readOnly} replying={replying === v.id}
                 {...(draftStorage && room ? { localReply: { room, storage: draftStorage } } : {})}
-                onReplying={(on) => setReplying(on ? v.id : null)} onReply={(t) => addReply(v.id, t)} onResolve={(done) => setResolved(v, done)} onShow={() => p.onShow(v.value.frame)} />
+                resolutionPending={revisions.get(v.id)?.pending === true}
+                resolutionReady={state.status === "live" && revisions.get(v.id)?.pending !== true && Number.isSafeInteger(revisions.get(v.id)?.seq)}
+                onReplying={(on) => setReplying(on ? v.id : null)} onReply={(t) => addReply(v.id, t)}
+                onResolve={(done) => setResolved(v, revisions.get(v.id)?.seq, done)} onShow={() => p.onShow(v.value.frame)} />
             ))}
           </ol>
         </div>
@@ -217,7 +243,8 @@ function SavedFeedbackComposer(p: {
 function ThreadItem(p: {
   view: ThreadView; overview: boolean; frameName(id: ShapeId): string; me: Author; readOnly: boolean; replying: boolean;
   localReply?: { room: FeedbackRoom; storage: { kv: Kv; workspace: string } };
-  onReplying(on: boolean): void; onReply(text: string): Promise<boolean>; onResolve(done: boolean): Promise<boolean>; onShow(): void;
+  resolutionPending: boolean; resolutionReady: boolean;
+  onReplying(on: boolean): void; onReply(text: string): Promise<boolean>; onResolve(done: boolean): Promise<void>; onShow(): void;
 }) {
   const { view: v } = p;
   const [draft, setDraft] = useState("");
@@ -229,7 +256,7 @@ function ThreadItem(p: {
   useEffect(() => { if (showReply && editorKey) setOpenedKey(editorKey); }, [showReply, editorKey]);
   const name = (a: Author) => (a.id === p.me.id ? "You" : a.name || "Someone");
   return (
-    <li class="fb-thread" data-resolved={v.value.resolved ? "" : undefined} data-orphan={v.orphan ? "" : undefined}>
+    <li class="fb-thread" data-resolved={v.value.resolved && !p.resolutionPending ? "" : undefined} data-orphan={v.orphan ? "" : undefined}>
       {(p.overview || v.orphan) && (
         <div class="fb-frame">
           {v.orphan ? <Pill kind="warn" icon="warn">Frame removed</Pill> : <Button size="sm" kind="ghost" onClick={p.onShow}>{p.frameName(v.value.frame)}</Button>}
@@ -249,11 +276,12 @@ function ThreadItem(p: {
           ))}
         </ol>
       )}
-      {v.value.resolved && <p class="fb-resolved"><Pill kind="ok" icon="check">Resolved by {name(v.value.resolved.by)}</Pill></p>}
+      {p.resolutionPending ? <p class="fb-resolved" role="status">Waiting for Canvas to confirm this thread.</p>
+        : v.value.resolved && <p class="fb-resolved"><Pill kind="ok" icon="check">Resolved by {name(v.value.resolved.by)}</Pill></p>}
       {!p.readOnly && (
         <div class="fb-actions">
           {!v.value.resolved && !p.replying && <Button size="sm" kind="ghost" onClick={() => p.onReplying(true)}>Reply</Button>}
-          <Button size="sm" kind="ghost" onClick={() => void p.onResolve(!v.value.resolved)}>{v.value.resolved ? "Reopen" : "Resolve"}</Button>
+          <Button size="sm" kind="ghost" disabled={!p.resolutionReady} onClick={() => void p.onResolve(!v.value.resolved)}>{v.value.resolved ? "Reopen" : "Resolve"}</Button>
         </div>
       )}
       {editorKey && localKey && p.localReply

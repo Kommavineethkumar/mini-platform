@@ -145,7 +145,7 @@ export function App() {
     [fs.entries, rs.entries],
   );
   const pins = useMemo(() => tally(views), [views]);
-  const openThreads = useMemo(() => views.reduce((n, v) => n + (v.value.resolved ? 0 : 1), 0), [views]);
+  const openThreads = useMemo(() => views.reduce((n, v) => n + (v.value.resolved && !v.pending ? 0 : 1), 0), [views]);
   const me = { id: room?.scope.self?.id ?? "me", name: room?.scope.self?.name ?? "You" };
   const workshop = useWorkshopRoom(collab, room);
   const ws = useCollabRoom<WorkshopEntry, never>(workshop.room);
