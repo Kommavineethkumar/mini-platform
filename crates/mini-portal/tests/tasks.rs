@@ -785,6 +785,26 @@ fn empty_board_has_default_columns_and_tasks_flow_through_columns() {
 }
 
 #[test]
+#[ignore = "requires offline-installed Team Board app dependencies and Corepack"]
+fn rendered_reviewed_task_deletion_on_disposable_portal() {
+    let p = start();
+    let c = crew(&p);
+    let task = p.ok(p.post(&format!("/workspaces/{}/tasks", c.w.eng), &c.rahul, json!({"title":"Shared task deletion rehearsal"})));
+    let id = task["task"]["id"].as_str().unwrap();
+    let status = std::process::Command::new("corepack")
+        .args(["pnpm", "--filter", "@mini-app/teamboard", "exec", "vitest", "run", "test/reviewed-task-edits.test.tsx",
+            "-t", "reviews deletion through a real disposable"])
+        .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+        .env("MINI_P162_DELETE_PORTAL", &p.base).env("MINI_P162_DELETE_OWNER", &c.rahul)
+        .env("MINI_P162_DELETE_PEER", &c.priya).env("MINI_P162_DELETE_TASK", id)
+        .status().unwrap();
+    assert!(status.success());
+    assert_eq!(p.get(&format!("/tasks/{id}"), &c.priya).0, 404);
+    let audit = p.ok(p.get(&format!("/orgs/{}/audit?action=task.delete", c.w.org), &c.w.op));
+    assert_eq!(audit["audit"].as_array().unwrap().iter().filter(|r| r["targetId"] == id).count(), 1);
+}
+
+#[test]
 fn reviewed_deletion_refuses_changed_comments_links_or_card_and_never_reuses_another_members_preview() {
     let p = start();
     let c = crew(&p);

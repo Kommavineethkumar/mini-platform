@@ -11,7 +11,7 @@ import { CollabAvatarStack, CollabFieldLock, useCollabRoom, Avatar, BotAvatar, B
 import { botLookOf, userAddress } from "@mini/types";
 import { assignedUserId, assigneeFromValue, assigneeInValue, assigneeKind, assigneeName, assigneeValue, canForce, explain, fieldsPatch, labelKind, memberLabel, parseLabels, unofferedBotLabel, visibleFields, workLabel, workTone } from "./core";
 import type { AssigneeIn, BlockedBy, BoardData, BotMember, Comment, FieldValues, Milestone, Risk, Task } from "./core";
-import type { BoardApi, TaskPatch } from "./portal";
+import type { BoardApi, TaskDeletionReview, TaskPatch } from "./portal";
 import { AssigneeMark, BlockedPill, RiskPills, focusOnMount } from "./parts";
 import { blockedByServer } from "./triage";
 import { FieldControl, FieldReadout } from "./fields";
@@ -97,7 +97,22 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
   const [values, setValues] = useState<FieldValues>({ ...(task.fields ?? {}) });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deletion, setDeletion] = useState<{
+    scope: string; phase: "loading" | "ready" | "sending" | "expired" | "unknown"; review?: TaskDeletionReview;
+  }>();
+  const deleteContextProject = mini.context?.project;
+  const deleteScope = JSON.stringify([account, workspace, deleteContextProject, meId, data.board.id, task.id, task.projectId, canDelete]);
+  const deleteScopeRef = useRef(deleteScope);
+  deleteScopeRef.current = deleteScope;
+  const deleteRequest = useRef(0);
+  const sendingDelete = useRef(false);
+  const deletionHere = deletion?.scope === deleteScope ? deletion : undefined;
+  const currentDeletion = (generation: number) => deleteRequest.current === generation && deleteScopeRef.current === deleteScope &&
+    mini.context?.account === account && mini.context?.workspace === workspace && mini.context?.project === deleteContextProject;
+  useEffect(() => {
+    setDeletion(undefined);
+    return () => { deleteRequest.current++; sendingDelete.current = false; };
+  }, [deleteScope, api]);
   const [discard, setDiscard] = useState(false);
   const [showProposals, setShowProposals] = useState(false);
   const [reviewDraft, setReviewDraft] = useState<Pick<TaskPatch, "title" | "notes">>();
@@ -200,9 +215,54 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
     finally { setDeciding(false); }
   };
   const close = () => { if (reviewDraft || showProposals) return; if (dirty && canEdit && !discard) setDiscard(true); else onClose(); };
+  const cancelDelete = () => {
+    if (sendingDelete.current) return;
+    deleteRequest.current++;
+    setDeletion(undefined);
+  };
+  const beginDelete = async () => {
+    if (!canDelete || saving || sendingDelete.current) return;
+    const generation = ++deleteRequest.current;
+    setError(null);
+    if (personal) { setDeletion({ scope: deleteScope, phase: "ready" }); return; }
+    if (!api.previewDeletion || !api.deleteReviewedTask) {
+      setError("This Portal cannot review a shared task deletion. Nothing was deleted.");
+      return;
+    }
+    setDeletion({ scope: deleteScope, phase: "loading" });
+    try {
+      const review = await api.previewDeletion(task.id);
+      if (currentDeletion(generation)) setDeletion({ scope: deleteScope, phase: "ready", review });
+    } catch (e) {
+      if (!currentDeletion(generation)) return;
+      setDeletion(undefined);
+      const issue = e as { code?: string; status?: number };
+      setError(issue?.code === "not_found" || issue?.status === 404
+        ? "This Portal could not open a deletion review for this task. Nothing was deleted."
+        : explain(e));
+    }
+  };
   const remove = async () => {
-    setConfirmDelete(false);
-    try { await api.deleteTask(task.id); onDeleted(task.id); } catch (e) { setError(explain(e)); }
+    const generation = deleteRequest.current;
+    if (!canDelete || sendingDelete.current || deletionHere?.phase !== "ready" || !currentDeletion(generation)) return;
+    const review = deletionHere.review;
+    if (!personal && (!api.deleteReviewedTask || review?.taskId !== task.id)) return;
+    sendingDelete.current = true;
+    setDeletion({ ...deletionHere, phase: "sending" });
+    try {
+      if (personal) await api.deleteTask(task.id);
+      else await api.deleteReviewedTask!(task.id, review!.reviewedDeletion);
+      if (currentDeletion(generation)) { setDeletion(undefined); onDeleted(task.id); }
+    } catch (e) {
+      if (!currentDeletion(generation)) return;
+      const issue = e as { code?: string; status?: number };
+      if (personal) { setDeletion(undefined); setError(explain(e)); }
+      else if (issue?.code === "conflict" || issue?.status === 409) setDeletion({ ...deletionHere, phase: "expired" });
+      else if (issue?.code === "forbidden" || issue?.status === 403) { setDeletion(undefined); setError(explain(e)); }
+      else setDeletion({ ...deletionHere, phase: "unknown" });
+    } finally {
+      if (currentDeletion(generation)) sendingDelete.current = false;
+    }
   };
   const post = async () => {
     const body = text.trim();
@@ -263,7 +323,7 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
             <><span class="grow muted">Discard your changes?</span><Button onClick={() => setDiscard(false)}>Keep editing</Button><Button kind="danger" onClick={onClose}>Discard</Button></>
           ) : canEdit ? (
             <>
-              {canDelete && <Button kind="danger" icon="trash" onClick={() => setConfirmDelete(true)}>Delete</Button>}
+              {canDelete && <Button kind="danger" icon="trash" disabled={saving || !!deletionHere} onClick={() => void beginDelete()}>Delete</Button>}
               <span class="grow" />
               {run}
               <Button onClick={close}>{dirty ? "Cancel" : "Close"}</Button>
@@ -443,10 +503,20 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
         <BlockedMoveDialog title={task.title} columnName={data.board.columns.find((c) => c.id === column)?.name ?? column} blockers={held}
           onCancel={() => setHeld(null)} onConfirm={canForce(data.can) && !forceRefused ? () => void save(true) : undefined} />
       )}
-      {confirmDelete && (
-        <Dialog title="Delete this task?" sub={task.title} width={380} onClose={() => setConfirmDelete(false)}
-          footer={<><Button onClick={() => setConfirmDelete(false)}>Cancel</Button><Button kind="danger" icon="trash" onClick={() => void remove()}>Delete</Button></>}>
-          <span class="muted">{data.board.personal ? "It is removed from your personal board on this device, with its comments." : "It disappears from the board for everyone in the workspace, with its comments. This is recorded in your organisation's audit log."}</span>
+      {deletionHere && (
+        <Dialog title="Delete this task?" sub={deletionHere.review?.title ?? (personal ? task.title : undefined)} width={420}
+          onClose={deletionHere.phase === "sending" ? undefined : cancelDelete}
+          footer={<><Button disabled={deletionHere.phase === "sending"} onClick={cancelDelete}>
+            {deletionHere.phase === "expired" || deletionHere.phase === "unknown" ? "Close review" : "Cancel"}</Button>
+            {(deletionHere.phase === "ready" || deletionHere.phase === "sending") &&
+              <Button kind="danger" icon="trash" disabled={deletionHere.phase === "sending"} onClick={() => void remove()}>
+                {deletionHere.phase === "sending" ? "Deleting…" : personal ? "Delete" : "Delete task"}</Button>}</>}>
+          {deletionHere.phase === "loading" ? <p role="status">Checking the current shared task…</p>
+            : deletionHere.phase === "expired" ? <p role="alert">The task or its shared records changed. Nothing was deleted. Close this dialog and review the task again.</p>
+            : deletionHere.phase === "unknown" ? <p role="alert">Deletion wasn’t confirmed. Close and refresh the board to check whether the task is still there. Mini won’t send the request again.</p>
+            : personal ? <span class="muted">It is removed from your personal board on this device, with its comments.</span>
+            : <span class="muted">This removes the task for everyone, including {deletionHere.review?.commentCount ?? 0} {(deletionHere.review?.commentCount ?? 0) === 1 ? "comment" : "comments"}.
+                Links to this task may change. Portal records the deletion in the organisation’s audit log.</span>}
         </Dialog>
       )}
     </>

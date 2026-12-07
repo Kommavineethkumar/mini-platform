@@ -17,6 +17,8 @@ export function qs(o: Record<string, string | number | undefined | null>): strin
   return p.length ? `?${p.join("&")}` : "";
 }
 
+export interface TaskDeletionReview { taskId: string; title: string; commentCount: number; reviewedDeletion: string }
+
 export const APP_ID = "dev.mini.teamboard";
 
 export interface ListFilter { assignee?: string; column?: string; label?: string; q?: string; field?: string; milestone?: string }
@@ -414,6 +416,19 @@ export function boardApi(c: PortalClient, ctx: Ctx) {
     approveTask: (id: string) => c.request("POST", `/tasks/${enc(id)}/approve`, {}).then(taskIn),
     rejectTask: (id: string) => c.request("POST", `/tasks/${enc(id)}/reject`, {}).then(taskIn),
     deleteTask: (id: string) => c.request("DELETE", `/tasks/${enc(id)}`),
+    previewDeletion: async (id: string): Promise<TaskDeletionReview> => {
+      const preview = await c.request<TaskDeletionReview>("GET", `/tasks/${enc(id)}/deletion-review`);
+      if (preview?.taskId !== id || typeof preview.title !== "string" || !preview.title.trim() ||
+          !Number.isSafeInteger(preview.commentCount) || preview.commentCount < 0 ||
+          typeof preview.reviewedDeletion !== "string" || !/^[a-f0-9]{64}$/.test(preview.reviewedDeletion)) {
+        throw new Error("Portal did not confirm the exact task for deletion.");
+      }
+      return preview;
+    },
+    deleteReviewedTask: async (id: string, reviewedDeletion: string) => {
+      const receipt = await c.request<{ ok?: boolean }>("POST", `/tasks/${enc(id)}/deletion-review`, { reviewedDeletion });
+      if (receipt?.ok !== true) throw new Error("Portal did not confirm the deletion.");
+    },
     task: (id: string) => c.request<TaskReview & { comments: Comment[] }>("GET", `/tasks/${enc(id)}`),
     comments: (id: string) => c.request<{ comments: Comment[] }>("GET", `/tasks/${enc(id)}/comments`).then((r) => r.comments),
     addComment: (id: string, body: string, via?: string, parentId?: string) => c.request<{ comment: Comment }>("POST", `/tasks/${enc(id)}/comments`, { body, via, ...(parentId ? {parentId} : {}) }).then((r) => r.comment),
@@ -449,5 +464,5 @@ export function boardApi(c: PortalClient, ctx: Ctx) {
   };
 }
 type SharedBoardApi = ReturnType<typeof boardApi>;
-type PortalOnly = "readPublishedAgentSuccessor" | "assignedSuccessorDecision" | "assignedAgentPlanSignoff" | "assignedRevisedPlanDecision" | "readPublishedAgentRevision" | "assignedAgentPlanChange" | "readAssignedAgentReviewPlan" | "reviewCoverage" | "readTaskReview" | "readCompletionReceipt" | "proposals";
+type PortalOnly = "readPublishedAgentSuccessor" | "assignedSuccessorDecision" | "assignedAgentPlanSignoff" | "assignedRevisedPlanDecision" | "readPublishedAgentRevision" | "assignedAgentPlanChange" | "readAssignedAgentReviewPlan" | "reviewCoverage" | "readTaskReview" | "readCompletionReceipt" | "proposals" | "previewDeletion" | "deleteReviewedTask";
 export type BoardApi = Omit<SharedBoardApi, PortalOnly> & Partial<Pick<SharedBoardApi, PortalOnly>>;

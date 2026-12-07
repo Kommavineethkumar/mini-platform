@@ -84,15 +84,142 @@ function fixture() {
     live = { ...live, notes }; revision = rev;
   }, deny: () => { denied = true; } };
 }
-async function show(request: PortalClient["request"], options: { personal?: boolean; initial?: Task; person?: string } = {}) {
+async function show(request: PortalClient["request"], options: { personal?: boolean; initial?: Task; person?: string; onDeleted?: (id: string) => void } = {}) {
   const {account, org, workspace} = sdk.mini.context;
   const api = boardApi({ request }, { account, org, workspace });
   const saved = vi.fn();
   const initial = options.initial ?? task;
   await act(async () => { render(<TaskSheet task={initial} data={{ ...data(options.personal), tasks: [initial] }} meId={options.person ?? "p"} api={api} today="2026-12-03" agents={[]}
-    onClose={() => {}} onSaved={saved} onCommented={() => {}} onDeleted={() => {}} />, root); });
+    onClose={() => {}} onSaved={saved} onCommented={() => {}} onDeleted={options.onDeleted ?? (() => {})} />, root); });
   return saved;
 }
+
+it("reviews current shared deletion and refuses a teammate change without falling back", async () => {
+  let reviewedDeletion = first, commentCount = 1, title = "Exact shared task";
+  const deleted = vi.fn();
+  const request = vi.fn(async (method: string, path: string, body?: Record<string, unknown>) => {
+    if (path === "/tasks/t1/deletion-review" && method === "GET") return { taskId: "t1", title, commentCount, reviewedDeletion };
+    if (path === "/tasks/t1/deletion-review" && method === "POST") {
+      if (body?.reviewedDeletion !== reviewedDeletion) throw Object.assign(new Error("Changed"), { code: "conflict", status: 409 });
+      return { ok: true };
+    }
+    if (path.endsWith("/comments")) return { comments: [] };
+    return { members: [] };
+  });
+  await show(request as PortalClient["request"], { onDeleted: deleted });
+  await click("Delete");
+  await vi.waitFor(() => expect(root.textContent).toContain("Exact shared task"));
+  expect(root.textContent).toContain("including 1 comment");
+  expect(request.mock.calls.filter(c => c[0] === "POST" || c[0] === "DELETE")).toHaveLength(0);
+  reviewedDeletion = second; commentCount = 2; title = "Teammate’s newer title";
+  await click("Delete task");
+  await vi.waitFor(() => expect(root.textContent).toContain("Nothing was deleted"));
+  expect(deleted).not.toHaveBeenCalled();
+  expect(button("Delete task")).toBeUndefined();
+  await click("Close review");
+  await click("Delete");
+  await vi.waitFor(() => expect(root.textContent).toContain("Teammate’s newer title"));
+  expect(root.textContent).toContain("including 2 comments");
+  await click("Delete task");
+  await vi.waitFor(() => expect(deleted).toHaveBeenCalledExactlyOnceWith("t1"));
+  expect(request.mock.calls.filter(c => c[0] === "POST" || c[0] === "DELETE")).toEqual([
+    ["POST", "/tasks/t1/deletion-review", { reviewedDeletion: first }],
+    ["POST", "/tasks/t1/deletion-review", { reviewedDeletion: second }],
+  ]);
+});
+
+it("drops a late deletion preview if the account or project changes", async () => {
+  let finish: (value: unknown) => void = () => {};
+  const request = vi.fn(async (method: string, path: string) => {
+    if (path === "/tasks/t1/deletion-review" && method === "GET") return new Promise(resolve => { finish = resolve; });
+    if (path.endsWith("/comments")) return { comments: [] };
+    return { members: [] };
+  });
+  await show(request as PortalClient["request"]);
+  await click("Delete");
+  expect(root.textContent).toContain("Checking the current shared task");
+  Object.assign(sdk.mini.context, { account: "different", project: "different/p2" });
+  await act(async () => { finish({ taskId: "t1", title: "Do not show the old preview", commentCount: 3, reviewedDeletion: first }); });
+  expect(root.textContent).not.toContain("Do not show the old preview");
+  expect(button("Delete task")).toBeUndefined();
+  expect(request.mock.calls.filter(c => c[0] === "POST" || c[0] === "DELETE")).toHaveLength(0);
+});
+
+it("does not announce a lost deletion reply as successful or replay it", async () => {
+  const deleted = vi.fn();
+  const request = vi.fn(async (method: string, path: string) => {
+    if (path === "/tasks/t1/deletion-review" && method === "GET") return { taskId: "t1", title: "Checklist", commentCount: 0, reviewedDeletion: first };
+    if (path === "/tasks/t1/deletion-review" && method === "POST") throw new Error("Lost reply.");
+    if (path.endsWith("/comments")) return { comments: [] };
+    return { members: [] };
+  });
+  await show(request as PortalClient["request"], { onDeleted: deleted });
+  await click("Delete");
+  await vi.waitFor(() => expect(button("Delete task")).toBeDefined());
+  await click("Delete task");
+  await vi.waitFor(() => expect(root.textContent).toContain("Deletion wasn’t confirmed"));
+  expect(deleted).not.toHaveBeenCalled();
+  expect(button("Delete task")).toBeUndefined();
+  expect(request.mock.calls.filter(c => c[0] === "POST" || c[0] === "DELETE")).toHaveLength(1);
+});
+
+it("does not offer an unreviewed shared delete when Portal is older", async () => {
+  const request = vi.fn(async (method: string, path: string) => {
+    if (path === "/tasks/t1/deletion-review") throw Object.assign(new Error("No such route"), { code: "not_found", status: 404 });
+    if (path.endsWith("/comments")) return { comments: [] };
+    return { members: [] };
+  });
+  await show(request as PortalClient["request"]);
+  await click("Delete");
+  await vi.waitFor(() => expect(root.textContent).toContain("could not open a deletion review"));
+  expect(button("Delete task")).toBeUndefined();
+  expect(request.mock.calls.filter(c => c[0] === "POST" || c[0] === "DELETE")).toHaveLength(0);
+});
+
+if (process.env.MINI_P162_DELETE_PORTAL) it("reviews deletion through a real disposable Team Board Portal", async () => {
+  const origin = new URL(process.env.MINI_P162_DELETE_PORTAL!);
+  const { MINI_P162_DELETE_OWNER: owner, MINI_P162_DELETE_PEER: peer, MINI_P162_DELETE_TASK: id } = process.env;
+  if (!owner || !peer || !id || !/^[a-zA-Z0-9_-]+$/.test(id) || origin.protocol !== "http:" || origin.hostname !== "127.0.0.1" || !origin.port) {
+    throw new Error("Expected an isolated local Portal fixture.");
+  }
+  const card = `/tasks/${id}`;
+  const review = `${card}/deletion-review`;
+  const send = (token: string, method: string, route: string, body?: unknown) => new Promise<{ status: number; value: any }>((resolve, reject) => {
+    const req = httpRequest(origin.origin + origin.pathname.replace(/\/$/, "") + route, { method,
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" } }, res => {
+      let payload = "";
+      res.setEncoding("utf8"); res.on("data", part => { payload += part; });
+      res.on("end", () => { try { resolve({ status: res.statusCode ?? 500, value: JSON.parse(payload) }); } catch (e) { reject(e); } });
+    });
+    req.setTimeout(3000, () => req.destroy(new Error("Local Portal timed out.")));
+    req.on("error", reject); req.end(body === undefined ? undefined : JSON.stringify(body));
+  });
+  const deleted = vi.fn();
+  const request = vi.fn(async (method: string, path: string, body?: unknown) => {
+    if (method === "GET" && path !== review && path !== `${card}/comments`) return { members: [] };
+    if (method !== "GET" && (method !== "POST" || path !== review)) throw new Error("Unexpected fixture write.");
+    const { status, value } = await send(owner, method, path, body);
+    if (status >= 400) throw { ...value.error, status };
+    return value;
+  });
+  const cardView = await send(owner, "GET", card);
+  expect(cardView.status).toBe(200);
+  await show(request as PortalClient["request"], { initial: cardView.value.task, person: cardView.value.task.createdBy.id, onDeleted: deleted });
+  await click("Delete");
+  await vi.waitFor(() => expect(root.textContent).toContain("including 0 comments"));
+  expect((await send(peer, "POST", `${card}/comments`, { body: "This comment arrived during the review." })).status).toBe(200);
+  await click("Delete task");
+  await vi.waitFor(() => expect(root.textContent).toContain("Nothing was deleted"));
+  expect(deleted).not.toHaveBeenCalled();
+  expect((await send(peer, "GET", card)).value.comments).toHaveLength(1);
+  await click("Close review");
+  await click("Delete");
+  await vi.waitFor(() => expect(root.textContent).toContain("including 1 comment"));
+  await click("Delete task");
+  await vi.waitFor(() => expect(deleted).toHaveBeenCalledExactlyOnceWith(id));
+  expect((await send(peer, "GET", card)).status).toBe(404);
+  expect(request.mock.calls.filter(c => c[0] === "POST")).toHaveLength(2);
+});
 
 it("reviews the current task, showing a teammate title and applying only the draft notes", async () => {
   const f = fixture();
