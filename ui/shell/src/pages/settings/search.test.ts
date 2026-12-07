@@ -39,6 +39,7 @@ describe("searchSettings", () => {
     expect(searchSettings(SECTIONS, "dark at night")[0]).toMatchObject({ value: "appearance", row: "auto-look" });
     expect(searchSettings(SECTIONS, "sundown")[0]).toMatchObject({ value: "appearance", row: "auto-look" });
     expect(searchSettings(SECTIONS, "start page")[0]).toMatchObject({ value: "general", row: "start-page" });
+    expect(searchSettings(SECTIONS, "replay tour")[0]).toMatchObject({ value: "general", row: "welcome-tour" });
     expect(searchSettings(SECTIONS, "speaking rate")[0]).toMatchObject({ value: "voice", row: "voice-rate" });
     expect(searchSettings(SECTIONS, "data")[0]).toMatchObject({ value: "privacy", match: "Data" });
     expect(searchSettings(SECTIONS, "data")[0]?.row).toBeUndefined();

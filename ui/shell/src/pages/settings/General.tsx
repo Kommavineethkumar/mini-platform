@@ -51,7 +51,7 @@ export function General(props: PageProps) {
                 ? <Button kind="ghost" onClick={() => void revertToOriginal()}>Revert to original</Button>
                 : <Button kind="ghost" onClick={() => void setLayoutEnabled(true)}>Use my layout</Button>)}
             </span>} />
-          <Setting id="welcome-tour" title="Welcome tour" sub="Run first-time setup again." control={<Button onClick={() => props.navigate("onboarding")}>Open</Button>} />
+          <Setting id="welcome-tour" title="Welcome tour" sub="Run first-time setup again." control={<Button kind="primary" onClick={() => props.navigate("onboarding")}>Replay</Button>} />
         </SettingGroup>
       )}
       {!loading && (
