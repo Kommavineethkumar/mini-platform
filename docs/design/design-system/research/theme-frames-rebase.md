@@ -129,7 +129,8 @@ A frame added to `FRAMES` without a drag region or `trafficProps` fails it.
 
 Still open:
 - **Not verified in the app or in a real layout.** happy-dom applies no CSS; whether each inset clears the lights is by
-  reading. `pnpm --filter ./ui/shell test:browser` was started; see the commit that follows for its result.
+  reading, except Tint's top row: `pnpm --filter ./ui/shell test:browser` (all nine packs, themes, gallery) passes with no
+  FAIL, and its Tint check measures the top row at the inset with `.traffic` on. No other pack's check measures the lights.
 - **Narrow widths.** Where the column at the top-left is narrower than the lights (leaf's 44px strip, wall's 64px rail, tint's
   hidden side, which starts the stage at x 8) the lights still overlap the stage's top-left corner. A `WindowBand` (or
   `--frame-top` on those media queries) would fix it.
