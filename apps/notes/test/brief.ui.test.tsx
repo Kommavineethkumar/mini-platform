@@ -80,6 +80,34 @@ describe("brief screen", () => {
     expect(host.textContent).toContain("Edit cancelled");
   });
 
+  it("shows that an in-flight save cannot take more typing and opens fresh editing when it settles", async () => {
+    const { ada, ben } = await team();
+    const a = await mount(ada);
+    const b = await mount(ben);
+    await act(() => { button(a.host, "Edit Goal").click(); });
+    const text = must(a.host.querySelector("textarea"), "section editor");
+    const heading = must(a.host.querySelector<HTMLInputElement>(".brief-editor input"), "section heading");
+    await type(text, "Exact submitted draft.");
+    let release!: () => void;
+    ada.holdNextSend(new Promise<void>((resolve) => { release = resolve; }));
+    await key(text, "Enter", { ctrlKey: true });
+    try {
+      expect(text.readOnly).toBe(true);
+      expect(heading.readOnly).toBe(true);
+      expect(a.host.textContent).toContain("Saving this version");
+      expect(orderedSections(b.room())[0]?.body).toBe("Ship the beta.");
+      await key(text, "Escape");
+      expect(a.host.querySelector("textarea")).toBe(text);
+    } finally { release(); }
+    await settle();
+    expect(orderedSections(b.room())[0]?.body).toBe("Exact submitted draft.");
+    expect(a.host.querySelector("textarea")).toBeNull();
+    await act(() => { button(a.host, "Edit Goal").click(); });
+    const reopened = must(a.host.querySelector("textarea"), "reopened section");
+    expect(reopened.readOnly).toBe(false);
+    expect(reopened.value).toBe("Exact submitted draft.");
+  });
+
   it("keeps the active edit until it is saved or cancelled before another section opens", async () => {
     const { ada, ben } = await team();
     const a = await mount(ada);

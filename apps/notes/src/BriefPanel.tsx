@@ -189,8 +189,9 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose }: BriefPanel
             <li key={s.id} class={`brief-section${sel === s.id ? " sel" : ""}`}>
               {mine && edit ? (
                 <div class="brief-editor" role="group" aria-label={`Editing ${s.heading || "section"}`} onKeyDown={onEditorKey}>
-                  <label>Heading <input value={edit.heading} maxLength={MAX_HEADING} autoFocus onInput={(e) => setEdit({ ...edit, heading: (e.target as HTMLInputElement).value })} /></label>
-                  <label>Text <textarea rows={6} value={edit.body} onInput={(e) => setEdit({ ...edit, body: (e.target as HTMLTextAreaElement).value })} /></label>
+                  <label>Heading <input value={edit.heading} maxLength={MAX_HEADING} autoFocus readOnly={busy} onInput={(e) => { if (!busy) setEdit({ ...edit, heading: (e.target as HTMLInputElement).value }); }} /></label>
+                  <label>Text <textarea rows={6} value={edit.body} readOnly={busy} onInput={(e) => { if (!busy) setEdit({ ...edit, body: (e.target as HTMLTextAreaElement).value }); }} /></label>
+                  {busy ? <p class="brief-note" role="status">{deletedEdit ? "Keeping your draft on this device…" : "Saving this version…"}</p> : null}
                   {deletedEdit ? <p class="brief-note" role="status">This section was deleted from the shared brief. You can keep your text as a draft on this device.</p> : null}
                   {!deletedEdit && editing.length ? <p class="brief-note" role="note">{names(editing)} {editing.length === 1 ? "is" : "are"} editing this section too. Edits to the same lines will not overwrite each other: the later one is kept as a draft.</p> : null}
                   <div class="brief-actions">
