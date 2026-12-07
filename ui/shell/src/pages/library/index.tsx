@@ -199,7 +199,7 @@ function CatalogCard({ entry: e, tree, installedApp, onOpen, onGet, onUpdate, se
           <div id={`${id}-by`} class="lib-by muted">{entryByline(e, tree)}</div>
         </div>
         <UpdateButton appId={e.packageId} offer={offerFromEntry(e)} tabIndex={tabIndex} />
-        {dev ? <Pill kind="warn">Dev build</Pill>
+        {dev ? <Pill kind="progress">Dev</Pill>
           : e.updateAvailable ? <Button size="sm" kind="primary" label={`Update ${e.name}`} tabIndex={tabIndex} onClick={onUpdate}>Update</Button>
           : status ? <Pill kind={status.kind} dot={status.kind === "ok"}>{status.text}</Pill>
           : <Button size="sm" label={`Get ${e.name}`} tabIndex={tabIndex} onClick={onGet}>Get</Button>}

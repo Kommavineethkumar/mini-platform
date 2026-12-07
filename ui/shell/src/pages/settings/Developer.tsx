@@ -85,12 +85,12 @@ export function Developer(props: PageProps) {
         </div>
       </SettingGroup>
       <SettingGroup id="link-group" title="Link a dev app">
-        <Setting id="link-dev-app" title="Link a dev app" sub="Point Mini at an app folder." help={<>It hot-reloads and shows a Dev build pill. From a terminal: <span class="mono">mini app new my-app</span>, then <span class="mono">mini app dev</span> inside the folder.</>} />
+        <Setting id="link-dev-app" title="Link a dev app" sub="Point Mini at an app folder." help={<>It hot-reloads and shows a Dev pill. From a terminal: <span class="mono">mini app new my-app</span>, then <span class="mono">mini app dev</span> inside the folder.</>} />
         <div style={{ display: "flex", gap: 8, alignItems: "flex-start", padding: "0 0 14px" }}>
           <div style={{ flex: 1 }}><Field value={dir} onInput={(v) => { setDir(v); setDirErr(undefined); }} placeholder="~/projects/my-app" mono error={dirErr} onEnter={doLink} /></div>
           <Button kind="primary" icon="link" onClick={doLink} disabled={link.busy}>{link.busy ? "Linking..." : "Link folder"}</Button>
         </div>
-        {linked && <div style={{ fontSize: textPx(12.5), padding: "0 0 12px" }}><Pill kind="warn">Dev build</Pill> <span class="muted">Linked {linked}.</span></div>}
+        {linked && <div style={{ fontSize: textPx(12.5), padding: "0 0 12px" }}><Pill kind="progress">Dev</Pill> <span class="muted">Linked {linked}.</span></div>}
         <ErrorNote error={link.error} />
       </SettingGroup>
       <SettingGroup id="host-status" title="Host" sub="The Mini process on this Mac">
@@ -115,7 +115,7 @@ export function Developer(props: PageProps) {
               { key: "n", title: "App", render: (a) => <b style={{ fontWeight: 600 }}>{a.manifest.name}</b> },
               { key: "i", title: "Id", render: (a) => <span class="mono" style={{ fontSize: "var(--fs-sm)" }}>{a.id}</span> },
               { key: "v", title: "Version", render: (a) => <span class="num">{a.version}</span> },
-              { key: "s", title: "Source", render: (a) => (a.source === "dev" ? <Pill kind="warn">Dev build</Pill> : a.source) },
+              { key: "s", title: "Source", render: (a) => (a.source === "dev" ? <Pill kind="progress">Dev</Pill> : a.source) },
               { key: "h", title: "sha256", render: (a) => <span class="mono muted" style={{ fontSize: textPx(11.5) }}>{a.sha256.slice(0, 10)}</span> },
             ]} />
         </div>

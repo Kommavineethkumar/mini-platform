@@ -75,7 +75,7 @@ export function AppSettings(props: {
             <h1 class="t-head" style={{ margin: 0 }}>{m.name}</h1>
             <div class="muted" style={{ fontSize: textPx(12.5), marginTop: 2 }}>{kindLabel(rich as never)} · {m.publisher.name} · {a.version}{slots.length ? ` · ${slots.join(", ")}` : ""}</div>
           </div>
-          {a.source === "dev" && <Pill kind="warn">Dev build</Pill>}
+          {a.source === "dev" && <Pill kind="progress">Dev</Pill>}
           {!a.enabled && <Pill>Disabled</Pill>}
           <Button disabled={!defaultView || !a.enabled} onClick={() => defaultView && props.openApp(a.id, defaultView.id)}>Open</Button>
           {a.required ? <Locked text="Required by your organisation" /> : <Button kind="danger" onClick={() => { setPurge(false); uninstall.setError(undefined); setConfirm(true); }}>Uninstall</Button>}
