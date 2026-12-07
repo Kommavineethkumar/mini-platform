@@ -414,67 +414,6 @@ html.mini-vibrant.mini-macos[data-sidebar-transparency] .sidebar.sheet {
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .sb-lay { transition: none; } }
 @media (forced-colors: active) { .sb-lay.sel, .sidebar.rail .sb-lay-ic.sel { outline: 2px solid Highlight; } .ws-mosaic { forced-color-adjust: none; } }
 
-/* A theme pack's dock or island (layout.switcher, state/themePack.ts): the rail laid along the bottom edge instead of down the side.
-   It is the same sidebar with the same controls, so nothing goes out of reach, and it only holds while the sidebar is a
-   rail. Liquid Glass keeps its own floating sidebar. */
-:root[data-pack-switcher]:not([data-material="liquid"]) .shell.rail { --dock-h: 52px; }
-:root[data-pack-switcher]:not([data-material="liquid"]) .shell.rail .sidebar.rail:not(.sheet) {
-  top: auto; left: 0; right: 0; bottom: 0; width: auto; height: calc(var(--dock-h) + var(--safe-bottom));
-  padding: 0 calc(10px + var(--safe-right)) var(--safe-bottom) calc(10px + var(--safe-left));
-  flex-direction: row; align-items: center; justify-content: center; gap: var(--sp-25);
-}
-:root[data-pack-switcher]:not([data-material="liquid"]) .shell.rail .sidebar.rail:not(.sheet) .drag { display: none; }
-:root[data-pack-switcher]:not([data-material="liquid"]) .shell.rail .sidebar.rail:not(.sheet) :is(.sb-top, .app-row, .sb-foot, .sb-lays-rail, .sb-statuses) { flex-direction: row; align-items: center; padding: 0; gap: var(--sp-1); border: 0; }
-:root[data-pack-switcher]:not([data-material="liquid"]) .shell.rail .sidebar.rail:not(.sheet) .sb-scroll { flex: 0 1 auto; min-width: 0; flex-direction: row; padding: 0; overflow-x: auto; overflow-y: hidden; }
-/* The shell sets the rail width on itself inline, so the band and the stage are moved by their own edges. */
-:root[data-pack-switcher]:not([data-material="liquid"]) .shell.rail .topband { left: var(--safe-left); }
-:root[data-pack-switcher]:not([data-material="liquid"]) .shell.rail .main { left: var(--safe-left); bottom: calc(var(--dock-h) + var(--safe-bottom)); }
-/* The strip (below) sits under the top band, so the stage starts under it and runs to the bottom edge. */
-:root[data-pack-switcher="strip"]:not([data-material="liquid"]) .shell.rail .main { top: calc(var(--band-h) + var(--dock-h)); bottom: 0; }
-:root[data-pack-switcher]:not([data-material="liquid"]) .shell.rail:not([data-skin="immersive"]) .main { border-radius: 0; }
-/* The island is the dock drawn as one floating capsule, as wide as what it holds. The stage keeps the same room below it. */
-:root[data-pack-switcher="island"]:not([data-material="liquid"]) .shell.rail { --dock-h: 60px; }
-:root[data-pack-switcher="island"]:not([data-material="liquid"]) .shell.rail .sidebar.rail:not(.sheet) {
-  left: 50%; right: auto; bottom: calc(8px + var(--safe-bottom)); translate: -50% 0; width: max-content; height: 44px;
-  max-width: calc(100% - 24px - var(--safe-left) - var(--safe-right)); padding: 0 var(--sp-3);
-  border-radius: var(--r-pill); background: var(--raised); box-shadow: var(--pop-shadow);
-}
-
-/* The strip is the dock laid under the top band instead of along the bottom edge. */
-:root[data-pack-switcher="strip"]:not([data-material="liquid"]) .shell.rail { --dock-h: 44px; }
-:root[data-pack-switcher="strip"]:not([data-material="liquid"]) .shell.rail .sidebar.rail:not(.sheet) {
-  top: var(--band-h); bottom: auto; height: var(--dock-h);
-  padding: 0 calc(10px + var(--safe-right)) 0 calc(10px + var(--safe-left)); border-bottom: 1px solid var(--hair);
-}
-/* The fan is one round control in the bottom corner, over the page: at rest it shows Search, and under the pointer or
-   with the keyboard inside it, it opens upwards into the whole rail. Every control stays in the tab order, so tabbing
-   into it opens it. On a touch screen its one control opens Search, and the lists hold the apps. */
-:root[data-pack-switcher="fan"]:not([data-material="liquid"]) .shell.rail { --dock-h: 0px; }
-:root[data-pack-switcher="fan"]:not([data-material="liquid"]) .shell.rail .sidebar.rail:not(.sheet) {
-  left: calc(12px + var(--safe-left)); right: auto; bottom: calc(12px + var(--safe-bottom)); width: 48px; height: auto;
-  max-height: 48px; padding: var(--sp-1); flex-direction: column-reverse; justify-content: flex-start; gap: var(--sp-1);
-  border-radius: 24px; background: var(--raised); box-shadow: var(--pop-shadow); overflow: hidden; z-index: 30;
-  transition: max-height var(--dur-enter) var(--ease);
-}
-:root[data-pack-switcher="fan"]:not([data-material="liquid"]) .shell.rail .sidebar.rail:not(.sheet):is(:hover, :focus-within) {
-  max-height: calc(100% - var(--band-h) - 24px - var(--safe-bottom)); overflow-y: auto;
-}
-:root[data-pack-switcher="fan"]:not([data-material="liquid"]) .shell.rail .sidebar.rail:not(.sheet) :is(.sb-top, .app-row, .sb-foot, .sb-lays-rail, .sb-statuses, .sb-scroll) { flex-direction: column-reverse; overflow: visible; }
-html:root[data-motion="reduced"][data-pack-switcher="fan"] .shell.rail .sidebar.rail:not(.sheet) { transition: none; }
-@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"])[data-pack-switcher="fan"] .shell.rail .sidebar.rail:not(.sheet) { transition: none; } }
-
-/* How a theme pack opens the lists over the page (layout.lists). card: a floating card in the bottom corner. shelf: a
-   wide low panel along the bottom edge. Under 800 px the narrow-window rule decides instead. */
-@media (min-width: 800px) {
-  :root[data-pack-lists="card"] .sidebar.sheet { top: auto; width: 300px; height: min(calc(64 * var(--dvh)), 520px); animation-name: sb-rise; }
-  :root[data-pack-lists="shelf"] .sidebar.sheet {
-    top: auto; left: 50%; translate: -50% 0; width: min(640px, calc(100vw - 32px - var(--safe-left) - var(--safe-right)));
-    max-width: none; height: min(calc(48 * var(--dvh)), 420px); animation-name: sb-rise;
-  }
-}
-html:root[data-motion="reduced"][data-pack-lists] .sidebar.sheet { animation-name: mini-fade; }
-@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"])[data-pack-lists] .sidebar.sheet { animation-name: mini-fade; } }
-
 /* Where a theme pack shows that an app is working (layout.working, state/themePack.ts). The shell marks the app's button and
    its pane with data-working while the app reports it; the activity pill in the top band stays for every choice.
    dot: a pulsing dot on the corner of the app's button. mark: a blinking bar at its leading edge. banner: a line along

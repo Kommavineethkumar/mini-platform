@@ -7,7 +7,7 @@ import { MiniApiError, toMiniError } from "./errors";
 import { FetchLike, HostClient, errorFrom, isHostPath, readJson } from "./http";
 import { makePty } from "./pty";
 import { makeGit } from "./git";
-import { Envelope, InitInfo, Material, SLOTS, Theme, isRecord, parseAccentColor, parseContrast, parsePackLayout, parsePackTokens } from "./protocol";
+import { Envelope, InitInfo, Material, SLOTS, Theme, isRecord, parseAccentColor, parseContrast, parsePackFrame, parsePackLayout, parsePackTokens } from "./protocol";
 import type { ActionMap } from "./worker";
 import { sseEvents } from "./sse";
 import { makeUi, MiniUi } from "./ui";
@@ -235,9 +235,11 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   /**
    * The theme pack chosen in the shell (CONTRACT § 5 `pack`): the pack's colours and radii for the current theme, written as
    * custom properties on the root so the kit follows. Each message replaces the last: a property the new one does not name
-   * is removed, and null removes them all. The accent is not part of it; it comes in `accent` as before. Where the pack
+   * is removed, and null removes them all. The accent is not part of it; it comes in `accent` as before. Where a pack
    * places the app's main field is written as `data-pack-field` on the root (`top`, `bottom` or `island`), for the app's own
-   * stylesheet to follow, and removed when the pack places nothing.
+   * stylesheet to follow, and removed when the pack places nothing. The shell no longer sends `layout`: this is kept for third-party
+   * apps on older shells, and Mini's own apps no longer read `data-pack-field`. Which frame is on is written as
+   * `data-pack-frame` (a lowercase word), removed for no pack, the classic frame or a word that is not one.
    */
   let packProps: string[] = [];
   function applyPack(m: Envelope) {
@@ -250,6 +252,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     packProps = next;
     const root = getEnv().root;
     if (root?.dataset) { const { field } = parsePackLayout(m.layout); if (field) root.dataset.packField = field; else delete root.dataset.packField; }
+    if (root?.dataset) { const frame = parsePackFrame(m.frame); if (frame) root.dataset.packFrame = frame; else delete root.dataset.packFrame; }
   }
 
   /** Takes the `audience` message's payload. Returns false, and changes nothing, for anything that is not an object. */

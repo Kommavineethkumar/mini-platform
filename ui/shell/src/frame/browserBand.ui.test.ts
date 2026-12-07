@@ -231,7 +231,7 @@ it("moving the highlight commits that row; Escape closes, and gives the page the
 it("⌘L from the app opens the address field", () => {
   show({ mode: 1, items: [web] });
   publish("b1");
-  act(() => { addressRequest.value++; });
+  act(() => { addressRequest.value = { itemId: null, n: addressRequest.value.n + 1 }; });
   expect(q('[data-testid="band-address"]')).not.toBeNull();
 });
 

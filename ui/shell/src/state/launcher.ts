@@ -10,6 +10,7 @@ import { appById, contexts, eventTaps, focusView, focused, launchable, layout, m
 import { columns } from "./layout";
 import { isDesktop, windowsSupported } from "./popWindows";
 import { announce } from "./announce";
+import { PREVIEW } from "./packPreview";
 import { openOnStage } from "./stageMode";
 import { appSlotsOf, arrangeOptions, viewForSlot, type ArrangeOption, type ArrangeTarget } from "./launcherArrange";
 
@@ -18,7 +19,7 @@ const RECENT_KEY = "mini.apps.recent";
 const SETTING = "sidebar.pinnedApps";
 const ls = typeof localStorage === "undefined" ? undefined : localStorage;
 const read = <T>(k: string, d: T): T => { try { const v = ls?.getItem(k); return v == null ? d : (JSON.parse(v) as T); } catch { return d; } };
-const write = (k: string, v: unknown) => { try { ls?.setItem(k, JSON.stringify(v)); } catch { /* private mode */ } };
+const write = (k: string, v: unknown) => { if (PREVIEW) return; /* a gallery preview shares the person's storage and writes none */ try { ls?.setItem(k, JSON.stringify(v)); } catch { /* private mode */ } };
 const ids = (v: unknown): string[] | null => (Array.isArray(v) && v.every((x) => typeof x === "string") ? (v as string[]) : null);
 
 const storage: LauncherStorage = {

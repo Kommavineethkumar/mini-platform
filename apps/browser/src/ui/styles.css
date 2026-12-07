@@ -310,14 +310,3 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .id-url { word-break: break-all; font-size: var(--fs-sm); }
 @media (forced-colors: active) { .id-chip.id-project, .id-chip.id-missing { border: 1px solid CanvasText; box-shadow: none; } .id-opt.on { outline: 1px solid Highlight; } }
 
-/* A theme pack that places the field at the bottom (the shell's `pack` message, written by the SDK as `data-pack-field`
-   on the root): the toolbar sits under the page with the tab strip right above it, and the suggestions open upwards.
-   Only the drawn order changes; the order of the markup, and so of the Tab key, is the same. */
-:root[data-pack-field="bottom"] .br-strip { order: 2; border-bottom: 0; border-top: 1px solid var(--hair); }
-:root[data-pack-field="bottom"] .br-bar { order: 3; border-bottom: 0; border-top: 1px solid var(--hair); }
-:root[data-pack-field="bottom"] .sug { top: auto; bottom: 32px; }
-/* `island`: the same place, with the toolbar drawn as one floating capsule under the page. It keeps its own row and
-   does not lie over the page, because a page shown by a native engine is drawn above this document. */
-:root[data-pack-field="island"] .br-strip { order: 2; border-bottom: 0; border-top: 1px solid var(--hair); }
-:root[data-pack-field="island"] .br-bar { order: 3; width: min(760px, calc(100% - 24px)); height: 40px; margin: var(--sp-2) auto calc(10px + env(safe-area-inset-bottom, 0px)); padding: 0 var(--sp-25); border: 1px solid var(--hair2); border-radius: var(--r-pill); background: var(--raised); box-shadow: var(--pop-shadow); }
-:root[data-pack-field="island"] .sug { top: auto; bottom: 32px; }
