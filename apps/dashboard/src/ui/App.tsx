@@ -1,6 +1,6 @@
 import { useEffect } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button, Icon, Toast, inShell } from "@mini/kit";
+import { Button, EmptyPanel, Icon, Toast, inShell } from "@mini/kit";
 import { signal } from "@preact/signals";
 import { StoreCtx, catalogDrag, editing as editSignal, modal } from "./ctx";
 import { Grid } from "./Grid";
@@ -84,12 +84,11 @@ export function App({ store }: { store: Store }) {
           {doc && <Suggested store={store} />}
           {!doc ? !store.loadError.value && <div class="boot" role="status">Loading your dashboard…</div>
             : doc.items.length === 0 && !store.editing.value ? (
-              <div class="blank">
-                <span class="e-ic"><Icon name="grid" size={18} /></span>
-                <h2>{store.fixed.value ? "No team widgets are available" : "Your dashboard is empty"}</h2>
-                <p class="muted">{store.fixed.value ? "The widgets set by your organization aren't available in this workspace." : "Add widgets from your apps, or build your own."}</p>
-                {!store.fixed.value && <div class="row-c"><Button kind="primary" icon="plus" onClick={() => { store.editing.value = true; catalogOpen.value = true; }}>Add widget</Button><Button onClick={() => store.resetToDefault()}>Use the default dashboard</Button></div>}
-              </div>
+              <EmptyPanel class="blank-start" icon="grid" level={2}
+                title={store.fixed.value ? "No team widgets are available" : "Your dashboard is empty"}
+                body={store.fixed.value ? "The widgets set by your organization aren't available in this workspace." : "Add widgets from your apps, or build your own."}
+                action={store.fixed.value ? undefined : { label: "Add widget", icon: "plus", onClick: () => { store.editing.value = true; catalogOpen.value = true; } }}
+                secondary={store.fixed.value ? undefined : { label: "Use the default dashboard", onClick: () => store.resetToDefault() }} />
             ) : <Grid />}
         </div>
         </div>

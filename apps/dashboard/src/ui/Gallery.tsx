@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { AppIcon, Button, Field, Icon, Segmented } from "@mini/kit";
+import { AppIcon, Button, EmptyPanel, Field, Icon, Segmented } from "@mini/kit";
 import { BUILTINS } from "../core/builtins";
 import { cellsFor } from "../core/grid";
 import { buildInput, fieldsOf, initialValues, type Raw } from "../core/schemaForm";
@@ -129,7 +129,7 @@ export function Gallery() {
           {store.declsNote.value && <p class="muted gal-note">{store.declsNote.value}</p>}
         </nav>
         <div class="gal-list" role="listbox" aria-label="Widgets" data-mini-region="gallery/list" data-mini-region-label="Gallery widgets">
-          {shown.length === 0 && <div class="empty"><span class="e-ic"><Icon name="search" size={16} /></span><div class="e-tx">No widgets match “{q}”.</div><Button size="sm" onClick={() => { setQ(""); setApp("*"); }}>Clear search</Button></div>}
+          {shown.length === 0 && <EmptyPanel size="compact" fill icon="search" title={<>No widgets match “{q}”.</>} action={{ label: "Clear search", onClick: () => { setQ(""); setApp("*"); } }} />}
           {shown.map((e) => (
             <button type="button" role="option" aria-selected={sel?.key === e.key} class="gc" onClick={() => choose(e)} onDblClick={() => { choose(e); }}>
               <span class="gc-ic">{e.builtinIcon ? <Icon name={e.builtinIcon} size={16} /> : <AppIcon src={e.iconUrl!} size={16} />}</span>
@@ -145,7 +145,7 @@ export function Gallery() {
               <div class="pv-stage"><PreviewCard inst={inst} st={st} title={sel.title} act={noActions} /></div>
               {fields.length > 0 && <div class="pv-set"><div class="cap">Settings</div><SchemaForm fields={fields} raw={raw} errors={built.errors} onChange={setRaw} /></div>}
             </>
-          ) : <div class="empty"><div class="e-tx">Choose a widget to preview it.</div></div>}
+          ) : <EmptyPanel size="compact" fill icon={null} title="Choose a widget to preview it." />}
         </aside>
       </div>
     </Modal>

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "preact/hooks";
-import { AppIcon, Button, Field, Icon, Segmented, Select, TextArea } from "@mini/kit";
+import { AppIcon, Button, EmptyPanel, Field, Icon, Segmented, Select, TextArea } from "@mini/kit";
 import { KIND_DEFAULT_SIZE } from "../core/builtins";
 import { buildWidgetRequest } from "../core/prompt";
 import { applyMap, arrayPaths, getPath, listPaths, suggestMap, type PathInfo } from "../core/mapping";
@@ -226,7 +226,7 @@ export function Builder({ edit, seedAction }: { edit?: { custom: CustomWidget; i
           <div class="pv-head"><b>Preview</b><span class="muted">{sample === undefined ? "Appears after you run the action" : "Updates as you type"}</span></div>
           <div class="pv-stage">
             {sample === undefined
-              ? <div class="empty"><span class="e-ic"><Icon name="eye" size={16} /></span><div class="e-tx">{run === "running" ? "Running…" : "Run the action to see your widget here."}</div></div>
+              ? <EmptyPanel size="compact" fill icon="eye" title={run === "running" ? "Running…" : "Run the action to see your widget here."} />
               : <PreviewCard inst={prevInst} st={prevState} title={title || "Untitled"} width={380} act={noActions} />}
           </div>
           {sample !== undefined && <div class="row-c"><Segmented<Size> label="Preview size" items={(["s", "m", "l", "xl"] as Size[]).map((s) => ({ value: s, label: s.toUpperCase() }))} value={size} onChange={setSize} /></div>}
