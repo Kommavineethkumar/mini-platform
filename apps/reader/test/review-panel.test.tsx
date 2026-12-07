@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { ReviewPanel, type ActiveReview } from "../src/ReviewPanel";
-import { ReviewClient, type PortalApi, type ReviewView, type RevisionPages } from "../src/review";
+import { ReviewClient, type Note, type PortalApi, type ReviewView, type RevisionPages } from "../src/review";
 const must = <T,>(v: T | undefined | null, what = "value"): T => {
   if (v == null) throw new Error(`missing ${what}`);
   return v;
@@ -194,6 +194,60 @@ describe("review panel", () => {
       { body: "First note", revision: 1, page: 2 },
       { body: "A separate follow-up", revision: 1, page: 2 },
     ]);
+  });
+
+  it("keeps a reply with its original thread across revision and review changes without posting", async () => {
+    const myView = (reviewId: string): ReviewView => {
+      const note: Note = { id:"note_same", revision:1, contentHash:"abc", body:"Original finding", author:meta.createdBy, createdAt:1,
+        anchor:{ kind:"page", page:2, quote:null, prefix:null, suffix:null }, outdated:false,
+        onLatest:{ revision:2, state:"same_page", pages:[2] },
+        cites:{ revision:1, contentHash:"abc", page:2, quote:null, text:"Revision 1, page 2" },
+        reference:{ reviewId, revision:1, page:2 }, replies:[] };
+      return { ...view, review:{ ...view.review, id:reviewId }, comments:[note] };
+    };
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const request = vi.fn(async (_account: string, method: string, _path: string, _body?: unknown) => {
+      if (method === "POST") { await gate; return { reply:{} }; }
+      return myView("drv_1");
+    });
+    const c = new ReviewClient({ request } as unknown as PortalApi, "acct");
+    const onChanged = vi.fn();
+    const show = (id: string, revision: number, client = c) => act(() => {
+      render(<ReviewPanel {...base} client={client} onChanged={onChanged} active={active({ view:myView(id), revision })} selection={() => ""} />, host);
+    });
+    const field = () => must(host.querySelector<HTMLInputElement>('[aria-label="Reply to Rahul"]'), "reply field");
+    const posts = () => request.mock.calls.filter((call) => call[1] === "POST");
+    await show("drv_1", 1);
+    await type(field(), "First review reply");
+    await show("drv_1", 2);
+    expect(field().value).toBe("First review reply");
+    await show("drv_2", 1);
+    expect(field().value).toBe("");
+    await type(field(), "Second review reply");
+    await show("drv_1", 1);
+    expect(field().value).toBe("First review reply");
+    expect(posts()).toHaveLength(0);
+    try {
+      await submit(must(field().form, "reply form"));
+      expect(posts().map((call) => [call[2], call[3]])).toEqual([
+        ["/document-reviews/drv_1/comments/note_same/replies", { body:"First review reply" }],
+      ]);
+      await show("drv_2", 1);
+      expect(field().value).toBe("Second review reply");
+    } finally {
+      await act(async () => { release(); await new Promise((r) => setTimeout(r, 0)); });
+    }
+    expect(onChanged).not.toHaveBeenCalled();
+    expect(field().value).toBe("Second review reply");
+    await show("drv_1", 1);
+    expect(field().value).toBe("");
+    await show("drv_2", 1);
+    expect(field().value).toBe("Second review reply");
+    const otherAccount = new ReviewClient({ request } as unknown as PortalApi, "other");
+    await show("drv_2", 1, otherAccount);
+    expect(field().value).toBe("");
+    expect(posts()).toHaveLength(1);
   });
 
   it("a selection that is not on the page's text becomes a page note and says so", async () => {

@@ -43,6 +43,13 @@ export interface ReviewPanelProps {
 
 type OpenDraft = Draft & { savedId?: string };
 const MAX_OPEN_DRAFTS = 8;
+const MAX_REPLY_DRAFTS = 16;
+type ReplyDrafts = {
+  getReply: (id: string) => string;
+  mayEditReply: (id: string) => boolean;
+  editReply: (id: string, body: string) => void;
+};
+const replyKey = (reviewId: string, noteId: string) => JSON.stringify([reviewId, noteId]);
 
 export function ReviewPanel(p: ReviewPanelProps) {
   return <ReviewPane key={JSON.stringify([p.client?.account, p.draftWorkspace])} {...p} />;
@@ -50,7 +57,19 @@ export function ReviewPanel(p: ReviewPanelProps) {
 
 function ReviewPane(p: ReviewPanelProps) {
   const [drafts, setDrafts] = useState<Record<string, OpenDraft>>({});
+  const [replies, setReplies] = useState<Map<string, string>>(() => new Map());
   const active = p.active;
+  const reviewId = active?.view.review.id ?? "";
+  const getReply = (id: string) => replies.get(replyKey(reviewId, id)) ?? "";
+  const mayEditReply = (id: string) => replies.has(replyKey(reviewId, id)) || replies.size < MAX_REPLY_DRAFTS;
+  const editReply = (id: string, body: string) => setReplies(previous => {
+    const slot = replyKey(reviewId, id);
+    if (body && !previous.has(slot) && previous.size >= MAX_REPLY_DRAFTS) return previous;
+    const next = new Map(previous);
+    if (body) next.set(slot, body);
+    else next.delete(slot);
+    return next;
+  });
   const meta = active?.view.revisions.find(r => r.revision === active.revision);
   const key = active && meta ? draftKey({ reviewId:active.view.review.id, revision:meta.revision }, meta.sha256) : "";
   const account = p.client?.account, workspace = p.draftWorkspace;
@@ -188,7 +207,7 @@ function ReviewPane(p: ReviewPanelProps) {
         {!p.client ? <p class="empty" role="note">{p.unavailable}</p>
           : active && meta ? <Thread key={key} {...p} active={active} meta={meta} draft={draft} mayDraft={mayDraft} setDraft={setDraft}
             keep={storage && ready ? saveLocal : undefined} hasSaved={!!saved} submit={submitComment}
-            busy={busy} run={run} onChanged={view => { if (visibleKey.current === key) p.onChanged(view); }} />
+            getReply={getReply} mayEditReply={mayEditReply} editReply={editReply} busy={busy} run={run} onChanged={view => { if (visibleKey.current === key) p.onChanged(view); }} />
           : p.local ? <Share {...p} local={p.local} client={p.client} busy={busy} run={run} />
           : <p class="empty">Open a PDF to share it for review, or open a review link.</p>}
         {saved && <section aria-label="Saved review draft">
@@ -217,14 +236,13 @@ function ReviewPane(p: ReviewPanelProps) {
   );
 }
 
-function Thread(p: ReviewPanelProps & { active: ActiveReview; meta: ReviewView["revisions"][number]; busy: boolean;
+function Thread(p: ReviewPanelProps & ReplyDrafts & { active: ActiveReview; meta: ReviewView["revisions"][number]; busy: boolean;
   run: (fn: () => Promise<void>) => Promise<void>; draft?: OpenDraft; mayDraft: boolean; setDraft: (value?: OpenDraft) => void;
   keep?: (draft: OpenDraft) => Promise<void>; hasSaved: boolean; submit: (draft: OpenDraft) => Promise<void> }) {
   const { view, revision } = p.active;
   const latest = view.review.latestRevision;
   const { draft } = p;
   const away = !!draft && draft.ref.page !== p.page;
-  const [replies, setReplies] = useState<Record<string, string>>({});
   const pageText = p.active.pages.find((x) => x.page === p.page);
   const mine = view.comments.filter((n) => n.revision === revision);
   const older = view.comments.filter((n) => n.revision !== revision);
@@ -241,9 +259,10 @@ function Thread(p: ReviewPanelProps & { active: ActiveReview; meta: ReviewView["
   };
   const reply = (n: Note) => p.run(async () => {
     const client = p.client;
-    if (!client) return;
-    await client.reply(view.review.id, n.id, replies[n.id] ?? "");
-    setReplies((r) => ({ ...r, [n.id]: "" }));
+    const body = p.getReply(n.id);
+    if (!client || !body.trim()) return;
+    await client.reply(view.review.id, n.id, body);
+    p.editReply(n.id, "");
     p.onChanged(await client.view(view.review.id));
   });
   return (
@@ -268,13 +287,13 @@ function Thread(p: ReviewPanelProps & { active: ActiveReview; meta: ReviewView["
           onClick={() => { if (draft) void p.keep?.(draft); }}>Keep draft on device</button>}
       </form>
       <h3 class="notes-h">On this revision ({mine.length})</h3>
-      <NoteList notes={mine} {...p} replies={replies} setReplies={setReplies} reply={reply} />
-      {older.length > 0 && <><h3 class="notes-h">On other revisions ({older.length})</h3><NoteList notes={older} {...p} replies={replies} setReplies={setReplies} reply={reply} /></>}
+      <NoteList notes={mine} {...p} reply={reply} />
+      {older.length > 0 && <><h3 class="notes-h">On other revisions ({older.length})</h3><NoteList notes={older} {...p} reply={reply} /></>}
     </>
   );
 }
 
-function NoteList(p: ReviewPanelProps & { notes: Note[]; busy: boolean; replies: Record<string, string>; setReplies: (f: (r: Record<string, string>) => Record<string, string>) => void; reply: (n: Note) => void }) {
+function NoteList(p: ReviewPanelProps & ReplyDrafts & { notes: Note[]; busy: boolean; reply: (n: Note) => void }) {
   if (!p.notes.length) return <p class="empty">No comments yet.</p>;
   return (
     <ul class="notes">
@@ -284,9 +303,10 @@ function NoteList(p: ReviewPanelProps & { notes: Note[]; busy: boolean; replies:
           <p class="note-status">{noteStatus(n, p.active?.view.revisions.find((r) => r.revision === n.onLatest.revision)?.pages)}</p>
           <p class="note-body"><b>{n.author.name}:</b> {n.body}</p>
           {n.replies.map((r) => <p key={r.id} class="note-reply"><b>{r.author.name}:</b> {r.body} <span class="cites">{r.cites.text}</span></p>)}
-          <form onSubmit={(e) => { e.preventDefault(); if ((p.replies[n.id] ?? "").trim()) p.reply(n); }}>
-            <input class="inp" aria-label={`Reply to ${n.author.name}`} placeholder="Reply" value={p.replies[n.id] ?? ""} readOnly={p.busy} onInput={(e) => { const v = (e.currentTarget as HTMLInputElement).value; p.setReplies((r) => ({ ...r, [n.id]: v })); }} />
+          <form onSubmit={(e) => { e.preventDefault(); if (!p.busy && p.getReply(n.id).trim()) p.reply(n); }}>
+            <input class="inp" aria-label={`Reply to ${n.author.name}`} placeholder="Reply" value={p.getReply(n.id)} maxLength={4000} readOnly={p.busy || !p.mayEditReply(n.id)} onInput={(e) => { if (!p.busy && p.mayEditReply(n.id)) p.editReply(n.id, e.currentTarget.value); }} />
           </form>
+          {!p.mayEditReply(n.id) && <p class="note-status">Finish an open reply before starting another.</p>}
         </li>
       ))}
     </ul>
