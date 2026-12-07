@@ -11,7 +11,7 @@
 //
 // Headless kinds (services, plugins, packs, extensions; docs/design/app-kinds.md) pass `headless: true`: there is no index.html, no
 // UI build, only the worker. Files under `static/` (skills/, extension/, artifacts) are copied into dist/ as they are, in any mode.
-import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import preact from "@preact/preset-vite";
@@ -26,6 +26,8 @@ export interface MiniAppOptions {
   root: string;
   /** Worker source relative to root. Default: `src/worker.ts` (or `.js`) when it exists. */
   worker?: string;
+  /** Build a complete package somewhere other than dist/. Use a new or empty directory, resolved from root. */
+  packageDir?: string;
   /** Extra Vite config merged over the preset. */
   vite?: UserConfig;
   /** No UI: build only the worker and copy the manifest, icon and `static/`. For services, plugins, packs and extensions. */
@@ -173,13 +175,12 @@ function rootDir(root: string): string {
   return root.startsWith("file:") ? dirname(fileURLToPath(root)) : resolve(root);
 }
 
-function miniPackage(root: string, workerOpt?: string): Plugin {
-  let outDir = resolve(root, "dist");
+function miniPackage(root: string, outDir: string, uiOutDir: string, isolated: boolean, workerOpt?: string): Plugin {
   return {
     name: "mini-app-package",
     apply: "build",
     buildStart() {
-      rmSync(outDir, { recursive: true, force: true });
+      if (!isolated) rmSync(outDir, { recursive: true, force: true });
     },
     async closeBundle() {
       const dist = outDir;
@@ -230,29 +231,39 @@ function miniPackage(root: string, workerOpt?: string): Plugin {
       const missing = (manifest.actions ?? []).filter((a: any) => a.handler === "worker" && typeof table[a.id] !== "function").map((a: any) => a.id);
       if (missing.length) throw new Error(`[mini] worker.js does not implement: ${missing.join(", ")}`);
     },
-    configResolved(c) { outDir = resolve(c.root, "dist"); },
+    configResolved(c) {
+      if (resolve(c.root, c.build.outDir) !== uiOutDir) {
+        throw new Error("[mini] Set defineMiniApp({ packageDir }) to relocate a complete package, not Vite's build.outDir.");
+      }
+      if (isolated && existsSync(outDir) && readdirSync(outDir).length > 0) {
+        throw new Error("[mini] The isolated packageDir must be empty.");
+      }
+    },
   };
 }
 
 /** Vite config for a mini app. */
 export function defineMiniApp(opts: MiniAppOptions): UserConfig {
   const root = rootDir(opts.root);
+  const packageDir = resolve(root, opts.packageDir ?? "dist");
+  const outDir = join(packageDir, opts.headless ? ".headless" : "ui");
+  const pack = miniPackage(root, packageDir, outDir, opts.packageDir !== undefined, opts.worker);
   if (opts.headless) {
     // Vite wants something to bundle: a virtual empty module, not written to disk. The plugin does the packaging.
     const EMPTY = "\0mini-headless-empty";
     const empty: Plugin = { name: "mini-headless-empty", resolveId: (id) => (id === "mini-headless:empty" ? EMPTY : null), load: (id) => (id === EMPTY ? "export {};" : null) };
     const headless: UserConfig = {
-      root, base: "./", plugins: [empty, miniPackage(root, opts.worker)],
-      build: { outDir: resolve(root, "dist/.headless"), emptyOutDir: false, write: false, rollupOptions: { input: "mini-headless:empty" } },
+      root, base: "./", plugins: [empty, pack],
+      build: { outDir, emptyOutDir: false, write: false, rollupOptions: { input: "mini-headless:empty" } },
     };
     return opts.vite ? mergeConfig(headless, opts.vite) : headless;
   }
   const base: UserConfig = {
     root,
     base: "./",
-    plugins: [...(opts.sharedKitCss !== false ? [miniSharedKitCss()] : []), ...(opts.sharedFonts !== false ? [miniSharedFonts()] : []), preact(), miniPackage(root, opts.worker)],
+    plugins: [...(opts.sharedKitCss !== false ? [miniSharedKitCss()] : []), ...(opts.sharedFonts !== false ? [miniSharedFonts()] : []), preact(), pack],
     resolve: { dedupe: ["preact", "preact/hooks", "@preact/signals"] },
-    build: { outDir: resolve(root, "dist/ui"), emptyOutDir: true, target: "es2022", sourcemap: false, chunkSizeWarningLimit: 1600, assetsInlineLimit: 8192 },
+    build: { outDir, emptyOutDir: true, target: "es2022", sourcemap: false, chunkSizeWarningLimit: 1600, assetsInlineLimit: 8192 },
     server: { host: "127.0.0.1" },
   };
   return opts.vite ? mergeConfig(base, opts.vite) : base;

@@ -80,6 +80,14 @@ describe("dist/worker.js", () => {
     expect(await mod.default["t.add.v1"]({ a: 70, b: 50 })).toEqual({ sum: 20, note: "kept   as   written" });
   });
 
+  it("can stage a headless package without producing normal dist or UI", async () => {
+    const root = headless(WORKER);
+    const packageDir = join(root, "candidate");
+    await build({ ...defineMiniApp({ root, headless: true, packageDir }), configFile: false, logLevel: "silent" });
+    expect(readdirSync(packageDir).sort()).toEqual(["icon.svg", "manifest.json", "worker.js"]);
+    expect(existsSync(join(root, "dist"))).toBe(false);
+  });
+
   it("still refuses a worker that keeps an import statement", async () => {
     const root = headless(`import "https://example.invalid/dep.js";\n${WORKER}`);
     await expect(run(root, { headless: true })).rejects.toThrow(/import statement/);
@@ -108,6 +116,34 @@ const APP = {
   "app/src/main.ts": `import { kit } from "../../ui/kit/src/index.ts";\nimport "./app.css";\ndocument.title = String(kit);\n`,
   "app/src/app.css": ".app-own-marker { color: #060708; }\n",
 };
+
+describe("the package output", () => {
+  it("stages a complete UI package without changing the normal dist", async () => {
+    const root = fixture({ ...KIT, ...APP, "app/dist/keep.txt": "previous build" });
+    const app = join(root, "app");
+    const packageDir = join(root, "candidate");
+    const runCandidate = () => build({ ...defineMiniApp({ root: app, packageDir }), configFile: false, logLevel: "silent" });
+    await runCandidate();
+    expect(readdirSync(join(app, "dist"))).toEqual(["keep.txt"]);
+    expect(readFileSync(join(app, "dist/keep.txt"), "utf8")).toBe("previous build");
+    expect(readFileSync(join(packageDir, "manifest.json"), "utf8")).toBe(APP["app/manifest.json"]);
+    expect(existsSync(join(packageDir, "ui/index.html"))).toBe(true);
+    expect(existsSync(join(packageDir, "icon.svg"))).toBe(true);
+    await expect(runCandidate()).rejects.toThrow(/must be empty/);
+    expect(existsSync(join(packageDir, "ui/index.html"))).toBe(true);
+  });
+
+  it("refuses a raw Vite output override before clearing normal dist", async () => {
+    const root = fixture({ ...KIT, ...APP, "app/dist/keep.txt": "previous build" });
+    const app = join(root, "app");
+    const outDir = join(root, "bare-ui");
+    await expect(build({
+      ...defineMiniApp({ root: app, vite: { build: { outDir } } }), configFile: false, logLevel: "silent",
+    })).rejects.toThrow(/packageDir/);
+    expect(readdirSync(join(app, "dist"))).toEqual(["keep.txt"]);
+    expect(existsSync(outDir)).toBe(false);
+  });
+});
 
 const MARKERS = ["kit-tokens-marker", "kit-tactile-marker", "kit-keyboard-marker", "kit-flow-marker"];
 /** Every stylesheet the build wrote for the UI, as one string. */

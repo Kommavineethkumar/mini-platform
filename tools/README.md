@@ -95,6 +95,14 @@ Proves how team rooms (`mini.collab`) sync between two real hosts (docs/design/c
 
 Flags: `--binary PATH` (default `target/debug/mini`, built if missing), `--out DIR`, `--only a,b`, `--app ID` and `--room PREFIX` (swap in another app), `--latency-writes N` (200), `--converge-ms N` (90000). `CHROME=` for `notes-ui-live`. Writes `metrics.json`, `checks.json`, `summary.txt` and scrubbed logs to `--out`; credentials are never printed or written (the last check greps `--out` for every one). Exit 0 all ok, 1 a check failed, 2 only inconclusive. `messages-*` checks go in the `SCENARIOS` table (marked extension point) once the messaging routes exist.
 
+## Isolated mini-app builds
+
+For a local package rehearsal, call the Vite build API with
+`defineMiniApp({ root, packageDir })` and `configFile: false`. Pass a new or empty
+directory for `packageDir`. It receives the whole app (manifest, UI if present,
+and worker if declared) without clearing or writing the app's normal `dist/`.
+A bare Vite `--outDir` is rejected because it would move only the UI.
+
 ## Independent app release lifecycle (Prompt 4)
 
 ```sh
