@@ -4048,7 +4048,7 @@ fn build_shell(contexts: &mut Contexts, window: &Window, spec: ShellSpec) -> any
             if desktop_services {
                 WebViewBuilder::new().with_data_store_identifier(env.map_or(SHELL_STORE_ID, |env| environment_store_id(env.as_str())))
             } else {
-                WebViewBuilder::new().with_incognito(true)
+                WebViewBuilder::new().with_incognito(true).with_focused(false)
             }
         };
         // The shell is a page of Mini, not a browser: no F5, Ctrl+F, Ctrl+P or F12 of Edge's own. Every window's

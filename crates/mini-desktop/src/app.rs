@@ -375,7 +375,8 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
 }
 
 /// Opt-in entry for a native smoke fixture. Never takes a caller's Mini profile.
-/// This isolates the desktop's OS services, not arbitrary fixture code or web content.
+/// Uses a hidden window that never takes focus at launch. This isolates the desktop's OS services,
+/// not arbitrary fixture code or web content.
 #[cfg(all(feature = "desktop-rehearsal", target_os = "macos"))]
 pub fn run_rehearsal(on_ready: impl FnOnce(Ready)) -> anyhow::Result<()> {
     let (profile, builder) = new_rehearsal_host()?;
@@ -431,6 +432,12 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
 
     // The event loop first: on Linux it initialises GTK, which the web contexts need.
     let mut event_loop: EventLoop<UserEvent> = EventLoopBuilder::<UserEvent>::with_user_event().build();
+    #[cfg(target_os = "macos")]
+    if !desktop_services {
+        use tao::platform::macos::{ActivationPolicy, EventLoopExtMacOS};
+        event_loop.set_activation_policy(ActivationPolicy::Prohibited);
+        event_loop.set_activate_ignoring_other_apps(false);
+    }
     let proxy = event_loop.create_proxy();
 
     // Host: tokio worker threads in the background; this thread only waits for it to come up.
@@ -470,13 +477,18 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
         .with_min_inner_size(LogicalSize::new(MIN_WIDTH, MIN_HEIGHT))
         .with_maximized(saved.maximized)
         .with_visible(false);
+    if !desktop_services {
+        wb = wb.with_focused(false).with_focusable(false);
+    }
     if let (Some(x), Some(y)) = (saved.x, saved.y) {
         wb = wb.with_position(LogicalPosition::new(x, y));
     }
     // The Mini icon: taskbar and title bar on Windows and Linux; on macOS the Dock icon of a bare binary.
     wb = wb.with_window_icon(crate::icon::window_icon());
     #[cfg(target_os = "macos")]
-    crate::icon::set_macos_app_icon();
+    if desktop_services {
+        crate::icon::set_macos_app_icon();
+    }
     // The title bar (titlebar.rs): on macOS transparent, the traffic lights floating over the sidebar and the shell drawing
     // the rest; on Windows and Linux the operating system's own, so Snap Layouts, Aero Snap and the window manager's
     // controls keep working.
@@ -551,7 +563,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
     let initial = if desktop_services { bgrun::startup_snapshot(&bg_handle) } else { bg_handle.snapshot() };
     let icon_possible = facts.lock().unwrap_or_else(|e| e.into_inner()).tray.is_ok();
     let login_launch = desktop_services && (background::background_flag(std::env::args()) || crate::bgrun::launched_by_login_item(&facts));
-    let start_hidden = background::start_hidden(login_launch, &initial.prefs, icon_possible);
+    let start_hidden = !desktop_services || background::start_hidden(login_launch, &initial.prefs, icon_possible);
 
     // Requests from a shell page: one handler per webview, carrying the identity of the page it was built for
     // (`ipc::Sender`: window, environment, webview). What it may run right here and what goes to the event loop is
@@ -673,10 +685,12 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
         native.start_hidden();
         #[cfg(target_os = "macos")]
         {
-            // No Dock icon until a window opens (the icon in the menu bar is the way back).
-            use tao::platform::macos::{ActivationPolicy, EventLoopExtMacOS};
-            event_loop.set_activation_policy(ActivationPolicy::Accessory);
-            bgrt.started_without_dock();
+            if desktop_services {
+                // No Dock icon until a window opens (the icon in the menu bar is the way back).
+                use tao::platform::macos::{ActivationPolicy, EventLoopExtMacOS};
+                event_loop.set_activation_policy(ActivationPolicy::Accessory);
+                bgrt.started_without_dock();
+            }
         }
     }
     if desktop_services {
@@ -735,7 +749,7 @@ fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(R
         match event {
             Event::NewEvents(StartCause::Init) => {
                 #[cfg(target_os = "macos")]
-                {
+                if desktop_services {
                     if let Some(mtm) = objc2_foundation::MainThreadMarker::new() {
                         menu_target = Some(crate::macos::install(mtm, menu_proxy.clone(), &title, dev));
                     }

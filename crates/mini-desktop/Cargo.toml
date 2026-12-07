@@ -140,3 +140,7 @@ tempfile = { workspace = true }
 # only for examples/smoke.rs, which installs a tiny app through the host API
 zip = { workspace = true }
 base64 = { workspace = true }
+
+[[example]]
+name = "desktop_rehearsal"
+required-features = ["desktop-rehearsal"]
