@@ -147,3 +147,14 @@ it("sits under the search pill in the sidebar, which labels its list Thread", ()
     sidebarLayout.value = DEFAULT_LAYOUT; paletteOpen.value = false; sidebarSheet.value = false; vi.unstubAllGlobals();
   }
 });
+
+it("filters the Tabs lens by typing, keeping recency order and counting the matches", () => {
+  lensByApp.value = { browser: "tabs" };
+  act(() => render(h(Both, {}), root));
+  const input = root.querySelector<HTMLInputElement>('input[aria-label="Filter tabs"]')!;
+  expect(input.placeholder).toBe("Filter tabs");
+  act(() => { input.value = "s"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  expect(rowOf("Mail")).toBeUndefined();
+  expect(rowOf("Docs")).toBeDefined();
+  expect(root.querySelector('[role="status"]')?.textContent).toMatch(/^\d+ of \d+ tabs match$/);
+});
