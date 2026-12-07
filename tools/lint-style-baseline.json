@@ -446,7 +446,7 @@
       "color": 12,
       "fontSize": 2,
       "radius": 3,
-      "spacing": 11,
+      "spacing": 10,
       "zIndex": 1
     },
     "apps/teamboard/src/BoardSettings.tsx": {
