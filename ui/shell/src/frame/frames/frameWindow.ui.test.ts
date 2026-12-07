@@ -75,13 +75,14 @@ describe.each(frames.map((def) => [def.id, def] as const))("%s frame", (_id, def
 
   it("does not drag on a secondary or modified press, or outside the desktop", () => {
     let el = mount(def, mac);
-    const region = el.querySelector("[data-window-drag]")!;
+    const region = el.querySelector("[data-window-drag]");
+    if (!region) throw new Error("no drag region");
     press(region, { button: 2 });
     press(region, { metaKey: true });
     expect(postMessage).not.toHaveBeenCalled();
     act(() => render(null, el)); el.remove();
     el = mount(def, undefined);
-    press(el.querySelector("[data-window-drag]")!);
+    for (const region of el.querySelectorAll("[data-window-drag]")) press(region);
     expect(postMessage).not.toHaveBeenCalled();
   });
 
